@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/contextbrief"
 	"github.com/jeffpierce/gormlin/internal/contextplan"
@@ -92,7 +91,7 @@ func (a *Authority) summarizeContextChunkWithRetry(ctx context.Context, job *dis
 		"retry_output_reserve_tokens", retryTokens)
 	retryBase := base
 	retryBase.ContextSummaryRetry = true
-	retryRequest, retryConsumed, retryEstimate, fitErr := nextContextSummaryChunkWithin(retryBase, view, previous, remaining, budget.inputLimit(retryTokens), retryTokens)
+	retryRequest, retryConsumed, retryEstimate, fitErr := a.retryChunk(job, chunk, retryBase, view, previous, remaining, budget.inputLimit(retryTokens), retryTokens, "")
 	if fitErr != nil {
 		if contextplan.LegacySourceView(view) {
 			a.logContextSummaryFailure(job, chunk, "retry_window_too_small", "retry_output_reserve_tokens", retryTokens)
@@ -128,6 +127,43 @@ func (a *Authority) summarizeContextChunkWithRetry(ctx context.Context, job *dis
 		"summary_bytes", len(retrySummary), "output_reserve_tokens", retryTokens},
 		checkBrief(retrySummary, summaryFormatFor(view)).attrs()...)...)
 	return retrySummary, retryConsumed, retryEstimate, attempts[len(priorAttempts):], nil
+}
+
+// retryChunk fits the smaller retry chunk. A v2 view uses the attributed chunker
+// (row/block attribution repeated before each fragment); legacy views, and a v2
+// remaining that is not a whole canonical source (the suffix left after earlier
+// chunks), use the plain chunker. A non-empty instruction (the compact brief)
+// replaces the standard one after fitting, its size difference reserved from limit.
+func (a *Authority) retryChunk(job *dispatchJob, chunk int, base seam.DispatchRequest, view, previous, remaining string,
+	limit, outputTokens int64, instruction string) (seam.DispatchRequest, int, int64, error) {
+	var delta int64
+	if instruction != "" {
+		std := contextSummaryRequest(base, view, previous, "", outputTokens)
+		alt := std
+		alt.ContextPreparationInstructions = instruction
+		delta = contextplan.Estimate(alt) - contextplan.Estimate(std)
+	}
+	var req seam.DispatchRequest
+	var used int
+	var estimate int64
+	var err error
+	plain := view != contextplan.SourceViewAttributed
+	if !plain {
+		req, used, estimate, err = nextAttributedSummaryChunk(base, previous, remaining, 0, limit-delta, outputTokens)
+		if err != nil && !errors.Is(err, errContextSummaryNoSpace) && !errors.Is(err, errContextSummaryFraming) {
+			a.log.Warn("message: attributed retry chunk unavailable; cutting without repeated attribution", "module", "message",
+				"operation_id", job.op.operationID, "decision", "plain_retry_chunk", "cause", err.Error(), "chunk", chunk, "source_bytes", len(remaining))
+			plain = true
+		}
+	}
+	if plain {
+		req, used, estimate, err = nextContextSummaryChunkWithin(base, view, previous, remaining, limit-delta, outputTokens)
+	}
+	if err == nil && instruction != "" {
+		req.ContextPreparationInstructions = instruction
+		estimate = contextplan.Estimate(req)
+	}
+	return req, used, estimate, err
 }
 
 func compactFallbackDecision(view string) string {
@@ -167,28 +203,11 @@ func (a *Authority) compactSummaryFallbackResult(ctx context.Context, job *dispa
 		"window", budget.ProviderWindow, "reserve", reserve, "instruction_version", contextbrief.CompactVersion, "operation_id", job.op.operationID)
 	base.ContextSummaryRetry = true
 	limit := budget.inputLimit(reserve)
-	low, high, best := 1, len(remaining), 0
-	for low <= high {
-		middle := low + (high-low)/2
-		cut := middle
-		for cut < len(remaining) && cut > 0 && !utf8.RuneStart(remaining[cut]) {
-			cut--
-		}
-		req := contextSummaryRequest(base, view, previous, remaining[:cut], reserve)
-		req.ContextPreparationInstructions = contextbrief.CompactSummaryInstruction
-		if limit > 0 && contextplan.Estimate(req) <= limit {
-			best = max(best, cut)
-			low = middle + 1
-		} else {
-			high = middle - 1
-		}
-	}
-	if best == 0 {
+	req, best, fitted, fitErr := a.retryChunk(job, chunk, base, view, previous, remaining, limit, reserve, contextbrief.CompactSummaryInstruction)
+	if fitErr != nil {
 		return compactSummaryResult{consumed: consumed, estimate: estimate, attempts: attempts[prior:], err: original}
 	}
-	req := contextSummaryRequest(base, view, previous, remaining[:best], reserve)
-	req.ContextPreparationInstructions = contextbrief.CompactSummaryInstruction
-	estimate = contextplan.Estimate(req)
+	estimate = fitted
 	if retain != nil {
 		if err := retain(req, best, attempts); err != nil {
 			return compactSummaryResult{consumed: consumed, estimate: estimate, attempts: attempts[prior:], err: err}
