@@ -1,9 +1,11 @@
 package message
 
 import (
+	"errors"
 	"fmt"
 	"unicode/utf8"
 
+	"github.com/jeffpierce/gormlin/internal/contextbrief"
 	"github.com/jeffpierce/gormlin/internal/contextplan"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -22,11 +24,26 @@ func requalifySummaryView(view string, cursor policySummaryCursor, state policyC
 	if cause := validatePolicySummaryPlan(cursor, plan, projected, job); cause != "" {
 		return plan, seam.DispatchRequest{}, cause, nil
 	}
+	compact, known := cursor.pendingInstruction()
+	switch {
+	case !known:
+		return plan, seam.DispatchRequest{}, fmt.Sprintf("unknown pending instruction version %q", cursor.PendingInstructionVersion), nil
+	case compact && !cursor.RetryPending:
+		return plan, seam.DispatchRequest{}, "compact pending instruction on a chunk that is not a retry", nil
+	case compact && contextplan.LegacySourceView(view):
+		return plan, seam.DispatchRequest{}, "compact pending instruction on a legacy source view, which never retries compact", nil
+	}
 	pendingBase := projected
 	pendingBase.ContextSummaryRetry = cursor.RetryPending
 	var pending seam.DispatchRequest
 	var consumed int
-	if cursor.BudgetVersion == "" {
+	if view == contextplan.SourceViewAttributed {
+		budget, budgetErr := cursor.summaryBudget()
+		if budgetErr != nil {
+			return plan, seam.DispatchRequest{}, "", budgetErr
+		}
+		pending, consumed, err = rebuildAttributedPending(pendingBase, cursor, plan.Source, budget, compact)
+	} else if cursor.BudgetVersion == "" {
 		// Reconstruct legacy bytes with their original fitting rule only for
 		// identity checking; missing units never authorize dispatch.
 		pending, consumed, _, err = nextContextSummaryChunk(pendingBase, view, cursor.RollingSummary,
@@ -85,4 +102,36 @@ func validatePolicySummaryPlan(cursor policySummaryCursor, plan contextplan.Plan
 		return "projection differs from the accepted conversation"
 	}
 	return ""
+}
+
+// rebuildAttributedPending rebuilds a v2 view's retained pending chunk the way
+// it was sent: through the attributed chunker, so every fragment repeats its
+// row attribution. A full-instruction chunk is refitted from the saved offset.
+// A compact retry was fitted under the shorter compact instruction, which the
+// attributed chunker cannot be given, so it is rebuilt over exactly the saved
+// span and must still fit the frozen budget; the digest check that follows
+// proves it is the request that was sent.
+func rebuildAttributedPending(base seam.DispatchRequest, cursor policySummaryCursor, source string,
+	budget contextSummaryBudget, compact bool) (seam.DispatchRequest, int, error) {
+	out := cursor.pendingOutputTokens()
+	limit := budget.inputLimit(out)
+	if !compact {
+		pending, consumed, _, err := nextAttributedSummaryChunk(base, cursor.RollingSummary, source, cursor.SourceOffset, limit, out)
+		return pending, consumed, err
+	}
+	end := cursor.SourceOffset + cursor.PendingSourceBytes
+	if !validSummaryChunkBounds(source, cursor.SourceOffset, cursor.PendingSourceBytes) {
+		return seam.DispatchRequest{}, 0, errors.New("compact pending span is outside the source or not on rune boundaries")
+	}
+	spans, err := attributedSourceSpans(source)
+	if err != nil {
+		return seam.DispatchRequest{}, 0, err
+	}
+	pending := contextSummaryRequest(base, contextplan.SourceViewAttributed, cursor.RollingSummary,
+		attributedChunkText(source, cursor.SourceOffset, end, spans), out)
+	pending.ContextPreparationInstructions = contextbrief.CompactSummaryInstruction
+	if estimate := contextplan.Estimate(pending); estimate > limit {
+		return seam.DispatchRequest{}, 0, fmt.Errorf("compact pending chunk estimates %d, over its frozen input budget %d", estimate, limit)
+	}
+	return pending, cursor.PendingSourceBytes, nil
 }
