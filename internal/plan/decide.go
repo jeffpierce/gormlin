@@ -52,14 +52,6 @@ func (s *Service) Decide(ctx context.Context, in DecideInput, tiers TierSetter, 
 	if in.Decision != DecisionApprove && in.Decision != DecisionReject && in.Decision != seam.PlanDecisionStopRecovery {
 		return Decided{}, fmt.Errorf("invalid plan decision")
 	}
-	// An earlier complete append may still be sync-uncertain in this process.
-	if confirmer, ok := s.facts.(interface {
-		Confirm(context.Context, string) error
-	}); ok {
-		if err := confirmer.Confirm(ctx, in.ConversationID); err != nil {
-			return Decided{}, fmt.Errorf("cannot confirm retained plan facts before decision: %w", err)
-		}
-	}
 	records, _, err := s.folded(ctx, in.ConversationID)
 	if err != nil {
 		return Decided{}, err
@@ -71,7 +63,7 @@ func (s *Service) Decide(ctx context.Context, in DecideInput, tiers TierSetter, 
 		}
 	}
 	if rec == nil {
-		return Decided{}, fmt.Errorf("plan %s is not retained in this conversation", in.ToolCallID)
+		return Decided{}, fmt.Errorf("plan %s is not in this conversation", in.ToolCallID)
 	}
 	if rec.Approval != nil && !rec.Approval.Complete && !rec.Approval.Abandoned {
 		if in.Decision == seam.PlanDecisionStopRecovery {

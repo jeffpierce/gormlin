@@ -50,10 +50,6 @@ func (a *Authority) SendWork(ctx context.Context, admission seam.WorkDispatchAdm
 	if isNilWorkValue(a.runtime) || isNilWorkValue(a.journal) || isNilWorkValue(a.usageStore) {
 		return seam.WorkSendResult{}, workRefusal("work_dependencies_missing", "fresh work dispatch requires runtime, journal, and usage authority")
 	}
-	stage = "work_provenance"
-	if cmd.Origin == nil || cmd.Origin.Work == nil || cmd.Origin.Work.WorkOriginID == "" {
-		return seam.WorkSendResult{}, workRefusal("work_provenance_missing", "the prepared work command has no accepted work provenance")
-	}
 	stage = "work_sink"
 	if sink == nil || isNilWorkValue(sink) {
 		return seam.WorkSendResult{}, workRefusal("work_sink_missing", "fresh work dispatch requires a sink")
