@@ -1,13 +1,12 @@
 # Scratch-only RAM pilot. Never merged: one hosted Windows job seeds an invented
 # profile, builds the packaged app, runs the pilot harness against it, and keeps
 # the evidence. The seeding step writes only under the runner's temp folder.
+# Tests are not run here; they are dispatched separately.
 name: ci
 
 on:
   push:
-    branches: [main] # a branch is tested by its pull request, once
-  pull_request:
-  workflow_dispatch:
+    branches: [scratch/ram-3410-pilot]
 
 permissions:
   contents: read
@@ -26,16 +25,45 @@ jobs:
   ram-pilot:
     name: ram pilot (windows, pinned go)
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
+          # The exact pushed commit, not the branch tip another push may move.
+          ref: ${{ github.sha }}
           # buildversion needs a reachable v* tag; the default shallow clone has none.
           fetch-depth: 0
-      - id: go
-        uses: ./.github/actions/go
+          persist-credentials: false
+
+      - name: Echo and assert the checked-out commit
+        shell: pwsh
+        run: |
+          $head = ((& git rev-parse HEAD) | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0) { throw "git rev-parse HEAD failed: $LASTEXITCODE" }
+          Write-Output "HEAD $head"
+          if ($head -cne $env:GITHUB_SHA) { throw "checked out $head, but the pushed commit is $($env:GITHUB_SHA)" }
+
+      - uses: actions/setup-node@v4
         with:
-          go: pinned
+          node-version: 24
+      # Cache off on purpose: this scratch job must not save a cache any other
+      # run could restore.
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      # The seeded timestamps are read against a UTC billing day, so a runner in
+      # another time zone would shift them. RAM_DAY is read by later steps (and
+      # the pilot's env) and must not change while the profile is seeded.
+      - name: Pin the UTC billing day
+        shell: pwsh
+        run: |
+          $offset = (Get-TimeZone).BaseUtcOffset.TotalSeconds
+          if ($offset -ne 0) { throw "runner time zone is not UTC (offset $offset s); the seeded day would shift" }
+          $day = [DateTime]::UtcNow.ToString('yyyy-MM-dd')
+          "RAM_DAY=$day" >> $env:GITHUB_ENV
+          Write-Output "RAM_DAY=$day"
 
       # The template must not exist yet: ramseed refuses an existing root and
       # prints its counts and sizes, which the pilot asserts against.
@@ -47,9 +75,17 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "tools/ramseed failed: $LASTEXITCODE" }
           if (-not (Test-Path -LiteralPath $template -PathType Container)) { throw "tools/ramseed left no $template; refusing to run the pilot on an empty profile" }
 
+      # A rollover across midnight would leave the template on one billing day
+      # and the pilot on the next.
+      - name: Refuse a date rollover after seeding
+        shell: pwsh
+        run: |
+          $now = [DateTime]::UtcNow.ToString('yyyy-MM-dd')
+          if ($now -cne $env:RAM_DAY) { throw "UTC day rolled from $($env:RAM_DAY) to $now while seeding" }
+
       # build.ps1 runs npm ci, builds the frontend bundle, fetches the pinned
-      # CEF SDK into its cache (tools/fetch-cef.ps1), stages the CEF runtime
-      # beside the exe, and links the product exe with cgo.
+      # CEF SDK into its own user cache (tools/fetch-cef.ps1), stages the CEF
+      # runtime beside the exe, and links the product exe with cgo.
       - name: Build (tools/build.ps1)
         shell: pwsh
         run: |
@@ -59,6 +95,12 @@ jobs:
           # A build that exits 0 without leaving the product exe is not a green build.
           if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "tools/build.ps1 left no $exe; refusing to report an empty gate as green" }
           if ((Get-Item -LiteralPath $exe).Length -eq 0) { throw "$exe is empty; refusing to report an empty gate as green" }
+
+      - name: Refuse a date rollover before launch
+        shell: pwsh
+        run: |
+          $now = [DateTime]::UtcNow.ToString('yyyy-MM-dd')
+          if ($now -cne $env:RAM_DAY) { throw "UTC day rolled from $($env:RAM_DAY) to $now before launch" }
 
       # The pilot copies the template to its own profile folder, runs the GUI for
       # 395 s, samples process memory every 200 ms and checks the receipts it
