@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/jeffpierce/gormlin/internal/contextbrief"
 	"github.com/jeffpierce/gormlin/internal/contextplan"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -51,6 +52,13 @@ func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, a
 	if cursor.SourceView != "" && !contextplan.ValidSourceView(cursor.SourceView) {
 		return outerRuntime, retiredSummaryViewFailure(cursor.SourceView)
 	}
+	pendingCompact, knownInstruction := cursor.pendingInstruction()
+	if !knownInstruction {
+		a.log.Warn("message: retained summary refused: unknown pending instruction version", "module", "message",
+			"operation_id", job.op.operationID, "pending_instruction_version", cursor.PendingInstructionVersion,
+			"decision", "refuse_resume", "cause", "unknown_pending_instruction_version")
+		return outerRuntime, fmt.Errorf("message: retained context summary names an unknown pending instruction version %q", cursor.PendingInstructionVersion)
+	}
 	summaryBudget, err := cursor.summaryBudget()
 	if err != nil {
 		return outerRuntime, err
@@ -81,21 +89,26 @@ func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, a
 	attempts := append([]seam.OpaqueID(nil), cursor.CompletedAttemptIDs...)
 	remaining := plan.Source[cursor.SourceOffset:]
 	index := cursor.ChunkIndex
+	usedInstruction := "" // the instruction the chunk now in flight carries; receipts name it
 	for {
 		if err = ctx.Err(); err != nil {
 			return outerRuntime, err
 		}
 		chunkBase, chunkOutputTokens := projected, cursor.OutputTokens
-		retryAlreadyUsed := false
+		retryAlreadyUsed, compactPending := false, false
 		if index == cursor.ChunkIndex && cursor.RetryPending {
 			chunkBase.ContextSummaryRetry = true
 			chunkOutputTokens = cursor.pendingOutputTokens()
-			retryAlreadyUsed = true
+			retryAlreadyUsed, compactPending = true, pendingCompact
 		}
-		request, chunkBytes, estimated, fitErr := nextContextSummaryChunkWithin(chunkBase, plan.SourceView, summary, remaining, summaryBudget.inputLimit(chunkOutputTokens), chunkOutputTokens)
+		request, chunkBytes, estimated, fitErr := resumedSummaryChunk(chunkBase, plan, cursor, summary, len(plan.Source)-len(remaining),
+			summaryBudget, chunkOutputTokens, compactPending)
 		if fitErr != nil {
+			a.log.Warn("message: resumed summary chunk could not be rebuilt", "module", "message", "operation_id", job.op.operationID,
+				"chunk", index+1, "source_view", plan.SourceView, "compact_pending", compactPending, "decision", "fail_resume", "cause", fitErr.Error())
 			return outerRuntime, fitErr
 		}
+		usedInstruction = request.ContextPreparationInstructions
 		if index != cursor.ChunkIndex {
 			if err = retainPolicySummaryCursor(job, plan, parent, request, remaining, summary, chunkBytes, index,
 				summaryBudget, cursor.OutputTokens, cursor.EstimatedTokensBefore, cursor.ModelWindow, attempts, cursor.Manual); err != nil {
@@ -103,6 +116,7 @@ func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, a
 			}
 		}
 		retainRetry := func(retryRequest seam.DispatchRequest, retryConsumed int, retryAttempts []seam.OpaqueID) error {
+			usedInstruction = retryRequest.ContextPreparationInstructions
 			return retainPolicySummaryCursor(job, plan, parent, retryRequest, remaining, summary, retryConsumed, index,
 				summaryBudget, cursor.OutputTokens, cursor.EstimatedTokensBefore, cursor.ModelWindow, retryAttempts, cursor.Manual)
 		}
@@ -121,7 +135,7 @@ func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, a
 		if len(chunkAttempts) == 0 || strings.TrimSpace(candidate) == "" {
 			return outerRuntime, errContextSummaryUnusable
 		}
-		a.noteBriefCarry(job, summaryFormatFor(plan.SourceView), index+1, carriedBrief(projected, summary), candidate)
+		a.noteBriefCarry(job, resumedSummaryFormat(plan.SourceView, usedInstruction), index+1, carriedBrief(projected, summary), candidate)
 		summary = candidate
 		remaining = remaining[used:]
 		if remaining == "" {
@@ -129,7 +143,7 @@ func (a *Authority) resumePolicySummary(ctx context.Context, job *dispatchJob, a
 		}
 		index++
 	}
-	prepared, err := a.saveResumedContextSummary(ctx, job, outer, target, parent, plan, summary, attempts, cursor)
+	prepared, err := a.saveResumedContextSummary(ctx, job, outer, target, parent, plan, summary, attempts, cursor, usedInstruction)
 	if err != nil {
 		return outerRuntime, err
 	}
@@ -175,7 +189,7 @@ func orderedSummaryIDsPresent(expected, actual []seam.OpaqueID) bool {
 
 func (a *Authority) saveResumedContextSummary(ctx context.Context, job *dispatchJob, outer seam.DispatchRequest,
 	target seam.ContextCheckpointTarget, parent *seam.ContextCheckpoint, plan contextplan.Plan, summary string,
-	attempts []seam.OpaqueID, cursor policySummaryCursor) (seam.DispatchRequest, error) {
+	attempts []seam.OpaqueID, cursor policySummaryCursor, usedInstruction string) (seam.DispatchRequest, error) {
 	if strings.TrimSpace(summary) == "" {
 		return outer, errors.New("message: resumed context summary is empty")
 	}
@@ -231,7 +245,7 @@ func (a *Authority) saveResumedContextSummary(ctx context.Context, job *dispatch
 	a.mu.Unlock()
 	a.recordSummaryCheckpoint(job.op, created, cursor.Manual)
 	prepared.Keyframe = strings.ReplaceAll(prepared.Keyframe, "context trimmed: unknown", "context compacted: yes; checkpoint "+string(created.ID))
-	brief := checkBrief(summary, summaryFormatFor(plan.SourceView))
+	brief := checkBrief(summary, resumedSummaryFormat(plan.SourceView, usedInstruction))
 	a.log.Info("message: resumed conversation context compaction completed", append([]any{"module", "message",
 		"operation_id", job.op.operationID, "conversation_id", target.ConversationID,
 		"checkpoint_id", created.ID, "estimated_tokens_before", created.EstimatedTokensBefore,
@@ -239,4 +253,47 @@ func (a *Authority) saveResumedContextSummary(ctx context.Context, job *dispatch
 	a.warnIncompleteBrief(brief, "summary", "operation_id", job.op.operationID, "conversation_id", target.ConversationID,
 		"checkpoint_id", created.ID, "kind", "policy_resumed")
 	return prepared, nil
+}
+
+// resumedSummaryFormat names the instruction the chunk carried, else the view's.
+func resumedSummaryFormat(view, instruction string) summaryFormat {
+	if format, ok := summaryFormatForInstruction(instruction); ok {
+		return format
+	}
+	return summaryFormatFor(view)
+}
+
+// resumedSummaryChunk prepares the next chunk at the saved offset: legacy views
+// keep their old fitting, v2 uses the attributed chunker, and a pending compact
+// retry is rebuilt at its saved size and must match the parked digest.
+func resumedSummaryChunk(base seam.DispatchRequest, plan contextplan.Plan, cursor policySummaryCursor, summary string,
+	offset int, budget contextSummaryBudget, tokens int64, compactPending bool) (seam.DispatchRequest, int, int64, error) {
+	limit := budget.inputLimit(tokens)
+	if contextplan.LegacySourceView(plan.SourceView) {
+		if compactPending {
+			return seam.DispatchRequest{}, 0, 0, errors.New("message: a legacy source view cannot have a compact retry pending")
+		}
+		return nextContextSummaryChunkWithin(base, plan.SourceView, summary, plan.Source[offset:], limit, tokens)
+	}
+	if !compactPending {
+		return nextAttributedSummaryChunk(base, summary, plan.Source, offset, limit, tokens)
+	}
+	size := cursor.PendingSourceBytes
+	if !validSummaryChunkBounds(plan.Source, offset, size) {
+		return seam.DispatchRequest{}, 0, 0, errors.New("message: pending compact chunk bounds are outside the source")
+	}
+	spans, err := attributedSourceSpans(plan.Source)
+	if err != nil {
+		return seam.DispatchRequest{}, 0, 0, err
+	}
+	request := contextSummaryRequest(base, plan.SourceView, summary, attributedChunkText(plan.Source, offset, offset+size, spans), tokens)
+	request.ContextPreparationInstructions = contextbrief.CompactSummaryInstruction
+	estimate := contextplan.Estimate(request)
+	switch {
+	case estimate > limit:
+		return seam.DispatchRequest{}, 0, 0, fmt.Errorf("%w: compact pending chunk estimates %d, input budget %d", errContextSummaryFraming, estimate, limit)
+	case !matchesSummaryPendingDigest(cursor, request):
+		return seam.DispatchRequest{}, 0, 0, errors.New("message: rebuilt compact pending request differs from the parked request digest")
+	}
+	return request, size, estimate, nil
 }
