@@ -56,9 +56,6 @@ func appendCanonicalFrame(ctx context.Context, frame seam.ConversationFrame, bef
 	}
 	stored, err := storeJournalFrameContext(ctx, frame)
 	if err != nil {
-		if existing, replay := journalFrameFor(frame.OperationID, frame.EventKey); replay {
-			return existing, nil
-		}
 		return frame, err
 	}
 	return stored, nil
