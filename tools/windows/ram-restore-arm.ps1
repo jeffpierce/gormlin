@@ -181,7 +181,7 @@ function Invoke-RestoreArm {
         # deferred selected tab alone) and the rewrite still selects tab-1.
         Wait-RestoreArmEvidence @evidence -Stage stage0 -Step 0 -Active 1 -Deadline 24 -Clock $clock -Proc $proc
 
-        # Quiet for 3 s: no new GET, ACK, result or layout write.
+        # Quiet for 3 s: no new GET, ACK, result or layout write; a 3 s interval ending at or after 32 s is late, not quiet.
         $stamp = $null
         $stableSince = 0.0
         $quiet = $false
@@ -191,8 +191,10 @@ function Invoke-RestoreArm {
             if (-not (Test-RestoreArmEvidence @evidence -Step 0 -Active 1 -Stage quiet)) { $stamp = $null }
             else {
                 $now = Get-RestoreArmWitnessStamp $armDir
-                if ($stamp -cne $now) { $stamp = $now; $stableSince = $clock.Elapsed.TotalSeconds }
-                elseif (($clock.Elapsed.TotalSeconds - $stableSince) -ge 3) { $quiet = $true; break }
+                $at = $clock.Elapsed.TotalSeconds
+                if ($at -ge 32) { break }
+                if ($stamp -cne $now) { $stamp = $now; $stableSince = $at }
+                elseif (($at - $stableSince) -ge 3) { $quiet = $true; break }
             }
             Start-Sleep -Milliseconds 250
         }
