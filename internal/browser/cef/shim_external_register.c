@@ -15,25 +15,40 @@ static void external_set_str(cef_string_t* out, const unsigned short* value) {
   shim_set_str(out, value, shim_utf16_length(value));
 }
 
+/* The kind (1 gormlin-artifacts, 2 gormlin-objects) lives in the factory's own
+ * allocation, set once before the factory is registered and never written
+ * again, so CEF's IO thread reads it without a lock and still gets the right
+ * answer after unregister (no global is consulted). */
+typedef struct {
+  cef_scheme_handler_factory_t factory; /* must stay first: CEF gets &factory */
+  int kind;
+} external_factory_t;
+
 int shim_external_factory_kind(cef_scheme_handler_factory_t* factory) {
-  return factory == g_artifacts_factory ? 1 : 2;
+  return factory == NULL ? 0 : ((external_factory_t*)factory)->kind;
 }
 
-static cef_scheme_handler_factory_t* external_factory_new(void) {
-  cef_scheme_handler_factory_t* factory =
-      (cef_scheme_handler_factory_t*)shim_rc_new(sizeof(*factory));
-  if (factory != NULL) factory->create = shim_external_create;
-  return factory;
+static cef_scheme_handler_factory_t* external_factory_new(int kind) {
+  external_factory_t* f = (external_factory_t*)shim_rc_new(sizeof(*f));
+  if (f == NULL) return NULL;
+  f->factory.create = shim_external_create;
+  f->kind = kind;
+  return &f->factory;
 }
 
 int shim_external_register(cef_request_context_t* shell) {
   cef_string_t scheme, artifacts, objects;
   if (shell == NULL || shell->register_scheme_handler_factory == NULL) return 0;
+  /* Already registered (mirrors shim_home.c g_home_registered): keep the live
+   * factories; a second set would leak the first. A half-registered state
+   * (a failed unregister) is not success, but is not overwritten either. */
+  if (g_artifacts_registered || g_objects_registered)
+    return g_artifacts_registered && g_objects_registered;
   external_set_str(&scheme, SHIM_UTF16_LITERAL("https"));
   external_set_str(&artifacts, SHIM_UTF16_LITERAL("gormlin-artifacts"));
   external_set_str(&objects, SHIM_UTF16_LITERAL("gormlin-objects"));
-  g_artifacts_factory = external_factory_new();
-  g_objects_factory = external_factory_new();
+  g_artifacts_factory = external_factory_new(1);
+  g_objects_factory = external_factory_new(2);
   if (g_artifacts_factory == NULL || g_objects_factory == NULL) goto fail;
   g_artifacts_factory->base.add_ref(&g_artifacts_factory->base);
   if (!shell->register_scheme_handler_factory(shell, &scheme, &artifacts,
