@@ -81,6 +81,8 @@ export interface LiveControlReply {
   readonly command?: LiveControlCommand;
   readonly receipts?: readonly LiveControlReceipt[];
   readonly error?: LiveControlReplyError;
+  readonly truncated?: boolean;
+  readonly dropped_count?: number;
 }
 
 export interface LiveControlReplyError {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 
@@ -33,7 +34,7 @@ func continuityDecode(env Envelope, target any) error {
 
 func (r *Router) routeAgentContinuity(env Envelope, deps Deps, log *slog.Logger) {
 	if deps.Conversations == nil || deps.Endpoint == nil || deps.Lanes == nil {
-		r.replyError(env, seam.CodeRouteUnavailable, "Conversation continuity is unavailable.", log)
+		r.replyUnwired(env, "Conversation continuity is unavailable.", log)
 		return
 	}
 	lane := seam.LaneDiagnostic
@@ -45,6 +46,11 @@ func (r *Router) routeAgentContinuity(env Envelope, deps Deps, log *slog.Logger)
 		defer cancel()
 		body, err := continuityRequest(ctx, env, deps)
 		if err != nil {
+			var unwired unwiredRouteOwner
+			if errors.As(err, &unwired) && env.Kind != KindCommand {
+				r.replyUnwired(env, string(unwired), log)
+				return
+			}
 			logRefusalContext(log, "conversation continuity refused", err, seam.CodeRouteUnavailable, "schema", env.SchemaVersion, "code", typedCode(err, seam.CodeRouteUnavailable))
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, err.Error(), log)
 			return
@@ -61,7 +67,7 @@ func continuityRequest(ctx context.Context, env Envelope, deps Deps) (any, error
 	if env.SchemaVersion == SchemaConversationWindowState {
 		store, ok := deps.Conversations.(seam.ConversationWindowStateStore)
 		if !ok {
-			return nil, seam.TypedError{Code: seam.CodeRouteUnavailable, Message: "Saved chat tabs are unavailable."}
+			return nil, unwiredRouteOwner("Saved chat tabs are unavailable.")
 		}
 		if env.Kind == KindQuery {
 			if err := continuityDecode(env, &struct{}{}); err != nil {
@@ -80,7 +86,7 @@ func continuityRequest(ctx context.Context, env Envelope, deps Deps) (any, error
 	if env.SchemaVersion == SchemaConversationSelection {
 		store, ok := deps.Conversations.(seam.ConversationSelectionStore)
 		if !ok {
-			return nil, seam.TypedError{Code: seam.CodeRouteUnavailable, Message: "Saved conversation selection is unavailable."}
+			return nil, unwiredRouteOwner("Saved conversation selection is unavailable.")
 		}
 		if env.Kind == KindQuery {
 			if err := continuityDecode(env, &struct{}{}); err != nil {
@@ -99,7 +105,7 @@ func continuityRequest(ctx context.Context, env Envelope, deps Deps) (any, error
 	}
 	store, ok := deps.Conversations.(seam.AgentRouteStore)
 	if !ok {
-		return nil, seam.TypedError{Code: seam.CodeRouteUnavailable, Message: "Standing-agent destinations are unavailable."}
+		return nil, unwiredRouteOwner("Standing-agent destinations are unavailable.")
 	}
 	if env.Kind == KindQuery {
 		var query seam.AgentRouteQuery

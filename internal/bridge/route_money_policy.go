@@ -17,7 +17,7 @@ func init() {
 
 func (r *Router) routeMoneyPolicySummary(env Envelope, deps Deps, log *slog.Logger) {
 	if deps.MoneyPolicy == nil {
-		r.replyError(env, seam.CodeRouteUnavailable, "Estimated-money policy measurement is unavailable.", log)
+		r.replyUnwired(env, "Estimated-money policy measurement is unavailable.", log)
 		return
 	}
 	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {

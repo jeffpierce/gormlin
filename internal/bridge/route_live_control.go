@@ -73,7 +73,7 @@ func (r *Router) routeLiveControl(env Envelope, deps Deps, log *slog.Logger) {
 			// The cause goes in the log and in the reply, in plain words; whether
 			// the control took effect is on the command when one came back.
 			cause := callErr.Error()
-			reply.Error = &liveControlReplyError{Code: typedCode(callErr, seam.CodeRouteUnavailable), Message: "The worker control request did not complete: " + cause}
+			reply.Error = &liveControlReplyError{Code: typedCode(callErr, seam.CodeRouteUnavailable), Message: cause}
 			log.Warn("worker control request unsettled", "receipt", true, "schema", env.SchemaVersion,
 				"correlation_id", env.CorrelationID, "control_command_id", reply.CommandID, "code", reply.Error.Code,
 				"cause", cause, "elapsed_ms", time.Since(arrived).Milliseconds())
@@ -84,18 +84,78 @@ func (r *Router) routeLiveControl(env Envelope, deps Deps, log *slog.Logger) {
 		}
 		raw, encodeErr := json.Marshal(reply)
 		if encodeErr != nil || len(raw) > 16<<20 {
-			// Keep the lookup coordinate even if a history/result exceeds the wire
-			// bound. Never translate a failed delivery into a no-effect receipt.
-			reply = liveControlReply{CommandID: reply.CommandID, Error: &liveControlReplyError{
-				Code: seam.CodeProtocolUnqualified, Message: "The retained control reply exceeds its read limit or could not be encoded. Read the command by command_id or request a smaller history; delivery failure does not establish no effect."}}
+			trimLiveControlReply(&reply)
+			reply.Truncated = true
+			dropped := 0
+			reply.DroppedCount = &dropped
+			raw, encodeErr = json.Marshal(reply)
+			if encodeErr == nil && len(raw) > 16<<20 && reply.Receipts != nil {
+				raw, encodeErr = boundLiveControlReceipts(&reply, (16<<20)-1024)
+			}
+			if encodeErr != nil || len(raw) > 16<<20 {
+				reply = liveControlReply{CommandID: reply.CommandID, Error: &liveControlReplyError{
+					Code: seam.CodeProtocolUnqualified, Message: "The retained control reply exceeds its read limit or could not be encoded. Read the command by command_id or request a smaller history; delivery failure does not establish no effect."}}
+				raw, encodeErr = json.Marshal(reply)
+			}
 			log.Warn("worker control reply bounded", "receipt", true, "schema", env.SchemaVersion,
-				"correlation_id", env.CorrelationID, "control_command_id", reply.CommandID)
+				"correlation_id", env.CorrelationID, "control_command_id", reply.CommandID, "cause", "reply_too_large", "truncated", true)
 		}
 		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, reply)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {
 		r.replyRejection(env, rejection, log)
+	}
+}
+
+func boundLiveControlReceipts(reply *liveControlReply, maxBytes int) ([]byte, error) {
+	all := *reply.Receipts
+	low, high := 0, len(all)
+	for low < high {
+		keep := low + (high-low+1)/2
+		dropped := len(all) - keep
+		reply.Receipts = receiptPrefix(all, keep)
+		reply.DroppedCount = &dropped
+		raw, err := json.Marshal(reply)
+		if err == nil && len(raw) <= maxBytes {
+			low = keep
+		} else {
+			high = keep - 1
+		}
+	}
+	dropped := len(all) - low
+	reply.Receipts = receiptPrefix(all, low)
+	reply.DroppedCount = &dropped
+	return json.Marshal(reply)
+}
+
+func receiptPrefix(receipts []seam.LiveControlReceipt, count int) *[]seam.LiveControlReceipt {
+	kept := receipts[:count]
+	return &kept
+}
+
+func trimLiveControlReply(reply *liveControlReply) {
+	if reply.Command != nil {
+		command := reply.Command
+		command.Text, command.Waiter = "", nil
+		command.Actor, command.OriginalActor, command.Target = seam.LiveControlActor{}, seam.LiveControlActor{}, seam.LiveControlTarget{}
+		if command.Result != nil {
+			result := command.Result
+			result.SteerDelivery, result.Detach = nil, nil
+			result.Failure, result.PriorFailure = nil, nil
+			result.ReturnedTurnID, result.TerminalStatus, result.Reason = "", "", ""
+			result.Target = seam.LiveControlTarget{}
+		}
+	}
+	if reply.Receipts != nil {
+		for i := range *reply.Receipts {
+			receipt := &(*reply.Receipts)[i]
+			receipt.Text, receipt.Waiter, receipt.Target = "", nil, seam.LiveControlTarget{}
+			receipt.Result.SteerDelivery, receipt.Result.Detach = nil, nil
+			receipt.Result.Failure, receipt.Result.PriorFailure = nil, nil
+			receipt.Result.ReturnedTurnID, receipt.Result.TerminalStatus, receipt.Result.Reason = "", "", ""
+			receipt.Result.Target = seam.LiveControlTarget{}
+		}
 	}
 }
 

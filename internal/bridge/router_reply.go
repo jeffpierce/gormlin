@@ -25,6 +25,11 @@ func (r *Router) replyError(env Envelope, code seam.Code, msg string, log *slog.
 // and then to an omitted field. Route handlers that hold the error should call
 // this instead of replyError so a refusal reaches the page as glyph+word.
 func (r *Router) replyTypedError(env Envelope, err error, fallback seam.Code, msg string, log *slog.Logger) {
+	var unwired unwiredRouteOwner
+	if errors.As(err, &unwired) {
+		r.replyUnwired(env, string(unwired), log)
+		return
+	}
 	code := typedCode(err, fallback)
 	cause := typedRefusal(err)
 	if cause == seam.RefusalUnclassified {

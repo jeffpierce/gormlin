@@ -28,11 +28,13 @@ type LiveControlRequest struct {
 // establish that the request had no effect; Command, CommandID and Receipts
 // carry whatever was retained.
 type LiveControlReply struct {
-	CommandID OpaqueID               `json:"command_id,omitempty"`
-	Target    *LiveControlTarget     `json:"target,omitempty"`
-	Command   *LiveControlCommand    `json:"command,omitempty"`
-	Receipts  *[]LiveControlReceipt  `json:"receipts,omitempty"`
-	Error     *LiveControlReplyError `json:"error,omitempty"`
+	CommandID    OpaqueID               `json:"command_id,omitempty"`
+	Target       *LiveControlTarget     `json:"target,omitempty"`
+	Command      *LiveControlCommand    `json:"command,omitempty"`
+	Receipts     *[]LiveControlReceipt  `json:"receipts,omitempty"`
+	Error        *LiveControlReplyError `json:"error,omitempty"`
+	Truncated    bool                   `json:"truncated,omitempty"`
+	DroppedCount *int                   `json:"dropped_count,omitempty"`
 }
 
 type LiveControlReplyError struct {

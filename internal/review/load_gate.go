@@ -12,15 +12,15 @@ import (
 )
 
 // The review book is read from disk after startup, off the path that paints
-// the chat (Host.Load). A host holds its store's gate shut until that read
-// finishes: a request waits for it a little, then is told plainly that review
-// history is still loading. The gate never answers with an empty book, which
-// would look like "nothing to review".
+// the chat (Host.Load). Reads wait up to 15 seconds; commands wait 2 seconds
+// and keep the existing review_loading refusal. The gate never answers with
+// an empty book, which would look like "nothing to review".
 const (
-	loadWaitBound  = 2 * time.Second         // longest a route or tool request waits for the load
-	innerWaitBound = 30 * time.Second        // longest the host's own work (a DAG offer) waits: it cannot be asked again
-	loadRetryAfter = 1500 * time.Millisecond // what a loading refusal tells the caller
-	loadRetryEvery = 15 * time.Second        // a failed load is tried again by a request at most this often
+	loadWaitBound    = 15 * time.Second // leaves room inside the page's 20-second read deadline
+	commandWaitBound = 2 * time.Second
+	innerWaitBound   = 30 * time.Second // longest the host's own work (a DAG offer) waits: it cannot be asked again
+	loadRetryAfter   = 1500 * time.Millisecond
+	loadRetryEvery   = 15 * time.Second // a failed load is tried again by a request at most this often
 )
 
 type gateState int
@@ -115,10 +115,9 @@ func (g *loadGate) nudge() {
 	}
 }
 
-// await returns nil once the book is readable. While the load runs it waits up
-// to bound; then it returns a typed refusal that says review is still
-// loading, or the real cause when the load failed. caller names the route or
-// tool for the log line that records the wait.
+// await returns nil once the book is readable. It waits up to bound; expiry
+// returns the established review_loading refusal and a warning receipt, while a
+// failed load returns its real cause. caller names the route or tool for the log.
 func (g *loadGate) await(ctx context.Context, caller string, bound time.Duration, log *slog.Logger) error {
 	if !g.held.Load() {
 		return nil
@@ -133,7 +132,12 @@ func (g *loadGate) await(ctx context.Context, caller string, bound time.Duration
 	if state == gateFailed {
 		outcome, err = "load_failed", loadFailedError(cause)
 	} else {
-		timer := time.NewTimer(bound)
+		var timer *time.Timer
+		var timeout <-chan time.Time
+		if bound > 0 {
+			timer = time.NewTimer(bound)
+			timeout = timer.C
+		}
 		select {
 		case <-done:
 			g.mu.Lock()
@@ -142,12 +146,14 @@ func (g *loadGate) await(ctx context.Context, caller string, bound time.Duration
 			if state != gateLoaded {
 				outcome, err = "load_failed", loadFailedError(cause)
 			}
-		case <-timer.C:
+		case <-timeout:
 			outcome, err = "still_loading", loadingError()
 		case <-ctx.Done():
 			outcome, err = "cancelled", ctx.Err()
 		}
-		timer.Stop()
+		if timer != nil {
+			timer.Stop()
+		}
 	}
 	if caller == "" {
 		caller = "review.internal"
@@ -155,8 +161,14 @@ func (g *loadGate) await(ctx context.Context, caller string, bound time.Duration
 	attrs := []any{"module", "review", "caller", caller, "waited_ms", time.Since(started).Milliseconds(), "outcome", outcome}
 	if err != nil {
 		attrs = append(attrs, "cause", err.Error())
+	} else {
+		attrs = append(attrs, "cause", "review_history_load_in_progress", "receipt", true)
 	}
-	log.Info("review request waited for load", attrs...)
+	if outcome == "still_loading" {
+		log.Warn("review history load wait expired", append(attrs, "receipt", true)...)
+	} else {
+		log.Info("review request waited for load", attrs...)
+	}
 	return err
 }
 
@@ -209,4 +221,13 @@ func (s *Store) ready(ctx context.Context, method string) error {
 		return nil
 	}
 	return s.book.gate.await(ctx, callerOf(ctx, method), loadWaitBound, s.log)
+}
+
+// readyCommand preserves the short retryable refusal for commands. A command
+// may take effect after its page has stopped waiting, so it is never retried.
+func (s *Store) readyCommand(ctx context.Context, method string) error {
+	if s == nil || s.book == nil {
+		return nil
+	}
+	return s.book.gate.await(ctx, callerOf(ctx, method), commandWaitBound, s.log)
 }

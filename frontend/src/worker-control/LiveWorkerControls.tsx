@@ -8,7 +8,7 @@ import { stateFor } from '../state-vocab';
 import './liveWorkerControls.css';
 
 export interface LiveWorkerControlsProps { readonly client: LiveControlClient; readonly operationId: string; readonly label?: string; readonly terminal?: boolean }
-type View = { operation: string; target?: LiveControlTarget; receipts?: readonly LiveControlReceipt[]; liveError?: string; historyError?: string; refreshing: boolean };
+type View = { operation: string; target?: LiveControlTarget; receipts?: readonly LiveControlReceipt[]; liveError?: string; historyError?: string; historyTruncated?: boolean; historyDroppedCount?: number; refreshing: boolean };
 type Retained = { input: LiveControlInput; command?: LiveControlCommand; waiting: boolean; needsRead: boolean };
 const settled = (command?: LiveControlCommand): boolean => Boolean(command && ['queued', 'delivered', 'acknowledged', 'terminal', 'refused_no_effect', 'rejected', 'detached', 'already_done'].includes(command.state));
 const timeText = (value?: string): string => !value || value.startsWith('0001-') ? 'Not observed' : value;
@@ -104,7 +104,8 @@ export function LiveWorkerControls({ client, operationId, label = 'Worker contro
       client.liveControlHistory({ operation_id: operationId, limit: 32 }).then((reply) => {
         if (!current()) return;
         setView((old) => ({ ...old, receipts: reply.receipts ?? old.receipts,
-          historyError: reply.error ? 'Retained control history could not be read. Previously read receipts remain below.' : undefined }));
+          historyError: reply.error ? 'Retained control history could not be read. Previously read receipts remain below.' : undefined,
+          ...(reply.error ? {} : { historyTruncated: reply.truncated, historyDroppedCount: reply.dropped_count }) }));
       }).catch(() => {
         if (current()) setView((old) => ({ ...old, historyError: 'Retained control history could not be read. Refresh to check again.' }));
       }),
@@ -217,6 +218,7 @@ export function LiveWorkerControls({ client, operationId, label = 'Worker contro
     </div>)}
     <details className="liveWorkerControls__history"><summary>Retained control receipts ({visible.receipts?.length ?? 'not read'})</summary>
       {visible.historyError && <p role="alert"><CodedMessage text={visible.historyError} /></p>}
+      {visible.historyTruncated && <p role="status">Receipt details were shortened to fit. {visible.historyDroppedCount ?? 0} receipt{visible.historyDroppedCount === 1 ? '' : 's'} omitted.</p>}
       {visible.receipts?.length === 0 && <p>No control receipts observed for this operation.</p>}
       {!visible.receipts && <p>History has not been read successfully. It can be read even when the live owner is unavailable.</p>}
       {visible.receipts?.map((item) => <article className="liveWorkerControls__receipt" key={item.command_id}><p><strong>{item.action}</strong> · {observation(item.action, item.result, item.state)}</p><ReceiptDetail item={item} /></article>)}

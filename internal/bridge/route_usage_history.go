@@ -25,7 +25,7 @@ func (r *Router) routeUsageHistory(env Envelope, deps Deps, log *slog.Logger) {
 		return
 	}
 	if deps.UsageHistory == nil || deps.Lanes == nil {
-		r.replyError(env, seam.CodeRouteUnavailable, "Usage history is unavailable on this host.", log)
+		r.replyUnwired(env, "Usage history is unavailable on this host.", log)
 		return
 	}
 	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {

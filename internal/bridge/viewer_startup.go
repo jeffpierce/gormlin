@@ -14,8 +14,9 @@ import (
 // registered endpoint and saved-chat owners and keeps them alive through Retire.
 // Start sends ChatOnly Ready. Saved chat, retained goal and DAG controls,
 // command-job Cancel and provider Recovery Stop run before full publication.
-// Other known requests get route-unavailable/startup-incomplete. Retry background
-// reads after full Ready. A refused command must be submitted again explicitly.
+// Other known reads and page events wait in a bounded queue for full Ready.
+// Expired waits get route-unavailable/startup-incomplete. A refused command
+// must be submitted again explicitly.
 func NewStartupViewerSession(ch seam.PageChannel, early Deps, ready hostwire.HostReady) (*ViewerSession, error) {
 	if early.Conversations == nil || early.Journal == nil || early.Lanes == nil {
 		return nil, errors.New("bridge: startup viewer requires conversation, journal and lane owners")
@@ -67,8 +68,20 @@ func (s *ViewerSession) Publish(normal Deps, ready hostwire.HostReady, fanout *S
 		s.mu.Unlock()
 		return s.failPublication("publish", err)
 	}
+	waiting := append([]viewerRequest(nil), s.waiting...)
+	s.waiting = nil
+	for i := range waiting {
+		if waiting[i].timer != nil {
+			waiting[i].timer.Stop()
+		}
+	}
 	s.mu.Unlock()
 	s.phaseReceipt("viewer.published", viewerFull)
+	for _, request := range waiting {
+		s.log.Info("viewer startup request released", "module", "bridge", "receipt", true, "schema_version", request.env.SchemaVersion,
+			"correlation_id", request.env.CorrelationID, "cause", "owner_ready", "queue_wait_ms", time.Since(request.at).Milliseconds())
+		go s.router.handle(request.kind, request.raw, normal)
+	}
 	return nil
 }
 
@@ -134,6 +147,35 @@ func (s *ViewerSession) handleEarly(kind string, raw json.RawMessage, deps Deps)
 		s.router.routeStartupJobCancel(deps.Lanes.captureRequestFrom(env, epoch), deps, "viewer_early", arrived)
 		return
 	}
+	if !startupChatRequest(env) && (env.Kind == KindQuery || env.SchemaVersion == seam.SchemaUIEvent) {
+		s.mu.Lock()
+		route := s.ingress.Load()
+		if route.phase == viewerFull {
+			s.mu.Unlock()
+			s.router.handleEnvelope(deps.Lanes.captureRequestFrom(env, epoch), route.deps)
+			return
+		}
+		if route.phase != viewerEarly {
+			s.mu.Unlock()
+			cause := "viewer_not_early"
+			if route.phase == viewerClosed {
+				cause = "viewer_retired"
+			}
+			s.log.Info("viewer startup request dropped", "module", "bridge", "receipt", true,
+				"correlation_id", env.CorrelationID, "schema_version", env.SchemaVersion,
+				"cause", cause, "queue_wait_ms", time.Since(arrived).Milliseconds())
+			return
+		}
+		s.waitSeq++
+		request := viewerRequest{id: s.waitSeq, kind: kind, raw: append(json.RawMessage(nil), raw...), env: env, at: arrived}
+		request.timer = time.AfterFunc(s.waitBound, func() { s.expireStartupRequest(request.id, env) })
+		s.waiting = append(s.waiting, request)
+		depth := len(s.waiting)
+		s.mu.Unlock()
+		s.log.Info("viewer startup request queued", "module", "bridge", "receipt", true, "correlation_id", env.CorrelationID,
+			"schema_version", env.SchemaVersion, "kind", env.Kind, "queue_depth", depth, "cause", "owner_not_ready")
+		return
+	}
 	if !startupChatRequest(env) {
 		s.phaseReceipt("viewer.ingress_refused", viewerEarly, "cause", seam.RefusalStartupIncomplete,
 			"correlation_id", env.CorrelationID, "schema_version", env.SchemaVersion, "kind", env.Kind)
@@ -141,4 +183,25 @@ func (s *ViewerSession) handleEarly(kind string, raw json.RawMessage, deps Deps)
 		return
 	}
 	s.router.handleEnvelope(deps.Lanes.captureRequestFrom(env, epoch), deps)
+}
+
+func (s *ViewerSession) expireStartupRequest(id uint64, env Envelope) {
+	s.mu.Lock()
+	removed := false
+	for i := range s.waiting {
+		if s.waiting[i].id == id {
+			s.waiting = append(s.waiting[:i], s.waiting[i+1:]...)
+			removed = true
+			break
+		}
+	}
+	depth := len(s.waiting)
+	s.mu.Unlock()
+	if !removed {
+		return
+	}
+	s.log.Warn("viewer startup request wait expired", "module", "bridge", "receipt", true,
+		"correlation_id", env.CorrelationID, "schema_version", env.SchemaVersion,
+		"cause", "owner_not_ready", "queue_depth", depth)
+	s.router.replyErrorCause(env, seam.CodeRouteUnavailable, startupUnavailableMessage, seam.RefusalStartupIncomplete, s.log)
 }

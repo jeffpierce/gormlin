@@ -17,6 +17,8 @@ import (
 
 var ErrViewerRetired = errors.New("bridge: viewer retired")
 
+const viewerStartupWaitBound = 30 * time.Second
+
 type viewerPhase string
 
 const (
@@ -34,19 +36,31 @@ type viewerIngress struct {
 // ViewerSession owns a viewer router, subscription and transport. The host owns
 // the endpoint and shared work, and stops its receive pump before endpoint cleanup.
 type ViewerSession struct {
-	mu      sync.Mutex
-	ingress atomic.Pointer[viewerIngress]
-	router  *Router
-	closer  io.Closer
-	deps    Deps // immutable initial owners
-	ready   hostwire.HostReady
-	fanout  *StateFanout
-	sub     *StateSubscription
-	deliver chan struct{}
-	log     *slog.Logger
-	opened  time.Time
-	done    chan struct{}
-	cause   error
+	mu        sync.Mutex
+	ingress   atomic.Pointer[viewerIngress]
+	router    *Router
+	closer    io.Closer
+	deps      Deps // immutable initial owners
+	ready     hostwire.HostReady
+	fanout    *StateFanout
+	sub       *StateSubscription
+	deliver   chan struct{}
+	log       *slog.Logger
+	opened    time.Time
+	waiting   []viewerRequest
+	waitSeq   uint64
+	waitBound time.Duration
+	done      chan struct{}
+	cause     error
+}
+
+type viewerRequest struct {
+	id    uint64
+	kind  string
+	raw   json.RawMessage
+	env   Envelope
+	at    time.Time
+	timer *time.Timer
 }
 
 // NewViewerSession constructs a standalone full viewer. The transport must
@@ -83,7 +97,7 @@ func newViewerSession(ch seam.PageChannel, deps Deps, ready hostwire.HostReady, 
 	log := deps.Log.With("endpoint_id", endpoint.EndpointID, "host_incarnation", ready.HostIncarnation)
 	deps.Log = log
 	s := &ViewerSession{closer: closer, deps: deps, ready: ready, fanout: fanout,
-		log: log, opened: time.Now(), done: make(chan struct{}), deliver: make(chan struct{})}
+		log: log, opened: time.Now(), waitBound: viewerStartupWaitBound, done: make(chan struct{}), deliver: make(chan struct{})}
 	// Attach would install a host-lifetime browser subscription. The viewer
 	// borrows those route owners while the desktop retains the subscription.
 	s.router = &Router{ch: ch, log: log, viewerFrames: newViewerFrameStream(ch, deps)}
@@ -202,7 +216,19 @@ func (s *ViewerSession) Retire(ctx context.Context) error {
 	s.mu.Lock()
 	s.fenceLocked(ErrViewerRetired)
 	sub := s.sub
+	waiting := append([]viewerRequest(nil), s.waiting...)
+	s.waiting = nil
+	for i := range waiting {
+		if waiting[i].timer != nil {
+			waiting[i].timer.Stop()
+		}
+	}
 	s.mu.Unlock()
+	for _, request := range waiting {
+		s.log.Info("viewer startup request dropped", "module", "bridge", "receipt", true,
+			"correlation_id", request.env.CorrelationID, "schema_version", request.env.SchemaVersion,
+			"cause", "viewer_retired", "queue_wait_ms", time.Since(request.at).Milliseconds())
+	}
 	if sub != nil {
 		sub.Stop()
 	}

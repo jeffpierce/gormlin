@@ -50,7 +50,7 @@ func isConversationSchema(schema string) bool {
 
 func (r *Router) routeConversation(env Envelope, deps Deps, log *slog.Logger) {
 	if deps.Conversations == nil || deps.Journal == nil || deps.Endpoint == nil {
-		r.replyError(env, seam.CodeRouteUnavailable, "Conversation workflow is unavailable.", log)
+		r.replyUnwired(env, "Conversation workflow is unavailable.", log)
 		return
 	}
 	lane, submit := conversationLane(env, deps.Lanes)

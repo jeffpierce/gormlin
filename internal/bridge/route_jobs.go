@@ -3,6 +3,7 @@ package bridge
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -35,7 +36,7 @@ func init() {
 
 func (r *Router) routeJobs(env Envelope, deps Deps, log *slog.Logger) {
 	if deps.Jobs == nil || deps.Endpoint == nil {
-		r.replyError(env, seam.CodeRouteUnavailable, "Command jobs are unavailable.", log)
+		r.replyUnwired(env, "Command jobs are unavailable.", log)
 		return
 	}
 	arrived := time.Now()
@@ -56,6 +57,15 @@ func (r *Router) routeJobs(env Envelope, deps Deps, log *slog.Logger) {
 		if err != nil {
 			if measured {
 				logJobsRead(log, env, arrived, started, 0, 0, "read_failed", err)
+			}
+			var unwired unwiredRouteOwner
+			if errors.As(err, &unwired) {
+				if measured {
+					r.replyUnwiredMessage(env)
+				} else {
+					r.replyUnwired(env, string(unwired), log)
+				}
+				return
 			}
 			replyLog := log
 			if env.SchemaVersion == SchemaJobsCancel {
@@ -116,7 +126,7 @@ func jobsRequest(ctx context.Context, env Envelope, deps Deps) (any, error) {
 		}
 		controller, ok := deps.Jobs.(seam.HeldJobResultController)
 		if !ok {
-			return nil, seam.TypedError{Code: seam.CodeRouteUnavailable, Message: "Held job result review is unavailable."}
+			return nil, unwiredRouteOwner("Held job result review is unavailable.")
 		}
 		return controller.ListHeldJobResults(ctx, actor)
 	case SchemaJobsStatus:
@@ -138,7 +148,7 @@ func jobsRequest(ctx context.Context, env Envelope, deps Deps) (any, error) {
 		}
 		reader, ok := deps.Jobs.(seam.JobActionPageReader)
 		if !ok {
-			return nil, seam.TypedError{Code: seam.CodeRouteUnavailable, Message: "Command action history is unavailable."}
+			return nil, unwiredRouteOwner("Command action history is unavailable.")
 		}
 		return reader.ActionsPage(ctx, actor, q)
 	case seam.SchemaJobsGoalChoices:

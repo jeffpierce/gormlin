@@ -17,7 +17,7 @@ func init() {
 
 func (r *Router) routeTimePolicySummary(env Envelope, deps Deps, log *slog.Logger) {
 	if deps.TimePolicy == nil {
-		r.replyError(env, seam.CodeRouteUnavailable, "Elapsed-time policy measurement is unavailable.", log)
+		r.replyUnwired(env, "Elapsed-time policy measurement is unavailable.", log)
 		return
 	}
 	ok, rejection := deps.Lanes.SubmitRequest(seam.LaneDiagnostic, env, func(ctx context.Context) {

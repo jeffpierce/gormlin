@@ -1,9 +1,11 @@
 package review
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -125,7 +127,7 @@ func TestRequestDuringLoadWaitsThenSucceeds(t *testing.T) {
 	select {
 	case err := <-got:
 		t.Fatalf("a request answered before the load finished: %v", err)
-	case <-time.After(150 * time.Millisecond):
+	case <-time.After(2100 * time.Millisecond):
 	}
 	close(release)
 	if err := <-loadDone; err != nil {
@@ -136,21 +138,24 @@ func TestRequestDuringLoadWaitsThenSucceeds(t *testing.T) {
 	}
 }
 
-// A load that outlasts the bound is refused plainly, never answered with an empty list.
-func TestRequestRefusedPlainlyWhileLoadingTooLong(t *testing.T) {
-	store := &Store{book: newBook(lazyFixture(t, "", "proposed"), quiet()), log: quiet()}
+// A long-held load returns the established refusal and keeps the warning at its decision point.
+func TestRequestWaitBoundReturnsLoadingRefusal(t *testing.T) {
+	var logs bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logs, nil))
+	store := &Store{book: newBook(lazyFixture(t, "", "proposed"), log), log: log}
 	store.book.gate.arm(func() {})
 	started := time.Now()
-	rows, err := store.RunProposals(context.Background(), "p", "run1")
-	if err == nil || rows != nil || !IsLoading(err) {
-		t.Fatalf("rows %v err %v", rows, err)
-	}
+	err := store.book.gate.await(context.Background(), "test.route", 10*time.Millisecond, log)
 	var typed seam.TypedError
-	if !errors.As(err, &typed) || typed.CauseType != seam.RefusalStartupIncomplete || typed.UnderlyingCause.RetryAfterMS == nil || !strings.Contains(typed.Message, "still loading") {
-		t.Fatalf("refusal is not the typed loading answer: %+v", typed)
+	if !errors.As(err, &typed) || typed.CauseType != seam.RefusalStartupIncomplete ||
+		!IsLoading(err) || !strings.Contains(typed.Message, "Review history is still loading") {
+		t.Fatalf("wait refusal was not plain and retryable: %+v", err)
 	}
-	if waited := time.Since(started); waited < loadWaitBound-100*time.Millisecond || waited > loadWaitBound+time.Second {
-		t.Fatalf("waited %v, bound %v", waited, loadWaitBound)
+	if waited := time.Since(started); waited < 10*time.Millisecond || waited > time.Second {
+		t.Fatalf("waited %v for injected 10ms bound", waited)
+	}
+	if !strings.Contains(logs.String(), "level=WARN") || !strings.Contains(logs.String(), "still_loading") || !strings.Contains(logs.String(), "receipt=true") {
+		t.Fatalf("load wait expiry warning missing: %s", logs.String())
 	}
 }
 

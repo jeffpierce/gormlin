@@ -68,7 +68,7 @@ func (r *Router) routeReview(env Envelope, deps Deps, log *slog.Logger) {
 		}
 		if err != nil {
 			if reviewStillLoading(err) {
-				// Expected for a few seconds after startup, not a fault: the page asks again.
+				// Reads wait up to 15 seconds; a longer load returns review_loading. The gate logs the wait outcome.
 				log.Info("review request deferred: history still loading", append(attrs, "cause", err.Error(), "duration_ms", time.Since(started).Milliseconds())...)
 			} else {
 				log.Warn("review request failed", append(attrs, "cause", err.Error())...)
