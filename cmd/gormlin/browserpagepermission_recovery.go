@@ -6,8 +6,27 @@ import (
 
 // One joined worker owns cancellation, shadow retry and effect-release work.
 // No recovery path below ever calls RespondPagePermissionCurrent.
-func (b *browserWiring) reconcilePagePermissionOperations(host *cef.Host) bool {
+type pagePermissionRecoveryHost interface {
+	PagePermissionEffectsRetired() bool
+	CancelPagePermission(uint64, cef.PagePermissionProfile) (cef.PagePermissionAnswerObservation, error)
+	ReconcilePagePermissionEffect(uint64, cef.PagePermissionProfile, func() (cef.PagePermissionStamp, error)) (int, error)
+	ReleasePagePermissionEffect(uint64, cef.PagePermissionProfile) error
+}
+
+func (b *browserWiring) reconcilePagePermissionOperations(host pagePermissionRecoveryHost) bool {
 	if host.PagePermissionEffectsRetired() {
+		b.pageAccess.operationMu.Lock()
+		for id, op := range b.pageAccess.operations {
+			if op.releaseWanted || op.effectRetired || op.callback != cef.PagePermissionCallbackHeld {
+				cause := "callback_outcome_unknown"
+				if op.effectRetired {
+					cause = "native_effect_context_retired"
+				}
+				b.log.Info("browser page permission recovery released", "module", "browser", "receipt", true,
+					"request_id", id, "cause", cause, "callback_state", string(op.callback), "original_callback_replayed", false)
+			}
+		}
+		b.pageAccess.operationMu.Unlock()
 		b.retirePagePermissionRecoveryOwners()
 		return true
 	}
@@ -29,14 +48,26 @@ func (b *browserWiring) reconcilePagePermissionOperations(host *cef.Host) bool {
 	return complete
 }
 
-func (b *browserWiring) recoverPagePermissionOperation(host *cef.Host, op *pagePermissionOperation) bool {
+func (b *browserWiring) recoverPagePermissionOperation(host pagePermissionRecoveryHost, op *pagePermissionOperation) bool {
 	b.pageAccess.operationMu.Lock()
 	if b.pageAccess.operations[op.base.requestID] != op || op.busy || op.ingressPending {
 		b.pageAccess.operationMu.Unlock()
 		return true
 	}
 	op.busy = true
-	cancel, release, callback := op.cancelRequested, op.releaseWanted, op.callback
+	cancel, release, callback, effectRetired := op.cancelRequested, op.releaseWanted, op.callback, op.effectRetired
+	releaseCause := ""
+	if release {
+		switch {
+		case effectRetired || op.recovery == "unavailable":
+			releaseCause = "native_effect_context_retired"
+		case op.answerSent:
+			releaseCause = "answer_sent_readback_unconfirmed"
+		case callback == cef.PagePermissionCallbackUnknown || op.recovery == "unknown":
+			releaseCause = "callback_outcome_unknown"
+		}
+	}
+	logRelease := releaseCause != "" && !op.releaseLogged
 	intent, p := op.intent, op.base
 	b.pageAccess.operationMu.Unlock()
 	if cancel {
@@ -102,7 +133,7 @@ func (b *browserWiring) recoverPagePermissionOperation(host *cef.Host, op *pageP
 				op.detail = "The setting changed while Gormlin was checking it. The original request is not sent again. Review the current settings or cancel this pending choice."
 			}
 			if result == 0 {
-				op.effectRetired = true
+				op.effectRetired, op.releaseWanted = true, true
 				op.recovery = "unavailable"
 				op.detail = "The exact native effect context is unavailable. Original delivery is unknown. Cancel this pending choice."
 			}
@@ -136,8 +167,27 @@ func (b *browserWiring) recoverPagePermissionOperation(host *cef.Host, op *pageP
 	if err := host.ReleasePagePermissionEffect(p.requestID, p.profile); err != nil {
 		b.pageAccess.operationMu.Lock()
 		op.busy = false
+		op.releaseFailures++
+		failures := op.releaseFailures
+		warn := failures >= 3 && !op.releaseFailureWarned
+		if warn {
+			op.releaseFailureWarned = true
+		}
 		b.pageAccess.operationMu.Unlock()
+		if warn {
+			b.log.Warn("browser page permission effect release failed", "module", "browser", "receipt", true,
+				"request_id", p.requestID, "cause", "page_permission_effect_release_failed", "consecutive_failures", failures, "error", err.Error())
+		}
 		return false
+	}
+	if logRelease {
+		b.pageAccess.operationMu.Lock()
+		op.releaseLogged = true
+		failures := op.releaseFailures
+		b.pageAccess.operationMu.Unlock()
+		b.log.Info("browser page permission recovery released", "module", "browser", "receipt", true,
+			"request_id", p.requestID, "cause", releaseCause, "callback_state", string(callback),
+			"prior_release_failures", failures, "original_callback_replayed", false)
 	}
 	b.pageAccess.operationMu.Lock()
 	terminalCause, finalCallback, remembered := op.terminalCause, op.callback, op.remembered

@@ -51,7 +51,7 @@ func (b *browserWiring) observePagePermissionTerminal(profile cef.PagePermission
 				op.releaseWanted = true
 				op.recovery = "cancelled"
 			} else {
-				op.visible = true
+				op.visible, op.releaseWanted = true, true
 				op.recovery = "unknown"
 			}
 			op.detail = "Native callback ownership ended. Original resource delivery is unconfirmed; the callback will not be replayed."

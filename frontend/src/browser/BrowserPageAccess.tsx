@@ -23,8 +23,15 @@ function wants(p: BrowserPagePermission): string {
   return labels.length > 1 ? `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}` : labels[0] ?? 'use a browser feature';
 }
 
+function permissionOutcomeText(p: BrowserPagePermission): string {
+  if (p.recovery_detail === 'Answer sent.' || p.recovery_detail === 'Answer not confirmed. Ask again if you still want it.') return p.recovery_detail;
+  return 'Not granted. Ask again if you still want it.';
+}
+
 function requestText(p: BrowserPagePermission): string {
-  if (p.callback_state && p.callback_state !== 'held') return `${hostOf(p.origin)} permission outcome. ${p.recovery_detail ?? 'The original request will not be replayed.'}`;
+  if (p.callback_state && p.callback_state !== 'held') {
+    return `${hostOf(p.origin)} ${permissionOutcomeText(p)}`;
+  }
   const scope = p.scope === 'secure_session' ? ` ${securePermissionScopeNote}` : '';
   const appScheme = p.permissions[0]?.slice('open_app_'.length) ?? 'application';
   return `${hostOf(p.origin)} wants to ${p.app ? `open ${p.app} for ${appScheme}: links` : wants(p)}.${scope}`;
@@ -50,7 +57,10 @@ export function BrowserPageAccess({ prompts, popups, rules, rulesOpen, onRulesCl
   currentMine.current = mine;
   const currentTabId = useRef(activeTabId);
   currentTabId.current = activeTabId;
-  const [announcement, setAnnouncement] = useState('');
+  const [announcement, setAnnouncement] = useState(() => mine
+    .filter((p) => p.callback_state && p.callback_state !== 'held')
+    .map(requestText)
+    .join(' '));
   const promptIds = mine.map((prompt) => prompt.id);
   const firstId = promptIds[0];
   const promptSignature = JSON.stringify(promptIds);
@@ -62,9 +72,12 @@ export function BrowserPageAccess({ prompts, popups, rules, rulesOpen, onRulesCl
     for (const prompt of mine) seenPromptIds.current.add(key(prompt));
     if (added.length > 0) {
       announcedPromptIds.current = added.map(key);
-      const recovery = added.some((p) => p.recovery_state || (p.callback_state && p.callback_state !== 'held'));
-      const label = recovery ? 'Permission status updated' : added.length === 1 ? 'New permission request' : 'New permission requests';
-      setAnnouncement(`${label}: ${added.map(requestText).join(' ')} ${recovery ? 'Use Tab to review the status and current controls.' : 'Use Tab to reach the request; no choice has been made.'}`);
+      const outcomes = added.filter((p) => p.callback_state && p.callback_state !== 'held');
+      if (outcomes.length > 0) setAnnouncement(outcomes.map(requestText).join(' '));
+      else {
+        const label = added.length === 1 ? 'New permission request' : 'New permission requests';
+        setAnnouncement(`${label}: ${added.map(requestText).join(' ')} Use Tab to reach the request; no choice has been made.`);
+      }
     } else if (announcedPromptIds.current.some((id) => !mine.some((prompt) => key(prompt) === id))) {
       announcedPromptIds.current = [];
       setAnnouncement('');
@@ -139,12 +152,12 @@ export function BrowserPageAccess({ prompts, popups, rules, rulesOpen, onRulesCl
       const previous = event.relatedTarget;
       if (!restoringActionFocus.current && previous instanceof HTMLElement && previous.isConnected && !previous.closest('[data-page-permission-prompt-id]')) promptReturnFocus.current = previous;
     }}>
-      <p><strong>{hostOf(p.origin)}</strong> {p.callback_state && p.callback_state !== 'held' ? 'permission outcome' : `wants to ${p.app ? `open ${p.app}` : wants(p)}` }.</p>
-      {p.app && <p>{p.permissions.map(permissionLabel).join(', ')}</p>}
-      <p className="browser-page-access__scope">{p.scope === 'secure_session' ? securePermissionScopeNote : p.app ? 'Always open and Never save a choice for this site.' : 'Always allow and Block save a choice for this site.'}</p>
+      <p><strong>{hostOf(p.origin)}</strong> {p.callback_state && p.callback_state !== 'held' ? permissionOutcomeText(p) : `wants to ${p.app ? `open ${p.app}` : wants(p)}.`}</p>
+      {(!p.callback_state || p.callback_state === 'held') && p.app && <p>{p.permissions.map(permissionLabel).join(', ')}</p>}
+      {(!p.callback_state || p.callback_state === 'held') && <p className="browser-page-access__scope">{p.scope === 'secure_session' ? securePermissionScopeNote : p.app ? 'Always open and Never save a choice for this site.' : 'Always allow and Block save a choice for this site.'}</p>}
       {(!p.callback_state || p.callback_state === 'held') && <p className="browser-page-access__scope">{permissionOnceNote(p)}</p>}
-      {p.recovery_detail && <p className="browser-page-access__recovery" role="status" aria-live="polite">{p.recovery_detail}</p>}
-      <div className="browser-page-access__actions">
+      {(!p.callback_state || p.callback_state === 'held') && p.recovery_detail && <p className="browser-page-access__recovery" role="status" aria-live="polite">{p.recovery_detail}</p>}
+      {( !p.callback_state || p.callback_state === 'held') && <div className="browser-page-access__actions">
         {(!p.callback_state || p.callback_state === 'held') && p.recovery_state !== 'cancelling' ? <>
           <button type="button" disabled={disabled || p.recovery_state === 'retrying'} onClick={() => decide('page_permission_allow_once', p)}>{p.app ? `Open ${p.app} once` : 'Allow once'}</button>
           <button type="button" disabled={disabled || p.recovery_state === 'retrying'} onClick={() => decide('page_permission_always', p)}>{p.scope === 'secure_session' ? p.app ? 'Open for this secure session' : 'Allow for this secure session' : p.app ? 'Always open' : 'Always allow'}</button>
@@ -154,8 +167,8 @@ export function BrowserPageAccess({ prompts, popups, rules, rulesOpen, onRulesCl
           {(p.recovery_state === 'unknown' || p.recovery_state === 'retrying') && <button type="button" disabled={disabled || p.recovery_state === 'retrying'} onClick={() => decide('page_permission_reconcile', p)}>Retry current settings</button>}
           <button type="button" disabled={dismissDisabled || p.recovery_state === 'retrying' || p.recovery_state === 'cancelling' || p.recovery_state === 'releasing'} title="Does not undo an earlier request effect" onClick={() => decide('page_permission_dismiss', p)}>{p.recovery_state === 'applied' || p.recovery_state === 'cancelled' || p.recovery_state === 'superseded' || p.recovery_state === 'releasing' ? 'Finish cleanup' : p.recovery_state === 'cancelling' ? 'Cancelling request' : 'Cancel pending choice'}</button>
         </>}
-      </div>
-      {p.system_location && <p className="browser-page-access__system" role="status">{systemLocationNote(p.system_location)}
+      </div>}
+      {(!p.callback_state || p.callback_state === 'held') && p.system_location && <p className="browser-page-access__system" role="status">{systemLocationNote(p.system_location)}
         {p.system_location_settings && <button type="button" disabled={disabled} onClick={() => onAction('open_location_settings')}>Open location settings</button>}</p>}
     </section>)}
     {elsewhere > 0 && <p className="browser-page-access__note" role="status">{elsewhere} permission {elsewhere === 1 ? 'request is' : 'requests are'} waiting in other tabs.</p>}
