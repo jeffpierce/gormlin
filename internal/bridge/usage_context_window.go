@@ -41,14 +41,13 @@ func measureContextWindow(ctx context.Context, deps Deps, req seam.UsageSummaryR
 	}
 	var scope *seam.ContextWindowScope
 	var poolDenominator *seam.ContextWindowMeasurement
-	var poolCapture *poolBudgetCapture
 	if target.RouteModel != nil && target.RouteModel.IsPool() {
-		member, denominator, resolved, capture := poolMemberWindow(ctx, deps, reader, target.ConversationID, *target.RouteModel)
+		member, denominator, resolved := poolMemberWindow(ctx, deps, reader, target.ConversationID, *target.RouteModel)
 		scope = &resolved
 		if member == nil {
 			return withScope(inputOnly(ctx, deps, reader, target.ConversationID), scope)
 		}
-		target.RouteModel, poolDenominator, poolCapture = member, &denominator, capture
+		target.RouteModel, poolDenominator = member, &denominator
 	}
 	// Only a pool member the host could not qualify is skipped; the operator's own
 	// choice is always measured, and Measure names any real model difference.
@@ -62,15 +61,6 @@ func measureContextWindow(ctx context.Context, deps Deps, req seam.UsageSummaryR
 		measurement = nextRequestEstimate(ctx, deps, target, measurement, nil)
 	}
 	if poolDenominator != nil {
-		if !poolCapture.unchanged(ctx, target.ConversationID) {
-			if deps.Log != nil {
-				deps.Log.Debug("context.pool.changed", "module", "bridge", "conversation_id", target.ConversationID,
-					"pool_id", scope.PoolID, "effect", "denominator_unavailable")
-			}
-			scope.ModelID, scope.WindowTokens, scope.UsableTokens = "", 0, 0
-			scope.Reason = "pool budget changed during reading"
-			return withScope(inputOnly(ctx, deps, reader, target.ConversationID), scope)
-		}
 		return withScope(contextwindow.ApplyPoolDenominator(measurement, *poolDenominator), scope)
 	}
 	return withScope(applyBudget(ctx, deps, target, measurement), scope)
