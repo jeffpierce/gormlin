@@ -38,8 +38,12 @@ func (s *Store) RepairCitations(ctx context.Context, in seam.PalaceCitationsRepa
 	}
 	apply := !in.DryRun
 	writer := s.writerStamp(ctx, "RepairCitations")
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	lockDB := ""
+	if len(names) == 1 {
+		lockDB = names[0]
+	}
+	hold := s.lockFor("citation_repair", lockDB)
+	defer hold.unlock()
 	for _, name := range names {
 		if _, ok := s.catalog[name]; !ok {
 			return seam.PalaceCitationsRepairReceipt{}, projectionRefused(fmt.Sprintf("Palace database %q is not catalogued.", name), "citation_scope_invalid")
