@@ -1,8 +1,14 @@
 import type { UsageSummaryReply } from '../bridge/generated/usage.gen';
 import type { UsageSummaryQuery, UsageSummaryView, ValidatedContextScope } from './usageClient';
 import { measuredModelFor } from './contextScope';
+import { reportActiveUIEvent } from '../diagnostic/uiEvent';
 
 const sameInstant = (a: string, b: string) => Number.isFinite(Date.parse(a)) && Date.parse(a) === Date.parse(b);
+const noteProvenanceMismatch = (payload: UsageSummaryQuery, context: UsageSummaryReply['context_window'], mismatch: string): void => {
+  reportActiveUIEvent({ level: 'warn', event: 'usage.context.provenance_mismatch', surface: 'chat',
+    ...(payload.context_conversation_id ?? context.conversation_id ? { conversation_id: payload.context_conversation_id ?? context.conversation_id } : {}),
+    cause: mismatch, fields: { measurement_source: context.measurement_source ?? 'unspecified', reason: context.reason } });
+};
 
 /** Throws when the reply answers a different scope than the request asked for. */
 export function checkUsageScope(reply: UsageSummaryReply, payload: UsageSummaryQuery): UsageSummaryView {
@@ -26,12 +32,12 @@ export function checkUsageScope(reply: UsageSummaryReply, payload: UsageSummaryQ
   // a binding selection's estimate is Gormlin's next-request estimate and names no route model.
   const expectedModel = measuredModelFor(context, payload.selected_route_model);
   const bindingEstimate = !payload.selected_route_model && context.measurement_source === 'next_request_estimate';
-  if (context.status === 'estimated' && !bindingEstimate && (expectedModel === undefined || (context.model_id ?? '') !== expectedModel)) throw new Error('Usage reply estimated context model does not match the selection.');
-  if (context.status === 'observed' && payload.selected_route_model && (expectedModel === undefined || (context.model_id ?? '') !== expectedModel)) throw new Error('Usage reply context model does not match the selection.');
+  if (context.status === 'estimated' && !bindingEstimate && (expectedModel === undefined || (context.model_id ?? '') !== expectedModel)) noteProvenanceMismatch(payload, context, 'estimated_model_mismatch');
+  if (context.status === 'observed' && payload.selected_route_model && (expectedModel === undefined || (context.model_id ?? '') !== expectedModel)) noteProvenanceMismatch(payload, context, 'observed_model_mismatch');
   if (context.status === 'observed' && payload.selected_route_model) {
     if (context.measurement_source === 'native_provider') {
       if (!context.provider_observation_id || !context.provider_session_id || !context.provider_turn_id
-        || !context.reason.startsWith('last_native_turn')) throw new Error('Usage reply native context measurement is missing provider-turn provenance.');
+        || !context.reason.startsWith('last_native_turn')) noteProvenanceMismatch(payload, context, 'native_provider_turn_provenance_missing');
     } else {
       // The host qualifies logical selection; receipt IDs locate retained or refreshed window evidence.
       // Only an inventory window has an inventory receipt: documented, configured and default
@@ -39,11 +45,11 @@ export function checkUsageScope(reply: UsageSummaryReply, payload: UsageSummaryQ
       // A reading with no window at all (no admissible pool member) has no window receipt to name.
       const inventoryWindow = context.window_tokens !== null && context.window_tokens !== undefined
         && (context.window_source === undefined || context.window_source === 'route_inventory');
-      if (inventoryWindow && !context.observation_id) throw new Error('Usage reply context measurement is missing inventory provenance.');
-      if (context.reason === 'last_provider_request_retained_window' && !context.window_attempt_id) throw new Error('Usage reply retained context window is missing its source attempt.');
+      if (inventoryWindow && !context.observation_id) noteProvenanceMismatch(payload, context, 'inventory_provenance_missing');
+      if (context.reason === 'last_provider_request_retained_window' && !context.window_attempt_id) noteProvenanceMismatch(payload, context, 'retained_window_attempt_missing');
     }
   }
-  if (context.status === 'observed' && !payload.selected_route_model && context.selected_binding_id !== payload.selected_binding_id) throw new Error('Usage reply context binding does not match the selection.');
+  if (context.status === 'observed' && !payload.selected_route_model && context.selected_binding_id !== payload.selected_binding_id) noteProvenanceMismatch(payload, context, 'binding_provenance_mismatch');
   const scope: ValidatedContextScope = {
     conversation_id: payload.context_conversation_id,
     selected_binding_id: payload.selected_binding_id,

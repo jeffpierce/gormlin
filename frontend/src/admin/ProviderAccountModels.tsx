@@ -60,7 +60,9 @@ export function ProviderAccountModels({ client, row, revision, refreshTopology }
       }
       if (!reply.inventory_observed) {
         setListings((prior) => ({ ...prior, [id]: { ...prior[id], ...identity, scope, state: 'failed',
-          cause: modelInventoryCauseText(reply.cause_type, reply.cause_detail), reuseNote: modelInventoryReuseText(reply) } }));
+          cause: modelInventoryCauseText(reply.cause_type, reply.cause_detail) ??
+            (force ? 'Could not refresh models; see the provider log for details.' : undefined),
+          reuseNote: modelInventoryReuseText(reply) } }));
         await refreshTopology().catch(() => undefined);
         return;
       }
@@ -88,7 +90,7 @@ export function ProviderAccountModels({ client, row, revision, refreshTopology }
       const state = !route.enabled || route.availability === 'disabled' || route.availability === 'unavailable'
         ? stateFor('unavailable')
         : active && currentListing?.state === 'success' ? stateFor('completed')
-          : active && currentListing?.state === 'failed' ? stateFor('failed')
+          : active && currentListing?.state === 'failed' && currentListing.cause ? stateFor('failed')
             : active && currentListing?.state === 'loading' ? stateFor('loading') : topologyState;
       return <section key={route.route_instance_id} className="providerAccounts__routeModels"
         aria-label={`${route.label} models`}>
@@ -106,7 +108,7 @@ export function ProviderAccountModels({ client, row, revision, refreshTopology }
           Provider settings changed since these models were observed. Refresh models to update the list.
         </span>}
         {routeKind(route.route_type_id) === 'local' && <OllamaModelPull client={client} onPulled={() => void find(routeRow, true)} />}
-        {currentListing?.state === 'failed' && <span className="providerAccounts__cause" role="alert">
+        {currentListing?.state === 'failed' && currentListing.cause && <span className="providerAccounts__cause" role="alert">
           <StatusIndicator state={stateFor('failed')} showWord={false} />{currentListing.cause}</span>}
         {currentListing?.models !== undefined && <ul className="providerAccounts__list providerAccounts__found"
           aria-label={`Models ${route.label} lists`}>

@@ -73,8 +73,7 @@ export function useComposerModelOptions(client: HostClient, topology: ProviderTo
             const base = {
                 accountId: route.account_id, shortname, routeId: route.route_instance_id, routeLabel: route.label
             };
-            const cause = !account?.enabled || !route.enabled ? 'Account route is disabled.'
-                : routeCause(route) ?? inventory?.unavailableReason ?? (!inventory ? 'Listing models…' : undefined);
+            const cause = !account?.enabled || !route.enabled ? 'Account route is disabled.' : routeCause(route) ?? inventory?.unavailableReason ?? (inventory?.retry ? 'Refreshing models…' : !inventory ? 'Listing models…' : undefined);
             if (selectedChoice?.explicit_unverified && selectedChoice.route_instance_id === route.route_instance_id
                 && !inventory?.reply?.inventory_observed
                 && route.execution_modes.includes(selectedChoice.execution_mode)) {

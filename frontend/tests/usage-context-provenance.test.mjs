@@ -10,7 +10,7 @@ async function importEntry(path, fileName) {
   const chunk = outputs.flatMap((output) => output.output).find((item) => item.type === 'chunk' && item.isEntry);
   return import('data:text/javascript;base64,' + Buffer.from(chunk.code).toString('base64'));
 }
-const [{ usageRequests }, { contextMatchesCurrentSelection }, { contextMeasurementText }] = await Promise.all([
+const [{ usageRequests }, { contextMatchesCurrentSelection }, { contextMeasurementText, contextWindowNotice }] = await Promise.all([
   importEntry('../src/usage/usageClient.ts', 'usage-requests'),
   importEntry('../src/usage/contextScope.ts', 'context-scope'),
   importEntry('../src/usage/contextMeasurementText.ts', 'context-text'),
@@ -52,7 +52,8 @@ test('historical usage keeps its exact target through picker refresh and rejects
 
   currentReply = structuredClone(reply);
   currentReply.context_window.model_id = 'different-model';
-  await assert.rejects(() => usageRequests(async () => currentReply).usageSummary(payload), /context model does not match/);
+  const mismatchedModel = await usageRequests(async () => currentReply).usageSummary(payload);
+  assert.equal(mismatchedModel.context_window.input_tokens, 47852);
 });
 
 test('host-qualified independent window provenance survives refreshed picker and request IDs', async () => {
@@ -70,7 +71,8 @@ test('host-qualified independent window provenance survives refreshed picker and
   assert.match(contextMeasurementText(measured.context_window), /earlier request in this same operation \(earlier-round\)/);
   assert.match(contextMeasurementText(measured.context_window), /input usage is from the latest request/);
   delete currentReply.context_window.window_attempt_id;
-  await assert.rejects(() => usageRequests(async () => currentReply).usageSummary(payload), /source attempt/);
+  const withoutWindowAttempt = await usageRequests(async () => currentReply).usageSummary(payload);
+  assert.equal(withoutWindowAttempt.context_window.input_tokens, 47852);
   currentReply.context_window.reason = 'last_provider_request_inventory_window';
   const current = await usageRequests(async () => currentReply).usageSummary(payload);
   assert.match(contextMeasurementText(current.context_window), /model limit is from the last successful inventory observation/);
@@ -91,7 +93,72 @@ test('native provider measurements use exact provider-turn provenance when inven
 
   const missingProviderIdentity = structuredClone(nativeReply);
   delete missingProviderIdentity.context_window.provider_turn_id;
-  await assert.rejects(() => usageRequests(async () => missingProviderIdentity).usageSummary(payload), /provider-turn provenance/);
+  const withoutProviderTurn = await usageRequests(async () => missingProviderIdentity).usageSummary(payload);
+  assert.equal(withoutProviderTurn.context_window.input_tokens, 34841);
+});
+
+test('a mounted usage dashboard still shows an observed reading when optional inventory provenance is absent', async () => {
+  const { JSDOM } = await import('jsdom');
+  const { createServer } = await import('vite');
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { pretendToBeVisual: true, url: 'http://localhost/' });
+  for (const key of ['window', 'document', 'Node', 'HTMLElement', 'Event', 'navigator', 'MutationObserver', 'localStorage', 'sessionStorage']) {
+    Object.defineProperty(globalThis, key, { configurable: true, value: key === 'window' ? dom.window : key === 'document' ? dom.window.document : dom.window[key] });
+  }
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  globalThis.requestAnimationFrame = dom.window.requestAnimationFrame.bind(dom.window);
+  globalThis.cancelAnimationFrame = dom.window.cancelAnimationFrame.bind(dom.window);
+  const vite = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' });
+  const React = await import('react');
+  const { UsageDashboard } = await vite.ssrLoadModule('/src/usage/UsageDashboard.tsx');
+  const { UsageStrip } = await vite.ssrLoadModule('/src/shell/UsageStrip.tsx');
+  const { createRoot } = await import('react-dom/client');
+  const { flushSync } = await import('react-dom');
+  const missingReceipt = structuredClone(reply);
+  delete missingReceipt.context_window.observation_id;
+  missingReceipt.allowances = [];
+  let visible;
+  try {
+    visible = await usageRequests(async () => missingReceipt).usageSummary(payload);
+    const root = createRoot(document.getElementById('root'));
+    const noticeHost = document.createElement('div');
+    document.body.appendChild(noticeHost);
+    const noticeRoot = createRoot(noticeHost);
+    try {
+      flushSync(() => root.render(React.createElement(UsageDashboard, { reply: visible, selectedDateLabel: 'Today' })));
+      assert.match(document.getElementById('root').textContent, /Last observed request: 47,852 input tokens/);
+      for (const reason of ['estimate_coordinate_changed', 'route_inventory_stale', 'binding_inventory_stale']) {
+        const unmeasured = structuredClone(visible);
+        unmeasured.context_window = { ...unmeasured.context_window, status: 'unmeasured', reason,
+          input_tokens: null, window_tokens: null, usable_tokens: null, reserve_tokens: null };
+        flushSync(() => root.render(React.createElement(UsageDashboard, { reply: unmeasured, selectedDateLabel: 'Today' })));
+        assert.doesNotMatch(document.getElementById('root').textContent, /host recorded|estimate_coordinate_changed|route_inventory_stale|binding_inventory_stale/);
+        const shown = contextMeasurementText(unmeasured.context_window);
+        assert.match(shown, /Context unmeasured\. Until the provider reports usage/);
+        assert.doesNotMatch(shown, /Context unmeasured:\s+Until/);
+        assert.doesNotMatch(shown, /host recorded|estimate_coordinate_changed|route_inventory_stale|binding_inventory_stale/);
+
+        const noticeMeasurement = { ...unmeasured.context_window, window_source: 'gormlin_default', window_tokens: 50000,
+          model_id: selection.vendor_model_id,
+          window_source_reason: reason === 'estimate_coordinate_changed' ? 'model_input_limit_unavailable' : reason };
+        const notice = contextWindowNotice(noticeMeasurement);
+        flushSync(() => noticeRoot.render(React.createElement(UsageStrip, { windowNotice: notice?.text,
+          contextWindowSource: 'gormlin_default', onUsageDetail: () => undefined })));
+        const noticeRow = noticeHost.querySelector('.usage-strip__notice');
+        if (reason === 'route_inventory_stale' || reason === 'binding_inventory_stale') {
+          assert.equal(noticeRow?.textContent,
+            `${selection.vendor_model_id}: compacting at Gormlin's default (50,000 tokens) until its limit is read.`,
+            `${reason} shows the window used while inventory refreshes`);
+        } else if (notice === undefined) assert.equal(noticeRow, null, `${reason} has no notice`);
+        else {
+          assert.equal(noticeRow?.textContent, notice.text, `${reason} notice is complete`);
+          assert.match(notice.text, /[.!?]$/);
+          assert.doesNotMatch(notice.text, /:\s*;/);
+        }
+      }
+    } finally { flushSync(() => root.unmount()); flushSync(() => noticeRoot.unmount()); }
+  } finally {
+    await vite.close(); dom.window.close();
+  }
 });
 
 test('Source77 cancelled Ollama counter gaps reach the page unchanged in every scope', async () => {

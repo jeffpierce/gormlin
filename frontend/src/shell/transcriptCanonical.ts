@@ -229,7 +229,10 @@ export function entryRows(entries: readonly unknown[], computerUseOperations: Re
     const presentation = computerUsePresentation(workingResponseContent(working) ?? entryField(entry, 'Response', 'response'), working,
       entryField(entry, 'FinalAssistantReport', 'final_assistant_report'), outcome, computerUseOperations.has(chronology.operationId ?? ''), computerUseOperations.get(chronology.operationId ?? ''));
     rows.push(...responseRows(presentation.content, chronology.operationId).map((row) => withChronology(row, chronology)));
-    if (typeof outcome === 'string' && outcome !== '' && outcome !== 'completed') rows.push(withChronology(outcomeRow(outcome, `durable outcome: ${outcome}`, historicalFailures.has(index)), chronology));
+    if (typeof outcome === 'string' && outcome !== '' && outcome !== 'completed') {
+      const detail = `durable outcome: ${outcome}`;
+      rows.push(withChronology(outcomeRow(outcome, detail, historicalFailures.has(index)), chronology));
+    }
   });
   return rows;
 }

@@ -129,7 +129,6 @@ export function SubscriptionPeriodComparison({ client, accounts }: {
   const [result, setResult] = useState<SubscriptionPeriodComparisonReply | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState('');
   const requestEpoch = useRef(0);
   const pageInFlight = useRef<string | null>(null);
@@ -154,7 +153,7 @@ export function SubscriptionPeriodComparison({ client, accounts }: {
   };
   const resetScopeResults = (): void => {
     invalidateRequests();
-    setHistory(null); setHistoryCursor(''); setResult(null); setCorrectionTarget(''); setError(''); setNotice(''); setStale(false);
+    setHistory(null); setHistoryCursor(''); setResult(null); setCorrectionTarget(''); setError(''); setNotice('');
     seenHistoryCursors.current.clear();
     setBusy(chargeWriteInFlight.current ? 'Recording fixed-charge evidence.' : '');
   };
@@ -166,7 +165,6 @@ export function SubscriptionPeriodComparison({ client, accounts }: {
   const readScope = async (): Promise<void> => {
     if (!scope || busy !== '' || chargeWriteInFlight.current) return;
     const epoch = invalidateRequests();
-    setStale(retainedHistory.current !== null || retainedResult.current !== null);
     setBusy('Reading charge history and observed period usage…'); setError('');
     try {
       const [historyReply, comparison] = await Promise.all([
@@ -174,11 +172,10 @@ export function SubscriptionPeriodComparison({ client, accounts }: {
       ]);
       if (requestEpoch.current !== epoch) return;
       setHistory((current) => mergeHistoryPage(historyReply.evidence, current ?? []));
-      setHistoryCursor(historyReply.next_cursor ?? ''); setResult(comparison); setStale(false); seenHistoryCursors.current.clear();
+      setHistoryCursor(historyReply.next_cursor ?? ''); setResult(comparison); seenHistoryCursors.current.clear();
     } catch (cause) {
       if (requestEpoch.current === epoch) {
         setError(cause instanceof Error ? cause.message : 'Period comparison could not be read.');
-        if (retainedHistory.current !== null || retainedResult.current !== null) setStale(true);
       }
     } finally {
       if (requestEpoch.current === epoch) setBusy('');
@@ -278,7 +275,6 @@ export function SubscriptionPeriodComparison({ client, accounts }: {
       </button>
     </section>
     {error && <p role="alert"><CodedMessage text={error} /></p>}
-    {stale && <p className="usageDiagnostic__stale" role="status">Showing the last successful charge history and comparison for this scope.</p>}
     {notice && <p role="status">{notice}</p>}
     {busy && <p role="status">{busy}</p>}
     {history && <EvidenceHistory evidence={history} selected={correctionTarget} onSelect={setCorrectionTarget} />}

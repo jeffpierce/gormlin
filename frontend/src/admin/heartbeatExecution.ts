@@ -13,7 +13,8 @@ export function executionLabel(o: HeartbeatOccurrence): string | undefined {
     case 'completed': return 'Completed';
     case 'failed': return 'Failed';
     case 'cancelled': return 'Cancelled';
-    case 'held': return o.execution?.reason === 'restart_historical_provenance_unavailable' ? 'Held after restart; historical destination unavailable, prior effects unknown' : 'Held';
+    case 'held': return o.execution?.reason === 'restart_historical_provenance_unavailable'
+      ? 'Held after restart. It may already have run; releasing it could run it again.' : 'Held';
     case 'interrupted': return 'Interrupted';
     case 'stopped': return 'Stopped before dispatch';
     case 'removed': return 'Removed before delivery';

@@ -23,6 +23,7 @@ function statusLabel(state: MCPServerState | undefined): string {
   const label = STATE_WORDS[state.state] ?? state.state;
   return state.state === 'connected' ? `${label} · ${state.catalog_count} ${state.catalog_count === 1 ? 'tool' : 'tools'}` : label;
 }
+
 const without = <T,>(record: Record<string, T>, key: string): Record<string, T> => { const next = { ...record }; delete next[key]; return next; };
 
 /**
@@ -41,6 +42,7 @@ export function MCPServersSettings({ client, visible = true }: { readonly client
   const [catalogErrors, setCatalogErrors] = useState<Record<string, string>>({});
   const [, setRuntimeError] = useState<string | null>(null); const [status, setStatus] = useState<string | null>(null);
   const mounted = useRef(false); const serverSequence = useRef<Record<string, number>>({});
+  const autoCatalogRefreshes = useRef(new Set<string>());
   const savedRef = useRef(saved); savedRef.current = saved;
   const editsRef = useRef(edits); editsRef.current = edits;
   const rows: Draft[] = [...saved.map((row) => edits[row.draftKey] ?? row), ...Object.values(edits).filter((row) => !saved.some((item) => item.draftKey === row.draftKey))];
@@ -84,6 +86,16 @@ export function MCPServersSettings({ client, visible = true }: { readonly client
           const reply = await client.mcpStatus(); guard.check();
           setRuntime(previous => guard.isCurrent() ? reply.servers : previous);
           setRuntimeError(previous => guard.isCurrent() ? null : previous);
+          for (const server of reply.servers) {
+            if (!server.catalog_stale || autoCatalogRefreshes.current.has(server.name)) continue;
+            autoCatalogRefreshes.current.add(server.name);
+            void client.mcpCatalog({ server: server.name, offset: 0, refresh: true }).then(() => {
+              if (guard.isCurrent()) void controller.refresh().catch(() => undefined);
+            }).catch((cause: unknown) => {
+              if (guard.isCurrent()) void client.uiEvent({ level: 'warn', event: 'mcp.catalog.open_refresh_failed', surface: 'admin',
+                cause: errorText(cause), fields: { server: server.name } }).catch(() => undefined);
+            });
+          }
         });
         // Offset is an index into the current catalog, not a process cursor.
         // The UI replaces each page, so exactly one displayed page per server is required.
@@ -115,7 +127,7 @@ export function MCPServersSettings({ client, visible = true }: { readonly client
     };
   }, [client]);
   useLayoutEffect(() => {
-    if (!visible) owner.current?.invalidate();
+    if (!visible) { owner.current?.invalidate(); autoCatalogRefreshes.current.clear(); }
     else void owner.current?.refresh().catch(() => undefined);
   }, [visible, client]);
   const recover = useCallback(async (_epoch: number, context: RecoveryContext) => {
@@ -244,9 +256,9 @@ export function MCPServersSettings({ client, visible = true }: { readonly client
         </div>
         <div className="mcpServers__actions"><span>{!savedRow ? 'Not saved yet' : edited ? 'Unsaved changes' : 'Saved'}</span>{edited && savedRow && <button disabled={rowLocked} type="button" onClick={() => setEdits((now) => without(now, row.draftKey))}>Discard</button>}<button className="mcpServers__primary" disabled={rowLocked || !edited || !row.name} type="button" onClick={() => saveRow(row)}>{rowLocked ? 'Saving…' : 'Save server'}</button></div>
         {rowErrors[row.draftKey] && <p role="alert" className="mcpServers__error"><CodedMessage text={rowErrors[row.draftKey]} /></p>}
-        <div className="mcpServers__runtime"><strong>{statusLabel(observed)}</strong>{offersLine(observed) && <span>{offersLine(observed)}</span>}{observed?.catalog_stale && <span>The tool list may be out of date.</span>}{observed?.cause && <span className="mcpServers__error">{observed.cause}</span>}{observed?.stderr_tail && <pre className="mcpServers__help">Server stderr (redacted, last 4 KB): {observed.stderr_tail}</pre>}{catalogErrors[row.name] && <span role="alert" className="mcpServers__error">Catalog read failed: {catalogErrors[row.name]}</span>}{serverErrors[row.name] && <span role="alert" className="mcpServers__error">This server operation failed: {serverErrors[row.name].message}</span>}</div>
+        <div className="mcpServers__runtime"><strong>{statusLabel(observed)}</strong>{offersLine(observed) && <span>{offersLine(observed)}</span>}{observed?.cause && <span className="mcpServers__error">{observed.cause}</span>}{observed?.stderr_tail && <pre className="mcpServers__help">Server stderr (redacted, last 4 KB): {observed.stderr_tail}</pre>}{catalogErrors[row.name] && <span role="alert" className="mcpServers__error">Catalog read failed: {catalogErrors[row.name]}</span>}{serverErrors[row.name] && <span role="alert" className="mcpServers__error">This server operation failed: {serverErrors[row.name].message}</span>}</div>
         <div className="mcpServers__actions"><button disabled={runtimeLocked} type="button" onClick={() => void control('enable', row.name)}>Enable</button><button disabled={runtimeLocked} type="button" onClick={() => void control('disable', row.name)}>Disable</button><button disabled={runtimeLocked} type="button" onClick={() => void control('reconnect', row.name)}>Reconnect</button><button disabled={runtimeLocked} type="button" onClick={() => void loadCatalog(row.name, 0, true)}>Refresh catalog</button></div>
-        {catalog && <div className="mcpServers__catalog"><p>{catalog.returned_count === catalog.tool_count ? `${catalog.tool_count} ${catalog.tool_count === 1 ? 'tool' : 'tools'}` : `Tools ${catalog.returned_count === 0 ? 0 : catalog.offset + 1}–${catalog.offset + catalog.returned_count} of ${catalog.tool_count}`}</p>{(observed?.catalog_stale || serverErrors[row.name]?.kind === 'catalog') && <p className="mcpServers__help">Showing the cached last-known catalog; latest catalog status: {serverErrors[row.name]?.kind === 'catalog' ? serverErrors[row.name].message : observed?.cause ?? 'stale'}.</p>}<ul>{catalog.tools.map((tool, index) => <li key={`${String(tool.name ?? index)}-${index}`}><strong>{typeof tool.name === 'string' ? tool.name : 'Unnamed tool'}</strong>{typeof tool.description === 'string' && <> <span>{tool.description}</span></>}</li>)}</ul>{catalog.next_offset !== null && <button disabled={runtimeLocked} type="button" onClick={() => void loadCatalog(row.name, catalog.next_offset ?? 0)}>More tools</button>}</div>}
+        {catalog && <div className="mcpServers__catalog"><p>{catalog.returned_count === catalog.tool_count ? `${catalog.tool_count} ${catalog.tool_count === 1 ? 'tool' : 'tools'}` : `Tools ${catalog.returned_count === 0 ? 0 : catalog.offset + 1}–${catalog.offset + catalog.returned_count} of ${catalog.tool_count}`}</p><ul>{catalog.tools.map((tool, index) => <li key={`${String(tool.name ?? index)}-${index}`}><strong>{typeof tool.name === 'string' ? tool.name : 'Unnamed tool'}</strong>{typeof tool.description === 'string' && <> <span>{tool.description}</span></>}</li>)}</ul>{catalog.next_offset !== null && <button disabled={runtimeLocked} type="button" onClick={() => void loadCatalog(row.name, catalog.next_offset ?? 0)}>More tools</button>}</div>}
       </article>;
     })}</div>
     <div className="mcpServers__actions"><button type="button" onClick={() => { const row = blankDraft(); setEdits((now) => ({ ...now, [row.draftKey]: row })); }}>Add server</button><button disabled={refreshing} type="button" onClick={() => void refresh().catch(() => undefined)}>{refreshing ? 'Refreshing…' : 'Refresh'}</button></div>

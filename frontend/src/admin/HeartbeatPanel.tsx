@@ -36,7 +36,7 @@ const createIntentKey = (agentID: string, timing: object, prompt: string, enable
 const when = (v: string) => new Date(v).toLocaleString();
 const causeText = (cause: string | undefined): string => cause && cause !== 'failed' ? cause.replace(/_/g, ' ') : '';
 const occurrenceLabel = (o: HeartbeatOccurrence): string => {
-  if (o.resolution !== 'completed' && o.resolution !== 'operator_released' && o.execution?.reason === 'restart_historical_provenance_unavailable') return executionLabel(o) ?? 'Historical provenance unavailable; prior effects unknown';
+  if (o.resolution !== 'completed' && o.resolution !== 'operator_released' && o.execution?.reason === 'restart_historical_provenance_unavailable') return executionLabel(o) ?? 'Held';
   const cause = causeText(o.hold_reason);
   switch (o.resolution) {
     case 'completed': return 'Completed';
@@ -223,7 +223,7 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
   const pause = (s: HeartbeatSchedule) => {
     void submit({ action: 'update', command: { ...heartbeatSettingsFromSchedule(s), command_id: crypto.randomUUID(), schedule_id: s.schedule_id, enabled: false } });
   };
-  const edit = (s: HeartbeatSchedule) => { readGeneration.current += 1; setEditing(s); setPrompt(s.prompt.blocks.map((b) => b.text ?? '').join('\n')); setTimingKind(timingKindOf(s)); setCronExpr(s.cron ?? ''); setTrigger(triggerDraftOf(s)); setIntervalMinutes(String((s.interval_seconds ?? 1800) / 60)); setEnabled(s.enabled); setStatus('Editing this heartbeat. Its saved route fields remain historical provenance; each occurrence enters the fixed conversation inbox and uses the current conversation selection on its next turn.'); };
+  const edit = (s: HeartbeatSchedule) => { readGeneration.current += 1; setEditing(s); setPrompt(s.prompt.blocks.map((b) => b.text ?? '').join('\n')); setTimingKind(timingKindOf(s)); setCronExpr(s.cron ?? ''); setTrigger(triggerDraftOf(s)); setIntervalMinutes(String((s.interval_seconds ?? 1800) / 60)); setEnabled(s.enabled); setStatus('Editing this heartbeat.'); };
   const release = (s: HeartbeatSchedule, o: HeartbeatOccurrence) => {
     if (pendingRelease) {
       // The same occurrence again resends the same request. Any other release is its own request; the unanswered one is dropped.
