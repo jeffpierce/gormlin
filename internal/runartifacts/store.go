@@ -34,7 +34,6 @@ type Store struct {
 	objects            objects.Store
 	artifactManifests  string
 	callers            seam.RunArtifactCallerQualifier
-	callerWriter       RunArtifactCallerRequalifier
 	review             ReviewDiffReader
 	transcripts        TranscriptReader
 	transcriptTargets  TranscriptTargetResolver
@@ -85,13 +84,8 @@ type TranscriptReader interface {
 	ReadArtifactTranscript(context.Context, seam.OpaqueID, int64) ([]byte, bool, error)
 }
 
-type RunArtifactCallerRequalifier interface {
-	ValidateRunArtifactCaller(context.Context, seam.RunArtifactCaller) error
-}
-
 type TranscriptTargetResolver interface {
 	ResolveRunTranscriptTargets(context.Context, seam.OpaqueID) ([]seam.RunTranscriptTarget, error)
-	ValidateRunTranscriptTarget(context.Context, seam.RunTranscriptTarget) error
 }
 
 type AttemptWorktreeReader interface {
@@ -126,11 +120,9 @@ func (s *Store) SetTranscriptTargetResolver(reader TranscriptTargetResolver) {
 	}
 }
 
-func (s *Store) SetCallerWriter(reader RunArtifactCallerRequalifier) {
-	if s != nil && s.callerWriter == nil {
-		s.callerWriter = reader
-	}
-}
+// SetCallerWriter is kept for composition's call; a publication is no longer
+// requalified after its caller was qualified once.
+func (s *Store) SetCallerWriter(any) {}
 
 // SetReviewDiffReader connects exact diff actions to the existing review authority.
 func (s *Store) SetReviewDiffReader(review ReviewDiffReader) {

@@ -2,7 +2,6 @@ package dag
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -11,10 +10,6 @@ import (
 )
 
 const logExportPageSize = 100
-
-// Legacy bodies at the former cutoff may already have lost older receipts.
-// The retained prefix is still usable, but completeness cannot be established.
-var ErrLegacyLogExportsUnverified = errors.New("older transition-log exports may have been omitted by the previous retention limit")
 
 // logExportPage reads a captured legacy prefix followed by the sidecar.
 // Append-only byte offsets remain stable across separately read pages.
@@ -77,8 +72,7 @@ func (s *Store) logExportPage(r *runDoc, cursor string, limit int, cutoff int64)
 }
 
 // RunLogExportsPage exposes bounded, oldest-first pages. The cursor is opaque
-// and is valid while the run retains the same legacy receipt prefix. The
-// final page can contain rows and ErrLegacyLogExportsUnverified together.
+// and is valid while the run retains the same legacy receipt prefix.
 func (s *Store) RunLogExportsPage(_ context.Context, runID seam.OpaqueID, cursor string, limit int) ([]seam.DAGLogExportReceipt, string, error) {
 	if limit < 1 || limit > logExportPageSize {
 		return nil, "", fmt.Errorf("log export page size must be 1..%d", logExportPageSize)
@@ -88,9 +82,6 @@ func (s *Store) RunLogExportsPage(_ context.Context, runID seam.OpaqueID, cursor
 	err := s.read(runID, func(r *runDoc) error {
 		var err error
 		rows, next, err = s.logExportPage(r, cursor, limit, -1)
-		if err == nil && next == "" && len(r.LogExports) >= 50 {
-			return ErrLegacyLogExportsUnverified
-		}
 		return err
 	})
 	return rows, next, err
@@ -123,9 +114,6 @@ func (s *Store) RunLogExports(_ context.Context, runID seam.OpaqueID) ([]seam.DA
 			return out, err
 		}
 		if next == "" {
-			if len(captured.LogExports) >= 50 {
-				return out, ErrLegacyLogExportsUnverified
-			}
 			return out, nil
 		}
 		if next == cursor {

@@ -17,9 +17,7 @@ import (
 // needs (internal/conversation/work_join_reads.go).
 type ConversationEvidence interface {
 	AcceptedDispatchEvidence(context.Context, seam.OpaqueID) (seam.Accepted, *seam.AcceptedOrigin, seam.SurfaceEndpoint, error)
-	OperationToolStarted(seam.OpaqueID, string) bool
 	WorkOriginSelection(seam.OpaqueID) (seam.WorkBindingIntent, *seam.RouteModelCoordinate, error)
-	ConversationCoordinateCurrent(context.Context, seam.ConversationCoordinate) (bool, error)
 }
 
 // TaskTitleReader is the DAG owner's task-title read.
@@ -81,16 +79,6 @@ func joinDispatchEvidence(ctx context.Context, op seam.OpaqueID) (seam.Accepted,
 	return c.AcceptedDispatchEvidence(ctx, op)
 }
 
-// joinToolStarted: whether the operation retains a tool.started frame for the
-// tool call id.
-func joinToolStarted(_ context.Context, op seam.OpaqueID, toolCallID string) (bool, error) {
-	c, err := conversationEvidence()
-	if err != nil {
-		return false, err
-	}
-	return c.OperationToolStarted(op, toolCallID), nil
-}
-
 // joinWorkOriginSelection: the binding or route-model selection a work origin
 // was accepted with.
 func joinWorkOriginSelection(_ context.Context, origin seam.OpaqueID) (seam.WorkBindingIntent, *seam.RouteModelCoordinate, error) {
@@ -99,14 +87,4 @@ func joinWorkOriginSelection(_ context.Context, origin seam.OpaqueID) (seam.Work
 		return seam.WorkBindingIntent{}, nil, err
 	}
 	return c.WorkOriginSelection(origin)
-}
-
-// joinHeadRetained: whether the conversation still has exactly this head,
-// generation and standing agent.
-func joinHeadRetained(ctx context.Context, coordinate seam.ConversationCoordinate) (bool, error) {
-	c, err := conversationEvidence()
-	if err != nil {
-		return false, err
-	}
-	return c.ConversationCoordinateCurrent(ctx, coordinate)
 }

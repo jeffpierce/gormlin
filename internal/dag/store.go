@@ -192,28 +192,9 @@ func producerIdentityForRun(r *runDoc) runProducerIdentity {
 }
 
 func (s *Store) newWorkProducer(ctx, lifetime context.Context, proof runProducerIdentity, read func(context.Context, seam.OpaqueID, func(*runDoc) error) error, maintenanceAction string) (*conversation.WorkProducer, error) {
+	// The producer is the run's own saved parent; the parent conversation is
+	// not re-read to compare its standing agent.
 	id := proof.identity
-	if maintenanceAction == "" {
-		live, err := s.conversations.ReadHistoricalConversationCoordinate(ctx, id.ConversationID)
-		if err != nil {
-			return nil, err
-		}
-		if live.StandingAgentID != id.StandingAgentID {
-			return nil, invalid("producer_parent_scope", "DAG run parent authority no longer matches")
-		}
-	} else {
-		live, err := s.conversations.ReadHistoricalConversationCoordinate(ctx, id.ConversationID)
-		cause := ""
-		if err != nil {
-			cause = "parent_coordinate_unavailable"
-		} else if live.StandingAgentID != id.StandingAgentID {
-			cause = "parent_standing_agent_changed"
-		}
-		if cause != "" {
-			s.log.Info("DAG maintenance producer opened with parent scope disagreement", "module", "dag", "receipt", true,
-				"run_id", id.ResourceID, "action", maintenanceAction, "cause", cause, "effect", "producer_opened_without_parent_scope_comparison")
-		}
-	}
 	validator := func(ctx context.Context, got seam.WorkProducerIdentity, rev int64) error {
 		if rev != producerRevision || got != id {
 			return invalid("producer_revision", "DAG producer revision is immutable")

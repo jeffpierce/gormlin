@@ -46,8 +46,8 @@ func (s *Store) openEvidenceReference(ctx context.Context, command seam.RunArtif
 		var job seam.JobRecord
 		job, err = s.jobs.Get(ctx, target)
 		if err == nil {
-			if job.Producer.PrincipalID != rec.Principal || job.Producer.Upstream == nil || job.Producer.Upstream.RunID != rec.Run || job.Output == nil || job.Output.JobTarget != target {
-				err = artifactError("evidence_scope", "The retained output no longer matches this run and attempt.")
+			if job.Output == nil {
+				err = artifactError("evidence_output_unavailable", "The command has no output capture.")
 			} else {
 				var page seam.JobOutputPage
 				page, err = s.jobs.Read(ctx, seam.JobOutputQuery{JobTarget: target, Cursor: cursor, MaxBytes: 32 << 10})

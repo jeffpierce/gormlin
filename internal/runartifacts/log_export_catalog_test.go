@@ -21,7 +21,8 @@ import (
 )
 
 // The artifact authority pages and opens real retained export records, even
-// when many publications point at identical object bytes and old history is uncertain.
+// when many publications point at identical object bytes and the index ends
+// in an interrupted line, which is skipped.
 func TestLogExportCatalogPagesAndOpensRetainedLegacy(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
@@ -65,7 +66,7 @@ func TestLogExportCatalogPagesAndOpensRetainedLegacy(t *testing.T) {
 	if err = s.readLogExports(ctx, "legacy-run", "p", &snapshot); err != nil {
 		t.Fatal(err)
 	}
-	if len(snapshot.Files) != 51 || len(snapshot.Issues) != 1 || snapshot.Issues[0].Code != "legacy_exports_unverified" {
+	if len(snapshot.Files) != 51 || len(snapshot.Issues) != 0 {
 		t.Fatalf("catalog files=%d issues=%+v", len(snapshot.Files), snapshot.Issues)
 	}
 	s.mem.putSnapshot("p", snapshot)
@@ -108,7 +109,7 @@ func TestLogExportCatalogPagesAndOpensRetainedLegacy(t *testing.T) {
 	if err = s.readLogExports(ctx, "legacy-run", "p", &partial); err != nil {
 		t.Fatal(err)
 	}
-	if len(partial.Files) != 51 || len(partial.Issues) != 1 || partial.Issues[0].Code != "log_export_tail_incomplete" || !fileMembershipIncomplete(partial.Issues, "dag_logs") {
+	if len(partial.Files) != 51 || len(partial.Issues) != 0 {
 		t.Fatalf("partial files=%d issues=%+v", len(partial.Files), partial.Issues)
 	}
 	if _, err = s.sourceObject(ctx, "p", "legacy-run", "snapshot", partial.Files[0].Action); err != nil {

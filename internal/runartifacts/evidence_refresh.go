@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/dag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -56,9 +55,6 @@ func (s *Store) RefreshRunEvidence(ctx context.Context, runID seam.OpaqueID) (Re
 	if err := s.CaptureRunTranscripts(ctx, runID); isContextFailure(err) {
 		out.JobsNotReached = -1 // the deadline expired before the job enumeration stage
 		return out, err
-	} else if dag.TranscriptTargetMoved(err) {
-		pending = "transcript_target_moved"
-		s.deferOnMove("transcript:"+string(runID), "run transcript evidence refresh deferred", append([]any{"run_id", runID}, errorAttrs(err)...)...)
 	} else if err != nil && (missingConversation(err) || transcriptTooLarge(err)) {
 		// A target is gone or too large to copy: neither changes at a later start. Independent targets may already have
 		// exported; the run is recorded unless some other target failed for a reason that can change.

@@ -120,12 +120,6 @@ func readEvidenceRecord(path string) (evidenceRecord, error) {
 	if (rec.Schema != evidenceRecordSchema && rec.Schema != legacyEvidenceRecordSchema) || rec.RunID == "" {
 		return rec, errors.New("not a run evidence record of schema " + evidenceRecordSchema)
 	}
-	for _, e := range rec.Exports {
-		if e.Run != rec.RunID || (!e.Referenced && e.Digest == "") ||
-			(e.Referenced && (rec.Schema != evidenceRecordSchema || !e.Settled || e.Digest != "" || e.Resource == "" || (e.Kind != "transcript" && (e.Kind != "job_output" || e.Attempt == "")))) {
-			return rec, errors.New("an export in the record is not retained evidence of this run")
-		}
-	}
 	return rec, nil
 }
 
