@@ -152,3 +152,60 @@ func TestGoalWakeRecoveryAndVisibilityCursor(t *testing.T) {
 		t.Fatal("withdrawn wake restored")
 	}
 }
+
+// The saved publication is the app's own record of what it sent: a second
+// receipt line wins over the first, a receipt split off from its admission is
+// skipped, and a caller's older item id does not make the observation fail.
+func TestGoalWakeRecoveryUsesNewestSavedCopy(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	h, err := homes.Open(root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := NewStore(h, nil)
+	if err = store.EnableTranscriptFiles(filepath.Join(root, "transcripts")); err != nil {
+		t.Fatal(err)
+	}
+	coordinate, err := createRootWithTitleSource(ctx, "goal-agent", "Goal", "manual")
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := seam.GoalTarget{StandingAgentID: coordinate.StandingAgentID, Original: coordinate, Current: coordinate, ChainState: "current"}
+	identity := seam.WorkProducerIdentity{Kind: GoalCommandWorkProducerKind, ResourceID: seam.NewOpaqueID(), PrincipalID: "p", StandingAgentID: coordinate.StandingAgentID, ConversationID: coordinate.ConversationID}
+	producer, err := store.NewWorkProducer(ctx, identity, func(context.Context, seam.WorkProducerIdentity, int64) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := seam.WakeCreateCommand{InboxOrigin: "goal", InboxSourceRef: "goal", CommandID: seam.NewOpaqueID(), ProducerRevision: 1,
+		Source: coordinate, Destination: coordinate, ExpectedConfigRevision: 1, Input: seam.TextContent("continue"),
+		Binding: seam.WorkBindingIntent{ModelBindingID: "binding", AccountID: "account", RouteInstanceID: "route", RouteTypeID: "type", CredentialReferenceID: "credential", CredentialSourceID: "source", BillingLaneID: "lane", VendorModelID: "model", ExecutionMode: seam.ExecutionModeOrdinary}}
+	original, err := store.AdmitWake(ctx, producer, first, func(context.Context, seam.WakeAdmission) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldFlight, oldFrames := processFlight, frameStore
+	t.Cleanup(func() { processFlight, frameStore = oldFlight, oldFrames })
+	processFlight = &flightMemory{inbox: map[seam.OpaqueID]*inboxRecord{}, wakes: map[seam.OpaqueID]*wakeRecord{}}
+	frameStore = &frameBook{byID: map[string][]seam.ConversationFrame{}, byKey: map[workFrameKey]seam.ConversationFrame{}}
+	store = NewStore(h, nil)
+	if err = store.EnableTranscriptFiles(filepath.Join(root, "transcripts")); err != nil {
+		t.Fatal(err)
+	}
+	// A receipt whose admission was never saved is a partial line: skipped.
+	if err = store.appendGoalWakeFact(ctx, coordinate.ConversationID, goalWakeFact{Phase: "published", GoalID: "goal", CommandID: first.CommandID, ItemID: original.WorkOriginID}); err != nil {
+		t.Fatal(err)
+	}
+	newest := original
+	newest.ReceiptID = seam.NewOpaqueID()
+	if err = store.appendGoalWakeFact(ctx, coordinate.ConversationID, goalWakeFact{Phase: "published", GoalID: "goal", CommandID: first.CommandID, ItemID: original.WorkOriginID, Wake: &newest}); err != nil {
+		t.Fatal(err)
+	}
+	obs, err := store.InspectGoalWakeRecovery(ctx, target, "goal", first.CommandID, "an-older-item")
+	if err != nil {
+		t.Fatalf("inspect with duplicate receipts: %v", err)
+	}
+	if obs.State != "safe" || !obs.Published || obs.Wake.ReceiptID != newest.ReceiptID {
+		t.Fatalf("observation = %+v, want the newest published receipt", obs)
+	}
+}

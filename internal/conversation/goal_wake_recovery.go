@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"reflect"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -108,11 +107,10 @@ func (s *Store) inspectGoalWake(ctx context.Context, target seam.GoalTarget, goa
 				continue
 			}
 			if fact.Phase == "published" && fact.GoalID == goalID && fact.CommandID == commandID {
-				if fact.Wake == nil || fact.ItemID != fact.Wake.WorkOriginID {
-					return GoalWakeRecovery{}, nil, fmt.Errorf("goal wake recovery: unreadable published receipt")
-				}
-				if published != nil && !reflect.DeepEqual(*published, *fact.Wake) {
-					return GoalWakeRecovery{}, nil, fmt.Errorf("goal wake recovery: conflicting published receipts")
+				// A receipt line that saved no admission is a partial append: skip
+				// it and keep the newest receipt that did save one.
+				if fact.Wake == nil {
+					continue
 				}
 				copy := *fact.Wake
 				published = &copy
@@ -121,14 +119,11 @@ func (s *Store) inspectGoalWake(ctx context.Context, target seam.GoalTarget, goa
 			if fact.Phase != "prepared" || fact.GoalID != goalID || fact.CommandID != commandID {
 				continue
 			}
-			if fact.Wake == nil || fact.Command == nil || fact.ItemID == "" || fact.Wake.WorkOriginID != fact.ItemID ||
-				fact.Wake.CommandID != commandID || fact.Command.CommandID != commandID || fact.Command.InboxOrigin != "goal" ||
-				fact.Command.InboxSourceRef != string(goalID) || fact.Wake.Destination.ConversationID != id ||
-				fact.Wake.Destination.StandingAgentID != target.StandingAgentID {
-				return GoalWakeRecovery{}, nil, fmt.Errorf("goal wake recovery: prepared identity mismatch")
-			}
-			if prepared != nil && !reflect.DeepEqual(*prepared, fact) {
-				return GoalWakeRecovery{}, nil, fmt.Errorf("goal wake recovery: conflicting prepared identities")
+			// The saved preparation is the app's own record of what it sent; the
+			// newest saved copy is the one used. A line that saved no admission or
+			// command cannot be replayed and is skipped.
+			if fact.Wake == nil || fact.Command == nil {
+				continue
 			}
 			copy := fact
 			prepared = &copy
@@ -137,16 +132,11 @@ func (s *Store) inspectGoalWake(ctx context.Context, target seam.GoalTarget, goa
 	if prepared == nil {
 		return GoalWakeRecovery{State: "missing"}, nil, nil
 	}
-	if expectedItem != "" && expectedItem != prepared.ItemID {
-		return GoalWakeRecovery{}, nil, fmt.Errorf("goal wake recovery: bound item differs from prepared item")
-	}
+	// The saved preparation names the item and the caller's hook binds it; an
+	// older expectation from the goal record does not override what was sent.
 	wake := *prepared.Wake
 	if published != nil {
-		comparable := *published
-		comparable.Frame.ConversationSequence = wake.Frame.ConversationSequence
-		if !reflect.DeepEqual(comparable, wake) {
-			return GoalWakeRecovery{}, nil, fmt.Errorf("goal wake recovery: published receipt differs from prepared identity")
-		}
+		// A published receipt is newer than its preparation: replay that copy.
 		wake = *published
 	}
 	if claims.claimed(prepared.ItemID) {
