@@ -41,6 +41,7 @@ type MergeConflictRefreshReceipt struct {
 	Outcome string                 `json:"outcome"`
 	Start   string                 `json:"start_commit,omitempty"`
 	Next    *MergeConflictSnapshot `json:"next_conflict,omitempty"`
+	Current *MergeConflictSnapshot `json:"current_conflict,omitempty"`
 }
 
 // RefreshMergeConflict checks one exact hold and folds a single fresh set of
@@ -70,7 +71,7 @@ func (s *Store) RefreshMergeConflict(ctx context.Context, key MergeConflictKey, 
 	}
 	inputErr := s.validateMergeInputs(ctx, run, task)
 	if inputErr == nil {
-		return MergeConflictRefreshReceipt{}, held("merge_conflict_inputs_unchanged", "The held inputs are current. Read the exact hold or, if it was resolved, observe admission in status.")
+		return s.currentMergeConflictRefresh(ctx, key, operation, owner, task.MergeConflict), nil
 	}
 	if !replaceableMergeInputs(inputErr) {
 		return MergeConflictRefreshReceipt{}, inputErr
@@ -108,6 +109,14 @@ func replaceableMergeInputs(err error) bool {
 
 func mergeSnapshot(key MergeConflictKey, owner MergeConflictOwner, c *mergeConflictDoc) MergeConflictSnapshot {
 	return MergeConflictSnapshot{MergeConflictKey: key, Owner: owner, Base: c.Base, Predecessors: c.Predecessors, Pair: c.heldStart()}
+}
+
+func (s *Store) currentMergeConflictRefresh(ctx context.Context, key MergeConflictKey, operation seam.OpaqueID, owner MergeConflictOwner, hold *mergeConflictDoc) MergeConflictRefreshReceipt {
+	snapshot := mergeSnapshot(key, owner, hold)
+	s.admissionLogger(ctx).Info("DAG merge conflict refresh found current inputs", "module", "dag", "receipt", true,
+		"run_id", key.RunID, "task_id", key.TaskID, "hold_id", key.HoldID, "operation_id", operation,
+		"cause", "merge_conflict_inputs_unchanged", "effect", "returned_current_hold")
+	return MergeConflictRefreshReceipt{MergeConflictKey: key, ID: seam.NewOpaqueID(), Outcome: "inputs_current", Current: &snapshot}
 }
 
 func (s *Store) supersedeMergeConflict(ctx context.Context, run *runDoc, task *taskDoc, operation seam.OpaqueID, cause error, qualify MergeConflictQualifier) (_ MergeConflictRefreshReceipt, err error) {
@@ -155,7 +164,7 @@ func (s *Store) supersedeMergeConflict(ctx context.Context, run *runDoc, task *t
 		// Identical inputs that returned while refreshing keep the original
 		// authority, including any resolution already accepted for them.
 		if old.Base == next.record.Base && slices.Equal(old.Predecessors, inputs) {
-			return MergeConflictRefreshReceipt{}, held("merge_conflict_inputs_unchanged", "The held inputs are current again. Use the existing hold.")
+			return s.currentMergeConflictRefresh(ctx, key, operation, owner, old), nil
 		}
 		nextKey := key
 		nextKey.HoldID = next.record.ID

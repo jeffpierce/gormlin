@@ -74,7 +74,7 @@ func (s *Store) createDAGCurrent(ctx context.Context, cmd seam.DAGCreateCommand,
 	stage = "agent_preparation"
 	agents := s.prepareCreateAgents(ctx, cmd)
 	stage = "parent_attachment"
-	attachment, parent, err := s.createParent(ctx, cmd)
+	attachment, parent, err := s.createParent(ctx, &cmd)
 	if err != nil {
 		return out, err
 	}

@@ -40,13 +40,13 @@ func (s *Store) OpenStopTargetProducer(ctx, lifetime context.Context, w CancelWo
 			}
 			return fn(r)
 		})
-	})
+	}, "stop")
 }
 
 // OpenStopProducer resolves retained cleanup work for which there was no
 // qualified act-first decision in this process.
 func (s *Store) OpenStopProducer(ctx, lifetime context.Context, runID seam.OpaqueID) (*conversation.WorkProducer, seam.WorkProducerIdentity, error) {
-	return s.openWorkProducer(ctx, lifetime, runID, s.readActiveStopRun)
+	return s.openWorkProducer(ctx, lifetime, runID, s.readActiveStopRun, "stop")
 }
 
 func (s *Store) readActiveStopRun(ctx context.Context, id seam.OpaqueID, fn func(*runDoc) error) error {

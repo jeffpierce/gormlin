@@ -120,24 +120,27 @@ func (s *Store) recordCancel(decision StopDecision) (seam.DAGMutation, error) {
 			})
 			return errNoChange
 		}
-		if pinned == "" && task != nil && task.State == "pending" && task.Current == "" &&
-			task.QueuedRetry == nil {
+		if pinned == "" && neverStartedTask(task) {
+			cause := "operator_cancelled_before_start"
 			dependency := terminalDependency(r, task)
 			if dependency != nil {
-				const cause = "operator_cancelled_blocked_dependency"
-				task.State, task.Reason = "cancelled", cause
-				r.appendLog("task_cancelled", string(task.ID), "", cause, "")
-				refreshRunState(r)
-				r.touch()
-				out.Disposition = "cancelled"
-				notices = append(notices, func() {
-					s.log.Info("DAG pending task cancelled", "module", "dag", "receipt", true,
-						"run_id", cmd.RunID, "task_id", cmd.TaskID, "cause", cause,
-						"dependency_task_id", dependency.ID, "dependency_state", dependency.State,
-						"command_id", cmd.CommandID)
-				})
-				return nil
+				cause = "operator_cancelled_blocked_dependency"
 			}
+			task.State, task.Reason = "cancelled", cause
+			task.MergeConflict = nil
+			r.appendLog("task_cancelled", string(task.ID), "", cause, "")
+			refreshRunState(r)
+			r.touch()
+			out.Disposition = "cancelled"
+			notices = append(notices, func() {
+				attrs := []any{"module", "dag", "receipt", true, "run_id", cmd.RunID, "task_id", cmd.TaskID,
+					"cause", cause, "command_id", cmd.CommandID}
+				if dependency != nil {
+					attrs = append(attrs, "dependency_task_id", dependency.ID, "dependency_state", dependency.State)
+				}
+				s.log.Info("DAG pending task cancelled", attrs...)
+			})
+			return nil
 		}
 		t, a, err := s.controlTarget(r, cmd)
 		if err != nil {
@@ -200,11 +203,20 @@ func (s *Store) retryAttempt(ctx context.Context, cmd seam.DAGTaskCommand) (seam
 	ctx, notices := beginAdmissionNotices(ctx)
 	defer releaseAdmission(release, notices)
 	var out seam.DAGMutation
-	producer, _, err := s.OpenWorkProducer(ctx, s.lifetime, cmd.RunID)
+	run, err := s.admissionCopyRun(ctx, cmd.RunID)
 	if err != nil {
 		return out, err
 	}
-	run, err := s.admissionCopyRun(ctx, cmd.RunID)
+	if !autoRetryFrom(ctx) {
+		if neverStartedTask(run.task(cmd.TaskID)) {
+			out = seam.DAGMutation{SchemaVersion: seam.DAGMutationSchema, CommandID: cmd.CommandID, ReceiptID: seam.NewOpaqueID(),
+				RunID: cmd.RunID, TaskID: cmd.TaskID, Revision: s.catalogRevision(), Disposition: "not_started"}
+			s.log.Info("DAG retry found task not started", "module", "dag", "receipt", true, "run_id", cmd.RunID,
+				"task_id", cmd.TaskID, "command_id", cmd.CommandID, "cause", "task_has_no_attempt", "effect", "no-op")
+			return out, nil
+		}
+	}
+	producer, _, err := s.OpenWorkProducer(ctx, s.lifetime, cmd.RunID)
 	if err != nil {
 		return out, err
 	}

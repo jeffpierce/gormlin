@@ -39,9 +39,10 @@ func (f *mergeGoalFixture) ReadGoal(context.Context, seam.GoalReadQuery) (seam.G
 }
 
 type mergeStoreFixture struct {
-	owner dagcore.MergeConflictOwner
-	cause seam.TypedError
-	seen  dagcore.MergeResolution
+	owner   dagcore.MergeConflictOwner
+	cause   seam.TypedError
+	seen    dagcore.MergeResolution
+	refresh dagcore.MergeConflictRefreshReceipt
 }
 
 func (f *mergeStoreFixture) ReadMergeConflict(ctx context.Context, key dagcore.MergeConflictKey, qualify dagcore.MergeConflictQualifier) (dagcore.MergeConflictSnapshot, error) {
@@ -57,7 +58,10 @@ func (f *mergeStoreFixture) ReadMergeConflict(ctx context.Context, key dagcore.M
 }
 
 func (f *mergeStoreFixture) RefreshMergeConflict(ctx context.Context, key dagcore.MergeConflictKey, _ seam.OpaqueID, qualify dagcore.MergeConflictQualifier) (dagcore.MergeConflictRefreshReceipt, error) {
-	return dagcore.MergeConflictRefreshReceipt{}, qualify(ctx, f.owner)
+	if err := qualify(ctx, f.owner); err != nil {
+		return dagcore.MergeConflictRefreshReceipt{}, err
+	}
+	return f.refresh, nil
 }
 
 func (f *mergeStoreFixture) ResolveMergeConflict(ctx context.Context, req dagcore.MergeResolution, qualify dagcore.MergeConflictQualifier) (dagcore.MergeResolutionReceipt, error) {
@@ -121,6 +125,23 @@ func TestMergeConflictHandlerQualifiesAcceptedOwnerAndPreservesOutcomes(t *testi
 	caller.authErr = nil
 	if result, err := call(read, "", current, principal); err != nil || !strings.Contains(result.Content, `"into_commit":"into"`) {
 		t.Fatalf("current committed successor: %s, %v", result.Content, err)
+	}
+	refreshWire := struct {
+		dagcore.MergeConflictKey
+		ID      seam.OpaqueID                  `json:"id"`
+		Outcome string                         `json:"outcome"`
+		Current *dagcore.MergeConflictSnapshot `json:"current_conflict"`
+	}{MergeConflictKey: dagcore.MergeConflictKey{RunID: "run", TaskID: "task", HoldID: "hold"},
+		ID: "refresh-receipt", Outcome: "inputs_current", Current: &dagcore.MergeConflictSnapshot{
+			MergeConflictKey: dagcore.MergeConflictKey{RunID: "run", TaskID: "task", HoldID: "hold"},
+			Pair:             gitworktree.HeldStart{Into: "into", Tip: "tip", Files: []string{"conflict.txt"}}}}
+	refreshJSON, err := json.Marshal(refreshWire)
+	if err != nil || json.Unmarshal(refreshJSON, &core.refresh) != nil {
+		t.Fatalf("prepare current-input route receipt: %s, %v", refreshJSON, err)
+	}
+	if result, err := call("merge_conflict_refresh", "", current, principal); err != nil ||
+		!strings.Contains(result.Content, `"outcome":"inputs_current"`) || !strings.Contains(result.Content, `"current_conflict"`) {
+		t.Fatalf("rendered current-input refresh receipt: %s, %v", result.Content, err)
 	}
 	// A goal owns this run even if the submitting conversation was delegated.
 	core.owner.Parent = seam.ConversationCoordinate{ConversationID: "delegate", StandingAgentID: "delegate"}

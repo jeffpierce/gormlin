@@ -4,12 +4,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
-	"fmt"
 	"log/slog"
 	"sync"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/dag"
 	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -34,9 +33,10 @@ const (
 // delivery for an attempt the Stop already started, and the response a Stop got is kept
 // for the sweep to record.
 type cancelFlight struct {
-	mu        sync.Mutex
-	inFlight  map[seam.OpaqueID]struct{}
-	delivered map[seam.OpaqueID]string // attempt -> the response the child's stop returned
+	mu            sync.Mutex
+	inFlight      map[seam.OpaqueID]struct{}
+	delivered     map[seam.OpaqueID]string // attempt -> the response the child's stop returned
+	stopChildWork func(context.Context, *conversation.WorkProducer, seam.ChildStopCommand) (seam.WorkerRosterStopReply, error)
 }
 
 func (f *cancelFlight) begin(attempt seam.OpaqueID) bool {
@@ -126,95 +126,6 @@ func (s *Service) actFirst(ctx context.Context, c seam.DAGTaskCommand, arrived t
 	case <-ctx.Done():
 	}
 	return decision, delivery, nil
-}
-
-// deliverStop asks one attempt's child to stop, and a running operation to cancel. It
-// returns the response to record, stopDeliveryPending, or an error.
-// The caller already holds the attempt's flight slot; it is released here.
-func (s *Service) deliverStop(w dag.CancelWork, via string) (response string, err error) {
-	started := time.Now()
-	var operation seam.OpaqueID
-	childCommand := stopCommandID(w.AttemptID)
-	ctx, cancel := context.WithTimeout(s.ctx, deliverBudget)
-	defer cancel()
-	defer func() {
-		settledResponse := response
-		if response == stopDeliveryPending {
-			settledResponse = ""
-		}
-		s.flight.end(w.AttemptID, settledResponse)
-		attrs := []any{"module", "dag", "receipt", true, "run_id", w.RunID, "task_id", w.TaskID, "attempt_id", w.AttemptID, "work_origin_id", w.WorkOriginID,
-			"command_id", w.CommandID, "child_stop_command_id", childCommand, "operation_id", operation,
-			"via", via, "response", response, "elapsed_ms", time.Since(started).Milliseconds(), causeAttr(err)}
-		key := "cancel:" + string(w.AttemptID)
-		if err != nil {
-			s.cancelRecoverFailing.Fail(s.cfg.Logger, slog.LevelWarn, key, errCause(err), "DAG stop not delivered to attempt",
-				append(attrs, "effect", "repeated in the background at backoff until it is recorded")...)
-			if s.ctx.Err() == nil {
-				s.book.armCancelRetry()
-			}
-			return
-		}
-		if response == stopDeliveryPending {
-			s.cfg.Logger.Info("DAG stop delivery pending", append(attrs, "effect", "the child admission owns delivery; the response stays pending and is checked again")...)
-			if s.ctx.Err() == nil {
-				s.book.armCancelRetry()
-			}
-			return
-		}
-		s.cfg.Logger.Info("DAG stop delivered to attempt", append(attrs, "effect", "the child was asked to stop")...)
-		s.cancelRecoverFailing.Recover(s.cfg.Logger, key, "DAG stop delivered to attempt after earlier failures")
-	}()
-	producer, err := s.cfg.Store.OpenStopTargetProducer(ctx, s.ctx, w)
-	if err != nil {
-		return "", err
-	}
-	reply, err := s.cfg.Conversations.StopChildWork(ctx, producer, seam.ChildStopCommand{CommandID: childCommand, ChildWorkOriginID: w.WorkOriginID, ProducerRevision: 1})
-	if err != nil {
-		return "", err
-	}
-	switch reply.Disposition {
-	case stopDeliveryPending:
-		return stopDeliveryPending, nil
-	case "stopped":
-		if reply.Stop == nil {
-			return "", errors.New("the child stop returned no receipt")
-		}
-		x := reply.Stop
-		operation = x.OperationID
-		_, err = s.cfg.Conversations.CaptureChildResult(ctx, producer, seam.ChildResultCaptureCommand{CommandID: captureCommandID(w.AttemptID), ChildWorkOriginID: w.WorkOriginID, ProducerRevision: 1,
-			Source: seam.ChildResultSource{Kind: "unadmitted_stop", OperationID: x.OperationID, ReceiptID: x.ReceiptID}})
-		if err != nil {
-			return "", err
-		}
-		return "stopped_before_admission", nil
-	case "already_finished":
-		if reply.Invocation == nil || reply.Invocation.WorkOriginID != w.WorkOriginID || reply.Invocation.Accepted.OperationID == "" ||
-			reply.Invocation.Result == nil || reply.Invocation.Result.OperationID != reply.Invocation.Accepted.OperationID {
-			return "", errors.New("the child stop returned no qualified terminal invocation")
-		}
-		operation = reply.Invocation.Accepted.OperationID
-		return string(seam.CompletedBeforeCancel), nil
-	case "cancel_requested":
-		if reply.Invocation == nil || reply.WorkStop == nil || reply.Invocation.WorkOriginID != w.WorkOriginID ||
-			reply.WorkStop.WorkOriginID != w.WorkOriginID || reply.WorkStop.LatestOperationID == "" ||
-			reply.WorkStop.LatestOperationID != reply.Invocation.Accepted.OperationID || reply.WorkStop.InvocationSequence != reply.Invocation.Sequence {
-			return "", errors.New("the child stop returned no matching latest operation to cancel")
-		}
-		operation = reply.Invocation.Accepted.OperationID
-		outcome, cancelErr := s.cfg.Messages.Cancel(ctx, operation)
-		if cancelErr != nil {
-			return "", cancelErr
-		}
-		if outcome == seam.CancelNotFound {
-			if result := reply.Invocation.Result; result != nil && result.OperationID == operation {
-				return string(seam.CompletedBeforeCancel), nil
-			}
-			return "", errors.New("the message authority did not find the exact child operation")
-		}
-		return string(outcome), nil
-	}
-	return "", fmt.Errorf("the child stop returned an unknown disposition %q", reply.Disposition)
 }
 
 func errCause(err error) string {

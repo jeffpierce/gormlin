@@ -152,10 +152,17 @@ func conflict(typ, msg string) error {
 func held(typ, msg string) error { return typed(seam.CodeDAGHeld, seam.PhaseValidation, typ, msg) }
 
 func (s *Store) OpenWorkProducer(ctx, lifetime context.Context, runID seam.OpaqueID) (*conversation.WorkProducer, seam.WorkProducerIdentity, error) {
-	return s.openWorkProducer(ctx, lifetime, runID, s.admissionRead)
+	return s.openWorkProducer(ctx, lifetime, runID, s.admissionRead, "")
 }
 
-func (s *Store) openWorkProducer(ctx, lifetime context.Context, runID seam.OpaqueID, read func(context.Context, seam.OpaqueID, func(*runDoc) error) error) (*conversation.WorkProducer, seam.WorkProducerIdentity, error) {
+// OpenReconcileProducer reads child results for a run. Reconciliation can
+// settle retained host state without requiring the parent conversation to keep
+// the same standing-agent metadata it had at admission.
+func (s *Store) OpenReconcileProducer(ctx, lifetime context.Context, runID seam.OpaqueID) (*conversation.WorkProducer, seam.WorkProducerIdentity, error) {
+	return s.openWorkProducer(ctx, lifetime, runID, s.admissionRead, "reconcile")
+}
+
+func (s *Store) openWorkProducer(ctx, lifetime context.Context, runID seam.OpaqueID, read func(context.Context, seam.OpaqueID, func(*runDoc) error) error, maintenanceAction string) (*conversation.WorkProducer, seam.WorkProducerIdentity, error) {
 	var proof runProducerIdentity
 	if err := read(ctx, runID, func(r *runDoc) error {
 		proof = producerIdentityForRun(r)
@@ -163,7 +170,7 @@ func (s *Store) openWorkProducer(ctx, lifetime context.Context, runID seam.Opaqu
 	}); err != nil {
 		return nil, seam.WorkProducerIdentity{}, err
 	}
-	p, err := s.newWorkProducer(ctx, lifetime, proof, read)
+	p, err := s.newWorkProducer(ctx, lifetime, proof, read, maintenanceAction)
 	return p, proof.identity, err
 }
 
@@ -180,14 +187,28 @@ func producerIdentityForRun(r *runDoc) runProducerIdentity {
 	}
 }
 
-func (s *Store) newWorkProducer(ctx, lifetime context.Context, proof runProducerIdentity, read func(context.Context, seam.OpaqueID, func(*runDoc) error) error) (*conversation.WorkProducer, error) {
+func (s *Store) newWorkProducer(ctx, lifetime context.Context, proof runProducerIdentity, read func(context.Context, seam.OpaqueID, func(*runDoc) error) error, maintenanceAction string) (*conversation.WorkProducer, error) {
 	id := proof.identity
-	live, err := s.conversations.ReadHistoricalConversationCoordinate(ctx, id.ConversationID)
-	if err != nil {
-		return nil, err
-	}
-	if live.StandingAgentID != id.StandingAgentID {
-		return nil, invalid("producer_parent_scope", "DAG run parent authority no longer matches")
+	if maintenanceAction == "" {
+		live, err := s.conversations.ReadHistoricalConversationCoordinate(ctx, id.ConversationID)
+		if err != nil {
+			return nil, err
+		}
+		if live.StandingAgentID != id.StandingAgentID {
+			return nil, invalid("producer_parent_scope", "DAG run parent authority no longer matches")
+		}
+	} else {
+		live, err := s.conversations.ReadHistoricalConversationCoordinate(ctx, id.ConversationID)
+		cause := ""
+		if err != nil {
+			cause = "parent_coordinate_unavailable"
+		} else if live.StandingAgentID != id.StandingAgentID {
+			cause = "parent_standing_agent_changed"
+		}
+		if cause != "" {
+			s.log.Info("DAG maintenance producer opened with parent scope disagreement", "module", "dag", "receipt", true,
+				"run_id", id.ResourceID, "action", maintenanceAction, "cause", cause, "effect", "producer_opened_without_parent_scope_comparison")
+		}
 	}
 	validator := func(ctx context.Context, got seam.WorkProducerIdentity, rev int64) error {
 		if rev != producerRevision || got != id {
