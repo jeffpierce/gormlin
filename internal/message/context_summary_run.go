@@ -2,6 +2,7 @@ package message
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -18,22 +19,40 @@ func (a *Authority) summarizeContextSource(ctx context.Context, job *dispatchJob
 		if err := ctx.Err(); err != nil {
 			return "", "", attempts, err
 		}
+		offset := len(plan.Source) - len(remaining)
 		request, consumed, estimated, err := nextSummarySourceChunk(base, plan.SourceView, summary, plan.Source, remaining, budget.inputLimit(outputTokens), outputTokens)
-		if err != nil {
+		if err != nil && !cannotFrameSummaryChunk(plan.SourceView, err) {
 			return "", "", attempts, err
 		}
-		if err = retainPolicySummaryCursor(job, plan, parent, request, remaining, summary, consumed, index,
-			budget, outputTokens, before, observed, attempts, manual); err != nil {
-			return "", "", attempts, err
-		}
-		chunkStarted, total := time.Now(), index+estimatedChunks(len(remaining), consumed)
-		job.summaryCard.phase(fmt.Sprintf("summarizing chunk %d of about %d (%s of history)", index+1, total, approxBytes(consumed)))
 		retainRetry := func(retryRequest seam.DispatchRequest, retryConsumed int, retryAttempts []seam.OpaqueID) error {
 			return retainPolicySummaryCursor(job, plan, parent, retryRequest, remaining, summary, retryConsumed, index,
 				budget, outputTokens, before, observed, retryAttempts, manual)
 		}
-		candidate, used, lastEstimate, chunkAttempts, sent, summaryErr := a.summarizeContextChunkWithRetry(ctx, job, adapter,
-			base, request, plan.SourceView, summary, plan.Source, len(plan.Source)-len(remaining), budget, outputTokens, consumed, estimated, false, attempts, retainRetry, index+1)
+		chunkStarted := time.Now()
+		var (
+			candidate     string
+			used          int
+			lastEstimate  int64
+			chunkAttempts []seam.OpaqueID
+			sent          string
+			summaryErr    error
+		)
+		if err != nil {
+			// The full instruction leaves no room for source in this window: try the compact one.
+			job.summaryCard.phase(fmt.Sprintf("summarizing chunk %d with the compact brief (full instruction does not fit the window)", index+1))
+			candidate, used, lastEstimate, chunkAttempts, sent, summaryErr = a.summarizeUnframedChunk(ctx, job, adapter,
+				base, plan, summary, budget, outputTokens, attempts, offset, index+1, retainRetry, err)
+			consumed = used
+		} else {
+			if err = retainPolicySummaryCursor(job, plan, parent, request, remaining, summary, consumed, index,
+				budget, outputTokens, before, observed, attempts, manual); err != nil {
+				return "", "", attempts, err
+			}
+			job.summaryCard.phase(fmt.Sprintf("summarizing chunk %d of about %d (%s of history)", index+1, index+estimatedChunks(len(remaining), consumed), approxBytes(consumed)))
+			candidate, used, lastEstimate, chunkAttempts, sent, summaryErr = a.summarizeContextChunkWithRetry(ctx, job, adapter,
+				base, request, plan.SourceView, summary, plan.Source, offset, budget, outputTokens, consumed, estimated, false, attempts, retainRetry, index+1)
+		}
+		total := index + estimatedChunks(len(remaining), consumed)
 		attempts = append(attempts, chunkAttempts...)
 		a.logContextSummaryChunk(job, index+1, total, consumed, used, len(candidate), chunkStarted, sentSummaryFormat(plan.SourceView, sent).version, summaryErr)
 		if summaryErr != nil {
@@ -90,4 +109,56 @@ func (a *Authority) logContextSummaryChunk(job *dispatchJob, chunk, estimatedTot
 		"chunk", chunk, "estimated_chunks", estimatedTotal, "requested_source_bytes", requestedBytes,
 		"consumed_source_bytes", consumedBytes, "summary_bytes", summaryBytes, "instruction_version", instructionVersion, "outcome", outcome, "cause", cause,
 		"duration_ms", time.Since(started).Milliseconds())
+}
+
+// contextSummaryFramingFailure is the typed failure of a chunk that neither the
+// full nor the compact summary instruction can frame inside the window. It
+// unwraps to the full instruction's own framing error, the real cause.
+type contextSummaryFramingFailure struct {
+	Chunk, SourceOffset int
+	CompactRequestSent  bool // the compact request was sent and its response was not usable
+	Cause               error
+}
+
+func (e *contextSummaryFramingFailure) Error() string {
+	compact := "compact instruction does not fit the window either"
+	if e.CompactRequestSent {
+		compact = "compact instruction was sent and failed"
+	}
+	return fmt.Sprintf("context summary chunk %d at source offset %d: full instruction cannot frame it (%v); %s", e.Chunk, e.SourceOffset, e.Cause, compact)
+}
+
+func (e *contextSummaryFramingFailure) Unwrap() error { return e.Cause }
+
+// cannotFrameSummaryChunk reports whether err means the full instruction left
+// no room for source. Only a view with a compact fallback can try another
+// instruction; a legacy view keeps its original failure.
+func cannotFrameSummaryChunk(view string, err error) bool {
+	return !contextplan.LegacySourceView(view) && (errors.Is(err, errContextSummaryFraming) || errors.Is(err, errContextSummaryNoSpace))
+}
+
+// summarizeUnframedChunk runs the chunk at offset of plan.Source under the
+// compact instruction, after the full one could not be framed (fullErr). It
+// returns summarizeContextChunkWithRetry's tuple; on failure the error is a
+// *contextSummaryFramingFailure, and no provider request was sent unless
+// CompactRequestSent says so.
+func (a *Authority) summarizeUnframedChunk(ctx context.Context, job *dispatchJob, adapter seam.ProviderAdapter,
+	base seam.DispatchRequest, plan contextplan.Plan, previous string, budget contextSummaryBudget, outputTokens int64,
+	attempts []seam.OpaqueID, offset, chunk int, retain retainContextSummaryRetry, fullErr error) (string, int, int64, []seam.OpaqueID, string, error) {
+	a.log.Info("message: compaction brief full instruction cannot frame chunk", "module", "message", "receipt", true,
+		"operation_id", job.op.operationID, "decision", "compact_fallback", "cause", "framing", "chunk", chunk,
+		"source_offset", offset, "window", budget.ProviderWindow, "previous_summary_bytes", len(previous), "framing_error", fullErr.Error())
+	r := a.compactSummaryFallbackResult(ctx, job, adapter, base, plan.SourceView, previous, plan.Source, offset, budget, outputTokens,
+		0, 0, attempts, len(attempts), retain, chunk, fullErr)
+	if r.err == nil {
+		return r.text, r.consumed, r.estimate, r.attempts, r.instruction, nil
+	}
+	if r.err != fullErr { // the cursor could not be retained: that failure stands as it is
+		return "", r.consumed, r.estimate, r.attempts, "", r.err
+	}
+	sent := len(r.attempts) > 0
+	if !sent {
+		a.logContextSummaryFailure(job, chunk, contextSummaryFailureReason(fullErr), "source_offset", offset, "compact_request_sent", false)
+	}
+	return "", r.consumed, r.estimate, r.attempts, "", &contextSummaryFramingFailure{Chunk: chunk, SourceOffset: offset, CompactRequestSent: sent, Cause: fullErr}
 }
