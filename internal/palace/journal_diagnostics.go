@@ -25,7 +25,8 @@ func (s *Store) journalDiagnostic(operation, database string, frame journalFrame
 		s.log.Error("palace journal", append(args, "effect", "the write is not durable; the engine is reloaded from disk")...)
 		return
 	}
-	s.log.Info("palace journal", args...)
+	// Each operation writes its own INFO receipt; the per-append line is detail.
+	s.log.Debug("palace journal", args...)
 }
 
 // stateDeltaSummary names what a state frame carries, without its text.
@@ -37,6 +38,9 @@ func stateDeltaSummary(d *stateDelta) []any {
 	runs, targets := make([]string, 0, len(d.Runs)), 0
 	for _, rd := range d.Runs {
 		runs = append(runs, rd.RunID)
+		if rd.Whole { // a new run's frame carries every target inside Run
+			targets += len(rd.Run.Targets)
+		}
 		targets += len(rd.Targets) + len(rd.TargetsRemoved)
 	}
 	out := []any{"vector_memory_ids", memories, "auto_embed_jobs", len(d.AutoEmbeds), "embed_receipts", len(d.Receipts),
