@@ -1,9 +1,7 @@
 package message
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/contextbrief"
@@ -51,11 +49,12 @@ func (a *Authority) preparePolicyPark(job *dispatchJob, attemptID seam.OpaqueID,
 func retainPolicySummaryCursor(job *dispatchJob, plan contextplan.Plan, parent *seam.ContextCheckpoint,
 	request seam.DispatchRequest, remaining, summary string, consumed, index int, budget contextSummaryBudget, outputTokens, before int64,
 	observed *seam.UsageModelWindow, attempts []seam.OpaqueID, manual bool) error {
-	requestRaw, err := json.Marshal(capturePolicyRequest(request))
+	// New parks bind the prompt: a compact and a full retry of one span must not
+	// share a digest.
+	digest, err := PendingRequestDigest(PendingDigestV2, request)
 	if err != nil {
 		return err
 	}
-	digest := sha256.Sum256(requestRaw)
 	cursor := &policySummaryCursor{SourceDigest: plan.SourceDigest, SourceView: plan.SourceView,
 		PreparedSourceDigest: summaryPreparationDigest(plan.Source), CoveredGeneration: plan.CoveredGeneration,
 		CoveredWorkingSequence: plan.CoveredWorkingSequence, SummarizedTurns: plan.SummarizedTurns,
@@ -67,7 +66,8 @@ func retainPolicySummaryCursor(job *dispatchJob, plan contextplan.Plan, parent *
 		RetryPending: request.ContextSummaryRetry, EstimatedTokensBefore: before, ModelWindow: observed,
 		SourceOffset: len(plan.Source) - len(remaining), PendingSourceBytes: consumed, ChunkIndex: index,
 		RollingSummary: summary, CompletedAttemptIDs: append([]seam.OpaqueID(nil), attempts...),
-		PendingRequestDigest: hex.EncodeToString(digest[:]), Manual: manual}
+		PendingRequestDigest: hex.EncodeToString(digest[:]),
+		PendingDigestVersion: PendingDigestV2, Manual: manual}
 	if request.ContextSummaryRetry && request.ContextPreparationInstructions == contextbrief.CompactSummaryInstruction {
 		cursor.PendingInstructionVersion = contextbrief.CompactVersion
 	}
