@@ -82,10 +82,26 @@ func pendingCaptureMatches(entry *pendingChildCapture, producer seam.WorkProduce
 	return entry.producer == producer && entry.command.ChildWorkOriginID == command.ChildWorkOriginID && entry.command.Source == command.Source
 }
 
-// The closeout check never waits for a prior claimant: that owner holds the
-// closeout boundary until its write returns.
+// Check before childCloseoutMu to observe a writer using that lock, then check
+// again under the lock to close the race before validating retained state.
 func tryClaimPendingChildCapture(ctx context.Context, root string, producer seam.WorkProducerIdentity, command seam.ChildResultCaptureCommand) (*childCapturePendingLease, bool, error) {
 	return claimChildCapturePending(ctx, root, producer, command, false)
+}
+
+// waitForPendingChildCapture must run outside childCloseoutMu so its owner can finish.
+func (s *Store) waitForPendingChildCapture(ctx context.Context, root string, producer seam.WorkProducerIdentity, command seam.ChildResultCaptureCommand) error {
+	if s != nil && s.log != nil {
+		s.log.Info("conversation.child.capture_wait", "module", "conversation", "receipt", true,
+			"command_id", safeLogID(command.CommandID), "child_origin_id", safeLogID(command.ChildWorkOriginID),
+			"source_kind", command.Source.Kind, "source_operation_id", safeLogID(command.Source.OperationID),
+			"source_receipt_id", safeLogID(command.Source.ReceiptID), "cause_code", "child_capture_in_progress",
+			"cause", "a matching child result write is still in progress", "effect", "waiting for that write before retrying the capture")
+	}
+	lease, _, err := claimChildCapturePending(ctx, root, producer, command, true)
+	if lease != nil {
+		lease.release()
+	}
+	return err
 }
 
 func claimChildCapturePending(ctx context.Context, root string, producer seam.WorkProducerIdentity, command seam.ChildResultCaptureCommand, waitForOwner bool) (*childCapturePendingLease, bool, error) {

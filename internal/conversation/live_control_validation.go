@@ -73,9 +73,6 @@ func validateLiveControlFinish(action seam.LiveControlAction, current string, re
 	if result.FinishedAt.IsZero() {
 		return errors.New("live control result requires finished_at")
 	}
-	if result.NoEffect && (result.RequestHandedOff || result.LocalCancellationRequested || current == seam.LiveControlIssued || current == seam.LiveControlRejected || current == seam.LiveControlAcknowledged || current == seam.LiveControlDelivered || current == seam.LiveControlTerminal || result.Issued || result.Acknowledged) {
-		return admissionConflict("live_control_effect", "An issued live-control action cannot be finalized as no effect.")
-	}
 	if result.State == "" {
 		if result.TerminalObserved {
 			result.State = seam.LiveControlTerminal
@@ -92,38 +89,8 @@ func validateLiveControlFinish(action seam.LiveControlAction, current string, re
 	if liveControlStateRank(result.State) == 0 {
 		return admissionConflict("live_control_state", "The live-control result state is invalid.")
 	}
-	switch result.State {
-	case seam.LiveControlDelivered:
-		if action != seam.LiveControlSteer {
-			return admissionConflict("live_control_transition", "Only Steer may record ordinary request handoff.")
-		}
-		if !result.RequestHandedOff || result.SteerDelivery == nil || result.SteerDelivery.DeliveryUsageAttemptID == "" {
-			return admissionConflict("live_control_evidence", "Delivered ordinary Steer requires a handed-off request and fresh usage attempt.")
-		}
-	case seam.LiveControlIssued:
-		if !result.Issued && !result.LocalCancellationRequested {
-			return admissionConflict("live_control_evidence", "Issued control requires an observed issue or local cancellation request.")
-		}
-	case seam.LiveControlAcknowledged:
-		if !result.Acknowledged || !result.Issued {
-			return admissionConflict("live_control_evidence", "Acknowledged control requires observed issue and acknowledgement.")
-		}
-	case seam.LiveControlTerminal:
-		if !result.TerminalObserved {
-			return admissionConflict("live_control_evidence", "Terminal control requires an observed terminal outcome.")
-		}
-	case seam.LiveControlRefused:
-		if !result.NoEffect {
-			return admissionConflict("live_control_evidence", "Refused control requires a no-effect observation.")
-		}
-	case seam.LiveControlRejected:
-		if !result.Issued || result.Acknowledged {
-			return admissionConflict("live_control_evidence", "Rejected control requires an issued request without acknowledgement.")
-		}
-	case seam.LiveControlDetached:
-		if action != seam.LiveControlDetach || result.Detach == nil || result.Detach.Action.State != seam.JobActionDetached || result.Detach.Waiter.TransferCommandID == "" {
-			return admissionConflict("live_control_evidence", "Detached control requires the retained foreground transfer admission.")
-		}
+	if result.State == seam.LiveControlDelivered && action != seam.LiveControlSteer {
+		return admissionConflict("live_control_transition", "Only Steer may record ordinary request handoff.")
 	}
 	if result.State == seam.LiveControlDetached && action != seam.LiveControlDetach {
 		return admissionConflict("live_control_transition", "Only Detach may settle as detached.")
@@ -132,6 +99,43 @@ func validateLiveControlFinish(action seam.LiveControlAction, current string, re
 		return admissionConflict("live_control_transition", "The live-control transition is not allowed.")
 	}
 	return nil
+}
+
+func liveControlFinishInconsistency(current string, result seam.LiveControlResult) string {
+	switch result.State {
+	case seam.LiveControlDelivered:
+		if !result.RequestHandedOff || result.SteerDelivery == nil || result.SteerDelivery.DeliveryUsageAttemptID == "" {
+			return "delivered_evidence_incomplete"
+		}
+	case seam.LiveControlIssued:
+		if !result.Issued && !result.LocalCancellationRequested {
+			return "issued_evidence_missing"
+		}
+	case seam.LiveControlAcknowledged:
+		if !result.Acknowledged || !result.Issued {
+			return "acknowledgement_flags_inconsistent"
+		}
+	case seam.LiveControlTerminal:
+		if !result.TerminalObserved {
+			return "terminal_observation_missing"
+		}
+	case seam.LiveControlRefused:
+		if !result.NoEffect {
+			return "no_effect_observation_missing"
+		}
+	case seam.LiveControlRejected:
+		if !result.Issued || result.Acknowledged {
+			return "rejection_flags_inconsistent"
+		}
+	case seam.LiveControlDetached:
+		if result.Detach == nil || result.Detach.Action.State != seam.JobActionDetached || result.Detach.Waiter.TransferCommandID == "" {
+			return "detach_admission_incomplete"
+		}
+	}
+	if result.NoEffect && (result.RequestHandedOff || result.LocalCancellationRequested || current == seam.LiveControlIssued || current == seam.LiveControlRejected || current == seam.LiveControlAcknowledged || current == seam.LiveControlDelivered || current == seam.LiveControlTerminal || result.Issued || result.Acknowledged) {
+		return "no_effect_conflicts_with_observed_effect"
+	}
+	return ""
 }
 
 func liveControlTransitionAllowed(action seam.LiveControlAction, current, next string) bool {

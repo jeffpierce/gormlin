@@ -132,22 +132,51 @@ func (s *Store) captureChildResult(ctx context.Context, root string, producer *W
 		return empty, err
 	}
 	defer hold.closeIfDetached()
-	childCloseoutMu.Lock()
-	locked := true
+	locked := false
 	defer func() {
 		if locked {
 			childCloseoutMu.Unlock()
 		}
 	}()
-	pending, found, pendingErr := tryClaimPendingChildCapture(ctx, root, producer.identity, command)
-	if pending != nil {
-		pending.release()
-	}
-	if pendingErr != nil || found {
+	for {
+		pending, found, pendingErr := tryClaimPendingChildCapture(ctx, root, producer.identity, command)
+		if pending != nil {
+			pending.release()
+		}
+		if found && pendingErr != nil {
+			if err = s.waitForPendingChildCapture(ctx, root, producer.identity, command); err != nil {
+				return empty, err
+			}
+			continue
+		}
 		if pendingErr != nil {
 			return empty, pendingErr
 		}
-		return empty, pendingCaptureConflict()
+		if found {
+			return empty, pendingCaptureConflict()
+		}
+
+		childCloseoutMu.Lock()
+		locked = true
+		pending, found, pendingErr = tryClaimPendingChildCapture(ctx, root, producer.identity, command)
+		if pending != nil {
+			pending.release()
+		}
+		if found && pendingErr != nil {
+			childCloseoutMu.Unlock()
+			locked = false
+			if err = s.waitForPendingChildCapture(ctx, root, producer.identity, command); err != nil {
+				return empty, err
+			}
+			continue
+		}
+		if pendingErr != nil {
+			return empty, pendingErr
+		}
+		if found {
+			return empty, pendingCaptureConflict()
+		}
+		break
 	}
 	obs.CloseoutRolloverCommandID, err = closeoutRolloverFor(ctx, obs)
 	if err != nil {

@@ -25,6 +25,7 @@ func (s *Store) settleFailedWorkAdmission(ctx context.Context, origin, operation
 	stopRequested := held && b.pending.requested
 	if held && !published {
 		b.pending = nil
+		signalWorkAdmissionBoundaryLocked(b)
 	}
 	b.mu.Unlock()
 	if published {

@@ -1,9 +1,12 @@
 package conversation
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -119,6 +122,94 @@ func TestWorkingTurnInboxOwnerAndExactReplay(t *testing.T) {
 	if err != nil || revision != 3 {
 		t.Fatalf("ordinary provider turn revision=%d err=%v", revision, err)
 	}
+}
+
+func TestWorkingTurnScopeMismatchesAreLoggedAndRetained(t *testing.T) {
+	cases := []struct {
+		name, cause string
+		mutate      func(*testing.T, *Store, seam.LiveControlTarget, []seam.InboxItem)
+		turn        func(seam.LiveControlTarget) seam.WorkingTurn
+	}{
+		{
+			name:  "source usage",
+			cause: "usage_record_scope_changed",
+			mutate: func(t *testing.T, _ *Store, target seam.LiveControlTarget, _ []seam.InboxItem) {
+				mutateWorkingUsage(t, target.UsageAttemptID, func(a *seam.UsageAttribution) { a.TraceID = "late-trace" })
+			},
+			turn: func(target seam.LiveControlTarget) seam.WorkingTurn {
+				return seam.WorkingTurn{Sequence: 1, Role: seam.WorkingTurnAssistant, Content: seam.TextContent("generated"),
+					SourceUsageAttemptID: target.UsageAttemptID}
+			},
+		},
+		{
+			name:  "delivery usage",
+			cause: "delivery_usage_scope_changed",
+			mutate: func(t *testing.T, _ *Store, _ seam.LiveControlTarget, _ []seam.InboxItem) {
+				mutateWorkingUsage(t, "delivery-usage", func(a *seam.UsageAttribution) { a.CredentialReferenceID = "rotated-credential" })
+			},
+			turn: func(target seam.LiveControlTarget) seam.WorkingTurn {
+				return seam.WorkingTurn{Sequence: 1, Role: seam.WorkingTurnUser, Content: seam.TextContent("correction"),
+					SourceUsageAttemptID: target.UsageAttemptID, ControlLinks: []seam.WorkingTurnControlLink{fixtureSteerLink()}}
+			},
+		},
+		{
+			name:  "control target",
+			cause: "control_target_scope_changed",
+			mutate: func(_ *testing.T, s *Store, _ seam.LiveControlTarget, _ []seam.InboxItem) {
+				f := s.flight()
+				f.mu.Lock()
+				command := f.live["steer"].cmd
+				command.Target.CredentialGeneration++
+				f.live["steer"].cmd = command
+				f.mu.Unlock()
+			},
+			turn: func(target seam.LiveControlTarget) seam.WorkingTurn {
+				return seam.WorkingTurn{Sequence: 1, Role: seam.WorkingTurnUser, Content: seam.TextContent("correction"),
+					SourceUsageAttemptID: target.UsageAttemptID, ControlLinks: []seam.WorkingTurnControlLink{fixtureSteerLink()}}
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s, target, items := workingTurnInboxFixture(t)
+			var diagnostics bytes.Buffer
+			oldDefault := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&diagnostics, nil)))
+			t.Cleanup(func() { slog.SetDefault(oldDefault) })
+			tc.mutate(t, s, target, items)
+			turn := tc.turn(target)
+			revision, err := s.AppendWorkingTurns(context.Background(), seam.WorkingTurnAppend{Target: target, Turns: []seam.WorkingTurn{turn}})
+			if err != nil || revision != 1 {
+				t.Fatalf("scope mismatch reached caller: revision=%d err=%v", revision, err)
+			}
+			if !strings.Contains(diagnostics.String(), tc.cause) {
+				t.Fatalf("scope mismatch cause missing from diagnostics: %s", diagnostics.String())
+			}
+			work.mu.Lock()
+			retained := len(work.turns[target.OperationID])
+			work.mu.Unlock()
+			if retained != 1 {
+				t.Fatalf("scope-mismatched turn was not retained: rows=%d", retained)
+			}
+		})
+	}
+}
+
+func mutateWorkingUsage(t *testing.T, id seam.OpaqueID, mutate func(*seam.UsageAttribution)) {
+	t.Helper()
+	usageSource.mu.Lock()
+	defer usageSource.mu.Unlock()
+	fixture, ok := usageSource.source.(workingTurnUsageFixture)
+	if !ok {
+		t.Fatalf("unexpected usage source: %T", usageSource.source)
+	}
+	view, ok := fixture[id]
+	if !ok {
+		t.Fatalf("usage attempt missing: %s", id)
+	}
+	mutate(&view.Attribution)
+	fixture[id] = view
+	usageSource.source = fixture
 }
 
 func TestWorkingTurnInboxCannotCrossClaimAbort(t *testing.T) {

@@ -80,6 +80,15 @@ func (s *Store) qualifyJobProducer(ctx context.Context, input seam.JobProducer) 
 	}
 	var binding seam.WorkBindingIntent
 	if accepted.SelectedRouteModel == nil {
+		if validationAttribution.SelectedBinding != (seam.BindingCoordinate{}) && validationAttribution.SelectedBinding != accepted.SelectedBinding && s.log != nil {
+			s.log.Warn("conversation.job_source.binding_mismatch", "module", "conversation", "operation_id", input.OperationID,
+				"usage_attempt_id", input.UsageAttemptID, "cause", "job_source_binding_mismatch",
+				"accepted_binding_id", accepted.SelectedBinding.ModelBindingID, "usage_binding_id", validationAttribution.SelectedBinding.ModelBindingID)
+		}
+		if legacyJobSourceDiffers(accepted, validationAttribution) && s.log != nil {
+			s.log.Info("conversation.job_source.legacy_usage_authority", "receipt", true, "module", "conversation", "operation_id", input.OperationID,
+				"usage_attempt_id", input.UsageAttemptID, "cause", "legacy_usage_differs_from_provider_snapshot")
+		}
 		binding, err = legacyJobSourceBinding(accepted, validationAttribution)
 		if err != nil {
 			return seam.JobProducer{}, parent, err

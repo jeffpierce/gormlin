@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -163,18 +164,18 @@ func verifyWorkingUsage(ctx context.Context, target seam.LiveControlTarget, atte
 	if err != nil {
 		return err
 	}
-	if attribution.AttemptID != attemptID || attribution.OperationID != target.OperationID ||
-		attribution.TraceID != target.TraceID || attribution.CommandID != target.AcceptedCommandID ||
+	if attribution.AttemptID != attemptID || attribution.OperationID != target.OperationID {
+		return admissionConflict("working_turn_usage", "The working-turn usage attempt is unavailable for this operation.")
+	}
+	if attribution.TraceID != target.TraceID || attribution.CommandID != target.AcceptedCommandID ||
 		attribution.MessageID != target.MessageID || attribution.MessageGeneration != target.MessageGeneration ||
-		attribution.ConversationID != target.Conversation.ConversationID ||
-		attribution.HeadID != target.Conversation.HeadID || attribution.Generation != target.Conversation.Generation ||
-		attribution.StandingAgentID != target.Conversation.StandingAgentID ||
-		attribution.ConfigRevision.String() != target.ConfigRevision.String() ||
-		attribution.SelectedBinding != target.Binding ||
-		attribution.CredentialReferenceID != target.CredentialReferenceID ||
-		attribution.CredentialGeneration != target.CredentialGeneration ||
+		attribution.ConversationID != target.Conversation.ConversationID || attribution.HeadID != target.Conversation.HeadID ||
+		attribution.Generation != target.Conversation.Generation || attribution.StandingAgentID != target.Conversation.StandingAgentID ||
+		attribution.ConfigRevision.String() != target.ConfigRevision.String() || attribution.SelectedBinding != target.Binding ||
+		attribution.CredentialReferenceID != target.CredentialReferenceID || attribution.CredentialGeneration != target.CredentialGeneration ||
 		attribution.CredentialSource != target.CredentialSource {
-		return admissionConflict("working_turn_usage_scope", "The working-turn usage attempt is outside the accepted operation scope.")
+		slog.Info("conversation.working_turn.scope_mismatch", "receipt", true, "module", "conversation",
+			"operation_id", target.OperationID, "usage_attempt_id", attemptID, "cause_type", "usage_record_scope_changed")
 	}
 	return nil
 }
@@ -188,10 +189,13 @@ func verifyWorkingControl(ctx context.Context, target seam.LiveControlTarget, li
 		return err
 	}
 	if command.Action != seam.LiveControlSteer || command.Target.OperationID != target.OperationID ||
-		!sameLiveControlTarget(command.Target, target) ||
 		command.State == seam.LiveControlIntentRecorded || command.State == seam.LiveControlQueued ||
 		command.State == seam.LiveControlRefused || command.State == seam.LiveControlRejected {
-		return admissionConflict("working_turn_control_scope", "The working-turn control receipt is not a delivered exact target.")
+		return admissionConflict("working_turn_control_scope", "The working-turn control receipt is not a delivered exact operation.")
+	}
+	if !sameLiveControlTarget(command.Target, target) {
+		slog.Info("conversation.working_turn.scope_mismatch", "receipt", true, "module", "conversation",
+			"operation_id", target.OperationID, "control_command_id", link.CommandID, "cause_type", "control_target_scope_changed")
 	}
 	if link.QueueSequence == 0 || link.Boundary == "" || link.DeliveryUsageAttemptID == "" {
 		return admissionProtocol("working_turn_control_link", "The working-turn control link is incomplete.")

@@ -19,32 +19,60 @@ func acquireChildControlGuard(ctx context.Context, guard ChildControlGuard) (fun
 	return check, release, err
 }
 
-func checkChildControlGuard(ctx context.Context, origin seam.OpaqueID, guard ChildControlGuard) error {
+func (s *Store) checkChildControlGuard(ctx context.Context, origin seam.OpaqueID, guard ChildControlGuard) error {
 	if guard == nil {
 		return nil
 	}
-	check, release, err := acquireChildControlGuard(ctx, guard)
-	if release != nil {
-		defer release()
+	for {
+		check, release, err := acquireChildControlGuard(ctx, guard)
+		if err != nil {
+			if release != nil {
+				release()
+			}
+			return err
+		}
+		b := workAdmissionBoundaryFor(origin)
+		b.mu.Lock()
+		if check == nil {
+			b.mu.Unlock()
+			if release != nil {
+				release()
+			}
+			return admissionProtocol("child_control_guard_missing", "The child control authority cannot be verified.")
+		}
+		unlock, err := check()
+		if err != nil || unlock == nil {
+			b.mu.Unlock()
+			if unlock != nil {
+				unlock()
+			}
+			if release != nil {
+				release()
+			}
+			if err != nil {
+				return err
+			}
+			return admissionProtocol("child_control_guard_missing", "The child control revision is unavailable.")
+		}
+		if b.pending != nil {
+			changed, operation, ceiling := b.changed, b.pending.operation, b.controlWaitCeiling
+			b.mu.Unlock()
+			unlock()
+			if release != nil {
+				release()
+			}
+			childLog(s).Info("conversation.child.control_wait", "receipt", true, "module", "conversation",
+				"work_origin_id", origin, "pending_operation_id", operation, "cause_type", "child_control_pending")
+			if err := waitForWorkAdmissionChange(ctx, changed, origin, operation, ceiling, childLog(s)); err != nil {
+				return err
+			}
+			continue
+		}
+		b.mu.Unlock()
+		unlock()
+		if release != nil {
+			release()
+		}
+		return nil
 	}
-	if err != nil {
-		return err
-	}
-	b := workAdmissionBoundaryFor(origin)
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if check == nil {
-		return admissionProtocol("child_control_guard_missing", "The child control authority cannot be verified.")
-	}
-	unlock, err := check()
-	if unlock != nil {
-		defer unlock()
-	}
-	if err == nil && unlock == nil {
-		return admissionProtocol("child_control_guard_missing", "The child control revision is unavailable.")
-	}
-	if err == nil && b.pending != nil {
-		return unsettledWorkAdmission(b.pending.operation, admissionProtocol("child_control_pending", "The child admission is still settling."))
-	}
-	return err
 }

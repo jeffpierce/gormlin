@@ -3,7 +3,9 @@ package conversation
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -12,11 +14,13 @@ import (
 var workAdmissionBoundaries sync.Map // map[seam.OpaqueID]*workAdmissionBoundary
 
 type workAdmissionBoundary struct {
-	mu               sync.Mutex
-	pending          *pendingWorkAdmission
-	lastAcknowledged seam.OpaqueID
-	lastCommand      seam.OpaqueID
-	lastProducer     seam.WorkProducerIdentity
+	mu                 sync.Mutex
+	changed            chan struct{}
+	controlWaitCeiling time.Duration
+	pending            *pendingWorkAdmission
+	lastAcknowledged   seam.OpaqueID
+	lastCommand        seam.OpaqueID
+	lastProducer       seam.WorkProducerIdentity
 }
 
 type pendingWorkAdmission struct {
@@ -39,8 +43,43 @@ type pendingWorkAdmission struct {
 }
 
 func workAdmissionBoundaryFor(origin seam.OpaqueID) *workAdmissionBoundary {
-	value, _ := workAdmissionBoundaries.LoadOrStore(origin, &workAdmissionBoundary{})
+	value, _ := workAdmissionBoundaries.LoadOrStore(origin, &workAdmissionBoundary{changed: make(chan struct{})})
 	return value.(*workAdmissionBoundary)
+}
+
+func signalWorkAdmissionBoundaryLocked(b *workAdmissionBoundary) {
+	if b.changed != nil {
+		close(b.changed)
+	}
+	b.changed = make(chan struct{})
+}
+
+const childControlWaitCeiling = 10 * time.Second
+
+func waitForWorkAdmissionChange(ctx context.Context, changed <-chan struct{}, origin, operation seam.OpaqueID, ceiling time.Duration, logger *slog.Logger) error {
+	if err := ctx.Err(); err != nil {
+		return unsettledWorkAdmission(operation, err)
+	}
+	if ceiling <= 0 {
+		ceiling = childControlWaitCeiling
+	}
+	timer := time.NewTimer(ceiling)
+	defer timer.Stop()
+	select {
+	case <-changed:
+		if err := ctx.Err(); err != nil {
+			return unsettledWorkAdmission(operation, err)
+		}
+		return nil
+	case <-ctx.Done():
+		return unsettledWorkAdmission(operation, ctx.Err())
+	case <-timer.C:
+		if logger != nil {
+			logger.Warn("conversation.child.control_wait_ceiling", "module", "conversation", "receipt", true,
+				"work_origin_id", origin, "pending_operation_id", operation, "ceiling", ceiling.String())
+		}
+		return unsettledWorkAdmission(operation, admissionProtocol("child_control_pending", "The child admission is still settling."))
+	}
 }
 
 func unsettledWorkAdmission(operation seam.OpaqueID, cause error) error {
@@ -66,10 +105,12 @@ func (w *WorkDispatch) admitAtWorkBoundary(ctx context.Context, cmd seam.SendCom
 	}
 	b.pending = &pendingWorkAdmission{operation: accepted.OperationID, producer: w.producer.identity, stop: stop,
 		entry: entry, send: cmd, sendJSON: sendJSON, accepted: accepted, acceptedJSON: acceptedJSON, retainUntilHandoff: retainedOwner}
+	signalWorkAdmissionBoundaryLocked(b)
 	if err := joinAdmitDispatch(ctx, cmd, accepted, *cmd.Origin, cmd.Origin.Endpoint); err != nil {
 		// The journal rejected before publication. A panic, however, leaves
 		// the exact pending operation held because its effect is unknown.
 		b.pending = nil
+		signalWorkAdmissionBoundaryLocked(b)
 		return err
 	}
 	return nil
@@ -115,6 +156,7 @@ func finishWorkAdmission(ctx context.Context, origin seam.OpaqueID, entry workIn
 		}
 		if !pending.retainUntilHandoff {
 			b.pending = nil
+			signalWorkAdmissionBoundaryLocked(b)
 		}
 		b.mu.Unlock()
 		return nil
