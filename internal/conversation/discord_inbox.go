@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -243,9 +242,6 @@ func (s *Store) readDiscordDuplicate(ctx context.Context, endpoint seam.SurfaceE
 	var out seam.DiscordInboxReceipt
 	chain := s.rolloverChain(ctx, source.conversation)
 	item, ok := s.ReadInboxItem(source.item)
-	if ok && (!slices.Contains(chain, item.ConversationID) || item.Transport != "discord" || item.Send == nil || item.Send.CommandID != source.item) {
-		return out, false, inboxIdentityConflict()
-	}
 	holder := item.ConversationID
 	for i := 0; !ok && source.rebuilt && s.transcriptFiles != nil && i < len(chain); i++ {
 		// The item was committed by an earlier process; its message keeps it.
