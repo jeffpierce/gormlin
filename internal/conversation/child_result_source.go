@@ -30,13 +30,6 @@ func (s *Store) readChildOriginEvidence(ctx context.Context, producer *WorkProdu
 		return childOriginEvidence{}, producerUnavailable("producer_capability_invalid")
 	}
 	if s != nil {
-		root, rootErr := s.childCapturePendingRoot()
-		if rootErr != nil {
-			return childOriginEvidence{}, rootErr
-		}
-		if pendingErr := checkPendingChildCaptureOrigin(root, originID); pendingErr != nil {
-			return childOriginEvidence{}, pendingErr
-		}
 		st, err := s.children()
 		if err != nil {
 			return childOriginEvidence{}, err
@@ -47,9 +40,6 @@ func (s *Store) readChildOriginEvidence(ctx context.Context, producer *WorkProdu
 			rec, found = st.recoveredOrigins[originID]
 		}
 		st.mu.Unlock()
-		if pendingErr := checkPendingChildCaptureOrigin(root, originID); pendingErr != nil {
-			return childOriginEvidence{}, pendingErr
-		}
 		if found {
 			if rec.Admission.Producer != producer.identity {
 				return childOriginEvidence{}, admissionProtocol("child_result_producer_mismatch", "The child assignment belongs to a different work producer.")

@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -38,21 +37,8 @@ func (w *WorkDispatch) checkedDecision(ctx context.Context) (*seam.WorkAdmission
 	if err = w.valid(); err != nil {
 		return nil, err
 	}
-	return matchWorkDecision(d, w.command)
-}
-
-func matchWorkDecision(d seam.WorkAdmissionDecision, command seam.WorkDispatchCommand) (*seam.WorkAdmissionDecision, error) {
-	if d.WorkOriginID != command.WorkOriginID || d.Command.WorkOriginID != d.WorkOriginID || d.Command.CommandID != command.CommandID {
-		return nil, admissionProtocol("work_decision_evidence", "The retained work decision has inconsistent identity.")
-	}
-	retained, retainedErr := json.Marshal(d.Command)
-	requested, requestedErr := json.Marshal(command)
-	if retainedErr != nil || requestedErr != nil {
-		return nil, admissionProtocol("work_decision_evidence", "The retained work decision cannot be qualified for replay.")
-	}
-	if string(retained) != string(requested) {
-		return nil, admissionConflict("work_decision_replay_changed", "The work command already has a different admission decision.")
-	}
+	// The decision saved for this origin and command id is the answer; the
+	// retry's request is not compared with the one that was decided.
 	return &d, nil
 }
 

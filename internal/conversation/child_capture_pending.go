@@ -1,7 +1,6 @@
 package conversation
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -78,80 +77,6 @@ func pendingCaptureConflict() error {
 	return journalError(seam.CodeRouteUnavailable, "child_capture_in_progress", "A child result is being saved right now. Retry in a moment.")
 }
 
-func pendingCaptureMatches(entry *pendingChildCapture, producer seam.WorkProducerIdentity, command seam.ChildResultCaptureCommand) bool {
-	return entry.producer == producer && entry.command.ChildWorkOriginID == command.ChildWorkOriginID && entry.command.Source == command.Source
-}
-
-// Check before childCloseoutMu to observe a writer using that lock, then check
-// again under the lock to close the race before validating retained state.
-func tryClaimPendingChildCapture(ctx context.Context, root string, producer seam.WorkProducerIdentity, command seam.ChildResultCaptureCommand) (*childCapturePendingLease, bool, error) {
-	return claimChildCapturePending(ctx, root, producer, command, false)
-}
-
-// waitForPendingChildCapture must run outside childCloseoutMu so its owner can finish.
-func (s *Store) waitForPendingChildCapture(ctx context.Context, root string, producer seam.WorkProducerIdentity, command seam.ChildResultCaptureCommand) error {
-	if s != nil && s.log != nil {
-		s.log.Info("conversation.child.capture_wait", "module", "conversation", "receipt", true,
-			"command_id", safeLogID(command.CommandID), "child_origin_id", safeLogID(command.ChildWorkOriginID),
-			"source_kind", command.Source.Kind, "source_operation_id", safeLogID(command.Source.OperationID),
-			"source_receipt_id", safeLogID(command.Source.ReceiptID), "cause_code", "child_capture_in_progress",
-			"cause", "a matching child result write is still in progress", "effect", "waiting for that write before retrying the capture")
-	}
-	lease, _, err := claimChildCapturePending(ctx, root, producer, command, true)
-	if lease != nil {
-		lease.release()
-	}
-	return err
-}
-
-func claimChildCapturePending(ctx context.Context, root string, producer seam.WorkProducerIdentity, command seam.ChildResultCaptureCommand, waitForOwner bool) (*childCapturePendingLease, bool, error) {
-	for {
-		if err := ctx.Err(); err != nil {
-			return nil, false, err
-		}
-		childCapturePending.Lock()
-		if prior := childCapturePending.commands[pendingCaptureMapKey(root, command.CommandID)]; prior != nil && (!pendingCaptureMatches(prior, producer, command) || prior.aliases[command.CommandID] != command.ProducerRevision) {
-			childCapturePending.Unlock()
-			return nil, false, admissionConflict("child_capture_command_changed", "This pending child result command belongs to another request.")
-		}
-		entry := childCapturePending.origins[pendingCaptureMapKey(root, command.ChildWorkOriginID)]
-		if entry == nil {
-			childCapturePending.Unlock()
-			return nil, false, nil
-		}
-		if !pendingCaptureMatches(entry, producer, command) {
-			childCapturePending.Unlock()
-			return nil, false, pendingCaptureConflict()
-		}
-		if entry.busy {
-			if !waitForOwner {
-				childCapturePending.Unlock()
-				return nil, true, pendingCaptureConflict()
-			}
-			wait := entry.wake
-			childCapturePending.Unlock()
-			select {
-			case <-wait:
-				continue
-			case <-ctx.Done():
-				return nil, false, ctx.Err()
-			}
-		}
-		if _, exists := entry.aliases[command.CommandID]; !exists {
-			if childCapturePending.aliases >= maxPendingCaptureAliases {
-				childCapturePending.Unlock()
-				return nil, false, pendingCaptureConflict()
-			}
-			entry.aliases[command.CommandID] = command.ProducerRevision
-			childCapturePending.commands[pendingCaptureMapKey(root, command.CommandID)] = entry
-			childCapturePending.aliases++
-		}
-		entry.busy, entry.wake = true, make(chan struct{})
-		childCapturePending.Unlock()
-		return &childCapturePendingLease{entry: entry, claim: entry.wake}, true, nil
-	}
-}
-
 // reservePendingChildCapture freezes everything before a CAS can write. next
 // must already be stamped by jobfiles.PrepareActiveReplacement.
 func reservePendingChildCapture(root string, producer seam.WorkProducerIdentity, command seam.ChildResultCaptureCommand, observation seam.ChildResultObservation, expected, next jobfiles.Job, stateKnown bool, holds ...*pendingCaptureHold) (*childCapturePendingLease, error) {
@@ -193,9 +118,6 @@ func reservePendingChildCapture(root string, producer seam.WorkProducerIdentity,
 	commandKey, originKey := pendingCaptureMapKey(root, command.CommandID), pendingCaptureMapKey(root, command.ChildWorkOriginID)
 	if childCapturePending.controls[originKey] != 0 {
 		return nil, pendingChildControlConflict()
-	}
-	if prior := childCapturePending.commands[commandKey]; prior != nil && (!pendingCaptureMatches(prior, producer, command) || prior.aliases[command.CommandID] != command.ProducerRevision) {
-		return nil, admissionConflict("child_capture_command_changed", "This pending child result command belongs to another request.")
 	}
 	if childCapturePending.origins[originKey] != nil || len(childCapturePending.origins) >= maxPendingChildCaptures ||
 		childCapturePending.aliases >= maxPendingCaptureAliases || retainedBytes > maxPendingCaptureBytes-childCapturePending.bytes {
