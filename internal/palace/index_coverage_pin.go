@@ -135,7 +135,8 @@ func (c pinnedCohortCandidate) better(other pinnedCohortCandidate) bool {
 // snapshots this Store currently holds loaded. Snapshots load lazily, so a
 // database not yet opened contributes nothing and the NEXT resolve after it loads
 // sees it — which is why the caller resolves per read rather than once at boot. It
-// takes the Store's read lock, holds no bytes, and returns only value types.
+// takes the Store's read lock only to copy two map headers per engine, and returns
+// only value types.
 func PinnedCohortFromStore(store *Store, model string) (VectorCohort, string) {
 	if model == "" {
 		return VectorCohort{}, PinnedCohortSourceUnset
@@ -145,20 +146,10 @@ func PinnedCohortFromStore(store *Store, model string) (VectorCohort, string) {
 		return fallback, PinnedCohortSourceConfigModel
 	}
 
-	var fromRun, fromReceipt pinnedCohortCandidate
-	store.mu.RLock()
-	for _, engine := range store.engines {
-		if engine == nil {
-			continue
-		}
-		for runID, run := range engine.IndexRuns {
-			consider(&fromRun, run.Profile, model, runID, run.UpdatedAt, run.CreatedAt)
-		}
-		for commandID, receipt := range engine.EmbeddingReceipts {
-			consider(&fromReceipt, receipt.Profile, model, commandID, receipt.SavedAt)
-		}
-	}
-	store.mu.RUnlock()
+	// Cached per database on the identity of the two maps the walk reads, so a call
+	// with nothing changed walks nothing and holds the lock only to copy map headers
+	// (index_coverage_pin_cache.go).
+	fromRun, fromReceipt := pinCohortCached(store, model)
 
 	if fromRun.found {
 		return fromRun.cohort, PinnedCohortSourceIndexRun
