@@ -99,20 +99,24 @@ func TestUtf8SafeCut_NeverSplitsAMultiByteRune(t *testing.T) {
 	}
 }
 
-func TestBootstrap_LimitOutOfRangeRefuses(t *testing.T) {
+func TestBootstrap_LimitsClampIntoRange(t *testing.T) {
 	store := newBootstrapFixture(t, "main")
 	svc := NewBootstrapService(store, nil, slog.Default())
 	tooHigh := seam.PalaceBootstrapMaxRoleLimit + 1
-	_, err := svc.Bootstrap(context.Background(), seam.PalaceBootstrapRequest{
+	resp, err := svc.Bootstrap(context.Background(), seam.PalaceBootstrapRequest{
 		Scope: &seam.PalaceBootstrapScope{Personal: "main"}, SessionLimit: &tooHigh,
 	})
-	wantErrContains(t, err, "out of range")
+	if err != nil || resp.Scope.Personal != "main" {
+		t.Fatalf("bootstrap with oversized limit = %+v, %v", resp, err)
+	}
 
 	negative := -1
-	_, err = svc.Bootstrap(context.Background(), seam.PalaceBootstrapRequest{
+	resp, err = svc.Bootstrap(context.Background(), seam.PalaceBootstrapRequest{
 		Scope: &seam.PalaceBootstrapScope{Personal: "main"}, RecentLimit: &negative,
 	})
-	wantErrContains(t, err, "out of range")
+	if err != nil || resp.Scope.Personal != "main" {
+		t.Fatalf("bootstrap with negative limit = %+v, %v", resp, err)
+	}
 }
 
 // TestBootstrap_ExplicitZeroLimitDiffersFromUnsupplied: an explicit 0 means

@@ -94,7 +94,6 @@ var projectionRefusalByCause = map[string]seam.RefusalCause{
 	"recall_query_too_long":         seam.RefusalRequestTooLarge,
 	"ids_out_of_range":              seam.RefusalRequestTooLarge,
 	"page_out_of_range":             seam.RefusalRequestTooLarge,
-	"bootstrap_limit_out_of_range":  seam.RefusalRequestTooLarge,
 
 	// missing-coordinates: "A required identity, target, or generation coordinate
 	// was absent or empty." Absence, not a bad value: no database named, no
@@ -124,7 +123,6 @@ var projectionRefusalByCause = map[string]seam.RefusalCause{
 	"projection_database_invalid":  seam.RefusalMalformedRequest,
 	"projection_viewset_duplicate": seam.RefusalMalformedRequest,
 	"projection_memory_id_invalid": seam.RefusalMalformedRequest,
-	"projection_limit_invalid":     seam.RefusalMalformedRequest,
 	"projection_min_score_invalid": seam.RefusalMalformedRequest,
 	"projection_cohort_invalid":    seam.RefusalMalformedRequest,
 	"invalid_request":              seam.RefusalMalformedRequest,
@@ -136,7 +134,6 @@ var projectionRefusalByCause = map[string]seam.RefusalCause{
 	"recall_database_duplicate":    seam.RefusalMalformedRequest,
 	"recall_query_empty":           seam.RefusalMalformedRequest,
 	"recall_query_not_utf8":        seam.RefusalMalformedRequest,
-	"recall_limit_out_of_range":    seam.RefusalMalformedRequest,
 	"recall_archive_invalid":       seam.RefusalMalformedRequest,
 	"recall_graph_top_n_invalid":   seam.RefusalMalformedRequest,
 	"bootstrap_scope_invalid":      seam.RefusalMalformedRequest,

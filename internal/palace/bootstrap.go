@@ -81,6 +81,11 @@ func (b *BootstrapService) bootstrapResolved(ctx context.Context, req seam.Palac
 		b.diagnostic(operationID, req, seam.PalaceBootstrapResponse{}, started, "refused", err.Error())
 		return seam.PalaceBootstrapResponse{}, err
 	}
+	if len(limits.adjusted) > 0 {
+		b.log.Info("palace bootstrap limit clamped", "module", "palace", "operation_id", operationID,
+			"decision_point", "bootstrap_limit", "adjustments", limits.adjusted,
+			"cause", "bootstrap_limit_out_of_range", "effect", "bootstrap continues", "receipt", true)
+	}
 	names, err := b.source.DatabaseNames(ctx)
 	if err != nil {
 		b.diagnostic(operationID, req, seam.PalaceBootstrapResponse{}, started, "unavailable", err.Error())
@@ -93,7 +98,8 @@ func (b *BootstrapService) bootstrapResolved(ctx context.Context, req seam.Palac
 
 	build := &bootstrapBuild{source: b.source, catalogued: catalogued, log: b.log, operationID: operationID}
 	resp := seam.PalaceBootstrapResponse{Profile: req.Profile, ProfileRevision: profileRevision,
-		ConfigRevision: profileRevision, Scope: route.toWire(), Complete: true}
+		ConfigRevision: profileRevision, Scope: route.toWire(), Complete: true,
+		LimitAdjustments: limits.responseAdjustments}
 
 	if err := build.addHandoff(ctx, &resp, route.Handoff); err != nil {
 		b.diagnostic(operationID, req, resp, started, "cancelled", err.Error())
@@ -196,40 +202,51 @@ func (b *BootstrapService) profileRegistry(ctx context.Context) (ProfileRegistry
 // per-arm limits for one call.
 type bootstrapLimits struct {
 	session, project, recent, context int
+	adjusted                          []string
+	responseAdjustments               []seam.PalaceLimitAdjustment
 }
 
 // resolveBootstrapLimits applies the contract's defaults and bound: each
-// limit is 0..25, refusing rather than truncating silently. A nil pointer
+// limit is 0..25, clamping outliers. A nil pointer
 // means "not supplied" and takes the stated default; an explicit 0 is a
 // distinct, valid request for zero entries from that arm.
 func resolveBootstrapLimits(req seam.PalaceBootstrapRequest) (bootstrapLimits, error) {
-	session, err := resolveBootstrapLimit(req.SessionLimit, seam.PalaceBootstrapDefaultSessionLimit)
+	limits := bootstrapLimits{}
+	var err error
+	limits.session, err = resolveBootstrapLimit(req.SessionLimit, seam.PalaceBootstrapDefaultSessionLimit, "session", &limits.adjusted, &limits.responseAdjustments)
 	if err != nil {
-		return bootstrapLimits{}, err
+		return limits, err
 	}
-	project, err := resolveBootstrapLimit(req.ProjectLimit, seam.PalaceBootstrapDefaultProjectLimit)
+	limits.project, err = resolveBootstrapLimit(req.ProjectLimit, seam.PalaceBootstrapDefaultProjectLimit, "project", &limits.adjusted, &limits.responseAdjustments)
 	if err != nil {
-		return bootstrapLimits{}, err
+		return limits, err
 	}
-	recent, err := resolveBootstrapLimit(req.RecentLimit, seam.PalaceBootstrapDefaultRecentLimit)
+	limits.recent, err = resolveBootstrapLimit(req.RecentLimit, seam.PalaceBootstrapDefaultRecentLimit, "recent", &limits.adjusted, &limits.responseAdjustments)
 	if err != nil {
-		return bootstrapLimits{}, err
+		return limits, err
 	}
-	contextLimit, err := resolveBootstrapLimit(req.ContextLimit, seam.PalaceBootstrapDefaultContextLimit)
+	limits.context, err = resolveBootstrapLimit(req.ContextLimit, seam.PalaceBootstrapDefaultContextLimit, "context", &limits.adjusted, &limits.responseAdjustments)
 	if err != nil {
-		return bootstrapLimits{}, err
+		return limits, err
 	}
-	return bootstrapLimits{session: session, project: project, recent: recent, context: contextLimit}, nil
+	return limits, nil
 }
 
-func resolveBootstrapLimit(v *int, def int) (int, error) {
+func resolveBootstrapLimit(v *int, def int, role string, adjusted *[]string, responseAdjustments *[]seam.PalaceLimitAdjustment) (int, error) {
 	if v == nil {
 		return def, nil
 	}
-	if *v < 0 || *v > seam.PalaceBootstrapMaxRoleLimit {
-		return 0, projectionRefused(fmt.Sprintf("the requested limit %d is out of range 0..%d", *v, seam.PalaceBootstrapMaxRoleLimit), "bootstrap_limit_out_of_range")
+	clamped := *v
+	if clamped < 0 {
+		clamped = 0
+	} else if clamped > seam.PalaceBootstrapMaxRoleLimit {
+		clamped = seam.PalaceBootstrapMaxRoleLimit
 	}
-	return *v, nil
+	if clamped != *v {
+		*adjusted = append(*adjusted, fmt.Sprintf("%s:%d->%d", role, *v, clamped))
+		*responseAdjustments = append(*responseAdjustments, seam.PalaceLimitAdjustment{Parameter: role, Requested: *v, Applied: clamped})
+	}
+	return clamped, nil
 }
 
 // diagnostic logs module palace, operation palace_bootstrap: profile,

@@ -43,7 +43,10 @@ func (s *Service) routeWithAgentProfile(ctx context.Context, req seam.PalaceTurn
 		s.logRouteSource(req, sourceFallback, profile, "profile_capture_unavailable", errProfileCaptureUnavailable)
 		return route, nil, false
 	}
-	scope, prepared, err := preparer.PrepareBootstrap(ctx, route.Request, req.Database, excluded)
+	// Automatic context keeps the historical single-personal-database fallback
+	// when an agent name has no configured profile. The richer personal/about
+	// fallback belongs only to an explicit palace_bootstrap tool call.
+	scope, prepared, err := preparer.PrepareBootstrap(ctx, route.Request, req.Database, false, excluded)
 	if err != nil {
 		var typed seam.TypedError
 		cause := "profile_resolve_failed"

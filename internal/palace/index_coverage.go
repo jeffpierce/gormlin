@@ -146,7 +146,14 @@ func (p *IndexCoverage) Rebuild(ctx context.Context, view View) error {
 	if err != nil {
 		return err
 	}
-	return p.publishCoverage(ctx, view.Database(), st)
+	published, cause, err := p.publishCoverage(ctx, view.Database(), st)
+	if err == nil && !published && p.log != nil {
+		p.log.Info("palace coverage rebuild retained held snapshot", "module", string(seam.ModulePalaceIndexCoverage),
+			"operation", "projection_rebuild", "database", coverageLogIdentifier(view.Database()),
+			"generation", st.generation.Sequence, "config_revision", st.builtUnder.ConfigRevision,
+			"cause", cause, "effect", "held snapshot not published", "receipt", true)
+	}
+	return err
 }
 
 // Discard drops one database's derived state and the bytes behind it.

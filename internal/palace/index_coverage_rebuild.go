@@ -107,11 +107,6 @@ func (p *IndexCoverage) logCoverageCancellation(database string, gen Generation,
 	}
 }
 
-func coverageStale() error {
-	return projectionError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetrySafeNow,
-		"The Palace coverage inputs changed while the read was running. Retry the request.", CauseProjectionStale)
-}
-
 func (p *IndexCoverage) markCoverageUnavailable(ctx context.Context, database string, pin BuiltUnder) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -123,20 +118,32 @@ func (p *IndexCoverage) markCoverageUnavailable(ctx context.Context, database st
 	p.states[strings.Clone(database)] = &indexCoverageState{state: ProjectionUnavailable}
 }
 
-// publishCoverage rejects older work or a pin replaced during the rebuild.
-func (p *IndexCoverage) publishCoverage(ctx context.Context, database string, st *indexCoverageState) error {
+// publishCoverage leaves a moved build out of the shared cache. Its caller can
+// still return the coherent reply built from its held View and request pin.
+func (p *IndexCoverage) publishCoverage(ctx context.Context, database string, st *indexCoverageState) (bool, string, error) {
 	p.mu.Lock()
 	if err := ctx.Err(); err != nil {
 		p.mu.Unlock()
-		return err
+		return false, "", err
 	}
 	gate := p.gates[database]
 	old := p.states[database]
-	if gate == nil || gate.discarded || (p.pinSet && (p.cohort != st.builtUnder.Cohort || p.configRevision != st.builtUnder.ConfigRevision)) ||
-		(old != nil && old.generation.Sequence > st.generation.Sequence) ||
-		(old != nil && old.generation.Sequence == st.generation.Sequence && old.generation.Digest != "" && old.generation.Digest != st.generation.Digest) {
+	cause := ""
+	switch {
+	case gate == nil:
+		cause = "rebuild_gate_missing"
+	case gate.discarded:
+		cause = "rebuild_gate_discarded"
+	case p.pinSet && (p.cohort != st.builtUnder.Cohort || p.configRevision != st.builtUnder.ConfigRevision):
+		cause = "coverage_pin_changed"
+	case old != nil && old.generation.Sequence > st.generation.Sequence:
+		cause = "newer_generation_published"
+	case old != nil && old.generation.Sequence == st.generation.Sequence && old.generation.Digest != "" && old.generation.Digest != st.generation.Digest:
+		cause = "generation_digest_changed"
+	}
+	if cause != "" {
 		p.mu.Unlock()
-		return coverageStale()
+		return false, cause, nil
 	}
 	previous := ProjectionEmpty
 	if old != nil {
@@ -146,5 +153,5 @@ func (p *IndexCoverage) publishCoverage(ctx context.Context, database string, st
 	p.mu.Unlock()
 	p.diagnosticRebuild(database, st.generation, st.builtUnder.Cohort, st.builtUnder.ConfigRevision,
 		previous, ProjectionReady, st.counts, st.builtAt.Add(-time.Duration(st.rebuildMillis)*time.Millisecond), "ok", "", st)
-	return nil
+	return true, "", nil
 }

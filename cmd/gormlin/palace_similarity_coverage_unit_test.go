@@ -186,8 +186,8 @@ func TestCoverageReaderWritesOneNeighborsEventForTheFinalResult(t *testing.T) {
 		if err != nil {
 			t.Fatalf("the decorated read refused: %v", err)
 		}
-		if reply.CohortMemories != 113 || reply.CohortArchived != 2 ||
-			reply.UnrecordedProvenance != 6 || len(reply.OtherCohorts) != 1 || reply.CoverageStamp == nil {
+		if reply.CohortMemories == nil || *reply.CohortMemories != 113 || reply.CohortArchived == nil || *reply.CohortArchived != 2 ||
+			reply.UnrecordedProvenance == nil || *reply.UnrecordedProvenance != 6 || len(reply.OtherCohorts) != 1 || reply.CoverageStamp == nil {
 			t.Fatalf("the final reply lost the coverage fields: %+v", reply)
 		}
 		if f.recorder.calls != 2 {

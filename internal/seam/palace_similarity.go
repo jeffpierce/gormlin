@@ -101,26 +101,35 @@ type PalaceSimilarityRecord struct {
 
 // PalaceSimilarityNeighborsReply is gormlin.palace.similarity.neighbors.v1's
 // reply. CohortMemories, CohortArchived, OtherCohorts and UnrecordedProvenance
-// are the index-coverage projection's counts. The composed service refuses a
-// neighbors result if those counts cannot be qualified for its snapshot.
+// are the index-coverage projection's counts. They are omitted when
+// CoverageUnavailable explains why the independent coverage read did not match.
 type PalaceSimilarityNeighborsReply struct {
-	Database             string                        `json:"database"`
-	Generation           PalaceSimilarityGeneration    `json:"generation"`
-	Cohort               PalaceSimilarityCohort        `json:"cohort"`
-	Policy               PalaceSimilarityPolicy        `json:"policy"`
-	ConfigRevision       uint64                        `json:"config_revision"`
-	State                string                        `json:"state"`
-	BuiltAt              string                        `json:"built_at"`
-	Records              []PalaceSimilarityRecord      `json:"records"`
-	Total                int                           `json:"total"`
-	Returned             int                           `json:"returned"`
-	CohortMemories       int                           `json:"cohort_memories"`
-	CohortArchived       int                           `json:"cohort_archived"`
-	OtherCohorts         []PalaceSimilarityOtherCohort `json:"other_cohorts"`
-	UnrecordedProvenance int                           `json:"unrecorded_provenance"`
+	Database             string                               `json:"database"`
+	LimitAdjustment      *PalaceLimitAdjustment               `json:"limit_adjustment,omitempty"`
+	Generation           PalaceSimilarityGeneration           `json:"generation"`
+	Cohort               PalaceSimilarityCohort               `json:"cohort"`
+	Policy               PalaceSimilarityPolicy               `json:"policy"`
+	ConfigRevision       uint64                               `json:"config_revision"`
+	State                string                               `json:"state"`
+	BuiltAt              string                               `json:"built_at"`
+	Records              []PalaceSimilarityRecord             `json:"records"`
+	Total                int                                  `json:"total"`
+	Returned             int                                  `json:"returned"`
+	CohortMemories       *int                                 `json:"cohort_memories,omitempty"`
+	CohortArchived       *int                                 `json:"cohort_archived,omitempty"`
+	OtherCohorts         []PalaceSimilarityOtherCohort        `json:"other_cohorts,omitempty"`
+	UnrecordedProvenance *int                                 `json:"unrecorded_provenance,omitempty"`
+	CoverageUnavailable  *PalaceSimilarityCoverageUnavailable `json:"coverage_unavailable,omitempty"`
 	// CoverageStamp describes the independently built coverage projection whose
 	// counts are attached. It must match this reply's snapshot and cohort.
 	CoverageStamp *PalaceSimilarityCoverageStamp `json:"coverage_stamp,omitempty"`
+}
+
+// PalaceSimilarityCoverageUnavailable explains an omitted set of coverage
+// counts without discarding the neighbors from the same reply.
+type PalaceSimilarityCoverageUnavailable struct {
+	Note  string `json:"note"`
+	Cause string `json:"cause"`
 }
 
 type PalaceSimilarityCoverageStamp struct {

@@ -74,7 +74,7 @@ type citationRequestView struct {
 	lease       *citationLease
 }
 
-func (p *citationProjection) RebuildSet(ctx context.Context, views ViewSet) error {
+func (p *citationProjection) rebuildCitationSet(ctx context.Context, views ViewSet) error {
 	gate, release, err := p.enterCitationRebuild(ctx, views.Databases())
 	if err != nil {
 		return err
@@ -88,9 +88,6 @@ func (p *citationProjection) RebuildSet(ctx context.Context, views ViewSet) erro
 	built, err := p.buildSet(ctx, views, vocabulary, gate)
 	if err == nil {
 		built.release()
-	}
-	if err == citationRebuildRetry {
-		return projectionUnavailable("The Palace citation inputs changed during rebuild.", CauseProjectionRebuilding)
 	}
 	return err
 }

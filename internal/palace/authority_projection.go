@@ -164,22 +164,6 @@ func (p *AuthorityProjection) Footprint(database string) ProjectionFootprint {
 	}
 }
 
-// Rebuild reads view whole and publishes authority state stamped with that
-// View's Generation. It is deterministic: every projection inside it sorts by
-// the shared total claim key built from stored data alone, so two rebuilds over
-// one Generation produce identical state. It writes nothing, persists nothing,
-// and calls no other projection's Rebuild.
-func (p *AuthorityProjection) Rebuild(ctx context.Context, view View) error {
-	published, err := p.rebuildHeld(ctx, view, nil)
-	if err != nil {
-		return err
-	}
-	if !published {
-		return authorityRebuildStale()
-	}
-	return nil
-}
-
 // rebuildHeld hands the exact result to consume while its database gate is
 // held. Older held views can answer their audit without replacing newer state.
 func (p *AuthorityProjection) rebuildHeldWithinLimits(ctx context.Context, view View, consume func(*authorityBuilt) error, maxEntries int, maxBytes int64) (bool, error) {

@@ -33,10 +33,10 @@ func (m *MaintenanceService) repairApply(ctx context.Context, in seam.PalaceMain
 			"The named Palace database is unavailable.", CauseProjectionUnavailable)
 	}
 	if engine.GraphRevision != generation.GraphRevision {
-		m.store.mu.Unlock()
-		return seam.PalaceMaintenanceRepairReceipt{}, projectionError(seam.CodeGenerationStale,
-			seam.PhaseValidation, seam.RetrySafeNow,
-			"The Palace snapshot moved while the repair was planned. Run the repair again.", CauseProjectionStale)
+		m.log.Info("palace maintenance repair snapshot moved; checking planned targets", "module", "palace",
+			"op", "maintenance_repair", "db", in.Database, "planned_graph_revision", generation.GraphRevision,
+			"current_graph_revision", engine.GraphRevision, "cause", "snapshot_graph_revision_changed",
+			"effect", "each target is rechecked before any change", "receipt", true)
 	}
 	candidate := cloneSnapshot(engine)
 	targets := make([]seam.PalaceMaintenanceRepairTarget, 0, len(plan.targets))

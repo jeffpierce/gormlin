@@ -119,7 +119,7 @@ func Definition() tools.ToolDefinition {
 		Name: FamilyName,
 		Description: "Start a session by reading the Palace databases this workspace routes you to. Read-only. " +
 			"The roles are personal, shared, about, project, sessions and handoff; each maps to a whole database name. The workspace .palace.toon profile picks them; pass profile to choose another configured profile, or scope to override single roles. " +
-			"Without workspace routing you get your personal role and, if configured, about (notes about the person you work with); other roles come back missing. Unknown profile names and role keys are refused. " +
+			"Without workspace routing you get your personal role and, if configured, about (notes about the person you work with); other roles come back missing. An unknown profile uses personal and about and is named in profile_fallback; unknown role keys are refused. " +
 			"The latest handoff comes back as content (up to 65536 bytes); if it is partial, read the rest with memory get from next_offset. Every other entry is a stub: id, subject and a timestamp. " +
 			"session_limit, project_limit, recent_limit and context_limit are each 0-25 (defaults 3, 6, 6, 3; 0 means none). There is no search here; use recall. " +
 			"A role whose database could not be read is marked omitted with complete=false: that is a failed read, not an empty database.",

@@ -45,3 +45,13 @@ func (s *similarityCoverageReader) logCoverageMismatch(database string, sim seam
 		"coverage_config_revision", cov.ConfigRevision, "coverage_state", cov.State, "coverage_pin_status", cov.PinStatus,
 		"cause", "coverage_stamp_mismatch", "effect", "coverage counts not returned")
 }
+
+func (s *similarityCoverageReader) logCoverageReread(database string, attempt int, effect string) {
+	log := s.log
+	if log == nil {
+		log = slog.Default()
+	}
+	log.Info("palace similarity coverage reread", "module", string(seam.ModulePalaceSimilarity),
+		"operation", "similarity_coverage_join", "database", database, "attempt", attempt,
+		"cause", "coverage_stamp_mismatch", "effect", effect, "receipt", true)
+}

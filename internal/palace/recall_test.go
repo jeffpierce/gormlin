@@ -164,8 +164,6 @@ func TestRecallAdmissionRefusesBeforeAcquiringAView(t *testing.T) {
 		request seam.PalaceRecallSingleRequest
 	}{
 		{name: "empty query", request: seam.PalaceRecallSingleRequest{Database: "main"}},
-		{name: "limit too large", request: seam.PalaceRecallSingleRequest{Database: "main",
-			RecallOptions: seam.RecallOptions{Query: "x", Limit: seam.PalaceRecallMaxLimit + 1}}},
 		{name: "unknown archive", request: seam.PalaceRecallSingleRequest{Database: "main",
 			RecallOptions: seam.RecallOptions{Query: "x", Archive: "everything"}}},
 		{name: "no database", request: seam.PalaceRecallSingleRequest{

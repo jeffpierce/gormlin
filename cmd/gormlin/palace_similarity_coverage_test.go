@@ -56,15 +56,15 @@ func TestCoverageReaderFillsTheFourCohortFieldsFromTheProjection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the decorated read refused: %v", err)
 	}
-	if reply.CohortMemories != 113 {
-		t.Errorf("cohort_memories = %d, want coverage's Embedded 113", reply.CohortMemories)
+	if reply.CohortMemories == nil || *reply.CohortMemories != 113 {
+		t.Errorf("cohort_memories = %v, want coverage's Embedded 113", reply.CohortMemories)
 	}
-	if reply.CohortArchived != 2 {
-		t.Errorf("cohort_archived = %d, want coverage's cohort-scoped EmbeddedArchived 2 "+
+	if reply.CohortArchived == nil || *reply.CohortArchived != 2 {
+		t.Errorf("cohort_archived = %v, want coverage's cohort-scoped EmbeddedArchived 2 "+
 			"(not its snapshot-wide Archived 4)", reply.CohortArchived)
 	}
-	if reply.UnrecordedProvenance != 6 {
-		t.Errorf("unrecorded_provenance = %d, want coverage's LegacyUnrecorded 6", reply.UnrecordedProvenance)
+	if reply.UnrecordedProvenance == nil || *reply.UnrecordedProvenance != 6 {
+		t.Errorf("unrecorded_provenance = %v, want coverage's LegacyUnrecorded 6", reply.UnrecordedProvenance)
 	}
 	if len(reply.OtherCohorts) != 1 || reply.OtherCohorts[0].Model != "mxbai" ||
 		reply.OtherCohorts[0].ModelDigest != "sha256:bb22" || reply.OtherCohorts[0].Dimensions != 1024 ||

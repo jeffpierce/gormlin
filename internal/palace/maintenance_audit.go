@@ -41,6 +41,8 @@ import (
 // earlier implementation's 80 unchanged. It is the only content any maintenance surface carries.
 const maintenancePreviewRunes = 80
 
+const maintenanceAuditReadAttempts = 3
+
 // MaintenanceService is the audit read and the repair command on one service, as
 // the Palace maintenance tool and loopback face use.
 type MaintenanceService struct {
@@ -72,6 +74,23 @@ func NewMaintenanceService(store *Store, authority *AuthorityProjection, coverag
 // AuditPalace is gormlin.palace.maintenance.audit.v1: a stamped read of one
 // explicitly named database at one Generation.
 func (m *MaintenanceService) AuditPalace(ctx context.Context, in seam.PalaceMaintenanceAuditQuery) (seam.PalaceMaintenanceAudit, error) {
+	var audit seam.PalaceMaintenanceAudit
+	var err error
+	for attempt := 1; attempt <= maintenanceAuditReadAttempts; attempt++ {
+		audit, err = m.auditPalaceOnce(ctx, in)
+		if err == nil || errorCause(err) != CauseProjectionStale || ctx.Err() != nil {
+			return audit, err
+		}
+		if attempt < maintenanceAuditReadAttempts && m.log != nil {
+			m.log.Info("palace maintenance audit re-read", "module", "palace", "op", "maintenance_audit",
+				"db", in.Database, "attempt", attempt, "of", maintenanceAuditReadAttempts,
+				"cause", CauseProjectionStale, "effect", "read_again_with_current_view", "receipt", true)
+		}
+	}
+	return audit, err
+}
+
+func (m *MaintenanceService) auditPalaceOnce(ctx context.Context, in seam.PalaceMaintenanceAuditQuery) (seam.PalaceMaintenanceAudit, error) {
 	if m == nil || m.source == nil {
 		return seam.PalaceMaintenanceAudit{}, projectionUnavailable(
 			"The Palace maintenance service is unavailable.", CauseProjectionUnavailable)

@@ -7,8 +7,10 @@ package palace
 // live in similarity_projection_test.go, same package).
 
 import (
+	"bytes"
 	"context"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -26,8 +28,6 @@ func TestSimilarityServiceValidation(t *testing.T) {
 	}{
 		{name: "empty database", req: seam.PalaceSimilarityNeighborsRequest{MemoryID: 1}},
 		{name: "non-positive memory_id", req: seam.PalaceSimilarityNeighborsRequest{Database: "main", MemoryID: 0}},
-		{name: "limit over 100", req: seam.PalaceSimilarityNeighborsRequest{Database: "main", MemoryID: 1, Limit: 101}},
-		{name: "negative limit", req: seam.PalaceSimilarityNeighborsRequest{Database: "main", MemoryID: 1, Limit: -1}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -35,6 +35,22 @@ func TestSimilarityServiceValidation(t *testing.T) {
 				t.Fatalf("%s: request was accepted, want a refusal", tc.name)
 			}
 		})
+	}
+}
+
+func TestSimilarityServiceClampsNeighborsLimit(t *testing.T) {
+	ctx := context.Background()
+	store := similarityTestOpenStore(t)
+	var logs bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logs, nil))
+	projection := NewSimilarityProjection(store, nil, similarityTestCohortReader(2), log)
+	service := NewSimilarityService(store, projection)
+	_, err := service.SimilarityNeighbors(ctx, seam.PalaceSimilarityNeighborsRequest{Database: "main", MemoryID: 1, Limit: 101})
+	if err != nil {
+		t.Fatalf("similarity neighbors with oversized limit: %v", err)
+	}
+	if !strings.Contains(logs.String(), "requested_limit=101") || !strings.Contains(logs.String(), "applied_limit=100") {
+		t.Fatalf("limit clamp was not logged: %s", logs.String())
 	}
 }
 

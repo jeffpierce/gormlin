@@ -135,7 +135,9 @@ type PalaceBootstrapHandoff struct {
 // PalaceBootstrapRoleStatus notice explain why. There is no recall arm
 // and no mailbox arm in v1.
 type PalaceBootstrapResponse struct {
-	Profile string `json:"profile,omitempty"`
+	Profile          string                  `json:"profile,omitempty"`
+	ProfileFallback  string                  `json:"profile_fallback,omitempty"`
+	LimitAdjustments []PalaceLimitAdjustment `json:"limit_adjustments,omitempty"`
 	// ProfileRevision identifies the native Palace profile catalog snapshot
 	// used for this call. It is distinct from the configuration revision.
 	ProfileRevision uint64 `json:"profile_revision,omitempty"`
