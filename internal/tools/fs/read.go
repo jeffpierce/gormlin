@@ -74,6 +74,13 @@ func Read(ctx context.Context, params map[string]interface{}) (it.ToolResult, er
 	if err != nil {
 		return it.ToolResult{}, err
 	}
+	// An attachment the person put in the composer reads through its host
+	// reference, not the filesystem: the digest names a document of this
+	// dispatch, so the read is independent of the workspace and folder
+	// (read_attachment.go). Every other path keeps this file read unchanged.
+	if routed, result, err := attachmentRead(ctx, params, rawPath); routed {
+		return result, err
+	}
 	path, err := resolvePath(ctx, rawPath)
 	if err != nil {
 		return it.ToolResult{}, err
