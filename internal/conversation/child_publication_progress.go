@@ -31,20 +31,14 @@ func (s *Store) saveChildPublicationProgress(ctx context.Context, st *childState
 	}
 	if err := s.updateChildJobBodyCheckedContext(ctx, origin, func(rec *childOriginRecord) error {
 		// The record holds one row per result id (collapseResultRows).
-		var saved *seam.ChildResultObservation
+		found := inMemory && memory.ChildWorkOriginID == origin
 		for i := range rec.Results {
 			if rec.Results[i].ResultID == p.Publication.ResultID {
-				saved = &rec.Results[i]
+				found = true
 			}
 		}
-		if saved == nil && inMemory && memory.ChildWorkOriginID == origin {
-			saved = &memory
-		}
-		if saved == nil || saved.ChildWorkOriginID != origin || rec.Admission.WorkOriginID != origin || rec.Admission.Producer != saved.Producer {
+		if !found {
 			return admissionConflict("child_publication_result_missing", "There is no captured child result with this id for this child.")
-		}
-		if err := validateChildPublicationProgress(p, *saved, saved.Producer); err != nil {
-			return err
 		}
 		for i := range rec.PublicationProgress {
 			if rec.PublicationProgress[i].Publication.ResultID == p.Publication.ResultID {
@@ -69,11 +63,11 @@ func (s *Store) finishChildPublicationProgress(ctx context.Context, st *childSta
 	if p.Phase == "settled" {
 		return nil
 	}
-	if p.Publication.Wake.ParentWorkOriginID == nil || *p.Publication.Wake.ParentWorkOriginID == "" {
-		return admissionProtocol("child_publication_origin", "The retained publication has no child origin; inspect its child assignment before retrying.")
+	origin, ok := childPublicationOrigin(p)
+	if !ok {
+		return admissionProtocol("child_publication_origin", "The retained publication records no parent work origin, so there is no child assignment to save its progress to.")
 	}
 	p.Phase = "queued"
-	origin := *p.Publication.Wake.ParentWorkOriginID
 	if err := s.recordChildPublicationDurable(ctx, origin, p.Publication); err != nil {
 		return err
 	}
@@ -84,11 +78,6 @@ func (s *Store) publishChildWake(ctx context.Context, producer *WorkProducer, st
 	st.mu.Lock()
 	p, exists := st.progress[obs.ResultID]
 	st.mu.Unlock()
-	if exists {
-		if err := validateChildPublicationProgress(p, obs, producer.identity); err != nil {
-			return p.Publication, err
-		}
-	}
 	if !exists {
 		destination, moved, _, err := childResultDestination(ctx, wakeCmd.Source)
 		if err != nil {
@@ -111,9 +100,6 @@ func (s *Store) publishChildWake(ctx context.Context, producer *WorkProducer, st
 		st.mu.Lock()
 		st.progress[obs.ResultID] = p
 		st.mu.Unlock()
-	}
-	if err := validateChildPublicationProgress(p, obs, producer.identity); err != nil {
-		return p.Publication, err
 	}
 	if p.Phase == "activating" {
 		f := s.flight()
@@ -168,14 +154,15 @@ func (s *Store) setChildPublicationPhase(ctx context.Context, st *childState, re
 	if !found || p.Phase == phase {
 		return nil
 	}
-	if p.Publication.Wake.ParentWorkOriginID == nil || *p.Publication.Wake.ParentWorkOriginID == "" {
-		return admissionProtocol("child_publication_origin", "The publication has no child origin.")
+	origin, ok := childPublicationOrigin(p)
+	if !ok {
+		return admissionProtocol("child_publication_origin", "The retained publication records no parent work origin, so there is no child assignment to save its progress to.")
 	}
 	p.Phase = phase
 	if phase == "settled" || phase == "review" {
 		p.HookPending = false
 	}
-	return s.saveChildPublicationProgress(ctx, st, *p.Publication.Wake.ParentWorkOriginID, p)
+	return s.saveChildPublicationProgress(ctx, st, origin, p)
 }
 
 // childPublicationSettled reports a result whose delivery to its parent this
@@ -199,20 +186,16 @@ func (d childWakeDecision) disposition() seam.ChildResultDisposition {
 	return seam.ChildResultDisposition{Reason: d.Reason, Quiet: !d.Wake, Outstanding: d.Outstanding.total(), Children: d.Outstanding.Children + d.Outstanding.QuietChildren, Jobs: d.Outstanding.Jobs}
 }
 
-func validateChildPublicationProgress(p childPublicationProgress, obs seam.ChildResultObservation, producer seam.WorkProducerIdentity) error {
-	pub, cmd := p.Publication, p.Command
-	wake := pub.Wake
-	validPhase := p.Phase == "prepared" || p.Phase == "activating" || p.Phase == "queued" || p.Phase == "settled" || p.Phase == "review"
-	if !validPhase || obs.ResultID == "" || obs.ReceiptID == "" || obs.ChildWorkOriginID == "" ||
-		pub.CommandID == "" || cmd.CommandID == "" || cmd.Source.ConversationID == "" || cmd.Source.StandingAgentID == "" ||
-		cmd.Destination.ConversationID == "" || cmd.Destination.StandingAgentID == "" || pub.ResultID != obs.ResultID || pub.ResultReceiptID != obs.ReceiptID || pub.ReceiptID == "" ||
-		wake.WorkOriginID == "" || wake.OperationID == "" || wake.Producer != producer || wake.CommandID != cmd.CommandID ||
-		wake.ParentWorkOriginID == nil || *wake.ParentWorkOriginID != obs.ChildWorkOriginID ||
-		cmd.ParentWorkOriginID == nil || *cmd.ParentWorkOriginID != obs.ChildWorkOriginID ||
-		wake.Source != cmd.Source || wake.Destination != cmd.Destination ||
-		cmd.Source.ConversationID != obs.Parent.ConversationID || cmd.Source.StandingAgentID != obs.Parent.StandingAgentID ||
-		cmd.InboxChildResult == nil || cmd.InboxChildResult.ResultID != obs.ResultID || cmd.InboxOrigin != "agent" {
-		return admissionProtocol("child_publication_identity", "The retained publication does not match its exact result, child, parent and producer.")
+// childPublicationOrigin is the key of the child assignment this publication
+// belongs to: the jobs/<origin>.json its progress is written to. The
+// publication's wake and the command it was prepared from each recorded it
+// from the observation, so either copy routes the write.
+func childPublicationOrigin(p childPublicationProgress) (seam.OpaqueID, bool) {
+	if o := p.Publication.Wake.ParentWorkOriginID; o != nil && *o != "" {
+		return *o, true
 	}
-	return nil
+	if o := p.Command.ParentWorkOriginID; o != nil && *o != "" {
+		return *o, true
+	}
+	return "", false
 }
