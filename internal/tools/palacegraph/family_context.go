@@ -6,42 +6,24 @@ package palacegraph
 //
 // Gormlin-native; nothing ported. The earlier implementation exposed neither action as a tool.
 //
-// One decision is recorded here because a reader would otherwise have to infer
-// it: neither arm recomputes, renames or summarises a single field of the seam
-// reply. The crosslink contract requires exact provenance and
-// exact completeness answers — NodeCap is reported so nobody re-derives it,
-// Truncated is "the only answer to whether the result was complete", and
-// OmittedNodesLowerBound travels beside OmittedNodes — so the reply is carried
-// verbatim and the provenance block beside it is copied from the reply's own
-// Generation rather than composed. A second spelling of any of those numbers is
-// how two surfaces come to disagree about one Generation.
+// The reply's completeness answers are passed through verbatim. Its generation
+// provenance is logged at this boundary so it does not add a second agent-facing
+// provenance block beside the useful graph result.
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
-// contextProvenance is the exact database and revision provenance the contract's
-// "Query, follow and face" requires beside tool output. Every field is copied from
-// the reply's own Generation; none is derived.
-type contextProvenance struct {
-	Database      string `json:"database"`
-	Sequence      uint64 `json:"sequence"`
-	Digest        string `json:"digest"`
-	GraphRevision uint64 `json:"graph_revision"`
-	ObservedAt    string `json:"observed_at"`
-}
-
 type contextResult struct {
-	Context    seam.PalaceGraphContextReply `json:"context"`
-	Provenance contextProvenance            `json:"provenance"`
+	Context seam.PalaceGraphContextReply `json:"context"`
 }
 
 type expandResult struct {
-	Expansion  seam.PalaceGraphExpandReply `json:"expansion"`
-	Provenance contextProvenance           `json:"provenance"`
+	Expansion seam.PalaceGraphExpandReply `json:"expansion"`
 }
 
 // contextAction answers `context`. A nil service refuses with
@@ -68,8 +50,11 @@ func contextAction(ctx context.Context, service seam.PalaceGraphContextService, 
 	if callErr != nil {
 		return tools.ToolResult{}, serviceError(callErr)
 	}
-	return boundedJSON(contextResult{Context: reply,
-		Provenance: contextProvenanceOf(reply.Generation, reply.ObservedAt)})
+	slog.InfoContext(ctx, "palace graph context observed", "module", FamilyName, "action", "context", "receipt", true,
+		"operation_id", tools.ExecutionContextFrom(ctx).OperationID, "database", reply.Generation.Database,
+		"sequence", reply.Generation.Sequence, "digest", reply.Generation.Digest,
+		"graph_revision", reply.Generation.GraphRevision, "observed_at", reply.ObservedAt)
+	return boundedJSON(contextResult{Context: reply})
 }
 
 // expandAction answers `expand`. The two caps are the caller's explicit numbers
@@ -96,13 +81,11 @@ func expandAction(ctx context.Context, service seam.PalaceGraphContextService, a
 	if callErr != nil {
 		return tools.ToolResult{}, serviceError(callErr)
 	}
-	return boundedJSON(expandResult{Expansion: reply,
-		Provenance: contextProvenanceOf(reply.Generation, reply.ObservedAt)})
-}
-
-func contextProvenanceOf(generation seam.PalaceGraphGeneration, observedAt string) contextProvenance {
-	return contextProvenance{Database: generation.Database, Sequence: generation.Sequence,
-		Digest: generation.Digest, GraphRevision: generation.GraphRevision, ObservedAt: observedAt}
+	slog.InfoContext(ctx, "palace graph expansion observed", "module", FamilyName, "action", "expand", "receipt", true,
+		"operation_id", tools.ExecutionContextFrom(ctx).OperationID, "database", reply.Generation.Database,
+		"sequence", reply.Generation.Sequence, "digest", reply.Generation.Digest,
+		"graph_revision", reply.Generation.GraphRevision, "observed_at", reply.ObservedAt)
+	return boundedJSON(expandResult{Expansion: reply})
 }
 
 // graphContextUnavailable names which authority is missing, so an operator reading

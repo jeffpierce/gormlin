@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -69,18 +70,33 @@ func Handler(service seam.PalaceSemanticService) tools.RichHandler {
 			if callErr != nil {
 				return tools.ToolResult{}, serviceError(callErr)
 			}
-			return boundedJSON(embedResult{Receipt: receipt})
+			slog.InfoContext(workCtx, "palace semantic embed completed", "module", FamilyName, "receipt", true,
+				"operation_id", tools.ExecutionContextFrom(workCtx).OperationID, "command_id", receipt.CommandID,
+				"database", receipt.Database, "memory_id", receipt.MemoryID, "source_updated_at", receipt.SourceUpdatedAt,
+				"input_sha256", receipt.InputSHA256, "input_bytes", receipt.InputBytes,
+				"config_revision", receipt.Profile.ConfigRevision, "model_digest", receipt.Profile.ModelDigest,
+				"saved_at", receipt.SavedAt, "skip_cause", receipt.SkipCause)
+			return boundedJSON(embedResult{Database: receipt.Database, MemoryID: receipt.MemoryID,
+				Embedded: receipt.SkipCause == "", SkipCause: receipt.SkipCause})
 		}
 		page, callErr := service.SearchMemories(workCtx, p.search())
 		if callErr != nil {
 			return tools.ToolResult{}, serviceError(callErr)
 		}
+		slog.InfoContext(workCtx, "palace semantic search observed", "module", FamilyName,
+			"operation_id", tools.ExecutionContextFrom(workCtx).OperationID, "database", page.Database,
+			"observed_at", page.ObservedAt, "config_revision", page.Profile.ConfigRevision,
+			"model_digest", page.Profile.ModelDigest, "eligible", page.Eligible, "indexed", page.Indexed,
+			"missing", page.Missing, "incompatible", page.Incompatible, "hit_count", len(page.Hits))
 		return boundedJSON(searchResult{Database: page.Database, Hits: page.Hits, Eligible: page.Eligible, Indexed: page.Indexed, Missing: page.Missing, Incompatible: page.Incompatible, Profile: page.Profile, ObservedAt: page.ObservedAt})
 	}
 }
 
 type embedResult struct {
-	Receipt seam.PalaceEmbedReceipt `json:"receipt"`
+	Database  string `json:"database"`
+	MemoryID  int64  `json:"memory_id"`
+	Embedded  bool   `json:"embedded"`
+	SkipCause string `json:"skip_cause,omitempty"`
 }
 
 type searchResult struct {
@@ -91,7 +107,7 @@ type searchResult struct {
 	Missing      int                         `json:"missing"`
 	Incompatible int                         `json:"incompatible"`
 	Profile      seam.PalaceEmbeddingProfile `json:"profile"`
-	ObservedAt   string                      `json:"observed_at"`
+	ObservedAt   string                      `json:"-"`
 }
 
 func boundedJSON(value any) (tools.ToolResult, error) {

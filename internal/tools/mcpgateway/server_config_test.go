@@ -1,6 +1,7 @@
 package mcpgateway_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"log/slog"
@@ -42,7 +43,8 @@ func TestServerConfigAddUpdateRemove(t *testing.T) {
 	if schema := mcpgateway.Definition().InputSchema; !json.Valid(schema) || !strings.Contains(string(schema), `"remove"]`) {
 		t.Fatalf("mcp schema is not valid JSON with the config actions: %s", schema)
 	}
-	ctx, root, log := context.Background(), t.TempDir(), slog.New(slog.DiscardHandler)
+	var logs bytes.Buffer
+	ctx, root, log := context.Background(), t.TempDir(), slog.New(slog.NewJSONHandler(&logs, nil))
 	h, err := homes.Open(root, log)
 	if err != nil {
 		t.Fatal(err)
@@ -75,8 +77,17 @@ func TestServerConfigAddUpdateRemove(t *testing.T) {
 
 	start := authority.Current().Revision
 	reply, _, err := run(prime, `{"action":"add","server_name":"echo-test","server_config":{"transport":"stdio","command":"cmd","arguments":["/c","echo","hi there"],"enabled":false}}`)
-	if err != nil || reply["outcome"] != "applied" || uint64(reply["config_revision"].(float64)) != start+1 || reply["status_settled"] != true {
+	if err != nil || reply["outcome"] != "applied" || authority.Current().Revision != start+1 || reply["status_settled"] != true {
 		t.Fatalf("add: %v %v", reply, err)
+	}
+	if _, ok := reply["config_revision"]; ok {
+		t.Fatalf("config revision was returned to the agent: %v", reply)
+	}
+	if _, ok := reply["previous_config_revision"]; ok {
+		t.Fatalf("config provenance was returned to the agent: %v", reply)
+	}
+	if !strings.Contains(logs.String(), `"config_revision":2`) || !strings.Contains(logs.String(), `"read_revision":1`) {
+		t.Fatalf("config provenance missing from host log: %s", logs.String())
 	}
 	if reply["status"].(map[string]any)["state"] != "stopped" {
 		t.Fatalf("add status: %v", reply["status"])

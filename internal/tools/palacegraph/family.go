@@ -31,6 +31,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -129,7 +130,10 @@ func Handler(queryService seam.PalaceGraphService, mutationService seam.PalaceGr
 			if callErr != nil {
 				return tools.ToolResult{}, serviceError(callErr)
 			}
-			return boundedJSON(graphResult{Page: page, Provenance: provenance{Database: page.Database, RootID: page.Memory.ID, ObservedAt: page.ObservedAt}})
+			slog.InfoContext(workCtx, "palace graph query observed", "module", FamilyName, "action", "query",
+				"operation_id", tools.ExecutionContextFrom(workCtx).OperationID, "database", page.Database,
+				"root_id", page.Memory.ID, "graph_revision", page.GraphRevision, "observed_at", page.ObservedAt)
+			return boundedJSON(graphResult{Page: page})
 		case "context":
 			return contextAction(workCtx, contextService, call.Arguments)
 		case "expand":
@@ -154,33 +158,22 @@ func Handler(queryService seam.PalaceGraphService, mutationService seam.PalaceGr
 			if callErr != nil {
 				return tools.ToolResult{}, serviceError(callErr)
 			}
-			return boundedJSON(mutationResult{Receipt: receipt, Provenance: mutationProvenance{Database: receipt.Database, CommandID: receipt.CommandID, GraphRevision: receipt.GraphRevision}})
+			slog.InfoContext(workCtx, "palace graph mutation completed", "module", FamilyName, "receipt", true,
+				"operation_id", tools.ExecutionContextFrom(workCtx).OperationID, "database", receipt.Database,
+				"command_id", receipt.CommandID, "graph_revision", receipt.GraphRevision, "action", receipt.Action)
+			return boundedJSON(mutationResult{Receipt: receipt})
 		default:
 			return tools.ToolResult{}, invalid("action must be query, context, expand, link, or unlink")
 		}
 	}
 }
 
-type provenance struct {
-	Database   string `json:"database"`
-	RootID     int64  `json:"root_id"`
-	ObservedAt string `json:"observed_at"`
-}
-
 type graphResult struct {
-	Page       seam.PalaceGraphPage `json:"page"`
-	Provenance provenance           `json:"provenance"`
-}
-
-type mutationProvenance struct {
-	Database      string `json:"database"`
-	CommandID     string `json:"command_id"`
-	GraphRevision uint64 `json:"graph_revision"`
+	Page seam.PalaceGraphPage `json:"page"`
 }
 
 type mutationResult struct {
-	Receipt    seam.PalaceGraphReceipt `json:"receipt"`
-	Provenance mutationProvenance      `json:"provenance"`
+	Receipt seam.PalaceGraphReceipt `json:"receipt"`
 }
 
 func boundedJSON(value any) (tools.ToolResult, error) {

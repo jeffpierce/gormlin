@@ -31,11 +31,11 @@ func Handler(control seam.DAGWorkerHolds) tools.RichHandler {
 			return tools.ToolResult{}, refused("Malformed worker hold request.")
 		}
 		execution := tools.ExecutionContextFrom(ctx)
-		if execution.OperationID == "" || execution.ToolCallID == "" || execution.ToolCallID != call.ID || execution.AcceptedOrigin == nil || execution.AcceptedOrigin.Work == nil {
+		if call.ID == "" || execution.AcceptedOrigin == nil || execution.AcceptedOrigin.Work == nil {
 			return tools.ToolResult{}, refused("Only an accepted Jobs system worker can request an operator hold.")
 		}
 		reply, err := control.WaitForRuling(ctx, seam.DAGWorkerIdentity{
-			OperationID: execution.OperationID, ToolCallID: execution.ToolCallID,
+			OperationID: execution.OperationID, ToolCallID: call.ID,
 			StandingAgentID: execution.StandingAgentID, ConfigRevision: execution.ConfigRevision,
 			Origin: *execution.AcceptedOrigin,
 		}, request)

@@ -154,10 +154,16 @@ func (f *Family) readInputValue(ctx context.Context, target Target, selector str
 	readCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	readback, err := qualified.ReadTargetValue(readCtx, target, selector)
+	readbackMismatch := ""
 	if err != nil {
 		result.ReadbackStatus, result.ReadbackErrorCode = "failed", readErrorCode(err)
 	} else if !readback.Context.Valid() || readback.Context != target.Context || readback.ObservedAt == "" {
-		result.ReadbackStatus, result.ReadbackErrorCode = "failed", "invalid_context_reply"
+		result.ReadbackStatus = "unavailable"
+		if !readback.Context.Valid() || readback.Context != target.Context {
+			readbackMismatch = "target_context_mismatch"
+		} else {
+			readbackMismatch = "observed_at_missing"
+		}
 	} else {
 		if readback.ValueWithheld != "" {
 			// Treat withholding as a separate observation, even if a malformed
@@ -173,7 +179,10 @@ func (f *Family) readInputValue(ctx context.Context, target Target, selector str
 		}
 	}
 	slog.InfoContext(ctx, "browser input readback observed", "module", FamilyModule,
+		"receipt", readbackMismatch != "", "operation_id", tools.ExecutionContextFrom(ctx).OperationID,
+		"tool_call_id", tools.ExecutionContextFrom(ctx).ToolCallID,
 		"readback_status", result.ReadbackStatus, "read_error_code", result.ReadbackErrorCode,
+		"cause", readbackMismatch,
 		"readback_withheld_reason", result.ReadbackWithheldReason,
 		"context_id", target.Context.ContextID, "renderer_id", target.Context.RendererID)
 }

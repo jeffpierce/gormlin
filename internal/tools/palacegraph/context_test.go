@@ -11,8 +11,7 @@ package palacegraph
 //     cap, which is a valid instruction and must stay distinguishable from an absent
 //     one all the way down;
 //   - the reply travels verbatim, with the completeness answers (node_cap,
-//     truncated, omitted_nodes_lower_bound) and the provenance copied from the
-//     reply's own Generation rather than recomputed;
+//     truncated, omitted_nodes_lower_bound);
 //   - a nil context service degrades THESE TWO ACTIONS ONLY, with a typed
 //     ERR-ROUTE-UNAVAILABLE cause and never a stub result, while query, link and
 //     unlink keep working;
@@ -121,11 +120,10 @@ func TestContextActionCarriesTheRequestAndReturnsTheReplyVerbatim(t *testing.T) 
 		stub.contextSeen.SeedIDs[0] != 4 || stub.contextSeen.SeedIDs[1] != 9 {
 		t.Fatalf("request not carried through: %+v", stub.contextSeen)
 	}
-	// The completeness answers and the provenance, copied and not recomputed.
+	// The completeness answers come directly from the reply.
 	for _, want := range []string{
 		`"node_cap":32`, `"truncated":true`, `"omitted_nodes_lower_bound":true`,
 		`"total_edges":3`,
-		`"provenance":{"database":"fixture","sequence":7,"digest":"digest-abc","graph_revision":12,"observed_at":"2026-09-22T00:00:00Z"}`,
 	} {
 		if !strings.Contains(result.Content, want) {
 			t.Errorf("result is missing %s:\n%s", want, result.Content)

@@ -23,10 +23,8 @@ type errorReply struct {
 }
 
 type listReply struct {
-	CatalogDigest  string                 `json:"catalog_digest"`
-	ConfigRevision string                 `json:"config_revision"`
-	Skills         []skillMetadata        `json:"skills"`
-	Diagnostics    []seam.SkillDiagnostic `json:"diagnostics,omitempty"`
+	Skills      []skillMetadata        `json:"skills"`
+	Diagnostics []seam.SkillDiagnostic `json:"diagnostics,omitempty"`
 }
 
 type skillMetadata struct {
@@ -38,18 +36,14 @@ type skillMetadata struct {
 	Metadata      map[string]string `json:"metadata,omitempty"`
 	Path          string            `json:"path"`
 	Directory     string            `json:"directory"`
-	SHA256        string            `json:"sha256"`
 }
 
 type loadReply struct {
-	Name           string `json:"name"`
-	FullText       string `json:"full_text"`
-	SourcePath     string `json:"source_path"`
-	Directory      string `json:"directory"`
-	SHA256         string `json:"sha256"`
-	CatalogDigest  string `json:"catalog_digest"`
-	ConfigRevision string `json:"config_revision"`
-	ResourceHint   string `json:"resource_hint"`
+	Name         string `json:"name"`
+	FullText     string `json:"full_text"`
+	SourcePath   string `json:"source_path"`
+	Directory    string `json:"directory"`
+	ResourceHint string `json:"resource_hint"`
 }
 
 func Handler() tools.RichHandler {
@@ -66,19 +60,21 @@ func Handler() tools.RichHandler {
 		execution := tools.ExecutionContextFrom(ctx)
 		catalog := execution.Skills
 		if catalog == nil {
-			logRead(ctx, execution, "unavailable", "", "", "", 0)
+			logRead(ctx, execution, "unavailable", "", "", "", nil, 0)
 			return failed("catalog_unavailable", "the captured skill catalog is unavailable"), nil
 		}
 		switch req.Action {
 		case "list":
 			metadata := make([]skillMetadata, 0, len(catalog.Skills))
+			hashes := make([]string, 0, len(catalog.Skills))
 			for _, entry := range catalog.Skills {
 				metadata = append(metadata, skillMetadata{entry.Name, entry.Description, entry.License,
-					entry.Compatibility, entry.AllowedTools, entry.Metadata, entry.Path, entry.Directory, entry.SHA256})
+					entry.Compatibility, entry.AllowedTools, entry.Metadata, entry.Path, entry.Directory})
+				hashes = append(hashes, entry.SHA256)
 			}
-			result, err := tools.JSONResult(listReply{catalog.Digest, execution.ConfigRevision.String(), metadata, catalog.Diagnostics})
+			result, err := tools.JSONResult(listReply{metadata, catalog.Diagnostics})
 			if err == nil {
-				logRead(ctx, execution, "list", "", "", catalog.Digest, 0)
+				logRead(ctx, execution, "list", "", "", catalog.Digest, hashes, 0)
 			}
 			return result, err
 		case "load":
@@ -90,9 +86,9 @@ func Handler() tools.RichHandler {
 					continue
 				}
 				result, err := tools.JSONResult(loadReply{entry.Name, entry.FullText, entry.Path, entry.Directory,
-					entry.SHA256, catalog.Digest, execution.ConfigRevision.String(), "Resolve referenced files relative to directory; resources are not included in this result."})
+					"Resolve referenced files relative to directory; resources are not included in this result."})
 				if err == nil {
-					logRead(ctx, execution, "load", entry.Name, entry.Path, catalog.Digest, len(entry.FullText))
+					logRead(ctx, execution, "load", entry.Name, entry.Path, catalog.Digest, []string{entry.SHA256}, len(entry.FullText))
 				}
 				return result, err
 			}
@@ -112,9 +108,9 @@ func failed(code, message string) tools.ToolResult {
 	return result
 }
 
-func logRead(ctx context.Context, execution tools.ExecutionContext, action, name, path, digest string, byteCount int) {
+func logRead(ctx context.Context, execution tools.ExecutionContext, action, name, path, digest string, hashes []string, byteCount int) {
 	slog.Default().InfoContext(ctx, "skill catalog read", "module", "tools", "family", "skill", "action", action,
 		"operation_id", execution.OperationID, "tool_call_id", execution.ToolCallID,
-		"config_revision", execution.ConfigRevision, "catalog_digest", digest,
+		"config_revision", execution.ConfigRevision, "catalog_digest", digest, "skill_sha256", hashes,
 		"skill_name", name, "source_path", path, "byte_count", byteCount)
 }
