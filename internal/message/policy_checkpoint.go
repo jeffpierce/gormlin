@@ -106,6 +106,12 @@ type policySummaryCursor struct {
 	// stored separately: SourceView already carries it, so resume/qualify key off
 	// plan.SourceView. Read it through pendingInstruction().
 	PendingInstructionVersion string `json:"pending_instruction_version,omitempty"`
+
+	// PendingDigestVersion names how PendingRequestDigest was computed. "" is the
+	// legacy digest (every cursor parked before this field existed); it keeps
+	// validating exactly as before. PendingDigestV2 also covers the summary
+	// instruction the pending request carried. New parks set PendingDigestV2.
+	PendingDigestVersion string `json:"pending_digest_version,omitempty"`
 }
 
 // pendingInstruction reports which instruction rebuilds the retained pending
@@ -121,6 +127,58 @@ func (cursor policySummaryCursor) pendingInstruction() (compact, known bool) {
 		return true, true
 	}
 	return false, false
+}
+
+// PendingDigestV2 is the PendingDigestVersion new parks record. Its digest is
+// SHA-256 over a versioned envelope holding the captured request (the same
+// bytes the legacy digest covers) AND the SHA-256 of the summary instruction
+// text the request actually carries (DispatchRequest.ContextPreparationInstructions,
+// which the allowlisted capture omits). Swapping full for compact, or any
+// other instruction text, therefore changes the digest. The instruction hash
+// is taken over the raw text, so a prompt SummaryInstructionReceipt does not
+// know is still bound.
+const PendingDigestV2 = "pending-v2"
+
+// PendingRequestDigest returns the pending-request digest for a digest
+// version. version "" is the legacy digest: SHA-256 of the JSON of the
+// captured request, byte-for-byte what cursors parked before PendingDigestV2
+// stored. PendingDigestV2 is the instruction-bound digest. Any other version
+// is an error: callers must refuse that cursor with a typed cause, not fall
+// back to the legacy digest. Hex-encode the result for
+// policySummaryCursor.PendingRequestDigest.
+func PendingRequestDigest(version string, req seam.DispatchRequest) ([sha256.Size]byte, error) {
+	raw, err := json.Marshal(capturePolicyRequest(req))
+	if err != nil {
+		return [sha256.Size]byte{}, err
+	}
+	switch version {
+	case "":
+		return sha256.Sum256(raw), nil
+	case PendingDigestV2:
+		instruction := sha256.Sum256([]byte(req.ContextPreparationInstructions))
+		envelope, err := json.Marshal(struct {
+			Digest            string          `json:"digest"`
+			Request           json.RawMessage `json:"request"`
+			InstructionSHA256 string          `json:"instruction_sha256"`
+		}{PendingDigestV2, raw, hex.EncodeToString(instruction[:])})
+		if err != nil {
+			return [sha256.Size]byte{}, err
+		}
+		return sha256.Sum256(envelope), nil
+	}
+	return [sha256.Size]byte{}, errors.New("message: unknown pending request digest version " + version)
+}
+
+// pendingRequestMatches reports whether req is the request this cursor parked,
+// using the digest version the cursor names ("" = legacy). An unknown version
+// or an undecodable stored digest never matches.
+func (cursor policySummaryCursor) pendingRequestMatches(req seam.DispatchRequest) bool {
+	want, err := PendingRequestDigest(cursor.PendingDigestVersion, req)
+	if err != nil {
+		return false
+	}
+	actual, err := hex.DecodeString(cursor.PendingRequestDigest)
+	return err == nil && len(actual) == sha256.Size && string(actual) == string(want[:])
 }
 
 func (cursor policySummaryCursor) pendingOutputTokens() int64 {
