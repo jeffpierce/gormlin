@@ -12,10 +12,12 @@ import (
 
 type publisherCapture struct {
 	caller seam.RunArtifactCaller
+	calls  int
 }
 
 func (p *publisherCapture) PublishRunArtifacts(_ context.Context, caller seam.RunArtifactCaller, _ seam.RunArtifactPublishCommand) (seam.RunArtifactPublication, error) {
 	p.caller = caller
+	p.calls++
 	return seam.RunArtifactPublication{RunID: caller.RunID}, nil
 }
 

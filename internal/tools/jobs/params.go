@@ -74,8 +74,8 @@ func decode(raw json.RawMessage) (params, error) {
 		if p.ResultID == "" || (p.Choice != seam.JobResultChoiceDeliver && p.Choice != seam.JobResultChoiceDismiss) {
 			return p, invalid("held_result_resolve requires result_id and choice deliver or dismiss")
 		}
-	} else if p.Action != "list" && p.Action != "held_results" && (p.JobID == "" || p.JobAttemptID == "") {
-		return p, invalid("both job_id and job_attempt_id are required")
+	} else if p.Action != "list" && p.Action != "held_results" && p.JobID == "" {
+		return p, invalid("job_id is required")
 	}
 	if p.Limit != nil && (*p.Limit < 1 || *p.Limit > 100) {
 		return p, invalid("list limit must be between 1 and 100")

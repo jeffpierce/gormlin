@@ -33,6 +33,14 @@ func Handler(publisher Publisher) tools.RichHandler {
 			execution.AcceptedOrigin == nil || execution.StandingAgentID == "" || execution.ConfigRevision.IsZero() {
 			return tools.ToolResult{}, refused("Run artifact publication requires a live tool call from an accepted operation.")
 		}
+		if request.RunID == "" {
+			work := execution.AcceptedOrigin.Work
+			if execution.AcceptedOrigin.Kind != "work" || work == nil || work.Producer.Kind != seam.DAGRunWorkProducerKind || work.Producer.ResourceID == "" {
+				return tools.ToolResult{}, refused("run_id is required unless the accepted caller is a DAG worker.")
+			}
+			request.RunID = work.Producer.ResourceID
+			slog.InfoContext(ctx, "run_artifacts inferred run from accepted DAG worker", "module", "jobs", "run_id", request.RunID, "operation_id", execution.OperationID, "cause", "accepted_dag_worker_origin", "receipt", true)
+		}
 		principal := execution.AcceptedOrigin.Endpoint.PrincipalID
 		if principal == "" && execution.AcceptedOrigin.Work != nil {
 			principal = execution.AcceptedOrigin.Work.Producer.PrincipalID
