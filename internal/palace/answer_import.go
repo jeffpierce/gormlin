@@ -12,7 +12,6 @@ import (
 	"io"
 	"maps"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -27,14 +26,14 @@ func (s *Store) ImportAnswer(ctx context.Context, database string, in seam.Palac
 		return seam.PalaceAnswerReceipt{}, err
 	}
 	hold := s.lockFor("answer_import", database)
-	firstRead, readback := "none", false
+	firstRead := "none"
 	defer func() {
 		owner := s.autoIndex
 		held := hold.unlock()
 		if s.log != nil {
 			s.log.Debug("palace answer import finished", "module", "palace", "operation", "answer_import", "database", database,
-				"source_key", in.SourceKey, "first_read", firstRead, "readback_read", readback, "lock_held_ms", held.Milliseconds(),
-				"effect", "the first read is the published engine (a disk read only when the files changed outside the store); the readback is the verify")
+				"source_key", in.SourceKey, "first_read", firstRead, "lock_held_ms", held.Milliseconds(),
+				"effect", "the one read is the published engine (a disk read only when the files changed outside the store)")
 		}
 		if owner != nil {
 			owner.wakeAuto(database)
@@ -50,8 +49,7 @@ func (s *Store) ImportAnswer(ctx context.Context, database string, in seam.Palac
 	}
 	// The published engine is the current state and is never written
 	// (engine_published.go); it reloads from disk itself when <db>.gob or its
-	// journal changed outside the store. cached is what the Store held before.
-	cached := s.engines[database]
+	// journal changed outside the store.
 	p, source, err := s.publishedLocked(database)
 	if err != nil {
 		return seam.PalaceAnswerReceipt{}, s.answerReadFailure(database, in.SourceKey, err)
@@ -62,25 +60,13 @@ func (s *Store) ImportAnswer(ctx context.Context, database string, in seam.Palac
 		s.invalidateAnswerCache(database)
 		return seam.PalaceAnswerReceipt{}, s.answerFailure("database_identity_changed", database, in.SourceKey, errors.New("palace: answer snapshot database identity changed"))
 	}
-	if cached != nil && source == engineSourceReloaded {
-		if _, known := cached.BrowserImports[in.SourceKey]; known {
-			if _, present := disk.BrowserImports[in.SourceKey]; !present {
-				s.invalidateAnswerCache(database)
-				return seam.PalaceAnswerReceipt{}, s.answerFailure("cached_import_missing_on_disk", database, in.SourceKey, errors.New("palace: cached answer import is absent from disk"))
-			}
-		}
-	}
+	// The disk is the truth: an import it lacks is imported again, and one it
+	// has returns its saved receipt as is (the memory may have been edited since).
 	if saved, ok := disk.BrowserImports[in.SourceKey]; ok {
 		if !sameAnswerSource(saved, in) || saved.PayloadDigest != in.PayloadDigest {
 			return seam.PalaceAnswerReceipt{}, s.answerFailure("source_or_payload_conflict", database, in.SourceKey, errors.New("palace: answer source identity or payload conflicts"))
 		}
-		receipt, err := verifyAnswerSnapshot(disk, database, receiptForImport(saved, database, time.Time{}))
-		if err != nil {
-			s.invalidateAnswerCache(database)
-			return seam.PalaceAnswerReceipt{}, s.answerFailure("replay_verification_failed", database, in.SourceKey, err)
-		}
-		receipt.VerifiedAt = time.Now().UTC().Format(time.RFC3339Nano)
-		return receipt, nil
+		return receiptForImport(saved, database, time.Now()), nil
 	}
 	if err := contextErr(ctx); err != nil {
 		return seam.PalaceAnswerReceipt{}, err
@@ -98,7 +84,7 @@ func (s *Store) ImportAnswer(ctx context.Context, database string, in seam.Palac
 	candidate.BrowserImports = maps.Clone(disk.BrowserImports)
 	memory := browserImportMemory(in, id, now)
 	// The import is its own route: the host stamps it WriterKindBrowserImport.
-	// A context with no stamp is recorded host-api and logged, never the prime.
+	// A context with no stamp is recorded host-api, never the prime.
 	writer := s.writerStamp(ctx, "ImportAnswer")
 	memory.CreatedBy, memory.UpdatedBy = stampPtr(writer), stampPtr(writer)
 	s.writerDecision("answer_import", database, in.SourceKey, writer)
@@ -124,26 +110,10 @@ func (s *Store) ImportAnswer(ctx context.Context, database string, in seam.Palac
 		delete(s.engines, database)
 		return seam.PalaceAnswerReceipt{}, s.answerStorageFailure("write", database, in.SourceKey, err)
 	}
-	// The memory is on disk from here, so its cross-database rows settle now,
-	// before the readback check below can return.
+	// The memory is on disk from here, so its cross-database rows settle now.
+	// The commit's own error is the write's outcome; the file is not read back.
 	s.settleCitationSnapshotLocked("answer_import", []citationStage{stage}, writer, now)
-	// The readback is the import's contract: the receipt says the answer was
-	// verified on disk, so this one read stays.
-	readback = true
-	disk, err = s.readAnswerSnapshot(database)
-	if err != nil {
-		delete(s.engines, database)
-		return seam.PalaceAnswerReceipt{}, s.answerStorageFailure("readback", database, in.SourceKey, err)
-	}
-	verified, err := verifyAnswerSnapshot(disk, database, receipt)
-	if err != nil {
-		delete(s.engines, database)
-		return seam.PalaceAnswerReceipt{}, s.answerFailure("readback_verification_failed", database, in.SourceKey, err)
-	}
-	verified.VerifiedAt = time.Now().UTC().Format(time.RFC3339Nano)
-	// The readback verified the committed candidate, which is the published
-	// engine now; VerifiedAt is the receipt's, never a durable field.
-	return verified, nil
+	return receipt, nil
 }
 
 // answerReadFailure is the first read failing: the cache is dropped, and an
@@ -251,50 +221,4 @@ func gobEncodeSync(w io.Writer, value *snapshotData) error {
 		return file.Sync()
 	}
 	return nil
-}
-
-func (s *Store) readAnswerSnapshot(database string) (*snapshotData, error) {
-	started := time.Now()
-	f, err := os.Open(filepath.Join(s.dir, database+".gob"))
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	raw, err := io.ReadAll(f)
-	if err != nil {
-		return nil, err
-	}
-	snap, err := decodeSnapshotBytes(raw)
-	if err != nil {
-		return nil, err
-	}
-	replayed, _, _, _, err := replayJournalFromStoreLocked(s, database, snap, digestBytes(raw))
-	if s.log != nil {
-		s.log.Debug("palace answer snapshot read", "module", "palace", "operation", "answer_import_read", "database", database, "snapshot_bytes", len(raw), "duration_ms", time.Since(started).Milliseconds())
-	}
-	return replayed, err
-}
-
-func verifyAnswerSnapshot(snap *snapshotData, database string, receipt seam.PalaceAnswerReceipt) (seam.PalaceAnswerReceipt, error) {
-	if snap.Name != "" && snap.Name != database {
-		return seam.PalaceAnswerReceipt{}, errors.New("palace: answer snapshot database identity changed")
-	}
-	item, ok := snap.BrowserImports[receipt.SourceKey]
-	if !ok {
-		return seam.PalaceAnswerReceipt{}, errors.New("palace: imported answer provenance is missing")
-	}
-	if item.SourceKey != receipt.SourceKey || item.SourceKey != answerSourceKey(seam.RetainedAnswerSource{PrincipalID: item.PrincipalID, ConversationID: item.ConversationID, OperationID: item.OperationID}) || item.PayloadDigest != receipt.PayloadDigest || item.MemoryID != receipt.MemoryID || item.ReceiptID != receipt.ReceiptID || item.SavedAt == "" || item.SavedAt != receipt.SavedAt {
-		return seam.PalaceAnswerReceipt{}, errors.New("palace: imported answer provenance changed")
-	}
-	memory := snap.Memories[item.MemoryID]
-	if memory == nil || memory.ID != item.MemoryID || memory.Subject != browserAnswerSubject || memory.MemoryType != "browser_answer" {
-		return seam.PalaceAnswerReceipt{}, errors.New("palace: imported answer memory is missing or edited")
-	}
-	if answerPayloadDigest(seam.PalaceAnswerImport{Source: seam.RetainedAnswerSource{MessageID: item.MessageID}, Subject: memory.Subject, Content: memory.Content, ObservedURL: item.ObservedURL}) != item.PayloadDigest {
-		return seam.PalaceAnswerReceipt{}, errors.New("palace: imported answer content was edited")
-	}
-	if receipt.SourceKey != item.SourceKey || receipt.Database != database {
-		return seam.PalaceAnswerReceipt{}, errors.New("palace: answer receipt does not match disk")
-	}
-	return receiptForImport(item, database, time.Time{}), nil
 }

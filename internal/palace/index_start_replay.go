@@ -35,18 +35,19 @@ func (s *IndexService) replayIndexStart(ctx context.Context, in seam.PalaceIndex
 
 // The caller holds store.mu. A start replays only the run saved under the same
 // caller key (principal and command_id); the same command_id from another
-// caller is a new command. A run saved without a key never replays.
+// caller is a new command. A run saved without a key never replays. When more
+// than one run has the key, the newest one is the answer.
 func findIndexStartLocked(engine *snapshotData, in seam.PalaceIndexStart, key string) (indexRun, bool, error) {
 	var matched indexRun
 	count := 0
 	for _, run := range engine.IndexRuns {
-		if run.Database == in.Database && run.CommandKey == key {
-			matched = run
-			count++
+		if run.Database != in.Database || run.CommandKey != key {
+			continue
 		}
-	}
-	if count > 1 {
-		return indexRun{}, false, indexError(seam.CodeCommitConflict, seam.PhaseReconciliation, seam.RetryAfterUserAction, "More than one index run has this command ID; inspect the retained runs before retrying.", "ambiguous_start_command")
+		if count == 0 || run.Sequence > matched.Sequence || (run.Sequence == matched.Sequence && run.CreatedAt > matched.CreatedAt) {
+			matched = run
+		}
+		count++
 	}
 	if count == 0 {
 		return indexRun{}, false, nil

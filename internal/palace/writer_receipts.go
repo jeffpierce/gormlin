@@ -4,8 +4,8 @@
 // receipt is theirs".
 //
 //   - The Store reads the writer stamp from seam.WriterFrom(ctx) and nowhere
-//     else. A missing stamp is recorded as WriterKindHostAPI with a warning
-//     that names the path. It never defaults to a standing agent.
+//     else. A missing stamp is recorded as WriterKindHostAPI. It never
+//     defaults to a standing agent.
 //   - Every receipt family keys on (principal, command_id) inside its existing
 //     database/family scope through receiptKeyFor, the only encoder.
 //   - The writer stamp is recorded provenance (who wrote an entry). Nothing
@@ -31,20 +31,16 @@ const (
 // prefixed, so no (principal, command_id) pair can encode like another.
 const receiptKeyPrefix = "w1:"
 
-// writerStamp returns the stamp for one write. path names the Store method
-// for the missing-stamp warning.
-func (s *Store) writerStamp(ctx context.Context, path string) seam.WriterStamp {
+// writerStamp returns the stamp for one write, or the host API stamp when the
+// context carries none. The second argument names the calling Store method; it
+// is kept for the callers and not used.
+func (s *Store) writerStamp(ctx context.Context, _ string) seam.WriterStamp {
 	if ctx != nil {
 		if stamp, ok := seam.WriterFrom(ctx); ok && stamp.Kind != "" {
 			return stamp
 		}
 	}
-	stamp := seam.WriterStamp{Kind: seam.WriterKindHostAPI}
-	if s != nil && s.log != nil {
-		s.log.Warn("palace write had no writer stamp", "module", "palace", "effect", "the write is attributed to the host API", "operation", "writer_stamp",
-			"path", path, "decision", "recorded_host_api", "cause", "no_writer_on_context")
-	}
-	return stamp
+	return seam.WriterStamp{Kind: seam.WriterKindHostAPI}
 }
 
 // workerContext stamps a worker goroutine's context so its derived embed
