@@ -25,8 +25,9 @@ type frameBook struct {
 var frameStore = &frameBook{byID: map[string][]seam.ConversationFrame{}, byKey: map[workFrameKey]seam.ConversationFrame{}}
 
 // storeJournalFrame assigns the next conversation sequence to a frame and keeps
-// it. One frame per (operation, event key): a second one returns the stored
-// frame with a frame_duplicate error.
+// it. One frame per (operation, event key): a second one is the same event
+// again and returns the stored frame. Keeping both would show the event twice
+// (byID) while byKey kept only the second.
 func storeJournalFrame(frame seam.ConversationFrame) (seam.ConversationFrame, error) {
 	return storeJournalFrameContext(context.Background(), frame)
 }
@@ -34,9 +35,9 @@ func storeJournalFrame(frame seam.ConversationFrame) (seam.ConversationFrame, er
 func storeJournalFrameContext(ctx context.Context, frame seam.ConversationFrame) (seam.ConversationFrame, error) {
 	frameStore.mu.Lock()
 	key := workFrameKey{frame.OperationID, frame.EventKey}
-	if existing, dup := frameStore.byKey[key]; dup {
+	if existing, stored := frameStore.byKey[key]; stored {
 		frameStore.mu.Unlock()
-		return existing, journalError(seam.CodeProtocolUnqualified, "frame_duplicate", "The operation already has a frame with this event key.")
+		return existing, nil
 	}
 	conv := string(frame.ConversationID)
 	var next int64 = 1

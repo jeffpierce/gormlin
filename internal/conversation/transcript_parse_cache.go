@@ -45,7 +45,6 @@ type cacheEntry struct {
 
 type evictedMemo struct {
 	inboxIDs map[seam.OpaqueID]struct{}
-	inboxErr error
 }
 
 // The methods named *Locked run with TranscriptFiles.mapMu held.
@@ -185,7 +184,7 @@ func (f *TranscriptFiles) evictLocked(id string, seen *transcriptFileState) bool
 	if f.cache.evicted == nil {
 		f.cache.evicted = map[string]evictedMemo{}
 	}
-	f.cache.evicted[id] = evictedMemo{inboxIDs: seen.loadedInboxIdentities, inboxErr: seen.loadedInboxIdentityError}
+	f.cache.evicted[id] = evictedMemo{inboxIDs: seen.loadedInboxIdentities}
 	return true
 }
 
