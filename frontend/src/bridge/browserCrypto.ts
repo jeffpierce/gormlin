@@ -59,7 +59,7 @@ function sha256Fallback(input: Uint8Array): Uint8Array {
   h.forEach((value, i) => out.setUint32(i * 4, value));
   return result;
 }
-export async function sha256(bytes: Uint8Array): Promise<Uint8Array> {
+export async function sha256(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
   if (globalThis.crypto?.subtle) return new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
   return sha256Fallback(bytes);
 }

@@ -41,6 +41,7 @@ function classifiedCause(value: unknown): string {
  * The host applies the individual preference to live settings. An unconfirmed save keeps its command for Retry.
  */
 export class OnboardingStateOwner {
+  private readonly dependencies: Dependencies;
   private current?: { revision: number; preference: OnboardingPreference; accounts: number };
   private accountReported = false;
   private pending?: PendingChoice;
@@ -56,7 +57,7 @@ export class OnboardingStateOwner {
   private listener?: (state: OnboardingState) => void;
   private error = '';
   private readonly mint: () => string;
-  constructor(private readonly dependencies: Dependencies) { this.mint = dependencies.mint ?? (() => crypto.randomUUID()); }
+  constructor(dependencies: Dependencies) { this.dependencies = dependencies; this.mint = dependencies.mint ?? (() => crypto.randomUUID()); }
   snapshot(): OnboardingState {
     return { phase: this.opened ? 'setup' : this.workspace ? 'workspace' : this.current ? setupDone(this.current) ? 'workspace' : 'setup' : 'checking',
       error: this.error, revision: this.current?.revision, preference: this.current?.preference, persisting: this.pending !== undefined };

@@ -1,6 +1,6 @@
 // After a reconnect the UI goes to ready as soon as the host answers HostReady; required view reads run behind it.
-//   cd frontend && node --experimental-transform-types --test "tests/reconnect-ready-at-once.test.mjs"
-// reconnectController.ts has only type imports, so Node loads it directly (the ReconnectFailure class needs transform-types).
+//   cd frontend && node --test "tests/reconnect-ready-at-once.test.mjs"
+// reconnectController.ts has only type imports and no code-emitting TypeScript syntax, so Node's strip-only mode loads it directly.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createReconnectController } from '../src/bridge/reconnectController.ts';

@@ -101,9 +101,12 @@ export async function observeComposerModels(client: HostClient, refresh: () => P
  * Transport failures pass through unchanged (or in RequiredReadFailures.errors).
  */
 export class ComposerModelsReadFailure extends Error {
-    constructor(readonly cause: string, readonly route: RouteCoordinate | undefined,
-        readonly evidence: unknown) {
+    readonly cause: string;
+    readonly route: RouteCoordinate | undefined;
+    readonly evidence: unknown;
+    constructor(cause: string, route: RouteCoordinate | undefined, evidence: unknown) {
         super('Required model inventory read failed.');
+        this.cause = cause; this.route = route; this.evidence = evidence;
         this.name = 'ComposerModelsReadFailure';
     }
 }

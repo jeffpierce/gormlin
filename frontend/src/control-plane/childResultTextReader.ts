@@ -74,10 +74,14 @@ function validate(observed: ChildResultObservation, { result, child }: ChildResu
 }
 
 export class ChildResultTextEntry {
+  readonly target: ChildResultTextTarget;
+  readonly owner: ChildResultTextReader;
   state: ChildResultTextState = { phase: 'idle' };
   readonly listeners = new Set<() => void>();
   demand = 0;
-  constructor(readonly target: ChildResultTextTarget, readonly owner: ChildResultTextReader) {}
+  constructor(target: ChildResultTextTarget, owner: ChildResultTextReader) {
+    this.target = target; this.owner = owner;
+  }
   snapshot = (): ChildResultTextState => this.state;
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -97,10 +101,11 @@ export class ChildResultTextEntry {
 /** Two concurrent exact reads; no polling. Mounted consumers own active entries,
  * and at most 64 unmounted records are retained for later table/detail reuse. */
 export class ChildResultTextReader {
+  private readonly read: (id: string, includeRun: boolean) => Promise<ChildResultObservation>;
   private readonly entries = new Map<string, ChildResultTextEntry>();
   private readonly queue: ChildResultTextEntry[] = [];
   private reading = 0;
-  constructor(private readonly read: (id: string, includeRun: boolean) => Promise<ChildResultObservation>) {}
+  constructor(read: (id: string, includeRun: boolean) => Promise<ChildResultObservation>) { this.read = read; }
   entry(target: ChildResultTextTarget): ChildResultTextEntry {
     const key = childResultTextKey(target), existing = this.entries.get(key);
     if (existing) { this.entries.delete(key); this.entries.set(key, existing); return existing; }

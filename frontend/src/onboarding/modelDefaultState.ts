@@ -13,6 +13,9 @@ type Client = Pick<HostClient, 'conversationModelDefaultRead' | 'conversationMod
  * is shown with the host's cause and an explicit Retry (read()), and nothing is retried automatically.
  */
 export class ModelDefaultOwner {
+  private readonly client: Client;
+  private readonly report: (event: UIEventInput) => void;
+  private readonly mint: () => string;
   private current?: ConversationModelDefault;
   private pending?: Pending;
   private queued?: RouteModelChoice;
@@ -23,7 +26,9 @@ export class ModelDefaultOwner {
   private refresh = false;
   private error = '';
   private listener?: (state: ModelDefaultState) => void;
-  constructor(private readonly client: Client, private readonly report: (event: UIEventInput) => void, private readonly mint = () => crypto.randomUUID()) {}
+  constructor(client: Client, report: (event: UIEventInput) => void, mint: () => string = () => crypto.randomUUID()) {
+    this.client = client; this.report = report; this.mint = mint;
+  }
   snapshot(): ModelDefaultState { return { loaded: Boolean(this.current), current: this.current, persisting: Boolean(this.pending), error: this.error }; }
   start(listener: (state: ModelDefaultState) => void): void { this.alive = true; this.epoch += 1; this.working = false; this.listener = listener; this.publish(); void this.run(); }
   stop(): void { this.alive = false; this.epoch += 1; this.working = false; this.listener = undefined; }

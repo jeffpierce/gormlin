@@ -12,6 +12,9 @@ export interface PageAccessibilityState { readonly loaded: boolean; readonly ver
  * The host applies the individual preference to live settings. An unconfirmed save keeps its command for Retry.
  */
 export class PageAccessibilityOwner {
+  private readonly client: Pick<RequestPolicyClient, 'readConfig' | 'applyConfig'>;
+  private readonly report: (event: UIEventInput) => void;
+  private readonly mint: () => string;
   private version = 0;
   private current?: { revision: number; preference: PageAccessibilityPolicy };
   private pending?: Pending;
@@ -24,7 +27,9 @@ export class PageAccessibilityOwner {
   private refresh = false;
   private error = '';
   private listener?: (state: PageAccessibilityState) => void;
-  constructor(private readonly client: Pick<RequestPolicyClient, 'readConfig' | 'applyConfig'>, private readonly report: (event: UIEventInput) => void, private readonly mint = () => crypto.randomUUID()) {}
+  constructor(client: Pick<RequestPolicyClient, 'readConfig' | 'applyConfig'>, report: (event: UIEventInput) => void, mint: () => string = () => crypto.randomUUID()) {
+    this.client = client; this.report = report; this.mint = mint;
+  }
   snapshot(): PageAccessibilityState { return { loaded: Boolean(this.current), version: this.version, preference: this.current?.preference, revision: this.current?.revision, persisting: Boolean(this.pending), error: this.error }; }
   start(listener: (state: PageAccessibilityState) => void): void { this.alive = true; this.epoch += 1; this.working = false; this.rerun = false; this.listener = listener; this.publish(); void this.run(); }
   stop(): void { this.alive = false; this.epoch += 1; this.listener = undefined; }

@@ -32,7 +32,7 @@ function digestHex(bytes: Uint8Array): string {
   return Array.from(bytes, (value) => value.toString(16).padStart(2, '0')).join('');
 }
 
-async function readBounded(response: Response, expectedSize: number): Promise<Uint8Array> {
+async function readBounded(response: Response, expectedSize: number): Promise<Uint8Array<ArrayBuffer>> {
   const declaredLength = response.headers.get('content-length');
   if (declaredLength !== null) {
     const length = Number(declaredLength);
