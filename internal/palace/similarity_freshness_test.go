@@ -92,12 +92,9 @@ func (f *freshnessFixture) stampedState(t *testing.T) string {
 	return reply.State
 }
 
-// RULING 4: a read never serves the old admission set under a policy it was not
-// built at. A NARROWER policy (threshold up, top-K down, margin, reciprocal) is
-// re-derived from the kept raw lists, exactly what a build under it gives, so
-// the read is ready under the new policy (gormlin_bugs:580). A WIDER policy
-// retires the state: a stamped read reports `empty` (honestly nothing built),
-// and a current read starts the background build (policy_widened).
+// RULING 4: a POLICY edit discards. A stamped read then reports `empty` — honestly
+// nothing built — instead of the old admission set under a revision it was not built
+// at.
 func TestAPolicyEditDiscardsTheBuiltSimilarityState(t *testing.T) {
 	f := newFreshnessFixture(t)
 	f.build(t)
@@ -106,26 +103,9 @@ func TestAPolicyEditDiscardsTheBuiltSimilarityState(t *testing.T) {
 	}
 
 	f.policy.Threshold, f.revision = 0.95, 5
-	reply, err := f.service.SimilarityStats(context.Background(), seam.PalaceSimilarityStatsRequest{Database: "main"})
-	if err != nil || reply.State != string(ProjectionReady) || reply.Policy.Threshold != 0.95 || reply.ConfigRevision != 5 {
-		t.Fatalf("after a threshold raise a stamped read = %+v (%v), want ready under threshold 0.95 at revision 5", reply, err)
-	}
-
-	previous := similarityReadWait
-	similarityReadWait = 0
-	t.Cleanup(func() { similarityReadWait = previous })
-	f.policy.Threshold, f.revision = 0.5, 6
-	reply, err = f.service.SimilarityStats(context.Background(), seam.PalaceSimilarityStatsRequest{Database: "main"})
-	if err != nil || reply.State != string(ProjectionEmpty) {
-		t.Fatalf("after a threshold drop a stamped read = %+v (%v), want empty", reply, err)
-	}
-	reply, err = f.service.SimilarityStats(context.Background(), seam.PalaceSimilarityStatsRequest{Database: "main",
-		Freshness: seam.PalaceSimilarityFreshnessCurrent})
-	if err != nil || (reply.State != string(ProjectionReady) && (reply.Degradation == nil || reply.Degradation.Cause != "policy_widened")) {
-		t.Fatalf("after a threshold drop a current read = %+v (%v), want ready or a policy_widened build", reply, err)
-	}
-	if err := f.store.Close(); err != nil { // the build stops before the wait is restored
-		t.Fatal(err)
+	if state := f.stampedState(t); state != string(ProjectionEmpty) {
+		t.Fatalf("after a threshold edit a stamped read = %q, want empty (the state was built "+
+			"under a threshold that is no longer configured)", state)
 	}
 }
 
@@ -227,5 +207,28 @@ func TestAnUnbuiltDatabaseIsNotAChange(t *testing.T) {
 	}
 	if f.service.projection.builtUnderChanged(context.Background(), "absent") {
 		t.Fatal("an unknown database reported a changed input")
+	}
+}
+
+// A stamped read answers empty after a policy edit and repairs nothing; the next
+// CURRENT read re-derives a narrower policy from the kept raw lists (no pair is
+// scored) and a stamped read is then ready under the new policy and revision.
+func TestACurrentReadRederivesWhatAStampedReadLeftEmpty(t *testing.T) {
+	f := newFreshnessFixture(t)
+	f.build(t)
+	f.policy.Threshold, f.revision = 0.95, 5
+	if state := f.stampedState(t); state != string(ProjectionEmpty) {
+		t.Fatalf("stamped read after a threshold raise = %q, want empty", state)
+	}
+	if state := f.stampedState(t); state != string(ProjectionEmpty) {
+		t.Fatalf("a stamped read repaired the state: second stamped read = %q, want empty", state)
+	}
+	reply, err := f.service.SimilarityStats(context.Background(), seam.PalaceSimilarityStatsRequest{Database: "main",
+		Freshness: seam.PalaceSimilarityFreshnessCurrent})
+	if err != nil || reply.State != string(ProjectionReady) || reply.Policy.Threshold != 0.95 || reply.ConfigRevision != 5 {
+		t.Fatalf("current read after a threshold raise = %+v (%v), want ready under 0.95 at revision 5", reply, err)
+	}
+	if state := f.stampedState(t); state != string(ProjectionReady) {
+		t.Fatalf("stamped read after the current read re-derived = %q, want ready", state)
 	}
 }
