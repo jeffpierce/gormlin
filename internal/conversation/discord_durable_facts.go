@@ -39,7 +39,6 @@ type discordEventLine struct {
 	ItemID          seam.OpaqueID            `json:"item_id"`
 	Destination     *seam.DiscordDestination `json:"output_destination,omitempty"`
 	OutputStart     int64                    `json:"output_start,omitempty"`
-	RequestDigest   string                   `json:"request_digest,omitempty"`
 	PendingItem     *seam.InboxItem          `json:"pending_item,omitempty"`
 	PendingSend     *seam.SendCommand        `json:"pending_send,omitempty"`
 	PendingOrigin   *seam.AcceptedOrigin     `json:"pending_origin,omitempty"`
@@ -128,7 +127,7 @@ func applyDiscordFact(conversation seam.OpaqueID, fact string, at time.Time, val
 					el.PendingOrigin.Endpoint = *el.PendingEndpoint
 				}
 			}
-			st.sources[key] = discordSource{bot: el.BotID, operator: el.OperatorID, channel: el.DMChannelID, item: el.ItemID, conversation: conversation, rebuilt: true, requestDigest: el.RequestDigest, pendingItem: el.PendingItem}
+			st.sources[key] = discordSource{bot: el.BotID, operator: el.OperatorID, channel: el.DMChannelID, item: el.ItemID, conversation: conversation, rebuilt: true, pendingItem: el.PendingItem}
 			if el.Destination != nil {
 				x := st.sources[key]
 				x.destination, x.outputStart, x.outputPinned = *el.Destination, el.OutputStart, true

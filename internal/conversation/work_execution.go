@@ -157,7 +157,7 @@ func workRolloverSettlementPending(command seam.OpaqueID) bool {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
 	r := hub.rollovers[command]
-	return r != nil && (r.settling || r.pendingErr != nil)
+	return r != nil && r.settling
 }
 
 func workRolloverSettlementRetry() error {
