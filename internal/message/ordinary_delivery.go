@@ -113,11 +113,10 @@ func (a *Authority) appendWorking(ctx context.Context, working *seam.WorkingTurn
 		return nil
 	}
 	revision, err := journal.AppendWorkingTurns(ctx, seam.WorkingTurnAppend{Target: target, ExpectedRevision: working.Revision, Turns: []seam.WorkingTurn{turn}})
-	if err == nil && revision != turn.Sequence {
-		err = seam.TypedError{Code: seam.CodeCommitConflict, Phase: seam.PhaseReconciliation,
-			Retryability: seam.RetryAfterUserAction, Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone,
-			Presentation: seam.PresentationOperatorAttention, Message: "Retained working context advanced beyond this append.",
-			UnderlyingCause: seam.UnderlyingCause{Source: "internal/message", Type: "working_turn_revision_mismatch"}}
+	if err == nil && revision != turn.Sequence && a.log != nil {
+		a.logWith(target.OperationID, "").Warn("message: working turn journal revision differs from sequence", "receipt", true,
+			"decision_point", "working_turn_append", "expected_revision", working.Revision,
+			"turn_sequence", turn.Sequence, "returned_revision", revision, "cause_type", "working_turn_revision_mismatch")
 	}
 	if err != nil {
 		working.Turns = working.Turns[:len(working.Turns)-1]
@@ -135,6 +134,6 @@ func (a *Authority) appendWorking(ctx context.Context, working *seam.WorkingTurn
 		}
 		return err
 	}
-	working.Revision = revision
+	working.Revision = turn.Sequence
 	return nil
 }

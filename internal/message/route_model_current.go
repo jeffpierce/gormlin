@@ -2,8 +2,8 @@ package message
 
 import (
 	"context"
+	"fmt"
 	"strconv"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -18,125 +18,75 @@ type currentRouteSelection struct {
 	failure     *seam.TypedError
 }
 
-// A config edit can land between the settings read and route qualification.
-// Keep the currently leased route and an atomic settings snapshot on the same
-// revision, without making the operator reselect a model.
+const maxRouteRevisionSelections = 3
+
+// Select the host's route against the accepted configuration revision. If a
+// save races selection, refresh the atomic snapshot and select again so the
+// accepted envelope and route coordinate always describe one revision.
 func (a *Authority) selectCurrentRouteModel(ctx context.Context, cmd seam.SendCommand,
 	revision seam.ConfigRevision, settings seam.GeneralSettings) currentRouteSelection {
 	selected := currentRouteSelection{revision: revision, settings: settings}
-	seen := map[string]struct{}{revision.String(): {}}
-	backoff := 5 * time.Millisecond
-	for {
+	for attempt := 1; attempt <= maxRouteRevisionSelections; attempt++ {
 		if err := ctx.Err(); err != nil {
-			typed := runtimeAdmissionFailure("runtime_admission_cancelled")
+			cause := "runtime_admission_cancelled"
 			if err == context.DeadlineExceeded {
-				typed = runtimeAdmissionFailure("runtime_admission_timeout")
+				cause = "runtime_admission_timeout"
 			}
+			typed := runtimeAdmissionFailure(cause)
 			selected.failure = &typed
 			return selected
 		}
+
 		selected.binding, selected.provider, selected.choice, selected.failure =
 			a.selectRouteModelProvider(ctx, selected.revision, cmd)
-		if selected.failure != nil {
-			if selected.failure.Code != seam.CodeConfigStale || a.readAdmissionConfig == nil {
-				return selected
-			}
-			if !a.readLatestAdmission(ctx, &selected, seen) {
-				return selected
-			}
-			if !waitRouteRevision(ctx, backoff) {
-				setRouteWaitFailure(ctx, &selected)
-				return selected
-			}
-			backoff = nextRouteBackoff(backoff)
-			continue
-		}
-		currentRevision := seam.ConfigRevisionString(strconv.FormatUint(selected.choice.ConfigurationRevision, 10))
-		if selected.revision.String() == currentRevision.String() {
+		if selected.failure != nil || selected.choice == nil {
 			return selected
 		}
-		if a.readAdmissionConfig != nil {
-			if !a.readLatestAdmission(ctx, &selected, seen) {
-				if selected.failure == nil {
-					typed := runtimeAdmissionFailure("runtime_config_revision_not_converged")
-					selected.failure = &typed
-				}
-				return selected
-			}
-		} else {
-			selected.revision = currentRevision
+		routeRevision := seam.ConfigRevisionString(strconv.FormatUint(selected.choice.ConfigurationRevision, 10))
+		if selected.revision.String() == routeRevision.String() {
+			return selected
+		}
+		if a.log != nil {
+			a.logWith(cmd.OperationID, cmd.TraceID).Debug("message: runtime route revision drift", "decision_point", "runtime_route_revision",
+				"config_revision", selected.revision, "route_config_revision", selected.choice.ConfigurationRevision,
+				"route_instance_id", selected.choice.RouteInstanceID, "attempt", attempt, "cause_type", "runtime_config_revision_not_converged")
+		}
+
+		if a.readAdmissionConfig == nil {
+			selected.revision = routeRevision
 			if a.readGeneralSettings != nil {
 				selected.settings, selected.settingsErr = a.readGeneralSettings(ctx)
 			}
-		}
-		if selected.settingsErr != nil {
 			return selected
 		}
-		if selected.revision.String() == currentRevision.String() {
-			// The route lease already belongs to this revision. Keep it while
-			// recapturing the settings so dispatch receives its credential and
-			// immutable route/model coordinate.
+		if attempt == maxRouteRevisionSelections {
+			envelopeRevision := selected.revision.String()
+			routeCoordinateRevision := routeRevision.String()
+			selected.provider.release()
+			selected.provider, selected.choice = providerSnapshot{}, nil
+			typed := seam.TypedError{Code: seam.CodeConfigStale, Phase: seam.PhaseValidation,
+				Retryability: seam.RetrySafeAfterBackoff, Fallback: seam.FallbackNever,
+				Resumption: seam.ResumptionManual, Presentation: seam.PresentationTransient,
+				Message: "Configuration changed while selecting the provider route; retry the send.",
+				UnderlyingCause: seam.UnderlyingCause{Source: "message.runtime", Type: "runtime_revision_repeated_without_convergence",
+					Message: fmt.Sprintf("envelope_revision=%s route_revision=%s", envelopeRevision, routeCoordinateRevision)}}
+			selected.failure = &typed
+			if a.log != nil {
+				a.logWith(cmd.OperationID, cmd.TraceID).Info("message: runtime route revision selection did not converge", "receipt", true,
+					"decision_point", "runtime_route_revision", "envelope_revision", envelopeRevision,
+					"route_revision", routeCoordinateRevision, "attempt", attempt,
+					"cause_type", typed.UnderlyingCause.Type)
+			}
 			return selected
 		}
 		selected.provider.release()
-		selected.provider = providerSnapshot{}
-		selected.choice = nil
-		if !waitRouteRevision(ctx, backoff) {
-			setRouteWaitFailure(ctx, &selected)
+		selected.provider, selected.choice = providerSnapshot{}, nil
+		revision, currentSettings, err := a.readAdmissionConfig(ctx)
+		if err != nil {
+			selected.settingsErr = err
 			return selected
 		}
-		backoff = nextRouteBackoff(backoff)
+		selected.revision, selected.settings = revision, currentSettings
 	}
-}
-
-func (a *Authority) readLatestAdmission(ctx context.Context, selected *currentRouteSelection, seen map[string]struct{}) bool {
-	revision, settings, err := a.readAdmissionConfig(ctx)
-	if err != nil {
-		selected.settingsErr = err
-		return false
-	}
-	key := revision.String()
-	if key == selected.revision.String() {
-		if selected.failure == nil {
-			typed := runtimeAdmissionFailure("runtime_config_revision_not_converged")
-			selected.failure = &typed
-		}
-		return false
-	}
-	if _, repeated := seen[key]; repeated {
-		typed := runtimeAdmissionFailure("runtime_revision_repeated_without_convergence")
-		selected.failure = &typed
-		return false
-	}
-	seen[key] = struct{}{}
-	selected.revision, selected.settings, selected.settingsErr = revision, settings, nil
-	selected.failure = nil
-	return true
-}
-
-func waitRouteRevision(ctx context.Context, delay time.Duration) bool {
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-timer.C:
-		return true
-	}
-}
-
-func nextRouteBackoff(current time.Duration) time.Duration {
-	if current >= 100*time.Millisecond {
-		return current
-	}
-	return current * 2
-}
-
-func setRouteWaitFailure(ctx context.Context, selected *currentRouteSelection) {
-	cause := "runtime_admission_cancelled"
-	if ctx.Err() == context.DeadlineExceeded {
-		cause = "runtime_admission_timeout"
-	}
-	typed := runtimeAdmissionFailure(cause)
-	selected.failure = &typed
+	return selected
 }

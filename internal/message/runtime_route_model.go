@@ -3,6 +3,7 @@ package message
 import (
 	"context"
 	"errors"
+	"strconv"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/providerruntime"
@@ -28,9 +29,10 @@ func (a *Authority) selectRouteModelProvider(ctx context.Context, revision seam.
 		!choice.ProvenanceValid() || metadata.BillingLaneID != string(choice.BillingLaneID) {
 		return routeModelRefusal("route_model_authority_mismatch")
 	}
-	numeric := choice.ConfigurationRevision
-	if numeric == 0 {
-		return routeModelRefusal("route_model_revision_mismatch")
+	if (choice.ConfigurationRevision == 0 || strconv.FormatUint(choice.ConfigurationRevision, 10) != revision.String()) && a.log != nil {
+		a.logWith(cmd.OperationID, cmd.TraceID).Debug("message: route model configuration revision drift", "decision_point", "route_model_admission",
+			"route_instance_id", choice.RouteInstanceID, "observed_config_revision", revision,
+			"route_config_revision", choice.ConfigurationRevision, "cause_type", "route_model_revision_mismatch")
 	}
 	lease, err := a.runtime.AcquireRoute(ctx,
 		providerruntime.ResourceKey{RouteInstanceID: choice.RouteInstanceID, Generation: choice.RouteGeneration},
@@ -52,10 +54,6 @@ func (a *Authority) selectRouteModelProvider(ctx context.Context, revision seam.
 		return routeModelRefusal("route_credential_unavailable")
 	}
 	choice = routeModelWithLeasedCredential(choice, snapshot.CredentialGeneration)
-	if !choice.RouteModelIntent.Complete() {
-		_ = lease.Release(context.Background())
-		return routeModelRefusal("route_model_current_coordinate_incomplete")
-	}
 	binding := choice.BindingProjection()
 	adapter, err := lease.AdapterForModel(binding)
 	if err != nil || adapter == nil || adapter.BindingID() != "" {
@@ -117,7 +115,7 @@ func routeModelRefusal(cause string) (seam.BindingCoordinate, providerSnapshot, 
 		message = "The selected route has no working provider adapter."
 	case "route_model_native_home_unavailable":
 		message = "The selected native provider route is unavailable."
-	case "route_choice_conflicts_with_legacy_binding", "route_model_current_coordinate_incomplete":
+	case "route_choice_conflicts_with_legacy_binding":
 		message = "The selected account, route, and model did not form a complete request."
 	}
 	return seam.BindingCoordinate{}, providerSnapshot{}, nil, &seam.TypedError{Code: code,

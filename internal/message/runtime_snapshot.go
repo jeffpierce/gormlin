@@ -24,8 +24,11 @@ func (a *Authority) selectProvider(ctx context.Context, revision seam.ConfigRevi
 	}
 	numeric, err := strconv.ParseUint(revision.String(), 10, 63)
 	if err != nil || numeric == 0 || strconv.FormatUint(numeric, 10) != revision.String() {
-		typed := runtimeAdmissionFailure("runtime_revision_invalid")
-		return seam.BindingCoordinate{}, providerSnapshot{}, &typed
+		if a.log != nil {
+			a.logWith(cmd.OperationID, cmd.TraceID).Debug("message: invalid observed runtime revision; acquiring active registry", "decision_point", "runtime_lease",
+				"observed_config_revision", revision, "cause_type", "runtime_revision_invalid")
+		}
+		numeric = 0
 	}
 	lease, err := a.runtime.Acquire(ctx, numeric, cmd.ModelBindingID, cmd.ExecutionMode)
 	if err != nil {
@@ -67,8 +70,6 @@ func runtimeAdmissionFailure(cause string, details ...*providerruntime.Error) se
 	switch cause {
 	case "ERR-RUNTIME-BINDING-MISSING", "ERR-RUNTIME-MODE-MISMATCH":
 		code = seam.CodeBindingMissing
-	case "ERR-RUNTIME-REVISION-STALE":
-		code = seam.CodeConfigStale
 	case "ERR-RUNTIME-CREDENTIAL-EXPIRED":
 		code = seam.CodeCredentialUnavailable
 	}
