@@ -174,3 +174,62 @@ func TestAttributedRetryOnSuffixFallsBackToPlainChunk(t *testing.T) {
 		t.Fatalf("suffix retry: err=%v requests=%d used=%d", err, len(requests), used)
 	}
 }
+
+// compactResumeRequest builds the compact request a resume re-sends for a parked compact retry.
+func compactResumeRequest(t *testing.T, a *Authority, job *dispatchJob, source string, budget contextSummaryBudget) (seam.DispatchRequest, seam.DispatchRequest, int, int64) {
+	t.Helper()
+	base := *job.policyOuterRequest
+	base.ContextSummaryRetry = true
+	req, used, estimate, err := a.retryChunk(job, 1, base, contextplan.SourceViewAttributed, "", source, 0, budget.inputLimit(1024), 1024, contextbrief.CompactSummaryInstruction)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return base, req, used, estimate
+}
+
+func TestCappedCompactRequestSettlesRetryExhaustedWithoutSecondCall(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		resumed bool
+	}{{"first compact request", false}, {"resumed compact retry", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			var requests []seam.DispatchRequest
+			adapter := &fakeAdapter{behavior: func(_ context.Context, req seam.DispatchRequest, sink seam.StreamSink) (seam.DispatchOutcome, error) {
+				requests = append(requests, req)
+				return seam.DispatchOutcome{StopReason: seam.StopReasonMaxTokens}, nil
+			}}
+			a := samplingAuthority(&samplingUsage{})
+			job := samplingTurnJob(adapter)
+			source, budget := retryTestSource(), contextSummaryBudget{ProviderWindow: 16384, Scale: 1}
+			base, req, used, estimate := compactResumeRequest(t, a, job, source, budget)
+			retained := 0
+			retain := func(seam.DispatchRequest, int, []seam.OpaqueID) error { retained++; return nil }
+			text, _, _, _, sent, err := a.summarizeContextChunkWithRetry(context.Background(), job, adapter, base, req, contextplan.SourceViewAttributed, "", source, 0, budget, 2048, used, estimate, tc.resumed, nil, retain, 1)
+			if !errors.Is(err, errContextSummaryRetryExhausted) || text != "" || sent != "" || len(requests) != 1 || retained != 0 {
+				t.Fatalf("text=%q sent=%q err=%v calls=%d retained=%d", text, sent, err, len(requests), retained)
+			}
+			if contextSummaryFailureReason(err) != "output_cap_exhausted" {
+				t.Fatalf("cause=%q", contextSummaryFailureReason(err))
+			}
+		})
+	}
+}
+
+func TestCappedFullRequestStillFallsBackWhenRetryAlreadyUsed(t *testing.T) {
+	var requests []seam.DispatchRequest
+	adapter := cappedThenOK(&requests)
+	a := samplingAuthority(&samplingUsage{})
+	job := samplingTurnJob(adapter)
+	source, budget := retryTestSource(), contextSummaryBudget{ProviderWindow: 16384, Scale: 1}
+	base := *job.policyOuterRequest
+	base.ContextSummaryRetry = true
+	first, used, estimate, err := nextAttributedSummaryChunk(base, "", source, 0, budget.inputLimit(4096), 4096)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, _, _, _, sent, err := a.summarizeContextChunkWithRetry(context.Background(), job, adapter, base, first, contextplan.SourceViewAttributed, "", source, 0, budget, 2048, used, estimate, true, nil, nil, 1)
+	if err != nil || text != "REQUESTS: continue" || len(requests) != 2 || sent != contextbrief.CompactSummaryInstruction ||
+		requests[0].ContextPreparationInstructions == contextbrief.CompactSummaryInstruction {
+		t.Fatalf("text=%q err=%v calls=%d sent=%q", text, err, len(requests), sent)
+	}
+}

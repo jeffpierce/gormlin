@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/jeffpierce/gormlin/internal/contextbrief"
 	"github.com/jeffpierce/gormlin/internal/contextplan"
 
 	"github.com/jeffpierce/gormlin/internal/provider"
@@ -81,6 +82,14 @@ func (a *Authority) summarizeContextChunkWithRetry(ctx context.Context, job *dis
 			"summary_bytes", len(candidate), "output_reserve_tokens", firstRequest.MaxTokens},
 			checkBrief(candidate, sentSummaryFormat(view, firstRequest.ContextPreparationInstructions)).attrs()...)...)
 		return candidate, firstConsumed, firstEstimate, attempts[len(priorAttempts):], firstRequest.ContextPreparationInstructions, nil
+	}
+	if firstRequest.ContextPreparationInstructions == contextbrief.CompactSummaryInstruction {
+		// The compact brief is the last fallback: a resumed compact request that caps is
+		// exhausted, and sending the same compact request again would be a second identical paid call.
+		a.logContextSummaryCap(job, chunk, id, 2, firstRequest.MaxTokens, "fail", "output_cap_exhausted",
+			"instruction_version", contextbrief.CompactVersion, "resumed_retry", retryAlreadyUsed)
+		a.logContextSummaryFailure(job, chunk, contextSummaryFailureReason(errContextSummaryRetryExhausted), "compact_request_capped", true)
+		return "", firstConsumed, firstEstimate, attempts[len(priorAttempts):], "", errContextSummaryRetryExhausted
 	}
 	if retryAlreadyUsed {
 		a.logContextSummaryCap(job, chunk, id, 2, firstRequest.MaxTokens, compactFallbackDecision(view), "output_cap_exhausted")
