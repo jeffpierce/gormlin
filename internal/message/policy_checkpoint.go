@@ -7,6 +7,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/contextbrief"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -96,6 +97,30 @@ type policySummaryCursor struct {
 	// A retained source with no historical control blocks can be rebuilt
 	// without reopening that history, even if it has become readable since.
 	WithoutGoalControlHistory bool `json:"without_goal_control_history,omitempty"`
+
+	// PendingInstructionVersion names the instruction the retained pending
+	// request used. "" means the full instruction for the source view (every
+	// cursor parked before this field existed, and any non-retry request);
+	// contextbrief.CompactVersion means the compact retry instruction. It is only
+	// set while RetryPending. Whether the pending chunk is attributed-v2 is NOT
+	// stored separately: SourceView already carries it, so resume/qualify key off
+	// plan.SourceView. Read it through pendingInstruction().
+	PendingInstructionVersion string `json:"pending_instruction_version,omitempty"`
+}
+
+// pendingInstruction reports which instruction rebuilds the retained pending
+// request. "" is the full instruction (compact=false, known=true);
+// contextbrief.CompactVersion is the compact retry instruction (compact=true,
+// known=true); any other value is known=false and callers must refuse the
+// cursor with a typed cause rather than treat it as full.
+func (cursor policySummaryCursor) pendingInstruction() (compact, known bool) {
+	switch cursor.PendingInstructionVersion {
+	case "":
+		return false, true
+	case contextbrief.CompactVersion:
+		return true, true
+	}
+	return false, false
 }
 
 func (cursor policySummaryCursor) pendingOutputTokens() int64 {
