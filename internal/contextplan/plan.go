@@ -208,7 +208,7 @@ func Prepare(req seam.DispatchRequest, cp *seam.ContextCheckpoint, keepTailToken
 	}
 	var source []any
 	var summarized []seam.ContextSummarizedTurn
-	rows := rowsFor(view)
+	rows := rowsFor(view, string(req.DelegatingParentStandingAgentID))
 	if len(projected.History.Entries) > 0 && Estimate(projected) > keepTailTokens {
 		// Checkpoint persistence accepts the source at the transcript's latest
 		// head. Keep that boundary simple: summarize every remaining committed

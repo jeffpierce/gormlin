@@ -15,7 +15,7 @@ func TestAttributedInboxBatch(t *testing.T) {
 		if working {
 			e.WorkingTurns = &seam.WorkingTurnSequence{Turns: []seam.WorkingTurn{{Role: seam.WorkingTurnUser, Content: e.Input}}}
 		}
-		row := attributedEntry(e).(map[string]any)
+		row := attributedEntry(e, "").(map[string]any)
 		var blocks []map[string]string
 		if working {
 			blocks = row["turn_data"].([]any)[0].(map[string]any)["quoted_data"].([]map[string]string)
@@ -30,7 +30,7 @@ func TestAttributedInboxBatch(t *testing.T) {
 
 func TestAttributedOldInboxUsesBatchAuthor(t *testing.T) {
 	e := seam.TranscriptEntry{Input: seam.TextContent("old"), Provenance: &seam.TranscriptProvenance{Kind: seam.TranscriptSourceHuman}}
-	blocks := attributedEntry(e).(map[string]any)["user_data"].([]map[string]string)
+	blocks := attributedEntry(e, "").(map[string]any)["user_data"].([]map[string]string)
 	if blocks[0]["author"] != AuthorOperator {
 		t.Fatal(blocks)
 	}
