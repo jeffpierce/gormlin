@@ -120,11 +120,38 @@ export function imageInputNotes(input: ComposerImageInput | undefined): { attach
 export const DEFAULT_PLACEHOLDER = 'Message…';
 export const MAX_TEXTAREA_HEIGHT_PX = 200;
 
-export function clipboardImages(data: DataTransfer): File[] {
-  const files = Array.from(data.files).filter((file) => file.type.startsWith('image/'));
-  if (files.length > 0) return files;
-  return Array.from(data.items)
-    .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
-    .map((item) => item.getAsFile())
-    .filter((file): file is File => file !== null);
+/** One clipboard file's identity: what both clipboard lists report for the same pasted file. */
+function fileIdentity(file: File): string {
+  return `${file.name}\u0000${file.type}\u0000${file.size}\u0000${file.lastModified}`;
+}
+
+/**
+ * Every file on the clipboard, whatever its type (empty MIME included); none when the paste is text only.
+ * Chromium reports each pasted file in both clipboardData.items and clipboardData.files, and item.getAsFile()
+ * hands back a fresh File object, so the same file arrives twice under two objects. Keep the larger count of
+ * each identity: one pasted file is attached once, and two different files that merely share a name are both kept.
+ */
+export function clipboardFiles(data: DataTransfer): File[] {
+  const fromItems: File[] = [];
+  for (const item of Array.from(data.items)) {
+    const file = item.kind === 'file' ? item.getAsFile() : null;
+    if (file !== null) fromItems.push(file);
+  }
+  const fromFiles = Array.from(data.files);
+  if (fromItems.length === 0 || fromFiles.length === 0) return fromItems.length > 0 ? fromItems : fromFiles;
+  const spare = new Map<string, number>();
+  for (const file of fromFiles) spare.set(fileIdentity(file), (spare.get(fileIdentity(file)) ?? 0) + 1);
+  for (const file of fromItems) {
+    const left = spare.get(fileIdentity(file)) ?? 0;
+    if (left > 0) spare.set(fileIdentity(file), left - 1);
+  }
+  const files = fromItems.slice();
+  for (const file of fromFiles) {
+    const left = spare.get(fileIdentity(file)) ?? 0;
+    if (left > 0) {
+      files.push(file);
+      spare.set(fileIdentity(file), left - 1);
+    }
+  }
+  return files;
 }
