@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"time"
@@ -106,13 +107,12 @@ func messageMainAuthority(ctx context.Context, exec tools.ExecutionContext) erro
 	if exec.GoalExecution != nil && exec.GoalExecution.WorkRole == "delegated" {
 		return delegated()
 	}
-	if exec.OperationID == "" || exec.StandingAgentID == "" || origin == nil || origin.ConversationID == "" ||
-		exec.IsDelegatedConversation == nil || (origin.Kind != seam.WriterKindLocalGUI && (origin.Work == nil || origin.Work.OriginKind != "wake")) {
+	if origin == nil || exec.IsDelegatedConversation == nil || (origin.Kind != seam.WriterKindLocalGUI && (origin.Work == nil || origin.Work.OriginKind != "wake")) {
 		return mainUnavailable("message_main_sender_unqualified", "Main messaging requires a standing agent's own accepted turn or wake.")
 	}
 	isDelegated, err := exec.IsDelegatedConversation(ctx)
 	if err != nil {
-		return mainUnavailable("message_main_lineage_unavailable", "The host could not verify the conversation's ownership.")
+		return fmt.Errorf("read whether this conversation is delegated: %w", err)
 	}
 	if isDelegated {
 		return delegated()

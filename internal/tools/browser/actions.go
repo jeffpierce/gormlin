@@ -34,8 +34,8 @@ func (f *Family) resolveOrRefuse(ctx context.Context, action, selector string) (
 	if err != nil {
 		return Target{}, newError(CodeTarget, action, fmt.Sprintf("selector %q could not be resolved", selector), err)
 	}
-	if !target.Context.Valid() || target.ObservedAt == "" {
-		return Target{}, newError(CodeTarget, action, "qualified target measurement is unavailable", nil)
+	if !target.Context.Valid() {
+		return Target{}, newError(CodeTarget, action, "the target's page frame is unknown", nil)
 	}
 	// JOIN RECONCILIATION: the landed measurement script classifies
 	// ARIA combobox widgets as a hazard beyond the trust contract's

@@ -29,9 +29,8 @@ func Handler(publisher Publisher) tools.RichHandler {
 			return tools.ToolResult{}, refused(rejection)
 		}
 		execution := tools.ExecutionContextFrom(ctx)
-		if execution.OperationID == "" || execution.ToolCallID == "" || execution.ToolCallID != call.ID ||
-			execution.AcceptedOrigin == nil || execution.StandingAgentID == "" || execution.ConfigRevision.IsZero() {
-			return tools.ToolResult{}, refused("Run artifact publication requires a live tool call from an accepted operation.")
+		if execution.AcceptedOrigin == nil {
+			return tools.ToolResult{}, refused("Run artifact publication has no host conversation context.")
 		}
 		if request.RunID == "" {
 			work := execution.AcceptedOrigin.Work
@@ -51,7 +50,7 @@ func Handler(publisher Publisher) tools.RichHandler {
 		}
 		caller := seam.RunArtifactCaller{Endpoint: execution.AcceptedOrigin.Endpoint,
 			RunID: request.RunID, PrincipalID: principal,
-			OperationID: execution.OperationID, ToolCallID: execution.ToolCallID,
+			OperationID: execution.OperationID, ToolCallID: call.ID,
 			StandingAgentID: execution.StandingAgentID, ConfigRevision: execution.ConfigRevision,
 			Origin: *execution.AcceptedOrigin, Workspace: &seam.DAGRunWorkspace{Selection: seam.AcceptedWorkspace{Path: root.Path, Source: root.Source}}}
 		publication, err := publisher.PublishRunArtifacts(ctx, caller, request.RunArtifactPublishCommand)

@@ -58,11 +58,8 @@ func (s *Store) findForward(match func(AnswerForwardLink) bool) (*AnswerForwardL
 // InsertAnswerForward records the in-process link from a retained answer to
 // its send. A second send of the same answer or source operation is rejected.
 func (s *Store) InsertAnswerForward(_ context.Context, link AnswerForwardLink) error {
-	if link.SourceConversationID == "" || link.SourceOperationID == "" ||
-		link.SourceMessageID == "" || link.AnswerID == "" || link.Destination.ConversationID == "" ||
-		link.Destination.StandingAgentID == "" || link.Destination.HeadID == "" || link.StandingRouteID == "" ||
-		link.AdmittedOperationID == "" || link.AdmittedAt.IsZero() {
-		return fmt.Errorf("browser answer forward: invalid link")
+	if link.AnswerID == "" || link.SourceConversationID == "" || link.SourceOperationID == "" {
+		return fmt.Errorf("browser answer forward: link has no answer or source operation")
 	}
 	if err := s.usable("browser answer forward"); err != nil {
 		return err

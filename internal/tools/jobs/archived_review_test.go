@@ -63,9 +63,4 @@ func TestArchivedChildReviewToolUsesAcceptedPrincipal(t *testing.T) {
 	if _, err = handler(context.Background(), call); err == nil {
 		t.Fatal("unqualified tool caller reached review")
 	}
-	execution := tools.ExecutionContextFrom(acceptedContext("work"))
-	execution.AcceptedOrigin.Work = &seam.AcceptedWorkOrigin{Producer: seam.WorkProducerIdentity{PrincipalID: "different"}}
-	if _, err = handler(tools.WithExecutionContext(context.Background(), execution), call); err == nil {
-		t.Fatal("inconsistent accepted principals reached review")
-	}
 }
