@@ -97,6 +97,7 @@ void shim_table_free(int handle) {
   shim_page_canvas_retire(slot);
   cef_browser_t* browser = slot->browser;
   int browser_id = slot->browser_id;
+  if (browser_id > 0) (void)shim_download_release_callbacks(browser_id); /* its downloads get no terminal update */
   slot->browser = NULL;
   free(slot->owner_state);
   slot->owner_state = NULL;

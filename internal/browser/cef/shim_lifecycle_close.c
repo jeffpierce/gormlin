@@ -83,6 +83,7 @@ int shim_shutdown_checked(uint64_t epoch,uint64_t attempt) {
  extern void shim_browser_watch_flush(void);
  shim_browser_watch_flush(); // closed browsers' last references go before cef_shutdown
 #endif
+ (void)shim_download_release_callbacks(0); // stored download-item callbacks go before cef_shutdown
  // The irreversible native call is adjacent to this last UI-thread census.
  // Context-handler refs legitimately held by CEF transfer through the call.
  shim_lifecycle_snapshot(&state);
