@@ -72,10 +72,21 @@ func requalifySummaryView(view string, cursor policySummaryCursor, state policyC
 		return plan, seam.DispatchRequest{}, "canonical pending request differs", nil
 	case !policyJSONEqual(capturePolicyRequest(prepared), state.Pending):
 		return plan, seam.DispatchRequest{}, "prepared pending request differs", nil
-	case !matchesSummaryPendingDigest(cursor, pending):
-		return plan, seam.DispatchRequest{}, "pending request digest differs", nil
+	case !cursor.pendingRequestMatches(pending):
+		return plan, seam.DispatchRequest{}, pendingDigestCause(cursor, pending), nil
 	}
 	return plan, prepared, "", nil
+}
+
+// pendingDigestCause names why a rebuilt pending request failed the cursor's
+// digest: a digest version this build does not know, or a real mismatch. A new
+// (pending-v2) cursor binds the instruction text, so a stripped compact marker
+// or any other instruction change lands here; legacy cursors do not.
+func pendingDigestCause(cursor policySummaryCursor, pending seam.DispatchRequest) string {
+	if _, err := PendingRequestDigest(cursor.PendingDigestVersion, pending); err != nil {
+		return fmt.Sprintf("unknown pending digest version %q", cursor.PendingDigestVersion)
+	}
+	return fmt.Sprintf("pending request digest differs (digest version %q)", cursor.PendingDigestVersion)
 }
 
 // validatePolicySummaryPlan names the first way a rebuilt plan differs from
