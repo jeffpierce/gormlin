@@ -49,7 +49,7 @@ func (s *Service) Assess(ctx context.Context, command seam.GoalEfficiencyAssessC
 			comparable = false
 		}
 	}
-	snapshots, attempts, evidenceState, evidenceReason := collectLineageEvidence(ctx, s.goals, s.specs, s.receipts, chain)
+	snapshots, attempts, evidenceState, evidenceReason := collectLineageEvidence(ctx, s.goals, s.specs, chain)
 	state, reason := mergeEvidenceState(lineageState, lineageReason, evidenceState, evidenceReason)
 	token := tokenAttemptResult(rubric.TokenBaseline, attempts, snapshots, state, reason, comparable)
 	money := moneyAttemptResult(rubric.MoneyBaseline, attempts, snapshots, state, reason, comparable)
@@ -62,16 +62,6 @@ func (s *Service) Assess(ctx context.Context, command seam.GoalEfficiencyAssessC
 		Token: token, Money: money, CreatedAt: now(),
 	}
 	out.Eligibility, out.EligibilityReason = overall(token, money, rubric.TokenBaseline != nil, rubric.MoneyBaseline != nil)
-
-	// The lineage is checked again after the evidence was gathered, so an
-	// acceptance recorded meanwhile marks this result incomplete.
-	latest, latestErr := s.acceptances(ctx, operator.PrincipalID, "", "")
-	currentChain, currentErr := loadAcceptanceLineage(latest, first)
-	if latestErr != nil || currentErr != nil || !sameLineage(chain, currentChain) {
-		markMetricsIncomplete(&out, "Acceptance lineage changed or became unavailable while the assessment was being prepared.")
-	} else if currentState, currentReason := acceptanceLineageStatus(latest, currentChain); currentState != "complete" {
-		markMetricsIncomplete(&out, currentReason)
-	}
 	home, err := s.home()
 	if err != nil {
 		return out, err
@@ -82,18 +72,6 @@ func (s *Service) Assess(ctx context.Context, command seam.GoalEfficiencyAssessC
 	slog.Info("goal efficiency assessed", "module", "goalefficiency", "assessment_id", out.AssessmentID, "goal_id", out.GoalID,
 		"acceptance_id", out.AcceptanceID, "rubric_id", out.RubricID, "rubric_version", out.RubricVersion, "eligibility", out.Eligibility)
 	return out, nil
-}
-
-func sameLineage(left, right []seam.GoalEfficiencyAcceptanceEvent) bool {
-	if len(left) != len(right) {
-		return false
-	}
-	for i := range left {
-		if left[i].AcceptanceID != right[i].AcceptanceID {
-			return false
-		}
-	}
-	return true
 }
 
 func mergeEvidenceState(a, aReason, b, bReason string) (string, string) {

@@ -138,12 +138,9 @@ func (r *Runtime) ObserveTerminal(ctx, lifetime context.Context, store terminalS
 		if !ok || (!goalTargetIncludes(view.Target, command.ConversationID) && !r.store.GoalMovedFrom(snapshot.GoalID, command.ConversationID)) {
 			return fmt.Errorf("goal continuation successor is not in the recorded target chain")
 		}
-		producer, identity, err = successorStore.OpenGoalCommandWorkProducer(ctx, lifetime, snapshot.PrincipalID, target, decision.ContinuationCommand)
+		producer, _, err = successorStore.OpenGoalCommandWorkProducer(ctx, lifetime, snapshot.PrincipalID, target, decision.ContinuationCommand)
 		if err != nil {
 			return err
-		}
-		if identity.StandingAgentID != target.StandingAgentID || identity.ConversationID != target.ConversationID {
-			return fmt.Errorf("goal successor producer differs from recorded target")
 		}
 	}
 	var parent *seam.OpaqueID
