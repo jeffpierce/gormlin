@@ -84,8 +84,9 @@ func (e *Executor) deliverJobResults(ctx context.Context, revision uint64) (held
 		}
 		if recordErr != nil {
 			held = true
-			e.notes.Fail(e.log, slog.LevelError, "retain:"+string(row.ResultID), boundedError(recordErr), "job result delivery retention incomplete",
-				"receipt", true, "result_id", row.ResultID, "job_id", row.Result.Source.JobID, "effect", "delivery state not saved; retried at backoff", "cause", boundedError(recordErr))
+			cause := jobResultCause(recordErr)
+			e.notes.Fail(e.log, slog.LevelError, "retain:"+string(row.ResultID), cause, "job result delivery retention incomplete",
+				"receipt", true, "result_id", row.ResultID, "job_id", row.Result.Source.JobID, "effect", "delivery state not saved; retried at backoff", "cause", cause)
 			continue
 		}
 		e.notes.Recover(e.log, "retain:"+string(row.ResultID), "job result delivery retention recovered", "result_id", row.ResultID)
@@ -183,6 +184,21 @@ func (e *Executor) recoverJobResults(ctx context.Context, revision uint64) {
 	}
 	e.notes.Fail(e.log, slog.LevelInfo, "job_recovery_idle", "", "job result recovery idle", "module", "workexecution", "queued", queued,
 		"effect", "no recovery retry is armed: final holds wait for the operator in Jobs; archived-parent results are delivered when their chat comes back")
+}
+
+// jobResultCause names why a delivery record write failed, in the bounded shape
+// the other workexecution logs use. boundedError walks a typed error's Unwrap
+// chain and prints only its leaves; the job store refuses a write with a
+// *jobs.Error, which keeps its code and message in the error itself and unwraps
+// to nothing when it carries no underlying cause, so it bounded to the empty
+// string. The redacted error text names that refusal instead, so the ERROR
+// never logs an empty cause and a changed refusal starts a new episode rather
+// than a DEBUG repeat of the first one.
+func jobResultCause(err error) string {
+	if cause := boundedError(err); cause != "" {
+		return cause
+	}
+	return causeDetail(err)
 }
 
 func jobDeliveryReason(stage string, err error) string {
