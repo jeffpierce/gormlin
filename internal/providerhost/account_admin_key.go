@@ -130,7 +130,7 @@ func (a *AccountAdmin) planReplaceKey(ctx context.Context, snapshot config.Snaps
 		return plan, accountError(seam.CodeAuthRejected, "account_key_rejected")
 	}
 	if cause != "" {
-		a.log.Warn("replacement key could not be verified; saving without proof", "effect", "the replacement key is saved without being proven against the provider", "module", "config", "command_id", request.CommandID,
+		a.log.Warn("replacement key model listing failed; saving the key", "effect", "the key is saved; a wrong key shows up on its first request", "module", "config", "command_id", request.CommandID,
 			"account_id", request.AccountID, "provider", keyed.provider, "cause", cause)
 	}
 	enrollment := &EnrollmentAdmin{config: a.config, resources: a.resources, log: a.log}

@@ -125,7 +125,6 @@ func managedAttemptSelectionValid(authority *seam.AttemptAuthority) bool {
 	}
 	return authority.Binding.ModelBindingID == "" &&
 		authority.RouteModel.RouteModelIntent.Complete() &&
-		authority.RouteModel.ProvenanceValid() &&
 		authority.RouteModel.BindingProjection() == authority.Binding &&
 		authority.RouteModel.CredentialReference == authority.CredentialReferenceID &&
 		authority.RouteModel.CredentialGeneration == authority.CredentialGeneration

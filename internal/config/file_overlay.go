@@ -37,17 +37,15 @@ func applyBootstrapFileInput(base Config, input *seam.ConfigFileInput, allowLoca
 		keptFields = append(keptFields, field)
 	}
 	fields = keptFields
-	// A legacy whole-file digest with no per-key history cannot tell whether a
-	// same-digest key was applied or later changed in Admin. Preserve the live
-	// value and report the ambiguity rather than treating the key as a baseline.
+	// A legacy whole-file digest with no per-key history whose file has not
+	// changed: the file was already applied, so the live values stay and the
+	// file's keys become the per-key baseline. Later edits to a key apply.
 	legacyLayerUnknown := len(priorLayer) == 0 && current.BootstrapFileDigest == input.Digest
 	if legacyLayerUnknown {
 		for _, field := range fields {
 			if field.Key == "" || field.Hash == "" {
 				issues = append(issues, fileInputIssue{Field: safeFieldName(field.Key), Cause: "invalid_file_value"})
-				continue
 			}
-			issues = append(issues, fileInputIssue{Field: field.Key, Cause: "legacy_file_provenance_unknown"})
 		}
 	}
 	// A file that names the list makes the retired single object redundant: the
@@ -109,17 +107,15 @@ func applyBootstrapFileInput(base Config, input *seam.ConfigFileInput, allowLoca
 	for _, field := range changed {
 		issues = append(issues, fileInputIssue{Field: safeFieldName(field.Key), Cause: "invalid_or_cross_field_file_value"})
 	}
-	if !legacyLayerUnknown {
-		// A read-only file edit cannot erase current values. The key layer records
-		// the latest file state, so unchanged keys never reassert an older value.
-		nextLayer := make(map[string]string, len(fields))
-		for _, field := range fields {
-			if field.Key != "" && field.Hash != "" {
-				nextLayer[field.Key] = field.Hash
-			}
+	// A read-only file edit cannot erase current values. The key layer records
+	// the latest file state, so unchanged keys never reassert an older value.
+	nextLayer := make(map[string]string, len(fields))
+	for _, field := range fields {
+		if field.Key != "" && field.Hash != "" {
+			nextLayer[field.Key] = field.Hash
 		}
-		current.BootstrapFileLayer = nextLayer
 	}
+	current.BootstrapFileLayer = nextLayer
 	current.BootstrapFileDigest = input.Digest
 	return current, issues, from, nil
 }

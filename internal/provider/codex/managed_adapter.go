@@ -93,7 +93,7 @@ func (a *ManagedAdapter) Dispatch(ctx context.Context, req seam.DispatchRequest,
 	summary := req.Purpose == seam.PurposeContextCompaction
 	if req.Binding != a.binding || (req.Continuation == nil && !summary) ||
 		(a.routeModel && (req.RouteModel == nil || !req.RouteModel.RouteModelIntent.Complete() ||
-			!req.RouteModel.ProvenanceValid() || req.RouteModel.BindingProjection() != a.binding)) ||
+			req.RouteModel.BindingProjection() != a.binding)) ||
 		(!a.routeModel && req.RouteModel != nil) {
 		return managedPreflightOutcome(managedFailure("managed_request_binding_mismatch"))
 	}
