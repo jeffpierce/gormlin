@@ -2,7 +2,11 @@ package main
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"log/slog"
+	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -52,8 +56,55 @@ type pricingHost struct {
 	compatPriceList func(context.Context, string) string
 }
 
+// newPricingHost opens pricing on the real store, parser and valuator, but
+// reads prices only from the fixed local page below: the transport refuses
+// every other source, so the pilot makes no request. Ollama's page is read
+// once, here, before the host is handed out; the timer is not armed because
+// the page is constant and re-reading it would only repeat that read.
 func newPricingHost(lifetime context.Context, inventory seam.PricingModelInventory, log *slog.Logger) *pricingHost {
-	return newPricingHostWithStore(lifetime, pricing.NewStore(log, nil, inventory), inventory, log)
+	client := &http.Client{Timeout: 20 * time.Second, Transport: ramPriceTransport{}}
+	store := pricing.NewStore(log, client, inventory)
+	reply, err := store.Refresh(lifetime, "ollama")
+	if err != nil || reply.Snapshot == nil {
+		cause := reply.Status.FailureCause
+		switch {
+		case err != nil:
+			cause = err.Error()
+		case cause == "":
+			cause = "snapshot_missing"
+		}
+		log.Error("pricing startup refresh failed", "receipt", true, "module", "pricing", "vendor_id", "ollama",
+			"decision", "run_without_prices", "cause", cause,
+			"effect", "every Ollama attempt in this run would be valued as unpriced")
+		panic("pricing: ollama startup refresh failed: " + cause)
+	}
+	log.Info("pricing reads served from a fixed local page", "receipt", true, "module", "pricing",
+		"vendor_id", "ollama", "snapshot_id", string(reply.Snapshot.SnapshotID), "rate_count", len(reply.Snapshot.Rates),
+		"decision", "offline_source_only", "cause", "the pilot measures pricing without a network; other sources refuse")
+	done := make(chan struct{})
+	close(done)
+	return &pricingHost{Store: store, cancel: func() {}, done: done, log: log,
+		identityAttempts: make(map[string]string), settleAttempts: make(map[string]time.Time)}
+}
+
+// ramOllamaPricingPage is what https://ollama.com/pricing returns to this build:
+// one synthetic model, beam, in the shape the real Ollama parser reads (unit
+// sentence, four header cells, a /library/ link per row) and no off-peak row.
+const ramOllamaPricingPage = `<section><p>Pay as you go with usage credits. Prices are per million tokens.</p>
+<div><table><thead><tr><th>Model</th><th>Input</th><th>Cached input</th><th>Output</th></tr></thead>
+<tbody><tr><td><a href="/library/beam">beam</a></td><td>$0.125</td><td>$0.015</td><td>$0.40</td></tr></tbody>
+</table></div></section>`
+
+// ramPriceTransport serves that one page from memory. Any other URL is an
+// explicit offline failure: no request leaves this process.
+type ramPriceTransport struct{}
+
+func (ramPriceTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL == nil || req.URL.Scheme != "https" || req.URL.Host != "ollama.com" || req.URL.Path != "/pricing" {
+		return nil, fmt.Errorf("offline_pricing_source_refused: %s", req.URL)
+	}
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/html"}},
+		Body: io.NopCloser(strings.NewReader(ramOllamaPricingPage)), Request: req}, nil
 }
 
 func newPricingHostWithStore(lifetime context.Context, store *pricing.Store, inventory seam.PricingModelInventory, log *slog.Logger) *pricingHost {
