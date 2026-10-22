@@ -60,8 +60,8 @@ func (s *Shell) RetireCEFPageChannel() {
 	s.pageState.retire()
 }
 
-// BeginCEFPageActivation retires pending state for the prior renderer
-// generation. Producers republish current snapshots as the new page loads.
+// BeginCEFPageActivation marks the renderer inactive for a new document; pending
+// latest-state snapshots are kept and replayed once it activates.
 func (s *Shell) BeginCEFPageActivation() {
 	if s != nil && !s.pageChannelRetired.Load() {
 		s.pageState.beginActivation()

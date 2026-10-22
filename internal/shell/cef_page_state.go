@@ -81,11 +81,16 @@ func (p *cefPageState) retire() {
 	p.mu.Unlock()
 }
 
+// beginActivation marks the renderer inactive for a new document load. It does
+// NOT drop pending snapshots: the map holds only latest-state schemas (never
+// replies or commands), and the newest state is exactly what the new document
+// needs. Dropping them lost gormlin.startup.state.v1 whenever it was deferred
+// before CEF's initial about:blank load, leaving the shell without a
+// transcript or model (2026-10-22, candidate wit13: 4 deferred, 3 replayed).
 func (p *cefPageState) beginActivation() {
 	p.mu.Lock()
 	if !p.retired {
 		p.active = false
-		p.pending = nil
 	}
 	p.mu.Unlock()
 }
