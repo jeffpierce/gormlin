@@ -62,15 +62,15 @@ export function ProviderAccountActions({ client, row, source, revision, onChange
       <button type="button" disabled={busy} onClick={() => void launchSignIn()}>Sign in</button>
       {signIn && <span role="status" className="providerAccounts__meta">{signIn}</span>}
     </div>}
-    <div className="providerAccounts__actions">
-      <label htmlFor={`${id}-change`} className="providerAccounts__meta">Change</label>
-      <select id={`${id}-change`} value={choice} disabled={busy}
-        onChange={(event) => { setChoice(event.target.value as Choice); setError(null); setLines([]); }}>
-        <option value="">Choose a change</option>
-        {enabled ? <option value="disable">Disable account</option> : <option value="enable">Enable account</option>}
-        {guidance && <option value="replace_key">Replace key</option>}
-        <option value="remove">Remove account</option>
-      </select>
+    {/* Every action is visible (Jeff 2026-10-22: "actions are buried in drop down
+        menus"). Choosing one only stages it; Save applies it ("Nothing should be one
+        click. Everything should take hitting the save button." JEFF-RULINGS:39). */}
+    <div className="providerAccounts__actions" role="group" aria-labelledby={`${id}-change`}>
+      <span id={`${id}-change`} className="providerAccounts__meta">Change</span>
+      {(enabled ? [['disable', 'Disable account']] : [['enable', 'Enable account']]).concat(guidance ? [['replace_key', 'Replace key']] : [], [['remove', 'Remove account']]).map(([value, label]) =>
+        <button key={value} type="button" disabled={busy} aria-pressed={choice === value}
+          className={`providerAccounts__choice${value === 'remove' ? ' providerAccounts__choice--danger' : ''}`}
+          onClick={() => { setChoice(choice === value ? '' : value as Choice); setError(null); setLines([]); }}>{label}</button>)}
       <button type="button" className="providerAccounts__primary" disabled={!canSave} onClick={() => void save()}>{busy ? 'Saving…' : 'Save'}</button>
     </div>
     {choice === 'replace_key' && guidance && <div className="providerAccounts__field">

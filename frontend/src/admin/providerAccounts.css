@@ -184,3 +184,10 @@
 .providerAccounts__accountActions [role="status"] p { display: flex; align-items: center; gap: var(--space-xs); }
 .providerAccounts__keyChoice label { display: inline-flex; align-items: center; gap: var(--space-xs); min-height: var(--target-min); color: var(--color-text-primary); font-size: var(--font-size-13); }
 .providerAccounts .providerAccounts__keyChoice input[type="radio"] { min-height: 0; padding: 0; }
+
+/* Visible account actions: each stages a change (aria-pressed) and Save applies it. */
+.providerAccounts__choice { min-height: var(--target-min); padding: 0 var(--space-md); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: transparent; color: var(--color-text-primary); font: inherit; font-size: var(--font-size-13, 0.8125rem); cursor: pointer; }
+.providerAccounts__choice:hover:not(:disabled) { background: var(--color-surface-selected); }
+.providerAccounts__choice[aria-pressed='true'] { border-color: var(--color-border-focus); background: var(--color-surface-selected); color: var(--color-text-emphasis); font-weight: var(--font-weight-semibold); }
+.providerAccounts__choice--danger[aria-pressed='true'] { border-color: var(--color-danger, var(--color-border-focus)); }
+.providerAccounts__choice:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); }
