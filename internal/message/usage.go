@@ -151,6 +151,7 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 			job.freezeHarnessKeyframe(req.Keyframe)
 		}
 		a.attachOutputMedia(job, adapter, &req)
+		a.observeComputerUseScreenshotTrim(ctx, req, images, job.currentUsageAttemptID)
 		result, err := adapter.Dispatch(ctx, req, sink)
 		a.observeImageReplayAfterDispatch(ctx, req, images)
 		job.lastProviderEndTurn = !preparingContext && err == nil && result.StopReason == seam.StopReasonEndTurn
@@ -247,6 +248,7 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 			job.freezeHarnessKeyframe(req.Keyframe)
 		}
 		a.attachOutputMedia(job, adapter, &req)
+		a.observeComputerUseScreenshotTrim(ctx, req, images, id)
 		result, err = adapter.Dispatch(ctx, req, sink)
 		a.observeImageReplayAfterDispatch(ctx, req, images)
 		var refused seam.UsageEffectRefusal

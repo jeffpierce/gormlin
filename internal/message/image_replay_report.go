@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -11,8 +12,9 @@ import (
 // after dispatch. deferred marks a trim of history the adapter had not yet
 // decided to replay: it is reported only if the adapter imported history.
 type imageReplayReport struct {
-	tally    imageTally
-	deferred bool
+	tally       imageTally
+	deferred    bool
+	computerUse computerUseScreenshotTrim
 }
 
 func (a *Authority) imageLog(req seam.DispatchRequest) *slog.Logger {
@@ -29,6 +31,18 @@ func imageFields(t imageTally, decisionPoint string) []any {
 	return []any{"decision_point", decisionPoint, "sent_objects", t.sentObjects, "sent_bytes", t.sentBytes,
 		"newest_message_images", t.pinnedImages, "tool_images_not_delivered", t.notDelivered,
 		"limit_objects", requestImageLimit.objects, "limit_bytes", requestImageLimit.bytes}
+}
+
+func (a *Authority) observeComputerUseScreenshotTrim(ctx context.Context, req seam.DispatchRequest,
+	report imageReplayReport, attemptID seam.OpaqueID) {
+	trim := report.computerUse
+	if trim.omitted == 0 {
+		return
+	}
+	diag.Receipt(a.imageLog(req)).InfoContext(ctx, "message: computer_use screenshots trimmed",
+		"attempt_id", attemptID, "decision", "trim_older_screenshots",
+		"cause", "newer_computer_use_screenshot_retained", "kept", trim.kept,
+		"omitted", trim.omitted, "omitted_bytes", trim.omittedBytes)
 }
 
 // observeRequestImages logs the image decision for one request. Omitting

@@ -35,8 +35,12 @@ func (a *Authority) hydrateImages(ctx context.Context, adapter seam.ProviderAdap
 	if providerRejected {
 		delivery.supported, basis = false, outcome.ImageBasisProvider
 	}
+	computerUsePlan, err := planComputerUseScreenshots(ctx, req, delivery)
+	if err != nil {
+		return req, imageReplayReport{}, err
+	}
 	plan := &imageHydrator{ctx: ctx, delivery: delivery, model: model, basis: basis, limit: requestImageLimit,
-		planning: true, newest: newest}
+		planning: true, newest: newest, toolNames: make(map[seam.OpaqueID]string), computerUsePlan: computerUsePlan}
 	if _, err := plan.request(req); err != nil {
 		return req, imageReplayReport{}, err
 	}
@@ -46,14 +50,17 @@ func (a *Authority) hydrateImages(ctx context.Context, adapter seam.ProviderAdap
 	}
 	req.HostTools = a.attachImageResultHydration(adapter, req, req.HostTools)
 	h := &imageHydrator{ctx: ctx, reader: a.imageObjects, delivery: delivery, model: model, basis: basis,
-		limit: requestImageLimit, keepFrom: keepFrom, newest: newest}
+		limit: requestImageLimit, keepFrom: keepFrom, newest: newest,
+		toolNames: make(map[seam.OpaqueID]string), computerUsePlan: computerUsePlan}
 	hydrated, err := h.request(req)
 	h.logChildImages(ctx, a.imageLog(req), req.Command.OperationID)
 	if err != nil {
 		return req, imageReplayReport{}, err
 	}
 	a.observeImagesNotAccepted(ctx, req, h.tally, basis)
-	return hydrated, a.observeRequestImages(ctx, req, h.tally, adapterReplaysHistory(adapter, req)), nil
+	report := a.observeRequestImages(ctx, req, h.tally, adapterReplaysHistory(adapter, req))
+	report.computerUse = h.computerUseTrim
+	return hydrated, report, nil
 }
 
 // adapterReplaysHistory reads the optional capability of an adapter that may
@@ -85,7 +92,7 @@ func (a *Authority) attachImageResultHydration(adapter seam.ProviderAdapter, req
 		// A native tool reply is one result, bounded on its own as before.
 		h := imageHydrator{ctx: ctx, reader: a.imageObjects, limit: nativeReplyImageLimit, native: true,
 			delivery: imageDelivery{supported: true, toolResults: true, assistant: true}}
-		content, err := h.visit(result.Content, 0, false, true)
+		content, err := h.visit(result.Content, 0, false, true, "")
 		if err != nil {
 			return result, err
 		}
