@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { ComposerBinding, ComposerImage, ImageChooserCapture } from './composerTypes';
 import type { ComposerManualRoute, ComposerModelOption } from './useComposerModelOptions';
 import type { RouteModelChoice } from './routeModelChoice';
+import type { ResolvedPermissionTier } from '../bridge/permissionTierProjection';
 import type { EffortChoice, ImageInputSupport } from '../bridge/modelCapabilities';
 import type { InboxComposerControl } from './PendingInbox';
 export interface ComposerProps {
@@ -22,10 +23,8 @@ export interface ComposerProps {
   readonly onEffortChange?: (level: string) => void;
   readonly effortBusy?: boolean;
   readonly effortError?: string | null;
-  /** True once the Access chip has an observed mode to show. */
-  readonly accessObserved: boolean;
-  /** True when the access chip reflects an elevated-risk grant. */
-  readonly accessElevated?: boolean;
+  /** Go-resolved tier governing the next conversation turn, null when unavailable. */
+  readonly accessTier: ResolvedPermissionTier | null;
   /** No host disables the field and send action. */
   readonly noHost: boolean;
   /** Capture chooser scope before opening the native picker. */

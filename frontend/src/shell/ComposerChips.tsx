@@ -8,7 +8,7 @@ import { currentModelLineKeys, orderModelLines, splitModelChoices } from './mode
 import { effortLevelLabel, type EffortChoice } from '../bridge/modelCapabilities';
 import { ComposerModelChoiceRow } from './ComposerModelChoiceRow';
 import { ComposerModelMenuFocus } from './composerModelMenuFocus';
-import { NO_EFFORT_VALUE } from './composerChipState';
+import { NO_EFFORT_VALUE, type ComposerChipState } from './composerChipState';
 
 /** Composer.tsx's chip row: Model, Effort and Access. Split out to keep Composer.tsx under the file-size line. */
 
@@ -96,14 +96,31 @@ export function EffortChipSelect({ level, effective, source, options, disabled, 
   );
 }
 
-/**
- * Access reflects the selected route's execution mode. Changing it means
- * choosing that route/model in another permitted mode from the Model chip.
- */
-export function AccessChip({ observed, elevated }: { readonly observed: boolean; readonly elevated: boolean }) {
+function permissionTierLabel(tier: 'plan' | 'project' | 'full'): string {
+  return tier === 'plan' ? 'Plan' : tier === 'project' ? 'Project' : 'Full access';
+}
+
+function permissionTierName(permission: ComposerChipState['accessTier']): string {
+  if (permission === null) return 'Access unavailable';
+  const label = permissionTierLabel(permission.tier);
+  if (permission.source === 'conversation') {
+    return `Permission mode: ${label}. Set for this conversation. Change conversation_permission_tiers in Gormlin's settings file (gormlin.json) to change it.`;
+  }
+  if (permission.source === 'standing_agent') {
+    return `Permission mode: ${label}. From the standing agent's default. Set default_permission_tier in Gormlin's settings file (gormlin.json) to change it.`;
+  }
+  if (permission.source === 'admin_default') {
+    return `Permission mode: ${label}. From Gormlin's default setting. Set default_permission_tier in Gormlin's settings file (gormlin.json) to change it.`;
+  }
+  return `Permission mode: ${label}. From Gormlin's fallback setting. Set default_permission_tier in Gormlin's settings file (gormlin.json) to change it.`;
+}
+
+/** The composer shows the host-resolved permission mode and has no tier picker. */
+export function AccessChip({ permission }: { readonly permission: ComposerChipState['accessTier'] }) {
+  const tier = permission?.tier;
   return (
-    <span className={`gormlinComposer__chip gormlinComposer__chip--access${observed ? ' gormlinComposer__chip--elevated' : ''}`} aria-label={observed ? `Full access, ${elevated ? 'native agent' : 'ordinary'} execution` : 'Access unavailable'}>
-      {observed ? 'Full access' : 'Access unavailable'}
+    <span role="status" className={`gormlinComposer__chip gormlinComposer__chip--access${tier === 'full' ? ' gormlinComposer__chip--elevated' : ''}`} aria-label={permissionTierName(permission)}>
+      {permission === null ? 'Access unavailable' : permissionTierLabel(permission.tier)}
     </span>
   );
 }

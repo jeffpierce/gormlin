@@ -30,8 +30,7 @@ export function Composer({
   onEffortChange,
   effortBusy = false,
   effortError = null,
-  accessObserved,
-  accessElevated = false,
+  accessTier,
   noHost,
   onAttach,
   onImageFiles,
@@ -151,7 +150,7 @@ export function Composer({
   const composerSettings = <>
           {bindings.length > 0 || selectedBindingId !== '' || modelOptions !== undefined ? <BindingChipSelect bindings={bindings} options={modelOptions} selectedBindingId={selectedBindingId} selectedRouteModel={selectedRouteModel} preferredSelection={preferredSelection} preferenceReason={preferenceReason} disabled={noHost || onModelChange === undefined} loading={modelPickerLoading} onFocus={onModelPickerFocus} onChange={onModelChange} onOpenAdmin={onOpenProviderAdmin} /> : <ComposerChipView name="Model" label={modelLabel} showActivity />}
           <EffortChipSelect level={effortOverride} effective={effortLevel} source={effortSource} options={effortOptions} disabled={noHost || onEffortChange === undefined || effortBusy} errorId={effortError !== null ? effortErrorId : undefined} onChange={onEffortChange} />
-          <AccessChip observed={accessObserved} elevated={accessElevated} />
+          <AccessChip permission={accessTier} />
           {imageOutputNotice && <ImageOutputChip notice={imageOutputNotice} onOpenAdmin={onOpenProviderAdmin} />}
   </>;
 

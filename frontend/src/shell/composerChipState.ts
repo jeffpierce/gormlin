@@ -1,4 +1,5 @@
 import type { RouteModelChoice } from './routeModelChoice';
+import type { ResolvedPermissionTier } from '../bridge/permissionTierProjection';
 import { resolveThinkingChip, type ThinkingResolution } from './thinkingChoices';
 import { levelsBasisNote, noEffortReason, unsentSettingNote } from './effortBasisNote';
 import { advertisedEffort, effortChoices, resolveConcreteEffort, type AdvertisedEffort, type ConcreteEffortSource, type EffortChoice, type ModelCapabilities } from '../bridge/modelCapabilities';
@@ -26,9 +27,8 @@ export interface ComposerChipState {
   /** Set for non-Ollama routes; feeds composer.effort_resolved. */
   readonly effort: EffortResolution | null;
   readonly effortOptions: readonly EffortChoice[];
-  /** True once a host-owned route/model choice gives an observed mode. */
-  readonly accessObserved: boolean;
-  readonly accessElevated: boolean;
+  /** The Go-resolved permission tier shown for the next turn, or null when unavailable. */
+  readonly accessTier: ResolvedPermissionTier | null;
 }
 
 /**
@@ -36,18 +36,17 @@ export interface ComposerChipState {
  * entry), chosen by resolveConcreteEffort, the same rule the host applies when it captures the request.
  * A model with none shows a disabled "No effort control" whose tooltip names the cause. Each option's
  * note says where Gormlin got the levels and whether a configured effort is not sent as set.
- * Access reflects the selected route's mode.
+ * Access reflects the Go-resolved permission tier that send.go freezes for the next turn.
  */
-export function composerChipState(effort: string | null, effortOverride: string, effortSource: ComposerChipState['effortSource'], routeChoice?: RouteModelChoice | null, capabilities?: ModelCapabilities, inventoryObserved = false, inherited?: InheritedEffort): ComposerChipState {
-  const accessElevated = routeChoice?.execution_mode === 'native_agent';
-  const accessObserved = routeChoice != null;
+export function composerChipState(effort: string | null, effortOverride: string, effortSource: ComposerChipState['effortSource'], routeChoice?: RouteModelChoice | null, capabilities?: ModelCapabilities, inventoryObserved = false, inherited?: InheritedEffort, accessTier?: ResolvedPermissionTier | null): ComposerChipState {
+  const access = accessTier ?? null;
   const fallback: InheritedEffort = inherited ?? { value: effortSource === 'chat' ? '' : (effort ?? ''), source: effortSource === 'agent' ? 'agent' : 'admin' };
   const thinking = resolveThinkingChip(routeChoice?.route_type_id, capabilities, inventoryObserved, effortOverride, fallback);
   if (thinking) {
     const source = thinking.source === 'chat_override' ? 'chat' : thinking.source === 'agent_default' ? 'agent'
       : thinking.source === 'admin_default' ? 'admin' : 'model';
     return { effortLevel: thinking.selected, effortOverride: thinking.selected, thinking, effort: null, effortOptions: thinking.options,
-      effortSource: source, accessObserved, accessElevated };
+      effortSource: source, accessTier: access };
   }
   const advertised = advertisedEffort(capabilities);
   const modelId = routeChoice?.vendor_model_id ?? '';
@@ -58,7 +57,7 @@ export function composerChipState(effort: string | null, effortOverride: string,
       unsentSettingNote(effortOverride, fallback, '', [])].filter(Boolean).join(' ');
     return { effortLevel: NO_EFFORT_VALUE, effortOverride: NO_EFFORT_VALUE, thinking: null, effortSource: 'model',
       effort: { advertised, selected: '', source: 'none', basis: basisName },
-      effortOptions: [{ value: NO_EFFORT_VALUE, label: 'No effort control', disabledReason: reason }], accessObserved, accessElevated };
+      effortOptions: [{ value: NO_EFFORT_VALUE, label: 'No effort control', disabledReason: reason }], accessTier: access };
   }
   const resolved = resolveConcreteEffort(advertised, effortOverride, fallback.value, fallback.source);
   const note = [levelsBasisNote(modelId, basis, advertised.levels),
@@ -66,5 +65,5 @@ export function composerChipState(effort: string | null, effortOverride: string,
   return { effortLevel: resolved.value, effortOverride: resolved.value, thinking: null,
     effort: { advertised, selected: resolved.value, source: resolved.source, basis: basisName },
     effortOptions: effortChoices(capabilities).map((choice) => note ? { ...choice, note } : choice),
-    effortSource: resolved.source === 'none' ? 'model' : resolved.source, accessObserved, accessElevated };
+    effortSource: resolved.source === 'none' ? 'model' : resolved.source, accessTier: access };
 }

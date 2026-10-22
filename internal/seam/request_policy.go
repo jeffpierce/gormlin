@@ -167,6 +167,8 @@ type ConfigView struct {
 	StandingAgents        []StandingAgentDefinition `json:"standing_agents"`
 	StandingAgentRefusals []StandingAgentRefusal    `json:"standing_agent_refusals,omitempty"`
 	General               GeneralSettings           `json:"general"`
+	// ComposerPermissionTier is the gormlin.config.read.v1 projection resolved for its conversation_id.
+	ComposerPermissionTier *ResolvedPermissionTier `json:"composer_permission_tier,omitempty"`
 }
 
 type ConfigPatch struct {

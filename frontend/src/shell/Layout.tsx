@@ -129,11 +129,11 @@ export function Layout() {
     && option.routeModel.route_instance_id === effectiveRouteChoice.route_instance_id
     && option.routeModel.vendor_model_id === effectiveRouteChoice.vendor_model_id
     && option.routeModel.execution_mode === effectiveRouteChoice.execution_mode);
-  const { effortLevel, effortOverride, effortSource, effortOptions, thinking, effort, accessObserved, accessElevated } = composerChipState(
+  const { effortLevel, effortOverride, effortSource, effortOptions, thinking, effort, accessTier } = composerChipState(
     host.active?.modelChoiceEffort ?? null, host.active?.modelChoiceEffortOverride ?? '',
     host.active?.modelChoiceEffortSource ?? 'admin', effectiveRouteChoice, selectedModel?.capabilities,
     selectedModel !== undefined && !selectedModel.key.startsWith('saved:') && !selectedModel.routeModel?.explicit_unverified,
-    { value: host.active?.modelChoiceInheritedEffort ?? '', source: host.active?.modelChoiceInheritedSource ?? 'admin' });
+    { value: host.active?.modelChoiceInheritedEffort ?? '', source: host.active?.modelChoiceInheritedSource ?? 'admin' }, host.permissionTier);
   useComposerEffortEvent(host.client, modelPicker.debug, modelChip, thinking, effort);
   const imageInput = effectiveRouteChoice
     ? { support: imageInputSupport(selectedModel?.capabilities), model: effectiveRouteChoice.vendor_model_id } : undefined;
@@ -143,7 +143,7 @@ export function Layout() {
     compact, host, runConversationAction, repository, workflowError, pasteError, setPasteError, announce,
     modelPicker, usage, effortMutation, controlPanels, childNavigation,
     transcriptContentRevision, renderToolCall, openTranscriptLink, effectiveRouteChoice,
-    modelChip, effortLevel, effortOverride, effortSource, effortOptions, accessObserved, accessElevated, openStage, openConversation,
+    modelChip, effortLevel, effortOverride, effortSource, effortOptions, accessTier, openStage, openConversation,
     imageInput,
   }} />;
   if (controlPanels.onboardingActive) return <div className="layout layout--onboarding" data-shell-mode="onboarding" data-density="aaa"><Announcer key="announcer" /><Titlebar key="titlebar" firstRun />{controlPanels.onboarding}</div>;

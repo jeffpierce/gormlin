@@ -3,11 +3,11 @@ import type {
   ConfigAccount, ConfigApplyReceipt, ConfigView, ContextCompactionSettings, ExecRuntimeSnapshot, MCPServerView, PalaceAccessLevel, PalaceProfile, PalaceProfileRoles, PalaceToolFaceConfig, RequestLimitRule, RequestLimitScope, RequestPolicyClient, RequestPolicySummary, RequestTargetsView, StandingAgentDefinition, StandingAgentRefusal, StandingAgentSource, TimeLimitRule, TimePolicySummary,
 } from './requestPolicyWire';
 import { moneyPolicySummaryRequest, parseMoneyLimitRule } from './moneyPolicyWire';
+import { parseComposerPermissionTier } from './permissionTierProjection';
 import type { PalaceInstructionRef } from './palaceWire';
 
 type Request = (kind: string, schema: string, payload: Record<string, unknown>, replies: readonly string[], deadlineMs?: number) => Promise<unknown>;
 type JsonObject = Record<string, unknown>;
-
 const object = (value: unknown, label: string): JsonObject => {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error(`Malformed ${label} reply.`);
   return value as JsonObject;
@@ -214,7 +214,7 @@ const parseConfig = (value: unknown): ConfigView => {
         databases: Object.fromEntries(Object.entries(databases).map(([name, value]) => [name, level(value, `${label}.access.databases.${name}`)])) } };
   });
   return {
-    composer: { send_hold_ms: holdMS },
+    composer: { send_hold_ms: holdMS }, composer_permission_tier: parseComposerPermissionTier(row.composer_permission_tier),
     exec_runtimes,
     ...(row.exec_runtime_state === undefined || row.exec_runtime_state === null ? {} : { exec_runtime_state: execRuntimeSnapshot(row.exec_runtime_state) }),
     revision: integer(row.revision, 'config.revision'), rules: row.rules.map((item, index) => rule(item, `config.rules[${index}]`)),
@@ -268,8 +268,8 @@ const parseTimeSummary = (value: unknown): TimePolicySummary => {
 };
 export function requestPolicyRequests(request: Request): RequestPolicyClient {
   return {
-    async readConfig() {
-      return parseConfig(await request('query', Schema.ConfigRead, {}, [Schema.ConfigRead], 30_000));
+    async readConfig(conversationId) {
+      return parseConfig(await request('query', Schema.ConfigRead, { ...(conversationId ? { conversation_id: conversationId } : {}) }, [Schema.ConfigRead], 30_000));
     },
     async readRequestTargets() {
       return parseTargets(await request('query', Schema.RequestTargetsRead, {}, [Schema.RequestTargetsRead], 30_000));

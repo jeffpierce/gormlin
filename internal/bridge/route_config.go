@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"log/slog"
@@ -54,7 +55,23 @@ func (r *Router) routeConfig(env Envelope, deps Deps, log *slog.Logger) {
 func configRequest(ctx context.Context, env Envelope, deps Deps) (any, error) {
 	switch env.SchemaVersion {
 	case SchemaConfigRead:
-		return deps.Config.ReadConfig(ctx)
+		// The query is optional: Admin and older callers send no payload.
+		var query seam.ConfigReadQuery
+		if len(bytes.TrimSpace(env.Payload)) > 0 {
+			if err := json.Unmarshal(env.Payload, &query); err != nil {
+				return nil, err
+			}
+		}
+		view, err := deps.Config.ReadConfig(ctx)
+		if err != nil {
+			return nil, err
+		}
+		// Keep this input tuple identical to the tier frozen in message.Authority.send.
+		conversationTier := view.General.ConversationPermissionTiers[string(query.ConversationID)]
+		resolved := seam.ResolvePermissionTier(conversationTier, "", view.General.DefaultPermissionTier,
+			seam.ConfigRevisionInt(int64(view.Revision)))
+		view.ComposerPermissionTier = &resolved
+		return view, nil
 	case SchemaConfigApply:
 		var command seam.ConfigApplyCommand
 		if err := json.Unmarshal(env.Payload, &command); err != nil {

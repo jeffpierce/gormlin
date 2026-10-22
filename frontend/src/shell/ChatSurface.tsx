@@ -62,8 +62,7 @@ export interface ChatSurfaceProps {
   effortOverride: ComposerChipState['effortOverride'];
   effortSource: ComposerChipState['effortSource'];
   effortOptions: ComposerChipState['effortOptions'];
-  accessObserved: boolean;
-  accessElevated: boolean;
+  accessTier: ComposerChipState['accessTier'];
   openStage: (tab: StageTab) => void;
   openConversation: (id: string) => Promise<void>;
   imageInput?: ComposerImageInput;
@@ -73,7 +72,7 @@ export function ChatSurface({
   compact, host, runConversationAction, repository, workflowError, pasteError, setPasteError, announce,
   modelPicker, usage, effortMutation, controlPanels, childNavigation,
   transcriptContentRevision, renderToolCall, openTranscriptLink, effectiveRouteChoice,
-  modelChip, effortLevel, effortOverride, effortSource, effortOptions, accessObserved, accessElevated, openStage, openConversation,
+  modelChip, effortLevel, effortOverride, effortSource, effortOptions, accessTier, openStage, openConversation,
   imageInput,
 }: ChatSurfaceProps) {
   const conversationId = host.activeId ?? undefined;
@@ -146,7 +145,7 @@ export function ChatSurface({
         placeholder={`Message ${host.active?.coordinate.standing_agent_id.split(':')[1] || 'prime'}…`}
         effortLevel={effortLevel} effortOverride={effortOverride} effortSource={effortSource} effortOptions={effortOptions}
         onEffortChange={host.ready ? effortMutation.apply : undefined} effortBusy={effortMutation.busy} effortError={effortMutation.error}
-        accessObserved={accessObserved} accessElevated={accessElevated}
+        accessTier={accessTier}
         noHost={host.hostState === 'no-host'}
         selectedRouteModel={effectiveRouteChoice} preferredSelection={host.modelChoiceSource === 'agent_preference'} preferenceReason={modelPicker.preferenceReason} modelSelectionReady={modelPicker.selectedReady}
         onModelChange={modelPicker.choose} modelOptions={modelPicker.options} manualRoutes={modelPicker.manualRoutes} onManualModelChoice={modelPicker.chooseManual} modelPickerBusy={modelPicker.busy} modelPickerLoading={modelPicker.loading} onOpenProviderAdmin={() => openStage('admin')}

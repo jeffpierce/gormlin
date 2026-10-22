@@ -11,7 +11,7 @@ export function useConversationMessaging(client: HostClient, journal: Conversati
   onTerminal?: (envelope: Record<string, unknown>) => void,
   onAcceptedInput?: (envelope: Accepted) => void) {
   const operations = useConversationOperations(client, journal, activeID, ready, announce, onTerminal, onAcceptedInput);
-  const sendHoldMS = useComposerSendHold(client, ready);
-  const inbox = useConversationInbox(client, journal, activeID, announce, sendHoldMS);
-  return { operations, inbox };
+  const composerSettings = useComposerSendHold(client, ready, activeID.current);
+  const inbox = useConversationInbox(client, journal, activeID, announce, composerSettings.sendHoldMS);
+  return { operations, inbox, permissionTier: composerSettings.permissionTier };
 }

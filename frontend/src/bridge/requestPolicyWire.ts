@@ -1,5 +1,6 @@
 export type ExecutionMode = 'ordinary' | 'native_agent' | string;
 import type { PalaceInstructionRef } from './palaceWire';
+import type { ResolvedPermissionTier } from './permissionTierProjection';
 
 export interface RequestLimitScope {
   readonly account_id: string;
@@ -166,6 +167,7 @@ export interface GeneralPatch {
 
 export interface ConfigView {
 	readonly composer?: { readonly send_hold_ms: number };
+	readonly composer_permission_tier?: ResolvedPermissionTier;
   readonly exec_runtimes: Readonly<Record<string, string>>;
   readonly exec_runtime_state?: ExecRuntimeSnapshot;
   readonly revision: number;
@@ -287,7 +289,7 @@ export interface MoneyPolicySummary {
 }
 
 export interface RequestPolicyClient {
-  readonly readConfig: () => Promise<ConfigView>;
+  readonly readConfig: (conversationId?: string) => Promise<ConfigView>;
   readonly readRequestTargets: () => Promise<RequestTargetsView>;
   readonly applyConfig: (payload: { readonly command_id?: string; readonly expected_revision: number; readonly patch: { readonly composer?: { readonly send_hold_ms: number }; readonly request_limit?: RequestLimitRule; readonly time_limit?: TimeLimitRule; readonly money_limit?: MoneyLimitRule; readonly standing_agent?: StandingAgentEdit; readonly general?: GeneralPatch; readonly account_shortname?: AccountShortnamePatch; readonly account_full_input_window?: AccountFullInputWindowPatch; readonly account_image_generation?: AccountImageGenerationPatch; readonly debug_modules?: readonly string[]; readonly skills_directories?: readonly string[]; readonly palace_tool_faces?: readonly PalaceToolFaceConfig[]; readonly palace_profiles?: readonly PalaceProfile[]; readonly mcp_servers?: readonly MCPServerPatch[]; readonly review_co_author_lines?: readonly string[]; readonly exec_runtimes?: Readonly<Record<string, string>> } }) => Promise<ConfigApplyReceipt>;
   readonly policySummary: (payload: { readonly scope: RequestLimitScope; readonly window_start: string; readonly window_end: string }) => Promise<RequestPolicySummary>;
