@@ -2,11 +2,8 @@
 package computeruse
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 
 	desktop "github.com/jeffpierce/gormlin/internal/computeruse"
 	"github.com/jeffpierce/gormlin/internal/objects"
@@ -21,51 +18,25 @@ func Register(registry *tools.Registry, authority *desktop.Service, imageObjects
 		if len(call.Arguments) > 1<<20 {
 			return tools.ToolResult{}, errors.New("computer_use arguments exceed 1MiB")
 		}
-		var req desktop.Request
-		dec := json.NewDecoder(bytes.NewReader(call.Arguments))
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&req); err != nil {
+		request, err := decodeRequest(call.Arguments)
+		if err != nil {
 			return tools.ToolResult{}, errors.New("invalid computer_use arguments")
 		}
-		if dec.Decode(new(any)) != io.EOF || req.ExpectedBounds != nil || req.Executable != "" || req.ReleaseAction != "" {
-			return tools.ToolResult{}, errors.New("invalid computer_use arguments")
-		}
-		exec := tools.ExecutionContextFrom(ctx)
-		owner := desktop.Owner{OperationID: string(exec.OperationID), AgentID: string(exec.StandingAgentID), TraceID: call.ID, ConfigRevision: exec.ConfigRevision.String()}
-		if exec.LatestHumanInput != nil {
-			owner.HumanInput = func() string { return string(exec.LatestHumanInput()) }
+		execution := tools.ExecutionContextFrom(ctx)
+		owner := desktop.Owner{OperationID: string(execution.OperationID), AgentID: string(execution.StandingAgentID), TraceID: call.ID, ConfigRevision: execution.ConfigRevision.String()}
+		if execution.LatestHumanInput != nil {
+			owner.HumanInput = func() string { return string(execution.LatestHumanInput()) }
 			owner.HumanInputID = owner.HumanInput()
 		}
-		if exec.AcceptedOrigin != nil {
-			owner.ConversationID = string(exec.AcceptedOrigin.ConversationID)
+		if execution.AcceptedOrigin != nil {
+			owner.ConversationID = string(execution.AcceptedOrigin.ConversationID)
 		}
-		var response desktop.Response
-		var err error
-		if req.Action == "status" {
-			response.OK = true
-		} else {
-			response, err = authority.Execute(ctx, owner, exec.OperationDone, req)
+		if request.Action == "batch" {
+			return runBatch(ctx, authority, owner, execution.OperationDone, call.ID, request, imageObjects)
 		}
-		if err != nil {
-			return tools.ToolResult{}, err
+		if err := validateSingleRequest(request); err != nil {
+			return tools.ToolResult{}, errors.New("invalid computer_use arguments")
 		}
-		png := response.Screenshot
-		response.Screenshot = nil
-		result, err := tools.JSONResult(struct {
-			Response desktop.Response `json:"result"`
-			State    desktop.State    `json:"state"`
-		}{response, authority.Status()})
-		if err != nil {
-			return result, err
-		}
-		result.IsError = !response.OK
-		if len(png) > 0 {
-			image, storeErr := screenshotBlock(ctx, imageObjects, call.ID, png)
-			if storeErr != nil {
-				return tools.ToolResult{}, storeErr
-			}
-			result.Blocks = append(result.Blocks, image)
-		}
-		return result, nil
+		return runSingle(ctx, authority, owner, execution.OperationDone, call.ID, request, imageObjects)
 	})
 }
