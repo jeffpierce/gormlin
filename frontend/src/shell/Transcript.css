@@ -60,100 +60,15 @@
   overflow-wrap: anywhere;
 }
 
-/* README.md:150 - "`thinking` rows are italic and use the idle glyph." The
- * design (C2 MissionControl tool list) draws thinking as one more tool row:
- * same 30px height, padding, 15px glyph column and gap; mono name; one-line
- * ellipsised detail; chevron at the end. Open, the text sits BELOW the row at
- * the tool-detail inset (ToolCallRow.css .toolCallRow__detail), never beside
- * the label. */
-.gormlinTranscript__thinking {
-  display: block;
-  margin: 0;
-  min-width: 0;
-}
-
-.gormlinTranscript__thinkingSummary {
-  align-items: center;
-  border-radius: var(--radius-row);
-  color: var(--color-text-primary);
-  cursor: pointer;
-  display: flex;
-  gap: var(--space-sm);
-  height: 30px;
-  list-style: none;
-  min-width: 0;
-  padding: 0 var(--space-sm);
-}
-
-.gormlinTranscript__thinkingSummary:hover {
-  background: var(--color-surface-selected);
-}
-
-.gormlinTranscript__thinkingSummary > span[aria-hidden='true']:first-child {
-  display: inline-flex;
-  flex: 0 0 15px;
-  width: 15px;
-}
-
-.gormlinTranscript__thinkingLabel {
-  flex: 0 0 auto;
-  font-family: var(--font-mono);
-  font-size: 0.78125rem;
-  font-style: italic;
-  font-weight: 400;
-  line-height: 1.25;
-}
-
-/* Single-line preview: CSS ellipsis over the full text, never string slicing. */
-.gormlinTranscript__thinkingPreview {
-  color: var(--color-text-secondary);
-  flex: 1 1 auto;
-  font-size: 0.8125rem;
-  font-style: italic;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.gormlinTranscript__thinking[open] > .gormlinTranscript__thinkingSummary > .gormlinTranscript__thinkingPreview {
-  visibility: hidden;
-}
-
-.gormlinTranscript__thinkingSummary::-webkit-details-marker {
-  display: none;
-}
-
-.gormlinTranscript__thinkingSummary:focus-visible {
-  outline: var(--focus-outline-width) solid var(--color-border-focus);
-  outline-offset: var(--focus-outline-offset);
-}
-
-/* Chevron at the row's end, like the tool rows: right when closed, down when open. */
-.gormlinTranscript__thinkingSummary::after {
-  border-bottom: 1.5px solid currentColor;
-  border-right: 1.5px solid currentColor;
-  content: '';
-  flex: none;
-  height: 5px;
-  margin-inline: auto var(--space-xs);
-  opacity: 0.6;
-  transform: rotate(-45deg);
-  width: 5px;
-}
-
-.gormlinTranscript__thinking[open] > .gormlinTranscript__thinkingSummary::after {
-  transform: rotate(45deg);
-}
-
-.gormlinTranscript__thinking > .gormlinTranscript__thinkingText {
-  color: var(--color-text-secondary);
-  display: block;
+/* README.md:150 - "`thinking` rows are italic and use the idle glyph." Thinking
+ * is drawn by TranscriptRow like every tool call; these are its only flags. */
+.toolCallRowGroup[data-row-kind='thinking'] .toolCallRow__name { font-style: italic; font-weight: 400; }
+.toolCallRowGroup[data-row-kind='thinking'] .toolCallRow__summary { font-style: italic; }
+.toolCallRowGroup[data-row-kind='thinking'] .toolCallRow__detail {
+  font-family: var(--font-sans);
   font-size: calc(0.875rem * var(--chat-text-scale, 1));
   font-style: italic;
   line-height: 1.55;
-  overflow-wrap: anywhere;
-  padding: var(--space-xs) var(--space-lg) var(--space-sm) calc(var(--space-lg) + 23px);
   white-space: pre-wrap;
 }
 

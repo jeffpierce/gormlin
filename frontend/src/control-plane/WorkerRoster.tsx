@@ -110,7 +110,7 @@ export function WorkerRoster({ client, enabled, onOpenConversation, parentConver
   };
   return <>
     <details ref={detailsRef} data-browser-overlay="worker-roster" className="workerRoster" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary ref={summaryRef} className="workerRoster__summary" aria-label={rosterLabel} aria-controls="spawned-workers-panel">{title}<span>{countLabel}</span></summary>
+      <summary ref={summaryRef} className="workerRoster__summary" aria-label={rosterLabel} aria-controls="spawned-workers-panel">{title}<span>{countLabel}</span><svg className="workerRoster__chevron" data-gormlin-icon="chevron" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="m3 4.5 3 3 3-3" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" /></svg></summary>
     </details>
     {open && createPortal(<section ref={contentRef} id="spawned-workers-panel" data-browser-overlay="worker-roster-panel" data-browser-overlay-rect="worker-roster" className="workerRoster__content" aria-labelledby="spawned-workers-heading">
       <div className="workerRoster__heading"><h2 id="spawned-workers-heading">{title}</h2><button type="button" onClick={() => void model.refresh()}>Refresh</button></div>

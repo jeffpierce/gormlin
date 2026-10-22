@@ -1,12 +1,12 @@
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import type { PresentationState } from '../state-vocab';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import '../primitives/target-size/target-size.css';
 import '../primitives/system-modes/system-modes.css';
-import { useFocusRing } from '../primitives/focus';
 import { stateFor } from '../state-vocab';
 import type { ToolResultArtifactRef, ToolResultBlock } from './transcriptModel';
 import { ToolResultAudit, ToolResultContent } from './ToolResultContent';
+import { TranscriptRow } from './TranscriptRow';
 import './ToolCallRow.css';
 import './ToolCallRowCompact.css';
 
@@ -46,8 +46,6 @@ export function ToolCallRow({
   status, name, summary, detail, stateWord, durationMs, expanded, onToggle, toolCallId,
   blocks, resultMetadata, originalResult, structuredContent,
 }: ToolCallRowProps) {
-  const focusRing = useFocusRing({ className: 'toolCallRow__toggle target-size' });
-  const detailId = `tool-call-detail-${useId().replace(/:/g, '')}`;
   const [auditOpen, setAuditOpen] = useState(false);
   const duration = formatDuration(durationMs);
   const metadataPreview = hostMetadataPreview(resultMetadata);
@@ -56,27 +54,20 @@ export function ToolCallRow({
   // summary already says it, plus any visible state word that adds something new.
   const spokenStatus = summary.toLowerCase().includes(status.word.toLowerCase()) ? '' : ` · ${status.word}`;
   const labelledStateWord = visibleStateWord !== undefined && visibleStateWord.toLowerCase() !== status.word.toLowerCase() ? visibleStateWord : undefined;
-  return <div className="toolCallRowGroup" data-state={status.kind}>
-    <button {...focusRing} type="button" aria-expanded={expanded} aria-controls={detailId}
-      aria-label={`${name}: ${summary}${spokenStatus}${labelledStateWord === undefined ? '' : `, ${labelledStateWord}`}`} onClick={onToggle}>
-      <span className="toolCallRow__status" aria-hidden="true"><StatusIndicator state={status} showWord={false} /></span>
-      <span className="toolCallRow__name">{name}</span><span className="toolCallRow__summary">{summary}</span>
-      {visibleStateWord !== undefined && <span className="toolCallRow__stateWord" style={{ color: status.textColorToken }}>{visibleStateWord}</span>}
-      {duration !== '' && <span className="toolCallRow__duration">{duration}</span>}
-      <svg className="toolCallRow__chevron" data-gormlin-icon="chevron" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="m3 4.5 3 3 3-3" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" /></svg>
-    </button>
-    {expanded && <div className="toolCallRow__detail" id={detailId}>
-      <ToolResultContent blocks={blocks ?? []} />
-      <details className="toolCallRow__resultDetails" onToggle={(event) => setAuditOpen(event.currentTarget.open)}><summary className="toolCallRow__resultDetailsSummary">Technical details</summary>
-        <div className="toolCallRow__resultDetailsBody">
-          {toolCallId !== undefined && <div className="toolCallRow__identity">Tool item <code>{toolCallId}</code></div>}
-          <pre className="toolCallRow__sourceText">{detail}</pre>
-          {metadataPreview !== undefined && <><div className="toolCallRow__auditLabel">Host result facts</div><pre className="toolCallRow__metadata">{JSON.stringify(metadataPreview, null, 2)}</pre></>}
-          <ToolResultAudit blocks={blocks ?? []} originalResult={originalResult} structuredContent={structuredContent} auditOpen={auditOpen} />
-        </div>
-      </details>
-    </div>}
-  </div>;
+  const ariaLabel = `${name}: ${summary}${spokenStatus}${labelledStateWord === undefined ? '' : `, ${labelledStateWord}`}`;
+  return <TranscriptRow kind="tool" stateKind={status.kind} glyph={<StatusIndicator state={status} showWord={false} />}
+    name={name} summary={summary} ariaLabel={ariaLabel} stateWord={visibleStateWord} stateColor={status.textColorToken}
+    duration={duration} expanded={expanded} onToggle={onToggle}>
+    <ToolResultContent blocks={blocks ?? []} />
+    <details className="toolCallRow__resultDetails" onToggle={(event) => setAuditOpen(event.currentTarget.open)}><summary className="toolCallRow__resultDetailsSummary">Technical details</summary>
+      <div className="toolCallRow__resultDetailsBody">
+        {toolCallId !== undefined && <div className="toolCallRow__identity">Tool item <code>{toolCallId}</code></div>}
+        <pre className="toolCallRow__sourceText">{detail}</pre>
+        {metadataPreview !== undefined && <><div className="toolCallRow__auditLabel">Host result facts</div><pre className="toolCallRow__metadata">{JSON.stringify(metadataPreview, null, 2)}</pre></>}
+        <ToolResultAudit blocks={blocks ?? []} originalResult={originalResult} structuredContent={structuredContent} auditOpen={auditOpen} />
+      </div>
+    </details>
+  </TranscriptRow>;
 }
 
 export default ToolCallRow;

@@ -87,7 +87,7 @@
   font-family: var(--font-mono);
   font-size: 0.78125rem;
   line-height: 1.45;
-  padding: var(--space-xs) var(--space-lg) var(--space-sm) calc(var(--space-lg) + 23px);
+  padding: var(--space-xs) var(--space-lg) var(--space-sm) calc(var(--space-sm) * 2 + 15px); /* = name column, like thinking */
   overflow-wrap: anywhere;
 }
 

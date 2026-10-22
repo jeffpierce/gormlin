@@ -1,4 +1,6 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
+import { TranscriptRow } from './TranscriptRow';
 import { stateFor } from '../state-vocab';
 
 const INPUT_SCHEMA = 'gormlin.work.child-result-input.v1';
@@ -101,26 +103,50 @@ function observedDetail(observation: ChildResultObservation): ReactNode {
   return <span>No child response was recorded.</span>;
 }
 
+function observedSummary(observation: ChildResultObservation): string {
+  if (observation.response !== undefined) {
+    const text = responseText(observation.response);
+    return text === null ? 'No child response was recorded.' : text.replace(/\s+/g, ' ').trim();
+  }
+  if (observation.error !== undefined) return 'Child reported an error.';
+  if (observation.hold !== undefined) return 'Child execution is being held.';
+  return 'No child response was recorded.';
+}
+
 /** Recognized schema view only; parsing text does not confer host authority. */
 export function renderChildResultInput(text: string, onOpen?: (request: ChildResultOpenRequest) => void, parentConversationId?: string, parentMessageId?: string): ReactNode | null {
   const value = parseInput(text);
   if (value === null) return null;
-  const { observation } = value;
-  return (
-    <section className="gormlinTranscript__text" aria-label={`Worker result, ${statusFor(observation.outcome).word}`}>
-      <div>{observedDetail(observation)}</div>
-      {onOpen && parentConversationId && parentMessageId ? <button type="button" onClick={() => onOpen({ resultId: observation.result_id, parentConversationId, parentMessageId })}>Open child conversation</button> : null}
-      <details>
-        <summary>Details</summary>
-        <dl>
-          <dt>Outcome</dt><dd>{observation.outcome}</dd>
-          <dt>Child work</dt><dd>{observation.child_work_origin_id}</dd>
-          <dt>Result</dt><dd>{observation.result_id}</dd>
-          <dt>Receipt</dt><dd>{observation.receipt_id}</dd>
-          <dt>Source operation</dt><dd>{String(observation.source.operation_id)}</dd>
-          <dt>Source receipt</dt><dd>{String(observation.source.receipt_id)}</dd>
-        </dl>
-      </details>
-    </section>
-  );
+  return <WorkerResultRow observation={value.observation} onOpen={onOpen} parentConversationId={parentConversationId} parentMessageId={parentMessageId} />;
+}
+
+/* Drawn by THE transcript row (TranscriptRow.tsx), like tool calls and
+ * thinking: one row, chevron in the same place, details in the same panel.
+ * A child's actual reply starts expanded so it is never hidden by default. */
+function WorkerResultRow({ observation, onOpen, parentConversationId, parentMessageId }: {
+  readonly observation: ChildResultObservation;
+  readonly onOpen?: (request: ChildResultOpenRequest) => void;
+  readonly parentConversationId?: string;
+  readonly parentMessageId?: string;
+}) {
+  const status = statusFor(observation.outcome);
+  const hasReply = observation.response !== undefined && responseText(observation.response) !== null;
+  const [expanded, setExpanded] = useState(hasReply);
+  const summary = observedSummary(observation);
+  return <TranscriptRow kind="worker" stateKind={status.kind} glyph={<StatusIndicator state={status} showWord={false} />}
+    name="worker result" summary={expanded ? '' : summary} stateWord={status.word} stateColor={status.textColorToken}
+    ariaLabel={`Worker result, ${status.word}${expanded ? '' : `: ${summary}`}`} expanded={expanded} onToggle={() => setExpanded((open) => !open)}>
+    <div className="gormlinTranscript__workerReply">{observedDetail(observation)}</div>
+    {onOpen && parentConversationId && parentMessageId ? <button type="button" className="toolCallRow__action" onClick={() => onOpen({ resultId: observation.result_id, parentConversationId, parentMessageId })}>Open child conversation</button> : null}
+    <details className="toolCallRow__resultDetails"><summary className="toolCallRow__resultDetailsSummary">Technical details</summary>
+      <dl className="toolCallRow__resultDetailsBody">
+        <dt>Outcome</dt><dd>{observation.outcome}</dd>
+        <dt>Child work</dt><dd>{observation.child_work_origin_id}</dd>
+        <dt>Result</dt><dd>{observation.result_id}</dd>
+        <dt>Receipt</dt><dd>{observation.receipt_id}</dd>
+        <dt>Source operation</dt><dd>{String(observation.source.operation_id)}</dd>
+        <dt>Source receipt</dt><dd>{String(observation.source.receipt_id)}</dd>
+      </dl>
+    </details>
+  </TranscriptRow>;
 }

@@ -1,3 +1,5 @@
+import { useState, type ReactNode } from 'react';
+import { TranscriptRow } from './TranscriptRow';
 import { stateFor } from '../state-vocab';
 
 /*
@@ -29,23 +31,30 @@ export interface ThinkingDisclosureProps {
 }
 
 /*
- * One thinking segment as a native <details>. The full text always stays in
- * the DOM; collapsing only hides it visually. While collapsed, the summary
- * shows a CSS-ellipsised copy of the same text (hidden from assistive tech so
- * the collapsed summary reads as "Thinking"; CSS hides it while open).
- *
- * Keying the root on the default remounts every row when the default changes,
- * so each row's open state is re-derived from the new value.
+ * One thinking segment, drawn by THE transcript row (TranscriptRow.tsx) like
+ * every tool call: same glyph column, chevron in the same place, same detail
+ * panel. defaultOpen comes from Admin > General "Show thinking by default";
+ * a change of that default resets every row to it.
  */
 export function ThinkingDisclosure({ text, defaultOpen }: ThinkingDisclosureProps) {
-  return (
-    <details key={defaultOpen ? 'open' : 'closed'} className="gormlinTranscript__thinking" open={defaultOpen}>
-      <summary className="gormlinTranscript__thinkingSummary">
-        <ThinkingGlyph />
-        <span className="gormlinTranscript__thinkingLabel">thinking</span>
-        <span className="gormlinTranscript__thinkingPreview" aria-hidden="true">{text}</span>
-      </summary>
-      <span className="gormlinTranscript__thinkingText">{text}</span>
-    </details>
-  );
+  return <ThinkingRow key={defaultOpen ? 'open' : 'closed'} text={text} defaultOpen={defaultOpen} />;
+}
+
+function ThinkingRow({ text, defaultOpen }: ThinkingDisclosureProps) {
+  const [expanded, setExpanded] = useState(defaultOpen);
+  // Model thinking often ends in blank lines (dead space under every block)
+  // and its **headings** arrived as raw asterisks.
+  const body = text.trim();
+  const preview = body.replace(/\*\*/g, '').replace(/\s+/g, ' ');
+  return <TranscriptRow kind="thinking" glyph={<ThinkingGlyph />} name="thinking" summary={expanded ? '' : preview}
+    ariaLabel={`Thinking${expanded ? '' : `: ${preview}`}`} expanded={expanded} onToggle={() => setExpanded((open) => !open)}>
+    <div className="gormlinTranscript__thinkingText">{withBold(body)}</div>
+  </TranscriptRow>;
+}
+
+/* Only **bold** is interpreted (React text nodes, never HTML); everything else
+ * stays literal so thinking text is shown exactly as the model wrote it. */
+function withBold(text: string): ReactNode[] {
+  return text.split(/(\*\*[^*\r\n]+\*\*)/g).map((part, index) =>
+    /^\*\*[^*\r\n]+\*\*$/.test(part) ? <strong key={index}>{part.slice(2, -2)}</strong> : part);
 }
