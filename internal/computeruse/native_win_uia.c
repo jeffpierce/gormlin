@@ -84,18 +84,55 @@ static void cu_element(IUIAutomationElement *e,const char *parent,CUElement *o){
 }typedef struct{IUIAutomationElement *e;char parent[CU_ID];} CUNode;
 
 static int cu_create(IUIAutomation **out,char *cause,size_t cap){HRESULT hr=CoCreateInstance(&cu_clsid,NULL,CLSCTX_INPROC_SERVER,&IID_IUIAutomation,(void**)out);if(FAILED(hr)){cu_err(cause,cap,"uia_unavailable");return 0;}return 1;}
-static int cu_create_inspect_cache(IUIAutomation *a,IUIAutomationCacheRequest **out){
+/* subtree=1 prefetches the whole control-view subtree in ONE cross-process
+ * call; the walk then reads cached children locally. Walking with a
+ * TreeWalker costs two cross-process calls per node, which took 11.7-15 s on
+ * a CEF window (gormlin:827). */
+static int cu_create_inspect_cache(IUIAutomation *a,IUIAutomationCacheRequest **out,int subtree){
     if(FAILED(IUIAutomation_CreateCacheRequest(a,out))||!*out)return 0;
     PROPERTYID properties[]={UIA_RuntimeIdPropertyId,UIA_NamePropertyId,UIA_ControlTypePropertyId,UIA_AutomationIdPropertyId,UIA_ClassNamePropertyId,UIA_IsEnabledPropertyId,UIA_HasKeyboardFocusPropertyId,UIA_IsOffscreenPropertyId,UIA_IsPasswordPropertyId,UIA_BoundingRectanglePropertyId,UIA_IsInvokePatternAvailablePropertyId,UIA_IsValuePatternAvailablePropertyId,UIA_IsTogglePatternAvailablePropertyId,UIA_IsSelectionItemPatternAvailablePropertyId,UIA_IsExpandCollapsePatternAvailablePropertyId,UIA_IsScrollItemPatternAvailablePropertyId,UIA_IsScrollPatternAvailablePropertyId,UIA_IsTextPatternAvailablePropertyId,UIA_ValueValuePropertyId,UIA_ValueIsReadOnlyPropertyId,UIA_ToggleToggleStatePropertyId,UIA_SelectionItemIsSelectedPropertyId,UIA_ExpandCollapseExpandCollapseStatePropertyId};
-    if(FAILED(IUIAutomationCacheRequest_put_TreeScope(*out,TreeScope_Element)))goto failed;
+    if(FAILED(IUIAutomationCacheRequest_put_TreeScope(*out,subtree?TreeScope_Subtree:TreeScope_Element)))goto failed;
+    if(subtree){
+        IUIAutomationCondition *view=NULL;
+        if(FAILED(IUIAutomation_get_ControlViewCondition(a,&view))||!view)goto failed;
+        HRESULT hr=IUIAutomationCacheRequest_put_TreeFilter(*out,view);IUIAutomationCondition_Release(view);
+        if(FAILED(hr))goto failed;
+    }
     for(size_t i=0;i<sizeof(properties)/sizeof(properties[0]);i++)if(FAILED(IUIAutomationCacheRequest_AddProperty(*out,properties[i])))goto failed;
     return 1;
 failed:IUIAutomationCacheRequest_Release(*out);*out=NULL;return 0;
 }
+static int cu_inspect_cached(IUIAutomation *a,HWND h,int max,CUElement *out,int *count,int *truncated){
+    IUIAutomationCacheRequest *cache=NULL;if(!cu_create_inspect_cache(a,&cache,1))return 0;
+    IUIAutomationElement *root=NULL;HRESULT hr=IUIAutomation_ElementFromHandleBuildCache(a,h,cache,&root);
+    IUIAutomationCacheRequest_Release(cache);
+    if(FAILED(hr)||!root)return 0;
+    CUNode stack[601];int sp=0,n=0;stack[sp++]=(CUNode){root,""};*truncated=0;
+    while(sp>0&&n<max){
+        CUNode node=stack[--sp];CUElement *dst=&out[n++];cu_element(node.e,node.parent,dst);
+        if(!dst->id[0]){IUIAutomationElement_Release(node.e);*truncated=1;continue;}
+        IUIAutomationElementArray *kids=NULL;
+        if(SUCCEEDED(IUIAutomationElement_GetCachedChildren(node.e,&kids))&&kids){
+            int len=0;IUIAutomationElementArray_get_Length(kids,&len);
+            for(int i=len-1;i>=0;i--){ /* reverse push: document order on pop */
+                if(sp>=600){*truncated=1;break;}
+                IUIAutomationElement *child=NULL;
+                if(SUCCEEDED(IUIAutomationElementArray_GetElement(kids,i,&child))&&child){CUNode q={0};q.e=child;strncpy(q.parent,dst->id,sizeof(q.parent)-1);stack[sp++]=q;}
+            }
+            IUIAutomationElementArray_Release(kids);
+        }
+        IUIAutomationElement_Release(node.e);
+    }
+    if(sp>0)*truncated=1;
+    while(sp>0){IUIAutomationElement *pending=stack[--sp].e;IUIAutomationElement_Release(pending);}
+    *count=n;return 1;
+}
 int cu_inspect(const char *id,int max,CUElement *out,int *count,int *truncated,char *cause,size_t cap){
     CUWindow w={0};if(!cu_validate_window(id,&w)){cu_err(cause,cap,"window_stale_or_invalid");return 0;}
     IUIAutomation *a=NULL;if(!cu_create(&a,cause,cap))return 0;
-    IUIAutomationCacheRequest *cache=NULL;if(!cu_create_inspect_cache(a,&cache)){IUIAutomation_Release(a);cu_err(cause,cap,"uia_cache_request_failed");return 0;}
+    if(cu_inspect_cached(a,(HWND)(uintptr_t)_strtoui64(id,NULL,10),max,out,count,truncated)){IUIAutomation_Release(a);return 1;}
+    /* Fallback: the per-node walk, if the provider refused a subtree cache. */
+    IUIAutomationCacheRequest *cache=NULL;if(!cu_create_inspect_cache(a,&cache,0)){IUIAutomation_Release(a);cu_err(cause,cap,"uia_cache_request_failed");return 0;}
     IUIAutomationElement *root=NULL;HRESULT hr=IUIAutomation_ElementFromHandleBuildCache(a,(HWND)(uintptr_t)_strtoui64(id,NULL,10),cache,&root);
     if(FAILED(hr)||!root){IUIAutomationCacheRequest_Release(cache);IUIAutomation_Release(a);cu_err(cause,cap,"window_element_unavailable");return 0;}
     IUIAutomationTreeWalker *walker=NULL;hr=IUIAutomation_get_ControlViewWalker(a,&walker);
