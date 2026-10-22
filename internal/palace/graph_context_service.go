@@ -1,0 +1,103 @@
+// W-native; no quarry provenance. Reference only: the quarry has no
+// service-layer equivalent — BuildGraphContext was called directly on a
+// locked *Engine. This file is the seam-facing surface the port manifest's
+// crosslink section names: acquire a View, compute unlocked, copy the
+// result, Release. internal/seam/palace_graph_context.go (the bridge wire
+// types and the palace_graph tool's context/expand actions, ruling 23) and
+// its registration into the tool dispatcher are requested from the
+// tool-face/bridge owner rather than built here — see this leaf's reported
+// requests.
+package palace
+
+import (
+	"context"
+	"log/slog"
+	"time"
+)
+
+// GraphContextService is the crosslink owner's Palace-side surface for graph
+// context, independent of any bridge or tool wiring. It depends only on the
+// seam's ProjectionSource, never on *Store directly, so a caller cannot hold
+// a View or a Generation past this call — ADR-0002's rule that non-Palace
+// modules never read Palace snapshots or in-memory structures.
+type GraphContextService struct {
+	source ProjectionSource
+	log    *slog.Logger
+}
+
+// NewGraphContextService constructs a service over source. A nil logger
+// disables diagnostics rather than panicking.
+func NewGraphContextService(source ProjectionSource, log *slog.Logger) *GraphContextService {
+	return &GraphContextService{source: source, log: log}
+}
+
+// GraphContextResult pairs a built GraphContext with the internal/seam
+// provenance form the seam requires for anything that crosses out of
+// internal/palace — {database, digest, sequence}, never a View or a
+// Generation (ruling 8).
+type GraphContextResult struct {
+	Context           *GraphContext
+	Database          string
+	GenerationDigest  string
+	GenerationSeq     uint64
+	GenerationGraphRv uint64
+}
+
+// Context acquires database's current View, computes a GraphContext over it,
+// releases the View before returning, and reports the seam-safe provenance
+// triple alongside the result. It keys freshness on Digest — the stage reads
+// memory subject, content and the foundational flag — and never bumps access
+// tracking.
+func (svc *GraphContextService) Context(ctx context.Context, database string, seedIDs []int64, depth int, mode string) (GraphContextResult, error) {
+	started := time.Now()
+	view, err := svc.source.AcquireView(ctx, database)
+	if err != nil {
+		svc.diagnostic(database, Generation{}, started, "unavailable", "projection_unavailable", depth, mode)
+		return GraphContextResult{}, err
+	}
+	defer view.Release()
+
+	built, err := BuildGraphContext(ctx, view, seedIDs, depth, mode)
+	if err != nil {
+		svc.diagnostic(database, view.Generation(), started, "cancelled", "context_cancelled", depth, mode)
+		return GraphContextResult{}, err
+	}
+
+	generation := view.Generation()
+	svc.diagnostic(database, generation, started, "success", "graph_context_built", depth, mode,
+		"node_count", len(built.Nodes), "total_edges", built.TotalEdges,
+		"truncated", built.Truncated, "omitted_nodes", built.OmittedNodes)
+
+	return GraphContextResult{
+		Context:           built,
+		Database:          database,
+		GenerationDigest:  generation.Digest,
+		GenerationSeq:     generation.Sequence,
+		GenerationGraphRv: generation.GraphRevision,
+	}, nil
+}
+
+// diagnostic logs under the registered module palace.crosslink, operation
+// graph_context, per this contract's Failure, bounds, diagnostics section.
+// No memory subject, content, keyword, vector or credential material ever
+// appears; memory and node IDs stay out of the label set.
+func (svc *GraphContextService) diagnostic(database string, generation Generation, started time.Time, outcome, cause string, depth int, mode string, extra ...any) {
+	if svc == nil || svc.log == nil {
+		return
+	}
+	args := []any{
+		"module", "palace.crosslink", "operation", "graph_context",
+		"database", database,
+		"generation_sequence", generation.Sequence, "generation_digest", projectionDigestPrefix(generation.Digest),
+		"graph_revision", generation.GraphRevision,
+		"depth", depth, "mode", mode,
+		"duration_ms", time.Since(started).Milliseconds(),
+		"outcome", outcome, "cause", cause,
+	}
+	args = append(args, extra...)
+	if outcome == "success" {
+		svc.log.Info("palace graph context", args...)
+		return
+	}
+	svc.log.Warn("palace graph context", args...)
+}

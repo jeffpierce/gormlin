@@ -1,0 +1,62 @@
+import { useCallback, useState } from 'react';
+import { toolCallStatus } from './layoutTranscriptPresentation';
+import type { TranscriptToolCallSegment } from './Transcript';
+import type { ShellToolCall } from './transcriptModel';
+import { ToolCallRow } from './ToolCallRow';
+import { TranscriptErrorRow } from './TranscriptErrorRow';
+import { stateFor } from '../state-vocab';
+import { browserNavigationPresentation } from './browserNavigationPresentation';
+import { toolResultPresentation } from './toolResultPresentation';
+
+export function useLayoutToolCalls(configHoldCleared = false) {
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const renderToolCall = useCallback(
+    (segment: TranscriptToolCallSegment<ShellToolCall>) => {
+      if (segment.kind !== 'tool-call') return null;
+      const toolCall = segment.toolCall;
+      if (toolCall.kind === 'typed-error') {
+        // A model choice can clear a stale configuration hold without a new
+        // assistant turn. Keep the failed receipt available, but stop showing
+        // it as the current problem as soon as the picker is ready again.
+        const historical = toolCall.historical || (configHoldCleared && toolCall.code === 'ERR-CONFIG-STALE');
+        return <TranscriptErrorRow error={historical ? { ...toolCall, historical: true } : toolCall} />;
+      }
+      if (toolCall.kind === 'outcome' && toolCall.outcome === 'failed') return <TranscriptErrorRow error={toolCall} />;
+      const browserReceipt = toolCall.kind === 'live-tool-call' ? toolCall.navigationReceipt : undefined;
+      const browserPresentation = browserReceipt === undefined ? undefined : browserNavigationPresentation(browserReceipt);
+      const human = toolCall.kind === 'live-tool-call' ? toolResultPresentation(toolCall) : undefined;
+      const status = browserPresentation === undefined ? human?.stillRunning ? stateFor('running') : toolCallStatus(toolCall, human?.observedStatus) : stateFor(browserPresentation.status);
+      // Copy policy: a tool with no result yet shows only its state word, not
+      // an invented summary sentence.
+      const name = toolCall.kind === 'live-tool-call' ? toolCall.name : toolCall.outcome;
+      const detail = browserPresentation?.detail ?? (toolCall.kind === 'live-tool-call' ? (toolCall.errorMessage ?? toolCall.result ?? toolCall.note ?? '') : toolCall.error ? JSON.stringify(toolCall.error, null, 2) : toolCall.detail);
+      const summary = browserPresentation?.detail ?? human?.summary ?? (toolCall.kind === 'outcome' ? toolCall.detail : detail);
+      const stateWord = browserPresentation?.stateWord ?? human?.stateWord ?? status.word;
+      const durationMs = toolCall.kind === 'live-tool-call' ? toolCall.durationMs : undefined;
+      return (
+        <ToolCallRow
+          status={status}
+          name={name}
+          summary={summary}
+          detail={detail}
+          stateWord={stateWord}
+          durationMs={durationMs}
+          toolCallId={toolCall.kind === 'live-tool-call' ? toolCall.toolCallId : undefined}
+          blocks={toolCall.kind === 'live-tool-call' ? toolCall.blocks : undefined}
+          resultMetadata={toolCall.kind === 'live-tool-call' ? toolCall.resultMetadata : undefined}
+          originalResult={toolCall.kind === 'live-tool-call' ? toolCall.originalResult : undefined}
+          structuredContent={toolCall.kind === 'live-tool-call' ? toolCall.structuredContent : undefined}
+          expanded={expanded.has(segment.id)}
+          onToggle={() => setExpanded((prev) => {
+            const next = new Set(prev);
+            if (next.has(segment.id)) next.delete(segment.id); else next.add(segment.id);
+            return next;
+          })}
+        />
+      );
+    },
+    [expanded, configHoldCleared],
+  );
+
+  return renderToolCall;
+}

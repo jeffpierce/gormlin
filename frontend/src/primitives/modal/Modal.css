@@ -1,0 +1,143 @@
+.gormlin-modal-root {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  pointer-events: none;
+}
+
+.gormlin-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow: auto;
+  pointer-events: auto;
+  background: var(--color-surface-scrim);
+  animation: gormlin-modal-backdrop-enter 160ms ease-out both;
+}
+
+.gormlin-modal-panel {
+  width: min(1080px, calc(100vw - 32px));
+  max-height: min(1120px, calc(100vh - 32px));
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-border-default);
+  border-radius: 14px;
+  color: var(--color-text-primary);
+  background: var(--color-surface-overlay);
+  box-shadow: 0 34px 80px var(--color-shadow-modal);
+  animation: gormlin-modal-panel-enter 160ms ease-out both;
+}
+
+.gormlin-modal-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 22px 16px;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.gormlin-modal-title {
+  margin: 0;
+  min-width: 0;
+  color: inherit;
+  font-size: var(--font-size-20);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.gormlin-modal-close {
+  flex: 0 0 var(--target-min);
+  width: var(--target-min);
+  height: var(--target-min);
+  margin-inline-start: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--color-border-default);
+  border-radius: 7px;
+  color: var(--color-text-primary);
+  background: transparent;
+  font: inherit;
+  font-size: var(--font-size-24);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.gormlin-modal-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px 22px 24px;
+}
+
+.gormlin-modal-panel:focus-visible,
+.gormlin-modal-panel :focus-visible {
+  outline: var(--focus-outline-width) solid var(--color-border-focus);
+  outline-offset: var(--focus-outline-offset);
+  box-shadow: 0 0 0 var(--focus-shadow-spread) var(--color-text-primary);
+}
+
+@keyframes gormlin-modal-backdrop-enter {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes gormlin-modal-panel-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.99);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gormlin-modal-backdrop,
+  .gormlin-modal-panel {
+    animation: none;
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .gormlin-modal-backdrop {
+    background: Canvas;
+  }
+
+  .gormlin-modal-panel {
+    border: 2px solid CanvasText;
+    color: CanvasText;
+    background: Canvas;
+    box-shadow: none;
+  }
+
+  .gormlin-modal-header {
+    border-bottom-color: CanvasText;
+  }
+
+  .gormlin-modal-close {
+    border-color: ButtonText;
+    color: ButtonText;
+    background: ButtonFace;
+  }
+
+  .gormlin-modal-panel:focus-visible,
+  .gormlin-modal-panel :focus-visible {
+    outline: var(--focus-outline-width) solid Highlight;
+    box-shadow: none;
+  }
+}

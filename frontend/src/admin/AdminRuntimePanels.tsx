@@ -1,0 +1,177 @@
+import { useCallback, useEffect, useState } from 'react';
+import type { HostClient, HostReady } from '../bridge/client';
+import type { ProviderTopologyObservation } from './providerTopologyObservation';
+import type { ConfigView } from '../bridge/requestPolicyWire';
+import type { ConversationCatalogReply } from '../bridge/conversationWire';
+import type { ProviderTopologyCredential, ProviderTopologyPayload } from '../bridge/providerAdminWire';
+import { currentProviderTopology } from '../bridge/providerCatalog';
+import { StatusIndicator } from '../primitives/status-indicator/StatusIndicator';
+import { stateFor } from '../state-vocab';
+import { providerName, routeKind, providerRouteState } from './providerAccounts';
+import { ProviderAddAccountForm } from './ProviderAddAccountForm';
+import { ExecRuntimesSettings } from './ExecRuntimesSettings';
+import { ReviewAttributionSettings } from './ReviewAttributionSettings';
+import { SkillsDirectorySettings } from './SkillsDirectorySettings';
+import { PalaceToolFacesSettings } from './PalaceToolFacesSettings';
+import { PalaceProfilesSettings } from './PalaceProfilesSettings';
+import { MCPServersSettings } from './MCPServersSettings';
+import { DiscordAdminPanel } from './DiscordAdminPanel';
+import { useAddAccount } from './useAddAccount';
+import { adminErrorText } from './adminErrorText';
+import './providerAccounts.css';
+export { MemoryBankAdminPanel } from './MemoryBankAdminPanel';
+
+interface RuntimePanelProps {
+  readonly client: HostClient;
+  readonly ready?: HostReady | null;
+  readonly topology: ProviderTopologyObservation;
+  readonly conversationId?: string;
+  readonly onResumeConversation?: (conversationId: string) => Promise<void>;
+}
+
+function useConfig(client: HostClient) {
+  const [config, setConfig] = useState<ConfigView | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = async () => {
+    try { setConfig(await client.readConfig()); setError(null); }
+    catch (cause) { setError(adminErrorText(cause, 'Configuration readback failed.')); }
+  };
+  useEffect(() => { void load(); }, [client]);
+  return { config, error, load };
+}
+
+function Notice({ children }: { readonly children: string }) {
+  return <p className="adminRuntime__notice">{children}</p>;
+}
+
+function topologyStateIndicator(value: ProviderTopologyPayload['runtime_state']) {
+  if (value === 'active') return stateFor('unknown');
+  if (value === 'held') return stateFor('holding');
+  if (value === 'closed') return stateFor('cancelled');
+  if (value === 'unavailable') return stateFor('unavailable');
+  if (value === 'revision_mismatch') return stateFor('stale');
+  return stateFor('pending');
+}
+
+export function ToolsAdminPanel({ client, ready }: RuntimePanelProps) {
+  const { config, error, load } = useConfig(client);
+  const [executable, setExecutable] = useState('');
+  const [argumentsText, setArgumentsText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
+  useEffect(() => { if (config) { setExecutable(config.general.editor_executable); setArgumentsText(config.general.editor_arguments.join('\n')); } }, [config]);
+  const saveEditor = async () => {
+    if (!config) return;
+    setBusy(true); setStatus(null);
+    try {
+      const receipt = await client.applyConfig({ expected_revision: config.revision, patch: { general: { editor_executable: executable, editor_arguments: argumentsText.split(/\r?\n/).filter((value) => value !== '') } } });
+      if (receipt.outcome !== 'applied') { setStatus(`${receipt.error_code ?? receipt.outcome}: ${receipt.message}`); return; }
+      setStatus('Editor settings saved.'); await load();
+    } catch (cause) { setStatus(adminErrorText(cause, 'Editor settings could not be saved.')); }
+    finally { setBusy(false); }
+  };
+  const tools = ready?.registered_tools ?? [];
+  return <section className="adminView__section" aria-labelledby="admin-tools-heading"><header className="adminView__pageHeader"><h1 id="admin-tools-heading">Tools &amp; Sandbox</h1><p>Host tool context and the explicit editor process boundary.</p></header>{error && <Notice>{error}</Notice>}<div className="adminRuntime__card"><h2>Registered tools</h2>{tools.length === 0 ? <Notice>No registered tools were advertised by the host.</Notice> : <ul className="adminRuntime__list">{tools.map((tool) => <li key={tool.name}><strong>{tool.name}</strong><span>{tool.description || 'No description supplied.'}</span></li>)}</ul>}<p className="adminRuntime__help">These names and descriptions come from the live host registry. Tool allow/deny and sandbox policy have no clean-room reader or live consumer.</p></div><div className="adminRuntime__card"><h2>Workspace</h2><dl><dt>Resolved root</dt><dd><code>{ready?.workspace_root || 'Unavailable'}</code></dd><dt>Source</dt><dd>{ready?.workspace_source || 'Unavailable'}</dd></dl></div><div className="adminRuntime__card"><h2>Editor</h2><label className="adminRuntime__field">Executable<input value={executable} onChange={(event) => setExecutable(event.target.value)} disabled={busy} placeholder="Absolute executable path" /></label><label className="adminRuntime__field">Arguments, one per line<textarea value={argumentsText} onChange={(event) => setArgumentsText(event.target.value)} disabled={busy} rows={3} /></label><p className="adminRuntime__help">Arguments are preserved as argv entries. The host never parses a shell command string.</p><button type="button" onClick={() => void saveEditor()} disabled={busy || !config}>Save editor settings</button>{status && <p role="status" className="adminRuntime__status">{status}</p>}</div><ExecRuntimesSettings client={client} /><ReviewAttributionSettings client={client} /></section>;
+}
+
+export function SessionsAdminPanel({ ready, conversationId, onResumeConversation, client }: RuntimePanelProps) {
+  const { config, error } = useConfig(client);
+  const [catalog, setCatalog] = useState<ConversationCatalogReply | null>(null);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [catalogBusy, setCatalogBusy] = useState(false);
+  const loadCatalog = useCallback(async () => {
+    setCatalogBusy(true);
+    try { setCatalog(await client.conversationCatalog({ limit: 100 })); setCatalogError(null); }
+    catch (cause) { setCatalogError(adminErrorText(cause, 'Conversation catalog readback failed.')); }
+    finally { setCatalogBusy(false); }
+  }, [client]);
+  useEffect(() => { void loadCatalog(); }, [loadCatalog]);
+  const agents = config?.standing_agents.filter((agent) => agent.enabled) ?? [];
+  const selectedEntry = catalog?.conversations.find((entry) => entry.conversation_id === conversationId);
+  const selectedOwner = selectedEntry === undefined
+    ? (conversationId ? 'Not observed in the current catalog page' : 'No GUI selection observed')
+    : `${selectedEntry.standing_agent_id} · ${selectedEntry.title || 'Untitled conversation'}`;
+  return <section className="adminView__section" aria-labelledby="admin-sessions-heading"><header className="adminView__pageHeader"><h1 id="admin-sessions-heading">Sessions</h1><p>GUI selection, canonical per-agent routes, and session startup policy from the live host authority.</p></header>{error && <Notice>{error}</Notice>}<div className="adminRuntime__card"><dl><dt>Startup mode</dt><dd>{config?.general.session_mode || 'Unavailable'}</dd><dt>Attached standing agent</dt><dd>{ready?.standing.standing_agent_id || 'Unavailable'}</dd><dt>GUI-selected conversation</dt><dd><code>{conversationId || 'Unavailable'}</code></dd><dt>Selected conversation owner</dt><dd>{selectedOwner}</dd><dt>Attached conversation</dt><dd><code>{ready?.standing.conversation_id || 'Unavailable'}</code></dd><dt>Enabled agents</dt><dd>{config ? agents.length : 'Unavailable'}</dd><dt>Catalog revision</dt><dd>{catalog?.catalog_revision ?? 'Unavailable'}</dd></dl>{conversationId && onResumeConversation && <button type="button" onClick={() => void onResumeConversation(conversationId)}>Open selected conversation</button>}</div><div className="adminRuntime__card"><div className="adminRuntime__cardHeader"><h2>Conversation catalog</h2><button type="button" onClick={() => void loadCatalog()} disabled={catalogBusy}>{catalogBusy ? 'Refreshing…' : 'Refresh catalog'}</button></div>{catalogError && <Notice>{catalogError}</Notice>}{!catalog && !catalogError && <Notice>Reading durable conversation catalog…</Notice>}{catalog && catalog.conversations.length === 0 ? <Notice>No durable conversations are recorded.</Notice> : catalog && <ul className="adminRuntime__list">{catalog.conversations.map((entry) => <li key={entry.conversation_id}><strong>{entry.title || 'Untitled conversation'}</strong><span><code>{entry.conversation_id}</code> · generation {entry.generation}</span><span>{entry.is_current_agent_main ? `Canonical Main · ${entry.standing_agent_id}` : `Agent ${entry.standing_agent_id} · not canonical Main`}{entry.conversation_id === conversationId ? ' · GUI selected' : ''}</span>{onResumeConversation && <button type="button" onClick={() => void onResumeConversation(entry.conversation_id)}>Resume</button>}</li>)}</ul>}</div><Notice>Durable catalog entries are available from the conversation authority. Per-session provider activity gauges are not part of that contract; Usage remains the live aggregate authority.</Notice></section>;
+}
+
+export function IntegrationsAdminPanel({ client, topology, ready }: RuntimePanelProps) {
+  const view = topology.view;
+  return <section className="adminView__section" aria-labelledby="admin-integrations-heading"><header className="adminView__pageHeader"><h1 id="admin-integrations-heading">Integrations</h1><p>Configured provider integrations observed by the host topology authority, and Palace MCP faces this host configures.</p></header>
+    <PalaceToolFacesSettings client={client} ready={ready} />
+    <PalaceProfilesSettings client={client} />
+    <MCPServersSettings client={client} />
+    <DiscordAdminPanel client={client} />
+    {!view ? <Notice>{topology.error || 'Provider topology has not been observed yet.'}</Notice> : <div className="adminRuntime__card"><dl><dt>Vendors</dt><dd>{view.vendors.length}</dd><dt>Accounts</dt><dd>{view.accounts.length}</dd><dt>Routes</dt><dd>{view.routes.length}</dd><dt>Activated bindings</dt><dd>{view.runtime_bindings.length}</dd><dt>Runtime state</dt><dd><StatusIndicator state={topologyStateIndicator(view.runtime_state)} /></dd></dl><button type="button" onClick={() => void topology.refresh()} disabled={topology.busy}>Refresh integration state</button></div>}
+    <SkillsDirectorySettings client={client} />
+  </section>;
+}
+
+interface CredentialRow {
+  readonly credential: ProviderTopologyCredential;
+  readonly provider: string;
+  readonly label: string;
+  readonly kind: string;
+  readonly state: ReturnType<typeof stateFor>;
+  readonly cause?: string;
+  readonly expiresAt?: string;
+}
+
+// One row per credential the host actually reports; nothing here is asked of
+// the operator, and no field is shown unless the topology observed it.
+function credentialRow(credential: ProviderTopologyCredential, view: ProviderTopologyPayload, current: boolean): CredentialRow {
+  const account = view.accounts.find((item) => item.account_id === credential.account_id);
+  const route = view.routes.find((item) => item.credential_reference_id === credential.credential_reference_id);
+  const routes=view.routes.filter(item=>item.credential_reference_id===credential.credential_reference_id);
+  const unavailable=routes.find(item=>item.availability==='unavailable');
+  const vendor = view.vendors.find((item) => item.vendor_id === account?.vendor_id);
+  const state = !credential.enabled ? stateFor('unavailable')
+    : routes.some(item=>item.availability==='active')?stateFor(current?'unknown':'pending')
+    : unavailable?stateFor('unavailable'):route?providerRouteState(route,current):stateFor('pending');
+  return {
+    credential, state,
+    provider: vendor?.label || providerName(route?.route_type_id ?? ''),
+    label: account?.label ?? credential.credential_reference_id,
+    kind: routeKind(route?.route_type_id ?? ''),
+    ...(unavailable ? {cause:unavailable.unavailable_message??unavailable.unavailable_cause} : {}),
+  };
+}
+
+// Credentials and Providers ask the same account question through one form.
+function CredentialsAddAccountArea({ client, revision, taken, adding, view, refreshTopology, onDone }: {
+  readonly client: HostClient; readonly view: ProviderTopologyPayload | null;
+  readonly revision: number; readonly taken: readonly string[]; readonly adding: boolean;
+  readonly refreshTopology: ProviderTopologyObservation['refresh']; readonly onDone: () => void;
+}) {
+  const principal = client.lastReady()?.endpoint?.principal_id;
+  const account = useAddAccount(client, principal, adding, revision, taken, refreshTopology, false, view);
+  return adding ? <ProviderAddAccountForm account={account} onDone={onDone} /> : null;
+}
+
+export function CredentialsAdminPanel({ client, topology }: RuntimePanelProps) {
+  const view = topology.view;
+  const [adding, setAdding] = useState(false);
+  const current = Boolean(view && currentProviderTopology(view) && !topology.stale);
+  const rows = view ? view.credentials.map((credential) => credentialRow(credential, view, current)) : [];
+  const taken = view?.accounts.map((account) => account.label) ?? [];
+  const revision = view?.config_revision ?? 0;
+
+  return <section className="adminView__section" aria-labelledby="admin-credentials-heading">
+    <header className="adminView__pageHeader"><h1 id="admin-credentials-heading">Credentials</h1><p>Credential references observed in the provider authority, and the same add-account path Providers uses.</p></header>
+    {!view ? <Notice>{topology.error || 'Credential metadata has not been observed yet.'}</Notice> : <>
+      <div className="adminRuntime__cardHeader">
+        {!adding && <button type="button" onClick={() => setAdding(true)}>Add credential</button>}
+      </div>
+      {adding && <CredentialsAddAccountArea client={client} revision={revision} taken={taken} adding={adding} view={view}
+        refreshTopology={topology.refresh} onDone={() => setAdding(false)} />}
+      {rows.length === 0 ? <Notice>No credential references are configured.</Notice> : <ul className="adminRuntime__list adminRuntime__list--credentials">
+        {rows.map((row) => <li key={row.credential.credential_reference_id}>
+          <StatusIndicator state={row.state} />
+          <strong>{row.provider}</strong>
+          <span>{row.label}{row.kind ? ` · ${row.kind}` : ''}</span>
+          {row.cause && <span className="providerAccounts__cause">{row.cause}</span>}
+          {row.expiresAt && <span>Expires {row.expiresAt}</span>}
+        </li>)}
+      </ul>}
+    </>}
+  </section>;
+}

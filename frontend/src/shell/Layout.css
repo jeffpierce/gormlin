@@ -1,0 +1,150 @@
+/* Shell layout frame. Panels style themselves (leaf CSS); this file owns the
+ * column skeleton, the chat column's interior stack, the §10 holds banner,
+ * and the compact-mode seam overrides on leaf classes. The chat/stage split
+ * itself is the SplitView primitive's (primitives/splitview). */
+
+.layout {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  /* The shell is a viewport, never a focus-scroll surface. `hidden` still
+   * accepts programmatic scroll offsets from scrollIntoView; clipping here
+   * keeps focus movement inside the panel that owns the form. */
+  overflow: clip;
+  background: var(--color-shell-chat);
+  color: var(--color-text-primary);
+}
+
+/* The measured container for useShellMode: full window width, all height
+ * below the titlebar and top bar. Hosts SplitView (split) or Stage (compact). */
+.layout__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow: clip;
+}
+
+.layout__body > .stage,
+.layout__body > .split-view {
+  height: 100%;
+}
+
+/* SplitView panes contain their own transcript/Admin/Jobs scroll owners. Keep
+ * a focus-driven scroll from moving both pane tab strips as one surface. */
+.layout__body > .split-view,
+.layout__body > .split-view > .split-view__pane {
+  overflow: clip;
+}
+
+/* Chat column interior: strip, transcript (its own scroller), composer. */
+.layout__chat-surface {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  background: var(--color-shell-chat);
+}
+
+/* Compact is a collapse: the surface owns the whole width and the picker in
+ * the top bar replaces the conversation strip. */
+.layout[data-shell-mode='compact'] .layout__chat-surface { background: var(--color-shell-chat); }
+.layout[data-shell-mode='compact'] .gormlinComposer { padding: 9px 20px 11px; }
+
+.split-view__pane > .surfaceErrorBoundary,
+.stage__panel--chat > .surfaceErrorBoundary {
+  height: 100%;
+}
+
+.layout__transcript {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* §10 holds banner (README.md:348; Redesign-C2-Compact-1366.dc.html:84-92):
+ * mounts in the Stage's banner slot so it survives a tab change where a
+ * panel would not. Amber pair follows Composer.css's color-mix precedent for
+ * state-tinted surfaces — indicator hue for the tint, -text for the words. */
+.layout__holds-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-md);
+  flex: 0 0 auto;
+  min-height: 38px;
+  padding: var(--space-sm) calc(var(--space-md) + var(--space-hairline) * 2);
+  background: color-mix(in oklch, var(--color-warning) 14%, var(--color-surface-base));
+  border-bottom: var(--space-hairline) solid color-mix(in oklch, var(--color-warning) 38%, var(--color-surface-base));
+  color: var(--color-warning);
+}
+
+.layout__holds-text {
+  color: var(--color-warning-text);
+  font-size: var(--font-size-12-5);
+  font-weight: var(--font-weight-bold);
+  overflow-wrap: anywhere;
+}
+
+.layout__holds-banner button {
+  min-height: var(--target-min);
+  padding: 0 var(--space-md);
+  margin-inline-start: auto;
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
+  font: inherit;
+}
+.layout__holds-banner button:focus-visible {
+  outline: var(--focus-outline-width) solid var(--color-border-focus);
+  outline-offset: var(--focus-outline-offset);
+}
+
+/* ---- Compact-mode seam overrides (§10, README.md:342-352) -------------- */
+
+/* Compact C2: 30px caption, 42px top bar, 38px surface strip. CEF Views
+ * receives Chromium's document draggable rectangles from shim_views_drag.c. */
+.layout[data-shell-mode='compact'] .gormlinTopBar {
+  flex-basis: 42px;
+  height: 42px;
+}
+
+.layout[data-shell-mode='compact'][data-density='aaa'] .gormlinTopBar {
+  flex-basis: 48px;
+  height: 48px;
+}
+
+/* "Status cluster drops words, keeps glyphs." Same visually-hidden pattern
+ * LiveCluster.css itself uses at its own <=900px viewport query; this rule
+ * keys on the shell MODE instead, so the words also drop in a compact window
+ * on a wide viewport. */
+.layout[data-shell-mode='compact'] .gormlinLiveCluster__word {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* "Conversations move into the session picker — a chat tab strip and a
+ * surface tab strip cannot coexist." The strip stays mounted (its menu owns
+ * keyboard behaviour) but does not render in compact. */
+.layout[data-shell-mode='compact'] .chat-tab-strip {
+  display: none;
+}
+
+@media (forced-colors: active) {
+  .layout__holds-banner {
+    background: Canvas;
+    color: CanvasText;
+    border-bottom: 1px solid CanvasText;
+  }
+
+  .layout__holds-text {
+    color: CanvasText;
+  }
+}

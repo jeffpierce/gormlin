@@ -1,0 +1,284 @@
+.stage {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: clip;
+  background: var(--color-shell-stage);
+}
+
+.stage-tab-bar {
+  flex: 0 0 42px;
+  height: 42px;
+  display: flex;
+  align-items: center;
+  padding: 0 var(--space-md);
+  background: var(--color-shell-stage-chrome);
+  border-bottom: 1px solid var(--color-shell-border);
+}
+
+/* max-content wrapper: its border box IS the bar's natural content width,
+ * measured by StageTabBar and reported to useShellMode as the stage's real
+ * minimum — the measured half of the §10 collapse point. */
+.stage-tab-bar__tabs {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  width: max-content;
+  flex: 0 0 auto;
+  height: 100%;
+}
+
+.stage-tab-bar__toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-inline-start: auto;
+}
+
+[data-density='aaa'] .stage-tab-bar[data-variant='stage'] {
+  height: auto;
+  min-height: 42px;
+  flex-basis: auto;
+}
+
+[data-density='aaa'] .stage-tab-bar[data-variant='stage'] .stage-tab {
+  box-sizing: border-box;
+  height: auto;
+  min-height: 30px;
+  min-width: 0;
+  padding-inline: 13px;
+  border-radius: 7px;
+}
+
+.stage__retained-panel:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+
+.stage__retained-panel > .surfaceErrorBoundary {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.stage-tab-slot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+
+.stage-tab {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  height: 30px;
+  padding: 0 var(--space-md);
+  border-radius: var(--radius-control);
+  border: 0;
+  font-family: var(--font-sans);
+  font-size: var(--font-size-13);
+  font-weight: 500;
+  color: var(--color-text-emphasis);
+  background: transparent;
+  cursor: pointer;
+  user-select: none;
+  text-align: start;
+  white-space: nowrap;
+}
+
+.stage-tab:hover {
+  background: var(--color-surface-raised);
+}
+
+.stage-tab[aria-selected='true'] {
+  background: var(--color-shell-tab-selected);
+  color: var(--color-primary-text);
+  font-weight: 600;
+}
+
+.stage-tab[aria-selected='true']:hover {
+  background: var(--color-shell-tab-selected);
+}
+
+/* §10 surface variant: 38px strip, tabs are full-height cells whose selected
+ * state is a 2px bottom accent instead of a filled pill
+ * (Redesign-C2-Compact-1366.dc.html:66-77). Hit areas still extend to 44px
+ * through the target-size primitive; primary actions elsewhere stay 44px. */
+.stage-tab-bar[data-variant='surface'] {
+  flex: 0 0 38px;
+  height: 38px;
+  padding: 0 var(--space-sm);
+}
+
+.stage-tab-bar[data-variant='surface'] .stage-tab-slot {
+  align-self: stretch;
+}
+
+.stage-tab-bar[data-variant='surface'] .stage-tab {
+  height: 100%;
+  box-sizing: border-box;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+}
+
+/* A narrow window still uses peer surfaces, but an explicit AAA density
+   choice restores the full-size visual tab targets. */
+[data-density='aaa'] .stage-tab-bar[data-variant='surface'] {
+  flex-basis: var(--target-min);
+  height: var(--target-min);
+}
+[data-density='aaa'] .stage-tab-bar[data-variant='surface'] .stage-tab {
+  height: var(--target-min);
+  min-width: var(--target-min);
+}
+
+.stage-tab-bar[data-variant='surface'] .stage-tab[aria-selected='true'] {
+  background: transparent;
+  border-bottom-color: var(--color-border-selected);
+  color: var(--color-primary-text);
+}
+
+.stage-tab__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: currentColor;
+}
+
+.stage-tab__label {
+  line-height: 1.3;
+}
+
+.stage__body {
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  /* Admin, Jobs, and chat normally own their content scroll. Keep the Stage
+   * body as a fallback scroll owner for panels whose responsive content grows
+   * beyond the available height; it starts below the tab bar, so it cannot
+   * move the sibling navigation strips. */
+  overflow: auto;
+}
+
+/* Browser owns its internal scroll; allow its top tab focus ring into the
+ * adjacent chrome instead of clipping it at the Stage body boundary. */
+.stage__body:has(> .stage__panel--browser) { overflow: visible; }
+
+/* Compact Chat owns the transcript scroll surface. The Stage body must stay
+ * clipped so the composer remains fixed below it instead of gaining a second
+ * vertical scrollbar as messages grow. */
+.stage__body:has(> .stage__panel--chat) { overflow: hidden; }
+
+.stage__panel {
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  outline: none;
+  container: stage-panel / inline-size;
+}
+
+/* The stage is an F6/skip-link landing target. Keep its keyboard ring inside
+ * the clipped Chat/Jobs panels so the whole target remains visible. */
+.stage__panel:focus-visible {
+  outline: var(--focus-outline-width) solid var(--color-border-focus);
+  outline-offset: calc(-1 * var(--focus-outline-width));
+  box-shadow: inset 0 0 0 var(--focus-shadow-spread) var(--color-text-primary);
+}
+@media (forced-colors: active) {
+  .stage__panel:focus-visible { outline-color: Highlight; box-shadow: none; }
+}
+
+/* The active surface owns its columns and scrolling inside the available
+ * stage height. A block wrapper here otherwise sizes itself to its content. */
+.stage__panel--jobs, .stage__panel--control-plane {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.stage__panel > .surfaceErrorBoundary {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+}
+
+.stage__panel--empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-xl);
+}
+
+.stage__panel--admin {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Chat as a §10 peer surface: the shell's chat column fills the panel. */
+.stage__panel--chat {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Browser panel: the tabpanel is a plain positioning context for the host
+ * div the native CEF child (w5b-join-browser) will paint over; the border
+ * stays visible so the panel boundary reads in forced-colors mode even
+ * though nothing else here has decoration. */
+.stage__panel--browser {
+  display: flex;
+  border: 1px solid var(--color-border-subtle);
+}
+
+.stage__browser-host {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+.stage__empty-copy {
+  margin: 0;
+  max-width: 46ch;
+  text-align: center;
+  font-family: var(--font-sans);
+  font-size: var(--font-size-14);
+  line-height: 1.55;
+  color: var(--color-text-secondary);
+}
+
+@media (forced-colors: active) {
+  .stage-tab-bar {
+    border-bottom: 1px solid CanvasText;
+  }
+
+  .stage-tab {
+    border: 1px solid CanvasText;
+  }
+
+  .stage-tab[aria-selected='true'] {
+    background: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+  }
+
+  .stage__panel--browser {
+    border: 1px solid CanvasText;
+  }
+}
+
+.stage-tab-bar[data-variant='surface'] { padding-inline: 10px; }
+.stage-tab-bar[data-variant='surface'] .stage-tab-bar__tabs { gap: 2px; }
+.stage-tab-bar[data-variant='surface'] .stage-tab { gap: 7px; padding-inline: 12px; }
+.stage-tab-bar__density { margin-inline-start: auto; padding-inline: 10px; color: var(--color-compact-text); font: var(--font-size-11) var(--font-mono); white-space: nowrap; }
+
+.layout[data-shell-mode='compact'][data-density='compact'] .stage-tab-bar[data-variant='surface'] .stage-tab__label { line-height: normal; }

@@ -1,0 +1,28 @@
+/* A generated image sits in the reply like any other content: no card, the
+   image at reading size (click opens it full size), a quiet caption below. */
+.generatedImage { margin: var(--space-sm) 0; max-width: 100%; }
+.generatedImage__image { display: block; max-width: min(100%, 512px); max-height: 512px; object-fit: contain; border-radius: var(--radius-control); }
+.generatedImage__caption {
+  align-items: center;
+  color: var(--color-text-secondary);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 0.8125rem;
+  gap: var(--space-sm);
+  margin-top: var(--space-xs, 4px);
+}
+.generatedImage__download {
+  align-items: center;
+  color: var(--color-text-emphasis);
+  display: inline-flex;
+  min-height: var(--target-min);
+}
+.generatedImage__failure {
+  align-items: center;
+  color: var(--color-text-secondary);
+  display: flex;
+  gap: var(--space-sm);
+  margin: var(--space-sm) 0;
+  min-height: var(--target-min);
+}
+.generatedImage__failure code { font-size: 0.75rem; }

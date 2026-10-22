@@ -1,0 +1,64 @@
+import type { ComposerOperationState } from './composerTypes';
+import { hasActiveConversationWork, type ConversationController, type TabSignal } from './conversationControllerState';
+
+/** What an inactive chat tab shows: work still running, a turn waiting on the
+ * operator, or an unseen outcome. Active tabs show none of these. */
+export type ChatTabState = 'working' | 'waiting' | 'failed' | 'finished';
+
+export type OperationStates = ReadonlyMap<string, ComposerOperationState>;
+
+export function operationStates(item: ConversationController): Map<string, ComposerOperationState> {
+  return new Map(item.operations.map((op) => [op.operationId ?? `request:${op.requestId}`, op.state]));
+}
+
+/** A transition observed after the tab's baseline. A turn that started and
+ * settled between two polls appears for the first time already settled; it
+ * still happened while the tab was in the background. Cancelled and
+ * unproven ("uncertain") states are not outcomes to announce. */
+export function signalFor(previous: ComposerOperationState | undefined, next: ComposerOperationState): TabSignal | null {
+  if (previous === next) return null;
+  switch (next) {
+    case 'completed': return 'finished';
+    case 'failed': return 'failed';
+    case 'held': return 'waiting';
+    default: return null;
+  }
+}
+
+const rank: Record<TabSignal, number> = { finished: 1, waiting: 2, failed: 3 };
+
+export function strongerSignal(a: TabSignal | null, b: TabSignal | null): TabSignal | null {
+  if (a === null) return b;
+  if (b === null) return a;
+  return rank[b] > rank[a] ? b : a;
+}
+
+/** The tab glyph: a live wait outranks everything, an unseen failure outranks
+ * running work, and a finished turn shows once nothing else is happening. */
+export function chatTabState(item: ConversationController): ChatTabState | null {
+  // Same proof as Stop: a held turn waits only while the host reports it.
+  const operatorWaits = new Set(item.liveOperations.filter((op) => op.state === 'operator_wait').map((op) => op.operation_id));
+  if (item.operations.some((op) => op.state === 'held' && op.operationId !== null && operatorWaits.has(op.operationId))) return 'waiting';
+  if (item.signal === 'failed') return 'failed';
+  if (hasActiveConversationWork(item)) return 'working';
+  if (item.signal === 'finished' || item.signal === 'waiting') return 'finished';
+  return null;
+}
+
+export function chatTabStateWord(state: ChatTabState): string {
+  switch (state) {
+    case 'working': return 'working';
+    case 'waiting': return 'waiting for you';
+    case 'failed': return 'failed';
+    case 'finished': return 'finished';
+  }
+}
+
+export function signalAnnouncement(title: string, signal: TabSignal): string {
+  const name = title.replace(/ · Main$/, '') || 'A conversation';
+  switch (signal) {
+    case 'finished': return `${name} finished in a background tab.`;
+    case 'failed': return `${name} failed in a background tab.`;
+    case 'waiting': return `${name} is waiting for you in a background tab.`;
+  }
+}

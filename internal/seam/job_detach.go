@@ -1,0 +1,120 @@
+package seam
+
+import (
+	"context"
+	"time"
+)
+
+// JobParent is derived from the exact accepted dispatch, source usage attempt,
+// and its immutable configuration revision. It is host evidence, never tool JSON.
+type JobParent struct {
+	OperationID        OpaqueID               `json:"operation_id"`
+	CommandID          OpaqueID               `json:"command_id"`
+	ReceiptID          OpaqueID               `json:"receipt_id"`
+	UsageAttemptID     OpaqueID               `json:"usage_attempt_id"`
+	Conversation       ConversationCoordinate `json:"conversation"`
+	Binding            WorkBindingIntent      `json:"binding"`
+	RouteModel         *RouteModelCoordinate  `json:"route_model,omitempty"`
+	ConfigRevision     ConfigRevision         `json:"config_revision"`
+	ParentWorkOriginID *OpaqueID              `json:"parent_work_origin_id,omitempty"`
+}
+
+// Qualification re-reads accepted GUI or work/DAG provenance. It may restore
+// the durable endpoint into Actor, but must not invent a GUI attachment.
+type JobSourceAuthority interface {
+	QualifyJobProducer(context.Context, JobProducer) (JobProducer, JobParent, error)
+	QualifyJobActor(context.Context, JobControlActor) (JobControlActor, error)
+}
+
+type JobWaiterIdentity struct {
+	JobTarget
+	WaiterID OpaqueID `json:"waiter_id"`
+}
+type JobWaiterTarget struct {
+	JobWaiterIdentity
+	Revision int64 `json:"revision"`
+}
+type JobWaiterState string
+
+const (
+	JobWaiterAttached    JobWaiterState = "attached"
+	JobWaiterTransferred JobWaiterState = "transferred"
+	JobWaiterTerminal    JobWaiterState = "terminal"
+)
+
+type JobForegroundIntent struct {
+	Parent            JobParent     `json:"parent"`
+	ExecutionDeadline time.Time     `json:"execution_deadline"`
+	ExecutionTimeout  time.Duration `json:"execution_timeout_ns,omitempty"`
+	ParentDeadline    time.Time     `json:"parent_deadline,omitzero"`
+}
+type JobWaiter struct {
+	JobWaiterTarget
+	JobForegroundIntent
+	State             JobWaiterState `json:"state"`
+	CreatedAt         time.Time      `json:"created_at"`
+	TransferredAt     time.Time      `json:"transferred_at,omitzero"`
+	TerminalAt        time.Time      `json:"terminal_at,omitzero"`
+	TransferCommandID OpaqueID       `json:"transfer_command_id,omitempty"`
+	TransferReceiptID OpaqueID       `json:"transfer_receipt_id,omitempty"`
+	FenceReason       string         `json:"fence_reason,omitempty"`
+	FencedAt          time.Time      `json:"fenced_at,omitzero"`
+}
+type JobForegroundAdmission struct {
+	JobAdmission
+	Waiter JobWaiter `json:"waiter"`
+}
+type JobForegroundResult struct {
+	Status JobStatus `json:"status"`
+	Waiter JobWaiter `json:"waiter"`
+}
+type JobDetachCommand struct {
+	CommandID OpaqueID        `json:"command_id"`
+	Target    JobWaiterTarget `json:"target"`
+	Actor     JobControlActor `json:"-"`
+}
+type JobDetachAdmission struct {
+	Job      JobRecord `json:"job"`
+	Waiter   JobWaiter `json:"waiter"`
+	Action   JobAction `json:"action"`
+	Replayed bool      `json:"replayed"`
+}
+
+// StartForeground retains job+waiter+deadline before launch. parentLifetime is
+// execution cancellation authority while attached; ctx only bounds admission.
+// WaitForeground's ctx is observational. Detach releases that wait only after
+// durable transfer; neither method changes the original execution deadline.
+type ForegroundCommandJobs interface {
+	StartForeground(ctx, parentLifetime context.Context, intent JobStartIntent, process JobProcessSpec, foreground JobForegroundIntent) (JobForegroundAdmission, error)
+	WaitForeground(context.Context, JobControlActor, JobWaiterIdentity) (JobForegroundResult, error)
+	ListForeground(context.Context, JobControlActor, OpaqueID) ([]JobWaiter, error)
+	Detach(context.Context, JobDetachCommand) (JobDetachAdmission, error)
+}
+
+const (
+	JobFenceParentCancelled                       = "parent_cancelled"
+	JobFenceExecutionDeadline                     = "execution_deadline"
+	JobActionDetached              JobActionState = "detached"
+	JobActionCompletedBeforeDetach JobActionState = "completed_before_detach"
+)
+
+// A host callback uses immutable waiter identity, not a stale revision, to
+// arbitrate parent cancellation or the saved deadline. Parent cancellation is
+// a no-op after transfer. Deadline enforcement also applies after transfer.
+type JobForegroundFence struct {
+	Job     JobRecord  `json:"job"`
+	Waiter  JobWaiter  `json:"waiter"`
+	Action  *JobAction `json:"action,omitempty"`
+	Applied bool       `json:"applied"`
+}
+
+// These are additive ports; background JobRepository/CommandJobs remain valid.
+// Existing concrete Settle must atomically settle any waiter and create exactly
+// one result outbox row if it had transferred. No callback opens a nested writer.
+type ForegroundJobRepository interface {
+	AdmitForeground(context.Context, JobStartIntent, JobForegroundIntent) (JobForegroundAdmission, error)
+	ReadWaiter(context.Context, JobWaiterIdentity) (JobWaiter, error)
+	ListWaiters(ctx context.Context, principal, operation OpaqueID) ([]JobWaiter, error)
+	TransferWaiter(context.Context, JobDetachCommand, HostProcessIdentity) (JobDetachAdmission, error)
+	FenceForeground(context.Context, JobWaiterIdentity, HostProcessIdentity, string) (JobForegroundFence, error)
+}

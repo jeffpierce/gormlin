@@ -1,0 +1,88 @@
+{
+  "schema_version": "openai-effort-capabilities.v1",
+  "catalog_id": "openai-effort-capabilities",
+  "description": "Reasoning-effort facts for OpenAI API models. OpenAI's /v1/models reports none, so model discovery attaches these to every listed model, with a basis the Effort chip shows. Match order: an ID below (a page ID or a snapshot/alias that page lists); then the same after removing an 'ft:' fine-tune wrapper and a -YYYY-MM-DD snapshot date; then the reasoning name patterns; else unrecognized (no effort offered or sent).",
+  "fetched": "2026-10-21",
+  "page_url_prefix": "https://developers.openai.com/api/docs/models/",
+  "published": {
+    "description": "Levels and default as stated on each model's OpenAI page (gpt-6-astra's default from the latest-model guide). ids are the snapshots and aliases that page lists.",
+    "models": {
+      "gpt-6-luna": { "levels": ["none", "low", "medium", "high", "xhigh", "max"], "default": "medium" },
+      "gpt-6-sol": { "levels": ["none", "low", "medium", "high", "xhigh", "max"], "default": "medium" },
+      "gpt-6-astra": { "levels": ["low", "medium", "high", "xhigh", "max"], "default": "medium" },
+      "gpt-6.1-sol": { "levels": ["low", "medium", "high", "xhigh", "max"], "default": "medium" },
+      "gpt-5.6-sol": { "levels": ["none", "low", "medium", "high", "xhigh", "max"], "default": "medium", "ids": ["gpt-5.6", "gpt-daybreak-blue-latest"] },
+      "gpt-5.6-terra": { "levels": ["none", "low", "medium", "high", "xhigh", "max"], "default": "medium" },
+      "gpt-5.6-luna": { "levels": ["none", "low", "medium", "high", "xhigh", "max"], "default": "medium" },
+      "gpt-5.5": { "levels": ["none", "low", "medium", "high", "xhigh"], "default": "medium", "ids": ["gpt-5.5-2026-04-23"] },
+      "gpt-5.5-pro": { "levels": ["medium", "high", "xhigh"], "default": "high", "ids": ["gpt-5.5-pro-2026-04-23"] },
+      "gpt-5.4": { "levels": ["none", "low", "medium", "high", "xhigh"], "default": "none", "ids": ["gpt-5.4-2026-03-05"] },
+      "gpt-5.4-pro": { "levels": ["medium", "high", "xhigh"], "default": "medium", "ids": ["gpt-5.4-pro-2026-03-05"] },
+      "gpt-5.4-mini": { "levels": ["none", "low", "medium", "high", "xhigh"], "default": "none", "ids": ["gpt-5.4-mini-2026-03-17"] },
+      "gpt-5.4-nano": { "levels": ["none", "low", "medium", "high", "xhigh"], "default": "none", "ids": ["gpt-5.4-nano-2026-03-17"] },
+      "gpt-5.3-codex": { "levels": ["low", "medium", "high", "xhigh"] },
+      "gpt-5.2": { "levels": ["none", "low", "medium", "high", "xhigh"], "default": "none", "ids": ["gpt-5.2-2025-12-11"] },
+      "gpt-5.2-pro": { "levels": ["medium", "high", "xhigh"], "ids": ["gpt-5.2-pro-2025-12-11"] },
+      "gpt-5.2-codex": { "levels": ["low", "medium", "high", "xhigh"] },
+      "gpt-5.1": { "levels": ["none", "low", "medium", "high"], "default": "none", "ids": ["gpt-5.1-2025-11-13"] },
+      "gpt-5": { "levels": ["minimal", "low", "medium", "high"], "ids": ["gpt-5-2025-08-07"] },
+      "gpt-5-pro": { "levels": ["high"], "default": "high", "ids": ["gpt-5-pro-2025-10-06"] },
+      "gpt-oss-120b": { "levels": ["low", "medium", "high"] },
+      "gpt-oss-20b": { "levels": ["low", "medium", "high"] }
+    }
+  },
+  "unpublished": {
+    "description": "Pages that list 'Reasoning token support' but publish no reasoning.effort levels, with the snapshots/aliases they list. These get the levels every published model of the same kind accepts (computed from 'published'; a model with a 'pro' name segment is compared with the published pro models).",
+    "models": {
+      "gpt-5.6-cyber": ["gpt-daybreak-red-latest"],
+      "gpt-5.1-codex-max": [],
+      "gpt-5.1-codex": [],
+      "gpt-5.1-codex-mini": [],
+      "gpt-5-codex": [],
+      "gpt-5-mini": ["gpt-5-mini-2025-08-07"],
+      "gpt-5-nano": ["gpt-5-nano-2025-08-07"],
+      "codex-mini-latest": [],
+      "o4-mini": ["o4-mini-2025-04-16"],
+      "o3": ["o3-2025-04-16"],
+      "o3-mini": ["o3-mini-2025-01-31"],
+      "o3-pro": ["o3-pro-2025-06-10"],
+      "o1": ["o1-2024-12-17"],
+      "o1-pro": ["o1-pro-2025-03-19"],
+      "o3-deep-research": ["o3-deep-research-2025-06-26"],
+      "o4-mini-deep-research": ["o4-mini-deep-research-2025-06-26"],
+      "computer-use-preview": ["computer-use-preview-2025-03-11"]
+    }
+  },
+  "not_reasoning": {
+    "description": "Chat models whose OpenAI page lists no reasoning support. No effort is offered or sent.",
+    "models": {
+      "chat-latest": [],
+      "gpt-5.3-chat-latest": [],
+      "gpt-5.2-chat-latest": [],
+      "gpt-5.1-chat-latest": [],
+      "gpt-5-chat-latest": [],
+      "gpt-4.1": ["gpt-4.1-2025-04-14"],
+      "gpt-4.1-mini": ["gpt-4.1-mini-2025-04-14"],
+      "gpt-4.1-nano": ["gpt-4.1-nano-2025-04-14"],
+      "gpt-4o": ["gpt-4o-2024-08-06"],
+      "gpt-4o-mini": ["gpt-4o-mini-2024-07-18"],
+      "gpt-4.5-preview": ["gpt-4.5-preview-2025-02-27"],
+      "chatgpt-4o-latest": [],
+      "gpt-4-turbo": ["gpt-4-turbo-2024-04-09"],
+      "gpt-4": ["gpt-4-0613"],
+      "gpt-3.5-turbo": ["gpt-3.5-turbo-0125"]
+    }
+  },
+  "effort_not_accepted": {
+    "description": "Reasoning models that predate the reasoning_effort parameter (it arrived with o1-2024-12-17); OpenAI rejects it for them. No effort is offered or sent.",
+    "models": {
+      "o1-mini": ["o1-mini-2024-09-12"],
+      "o1-preview": ["o1-preview-2024-09-12"]
+    }
+  },
+  "reasoning_names": {
+    "description": "An ID in none of the lists above whose name matches a pattern is treated as an OpenAI reasoning model (a new release, alias or variant) unless one of its '-'-separated name segments is an excluded marker.",
+    "patterns": ["^o[1-9][0-9]*(-|$)", "^gpt-([5-9]|[1-9][0-9]+)(\\.[0-9]+)?(-|$)"],
+    "excluded_segments": ["chat", "search", "audio", "realtime", "transcribe", "tts", "image", "embedding", "moderation"]
+  }
+}

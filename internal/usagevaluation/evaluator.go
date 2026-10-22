@@ -1,0 +1,221 @@
+package usagevaluation
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+const DefaultComparisonTier = "standard"
+
+type PricingReader interface {
+	Status(context.Context) (seam.PricingStatusReply, error)
+	Snapshot(context.Context, seam.OpaqueID) (seam.PricingSnapshot, error)
+	Estimate(context.Context, seam.PricingEstimateRequest) (seam.PricingEstimate, error)
+	seam.PricingEstimateReader
+}
+
+// PricingRefreshRecalculator adds one refresh-driven link for a previously
+// unpriced estimate. It is separate from explicit operator recalculation.
+type PricingRefreshRecalculator interface {
+	RecalculateIfAbsent(context.Context, seam.OpaqueID, seam.OpaqueID) (seam.PricingEstimate, error)
+}
+
+type PricingIdentityRecalculator interface {
+	RecalculateIfIdentityImproved(context.Context, seam.OpaqueID, seam.OpaqueID) (seam.PricingEstimate, bool, error)
+}
+
+type Evaluator struct {
+	usage          seam.UsageAttemptReader
+	pricing        PricingReader
+	comparisonTier string
+}
+
+func New(usage seam.UsageAttemptReader, pricing PricingReader, comparisonTier string) *Evaluator {
+	if comparisonTier == "" {
+		comparisonTier = DefaultComparisonTier
+	}
+	return &Evaluator{usage: usage, pricing: pricing, comparisonTier: comparisonTier}
+}
+
+func (e *Evaluator) ValueAttempts(ctx context.Context, ids []seam.OpaqueID) (seam.UsageValuationReply, error) {
+	views, err := e.usage.AttemptsByID(ctx, ids)
+	if err != nil {
+		return seam.UsageValuationReply{}, err
+	}
+	return e.valueCaptured(ctx, ids, views)
+}
+
+// ValueCapturedAttempts prices the exact normalized views supplied by a
+// caller. It does not re-read usage, preserving the caller's pinned ledger
+// snapshot when comparisons stream across multiple bounded batches.
+func (e *Evaluator) ValueCapturedAttempts(ctx context.Context, views []seam.UsageAttemptView) (seam.UsageValuationReply, error) {
+	ids := make([]seam.OpaqueID, 0, len(views))
+	for _, view := range views {
+		ids = append(ids, view.Attribution.AttemptID)
+	}
+	return e.valueCaptured(ctx, ids, views)
+}
+
+func (e *Evaluator) valueCaptured(ctx context.Context, ids []seam.OpaqueID, views []seam.UsageAttemptView) (seam.UsageValuationReply, error) {
+	reply := seam.UsageValuationReply{ObservedAt: time.Now().UTC(), Attempts: make([]seam.UsageAttemptValuation, 0, len(ids))}
+	byID := make(map[seam.OpaqueID]seam.UsageAttemptView, len(views))
+	for _, view := range views {
+		byID[view.Attribution.AttemptID] = view
+	}
+	prior := make(map[estimateKey]seam.PricingEstimate)
+	if retained, readErr := e.pricing.EstimatesByAttemptIDs(ctx, ids); readErr == nil {
+		for _, estimate := range retained {
+			key := estimateKey{estimate.AttemptID, estimate.MeasurementFingerprint, estimate.Kind}
+			if current, exists := prior[key]; !exists || estimateLater(estimate, current) {
+				prior[key] = estimate
+			}
+		}
+	}
+	for _, id := range uniqueIDs(ids) {
+		view, ok := byID[id]
+		if !ok {
+			reply.Attempts = append(reply.Attempts, seam.UsageAttemptValuation{AttemptID: id, State: seam.UsageValuationUnavailable, Reason: "usage_attempt_not_found"})
+			continue
+		}
+		item, err := e.valueOne(ctx, view, prior)
+		if err != nil {
+			return seam.UsageValuationReply{}, err
+		}
+		reply.Attempts = append(reply.Attempts, item)
+	}
+	return reply, nil
+}
+
+type estimateKey struct {
+	attempt           seam.OpaqueID
+	fingerprint, kind string
+}
+
+func (e *Evaluator) valueOne(ctx context.Context, view seam.UsageAttemptView, prior map[estimateKey]seam.PricingEstimate) (seam.UsageAttemptValuation, error) {
+	request, state, reason := e.requestFor(view)
+	item := seam.UsageAttemptValuation{AttemptID: view.Attribution.AttemptID, State: state, Reason: reason}
+	if state != "estimable" {
+		return item, nil
+	}
+	fingerprint, err := measurementFingerprint(view, request)
+	if err != nil {
+		return item, err
+	}
+	request.MeasurementFingerprint = fingerprint
+	item.MeasurementFingerprint, item.Kind = fingerprint, request.Kind
+	if old, ok := prior[estimateKey{request.AttemptID, fingerprint, request.Kind}]; ok {
+		if old.SnapshotID == "" {
+			status, statusErr := e.pricing.Status(ctx)
+			if statusErr == nil {
+				for _, source := range status.Sources {
+					if source.VendorID != request.VendorID || source.SnapshotID == "" {
+						continue
+					}
+					if refresh, ok := e.pricing.(PricingRefreshRecalculator); ok {
+						if linked, linkErr := refresh.RecalculateIfAbsent(ctx, old.EstimateID, source.SnapshotID); linkErr == nil {
+							old = linked
+						}
+					}
+					break
+				}
+			}
+		}
+		if old.Coverage == "partial" && (old.ModelDisplayName == "" || old.ModelObservationID == "") {
+			status, statusErr := e.pricing.Status(ctx)
+			if statusErr == nil {
+				for _, source := range status.Sources {
+					if source.VendorID != request.VendorID || source.SnapshotID == "" || source.SnapshotID == old.SnapshotID {
+						continue
+					}
+					if recalculator, ok := e.pricing.(PricingIdentityRecalculator); ok {
+						if corrected, changed, recalcErr := recalculator.RecalculateIfIdentityImproved(ctx, old.EstimateID, source.SnapshotID); recalcErr == nil && changed {
+							old = corrected
+						}
+					}
+					break
+				}
+			}
+		}
+		item.State, item.Estimate = seam.UsageValuationEstimated, &old
+		return item, nil
+	}
+	status, err := e.pricing.Status(ctx)
+	if err != nil {
+		item.State, item.Reason = seam.UsageValuationUnavailable, "pricing_status_unavailable"
+		return item, nil
+	}
+	var snapshotID seam.OpaqueID
+	for _, source := range status.Sources {
+		if source.VendorID == request.VendorID {
+			snapshotID = source.SnapshotID
+			break
+		}
+	}
+	if snapshotID != "" {
+		snapshot, snapshotErr := e.pricing.Snapshot(ctx, snapshotID)
+		if snapshotErr != nil {
+			item.State, item.Reason = seam.UsageValuationUnavailable, "selected_pricing_snapshot_unavailable"
+			return item, nil
+		}
+		request.PricingSnapshotID = snapshotID
+		if request.VendorID == "anthropic" {
+			request.ModelDisplayName, request.ModelObservationID = exactAnthropicIdentity(snapshot, request.VendorModelID)
+		}
+	}
+	estimate, err := e.pricing.Estimate(ctx, request)
+	if err != nil {
+		item.State, item.Reason = seam.UsageValuationUnavailable, "pricing_estimate_unavailable"
+		return item, nil
+	}
+	item.State, item.Estimate = seam.UsageValuationEstimated, &estimate
+	return item, nil
+}
+
+func estimateLater(candidate, current seam.PricingEstimate) bool {
+	if candidate.CalculatedAt.After(current.CalculatedAt) {
+		return true
+	}
+	return candidate.CalculatedAt.Equal(current.CalculatedAt) && candidate.EstimateID > current.EstimateID
+}
+
+func uniqueIDs(ids []seam.OpaqueID) []seam.OpaqueID {
+	seen := make(map[seam.OpaqueID]bool, len(ids))
+	out := make([]seam.OpaqueID, 0, len(ids))
+	for _, id := range ids {
+		if id != "" && !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func exactAnthropicIdentity(snapshot seam.PricingSnapshot, model string) (string, seam.OpaqueID) {
+	name, observation, found := "", seam.OpaqueID(""), false
+	for _, rate := range snapshot.Rates {
+		if rate.VendorID != "anthropic" || rate.VendorModelID != model || rate.ModelDisplayName == "" || rate.ModelObservationID == "" {
+			continue
+		}
+		if !found {
+			name, observation, found = rate.ModelDisplayName, rate.ModelObservationID, true
+			continue
+		}
+		if name != rate.ModelDisplayName || observation != rate.ModelObservationID {
+			return "", ""
+		}
+	}
+	if !found {
+		return "", ""
+	}
+	return name, observation
+}
+
+func validateUsageAttempt(view seam.UsageAttemptView) error {
+	if view.Attribution.AttemptID == "" {
+		return fmt.Errorf("usage valuation: canonical attempt has no attempt ID")
+	}
+	return nil
+}

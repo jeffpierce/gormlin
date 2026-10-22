@@ -1,0 +1,90 @@
+// Package objects stores immutable bytes by their SHA-256 digest. Metadata and
+// logical references belong to callers' ledgers, never to files in this store.
+package objects
+
+import (
+	"context"
+	"encoding/hex"
+	"fmt"
+	"mime"
+	"path/filepath"
+	"strings"
+)
+
+const MaxSize int64 = 32 << 20
+
+const (
+	CodeMissing   = "missing"
+	CodeCorrupt   = "corrupt"
+	CodeInvalid   = "invalid"
+	CodeTooLarge  = "too_large"
+	CodeCancelled = "cancelled"
+	CodeIO        = "io"
+)
+
+type Ref struct {
+	Digest    string `json:"digest"`
+	MediaType string `json:"media_type"`
+	Size      int64  `json:"size"`
+}
+
+// Root is the exact absolute <DataRoot>/objects directory.
+type Store struct{ Root string }
+
+// Error reports metadata only. Cause remains available through errors.Is/As;
+// its text is deliberately not copied into ordinary object-store diagnostics.
+type Error struct {
+	Code  string
+	Op    string
+	Cause error
+}
+
+func (e *Error) Error() string { return fmt.Sprintf("objects %s: %s", e.Op, e.Code) }
+func (e *Error) Unwrap() error { return e.Cause }
+
+func failure(op, code string, cause error) error {
+	return &Error{Code: code, Op: op, Cause: cause}
+}
+
+func validMediaType(value string) bool {
+	parsed, params, err := mime.ParseMediaType(value)
+	return err == nil && len(params) == 0 && parsed == value &&
+		strings.Count(value, "/") == 1 && !strings.Contains(value, "*")
+}
+
+func validateRef(ref Ref) error {
+	if ref.Size > MaxSize {
+		return failure("validate", CodeTooLarge, nil)
+	}
+	if ref.Size < 0 || len(ref.Digest) != 64 || ref.Digest != strings.ToLower(ref.Digest) || !validMediaType(ref.MediaType) {
+		return failure("validate", CodeInvalid, nil)
+	}
+	if _, err := hex.DecodeString(ref.Digest); err != nil {
+		return failure("validate", CodeInvalid, nil)
+	}
+	return nil
+}
+
+func (s Store) Path(ref Ref) (string, error) {
+	if err := validateRef(ref); err != nil {
+		return "", err
+	}
+	if s.Root == "" || !filepath.IsAbs(s.Root) {
+		return "", failure("path", CodeInvalid, nil)
+	}
+	return filepath.Join(s.Root, "sha256", ref.Digest[:2], ref.Digest[2:4], ref.Digest), nil
+}
+
+func (s Store) URI(ref Ref) string {
+	if validateRef(ref) != nil {
+		return ""
+	}
+	return "gormlin-objects://sha256/" + ref.Digest[:2] + "/" + ref.Digest[2:4] + "/" + ref.Digest
+}
+
+func checkContext(ctx context.Context, op string) error {
+	if err := ctx.Err(); err != nil {
+		return failure(op, CodeCancelled, err)
+	}
+	return nil
+}

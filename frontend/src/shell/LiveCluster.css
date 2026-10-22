@@ -1,0 +1,22 @@
+.gormlinLiveCluster { display: flex; align-items: center; gap: 3px; min-width: 0; height: 32px; padding: 0 var(--space-xs); border-radius: 8px; background: var(--color-shell-cluster); }
+.gormlinLiveCluster__chip { display: inline-flex; align-items: center; gap: 7px; min-width: 0; height: 26px; padding: 0 10px; border-radius: 6px; font-size: var(--font-size-12-5); font-weight: 600; line-height: 1; white-space: nowrap; }
+.gormlinLiveCluster__chip .statusIndicator { flex: 0 0 auto; }
+.gormlinLiveCluster__chip .gormlinStatusIcon__glyph { width: 13px; height: 13px; }
+.gormlinLiveCluster__count { color: inherit; }
+.gormlinLiveCluster__word { color: inherit; }
+.gormlinLiveCluster__chip--running { background: var(--color-cluster-running-background); color: var(--color-cluster-running-text); }
+.gormlinLiveCluster__chip--holding { background: var(--color-cluster-holding-background); color: var(--color-cluster-holding-text); font-weight: 700; }
+.gormlinLiveCluster__chip--failed { background: var(--color-cluster-failed-background); color: var(--color-cluster-failed-text); font-weight: 700; }
+.gormlinLiveCluster__chip--unknown { background: var(--color-shell-control); color: var(--color-neutral-text); }
+.gormlinLiveCluster__chip--uncertain { background: var(--color-shell-control); color: var(--color-neutral-text); font-weight: 700; }
+[data-shell-mode='compact'] .gormlinLiveCluster__word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+[data-shell-mode='compact'] .gormlinLiveCluster__chip { gap: 6px; padding-inline: 8px; }
+@media (forced-colors: active) {
+  .gormlinLiveCluster__chip { background: Canvas; border: 1px solid CanvasText; color: CanvasText; }
+}
+
+[data-shell-mode='compact'] .gormlinLiveCluster { height: 30px; border-radius: 7px; }
+[data-shell-mode='compact'] .gormlinLiveCluster__chip { height: 24px; font-size: var(--font-size-12); font-weight: 700; }
+.gormlinLiveCluster__chip--action { border: 0; font-family: inherit; cursor: pointer; }
+.gormlinLiveCluster__extra { font-weight: 600; opacity: 0.85; }
+[data-shell-mode='compact'] .gormlinLiveCluster__extra { display: none; }

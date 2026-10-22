@@ -1,0 +1,120 @@
+import { useState, type ReactNode } from 'react';
+import type { HostClient, HostReady } from '../bridge/client';
+import type { ComposerBinding, ComposerOperation } from '../shell/composerTypes';
+import type { RouteModelChoice } from '../shell/routeModelChoice';
+import { DiagnosticsSection } from '../diagnostics/DiagnosticsSection';
+import { useRecentProblems } from '../diagnostics/useRecentProblems';
+import { RequestPolicyPanel } from './RequestPolicyPanel';
+import { PricingPanel } from '../pricing/PricingPanel';
+import { ProviderAccountsPanel } from './ProviderAccountsPanel';
+import { StandingAgentsPanel } from './StandingAgentsPanel';
+import type { StandingAgentDefinition } from '../bridge/requestPolicyWire';
+import './requestPolicy.css';
+import { DAGRuns } from '../dag/DAGRuns';
+import { DAGHolds } from '../dag/DAGHolds';
+import { DAGStopDiagnostics } from '../control-plane/DAGStopDiagnostics';
+import '../control-plane/DAGStopDiagnostics.css';
+import './adminSections.css';
+import type { ProviderTopologyObservation } from './providerTopologyObservation';
+import { GeneralPanel } from './GeneralPanel';
+import { CredentialsAdminPanel, IntegrationsAdminPanel, MemoryBankAdminPanel, SessionsAdminPanel, ToolsAdminPanel } from './AdminRuntimePanels';
+import { AlertsCeilingsSurface } from '../control-plane/AlertsCeilingsSurface';
+import type { AlertNotifications } from '../control-plane/useAlertNotifications';
+import type { ActivationNotice } from '../control-plane/alertActivation';
+import type { AlertEvent } from '../bridge/alertsWire';
+import type { MemoryBankController } from './useMemoryBankController';
+import type { MemorySemanticController } from './useMemorySemanticController';
+import type { MemoryIndexController } from './useMemoryIndexController';
+import type { MemoryGraphMutationController } from './useMemoryGraphMutationController';
+import { TEAMS_UI_RELEASED } from '../shell/releaseFeatures';
+
+/** Canonical rail sections plus the two legacy deep links retained for Board. */
+export type AdminSection = 'general' | 'providers' | 'agents' | 'teamsChannels' | 'sessions' | 'memory' | 'tools' | 'integrations' | 'credentials' | 'diagnostics' | 'usage' | 'alerts' | 'runs';
+
+const sections: readonly { id: AdminSection; label: string }[] = [
+  { id: 'general', label: 'General' },
+  { id: 'providers', label: 'Providers' },
+  { id: 'agents', label: 'Agents' },
+  ...(TEAMS_UI_RELEASED ? [{ id: 'teamsChannels' as const, label: 'Team channels' }] : []),
+  { id: 'sessions', label: 'Sessions' },
+  { id: 'memory', label: 'Memory Bank' },
+  { id: 'tools', label: 'Tools & Sandbox' },
+  { id: 'integrations', label: 'Integrations' },
+  { id: 'credentials', label: 'Credentials' },
+  { id: 'diagnostics', label: 'Diagnostics' },
+  { id: 'usage', label: 'Usage & limits' },
+  { id: 'alerts', label: 'Alerts & Ceilings' },
+  { id: 'runs', label: 'Runs & worker controls' },
+];
+
+export interface AdminViewProps {
+  readonly displayControls?: ReactNode;
+  readonly memoryBank: MemoryBankController;
+  readonly memorySemantic: MemorySemanticController;
+  readonly memoryIndex: MemoryIndexController;
+  readonly memoryGraph: MemoryGraphMutationController;
+  readonly alerts?: AlertNotifications;
+  /** State of a clicked OS notification whose target moved; the exact-event case navigates instead. */
+  readonly alertActivation?: ActivationNotice | null;
+  readonly onOpenAlertEvent?: (event: AlertEvent) => void;
+  readonly client: HostClient;
+  readonly operations?: readonly ComposerOperation[];
+  readonly selectedBinding?: ComposerBinding;
+  readonly selectedRouteModel?: RouteModelChoice | null;
+  readonly conversationId?: string;
+  readonly ready?: HostReady | null;
+  readonly bindings?: HostReady['bindings'];
+  readonly onNewAgentConversation?: (definition: StandingAgentDefinition) => Promise<void> | void;
+  readonly onResumeConversation?: (conversationId: string) => Promise<void>;
+  readonly commandJobs?: ReactNode;
+  readonly runListObservation?: ReactNode;
+  readonly teamsChannels?: ReactNode;
+  readonly selectedRunId?: string;
+  readonly onSelectRun?: (runId: string) => void;
+  readonly onProbeBoard?: () => void;
+  readonly onOpenUsage?: () => void;
+  readonly onOpenSetup?: () => void;
+  readonly topology: ProviderTopologyObservation;
+  readonly section?: AdminSection;
+  readonly onSectionChange?: (section: AdminSection) => void;
+}
+
+export function AdminView({ displayControls, client, memoryBank, memorySemantic, memoryIndex, memoryGraph, alerts, alertActivation, onOpenAlertEvent, conversationId, ready, bindings = [], onNewAgentConversation, onResumeConversation, commandJobs, runListObservation, teamsChannels, selectedRunId, onSelectRun, onOpenUsage, onOpenSetup, topology, section, onSectionChange }: AdminViewProps) {
+  const [localSection, setLocalSection] = useState<AdminSection>('general');
+  const [query, setQuery] = useState('');
+  const requestedSection = section ?? localSection;
+  const activeSection = requestedSection === 'teamsChannels' && !TEAMS_UI_RELEASED ? 'general' : requestedSection;
+  const setActiveSection = onSectionChange ?? setLocalSection;
+  const providerCount = topology.view?.accounts.length;
+  const diagnosticsState = useRecentProblems(client, activeSection === 'diagnostics');
+  const diagnosticsCount = diagnosticsState.unseen;
+  const visibleSections = sections.filter((item) => item.label.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
+  return <div className="adminView">
+    <aside className="adminView__rail" aria-label="Admin sections">
+      <div className="adminView__search"><label htmlFor="admin-section-search">Search settings</label><div className="adminView__searchBox"><svg aria-hidden="true" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.4" /><path d="M10.4 10.4 14 14" /></svg><input id="admin-section-search" type="search" value={query} placeholder="Search settings" onChange={(event) => setQuery(event.target.value)} /></div></div>
+      <nav className="adminView__nav">
+        {visibleSections.map((item) => { const badge = item.id === 'providers' && providerCount !== undefined ? String(providerCount) : item.id === 'diagnostics' && diagnosticsCount > 0 ? String(diagnosticsCount) : undefined; return <button key={item.id} id={`admin-section-${item.id}`} type="button" aria-current={activeSection === item.id ? 'page' : undefined} className={activeSection === item.id ? 'adminView__navButton adminView__navButton--selected' : 'adminView__navButton'} onClick={() => setActiveSection(item.id)}><span>{item.label}</span>{badge ? <span aria-label={item.id === 'diagnostics' ? `${badge} unseen errors` : undefined} className={item.id === 'diagnostics' ? 'adminView__badge adminView__badge--error' : 'adminView__badge'}>{item.id === 'diagnostics' ? `${badge} ERR` : badge}</span> : null}</button>; })}
+      </nav>
+    </aside>
+    <main className="adminView__main">
+      <div className="adminView__body">
+        {activeSection === 'general' && <GeneralPanel client={client} displayControls={displayControls} />}
+        {activeSection === 'providers' && <section className="adminView__section" aria-labelledby="admin-providers-heading"><header className="adminView__pageHeader"><h1 id="admin-providers-heading">Providers</h1></header><ProviderAccountsPanel client={client} observation={topology} /></section>}
+        {activeSection === 'agents' && <section className="adminView__section" aria-labelledby="admin-agents-heading"><header className="adminView__pageHeader"><h1 id="admin-agents-heading">Agents</h1><p>Manage standing agent identities and instructions.</p></header><StandingAgentsPanel client={client} topology={topology} onNewAgentConversation={onNewAgentConversation} /></section>}
+        {activeSection === 'teamsChannels' && teamsChannels}
+        {activeSection === 'usage' && <section className="adminView__section" aria-labelledby="admin-usage-heading"><header className="adminView__pageHeader"><h1 id="admin-usage-heading">Usage &amp; limits</h1><p>Review configured request ceilings and observed account attribution.</p></header>{onOpenUsage && <div className="adminView__sectionAction"><button type="button" onClick={onOpenUsage}>Open usage details</button></div>}<RequestPolicyPanel client={client} /><PricingPanel client={client} /></section>}
+        {activeSection === 'alerts' && <AlertsCeilingsSurface client={client} notifications={alerts} activation={alertActivation} onOpenEvent={onOpenAlertEvent} active={activeSection === 'alerts'} onOpenUsage={onOpenUsage} />}
+        {activeSection === 'diagnostics' && <DiagnosticsSection client={client} active reply={diagnosticsState.reply} error={diagnosticsState.error} unseen={diagnosticsCount} />}
+        {activeSection === 'runs' && <section className="adminView__section" aria-labelledby="admin-runs-heading"><header className="adminView__pageHeader"><h1 id="admin-runs-heading" tabIndex={-1}>Runs &amp; worker controls</h1><p>Inspect holds and durable run state from the live DAG bridge.</p></header><DAGHolds client={client} /><DAGRuns client={client} ready={ready} bindings={bindings} onResumeConversation={onResumeConversation} selectedRunId={selectedRunId} onSelectRun={onSelectRun} runListObservation={runListObservation} /><DAGStopDiagnostics client={client} />{commandJobs}</section>}
+        {activeSection === 'memory' && <MemoryBankAdminPanel client={client} controller={memoryBank} semantic={memorySemantic} index={memoryIndex} graph={memoryGraph} />}
+        {activeSection === 'sessions' && <SessionsAdminPanel client={client} ready={ready} topology={topology} conversationId={conversationId} onResumeConversation={onResumeConversation} />}
+        {activeSection === 'tools' && <ToolsAdminPanel client={client} ready={ready} topology={topology} />}
+        {activeSection === 'integrations' && <IntegrationsAdminPanel client={client} ready={ready} topology={topology} />}
+        {activeSection === 'credentials' && <CredentialsAdminPanel client={client} topology={topology} />}
+        {activeSection === 'general' && onOpenSetup && <div className="adminView__sectionAction"><button type="button" onClick={onOpenSetup}>Open setup wizard</button></div>}
+      </div>
+    </main>
+  </div>;
+}
+
+export default AdminView;

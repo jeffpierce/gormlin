@@ -1,0 +1,113 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { HostClient } from '../bridge/client';
+import type { SurfaceEndpoint } from '../bridge/conversationWire';
+import type { ReviewOpenTarget } from '../bridge/reviewWire';
+import type { RunArtifactsOpenCommand, RunArtifactsOpenReceipt } from '../bridge/runArtifactsWire';
+import type { RunReviewCaptureCommand, RunReviewCaptureReply } from '../bridge/runReviewWire';
+import { ARTIFACT_READ_SUPERSEDED, readRunArtifactsSnapshot, type RunArtifactsSnapshot } from './readRunArtifactsSnapshot';
+import { projectRunArtifacts, runReviewSet } from './runArtifactPresentation';
+import { controlPlaneError } from './useControlPlane';
+
+export type ArtifactCommandRecord = { readonly kind: 'open'; readonly command: RunArtifactsOpenCommand; readonly receipt?: RunArtifactsOpenReceipt; readonly pending: boolean; readonly error: string }
+  | { readonly kind: 'capture'; readonly command: RunReviewCaptureCommand; readonly receipt?: RunReviewCaptureReply; readonly pending: boolean; readonly error: string };
+interface Observation {
+  readonly scope: string; readonly snapshot?: RunArtifactsSnapshot; readonly loading: boolean; readonly error: string;
+  readonly commands: readonly ArtifactCommandRecord[];
+}
+const empty = (scope: string): Observation => ({ scope, loading: false, error: '', commands: [] });
+
+export function useDAGJobsArtifacts(client: HostClient, options: {
+  readonly runId: string; readonly enabled: boolean; readonly active: boolean; readonly endpoint?: SurfaceEndpoint;
+  readonly onReviewProposal?: (id: string, target?: ReviewOpenTarget) => void;
+}) {
+  const { runId, enabled, active, endpoint, onReviewProposal } = options;
+  const qualified = enabled && Boolean(runId) && endpoint !== undefined;
+  const scope = JSON.stringify([qualified, runId, endpoint?.principal_id, endpoint?.host_id, endpoint?.endpoint_id, endpoint?.endpoint_generation]);
+  const live = useRef({ scope, active, onReviewProposal, epoch: 0 });
+  live.current = { scope, active, onReviewProposal, epoch: live.current.epoch + (live.current.scope !== scope || live.current.active !== active ? 1 : 0) };
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const [stored, setStored] = useState<Observation>(() => empty(''));
+  const [refreshId, setRefreshId] = useState(0);
+  const queryFlight = useRef<Promise<void> | null>(null);
+  const commandFlights = useRef(new Map<string, object>());
+  const observation = stored.scope === scope ? stored : empty(scope);
+  const patch = useCallback((captured: string, change: (previous: Observation) => Observation) => {
+    if (!mounted.current || live.current.scope !== captured) return;
+    setStored((previous) => change(previous.scope === captured ? previous : empty(captured)));
+  }, []);
+  const refresh = useCallback(() => setRefreshId((value) => value + 1), []);
+
+  useEffect(() => {
+    if (!qualified || !active) return;
+    let alive = true; let timer: ReturnType<typeof setTimeout> | undefined;
+    const current = () => alive && live.current.scope === scope && live.current.active;
+    const read = async () => {
+      while (queryFlight.current) await queryFlight.current;
+      if (!current()) return;
+      patch(scope, (previous) => ({ ...previous, loading: true, error: '' }));
+      const request = readRunArtifactsSnapshot(client, runId, current);
+      const flight = request.then(() => undefined, () => undefined);
+      queryFlight.current = flight;
+      try {
+        const snapshot = await request;
+        if (current()) patch(scope, (previous) => ({ ...previous, snapshot, error: '' }));
+      } catch (cause) {
+        if (cause !== ARTIFACT_READ_SUPERSEDED && current()) patch(scope, (previous) => ({ ...previous, error: controlPlaneError(cause) }));
+      } finally {
+        if (queryFlight.current === flight) queryFlight.current = null;
+        if (current()) {
+          patch(scope, (previous) => ({ ...previous, loading: false }));
+          timer = setTimeout(() => void read(), 2000);
+        }
+      }
+    };
+    void read();
+    return () => { alive = false; if (timer !== undefined) clearTimeout(timer); };
+  }, [active, client, patch, qualified, refreshId, runId, scope]);
+
+  const snapshot = observation.snapshot;
+  const presentation = useMemo(() => snapshot ? projectRunArtifacts(snapshot) : undefined, [snapshot]);
+  const saveCommand = (record: ArtifactCommandRecord) => patch(scope, (previous) => ({ ...previous,
+    commands: [...previous.commands.filter((item) => item.command.command_id !== record.command.command_id), record] }));
+  const execute = async (record: ArtifactCommandRecord) => {
+    if (!mounted.current || !qualified || live.current.scope !== scope || !live.current.active || commandFlights.current.has(record.command.command_id)) return;
+    const epoch = live.current.epoch;
+    const token = {}; commandFlights.current.set(record.command.command_id, token);
+    saveCommand({ ...record, pending: true, error: '' });
+    try {
+      if (record.kind === 'open') {
+        const receipt = await client.openRunArtifact(record.command);
+        saveCommand({ ...record, pending: false, error: '', receipt });
+        if (mounted.current && live.current.scope === scope && live.current.epoch === epoch && live.current.active && receipt.effect === 'review_diff_loaded' && receipt.state === 'loaded') {
+          live.current.onReviewProposal?.(receipt.proposal_id!, { path: receipt.path, location_id: receipt.location_id, digest: receipt.digest, revision: receipt.revision });
+        }
+      } else {
+        const receipt = await client.captureRunReview(record.command);
+        saveCommand({ ...record, pending: false, error: '', receipt });
+        if (mounted.current && live.current.scope === scope && live.current.epoch === epoch && live.current.active) live.current.onReviewProposal?.(receipt.proposal.proposal_id, { digest: receipt.proposal.digest, revision: receipt.proposal.revision });
+      }
+      if (mounted.current && live.current.scope === scope) refresh();
+    } catch (cause) { saveCommand({ ...record, pending: false, error: controlPlaneError(cause) }); }
+    finally { if (commandFlights.current.get(record.command.command_id) === token) commandFlights.current.delete(record.command.command_id); }
+  };
+  const open = (rowId: string, action: 'diff' | 'open') => {
+    const file = presentation?.rows.get(rowId), target = file?.action;
+    if (!snapshot || !file || !target || target.kind !== action) return;
+    if (action === 'diff' && !onReviewProposal) return;
+    const command: RunArtifactsOpenCommand = { command_id: crypto.randomUUID(), run_id: runId, snapshot_id: snapshot.snapshot_id,
+      artifact_id: file.artifact_id, source_id: target.source_id, action: target.kind,
+      ...(target.version_id === undefined ? {} : { version_id: target.version_id }), ...(target.location_id === undefined ? {} : { location_id: target.location_id }) };
+    void execute({ kind: 'open', command, pending: false, error: '' });
+  };
+  const sourceSet = snapshot ? runReviewSet(snapshot) : undefined;
+  const canReviewAll = qualified && active && Boolean(onReviewProposal && sourceSet) && snapshot?.uncommitted_count !== 0;
+  const reviewAll = () => {
+    if (!canReviewAll || !sourceSet) return;
+    void execute({ kind: 'capture', command: { command_id: crypto.randomUUID(), source_set: sourceSet }, pending: false, error: '' });
+  };
+  return { ...observation, model: presentation?.model, canReviewAll, reviewAll,
+    onDiff: onReviewProposal ? (id: string) => open(id, 'diff') : undefined, onOpen: (id: string) => open(id, 'open'),
+    refresh, retry: (record: ArtifactCommandRecord) => void execute(record) };
+}
+export type DAGJobsArtifactsController = ReturnType<typeof useDAGJobsArtifacts>;

@@ -1,0 +1,246 @@
+package browser
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"github.com/jeffpierce/gormlin/internal/objects"
+	"github.com/jeffpierce/gormlin/internal/tools"
+)
+
+const (
+	// FamilyName is the tool name advertised to the provider.
+	FamilyName = "browser"
+
+	// Typed error codes. CodeUnknown/CodeDenied reuse the fs family's exact
+	// stable strings (internal/tools/fs/family.go) since both are the same
+	// tools-contract vocabulary (ERR-TOOL-*). CodeTarget and CodeCapture are
+	// new to this family, per the browser-family brief's G1 hazard refusal
+	// and D7 black-capture rules.
+	CodeUnknown = "ERR-TOOL-UNKNOWN"
+	CodeDenied  = "ERR-TOOL-DENIED"
+	CodeTarget  = "ERR-BROWSER-TARGET"
+	CodeCapture = "ERR-BROWSER-CAPTURE"
+	// CodeInputRefused: the host refused a native input unit by name before
+	// dispatching it; nothing reached the page.
+	CodeInputRefused = "ERR-BROWSER-INPUT-REFUSED"
+)
+
+// Error is this family's typed error, matching the fs family's shape
+// (internal/tools/fs/family.go's Error) so callers can errors.As across both
+// families identically.
+type Error struct {
+	Code    string
+	Action  string
+	Message string
+	Hazard  string // set only for CodeTarget: HazardCovered/HazardOffViewport/HazardDisabled
+	Cause   error
+}
+
+func (e *Error) Error() string {
+	if e == nil {
+		return "<nil>"
+	}
+	if e.Hazard != "" {
+		return fmt.Sprintf("%s (%s): %s [hazard=%s]", e.Code, e.Action, e.Message, e.Hazard)
+	}
+	if e.Action != "" {
+		return fmt.Sprintf("%s (%s): %s", e.Code, e.Action, e.Message)
+	}
+	return fmt.Sprintf("%s: %s", e.Code, e.Message)
+}
+
+func (e *Error) Unwrap() error { return e.Cause }
+
+func newError(code, action, message string, cause error) *Error {
+	return &Error{Code: code, Action: action, Message: message, Cause: cause}
+}
+
+func newTargetError(action string, target Target) *Error {
+	return &Error{
+		Code:    CodeTarget,
+		Action:  action,
+		Message: fmt.Sprintf("target is not safe to drive: %s", target.Reason),
+		Hazard:  target.Hazard,
+	}
+}
+
+// FamilyDefinition is the single advertised definition for the browser
+// family: a flat, closed schema carrying every action's fields (the fs
+// family's precedent, internal/tools/fs/family.go's FamilyDefinition).
+func FamilyDefinition() tools.ToolDefinition {
+	return tools.ToolDefinition{
+		Name: FamilyName,
+		Description: "Browser actions against the embedded CEF engine: navigate, read_page, read_accessibility_tree, audit_accessibility, measure_contrast, " +
+			"click_selector, type_into_selector, scroll, screenshot, new_tab, back, forward, or reload. " +
+			"Browser input ownership is a host control: an idle lease expiry releases physical input but preserves the standing Allow agent grant. If Take the wheel or Stop agent revoked the grant, only the human may restore it; Watch it work resumes only the exact still-live displaced operation, while Allow agent applies to newly accepted operations only. Ownership refusal errors report the observed cause and timing. " +
+			"new_tab creates and activates a tab through the existing tab owner; optional url defaults to about:blank. Its issued receipt confirms tab registration/native dispatch, not document completion. " +
+			"scroll takes direction up/down/left/right and a positive integer CSS-pixel amount; it converts to platform CEF wheel units and issues a native wheel at the viewport center. wheel_conversion discloses native units and nominal pixel quantization. Readback observes document offsets and the nearest scrollable ancestor under the wheel target; the result names which moved, and no observed movement is reported as scroll_no_effect. " +
+			"For navigation, issued confirms native command dispatch only. A new_document_observed wait is an independent observation, not proof that this command loaded it; completion stays not_confirmed. An absent http_status means no HTTP status was observed in the latest native phase. Use read_page to inspect the current document. " +
+			"expected_context is OPTIONAL. For an initial/current selected-page read, omit the entire expected_context field: {\"action\":\"read_page\",\"format\":\"text\"}. Do not send {} or put tab_id/target_id there. To pin an earlier native context against replacement, copy the exact execution_context returned by an earlier page/accessibility read; a stale pin refuses rather than selecting a successor. " +
+			"read_page returns document_ready_state from the same DOM evaluation as URL/title/content, using unknown when the state is outside loading, interactive, complete, or cannot be read. Its host_snapshot is a separate, non-atomic host observation; document association remains unknown. " +
+			"read_page text selects a readable main/article when found, otherwise the body. Elements format preserves its content array and also returns readable_text for noninteractive status/receipt text. Both formats include content_scope and same-evaluation viewport offsets. Reads are instantaneous observations: document_ready_state complete does not confirm an input effect or a pending HTTP response. Read again to observe asynchronous results. truncated reports output, walk, or visibility limits encountered during the read, not completeness of every page region. " +
+			"limits.root_candidate_scan_limited reports only the root-selection heuristic. read_accessibility_tree returns Chromium-computed main-frame roles, names, and states. " +
+			"audit_accessibility runs bundled axe-core; measure_contrast reads computed CSS for a selector.",
+		InputSchema: []byte(browserSchema),
+	}
+}
+
+const browserSchema = `{"type":"object","additionalProperties":false,"required":["action"],"properties":{` +
+	`"action":{"type":"string","enum":["navigate","read_page","read_accessibility_tree","audit_accessibility","measure_contrast","click_selector","type_into_selector","scroll","screenshot","new_tab","back","forward","reload"]},` +
+	`"direction":{"type":"string","enum":["up","down","left","right"]},` +
+	`"amount":{"type":"integer","minimum":1,"maximum":2147483647},` +
+	`"url":{"type":"string"},` +
+	`"format":{"type":"string","enum":["text","elements"]},` +
+	`"expected_context":{"type":"object","description":"Optional native-context pin. Omit this entire field for an initial/current selected-page read. If supplied, copy all four fields from a previous result.execution_context; do not send an empty object, tab_id or target_id.","additionalProperties":false,"required":["browser_id","frame_id","renderer_id","context_id"],"properties":{` +
+	`"browser_id":{"type":"integer","minimum":1,"maximum":2147483647},` +
+	`"frame_id":{"type":"string","minLength":1,"maxLength":128},` +
+	`"renderer_id":{"type":"string","minLength":1,"maxLength":128},` +
+	`"context_id":{"type":"string","minLength":1,"maxLength":128}}},` +
+	`"selector":{"type":"string"},` +
+	`"text":{"type":"string"},` +
+	`"submit":{"type":"boolean"}` +
+	`}}`
+
+// Family holds the resolved dependencies this family's actions need. The
+// join constructs one Family (BrowserHost from internal/browser/cef, DOM from
+// internal/browser/dom, Objects from the immutable object store) and registers it.
+type Family struct {
+	AdmitMutation    func(context.Context, string) (context.Context, error)
+	ReadHostSnapshot func() ReadHostSnapshot
+	Navigation       Navigation
+	NewTab           NewTab
+	Host             BrowserHost
+	DOM              DOM
+	Objects          *objects.Store
+	Policy           tools.Policy
+}
+
+// Register installs the rich browser handler on the host registry, mirroring
+// the fs family's Register (internal/tools/fs/family.go).
+func Register(registry *tools.Registry, family *Family) {
+	if registry == nil || family == nil {
+		return
+	}
+	registry.RegisterRich(FamilyDefinition(), func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
+		return family.Dispatch(ctx, call)
+	})
+}
+
+// Dispatch decodes one family call after Registry.Run has made the shared tier
+// decision, then delegates to the action functions in actions.go.
+func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
+	var params map[string]any
+	if err := json.Unmarshal(call.Arguments, &params); err != nil || params == nil {
+		if err == nil {
+			err = fmt.Errorf("arguments must be a JSON object")
+		}
+		return tools.ToolResult{}, newError(CodeUnknown, "", "browser arguments are invalid", err)
+	}
+
+	action, ok := params["action"].(string)
+	if !ok || action == "" {
+		return tools.ToolResult{}, newError(CodeUnknown, "", "browser action is required", nil)
+	}
+	if !knownAction(action) {
+		return tools.ToolResult{}, newError(CodeUnknown, action, fmt.Sprintf("unknown browser action %q", action), nil)
+	}
+	if action == "scroll" {
+		if _, _, err := scrollArguments(params); err != nil {
+			return tools.ToolResult{}, newError(CodeUnknown, action, err.Error(), err)
+		}
+	}
+	if action == "new_tab" {
+		if _, err := newTabURL(params); err != nil {
+			return tools.ToolResult{}, newError(CodeUnknown, action, err.Error(), err)
+		}
+	}
+
+	execution := tools.ExecutionContextFrom(ctx)
+	execution.ToolCallID = call.ID
+	ctx = tools.WithExecutionContext(ctx, execution)
+	if mutatingAction(action) {
+		if f.AdmitMutation == nil {
+			return tools.ToolResult{}, newError(CodeDenied, action, "browser ownership authority unavailable", nil)
+		}
+		var err error
+		ctx, err = f.AdmitMutation(ctx, action)
+		if err != nil {
+			return tools.ToolResult{}, newError(CodeDenied, action, err.Error(), err)
+		}
+	}
+
+	logActionDispatch(ctx, action, params)
+
+	switch action {
+	case "navigate":
+		return f.navigate(ctx, params)
+	case "new_tab":
+		return f.newTab(ctx, params)
+	case "read_page":
+		return f.readPage(ctx, params)
+	case "read_accessibility_tree":
+		return f.readAccessibilityTree(ctx, params)
+	case "audit_accessibility":
+		return f.auditAccessibility(ctx, params)
+	case "measure_contrast":
+		return f.measureContrast(ctx, params)
+	case "click_selector":
+		return f.clickSelector(ctx, params)
+	case "scroll":
+		return f.scroll(ctx, params)
+	case "type_into_selector":
+		return f.typeIntoSelector(ctx, params)
+	case "screenshot":
+		if execution.OperationID == "" {
+			return tools.ToolResult{}, newError(CodeCapture, action, "host operation identity is unavailable", nil)
+		}
+		return f.screenshot(ctx, string(execution.OperationID), call.ID)
+	case "back":
+		return f.navigation(ctx, "back", "")
+	case "forward":
+		return f.navigation(ctx, "forward", "")
+	case "reload":
+		return f.navigation(ctx, "reload", "")
+	default:
+		// Unreachable: knownAction already filtered to this exact set.
+		return tools.ToolResult{}, newError(CodeUnknown, action, fmt.Sprintf("unhandled browser action %q", action), nil)
+	}
+}
+
+func knownAction(action string) bool {
+	switch action {
+	case "navigate", "new_tab", "read_page", "read_accessibility_tree", "audit_accessibility", "measure_contrast", "click_selector", "type_into_selector", "scroll", "screenshot", "back", "forward", "reload":
+		return true
+	default:
+		return false
+	}
+}
+
+func resourceFor(action string, params map[string]any) tools.Resource {
+	switch action {
+	case "click_selector", "type_into_selector", "measure_contrast":
+		return tools.Resource{Kind: "path", Primary: stringParam(params, "selector")}
+	default:
+		return tools.Resource{Kind: "url", Primary: stringParam(params, "url")}
+	}
+}
+
+func stringParam(params map[string]any, key string) string {
+	value, _ := params[key].(string)
+	return value
+}
+
+func requireString(params map[string]any, key string) (string, error) {
+	value := stringParam(params, key)
+	if value == "" {
+		return "", fmt.Errorf("%s is required", key)
+	}
+	return value, nil
+}
+
+func optionalBool(params map[string]any, key string) bool {
+	value, _ := params[key].(bool)
+	return value
+}

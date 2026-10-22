@@ -1,0 +1,172 @@
+package main
+
+// browserwiring.go -- wave-5b join: composition of the browser capability.
+// Uses the Browser view attached by the CEF-owned shell, the browser tool
+// family's registration, the ONE consumer of cef.Host.Events() and its
+// fan-out, gormlin.browser.state.v1 posting, and the stage-rect handler.
+//
+// FAN-OUT OWNERSHIP: cef.Host delivers every engine event on a single
+// channel. One goroutine routes observations to the toolbar and the legacy
+// reaction-event port. Native read replies settle directly in cef.Host and
+// never pass through console messages or this lossy observation fan-out.
+//
+// STATE OWNERSHIP: mu guards attached/url/title/reason. Writers: Start (the
+// caller goroutine, once) and fanout (its own goroutine). Readers: postState
+// under mu (copies, then posts outside the lock through the CEF page channel).
+// Router and adapter are written before Start returns and never
+// change after, read-only thereafter.
+
+import (
+	"context"
+	"log/slog"
+
+	"sync"
+
+	"github.com/jeffpierce/gormlin/internal/bridge"
+	"github.com/jeffpierce/gormlin/internal/browser/answersave"
+	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
+	browserlibrary "github.com/jeffpierce/gormlin/internal/browser/library"
+	"github.com/jeffpierce/gormlin/internal/browser/ownership"
+	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/shell"
+	"github.com/jeffpierce/gormlin/internal/tools"
+)
+
+type browserTargetBindingKey struct{}
+
+type browserTargetBinding struct {
+	handle     cef.Handle
+	targetID   string
+	generation uint64
+}
+
+func withBrowserTarget(ctx context.Context, binding browserTargetBinding) context.Context {
+	return context.WithValue(ctx, browserTargetBindingKey{}, binding)
+}
+
+func browserTargetFromContext(ctx context.Context) (browserTargetBinding, bool) {
+	binding, ok := ctx.Value(browserTargetBindingKey{}).(browserTargetBinding)
+	return binding, ok
+}
+
+type browserWiring struct {
+	ownership       *ownership.Authority
+	ownerStore      *ownership.Store
+	ownerEndpoint   seam.SurfaceEndpoint
+	cancelOperation func(context.Context, seam.OpaqueID) (seam.CancelOutcome, error)
+	answerValidator func(context.Context, seam.SurfaceEndpoint, seam.BrowserAnswerReference) error
+	answerPalace    *answersave.Coordinator
+	answerPrime     func(context.Context, seam.SurfaceEndpoint, string, bool) (seam.BrowserAnswerPrimeState, error)
+	focusAddress    func(context.Context) error
+	gate            Gate
+	sh              *shell.Shell
+	log             *slog.Logger
+
+	// Set once between construction and Start; read-only afterwards.
+	router  *bridge.Router
+	adapter *cefBrowserHost
+
+	stopFanout         context.CancelFunc
+	observationChanged chan struct{}
+
+	mu                 sync.Mutex
+	presentationMu     sync.Mutex
+	librarySaveMu      sync.Mutex
+	shuttingDown       bool
+	attached           bool
+	url                string
+	title              string
+	reason             string
+	targetID           string
+	generation         uint64
+	loading            bool
+	canGoBack          bool
+	canGoForward       bool
+	stateError         string
+	surfaceVisible     bool
+	observation        seam.BrowserObservation
+	lastNavigation     *seam.BrowserNavigationReceipt
+	lastKeyboard       *bridge.BrowserKeyboardShortcut
+	sourceProgress     *seam.BrowserSourceProgress
+	configRevision     func() seam.ConfigRevision
+	homepage           func() (string, seam.ConfigRevision)
+	toolbarOrigin      tools.Origin
+	tabs               map[cef.Handle]*browserTabState
+	tabOrder           []cef.Handle
+	activeHandle       cef.Handle
+	activeTabID        string
+	closedTabs         []browserTabState
+	historyStatus      seam.BrowserHistoryStatus
+	history            []seam.BrowserHistoryEntry
+	bookmarks          []seam.BrowserBookmark
+	answers            []seam.BrowserAnswerReference
+	closedAnswers      map[string]struct{}
+	libraryStore       *browserlibrary.Store
+	stageRect          cef.Rect
+	rendererRect       cef.Rect
+	rendererRectSource string
+	stageZoom          float64
+	stageVisible       bool
+	stageShownOnce     bool
+	stageOcclusions    []cef.OcclusionRect
+	nativeVisible      map[cef.Handle]bool // last native readback per handle (browservisibility.go)
+}
+
+func newBrowserWiring(gate Gate, sh *shell.Shell, log *slog.Logger) *browserWiring {
+	return &browserWiring{gate: gate, sh: sh, log: log, observationChanged: make(chan struct{})}
+}
+
+func (b *browserWiring) SetRouter(r *bridge.Router) { b.router = r }
+
+// SetFocusAddress supplies the shell-owned native focus handoff. It is wired
+// once before Start; keyboard receipts are only forwarded after the callback
+// confirms focus on the shell STA.
+func (b *browserWiring) SetFocusAddress(fn func(context.Context) error) {
+	b.focusAddress = fn
+}
+
+// Start brings the browser capability up: CEF child, native read bridge, family
+// registration, fan-out. On an engine-missing gate it posts the honest
+// detached state and registers NOTHING -- the model is not offered a tool
+// that cannot run, and chat/tools keep working (sibling liveness).
+// fanout is the single consumer of the CEF host event stream; see the file
+// comment for the multiplexing contract.
+func (b *browserWiring) fanout(ctx context.Context, host *cef.Host) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case ev, ok := <-host.Events():
+			if !ok {
+				return
+			}
+			if ctx.Err() != nil {
+				return
+			}
+			if shellHandle, hasShell := b.sh.CEFShellHandle(); hasShell && ev.Handle == shellHandle {
+				continue
+			}
+			b.routeEvent(ev)
+		}
+	}
+}
+
+func (b *browserWiring) logNativeOcclusion(handle cef.Handle, tabID, phase string, requested int, applyErr error) {
+	if b.adapter == nil || handle == 0 || !b.log.Enabled(context.Background(), slog.LevelDebug) {
+		return
+	}
+	rb, err := b.adapter.host.WindowReadback(handle)
+	if err != nil {
+		b.log.Warn("browser occlusion readback failed", "module", string(seam.ModuleBrowser),
+			"receipt", true, "phase", phase, "handle", handle, "tab_id", tabID,
+			"requested_occlusions", requested, "error", err.Error())
+		return
+	}
+	args := []any{"module", string(seam.ModuleBrowser), "receipt", true, "phase", phase,
+		"handle", handle, "tab_id", tabID, "requested_occlusions", requested,
+		"actual_region_type", rb.RegionType}
+	if applyErr != nil {
+		args = append(args, "apply_error", applyErr.Error())
+	}
+	b.log.Info("browser occlusion readback", args...)
+}

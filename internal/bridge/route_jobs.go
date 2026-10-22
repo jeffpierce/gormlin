@@ -1,0 +1,93 @@
+package bridge
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+const (
+	SchemaJobsList   = "gormlin.jobs.list.v1"
+	SchemaJobsStatus = "gormlin.jobs.status.v1"
+	SchemaJobsOutput = "gormlin.jobs.output.v1"
+	SchemaJobsCancel = "gormlin.jobs.cancel.v1"
+)
+
+func init() {
+	for _, schema := range []string{SchemaJobsList, SchemaJobsStatus, SchemaJobsOutput} {
+		schemaTable[KindQuery][schema] = struct{}{}
+		schemaTable[KindReply][schema] = struct{}{}
+	}
+	schemaTable[KindCommand][SchemaJobsCancel] = struct{}{}
+	schemaTable[KindReply][SchemaJobsCancel] = struct{}{}
+}
+
+func (r *Router) routeJobs(env Envelope, deps Deps, log *slog.Logger) {
+	if deps.Jobs == nil || deps.Endpoint == nil {
+		r.replyError(env, seam.CodeRouteUnavailable, "Command jobs are unavailable.", log)
+		return
+	}
+	lane := seam.LaneDiagnostic
+	if env.SchemaVersion == SchemaJobsCancel {
+		lane = seam.LaneCancel
+	}
+	log.Info("bridge: job route", "lane", lane)
+	ok, rejection := deps.Lanes.Submit(lane, env.CorrelationID, func(ctx context.Context) {
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		body, err := jobsRequest(ctx, env, deps)
+		if err != nil {
+			r.replyTypedError(env, err, seam.CodeRouteUnavailable, err.Error(), log)
+			return
+		}
+		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, body)
+		r.post(kind, payload, env.CorrelationID)
+	})
+	if !ok {
+		r.replyRejection(env, rejection, log)
+	}
+}
+
+func jobsRequest(ctx context.Context, env Envelope, deps Deps) (any, error) {
+	actor := seam.JobControlActor{Endpoint: *deps.Endpoint}
+	decode := func(target any) error {
+		if err := json.Unmarshal(env.Payload, target); err != nil {
+			return seam.TypedError{Code: seam.CodeJobInvalid, Message: "Malformed command-job request."}
+		}
+		return nil
+	}
+	switch env.SchemaVersion {
+	case SchemaJobsList:
+		var q struct {
+			Limit  int           `json:"limit"`
+			Cursor seam.OpaqueID `json:"cursor"`
+		}
+		if err := decode(&q); err != nil {
+			return nil, err
+		}
+		return deps.Jobs.List(ctx, actor, seam.JobListQuery{Limit: q.Limit, BeforeJobID: q.Cursor})
+	case SchemaJobsStatus:
+		var q seam.JobTarget
+		if err := decode(&q); err != nil {
+			return nil, err
+		}
+		return deps.Jobs.Status(ctx, actor, q)
+	case SchemaJobsOutput:
+		var q seam.JobOutputQuery
+		if err := decode(&q); err != nil {
+			return nil, err
+		}
+		return deps.Jobs.Output(ctx, actor, q)
+	case SchemaJobsCancel:
+		var command seam.JobCancelCommand
+		if err := decode(&command); err != nil {
+			return nil, err
+		}
+		command.Actor = actor
+		return deps.Jobs.Cancel(ctx, command)
+	}
+	return nil, seam.TypedError{Code: seam.CodeJobInvalid, Message: "Unsupported command-job request."}
+}

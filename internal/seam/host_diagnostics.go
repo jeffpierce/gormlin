@@ -1,0 +1,121 @@
+package seam
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+)
+
+const SchemaHostDiagnostics = "gormlin.diagnostic.host.v1"
+
+type HostDiagnosticsSection string
+
+const (
+	DiagnosticsSession    HostDiagnosticsSection = "session"
+	DiagnosticsBuild      HostDiagnosticsSection = "build"
+	DiagnosticsMetrics    HostDiagnosticsSection = "metrics"
+	DiagnosticsComponents HostDiagnosticsSection = "components"
+	DiagnosticsHostTasks  HostDiagnosticsSection = "host_tasks"
+	DiagnosticsToolFaces  HostDiagnosticsSection = "tool_faces"
+	// DiagnosticsStorage is the ledger footprint, journal compaction and
+	// verified backups; DiagnosticsConfigFile is the outcome of the latest
+	// watched gormlin.json edit.
+	DiagnosticsStorage    HostDiagnosticsSection = "storage"
+	DiagnosticsConfigFile HostDiagnosticsSection = "config_file"
+)
+
+// HostDiagnosticsRequest is the sole diagnostics query. Limit distinguishes
+// omitted (default 200) from explicit zero (counts only).
+type HostDiagnosticsRequest struct {
+	Sections            []HostDiagnosticsSection `json:"sections,omitempty"`
+	AfterSeq            int64                    `json:"after_seq,omitempty"`
+	Limit               *int                     `json:"limit,omitempty"`
+	CountErrorsAfterSeq *int64                   `json:"count_errors_after_seq,omitempty"`
+}
+
+type HostDiagnosticEntry struct {
+	// Seq is absent for imported previous-session rows because the historical
+	// JSON log did not persist the in-memory ring sequence.
+	Seq             *int64            `json:"seq,omitempty"`
+	Time            time.Time         `json:"time"`
+	Level           string            `json:"level"`
+	Module          string            `json:"module"`
+	Message         string            `json:"message"`
+	OperationID     string            `json:"operation_id,omitempty"`
+	TraceID         string            `json:"trace_id,omitempty"`
+	ErrorType       string            `json:"error_type,omitempty"`
+	Cause           string            `json:"cause,omitempty"`
+	Attrs           map[string]string `json:"attrs"`
+	PreviousSession bool              `json:"previous_session"`
+}
+
+type HostRecentDiagnostics struct {
+	Entries        []HostDiagnosticEntry `json:"entries"`
+	NewestSeq      int64                 `json:"newest_seq"`
+	NewestErrorSeq int64                 `json:"newest_error_seq"`
+	ErrorsAfter    int                   `json:"errors_after"`
+	// WarningsAfter counts current-session WARN rows after the same cursor
+	// as ErrorsAfter; the shell's host-problem indicator shows both.
+	WarningsAfter int                    `json:"warnings_after"`
+	RolledOff     uint64                 `json:"rolled_off"`
+	Capacity      int                    `json:"capacity"`
+	LogPath       string                 `json:"log_path"`
+	Logging       HostLoggingDiagnostics `json:"logging"`
+}
+
+type HostLoggingDiagnostics struct {
+	DesiredFormat         string `json:"desired_format"`
+	DesiredPath           string `json:"desired_path"`
+	ObservedFormat        string `json:"observed_format"`
+	ObservedPath          string `json:"observed_path"`
+	ConsumerError         string `json:"consumer_error,omitempty"`
+	ConfigurationRevision uint64 `json:"configuration_revision"`
+}
+
+type HostDiagnosticSectionError struct {
+	Code            string          `json:"code"`
+	Message         string          `json:"message"`
+	UnderlyingCause UnderlyingCause `json:"underlying_cause"`
+}
+
+// BuildIdentity is the value-only build and host identity projection used by
+// the canonical host.v1 diagnostics query. Empty values remain unknown.
+type BuildIdentity struct {
+	Version         string            `json:"version"`
+	Commit          string            `json:"commit"`
+	BuildTime       string            `json:"build_time"`
+	GoVersion       string            `json:"go_version"`
+	CEFBuild        string            `json:"cef_build"`
+	ChromiumVersion string            `json:"chromium_version"`
+	OS              string            `json:"os"`
+	Arch            string            `json:"arch"`
+	OSVersion       string            `json:"os_version"`
+	Executable      string            `json:"executable"`
+	CEFDir          string            `json:"cef_dir"`
+	DataRoot        string            `json:"data_root"`
+	DataRootSource  string            `json:"data_root_source"`
+	LedgerPath      string            `json:"ledger_path"`
+	LogDir          string            `json:"log_dir"`
+	Unavailable     map[string]string `json:"unavailable,omitempty"`
+}
+
+type HostDiagnosticsReply struct {
+	CapturedAt time.Time                                  `json:"captured_at"`
+	SessionID  string                                     `json:"session_id"`
+	Recent     HostRecentDiagnostics                      `json:"recent"`
+	Sections   map[HostDiagnosticsSection]json.RawMessage `json:"-"`
+}
+
+// MarshalJSON places named diagnostic sections beside recent, keeping one
+// canonical field list while allowing leaves to register sections over time.
+func (r HostDiagnosticsReply) MarshalJSON() ([]byte, error) {
+	base := map[string]any{"captured_at": r.CapturedAt, "session_id": r.SessionID, "recent": r.Recent}
+	for name, value := range r.Sections {
+		base[string(name)] = json.RawMessage(value)
+	}
+	return json.Marshal(base)
+}
+
+type HostDiagnostics interface {
+	ReadHostDiagnostics(context.Context, HostDiagnosticsRequest) (HostDiagnosticsReply, error)
+}

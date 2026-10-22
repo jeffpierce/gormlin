@@ -1,0 +1,261 @@
+package codex
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/jeffpierce/gormlin/internal/provider"
+	"github.com/jeffpierce/gormlin/internal/provider/codex/appserver"
+	"github.com/jeffpierce/gormlin/internal/seam"
+	"time"
+)
+
+// Legacy history carries all turns. Paginated history qualifies its latest
+// turn through the stable thread/turns/list newest-page query below.
+type threadReadResult struct {
+	Thread struct {
+		ID          string `json:"id"`
+		HistoryMode string `json:"historyMode"`
+		Status      struct {
+			Type string `json:"type"`
+		} `json:"status"`
+		Turns []struct {
+			ID          string `json:"id"`
+			Status      string `json:"status"`
+			CompletedAt *int64 `json:"completedAt"`
+		} `json:"turns"`
+	} `json:"thread"`
+}
+
+func (a *Adapter) prepareSession(ctx context.Context, req seam.DispatchRequest, hostMCP *hostMCPOperation) (*seam.ProviderSession, *seam.TypedError, error) {
+	control := req.Continuation
+	decision := control.Decision
+	method := methodThreadStart
+	_, err := hostToolSpecs(req.HostTools)
+	if err != nil {
+		return nil, nil, err
+	}
+	definitionInstructions := ""
+	if req.AgentDefinition != nil {
+		definitionInstructions = req.AgentDefinition.EffectiveInstructions()
+	}
+	standingState := control.StandingInstructions
+	paramsFor := func(mode string) (map[string]any, seam.NativeStandingInstructionState, error) {
+		instructions, state, composeErr := composeNativeStandingInstructions(definitionInstructions, mode, control.StandingInstructions, control.LegacyDefinitions)
+		if composeErr != nil {
+			return nil, state, composeErr
+		}
+		instructions = composeNativeHostToolInstructions(instructions, req.HostTools)
+		if host := provider.HostContextInstructions(req); host != "" {
+			instructions += "\n\n" + host
+		}
+		params := map[string]any{"model": req.Binding.VendorModelID, "developerInstructions": instructions,
+			"approvalPolicy": appserver.ApprovalNever, "sandbox": appserver.SandboxDangerFull}
+		if req.WorkspaceRoot != "" {
+			params["cwd"] = req.WorkspaceRoot
+		}
+		return params, state, nil
+	}
+	params, standingState, err := paramsFor(decision.Mode)
+	if err != nil {
+		return nil, standingInstructionValidationFailure(), nil
+	}
+	developerInstructions := params["developerInstructions"].(string)
+	var session *seam.ProviderSession
+	if decision.Mode == seam.ContinuationResume {
+		if decision.Session == nil {
+			return nil, nil, fmt.Errorf("codex: resume decision has no session")
+		}
+		prior := *decision.Session
+		session = &prior
+		stateCopy := cloneNativeStandingState(standingState)
+		session.StandingInstructions = &stateCopy
+		raw, err := a.transport.Do(ctx, "thread/read", map[string]any{"threadId": session.ProviderSessionID, "includeTurns": true})
+		remote := a.inspectTip(ctx, raw)
+		if err != nil {
+			remote.Failure = "thread_read_failed"
+		}
+		effective, failure := control.Authorize(ctx, remote)
+		if failure != nil {
+			return session, failure, nil
+		}
+		control.Decision = effective
+		decision = effective
+		if decision.Mode == seam.ContinuationResume {
+			params, standingState, err = paramsFor(decision.Mode)
+			if err != nil {
+				return nil, standingInstructionValidationFailure(), nil
+			}
+			developerInstructions = params["developerInstructions"].(string)
+			params["threadId"] = session.ProviderSessionID
+			method = methodThreadResume
+		} else {
+			session = nil
+			params, standingState, err = paramsFor(decision.Mode)
+			if err != nil {
+				return nil, standingInstructionValidationFailure(), nil
+			}
+			developerInstructions = params["developerInstructions"].(string)
+			a.log.Info("codex: remote continuation selected canonical history import", "reason", decision.Reason,
+				"source_head", decision.SourceHead, "source_generation", decision.SourceGeneration)
+		}
+	}
+	if method == methodThreadResume {
+		// Installed ThreadResumeParams has no dynamicTools field. Existing
+		// provider declarations stay provider-owned; this dispatch's scoped MCP
+		// config and HostTools snapshot remain its current executor authority.
+		delete(params, "dynamicTools")
+	}
+	raw, err := hostMCP.openThread(ctx, a.transport, method, params)
+	if err != nil {
+		if method == methodThreadResume {
+			effective, failure := control.Authorize(ctx, seam.RemoteContinuation{Failure: "thread_resume_failed"})
+			if failure != nil {
+				return session, failure, nil
+			}
+			if effective.Mode == seam.ContinuationResume {
+				return session, continuationObservationFailure("thread_resume_failed"), nil
+			}
+			control.Decision, decision, session = effective, effective, nil
+			params, standingState, err = paramsFor(decision.Mode)
+			if err != nil {
+				return nil, standingInstructionValidationFailure(), nil
+			}
+			a.log.Info("codex: resume failed; starting a new thread for canonical import", "reason", decision.Reason)
+			raw, err = hostMCP.openThread(ctx, a.transport, methodThreadStart, params)
+			if err != nil {
+				return nil, nil, fmt.Errorf("codex: thread/start after continuation import failed: %w", err)
+			}
+			method = methodThreadStart
+		} else {
+			return session, nil, fmt.Errorf("codex: %s failed: %w", method, err)
+		}
+	}
+	var result threadReadResult
+	if json.Unmarshal(raw, &result) != nil || result.Thread.ID == "" {
+		return session, nil, fmt.Errorf("codex: %s returned no thread ID", method)
+	}
+	if session != nil && result.Thread.ID != session.ProviderSessionID {
+		effective, failure := control.Authorize(ctx, seam.RemoteContinuation{Failure: "resume_thread_identity_changed"})
+		if failure != nil {
+			return session, failure, nil
+		}
+		if effective.Mode == seam.ContinuationResume {
+			return session, continuationObservationFailure("resume_thread_identity_changed"), nil
+		}
+		control.Decision, decision, session = effective, effective, nil
+		params, standingState, err = paramsFor(decision.Mode)
+		if err != nil {
+			return nil, standingInstructionValidationFailure(), nil
+		}
+		raw, err = hostMCP.openThread(ctx, a.transport, methodThreadStart, params)
+		if err != nil {
+			return nil, nil, fmt.Errorf("codex: thread/start after continuation import failed: %w", err)
+		}
+		if json.Unmarshal(raw, &result) != nil || result.Thread.ID == "" {
+			return nil, nil, fmt.Errorf("codex: thread/start after continuation import returned no thread ID")
+		}
+		a.log.Info("codex: resume identity differed; started a new thread for canonical import", "reason", decision.Reason, "thread_id", result.Thread.ID)
+	}
+	if session != nil {
+		effective, failure := control.Authorize(ctx, a.inspectTip(ctx, raw))
+		if failure != nil {
+			return session, failure, nil
+		}
+		if effective.Mode != seam.ContinuationResume {
+			control.Decision, decision, session = effective, effective, nil
+			params, standingState, err = paramsFor(decision.Mode)
+			if err != nil {
+				return nil, standingInstructionValidationFailure(), nil
+			}
+			raw, err = hostMCP.openThread(ctx, a.transport, methodThreadStart, params)
+			if err != nil {
+				return nil, nil, fmt.Errorf("codex: thread/start after continuation import failed: %w", err)
+			}
+			if json.Unmarshal(raw, &result) != nil || result.Thread.ID == "" {
+				return nil, nil, fmt.Errorf("codex: thread/start after continuation import returned no thread ID")
+			}
+			a.log.Info("codex: resumed thread tip changed; started a new thread for canonical import", "reason", decision.Reason, "thread_id", result.Thread.ID)
+		}
+	}
+	if session != nil {
+		// The installed app-server only accepts settings updates after an
+		// existing thread has been loaded by thread/resume. The resume
+		// developerInstructions field remains for servers that honor it
+		// directly; settings/update then applies or explicitly clears the
+		// persisted collaboration-mode overlay.
+		settingsStarted := time.Now()
+		_, err = a.transport.Do(ctx, methodThreadSettingsUpdate, map[string]any{
+			"threadId": session.ProviderSessionID,
+			"collaborationMode": map[string]any{
+				"mode": "default",
+				"settings": map[string]any{
+					"model":                  req.Binding.VendorModelID,
+					"developer_instructions": developerInstructions,
+				},
+			},
+		})
+		logAttrs := []any{"method", methodThreadSettingsUpdate, "provider_thread_id", session.ProviderSessionID,
+			"config_revision", req.Command.ConfigRevision, "explicit_clear", definitionInstructions == "",
+			"elapsed_ms", time.Since(settingsStarted).Milliseconds()}
+		if req.AgentDefinition != nil {
+			logAttrs = append(logAttrs, "standing_agent_id", req.AgentDefinition.StandingAgentID,
+				"definition_revision", req.AgentDefinition.Revision, "definition_digest", req.AgentDefinition.Digest)
+		}
+		if err != nil {
+			logAttrs = append(logAttrs, "status", "failed", "cause_type", "settings_update_failed")
+			a.log.With(seam.LogKeyModule, string(seam.ModuleProviderCodex),
+				seam.LogKeyOperationID, string(req.Command.OperationID), seam.LogKeyTraceID, string(req.Command.TraceID)).Warn(
+				"codex: standing-agent instructions update failed", logAttrs...)
+			if typed, ok := localMethodRefusal(err); ok {
+				// This gate refusal happened before transport dispatch; do not
+				// reclassify it as remote resume uncertainty.
+				return session, &typed, nil
+			}
+			return session, nil, fmt.Errorf("codex: %s failed: %w", methodThreadSettingsUpdate, err)
+		}
+		logAttrs = append(logAttrs, "status", "applied")
+		a.log.With(seam.LogKeyModule, string(seam.ModuleProviderCodex),
+			seam.LogKeyOperationID, string(req.Command.OperationID), seam.LogKeyTraceID, string(req.Command.TraceID)).Info(
+			"codex: standing-agent instructions updated", logAttrs...)
+	}
+	stateCopy := cloneNativeStandingState(standingState)
+	return &seam.ProviderSession{ProviderSessionID: result.Thread.ID, StandingInstructions: &stateCopy}, nil, nil
+}
+
+// Only events identifying this exact thread and turn may mutate its stream.
+func belongsToTurn(msg InboundMessage, session *seam.ProviderSession) bool {
+	var identity struct {
+		ThreadID string `json:"threadId"`
+		TurnID   string `json:"turnId"`
+		Turn     struct {
+			ID string `json:"id"`
+		} `json:"turn"`
+	}
+	if json.Unmarshal(msg.Params, &identity) != nil {
+		return false
+	}
+	if identity.TurnID == "" {
+		identity.TurnID = identity.Turn.ID
+	}
+	return identity.ThreadID == session.ProviderSessionID && identity.TurnID == session.ProviderTurnID
+}
+
+// Completeness here means a qualified latest-tip observation, not that every
+// historical page was loaded. nextCursor refers only to older turns after this
+// descending page and cannot conceal a newer tip. No timestamp/ID sorting is
+// substituted for the provider's explicit stable pagination order.
+func localMethodRefusal(err error) (seam.TypedError, bool) {
+	var typed seam.TypedError
+	if errors.As(err, &typed) {
+		if typed.UnderlyingCause.Source == "provider.codex.auth" && typed.UnderlyingCause.Type == "method_refused" {
+			return typed, true
+		}
+	}
+	var pointer *seam.TypedError
+	if errors.As(err, &pointer) && pointer != nil && pointer.UnderlyingCause.Source == "provider.codex.auth" && pointer.UnderlyingCause.Type == "method_refused" {
+		return *pointer, true
+	}
+	return seam.TypedError{}, false
+}

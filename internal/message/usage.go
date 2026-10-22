@@ -1,0 +1,296 @@
+package message
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/tools"
+	"time"
+)
+
+// attemptModelRoute names the admitted attempt's model and route for the Palace
+// writer stamp: the vendor model id, and "<route type>/<route instance>".
+func attemptModelRoute(binding seam.BindingCoordinate) (model, route string) {
+	if binding.RouteTypeID != "" || binding.RouteInstanceID != "" {
+		route = string(binding.RouteTypeID) + "/" + string(binding.RouteInstanceID)
+	}
+	return binding.VendorModelID, route
+}
+
+// Each adapter invocation is its own accounting attempt, including tool loops.
+func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, adapter seam.ProviderAdapter, req seam.DispatchRequest, sink seam.StreamSink) (returned seam.DispatchOutcome, returnedErr error) {
+	preparingContext := req.Purpose == "context_compaction"
+	if preparingContext {
+		previousID, previousEffect, previousEffectAt := job.currentUsageAttemptID, job.currentAttemptEffect, job.currentAttemptEffectAt
+		previousModel, previousRoute := job.currentAttemptModel, job.currentAttemptRoute
+		defer func() {
+			job.currentUsageAttemptID, job.currentAttemptEffect, job.currentAttemptEffectAt = previousID, previousEffect, previousEffectAt
+			job.currentAttemptModel, job.currentAttemptRoute = previousModel, previousRoute
+		}()
+	}
+	job.currentAttemptEffect = false
+	job.currentAttemptEffectAt = time.Time{}
+	defer func() {
+		if preparingContext || job.policySuspended {
+			return
+		}
+		cause := typedCauseType(returnedErr)
+		if cause == "unknown" && returned.Failure != nil {
+			cause = typedCauseType(*returned.Failure)
+		}
+		if ctx.Err() == context.Canceled {
+			cause = "cancelled_before_handoff"
+		}
+		if inboxErr := a.finishInboxDispatch(ctx, job, false, cause); inboxErr != nil {
+			returnedErr = errors.Join(returnedErr, inboxErr)
+		}
+	}()
+	if !preparingContext {
+		applyAcceptedModelSettings(&req, job)
+	}
+	if a.policyParks && job.policyRuntime != nil {
+		if err := a.renewPolicyRuntime(ctx, job, &req); err != nil {
+			started := false
+			return seam.DispatchOutcome{Started: &started}, err
+		}
+		adapter = job.provider.adapter
+	}
+	if err := ctx.Err(); err != nil {
+		if errors.Is(err, context.Canceled) {
+			return cancelledPreparationOutcome("internal/message.dispatchWithUsage")
+		}
+		started := false
+		return seam.DispatchOutcome{Started: &started}, err
+	}
+	job.currentAttemptEffect = false
+	job.currentAttemptEffectAt = time.Time{}
+	job.currentUsageAttemptID, job.currentAttemptModel, job.currentAttemptRoute = "", "", ""
+	a.mu.Lock()
+	if a.inFlight[job.op.operationID] == job.op {
+		job.op.attemptID = ""
+	}
+	a.mu.Unlock()
+	canonicalWorking := req.WorkingTurns
+	canonicalRequest := req
+	if !preparingContext {
+		outer := req
+		job.policyOuterRequest = &outer
+	}
+	prepared, prepareErr := req, error(nil)
+	resumingPrepared := job.policyPendingRequest != nil
+	if resumingPrepared {
+		prepared = *job.policyPendingRequest
+		job.policyPendingRequest = nil
+		prepared.Binding, prepared.RouteModel, prepared.Credential = req.Binding, req.RouteModel, req.Credential
+	} else {
+		prepared, prepareErr = a.prepareProviderContext(ctx, job, adapter, req)
+	}
+	if prepareErr != nil {
+		started := false
+		job.noteContextPreparationFailure(prepareErr) // names an overflow recovery's compaction failure
+		typed := contextPreparationFailure(prepareErr, job.usageAttemptIDs)
+		a.log.Info("message: context preparation failed", "module", "message", "receipt", true,
+			"operation_id", job.op.operationID, "conversation_id", job.cmd.ConversationID,
+			"decision", "fail_context_preparation", "cause", typed.UnderlyingCause.Reason,
+			"error_code", typed.Code, "usage_attempt_ids", job.usageAttemptIDs)
+		return seam.DispatchOutcome{Started: &started, Failure: &typed}, typed
+	}
+	req = prepared
+	if !preparingContext && req.Binding.ExecutionMode == seam.ExecutionModeOrdinary {
+		// Reattach the checkpoint summary once at this retained segment's start,
+		// then its exact sent frames. Canonical history remains untouched.
+		req.History = req.History.WithRetainedContextSummary(req.ContextSummary).WithRetainedSentKeyframes()
+		req.ContextSummary = ""
+	}
+	hydrated, inputErr := req, error(nil)
+	var images imageReplayReport
+	if !resumingPrepared {
+		hydrated, images, inputErr = a.hydrateImages(ctx, adapter, req, job.providerRejectedImages)
+	}
+	if inputErr != nil {
+		if preparationCancelled(ctx, inputErr) {
+			return cancelledPreparationOutcome("internal/message.dispatchWithUsage.image_preparation")
+		}
+		typed := imageInputFailure(inputErr)
+		started := false
+		a.log.Warn("message: image input refused", "module", "message", "receipt", true,
+			"operation_id", job.op.operationID, "binding_id", job.binding.ModelBindingID,
+			"code", typed.Code, "cause", inputErr)
+		return seam.DispatchOutcome{Started: &started, Failure: &typed}, errors.Join(typed, inputErr)
+	}
+	req = hydrated
+	// Pace future effects before usage admission; never replay a paid request.
+	paceKey := providerKey(req.Binding)
+	paceErr := a.waitForProviderPace(ctx, job.op.operationID, paceKey)
+	if paceErr != nil {
+		if preparationCancelled(ctx, paceErr) {
+			return cancelledPreparationOutcome("internal/message.dispatchWithUsage.provider_pace")
+		}
+		started := false
+		return seam.DispatchOutcome{Started: &started}, paceErr
+	}
+	// hydrateImages returns detached content. Keep the operation-owned journal
+	// as the canonical pointer so a queued correction append is visible to the
+	// next request, then clone it only for the adapter snapshot below.
+	req.WorkingTurns = canonicalWorking
+	if a.usageStore == nil {
+		if a.live != nil {
+			started := false
+			return seam.DispatchOutcome{Started: &started}, errors.New("live control requires usage accounting")
+		}
+		req.WorkingTurns = hydrated.WorkingTurns
+		if !preparingContext {
+			req.HostTools = a.attachImageResultHydration(adapter, req, a.nativeHostTools(ctx, job, ""))
+		}
+		if !preparingContext && canonicalWorking != nil {
+			job.finalWorkingStart = uint64(len(canonicalWorking.Turns))
+		}
+		if !preparingContext {
+			job.preserveSentHarnessKeyframe(&req)
+			job.freezeHarnessKeyframe(req.Keyframe)
+		}
+		a.attachOutputMedia(job, adapter, &req)
+		result, err := adapter.Dispatch(ctx, req, sink)
+		a.observeImageReplayAfterDispatch(ctx, req, images)
+		job.lastProviderEndTurn = !preparingContext && err == nil && result.StopReason == seam.StopReasonEndTurn
+		a.observeProviderPace(paceKey, job.op.operationID, result, err)
+		return result, err
+	}
+	admission, admissionErr := a.admitProviderBoundary(ctx, job, adapter, hydrated, canonicalRequest)
+	if admissionErr != nil {
+		if job.policySuspended {
+			started := false
+			return seam.DispatchOutcome{Started: &started}, admissionErr
+		}
+		if preparationCancelled(ctx, admissionErr) {
+			return cancelledPreparationOutcome("internal/message.dispatchWithUsage.usage_admission")
+		}
+		typed, knownPolicy := policyFailure(admissionErr)
+		if !knownPolicy {
+			typed = policyUnavailable(admissionErr)
+		}
+		started := false
+		return seam.DispatchOutcome{Started: &started, Failure: &typed}, admissionErr
+	}
+	attribution, id := admission.attribution, admission.attribution.AttemptID
+	hydrated, adapter = admission.request, admission.adapter
+	req = admission.request
+	req.WorkingTurns = canonicalWorking
+	canonicalRequest.Binding, canonicalRequest.RouteModel, canonicalRequest.Credential = req.Binding, req.RouteModel, req.Credential
+	job.currentUsageAttemptID = id
+	if goal := job.op.goalExecution; goal != nil && a.goalUsage != nil {
+		if err := a.goalUsage.AttributeUsageAttempt(ctx, goal.GoalID, goal.GoalRevision, id, goal.WorkRole); err != nil {
+			started := false
+			typed := policyUnavailable(err)
+			a.logWith(job.op.operationID, job.op.traceID).Warn("message: goal usage attribution failed", "decision_point", "goal_usage_membership", "goal_id", goal.GoalID, "goal_revision", goal.GoalRevision, "attempt_id", id, "cause_type", typedCauseType(err))
+			return seam.DispatchOutcome{Started: &started, Failure: &typed}, err
+		}
+	}
+	// The Palace writer stamp's model and route are the SAME binding the usage
+	// attribution just admitted (no second lookup).
+	job.currentAttemptModel, job.currentAttemptRoute = attemptModelRoute(attribution.SelectedBinding)
+	if store, ok := a.store.(seam.InboxStore); ok && !preparingContext {
+		ids := append(append([]seam.OpaqueID(nil), job.op.inboxStartItems...), job.inboxBoundaryItems...)
+		if err := store.BindInboxAttempt(ctx, ids, job.op.operationID, id); err != nil {
+			return seam.DispatchOutcome{}, err
+		}
+	}
+	a.mu.Lock()
+	if a.inFlight[job.op.operationID] == job.op {
+		job.op.attemptID = id
+	}
+	a.mu.Unlock()
+	defer func() {
+		a.mu.Lock()
+		if a.inFlight[job.op.operationID] == job.op && job.op.attemptID == id {
+			job.op.attemptID = ""
+		}
+		a.mu.Unlock()
+	}()
+	observer := &dispatchUsageObserver{store: a.usageStore, id: id, nativeTurnReady: make(chan struct{}), onEffect: func(at time.Time) {
+		rememberPolicyEffect(job, req.Credential)
+		if !job.currentAttemptEffect {
+			job.currentAttemptEffect = true
+			job.currentAttemptEffectAt = at
+		}
+	}}
+	if !preparingContext {
+		observer.onDispatched = func(ctx context.Context) error { return a.finishInboxDispatch(ctx, job, true, "") }
+	}
+	var result seam.DispatchOutcome
+	var err error
+	if !preparingContext {
+		req.HostTools = a.attachImageResultHydration(adapter, req, a.nativeHostTools(tools.WithAttemptProvenance(ctx, job.currentAttemptModel, job.currentAttemptRoute), job, id))
+	}
+	req.WorkingTurns = cloneWorkingTurns(hydrated.WorkingTurns)
+	req.UsageObserver = observer
+	// Live controls qualify canonical accepted inputs, not a compacted prompt.
+	canonicalRequest.UsageObserver = observer
+	var hooks *seam.ProviderLiveControlHooks
+	finishLive := func(seam.DispatchOutcome) {}
+	var liveErr error
+	if !preparingContext {
+		hooks, finishLive, liveErr = a.beginLiveInvocation(job, attribution, canonicalRequest)
+	}
+	if liveErr != nil {
+		started := false
+		result.Started = &started
+		err = liveErr
+	} else {
+		req.LiveControl = hooks
+		if canonicalWorking != nil {
+			job.finalWorkingStart = uint64(len(canonicalWorking.Turns))
+		}
+		if !preparingContext {
+			job.preserveSentHarnessKeyframe(&req)
+			job.freezeHarnessKeyframe(req.Keyframe)
+		}
+		a.attachOutputMedia(job, adapter, &req)
+		result, err = adapter.Dispatch(ctx, req, sink)
+		a.observeImageReplayAfterDispatch(ctx, req, images)
+		var refused seam.UsageEffectRefusal
+		if errors.As(err, &refused) && refused.NoEffectQualified() && !observer.effectAttempted {
+			// The usage owner has stronger pre-effect evidence than an
+			// adapter that omitted its Started observation on this return.
+			started := false
+			result.Started = &started
+		}
+		job.lastProviderEndTurn = err == nil && result.StopReason == seam.StopReasonEndTurn
+		a.observeProviderPace(paceKey, job.op.operationID, result, err)
+		finishLive(result)
+	}
+	if !preparingContext {
+		job.possibleProviderEffect = job.possibleProviderEffect || observer.effectAttempted
+	}
+	state, _ := classifyDispatchTerminal(result, err, ctx.Err(), observer.effectAttempted)
+	reason := ""
+	if observer.failure != nil {
+		reason = "usage_capture_failed"
+		err = errors.Join(err, observer.failure)
+		state = seam.OutcomeUncertain
+	}
+	capture, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if finishErr := a.usageStore.FinishAttempt(capture, id, seam.UsageAttemptResult{TerminalEvent: result.TerminalEventType, Outcome: string(state), Reason: reason, FinishedAt: time.Now().UTC(), NoEffectQualified: !observer.effectAttempted}); finishErr != nil {
+		a.log.Error("message: usage finalization failed", "module", "usage", "operation_id", job.op.operationID, "attempt_id", id, "cause", finishErr)
+		err = errors.Join(err, fmt.Errorf("usage finalization: %w", finishErr))
+	}
+	if !preparingContext {
+		if retainErr := a.retainProviderParts(capture, job, canonicalWorking, result); retainErr != nil {
+			err = errors.Join(err, retainErr)
+		}
+	}
+	return result, err
+}
+
+func (a *Authority) receiptBilling(job *dispatchJob) seam.Billing {
+	b := unknownBilling()
+	if m := job.provider.metadata; job.provider.hasMetadata {
+		b.BillingLaneID = m.BillingLaneID
+		b.IntendedClass = m.IntendedClass
+		b.IntendedLane = m.IntendedClass
+		b.EvidenceKind = "unknown"
+	}
+	return b
+}

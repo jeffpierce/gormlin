@@ -1,0 +1,145 @@
+import type { ReactElement, ReactNode } from 'react';
+import { StageTabBar, stagePanelDomId, stageTabDomId } from './StageTabBar';
+import type { StageTab, SurfaceTab } from './StageTabBar';
+import { useStageRect } from './useStageRect';
+import { BrowserSurface } from '../browser/BrowserSurface';
+import type { BrowserControlApi } from '../browser/browserControl';
+import type { BrowserAnswerState, BrowserAskTarget } from '../browser/useBrowserAnswer';
+import { SurfaceErrorBoundary } from './SurfaceErrorBoundary';
+import '../shell/a11y.css';
+import './Stage.css';
+
+export type { StageTab, SurfaceTab } from './StageTabBar';
+
+/**
+ * §10 compact contract (README.md:342-352): Chat joins the strip as a peer
+ * tab and its surface renders in the stage's own tabpanel. The shell owns
+ * the node; the Stage only mounts it while the Chat tab is selected.
+ */
+export interface StageChatTab {
+  readonly selected: boolean;
+  readonly onSelect: () => void;
+  readonly surface: ReactNode;
+}
+
+export interface StageProps {
+  readonly density?: 'aaa' | 'compact';
+  /** Controlled selection, shared with the tab bar. */
+  stageTab: StageTab;
+  onSelect: (tab: StageTab) => void;
+  /** Present only in the compact shell; also switches the bar to its §10 variant. */
+  chatTab?: StageChatTab;
+  /**
+   * Shell-owned banner slot between the tab bar and the surface — §10's
+   * holds banner mounts here so it survives a tab change where a panel
+   * would not (README.md:348).
+   */
+  banner?: ReactNode;
+  /** Reports the tab bar's natural width for the measured collapse point. */
+  onTabBarNaturalWidth?: (px: number) => void;
+  /** Board-only controls live in the stage strip, beside the surface tabs. */
+  toolbar?: ReactNode;
+  browser: BrowserControlApi;
+  browserAsk?: (prompt: string, observedURL: string, conversationId?: string) => string | null;
+  browserAskTargets?: readonly BrowserAskTarget[];
+  browserAskTargetId?: string | null;
+  browserAnswer?: BrowserAnswerState | null;
+  /** Command jobs operator surface. It queries independently of chat readiness. */
+  jobs?: ReactNode;
+  board?: ReactNode;
+  teams?: ReactNode;
+  boardProbeGeneration?: number;
+  /**
+   * Admin slot: the join mounts the wave-2 DiagnosticView (or any future
+   * admin surface) here. Only rendered while `stageTab === 'admin'`.
+   */
+  children?: ReactNode;
+}
+
+/**
+ * Copy policy (README.md:113-116): state only what is observably true —
+ * that this build does not carry the surface — and make no claim about
+ * timing ("coming soon") or capability.
+ */
+function panelClassName(active: SurfaceTab): string {
+  switch (active) {
+    case 'chat': return 'stage__panel stage__panel--chat';
+    case 'admin': return 'stage__panel stage__panel--admin';
+    case 'jobs': return 'stage__panel stage__panel--jobs';
+    case 'browser': return 'stage__panel stage__panel--browser';
+    default: return 'stage__panel stage__panel--control-plane';
+  }
+}
+
+/**
+ * Stage — the right-hand pane of the wide shell and the whole content region
+ * of the compact shell (README.md:117-119,342-352). The shell supplies the
+ * shared Board, Jobs and Teams projection and retained command jobs.
+ */
+export function Stage({
+  density,
+  stageTab,
+  onSelect,
+  chatTab,
+  banner,
+  onTabBarNaturalWidth,
+  toolbar,
+  browser,
+  browserAsk,
+  browserAskTargets,
+  browserAskTargetId,
+  browserAnswer,
+  jobs,
+  board,
+  teams,
+  boardProbeGeneration,
+  children,
+}: StageProps): ReactElement {
+  const active: SurfaceTab = chatTab?.selected === true ? 'chat' : stageTab;
+  const { hostRef, attachedNote } = useStageRect();
+
+  return (
+    <section className="stage" data-focus-zone="stage">
+      <StageTabBar
+        density={density}
+        stageTab={stageTab}
+        onSelect={onSelect}
+        chatTab={chatTab === undefined ? undefined : { selected: chatTab.selected, onSelect: chatTab.onSelect }}
+        variant={chatTab === undefined ? 'stage' : 'surface'}
+        onNaturalWidth={onTabBarNaturalWidth}
+	        toolbar={active === 'board' ? toolbar : undefined}
+      />
+      {banner}
+      <div className="stage__body">
+        <div
+          id={stagePanelDomId(active)}
+          role="tabpanel"
+          aria-labelledby={stageTabDomId(active)}
+          // Wave-3 join: SkipLinks' "Skip to stage" targets
+          // [data-stage-content], which its doc assigns to the stage's own
+          // content region; no landed leaf rendered it, so the link no-oped.
+          data-stage-content=""
+          tabIndex={0}
+          className={panelClassName(active)}
+        >
+          <div className="stage__retained-panel" hidden={active !== 'board'}><SurfaceErrorBoundary surface="board" probeGeneration={boardProbeGeneration}>{board ?? (active === 'board' ? <p className="stage__empty-copy">Board unavailable.</p> : null)}</SurfaceErrorBoundary></div>
+          {active === 'chat' ? (
+            chatTab?.surface ?? null
+          ) : active === 'admin' ? (
+            <SurfaceErrorBoundary key="admin" surface="admin">{children ?? null}</SurfaceErrorBoundary>
+          ) : active === 'browser' ? (
+            <SurfaceErrorBoundary key="browser" surface="browser">
+              <BrowserSurface hostRef={hostRef} attachedNote={attachedNote} browser={browser} onAsk={browserAsk} answer={browserAnswer} askTargets={browserAskTargets} askTargetId={browserAskTargetId} />
+            </SurfaceErrorBoundary>
+          ) : active === 'jobs' ? (
+            <SurfaceErrorBoundary key="jobs" surface="jobs">{jobs ?? <p className="stage__empty-copy">Jobs surface unavailable.</p>}</SurfaceErrorBoundary>
+          ) : (
+            active === 'board' ? null : <SurfaceErrorBoundary key="teams" surface="teams">{teams ?? <p className="stage__empty-copy">Teams unavailable.</p>}</SurfaceErrorBoundary>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+export default Stage;

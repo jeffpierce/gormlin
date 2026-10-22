@@ -1,0 +1,25 @@
+.gormlinTopBar { box-sizing: border-box; flex: 0 0 48px; min-width: 0; height: 48px; display: flex; align-items: center; gap: 14px; padding: 0 var(--space-lg); overflow: visible; background: var(--color-shell-topbar); border-bottom: var(--space-hairline) solid var(--color-shell-border); }
+.gormlinTopBar__sessionPicker, .gormlinTopBar__search { box-sizing: border-box; display: flex; align-items: center; gap: 10px; flex: 0 1 auto; min-width: 0; height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--color-shell-control); color: var(--color-shell-control-text); font: 12.5px var(--font-sans); white-space: nowrap; }
+.gormlinTopBar__conversationPicker { position: relative; flex: 0 1 auto; min-width: 0; }
+.gormlinTopBar__sessionPicker { cursor: pointer; }
+.gormlinTopBar__sessionPicker:hover { background: var(--color-surface-overlay); }
+.gormlinTopBar__sessionPicker > span:first-of-type { overflow: hidden; text-overflow: ellipsis; }
+.gormlinTopBar__sessionCount, .gormlinTopBar__searchKey { color: var(--color-text-secondary); font-family: var(--font-mono); font-size: var(--font-size-12); }
+.gormlinTopBar__liveCluster { flex: 0 1 auto; min-width: 0; }
+.gormlinTopBar__search { cursor: pointer; margin-inline-start: auto; }
+.gormlinTopBar__search:disabled { opacity: 0.62; }
+.gormlinTopBar__searchLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.gormlinTopBar__searchKey { flex-shrink: 0; padding: 1px 5px; border-radius: var(--radius-chip); background: var(--color-shell-border); font-size: var(--font-size-11-5); }
+.gormlinTopBar__icon { display: block; flex: 0 0 auto; }
+[data-density='aaa'] .gormlinTopBar__sessionPicker,
+[data-density='aaa'] .gormlinTopBar__search,
+[data-density='aaa'] .conversationWorkflowControls__summary { height: var(--target-min); min-width: var(--target-min); }
+@media (max-width: 720px) { .gormlinTopBar { gap: 8px; padding-inline: var(--space-sm); } .gormlinTopBar__sessionPicker { gap: 7px; padding-inline: 9px; } .gormlinTopBar__sessionCount { display: none; } .gormlinTopBar__search { gap: 8px; padding-inline: 9px; } .gormlinTopBar__searchKey { display: none; } }
+@media (forced-colors: active) { .gormlinTopBar__sessionPicker, .gormlinTopBar__search { background: Canvas; border: 1px solid CanvasText; color: CanvasText; } }
+
+.layout[data-shell-mode='compact'] .gormlinTopBar { gap: 10px; padding-inline: 12px; }
+.layout[data-shell-mode='compact'] .gormlinTopBar__search { height: 30px; gap: 9px; padding-inline: 11px; border-radius: 7px; }
+.layout[data-shell-mode='compact'] .gormlinTopBar__searchKey { display: none; }
+.layout[data-shell-mode='compact'] .conversationWorkflowControls__summary { height: 30px; gap: 9px; padding-inline: 11px; border-radius: 7px; }
+.layout[data-shell-mode='compact'] .conversationWorkflowControls__summaryTitle { color: var(--color-text-primary); font-weight: 500; }
+.layout[data-shell-mode='compact'] .conversationWorkflowControls__count { font-size: var(--font-size-11); }

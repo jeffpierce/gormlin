@@ -1,0 +1,60 @@
+package main
+
+import (
+	"context"
+
+	"github.com/jeffpierce/gormlin/internal/conversation"
+	"github.com/jeffpierce/gormlin/internal/dag"
+	"github.com/jeffpierce/gormlin/internal/review"
+	"github.com/jeffpierce/gormlin/internal/runartifacts"
+	"github.com/jeffpierce/gormlin/internal/seam"
+	toolsreview "github.com/jeffpierce/gormlin/internal/tools/review"
+	toolsrunartifacts "github.com/jeffpierce/gormlin/internal/tools/runartifacts"
+)
+
+func (w *windowStartup) composeReview(ctx context.Context, d windowDeps, workers *dag.Store) (*review.Host, *runartifacts.Store, error) {
+	root, err := resolveToolWorkspace(ctx, d.cfg)
+	if err != nil {
+		return nil, nil, err
+	}
+	storeAuthority := review.NewStore(d.ledger, workers, w.store, w.log)
+	storeAuthority.SetConversationStore(w.store)
+	store := storeAuthority.UseAgentNames(d.configAuthority)
+	artifacts := runartifacts.NewStore(d.ledger, *w.objects, w.store, workers, func() runartifacts.EditorConfig {
+		snapshot := d.configAuthority.Current()
+		return runartifacts.EditorConfig{Executable: snapshot.Config.EditorExecutable, Arguments: snapshot.Config.EditorArguments, Revision: uint64(snapshot.Revision)}
+	}, w.log)
+	store.SetRunReviewCatalog(artifacts)
+	artifacts.SetReviewDiffReader(store)
+	artifacts.SetAgentNameReader(d.configAuthority)
+	artifacts.SetTranscriptReader(w.store)
+	artifacts.SetTranscriptTargetResolver(workers)
+	artifacts.SetCallerWriter(workers)
+	w.registry.RegisterRich(toolsrunartifacts.Definition(), toolsrunartifacts.Handler(artifacts))
+	w.registry.RegisterRich(toolsreview.Definition(), toolsreview.Handler(store, root, toolsreview.WorkerPolicy{Log: w.log}))
+	host, err := review.NewHostWithCoAuthors(w.ctx, store, func() review.EditorConfig {
+		snapshot := d.configAuthority.Current()
+		return review.EditorConfig{Executable: snapshot.Config.EditorExecutable, Arguments: snapshot.Config.EditorArguments, Revision: uint64(snapshot.Revision)}
+	}, review.NewFeedbackAuthority(store, w.store, d.configAuthority.Read, w.ctx), func() []string {
+		return append([]string(nil), d.configAuthority.Current().Config.ReviewCoAuthorLines...)
+	})
+	return host, artifacts, err
+}
+
+type workProducerFactory func(context.Context, context.Context, seam.WorkProducerIdentity) (*conversation.WorkProducer, error)
+
+func withReviewFeedbackProducer(fallback workProducerFactory, host *review.Host) workProducerFactory {
+	return func(ctx, lifetime context.Context, wanted seam.WorkProducerIdentity) (*conversation.WorkProducer, error) {
+		if wanted.Kind != "review.feedback" {
+			return fallback(ctx, lifetime, wanted)
+		}
+		producer, actual, err := host.OpenFeedbackProducer(ctx, lifetime, wanted.ResourceID)
+		if err != nil {
+			return nil, err
+		}
+		if actual != wanted {
+			return nil, seam.TypedError{Code: seam.CodeRouteUnavailable, Message: "The review feedback producer no longer matches its retained work."}
+		}
+		return producer, nil
+	}
+}

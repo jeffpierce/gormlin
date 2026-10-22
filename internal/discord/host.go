@@ -1,0 +1,161 @@
+package discord
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+type Host struct {
+	admin            *Admin
+	sink             seam.DiscordDeliverySink
+	endpoint         seam.SurfaceEndpoint
+	ingress          InboxIngress
+	importAttachment func(context.Context, RemoteAttachment) (seam.ContentBlock, error)
+	readArtifact     func(context.Context, seam.DiscordRenderAttachment) ([]byte, error)
+	log              *slog.Logger
+	ctx              context.Context
+	cancel           context.CancelFunc
+	done             chan struct{}
+	mu               sync.Mutex
+	gateway          *Gateway
+	settings         seam.DiscordAdminSettings
+	dest             seam.DiscordDestination
+	ready            bool
+}
+
+func NewHost(ctx context.Context, admin *Admin, sink seam.DiscordDeliverySink, endpoint seam.SurfaceEndpoint,
+	ingress InboxIngress, importAttachment func(context.Context, RemoteAttachment) (seam.ContentBlock, error), logger *slog.Logger,
+	readers ...func(context.Context, seam.DiscordRenderAttachment) ([]byte, error)) (*Host, error) {
+	if ctx == nil || admin == nil || sink == nil || endpoint.EndpointID == "" || ingress == nil {
+		return nil, errors.New("Discord host requires admin, delivery, endpoint, and inbox authorities")
+	}
+	if logger == nil {
+		logger = slog.Default()
+	}
+	if err := sink.RecoverDiscordDeliveries(ctx, endpoint); err != nil {
+		return nil, err
+	}
+	lifetime, cancel := context.WithCancel(ctx)
+	host := &Host{admin: admin, sink: sink, endpoint: endpoint, ingress: ingress, importAttachment: importAttachment, log: logger,
+		ctx: lifetime, cancel: cancel, done: make(chan struct{})}
+	if len(readers) > 0 {
+		host.readArtifact = readers[0]
+	}
+	go host.run()
+	return host, nil
+}
+
+func (h *Host) Close() error {
+	h.cancel()
+	<-h.done
+	return h.stopGateway()
+}
+
+func (h *Host) run() {
+	defer close(h.done)
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+	for {
+		h.reconcile()
+		h.deliverOne()
+		select {
+		case <-h.ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func (h *Host) reconcile() {
+	settings, token, err := h.admin.ReadRuntimeConfig(h.ctx, h.endpoint)
+	if err != nil {
+		h.observeFailure(settings, err)
+		return
+	}
+	if !settings.Enabled {
+		_ = h.stopGateway()
+		return
+	}
+	h.mu.Lock()
+	unchanged := h.gateway != nil && h.settings.Revision == settings.Revision &&
+		h.settings.CredentialGeneration == settings.CredentialGeneration
+	h.mu.Unlock()
+	if unchanged {
+		return
+	}
+	_ = h.stopGateway()
+	destination := seam.DiscordDestination{IntegrationID: settings.IntegrationID, BotID: settings.BotID,
+		OperatorID: settings.OperatorID, DMChannelID: settings.DMChannelID,
+		BindingRev: settings.BindingRevision, ConfigRev: int64(settings.Revision)}
+	gateway, err := NewGateway(GatewayConfig{BotToken: token, Endpoint: h.endpoint, Destination: destination,
+		Ingress: h.ingress, IsCurrent: func(ctx context.Context, d seam.DiscordDestination) bool {
+			return h.admin.IsCurrentBinding(ctx, h.endpoint, d)
+		}, ImportAttachment: h.importAttachment, OnReady: func(d seam.DiscordDestination) { h.observeReady(settings, d) },
+		OnError: func(cause error) { h.observeFailure(settings, cause) }})
+	if err != nil {
+		h.observeFailure(settings, err)
+		return
+	}
+	h.mu.Lock()
+	h.gateway, h.settings, h.dest, h.ready = gateway, settings, destination, false
+	h.mu.Unlock()
+	if err = gateway.Open(h.ctx); err != nil {
+		h.mu.Lock()
+		if h.gateway == gateway {
+			h.gateway, h.ready = nil, false
+		}
+		h.mu.Unlock()
+		_ = gateway.Close()
+		h.observeFailure(settings, err)
+	}
+}
+
+func (h *Host) stopGateway() error {
+	h.mu.Lock()
+	gateway := h.gateway
+	h.gateway, h.ready = nil, false
+	h.mu.Unlock()
+	if gateway == nil {
+		return nil
+	}
+	return gateway.Close()
+}
+
+func (h *Host) observeReady(settings seam.DiscordAdminSettings, destination seam.DiscordDestination) {
+	h.mu.Lock()
+	if h.gateway == nil || h.settings.Revision != settings.Revision {
+		h.mu.Unlock()
+		return
+	}
+	h.dest, h.ready = destination, true
+	h.mu.Unlock()
+	err := h.admin.RecordConnectionObservation(h.ctx, h.endpoint, settings.Revision, destination.BindingRev,
+		destination.BotID, "connected", "")
+	if err != nil {
+		h.log.Warn("discord connection observation failed", "module", "discord", "error_type", "observation_stale", "error", err.Error())
+	}
+	h.log.Info("discord gateway authenticated", "module", "discord", "integration_id", destination.IntegrationID,
+		"binding_revision", destination.BindingRev, "config_revision", destination.ConfigRev)
+}
+
+func (h *Host) observeFailure(settings seam.DiscordAdminSettings, cause error) {
+	if settings.Revision == 0 {
+		return
+	}
+	if len(cause.Error()) > 500 {
+		cause = errors.New(cause.Error()[:500])
+	}
+	err := h.admin.RecordConnectionObservation(h.ctx, h.endpoint, settings.Revision, settings.BindingRevision,
+		settings.BotID, "failed", cause.Error())
+	if err != nil {
+		h.log.Warn("discord failure observation did not match current settings", "module", "discord", "error_type", "observation_stale")
+		return
+	}
+	h.log.Warn("discord transport state changed", "module", "discord", "integration_id", settings.IntegrationID,
+		"config_revision", settings.Revision, "binding_revision", settings.BindingRevision, "cause", cause.Error())
+}

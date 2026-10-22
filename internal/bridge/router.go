@@ -1,0 +1,134 @@
+package bridge
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"github.com/jeffpierce/gormlin/internal/seam"
+	"log/slog"
+)
+
+type Router struct {
+	ch  seam.PageChannel
+	log *slog.Logger
+}
+
+// Attach registers ch.OnPageMessage and returns the Router that owns
+// PostReady. Every inbound page message is decoded, schema-checked, and
+// routed onto exactly one admission lane; a decode failure, an unknown
+// schema, or a lane rejection all reply with a typed gormlin.bridge.error.v1
+// instead of dropping the message silently.
+func Attach(ch seam.PageChannel, deps Deps) *Router {
+	log := deps.Log
+	if log == nil {
+		log = slog.Default()
+	}
+	r := &Router{ch: ch, log: log}
+	ch.OnPageMessage(func(kind string, raw json.RawMessage) {
+		r.handle(kind, raw, deps)
+	})
+	return r
+}
+
+// PostReady posts gormlin.host.ready.v1 with a fresh correlation id. ready is
+// the payload the join built; Router composes no field of it itself.
+func (r *Router) PostReady(ready any) error {
+	corr := string(seam.NewOpaqueID())
+	kind, payload := Outbound(KindEvent, "gormlin.host.ready.v1", corr, ready)
+	return r.postState(kind, payload, corr)
+}
+
+// handle is the OnPageMessage callback body. Page content is untrusted input
+// (doc.go): Decode validates kind and raw before anything acts on either.
+func (r *Router) handle(kind string, raw json.RawMessage, deps Deps) {
+	env, err := Decode(kind, raw)
+	if err != nil {
+		code := typedCode(err, CodeBridgeUnknownSchema)
+		r.log.Warn("bridge: decode failed", "module", string(seam.ModuleBridge),
+			"kind", kind, "error_type", fmt.Sprintf("%T", err), "error", err.Error())
+		replyKind, payload := ErrorReply("", code, err.Error(), Envelope{})
+		r.post(replyKind, payload, "")
+		return
+	}
+	log := r.log.With("module", string(seam.ModuleBridge), "correlation_id", env.CorrelationID)
+	log.Info("bridge: receive", "kind", env.Kind, "schema", env.SchemaVersion, "bytes", len(raw))
+	if !KnownSchema(env.Kind, env.SchemaVersion) {
+		typed := UnknownSchemaError(env)
+		log.Warn("bridge: unknown schema", "schema", env.SchemaVersion, "error_type", "unknown_schema")
+		r.replyError(env, typed.Code, typed.Message, log)
+		return
+	}
+	if isConversationSchema(env.SchemaVersion) {
+		r.routeConversation(env, deps, log)
+		return
+	}
+	// The route table is router_routes.go, a named split at this boundary. A
+	// schema KnownSchema admitted that no route claims falls through below.
+	if route := r.routeFor(env.SchemaVersion); route != nil {
+		route(env, deps, log)
+		return
+	}
+	// KnownSchema reported this schema but no route claims it: an integration
+	// gap, not a silent drop.
+	typed := UnknownSchemaError(env)
+	log.Warn("bridge: schema known but unrouted", "schema", env.SchemaVersion)
+	r.replyError(env, typed.Code, typed.Message, log)
+}
+
+// routeSend admits gormlin.message.send.v1 to the command lane and calls
+// Authority.Send with a page-bound sink so accepted/stream/result flow back
+// in emission order.
+func (r *Router) routeSend(env Envelope, deps Deps, log *slog.Logger) {
+	var cmd seam.SendCommand
+	if err := json.Unmarshal(env.Payload, &cmd); err != nil {
+		log.Warn("bridge: send payload decode failed", "error_type", "payload_decode", "error", err.Error())
+		r.replyError(env, seam.CodeProtocolUnqualified, "malformed send payload: "+err.Error(), log)
+		return
+	}
+	log.Info("bridge: route", "lane", seam.LaneCommand)
+	if err := bindSendOrigin(env.Payload, deps, &cmd); err != nil {
+		r.replyTypedError(env, err, seam.CodeAttachmentStale, err.Error(), log)
+		return
+	}
+	ok, rej := deps.Lanes.Submit(seam.LaneCommand, env.CorrelationID, func(ctx context.Context) {
+		sink := NewPageSink(r.ch, env.CorrelationID, r.log)
+		if _, err := deps.Authority.Send(ctx, cmd, sink); err != nil {
+			log.Error("bridge: send authority error", "error_type", "transport", "error", err.Error())
+			r.replyError(env, seam.CodeRouteUnavailable, err.Error(), log)
+		}
+	})
+	if !ok {
+		r.replyRejection(env, rej, log)
+	}
+}
+
+// routeCancel admits a gormlin.message.cancel.v1 to the cancel lane and
+// replies with the honest CancelOutcome once Authority.Cancel returns.
+func (r *Router) routeCancel(env Envelope, deps Deps, log *slog.Logger) {
+	var payload struct {
+		TargetOperationID seam.OpaqueID `json:"target_operation_id"`
+	}
+	if err := json.Unmarshal(env.Payload, &payload); err != nil {
+		log.Warn("bridge: cancel payload decode failed", "error_type", "payload_decode", "error", err.Error())
+		r.replyError(env, seam.CodeProtocolUnqualified, "malformed cancel payload: "+err.Error(), log)
+		return
+	}
+	log.Info("bridge: route", "lane", seam.LaneCancel)
+	ok, rej := deps.Lanes.Submit(seam.LaneCancel, env.CorrelationID, func(ctx context.Context) {
+		outcome, err := deps.Authority.Cancel(ctx, payload.TargetOperationID)
+		if err != nil {
+			log.Error("bridge: cancel authority error", "error_type", "transport", "error", err.Error())
+			r.replyError(env, seam.CodeRouteUnavailable, err.Error(), log)
+			return
+		}
+		kind, out := Outbound(KindReply, SchemaMessageCancel, env.CorrelationID, map[string]any{
+			"target_operation_id": payload.TargetOperationID,
+			"outcome":             outcome,
+		})
+		log.Info("bridge: reply", "schema", SchemaMessageCancel)
+		r.post(kind, out, env.CorrelationID)
+	})
+	if !ok {
+		r.replyRejection(env, rej, log)
+	}
+}

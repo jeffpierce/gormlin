@@ -1,0 +1,80 @@
+.memoryBank { container-type: inline-size; }
+.memoryBank__searchModes { display: flex; flex-wrap: wrap; gap: 6px; margin-block: 0 12px; }
+.memoryBank__searchModes button { min-height: var(--target-min); padding: 0 14px; border: 1px solid var(--color-border-default); border-radius: var(--radius-control); color: var(--color-text-primary); background: var(--color-surface-raised); font: inherit; font-size: var(--font-size-13); font-weight: var(--font-weight-semibold); cursor: pointer; }
+.memoryBank__searchModes button[aria-pressed='true'] { border-color: var(--color-border-selected); background: var(--color-surface-selected); }
+.memoryBank__searchModes button:focus-visible { outline: 2px solid var(--color-border-selected); outline-offset: 2px; }
+.memoryBank__toolbar { display: grid; grid-template-columns: minmax(150px, .8fr) minmax(190px, 1.5fr) minmax(120px, .7fr) auto auto; gap: 10px; align-items: end; margin: 0 0 18px; }
+.memoryBank__toolbar:not([data-search-mode='browse']) { grid-template-columns: minmax(150px, 1fr) minmax(120px, .7fr) auto; }
+.memoryBank__layout > div { min-width: 0; }
+.memoryBank__layout > div[hidden] { display: none; }
+.memoryBank__layout .memoryBank__semantic { margin-block-end: 0; }
+.memoryBank__toolbar label, .memoryBank__editor > label { display: grid; gap: 5px; color: var(--color-text-primary); font-size: var(--font-size-12-5); font-weight: var(--font-weight-semibold); }
+.memoryBank__toolbar input, .memoryBank__toolbar select, .memoryBank__editor input, .memoryBank__editor textarea { box-sizing: border-box; width: 100%; min-height: var(--target-min); min-width: 0; padding: 8px 10px; border: 1px solid var(--color-border-default); border-radius: var(--radius-control); color: var(--color-text-primary); background: var(--color-surface-sunken); font: inherit; font-size: var(--font-size-13); resize: vertical; }
+.memoryBank__toolbar button, .memoryBank__editor button, .memoryBank__pagination button { min-height: var(--target-min); padding: 0 14px; border: 1px solid var(--color-border-default); border-radius: var(--radius-control); color: var(--color-action-primary-text); background: var(--color-action-primary-background); font: inherit; font-size: var(--font-size-13); font-weight: var(--font-weight-semibold); cursor: pointer; }
+.memoryBank__databaseCreate { margin: 0 0 16px; border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); background: var(--color-surface-raised); }
+.memoryBank__databaseCreate summary { display: flex; align-items: center; min-height: var(--target-min); padding: 0 14px; color: var(--color-text-primary); font-size: var(--font-size-13); font-weight: var(--font-weight-semibold); cursor: pointer; }
+.memoryBank__databaseCreate summary::before { content: '▸'; margin-inline-end: 8px; }
+.memoryBank__databaseCreate[open] summary::before { content: '▾'; }
+.memoryBank__databaseCreate form { display: grid; gap: 10px; padding: 0 14px 14px; }
+.memoryBank__databaseCreateFields { display: grid; grid-template-columns: minmax(150px, .6fr) minmax(180px, 1.4fr); gap: 10px; }
+.memoryBank__databaseCreate label { display: grid; gap: 5px; color: var(--color-text-primary); font-size: var(--font-size-12-5); font-weight: var(--font-weight-semibold); }
+.memoryBank__databaseCreate input { box-sizing: border-box; min-width: 0; width: 100%; min-height: var(--target-min); padding: 8px 10px; border: 1px solid var(--color-border-default); border-radius: var(--radius-control); color: var(--color-text-primary); background: var(--color-surface-sunken); font: inherit; font-size: var(--font-size-13); }
+.memoryBank__databaseCreateActions { display: flex; flex-wrap: wrap; gap: 8px; }
+.memoryBank__databaseCreateActions button { min-height: var(--target-min); padding: 0 14px; border: 1px solid var(--color-border-default); border-radius: var(--radius-control); color: var(--color-action-primary-text); background: var(--color-action-primary-background); font: inherit; font-size: var(--font-size-13); font-weight: var(--font-weight-semibold); cursor: pointer; }
+.memoryBank__databaseCreateActions button:last-child { color: var(--color-text-primary); background: var(--color-surface-sunken); }
+.memoryBank__databaseCreateHint { margin: 0; color: var(--color-text-secondary); font-size: var(--font-size-12-5); }
+.memoryBank__layout { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(300px, .95fr); gap: 16px; align-items: start; }
+.memoryBank__results, .memoryBank__editor { min-width: 0; display: grid; gap: 14px; padding: 16px; border: 1px solid var(--color-border-subtle); border-radius: var(--radius-card); background: var(--color-surface-raised); }
+.memoryBank__cardHeader { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-width: 0; }
+.memoryBank__cardHeader h2 { margin: 0; font-size: var(--font-size-15); font-weight: var(--font-weight-semibold); }
+.memoryBank__cardHeader span, .memoryBank__meta { color: var(--color-text-secondary); font-size: var(--font-size-12); }
+.memoryBank__list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.memoryBank__item { min-width: 0; border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); background: var(--color-surface-raised); }
+.memoryBank__item--selected { border-color: var(--color-border-selected); background: var(--color-surface-selected); }
+.memoryBank__item button { display: grid; gap: 4px; width: 100%; min-height: 60px; padding: 9px 11px; border: 0; color: var(--color-text-primary); background: transparent; font: inherit; text-align: start; cursor: pointer; }
+.memoryBank__item span { color: var(--color-text-secondary); font-size: var(--font-size-12); overflow-wrap: anywhere; }
+.memoryBank__notice { margin: 0; padding: 12px 14px; border: 1px solid var(--color-border-default); border-radius: var(--radius-control); color: var(--color-text-emphasis); background: var(--color-surface-raised); font-size: var(--font-size-12-5); line-height: var(--line-height-prose); }
+.memoryBank__notice--error { color: var(--color-error-text); border-color: var(--color-error); }
+.memoryBank__notice--status { display: flex; align-items: center; gap: 8px; }
+.memoryBank__pagination { display: flex; gap: 8px; }
+.memoryBank__editor textarea { min-height: 84px; }
+.memoryBank__byteCount { color: var(--color-text-secondary); font-size: var(--font-size-12); font-weight: var(--font-weight-regular); }
+.memoryBank__check { display: flex !important; grid-template-columns: auto 1fr; align-items: center; gap: 8px !important; min-height: var(--target-min); }
+.memoryBank__check input { width: 20px; min-height: 20px; }
+.memoryBank__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.memoryBank__actions .memoryBank__delete { color: var(--color-error-text); background: transparent; border-color: var(--color-error); }
+.memoryBank__meta { margin: 0; overflow-wrap: anywhere; }
+.memoryBank__semantic { display: grid; gap: 12px; margin-block-end: 16px; padding: 16px; border: 1px solid var(--color-border-subtle); border-radius: var(--radius-card); background: var(--color-surface-raised); }
+.memoryBank__semantic h2 { margin: 0; font-size: var(--font-size-15); font-weight: var(--font-weight-semibold); }
+.memoryBank__semanticHelp { margin: 4px 0 0; color: var(--color-text-secondary); font-size: var(--font-size-12-5); }
+.memoryBank__semanticControls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: end; }
+.memoryBank__semanticControls label { display: grid; gap: 5px; color: var(--color-text-primary); font-size: var(--font-size-12-5); font-weight: var(--font-weight-semibold); }
+.memoryBank__semanticControls input { box-sizing: border-box; width: 100%; min-height: var(--target-min); min-width: 0; padding: 8px 10px; border: 1px solid var(--color-border-default); border-radius: var(--radius-control); color: var(--color-text-primary); background: var(--color-surface-sunken); font: inherit; font-size: var(--font-size-13); }
+.memoryBank__semantic button { min-height: var(--target-min); padding: 0 14px; border: 1px solid var(--color-border-default); border-radius: var(--radius-control); color: var(--color-action-primary-text); background: var(--color-action-primary-background); font: inherit; font-size: var(--font-size-13); font-weight: var(--font-weight-semibold); cursor: pointer; }
+.memoryBank__semanticCoverage { margin: 0; color: var(--color-text-secondary); font-size: var(--font-size-12); line-height: var(--line-height-prose); overflow-wrap: anywhere; }
+.memoryBank__semanticHits { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.memoryBank__semanticHits li { min-width: 0; border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); background: var(--color-surface-sunken); }
+.memoryBank__semanticHits button { display: grid; width: 100%; min-height: var(--target-min); gap: 3px; padding: 8px 10px; border: 0; color: var(--color-text-primary); background: transparent; text-align: start; }
+.memoryBank__semanticHits span { color: var(--color-text-secondary); font-size: var(--font-size-12); }
+.memoryBank__index { display: grid; gap: 12px; margin-block-end: 16px; padding: 16px; border: 1px solid var(--color-border-subtle); border-radius: var(--radius-card); background: var(--color-surface-raised); }
+.memoryBank__indexControls { display: grid; grid-template-columns: minmax(150px, .65fr) minmax(0, 1.6fr) auto; gap: 10px; align-items: end; }
+.memoryBank__indexControls label { display: grid; gap: 5px; color: var(--color-text-primary); font-size: var(--font-size-12-5); font-weight: var(--font-weight-semibold); }
+.memoryBank__indexControls select, .memoryBank__index button { box-sizing: border-box; min-height: var(--target-min); padding: 8px 10px; border: 1px solid var(--color-border-default); border-radius: var(--radius-control); color: var(--color-text-primary); background: var(--color-surface-sunken); font: inherit; font-size: var(--font-size-13); }
+.memoryBank__indexControls p { margin: 0; color: var(--color-text-secondary); font-size: var(--font-size-12-5); line-height: var(--line-height-prose); }
+.memoryBank__index button { padding-inline: 14px; color: var(--color-action-primary-text); background: var(--color-action-primary-background); font-weight: var(--font-weight-semibold); cursor: pointer; }
+.memoryBank__indexRun { display: grid; gap: 12px; padding: 12px; border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-sunken); }
+.memoryBank__indexRunHeader { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.memoryBank__indexRunIdentity { margin-inline-start: auto; color: var(--color-text-secondary); font-size: var(--font-size-12); overflow-wrap: anywhere; }
+.memoryBank__indexFacts { display: grid; gap: 8px; margin: 0; }
+.memoryBank__indexFacts div { display: grid; grid-template-columns: minmax(115px, .35fr) minmax(0, 1fr); gap: 10px; }
+.memoryBank__indexFacts dt { color: var(--color-text-secondary); font-size: var(--font-size-12); font-weight: var(--font-weight-semibold); }
+.memoryBank__indexFacts dd { margin: 0; color: var(--color-text-primary); font-size: var(--font-size-12-5); overflow-wrap: anywhere; }
+.memoryBank__indexIssues { display: grid; gap: 8px; }
+.memoryBank__indexIssues h3 { margin: 0; font-size: var(--font-size-13); }
+.memoryBank__indexIssues ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.memoryBank__indexIssues li { display: grid; gap: 3px; padding: 8px 10px; border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); background: var(--color-surface-raised); font-size: var(--font-size-12); overflow-wrap: anywhere; }
+.memoryBank__indexIssues li span { color: var(--color-text-secondary); }
+.memoryBank :is(input, select, textarea, button, summary):focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); box-shadow: 0 0 0 var(--focus-shadow-spread) var(--color-text-primary); }
+.memoryBank :is(button, input, select, textarea):disabled { color: var(--color-text-secondary); background: var(--color-surface-sunken); border-color: var(--color-border-subtle); cursor: not-allowed; opacity: .68; }
+@container (max-width: 850px) { .memoryBank__toolbar { grid-template-columns: 1fr 1fr; } .memoryBank__layout { grid-template-columns: 1fr; } }
+@container (max-width: 560px) { .memoryBank__semanticControls, .memoryBank__indexControls, .memoryBank__databaseCreateFields { grid-template-columns: 1fr; } .memoryBank__indexRunIdentity { margin-inline-start: 0; } .memoryBank__indexFacts div { grid-template-columns: 1fr; gap: 3px; } }

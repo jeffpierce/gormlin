@@ -1,0 +1,88 @@
+package runartifacts
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"github.com/jeffpierce/gormlin/internal/procspawn"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+func digest(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+func readFile(ctx context.Context, path string) ([]byte, string, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, "", err
+	}
+	if !info.Mode().IsRegular() || info.Size() > 32<<20 {
+		return nil, "", fmt.Errorf("run artifacts: file is not a bounded regular file")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, "", err
+	}
+	if int64(len(data)) > 32<<20 {
+		return nil, "", fmt.Errorf("run artifacts: file exceeded its bound while reading")
+	}
+	return data, info.Mode().Perm().String(), nil
+}
+
+func git(ctx context.Context, root string, args ...string) ([]byte, error) {
+	command := procspawn.CommandContext(ctx, "git", append([]string{"-C", root}, args...)...)
+	output, err := command.Output()
+	if err != nil {
+		return nil, err
+	}
+	return output, nil
+}
+
+func gitRoot(ctx context.Context, path string) (string, error) {
+	output, err := git(ctx, path, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", err
+	}
+	root := strings.TrimSpace(string(output))
+	if !filepath.IsAbs(root) {
+		return "", fmt.Errorf("run artifacts: Git returned a non-absolute repository root")
+	}
+	return filepath.Clean(root), nil
+}
+
+func explicitGitChange(ctx context.Context, root, path string) (bool, error) {
+	output, err := git(ctx, root, "status", "--porcelain=v1", "--untracked-files=all", "--", path)
+	if err != nil {
+		return false, err
+	}
+	return len(strings.TrimSpace(string(output))) != 0, nil
+}
+
+func workspacePath(root, literal string) (string, error) {
+	if !filepath.IsAbs(root) || literal == "" || filepath.IsAbs(literal) || filepath.VolumeName(literal) != "" {
+		return "", fmt.Errorf("run artifacts: workspace publication requires a relative path")
+	}
+	clean := filepath.Clean(filepath.FromSlash(literal))
+	if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("run artifacts: path escapes the selected workspace")
+	}
+	full := filepath.Join(root, clean)
+	rel, err := filepath.Rel(root, full)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("run artifacts: path escapes the selected workspace")
+	}
+	return full, nil
+}
+
+func relativeRepoPath(root, full string) (string, error) {
+	rel, err := filepath.Rel(root, full)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("run artifacts: file is outside its repository")
+	}
+	return filepath.ToSlash(rel), nil
+}

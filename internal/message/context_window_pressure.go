@@ -1,0 +1,147 @@
+package message
+
+import (
+	"context"
+	"sync"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/contextbudget"
+	"github.com/jeffpierce/gormlin/internal/contextplan"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// resolveContextPreparation gives non-native preparation ONE measurement and
+// ONE raw window, shared by the keyframe, the automatic decision, summary
+// chunk sizing and the fit check, so they cannot drift from the meter:
+//   - an observed or estimated measurement brings its own resolved window;
+//   - a measurement without usage becomes Gormlin's local estimate of the
+//     prepared request against the target's window from the shared order
+//     (contextbudget.ResolveWindow), so compaction never waits for the
+//     provider to reject the request. A brand-new conversation keeps its
+//     unknown "no request yet" reading: there is nothing to compact.
+//
+// observed is the route-inventory window evidence the checkpoint records,
+// when the inventory supplied one.
+func (a *Authority) resolveContextPreparation(ctx context.Context, job *dispatchJob, req, projected seam.DispatchRequest,
+	m seam.ContextWindowMeasurement) (seam.ContextWindowMeasurement, int64, *seam.UsageModelWindow) {
+	var configured *int64
+	full := false
+	if req.RequestSettings != nil {
+		configured, full = req.RequestSettings.ContextWindowTokens, req.RequestSettings.FullInputWindow
+	}
+	resolved, observed := a.preparationWindow(ctx, req, configured, full)
+	if (m.Status == "observed" || m.Status == "estimated") && m.WindowTokens != nil && *m.WindowTokens > 0 {
+		return m, contextbudget.LimitWindow(*m.WindowTokens, configured), observed
+	}
+	if m.Status == "unknown" && !freshConversation(req.History, m) {
+		tools, _ := job.deliveredToolTokens(contextbudget.LimitWindow(resolved.Tokens, configured))
+		estimate := contextplan.Estimate(projected) + tools
+		local := seam.ContextWindowMeasurement{Status: "estimated", Reason: m.Reason,
+			MeasurementSource: seam.ContextMeasurementLocalEstimate, ConversationID: m.ConversationID,
+			InputTokens: &estimate, ModelID: req.Binding.VendorModelID}
+		resolved.Apply(&local)
+		m = contextbudget.ApplyContextBudget(local, requestContextBudget(job, req))
+	}
+	return m, contextbudget.LimitWindow(resolved.Tokens, configured), observed
+}
+
+// preparationWindow resolves the target's raw window through the shared order
+// when no measurement carries one; full is the accepted account opt-in past a
+// long-context price tier.
+func (a *Authority) preparationWindow(ctx context.Context, req seam.DispatchRequest,
+	configured *int64, full bool) (contextbudget.Window, *seam.UsageModelWindow) {
+	in := contextbudget.WindowInput{RouteTypeID: string(req.Binding.RouteTypeID), VendorModelID: req.Binding.VendorModelID,
+		ProviderSource: seam.ContextWindowSourceRouteInventory, MissingReason: "model_inventory_unavailable",
+		Configured: configured, FullInputWindow: full}
+	var observed *seam.UsageModelWindow
+	if req.RouteModel != nil {
+		in.RouteTypeID, in.VendorModelID = string(req.RouteModel.RouteTypeID), req.RouteModel.VendorModelID
+		in.MissingReason = "route_inventory_unavailable"
+		if a.readModelWindow != nil {
+			readCtx, cancel := context.WithTimeout(ctx, time.Second)
+			window, reason := a.readModelWindow(readCtx, *req.RouteModel)
+			cancel()
+			switch {
+			case reason == "" && window != nil && window.InputTokenLimit > 0:
+				in.Provider, observed = window.InputTokenLimit, window
+			case reason != "":
+				in.MissingReason = reason
+			default:
+				in.MissingReason = "model_input_limit_unavailable"
+			}
+		}
+	}
+	return contextbudget.ResolveWindow(in), observed
+}
+
+func freshConversation(history seam.Transcript, m seam.ContextWindowMeasurement) bool {
+	return m.Reason == "no_request_observed" && len(history.Entries) == 0 &&
+		(history.Recovery == nil || history.Recovery.Previous == nil)
+}
+
+// logContextBudgetNotViable replaces a silent Debug skip. With the reserve
+// capped at half the window this needs an invalid policy or an empty window;
+// automatic compaction is then off for this request, so the receipt is WARN.
+func (a *Authority) logContextBudgetNotViable(job *dispatchJob, m seam.ContextWindowMeasurement,
+	window int64, budget contextbudget.Budget) {
+	a.log.Warn("message.context_preparation_decision", "module", "message", "receipt", true,
+		"operation_id", job.op.operationID, "trace_id", job.op.traceID,
+		"conversation_id", job.cmd.ConversationID, "config_revision", job.op.configRevision,
+		"status", m.Status, "measurement_source", m.MeasurementSource, "measurement_reason", m.Reason,
+		"input_tokens", observedCounterValue(m.InputTokens), "window_tokens", window,
+		"reserve_tokens", budget.ReplyReserveTokens, "usable_tokens", budget.UsableTokens,
+		"window_source", m.WindowSource, "window_source_reason", m.WindowSourceReason, "model_id", m.ModelID,
+		"automatic_summary", false, "reason", "context_budget_not_viable",
+		"detail", "automatic compaction is off for this request: the context policy leaves no usable budget")
+}
+
+// contextWindowWarnings bounds the once-per-conversation+model warning set.
+var contextWindowWarnings = struct {
+	sync.Mutex
+	seen map[string]struct{}
+}{seen: map[string]struct{}{}}
+
+const contextWindowWarningLimit = 4096
+
+func firstContextWindowWarning(key string) bool {
+	contextWindowWarnings.Lock()
+	defer contextWindowWarnings.Unlock()
+	if _, seen := contextWindowWarnings.seen[key]; seen {
+		return false
+	}
+	if len(contextWindowWarnings.seen) >= contextWindowWarningLimit {
+		contextWindowWarnings.seen = map[string]struct{}{}
+	}
+	contextWindowWarnings.seen[key] = struct{}{}
+	return true
+}
+
+// warnContextWindow makes degraded budgets loud, once per conversation, model
+// and cause per process: Gormlin's default window (no provider-reported,
+// documented or configured window) and a reserve capped at half a small
+// window. The meter shows the same facts on screen.
+func (a *Authority) warnContextWindow(job *dispatchJob, m seam.ContextWindowMeasurement) {
+	if job == nil || job.op == nil {
+		return
+	}
+	scope := string(job.cmd.ConversationID) + "\x00" + m.ModelID
+	if m.WindowSource == seam.ContextWindowSourceGormlinDefault &&
+		firstContextWindowWarning("default\x00"+scope+"\x00"+m.WindowSourceReason) {
+		a.log.Warn("message.context_window_default", "module", "message",
+			"operation_id", job.op.operationID, "trace_id", job.op.traceID,
+			"conversation_id", job.cmd.ConversationID, "config_revision", job.op.configRevision,
+			"model_id", m.ModelID, "window_tokens", observedCounterValue(m.WindowTokens),
+			"usable_tokens", observedCounterValue(m.UsableTokens), "window_source_reason", m.WindowSourceReason,
+			"detail", "no provider-reported, documented or configured window; compacting at Gormlin's default window")
+	}
+	if m.BudgetReason == contextbudget.ReserveCappedReason && firstContextWindowWarning("capped\x00"+scope) {
+		a.log.Warn("message.context_reserve_capped", "module", "message",
+			"operation_id", job.op.operationID, "trace_id", job.op.traceID,
+			"conversation_id", job.cmd.ConversationID, "config_revision", job.op.configRevision,
+			"model_id", m.ModelID, "window_tokens", observedCounterValue(m.WindowTokens),
+			"configured_window_tokens", observedCounterValue(m.ConfiguredWindowTokens),
+			"reserve_tokens", observedCounterValue(m.ReserveTokens), "usable_tokens", observedCounterValue(m.UsableTokens),
+			"window_source", m.WindowSource,
+			"detail", "reserve capped at half the window so automatic compaction keeps a usable budget")
+	}
+}

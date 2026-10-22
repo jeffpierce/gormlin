@@ -1,0 +1,233 @@
+package tools
+
+import (
+	"context"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+const CodeToolTierDenied = "ERR-TOOL-TIER-DENIED"
+
+// subagentTierPending refuses at the gate, so the receipt says what happened:
+// a subagent is accepted as a fresh turn and cannot yet carry its parent's
+// tier durably, so plan and project do not start one.
+const subagentTierPending = "subagents cannot be held to this tier yet, so this tier does not start them"
+
+// TierPolicy is the single host admission policy. Its MCP reader resolves the
+// configured server flag at decision time so live config edits take effect.
+type TierPolicy struct {
+	MCPServerReadOnly func(context.Context, seam.ConfigRevision, string) bool
+}
+
+func (p TierPolicy) Decide(ctx context.Context, origin Origin, family, action string, resource Resource) Decision {
+	resolved := origin.PermissionTier
+	if !resolved.Tier.Valid() {
+		resolved = seam.ResolvedPermissionTier{Tier: seam.PermissionTierFull,
+			Source: seam.PermissionTierSourceFallback, ConfigRevision: origin.PermissionTier.ConfigRevision}
+	}
+	class := ActionClass(family, action)
+	// Full admits every class, so the read-only lookup (a config revision read)
+	// runs only where its answer can change the decision.
+	if resolved.Tier != seam.PermissionTierFull && family == "mcp" && action == "call" && p.MCPServerReadOnly != nil &&
+		p.MCPServerReadOnly(ctx, resolved.ConfigRevision, resource.Secondary) {
+		class = ActionRead
+	}
+	decision := tierDecision(resolved.Tier, origin, family, action, class, resource)
+	if !decision.Allow {
+		decision.Code = CodeToolTierDenied
+	}
+	logToolTierDecision(ctx, origin, resolved, family, action, class, resource, decision)
+	return decision
+}
+
+func tierDecision(tier seam.PermissionTier, origin Origin, family, action string, class ActionClassName, resource Resource) Decision {
+	allow := false
+	reason := "action is not admitted by this permission tier"
+	switch tier {
+	case seam.PermissionTierFull:
+		allow, reason = true, "full tier allows all host tool actions"
+	case seam.PermissionTierPlan:
+		switch {
+		case family == "child" && action == "spawn":
+			reason = subagentTierPending
+		case class == ActionRead:
+			allow, reason = true, "plan tier allows read actions"
+		}
+	case seam.PermissionTierProject:
+		switch {
+		case class == ActionRead:
+			allow, reason = true, "project tier allows read actions"
+		case class == ActionWorkspaceWrite:
+			allow, reason = projectWriteAllowed(origin.WorkspaceRoots, resource)
+		case family == "computer_use":
+			reason = "project tier does not allow computer_use"
+		case family == "exec":
+			allow, reason = projectExecAllowed(origin.WorkspaceRoots, resource)
+		case family == "child" && action == "spawn":
+			reason = subagentTierPending
+		case family == "dag" && action == "spec_submit":
+			reason = "project tier requires every DAG child to be constrained to project or plan"
+		default:
+			allow, reason = true, "project tier allows this external action"
+		}
+	}
+	if allow {
+		return Decision{Allow: true, Reason: reason}
+	}
+	return Decision{Reason: reason}
+}
+
+func projectWriteAllowed(roots []string, resource Resource) (bool, string) {
+	paths := []string{resource.Primary}
+	if resource.Secondary != "" {
+		paths = append(paths, resource.Secondary)
+	}
+	for _, raw := range paths {
+		path, err := resolveResourcePath(raw, roots)
+		if err != nil || !withinAnyRoot(path, roots) {
+			return false, "workspace write target is outside this conversation's workspace"
+		}
+		if protectedPath(path) {
+			return false, "workspace write target is protected"
+		}
+	}
+	return true, "workspace write is inside this conversation's workspace"
+}
+
+func projectExecAllowed(roots []string, resource Resource) (bool, string) {
+	cwd := resource.Secondary
+	if cwd == "" && len(roots) > 0 {
+		cwd = roots[0]
+	}
+	path, err := resolveResourcePath(cwd, roots)
+	if err == nil && withinAnyRoot(path, roots) {
+		return true, "exec cwd is inside this conversation's workspace"
+	}
+	return false, "project tier requires exec cwd inside this conversation's workspace"
+}
+
+func resolveResourcePath(raw string, roots []string) (string, error) {
+	if raw == "" {
+		if len(roots) == 0 {
+			return "", os.ErrNotExist
+		}
+		raw = roots[0]
+	}
+	if raw == "~" || strings.HasPrefix(raw, "~/") || strings.HasPrefix(raw, `~\`) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		raw = filepath.Join(home, strings.TrimLeft(strings.TrimPrefix(raw, "~"), `/\`))
+	}
+	if !filepath.IsAbs(raw) {
+		if len(roots) == 0 {
+			return "", os.ErrNotExist
+		}
+		raw = filepath.Join(roots[0], raw)
+	}
+	return resolveWithExistingAncestor(raw)
+}
+
+func resolveWithExistingAncestor(raw string) (string, error) {
+	absolute, err := filepath.Abs(filepath.Clean(raw))
+	if err != nil {
+		return "", err
+	}
+	missing := []string{}
+	probe := absolute
+	for {
+		resolved, resolveErr := filepath.EvalSymlinks(probe)
+		if resolveErr == nil {
+			for i := len(missing) - 1; i >= 0; i-- {
+				resolved = filepath.Join(resolved, missing[i])
+			}
+			return filepath.Clean(resolved), nil
+		}
+		parent := filepath.Dir(probe)
+		if parent == probe {
+			return "", resolveErr
+		}
+		missing = append(missing, filepath.Base(probe))
+		probe = parent
+	}
+}
+
+func withinAnyRoot(path string, roots []string) bool {
+	for _, root := range roots {
+		resolvedRoot, err := resolveWithExistingAncestor(root)
+		if err != nil {
+			continue
+		}
+		rel, err := filepath.Rel(resolvedRoot, path)
+		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
+}
+
+func protectedPath(path string) bool {
+	home, _ := os.UserHomeDir()
+	protected := []string{}
+	if home != "" {
+		protected = append(protected,
+			filepath.Join(home, ".ssh"), filepath.Join(home, ".gormlin"), filepath.Join(home, ".aws"),
+			filepath.Join(home, ".azure"), filepath.Join(home, ".gnupg"), filepath.Join(home, ".kube"), filepath.Join(home, ".docker"),
+			filepath.Join(home, ".config", "gcloud"), filepath.Join(home, ".config", "gnome-keyring"),
+			filepath.Join(home, ".local", "share", "keyrings"), filepath.Join(home, ".password-store"),
+			filepath.Join(home, "Library", "Keychains"), filepath.Join(home, "AppData", "Roaming", "Microsoft", "Credentials"),
+			filepath.Join(home, "AppData", "Local", "Microsoft", "Credentials"), filepath.Join(home, "AppData", "Local", "Microsoft", "Vault"))
+	}
+	for _, variable := range []string{"APPDATA", "LOCALAPPDATA"} {
+		if base := os.Getenv(variable); base != "" {
+			protected = append(protected, filepath.Join(base, "Microsoft", "Credentials"),
+				filepath.Join(base, "Microsoft", "Vault"), filepath.Join(base, "Microsoft", "Protect"))
+		}
+	}
+	for _, root := range protected {
+		resolved, err := resolveWithExistingAncestor(root)
+		if err == nil && pathWithin(path, resolved) {
+			return true
+		}
+	}
+	for current := path; current != filepath.Dir(current); current = filepath.Dir(current) {
+		if strings.EqualFold(filepath.Base(current), ".git") {
+			return true
+		}
+	}
+	return false
+}
+
+func pathWithin(path, root string) bool {
+	rel, err := filepath.Rel(filepath.Clean(root), filepath.Clean(path))
+	return err == nil && (rel == "." || rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+}
+
+func boundedResource(resource Resource) Resource {
+	resource.Primary = boundedTarget(resource.Primary)
+	resource.Secondary = boundedTarget(resource.Secondary)
+	return resource
+}
+
+func boundedTarget(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return ""
+	}
+	if parsed, err := url.Parse(value); err == nil && parsed.Scheme != "" {
+		if parsed.Host != "" {
+			value = parsed.Scheme + "://" + parsed.Host
+		} else {
+			value = parsed.Scheme + ":<target>"
+		}
+	}
+	if len(value) > 240 {
+		value = value[:240] + "…"
+	}
+	return value
+}

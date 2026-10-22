@@ -1,0 +1,83 @@
+// Package jobs exposes the shared command-job authority to accepted tool calls.
+package jobs
+
+import (
+	"context"
+	"log/slog"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/tools"
+)
+
+const ToolName = "jobs"
+
+func Register(reg *tools.Registry, policy tools.Policy, service seam.CommandJobs) {
+	reg.RegisterRich(Definition(), Handler(policy, service))
+}
+
+func Handler(policy tools.Policy, service seam.CommandJobs) tools.RichHandler {
+	return func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
+		p, err := decode(call.Arguments)
+		if err != nil {
+			return tools.ToolResult{}, err
+		}
+		_, actor, origin, err := Caller(ctx, call)
+		if err != nil {
+			return tools.ToolResult{}, err
+		}
+		if origin.Kind == "work" {
+			sources, sourceOK := service.(seam.JobSourceAuthority)
+			if !sourceOK {
+				return tools.ToolResult{}, &Error{seam.CodeJobDenied, "accepted work Jobs authority is unavailable"}
+			}
+			actor, err = sources.QualifyJobActor(ctx, actor)
+			if err != nil {
+				return tools.ToolResult{}, err
+			}
+		}
+		if service == nil {
+			return tools.ToolResult{}, &Error{CodeUnavailable, "command jobs are unavailable"}
+		}
+		slog.DebugContext(ctx, "jobs tool request", "module", "jobs", "action", p.Action,
+			"operation_id", actor.OperationID, "tool_call_id", actor.ToolCallID,
+			"job_id", p.JobID, "job_attempt_id", p.JobAttemptID)
+		var result any
+		switch p.Action {
+		case "list":
+			result, err = service.List(ctx, actor, seam.JobListQuery{PrincipalID: actor.Endpoint.PrincipalID,
+				HostID: actor.Endpoint.HostID, BeforeJobID: seam.OpaqueID(p.listCursor), Limit: value(p.Limit)})
+		case "status":
+			result, err = service.Status(ctx, actor, p.JobTarget)
+		case "output":
+			var page seam.JobOutputPage
+			page, err = service.Output(ctx, actor, seam.JobOutputQuery{JobTarget: p.JobTarget, Cursor: p.byteCursor, MaxBytes: value(p.MaxBytes)})
+			if err == nil {
+				var redacted int
+				result, redacted = redactOutputPage(page)
+				decision, cause := "pass", "no credential-shaped value found"
+				if redacted > 0 {
+					decision, cause = "redact", "command output contained credential-shaped values"
+				}
+				slog.InfoContext(ctx, "jobs output credential redaction evaluated",
+					"module", "tools.jobs", "operation_id", actor.OperationID,
+					"job_id", p.JobID, "job_attempt_id", p.JobAttemptID,
+					"decision", decision, "cause", cause,
+					"redacted_credential_values", redacted, "cursor", p.byteCursor, "receipt", true)
+			}
+		case "cancel":
+			result, err = service.Cancel(ctx, seam.JobCancelCommand{JobTarget: p.JobTarget,
+				CommandID: CancelCommandID(actor), ExpectedRevision: *p.ExpectedRevision, Actor: actor})
+		}
+		if err != nil {
+			return tools.ToolResult{}, err
+		}
+		return tools.JSONResult(result)
+	}
+}
+
+func value(p *int) int {
+	if p == nil {
+		return 0
+	}
+	return *p
+}

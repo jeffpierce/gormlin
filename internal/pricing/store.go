@@ -1,0 +1,61 @@
+package pricing
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+
+	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+const (
+	openAISourceURL    = "https://developers.openai.com/api/docs/pricing"
+	anthropicSourceURL = "https://platform.claude.com/docs/en/about-claude/pricing"
+	geminiSourceURL    = "https://ai.google.dev/gemini-api/docs/pricing"
+	maxSourceBytes     = 5 << 20
+	parserVersion      = "published_html_v2"
+)
+
+// ParserVersion names the parse that produced a snapshot. v2 reads OpenAI's
+// short/long context bands (page islands plus the pricing page's markdown
+// rendition); a snapshot from an older parser is refreshed on next check.
+const ParserVersion = parserVersion
+
+type Store struct {
+	ledger    *ledger.Ledger
+	log       *slog.Logger
+	client    *http.Client
+	inventory seam.PricingModelInventory
+}
+
+func NewStore(l *ledger.Ledger, log *slog.Logger, client *http.Client, inventory seam.PricingModelInventory) *Store {
+	if log == nil {
+		log = slog.Default()
+	}
+	if client == nil {
+		client = boundedClient()
+	}
+	return &Store{ledger: l, log: log, client: client, inventory: inventory}
+}
+
+func (s *Store) source(vendor string) (string, bool) {
+	switch vendor {
+	case "openai":
+		return openAISourceURL, true
+	case "anthropic":
+		return anthropicSourceURL, true
+	case "gemini":
+		return geminiSourceURL, true
+	default:
+		return "", false
+	}
+}
+
+var _ seam.PricingAuthority = (*Store)(nil)
+
+// Refresh records source failures independently; callers can keep using the
+// last successful snapshot and ordinary chat never depends on this method.
+func (s *Store) Refresh(ctx context.Context, vendor string) (seam.PricingRefreshReply, error) {
+	return s.refresh(ctx, vendor)
+}

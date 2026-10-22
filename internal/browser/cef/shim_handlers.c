@@ -1,0 +1,293 @@
+//go:build windows || darwin || linux
+
+/* Real ref-counting for shim-owned CEF structs, the shared client/display/
+ * life-span/load handler callbacks, and the browser-process handler that
+ * forwards CEF's pump-scheduling requests to Go. Every callback here forwards
+ * events into Go through goCefEvent — CEF host-API callbacks, not CDP.
+ *
+ * Ported from spikes/browser-istrusted/cef_shim_handlers.c, whose add_ref/
+ * release were process-lifetime no-ops (spike comment: "nothing is freed").
+ * That is not acceptable in a long-lived host process: this version gives
+ * every cef_base_ref_counted_t a real atomic refcount and frees it at zero.
+ */
+
+#include "shim_internal.h"
+#include "shim_download.h"
+#include "shim_views_private.h"
+#include "shim_focus_owner_private.h"
+#if defined(__linux__)
+#include "shim_linux_private.h"
+#endif
+#if defined(__APPLE__)
+#include "shim_presentation_mac.h"
+#endif
+
+/* shim_render_crash.c (D2 crash handling); shim_client_init is its only caller. */
+void shim_render_crash_install(cef_client_t* client);
+
+/* --- generic atomic ref-counting ---
+ * Every CEF struct places cef_base_ref_counted_t as its first member, so a
+ * pointer to the outer struct and a pointer to its base member share the
+ * same address. shim_rc_new allocates struct_size bytes for the CEF struct
+ * plus one trailing LONG used as the atomic refcount, and wires the base's
+ * four function pointers to operate on that trailing counter. The counter
+ * starts at 1 (the shim's own permanent reference); CEF's own add_ref/
+ * release calls — which per the CEF docs may happen on any thread — move it
+ * from there using real interlocked ops, and the block is freed the moment
+ * it reaches zero. */
+
+/* --- event emission --- */
+
+void shim_emit_event(int handle, int kind, const cef_string_t* s, int aux) {
+  if (s != NULL && s->str != NULL && s->length > 0) {
+    goCefEvent(handle, kind, (unsigned short*)s->str, (int)s->length, aux);
+  } else {
+    goCefEvent(handle, kind, NULL, 0, aux);
+  }
+}
+
+/* --- shared client + handlers (one instance reused across every browser;
+ * each callback disambiguates by the cef_browser_t argument CEF passes in,
+ * looked up in the handle table by browser id) --- */
+
+static cef_client_t* g_client = NULL;
+static cef_display_handler_t* g_display = NULL;
+static cef_life_span_handler_t* g_lifespan = NULL;
+static cef_load_handler_t* g_load = NULL;
+static cef_download_handler_t* g_download = NULL;
+static cef_browser_process_handler_t* g_bph = NULL;
+
+void shim_context_menu_install(cef_client_t* client);
+
+static void CEF_CALLBACK on_title_change(cef_display_handler_t* self,
+                                         cef_browser_t* browser,
+                                         const cef_string_t* title) {
+  (void)self;
+  int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
+  if (h != 0) {
+    /* Only the shell browser owns the CEF Views top-level title. Browser-tab
+     * title changes stay attached to their embedded page and never rename the
+     * application window. Keep the initial Options.Title for blank titles. */
+    if (h == g_shell_handle && g_window != NULL && title != NULL &&
+        title->length > 0)
+      g_window->set_title(g_window, title);
+    shim_emit_event(h, SHIM_EV_TITLE, title, 0);
+  }
+}
+
+static void CEF_CALLBACK on_address_change(cef_display_handler_t* self,
+                                           cef_browser_t* browser,
+                                           cef_frame_t* frame,
+                                           const cef_string_t* url) {
+  (void)self;
+  if (frame == NULL || !frame->is_main(frame)) return;
+  int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
+  if (h != 0) shim_emit_event(h, SHIM_EV_ADDRESS, url, 0);
+  if (h != 0) shim_native_address_change(h, browser, frame, url);
+}
+
+static int CEF_CALLBACK on_console_message(cef_display_handler_t* self,
+                                           cef_browser_t* browser,
+                                           cef_log_severity_t level,
+                                           const cef_string_t* message,
+                                           const cef_string_t* source,
+                                           int line) {
+  (void)self;
+  (void)level;
+  int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
+  if (h == 0) return 0;
+  /* aux=line, str="source|message". JOIN FIX (w5b): the original 2048-unit
+   * STACK buffer silently truncated every DOM-bridge payload over ~2 KB --
+   * observed live as three identical 2029-byte snapshot results that
+   * failed JSON decode. D7's correlation channel allows payloads up to
+   * 256 KB (dom.MaxPayloadBytes gates on the Go side), so build the exact
+   * size on the heap; goCefEvent only needs it live for this call. */
+  size_t sl = (source != NULL) ? source->length : 0;
+  size_t ml = (message != NULL) ? message->length : 0;
+  unsigned short* buf =
+      (unsigned short*)malloc((sl + 1 + ml) * sizeof(unsigned short));
+  if (buf == NULL) return 0;
+  size_t n = 0;
+  if (sl > 0) {
+    memcpy(buf, source->str, sl * sizeof(unsigned short));
+    n = sl;
+  }
+  buf[n++] = (unsigned short)'|';
+  if (ml > 0) {
+    memcpy(buf + n, message->str, ml * sizeof(unsigned short));
+    n += ml;
+  }
+  goCefEvent(h, SHIM_EV_CONSOLE, buf, (int)n, line);
+  free(buf);
+  return 0;
+}
+
+static void CEF_CALLBACK on_after_created(cef_life_span_handler_t* self,
+                                          cef_browser_t* browser) {
+  (void)self;
+  shim_views_after_created(browser);
+#if defined(__APPLE__)
+  shim_mac_accessibility_apply(browser);
+#endif
+  if (g_pending_handle != 0 && browser != NULL) {
+    shim_slot_t* slot = shim_slot_get(g_pending_handle);
+    if (!slot || slot->retiring) return;
+    if (slot->browser == NULL) {
+      browser->base.add_ref(&browser->base); /* shim's owned ref */
+      slot->browser = browser;
+      slot->browser_id = browser->get_identifier(browser);
+    }
+    shim_emit_event(g_pending_handle, SHIM_EV_CREATED, NULL,
+                    browser->get_identifier(browser));
+  }
+  /* A browser created outside a pending shim_create_browser call (e.g. a
+   * window.open popup) has no handle to report through and is out of scope
+   * this wave — the family never asks for target=_blank navigation. */
+}
+
+static void CEF_CALLBACK on_before_close(cef_life_span_handler_t* self,
+                                         cef_browser_t* browser) {
+  (void)self;
+  int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
+  if (h != 0) {
+    shim_shell_retire(h, 1);
+    shim_table_free(h);
+    shim_emit_event(h, SHIM_EV_BEFORECLOSE, NULL, 0);
+#if defined(__linux__)
+    shim_linux_content_closed();
+#endif
+  }
+}
+
+static void CEF_CALLBACK on_load_end(cef_load_handler_t* self,
+                                     cef_browser_t* browser, cef_frame_t* frame,
+                                     int httpStatusCode) {
+  (void)self;
+  if (frame == NULL || !frame->is_main(frame)) return;
+  int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
+  if (h != 0) shim_emit_event(h, SHIM_EV_LOADEND, NULL, httpStatusCode);
+}
+
+static void CEF_CALLBACK on_load_start(cef_load_handler_t* self,
+                                       cef_browser_t* browser, cef_frame_t* frame,
+                                       cef_transition_type_t transitionType) {
+  (void)self;
+  (void)transitionType;
+  if (frame == NULL || !frame->is_main(frame)) return;
+  int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
+  if (h != 0) shim_emit_event(h, SHIM_EV_LOADSTART, NULL, 0);
+  if (h != 0) shim_native_document_commit(h, browser, frame, transitionType);
+}
+
+static void CEF_CALLBACK on_load_error(cef_load_handler_t* self,
+                                       cef_browser_t* browser,
+                                       cef_frame_t* frame,
+                                       cef_errorcode_t errorCode,
+                                       const cef_string_t* errorText,
+                                       const cef_string_t* failedUrl) {
+  (void)self;
+  (void)errorText;
+  if (frame == NULL || !frame->is_main(frame)) return;
+  int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
+  if (h != 0) shim_emit_event(h, SHIM_EV_LOADERROR, failedUrl, (int)errorCode);
+  if (h != 0) shim_native_document_error(h, browser, frame, errorCode,
+                                         failedUrl);
+}
+
+/* JOIN FIX (w5b): returning a ref-counted struct from a CEF callback
+ * TRANSFERS one reference to the caller (same C-API ownership rule as
+ * parameter passing). Without the add_ref below, every CEF call to one of
+ * these getters released a reference the shim never granted, driving the
+ * shared handlers' counts to zero and freeing them while in use -- the
+ * spike's no-op refcounts masked this entire class. */
+static cef_display_handler_t* CEF_CALLBACK get_display_handler(cef_client_t* self) {
+  (void)self;
+  g_display->base.add_ref(&g_display->base);
+  return g_display;
+}
+static cef_life_span_handler_t* CEF_CALLBACK
+get_life_span_handler(cef_client_t* self) {
+  (void)self;
+  g_lifespan->base.add_ref(&g_lifespan->base);
+  return g_lifespan;
+}
+static cef_load_handler_t* CEF_CALLBACK get_load_handler(cef_client_t* self) {
+  (void)self;
+  g_load->base.add_ref(&g_load->base);
+  return g_load;
+}
+static cef_download_handler_t* CEF_CALLBACK
+get_download_handler(cef_client_t* self) {
+  (void)self;
+  g_download->base.add_ref(&g_download->base);
+  return g_download;
+}
+void shim_client_init(void) {
+  if (g_client != NULL) return; /* idempotent: one shared client, ever */
+  g_client = (cef_client_t*)shim_rc_new(sizeof(cef_client_t));
+  g_display = (cef_display_handler_t*)shim_rc_new(sizeof(cef_display_handler_t));
+  g_lifespan = (cef_life_span_handler_t*)shim_rc_new(sizeof(cef_life_span_handler_t));
+  g_load = (cef_load_handler_t*)shim_rc_new(sizeof(cef_load_handler_t));
+  g_download = (cef_download_handler_t*)shim_rc_new(sizeof(cef_download_handler_t));
+  shim_keyboard_init();
+
+  g_display->on_title_change = on_title_change;
+  g_display->on_address_change = on_address_change;
+  g_display->on_console_message = on_console_message;
+  g_lifespan->on_after_created = on_after_created;
+  g_lifespan->do_close = shim_on_do_close;
+  g_lifespan->on_before_close = on_before_close;
+	g_load->on_load_end = on_load_end;
+	g_load->on_loading_state_change = shim_on_loading_state_change;
+  g_load->on_load_start = on_load_start;
+  g_load->on_load_error = on_load_error;
+  g_client->get_display_handler = get_display_handler;
+  g_client->get_life_span_handler = get_life_span_handler;
+  g_client->get_load_handler = get_load_handler;
+  g_client->get_download_handler = get_download_handler;
+  shim_download_install(g_download);
+  g_client->get_keyboard_handler = shim_get_keyboard_handler;
+#if defined(_WIN32)
+  shim_focus_owner_install_client(g_client);
+#endif
+  shim_views_install_drag_handler(g_client);
+  shim_context_menu_install(g_client);
+#if defined(__APPLE__)
+  shim_mac_content_focus_install(g_client);
+#endif
+  shim_native_navigation_install(g_client);
+  /* The request handler only exists after the call above. */
+  shim_render_crash_install(g_client);
+}
+
+cef_client_t* shim_client(void) { return g_client; }
+
+/* --- browser process handler: forwards pump scheduling to Go (D1/D6) --- */
+
+static void CEF_CALLBACK
+on_schedule_message_pump_work(cef_browser_process_handler_t* self,
+                              int64_t delay_ms) {
+  (void)self;
+  /* May be called from any CEF thread per the CEF docs; goCefSchedulePump
+   * must itself be safe to call from any thread (Go-side concern, host.go).
+   */
+  goCefSchedulePump((long long)delay_ms);
+}
+
+cef_browser_process_handler_t* shim_browser_process_handler(void) {
+  if (g_bph == NULL) {
+    g_bph = (cef_browser_process_handler_t*)shim_rc_new(
+        sizeof(cef_browser_process_handler_t));
+    g_bph->on_schedule_message_pump_work = on_schedule_message_pump_work;
+  }
+  return g_bph;
+}
+
+cef_browser_process_handler_t* CEF_CALLBACK
+shim_app_get_browser_process_handler(cef_app_t* self) {
+  (void)self;
+  /* Reference transfer on return -- see get_display_handler's comment. */
+  cef_browser_process_handler_t* bph = shim_browser_process_handler();
+  bph->base.add_ref(&bph->base);
+  return bph;
+}

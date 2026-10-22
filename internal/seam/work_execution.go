@@ -1,0 +1,62 @@
+package seam
+
+import "time"
+
+const WorkExecutionSchema = "gormlin.work.execution-enrollment.v1"
+
+type WorkExecutionEnroll struct {
+	WorkOriginID           OpaqueID              `json:"work_origin_id"`
+	ProducerRevision       int64                 `json:"producer_revision"`
+	ExpectedConfigRevision uint64                `json:"expected_config_revision"`
+	ParentBinding          *WorkBindingIntent    `json:"parent_binding,omitempty"`
+	ParentRouteModel       *RouteModelCoordinate `json:"parent_route_model,omitempty"`
+}
+
+type WorkExecutionEnrollment struct {
+	SchemaVersion string                 `json:"schema_version"`
+	Sequence      int64                  `json:"sequence"`
+	Command       WorkExecutionEnroll    `json:"command"`
+	Producer      WorkProducerIdentity   `json:"producer"`
+	OriginKind    string                 `json:"origin_kind"`
+	Target        ConversationCoordinate `json:"target"`
+	RequestDigest string                 `json:"request_digest"`
+	CreatedAt     time.Time              `json:"created_at"`
+}
+
+type WorkExecutionPage struct {
+	Entries         []WorkExecutionEnrollment `json:"entries"`
+	ThroughSequence int64                     `json:"through_sequence"`
+	HasMore         bool                      `json:"has_more"`
+}
+
+type WorkExecutionSnapshot struct {
+	Stop              *ChildStopReceipt        `json:"stop,omitempty"`
+	OperatorStop      *WorkOperatorStopReceipt `json:"operator_stop,omitempty"`
+	Enrollment        WorkExecutionEnrollment  `json:"enrollment"`
+	CurrentTarget     ConversationCoordinate   `json:"current_target"`
+	Active            bool                     `json:"active"`
+	Invocation        *WorkInvocation          `json:"invocation,omitempty"`
+	RolloverPending   bool                     `json:"rollover_pending,omitempty"`
+	RolloverCommandID OpaqueID                 `json:"rollover_command_id,omitempty"`
+	Plan              *WorkDispatchCommand     `json:"plan,omitempty"`
+	Decision          *WorkAdmissionDecision   `json:"decision,omitempty"`
+}
+
+type WorkExecutionPlanRequest struct {
+	WorkOriginID           OpaqueID               `json:"work_origin_id"`
+	ProducerRevision       int64                  `json:"producer_revision"`
+	PreviousCommandID      OpaqueID               `json:"previous_command_id,omitempty"`
+	Target                 ConversationCoordinate `json:"target"`
+	ExpectedConfigRevision uint64                 `json:"expected_config_revision"`
+}
+
+type ChildOutcomeSource struct {
+	Key    string            `json:"key"`
+	Source ChildResultSource `json:"source"`
+}
+
+type ChildOutcomeSourcePage struct {
+	Sources    []ChildOutcomeSource `json:"sources"`
+	ThroughKey string               `json:"through_key"`
+	HasMore    bool                 `json:"has_more"`
+}

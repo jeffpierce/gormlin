@@ -1,0 +1,184 @@
+package message
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// policyRequestState is an allowlist of provider DATA needed at a denied
+// boundary. Runtime callbacks, credentials, standing/role/persona bodies and
+// host instruction strings deliberately have no field in this representation.
+// Binding, workspace and accepted identities come from the original dispatch.
+type policyRequestState struct {
+	Input      seam.Content     `json:"input"`
+	InboxBatch []seam.InboxItem `json:"inbox_batch,omitempty"`
+	History    seam.Transcript  `json:"history"`
+	// Transcript.Recovery is excluded from the ordinary wire. Retain this
+	// host-observed status explicitly in the private continuation projection.
+	Recovery          *seam.HarnessRecovery     `json:"recovery,omitempty"`
+	WorkingTurns      *seam.WorkingTurnSequence `json:"working_turns,omitempty"`
+	ContextSummary    string                    `json:"context_summary,omitempty"`
+	Keyframe          string                    `json:"keyframe,omitempty"`
+	HostPromptAppends []seam.HostPromptAppend   `json:"host_prompt_appends,omitempty"`
+	// These are typed host outcomes for the frozen provider view, not instruction
+	// strings or claims copied from transcript content. Nil stays wire-compatible
+	// with checkpoints captured before outcome metadata was retained.
+	ContextCheckpointFact      *seam.ContextCheckpointFact         `json:"context_checkpoint_fact,omitempty"`
+	ContextPreparationNoEffect *seam.ContextPreparationNoEffect    `json:"context_preparation_no_effect,omitempty"`
+	Purpose                    string                              `json:"purpose,omitempty"`
+	ContextSummaryRetry        bool                                `json:"context_summary_retry,omitempty"`
+	RequestSettings            *seam.ModelRequestSettings          `json:"request_settings,omitempty"`
+	MaxTokens                  int64                               `json:"max_tokens"`
+	Temperature                *float64                            `json:"temperature,omitempty"`
+	ReasoningEffort            string                              `json:"reasoning_effort,omitempty"`
+	Continuation               *seam.ContinuationDecision          `json:"continuation,omitempty"`
+	InstructionRefs            seam.NativeStandingInstructionState `json:"native_instruction_refs,omitzero"`
+}
+
+func capturePolicyRequest(req seam.DispatchRequest) policyRequestState {
+	state := policyRequestState{Input: req.Command.Input, InboxBatch: req.Command.InboxBatch,
+		History: req.History, Recovery: req.History.Recovery, WorkingTurns: req.WorkingTurns, ContextSummary: req.ContextSummary,
+		Keyframe: req.Keyframe, HostPromptAppends: append([]seam.HostPromptAppend(nil), req.HostPromptAppends...),
+		ContextCheckpointFact: req.ContextCheckpointFact, ContextPreparationNoEffect: req.ContextPreparationNoEffect,
+		Purpose: req.Purpose, ContextSummaryRetry: req.ContextSummaryRetry,
+		RequestSettings: req.RequestSettings, MaxTokens: req.MaxTokens,
+		Temperature: req.Temperature, ReasoningEffort: req.ReasoningEffort}
+	if req.Continuation != nil {
+		decision := req.Continuation.Decision
+		state.Continuation = &decision
+		state.InstructionRefs = req.Continuation.StandingInstructions
+	}
+	return state
+}
+
+// policySummaryCursor records the unfinished summary workflow, not a completed
+// ContextCheckpoint. Completed attempts remain references; source text and the
+// rolling summary are conversation data. Coverage/digest must be requalified
+// against the retained parent, accepted history and canonical working revision.
+type policySummaryCursor struct {
+	ParentCheckpointID     seam.OpaqueID                `json:"parent_checkpoint_id,omitempty"`
+	SourceDigest           string                       `json:"source_digest"`
+	SourceView             string                       `json:"source_view,omitempty"`
+	PreparedSourceDigest   string                       `json:"prepared_source_digest,omitempty"`
+	CoveredGeneration      int                          `json:"covered_generation"`
+	CoveredWorkingSequence uint64                       `json:"covered_working_sequence"`
+	SummarizedTurns        []seam.ContextSummarizedTurn `json:"summarized_turns"`
+	WindowTokens           int64                        `json:"window_tokens"`
+	OutputTokens           int64                        `json:"output_tokens"`
+	PendingOutputTokens    int64                        `json:"pending_output_tokens,omitempty"`
+	RetryPending           bool                         `json:"retry_pending,omitempty"`
+	EstimatedTokensBefore  int64                        `json:"estimated_tokens_before"`
+	ModelWindow            *seam.UsageModelWindow       `json:"model_window,omitempty"`
+	SourceOffset           int                          `json:"source_offset"`
+	PendingSourceBytes     int                          `json:"pending_source_bytes"`
+	ChunkIndex             int                          `json:"chunk_index"`
+	RollingSummary         string                       `json:"rolling_summary"`
+	CompletedAttemptIDs    []seam.OpaqueID              `json:"completed_attempt_ids"`
+	PendingRequestDigest   string                       `json:"pending_request_digest"`
+	Manual                 bool                         `json:"manual"`
+}
+
+func (cursor policySummaryCursor) pendingOutputTokens() int64 {
+	if cursor.PendingOutputTokens > 0 {
+		return cursor.PendingOutputTokens
+	}
+	return cursor.OutputTokens
+}
+
+type policyStreamState struct {
+	StreamID     seam.OpaqueID       `json:"stream_id"`
+	NextSequence int64               `json:"next_sequence"`
+	Accumulated  []seam.ContentBlock `json:"accumulated,omitempty"`
+}
+
+type policyCheckpointState struct {
+	Pending                    policyRequestState            `json:"pending"`
+	Canonical                  policyRequestState            `json:"canonical"`
+	Outer                      *policyRequestState           `json:"outer,omitempty"`
+	Summary                    *policySummaryCursor          `json:"summary,omitempty"`
+	Stream                     policyStreamState             `json:"stream"`
+	ResponseParts              []seam.ContentBlock           `json:"response_parts,omitempty"`
+	UsageAttemptIDs            []seam.OpaqueID               `json:"usage_attempt_ids"`
+	InboxStartItems            []seam.OpaqueID               `json:"inbox_start_items,omitempty"`
+	InboxBoundaryItems         []seam.OpaqueID               `json:"inbox_boundary_items,omitempty"`
+	InboxBoundaryHumanInput    seam.OpaqueID                 `json:"inbox_boundary_human_input,omitempty"`
+	LatestHumanInput           seam.OpaqueID                 `json:"latest_human_input,omitempty"`
+	FinalWorkingStart          uint64                        `json:"final_working_start"`
+	PossibleProviderEffect     bool                          `json:"possible_provider_effect"`
+	ForceContextSummary        bool                          `json:"force_context_summary"`
+	PalaceContext              string                        `json:"palace_context,omitempty"`
+	HostDefinitionsDigest      string                        `json:"host_definitions_digest"`
+	SkillCatalogDigest         string                        `json:"skill_catalog_digest,omitempty"`
+	LastActual                 *policyRuntimeSelection       `json:"last_actual,omitempty"`
+	GoalExecution              *seam.GoalExecutionSnapshot   `json:"goal_execution,omitempty"`
+	GoalControlEvents          []seam.GoalControlEvent       `json:"goal_control_events,omitempty"`
+	RelatedGoalContext         []seam.GoalReferenceContext   `json:"related_goal_context,omitempty"`
+	RelatedGoalContextRead     bool                          `json:"related_goal_context_read"`
+	RelatedGoalContextAppended bool                          `json:"related_goal_context_appended,omitempty"`
+	NativeRefresh              *seam.NativeCatalogRefreshRef `json:"native_refresh,omitempty"`
+	ContextCompactionTrigger   string                        `json:"context_compaction_trigger,omitempty"`
+}
+
+// makePolicyParkPreparation is not yet a dispatch/resume path. The caller owns
+// the worker state and must supply the actual phase, stream and summary cursor.
+// Marshaling this typed allowlist detaches it before usage opens its writer.
+func makePolicyParkPreparation(job *dispatchJob, attemptID seam.OpaqueID, state policyCheckpointState) (seam.PolicyParkPreparation, error) {
+	var out seam.PolicyParkPreparation
+	if job == nil || job.op == nil || attemptID == "" || state.Stream.StreamID == "" || state.Stream.NextSequence < 0 {
+		return out, errors.New("message: exact policy continuation identity is incomplete")
+	}
+	phase := "dispatch"
+	if state.Pending.Purpose == "context_compaction" {
+		phase = "context_compaction"
+		if state.Summary == nil || state.Outer == nil || state.Summary.PendingRequestDigest == "" {
+			return out, errors.New("message: pending summary is missing its outer continuation")
+		}
+	} else if state.Pending.Purpose != "" || state.Summary != nil {
+		return out, errors.New("message: policy continuation phase is inconsistent")
+	}
+	state.UsageAttemptIDs = append(append([]seam.OpaqueID(nil), job.usageAttemptIDs...), attemptID)
+	state.InboxStartItems = append([]seam.OpaqueID(nil), job.op.inboxStartItems...)
+	state.InboxBoundaryItems = append([]seam.OpaqueID(nil), job.inboxBoundaryItems...)
+	state.InboxBoundaryHumanInput = job.inboxBoundaryHumanInput
+	state.LatestHumanInput = job.latestHumanInputID()
+	state.FinalWorkingStart, state.PossibleProviderEffect = job.finalWorkingStart, job.possibleProviderEffect
+	state.LastActual = job.policyLastEffect
+	state.GoalExecution, state.GoalControlEvents = job.op.goalExecution, job.op.goalControlEvents
+	state.RelatedGoalContext, state.RelatedGoalContextRead = job.op.relatedGoalContext, job.op.relatedGoalContextRead
+	state.NativeRefresh = job.nativeRefresh
+	state.ContextCompactionTrigger = job.op.contextCompactionTrigger
+	if job.keyframe != nil {
+		state.PalaceContext = job.keyframe.context
+		state.RelatedGoalContextAppended = job.keyframe.relatedGoalContextAppended
+	}
+	if job.skills != nil {
+		state.SkillCatalogDigest = job.skills.Digest
+	}
+	definitions, err := json.Marshal(job.hostDefinitions)
+	if err != nil {
+		return out, err
+	}
+	digest := sha256.Sum256(definitions)
+	state.HostDefinitionsDigest = hex.EncodeToString(digest[:])
+	raw, err := json.Marshal(state)
+	if err != nil {
+		return out, err
+	}
+	var revision uint64
+	if job.working != nil {
+		revision = job.working.Revision
+	}
+	pendingRaw, err := json.Marshal(state.Pending)
+	if err != nil {
+		return out, err
+	}
+	boundary := sha256.Sum256(pendingRaw)
+	out.Checkpoint = seam.PolicyParkCheckpoint{SchemaVersion: seam.PolicyParkCheckpointSchema,
+		OperationID: job.op.operationID, PendingAttemptID: attemptID, Phase: phase,
+		WorkingRevision: revision, BoundaryDigest: hex.EncodeToString(boundary[:]), State: raw}
+	return out, nil
+}

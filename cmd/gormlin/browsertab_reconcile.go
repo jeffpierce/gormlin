@@ -1,0 +1,126 @@
+package main
+
+import (
+	"fmt"
+	"time"
+
+	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// reconcileClosedTabLocked is the only tab-state transition for a native
+// BeforeClose. The caller holds presentationMu. Host.Close may acknowledge
+// BeforeClose before fan-out processes it, or may time out before it arrives;
+// whichever path gets here first removes the tab and presents its successor.
+func (b *browserWiring) reconcileClosedTabLocked(handle cef.Handle, source string) (bool, error) {
+	b.mu.Lock()
+	if b.shuttingDown || b.browserWindowTearingDown() {
+		b.mu.Unlock()
+		b.log.Info("browser native close ignored during shell teardown", "module", string(seam.ModuleBrowser),
+			"receipt", true, "source", source, "native_handle", handle)
+		return false, nil
+	}
+	tab := b.tabs[handle]
+	if tab == nil {
+		b.mu.Unlock()
+		return false, nil
+	}
+	closed := *tab
+	wasActive := b.activeHandle == handle
+	b.closedTabs = append([]browserTabState{closed}, b.closedTabs...)
+	delete(b.tabs, handle)
+	removedIndex := -1
+	for i, candidate := range b.tabOrder {
+		if candidate == handle {
+			removedIndex = i
+			b.tabOrder = append(b.tabOrder[:i], b.tabOrder[i+1:]...)
+			break
+		}
+	}
+	var next *browserTabState
+	if wasActive {
+		// Prefer the preceding sibling, or the new first tab when closing
+		// the leftmost one. This is the same order shown in the tab strip.
+		if len(b.tabOrder) > 0 {
+			nextIndex := removedIndex - 1
+			if nextIndex < 0 {
+				nextIndex = 0
+			}
+			if nextIndex >= len(b.tabOrder) {
+				nextIndex = len(b.tabOrder) - 1
+			}
+			next = b.tabs[b.tabOrder[nextIndex]]
+		}
+		b.activeHandle, b.activeTabID = 0, ""
+		b.url, b.title, b.loading = "", "", false
+		b.canGoBack, b.canGoForward = false, false
+		b.observation.NativeBrowserID = 0
+		b.attached = next != nil
+		if next != nil {
+			b.activeHandle, b.activeTabID = next.Handle, next.ID
+			b.url, b.title, b.loading = next.URL, next.Title, next.Loading
+			b.observation.NativeBrowserID = next.NativeBrowserID
+			b.reason, b.stateError = "", ""
+			b.refreshNavFlagsLocked()
+		} else {
+			// An unsolicited native close of the final child has no surviving
+			// handle to navigate. Explicit close never gets here for the final
+			// tab: it navigates that existing child to fixed Home instead.
+			b.reason = "browser native child closed"
+			b.stateError = "Browser tab closed outside the tab control. No native Browser tab remains."
+		}
+	}
+	b.observation.Revision++
+	b.observation.ObservedAt = time.Now().UTC()
+	remainingTabs := len(b.tabOrder)
+	nextTabID := ""
+	if next != nil {
+		nextTabID = next.ID
+	}
+	rect, visible, occlusions := b.stageRect, b.stageVisible, cloneStageOcclusions(b.stageOcclusions)
+	b.mu.Unlock()
+	b.log.Info("browser tab native close reconciled", "module", string(seam.ModuleBrowser), "receipt", true,
+		"source", source, "tab_id", closed.ID, "native_handle", handle,
+		"was_active", wasActive, "next_tab_id", nextTabID, "remaining_tabs", remainingTabs)
+	if !wasActive || next == nil {
+		return true, nil
+	}
+	var presentationErr error
+	if b.adapter == nil || b.adapter.host == nil {
+		presentationErr = fmt.Errorf("present surviving browser tab: native host unavailable")
+	} else if err := b.applyTabPresentation(next.Handle, rect, occlusions, visible); err != nil {
+		presentationErr = fmt.Errorf("present surviving browser tab: %w", err)
+	} else {
+		b.logNativeVisibility(next.Handle, next.ID, source+".show_successor", causeClosedSuccessor, visible)
+		b.logNativeOcclusion(next.Handle, next.ID, source+".show_successor", len(occlusions), nil)
+		_ = b.focusNativeTab(nil, b.adapter.host, next.Handle, next.ID, source+".active_close_successor", visible)
+	}
+	if presentationErr != nil {
+		b.mu.Lock()
+		b.stateError = presentationErr.Error()
+		b.mu.Unlock()
+		b.log.Warn("browser surviving tab presentation failed", "module", string(seam.ModuleBrowser),
+			"receipt", true, "source", source, "tab_id", next.ID, "native_handle", next.Handle,
+			"error", presentationErr)
+	}
+	return true, presentationErr
+}
+
+// Linux drains native children before the shell accepts Close. Preserve the
+// logical session during that phase too; WindowClosing/Closed fence later work.
+func (b *browserWiring) browserWindowTearingDown() bool {
+	if b.adapter == nil || b.adapter.host == nil {
+		return false
+	}
+	if b.adapter.host.WindowClosePending() {
+		return true
+	}
+	select {
+	case <-b.adapter.host.WindowClosing():
+		return true
+	case <-b.adapter.host.WindowClosed():
+		return true
+	default:
+		return false
+	}
+}

@@ -1,0 +1,51 @@
+.dagRuns { border: 1px solid var(--color-border-subtle); background: var(--color-surface-raised); margin-block: var(--space-md); }
+.dagRuns__summary { display: flex; align-items: center; gap: var(--space-sm); min-height: 44px; padding: var(--space-sm) var(--space-md); cursor: pointer; font-weight: 600; list-style: none; }
+.dagRuns__summary::-webkit-details-marker { display: none; }
+.dagRuns__summary::before { content: '›'; font-size: var(--font-size-16); }
+.dagRuns[open] > .dagRuns__summary::before { transform: rotate(90deg); }
+.dagRuns__body { padding: 0 var(--space-md) var(--space-md); }
+.dagRuns__intro, .dagRuns__empty, .dagRuns__parent, .dagRuns__detail > p, .dagRuns__task > p { font-size: var(--font-size-12-5); }
+.dagRuns__error { color: var(--color-error-text); }
+.dagRuns__status { color: var(--color-text-secondary); }
+.dagRuns__warning { color: var(--color-text-secondary); }
+.dagRuns__toolbar, .dagRuns__actions { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-sm); margin-block: var(--space-sm); }
+.dagRuns button, .dagRuns select, .dagRuns input:not([type='checkbox']):not([type='radio']), .dagRuns textarea,
+.dagHolds button, .dagHolds select, .dagHolds input:not([type='checkbox']):not([type='radio']), .dagHolds textarea { box-sizing: border-box; min-height: var(--target-min); border: var(--space-hairline) solid var(--color-border-default); border-radius: var(--radius-control); color: var(--color-text-primary); background: var(--color-surface-raised); font: inherit; font-size: var(--font-size-13); }
+.dagRuns button, .dagHolds button { padding: 0 var(--space-md); cursor: pointer; }
+.dagRuns button:not(:disabled):hover, .dagHolds button:not(:disabled):hover { border-color: var(--color-border-selected); background: var(--color-surface-overlay); }
+.dagRuns :is(button, select, input, textarea):focus-visible, .dagHolds :is(button, select, input, textarea):focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); box-shadow: 0 0 0 var(--focus-shadow-spread) var(--color-text-primary); }
+.dagRuns :is(button, select, input, textarea):disabled, .dagHolds :is(button, select, input, textarea):disabled { color: var(--color-text-secondary); background: var(--color-surface-sunken); border-style: dashed; cursor: not-allowed; opacity: 1; }
+.dagRuns input[type='checkbox'], .dagRuns input[type='radio'], .dagHolds input[type='checkbox'], .dagHolds input[type='radio'] { accent-color: var(--color-border-selected); }
+.dagRuns__toolbar label, .dagRuns__create > label, .dagRuns__editor > label { display: grid; gap: var(--space-xs); font-size: var(--font-size-12-5); }
+.dagRuns__toolbar select, .dagRuns__create input:not([type='checkbox']):not([type='radio']), .dagRuns__create select, .dagRuns__editor input:not([type='checkbox']):not([type='radio']), .dagRuns__editor select { min-width: 180px; padding: 0 var(--space-sm); }
+.dagRuns__create textarea, .dagRuns__editor textarea { min-width: 180px; min-height: 100px; padding: var(--space-sm); resize: vertical; }
+.dagRuns__detail, .dagRuns__create { border-top: 1px solid var(--color-border-subtle); padding-block: var(--space-md); }
+.dagRuns__ids { color: var(--color-text-secondary); overflow-wrap: anywhere; font-size: var(--font-size-12); }
+.dagRuns__task { border: 1px solid var(--color-border-subtle); padding: var(--space-sm); margin-top: var(--space-sm); }
+.dagRuns__taskHeading { display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap; }
+.dagRuns__taskHeading span { color: var(--color-text-secondary); }
+.dagRuns__task details { margin-top: var(--space-sm); }
+.dagRuns__create h3 { margin-top: 0; }
+.dagRuns__editor { display: grid; gap: var(--space-sm); margin-block: var(--space-md); padding: var(--space-sm); }
+.dagRuns__editor, .dagRuns__editor fieldset { min-width: 0; max-width: 100%; }
+.dagRuns__editor fieldset { display: grid; gap: var(--space-xs); border: 1px solid var(--color-border-subtle); padding: var(--space-sm); }
+.dagRuns__editor fieldset label { display: flex; gap: var(--space-xs); align-items: center; min-height: 44px; }
+.dagHolds { border: 1px solid var(--color-border-subtle); background: var(--color-surface-raised); margin-block: var(--space-md); }
+.dagHolds--rulingInbox { border: 1px solid oklch(0.40 0.10 80); background: oklch(0.168 0.033 80); }
+.dagHolds--rulingInbox > .dagRuns__summary { display: flex; align-items: center; gap: 11px; min-height: 40px; padding: 0 15px; border-bottom: 1px solid oklch(0.32 0.07 80); color: oklch(0.93 0.10 80); font-size: 13px; font-weight: 700; letter-spacing: 0.03em; list-style: none; cursor: pointer; }
+.dagHolds--rulingInbox > .dagRuns__summary::before { display: none; content: none; }
+.dagHolds--rulingInbox > .dagRuns__summary::-webkit-details-marker { display: none; }
+.dagHolds__rulingCount { color: oklch(0.82 0.08 80); font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 400; letter-spacing: 0; }
+.dagHolds--rulingInbox > .dagHolds__rulingBody { padding: 14px 15px 15px; }
+.dagHolds__card { border-top: 1px solid var(--color-border-subtle); padding-block: var(--space-md); }
+.dagHolds__card:first-child { border-top: 0; }
+.dagHolds__order { color: var(--color-text-secondary); white-space: pre-wrap; }
+.dagHolds__reply { display: grid; gap: var(--space-xs); margin-block: var(--space-sm); font-size: var(--font-size-12-5); }
+.dagHolds__reply textarea { min-height: 100px; padding: var(--space-xs); resize: vertical; }
+@media (forced-colors: active) {
+  .dagRuns, .dagHolds { border-color: CanvasText; background: Canvas; }
+  .dagRuns :is(button, select, input, textarea), .dagHolds :is(button, select, input, textarea) { border-color: ButtonText; background: ButtonFace; color: ButtonText; }
+  .dagRuns :is(button, select, input, textarea):disabled, .dagHolds :is(button, select, input, textarea):disabled { border-color: GrayText; color: GrayText; }
+  .dagRuns :is(button, select, input, textarea):focus-visible, .dagHolds :is(button, select, input, textarea):focus-visible { outline-color: Highlight; box-shadow: none; }
+  .dagRuns__error { color: CanvasText; }
+}

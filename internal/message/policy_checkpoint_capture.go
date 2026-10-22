@@ -1,0 +1,60 @@
+package message
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+
+	"github.com/jeffpierce/gormlin/internal/contextplan"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// snapshotPolicyStream reads the one operation stream cursor at the denied
+// provider boundary. Summary chunks have their own collector, so the enclosing
+// operation's stream remains the retained publication cursor for either phase.
+func (s *sequencedSink) snapshotPolicyStream() policyStreamState {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return policyStreamState{StreamID: s.streamID, NextSequence: s.expectedSeq,
+		Accumulated: append([]seam.ContentBlock(nil), s.acc...)}
+}
+
+func (a *Authority) preparePolicyPark(job *dispatchJob, attemptID seam.OpaqueID, prepared, canonical seam.DispatchRequest) (seam.PolicyParkPreparation, error) {
+	if job == nil || job.op == nil || job.policyStream == nil {
+		return seam.PolicyParkPreparation{}, errors.New("message: the pending boundary has no original operation stream")
+	}
+	state := policyCheckpointState{Pending: capturePolicyRequest(prepared), Canonical: capturePolicyRequest(canonical),
+		Stream: job.policyStream.snapshotPolicyStream(), ResponseParts: job.policyResponseParts, Summary: job.policySummary}
+	a.mu.Lock()
+	state.ForceContextSummary = job.op.forceContextSummary
+	a.mu.Unlock()
+	if prepared.Purpose == "context_compaction" && job.policyOuterRequest != nil {
+		outer := capturePolicyRequest(*job.policyOuterRequest)
+		state.Outer = &outer
+	}
+	return makePolicyParkPreparation(job, attemptID, state)
+}
+
+func retainPolicySummaryCursor(job *dispatchJob, plan contextplan.Plan, parent *seam.ContextCheckpoint,
+	request seam.DispatchRequest, remaining, summary string, consumed, index int, window, outputTokens, before int64,
+	observed *seam.UsageModelWindow, attempts []seam.OpaqueID, manual bool) error {
+	requestRaw, err := json.Marshal(capturePolicyRequest(request))
+	if err != nil {
+		return err
+	}
+	digest := sha256.Sum256(requestRaw)
+	cursor := &policySummaryCursor{SourceDigest: plan.SourceDigest, SourceView: plan.SourceView,
+		PreparedSourceDigest: summaryPreparationDigest(plan.Source), CoveredGeneration: plan.CoveredGeneration,
+		CoveredWorkingSequence: plan.CoveredWorkingSequence, SummarizedTurns: plan.SummarizedTurns,
+		WindowTokens: window, OutputTokens: outputTokens, PendingOutputTokens: request.MaxTokens,
+		RetryPending: request.ContextSummaryRetry, EstimatedTokensBefore: before, ModelWindow: observed,
+		SourceOffset: len(plan.Source) - len(remaining), PendingSourceBytes: consumed, ChunkIndex: index,
+		RollingSummary: summary, CompletedAttemptIDs: append([]seam.OpaqueID(nil), attempts...),
+		PendingRequestDigest: hex.EncodeToString(digest[:]), Manual: manual}
+	if parent != nil {
+		cursor.ParentCheckpointID = parent.ID
+	}
+	job.policySummary = cursor
+	return nil
+}

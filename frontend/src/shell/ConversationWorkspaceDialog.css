@@ -1,0 +1,10 @@
+.conversationWorkspaceDialog { width: min(680px, calc(100vw - 32px)); font-family: var(--font-sans); }
+.conversationWorkspaceDialog__selection { margin: 0; display: grid; gap: 8px; }
+.conversationWorkspaceDialog__selection dt { color: var(--color-text-secondary); font-size: var(--font-size-14); font-weight: 600; }
+.conversationWorkspaceDialog__selection dd { margin: 0 0 16px; color: var(--color-text-primary); font-family: var(--font-mono); font-size: var(--font-size-14); overflow-wrap: anywhere; }
+.conversationWorkspaceDialog__status { display: flex; align-items: flex-start; gap: 10px; color: var(--color-text-secondary); font-size: var(--font-size-14); line-height: 1.6; }
+.conversationWorkspaceDialog__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+.conversationWorkspaceDialog__actions button { min-height: 44px; padding: 10px 16px; border: 1px solid var(--color-border-default); border-radius: 8px; background: var(--color-surface-raised); color: var(--color-text-primary); font: inherit; font-size: var(--font-size-14); cursor: pointer; }
+.conversationWorkspaceDialog__actions button:first-child { background: var(--color-action-primary-background); color: var(--color-action-primary-text); border-color: var(--color-action-primary-background); font-weight: 600; }
+.conversationWorkspaceDialog__actions button:disabled { cursor: not-allowed; }
+@media (forced-colors: active) { .conversationWorkspaceDialog__actions button { background: ButtonFace; color: ButtonText; border-color: ButtonText; } .conversationWorkspaceDialog__actions button:disabled { color: GrayText; } }

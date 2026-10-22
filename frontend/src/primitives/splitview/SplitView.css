@@ -1,0 +1,181 @@
+.split-view {
+  --split-chat-min-width: 380px;
+  --split-stage-min-width: 320px;
+  --split-divider-width: 8px;
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 1px;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--color-text-primary);
+  background: var(--color-shell-chat);
+  container: split-view / inline-size;
+}
+
+/* Start stacked so there is no pre-measurement frame with a zero or overflowing pane. */
+.split-view[data-split-layout='side-by-side'] {
+  flex-direction: row;
+}
+
+.split-view[data-split-layout='side-by-side'][data-split-order='chat-right'] {
+  flex-direction: row-reverse;
+}
+
+.split-view[data-split-layout='stacked'][data-split-order='chat-right'] {
+  flex-direction: column-reverse;
+}
+
+.split-view__pane {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 1px;
+  overflow: hidden;
+}
+
+.split-view__pane--chat {
+  /* Static 40% width and fallback basis remain beside the live CSS variable. */
+  width: 40%;
+  flex: 0 0 40%;
+  flex-basis: var(--split-chat-basis, 40%);
+  min-width: var(--split-chat-min-width);
+  background: var(--color-shell-chat);
+}
+
+/* Ctrl+backslash hides the retained chat surface at the divider while the
+ * React subtree stays mounted, preserving drafts and selected work. */
+.split-view--chat-collapsed .split-view__pane--chat {
+  display: none;
+}
+
+.split-view--chat-collapsed .split-view__divider {
+  pointer-events: none;
+}
+
+.split-view__pane--stage {
+  flex: 1 1 auto;
+  min-width: var(--split-stage-min-width);
+  background: var(--color-shell-divider);
+}
+
+.split-view__divider {
+  box-sizing: border-box;
+  display: flex;
+  width: var(--split-divider-width);
+  height: auto;
+  flex: 0 0 var(--split-divider-width);
+  align-items: center;
+  justify-content: center;
+  border-inline: var(--space-hairline) solid var(--color-border-default);
+  background: var(--color-shell-divider);
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.split-view__grip {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  pointer-events: none;
+}
+
+.split-view__grip-dot {
+  width: 2px;
+  height: 2px;
+  flex: 0 0 2px;
+  border-radius: 1px;
+  background: var(--color-text-secondary);
+}
+
+.split-view__divider:focus-visible {
+  outline: var(--focus-outline-width) solid var(--color-border-focus);
+  outline-offset: var(--focus-outline-offset);
+  box-shadow: 0 0 0 var(--focus-shadow-spread) var(--color-text-primary);
+}
+
+.split-view__divider--dragging {
+  cursor: grabbing;
+}
+
+/* 708px is the default derived floor: 380 + 8 + 320. JS reports the exact
+ * measured/custom decision through data-split-layout and data-split-viable. */
+.split-view[data-split-layout='stacked'] .split-view__pane--chat,
+.split-view[data-split-layout='stacked'] .split-view__pane--stage {
+  width: 100%;
+  min-width: 0;
+}
+
+.split-view[data-split-layout='stacked'] .split-view__pane--chat {
+  /* In narrow mode the same percentage remains a real, keyboard-resizable
+   * vertical split instead of becoming an inert seam. */
+  flex: 0 1 var(--split-chat-basis, 40%);
+  min-height: 1px;
+}
+
+.split-view[data-split-layout='stacked'] .split-view__pane--stage {
+  flex: 1 1 auto;
+  min-height: 1px;
+}
+
+.split-view[data-split-layout='stacked'] .split-view__divider {
+  width: auto;
+  height: var(--split-divider-width);
+  flex: 0 0 var(--split-divider-width);
+  border-inline: 0;
+  border-block: var(--space-hairline) solid var(--color-border-default);
+  cursor: row-resize;
+}
+
+.split-view[data-split-layout='stacked'] .split-view__grip {
+  flex-direction: row;
+}
+
+.split-view__sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .split-view,
+  .split-view__divider {
+    scroll-behavior: auto;
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .split-view {
+    color: CanvasText;
+    background: Canvas;
+  }
+
+  .split-view__pane,
+  .split-view__divider {
+    forced-color-adjust: auto;
+    background: Canvas;
+  }
+
+  .split-view__divider {
+    border-color: CanvasText;
+  }
+
+  .split-view__grip-dot {
+    forced-color-adjust: auto;
+    background: CanvasText;
+  }
+
+  .split-view__divider:focus-visible {
+    outline-color: Highlight;
+    box-shadow: none;
+  }
+}

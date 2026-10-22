@@ -1,0 +1,72 @@
+@layer tokens {
+  :root {
+    color-scheme: dark; /* use: document chrome; contrast: dark-theme contract */
+
+    /* Surfaces: use for backgrounds only; contrast: background foundation, not text. */
+    --color-surface-sunken: oklch(0.12 0.01 260); /* use: deepest panels; contrast: surface */
+    --color-surface-base: oklch(0.15 0.01 260); /* use: application background; contrast: surface */
+    --color-surface-raised: oklch(0.19 0.01 260); /* use: cards and node bodies; contrast: surface */
+    --color-surface-overlay: oklch(0.23 0.01 260); /* use: menus and overlays; contrast: surface */
+    --color-surface-scrim: oklch(0.06 0.01 260 / 0.66); /* use: modal scrim; contrast: overlay */
+    --color-surface-selected: oklch(0.20 0.04 272); /* use: selected row/tab; contrast: selected background */
+
+    /* Filled controls: this is the only button pair; hue variants are not new pairs. */
+    --color-action-primary-background: oklch(0.34 0.14 275); /* use: filled primary buttons; contrast: AAA 7:1 class */
+    --color-action-primary-text: oklch(0.98 0.01 275); /* use: words on filled primary buttons; contrast: AAA 7:1 class */
+
+    /* Running fill: retained as the single saturated task-state fill. */
+    --color-primary: oklch(0.45 0.22 275); /* use: running node fill; contrast: indicator/fill class */
+    --color-primary-text: oklch(0.97 0.01 260); /* use: all words on running fill; contrast: AAA 7:1 class */
+
+    /* Text tiers: muted is explicitly not task-relevant content. */
+    --color-text-primary: oklch(0.95 0.01 260); /* use: primary prose and focus backing; contrast: AAA 7:1 class */
+    --color-text-emphasis: oklch(0.84 0.01 260); /* use: supervision-critical secondary prose; contrast: AAA 7:1 class */
+    --color-text-secondary: oklch(0.78 0.01 260); /* use: readable supporting prose; contrast: AAA 7:1 class */
+    --color-text-muted: oklch(0.62 0.01 260); /* use: decorative/nonessential metadata only; contrast: AA-only, never task text */
+
+    /* State indicator/text pairs: indicator values never render a word. */
+    --color-info: oklch(0.62 0.13 195); /* use: borders, small indicators, icons; contrast: indicator 3:1 class */
+    --color-info-text: oklch(0.82 0.12 195); /* use: info state words; contrast: text AAA 7:1 class */
+    --color-success: oklch(0.65 0.18 155); /* use: borders, small indicators, icons; contrast: indicator 3:1 class */
+    --color-success-text: oklch(0.80 0.14 155); /* use: success state words; contrast: text AAA 7:1 class */
+    --color-error: oklch(0.62 0.22 25); /* use: borders, small indicators, icons; contrast: indicator 3:1 class */
+    --color-error-text: oklch(0.78 0.18 25); /* use: error state words; contrast: text AAA 7:1 class */
+    --color-warning: oklch(0.75 0.15 80); /* use: borders, small indicators, icons; contrast: indicator 3:1 class */
+    --color-warning-text: oklch(0.82 0.12 80); /* use: warning state words; contrast: text AAA 7:1 class */
+    --color-neutral-indicator: oklch(0.44 0.01 260); /* use: pending/cancelled indicators; contrast: indicator class */
+    --color-neutral-text: oklch(0.78 0.01 260); /* use: pending/cancelled words; contrast: text AAA 7:1 class */
+
+    /* State projections: keep indicator and text maps structurally separate. */
+    --color-state-running-indicator: var(--color-info); /* use: running indicator; contrast: indicator 3:1 class */
+    --color-state-running-text: var(--color-info-text); /* use: running word; contrast: text AAA 7:1 class */
+    --color-state-completed-indicator: var(--color-success); /* use: completed indicator; contrast: indicator 3:1 class */
+    --color-state-completed-text: var(--color-success-text); /* use: completed word; contrast: text AAA 7:1 class */
+    --color-state-failed-indicator: var(--color-error); /* use: failed indicator; contrast: indicator 3:1 class */
+    --color-state-failed-text: var(--color-error-text); /* use: failed word; contrast: text AAA 7:1 class */
+    --color-state-holding-indicator: var(--color-warning); /* use: holding indicator; contrast: indicator 3:1 class */
+    --color-state-holding-text: var(--color-warning-text); /* use: holding word; contrast: text AAA 7:1 class */
+    --color-state-gated-indicator: var(--color-warning); /* use: gated indicator; contrast: indicator 3:1 class */
+    --color-state-gated-text: var(--color-warning-text); /* use: gated word; contrast: text AAA 7:1 class */
+    --color-state-cancelled-indicator: var(--color-neutral-indicator); /* use: cancelled indicator; contrast: indicator class */
+    --color-state-cancelled-text: var(--color-neutral-text); /* use: cancelled word; contrast: text AAA 7:1 class */
+    --color-state-pending-indicator: var(--color-neutral-indicator); /* use: pending indicator; contrast: indicator class */
+    --color-state-pending-text: var(--color-neutral-text); /* use: pending word; contrast: text AAA 7:1 class */
+
+    /* Structure: use for borders/effects; contrast: non-text structural class. */
+    --color-border-subtle: oklch(0.26 0.01 260); /* use: quiet dividers; contrast: structural */
+    --color-border-default: oklch(0.30 0.01 260); /* use: standard borders; contrast: structural */
+    --color-border-focus: oklch(0.77 0.22 275); /* use: focus outline; contrast: focus indicator */
+    --color-border-selected: oklch(0.60 0.20 275); /* use: selected row accent; contrast: indicator 3:1 class */
+
+    /* Composite pairs: callers must name the semantic pair, never invert it. */
+    --color-badge-count-background: oklch(0.32 0.07 195); /* use: count badge fill; contrast: AAA pair 9.54:1 */
+    --color-badge-count-text: oklch(0.90 0.12 195); /* use: count badge word; contrast: AAA pair 9.54:1 */
+    --color-action-ruling-background: oklch(0.82 0.14 80); /* use: ruling action fill; contrast: AAA pair */
+    --color-action-ruling-text: oklch(0.15 0.02 80); /* use: words on ruling action; contrast: AAA pair */
+
+    /* Effects: use for shadows only; contrast: non-text effect class. */
+    --color-shadow-menu: oklch(0 0 0 / 0.6); /* use: menu shadow; contrast: effect */
+    --color-shadow-modal: oklch(0 0 0 / 0.7); /* use: modal shadow; contrast: effect */
+    --focus-zone-highlight: oklch(0.77 0.22 275 / 0.15); /* use: active focus-zone tint; contrast: translucent decoration */
+  }
+}

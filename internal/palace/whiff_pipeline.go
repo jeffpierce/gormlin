@@ -1,0 +1,195 @@
+// ported from gormlin-app internal/palace/whiff_pipeline.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported 2026-09-21
+// The one place the landed whiff stages are composed into a single
+// involuntary-recall pass, and the only file that knows their ORDER. Ported
+// under palace-tool-face.v1.md (ruling 47: whiff admission belongs to the face,
+// and the whiff stage files port under that owner); palace-recall.v1.md owns the
+// arms this pipeline calls and decides nothing about what stirs.
+//
+// Named splits for CLAUDE.md's 300-line bound, each at a function boundary and
+// each carrying this same header: whiff_pipeline_run.go (the per-run state and
+// the ordered candidate gates) and whiff_pipeline_gather.go (step 4's retrieval
+// through the recall seam service, the segmenter and the habituation key).
+//
+// seam adaptation, in one place so no split repeats it:
+//   - []*Engine becomes []string, a list of explicitly named databases, plus
+//     seam.PalaceRecallService for retrieval and ProjectionSource for the
+//     claims snapshot and the candidate bodies. No Engine, DBManager or
+//     package-level RecallMany exists in W.
+//   - the quarry's per-database engine.authorityClaims() becomes one View per
+//     database, acquired at most once per run and released when Run returns,
+//     read through GraphAndAuthorityClaims (recall_graph_stage_claims.go). The
+//     quarry's "one graph for the whole run" guarantee is therefore stronger
+//     here, not weaker: one Generation per database for claims AND bodies.
+//   - WhiffCandidate.Body has no source on the recall wire —
+//     seam.PalaceRecallItem carries a bounded PalaceMemorySummary and "no memory
+//     content beyond the bounded summary, and no vector, ever leaves the
+//     pipeline" (palace-recall.v1.md). The body is read back from the same View
+//     the claims came from, inside internal/palace, so the redundancy gate keeps
+//     the candidate text it was written to compare and no content crosses the
+//     seam.
+//
+// divergences:
+//   - R47 whiff admission belongs to palace-tool-face; recall consumes
+//     candidates. This file owns the order, the quota (through
+//     whiff_token_pack.go) and nothing numeric of its own.
+//   - R1 the segment vector segmentation already paid for cannot be handed to
+//     the retrieval call: recall is FreshnessCurrent only and its stage 0 owns
+//     the embedding capture, and seam.RecallOptions carries query TEXT, never a
+//     vector, because no vector leaves the pipeline. So one prompt costs one
+//     batched segmentation embed plus one query embed per surviving segment,
+//     where the quarry reused the batch. That is a COST divergence, not a
+//     ranking one: the arms, the floors and the order are unchanged. Recorded
+//     here rather than smuggling a vector onto the wire.
+//   - R34 seam.RecallOptions is the sole request shape and exposes none of the
+//     quarry's MemoryType/Project/Tag/InstanceID retrieval filters (the same
+//     request recall_options.go already recorded), so WhiffPipeline.Recall
+//     carries Archive and the graph gates only. ReadOnly is gone entirely: the
+//     access bump it guarded is not ported (palace-recall.v1.md), so an
+//     involuntary channel leaves no droppings by construction rather than by
+//     flag.
+//   - a retrieval call that REFUSES is recorded as a WhiffDecision under stage
+//     "retrieval" with the reserved WhiffReasonDegradedFailClosed and marks the
+//     run degraded. The quarry's RecallMany could not fail, and the reserved
+//     reason vocabulary in whiff_contract.go is spec-level and not a leaf's to
+//     extend, so the closest honest reserved reason is used rather than a new
+//     one. Silence stays explicable.
+//   - the SCALE the score-reading stages weigh is resolved in
+//     whiff_arm_evidence.go's whiffArmEvidence, which states the evidence in
+//     full: the quarry fed a reciprocal-rank-fusion artifact into a cosine
+//     floor, where the arithmetic maximum (3/61) cannot reach 0.60, so its
+//     non-anchor admission path was unreachable. This port hands the stages the
+//     gate-normalised score of the arm that actually admitted the candidate,
+//     which is what palace-recall.v1.md's gate reads and what
+//     palace-tool-face.v1.md's admission names. The one case no accepted line
+//     covered — a lexical-only candidate — is ruled by R55 and admitted on its
+//     own arm; that ruling replaced the earlier fail-closed silence.
+package palace
+
+import (
+	"context"
+	"log/slog"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// whiffSegmentRecallLimit bounds how many candidates ONE segment may pull out
+// of the multi-database pool.
+//
+// This is a WORK bound, not a relevance floor — the floor is
+// WhiffAdmissionThreshold() and no number in this file stands in for it. Twice
+// the hit quota is the smallest bound that still leaves the margin gate a
+// runner-up to weigh the leader against in the worst case where one segment
+// could fill the whole payload by itself.
+const whiffSegmentRecallLimit = WhiffMaxHits * 2
+
+// whiffSegmentationStageName labels the receipt this file emits when prose
+// segmentation degraded. The segmenter has no WhiffStage face of its own — it
+// runs before any candidate exists — so the pipeline records its ruling here
+// rather than leaving a degraded run with no explanation for missing prose.
+const whiffSegmentationStageName = "segmentation"
+
+// whiffRetrievalStageName labels the receipt for a refused retrieval call. See
+// this file's divergence note: the reserved reason vocabulary is not extended.
+const whiffRetrievalStageName = "retrieval"
+
+// WhiffPipelineConfig is what the composition root owes the pipeline. Recall is
+// the one retrieval path; Source is the projection seam the claims snapshot and
+// the candidate bodies are read through; Embedder is the segmenter's, and nil is
+// legal and degrades prose to anchors. Databases are always explicitly named by
+// the caller — nothing here enumerates the catalog.
+type WhiffPipelineConfig struct {
+	Recall    seam.PalaceRecallService
+	Source    ProjectionSource
+	Embedder  Embedder
+	Databases []string
+	Log       *slog.Logger
+}
+
+// WhiffPipeline composes the whiff stages into one involuntary-recall pass over
+// a fixed set of explicitly named databases.
+//
+// A pipeline holds no per-prompt state: Run keeps everything it computes on its
+// own stack (see whiffRun), so one pipeline may serve concurrent prompts. The
+// single exception is Habituation, which is deliberately caller-owned because
+// suppressing an unchanged repeat is a memory that has to outlive one turn; it
+// guards itself with its own mutex.
+type WhiffPipeline struct {
+	// databases are the explicitly named databases this pipeline may whiff
+	// from, in caller order. A pipeline over none produces silence.
+	databases []string
+
+	// recall is the one retrieval path. A nil service produces silence with a
+	// degraded retrieval receipt rather than a nil panic.
+	recall seam.PalaceRecallService
+
+	// source is the projection seam the claims snapshot and candidate bodies
+	// are read through. A nil source means no claims and no bodies: the
+	// authority gate then sees an empty snapshot, which is its own
+	// no-authored-claims behaviour, and the redundancy gate falls back to the
+	// candidate subject.
+	source ProjectionSource
+
+	// Segmenter overrides the segmenter used for step 2. Zero means one built
+	// from the configured Embedder, which is the ordinary case: one Store, one
+	// embedding configuration, one cohort.
+	Segmenter *WhiffSegmenter
+
+	// Habituation is the cross-turn suppression state. Zero means a fresh stage
+	// per Run, i.e. habituation within one prompt only; a caller that wants a
+	// repeated prompt to stop re-firing the same pointer owns the stage and
+	// passes it here.
+	Habituation *WhiffHabituationStage
+
+	// ContextEmbedder opts the redundancy gate into its SEMANTIC arm.
+	//
+	// Zero on purpose. ContextRedundancyStage embeds one context unit per Embed
+	// call, and contextRedundancyUnits emits the whole context plus every
+	// paragraph, sentence and chunk of it — tens to hundreds of SEQUENTIAL round
+	// trips on a path that runs on every prompt. With this nil the gate runs its
+	// exact-unit arm, which costs nothing and never invents a suppression.
+	ContextEmbedder Embedder
+
+	// Recall carries the retrieval selection this pipeline does not set per
+	// segment. Query, Limit and the graph gates are set per segment and
+	// whatever the caller put there is overwritten: an involuntary channel is
+	// un-expanded, and that is not negotiable per call.
+	Recall seam.RecallOptions
+
+	embedder Embedder
+	log      *slog.Logger
+}
+
+// NewWhiffPipeline builds a pipeline over the databases it may whiff from. A
+// pipeline over no databases is legal and produces silence, which is the correct
+// answer to "what do you remember" asked of nothing.
+func NewWhiffPipeline(cfg WhiffPipelineConfig) *WhiffPipeline {
+	log := cfg.Log
+	if log == nil {
+		log = slog.Default()
+	}
+	databases := append([]string(nil), cfg.Databases...)
+	return &WhiffPipeline{databases: databases, recall: cfg.Recall, source: cfg.Source,
+		embedder: cfg.Embedder, log: log}
+}
+
+// Databases reports the explicitly named databases this pipeline whiffs from,
+// for the composition root's own bring-up receipt.
+func (p *WhiffPipeline) Databases() []string {
+	if p == nil {
+		return nil
+	}
+	return append([]string(nil), p.databases...)
+}
+
+// Whiff is the tool face's entry point (internal/toolface's WhiffService): one
+// prompt in, the model-facing payload out. The hook supplies no model context —
+// it sees the arriving prompt, not the conversation the client already holds —
+// so the redundancy gate's context is empty and that gate admits on its own
+// stated rule rather than guessing at a transcript. The error is always nil: a
+// whiff never fails a turn, and every silence is explicable through Run's
+// decisions, which this method logs rather than returns.
+func (p *WhiffPipeline) Whiff(ctx context.Context, prompt string) (WhiffPayload, error) {
+	observation := p.Run(ctx, prompt, "")
+	return observation.Payload, nil
+}

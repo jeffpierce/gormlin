@@ -1,0 +1,113 @@
+package runartifacts
+
+import (
+	"context"
+	"log/slog"
+
+	"github.com/jeffpierce/gormlin/internal/conversation"
+	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/objects"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+type EndpointVerifier interface {
+	ValidateEndpointReadTx(context.Context, *ledger.ReadTx, seam.SurfaceEndpoint) error
+	ValidateEndpointTx(context.Context, *ledger.WriteTx, seam.SurfaceEndpoint) error
+}
+
+type EditorConfig struct {
+	Executable string
+	Arguments  []string
+	Revision   uint64
+}
+
+type EditorReader func() EditorConfig
+
+// Store persists explicit run publications and stable catalog snapshots.
+// Source adapters remain typed to their owning domains; this package does not
+// discover repository state by enumerating a working tree.
+type Store struct {
+	ledger            *ledger.Ledger
+	objects           objects.Store
+	endpoints         EndpointVerifier
+	callers           seam.RunArtifactCallerQualifier
+	callerWriter      RunArtifactCallerRequalifier
+	review            ReviewDiffReader
+	transcripts       TranscriptReader
+	transcriptTargets TranscriptTargetResolver
+	agentNames        AgentNameReader
+	editor            EditorReader
+	log               *slog.Logger
+}
+
+type ReviewDiffReader interface {
+	Query(context.Context, seam.SurfaceEndpoint, seam.ReviewQuery) (seam.ReviewReply, error)
+}
+
+type TranscriptReader interface {
+	LoadTranscript(context.Context, seam.OpaqueID) (seam.Transcript, error)
+}
+
+type RunArtifactCallerRequalifier interface {
+	ValidateRunArtifactCallerTx(context.Context, *ledger.WriteTx, seam.RunArtifactCaller) error
+}
+
+type TranscriptTargetResolver interface {
+	ResolveRunTranscriptTargets(context.Context, seam.OpaqueID) ([]seam.RunTranscriptTarget, error)
+	ValidateRunTranscriptTargetTx(context.Context, *ledger.WriteTx, seam.RunTranscriptTarget) error
+}
+
+type AgentNameReader interface {
+	ReadDAGAgents(context.Context, []seam.OpaqueID) (uint64, []seam.DAGAgentSummary, error)
+}
+
+func (s *Store) SetAgentNameReader(reader AgentNameReader) {
+	if s != nil {
+		s.agentNames = reader
+	}
+}
+
+func (s *Store) SetTranscriptReader(reader TranscriptReader) {
+	if s != nil && s.transcripts == nil {
+		s.transcripts = reader
+	}
+}
+
+func (s *Store) SetTranscriptTargetResolver(reader TranscriptTargetResolver) {
+	if s != nil && s.transcriptTargets == nil {
+		s.transcriptTargets = reader
+	}
+}
+
+func (s *Store) SetCallerWriter(reader RunArtifactCallerRequalifier) {
+	if s != nil && s.callerWriter == nil {
+		s.callerWriter = reader
+	}
+}
+
+// SetReviewDiffReader connects exact diff actions to the existing review authority.
+func (s *Store) SetReviewDiffReader(review ReviewDiffReader) {
+	if s != nil && s.review == nil {
+		s.review = review
+	}
+}
+
+func NewStore(db *ledger.Ledger, objectStore objects.Store, endpoints EndpointVerifier,
+	callers seam.RunArtifactCallerQualifier, editor EditorReader, log *slog.Logger) *Store {
+	if log == nil {
+		log = slog.Default()
+	}
+	return &Store{ledger: db, objects: objectStore, endpoints: endpoints, callers: callers, editor: editor, log: log.With("module", "jobs", "component", "run_artifacts")}
+}
+
+var _ seam.RunArtifactsControl = (*Store)(nil)
+var _ seam.RunArtifactPublisher = (*Store)(nil)
+var _ seam.RunArtifactEvidenceExporter = (*Store)(nil)
+var _ conversation.WorkInvocationReader = (*ledger.ReadTx)(nil)
+
+func artifactError(code, message string) error {
+	return seam.TypedError{Code: seam.CodeRouteUnavailable, Phase: seam.PhaseValidation,
+		Retryability: seam.RetryNever, Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone,
+		Presentation: seam.PresentationUserAction, Message: message,
+		UnderlyingCause: seam.UnderlyingCause{Source: "internal/runartifacts", Type: code}}
+}

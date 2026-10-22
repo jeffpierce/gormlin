@@ -1,0 +1,24 @@
+@import '../tokens/index.css';
+
+.workerRoster { position: relative; display: inline-block; max-width: 100%; color: var(--color-text-primary); font: inherit; }
+.workerRoster__summary { display: inline-flex; min-height: var(--target-min); align-items: center; gap: var(--space-sm); padding: 0 var(--space-sm); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); color: var(--color-text-secondary); background: var(--color-surface-raised); font-size: var(--font-size-12); list-style: none; cursor: pointer; }
+.workerRoster__summary::-webkit-details-marker { display: none; }
+.workerRoster__summary::before { content: '›'; font-size: var(--font-size-14); }
+.workerRoster[open] .workerRoster__summary::before { content: '⌄'; }
+.workerRoster__summary span { color: var(--color-text-emphasis); font-family: var(--font-mono); }
+.workerRoster__content { box-sizing: border-box; position: fixed; z-index: 30; top: 16px; left: 16px; right: auto; bottom: auto; display: grid; width: min(34rem, calc(100vw - 2rem)); max-width: calc(100vw - 2rem); max-height: min(30rem, calc(100vh - 2rem)); gap: var(--space-sm); overflow: auto; padding: var(--space-md); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-raised); box-shadow: 0 12px 28px var(--color-shadow-menu); }
+.workerRoster__heading, .workerRoster__row, .workerRoster__actions { display: flex; align-items: center; gap: var(--space-sm); }
+.workerRoster__heading { justify-content: space-between; flex-wrap: wrap; }
+.workerRoster__content h2 { margin: 0; color: var(--color-text-emphasis); font-size: var(--font-size-14); }
+.workerRoster__content ul { display: grid; gap: var(--space-xs); margin: 0; padding: 0; list-style: none; }
+.workerRoster__row { justify-content: space-between; min-width: 0; padding-top: var(--space-sm); border-top: 1px solid var(--color-border-subtle); }
+.workerRoster__row > div { min-width: 0; max-width: 100%; }
+.workerRoster__row > div:first-child { display: grid; flex: 1 1 auto; gap: var(--space-xs); }
+.workerRoster__row span, .workerRoster__row small, .workerRoster__content > p { margin: 0; color: var(--color-text-secondary); overflow-wrap: anywhere; }
+.workerRoster button, .workerRoster__content button { box-sizing: border-box; min-height: var(--target-min); max-width: 100%; padding: 0 var(--space-sm); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); color: var(--color-text-primary); background: var(--color-surface-raised); font: inherit; white-space: normal; overflow-wrap: anywhere; cursor: pointer; }
+.workerRoster__row > .workerRoster__actions { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; min-width: min-content; }
+.workerRoster__actions button { flex: 0 1 auto; min-width: min-content; white-space: normal; overflow-wrap: normal; }
+.workerRoster__content button:disabled { cursor: not-allowed; color: var(--color-text-secondary); }
+.workerRoster button:focus-visible, .workerRoster__content button:focus-visible, .workerRoster__summary:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); }
+@media (max-width: 560px) { .workerRoster__row { align-items: flex-start; flex-direction: column; } }
+@media (forced-colors: active) { .workerRoster__summary, .workerRoster__content, .workerRoster__row, .workerRoster button, .workerRoster__content button { border-color: CanvasText; } .workerRoster__summary, .workerRoster__content { background: Canvas; color: CanvasText; } .workerRoster button, .workerRoster__content button { background: ButtonFace; color: ButtonText; } }

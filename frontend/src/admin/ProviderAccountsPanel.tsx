@@ -1,0 +1,144 @@
+import { useCallback, useEffect, useState } from 'react';
+import type { HostClient } from '../bridge/client';
+import { StatusIndicator } from '../primitives/status-indicator/StatusIndicator';
+import { stateFor } from '../state-vocab';
+import { ProviderAccountModels } from './ProviderAccountModels';
+import { ProviderAccountShortname } from './ProviderAccountShortname';
+import { ProviderAccountFullWindow } from './ProviderAccountFullWindow';
+import { ProviderAccountImageGeneration } from './ProviderAccountImageGeneration';
+import { ProviderAddAccountForm } from './ProviderAddAccountForm';
+import { ProviderAccountActions } from './ProviderAccountActions';
+import { accountSource, type AccountSource } from './providerAccountSource';
+import { providerAccountRows, providerName, routeKind, runtimeState, type ProviderAccountRow } from './providerAccounts';
+import type { ProviderTopologyObservation } from './providerTopologyObservation';
+import type { ConfigAccount } from '../bridge/requestPolicyWire';
+import { useAddAccount } from './useAddAccount';
+import { adminErrorText } from './adminErrorText';
+import './providerAccounts.css';
+
+/*
+ * Providers: the accounts Gormlin has, each with a state, its models, and an
+ * Add account form. State is a glyph and a word on the thing it describes.
+ * A refusal is one line on the row that was refused. Identities stay behind
+ * a Details disclosure. Nothing here explains what a control will not do.
+ */
+
+export function ProviderAccountsPanel({ client, observation }: {
+  readonly client: HostClient; readonly observation: ProviderTopologyObservation;
+}) {
+  const [adding, setAdding] = useState(false);
+  const [accountConfig, setAccountConfig] = useState<{ revision: number; accounts: readonly ConfigAccount[] } | null>(null);
+  const [accountConfigError, setAccountConfigError] = useState<string | null>(null);
+  const view = observation.view;
+  const rows = view ? providerAccountRows(view) : [];
+  const accountIds = rows.map((row) => row.account.account_id).join('|');
+  const taken = rows.map((row) => row.account.label);
+
+  const revision = view?.config_revision ?? 0;
+  const refreshAccountConfig = useCallback(async (): Promise<boolean> => {
+    try {
+      const config = await client.readConfig();
+      setAccountConfig({ revision: config.revision, accounts: config.accounts }); setAccountConfigError(null); return true;
+    } catch (error) {
+      setAccountConfigError(adminErrorText(error, 'Account names could not be read.')); return false;
+    }
+  }, [client]);
+  useEffect(() => { void refreshAccountConfig(); }, [refreshAccountConfig, view?.config_revision, accountIds]);
+
+  return <section className="providerAccounts" aria-label="Provider accounts">
+    <header className="providerAccounts__header">
+      <span className="providerAccounts__runtime"><StatusIndicator state={runtimeState(view, observation.stale)} />
+        {view && <span>configuration {view.config_revision}</span>}</span>
+      <button type="button" className="providerAccounts__refresh" disabled={observation.busy}
+        onClick={() => { void observation.refresh().catch(() => undefined); void refreshAccountConfig(); }}>Refresh</button>
+      {!adding && <button type="button" className="providerAccounts__primary" onClick={() => setAdding(true)}>Add account</button>}
+    </header>
+    {observation.error && <p className="providerAccounts__cause" role="alert"><StatusIndicator state={stateFor('failed')} showWord={false} />{observation.error}</p>}
+    {accountConfigError && <p className="providerAccounts__cause" role="alert">Account shortnames unavailable: {accountConfigError}</p>}
+    {adding && <AddAccountArea client={client} revision={revision} taken={taken} adding={adding} view={view ?? null}
+      refreshTopology={observation.refresh} onDone={() => setAdding(false)} />}
+
+    <ul className="providerAccounts__list providerAccounts__accounts">
+      {rows.map((row) => <AccountRow key={row.account.account_id} row={row} client={client} revision={view?.config_revision ?? 0}
+        shortname={accountConfig?.accounts.find((account) => account.account_id === row.account.account_id)}
+        shortnameRevision={accountConfig?.revision ?? 0} onShortnameSaved={refreshAccountConfig}
+        source={accountSource(view ?? null, row)}
+        onChanged={async () => { await observation.refresh().catch(() => undefined); await refreshAccountConfig(); }} />)}
+      {rows.length === 0 && view && <li className="providerAccounts__row"><StatusIndicator state={stateFor('empty')} /></li>}
+      {!view && <li className="providerAccounts__row"><StatusIndicator state={stateFor(observation.busy ? 'loading' : 'unknown')} /></li>}
+    </ul>
+
+  </section>;
+}
+
+function AccountRow({ row, client, revision, shortname, shortnameRevision, onShortnameSaved, source, onChanged }: {
+  readonly row: ProviderAccountRow; readonly client: HostClient; readonly revision: number;
+  readonly shortname?: ConfigAccount; readonly shortnameRevision: number; readonly onShortnameSaved: () => Promise<boolean>;
+  readonly source: AccountSource; readonly onChanged: () => Promise<unknown>;
+}) {
+  const label = generatedCollisionLabel(row, shortname) ?? row.account.label;
+  return <li className="providerAccounts__row providerAccounts__account">
+    <details>
+      <summary>
+        <StatusIndicator state={row.state} />
+        <strong>{label}</strong>
+        <span className="providerAccounts__meta">{row.provider}{row.kind ? ` · ${row.kind}` : ''}</span>
+        {source.summary && <span className="providerAccounts__meta">{source.summary}</span>}
+        {row.payer && <span className="providerAccounts__meta">Payer: {row.payer}</span>}
+        {row.routes.length > 1 && <span className="providerAccounts__meta">{row.routes.length} routes</span>}
+        {row.note && <span className="providerAccounts__cause">{row.note}</span>}
+        {source.notice && <span className="providerAccounts__cause" role="status">{source.notice}</span>}
+      </summary>
+      <div className="providerAccounts__accountSettings">
+        {shortname ? <ProviderAccountShortname client={client} accountId={row.account.account_id} accountLabel={shortname.shortname} value={shortname.shortname}
+          explicit={shortname.shortname_explicit} revision={shortnameRevision} onSaved={onShortnameSaved} />
+          : <span className="providerAccounts__meta">Account shortname {accountConfigLabelMissing(row.account.account_id, shortnameRevision)}</span>}
+        {shortname && row.routes.some(({ route }) => route.route_type_id === 'RT-OPENAI-API-HTTP') &&
+          <ProviderAccountFullWindow client={client} accountId={row.account.account_id} accountLabel={shortname.shortname}
+            value={shortname.full_input_window} revision={shortnameRevision} onSaved={onShortnameSaved} />}
+        {shortname && row.routes.some(({ route }) => route.route_type_id === 'RT-OPENAI-API-HTTP') &&
+          <ProviderAccountImageGeneration client={client} accountId={row.account.account_id} accountLabel={shortname.shortname}
+            value={shortname.image_generation} revision={shortnameRevision} onSaved={onShortnameSaved} />}
+        <ProviderAccountActions client={client} row={row} source={source} revision={revision} onChanged={onChanged} />
+      </div>
+      <ProviderAccountModels client={client} row={row} revision={revision} />
+      <details className="providerAccounts__identity"><summary>Details Gormlin keeps</summary>
+        <dl>
+          <div><dt>Account</dt><dd>{label} · <code>{row.account.account_id}</code></dd></div>
+          <div><dt>Purpose</dt><dd>{row.account.purpose}</dd></div>
+          {source.detail && <div><dt>Credential</dt><dd>{source.detail}</dd></div>}
+          {row.routes.map(({ route, payer }) => <div key={route.route_instance_id}><dt>Route {route.label === row.account.label && row.routes.length === 1 ? label : route.label}</dt>
+            <dd><code>{route.route_type_id}</code> · generation {route.generation} · <code>{route.route_instance_id}</code>
+              {' · credential '}<code>{route.credential_reference_id}</code>{payer ? ` · payer ${payer}` : ''}</dd></div>)}
+        </dl>
+      </details>
+    </details>
+  </li>;
+}
+
+function generatedCollisionLabel(row: ProviderAccountRow, shortname?: ConfigAccount): string | undefined {
+  if (!shortname || shortname.shortname_explicit || row.routes.length !== 1 || !row.kind) return undefined;
+  const route = row.routes[0].route;
+  const provider = providerName(route.route_type_id);
+  const kind = routeKind(route.route_type_id);
+  if (!kind || row.account.purpose !== kind || route.label !== row.account.label) return undefined;
+  const base = `${provider} ${kind}`;
+  const suffix = row.account.label.startsWith(`${base} `) ? row.account.label.slice(base.length + 1) : '';
+  if (!/^\d+$/.test(suffix) || Number(suffix) < 2 || String(Number(suffix)) !== suffix) return undefined;
+  const expected = `${provider} · ${kind} · connection ${suffix}`;
+  return shortname.shortname === expected ? expected : undefined;
+}
+
+function accountConfigLabelMissing(accountId: string, revision: number): string {
+  return revision > 0 ? `is not projected for ${accountId}.` : 'is loading from host configuration.';
+}
+
+function AddAccountArea({ client, revision, taken, adding, view, refreshTopology, onDone }: {
+  readonly client: HostClient; readonly view: ProviderTopologyObservation['view'];
+  readonly revision: number; readonly taken: readonly string[]; readonly adding: boolean;
+  readonly refreshTopology: ProviderTopologyObservation['refresh']; readonly onDone: () => void;
+}) {
+  const principal = client.lastReady()?.endpoint?.principal_id;
+  const account = useAddAccount(client, principal, adding, revision, taken, refreshTopology, false, view);
+  return adding ? <ProviderAddAccountForm account={account} onDone={onDone} /> : null;
+}

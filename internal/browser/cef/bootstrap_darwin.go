@@ -1,0 +1,50 @@
+//go:build darwin
+
+package cef
+
+/*
+#cgo CFLAGS: -std=c11 -fblocks -DCEF_API_VERSION=CEF_API_VERSION_LAST
+#cgo LDFLAGS: -framework Cocoa -framework QuartzCore -framework CoreGraphics
+#include "shim.h"
+*/
+import "C"
+
+import (
+	"errors"
+	"fmt"
+	"runtime"
+)
+
+// The pinned macosarm64 CEF headers live at third_party/cef154/include. The
+// packaged framework is loaded dynamically from Gormlin.app/Contents/Frameworks.
+
+// ErrEngineMissing is returned by Bootstrap when the CEF engine could not be
+// located or loaded under the supplied release directory (shim_bootstrap
+// returned rc <= -1000).
+var ErrEngineMissing = errors.New("cef: engine missing or unusable under release directory")
+
+// Bootstrap wraps shim_bootstrap and MUST be called as the very first
+// statement of main(), before config, ledger, or window construction. The
+// separately packaged Gormlin Helper process re-executes this Go entrypoint;
+// its CEF process work must finish before any ordinary Gormlin startup.
+//
+// Return contract:
+//   - rc >= 0: this process IS a CEF subprocess that has already finished.
+//     The caller must call os.Exit(rc) immediately and unconditionally.
+//     Bootstrap returns (rc, nil) for this case -- rc is not an error, it is
+//     the subprocess's real exit code, including 0 for a clean exit.
+//   - rc == -1: this is the browser (main) process; continue starting
+//     Gormlin normally. Bootstrap returns (-1, nil).
+//   - rc <= -1000: the framework could not be bootstrapped. Bootstrap returns
+//     (rc, error) wrapping ErrEngineMissing and the captured native code.
+func Bootstrap(releaseDir string) (int, error) {
+	dir := utf16Units(releaseDir)
+	rc := int(C.shim_bootstrap(u16ptr(dir), C.int(len(dir))))
+	runtime.KeepAlive(dir)
+	if rc <= -1000 {
+		native := uint32(C.shim_last_error())
+		return rc, fmt.Errorf("%w: release_dir=%q rc=%d native_error=%d (%#x)",
+			ErrEngineMissing, releaseDir, rc, native, native)
+	}
+	return rc, nil
+}

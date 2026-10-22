@@ -1,0 +1,43 @@
+package main
+
+import (
+	"context"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+func (h *pricingHost) refreshForIdentityGap(ctx context.Context, source seam.PricingStatus) {
+	need, err := h.Store.IdentityRefreshNeed(ctx, source.VendorID)
+	if err != nil {
+		h.log.Warn("pricing identity coverage unavailable", "module", "pricing",
+			"vendor_id", source.VendorID, "snapshot_id", string(source.SnapshotID),
+			"cause", err)
+		return
+	}
+	if !need.Needed {
+		return
+	}
+	key := source.VendorID + "\x00" + need.SourceFingerprint + "\x00" + need.InventoryFingerprint
+	h.identityMu.Lock()
+	if h.identityAttempts[source.VendorID] == key {
+		h.identityMu.Unlock()
+		return
+	}
+	h.identityAttempts[source.VendorID] = key
+	h.identityMu.Unlock()
+
+	h.log.Info("pricing identity mapping refresh due", "module", "pricing",
+		"vendor_id", source.VendorID, "snapshot_id", string(need.SnapshotID),
+		"recoverable_rate_count", need.RecoverableRateCount,
+		"identity_count", need.IdentityCount,
+		"source_fingerprint", need.SourceFingerprint,
+		"inventory_fingerprint", need.InventoryFingerprint)
+	refreshCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	_, err = h.Refresh(refreshCtx, source.VendorID)
+	cancel()
+	if err != nil && ctx.Err() == nil {
+		h.log.Warn("pricing identity mapping refresh did not settle", "module", "pricing",
+			"vendor_id", source.VendorID, "snapshot_id", string(need.SnapshotID), "cause", err)
+	}
+}

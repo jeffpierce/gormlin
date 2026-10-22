@@ -1,0 +1,71 @@
+/* The effort setting remains reachable in the single-surface layout. The
+   select paints as a compact chip while its label supplies a 44px target. */
+[data-density='compact'] .gormlinComposer__effortChipSelect { height: 24px; }
+[data-density='compact'] .gormlinComposer__bindingChipSelect {
+  position: relative;
+  min-height: 24px;
+  padding-block: 2px;
+}
+[data-density='compact'] .gormlinComposer__bindingChipSelect::after {
+  content: '';
+  position: absolute;
+  inset: -10px 0;
+}
+[data-density='compact'] .gormlinComposer__bindingChipSelect:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+[data-density='compact'] .gormlinComposer__bindingChipSelect:focus-visible::after {
+  outline: var(--focus-outline-width) solid var(--color-border-focus);
+  outline-offset: var(--focus-outline-offset);
+  box-shadow: 0 0 0 var(--focus-shadow-spread) var(--color-text-primary);
+}
+[data-density='compact'] .gormlinComposer__effortChip::after {
+  content: '';
+  position: absolute;
+  inset: -10px 0;
+  pointer-events: none;
+}
+[data-density='compact'] .gormlinComposer__effortChipSelect:focus-visible { outline: none; box-shadow: none; }
+[data-density='compact'] .gormlinComposer__effortChip:focus-within::after {
+  outline: var(--focus-outline-width) solid var(--color-border-focus);
+  outline-offset: var(--focus-outline-offset);
+  box-shadow: 0 0 0 var(--focus-shadow-spread) var(--color-text-primary);
+}
+@media (forced-colors: active) {
+  [data-density='compact'] .gormlinComposer__bindingChipSelect:focus-visible::after,
+  [data-density='compact'] .gormlinComposer__effortChip:focus-within::after {
+    outline-color: Highlight;
+    box-shadow: none;
+  }
+}
+
+/* Compact C2 composer: 44px field and one 24px settings/usage row. */
+.layout[data-shell-mode='compact'] .gormlinComposer { --composer-icon-size: 32px; }
+.layout[data-shell-mode='compact'] .gormlinComposer__field { gap: 9px; padding: 0 7px 0 12px; border-radius: 9px; }
+.layout[data-shell-mode='compact'] .gormlinComposer__attach { margin-inline-end: 3px; }
+.layout[data-shell-mode='compact'] .gormlinComposer__send svg { width: 14px; height: 14px; }
+.layout[data-shell-mode='compact'] .gormlinComposer__chip { font-size: var(--font-size-11-5); }
+.layout[data-shell-mode='compact'] .gormlinComposer__bindingChip .gormlinComposer__chipDot { display: none; }
+.layout[data-shell-mode='compact'] .gormlinComposer__bindingChipText { color: var(--color-compact-text); font-weight: 400; }
+/* The caret is an icon: its line box must not grow the 24px settings row. */
+.layout[data-density='compact'] .gormlinComposer__selectCaret { line-height: 1; }
+.layout[data-shell-mode='compact'] .gormlinComposer__effortChipSelect { field-sizing: content; min-width: 68px; max-width: 126px; height: auto; min-height: max(24px, calc(var(--font-size-11-5) * 1.5 + 4px)); }
+@supports not (field-sizing: content) {
+  .layout[data-shell-mode='compact'] .gormlinComposer__effortChipSelect { width: 88px; }
+  .layout[data-shell-mode='compact'] .gormlinComposer__effortChipSelect[data-effort-value=''] { width: 78px; }
+  .layout[data-shell-mode='compact'] .gormlinComposer__effortChipSelect[data-effort-value='provider_default'] { width: 126px; }
+}
+.gormlinComposer__field:not([data-state='disabled']) .gormlinComposer__send:disabled { color: var(--color-primary-text); background: var(--color-primary); }
+
+/* Match the reference's centered normal text line inside the 44px field. */
+.layout[data-shell-mode='compact'][data-density='compact'] .gormlinComposer__textarea {
+  line-height: normal;
+  padding-block: max(0px, calc((var(--target-min) - 2 * var(--space-hairline) - 1lh) / 2));
+}
+
+/* Compact C2 chip lettering inherits normal line boxes at 11.5px. */
+.layout[data-shell-mode='compact'][data-density='compact'] .gormlinComposer__chip,
+.layout[data-shell-mode='compact'][data-density='compact'] .gormlinComposer__bindingChipText { line-height: normal; }
+.layout[data-shell-mode='compact'][data-density='compact'] .gormlinComposer__bindingChipSelect,
+.layout[data-shell-mode='compact'][data-density='compact'] .gormlinComposer__effortChipSelect { font-size: var(--font-size-11-5); line-height: normal; }

@@ -1,0 +1,167 @@
+package seam
+
+import (
+	"context"
+	"time"
+)
+
+type GoalBudgetKind string
+
+const (
+	GoalBudgetElapsed GoalBudgetKind = "elapsed_time"
+	GoalBudgetTokens  GoalBudgetKind = "observed_tokens"
+	GoalBudgetSpend   GoalBudgetKind = "spend"
+)
+
+type GoalBudgetBasis string
+
+const (
+	GoalBudgetEstimatedAPICost GoalBudgetBasis = "estimated_api_cost"
+	GoalBudgetActualBilledCost GoalBudgetBasis = "actual_billed_cost"
+)
+
+type GoalBudget struct {
+	BudgetID OpaqueID        `json:"budget_id"`
+	Kind     GoalBudgetKind  `json:"kind"`
+	Limit    string          `json:"limit"`
+	Unit     string          `json:"unit"`
+	Basis    GoalBudgetBasis `json:"basis,omitempty"`
+}
+
+type GoalBudgetObservation struct {
+	BudgetID      OpaqueID        `json:"budget_id"`
+	Basis         GoalBudgetBasis `json:"basis,omitempty"`
+	State         string          `json:"state"`
+	ObservedValue *string         `json:"observed_value,omitempty"`
+	Unit          string          `json:"unit"`
+	Coverage      string          `json:"coverage"`
+	ObservedAt    time.Time       `json:"observed_at"`
+	Reason        string          `json:"reason,omitempty"`
+}
+
+type GoalBlocker struct {
+	Kind            string   `json:"kind"`
+	Cause           string   `json:"cause"`
+	MissingCoverage []string `json:"missing_coverage,omitempty"`
+}
+
+type GoalAttribution struct {
+	GoalID       OpaqueID `json:"goal_id"`
+	GoalRevision uint64   `json:"goal_revision"`
+	WorkRole     string   `json:"work_role"`
+}
+
+type GoalContinuationObservation struct {
+	GoalID               OpaqueID                `json:"goal_id"`
+	GoalRevision         uint64                  `json:"goal_revision"`
+	BoundaryOperationID  OpaqueID                `json:"boundary_operation_id"`
+	BoundaryCommandID    OpaqueID                `json:"boundary_command_id,omitempty"`
+	OutstandingChildWork []OpaqueID              `json:"outstanding_child_origins"`
+	OutstandingDAGRuns   []GoalDAGRunObservation `json:"outstanding_dag_runs,omitempty"`
+	PendingInboxItemIDs  []OpaqueID              `json:"pending_inbox_item_ids"`
+	Blocker              *GoalBlocker            `json:"blocker,omitempty"`
+	Budgets              []GoalBudgetObservation `json:"budget_observations"`
+	ObservedAt           time.Time               `json:"observed_at"`
+}
+
+const (
+	GoalBoundaryContinueReady = "continuation_ready"
+	GoalBoundaryJoinInbox     = "join_existing_inbox"
+	GoalBoundaryAwaitChildren = "await_children"
+	GoalBoundaryNotActive     = "not_active"
+	GoalBoundaryUnknown       = "unknown_coverage"
+)
+
+type GoalContinuationDecision struct {
+	DecisionID           OpaqueID                              `json:"decision_id"`
+	GoalID               OpaqueID                              `json:"goal_id"`
+	GoalRevision         uint64                                `json:"goal_revision"`
+	BoundaryOperationID  OpaqueID                              `json:"boundary_operation_id"`
+	BoundaryCommandID    OpaqueID                              `json:"boundary_command_id,omitempty"`
+	Outcome              string                                `json:"outcome"`
+	Reason               string                                `json:"reason,omitempty"`
+	ExistingInboxItems   []OpaqueID                            `json:"existing_inbox_items,omitempty"`
+	OutstandingDAGRuns   []GoalDAGRunObservation               `json:"outstanding_dag_runs,omitempty"`
+	ContinuationCommand  OpaqueID                              `json:"continuation_command_id,omitempty"`
+	Target               GoalTarget                            `json:"target"`
+	BudgetObservations   []GoalBudgetObservation               `json:"budget_observations"`
+	Admission            *GoalContinuationAdmission            `json:"admission,omitempty"`
+	InboxBinding         *GoalContinuationInboxBinding         `json:"inbox_binding,omitempty"`
+	RecoveryObservations []GoalContinuationRecoveryObservation `json:"recovery_observations,omitempty"`
+	RecordedAt           time.Time                             `json:"recorded_at"`
+}
+
+// GoalContinuationRecoveryObservation is append-only evidence about host
+// recovery of one saved continuation intent. Route fields deliberately omit
+// credentials and capability observations.
+type GoalContinuationRecoveryObservation struct {
+	Disposition string                         `json:"disposition"`
+	CauseCode   string                         `json:"cause_code,omitempty"`
+	Cause       string                         `json:"cause,omitempty"`
+	Target      ConversationCoordinate         `json:"target"`
+	Route       *GoalContinuationRecoveryRoute `json:"route,omitempty"`
+	ObservedAt  time.Time                      `json:"observed_at"`
+}
+
+type GoalContinuationRecoveryRoute struct {
+	AccountID             OpaqueID      `json:"account_id"`
+	RouteInstanceID       OpaqueID      `json:"route_instance_id"`
+	RouteTypeID           OpaqueID      `json:"route_type_id"`
+	BillingLaneID         OpaqueID      `json:"billing_lane_id"`
+	VendorModelID         string        `json:"vendor_model_id"`
+	ExecutionMode         ExecutionMode `json:"execution_mode"`
+	ConfigurationRevision uint64        `json:"configuration_revision"`
+}
+
+type GoalContinuationAdmission struct {
+	GoalID       OpaqueID `json:"goal_id"`
+	DecisionID   OpaqueID `json:"decision_id"`
+	GoalRevision uint64   `json:"goal_revision"`
+	InboxItemID  OpaqueID `json:"inbox_item_id"`
+	OperationID  OpaqueID `json:"operation_id"`
+	ReceiptID    OpaqueID `json:"receipt_id"`
+}
+
+type GoalContinuationInboxBinding struct {
+	GoalID      OpaqueID `json:"goal_id"`
+	DecisionID  OpaqueID `json:"decision_id"`
+	InboxItemID OpaqueID `json:"inbox_item_id"`
+}
+
+type GoalInboxAttribution struct {
+	GoalID                OpaqueID `json:"goal_id"`
+	DecisionID            OpaqueID `json:"decision_id"`
+	CausalGoalRevision    uint64   `json:"causal_goal_revision"`
+	ContinuationCommandID OpaqueID `json:"continuation_command_id"`
+	InboxItemID           OpaqueID `json:"inbox_item_id"`
+}
+
+type GoalContinuationAuthority interface {
+	EvaluateGoalBoundary(context.Context, GoalContinuationObservation) (GoalContinuationDecision, error)
+	BindGoalContinuationInbox(context.Context, GoalContinuationInboxBinding) error
+	GoalForContinuationInboxItem(context.Context, OpaqueID) (GoalInboxAttribution, bool, error)
+	ListPendingGoalContinuationInboxes(context.Context, OpaqueID, OpaqueID, int) ([]GoalContinuationInboxBinding, error)
+	RecordGoalContinuationAdmission(context.Context, GoalContinuationAdmission) error
+}
+
+type GoalUsageMembershipWriter interface {
+	AttributeUsageAttempt(context.Context, OpaqueID, uint64, OpaqueID, string) error
+	LinkGoalChildOrigin(context.Context, OpaqueID, uint64, OpaqueID) error
+	RecordGoalChildOriginOutcome(context.Context, OpaqueID, OpaqueID, string, time.Time) error
+}
+
+type GoalTargetResolver interface {
+	ResolveGoalTarget(context.Context, OpaqueID, OpaqueID, ConversationCoordinate) (GoalTarget, error)
+}
+
+type GoalCancellationObservation struct {
+	GoalID      OpaqueID  `json:"goal_id"`
+	OperationID OpaqueID  `json:"operation_id"`
+	State       string    `json:"state"`
+	Cause       string    `json:"cause,omitempty"`
+	ObservedAt  time.Time `json:"observed_at"`
+}
+
+type GoalCancellationObserver interface {
+	RecordGoalCancellation(context.Context, GoalCancellationObservation) error
+}

@@ -1,0 +1,112 @@
+{
+  "schema_version": "provider-route-instance-ledger.v1",
+  "ledger_id": "LEDGER-PROVIDER-ROUTE-INSTANCES-001",
+  "status": "partial:first-capability",
+  "route_instances": [
+    {
+      "route_instance_id": "ROUTE-Q06-ANTHROPIC-MESSAGES-001",
+      "route_generation": 1,
+      "selection_order": "first",
+      "account_id": "ACCT-Q06-ANTHROPIC-001",
+      "route_type_id": "RT-ANTHROPIC-SUBSCRIPTION-MESSAGES",
+      "model_binding_id": "PMB-Q06-FIRST-ANTHROPIC-001",
+      "configured_route": {
+        "provider_slot": "providers[4]",
+        "api_type": "anthropic-claude-cli",
+        "base_url": "https://api.anthropic.com",
+        "status": "observed configured route; not the selected route"
+      },
+      "effective_route_contract": {
+        "transport": "direct HTTP",
+        "method": "POST",
+        "path": "/v1/messages",
+        "stream_transport": "SSE when stream=true",
+        "credential_lane": "anthropic subscription OAuth reference oat/ort",
+        "mode": "ordinary",
+        "source": [
+          "gormlin-app/internal/provider/anthropic/client.go lines 20-34, 270-340",
+          "gormlin-app/internal/provider/anthropic/request/build_system_blocks.go lines 6-56"
+        ],
+        "status": "source-qualified technical route; not live-observed"
+      },
+      "billing": {
+        "intended_lane": "subscription",
+        "observed_classification": "unknown",
+        "fallback": "never implicitly change payer or transport"
+      },
+      "isolation": {
+        "account_scope": "selected account coordinate",
+        "credential_scope": "user-scoped reference in source; clean-room isolation unknown",
+        "status": "hold"
+      },
+      "status": "selected-with-activation-and-distribution-holds",
+      "owner": "Q02/M09",
+      "holds": [
+        "HOLD-ANTHROPIC-DISTRIBUTION-001",
+        "HOLD-ANTHROPIC-ACTIVATION-001",
+        "HOLD-MODEL-SELECTION-001"
+      ]
+    },
+    {
+      "route_instance_id": "ROUTE-Q06-OPENAI-APPSERVER-001",
+      "route_generation": 1,
+      "selection_order": "fast-follow",
+      "account_id": "ACCT-Q06-OPENAI-001",
+      "route_type_id": "RT-OPENAI-SUBSCRIPTION-APPSERVER",
+      "model_binding_id": "PMB-Q06-FASTFOLLOW-OPENAI-001",
+      "configured_route": {
+        "provider_name": "openai",
+        "api_type": "openai-codex",
+        "base_url": "https://api.openai.com/v1",
+        "status": "observed configured Codex provider family; base URL is not selected subscription transport"
+      },
+      "effective_route_contract": {
+        "transport": "codex app-server child process over stdio JSONL",
+        "startup": "codex app-server",
+        "protocol": "initialize/initialized then thread and turn requests/notifications",
+        "credential_lane": "Codex profile with auth_mode chatgpt",
+        "mode": "native_agent",
+        "source": [
+          "gormlin-app/internal/provider/codex/provider.go lines 85-186, 210-329",
+          "gormlin-app/internal/provider/codex/appserver/conn.go lines 116-198, 252-363",
+          "gormlin-app/internal/provider/codex/appserver/wire.go lines 1-103"
+        ],
+        "status": "source-qualified technical route; live binary/auth not observed"
+      },
+      "billing": {
+        "intended_lane": "subscription",
+        "observed_classification": "unknown",
+        "fallback": "never implicitly change payer or transport"
+      },
+      "isolation": {
+        "account_scope": "selected account coordinate",
+        "credential_scope": "CODEX_HOME/auth.json reference in source; clean-room isolation unknown",
+        "status": "hold"
+      },
+      "status": "selected-with-auth-and-model-holds",
+      "owner": "Q02/M09",
+      "holds": [
+        "HOLD-OPENAI-BINARY-001",
+        "HOLD-OPENAI-AUTH-001",
+        "HOLD-MODEL-SELECTION-001"
+      ]
+    }
+  ],
+  "replacement_rules": {
+    "route_instance_generation": "Increment only when the route transport, account, or credential-generation coordinate changes; do not mutate a receipt in place.",
+    "fallback": "A failed selected route produces a typed outcome; no API/subscription, account, or transport substitution occurs without an explicit policy edge and receipt.",
+    "route_identity": "route_instance_id plus route_generation is the coordinate used in operation receipts."
+  },
+  "pending_route_instance_work": [
+    {
+      "owner": "Q01",
+      "scope": "Full account/route census for Gemini, Ollama, and the remaining mandatory route types.",
+      "status": "not blocking the selected first-capability contract"
+    }
+  ],
+  "provenance": [
+    "docs/decisions/ADR-0001-provider-accounts-routes-and-billing-lanes.md lines 64-172",
+    "redacted live operator config structural metadata observed 2026-09-04",
+    "gormlin-app source HEAD db473fe6225d9a91db429be4e9971df576db17d7"
+  ]
+}

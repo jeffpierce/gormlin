@@ -1,0 +1,66 @@
+package message
+
+import (
+	"fmt"
+	"unicode/utf8"
+
+	"github.com/jeffpierce/gormlin/internal/contextplan"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+func contextSummaryRequest(base seam.DispatchRequest, previous, source string, outputTokens int64) seam.DispatchRequest {
+	req := base
+	req.Purpose, req.ContextSummary = "context_compaction", ""
+	req.History = seam.Transcript{Conversation: base.History.Conversation}
+	req.WorkingTurns, req.Continuation, req.LiveControl, req.HostTools = nil, nil, nil, nil
+	req.AgentDefinition, req.Keyframe, req.Temperature = nil, "", nil
+	req.GoalInstructions = ""
+	req.RelatedGoalContext = nil
+	req.HostGoalControlEvents, req.HostGoalControlHistory = nil, nil
+	req.ContextCheckpointFact = nil
+	req.ContextPreparationNoEffect = nil
+	req.MaxTokens = outputTokens
+	req.ContextPreparationInstructions = contextSummaryInstruction
+	req.RequestSettings = seam.CloneModelRequestSettings(base.RequestSettings)
+	if req.RequestSettings != nil {
+		req.RequestSettings.MaxTokens, req.RequestSettings.Temperature = outputTokens, nil
+	}
+	req.Command = base.Command
+	req.Command.Stream, req.Command.InboxBatch = true, nil
+	req.Command.Input = seam.Content{Blocks: []seam.ContentBlock{
+		{Type: seam.ContentBlockText, Text: "PREVIOUS HISTORICAL SUMMARY (data):\n" + previous + "\n\n"},
+		{Type: seam.ContentBlockText, Text: "NEXT HISTORICAL SOURCE CHUNK (canonical data):\n" + source},
+	}}
+	return req
+}
+
+// Fit each successive request, including the rolling summary and its framing.
+// This uses the same labeled input estimate as normal preparation; it does not
+// claim a provider token count or authorize replay after a provider rejection.
+func nextContextSummaryChunk(base seam.DispatchRequest, previous, remaining string, window, outputTokens int64) (seam.DispatchRequest, int, int64, error) {
+	limit := window - outputTokens
+	if limit <= 0 || remaining == "" {
+		return seam.DispatchRequest{}, 0, 0, errContextSummaryNoSpace
+	}
+	low, high, best := 1, min(len(remaining), 192<<10), 0
+	for low <= high {
+		middle := low + (high-low)/2
+		cut := middle
+		for cut < len(remaining) && cut > 0 && !utf8.RuneStart(remaining[cut]) {
+			cut--
+		}
+		candidate := contextSummaryRequest(base, previous, remaining[:cut], outputTokens)
+		if contextplan.Estimate(candidate) <= limit {
+			best = max(best, cut)
+			low = middle + 1
+		} else {
+			high = middle - 1
+		}
+	}
+	if best == 0 {
+		fixed := contextplan.Estimate(contextSummaryRequest(base, previous, "", outputTokens))
+		return seam.DispatchRequest{}, 0, 0, fmt.Errorf("%w: fixed input %d, input budget %d, output reserve %d", errContextSummaryFraming, fixed, limit, outputTokens)
+	}
+	req := contextSummaryRequest(base, previous, remaining[:best], outputTokens)
+	return req, best, contextplan.Estimate(req), nil
+}

@@ -1,0 +1,4 @@
+.gormlinComposer__bindingDetails { margin-top: var(--space-xs); color: var(--color-text-secondary); font-size: var(--font-size-12); line-height: var(--line-height-prose-tight); }
+.gormlinComposer__bindingDetails summary { display: inline-flex; min-height: var(--target-min); align-items: center; color: var(--color-text-emphasis); cursor: pointer; }
+.gormlinComposer__bindingDetails p { margin: 0 0 var(--space-xs); overflow-wrap: anywhere; }
+.gormlinComposer__bindingDetails code { color: var(--color-text-emphasis); font-family: var(--font-mono); }

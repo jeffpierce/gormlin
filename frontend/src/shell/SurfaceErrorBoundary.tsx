@@ -1,0 +1,124 @@
+import { Component, Fragment, createRef, type ErrorInfo, type ReactNode } from 'react';
+import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
+import { stateFor } from '../state-vocab';
+import './surface-error.css';
+
+export type SurfaceName = 'board' | 'jobs' | 'teams' | 'browser' | 'admin' | 'chat';
+type FailureClass = 'render failure' | 'explicit diagnostic';
+type CopyState = 'idle' | 'copied' | 'failed' | 'unavailable';
+
+let fallbackTraceSequence = 0;
+
+interface SurfaceErrorState {
+  readonly failureClass: FailureClass | null;
+  readonly traceId: string | null;
+  readonly capturedAt: string | null;
+  readonly copyState: CopyState;
+  readonly probeGenerationSeen: number | undefined;
+  readonly reloadKey: number;
+}
+
+export interface SurfaceErrorBoundaryProps {
+  readonly surface: SurfaceName;
+  readonly children: ReactNode;
+  /** Incrementing this value arms the explicitly local render diagnostic. */
+  readonly probeGeneration?: number;
+}
+
+function surfaceLabel(surface: SurfaceName): string {
+  return surface[0].toUpperCase() + surface.slice(1);
+}
+
+function localTraceId(): string {
+  if (typeof globalThis.crypto?.randomUUID === 'function') return globalThis.crypto.randomUUID();
+  fallbackTraceSequence += 1;
+  return `local-trace-${Date.now().toString(36)}-${fallbackTraceSequence}`;
+}
+
+function traceText(surface: SurfaceName, state: SurfaceErrorState): string {
+  return [
+    'gormlin.surface-error.v1',
+    `surface=${surface}`,
+    `failure_class=${state.failureClass ?? 'render failure'}`,
+    `trace_id=${state.traceId ?? 'local-trace-id-unavailable'}`,
+    `captured_at=${state.capturedAt ?? 'time-unavailable'}`,
+    'details=omitted to avoid copying conversation or page content',
+  ].join('\n');
+}
+
+function ProbeChild({ generation, seen, reloadKey, children }: {
+  readonly generation: number | undefined; readonly seen: number | undefined;
+  readonly reloadKey: number; readonly children: ReactNode;
+}) {
+  if (generation !== undefined && generation !== seen) throw new Error('surface render diagnostic');
+  return <Fragment key={reloadKey}>{children}</Fragment>;
+}
+
+export class SurfaceErrorBoundary extends Component<SurfaceErrorBoundaryProps, SurfaceErrorState> {
+  private readonly headingRef = createRef<HTMLHeadingElement>();
+  private readonly surfaceRef = createRef<HTMLElement>();
+  private mounted = false;
+
+  public constructor(props: SurfaceErrorBoundaryProps) {
+    super(props);
+    this.state = { failureClass: null, traceId: null, capturedAt: null, copyState: 'idle', probeGenerationSeen: props.probeGeneration, reloadKey: 0 };
+  }
+
+  public static getDerivedStateFromError(): Partial<SurfaceErrorState> {
+    return { failureClass: 'render failure', traceId: localTraceId(), capturedAt: new Date().toISOString(), copyState: 'idle' };
+  }
+
+  public componentDidMount(): void {
+    this.mounted = true;
+    if (this.state.failureClass !== null) this.headingRef.current?.focus({ preventScroll: true });
+  }
+
+  public componentWillUnmount(): void { this.mounted = false; }
+
+  public componentDidCatch(_error: unknown, _info: ErrorInfo): void {
+    // Deliberately do not log or retain the raw Error or component stack.
+    if (this.props.probeGeneration !== this.state.probeGenerationSeen) this.setState({ failureClass: 'explicit diagnostic' });
+  }
+
+  public componentDidUpdate(_previousProps: SurfaceErrorBoundaryProps, previousState: SurfaceErrorState): void {
+    if (this.state.failureClass !== null && previousState.failureClass === null) this.headingRef.current?.focus({ preventScroll: true });
+    if (this.state.failureClass === null && previousState.failureClass !== null) this.surfaceRef.current?.focus({ preventScroll: true });
+  }
+
+  private reload = (): void => {
+    this.setState((state) => ({ failureClass: null, traceId: null, capturedAt: null, copyState: 'idle', probeGenerationSeen: this.props.probeGeneration, reloadKey: state.reloadKey + 1 }));
+  };
+
+  private copyTrace = (): void => {
+    const traceId = this.state.traceId;
+    const text = traceText(this.props.surface, this.state);
+    if (typeof navigator === 'undefined' || navigator.clipboard === undefined) {
+      this.setState({ copyState: 'unavailable' }); return;
+    }
+    navigator.clipboard.writeText(text).then(
+      () => {
+        if (this.mounted && this.state.failureClass !== null && this.state.traceId === traceId) this.setState({ copyState: 'copied' });
+      },
+      () => {
+        if (this.mounted && this.state.failureClass !== null && this.state.traceId === traceId) this.setState({ copyState: 'failed' });
+      },
+    );
+  };
+
+  public render(): ReactNode {
+    const label = surfaceLabel(this.props.surface);
+    const headingId = `surface-error-heading-${this.state.traceId ?? this.props.surface}`;
+    if (this.state.failureClass !== null) return <section className="surfaceErrorBoundary__fallback" role="alert" aria-labelledby={headingId}>
+      <div className="surfaceErrorBoundary__title"><StatusIndicator state={stateFor('failed')} /><h2 id={headingId} ref={this.headingRef} tabIndex={-1}>{label} surface stopped rendering</h2></div>
+      <p>Each surface has its own render boundary, so this failure did not tear down the other surfaces. Whether the run itself is still going is not something this boundary can see — the Board reads it from the host.</p>
+      <p className="surfaceErrorBoundary__details">Details omitted to avoid copying conversation or page content. Local trace <code>{this.state.traceId ?? 'not observed'}</code>.</p>
+      <div className="surfaceErrorBoundary__actions"><button type="button" onClick={this.reload}>Reload this surface</button><button type="button" onClick={this.copyTrace}>Copy the trace</button></div>
+      <p className="surfaceErrorBoundary__status" role="status">{this.state.copyState === 'copied' ? 'Trace copied.' : this.state.copyState === 'failed' ? 'Trace could not be copied.' : this.state.copyState === 'unavailable' ? 'Trace copy is unavailable in this host.' : ''}</p>
+    </section>;
+    return <section ref={this.surfaceRef} className="surfaceErrorBoundary" tabIndex={-1} aria-label={`${label} surface`}>
+      <ProbeChild generation={this.props.probeGeneration} seen={this.state.probeGenerationSeen} reloadKey={this.state.reloadKey}>{this.props.children}</ProbeChild>
+    </section>;
+  }
+}
+
+export default SurfaceErrorBoundary;

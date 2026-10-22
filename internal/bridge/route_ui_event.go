@@ -1,0 +1,168 @@
+package bridge
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+var uiCredentialValue = regexp.MustCompile(`(?i)(bearer\s+\S+|sk-[a-z0-9_-]{8,}|gh[pousr]_[a-z0-9_]{8,})`)
+var uiEventName = regexp.MustCompile(`^[a-z0-9._-]{1,64}$`)
+var uiSensitiveField = regexp.MustCompile(`(?i)(token|secret|password|credential|authorization|api[_-]?key|cookie)`)
+
+func (r *Router) routeUIEvent(env Envelope, deps Deps, log *slog.Logger) {
+	var event seam.UIEvent
+	if err := json.Unmarshal(env.Payload, &event); err != nil {
+		r.replyError(env, seam.CodeProtocolUnqualified, "invalid UI event payload", log)
+		return
+	}
+	field := validateUIEvent(event)
+	if field != "" {
+		log.Warn("UI event rejected", "module", string(seam.ModuleUIEvents), "cause_type", "ui_event_invalid:"+field)
+		r.replyError(env, seam.CodeProtocolUnqualified, "invalid UI event field: "+field, log)
+		return
+	}
+	if deps.Endpoint == nil || deps.Endpoint.PrincipalID == "" {
+		r.replyError(env, seam.CodeRouteUnavailable, "trusted surface identity is unavailable", log)
+		return
+	}
+	var focusObservation *ShellFocusDOMObservation
+	focusDebugSelected := false
+	if event.Event == shellFocusObservationEvent {
+		parsed, err := readShellFocusDOMObservation(event)
+		if err != nil {
+			r.replyError(env, seam.CodeProtocolUnqualified, "invalid shell focus observation", log)
+			return
+		}
+		if deps.ShellFocusObservation == nil {
+			r.replyError(env, seam.CodeRouteUnavailable, "native shell focus observation is unavailable", log)
+			return
+		}
+		focusObservation = &parsed
+		focusDebugSelected = deps.ShellFocusDebugEnabled != nil && deps.ShellFocusDebugEnabled()
+	}
+	principal := string(deps.Endpoint.PrincipalID)
+	attrs := uiEventAttrs(event)
+	attrs = append(attrs, "principal_id", principal, "surface", event.Surface)
+	if focusObservation == nil {
+		log.Info("UI event accepted", "module", string(seam.ModuleUIEvents), "lane", seam.LaneDiagnostic)
+	}
+	ok, rejection := deps.Lanes.Submit(seam.LaneDiagnostic, env.CorrelationID, func(ctx context.Context) {
+		ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+		if focusObservation != nil {
+			if focusDebugSelected {
+				r.observeShellFocus(ctx, env, principal, *focusObservation, deps.ShellFocusObservation)
+			}
+			r.replyUIEvent(env)
+			return
+		}
+		uiLog := log.With("module", string(seam.ModuleUIEvents), "principal_id", principal, "surface", event.Surface)
+		if event.OperationID != "" {
+			uiLog = uiLog.With("op_id", event.OperationID)
+		}
+		level := map[string]slog.Level{"debug": slog.LevelDebug, "info": slog.LevelInfo, "warn": slog.LevelWarn, "error": slog.LevelError}[event.Level]
+		uiLog.Log(ctx, level, scrubUIValue(event.Event), attrs...)
+		r.replyUIEvent(env)
+	})
+	if !ok {
+		r.replyRejection(env, rejection, log)
+	}
+}
+
+func (r *Router) observeShellFocus(ctx context.Context, env Envelope, principal string,
+	dom ShellFocusDOMObservation, observe ShellFocusObservationHandler) {
+	logger := r.log.With("module", string(seam.ModuleShell), "correlation_id", env.CorrelationID,
+		"principal_id", principal, "surface", "shell")
+	if !logger.Enabled(ctx, slog.LevelDebug) {
+		return
+	}
+	attrs := []any{"observation_id", dom.ObservationID, "point", dom.Point,
+		"pointer_type", dom.PointerType, "dom_document_has_focus", dom.DocumentFocus,
+		"dom_active_element_category", dom.ActiveElement, "dom_event_trusted", dom.EventTrusted,
+		"dom_settled", dom.Settled}
+	native, err := observe(ctx, dom)
+	if err != nil {
+		attrs = append(attrs, "native_readback", "failed", "cause_type", fmt.Sprintf("%T", err))
+	} else {
+		attrs = append(attrs, "native_readback", native.Readback, "host_foreground", native.Foreground,
+			"focused_hwnd_class", native.FocusedWindow, "content_focused", native.ContentFocused,
+			"shell_view_focused", native.ShellViewFocused)
+	}
+	logger.DebugContext(ctx, "shell focus observation", attrs...)
+}
+
+func (r *Router) replyUIEvent(env Envelope) {
+	kind, payload := Outbound(KindReply, SchemaUIEvent, env.CorrelationID, struct{}{})
+	r.post(kind, payload, env.CorrelationID)
+}
+
+func validateUIEvent(event seam.UIEvent) string {
+	if event.Level != "debug" && event.Level != "info" && event.Level != "warn" && event.Level != "error" {
+		return "level"
+	}
+	if !uiEventName.MatchString(event.Event) {
+		return "event"
+	}
+	if event.Surface != "" && !strings.Contains("|chat|board|jobs|teams|browser|admin|shell|onboarding|", "|"+event.Surface+"|") {
+		return "surface"
+	}
+	if len(event.OperationID) > 128 {
+		return "operation_id"
+	}
+	if len(event.ConversationID) > 128 {
+		return "conversation_id"
+	}
+	if len(event.Cause) > 512 {
+		return "cause"
+	}
+	if len(event.Fields) > 16 {
+		return "fields"
+	}
+	for key, value := range event.Fields {
+		if key == "" || len(key) > 64 {
+			return "fields.key"
+		}
+		if _, ok := value.(string); ok {
+			continue
+		}
+		if _, ok := value.(float64); ok {
+			continue
+		}
+		if _, ok := value.(bool); ok {
+			continue
+		}
+		if value == nil {
+			continue
+		}
+		return "fields.value"
+	}
+	return ""
+}
+
+func uiEventAttrs(event seam.UIEvent) []any {
+	attrs := []any{"event", scrubUIValue(event.Event)}
+	if event.Cause != "" {
+		attrs = append(attrs, "cause", scrubUIValue(event.Cause))
+	}
+	if event.ConversationID != "" {
+		attrs = append(attrs, "conversation_id", event.ConversationID)
+	}
+	for key, value := range event.Fields {
+		if uiSensitiveField.MatchString(key) {
+			continue
+		}
+		attrs = append(attrs, "ui."+key, scrubUIValue(fmt.Sprint(value)))
+	}
+	return attrs
+}
+
+func scrubUIValue(value string) string {
+	return uiCredentialValue.ReplaceAllString(value, "[REDACTED]")
+}

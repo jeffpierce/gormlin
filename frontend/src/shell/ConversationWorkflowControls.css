@@ -1,0 +1,179 @@
+.conversationWorkflowControls {
+  position: relative;
+  min-width: 0;
+}
+.conversationWorkflowControls__summary {
+  box-sizing: border-box;
+  display: flex;
+  min-width: 160px;
+  max-width: min(360px, 42vw);
+  height: 32px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: var(--color-shell-control);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-12-5);
+  list-style: none;
+  cursor: pointer;
+  z-index: 1;
+}
+.conversationWorkflowControls__summary::-webkit-details-marker { display: none; }
+.conversationWorkflowControls__summaryTitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.conversationWorkflowControls__count, .conversationWorkflowControls__rowMeta {
+  color: var(--color-text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-11-5);
+}
+.conversationWorkflowControls__count { margin-inline-start: auto; }
+.conversationWorkflowControls__chevron { width: 8px; height: 8px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-2px) rotate(45deg); }
+.conversationWorkflowControls--open .conversationWorkflowControls__chevron { transform: translateY(2px) rotate(225deg); }
+.conversationWorkflowControls__menu {
+  box-sizing: border-box;
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 5px);
+  left: 0;
+  display: flex;
+  width: min(390px, calc(100vw - 24px));
+  max-height: min(520px, calc(100vh - 86px));
+  flex-direction: column;
+  gap: var(--space-xs);
+  overflow: hidden;
+  padding: 7px;
+  border: 1px solid var(--color-shell-menu-border);
+  border-radius: var(--radius-control);
+  background: var(--color-shell-menu);
+  box-shadow: 0 18px 40px var(--color-shadow-menu);
+}
+.conversationWorkflowControls__menuHeading {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 8px 7px;
+  color: var(--color-text-emphasis);
+  font-size: var(--font-size-11-5);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.conversationWorkflowControls__menuHeading span:last-child { font-family: var(--font-mono); font-weight: var(--font-weight-regular); }
+.conversationWorkflowControls__search { box-sizing: border-box; width: 100%; min-height: var(--target-min); padding: 0 9px; border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-sunken); color: var(--color-text-primary); font: inherit; font-size: var(--font-size-12-5); }
+.conversationWorkflowControls__search::placeholder { color: var(--color-text-secondary); opacity: 1; }
+.conversationWorkflowControls__list { display: flex; flex: 1 1 auto; min-height: 0; flex-direction: column; gap: 1px; overflow-y: auto; overscroll-behavior: contain; }
+.conversationWorkflowControls__item { display: flex; align-items: stretch; min-width: 0; }
+.conversationWorkflowControls__row {
+  box-sizing: border-box;
+  display: flex;
+  min-height: var(--target-min);
+  align-items: center;
+  gap: var(--space-sm);
+  flex: 1;
+  min-width: 0;
+  padding: 0 9px;
+  border: 0;
+  border-radius: var(--radius-chip);
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.conversationWorkflowControls__row:hover, .conversationWorkflowControls__row[aria-current='true'] { background: var(--color-shell-menu-selected); }
+.conversationWorkflowControls__rowTitle { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conversationWorkflowControls__renameButton { flex: 0 0 auto; font-size: var(--font-size-12); cursor: pointer; }
+.conversationWorkflowControls__rename { display: flex; flex: 1; min-width: 0; gap: var(--space-xs); }
+.conversationWorkflowControls__renameInput { box-sizing: border-box; min-width: 0; flex: 1; padding: 0 var(--space-sm); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-sunken); color: var(--color-text-primary); font: inherit; }
+.conversationWorkflowControls__rename button { cursor: pointer; }
+.conversationWorkflowControls__rename button:disabled { cursor: not-allowed; opacity: 0.55; }
+.conversationWorkflowControls__error { margin: var(--space-xs); padding: var(--space-sm); border-inline-start: var(--space-md) solid var(--color-error); color: var(--color-text-primary); background: var(--color-surface-raised); overflow-wrap: anywhere; }
+.conversationWorkflowControls__empty { margin: 4px 8px 8px; color: var(--color-text-secondary); font-size: var(--font-size-12-5); }
+.conversationWorkflowControls__actions { display: flex; flex-wrap: wrap; gap: var(--space-xs); padding-top: var(--space-sm); border-top: 1px solid var(--color-border-subtle); }
+.conversationWorkflowControls__actions button {
+  min-height: var(--target-min);
+  flex: 1 1 100px;
+  padding: 0 var(--space-sm);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+.conversationWorkflowControls__actions button:hover:not(:disabled) { background: var(--color-surface-selected); }
+.conversationWorkflowControls__actions button:disabled { cursor: not-allowed; opacity: 0.55; }
+.conversationWorkflowControls__retained { margin-top: var(--space-sm); border-top: 1px solid var(--color-border-subtle); padding: var(--space-sm) var(--space-xs) 0; color: var(--color-text-secondary); font-size: var(--font-size-12); }
+.conversationWorkflowControls__retained summary { min-height: var(--target-min); cursor: pointer; }
+.conversationWorkflowControls__retained p { margin: var(--space-xs) 0; font-family: var(--font-mono); overflow-wrap: anywhere; }
+.conversationWorkflowControls__summary:focus-visible, .conversationWorkflowControls__row:focus-visible, .conversationWorkflowControls__renameButton:focus-visible, .conversationWorkflowControls__rename button:focus-visible, .conversationWorkflowControls__actions button:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); box-shadow: 0 0 0 var(--focus-shadow-spread) var(--color-text-primary); }
+.conversationWorkflowControls__picker {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-xs);
+  flex: 1 1 100%;
+  min-width: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-12);
+}
+.conversationWorkflowControls select,
+.conversationWorkflowControls button {
+  min-height: var(--target-min);
+  border: var(--space-hairline) solid var(--color-border-default);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
+  padding: 0 var(--space-sm);
+  font: inherit;
+}
+.conversationWorkflowControls > .conversationWorkflowControls__summary { min-height: 0; height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--color-shell-control); color: var(--color-text-secondary); font-family: var(--font-sans); font-size: var(--font-size-12-5); }
+[data-density='aaa'] .conversationWorkflowControls > .conversationWorkflowControls__summary { height: var(--target-min); min-width: var(--target-min); }
+.conversationWorkflowControls select { width: 100%; min-width: 0; }
+.conversationWorkflowError {
+  display: flex;
+  flex-wrap: wrap;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+  margin: var(--space-xs) var(--space-sm);
+  padding: var(--space-sm);
+  border: var(--space-hairline) solid var(--color-border-default);
+  border-inline-start: var(--space-md) solid var(--color-error);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
+}
+.conversationWorkflowError button {
+  min-height: var(--target-min);
+  margin-inline-start: auto;
+  border: var(--space-hairline) solid var(--color-border-default);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-base);
+  color: var(--color-text-primary);
+  padding: 0 var(--space-sm);
+  font: inherit;
+  cursor: pointer;
+}
+@media (max-width: 34rem) {
+  .conversationWorkflowControls__picker { grid-template-columns: 1fr; }
+  .conversationWorkflowError button { flex: 1 1 100%; margin-inline-start: 0; }
+}
+@media (forced-colors: active) {
+  .conversationWorkflowControls__summary,
+  .conversationWorkflowControls__menu,
+  .conversationWorkflowControls__search,
+  .conversationWorkflowControls select,
+  .conversationWorkflowControls button,
+  .conversationWorkflowError { border-color: ButtonText; }
+  .conversationWorkflowControls__summary,
+  .conversationWorkflowControls__menu,
+  .conversationWorkflowControls__search { background: Canvas; color: CanvasText; }
+  .conversationWorkflowControls__row:hover,
+  .conversationWorkflowControls__row[aria-current='true'] { background: Highlight; color: HighlightText; }
+  .conversationWorkflowControls button:disabled { color: GrayText; }
+}

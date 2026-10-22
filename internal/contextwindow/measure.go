@@ -1,0 +1,164 @@
+package contextwindow
+
+import (
+	"context"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/modeldiscovery"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+type Inventory interface {
+	Read(context.Context, seam.BindingCoordinate) (modeldiscovery.Snapshot, error)
+}
+
+type Target = seam.ContextWindowTarget
+
+func Unknown(conversationID seam.OpaqueID, reason string) seam.ContextWindowMeasurement {
+	return seam.ContextWindowMeasurement{Status: "unknown", Reason: reason, ConversationID: conversationID}
+}
+
+// Measure joins provider usage with the shared window resolution order. Both
+// the Chat meter and next-turn keyframe consume this read. A missing provider
+// limit never makes context unknown: the window falls through vendor docs,
+// the operator's setting and Gormlin's default, and says which it used.
+func Measure(ctx context.Context, reader seam.UsageContextReader, inventory Inventory, target Target) seam.ContextWindowMeasurement {
+	unknown := func(reason string) seam.ContextWindowMeasurement { return Unknown(target.ConversationID, reason) }
+	if target.ConversationID == "" {
+		return unknown("conversation_not_selected")
+	}
+	if reader == nil {
+		return unknown("usage_reader_unavailable")
+	}
+	view, err := reader.LatestConversationAttempt(ctx, target.ConversationID)
+	if err != nil {
+		return unknown("usage_read_failed")
+	}
+	if view == nil {
+		return unknown("no_request_observed")
+	}
+	measurement := measureAttempt(ctx, reader, inventory, target, view)
+	if view.FinishedAt == nil && measurement.Status != "observed" {
+		pending := retainPendingMeasurement(ctx, reader, inventory, target, view)
+		if pending.Status != "unknown" || pending.Reason != "request_in_progress" {
+			return pending
+		}
+		// No earlier request on this target measured (e.g. the model was just
+		// switched): estimate from the conversation's latest complete count.
+		estimate := estimateAcrossModels(ctx, reader, inventory, target, pending, view)
+		if estimate.Status == "estimated" {
+			admitted := view.Attribution.AdmittedAt
+			estimate.NewerAttemptID, estimate.NewerAdmittedAt = view.Attribution.AttemptID, &admitted
+		}
+		return estimate
+	}
+	if measurement.Status == "unknown" {
+		return estimateAcrossModels(ctx, reader, inventory, target, measurement, view)
+	}
+	return measurement
+}
+
+func measureAttempt(ctx context.Context, reader seam.UsageContextReader, inventory Inventory,
+	target Target, view *seam.UsageAttemptView) seam.ContextWindowMeasurement {
+	unknown := func(reason string) seam.ContextWindowMeasurement { return Unknown(target.ConversationID, reason) }
+	a := view.Attribution
+	if a.ConversationID != target.ConversationID {
+		return unknown("conversation_mismatch")
+	}
+	if view.LastObservation != nil && view.LastObservation.Scope == "thread_cumulative" {
+		return measureNativeTurn(view, target)
+	}
+	if view.LastObservation == nil || view.LastObservation.Scope != "request_cumulative" ||
+		view.LastObservation.Counters.InputTokens == nil ||
+		*view.LastObservation.Counters.InputTokens < 0 || !view.LastObservation.Complete {
+		return unknown("request_usage_unavailable")
+	}
+	var inventoryLimit int64
+	var observationID, routeType, windowAttemptID seam.OpaqueID
+	var modelID, missing string
+	var windowObservedAt *time.Time
+	historical := false
+	if target.RouteModel != nil {
+		choice := target.RouteModel
+		if !choice.Complete() || choice.ExplicitUnverified || a.SelectedRouteModel == nil ||
+			a.SelectedBinding.ModelBindingID != "" ||
+			!seam.SameRouteModelSelection(a.SelectedRouteModel.RouteModelIntent, *choice) {
+			return unknown("selected_route_model_mismatch")
+		}
+		modelID, routeType = choice.VendorModelID, choice.RouteTypeID
+		evidence, reason := resolveModelWindow(ctx, reader, inventory, view, *choice)
+		if reason == "" {
+			inventoryLimit, observationID = evidence.window.InputTokenLimit, evidence.window.ObservationID
+			windowAttemptID, windowObservedAt = evidence.attemptID, evidence.observed
+		}
+		missing = reason
+		historical = a.SelectedRouteModel.RouteModelIntent != *choice ||
+			(observationID != "" && observationID != choice.ObservationID) ||
+			(windowAttemptID != "" && windowAttemptID != a.AttemptID)
+	} else {
+		if target.Binding == nil || target.Binding.ModelBindingID == "" ||
+			a.SelectedBinding != *target.Binding || a.SelectedRouteModel != nil {
+			return unknown("selected_binding_mismatch")
+		}
+		modelID, routeType = target.Binding.VendorModelID, target.Binding.RouteTypeID
+		inventoryLimit, observationID, missing = bindingInventoryLimit(ctx, inventory, *target.Binding, a)
+	}
+	window := budgetWindow(routeType, modelID, inventoryLimit, seam.ContextWindowSourceRouteInventory,
+		missing, a)
+	reportedEvidence := requestWindowFacts(view.LastObservation)
+	reported := reportedEvidence.window
+	if reported > 0 {
+		// The request's own window outranks the inventory's model limit.
+		window = budgetWindow(routeType, modelID, reported, seam.ContextWindowSourceNativeProvider,
+			"", a)
+		window = applyRequestWindowEvidence(window, reportedEvidence)
+	}
+	if window.Source != seam.ContextWindowSourceRouteInventory {
+		observationID, windowAttemptID, windowObservedAt = "", "", nil
+	}
+	observed := view.LastObservation.ObservedAt
+	if observed.IsZero() {
+		return unknown("observation_time_unavailable")
+	}
+	// Input above the window is still an observation: that source's limit was
+	// too generous, and automatic compaction must see the over-full context.
+	used := *view.LastObservation.Counters.InputTokens
+	usable, reserve := attemptBudget(a, window.Tokens)
+	reason := "last_provider_request"
+	if historical {
+		reason = "last_provider_request_historical"
+	}
+	if reported > 0 {
+		reason = "last_provider_request_reported_window"
+	} else if windowAttemptID != "" && windowAttemptID != a.AttemptID {
+		reason = "last_provider_request_retained_window"
+	} else if target.RouteModel != nil && windowAttemptID == "" && window.Source == seam.ContextWindowSourceRouteInventory {
+		reason = "last_provider_request_inventory_window"
+	}
+	m := seam.ContextWindowMeasurement{Status: "observed", Reason: reason,
+		MeasurementSource: seam.ContextMeasurementRouteInventory,
+		ConversationID:    target.ConversationID,
+		SelectedBindingID: a.SelectedBinding.ModelBindingID,
+		InputTokens:       &used, ConfiguredWindowTokens: a.ContextWindowTokens, UsableTokens: usable, ReserveTokens: &reserve, AttemptID: a.AttemptID,
+		ObservationID: observationID, RequestObservationID: requestObservationID(a),
+		WindowAttemptID: windowAttemptID, WindowObservedAt: windowObservedAt,
+		ModelID: modelID, ObservedAt: &observed}
+	window.Apply(&m)
+	return m
+}
+
+func requestObservationID(a seam.UsageAttribution) seam.OpaqueID {
+	if a.SelectedRouteModel != nil {
+		return a.SelectedRouteModel.ObservationID
+	}
+	return ""
+}
+
+func modelInputLimit(models []seam.ProviderModel, id string) *int64 {
+	for _, model := range models {
+		if model.ID == id {
+			return model.InputTokenLimit
+		}
+	}
+	return nil
+}

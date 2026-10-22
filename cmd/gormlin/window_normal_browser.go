@@ -1,0 +1,34 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"github.com/jeffpierce/gormlin/internal/browser/answersave"
+	"github.com/jeffpierce/gormlin/internal/message"
+	palacestore "github.com/jeffpierce/gormlin/internal/palace"
+	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/tools"
+)
+
+// startNormalBrowser keeps the browser setup at its original composition point.
+func (w *windowStartup) startNormalBrowser(d windowDeps, browser *browserWiring, authority *message.Authority, palace *palacestore.Store) {
+	browser.configureOwnership(d.ledger, w.surface.Endpoint, authority.Cancel)
+	browser.SetFocusAddress(w.sh.FocusAddress)
+	browser.answerPalace = answersave.New(d.ledger, palace, w.log)
+	browser.answerPrime = w.store.BrowserAnswerPrime
+	browser.answerValidator = func(ctx context.Context, endpoint seam.SurfaceEndpoint, ref seam.BrowserAnswerReference) error {
+		return validateBrowserAnswerReference(ctx, d.ledger, endpoint, ref)
+	}
+	browser.configRevision = func() seam.ConfigRevision { return seam.ConfigRevisionInt(int64(d.configAuthority.Current().Revision)) }
+	browser.homepage = func() (string, seam.ConfigRevision) {
+		snapshot := d.configAuthority.Current()
+		return snapshot.Config.BrowserHomepage, seam.ConfigRevisionInt(int64(snapshot.Revision))
+	}
+	browser.toolbarOrigin = tools.Origin{Kind: "local-gui-browser-controls", ID: string(w.surface.Endpoint.EndpointID)}
+	// Outbound posts are safe before normal ingress is published.
+	browser.SetRouter(w.gate.OutboundRouter())
+	if wireErr := browser.Start(w.ctx, w.registry, d.cfg.DataRoot, string(d.standing.ConversationID), d.cfg.BrowserHomepage); wireErr != nil {
+		w.log.Error("window browser wiring failed", "module", "cli", "receipt", true,
+			"stage", "browser-wiring", "error_type", fmt.Sprintf("%T", wireErr), "error", wireErr.Error())
+	}
+}

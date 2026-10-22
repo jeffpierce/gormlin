@@ -1,0 +1,222 @@
+import { useLayoutToolCalls } from './useLayoutToolCalls';
+import { AskUserDialog } from './AskUserDialog';
+import { useTranscriptLinks } from './useTranscriptLinks';
+import { transcriptRevision } from './layoutTranscriptPresentation';
+import { useEffect, useRef, useState } from 'react';
+import './Layout.css';
+import './focus-zones.css';
+import { Titlebar } from './Titlebar';
+import { TopBar } from './TopBar';
+import { LiveCluster } from './LiveCluster';
+import { useRecentProblems } from '../diagnostics/useRecentProblems';
+import { RendererRecoveryNotice } from './RendererRecoveryNotice';
+import { ChatSurface } from './ChatSurface';
+import { Stage } from './Stage';
+import { SkipLinks, focusSkipTarget } from './SkipLinks';
+import { Announcer } from './Announcer';
+import { SplitView } from '../primitives/splitview';
+import { useAnnouncer } from './useAnnouncer';
+import { useFocusZones } from './useFocusZones';
+import { useShellKeyboard } from './useShellKeyboard';
+import { useShellNavigation } from './useShellNavigation';
+import { useShellState } from './useShellState';
+import { useShellMode } from './useShellMode';
+import { useConversationControllers } from './useConversationControllers';
+import { composerChipState } from './composerChipState';
+import { imageInputSupport } from '../bridge/modelCapabilities';
+import { useComposerEffortEvent } from './useComposerEffortEvent';
+import { useEffortChipMutation } from './useEffortChipMutation';
+import { useBrowserDriving } from './useBrowserDriving';
+import { useBrowserControl } from '../browser/browserControl';
+import { useBrowserAnswerBridge } from '../browser/useBrowserAnswer';
+import { typedErrorOf } from './transcriptModel';
+import { useWorkspacePanels } from './useWorkspacePanels';
+import { useChildResultNavigation } from './useChildResultNavigation';
+import { UsageDiagnosticModal } from '../usage/UsageDiagnosticModal';
+import { useUsageDialog } from './useUsageDialog';
+import { ConversationWorkflowControls, type ConversationWorkflowControlsHandle } from './ConversationWorkflowControls';
+import { ShellLayoutControls } from './ShellLayoutControls';
+import { useConversationWorkspaceDialog } from './useConversationWorkspaceDialog';
+import { AlertNotificationBanner } from '../control-plane/AlertNotificationBanner';
+import { ConfigFileNotice } from './ConfigFileNotice';
+import { useComposerModelOptions } from './useComposerModelOptions';
+import { useShellZoom } from './useShellZoom';
+import { useTextSizing } from './textPreferences';
+import './textSizing.css';
+import { useContextStatusPanel } from './ContextStatusPanel';
+import { NativeCatalogRefresh } from './NativeCatalogRefresh';
+import { GoalsPanel } from '../goals/GoalsPanel';
+export function Layout() {
+  const shell = useShellState();
+  useTextSizing();
+  const { announce } = useAnnouncer();
+  const browser = useBrowserControl();
+  const host = useConversationControllers({ announce, browser: browser.state });
+  useShellZoom(host.client, host.ready, announce);
+  const modelPicker = useComposerModelOptions(host.client, host.providerTopology, host.providerTopology.refresh, host.selectedRouteModel, host.selectRouteModel, host.activeId, host.active?.coordinate.standing_agent_id ?? null, false);
+  const effectiveRouteChoice = host.selectedRouteModel;
+  // Usage may use newer evidence for the same exact semantic choice; this
+  // projection never writes back to the persisted composer selection.
+  const usageRouteChoice = modelPicker.usageRouteChoice ?? effectiveRouteChoice;
+  const repository = useConversationWorkspaceDialog(host);
+  const [workflowError, setWorkflowError] = useState<string | null>(null); const [pasteError, setPasteError] = useState<string | null>(null);
+  useEffect(() => { setWorkflowError(null); setPasteError(null); }, [host.activeId]);
+  const runConversationAction = (action: Promise<unknown>) => {
+    setWorkflowError(null);
+    void action.catch((error) => {
+      const typed = typedErrorOf(error);
+      const text = typed ? (typed.message.startsWith(typed.code) ? typed.message : `${typed.code}: ${typed.message}`)
+        : 'Conversation action could not be completed. Refresh the saved state.';
+      setWorkflowError(text); announce('assertive', text);
+    });
+  };
+  const usage = useUsageDialog({ shell, client: host.ready ? host.client : undefined,
+    selectedRouteModel: usageRouteChoice ?? undefined, topology: host.providerTopology, conversationId: host.active?.coordinate.conversation_id,
+    emptyConversationHydrated: host.active?.hydrated === true && host.active.messages.length === 0,
+    operationsRevision: host.operations.map((op) => `${op.requestId}:${op.operationId}:${op.state}`).join('|'),
+    activeOperations: host.counts?.running });
+  const contextPanel = useContextStatusPanel({ client: host.client, conversation: host.active,
+    onSendIntent: (text) => host.send(text, false), onOpenConversation: host.resume,
+    nativeToolRefresh: <NativeCatalogRefresh client={host.client} ready={host.activeReady} selectedRouteModel={effectiveRouteChoice} operations={host.operations} /> });
+  const driving = useBrowserDriving(browser.state.input_owner, browser, () => announce('assertive', 'Agent stopped'));
+  const responsive = useShellMode({ announce: (message) => announce('polite', message) });
+  const compact = responsive.mode === 'compact';
+  const density = shell.density;
+  const focusRef = useRef<ReturnType<typeof useFocusZones> | null>(null);
+  const focusProxy = {
+    get activeZone() { return focusRef.current?.activeZone ?? 'topbar'; },
+    focusZone: (zone: 'topbar' | 'chat' | 'stage') => focusRef.current?.focusZone(zone) ?? false,
+  };
+  const navigation = useShellNavigation({ setStageTab: shell.setStageTab, announce, compact,
+    focus: focusProxy, resume: host.resume });
+  const { compactChat, setCompactChat, chatCollapsed, openStage, openChat, openConversation, collapseChat } = navigation;
+  const [boardProbeGeneration, setBoardProbeGeneration] = useState(0);
+  const conversationPickerRef = useRef<ConversationWorkflowControlsHandle | null>(null);
+  const focus = useFocusZones({
+    announce: (message) => announce('polite', message),
+    revealZone: navigation.revealZone,
+  });
+  focusRef.current = focus;
+  const browserAnswer = useBrowserAnswerBridge({ activeId: host.activeId, conversations: host.browserConversations,
+    loadConversation: host.loadBrowserConversation, send: host.sendBrowserAsk, browser,
+    sendPreparedAnswer: host.sendPreparedBrowserAnswer, openConversation, onPrimeObserved: host.reconcileBrowserAnswerPrime });
+  const openTranscriptLink = useTranscriptLinks({ browser, openBrowser: () => openStage('browser'),
+    selectPage: () => browserAnswer.answer?.onSelectAnswer(''), reportError: setWorkflowError, announce });
+  const controlPanels = useWorkspacePanels({ host, usage, announce, displayControls: <ShellLayoutControls density={density} panePosition={shell.panePosition} onDensity={shell.setDensityOverride} onPanePosition={shell.setPanePosition} />, enabled: Boolean(host.ready) && !(compact && compactChat)
+    && ['board', 'jobs', 'teams'].includes(shell.stageTab), activeSurface: compact && compactChat ? 'chat' : shell.stageTab,
+    onOpenConversation: openConversation, onSelectSurface: openStage, onOpenChat: openChat,
+    onProbeBoard: () => { openStage('board'); setBoardProbeGeneration((generation) => generation + 1); } });
+  const childNavigation = useChildResultNavigation(host.client, host.activeId ?? '', openConversation);
+  // The Admin rail badge and this top-bar chip read the same seen cursor.
+  const hostProblems = useRecentProblems(host.client, false);
+  useShellKeyboard({ enabled: !controlPanels.onboardingActive, announce, driving, browser, focus, navigation, usage,
+    conversationPickerRef, usageModalOpen: shell.usageModalOpen });
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('autorun') === '1') {
+      openStage('admin');
+    }
+    if (params.get('autorun_stage') === 'browser') {
+      openStage('browser');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const renderToolCall = useLayoutToolCalls(host.selectedRouteModel !== null);
+  const modelChip = effectiveRouteChoice?.vendor_model_id ?? 'Choose model';
+  const selectedModel = modelPicker.options.find((option) => option.routeModel && effectiveRouteChoice
+    && option.routeModel.account_id === effectiveRouteChoice.account_id
+    && option.routeModel.route_instance_id === effectiveRouteChoice.route_instance_id
+    && option.routeModel.vendor_model_id === effectiveRouteChoice.vendor_model_id
+    && option.routeModel.execution_mode === effectiveRouteChoice.execution_mode);
+  const { effortLevel, effortOverride, effortSource, effortOptions, thinking, effort, accessObserved, accessElevated } = composerChipState(
+    host.active?.modelChoiceEffort ?? null, host.active?.modelChoiceEffortOverride ?? '',
+    host.active?.modelChoiceEffortSource ?? 'admin', effectiveRouteChoice, selectedModel?.capabilities,
+    selectedModel !== undefined && !selectedModel.key.startsWith('saved:') && !selectedModel.routeModel?.explicit_unverified,
+    { value: host.active?.modelChoiceInheritedEffort ?? '', source: host.active?.modelChoiceInheritedSource ?? 'admin' });
+  useComposerEffortEvent(host.client, modelPicker.debug, modelChip, thinking, effort);
+  const imageInput = effectiveRouteChoice
+    ? { support: imageInputSupport(selectedModel?.capabilities), model: effectiveRouteChoice.vendor_model_id } : undefined;
+  const effortMutation = useEffortChipMutation(host.setConversationEffort, host.activeId ?? '');
+  const transcriptContentRevision = transcriptRevision(host.messages);
+  const chatSurface = <ChatSurface {...{
+    compact, host, runConversationAction, repository, workflowError, pasteError, setPasteError, announce,
+    modelPicker, usage, effortMutation, controlPanels, childNavigation,
+    transcriptContentRevision, renderToolCall, openTranscriptLink, effectiveRouteChoice,
+    modelChip, effortLevel, effortOverride, effortSource, effortOptions, accessObserved, accessElevated, openStage, openConversation,
+    imageInput,
+  }} />;
+  if (controlPanels.onboardingActive) return <div className="layout layout--onboarding" data-shell-mode="onboarding" data-density="aaa"><Announcer key="announcer" /><Titlebar key="titlebar" firstRun />{controlPanels.onboarding}</div>;
+  const holdsBanner = compact ? controlPanels.rulingBanner : null;
+  const stage = (
+    <Stage
+      stageTab={shell.stageTab} onSelect={openStage} density={density}
+      chatTab={compact ? { selected: compactChat, onSelect: openChat, surface: chatSurface } : undefined}
+      banner={<>{holdsBanner}<ConfigFileNotice client={host.client} /><AlertNotificationBanner notice={compact && controlPanels.rulingBannerState.count > 0 && controlPanels.alerts.notice?.event.event_kind === 'dag:task_holding' ? null : controlPanels.alerts.notice}
+        onOpen={controlPanels.onOpenAlertEvent} onDismiss={controlPanels.alerts.dismiss} /></>}
+      onTabBarNaturalWidth={responsive.reportTabBarWidth}
+      browser={browser}
+	      toolbar={shell.stageTab === 'board' && !(compact && compactChat) ? <>{controlPanels.boardLayoutControl}<GoalsPanel client={host.client} coordinate={host.active?.coordinate ?? null} enabled={Boolean(host.ready)} /></> : undefined}
+      browserAsk={browserAnswer.onAsk} browserAnswer={browserAnswer.answer}
+      browserAskTargets={browserAnswer.askTargets}
+      browserAskTargetId={browserAnswer.askTargetId}
+      jobs={controlPanels.jobs} board={controlPanels.board} teams={controlPanels.teams}
+      boardProbeGeneration={boardProbeGeneration}
+    >
+      {controlPanels.admin}
+    </Stage>
+  ); return (
+    <div
+      className="layout"
+      data-shell-mode={responsive.mode}
+      // The narrow shell defaults to Compact; an explicit Layout choice wins.
+      data-density={density}
+      // Receipt for DOM inspection: the derived collapse threshold in px.
+      data-shell-viability-width={responsive.viabilityWidth}
+    >
+      <SkipLinks
+        onSkipChat={() => { openChat(); requestAnimationFrame(() => focus.focusZone('chat')); }}
+        onSkipStage={() => { openStage(shell.stageTab); requestAnimationFrame(() => focusSkipTarget('[data-stage-content]')); }}
+      />
+      <Announcer key="announcer" />
+      <AskUserDialog client={host.client} enabled={Boolean(host.ready)} />
+      {usage.modalProps ? <UsageDiagnosticModal {...usage.modalProps} density={density} contextTools={contextPanel} /> : null}
+      {repository.dialog}
+      <Titlebar key="titlebar" />
+      <RendererRecoveryNotice client={host.client} />
+      <TopBar
+        conversationCount={host.conversationCount}
+        liveCluster={<LiveCluster counts={host.counts} onOpenDiagnostics={() => controlPanels.onOpenAdmin('diagnostics')}
+          problems={hostProblems.error !== null || hostProblems.reply === null ? null : { errors: hostProblems.unseen, warnings: hostProblems.unseenWarnings }}
+          problemsError={hostProblems.error} />}
+        conversationPicker={<ConversationWorkflowControls ref={conversationPickerRef}
+          catalog={host.catalog}
+          activeId={host.activeId}
+          compact={compact}
+          onResume={(id) => runConversationAction(host.resume(id))}
+          onRename={(id, revision, title) => host.rename(id, revision, title).then(() => announce('polite', 'Conversation renamed.'))}
+          onNew={() => runConversationAction(host.create())}
+          onPromote={() => runConversationAction(host.promote())}
+          onRepository={repository.open}
+          dispatches={host.active?.dispatches}
+        />}
+        onSearch={() => conversationPickerRef.current?.openSearch()}
+      />
+      <div className="layout__body" ref={responsive.bodyRef}>
+        {compact ? stage : (
+          <SplitView
+            chat={chatSurface} stage={stage}
+            chatCollapsed={chatCollapsed}
+            className={chatCollapsed ? 'split-view--chat-collapsed' : undefined}
+            splitPercent={shell.chatSplit}
+            onSplitChange={shell.setChatSplit}
+            chatOnRight={shell.panePosition === 'right'}
+            stageMinWidth={responsive.stageMinWidth} chatLabel="Chat"
+            stageLabel="Stage"
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+export default Layout;

@@ -1,0 +1,4 @@
+# No end-of-line conversion anywhere in this repository. Provenance manifests
+# record SHA-256 of committed bytes; a checkout must reproduce those bytes on
+# every platform. (Q00 join follow-up D1.)
+* -text

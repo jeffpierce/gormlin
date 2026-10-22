@@ -1,0 +1,179 @@
+import { useOllamaSetup } from '../onboarding/useOllamaSetup';
+import { OllamaSetupPanel } from '../onboarding/OllamaSetupPanel';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import type { HostClient } from '../bridge/client';
+import type { ConfigView } from '../bridge/requestPolicyWire';
+import type { HostDiagnosticsReply } from '../bridge/hostDiagnosticsWire';
+import { ConfigToggle, UnavailableToggle, type GeneralToggleSpec, type ToggleKey } from './GeneralToggle';
+import { ContextCompactionFields } from './ContextCompactionFields';
+import { TextSizeFields } from './TextSizeFields';
+import { refreshDisplayDefaults } from '../shell/displayDefaults';
+import { adminErrorText } from './adminErrorText';
+import './generalPanel.css';
+
+type FieldKind = 'text' | 'select' | 'toggle';
+type Draft = { homepage: string; searchPrefix: string; sidebarWidth: string; loggingLevel: string; loggingFormat: string; loggingFilePath: string; sessionMode: string; maxTokens: string; thinkingLevel: string; temperature: string; memoryDirectory: string; memoryDatabase: string; embeddingURL: string; embeddingModel: string; embeddingKeepAlive: string; embeddingTimeout: string };
+interface Field { readonly label: string; readonly span: 1 | 2 | 3 | 6; readonly kind?: FieldKind; readonly help?: string; readonly options?: readonly string[]; readonly draftKey?: keyof Draft; readonly supported?: boolean }
+interface GeneralSection { readonly title: string; readonly description: string; readonly fields: readonly Field[]; readonly toggle?: GeneralToggleSpec }
+type Toggles = Record<ToggleKey, boolean | null>;
+type LoggingObservation = HostDiagnosticsReply['recent']['logging'];
+const NO_TOGGLES: Toggles = { showThinking: null, sidebarCollapsed: null, cronEnabled: null };
+const TOGGLE_SECTION: Record<ToggleKey, string> = { showThinking: 'Thinking', sidebarCollapsed: 'Browser', cronEnabled: 'Cron' };
+
+const SELECTS = { level: ['debug', 'info', 'warn', 'error'], format: ['text', 'json'], mode: ['auto', 'manual'] } as const;
+const sections: readonly GeneralSection[] = [
+  { title: 'Model defaults', description: 'Top-level fallback model selection and inference parameters.', fields: [
+    { label: 'Primary agent ID', span: 2, help: 'Live standing-agent identity from the attached host; durable definition edits belong under Admin › Agents.' }, { label: 'Max tokens', span: 2, draftKey: 'maxTokens', supported: true, help: 'Captured when the next request is admitted. Claude requests are lowered to the model’s listed output limit, with a log warning. Not sent on Codex (ChatGPT subscription): Codex sets its own output limit; Gormlin still uses it to size its context reserve.' }, { label: 'Temperature', span: 2, draftKey: 'temperature', supported: true, help: 'Captured when the next request is admitted. Claude applies it only on older models (Haiku 4.5, Sonnet/Opus 4.6 and earlier) when thinking is off, capped at 1; otherwise it is left off and the log says why. Not sent on Codex (ChatGPT subscription): Codex has no temperature setting. Ollama models keep their own temperature unless this is set to a value other than 1 or the agent sets one.' },
+  ] },
+  { title: 'Memory palace', description: 'Storage paths and embedding settings for the persistent memory layer.', fields: [
+    { label: 'Database directory', span: 3, draftKey: 'memoryDirectory', supported: true, help: 'Private Palace snapshot directory; applied for the next host start.' }, { label: 'Default database', span: 3, draftKey: 'memoryDatabase', supported: true, help: 'Logical database selected by the local Palace store.' },
+    { label: 'Embedding ollama URL', span: 3, draftKey: 'embeddingURL', supported: true, help: 'Used by the next embedding or semantic search, without restarting.' }, { label: 'Embedding model', span: 3, draftKey: 'embeddingModel', supported: true, help: 'Used by the next embedding or semantic search.' }, { label: 'Embedding keep-alive', span: 2, draftKey: 'embeddingKeepAlive', supported: true, help: 'Ollama keep-alive value captured by the next embedding or semantic search.' }, { label: 'Embedding timeout (s)', span: 2, draftKey: 'embeddingTimeout', supported: true, help: 'Timeout for the next embedding or semantic search, capped at 600 seconds.' },
+  ] },
+  { title: 'Browser', description: 'Embedded page and history sidebar defaults.', fields: [
+    { label: 'Homepage', span: 3, draftKey: 'homepage', supported: true, help: 'Used by the embedded Browser tab’s Home action live; a fresh session seeds its initial tab from this value.' },
+    { label: 'Search engine URL prefix', span: 3, draftKey: 'searchPrefix', supported: true, help: 'Absolute HTTP(S) URL prefix. The escaped search text is appended as-is.' }, { label: 'Sidebar width', span: 2, draftKey: 'sidebarWidth', supported: true, help: 'Default trail width in CSS pixels (180–360). A saved width takes precedence.' },
+  ], toggle: { label: 'Sidebar collapsed by default', key: 'sidebarCollapsed', help: 'Initial state for a Browser history sidebar without a saved layout. Your saved width and collapsed choice take precedence.' } },
+  { title: 'Logging', description: 'Where diagnostic output goes and how verbose it is.', fields: [
+    { label: 'Level', span: 2, kind: 'select', options: SELECTS.level, draftKey: 'loggingLevel', supported: true, help: 'Live minimum level.' }, { label: 'Format', span: 2, kind: 'select', options: SELECTS.format, draftKey: 'loggingFormat', supported: true, help: 'Live file format. The prepared sink is swapped in without restarting Gormlin.' }, { label: 'File path', span: 2, draftKey: 'loggingFilePath', supported: true, help: 'Live file target. Relative paths resolve under the active data root; blank uses logs/gormlin.log.jsonl.' },
+  ] },
+  { title: 'Thinking', description: 'Default reasoning depth for agents that do not specify their own.', fields: [{ label: 'Default thinking level', span: 2, draftKey: 'thinkingLevel', supported: true, help: 'Effort used when neither the chat nor the agent sets one, from the next request. On a model that lists effort levels, a value it does not list (including provider_default) is replaced by the model’s own default, then medium, then its first level; a model that lists no levels gets no effort setting. On Ollama routes a value is sent only when the model advertises exactly that thinking value; otherwise Ollama’s own default applies. The composer’s Thinking chip shows the level actually sent and where it came from.' }], toggle: { label: 'Show thinking by default', key: 'showThinking', help: 'On: model thinking appears expanded in the transcript. Off: each thinking block starts collapsed. Click it to read it. Nothing is hidden or removed.' } },
+  { title: 'Session', description: 'Boot behaviour for the chat session manager.', fields: [{ label: 'Default mode', span: 2, kind: 'select', options: SELECTS.mode, draftKey: 'sessionMode', supported: true, help: 'auto resumes the standing-route target; manual opens a fresh root on the next shell start.' }] },
+  { title: 'Cron', description: 'Master control for recurring heartbeat occurrences.', fields: [], toggle: { label: 'Enable cron scheduler', key: 'cronEnabled', help: 'Pausing stops new due occurrences. Already queued work continues; missed intervals coalesce into one occurrence after resume.' } },
+];
+
+const errorText = (cause: unknown): string => adminErrorText(cause, 'The settings host reply was unavailable.');
+const fieldID = (section: string, label: string): string => `general-${section}-${label}`.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+const savedDraft = (config: ConfigView): Draft => ({ homepage: config.general.browser_homepage, searchPrefix: config.general.browser_search_url_prefix, sidebarWidth: String(config.general.browser_sidebar_width || ''), loggingLevel: config.general.logging_level, loggingFormat: config.general.logging_format, loggingFilePath: config.general.logging_file_path, sessionMode: config.general.session_mode, maxTokens: String(config.general.max_tokens || ''), thinkingLevel: config.general.thinking_level, temperature: String(config.general.temperature), memoryDirectory: config.general.memory_database_directory, memoryDatabase: config.general.memory_default_database, embeddingURL: config.general.memory_embedding_ollama_url, embeddingModel: config.general.memory_embedding_model, embeddingKeepAlive: config.general.memory_embedding_keep_alive, embeddingTimeout: String(config.general.memory_embedding_timeout || '') });
+
+function UnavailableField({ field, section }: { readonly field: Field; readonly section: string }) {
+  const options = field.options ?? [];
+  return <div className="generalPanel__field" style={{ gridColumn: `span ${field.span}` }}>
+    <label className="generalPanel__label" htmlFor={fieldID(section, field.label)}>{field.label}<span className="generalPanel__dirty" aria-hidden="true" /></label>
+    {field.kind === 'select' ? <select id={fieldID(section, field.label)} className="generalPanel__control" disabled value="" aria-label={`${field.label} unavailable`} onChange={() => undefined}><option value="">Unavailable</option>{options.map((option) => <option key={option} value={option}>{option}</option>)}</select> : <input id={fieldID(section, field.label)} className="generalPanel__control" disabled value="" placeholder="Unavailable" aria-label={`${field.label} unavailable`} readOnly />}
+    {field.help && <span className="generalPanel__help">{field.help}</span>}
+  </div>;
+}
+
+function ObservedField({ field, section, value, help }: { readonly field: Field; readonly section: string; readonly value: string | null; readonly help: string }) {
+  const id = fieldID(section, field.label);
+  return <div className="generalPanel__field" style={{ gridColumn: `span ${field.span}` }}>
+    <label className="generalPanel__label" htmlFor={id}>{field.label}<span className="generalPanel__dirty" aria-hidden="true" /></label>
+    <input id={id} className="generalPanel__control" value={value ?? ''} placeholder={value === null ? 'Unavailable' : undefined} aria-label={`${field.label}${value === null ? ' unavailable' : ''}`} readOnly disabled={value === null} />
+    <span className="generalPanel__help">{help}</span>
+  </div>;
+}
+
+export interface GeneralPanelProps { readonly client: HostClient; readonly displayControls?: ReactNode }
+
+export function GeneralPanel({ client, displayControls }: GeneralPanelProps) {
+  const ollama = useOllamaSetup(client);
+  const [config, setConfig] = useState<ConfigView | null>(null);
+  const [draft, setDraft] = useState<Draft>({ homepage: '', searchPrefix: '', sidebarWidth: '', loggingLevel: '', loggingFormat: '', loggingFilePath: '', sessionMode: '', maxTokens: '', thinkingLevel: '', temperature: '', memoryDirectory: '', memoryDatabase: '', embeddingURL: '', embeddingModel: '', embeddingKeepAlive: '', embeddingTimeout: '' });
+  const [saved, setSaved] = useState<Draft>({ homepage: '', searchPrefix: '', sidebarWidth: '', loggingLevel: '', loggingFormat: '', loggingFilePath: '', sessionMode: '', maxTokens: '', thinkingLevel: '', temperature: '', memoryDirectory: '', memoryDatabase: '', embeddingURL: '', embeddingModel: '', embeddingKeepAlive: '', embeddingTimeout: '' });
+  const [loggingObservation, setLoggingObservation] = useState<LoggingObservation | null>(null);
+  const [toggles, setToggles] = useState<Toggles>(NO_TOGGLES);
+  const [savedToggles, setSavedToggles] = useState<Toggles>(NO_TOGGLES);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [primaryAgentID, setPrimaryAgentID] = useState<string | null>(null);
+  const [primaryAgentReadError, setPrimaryAgentReadError] = useState<string | null>(null);
+  const toggleDirty = (key: ToggleKey): boolean => toggles[key] !== savedToggles[key];
+  const dirty = toggleDirty('showThinking') || toggleDirty('sidebarCollapsed') || toggleDirty('cronEnabled') || draft.homepage !== saved.homepage || draft.searchPrefix !== saved.searchPrefix || draft.sidebarWidth !== saved.sidebarWidth || draft.loggingLevel !== saved.loggingLevel || draft.loggingFormat !== saved.loggingFormat || draft.loggingFilePath !== saved.loggingFilePath || draft.sessionMode !== saved.sessionMode || draft.maxTokens !== saved.maxTokens || draft.thinkingLevel !== saved.thinkingLevel || draft.temperature !== saved.temperature || draft.memoryDirectory !== saved.memoryDirectory || draft.memoryDatabase !== saved.memoryDatabase || draft.embeddingURL !== saved.embeddingURL || draft.embeddingModel !== saved.embeddingModel || draft.embeddingKeepAlive !== saved.embeddingKeepAlive || draft.embeddingTimeout !== saved.embeddingTimeout;
+  const dirtyFields = useMemo(() => [
+    ...(draft.homepage !== saved.homepage ? ['Homepage'] : []),
+    ...(draft.searchPrefix !== saved.searchPrefix ? ['Search engine URL prefix'] : []),
+    ...(draft.sidebarWidth !== saved.sidebarWidth ? ['Sidebar width'] : []),
+    ...(draft.loggingLevel !== saved.loggingLevel ? ['Level'] : []),
+    ...(draft.loggingFormat !== saved.loggingFormat ? ['Format'] : []),
+    ...(draft.loggingFilePath !== saved.loggingFilePath ? ['File path'] : []),
+    ...(draft.sessionMode !== saved.sessionMode ? ['Default mode'] : []),
+    ...(draft.maxTokens !== saved.maxTokens ? ['Max tokens'] : []),
+    ...(draft.thinkingLevel !== saved.thinkingLevel ? ['Default thinking level'] : []),
+    ...(draft.temperature !== saved.temperature ? ['Temperature'] : []),
+    ...(draft.memoryDirectory !== saved.memoryDirectory ? ['Database directory'] : []), ...(draft.memoryDatabase !== saved.memoryDatabase ? ['Default database'] : []), ...(draft.embeddingURL !== saved.embeddingURL ? ['Embedding ollama URL'] : []), ...(draft.embeddingModel !== saved.embeddingModel ? ['Embedding model'] : []), ...(draft.embeddingKeepAlive !== saved.embeddingKeepAlive ? ['Embedding keep-alive'] : []), ...(draft.embeddingTimeout !== saved.embeddingTimeout ? ['Embedding timeout (s)'] : []),
+    ...(toggles.showThinking !== savedToggles.showThinking ? ['Show thinking by default'] : []), ...(toggles.sidebarCollapsed !== savedToggles.sidebarCollapsed ? ['Sidebar collapsed by default'] : []), ...(toggles.cronEnabled !== savedToggles.cronEnabled ? ['Enable cron scheduler'] : []),
+  ], [toggles, savedToggles, draft.homepage, saved.homepage, draft.searchPrefix, saved.searchPrefix, draft.sidebarWidth, saved.sidebarWidth, draft.loggingLevel, saved.loggingLevel, draft.loggingFormat, saved.loggingFormat, draft.loggingFilePath, saved.loggingFilePath, draft.sessionMode, saved.sessionMode, draft.maxTokens, saved.maxTokens, draft.thinkingLevel, saved.thinkingLevel, draft.temperature, saved.temperature, draft.memoryDirectory, saved.memoryDirectory, draft.memoryDatabase, saved.memoryDatabase, draft.embeddingURL, saved.embeddingURL, draft.embeddingModel, saved.embeddingModel, draft.embeddingKeepAlive, saved.embeddingKeepAlive, draft.embeddingTimeout, saved.embeddingTimeout]);
+  const sectionDirty = useMemo(() => new Set([...(Object.keys(TOGGLE_SECTION) as ToggleKey[]).filter((key) => toggles[key] !== savedToggles[key]).map((key) => TOGGLE_SECTION[key]), ...(draft.homepage !== saved.homepage || draft.searchPrefix !== saved.searchPrefix || draft.sidebarWidth !== saved.sidebarWidth ? ['Browser'] : []), ...(draft.loggingLevel !== saved.loggingLevel || draft.loggingFormat !== saved.loggingFormat || draft.loggingFilePath !== saved.loggingFilePath ? ['Logging'] : []), ...(draft.sessionMode !== saved.sessionMode ? ['Session'] : []), ...(draft.maxTokens !== saved.maxTokens || draft.temperature !== saved.temperature ? ['Model defaults'] : []), ...(draft.thinkingLevel !== saved.thinkingLevel ? ['Thinking'] : []), ...(draft.memoryDirectory !== saved.memoryDirectory || draft.memoryDatabase !== saved.memoryDatabase || draft.embeddingURL !== saved.embeddingURL || draft.embeddingModel !== saved.embeddingModel || draft.embeddingKeepAlive !== saved.embeddingKeepAlive || draft.embeddingTimeout !== saved.embeddingTimeout ? ['Memory palace'] : [])]), [toggles, savedToggles, draft.homepage, saved.homepage, draft.searchPrefix, saved.searchPrefix, draft.sidebarWidth, saved.sidebarWidth, draft.loggingLevel, saved.loggingLevel, draft.loggingFormat, saved.loggingFormat, draft.loggingFilePath, saved.loggingFilePath, draft.sessionMode, saved.sessionMode, draft.maxTokens, saved.maxTokens, draft.thinkingLevel, saved.thinkingLevel, draft.temperature, saved.temperature, draft.memoryDirectory, saved.memoryDirectory, draft.memoryDatabase, saved.memoryDatabase, draft.embeddingURL, saved.embeddingURL, draft.embeddingModel, saved.embeddingModel, draft.embeddingKeepAlive, saved.embeddingKeepAlive, draft.embeddingTimeout, saved.embeddingTimeout]);
+
+  const load = async () => {
+    setBusy(true); setError(null); setStatus(null);
+    try {
+      const currentReady = client.lastReady();
+      const [configReply, readyReply, diagnosticsReply] = await Promise.allSettled([client.readConfig(), currentReady ? Promise.resolve(currentReady) : client.ready(), client.hostDiagnostics({ sections: ['session'] })]);
+      if (configReply.status === 'rejected') throw configReply.reason;
+      const next = configReply.value; setConfig(next); const nextDraft = savedDraft(next); setDraft(nextDraft); setSaved(nextDraft);
+      setLoggingObservation(diagnosticsReply.status === 'fulfilled' ? diagnosticsReply.value.recent.logging : null);
+      const nextToggles: Toggles = { showThinking: next.general.show_thinking_by_default, sidebarCollapsed: next.general.browser_sidebar_collapsed_by_default, cronEnabled: next.general.cron_enabled }; setToggles(nextToggles); setSavedToggles(nextToggles);
+      if (readyReply.status === 'fulfilled') { setPrimaryAgentID(readyReply.value.standing_agent_id); setPrimaryAgentReadError(null); }
+      else { setPrimaryAgentID(null); setPrimaryAgentReadError(errorText(readyReply.reason)); }
+    }
+    catch (cause) { setError(errorText(cause)); }
+    finally { setBusy(false); }
+  };
+  useEffect(() => { void load(); }, [client]);
+
+  const save = async (retryLogging = false) => {
+    if (!config || (!dirty && !retryLogging)) return;
+    if (draft.homepage !== 'gormlin://home' && !/^https:\/\/[^\s/$.?#].[^\s]*$/i.test(draft.homepage)) { setError('Homepage must be gormlin://home or an absolute https URL.'); return; }
+    if (draft.sidebarWidth.trim() === '' || !Number.isInteger(Number(draft.sidebarWidth)) || Number(draft.sidebarWidth) < 180 || Number(draft.sidebarWidth) > 360) { setError('Sidebar width must be a whole number from 180 to 360 pixels.'); return; }
+    if (draft.maxTokens.trim() === '' || !Number.isSafeInteger(Number(draft.maxTokens)) || Number(draft.maxTokens) < 1 || Number(draft.maxTokens) > 1000000) { setError('Max tokens must be a whole number from 1 to 1000000.'); return; }
+    if (draft.temperature.trim() === '' || !Number.isFinite(Number(draft.temperature)) || Number(draft.temperature) < 0 || Number(draft.temperature) > 2) { setError('Temperature must be a number from 0 to 2.'); return; }
+    if (!/^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(draft.embeddingURL)) { setError('Embedding Ollama URL must be an absolute http or https URL.'); return; }
+    if (draft.embeddingModel.trim() === '') { setError('Embedding model must not be empty.'); return; }
+    if (draft.embeddingTimeout.trim() === '' || !Number.isInteger(Number(draft.embeddingTimeout)) || Number(draft.embeddingTimeout) < 1) { setError('Embedding timeout must be a positive whole number of seconds.'); return; }
+    setBusy(true); setError(null);
+    try {
+      const patch = {
+        ...(draft.homepage !== saved.homepage ? { browser_homepage: draft.homepage } : {}),
+        ...(draft.searchPrefix !== saved.searchPrefix ? { browser_search_url_prefix: draft.searchPrefix } : {}),
+        ...(draft.sidebarWidth !== saved.sidebarWidth ? { browser_sidebar_width: Number(draft.sidebarWidth) } : {}),
+        ...(draft.loggingLevel !== saved.loggingLevel ? { logging_level: draft.loggingLevel } : {}),
+        ...(retryLogging || draft.loggingFormat !== saved.loggingFormat ? { logging_format: draft.loggingFormat } : {}),
+        ...(retryLogging || draft.loggingFilePath !== saved.loggingFilePath ? { logging_file_path: draft.loggingFilePath } : {}),
+        ...(draft.sessionMode !== saved.sessionMode ? { session_mode: draft.sessionMode } : {}),
+        ...(draft.maxTokens !== saved.maxTokens ? { max_tokens: Number(draft.maxTokens) } : {}),
+        ...(draft.thinkingLevel !== saved.thinkingLevel ? { thinking_level: draft.thinkingLevel } : {}),
+        ...(draft.temperature !== saved.temperature ? { temperature: Number(draft.temperature) } : {}),
+        ...(draft.memoryDirectory !== saved.memoryDirectory ? { memory_database_directory: draft.memoryDirectory } : {}),
+        ...(draft.memoryDatabase !== saved.memoryDatabase ? { memory_default_database: draft.memoryDatabase } : {}),
+        ...(draft.embeddingURL !== saved.embeddingURL ? { memory_embedding_ollama_url: draft.embeddingURL } : {}),
+        ...(draft.embeddingModel !== saved.embeddingModel ? { memory_embedding_model: draft.embeddingModel } : {}),
+        ...(draft.embeddingKeepAlive !== saved.embeddingKeepAlive ? { memory_embedding_keep_alive: draft.embeddingKeepAlive } : {}),
+        ...(draft.embeddingTimeout !== saved.embeddingTimeout ? { memory_embedding_timeout: Number(draft.embeddingTimeout) } : {}),
+        ...(toggles.showThinking !== null && toggleDirty('showThinking') ? { show_thinking_by_default: toggles.showThinking } : {}),
+        ...(toggles.sidebarCollapsed !== null && toggleDirty('sidebarCollapsed') ? { browser_sidebar_collapsed_by_default: toggles.sidebarCollapsed } : {}),
+        ...(toggles.cronEnabled !== null && toggleDirty('cronEnabled') ? { cron_enabled: toggles.cronEnabled } : {}),
+      };
+      const receipt = await client.applyConfig({ expected_revision: config.revision, patch: { general: patch } });
+      if (receipt.outcome !== 'applied') { setError(`${receipt.error_code ?? receipt.outcome}: ${receipt.message}`); return; }
+      await load(); setStatus(`General settings applied as revision ${receipt.resulting_revision ?? receipt.observed_revision}.`);
+      void refreshDisplayDefaults(client, 'admin_general_apply');
+      if (receipt.consumer_errors.length > 0) setError(receipt.consumer_errors.join('; '));
+    } catch (cause) { setError(errorText(cause)); }
+    finally { setBusy(false); }
+  };
+
+  return <section className="generalPanel" aria-labelledby="admin-general-heading">
+    <header className="generalPanel__header"><h2 id="admin-general-heading">General</h2><p>Defaults every agent inherits unless it overrides them.</p></header>
+    {error && <p className="generalPanel__capability" role="alert"><strong>Settings need attention.</strong> {error}</p>}
+    {status && !error && <p className="generalPanel__srOnly" role="status">{status}</p>}
+    {!config && !error && <p className="generalPanel__capability" role="status">{busy ? 'Reading saved configuration…' : 'No configuration readback yet.'}</p>}
+    {sections.map((section) => <section className="generalPanel__section" key={section.title} aria-labelledby={`general-section-${section.title.toLowerCase().replace(/\s+/g, '-')}`}>
+      <div className="generalPanel__sectionHead"><h3 id={`general-section-${section.title.toLowerCase().replace(/\s+/g, '-')}`}>{section.title}{sectionDirty.has(section.title) && <span className="generalPanel__sectionBadge">Unsaved</span>}</h3><span>{section.description}</span></div>
+      <div className="generalPanel__grid">{section.fields.map((field) => field.label === 'Primary agent ID' ? <ObservedField key={field.label} field={field} section={section.title} value={primaryAgentID} help={primaryAgentID ? 'Live standing-agent identity from the attached host. Edit its durable definition under Admin › Agents.' : primaryAgentReadError ? `The attached host identity could not be read: ${primaryAgentReadError}` : 'Reading the attached host identity…'} /> : field.supported && field.draftKey ? <div className={`generalPanel__field${draft[field.draftKey] !== saved[field.draftKey] ? ' generalPanel__field--dirty' : ''}`} style={{ gridColumn: `span ${field.span}` }} key={field.label}><label className="generalPanel__label" htmlFor={fieldID(section.title, field.label)}>{field.label}<span className="generalPanel__dirty" aria-label="Unsaved change" /></label>{field.kind === 'select' ? <select id={fieldID(section.title, field.label)} className="generalPanel__control" value={draft[field.draftKey]} onChange={(event) => { setDraft({ ...draft, [field.draftKey as keyof Draft]: event.target.value }); setStatus(null); }} disabled={busy}>{field.options?.map((option) => <option key={option} value={option}>{option}</option>)}</select> : <input id={fieldID(section.title, field.label)} type={field.draftKey === 'maxTokens' || field.draftKey === 'temperature' || field.draftKey === 'sidebarWidth' ? 'number' : 'text'} min={field.draftKey === 'maxTokens' ? 1 : field.draftKey === 'temperature' ? 0 : field.draftKey === 'sidebarWidth' ? 180 : undefined} max={field.draftKey === 'maxTokens' ? 1000000 : field.draftKey === 'temperature' ? 2 : field.draftKey === 'sidebarWidth' ? 360 : undefined} step={field.draftKey === 'maxTokens' ? 1 : field.draftKey === 'temperature' ? 0.1 : field.draftKey === 'sidebarWidth' ? 1 : undefined} className="generalPanel__control" value={draft[field.draftKey]} onChange={(event) => { setDraft({ ...draft, [field.draftKey as keyof Draft]: event.target.value }); setStatus(null); }} disabled={busy} />}<span className="generalPanel__help">{field.help}</span></div> : <UnavailableField key={field.label} field={field} section={section.title} />)}{section.toggle && (section.toggle.key ? <ConfigToggle toggle={section.toggle} value={toggles[section.toggle.key]} dirty={toggleDirty(section.toggle.key)} busy={busy || !config} onChange={(value) => { const key = section.toggle!.key!; setToggles((current) => ({ ...current, [key]: value })); setStatus(null); }} /> : <UnavailableToggle toggle={section.toggle} />)}</div>
+      {section.title === 'Memory palace' && <OllamaSetupPanel setup={ollama} />}
+      {section.title === 'Logging' && loggingObservation && <div className={`generalPanel__loggingState${loggingObservation.consumer_error ? ' generalPanel__loggingState--error' : ''}`} role={loggingObservation.consumer_error ? 'alert' : 'status'}>
+        {loggingObservation.consumer_error && <p><strong>Saved logging settings could not be applied.</strong> {loggingObservation.consumer_error}</p>}
+        <p>{loggingObservation.consumer_error ? 'Logging continues with' : 'Writing diagnostics as'} <strong>{loggingObservation.observed_format}</strong> at <span className="generalPanel__loggingPath">{loggingObservation.observed_path}</span>.</p>
+        {loggingObservation.consumer_error && <div className="generalPanel__loggingRecovery"><button type="button" disabled={busy || dirty} onClick={() => void save(true)}>Retry saved logging settings</button>{dirty && <span>Save or discard your edits before retrying the saved settings.</span>}</div>}
+      </div>}
+    </section>)}
+    {displayControls}
+    <TextSizeFields />
+    {config && <ContextCompactionFields client={client} config={config} onApplied={load} />}
+    <footer className="generalPanel__footer"><span className={dirty ? 'generalPanel__footerDot generalPanel__footerDot--dirty' : 'generalPanel__footerDot'} aria-hidden="true" /><span>{dirty ? `${dirtyFields.length} unsaved changes · ${dirtyFields.join(', ')}` : 'All changes saved'}</span><span className="generalPanel__footerNote">{config ? `Saved revision ${config.revision}.` : 'Configuration not loaded.'}</span><button type="button" onClick={() => { setDraft(saved); setToggles(savedToggles); setStatus('Draft discarded.'); setError(null); }} disabled={busy || !dirty}>Discard</button><button type="button" onClick={() => void save()} disabled={busy || !dirty}>Save changes</button></footer>
+  </section>;
+}
+
+export default GeneralPanel;

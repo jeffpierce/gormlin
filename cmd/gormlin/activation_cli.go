@@ -1,0 +1,113 @@
+package main
+
+// activation_cli.go -- the two startup edges of the activation route, kept out
+// of main.go and boot.go so both stay under the house line limit.
+//
+//   - forwardActivation runs in the SECOND process, the one Windows launches for
+//     the toast click. It hands the URI to the running host and exits 0 without
+//     ever creating a window.
+//   - openActivationRoute runs in the host that owns the window: it claims the
+//     data root, listens for forwarded activations, and registers the protocol
+//     that makes the click possible in the first place.
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"sync"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/alerts"
+	"github.com/jeffpierce/gormlin/internal/config"
+	"github.com/jeffpierce/gormlin/internal/singleinstance"
+)
+
+// forwardDeadline bounds the handoff. A host that cannot acknowledge inside this
+// is reported as such; the click is never silently swallowed.
+const forwardDeadline = 5 * time.Second
+
+// launchRootFor is the data root both processes must agree on for the mutex and
+// pipe names to match. It is the launch root - the flag or the path default -
+// because the registered protocol command carries that exact flag value.
+func launchRootFor(dataRoot string) string {
+	if dataRoot != "" {
+		return dataRoot
+	}
+	return config.PathDefaults().DataRoot
+}
+
+// forwardActivation hands one gormlin: URI to the running host.
+//
+// handled is true when this process's whole job is done: either the activation
+// reached the host, or it was refused for a cause this process cannot fix. It is
+// false only when no host owns this data root, in which case the caller boots
+// normally and delivers the activation to itself.
+//
+// Nothing about a window happens on this path. A second window against one
+// ledger is exactly what the single-instance rule exists to prevent.
+func forwardActivation(uri, dataRoot string, stdout, stderr io.Writer) (code int, handled bool) {
+	// Warn level: the stdout receipt below is this process's report. Info-level
+	// pipe chatter would compete with it, while a real cause still surfaces.
+	log := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	parsed, err := alerts.ParseActivation(uri)
+	if err != nil {
+		fmt.Fprintf(stderr, "gormlin (%T): %v\n", err, err)
+		return exitUsage, true
+	}
+	root := launchRootFor(dataRoot)
+	names := singleinstance.NamesFor(root)
+	err = singleinstance.Forward(root, uri, forwardDeadline, log)
+	switch {
+	case err == nil:
+		fmt.Fprintf(stdout, "gormlin: activation for event %s forwarded to the running host (root %s)\n",
+			parsed.EventID, names.Key)
+		return exitOK, true
+	case errors.Is(err, singleinstance.ErrNoPrimary), errors.Is(err, singleinstance.ErrUnsupported):
+		return exitOK, false
+	default:
+		fmt.Fprintf(stderr, "gormlin (%T): %v\n", err, err)
+		return exitFailure, true
+	}
+}
+
+// openActivationRoute attaches the pre-ledger claim to the activation consumer
+// and registers the gormlin: protocol.
+//
+// Protocol registration failure is reported without undoing profile ownership.
+func openActivationRoute(relay *activationRelay, holder *singleinstance.Holder, launchRoot string, activationURI string, log *slog.Logger) func() {
+	relay.watch(holder)
+	log.Info("boot receipt", append([]any{"stage", "single-instance"}, holder.Receipt()...)...)
+
+	executable, execErr := os.Executable()
+	if execErr != nil {
+		log.Warn("activation protocol not registered", "module", "alerts", "receipt", true,
+			"stage", "activation-protocol", "error_type", fmt.Sprintf("%T", execErr), "error", execErr.Error())
+	} else if registration, regErr := alerts.RegisterActivationProtocol(executable, launchRoot, log); regErr != nil {
+		log.Warn("activation protocol not registered", "module", "alerts", "receipt", true,
+			"stage", "activation-protocol", "key", registration.Key,
+			"error_type", fmt.Sprintf("%T", regErr), "error", regErr.Error())
+	} else {
+		log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "activation-protocol",
+			"key", registration.Key, "changed", registration.Changed)
+	}
+
+	// This process's own launching click, if it had one, is delivered last: the
+	// listener and the protocol are already in place, so nothing is racing it.
+	if activationURI != "" {
+		relay.Deliver(activationURI)
+	}
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			if closeErr := holder.Close(); closeErr != nil {
+				log.Warn("single instance release failed", "module", "singleinstance", "receipt", true,
+					"error_type", fmt.Sprintf("%T", closeErr), "error", closeErr.Error())
+				return
+			}
+			log.Info("shutdown receipt", "module", "singleinstance", "receipt", true,
+				"stage", "single-instance", "role", string(holder.Role()))
+		})
+	}
+}

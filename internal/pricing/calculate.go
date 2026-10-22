@@ -1,0 +1,228 @@
+package pricing
+
+import (
+	"sort"
+	"strings"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+type calculated struct {
+	components []seam.PricingComponent
+	missing    []string
+	subtotal   *string
+	currency   *string
+	complete   bool
+	hasValued  bool
+	band       requestBand
+}
+
+func calculate(request seam.PricingEstimateRequest, snapshot *seam.PricingSnapshot) calculated {
+	result := calculated{components: make([]seam.PricingComponent, 0), missing: make([]string, 0)}
+	if request.Kind != seam.PricingAPIEquivalent && request.Kind != seam.PricingEstimatedAPI {
+		result.missing = append(result.missing, "unsupported_estimate_kind")
+		return result
+	}
+	if snapshot == nil {
+		result.missing = append(result.missing, "no_successful_pricing_snapshot")
+		result.components = unknownComponents(request, "no_successful_pricing_snapshot")
+		return result
+	}
+	result.subtotal = stringPtr("0")
+	if request.VendorID != snapshot.VendorID || request.VendorModelID == "" {
+		result.missing = append(result.missing, "exact_model_identity_unavailable")
+		result.components = unknownComponents(request, "exact_model_identity_unavailable")
+		return result
+	}
+	if request.ModelObservationID != "" { /* exact tuple is checked against rows below */
+	}
+	input := request.Counters.InputTokens
+	output := request.Counters.OutputTokens
+	result.band = bandFor(request, snapshot)
+	for _, count := range []*int64{input, output, request.Counters.CacheReadTokens, request.Counters.CacheWriteTokens, request.CacheWrite5mTokens, request.CacheWrite1hTokens} {
+		if count != nil && *count < 0 {
+			result.missing = append(result.missing, "negative_usage_count")
+		}
+	}
+	if input == nil {
+		result.missing = append(result.missing, "input_tokens_unknown")
+	}
+	if output == nil {
+		result.missing = append(result.missing, "output_tokens_unknown")
+	}
+	if request.VendorID == "anthropic" && request.Counters.CacheWriteTokens != nil && request.CacheWrite5mTokens != nil && request.CacheWrite1hTokens != nil {
+		writes, ok := checkedTokenSum(*request.CacheWrite5mTokens, *request.CacheWrite1hTokens)
+		if !ok || writes != *request.Counters.CacheWriteTokens {
+			result.missing = append(result.missing, "cache_write_duration_counts_disagree")
+		}
+	}
+	if input != nil && *input > 0 {
+		cacheRead := request.Counters.CacheReadTokens
+		if cacheRead == nil {
+			result.missing = append(result.missing, "cache_read_tokens_unknown")
+		}
+		write5, write1 := request.CacheWrite5mTokens, request.CacheWrite1hTokens
+		if request.VendorID == "anthropic" {
+			if request.Counters.CacheWriteTokens != nil && *request.Counters.CacheWriteTokens > 0 && (write5 == nil || write1 == nil) {
+				result.missing = append(result.missing, "cache_write_duration_unknown")
+			}
+			if request.Counters.CacheWriteTokens == nil && (write5 == nil || write1 == nil) {
+				result.missing = append(result.missing, "cache_write_duration_unknown")
+			}
+		} else if request.Counters.CacheWriteTokens == nil {
+			result.missing = append(result.missing, "cache_write_tokens_unknown")
+		}
+	}
+	var regularInput *int64
+	if input != nil && *input >= 0 {
+		if *input == 0 {
+			regularInput = intPtr(0)
+			if positive(request.Counters.CacheReadTokens) || positive(request.Counters.CacheWriteTokens) || positive(request.CacheWrite5mTokens) || positive(request.CacheWrite1hTokens) {
+				result.missing = append(result.missing, "cache_counts_exceed_input")
+			}
+		} else if request.Counters.CacheReadTokens != nil {
+			writesKnown := false
+			writeCount := int64(0)
+			if request.VendorID == "anthropic" && request.CacheWrite5mTokens != nil && request.CacheWrite1hTokens != nil {
+				var ok bool
+				writeCount, ok = checkedTokenSum(*request.CacheWrite5mTokens, *request.CacheWrite1hTokens)
+				writesKnown = ok
+			}
+			if request.VendorID != "anthropic" && request.Counters.CacheWriteTokens != nil {
+				writesKnown = true
+				writeCount = *request.Counters.CacheWriteTokens
+			}
+			if writesKnown {
+				used, ok := checkedTokenSum(*request.Counters.CacheReadTokens, writeCount)
+				if ok && used <= *input {
+					regularInput = intPtr(*input - used)
+				} else {
+					result.missing = append(result.missing, "cache_counts_exceed_or_overflow_input")
+				}
+			}
+		}
+		if regularInput == nil {
+			result.missing = append(result.missing, "input_cache_breakdown_unknown")
+		}
+	}
+	if input != nil || snapshot != nil {
+		result.add(request, snapshot, "input", regularInput)
+		if request.Counters.CacheReadTokens != nil {
+			result.add(request, snapshot, "cache_read", request.Counters.CacheReadTokens)
+		}
+		if request.VendorID == "anthropic" {
+			if request.CacheWrite5mTokens != nil {
+				result.add(request, snapshot, "cache_write_5m", request.CacheWrite5mTokens)
+			}
+			if request.CacheWrite1hTokens != nil {
+				result.add(request, snapshot, "cache_write_1h", request.CacheWrite1hTokens)
+			}
+		} else if request.Counters.CacheWriteTokens != nil {
+			result.add(request, snapshot, "cache_write", request.Counters.CacheWriteTokens)
+		}
+	}
+	result.add(request, snapshot, "output", result.textOutput(request, output))
+	result.addGeneratedImages(request, snapshot)
+	if request.UsageCoverage != "complete" {
+		result.missing = append(result.missing, "usage_coverage_"+coverageToken(request.UsageCoverage))
+	}
+	result.missing = uniqueSorted(result.missing)
+	if !result.hasValued {
+		result.subtotal = nil
+		result.currency = nil
+	}
+	result.complete = len(result.missing) == 0
+	return result
+}
+
+func (c *calculated) add(request seam.PricingEstimateRequest, snapshot *seam.PricingSnapshot, category string, count *int64) {
+	component := seam.PricingComponent{Category: category, ObservedTokens: count, Coverage: "unpriced"}
+	componentBand(&component, c.band)
+	if count == nil || *count < 0 {
+		component.Reason = "usage_count_unknown"
+		c.missing = append(c.missing, category+"_usage_unknown")
+		c.components = append(c.components, component)
+		return
+	}
+	if *count == 0 {
+		component.Coverage = "complete"
+		component.Amount = stringPtr("0")
+		component.Currency = snapshot.Currency
+		c.hasValued = true
+		if c.currency == nil {
+			c.currency = stringPtr(snapshot.Currency)
+		}
+		c.components = append(c.components, component)
+		return
+	}
+	rate, reason := selectRate(request, snapshot, category, c.band)
+	if rate == nil {
+		component.Reason = reason
+		c.missing = append(c.missing, category+"_"+reason)
+		c.components = append(c.components, component)
+		return
+	}
+	component.RateSource, component.RateSourceURL = rateSourceOf(rate, snapshot)
+	component.PricePerMillion = rate.PricePerMillion
+	component.Currency = rate.Currency
+	amount, err := moneyAmount(*rate.PricePerMillion, *count)
+	if err != nil {
+		component.Reason = "published_rate_unparseable"
+		c.missing = append(c.missing, category+"_published_rate_unparseable")
+		c.components = append(c.components, component)
+		return
+	}
+	component.Amount = &amount
+	component.Coverage = "complete"
+	c.hasValued = true
+	c.components = append(c.components, component)
+	if c.currency == nil {
+		c.currency = stringPtr(rate.Currency)
+	} else if *c.currency != rate.Currency {
+		c.missing = append(c.missing, "mixed_currency")
+	}
+	if c.subtotal == nil {
+		c.subtotal = stringPtr(amount)
+	} else if *c.currency == rate.Currency {
+		sum, ok := addMoney(*c.subtotal, amount)
+		if ok {
+			c.subtotal = &sum
+		} else {
+			c.missing = append(c.missing, "amount_overflow_or_invalid")
+		}
+	}
+}
+
+func stringPtr(v string) *string { return &v }
+func coverageToken(v string) string {
+	if v == "" {
+		return "unknown"
+	}
+	return strings.NewReplacer(" ", "_", "-", "_").Replace(v)
+}
+func uniqueSorted(in []string) []string {
+	m := map[string]bool{}
+	out := make([]string, 0, len(in))
+	for _, v := range in {
+		if !m[v] {
+			m[v] = true
+			out = append(out, v)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+func unknownComponents(request seam.PricingEstimateRequest, reason string) []seam.PricingComponent {
+	out := []seam.PricingComponent{{Category: "input", ObservedTokens: request.Counters.InputTokens, Coverage: "unknown", Reason: reason}, {Category: "output", ObservedTokens: request.Counters.OutputTokens, Coverage: "unknown", Reason: reason}}
+	return out
+}
+func intPtr(v int64) *int64 { return &v }
+
+func positive(value *int64) bool { return value != nil && *value > 0 }
+
+func checkedTokenSum(a, b int64) (int64, bool) {
+	if a < 0 || b < 0 || b > int64(^uint64(0)>>1)-a {
+		return 0, false
+	}
+	return a + b, true
+}

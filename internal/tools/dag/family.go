@@ -1,0 +1,84 @@
+package dag
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+
+	"github.com/jeffpierce/gormlin/internal/config"
+	"github.com/jeffpierce/gormlin/internal/conversation"
+	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/tools"
+)
+
+type Config struct {
+	Lifetime          context.Context
+	Store             *conversation.Store
+	Control           seam.DAGControl
+	Endpoint          seam.SurfaceEndpoint
+	ReadConfig        func(context.Context) (config.Snapshot, error)
+	QualifyRouteModel func(context.Context, seam.ConfigRevision, seam.RouteModelIntent) (seam.RouteModelCoordinate, seam.UsageBindingMetadata, *seam.TypedError)
+}
+
+func Handler(cfg Config) tools.RichHandler {
+	return func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
+		if cfg.Lifetime == nil || cfg.Lifetime.Err() != nil || cfg.Store == nil || cfg.Control == nil || cfg.ReadConfig == nil {
+			return tools.ToolResult{}, errors.New("Jobs system authority unavailable")
+		}
+		p, err := decode(call.Arguments)
+		if err != nil {
+			return tools.ToolResult{}, err
+		}
+		actor, err := caller(ctx, call)
+		if err != nil {
+			return tools.ToolResult{}, err
+		}
+		if actor.PrincipalID != cfg.Endpoint.PrincipalID {
+			return tools.ToolResult{}, errors.New("Jobs system caller and host principal differ")
+		}
+		accepted, err := cfg.Store.ReadAcceptedToolCaller(ctx, actor)
+		if err != nil {
+			return tools.ToolResult{}, err
+		}
+		var reply any
+		switch p.Action {
+		case "spec_submit":
+			reply, err = submit(ctx, cfg, call, p, actor, accepted)
+		case "status":
+			reply, err = cfg.Control.QueryDAG(ctx, seam.DAGQuery{Endpoint: cfg.Endpoint, RunID: p.RunID, BeforeSequence: p.BeforeSequence, Limit: p.Limit})
+		default:
+			reply, err = cfg.Control.ControlDAG(ctx, seam.DAGTaskCommand{Endpoint: cfg.Endpoint, CommandID: commandID(actor),
+				Action: p.Action, RunID: p.RunID, TaskID: p.TaskID, ExpectedAttemptID: p.ExpectedAttemptID, ExpectedRunRevision: p.ExpectedRunRevision})
+		}
+		if err != nil {
+			return tools.ToolResult{}, err
+		}
+		raw, err := json.Marshal(reply)
+		if err != nil || len(raw) > 16<<20 {
+			return tools.ToolResult{}, errors.New("Jobs system reply cannot be represented within its 16 MiB bound")
+		}
+		return tools.TextResult(string(raw)), nil
+	}
+}
+
+func caller(ctx context.Context, call tools.ToolCall) (seam.LiveControlActor, error) {
+	e := tools.ExecutionContextFrom(ctx)
+	if call.ID == "" || e.OperationID == "" || e.AcceptedOrigin == nil || e.StandingAgentID == "" || e.ConfigRevision.IsZero() || (e.ToolCallID != "" && e.ToolCallID != call.ID) {
+		return seam.LiveControlActor{}, errors.New("accepted Jobs system caller provenance missing")
+	}
+	origin := *e.AcceptedOrigin
+	principal := origin.Endpoint.PrincipalID
+	if origin.Work != nil {
+		principal = origin.Work.Producer.PrincipalID
+	}
+	return seam.LiveControlActor{PrincipalID: principal, OperationID: e.OperationID, ToolCallID: call.ID,
+		StandingAgentID: e.StandingAgentID, ConfigRevision: e.ConfigRevision, Origin: origin}, nil
+}
+
+func commandID(actor seam.LiveControlActor) seam.OpaqueID {
+	raw, _ := json.Marshal([]string{"gormlin.jobs-system.v1", string(actor.OperationID), actor.ToolCallID})
+	sum := sha256.Sum256(raw)
+	return seam.OpaqueID(hex.EncodeToString(sum[:]))
+}

@@ -1,0 +1,45 @@
+package seam
+
+import "time"
+
+// BrowserTab is host-owned session state. It identifies a live native target
+// without exposing the native handle or allowing page content to author it.
+type BrowserTab struct {
+	ID      string `json:"id"`
+	URL     string `json:"url"`
+	Title   string `json:"title"`
+	Loading bool   `json:"loading"`
+	Pinned  bool   `json:"pinned"`
+}
+
+// BrowserHistoryEntry is an observed navigation address/title pair. The host
+// records it only after receiving native address/title evidence.
+type BrowserHistoryEntry struct {
+	ID         string    `json:"id"`
+	URL        string    `json:"url"`
+	Title      string    `json:"title"`
+	ObservedAt time.Time `json:"observed_at"`
+}
+
+// BrowserBookmark is explicit operator state. A bookmark is created only by
+// the browser bookmark command against the displayed target URL.
+type BrowserBookmark struct {
+	ID        string    `json:"id"`
+	URL       string    `json:"url"`
+	Title     string    `json:"title"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// BrowserAnswerReference binds a Browser answer tab to a retained conversation
+// operation and the native page that supplied its observed URL.
+type BrowserAnswerReference struct {
+	ID             string    `json:"id"`
+	TabID          string    `json:"tab_id"`
+	ConversationID string    `json:"conversation_id"`
+	RequestID      string    `json:"request_id"`
+	OperationID    string    `json:"operation_id"`
+	ObservedURL    string    `json:"observed_url"`
+	State          string    `json:"state"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}

@@ -1,0 +1,186 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/bridge"
+	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/tools"
+)
+
+const localBrowserHomeURL = "gormlin://home/"
+
+func (b *browserWiring) populateLibraryLocked(result *bridge.BrowserControlResult) {
+	result.Tabs = b.tabSnapshotsLocked()
+	result.ActiveTabID = b.activeTabID
+	result.HistoryStatus = b.historyStatus
+	result.History = append([]seam.BrowserHistoryEntry(nil), b.history...)
+	result.Bookmarks = append([]seam.BrowserBookmark(nil), b.bookmarks...)
+	result.Answers = append([]seam.BrowserAnswerReference(nil), b.answers...)
+}
+func (b *browserWiring) switchTab(ctx context.Context, tabID string) error {
+	b.presentationMu.Lock()
+	b.mu.Lock()
+	var target *browserTabState
+	for _, tab := range b.tabs {
+		if tab.ID == tabID {
+			target = tab
+			break
+		}
+	}
+	if target == nil {
+		b.mu.Unlock()
+		b.presentationMu.Unlock()
+		return fmt.Errorf("browser tab not found")
+	}
+	old := b.activeHandle
+	oldID := b.activeTabID
+	if old == target.Handle {
+		b.mu.Unlock()
+		b.presentationMu.Unlock()
+		return nil
+	}
+	host := b.adapter.host
+	rect, visible, occlusions := b.stageRect, b.stageVisible, cloneStageOcclusions(b.stageOcclusions)
+	b.mu.Unlock()
+	if err := host.Show(old, false); err != nil {
+		b.presentationMu.Unlock()
+		return err
+	}
+	cause := operationCause(ctx, causeOperatorTabSwitch)
+	b.logNativeVisibility(old, oldID, "switch.hide", cause, false)
+	if err := b.applyTabPresentation(target.Handle, rect, occlusions, visible); err != nil {
+		_ = host.Show(old, visible)
+		b.logNativeVisibility(old, oldID, "switch.rollback", causeRestore, visible)
+		b.presentationMu.Unlock()
+		return err
+	}
+	// Focus is secondary; publish the actual tab switch even if native focus is
+	// rejected, with the separate focus receipt carrying detail.
+	_ = b.focusNativeTab(ctx, host, target.Handle, target.ID, "human_tab_activation", visible)
+	b.logNativeVisibility(target.Handle, target.ID, "switch.show", cause, visible)
+	b.logNativeOcclusion(target.Handle, target.ID, "switch.show", len(occlusions), nil)
+	b.mu.Lock()
+	b.activeHandle, b.activeTabID = target.Handle, target.ID
+	b.url, b.title, b.loading = target.URL, target.Title, target.Loading
+	b.observation.NativeBrowserID = target.NativeBrowserID
+	b.refreshNavFlagsLocked()
+	b.mu.Unlock()
+	b.presentationMu.Unlock()
+	b.postState()
+	return nil
+}
+
+func (b *browserWiring) closeTab(ctx context.Context, tabID string) (*seam.BrowserNavigationReceipt, error) {
+	b.presentationMu.Lock()
+	b.mu.Lock()
+	var target *browserTabState
+	for _, tab := range b.tabs {
+		if tab.ID == tabID {
+			target = tab
+			break
+		}
+	}
+	if target == nil {
+		b.mu.Unlock()
+		b.presentationMu.Unlock()
+		return nil, fmt.Errorf("browser tab not found")
+	}
+	if len(b.tabs) == 1 {
+		binding, bound := browserTargetFromContext(ctx)
+		if !bound || binding.handle != target.Handle || binding.targetID != b.targetID || binding.generation != b.generation {
+			b.mu.Unlock()
+			b.presentationMu.Unlock()
+			return nil, fmt.Errorf("browser target changed before final-tab Home navigation")
+		}
+		b.mu.Unlock()
+		// The last tab is never destroyed. Navigate its existing native child to
+		// the fixed local Home document, leaving its identity and history intact.
+		// The configurable toolbar Home action remains a separate command.
+		r := b.issueNavigation(tools.WithOrigin(ctx, b.toolbarOrigin), bridge.BrowserActionNavigate, localBrowserHomeURL)
+		b.presentationMu.Unlock()
+		b.log.Info("browser final tab Home navigation", "module", string(seam.ModuleBrowser), "receipt", true,
+			"tab_id", tabID, "operation_id", r.OperationID, "outcome", r.Outcome, "error_code", r.ErrorCode)
+		return &r, nil
+	}
+	if target.Pinned {
+		b.mu.Unlock()
+		b.presentationMu.Unlock()
+		return nil, fmt.Errorf("pinned browser tab must be unpinned before close")
+	}
+	wasActive := target.Handle == b.activeHandle
+	host := b.adapter.host
+	b.mu.Unlock()
+	b.log.Info("browser tab close requested", "module", string(seam.ModuleBrowser), "receipt", true,
+		"tab_id", target.ID, "native_handle", target.Handle, "was_active", wasActive)
+	if err := host.Close(ctx, target.Handle); err != nil {
+		b.presentationMu.Unlock()
+		b.log.Warn("browser tab close failed", "module", string(seam.ModuleBrowser), "receipt", true,
+			"tab_id", target.ID, "native_handle", target.Handle, "effect", "unknown_until_before_close", "error", err)
+		return nil, err
+	}
+	// Host.Close has observed BeforeClose, but fan-out may not have reached it.
+	// The callback and this path share one idempotent state transition.
+	reconciled, presentationErr := b.reconcileClosedTabLocked(target.Handle, "close_ack")
+	b.presentationMu.Unlock()
+	if reconciled {
+		b.postState()
+		b.saveLibrary()
+	}
+	if presentationErr != nil {
+		return nil, presentationErr
+	}
+	b.log.Info("browser tab close observed", "module", string(seam.ModuleBrowser), "receipt", true,
+		"tab_id", target.ID, "native_handle", target.Handle, "was_active", wasActive, "reconciled", reconciled)
+	return nil, nil
+}
+func (b *browserWiring) toggleBookmark() error {
+	b.mu.Lock()
+	tab := b.activeTabLocked()
+	if tab == nil || tab.URL == "" || tab.URL == "about:blank" {
+		b.mu.Unlock()
+		return fmt.Errorf("no bookmarkable observed page")
+	}
+	for i, mark := range b.bookmarks {
+		if mark.URL == tab.URL {
+			b.bookmarks = append(b.bookmarks[:i], b.bookmarks[i+1:]...)
+			b.mu.Unlock()
+			b.postState()
+			b.saveLibrary()
+			return nil
+		}
+	}
+	b.bookmarks = append(b.bookmarks, seam.BrowserBookmark{ID: string(seam.NewOpaqueID()), URL: tab.URL, Title: tab.Title, CreatedAt: time.Now().UTC()})
+	b.mu.Unlock()
+	b.postState()
+	b.saveLibrary()
+	return nil
+}
+func (b *browserWiring) setTabPinned(tabID string, pinned bool) error {
+	b.mu.Lock()
+	for _, tab := range b.tabs {
+		if tab.ID == tabID {
+			tab.Pinned = pinned
+			b.mu.Unlock()
+			b.postState()
+			b.saveLibrary()
+			return nil
+		}
+	}
+	b.mu.Unlock()
+	return fmt.Errorf("browser tab not found")
+}
+func (b *browserWiring) reopenClosedTab(ctx context.Context) error {
+	b.mu.Lock()
+	if len(b.closedTabs) == 0 {
+		b.mu.Unlock()
+		return fmt.Errorf("no closed browser tab")
+	}
+	closed := b.closedTabs[0]
+	b.closedTabs = b.closedTabs[1:]
+	b.mu.Unlock()
+	_, err := b.createTab(ctx, closed.URL, closed.Pinned)
+	return err
+}

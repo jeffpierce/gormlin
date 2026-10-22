@@ -1,0 +1,28 @@
+#ifndef GORMLIN_MAC_CAPTURE_H
+#define GORMLIN_MAC_CAPTURE_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+typedef struct {
+  uint32_t window_id;
+  double frame_x, frame_y, frame_w, frame_h;
+  double server_x, server_y, server_w, server_h;
+  double view_x, view_y, view_w, view_h;
+  double backing_scale;
+  const char *error;
+} mac_snapshot_t;
+
+typedef struct {
+  uint8_t *png;
+  size_t png_len;
+  int width, height;
+  int frame_width, frame_height;
+  int crop_x, crop_y;
+  const char *error;
+} mac_image_t;
+
+mac_snapshot_t mac_snapshot(uintptr_t target, uint32_t owner_pid);
+mac_image_t mac_capture_screenshotkit_window(mac_snapshot_t snapshot, uint32_t timeout_ms);
+
+#endif

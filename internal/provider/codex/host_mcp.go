@@ -1,0 +1,107 @@
+package codex
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+const hostMCPServerName = "gormlin_host"
+
+// hostMCPServer owns a native thread's HTTP/MCP connection. Its executor binding
+// exists only during the currently accepted operation on that exact thread.
+type hostMCPServer struct {
+	server      *http.Server
+	listener    net.Listener
+	url         string
+	path        string
+	definitions []seam.ToolDefinition
+	host        *hostDispatch
+	thread      string
+	mu          sync.RWMutex
+	epoch       uint64
+	requests    map[[32]byte]*hostMCPReceipt
+	log         *slog.Logger
+	slots       chan struct{}
+	closeOnce   sync.Once
+	closed      bool
+	closeErr    error
+}
+
+func startHostMCPServer(control *seam.HostToolControl, host *hostDispatch, log *slog.Logger) (*hostMCPServer, error) {
+	if control == nil {
+		log.Info("codex: thread MCP endpoint omitted", "server", hostMCPServerName, "cause_type", "host_control_missing", "tools", 0)
+		return nil, nil
+	}
+	if len(control.Definitions) == 0 {
+		log.Info("codex: thread MCP endpoint omitted", "server", hostMCPServerName, "cause_type", "accepted_catalog_empty", "tools", 0)
+		return nil, nil
+	}
+	if _, err := hostToolSpecs(control); err != nil {
+		return nil, err
+	}
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		return nil, fmt.Errorf("codex: host MCP listener unavailable: %w", err)
+	}
+	token := make([]byte, 32)
+	if _, err := rand.Read(token); err != nil {
+		_ = listener.Close()
+		return nil, fmt.Errorf("codex: host MCP endpoint identity unavailable")
+	}
+	path := "/" + base64.RawURLEncoding.EncodeToString(token)
+	endpoint := &hostMCPServer{listener: listener, path: path, host: host, log: log,
+		definitions: append([]seam.ToolDefinition(nil), control.Definitions...), slots: make(chan struct{}, maxHostInFlight),
+		epoch: 1, requests: make(map[[32]byte]*hostMCPReceipt)}
+	endpoint.url = fmt.Sprintf("http://127.0.0.1:%d%s", listener.Addr().(*net.TCPAddr).Port, path)
+	endpoint.server = &http.Server{Handler: endpoint, ReadHeaderTimeout: 3 * time.Second, MaxHeaderBytes: 16 << 10}
+	go func() {
+		if serveErr := endpoint.server.Serve(listener); serveErr != nil && serveErr != http.ErrServerClosed {
+			log.Warn("codex: thread MCP endpoint stopped", "cause_type", "serve_failed")
+		}
+	}()
+	log.Info("codex: thread MCP endpoint started", "server", hostMCPServerName, "address", "loopback", "tools", len(endpoint.definitions))
+	return endpoint, nil
+}
+
+func (s *hostMCPServer) threadConfig() map[string]any {
+	if s == nil {
+		return nil
+	}
+	// This endpoint owns the accepted host-tool catalog for this turn. Codex
+	// must not bind the first model request while optional startup grace could
+	// omit that catalog.
+	return map[string]any{"mcp_servers": map[string]any{hostMCPServerName: map[string]any{
+		"url": s.url, "enabled": true, "required": true,
+		"startup_readiness": "connection", "startup_timeout_sec": 8,
+	}}}
+}
+
+func (s *hostMCPServer) Close() error {
+	if s == nil {
+		return nil
+	}
+	s.closeOnce.Do(func() {
+		s.mu.Lock()
+		s.host = nil
+		s.closed = true
+		log := s.log
+		s.mu.Unlock()
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		if err := s.server.Shutdown(ctx); err != nil {
+			s.closeErr = s.server.Close()
+			log.Warn("codex: thread MCP endpoint cleanup required forced close", "cause_type", "shutdown_failed")
+		}
+		log.Info("codex: thread MCP endpoint stopped", "server", hostMCPServerName)
+	})
+	return s.closeErr
+}

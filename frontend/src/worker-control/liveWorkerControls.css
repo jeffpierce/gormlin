@@ -1,0 +1,18 @@
+.liveWorkerControls { min-width: 0; margin-block: var(--space-md); padding: var(--space-sm); border: 1px solid var(--color-border-subtle); color: var(--color-text-primary); background: var(--color-surface-raised); }
+.liveWorkerControls__heading, .liveWorkerControls__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
+.liveWorkerControls__heading h4 { margin: 0; }
+.liveWorkerControls__actions { margin-block: var(--space-sm); }
+.liveWorkerControls button, .liveWorkerControls summary { min-height: 44px; }
+.liveWorkerControls button { padding: var(--space-xs) var(--space-sm); white-space: normal; }
+.liveWorkerControls label { display: block; margin-block-end: var(--space-xs); }
+.liveWorkerControls textarea { display: block; box-sizing: border-box; width: 100%; min-width: 0; min-height: 100px; padding: var(--space-sm); color: var(--color-text-primary); background: var(--color-surface-raised); resize: vertical; font: inherit; }
+.liveWorkerControls p { margin-block: var(--space-sm); overflow-wrap: anywhere; }
+.liveWorkerControls__notice { color: var(--color-text-secondary); }
+.liveWorkerControls__receipt, .liveWorkerControls__history { border-top: 1px solid var(--color-border-subtle); margin-block-start: var(--space-md); padding-block-start: var(--space-sm); }
+.liveWorkerControls summary { cursor: pointer; display: list-item; align-content: center; }
+.liveWorkerControls dl { display: grid; grid-template-columns: minmax(5rem, auto) minmax(0, 1fr); gap: var(--space-xs) var(--space-sm); }
+.liveWorkerControls dt { font-weight: 600; }
+.liveWorkerControls dd { margin: 0; overflow-wrap: anywhere; }
+.liveWorkerControls__text { white-space: pre-wrap; }
+@media (max-width: 480px) { .liveWorkerControls__actions { align-items: stretch; flex-direction: column; } .liveWorkerControls dl { grid-template-columns: 1fr; } .liveWorkerControls dd { margin-block-end: var(--space-xs); } }
+@media (forced-colors: active) { .liveWorkerControls { border-color: CanvasText; background: Canvas; color: CanvasText; } }

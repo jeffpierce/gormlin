@@ -1,0 +1,149 @@
+import { useEffect, useRef, useState } from 'react';
+import type { HostClient } from '../bridge/client';
+import type { MCPServerPatch, MCPServerView } from '../bridge/requestPolicyWire';
+import type { MCPCatalogPage, MCPServerState } from '../bridge/mcpClientWire';
+import { adminErrorText } from './adminErrorText';
+import './MCPServersSettings.css';
+
+interface Draft extends Omit<MCPServerView, 'arguments' | 'environment_from' | 'header_environment'> {
+  readonly draftKey: string; readonly argumentsText: string; readonly environmentFromText: string; readonly headersText: string; readonly urlEdited: boolean;
+}
+const toDraft = (servers: readonly MCPServerView[]): Draft[] => servers.map((server) => ({
+  ...server, draftKey: crypto.randomUUID(), argumentsText: (server.arguments ?? []).join('\n'),
+  environmentFromText: Object.entries(server.environment_from ?? {}).map(([key, value]) => `${key}=${value}`).join('\n'),
+  headersText: Object.entries(server.header_environment ?? {}).map(([key, value]) => `${key}=${value}`).join('\n'), urlEdited: false,
+}));
+const clone = (rows: readonly Draft[]) => rows.map((row) => ({ ...row }));
+function pairs(raw: string, label: string): Record<string, string> {
+  const out: Record<string, string> = Object.create(null) as Record<string, string>;
+  if (!raw) return out;
+  for (const line of raw.split(/\r?\n/)) {
+    const split = line.indexOf('='); const key = split < 0 ? '' : line.slice(0, split); const value = split < 0 ? '' : line.slice(split + 1);
+    if (!key || key.trim() !== key || !value || value.trim() !== value) throw new Error(`${label} entries must be exact name=value pairs, one per line.`);
+    if (Object.prototype.hasOwnProperty.call(out, key)) throw new Error(`${label} names ${JSON.stringify(key)} twice.`);
+    out[key] = value;
+  }
+  return out;
+}
+function configsForSave(rows: readonly Draft[]): MCPServerPatch[] {
+  if (rows.length > 64) throw new Error('At most 64 MCP servers are allowed.');
+  return rows.map((row) => {
+    const common = { name: row.name, enabled: row.enabled, transport: row.transport };
+    if (row.transport === 'stdio') return { ...common, command: row.command ?? '', arguments: row.argumentsText === '' ? [] : row.argumentsText.split(/\r?\n/),
+      ...(row.working_directory ? { working_directory: row.working_directory } : {}), environment_from: pairs(row.environmentFromText, 'Environment sources') };
+    return { ...common, url: row.url ?? '', header_environment: pairs(row.headersText, 'Header sources'),
+      ...(row.bearer_token_environment ? { bearer_token_environment: row.bearer_token_environment } : {}),
+      ...(row.url_redacted && !row.urlEdited ? { preserve_url: true } : {}) };
+  });
+}
+const blank = (): Draft => ({ draftKey: crypto.randomUUID(), name: '', enabled: false, transport: 'stdio', command: '', argumentsText: '',
+  working_directory: '', url: '', environmentFromText: '', headersText: '', bearer_token_environment: '', environment_keys: [], url_redacted: false, urlEdited: false });
+const errorText = (cause: unknown) => adminErrorText(cause, 'MCP server operation failed.');
+function statusLabel(state: MCPServerState | undefined): string {
+  if (!state) return 'No runtime observation';
+  const label = state.state === 'auth_required' ? 'Needs authentication' : state.state;
+  return `${label} · runtime ${state.runtime_enabled ? 'enabled' : 'disabled'} · generation ${state.generation} · observed ${state.observed_at}`;
+}
+
+export function MCPServersSettings({ client }: { readonly client: HostClient }) {
+  const [revision, setRevision] = useState(0); const [saved, setSaved] = useState<Draft[]>([]); const [draft, setDraft] = useState<Draft[]>([]);
+  const [runtime, setRuntime] = useState<readonly MCPServerState[]>([]); const [catalogs, setCatalogs] = useState<Record<string, MCPCatalogPage>>({});
+  const [busy, setBusy] = useState(false); const [refreshing, setRefreshing] = useState(false); const [runtimeRefreshing, setRuntimeRefreshing] = useState(false);
+  const [serverBusy, setServerBusy] = useState<Record<string, boolean>>({}); const [serverErrors, setServerErrors] = useState<Record<string, { readonly kind: 'control' | 'catalog'; readonly message: string }>>({});
+  const [error, setError] = useState<string | null>(null); const [runtimeError, setRuntimeError] = useState<string | null>(null); const [status, setStatus] = useState<string | null>(null);
+  const mounted = useRef(false); const readSequence = useRef(0); const runtimeSequence = useRef(0); const serverSequence = useRef<Record<string, number>>({}); const dirty = JSON.stringify(saved) !== JSON.stringify(draft);
+  const hasDraft = useRef(dirty); hasDraft.current = dirty;
+  const readConfig = async (preserveDraft: boolean, afterRevision?: number) => {
+    const sequence = ++readSequence.current; setRefreshing(true); setError(null);
+    try {
+      const view = await client.readConfig();
+      if (!mounted.current || sequence !== readSequence.current) return;
+      if (preserveDraft && hasDraft.current) { setStatus(`Unsaved edits kept at base revision ${revision}; saved configuration is revision ${view.revision}.`); return; }
+      const rows = toDraft(view.mcp_servers); setRevision(view.revision); setSaved(rows); setDraft(clone(rows));
+      if (afterRevision === undefined) setStatus(`Loaded saved MCP server settings at revision ${view.revision}.`);
+    } catch (cause) {
+      if (mounted.current && sequence === readSequence.current) setError(afterRevision === undefined ? errorText(cause) : `Saved at revision ${afterRevision}, but config readback failed: ${errorText(cause)}`);
+    } finally { if (mounted.current && sequence === readSequence.current) setRefreshing(false); }
+  };
+  const refreshRuntime = async () => {
+    const sequence = ++runtimeSequence.current; setRuntimeRefreshing(true); setRuntimeError(null);
+    try { const reply = await client.mcpStatus(); if (mounted.current && sequence === runtimeSequence.current) setRuntime(reply.servers); }
+    catch (cause) { if (mounted.current && sequence === runtimeSequence.current) setRuntimeError(errorText(cause)); }
+    finally { if (mounted.current && sequence === runtimeSequence.current) setRuntimeRefreshing(false); }
+  };
+  const beginServerOperation = (name: string) => {
+    const sequence = (serverSequence.current[name] ?? 0) + 1; serverSequence.current[name] = sequence;
+    setServerBusy((current) => ({ ...current, [name]: true }));
+    setServerErrors((current) => { const next = { ...current }; delete next[name]; return next; });
+    return sequence;
+  };
+  const finishServerOperation = (name: string, sequence: number) => {
+    if (!mounted.current || serverSequence.current[name] !== sequence) return;
+    setServerBusy((current) => ({ ...current, [name]: false }));
+  };
+  useEffect(() => {
+    mounted.current = true; void readConfig(false); void refreshRuntime();
+    return () => { mounted.current = false; readSequence.current++; runtimeSequence.current++; };
+  }, [client]);
+  const save = async () => {
+    setBusy(true); setError(null); setStatus(null);
+    try {
+      const receipt = await client.applyConfig({ expected_revision: revision, patch: { mcp_servers: configsForSave(draft) } });
+      if (receipt.outcome !== 'applied' || receipt.resulting_revision === null) { setError(`${receipt.error_code ?? receipt.outcome}: ${receipt.message}`); return; }
+      const savedRevision = receipt.resulting_revision;
+      const consumer = receipt.consumer_errors.length ? ` Consumer reported: ${receipt.consumer_errors.join(' · ')}` : '';
+      await readConfig(false, savedRevision); if (mounted.current) setStatus(`MCP server settings saved at revision ${savedRevision}.${consumer}`);
+      await refreshRuntime();
+    } catch (cause) { if (mounted.current) setError(errorText(cause)); }
+    finally { if (mounted.current) setBusy(false); }
+  };
+  const control = async (action: 'enable' | 'disable' | 'reconnect', name: string) => {
+    const sequence = beginServerOperation(name); setStatus(null);
+    try { const state = await client.mcpControl({ action, server_name: name }); if (mounted.current) setStatus(`${name}: ${statusLabel(state)}`); }
+    catch (cause) { if (mounted.current && serverSequence.current[name] === sequence) setServerErrors((current) => ({ ...current, [name]: { kind: 'control', message: errorText(cause) } })); }
+    finally { if (mounted.current && serverSequence.current[name] === sequence) { await refreshRuntime(); finishServerOperation(name, sequence); } }
+  };
+  const loadCatalog = async (name: string, offset = 0, refresh = false) => {
+    const sequence = beginServerOperation(name);
+    try { const page = await client.mcpCatalog({ server: name, offset, ...(refresh ? { refresh: true } : {}) }); if (mounted.current && serverSequence.current[name] === sequence) setCatalogs((current) => ({ ...current, [name]: page })); }
+    catch (cause) { if (mounted.current && serverSequence.current[name] === sequence) setServerErrors((current) => ({ ...current, [name]: { kind: 'catalog', message: errorText(cause) } })); }
+    finally { if (mounted.current && serverSequence.current[name] === sequence) { await refreshRuntime(); finishServerOperation(name, sequence); } }
+  };
+  const locked = busy || refreshing;
+  const anyServerBusy = Object.values(serverBusy).some(Boolean);
+  return <section className="mcpServers" aria-labelledby="mcp-servers-heading">
+    <header><h2 id="mcp-servers-heading">External MCP servers</h2><p>Connections use host-managed MCP sessions. Secret values come from named host environment variables.</p></header>
+    {runtimeError && <p role="alert" className="mcpServers__error">Live MCP status could not be read: {runtimeError}</p>}
+    <div className="mcpServers__list">{draft.map((row) => {
+      const observed = runtime.find((item) => item.name === row.name); const catalog = catalogs[row.name];
+      const savedRow = saved.find((item) => item.draftKey === row.draftKey);
+      const runtimeBusy = serverBusy[row.name] ?? false;
+      const rowLocked = locked || runtimeBusy;
+      const change = (patch: Partial<Draft>) => setDraft((items) => items.map((item) => item.draftKey === row.draftKey ? { ...item, ...patch } : item));
+      return <article className="mcpServers__row" key={row.draftKey}>
+        <header><h3>{row.name || 'New MCP server'}</h3><button disabled={rowLocked} type="button" onClick={() => setDraft((items) => items.filter((item) => item.draftKey !== row.draftKey))}>Remove</button></header>
+        <div className="mcpServers__fields">
+          <label>Stable name<input disabled={rowLocked} value={row.name} onChange={(event) => change({ name: event.target.value })} /></label>
+          <label>Transport<select disabled={rowLocked} value={row.transport} onChange={(event) => change({ transport: event.target.value as Draft['transport'] })}><option value="stdio">stdio</option><option value="streamable-http">streamable HTTP</option><option value="sse">legacy SSE</option></select></label>
+          <label className="mcpServers__check"><input disabled={rowLocked} type="checkbox" checked={row.enabled} onChange={(event) => change({ enabled: event.target.checked })} />Saved configuration enabled</label>
+          {row.transport === 'stdio' ? <>
+            <label>Command<input disabled={rowLocked} value={row.command ?? ''} onChange={(event) => change({ command: event.target.value })} /></label>
+            <label>Working directory<input disabled={rowLocked} value={row.working_directory ?? ''} onChange={(event) => change({ working_directory: event.target.value })} /></label>
+            <label className="mcpServers__wide">Arguments, one argv entry per line<textarea disabled={rowLocked} rows={3} value={row.argumentsText} onChange={(event) => change({ argumentsText: event.target.value })} /></label>
+            <label className="mcpServers__wide">Environment source, target variable=host variable<textarea disabled={rowLocked} rows={3} value={row.environmentFromText} onChange={(event) => change({ environmentFromText: event.target.value })} placeholder="NODE_ENV=NODE_ENV" /></label>
+            <p className="mcpServers__help">Literal environment keys preserved: {row.environment_keys.length ? row.environment_keys.join(', ') : 'none'}. Values are never returned to this editor.</p>
+          </> : <>
+            <label className="mcpServers__wide">HTTP URL<input disabled={rowLocked} value={row.url ?? ''} onChange={(event) => change({ url: event.target.value, urlEdited: true })} />{row.url_redacted && <span className="mcpServers__help">Credentials, query, and fragment are hidden. The saved URL stays unchanged until you edit this field.</span>}</label>
+            <label className="mcpServers__wide">Header source, header name=host variable<textarea disabled={rowLocked} rows={3} value={row.headersText} onChange={(event) => change({ headersText: event.target.value })} placeholder="Authorization=REMOTE_AUTH" /></label>
+            <label>Bearer token host variable<input disabled={rowLocked} value={row.bearer_token_environment ?? ''} onChange={(event) => change({ bearer_token_environment: event.target.value })} /></label>
+          </>}
+        </div>
+        <div className="mcpServers__runtime"><strong>{statusLabel(observed)}</strong><span>Saved enabled: {savedRow ? savedRow.enabled ? 'yes' : 'no' : 'not saved'} · active config revision: {observed?.config_revision ?? 'unobserved'} · catalog: {observed?.catalog_count ?? 0}{observed?.catalog_stale ? ' (stale)' : ''}</span>{observed?.cause && <span className="mcpServers__error">{observed.cause}</span>}{observed?.stderr_tail && <pre className="mcpServers__help">Server stderr (redacted, last 4 KB): {observed.stderr_tail}</pre>}{serverErrors[row.name] && <span role="alert" className="mcpServers__error">This server operation failed: {serverErrors[row.name].message}</span>}</div>
+        <div className="mcpServers__actions"><button disabled={locked || runtimeBusy || !row.name} type="button" onClick={() => void control('enable', row.name)}>Enable</button><button disabled={locked || runtimeBusy || !row.name} type="button" onClick={() => void control('disable', row.name)}>Disable</button><button disabled={locked || runtimeBusy || !row.name} type="button" onClick={() => void control('reconnect', row.name)}>Reconnect</button><button disabled={locked || runtimeBusy || !row.name} type="button" onClick={() => void loadCatalog(row.name, 0, true)}>Refresh catalog</button></div>
+        {catalog && <div className="mcpServers__catalog"><p>{catalog.returned_count} shown of {catalog.tool_count} tools · offset {catalog.offset} · {catalog.tool_count} total · {catalog.omitted_count} omitted · {catalog.catalog_bytes} bytes{catalog.truncated ? ' · truncated' : ''}</p>{(observed?.catalog_stale || serverErrors[row.name]?.kind === 'catalog') && <p className="mcpServers__help">Showing the cached last-known catalog; latest catalog status: {serverErrors[row.name]?.kind === 'catalog' ? serverErrors[row.name].message : observed?.cause ?? 'stale'}.</p>}<ul>{catalog.tools.map((tool, index) => <li key={`${String(tool.name ?? index)}-${index}`}><strong>{typeof tool.name === 'string' ? tool.name : 'Unnamed tool'}</strong>{typeof tool.description === 'string' && <> <span>{tool.description}</span></>}</li>)}</ul>{catalog.next_offset !== null && <button disabled={rowLocked} type="button" onClick={() => void loadCatalog(row.name, catalog.next_offset ?? 0)}>Next tools page (offset {catalog.next_offset})</button>}</div>}
+      </article>;
+    })}</div>
+    <div className="mcpServers__actions"><span>{dirty ? `Unsaved changes · based on revision ${revision}` : `Saved configuration revision ${revision}`}</span><button disabled={locked || anyServerBusy} type="button" onClick={() => void readConfig(true)}>Reload saved settings</button><button disabled={locked || anyServerBusy} type="button" onClick={() => setDraft((items) => [...items, blank()])}>Add server</button><button disabled={locked || anyServerBusy || !dirty} type="button" onClick={() => setDraft(clone(saved))}>Discard</button><button className="mcpServers__primary" disabled={locked || anyServerBusy || !dirty} type="button" onClick={() => void save()}>Save servers</button><button disabled={locked || runtimeRefreshing} type="button" onClick={() => void refreshRuntime()}>{runtimeRefreshing ? 'Refreshing status…' : 'Refresh status'}</button></div>
+    {error && <p role="alert" className="mcpServers__error">{error}</p>}{status && <p role="status">{status}</p>}
+  </section>;
+}

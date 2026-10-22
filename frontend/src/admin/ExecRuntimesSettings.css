@@ -1,0 +1,12 @@
+.execRuntimes { min-width: 0; }
+.execRuntimes .adminRuntime__field input { min-height: var(--target-min); }
+.execRuntimes__runtime { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 12px 0; border: 0; border-bottom: 1px solid var(--color-border-subtle); }
+.execRuntimes__runtime legend { padding: 0; color: var(--color-text-primary); font-size: var(--font-size-13-5); font-weight: var(--font-weight-semibold); }
+.execRuntimes__runtime dl { display: grid; grid-template-columns: minmax(150px, 0.35fr) minmax(0, 1fr); gap: 6px 14px; margin: 0; }
+.execRuntimes__runtime dt { color: var(--color-text-secondary); font-size: var(--font-size-12-5); }
+.execRuntimes__runtime dd { min-width: 0; margin: 0; overflow-wrap: anywhere; color: var(--color-text-primary); font-size: var(--font-size-13); }
+.execRuntimes__runtime code { font-family: var(--font-mono); }
+.execRuntimes__actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 12px; }
+.execRuntimes__actions button { min-height: var(--target-min); padding: 0 14px; border: 1px solid var(--color-border-default); border-radius: var(--radius-control); color: var(--color-action-primary-text); background: var(--color-action-primary-background); font: var(--font-weight-semibold) var(--font-size-13)/1.2 var(--font-sans); cursor: pointer; }
+.execRuntimes__actions button:disabled { cursor: not-allowed; opacity: 0.6; }
+@media (max-width: 600px) { .execRuntimes__runtime dl { grid-template-columns: 1fr; gap: 2px; } .execRuntimes__runtime dd { margin-bottom: 7px; } }

@@ -1,0 +1,38 @@
+.gormlinStatusIcon {
+  align-items: center;
+  color: currentColor;
+  display: inline-flex;
+  gap: var(--space-sm);
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.gormlinStatusIcon__glyph {
+  color: currentColor;
+  display: block;
+  flex: 0 0 auto;
+  height: 0.9375rem;
+  width: 0.9375rem;
+}
+
+.gormlinStatusIcon__word {
+  color: currentColor;
+}
+
+@media (forced-colors: active) {
+  .gormlinStatusIcon {
+    color: CanvasText !important;
+  }
+
+  .gormlinStatusIcon__glyph {
+    color: CanvasText !important;
+  }
+
+  .gormlinStatusIcon__glyph [opacity] {
+    opacity: 1;
+  }
+
+  .gormlinStatusIcon__word {
+    color: CanvasText !important;
+  }
+}

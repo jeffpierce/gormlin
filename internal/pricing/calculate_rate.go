@@ -1,0 +1,125 @@
+package pricing
+
+import (
+	"sort"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// Rate sources a receipt can name. An empty snapshot field is the HTML page.
+const (
+	rateSourcePage     = "published_page"
+	rateSourceMarkdown = "published_page_markdown"
+)
+
+// selectRate returns the one published rate for the category in the
+// request's band, or the named reason no price applies.
+func selectRate(request seam.PricingEstimateRequest, snapshot *seam.PricingSnapshot, category string, band requestBand) (*seam.PricingRate, string) {
+	if band.name == bandUnknown {
+		return nil, "context_band_unknown_input_tokens_unknown"
+	}
+	var total int64
+	if request.Counters.InputTokens != nil {
+		total = *request.Counters.InputTokens
+	}
+	var found *seam.PricingRate
+	count := 0
+	exceeded, unbounded, unresolved := false, false, false
+	for i := range snapshot.Rates {
+		rate := &snapshot.Rates[i]
+		if rate.Category != category || !rateMatchesRequest(rate, request) {
+			continue
+		}
+		if rate.ContextBand != "" && rate.ContextMinInclusive == nil && rate.ContextMaxExclusive == nil {
+			if rate.ContextBand == bandUnresolved {
+				unresolved = true
+			} else {
+				unbounded = true
+			}
+			continue
+		}
+		if rate.ContextMinInclusive != nil && total < *rate.ContextMinInclusive {
+			continue
+		}
+		if rate.ContextMaxExclusive != nil && total >= *rate.ContextMaxExclusive {
+			exceeded = true
+			continue
+		}
+		found = rate
+		count++
+	}
+	switch {
+	case count > 1:
+		return nil, "applicable_context_band_ambiguous"
+	case count == 0 && exceeded:
+		return nil, "long_context_rate_unavailable"
+	case count == 0 && unresolved:
+		return nil, "context_split_unresolved"
+	case count == 0 && unbounded:
+		return nil, "context_threshold_unpublished"
+	case count == 0:
+		return nil, "applicable_published_rate_unavailable"
+	}
+	if band.documentedOnly && band.name == bandLong && found.ContextBand == "" {
+		return nil, "long_context_band_missing_from_snapshot"
+	}
+	if !found.Available || found.PricePerMillion == nil {
+		if found.ContextBand == bandLong {
+			return nil, "long_context_rate_not_published"
+		}
+		return nil, "category_not_priced"
+	}
+	return found, ""
+}
+
+// rateSourceOf names where the applied price was read.
+func rateSourceOf(rate *seam.PricingRate, snapshot *seam.PricingSnapshot) (string, string) {
+	source, url := rate.RateSource, rate.RateSourceURL
+	if source == "" {
+		source = rateSourcePage
+	}
+	if url == "" {
+		url = snapshot.SourceURL
+	}
+	return source, url
+}
+
+// componentBand stamps the request's band onto one receipt component.
+func componentBand(component *seam.PricingComponent, band requestBand) {
+	component.ContextBand = band.name
+	if band.threshold != nil {
+		v := *band.threshold
+		component.ContextThresholdTokens = &v
+	}
+}
+
+// applyBandReceipt copies the request-level band and the applied sources
+// onto the estimate so one glance at the receipt says how it was priced.
+func applyBandReceipt(result *seam.PricingEstimate, calc calculated) {
+	result.ContextBand = calc.band.name
+	if calc.band.threshold != nil {
+		v := *calc.band.threshold
+		result.ContextThresholdTokens = &v
+	}
+	if calc.band.name == bandShort || calc.band.name == bandLong {
+		result.ContextBandBasis = bandBasis
+	}
+	sources := map[string]bool{}
+	for _, component := range calc.components {
+		if component.RateSource != "" {
+			sources[component.RateSource] = true
+		}
+	}
+	names := make([]string, 0, len(sources))
+	for name := range sources {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	switch len(names) {
+	case 0:
+	case 1:
+		result.RateSource = names[0]
+	default:
+		result.RateSource = "mixed"
+	}
+}

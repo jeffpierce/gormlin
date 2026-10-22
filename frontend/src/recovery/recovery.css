@@ -1,0 +1,53 @@
+.gormlinRecovery {
+  box-sizing: border-box;
+  flex: 0 1 auto;
+  min-height: clamp(5.5rem, 23vh, 11rem);
+  max-height: min(18rem, 40vh);
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--color-border-subtle, #d7dbe0);
+  padding: .7rem 1rem;
+  background: var(--color-surface-raised, #fff);
+}
+.gormlinRecovery[data-recovery-open='false'] {
+  flex: 0 0 auto;
+  min-height: auto;
+  max-height: none;
+  overflow: visible;
+}
+.gormlinRecovery__heading, .gormlinRecovery__summary, .gormlinRecovery__actions { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+.gormlinRecovery__eyebrow { margin: 0; color: var(--color-text-muted, #626a73); font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; }
+.gormlinRecovery h2 { margin: .1rem 0 .4rem; font-size: .96rem; }
+.gormlinRecovery__summary { justify-content: flex-start; margin: .1rem 0 .35rem; color: var(--color-text-secondary, #4e5660); font-size: .82rem; }
+.gormlinRecovery__disclosure { min-width: 0; }
+.gormlinRecovery__disclosure > summary { min-height: var(--target-min); padding: .25rem .1rem; color: var(--color-text-emphasis, #20252b); cursor: pointer; font-size: .82rem; font-weight: 600; }
+.gormlinRecovery__disclosure > summary:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); }
+.gormlinRecovery button { min-height: var(--target-min); border: var(--space-hairline) solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-overlay); color: var(--color-text-primary); padding: .25rem .55rem; font: inherit; cursor: pointer; }
+.gormlinRecovery button:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); }
+.gormlinRecovery button:disabled { cursor: wait; opacity: .55; }
+.gormlinRecovery__attempt { margin-top: .5rem; border: 1px solid var(--color-border-subtle, #d7dbe0); border-radius: .35rem; padding: .6rem; }
+.gormlinRecovery__summary strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gormlinRecovery__summary span { color: var(--color-text-muted, #626a73); font-size: .8rem; }
+.gormlinRecovery__message, .gormlinRecovery__support, .gormlinRecovery__hold, .gormlinRecovery__notice { margin: .4rem 0; font-size: .84rem; }
+.gormlinRecovery__notice { color: var(--color-warning-text, #704f00); font-weight: 600; }
+.gormlinRecovery__facts { display: flex; flex-wrap: wrap; gap: .4rem .8rem; margin: .5rem 0; font-size: .78rem; }
+.gormlinRecovery__facts div { display: flex; gap: .25rem; }
+.gormlinRecovery__facts dt { color: var(--color-text-muted, #626a73); }
+.gormlinRecovery__facts dd { margin: 0; }
+.gormlinRecovery__details { font-size: .78rem; }
+.gormlinRecovery__details p { margin: .35rem 0 0; overflow-wrap: anywhere; }
+.gormlinRecovery__input { margin: .55rem 0; padding: .45rem; background: var(--color-surface-sunken, #f5f6f7); }
+.gormlinRecovery__inputLabel { display: block; color: var(--color-text-muted, #626a73); font-size: .75rem; }
+.gormlinRecovery__input p { margin: .25rem 0 .4rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.gormlinRecovery__input button { font-size: .8rem; }
+.gormlinRecovery__actions { justify-content: flex-start; flex-wrap: wrap; }
+.gormlinRecovery__actions button:last-child { background: var(--color-action-primary-background); color: var(--color-action-primary-text); }
+.gormlinRecovery__preview { margin-top: .65rem; border-top: var(--space-hairline) solid var(--color-border-subtle); padding-top: .55rem; }
+.gormlinRecovery__previewHeading { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+.gormlinRecovery__preview h3 { margin: 0 0 .35rem; font-size: .88rem; }
+.gormlinRecovery__response { margin: .35rem 0 .55rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.gormlinRecovery__adopt { margin-top: .35rem; background: var(--color-action-primary-background); color: var(--color-action-primary-text); }
+.gormlinRecovery__error { margin: .5rem 0 0; color: var(--color-error-text); font-size: .82rem; }
+@media (forced-colors: active) { .gormlinRecovery button { border-color: ButtonText; background: ButtonFace; color: ButtonText; } }
+@media (prefers-reduced-motion: reduce) { .gormlinRecovery button { transition: none; } }

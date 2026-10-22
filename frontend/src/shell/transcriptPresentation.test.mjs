@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { compactStoppedMessages, representedInboxIDs } from './transcriptPresentation.ts';
+import { inboxInputRows } from './transcriptInboxInput.ts';
+
+const note = '\n\nThis turn was stopped before it finished. The completed work above is kept.';
+const message = (id, operationId, text) => ({ id, role: 'assistant', chronology: { operationId, source: 'baseline' }, segments: [{ kind: 'text', id: `${id}-text`, text }] });
+const outcome = (id, operationId) => ({ id, role: 'assistant', chronology: { operationId, source: 'retained' }, segments: [{ kind: 'tool-call', id: `${id}-outcome`, toolCall: { kind: 'outcome', outcome: 'cancelled' } }] });
+
+test('cancellation uses the existing assistant heading, keeping saved content unchanged', () => {
+  const saved = [message('partial', 'stop-op', `Saved work.${note}`), outcome('terminal', 'stop-op'), message('later', 'later-op', 'Later reply.')];
+  const shown = compactStoppedMessages(saved);
+  assert.deepEqual(shown.messages.map((row) => row.id), ['partial', 'later']);
+  assert.equal(shown.messages[0].segments[0].text, 'Saved work.');
+  assert.deepEqual([...shown.stoppedMessageIDs], ['partial']);
+  assert.equal(saved[0].segments[0].text, `Saved work.${note}`);
+});
+
+test('the same sentence in ordinary assistant content is retained verbatim', () => {
+  const ordinary = message('quote', 'unrelated-op', `Quoted host sentence:${note}`);
+  assert.deepEqual(compactStoppedMessages([ordinary, outcome('stopped', 'other-op')]).messages[0], ordinary);
+});
+
+test('a stop before output stays in its original chronology', () => {
+  const shown = compactStoppedMessages([outcome('early', 'early-op'), message('later', 'later-op', 'Later reply.')]);
+  assert.deepEqual(shown.messages.map((row) => row.id), ['early', 'later']);
+  assert.deepEqual([...shown.stoppedMessageIDs], ['early']);
+  assert.deepEqual(shown.messages[0].segments, []);
+});
+
+test('a later unresolved outcome is not relabeled as stopped', () => {
+  const later = outcome('later-outcome', 'same-op');
+  later.segments[0].toolCall.outcome = 'uncertain';
+  const saved = [message('partial', 'same-op', `Saved work.${note}`), outcome('cancelled', 'same-op'), later];
+  const shown = compactStoppedMessages(saved);
+  assert.deepEqual(shown.messages, saved);
+  assert.equal(shown.stoppedMessageIDs.size, 0);
+});
+
+test('single accepted human message keeps inbox identity without another text copy', () => {
+  const content = { blocks: [{ type: 'text', text: 'same message' }] };
+  const rows = inboxInputRows([{ item_id: 'first', origin: 'operator', content }], null,
+    () => [{ id: 'human', role: 'user', segments: [{ kind: 'text', id: 'text', text: 'same message' }] }]);
+  assert.equal(rows.length, 1);
+  assert.deepEqual([...representedInboxIDs(rows)], ['first']);
+  assert.equal(representedInboxIDs(rows).has('a-different-message-with-the-same-text'), false);
+});
+
+test('delivered inline inputs and grouped input sections expose their exact identity', () => {
+  const ids = representedInboxIDs([{ id: 'mixed', role: 'assistant', segments: [
+    { kind: 'inbox', id: 'inline', itemIDs: ['inline-id'] },
+    { kind: 'input-item', id: 'group', itemID: 'group-id', segments: [] },
+  ] }]);
+  assert.deepEqual([...ids], ['inline-id', 'group-id']);
+});

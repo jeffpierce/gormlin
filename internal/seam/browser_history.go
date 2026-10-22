@@ -1,0 +1,15 @@
+package seam
+
+import "time"
+
+// BrowserHistoryStatus is independent of native page loading/input ownership.
+// Revision orders history observations within one browser target/generation.
+// Empty errors and nil LastLoadedAt mean not yet observed, not a successful read.
+type BrowserHistoryStatus struct {
+	Revision     uint64     `json:"revision"`
+	Loading      bool       `json:"loading"`
+	ReadError    string     `json:"read_error"`
+	WriteError   string     `json:"write_error"`
+	LastLoadedAt *time.Time `json:"last_loaded_at"`
+	ReceiptID    string     `json:"receipt_id"`
+}

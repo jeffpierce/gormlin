@@ -1,0 +1,4 @@
+.gormlinComposer__modelPrefix { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
+.gormlinComposer__modelChoiceName { overflow-wrap: anywhere; }
+.gormlinComposer__inventoryMark { color: var(--color-warning-text); }
+@media (forced-colors: active) { .gormlinComposer__inventoryMark { color: CanvasText; } }

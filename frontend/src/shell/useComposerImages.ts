@@ -1,0 +1,175 @@
+import { useCallback, useRef, type MutableRefObject } from 'react';
+import type { HostClient, HostReady } from '../bridge/client';
+import type { ImageImportReply } from '../bridge/imageImportWire';
+import type { BrowserViewState } from '../browser/browserControl';
+import type { ConversationController } from './conversationControllerState';
+import type { ComposerImage, ImageChooserCapture } from './composerTypes';
+import type { ConversationJournal } from './useConversationJournal';
+
+const MAX_FILE = 7_500_000;
+const MAX_IMAGES = 8;
+// One provider request carries at most 18 MiB of images (base64 in a ~32 MB
+// JSON body); the host refuses a larger message by name (image_attachment_limit).
+const MAX_TOTAL = 18 * 1024 * 1024;
+const CHUNK = 256 * 1024;
+type Announce = (level: 'polite' | 'assertive', text: string) => void;
+type Update = (image: ComposerImage) => ComposerImage;
+class StaleImport extends Error {}
+
+function uuid(prefix: string): string {
+  return typeof globalThis.crypto?.randomUUID === 'function' ? globalThis.crypto.randomUUID() : `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+function base64(bytes: Uint8Array): string {
+  let text = ''; for (let index = 0; index < bytes.length; index += 1) text += String.fromCharCode(bytes[index]);
+  return btoa(text);
+}
+function captureStillValid(item: ConversationController | undefined, capture: ImageChooserCapture): boolean {
+  return item !== undefined && item.id === capture.controllerId && item.coordinate.conversation_id === capture.conversation_id
+    && item.attachment?.attachment_id === capture.attachment_id && item.attachment.attachment_revision === capture.attachment_revision;
+}
+function replyError(reply: ImageImportReply): { readonly message: string; readonly code?: string } {
+  return { message: reply.error ?? reply.error_code ?? 'Image import failed.', ...(reply.error_code === undefined ? {} : { code: reply.error_code }) };
+}
+function errorMessage(error: unknown): string {
+  if (typeof error === 'object' && error !== null && typeof (error as { message?: unknown }).message === 'string') return (error as { message: string }).message;
+  return error instanceof Error && error.message !== '' ? error.message : 'Image import failed.';
+}
+
+export function useComposerImages(
+  client: HostClient,
+  journal: ConversationJournal,
+  activeID: MutableRefObject<string | null>,
+  ready: HostReady | null,
+  browser: BrowserViewState,
+  announce?: Announce,
+) {
+  const pageToken = useRef(uuid('page'));
+  const queue = useRef(Promise.resolve());
+  const { current, mutate } = journal;
+  const captureChooser = useCallback((): ImageChooserCapture | null => {
+    const id = activeID.current; const item = id === null ? undefined : current.current[id];
+    const attachment = item?.attachment;
+    if (ready?.image_import_available !== true || id === null || item === undefined || attachment == null) return null;
+    return { controllerId: id, page_token: pageToken.current, conversation_id: item.coordinate.conversation_id,
+      standing_agent_id: item.coordinate.standing_agent_id, head_id: item.coordinate.head_id, generation: item.coordinate.generation,
+      surface_target_id: browser.target_id ?? '', surface_generation: browser.generation ?? 0,
+      attachment_id: attachment.attachment_id, attachment_revision: attachment.attachment_revision, draft_id: uuid('draft') };
+  }, [activeID, browser.generation, browser.target_id, current, ready]);
+  const owned = useCallback((image: ComposerImage): boolean => {
+    const item = current.current[image.capture.controllerId];
+    return captureStillValid(item, image.capture) && item.images.some((entry) => entry.id === image.id && entry.requestId === image.requestId);
+  }, [current]);
+  const update = useCallback((image: ComposerImage, fn: Update): boolean => {
+    if (!owned(image)) return false;
+    mutate(image.capture.controllerId, (item) => !captureStillValid(item, image.capture) ? item : {
+      ...item, images: item.images.map((entry) => entry.id === image.id && entry.requestId === image.requestId ? fn(entry) : entry),
+    });
+    return true;
+  }, [mutate, owned]);
+  const run = useCallback(async (image: ComposerImage): Promise<void> => {
+    if (!owned(image)) return;
+    const coordinate = { page_token: image.capture.page_token, conversation_id: image.capture.conversation_id,
+      attachment_id: image.capture.attachment_id, attachment_revision: image.capture.attachment_revision,
+      draft_id: image.capture.draft_id };
+    let uploadId: string | undefined;
+    let terminal = false;
+    let stale = false;
+    try {
+      if (!owned(image)) throw new StaleImport();
+      const begin = await client.imageImport({ action: 'begin', ...coordinate, request_id: image.requestId, filename: image.filename, size: image.size });
+      if (!owned(image)) { uploadId = begin.upload_id || undefined; throw new StaleImport(); }
+      if (begin.state !== 'receiving' || begin.upload_id === '') throw replyError(begin);
+      uploadId = begin.upload_id;
+      update(image, (current) => ({ ...current, uploadId, offset: begin.offset, state: begin.state }));
+      let offset = begin.offset;
+      while (offset < image.size) {
+        if (!owned(image)) throw new StaleImport();
+        const bytes = new Uint8Array(await image.file.slice(offset, Math.min(offset + CHUNK, image.size)).arrayBuffer());
+        if (!owned(image)) throw new StaleImport();
+        const reply = await client.imageImport({ action: 'chunk', ...coordinate, upload_id: begin.upload_id, offset, data: base64(bytes) });
+        if (!owned(image)) throw new StaleImport();
+        if (reply.error !== undefined || reply.error_code !== undefined || reply.state !== 'receiving' || reply.offset !== offset + bytes.byteLength) throw replyError(reply);
+        offset = reply.offset; update(image, (current) => ({ ...current, offset }));
+      }
+      if (!owned(image)) throw new StaleImport();
+      const committed = await client.imageImport({ action: 'commit', ...coordinate, upload_id: begin.upload_id });
+      if (!owned(image)) throw new StaleImport();
+      if (committed.state === 'failed' || committed.state === 'aborted') throw replyError(committed);
+      update(image, (current) => ({ ...current, state: committed.state, offset: committed.offset }));
+      let status = committed;
+      const deadline = Date.now() + 120_000;
+      while (status.state === 'processing' && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        if (!owned(image)) throw new StaleImport();
+        status = await client.imageImport({ action: 'status', ...coordinate, upload_id: begin.upload_id });
+        if (!owned(image)) throw new StaleImport();
+        update(image, (current) => ({ ...current, state: status.state, offset: status.offset }));
+      }
+      if (status.state !== 'ready' || status.image === undefined) throw replyError(status);
+      terminal = true;
+      update(image, (current) => ({ ...current, state: 'ready', canonical: status.image,
+        width: status.width, height: status.height, offset: status.offset, error: undefined, errorCode: undefined }));
+      announce?.('polite', `Image ${image.filename} is ready to send.`);
+    } catch (error: unknown) {
+      stale = error instanceof StaleImport || !owned(image);
+      if (!stale) {
+        const message = errorMessage(error);
+        terminal = false;
+        update(image, (current) => ({ ...current, state: 'failed', error: message }));
+        announce?.('assertive', `Image ${image.filename} failed: ${message}`);
+      }
+    } finally {
+      if (uploadId !== undefined && !terminal) {
+        await client.imageImport({ action: 'abort', ...coordinate, upload_id: uploadId }).catch(() => undefined);
+      }
+    }
+  }, [announce, client, owned, update]);
+  const enqueue = useCallback((image: ComposerImage) => {
+    queue.current = queue.current.then(() => run(image)).catch(() => undefined);
+  }, [run]);
+  const addFiles = useCallback((files: readonly File[], capture: ImageChooserCapture | null) => {
+    if (capture === null) return;
+    const item = current.current[capture.controllerId];
+    if (!captureStillValid(item, capture)) return;
+    const existing = item.images;
+    let total = existing.reduce((sum, image) => sum + image.size, 0);
+    const added: ComposerImage[] = [];
+    const selected = Array.from(files);
+    const slots = Math.max(0, MAX_IMAGES - existing.length);
+    selected.slice(0, slots).forEach((file) => {
+      const id = uuid('image'); const fileCapture = { ...capture, draft_id: uuid('draft') };
+      const valid = file.size <= MAX_FILE && total + file.size <= MAX_TOTAL;
+      const error = file.size > MAX_FILE ? 'Image exceeds the 7,500,000 byte limit.'
+        : total + file.size > MAX_TOTAL ? 'This draft exceeds the 18 MiB image limit for one message.' : undefined;
+      const image: ComposerImage = { id, file, filename: file.name || 'Unnamed image', size: file.size,
+        mediaType: file.type, capture: fileCapture, requestId: uuid('request'), offset: 0,
+        state: valid ? 'receiving' : 'failed', ...(error === undefined ? {} : { error }) };
+      added.push(image); if (valid) { total += file.size; enqueue(image); }
+    });
+    const excess = selected.length - Math.min(selected.length, slots);
+    if (excess > 0) announce?.('assertive', `${excess} additional image${excess === 1 ? '' : 's'} were not attached; this draft allows eight images.`);
+    if (added.length > 0) mutate(capture.controllerId, (latest) => captureStillValid(latest, capture)
+      ? { ...latest, images: [...latest.images, ...added] } : latest);
+  }, [current, enqueue, mutate]);
+  const remove = useCallback((image: ComposerImage) => {
+    mutate(image.capture.controllerId, (item) => ({ ...item, images: item.images.filter((entry) => entry.id !== image.id) }));
+    if (image.uploadId !== undefined && (image.state === 'receiving' || image.state === 'processing')) {
+      const c = image.capture; void client.imageImport({ action: 'abort', page_token: c.page_token, conversation_id: c.conversation_id,
+        attachment_id: c.attachment_id, attachment_revision: c.attachment_revision, draft_id: c.draft_id, upload_id: image.uploadId }).catch(() => undefined);
+    }
+  }, [client, mutate]);
+  const retry = useCallback((image: ComposerImage) => {
+    const item = current.current[image.capture.controllerId];
+    if (item === undefined || !item.images.some((entry) => entry.id === image.id && entry.requestId === image.requestId) || item.attachment == null) { announce?.('assertive', 'Image retry is unavailable because its conversation attachment is closed.'); return; }
+    const total = item.images.reduce((sum, entry) => sum + entry.size, 0);
+    if (item.images.length > MAX_IMAGES || total > MAX_TOTAL || image.size > MAX_FILE) {
+      announce?.('assertive', 'Image retry is unavailable because the draft image limits were exceeded.'); return;
+    }
+    const capture: ImageChooserCapture = { ...image.capture, conversation_id: item.coordinate.conversation_id,
+      standing_agent_id: item.coordinate.standing_agent_id, head_id: item.coordinate.head_id, generation: item.coordinate.generation,
+      attachment_id: item.attachment.attachment_id, attachment_revision: item.attachment.attachment_revision, draft_id: uuid('draft') };
+    const next = { ...image, capture, requestId: uuid('request'), uploadId: undefined, offset: 0, state: 'receiving' as const, canonical: undefined, error: undefined, errorCode: undefined };
+    mutate(image.capture.controllerId, (latest) => ({ ...latest, images: latest.images.map((entry) => entry.id === image.id ? next : entry) })); enqueue(next);
+  }, [announce, current, enqueue, mutate]);
+  return { captureChooser, addFiles, remove, retry };
+}

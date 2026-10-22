@@ -1,0 +1,58 @@
+package seam
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+)
+
+// AgentPersonalDatabaseName is the canonical whole-name default for an agent
+// without an explicitly configured database. It does not derive role names or
+// read/create a catalog entry. The catalog writer owns first-use creation.
+func AgentPersonalDatabaseName(agent OpaqueID) string {
+	if agent == "" {
+		return ""
+	}
+	digest := sha256.Sum256([]byte(agent))
+	return "agent_" + hex.EncodeToString(digest[:])[:56]
+}
+
+// PalacePersonalDatabaseService implements the standing-agent first-use default
+// through Palace's catalog writer. The accepted host supplies the agent identity
+// and writer context; this is not a model-selectable database routing action.
+type PalacePersonalDatabaseService interface {
+	EnsurePersonalDatabase(context.Context, OpaqueID) (PalacePersonalDatabase, error)
+}
+
+type PalacePersonalDatabase struct {
+	// Database is the exact intended whole catalog name, including on an ensure
+	// failure. Consumers must never substitute a different default on failure.
+	Database string
+	Created  bool
+}
+
+// PalaceTurnContextService reads automatic context for an accepted conversation.
+// It does not dispatch a model, execute a tool, or mutate canonical chat input.
+type PalaceTurnContextService interface {
+	PreparePalaceTurnContext(context.Context, PalaceTurnContextRequest) (PalaceTurnContext, error)
+}
+
+type PalaceTurnContextRequest struct {
+	ConversationID  OpaqueID
+	StandingAgentID OpaqueID
+	ConfigRevision  ConfigRevision
+	Database        string
+	WorkspaceRoot   string
+	Bootstrap       bool
+	Prompt          string
+}
+
+type PalaceTurnContext struct {
+	// Text is bounded, labeled untrusted source data with observed provenance.
+	Text             string
+	BootstrapRead    bool
+	WhiffCount       int
+	OmittedCount     int
+	MissingRoleCount int
+	RoutingStatus    string
+}

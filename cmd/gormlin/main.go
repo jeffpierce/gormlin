@@ -1,0 +1,208 @@
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+
+	"github.com/jeffpierce/gormlin/internal/assets"
+	"github.com/jeffpierce/gormlin/internal/diag"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// CLI and window identity use the same linker-supplied packaged version.
+var version = assets.BuildVersion
+
+// Exit codes: 0 success, 1 boot or shutdown failure with the typed cause on
+// stderr, 2 command-line misuse (usage error or unknown debug module).
+const (
+	exitOK      = 0
+	exitFailure = 1
+	exitUsage   = 2
+)
+
+type cliFlags struct {
+	codexExecutable            string
+	dataRoot                   string
+	adoptProfileFrom           string
+	dataRootFromProfile        bool
+	debug                      string
+	debugSet                   bool
+	debugList                  bool
+	showVersion                bool
+	dumpTranscript             bool
+	noWindow                   bool
+	autorunStage               string
+	exitAfterSeconds           int
+	dumpGoroutinesAfterSeconds int
+	// The Palace tool face's operational-mode flags (toolface.go). They seed
+	// the face selection `palace.tool_face` will own; every receipt records
+	// launch-flag as its source rather than claiming a stored value.
+	toolFace         string
+	toolFaceFamilies string
+	toolFaceLabel    string
+	toolFaceHook     bool
+	// Ledger maintenance modes (ledger_maintenance.go): list or restore the
+	// verified backups beside the ledger, then exit. The last one lets one
+	// start upgrade the schema without a safety copy (WARN receipt).
+	restoreLedger              string
+	listLedgerBackups          bool
+	upgradeLedgerWithoutBackup bool
+	// debugModules is the validated ParseDebugFlag result for the boot path.
+	debugModules []string
+	// activationURI is a gormlin: notification activation this process must
+	// resolve itself, because no running host owned the data root when it was
+	// handed one. It is set by run(), never by a flag.
+	activationURI string
+}
+
+func main() {
+	// D4 subprocess gate: MUST be the first statement of main. CEF
+	// renderer/gpu/utility children are this same gormlin.exe re-executed,
+	// and RunCEFGateOrExit ends them with their own exit code before flags,
+	// config, ledger, or shell touch anything. gateErr is non-fatal
+	// (missing engine degrades; boot logs the receipt after diag-sinks).
+	gate, gateErr := RunCEFGateOrExit()
+	os.Exit(runOnPlatform(os.Args[1:], os.Stdout, os.Stderr, gate, gateErr))
+}
+
+// run parses the operational-mode flags and dispatches. The CLI contract is
+// cmd/gormlin/doc.go: --debug accepts only registered names from
+// seam.Registry, --debug=all is an explicit opt-in, --debug-list discovers
+// the names, an unknown name is rejected, and a bare --debug prints usage
+// instead of enabling everything.
+func run(args []string, stdout, stderr io.Writer, gate Gate, gateErr error) int {
+	// A bare trailing --debug never reaches the flag parser with an empty
+	// value (stdlib reports a missing argument), so route that one form to
+	// the diag leaf's typed usage error here.
+	if len(args) > 0 {
+		if last := args[len(args)-1]; last == "--debug" || last == "-debug" {
+			_, err := diag.ParseDebugFlag("", registryNames())
+			fmt.Fprintf(stderr, "gormlin (%T): %v\n", err, err)
+			return exitUsage
+		}
+	}
+
+	fs := flag.NewFlagSet("gormlin", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	var flags cliFlags
+	registerProviderFlags(fs, &flags)
+	registerToolFaceFlags(fs, &flags)
+	registerProfileFlags(fs, &flags)
+	registerLedgerFlags(fs, &flags)
+	fs.StringVar(&flags.debug, "debug", "", "comma-separated list of registered debug modules, or all")
+	fs.BoolVar(&flags.debugList, "debug-list", false, "print the registered debug module names and exit")
+	fs.BoolVar(&flags.showVersion, "version", false, "print the version and exit")
+	fs.BoolVar(&flags.dumpTranscript, "dump-transcript", false, "print the standing main transcript as JSON and exit")
+	fs.BoolVar(&flags.noWindow, "no-window", false, "boot headless: run the wave-1 stages without opening the shell window")
+	fs.StringVar(&flags.autorunStage, "autorun-stage", "",
+		"diagnostics only: open the named Stage tab on boot (valid: browser)")
+	fs.IntVar(&flags.exitAfterSeconds, "exit-after-seconds", -1,
+		"diagnostics only: shut down N seconds after boot (0 = immediately; unset = run until interrupted)")
+	fs.IntVar(&flags.dumpGoroutinesAfterSeconds, "dump-goroutines-after-seconds", 0,
+		"diagnostics only: write every goroutine's stack to <data-root>/logs/goroutines-<unix>.txt N seconds after boot (0 = never)")
+	fs.Usage = func() { printUsage(fs) }
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return exitOK
+		}
+		// The parser already printed its error and the usage text.
+		return exitUsage
+	}
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "debug" {
+			flags.debugSet = true
+		}
+	})
+
+	if flags.showVersion {
+		fmt.Fprintf(stdout, "gormlin version %s\n", version)
+		return exitOK
+	}
+	if flags.debugList {
+		fmt.Fprintln(stdout, diag.RenderDebugList(registryNames()))
+		return exitOK
+	}
+	if err := validateProviderFlags(flags); err != nil {
+		fmt.Fprintf(stderr, "gormlin: %v\n", err)
+		return exitUsage
+	}
+	// Same discipline as --debug: an unregistered family name is rejected with
+	// the valid set, and a malformed face address never reaches a listener.
+	if err := validateToolFaceFlags(flags); err != nil {
+		fmt.Fprintf(stderr, "gormlin: %v\n", err)
+		return exitUsage
+	}
+	// Ledger maintenance flags are checked before any profile is touched: a
+	// listing or restore must never run a profile adoption as a side effect.
+	if err := validateLedgerFlags(flags); err != nil {
+		fmt.Fprintf(stderr, "gormlin: %v\n", err)
+		return exitUsage
+	}
+	if flags.autorunStage != "" && flags.autorunStage != "browser" {
+		fmt.Fprintf(stderr, "gormlin: unknown --autorun-stage %q (valid: browser)\n", flags.autorunStage)
+		return exitUsage
+	}
+	if flags.debugSet {
+		mods, err := diag.ParseDebugFlag(flags.debug, registryNames())
+		if err != nil {
+			// *diag.UsageError for a malformed value, *diag.UnknownModuleError
+			// (listing every valid name) for an unregistered one.
+			fmt.Fprintf(stderr, "gormlin (%T): %v\n", err, err)
+			return exitUsage
+		}
+		flags.debugModules = mods
+	}
+	if flags.dataRoot == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			fmt.Fprintf(stderr, "gormlin: resolve user home: %v\n", err)
+			alertEarlyFailure("user-home", err, flags, stderr)
+			return exitFailure
+		}
+		root, err := readPreferredProfileRoot(home)
+		if err != nil {
+			fmt.Fprintf(stderr, "gormlin: %v\n", err)
+			alertEarlyFailure("profile-selector", err, flags, stderr)
+			return exitFailure
+		}
+		if root != "" {
+			flags.dataRoot = root
+			flags.dataRootFromProfile = true
+		}
+	}
+
+	// A gormlin: URI in argv is an OS notification activation (activation.go).
+	// It is handled before boot so the forwarding process never materializes a
+	// window, a ledger, or a second host for one data root.
+	if uri, present := activationArgument(fs.Args()); present {
+		if code, handled := forwardActivation(uri, flags.dataRoot, stdout, stderr); handled {
+			return code
+		}
+		flags.activationURI = uri
+	}
+
+	return boot(flags, stdout, stderr, gate, gateErr)
+}
+
+// registryNames renders seam.Registry() — the module-name contract doc.go
+// points the CLI at — as the plain strings the diag parser consumes.
+func registryNames() []string {
+	registry := seam.Registry()
+	names := make([]string, len(registry))
+	for i, name := range registry {
+		names[i] = string(name)
+	}
+	return names
+}
+
+func printUsage(fs *flag.FlagSet) {
+	out := fs.Output()
+	fmt.Fprintln(out, "usage: gormlin [flags]")
+	fmt.Fprintln(out, "  boots the host: diagnostics, configuration, ledger, standing conversation,")
+	fmt.Fprintln(out, "  then the shell window (unless --no-window or --dump-transcript).")
+	fmt.Fprintln(out, "  exit codes: 0 ok, 1 boot failure (typed cause on stderr), 2 usage.")
+	fs.PrintDefaults()
+}

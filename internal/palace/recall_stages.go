@@ -1,0 +1,255 @@
+package palace
+
+// Provenance: ported from gormlin-app internal/palace/recall_v2.go
+// (recallSingleWithClaims) and internal/palace/engine_recall_v2_wire.go
+// (recallV2) at commit db473fe6225d9a91db429be4e9971df576db17d7 (2026-09-21).
+// Named split of recall.go at a function boundary for the 300-line bound: this
+// file holds stages 1 through 8 for one View, recall.go holds the service and
+// the two entry points, and recall_options.go holds stage 0 and the pool
+// predicate. All four carry the same divergence list; recall.go states it.
+//
+// Adaptation at the type seam: e.authorityClaims()/e.authorityAndGraphClaims()
+// become GraphAndAuthorityClaims over View.EachEdge (recall_graph_stage_claims.go),
+// so stage 2's exclusion and stage 7's authority stage read one claims snapshot
+// and cannot see two different graphs; e.AllMemories() becomes View.EachMemory.
+//
+// divergences beyond recall.go's list:
+//   - RunDegradedRetrieval and RunEmptyCohortRetrieval are not called. A
+//     degraded call is exactly this pipeline with the dense arm absent, and
+//     calling those helpers would rebuild the same BM25F and exact-anchor arms
+//     a second time over the same pool. The marker is built from
+//     recall_degraded.go's own exported constants, so the wire vocabulary a
+//     consumer sees is byte-identical to the one those helpers produce.
+
+import (
+	"context"
+	"log/slog"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// recallLocal is one database's stage state for one call. Everything in it is
+// copied out of the View, so nothing is held past that View's Generation.
+type recallLocal struct {
+	database        string
+	view            View
+	pool            map[int64]Memory
+	lexical         []BM25FCandidate
+	anchor          []AnchorCandidate
+	dense           DenseCandidateReport
+	fused           []FusedCandidate
+	gate            RelevanceGateResult
+	accepted        []FusedCandidate
+	authorityOut    RecallAuthorityOutput
+	expanded        []RecallGraphExpandedItem
+	graphBundle     *GraphPackedBundle
+	authorityClaims []ClassedSemanticEdge
+	graphClaims     []ClassedSemanticEdge
+	intent          AuthorityIntent
+	searchMethod    string
+	degradation     *DegradationMarker
+	scanned         int
+	excluded        int
+}
+
+// runLocalArms runs stages 1 through 4 for one View: acquire the claims
+// snapshot, build the candidate pool under the derived exclusion, rebuild the
+// corpus artifacts over exactly that pool, and run the three independent arms.
+// It stops short of fusion so a multi-database call can fuse globally over
+// every database's arm output rather than electing local winners.
+func (s *RecallService) runLocalArms(ctx context.Context, op string, view View, normalized recallNormalized,
+	vector []float32, cohort VectorCohort) (recallLocal, error) {
+	local := recallLocal{database: view.Database(), view: view, intent: s.intent,
+		searchMethod: recallSearchMethod(normalized.Query, vector)}
+	gen := view.Generation()
+	log := s.stageLog(op, local.database, gen)
+
+	authorityClaims, graphClaims, skipped, err := GraphAndAuthorityClaims(ctx, local.database, view)
+	if err != nil {
+		return local, err
+	}
+	local.authorityClaims, local.graphClaims = authorityClaims, graphClaims
+	if skipped > 0 {
+		log.Warn("recall_claims", "skipped", skipped, "cause", "edge_lift_refused")
+	}
+
+	excluded, err := s.excludedIDs(ctx, local.database, local.intent, authorityClaims, log)
+	if err != nil {
+		return local, err
+	}
+
+	pool, ordered, scanned, excludedCount, err := recallPool(ctx, view, normalized.Filter, excluded)
+	if err != nil {
+		return local, err
+	}
+	local.pool, local.scanned, local.excluded = pool, scanned, excludedCount
+	log.Debug("recall_pool", "scanned", scanned, "pool", len(pool), "excluded_authority", excludedCount)
+
+	stats := NewFieldStats()
+	stats.Rebuild(ordered)
+	anchors := NewAnchorIndex()
+	anchors.Rebuild(ordered)
+	log.Debug("recall_artifacts", "pool", len(ordered), "terms", stats.TotalDocuments(), "anchors", len(ordered), "reused", false)
+
+	armLimit := recallArmLimit(normalized.Limit)
+	local.lexical = BM25FCandidates(stats, pool, normalized.Query, armLimit)
+	log.Debug("recall_arm", "arm", RetrievalArmBM25F, "candidates", len(local.lexical), "truncated", len(local.lexical) == armLimit)
+	local.anchor = recallAnchorCandidates(anchors, normalized.Query, pool, armLimit)
+	log.Debug("recall_arm", "arm", RetrievalArmExactAnchor, "candidates", len(local.anchor), "truncated", len(local.anchor) == armLimit)
+
+	local.degradation = s.denseArm(ctx, &local, cohort, vector, armLimit, log)
+	return local, nil
+}
+
+// denseArm runs stage 4's dense arm and decides the page's degradation marker.
+// With no query vector the arm cannot run at all; with a vector but an empty
+// compatible cohort it runs and honestly finds nothing, which is an incomplete
+// index rather than proof that no relevant memory exists.
+func (s *RecallService) denseArm(ctx context.Context, local *recallLocal, cohort VectorCohort,
+	vector []float32, armLimit int, log *slog.Logger) *DegradationMarker {
+	if len(vector) == 0 {
+		marker := DegradationMarker{Mode: RetrievalModeDegradedNoEmbedding,
+			Arms: []string{RetrievalArmBM25F, RetrievalArmExactAnchor}}
+		log.Debug("recall_degraded", "mode", marker.Mode, "arms", marker.Arms)
+		return &marker
+	}
+	cohortHits := 0
+	if stats, err := local.view.VectorCohorts(ctx); err == nil {
+		for _, stat := range stats {
+			if stat.Cohort == cohort {
+				cohortHits = stat.Memories
+				break
+			}
+		}
+	}
+	report, err := DenseCandidates(ctx, local.view, cohort, local.pool, vector, armLimit)
+	if err != nil {
+		log.Warn("recall_arm", "arm", "dense", "outcome", "failed", "cause", "vector_scan_failed")
+	}
+	local.dense = report
+	log.Debug("recall_arm", "arm", "dense", "candidates", len(report.Candidates),
+		"truncated", len(report.Candidates) == armLimit, "cohort_hits", cohortHits)
+	if cohortHits == 0 {
+		marker := DegradationMarker{Mode: RetrievalModeDegradedEmptyCohort,
+			Arms: []string{RetrievalArmBM25F, RetrievalArmExactAnchor}}
+		log.Debug("recall_degraded", "mode", marker.Mode, "arms", marker.Arms)
+		return &marker
+	}
+	return nil
+}
+
+// excludedIDs consults the derived authority exclusion, and only under the
+// current intent. The historical intent skips the projection entirely, which is
+// what makes superseded documents searchable again. An absent implementation is
+// logged rather than reported as an exclusion that found nothing.
+func (s *RecallService) excludedIDs(ctx context.Context, database string, intent AuthorityIntent,
+	claims []ClassedSemanticEdge, log *slog.Logger) (map[int64]struct{}, error) {
+	if intent != AuthorityIntentCurrent {
+		return nil, nil
+	}
+	if s.exclusion == nil {
+		log.Warn("recall_pool", "excluded_authority", 0, "cause", "authority_exclusion_unwired")
+		return nil, nil
+	}
+	return s.exclusion.ExcludedMemoryIDs(ctx, database, claims)
+}
+
+// runLocal is the single-database composition: stages 1 through 8 in order.
+func (s *RecallService) runLocal(ctx context.Context, op string, view View, normalized recallNormalized,
+	vector []float32, profile seam.PalaceEmbeddingProfile) (recallLocal, error) {
+	cohort := recallCohort(profile)
+	local, err := s.runLocalArms(ctx, op, view, normalized, vector, cohort)
+	if err != nil {
+		return local, err
+	}
+	log := s.stageLog(op, local.database, view.Generation())
+
+	local.fused = FuseRRF(FusionArms{Lexical: local.lexical, Anchor: local.anchor, Dense: local.dense})
+	log.Debug("recall_fuse", "k", RRFK, "fused", len(local.fused), "top_rank", recallTopRank(local.fused))
+
+	local.gate = GateFusedCandidates(local.fused)
+	s.gateLog(log, local.gate)
+	local.accepted = local.gate.Candidates
+	if len(local.accepted) > normalized.Limit {
+		local.accepted = local.accepted[:normalized.Limit]
+	}
+
+	if err := s.applyAuthority(ctx, &local, log); err != nil {
+		return local, err
+	}
+	s.applyExpansion(ctx, &local, normalized, cohort, vector, log)
+	return local, nil
+}
+
+// applyAuthority is stage 7. A nil stage is the contract's own
+// no-authored-claims behaviour: the gated set, byte-identical.
+func (s *RecallService) applyAuthority(ctx context.Context, local *recallLocal, log *slog.Logger) error {
+	if s.authority == nil {
+		log.Warn("recall_authority", "collapsed", 0, "heads", 0, "amendments", 0, "conflicts", 0,
+			"receipts", 0, "cause", "authority_stage_unwired")
+		local.authorityOut = RecallAuthorityOutput{Results: local.accepted}
+		return nil
+	}
+	out, err := s.authority.ApplyRecallAuthority(ctx, RecallAuthorityInput{Database: local.database,
+		Intent: local.intent, Claims: local.authorityClaims, Results: local.accepted, Pool: local.pool})
+	if err != nil {
+		return err
+	}
+	if out.Results == nil {
+		out.Results = local.accepted
+	}
+	local.authorityOut = out
+	local.accepted = out.Results
+	log.Debug("recall_authority", "collapsed", out.Collapsed, "heads", out.Heads, "amendments", out.Amendments,
+		"conflicts", out.Conflicts, "receipts", out.Receipts, "warning", out.Warning)
+	return nil
+}
+
+// applyExpansion is stage 8, kill-gated off by default and strictly additive:
+// any walk, receipt or packing failure leaves the flat-plus-authority prefix
+// unchanged, which is exactly what ApplyGraphStage returning no items means.
+func (s *RecallService) applyExpansion(ctx context.Context, local *recallLocal, normalized recallNormalized,
+	cohort VectorCohort, vector []float32, log *slog.Logger) {
+	if !normalized.Opts.GraphExpand {
+		return
+	}
+	expanded, bundle := ApplyGraphStage(ctx, local.view, local.database, local.pool, local.accepted,
+		local.intent, local.authorityClaims, local.graphClaims, normalized.Opts, cohort, vector, s.log)
+	local.expanded, local.graphBundle = expanded, bundle
+	packed, tokens := 0, 0
+	if bundle != nil {
+		packed, tokens = len(bundle.Items), bundle.UsedTokens
+	}
+	log.Debug("recall_graph", "seeds", len(local.accepted), "admitted", len(expanded), "packed", packed, "tokens", tokens)
+}
+
+func recallTopRank(fused []FusedCandidate) int {
+	if len(fused) == 0 {
+		return 0
+	}
+	return fused[0].Rank
+}
+
+// gateLog emits the page-level gate line plus one decision-level line per
+// candidate. IDs are operation-scoped fields on these lines, never labels.
+func (s *RecallService) gateLog(log *slog.Logger, gate RelevanceGateResult) {
+	accepted := 0
+	for _, decision := range gate.Decisions {
+		if decision.Accepted {
+			accepted++
+		}
+	}
+	log.Debug("recall_gate", "accepted", accepted, "rejected", len(gate.Decisions)-accepted, "reason", gate.ReasonCode)
+	for _, decision := range gate.Decisions {
+		log.Debug("recall_gate", "id", decision.ID, "reason_code", decision.ReasonCode)
+	}
+}
+
+// stageLog binds the fields every recall line carries: the sub-module, the
+// operation ID, the database, and the Generation sequence with a digest prefix.
+// Query text, subjects, content, keywords, vectors and credential material
+// never reach it.
+func (s *RecallService) stageLog(op, database string, gen Generation) *slog.Logger {
+	return s.log.With("module", string(seam.ModulePalaceRecall), "op", op, "db", database,
+		"gen_seq", gen.Sequence, "gen_digest", projectionDigestPrefix(gen.Digest))
+}

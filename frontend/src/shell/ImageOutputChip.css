@@ -1,0 +1,10 @@
+.gormlinComposer__imageOutputChip {
+  border: 1px dashed var(--color-border-default);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: var(--font-size-12);
+  cursor: pointer;
+}
+span.gormlinComposer__imageOutputChip { cursor: default; }
+.gormlinComposer__imageOutputChip:hover { color: var(--color-text-emphasis); }

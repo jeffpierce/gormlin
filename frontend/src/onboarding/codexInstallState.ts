@@ -1,0 +1,63 @@
+import { codexInstallActive, type CodexInstallClient, type CodexInstallObservation } from '../bridge/codexInstallWire';
+import type { UIEventInput, UISurface } from '../bridge/uiEventWire';
+import { setupCause } from './setupDiagnostics';
+
+export interface CodexInstallView { readonly panelOpen: boolean; readonly observation?: CodexInstallObservation; readonly busy: boolean; readonly error: string }
+/** Renderer observation lifetime; the host owns the installer beyond this panel. */
+export class CodexInstallOwner {
+  private panelOpen = false;
+  private observation?: CodexInstallObservation;
+  private busy = false;
+  private error = '';
+  private alive = false;
+  private epoch = 0;
+  private delay = 500;
+  private timer?: ReturnType<typeof setTimeout>;
+  private listener?: (state: CodexInstallView) => void;
+  private settled?: string;
+  constructor(private readonly client: CodexInstallClient, private readonly report: (event: UIEventInput) => void, private readonly rediscover: () => void, private readonly surface: UISurface = 'admin') {}
+  snapshot(): CodexInstallView { return { panelOpen: this.panelOpen, observation: this.observation, busy: this.busy, error: this.error }; }
+  start(listener: (state: CodexInstallView) => void): void { this.alive = true; this.epoch += 1; this.listener = listener; this.publish(); void this.read(); }
+  stop(): void { this.alive = false; this.epoch += 1; this.listener = undefined; this.clear(); }
+  open(): void { this.panelOpen = true; this.publish(); void this.read(); }
+  close(): void { this.panelOpen = false; this.publish(); }
+  private publish(): void { if (this.alive) this.listener?.(this.snapshot()); }
+  private clear(): void { if (this.timer !== undefined) clearTimeout(this.timer); this.timer = undefined; }
+  private schedule(): void { if (!this.alive || this.timer !== undefined) return; this.timer = setTimeout(() => { this.timer = undefined; void this.read(); }, this.delay); }
+  private failed(error: unknown): void {
+    const cause = setupCause(error); this.error = `Codex install state could not be confirmed (${cause}). Reading again automatically.`;
+    this.report({ level: 'warn', event: 'codex.install_observation_failed', surface: this.surface, cause, operation_id: this.observation?.command_id });
+    this.delay = Math.min(10_000, this.delay * 2); this.publish(); this.schedule();
+  }
+  private received(row: CodexInstallObservation): void {
+    this.observation = row; this.error = ''; this.delay = 500;
+    this.report({ level: row.state === 'failed' ? 'warn' : 'info', event: 'codex.install_observed', surface: this.surface,
+      operation_id: row.command_id, cause: row.cause_type, fields: { state: row.state, exit_code: row.exit_code ?? null, codex_found: row.codex_found ?? null } });
+    if (codexInstallActive(row.state)) this.schedule();
+    else if (row.command_id && row.command_id !== this.settled) { this.settled = row.command_id; this.rediscover(); }
+    this.publish();
+  }
+  async read(): Promise<void> {
+    if (!this.alive || this.busy) return;
+    this.clear(); const epoch = this.epoch; this.busy = true; this.publish();
+    try { const row = await this.client.readCodexInstall(); if (this.alive && epoch === this.epoch) this.received(row); }
+    catch (cause) { if (this.alive && epoch === this.epoch) this.failed(cause); }
+    finally { this.busy = false; this.publish(); if (this.alive && epoch !== this.epoch) void this.read(); }
+  }
+  async install(): Promise<void> {
+    if (!this.alive || this.busy || this.observation && codexInstallActive(this.observation.state)) return;
+    this.clear(); const epoch = this.epoch; this.busy = true; this.publish();
+    try { const row = await this.client.installCodex(); if (this.alive && epoch === this.epoch) this.received(row); }
+    catch (cause) { if (this.alive && epoch === this.epoch) this.failed(cause); }
+    finally { this.busy = false; this.publish(); if (this.alive && epoch !== this.epoch) void this.read(); }
+    // A lost install reply is reconciled by Read; an install is never auto-retried.
+  }
+  async cancel(): Promise<void> {
+    const id = this.observation?.command_id;
+    if (!this.alive || this.busy || !id || !codexInstallActive(this.observation!.state)) return;
+    this.clear(); const epoch = this.epoch; this.busy = true; this.publish();
+    try { const row = await this.client.cancelCodexInstall(id); if (this.alive && epoch === this.epoch) this.received(row); }
+    catch (cause) { if (this.alive && epoch === this.epoch) this.failed(cause); }
+    finally { this.busy = false; this.publish(); if (this.alive && epoch !== this.epoch) void this.read(); }
+  }
+}

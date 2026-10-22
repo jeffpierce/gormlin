@@ -1,0 +1,30 @@
+.palaceFaces { display: flex; flex-direction: column; gap: var(--space-md); min-width: 0; padding: var(--space-lg); border: 1px solid var(--color-border-default); border-radius: var(--radius-card); color: var(--color-text-primary); background: var(--color-surface-raised); }
+.palaceFaces :is(h2, h3, p) { margin: 0; }
+.palaceFaces > header p, .palaceFaces__muted, .palaceFaces__notice { color: var(--color-text-secondary); font-size: var(--font-size-12-5); }
+.palaceFaces__notice { padding: var(--space-sm) var(--space-md); border-inline-start: 3px solid var(--color-border-selected); background: var(--color-surface-base); }
+.palaceFaces__list { display: grid; gap: var(--space-md); min-width: 0; }
+.palaceFaces__face { display: flex; flex-direction: column; gap: var(--space-md); min-width: 0; padding: var(--space-md); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); background: var(--color-surface-base); }
+.palaceFaces__face > header, .palaceFaces__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); min-width: 0; }
+.palaceFaces__face > header h3 { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.palaceFaces__fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: var(--space-md); min-width: 0; }
+.palaceFaces :is(label, legend) { color: var(--color-text-secondary); font-size: var(--font-size-12-5); font-weight: var(--font-weight-semibold); }
+.palaceFaces__fields label, .palaceFaces__access > label, .palaceFaces__override label { display: flex; flex-direction: column; gap: var(--space-xs); min-width: 0; }
+.palaceFaces__wide { grid-column: 1 / -1; }
+.palaceFaces__check { flex-direction: row !important; align-items: center; min-height: var(--target-min); }
+.palaceFaces :is(input:not([type=checkbox]), select, textarea, button) { box-sizing: border-box; min-height: var(--target-min); max-width: 100%; min-width: 0; padding: 0 var(--space-sm); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); color: var(--color-text-primary); background: var(--color-surface-sunken); font: inherit; font-size: var(--font-size-13); }
+.palaceFaces textarea { width: 100%; padding: var(--space-sm); resize: vertical; font-family: var(--font-mono); }
+.palaceFaces input[type=checkbox] { width: 1.2rem; height: 1.2rem; accent-color: var(--color-action-primary-background); }
+.palaceFaces button { cursor: pointer; font-weight: var(--font-weight-semibold); }
+.palaceFaces button:disabled { color: var(--color-text-secondary); cursor: not-allowed; }
+.palaceFaces .palaceFaces__primary { color: var(--color-action-primary-text); background: var(--color-action-primary-background); }
+.palaceFaces__access { display: flex; flex-direction: column; gap: var(--space-sm); min-width: 0; margin: 0; padding: var(--space-sm); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); }
+.palaceFaces__access legend { padding: 0 var(--space-xs); }
+.palaceFaces__overrides { display: grid; gap: var(--space-sm); min-width: 0; }
+.palaceFaces__override { display: grid; grid-template-columns: minmax(0, 1fr) minmax(7rem, .35fr) auto; align-items: end; gap: var(--space-sm); min-width: 0; }
+.palaceFaces__runtime { display: grid; gap: var(--space-xs); min-width: 0; color: var(--color-text-secondary); font-size: var(--font-size-12-5); overflow-wrap: anywhere; }
+.palaceFaces__runtime strong { color: var(--color-text-primary); }
+.palaceFaces__actions > span { flex: 1 1 auto; min-width: 0; margin-inline-end: auto; color: var(--color-text-secondary); font-size: var(--font-size-12-5); }
+.palaceFaces__error { color: var(--color-error-text); overflow-wrap: anywhere; }
+.palaceFaces :is(button, input, select, textarea):focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); }
+@media (max-width: 600px) { .palaceFaces__override { grid-template-columns: minmax(0, 1fr); } .palaceFaces__actions > span { flex-basis: 100%; } }
+@media (forced-colors: active) { .palaceFaces, .palaceFaces__face, .palaceFaces__access, .palaceFaces :is(input, select, textarea, button) { border-color: CanvasText; } .palaceFaces :is(input, select, textarea) { color: FieldText; background: Field; } .palaceFaces button { color: ButtonText; background: ButtonFace; } .palaceFaces :is(button, input, select, textarea):focus-visible { outline-color: Highlight; } }

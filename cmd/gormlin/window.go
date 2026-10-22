@@ -1,0 +1,204 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"path/filepath"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/assets"
+	"github.com/jeffpierce/gormlin/internal/bridge"
+	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
+	"github.com/jeffpierce/gormlin/internal/config"
+	"github.com/jeffpierce/gormlin/internal/hostprocess"
+	"github.com/jeffpierce/gormlin/internal/providerhost"
+	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/shell"
+	"github.com/jeffpierce/gormlin/internal/tools/actionlog"
+	computertools "github.com/jeffpierce/gormlin/internal/tools/computeruse"
+)
+
+const windowCloseTimeout = 5 * time.Second
+
+// The native shell renders before provider startup. One automatic owner retries
+// unfinished stages while the same page handler retains valid early requests.
+func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason string, err error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	log := d.log
+	if log == nil {
+		log = slog.Default()
+	}
+	d.log = log
+	folder, hash, err := assets.Materialize(ctx, d.cfg.DataRoot, log)
+	if err != nil {
+		return "", preSurfaceFailure("window-assets", err)
+	}
+	log.Info("window receipt", "module", "cli", "receipt", true, "stage", "assets-materialize",
+		"folder", folder, "hash", hash, "build_version", assets.BuildVersion)
+
+	commandJobs, err := buildCommandJobs(ctx, d.ledger, d.cfg.DataRoot, log)
+	if err != nil {
+		return "", preSurfaceFailure("window-jobs", err)
+	}
+	defer timedTeardown(log, "command-jobs", func() { closeCommandJobs(commandJobs, log) })
+	registry, artifactsDir, workspaceRoot, err := buildToolRegistry(ctx, d.cfg, string(d.standing.ConversationID), commandJobs, d.configAuthority, log)
+	if err != nil {
+		return "", preSurfaceFailure("window-tools", err)
+	}
+	registry.RegisterRich(actionlog.Definition(), actionlog.Handler(d.ledger))
+	computer, err := newComputerUse(d.ledger, d.cfg.DataRoot, log)
+	if err != nil {
+		return "", preSurfaceFailure("window-computer-use", err)
+	}
+	defer timedTeardown(log, "computer-use", func() { err = errors.Join(err, computer.Close()) })
+	d.workspaceRoot, d.workspaceSource = workspaceRoot.Path, workspaceRoot.Source
+	store := d.store
+	if store == nil {
+		return "", preSurfaceFailure("window-conversation", errors.New("boot transcript authority is not initialized"))
+	}
+	store.EnablePolicyParks()
+	store.SetStandingAgentAuthority(d.configAuthority)
+	store.SetConfigRevisionCheck(config.CheckRevisionTx)
+	store.SetWorkBindingValidator(d.configAuthority.ValidateWorkBinding)
+	store.SetWorkDispatchValidator(d.configAuthority.ValidateWorkDispatch)
+	store.SetWorkRouteModelValidators(d.configAuthority.ValidateWorkRouteModel, d.configAuthority.ValidateWorkRouteModelDispatch)
+	store.SetHostProcessObserver(hostprocess.Observe)
+	store.SetCommandJobActivityReader(commandJobs)
+	commandJobs.Sources = store
+	surface, err := openConversationSurface(ctx, store, d.cfg.SessionMode)
+	if err != nil {
+		return "", preSurfaceFailure("window-conversation", err)
+	}
+	store.SetCurrentEndpoint(surface.Endpoint)
+	d.store = store
+	registerIntrospectThinking(registry, store)
+	surfaceEndpoint := surface.Endpoint
+	defer timedTeardown(log, "conversation-surface", func() { closeConversationSurface(store, surfaceEndpoint) })
+	d.standing = seam.Conversation{ConversationID: surface.Conversation.ConversationID,
+		StandingAgentID: surface.Conversation.StandingAgentID, HeadID: surface.Conversation.HeadID,
+		Generation: surface.Conversation.Generation}
+	objects, err := openImageObjects(d.cfg.DataRoot)
+	if err != nil {
+		return "", preSurfaceFailure("window-objects", err)
+	}
+	computertools.Register(registry, computer, objects)
+
+	startup, err := providerhost.NewStartupSession(d.configAuthority, nil, surface.Endpoint, log)
+	if err != nil {
+		return "", err
+	}
+	defer timedTeardown(log, "startup-session", func() { _ = startup.Close() })
+	lanes := bridge.NewLanes(bridge.DefaultLaneConfig(), log)
+	// The shell owns the packaged app document. BrowserHomepage belongs to its
+	// separate CEF Browser child and never replaces this shell origin.
+	initialURL := cef.ShellURL + autorunQuery(d)
+	cefLogPath := filepath.Join(d.cfg.DataRoot, "logs", "cef.log")
+	rotateCEFLog(log, cefLogPath) // CEF truncates log_file on open; keep the previous run's.
+	sh, err := shell.StartCEFWindow(ctx, shell.Options{
+		ArtifactsHost: artifactsVirtualHost, ArtifactsFolder: artifactsDir, ObjectsFolder: objects.Root,
+		BrowserCachePath: filepath.Join(d.cfg.DataRoot, "browser"),
+		BrowserLogPath:   cefLogPath,
+		WindowStatePath:  filepath.Join(d.cfg.DataRoot, "window-layout.json"),
+		Title:            "Gormlin " + assets.BuildVersion,
+	})
+	if err != nil {
+		closeCtx, stop := context.WithTimeout(context.Background(), windowCloseTimeout)
+		defer stop()
+		_ = lanes.Close(closeCtx)
+		return "", preSurfaceFailure("window-shell-start", err)
+	}
+	host, shellHandle, err := sh.AttachCEFShell(ctx, log, initialURL)
+	if err == nil {
+		err = sh.AttachCEFPageChannel()
+	}
+	if err != nil {
+		closeCtx, stop := context.WithTimeout(context.Background(), windowCloseTimeout)
+		defer stop()
+		_ = sh.Stop(closeCtx)
+		_ = lanes.Close(closeCtx)
+		return "", preSurfaceFailure("window-shell-attach", err)
+	}
+	log.Info("window receipt", "module", "cli", "receipt", true, "stage", "shell-start",
+		"renderer", "cef", "shell_handle", shellHandle, "content_folder", folder,
+		"initial_url", shell.RedactNavigationURL(initialURL))
+	registerHarnessScreenshot(registry, host, shellHandle, objects, log)
+	w := &windowStartup{ctx: ctx, cancel: cancel, d: d, startup: startup, computer: computer,
+		jobs: commandJobs, registry: registry, store: store,
+		surface: surface, objects: objects, lanes: lanes, sh: sh, log: log}
+	go w.watchShellChannelRetirement(host)
+	defer timedTeardown(log, "provider-host", func() { err = errors.Join(err, closeHostProviders(w.providers, log)) },
+		func() []any { return w.providers.ShutdownProgress() })
+	w.gate = bridge.AttachStartup(sh, bridge.StartupDeps{
+		ComputerUse:   computer,
+		Endpoint:      &w.surface.Endpoint,
+		ProviderAdmin: w, HostDiagnostics: d.diagnostics,
+		WindowControl: windowControlHandler(sh), ShellFocusObservation: shellFocusObservation(sh),
+		ShellFocusDebugEnabled: shellFocusDebugEnabled(d.configAuthority), Lanes: lanes, Log: log,
+	})
+	sh.OnNavigationCompleted(func(string) { go w.repost() })
+	recovery := newShellRecovery(log, sh.NavigateCEFShellURL, func() bool {
+		if ctx.Err() != nil {
+			return true
+		}
+		select {
+		case <-sh.Done():
+			return true
+		case <-host.WindowClosed():
+			return true
+		default:
+			return false
+		}
+	})
+	stopShellObservation, err := observeCEFShell(host, shellHandle, sh, log, recovery)
+	if err != nil {
+		return "", errors.Join(fmt.Errorf("window: observe CEF shell: %w", err), w.shutdown())
+	}
+	defer timedTeardown(log, "shell-observation", stopShellObservation)
+	// The renderer can activate after normal composition has produced the first
+	// host/browser states. Replay those replaceable states before posting the
+	// current snapshot; the shell channel never treats an unready post as sent.
+	stopShellActivation, err := host.ObserveShellActivation(shellHandle, func() {
+		if ctx.Err() != nil {
+			return
+		}
+		recovery.Activated()
+		if replayErr := sh.FlushCEFPageState(); replayErr != nil {
+			if !errors.Is(replayErr, io.ErrClosedPipe) {
+				log.Error("shell state replay failed", "module", "shell", "receipt", true,
+					"cause_type", fmt.Sprintf("%T", replayErr))
+			}
+		}
+	})
+	if err != nil {
+		return "", errors.Join(fmt.Errorf("window: observe CEF shell activation: %w", err), w.shutdown())
+	}
+	defer timedTeardown(log, "shell-activation", stopShellActivation)
+	if err := sh.NavigateCEFShell(); err != nil {
+		return "", errors.Join(fmt.Errorf("window: navigate CEF shell: %w", err), w.shutdown())
+	}
+	// **[Amended 2026-09-24: J1-R42]** The normal shell, Admin, and chat controls
+	// remain usable when a saved provider cannot start. A message on that route
+	// reports its real error. Finalization loads launch configuration, composes
+	// the normal owners, marks startup ready, publishes the router, and posts the
+	// normal state.
+	if err := w.registerDiagnostics(); err != nil {
+		return "", errors.Join(err, w.shutdown())
+	}
+	w.startAutomaticStartup()
+	w.startRecoveryObservers()
+	w.repost()
+	reason = waitForWindowExit(ctx, sh.Done(), exitAfterSeconds, recovery.Lost(),
+		platformQuitRequested())
+	log.Info("window receipt", "module", "cli", "receipt", true, "stage", "run", "reason", reason)
+	return reason, w.shutdown()
+}
+
+// ## Amendment record (2026-09-24)
+// - Replaced cmd/gormlin/window.go:165-167:
+//   // The normal shell, Admin, and chat controls remain usable when a saved
+//   // provider cannot start. A message on that route reports its real error;
+//   // key reentry is available from the normal account controls.

@@ -1,0 +1,23 @@
+package main
+
+import (
+	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
+	"github.com/jeffpierce/gormlin/internal/seam"
+	browsertools "github.com/jeffpierce/gormlin/internal/tools/browser"
+)
+
+func (b *browserWiring) routeBeforeClose(ev cef.Event) {
+	b.presentationMu.Lock()
+	reconciled, _ := b.reconcileClosedTabLocked(ev.Handle, "before_close_event")
+	b.presentationMu.Unlock()
+	if reconciled && !b.browserWindowTearingDown() {
+		b.postState()
+		b.saveLibrary()
+	}
+	select {
+	case b.adapter.events <- browsertools.HostEvent{Kind: browsertools.HostEventBeforeClose}:
+	default:
+		b.log.Debug("browser host event dropped (no waiter)", "module", string(seam.ModuleBrowser),
+			"kind", browsertools.HostEventBeforeClose)
+	}
+}

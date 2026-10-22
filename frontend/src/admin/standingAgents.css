@@ -1,0 +1,42 @@
+.standingAgents { box-sizing: border-box; display: flex; width: 100%; max-width: 100%; flex: 0 0 auto; flex-direction: column; gap: var(--space-md); min-width: 0; padding: var(--space-lg); color: var(--color-text-primary); background: var(--color-surface-base); }
+.standingAgents__header, .standingAgents__body, .standingAgents__actions { display: flex; gap: var(--space-md); min-width: 0; }
+.standingAgents__header { align-items: flex-start; justify-content: space-between; }
+.standingAgents h2 { margin: 0; color: var(--color-text-emphasis); font-size: 1rem; }
+.standingAgents p { margin: 0; line-height: 1.45; }
+.standingAgents__header p, .standingAgents__revision, .standingAgents__muted, .standingAgents__note { color: var(--color-text-secondary); font-size: .82rem; }
+.standingAgents__revision { flex: 0 1 auto; font-family: ui-monospace, Consolas, monospace; overflow-wrap: anywhere; text-align: end; }
+.standingAgents__body { display: grid; grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr); align-items: start; }
+.standingAgents__list { display: grid; gap: var(--space-xs); min-width: 0; max-width: 100%; }
+.standingAgents__row { display: flex; width: 100%; min-width: 0; gap: var(--space-sm); align-items: flex-start; padding: var(--space-sm); border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--color-text-primary); font: inherit; text-align: start; cursor: pointer; }
+.standingAgents__row--selected { border-color: var(--color-border-focus); background: var(--color-surface-raised); }
+.standingAgents__row:disabled { cursor: not-allowed; opacity: .6; }
+.standingAgents__row span { min-width: 0; overflow-wrap: anywhere; }
+.standingAgents__row .standingAgents__state { flex: 0 0 auto; white-space: nowrap; overflow-wrap: normal; }
+.standingAgents__row small { display: block; color: var(--color-text-secondary); overflow-wrap: anywhere; }
+.standingAgents__refusal { display: flex; gap: var(--space-sm); min-width: 0; align-items: flex-start; padding: var(--space-sm); border-inline-start: 2px solid var(--color-error); color: var(--color-text-primary); }
+.standingAgents__refusal span { min-width: 0; overflow-wrap: anywhere; }
+.standingAgents__refusal small { display: block; color: var(--color-error-text); overflow-wrap: anywhere; }
+.standingAgents__new, .standingAgents__actions button { min-height: var(--target-min); padding: 0 var(--space-md); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-action-primary-background); color: var(--color-action-primary-text); font: inherit; cursor: pointer; }
+.standingAgents__new { margin-top: var(--space-xs); }
+.standingAgents__actions { flex-wrap: wrap; }
+.standingAgents__actions button:disabled, .standingAgents__new:disabled { cursor: not-allowed; opacity: .55; }
+.standingAgents__form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-sm); min-width: 0; max-width: 100%; }
+.standingAgents__form > * { min-width: 0; max-width: 100%; }
+.standingAgents__form label { display: grid; min-width: 0; gap: var(--space-xs); color: var(--color-text-secondary); font-size: .82rem; }
+.standingAgents__form input:not([type='checkbox']), .standingAgents__form select, .standingAgents__form textarea { box-sizing: border-box; width: 100%; max-width: 100%; min-width: 0; min-height: var(--target-min); padding: 0 var(--space-sm); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-raised); color: var(--color-text-primary); font: inherit; }
+.standingAgents__form select { overflow: hidden; text-overflow: ellipsis; }
+.standingAgents__form textarea { min-height: 8rem; padding-block: var(--space-sm); resize: vertical; }
+.standingAgents__check { display: flex !important; min-height: var(--target-min); flex-direction: row !important; align-items: center; }
+.standingAgents__check input { width: 1.25rem; height: 1.25rem; margin-inline-end: var(--space-xs); }
+.standingAgents__note { overflow-wrap: anywhere; }
+.standingAgents__legacy { color: var(--color-text-secondary); font-size: var(--font-size-12-5); }
+.standingAgents__legacy summary { min-height: var(--target-min); line-height: var(--target-min); cursor: pointer; }
+.standingAgents__legacy code { display: block; overflow-wrap: anywhere; white-space: pre-wrap; font-family: var(--font-mono); }
+.standingAgents__legacy button { min-height: var(--target-min); margin-top: var(--space-xs); padding: 0 var(--space-md); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-raised); color: var(--color-text-primary); font: inherit; cursor: pointer; }
+.standingAgents__legacy button:disabled { cursor: not-allowed; opacity: .55; }
+.standingAgents__error, .standingAgents__status { padding: var(--space-md); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-raised); }
+.standingAgents__error { border-inline-start: var(--space-md) solid var(--color-error); color: var(--color-error-text); }
+.standingAgents__status { color: var(--color-info-text); }
+.standingAgents__form input:focus-visible, .standingAgents__form select:focus-visible, .standingAgents__form textarea:focus-visible, .standingAgents__actions button:focus-visible, .standingAgents__legacy summary:focus-visible, .standingAgents__legacy button:focus-visible, .standingAgents__new:focus-visible, .standingAgents__row:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); }
+@media (max-width: 48rem) { .standingAgents { padding: var(--space-md); } .standingAgents__header { flex-direction: column; } .standingAgents__revision { text-align: start; } .standingAgents__body { grid-template-columns: minmax(0, 1fr); } }
+@media (forced-colors: active) { .standingAgents__actions button, .standingAgents__legacy button, .standingAgents__new, .standingAgents__form input, .standingAgents__form select, .standingAgents__form textarea, .standingAgents__error, .standingAgents__status, .standingAgents__row { border-color: ButtonText; } }

@@ -1,0 +1,7 @@
+import type { ConversationId } from './schemas';
+import type { DAGConversationCoordinate, DAGResultSource } from './dagWire';
+export const CHILD_RESULT_NAVIGATION_SCHEMA = 'gormlin.conversation.child-result-navigation.v1' as const;
+export const CHILD_RESULT_OBSERVATION_SCHEMA = 'gormlin.conversation.child-result-observation.v1' as const;
+export interface ChildResultObservation { readonly schema_version: 'gormlin.work.child-result.v1'; readonly result_id: string; readonly receipt_id: string; readonly child_work_origin_id: string; readonly child: DAGConversationCoordinate; readonly parent: DAGConversationCoordinate; readonly source: DAGResultSource; readonly outcome: 'completed'|'failed'|'cancelled'|'held'|'uncertain'; readonly response?: unknown; readonly error?: unknown; readonly hold?: unknown; }
+export interface ChildResultNavigationRequest { readonly result_id: string; readonly parent_conversation_id: ConversationId|string; readonly parent_message_id: string; }
+export interface ChildResultNavigation { readonly schema_version: typeof CHILD_RESULT_NAVIGATION_SCHEMA; readonly result_id: string; readonly result_receipt_id: string; readonly child_work_origin_id: string; readonly child: DAGConversationCoordinate; readonly parent: DAGConversationCoordinate; readonly parent_message_id: string; readonly source_operation_id: string; readonly source_receipt_id: string; readonly original_operation_id?: string; readonly publication: Record<string, unknown>; }

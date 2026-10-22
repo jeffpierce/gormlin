@@ -1,0 +1,79 @@
+/*
+ * Skip-link visuals and the visually-hidden utility shared by the live
+ * regions. Colours, spacing and radii all come from tokens/colors.css and
+ * tokens/spacing.css — no literal values here.
+ *
+ * Skip links: off-screen via transform (not display:none, which would pull
+ * them from the tab order) until :focus-visible brings them into view. The
+ * dual focus ring itself is NOT restated here — primitives/focus/focus.css
+ * already applies :focus-visible globally once imported.
+ *
+ * Live regions: the classic clip-rect visually-hidden pattern. display:none
+ * or visibility:hidden would remove the node from the accessibility tree and
+ * silence the announcer, so width/height/clip are used instead.
+ *
+ * Source: design/reference/gormlin-ui-redesign-2026-08-28/README.md:377-383
+ * (skip links + live regions); packet README:386 (--target-min); spacing.css
+ * and colors.css for every custom property used below.
+ */
+@layer gormlin-a11y {
+  .gormlin-visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .gormlin-skip-links {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 2000;
+    display: flex;
+    gap: var(--space-xs);
+    padding: var(--space-sm);
+    /* The nav's padding must never cover shell controls. Focused descendants
+     * opt back into pointer input below; keyboard tab order is unaffected. */
+    pointer-events: none;
+  }
+
+  .gormlin-skip-link {
+    min-height: var(--target-min);
+    display: inline-flex;
+    align-items: center;
+    padding: 0 var(--space-lg);
+    background: var(--color-surface-raised);
+    color: var(--color-text-primary);
+    border: var(--space-hairline) solid var(--color-border-default);
+    border-radius: var(--radius-control);
+    font: 500 14px / 1.4 var(--font-sans);
+    cursor: pointer;
+    pointer-events: none;
+    transform: translateY(-150%);
+    transition: transform 0.15s ease;
+  }
+
+  .gormlin-skip-link:focus-visible {
+    pointer-events: auto;
+    transform: translateY(0);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .gormlin-skip-link {
+      transition: none;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .gormlin-skip-link {
+      border: 1px solid CanvasText;
+      background: Canvas;
+      color: CanvasText;
+    }
+  }
+}

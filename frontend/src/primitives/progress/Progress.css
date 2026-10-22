@@ -1,0 +1,83 @@
+.progress {
+  --progress-track: var(--color-surface-raised);
+  --progress-fill: var(--color-info);
+  --progress-text: var(--color-text-secondary);
+  --progress-border: var(--color-border-default);
+  color: var(--progress-text);
+  display: block;
+  inline-size: min(100%, 28rem);
+}
+
+.progress__bar {
+  display: grid;
+  gap: 0.375rem;
+}
+
+.progress__track {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  block-size: 0.75rem;
+  inline-size: 100%;
+  border: 2px solid var(--progress-border);
+  background: var(--progress-track);
+}
+
+.progress__fill {
+  display: block;
+  block-size: 100%;
+  background: var(--progress-fill);
+}
+
+.progress__track--unknown {
+  background-color: var(--progress-track);
+  background-image: repeating-linear-gradient(
+    135deg,
+    var(--progress-fill) 0 0.45rem,
+    transparent 0.45rem 0.9rem
+  );
+  background-size: 1.8rem 1.8rem;
+  animation: progress-indeterminate var(--motion-duration-spinner) linear infinite;
+}
+
+.progress__value {
+  font-size: 0.875rem;
+  line-height: 1.35;
+}
+
+@keyframes progress-indeterminate {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 1.8rem 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress__track--unknown {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .progress__track {
+    border: 2px solid CanvasText;
+    background-color: Canvas;
+  }
+
+  .progress__fill {
+    background: CanvasText;
+    border-inline-end: 2px solid Canvas;
+  }
+
+  .progress__track--unknown {
+    background-color: Canvas;
+    background-image: repeating-linear-gradient(
+      135deg,
+      CanvasText 0 0.45rem,
+      Canvas 0.45rem 0.9rem
+    );
+    border-style: dashed;
+  }
+}

@@ -1,0 +1,110 @@
+# Build Gormlin
+
+These commands build the current source checkout. They do not publish a release
+or qualify the resulting application on a user's machine. Build from the
+repository root and use the platform's native build script.
+
+## Windows
+
+Use PowerShell 5.1 or later with Go 1.26.x, Node.js/npm, and a GCC C toolchain
+available on `PATH` (or set `GORMLIN_CC`). The script fetches the pinned CEF
+runtime and builds the frontend and Go host:
+
+```powershell
+powershell -NoProfile -File .\tools\build.ps1
+```
+
+The default output is `dist\gormlin.exe`; the matching CEF runtime is staged
+beside it under `dist\cef`. To select another executable path:
+
+```powershell
+powershell -NoProfile -File .\tools\build.ps1 -OutputPath C:\build\gormlin.exe
+```
+
+The output path must have a parent directory. A Windows package can be assembled
+after building with `tools/release/package-windows.ps1`; it requires the built
+executable, CEF directory, and CEF license notices.
+
+## macOS
+
+The checked-in script targets Apple Silicon (arm64), Go, Node.js/npm, and the
+Apple command-line packaging tools. It fetches the pinned CEF framework, builds
+the frontend and host, and creates `dist/Gormlin.app`:
+
+```sh
+./tools/build-macos.sh
+open dist/Gormlin.app
+```
+
+The app and nested CEF code are ad-hoc signed for local development. This is not
+a Developer ID signature and the script does not notarize the app.
+
+The script stamps the build into the bundle. `CFBundleVersion` is the UTC build
+time as `YYYY.MMDD.HHMM` (for example `2026.1021.1434`), so About Gormlin and macOS
+crash reports show `1.0.0 (2026.1021.1434)` and, when several copies share the
+bundle id, LaunchServices compares a number and prefers the newer build. Apple
+requires this key to be period-separated integers. The full identity, the same
+one `gormlin --version` and the window title show (for example
+`cefd5084517c-source`), is in the `GormlinBuildIdentity` key and in the About
+Gormlin credits:
+
+```sh
+plutil -extract GormlinBuildIdentity raw /Applications/Gormlin.app/Contents/Info.plist
+```
+
+### Opening a build copied from another Mac
+
+A build that arrives by download, AirDrop or a copied ZIP carries the quarantine
+attribute, and Gatekeeper refuses an app that is not notarized. On macOS 15 and
+later, Control-click (right-click) > Open no longer offers a bypass. Use either:
+
+- Try to open the app once, then go to System Settings > Privacy & Security, find
+  the message about Gormlin and choose Open Anyway (an administrator password is
+  required), then open it again; or
+- remove the quarantine attribute once, in Terminal:
+
+  ```sh
+  xattr -dr com.apple.quarantine /Applications/Gormlin.app
+  ```
+
+When replacing an older copy in Applications, choose Replace when Finder asks;
+keeping both leaves the old build at the path that launches.
+
+## Linux
+
+The portable build script targets Linux x86-64. It needs Go 1.26.x, Node.js/npm,
+`gcc`, `g++`, `pkg-config`, and the X11, Xext, and GLib development packages.
+It fetches the pinned CEF build and prints the generated portable directory:
+
+```sh
+./tools/build-linux.sh
+```
+
+The output directory contains the `gormlin` executable and its `cef` runtime.
+The script builds in a task-specific cache workspace; use the printed path to
+run that build. Native Linux packaging and signatures are not produced by this
+script.
+
+## Source and profile notes
+
+The Go module declares Go 1.26.10 (the 1.26.10 patch release carries the eMudhra fix, CVE-2026-111943); with the default `GOTOOLCHAIN=auto`, an older 1.26 `go` downloads and switches to it. Windows and macOS builds run `npm ci` and
+`npm run build` for the frontend as part of their scripts; the Linux script does
+the same in a disposable source snapshot. Network access is needed when the
+pinned CEF files or npm dependencies are not already available.
+
+The default data root is `%LOCALAPPDATA%\Gormlin` on Windows and `~/.gormlin`
+on macOS/Linux. `run-gormlin.cmd` copies its legacy run-script profile to the
+Windows default root if it exists. The original profile is preserved, and an
+initialized destination is not overwritten. For an explicit source and
+destination, launch the executable with both `--adopt-profile-from SOURCE` and
+`--data-root DESTINATION`. Keep the source application closed while adopting a
+profile. See [provider setup](howto/provider-setup.md) for first-run behavior.
+
+Before a new build upgrades an existing ledger's schema, it takes a verified
+copy into `<ledger dir>/backups` (the newest three are kept). With Gormlin
+closed, `--list-ledger-backups` prints them and `--restore-ledger=latest` (or a
+file path) restores one. Work recorded after that copy is set aside under
+`<ledger dir>/replaced`, together with the replaced ledger and the transcript
+lines written after the copy; nothing there is deleted. If the copy cannot be
+made, the upgrade is refused and the alert says how much free space it needs;
+`--upgrade-ledger-without-backup` lets that one start upgrade without a copy.

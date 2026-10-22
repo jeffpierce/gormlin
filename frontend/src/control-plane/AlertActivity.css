@@ -1,0 +1,30 @@
+.alertActivity { display: grid; gap: 26px; }
+.alertActivity__header { display: flex; align-items: flex-start; gap: var(--space-md); }
+.alertActivity__header > div { min-width: 0; }
+.alertActivity h2 { margin: 0; font-size: var(--font-size-26); font-weight: var(--font-weight-semibold); letter-spacing: -0.01em; line-height: 1.2; }
+.alertActivity__header p { margin: 12px 0 0; color: var(--color-alerts-prose); font-size: var(--font-size-15-5); line-height: var(--line-height-prose); }
+.alertActivity__state, .alertActivity__empty { display: flex; align-items: center; gap: var(--space-sm); margin: 0; padding: var(--space-md) var(--space-lg); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); }
+.alertActivity__cards { display: flex; flex-wrap: wrap; gap: 22px; }
+.alertActivity__item { display: flex; flex: 1 1 420px; min-width: min(420px, 100%); flex-direction: column; gap: 12px; }
+.alertActivity__card { display: flex; flex-direction: column; padding: 18px 20px; border: 1px solid var(--color-alerts-toast-border); border-radius: 10px; background: var(--color-alerts-toast-background); box-shadow: 0 14px 34px var(--color-alerts-toast-shadow); }
+.alertActivity__cardHeader { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: var(--space-md); color: var(--color-alerts-toast-meta); font-size: var(--font-size-12-5); }
+.alertActivity__label { font-size: var(--font-size-12); font-weight: var(--font-weight-bold); letter-spacing: .07em; }
+.alertActivity__cardHeader time { color: var(--color-text-secondary); font-family: var(--font-mono); font-size: var(--font-size-12); }
+.alertActivity__title { display: flex; align-items: center; gap: 10px; margin-top: 13px; }
+.alertActivity__title h3 { margin: 0; color: var(--color-alerts-toast-title); font-size: var(--font-size-15-5); font-weight: var(--font-weight-semibold); line-height: 1.35; }
+.alertActivity__card > p { margin: 7px 0 0; color: var(--color-alerts-prose); font-size: var(--font-size-14); line-height: 1.55; }
+.alertActivity__discordReceipt { padding-top: var(--space-xs); border-top: 1px solid var(--color-border-subtle); overflow-wrap: anywhere; }
+.alertActivity__details { margin-top: var(--space-sm); color: var(--color-text-secondary); font-size: var(--font-size-13); line-height: 1.55; }
+.alertActivity__details summary { display: list-item; min-height: var(--target-min); align-content: center; cursor: pointer; }
+.alertActivity__details p { margin: var(--space-xs) 0 0; overflow-wrap: anywhere; }
+.alertActivity__actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 15px; }
+.alertActivity__actions button { min-height: 44px; padding: 5px 16px; border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-action-primary-background); color: var(--color-action-primary-text); font: var(--font-weight-semibold) var(--font-size-13-5)/1 var(--font-sans); cursor: pointer; }
+.alertActivity :is(button, summary):focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); box-shadow: 0 0 0 var(--focus-shadow-spread) var(--color-text-primary); }
+.alertNotificationBanner { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; gap: var(--space-sm) var(--space-md); min-width: 0; padding: var(--space-xs) var(--space-md); border-bottom: 1px solid var(--color-alerts-toast-border); background: var(--color-alerts-toast-background); color: var(--color-alerts-toast-title); }
+.alertNotificationBanner__copy { display: inline-flex; flex: 1 1 240px; flex-wrap: wrap; align-items: baseline; gap: var(--space-xs) var(--space-sm); min-width: 0; color: var(--color-alerts-prose); font-size: var(--font-size-12-5); line-height: 1.4; overflow-wrap: anywhere; }
+.alertNotificationBanner__copy strong { color: var(--color-alerts-toast-title); font-weight: var(--font-weight-semibold); }
+.alertNotificationBanner > button { min-height: var(--target-min); padding: 0 var(--space-md); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-raised); color: var(--color-text-primary); font: var(--font-weight-semibold) var(--font-size-12-5)/1 var(--font-sans); cursor: pointer; }
+.alertNotificationBanner__dismiss { margin-inline-start: 0; }
+.alertNotificationBanner > button:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); box-shadow: 0 0 0 var(--focus-shadow-spread) var(--color-text-primary); }
+@media (max-width: 560px) { .alertNotificationBanner { align-items: flex-start; gap: var(--space-xs) var(--space-sm); padding-inline: var(--space-sm); } .alertNotificationBanner__copy { flex-basis: calc(100% - 32px); } .alertNotificationBanner > button { flex: 1 1 auto; } }
+@media (forced-colors: active) { .alertActivity__card, .alertActivity__state, .alertActivity__empty, .alertActivity__actions button, .alertNotificationBanner, .alertNotificationBanner > button { border-color: CanvasText; background: Canvas; color: CanvasText; } .alertActivity__header p, .alertActivity__cardHeader time, .alertNotificationBanner__copy, .alertNotificationBanner__copy strong { color: CanvasText; } }

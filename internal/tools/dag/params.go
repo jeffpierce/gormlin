@@ -1,0 +1,79 @@
+package dag
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+type task struct {
+	Key             string                 `json:"key"`
+	Title           string                 `json:"title"`
+	StandingAgentID seam.OpaqueID          `json:"standing_agent_id"`
+	BindingID       seam.OpaqueID          `json:"model_binding_id"`
+	RouteModel      *seam.RouteModelIntent `json:"route_model"`
+	Instructions    string                 `json:"instructions"`
+	DependsOn       []string               `json:"depends_on"`
+}
+
+type params struct {
+	Action              string        `json:"action"`
+	Title               string        `json:"title"`
+	Tasks               []task        `json:"tasks"`
+	RunID               seam.OpaqueID `json:"run_id"`
+	TaskID              seam.OpaqueID `json:"task_id"`
+	ExpectedAttemptID   seam.OpaqueID `json:"expected_attempt_id"`
+	ExpectedRunRevision int64         `json:"expected_run_revision"`
+	BeforeSequence      int64         `json:"before_sequence"`
+	Limit               int           `json:"limit"`
+}
+
+func decode(raw []byte) (params, error) {
+	var p params
+	if len(raw) > 1<<20 {
+		return p, errors.New("Jobs system arguments exceed 1 MiB")
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&p); err != nil {
+		return p, errors.New("invalid Jobs system arguments: " + err.Error())
+	}
+	if d.Decode(&struct{}{}) != io.EOF {
+		return p, errors.New("trailing Jobs system arguments")
+	}
+	allowed := map[string]bool{"action": true}
+	switch p.Action {
+	case "spec_submit":
+		allowed["title"], allowed["tasks"] = true, true
+		if p.Title == "" || len(p.Tasks) == 0 {
+			return p, errors.New("Jobs system spec_submit requires title and tasks")
+		}
+	case "status":
+		allowed["run_id"], allowed["limit"], allowed["before_sequence"] = true, true, true
+	case "cancel", "retry":
+		allowed["run_id"], allowed["task_id"], allowed["expected_attempt_id"] = true, true, true
+		if p.RunID == "" || p.TaskID == "" || p.ExpectedAttemptID == "" {
+			return p, errors.New("Jobs system task control requires run_id, task_id and expected_attempt_id from status")
+		}
+	case "stop_run":
+		allowed["run_id"], allowed["expected_run_revision"] = true, true
+		if p.RunID == "" || p.ExpectedRunRevision <= 0 {
+			return p, errors.New("Jobs system stop_run requires run_id and expected_run_revision from status")
+		}
+	default:
+		return p, errors.New("Jobs system action must be spec_submit, status, cancel, retry or stop_run")
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil || fields == nil {
+		return p, errors.New("Jobs system arguments must be an object")
+	}
+	for field := range fields {
+		if !allowed[field] {
+			return p, errors.New("Jobs system field is not valid for " + p.Action + ": " + field)
+		}
+	}
+	return p, nil
+}

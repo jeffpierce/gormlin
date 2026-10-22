@@ -1,0 +1,50 @@
+.panel {
+  --panel-surface: var(--color-surface-raised);
+  box-sizing: border-box;
+  border-radius: var(--radius-card);
+  border: var(--space-hairline) solid var(--color-border-subtle);
+  background: var(--panel-surface);
+  padding: var(--space-lg);
+}
+
+.panel[data-surface='sunken'] {
+  --panel-surface: var(--color-surface-sunken);
+}
+
+.panel[data-surface='base'] {
+  --panel-surface: var(--color-surface-base);
+}
+
+.panel[data-surface='overlay'] {
+  --panel-surface: var(--color-surface-overlay);
+}
+
+.panel[data-radius='panel'] {
+  border-radius: var(--radius-panel);
+}
+
+.panel[data-padded='false'] {
+  padding: 0;
+  overflow: hidden;
+}
+
+.panel[data-bordered='false'] {
+  border-color: transparent;
+}
+
+/*
+ * Forced colours strip background-color; an author-coloured border can also
+ * be overridden by the platform palette, so state both explicitly rather
+ * than rely on the browser default. README.md forced-colours vocabulary:
+ * "border: 1px solid CanvasText keeps a tinted card from dissolving".
+ */
+@media (forced-colors: active) {
+  .panel {
+    background: Canvas;
+    border-color: CanvasText;
+  }
+
+  .panel[data-bordered='false'] {
+    border: var(--space-hairline) solid CanvasText;
+  }
+}

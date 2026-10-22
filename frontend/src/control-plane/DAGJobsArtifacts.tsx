@@ -1,0 +1,96 @@
+import { getFocusRingProps } from '../primitives/focus';
+import '../primitives/target-size/target-size.css';
+import './DAGJobsArtifacts.css';
+
+export type DAGJobsArtifactGroupKind = 'uncommitted' | 'committed' | 'outside_repo' | 'evidence';
+export type DAGJobsArtifactState =
+  | { readonly kind: 'uncommitted' }
+  | { readonly kind: 'committed'; readonly shortCommit: string }
+  | { readonly kind: 'outside_by_design' }
+  | { readonly kind: 'command_exit'; readonly exitCode: number };
+
+export interface DAGJobsArtifactRow {
+  readonly id: string;
+  readonly path: string;
+  readonly repository?: string;
+  readonly kind: 'code' | 'document' | 'log';
+  readonly agentName?: string;
+  readonly state?: DAGJobsArtifactState;
+  readonly action?: 'diff' | 'open';
+}
+
+export interface DAGJobsArtifactGroup {
+  readonly kind: DAGJobsArtifactGroupKind;
+  readonly rows: readonly DAGJobsArtifactRow[];
+}
+
+export interface DAGJobsArtifactsModel {
+  readonly runId: string;
+  readonly observedAt: string;
+  readonly fileCount?: number;
+  readonly uncommittedCount?: number;
+  readonly groups: readonly DAGJobsArtifactGroup[];
+}
+
+export interface DAGJobsArtifactsProps {
+  readonly model: DAGJobsArtifactsModel;
+  readonly canReviewAll?: boolean;
+  readonly onReviewAll?: () => void;
+  readonly onDiff?: (rowID: string) => void;
+  readonly onOpen?: (rowID: string) => void;
+}
+
+const groups: Record<DAGJobsArtifactGroupKind, { readonly label: string; readonly note: string }> = {
+  uncommitted: { label: 'UNCOMMITTED IN YOUR WORKING TREE', note: 'needs a decision before this job lands' },
+  committed: { label: 'COMMITTED THIS RUN', note: 'already landed \u2014 nothing to decide' },
+  outside_repo: { label: 'OUTSIDE THE REPO', note: 'kept out of the tree on purpose' },
+  evidence: { label: 'LOGS & TRANSCRIPTS', note: 'evidence only \u2014 nothing to decide' },
+};
+
+export function DAGJobsArtifacts({ model, canReviewAll, onReviewAll, onDiff, onOpen }: DAGJobsArtifactsProps) {
+  return <section className="dagArtifacts" aria-label="Run artifacts">
+    <header className="dagArtifacts__header">
+      <h3>ARTIFACTS</h3>
+      {model.fileCount !== undefined && <span className="dagArtifacts__count">{model.fileCount} {model.fileCount === 1 ? 'file' : 'files'}</span>}
+      {model.uncommittedCount !== undefined && <span className="dagArtifacts__uncommitted"><i aria-hidden="true" /><span>{model.uncommittedCount} uncommitted in your tree</span></span>}
+      <div className="dagArtifacts__spacer" />
+      <button {...getFocusRingProps('dagArtifacts__review target-size')} type="button" disabled={canReviewAll !== true || !onReviewAll} onClick={onReviewAll}>Review as one change</button>
+    </header>
+    <div className="dagArtifacts__list">{model.groups.map((group, index) => {
+      const heading = groups[group.kind];
+      return <section className="dagArtifacts__group" data-group={group.kind} aria-label={heading.label} key={`${group.kind}:${index}`}>
+        <header className="dagArtifacts__groupHeader"><i aria-hidden="true" /><span className="dagArtifacts__groupLabel">{heading.label}</span><span className="dagArtifacts__groupNote">{heading.note}</span></header>
+        <div role="list">{group.rows.map((row) => <ArtifactRow key={row.id} row={row} onDiff={onDiff} onOpen={onOpen} />)}</div>
+      </section>;
+    })}</div>
+  </section>;
+}
+
+function ArtifactRow({ row, onDiff, onOpen }: Pick<DAGJobsArtifactsProps, 'onDiff' | 'onOpen'> & { readonly row: DAGJobsArtifactRow }) {
+  const separator = Math.max(row.path.lastIndexOf('/'), row.path.lastIndexOf('\\')) + 1;
+  const action = row.action === 'diff' ? onDiff : row.action === 'open' ? onOpen : undefined;
+  const actionLabel = row.action === 'diff' ? 'Diff' : 'Open';
+  const qualifiedPath = `${row.repository ? `${row.repository} · ` : ''}${row.path}`;
+  return <div className="dagArtifacts__row" role="listitem">
+    <span className="dagArtifacts__icon"><ArtifactIcon kind={row.kind} /></span>
+    <span className="dagArtifacts__path" title={qualifiedPath}><span>{row.path.slice(0, separator)}</span>{row.path.slice(separator)}</span>
+    <span className="dagArtifacts__agent" title={row.agentName}>{row.agentName}</span>
+    <span className="dagArtifacts__stateColumn">{row.state && <ArtifactState state={row.state} />}</span>
+    <span className="dagArtifacts__actions">{row.action && <button {...getFocusRingProps('dagArtifacts__action target-size')} type="button" disabled={!action} onClick={() => action?.(row.id)} aria-label={`${actionLabel} ${qualifiedPath}`}>{actionLabel}</button>}</span>
+  </div>;
+}
+
+function ArtifactState({ state }: { readonly state: DAGJobsArtifactState }) {
+  const label = state.kind === 'uncommitted' ? 'uncommitted'
+    : state.kind === 'committed' ? `commit ${state.shortCommit}`
+      : state.kind === 'outside_by_design' ? 'by design' : `exit ${state.exitCode}`;
+  return <span className="dagArtifacts__state" data-state={state.kind} data-failed={state.kind === 'command_exit' && state.exitCode !== 0 ? 'true' : undefined}><span>{label}</span></span>;
+}
+
+function ArtifactIcon({ kind }: { readonly kind: DAGJobsArtifactRow['kind'] }) {
+  return <svg width="15" height="15" viewBox="0 0 18 18" fill="none" stroke="currentColor" aria-hidden="true">
+    {kind === 'code' ? <path d="M6.4 5.4L3.4 9l3 3.6M11.6 5.4L14.6 9l-3 3.6" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+      : kind === 'log' ? <path d="M3.4 3.6h11.2M3.4 7.2h8.4M3.4 10.8h9.8M3.4 14.4h5.6" strokeWidth="1.4" strokeLinecap="round" />
+        : <><path d="M4.2 2.6h6l3.6 3.6v9.2H4.2z" strokeWidth="1.3" strokeLinejoin="round" /><path d="M10 2.6v3.8h3.8" strokeWidth="1.3" strokeLinejoin="round" /></>}
+  </svg>;
+}

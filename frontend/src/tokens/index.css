@@ -1,0 +1,57 @@
+@import './colors.css';
+@import './fonts.css';
+@import './design.css';
+@import './motion.css';
+@import './scrollbars.css';
+@import './review.css';
+@import './spacing.css';
+@import './typography.css';
+
+/*
+ * The redesign prototypes establish this document baseline before any
+ * surface geometry is measured (C2 MissionControl: body reset + global
+ * border-box). Keep it at the canonical token entry point so the shell and
+ * every mounted surface share the same viewport and type coordinates.
+ */
+@layer base {
+  html {
+    box-sizing: border-box;
+    height: 100%;
+  }
+
+  *,
+  *::before,
+  *::after {
+    box-sizing: inherit;
+  }
+
+  body {
+    min-width: 0;
+    height: 100%;
+    overflow: clip;
+    margin: 0;
+    background: var(--color-surface-base);
+    color: var(--color-text-primary);
+    font-family: var(--font-sans);
+  }
+
+  /* Native select popups are painted by Chromium/CEF outside the element's
+     normal background cascade. Declare both the OS palette and option pair
+     so open menus keep the same dark-shell contrast as their closed control. */
+  select { color-scheme: dark; }
+  select option, select optgroup {
+    color: var(--color-text-primary);
+    background-color: var(--color-surface-overlay);
+  }
+  select option:checked {
+    color: var(--color-text-primary);
+    background-color: var(--color-surface-selected);
+  }
+  select option:disabled { color: var(--color-text-secondary); }
+
+  #root {
+    height: 100%;
+    min-height: 0;
+    overflow: clip;
+  }
+}

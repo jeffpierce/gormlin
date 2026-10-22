@@ -1,0 +1,159 @@
+package goalruntime
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/conversation"
+	"github.com/jeffpierce/gormlin/internal/goals"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+type terminalStore interface {
+	OpenMessageWorkProducer(context.Context, context.Context, seam.OpaqueID) (*conversation.WorkProducer, seam.WorkProducerIdentity, seam.Accepted, error)
+	AdmitWake(context.Context, *conversation.WorkProducer, seam.WakeCreateCommand, ...conversation.WakeAdmissionCommitHook) (seam.WakeAdmission, error)
+	ListPendingInboxForConversation(context.Context, seam.OpaqueID, seam.OpaqueID) ([]seam.InboxItem, error)
+}
+
+type commandBoundaryStore interface {
+	terminalStore
+	OpenGoalCommandWorkProducer(context.Context, context.Context, seam.OpaqueID, seam.ConversationCoordinate, seam.OpaqueID) (*conversation.WorkProducer, seam.WorkProducerIdentity, error)
+}
+
+func (r *Runtime) ObserveTerminal(ctx, lifetime context.Context, store terminalStore, snapshot seam.GoalExecutionSnapshot,
+	command seam.SendCommand, binding seam.BindingCoordinate, bindingIntent seam.WorkBindingIntent, route *seam.RouteModelCoordinate, configRevision uint64, outcome seam.Outcome, code seam.Code) (resultErr error) {
+	if r == nil || r.store == nil || store == nil || snapshot.GoalID == "" || snapshot.WorkRole != "primary" {
+		return fmt.Errorf("goal terminal observation lacks exact primary scope")
+	}
+	defer func() {
+		if resultErr != nil {
+			recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+			defer cancel()
+			resultErr = errors.Join(resultErr, r.store.RecordOperationContinuationFailure(recordCtx, snapshot.GoalID, snapshot.OperationID, resultErr.Error()))
+		}
+	}()
+	page, err := r.ReadGoal(ctx, seam.GoalReadQuery{GoalID: snapshot.GoalID, PrincipalID: snapshot.PrincipalID, StandingAgentID: snapshot.StandingAgentID, Limit: 1})
+	if err != nil {
+		return err
+	}
+	if len(page.Goals) != 1 {
+		return fmt.Errorf("goal terminal target is unavailable")
+	}
+	view := page.Goals[0]
+	target := view.Target.Current
+	for _, receipt := range view.Receipts {
+		if receipt.Action == seam.GoalComplete && completionTouchesOperation(receipt, snapshot.OperationID) {
+			_, snapshotErr := r.RecordCompletionAccounting(ctx, snapshot.PrincipalID, snapshot.GoalID, receipt.ReceiptID, true)
+			if snapshotErr != nil {
+				return fmt.Errorf("goal completion accounting settlement: %w", snapshotErr)
+			}
+			break
+		}
+	}
+	observation := seam.GoalContinuationObservation{GoalID: snapshot.GoalID, GoalRevision: view.Revision, BoundaryOperationID: snapshot.OperationID, ObservedAt: time.Now().UTC(),
+		OutstandingChildWork: append([]seam.OpaqueID(nil), view.ChildWorkOrigins...)}
+	observation.OutstandingDAGRuns, err = r.outstandingDAGRuns(ctx, view, snapshot.PrincipalID)
+	if err != nil {
+		return err
+	}
+	items, err := store.ListPendingInboxForConversation(ctx, target.ConversationID, snapshot.PrincipalID)
+	if err != nil {
+		return err
+	}
+	for _, item := range items {
+		observation.PendingInboxItemIDs = append(observation.PendingInboxItemIDs, item.ItemID)
+	}
+	matchedInterrupts := matchingInboxInterruptItems(items, snapshot.OperationID, outcome, code)
+	if outcome != seam.OutcomeCompleted && len(matchedInterrupts) == 0 {
+		observation.Blocker = &seam.GoalBlocker{Kind: "primary_operation_" + string(outcome), Cause: string(code)}
+	}
+	observation.Budgets = r.budgetObservations(ctx, view, observation.ObservedAt)
+	decision, err := r.EvaluateGoalBoundary(ctx, observation)
+	if err != nil {
+		return err
+	}
+	if len(matchedInterrupts) > 0 {
+		sample, omitted, digest := interruptItemEvidence(matchedInterrupts)
+		slog.Default().Info("goal terminal inbox interrupt evaluated", "goal_id", snapshot.GoalID,
+			"goal_revision_observed", view.Revision, "target_operation_id", snapshot.OperationID,
+			"cause_code", code, "matched_item_count", len(matchedInterrupts),
+			"matched_item_sample", sample, "matched_item_sample_omitted", omitted,
+			"matched_item_ids_sha256", digest, "decision_id", decision.DecisionID,
+			"decision", decision.Outcome, "decision_reason", decision.Reason,
+			"current_goal_state", view.State)
+	}
+	if decision.Outcome != seam.GoalBoundaryContinueReady {
+		return nil
+	}
+	producer, identity, accepted, err := store.OpenMessageWorkProducer(ctx, lifetime, snapshot.OperationID)
+	if err != nil {
+		return err
+	}
+	if identity.PrincipalID != snapshot.PrincipalID || identity.StandingAgentID != snapshot.StandingAgentID || identity.ConversationID != command.ConversationID || accepted.OperationID != snapshot.OperationID {
+		return fmt.Errorf("goal continuation producer identity differs from accepted operation")
+	}
+	if accepted.SelectedBinding != binding {
+		return fmt.Errorf("goal continuation binding differs from accepted operation")
+	}
+	if target.ConversationID != command.ConversationID {
+		successorStore, ok := store.(commandBoundaryStore)
+		if !ok || !goalTargetIncludes(view.Target, command.ConversationID) {
+			return fmt.Errorf("goal continuation successor is not in the recorded target chain")
+		}
+		producer, identity, err = successorStore.OpenGoalCommandWorkProducer(ctx, lifetime, snapshot.PrincipalID, target, decision.ContinuationCommand)
+		if err != nil {
+			return err
+		}
+		if identity.PrincipalID != snapshot.PrincipalID || identity.StandingAgentID != target.StandingAgentID || identity.ConversationID != target.ConversationID {
+			return fmt.Errorf("goal successor producer differs from recorded target")
+		}
+	}
+	var parent *seam.OpaqueID
+	if target.ConversationID == command.ConversationID && command.Origin != nil && command.Origin.Work != nil {
+		origin := command.Origin.Work.WorkOriginID
+		parent = &origin
+	}
+	_, err = r.admitContinuation(ctx, store, producer, snapshot.GoalID, decision, target, bindingIntent, route, configRevision, parent)
+	if errors.Is(err, goals.ErrContinuationInactive) {
+		return nil
+	}
+	return err
+}
+
+func goalTargetIncludes(target seam.GoalTarget, conversation seam.OpaqueID) bool {
+	if target.StandingAgentID == "" || target.Original.StandingAgentID != target.StandingAgentID {
+		return false
+	}
+	if target.Original.ConversationID == conversation && target.Original.StandingAgentID == target.StandingAgentID {
+		return true
+	}
+	for _, link := range target.SuccessorLinks {
+		if link.Predecessor.StandingAgentID != target.StandingAgentID || link.Successor.StandingAgentID != target.StandingAgentID {
+			return false
+		}
+		if (link.Predecessor.ConversationID == conversation && link.Predecessor.StandingAgentID == target.StandingAgentID) ||
+			(link.Successor.ConversationID == conversation && link.Successor.StandingAgentID == target.StandingAgentID) {
+			return true
+		}
+	}
+	return false
+}
+
+func completionTouchesOperation(receipt seam.GoalReceipt, operation seam.OpaqueID) bool {
+	if operation != "" && receipt.SourceOperation == operation {
+		return true
+	}
+	for _, ref := range receipt.OperationRefs {
+		if ref.OperationID == operation && operation != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func goalContinuationInput() seam.Content {
+	return seam.TextContent("Continue the active goal using the host-provided goal context for this operation.")
+}

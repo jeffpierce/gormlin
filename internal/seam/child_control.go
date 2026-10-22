@@ -1,0 +1,47 @@
+package seam
+
+import "time"
+
+// ChildCreateCommand is internal host input. Producer authority is carried
+// out of band; the page cannot supply the original attachment or a capability.
+type ChildCreateCommand struct {
+	CommandID              OpaqueID                `json:"command_id"`
+	ProducerRevision       int64                   `json:"producer_revision"`
+	ParentWorkOriginID     *OpaqueID               `json:"parent_work_origin_id,omitempty"`
+	Source                 ConversationCoordinate  `json:"source"`
+	Destination            ConversationCoordinate  `json:"destination"`
+	ChildStandingAgentID   OpaqueID                `json:"child_standing_agent_id"`
+	Binding                WorkBindingIntent       `json:"binding"`
+	RouteModel             *RouteModelCoordinate   `json:"route_model,omitempty"`
+	ExpectedConfigRevision uint64                  `json:"expected_config_revision"`
+	Title                  string                  `json:"title"`
+	Input                  Content                 `json:"input"`
+	Upstream               *UpstreamWorkCoordinate `json:"upstream,omitempty"`
+	OriginalAttachment     *AttachmentCoordinate   `json:"-"`
+}
+
+// ChildAdmission is the immutable durable intent receipt. It is not evidence
+// of provider acceptance, child execution, or current attachment liveness.
+type ChildAdmission struct {
+	SchemaVersion      string                  `json:"schema_version"`
+	WorkOriginID       OpaqueID                `json:"work_origin_id"`
+	CommandID          OpaqueID                `json:"command_id"`
+	OperationID        OpaqueID                `json:"operation_id"`
+	TraceID            OpaqueID                `json:"trace_id"`
+	ReceiptID          OpaqueID                `json:"receipt_id"`
+	Producer           WorkProducerIdentity    `json:"producer"`
+	ProducerRevision   int64                   `json:"producer_revision"`
+	ParentWorkOriginID *OpaqueID               `json:"parent_work_origin_id,omitempty"`
+	Source             ConversationCoordinate  `json:"source"`
+	Destination        ConversationCoordinate  `json:"destination"`
+	Child              ConversationCoordinate  `json:"child"`
+	RootConversationID OpaqueID                `json:"root_conversation_id"`
+	Binding            WorkBindingIntent       `json:"binding"`
+	RouteModel         *RouteModelCoordinate   `json:"route_model,omitempty"`
+	ConfigRevision     uint64                  `json:"config_revision"`
+	Attachment         *ConversationAttachment `json:"attachment,omitempty"`
+	Upstream           *UpstreamWorkCoordinate `json:"upstream,omitempty"`
+	RequestDigest      string                  `json:"request_digest"`
+	CatalogRevision    int64                   `json:"catalog_revision"`
+	CreatedAt          time.Time               `json:"created_at"`
+}

@@ -1,0 +1,241 @@
+package message
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/contextbudget"
+	"github.com/jeffpierce/gormlin/internal/contextplan"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// prepareProviderContext operates only on detached request views. Accepted
+// commands, transcript rows, working journals and queued inputs retain identity.
+// The prepared request carries the window it was budgeted against.
+func (a *Authority) prepareProviderContext(ctx context.Context, job *dispatchJob, adapter seam.ProviderAdapter,
+	req seam.DispatchRequest) (seam.DispatchRequest, error) {
+	job.hostToolPolicy, _ = adapter.(seam.HostToolWindowPolicy)
+	var budgeted *seam.DispatchContextBudget
+	prepared, err := a.prepareBudgetedContext(ctx, job, adapter, req, &budgeted)
+	prepared.ContextBudget = budgeted
+	return prepared, err
+}
+
+func (a *Authority) prepareBudgetedContext(ctx context.Context, job *dispatchJob, adapter seam.ProviderAdapter,
+	req seam.DispatchRequest, budgeted **seam.DispatchContextBudget) (seam.DispatchRequest, error) {
+	req.ContextPreparationNoEffect = nil
+	var bootstrapErr error
+	req, bootstrapErr = a.withContextBootstrap(ctx, req)
+	if bootstrapErr != nil {
+		return req, bootstrapErr
+	}
+	store, supported := a.store.(seam.ContextCheckpointStore)
+	if req.Purpose == "" && req.Binding.ExecutionMode == seam.ExecutionModeNativeAgent {
+		return a.prepareNativeContext(ctx, job, adapter, req)
+	}
+	if !supported || req.Purpose != "" {
+		prepared, err := contextplan.Project(req, nil)
+		if err == nil {
+			if req.Purpose == "" {
+				job.preserveSentHarnessKeyframe(&prepared)
+			}
+			a.logPreparedContext(job, req, prepared, nil, "dispatch")
+		}
+		return prepared, err
+	}
+	target := seam.ContextCheckpointTarget{ConversationID: job.cmd.ConversationID,
+		HeadID: job.cmd.ConversationHeadID, Generation: job.cmd.ExpectedConversationGeneration,
+		OperationID: job.op.operationID}
+	if req.WorkingTurns != nil {
+		target.WorkingRevision = req.WorkingTurns.Revision
+	}
+	checkpoint, err := store.LoadContextCheckpoint(ctx, target)
+	if err != nil {
+		return req, fmt.Errorf("load prepared conversation context: %w", err)
+	}
+	projected, err := contextplan.Project(req, checkpoint)
+	if err != nil {
+		return req, err
+	}
+	job.preserveSentHarnessKeyframe(&projected)
+	if checkpoint != nil {
+		a.log.Debug("message: retained context checkpoint projected", "module", "message",
+			"operation_id", job.op.operationID, "conversation_id", target.ConversationID,
+			"checkpoint_id", checkpoint.ID, "covered_generation", checkpoint.CoveredGeneration,
+			"covered_working_sequence", checkpoint.CoveredWorkingSequence,
+			"accepted_head_id", target.HeadID, "accepted_generation", target.Generation,
+			"remaining_history_entries", len(projected.History.Entries))
+	}
+	measurement := a.contextMeasurement(ctx, job.cmd.ConversationID, req.Binding, req.RouteModel)
+	measurement = contextbudget.ApplyContextBudget(measurement, requestContextBudget(job, req))
+	// One measurement (observed, estimated, or Gormlin's local estimate when the
+	// provider reported nothing usable) and one window from the shared order
+	// for the keyframe, the decision, chunk sizing and the fit check.
+	measurement, window, observed := a.resolveContextPreparation(ctx, job, req, projected, measurement)
+	window = job.contextOverflowWindow(window) // overflow recovery: size below the provider's limit
+	policy := contextbudget.FromSettings(&job.op.generalSettings.ContextCompaction)
+	budget := policy.ForWindow(window, req.MaxTokens)
+	if job.keyframe != nil && !job.keyframe.sent {
+		// Before the first user-facing provider request, refresh from the
+		// same occupancy snapshot that informs preparation. Once dispatched,
+		// the exact rendered frame is immutable for the remaining tool loop.
+		if req.RequestSettings != nil {
+			measurement.ConfiguredWindowTokens = req.RequestSettings.ContextWindowTokens
+		}
+		job.setHarnessKeyframe(&projected, formatHarnessKeyframeWithPolicy(time.Now(), req.History, req.Binding,
+			req.ReasoningEffort, measurement, policy, req.MaxTokens))
+		req.Keyframe = projected.Keyframe
+		a.logPreparedKeyframeMeasurement(job, measurement, budget)
+	}
+	if checkpoint != nil {
+		appendCompletedContextCheckpoint(job, &projected, *checkpoint)
+		req.Keyframe = projected.Keyframe
+	}
+	toolTokens, catalogTokens := job.deliveredToolTokens(window)
+	*budgeted = preparedContextBudget(window, budget, measurement, toolTokens, catalogTokens)
+	bodyTokens := contextplan.Estimate(projected)
+	before := bodyTokens + toolTokens
+	job.preparedEstimate = before
+	a.mu.Lock()
+	manual := job.op.forceContextSummary
+	a.mu.Unlock()
+	a.log.Debug("message: context preparation budget observed", "module", "message",
+		"operation_id", job.op.operationID, "conversation_id", job.cmd.ConversationID,
+		"estimated_body_tokens", bodyTokens, "estimated_tool_tokens", toolTokens,
+		"host_tool_catalog_tokens", catalogTokens, "host_tools_predicted_withheld", catalogTokens > 0 && toolTokens == 0,
+		"estimated_input_tokens", before, "preparation_budget", window,
+		"window_observed", observed != nil || measurement.Status == "observed", "usable_tokens", budget.UsableTokens,
+		"reply_reserve_tokens", budget.ReplyReserveTokens, "manual", manual)
+	if !budget.Viable && !manual && job.contextOverflow == nil {
+		// The reserve is capped at half the window, so this needs an invalid
+		// policy: automatic compaction is off for this request, and says so.
+		a.logContextBudgetNotViable(job, measurement, window, budget)
+		a.logPreparedContext(job, req, projected, checkpoint, "dispatch")
+		return projected, nil
+	}
+	if job.keyframe != nil && !job.keyframe.sent && req.RequestSettings != nil && req.RequestSettings.ContextWindowTokens != nil {
+		projected.Keyframe += fmt.Sprintf(" | Agent-configured context budget %d tokens; preparation uses %d tokens after applying any known provider input limit.", *req.RequestSettings.ContextWindowTokens, window)
+		job.replaceUnsentHarnessKeyframe(&projected, projected.Keyframe)
+		req.Keyframe = projected.Keyframe
+	}
+	automaticRequired := false
+	if !manual {
+		automaticRequired = a.observedContextSummaryRequired(job, checkpoint, policy, budget, measurement)
+		automaticRequired = automaticRequired || job.contextOverflow != nil // the provider already rejected it
+		if !automaticRequired {
+			a.logPreparedContext(job, req, projected, checkpoint, "dispatch")
+			return projected, nil
+		}
+	}
+	keepTail := contextKeepTail(window, budget, toolTokens)
+	if manual {
+		keepTail = 0
+	}
+	selection, err := prepareContextSourcePlan(req, checkpoint, keepTail, automaticRequired)
+	plan := selection.plan
+	a.logContextSummaryPlan(job, target, measurement, budget, bodyTokens, toolTokens, keepTail, selection, plan, err)
+	if err != nil {
+		return req, err
+	}
+	if strings.TrimSpace(plan.Source) == "" {
+		if job.contextOverflow != nil {
+			return req, job.contextOverflowNoSource()
+		}
+		projected.ContextPreparationNoEffect = &seam.ContextPreparationNoEffect{Target: target, ObservedAt: time.Now().UTC(), Manual: manual}
+		a.log.Info("message: context summary preparation had no effect", "module", "message", "receipt", true,
+			"operation_id", target.OperationID, seam.LogKeyTraceID, job.op.traceID, "conversation_id", target.ConversationID,
+			"config_revision", job.op.configRevision.String(), "accepted_head_id", target.HeadID,
+			"accepted_generation", target.Generation, "working_revision", target.WorkingRevision, "manual", manual,
+			"observed_at", projected.ContextPreparationNoEffect.ObservedAt.Format(time.RFC3339Nano), "reason", "no_eligible_source")
+		a.mu.Lock()
+		job.op.forceContextSummary = false
+		a.mu.Unlock()
+		a.logPreparedContext(job, req, projected, checkpoint, "dispatch")
+		return projected, nil
+	}
+	a.log.Info("message: compacting conversation context", "module", "message",
+		"operation_id", job.op.operationID, "conversation_id", job.cmd.ConversationID,
+		"estimated_input_tokens", before, "preparation_budget", window,
+		"window_observed", observed != nil, "window_source", measurement.WindowSource,
+		"measurement_source", measurement.MeasurementSource, "covered_generation", plan.CoveredGeneration,
+		"covered_working_sequence", plan.CoveredWorkingSequence)
+	outputTokens, err := contextSummaryOutputReserve(window)
+	if err != nil {
+		return req, err
+	}
+	a.log.Info("message: context summary output reserve selected", "module", "message", "receipt", true,
+		"operation_id", job.op.operationID, "decision", "reserve_summary_output", "cause", "minimum_2048_or_quarter_window",
+		"window_tokens", window, "output_reserve_tokens", outputTokens, "input_budget_tokens", window-outputTokens)
+	var attempts []seam.OpaqueID
+	defer func() { job.policySummary = nil }()
+	summary, attempts, err := a.summarizeContextSource(ctx, job, adapter, projected, plan, checkpoint,
+		window, outputTokens, before, observed, attempts, manual)
+	if err != nil {
+		return req, err
+	}
+	if summary == "" {
+		return req, errContextSummaryUnusable
+	}
+	summary, err = contextplan.SealRetainedSummary(summary, plan.RetainedSource)
+	if err != nil {
+		return req, fmt.Errorf("retain exact context source: %w", err)
+	}
+	a.logRetainedContextSource(job, plan, summary)
+	created := seam.ContextCheckpoint{ID: seam.NewOpaqueID(), ConversationID: target.ConversationID,
+		Method: seam.ContextRetainedSummaryMethod, Trigger: "auto-threshold",
+		CoveredHeadID: target.HeadID, CoveredGeneration: plan.CoveredGeneration,
+		SourceDigest: plan.SourceDigest, Summary: summary, CreatedByOperationID: target.OperationID,
+		SummaryUsageAttemptIDs: attempts, CreatedAt: time.Now().UTC(), ModelWindow: observed,
+		SummarizedTurns:       plan.SummarizedTurns,
+		EstimatedTokensBefore: before}
+	if manual {
+		created.Trigger = "manual"
+	}
+	created.Trigger = job.contextOverflowTrigger(created.Trigger)
+	if checkpoint != nil {
+		created.ParentID = checkpoint.ID
+	}
+	if plan.CoveredWorkingSequence > 0 {
+		created.WorkingOperationID, created.CoveredWorkingSequence = target.OperationID, plan.CoveredWorkingSequence
+		created.SourceWorkingRevision = target.WorkingRevision
+	}
+	if created.CoveredGeneration != target.Generation {
+		return req, errors.New("context preparation did not cover the accepted history head")
+	}
+	prepared, err := contextplan.Project(req, &created)
+	if err != nil {
+		return req, err
+	}
+	candidate := prepared
+	candidate.ContextCheckpointFact = created.HostFact()
+	created.EstimatedTokensAfter = contextplan.Estimate(candidate) + toolTokens
+	if !manual && created.EstimatedTokensAfter >= before {
+		return req, errContextNotReduced
+	}
+	fitLimit := job.contextFitLimit(budget.Viable, budget.UsableTokens, window, outputTokens, req.MaxTokens)
+	if created.EstimatedTokensAfter > fitLimit {
+		return req, contextStillTooLarge{estimated: created.EstimatedTokensAfter, budget: fitLimit, window: window, route: req.Binding.RouteTypeID}
+	}
+	if err := store.SaveContextCheckpoint(ctx, target, created); err != nil {
+		return req, fmt.Errorf("save prepared conversation context: %w", err)
+	}
+	job.preparedEstimate = created.EstimatedTokensAfter
+	a.noteContextOverflowCompacted(ctx, job, created)
+	appendCompletedContextCheckpoint(job, &prepared, created)
+	prepared.Keyframe = candidate.Keyframe
+	a.mu.Lock()
+	job.op.forceContextSummary = false
+	a.mu.Unlock()
+	if job.keyframe == nil || !job.keyframe.sent {
+		prepared.Keyframe = strings.ReplaceAll(prepared.Keyframe, "context trimmed: unknown", "context compacted: yes; checkpoint "+string(created.ID))
+		job.replaceUnsentHarnessKeyframe(&prepared, prepared.Keyframe)
+	}
+	a.log.Info("message: conversation context compacted", "module", "message", "operation_id", job.op.operationID,
+		"conversation_id", target.ConversationID, "checkpoint_id", created.ID,
+		"estimated_tokens_before", before, "estimated_tokens_after", created.EstimatedTokensAfter)
+	a.logPreparedContext(job, req, prepared, &created, "dispatch")
+	return prepared, nil
+}

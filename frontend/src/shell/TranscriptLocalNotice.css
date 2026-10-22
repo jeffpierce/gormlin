@@ -1,0 +1,28 @@
+@import '../tokens/index.css';
+
+.transcriptLocalNotice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  padding-inline-start: var(--space-sm);
+  border-inline-start: 2px solid var(--color-error-text);
+  color: var(--color-error-text);
+  font-size: var(--font-size-13);
+  line-height: var(--line-height-prose-tight);
+  overflow-wrap: anywhere;
+}
+.transcriptLocalNotice button {
+  min-height: var(--target-min);
+  padding: 0 var(--space-sm);
+  border: var(--space-hairline) solid var(--color-border-default);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+@media (forced-colors: active) {
+  .transcriptLocalNotice { border-color: CanvasText; color: CanvasText; }
+  .transcriptLocalNotice button { border-color: CanvasText; background: Canvas; color: CanvasText; }
+}

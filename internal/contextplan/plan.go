@@ -1,0 +1,297 @@
+// Package contextplan builds detached provider prompt views from durable
+// transcript and working-turn state. It does not mutate canonical input.
+package contextplan
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/jeffpierce/gormlin/internal/childreport"
+	"github.com/jeffpierce/gormlin/internal/provider"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// Plan describes a detached prompt projection. Source is the narrative view;
+// retained excerpts bypass rewriting. SourceDigest covers the canonical input.
+type Plan struct {
+	Request                seam.DispatchRequest
+	Source                 string
+	SourceView             string
+	RetainedSource         []RetainedSourceExcerpt
+	CoveredGeneration      int
+	CoveredWorkingSequence uint64
+	SourceDigest           string
+	SummarizedTurns        []seam.ContextSummarizedTurn
+	EstimatedTokensBefore  int64
+	EstimatedTokensAfter   int64
+}
+
+// Project applies an already-created checkpoint to a detached provider view.
+func Project(req seam.DispatchRequest, cp *seam.ContextCheckpoint) (seam.DispatchRequest, error) {
+	out := projectChildContent(req)
+	if out.SourceTrustInstructions == "" {
+		var err error
+		out, err = projectInboxTrust(out)
+		if err != nil {
+			return seam.DispatchRequest{}, err
+		}
+	}
+	if cp == nil {
+		return projectGoalControlHistory(out), nil
+	}
+	if cp.CoveredGeneration < 0 || cp.CoveredGeneration > req.History.Conversation.Generation {
+		return seam.DispatchRequest{}, fmt.Errorf("checkpoint generation %d outside transcript generation %d", cp.CoveredGeneration, req.History.Conversation.Generation)
+	}
+	if cp.ConversationID != "" && req.Command.ConversationID != "" && cp.ConversationID != req.Command.ConversationID {
+		return seam.DispatchRequest{}, errors.New("checkpoint conversation does not match dispatch")
+	}
+	out.ContextSummary = joinSummary(out.ContextSummary, cp.Summary)
+	entries := make([]seam.TranscriptEntry, 0, len(out.History.Entries))
+	for _, e := range out.History.Entries {
+		if e.ConversationGeneration <= cp.CoveredGeneration {
+			continue
+		}
+		if cp.WorkingOperationID != "" && e.OperationID == cp.WorkingOperationID && e.WorkingTurns != nil {
+			seq := projectSequence(*e.WorkingTurns, cp.CoveredWorkingSequence)
+			e.WorkingTurns = &seq
+		}
+		entries = append(entries, compactEntry(e))
+	}
+	out.History.Entries = entries
+	if out.WorkingTurns != nil {
+		// WorkingOperationID matches the operation identity in the accepted
+		// command envelope; otherwise it may only apply to matching history.
+		if cp.WorkingOperationID != "" && cp.WorkingOperationID == out.Command.OperationID {
+			seq := projectSequence(*out.WorkingTurns, cp.CoveredWorkingSequence)
+			out.WorkingTurns = &seq
+		} else {
+			seq := *out.WorkingTurns
+			seq.Turns = append([]seam.WorkingTurn(nil), seq.Turns...)
+			out.WorkingTurns = &seq
+		}
+	}
+	return projectGoalControlHistory(out), nil
+}
+
+func projectChildContent(r seam.DispatchRequest) seam.DispatchRequest {
+	r.Command.Input = childreport.CompactProviderView(r.Command.Input)
+	r.Command.InboxBatch = append([]seam.InboxItem(nil), r.Command.InboxBatch...)
+	for i := range r.Command.InboxBatch {
+		r.Command.InboxBatch[i].Content = childreport.CompactProviderView(r.Command.InboxBatch[i].Content)
+	}
+	r.History.Entries = append([]seam.TranscriptEntry(nil), r.History.Entries...)
+	for i := range r.History.Entries {
+		r.History.Entries[i] = compactEntry(r.History.Entries[i])
+		r.History.Entries[i].InboxItems = append([]seam.InboxItem(nil), r.History.Entries[i].InboxItems...)
+		for j := range r.History.Entries[i].InboxItems {
+			r.History.Entries[i].InboxItems[j].Content = childreport.CompactProviderView(r.History.Entries[i].InboxItems[j].Content)
+		}
+	}
+	if r.WorkingTurns != nil {
+		s := compactSequence(*r.WorkingTurns)
+		r.WorkingTurns = &s
+	}
+	return r
+}
+
+func compactEntry(e seam.TranscriptEntry) seam.TranscriptEntry {
+	e.Input = childreport.CompactProviderView(e.Input)
+	if e.Response != nil {
+		c := childreport.CompactProviderView(*e.Response)
+		e.Response = &c
+	}
+	if e.WorkingTurns != nil {
+		s := compactSequence(*e.WorkingTurns)
+		e.WorkingTurns = &s
+	}
+	return e
+}
+func compactSequence(s seam.WorkingTurnSequence) seam.WorkingTurnSequence {
+	s.Turns = append([]seam.WorkingTurn(nil), s.Turns...)
+	for i := range s.Turns {
+		s.Turns[i].Content = childreport.CompactProviderView(s.Turns[i].Content)
+	}
+	return s
+}
+func projectSequence(s seam.WorkingTurnSequence, covered uint64) seam.WorkingTurnSequence {
+	out := s
+	out.Turns = make([]seam.WorkingTurn, 0, len(s.Turns))
+	for _, t := range s.Turns {
+		if t.Sequence == 0 || t.Sequence > covered {
+			out.Turns = append(out.Turns, t)
+		}
+	}
+	return out
+}
+func joinSummary(a, b string) string {
+	if a == "" {
+		return b
+	}
+	if b == "" {
+		return a
+	}
+	return a + "\n\n" + b
+}
+
+// Estimate returns a heuristic estimate from UTF-8 JSON bytes plus fixed
+// structural overhead. This is an estimate, never provider-observed usage.
+func Estimate(req seam.DispatchRequest) int64 {
+	var b strings.Builder
+	b.WriteString(req.ContextSummary)
+	b.WriteString(req.Keyframe)
+	b.WriteString(seam.HostGoalControlPrompt(req.Command.OperationID, req.HostGoalControlEvents, false))
+	b.WriteString(provider.HostContextInstructions(req))
+	if req.History.Recovery != nil {
+		b.WriteString(req.History.Recovery.Text)
+	}
+	writeJSON := func(v any) {
+		raw, err := json.Marshal(v)
+		if err == nil {
+			b.Write(raw)
+		}
+	}
+	if req.AgentDefinition != nil {
+		b.WriteString(provider.ComposeStandingAgentInstructions(req.AgentDefinition.EffectiveInstructions()))
+	}
+	for _, e := range req.History.Entries {
+		if e.WorkingTurns != nil {
+			writeJSON(map[string]any{"generation": e.ConversationGeneration, "working_turns": e.WorkingTurns})
+		} else {
+			writeJSON(map[string]any{"generation": e.ConversationGeneration, "input": e.Input, "response": e.Response})
+		}
+	}
+	hasAcceptedInput := false
+	if req.WorkingTurns != nil {
+		writeJSON(req.WorkingTurns)
+		for _, t := range req.WorkingTurns.Turns {
+			if t.Sequence == 0 {
+				hasAcceptedInput = true
+				break
+			}
+		}
+	}
+	// Include instructions/settings and provider-facing command framing, while
+	// keeping credentials and host callbacks out of both payload and estimate.
+	writeJSON(req.RequestSettings)
+	if !hasAcceptedInput {
+		writeJSON(req.Command.Input)
+	}
+	n := int64(b.Len())
+	return (n+2)/3 + int64(24+len(req.History.Entries)*4)
+}
+
+// Prepare projects any prior checkpoint, then removes oldest whole committed
+// entries and closed current-operation tool cohorts until the requested tail
+// budget is met (or no safe unit remains).
+func Prepare(req seam.DispatchRequest, cp *seam.ContextCheckpoint, keepTailTokens int64, views ...string) (Plan, error) {
+	view := SourceViewHistorical
+	if len(views) > 1 {
+		return Plan{}, errors.New("multiple summary source views requested")
+	}
+	if len(views) == 1 {
+		view = views[0]
+	}
+	projected, err := Project(req, cp)
+	if err != nil {
+		return Plan{}, err
+	}
+	before := Estimate(projected)
+	coveredGen, coveredSeq := 0, uint64(0)
+	if len(projected.History.Entries) == 0 {
+		coveredGen = req.History.Conversation.Generation
+	}
+	if cp != nil {
+		coveredGen = cp.CoveredGeneration
+		if cp.WorkingOperationID != "" && cp.WorkingOperationID == req.Command.OperationID {
+			coveredSeq = cp.CoveredWorkingSequence
+		}
+	}
+	var source []any
+	var summarized []seam.ContextSummarizedTurn
+	if len(projected.History.Entries) > 0 && Estimate(projected) > keepTailTokens {
+		// Checkpoint persistence accepts the source at the transcript's latest
+		// head. Keep that boundary simple: summarize every remaining committed
+		// row in one source, then retain only the active operation tail.
+		for _, e := range projected.History.Entries {
+			source = append(source, sourceEntry(e))
+			summarized = append(summarized, summarizedEntry(e))
+		}
+		coveredGen = req.History.Conversation.Generation
+		projected.History.Entries = nil
+	}
+	if projected.WorkingTurns != nil && Estimate(projected) > keepTailTokens {
+		seq, units := closedCohorts(*projected.WorkingTurns)
+		for i := 0; i < len(units); i++ {
+			unit := units[i]
+			if Estimate(projected) <= keepTailTokens {
+				break
+			}
+			turns := seq.Turns[unit.start:unit.end]
+			source = append(source, sourceTurns(turns))
+			summarized = append(summarized, summarizedWorkingTurns(req.Command.OperationID, turns))
+			coveredSeq = max(coveredSeq, seq.Turns[unit.end-1].Sequence)
+			seq.Turns = append(seq.Turns[:unit.start], seq.Turns[unit.end:]...)
+			projected.WorkingTurns = &seq
+			// Indices shift after removal; recalculate remaining cohorts.
+			seq, units = closedCohorts(seq)
+			i = -1
+		}
+		projected.WorkingTurns = &seq
+	}
+	canonical := ""
+	if len(source) > 0 {
+		canonical = marshalSource(projected.ContextSummary, source, summarized)
+	}
+	compact, retained, err := prepareSummarySource(canonical, cp != nil && cp.Method == seam.ContextRetainedSummaryMethod, view)
+	if err != nil {
+		return Plan{}, err
+	}
+	hash := sha256.Sum256([]byte(canonical))
+	return Plan{Request: projected, Source: compact, SourceView: view, RetainedSource: retained, CoveredGeneration: coveredGen,
+		CoveredWorkingSequence: coveredSeq, SourceDigest: hex.EncodeToString(hash[:]), SummarizedTurns: summarized,
+		EstimatedTokensBefore: before, EstimatedTokensAfter: Estimate(projected)}, nil
+}
+
+func marshalSource(prior string, rows []any, summarized []seam.ContextSummarizedTurn) string {
+	obj := map[string]any{"prior_summary": prior, "removed_source_data": rows, "summarized_turns": summarized}
+	raw, _ := json.Marshal(obj)
+	return string(raw)
+}
+func sourceEntry(e seam.TranscriptEntry) any {
+	out := map[string]any{"kind": "committed_entry", "generation": e.ConversationGeneration, "operation_id": e.OperationID}
+	if e.WorkingTurns != nil {
+		out["turn_data"] = sourceTurns(e.WorkingTurns.Turns)
+	} else {
+		out["user_data"] = textData(e.Input)
+		out["assistant_data"] = textData(derefContent(e.Response))
+	}
+	return out
+}
+func derefContent(c *seam.Content) seam.Content {
+	if c == nil {
+		return seam.Content{}
+	}
+	return *c
+}
+func sourceTurns(ts []seam.WorkingTurn) any {
+	rows := make([]any, 0, len(ts))
+	for _, t := range ts {
+		rows = append(rows, map[string]any{"sequence": t.Sequence, "role": t.Role, "quoted_data": textData(t.Content)})
+	}
+	return rows
+}
+func textData(c seam.Content) []map[string]string {
+	out := make([]map[string]string, 0, len(c.Blocks))
+	for _, b := range c.Blocks {
+		if b.Type == seam.ContentBlockText || b.Type == seam.ContentBlockReasoning {
+			out = append(out, map[string]string{"type": string(b.Type), "text": b.Text})
+		} else if raw, err := json.Marshal(b); err == nil {
+			out = append(out, map[string]string{"type": "quoted_structured_data", "text": string(raw)})
+		}
+	}
+	return out
+}

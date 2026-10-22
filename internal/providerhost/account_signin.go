@@ -1,0 +1,102 @@
+package providerhost
+
+import (
+	"context"
+	"path/filepath"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/codexsignin"
+	"github.com/jeffpierce/gormlin/internal/credentialauthority"
+	"github.com/jeffpierce/gormlin/internal/providerconfig"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// LaunchAccountSignIn opens `codex login` in a visible terminal with
+// CODEX_HOME set to the exact home this Codex account reads its login from,
+// using the Codex executable the account's own route selected. The operator
+// signs in through Codex; when login writes auth.json there, the account's
+// unavailable route is retried by route recovery (at most ~10 s later) and
+// picks the login up. Nothing here reads the login or the terminal.
+func (a *AccountAdmin) LaunchAccountSignIn(ctx context.Context, request seam.ProviderAccountSignIn, endpoint seam.SurfaceEndpoint) (seam.ProviderAccountSignInReply, error) {
+	var out seam.ProviderAccountSignInReply
+	if ctx == nil || a == nil || a.config == nil || a.resources == nil || a.resources.Credentials == nil {
+		return out, accountError(seam.CodeRouteUnavailable, "account_admin_unavailable")
+	}
+	if !enrollmentText(string(request.CommandID)) || !enrollmentText(request.AccountID) || !endpointValid(endpoint) {
+		return out, accountError(seam.CodeProtocolUnqualified, "account_request_invalid")
+	}
+	snapshot, err := a.config.Read(ctx)
+	if err != nil || snapshot.Config.Providers == nil {
+		return out, accountError(seam.CodeRouteUnavailable, "account_configuration_unavailable")
+	}
+	desired := snapshot.Config.Providers.Desired
+	var route providerconfig.Route
+	for _, candidate := range desired.Routes {
+		if candidate.AccountID == request.AccountID && candidate.TypeID == providerconfig.RouteTypeOpenAISubscriptionAppServer {
+			route = candidate
+		}
+	}
+	if route.ID == "" {
+		return out, signInError("account_signin_not_codex", "")
+	}
+	sourceID := ""
+	for _, ref := range desired.Credentials {
+		if ref.ID == route.CredentialID {
+			sourceID = ref.SourceID
+		}
+	}
+	summaries, err := sourceSummariesByID(ctx, a.resources.Credentials)
+	if err != nil {
+		return out, accountError(seam.CodeLedgerBusy, "account_source_lookup_unavailable")
+	}
+	source, ok := summaries[sourceID]
+	if !ok || source.Class != credentialauthority.SourceClassSignInFile || !filepath.IsAbs(source.Path) {
+		return out, accountError(seam.CodeConfigConflict, "account_credential_missing")
+	}
+	home := filepath.Dir(source.Path)
+	installation, err := decodeProcessInstallation(route.TypeID, route.Settings)
+	if err != nil {
+		return out, signInError("account_signin_codex_unresolved", home)
+	}
+	resolved := resolveCodexInstallation(installation, a.log, string(request.CommandID))
+	if resolved.Path == "" {
+		return out, signInError("account_signin_codex_unresolved", home)
+	}
+	plan, err := codexsignin.NewPlan(resolved.Path, home)
+	if err != nil {
+		a.log.Warn("codex account sign-in refused", "module", "providerhost", "receipt", true, "command_id", request.CommandID,
+			"account_id", request.AccountID, "sign_in_home", home, "codex_path", resolved.Path, "cause", codexsignin.Cause(err))
+		return out, signInError("account_signin_path_not_launchable", home)
+	}
+	if err := codexsignin.Launch(ctx, plan); err != nil {
+		a.log.Warn("codex account sign-in launch failed", "module", "providerhost", "receipt", true, "command_id", request.CommandID,
+			"account_id", request.AccountID, "sign_in_home", home, "command_line", plan.CommandLine(), "cause", codexsignin.Cause(err))
+		return out, signInError("account_signin_launch_failed", plan.CommandLine())
+	}
+	a.resources.codexLogins.markSignInLaunched(sourceID, request.AccountID, home, time.Now().UTC())
+	a.log.Info("codex account sign-in launched", "module", "providerhost", "receipt", true, "command_id", request.CommandID,
+		"account_id", request.AccountID, "route_instance_id", route.ID, "source_id", sourceID, "sign_in_home", home,
+		"command_line", plan.CommandLine())
+	return seam.ProviderAccountSignInReply{SchemaVersion: seam.ProviderAccountSignInSchema, CommandID: request.CommandID,
+		AccountID: request.AccountID, State: "launched", SignInLocation: home, CommandLine: plan.CommandLine()}, nil
+}
+
+func signInError(cause, detail string) error {
+	message := "Gormlin could not open the sign-in for this account."
+	code := seam.CodeConfigConflict
+	switch cause {
+	case "account_signin_not_codex":
+		message = "Only Codex accounts sign in from here. A Claude subscription account uses the Claude Code sign-in; a key account uses Replace key."
+	case "account_signin_codex_unresolved":
+		code = seam.CodeRouteUnavailable
+		message = "The Codex program this account uses could not be found. Reinstall Codex or add the account again with the Codex you use. Its sign-in home is " + detail + "."
+	case "account_signin_path_not_launchable":
+		message = "This account's Codex path or sign-in home contains characters a terminal cannot be given safely. Its sign-in home is " + detail + "."
+	case "account_signin_launch_failed":
+		code = seam.CodeRouteUnavailable
+		message = "Gormlin could not open a terminal. Run this yourself to sign in: " + detail
+	}
+	return seam.TypedError{Code: code, Phase: seam.PhaseValidation, Retryability: seam.RetryNever, Fallback: seam.FallbackNever,
+		Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction, Message: message, CauseType: seam.RefusalDependencyUnavailable,
+		UnderlyingCause: seam.UnderlyingCause{Source: "provider-account-signin", Type: cause, Message: message}}
+}

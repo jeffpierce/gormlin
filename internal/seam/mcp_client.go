@@ -1,0 +1,109 @@
+package seam
+
+import (
+	"context"
+	"encoding/json"
+)
+
+// MCPServerConfig is the configuration authority's external-server value.
+// Secret-bearing headers/environment are resolved from named host variables.
+type MCPServerConfig struct {
+	Name                   string            `json:"name"`
+	Enabled                bool              `json:"enabled"`
+	ReadOnly               bool              `json:"read_only,omitempty"`
+	Transport              string            `json:"transport"`
+	Command                string            `json:"command,omitempty"`
+	Arguments              []string          `json:"arguments,omitempty"`
+	WorkingDirectory       string            `json:"working_directory,omitempty"`
+	URL                    string            `json:"url,omitempty"`
+	Environment            map[string]string `json:"environment,omitempty"`
+	EnvironmentFrom        map[string]string `json:"environment_from,omitempty"`
+	HeaderEnvironment      map[string]string `json:"header_environment,omitempty"`
+	BearerTokenEnvironment string            `json:"bearer_token_environment,omitempty"`
+}
+
+// MCPServerView never returns literal environment values. Environment is nil
+// in its embedded configuration; only their names may be shown to an editor.
+// An omitted Environment in a whole-list patch preserves the existing map for
+// the exact server name; an explicit empty map clears it.
+type MCPServerView struct {
+	MCPServerConfig
+	EnvironmentKeys []string `json:"environment_keys,omitempty"`
+	URLRedacted     bool     `json:"url_redacted,omitempty"`
+}
+
+// MCPServerPatch keeps a redacted URL unchanged unless the operator edits it.
+// PreserveURL is command intent and never becomes stored configuration.
+type MCPServerPatch struct {
+	MCPServerConfig
+	PreserveURL bool `json:"preserve_url,omitempty"`
+}
+
+type MCPServerState struct {
+	Name            string `json:"name"`
+	Transport       string `json:"transport"`
+	SavedEnabled    bool   `json:"saved_enabled"`
+	RuntimeEnabled  bool   `json:"runtime_enabled"`
+	State           string `json:"state"`
+	Generation      uint64 `json:"generation"`
+	ConfigRevision  uint64 `json:"config_revision"`
+	CatalogCount    int    `json:"catalog_count"`
+	CatalogStale    bool   `json:"catalog_stale"`
+	Cause           string `json:"cause,omitempty"`
+	StderrTail      string `json:"stderr_tail,omitempty"`
+	ObservedAt      string `json:"observed_at"`
+	ResolvedCommand string `json:"resolved_command,omitempty"`
+	ProcessID       int    `json:"process_id,omitempty"`
+	ProtocolVersion string `json:"protocol_version,omitempty"`
+}
+
+type MCPRemoteTool struct {
+	Name       string          `json:"name"`
+	Descriptor json.RawMessage `json:"descriptor"`
+}
+
+// MCPCallResult retains the matched remote result without narrowing its union
+// or floating-point decoding of structuredContent. It is untrusted data.
+type MCPCallResult struct {
+	Server     string          `json:"server"`
+	Tool       string          `json:"tool"`
+	Generation uint64          `json:"generation"`
+	Result     json.RawMessage `json:"result"`
+}
+
+type MCPStatusReply struct {
+	Servers    []MCPServerState `json:"servers"`
+	ObservedAt string           `json:"observed_at"`
+}
+
+type MCPControlRequest struct {
+	Action     string `json:"action"`
+	ServerName string `json:"server_name"`
+}
+
+type MCPCatalogRequest struct {
+	Server  string `json:"server"`
+	Offset  int    `json:"offset"`
+	Refresh bool   `json:"refresh,omitempty"`
+}
+
+type MCPCatalogPage struct {
+	Server        string            `json:"server"`
+	ToolCount     int               `json:"tool_count"`
+	Offset        int               `json:"offset"`
+	ReturnedCount int               `json:"returned_count"`
+	CatalogBytes  int               `json:"catalog_bytes"`
+	OmittedCount  int               `json:"omitted_count"`
+	NextOffset    *int              `json:"next_offset"`
+	Truncated     bool              `json:"truncated"`
+	Tools         []json.RawMessage `json:"tools"`
+}
+
+type MCPGateway interface {
+	Status(context.Context) ([]MCPServerState, error)
+	Enable(context.Context, string) (MCPServerState, error)
+	Disable(context.Context, string) (MCPServerState, error)
+	Reconnect(context.Context, string) (MCPServerState, error)
+	Catalog(context.Context, string, bool) ([]MCPRemoteTool, error)
+	Call(context.Context, string, string, json.RawMessage) (MCPCallResult, error)
+}

@@ -1,0 +1,92 @@
+import { useId, useState } from 'react';
+import type { HostClient } from '../bridge/client';
+import type { ProviderAccountAction } from '../bridge/providerAccountRequests';
+import { providerKeyGuidance } from '../providers/providerKeyGuidance';
+import { StatusIndicator } from '../primitives/status-indicator/StatusIndicator';
+import { stateFor } from '../state-vocab';
+import { adminErrorText } from './adminErrorText';
+import { accountReceiptLines, type AccountSource } from './providerAccountSource';
+import type { ProviderAccountRow } from './providerAccounts';
+
+/*
+ * One account's changes, in Jeff's Save model: choose what to change, then
+ * Save. Disable keeps everything and stops billing the account; Remove deletes
+ * it from Gormlin; Replace key puts a different key on the same account, payer
+ * lane and models. Sign in (Codex) opens Codex's own login against this
+ * account's own sign-in home - the operator signs in there.
+ */
+
+type Choice = '' | ProviderAccountAction;
+
+export function ProviderAccountActions({ client, row, source, revision, onChanged }: {
+  readonly client: HostClient; readonly row: ProviderAccountRow; readonly source: AccountSource;
+  readonly revision: number; readonly onChanged: () => Promise<unknown>;
+}) {
+  const id = useId();
+  const [choice, setChoice] = useState<Choice>('');
+  const [key, setKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [lines, setLines] = useState<readonly string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [signIn, setSignIn] = useState<string | null>(null);
+  const guidance = source.keyGuidance ? providerKeyGuidance[source.keyGuidance] : undefined;
+  const enabled = row.account.enabled;
+  const canSave = choice !== '' && !busy && (choice !== 'replace_key' || key.trim().length > 0);
+
+  const save = async () => {
+    if (!canSave) return;
+    setBusy(true); setError(null); setLines([]);
+    try {
+      const reply = await client.updateProviderAccount({ accountID: row.account.account_id, action: choice, expectedRevision: revision,
+        ...(choice === 'replace_key' ? { secret: key } : {}) });
+      setKey(''); setChoice('');
+      setLines(accountReceiptLines(reply));
+      await onChanged();
+    } catch (cause) {
+      setError(adminErrorText(cause, 'The account change was not applied.'));
+    } finally { setBusy(false); }
+  };
+
+  const launchSignIn = async () => {
+    setBusy(true); setError(null); setSignIn(null);
+    try {
+      const reply = await client.launchProviderAccountSignIn(row.account.account_id);
+      setSignIn(`Codex sign-in opened for ${reply.sign_in_location}. Finish in the browser; the account picks the new sign-in up within a few seconds.`);
+    } catch (cause) {
+      setError(adminErrorText(cause, 'The sign-in could not be opened.'));
+    } finally { setBusy(false); }
+  };
+
+  return <div className="providerAccounts__accountActions">
+    {source.codex && <div className="providerAccounts__actions">
+      <button type="button" disabled={busy} onClick={() => void launchSignIn()}>Sign in</button>
+      {signIn && <span role="status" className="providerAccounts__meta">{signIn}</span>}
+    </div>}
+    <div className="providerAccounts__actions">
+      <label htmlFor={`${id}-change`} className="providerAccounts__meta">Change</label>
+      <select id={`${id}-change`} value={choice} disabled={busy}
+        onChange={(event) => { setChoice(event.target.value as Choice); setError(null); setLines([]); }}>
+        <option value="">Choose a change</option>
+        {enabled ? <option value="disable">Disable account</option> : <option value="enable">Enable account</option>}
+        {guidance && <option value="replace_key">Replace key</option>}
+        <option value="remove">Remove account</option>
+      </select>
+      <button type="button" className="providerAccounts__primary" disabled={!canSave} onClick={() => void save()}>{busy ? 'Saving…' : 'Save'}</button>
+    </div>
+    {choice === 'replace_key' && guidance && <div className="providerAccounts__field">
+      <label htmlFor={`${id}-key`}>New key for {row.account.label}</label>
+      <p className="providerAccounts__keyGuidance">Get a key from {guidance.where}
+        {guidance.url !== undefined && <> <a href={guidance.url} target="_blank" rel="noreferrer">Open key page</a></>}</p>
+      <p className="providerAccounts__keyGuidance">Looks like <code>{guidance.looksLike}</code></p>
+      <input id={`${id}-key`} type="password" autoComplete="off" spellCheck={false} placeholder={guidance.placeholder}
+        value={key} disabled={busy} onChange={(event) => setKey(event.target.value)} />
+      {source.credential?.source_class === 'environment' && <p className="providerAccounts__keyGuidance">This account then uses the pasted key instead of the one in your environment.</p>}
+    </div>}
+    {choice === 'remove' && <p className="providerAccounts__keyGuidance">Removing deletes this account, its models and its payer lane from Gormlin
+      {source.credential?.source_class === 'pasted_key' ? ', and erases the key Gormlin stored for it' : ''}. Past turns keep their record.</p>}
+    {choice === 'disable' && <p className="providerAccounts__keyGuidance">Disabling keeps the account and its models, and stops anything from billing it until you enable it.</p>}
+    {lines.length > 0 && <div role="status">{lines.map((line) => <p key={line} className="providerAccounts__meta">
+      <StatusIndicator state={stateFor('completed')} showWord={false} />{line}</p>)}</div>}
+    {error && <p className="providerAccounts__cause" role="alert"><StatusIndicator state={stateFor('failed')} showWord={false} />{error}</p>}
+  </div>;
+}

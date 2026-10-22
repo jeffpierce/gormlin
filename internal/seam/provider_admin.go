@@ -1,0 +1,192 @@
+package seam
+
+import (
+	"context"
+	"time"
+)
+
+// ProviderAdminReader is the read-only provider topology boundary used by the
+// diagnostic bridge. Implementations may observe durable configuration and
+// runtime values, but never perform provider, credential-source, or process
+// work while answering this query.
+type ProviderAdminReader interface {
+	ReadProviderTopology(context.Context) (ProviderTopology, error)
+}
+
+const (
+	ProviderTopologySchema        = "gormlin.provider.topology.read.v1"
+	TopologyStateConfigured       = "configured"
+	TopologyStateActive           = "active"
+	TopologyStateHeld             = "held"
+	TopologyStateClosed           = "closed"
+	TopologyStateUnavailable      = "unavailable"
+	TopologyStateRevisionMismatch = "revision_mismatch"
+	TopologyBindingConfigured     = "configured"
+	TopologyBindingActivated      = "activated"
+	TopologyBindingHeld           = "held"
+)
+
+// ProviderTopology is an explicit, sanitized projection. It intentionally
+// does not embed providerconfig.Desired or providerruntime.BindingSnapshot:
+// both contain fields whose future additions must not silently cross the
+// bridge.
+type ProviderTopology struct {
+	SchemaVersion   string                           `json:"schema_version"`
+	ConfigRevision  uint64                           `json:"config_revision"`
+	RuntimeRevision uint64                           `json:"runtime_revision"`
+	RuntimeState    string                           `json:"runtime_state"`
+	Vendors         []ProviderTopologyVendor         `json:"vendors"`
+	Accounts        []ProviderTopologyAccount        `json:"accounts"`
+	BillingLanes    []ProviderTopologyBillingLane    `json:"billing_lanes"`
+	Credentials     []ProviderTopologyCredential     `json:"credentials"`
+	Routes          []ProviderTopologyRoute          `json:"routes"`
+	Bindings        []ProviderTopologyBinding        `json:"bindings"`
+	RuntimeBindings []ProviderTopologyRuntimeBinding `json:"runtime_bindings"`
+	Resources       []ProviderTopologyResource       `json:"resources"`
+	Holds           []ProviderTopologyHold           `json:"holds"`
+}
+
+type ProviderTopologyVendor struct {
+	ID      string `json:"vendor_id"`
+	Label   string `json:"label"`
+	Enabled bool   `json:"enabled"`
+}
+
+type ProviderTopologyAccount struct {
+	ID       string `json:"account_id"`
+	VendorID string `json:"vendor_id"`
+	Label    string `json:"label"`
+	Purpose  string `json:"purpose"`
+	Enabled  bool   `json:"enabled"`
+	// ImageGeneration is the account's hosted image generation opt-in
+	// (account_image_generation.go), so the composer can say it is off.
+	ImageGeneration bool `json:"image_generation,omitempty"`
+}
+
+type ProviderTopologyBillingLane struct {
+	ID            string `json:"billing_lane_id"`
+	Label         string `json:"label"`
+	IntendedClass string `json:"intended_class"`
+}
+
+type ProviderTopologyCredential struct {
+	ID        string `json:"credential_reference_id"`
+	AccountID string `json:"account_id"`
+	SourceID  string `json:"source_id"`
+	Enabled   bool   `json:"enabled"`
+	// SourceClass says where the credential is read from, without the
+	// credential: environment | pasted_key | sign_in_file | local_endpoint |
+	// unknown. Empty when the ledger row could not be read.
+	SourceClass string `json:"source_class,omitempty"`
+	// SourceKind is the registered source kind id (no material).
+	SourceKind string `json:"source_kind,omitempty"`
+	// EnvironmentName is the variable NAME an environment source reads.
+	EnvironmentName string `json:"environment_name,omitempty"`
+	// SignInLocation is the directory holding a sign-in file source (a Codex
+	// home or the Claude Code config directory). A path, never its contents.
+	SignInLocation string `json:"sign_in_location,omitempty"`
+	// SignInState is a Codex sign-in's observed state: chatgpt |
+	// not_signed_in | not_chatgpt | unreadable. Empty for other sources.
+	SignInState string `json:"sign_in_state,omitempty"`
+	// SignInLogin is a short non-reversible fingerprint of the ChatGPT login
+	// the sign-in last held (never the account identifier), and since when.
+	SignInLogin      string     `json:"sign_in_login,omitempty"`
+	SignInLoginSince *time.Time `json:"sign_in_login_since,omitempty"`
+	// SignInPreviousLogin is the login it held before its last change.
+	SignInPreviousLogin string     `json:"sign_in_previous_login,omitempty"`
+	SignInLoginChanged  *time.Time `json:"sign_in_login_changed_at,omitempty"`
+	// SignInNotice is one sentence naming a payer problem with this account's
+	// sign-in; SignInNoticeCause is its closed cause: not_signed_in |
+	// not_chatgpt | unreadable | shared_sign_in | shared_login | login_changed.
+	SignInNotice      string `json:"sign_in_notice,omitempty"`
+	SignInNoticeCause string `json:"sign_in_notice_cause,omitempty"`
+}
+
+type ProviderTopologyRoute struct {
+	ID                 string          `json:"route_instance_id"`
+	AccountID          string          `json:"account_id"`
+	TypeID             string          `json:"route_type_id"`
+	CredentialID       string          `json:"credential_reference_id"`
+	BillingLaneID      string          `json:"billing_lane_id,omitempty"`
+	Modes              []ExecutionMode `json:"execution_modes,omitempty"`
+	Label              string          `json:"label"`
+	Enabled            bool            `json:"enabled"`
+	Generation         int             `json:"generation"`
+	Availability       string          `json:"availability"`
+	UnavailableCause   string          `json:"unavailable_cause,omitempty"`
+	UnavailableMessage string          `json:"unavailable_message,omitempty"`
+	UnavailableAt      string          `json:"unavailable_at,omitempty"`
+}
+
+type ProviderTopologyBinding struct {
+	ID                    string        `json:"model_binding_id"`
+	RouteID               string        `json:"route_instance_id"`
+	AccountID             string        `json:"account_id"`
+	RouteTypeID           string        `json:"route_type_id"`
+	RouteGeneration       int           `json:"route_generation"`
+	VendorModelID         string        `json:"vendor_model_id"`
+	Mode                  ExecutionMode `json:"execution_mode"`
+	BillingLaneID         string        `json:"billing_lane_id"`
+	Label                 string        `json:"label"`
+	Enabled               bool          `json:"enabled"`
+	Status                string        `json:"status"`
+	HoldCause             string        `json:"hold_cause,omitempty"`
+	CredentialReferenceID string        `json:"credential_reference_id,omitempty"`
+	CredentialGeneration  int64         `json:"credential_generation,omitempty"`
+	ResolverRevision      int64         `json:"resolver_revision,omitempty"`
+	SourceRevision        int64         `json:"source_revision,omitempty"`
+	ReferenceRevision     int64         `json:"reference_revision,omitempty"`
+	GrantRevision         int64         `json:"grant_revision,omitempty"`
+	PinID                 string        `json:"pin_id,omitempty"`
+	PinRevision           int64         `json:"pin_revision,omitempty"`
+	SubjectNamespace      string        `json:"subject_namespace,omitempty"`
+}
+
+type ProviderTopologyRuntimeBinding struct {
+	ModelBindingID        string               `json:"model_binding_id"`
+	AccountID             string               `json:"account_id"`
+	RouteID               string               `json:"route_instance_id"`
+	RouteTypeID           string               `json:"route_type_id"`
+	RouteGeneration       int                  `json:"route_generation"`
+	VendorModelID         string               `json:"vendor_model_id"`
+	Mode                  ExecutionMode        `json:"execution_mode"`
+	VendorID              string               `json:"vendor_id"`
+	AccountLabel          string               `json:"account_label"`
+	BillingLaneID         string               `json:"billing_lane_id"`
+	IntendedClass         string               `json:"intended_class"`
+	ConfiguredAuthSource  string               `json:"configured_auth_source"`
+	CredentialReferenceID string               `json:"credential_reference_id"`
+	CredentialGeneration  int64                `json:"credential_generation"`
+	PinID                 string               `json:"pin_id"`
+	PinRevision           int64                `json:"pin_revision"`
+	ExpectedAuthClass     AuthClass            `json:"expected_auth_class"`
+	NativeHome            NativeHomeProjection `json:"native_home"`
+	CredentialExpiresAt   *time.Time           `json:"credential_expires_at,omitempty"`
+}
+
+// NativeHomeProjection is deliberately smaller than the affinity's internal
+// identity and contains no path, process, token, or provider subject.
+type NativeHomeProjection struct {
+	LayoutVersion uint32 `json:"layout_version"`
+	HomeID        string `json:"home_id"`
+	AccountID     string `json:"account_id"`
+	Namespace     string `json:"namespace"`
+	PinID         string `json:"pin_id"`
+	PinRevision   int64  `json:"pin_revision"`
+}
+
+type ProviderTopologyResource struct {
+	RouteID              string `json:"route_instance_id"`
+	Generation           int    `json:"generation"`
+	CredentialGeneration int64  `json:"credential_generation,omitempty"`
+	Status               string `json:"status"`
+	Active               bool   `json:"active"`
+	CandidatePins        int    `json:"candidate_pins"`
+	LeaseCount           int    `json:"lease_count"`
+	RetirementFailed     bool   `json:"retirement_failed"`
+}
+
+type ProviderTopologyHold struct {
+	TargetID string `json:"target_id"`
+	Cause    string `json:"cause"`
+}

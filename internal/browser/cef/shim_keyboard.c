@@ -1,0 +1,102 @@
+//go:build windows || darwin || linux
+
+#include "shim_internal.h"
+#if defined(__APPLE__)
+#include "shim_mac_key_route.h"
+#endif
+
+#if defined(__linux__)
+enum { NATIVE_INPUT_BROWSER_KEY_PRE = 2, NATIVE_INPUT_BROWSER_KEY_POST = 3 };
+extern void shim_native_input_observe(int handle, int phase);
+#endif
+
+static cef_keyboard_handler_t* g_keyboard = NULL;
+
+static int CEF_CALLBACK on_pre_key_event(cef_keyboard_handler_t* self,
+                                         cef_browser_t* browser,
+                                         const cef_key_event_t* event,
+                                         cef_event_handle_t os_event,
+                                         int* is_keyboard_shortcut) {
+  (void)self;
+  (void)os_event;
+  if (browser == NULL || event == NULL) return 0;
+  int trace_handle = shim_table_find_by_browser_id(browser->get_identifier(browser));
+  if (trace_handle != 0) shim_focus_trace_key(trace_handle, 3);
+#if defined(__linux__)
+  if (trace_handle != 0)
+    shim_native_input_observe(trace_handle, NATIVE_INPUT_BROWSER_KEY_PRE);
+#endif
+  if (event->type != KEYEVENT_RAWKEYDOWN) return 0;
+#if defined(__APPLE__)
+  if (event->windows_key_code == 0x75 &&
+      !(event->modifiers & (EVENTFLAG_COMMAND_DOWN | EVENTFLAG_CONTROL_DOWN | EVENTFLAG_ALT_DOWN))) {
+    int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
+    if (!h || shim_slot_get(h)->context_kind != 1) return 0;
+    if (is_keyboard_shortcut) *is_keyboard_shortcut = 1;
+    goCefEvent(h, SHIM_EV_KEYBOARD, NULL, 0, 0x75 | ((event->modifiers & 0xffff) << 16));
+    return 1;
+  }
+  if ((event->modifiers & EVENTFLAG_COMMAND_DOWN) == 0) return 0;
+  /* Last native chance for Command-Q when the page has focus; the AppKit
+   * local monitor and sendEvent: routes normally act first. */
+  if (shim_mac_key_route_cef_quit(event->windows_key_code, event->modifiers)) {
+    if (is_keyboard_shortcut != NULL) *is_keyboard_shortcut = 1;
+    return 1;
+  }
+  if ((event->modifiers & (EVENTFLAG_CONTROL_DOWN | EVENTFLAG_ALT_DOWN |
+                           EVENTFLAG_ALTGR_DOWN)) != 0) return 0;
+#else
+  if ((event->modifiers & EVENTFLAG_CONTROL_DOWN) == 0) return 0;
+  if ((event->modifiers & (EVENTFLAG_ALT_DOWN | EVENTFLAG_COMMAND_DOWN | EVENTFLAG_ALTGR_DOWN)) != 0) return 0;
+#endif
+  int key = event->windows_key_code & 0xffff;
+  int shift = (event->modifiers & EVENTFLAG_SHIFT_DOWN) != 0;
+  int h = trace_handle;
+  if (h == 0) return 0;
+  int zoom_key = key == 0xbb || key == 0x6b || key == 0xbd || key == 0x6d || key == 0x30 || key == 0x60;
+  if (zoom_key && shim_slot_get(h)->context_kind == 1) {
+    if (is_keyboard_shortcut != NULL) *is_keyboard_shortcut = 1;
+    int packed = key | ((event->modifiers & 0xffff) << 16);
+    goCefEvent(h, SHIM_EV_KEYBOARD, NULL, 0, packed);
+    return 1;
+  }
+  if (key != 0x4c && key != 0x54 && key != 0x57) return 0;
+  if ((key == 0x57 || key == 0x4c) && shift) return 0;
+  if (is_keyboard_shortcut != NULL) *is_keyboard_shortcut = 1;
+  int packed = key | ((event->modifiers & 0xffff) << 16);
+  goCefEvent(h, SHIM_EV_KEYBOARD, NULL, 0, packed);
+  return 1;
+}
+
+static int CEF_CALLBACK on_key_event(cef_keyboard_handler_t* self,
+    cef_browser_t* browser, const cef_key_event_t* event, cef_event_handle_t os_event) {
+  (void)self; (void)os_event;
+  if (!browser || !event) return 0;
+  int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
+  if (h != 0) shim_focus_trace_key(h, 4);
+#if defined(__linux__)
+  if (h != 0) shim_native_input_observe(h, NATIVE_INPUT_BROWSER_KEY_POST);
+#endif
+#if defined(__APPLE__)
+  if (event->type != KEYEVENT_RAWKEYDOWN ||
+      event->windows_key_code != 0x1b ||
+      (event->modifiers & (EVENTFLAG_COMMAND_DOWN | EVENTFLAG_CONTROL_DOWN | EVENTFLAG_ALT_DOWN))) return 0;
+  if (!h || shim_slot_get(h)->context_kind != 1) return 0;
+  goCefEvent(h, SHIM_EV_KEYBOARD, NULL, 0, 0x1b);
+  return 1;
+#endif
+  return 0;
+}
+
+void shim_keyboard_init(void) {
+  g_keyboard = (cef_keyboard_handler_t*)shim_rc_new(sizeof(cef_keyboard_handler_t));
+  if (g_keyboard != NULL) g_keyboard->on_pre_key_event = on_pre_key_event;
+  if (g_keyboard != NULL) g_keyboard->on_key_event = on_key_event;
+}
+
+cef_keyboard_handler_t* CEF_CALLBACK shim_get_keyboard_handler(cef_client_t* self) {
+  (void)self;
+  if (g_keyboard == NULL) return NULL;
+  g_keyboard->base.add_ref(&g_keyboard->base);
+  return g_keyboard;
+}

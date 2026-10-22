@@ -1,0 +1,34 @@
+package main
+
+import (
+	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+type browserTabState struct {
+	ID                                 string
+	Handle                             cef.Handle
+	URL                                string
+	Title                              string
+	LoadError                          string
+	Loading                            bool
+	Pinned                             bool
+	NativeBrowserID                    int
+	historyEntryID, pendingHistoryKind string
+	pendingHistoryRequest              uint64
+	pendingHistoryNavigation           bool
+	lastHistoryAddress                 string
+}
+
+func (b *browserWiring) activeTabLocked() *browserTabState { return b.tabs[b.activeHandle] }
+func (b *browserWiring) tabSnapshotsLocked() []seam.BrowserTab {
+	result := make([]seam.BrowserTab, 0, len(b.tabOrder))
+	for _, handle := range b.tabOrder {
+		tab := b.tabs[handle]
+		if tab == nil {
+			continue
+		}
+		result = append(result, seam.BrowserTab{ID: tab.ID, URL: tab.URL, Title: tab.Title, Loading: tab.Loading, Pinned: tab.Pinned})
+	}
+	return result
+}

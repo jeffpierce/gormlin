@@ -1,0 +1,137 @@
+package main
+
+import (
+	"context"
+
+	"github.com/jeffpierce/gormlin/internal/bridge"
+	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
+	"github.com/jeffpierce/gormlin/internal/tools"
+)
+
+func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserControlEvent) (bridge.BrowserControlResult, error) {
+	answerMetadata := cmd.Action == bridge.BrowserActionRecordAnswer || cmd.Action == bridge.BrowserActionCloseAnswer
+	historyRead := cmd.Action == bridge.BrowserActionRetryHistory
+	answerPalace := cmd.Action == bridge.BrowserActionSaveAnswerPalace || cmd.Action == bridge.BrowserActionAnswerPalaceState
+	answerPrime := cmd.Action == bridge.BrowserActionPrepareAnswerPrime || cmd.Action == bridge.BrowserActionAnswerPrimeState
+	libraryAction := answerMetadata || historyRead || answerPalace || answerPrime
+	intervention := cmd.Action == "take_wheel" || cmd.Action == "stop_agent"
+	owner := b.ownerSnapshot()
+	b.mu.Lock()
+	binding := browserTargetBinding{handle: b.activeHandle, targetID: b.targetID, generation: b.generation}
+	result := bridge.BrowserControlResult{
+		InputOwner: owner,
+		Action:     cmd.Action, TargetID: b.targetID, Generation: b.generation,
+		Attached: b.attached, URL: b.url, Title: b.title, Loading: b.loading,
+		CanGoBack: b.canGoBack, CanGoForward: b.canGoForward,
+		Observation: b.observationLocked(), Navigation: b.lastNavigation,
+		Keyboard: b.lastKeyboard, SourceProgress: b.sourceProgressLocked(),
+	}
+	b.populateLibraryLocked(&result)
+	valid := cmd.Action == bridge.BrowserActionState || intervention || (b.attached && cmd.TargetID == b.targetID && cmd.Generation == b.generation)
+	if valid && !intervention && !libraryAction && cmd.Action != bridge.BrowserActionState && cmd.ActiveTabID != "" && cmd.ActiveTabID != b.activeTabID {
+		valid = false
+	}
+	if valid && !libraryAction && !ownershipAction(cmd.Action) && cmd.Action != bridge.BrowserActionState && cmd.ExpectedDocumentRevision != nil && *cmd.ExpectedDocumentRevision != b.observation.DocumentRevision {
+		valid = false
+	}
+	b.mu.Unlock()
+	if !valid {
+		result.Outcome = "rejected"
+		result.ErrorCode = "invalid_target"
+		return result, nil
+	}
+	if cmd.Action == bridge.BrowserActionState {
+		result.Outcome = "observed"
+		return result, nil
+	}
+	if historyRead {
+		return b.controlHistory(ctx, cmd, result), nil
+	}
+	if answerPalace {
+		return b.controlAnswerPalace(ctx, cmd, result), nil
+	}
+	if answerPrime {
+		return b.controlAnswerPrime(ctx, cmd, result), nil
+	}
+	if answerMetadata {
+		return b.controlAnswerReference(ctx, cmd, result), nil
+	}
+	if ownershipAction(cmd.Action) {
+		return b.controlOwnership(ctx, cmd, result), nil
+	}
+	if b.ownership == nil || owner.State != "human" {
+		result.Outcome = "rejected"
+		result.ErrorCode = "human_does_not_own_input"
+		return result, nil
+	}
+	if cmd.ExpectedOwnerRevision == nil || *cmd.ExpectedOwnerRevision != owner.Revision || cmd.ExpectedOwnerOperationID != "" {
+		result.Outcome = "rejected"
+		result.ErrorCode = "stale_owner"
+		return result, nil
+	}
+	b.mu.Lock()
+	unchanged := b.activeHandle == binding.handle && b.targetID == binding.targetID && b.generation == binding.generation
+	b.mu.Unlock()
+	if !unchanged {
+		result.Outcome, result.ErrorCode = "rejected", "stale_target"
+		return result, nil
+	}
+	ctx = withBrowserTarget(cef.WithInputGuard(ctx, b.ownership.HumanGuard(owner.Revision)), binding)
+	switch cmd.Action {
+	case bridge.BrowserActionNewTab:
+		_, err := b.createTab(ctx, cmd.URL, false)
+		if err != nil {
+			result.Outcome, result.ErrorCode, result.Error = "rejected", "tab_create_failed", err.Error()
+			return result, nil
+		}
+		result.Outcome = "accepted"
+	case bridge.BrowserActionCloseTab:
+		navigation, err := b.closeTab(ctx, cmd.TabID)
+		if err != nil {
+			result.Outcome, result.ErrorCode, result.Error = "rejected", "tab_close_failed", err.Error()
+			return result, nil
+		}
+		if navigation != nil {
+			result.Navigation = navigation
+			result.Outcome, result.ErrorCode = navigation.Outcome, navigation.ErrorCode
+		} else {
+			result.Outcome = "accepted"
+		}
+	case bridge.BrowserActionSwitchTab:
+		if err := b.switchTab(ctx, cmd.TabID); err != nil {
+			result.Outcome, result.ErrorCode, result.Error = "rejected", "tab_switch_failed", err.Error()
+			return result, nil
+		}
+		result.Outcome = "accepted"
+	case bridge.BrowserActionReopenClosedTab:
+		if err := b.reopenClosedTab(ctx); err != nil {
+			result.Outcome, result.ErrorCode, result.Error = "rejected", "tab_reopen_failed", err.Error()
+			return result, nil
+		}
+		result.Outcome = "accepted"
+	case bridge.BrowserActionSetTabPinned:
+		if err := b.setTabPinned(cmd.TabID, cmd.Pinned != nil && *cmd.Pinned); err != nil {
+			result.Outcome, result.ErrorCode, result.Error = "rejected", "tab_pin_failed", err.Error()
+			return result, nil
+		}
+		result.Outcome = "accepted"
+	case bridge.BrowserActionToggleBookmark:
+		if err := b.toggleBookmark(); err != nil {
+			result.Outcome, result.ErrorCode, result.Error = "rejected", "bookmark_failed", err.Error()
+			return result, nil
+		}
+		result.Outcome = "accepted"
+	default:
+		r := b.issueNavigation(tools.WithOrigin(ctx, b.toolbarOrigin), cmd.Action, cmd.URL)
+		result.Navigation = &r
+		result.Outcome, result.ErrorCode = r.Outcome, r.ErrorCode
+	}
+	b.mu.Lock()
+	result.Attached, result.TargetID, result.Generation = b.attached, b.targetID, b.generation
+	result.URL, result.Title, result.Loading = b.url, b.title, b.loading
+	result.CanGoBack, result.CanGoForward = b.canGoBack, b.canGoForward
+	result.InputOwner = b.ownerSnapshot()
+	b.populateLibraryLocked(&result)
+	b.mu.Unlock()
+	return result, nil
+}

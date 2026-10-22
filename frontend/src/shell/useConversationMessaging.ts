@@ -1,0 +1,17 @@
+import type { MutableRefObject } from 'react';
+import type { Accepted, HostClient, HostReady } from '../bridge/client';
+import type { ConversationJournal } from './useConversationJournal';
+import { useConversationOperations } from './useConversationOperations';
+import { useConversationInbox } from './useConversationInbox';
+import { useComposerSendHold } from './useComposerSendHold';
+
+export function useConversationMessaging(client: HostClient, journal: ConversationJournal,
+  activeID: MutableRefObject<string | null>, ready: HostReady | null,
+  announce?: (level: 'polite' | 'assertive', text: string, clearIfCurrent?: string) => void,
+  onTerminal?: (envelope: Record<string, unknown>) => void,
+  onAcceptedInput?: (envelope: Accepted) => void) {
+  const operations = useConversationOperations(client, journal, activeID, ready, announce, onTerminal, onAcceptedInput);
+  const sendHoldMS = useComposerSendHold(client, ready);
+  const inbox = useConversationInbox(client, journal, activeID, announce, sendHoldMS);
+  return { operations, inbox };
+}

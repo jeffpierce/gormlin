@@ -1,0 +1,104 @@
+import type { ReactNode } from 'react';
+import type { ComposerBinding, ComposerImage, ImageChooserCapture } from './composerTypes';
+import type { ComposerManualRoute, ComposerModelOption } from './useComposerModelOptions';
+import type { RouteModelChoice } from './routeModelChoice';
+import type { EffortChoice, ImageInputSupport } from '../bridge/modelCapabilities';
+import type { InboxComposerControl } from './PendingInbox';
+export interface ComposerProps {
+  /** Called with the trimmed, non-empty message text on send. */
+  readonly onSend: (text: string, interrupt?: boolean) => void;
+  /** Stops the currently attached conversation through its authoritative inbox. */
+  readonly onStop?: () => void;
+  readonly inbox?: InboxComposerControl;
+  /** Full model ID for the next message, or the empty-state label. */
+  readonly modelLabel: string;
+  /** Effective native effort token or provider_default from host readback. */
+  readonly effortLevel: string | null;
+  readonly effortOverride: string;
+  readonly effortSource: 'chat' | 'agent' | 'admin' | 'model' | 'fallback';
+  /** Selectable thinking-effort levels for the Effort chip menu. */
+  readonly effortOptions?: readonly EffortChoice[];
+  /** Saves a chat-scoped effort override; empty inherits the agent then Admin default. */
+  readonly onEffortChange?: (level: string) => void;
+  readonly effortBusy?: boolean;
+  readonly effortError?: string | null;
+  /** True once the Access chip has an observed mode to show. */
+  readonly accessObserved: boolean;
+  /** True when the access chip reflects an elevated-risk grant. */
+  readonly accessElevated?: boolean;
+  /** No host disables the field and send action. */
+  readonly noHost: boolean;
+  /** Capture chooser scope before opening the native picker. */
+  readonly onAttach?: () => ImageChooserCapture | null;
+  readonly onImageFiles?: (files: readonly File[], capture: ImageChooserCapture | null) => void;
+  readonly onImagePasteFeedback?: (message: string | null) => void;
+  readonly images?: readonly ComposerImage[];
+  readonly onRemoveImage?: (image: ComposerImage) => void;
+  readonly imageImportAvailable?: boolean;
+  /** Whether the selected model takes images (route-reported input modalities). */
+  readonly imageInput?: ComposerImageInput;
+  /** Ghost text shown while the field is empty. */
+  readonly placeholder?: string;
+  /** Usage strip slot. */
+  readonly usageStrip?: ReactNode;
+  readonly renderUsageStrip?: (settings: ReactNode) => ReactNode;
+  /** Host-published bindings. */
+  readonly bindings?: readonly ComposerBinding[];
+  readonly selectedBindingId?: string;
+  readonly selectedRouteModel?: RouteModelChoice | null;
+  readonly preferredSelection?: boolean;
+  readonly preferenceReason?: string;
+  readonly modelSelectionReady?: boolean;
+  readonly onModelChange?: (optionKey: string) => void;
+  readonly modelOptions?: readonly ComposerModelOption[];
+  readonly manualRoutes?: readonly ComposerManualRoute[];
+  readonly onManualModelChoice?: (routeId: string, modelId: string, mode: 'ordinary' | 'native_agent') => boolean;
+  readonly onModelPickerFocus?: () => void;
+  readonly modelPickerBusy?: boolean;
+  readonly modelPickerLoading?: boolean;
+  readonly onOpenProviderAdmin?: () => void;
+  /** Gormlin's sentence when the selected model's image generation is off for its account (imageOutputNotice.ts). */
+  readonly imageOutputNotice?: string;
+  readonly value?: string;
+  readonly onValueChange?: (value: string) => void;
+  readonly onFocusObservation?: (observation: ComposerFocusObservation) => void;
+}
+
+export interface ComposerFocusObservation {
+  readonly observation_id: string;
+  readonly point: 'focus-settled' | 'pointerdown-settled' | 'pointerup-settled';
+  readonly pointer_type: 'none' | 'mouse' | 'pen' | 'touch' | 'unknown';
+  readonly document_has_focus: boolean;
+  readonly active_element_category: 'composer' | 'other';
+  readonly event_trusted: true;
+  readonly settled: true;
+}
+
+export interface ComposerImageInput { readonly support: ImageInputSupport; readonly model: string }
+
+/**
+ * Plain words for the attach control and the attached-image note; none when the model accepts images.
+ * Unknown promises only what holds on every route: a route that sends no images yet (Gemini before
+ * inlineData) refuses by name at send, and a provider that rejects images is named too.
+ */
+export function imageInputNotes(input: ComposerImageInput | undefined): { attach: string; attached: string } | null {
+  if (!input || input.support === 'accepted') return null;
+  const model = input.model || 'The selected model';
+  return input.support === 'not_accepted'
+    ? { attach: `${model} does not accept images`,
+      attached: `${model} does not accept images, so Gormlin won't send this image to it. Remove the image to send the text, or choose a model marked “Accepts images”.` }
+    : { attach: `Image support for ${model} is unknown`,
+      attached: `Gormlin does not know whether ${model} accepts images. If it can't take them, you'll be told why when you send, and can remove the image.` };
+}
+
+export const DEFAULT_PLACEHOLDER = 'Message…';
+export const MAX_TEXTAREA_HEIGHT_PX = 200;
+
+export function clipboardImages(data: DataTransfer): File[] {
+  const files = Array.from(data.files).filter((file) => file.type.startsWith('image/'));
+  if (files.length > 0) return files;
+  return Array.from(data.items)
+    .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+    .map((item) => item.getAsFile())
+    .filter((file): file is File => file !== null);
+}

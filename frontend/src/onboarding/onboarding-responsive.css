@@ -1,0 +1,30 @@
+/* The supplied 2560px composition remains literal above this range.
+ * At 900px, the 380px rail + 112px gutters leave just 408px for the form.
+ * Reflow the rail below that boundary; never scale down the source type.
+ * Specificity keeps these adaptations independent of the base import order. */
+@media (max-width: 900px) {
+  .layout--onboarding .onboarding { flex-direction: column; }
+  .onboarding .onboarding__rail { display: grid; grid-template-columns: 52px minmax(0, 1fr); align-items: start; gap: 12px 16px; width: 100%; flex: 0 1 auto; max-height: 35%; padding: 16px 24px; border-inline-end: 0; border-bottom: 1px solid var(--color-shell-border); }
+  .onboarding .onboarding__rail h1 { align-self: center; margin: 0; }
+  .onboarding .onboarding__rail > p { grid-column: 1 / -1; margin: 0; }
+  .onboarding .onboarding__steps { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; margin: 0; }
+  .onboarding .onboarding__step { flex: 1 1 auto; }
+  .onboarding .onboarding__skipNote { grid-column: 1 / -1; margin: 0; }
+  .onboarding .onboarding__content { padding: 24px; }
+  .onboarding .onboarding__footer { padding: 16px 24px; }
+  .onboarding .onboarding__checkRow { flex-wrap: wrap; }
+  .onboarding .onboarding__checkRow > button { margin-inline-start: auto; }
+  .onboarding .onboarding__laneFields label { min-width: 0; max-width: 100%; }
+  .onboarding .onboarding__laneFields :is(input, select, button) { max-width: 100%; }
+  .onboarding .onboarding__agentGrid label { grid-column: span 3; }
+  .onboarding .onboarding__agentGrid label:last-child { grid-column: 1 / -1; }
+}
+@media (max-width: 560px) {
+  .onboarding .onboarding__rail { padding-inline: 12px; }
+  .onboarding .onboarding__content { padding: 24px 12px; }
+  .onboarding .onboarding__lane { padding: 21px 16px; }
+  .onboarding .onboarding__agentGrid label { grid-column: 1 / -1; }
+  .onboarding .onboarding__footer { display: grid; grid-template-columns: auto auto; justify-content: space-between; padding: 12px; }
+  .onboarding .onboarding__footer > span { grid-column: 1 / -1; grid-row: 2; margin: 0; white-space: normal; overflow-wrap: anywhere; }
+  .onboarding .onboarding__footer > .onboarding__continue { grid-column: 2; grid-row: 1; }
+}

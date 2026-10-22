@@ -1,0 +1,177 @@
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import type { HostClient } from '../bridge/client';
+import type { GoalAction, GoalCommand, GoalView } from '../bridge/goalsWire';
+import type { ConversationCoordinate } from '../bridge/conversationWire';
+import { GoalCard } from './GoalCard';
+import { GoalEfficiencyPanel } from './GoalEfficiencyPanel';
+import { GoalsEditor, type GoalDraft } from './GoalsEditor';
+import './GoalsPanel.css';
+
+type Props = { readonly client: HostClient; readonly coordinate: ConversationCoordinate | null; readonly enabled: boolean };
+type PanelView = { readonly kind: 'list' } | { readonly kind: 'create'; readonly prefill?: GoalView } | { readonly kind: 'edit'; readonly goal: GoalView } | { readonly kind: 'efficiency'; readonly goal: GoalView };
+type Scope = { readonly conversation_id: string; readonly standing_agent_id: string };
+const commandId = (): string => globalThis.crypto.randomUUID();
+
+function goalBelongsToConversation(goal: GoalView, conversationID: string): boolean {
+  if (goal.target.original.conversation_id === conversationID || goal.target.current.conversation_id === conversationID) return true;
+  return goal.target.successor_links.some((link) => link.predecessor.conversation_id === conversationID || link.successor.conversation_id === conversationID);
+}
+
+export function GoalsPanel({ client, coordinate, enabled }: Props) {
+  const [open, setOpen] = useState(false);
+  const [goals, setGoals] = useState<readonly GoalView[]>([]);
+  const [loadedScopeKey, setLoadedScopeKey] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [view, setView] = useState<PanelView>({ kind: 'list' });
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const openRef = useRef(open);
+  const currentScope = useRef({ key: '', epoch: 0 });
+  const requestsInFlight = useRef(new Set<string>());
+  const scope: Scope | null = coordinate ? {
+    conversation_id: coordinate.conversation_id,
+    standing_agent_id: coordinate.standing_agent_id,
+  } : null;
+  const scopeKey = scope ? `${scope.conversation_id}\u0000${scope.standing_agent_id}` : '';
+  if (currentScope.current.key !== scopeKey) currentScope.current = { key: scopeKey, epoch: currentScope.current.epoch + 1 };
+  openRef.current = open;
+  const visibleGoals = goals.filter((goal) => goalBelongsToConversation(goal, scope?.conversation_id ?? ''));
+
+  const refresh = async (key: string, target: Scope, quiet = false) => {
+    const epoch = currentScope.current.epoch;
+    if (requestsInFlight.current.has(key)) return;
+    requestsInFlight.current.add(key);
+    if (!quiet) { setLoading(true); setError(''); }
+    try {
+      const result = await client.readGoals(target, { allPages: !quiet });
+      if (currentScope.current.key === key && currentScope.current.epoch === epoch && openRef.current) {
+        setLoadedScopeKey(key);
+        setGoals((previous) => {
+          if (!quiet) return result.goals;
+          const updates = new Map(result.goals.map((goal) => [goal.goal_id, goal]));
+          const merged = previous.map((goal) => updates.get(goal.goal_id) ?? goal);
+          const existing = new Set(merged.map((goal) => goal.goal_id));
+          return [...result.goals.filter((goal) => !existing.has(goal.goal_id)), ...merged];
+        });
+      }
+    } catch (reason) {
+      if (currentScope.current.key === key && currentScope.current.epoch === epoch && openRef.current) setError(reason instanceof Error ? reason.message : 'Goals could not be loaded.');
+    } finally {
+      requestsInFlight.current.delete(key);
+      if (currentScope.current.key === key && currentScope.current.epoch === epoch) setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    setGoals([]);
+    setError('');
+    setSaving(false);
+    setView({ kind: 'list' });
+    if (!open || !scope) { setLoading(false); return; }
+    void refresh(scopeKey, scope);
+  }, [scopeKey]);
+
+  useEffect(() => {
+    if (!open || !scope) return;
+    void refresh(scopeKey, scope);
+    const timer = window.setInterval(() => void refresh(scopeKey, scope, true), 5_000);
+    return () => window.clearInterval(timer);
+  }, [open, scopeKey]);
+
+  useEffect(() => {
+    if (!open) return;
+    const keydown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setOpen(false);
+        setView({ kind: 'list' });
+        trigger.current?.focus();
+      }
+    };
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !panel.current?.contains(event.target) && !trigger.current?.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener('keydown', keydown);
+    document.addEventListener('pointerdown', outside, true);
+    return () => {
+      document.removeEventListener('keydown', keydown);
+      document.removeEventListener('pointerdown', outside, true);
+    };
+  }, [open]);
+
+  const apply = async (targetScope: Scope, key: string, command: GoalCommand) => {
+    const epoch = currentScope.current.epoch;
+    setSaving(true);
+    setError('');
+    try {
+      const receipt = await client.applyGoal(targetScope, command);
+      if (currentScope.current.key !== key || currentScope.current.epoch !== epoch) return;
+      setView({ kind: 'list' });
+      await refresh(key, targetScope);
+      if (receipt.follow_up_failure && currentScope.current.key === key && currentScope.current.epoch === epoch) {
+        setError(`Goal change saved; follow-up failed (${receipt.follow_up_failure.code}): ${receipt.follow_up_failure.cause}`);
+      }
+    } catch (reason) {
+      if (currentScope.current.key === key && currentScope.current.epoch === epoch) setError(reason instanceof Error ? reason.message : 'The goal change could not be saved.');
+    } finally {
+      if (currentScope.current.key === key && currentScope.current.epoch === epoch) setSaving(false);
+    }
+  };
+
+  const save = (draft: GoalDraft) => {
+    if (!scope) return;
+    const editing = view.kind === 'edit' ? view.goal : null;
+    const spec = {
+      objective: draft.objective,
+      completion_criteria: draft.completionCriteria,
+      constraints: draft.constraints,
+      permissions: draft.permissions,
+      ...(draft.budgets.length ? { budgets: draft.budgets } : {}),
+      target: editing?.target ?? { original: coordinate, current: coordinate },
+    };
+    const command: GoalCommand = {
+      schema_version: 'gormlin.goals.apply.v1', command_id: commandId(), action: editing ? 'revise' : 'create',
+      ...(editing ? { goal_id: editing.goal_id, goal_revision: editing.revision } : {}), spec,
+    };
+    void apply(scope, scopeKey, command);
+  };
+
+  const act = (goal: GoalView, action: Extract<GoalAction, 'pause' | 'resume' | 'stop'>) => {
+    if (!scope) return;
+    void apply(scope, scopeKey, { schema_version: 'gormlin.goals.apply.v1', command_id: commandId(), action,
+      goal_id: goal.goal_id, goal_revision: goal.revision });
+  };
+
+  return <>
+    <button ref={trigger} type="button" className="goals__trigger target-size" aria-expanded={open} aria-controls="goals-panel"
+      disabled={!enabled} onClick={() => setOpen((value) => !value)}>
+      Goals{visibleGoals.length ? ` · ${visibleGoals.length}` : ''}
+    </button>
+    {open && createPortal(<div className="goals__scrimless" ref={panel} id="goals-panel" role="dialog" aria-label="Persistent goals">
+      <header className="goals__header"><h2>Goals</h2><button className="goals__button" type="button" onClick={() => {
+        setOpen(false); setView({ kind: 'list' }); trigger.current?.focus();
+      }}>Close</button></header>
+      {!scope ? <p role="status">Open a conversation to manage its goals.</p>
+        : view.kind === 'efficiency' ? <GoalEfficiencyPanel client={client} goal={view.goal} scope={scope} onClose={() => {
+          setView({ kind: 'list' });
+          window.requestAnimationFrame(() => panel.current?.querySelector('button')?.focus());
+        }} />
+          : view.kind !== 'list' ? <GoalsEditor mode={view.kind} goal={view.kind === 'edit' ? view.goal : view.prefill ?? null} busy={saving} error={error}
+          onSave={save} onCancel={() => { setView({ kind: 'list' }); setError(''); }} />
+          : <>
+            <div className="goals__toolbar"><span>{loading ? 'Refreshing saved goals…' : error && loadedScopeKey !== scopeKey ? 'Saved goal count unavailable' : `${visibleGoals.length} saved ${visibleGoals.length === 1 ? 'goal' : 'goals'}`}</span>
+              <button className="goals__button goals__button--primary" type="button" onClick={() => { setError(''); setView({ kind: 'create' }); }}>New goal</button>
+            </div>
+            {error && <p className="goals__error" role="alert">{error}</p>}
+            {!loading && !error && visibleGoals.length === 0 && <p>No goals are saved for this conversation.</p>}
+            {visibleGoals.map((goal) => <GoalCard key={goal.goal_id} goal={goal} busy={saving}
+              onEdit={(selected) => { setError(''); setView({ kind: 'edit', goal: selected }); }}
+              onReopen={(selected) => { setError(''); setView({ kind: 'create', prefill: selected }); }}
+              onEfficiency={(selected) => { setError(''); setView({ kind: 'efficiency', goal: selected }); }} onAction={act} />)}
+          </>}
+    </div>, document.body)}
+  </>;
+}

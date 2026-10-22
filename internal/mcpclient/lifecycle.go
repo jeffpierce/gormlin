@@ -1,0 +1,242 @@
+package mcpclient
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"sync"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+type preparation struct {
+	operationID seam.OpaqueID
+	entry       *serverEntry
+	config      seam.MCPServerConfig
+	revision    uint64
+	intent      uint64
+	generation  uint64
+	ctx         context.Context
+	cancel      context.CancelFunc
+	stopCaller  func() bool
+}
+
+var errPreparationSuperseded = errors.New("MCP connection preparation was superseded")
+
+// ApplyConfig updates the desired server list and prepares independent changes concurrently.
+func (m *Manager) ApplyConfig(ctx context.Context, configs []seam.MCPServerConfig, revision uint64) error {
+	if err := validateConfigList(configs); err != nil {
+		return err
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	seen := make(map[string]bool, len(configs))
+	for _, config := range configs {
+		seen[config.Name] = true
+	}
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return errors.New("MCP manager is closed")
+	}
+	retire := make(map[*runtimeSession]bool)
+	preparations := make([]*preparation, 0)
+	for name, entry := range m.servers {
+		if !seen[name] {
+			invalidatePreparation(entry)
+			for session := range entry.sessions {
+				retire[session] = true
+			}
+			delete(m.servers, name)
+		}
+	}
+	m.order = m.order[:0]
+	for _, config := range configs {
+		m.order = append(m.order, config.Name)
+		entry, existed := m.servers[config.Name]
+		if !existed {
+			entry = &serverEntry{sessions: map[*runtimeSession]struct{}{}}
+			m.servers[config.Name] = entry
+		}
+		oldConfig, wasSavedEnabled := entry.config, entry.config.Enabled
+		changed := !sameConfig(oldConfig, config)
+		wasPreparing := entry.preparing != nil
+		entry.config, entry.revision = cloneConfig(config), revision
+		if !config.Enabled {
+			if existed && !changed {
+				entry.observed = time.Now().UTC()
+				continue
+			}
+			invalidatePreparation(entry)
+			for session := range entry.sessions {
+				retire[session] = true
+			}
+			entry.current, entry.runtimeEnabled = nil, false
+			entry.state, entry.cause, entry.observed = "stopped", "", time.Now().UTC()
+			continue
+		}
+		if !changed && wasPreparing {
+			entry.observed = time.Now().UTC()
+			continue
+		}
+		if !changed && entry.current != nil && entry.runtimeEnabled {
+			entry.observed = time.Now().UTC()
+			continue
+		}
+		// A revision-only update must preserve an explicit runtime disable. A
+		// newly enabled or actually changed server still prepares automatically.
+		if !existed || !wasSavedEnabled || changed {
+			preparations = append(preparations, m.beginPreparationLocked(ctx, entry, config, revision))
+		}
+	}
+	m.mu.Unlock()
+	for session, cancel := range retire {
+		session.retire(cancel)
+	}
+
+	var wg sync.WaitGroup
+	errs := make(chan error, len(preparations))
+	for _, prep := range preparations {
+		wg.Add(1)
+		go func(p *preparation) {
+			defer wg.Done()
+			_, err := m.runPreparation(p)
+			if err != nil {
+				errs <- err
+			}
+		}(prep)
+	}
+	wg.Wait()
+	close(errs)
+	var failures []error
+	for err := range errs {
+		if !errors.Is(err, errPreparationSuperseded) && !errors.Is(err, context.Canceled) {
+			failures = append(failures, err)
+		}
+	}
+	return errors.Join(failures...)
+}
+
+func sameConfig(a, b seam.MCPServerConfig) bool { return reflect.DeepEqual(a, b) }
+
+// beginPreparationLocked assigns intent before asynchronous work can race a
+// disable, removal, or newer configuration.
+func (m *Manager) beginPreparationLocked(ctx context.Context, e *serverEntry, cfg seam.MCPServerConfig, revision uint64) *preparation {
+	if e.preparing != nil {
+		e.preparing()
+	}
+	e.intent++
+	e.nextGeneration++
+	prepCtx, cancel := context.WithCancel(m.ctx)
+	stopCaller := context.AfterFunc(ctx, cancel)
+	e.preparing = cancel
+	e.state, e.cause, e.observed = "connecting", "", time.Now().UTC()
+	m.prepWG.Add(1)
+	// The tool call's operation ID when one dispatched this, so the stdio
+	// child's credential-withholding receipt correlates with the call.
+	return &preparation{operationID: newOperationID(ctx), entry: e, config: cloneConfig(cfg), revision: revision,
+		intent: e.intent, generation: e.nextGeneration, ctx: prepCtx, cancel: cancel, stopCaller: stopCaller}
+}
+
+func invalidatePreparation(e *serverEntry) {
+	e.intent++
+	if e.preparing != nil {
+		e.preparing()
+		e.preparing = nil
+	}
+}
+
+func (m *Manager) runPreparation(p *preparation) (seam.MCPServerState, error) {
+	defer m.prepWG.Done()
+	defer func() { p.stopCaller(); p.cancel() }()
+	session, err := openRuntime(p.ctx, m.ctx, p.config, p.operationID, p.generation, p.revision, m.log, m.changed)
+	if err != nil {
+		return m.finishPreparationFailure(p, err)
+	}
+
+	m.mu.Lock()
+	if m.sessions == nil {
+		m.sessions = map[*runtimeSession]struct{}{}
+	}
+	session.onClose = func() { m.forgetSession(p.entry, session) }
+	m.sessions[session] = struct{}{}
+	if p.entry.sessions == nil {
+		p.entry.sessions = map[*runtimeSession]struct{}{}
+	}
+	p.entry.sessions[session] = struct{}{}
+	valid := !m.closed && m.servers[p.config.Name] == p.entry && p.entry.intent == p.intent &&
+		p.ctx.Err() == nil && sameConfig(p.entry.config, p.config)
+	if !valid {
+		state := m.latestStateLocked(p.config.Name)
+		cause := preparationObsoleteError(p)
+		m.mu.Unlock()
+		session.retire(true)
+		return state, cause
+	}
+	old := p.entry.current
+	p.entry.current, p.entry.gen, p.entry.runtimeEnabled = session, p.generation, true
+	p.entry.state, p.entry.cause, p.entry.observed = "connected", session.catalogCause, time.Now().UTC()
+	p.entry.preparing = nil
+	state := m.stateLocked(p.config.Name, p.entry)
+	m.mu.Unlock()
+	if old != nil {
+		old.retire(false)
+	}
+	m.log.Info("mcp client connection ready", "module", "mcp.client", "server", p.config.Name, "transport", p.config.Transport, "generation", p.generation, "config_revision", p.revision, "catalog_count", len(session.catalog), "catalog_stale", session.catalogStale)
+	return state, nil
+}
+
+func (m *Manager) finishPreparationFailure(p *preparation, err error) (seam.MCPServerState, error) {
+	cause, stderr := failureDetails(err)
+	m.mu.Lock()
+	current := m.servers[p.config.Name]
+	if current == p.entry && current.intent == p.intent {
+		current.preparing = nil
+		current.state, current.cause, current.observed, current.stderrTail = "failed", cause, time.Now().UTC(), stderr
+		if cause == "auth_required" {
+			current.state = "auth_required"
+			current.cause = authRequiredMessage
+		}
+	}
+	state := m.stateLocked(p.config.Name, p.entry)
+	currentIntent := current == p.entry && current.intent == p.intent
+	if !currentIntent {
+		state = m.latestStateLocked(p.config.Name)
+	}
+	m.mu.Unlock()
+	if !currentIntent {
+		return state, preparationObsoleteError(p)
+	}
+	if cause == "auth_required" {
+		m.log.Info("mcp client authentication required", "module", "mcp.client", "operation_id", p.operationID,
+			"server", p.config.Name, "generation", p.generation, "config_revision", p.revision,
+			"decision_point", "authorization", "decision", "auth_required", "cause", "http_401_or_403")
+	} else {
+		m.log.Warn("mcp client connection preparation failed", "module", "mcp.client", "operation_id", p.operationID,
+			"server", p.config.Name, "generation", p.generation, "config_revision", p.revision, "cause", cause)
+	}
+	return state, errors.New(cause)
+}
+
+func (m *Manager) latestStateLocked(name string) seam.MCPServerState {
+	if entry := m.servers[name]; entry != nil {
+		return m.stateLocked(name, entry)
+	}
+	return seam.MCPServerState{Name: name, State: "stopped"}
+}
+
+func preparationObsoleteError(p *preparation) error {
+	if err := p.ctx.Err(); err != nil {
+		return err
+	}
+	return errPreparationSuperseded
+}
+
+func (m *Manager) forgetSession(entry *serverEntry, session *runtimeSession) {
+	m.mu.Lock()
+	delete(m.sessions, session)
+	delete(entry.sessions, session)
+	m.mu.Unlock()
+}

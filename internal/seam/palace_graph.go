@@ -1,0 +1,53 @@
+package seam
+
+import "context"
+
+// PalaceGraphService projects explicit native relationships without exporting
+// memory bodies or treating graph data as elected agent instructions.
+type PalaceGraphService interface {
+	QueryGraph(context.Context, PalaceGraphQuery) (PalaceGraphPage, error)
+}
+
+type PalaceGraphQuery struct {
+	Database  string `json:"database"`
+	MemoryID  int64  `json:"memory_id"`
+	Direction string `json:"direction"`
+	Offset    int    `json:"offset"`
+	Limit     int    `json:"limit"`
+}
+
+type PalaceGraphMemory struct {
+	ID        int64  `json:"id"`
+	Subject   string `json:"subject"`
+	UpdatedAt string `json:"updated_at"`
+	Archived  bool   `json:"archived"`
+	Missing   bool   `json:"missing"`
+	// WrittenBy is the memory's last writer. Absent for a missing endpoint.
+	WrittenBy *WrittenBy `json:"written_by,omitempty"`
+}
+
+type PalaceGraphEdge struct {
+	Source        PalaceGraphMemory `json:"source"`
+	Target        PalaceGraphMemory `json:"target"`
+	RelationType  string            `json:"relation_type"`
+	Class         string            `json:"class"`
+	ClassValue    int               `json:"class_value"`
+	Strength      float64           `json:"strength"`
+	CreatedAt     string            `json:"created_at"`
+	Bidirectional bool              `json:"bidirectional"`
+	// AuthoredBy is who authored this relationship row. It is distinct from
+	// the legacy classification creator tag, which is never exposed as a writer.
+	AuthoredBy *WrittenBy `json:"authored_by,omitempty"`
+}
+
+type PalaceGraphPage struct {
+	Database      string            `json:"database"`
+	Memory        PalaceGraphMemory `json:"memory"`
+	GraphRevision uint64            `json:"graph_revision"`
+	Direction     string            `json:"direction"`
+	Edges         []PalaceGraphEdge `json:"edges"`
+	Total         int               `json:"total"`
+	Offset        int               `json:"offset"`
+	Limit         int               `json:"limit"`
+	ObservedAt    string            `json:"observed_at"`
+}

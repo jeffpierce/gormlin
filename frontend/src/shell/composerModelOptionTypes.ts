@@ -1,0 +1,30 @@
+import type { ModelCapabilities } from '../bridge/modelCapabilities';
+import type { RouteModelChoice } from './routeModelChoice';
+
+export interface ComposerModelOption {
+    readonly key: string;
+    readonly accountId: string;
+    readonly shortname: string;
+    readonly routeId: string;
+    readonly routeLabel: string;
+    readonly modelId: string;
+    readonly label: string;
+    readonly mode?: 'ordinary' | 'native_agent';
+    readonly routeModel?: RouteModelChoice;
+    readonly unavailableReason?: string;
+    readonly modelNote?: string;
+    readonly capabilities?: ModelCapabilities;
+    readonly line?: string;
+    readonly releasedAt?: string;
+    readonly createdAt?: string;
+    /** Set only when the current route inventory does NOT confirm this choice. */
+    readonly inventoryStatus?: 'reading' | 'absent' | 'unavailable';
+}
+
+export interface ComposerManualRoute {
+    readonly routeId: string;
+    readonly shortname: string;
+    readonly routeLabel: string;
+    readonly modes: readonly ('ordinary' | 'native_agent')[];
+    readonly cause: string;
+}

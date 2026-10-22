@@ -1,0 +1,120 @@
+package bridge
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// Usage is a bounded local ledger query. It does not share the command lane
+// or perform provider inspection; the deadline also bounds diagnostic-lane work.
+func (r *Router) routeUsageSummary(env Envelope, deps Deps, log *slog.Logger) {
+	var request seam.UsageSummaryRequest
+	if err := json.Unmarshal(env.Payload, &request); err != nil {
+		r.replyError(env, seam.CodeProtocolUnqualified, "malformed usage summary query", log)
+		return
+	}
+	if deps.Usage == nil {
+		r.replyError(env, seam.CodeRouteUnavailable, "usage authority is unavailable", log)
+		return
+	}
+	ok, rejection := deps.Lanes.Submit(seam.LaneDiagnostic, env.CorrelationID, func(ctx context.Context) {
+		queryCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+		started := time.Now()
+		reply, err := deps.Usage.Summary(queryCtx, request)
+		if err == nil {
+			if live, ok := deps.Authority.(seam.UsageLiveReader); ok {
+				projection, liveErr := live.ActiveUsage(queryCtx, request.Filter, request.SelectedBindingID)
+				err = liveErr
+				if liveErr == nil {
+					reply.Live = projection
+				}
+			}
+		}
+		if err == nil {
+			reply.ContextWindow = contextWindow(queryCtx, deps, request, reply.Live)
+			reply.Billing = usageBilling(queryCtx, deps.Billing, reply, log)
+			if reply.Totals.Attempts > 0 {
+				reply.WindowValuation, reply.WindowValuationReason = buildUsageWindowValuation(queryCtx, deps.Usage, deps.Valuation, reply)
+			}
+			if deps.Valuation != nil && len(reply.Attempts) > 0 {
+				ids := make([]seam.OpaqueID, 0, len(reply.Attempts))
+				for _, attempt := range reply.Attempts {
+					ids = append(ids, attempt.Attribution.AttemptID)
+				}
+				valuation, valueErr := deps.Valuation.ValueAttempts(queryCtx, ids)
+				if valueErr != nil {
+					reply.ValuationReason = "attempt_valuation_unavailable"
+					log.Warn("shown usage attempt valuation unavailable", "module", "pricing", "cause", valueErr)
+				} else {
+					reply.Valuation = &valuation
+				}
+			}
+		}
+		if err != nil {
+			log.Warn("usage query failed", "error", err.Error(), "duration_ms", time.Since(started).Milliseconds())
+			r.replyTypedError(env, err, seam.CodeRouteUnavailable, err.Error(), log)
+			return
+		}
+		var targetRoute, targetObservation, targetModel string
+		if choice := request.SelectedRouteModel; choice != nil {
+			targetRoute, targetObservation, targetModel = string(choice.RouteInstanceID), string(choice.ObservationID), choice.VendorModelID
+		}
+		log.Info("usage query reply", "revision", reply.Revision, "window_start", reply.WindowStart,
+			"window_end", reply.WindowEnd, "attempts", reply.Totals.Attempts,
+			"detail_rows", len(reply.Attempts), "duration_ms", time.Since(started).Milliseconds(),
+			"calendar_date", reply.CalendarDate, "calendar_timezone", reply.CalendarTimezone,
+			"selected_binding_id", request.SelectedBindingID, "live_scope", reply.Live.Scope,
+			"active_sessions", usageCountForLog(reply.Live.ActiveSessions),
+			"active_operations", usageCountForLog(reply.Live.ActiveOperations), "live_as_of", reply.Live.AsOf,
+			"context_status", reply.ContextWindow.Status, "context_reason", reply.ContextWindow.Reason,
+			"context_target_route_id", targetRoute, "context_target_inventory_id", targetObservation,
+			"context_target_model_id", targetModel,
+			"context_attempt_id", reply.ContextWindow.AttemptID, "context_inventory_id", reply.ContextWindow.ObservationID,
+			"context_newer_attempt_id", reply.ContextWindow.NewerAttemptID,
+			"context_newer_admitted_at", reply.ContextWindow.NewerAdmittedAt,
+			"context_request_inventory_id", reply.ContextWindow.RequestObservationID,
+			"context_model_id", reply.ContextWindow.ModelID,
+			"context_input_tokens", usageTokensForLog(reply.ContextWindow.InputTokens),
+			"context_window_tokens", usageTokensForLog(reply.ContextWindow.WindowTokens),
+			"context_configured_window_tokens", usageTokensForLog(reply.ContextWindow.ConfiguredWindowTokens),
+			"context_usable_tokens", usageTokensForLog(reply.ContextWindow.UsableTokens),
+			"context_reserve_tokens", usageTokensForLog(reply.ContextWindow.ReserveTokens),
+			"context_window_source", reply.ContextWindow.WindowSource,
+			"context_window_source_reason", reply.ContextWindow.WindowSourceReason,
+			"context_window_source_vendor", reply.ContextWindow.WindowSourceVendor,
+			"context_window_source_derived", reply.ContextWindow.WindowSourceDerived,
+			"context_window_capped", reply.ContextWindow.WindowCapped,
+			"context_window_model_limit_tokens", usageTokensForLog(reply.ContextWindow.WindowModelLimitTokens),
+			"context_window_price_tier_tokens", usageTokensForLog(reply.ContextWindow.WindowPriceTierTokens),
+			"context_window_long_context_opt_in", reply.ContextWindow.WindowLongContextOptIn,
+			"context_budget_source", reply.ContextWindow.BudgetSource,
+			"context_budget_reason", reply.ContextWindow.BudgetReason,
+			"context_budget_config_revision", reply.ContextWindow.BudgetConfigRevision,
+			"context_budget_standing_agent_id", reply.ContextWindow.BudgetStandingAgentID,
+			"context_budget_operation_id", reply.ContextWindow.BudgetOperationID)
+		kind, payload := Outbound(KindReply, SchemaUsageSummary, env.CorrelationID, reply)
+		r.post(kind, payload, env.CorrelationID)
+	})
+	if !ok {
+		r.replyRejection(env, rejection, log)
+	}
+}
+
+func usageTokensForLog(value *int64) any {
+	if value == nil {
+		return "unknown"
+	}
+	return *value
+}
+
+func usageCountForLog(value *int) any {
+	if value == nil {
+		return "unknown"
+	}
+	return *value
+}

@@ -1,0 +1,255 @@
+import type { ReactNode } from 'react';
+import type { ToolResultBlock } from './transcriptModel';
+import './Transcript.css';
+import { VerifiedImageView } from './VerifiedImageView';
+import { GeneratedImageView } from './GeneratedImageView';
+import type { GeneratedImageInfo } from './generatedImage';
+import { renderChildResultInput, type ChildResultOpenRequest } from './ChildResultInput';
+import { AppliedAgentInstructions, type AppliedAgentDefinition } from './AppliedAgentInstructions';
+import { TranscriptMarkdown } from './TranscriptMarkdown';
+import { ThinkingDisclosure } from './ThinkingDisclosure';
+import { compactStoppedMessages } from './transcriptPresentation';
+import { StatusIndicator } from '../primitives/status-indicator';
+import { stateFor } from '../state-vocab';
+import { PendingInboxStatuses, type InboxComposerControl } from './PendingInbox';
+import type { TurnRoute } from '../bridge/turnRouteRequests';
+import { TurnRouteLabel, firstAssistantPerOperation } from './TurnRouteLabel';
+import { TranscriptMessageActions, type TranscriptBranchRequest } from './TranscriptMessageActions';
+
+/*
+ * Design anchors:
+ * - README.md:150 — "Max measure 860px, centred. Tool calls are single
+ *   26-34px rows ... Not bordered cards ... `thinking` rows are italic and
+ *   use the idle glyph."
+ * - Redesign-C2-MissionControl.dc.html:132-155 — turn layout (role label,
+ *   text paragraphs, tool-call row list) this component recreates.
+ *
+ * ToolCallRow is a sibling leaf built by another task in this DAG. Per this
+ * task's brief, that sibling is never imported here — callers pass a
+ * renderToolCall slot that receives the opaque tool-call payload and returns
+ * the row markup.
+ */
+
+export type TranscriptRole = 'user' | 'assistant';
+
+export type TranscriptProvenanceKind = 'human' | 'heartbeat' | 'automated' | 'unknown';
+export interface TranscriptProvenance {
+  readonly kind: TranscriptProvenanceKind;
+  readonly principal_id?: string;
+  readonly producer_kind?: string;
+  readonly producer_resource_id?: string;
+  readonly work_origin_id?: string;
+  readonly standing_agent_id?: string;
+  readonly conversation_id?: string;
+}
+
+/** Host chronology; timestamps may be displayed, never used as ordering keys. */
+export interface TranscriptChronology {
+  readonly groupId: string;
+  readonly createdAt: string;
+  readonly generation?: number;
+  readonly sequence?: number;
+  readonly source: 'baseline' | 'retained';
+  readonly hostMessageId?: string;
+  readonly operationId?: string;
+  readonly provenance?: TranscriptProvenance;
+  readonly agentDefinition?: AppliedAgentDefinition;
+}
+
+export interface TranscriptTextSegment {
+  readonly kind: 'text';
+  readonly id: string;
+  readonly text: string;
+  readonly providerItemId?: string;
+  readonly providerPhase?: 'commentary' | 'partial_answer' | 'final_answer';
+}
+
+export interface TranscriptThinkingSegment {
+  readonly kind: 'thinking';
+  readonly id: string;
+  readonly text: string;
+}
+/** An attached image, or (with generated) one a model produced; a generated
+ * failure has an empty uri and names why. */
+export interface TranscriptImageSegment { readonly kind: 'image'; readonly id: string; readonly block: Extract<ToolResultBlock, { kind: 'image' }>; readonly generated?: GeneratedImageInfo; }
+export interface TranscriptInboxSegment {
+  readonly kind: 'inbox'; readonly id: string; readonly itemIDs: readonly string[];
+  readonly origin: string; readonly sourceRef?: string; readonly editedBy?: string; readonly text: string;
+  readonly images: readonly Extract<ToolResultBlock, { kind: 'image' }>[];
+  readonly deliveryState?: string;
+}
+
+export interface TranscriptToolCallSegment<TToolCall = unknown> {
+  readonly kind: 'tool-call';
+  readonly id: string;
+  readonly toolCall: TToolCall;
+}
+
+export type TranscriptSegment<TToolCall = unknown> =
+  | TranscriptTextSegment
+  | TranscriptThinkingSegment
+  | TranscriptImageSegment
+  | TranscriptInboxSegment
+  | TranscriptInputItemSegment<TToolCall>
+  | TranscriptToolCallSegment<TToolCall>;
+
+export interface TranscriptInputItemSegment<TToolCall = unknown> {
+  readonly kind: 'input-item'; readonly id: string; readonly itemID: string;
+  readonly origin: string; readonly sourceRef?: string; readonly principalID?: string; readonly editedBy?: string;
+  readonly segments: readonly TranscriptSegment<TToolCall>[];
+}
+
+export interface TranscriptMessage<TToolCall = unknown> {
+  readonly inboxItemIDs?: readonly string[];
+  readonly accumulatedInput?: boolean;
+  readonly id: string;
+  readonly role: TranscriptRole;
+  readonly segments: ReadonlyArray<TranscriptSegment<TToolCall>>;
+  readonly chronology?: TranscriptChronology;
+}
+
+export interface TranscriptProps<TToolCall = unknown> {
+  readonly assistantLabel?: string;
+  readonly viewerPrincipalId?: string;
+  readonly live?: boolean;
+  readonly messages: ReadonlyArray<TranscriptMessage<TToolCall>>;
+  /** Slot: renders one tool-call row from its opaque payload. */
+  readonly renderToolCall: (segment: TranscriptToolCallSegment<TToolCall>) => ReactNode;
+  readonly parentConversationId?: string;
+  readonly onOpenChildResult?: (request: ChildResultOpenRequest) => void;
+  readonly onOpenLink?: (url: string) => void;
+  readonly localNotices?: ReactNode;
+  readonly emptyMessage?: string | null;
+  readonly thinkingDefaultOpen?: boolean;
+  readonly pendingInbox?: InboxComposerControl;
+  /** Which account/payer and model answered each turn, keyed by operation id (useTurnRoutes). */
+  readonly turnRoutes?: ReadonlyMap<string, TurnRoute>;
+  /** Branch from a saved answer, or edit and resend a saved message, into a new conversation. */
+  readonly onBranch?: (request: TranscriptBranchRequest) => void;
+}
+
+const ROLE_LABEL: Record<TranscriptRole, string> = {
+  user: 'You',
+  assistant: 'Gormlin',
+};
+
+function inputLabel(provenance: TranscriptProvenance | undefined, viewerPrincipalId: string | undefined, accumulated = false): string {
+  if (accumulated) return 'Accumulated input';
+  switch (provenance?.kind) {
+    case 'human': return provenance.principal_id !== undefined && provenance.principal_id === viewerPrincipalId ? 'You' : 'Human';
+    case 'heartbeat': return 'Heartbeat';
+    case 'automated': return 'Automated work';
+    default: return 'Unknown source';
+  }
+}
+
+function MessageTime({ createdAt }: { createdAt?: string }) {
+  if (!createdAt || !Number.isFinite(Date.parse(createdAt))) return null;
+  const timestamp = new Date(createdAt);
+  return <time className="gormlinTranscript__time" dateTime={createdAt} title={timestamp.toLocaleString()}>
+    {timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+  </time>;
+}
+
+function TranscriptSegmentView<TToolCall>({
+  segment,
+  renderToolCall,
+  parentConversationId,
+  parentMessageId,
+  onOpenChildResult,
+  onOpenLink,
+  thinkingDefaultOpen,
+  viewerPrincipalId,
+}: {
+  segment: TranscriptSegment<TToolCall>;
+  renderToolCall: TranscriptProps<TToolCall>['renderToolCall'];
+  thinkingDefaultOpen: boolean;
+  viewerPrincipalId?: string;
+  parentConversationId?: string;
+  parentMessageId?: string;
+  onOpenChildResult?: (request: ChildResultOpenRequest) => void;
+  onOpenLink?: (url: string) => void;
+}) {
+  if (segment.kind === 'input-item') {
+    const source = segment.origin === 'operator' ? inputLabel({ kind: 'human', principal_id: segment.principalID }, viewerPrincipalId)
+      : segment.origin === 'agent' ? 'Worker result' : segment.origin === 'job' ? 'Job result' : 'Automated input';
+    const label = `${source}${segment.editedBy ? segment.editedBy === viewerPrincipalId ? ' · edited by you' : ' · edited by operator' : ''}`;
+    return <section className="gormlinTranscript__inputItem" aria-label={label} data-inbox-item={segment.itemID}>
+      <strong>{label}</strong>
+      {segment.segments.map((part) => <TranscriptSegmentView key={part.id} segment={part} renderToolCall={renderToolCall}
+        parentConversationId={parentConversationId} parentMessageId={parentMessageId} onOpenChildResult={onOpenChildResult}
+        onOpenLink={onOpenLink} thinkingDefaultOpen={thinkingDefaultOpen} viewerPrincipalId={viewerPrincipalId} />)}
+    </section>;
+  }
+
+  if (segment.kind === 'text') {
+    return renderChildResultInput(segment.text, onOpenChildResult, parentConversationId, parentMessageId) ?? <TranscriptMarkdown text={segment.text} onOpenLink={onOpenLink} />;
+  }
+
+  if (segment.kind === 'thinking') {
+    return <ThinkingDisclosure text={segment.text} defaultOpen={thinkingDefaultOpen} />;
+  }
+
+  if (segment.kind === 'image') {
+    if (segment.generated) return <GeneratedImageView block={segment.block} info={segment.generated} />;
+    return <div className="gormlinTranscript__image"><VerifiedImageView image={{ uri: segment.block.uri, mediaType: segment.block.mediaType, size: segment.block.size }} alt={segment.block.filename || 'Attached image'} /></div>;
+  }
+
+  if (segment.kind === 'inbox') {
+    return <aside className="gormlinTranscript__inbox" aria-label={segment.origin === 'operator'
+      ? `Your message, ${segment.deliveryState === 'delivered' ? 'delivered while the reply was in progress' : 'delivery unconfirmed'}: ${segment.text}` : `${segment.origin === 'agent' ? 'Worker result' : segment.origin === 'job' ? 'Job result' : 'Automated input'}${segment.editedBy ? ' · edited by operator' : ''}`}>
+      {segment.deliveryState !== 'delivered' && <strong>Delivery unconfirmed</strong>}
+      {segment.origin !== 'operator' && <strong>{segment.origin === 'agent' ? 'Worker result' : segment.origin === 'job' ? 'Job result' : 'Automated input'}{segment.editedBy ? segment.editedBy === viewerPrincipalId ? ' · edited by you' : ' · edited by operator' : ''}</strong>}
+      <TranscriptMarkdown text={segment.text} onOpenLink={onOpenLink} />
+      {segment.images.map((image) => <VerifiedImageView key={image.uri} image={image} alt={image.filename || 'Attached image'} />)}
+    </aside>;
+  }
+
+  return (
+    <div className="gormlinTranscript__toolCall">
+      {renderToolCall(segment)}
+    </div>
+  );
+}
+
+export function Transcript<TToolCall = unknown>({ messages, renderToolCall, parentConversationId, onOpenChildResult, onOpenLink, localNotices, emptyMessage = 'No messages yet.', assistantLabel = ROLE_LABEL.assistant, viewerPrincipalId, live = true, thinkingDefaultOpen = true, pendingInbox, turnRoutes, onBranch }: TranscriptProps<TToolCall>) {
+  const presentation = compactStoppedMessages(messages);
+  const labeled = turnRoutes && turnRoutes.size > 0 ? firstAssistantPerOperation(presentation.messages) : undefined;
+  const agentLabel = assistantLabel.startsWith('agent:') ? assistantLabel.split(':')[1] || assistantLabel : assistantLabel;
+  return (
+    <div className="gormlinTranscript" data-empty={messages.length === 0} role={live ? 'log' : 'region'} aria-live={live ? undefined : 'off'} aria-label="Conversation transcript">
+      <div className="gormlinTranscript__measure">
+        {messages.length === 0 && emptyMessage !== null && <p className="gormlinTranscript__empty">{emptyMessage}</p>}
+        {presentation.messages.map((message) => (
+          <article
+            key={message.id}
+            className="gormlinTranscript__message"
+            data-role={message.role}
+            aria-label={`${message.role === 'assistant' ? agentLabel : inputLabel(message.chronology?.provenance, viewerPrincipalId, message.accumulatedInput)} message`}
+          >
+            <div className="gormlinTranscript__heading">
+              {message.role === 'assistant' ? <>
+                <AppliedAgentInstructions definition={message.chronology?.agentDefinition} label={agentLabel} />
+                <MessageTime createdAt={message.chronology?.createdAt} />
+                {labeled?.has(message.id) && <TurnRouteLabel route={turnRoutes?.get(message.chronology?.operationId ?? '')} />}
+              </> : <span className="gormlinTranscript__humanHeading">
+                <span className="gormlinTranscript__roleLabel">{inputLabel(message.chronology?.provenance, viewerPrincipalId, message.accumulatedInput)}</span><MessageTime createdAt={message.chronology?.createdAt} />
+              </span>}
+              {presentation.stoppedMessageIDs.has(message.id) && <span className="gormlinTranscript__outcome"><StatusIndicator state={stateFor('cancelled')} showWord={false} />Stopped</span>}
+              {pendingInbox && <PendingInboxStatuses chips={pendingInbox.chips.filter((chip) => message.inboxItemIDs?.includes(chip.item.item_id))} control={pendingInbox} />}
+              <TranscriptMessageActions message={message} onBranch={onBranch} />
+            </div>
+            <div className="gormlinTranscript__segments">
+              {message.segments.map((segment) => (
+                <TranscriptSegmentView key={segment.id} segment={segment} renderToolCall={renderToolCall} thinkingDefaultOpen={thinkingDefaultOpen} parentConversationId={parentConversationId} parentMessageId={message.chronology?.hostMessageId} viewerPrincipalId={viewerPrincipalId} onOpenChildResult={onOpenChildResult} onOpenLink={onOpenLink} />
+              ))}
+            </div>
+          </article>
+        ))}
+        {localNotices}
+      </div>
+    </div>
+  );
+}
+
+export default Transcript;

@@ -1,0 +1,22 @@
+@import '../tokens/index.css';
+
+.providerWaitNotice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs, 2px);
+  padding-inline-start: var(--space-sm);
+  border-inline-start: 2px solid var(--color-warning);
+  color: var(--color-warning-text);
+  font-size: var(--font-size-13);
+  line-height: var(--line-height-prose-tight);
+  overflow-wrap: anywhere;
+}
+.providerWaitNotice__detail { color: var(--color-text-secondary); }
+.providerWaitNotice__sr {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap;
+}
+@media (forced-colors: active) {
+  .providerWaitNotice { border-color: CanvasText; color: CanvasText; }
+  .providerWaitNotice__detail { color: CanvasText; }
+}

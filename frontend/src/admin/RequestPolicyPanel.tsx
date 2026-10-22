@@ -1,0 +1,210 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { HostClient } from '../bridge/client';
+import type { ConfigView, MoneyLimitRule, RequestLimitRule, RequestPolicySummary, RequestTarget, TimeLimitRule } from '../bridge/requestPolicyWire';
+import { requestLimitScopeKey } from '../bridge/requestPolicyRequests';
+import { TimePolicyPanel } from './TimePolicyPanel';
+import { MoneyPolicyPanel } from './MoneyPolicyPanel';
+import { refreshRequestPolicyInventories } from './refreshRequestPolicyInventories';
+import { adminErrorText } from './adminErrorText';
+import './requestPolicy.css';
+
+interface Draft { policyId: string; enabled: boolean; requestLimit: string; windowStart: string; windowEnd: string }
+const utcWindowDefaults = (): Pick<Draft, 'windowStart' | 'windowEnd'> => {
+  const now = new Date(); const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  return { windowStart: inputDate(start.toISOString()), windowEnd: inputDate(new Date(start.valueOf() + 24 * 60 * 60 * 1000).toISOString()) };
+};
+const emptyDraft = (): Draft => ({ policyId: crypto.randomUUID(), enabled: false, requestLimit: '', ...utcWindowDefaults() });
+const sameScope = (a: RequestTarget['scope'], b: RequestTarget['scope']) =>
+  requestLimitScopeKey(a) === requestLimitScopeKey(b);
+const ruleFor = (config: ConfigView, target: RequestTarget): RequestLimitRule | undefined =>
+	config.rules.find((item) => sameScope(item.scope, target.scope));
+const timeRulesFor = (config: ConfigView, target: RequestTarget): readonly TimeLimitRule[] =>
+  config.time_rules.filter((item) => sameScope(item.scope, target.scope));
+const moneyRulesFor = (config: ConfigView, target: RequestTarget): readonly MoneyLimitRule[] =>
+  config.money_rules.filter((item) => sameScope(item.scope, target.scope));
+const inputDate = (value: string): string => {
+  if (!value) return '';
+  const date = new Date(value);
+  return Number.isNaN(date.valueOf()) ? '' : date.toISOString().slice(0, 19);
+};
+const utcDate = (value: string): string | null => {
+  if (!value) return null;
+  const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(?::(\d{2}))?$/.exec(value);
+  if (!match) return null;
+  const date = new Date(`${match[1]}:${match[2] ?? '00'}Z`);
+  return Number.isNaN(date.valueOf()) ? null : date.toISOString();
+};
+const draftFor = (rule: RequestLimitRule | undefined): Draft => rule ? {
+  policyId: rule.policy_id, enabled: rule.enabled, requestLimit: String(rule.request_limit), windowStart: inputDate(rule.window_start), windowEnd: inputDate(rule.window_end),
+} : emptyDraft();
+const errorText = (error: unknown): string => adminErrorText(error, 'The request-policy host reply was unavailable.');
+const policyReadCause = (error: unknown): string => {
+  const row = typeof error === 'object' && error !== null ? error as { readonly code?: unknown; readonly message?: unknown } : {};
+  if (typeof row.code === 'string' && /^[A-Za-z0-9_-]{1,96}$/.test(row.code)) return row.code;
+  if (typeof row.message === 'string' && row.message.startsWith('Malformed')) return 'malformed_reply';
+  return 'unavailable';
+};
+const reportPolicyReadFailure = (client: HostClient, event: string, stage: string, revision: number, cause: string, failureMessage: string, count?: number) => {
+  void client.uiEvent({ level: 'warn', event, surface: 'admin', cause, fields: {
+    stage, configuration_revision: revision, failure_message: failureMessage,
+    ...(count === undefined ? {} : { failure_count: count }),
+  } }).catch(() => undefined);
+};
+
+export interface RequestPolicyPanelProps { readonly client: HostClient }
+
+export function RequestPolicyPanel({ client }: RequestPolicyPanelProps) {
+  const [config, setConfig] = useState<ConfigView | null>(null);
+  const [targets, setTargets] = useState<readonly RequestTarget[]>([]);
+  const [selectedId, setSelectedId] = useState('');
+  const [selectedIdentity, setSelectedIdentity] = useState<RequestTarget | null>(null);
+  const [draft, setDraft] = useState<Draft>(() => emptyDraft());
+  const [savedDraft, setSavedDraft] = useState<Draft>(() => emptyDraft());
+  const [limitKind, setLimitKind] = useState<'requests' | 'elapsed' | 'money'>('requests');
+  const [summary, setSummary] = useState<RequestPolicySummary | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const target = useMemo(() => targets.find((item) => requestLimitScopeKey(item.scope) === selectedId), [targets, selectedId]);
+  const binding = target;
+  const rule = useMemo(() => target && config ? ruleFor(config, target) : undefined, [target, config]);
+  const timeRules = useMemo(() => target && config ? timeRulesFor(config, target) : [], [target, config]);
+  const moneyRules = useMemo(() => target && config ? moneyRulesFor(config, target) : [], [target, config]);
+  const dirty = JSON.stringify(draft) !== JSON.stringify(savedDraft);
+
+  const loadConfig = useCallback(async (preserveDraft: boolean, refreshInventories = false, forceInventories = false) => {
+    setBusy(true); setError(null);
+    try {
+      const next = await client.readConfig();
+      let current = next;
+      if (refreshInventories) setStatus('Refreshing model inventory through the current provider routes…');
+      let notes: readonly string[] = [];
+      let inventoryNotes: readonly string[] = [];
+      let inventoryNotices: readonly string[] = [];
+      if (refreshInventories) {
+        try {
+          const refreshed = await refreshRequestPolicyInventories(client, next, forceInventories);
+          inventoryNotes = refreshed.issues;
+          inventoryNotices = refreshed.notices;
+          notes = inventoryNotes;
+        } catch (reason) {
+          inventoryNotes = [`Current model inventory could not be refreshed: ${errorText(reason)}`];
+          notes = inventoryNotes;
+        }
+      }
+      let rows: readonly RequestTarget[] = [];
+      let projectionAvailable = false;
+      try {
+        const projected = await client.readRequestTargets();
+        if (projected.config_revision !== current.revision) current = await client.readConfig();
+        rows = projected.targets;
+        projectionAvailable = true;
+        if (projected.completeness !== 'complete') notes = [...notes, projected.reason || 'Current request targets are incomplete.'];
+      } catch (reason) {
+        const message = `Current request targets could not be read: ${errorText(reason)}`;
+        notes = [...notes, message];
+        reportPolicyReadFailure(client, 'request_policy.targets.read_failed', 'target_projection', current.revision,
+          policyReadCause(reason), 'Current route/model targets could not be read or parsed.');
+      }
+      if (inventoryNotes.length > 0) reportPolicyReadFailure(client, 'request_policy.inventory.refresh_partial', 'route_inventory', current.revision,
+        'inventory_unavailable', 'One or more current route inventories were unavailable or incomplete.', inventoryNotes.length);
+      setConfig(current);
+      setTargets(rows);
+      const priorIdentity = selectedIdentity ?? targets.find((item) => requestLimitScopeKey(item.scope) === selectedId) ?? null;
+      const nextId = selectedId || (rows[0] ? requestLimitScopeKey(rows[0].scope) : '');
+      setSelectedId(nextId);
+      const nextTarget = rows.find((item) => requestLimitScopeKey(item.scope) === nextId);
+      const retainedIdentity = nextTarget ?? (nextId === selectedId ? priorIdentity : null);
+      if (retainedIdentity) setSelectedIdentity(retainedIdentity);
+      const nextRule = retainedIdentity ? ruleFor(current, retainedIdentity) : undefined;
+      if (!preserveDraft && retainedIdentity) { const nextDraft = draftFor(nextRule); setDraft(nextDraft); setSavedDraft(nextDraft); }
+      setError(notes.length > 0 ? notes.join(' ') : null);
+      setStatus(`Saved configuration revision ${current.revision} loaded. ${projectionAvailable ? `${rows.length} route and model choices.` : 'Route and model choices are unavailable.'} ${[...notes, ...inventoryNotices].join(' ')}`);
+    } catch (reason) { setError(errorText(reason)); }
+    finally { setBusy(false); }
+  }, [client, selectedId, selectedIdentity, targets]);
+
+  useEffect(() => { void loadConfig(false, true); }, [client]);
+
+  const selectBinding = (id: string) => {
+    setSelectedId(id); setSummary(null); setStatus(null); setError(null);
+    const nextTarget = targets.find((item) => requestLimitScopeKey(item.scope) === id);
+    setSelectedIdentity(nextTarget ?? null);
+    const nextRule = nextTarget && config ? ruleFor(config, nextTarget) : undefined;
+    const nextDraft = draftFor(nextRule); setDraft(nextDraft); setSavedDraft(nextDraft);
+  };
+  const update = (patch: Partial<Draft>) => { setDraft((previous) => ({ ...previous, ...patch })); setSummary(null); setStatus(null); };
+  const refreshSummary = async () => {
+    if (!binding) return;
+    const start = utcDate(draft.windowStart); const end = utcDate(draft.windowEnd);
+    if (!start || !end) { setError('Enter an explicit UTC start and end before refreshing counts.'); return; }
+    if (new Date(end).valueOf() <= new Date(start).valueOf()) { setError('The UTC end must be after the UTC start.'); return; }
+    setBusy(true); setError(null);
+    try { setSummary(await client.policySummary({ scope: rule?.scope ?? binding.scope, window_start: start, window_end: end })); setStatus('Observed policy counts refreshed.'); }
+    catch (reason) { setError(errorText(reason)); setSummary(null); }
+    finally { setBusy(false); }
+  };
+  const save = async () => {
+    if (!config || !binding) { setError('Choose a route and model before saving a request limit.'); return; }
+    const limit = Number(draft.requestLimit); const start = utcDate(draft.windowStart); const end = utcDate(draft.windowEnd);
+    if (draft.requestLimit.trim() === '' || !Number.isSafeInteger(limit) || limit < 0) { setError('Enter a whole-number request limit of zero or more.'); return; }
+    if (!start || !end || new Date(end).valueOf() <= new Date(start).valueOf()) { setError('Enter an explicit UTC period with end after start.'); return; }
+    setBusy(true); setError(null);
+    try {
+      const receipt = await client.applyConfig({ expected_revision: config.revision, patch: { request_limit: { policy_id: draft.policyId, scope: rule?.scope ?? binding.scope, enabled: draft.enabled, request_limit: limit, window_start: start, window_end: end } } });
+      if (receipt.outcome !== 'applied') { setError(`${receipt.error_code ?? receipt.outcome}: ${receipt.message}`); setStatus('Your draft is still here.'); return; }
+      const consumerMessage = receipt.consumer_errors.length > 0 ? receipt.consumer_errors.join('; ') : '';
+      await loadConfig(false);
+      setStatus(`Configuration applied as revision ${receipt.resulting_revision ?? receipt.observed_revision}.`);
+      if (consumerMessage) setError(`Saved setting is authoritative, but a consumer reported: ${consumerMessage}`);
+    } catch (reason) { setError(errorText(reason)); }
+    finally { setBusy(false); }
+  };
+
+  return <section className="requestPolicy" aria-label="Policy limits administration">
+    <header className="requestPolicy__header"><div><h2>Policy limits</h2><p>Set a limit for this route and model.</p></div><div className="requestPolicy__revision">{config ? `Saved revision ${config.revision}` : 'Configuration not loaded'}</div></header>
+    {error && <div className="requestPolicy__error" role="alert">{error}</div>}
+    {status && <div className="requestPolicy__status" role="status">{status}</div>}
+    {!config ? <p className="requestPolicy__muted">{busy ? 'Reading saved configuration…' : 'No configuration readback yet.'}</p> : <>
+      <label className="requestPolicy__field"><span>Route and model</span><select value={selectedId} onChange={(event) => selectBinding(event.target.value)} disabled={busy || targets.length === 0}>
+        {!target && selectedIdentity && <option value={selectedId} disabled>Unavailable · {selectedIdentity.label} · {selectedIdentity.account_label} · {selectedIdentity.execution_mode}</option>}
+        {targets.map((item) => <option key={requestLimitScopeKey(item.scope)} value={requestLimitScopeKey(item.scope)}>{item.label} · {item.account_label} · {item.execution_mode}{item.current_observed ? '' : ' · saved, inventory not observed'}</option>)}
+      </select></label>
+      {binding && <p className="requestPolicy__scope">{binding.account_label} · {binding.scope.intended_class || 'billing class unknown'} · {binding.execution_mode}</p>}
+      <label className="requestPolicy__field"><span>Ceiling unit</span><select value={limitKind} onChange={(event) => setLimitKind(event.target.value as 'requests' | 'elapsed')} disabled={busy || !binding}>
+        <option value="requests">Requests</option><option value="elapsed">Elapsed time</option><option value="money">Estimated API cost</option>
+      </select></label>
+      {limitKind === 'elapsed' ? binding ? <TimePolicyPanel client={client} config={config} target={binding} rules={timeRules}
+        reload={() => loadConfig(false)} onError={setError} onStatus={setStatus} /> : <>
+        {!selectedIdentity && <p className="requestPolicy__muted">Choose a current route and model before editing an elapsed-time ceiling.</p>}
+      </> : limitKind === 'money' ? binding ? <MoneyPolicyPanel client={client} config={config} target={binding} rules={moneyRules}
+        reload={() => loadConfig(false)} onError={setError} onStatus={setStatus} /> : <>
+        {!selectedIdentity && <p className="requestPolicy__muted">Choose a current route and model before editing an estimated-money ceiling.</p>}
+      </> : <>
+      {binding && !rule && <p className="requestPolicy__muted">This route and model has no saved limit yet. Set the limit and period, then save it.</p>}
+      <>
+        <div className="requestPolicy__form">
+          <label className="requestPolicy__field requestPolicy__check"><input type="checkbox" checked={draft.enabled} onChange={(event) => update({ enabled: event.target.checked })} disabled={busy || !binding} /> Enabled</label>
+          <label className="requestPolicy__field"><span>Request limit</span><input type="number" min="0" step="1" value={draft.requestLimit} onChange={(event) => update({ requestLimit: event.target.value })} disabled={busy || !binding} /></label>
+          <label className="requestPolicy__field"><span>UTC start</span><input type="datetime-local" step="1" value={draft.windowStart} onChange={(event) => update({ windowStart: event.target.value })} disabled={busy || !binding} /></label>
+          <label className="requestPolicy__field"><span>UTC end</span><input type="datetime-local" step="1" value={draft.windowEnd} onChange={(event) => update({ windowEnd: event.target.value })} disabled={busy || !binding} /></label>
+        </div>
+        <div className="requestPolicy__actions"><button type="button" onClick={() => void save()} disabled={busy || !binding || !dirty}>Save request limit</button><button type="button" onClick={() => void loadConfig(dirty)} disabled={busy}>Refresh saved configuration</button><button type="button" onClick={() => void loadConfig(dirty, true, true)} disabled={busy}>Refresh models</button><button type="button" onClick={() => void refreshSummary()} disabled={busy || !binding}>Refresh counts</button></div>
+        <dl className="requestPolicy__note">
+          <div><dt>New sends</dt><dd>Use the saved setting.</dd></div>
+          <div><dt>Already accepted sends</dt><dd>Keep the setting they started with.</dd></div>
+          <div><dt>Counts</dt><dd>Include tool follow-up requests.</dd></div>
+          <div><dt>Uncertain outcome</dt><dd>Possible effect stays counted.</dd></div>
+          <div><dt>Balance</dt><dd>Not a subscription balance.</dd></div>
+          <div><dt>Outside this UTC window</dt><dd>No limit applies.</dd></div>
+        </dl>
+        {dirty && rule && <p className="requestPolicy__saved">Saved setting: {rule.enabled ? 'enabled' : 'disabled'}, limit {rule.request_limit}, {inputDate(rule.window_start).replace('T', ' ')} UTC to {inputDate(rule.window_end).replace('T', ' ')} UTC.</p>}
+        {summary && <div className="requestPolicy__counts"><h3>Observed count detail</h3><dl>{[['Occupied', summary.occupied], ['Possible effect', summary.possible_effect], ['Reserved', summary.reserved], ['Held', summary.held], ['Released', summary.released], ['Unknown', '—']].map(([label, value]) => <div key={String(label)}><dt>{label}</dt><dd>{String(value)}</dd></div>)}</dl><p>UTC {summary.window_start} to {summary.window_end} · as of {summary.as_of} · completeness {summary.completeness}{summary.reason ? ` · ${summary.reason}` : ''}</p></div>}
+      </>
+      </>}
+    </>}
+  </section>;
+}
+
+export default RequestPolicyPanel;

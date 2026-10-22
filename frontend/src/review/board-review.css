@@ -1,0 +1,29 @@
+.boardReviewLayout { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; height: 100%; overflow: hidden; background: var(--color-panel-content); }
+.boardReviewLayout--side { flex-direction: row; }
+.boardReviewLayout__board { flex: 1 1 0; min-width: 0; min-height: 0; overflow: auto; }
+.boardReviewLayout__review { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; overflow: hidden; }
+.boardReviewLayout__review > .reviewPane { flex: 1 1 0; }
+.boardReviewLayout__splitter { position: relative; z-index: 2; display: flex; flex: 0 0 8px; align-items: center; justify-content: center; touch-action: none; background: var(--color-shell-divider); border-block: 1px solid var(--color-panel-border); cursor: row-resize; }
+.boardReviewLayout--side .boardReviewLayout__splitter { border-block: 0; border-inline: 1px solid var(--color-panel-border); cursor: col-resize; }
+.boardReviewLayout__splitter::after { content: ''; position: absolute; inset: -18px 0; z-index: 6; }
+.boardReviewLayout--side .boardReviewLayout__splitter::after { inset: 0 -18px; }
+.boardReviewLayout__splitter > span { display: flex; gap: 3px; }
+.boardReviewLayout--side .boardReviewLayout__splitter > span { flex-direction: column; }
+.boardReviewLayout__splitter i { width: 2px; height: 2px; border-radius: 1px; background: var(--color-shell-grip); }
+.boardReviewLayout__splitter:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); box-shadow: 0 0 0 var(--focus-shadow-spread) var(--color-text-primary); }
+.reviewLayoutControl { display: flex; align-items: center; gap: 2px; margin-inline-start: auto; padding-inline: 3px; border-radius: 7px; background: var(--color-panel-control); }
+.reviewLayoutControl button { position: relative; display: flex; width: var(--target-min); height: var(--target-min); align-items: center; justify-content: center; border: 0; border-radius: 5px; color: var(--color-text-emphasis); background: transparent; cursor: pointer; }
+.reviewLayoutControl button[aria-pressed='true'] { color: var(--color-text-primary); background: var(--color-review-layout-selected); }
+.reviewLayoutControl button:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); box-shadow: 0 0 0 var(--focus-shadow-spread) var(--color-text-primary); }
+[data-density='compact'] .reviewLayoutControl button { width: 44px; height: 30px; }
+[data-density='compact'] .reviewLayoutControl button::after { content: ''; position: absolute; inset: -7px 0; border-radius: inherit; }
+[data-density='compact'] .reviewLayoutControl button:focus-visible { outline: 0; box-shadow: none; }
+[data-density='compact'] .reviewLayoutControl button:focus-visible::after { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); box-shadow: 0 0 0 var(--focus-shadow-spread) var(--color-text-primary); }
+@media (forced-colors: active) {
+  .boardReviewLayout__splitter { border-color: CanvasText; background: Canvas; }
+  .boardReviewLayout__splitter i { background: CanvasText; }
+  .reviewLayoutControl button { border: 1px solid CanvasText; }
+  .reviewLayoutControl button[aria-pressed='true'] { color: HighlightText; background: Highlight; border-color: Highlight; }
+  .boardReviewLayout__splitter:focus-visible, .reviewLayoutControl button:focus-visible { outline: 2px solid Highlight; box-shadow: none; }
+  [data-density='compact'] .reviewLayoutControl button:focus-visible::after { outline: 2px solid Highlight; box-shadow: none; }
+}

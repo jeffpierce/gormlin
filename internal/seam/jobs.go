@@ -1,0 +1,156 @@
+package seam
+
+import "time"
+
+const (
+	CodeJobMissing  Code = "ERR-JOB-MISSING"
+	CodeJobConflict Code = "ERR-JOB-CONFLICT"
+	CodeJobStale    Code = "ERR-JOB-STALE"
+	CodeJobCapacity Code = "ERR-JOB-CAPACITY"
+	CodeJobInvalid  Code = "ERR-JOB-INVALID"
+	CodeJobDenied   Code = "ERR-JOB-DENIED"
+)
+
+type JobState string
+type JobOutcome string
+
+const (
+	JobAccepted JobState = "accepted"
+	JobStarting JobState = "starting"
+	JobRunning  JobState = "running"
+	JobTerminal JobState = "terminal"
+
+	JobSucceeded   JobOutcome = "succeeded"
+	JobFailed      JobOutcome = "failed"
+	JobCancelled   JobOutcome = "cancelled"
+	JobInterrupted JobOutcome = "interrupted_unknown"
+)
+
+type JobTarget struct {
+	JobID        OpaqueID `json:"job_id"`
+	JobAttemptID OpaqueID `json:"job_attempt_id"`
+}
+
+// JobUpstream is provenance supplied by an upstream authority. Command jobs
+// never mint or reinterpret DAG run/task/attempt or child invocation identities.
+type JobUpstream struct {
+	WorkOriginID      OpaqueID `json:"work_origin_id,omitempty"`
+	ChildInvocationID OpaqueID `json:"child_invocation_id,omitempty"`
+	RunID             OpaqueID `json:"run_id,omitempty"`
+	TaskID            OpaqueID `json:"task_id,omitempty"`
+	AttemptID         OpaqueID `json:"attempt_id,omitempty"`
+}
+
+// JobProducer is host-stamped accepted provenance, not decoded tool/page input.
+// The operation may finish or its view detach without revoking the job lifetime.
+type JobProducer struct {
+	PrincipalID     OpaqueID        `json:"principal_id"`
+	HostID          OpaqueID        `json:"host_id"`
+	Kind            string          `json:"kind"`
+	ConversationID  OpaqueID        `json:"conversation_id"`
+	StandingAgentID OpaqueID        `json:"standing_agent_id"`
+	OperationID     OpaqueID        `json:"operation_id"`
+	UsageAttemptID  OpaqueID        `json:"usage_attempt_id,omitempty"`
+	ToolCallID      OpaqueID        `json:"tool_call_id"`
+	ConfigRevision  ConfigRevision  `json:"config_revision"`
+	Origin          *AcceptedOrigin `json:"origin,omitempty"`
+	Upstream        *JobUpstream    `json:"upstream,omitempty"`
+}
+
+// JobCommand is explicit job content, never ordinary log/metric metadata.
+// Environment values stay in the transient process spec, never in this record.
+type JobCommand struct {
+	Command         string   `json:"command"`
+	Args            []string `json:"args"`
+	Runtime         string   `json:"runtime"`
+	Workdir         string   `json:"workdir"`
+	ResolvedWorkdir string   `json:"resolved_workdir"`
+	ResolvedRuntime string   `json:"resolved_runtime"`
+	Executable      string   `json:"executable"`
+	Argv            []string `json:"argv"`
+}
+
+// JobStartIntent is persisted before any OS launch. Digest is a host-computed
+// SHA-256 over normalized requested command/args/runtime/workdir and producer
+// coordinates; no ambient environment values or generated job IDs participate.
+type JobStartIntent struct {
+	Producer      JobProducer         `json:"producer"`
+	Command       JobCommand          `json:"command"`
+	RequestDigest string              `json:"request_digest"`
+	Owner         HostProcessIdentity `json:"owner"`
+}
+
+type JobRecord struct {
+	JobTarget
+	JobStartIntent
+	ReceiptID         OpaqueID             `json:"receipt_id"`
+	State             JobState             `json:"state"`
+	Outcome           JobOutcome           `json:"outcome,omitempty"`
+	ControlRevision   int64                `json:"control_revision"`
+	CancelRequested   bool                 `json:"cancel_requested"`
+	ShutdownRequested bool                 `json:"shutdown_requested"`
+	Process           *HostProcessIdentity `json:"process,omitempty"`
+	Exit              *JobProcessExit      `json:"exit,omitempty"`
+	ReasonCode        string               `json:"reason_code,omitempty"`
+	CreatedAt         time.Time            `json:"created_at"`
+	UpdatedAt         time.Time            `json:"updated_at"`
+}
+
+// JobControlActor is separate from the job's original producer. The ingress
+// verifies this host-owned principal/endpoint before calling the job authority.
+type JobControlActor struct {
+	Endpoint    SurfaceEndpoint `json:"endpoint"`
+	OperationID OpaqueID        `json:"operation_id,omitempty"`
+	ToolCallID  OpaqueID        `json:"tool_call_id,omitempty"`
+}
+
+type JobCancelCommand struct {
+	JobTarget
+	CommandID        OpaqueID        `json:"command_id"`
+	ExpectedRevision int64           `json:"expected_revision"`
+	Actor            JobControlActor `json:"-"`
+}
+
+// Admission fields are immutable. The separate action-state projection reports
+// progress; an admission receipt never promises that termination was observed.
+type JobActionReceipt struct {
+	JobTarget
+	// Empty Action on older records means cancel.
+	Action            string           `json:"action,omitempty"`
+	Waiter            *JobWaiterTarget `json:"waiter,omitempty"`
+	CommandID         OpaqueID         `json:"command_id"`
+	ReceiptID         OpaqueID         `json:"receipt_id"`
+	ActionOperationID OpaqueID         `json:"action_operation_id"`
+	TraceID           OpaqueID         `json:"trace_id"`
+	Actor             JobControlActor  `json:"actor"`
+	ExpectedRevision  int64            `json:"expected_revision"`
+	AdmittedRevision  int64            `json:"admitted_revision"`
+	CreatedAt         time.Time        `json:"created_at"`
+}
+
+type JobActionState string
+
+const (
+	JobActionAdmitted  JobActionState = "admitted"
+	JobActionRequested JobActionState = "termination_requested"
+	JobActionStopped   JobActionState = "observed_stopped"
+	JobActionCompleted JobActionState = "completed_before_cancel"
+	JobActionFailed    JobActionState = "failed"
+	JobActionUncertain JobActionState = "uncertain"
+)
+
+type JobAction struct {
+	Receipt    JobActionReceipt `json:"receipt"`
+	State      JobActionState   `json:"state"`
+	ReasonCode string           `json:"reason_code,omitempty"`
+	UpdatedAt  time.Time        `json:"updated_at"`
+}
+
+// Limits bound durable metadata even when output is suppressed. Limits are
+// implementation defaults pending their common ConfigAuthority live-edit join.
+const (
+	JobMaxActive        = 16
+	JobMaxRecords       = 10000
+	JobMaxActionsPerJob = 32
+	JobMaxCommandBytes  = 64 << 10
+)

@@ -1,0 +1,84 @@
+import { useState } from 'react';
+import type { PendingInboxChip } from './useConversationInbox';
+import { renderChildResultInput } from './ChildResultInput';
+import { TranscriptMarkdown } from './TranscriptMarkdown';
+import { reviewFeedbackText } from './reviewFeedbackInput';
+import './PendingInbox.css';
+
+export interface InboxComposerControl {
+  readonly chips: readonly PendingInboxChip[];
+  readonly busy: boolean;
+  readonly interrupt: () => Promise<void>;
+  readonly escape: () => boolean;
+  readonly edit: (chip: PendingInboxChip, text: string) => Promise<void>;
+  readonly remove: (chip: PendingInboxChip) => Promise<void>;
+  readonly retry: (chip: PendingInboxChip) => Promise<void>;
+  readonly restore: (chip: PendingInboxChip, text?: string) => Promise<void>;
+  readonly pauseEdit: (chip: PendingInboxChip) => void;
+  readonly cancelEdit: (chip: PendingInboxChip) => void;
+}
+
+const textOf = (chip: PendingInboxChip) => chip.item.content.blocks.filter((block) => block.type === 'text').map((block) => block.text).join('\n');
+const statusOf = (chip: PendingInboxChip) => chip.submitting || chip.item.state === 'preparing' ? 'Sending'
+  : chip.error ? 'Not confirmed' : chip.item.state === 'failed' && ['ERR-CANCELLED', 'cancelled_before_handoff'].includes(chip.item.cause ?? '') ? 'Stopped'
+    : chip.item.state === 'failed' ? 'Delivery failed' : chip.item.state === 'removed' ? 'Removed' : 'Queued';
+const editable = (chip: PendingInboxChip) => !chip.submitting && !chip.error && (chip.held || chip.item.state === 'pending');
+const actionable = (chip: PendingInboxChip) => editable(chip) || chip.item.state === 'failed' || chip.item.state === 'removed' || Boolean(chip.error);
+
+/** A shared batch heading needs one copy of an identical passive status.
+ * Every actionable item keeps its own controls and original inbox identity. */
+export function PendingInboxStatuses({ chips, control }: { chips: readonly PendingInboxChip[]; control: InboxComposerControl }) {
+  const passive = new Set<string>();
+  return <>{chips.filter((chip) => {
+    if (actionable(chip)) return true;
+    const status = statusOf(chip);
+    if (passive.has(status)) return false;
+    passive.add(status); return true;
+  }).map((chip) => <PendingInboxStatus key={chip.item.item_id} chip={chip} control={control} />)}</>;
+}
+
+/** Message actions live with that message's heading. Opening these controls
+ * never creates another delivery path or duplicates its content. */
+export function PendingInboxStatus({ chip, control }: { chip: PendingInboxChip; control: InboxComposerControl }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const canEdit = editable(chip);
+  const act = async (action: Promise<void>) => {
+    setBusy(true);
+    try { await action; setError(''); setEditing(false); }
+    catch (failure) { setError(failure instanceof Error ? failure.message : 'The pending message could not be changed.'); }
+    finally { setBusy(false); }
+  };
+  if (!actionable(chip)) return <span className="pendingInbox__status" role="status">{statusOf(chip)}</span>;
+  return <details className="pendingInbox__actions">
+    <summary className="target-size">{statusOf(chip)}</summary>
+    <div className="pendingInbox__actionBody">
+      {chip.item.cause && <span>{chip.item.cause}</span>}
+      {editing ? <><textarea aria-label="Edit pending message" value={draft} onChange={(event) => setDraft(event.target.value)} />
+        <button type="button" disabled={busy || !canEdit} onClick={() => void act(control.edit(chip, draft))}>Save</button>
+        <button type="button" disabled={busy} onClick={() => { control.cancelEdit(chip); setEditing(false); }}>Cancel edit</button>
+        {!canEdit && <button type="button" disabled={busy} onClick={() => void act(control.restore(chip, draft))}>Copy edits to composer</button>}
+      </> : canEdit && <button type="button" disabled={busy} onClick={() => { control.pauseEdit(chip); setDraft(textOf(chip)); setEditing(true); }}>Edit</button>}
+      {canEdit && <button type="button" disabled={busy} onClick={() => void act(control.remove(chip))}>Remove</button>}
+      {(chip.item.state === 'failed' || chip.item.state === 'removed') && <button type="button" disabled={busy} onClick={() => void act(control.restore(chip))}>Restore to composer</button>}
+      {chip.item.state === 'failed' && <button type="button" disabled={busy} onClick={() => void act(control.remove(chip))}>Dismiss</button>}
+      {chip.error && <button type="button" disabled={busy || chip.submitting} onClick={() => void act(control.retry(chip))}>Check saved submission</button>}
+      {(error || chip.error) && <span role="alert">{error || chip.error}</span>}
+    </div>
+  </details>;
+}
+
+export function PendingInbox({ control }: { control?: InboxComposerControl }) {
+  if (!control || control.chips.length === 0) return null;
+  return <>{control.chips.map((chip) => {
+    const text = reviewFeedbackText(chip.item) ?? textOf(chip);
+    const images = chip.item.content.blocks.filter((block) => block.type === 'image').length;
+    const child = chip.item.origin === 'agent' ? renderChildResultInput(text) : null;
+    return <article className="gormlinTranscript__message pendingInbox__message" data-role="user" key={chip.item.item_id} data-inbox-item={chip.item.item_id}>
+      <div className="gormlinTranscript__heading"><span className="gormlinTranscript__roleLabel">{chip.item.origin === 'operator' ? 'You' : chip.item.origin === 'agent' ? 'Worker result' : chip.item.origin === 'job' ? 'Job result' : 'Automated input'}</span><PendingInboxStatus chip={chip} control={control} /></div>
+      <div className="gormlinTranscript__segments">{child ?? <TranscriptMarkdown text={text} />}{images > 0 && <span className="pendingInbox__images">{images} attached image{images === 1 ? '' : 's'}</span>}</div>
+    </article>;
+  })}</>;
+}

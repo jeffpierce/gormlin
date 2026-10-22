@@ -1,0 +1,67 @@
+package discord
+
+import (
+	"context"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+func (h *Host) deliverOne() {
+	h.mu.Lock()
+	if !h.ready || h.gateway == nil || !h.settings.Enabled {
+		h.mu.Unlock()
+		return
+	}
+	destination, settings, session := h.dest, h.settings, h.gateway.session
+	h.mu.Unlock()
+	ctx, cancel := context.WithTimeout(h.ctx, 20*time.Second)
+	defer cancel()
+	deliveries, err := h.sink.EnqueueDiscordFrames(ctx, h.endpoint, destination, 100)
+	if err != nil {
+		h.log.Warn("discord frame projection unavailable", "module", "discord", "integration_id", destination.IntegrationID,
+			"error_type", "projection_read", "error", err.Error())
+		return
+	}
+	if len(deliveries) == 0 {
+		return
+	}
+	delivery := deliveries[0]
+	if !sameRemoteDestination(delivery.Destination, destination) {
+		h.log.Warn("discord delivery retained for its pinned destination", "module", "discord", "delivery_id", delivery.DeliveryID,
+			"pinned_binding_revision", delivery.Destination.BindingRev, "active_binding_revision", destination.BindingRev)
+		return
+	}
+	attempt := delivery
+	attempt.Status, attempt.AttemptID = "sending", seam.NewOpaqueID()
+	attempt.ObservedConfigRevision, attempt.CredentialGeneration = int64(settings.Revision), settings.CredentialGeneration
+	attempt.AttemptedAt = time.Now().UTC()
+	if err = h.sink.RecordDiscordDelivery(ctx, h.endpoint, attempt); err != nil {
+		h.log.Warn("discord delivery attempt could not be recorded", "module", "discord", "delivery_id", delivery.DeliveryID,
+			"error_type", "attempt_receipt", "error", err.Error())
+		return
+	}
+	result := (DiscordRESTSender{Session: session, ReadArtifact: h.readArtifact}).Send(ctx, attempt)
+	finished := attempt
+	finished.Status, finished.RemoteMessageIDs, finished.Cause = result.Status, result.RemoteMessageIDs, result.Cause
+	if result.Status == "pending" {
+		delay := result.RetryAfter
+		if delay <= 0 {
+			delay = 2 * time.Second
+		}
+		finished.NextAttemptAt = time.Now().UTC().Add(delay)
+	}
+	if err = h.sink.RecordDiscordDelivery(ctx, h.endpoint, finished); err != nil {
+		h.log.Error("discord delivery result could not be saved", "module", "discord", "delivery_id", delivery.DeliveryID,
+			"status", result.Status, "error_type", "result_receipt", "error", err.Error())
+		return
+	}
+	h.log.Info("discord delivery observed", "module", "discord", "delivery_id", delivery.DeliveryID,
+		"conversation_id", delivery.ConversationID, "sequence", delivery.Sequence, "status", result.Status,
+		"remote_message_count", len(result.RemoteMessageIDs), "credential_generation", settings.CredentialGeneration)
+}
+
+func sameRemoteDestination(a, b seam.DiscordDestination) bool {
+	return a.IntegrationID == b.IntegrationID && a.BotID == b.BotID && a.OperatorID == b.OperatorID &&
+		a.DMChannelID == b.DMChannelID && a.BindingRev == b.BindingRev
+}

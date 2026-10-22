@@ -1,0 +1,36 @@
+.pricing { display: grid; gap: 18px; margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--color-border-subtle); color: var(--color-text-primary); font: var(--font-size-13)/1.45 var(--font-sans); }
+.pricing h2, .pricing h3, .pricing p { margin: 0; }
+.pricing > header, .pricing__sourceHead, .pricing__snapshotHead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pricing > header h2 { font-size: var(--font-size-18); line-height: var(--line-height-heading); }
+.pricing > header p, .pricing__inspect > p { margin-top: 5px; max-width: 70ch; color: var(--color-text-emphasis); }
+.pricing button { min-height: var(--target-min); padding: 0 14px; border: 1px solid var(--color-border-default); border-radius: var(--radius-control); color: var(--color-action-primary-text); background: var(--color-action-primary-background); font: var(--font-weight-semibold) var(--font-size-13)/1.2 var(--font-sans); cursor: pointer; }
+.pricing button:disabled { cursor: default; opacity: .65; }
+.pricing__sources { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.pricing__sources article, .pricing__snapshot, .pricing__inspect, .pricing__estimate { min-width: 0; padding: 14px; border: 1px solid var(--color-border-subtle); border-radius: var(--radius-card); background: var(--color-surface-raised); }
+.pricing__sourceHead h3, .pricing__history h3, .pricing__inspect h3, .pricing__estimate h3 { font-size: var(--font-size-15); font-weight: var(--font-weight-semibold); }
+.pricing dl { display: grid; grid-template-columns: minmax(140px, .35fr) minmax(0, 1fr); gap: 7px 14px; margin: 12px 0 0; }
+.pricing dl div { display: contents; }
+.pricing dt { color: var(--color-text-secondary); }
+.pricing dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.pricing code { font-family: var(--font-mono); font-size: var(--font-size-12); overflow-wrap: anywhere; }
+.pricing a { color: var(--color-text-link, var(--color-text-primary)); overflow-wrap: anywhere; }
+.pricing__history { display: grid; gap: 10px; }
+.pricing__snapshotHead { margin-bottom: 8px; color: var(--color-text-emphasis); }
+.pricing__snapshotHead label { display: flex; align-items: center; gap: 8px; color: var(--color-text-primary); font-weight: var(--font-weight-semibold); }
+.pricing__rates { margin-top: 12px; border-top: 1px solid var(--color-border-subtle); }
+.pricing__rates summary, .pricing__estimate details summary { min-height: 36px; display: flex; align-items: center; cursor: pointer; color: var(--color-text-primary); }
+.pricing__tableWrap { max-height: 440px; overflow: auto; border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); }
+.pricing__rateCount { margin: 8px 0; color: var(--color-text-secondary); font-size: var(--font-size-12); }
+.pricing__showMoreRates { margin-top: 10px; }
+.pricing table { width: 100%; border-collapse: collapse; font-size: var(--font-size-12-5); }
+.pricing th, .pricing td { padding: 8px 10px; border-bottom: 1px solid var(--color-border-subtle); text-align: start; vertical-align: top; }
+.pricing th { position: sticky; top: 0; color: var(--color-text-secondary); background: var(--color-surface-sunken); font-weight: var(--font-weight-semibold); }
+.pricing__unpriced, .pricing__error { color: var(--color-text-failed, var(--color-text-emphasis)); }
+.pricing__inspect { display: grid; gap: 10px; }
+.pricing__inspect > label { display: grid; gap: 5px; max-width: 38rem; font-weight: var(--font-weight-semibold); }
+.pricing__inspect input { min-height: 38px; padding: 6px 10px; border: 1px solid var(--color-border-default); border-radius: var(--radius-control); color: var(--color-text-primary); background: var(--color-surface-sunken); font: inherit; }
+.pricing__estimate { background: var(--color-surface-sunken); }
+.pricing__estimate details ul { padding-inline-start: 22px; }
+.pricing :is(button, input, summary):focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); box-shadow: 0 0 0 var(--focus-shadow-spread) var(--color-text-primary); }
+@media (max-width: 760px) { .pricing__sources { grid-template-columns: 1fr; } .pricing > header, .pricing__sourceHead, .pricing__snapshotHead { align-items: flex-start; flex-direction: column; } .pricing dl { grid-template-columns: minmax(115px, .4fr) minmax(0, 1fr); } }
+@media (forced-colors: active) { .pricing button, .pricing__snapshot, .pricing__inspect, .pricing__estimate, .pricing__tableWrap { border-color: CanvasText; } }

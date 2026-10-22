@@ -1,0 +1,278 @@
+package onboardinglocal
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+type fixtureInstaller struct{ installs atomic.Int32 }
+
+func (f *fixtureInstaller) observe(context.Context, *Manager, *operation) installObservation {
+	return installObservation{platform: "windows", state: "installed", appPath: `C:\fixture\ollama.exe`}
+}
+
+func TestEmbeddingSetupRestartsAtCurrentConfigAfterChange(t *testing.T) {
+	var configMu sync.Mutex
+	revision, configured := uint64(1), "embed-a"
+	var inventoryMu sync.Mutex
+	inventory := map[string]string{}
+	var pulled []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/tags":
+			inventoryMu.Lock()
+			rows := make([]map[string]string, 0, len(inventory))
+			for name, digest := range inventory {
+				rows = append(rows, map[string]string{"name": name, "digest": digest})
+			}
+			inventoryMu.Unlock()
+			_ = json.NewEncoder(w).Encode(map[string]any{"models": rows})
+		case "/api/pull":
+			var body struct {
+				Model string `json:"model"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Errorf("decode pull: %v", err)
+			}
+			inventoryMu.Lock()
+			pulled = append(pulled, body.Model)
+			inventory[body.Model] = "sha256:" + body.Model
+			inventoryMu.Unlock()
+			if body.Model == "embed-a" {
+				configMu.Lock()
+				revision, configured = 2, "embed-b"
+				configMu.Unlock()
+			}
+			_, _ = w.Write([]byte("{\"status\":\"success\"}\n"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	manager := New(context.Background(), seam.OpaqueID("fixture-owner"), nil, nil)
+	defer manager.Close()
+	manager.installer = &fixtureInstaller{}
+	manager.SetEmbeddingSetupConfig(func(context.Context) (uint64, string, string, error) {
+		configMu.Lock()
+		defer configMu.Unlock()
+		return revision, server.URL, configured, nil
+	})
+	accepted, err := manager.StartEmbeddingSetup(context.Background(), "config-change")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		manager.mu.Lock()
+		op := manager.ops[accepted.Operation.OperationID]
+		view := op.view
+		manager.mu.Unlock()
+		if view.Status == "succeeded" {
+			inventoryMu.Lock()
+			got := append([]string(nil), pulled...)
+			inventoryMu.Unlock()
+			if len(got) != 2 || got[0] != "embed-a" || got[1] != "embed-b" || view.Model != "embed-b" || view.ConfigRevision != 2 {
+				t.Fatalf("pull sequence=%v final operation=%#v", got, view)
+			}
+			return
+		}
+		if view.Status == "failed" || view.Status == "cancelled" {
+			t.Fatalf("setup ended %s: %s", view.Status, view.Cause)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("setup did not settle after the host configuration changed")
+}
+
+func TestInstallerDownloadFollowsOfficialRedirectWithoutApplicationSizeCap(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/official" {
+			http.Redirect(w, r, "/release", http.StatusTemporaryRedirect)
+			return
+		}
+		_, _ = w.Write([]byte("installer fixture"))
+	}))
+	defer server.Close()
+	manager := New(context.Background(), seam.OpaqueID("fixture-owner"), nil, nil)
+	defer manager.Close()
+	path := filepath.Join(t.TempDir(), "installer.bin")
+	if err := downloadFile(context.Background(), manager.downloadClient, server.URL+"/official", path); err != nil {
+		t.Fatal(err)
+	}
+	contents, err := os.ReadFile(path)
+	if err != nil || string(contents) != "installer fixture" {
+		t.Fatalf("redirected installer contents = %q, %v", contents, err)
+	}
+}
+
+func (f *fixtureInstaller) install(context.Context, *Manager, *operation) error {
+	f.installs.Add(1)
+	return nil
+}
+func (*fixtureInstaller) start(context.Context, *Manager, *operation, string) error { return nil }
+
+type ownedServeFixture struct{ executable string }
+
+func (*ownedServeFixture) observe(context.Context, *Manager, *operation) installObservation {
+	return installObservation{platform: "windows", state: "installed", appPath: `C:\fixture\ollama.exe`}
+}
+func (*ownedServeFixture) install(context.Context, *Manager, *operation) error { return nil }
+func (f *ownedServeFixture) start(ctx context.Context, m *Manager, op *operation, _ string) error {
+	return startOwnedCommand(ctx, m, op, f.executable, "-NoProfile", "-NonInteractive", "-Command", "Start-Sleep -Seconds 30")
+}
+
+func TestEmbeddingSetupPullsConfiguredModelAndVerifiesDigest(t *testing.T) {
+	var pulled atomic.Value
+	var present atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/tags":
+			if present.Load() {
+				_, _ = w.Write([]byte(`{"models":[{"name":"embed:latest","digest":"sha256:fixture"}]}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"models":[]}`))
+		case "/api/pull":
+			var body struct {
+				Model string `json:"model"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Errorf("decode pull: %v", err)
+			}
+			pulled.Store(body.Model)
+			present.Store(true)
+			_, _ = w.Write([]byte("{\"status\":\"success\"}\n"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	manager := New(context.Background(), seam.OpaqueID("fixture-owner"), nil, nil)
+	defer manager.Close()
+	installer := &fixtureInstaller{}
+	manager.installer = installer
+	manager.SetEmbeddingSetupConfig(func(context.Context) (uint64, string, string, error) {
+		return 7, server.URL, "embed", nil
+	})
+	setup, err := manager.ReadSetup(context.Background(), "")
+	if err != nil || setup.SetupState == nil || setup.SetupState.EndpointScope != "local" {
+		t.Fatalf("initial setup read = %#v, %v", setup.SetupState, err)
+	}
+	accepted, err := manager.StartEmbeddingSetup(context.Background(), "fixture-command")
+	if err != nil || accepted.Operation == nil || accepted.Operation.Kind != "embedding_setup" {
+		t.Fatalf("setup admission = %#v, %v", accepted.Operation, err)
+	}
+	reconnected, err := manager.ReadSetup(context.Background(), "")
+	if err != nil || reconnected.Operation == nil || reconnected.Operation.OperationID != accepted.Operation.OperationID {
+		t.Fatalf("bare setup reconnect = %#v, %v", reconnected.Operation, err)
+	}
+	missing, err := manager.ReadSetup(context.Background(), "previous-host-operation")
+	if err != nil || missing.Operation != nil || missing.OperationError != "operation_not_found" {
+		t.Fatalf("missing setup reconnect = %#v, %v", missing, err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		result, err := manager.ReadSetup(context.Background(), accepted.Operation.OperationID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result.Operation.Status == "succeeded" {
+			if result.SetupState.EmbeddingState != "present" || result.SetupState.Digest != "sha256:fixture" || pulled.Load() != "embed" {
+				t.Fatalf("verified setup = %#v, pull=%v", result.SetupState, pulled.Load())
+			}
+			if installer.installs.Load() != 0 {
+				t.Fatalf("installed unexpectedly: %d", installer.installs.Load())
+			}
+			return
+		}
+		if result.Operation.Status == "failed" || result.Operation.Status == "cancelled" {
+			t.Fatalf("setup ended %s: %s", result.Operation.Status, result.Operation.Cause)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("setup did not finish within fixture observation window")
+}
+
+func TestSetupCancelAndCloseTerminateOnlyOwnedServeProcess(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("the observed process handle uses the Windows job-object launcher")
+	}
+	powershell, err := exec.LookPath("powershell.exe")
+	if err != nil {
+		t.Skip("PowerShell is unavailable")
+	}
+	for _, shutdown := range []string{"cancel", "close"} {
+		t.Run(shutdown, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			}))
+			defer server.Close()
+			manager := New(context.Background(), seam.OpaqueID("fixture-owner"), nil, nil)
+			manager.SetEmbeddingSetupConfig(func(context.Context) (uint64, string, string, error) {
+				return 1, server.URL, "embed", nil
+			})
+			manager.installer = &ownedServeFixture{executable: powershell}
+			accepted, err := manager.StartEmbeddingSetup(context.Background(), "owned-"+shutdown)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var process seam.JobProcess
+			deadline := time.Now().Add(5 * time.Second)
+			for time.Now().Before(deadline) {
+				manager.mu.Lock()
+				for owned := range manager.ownedProcesses {
+					process = owned
+					break
+				}
+				manager.mu.Unlock()
+				if process != nil {
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			if process == nil {
+				manager.Close()
+				t.Fatal("owned serve process was not registered")
+			}
+			if shutdown == "cancel" {
+				_, err = manager.Cancel(context.Background(), accepted.Operation.OperationID)
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				manager.Close()
+			}
+			waitCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			exit, err := process.Wait(waitCtx)
+			if err != nil || !exit.RootExited || !exit.GroupEmpty {
+				t.Fatalf("owned process exit = %#v, %v", exit, err)
+			}
+			manager.mu.Lock()
+			op := manager.ops[accepted.Operation.OperationID]
+			manager.mu.Unlock()
+			select {
+			case <-op.done:
+			case <-waitCtx.Done():
+				t.Fatal("setup operation did not settle")
+			}
+			if op.view.Status != "cancelled" {
+				t.Fatalf("setup status after %s = %s", shutdown, op.view.Status)
+			}
+			manager.Close()
+		})
+	}
+}

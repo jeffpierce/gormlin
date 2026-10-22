@@ -1,0 +1,135 @@
+package fs
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+const maxListBraceExpansions = 64
+
+func expandListBraces(pattern string) ([]string, error) {
+	var expand func(string) ([]string, error)
+	expand = func(input string) ([]string, error) {
+		open := strings.IndexByte(input, '{')
+		if open < 0 {
+			if strings.Contains(input, "}") {
+				return nil, fmt.Errorf("fs.list: invalid pattern %q: unmatched closing brace", pattern)
+			}
+			return []string{input}, nil
+		}
+		depth, closeAt := 0, -1
+		var choices []string
+		choiceStart := open + 1
+		for i := open; i < len(input); i++ {
+			switch input[i] {
+			case '{':
+				depth++
+			case '}':
+				depth--
+				if depth == 0 {
+					choices = append(choices, input[choiceStart:i])
+					closeAt = i
+					i = len(input)
+				}
+			case ',':
+				if depth == 1 {
+					choices = append(choices, input[choiceStart:i])
+					choiceStart = i + 1
+				}
+			}
+		}
+		if closeAt < 0 || len(choices) < 2 {
+			return nil, fmt.Errorf("fs.list: invalid pattern %q: brace groups must be closed and contain comma-separated alternatives", pattern)
+		}
+		var out []string
+		for _, choice := range choices {
+			if choice == "" {
+				return nil, fmt.Errorf("fs.list: invalid pattern %q: brace alternatives cannot be empty", pattern)
+			}
+			rows, err := expand(input[:open] + choice + input[closeAt+1:])
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, rows...)
+			if len(out) > maxListBraceExpansions {
+				return nil, fmt.Errorf("fs.list: invalid pattern %q: brace expansion exceeds %d alternatives", pattern, maxListBraceExpansions)
+			}
+		}
+		return out, nil
+	}
+	return expand(pattern)
+}
+
+func listWalkRoot(directory string, patterns []string, absolute bool) (string, error) {
+	var roots []string
+	for _, pattern := range patterns {
+		candidate := filepath.FromSlash(pattern)
+		if !absolute {
+			candidate = filepath.Join(directory, candidate)
+		}
+		base := ""
+		if !hasGlobMeta(pattern) {
+			if !absolute && !strings.Contains(pattern, "/") {
+				base = directory
+			} else {
+				base = filepath.Dir(candidate)
+			}
+		} else {
+			base = globBase(candidate)
+		}
+		base, err := existingDirectoryAncestor(base)
+		if err != nil {
+			return "", fmt.Errorf("fs.list: cannot inspect search root for pattern %q: %w", pattern, err)
+		}
+		roots = append(roots, base)
+	}
+	if len(roots) == 0 {
+		return directory, nil
+	}
+	root := roots[0]
+	for {
+		allContained := true
+		for _, next := range roots[1:] {
+			if !withinDirectory(root, next) {
+				allContained = false
+				break
+			}
+		}
+		if allContained {
+			break
+		}
+		parent := filepath.Dir(root)
+		if parent == root {
+			return root, nil
+		}
+		root = parent
+	}
+	return root, nil
+}
+
+func existingDirectoryAncestor(candidate string) (string, error) {
+	for {
+		info, err := os.Stat(candidate)
+		if err == nil {
+			if info.IsDir() {
+				return candidate, nil
+			}
+			return filepath.Dir(candidate), nil
+		}
+		if !os.IsNotExist(err) {
+			return "", err
+		}
+		parent := filepath.Dir(candidate)
+		if parent == candidate {
+			return candidate, nil
+		}
+		candidate = parent
+	}
+}
+
+func withinDirectory(parent, child string) bool {
+	rel, err := filepath.Rel(parent, child)
+	return err == nil && (rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))))
+}

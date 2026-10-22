@@ -1,0 +1,99 @@
+/** Claude Code install consent and direct sign-in launch for onboarding/Admin. */
+import { useCallback, useRef, useState } from 'react';
+import type { HostClient } from '../bridge/client';
+import { INSTALL_COMMAND_LINE, type InstallReply, type InstallState } from '../bridge/claudeCodeSetupWire';
+import { causeTypeOf, refusalPresentation } from '../bridge/refusalCause';
+import { stateFor, type PresentationState } from '../state-vocab';
+
+/** Only installation needs a consent panel. Sign-in is a direct operator action. */
+export type SetupPanel = 'none' | 'install';
+
+export interface SetupProgress {
+  readonly state: PresentationState;
+  readonly line: string;
+  readonly cause?: string;
+}
+
+const INSTALL_LINE: Readonly<Record<InstallState, string>> = {
+  starting: 'Starting the install', running: 'Installing Claude Code',
+  done: 'Claude Code installed', failed: 'The install did not finish',
+};
+const INSTALL_STATE: Readonly<Record<InstallState, PresentationState>> = {
+  starting: stateFor('pending'), running: stateFor('running'),
+  done: stateFor('completed'), failed: stateFor('failed'),
+};
+
+function refusalWord(reason: unknown): string {
+  const classified = refusalPresentation(causeTypeOf(reason));
+  if (classified) return classified.word;
+  const code = reason && typeof reason === 'object' && 'code' in reason && typeof reason.code === 'string' ? reason.code : '';
+  return code === 'no-host' ? 'Host unavailable' : code || 'Not observed';
+}
+
+const installProgress = (record: InstallReply): SetupProgress => ({
+  state: INSTALL_STATE[record.state], line: INSTALL_LINE[record.state],
+  ...(record.cause_type === undefined ? {} : { cause: refusalPresentation(record.cause_type)?.word ?? record.cause_type }),
+});
+
+export interface ClaudeCodeSetup {
+  readonly panel: SetupPanel;
+  /** The fixed install command, empty outside its consent panel. */
+  readonly commandLine: string;
+  readonly busy: boolean;
+  readonly progress: SetupProgress | null;
+  readonly openInstall: () => void;
+  readonly launchSignIn: () => Promise<void>;
+  readonly close: () => void;
+  readonly run: () => Promise<boolean>;
+}
+
+export function useClaudeCodeSetup(client: HostClient): ClaudeCodeSetup {
+  const [panel, setPanel] = useState<SetupPanel>('none');
+  const [commandLine, setCommandLine] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<SetupProgress | null>(null);
+  const running = useRef(false);
+
+  const close = useCallback(() => {
+    if (running.current) return;
+    setPanel('none'); setCommandLine(''); setProgress(null);
+  }, []);
+
+  const openInstall = useCallback(() => {
+    if (running.current) return;
+    setPanel('install'); setCommandLine(INSTALL_COMMAND_LINE); setProgress(null);
+  }, []);
+
+  const launchSignIn = useCallback(async () => {
+    if (running.current) return;
+    running.current = true; setBusy(true);
+    setProgress({ state: stateFor('running'), line: 'Opening the sign-in window' });
+    try {
+      const reply = await client.launchClaudeCodeSignIn({ command_id: crypto.randomUUID() });
+      setProgress(reply.state === 'launched'
+        ? { state: stateFor('running'), line: 'Sign-in window opened — finish there, then check again' }
+        : { state: stateFor('failed'), line: 'The sign-in did not launch',
+          ...(reply.cause_type === undefined ? {} : { cause: refusalPresentation(reply.cause_type)?.word ?? reply.cause_type }) });
+    } catch (reason) {
+      setProgress({ state: stateFor('failed'), line: 'The sign-in did not launch', cause: refusalWord(reason) });
+    } finally { running.current = false; setBusy(false); }
+  }, [client]);
+
+  const run = useCallback(async (): Promise<boolean> => {
+    if (running.current || panel !== 'install' || commandLine === '') return false;
+    running.current = true; setBusy(true);
+    const command_id = crypto.randomUUID();
+    try {
+      setProgress({ state: stateFor('pending'), line: INSTALL_LINE.starting });
+      const reply = await client.installClaudeCode({ command_id, consented_command_line: commandLine },
+        (record) => setProgress(installProgress(record)));
+      setProgress(installProgress(reply));
+      return reply.state === 'done' && reply.claude_found;
+    } catch (reason) {
+      setProgress({ state: stateFor('failed'), line: 'The install did not start', cause: refusalWord(reason) });
+      return false;
+    } finally { running.current = false; setBusy(false); }
+  }, [client, commandLine, panel]);
+
+  return { panel, commandLine, busy, progress, openInstall, launchSignIn, close, run };
+}

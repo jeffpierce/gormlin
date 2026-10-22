@@ -1,0 +1,123 @@
+package main
+
+import (
+	"context"
+	"log/slog"
+	"sync"
+
+	"github.com/jeffpierce/gormlin/internal/goalruntime"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// Canonical usage is the durable source. This coalesced notification set only
+// wakes its accounting consumer; startup reconciliation repairs a missed wake.
+type goalUsageObserver struct {
+	ctx       context.Context
+	cancel    context.CancelFunc
+	runtime   *goalruntime.Runtime
+	principal seam.OpaqueID
+	log       *slog.Logger
+	mu        sync.Mutex
+	pending   map[seam.OpaqueID]struct{}
+	goals     map[seam.OpaqueID]struct{}
+	signal    chan struct{}
+	done      chan struct{}
+}
+
+func newGoalUsageObserver(parent context.Context, runtime *goalruntime.Runtime, principal seam.OpaqueID, log *slog.Logger) *goalUsageObserver {
+	ctx, cancel := context.WithCancel(parent)
+	o := &goalUsageObserver{ctx: ctx, cancel: cancel, runtime: runtime, principal: principal, log: log,
+		pending: map[seam.OpaqueID]struct{}{}, goals: map[seam.OpaqueID]struct{}{}, signal: make(chan struct{}, 1), done: make(chan struct{})}
+	go o.run()
+	return o
+}
+
+func (o *goalUsageObserver) Notify(_ context.Context, attempt seam.OpaqueID) error {
+	if o.ctx.Err() != nil {
+		return o.ctx.Err()
+	}
+	o.mu.Lock()
+	o.pending[attempt] = struct{}{}
+	o.mu.Unlock()
+	select {
+	case o.signal <- struct{}{}:
+	default:
+	}
+	return nil
+}
+
+// Child-origin settlement can follow the last usage observation. Revisit the
+// exact goal after that durable transition instead of waiting for another token.
+func (o *goalUsageObserver) NotifyGoal(_ context.Context, goal seam.OpaqueID) {
+	if goal == "" || o.ctx.Err() != nil {
+		return
+	}
+	o.mu.Lock()
+	o.goals[goal] = struct{}{}
+	o.mu.Unlock()
+	select {
+	case o.signal <- struct{}{}:
+	default:
+	}
+}
+
+func (o *goalUsageObserver) Close() {
+	o.cancel()
+	<-o.done
+}
+
+func (o *goalUsageObserver) run() {
+	defer close(o.done)
+	o.reconcileChildAttribution()
+	for cursor := ""; o.ctx.Err() == nil; {
+		next, err := o.runtime.ReconcileCompletionAccountingPage(o.ctx, cursor, 25)
+		if err != nil {
+			if o.ctx.Err() == nil {
+				o.log.Warn("goal accounting startup recovery failed", "module", "goals", "cause_type", "completion_accounting_recovery_failed")
+			}
+		}
+		if next == "" {
+			break
+		}
+		if next == cursor {
+			o.log.Error("goal accounting recovery cursor repeated", "module", "goals", "cause_type", "recovery_cursor_repeated")
+			break
+		}
+		cursor = next
+	}
+	for {
+		select {
+		case <-o.ctx.Done():
+			return
+		case <-o.signal:
+			o.mu.Lock()
+			batch := o.pending
+			goals := o.goals
+			o.pending = map[seam.OpaqueID]struct{}{}
+			o.goals = map[seam.OpaqueID]struct{}{}
+			o.mu.Unlock()
+			for attempt := range batch {
+				if o.ctx.Err() != nil {
+					return
+				}
+				if err := o.runtime.ObserveUsageAttemptChange(o.ctx, attempt); err != nil && o.ctx.Err() == nil {
+					o.log.Warn("goal accounting usage settlement failed", "module", "goals", "attempt_id", attempt, "cause_type", "completion_accounting_observation_failed")
+				}
+			}
+			for goal := range goals {
+				if o.ctx.Err() != nil {
+					return
+				}
+				if err := o.runtime.ObserveGoalAccountingChange(o.ctx, o.principal, goal); err != nil && o.ctx.Err() == nil {
+					o.log.Warn("goal accounting scope settlement failed", "module", "goals", "goal_id", goal, "cause_type", "completion_accounting_observation_failed")
+				}
+			}
+		}
+	}
+}
+
+func (o *goalUsageObserver) reconcileChildAttribution() {
+	if err := o.runtime.ReconcileUsageAttribution(o.ctx, 25); err != nil && o.ctx.Err() == nil {
+		o.log.Warn("goal child usage attribution recovery failed", "module", "goals", "cause_type", "usage_attribution_recovery_failed")
+	}
+}

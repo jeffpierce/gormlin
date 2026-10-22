@@ -1,0 +1,29 @@
+.memoryRelationships { border-top: 1px solid var(--color-border-subtle); padding-block-start: 14px; min-width: 0; }
+.memoryRelationships__toggle { width: 100%; text-align: start; }
+.memoryRelationships__body { display: grid; gap: 12px; margin-block-start: 12px; }
+.memoryRelationships__body p { margin: 0; color: var(--color-text-secondary); font-size: var(--font-size-12-5); line-height: var(--line-height-prose); overflow-wrap: anywhere; }
+.memoryRelationships__body p[role="alert"] { color: var(--color-error-text); }
+.memoryRelationships__controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.memoryRelationships__controls label { display: grid; gap: 5px; font-size: var(--font-size-12-5); font-weight: var(--font-weight-semibold); min-width: 0; }
+.memoryRelationships select { min-height: var(--target-min); max-width: 100%; padding: 8px 10px; color: var(--color-text-primary); background: var(--color-surface-sunken); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); font: inherit; font-size: var(--font-size-13); }
+.memoryRelationships ul { display: grid; gap: 8px; list-style: none; padding: 0; margin: 0; }
+.memoryRelationships li { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); background: var(--color-surface-sunken); }
+.memoryRelationships__edge { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.memoryRelationships__edge button { flex: 1 1 160px; min-width: 0; text-align: start; overflow-wrap: anywhere; padding-block: 8px; }
+.memoryRelationships__editor { display: grid; gap: 10px; padding-block-start: 12px; border-block-start: 1px solid var(--color-border-subtle); }
+.memoryRelationships__editor h3, .memoryRelationships__editor h4 { margin: 0; color: var(--color-text-primary); font-size: var(--font-size-13); }
+.memoryRelationships__editForm { display: grid; grid-template-columns: minmax(90px, 1fr) minmax(120px, 1.5fr) minmax(72px, .7fr); gap: 8px; align-items: end; }
+.memoryRelationships__editForm label { display: grid; gap: 4px; color: var(--color-text-primary); font-size: var(--font-size-12-5); font-weight: var(--font-weight-semibold); }
+.memoryRelationships__editForm input { min-height: var(--target-min); min-width: 0; padding: 8px 9px; color: var(--color-text-primary); background: var(--color-surface-sunken); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); font: inherit; }
+.memoryRelationships__editForm button, .memoryRelationships__removal button, .memoryRelationships__mutationStatus button { min-height: var(--target-min); padding: 8px 10px; font: inherit; }
+.memoryRelationships__check { display: flex !important; align-items: center; gap: 6px !important; min-height: var(--target-min); }
+.memoryRelationships__check input { min-height: auto; }
+.memoryRelationships__removals { display: grid; gap: 8px; }
+.memoryRelationships__removal, .memoryRelationships__mutationStatus { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.memoryRelationships__removal { padding: 8px; border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); }
+.memoryRelationships__removal span { overflow-wrap: anywhere; color: var(--color-text-primary); font-size: var(--font-size-12-5); }
+.memoryRelationships__mutationError { color: var(--color-error-text) !important; }
+.memoryGraphRecovery { display: grid; gap: 10px; padding: 12px; margin-block-end: 16px; border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); min-width: 0; }
+.memoryGraphRecovery p { margin: 0; color: var(--color-text-primary); font-size: var(--font-size-13); line-height: var(--line-height-prose); overflow-wrap: anywhere; }
+.memoryGraphRecovery button { justify-self: start; min-height: var(--target-min); padding: 8px 14px; border: 1px solid var(--color-border-default); border-radius: var(--radius-control); color: var(--color-action-primary-text); background: var(--color-action-primary-background); font: inherit; font-size: var(--font-size-13); font-weight: var(--font-weight-semibold); cursor: pointer; }
+@media (max-width: 720px) { .memoryRelationships__editForm { grid-template-columns: 1fr 1fr; } .memoryRelationships__editForm button { grid-column: 1 / -1; } }

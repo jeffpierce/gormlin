@@ -1,0 +1,219 @@
+// ported from gormlin-app internal/palace/whiff_pipeline.go @ db473fe6225d9a91db429be4e9971df576db17d7
+// ported 2026-09-21
+// Named split of whiff_pipeline.go at a function boundary for CLAUDE.md's
+// 300-line bound: this file carries THE ORDER and Run, the only pass that knows
+// which stage runs before which. whiff_pipeline.go carries the type and its
+// construction, whiff_pipeline_run.go one run's state and the ordered candidate
+// gates, and whiff_pipeline_gather.go step 4's retrieval. Same header, same seam
+// adaptation and same divergences: see whiff_pipeline.go.
+//
+// ★ THE ORDER, AND WHY EACH POSITION IS THE ONE IT IS.
+//
+//  1. PROMPT ELIGIBILITY (whiff_eligibility.go). First, because it is the only
+//     gate that can decline the whole turn, and it costs one string walk. A
+//     greeting, a control turn or a tool-result envelope buys nothing and must
+//     not buy a segmentation embed either.
+//
+//  2. SEGMENTATION (whiff_segmentation.go). One batched embed call for the
+//     whole prompt, never a blob. Anchors survive a dead embedder; prose does
+//     not, and is dropped rather than guessed at.
+//
+//  3. CONTEXT REDUNDANCY ON THE QUERY (whiff_redundancy.go). Still before
+//     retrieval. A prose segment the model can already see in its live context
+//     would retrieve what the model already has, so it is not retrieved at all.
+//     ANCHORS ARE DELIBERATELY EXEMPT from this pre-retrieval pass: an
+//     identifier in the prompt is almost always echoed in the context around
+//     it, and suppressing the anchor because its own text is visible would kill
+//     the one qualification path that is independent of embedding score. The
+//     gate still rules on anchor-derived CANDIDATES at step 5 — there the
+//     question is whether the ANSWER is already in context, which is the
+//     question the stage was written to answer.
+//
+//  4. RETRIEVAL (the recall seam service). The cost steps 1-3 exist to avoid
+//     paying. One recall call per surviving segment over the named databases,
+//     so every candidate below has already cleared palace-recall.v1.md's own
+//     relevance gate, by EITHER of that gate's arms (R55). The value the later
+//     score-reading stages weigh is the gate-normalised score of the arm that
+//     admitted the candidate — the raw cosine for the dense arm, the BM25F score
+//     over its own floor for the lexical arm — and never the page's rank-fusion
+//     artifact; see whiff_arm_evidence.go for the evidence and the arm naming.
+//
+//  5. CANDIDATE GATES, per segment, in this order: degraded (when the run is
+//     degraded) -> exact-anchor rescue / score floor -> context redundancy ->
+//     authority -> ambiguous margin -> habituation. Cheap local admission first
+//     so an unqualified candidate never reaches a gate that costs a graph
+//     snapshot or an embed. AUTHORITY RESOLVES BEFORE PACKING, per the wave-4
+//     rule: a superseded or duplicate record must be settled while the cohort
+//     that explains it is still intact.
+//
+//  6. PACK (whiff_token_pack.go). Last, always, and the only place WhiffMaxHits
+//     is enforced. Truncation is announced.
+//
+// ★ FAIL CLOSED, AND EXPLICABLE. Evaluation stops at a candidate's first
+// suppression — later gates did not run and are not represented as if they had,
+// which is the rule whiff_shadow.go already follows. Every suppression appends
+// its stage's own WhiffDecision, so a silent whiff can always be read back to
+// the gate that produced the silence. Silence is a correct and frequent result.
+//
+// ★ WHY NOT WhiffShadowRecorder. The shadow recorder applies ONE flat stage
+// list to ONE flat candidate list. Two of the landed stages are cohort-scoped —
+// the margin gate snapshots a candidate set's top two scores, and the authority
+// stage is database-local by construction (whiff_authority.go) — so they must be
+// rebuilt per segment and per database, while the hit quota is global across all
+// of them. A flat observer cannot express that, so the recorder stays what it
+// is: the observer for already-gathered eval fixtures.
+package palace
+
+import (
+	"context"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// Run performs one involuntary-recall pass and returns the observation: the
+// model-facing WhiffPayload plus every stage decision that produced it.
+//
+// prompt is the arriving turn. modelContext is what the model can ALREADY see —
+// the conversation so far, WITHOUT this turn. Passing the prompt back in as part
+// of the context would make the turn redundant with itself.
+//
+// An empty Payload.Hits is a normal, frequent, correct result, and it is always
+// explicable: read Decisions in order, or PromptSegments and Considered when the
+// prompt produced no query or retrieval produced no candidate.
+func (p *WhiffPipeline) Run(ctx context.Context, prompt, modelContext string) WhiffObservation {
+	observation := WhiffObservation{
+		Decisions: make([]WhiffDecision, 0),
+		Payload:   WhiffPayload{Hits: make([]WhiffRenderedHit, 0)},
+	}
+	if p == nil {
+		return observation
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if ctx.Err() != nil {
+		observation.Degraded = true
+		return observation
+	}
+
+	// GATE 1 — prompt eligibility, before any retrieval or embedding cost.
+	eligibility := NewPromptEligibilityStage(prompt).Evaluate(nil)
+	observation.Decisions = append(observation.Decisions, eligibility)
+	if !eligibility.Admit {
+		p.log.Debug("whiff_admit", "module", string(seam.ModulePalaceToolFace),
+			"stage", eligibility.Stage, "admit", false, "reason", string(eligibility.Reason))
+		return observation
+	}
+	// Segmenter and recall share only this eligible lookup's exact-input cache.
+	// It is created after prompt admission and expires with this Run.
+	ctx = withWhiffEmbeddingCache(ctx)
+
+	// STEP 2 — segmentation. One batched embed call, never a blob.
+	segmentation := p.segmenter().Segment(ctx, prompt)
+	observation.PromptSegments = len(segmentation.Segments)
+	if ctx.Err() != nil {
+		observation.Degraded = true
+		return observation
+	}
+	if segmentation.Degraded {
+		observation.Degraded = true
+		observation.Decisions = append(observation.Decisions, WhiffDecision{
+			Stage:   whiffSegmentationStageName,
+			Reason:  segmentation.Reason,
+			Applied: WhiffAdmissionThreshold(),
+		})
+	}
+	if len(segmentation.Segments) == 0 {
+		return observation
+	}
+
+	run := p.newRun(ctx, &observation, modelContext, prompt)
+	defer run.release()
+
+	// GATE 3 — context redundancy on the QUERY. Still before retrieval; see the
+	// file header for why anchors are exempt from this pass and not from the
+	// candidate pass at step 5.
+	queries := make([]WhiffSegment, 0, len(segmentation.Segments))
+	for _, segment := range segmentation.Segments {
+		if segment.Kind == WhiffSegmentProse {
+			probe := WhiffCandidate{
+				Subject:      segment.Text,
+				Body:         segment.Text,
+				SegmentIndex: segment.Index,
+			}
+			if decision := run.redundancy.Evaluate(&probe); !decision.Admit {
+				observation.Decisions = append(observation.Decisions, decision)
+				continue
+			}
+		}
+		queries = append(queries, segment)
+	}
+	if len(queries) == 0 {
+		observation.Decisions = run.appendCandidateDecisions(observation.Decisions)
+		return observation
+	}
+
+	// STEPS 4 AND 5 — retrieval, then the candidate gates, per segment.
+	survivors := make([]WhiffCandidate, 0, WhiffMaxHits)
+	admitted := make(map[whiffCandidateKey]struct{}, WhiffMaxHits)
+	for _, segment := range queries {
+		if ctx.Err() != nil {
+			observation.Degraded = true
+			break
+		}
+		cohort := p.gather(run, segment)
+		// Considered counts what retrieval produced, which is not the same as
+		// what was ruled on: a memory a later segment reaches again was
+		// considered again but is not re-evaluated (see the dedupe below).
+		observation.Considered += len(cohort)
+		if len(cohort) == 0 {
+			continue
+		}
+
+		// Both gates below are cohort-scoped and are therefore rebuilt for every
+		// segment: the margin gate snapshots THIS query's top two scores, and
+		// the authority stage is database-local, so one is built per database
+		// represented in this cohort.
+		margin := NewWhiffMarginStage(cohort)
+		authority := run.authorityStages(cohort)
+
+		for i := range cohort {
+			candidate := &cohort[i]
+			key := whiffCandidateKey{database: candidate.Database, memoryID: candidate.MemoryID}
+			if _, already := admitted[key]; already {
+				// One memory is ONE candidate however many segments reached it.
+				// Re-evaluating it would spend a second quota slot on the same
+				// pointer and write a second receipt for a decision already
+				// taken.
+				continue
+			}
+			if !run.evaluate(candidate, margin, authority[candidate.Database]) {
+				continue
+			}
+			admitted[key] = struct{}{}
+			survivors = append(survivors, *candidate)
+		}
+	}
+	if ctx.Err() != nil {
+		observation.Degraded = true
+	}
+
+	// STEP 6 — the pack, last, and the only enforcer of WhiffMaxHits.
+	//
+	// The receipts and the rendering come from two fresh instances of the same
+	// landed stage over the same slice in the same order, so they cannot
+	// disagree: NewWhiffPackStage is a per-stream counter with no other state.
+	// Deriving one from the other would mean a third implementation of the quota
+	// rule, which is exactly what the pack leaf exists to prevent.
+	pack := NewWhiffPackStage()
+	for i := range survivors {
+		run.record(pack.Evaluate(&survivors[i]))
+	}
+	observation.Payload = packWhiffPayload(survivors)
+	observation.Decisions = run.appendCandidateDecisions(observation.Decisions)
+	p.log.Debug("whiff_done", "module", string(seam.ModulePalaceToolFace),
+		"segments", observation.PromptSegments, "considered", observation.Considered,
+		"hits", len(observation.Payload.Hits), "truncated", observation.Payload.TruncatedCount,
+		"degraded", observation.Degraded, "decisions", len(observation.Decisions))
+	return observation
+}

@@ -1,0 +1,128 @@
+package seam
+
+import (
+	"context"
+	"time"
+)
+
+const SchemaReviewQuery = "gormlin.review.query.v1"
+const SchemaReviewCommand = "gormlin.review.command.v1"
+
+type ReviewCommand struct {
+	CommandID  OpaqueID `json:"command_id"`
+	ProposalID OpaqueID `json:"proposal_id"`
+	Revision   int64    `json:"revision"`
+	Digest     string   `json:"digest"`
+	Action     string   `json:"action"`
+	Feedback   string   `json:"feedback,omitempty"`
+	Path       string   `json:"path,omitempty"`
+	LocationID string   `json:"location_id,omitempty"`
+}
+type ReviewActionReceipt struct {
+	RepositoryResults []ReviewRepositoryResult `json:"repository_results,omitempty"`
+	Feedback          *ReviewFeedbackReceipt   `json:"feedback,omitempty"`
+	TaskID            OpaqueID                 `json:"task_id"`
+	CommandID         OpaqueID                 `json:"command_id"`
+	ProposalID        OpaqueID                 `json:"proposal_id"`
+	Action            string                   `json:"action"`
+	State             string                   `json:"state"`
+	Commit            string                   `json:"commit,omitempty"`
+	Error             string                   `json:"error,omitempty"`
+}
+type ReviewFeedbackReceipt struct {
+	WorkOriginID        OpaqueID `json:"work_origin_id"`
+	OperationID         OpaqueID `json:"operation_id"`
+	ReceiptID           OpaqueID `json:"receipt_id"`
+	WakeSequence        int64    `json:"wake_sequence"`
+	EnrollmentSequence  int64    `json:"enrollment_sequence"`
+	ProviderOperationID OpaqueID `json:"provider_operation_id,omitempty"`
+	ExecutionState      string   `json:"execution_state,omitempty"`
+	ExecutionStage      string   `json:"execution_stage,omitempty"`
+	ExecutionDetail     string   `json:"execution_detail,omitempty"`
+	ExecutionCode       string   `json:"execution_code,omitempty"`
+	DecisionID          OpaqueID `json:"decision_id,omitempty"`
+	OutcomeReceiptID    OpaqueID `json:"outcome_receipt_id,omitempty"`
+}
+type ReviewControl interface {
+	ReviewReader
+	Command(context.Context, SurfaceEndpoint, ReviewCommand) (ReviewActionReceipt, error)
+}
+
+type ReviewQuery struct {
+	Action     string   `json:"action"`
+	Cursor     string   `json:"cursor,omitempty"`
+	RunID      OpaqueID `json:"run_id,omitempty"`
+	ProposalID OpaqueID `json:"proposal_id,omitempty"`
+	Path       string   `json:"path,omitempty"`
+	LocationID string   `json:"location_id,omitempty"`
+}
+type ReviewFile struct {
+	Sources      []RunReviewSourceReference `json:"sources,omitempty"`
+	Path         string                     `json:"path"`
+	Disposition  string                     `json:"disposition"`
+	BeforeSHA256 string                     `json:"before_sha256"`
+	AfterSHA256  string                     `json:"after_sha256"`
+	BeforeMode   string                     `json:"before_mode"`
+	AfterMode    string                     `json:"after_mode"`
+	Binary       bool                       `json:"binary"`
+	Added        int                        `json:"added"`
+	Removed      int                        `json:"removed"`
+}
+type ReviewProposal struct {
+	SupersedesProposalID OpaqueID                  `json:"supersedes_proposal_id,omitempty"`
+	ID                   OpaqueID                  `json:"proposal_id"`
+	RunID                OpaqueID                  `json:"run_id"`
+	TaskID               OpaqueID                  `json:"task_id,omitempty"`
+	AttemptID            OpaqueID                  `json:"attempt_id,omitempty"`
+	StandingAgentID      OpaqueID                  `json:"standing_agent_id,omitempty"`
+	Origin               *ReviewOrigin             `json:"origin,omitempty"`
+	RepositoryCaptures   []ReviewRepositoryCapture `json:"repository_captures,omitempty"`
+	// AgentDisplayName and TaskTitle are the observed names for the ids above,
+	// read from the authorities that own them (configuration for the standing
+	// agent definition, the DAG task's retained spec). They are absent when no
+	// name was observed; a consumer then keeps the exact id and never derives a
+	// name from an opaque identity. They never re-identify the proposal.
+	AgentDisplayName string       `json:"agent_display_name,omitempty"`
+	TaskTitle        string       `json:"task_title,omitempty"`
+	Intent           string       `json:"intent"`
+	State            string       `json:"state"`
+	Revision         int64        `json:"revision"`
+	CreatedAt        time.Time    `json:"created_at"`
+	Repository       string       `json:"repository,omitempty"`
+	BaseCommit       string       `json:"base_commit,omitempty"`
+	Digest           string       `json:"digest"`
+	Files            []ReviewFile `json:"files,omitempty"`
+}
+type ReviewDiffLine struct {
+	Kind    string `json:"kind"`
+	Text    string `json:"text"`
+	OldLine *int   `json:"old_line,omitempty"`
+	NewLine *int   `json:"new_line,omitempty"`
+}
+type ReviewFileDiff struct {
+	LocationID string           `json:"location_id,omitempty"`
+	Path       string           `json:"path"`
+	Binary     bool             `json:"binary"`
+	Added      int              `json:"added"`
+	Removed    int              `json:"removed"`
+	Lines      []ReviewDiffLine `json:"lines"`
+}
+type ReviewReply struct {
+	Recovery   *ReviewRecovery       `json:"recovery,omitempty"`
+	Actions    []ReviewActionReceipt `json:"actions,omitempty"`
+	Proposals  []ReviewProposal      `json:"proposals,omitempty"`
+	Proposal   *ReviewProposal       `json:"proposal,omitempty"`
+	Diff       *ReviewFileDiff       `json:"diff,omitempty"`
+	HasMore    bool                  `json:"has_more"`
+	NextCursor string                `json:"next_cursor,omitempty"`
+}
+type ReviewRecovery struct {
+	RepositoryResults []ReviewRepositoryResult `json:"repository_results,omitempty"`
+	State             string                   `json:"state"`
+	Reason            string                   `json:"reason"`
+	Commit            string                   `json:"commit,omitempty"`
+	ObservedHead      string                   `json:"observed_head,omitempty"`
+}
+type ReviewReader interface {
+	Query(context.Context, SurfaceEndpoint, ReviewQuery) (ReviewReply, error)
+}

@@ -1,0 +1,116 @@
+import type { UIEventInput } from '../bridge/uiEventWire';
+import type { DiagnosticLevel } from './metadataRing';
+import { recordDiagnosticMetadata } from './metadataRing';
+
+type SendEvent = (event: UIEventInput) => Promise<unknown>;
+interface PendingEvent { input: UIEventInput; key: string; last: number; repeats: number }
+
+// This process-local outbox is intentionally independent of the 100-row display
+// ring. WARN/ERROR records remain queued while the native bridge is unavailable.
+const outbox: PendingEvent[] = [];
+const owners = new Set<symbol>();
+let activeSender: SendEvent | undefined;
+let timer: ReturnType<typeof setTimeout> | undefined;
+let flushing = false;
+let retry = 250;
+const MAX_RETRY = 30_000;
+const sensitive = /(token|secret|password|credential|authorization|api[_-]?key|cookie)/i;
+const credentialValue = /(bearer\s+\S+|sk-[a-z0-9_-]{8,}|gh[pousr]_[a-z0-9_]{8,})/ig;
+
+function redact(value: string): string { return value.replace(credentialValue, '[REDACTED]'); }
+
+function safeInput(value: UIEventInput): UIEventInput {
+  const fields: Record<string, string | number | boolean | null> = {};
+  Object.entries(value.fields ?? {}).slice(0, 16).forEach(([key, item]) => {
+    if (sensitive.test(key)) return;
+    fields[key.slice(0, 64)] = typeof item === 'string' ? redact(item.slice(0, 256) + (item.length > 256 ? '…[truncated]' : '')) : item;
+  });
+  return { ...value, event: value.event.slice(0, 64), ...(value.cause === undefined ? {} : { cause: redact(value.cause.slice(0, 512)) }),
+    ...(value.operation_id === undefined ? {} : { operation_id: value.operation_id.slice(0, 128) }),
+    ...(value.conversation_id === undefined ? {} : { conversation_id: value.conversation_id.slice(0, 128) }),
+    fields };
+}
+
+function identity(event: UIEventInput): string {
+  return JSON.stringify([event.level, event.event, event.cause ?? '', event.surface ?? '', event.operation_id ?? '', event.conversation_id ?? '', event.fields ?? {}]);
+}
+
+function schedule(delay: number): void {
+  if (timer !== undefined || owners.size === 0) return;
+  timer = setTimeout(() => { timer = undefined; void flush(); }, delay);
+}
+
+async function flush(): Promise<void> {
+  const send = activeSender;
+  if (flushing || send === undefined || owners.size === 0 || outbox.length === 0) return;
+  const item = outbox[0];
+  flushing = true;
+  try {
+    await send({ ...item.input, ...(item.repeats > 1 ? { fields: { ...item.input.fields, repeat: item.repeats } } : {}) });
+    if (outbox[0] === item) outbox.shift();
+    retry = 250;
+    schedule(0);
+  } catch {
+    if (item.input.level === 'warn' || item.input.level === 'error') {
+      retry = Math.min(MAX_RETRY, retry * 2);
+      schedule(retry);
+    } else {
+      outbox.shift();
+      schedule(0);
+    }
+  } finally {
+    flushing = false;
+  }
+}
+
+export function createUIEventReporter(send: SendEvent): { report(event: UIEventInput): void; dispose(): void } {
+  const owner = Symbol('ui-event-reporter');
+  owners.add(owner);
+  activeSender = send;
+  void flush();
+  let disposed = false;
+  return {
+    report(raw: UIEventInput): void {
+      if (disposed) return;
+      const input = safeInput(raw);
+      const level = input.level as DiagnosticLevel;
+      recordDiagnosticMetadata(input.event, { ...(input.fields ?? {}), ...(input.cause ? { cause: input.cause } : {}), ...(input.surface ? { surface: input.surface } : {}) }, level);
+      if (input.level === 'debug' || input.level === 'info') {
+        void send(input).catch(() => undefined);
+        return;
+      }
+      const now = Date.now();
+      const key = identity(input);
+      const previous = [...outbox].reverse().find((item) => item.key === key && now - item.last <= 5000);
+      if (previous) { previous.repeats += 1; previous.last = now; }
+      else outbox.push({ input, key, last: now, repeats: 1 });
+      void flush();
+    },
+    dispose(): void {
+      if (disposed) return;
+      disposed = true;
+      owners.delete(owner);
+      if (owners.size === 0) {
+        activeSender = undefined;
+        if (timer !== undefined) clearTimeout(timer);
+        timer = undefined;
+      }
+    },
+  };
+}
+
+/** Send a bounded UI observation through the currently active host reporter. */
+export function reportActiveUIEvent(raw: UIEventInput): void {
+  const send = activeSender;
+  if (send === undefined || owners.size === 0) return;
+  const input = safeInput(raw);
+  const level = input.level as DiagnosticLevel;
+  recordDiagnosticMetadata(input.event, { ...(input.fields ?? {}), ...(input.cause ? { cause: input.cause } : {}), ...(input.surface ? { surface: input.surface } : {}) }, level);
+  if (input.level === 'debug' || input.level === 'info') { void send(input).catch(() => undefined); return; }
+  const now = Date.now();
+  const key = identity(input);
+  const previous = [...outbox].reverse().find((item) => item.key === key && now - item.last <= 5000);
+  if (previous) { previous.repeats += 1; previous.last = now; }
+  else outbox.push({ input, key, last: now, repeats: 1 });
+  void flush();
+}

@@ -1,0 +1,58 @@
+/*
+ * Route setup in the C2 Lanes / Primary agent / Review shell. It reuses the
+ * onboarding tokens and 44px controls; the route screen shows one field,
+ * one observed state row, and a consent panel when a command needs approval.
+ *
+ * Packet C2: every interactive target is at least 44px, colour is never the only
+ * state channel (StatusIndicator carries the glyph and the word), forced-colors
+ * keeps its own borders, and reduced motion removes the one transition.
+ */
+.setup__question { max-width: 720px; }
+.setup__agent { max-width: 980px; }
+.setup__review { max-width: 1060px; }
+.setup__question h2 { margin: 0 0 6px; }
+
+.setup__field { display: flex; flex-direction: column; gap: 6px; margin: 22px 0 18px; max-width: 460px; }
+.setup__field > label { color: var(--onboarding-neutral); font-size: var(--font-size-13); }
+.setup__field > select { width: 100%; min-height: 44px; }
+
+.setup__row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 14px 0 0; padding: 10px 14px; border: 1px solid var(--onboarding-border); border-radius: 10px; background: var(--onboarding-lane-bg); font-size: var(--font-size-14-5); }
+.setup__rowState { flex: 0 0 auto; }
+.setup__rowLine { min-width: 0; color: var(--onboarding-text); }
+.setup__rowCause { flex: 0 0 auto; padding: 2px 9px; border-radius: 12px; color: var(--onboarding-neutral); background: var(--onboarding-chip-bg); font-size: var(--font-size-12); }
+.setup__row--healthy, .setup__row--completed { border-color: var(--onboarding-selected-border); background: var(--onboarding-selected-bg); }
+.setup__row--failed, .setup__row--unavailable { border-color: var(--indicator-failed, currentColor); }
+
+.setup__link { margin: 10px 0 0; font-size: var(--font-size-13-5); }
+/* A link is a target too: the padded inline-flex keeps it at 44px without moving the text. */
+.setup__link a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 2px; color: var(--color-chat-tab-accent); }
+
+.setup__actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 22px; }
+.setup__actions button, .setup__consentActions button { min-height: 44px; padding: 0 18px; border: 1px solid var(--onboarding-input-border); border-radius: 8px; color: var(--onboarding-body); background: transparent; font: 600 var(--font-size-13-5) var(--font-sans); }
+.setup__primary { color: var(--onboarding-checkbox-text) !important; background: var(--onboarding-action-bg) !important; border-color: var(--color-chat-tab-accent) !important; }
+.setup__actions button:disabled, .setup__consentActions button:disabled { opacity: .55; cursor: default; }
+
+.setup__consent { margin-top: 22px; padding: 18px 20px; border: 1.5px solid var(--onboarding-selected-border); border-radius: 12px; background: var(--onboarding-selected-bg); }
+.setup__consent h3 { margin: 0; font-size: var(--font-size-18); font-weight: 600; }
+.setup__consentLede { margin: 8px 0 0; color: var(--onboarding-body); font-size: var(--font-size-13-5); }
+.setup__consentCommand { margin: 8px 0 0; padding: 12px 14px; overflow-x: auto; border: 1px solid var(--onboarding-input-border); border-radius: 8px; background: var(--color-shell-chat-chrome); }
+.setup__consentCommand code { color: var(--onboarding-text); font-family: var(--font-mono); font-size: var(--font-size-13); white-space: pre; }
+.setup__consentSource { margin: 8px 0 0; color: var(--onboarding-help); font-size: var(--font-size-12-5); }
+.setup__consentActions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 16px; }
+
+@media (max-width: 860px) {
+  .setup__field { max-width: none; }
+  .setup__question { max-width: none; }
+}
+
+@media (forced-colors: active) {
+  .setup__row, .setup__consent, .setup__consentCommand { border: 1px solid CanvasText; background: Canvas; }
+  .setup__rowCause { border: 1px solid CanvasText; }
+  .setup__actions button, .setup__consentActions button { border: 1px solid ButtonText; }
+  .setup__primary { color: ButtonText !important; background: ButtonFace !important; border-color: ButtonText !important; }
+  .setup__actions button:disabled, .setup__consentActions button:disabled { color: GrayText; border-color: GrayText; opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .setup__row, .setup__consent { transition: none; }
+}

@@ -1,0 +1,227 @@
+package exec
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/diag"
+	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/tools"
+	jobtools "github.com/jeffpierce/gormlin/internal/tools/jobs"
+)
+
+// ForegroundResult is the bounded model-facing projection. The full admission,
+// waiter, output parts and coverage remain available from retained Jobs; this
+// result never repeats their binding metadata or base64 output bytes.
+type ForegroundResult struct {
+	JobID                 seam.OpaqueID               `json:"job_id"`
+	JobAttemptID          seam.OpaqueID               `json:"job_attempt_id"`
+	Status                string                      `json:"status"`
+	JobState              seam.JobState               `json:"job_state"`
+	WaiterState           seam.JobWaiterState         `json:"waiter_state"`
+	Outcome               *seam.JobOutcome            `json:"outcome"`
+	ReasonCode            *string                     `json:"reason_code"`
+	Runtime               string                      `json:"runtime"`
+	CWD                   string                      `json:"cwd"`
+	Stdout                string                      `json:"stdout"`
+	Stderr                string                      `json:"stderr"`
+	ExitCode              *int64                      `json:"exit_code"`
+	DurationMS            *int64                      `json:"duration_ms"`
+	Truncated             bool                        `json:"truncated"`
+	OutputState           string                      `json:"output_state"`
+	OutputError           string                      `json:"output_error,omitempty"`
+	OutputLossSpans       []outputLossSpan            `json:"output_loss_spans,omitempty"`
+	OutputLossReasons     []string                    `json:"output_loss_reasons,omitempty"`
+	OutputUnknownTail     bool                        `json:"output_unknown_tail"`
+	OutputReadAction      string                      `json:"output_read_action,omitempty"`
+	OutputRetentionNotice string                      `json:"output_retention_notice,omitempty"`
+	StdoutOriginalResult  *seam.ToolResultArtifactRef `json:"stdout_original_result,omitempty"`
+	StderrOriginalResult  *seam.ToolResultArtifactRef `json:"stderr_original_result,omitempty"`
+}
+
+type outputLossSpan struct {
+	Start  int64  `json:"start"`
+	End    int64  `json:"end"`
+	Reason string `json:"reason,omitempty"`
+}
+
+func runForeground(ctx context.Context, service seam.CommandJobs, policyService seam.ForegroundCommandJobs, producer seam.JobProducer, parent seam.JobParent, call tools.ToolCall, p Params, prepared Prepared, retainer TextResultRetainer) (tools.ToolResult, error) {
+	if policyService == nil {
+		return tools.ToolResult{}, &jobtools.Error{Code: jobtools.CodeUnavailable, Message: "foreground command jobs are unavailable"}
+	}
+	deadline, timeout, parentDeadline, err := foregroundTiming(ctx, p.TimeoutSeconds)
+	if err != nil {
+		return tools.ToolResult{}, err
+	}
+	intent := seam.JobStartIntent{Producer: producer, Command: seam.JobCommand{
+		Command: p.Command, Args: append([]string(nil), p.Args...), Runtime: p.Runtime, Workdir: p.Workdir,
+		ResolvedRuntime: prepared.Runtime, Executable: prepared.Spec.Executable,
+		Argv: append([]string(nil), prepared.Spec.Args...),
+	}}
+	foreground := seam.JobForegroundIntent{Parent: parent, ExecutionDeadline: deadline,
+		ExecutionTimeout: timeout, ParentDeadline: parentDeadline}
+	admission, err := policyService.StartForeground(ctx, ctx, intent, prepared.Spec, foreground)
+	if err != nil {
+		return tools.ToolResult{}, err
+	}
+	_, actor, _, err := jobtools.Caller(ctx, call)
+	if err != nil {
+		return tools.ToolResult{}, err
+	}
+	observation, err := policyService.WaitForeground(ctx, actor, admission.Waiter.JobWaiterIdentity)
+	if err != nil {
+		return tools.ToolResult{}, err
+	}
+	result := compactForeground(admission.Job, observation)
+	if observation.Status.Output != nil && !observation.Status.OutputUnavailable {
+		preview, outputErr := readForegroundOutput(ctx, service, actor, admission.Job.JobTarget)
+		if outputErr != nil {
+			result.OutputState = "unavailable"
+			result.OutputError = outputErr.Error()
+		} else {
+			// Redact first, then bound and retain: the spill copy holds the same
+			// redacted text the transcript shows.
+			stdout, stdoutCount := diag.RedactText(preview.Stdout.String())
+			stderr, stderrCount := diag.RedactText(preview.Stderr.String())
+			redactions := stdoutCount + stderrCount
+			recordExecOutputRedaction(ctx, redactions)
+			if redactions > 0 {
+				stderr += fmt.Sprintf("\n[Gormlin redacted %d credential-shaped value(s) from command output.]\n", redactions)
+			}
+			result.Stdout, result.Stderr = truncateOutput(stdout), truncateOutput(stderr)
+			retained := retainOutputStreams(ctx, retainer, stdout, stderr, preview.StdoutLimited, preview.StderrLimited)
+			result.StdoutOriginalResult, result.StderrOriginalResult = retained.Stdout, retained.Stderr
+			result.OutputRetentionNotice = retained.Notice
+			result.Truncated = preview.Truncated || outputWasTruncated(stdout) || outputWasTruncated(stderr)
+			result.OutputLossSpans = preview.LossSpans
+			result.OutputLossReasons = append([]string(nil), preview.Page.Coverage.LossReasons...)
+			result.OutputUnknownTail = preview.Page.Coverage.UnknownTail || !preview.Page.Coverage.Closed || !preview.Page.Coverage.DrainComplete
+			stdoutLimited := outputWasTruncated(stdout) || preview.StdoutLimited
+			stderrLimited := outputWasTruncated(stderr) || preview.StderrLimited
+			jobsOutputAvailable := preview.Truncated || preview.Page.Coverage.DroppedBytes > 0 || len(preview.LossSpans) > 0 || result.OutputUnknownTail ||
+				stdoutLimited && retained.Stdout == nil || stderrLimited && retained.Stderr == nil
+			result.OutputReadAction = outputReadAction(retained.Stdout, retained.Stderr, jobsOutputAvailable)
+			result.OutputState = foregroundOutputState(observation.Status.Job.State, observation.Status.Output, preview)
+			if jobsOutputAvailable {
+				result.OutputRetentionNotice = strings.TrimSpace(result.OutputRetentionNotice + " Some command output is missing or its tail is not verified; use the jobs output action and inspect its gaps and coverage.")
+			}
+			if (stdoutLimited && retained.Stdout == nil || stderrLimited && retained.Stderr == nil) && result.OutputState == "complete" {
+				result.OutputState = "truncated"
+			}
+		}
+	}
+	encoded, err := tools.JSONResult(result)
+	if err != nil {
+		return tools.ToolResult{}, err
+	}
+	encoded.IsError = foregroundObservationIsError(observation)
+	return encoded, nil
+}
+
+func compactForeground(job seam.JobRecord, observation seam.JobForegroundResult) ForegroundResult {
+	runtimeID := job.Command.Runtime
+	if runtimeID == "" {
+		runtimeID = job.Command.ResolvedRuntime
+	}
+	status := observation.Status
+	result := ForegroundResult{JobID: job.JobID, JobAttemptID: job.JobAttemptID,
+		JobState: status.Job.State, WaiterState: observation.Waiter.State,
+		Runtime: runtimeID, CWD: job.Command.ResolvedWorkdir, OutputState: "unknown"}
+	if status.Job.State == seam.JobTerminal {
+		result.Status = "terminal"
+		if status.Job.Outcome != "" {
+			outcome := status.Job.Outcome
+			result.Outcome = &outcome
+		}
+		if status.Job.Exit != nil {
+			result.ExitCode = status.Job.Exit.RootExitCode
+		}
+		duration := max(0, status.Job.UpdatedAt.Sub(job.CreatedAt).Milliseconds())
+		result.DurationMS = &duration
+	} else {
+		result.Status, result.OutputState = "in_progress", "in_progress"
+	}
+	if status.Job.ReasonCode != "" {
+		reason := status.Job.ReasonCode
+		result.ReasonCode = &reason
+	} else if observation.Waiter.FenceReason != "" {
+		reason := observation.Waiter.FenceReason
+		result.ReasonCode = &reason
+	}
+	if status.OutputUnavailable {
+		result.OutputState = "unavailable"
+	}
+	return result
+}
+
+func foregroundOutputState(jobState seam.JobState, coverage *seam.JobOutputCoverage, preview foregroundOutput) string {
+	if jobState != seam.JobTerminal {
+		return "in_progress"
+	}
+	if coverage != nil && (coverage.DroppedBytes > 0 || len(preview.LossSpans) > 0) {
+		return "lost"
+	}
+	if coverage == nil || !coverage.Closed || !coverage.DrainComplete || coverage.UnknownTail {
+		return "unknown"
+	}
+	if preview.Truncated {
+		return "truncated"
+	}
+	return "complete"
+}
+
+func qualifyProducer(ctx context.Context, sources seam.JobSourceAuthority, call tools.ToolCall) (seam.JobProducer, seam.JobParent, tools.Origin, error) {
+	producer, origin, err := jobtools.Producer(ctx, call)
+	if err != nil {
+		return seam.JobProducer{}, seam.JobParent{}, origin, err
+	}
+	if producer.UsageAttemptID == "" {
+		return seam.JobProducer{}, seam.JobParent{}, origin, &jobtools.Error{Code: jobtools.CodeOriginMissing, Message: "foreground producing usage coordinates are unavailable"}
+	}
+	if sources == nil {
+		return seam.JobProducer{}, seam.JobParent{}, origin, &jobtools.Error{Code: jobtools.CodeUnavailable, Message: "job source authority is unavailable"}
+	}
+	qualified, parent, err := sources.QualifyJobProducer(ctx, producer)
+	return qualified, parent, origin, err
+}
+
+func foregroundTiming(ctx context.Context, timeoutSeconds int) (time.Time, time.Duration, time.Time, error) {
+	now := time.Now()
+	var timeout time.Duration
+	if timeoutSeconds < 0 {
+		return time.Time{}, 0, time.Time{}, &jobtools.Error{Code: seam.CodeJobInvalid, Message: "execution timeout must be zero or positive"}
+	}
+	if timeoutSeconds > int((1<<63-1)/int64(time.Second)) {
+		return time.Time{}, 0, time.Time{}, &jobtools.Error{Code: seam.CodeJobInvalid, Message: "execution timeout exceeds supported duration"}
+	}
+	if timeoutSeconds > 0 {
+		timeout = time.Duration(timeoutSeconds) * time.Second
+	}
+	var parentDeadline time.Time
+	if value, ok := ctx.Deadline(); ok {
+		parentDeadline = value
+	}
+	var deadline time.Time
+	if timeout > 0 {
+		deadline = now.Add(timeout)
+	}
+	if !parentDeadline.IsZero() && (deadline.IsZero() || parentDeadline.Before(deadline)) {
+		deadline = parentDeadline
+	}
+	if !deadline.IsZero() && !deadline.After(now) {
+		if err := ctx.Err(); err != nil {
+			return time.Time{}, 0, parentDeadline, err
+		}
+		return time.Time{}, 0, parentDeadline, context.DeadlineExceeded
+	}
+	return deadline, timeout, parentDeadline, nil
+}
+
+func foregroundObservationIsError(observation seam.JobForegroundResult) bool {
+	if observation.Waiter.State == seam.JobWaiterTransferred {
+		return false
+	}
+	return observation.Status.Job.State != seam.JobTerminal || observation.Status.Job.Outcome != seam.JobSucceeded
+}

@@ -1,0 +1,299 @@
+.toolCallRowGroup { min-width: 0; }
+
+.toolCallRow__toggle {
+  align-items: center;
+  appearance: none;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-row);
+  color: var(--color-text-primary);
+  cursor: pointer;
+  display: flex;
+  gap: var(--space-sm);
+  height: 30px;
+  min-width: 0;
+  padding: 0 var(--space-sm);
+  text-align: start;
+  width: 100%;
+}
+
+.toolCallRow__toggle:hover {
+  background: var(--color-surface-selected);
+}
+
+.toolCallRow__status {
+  color: inherit;
+  display: inline-flex;
+  flex: 0 0 auto;
+  width: 15px;
+}
+
+.toolCallRow__status .gormlinStatusIcon {
+  display: inline-flex;
+}
+
+.toolCallRow__status .gormlinStatusIcon__word {
+  display: none;
+}
+
+.toolCallRow__name,
+.toolCallRow__duration {
+  color: var(--color-text-primary);
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: 0.78125rem;
+  line-height: 1.25;
+}
+
+.toolCallRow__name {
+  font-weight: 600;
+}
+
+.toolCallRow__summary {
+  color: var(--color-text-secondary);
+  flex: 1 1 auto;
+  font-size: 0.8125rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toolCallRow__stateWord {
+  flex: 0 0 auto;
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.toolCallRow__duration {
+  color: var(--color-text-emphasis);
+}
+
+.toolCallRow__chevron {
+  color: var(--color-text-secondary);
+  flex: 0 0 auto;
+  height: 15px;
+  transition: transform var(--motion-duration-spinner) ease;
+  width: 15px;
+}
+
+.toolCallRow__toggle[aria-expanded='true'] .toolCallRow__chevron {
+  transform: rotate(180deg);
+}
+
+.toolCallRow__detail {
+  color: var(--color-text-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.78125rem;
+  line-height: 1.45;
+  padding: var(--space-xs) var(--space-lg) var(--space-sm) calc(var(--space-lg) + 23px);
+  overflow-wrap: anywhere;
+}
+
+.toolCallRow__identity {
+  margin-bottom: var(--space-xs);
+  color: var(--color-text-emphasis);
+  font-size: 0.75rem;
+}
+
+/* Result blocks: image thumbnails and json payloads rendered in the
+ * expanded detail. Local custom property so the thumbnail cap is named once
+ * here rather than repeated as a literal (no shared token names this size). */
+.toolCallRowGroup {
+  --tool-result-image-max-height: 240px;
+}
+
+.toolCallRow__blocks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin-top: var(--space-sm);
+}
+
+.toolCallRow__sourceText,
+.toolCallRow__metadata {
+  color: var(--color-text-secondary);
+  font: inherit;
+  margin: var(--space-xs) 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.toolCallRow__sourceMedia audio {
+  max-width: 100%;
+  min-height: var(--target-min);
+}
+
+.toolCallRow__sourceResource,
+.toolCallRow__unsupported {
+  border-inline-start: 2px solid var(--color-border-default);
+  padding-inline-start: var(--space-sm);
+}
+
+.toolCallRow__unsupported {
+  color: var(--color-text-secondary);
+}
+
+.toolCallRow__download {
+  align-items: center;
+  color: var(--color-text-emphasis);
+  display: inline-flex;
+  min-height: var(--target-min);
+  overflow-wrap: anywhere;
+  padding: 0 var(--space-sm);
+  text-decoration: underline;
+}
+
+.toolCallRow__sourceJSON > summary,
+.toolCallRow__exactOriginal > summary {
+  cursor: pointer;
+  min-height: var(--target-min);
+  padding: var(--space-xs) 0;
+}
+
+.toolCallRow__auditLabel {
+  color: var(--color-text-emphasis);
+  font-size: 0.75rem;
+  font-weight: 600;
+  margin-top: var(--space-sm);
+}
+
+.toolCallRow__imageStatus {
+  align-items: center;
+  color: var(--color-text-secondary);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+.toolCallRow__imageStatus > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.toolCallRow__resultDetails {
+  margin-top: var(--space-sm);
+}
+
+.toolCallRow__resultDetailsSummary {
+  color: var(--color-text-emphasis);
+  cursor: pointer;
+  min-height: var(--target-min);
+  padding: var(--space-xs) 0;
+}
+
+.toolCallRow__resultDetailsBody {
+  padding-top: var(--space-xs);
+}
+
+.toolCallRow__imageTrigger {
+  appearance: none;
+  background: transparent;
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-card);
+  cursor: pointer;
+  display: inline-block;
+  max-width: 100%;
+  padding: var(--space-xs);
+}
+
+.toolCallRow__imageTrigger:hover {
+  border-color: var(--color-border-focus);
+}
+
+.toolCallRow__image {
+  border-radius: var(--radius-control);
+  display: block;
+  max-height: var(--tool-result-image-max-height);
+  max-width: 100%;
+  object-fit: contain;
+}
+
+.toolCallRow__imageFull {
+  display: block;
+  max-height: calc(100vh - 200px);
+  max-width: 100%;
+  object-fit: contain;
+}
+
+.toolCallRow__jsonBlock {
+  align-items: flex-start;
+  display: flex;
+  gap: var(--space-sm);
+}
+
+.toolCallRow__jsonPre {
+  background: var(--color-surface-sunken);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  color: var(--color-text-primary);
+  flex: 1 1 auto;
+  font-family: var(--font-mono);
+  font-size: 0.78125rem;
+  line-height: 1.45;
+  margin: 0;
+  max-height: 240px;
+  min-width: 0;
+  overflow: auto;
+  padding: var(--space-sm) var(--space-md);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.toolCallRow__copyButton {
+  appearance: none;
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-control);
+  color: var(--color-text-primary);
+  cursor: pointer;
+  flex: 0 0 auto;
+  font: inherit;
+  font-size: 0.8125rem;
+  min-height: var(--target-min);
+  padding: 0 var(--space-md);
+}
+
+.toolCallRow__copyButton:hover {
+  background: var(--color-surface-overlay);
+}
+
+.toolCallRow__copyError {
+  color: var(--color-error-text);
+  font-size: 0.75rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toolCallRow__chevron {
+    transition-duration: var(--motion-duration-reduced);
+  }
+}
+
+@media (forced-colors: active) {
+  .toolCallRow__toggle:hover {
+    background: Canvas;
+  }
+
+  .toolCallRow__chevron,
+  .toolCallRow__name,
+  .toolCallRow__summary,
+  .toolCallRow__duration,
+  .toolCallRow__identity,
+  .toolCallRow__detail,
+  .toolCallRow__jsonPre,
+  .toolCallRow__copyError {
+    color: CanvasText;
+  }
+
+  .toolCallRow__imageTrigger,
+  .toolCallRow__jsonPre,
+  .toolCallRow__copyButton {
+    border-color: CanvasText;
+  }
+
+  .toolCallRow__copyButton {
+    background: ButtonFace;
+    color: ButtonText;
+  }
+}

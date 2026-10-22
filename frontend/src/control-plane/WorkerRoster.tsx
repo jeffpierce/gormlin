@@ -1,0 +1,148 @@
+import { useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import type { WorkerRosterRow } from '../bridge/workerRosterWire';
+import { recordDiagnosticMetadata } from '../diagnostic/metadataRing';
+import { useWorkerRoster } from './useWorkerRoster';
+import type { HostClient } from '../bridge/client';
+import { workerRosterWaitText, type RosterRouteName } from './workerRosterWait';
+import './workerRoster.css';
+
+export function WorkerRoster({ client, enabled, onOpenConversation, parentConversationId, onRename, routeName }: { client: HostClient; enabled: boolean; onOpenConversation: (id: string) => Promise<void>; parentConversationId?: string; onRename?: (id: string, revision: number, title: string) => Promise<void>; routeName?: RosterRouteName }) {
+  const model = useWorkerRoster(client, enabled, parentConversationId);
+  const detailsRef = useRef<HTMLDetailsElement | null>(null);
+  const summaryRef = useRef<HTMLElement | null>(null);
+  const contentRef = useRef<HTMLElement | null>(null);
+  const lastGeometryRef = useRef('');
+  const [open, setOpen] = useState(false);
+  const [edit, setEdit] = useState<{ readonly originId: string; readonly conversationId: string; readonly revision: number; readonly title: string } | null>(null);
+  const [renameError, setRenameError] = useState('');
+
+  useLayoutEffect(() => { setEdit(null); setRenameError(''); }, [parentConversationId]);
+
+  useLayoutEffect(() => {
+    const details = detailsRef.current;
+    if (!open || !details) return;
+    const ancestors: HTMLDetailsElement[] = [];
+    for (let parent = details.parentElement; parent; parent = parent.parentElement) {
+      if (parent instanceof HTMLDetailsElement) ancestors.push(parent);
+    }
+    const closeWithParent = () => {
+      if (ancestors.every((ancestor) => ancestor.open)) return;
+      details.open = false;
+      setOpen(false);
+    };
+    for (const ancestor of ancestors) ancestor.addEventListener('toggle', closeWithParent);
+    closeWithParent();
+    return () => { for (const ancestor of ancestors) ancestor.removeEventListener('toggle', closeWithParent); };
+  }, [open]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const position = () => {
+      const anchor = summaryRef.current?.getBoundingClientRect();
+      const content = contentRef.current;
+      if (!anchor || !content) return;
+      const margin = 16, gap = 8;
+      const viewportWidth = window.innerWidth, viewportHeight = window.innerHeight;
+      const width = Math.max(0, Math.min(544, viewportWidth - margin * 2));
+      const maxHeight = Math.max(0, Math.min(480, viewportHeight - margin * 2));
+      content.style.width = String(width) + 'px';
+      content.style.maxHeight = String(maxHeight) + 'px';
+      const height = Math.min(content.scrollHeight, maxHeight);
+      const left = Math.max(margin, Math.min(anchor.left, viewportWidth - width - margin));
+      let top = anchor.top - gap - height;
+      if (top < margin) top = anchor.bottom + gap;
+      top = Math.max(margin, Math.min(top, viewportHeight - height - margin));
+      content.style.left = String(left) + 'px';
+      content.style.top = String(top) + 'px';
+      const rect = content.getBoundingClientRect();
+      const geometry = [anchor.left, anchor.top, anchor.right, anchor.bottom, rect.left, rect.top, rect.width, rect.height].map(Math.round).join(',');
+      if (geometry !== lastGeometryRef.current) {
+        lastGeometryRef.current = geometry;
+        recordDiagnosticMetadata('worker-roster.position', {
+          anchor_left: Math.round(anchor.left), anchor_top: Math.round(anchor.top), anchor_right: Math.round(anchor.right), anchor_bottom: Math.round(anchor.bottom),
+          panel_left: Math.round(rect.left), panel_top: Math.round(rect.top), panel_width: Math.round(rect.width), panel_height: Math.round(rect.height),
+          visible_client_rects: content.getClientRects().length, viewport_width: viewportWidth, viewport_height: viewportHeight,
+          offset_parent: content.offsetParent?.tagName.toLowerCase() ?? 'none', overflow_x: getComputedStyle(content.parentElement ?? document.body).overflowX,
+        });
+      }
+    };
+    position();
+    window.addEventListener('resize', position);
+    window.addEventListener('scroll', position, true);
+    const viewport = window.visualViewport;
+    viewport?.addEventListener('resize', position);
+    viewport?.addEventListener('scroll', position);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(position);
+    if (summaryRef.current) observer?.observe(summaryRef.current);
+    if (contentRef.current) observer?.observe(contentRef.current);
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (detailsRef.current) detailsRef.current.open = false;
+      setOpen(false);
+      summaryRef.current?.focus();
+    };
+    document.addEventListener('keydown', closeOnEscape, true);
+    return () => {
+      window.removeEventListener('resize', position);
+      window.removeEventListener('scroll', position, true);
+      viewport?.removeEventListener('resize', position);
+      viewport?.removeEventListener('scroll', position);
+      document.removeEventListener('keydown', closeOnEscape, true);
+      observer?.disconnect();
+    };
+  }, [open]);
+
+  const activeCount = model.rows.filter((row) => ['admitted', 'queued', 'running', 'operator_wait', 'cancelling'].includes(row.state)).length;
+  const title = parentConversationId ? 'Child agents' : 'Spawned workers';
+  const waitingCount = model.rows.filter((row) => workerRosterWaitText(row.provider_wait, routeName)).length;
+  const countLabel = model.loaded ? `${activeCount} active shown${waitingCount ? ` · ${waitingCount} waiting on provider` : ''}` : model.error ? 'Status unavailable' : 'Checking…';
+  const rosterLabel = model.loaded ? `${title}, ${activeCount} active among ${model.rows.length} shown` : `${title}, ${countLabel}`;
+  const canStop = (row: WorkerRosterRow) => row.state === 'admitted' || Boolean(!row.finished_at && row.operation_id && ['unknown','queued','running','operator_wait','cancelling'].includes(row.state));
+  const saveRename = async () => {
+    if (!edit || !onRename) return;
+    const title = edit.title.trim();
+    if (!title || title.length > 200) { setRenameError('Enter a title from 1 to 200 characters.'); return; }
+    try { await onRename(edit.conversationId, edit.revision, title); setEdit(null); setRenameError(''); }
+    catch (cause) { setRenameError(cause instanceof Error ? cause.message : 'The child title could not be saved. Refresh the child list and try again.'); }
+  };
+  return <>
+    <details ref={detailsRef} data-browser-overlay="worker-roster" className="workerRoster" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary ref={summaryRef} className="workerRoster__summary" aria-label={rosterLabel} aria-controls="spawned-workers-panel">{title}<span>{countLabel}</span></summary>
+    </details>
+    {open && createPortal(<section ref={contentRef} id="spawned-workers-panel" data-browser-overlay="worker-roster-panel" data-browser-overlay-rect="worker-roster" className="workerRoster__content" aria-labelledby="spawned-workers-heading">
+      <div className="workerRoster__heading"><h2 id="spawned-workers-heading">{title}</h2><button type="button" onClick={() => void model.refresh()}>Refresh</button></div>
+      {model.error && <p role="status">{model.error}</p>}
+      {renameError && <p role="alert">{renameError}</p>}
+      {!model.loaded && !model.error && <p>Checking spawned workers…</p>}
+      {model.loaded && model.rows.length === 0 && !model.error && <p>{parentConversationId ? 'No child agents have been retained for this conversation.' : 'No spawned workers have been retained.'}</p>}
+      <ul>{model.rows.map((row) => <li key={row.work_origin_id} className="workerRoster__row">
+        <div>{edit?.originId === row.work_origin_id ? <form onSubmit={(event) => { event.preventDefault(); void saveRename(); }}>
+          <label>Child title<input autoFocus maxLength={200} value={edit.title} onChange={(event) => setEdit({ ...edit, title: event.target.value })} /></label>
+          <button type="submit">Save title</button><button type="button" onClick={() => { setEdit(null); setRenameError(''); }}>Cancel</button>
+        </form> : <strong>{row.title || row.standing_agent_id}</strong>}<span>{row.state === 'operator_wait' ? 'waiting for you' : row.state} · {row.actual_model || row.requested_model || 'model not recorded'}{row.invocation_sequence ? ` · run ${row.invocation_sequence}` : ''}</span>{workerRosterNote(row) && <small>{workerRosterNote(row)}</small>}{workerRosterWaitText(row.provider_wait, routeName) && <small data-wait-reason={row.provider_wait?.reason} role="status">{workerRosterWaitText(row.provider_wait, routeName)}</small>}{row.error && <small>{row.error.code} · {row.error.phase}: {row.error.message} {row.error.underlying_cause.message && `(${row.error.underlying_cause.source}: ${row.error.underlying_cause.message})`}</small>}</div>
+        <div className="workerRoster__actions"><button type="button" onClick={() => void onOpenConversation(row.current_target?.conversation_id ?? row.conversation_id)}>{row.current_target && row.current_target.conversation_id !== row.conversation_id ? 'Open continued chat' : 'Open'}</button>
+          {row.parent_conversation_id && <button type="button" onClick={() => void onOpenConversation(row.parent_conversation_id)}>Parent</button>}
+          {onRename && <button type="button" onClick={() => { setRenameError(''); setEdit({ originId: row.work_origin_id, conversationId: row.conversation_id, revision: row.metadata_revision, title: row.title }); }}>Rename</button>}
+          {canStop(row) && <button type="button" disabled={Boolean(model.busy)} onClick={() => void model.stop(row)}>{model.busy === row.work_origin_id ? 'Requesting…' : 'Request stop'}</button>}
+        </div>
+      </li>)}</ul>
+      {model.hasMore && <button type="button" disabled={model.loadingMore} onClick={() => void model.loadMore()}>{model.loadingMore ? 'Loading…' : 'Load more workers'}</button>}
+    </section>, document.body)}
+  </>;
+}
+
+function workerRosterNote(row: WorkerRosterRow): string {
+  if (row.rollover_pending) return 'Context handoff in progress';
+  switch (row.reason) {
+    case 'producer_resource_missing': return 'Parent operation is not retained';
+    case 'child_admitted_no_invocation': return 'Waiting for its first run';
+    case 'no_live_observation': return 'Current activity could not be confirmed';
+    case 'operator_stop_requested': return 'Stop requested';
+    case 'operator_stopped_rollover_gap': return 'Stopped during context handoff';
+    case 'retained_pre_admission_stop': return 'Stopped before it began';
+    default: return '';
+  }
+}

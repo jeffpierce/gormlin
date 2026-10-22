@@ -1,0 +1,100 @@
+// Package singleinstance decides which running Gormlin host owns one data root
+// and forwards an OS activation to that owner.
+//
+// A Windows toast action with activationType="protocol" launches a NEW process
+// with the activation URI in argv. Without this package that second process
+// would open a second window against the same ledger, and the operator's click
+// would reach nothing. contracts/catalog/single-instance.v1.md is the contract.
+//
+// Identity is derived from the data root, never from the executable path or a
+// fixed literal, so two hosts on two different roots never collide, and so a
+// clean-room host can never claim the name of a sibling app's process.
+package singleinstance
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"path/filepath"
+	"strings"
+)
+
+// Role is which side of the single-instance rule this process is on.
+type Role string
+
+const (
+	// RolePrimary owns the data root and listens for forwarded activations.
+	RolePrimary Role = "primary"
+	// RoleSecondary found a live primary; it forwards and exits.
+	RoleSecondary Role = "secondary"
+	// RoleUnsupported is a host with no single-instance facility. The process
+	// runs, and it says so rather than claiming primary ownership it has not
+	// established.
+	RoleUnsupported Role = "unsupported"
+)
+
+// ErrNoPrimary means no host is currently listening for this data root. The
+// caller is then free to become the primary itself; it is not a failure.
+var ErrNoPrimary = errors.New("singleinstance: no running host owns this data root")
+
+// ErrUnsupported is returned by Forward on a host with no forwarding facility.
+var ErrUnsupported = errors.New("singleinstance: forwarding is unsupported on this host")
+
+// ErrForwardRefused means a primary was reachable but did not acknowledge the
+// payload. The caller must not silently treat the activation as delivered.
+var ErrForwardRefused = errors.New("singleinstance: the running host did not acknowledge the activation")
+
+// maxPayloadBytes bounds one forwarded message. An activation identity is a
+// bounded ledger-coordinate string (alerts-ceilings.v1.md), so anything larger
+// is rejected at the edge rather than read into the host.
+const maxPayloadBytes = 4096
+
+// pingPayload is the liveness/unblock probe. The listener acknowledges it and
+// delivers nothing, so Close can unblock its own accept without inventing an
+// activation.
+const pingPayload = "singleinstance:ping"
+
+// FocusPayload is an ordinary second launch, without an alert/event identity.
+const FocusPayload = "singleinstance:focus"
+
+// Names are the exact OS claim and forwarding names used for one data root.
+// They are logged so a diagnosis never has to guess which owner was addressed.
+type Names struct {
+	// Key is the stable data-root identity both names embed.
+	Key string
+	// Mutex is the ownership primitive (named mutex on Windows, lock path on macOS).
+	Mutex string
+	// Pipe is the forwarding endpoint (named pipe on Windows, socket path on macOS).
+	Pipe string
+}
+
+// NamesFor derives the OS object names for dataRoot. On macOS it returns zero
+// names when the root does not yet exist, because no filesystem identity exists.
+func NamesFor(dataRoot string) Names {
+	if names, platformSpecific := platformNamesFor(dataRoot); platformSpecific {
+		return names
+	}
+	key := textualRootKey(dataRoot)
+	return Names{
+		Key:   key,
+		Mutex: `Local\Gormlin-` + key,
+		Pipe:  `\\.\pipe\Gormlin-` + key,
+	}
+}
+
+// RootKey is the platform's stable data-root identity. Windows uses a digest
+// over a cleaned, case-folded path. macOS uses the filesystem identity of an
+// existing root and returns empty when it cannot observe one. Other platforms
+// retain the cleaned-path digest while forwarding is unsupported.
+func RootKey(dataRoot string) string {
+	if names, platformSpecific := platformNamesFor(dataRoot); platformSpecific {
+		return names.Key
+	}
+	return textualRootKey(dataRoot)
+}
+
+func textualRootKey(dataRoot string) string {
+	normalized := strings.ToLower(filepath.Clean(strings.TrimSpace(dataRoot)))
+	sum := sha256.Sum256([]byte(normalized))
+	return hex.EncodeToString(sum[:8])
+}

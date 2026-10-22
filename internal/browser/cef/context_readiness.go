@@ -1,0 +1,72 @@
+//go:build windows || darwin || linux
+
+package cef
+
+/*
+#include "shim.h"
+extern unsigned int shim_context_readiness_state(void);
+*/
+import "C"
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+)
+
+const (
+	requestContextReadyMask  = 0x03
+	requestContextFailedMask = 0x0c
+	requestContextWaitLimit  = 5 * time.Second
+	requestContextPollPeriod = 33 * time.Millisecond
+)
+
+func (h *Host) cleanupAfterRequestContextFailure(waitErr error) error {
+	cleanupCtx, cancel := context.WithTimeout(context.Background(), requestContextWaitLimit)
+	defer cancel()
+	if shutdownErr := h.Shutdown(cleanupCtx); shutdownErr != nil {
+		return errors.Join(waitErr, fmt.Errorf("cef: cleanup after request-context startup failure: %w", shutdownErr))
+	}
+	return waitErr
+}
+
+func (h *Host) waitRequestContexts(parent context.Context) error {
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, requestContextWaitLimit)
+	defer cancel()
+	ticker := time.NewTicker(requestContextPollPeriod)
+	defer ticker.Stop()
+	started := time.Now()
+	var state uint32
+	for {
+		err := h.DoContext(ctx, func() error {
+			state = uint32(C.shim_context_readiness_state())
+			return nil
+		})
+		if err != nil {
+			return fmt.Errorf("cef: waiting for request-context initialization: ready_mask=0x%02x: %w", state, err)
+		}
+		if state&requestContextFailedMask != 0 {
+			return fmt.Errorf("cef: request-context initialization callback reported a nil context: ready_mask=0x%02x", state)
+		}
+		if state&requestContextReadyMask == requestContextReadyMask {
+			h.log.Info("cef.request_contexts.ready", "module", moduleBrowser,
+				"receipt", true, "content_ready", true, "shell_ready", true,
+				"wait_ms", time.Since(started).Milliseconds())
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			h.log.Error("cef.request_contexts.wait_failed", "module", moduleBrowser,
+				"receipt", true, "ready_mask", state,
+				"wait_ms", time.Since(started).Milliseconds(), "cause", ctx.Err())
+			return fmt.Errorf("cef: request-context initialization timed out or was canceled: ready_mask=0x%02x: %w", state, ctx.Err())
+		case <-h.doneCh:
+			return fmt.Errorf("cef: request-context initialization interrupted: ready_mask=0x%02x: %w", state, ErrHostClosed)
+		case <-ticker.C:
+		}
+	}
+}

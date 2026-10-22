@@ -1,0 +1,161 @@
+package ollama
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+
+	"github.com/jeffpierce/gormlin/internal/ollamatags"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// qualifyDispatch observes route status and model facts before sending. Only
+// positive evidence stops dispatch: the exact model targets another
+// destination, or the connection to Ollama never opened (nothing could reach
+// it, so the chat request would not either). Incomplete inventory and show
+// metadata remain advisory and are logged at WARN with their cause.
+func (a *Adapter) qualifyDispatch(ctx context.Context, log *slog.Logger, c seam.CredentialHandle) (dispatchFacts, error) {
+	facts := dispatchFacts{tools: toolsUnknown}
+	if a.relay {
+		if err := a.cloudEnabled(ctx, c); err != nil {
+			return facts, err
+		}
+	}
+	models, _, inventoryErr := a.list(ctx, c)
+	var selected *ollamatags.Model
+	if inventoryErr != nil {
+		if ctx.Err() != nil {
+			return facts, ctx.Err()
+		}
+		if kind := unreachableKind(inventoryErr); kind != "" {
+			return facts, a.unreachable(kind)
+		}
+		a.logModelAdvice(log, "inventory", "unavailable", inventoryErr)
+	} else {
+		for i := range models {
+			if models[i].ID() == a.binding.VendorModelID {
+				selected = &models[i]
+				break
+			}
+		}
+		if selected == nil {
+			a.logModelAdvice(log, "inventory", "selected_model_absent", nil)
+		} else if err := a.qualifyObservedDestination(*selected); err != nil {
+			return facts, err
+		} else {
+			a.logModelAdvice(log, "inventory", "selected_model_observed", nil)
+		}
+	}
+	if selected != nil {
+		if selected.Size > 0 {
+			facts.modelSize, facts.modelSizeSource = selected.Size, "api_tags"
+		}
+		if selected.Details.ContextLength != nil && *selected.Details.ContextLength > 0 {
+			facts.trainedContext = *selected.Details.ContextLength
+		}
+	}
+	body, _ := json.Marshal(map[string]string{"model": a.binding.VendorModelID})
+	var show showWire
+	if _, err := a.metadata(ctx, http.MethodPost, "/api/show", body, c, &show); err != nil {
+		if ctx.Err() != nil {
+			return facts, ctx.Err()
+		}
+		if kind := unreachableKind(err); kind != "" {
+			return facts, a.unreachable(kind)
+		}
+		a.logModelAdvice(log, "show", "unavailable", err)
+		return facts, nil
+	}
+	facts = show.facts()
+	if selected != nil {
+		if facts.modelSize <= 0 && selected.Size > 0 {
+			facts.modelSize, facts.modelSizeSource = selected.Size, "api_tags"
+		}
+		if facts.trainedContext <= 0 && selected.Details.ContextLength != nil && *selected.Details.ContextLength > 0 {
+			facts.trainedContext = *selected.Details.ContextLength
+		}
+	}
+	switch err := a.qualifyObservedDestination(ollamatags.Model{RemoteModel: show.RemoteModel, RemoteHost: show.RemoteHost}); {
+	case err != nil:
+		return facts, err
+	case a.relay && localBlobSource(show.Modelfile):
+		a.logModelAdvice(log, "show", "positive_local_blob_source", nil)
+		return facts, fail("relay_local_model_confirmed")
+	case show.Capabilities == nil:
+		a.logModelAdvice(log, "show", "capabilities_unreported", nil)
+	case !hasCapability(show.Capabilities, "completion"):
+		a.logModelAdvice(log, "show", "completion_not_advertised", nil)
+	default:
+		a.logModelAdvice(log, "show", "completion_advertised", nil)
+	}
+	return facts, nil
+}
+
+func (a *Adapter) qualifyObservedDestination(m ollamatags.Model) error {
+	if a.local && (m.RemoteModel != "" || m.RemoteHost != "") {
+		return fail("remote_model_prohibited_on_local_route")
+	}
+	if a.relay && m.RemoteHost != "" && !exactCloudOrigin(m.RemoteHost) {
+		return fail("relay_model_destination_mismatch")
+	}
+	return nil
+}
+
+// logModelAdvice records one pre-send observation. A missing observation is a
+// WARN: dispatch continues, but tool, thinking and context facts for this
+// exact request are then unknown, and the cause says why.
+func (a *Adapter) logModelAdvice(log *slog.Logger, source, observation string, err error) {
+	fields := []any{"model_binding_id", a.binding.ModelBindingID, "source", source, "observation", observation}
+	if err != nil {
+		fields = append(fields, "cause", boundedError(err))
+	}
+	if observation == "unavailable" {
+		log.Warn("ollama model dispatch observation", append(fields,
+			"consequence", "dispatch continues with this model's "+source+" facts unknown")...)
+		return
+	}
+	log.Info("ollama model dispatch observation", fields...)
+}
+
+func boundedError(err error) string {
+	var adapterErr *Error
+	if errors.As(err, &adapterErr) {
+		if adapterErr.Kind != "" {
+			return adapterErr.Reason + ":" + adapterErr.Kind
+		}
+		return adapterErr.Reason
+	}
+	var httpErr *HTTPError
+	if errors.As(err, &httpErr) {
+		if httpErr.ProviderErrorCode != "" {
+			return fmt.Sprintf("http_status_%d:%s", httpErr.Code, httpErr.ProviderErrorCode)
+		}
+		return fmt.Sprintf("http_status_%d", httpErr.Code)
+	}
+	return "observation_failed"
+}
+
+func (a *Adapter) cloudEnabled(ctx context.Context, c seam.CredentialHandle) error {
+	var status struct {
+		Cloud *struct {
+			Disabled *bool `json:"disabled"`
+		} `json:"cloud"`
+	}
+	if _, err := a.metadata(ctx, http.MethodGet, "/api/status", nil, c, &status); err != nil {
+		var adapterErr *Error
+		if errors.As(err, &adapterErr) && (adapterErr.Reason == "relay_account_mismatch" || adapterErr.Reason == "relay_account_unavailable") {
+			return err // the account check's own cause, not a status read failure
+		}
+		return preflightFail("relay_cloud_status_unavailable", err)
+	}
+	if status.Cloud == nil || status.Cloud.Disabled == nil {
+		return fail("relay_cloud_status_unavailable")
+	}
+	if *status.Cloud.Disabled {
+		return fail("relay_cloud_disabled")
+	}
+	return nil
+}

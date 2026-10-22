@@ -1,0 +1,9 @@
+.gormlinComposer__images { display: flex; flex-wrap: wrap; gap: var(--space-sm); margin-top: var(--space-sm); }
+.gormlinComposer__imageChip { display: flex; min-width: 0; max-width: 100%; align-items: center; flex-wrap: wrap; gap: var(--space-xs); padding: var(--space-xs) var(--space-sm); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-raised); color: var(--color-text-secondary); font-size: var(--font-size-12); }
+.gormlinComposer__imageState { display: inline-flex; align-items: center; gap: var(--space-xs); font-weight: var(--font-weight-semibold); color: var(--color-text-emphasis); }
+.gormlinComposer__imageName { max-width: 18rem; overflow-wrap: anywhere; }
+.gormlinComposer__imageDims { color: var(--color-text-secondary); }
+.gormlinComposer__imagePreview { width: 2rem; height: 2rem; object-fit: cover; }
+.gormlinComposer__imageChip button { min-height: 44px; padding: 0 var(--space-xs); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-sunken); color: var(--color-text-emphasis); font: inherit; }
+.gormlinComposer__imageNote { margin: var(--space-xs) 0 0; color: var(--color-text-secondary); font-size: var(--font-size-12); overflow-wrap: anywhere; }
+.gormlinComposer__imageNote[data-image-input="not_accepted"] { color: var(--color-warning-text); font-weight: var(--font-weight-semibold); }

@@ -1,0 +1,289 @@
+.browser-surface {
+  display: grid;
+  container: browser-surface / inline-size;
+  flex: 1 1 0;
+  grid-template-columns: var(--browser-trail-width, 15.25rem) minmax(0, 1fr);
+  grid-template-rows: auto auto auto auto minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  background: var(--color-surface-base);
+}
+
+.browser-chrome { display: contents; }
+.browser-trail { grid-column: 1; grid-row: 1 / -1; min-width: 0; min-height: 0; }
+.browser-chrome__main { grid-column: 2; grid-row: 1; min-width: 0; }
+.browser-surface__owner, .browser-surface__request-status, .browser-surface__status, .browser-surface__evidence, .browser-surface__host, .browser-answer-page { grid-column: 2; }
+.browser-surface__owner { grid-row: 2; }
+.browser-surface__request-status { grid-row: 3; }
+.browser-surface__status { grid-row: 4; }
+.browser-surface__evidence { grid-row: 5; }
+.browser-surface__host { grid-row: 5; min-height: 0; }
+.browser-answer-page { grid-row: 5; min-height: 0; overflow: auto; }
+
+.browser-surface__toolbar {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: 46px;
+  padding: var(--space-xs) var(--space-sm);
+  border-bottom: 1px solid var(--color-border-subtle);
+  background: var(--color-surface-sunken);
+}
+
+.browser-surface__owner {
+  display: flex;
+  flex-wrap: wrap;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 11px;
+  min-height: var(--target-min);
+  padding: 0 16px;
+  border-bottom: 1px solid var(--color-border-subtle);
+  background: var(--color-surface-base);
+}
+
+.browser-surface__owner-copy {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 11px;
+  font-size: var(--font-size-12-5);
+}
+
+.browser-surface__owner-dot {
+  flex: 0 0 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: oklch(.66 .14 195);
+  box-shadow: 0 0 7px oklch(.66 .14 195);
+}
+
+.browser-surface__owner-progress {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  color: var(--color-text-secondary);
+  font-size: inherit;
+}
+
+.browser-surface__owner-progress-text {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.browser-surface__owner--agent .browser-surface__owner-progress { color: var(--owner-agent-sub); }
+
+.browser-surface__owner-actions {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 11px;
+  margin-inline-start: auto;
+}
+
+.browser-surface__owner-button {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  min-height: var(--target-min);
+  padding: 0 11px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 6px;
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
+  font: 600 var(--font-size-12)/normal var(--font-sans);
+  cursor: pointer;
+}
+
+/* AAA uses the full target as its visual button. Compact keeps the mock's
+   smaller visual while a transparent hit area maintains the 44px target. */
+.browser-surface__owner-button::before {
+  position: absolute;
+  inset: 0 -1px;
+  content: '';
+}
+
+.browser-surface__owner-button--primary {
+  border-color: oklch(.86 .11 195);
+  background: oklch(.86 .11 195);
+  color: oklch(.16 .02 200);
+  font-weight: var(--font-weight-bold);
+}
+
+.browser-surface__owner--agent .browser-surface__owner-button:not(.browser-surface__owner-button--primary) {
+  border-color: oklch(.44 .08 200);
+  background: transparent;
+  color: oklch(.90 .08 195);
+}
+
+.browser-surface__owner-button:disabled {
+  cursor: default;
+  opacity: .55;
+}
+
+.browser-surface__owner-button:focus-visible {
+  outline: none;
+}
+
+.browser-surface__owner-button:focus-visible::before {
+  outline: var(--focus-outline-width) solid var(--color-border-focus);
+  outline-offset: var(--focus-outline-offset);
+  box-shadow: 0 0 0 var(--focus-shadow-spread) var(--color-text-primary);
+}
+
+.browser-surface__owner-uncertain {
+  flex: 0 1 auto;
+  color: var(--color-warning-text);
+  font-size: var(--font-size-12);
+}
+
+/* Redesign-C2-MissionControl.dc.html "prime is browsing" strip: local tokens
+   copied from the mock's literal values, applied only to the agent-owned
+   banner (the only owner state the reference actually specifies). */
+.browser-surface__owner--agent {
+  --owner-agent-bg: oklch(.20 .03 200);
+  --owner-agent-border: oklch(.30 .05 200);
+  --owner-agent-text: oklch(.90 .10 195);
+  --owner-agent-sub: oklch(.86 .06 195);
+  --owner-agent-primary-bg: oklch(.86 .11 195);
+  --owner-agent-primary-text: oklch(.16 .02 200);
+  --owner-agent-secondary-border: oklch(.44 .08 200);
+  --owner-agent-secondary-text: oklch(.90 .08 195);
+  background: var(--owner-agent-bg);
+  border-bottom-color: var(--owner-agent-border);
+}
+
+.browser-surface__owner--agent .browser-surface__owner-copy strong {
+  color: var(--owner-agent-text);
+  font-size: var(--font-size-12-5);
+  font-weight: var(--font-weight-semibold);
+}
+
+.browser-surface__owner--agent .browser-surface__owner-button--primary {
+  border: 0;
+  border-color: var(--owner-agent-primary-bg);
+  background: var(--owner-agent-primary-bg);
+  color: var(--owner-agent-primary-text);
+}
+
+[data-density='compact'] .browser-surface__owner {
+  min-height: 36px;
+}
+
+[data-density='compact'] .browser-surface__owner-button {
+  min-height: 26px;
+}
+
+[data-density='compact'] .browser-surface__owner-button::before {
+  inset: calc((var(--target-min) - 26px) / -2) 0;
+}
+
+.browser-surface__button,
+.browser-surface__go {
+  flex: 0 0 auto;
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.browser-surface__button:hover:not(:disabled),
+.browser-surface__go:hover:not(:disabled) {
+  background: var(--color-surface-raised);
+}
+
+.browser-surface__button:disabled,
+.browser-surface__go:disabled {
+  color: var(--color-text-secondary);
+  cursor: default;
+  opacity: .55;
+}
+
+.browser-surface__address-label {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.browser-surface__address {
+  width: 100%;
+  min-height: 44px;
+  min-width: 0;
+  padding: 0 var(--space-sm);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-base);
+  color: var(--color-text-primary);
+  font: inherit;
+}
+
+.browser-surface__status {
+  flex: 0 0 auto;
+  padding: var(--space-xs) var(--space-md);
+  border-bottom: 1px solid var(--color-border-subtle);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.browser-surface__request-status {
+  flex: 0 0 auto;
+  padding: var(--space-xs) var(--space-md);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.browser-surface__evidence {
+  flex: 0 0 auto;
+  margin: 0 var(--space-md) var(--space-xs);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.browser-surface__evidence summary {
+  min-height: 32px;
+  padding-block: var(--space-xs);
+  cursor: pointer;
+}
+
+.browser-surface__evidence dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-xs) var(--space-sm);
+  margin: 0;
+}
+
+.browser-surface__evidence dl > div { display: contents; }
+.browser-surface__evidence dd { margin: 0; overflow-wrap: anywhere; }
+
+.browser-surface__host {
+  flex: 1 1 0;
+}
+
+.browser-surface--answer-selected .browser-surface__host {
+  display: none;
+}
+
+@media (forced-colors: active) {
+  .browser-surface__button,
+  .browser-surface__go,
+  .browser-surface__address,
+  .browser-surface__owner-button {
+    border-color: CanvasText;
+  }
+}

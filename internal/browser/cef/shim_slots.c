@@ -1,0 +1,95 @@
+//go:build windows || darwin || linux
+
+#include "shim_internal.h"
+#include <limits.h>
+#if defined(__APPLE__)
+#include "shim_presentation_mac.h"
+#endif
+
+static shim_slot_t* first_slot;
+static shim_slot_t* last_slot;
+static uint64_t next_handle = 1;
+static const char* creation_cause = "none";
+
+const char* shim_creation_error(void) { return creation_cause; }
+void shim_creation_begin(void) { creation_cause = "none"; }
+int shim_creation_fail(const char* cause) {
+  creation_cause = cause;
+  return 0;
+}
+
+shim_slot_t* shim_slot_get(int handle) {
+  if (handle <= 0) return NULL;
+  for (shim_slot_t* slot = first_slot; slot; slot = slot->next) {
+    if (slot->handle == handle) return slot;
+    if (slot->handle > handle) break;
+  }
+  return NULL;
+}
+
+int shim_table_next(int after_handle) {
+  for (shim_slot_t* slot = first_slot; slot; slot = slot->next)
+    if (!slot->retiring && slot->handle > after_handle) return slot->handle;
+  return 0;
+}
+
+int shim_table_alloc(void) {
+  shim_creation_begin();
+  if (next_handle > INT32_MAX)
+    return shim_creation_fail("native_handle_int32_exhausted");
+  shim_slot_t* slot = calloc(1, sizeof(*slot));
+  if (!slot) return shim_creation_fail("browser_slot_allocation_failed");
+  slot->handle = (int)next_handle++;
+  slot->browser_id = -1;
+  if (last_slot) last_slot->next = slot;
+  else first_slot = slot;
+  last_slot = slot;
+#if defined(_WIN32)
+  if (!shim_owner_reserve(slot->handle)) {
+    int handle = slot->handle;
+    shim_table_free(handle);
+    return shim_creation_fail("browser_owner_state_allocation_failed");
+  }
+#endif
+  return slot->handle;
+}
+
+cef_browser_t* shim_table_get(int handle) {
+  shim_slot_t* slot = shim_slot_get(handle);
+  return slot && !slot->retiring ? slot->browser : NULL;
+}
+
+int shim_table_find_by_browser_id(int browser_id) {
+  if (browser_id < 0) return 0;
+  for (shim_slot_t* slot = first_slot; slot; slot = slot->next)
+    if (!slot->retiring && slot->browser_id == browser_id) return slot->handle;
+  return 0;
+}
+
+void shim_table_free(int handle) {
+  shim_slot_t* slot = shim_slot_get(handle);
+  if (!slot || slot->retiring) return;
+  slot->retiring = 1;
+  /* Keep lookup available to subsystem cleanup, but exclude new operations
+   * and browser-ID callbacks before any native release can re-enter CEF. */
+#if defined(__APPLE__)
+  if (slot->browser) shim_mac_content_before_close(handle);
+  else shim_mac_content_forget(handle);
+#endif
+  shim_views_before_close(handle);
+  shim_owner_forget(handle);
+  shim_ax_retire(handle);
+  cef_browser_t* browser = slot->browser;
+  slot->browser = NULL;
+  free(slot->owner_state);
+  slot->owner_state = NULL;
+  /* Cleanup can retire other slots. Find our predecessor afresh afterward. */
+  shim_slot_t* previous = NULL;
+  for (shim_slot_t* current = first_slot; current != slot; current = current->next)
+    previous = current;
+  if (previous) previous->next = slot->next;
+  else first_slot = slot->next;
+  if (last_slot == slot) last_slot = previous;
+  free(slot);
+  if (browser) browser->base.release(&browser->base);
+}

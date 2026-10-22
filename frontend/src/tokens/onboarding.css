@@ -1,0 +1,42 @@
+/* Literal color pairs from Gormlin Onboarding.dc.html. */
+@layer tokens {
+  :root {
+    --onboarding-scroll-track: oklch(.12 .01 260);
+    --onboarding-text: oklch(.95 .01 260);
+    --onboarding-body: oklch(.90 .01 260);
+    --onboarding-lane-text: oklch(.96 .01 260);
+    --onboarding-lane-body: oklch(.91 .01 260);
+    --onboarding-label: oklch(.93 .01 260);
+    --onboarding-help: oklch(.87 .01 260);
+    --onboarding-neutral: oklch(.88 .01 260);
+    --onboarding-note: oklch(.89 .01 260);
+    --onboarding-warning-note: oklch(.90 .08 80);
+    --onboarding-placeholder: oklch(.80 .01 260);
+    --onboarding-titlebar-note: oklch(.78 .01 260);
+    --onboarding-lane-bg: oklch(.155 .008 260);
+    --onboarding-selected-bg: oklch(.175 .02 268);
+    --onboarding-step-bg: oklch(.20 .04 270);
+    --onboarding-border: oklch(.26 .01 260);
+    --onboarding-input-border: oklch(.30 .01 260);
+    --onboarding-selected-border: oklch(.40 .10 272);
+    --onboarding-checkbox-border: oklch(.34 .01 260);
+    --onboarding-action-bg: oklch(.45 .22 275);
+    --onboarding-action-text: oklch(.97 .01 260);
+    --onboarding-checkbox-text: oklch(.98 .01 260);
+    --onboarding-skippable-label: oklch(.88 .06 272);
+    --onboarding-skippable-body: oklch(.92 .01 260);
+    --onboarding-chip-bg: oklch(.20 .01 260);
+    --onboarding-local-bg: oklch(.22 .05 155);
+    --onboarding-local-text: oklch(.84 .13 155);
+    --onboarding-subscription-bg: oklch(.20 .04 195);
+    --onboarding-subscription-text: oklch(.86 .10 195);
+    --onboarding-metered-bg: oklch(.22 .05 80);
+    --onboarding-metered-text: oklch(.88 .10 80);
+    --onboarding-row-border: oklch(.20 .008 260);
+    --onboarding-step-ring: oklch(.32 .01 260);
+    --onboarding-step-muted: oklch(.84 .01 260);
+    --onboarding-step-done-ring: oklch(.55 .14 155);
+    --onboarding-step-done-bg: oklch(.30 .09 155);
+    --onboarding-step-done-text: oklch(.90 .10 155);
+  }
+}

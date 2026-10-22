@@ -1,0 +1,143 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// createTab registers a blank native child before asking CEF to navigate it.
+// CreateBrowser can deliver URL/load callbacks synchronously; issuing the
+// requested URL in CreateBrowser therefore races tab registration and loses
+// the entire observation sequence.
+func (b *browserWiring) createTab(ctx context.Context, url string, pinned bool) (string, error) {
+	b.presentationMu.Lock()
+	b.mu.Lock()
+	if binding, bound := browserTargetFromContext(ctx); bound && (binding.handle != b.activeHandle || binding.targetID != b.targetID || binding.generation != b.generation) {
+		b.mu.Unlock()
+		b.presentationMu.Unlock()
+		return "", fmt.Errorf("browser target changed before tab creation")
+	}
+	host, rect, visible, occlusions := b.adapter.host, b.stageRect, b.stageVisible, cloneStageOcclusions(b.stageOcclusions)
+	old, oldID := b.activeHandle, b.activeTabID
+	oldURL, oldTitle, oldLoading, oldNativeID := b.url, b.title, b.loading, b.observation.NativeBrowserID
+	b.mu.Unlock()
+	cause := operationCause(ctx, causeOperatorNewTab)
+	renderer, source, resolveErr := b.resolveRendererRect(ctx, host, rect)
+	if resolveErr != nil {
+		b.presentationMu.Unlock()
+		return "", resolveErr
+	}
+	b.rememberRendererRect(renderer, source)
+
+	handle, err := host.CreateBrowser("about:blank", renderer)
+	if err != nil {
+		b.presentationMu.Unlock()
+		return "", err
+	}
+	tabID := string(seam.NewOpaqueID())
+	registered := false
+	cleanup := func(cause error) (string, error) {
+		var closeErr, restoreErr error
+		if registered {
+			b.mu.Lock()
+			delete(b.tabs, handle)
+			for i, candidate := range b.tabOrder {
+				if candidate == handle {
+					b.tabOrder = append(b.tabOrder[:i], b.tabOrder[i+1:]...)
+					break
+				}
+			}
+			if b.activeHandle == handle {
+				b.activeHandle, b.activeTabID = old, oldID
+				if previous := b.tabs[old]; previous != nil {
+					b.url, b.title, b.loading = previous.URL, previous.Title, previous.Loading
+					b.observation.NativeBrowserID = previous.NativeBrowserID
+					b.refreshNavFlagsLocked()
+				} else {
+					b.url, b.title, b.loading = oldURL, oldTitle, oldLoading
+					b.observation.NativeBrowserID = oldNativeID
+					b.canGoBack, b.canGoForward = false, false
+				}
+			}
+			b.mu.Unlock()
+		}
+		// Creation owns this unfinished child. Cancellation must not prevent its
+		// bounded cleanup and leave a native child outside the tab registry.
+		cleanupCtx, cancelCleanup := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		closeErr = host.Close(cleanupCtx, handle)
+		cancelCleanup()
+		if old != 0 {
+			restoreErr = host.Show(old, visible)
+			b.logNativeVisibility(old, oldID, "create.restore_previous", causeRestore, visible)
+		}
+		b.presentationMu.Unlock()
+		if closeErr != nil {
+			b.log.Warn("browser tab create cleanup close failed", "module", string(seam.ModuleBrowser),
+				"receipt", true, "handle", handle, "error", closeErr)
+		}
+		if restoreErr != nil {
+			b.log.Warn("browser tab create restore failed", "module", string(seam.ModuleBrowser),
+				"receipt", true, "handle", old, "error", restoreErr)
+		}
+		b.postState()
+		b.saveLibrary()
+		return "", cause
+	}
+
+	// Register before the requested navigation. Blank-load callbacks may have
+	// preceded this point, but none of them describe the requested document.
+	b.mu.Lock()
+	b.tabs[handle] = &browserTabState{ID: tabID, Handle: handle, URL: "about:blank", Title: "New tab", Pinned: pinned}
+	b.tabOrder = append(b.tabOrder, handle)
+	b.activeHandle, b.activeTabID = handle, tabID
+	b.url, b.title, b.loading = "about:blank", "New tab", false
+	b.observation.NativeBrowserID = 0
+	b.mu.Unlock()
+	registered = true
+
+	// CEF creates the child visible. Keep both children hidden while the new
+	// tab is registered and its requested navigation is admitted.
+	if err = host.Show(handle, false); err != nil {
+		return cleanup(err)
+	}
+	b.logNativeVisibility(handle, tabID, "create.initial_hide", cause, false)
+	if err = b.inheritTabOwner(ctx, handle, tabID); err != nil {
+		return cleanup(err)
+	}
+	if old != 0 {
+		if err = host.Show(old, false); err != nil {
+			return cleanup(err)
+		}
+		b.logNativeVisibility(old, oldID, "create.previous_hide", cause, false)
+	}
+	if err = b.applyTabPresentation(handle, rect, occlusions, false); err != nil {
+		return cleanup(err)
+	}
+
+	b.mu.Lock()
+	tab := b.tabs[handle]
+	if tab != nil {
+		tab.URL, tab.Loading = url, url != "about:blank"
+		b.url, b.title, b.loading = tab.URL, tab.Title, tab.Loading
+	}
+	b.mu.Unlock()
+	if url != "about:blank" {
+		if err = host.NavigateContext(ctx, handle, url); err != nil {
+			return cleanup(err)
+		}
+	}
+	if err = b.applyTabPresentation(handle, rect, occlusions, visible); err != nil {
+		return cleanup(err)
+	}
+	b.logNativeVisibility(handle, tabID, "create.show", cause, visible)
+	b.logNativeOcclusion(handle, tabID, "create.show", len(occlusions), nil)
+	b.logRendererRect(ctx, handle, "create", source, rect, renderer, visible)
+	_ = b.focusNativeTab(ctx, host, handle, tabID, "visible_tab_created", visible)
+	b.presentationMu.Unlock()
+	b.postState()
+	b.saveLibrary()
+	return tabID, nil
+}

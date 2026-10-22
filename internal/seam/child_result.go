@@ -1,0 +1,88 @@
+package seam
+
+import "time"
+
+const (
+	ChildResultSchema            = "gormlin.work.child-result.v1"
+	ChildResultPublicationSchema = "gormlin.work.child-result-publication.v1"
+	ChildResultEventSchema       = "gormlin.conversation.child-result.v1"
+	ChildResultInputSchema       = "gormlin.work.child-result-input.v1"
+)
+
+type ChildResultSource struct {
+	Kind              string   `json:"kind"`
+	OperationID       OpaqueID `json:"operation_id"`
+	ReceiptID         OpaqueID `json:"receipt_id"`
+	DecisionCommandID OpaqueID `json:"decision_command_id,omitempty"`
+	RecoveryEventID   OpaqueID `json:"recovery_event_id,omitempty"`
+}
+
+type ChildResultCaptureCommand struct {
+	CommandID         OpaqueID          `json:"command_id"`
+	ProducerRevision  int64             `json:"producer_revision"`
+	ChildWorkOriginID OpaqueID          `json:"child_work_origin_id"`
+	Source            ChildResultSource `json:"source"`
+}
+
+type ChildResultObservation struct {
+	SchemaVersion       string                 `json:"schema_version"`
+	ResultID            OpaqueID               `json:"result_id"`
+	ReceiptID           OpaqueID               `json:"receipt_id"`
+	ResultSequence      int64                  `json:"result_sequence"`
+	ChildWorkOriginID   OpaqueID               `json:"child_work_origin_id"`
+	Producer            WorkProducerIdentity   `json:"producer"`
+	Child               ConversationCoordinate `json:"child"`
+	Parent              ConversationCoordinate `json:"parent"`
+	Source              ChildResultSource      `json:"source"`
+	InvocationID        OpaqueID               `json:"invocation_id,omitempty"`
+	OriginalOperationID OpaqueID               `json:"original_operation_id,omitempty"`
+	DecisionID          OpaqueID               `json:"decision_id,omitempty"`
+	Outcome             Outcome                `json:"outcome"`
+	Response            *Content               `json:"response,omitempty"`
+	// FinalAssistantReport carries the exact host-qualified presentation source
+	// from the canonical child result. Response remains the complete transcript.
+	FinalAssistantReport  *AssistantReportReference `json:"final_assistant_report,omitempty"`
+	FinalAssistantContent *Content                  `json:"final_assistant_content,omitempty"`
+	Error                 *TypedError               `json:"error,omitempty"`
+	Hold                  *Hold                     `json:"hold,omitempty"`
+	SourceObservedAt      time.Time                 `json:"source_observed_at"`
+	SourceDigest          string                    `json:"source_digest"`
+	CreatedAt             time.Time                 `json:"created_at"`
+}
+
+type PendingChildResultPage struct {
+	Results         []ChildResultObservation `json:"results"`
+	ThroughSequence int64                    `json:"through_sequence"`
+	HasMore         bool                     `json:"has_more"`
+}
+
+type ChildResultPublishCommand struct {
+	CommandID              OpaqueID               `json:"command_id"`
+	ProducerRevision       int64                  `json:"producer_revision"`
+	ResultID               OpaqueID               `json:"result_id"`
+	Parent                 ConversationCoordinate `json:"parent"`
+	Binding                WorkBindingIntent      `json:"binding"`
+	RouteModel             *RouteModelCoordinate  `json:"route_model,omitempty"`
+	ExpectedConfigRevision uint64                 `json:"expected_config_revision"`
+	OriginalAttachment     *AttachmentCoordinate  `json:"-"`
+}
+
+type ChildResultPublication struct {
+	SchemaVersion   string          `json:"schema_version"`
+	CommandID       OpaqueID        `json:"command_id"`
+	ReceiptID       OpaqueID        `json:"receipt_id"`
+	ResultID        OpaqueID        `json:"result_id"`
+	ResultReceiptID OpaqueID        `json:"result_receipt_id"`
+	Wake            WakeAdmission   `json:"wake"`
+	ResultFrame     FrameCoordinate `json:"result_frame"`
+	RequestDigest   string          `json:"request_digest"`
+	CreatedAt       time.Time       `json:"created_at"`
+}
+
+type ChildResultEvent struct {
+	SchemaVersion        string                 `json:"schema_version"`
+	PublicationReceiptID OpaqueID               `json:"publication_receipt_id"`
+	WakeWorkOriginID     OpaqueID               `json:"wake_work_origin_id"`
+	WakeOperationID      OpaqueID               `json:"wake_operation_id"`
+	Observation          ChildResultObservation `json:"observation"`
+}

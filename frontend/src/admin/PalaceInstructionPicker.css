@@ -1,0 +1,19 @@
+.palaceInstruction { min-width: 0; margin: 0; padding: var(--space-sm); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-raised); }
+.palaceInstruction legend { padding-inline: var(--space-xs); color: var(--color-text-emphasis); font-size: var(--font-size-13); font-weight: var(--font-weight-semibold); }
+.palaceInstruction__controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-sm); }
+.palaceInstruction label { display: grid; min-width: 0; gap: var(--space-xs); color: var(--color-text-secondary); font-size: var(--font-size-12); }
+.palaceInstruction select { box-sizing: border-box; width: 100%; min-width: 0; min-height: var(--target-min); padding: 0 var(--space-sm); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-base); color: var(--color-text-primary); font: inherit; }
+.palaceInstruction__preview, .palaceInstruction__saved { display: grid; gap: 4px; margin-block-start: var(--space-sm); min-width: 0; }
+.palaceInstruction__preview span, .palaceInstruction__saved span, .palaceInstruction__muted { color: var(--color-text-secondary); font-size: var(--font-size-12); overflow-wrap: anywhere; }
+.palaceInstruction__preview p, .palaceInstruction__saved p { max-height: 7rem; margin: 0; overflow: auto; color: var(--color-text-primary); font-size: var(--font-size-13); line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+.palaceInstruction button { justify-self: start; min-height: var(--target-min); padding: 0 var(--space-sm); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-action-primary-background); color: var(--color-action-primary-text); font: inherit; cursor: pointer; }
+.palaceInstruction__error { margin: var(--space-xs) 0 0; color: var(--color-error-text); font-size: var(--font-size-12); overflow-wrap: anywhere; }
+.palaceInstruction__create { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); margin-block-start: var(--space-sm); }
+.palaceInstruction__create span { color: var(--color-text-secondary); font-size: var(--font-size-12); }
+.palaceInstruction__createForm { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-sm); min-width: 0; margin-block-start: var(--space-sm); }
+.palaceInstruction__createForm input, .palaceInstruction__createForm textarea { box-sizing: border-box; width: 100%; min-width: 0; padding: var(--space-sm); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-base); color: var(--color-text-primary); font: inherit; }
+.palaceInstruction__createForm textarea { min-height: 6rem; resize: vertical; }
+.palaceInstruction button:disabled { cursor: not-allowed; opacity: .6; }
+.palaceInstruction button:focus-visible, .palaceInstruction input:focus-visible, .palaceInstruction textarea:focus-visible, .palaceInstruction select:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); box-shadow: 0 0 0 var(--focus-shadow-spread) var(--color-text-primary); }
+@media (max-width: 48rem) { .palaceInstruction__controls { grid-template-columns: minmax(0, 1fr); } }
+@media (forced-colors: active) { .palaceInstruction__createForm input, .palaceInstruction__createForm textarea, .palaceInstruction button { border-color: ButtonText; background: Canvas; color: CanvasText; } .palaceInstruction button:focus-visible, .palaceInstruction input:focus-visible, .palaceInstruction textarea:focus-visible, .palaceInstruction select:focus-visible { outline-color: Highlight; box-shadow: none; } }

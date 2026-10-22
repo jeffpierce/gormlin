@@ -1,0 +1,293 @@
+package palacememory
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+const maxArguments = seam.PalaceMemoryMaxJSONBytes
+
+type request struct {
+	Action          string      `json:"action"`
+	Database        string      `json:"database"`
+	Text            string      `json:"text"`
+	Archive         string      `json:"archive"`
+	Offset          *int        `json:"offset"`
+	Limit           *int        `json:"limit"`
+	MemoryID        *int64      `json:"memory_id"`
+	OffsetBytes     *int        `json:"offset_bytes"`
+	MaxBytes        *int        `json:"max_bytes"`
+	CommandID       string      `json:"command_id"`
+	ExpectedUpdated string      `json:"expected_updated_at"`
+	Memory          memoryInput `json:"memory"`
+}
+
+// memoryInput keeps identity at the request level for every action. ID is
+// decoded only to normalize older callers that put it inside memory; it is not
+// part of the advertised schema.
+type memoryInput struct {
+	ID           *int64          `json:"id,omitempty"`
+	CreatedAt    string          `json:"created_at"`
+	UpdatedAt    string          `json:"updated_at"`
+	MemoryType   string          `json:"memory_type"`
+	Subject      string          `json:"subject"`
+	Content      string          `json:"content"`
+	Keywords     []string        `json:"keywords,omitempty"`
+	Tags         []string        `json:"tags,omitempty"`
+	Foundational bool            `json:"foundational"`
+	Archived     bool            `json:"archived"`
+	WrittenBy    *seam.WrittenBy `json:"written_by,omitempty"`
+}
+
+func (m memoryInput) canonical(id int64) seam.PalaceMemory {
+	return seam.PalaceMemory{ID: id, CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt, MemoryType: m.MemoryType,
+		Subject: m.Subject, Content: m.Content, Keywords: m.Keywords, Tags: m.Tags, Foundational: m.Foundational,
+		Archived: m.Archived, WrittenBy: m.WrittenBy}
+}
+
+func decode(raw json.RawMessage) (request, error) {
+	if len(raw) > maxArguments {
+		return request{}, &Error{Code: seam.CodeProtocolUnqualified, Message: "Palace memory arguments exceed the Palace content JSON bound"}
+	}
+	var p request
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&p); err != nil {
+		return request{}, explainDecodeError(err)
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		return request{}, &Error{Code: seam.CodeProtocolUnqualified, Message: "trailing Palace memory arguments"}
+	}
+	if p.Action == "" {
+		return request{}, invalid("action is required")
+	}
+	if p.Action != "query" && p.Action != "get" && p.Action != "save" && p.Action != "delete" && p.Action != "databases" {
+		return request{}, invalid("unknown action")
+	}
+	if p.Action == "databases" {
+		// The one action with no target. A supplied database is REFUSED rather
+		// than ignored: accepting a field this action cannot honour would read as
+		// a scoped catalog read, and strict decoding is this family's discipline
+		// everywhere else (databases.go).
+		if p.Database != "" {
+			return request{}, invalid("databases takes no database")
+		}
+		return p, nil
+	}
+	if err := boundedText("database", p.Database, 256, false); err != nil {
+		return request{}, err
+	}
+	if err := p.normalizeMemoryID(); err != nil {
+		return request{}, err
+	}
+	switch p.Action {
+	case "query":
+		if err := validateQuery(&p); err != nil {
+			return request{}, err
+		}
+	case "get":
+		if *p.MemoryID <= 0 {
+			return request{}, invalid("memory_id must be positive")
+		}
+		if err := boundedText("expected_updated_at", p.ExpectedUpdated, 128, false); err != nil {
+			return request{}, err
+		}
+		if err := validateRange(&p); err != nil {
+			return request{}, err
+		}
+	case "save", "delete":
+		if err := validateMutation(&p); err != nil {
+			return request{}, err
+		}
+	}
+	return p, nil
+}
+
+func (p *request) normalizeMemoryID() error {
+	if p.MemoryID != nil && p.Memory.ID != nil && *p.MemoryID != *p.Memory.ID {
+		return invalid("memory_id conflicts with legacy memory.id; provide one matching identifier")
+	}
+	if p.MemoryID == nil && p.Memory.ID != nil {
+		id := *p.Memory.ID
+		p.MemoryID = &id
+	}
+	if p.MemoryID == nil {
+		id := int64(0)
+		p.MemoryID = &id
+	}
+	return nil
+}
+
+func explainDecodeError(err error) error {
+	const unknownPrefix = "json: unknown field "
+	if strings.HasPrefix(err.Error(), unknownPrefix) {
+		field, parseErr := strconv.Unquote(strings.TrimPrefix(err.Error(), unknownPrefix))
+		if parseErr == nil {
+			if field == "expected_updated_at" {
+				return invalid("expected_updated_at belongs at the request level, beside memory, not inside memory")
+			}
+			if len(field) > 96 {
+				field = field[:96] + "…"
+			}
+			return invalid("unknown Palace memory field " + strconv.Quote(field))
+		}
+	}
+	var typeErr *json.UnmarshalTypeError
+	if errors.As(err, &typeErr) {
+		field := typeErr.Field
+		if field == "" {
+			field = "request"
+		}
+		return invalid(fmt.Sprintf("Palace memory field %q expects %s, received %s", field, typeErr.Type, typeErr.Value))
+	}
+	var syntaxErr *json.SyntaxError
+	if errors.As(err, &syntaxErr) {
+		return invalid(fmt.Sprintf("malformed Palace memory JSON at byte %d", syntaxErr.Offset))
+	}
+	if errors.Is(err, io.ErrUnexpectedEOF) {
+		return invalid("incomplete Palace memory JSON")
+	}
+	return &Error{Code: seam.CodeProtocolUnqualified, Message: "Palace memory arguments are invalid", Cause: err}
+}
+
+func validateQuery(p *request) error {
+	if p.Archive == "" {
+		p.Archive = "active"
+	}
+	if p.Archive != "active" && p.Archive != "archived" && p.Archive != "all" {
+		return invalid("archive must be active, archived, or all")
+	}
+	if err := boundedText("text", p.Text, 1024, false); err != nil {
+		return err
+	}
+	if p.Offset != nil && *p.Offset < 0 {
+		return invalid("offset must be nonnegative")
+	}
+	if p.Limit != nil && (*p.Limit < 1 || *p.Limit > 100) {
+		return invalid("limit must be between 1 and 100")
+	}
+	return nil
+}
+
+func validateMutation(p *request) error {
+	if err := boundedText("command_id", p.CommandID, 128, true); err != nil {
+		return err
+	}
+	if p.Action == "delete" && *p.MemoryID <= 0 {
+		return invalid("memory_id must be positive for delete")
+	}
+	if p.Action == "save" && *p.MemoryID < 0 {
+		return invalid("memory_id must be nonnegative for save; omit it or use 0 to create")
+	}
+	if *p.MemoryID > 0 && p.ExpectedUpdated == "" {
+		return invalid("expected_updated_at is required when memory_id is positive")
+	}
+	if *p.MemoryID == 0 && p.ExpectedUpdated != "" {
+		return invalid("expected_updated_at must be empty when memory_id is omitted or 0 for create")
+	}
+	if err := boundedText("expected_updated_at", p.ExpectedUpdated, 128, false); err != nil {
+		return err
+	}
+	if p.Action == "delete" {
+		return nil
+	}
+	if err := boundedText("memory.content", p.Memory.Content, seam.PalaceMemoryMaxContentBytes, true); err != nil {
+		return err
+	}
+	if err := boundedText("memory.subject", p.Memory.Subject, 1024, false); err != nil {
+		return err
+	}
+	if err := boundedText("memory.memory_type", p.Memory.MemoryType, 128, false); err != nil {
+		return err
+	}
+	if err := boundedList("memory.keywords", p.Memory.Keywords); err != nil {
+		return err
+	}
+	return boundedList("memory.tags", p.Memory.Tags)
+}
+
+func validateRange(p *request) error {
+	offset, max := 0, 65536
+	if p.OffsetBytes != nil {
+		offset = *p.OffsetBytes
+	}
+	if p.MaxBytes != nil {
+		max = *p.MaxBytes
+	}
+	if offset < 0 {
+		return invalid("offset_bytes must be nonnegative")
+	}
+	if max < 1 || max > 65536 {
+		return invalid("max_bytes must be between 1 and 65536")
+	}
+	return nil
+}
+
+func (p request) Query() seam.PalaceMemoryQuery {
+	offset, limit := 0, 50
+	if p.Offset != nil {
+		offset = *p.Offset
+	}
+	if p.Limit != nil {
+		limit = *p.Limit
+	}
+	return seam.PalaceMemoryQuery{Database: p.Database, Text: p.Text, Archive: p.Archive, Offset: offset, Limit: limit}
+}
+
+func (p request) Mutation() seam.PalaceMemoryMutation {
+	id := int64(0)
+	if p.MemoryID != nil {
+		id = *p.MemoryID
+	}
+	return seam.PalaceMemoryMutation{CommandID: p.CommandID, Database: p.Database, Action: p.Action,
+		ExpectedUpdatedAt: p.ExpectedUpdated, Memory: p.Memory.canonical(id)}
+}
+
+func (p request) Range() (int, int) {
+	offset, max := 0, 65536
+	if p.OffsetBytes != nil {
+		offset = *p.OffsetBytes
+	}
+	if p.MaxBytes != nil {
+		max = *p.MaxBytes
+	}
+	return offset, max
+}
+
+func boundedText(field, value string, max int, required bool) error {
+	if required && value == "" {
+		return invalid(field + " is required")
+	}
+	if !utf8.ValidString(value) || len([]byte(value)) > max {
+		return invalid(field + " exceeds its UTF-8 byte bound")
+	}
+	if required && strings.TrimSpace(value) == "" {
+		return invalid(field + " must not be blank")
+	}
+	return nil
+}
+
+func boundedList(field string, values []string) error {
+	if len(values) > 100 {
+		return invalid(fmt.Sprintf("%s exceeds 100 entries", field))
+	}
+	for _, value := range values {
+		if err := boundedText(field, value, 256, true); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func invalid(message string) error {
+	return &Error{Code: seam.CodeProtocolUnqualified, Message: message}
+}

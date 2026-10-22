@@ -1,0 +1,177 @@
+package goals
+
+import (
+	"encoding/json"
+	"fmt"
+	"math/big"
+	"strings"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+func validateCommand(c seam.GoalCommand, caller seam.GoalCommandContext) error {
+	if c.SchemaVersion != seam.SchemaGoalsApply || c.CommandID == "" || caller.PrincipalID == "" {
+		return fmt.Errorf("goals: schema, command id, and host principal are required")
+	}
+	if caller.Actor != seam.GoalActorOperator && caller.Actor != seam.GoalActorPrimaryAgent {
+		return fmt.Errorf("goals: host actor is invalid")
+	}
+	if c.Action != seam.GoalCreate && (c.GoalID == "" || c.GoalRevision == 0) {
+		return fmt.Errorf("goals: mutation needs exact goal id and observed revision")
+	}
+	if c.Action == seam.GoalCreate && c.GoalRevision != 0 {
+		return fmt.Errorf("goals: create does not carry an existing goal revision")
+	}
+	if c.Action == seam.GoalCreate || c.Action == seam.GoalRevise || c.Action == seam.GoalPause || c.Action == seam.GoalResume || c.Action == seam.GoalStop {
+		if caller.Actor != seam.GoalActorOperator && !caller.DirectHumanRequest {
+			return fmt.Errorf("goals: this command requires direct human intent")
+		}
+	}
+	if caller.Actor == seam.GoalActorPrimaryAgent && caller.DirectHumanRequest && caller.SourceHumanMessageID == "" {
+		return fmt.Errorf("goals: direct human command needs host message provenance")
+	}
+	return nil
+}
+
+func validatePayload(c seam.GoalCommand) error {
+	switch c.Action {
+	case seam.GoalCreate, seam.GoalRevise:
+		if c.Spec == nil || c.Progress != nil || c.Blocker != nil || c.Completion != nil {
+			return fmt.Errorf("goals: create/revise accepts only a complete specification")
+		}
+	case seam.GoalProgressAction:
+		if c.Progress == nil || c.Spec != nil || c.Blocker != nil || c.Completion != nil {
+			return fmt.Errorf("goals: progress accepts only progress content")
+		}
+	case seam.GoalBlockAction:
+		if c.Blocker == nil || c.Spec != nil || c.Progress != nil || c.Completion != nil {
+			return fmt.Errorf("goals: block accepts only a blocker")
+		}
+	case seam.GoalComplete:
+		if c.Completion == nil || c.Spec != nil || c.Progress != nil || c.Blocker != nil {
+			return fmt.Errorf("goals: complete accepts only a result summary")
+		}
+	case seam.GoalPause, seam.GoalStop, seam.GoalResume:
+		if c.Spec != nil || c.Progress != nil || c.Blocker != nil || c.Completion != nil {
+			return fmt.Errorf("goals: lifecycle action does not accept narrative payload")
+		}
+	default:
+		return fmt.Errorf("goals: unsupported command action %q", c.Action)
+	}
+	return nil
+}
+
+func normalizeSpecTarget(spec *seam.GoalSpec, principal seam.OpaqueID) {
+	normalizeSpecContent(spec)
+	spec.Target.PrincipalID = principal
+	spec.Target.Current = spec.Target.Original
+	spec.Target.SuccessorLinks = []seam.GoalTargetSuccessor{}
+	spec.Target.ChainState = "original"
+	spec.Target.ChainReason = ""
+}
+
+func validateSpec(spec seam.GoalSpec, principal seam.OpaqueID) error {
+	if strings.TrimSpace(spec.Objective) == "" || spec.Target.StandingAgentID == "" || spec.Target.PrincipalID != "" && spec.Target.PrincipalID != principal {
+		return fmt.Errorf("goals: objective and exact standing-agent target are required")
+	}
+	if spec.Target.Original.ConversationID == "" || spec.Target.Original.Generation < 0 || spec.Target.Original.HeadID == "" || spec.Target.Original.StandingAgentID != spec.Target.StandingAgentID {
+		return fmt.Errorf("goals: target needs exact conversation, generation, and head provenance")
+	}
+	seen := map[seam.OpaqueID]bool{}
+	for _, b := range spec.Budgets {
+		if b.BudgetID == "" || seen[b.BudgetID] || strings.TrimSpace(b.Limit) == "" || strings.TrimSpace(b.Unit) == "" {
+			return fmt.Errorf("goals: budgets need unique ids, limits, and units")
+		}
+		limit, ok := new(big.Rat).SetString(b.Limit)
+		if !ok || limit.Sign() <= 0 || !decimalText(b.Limit) {
+			return fmt.Errorf("goals: budget limit must be a positive decimal")
+		}
+		switch b.Kind {
+		case seam.GoalBudgetElapsed:
+			if b.Unit != "seconds" || strings.Contains(b.Limit, ".") {
+				return fmt.Errorf("goals: elapsed budget uses whole seconds")
+			}
+		case seam.GoalBudgetTokens:
+			if b.Unit != "tokens" || strings.Contains(b.Limit, ".") {
+				return fmt.Errorf("goals: token budget uses whole tokens")
+			}
+		case seam.GoalBudgetSpend:
+			if len(b.Unit) != 3 || !upperASCII(b.Unit) || b.Basis != seam.GoalBudgetEstimatedAPICost && b.Basis != seam.GoalBudgetActualBilledCost {
+				return fmt.Errorf("goals: spend budget needs ISO currency and an explicit cost basis")
+			}
+		default:
+			return fmt.Errorf("goals: unsupported budget kind")
+		}
+		seen[b.BudgetID] = true
+	}
+	return nil
+}
+
+func decimalText(value string) bool {
+	dot := false
+	digits := 0
+	for _, r := range value {
+		if r == '.' && !dot {
+			dot = true
+			continue
+		}
+		if r < '0' || r > '9' {
+			return false
+		}
+		digits++
+	}
+	return digits > 0
+}
+func upperASCII(value string) bool {
+	for _, r := range value {
+		if r < 'A' || r > 'Z' {
+			return false
+		}
+	}
+	return true
+}
+
+func applyState(c seam.GoalCommand, state seam.GoalState, blocker string) (seam.GoalState, string, error) {
+	switch c.Action {
+	case seam.GoalRevise:
+		if state == seam.GoalCompleted {
+			return state, blocker, fmt.Errorf("goals: start a new goal to reopen completed work")
+		}
+		return state, blocker, nil
+	case seam.GoalProgressAction:
+		// Already admitted work may report after an operator pauses or stops it.
+		return state, blocker, nil
+	case seam.GoalBlockAction:
+		if c.Blocker == nil || c.Blocker.Kind == "" || c.Blocker.Cause == "" {
+			return state, blocker, fmt.Errorf("goals: block action needs a cause")
+		}
+		raw, _ := json.Marshal(c.Blocker)
+		if state != seam.GoalActive && state != seam.GoalBlocked {
+			return state, blocker, nil
+		}
+		return seam.GoalBlocked, string(raw), nil
+	case seam.GoalComplete:
+		if state == seam.GoalStopped || state == seam.GoalPaused {
+			return state, blocker, nil
+		}
+		return seam.GoalCompleted, "", nil
+	case seam.GoalPause:
+		if state == seam.GoalCompleted || state == seam.GoalStopped {
+			return state, blocker, nil
+		}
+		return seam.GoalPaused, blocker, nil
+	case seam.GoalStop:
+		if state == seam.GoalCompleted {
+			return state, blocker, nil
+		}
+		return seam.GoalStopped, "", nil
+	case seam.GoalResume:
+		if state != seam.GoalActive && state != seam.GoalPaused && state != seam.GoalStopped && state != seam.GoalBlocked && state != seam.GoalBudgetExhausted {
+			return state, blocker, fmt.Errorf("goals: goal is not resumable from current state")
+		}
+		return seam.GoalActive, "", nil
+	default:
+		return state, blocker, fmt.Errorf("goals: unsupported command action %q", c.Action)
+	}
+	return state, blocker, nil
+}

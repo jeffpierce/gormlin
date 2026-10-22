@@ -1,0 +1,87 @@
+import { stateFor, type PresentationState } from '../state-vocab';
+import type { DAGRunSummary } from '../bridge/dagWire';
+
+/**
+ * Shared, pure helpers for the Jobs surface (run list, tally, task table).
+ * No JSX here on purpose — this is state/formatting logic reused by several
+ * DAGJobs*.tsx leaves so none of them has to restate it.
+ */
+
+export type RunFilter = 'all' | 'active' | 'holds' | 'failed';
+
+/** Verbatim filter labels — the redesign package fixes "Running", not "Active". */
+export const FILTER_LABELS: Readonly<Record<RunFilter, string>> = { all: 'All', active: 'Running', holds: 'Holds', failed: 'Failed' };
+
+const terminalTask = new Set(['completed', 'failed', 'cancelled']);
+export const runTerminal = new Set(['complete', 'completed', 'failed', 'canceled', 'cancelled']);
+
+export const indicator = (state: string): PresentationState => {
+  if (state === 'held') return stateFor('holding');
+  if (state === 'uncertain') return stateFor('unknown');
+  if (state === 'ready') return stateFor('pending');
+  if (state === 'planning' || state === 'awaiting_approval') return stateFor('pending');
+  if (state === 'pending' || state === 'running' || state === 'completed' || state === 'failed' || state === 'cancelled') return stateFor(state);
+  return stateFor('unknown');
+};
+
+export const runStateLabel = (state: string): string => {
+  const label = ({ pending: 'Pending', planning: 'Planning', awaiting_approval: 'Awaiting approval', running: 'Running', complete: 'Complete', completed: 'Complete', failed: 'Failed', canceled: 'Canceled', cancelled: 'Canceled' } as Record<string, string>)[state];
+  return label ?? (state || 'Unknown');
+};
+
+export const count = (value: number | undefined): string => (value === undefined ? '—' : String(value));
+
+export const dateText = (value: string): string => { const date = new Date(value); return Number.isFinite(date.valueOf()) ? date.toLocaleString() : 'date not observed'; };
+
+export const ageText = (value: string): string => {
+  const date = new Date(value);
+  if (!Number.isFinite(date.valueOf())) return 'time not observed';
+  const minutes = Math.max(0, Math.floor((Date.now() - date.getTime()) / 60_000));
+  if (minutes < 1) return 'now';
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  return `${Math.floor(hours / 24)}d`;
+};
+
+export const elapsedText = (value: string | undefined, state: string): string => {
+  if (!value || terminalTask.has(state)) return '—';
+  const start = new Date(value);
+  if (!Number.isFinite(start.valueOf())) return '—';
+  const seconds = Math.max(0, Math.floor((Date.now() - start.getTime()) / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+};
+
+/** A hold that still needs (or is mid-) a ruling — matches DAGHolds.tsx's own isActiveHold. */
+export const isActiveHold = (state: string): boolean => state === 'open' || state === 'ruled' || state === 'cancel_requested';
+
+export const active = (run: DAGRunSummary): boolean => !runTerminal.has(run.state) || (run.progress?.active ?? 0) > 0;
+
+/** Running filter means an observed running run or at least one observed active task. */
+export const running = (run: DAGRunSummary): boolean => run.state === 'running' || (run.progress?.active ?? 0) > 0;
+
+export const summaryMatches = (run: DAGRunSummary, filter: RunFilter): boolean =>
+  filter === 'all' ? true : filter === 'active' ? running(run) : filter === 'holds' ? run.state === 'held' || (run.progress?.held ?? 0) > 0 : run.state === 'failed' || (run.progress?.failed ?? 0) > 0;
+
+const isToday = (value: string): boolean => { const date = new Date(value); const now = new Date(); return Number.isFinite(date.valueOf()) && date.toDateString() === now.toDateString(); };
+
+export function runGroups(runs: readonly DAGRunSummary[]) {
+  return [
+    { label: 'Active', rows: runs.filter(active) },
+    { label: 'Today', rows: runs.filter((run) => !active(run) && isToday(run.created_at)) },
+    { label: 'Earlier', rows: runs.filter((run) => !active(run) && !isToday(run.created_at)) },
+  ].filter((group) => group.rows.length > 0);
+}
+
+/** Loaded-pages-only search: matches what the existing jobs read has already returned. */
+export const runSearchMatches = (run: DAGRunSummary, search: string): boolean => {
+  const text = search.trim().toLowerCase();
+  if (!text) return true;
+  return run.title.toLowerCase().includes(text) || run.run_id.toLowerCase().includes(text);
+};
+
+export const taskSearchMatches = (title: string, key: string, taskId: string, search: string): boolean => {
+  const text = search.trim().toLowerCase();
+  if (!text) return true;
+  return title.toLowerCase().includes(text) || key.toLowerCase().includes(text) || taskId.toLowerCase().includes(text);
+};

@@ -1,0 +1,33 @@
+import type { DiscoveredModel } from '../bridge/providerModelsWire';
+import type { ProviderTopologyRoute } from '../bridge/providerAdminWire';
+import type { SourceModelsReply } from '../bridge/sourceModelsWire';
+import { routeChoiceFor } from '../bridge/routeModelChoices';
+import type { RouteModelChoice } from './routeModelChoice';
+import type { ComposerModelOption } from './useComposerModelOptions';
+
+export const composerModelOptionKey = (choice: Pick<RouteModelChoice, 'account_id' | 'route_instance_id' | 'vendor_model_id' | 'execution_mode'>) =>
+  JSON.stringify([choice.account_id, choice.route_instance_id, choice.vendor_model_id, choice.execution_mode]);
+
+/** Provider inventory notes describe the candidate; they never decide selection. */
+export function composerModelOption(model: DiscoveredModel, route: ProviderTopologyRoute, shortname: string,
+  reply: SourceModelsReply, mode: 'ordinary' | 'native_agent'): ComposerModelOption {
+  const routeModel = routeChoiceFor(model.id, route, reply, mode);
+  return { key: composerModelOptionKey({ account_id: route.account_id, route_instance_id: route.route_instance_id,
+    vendor_model_id: model.id, execution_mode: mode }), accountId: route.account_id, shortname,
+    routeId: route.route_instance_id, routeLabel: route.label, modelId: model.id, label: model.display_name ?? model.id,
+    mode, routeModel, capabilities: model.capabilities, line: model.line, releasedAt: model.released_at, createdAt: model.created_at,
+    modelNote: model.unavailable_reason,
+    unavailableReason: routeModel ? undefined : 'Route payer or observed model provenance is unavailable.' };
+}
+
+export function canSelectComposerModel(option: ComposerModelOption): boolean {
+  return !option.unavailableReason && option.routeModel !== undefined;
+}
+
+/** Mouse, keyboard and the hook commit the same exact coordinate or no choice. */
+export function activateComposerModelOption(option: ComposerModelOption,
+  onSelect?: (choice: RouteModelChoice, key: string) => void): boolean {
+  if (!canSelectComposerModel(option) || !option.routeModel) return false;
+  onSelect?.(option.routeModel, option.key);
+  return true;
+}

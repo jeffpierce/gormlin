@@ -1,0 +1,101 @@
+import { useEffect, useRef, useState } from 'react';
+import type { HostClient, HostReady } from '../bridge/client';
+import type { ProviderTopologyPayload } from '../bridge/providerAdminWire';
+import type { ProviderTopologyObservation } from '../admin/providerTopologyObservation';
+import type { RouteModelChoice } from '../bridge/routeModelChoiceWire';
+import { useAddAccount } from '../admin/useAddAccount';
+import { createUIEventReporter } from '../diagnostic/uiEvent';
+import { onboardingModelSelection, onboardingProviderRoute, desiredDefaultPresent } from './onboardingSelection';
+import { setupCause } from './setupDiagnostics';
+import { useRouteModels } from './useRouteModels';
+import type { ModelDefaultController } from './useModelDefaultPreference';
+
+export type OnboardingStep = 'provider' | 'model' | 'ollama' | 'accessibility' | 'done';
+interface Connected { readonly accountId: string; readonly routeInstanceId: string }
+export function useOnboardingFlow(client: HostClient, topology: ProviderTopologyObservation, ready: HostReady | null | undefined,
+  modelDefault: ModelDefaultController) {
+  const [step, setStep] = useState<OnboardingStep>('provider');
+  const [connected, setConnected] = useState<Connected | null>(null);
+  const [ownTopology, setOwnTopology] = useState<ProviderTopologyPayload | null>(null);
+  const [reuse, setReuse] = useState(false);
+  const [modelId, setModelId] = useState('');
+  const [mode, setMode] = useState<RouteModelChoice['execution_mode']>('ordinary');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const initialized = useRef(false);
+  const alive = useRef(true);
+  const reporter = useRef<ReturnType<typeof createUIEventReporter>>();
+  const view = ownTopology ?? topology.view;
+  const revision = view?.config_revision ?? Number(ready?.config_revision ?? 0);
+  const account = useAddAccount(client, ready?.endpoint?.principal_id, Boolean(ready?.endpoint?.principal_id), revision,
+    view?.accounts.map((row) => row.label) ?? [], topology.refresh, true, view ?? null);
+  const route = view?.routes.find((row) => row.account_id === connected?.accountId && row.route_instance_id === connected?.routeInstanceId);
+  const models = useRouteModels(client, step === 'model' && connected ? { ...connected, revision: view?.config_revision } : null);
+  useEffect(() => {
+    alive.current = true; reporter.current = createUIEventReporter((event) => client.uiEvent(event));
+    return () => { alive.current = false; reporter.current?.dispose(); reporter.current = undefined; };
+  }, [client]);
+  useEffect(() => {
+    reporter.current?.report({ level: 'info', event: 'onboarding.step', surface: 'onboarding', fields: { step, route: account.route.id } });
+  }, [step, account.route.id]);
+  useEffect(() => {
+    if (initialized.current || !modelDefault.loaded || !view) return;
+    initialized.current = true; const saved = modelDefault.current?.route_model ?? null;
+    if (!saved || !desiredDefaultPresent(saved, view)) return;
+    const id = onboardingProviderRoute(saved.route_type_id); if (!id) return;
+    account.setRoute(id); setConnected({ accountId: saved.account_id, routeInstanceId: saved.route_instance_id });
+    setReuse(true); setModelId(saved.vendor_model_id); setMode(saved.execution_mode);
+  }, [account, modelDefault.current, modelDefault.loaded, view]);
+  useEffect(() => {
+    if (models.observed && models.choices.length === 0) { setModelId(''); return; }
+    if (models.choices.length && !models.choices.some((row) => row.id === modelId)) setModelId(models.choices[0].id);
+  }, [models.choices, models.observed, modelId]);
+  const failure = (value: unknown) => {
+    const cause = setupCause(value); setError(`Setup could not confirm this step (${cause}). You can still skip setup.`);
+    reporter.current?.report({ level: 'warn', event: 'onboarding.step_failed', surface: 'onboarding', cause, fields: { step, route: account.route.id } });
+  };
+  const continueProvider = async () => {
+    if (busy) return; initialized.current = true; setError('');
+    if (reuse && connected) { setStep('model'); return; }
+    setBusy(true);
+    try {
+      const result = connected ?? await account.connect(); if (!result || !alive.current) return;
+      setConnected(result);
+      const observed = await topology.refresh(); if (!alive.current) return;
+      const exact = observed.routes.find((row) => row.account_id === result.accountId && row.route_instance_id === result.routeInstanceId);
+      if (!exact || !exact.enabled) throw { code: 'enrolled_route_not_observed' };
+      setOwnTopology((old) => old && old.config_revision > observed.config_revision ? old : observed); setConnected(result); setMode(exact.execution_modes[0] ?? 'ordinary'); setModelId(''); setReuse(true); setStep('model');
+    } catch (cause) { if (alive.current) failure(cause); }
+    finally { if (alive.current) setBusy(false); }
+  };
+  const continueModel = () => {
+    setError('');
+    try {
+      if (!models.inventory || !route || models.inventory.config_revision !== view?.config_revision) throw { code: 'onboarding_route_identity_unobserved' };
+      modelDefault.choose(onboardingModelSelection(models.inventory, route, modelId, mode)); setStep('ollama');
+    } catch (cause) { failure(cause); }
+  };
+  useEffect(() => {
+    if (!connected || step !== 'provider' && models.inventory?.config_revision === view?.config_revision) return;
+    let active = true; let timer: ReturnType<typeof setTimeout> | undefined;
+    const observe = async () => {
+      try {
+        const observed = await topology.refresh(); if (!active) return;
+        const exact = observed.routes.find((row) => row.account_id === connected.accountId && row.route_instance_id === connected.routeInstanceId);
+        if (!exact) throw { code: 'enrolled_route_not_observed' };
+        setOwnTopology((old) => old && old.config_revision > observed.config_revision ? old : observed);
+        if (step === 'provider' && !reuse) { setReuse(true); setMode(exact.execution_modes[0] ?? 'ordinary'); setStep('model'); setError(''); }
+      } catch (cause) { if (active) { failure(cause); timer = setTimeout(() => void observe(), 1000); } }
+    };
+    // A connection that committed but whose topology read failed is observed,
+    // never enrolled again. A catalog revision change refreshes its exact route.
+    if (!reuse || step === 'model' && models.inventory && models.inventory.config_revision !== view?.config_revision) void observe();
+    return () => { active = false; if (timer !== undefined) clearTimeout(timer); };
+  }, [connected?.accountId, connected?.routeInstanceId, models.inventory?.config_revision, reuse, step, topology.refresh, view?.config_revision]);
+  const chosenAccount = connected && reuse ? view?.accounts.find((row) => row.account_id === connected.accountId)?.label : undefined;
+  return { step, busy, error, connected, route, models, modelId, setModelId, mode, setMode, chosenAccount,
+    account: { ...account, setRoute: (id: Parameters<typeof account.setRoute>[0]) => { initialized.current = true; setReuse(false); setConnected(null); setOwnTopology(null); setError(''); account.setRoute(id); } },
+    canContinueProvider: Boolean(connected) || account.canConnect,
+    continueProvider, continueModel, finishOllama: () => setStep('accessibility'), answerAccessibility: () => setStep('done'),
+    back: () => { setError(''); setStep('provider'); } };
+}

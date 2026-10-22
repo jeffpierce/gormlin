@@ -1,0 +1,39 @@
+package bridge
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"strings"
+	"testing"
+)
+
+type replyChannelFailure struct{ err error }
+
+func (f replyChannelFailure) PostToPage(string, any) error              { return f.err }
+func (replyChannelFailure) OnPageMessage(func(string, json.RawMessage)) {}
+
+func TestReplyAfterPageCloseIsObservedWithoutErrorNoise(t *testing.T) {
+	for _, tc := range []struct {
+		name, wantLevel, wantMessage string
+		err                          error
+	}{
+		{"closed", "INFO", "bridge.page_closed", fmt.Errorf("retired: %w", io.ErrClosedPipe)},
+		{"live failure", "ERROR", "bridge: post failed", errors.New("transport failed")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var output bytes.Buffer
+			r := &Router{ch: replyChannelFailure{err: tc.err},
+				log: slog.New(slog.NewTextHandler(&output, nil))}
+			r.post("reply", struct{}{}, "corr")
+			got := output.String()
+			if !strings.Contains(got, "level="+tc.wantLevel) || !strings.Contains(got, tc.wantMessage) ||
+				(tc.wantLevel == "INFO" && (!strings.Contains(got, "decision=page_closed") || !strings.Contains(got, "cause=io.ErrClosedPipe"))) {
+				t.Fatalf("unexpected post receipt: %s", got)
+			}
+		})
+	}
+}

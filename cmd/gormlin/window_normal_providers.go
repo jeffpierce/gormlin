@@ -1,0 +1,45 @@
+package main
+
+import (
+	"path/filepath"
+
+	"github.com/jeffpierce/gormlin/internal/codexinstall"
+	"github.com/jeffpierce/gormlin/internal/jobprocess"
+	"github.com/jeffpierce/gormlin/internal/onboardingkey"
+	"github.com/jeffpierce/gormlin/internal/providerhost"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// wireNormalProviderAdmin connects the provider-facing Admin operations after
+// the normal window's shared dependency projection has been assembled.
+func (w *windowStartup) wireNormalProviderAdmin(d windowDeps, normal *windowNormal) {
+	if w.providers == nil {
+		return
+	}
+	normal.deps.CredentialDiscovery = providerhost.NewCredentialDiscovery(d.configAuthority, w.providers, w.surface.Endpoint.PrincipalID, w.log)
+	normal.codexInstall = codexinstall.New(codexinstall.Options{
+		Launcher:  jobprocess.NewWithOptions(w.log, jobprocess.Options{GuardLogPath: filepath.Join(d.cfg.DataRoot, "logs", "jobguard.log.jsonl")}),
+		Discovery: normal.deps.CredentialDiscovery, PrincipalID: w.surface.Endpoint.PrincipalID, Logger: w.log,
+	})
+	normal.deps.CodexInstall = normal.codexInstall
+	normal.deps.SourceModels = providerhost.NewSourceModels(w.surface.Endpoint.PrincipalID, onboardingkey.ListProviderModels, nil, w.log,
+		providerhost.WithClaudeSignInFile(d.configAuthority),
+		providerhost.WithCodexAppServer(w.providers),
+		providerhost.WithRuntimeAccountModels(w.providers.Runtime),
+		providerhost.WithRouteModelDiscovery(w.providers.ModelDiscovery),
+		providerhost.WithEnrolledAccounts(d.configAuthority))
+	normal.deps.ModelDiscovery = w.providers.ModelDiscovery
+	// Claude installation retains consent; sign-in launches directly on operator action.
+	claudeSetup := w.composeClaudeCodeSetup()
+	normal.deps.ClaudeCodeInstall = claudeCodeInstallHandler(claudeSetup)
+	normal.deps.ClaudeCodeSignIn = claudeCodeSignInHandler(claudeSetup)
+	// Historical accepted binding commands retain exact-command replay. New
+	// binding creation is refused by ModelAdmin before any intent is saved.
+	normal.deps.ModelAdmin = providerhost.NewModelAdmin(d.ledger, d.configAuthority, w.providers, w.log)
+	accountAdmin := providerhost.NewAccountAdmin(d.ledger, d.configAuthority, w.providers, w.log)
+	normal.deps.AccountAdmin = accountAdmin
+	normal.deps.AccountSignIn = accountAdmin.(seam.ProviderAccountSignInLauncher)
+	enrollmentAdmin := providerhost.NewProviderRouteEnrollmentAdmin(d.ledger, d.configAuthority, w.providers, w.log)
+	normal.deps.RouteEnrollmentAdmin = enrollmentAdmin
+	normal.deps.EnrollmentAdmin = enrollmentAdmin.(seam.ProviderEnrollmentAdmin)
+}

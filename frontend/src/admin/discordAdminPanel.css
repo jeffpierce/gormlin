@@ -1,0 +1,29 @@
+.adminRuntime__field.discordAdmin__enabled {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  min-height: var(--target-min);
+}
+
+.discordAdmin__enabled > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: var(--target-min);
+  cursor: pointer;
+}
+
+.adminRuntime__field.discordAdmin__enabled input[type='checkbox'] {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  width: 1.25rem;
+  height: 1.25rem;
+  min-height: 0;
+  max-width: none;
+  padding: 0;
+  border: revert;
+  border-radius: revert;
+  background: revert;
+  appearance: auto;
+  resize: none;
+}

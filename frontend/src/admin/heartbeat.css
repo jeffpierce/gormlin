@@ -1,0 +1,24 @@
+.heartbeat { display: grid; gap: var(--space-md); min-width: 0; padding-block-start: var(--space-lg); border-block-start: 1px solid var(--color-border-default); color: var(--color-text-primary); font-family: var(--font-sans); font-size: var(--font-size-14); }
+.heartbeat h3, .heartbeat h4 { margin: 0; color: var(--color-text-emphasis); font-size: var(--font-size-16); font-weight: var(--font-weight-semibold); }
+.heartbeat header, .heartbeat form, .heartbeat__schedule { display: grid; min-width: 0; gap: var(--space-sm); }
+.heartbeat p { overflow-wrap: anywhere; }
+.heartbeat header p { color: var(--color-text-secondary); }
+.heartbeat__schedule { padding: var(--space-md); background: var(--color-surface-raised); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); }
+.heartbeat__heading, .heartbeat__actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-sm); }
+.heartbeat__identity { font-family: var(--font-mono); font-size: var(--font-size-12); }
+.heartbeat__prompt { white-space: pre-wrap; }
+.heartbeat__help { color: var(--color-text-secondary); font-size: var(--font-size-12-5); line-height: var(--line-height-prose); }
+.heartbeat__error { color: var(--color-error-text); }
+.heartbeat label { display: grid; min-width: 0; gap: var(--space-xs); }
+.heartbeat input:not([type='checkbox']), .heartbeat textarea { box-sizing: border-box; width: 100%; min-width: 0; min-height: var(--target-min); padding: var(--space-sm); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-base); color: var(--color-text-primary); font: inherit; }
+.heartbeat textarea { resize: vertical; }
+.heartbeat button { min-height: var(--target-min); padding: var(--space-sm) var(--space-md); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-action-primary-background); color: var(--color-action-primary-text); font: inherit; cursor: pointer; }
+.heartbeat button:disabled { opacity: .55; cursor: not-allowed; }
+.heartbeat .heartbeat__check { display: flex; align-items: center; min-height: var(--target-min); }
+.heartbeat__check input { width: 1.25rem; height: 1.25rem; }
+.heartbeat :is(button, input, textarea):focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); }
+.standingAgents__detail { display: grid; gap: var(--space-lg); min-width: 0; }
+@media (forced-colors: active) { .heartbeat :is(button, input, textarea), .heartbeat__schedule { border-color: ButtonText; } }
+.heartbeat__gate { display: grid; grid-template-columns: auto 1fr; align-items: start; gap: var(--space-sm) var(--space-md); padding: var(--space-md); border: 1px solid var(--color-border-default); border-inline-start: 3px solid var(--color-warning); border-radius: var(--radius-control); background: var(--color-surface-raised); }
+.heartbeat__gate p { margin: 0; }
+.heartbeat__gate button { grid-column: 2; justify-self: start; }

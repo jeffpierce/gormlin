@@ -1,0 +1,92 @@
+package tools
+
+import (
+	"context"
+	"github.com/jeffpierce/gormlin/internal/seam"
+	"time"
+)
+
+// ExecutionContext carries host-stamped operation provenance to tool adapters.
+// Tool arguments cannot replace these coordinates.
+type ExecutionContext struct {
+	OperationID seam.OpaqueID
+	// Exact host-admitted provider request that produced this tool call.
+	UsageAttemptID  seam.OpaqueID
+	ConfigRevision  seam.ConfigRevision
+	PermissionTier  seam.ResolvedPermissionTier
+	ToolCallID      string
+	AcceptedOrigin  *seam.AcceptedOrigin
+	StandingAgentID seam.OpaqueID
+	// PersonalPalaceDatabase is the exact database captured from this operation's
+	// elected standing-agent definition; tool arguments cannot replace it.
+	PersonalPalaceDatabase string
+	// ExplicitPersonalPalaceDatabase is set only when the elected definition
+	// named Database. It distinguishes that role mapping from a generated first-use
+	// personal database, which is valid for writes but not six-role routing.
+	ExplicitPersonalPalaceDatabase string
+	// WorkspaceRoot is the host-captured root for this accepted operation. It is
+	// never supplied by model tool arguments.
+	WorkspaceRoot        string
+	GoalExecution        *seam.GoalExecutionSnapshot
+	HumanSourceMessageID seam.OpaqueID
+	GoalAuthority        seam.GoalAuthority
+	ConversationTarget   seam.ConversationCoordinate
+	// Skills is the detached catalog captured for this accepted operation.
+	// It never changes between ordinary redispatches or native host-tool calls.
+	Skills        *seam.SkillCatalog
+	AcceptedAt    time.Time
+	OperationDone <-chan struct{}
+	EnterTool     func(context.Context, string, bool) (func(context.Context) error, error)
+	// LatestHumanInput reads the latest actually-delivered human input identity
+	// for this operation. It is host-owned and cannot be supplied by tool args.
+	LatestHumanInput func() seam.OpaqueID
+	// Model and Route name the provider attempt that produced this tool call:
+	// the admitted attempt's vendor model and route coordinate, copied from the
+	// usage attribution the host built at admission. Empty when the dispatch
+	// had no usage admission; never guessed.
+	Model, Route string
+	// Writer is the host-built Palace writer stamp for this execution:
+	// Kind = origin kind (local-gui or work), Principal = StandingAgentID (not
+	// Origin.ID), OperationID. WithCallWriter completes it per call with the
+	// exact admitted attempt. Tool arguments cannot replace it.
+	Writer seam.WriterStamp
+}
+type executionContextKey struct{}
+
+func WithExecutionContext(ctx context.Context, value ExecutionContext) context.Context {
+	return context.WithValue(ctx, executionContextKey{}, value)
+}
+func ExecutionContextFrom(ctx context.Context) ExecutionContext {
+	value, _ := ctx.Value(executionContextKey{}).(ExecutionContext)
+	return value
+}
+
+// WithAttemptProvenance records the admitted attempt's model and route on the
+// execution context a native adapter's host tools will read.
+func WithAttemptProvenance(ctx context.Context, model, route string) context.Context {
+	execution := ExecutionContextFrom(ctx)
+	execution.Model, execution.Route = model, route
+	return WithExecutionContext(ctx, execution)
+}
+
+// WithCallWriter binds one tool call to the exact provider attempt that
+// produced it and puts the completed writer stamp on ctx for the Palace Store.
+// It is the one place that completes a stamp: usage attempt, tool call id, and
+// the attempt's model and route (execution.Model/Route when model and route
+// are empty here).
+func WithCallWriter(ctx context.Context, execution ExecutionContext, attempt seam.OpaqueID, toolCallID, model, route string) context.Context {
+	execution.UsageAttemptID, execution.ToolCallID = attempt, toolCallID
+	if model != "" || route != "" {
+		execution.Model, execution.Route = model, route
+	}
+	execution.Writer.UsageAttemptID = string(attempt)
+	execution.Writer.Model, execution.Writer.Route = execution.Model, execution.Route
+	ctx = WithExecutionContext(ctx, execution)
+	if execution.Writer.Kind == "" {
+		// No host stamp was built for this execution (a caller outside the
+		// dispatch path). Do not manufacture or overwrite one; the Store will
+		// record host-api and warn.
+		return ctx
+	}
+	return seam.WithWriter(ctx, execution.Writer)
+}

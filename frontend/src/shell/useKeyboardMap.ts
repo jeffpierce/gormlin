@@ -1,0 +1,101 @@
+import { useEffect, useRef } from 'react';
+import type { FocusZone } from './useFocusZones';
+
+export interface KeyboardMapCallbacks {
+  enabled?: boolean;
+  announce?: (message: string) => void;
+  agentDriving?: boolean;
+  onStopAgent?: () => void;
+  closeModal?: () => void;
+  closeMenu?: () => void;
+  closeSuggestions?: () => void;
+  collapseChat?: () => void;
+  focusChat?: () => void;
+  focusStage?: () => void;
+  openBrowser?: () => void;
+  openJobs?: () => void;
+  openTeams?: () => void;
+  openUsage?: () => void;
+  openPicker?: () => void;
+  openSearch?: () => void;
+}
+
+function call(callback: (() => void) | undefined): boolean {
+  if (callback === undefined) return false;
+  callback();
+  return true;
+}
+
+/** Install the shell's injected, non-DOM keyboard command map. */
+export function useKeyboardMap(callbacks: KeyboardMapCallbacks = {}): void {
+  const callbacksRef = useRef(callbacks);
+  callbacksRef.current = callbacks;
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.defaultPrevented) return;
+      if (event.target instanceof Element && event.target.closest('[aria-modal="true"]')) return;
+      const current = callbacksRef.current;
+      if (current.enabled === false) return;
+      const ctrl = event.ctrlKey || event.metaKey;
+      if (ctrl && !event.altKey && !event.shiftKey) {
+        const actions: Record<string, (() => void) | undefined> = {
+          '1': current.focusChat,
+          '2': current.focusStage,
+          '5': current.openTeams,
+          '6': current.openBrowser,
+          '7': current.openJobs,
+          '8': current.openUsage,
+          '\\': current.collapseChat,
+        };
+        const action = actions[event.key];
+        if (call(action)) {
+          event.preventDefault();
+          return;
+        }
+        if (event.key.toLowerCase() === 'k') {
+          event.preventDefault();
+          current.openSearch?.();
+          return;
+        }
+      }
+
+      if (event.key !== 'Escape') return;
+
+      /*
+       * Escape precedence is intentional:
+       * 1. An open modal, menu, or suggestions panel consumes Escape first;
+       *    this is the existing close-callback chain below (the former
+       *    useKeyboardMap.ts:57-64 behaviour), matching README.md:373 and
+       *    designs/Gormlin A11y Pass.dc.html:425,442.
+       * 2. Otherwise, an actively driving agent wins and is stopped.
+       * 3. Otherwise, preserve the existing no-op/default Escape behaviour.
+       *
+       * The early return after `closed` prevents one keypress from both
+       * closing an overlay and stopping the agent.
+       * Existing bindings remain: Ctrl/Cmd+1 chat, +2 stage, +5 Teams,
+       * +6 Browser, +7 Jobs, +8 Usage, +\\ collapse chat, and +K global
+       * search announcement; Escape still closes the three surfaces.
+       */
+      const closed = [
+        current.closeModal,
+        current.closeMenu,
+        current.closeSuggestions,
+      ].some(call);
+      if (closed) {
+        event.preventDefault();
+        return;
+      }
+      if (current.agentDriving) {
+        call(current.onStopAgent);
+        event.preventDefault();
+      }
+    };
+
+    // Run after component/document handlers so closing a menu with Escape
+    // cannot also stop a browser agent or trigger a background shortcut.
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+}
+
+export type KeyboardZone = FocusZone;

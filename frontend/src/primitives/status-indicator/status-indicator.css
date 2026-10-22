@@ -1,0 +1,22 @@
+.statusIndicator {
+  display: inline-flex;
+  align-items: center;
+}
+
+/*
+ * Compact hides the visible word only — StatusIcon's own outer element still
+ * carries role="status" and aria-label={state.word}, so the accessible name
+ * survives. This is the standard visually-hidden technique: content stays in
+ * the accessibility tree, not display:none which would remove it too.
+ */
+.statusIndicator--compact .gormlinStatusIcon__word {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

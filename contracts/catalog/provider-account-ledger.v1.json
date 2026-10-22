@@ -1,0 +1,176 @@
+{
+  "schema_version": "provider-account-ledger.v1",
+  "ledger_id": "LEDGER-PROVIDER-ACCOUNTS-001",
+  "status": "partial:first-capability",
+  "completeness": "selected-first-and-fast-follow-only",
+  "authority": {
+    "primary": "docs/decisions/ADR-0001-provider-accounts-routes-and-billing-lanes.md",
+    "operator_selection": "Anthropic Max subscription is first; OpenAI Codex subscription is fast-follow.",
+    "implementation_authority": false
+  },
+  "accounts": [
+    {
+      "account_id": "ACCT-Q06-ANTHROPIC-001",
+      "account_id_kind": "opaque-clean-room-ledger-id",
+      "selection_order": "first",
+      "operator_label": "Anthropic Max subscription account",
+      "vendor_id": "VENDOR-ANTHROPIC",
+      "selected_route_type_id": "RT-ANTHROPIC-SUBSCRIPTION-MESSAGES",
+      "selected_model_binding_id": "PMB-Q06-FIRST-ANTHROPIC-001",
+      "credential_reference_id": "CREDREF-Q06-ANTHROPIC-SUBSCRIPTION-001",
+      "billing_lane_id": "BILL-Q06-ANTHROPIC-SUBSCRIPTION-001",
+      "configured_route_evidence": {
+        "source": "Redacted live operator config structural metadata observed 2026-09-04",
+        "provider_slot": "providers[4]",
+        "configured_provider_name": "anthropic",
+        "configured_api_type": "anthropic-claude-cli",
+        "configured_base_url": "https://api.anthropic.com",
+        "credential_fields_present": [
+          "apiKey",
+          "refreshToken",
+          "expires"
+        ],
+        "credential_values": "redacted and omitted",
+        "status": "configured legacy CLI route is not the selected HTTP route"
+      },
+      "effective_transport_auth_evidence": {
+        "transport": "direct HTTP POST /v1/messages",
+        "auth_lane": "Claude Code OAuth access/refresh credential reference, labels oat/ort",
+        "source": [
+          "gormlin-app/internal/provider/anthropic/client.go lines 20-34, 270-340",
+          "gormlin-app/internal/provider/anthropic/auth.go lines 81-129, 163-234"
+        ],
+        "status": "technical feasibility observed in source; current selected-route activation not observed"
+      },
+      "billing_intent": {
+        "intended_lane": "subscription",
+        "payer_selection": "operator-selected account",
+        "source": "ADR-0001 lines 16-27 and operator selection"
+      },
+      "observed_billing": {
+        "classification": "unknown",
+        "evidence": "No paid completion or live provider turn was run by this evidence task.",
+        "required_evidence": "A redacted receipt from the selected HTTP route that distinguishes subscription allowance from API/overage."
+      },
+      "account_isolation": {
+        "status": "unknown",
+        "source_fact": "Reference resolver reads a user-scoped Claude credentials file.",
+        "required_evidence": "Account-scoped clean-room resolver, isolation test, and persistent refresh-generation receipt."
+      },
+      "mode": {
+        "required": "ordinary",
+        "native_agent": "not selected",
+        "source": "ADR-0001 route use and first-message scope"
+      },
+      "status": "selected-contract-with-activation-holds",
+      "holds": [
+        "HOLD-ANTHROPIC-DISTRIBUTION-001",
+        "HOLD-ANTHROPIC-ACTIVATION-001",
+        "HOLD-MODEL-SELECTION-001"
+      ],
+      "owner": "Q02/M09"
+    },
+    {
+      "account_id": "ACCT-Q06-OPENAI-001",
+      "account_id_kind": "opaque-clean-room-ledger-id",
+      "selection_order": "fast-follow",
+      "operator_label": "OpenAI Codex subscription account",
+      "vendor_id": "VENDOR-OPENAI",
+      "selected_route_type_id": "RT-OPENAI-SUBSCRIPTION-APPSERVER",
+      "selected_model_binding_id": "PMB-Q06-FASTFOLLOW-OPENAI-001",
+      "credential_reference_id": "CREDREF-Q06-OPENAI-CODEX-001",
+      "billing_lane_id": "BILL-Q06-OPENAI-SUBSCRIPTION-001",
+      "configured_route_evidence": {
+        "source": "Redacted live operator config structural metadata observed 2026-09-04",
+        "provider_name": "openai",
+        "configured_api_type": "openai-codex",
+        "configured_base_url": "https://api.openai.com/v1",
+        "credential_fields_present": [
+          "apiKey"
+        ],
+        "credential_values": "redacted and omitted",
+        "status": "configured apiType matches the Codex provider family; the API key field is not evidence for the selected subscription route"
+      },
+      "effective_transport_auth_evidence": {
+        "transport": "codex app-server child process over stdio JSONL",
+        "auth_lane": "Codex account profile with auth_mode chatgpt",
+        "source": [
+          "gormlin-app/internal/provider/codex/provider.go lines 85-186, 210-329",
+          "gormlin-app/internal/provider/codex/auth.go lines 29-114",
+          "gormlin-app/internal/provider/codex/appserver/conn.go lines 116-198"
+        ],
+        "status": "source-qualified route predicate; live binary and subscription-auth result not observed"
+      },
+      "billing_intent": {
+        "intended_lane": "subscription",
+        "payer_selection": "operator-selected account",
+        "source": "ADR-0001 lines 16-27 and operator selection"
+      },
+      "observed_billing": {
+        "classification": "unknown",
+        "evidence": "No paid completion or live provider turn was run by this evidence task.",
+        "required_evidence": "A redacted app-server receipt showing account lane and provider usage classification."
+      },
+      "account_isolation": {
+        "status": "unknown",
+        "source_fact": "Reference provider resolves CODEX_HOME/auth.json and passes CODEX_HOME to its child.",
+        "required_evidence": "Per-account CODEX_HOME ownership, process environment isolation, and refresh/account-change receipt."
+      },
+      "mode": {
+        "required": "native_agent",
+        "ordinary": "not selected for this app-server binding",
+        "source": "ADR-0001 subscriber-backed Codex agent route plus source app-server thread/turn/tool lifecycle"
+      },
+      "status": "selected-contract-with-auth-and-model-holds",
+      "holds": [
+        "HOLD-OPENAI-BINARY-001",
+        "HOLD-OPENAI-AUTH-001",
+        "HOLD-MODEL-SELECTION-001"
+      ],
+      "owner": "Q02/M09"
+    }
+  ],
+  "unmapped_configured_provider_sources": [
+    {
+      "source_id": "CONFIG-PROVIDER-GEMINI-001",
+      "configured_api_type": "gemini",
+      "status": "pending-full-census",
+      "owner": "Q01"
+    },
+    {
+      "source_id": "CONFIG-PROVIDER-OLLAMA-001",
+      "configured_api_type": "ollama",
+      "status": "pending-full-census",
+      "owner": "Q01"
+    }
+  ],
+  "holds": [
+    {
+      "hold_id": "HOLD-MODEL-SELECTION-001",
+      "owner": "Jeff/operator, surfaced by F01",
+      "condition": "Neither selected operator binding names an exact vendor model identifier.",
+      "evidence_needed": "An explicit model selection for each binding; no first-configured or most-recent model default is permitted."
+    },
+    {
+      "hold_id": "HOLD-ANTHROPIC-ACTIVATION-001",
+      "owner": "Q02/M09",
+      "condition": "Live config structural metadata points at anthropic-claude-cli, not the selected anthropic.subscription.messages route.",
+      "evidence_needed": "Clean-room route registration/dispatch receipt for the direct HTTP route, without substituting CLI or API."
+    },
+    {
+      "hold_id": "HOLD-OPENAI-AUTH-001",
+      "owner": "Q02/M09",
+      "condition": "Current Codex executable and live chatgpt auth result were not available to this evidence task.",
+      "evidence_needed": "Codex CLI/app-server help and a redacted auth preflight proving chatgpt subscription mode."
+    }
+  ],
+  "redaction": {
+    "rule": "Credential values are never copied. Field names and structural presence are the maximum recorded live-config detail."
+  },
+  "provenance": [
+    "docs/decisions/ADR-0001-provider-accounts-routes-and-billing-lanes.md",
+    "provenance/authority-packet-manifest.v1.json",
+    "redacted live operator config structural metadata observed 2026-09-04",
+    "gormlin-app source HEAD db473fe6225d9a91db429be4e9971df576db17d7"
+  ]
+}

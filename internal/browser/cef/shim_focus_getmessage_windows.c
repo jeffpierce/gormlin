@@ -1,0 +1,85 @@
+//go:build windows
+
+#include "shim_internal.h"
+#include "shim_focus_trace_private.h"
+#include "shim_views_private.h"
+#include "shim_caption_windows.h"
+
+/* Thread-local native shell-focus handoff. The hook inspects removed mouse
+ * button-down message identity/target only; it never edits MSG or forwards
+ * input. Content targets keep their existing BrowserHost ownership. */
+static HHOOK focus_getmessage_hook;
+static DWORD focus_getmessage_thread;
+
+static int content_target(int handle, HWND target) {
+  shim_slot_t* slot = shim_slot_get(handle);
+  HWND content;
+  if (!slot || slot->retiring || slot->context_kind != 1 || !slot->browser)
+    return 0;
+  content = (HWND)(ULONG_PTR)shim_get_hwnd(handle);
+  return content != NULL && target != NULL &&
+      (target == content || IsChild(content, target));
+}
+
+static int focus_button_message(UINT message) {
+  return message == WM_LBUTTONDOWN || message == WM_RBUTTONDOWN ||
+      message == WM_MBUTTONDOWN || message == WM_XBUTTONDOWN;
+}
+
+static LRESULT CALLBACK focus_getmessage_proc(int code, WPARAM wparam,
+                                               LPARAM lparam) {
+  if (code == HC_ACTION && wparam == PM_REMOVE && lparam != 0) {
+    const MSG* message = (const MSG*)(ULONG_PTR)lparam;
+    if (focus_button_message(message->message) && message->hwnd != NULL) {
+      HWND shell = (HWND)(ULONG_PTR)shim_views_window_handle();
+      int shell_target = shell != NULL &&
+          (message->hwnd == shell || IsChild(shell, message->hwnd));
+      int handle;
+      if (shell_target || shim_focus_trace_native_input_active()) {
+        for (handle = shim_table_next(0); handle;
+             handle = shim_table_next(handle)) {
+          if (content_target(handle, message->hwnd)) {
+            shim_focus_trace_mouse_entry(handle, 10);
+            return CallNextHookEx(focus_getmessage_hook, code, wparam, lparam);
+          }
+        }
+      }
+      if (shell_target && g_shell_handle > 0) {
+        if (message->message == WM_LBUTTONDOWN)
+          shim_caption_client_down(message->hwnd, message->lParam);
+        shim_focus_trace_mouse_entry(g_shell_handle, 9);
+        shim_slot_t* shell_slot = shim_slot_get(g_shell_handle);
+        if (shell_slot && !shell_slot->retiring &&
+            shell_slot->context_kind == 2 && shell_slot->view &&
+            shell_slot->browser && g_window != NULL &&
+            !g_window->is_closed(g_window) &&
+            GetForegroundWindow() == shell &&
+            GetWindowThreadProcessId(shell, NULL) == GetCurrentThreadId())
+          shim_focus(g_shell_handle);
+      }
+    }
+  }
+  return CallNextHookEx(focus_getmessage_hook, code, wparam, lparam);
+}
+
+void shim_focus_getmessage_install(void) {
+  if (focus_getmessage_hook != NULL) return;
+  focus_getmessage_thread = GetCurrentThreadId();
+  focus_getmessage_hook = SetWindowsHookExW(WH_GETMESSAGE,
+      focus_getmessage_proc, NULL, focus_getmessage_thread);
+  if (focus_getmessage_hook == NULL) focus_getmessage_thread = 0;
+}
+
+void shim_focus_getmessage_uninstall(void) {
+  HHOOK hook = focus_getmessage_hook;
+  if (hook == NULL) return;
+  if (focus_getmessage_thread != GetCurrentThreadId()) return;
+  UnhookWindowsHookEx(hook);
+  focus_getmessage_hook = NULL;
+  focus_getmessage_thread = 0;
+}
+
+int shim_focus_getmessage_status(unsigned long long* thread_id) {
+  if (thread_id != NULL) *thread_id = focus_getmessage_thread;
+  return focus_getmessage_hook != NULL;
+}

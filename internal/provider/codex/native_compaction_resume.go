@@ -1,0 +1,140 @@
+package codex
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"github.com/jeffpierce/gormlin/internal/provider"
+	"github.com/jeffpierce/gormlin/internal/provider/codex/appserver"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// A cold app-server can read a stored rollout without loading it. Resume the
+// exact already-qualified source before compact, then re-read its tip so no
+// earlier authorization is reused after a concurrent remote change.
+func qualifyColdCompactionSession(ctx context.Context, req seam.DispatchRequest, source seam.ProviderSession,
+	process managedEndpoint) (seam.ContinuationDecision, bool, error) {
+	adapter := &Adapter{transport: managedCompactionReader{process: process}}
+	decision := req.Continuation.Decision
+	params, instructions, standingState, err := compactionResumeParams(req, decision)
+	if err != nil {
+		return decision, false, err
+	}
+	params["threadId"] = source.ProviderSessionID
+	var raw json.RawMessage
+	err = process.Do(ctx, appserver.MethodThreadResume, params, &raw)
+	if err != nil {
+		return reauthorizeCompactionFallback(ctx, req, decision, "thread_resume_failed")
+	}
+	var resumed struct {
+		Thread struct {
+			ID string `json:"id"`
+		} `json:"thread"`
+	}
+	if json.Unmarshal(raw, &resumed) != nil || resumed.Thread.ID != source.ProviderSessionID {
+		return reauthorizeCompactionFallback(ctx, req, decision, "resume_thread_identity_changed")
+	}
+	decision, ready, err := requalifyCompactionTip(ctx, req, adapter, decision, source)
+	if err != nil || !ready {
+		return decision, ready, err
+	}
+	decision = withCompactionStandingState(decision, standingState)
+	err = process.Do(ctx, appserver.MethodThreadSettingsUpdate, map[string]any{
+		"threadId": source.ProviderSessionID,
+		"collaborationMode": map[string]any{"mode": "default", "settings": map[string]any{
+			"model": req.Binding.VendorModelID, "developer_instructions": instructions,
+		}},
+	}, nil)
+	if err != nil {
+		return decision, false, fmt.Errorf("codex: compaction source settings update failed: %w", err)
+	}
+	decision, ready, err = requalifyCompactionTip(ctx, req, adapter, decision, source)
+	if err != nil || !ready {
+		return decision, ready, err
+	}
+	return withCompactionStandingState(decision, standingState), true, nil
+}
+
+func compactionResumeParams(req seam.DispatchRequest, decision seam.ContinuationDecision) (map[string]any, string, seam.NativeStandingInstructionState, error) {
+	definition := ""
+	if req.AgentDefinition != nil {
+		definition = req.AgentDefinition.EffectiveInstructions()
+	}
+	instructions, state, err := composeNativeStandingInstructions(definition, decision.Mode,
+		req.Continuation.StandingInstructions, req.Continuation.LegacyDefinitions)
+	if err != nil {
+		return nil, "", state, err
+	}
+	if host := provider.HostContextInstructions(req); host != "" {
+		instructions += "\n\n" + host
+	}
+	// ThreadResumeParams intentionally has no dynamicTools field on the
+	// installed app-server. Resuming preserves stored declarations; req.HostTools
+	// remains available for per-dispatch authorization and execution.
+	params := map[string]any{"model": req.Binding.VendorModelID,
+		"developerInstructions": instructions, "approvalPolicy": appserver.ApprovalNever, "sandbox": appserver.SandboxDangerFull}
+	if req.WorkspaceRoot != "" {
+		params["cwd"] = req.WorkspaceRoot
+	}
+	return params, instructions, state, nil
+}
+
+func withCompactionStandingState(decision seam.ContinuationDecision, state seam.NativeStandingInstructionState) seam.ContinuationDecision {
+	if decision.Session == nil {
+		return decision
+	}
+	session := cloneObservedSession(*decision.Session, decision.Session.ProviderTurnID)
+	state = cloneNativeStandingState(state)
+	session.StandingInstructions = &state
+	decision.Session = &session
+	return decision
+}
+
+func requalifyCompactionTip(ctx context.Context, req seam.DispatchRequest, adapter *Adapter,
+	prior seam.ContinuationDecision, source seam.ProviderSession) (seam.ContinuationDecision, bool, error) {
+	raw, err := adapter.transport.Do(ctx, appserver.MethodThreadRead,
+		map[string]any{"threadId": source.ProviderSessionID, "includeTurns": true})
+	remote := adapter.inspectTip(ctx, raw)
+	if err != nil {
+		remote.Failure = "thread_read_failed"
+	}
+	effective, failure := req.Continuation.Authorize(ctx, remote)
+	if failure != nil {
+		return prior, false, failure
+	}
+	return validateCompactionRequalification(effective, prior, source)
+}
+
+func reauthorizeCompactionFallback(ctx context.Context, req seam.DispatchRequest,
+	prior seam.ContinuationDecision, reason string) (seam.ContinuationDecision, bool, error) {
+	effective, failure := req.Continuation.Authorize(ctx, seam.RemoteContinuation{Failure: reason})
+	if failure != nil {
+		return prior, false, failure
+	}
+	return validateCompactionRequalification(effective, prior, seam.ProviderSession{})
+}
+
+func validateCompactionRequalification(effective, prior seam.ContinuationDecision,
+	source seam.ProviderSession) (seam.ContinuationDecision, bool, error) {
+	if effective.NativeHome != prior.NativeHome || effective.SourceHead != prior.SourceHead ||
+		effective.SourceGeneration != prior.SourceGeneration || effective.SourceReceipt != prior.SourceReceipt {
+		return prior, false, managedFailure("context_compaction_requalification_source_changed")
+	}
+	switch effective.Mode {
+	case seam.ContinuationImport, seam.ContinuationEmpty:
+		if effective.Session != nil || effective.NativeContextCheckpointID != "" {
+			return prior, false, managedFailure("context_import_retained_stale_session")
+		}
+		return effective, false, nil
+	case seam.ContinuationResume:
+		if effective.Session == nil || source.ProviderSessionID == "" || source.ProviderTurnID == "" ||
+			effective.Session.ProviderSessionID != source.ProviderSessionID || effective.Session.ProviderTurnID != source.ProviderTurnID ||
+			effective.NativeContextCheckpointID != prior.NativeContextCheckpointID {
+			return prior, false, continuationObservationFailure("compaction_source_tip_changed")
+		}
+		return effective, true, nil
+	default:
+		return prior, false, managedFailure("context_compaction_decision_unqualified")
+	}
+}

@@ -1,0 +1,231 @@
+import type { ComposerBinding } from './composerTypes';
+import type { ComposerModelOption } from './useComposerModelOptions';
+import { sameRouteModelSelection, type RouteModelChoice } from './routeModelChoice';
+import './ComposerBindingDetails.css';
+import './ComposerModelChoice.css';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { currentModelLineKeys, orderModelLines, splitModelChoices } from './modelLineGroups';
+import { effortLevelLabel, type EffortChoice } from '../bridge/modelCapabilities';
+import { ComposerModelChoiceRow } from './ComposerModelChoiceRow';
+import { ComposerModelMenuFocus } from './composerModelMenuFocus';
+import { NO_EFFORT_VALUE } from './composerChipState';
+
+/** Composer.tsx's chip row: Model, Effort and Access. Split out to keep Composer.tsx under the file-size line. */
+
+export interface ComposerChip { readonly label: string; readonly elevated?: boolean; }
+
+function hasChipValue(label: string): boolean {
+  const trimmed = label.trim();
+  return trimmed !== '' && trimmed !== '—';
+}
+
+const effortLabel = (option: EffortChoice): string => option.label ?? effortLevelLabel(option.value);
+/** Short chip words for a saved model the current route listing does not confirm. */
+function inventoryMark(status: ComposerModelOption['inventoryStatus'] | 'unchecked'): string | undefined {
+  switch (status) {
+    case 'reading': return 'checking model list';
+    case 'absent': return 'not in current model list';
+    case 'unavailable': return 'model list unavailable';
+    case 'unchecked': return 'model list not read';
+    default: return undefined;
+  }
+}
+
+/** Read-only status chip (currently only the Model fallback when no bindings are published). */
+export function ComposerChipView({
+  name,
+  label,
+  elevated = false,
+  showActivity = false,
+}: ComposerChip & { readonly name: string; readonly showActivity?: boolean }) {
+  const hasValue = hasChipValue(label);
+  const displayLabel = hasValue ? label.trim() : '—';
+  const className = [
+    'gormlinComposer__chip',
+    `gormlinComposer__chip--${name.toLowerCase()}`,
+    elevated ? 'gormlinComposer__chip--elevated' : undefined,
+    hasValue ? undefined : 'gormlinComposer__chip--empty',
+  ].filter(Boolean).join(' ');
+
+  return (
+    <span className={className} role="status" aria-label={hasValue ? `${name}: ${displayLabel}` : `${name} unavailable`}>
+      {showActivity && hasValue ? <span className="gormlinComposer__chipDot" aria-hidden="true" /> : null}
+      <span className="gormlinComposer__chipLabel" aria-hidden="true">{displayLabel}</span>
+    </span>
+  );
+}
+
+/** Keyboard-activatable chat override menu; empty inherits the elected agent then Admin preference. */
+export function EffortChipSelect({ level, effective, source, options, disabled, errorId, onChange }: {
+  readonly level: string;
+  readonly effective: string | null;
+  readonly source: 'chat' | 'agent' | 'admin' | 'model' | 'fallback';
+  readonly options: readonly EffortChoice[];
+  readonly disabled: boolean;
+  readonly errorId?: string;
+  readonly onChange?: (level: string) => void;
+}) {
+  const hasLevel = options.some((option) => option.value === level);
+  const sourceLabel = source === 'chat' ? 'chat override' : source === 'agent' ? 'agent default' : source === 'model' ? 'model default' : source === 'fallback' ? 'model fallback' : 'Admin default';
+  const effectiveOption = options.find((option) => option.value === effective);
+  const disabledReason = options.length === 1 ? options[0].disabledReason : undefined;
+  const effectiveLabel = effectiveOption ? effortLabel(effectiveOption) : effective === null || effective === '' ? 'unknown' : effortLevelLabel(effective);
+  const kindLabel = options[0]?.value === NO_EFFORT_VALUE ? 'Effort' : 'Thinking';
+  const note = (effectiveOption ?? options[0])?.note;
+  const noteText = note ? ` ${note}` : '';
+  return (
+    <label
+      className={`gormlinComposer__chip gormlinComposer__chip--effort gormlinComposer__effortChip${hasLevel ? '' : ' gormlinComposer__chip--empty'}`}
+      title={disabledReason ?? `${effectiveLabel}, from ${sourceLabel}.${noteText}`}
+      aria-disabled={disabledReason ? true : undefined}
+      aria-label={disabledReason ? `${kindLabel}: ${effectiveLabel}. ${disabledReason}` : `Effective effort: ${effectiveLabel}, from ${sourceLabel}. ${hasLevel ? `Selection: ${effortLabel(options.find((option) => option.value === level)!)}` : 'Selection unavailable'}.${noteText}`}
+    >
+      <select
+        className="gormlinComposer__effortChipSelect gormlin-focus-ring"
+        aria-label={disabledReason ? `${kindLabel}: ${effectiveLabel}. ${disabledReason}` : `Chat effort override. Effective effort is ${effectiveLabel}, from ${sourceLabel}.${noteText}`}
+        aria-describedby={errorId}
+        data-effort-value={hasLevel ? level : ''}
+        value={hasLevel ? level : ''}
+        disabled={disabled || options.length === 0 || disabledReason !== undefined}
+        onChange={(event) => onChange?.(event.target.value)}
+      >
+        {hasLevel ? null : <option value="">Unavailable</option>}
+        {options.map((option) => <option key={option.value} value={option.value}>{effortLabel(option)}</option>)}
+      </select>
+    </label>
+  );
+}
+
+/**
+ * Access reflects the selected route's execution mode. Changing it means
+ * choosing that route/model in another permitted mode from the Model chip.
+ */
+export function AccessChip({ observed, elevated }: { readonly observed: boolean; readonly elevated: boolean }) {
+  return (
+    <span className={`gormlinComposer__chip gormlinComposer__chip--access${observed ? ' gormlinComposer__chip--elevated' : ''}`} aria-label={observed ? `Full access, ${elevated ? 'native agent' : 'ordinary'} execution` : 'Access unavailable'}>
+      {observed ? 'Full access' : 'Access unavailable'}
+    </span>
+  );
+}
+
+export function BindingChipSelect({ bindings, options = [], selectedBindingId, selectedRouteModel, preferredSelection = false, preferenceReason = '', disabled, loading = false, onFocus, onChange, onOpenAdmin }: {
+  readonly bindings: readonly ComposerBinding[];
+  readonly options?: readonly ComposerModelOption[];
+  readonly selectedBindingId: string;
+  readonly selectedRouteModel?: RouteModelChoice | null;
+  readonly preferredSelection?: boolean;
+  readonly preferenceReason?: string;
+  readonly disabled: boolean;
+  readonly loading?: boolean;
+  readonly onFocus?: () => void;
+  readonly onChange?: (optionKey: string) => void;
+  readonly onOpenAdmin?: () => void;
+}) {
+  const selectedOption = options.find((option) => selectedRouteModel && option.routeModel
+    && sameRouteModelSelection(option.routeModel, selectedRouteModel)) ?? options.find((option) => selectedRouteModel && !option.routeModel
+      && option.accountId === selectedRouteModel.account_id && option.routeId === selectedRouteModel.route_instance_id
+      && option.modelId === selectedRouteModel.vendor_model_id && option.mode === selectedRouteModel.execution_mode);
+  const model = selectedRouteModel?.vendor_model_id || 'Choose model';
+  const modelLabel = selectedOption?.label || model;
+  const account = selectedRouteModel ? selectedOption?.shortname ?? selectedRouteModel.account_id : undefined;
+  // Inventory is advisory (contract v2): Send still sends this exact model.
+  // The chip says when the current route listing does not confirm it.
+  const inventory = selectedRouteModel && !selectedRouteModel.explicit_unverified
+    ? inventoryMark(selectedOption?.inventoryStatus ?? (selectedOption ? undefined : loading ? 'reading' : 'unchecked')) : undefined;
+  const inventoryNote = inventory ? selectedOption?.modelNote ?? (loading ? 'Reading the selected route’s current models.' : 'The current route models have not been read yet.') : undefined;
+  const [open, setOpen] = useState(false);
+  const [showMore, setShowMore] = useState(false);
+  const [focusRequest, setFocusRequest] = useState(0);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const restoringFocus = useRef(false);
+  const optionRefs = useRef(new Map<string, HTMLButtonElement>());
+  const menuFocus = useRef(new ComposerModelMenuFocus());
+  const choices = useMemo(() => orderModelLines(options), [options]);
+  const currentKeys = useMemo(() => currentModelLineKeys(choices), [choices]);
+  const selectedKey = selectedOption?.key;
+  const { primary: primaryChoices, older: olderChoices } = useMemo(() => splitModelChoices(choices, currentKeys, selectedKey), [choices, currentKeys, selectedKey]);
+  const navigableChoices = useMemo(() => showMore ? [...primaryChoices, ...olderChoices] : primaryChoices, [olderChoices, primaryChoices, showMore]);
+  const requestOptionFocus = (key: string | undefined) => { menuFocus.current.request(key ?? ''); setFocusRequest((value) => value + 1); };
+  const begin = (edge: 'first' | 'last' | 'selected' = 'selected') => {
+    const key = edge === 'last' ? navigableChoices[navigableChoices.length - 1]?.key : edge === 'first' ? navigableChoices[0]?.key
+      : selectedOption?.key ?? navigableChoices[0]?.key;
+    requestOptionFocus(key); setOpen(true);
+  };
+  const close = (returnFocus = false) => {
+    menuFocus.current.cancel();
+    setOpen(false);
+    if (returnFocus) { restoringFocus.current = true; triggerRef.current?.focus(); }
+  };
+  useEffect(() => {
+    if (!open) { menuFocus.current.cancel(); return; }
+    menuFocus.current.flush(primaryChoices[0]?.key, (key) => optionRefs.current.get(key));
+  }, [focusRequest, primaryChoices, open]);
+  const move = (key: string, delta: number) => {
+    const index = navigableChoices.findIndex((option) => option.key === key);
+    const next = navigableChoices[(index + delta + navigableChoices.length) % navigableChoices.length];
+    if (next) requestOptionFocus(next.key);
+  };
+  const optionKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, option: ComposerModelOption) => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); move(option.key, event.key === 'ArrowDown' ? 1 : -1); }
+    else if (event.key === 'Home' || event.key === 'End') { event.preventDefault(); begin(event.key === 'Home' ? 'first' : 'last'); }
+    else if (event.key === 'Escape') { event.preventDefault(); close(true); }
+  };
+  const renderChoices = (rows: readonly ComposerModelOption[], label: string) => <div role="group" aria-label={label}>
+    {Array.from(new Set(rows.map((option) => option.accountId))).map((accountId) => <div key={accountId} role="group"
+      aria-label={rows.find((option) => option.accountId === accountId)?.shortname ?? accountId}>
+      <div className="gormlinComposer__modelGroup">{rows.find((option) => option.accountId === accountId)?.shortname ?? accountId}</div>
+      {Array.from(new Set(rows.filter((option) => option.accountId === accountId).map((option) => option.routeId))).map((routeId) => <div key={routeId} role="group"
+        aria-label={rows.find((option) => option.accountId === accountId && option.routeId === routeId)?.routeLabel ?? routeId}>
+        <div className="gormlinComposer__modelRouteGroup">{rows.find((option) => option.accountId === accountId && option.routeId === routeId)?.routeLabel ?? routeId}</div>
+        {rows.filter((option) => option.accountId === accountId && option.routeId === routeId).map((option) => <ComposerModelChoiceRow key={option.key}
+          option={option} selected={option.key === selectedOption?.key}
+          optionRef={(node) => { if (node) optionRefs.current.set(option.key, node); else optionRefs.current.delete(option.key); }}
+          onNavigate={optionKeyDown} onSelect={(_choice, key) => { onChange?.(key); close(true); }} />)}
+      </div>)}
+    </div>)}
+  </div>;
+  return (
+    <div className="gormlinComposer__chip gormlinComposer__chip--model gormlinComposer__bindingChip" onBlur={(event) => {
+      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
+    }}>
+      <span className="gormlinComposer__chipDot" aria-hidden="true" />
+      <button ref={triggerRef} type="button" className="gormlinComposer__bindingChipSelect gormlin-focus-ring"
+        aria-label={`${selectedRouteModel ? 'Selected model for next message' : 'Message model'}: ${account ? `${account} · ` : ''}${modelLabel}${modelLabel !== model ? `, model ID ${model}` : ''}${selectedOption?.routeLabel ? `, route ${selectedOption.routeLabel}` : ''}${selectedRouteModel?.explicit_unverified ? ', unverified model ID' : ''}${inventory ? `, ${inventory}. ${inventoryNote}` : ''}`}
+        title={`${account ? `${account} · ` : ''}${modelLabel}${modelLabel !== model ? ` (${model})` : ''}${inventory ? `\n${inventory}: ${inventoryNote}` : ''}`}
+        aria-expanded={open} disabled={disabled} onFocus={() => {
+          if (restoringFocus.current) restoringFocus.current = false; else onFocus?.();
+        }}
+        onClick={() => open ? close() : begin()} onKeyDown={(event) => {
+          if (event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ') { event.preventDefault(); begin('selected'); }
+          else if (event.key === 'ArrowUp') { event.preventDefault(); begin('last'); }
+        }}>
+        <span className="gormlinComposer__bindingChipText">{account && <><span className="gormlinComposer__modelPrefix">{account} · </span><wbr /></>}<span className="gormlinComposer__modelChoiceName">{modelLabel}</span>{selectedRouteModel?.explicit_unverified ? ' · unverified' : ''}{inventory && <span className="gormlinComposer__inventoryMark" data-inventory-status={selectedOption?.inventoryStatus ?? 'unchecked'}> · {inventory}</span>}{preferredSelection && <small className="gormlinComposer__bindingChipContext">Preferred · {account} / {selectedOption?.routeLabel ?? selectedRouteModel?.route_instance_id} · {selectedRouteModel?.execution_mode}</small>}</span>
+        <span className="gormlinComposer__selectCaret" aria-hidden="true">⌄</span>
+      </button>
+      {open && <div className="gormlinComposer__modelMenu">
+        {preferenceReason && <p className="gormlinComposer__modelEmpty" role="status">{preferenceReason}</p>}
+        {renderChoices(primaryChoices, 'Models')}
+        {olderChoices.length > 0 && <button type="button" className="gormlinComposer__modelAdmin target-size"
+          aria-expanded={showMore} onClick={() => setShowMore((value) => !value)}>
+          {showMore ? 'Fewer models' : `More models (${olderChoices.length})`}
+        </button>}
+        {showMore && olderChoices.length > 0 && renderChoices(olderChoices, 'More models')}
+        {/* Typed model IDs are not offered (AMENDMENTS: Model picker, L09). */}
+        {choices.length === 0 && <div className="gormlinComposer__modelEmpty" role="status">{loading ? 'Looking for models…' : 'No models observed'}</div>}
+        {onOpenAdmin && choices.length === 0 && !loading && <button type="button" className="gormlinComposer__modelAdmin target-size" onClick={onOpenAdmin}>Set up a provider in Admin</button>}
+      </div>}
+    </div>
+  );
+}
+
+export function BindingDetails({ binding }: { readonly binding: ComposerBinding | undefined }) {
+  if (binding === undefined) {
+    return <p className="gormlinComposer__bindingNotice" role="status">The selected binding is no longer published by the host.</p>;
+  }
+  return (
+    <details className="gormlinComposer__bindingDetails" role="group">
+      <summary className="target-size">Binding details</summary>
+      <p>Model <code>{binding.vendor_model_id ?? 'unavailable'}</code> · Mode <code>{binding.execution_mode}</code> · Account {binding.account_label || binding.account_id}{binding.billing_lane_id ? ` · Payer ${binding.billing_lane_label || binding.billing_lane_id}` : ''}{binding.route_label ? ` · Route ${binding.route_label}` : ''}</p>
+    </details>
+  );
+}

@@ -1,0 +1,57 @@
+.gormlinComposer__bindingField {
+  display: inline-flex;
+  min-width: min(100%, 260px);
+  max-width: 100%;
+  align-items: center;
+  gap: var(--space-xs);
+  color: var(--color-text-emphasis);
+  font-size: var(--font-size-12);
+}
+
+.gormlinComposer__bindingLabel {
+  flex: 0 0 auto;
+  font-weight: var(--font-weight-semibold);
+}
+
+.gormlinComposer__bindingSelect {
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--composer-chip-height);
+  padding: 0 var(--space-sm);
+  border: var(--space-hairline) solid var(--color-border-default);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
+  font: inherit;
+}
+
+.gormlinComposer__bindingNotice {
+  margin: var(--space-xs) 0 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-12);
+  line-height: var(--line-height-prose-tight);
+}
+
+.gormlinComposer__bindingNotice { color: var(--color-error-text); }
+
+.gormlinComposer__cancel {
+  flex: 0 0 auto;
+  min-height: var(--space-xl);
+  padding: 0 var(--space-sm);
+  border: var(--space-hairline) solid var(--color-border-default);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-sunken);
+  color: var(--color-text-emphasis);
+  cursor: pointer;
+}
+.gormlinComposer__cancel:hover { background: var(--color-surface-base); }
+
+@media (forced-colors: active) {
+  .gormlinComposer__bindingSelect,
+  .gormlinComposer__cancel {
+    border-color: CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+
+}

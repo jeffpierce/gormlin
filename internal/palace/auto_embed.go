@@ -1,0 +1,195 @@
+package palace
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"sort"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// A save admits one durable revision. Superseding saves replace the job; a
+// stale worker can never mark its replacement indexed.
+type autoEmbedJob struct {
+	UpdatedAt string
+	CommandID string
+	State     string
+	Cause     string
+}
+
+func autoEmbedCommandID(database string, id int64, updated string) string {
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%d\x00%s", database, id, updated)))
+	return "palace-auto-" + hex.EncodeToString(sum[:])
+}
+
+func autoEmbedReceiptState(engine *snapshotData, receipt memoryMutationReceipt) (string, string) {
+	if receipt.Action != "save" {
+		return "not_applicable", ""
+	}
+	job, ok := engine.AutoEmbeds[receipt.Memory.ID]
+	if ok && job.UpdatedAt == receipt.Memory.UpdatedAt.UTC().Format(time.RFC3339Nano) {
+		return job.State, job.Cause
+	}
+	if ok {
+		return "superseded", "newer_memory_revision"
+	}
+	return "not_queued", "historical_receipt_without_auto_embedding"
+}
+
+func hasQueuedAutoEmbeds(engine *snapshotData) bool {
+	for _, job := range engine.AutoEmbeds {
+		if job.State == "queued" {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *IndexService) registerAuto() {
+	if s.store == nil {
+		return
+	}
+	s.store.mu.Lock()
+	s.store.autoIndex = s
+	pending := make([]string, 0)
+	for database := range s.store.catalog {
+		engine, err := s.store.readExistingEngineLocked(database)
+		if err == nil && hasQueuedAutoEmbeds(engine) {
+			pending = append(pending, database)
+		}
+	}
+	s.store.mu.Unlock()
+	for _, database := range pending {
+		s.wakeAuto(database)
+	}
+}
+
+func (s *IndexService) detachAuto() {
+	if s.store == nil {
+		return
+	}
+	s.store.mu.Lock()
+	if s.store.autoIndex == s {
+		s.store.autoIndex = nil
+	}
+	s.store.mu.Unlock()
+}
+
+func (s *IndexService) wakeAuto(database string) {
+	s.mu.Lock()
+	if s.closed || s.autoActive[database] {
+		s.mu.Unlock()
+		return
+	}
+	s.autoActive[database] = true
+	s.wg.Add(1)
+	s.mu.Unlock()
+	go s.runAuto(database)
+}
+
+func (s *IndexService) runAuto(database string) {
+	defer s.wg.Done()
+	restart := true
+	defer func() {
+		s.mu.Lock()
+		delete(s.autoActive, database)
+		s.mu.Unlock()
+		// A save can land between the final empty read and owner release.
+		s.store.mu.Lock()
+		engine, err := s.store.readExistingEngineLocked(database)
+		pending := err == nil && hasQueuedAutoEmbeds(engine)
+		s.store.mu.Unlock()
+		if pending && restart {
+			s.wakeAuto(database)
+		}
+	}()
+	for s.ctx.Err() == nil {
+		id, job, ok, err := s.nextAuto(database)
+		if err != nil || !ok {
+			if err != nil {
+				restart = false
+				s.indexDiagnostic("error", "", database, "auto_queue_read_failed", "snapshot_unavailable")
+			}
+			return
+		}
+		s.mu.Lock()
+		_, explicitActive := s.active[database]
+		s.mu.Unlock()
+		if explicitActive {
+			restart = false // the explicit worker wakes this queue on release
+			return
+		}
+		ctx, cancel := context.WithTimeout(workerContext(s.ctx, WriterKindAutoEmbedWorker, job.CommandID), 10*time.Minute)
+		_, embedErr := s.store.EmbedMemory(ctx, seam.PalaceEmbedRequest{CommandID: job.CommandID, Database: database, MemoryID: id, ExpectedUpdatedAt: job.UpdatedAt})
+		cancel()
+		if s.ctx.Err() != nil {
+			return
+		}
+		state, cause := "indexed", ""
+		if embedErr != nil {
+			state, cause = "failed", "embedding_failed"
+			if indexStale(embedErr) {
+				state, cause = "superseded", "memory_revision_changed"
+			} else {
+				var typed seam.TypedError
+				if errors.As(embedErr, &typed) {
+					cause = string(typed.Code)
+				}
+			}
+		}
+		if err := s.settleAuto(database, id, job, state, cause); err != nil {
+			restart = false
+			s.indexDiagnostic("error", job.CommandID, database, "auto_queue_settle_failed", "snapshot_save_failed")
+			return
+		}
+		s.store.semanticDiagnostic("info", "palace automatic embedding", "action", "auto_embed", "command_id", job.CommandID,
+			"database", database, "memory_id", id, "updated_at", job.UpdatedAt, "outcome", state, "cause", cause)
+	}
+}
+
+func (s *IndexService) nextAuto(database string) (int64, autoEmbedJob, bool, error) {
+	s.store.mu.Lock()
+	defer s.store.mu.Unlock()
+	engine, err := s.store.readExistingEngineLocked(database)
+	if err != nil {
+		return 0, autoEmbedJob{}, false, err
+	}
+	ids := make([]int64, 0, len(engine.AutoEmbeds))
+	for id, job := range engine.AutoEmbeds {
+		if job.State == "queued" {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return 0, autoEmbedJob{}, false, nil
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	id := ids[0]
+	return id, engine.AutoEmbeds[id], true, nil
+}
+
+func (s *IndexService) settleAuto(database string, id int64, observed autoEmbedJob, state, cause string) error {
+	s.store.mu.Lock()
+	defer s.store.mu.Unlock()
+	engine, err := s.store.readExistingEngineLocked(database)
+	if err != nil {
+		return err
+	}
+	current, ok := engine.AutoEmbeds[id]
+	if !ok || current.UpdatedAt != observed.UpdatedAt || current.CommandID != observed.CommandID || current.State != "queued" {
+		return nil
+	}
+	candidate := cloneSnapshot(engine)
+	current.State, current.Cause = state, cause
+	candidate.AutoEmbeds[id] = current
+	s.store.engines[database] = candidate
+	if err := s.store.saveSnapshotLocked(database); err != nil {
+		s.store.engines[database] = engine
+		return err
+	}
+	return nil
+}

@@ -1,0 +1,118 @@
+package openai
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"strconv"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// OpenAI accepts png/jpeg/gif/webp as data URLs. Per-image bound follows the
+// documented 20MB image limit; the whole body stays under the 32MB request bound.
+const maxOpenAIImageBytes = 20_000_000
+
+// wirePart is the adapter-internal ordered user content. Image parts carry a
+// ready data URL; it is converted to the endpoint's wire shape at the edge.
+type wirePart struct {
+	Type     string `json:"type"` // "text" or "image"
+	Text     string `json:"text,omitempty"`
+	ImageURL string `json:"image_url,omitempty"`
+}
+
+// SupportsImageInputFor accepts the selected model when its retained
+// capabilities list "image" as an input modality. When the inventory reports
+// no modality information (nil capabilities or an empty list) OpenAI's own
+// 400 is the authority, so image input is allowed rather than refused locally.
+func (a *Adapter) SupportsImageInputFor(req seam.DispatchRequest) bool {
+	if req.RouteModel == nil || req.RouteModel.Capabilities == nil || len(req.RouteModel.Capabilities.InputModalities) == 0 {
+		return true
+	}
+	for _, m := range req.RouteModel.Capabilities.InputModalities {
+		if m == "image" {
+			return true
+		}
+	}
+	return false
+}
+
+// SupportsImageInput is the model-agnostic form of SupportsImageInputFor.
+func (*Adapter) SupportsImageInput() bool { return true }
+
+func imageDataURL(block seam.ContentBlock) (string, error) {
+	switch block.MediaType {
+	case "image/png", "image/jpeg", "image/gif", "image/webp":
+	default:
+		return "", refuseDetail("image_type_unsupported", "media type "+strconv.Quote(block.MediaType))
+	}
+	if len(block.Data) == 0 || string(block.Data) == "null" {
+		return "", refuseDetail("image_data_invalid", "image has no hydrated data")
+	}
+	var payload struct {
+		Encoding string `json:"encoding"`
+		Data     string `json:"data"`
+	}
+	if err := json.Unmarshal(block.Data, &payload); err != nil || payload.Encoding != "base64" || payload.Data == "" {
+		return "", refuseDetail("image_data_invalid", "hydrated image is not non-empty base64")
+	}
+	if len(payload.Data) > maxOpenAIImageBytes*4/3+8 {
+		return "", refuseDetail("image_too_large", fmt.Sprintf("encoded image exceeds the %d byte limit", maxOpenAIImageBytes))
+	}
+	decoded, err := base64.StdEncoding.Strict().DecodeString(payload.Data)
+	if err != nil || len(decoded) == 0 {
+		return "", refuseDetail("image_data_invalid", "hydrated image base64 does not decode")
+	}
+	if len(decoded) > maxOpenAIImageBytes {
+		return "", refuseDetail("image_too_large", fmt.Sprintf("image is %d bytes, over the %d byte limit", len(decoded), maxOpenAIImageBytes))
+	}
+	if block.Size > 0 && int64(len(decoded)) != block.Size {
+		return "", refuseDetail("image_data_invalid", fmt.Sprintf("decoded size %d does not match declared size %d", len(decoded), block.Size))
+	}
+	return "data:" + block.MediaType + ";base64," + payload.Data, nil
+}
+
+func hasImagePart(parts []wirePart) bool {
+	for _, p := range parts {
+		if p.Type == "image" {
+			return true
+		}
+	}
+	return false
+}
+
+// responsesContent renders ordered parts as Responses input content.
+func responsesContent(parts []wirePart) []map[string]any {
+	out := make([]map[string]any, 0, len(parts))
+	for _, p := range parts {
+		if p.Type == "image" {
+			out = append(out, map[string]any{"type": "input_image", "image_url": p.ImageURL})
+		} else if p.Text != "" {
+			out = append(out, map[string]any{"type": "input_text", "text": p.Text})
+		}
+	}
+	return out
+}
+
+// chatMessages rewrites messages carrying images with chat-completions content
+// parts; other messages are emitted unchanged.
+func chatMessages(messages []wireMessage) []any {
+	out := make([]any, 0, len(messages))
+	for _, m := range messages {
+		if !hasImagePart(m.Parts) {
+			m.Parts = nil
+			out = append(out, m)
+			continue
+		}
+		content := make([]map[string]any, 0, len(m.Parts))
+		for _, p := range m.Parts {
+			if p.Type == "image" {
+				content = append(content, map[string]any{"type": "image_url", "image_url": map[string]any{"url": p.ImageURL}})
+			} else if p.Text != "" {
+				content = append(content, map[string]any{"type": "text", "text": p.Text})
+			}
+		}
+		out = append(out, map[string]any{"role": m.Role, "content": content})
+	}
+	return out
+}

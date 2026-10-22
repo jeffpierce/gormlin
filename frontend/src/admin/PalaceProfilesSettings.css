@@ -1,0 +1,23 @@
+.palaceProfiles { display: flex; flex-direction: column; gap: var(--space-md); min-width: 0; padding: var(--space-lg); border: 1px solid var(--color-border-default); border-radius: var(--radius-card); color: var(--color-text-primary); background: var(--color-surface-raised); }
+.palaceProfiles :is(h2, h3, p) { margin: 0; }
+.palaceProfiles > header p, .palaceProfiles__help { color: var(--color-text-secondary); font-size: var(--font-size-12-5); }
+.palaceProfiles__list { display: grid; gap: var(--space-md); min-width: 0; }
+.palaceProfiles__profile { display: flex; flex-direction: column; gap: var(--space-md); min-width: 0; padding: var(--space-md); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); background: var(--color-surface-base); }
+.palaceProfiles__profile > header, .palaceProfiles__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); min-width: 0; }
+.palaceProfiles__profile > header h3 { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.palaceProfiles__fields, .palaceProfiles__roles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: var(--space-md); min-width: 0; }
+.palaceProfiles__wide { grid-column: 1 / -1; }
+.palaceProfiles :is(label, legend) { color: var(--color-text-secondary); font-size: var(--font-size-12-5); font-weight: var(--font-weight-semibold); }
+.palaceProfiles__fields label, .palaceProfiles__roles label { display: flex; flex-direction: column; gap: var(--space-xs); min-width: 0; }
+.palaceProfiles__check { display: flex !important; flex-direction: row !important; align-items: center; gap: var(--space-sm); min-height: var(--target-min); }
+.palaceProfiles__check input { width: 1.2rem; height: 1.2rem; accent-color: var(--color-action-primary-background); }
+.palaceProfiles :is(input:not([type=checkbox]), textarea, button) { box-sizing: border-box; min-height: var(--target-min); max-width: 100%; min-width: 0; padding: 0 var(--space-sm); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); color: var(--color-text-primary); background: var(--color-surface-sunken); font: inherit; font-size: var(--font-size-13); }
+.palaceProfiles textarea { width: 100%; padding: var(--space-sm); resize: vertical; font-family: var(--font-mono); }
+.palaceProfiles button { cursor: pointer; font-weight: var(--font-weight-semibold); }
+.palaceProfiles button:disabled { color: var(--color-text-secondary); cursor: not-allowed; }
+.palaceProfiles .palaceProfiles__primary { color: var(--color-action-primary-text); background: var(--color-action-primary-background); }
+.palaceProfiles__actions > span { flex: 1 1 auto; min-width: 0; margin-inline-end: auto; color: var(--color-text-secondary); font-size: var(--font-size-12-5); }
+.palaceProfiles__error { color: var(--color-error-text); overflow-wrap: anywhere; }
+.palaceProfiles :is(button, input, textarea):focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); }
+@media (max-width: 480px) { .palaceProfiles__actions > span { flex-basis: 100%; } }
+@media (forced-colors: active) { .palaceProfiles, .palaceProfiles__profile, .palaceProfiles :is(input, textarea, button) { border-color: CanvasText; } .palaceProfiles :is(input, textarea) { color: FieldText; background: Field; } .palaceProfiles button { color: ButtonText; background: ButtonFace; } .palaceProfiles :is(button, input, textarea):focus-visible { outline-color: Highlight; } }

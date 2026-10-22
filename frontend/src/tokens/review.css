@@ -1,0 +1,23 @@
+/* Literal whole-change and compact inline pairs from the two C2 samples. */
+@layer tokens {
+  :root {
+    --color-review-background: oklch(.135 .008 260);
+    --color-review-header: oklch(.165 .008 260);
+    --color-review-index: oklch(.145 .008 260);
+    --color-review-file: oklch(.185 .008 260);
+    --color-review-approve-background: oklch(.34 .14 155);
+    --color-review-approve-text: oklch(.98 .01 155);
+    --color-review-add-background: oklch(.19 .045 155);
+    --color-review-add-text: oklch(.94 .02 155);
+    --color-review-add-count: oklch(.80 .14 155);
+    --color-review-add-edge: oklch(.55 .14 155);
+    --color-review-remove-background: oklch(.185 .05 25);
+    --color-review-remove-text: oklch(.92 .03 25);
+    --color-review-remove-count: oklch(.78 .18 25);
+    --color-review-remove-edge: oklch(.52 .16 25);
+    --color-review-layout-selected: oklch(.28 .05 272);
+    --color-review-compact-header: oklch(.175 .008 260);
+    --color-review-compact-index: oklch(.148 .008 260);
+    --color-review-more: oklch(.86 .10 275);
+  }
+}

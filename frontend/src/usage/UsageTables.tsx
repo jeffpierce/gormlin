@@ -1,0 +1,69 @@
+import type { UsageGroup } from './usageWire';
+import { UsageGroupCost, type UsageCostSource } from './UsageGroupCost';
+
+import { tokenCount, tokenCountLabel, tokenLowerBound } from './usageTokenDisplay';
+export { tokenCount } from './usageTokenDisplay';
+const dateText = (value: string | null): string => value === null ? '—' : (Number.isNaN(Date.parse(value)) ? value : new Date(value).toLocaleString());
+const laneColor: Record<string, string> = { local: 'var(--color-usage-local)', subscription: 'var(--color-usage-subscription)', 'metered-api': 'var(--color-usage-metered)' };
+
+/** Provider groups may span buckets; show configured class only when every bucket agrees. */
+const configuredClass = (group: UsageGroup): string => {
+  if (group.buckets.length === 0) return 'unknown';
+  const values = group.buckets.map((bucket) => bucket.intended_class.trim());
+  if (values.some((value) => value === '')) return 'unknown';
+  return new Set(values).size === 1 ? values[0] : 'mixed';
+};
+
+function Count({ value, lowerBound = false }: { value: number | null; lowerBound?: boolean }) {
+  return <span aria-label={tokenCountLabel(value, lowerBound)}>{tokenCount(value, lowerBound)}</span>;
+}
+
+interface UsageTableProps {
+  kind: 'provider' | 'agent' | 'session';
+  groups: readonly UsageGroup[];
+  totalTokens?: number | null;
+  cost: UsageCostSource;
+}
+
+export function UsageTable({ kind, groups, totalTokens, cost }: UsageTableProps) {
+  const title = kind === 'provider' ? 'By provider' : kind === 'agent' ? 'By agent' : 'Session history';
+  const columns = kind === 'provider' ? ['Provider', 'Input', 'Output', 'Cache R', 'Cache W', 'Calls', 'Est. cost']
+    : kind === 'agent' ? ['Agent', 'Share of known tokens', 'Tokens', 'Calls', 'Est. cost']
+      : ['Session', 'Started', 'Ended', 'Tokens', 'Calls', 'Est. cost'];
+  return <section className="usageDashboard__section" aria-labelledby={`usage-${kind}`}>
+    <h3 id={`usage-${kind}`}>{title}</h3>
+    {!groups.length ? <p className="usageDashboard__empty">No {kind} usage recorded in this scope.</p>
+      : <div className="usageDashboard__tableScroll" role="region" aria-label={title} tabIndex={0}>
+        <table className={`usageDashboard__table usageDashboard__table--${kind}`}>
+          <thead><tr>{columns.map((column) => <th scope="col" key={column} title={column === 'Est. cost' ? 'Published-price estimate for this row, not a provider charge. Subscription rows show API-equivalent value.' : undefined}>{column}</th>)}</tr></thead>
+          <tbody>{groups.map((group) => {
+            const counters = group.totals.counters;
+            const share = counters.total_tokens !== null && totalTokens != null && totalTokens > 0
+              ? Math.min(100, counters.total_tokens / totalTokens * 100) : null;
+            const name = kind === 'agent' && group.id === '' ? '(direct)' : (group.id || 'Unknown');
+            const lane = configuredClass(group);
+            const identity = kind === 'session' && name.length > 8 ? <span className="usageDashboard__sessionId" tabIndex={0} title={name} aria-label={`Session ${name}`}>{`${name.slice(0, 8)}…`}</span> : name;
+            return <tr key={group.id}>
+                <th scope="row"><span className="usageDashboard__identity">
+                  {kind === 'provider' ? <span className="usageDashboard__providerIdentity"><span className="usageDashboard__laneSwatch" style={{ background: laneColor[lane] ?? 'var(--color-text-secondary)' }} aria-hidden="true" /><span>{name}</span><span className="usageDashboard__laneBadge">configured {lane}</span></span> : identity}
+                </span></th>
+                {kind === 'provider' ? <>
+                  <td><Count value={counters.input_tokens} lowerBound={tokenLowerBound(group.totals, 'input')} /></td><td><Count value={counters.output_tokens} lowerBound={tokenLowerBound(group.totals, 'output')} /></td>
+                  <td><Count value={counters.cache_read_tokens} /></td><td><Count value={counters.cache_write_tokens} /></td>
+                </> : kind === 'agent' ? <>
+                  <td><div className="usageDashboard__inlineShare">
+                    <span className="usageDashboard__share" aria-hidden="true"><span style={{ width: `${share ?? 0}%` }} /></span>
+                    <span>{share === null ? 'unknown' : `${share.toFixed(1)}%`}</span>
+                  </div></td><td><Count value={counters.total_tokens} lowerBound={tokenLowerBound(group.totals, 'total')} /></td>
+                </> : <>
+                  <td aria-label={group.started_at === null ? 'Session start unavailable' : `Session started ${group.started_at}`}>{dateText(group.started_at)}</td><td aria-label={group.ended_at === null ? 'Session end unavailable' : `Session ended ${group.ended_at}`}>{dateText(group.ended_at)}</td>
+                  <td><Count value={counters.total_tokens} lowerBound={tokenLowerBound(group.totals, 'total')} /></td>
+                </>}
+                <td aria-label={group.totals.calls === null ? `Provider call count unavailable; ${group.totals.uncertain_calls} dispatches remain uncertain` : `${group.totals.calls} provider calls${group.totals.uncertain_calls ? `; ${group.totals.uncertain_calls} dispatches remain uncertain` : ''}`}>{group.totals.calls === null ? '—' : group.totals.calls}</td>
+                <td><UsageGroupCost dimension={kind} id={group.id} source={cost} /></td>
+              </tr>;
+          })}</tbody>
+        </table>
+      </div>}
+  </section>;
+}

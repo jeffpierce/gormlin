@@ -1,0 +1,78 @@
+package main
+
+// windowcontrol.go adapts the shell's CEF Views window-state API to the bridge
+// so internal/bridge never imports internal/shell just to spell the verbs.
+// Kept out of window.go to stay under that file's 300-line house limit
+// (browserwiring.go's autorunQuery split for the same reason).
+
+import (
+	"fmt"
+
+	"github.com/jeffpierce/gormlin/internal/alerts"
+	"github.com/jeffpierce/gormlin/internal/bridge"
+	"github.com/jeffpierce/gormlin/internal/shell"
+)
+
+// shellActivationFocus adapts the same window-state API for the toast activation
+// route (activation.go). Restore activates the CEF-owned window. Its state is
+// read back after the action, including when the action itself failed.
+func shellActivationFocus(sh *shell.Shell) alerts.WindowFocus {
+	return func() (string, error) {
+		restoreErr := sh.Restore()
+		observed, readErr := sh.ReadState()
+		if restoreErr != nil {
+			return string(observed), restoreErr
+		}
+		if readErr != nil {
+			return string(observed), fmt.Errorf("windowcontrol: activation focus readback failed: %w", readErr)
+		}
+		return string(observed), nil
+	}
+}
+
+// windowControlHandler closes over sh and returns the bridge.Deps callback.
+// Each verb is followed by a fresh CEF window-state readback. The observed
+// state never comes from the action's requested value.
+func windowControlHandler(sh *shell.Shell) bridge.WindowControlHandler {
+	return func(action string) (string, error) {
+		if action == bridge.WindowActionReadState {
+			observed, err := sh.ReadState()
+			return string(observed), err
+		}
+		var actionErr error
+		switch action {
+		case bridge.WindowActionMinimize:
+			actionErr = sh.Minimize()
+		case bridge.WindowActionMaximize:
+			actionErr = sh.Maximize()
+		case bridge.WindowActionRestore:
+			actionErr = sh.Restore()
+		case bridge.WindowActionClose:
+			actionErr = sh.Close()
+		case bridge.WindowActionBeginMove:
+			// Retained for callers of the old verb. CEF drag regions now own
+			// movement; the shell returns a typed unavailable result here.
+			actionErr = sh.BeginMove()
+		default:
+			// routeWindowControl already rejects unknown actions before the
+			// handler is ever called; this is defense-in-depth, not a
+			// reachable path in the shipped wiring.
+			return "", fmt.Errorf("windowcontrol: unknown action %q", action)
+		}
+
+		// Close itself waits for the CEF window-destroyed observation. Once it
+		// succeeds there is no live page or window left to read back, so a
+		// second read would turn a confirmed close into a false failure.
+		if action == bridge.WindowActionClose && actionErr == nil {
+			return string(shell.WindowStateClosed), nil
+		}
+		observed, readErr := sh.ReadState()
+		if actionErr != nil {
+			return string(observed), actionErr
+		}
+		if readErr != nil {
+			return string(observed), fmt.Errorf("windowcontrol: %s succeeded but readback failed: %w", action, readErr)
+		}
+		return string(observed), nil
+	}
+}

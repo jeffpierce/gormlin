@@ -1,0 +1,197 @@
+package goals
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"strings"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/tools"
+)
+
+const FamilyName = "goals"
+const schema = `{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["action"],
+  "properties": {
+    "action": {
+      "type": "string",
+      "enum": ["read", "create", "revise", "progress", "block", "complete", "pause", "stop", "resume"],
+      "description": "read lists or reads goals; create starts a new goal and omits goal_id and goal_revision; every other action mutates one exact existing goal and supplies both goal_id and goal_revision."
+    },
+    "goal_id": {
+      "type": "string",
+      "description": "Required for every mutation except create. Use the exact ID from accepted goal context or a returned goal view; use read only when that identity is not already available."
+    },
+    "goal_revision": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Required for every mutation except create. Use the observed revision from accepted host goal context or a returned goal view. It records provenance; the owner serializes against current state and does not refuse solely because the observation is older."
+    },
+    "objective": {"type": "string", "description": "create/revise only: the goal objective."},
+    "completion_criteria": {"type": "array", "items": {"type": "string"}, "description": "create/revise only: completion criteria."},
+    "constraints": {"type": "array", "items": {"type": "string"}, "description": "create/revise only: retained constraints."},
+    "permissions": {"type": "array", "items": {"type": "string"}, "description": "create/revise only: permitted actions."},
+    "budgets": {
+      "type": "array",
+      "description": "create/revise only: explicit goal budgets.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["budget_id", "kind", "limit", "unit"],
+        "properties": {
+          "budget_id": {"type": "string"},
+          "kind": {"type": "string", "enum": ["elapsed_time", "observed_tokens", "spend"]},
+          "limit": {"type": "string"},
+          "unit": {"type": "string"},
+          "basis": {"type": "string", "enum": ["estimated_api_cost", "actual_billed_cost"]}
+        }
+      }
+    },
+    "summary": {"type": "string", "description": "progress/complete only: report observed work or the completion claim."},
+    "evidence_refs": {"type": "array", "items": {"type": "string"}, "description": "progress/complete only: references supporting the report."},
+    "blocker_kind": {"type": "string", "description": "block only: kind of observed blocker."},
+    "blocker_cause": {"type": "string", "description": "block only: concrete observed cause."},
+    "limit": {"type": "integer", "minimum": 1, "maximum": 100, "description": "read only: maximum number of returned goals."},
+    "cursor": {"type": "string", "description": "read only: opaque goal-list cursor returned by the prior page; never pages a goal's history."},
+    "view": {"type": "string", "enum": ["current", "detail"], "description": "read only: current (default) returns saved scope/state, latest progress and budget observations without history/accounting. detail returns bounded, resumable saved history for an exact goal_id, or a marked selection catalog when no goal_id is supplied. History pages do not recompute live accounting."},
+    "history": __GOAL_HISTORY_READ_SCHEMA__,
+    "scope": {"type": "string", "enum": ["conversation", "agent"], "description": "read only: lists default to this accepted conversation; agent explicitly lists the accepted standing agent's goals across conversations. Exact goal_id reads retain principal/agent scope."}
+  }
+}`
+
+type params struct {
+	Action       string                     `json:"action"`
+	GoalID       seam.OpaqueID              `json:"goal_id"`
+	Revision     uint64                     `json:"goal_revision"`
+	Objective    string                     `json:"objective"`
+	Criteria     []string                   `json:"completion_criteria"`
+	Constraints  []string                   `json:"constraints"`
+	Permissions  []string                   `json:"permissions"`
+	Budgets      []seam.GoalBudget          `json:"budgets"`
+	Summary      string                     `json:"summary"`
+	Evidence     []seam.OpaqueID            `json:"evidence_refs"`
+	BlockerKind  string                     `json:"blocker_kind"`
+	BlockerCause string                     `json:"blocker_cause"`
+	Limit        int                        `json:"limit"`
+	Cursor       string                     `json:"cursor"`
+	View         seam.GoalReadProjection    `json:"view"`
+	Scope        string                     `json:"scope"`
+	History      *seam.GoalHistoryReadQuery `json:"history"`
+}
+
+func Definition() tools.ToolDefinition {
+	return tools.ToolDefinition{Name: FamilyName, InputSchema: goalReadSchema(), Description: "Manage persistent goals for this conversation. Lifecycle and specification changes require a clear human request in the current delivered input; tool arguments cannot assert that authorization. Goal targets are fixed to this exact conversation and standing agent. Reads are scoped to the accepted principal and standing agent. For a non-create mutation, include the exact goal_id and observed goal_revision from accepted goal context or an already returned goal view; read only if those are unavailable. The revision is provenance, not a stale-write gate: the owner serializes each command against latest state and preserves later accepted edits. Create omits goal_id and goal_revision. Use progress, block, complete to report work; do not claim completion without evidence. Read defaults to a current conversation view. For saved history use view detail and an exact goal_id, then continue history.next_cursor within history.cursor until complete; the outer next_cursor pages only goal selections. JSON fragments retain offsets, whole-record SHA256 and total bytes. If record_changed is true, discard earlier fragments of that old digest and restart the record at the supplied zero offset. No history page authorizes goal work or mutation."}
+}
+
+func Register(registry *tools.Registry) {
+	if registry != nil {
+		registry.RegisterRich(Definition(), Handler())
+	}
+}
+
+func Handler() tools.RichHandler {
+	return func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
+		exec := tools.ExecutionContextFrom(ctx)
+		if exec.GoalAuthority == nil || exec.OperationID == "" || exec.AcceptedOrigin == nil || exec.StandingAgentID == "" || call.ID == "" {
+			return tools.ToolResult{}, errors.New("goal authority or accepted caller provenance is unavailable")
+		}
+		var p params
+		if len(call.Arguments) > 64<<10 {
+			return tools.ToolResult{}, errors.New("goal arguments exceed bound")
+		}
+		dec := json.NewDecoder(bytes.NewReader(call.Arguments))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&p); err != nil {
+			return tools.ToolResult{}, errors.New("invalid goal arguments")
+		}
+		if dec.Decode(&struct{}{}) != io.EOF {
+			return tools.ToolResult{}, errors.New("trailing goal arguments")
+		}
+		principal := exec.AcceptedOrigin.Endpoint.PrincipalID
+		if principal == "" {
+			return tools.ToolResult{}, errors.New("accepted principal is unavailable")
+		}
+		var out any
+		var err error
+		if p.Action == "read" {
+			limit := p.Limit
+			if limit == 0 {
+				limit = 25
+			}
+			query, queryErr := readQuery(exec, principal, p, limit)
+			if queryErr != nil {
+				return tools.ToolResult{}, queryErr
+			}
+			out, err = exec.GoalAuthority.ReadGoal(ctx, query)
+		} else {
+			command, caller, buildErr := buildCommand(exec, call.ID, principal, p)
+			if buildErr != nil {
+				return tools.ToolResult{}, buildErr
+			}
+			receipt, applyErr := exec.GoalAuthority.ApplyGoal(ctx, command, caller)
+			out, err = seam.NewGoalCommandOutcome(receipt, applyErr), applyErr
+			if receipt.ReceiptID != "" {
+				err = nil
+			}
+		}
+		if err != nil {
+			return tools.ToolResult{}, err
+		}
+		raw, err := json.Marshal(out)
+		if err != nil {
+			return tools.ToolResult{}, err
+		}
+		if len(raw) > 128<<10 {
+			return tools.ToolResult{}, errors.New("goal response exceeds bounded read size")
+		}
+		return tools.TextResult(string(raw)), nil
+	}
+}
+
+func buildCommand(exec tools.ExecutionContext, callID string, principal seam.OpaqueID, p params) (seam.GoalCommand, seam.GoalCommandContext, error) {
+	actions := map[string]seam.GoalAction{"create": seam.GoalCreate, "revise": seam.GoalRevise, "progress": seam.GoalProgressAction, "block": seam.GoalBlockAction, "complete": seam.GoalComplete, "pause": seam.GoalPause, "stop": seam.GoalStop, "resume": seam.GoalResume}
+	action, ok := actions[p.Action]
+	if !ok {
+		return seam.GoalCommand{}, seam.GoalCommandContext{}, errors.New("unknown goal action")
+	}
+	commandRaw, _ := json.Marshal([]string{"goal-command-v1", string(exec.OperationID), callID})
+	sum := sha256.Sum256(commandRaw)
+	command := seam.GoalCommand{SchemaVersion: seam.SchemaGoalsApply, CommandID: seam.OpaqueID(hex.EncodeToString(sum[:])), Action: action, GoalID: p.GoalID, GoalRevision: p.Revision}
+	if action == seam.GoalCreate || action == seam.GoalRevise {
+		if exec.ConversationTarget.ConversationID == "" || exec.ConversationTarget.StandingAgentID != exec.StandingAgentID {
+			return command, seam.GoalCommandContext{}, errors.New("exact accepted conversation target is unavailable")
+		}
+		command.Spec = &seam.GoalSpec{Objective: p.Objective, CompletionCriteria: append([]string(nil), p.Criteria...), Constraints: append([]string(nil), p.Constraints...), Permissions: append([]string(nil), p.Permissions...), Budgets: append([]seam.GoalBudget(nil), p.Budgets...), Target: seam.GoalTarget{StandingAgentID: exec.StandingAgentID, Original: exec.ConversationTarget}}
+	}
+	switch action {
+	case seam.GoalProgressAction:
+		command.Progress = &seam.GoalProgress{Summary: p.Summary, EvidenceRefs: append([]seam.OpaqueID(nil), p.Evidence...), ReportedAt: time.Now().UTC()}
+	case seam.GoalBlockAction:
+		command.Blocker = &seam.GoalBlocker{Kind: p.BlockerKind, Cause: p.BlockerCause}
+	case seam.GoalComplete:
+		command.Completion = &seam.GoalCompletion{Summary: p.Summary, EvidenceRefs: append([]seam.OpaqueID(nil), p.Evidence...)}
+	}
+	humanSource := exec.HumanSourceMessageID
+	if exec.LatestHumanInput != nil {
+		if latest := exec.LatestHumanInput(); latest != "" {
+			humanSource = latest
+		}
+	}
+	caller := seam.GoalCommandContext{Actor: seam.GoalActorPrimaryAgent, PrincipalID: principal, SourceConversationID: exec.ConversationTarget.ConversationID, SourceOperationID: exec.OperationID,
+		SourceHumanMessageID: humanSource, DirectHumanRequest: humanSource != ""}
+	if exec.GoalExecution != nil && exec.GoalExecution.WorkRole == "delegated" {
+		caller.Actor = seam.GoalActorPrimaryAgent
+	}
+	if strings.TrimSpace(p.Action) == "" {
+		return command, caller, errors.New("goal action is required")
+	}
+	return command, caller, nil
+}

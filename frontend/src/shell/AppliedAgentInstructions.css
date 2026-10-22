@@ -1,0 +1,4 @@
+.appliedAgentInstructions { color: inherit; }
+.appliedAgentInstructions__trigger { position: relative; padding: 0; border: 0; background: transparent; color: inherit; font-family: inherit; line-height: inherit; cursor: pointer; }
+.appliedAgentInstructions .tooltip__content { left: 0; max-width: min(320px, calc(100vw - 64px)); transform: none; text-transform: none; letter-spacing: normal; font-weight: 400; }
+.appliedAgentInstructions .tooltip__content > span { display: block; }

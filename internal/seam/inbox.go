@@ -1,0 +1,145 @@
+package seam
+
+import (
+	"context"
+	"fmt"
+	"time"
+)
+
+func InboxContent(items []InboxItem) Content {
+	var content Content
+	for _, item := range items {
+		if item.Origin != "operator" || item.SourceRef != "" {
+			label := fmt.Sprintf("Message from %s (inbox item %s)", item.SourceRef, item.ItemID)
+			if item.EditedBy != "" {
+				label += "; edited by the operator"
+			}
+			content.Blocks = append(content.Blocks, ContentBlock{Type: ContentBlockText, Text: label + ":\n"})
+		}
+
+		content.Blocks = append(content.Blocks, item.Content.Blocks...)
+	}
+	return content
+}
+
+// Inbox messages belong to a conversation, never an observed operation generation.
+// Pending survives process restart; preparing is an internal immutable delivery
+// reservation, not evidence that a model received the message.
+type InboxItem struct {
+	Provenance           *TranscriptProvenance `json:"provenance,omitempty"`
+	ItemID               OpaqueID              `json:"item_id"`
+	InterruptOperationID OpaqueID              `json:"interrupt_operation_id,omitempty"`
+	ConversationID       OpaqueID              `json:"conversation_id"`
+	Origin               string                `json:"origin"`
+	Transport            string                `json:"transport,omitempty"`
+	EditedBy             OpaqueID              `json:"edited_by,omitempty"`
+	SourceRef            string                `json:"source_ref,omitempty"`
+	Content              Content               `json:"content"`
+	State                string                `json:"state"`
+	Revision             int64                 `json:"revision"`
+	ArrivalSequence      int64                 `json:"arrival_sequence"`
+	CreatedAt            time.Time             `json:"created_at"`
+	OperationID          OpaqueID              `json:"operation_id,omitempty"`
+	Boundary             string                `json:"boundary,omitempty"`
+	Sequence             uint64                `json:"sequence,omitempty"`
+	Cause                string                `json:"cause,omitempty"`
+	Send                 *SendCommand          `json:"-"`
+}
+
+// InboxDelivery associates a source item with its actual shared model operation.
+// Several source items can truthfully name the same acceptance and result.
+type InboxDelivery struct {
+	Item     InboxItem `json:"item"`
+	Accepted *Accepted `json:"accepted,omitempty"`
+	Result   *Result   `json:"result,omitempty"`
+}
+
+type InboxActivationStore interface {
+	ListPendingInboxOwners(context.Context, SurfaceEndpoint) ([]AttachmentCoordinate, error)
+	AdoptLegacyInbox(context.Context, SurfaceEndpoint) error
+}
+
+type InboxSubmit struct {
+	InterruptOperationID OpaqueID           `json:"-"`
+	FallbackBinding      *BindingCoordinate `json:"-"`
+	AttachmentCoordinate
+	ItemID     OpaqueID          `json:"item_id"`
+	Content    Content           `json:"content"`
+	Mode       string            `json:"mode"`
+	RouteModel *RouteModelIntent `json:"route_model,omitempty"`
+}
+
+type InboxControlSubmission struct {
+	Interrupt bool
+	Item      InboxItem
+	Command   LiveControlCommand
+	Owner     AttachmentCoordinate
+}
+type InboxControlStore interface {
+	SubmitInboxControl(context.Context, LiveControlBegin) (InboxControlSubmission, error)
+}
+
+type InboxMutation struct {
+	AttachmentCoordinate
+	ItemID           OpaqueID `json:"item_id"`
+	ExpectedRevision int64    `json:"expected_revision"`
+	Content          Content  `json:"content"`
+}
+
+type InboxBatch struct {
+	Items    []InboxItem
+	Turn     *WorkingTurn
+	Revision uint64
+}
+
+type InboxStore interface {
+	SubmitInbox(context.Context, InboxSubmit) (InboxItem, error)
+	ListInbox(context.Context, AttachmentCoordinate) ([]InboxItem, error)
+	EditInbox(context.Context, InboxMutation, bool) (InboxItem, error)
+	PrepareInboxTurn(context.Context, LiveControlTarget, uint64) (InboxBatch, error)
+	PrepareInboxStart(context.Context, OpaqueID) ([]InboxItem, error)
+	FinishInbox(context.Context, []OpaqueID, OpaqueID, string, string) error
+	BindInboxAttempt(context.Context, []OpaqueID, OpaqueID, OpaqueID) error
+	RecoverInbox(context.Context, OpaqueID, []OpaqueID) error
+}
+
+// InboxInterruptStore durably binds a Send-now interrupt to the exact batch
+// already pending when the host captures its active operation target.
+type InboxInterruptStore interface {
+	CapturePendingInboxInterrupt(context.Context, AttachmentCoordinate, OpaqueID) (InboxInterruptCapture, error)
+}
+
+type InboxStopIntent string
+
+const (
+	InboxStopIntentStop      InboxStopIntent = "stop"
+	InboxStopIntentInterrupt InboxStopIntent = "interrupt"
+)
+
+type InboxInterruptCapture struct {
+	PendingItemIDs     []OpaqueID `json:"pending_item_ids"`
+	MatchedItemIDs     []OpaqueID `json:"matched_item_ids"`
+	SkippedPriorIntent int        `json:"skipped_prior_intent"`
+}
+
+// Conversation notices are presentation evidence, never model input. Repeated
+// occurrences share a condition row while retaining their individual identity.
+type ConversationNoticeOccurrence struct {
+	EventID    OpaqueID  `json:"event_id"`
+	ObservedAt time.Time `json:"observed_at"`
+}
+type ConversationNotice struct {
+	NoticeID          OpaqueID                       `json:"notice_id"`
+	ConversationID    OpaqueID                       `json:"conversation_id"`
+	Code              string                         `json:"code"`
+	Message           string                         `json:"message"`
+	AnchorOperationID OpaqueID                       `json:"anchor_operation_id,omitempty"`
+	Generation        int64                          `json:"generation"`
+	Sequence          float64                        `json:"sequence"`
+	Historical        bool                           `json:"historical"`
+	Occurrences       []ConversationNoticeOccurrence `json:"occurrences"`
+}
+type ConversationNoticeStore interface {
+	RecordConversationNotice(context.Context, AttachmentCoordinate, ConversationNotice, OpaqueID) (ConversationNotice, error)
+	ListConversationNotices(context.Context, AttachmentCoordinate) ([]ConversationNotice, error)
+}

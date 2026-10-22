@@ -1,0 +1,92 @@
+package seam
+
+import (
+	"context"
+	"time"
+)
+
+const WorkerRosterSchema = "gormlin.worker.roster.read.v1"
+
+type WorkerRosterState string
+
+// Held and uncertain are terminal states, distinct from unknown live status.
+const (
+	WorkerRosterUnknown      WorkerRosterState = "unknown"
+	WorkerRosterAdmitted     WorkerRosterState = "admitted"
+	WorkerRosterQueued       WorkerRosterState = "queued"
+	WorkerRosterRunning      WorkerRosterState = "running"
+	WorkerRosterOperatorWait WorkerRosterState = "operator_wait"
+	WorkerRosterCancelling   WorkerRosterState = "cancelling"
+	WorkerRosterCompleted    WorkerRosterState = "completed"
+	WorkerRosterFailed       WorkerRosterState = "failed"
+	WorkerRosterCancelled    WorkerRosterState = "cancelled"
+	WorkerRosterHeld         WorkerRosterState = "held"
+	WorkerRosterUncertain    WorkerRosterState = "uncertain"
+)
+
+type WorkerRosterRow struct {
+	WorkOriginID         OpaqueID                `json:"work_origin_id"`
+	AdmissionOperationID OpaqueID                `json:"admission_operation_id"`
+	OperationID          OpaqueID                `json:"operation_id,omitempty"`
+	ConversationID       OpaqueID                `json:"conversation_id"`
+	CurrentTarget        *ConversationCoordinate `json:"current_target,omitempty"`
+	InvocationSequence   uint64                  `json:"invocation_sequence,omitempty"`
+	RolloverPending      bool                    `json:"rollover_pending,omitempty"`
+	RolloverCommandID    OpaqueID                `json:"rollover_command_id,omitempty"`
+	StandingAgentID      OpaqueID                `json:"standing_agent_id"`
+	ParentConversationID OpaqueID                `json:"parent_conversation_id"`
+	RootConversationID   OpaqueID                `json:"root_conversation_id"`
+	Title                string                  `json:"title"`
+	MetadataRevision     int64                   `json:"metadata_revision"`
+	RequestedModel       string                  `json:"requested_model,omitempty"`
+	ActualModel          string                  `json:"actual_model,omitempty"`
+	State                WorkerRosterState       `json:"state"`
+	Reason               string                  `json:"reason"`
+	Error                *TypedError             `json:"error,omitempty"`
+	CreatedAt            time.Time               `json:"created_at"`
+	AcceptedAt           *time.Time              `json:"accepted_at,omitempty"`
+	FinishedAt           *time.Time              `json:"finished_at,omitempty"`
+	Upstream             *UpstreamWorkCoordinate `json:"upstream,omitempty"`
+	// ProviderWait is the child's current provider-route wait, copied from the
+	// host's active-work read while the child is running, so the parent's
+	// roster shows a cooldown without opening the child. Presentation only.
+	ProviderWait *ProviderRouteWait `json:"provider_wait,omitempty"`
+}
+
+type WorkerRosterPage struct {
+	Rows       []WorkerRosterRow `json:"rows"`
+	NextCursor string            `json:"next_cursor,omitempty"`
+	ObservedAt time.Time         `json:"observed_at"`
+	Available  bool              `json:"available"`
+}
+
+type WorkerRosterReader interface {
+	ReadWorkerRoster(context.Context, OpaqueID, OpaqueID, string, int) (WorkerRosterPage, error)
+}
+
+type WorkerRosterStopper interface {
+	StopChildForOperator(context.Context, OpaqueID, OpaqueID) (WorkerRosterStopReply, error)
+}
+
+type WorkOperatorStopReceipt struct {
+	SchemaVersion      string                 `json:"schema_version"`
+	StopID             OpaqueID               `json:"stop_id"`
+	CommandID          OpaqueID               `json:"command_id"`
+	WorkOriginID       OpaqueID               `json:"work_origin_id"`
+	Producer           WorkProducerIdentity   `json:"producer"`
+	Child              ConversationCoordinate `json:"child"`
+	Parent             ConversationCoordinate `json:"parent"`
+	LatestOperationID  OpaqueID               `json:"latest_operation_id"`
+	InvocationSequence uint64                 `json:"invocation_sequence"`
+	CreatedAt          time.Time              `json:"created_at"`
+}
+
+const WorkOperatorStopSchema = "gormlin.work.operator-stop.v1"
+
+type WorkerRosterStopReply struct {
+	Disposition string                   `json:"disposition"`
+	Stop        *ChildStopReceipt        `json:"stop,omitempty"`
+	WorkStop    *WorkOperatorStopReceipt `json:"work_stop,omitempty"`
+	Invocation  *WorkInvocation          `json:"invocation,omitempty"`
+	Replayed    bool                     `json:"replayed"`
+}

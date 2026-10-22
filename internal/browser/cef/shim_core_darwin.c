@@ -1,0 +1,213 @@
+//go:build darwin
+
+#include "shim_internal.h"
+#include "shim_display_loader.h"
+
+#include <crt_externs.h>
+#include <dlfcn.h>
+#include <errno.h>
+#include <stdio.h>
+
+extern int shim_utf16_to_utf8(const unsigned short*, int, char*, int);
+extern int shim_utf8_to_utf16(const char*, unsigned short*, int);
+
+fp_execute_process_t p_cef_execute_process;
+fp_api_hash_t p_cef_api_hash;
+fp_initialize_t p_cef_initialize;
+fp_plain_t p_cef_shutdown;
+fp_plain_t p_cef_do_message_loop_work;
+fp_register_scheme_handler_factory_t p_cef_register_scheme_handler_factory;
+fp_create_browser_sync_t p_cef_browser_host_create_browser_sync;
+fp_create_request_context_t p_cef_request_context_create_context;
+fp_create_window_t p_cef_window_create_top_level;
+fp_create_browser_view_t p_cef_browser_view_create;
+fp_get_browser_view_t p_cef_browser_view_get_for_browser;
+cef_v8value_t* (*p_cef_v8value_create_function)(const cef_string_t*, cef_v8handler_t*);
+cef_v8value_t* (*p_cef_v8value_create_string)(const cef_string_t*);
+cef_v8value_t* (*p_cef_v8value_create_undefined)(void);
+cef_v8context_t* (*p_cef_v8context_get_current_context)(void);
+cef_shared_process_message_builder_t* (*p_cef_shared_message_builder_create)(
+    const cef_string_t*, size_t);
+fp_string_userfree_free_t p_cef_string_userfree_utf16_free;
+fp_process_message_create_t p_cef_process_message_create;
+fp_display_nearest_point_t p_cef_display_get_nearest_point;
+fp_display_primary_t p_cef_display_get_primary;
+cef_app_t* g_app;
+
+int g_pending_handle;
+
+static char g_release_dir[4096];
+static unsigned int g_last_error;
+
+unsigned int shim_last_error(void) { return g_last_error; }
+
+void shim_set_str(cef_string_t* out, const unsigned short* value, int len) {
+  memset(out, 0, sizeof(*out));
+  if (value != NULL && len > 0) {
+    out->str = (void*)value;
+    out->length = (size_t)len;
+  }
+}
+
+#define LOAD(name, type) p_##name = (type)dlsym(lib, #name)
+static int load_cef(const unsigned short* dir, int len) {
+  char path[4608];
+  void* lib;
+  int n;
+  if (len <= 0 || shim_utf16_to_utf8(dir, len, g_release_dir,
+                                    sizeof(g_release_dir)) < 0) return -1002;
+  n = snprintf(path, sizeof(path), "%s/Chromium Embedded Framework.framework/"
+               "Chromium Embedded Framework", g_release_dir);
+  if (n < 0 || (size_t)n >= sizeof(path))
+    return -1002;
+  lib = dlopen(path, RTLD_NOW | RTLD_GLOBAL);
+  if (lib == NULL) { g_last_error = (unsigned int)errno; return -1000; }
+  LOAD(cef_execute_process, fp_execute_process_t);
+  LOAD(cef_api_hash, fp_api_hash_t);
+  LOAD(cef_initialize, fp_initialize_t);
+  LOAD(cef_shutdown, fp_plain_t);
+  LOAD(cef_do_message_loop_work, fp_plain_t);
+  LOAD(cef_register_scheme_handler_factory,
+       fp_register_scheme_handler_factory_t);
+  LOAD(cef_browser_host_create_browser_sync, fp_create_browser_sync_t);
+  LOAD(cef_request_context_create_context, fp_create_request_context_t);
+  LOAD(cef_window_create_top_level, fp_create_window_t);
+  LOAD(cef_browser_view_create, fp_create_browser_view_t);
+  LOAD(cef_browser_view_get_for_browser, fp_get_browser_view_t);
+  p_cef_v8value_create_function = (void*)dlsym(lib, "cef_v8_value_create_function");
+  p_cef_v8value_create_string = (void*)dlsym(lib, "cef_v8_value_create_string");
+  p_cef_v8value_create_undefined = (void*)dlsym(lib, "cef_v8_value_create_undefined");
+  p_cef_v8context_get_current_context = (void*)dlsym(lib, "cef_v8_context_get_current_context");
+  p_cef_shared_message_builder_create = (void*)
+      dlsym(lib, "cef_shared_process_message_builder_create");
+  LOAD(cef_string_userfree_utf16_free, fp_string_userfree_free_t);
+  LOAD(cef_process_message_create, fp_process_message_create_t);
+  LOAD(cef_display_get_nearest_point, fp_display_nearest_point_t);
+  LOAD(cef_display_get_primary, fp_display_primary_t);
+  if (!p_cef_api_hash || !p_cef_execute_process || !p_cef_initialize || !p_cef_shutdown ||
+      !p_cef_do_message_loop_work || !p_cef_register_scheme_handler_factory ||
+      !p_cef_request_context_create_context || !p_cef_window_create_top_level ||
+      !p_cef_browser_view_create || !p_cef_browser_view_get_for_browser ||
+      !p_cef_v8value_create_function || !p_cef_v8value_create_string ||
+      !p_cef_v8value_create_undefined || !p_cef_v8context_get_current_context ||
+      !p_cef_shared_message_builder_create ||
+      !p_cef_string_userfree_utf16_free || !p_cef_process_message_create)
+    return -1001;
+  return 0;
+}
+
+int shim_verify_cef_api_hash(void) {
+  const char* actual = p_cef_api_hash ? p_cef_api_hash(CEF_API_VERSION, 0) : NULL;
+  if (actual == NULL || strcmp(actual, CEF_API_HASH_PLATFORM) != 0) {
+    fprintf(stderr, "CEF_API_HASH|version=%d|actual=%s|expected=%s\n",
+            CEF_API_VERSION, actual ? actual : "<null>", CEF_API_HASH_PLATFORM);
+    return 0;
+  }
+  return 1;
+}
+
+static cef_main_args_t main_args(void) {
+  cef_main_args_t args;
+  args.argc = *_NSGetArgc();
+  args.argv = *_NSGetArgv();
+  return args;
+}
+
+static int is_helper(const cef_main_args_t* args) {
+  int i;
+  for (i = 1; i < args->argc; i++)
+    if (strncmp(args->argv[i], "--type=", 7) == 0) return 1;
+  return strstr(args->argv[0], " Helper") != NULL;
+}
+
+int shim_bootstrap(const unsigned short* release_dir, int len) {
+  cef_main_args_t args;
+  int rc = load_cef(release_dir, len);
+  if (rc != 0) return rc;
+  if (!shim_verify_cef_api_hash()) return -1004;
+  g_app = (cef_app_t*)shim_rc_new(sizeof(*g_app));
+  if (g_app == NULL) return -1003;
+  g_app->get_browser_process_handler = shim_app_get_browser_process_handler;
+  g_app->get_render_process_handler = shim_read_get_render_process_handler;
+  g_app->on_register_custom_schemes = shim_home_on_register_custom_schemes;
+  g_app->on_before_command_line_processing =
+      shim_app_on_before_command_line_processing;
+  args = main_args();
+  if (!is_helper(&args)) return -1;
+  g_app->base.add_ref(&g_app->base);
+  return p_cef_execute_process(&args, g_app, NULL);
+}
+
+static int set_path(cef_string_t* out, const char* path) {
+  unsigned short units[4096];
+  int n = shim_utf8_to_utf16(path, units, 4096);
+  if (n < 0) return 0;
+  /* CEF settings retain these strings after shim_start returns. The CEF
+   * string_set function must copy; obtain it from the loaded framework. */
+  typedef int (*string_set_t)(const unsigned short*, size_t, cef_string_t*, int);
+  string_set_t set = (string_set_t)dlsym(RTLD_DEFAULT,
+                                       "cef_string_utf16_set");
+  return set != NULL && set(units, (size_t)n, out, 1);
+}
+
+int shim_start(const unsigned short* content, int content_len,
+               const unsigned short* root, int root_len,
+               const unsigned short* shell, int shell_len,
+               const unsigned short* log_file, int log_len) {
+  if (p_cef_initialize == NULL || p_cef_shutdown == NULL) return -1001;
+  cef_settings_t settings;
+  cef_main_args_t args = main_args();
+  char helper[4608], framework[4608], bundle[4096];
+  int helper_len, framework_len;
+  const char* suffix = "/Contents/Frameworks";
+  size_t release_len = strlen(g_release_dir), suffix_len = strlen(suffix);
+  memset(&settings, 0, sizeof(settings));
+  settings.size = sizeof(settings);
+  settings.no_sandbox = 1;
+  settings.log_severity = LOGSEVERITY_WARNING;
+  settings.remote_debugging_port = 0;
+  settings.external_message_pump = 1;
+  settings.multi_threaded_message_loop = 0;
+  /* The global cache path is the persistent content profile. CEF ignores the
+   * per-request-context preference flag when its path matches this setting. */
+  /* CEF Chrome bootstrap always persists user preferences. */
+  if (release_len <= suffix_len ||
+      strcmp(g_release_dir + release_len - suffix_len, suffix) != 0)
+    return -5;
+  helper_len = snprintf(helper, sizeof(helper),
+      "%s/Gormlin Helper.app/Contents/MacOS/Gormlin Helper", g_release_dir);
+  framework_len = snprintf(framework, sizeof(framework),
+      "%s/Chromium Embedded Framework.framework", g_release_dir);
+  if (helper_len < 0 || (size_t)helper_len >= sizeof(helper) ||
+      framework_len < 0 || (size_t)framework_len >= sizeof(framework)) return -5;
+  memcpy(bundle, g_release_dir, release_len - suffix_len);
+  bundle[release_len - suffix_len] = 0;
+  if (!set_path(&settings.browser_subprocess_path, helper) ||
+      !set_path(&settings.framework_dir_path, framework) ||
+      !set_path(&settings.main_bundle_path, bundle)) return -5;
+  shim_set_str(&settings.cache_path, content, content_len);
+  shim_set_str(&settings.root_cache_path, root, root_len);
+  shim_set_str(&settings.log_file, log_file, log_len);
+  if (!shim_mac_app_init()) return -6;
+  g_app->base.add_ref(&g_app->base);
+  if (!p_cef_initialize(&args, &settings, g_app, NULL)) return -2;
+  if (!shim_contexts_start(content, content_len, shell, shell_len)) {
+    p_cef_shutdown();
+    return -4;
+  }
+  if (!shim_home_register()) {
+    shim_contexts_stop();
+    p_cef_shutdown();
+    return -3;
+  }
+  shim_mac_app_activate();
+  return 0;
+}
+
+void shim_do_work(void) { p_cef_do_message_loop_work(); }
+
+void shim_shutdown(void) {
+  shim_home_unregister();
+  shim_contexts_stop();
+  if (p_cef_shutdown != NULL) p_cef_shutdown();
+}

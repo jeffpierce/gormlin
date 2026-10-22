@@ -1,0 +1,54 @@
+import { useCallback, useEffect, useState } from 'react';
+import type { StageTab } from './Stage';
+import type { FocusZone, useFocusZones } from './useFocusZones';
+import { readShellLayout, saveShellLayout } from './shellLayoutPreferences';
+import { TEAMS_UI_RELEASED } from './releaseFeatures';
+
+type Focus = Pick<ReturnType<typeof useFocusZones>, 'activeZone' | 'focusZone'>;
+
+interface ShellNavigationOptions {
+  setStageTab: (tab: StageTab) => void;
+  announce: (priority: 'assertive' | 'polite', message: string) => void;
+  compact: boolean;
+  focus: Focus;
+  resume: (id: string) => Promise<unknown>;
+}
+
+export function useShellNavigation({ setStageTab, announce, compact, focus, resume }: ShellNavigationOptions) {
+  const [initialLayout] = useState(readShellLayout);
+  const [compactChat, setCompactChat] = useState(initialLayout.compactChat);
+  const [chatCollapsed, setChatCollapsed] = useState(initialLayout.chatCollapsed);
+  useEffect(() => {
+    saveShellLayout({ ...readShellLayout(), compactChat, chatCollapsed });
+  }, [compactChat, chatCollapsed]);
+  const openStage = useCallback((tab: StageTab) => {
+    setCompactChat(false);
+    setStageTab(tab === 'teams' && !TEAMS_UI_RELEASED ? 'board' : tab);
+  }, [setStageTab]);
+  const openChat = useCallback(() => {
+    setCompactChat(true);
+    setChatCollapsed(false);
+  }, []);
+  const openConversation = async (id: string) => {
+    await resume(id);
+    openChat();
+    requestAnimationFrame(() => focus.focusZone('chat'));
+  };
+  const collapseChat = useCallback(() => {
+    if (compact) return;
+    const next = !chatCollapsed;
+    setChatCollapsed(next);
+    announce('polite', next ? 'Chat pane collapsed.' : 'Chat pane restored.');
+    if (next && focus.activeZone === 'chat') {
+      requestAnimationFrame(() => focus.focusZone('stage'));
+    }
+  }, [announce, chatCollapsed, compact, focus]);
+  const revealZone = (zone: FocusZone) => {
+    if (zone === 'chat') openChat();
+    if (zone === 'stage') {
+      setCompactChat(false);
+      setChatCollapsed(false);
+    }
+  };
+  return { compactChat, setCompactChat, chatCollapsed, openStage, openChat, openConversation, collapseChat, revealZone };
+}

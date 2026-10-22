@@ -1,0 +1,10 @@
+.layout[data-shell-mode='compact'] .toolCallRow__toggle { min-height: 30px; height: auto; gap: 9px; padding: 3px 6px; }
+.layout[data-shell-mode='compact'] .toolCallRow__status { width: 13px; }
+.layout[data-shell-mode='compact'] .toolCallRow__status .gormlinStatusIcon__glyph { width: 13px; height: 13px; }
+.layout[data-shell-mode='compact'] .toolCallRow__name,
+.layout[data-shell-mode='compact'] .toolCallRow__summary { font-size: var(--font-size-12); }
+.layout[data-shell-mode='compact'] .toolCallRow__duration,
+.layout[data-shell-mode='compact'] .toolCallRow__stateWord { font-size: var(--font-size-11); }
+.layout[data-shell-mode='compact'] .toolCallRowGroup[data-state='completed'] .toolCallRow__stateWord { display: none; }
+.layout[data-shell-mode='compact'] .toolCallRowGroup[data-state='failed'] .toolCallRow__stateWord { padding: 1px 6px; border-radius: 4px; background: var(--color-cluster-failed-background); }
+.layout[data-density='compact'] .toolCallRow__name { font-weight: 400; }

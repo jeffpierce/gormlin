@@ -1,0 +1,28 @@
+//go:build windows || darwin || linux
+
+package cef
+
+/*
+#include "shim.h"
+*/
+import "C"
+
+//export goCefReadRejected
+func goCefReadRejected(browserID C.int, request *C.ushort, requestLen C.int) {
+	if h := getActiveHost(); h != nil {
+		h.log.Warn("cef.read.reply.rejected", "module", moduleBrowser, "receipt", true,
+			"browser_id", int(browserID), "request_id", decodeUTF16(request, requestLen),
+			"reason", "native_origin_mismatch_or_expired")
+	}
+}
+
+//export goCefReadLifecycle
+func goCefReadLifecycle(phase C.int, browserID C.int, frame *C.ushort, frameLen C.int,
+	renderer *C.ushort, rendererLen C.int, contextID *C.ushort, contextLen C.int) {
+	if h := getActiveHost(); h != nil {
+		h.log.Info("cef.read.context_lifecycle", "module", moduleBrowser, "receipt", true,
+			"phase", int(phase), "browser_id", int(browserID),
+			"frame_id", decodeUTF16(frame, frameLen), "renderer_id", decodeUTF16(renderer, rendererLen),
+			"context_id", decodeUTF16(contextID, contextLen))
+	}
+}

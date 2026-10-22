@@ -1,0 +1,210 @@
+package codex
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"strconv"
+	"strings"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// turnSignals is per-turn observation state for notifications that are not
+// assistant text or tool lifecycle: provider errors and retries, model
+// reroutes, reasoning, Codex's plan, native compaction, and live output.
+type turnSignals struct {
+	usage      *seam.Usage
+	lastError  *codexTurnError
+	lastRetry  *codexTurnError
+	retries    int
+	retry      statusCard
+	plan       statusCard
+	planText   string
+	compaction statusCard
+	reasoning  reasoningTracker
+	output     map[string]*outputTail
+}
+
+func newTurnSignals() *turnSignals {
+	return &turnSignals{reasoning: newReasoningTracker(), output: map[string]*outputTail{}}
+}
+
+type turnEmitter struct {
+	a         *Adapter
+	log       *slog.Logger
+	session   *seam.ProviderSession
+	sink      seam.StreamSink
+	seq       *int64
+	messageID seam.OpaqueID
+	evidence  *[]seam.Evidence
+	signals   *turnSignals
+	// ctx, media and binding let a completed imageGeneration item reach the
+	// host's model-output media store (stream_images.go).
+	ctx     context.Context
+	media   seam.ModelMediaStore
+	binding seam.BindingCoordinate
+	// codexVersion is the answering app-server's version token, or "".
+	codexVersion string
+}
+
+func (e turnEmitter) record(status string) {
+	*e.evidence = append(*e.evidence, nativeEvidence(status))
+}
+
+func (e turnEmitter) coordinates(extra ...any) []any {
+	return append([]any{"thread_id", e.session.ProviderSessionID, "turn_id", e.session.ProviderTurnID}, extra...)
+}
+
+// progressed closes an open retry card once Codex produces new turn output:
+// the retry worked, and the card says so instead of silently vanishing.
+func (e turnEmitter) progressed(method string) error {
+	if !e.signals.retry.open {
+		return nil
+	}
+	switch method {
+	case notifyAgentMessageDelta, notifyItemStarted, notifyItemCompleted, notifyReasoningSummaryDelta, notifyReasoningTextDelta:
+	default:
+		return nil
+	}
+	e.log.Info("codex: provider retry recovered", e.coordinates("retries", e.signals.retries, "observed_method", method)...)
+	return e.a.closeStatusCard(e.sink, e.seq, e.messageID, &e.signals.retry,
+		fmt.Sprintf("Codex recovered after %s and continued the turn.", retryCount(e.signals.retries)))
+}
+
+func retryCount(n int) string {
+	if n == 1 {
+		return "1 retry"
+	}
+	return strconv.Itoa(n) + " retries"
+}
+
+// observeError handles the `error` notification. willRetry=true is Codex's own
+// transient retry (429, 5xx, dropped stream); false names the turn's failure.
+func (e turnEmitter) observeError(params json.RawMessage) error {
+	var wire struct {
+		Error     json.RawMessage `json:"error"`
+		WillRetry bool            `json:"willRetry"`
+	}
+	observed, ok := codexTurnError{}, false
+	if json.Unmarshal(params, &wire) == nil {
+		observed, ok = decodeTurnError(wire.Error)
+	}
+	if !ok {
+		e.log.Warn("codex: provider error notification unqualified", e.coordinates("decision", "kept_turn_open")...)
+		e.record("turn_error_unqualified")
+		return nil
+	}
+	attrs := e.coordinates("reason", observed.Reason, "http_status", observed.HTTPStatus,
+		"will_retry", wire.WillRetry, "provider_message", observed.Message)
+	if !wire.WillRetry {
+		e.signals.lastError = &observed
+		e.log.Warn("codex: provider reported turn error", attrs...)
+		e.record("turn_error:" + observed.Reason)
+		return nil
+	}
+	e.signals.retries++
+	e.signals.lastRetry = &observed
+	// The first retry of a turn warns; later attempts stay findable at Info
+	// so a reconnect loop does not flood the log.
+	logRetry := e.log.Info
+	if e.signals.retries == 1 {
+		logRetry = e.log.Warn
+	}
+	logRetry("codex: provider error, Codex is retrying", append(attrs, "retry", e.signals.retries)...)
+	e.record("turn_error_retry:" + observed.Reason)
+	if err := e.a.openStatusCard(e.sink, e.seq, e.messageID, &e.signals.retry, statusCardID("codex-retry"),
+		"Codex retrying", map[string]any{"reason": observed.Reason}); err != nil {
+		return err
+	}
+	note := "Retry " + strconv.Itoa(e.signals.retries) + ": " + retryReasonText(observed.Reason, observed.HTTPStatus)
+	if observed.Message != "" {
+		note += " Codex says: " + observed.Message
+	}
+	return e.a.noteStatusCard(e.sink, e.seq, e.messageID, &e.signals.retry, note)
+}
+
+func retryReasonText(reason string, status int) string {
+	text := strings.ReplaceAll(reason, "_", " ")
+	if status != 0 {
+		text += " (HTTP " + strconv.Itoa(status) + ")"
+	}
+	return text + "."
+}
+
+// observeReroute records Codex switching the model mid-turn.
+func (e turnEmitter) observeReroute(params json.RawMessage) error {
+	var wire struct {
+		FromModel string `json:"fromModel"`
+		ToModel   string `json:"toModel"`
+		Reason    string `json:"reason"`
+	}
+	if json.Unmarshal(params, &wire) != nil {
+		e.log.Warn("codex: model reroute notification unqualified", e.coordinates()...)
+		e.record("model_rerouted_unqualified")
+		return nil
+	}
+	from, to, reason := providerSentence(wire.FromModel), providerSentence(wire.ToModel), providerSentence(wire.Reason)
+	e.log.Warn("codex: provider rerouted turn to another model", e.coordinates("from_model", from, "to_model", to, "reason", reason)...)
+	e.record("model_rerouted:" + reason)
+	card := statusCard{}
+	if err := e.a.openStatusCard(e.sink, e.seq, e.messageID, &card, statusCardID("codex-reroute"),
+		"Codex switched model", map[string]any{"from": from, "to": to, "reason": reason}); err != nil {
+		return err
+	}
+	return e.a.closeStatusCard(e.sink, e.seq, e.messageID, &card,
+		"Codex moved this turn from "+from+" to "+to+" (reason: "+reason+"). The rest of the answer comes from "+to+".")
+}
+
+// observePlan shows Codex's own to-do list as a live card that updates.
+func (e turnEmitter) observePlan(params json.RawMessage) error {
+	var wire struct {
+		Explanation *string `json:"explanation"`
+		Plan        []struct {
+			Step   string `json:"step"`
+			Status string `json:"status"`
+		} `json:"plan"`
+	}
+	if json.Unmarshal(params, &wire) != nil {
+		e.log.Warn("codex: plan update unqualified", e.coordinates()...)
+		return nil
+	}
+	lines, done := make([]string, 0, len(wire.Plan)), 0
+	for _, step := range wire.Plan {
+		mark := "[ ]"
+		switch step.Status {
+		case "completed":
+			mark, done = "[x]", done+1
+		case "inProgress":
+			mark = "[>]"
+		}
+		lines = append(lines, mark+" "+providerSentence(step.Step))
+	}
+	e.log.Info("codex: plan updated", e.coordinates("steps", len(wire.Plan), "completed_steps", done)...)
+	if err := e.a.openStatusCard(e.sink, e.seq, e.messageID, &e.signals.plan, statusCardID("codex-plan"),
+		"Codex plan", map[string]any{"steps": len(wire.Plan)}); err != nil {
+		return err
+	}
+	e.signals.planText = strings.Join(lines, "\n")
+	return e.a.noteStatusCard(e.sink, e.seq, e.messageID, &e.signals.plan, e.signals.planText)
+}
+
+// settle closes live cards before the terminal event so none is left running.
+func (e turnEmitter) settle(status string) error {
+	if e.signals.retry.open {
+		if err := e.a.closeStatusCard(e.sink, e.seq, e.messageID, &e.signals.retry,
+			"Codex ended the turn ("+status+") after "+retryCount(e.signals.retries)+"."); err != nil {
+			return err
+		}
+	}
+	if e.signals.compaction.open {
+		if err := e.a.closeStatusCard(e.sink, e.seq, e.messageID, &e.signals.compaction, "Turn ended before Codex reported its compaction result."); err != nil {
+			return err
+		}
+	}
+	if e.signals.plan.open {
+		return e.a.closeStatusCard(e.sink, e.seq, e.messageID, &e.signals.plan, e.signals.planText)
+	}
+	return nil
+}

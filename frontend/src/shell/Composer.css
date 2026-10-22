@@ -1,0 +1,296 @@
+@import '../tokens/index.css';
+
+/*
+ * Redesign-C2-MissionControl.dc.html:165-212.
+ * The two local geometry values have no shared token because they are the
+ * composer-specific 820px measure and 34px icon size from that source file.
+ * All colours come from tokens/colors.css; forced-colors uses system colors.
+ */
+.gormlinComposer {
+  --composer-measure: 820px;
+  --composer-icon-size: 34px;
+  --composer-chip-height: calc(var(--space-xl) + var(--space-xs) / 2);
+  box-sizing: border-box;
+  display: flex;
+  flex: 0 0 auto;
+  min-width: 0;
+  flex-direction: column;
+  padding: var(--space-md) calc(var(--space-xl) + var(--space-xs) / 2) calc(var(--space-md) + var(--space-xs) / 2);
+  border-top: var(--space-hairline) solid var(--color-shell-border);
+  background: var(--color-shell-chat);
+  color: var(--color-text-primary);
+}
+
+.gormlinComposer__inner {
+  box-sizing: border-box;
+  container-type: inline-size;
+  width: 100%;
+  max-width: var(--composer-measure);
+  min-width: 0;
+  margin: 0 auto;
+}
+
+.gormlinComposer__field {
+  box-sizing: border-box;
+  display: flex;
+  min-height: var(--space-3xl);
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-md);
+  padding: 0 var(--space-sm) 0 calc(var(--space-md) + var(--space-xs) / 2);
+  border: var(--space-hairline) solid var(--color-border-default);
+  border-radius: var(--radius-card);
+  background: var(--color-shell-chat-chrome);
+}
+
+.gormlinComposer__field[data-state='disabled'] {
+  border-color: var(--color-border-subtle);
+}
+
+/* The text area is only one part of the composed field. Draw the C2 dual
+ * focus ring on the whole control so its backing cannot cross the text or
+ * attach/send buttons. Mouse focus stays quiet. */
+.gormlinComposer__field:has(.gormlinComposer__textarea:focus-visible) {
+  outline: var(--focus-outline-width) solid var(--color-border-focus);
+  outline-offset: var(--focus-outline-offset);
+  box-shadow: 0 0 0 var(--focus-shadow-spread) var(--color-text-primary);
+}
+
+.gormlinComposer__textarea {
+  box-sizing: border-box;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: calc(var(--space-3xl) - var(--space-hairline) * 2);
+  max-height: 200px;
+  margin: 0;
+  padding: calc(var(--space-md) - var(--space-hairline)) 0;
+  resize: none;
+  overflow-y: auto;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-primary);
+  font-family: var(--font-sans);
+  font-size: calc(var(--composer-prose-base, .96875rem) * var(--chat-text-scale, 1));
+  line-height: var(--line-height-prose-tight);
+}
+
+.gormlinComposer__textarea:focus-visible {
+  outline: 0;
+  box-shadow: none;
+}
+
+.gormlinComposer__textarea::placeholder {
+  color: var(--color-text-secondary);
+  opacity: 1;
+}
+
+.gormlinComposer__textarea:disabled {
+  color: var(--color-text-secondary);
+  cursor: not-allowed;
+}
+
+.gormlinComposer__iconButton {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: 0 0 var(--composer-icon-size);
+  width: var(--composer-icon-size);
+  height: var(--composer-icon-size);
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  color: var(--color-text-emphasis);
+  background: transparent;
+  cursor: pointer;
+}
+
+.gormlinComposer__iconButton:hover:not(:disabled) {
+  background: var(--color-surface-raised);
+}
+
+.gormlinComposer__iconButton:disabled {
+  color: var(--color-text-secondary);
+  cursor: not-allowed;
+}
+
+.gormlinComposer__send {
+  color: var(--color-primary-text);
+  background: var(--color-primary);
+}
+
+.gormlinComposer__send:hover:not(:disabled) {
+  background: var(--color-action-primary-background);
+}
+
+.gormlinComposer__send:disabled {
+  color: var(--color-text-secondary);
+  background: var(--color-surface-raised);
+}
+
+.gormlinComposer__iconButton svg {
+  display: block;
+  flex: 0 0 auto;
+}
+
+.gormlinComposer__chipRow {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-top: var(--space-sm);
+}
+
+.gormlinComposer__chip {
+  box-sizing: border-box;
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--composer-chip-height);
+  align-items: center;
+  gap: var(--space-xs);
+  padding: 0 calc(var(--space-sm) + var(--space-hairline));
+  border-radius: calc(var(--radius-chip) + var(--space-xs) / 2);
+  background: var(--color-shell-chip);
+  color: var(--color-text-emphasis);
+  font-size: var(--font-size-12);
+  line-height: var(--line-height-prose-tight);
+}
+
+.gormlinComposer__chip--empty {
+  color: var(--color-text-secondary);
+}
+
+.gormlinComposer__chip--elevated {
+  background: var(--color-access-full-background);
+  color: var(--color-access-full-text);
+  font-weight: var(--font-weight-semibold);
+}
+.gormlinComposer__bindingChip,
+.gormlinComposer__effortChip { position: relative; padding: 0; overflow: visible; }
+.gormlinComposer__effortChip { gap: var(--space-xs); }
+.gormlinComposer__bindingChipSelect,
+.gormlinComposer__effortChipSelect {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  max-width: 220px;
+  height: auto;
+  min-height: max(var(--composer-chip-height), calc(var(--font-size-12) * 1.5 + 8px));
+  padding: 0 25px 0 8px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--font-size-12);
+  cursor: pointer;
+}
+.gormlinComposer__bindingChipSelect { width: max-content; max-width: min(36rem, calc(100vw - 3rem)); height: auto; min-height: var(--composer-chip-height); padding: 3px 8px; text-align: start; }
+.gormlinComposer__bindingChipText { min-width: 0; color: var(--color-text-emphasis); font-weight: var(--font-weight-semibold); line-height: var(--line-height-prose-tight); overflow-wrap: anywhere; }
+.gormlinComposer__bindingChipContext { display: block; color: var(--color-text-secondary); font-size: var(--font-size-11-5); font-weight: var(--font-weight-regular); overflow-wrap: anywhere; }
+.gormlinComposer__selectCaret { flex: 0 0 auto; margin-inline-start: var(--space-sm); color: var(--color-text-secondary); font-size: var(--font-size-14); }
+.gormlinComposer__modelMenu {
+  position: absolute; z-index: 20; inset-inline-start: 0; bottom: calc(100% + var(--space-xs));
+  width: min(30rem, calc(100cqw - var(--space-lg))); max-height: min(20rem, 55vh); overflow: auto;
+  padding: var(--space-xs); border: 1px solid var(--color-border-default); border-radius: var(--radius-control);
+  background: var(--color-surface-overlay); color: var(--color-text-primary);
+  box-shadow: 0 8px 24px var(--color-shadow-menu);
+}
+.gormlinComposer__modelGroup { padding: var(--space-sm) var(--space-sm) var(--space-xs); color: var(--color-text-secondary); font-size: var(--font-size-11-5); font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
+.gormlinComposer__modelRouteGroup { padding: var(--space-xs) var(--space-md); color: var(--color-text-secondary); font-size: var(--font-size-11-5); overflow-wrap: anywhere; }
+.gormlinComposer__modelChoice { appearance: none; display: flex; width: 100%; min-height: var(--target-min); flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; padding: var(--space-xs) var(--space-sm); border: 0; border-radius: var(--radius-row); color: var(--color-text-primary); background: transparent; font: inherit; font-size: var(--font-size-12-5); text-align: start; cursor: pointer; }
+.gormlinComposer__modelChoice[aria-pressed='true'] { background: var(--color-surface-selected); }
+.gormlinComposer__modelChoice[aria-disabled='true'] { color: var(--color-text-secondary); cursor: not-allowed; }
+.gormlinComposer__modelChoice:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: -2px; }
+.gormlinComposer__modelOptionName, .gormlinComposer__modelOptionMeta { max-width: 100%; overflow-wrap: anywhere; }
+.gormlinComposer__modelOptionMeta { color: var(--color-text-secondary); font-size: var(--font-size-11-5); }
+.gormlinComposer__modelEmpty { padding: var(--space-sm); color: var(--color-text-secondary); font-size: var(--font-size-12-5); }
+.gormlinComposer__modelAdmin { width: 100%; min-height: var(--target-min); padding: 0 var(--space-sm); border: 0; border-radius: var(--radius-row); background: transparent; color: var(--color-text-primary); font: inherit; font-size: var(--font-size-12-5); text-align: start; cursor: pointer; }
+.gormlinComposer__modelAdmin:hover, .gormlinComposer__modelAdmin:focus-visible { background: var(--color-surface-selected); }
+.gormlinComposer__bindingChipSelect:disabled,
+.gormlinComposer__effortChipSelect:disabled { cursor: not-allowed; }
+.gormlinComposer__bindingChip .gormlinComposer__chipDot { margin-inline-start: 9px; }
+.gormlinComposer__chipDot {
+  flex: 0 0 auto;
+  width: calc(var(--space-xs) + var(--space-hairline) * 2);
+  height: calc(var(--space-xs) + var(--space-hairline) * 2);
+  border-radius: var(--radius-avatar);
+  background: var(--color-info);
+}
+
+.gormlinComposer__chipLabel {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.gormlinComposer__usageSlot {
+  min-width: 0;
+}
+
+/* Compact C2 uses the single-surface measure and smaller visuals while the
+ * target-size utility keeps controls keyboard/touch discoverable. */
+.layout[data-shell-mode='compact'] .gormlinComposer {
+  --composer-measure: 940px;
+  --composer-chip-height: 24px;
+}
+.layout[data-shell-mode='compact'] .gormlinComposer__bindingChipSelect { max-width: min(36rem, 65vw); }
+.layout[data-shell-mode='compact'] .gormlinComposer__field { min-height: var(--target-min); }
+.layout[data-shell-mode='compact'] .gormlinComposer__textarea { min-height: calc(var(--target-min) - var(--space-hairline) * 2); padding-block: 10px; }
+
+@media (forced-colors: active) {
+  .gormlinComposer__field {
+    border-color: CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  .gormlinComposer__field:has(.gormlinComposer__textarea:focus-visible) {
+    outline-color: Highlight;
+    box-shadow: none;
+  }
+
+  .gormlinComposer__textarea,
+  .gormlinComposer__textarea::placeholder {
+    color: CanvasText;
+  }
+
+  .gormlinComposer__iconButton {
+    color: ButtonText;
+  }
+
+  .gormlinComposer__iconButton:hover:not(:disabled) {
+    background: ButtonFace;
+  }
+
+  .gormlinComposer__send {
+    border: var(--space-hairline) solid Highlight;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .gormlinComposer__send:disabled {
+    border-color: ButtonText;
+    background: ButtonFace;
+    color: ButtonText;
+  }
+
+  .gormlinComposer__chip {
+    border: var(--space-hairline) solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  .gormlinComposer__chipDot {
+    border: var(--space-hairline) solid CanvasText;
+    background: Canvas;
+  }
+
+  .gormlinComposer__bindingChipSelect,
+  .gormlinComposer__effortChipSelect { color: CanvasText; }
+
+  .gormlinComposer__modelMenu { border-color: CanvasText; background: Canvas; color: CanvasText; box-shadow: none; }
+
+}

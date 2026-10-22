@@ -1,0 +1,70 @@
+package jobs
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/jeffpierce/gormlin/internal/diag"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+type outputReply struct {
+	seam.JobOutputPage
+	RedactedCredentialValues int    `json:"redacted_credential_values,omitempty"`
+	RedactionNotice          string `json:"redaction_notice,omitempty"`
+}
+
+func redactOutputPage(page seam.JobOutputPage) (outputReply, int) {
+	page.Parts = append([]seam.JobOutputPart(nil), page.Parts...)
+	redacted := 0
+	streams := make(map[seam.JobOutputSource]*outputStream)
+	flush := func() {
+		for source, stream := range streams {
+			content := stream.data.String()
+			safe, count := diag.RedactTextPreservingLength(content)
+			redacted += count
+			if count > 0 {
+				projected := []byte(safe)
+				offset := 0
+				for item, partIndex := range stream.partIndexes {
+					length := stream.partLengths[item]
+					page.Parts[partIndex].Data = append([]byte(nil), projected[offset:offset+length]...)
+					offset += length
+				}
+			}
+			delete(streams, source)
+		}
+	}
+	for index := range page.Parts {
+		part := &page.Parts[index]
+		if part.Gap {
+			flush()
+			continue
+		}
+		if len(part.Data) == 0 {
+			continue
+		}
+		stream := streams[part.Source]
+		if stream == nil {
+			stream = &outputStream{}
+			streams[part.Source] = stream
+		}
+		stream.data.Write(part.Data)
+		stream.partIndexes = append(stream.partIndexes, index)
+		stream.partLengths = append(stream.partLengths, len(part.Data))
+	}
+	flush()
+	reply := outputReply{JobOutputPage: page}
+	if redacted > 0 {
+		reply.RedactedCredentialValues = redacted
+		reply.RedactionNotice = fmt.Sprintf(
+			"Gormlin redacted %d credential-shaped value(s) from this output page. Output byte offsets and the next cursor still refer to the original observed bytes.", redacted)
+	}
+	return reply, redacted
+}
+
+type outputStream struct {
+	data        strings.Builder
+	partIndexes []int
+	partLengths []int
+}

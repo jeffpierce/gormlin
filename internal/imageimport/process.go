@@ -1,0 +1,100 @@
+package imageimport
+
+import (
+	"errors"
+	"time"
+
+	_ "golang.org/x/image/webp"
+)
+
+func (s *Service) process(ss *session) {
+	defer s.wg.Done()
+	select {
+	case s.worker <- struct{}{}:
+	case <-ss.ctx.Done():
+		s.expireIfDue(ss)
+		return
+	}
+	defer func() { <-s.worker }()
+
+	ss.mu.Lock()
+	data := append([]byte(nil), ss.data...)
+	aborted := ss.state == stateAborted
+	ss.mu.Unlock()
+	if aborted {
+		return
+	}
+	if ss.ctx.Err() != nil || !time.Now().Before(ss.deadline) {
+		s.expireIfDue(ss)
+		return
+	}
+
+	info, err := inspect(data)
+	if err != nil {
+		var failure imageFailure
+		if errors.As(err, &failure) {
+			s.fail(ss, failure.code, failure.message)
+		} else {
+			s.fail(ss, "invalid_image", "image bytes could not be decoded")
+		}
+		return
+	}
+	ss.mu.Lock()
+	aborted = ss.state == stateAborted
+	ss.mu.Unlock()
+	if aborted {
+		return
+	}
+	if ss.ctx.Err() != nil || !time.Now().Before(ss.deadline) {
+		s.expireIfDue(ss)
+		return
+	}
+	if s.store == nil {
+		s.fail(ss, "object_store", "image object store is unavailable")
+		return
+	}
+	ref, err := s.store.Put(ss.ctx, data, info.mediaType)
+	if err != nil {
+		ss.mu.Lock()
+		aborted = ss.state == stateAborted
+		ss.mu.Unlock()
+		if !aborted {
+			s.fail(ss, "object_store", "image object publication failed")
+		}
+		return
+	}
+	ss.mu.Lock()
+	if ss.state == stateAborted || ss.ctx.Err() != nil || !time.Now().Before(ss.deadline) {
+		ss.mu.Unlock()
+		s.expireIfDue(ss)
+		return
+	}
+	ss.state = stateReady
+	ss.data = nil
+	ss.imageURI, ss.imageMediaType, ss.imageSize = s.store.URI(ref), ref.MediaType, ref.Size
+	ss.width, ss.height = info.width, info.height
+	ss.terminalAt, ss.expiresAt = time.Now(), time.Now().Add(sessionTTL)
+	ss.cancel()
+	ss.mu.Unlock()
+	s.markNotLive(ss)
+	s.trimTerminals()
+	s.log.Info("image import ready", "module", "imageimport", "upload_id", ss.id,
+		"digest", ref.Digest, "uri", s.store.URI(ref), "media_type", info.mediaType,
+		"size", ref.Size, "width", info.width, "height", info.height)
+}
+
+func (s *Service) fail(ss *session, code, message string) {
+	ss.mu.Lock()
+	if ss.state == stateAborted || ss.state == stateReady || ss.state == stateFailed {
+		ss.mu.Unlock()
+		return
+	}
+	ss.state, ss.errorCode, ss.errorMessage = stateFailed, normalizeCode(code), message
+	ss.data = nil
+	ss.terminalAt, ss.expiresAt = time.Now(), time.Now().Add(sessionTTL)
+	ss.cancel()
+	ss.mu.Unlock()
+	s.markNotLive(ss)
+	s.trimTerminals()
+	s.log.Warn("image import failed", "module", "imageimport", "upload_id", ss.id, "error_code", normalizeCode(code))
+}

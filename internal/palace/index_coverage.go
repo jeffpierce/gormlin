@@ -1,0 +1,239 @@
+package palace
+
+// index_coverage.go — contracts/catalog/palace-index-coverage.v1.md's
+// projection: "how much of this database is embedded, and under which
+// cohort". W-native, no quarry file ports into it (manifest section 10).
+//
+// It answers over the seam's View only (projection.go): one EachVector pass
+// over the pinned cohort for embedded, one EachMemory pass over the same
+// View for memories, archived, foundational, missing, legacy_unknown and
+// non_finite. It owns no bytes, has no mutation path, bumps no access
+// counter, and never re-embeds or repairs. Rebuild is whole-view and
+// deterministic; Stamp reports BuiltUnder{Cohort, ConfigRevision} so a
+// cohort or config change is a discard, never a stale-as-ready (ruling 4).
+//
+// The pinned cohort and configuration revision a coverage read counts against
+// are configuration, not snapshot state (projection.go's VectorCohort rule), and
+// resolving them by asking an embedding provider on every read would make a
+// coverage read a network operation the contract forbids ("no re-embed").
+// SetPinnedCohort is this projection's injection point for that cheap, cached
+// value, the same shape Store.SetEmbeddingConfigReader uses for EmbeddingConfig,
+// so Rebuild only ever reads memory and vector state. The
+// network-free source that fills it is index_coverage_pin.go's
+// PinnedCohortFromStore, reading the embedding profile the Store already persisted
+// on its index runs and embed receipts; the composition root resolves it per read
+// (cmd/gormlin/palace_maintenance.go).
+
+import (
+	"context"
+	"log/slog"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// indexCoverageSampleCap bounds both the retained sample and the page a read
+// may request: contracts/catalog/palace-index-coverage.v1.md's sample_limit
+// is 0..100, so retaining more than 100 ascending IDs per category would hold
+// an ID list large enough to be a second index, which the contract forbids.
+const indexCoverageSampleCap = 100
+
+// indexCoverageCounts is the built state's counts. OtherCohorts is sorted by
+// vectorCohortLess, deterministic across two rebuilds of one Generation.
+type indexCoverageCounts struct {
+	Memories, Archived, Foundational int
+	Embedded, Missing                int
+	LegacyUnknown, NonFinite         int
+	// EmbeddedArchived is the archived subset OF THE PINNED COHORT, counted in
+	// the same EachVector pass Embedded is, from the archived flag ruling 5 put
+	// on that pass. Archived above is snapshot-wide and answers a different
+	// question ("how much of this database is archived"); this answers "how much
+	// of what is embedded under the pinned cohort is archived", which is the
+	// number palace-similarity.v1.md's `cohort_archived` names. Before it existed
+	// the EachVector pass received the flag and discarded it, so
+	// cmd/gormlin/palace_similarity_coverage.go had to fill cohort_archived with
+	// the snapshot-wide count and say so as a DIVERGENCE; this closes that.
+	EmbeddedArchived int
+	OtherCohorts     []VectorCohortStat
+}
+
+type indexCoverageState struct {
+	generation    Generation
+	builtUnder    BuiltUnder
+	state         ProjectionState
+	counts        indexCoverageCounts
+	missingSample []int64
+	legacySample  []int64
+	builtAt       time.Time
+	rebuildMillis int64
+}
+
+// IndexCoverage is the ProjectionName "index_coverage" implementation: one
+// rebuilt state per explicitly named database.
+type IndexCoverage struct {
+	log *slog.Logger
+
+	mu             sync.Mutex
+	cohort         VectorCohort
+	configRevision uint64
+	states         map[string]*indexCoverageState
+
+	opSeq atomic.Uint64
+}
+
+// nextOperation is a process-local correlation counter for the projection_read
+// diagnostic; it is never persisted and never doubles as receipt identity.
+func (p *IndexCoverage) nextOperation() uint64 { return p.opSeq.Add(1) }
+
+var _ Projection = (*IndexCoverage)(nil)
+
+// NewIndexCoverage returns an empty projection. log may be nil.
+func NewIndexCoverage(log *slog.Logger) *IndexCoverage {
+	return &IndexCoverage{log: log, states: map[string]*indexCoverageState{}}
+}
+
+// SetPinnedCohort is the injection point described in the file header: the
+// cohort and configuration revision the next Rebuild counts against.
+// Changing it does not itself discard already-built state — a caller that
+// wants an immediate re-count under the new pins calls Read with
+// freshness=current, matching the "cohort or config change is a discard on
+// its next Stamp comparison" rule (ruling 4), which Read enforces by
+// rebuilding rather than by this setter reaching into built state.
+func (p *IndexCoverage) SetPinnedCohort(cohort VectorCohort, configRevision uint64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.cohort, p.configRevision = cohort, configRevision
+}
+
+func (p *IndexCoverage) ProjectionName() string { return "index_coverage" }
+
+func (p *IndexCoverage) Stamp(database string) (Generation, ProjectionState, BuiltUnder) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	st, ok := p.states[database]
+	if !ok {
+		return Generation{}, ProjectionEmpty, BuiltUnder{}
+	}
+	return st.generation, st.state, st.builtUnder
+}
+
+// Rebuild is whole-view and deterministic: it never writes to the Store,
+// never persists its result, and never calls another projection's Rebuild.
+func (p *IndexCoverage) Rebuild(ctx context.Context, view View) error {
+	if view == nil {
+		return projectionUnavailable("The Palace index coverage view is unavailable.", CauseProjectionUnavailable)
+	}
+	started := time.Now()
+	database := view.Database()
+	p.mu.Lock()
+	cohort, configRevision := p.cohort, p.configRevision
+	previous := ProjectionEmpty
+	if st, ok := p.states[database]; ok {
+		previous = st.state
+	}
+	p.mu.Unlock()
+
+	counts, missingSample, legacySample, err := computeIndexCoverage(ctx, view, cohort)
+	if err != nil {
+		p.publish(database, &indexCoverageState{generation: view.Generation(),
+			builtUnder: BuiltUnder{Cohort: cohort, ConfigRevision: configRevision}, state: ProjectionUnavailable})
+		p.diagnosticRebuild(database, view.Generation(), cohort, configRevision, previous, ProjectionUnavailable,
+			indexCoverageCounts{}, started, "error", err.Error())
+		return err
+	}
+	st := &indexCoverageState{generation: view.Generation(), builtUnder: BuiltUnder{Cohort: cohort, ConfigRevision: configRevision},
+		state: ProjectionReady, counts: counts, missingSample: missingSample, legacySample: legacySample,
+		builtAt: time.Now().UTC(), rebuildMillis: time.Since(started).Milliseconds()}
+	p.publish(database, st)
+	p.diagnosticRebuild(database, view.Generation(), cohort, configRevision, previous, ProjectionReady, counts, started, "ok", "")
+	return nil
+}
+
+func (p *IndexCoverage) publish(database string, st *indexCoverageState) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.states[database] = st
+}
+
+// Discard drops one database's derived state and the bytes behind it.
+func (p *IndexCoverage) Discard(database string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.states, database)
+}
+
+func (p *IndexCoverage) Footprint(database string) ProjectionFootprint {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	st, ok := p.states[database]
+	if !ok {
+		return ProjectionFootprint{ProjectionName: "index_coverage", State: ProjectionEmpty}
+	}
+	entries := len(st.missingSample) + len(st.legacySample) + len(st.counts.OtherCohorts)
+	approx := int64(entries)*8 + 128
+	return ProjectionFootprint{ProjectionName: "index_coverage", Built: st.generation, State: st.state,
+		Entries: entries, ApproxBytes: approx, BuiltAt: st.builtAt.Format(time.RFC3339Nano), RebuildMillis: st.rebuildMillis}
+}
+
+// Read answers one coverage request. freshness=current rebuilds first or
+// refuses; freshness=stamped answers from the built Generation and names it,
+// never touching the Store beyond the catalog name check every freshness
+// needs to tell an absent database (projection_unavailable) from one that
+// simply has not been rebuilt yet (state empty, honestly reported, never a
+// zeroed report standing in for "could not read the database").
+func (p *IndexCoverage) Read(ctx context.Context, source ProjectionSource, req seam.PalaceIndexCoverageQuery) (seam.PalaceIndexCoverageReply, error) {
+	if p == nil || source == nil {
+		return seam.PalaceIndexCoverageReply{}, projectionUnavailable("The Palace index coverage projection is unavailable.", "store_unavailable")
+	}
+	database := strings.TrimSpace(req.Database)
+	freshness := req.Freshness
+	if freshness == "" {
+		freshness = string(FreshnessStamped)
+	}
+	if database == "" || req.SampleLimit < 0 || req.SampleLimit > indexCoverageSampleCap ||
+		(freshness != string(FreshnessCurrent) && freshness != string(FreshnessStamped)) {
+		return seam.PalaceIndexCoverageReply{}, projectionRefused("The Palace index coverage request is invalid.", "invalid_request")
+	}
+	names, err := source.DatabaseNames(ctx)
+	if err != nil {
+		return seam.PalaceIndexCoverageReply{}, projectionUnavailable("The Palace catalog is unavailable.", CauseProjectionUnavailable)
+	}
+	if !slices.Contains(names, database) {
+		// RULING 62 — REFUSE BEFORE PUBLISHING: an uncatalogued name gets a reply and
+		// NO p.states entry. The Unavailable marker this branch used to publish let
+		// any caller mint one map entry per arbitrary string, growing the map without
+		// bound, and nothing consumed it: the caller already holds the typed refusal.
+		// The bound is ONE ENTRY PER CATALOGUED DATABASE.
+		return seam.PalaceIndexCoverageReply{}, projectionUnavailable("The named Palace database is unavailable.", CauseProjectionUnavailable)
+	}
+	if freshness == string(FreshnessCurrent) {
+		view, acquireErr := source.AcquireView(ctx, database)
+		if acquireErr != nil {
+			// A CATALOGUED database whose snapshot would not load: within ruling 62's
+			// bound, and load-bearing — a later stamped read must report unavailable
+			// rather than the empty state of a database that was never built.
+			p.publish(database, &indexCoverageState{state: ProjectionUnavailable})
+			return seam.PalaceIndexCoverageReply{}, projectionUnavailable("The named Palace database is unavailable.", CauseProjectionUnavailable)
+		}
+		defer view.Release()
+		if rebuildErr := p.Rebuild(ctx, view); rebuildErr != nil {
+			return seam.PalaceIndexCoverageReply{}, rebuildErr
+		}
+	}
+	p.mu.Lock()
+	st, ok := p.states[database]
+	p.mu.Unlock()
+	if !ok {
+		st = &indexCoverageState{state: ProjectionEmpty}
+	}
+	if st.state == ProjectionUnavailable {
+		return seam.PalaceIndexCoverageReply{}, projectionUnavailable("The named Palace database is unavailable.", CauseProjectionUnavailable)
+	}
+	reply := p.reply(database, st, req.SampleLimit)
+	p.diagnosticRead(database, freshness, req.SampleLimit, st, reply.CoveragePercent)
+	return reply, nil
+}

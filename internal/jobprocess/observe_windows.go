@@ -1,0 +1,121 @@
+//go:build windows
+
+package jobprocess
+
+import (
+	"errors"
+	"fmt"
+	"time"
+	"unsafe"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+	"golang.org/x/sys/windows"
+)
+
+// JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, matching the Windows SDK ABI.
+type accounting struct {
+	UserTime, KernelTime, PeriodUser, PeriodKernel                   int64
+	PageFaults, TotalProcesses, ActiveProcesses, TerminatedProcesses uint32
+}
+
+func (p *process) observe() {
+	result := seam.JobProcessExit{}
+	var observedErr error
+	defer func() {
+		result.ObservedAt = time.Now().UTC()
+		p.result, p.resultErr = result, observedErr
+		fields := []any{"module", "jobs", "pid", p.id.PID, "creation_token", p.id.CreationToken,
+			"root_exited", result.RootExited, "group_empty", result.GroupEmpty, "output_drain_complete", result.OutputDrainComplete}
+		if result.RootExitCode != nil {
+			fields = append(fields, "root_exit_code", *result.RootExitCode)
+		}
+		if observedErr != nil {
+			fields = append(fields, errorFields(observedErr)...)
+			p.log.Error("job observation ended with incomplete evidence", fields...)
+		} else {
+			p.log.Info("job process group observed terminal", fields...)
+		}
+		close(p.done)
+	}()
+	ticker := time.NewTicker(25 * time.Millisecond)
+	defer ticker.Stop()
+	lastActive := uint32(^uint32(0))
+	for {
+		exited, code, counts, err := p.snapshot()
+		if err != nil {
+			observedErr = err
+			return
+		}
+		if exited && !result.RootExited {
+			result.RootExited, result.RootExitCode = true, &code
+			p.log.Info("job root exit observed", "module", "jobs", "pid", p.id.PID, "root_exit_code", code,
+				"active_processes", counts.ActiveProcesses, "group_terminal", counts.ActiveProcesses == 0)
+		}
+		if counts.ActiveProcesses != lastActive {
+			p.log.Debug("job group membership count changed", "module", "jobs", "pid", p.id.PID,
+				"active_processes", counts.ActiveProcesses, "total_processes", counts.TotalProcesses)
+			lastActive = counts.ActiveProcesses
+		}
+		if counts.ActiveProcesses == 0 && result.RootExited {
+			result.GroupEmpty = true
+			break
+		}
+		select {
+		case <-ticker.C:
+		case <-p.force:
+			observedErr = failure("close_observation_timeout", errors.New("group terminal not qualified before cleanup"))
+			return
+		}
+	}
+	result.OutputDrainComplete, observedErr = p.drain()
+}
+
+func (p *process) snapshot() (bool, int64, accounting, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var counts accounting
+	err := windows.QueryInformationJobObject(p.job, windows.JobObjectBasicAccountingInformation, uintptr(unsafe.Pointer(&counts)), uint32(unsafe.Sizeof(counts)), nil)
+	if err != nil {
+		return false, 0, counts, failure("group_observation", err)
+	}
+	wait, err := windows.WaitForSingleObject(p.root, 0)
+	if err != nil {
+		return false, 0, counts, failure("root_observation", err)
+	}
+	if wait == uint32(windows.WAIT_TIMEOUT) {
+		return false, 0, counts, nil
+	}
+	if wait != windows.WAIT_OBJECT_0 {
+		return false, 0, counts, failure("root_wait_result", fmt.Errorf("unexpected wait status %d", wait))
+	}
+	var code uint32
+	if err := windows.GetExitCodeProcess(p.root, &code); err != nil {
+		return false, 0, counts, failure("root_exit_code", err)
+	}
+	return true, int64(code), counts, nil
+}
+
+func (p *process) drain() (bool, error) {
+	// Neither a deadline nor closing the file itself proves callbacks quiescent.
+	// A prompt sink must return before publication of terminal output facts.
+	defer func() { <-p.readersDone }()
+	// This deadline starts only after BOTH the root and whole contained group exit.
+	timer := time.NewTimer(seam.JobPipeDrainTimeout)
+	defer timer.Stop()
+	var joined error
+	for completed := 0; completed < 2; completed++ {
+		select {
+		case result := <-p.pipeDone:
+			joined = errors.Join(joined, result.err)
+			p.log.Debug("job output pipe settled", "module", "jobs", "pid", p.id.PID,
+				"source", result.source, "bytes", result.bytes, "complete", result.err == nil)
+		case <-timer.C:
+			p.pipes.closeReaders()
+			return false, errors.Join(joined, failure("output_drain_timeout", errors.New("pipe drain deadline elapsed")))
+		case <-p.force:
+			p.pipes.closeReaders()
+			return false, errors.Join(joined, failure("output_drain_closed", errors.New("cleanup interrupted output drain")))
+		}
+	}
+	return joined == nil, joined
+}

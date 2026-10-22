@@ -1,0 +1,300 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"github.com/jeffpierce/gormlin/internal/bridge"
+	"github.com/jeffpierce/gormlin/internal/conversation"
+	"github.com/jeffpierce/gormlin/internal/dagcontrol"
+	"github.com/jeffpierce/gormlin/internal/goalruntime"
+	goalstore "github.com/jeffpierce/gormlin/internal/goals"
+	"github.com/jeffpierce/gormlin/internal/imageimport"
+	"github.com/jeffpierce/gormlin/internal/mcpresult"
+	"github.com/jeffpierce/gormlin/internal/message"
+	"github.com/jeffpierce/gormlin/internal/modeldiscovery"
+	"github.com/jeffpierce/gormlin/internal/onboardinglocal"
+	palacestore "github.com/jeffpierce/gormlin/internal/palace"
+	"github.com/jeffpierce/gormlin/internal/providerhost"
+	"github.com/jeffpierce/gormlin/internal/requesttargets"
+	"github.com/jeffpierce/gormlin/internal/seam"
+	toolschild "github.com/jeffpierce/gormlin/internal/tools/child"
+	toolgoals "github.com/jeffpierce/gormlin/internal/tools/goals"
+	toolsmcpgateway "github.com/jeffpierce/gormlin/internal/tools/mcpgateway"
+	toolspalacememory "github.com/jeffpierce/gormlin/internal/tools/palacememory"
+	toolspalacesemantic "github.com/jeffpierce/gormlin/internal/tools/palacesemantic"
+	toolsprovidermodels "github.com/jeffpierce/gormlin/internal/tools/providermodels"
+	toolsstandingagent "github.com/jeffpierce/gormlin/internal/tools/standingagent"
+	toolsworkercontrol "github.com/jeffpierce/gormlin/internal/tools/workercontrol"
+	"github.com/jeffpierce/gormlin/internal/usagevaluation"
+	"github.com/jeffpierce/gormlin/internal/workexecution"
+)
+
+func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *windowNormal, err error) {
+	normal := &windowNormal{}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, normal.closePartial())
+		}
+	}()
+	usageMetadata, err := buildUsageMetadata(d.cfg)
+	if err != nil {
+		return nil, err
+	}
+	usageStore, err := buildUsageStore(ctx, d.ledger, w.log)
+	if err != nil {
+		return nil, err
+	}
+	usageStore.SetDispatchGuard(conversation.GuardDispatchEffectTx)
+	usageStore.RequirePolicy()
+	if err := configureUsagePolicyAdmission(w.store, usageStore); err != nil {
+		return nil, err
+	}
+	var topology seam.ProviderAdminReader
+	var inventory requesttargets.InventoryReader
+	if w.providers != nil {
+		topology = providerhost.NewAdminReader(d.configAuthority, w.providers)
+		inventory = w.providers.ModelDiscovery
+	}
+	preferences := conversationModelPreferences{config: d.configAuthority, store: w.store}
+	if w.providers != nil {
+		preferences.inventory = w.providers.ModelDiscovery
+	}
+	w.store.SetConversationAgentPreferenceReader(preferences)
+	targets := requesttargets.New(d.configAuthority, topology, inventory)
+	alertsAuthority, toastDelivery := composeAlerts(d.ledger, d.configAuthority, usageStore, targets, w.sh.HWND(), w.sh.TaskbarReady(), w.sh.TaskbarReadyError, w.log)
+	normal.alerts = toastDelivery
+	// The toast activation route reaches its exact event only now that the authority exists; the relay releases
+	// anything it held since boot. Restore is the shell's own window-state path: it activates and displays the
+	// HWND, and reports the state Windows read back afterward.
+	d.activation.Bind(alertsAuthority, shellActivationFocus(w.sh))
+	palace, err := palacestore.Open(ctx, d.cfg.MemoryDatabaseDirectory, d.cfg.MemoryDefaultDatabase, w.log)
+	normal.palace = palace
+	if err != nil {
+		return nil, fmt.Errorf("open private palace store: %w", err)
+	}
+	if err := palace.EnsureAgentsDatabase(ctx); err != nil {
+		return nil, err
+	}
+	goalAuthority := goalstore.NewStore(d.ledger, goalruntime.NewTargetResolver(w.store), w.log)
+	w.store.SetInboxSourcePolicy(goalAuthority.InboxLifecycleCauseTx)
+	goalHost := goalruntime.New(goalAuthority, nil)
+	goalHost.SetUsageReader(usageStore)
+	goalHost.SetGoalChildAttributionSourceReader(w.store)
+	goalHost.SetGoalOperationStateReader(w.store)
+	var pricingInventory seam.PricingModelInventory
+	if w.providers != nil {
+		pricingInventory = w.providers.ModelDiscovery
+	}
+	prices := newPricingHost(w.ctx, d.ledger, pricingInventory, w.log)
+	valuator := usagevaluation.New(usageStore, prices, usagevaluation.DefaultComparisonTier)
+	usageStore.SetMoneyPolicyValuator(valuator.ValueCapturedAttempts)
+	goalHost.SetValuator(valuator)
+	economics := composeGoalEconomics(d.ledger, usageStore, prices, goalHost, goalAuthority)
+	normal.pricing = prices
+	goalUsage := newGoalUsageObserver(w.ctx, goalHost, w.surface.Endpoint.PrincipalID, w.log)
+	normal.goalUsage = goalUsage
+	usageStore.SetAttemptChangeObserver(goalUsage.Notify)
+	goalHost.SetAccountingChangeObserver(goalUsage.NotifyGoal)
+	// Palace owns agent_def bytes; config retains the elected immutable reference.
+	d.configAuthority.ConfigureStandingAgentPalace(palace, palace)
+	if err := w.initializeAgentRoutes(ctx); err != nil {
+		return nil, err
+	}
+	palace.ConfigureEmbedding(palacestore.EmbeddingConfig{OllamaURL: d.cfg.MemoryEmbeddingOllamaURL, Model: d.cfg.MemoryEmbeddingModel, KeepAlive: d.cfg.MemoryEmbeddingKeepAlive, TimeoutSeconds: d.cfg.MemoryEmbeddingTimeout})
+	palace.SetEmbeddingConfigReader(func(ctx context.Context) (palacestore.EmbeddingConfig, error) {
+		snapshot, err := d.configAuthority.Read(ctx)
+		cfg := snapshot.Config
+		return palacestore.EmbeddingConfig{Revision: snapshot.Revision, OllamaURL: cfg.MemoryEmbeddingOllamaURL, Model: cfg.MemoryEmbeddingModel, KeepAlive: cfg.MemoryEmbeddingKeepAlive, TimeoutSeconds: cfg.MemoryEmbeddingTimeout}, err
+	})
+	toolspalacememory.Register(w.registry, palace)
+	toolspalacesemantic.Register(w.registry, palace)
+	palaceIndex := palacestore.NewIndexService(w.ctx, palace)
+	palaceSide := composeWindowPalace(w.registry, palace, palaceIndex, d, w.log)
+	normal.palaceBootstrap = palaceSide.bootstrap
+	globalWork := newGlobalWorkReader(w.store, palaceIndex)
+	localModels := onboardinglocal.New(w.ctx, w.surface.Endpoint.PrincipalID, func(readCtx context.Context) (uint64, string, error) {
+		snapshot, readErr := d.configAuthority.Read(readCtx)
+		return snapshot.Revision, snapshot.Config.MemoryEmbeddingOllamaURL, readErr
+	}, w.log)
+	localModels.SetTargetReader(func(readCtx context.Context, bindingID string) (uint64, string, string, error) {
+		return resolveLocalModelTarget(readCtx, d.configAuthority, w.providers, bindingID)
+	})
+	w.configureEmbeddingSetup(d, localModels)
+	catalog := configuredMessageCatalog(d.cfg)
+	var adapters map[seam.OpaqueID]seam.ProviderAdapter
+	var resolvers map[seam.OpaqueID]seam.CredentialResolver
+	if w.providers == nil {
+		adapters, resolvers = buildProviderRegistries(d.cfg, w.registry, w.log)
+	}
+	questions, secretInput := composeAskUser(w.registry)
+	cfg := message.Config{
+		PolicyParks:               true,
+		SecretInput:               secretInput,
+		ReadConversationWorkspace: w.store,
+		WorkspaceRoot:             d.workspaceRoot,
+		ForegroundJobs:            w.jobs, Jobs: w.jobs,
+		ImageObjects: w.objects, MediaObjects: w.objects,
+		StandingAgents:     d.configAuthority,
+		PalaceInstructions: palace,
+		GoalExecutions:     goalHost, GoalContinuations: goalHost, GoalUsage: goalHost, Goals: goalHost,
+		OnGoalTerminal:     goalTerminalObserver(w.ctx, w.store, goalHost, d.configAuthority.Read),
+		ReadSkillCatalog:   skillCatalogReader(d.configAuthority),
+		ReadConfigRevision: messageConfigRevisionReader(d.configAuthority),
+		ReadAdmissionConfig: func(ctx context.Context) (seam.ConfigRevision, seam.GeneralSettings, error) {
+			view, err := d.configAuthority.ReadConfig(ctx)
+			return seam.ConfigRevisionInt(int64(view.Revision)), view.General, err
+		},
+		ReadGeneralSettings: func(ctx context.Context) (seam.GeneralSettings, error) {
+			view, err := d.configAuthority.ReadConfig(ctx)
+			return view.General, err
+		},
+		Adapters: adapters, Resolvers: resolvers, Catalog: catalog,
+		UsageStore: usageStore, UsageMetadata: usageMetadata, Store: w.store, Journal: w.store, LiveControls: w.store,
+		Classifier: hostClassifier{}, Tools: w.registry,
+		ConfigRevision: seam.ConfigRevisionInt(int64(d.rev.Revision)), ReasoningEffort: d.cfg.ThinkingLevel, MaxTokens: d.cfg.MaxTokens, Temperature: d.cfg.Temperature, Logger: w.log,
+	}
+	if palace != nil {
+		cfg.PersonalDatabases = palace
+		cfg.PalaceTurnContext = composePalaceTurnContext(palace, palaceSide.bootstrap, palaceSide.surfaces.recall, w.log)
+	}
+	if w.providers != nil {
+		cfg.Runtime, cfg.ManagedRecovery, cfg.ReadContextWindow = w.providers.Runtime, w.providers.ManagedRecovery, makeContextWindowReader(usageStore, w.providers.ModelDiscovery)
+		cfg.ReadModelWindow = makeModelWindowReader(w.providers.ModelDiscovery)
+		cfg.ReadRouteModelChoice, cfg.ExplainMissingBinding = routeModelChoiceReader(d.configAuthority, w.providers.ModelDiscovery), providerhost.MissingBindingExplainer(d.configAuthority, w.providers)
+	} else {
+		cfg.RecoveryInspectors = buildRecoveryInspectors(d.cfg, w.log)
+	}
+	contextHost := composeContextControl(&cfg, w.store, palace, palaceSide.bootstrap, w.log)
+	authority := message.New(cfg)
+	goalHost.SetCanceler(authority)
+	goalHost.SetChildStopper(goalChildStopper(w.ctx, w.store, authority, goalHost))
+	var goalInventory *modeldiscovery.Authority
+	if w.providers != nil {
+		goalInventory = w.providers.ModelDiscovery
+	}
+	goalHost.SetCommandKickoff(goalCommandKickoff(w.ctx, w.store, goalHost, d.configAuthority, goalInventory, w.surface.Endpoint))
+	toolgoals.Register(w.registry)
+	contextHost.register(w.registry, authority)
+	contextHost.recover(w.ctx, authority, w.surface.Endpoint)
+	configureUsageActivity(w.store, usageStore, authority)
+	w.registry.RegisterRich(toolsworkercontrol.Definition(), toolsworkercontrol.Handler(authority))
+	imports := imageimport.New(w.ctx, w.objects, w.log)
+	browser := newBrowserWiring(d.gate, w.sh, w.log)
+	var teamsInventory *modeldiscovery.Authority
+	if w.providers != nil {
+		teamsInventory = w.providers.ModelDiscovery
+	}
+	teamsHost := composeTeamsAuthority(d.configAuthority, w.store, d.ledger, teamsInventory, &w.surface.Endpoint, w.log)
+	*normal = windowNormal{pricing: prices, billing: newWindowBillingHost(w.ctx, d.ledger, d.configAuthority, w.log), goalUsage: goalUsage, authority: authority, teams: teamsHost, alerts: toastDelivery, palace: palace, palaceIndex: palaceIndex, localModels: localModels, imports: imports, browser: browser, goals: goalHost}
+	selectGoalRoute := goalContinuationSelection(d.configAuthority, goalInventory, w.store, w.surface.Endpoint)
+	normal.recoverGoals = func(ctx context.Context) error {
+		return goalHost.RecoverUnboundContinuations(ctx, w.ctx, w.store, w.surface.Endpoint.PrincipalID, d.standing.StandingAgentID, selectGoalRoute)
+	}
+	normal.mcpClients = newExternalMCPClients(w.ctx, d.configAuthority, w.log)
+	mapper := mcpresult.Mapper{Objects: *w.objects}
+	toolsmcpgateway.Register(w.registry, toolsmcpgateway.Deps{Gateway: normal.mcpClients.manager, MapResult: mapper.Map, ReadResult: mapper.Read})
+	normal.palaceMaint = palaceSide.maintenance
+	normal.toolFace = startToolFace(windowFace(d, palace, palaceIndex, palaceSide), w.log) // headless.go calls the same startToolFace
+	registerToolFaceDiagnostics(d.diagnostics, normal.toolFace, w.log)
+	normal.workspaceChooser, normal.onboardingAPIKey = w.composeWorkspaceChooser(d), w.composeOnboardingAPIKey(d)
+	if startErr := toastDelivery.Start(w.ctx); startErr != nil {
+		w.log.Warn("alerts native delivery unavailable", "module", "alerts", "error_type", "sink_start", "error", startErr.Error())
+	}
+	w.startNormalBrowser(d, browser, authority, palace)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	w.registry.RegisterRich(toolschild.Definition(), toolschild.Handler(toolschild.Config{Lifetime: w.ctx, Store: w.store, Messages: authority, ReadConfig: d.configAuthority.Read,
+		QualifyRouteModel: routeModelChoiceReader(d.configAuthority, w.providers.ModelDiscovery), GoalLinker: goalHost}))
+	w.registry.RegisterRich(toolsprovidermodels.Definition(), providerModelsToolHandler(w.ctx, w.store, d.configAuthority, teamsInventory, w.log))
+	w.registry.RegisterRich(toolsstandingagent.Definition(), toolsstandingagent.Handler(toolsstandingagent.Config{Lifetime: w.ctx, Store: w.store, Control: d.configAuthority}))
+	dagStore, producerFactory, err := w.composeDAGStore(d, authority.IsOperatorWaiting, authority.ResolveWorkspaceSelection)
+	if err != nil {
+		return nil, err
+	}
+	goalHost.SetGoalDAGRunReader(dagStore)
+	authority.SetDAGGoalSourceReader(dagStore)
+	w.store.SetDAGWorkerTargetQualifier(dagStore.QualifyWorkerTargetTx)
+	normal.review, normal.runArtifacts, err = w.composeReview(ctx, d, dagStore)
+	if err != nil {
+		return nil, err
+	}
+	producerFactory = withReviewFeedbackProducer(producerFactory, normal.review)
+	producerFactory = withTeamsDeliveryProducer(producerFactory, normal.teams)
+	normal.heartbeats, err = w.composeHeartbeats(ctx, d, authority)
+	if err != nil {
+		return nil, err
+	}
+	producerFactory = withHeartbeatProducer(producerFactory, normal.heartbeats)
+	normal.dag, err = dagcontrol.New(w.ctx, dagcontrol.Config{Store: dagStore, Conversations: w.store, Messages: authority, Logger: w.log, RefreshRunEvidence: normal.runArtifacts.RefreshRunEvidence})
+	if err != nil {
+		return nil, err
+	}
+	w.registerJobsSystemTools(d, normal)
+	jobResults, jobPublisher, err := commandJobResults(w.jobs, w.store)
+	if err != nil {
+		return nil, err
+	}
+	normal.work, err = workexecution.New(w.ctx, workexecution.Config{JobResults: jobResults, JobPublisher: jobPublisher, Store: w.store, Messages: authority, Endpoint: w.surface.Endpoint, ReadConfig: d.configAuthority.Read, Logger: w.log, OpenProducer: producerFactory, GoalChildren: goalHost})
+	if err != nil {
+		return nil, err
+	}
+	normal.presence = startAgentPresence(w.ctx, d.configAuthority, w.store, w.surface.Endpoint, w.log)
+	normal.teams.SetRuntimeReader(func(ctx context.Context, id seam.OpaqueID) (*seam.AgentRuntimeObservation, string, string) {
+		return normal.presence.observe(ctx, authority, id)
+	})
+	normal.deps = bridge.Deps{
+		ComputerUse:  w.computer,
+		MCPGateway:   normal.mcpClients.manager,
+		LiveControls: authority, HostDiagnostics: d.diagnostics,
+		DAGHolds: normal.dag, DAG: normal.dag, DAGLogs: normal.dag,
+		Jobs: w.jobs, ImageImport: imports.Handle, Config: d.configAuthority,
+		ProviderAdmin: providerhost.NewAdminReader(d.configAuthority, w.providers),
+		Policy:        usageStore, Orphans: w.store, Authority: authority, Usage: usageStore,
+		Store: w.store, Conversations: w.store, ConversationPreferences: preferences, Journal: w.store, Endpoint: &w.surface.Endpoint,
+		GlobalWork:              globalWork,
+		WorkerRoster:            w.store,
+		WorkerRosterStop:        w.store,
+		ContextCheckpointStatus: w.store, NativeContextStatus: w.store, ContextRollovers: w.store,
+		GoalAuthority: goalHost,
+		Pricing:       prices, Billing: normal.billing,
+		Valuation:              usagevaluation.New(usageStore, prices, usagevaluation.DefaultComparisonTier),
+		SubscriptionComparison: economics.subscription,
+		GoalEfficiency:         economics.efficiency,
+		ChildResultNavigation:  w.store, ChildResultObservations: w.store,
+		Lanes: w.lanes, Log: w.log, StageRect: browser.StageRect,
+		PalaceBootstrapWorkspaceRoot: d.workspaceRoot,
+		WindowControl:                windowControlHandler(w.sh), BrowserControl: browser.BrowserControl,
+		ShellZoom: browser.ShellZoom, ShellFocusObservation: shellFocusObservation(w.sh),
+		ShellFocusDebugEnabled: shellFocusDebugEnabled(d.configAuthority),
+		NativeFilePick:         nativeFilePickHandler(w.sh),
+		Teams:                  normal.teams,
+		Heartbeats:             normal.heartbeats,
+		Review:                 normal.review,
+		RunArtifacts:           normal.runArtifacts,
+		Alerts:                 alertsAuthority,
+		RequestTargets:         targets,
+		OnboardingAPIKey:       normal.onboardingAPIKey,
+		OnboardingLocal:        normal.localModels,
+		OnboardingWorkspace:    normal.workspaceChooser,
+	}
+	if err := normal.composeDiscord(w, d); err != nil {
+		return nil, fmt.Errorf("compose Discord operator transport: %w", err)
+	}
+	normal.deps.AskUser = questions
+	palaceSide.applyDeps(&normal.deps, palace, normal.palaceIndex) // every Palace member of Deps, in one place (window_normal_palace.go)
+	w.wireNormalProviderAdmin(d, normal)
+	logPalaceWiringReceipt(palaceSide, &normal.deps, w.log) // reads the routes it reports on, so it must follow the Deps literal
+	normal.ready, err = buildHostReady(d, usageMetadata, w.registry.Definitions(), globalWork)
+	if err != nil {
+		return nil, err
+	}
+	normal.ready.ImageImportAvailable, normal.ready.ToolFace, normal.ready.ToolFaces = true, toolFaceReadyState(normal.toolFace), toolFaceReadyStates(normal.toolFace)
+	normal.ready.Endpoint, normal.ready.StandingRoute, normal.ready.Attachment = &w.surface.Endpoint, &w.surface.Route, &w.surface.Attachment
+	if err := normal.composePolicyParks(w, d); err != nil {
+		return nil, err
+	}
+	w.log.Info("window receipt", "module", "cli", "receipt", true, "stage", "message-authority", "bindings", len(catalog), "adapters", len(adapters), "resolvers", len(resolvers), "tools", len(w.registry.Definitions()))
+	return normal, nil
+}

@@ -1,0 +1,265 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { HostClient } from '../bridge/client';
+import type { HeartbeatCreate, HeartbeatUpdate, HeartbeatSchedule, HeartbeatOccurrence, HeartbeatRelease } from '../bridge/heartbeatWire';
+import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
+import { stateFor } from '../state-vocab';
+import { canReleaseOccurrence, executionLabel } from './heartbeatExecution';
+import { HeartbeatScheduleHeader, HeartbeatScheduleReadback } from './HeartbeatScheduleReadback';
+import { heartbeatSettingsFromSchedule } from './heartbeatScheduleSettings';
+import { HeartbeatSchedulerGate, useCronScheduler } from './HeartbeatSchedulerGate';
+import './heartbeat.css';
+
+type Pending = { readonly action: 'create'; readonly command: HeartbeatCreate } | { readonly action: 'update'; readonly command: HeartbeatUpdate }
+  | { readonly action: 'release'; readonly command: HeartbeatRelease; readonly scheduleID: string };
+const message = (v: unknown) => v instanceof Error ? v.message : v && typeof v === 'object' && 'message' in v ? String(v.message) : 'The host could not confirm the heartbeat request.';
+const codeOf = (v: unknown): string | undefined => v && typeof v === 'object' && 'code' in v && typeof (v as { code?: unknown }).code === 'string' ? (v as { code: string }).code : undefined;
+const definitiveCodes = new Set(['ERR-BINDING-MISSING', 'ERR-BINDING-AMBIGUOUS', 'ERR-MODEL-SELECTION-HOLD', 'ERR-CONFIG-INVALID', 'ERR-CONFIG-STALE', 'ERR-AGENT-DISABLED', 'ERR-AGENT-UNAVAILABLE', 'ERR-CONVERSATION-MISSING', 'ERR-STANDING-ROUTE-STALE', 'ERR-ATTACHMENT-STALE', 'ERR-GENERATION-STALE', 'ERR-PROTOCOL-UNQUALIFIED']);
+const definitiveRejection = (v: unknown): boolean => { const code = codeOf(v); return code !== undefined && definitiveCodes.has(code); };
+const retryRequest = async <T,>(request: () => Promise<T>, onUnconfirmed?: () => void): Promise<T> => {
+  for (let attempt = 0; ; attempt++) {
+    try { return await request(); }
+    catch (cause) {
+      if (definitiveRejection(cause)) throw cause;
+      onUnconfirmed?.();
+      if (attempt >= 2) throw cause;
+      await new Promise<void>((resolve) => setTimeout(resolve, 300 * (attempt + 1)));
+    }
+  }
+};
+const createIntentKey = (agentID: string, seconds: number, prompt: string, enabled: boolean): string =>
+  JSON.stringify([agentID, seconds, prompt, enabled]);
+const when = (v: string) => new Date(v).toLocaleString();
+const causeText = (cause: string | undefined): string => cause && cause !== 'failed' ? cause.replace(/_/g, ' ') : '';
+const occurrenceLabel = (o: HeartbeatOccurrence): string => {
+  const cause = causeText(o.hold_reason);
+  switch (o.resolution) {
+    case 'completed': return 'Completed';
+    case 'operator_released': return 'Released by operator';
+    case 'failed': return cause ? `Failed — ${cause}` : 'Failed';
+    case 'cancelled': return cause ? `Cancelled — ${cause}` : 'Cancelled';
+    case 'uncertain': return cause ? `Outcome uncertain — ${cause}` : 'Outcome uncertain';
+    case 'held': return cause ? `Held — ${cause}` : 'Held';
+    default: return executionLabel(o) ?? (o.state === 'enrolled' ? 'Awaiting execution observation' : o.state === 'pending' ? 'Pending admission' : 'Held');
+  }
+};
+const activeHoldReason = (s: HeartbeatSchedule, occurrences: readonly HeartbeatOccurrence[] | undefined): string => {
+  const last = occurrences?.find((o) => o.occurrence_id === s.last_occurrence_id);
+  if (last?.resolution === 'completed' || last?.resolution === 'operator_released') return '';
+  return s.last_hold_reason ?? '';
+};
+
+export function HeartbeatPanel({ client, agentID }: { readonly client: HostClient; readonly agentID: string; readonly topology: import('./providerTopologyObservation').ProviderTopologyObservation }) {
+  const [schedules, setSchedules] = useState<readonly HeartbeatSchedule[] | null>(null);
+  const [history, setHistory] = useState<Record<string, { occurrences: readonly HeartbeatOccurrence[]; hasMore: boolean }>>({});
+  const [interval, setInterval] = useState('30');
+  const [prompt, setPrompt] = useState('');
+  const [enabled, setEnabled] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+  const [editing, setEditing] = useState<HeartbeatSchedule | null>(null);
+  const cron = useCronScheduler(client);
+  const cronOff = cron.enabled === false;
+  const live = useRef(true);
+  const readGeneration = useRef(0);
+  const mutationEpoch = useRef(0);
+  const mutationInFlight = useRef(false);
+  const mutationView = useRef<{ readonly client: HostClient; readonly agentID: string } | null>(null);
+  const uncertainCreate = useRef<{ readonly client: HostClient; readonly agentID: string; readonly intentKey: string; readonly command: HeartbeatCreate } | null>(null);
+  const observationInFlight = useRef(false);
+  const queuedHistory = useRef<string | null>(null);
+  const historyRef = useRef(history);
+  const clientRef = useRef(client);
+  const agentRef = useRef(agentID);
+  clientRef.current = client;
+  agentRef.current = agentID;
+  historyRef.current = history;
+  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  const viewMatches = (ownerClient: HostClient, ownerAgent: string) => live.current && clientRef.current === ownerClient && agentRef.current === ownerAgent;
+  const mutationBlocksView = () => mutationInFlight.current && mutationView.current?.client === clientRef.current && mutationView.current.agentID === agentRef.current;
+  const observe = useCallback(async () => {
+    if (!live.current || observationInFlight.current || mutationBlocksView()) return;
+    observationInFlight.current = true;
+    const generation = ++readGeneration.current;
+    const epoch = mutationEpoch.current;
+    const ownerClient = client;
+    const ownerAgent = agentID;
+    const current = () => live.current && generation === readGeneration.current && epoch === mutationEpoch.current
+      && viewMatches(ownerClient, ownerAgent) && !mutationBlocksView();
+    try {
+      const next = (await client.heartbeatList()).filter((s) => s.standing_agent_id === agentID);
+      if (!current()) return;
+      setSchedules(next);
+      const historyIDs = new Set(Object.keys(historyRef.current));
+      if (queuedHistory.current !== null) historyIDs.add(queuedHistory.current);
+      for (const scheduleID of historyIDs) {
+        const observed = await client.heartbeatOccurrences(scheduleID);
+        if (!current()) return;
+        setHistory((old) => ({ ...old, [scheduleID]: observed }));
+        if (queuedHistory.current === scheduleID) queuedHistory.current = null;
+      }
+      if (current()) setReadError(null);
+    } catch (e) {
+      if (current()) setReadError(`Heartbeat observations are temporarily unavailable: ${message(e)}`);
+    } finally {
+      observationInFlight.current = false;
+    }
+  }, [client, agentID]);
+  useEffect(() => {
+    let disposed = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    readGeneration.current += 1;
+    historyRef.current = {};
+    queuedHistory.current = null;
+    setBusy(false);
+    setSchedules(null); setHistory({});
+    const tick = async () => {
+      if (disposed) return;
+      await observe();
+      if (!disposed) timer = setTimeout(() => void tick(), 2000);
+    };
+    void tick();
+    return () => { disposed = true; readGeneration.current += 1; if (timer !== undefined) clearTimeout(timer); };
+  }, [observe]);
+  const submit = async (attempt: Pending, intentKey?: string) => {
+    const ownerClient = client;
+    const ownerAgent = agentID;
+    if (mutationInFlight.current) return;
+    const current = () => viewMatches(ownerClient, ownerAgent);
+    readGeneration.current += 1;
+    mutationEpoch.current += 1;
+    mutationInFlight.current = true;
+    mutationView.current = { client: ownerClient, agentID: ownerAgent };
+    setBusy(true); setError(null);
+    try {
+      if (attempt.action === 'release') {
+        const o = await retryRequest(() => ownerClient.heartbeatRelease(attempt.command, attempt.scheduleID));
+        if (!current()) return;
+        setHistory((old) => ({ ...old, [attempt.scheduleID]: { occurrences: (old[attempt.scheduleID]?.occurrences ?? []).map((item) => item.occurrence_id === o.occurrence_id ? o : item), hasMore: old[attempt.scheduleID]?.hasMore ?? false } }));
+        setStatus(`Occurrence ${o.due_sequence}: ${o.resolution}.`);
+        mutationInFlight.current = false;
+        await observe(); return;
+      }
+      const saved = attempt.action === 'create'
+        ? await retryRequest(() => ownerClient.heartbeatCreate(attempt.command), () => {
+            if (intentKey) uncertainCreate.current = { client: ownerClient, agentID: ownerAgent, intentKey, command: attempt.command };
+          })
+        : await retryRequest(() => ownerClient.heartbeatUpdate(attempt.command));
+      if (!current()) return;
+      if (attempt.action === 'create' && uncertainCreate.current?.command.command_id === attempt.command.command_id) uncertainCreate.current = null;
+      mutationInFlight.current = false;
+      setReadError(null);
+      setSchedules((old) => [...(old ?? []).filter((s) => s.schedule_id !== saved.schedule_id), saved]);
+      setStatus(`${saved.enabled ? 'Enabled' : 'Paused'} heartbeat saved at revision ${saved.revision}. ${!saved.enabled ? 'Already queued or accepted work is unchanged.' : cronOff ? 'It will not run while the cron scheduler is off; turn the scheduler on above.' : 'The host will admit work when it is due and qualified.'}`);
+      if (attempt.action === 'create') { setPrompt(''); setEnabled(false); }
+      setEditing(null);
+    } catch (e) {
+      if (live.current) {
+        if (current()) {
+          if (attempt.action === 'create' && uncertainCreate.current?.command.command_id === attempt.command.command_id)
+            setError(`${message(e)} The save may have completed. Gormlin will reuse this request if you press Save again with the same draft; an edited draft waits until this outcome is known.`);
+          else if (definitiveRejection(e)) setError(message(e));
+          else setError(`${message(e)} Gormlin retried automatically but could not confirm the outcome. The saved heartbeat list is refreshing.`);
+        }
+      }
+    } finally { if (current()) { mutationInFlight.current = false; if (live.current) { setBusy(false); void observe(); } } }
+  };
+  const create = async () => {
+    const ownerClient = client;
+    const ownerAgent = agentID;
+    const current = () => viewMatches(ownerClient, ownerAgent);
+    const seconds = Number(interval) * 60;
+    if (!Number.isSafeInteger(seconds) || seconds < 30 || seconds > 31536000 || !prompt.trim()) {
+      setError('Enter an interval from 0.5 to 525600 minutes and instructions for this heartbeat.'); return;
+    }
+    const unresolved = uncertainCreate.current;
+    const intentKey = createIntentKey(ownerAgent, seconds, prompt, enabled);
+    if (!editing && unresolved && unresolved.client === ownerClient && unresolved.agentID === ownerAgent) {
+      if (unresolved.intentKey !== intentKey) {
+        await submit({ action: 'create', command: unresolved.command }, unresolved.intentKey);
+        if (uncertainCreate.current?.command.command_id !== unresolved.command.command_id)
+          setStatus('The earlier heartbeat save is confirmed. Review it in the list, then press Save again if you still want this different draft.');
+        else setError('The earlier heartbeat save remains unconfirmed. This edited draft has not been submitted.');
+        return;
+      }
+      await submit({ action: 'create', command: unresolved.command }, intentKey);
+      return;
+    }
+    setBusy(true); setError(null);
+    try {
+      const prepared = editing ? await ownerClient.heartbeatPrepareExisting(editing.schedule_id) : await ownerClient.heartbeatPrepare(ownerAgent);
+      if (!current()) return;
+      if (editing && (prepared.destination.conversation_id !== editing.destination.conversation_id || prepared.destination.standing_agent_id !== ownerAgent)) throw new Error('The saved heartbeat target could not be confirmed.');
+      const provenance = editing?.route_model ? { route_model: editing.route_model } : editing?.binding ? { binding: editing.binding } : {};
+      const command: HeartbeatCreate = { ...provenance, command_id: crypto.randomUUID(), standing_agent_id: ownerAgent,
+        destination: prepared.destination, expected_config_revision: prepared.config_revision,
+        interval_seconds: seconds, prompt: { blocks: [{ type: 'text', text: prompt }] }, enabled,
+        first_due_at: new Date(Date.now() + seconds * 1000).toISOString() };
+      if (editing) {
+        const { first_due_at: _, ...update } = command;
+        await submit({ action: 'update', command: { ...update, schedule_id: editing.schedule_id, expected_revision: editing.revision } });
+      } else await submit({ action: 'create', command }, intentKey);
+    } catch (e) { if (current()) setError(message(e)); }
+    finally { if (current()) setBusy(false); }
+  };
+  const pause = (s: HeartbeatSchedule) => {
+    void submit({ action: 'update', command: { ...heartbeatSettingsFromSchedule(s), command_id: crypto.randomUUID(), schedule_id: s.schedule_id,
+      expected_revision: s.revision, enabled: false } });
+  };
+  const edit = (s: HeartbeatSchedule) => { readGeneration.current += 1; setEditing(s); setPrompt(s.prompt.blocks.map((b) => b.text ?? '').join('\n')); setInterval(String(s.interval_seconds / 60)); setEnabled(s.enabled); setStatus('Editing this heartbeat. Its saved route fields remain historical provenance; each occurrence enters the fixed conversation inbox and uses the current conversation selection on its next turn.'); };
+  const release = (s: HeartbeatSchedule, o: HeartbeatOccurrence) => void submit({ action: 'release', scheduleID: s.schedule_id,
+    command: { command_id: crypto.randomUUID(), occurrence_id: o.occurrence_id, expected_resolution_revision: o.resolution_revision } });
+  const readHistory = async (s: HeartbeatSchedule) => {
+    if (observationInFlight.current || mutationInFlight.current) {
+      queuedHistory.current = s.schedule_id;
+      if (live.current) setStatus('Heartbeat history will refresh after the current observation.');
+      return;
+    }
+    const ownerClient = client;
+    const ownerAgent = agentID;
+    const current = () => viewMatches(ownerClient, ownerAgent);
+    const generation = readGeneration.current;
+    const epoch = mutationEpoch.current;
+    queuedHistory.current = s.schedule_id;
+    observationInFlight.current = true;
+    setBusy(true); setError(null);
+    try {
+      const next = await ownerClient.heartbeatOccurrences(s.schedule_id);
+      if (current() && generation === readGeneration.current && epoch === mutationEpoch.current && !mutationBlocksView()) {
+        setHistory((old) => ({ ...old, [s.schedule_id]: next }));
+        if (queuedHistory.current === s.schedule_id) queuedHistory.current = null;
+      }
+    } catch (e) { if (current() && generation === readGeneration.current && epoch === mutationEpoch.current) setReadError(`Heartbeat history is temporarily unavailable: ${message(e)}`); }
+    finally { observationInFlight.current = false; if (current() && live.current) setBusy(false); }
+  };
+  return <section className="heartbeat" aria-label="Agent heartbeats">
+    <HeartbeatScheduleHeader />
+    <HeartbeatSchedulerGate cron={cron} />
+    {error && <p role="alert" className="heartbeat__error">{error}</p>}
+    {readError && <p role="alert" className="heartbeat__error">{readError}</p>}
+    {status && <p role="status">{status}</p>}
+    <div className="heartbeat__actions"><button type="button" disabled={busy} onClick={() => { setError(null); void observe(); }}>Refresh heartbeats</button></div>
+    {schedules === null ? <p>{readError ? 'Refresh to try reading saved heartbeats again.' : 'Reading saved heartbeats…'}</p> : schedules.length === 0 ? <p>No heartbeats configured for this agent.</p> : schedules.map((s) => { const holdReason = activeHoldReason(s, history[s.schedule_id]?.occurrences); return <article key={s.schedule_id} className="heartbeat__schedule">
+      <div className="heartbeat__heading"><StatusIndicator state={holdReason || (s.enabled && cronOff) ? stateFor('holding') : stateFor('unknown')} showWord={false} /><strong>{!s.enabled ? 'Paused' : cronOff ? 'Enabled · not running (cron scheduler off)' : 'Enabled'}</strong><span>Every {s.interval_seconds / 60} minutes</span></div>
+      <p>{!s.enabled ? 'Saved due time' : cronOff ? (Date.parse(s.next_due_at) <= Date.now() ? 'Due since' : 'Would be due') : 'Next due'}: {when(s.next_due_at)}{s.enabled && cronOff ? ' — runs once after the cron scheduler is turned on' : ''}</p>
+      <HeartbeatScheduleReadback schedule={s} />
+      <p className="heartbeat__prompt">{s.prompt.blocks.map((b) => b.text ?? '').join('\n')}</p>
+      {holdReason && <p className="heartbeat__error">Held: {holdReason.replace(/_/g, ' ')}</p>}
+      <div className="heartbeat__actions">{s.enabled && <button type="button" disabled={busy} onClick={() => pause(s)}>Pause new occurrences</button>}<button type="button" disabled={busy} onClick={() => edit(s)}>Edit heartbeat</button><button type="button" disabled={busy} onClick={() => void readHistory(s)}>Read occurrence history</button></div>
+      {history[s.schedule_id] && <div aria-label="Heartbeat occurrences">
+        {history[s.schedule_id].occurrences.length === 0 ? <p>No occurrences recorded.</p> : history[s.schedule_id].occurrences.map((o) => <div key={o.occurrence_id}><p>#{o.due_sequence} · {when(o.due_at)} · {occurrenceLabel(o)}</p>{canReleaseOccurrence(o) && <><button type="button" disabled={busy} onClick={() => release(s, o)}>Release occurrence {o.due_sequence}</button><small className="heartbeat__help">Releases this exact occurrence so the next cadence may proceed.</small></>}</div>)}
+        {history[s.schedule_id].hasMore && <p>Showing 20 recorded occurrences; more are retained by the host.</p>}
+      </div>}
+    </article>; })}
+    <form onSubmit={(e) => { e.preventDefault(); void create(); }}>
+      <h4>{editing ? 'Edit heartbeat' : 'New heartbeat'}</h4>
+      {editing && <button type="button" disabled={busy} onClick={() => { setEditing(null); setPrompt(''); setEnabled(false); }}>Cancel edit</button>}
+      <p className="heartbeat__help">The scheduled prompt is queued into this agent’s fixed conversation. The next shared inbox turn uses that conversation’s current selection.</p>
+      <label>Interval in minutes<input type="number" min="0.5" max="525600" step="0.5" value={interval} disabled={busy} onChange={(e) => setInterval(e.target.value)} /></label>
+      <label>Instructions<textarea rows={3} maxLength={60000} value={prompt} disabled={busy} onChange={(e) => setPrompt(e.target.value)} placeholder="What should this agent check or work on?" /></label>
+      <label className="heartbeat__check"><input type="checkbox" checked={enabled} disabled={busy} onChange={(e) => setEnabled(e.target.checked)} />Enable recurring work when saved</label>
+      <button type="submit" disabled={busy || !prompt.trim()}>{editing ? 'Save heartbeat changes' : 'Save heartbeat'}</button>
+    </form>
+  </section>;
+}

@@ -1,0 +1,13 @@
+.surfaceErrorBoundary { display: block; min-inline-size: 0; min-block-size: 0; }
+.surfaceErrorBoundary:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); }
+.surfaceErrorBoundary__fallback { display: grid; gap: var(--space-md); min-inline-size: 0; margin: var(--space-lg); padding: var(--space-lg); border: 1px solid var(--color-error); border-inline-start: var(--space-md) solid var(--color-error); border-radius: var(--radius-control); background: var(--color-surface-raised); color: var(--color-text-primary); }
+.surfaceErrorBoundary__title { display: flex; align-items: center; gap: var(--space-sm); }
+.surfaceErrorBoundary__title h2 { margin: 0; color: var(--color-text-emphasis); font-size: var(--font-size-16); }
+.surfaceErrorBoundary__fallback p { margin: 0; line-height: 1.5; }
+.surfaceErrorBoundary__details, .surfaceErrorBoundary__status { color: var(--color-text-secondary); }
+.surfaceErrorBoundary__details code { overflow-wrap: anywhere; }
+.surfaceErrorBoundary__actions { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
+.surfaceErrorBoundary__actions button { min-height: var(--target-min); padding: 0 var(--space-md); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-action-primary-background); color: var(--color-action-primary-text); font: inherit; cursor: pointer; }
+.surfaceErrorBoundary__actions button + button { background: var(--color-surface-raised); color: var(--color-text-primary); }
+.surfaceErrorBoundary__actions button:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); }
+@media (forced-colors: active) { .surfaceErrorBoundary__fallback { border-color: CanvasText; background: Canvas; color: CanvasText; } .surfaceErrorBoundary__actions button { border-color: CanvasText; background: Canvas; color: CanvasText; } }

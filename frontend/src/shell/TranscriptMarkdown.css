@@ -1,0 +1,41 @@
+.gormlinTranscript__text.gormlinTranscriptMarkdown {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.gormlinTranscriptMarkdown__paragraph,
+.gormlinTranscriptMarkdown__heading,
+.gormlinTranscriptMarkdown__list,
+.gormlinTranscriptMarkdown__quote,
+.gormlinTranscriptMarkdown__pre,
+.gormlinTranscriptMarkdown__table {
+  margin: 0;
+}
+
+.gormlinTranscriptMarkdown__paragraph {
+  text-wrap: pretty;
+}
+
+.gormlinTranscriptMarkdown__strong { font-weight: 600; }
+.gormlinTranscriptMarkdown__heading { font-size: 1em; font-weight: 600; }
+.gormlinTranscriptMarkdown__list { padding-inline-start: 24px; }
+.gormlinTranscriptMarkdown__list .gormlinTranscriptMarkdown__list { margin-block-start: 6px; }
+.gormlinTranscriptMarkdown__quote { border-inline-start: 3px solid var(--color-chat-quote-border); padding-inline-start: 14px; color: var(--color-text-emphasis); }
+.gormlinTranscriptMarkdown__code { padding: 1px 5px; border-radius: 4px; background: var(--color-chat-code-background); color: var(--color-chat-code-text); font-family: var(--font-mono); font-size: calc(var(--chat-code-base, .84375rem) * var(--code-text-scale, 1)); }
+.gormlinTranscriptMarkdown__pre { max-width: 100%; min-width: 0; overflow-x: auto; overflow-y: auto; overflow-wrap: normal; padding: var(--space-md); border-radius: var(--radius-control); background: var(--color-chat-code-background); color: var(--color-chat-code-text); font: calc(var(--chat-code-base, .84375rem) * var(--code-text-scale, 1))/1.5 var(--font-mono); white-space: pre; word-break: normal; }
+.gormlinTranscriptMarkdown__pre .gormlinTranscriptMarkdown__code { padding: 0; background: transparent; color: inherit; font: inherit; }
+.gormlinTranscriptMarkdown__table { max-width: 100%; overflow: auto; }
+.gormlinTranscriptMarkdown__table table { min-width: 100%; width: max-content; border-collapse: collapse; }
+.gormlinTranscriptMarkdown__table th, .gormlinTranscriptMarkdown__table td { padding: var(--space-xs) var(--space-sm); border: 1px solid var(--color-border-subtle); text-align: start; vertical-align: top; }
+.gormlinTranscriptMarkdown__link, .gormlinTranscriptMarkdown__imageLink { color: var(--color-link); text-decoration: underline; text-underline-offset: 2px; }
+.gormlinTranscriptMarkdown__link:hover, .gormlinTranscriptMarkdown__imageLink:hover { color: var(--color-link-hover); }
+.gormlinTranscriptMarkdown__unsupported { color: var(--color-text-secondary); }
+.gormlinTranscriptMarkdown__unsupported span { font-size: var(--font-size-12); }
+.gormlinTranscriptMarkdown__pre:focus-visible, .gormlinTranscriptMarkdown__table:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); box-shadow: 0 0 0 var(--focus-shadow-spread) var(--color-text-primary); }
+.gormlinTranscriptMarkdown input[type='checkbox'] { min-width: 1rem; min-height: 1rem; margin-inline-end: var(--space-xs); accent-color: var(--color-chat-prime); }
+
+.layout[data-shell-mode='compact'] .gormlinTranscriptMarkdown { gap: 9px; }

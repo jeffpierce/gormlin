@@ -1,0 +1,42 @@
+//go:build windows
+
+#include "shim_focus_owner_private.h"
+#include "shim_focus_trace_private.h"
+#include "include/capi/cef_focus_handler_capi.h"
+
+static cef_focus_handler_t* focus_handler;
+
+static int CEF_CALLBACK focus_set(cef_focus_handler_t* self,
+    cef_browser_t* browser, cef_focus_source_t source) {
+  int handle;
+  (void)self;
+  if (browser == NULL) return 0;
+  handle = shim_table_find_by_browser_id(browser->get_identifier(browser));
+  if (handle > 0) shim_focus_trace_browser(handle, 6, (int)source);
+  return 0;
+}
+
+static void CEF_CALLBACK focus_got(cef_focus_handler_t* self,
+    cef_browser_t* browser) {
+  int handle;
+  (void)self;
+  if (browser == NULL) return;
+  handle = shim_table_find_by_browser_id(browser->get_identifier(browser));
+  if (handle > 0) shim_focus_trace_browser(handle, 7, 0);
+}
+
+static cef_focus_handler_t* CEF_CALLBACK get_focus(cef_client_t* client) {
+  (void)client;
+  focus_handler->base.add_ref(&focus_handler->base);
+  return focus_handler;
+}
+
+void shim_focus_owner_install_client(cef_client_t* client) {
+  if (!focus_handler) {
+    focus_handler = shim_rc_new(sizeof(*focus_handler));
+    if (!focus_handler) return;
+    focus_handler->on_set_focus = focus_set;
+    focus_handler->on_got_focus = focus_got;
+  }
+	if (focus_handler) client->get_focus_handler = get_focus;
+}

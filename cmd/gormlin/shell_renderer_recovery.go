@@ -1,0 +1,227 @@
+package main
+
+import (
+	"fmt"
+	"log/slog"
+	"net/url"
+	"strconv"
+	"sync"
+	"time"
+
+	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
+	"github.com/jeffpierce/gormlin/internal/nativealert"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// When the Gormlin UI's own renderer process dies (out of memory, a crash, a
+// kill), the CEF browser object survives and a navigation spawns a fresh
+// renderer. The host keeps running turns throughout; only the page is gone.
+// shellRecovery reloads the packaged shell document and confirms recovery by
+// the renderer channel's next activation, which already replays host state.
+// A crash loop or a reload that never activates is not retried forever: the
+// operator gets a native alert naming the cause, then Gormlin quits cleanly.
+const (
+	shellRecoveryWindow            = 2 * time.Minute
+	shellRecoveryMaxInWindow       = 3
+	shellRecoveryActivationTimeout = 30 * time.Second
+	shellRecoveryNavigateAttempts  = 3
+	shellRecoveryNavigateBackoff   = 500 * time.Millisecond
+)
+
+type shellRecovery struct {
+	log      *slog.Logger
+	navigate func(target string) error
+	closing  func() bool
+	alert    func(nativealert.Alert) error
+	now      func() time.Time
+
+	lost     chan struct{}
+	lostOnce sync.Once
+
+	mu      sync.Mutex
+	crashes []time.Time
+	pending *shellRecoveryAttempt
+	// exhausted is set by the first giveUp. After it, Gormlin is quitting:
+	// no second alert, no further reload navigation.
+	exhausted bool
+}
+
+type shellRecoveryAttempt struct {
+	id       string
+	status   string
+	count    int
+	started  time.Time
+	deadline *time.Timer
+}
+
+func newShellRecovery(log *slog.Logger, navigate func(string) error, closing func() bool) *shellRecovery {
+	return &shellRecovery{log: log, navigate: navigate, closing: closing, alert: nativealert.Show,
+		now: time.Now, lost: make(chan struct{})}
+}
+
+// Lost is closed when recovery gave up; the window run then ends cleanly.
+func (r *shellRecovery) Lost() <-chan struct{} { return r.lost }
+
+// RendererGone is called from the shell event observer and returns promptly.
+func (r *shellRecovery) RendererGone(handle cef.Handle, info cef.RenderGoneInfo) {
+	if r.closing() {
+		r.log.Info("shell.renderer.recovery_skipped", "module", string(seam.ModuleShell), "receipt", true,
+			"handle", handle, "status", info.StatusName(), "reason", "window_closing")
+		return
+	}
+	now := r.now()
+	attempt := &shellRecoveryAttempt{id: string(seam.NewOpaqueID()), status: info.StatusName(), started: now}
+	r.mu.Lock()
+	if r.exhausted {
+		r.mu.Unlock()
+		r.skipExhausted(attempt.id, info.StatusName())
+		return
+	}
+	kept := r.crashes[:0]
+	for _, at := range r.crashes {
+		if now.Sub(at) < shellRecoveryWindow {
+			kept = append(kept, at)
+		}
+	}
+	r.crashes = append(kept, now)
+	attempt.count = len(r.crashes)
+	if previous := r.pending; previous != nil && previous.deadline != nil {
+		previous.deadline.Stop()
+	}
+	r.pending = attempt
+	r.mu.Unlock()
+	if attempt.count > shellRecoveryMaxInWindow {
+		r.giveUp(attempt, "crash_loop", fmt.Errorf("the UI renderer ended %d times within %d minutes",
+			attempt.count, int(shellRecoveryWindow/time.Minute)))
+		return
+	}
+	r.log.Warn("shell.renderer.recovering", "module", string(seam.ModuleShell), "receipt", true,
+		"operation_id", attempt.id, "handle", handle, "status", info.StatusName(),
+		"error_code", info.Code, "crashes_in_window", attempt.count,
+		"window_seconds", int(shellRecoveryWindow/time.Second), "action", "reload_shell_document")
+	go r.reload(attempt)
+}
+
+func (r *shellRecovery) reload(attempt *shellRecoveryAttempt) {
+	query := url.Values{}
+	query.Set("recovered", "renderer")
+	query.Set("status", attempt.status)
+	query.Set("count", strconv.Itoa(attempt.count))
+	query.Set("recovery_id", attempt.id)
+	target := cef.ShellURL + "?" + query.Encode()
+	var err error
+	for try := 1; try <= shellRecoveryNavigateAttempts; try++ {
+		if r.closing() {
+			r.log.Info("shell.renderer.recovery_skipped", "module", string(seam.ModuleShell), "receipt", true,
+				"operation_id", attempt.id, "reason", "window_closing")
+			return
+		}
+		if r.isExhausted() {
+			r.skipExhausted(attempt.id, attempt.status)
+			return
+		}
+		if err = r.navigate(target); err == nil {
+			break
+		}
+		r.log.Warn("shell.renderer.reload_refused", "module", string(seam.ModuleShell), "receipt", true,
+			"operation_id", attempt.id, "try", try, "max_tries", shellRecoveryNavigateAttempts, "cause", err.Error())
+		if try < shellRecoveryNavigateAttempts {
+			time.Sleep(time.Duration(try) * shellRecoveryNavigateBackoff)
+		}
+	}
+	if err != nil {
+		r.giveUp(attempt, "reload_refused", err)
+		return
+	}
+	r.mu.Lock()
+	if r.pending == attempt {
+		attempt.deadline = time.AfterFunc(shellRecoveryActivationTimeout, func() { r.activationTimedOut(attempt) })
+	}
+	r.mu.Unlock()
+}
+
+// Activated is called on every validated shell channel activation. Only an
+// activation after a recorded crash is a recovery.
+func (r *shellRecovery) Activated() {
+	r.mu.Lock()
+	attempt := r.pending
+	r.pending = nil
+	if attempt != nil && attempt.deadline != nil {
+		attempt.deadline.Stop()
+	}
+	r.mu.Unlock()
+	if attempt == nil {
+		return
+	}
+	r.log.Info("shell.renderer.recovered", "module", string(seam.ModuleShell), "receipt", true,
+		"operation_id", attempt.id, "previous_status", attempt.status, "crashes_in_window", attempt.count,
+		"duration_ms", r.now().Sub(attempt.started).Milliseconds())
+}
+
+func (r *shellRecovery) activationTimedOut(attempt *shellRecoveryAttempt) {
+	r.mu.Lock()
+	current := r.pending == attempt
+	if current {
+		r.pending = nil
+	}
+	r.mu.Unlock()
+	if !current || r.closing() {
+		return
+	}
+	r.giveUp(attempt, "no_activation", fmt.Errorf("the reloaded UI did not report ready within %d seconds",
+		int(shellRecoveryActivationTimeout/time.Second)))
+}
+
+func (r *shellRecovery) isExhausted() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.exhausted
+}
+
+func (r *shellRecovery) skipExhausted(operationID, status string) {
+	r.log.Info("shell.renderer.recovery_skipped", "module", string(seam.ModuleShell), "receipt", true,
+		"operation_id", operationID, "status", status, "reason", "already_exhausted")
+}
+
+func (r *shellRecovery) giveUp(attempt *shellRecoveryAttempt, reason string, cause error) {
+	r.mu.Lock()
+	already := r.exhausted
+	r.exhausted = true
+	if pending := r.pending; pending != nil && pending.deadline != nil {
+		pending.deadline.Stop()
+	}
+	r.pending = nil
+	r.mu.Unlock()
+	if already {
+		r.skipExhausted(attempt.id, attempt.status)
+		return
+	}
+	r.log.Error("shell.renderer.recovery_exhausted", "module", string(seam.ModuleShell), "receipt", true,
+		"operation_id", attempt.id, "reason", reason, "status", attempt.status,
+		"crashes_in_window", attempt.count, "cause", cause.Error(), "action", "native_alert_then_quit")
+	body := fmt.Sprintf("The Gormlin window's page process stopped (%s) and could not be restored: %s.\n\n"+
+		"Gormlin will close now. Your conversations are saved. Reopen Gormlin to continue; "+
+		"Admin > Diagnostics shows this event (operation %s).", humanStatus(attempt.status), cause.Error(), attempt.id)
+	go func() {
+		if err := r.alert(nativealert.Alert{Title: "Gormlin's window stopped working", Body: body}); err != nil {
+			r.log.Error("shell.renderer.alert_failed", "module", string(seam.ModuleShell), "receipt", true,
+				"operation_id", attempt.id, "cause", err.Error())
+		}
+		r.lostOnce.Do(func() { close(r.lost) })
+	}()
+}
+
+func humanStatus(status string) string {
+	switch status {
+	case "out_of_memory":
+		return "out of memory"
+	case "process_crashed":
+		return "it crashed"
+	case "process_was_killed":
+		return "it was killed"
+	case "launch_failed":
+		return "it could not start"
+	default:
+		return status
+	}
+}

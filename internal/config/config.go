@@ -1,0 +1,287 @@
+package config
+
+import (
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+
+	"github.com/jeffpierce/gormlin/contracts/catalog"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// Config is the process configuration snapshot used by the clean-room
+// application. Bindings are loaded from the embedded provider catalogs rather
+// than duplicated as configuration constants.
+type Config struct {
+	BootstrapConfigPath  string
+	BootstrapInputDigest string
+	BootstrapFileDigest  string            `json:"BootstrapFileDigest,omitempty"`
+	BootstrapFileLayer   map[string]string `json:"BootstrapFileLayer,omitempty"`
+	DataRoot             string
+	DebugModules         []string
+	// ReviewCoAuthorLines supplies complete Co-Authored-By trailers for review landings.
+	ReviewCoAuthorLines []string `json:"review_co_author_lines,omitempty"`
+	// Nil keeps the profile-local default; an explicit empty slice disables roots.
+	SkillsDirectories []string `json:"SkillsDirectories,omitempty"`
+	LedgerPath        string
+	ShellUDF          string
+	CodexHome         string
+	// ClaudeCredentialsPath reimplements the user-home path resolved by the
+	// read-only quarry at C:/Users/jeffr/projects/gormlin-app/internal/provider/anthropic/auth.go:24-44.
+	ClaudeCredentialsPath string
+	// ProviderOrigin is immutable first-seed provenance, retained after enrollment.
+	ProviderOrigin string `json:"ProviderOrigin,omitempty"`
+	// Providers, when present, is the normalized provider authority view.
+	// Config.Bindings is then a generated compatibility projection and is not
+	// an independently editable source of provider intent. Nil preserves the
+	// existing legacy catalog behavior exactly.
+	Providers     *ProviderState `json:"Providers,omitempty"`
+	Bindings      []catalog.ModelBinding
+	RequestLimits []seam.RequestLimitRule
+	TimeLimits    []seam.TimeLimitRule  `json:"TimeLimits,omitempty"`
+	MoneyLimits   []seam.MoneyLimitRule `json:"MoneyLimits,omitempty"`
+	// StandingAgentRevisions references immutable definition rows owned by internal/standingagent.
+	StandingAgentRevisions map[string]uint64
+	// DefaultPermissionTier is the Admin General tier for new turns. Empty
+	// legacy snapshots normalize to full in validateSnapshot.
+	DefaultPermissionTier seam.PermissionTier `json:"DefaultPermissionTier,omitempty"`
+	// ConversationPermissionTiers stores explicit per-conversation choices.
+	ConversationPermissionTiers map[string]seam.PermissionTier `json:"ConversationPermissionTiers,omitempty"`
+	// Tools carries the tools.* operator overrides (wave-5a join).
+	Tools ToolsConfig
+	// Composer is consumed live by the message bar; nil preserves the default
+	// for older profiles, while explicit zero disables the local send hold.
+	Composer *seam.ComposerSettings `json:"composer,omitempty"`
+	// BrowserHomepage is consumed by the embedded CEF Browser tab at window
+	// startup and by each Home action from the live snapshot. The app shell
+	// keeps its own fixed document URL.
+	BrowserHomepage        string `json:"BrowserHomepage,omitempty"`
+	BrowserSearchURLPrefix string `json:"BrowserSearchURLPrefix,omitempty"`
+	BrowserSidebarWidth    int    `json:"BrowserSidebarWidth,omitempty"`
+	// LoggingLevel is consumed by diag.Handler's live level filter. Format and
+	// file path are live sink-generation settings consumed by the host.
+	LoggingLevel    string `json:"LoggingLevel,omitempty"`
+	LoggingFormat   string `json:"LoggingFormat,omitempty"`
+	LoggingFilePath string `json:"LoggingFilePath,omitempty"`
+	// SessionMode is consumed at shell startup by conversation_surface: auto
+	// resumes the exact standing-route target; manual opens a new root.
+	SessionMode string `json:"SessionMode,omitempty"`
+	// Onboarding is a profile preference; it never admits or blocks normal work.
+	Onboarding string `json:"onboarding,omitempty"`
+	// PageAccessibilityPolicy stores the paired browser accessibility default
+	// chosen during setup. The browser owns applying it and per-site overrides.
+	PageAccessibilityPolicy string `json:"page_accessibility_policy,omitempty"`
+	// MaxTokens is read by the message authority for each newly admitted turn.
+	MaxTokens int64 `json:"MaxTokens,omitempty"`
+	// ThinkingLevel is read by the message authority for each newly admitted turn.
+	ThinkingLevel string `json:"ThinkingLevel,omitempty"`
+	// Temperature is a shared model default. Each provider route decides
+	// whether it can apply the value; no adapter silently forces it.
+	Temperature float64 `json:"Temperature,omitempty"`
+	// Older snapshots preserve the shipped expanded-thinking default.
+	HideThinkingByDefault          bool `json:"HideThinkingByDefault,omitempty"`
+	BrowserTrailCollapsedByDefault bool `json:"BrowserTrailCollapsedByDefault,omitempty"`
+	// EditorExecutable and EditorArguments are an explicit executable plus argv
+	// boundary. The host never parses a shell command string.
+	EditorExecutable         string   `json:"EditorExecutable,omitempty"`
+	EditorArguments          []string `json:"EditorArguments,omitempty"`
+	MemoryDatabaseDirectory  string   `json:"MemoryDatabaseDirectory,omitempty"`
+	MemoryDefaultDatabase    string   `json:"MemoryDefaultDatabase,omitempty"`
+	MemoryEmbeddingOllamaURL string   `json:"MemoryEmbeddingOllamaURL,omitempty"`
+	MemoryEmbeddingModel     string   `json:"MemoryEmbeddingModel,omitempty"`
+	MemoryEmbeddingKeepAlive string   `json:"MemoryEmbeddingKeepAlive,omitempty"`
+	MemoryEmbeddingTimeout   int      `json:"MemoryEmbeddingTimeout,omitempty"`
+	// Nil marks a legacy snapshot; explicit zero settings remain distinguishable.
+	ContextCompaction *seam.ContextCompactionSettings `json:"ContextCompaction,omitempty"`
+	// CronEnabled is the global heartbeat occurrence master switch. Nil is a
+	// pre-switch snapshot and preserves its prior per-schedule behavior.
+	CronEnabled *bool `json:"CronEnabled,omitempty"`
+	// PalaceToolFaces is the `palace_tool_faces` list: one entry per Palace tool
+	// face, each with its ID, listen address, served families, hook flag and
+	// per-database access table (docs/contracts/palace-face-access.md section 3).
+	// It is the ONE authoritative list. nil means no list is stored and serves no
+	// face; an explicit empty list means no faces. The retired single
+	// `palace_tool_face` object is migrated into the list on read and boot and is
+	// never written again (palace_tool_faces_migrate.go).
+	//
+	// The default is the ruled DISABLED face (palace_tool_face.go), so a fresh
+	// install stores exactly what it stored before the list existed.
+	// Startup precedence lives in cmd/gormlin/toolface.go, not here.
+	// palace_tool_faces.go owns the validation and the whole-list apply.
+	PalaceToolFaces []seam.FaceConfig `json:"palace_tool_faces"`
+	// PalaceSimilarity is the `palace.similarity` knob set of ruling 38, read by
+	// the similarity projection at rebuild start together with the revision it
+	// was read at (BuiltUnder.ConfigRevision). Not omitempty for the same reason the
+	// face list is not (nil and empty are different states): a persisted `{"threshold":0,…}` and an absent value
+	// must not read the same, because a zero threshold admits every pair and an
+	// absent value means the ruled default. internal/config/palace_similarity.go
+	// owns the default, the validation and the whole-value apply.
+	PalaceSimilarity seam.PalaceSimilarityPolicy `json:"PalaceSimilarity"`
+	// PalaceProfiles is the `palace.profiles` list of ruling 24 and the prime's
+	// phase-2a shape, read by scoped bootstrap's ProfileSource and by ruling 31's
+	// boot enumeration through the `standing` flag. The default is empty, so
+	// omitempty is correct here: an absent list and a stored empty list are the
+	// same state, "this install declares no profiles".
+	// internal/config/palace_profiles.go owns the validation and the whole-list
+	// apply.
+	PalaceProfiles []seam.PalaceProfile `json:"PalaceProfiles,omitempty"`
+	// MCPServers is the ordered external MCP client configuration. Public views
+	// expose literal environment keys only; server settings live in this authority.
+	MCPServers []seam.MCPServerConfig `json:"mcp_servers,omitempty"`
+	// BillingSources holds non-secret source descriptors and environment key names.
+	BillingSources []seam.BillingSourceConfig `json:"billing_sources,omitempty"`
+}
+
+// MarshalJSON preserves the legacy snapshot shape when Providers is nil. A
+// normalized provider snapshot omits the duplicate top-level Bindings view;
+// read/validation regenerates it from Providers.Desired and generations.
+func (c Config) MarshalJSON() ([]byte, error) {
+	type plainConfig Config
+	raw, err := json.Marshal(plainConfig(c))
+	if err != nil || (c.Providers == nil && !(c.SkillsDirectories != nil && len(c.SkillsDirectories) == 0)) {
+		return raw, err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return nil, err
+	}
+	if c.Providers != nil {
+		delete(fields, "Bindings")
+	}
+	// `omitempty` keeps legacy nil snapshots compact, but explicit [] means the
+	// operator disabled skill roots and must survive a durable round trip.
+	if c.SkillsDirectories != nil && len(c.SkillsDirectories) == 0 {
+		fields["SkillsDirectories"] = json.RawMessage("[]")
+	}
+	return json.Marshal(fields)
+}
+
+// FieldError identifies one invalid configuration field.
+type FieldError struct {
+	Field  string
+	Reason string
+}
+
+func (e *FieldError) Error() string {
+	return e.Field + ": " + e.Reason
+}
+
+// Defaults returns the clean-room configuration defaults.
+//
+// DataRoot is PROVISIONAL so the clean room never shares a directory with the
+// running old app at ~/.gormlin. The pending P7 row in
+// contracts/catalog/operational-ledger-contract.v1.md remains open.
+func Defaults() Config {
+	cfg := PathDefaults()
+	cronEnabled := false
+	cfg.CronEnabled = &cronEnabled
+	cfg.BrowserHomepage = defaultBrowserHomepage
+	cfg.BrowserSearchURLPrefix = defaultBrowserSearchURLPrefix
+	cfg.BrowserSidebarWidth = defaultBrowserSidebarWidth
+	cfg.LoggingLevel = defaultLoggingLevel
+	cfg.DefaultPermissionTier = seam.PermissionTierFull
+	cfg.SessionMode = defaultSessionMode
+	cfg.MaxTokens = defaultMaxTokens
+	cfg.ThinkingLevel = defaultThinkingLevel
+	cfg.Temperature = defaultTemperature
+	cfg.MemoryDatabaseDirectory = filepath.Join(cfg.DataRoot, "memory")
+	cfg.MemoryDefaultDatabase = defaultMemoryDatabase
+	cfg.MemoryEmbeddingOllamaURL = defaultMemoryEmbeddingOllamaURL
+	cfg.MemoryEmbeddingModel = defaultMemoryEmbeddingModel
+	cfg.MemoryEmbeddingKeepAlive = defaultMemoryEmbeddingKeepAlive
+	cfg.MemoryEmbeddingTimeout = defaultMemoryEmbeddingTimeout
+	contextCompaction := seam.DefaultContextCompactionSettings()
+	cfg.ContextCompaction = &contextCompaction
+	cfg.PalaceToolFaces = DefaultPalaceToolFaces()
+	cfg.PalaceSimilarity = DefaultPalaceSimilarity()
+	cfg.PalaceProfiles = DefaultPalaceProfiles()
+	cfg.MCPServers = []seam.MCPServerConfig{}
+	cfg.BillingSources = []seam.BillingSourceConfig{}
+	cfg.ReviewCoAuthorLines = []string{}
+	first := mustBinding("first", catalog.FirstBinding)
+	fastFollow := mustBinding("fast-follow", catalog.FastFollowBinding)
+
+	cfg.Bindings = []catalog.ModelBinding{first, fastFollow}
+	return cfg
+}
+
+const defaultBrowserHomepage = "gormlin://home"
+const defaultBrowserSearchURLPrefix = "https://www.google.com/search?q="
+const defaultBrowserSidebarWidth = 244
+const defaultLoggingLevel = "info"
+const defaultLoggingFormat = "json"
+const defaultSessionMode = "auto"
+const defaultMaxTokens int64 = 65536
+const defaultThinkingLevel = "medium"
+const defaultTemperature = seam.DefaultGeneralTemperature
+const defaultMemoryDatabase = "gormlin"
+const defaultMemoryEmbeddingOllamaURL = "http://localhost:11434"
+const defaultMemoryEmbeddingModel = "qwen3-embedding:0.6b"
+const defaultMemoryEmbeddingKeepAlive = "0"
+const defaultMemoryEmbeddingTimeout = 120
+
+// WithDataRoot returns a copy using root and, unless overridden, paths derived
+// from the previous DataRoot. A path is considered explicitly set when it is
+// non-empty and differs from the old root's derived default; this comparison is
+// intentional because exported fields can be changed directly by callers.
+func (c Config) WithDataRoot(root string) Config {
+	oldLedgerPath := ledgerPath(c.DataRoot)
+	oldShellUDF := filepath.Join(c.DataRoot, "shell-udf")
+	oldMemoryDir := filepath.Join(c.DataRoot, "memory")
+	ledgerWasExplicit := c.LedgerPath != "" && c.LedgerPath != oldLedgerPath
+	shellUDFWasExplicit := c.ShellUDF != "" && c.ShellUDF != oldShellUDF
+	memoryWasExplicit := c.MemoryDatabaseDirectory != "" && c.MemoryDatabaseDirectory != oldMemoryDir
+
+	c.DataRoot = root
+	if !ledgerWasExplicit {
+		c.LedgerPath = ledgerPath(root)
+	}
+	if !shellUDFWasExplicit {
+		c.ShellUDF = filepath.Join(root, "shell-udf")
+	}
+	if !memoryWasExplicit {
+		c.MemoryDatabaseDirectory = filepath.Join(root, "memory")
+	}
+	return c
+}
+
+// ResolveModels applies the per-binding model resolver (models.go) to every
+// loaded binding and logs one boot receipt line per binding with the resolved
+// model and the layer that supplied it. The operator override argument is
+// empty for every binding because no config-file override field exists yet
+// (models.go documents the planned keys; first-boot/onboarding will write
+// them later per Jeff's 2026-09-16 ruling), so today's receipts normally read
+// source=ledger. A binding that resolves to no model at all is a boot-time
+// error — never a silently substituted default.
+func (c *Config) ResolveModels(log *slog.Logger) error {
+	if log == nil {
+		log = slog.Default()
+	}
+	for i := range c.Bindings {
+		b := &c.Bindings[i]
+		resolved, err := ResolveModel(b.SelectionOrder, "")
+		if err != nil {
+			return fmt.Errorf("config: resolve model for binding %s: %w", b.SelectionOrder, err)
+		}
+		b.Coordinate.VendorModelID = resolved.ModelID
+		b.ModelSelectionHold = false
+		log.Info("boot receipt", "module", "config", "receipt", true, "stage", "model-resolve",
+			"binding", string(b.SelectionOrder), "model_binding_id", string(b.Coordinate.ModelBindingID),
+			"model", resolved.ModelID, "source", string(resolved.Source))
+	}
+	return nil
+}
+
+func ledgerPath(dataRoot string) string {
+	return filepath.Join(dataRoot, "ledger", "gormlin-ledger.db")
+}
+
+func userHomeDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		panic(fmt.Errorf("config: resolve user home directory: %w", err))
+	}
+	return home
+}

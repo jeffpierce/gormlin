@@ -1,0 +1,205 @@
+// Package jobcontrol joins durable command-job state, contained processes and
+// bounded output. Background jobs have independent lifetimes; foreground parent
+// cancellation remains authoritative until their exact waiter is transferred.
+package jobcontrol
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+type Options struct {
+	Store       seam.JobRepository
+	Sources     seam.JobSourceAuthority
+	OutputStore seam.JobOutputRepository
+	Launcher    seam.JobProcessLauncher
+	Owner       seam.HostProcessIdentity
+	Observe     seam.HostProcessObserver
+	KillOrphan  func(context.Context, seam.HostProcessIdentity) (bool, error)
+	Logger      *slog.Logger
+}
+
+type Authority struct {
+	Options
+	admitMu   sync.RWMutex // Admissions share; shutdown takes the exclusive barrier.
+	mu        sync.Mutex   // Protects only in-memory map publication.
+	live      map[seam.JobTarget]*execution
+	wg        sync.WaitGroup
+	controls  sync.WaitGroup
+	closing   atomic.Bool
+	closeOnce sync.Once
+	closed    chan struct{}
+}
+
+type execution struct {
+	job             seam.JobRecord
+	process         seam.JobProcess
+	capture         seam.JobOutputCapture
+	launchCancel    context.CancelFunc
+	ready, done     chan struct{}
+	transferred     chan struct{}
+	transferOnce    sync.Once
+	readyOnce       sync.Once
+	shutdown        atomic.Bool
+	processComplete atomic.Bool
+}
+
+func New(options Options) (*Authority, error) {
+	if options.Store == nil || options.OutputStore == nil || options.Launcher == nil ||
+		options.Owner.MachineID == "" || options.Owner.PID == 0 || options.Owner.CreationToken == "" {
+		return nil, problem(seam.CodeJobInvalid, "command-job authorities or owner are unavailable")
+	}
+	if options.Logger == nil {
+		options.Logger = slog.Default()
+	}
+	options.Logger = options.Logger.With("module", "jobs")
+	return &Authority{Options: options, live: make(map[seam.JobTarget]*execution), closed: make(chan struct{})}, nil
+}
+
+func (a *Authority) Start(ctx context.Context, intent seam.JobStartIntent, spec seam.JobProcessSpec) (seam.JobAdmission, error) {
+	if intent.Producer.Kind == "work" {
+		qualified, _, err := a.QualifyJobProducer(ctx, intent.Producer)
+		if err != nil {
+			return seam.JobAdmission{}, err
+		}
+		intent.Producer = qualified
+	}
+	if err := validateProducer(intent.Producer); err != nil {
+		return seam.JobAdmission{}, err
+	}
+	// Host owner and digest are computed here, never accepted from tool JSON.
+	intent.Owner = a.Owner
+	digest, err := startDigest(intent)
+	if err != nil {
+		return seam.JobAdmission{}, err
+	}
+	intent.RequestDigest = digest
+	intent.Command.Executable = spec.Executable
+	intent.Command.ResolvedWorkdir = spec.Workdir
+	intent.Command.Argv = append([]string(nil), spec.Args...)
+	spec.Args, spec.Env = append([]string(nil), spec.Args...), cloneEnv(spec.Env)
+	a.admitMu.RLock()
+	defer a.admitMu.RUnlock()
+	if a.closing.Load() {
+		return seam.JobAdmission{}, problem(seam.CodeJobDenied, "command-job owner is shutting down or requires recovery")
+	}
+	admission, err := a.Store.Admit(ctx, intent)
+	if err != nil || admission.Replayed {
+		return admission, err
+	}
+	launchCtx, cancel := context.WithCancel(context.Background())
+	e := &execution{job: admission.Job, launchCancel: cancel, ready: make(chan struct{}), done: make(chan struct{})}
+	a.mu.Lock()
+	a.live[e.job.JobTarget] = e
+	a.wg.Add(1)
+	a.mu.Unlock()
+	go a.run(launchCtx, e, spec)
+	a.Logger.Info("job admitted to owned execution", "receipt", true, "job_id", e.job.JobID,
+		"job_attempt_id", e.job.JobAttemptID, "operation_id", e.job.Producer.OperationID,
+		"tool_call_id", e.job.Producer.ToolCallID)
+	return admission, nil
+}
+
+func startDigest(intent seam.JobStartIntent) (string, error) {
+	request := struct {
+		Producer         seam.JobProducer
+		Command          string
+		Args             []string
+		Runtime, Workdir string
+	}{intent.Producer, intent.Command.Command, append([]string{}, intent.Command.Args...), intent.Command.Runtime, intent.Command.Workdir}
+	data, err := json.Marshal(request)
+	if err != nil {
+		return "", problem(seam.CodeJobInvalid, "command-job request cannot be normalized")
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+func cloneEnv(env []string) []string {
+	if env == nil {
+		return nil
+	}
+	return append([]string{}, env...)
+}
+
+func (e *execution) publishReady() { e.readyOnce.Do(func() { close(e.ready) }) }
+
+func (a *Authority) lookup(target seam.JobTarget) *execution {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.live[target]
+}
+
+func durableContext() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), 10*time.Second)
+}
+
+func problem(code seam.Code, message string) error {
+	return seam.TypedError{Code: code, Message: message}
+}
+
+func validateProducer(p seam.JobProducer) error {
+	if p.PrincipalID == "" || p.HostID == "" || p.Kind == "" || p.ConversationID == "" || p.StandingAgentID == "" || p.OperationID == "" || p.ToolCallID == "" || p.ConfigRevision.IsZero() {
+		return problem(seam.CodeJobInvalid, "accepted command-job producer coordinates are incomplete")
+	}
+	if p.Origin != nil {
+		origin := p.Origin
+		if origin.Kind != p.Kind || origin.ConversationID != p.ConversationID ||
+			(origin.Endpoint.PrincipalID != "" && origin.Endpoint.PrincipalID != p.PrincipalID) ||
+			(origin.Endpoint.HostID != "" && origin.Endpoint.HostID != p.HostID) {
+			return problem(seam.CodeJobConflict, "command-job producer differs from accepted origin")
+		}
+	}
+	return nil
+}
+
+func errorCode(err error) seam.Code {
+	var jobError interface{ JobErrorCode() seam.Code }
+	if errors.As(err, &jobError) {
+		return jobError.JobErrorCode()
+	}
+	var typed seam.TypedError
+	if errors.As(err, &typed) {
+		return typed.Code
+	}
+	var pointer *seam.TypedError
+	if errors.As(err, &pointer) {
+		return pointer.Code
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "dependency_timeout"
+	}
+	if errors.Is(err, context.Canceled) {
+		return "dependency_cancelled"
+	}
+	return "dependency_failure"
+}
+
+func (a *Authority) recordError(e *execution, phase string, err error) {
+	if err == nil {
+		return
+	}
+	fields := []any{"job_id", e.job.JobID, "job_attempt_id", e.job.JobAttemptID,
+		"operation_id", e.job.Producer.OperationID, "phase", phase, "cause_code", errorCode(err)}
+	var processError interface{ ProcessFailureStage() string }
+	if errors.As(err, &processError) {
+		fields = append(fields, "process_stage", processError.ProcessFailureStage())
+	}
+	var number syscall.Errno
+	if errors.As(err, &number) {
+		fields = append(fields, "os_error", uint64(number))
+	}
+	a.Logger.Error("job dependency failed", fields...)
+}
+
+var _ seam.CommandJobs = (*Authority)(nil)

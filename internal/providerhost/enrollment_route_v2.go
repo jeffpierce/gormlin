@@ -1,0 +1,230 @@
+package providerhost
+
+import (
+	"context"
+	"github.com/jeffpierce/gormlin/internal/config"
+	"github.com/jeffpierce/gormlin/internal/credentialsource"
+	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/provideractivation"
+	"github.com/jeffpierce/gormlin/internal/providerconfig"
+	"github.com/jeffpierce/gormlin/internal/seam"
+	"time"
+)
+
+func (a *EnrollmentAdmin) EnrollProviderRoute(ctx context.Context, request seam.ProviderRouteEnrollment, endpoint seam.SurfaceEndpoint) (seam.ProviderRouteEnrollmentReply, error) {
+	if ctx == nil || a == nil {
+		return seam.ProviderRouteEnrollmentReply{}, enrollmentError(seam.CodeRouteUnavailable, "enrollment_admin_unavailable")
+	}
+	operation, finish := a.TrackConnection(request.CommandID, endpoint)
+	defer finish()
+	ctx, stop := connectionContext(ctx, operation)
+	defer stop()
+	return a.enrollProviderRoute(ctx, request, endpoint, routeEnrollmentDigest(request, endpoint), nil)
+}
+
+// before runs only after exact intent replay/commit resolution, before publication.
+func (a *EnrollmentAdmin) enrollProviderRoute(ctx context.Context, request seam.ProviderRouteEnrollment, endpoint seam.SurfaceEndpoint, digest string, before func(context.Context) error) (seam.ProviderRouteEnrollmentReply, error) {
+	var out seam.ProviderRouteEnrollmentReply
+	if ctx == nil || a == nil || a.db == nil || a.config == nil || a.resources == nil || a.resources.Activation == nil || a.resources.Runtime == nil || a.resources.Credentials == nil {
+		return out, enrollmentError(seam.CodeRouteUnavailable, "enrollment_admin_unavailable")
+	}
+	ctx, finish, operationErr := a.resources.beginPreparation(ctx)
+	if operationErr != nil {
+		return out, operationErr
+	}
+	defer finish()
+	if request.ExecutionMode == "" {
+		request.ExecutionMode = seam.ExecutionModeOrdinary
+	}
+	if err := ValidateProviderRouteEnrollment(request); err != nil {
+		return out, err
+	}
+	if !endpointValid(endpoint) {
+		return out, enrollmentError(seam.CodeProtocolUnqualified, "enrollment_endpoint_invalid")
+	}
+	select {
+	case a.gate <- struct{}{}:
+		defer func() { <-a.gate }()
+	case <-ctx.Done():
+		return out, ctx.Err()
+	}
+	command, found, err := a.readRouteEnrollmentIntent(ctx, request, endpoint, digest)
+	if err != nil {
+		return out, err
+	}
+	if !found {
+		snapshot, readErr := a.config.Read(ctx)
+		if readErr != nil {
+			return out, readErr
+		}
+		if err := verifyClaudeOAuthEnrollmentSource(ctx, snapshot, request); err != nil {
+			return out, err
+		}
+		request.ExpectedRevision = snapshot.Revision
+		command, err = a.prepareRouteEnrollmentCommand(ctx, snapshot, request, endpoint)
+		if err != nil {
+			return out, err
+		}
+		command, err = a.saveRouteEnrollmentIntent(ctx, request, endpoint, digest, command)
+		if err != nil {
+			return out, err
+		}
+	}
+	started := time.Now()
+	prepared := false
+	delay := 25 * time.Millisecond
+	for {
+		_, committed, observeErr := a.resources.Activation.LookupProviders(ctx, command)
+		if observeErr != nil {
+			return out, observeErr
+		}
+		if !committed {
+			command, err = a.refreshRouteEnrollmentIntent(ctx, request, endpoint, digest, command)
+			if err != nil {
+				return out, err
+			}
+			if before != nil && !prepared {
+				if err = before(ctx); err != nil {
+					return out, err
+				}
+				prepared = true
+			}
+		}
+		request.ExpectedRevision = command.Config.ExpectedRevision
+		receipt, applyErr := a.resources.Activation.ApplyProviders(ctx, command)
+		if applyErr != nil {
+			code, cause := enrollmentFailureCategory(applyErr)
+			if code == string(seam.CodeConfigStale) || cause == "provider_runtime_not_ready" {
+				a.log.Warn("provider route enrollment observing current publication", "module", "config", "command_id", request.CommandID, "route_id", request.RouteInstanceID, "cause", cause, "retry_ms", delay.Milliseconds())
+				select {
+				case <-ctx.Done():
+					return out, ctx.Err()
+				case <-time.After(delay):
+				}
+				if delay < time.Second {
+					delay *= 2
+				}
+				continue
+			}
+			a.log.Warn("provider route enrollment activation unconfirmed", "module", "config", "command_id", request.CommandID, "route_id", request.RouteInstanceID, "cause", cause, "error_code", code, "elapsed_ms", time.Since(started).Milliseconds())
+			return out, applyErr
+		}
+		if receipt.CommandID != request.CommandID || receipt.Outcome != "applied" || receipt.ReceiptID == "" || receipt.ResultingRevision != request.ExpectedRevision+1 {
+			return out, enrollmentError(seam.CodeRouteUnavailable, "enrollment_receipt_unconfirmed")
+		}
+		topology, readErr := NewAdminReader(a.config, a.resources).ReadProviderTopology(ctx)
+		if readErr != nil {
+			return out, readErr
+		}
+		// An applied mutation is recognized independently of current route resources.
+		// Exact desired/source/payer identity remains observable in the readback.
+		if !routeEnrollmentReadbackMatches(topology, request, receipt.ResultingRevision) {
+			return out, enrollmentError(seam.CodeRouteUnavailable, "enrollment_readback_changed")
+		}
+		return seam.ProviderRouteEnrollmentReply{SchemaVersion: seam.ProviderRouteEnrollmentSchema, CommandID: request.CommandID, ReceiptID: receipt.ReceiptID, ResultingRevision: receipt.ResultingRevision, AccountID: request.AccountID, RouteInstanceID: request.RouteInstanceID, CredentialReferenceID: request.CredentialReferenceID, Topology: topology}, nil
+	}
+}
+
+// verifyClaudeOAuthEnrollmentSource rechecks the configured OAuth record
+// before creating a durable subscription-route intent. Discovery is a useful
+// candidate observation, but it can become stale before the operator continues.
+// A readable OAuth-shaped record still makes no authentication or billing claim.
+func verifyClaudeOAuthEnrollmentSource(ctx context.Context, snapshot config.Snapshot, request seam.ProviderRouteEnrollment) error {
+	legacy := routeEnrollmentLegacy(request)
+	route, ok := enrollmentRouteForRequest(legacy)
+	if !ok || route.descriptor.ID != providerconfig.RouteTypeAnthropicSubscriptionMessages ||
+		!route.fileSource || route.sourceKind != credentialsource.AnthropicVendorObserver {
+		return nil
+	}
+	found, _, err := credentialsource.ClaudeOAuthSignInPresence(ctx, snapshot.Config.ClaudeCredentialsPath)
+	if err != nil {
+		return enrollmentError(seam.CodeCredentialUnavailable, "claude_oauth_source_unavailable")
+	}
+	if !found {
+		return enrollmentError(seam.CodeCredentialUnavailable, "claude_oauth_sign_in_not_found")
+	}
+	return nil
+}
+
+func routeEnrollmentReadbackMatches(topology seam.ProviderTopology, request seam.ProviderRouteEnrollment, _ uint64) bool {
+	policy, ok := enrollmentRouteForRequest(routeEnrollmentLegacy(request))
+	if !ok {
+		return false
+	}
+	sourceFound := false
+	for _, credential := range topology.Credentials {
+		if credential.ID == request.CredentialReferenceID && credential.AccountID == request.AccountID && credential.SourceID == request.CredentialSourceID {
+			sourceFound = true
+			break
+		}
+	}
+	if !sourceFound {
+		return false
+	}
+	for _, route := range topology.Routes {
+		if route.ID == request.RouteInstanceID && route.TypeID == policy.descriptor.ID && route.AccountID == request.AccountID && route.CredentialID == request.CredentialReferenceID && route.BillingLaneID == request.BillingLaneID && len(route.Modes) == 1 && route.Modes[0] == request.ExecutionMode {
+			return true
+		}
+	}
+	return false
+}
+func routeEnrollmentLegacy(r seam.ProviderRouteEnrollment) seam.ProviderEnrollment {
+	return seam.ProviderEnrollment{CommandID: r.CommandID, ExpectedRevision: r.ExpectedRevision, RouteTypeID: r.RouteTypeID, ExecutionMode: r.ExecutionMode, NativeExecutable: r.NativeExecutable, NativeInstallationPath: r.NativeInstallationPath,
+		AccountID: r.AccountID, AccountLabel: r.AccountLabel, AccountPurpose: r.AccountPurpose, BillingLaneID: r.BillingLaneID, BillingLaneLabel: r.BillingLaneLabel,
+		RouteInstanceID: r.RouteInstanceID, RouteLabel: r.RouteLabel, CredentialSourceID: r.CredentialSourceID, CredentialSourceKind: r.CredentialSourceKind,
+		CredentialReferenceID: r.CredentialReferenceID, BaseURL: r.BaseURL, EnvironmentName: r.EnvironmentName, LocalOnly: r.LocalOnly}
+}
+
+func (a *EnrollmentAdmin) prepareRouteEnrollmentCommand(ctx context.Context, snapshot config.Snapshot, request seam.ProviderRouteEnrollment, endpoint seam.SurfaceEndpoint) (provideractivation.ProviderCommand, error) {
+	legacy := routeEnrollmentLegacy(request)
+	routeInfo, ok := enrollmentRouteForRequest(legacy)
+	if !ok {
+		return provideractivation.ProviderCommand{}, enrollmentError(seam.CodeProtocolUnqualified, "enrollment_route_invalid")
+	}
+	desired := snapshot.Config.Providers.Desired.DeepCopy()
+	if err := checkRouteEnrollmentIDs(ctx, a.db, desired, request); err != nil {
+		return provideractivation.ProviderCommand{}, err
+	}
+	installation, executable, err := a.enrollmentNativeInstallation(ctx, routeInfo, legacy)
+	if err != nil {
+		return provideractivation.ProviderCommand{}, err
+	}
+	if err := appendRouteEnrollmentEntities(&desired, routeInfo, legacy, executable, installation); err != nil {
+		return provideractivation.ProviderCommand{}, err
+	}
+	command, err := buildNormalizedCommand(ctx, snapshot, a.resources.Credentials, "", request.CommandID, "gui", &endpoint)
+	if err != nil {
+		return provideractivation.ProviderCommand{}, enrollmentError(seam.CodeRouteUnavailable, "enrollment_historical_plan_unavailable")
+	}
+	if command.RouteGrantRevisions == nil {
+		command.RouteGrantRevisions = make(map[string]map[seam.ExecutionMode]int64)
+	}
+	command.Config.Desired = desired
+	locator, err := a.enrollmentSourceLocator(ctx, snapshot, routeInfo, request)
+	if err != nil {
+		return provideractivation.ProviderCommand{}, err
+	}
+	plan, err := enrollmentActivationPlan(desired, routeInfo, legacy, request.CommandID, locator)
+	if err != nil {
+		return provideractivation.ProviderCommand{}, err
+	}
+	command.Credentials = append(command.Credentials, plan)
+
+	command.RouteGrantRevisions[request.RouteInstanceID] = map[seam.ExecutionMode]int64{request.ExecutionMode: 1}
+	generations := map[string]int{}
+	for id, generation := range snapshot.Config.Providers.RouteGenerations {
+		generations[id] = generation
+	}
+	generations[request.RouteInstanceID] = 1
+	if !desired.ValidateStructure(providerconfig.DefaultRegistry()).Valid() {
+		return provideractivation.ProviderCommand{}, enrollmentError(seam.CodeConfigInvalid, "enrollment_candidate_invalid")
+	}
+	if _, _, err := config.ValidateProviderState(config.ProviderState{Desired: desired, RouteGenerations: generations}, providerconfig.DefaultRegistry()); err != nil {
+		return provideractivation.ProviderCommand{}, enrollmentError(seam.CodeConfigInvalid, "enrollment_candidate_invalid")
+	}
+	return command, nil
+}
+
+func checkRouteEnrollmentIDs(ctx context.Context, db *ledger.Ledger, desired providerconfig.Desired, request seam.ProviderRouteEnrollment) error {
+	return checkEnrollmentIDs(ctx, db, desired, routeEnrollmentLegacy(request))
+}

@@ -1,0 +1,56 @@
+@import '../tokens/index.css';
+
+.transcriptViewport {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.transcriptViewport__scroller {
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.transcriptViewport__scroller:focus-visible {
+  outline: var(--focus-outline-width) solid var(--color-border-focus);
+  outline-offset: calc(-1 * var(--focus-outline-offset));
+}
+
+/* Transcript owns content styling; the viewport owns the one scroll surface. */
+.transcriptViewport__scroller > .gormlinTranscript {
+  min-height: 100%;
+  overflow: visible;
+}
+.transcriptViewport__scroller:has(> .layout__inlineReview) > .gormlinTranscript { min-height: 0; }
+.layout__inlineReview { max-width: 940px; width: 100%; margin: 0 auto; padding: 0 20px 18px; }
+
+.transcriptViewport__jump {
+  position: absolute;
+  inset-inline-end: var(--space-lg);
+  bottom: var(--space-md);
+  display: block;
+  min-height: var(--space-3xl);
+  max-width: calc(100% - var(--space-lg) * 2);
+  padding: 0 var(--space-lg);
+  border: var(--space-hairline) solid var(--color-border-default);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-raised);
+  color: var(--color-text-emphasis);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--font-size-13);
+  font-weight: var(--font-weight-semibold);
+}
+
+.transcriptViewport__jump:hover { background: var(--color-surface-sunken); }
+
+@media (forced-colors: active) {
+  .transcriptViewport__jump {
+    border-color: CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+}

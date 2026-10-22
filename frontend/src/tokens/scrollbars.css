@@ -1,0 +1,65 @@
+/*
+ * App-owned scroll surfaces use one compact geometry. Native browser content
+ * lives outside this document and keeps its own scrollbar styling.
+ */
+@layer base {
+  /* Firefox has no WebKit pseudo-elements; keep its fallback compact without
+   * changing the explicit 9px geometry used by Chromium/WebView surfaces. */
+  @supports not selector(::-webkit-scrollbar) {
+    :where(html, body, body *) {
+      scrollbar-width: thin;
+      scrollbar-color: var(--color-scrollbar-thumb) var(--color-scrollbar-track);
+    }
+  }
+
+  :where(html, body, body *)::-webkit-scrollbar {
+    width: 9px;
+    height: 9px;
+  }
+
+  :where(html, body, body *)::-webkit-scrollbar-track {
+    background: var(--color-scrollbar-track);
+  }
+
+  :where(html, body, body *)::-webkit-scrollbar-thumb {
+    border: 0;
+    border-radius: 5px;
+    background: var(--color-scrollbar-thumb);
+  }
+
+  :where(html, body, body *)::-webkit-scrollbar-thumb:vertical { min-height: 24px; }
+  :where(html, body, body *)::-webkit-scrollbar-thumb:horizontal { min-width: 24px; }
+
+  :where(html, body, body *)::-webkit-scrollbar-button {
+    width: 0;
+    height: 0;
+    display: none;
+  }
+
+  :where(html, body, body *)::-webkit-scrollbar-thumb:hover,
+  :where(html, body, body *)::-webkit-scrollbar-thumb:active {
+    background: var(--color-scrollbar-thumb-hover);
+  }
+
+  :where(html, body, body *)::-webkit-scrollbar-corner {
+    background: var(--color-scrollbar-track);
+  }
+
+  @media (forced-colors: active) {
+    :where(html, body, body *) {
+      scrollbar-color: auto;
+    }
+
+    :where(html, body, body *)::-webkit-scrollbar-track,
+    :where(html, body, body *)::-webkit-scrollbar-corner {
+      background: Canvas;
+    }
+
+    :where(html, body, body *)::-webkit-scrollbar-thumb,
+    :where(html, body, body *)::-webkit-scrollbar-thumb:hover,
+    :where(html, body, body *)::-webkit-scrollbar-thumb:active {
+      border-color: Canvas;
+      background: ButtonText;
+    }
+  }
+}

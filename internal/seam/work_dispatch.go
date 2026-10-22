@@ -1,0 +1,71 @@
+package seam
+
+import (
+	"context"
+	"time"
+)
+
+// WorkDispatchCommand explicitly qualifies a current head for one accepted
+// work origin. Input and binding are loaded from that immutable origin.
+type WorkDispatchCommand struct {
+	CommandID              OpaqueID               `json:"command_id"`
+	WorkOriginID           OpaqueID               `json:"work_origin_id"`
+	ProducerRevision       int64                  `json:"producer_revision"`
+	Target                 ConversationCoordinate `json:"target"`
+	ExpectedConfigRevision uint64                 `json:"expected_config_revision"`
+	Stream                 bool                   `json:"stream"`
+	ClientCapabilities     ClientCapabilities     `json:"client_capabilities"`
+	// Successor coordinates are present only after an exact committed context
+	// rollover. Inbox rows remain host-owned and are claimed with admission.
+	Sequence            uint64      `json:"sequence,omitempty"`
+	PreviousOperationID OpaqueID    `json:"previous_operation_id,omitempty"`
+	RolloverCommandID   OpaqueID    `json:"rollover_command_id,omitempty"`
+	InboxItems          []OpaqueID  `json:"inbox_items,omitempty"`
+	InboxBatch          []InboxItem `json:"inbox_batch,omitempty"`
+}
+
+// AcceptedWorkOrigin is host-stamped provenance, never authority supplied by a page.
+// InvocationID is the child invocation identity for a child origin and the work
+// invocation identity for a wake; these are one identity, not two records.
+type AcceptedWorkOrigin struct {
+	WorkOriginID      OpaqueID `json:"work_origin_id"`
+	OriginOperationID OpaqueID `json:"origin_operation_id"`
+	InvocationID      OpaqueID `json:"invocation_id"`
+	// OriginKind is copied from the validated durable work-origin record. It
+	// distinguishes child work from its message producer identity.
+	OriginKind string               `json:"origin_kind,omitempty"`
+	Producer   WorkProducerIdentity `json:"producer"`
+}
+
+// WorkDispatchAdmission is a process-local host capability implemented by the
+// conversation authority. A JSON identity is never an implementation of it.
+type WorkDispatchAdmission interface {
+	MatchesStores(MessageStore, DispatchJournal) bool
+	Prepare(context.Context) (SendCommand, *Accepted, error)
+	BeginWorkDispatch(context.Context, SendCommand, Accepted) (*Accepted, error)
+	RecordWorkDecision(context.Context, SendCommand, Accepted, Outcome) (*WorkAdmissionDecision, *Accepted, error)
+}
+
+// WorkSendResult distinguishes a saved acceptance or refusal from a fresh decision.
+// Replayed never starts a provider or emits a second synthetic lifecycle.
+type WorkSendResult struct {
+	Accepted Accepted `json:"accepted"`
+	Replayed bool     `json:"replayed"`
+}
+
+// WorkInvocation joins immutable work admission to the existing provider
+// lifecycle. State/Active are retained dispatch facts, not proof of liveness.
+type WorkInvocation struct {
+	InvocationID    OpaqueID            `json:"invocation_id"`
+	WorkOriginID    OpaqueID            `json:"work_origin_id"`
+	Sequence        uint64              `json:"sequence"`
+	Command         WorkDispatchCommand `json:"command"`
+	RequestDigest   string              `json:"request_digest"`
+	Accepted        Accepted            `json:"accepted"`
+	State           string              `json:"state"`
+	Active          bool                `json:"active"`
+	EffectStartedAt *time.Time          `json:"effect_started_at"`
+	TerminalAt      *time.Time          `json:"terminal_at"`
+	Result          *Result             `json:"result"`
+	CreatedAt       time.Time           `json:"created_at"`
+}

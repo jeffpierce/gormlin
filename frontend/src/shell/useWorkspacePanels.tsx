@@ -1,0 +1,91 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { AdminView, type AdminSection } from '../admin/AdminView';
+import { useControlPlanePanels } from '../control-plane/ControlPlanePanels';
+import type { useConversationControllers } from './useConversationControllers';
+import type { useUsageDialog } from './useUsageDialog';
+import type { StageTab } from './Stage';
+import { useOnboardingState } from '../onboarding/useOnboardingState';
+import { OnboardingStateRow } from '../onboarding/OnboardingStateRow';
+import { stateFor } from '../state-vocab';
+import { OnboardingWizard } from '../onboarding/OnboardingWizard';
+import { useAlertNotifications } from '../control-plane/useAlertNotifications';
+import { useAlertActivationRoute } from '../control-plane/useAlertActivationRoute';
+import type { AlertEvent } from '../bridge/alertsWire';
+import type { AnnouncementLevel } from './useAnnouncer';
+import { useMemoryBankController } from '../admin/useMemoryBankController';
+import { useMemorySemanticController } from '../admin/useMemorySemanticController';
+import { useMemoryIndexController } from '../admin/useMemoryIndexController';
+import { useMemoryGraphMutationController } from '../admin/useMemoryGraphMutationController';
+
+interface WorkspacePanelsOptions {
+  readonly displayControls?: ReactNode;
+  readonly announce: (level: AnnouncementLevel, message: string) => void;
+  readonly host: ReturnType<typeof useConversationControllers>;
+  readonly usage: ReturnType<typeof useUsageDialog>;
+  readonly enabled: boolean;
+  readonly activeSurface: string;
+  readonly onSelectSurface: (tab: StageTab) => void;
+  readonly onOpenConversation: (id: string) => Promise<void>;
+  readonly onOpenChat: () => void;
+  readonly onProbeBoard: () => void;
+}
+
+/** Shared observations and exact navigation outlive individual stage panels. */
+export function useWorkspacePanels({ host, usage, enabled, activeSurface, onSelectSurface,
+  onOpenConversation, onOpenChat, onProbeBoard, announce, displayControls }: WorkspacePanelsOptions) {
+  const [adminSection, setAdminSection] = useState<AdminSection>('general');
+  const [policyParkFocusId, setPolicyParkFocusId] = useState<string | undefined>();
+  const memoryBank = useMemoryBankController(host.client, activeSurface === 'admin' && adminSection === 'memory' && Boolean(host.ready));
+  const memorySemantic = useMemorySemanticController(host.client, memoryBank, activeSurface === 'admin' && adminSection === 'memory' && Boolean(host.ready));
+  const memoryIndex = useMemoryIndexController(host.client, memoryBank, activeSurface === 'admin' && adminSection === 'memory' && Boolean(host.ready));
+  const memoryGraph = useMemoryGraphMutationController(host.client, memoryBank, activeSurface === 'admin' && adminSection === 'memory' && Boolean(host.ready), host.ready?.endpoint?.principal_id);
+  const setup = useOnboardingState(host.client, Boolean(host.ready));
+ useEffect(() => { if (setup.error) announce('polite', setup.error); }, [setup.error, announce]);
+ useEffect(() => { if (setup.accessibility.error) announce('polite', setup.accessibility.error); }, [setup.accessibility.error, announce]);
+ useEffect(() => { if (setup.modelDefault.error) announce('polite', setup.modelDefault.error); }, [setup.modelDefault.error, announce]);
+  const alerts = useAlertNotifications(host.client, Boolean(host.ready) && setup.phase !== 'setup', host.ready?.endpoint?.principal_id, announce);
+  const onOpenAdmin = (section: AdminSection) => {
+    setAdminSection(section); onSelectSurface('admin');
+    requestAnimationFrame(() => (document.getElementById(`admin-section-${section}`) ?? document.getElementById(`admin-${section}-heading`))?.focus());
+  };
+  const leaveSetup = async (result: 'skipped' | 'completed') => {
+    setup.finish(result); onOpenChat();
+    // Refresh is useful observation; it cannot veto the explicit session exit.
+    void Promise.allSettled([host.providerTopology.refresh(), host.refreshChatModels()]);
+  };
+  const adminReadsRuns = activeSurface === 'admin' && adminSection === 'runs' && Boolean(host.ready);
+  const panels = useControlPlanePanels(host.client, (enabled || activeSurface === 'chat' || adminReadsRuns) && setup.phase !== 'setup', Boolean(host.ready), onOpenConversation,
+    onSelectSurface, activeSurface, host.ready?.endpoint, host.selectedRouteModel, onOpenChat, policyParkFocusId);
+  const onOpenAlertEvent = (event: AlertEvent) => {
+    if (event.policy_park_id) {
+      setPolicyParkFocusId(undefined);
+      requestAnimationFrame(() => setPolicyParkFocusId(event.policy_park_id));
+      onSelectSurface('board');
+      return;
+    }
+    if (panels.onOpenAlertRun(event)) return;
+    onOpenAdmin('alerts');
+    requestAnimationFrame(() => { const target = document.getElementById(event.event_kind === 'tokens:ceiling_reached' ? 'alerts-ceilings-heading-table' : 'alert-activity-heading'); target?.focus({ preventScroll: true }); target?.scrollIntoView({ block: 'start' }); });
+  };
+  // A clicked OS notification arrives on the alerts projection the host already
+  // publishes. An exact event opens through the same navigation as the in-app
+  // Open control; a settled or replaced target returns its state instead, and the
+  // Alerts surface shows that rather than a stale destination.
+  const alertActivation = useAlertActivationRoute(alerts.view, onOpenAlertEvent, announce, host.ready?.endpoint?.principal_id);
+  const selectedBinding = host.bindings.find((binding) => binding.model_binding_id === host.selectedBindingId);
+  const admin = <><AdminView displayControls={displayControls} client={host.client} memoryBank={memoryBank} memorySemantic={memorySemantic} memoryIndex={memoryIndex} memoryGraph={memoryGraph} alerts={alerts} alertActivation={alertActivation} onOpenAlertEvent={onOpenAlertEvent} topology={host.providerTopology} ready={host.activeReady}
+    commandJobs={panels.commandJobs} runListObservation={panels.runListObservation} teamsChannels={panels.teamsChannels} selectedRunId={panels.selectedRunId} onSelectRun={panels.onSelectRun}
+    section={adminSection} onSectionChange={setAdminSection} operations={host.operations}
+    selectedBinding={selectedBinding} selectedRouteModel={host.selectedRouteModel} conversationId={host.activeId ?? undefined} bindings={host.bindings}
+    onOpenUsage={usage.open} onOpenSetup={setup.open} onProbeBoard={onProbeBoard} onResumeConversation={onOpenConversation}
+    onNewAgentConversation={async (definition) => { await host.createForAgent(definition); onOpenChat(); }} />
+ {setup.error && <OnboardingStateRow state={stateFor('failed')} line={setup.error} live="alert" />}
+ {setup.accessibility.error && <OnboardingStateRow state={stateFor('failed')} line={setup.accessibility.error} live="alert" />}
+ {setup.modelDefault.error && <OnboardingStateRow state={stateFor('failed')} line={setup.modelDefault.error} live="alert" />} </>;
+  const onboarding = setup.phase === 'setup' ? <><OnboardingWizard client={host.client}
+    topology={host.providerTopology} ready={host.activeReady} accessibility={setup.accessibility} modelDefault={setup.modelDefault}
+    onSkip={() => void leaveSetup('skipped')} onOpenGormlin={() => leaveSetup('completed')} />
+    {setup.error && <OnboardingStateRow state={stateFor('failed')} line={setup.error} live="alert" />} </> : null;
+  return { ...panels, inlineReview: panels.inlineReview?.conversationId === host.activeId ? panels.inlineReview : null,
+	admin, alerts, onOpenAlertEvent, onOpenAdmin, onboarding, onboardingActive: setup.phase === 'setup' };
+}

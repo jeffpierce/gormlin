@@ -1,0 +1,58 @@
+/*
+ * Compact-density target utility.
+ *
+ * The generated hit layer is transparent and centered on the visual control,
+ * so a 30px or 32px control receives a 44px pointer target without changing
+ * its layout box or visual size. Import this stylesheet wherever the utility
+ * is used; the audit in index.ts intentionally has no CSS dependency.
+ */
+:where(.target-size) {
+  --target-size-min: var(--target-min);
+  --target-size-focus: var(--color-border-focus);
+  --target-size-focus-backdrop: var(--color-text-primary);
+  position: relative;
+  isolation: isolate;
+  overflow: visible;
+}
+
+:where(.target-size)::after,
+:where(.target-size)::before {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: max(100%, var(--target-size-min));
+  height: max(100%, var(--target-size-min));
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+}
+
+/* Transparent generated content expands pointer activation without painting. */
+:where(.target-size)::after {
+  content: '';
+  z-index: 0;
+  background: transparent;
+}
+
+/* The ring is sized from the same 44px geometry as the hit layer. */
+:where(.target-size)::before {
+  content: '';
+  z-index: 1;
+  pointer-events: none;
+  border: 0 solid transparent;
+}
+
+:where(.target-size):focus-visible {
+  outline: none;
+}
+
+:where(.target-size):focus-visible::before {
+  outline: var(--focus-outline-width) solid var(--target-size-focus);
+  outline-offset: var(--focus-outline-offset);
+  box-shadow: 0 0 0 var(--focus-shadow-spread) var(--target-size-focus-backdrop);
+}
+
+@media (forced-colors: active) {
+  :where(.target-size):focus-visible::before {
+    outline-color: Highlight;
+    box-shadow: none;
+  }
+}

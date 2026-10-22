@@ -1,0 +1,163 @@
+import { useEffect, useRef, useState } from 'react';
+import type { HostClient, HostReady } from '../bridge/client';
+import type { PalaceAccessLevel, PalaceFaceState, PalaceToolFaceConfig } from '../bridge/requestPolicyWire';
+import { adminErrorText } from './adminErrorText';
+import './PalaceToolFacesSettings.css';
+
+const levels: readonly PalaceAccessLevel[] = ['none', 'read', 'write'];
+interface AccessRow { readonly key: string; readonly name: string; readonly level: PalaceAccessLevel }
+interface FaceDraft extends Omit<PalaceToolFaceConfig, 'families' | 'access'> {
+  readonly draftKey: string; readonly familiesText: string; readonly accessDefault: PalaceAccessLevel; readonly accessRows: readonly AccessRow[];
+}
+const faceToDraft = (faces: readonly PalaceToolFaceConfig[]): FaceDraft[] => faces.map((face) => ({
+  id: face.id, enabled: face.enabled, label: face.label, listen: face.listen, hook_enabled: face.hook_enabled,
+  draftKey: crypto.randomUUID(), familiesText: face.families.join('\n'), accessDefault: face.access.default ?? 'read',
+  accessRows: Object.entries(face.access.databases ?? {}).map(([name, level]) => ({ key: crypto.randomUUID(), name, level })),
+}));
+const blankFace = (): FaceDraft => ({ id: '', label: '', enabled: false, listen: '127.0.0.1:0', hook_enabled: false,
+  draftKey: crypto.randomUUID(), familiesText: '', accessDefault: 'read', accessRows: [] });
+const cloneDrafts = (faces: readonly FaceDraft[]): FaceDraft[] => faces.map((face) => ({ ...face, accessRows: face.accessRows.map((row) => ({ ...row })) }));
+function facesForSave(drafts: readonly FaceDraft[]): PalaceToolFaceConfig[] {
+  return drafts.map((face, index) => {
+    const names = new Set<string>();
+    for (const row of face.accessRows) {
+      if (row.name.trim() === '') throw new Error(`Face ${face.id || index + 1}: database override name cannot be blank.`);
+      if (row.name.trim() !== row.name) throw new Error(`Face ${face.id || index + 1}: database name ${JSON.stringify(row.name)} has leading or trailing spaces.`);
+      if (names.has(row.name)) throw new Error(`Face ${face.id || index + 1}: database override ${JSON.stringify(row.name)} is listed more than once.`);
+      names.add(row.name);
+    }
+    const families = face.familiesText === '' ? [] : face.familiesText.split(/\r?\n/);
+    if (families[families.length - 1] === '' && /\r?\n$/.test(face.familiesText)) families.pop();
+    return { id: face.id, enabled: face.enabled, label: face.label, listen: face.listen, hook_enabled: face.hook_enabled,
+      families, access: { default: face.accessDefault, databases: Object.fromEntries(face.accessRows.map((row) => [row.name, row.level])) } };
+  });
+}
+
+function accessText(access?: { readonly default?: PalaceAccessLevel; readonly databases?: Readonly<Record<string, PalaceAccessLevel>> }): string {
+  const entries = Object.entries(access?.databases ?? {}).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([name, level]) => `${name}=${level}`).join(', ');
+  return `default ${access?.default || 'read'}${entries ? ` · ${entries}` : ''}`;
+}
+function RuntimeObservation({ face, savedFace, live }: { readonly face: PalaceFaceState | undefined; readonly savedFace?: FaceDraft; readonly live: boolean }) {
+  if (!face) return <p className="palaceFaces__muted">No runtime observation for this face in the current host-ready snapshot.</p>;
+  const savedFamilies = savedFace?.familiesText === '' ? [] : savedFace?.familiesText.split(/\r?\n/);
+  if (savedFamilies?.[savedFamilies.length - 1] === '' && savedFace?.familiesText.endsWith('\n')) savedFamilies.pop();
+  const savedAccess = savedFace ? { default: savedFace.accessDefault, databases: Object.fromEntries(savedFace.accessRows.map((row) => [row.name, row.level])) } : undefined;
+  const matched = savedFace !== undefined && face.id === savedFace.id && face.label === savedFace.label && face.listen === savedFace.listen
+    && JSON.stringify(face.families) === JSON.stringify(savedFamilies ?? []) && face.hook_enabled === savedFace.hook_enabled && accessText(face.access) === accessText(savedAccess);
+  const state = !face.configured ? 'not configured' : face.serving ? 'serving' : face.cause ? 'failed' : 'stopped';
+  return <div className="palaceFaces__runtime" aria-label="Runtime observation">
+    <strong>{live ? `ACTIVE · ${state}` : `Startup host-ready snapshot · ${state}`} · face revision {face.config_revision}</strong>
+    <span>Observed address: <code>{face.address || 'none reported'}</code> · configured listen: <code>{face.listen}</code></span>
+    <span>{!savedFace ? 'No saved face is available for comparison.' : matched ? 'Reported listener, families, hook and access match saved settings.' : 'Reported face settings differ from saved settings.'}</span>
+    <details><summary>Observed active face settings</summary><span>Families: {face.families.join(', ') || 'none'} · hook {face.hook_enabled ? 'enabled' : 'disabled'}</span><span>Database access: {accessText(face.access)}</span></details>
+    {face.cause && <span className="palaceFaces__error">{face.cause}</span>}
+    {face.unavailable?.length ? <span>Unavailable families: {face.unavailable.join(', ')}</span> : null}
+  </div>;
+}
+
+function AccessTable({ face, onChange }: { readonly face: FaceDraft; readonly onChange: (rows: readonly AccessRow[], defaultLevel?: PalaceAccessLevel) => void }) {
+  return <fieldset className="palaceFaces__access"><legend>Database access</legend>
+    <label>Default for every other database<select value={face.accessDefault} onChange={(event) => onChange(face.accessRows, event.target.value as PalaceAccessLevel)}>{levels.map((level) => <option key={level}>{level}</option>)}</select></label>
+    <div className="palaceFaces__overrides">{face.accessRows.map((row) => <div className="palaceFaces__override" key={row.key}>
+      <label>Exact database name<input value={row.name} onChange={(event) => onChange(face.accessRows.map((item) => item.key === row.key ? { ...item, name: event.target.value } : item))} /></label>
+      <label>Access<select value={row.level} onChange={(event) => onChange(face.accessRows.map((item) => item.key === row.key ? { ...item, level: event.target.value as PalaceAccessLevel } : item))}>{levels.map((item) => <option key={item}>{item}</option>)}</select></label>
+      <button type="button" onClick={() => onChange(face.accessRows.filter((item) => item.key !== row.key))}>Remove override</button>
+    </div>)}</div>
+    <button type="button" onClick={() => onChange([...face.accessRows, { key: crypto.randomUUID(), name: '', level: 'read' }])}>Add database override</button>
+  </fieldset>;
+}
+
+function FaceEditor({ face, index, runtime, savedFace, live, onChange, onRemove }: {
+  readonly face: FaceDraft; readonly index: number; readonly runtime?: PalaceFaceState; readonly savedFace?: FaceDraft; readonly live: boolean;
+  readonly onChange: (face: FaceDraft) => void; readonly onRemove: () => void;
+}) {
+  const set = (patch: Partial<FaceDraft>) => onChange({ ...face, ...patch });
+  return <article className="palaceFaces__face" aria-labelledby={`palace-face-title-${index}`}>
+    <header><h3 id={`palace-face-title-${index}`}>{face.id || `New face ${index + 1}`}</h3><button type="button" onClick={onRemove}>Remove face</button></header>
+    <div className="palaceFaces__fields">
+      <label>Stable face ID<input value={face.id} onChange={(event) => set({ id: event.target.value })} autoComplete="off" /></label>
+      <label>Display label<input value={face.label} onChange={(event) => set({ label: event.target.value })} /></label>
+      <label>Listen address (host:port)<input value={face.listen} onChange={(event) => set({ listen: event.target.value })} spellCheck={false} /></label>
+      <label className="palaceFaces__check"><input type="checkbox" checked={face.enabled} onChange={(event) => set({ enabled: event.target.checked })} />Enabled</label>
+      <label className="palaceFaces__check"><input type="checkbox" checked={face.hook_enabled} onChange={(event) => set({ hook_enabled: event.target.checked })} />Hook enabled</label>
+      <label className="palaceFaces__wide">Exposed tool families, one exact family name per line<textarea rows={3} value={face.familiesText} onChange={(event) => set({ familiesText: event.target.value })} spellCheck={false} /></label>
+    </div>
+    <AccessTable face={face} onChange={(rows, defaultLevel) => set(defaultLevel === undefined ? { accessRows: rows } : { accessRows: rows, accessDefault: defaultLevel })} />
+    <RuntimeObservation face={runtime} savedFace={savedFace} live={live} />
+  </article>;
+}
+
+export function PalaceToolFacesSettings({ client, ready }: { readonly client: HostClient; readonly ready?: HostReady | null }) {
+  const [revision, setRevision] = useState(0); const [saved, setSaved] = useState<FaceDraft[]>([]);
+  const [draft, setDraft] = useState<FaceDraft[]>([]); const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<string | null>(null); const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [runtime, setRuntime] = useState<{ capturedAt: string; composed: boolean; faces: readonly PalaceFaceState[] } | null>(null);
+  const [runtimeError, setRuntimeError] = useState<string | null>(null);
+  const mounted = useRef(false); const configRead = useRef(0); const runtimeRead = useRef(0);
+  const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
+  const hasDraft = useRef(dirty); hasDraft.current = dirty;
+  const read = async (preserveDraft = false) => {
+    const sequence = ++configRead.current;
+    const view = await client.readConfig();
+    if (!mounted.current || sequence !== configRead.current) return;
+    if (preserveDraft && hasDraft.current) {
+      setStatus(`Unsaved edits kept. The draft still uses revision ${revision}; current saved revision is ${view.revision}. Discard edits to reload saved settings.`);
+      return;
+    }
+    const rows = faceToDraft(view.palace_tool_faces);
+    setRevision(view.revision); setSaved(rows); setDraft(cloneDrafts(rows));
+  };
+  const refreshRuntime = async (refreshSaved = false) => {
+    const sequence = ++runtimeRead.current;
+    setRefreshing(true); setRuntimeError(null);
+    try {
+      if (refreshSaved) await read(true);
+      const reply = await client.hostDiagnostics({ sections: ['tool_faces'], limit: 0 });
+      if (!mounted.current || sequence !== runtimeRead.current) return;
+      const section = reply.tool_faces;
+      if (!section) throw new Error('Host diagnostics omitted the tool_faces section.');
+      if ('code' in section) { setRuntime(null); setRuntimeError(`${section.code}: ${section.message}`); return; }
+      setRuntime({ capturedAt: reply.captured_at, composed: section.composed, faces: section.faces });
+    } catch (cause) { if (mounted.current && sequence === runtimeRead.current) { setRuntime(null); setRuntimeError(adminErrorText(cause, 'Live face status could not be read.')); } }
+    finally { if (mounted.current && sequence === runtimeRead.current) setRefreshing(false); }
+  };
+  useEffect(() => {
+    mounted.current = true;
+    void read().catch((cause) => { if (mounted.current) setError(adminErrorText(cause, 'Palace face configuration could not be read.')); });
+    void refreshRuntime();
+    return () => { mounted.current = false; configRead.current++; runtimeRead.current++; };
+  }, [client]);
+  const save = async () => {
+    setBusy(true); setError(null); setStatus(null);
+    try {
+      const serializedFaces = facesForSave(draft);
+      const receipt = await client.applyConfig({ expected_revision: revision, patch: { palace_tool_faces: serializedFaces } });
+      if (receipt.outcome !== 'applied' || receipt.resulting_revision === null) { setError(`${receipt.error_code ?? receipt.outcome}: ${receipt.message}`); return; }
+      const savedRevision = receipt.resulting_revision;
+      setStatus(receipt.consumer_errors.length
+        ? `Saved at revision ${savedRevision}. Consumer reported: ${receipt.consumer_errors.join(' · ')}`
+        : `Face configuration saved at revision ${savedRevision}.`);
+      try { await read(); } catch (cause) { setError(`Saved at revision ${savedRevision}, but readback failed: ${adminErrorText(cause, 'configuration readback failed.')}`); }
+      await refreshRuntime();
+    } catch (cause) { setError(adminErrorText(cause, 'Palace face configuration could not be saved.')); }
+    finally { setBusy(false); }
+  };
+  const liveRuntime = runtime !== null;
+  const runtimeFaces = runtime?.faces ?? ready?.tool_faces ?? (ready?.tool_face ? [ready.tool_face] : []);
+  const removedRuntime = runtimeFaces.filter((item) => item.id && !draft.some((face) => face.id === item.id || saved.some((previous) => previous.draftKey === face.draftKey && previous.id === item.id)));
+  return <section className="palaceFaces" aria-labelledby="palace-faces-heading">
+    <header><h2 id="palace-faces-heading">Palace MCP faces</h2><p>Each face has its own listener and database access table. An omitted access default means read.</p></header>
+    <p className="palaceFaces__notice">Validation: IDs must be unique tokens; listening addresses must be host:port and cannot collide. A face with any database resolving to “none” cannot enable the hook or palace_backup. Exact database names are preserved.</p>
+    <div className="palaceFaces__runtimeHeader"><span>{runtime ? `${runtime.composed ? 'Live runtime state' : 'No FaceSet composed this boot'} · captured ${runtime.capturedAt}` : 'Live runtime state unavailable'}. Compared with loaded configuration revision {revision}.</span><button type="button" onClick={() => void refreshRuntime(true)} disabled={refreshing || busy}>{refreshing ? 'Refreshing…' : 'Refresh saved and runtime state'}</button></div>
+    {runtimeError && <p className="palaceFaces__error" role="alert">{runtimeError} {ready?.tool_faces || ready?.tool_face ? 'Showing startup host-ready data as a labeled fallback.' : 'No startup runtime observation is available.'}</p>}
+    <div className="palaceFaces__list">{draft.map((face, index) => {
+      const savedFace = saved.find((item) => item.draftKey === face.draftKey);
+      const runtimeID = savedFace?.id || face.id;
+      return <FaceEditor key={face.draftKey} face={face} index={index} live={liveRuntime} savedFace={savedFace} runtime={runtimeFaces.find((item) => item.id === runtimeID)} onChange={(next) => setDraft((items) => items.map((item) => item.draftKey === face.draftKey ? next : item))} onRemove={() => setDraft((items) => items.filter((item) => item.draftKey !== face.draftKey))} />;
+    })}</div>
+    {removedRuntime.length > 0 && <div className="palaceFaces__list" aria-label="Runtime observations without a draft face"><h3>Runtime observations without a draft face</h3>{removedRuntime.map((face) => <div className="palaceFaces__runtime" key={face.id}><strong>{face.id} · {liveRuntime ? 'live observation' : 'startup host-ready snapshot'} · revision {face.config_revision}</strong><span>{face.serving ? 'Serving' : face.cause ? 'Failed' : 'Not serving'} · bound address: <code>{face.address || 'none reported'}</code></span>{saved.some((item) => item.id === face.id) ? <span>This face remains in saved configuration but is removed from the current draft.</span> : <span>No matching saved face.</span>}{face.cause && <span className="palaceFaces__error">{face.cause}</span>}</div>)}</div>}
+    <div className="palaceFaces__actions"><span>{dirty ? 'Unsaved changes' : `Saved configuration revision ${revision}`}</span><button type="button" disabled={busy} onClick={() => setDraft((items) => [...items, blankFace()])}>Add face</button><button type="button" disabled={busy || !dirty} onClick={() => { setDraft(cloneDrafts(saved)); setError(null); setStatus(null); }}>Discard</button><button className="palaceFaces__primary" type="button" disabled={busy || !dirty} onClick={() => void save()}>{busy ? 'Saving…' : 'Save faces'}</button></div>
+    {error && <p className="palaceFaces__error" role="alert">{error}</p>}{status && <p role="status">{status}</p>}
+  </section>;
+}

@@ -1,0 +1,11 @@
+.configFileNotice { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; gap: var(--space-sm) var(--space-md); min-width: 0; padding: var(--space-xs) var(--space-md); border-bottom: 1px solid var(--color-alerts-toast-border); background: var(--color-alerts-toast-background); color: var(--color-alerts-toast-title); }
+.configFileNotice__copy { display: inline-flex; flex: 1 1 240px; flex-wrap: wrap; align-items: baseline; gap: var(--space-xs) var(--space-sm); min-width: 0; color: var(--color-alerts-prose); font-size: var(--font-size-12-5); line-height: 1.4; overflow-wrap: anywhere; }
+.configFileNotice__copy strong { color: var(--color-alerts-toast-title); font-weight: var(--font-weight-semibold); }
+.configFileNotice__details { flex: 1 1 100%; min-width: 0; color: var(--color-alerts-prose); font-size: var(--font-size-12-5); line-height: 1.4; overflow-wrap: anywhere; }
+.configFileNotice__details summary { cursor: pointer; min-height: var(--target-min); display: inline-flex; align-items: center; }
+.configFileNotice__details ul { margin: var(--space-xs) 0; padding-inline-start: var(--space-lg); }
+.configFileNotice__details code { font-family: var(--font-mono); }
+.configFileNotice > button { min-height: var(--target-min); padding: 0 var(--space-md); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-raised); color: var(--color-text-primary); font: var(--font-weight-semibold) var(--font-size-12-5)/1 var(--font-sans); cursor: pointer; }
+.configFileNotice > button:focus-visible, .configFileNotice__details summary:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); }
+@media (max-width: 560px) { .configFileNotice { align-items: flex-start; gap: var(--space-xs) var(--space-sm); padding-inline: var(--space-sm); } .configFileNotice__copy { flex-basis: calc(100% - 32px); } .configFileNotice > button { flex: 1 1 auto; } }
+@media (forced-colors: active) { .configFileNotice, .configFileNotice > button { border-color: CanvasText; background: Canvas; color: CanvasText; } .configFileNotice__copy, .configFileNotice__copy strong, .configFileNotice__details { color: CanvasText; } }

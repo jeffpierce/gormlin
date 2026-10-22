@@ -1,0 +1,162 @@
+//go:build windows
+
+#include "shim_internal.h"
+
+/* Two explicit contexts. Different cache paths mean cookies and other
+ * profile storage are separate. Pinned CEF 154 guarantees different request
+ * contexts never share a renderer process (cef_request_context_capi.h). */
+static cef_request_context_t* g_content = NULL;
+static cef_request_context_t* g_shell = NULL;
+
+static void release_context(cef_request_context_t** context) {
+  if (*context == NULL) return;
+  (*context)->base.base.release(&(*context)->base.base);
+  *context = NULL;
+}
+
+int shim_contexts_start(const unsigned short* content_dir, int content_len,
+                        const unsigned short* shell_dir, int shell_len) {
+  cef_request_context_settings_t settings;
+  int same, shares;
+  shim_context_readiness_reset();
+  if (content_dir == NULL || content_len <= 0 || shell_dir == NULL ||
+      shell_len <= 0 || p_cef_request_context_create_context == NULL)
+    return 0;
+  memset(&settings, 0, sizeof(settings));
+  settings.size = sizeof(settings);
+  shim_set_str(&settings.cache_path, content_dir, content_len);
+  g_content = shim_context_create_ready(&settings, 1);
+  if (g_content == NULL) return 0;
+  shim_set_str(&settings.cache_path, shell_dir, shell_len);
+  g_shell = shim_context_create_ready(&settings, 2);
+  if (g_shell == NULL) {
+    shim_contexts_stop();
+    return 0;
+  }
+  /* CEF's C API consumes one ref for each refptr_same argument. Keep the
+   * stored context refs alive through these comparisons and later browsers. */
+  g_shell->base.base.add_ref(&g_shell->base.base);
+  same = g_content->is_same(g_content, g_shell);
+  g_shell->base.base.add_ref(&g_shell->base.base);
+  shares = g_content->is_sharing_with(g_content, g_shell);
+  if (same || shares) {
+    shim_contexts_stop();
+    return 0;
+  }
+  return 1;
+}
+
+void shim_contexts_stop(void) {
+  release_context(&g_shell);
+  release_context(&g_content);
+  shim_context_readiness_reset();
+}
+
+cef_request_context_t* shim_context_for_kind(int kind) {
+  if (kind == 1) return g_content;
+  if (kind == 2) return g_shell;
+  return NULL;
+}
+
+static int create_browser(void* parent_hwnd, int x, int y, int w, int h,
+                          const unsigned short* url, int url_len, int kind) {
+  cef_request_context_t* context = shim_context_for_kind(kind);
+  int handle;
+  cef_window_info_t wi;
+  cef_browser_settings_t bs;
+  cef_string_t u;
+  cef_client_t* client;
+  cef_browser_t* browser;
+  shim_creation_begin();
+  if (context == NULL) return shim_creation_fail("browser_context_unavailable");
+  if (!p_cef_browser_host_create_browser_sync)
+    return shim_creation_fail("cef_browser_create_api_unavailable");
+  handle = shim_table_alloc();
+  if (handle == 0) return 0;
+  shim_slot_get(handle)->context_kind = kind;
+  shim_client_init();
+  memset(&wi, 0, sizeof(wi));
+  wi.size = sizeof(wi);
+  wi.runtime_style = CEF_RUNTIME_STYLE_ALLOY;
+  wi.style = WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS | WS_TABSTOP;
+  wi.parent_window = (cef_window_handle_t)parent_hwnd;
+  wi.bounds.x = x;
+  wi.bounds.y = y;
+  wi.bounds.width = w;
+  wi.bounds.height = h;
+  memset(&bs, 0, sizeof(bs));
+  bs.size = sizeof(bs);
+  shim_set_str(&u, url, url_len);
+  /* CEF consumes one call ref; keep our permanent references alive. */
+  client = shim_client();
+  client->base.add_ref(&client->base);
+  context->base.base.add_ref(&context->base.base);
+  int previous_pending = g_pending_handle;
+  g_pending_handle = handle;
+  browser = p_cef_browser_host_create_browser_sync(
+      &wi, client, &u, &bs, NULL, context);
+  g_pending_handle = previous_pending;
+  if (browser == NULL) {
+    shim_table_free(handle);
+    return shim_creation_fail("cef_native_browser_creation_failed");
+  }
+  shim_slot_t* slot = shim_slot_get(handle);
+  if (!slot || slot->retiring) {
+    browser->base.release(&browser->base);
+    return shim_creation_fail("browser_retired_during_creation");
+  }
+  if (slot->browser == NULL) {
+    slot->browser = browser;
+    slot->browser_id = browser->get_identifier(browser);
+  } else {
+    browser->base.release(&browser->base);
+  }
+  return handle;
+}
+
+int shim_create_browser(void* parent_hwnd, int x, int y, int w, int h,
+                        const unsigned short* url, int url_len) {
+  return create_browser(parent_hwnd, x, y, w, h, url, url_len, 1);
+}
+
+int shim_create_shell_browser(void* parent_hwnd, int x, int y, int w, int h,
+                              const unsigned short* url, int url_len) {
+  return create_browser(parent_hwnd, x, y, w, h, url, url_len, 2);
+}
+
+int shim_context_readback(int handle, shim_context_readback_t* out) {
+  cef_browser_t* browser = shim_table_get(handle);
+  cef_browser_host_t* host;
+  cef_request_context_t* actual;
+  cef_request_context_t* expected;
+  cef_request_context_t* other;
+  cef_string_userfree_t path;
+  int kind;
+  if (out == NULL || browser == NULL) return 0;
+  memset(out, 0, sizeof(*out));
+  kind = shim_slot_get(handle)->context_kind;
+  expected = shim_context_for_kind(kind);
+  other = shim_context_for_kind(kind == 1 ? 2 : 1);
+  if (expected == NULL || other == NULL) return 0;
+  host = browser->get_host(browser);
+  if (host == NULL) return 0;
+  actual = host->get_request_context(host);
+  if (actual == NULL) {
+    host->base.release(&host->base);
+    return 0;
+  }
+  out->kind = kind;
+  expected->base.base.add_ref(&expected->base.base);
+  out->same_expected = actual->is_same(actual, expected);
+  other->base.base.add_ref(&other->base.base);
+  out->shares_other_storage = actual->is_sharing_with(actual, other);
+  path = actual->get_cache_path(actual);
+  if (path != NULL && path->str != NULL && path->length < 1024) {
+    out->cache_len = (int)path->length;
+    memcpy(out->cache_path, path->str, path->length * sizeof(unsigned short));
+  }
+  if (path != NULL) p_cef_string_userfree_utf16_free((void*)path);
+  actual->base.base.release(&actual->base.base);
+  host->base.release(&host->base);
+  return 1;
+}

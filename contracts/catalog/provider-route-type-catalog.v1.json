@@ -1,0 +1,268 @@
+{
+  "schema_version": "provider-route-type-catalog.v1",
+  "catalog_id": "CAT-PROVIDER-ROUTE-TYPES-001",
+  "status": "partial:first-capability",
+  "completeness": {
+    "scope": "first-capability",
+    "selected_bindings": [
+      "PMB-Q06-FIRST-ANTHROPIC-001",
+      "PMB-Q06-FASTFOLLOW-OPENAI-001"
+    ],
+    "extension_rule": "Q01 may append route types and preserve every existing route_type_id; no row in this catalog is deleted to make the first capability appear complete."
+  },
+  "authority": {
+    "primary": "docs/decisions/ADR-0001-provider-accounts-routes-and-billing-lanes.md",
+    "selection_receipt": "Operator selection recorded 2026-09-04 18:51-18:54 PDT: Anthropic subscription messages is first; OpenAI Codex is fast-follow.",
+    "implementation_authority": false
+  },
+  "route_types": [
+    {
+      "route_type_id": "RT-GEMINI-API-GENERATE-CONTENT",
+      "route_type": "gemini.api.generate-content",
+      "vendor_id": "VENDOR-GEMINI",
+      "transport": "direct-http",
+      "endpoint_shape": "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent or :streamGenerateContent",
+      "credential_class": "gemini-api-key",
+      "intended_billing_lane": "metered-api",
+      "allowed_modes": ["ordinary"],
+      "selection_status": "required-pending-account-selection",
+      "capability_status": "implementation-in-progress-not-live-qualified",
+      "owner": "provider-parity alpha.4",
+      "source_evidence": [
+        "Jeff requires Gemini before chat completion; provider-parity goal 2026-09-20",
+        "https://ai.google.dev/api/generate-content",
+        "https://ai.google.dev/api/models"
+      ],
+      "unknowns": [
+        "Exact account/key ownership and payer label awaiting operator selection.",
+        "Packaged stream/tool/cancel/discovery/reopen behavior not yet witnessed.",
+        "Intended API lane does not prove actual charges or free-tier availability."
+      ]
+    },
+    {
+      "route_type_id": "RT-ANTHROPIC-SUBSCRIPTION-MESSAGES",
+      "route_type": "anthropic.subscription.messages",
+      "vendor_id": "VENDOR-ANTHROPIC",
+      "transport": "direct-http",
+      "endpoint_shape": "POST /v1/messages",
+      "credential_class": "anthropic-subscription-oauth-oat-ort",
+      "intended_billing_lane": "subscription",
+      "allowed_modes": [
+        "ordinary"
+      ],
+      "selection_status": "selected-first",
+      "capability_status": "first-capability-contract",
+      "owner": "Q02/M09",
+      "source_evidence": [
+        "ADR-0001 lines 16-27, 121-172, 174-227",
+        "gormlin-app/internal/provider/anthropic/client.go lines 20-34, 270-340",
+        "gormlin-app/internal/provider/anthropic/auth.go lines 81-129, 163-234"
+      ],
+      "unknowns": [
+        "Whether the selected direct HTTP distribution is permitted for this subscription account and deployment.",
+        "Whether the clean-room runtime has activated this exact route instead of the legacy configured CLI route.",
+        "Exact operator-selected vendor model identifier.",
+        "Observed server billing classification and usage receipt."
+      ]
+    },
+    {
+      "route_type_id": "RT-ANTHROPIC-API-MESSAGES",
+      "route_type": "anthropic.api.messages",
+      "vendor_id": "VENDOR-ANTHROPIC",
+      "transport": "direct-http",
+      "endpoint_shape": "POST /v1/messages",
+      "credential_class": "anthropic-api-key-ant",
+      "intended_billing_lane": "metered-api",
+      "allowed_modes": [
+        "ordinary"
+      ],
+      "selection_status": "mandatory-pending",
+      "capability_status": "not-selected",
+      "owner": "Q01/Q02",
+      "source_evidence": [
+        "ADR-0001 lines 16-27, 174-227"
+      ],
+      "unknowns": [
+        "Current account, model, protocol qualification, and billing observation."
+      ]
+    },
+    {
+      "route_type_id": "RT-ANTHROPIC-SUBSCRIPTION-CLI",
+      "route_type": "anthropic.subscription.cli",
+      "vendor_id": "VENDOR-ANTHROPIC",
+      "transport": "child-process-cli",
+      "endpoint_shape": "claude -p",
+      "credential_class": "claude-code-profile",
+      "intended_billing_lane": "subscription",
+      "allowed_modes": [
+        "ordinary",
+        "native_agent"
+      ],
+      "selection_status": "mandatory-pending",
+      "capability_status": "not-selected",
+      "owner": "Q01/Q02",
+      "source_evidence": [
+        "ADR-0001 lines 16-27, 121-172",
+        "gormlin-app/cmd/gormlin/setup_provider.go lines 36-82, 128-181",
+        "Anthropic Claude Code CLI help observed 2026-09-04"
+      ],
+      "unknowns": [
+        "Clean-room process isolation, account selection, receipt shape, and native_agent contract."
+      ]
+    },
+    {
+      "route_type_id": "RT-OPENAI-API-HTTP",
+      "route_type": "openai.api.http",
+      "vendor_id": "VENDOR-OPENAI",
+      "transport": "direct-http",
+      "endpoint_shape": "OpenAI-compatible HTTP API",
+      "credential_class": "openai-api-key",
+      "intended_billing_lane": "metered-api",
+      "allowed_modes": [
+        "ordinary"
+      ],
+      "selection_status": "mandatory-pending",
+      "capability_status": "not-selected",
+      "owner": "Q01/Q02",
+      "source_evidence": [
+        "ADR-0001 lines 16-27, 174-227"
+      ],
+      "unknowns": [
+        "Current route implementation, account, model, and billing observation."
+      ]
+    },
+    {
+      "route_type_id": "RT-OPENAI-SUBSCRIPTION-APPSERVER",
+      "route_type": "openai.subscription.app-server",
+      "vendor_id": "VENDOR-OPENAI",
+      "transport": "codex-app-server-stdio-jsonl",
+      "endpoint_shape": "codex app-server",
+      "credential_class": "codex-chatgpt-subscription-profile",
+      "intended_billing_lane": "subscription",
+      "allowed_modes": [
+        "native_agent"
+      ],
+      "selection_status": "selected-fast-follow",
+      "capability_status": "fast-follow-contract",
+      "owner": "Q02/M09",
+      "source_evidence": [
+        "ADR-0001 lines 16-27, 121-227",
+        "gormlin-app/internal/provider/codex/provider.go lines 85-186, 210-329",
+        "gormlin-app/internal/provider/codex/auth.go lines 29-114",
+        "gormlin-app/internal/provider/codex/appserver/conn.go lines 116-198",
+        "gormlin-app/internal/provider/codex/appserver/wire.go lines 1-103",
+        "OpenAI Codex app-server README, https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md, accessed 2026-09-04"
+      ],
+      "unknowns": [
+        "Current Codex binary availability and exact schema version.",
+        "Live subscription-auth result and account isolation.",
+        "Exact operator-selected vendor model identifier.",
+        "Observed server billing classification and usage receipt."
+      ]
+    },
+    {
+      "route_type_id": "RT-OLLAMA-LOCAL-PROXY",
+      "route_type": "ollama.local.proxy",
+      "vendor_id": "VENDOR-OLLAMA",
+      "transport": "local-http-proxy",
+      "endpoint_shape": "local Ollama daemon endpoint",
+      "credential_class": "local-endpoint-policy",
+      "intended_billing_lane": "local",
+      "allowed_modes": [
+        "ordinary"
+      ],
+      "selection_status": "mandatory-pending",
+      "capability_status": "not-selected",
+      "owner": "Q01/Q02",
+      "source_evidence": [
+        "ADR-0001 lines 16-27, 174-227"
+      ],
+      "unknowns": [
+        "Current endpoint, model inventory, and local isolation contract."
+      ]
+    },
+    {
+      "route_type_id": "RT-OLLAMA-SUBSCRIPTION-LOCAL-RELAY",
+      "route_type": "ollama.subscription.local-relay",
+      "vendor_id": "VENDOR-OLLAMA",
+      "transport": "local-http-cloud-relay",
+      "endpoint_shape": "Explicit loopback Ollama daemon forwarding cloud models",
+      "credential_class": "ollama-local-account-auth",
+      "intended_billing_lane": "subscription",
+      "allowed_modes": ["ordinary"],
+      "selection_status": "authorized-extension",
+      "capability_status": "pending-live-qualification",
+      "owner": "providerhost",
+      "source_evidence": ["contracts/catalog/ollama-local-cloud-relay.v1.md"],
+      "unknowns": ["Packaged operator qualification and observed cloud billing."]
+    },
+    {
+      "route_type_id": "RT-OLLAMA-SUBSCRIPTION-CLOUD-HTTP",
+      "route_type": "ollama.subscription.cloud-http",
+      "vendor_id": "VENDOR-OLLAMA",
+      "transport": "direct-http",
+      "endpoint_shape": "Ollama cloud HTTP",
+      "credential_class": "ollama-account-auth",
+      "intended_billing_lane": "subscription",
+      "allowed_modes": [
+        "ordinary"
+      ],
+      "selection_status": "mandatory-pending",
+      "capability_status": "not-selected",
+      "owner": "Q01/Q02",
+      "source_evidence": [
+        "ADR-0001 lines 16-27, 174-227"
+      ],
+      "unknowns": [
+        "Current account, endpoint, authentication, model, and billing observation."
+      ]
+    }
+  ],
+  "pending_non_ticketron_routes": [
+    {
+      "pending_route_id": "PENDING-GEMINI-CURRENT-001",
+      "vendor_id": "VENDOR-GEMINI",
+      "configured_api_type": "gemini",
+      "source": "Redacted live operator config structural metadata observed 2026-09-04",
+      "status": "pending-full-census",
+      "owner": "Q01",
+      "unknowns": [
+        "Route split, account identity, transport, credential class, mode, model, and billing lane."
+      ]
+    },
+    {
+      "pending_route_id": "PENDING-OLLAMA-CURRENT-001",
+      "vendor_id": "VENDOR-OLLAMA",
+      "configured_api_type": "ollama",
+      "source": "Redacted live operator config structural metadata observed 2026-09-04",
+      "status": "pending-full-census",
+      "owner": "Q01",
+      "unknowns": [
+        "Whether configured models use local or cloud transport; account, credential, mode, and billing lane."
+      ]
+    }
+  ],
+  "holds": [
+    {
+      "hold_id": "HOLD-ROUTE-CENSUS-001",
+      "owner": "Q01",
+      "condition": "The route catalog is intentionally not a full provider census.",
+      "evidence_needed": "Enumerate every current provider/account/route and retain these stable route_type_id values."
+    },
+    {
+      "hold_id": "HOLD-ANTHROPIC-DISTRIBUTION-001",
+      "owner": "Jeff plus Q02/M09",
+      "condition": "Raw subscription HTTP distribution/authentication restrictions are not resolved by local source feasibility.",
+      "evidence_needed": "An explicit policy/distribution ruling for the selected Anthropic subscription HTTP route; do not substitute CLI or API."
+    }
+  ],
+  "redaction": {
+    "rule": "No token, key, OAuth value, credential file body, page body, or transcript body is stored here.",
+    "live_config_use": "Only provider slot, apiType, endpoint metadata, and presence of redacted fields were used."
+  },
+  "provenance": [
+    "docs/decisions/ADR-0001-provider-accounts-routes-and-billing-lanes.md",
+    "provenance/authority-packet-manifest.v1.json",
+    "gormlin-app source HEAD db473fe6225d9a91db429be4e9971df576db17d7 (read-only reference)"
+  ]
+}

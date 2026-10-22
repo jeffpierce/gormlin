@@ -1,0 +1,106 @@
+package seam
+
+import "context"
+
+const (
+	DAGQuerySchema         = "gormlin.dag.query.v1"
+	DAGCreateSchema        = "gormlin.dag.create.v1"
+	DAGControlSchema       = "gormlin.dag.control.v1"
+	DAGSnapshotSchema      = "gormlin.dag.snapshot.v1"
+	DAGMutationSchema      = "gormlin.dag.mutation.v1"
+	CodeDAGConflict   Code = "ERR-DAG-CONFLICT"
+	CodeDAGInvalid    Code = "ERR-DAG-INVALID"
+	CodeDAGHeld       Code = "ERR-DAG-HELD"
+)
+
+type DAGTaskSpec struct {
+	Key             string                `json:"key"`
+	Title           string                `json:"title"`
+	StandingAgentID OpaqueID              `json:"standing_agent_id"`
+	ModelBindingID  OpaqueID              `json:"model_binding_id,omitempty"`
+	RouteModel      *RouteModelCoordinate `json:"route_model,omitempty"`
+	Instructions    string                `json:"instructions"`
+	DependsOn       []string              `json:"depends_on"`
+}
+type DAGDefinition struct {
+	Title string        `json:"title"`
+	Tasks []DAGTaskSpec `json:"tasks"`
+}
+type DAGCreateCommand struct {
+	AttachmentCoordinate
+	// Agent is supplied by the accepted host tool, never decoded from GUI JSON.
+	Agent                  *DAGAgentSubmission   `json:"-"`
+	CommandID              OpaqueID              `json:"command_id"`
+	ExpectedHeadID         OpaqueID              `json:"expected_head_id"`
+	ExpectedGeneration     int                   `json:"expected_generation"`
+	ExpectedConfigRevision uint64                `json:"expected_config_revision"`
+	ParentBindingID        OpaqueID              `json:"parent_binding_id,omitempty"`
+	ParentRouteModel       *RouteModelCoordinate `json:"parent_route_model,omitempty"`
+	Definition             DAGDefinition         `json:"definition"`
+}
+
+// DAGAgentSubmission retains the exact accepted caller and original argument
+// digest while route generations are refreshed by the host.
+type DAGAgentSubmission struct {
+	Actor         LiveControlActor `json:"actor"`
+	RequestDigest string           `json:"request_digest"`
+}
+
+type DAGAgentReplay interface {
+	ReplayDAGSubmission(context.Context, OpaqueID, DAGAgentSubmission) (DAGMutation, bool, error)
+}
+type DAGTaskCommand struct {
+	Recovery                  *WorkerRecoveryInvocation `json:"-"`
+	AcknowledgeUnknownOutcome bool                      `json:"acknowledge_unknown_outcome,omitempty"`
+	NativeAbandonReceiptID    OpaqueID                  `json:"native_abandon_receipt_id,omitempty"`
+	OrphanReleaseReceiptID    OpaqueID                  `json:"orphan_release_receipt_id,omitempty"`
+	ExpectedSourceOperationID OpaqueID                  `json:"expected_source_operation_id,omitempty"`
+	Endpoint                  SurfaceEndpoint           `json:"-"`
+	CommandID                 OpaqueID                  `json:"command_id"`
+	Action                    string                    `json:"action"`
+	RunID                     OpaqueID                  `json:"run_id"`
+	TaskID                    OpaqueID                  `json:"task_id"`
+	ExpectedAttemptID         OpaqueID                  `json:"expected_attempt_id"`
+	ExpectedRunRevision       int64                     `json:"expected_run_revision,omitempty"`
+}
+type DAGQuery struct {
+	HoldsAfterSequence  int64           `json:"holds_after_sequence,omitempty"`
+	HoldLimit           int             `json:"hold_limit,omitempty"`
+	IncludeSettledHolds bool            `json:"include_settled_holds,omitempty"`
+	Endpoint            SurfaceEndpoint `json:"-"`
+	RunID               OpaqueID        `json:"run_id,omitempty"`
+	BeforeSequence      int64           `json:"before_sequence,omitempty"`
+	Limit               int             `json:"limit,omitempty"`
+}
+type DAGNativeAbandonRetryReceipt struct {
+	Recovery                  *WorkerRecoveryInvocation `json:"recovery_actor,omitempty"`
+	SourceAttemptID           OpaqueID                  `json:"source_attempt_id"`
+	SourceOperationID         OpaqueID                  `json:"source_operation_id"`
+	AbandonReceiptID          OpaqueID                  `json:"abandon_receipt_id"`
+	AcknowledgeUnknownOutcome bool                      `json:"acknowledge_unknown_outcome"`
+}
+
+type DAGMutation struct {
+	OrdinaryOrphanRetry *DAGOrdinaryOrphanRetryReceipt `json:"ordinary_orphan_retry,omitempty"`
+	NativeAbandonRetry  *DAGNativeAbandonRetryReceipt  `json:"native_abandon_retry,omitempty"`
+	SchemaVersion       string                         `json:"schema_version"`
+	CommandID           OpaqueID                       `json:"command_id"`
+	ReceiptID           OpaqueID                       `json:"receipt_id"`
+	RunID               OpaqueID                       `json:"run_id"`
+	TaskID              OpaqueID                       `json:"task_id,omitempty"`
+	AttemptID           OpaqueID                       `json:"attempt_id,omitempty"`
+	Revision            int64                          `json:"revision"`
+	Disposition         string                         `json:"disposition"`
+	Replayed            bool                           `json:"replayed"`
+}
+type DAGOrdinaryOrphanRetryReceipt struct {
+	SourceAttemptID           OpaqueID `json:"source_attempt_id"`
+	SourceOperationID         OpaqueID `json:"source_operation_id"`
+	OrphanReleaseReceiptID    OpaqueID `json:"orphan_release_receipt_id"`
+	AcknowledgeUnknownOutcome bool     `json:"acknowledge_unknown_outcome"`
+}
+type DAGControl interface {
+	QueryDAG(context.Context, DAGQuery) (DAGSnapshot, error)
+	CreateDAG(context.Context, DAGCreateCommand) (DAGMutation, error)
+	ControlDAG(context.Context, DAGTaskCommand) (DAGMutation, error)
+}

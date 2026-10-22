@@ -1,0 +1,67 @@
+package seam
+
+import "context"
+
+// PalaceIndexService owns explicit native index maintenance. A run's captured
+// profile and memory revisions survive interruption; status never exports bodies.
+type PalaceIndexService interface {
+	StartIndex(context.Context, PalaceIndexStart) (PalaceIndexRun, error)
+	ReadIndex(context.Context, PalaceIndexQuery) (PalaceIndexStatus, error)
+	ControlIndex(context.Context, PalaceIndexControl) (PalaceIndexRun, error)
+}
+
+type PalaceIndexStart struct {
+	CommandID string `json:"command_id"`
+	Database  string `json:"database"`
+	Archive   string `json:"archive"`
+	Mode      string `json:"mode"`
+}
+
+type PalaceIndexQuery struct {
+	Database    string `json:"database"`
+	RunID       string `json:"run_id,omitempty"`
+	IssueOffset int    `json:"issue_offset,omitempty"`
+}
+
+type PalaceIndexControl struct {
+	CommandID       string `json:"command_id"`
+	Database        string `json:"database"`
+	RunID           string `json:"run_id"`
+	ExpectedAttempt int    `json:"expected_attempt"`
+	Action          string `json:"action"`
+}
+
+type PalaceIndexIssue struct {
+	MemoryID int64  `json:"memory_id"`
+	State    string `json:"state"`
+	Code     string `json:"code"`
+	Message  string `json:"message"`
+}
+
+type PalaceIndexRun struct {
+	RunID           string                 `json:"run_id"`
+	Database        string                 `json:"database"`
+	Revision        uint64                 `json:"revision"`
+	Attempt         int                    `json:"attempt"`
+	State           string                 `json:"state"`
+	Mode            string                 `json:"mode"`
+	Archive         string                 `json:"archive"`
+	Profile         PalaceEmbeddingProfile `json:"profile"`
+	CreatedAt       string                 `json:"created_at"`
+	UpdatedAt       string                 `json:"updated_at"`
+	Total           int                    `json:"total"`
+	Pending         int                    `json:"pending"`
+	Succeeded       int                    `json:"succeeded"`
+	Failed          int                    `json:"failed"`
+	Stale           int                    `json:"stale"`
+	CurrentMemoryID int64                  `json:"current_memory_id,omitempty"`
+	LastError       string                 `json:"last_error,omitempty"`
+	IssueTotal      int                    `json:"issue_total"`
+	IssueOffset     int                    `json:"issue_offset"`
+	Issues          []PalaceIndexIssue     `json:"issues"`
+}
+
+type PalaceIndexStatus struct {
+	Database string          `json:"database"`
+	Run      *PalaceIndexRun `json:"run"`
+}

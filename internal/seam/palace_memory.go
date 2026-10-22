@@ -1,0 +1,65 @@
+package seam
+
+import "context"
+
+// PalaceMemoryMaxContentBytes matches the retained Browser answer import bound.
+// JSON may encode one content byte as a six-byte escape. The allowance includes
+// bounded metadata and envelope fields, not additional content capacity.
+const PalaceMemoryMaxContentBytes = 8 << 20
+const PalaceMemoryMaxJSONBytes = 6*PalaceMemoryMaxContentBytes + (512 << 10)
+
+// PalaceMemoryService is the shared operator/tool face of the native Palace owner.
+type PalaceMemoryService interface {
+	QueryMemories(context.Context, PalaceMemoryQuery) (PalaceMemoryPage, error)
+	ReadMemory(context.Context, string, int64) (PalaceMemory, error)
+	MutateMemory(context.Context, PalaceMemoryMutation) (PalaceMemoryReceipt, error)
+}
+
+type PalaceMemoryQuery struct {
+	Database string `json:"database"`
+	Text     string `json:"text"`
+	Archive  string `json:"archive"`
+	Offset   int    `json:"offset"`
+	Limit    int    `json:"limit"`
+}
+
+type PalaceMemorySummary struct {
+	ID           int64  `json:"id"`
+	Subject      string `json:"subject"`
+	MemoryType   string `json:"memory_type"`
+	UpdatedAt    string `json:"updated_at"`
+	Archived     bool   `json:"archived"`
+	Foundational bool   `json:"foundational"`
+	// WrittenBy is output provenance (the last writer); never part of a request.
+	WrittenBy *WrittenBy `json:"written_by,omitempty"`
+}
+
+type PalaceMemoryPage struct {
+	Database string                `json:"database"`
+	Memories []PalaceMemorySummary `json:"memories"`
+	Total    int                   `json:"total"`
+	Offset   int                   `json:"offset"`
+	Limit    int                   `json:"limit"`
+}
+
+type PalaceMemoryMutation struct {
+	CommandID         string       `json:"command_id"`
+	Database          string       `json:"database"`
+	Action            string       `json:"action"`
+	ExpectedUpdatedAt string       `json:"expected_updated_at"`
+	Memory            PalaceMemory `json:"memory"`
+}
+
+type PalaceMemoryReceipt struct {
+	CommandID      string       `json:"command_id"`
+	Database       string       `json:"database"`
+	Action         string       `json:"action"`
+	Memory         PalaceMemory `json:"memory"`
+	SavedAt        string       `json:"saved_at"`
+	Replayed       bool         `json:"replayed"`
+	EmbeddingState string       `json:"embedding_state"`
+	EmbeddingCause string       `json:"embedding_cause,omitempty"`
+	// WrittenBy is who issued this command (the saver or the deleter). A replay
+	// carries the ORIGINAL stamp. Output provenance, never part of a request.
+	WrittenBy *WrittenBy `json:"written_by,omitempty"`
+}

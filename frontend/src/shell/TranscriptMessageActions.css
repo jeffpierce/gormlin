@@ -1,0 +1,4 @@
+.gormlinTranscript__messageAction { margin-inline-start: auto; min-height: var(--target-min); padding: 0 var(--space-sm); border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--color-text-secondary); font: var(--font-weight-medium) var(--font-size-12-5)/1 var(--font-sans); cursor: pointer; opacity: 0.72; }
+.gormlinTranscript__message:hover .gormlinTranscript__messageAction, .gormlinTranscript__messageAction:focus-visible { opacity: 1; border-color: var(--color-border-default); background: var(--color-surface-raised); color: var(--color-text-primary); }
+.gormlinTranscript__messageAction:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); }
+@media (forced-colors: active) { .gormlinTranscript__messageAction { border-color: ButtonText; color: ButtonText; opacity: 1; } }

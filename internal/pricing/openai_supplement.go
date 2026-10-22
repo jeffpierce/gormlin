@@ -1,0 +1,66 @@
+package pricing
+
+import (
+	"context"
+	"strings"
+)
+
+// pageSupplement is a second published document read in the same refresh as
+// the vendor's HTML page. For OpenAI it is the markdown rendition of the
+// pricing page, the only server-delivered copy of the long-context prices.
+type pageSupplement struct {
+	url, sha256, fetchCause string
+	body                    []byte
+}
+
+func (s *Store) fetchSupplement(ctx context.Context, vendor string) *pageSupplement {
+	if vendor != "openai" {
+		return nil
+	}
+	body, hash, err := fetchDocument(ctx, s.client, openAIMarkdownURL, "text/markdown")
+	out := &pageSupplement{url: openAIMarkdownURL, body: body, sha256: hash}
+	if err != nil {
+		out.fetchCause = err.Error()
+	}
+	return out
+}
+
+// bandAttrs extends the refresh receipt with how the context bands resolved.
+func bandAttrs(vendor string, report openAIBandReport) []any {
+	if vendor != "openai" {
+		return nil
+	}
+	return []any{"long_context_source_url", report.SupplementURL, "long_context_source_state", report.SupplementState,
+		"long_context_source_sha256", report.SupplementSHA256, "long_context_source_cause", report.SupplementCause,
+		"context_threshold_tokens", report.ThresholdTokens, "context_threshold_source", report.ThresholdSource,
+		"banded_model_count", report.BandedModels, "page_long_rate_count", report.PageLongRates,
+		"markdown_band_row_count", report.MarkdownRows, "markdown_long_rate_count", report.MarkdownLongRates,
+		"markdown_rows_without_page_row", strings.Join(report.UnmatchedRows, ","),
+		"unbounded_band_rate_count", report.UnboundedRates}
+}
+
+// logBandWarnings names every reason a long-context request could come back
+// unpriced from this snapshot, at the refresh that caused it.
+func (s *Store) logBandWarnings(operationID, vendor string, report openAIBandReport) {
+	if vendor != "openai" {
+		return
+	}
+	base := []any{"module", "pricing", "operation_id", operationID, "vendor_id", vendor}
+	if report.SupplementState != "joined" {
+		s.log.Warn("published long-context prices unavailable; long-context requests stay unpriced",
+			append(base, "long_context_source_url", report.SupplementURL, "long_context_source_state", report.SupplementState,
+				"long_context_source_cause", report.SupplementCause)...)
+	}
+	if len(report.Conflicts) > 0 {
+		s.log.Warn("published pricing sources disagree; affected bands stay unpriced",
+			append(base, "conflicts", strings.Join(report.Conflicts, ","))...)
+	}
+	if len(report.DocumentedDisagreements) > 0 {
+		s.log.Warn("published price-tier threshold differs from the documented model tier; billing follows the pricing page",
+			append(base, "disagreements", strings.Join(report.DocumentedDisagreements, ","))...)
+	}
+	if report.UnboundedRates > 0 {
+		s.log.Warn("context-banded rates have no published threshold; those bands stay unpriced",
+			append(base, "unbounded_band_rate_count", report.UnboundedRates)...)
+	}
+}

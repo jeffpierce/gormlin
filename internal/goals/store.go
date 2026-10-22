@@ -1,0 +1,66 @@
+package goals
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+
+	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// ErrContinuationInactive means an explicit lifecycle change superseded an
+// automatic intent before it reached the shared inbox. No work was admitted.
+var ErrContinuationInactive = errors.New("goal is no longer active")
+
+type Store struct {
+	ledger   *ledger.Ledger
+	resolver seam.GoalTargetResolver
+	log      *slog.Logger
+}
+
+func NewStore(l *ledger.Ledger, resolver seam.GoalTargetResolver, log *slog.Logger) *Store {
+	if log == nil {
+		log = slog.Default()
+	}
+	return &Store{ledger: l, resolver: resolver, log: log}
+}
+
+func (s *Store) ReadGoal(ctx context.Context, q seam.GoalReadQuery) (seam.GoalReadReply, error) {
+	if s == nil || s.ledger == nil {
+		return seam.GoalReadReply{}, fmt.Errorf("goals: authority unavailable")
+	}
+	if q.GoalID == "" && (q.PrincipalID == "" || q.StandingAgentID == "") {
+		return seam.GoalReadReply{}, fmt.Errorf("goals: exact principal and standing-agent scope required")
+	}
+	return s.readGoalPage(ctx, q)
+}
+
+func (s *Store) logApply(receipt seam.GoalReceipt, outcome string, cause error) {
+	if s == nil || s.log == nil {
+		return
+	}
+	attrs := []any{"module", "goals", "applied", outcome == "applied", "goal_id", receipt.GoalID,
+		"goal_revision", receipt.Revision, "command_id", receipt.CommandID, "action", receipt.Action,
+		"state", receipt.State, "outcome", outcome}
+	if cause != nil {
+		attrs = append(attrs, "cause_type", fmt.Sprintf("%T", cause))
+		// Goal errors contain structural/runtime causes, never the objective or
+		// arbitrary supplied progress text.
+		attrs = append(attrs, "cause", cause.Error())
+		s.log.Warn("goal command observed", attrs...)
+		return
+	}
+	s.log.Info("goal command observed", attrs...)
+}
+
+func (s *Store) logEvent(message string, attrs ...any) {
+	if s == nil || s.log == nil {
+		return
+	}
+	base := []any{"module", "goals"}
+	s.log.Info(message, append(base, attrs...)...)
+}
+
+var _ seam.GoalAuthority = (*Store)(nil)

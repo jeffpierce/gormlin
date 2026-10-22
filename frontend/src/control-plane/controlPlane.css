@@ -1,0 +1,11 @@
+.controlPlaneStatus { padding: var(--space-sm) var(--space-md); border-bottom: 1px solid var(--color-border-subtle); color: var(--color-text-secondary); }
+.controlPlaneStatus__observation { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
+.controlPlaneStatus__observation button { margin-inline-start: auto; }
+.controlPlaneStatus button { min-height: 44px; padding: var(--space-xs) var(--space-sm); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); background: var(--color-surface-raised); color: var(--color-text-primary); cursor: pointer; }
+.controlPlaneStatus button:disabled { cursor: default; }
+.controlPlaneStatus dd, .controlPlaneStatus code { overflow-wrap: anywhere; }
+.childResultProse { margin-block: var(--space-md); padding-block: var(--space-sm); border-bottom: 1px solid var(--color-border-subtle); }
+.childResultProse header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
+.childResultProse__avatar { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%; background: var(--color-surface-selected); border: 1px solid var(--color-border-selected); color: var(--color-text-primary); }
+.childResultProse__text, .childResultProse pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (forced-colors: active) { .controlPlaneStatus { border-color: CanvasText; } }

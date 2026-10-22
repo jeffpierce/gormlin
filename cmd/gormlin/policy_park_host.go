@@ -1,0 +1,161 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/conversation"
+	"github.com/jeffpierce/gormlin/internal/message"
+	"github.com/jeffpierce/gormlin/internal/policypark"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// policyParkHost owns only recovery scheduling. Conversation and usage retain
+// the ruling/admission/effect authority; message retains original terminal work.
+type policyParkHost struct {
+	ctx        context.Context
+	cancel     context.CancelFunc
+	done       chan struct{}
+	store      *conversation.Store
+	messages   *message.Authority
+	rulings    *policypark.Controller
+	principal  seam.OpaqueID
+	log        *slog.Logger
+	lastCauses map[seam.OpaqueID]string
+}
+
+func (n *windowNormal) composePolicyParks(w *windowStartup, d windowDeps) error {
+	timePolicy, ok := n.deps.Usage.(seam.TimePolicyReader)
+	if !ok {
+		return errors.New("policy park time meter requires the admission usage authority")
+	}
+	moneyPolicy, ok := n.deps.Usage.(seam.MoneyPolicyReader)
+	if !ok {
+		return errors.New("policy park money meter requires the admission usage authority")
+	}
+	rulings, err := policypark.NewController(w.store, d.configAuthority, w.surface.Endpoint.PrincipalID, w.log)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancel(w.ctx)
+	host := &policyParkHost{ctx: ctx, cancel: cancel, done: make(chan struct{}), store: w.store,
+		messages: n.authority, rulings: rulings, principal: w.surface.Endpoint.PrincipalID, log: w.log,
+		lastCauses: make(map[seam.OpaqueID]string)}
+	n.policyParks = host
+	n.deps.PolicyParks, n.deps.PolicyParkRulings = w.store, host
+	// Both meters read the same usage authority used by admission/effect.
+	n.deps.TimePolicy = timePolicy
+	n.deps.MoneyPolicy = moneyPolicy
+	go host.run()
+	return nil
+}
+
+func (h *policyParkHost) RulePolicyPark(ctx context.Context, command seam.PolicyParkRulingCommand) (seam.PolicyParkRulingReceipt, error) {
+	receipt, err := h.rulings.RulePolicyPark(ctx, command)
+	if err == nil && receipt.Action == seam.PolicyParkCancel && receipt.State == "cancel_requested" {
+		// A stale ready card can race grant consumption. Reach the actual
+		// current worker immediately as well as retaining the durable fence.
+		// NotFound leaves cold recovery responsible; it is not cancellation proof.
+		outcome, cancelErr := h.messages.Cancel(ctx, receipt.OperationID)
+		h.log.Info("policypark.cancel_signalled", "module", "conversation", "operation_id", receipt.OperationID,
+			"park_id", receipt.ParkID, "ruling_command_id", receipt.CommandID, "runtime_outcome", outcome,
+			"terminal_written", false)
+		if cancelErr != nil {
+			h.log.Warn("policypark.cancel_signal_unavailable", "module", "conversation", "operation_id", receipt.OperationID,
+				"park_id", receipt.ParkID, "cause_type", fmt.Sprintf("%T", cancelErr), "terminal_written", false)
+		}
+	}
+	return receipt, err
+}
+
+func (h *policyParkHost) Close() {
+	h.cancel()
+	select {
+	case <-h.done:
+	case <-time.After(windowCloseTimeout):
+		h.log.Warn("policypark.host_close_pending", "module", "conversation", "terminal_written", false)
+	}
+}
+
+func (h *policyParkHost) run() {
+	defer close(h.done)
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for {
+		ctx, cancel := context.WithTimeout(h.ctx, 5*time.Second)
+		if err := h.rulings.RecoverPendingRaises(ctx); err != nil && ctx.Err() == nil {
+			h.observeError("raise_recovery", err)
+		} else if err == nil {
+			delete(h.lastCauses, "raise_recovery")
+		}
+		if err := h.restore(ctx); err != nil && ctx.Err() == nil {
+			h.observeError("park_recovery", err)
+		} else if err == nil {
+			delete(h.lastCauses, "park_recovery")
+		}
+		cancel()
+		select {
+		case <-h.ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func (h *policyParkHost) restore(ctx context.Context) error {
+	var after seam.OpaqueID
+	seen := make(map[seam.OpaqueID]bool)
+	for {
+		page, err := h.store.ReadPolicyParks(ctx, seam.PolicyParkQuery{PrincipalID: h.principal, After: after, Limit: 100})
+		if err != nil {
+			return err
+		}
+		for _, park := range page.Items {
+			seen[park.ParkID] = true
+			if err = h.messages.RestorePolicyPark(ctx, park.OperationID, park.ParkID, policyJournalSink{}); err != nil {
+				h.observeError(park.ParkID, err)
+			} else {
+				delete(h.lastCauses, park.ParkID)
+			}
+		}
+		if !page.HasMore {
+			break
+		}
+		if len(page.Items) == 0 || string(page.Items[len(page.Items)-1].ParkID) <= string(after) {
+			return errors.New("policy park recovery cursor did not advance")
+		}
+		after = page.Items[len(page.Items)-1].ParkID
+	}
+	for id := range h.lastCauses {
+		if id != "raise_recovery" && id != "park_recovery" && !seen[id] {
+			delete(h.lastCauses, id)
+		}
+	}
+	return nil
+}
+
+func (h *policyParkHost) observeError(id seam.OpaqueID, err error) {
+	cause := fmt.Sprintf("%T", err)
+	var typed seam.TypedError
+	if errors.As(err, &typed) {
+		cause = string(typed.Code) + "/" + typed.UnderlyingCause.Type
+	}
+	if h.lastCauses[id] == cause {
+		return
+	}
+	h.lastCauses[id] = cause
+	h.log.Warn("policypark.recovery_pending", "module", "conversation", "park_or_recovery_id", id,
+		"cause_type", cause, "provider_dispatch_attempted", false, "terminal_written", false)
+}
+
+// Restored work publishes through message's journalSink before these callbacks.
+// The normal conversation frame consumer hydrates that same authoritative log.
+type policyJournalSink struct{}
+
+func (policyJournalSink) Accepted(seam.Accepted) error { return nil }
+func (policyJournalSink) Emit(seam.StreamEvent) error  { return nil }
+func (policyJournalSink) Result(seam.Result) error     { return nil }
+func (policyJournalSink) Error(seam.ErrorEvent) error  { return nil }

@@ -1,0 +1,204 @@
+package seam
+
+import (
+	"context"
+	"time"
+)
+
+const (
+	SchemaGoalsRead  = "gormlin.goals.read.v1"
+	SchemaGoalsApply = "gormlin.goals.apply.v1"
+)
+
+type GoalState string
+
+const (
+	GoalActive          GoalState = "active"
+	GoalPaused          GoalState = "paused"
+	GoalStopped         GoalState = "stopped"
+	GoalBlocked         GoalState = "blocked"
+	GoalBudgetExhausted GoalState = "budget_exhausted"
+	GoalCompleted       GoalState = "completed"
+)
+
+type GoalAction string
+
+const (
+	GoalCreate         GoalAction = "create"
+	GoalRevise         GoalAction = "revise"
+	GoalProgressAction GoalAction = "progress"
+	GoalBlockAction    GoalAction = "block"
+	GoalComplete       GoalAction = "complete"
+	GoalPause          GoalAction = "pause"
+	GoalStop           GoalAction = "stop"
+	GoalResume         GoalAction = "resume"
+	GoalBoundaryAction GoalAction = "boundary_observation"
+)
+
+type GoalActor string
+
+const (
+	GoalActorOperator     GoalActor = "operator"
+	GoalActorPrimaryAgent GoalActor = "primary_agent"
+	GoalActorSystem       GoalActor = "system"
+)
+
+// GoalTarget preserves original identity and exposes only committed controlled-
+// compaction links. Callers cannot submit successor links as goal authority.
+type GoalTarget struct {
+	PrincipalID     OpaqueID               `json:"principal_id"`
+	StandingAgentID OpaqueID               `json:"standing_agent_id"`
+	Original        ConversationCoordinate `json:"original"`
+	Current         ConversationCoordinate `json:"current"`
+	SuccessorLinks  []GoalTargetSuccessor  `json:"successor_links"`
+	ChainState      string                 `json:"chain_state"`
+	ChainReason     string                 `json:"chain_reason,omitempty"`
+}
+
+type GoalTargetSuccessor struct {
+	RolloverCommandID OpaqueID               `json:"rollover_command_id"`
+	Predecessor       ConversationCoordinate `json:"predecessor"`
+	Successor         ConversationCoordinate `json:"successor"`
+	CommittedAt       time.Time              `json:"committed_at"`
+}
+
+type GoalSpec struct {
+	Objective          string       `json:"objective"`
+	CompletionCriteria []string     `json:"completion_criteria"`
+	Constraints        []string     `json:"constraints"`
+	Permissions        []string     `json:"permissions"`
+	Budgets            []GoalBudget `json:"budgets,omitempty"`
+	Target             GoalTarget   `json:"target"`
+}
+
+type GoalCommand struct {
+	SchemaVersion string          `json:"schema_version"`
+	CommandID     OpaqueID        `json:"command_id"`
+	Action        GoalAction      `json:"action"`
+	GoalID        OpaqueID        `json:"goal_id,omitempty"`
+	GoalRevision  uint64          `json:"goal_revision,omitempty"`
+	Spec          *GoalSpec       `json:"spec,omitempty"`
+	Progress      *GoalProgress   `json:"progress,omitempty"`
+	Blocker       *GoalBlocker    `json:"blocker,omitempty"`
+	Completion    *GoalCompletion `json:"completion,omitempty"`
+}
+
+// GoalCommandContext is created by host ingress; payloads cannot assert it.
+type GoalCommandContext struct {
+	Actor                GoalActor
+	PrincipalID          OpaqueID
+	SourceConversationID OpaqueID
+	SourceOperationID    OpaqueID
+	SourceHumanMessageID OpaqueID
+	DirectHumanRequest   bool
+	ActiveOperations     []GoalOperationReference
+	ChildOriginRefs      []GoalChildOriginReference
+}
+
+type GoalOperationReference struct {
+	OperationID  OpaqueID `json:"operation_id"`
+	WorkOriginID OpaqueID `json:"work_origin_id,omitempty"`
+	Role         string   `json:"role"`
+}
+
+type GoalProgress struct {
+	Summary      string     `json:"summary"`
+	EvidenceRefs []OpaqueID `json:"evidence_refs,omitempty"`
+	ReportedAt   time.Time  `json:"reported_at"`
+}
+
+type GoalCompletion struct {
+	Summary      string     `json:"summary"`
+	EvidenceRefs []OpaqueID `json:"evidence_refs,omitempty"`
+}
+
+type GoalReceipt struct {
+	ReceiptID            OpaqueID                   `json:"receipt_id"`
+	CommandID            OpaqueID                   `json:"command_id"`
+	GoalID               OpaqueID                   `json:"goal_id"`
+	Revision             uint64                     `json:"revision"`
+	State                GoalState                  `json:"state"`
+	Action               GoalAction                 `json:"action"`
+	Actor                GoalActor                  `json:"actor"`
+	SourceOperation      OpaqueID                   `json:"source_operation_id,omitempty"`
+	SourceCommand        OpaqueID                   `json:"source_command_id,omitempty"`
+	SourceConversation   OpaqueID                   `json:"source_conversation_id,omitempty"`
+	SourceHumanMessage   OpaqueID                   `json:"source_human_message_id,omitempty"`
+	ObservedGoalRevision uint64                     `json:"observed_goal_revision"`
+	CreatedAt            time.Time                  `json:"created_at"`
+	OperationRefs        []GoalOperationReference   `json:"operation_refs,omitempty"`
+	ChildOriginRefs      []GoalChildOriginReference `json:"child_origin_refs,omitempty"`
+	Cancellation         string                     `json:"cancellation_observation"`
+	Completion           *GoalCompletion            `json:"completion,omitempty"`
+	Blocker              *GoalBlocker               `json:"blocker,omitempty"`
+}
+
+type GoalView struct {
+	GoalID                     OpaqueID                      `json:"goal_id"`
+	Revision                   uint64                        `json:"revision"`
+	State                      GoalState                     `json:"state"`
+	Spec                       GoalSpec                      `json:"spec"`
+	Target                     GoalTarget                    `json:"target"`
+	Progress                   []GoalProgress                `json:"progress"`
+	Blocker                    *GoalBlocker                  `json:"blocker,omitempty"`
+	BudgetObservations         []GoalBudgetObservation       `json:"budget_observations"`
+	ChildWorkOrigins           []OpaqueID                    `json:"child_work_origins"`
+	ChildOriginRefs            []GoalChildOriginReference    `json:"child_origin_refs"`
+	UsageAttemptIDs            []OpaqueID                    `json:"usage_attempt_ids"`
+	UnallocatedUsageAttemptIDs []OpaqueID                    `json:"unallocated_usage_attempt_ids"`
+	UsageMemberships           []GoalUsageMembership         `json:"usage_memberships"`
+	Accounting                 *GoalAccountingView           `json:"accounting,omitempty"`
+	CompletionAccounting       []GoalAccountingSnapshot      `json:"completion_accounting"`
+	OperationRefs              []GoalOperationReference      `json:"operation_refs"`
+	Receipts                   []GoalReceipt                 `json:"receipts"`
+	Continuations              []GoalContinuationDecision    `json:"continuations"`
+	Cancellations              []GoalCancellationObservation `json:"cancellations"`
+	HistoryHasMore             bool                          `json:"history_has_more"`
+	// HistoryOmitted means detail was not read; its nil arrays and false
+	// HistoryHasMore do not claim an empty or complete history.
+	HistoryOmitted bool      `json:"history_omitted,omitempty"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+// GoalChildOriginReference keeps the durable child work identity connected to
+// its parent provider operation when that provenance was recorded. Older
+// child-origin rows may have no parent operation; the original origin remains
+// available in that case.
+type GoalChildOriginReference struct {
+	WorkOriginID      OpaqueID `json:"work_origin_id"`
+	ParentOperationID OpaqueID `json:"parent_operation_id,omitempty"`
+	State             string   `json:"state"`
+}
+
+type GoalReadProjection string
+
+const (
+	GoalReadCurrent GoalReadProjection = "current"
+	GoalReadDetail  GoalReadProjection = "detail"
+)
+
+type GoalReadQuery struct {
+	GoalID           OpaqueID              `json:"goal_id,omitempty"`
+	PrincipalID      OpaqueID              `json:"principal_id"`
+	StandingAgentID  OpaqueID              `json:"standing_agent_id"`
+	Limit            int                   `json:"limit,omitempty"`
+	Cursor           string                `json:"cursor,omitempty"`
+	Projection       GoalReadProjection    `json:"projection,omitempty"`
+	ConversationID   OpaqueID              `json:"conversation_id,omitempty"`
+	ExcludeCompleted bool                  `json:"exclude_completed,omitempty"`
+	History          *GoalHistoryReadQuery `json:"history,omitempty"`
+}
+
+type GoalReadReply struct {
+	Projection    GoalReadProjection `json:"projection"`
+	OwnerRevision uint64             `json:"owner_revision"`
+	Goals         []GoalView         `json:"goals"`
+	NextCursor    string             `json:"next_cursor,omitempty"`
+	History       *GoalHistoryPage   `json:"history,omitempty"`
+}
+
+type GoalAuthority interface {
+	ReadGoal(context.Context, GoalReadQuery) (GoalReadReply, error)
+	ApplyGoal(context.Context, GoalCommand, GoalCommandContext) (GoalReceipt, error)
+}

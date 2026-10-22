@@ -1,0 +1,194 @@
+package palace
+
+// similarity_freshness_test.go — the regression for ruling 4's other half on the
+// similarity projection, which docs/claude-code-palace-2f-result-2026-09-22.md names
+// as the PREREQUISITE for making `palace.similarity` live: "widen
+// `similarity_service.go`'s `ensureFreshness` to discard on `Cohort`/`ConfigRevision`
+// change (prerequisite for the config field above)", and which
+// palace-similarity.v1.md's Status paragraph states as "ensureFreshness must compare
+// BuiltUnder.ConfigRevision before this field is safe to make live, or a policy edit
+// would serve as fresh".
+//
+// W-native; no quarry provenance. The quarry keyed its similarity index on a revision
+// counter it bumped on write and had no configuration revision or cohort at all.
+//
+// THE FAILURE BEING PROTECTED is a wrong answer, not a crash: without this comparison
+// a stamped neighbors read after a threshold edit returns the OLD admission set, and
+// the reply's own Policy and ConfigRevision fields name the NEW revision it was not
+// built under, so a consumer reading the reply has no way to know. That is why these
+// tests assert the served STATE and not just that Discard was called.
+
+import (
+	"context"
+	"log/slog"
+	"testing"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// freshnessFixture is a real Store with two embedded memories and a similarity
+// service whose policy and cohort readers are controllable, so a "live edit" in these
+// tests is the same thing it is in production: the reader answering differently on the
+// next read.
+type freshnessFixture struct {
+	store    *Store
+	service  *SimilarityService
+	policy   SimilarityPolicy
+	revision uint64
+	cohort   VectorCohort
+}
+
+func newFreshnessFixture(t *testing.T) *freshnessFixture {
+	t.Helper()
+	ctx := context.Background()
+	store, err := Open(ctx, t.TempDir(), "main", slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	f := &freshnessFixture{store: store, policy: DefaultSimilarityPolicy(), revision: 4,
+		cohort: VectorCohort{Model: "qwen3", InputScheme: "subject+content", ModelDigest: "sha256:aa", Dimensions: 4}}
+	for i, subject := range []string{"alpha", "beta"} {
+		if _, err := store.MutateMemory(ctx, seam.PalaceMemoryMutation{
+			CommandID: string(rune('a' + i)), Database: "main", Action: "save",
+			Memory: seam.PalaceMemory{MemoryType: "note", Subject: subject, Content: "shared body text"},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	projection := NewSimilarityProjection(store,
+		func(context.Context) (SimilarityPolicy, uint64, error) { return f.policy, f.revision, nil },
+		func(context.Context) (VectorCohort, error) { return f.cohort, nil },
+		nil)
+	f.service = NewSimilarityService(store, projection)
+	return f
+}
+
+// build forces one rebuild at the current policy and cohort, then reports the state
+// the projection published.
+func (f *freshnessFixture) build(t *testing.T) {
+	t.Helper()
+	view, err := f.store.AcquireView(context.Background(), "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer view.Release()
+	if err := f.service.projection.Rebuild(context.Background(), view); err != nil {
+		t.Fatal(err)
+	}
+	if _, state, _ := f.service.projection.Stamp("main"); state != ProjectionReady {
+		t.Fatalf("the fixture did not build: state %q", state)
+	}
+}
+
+// stampedState is what a STAMPED read reports. Stamped is the interesting freshness:
+// it is the one that may serve a built answer, so it is the one a missed discard would
+// serve a wrong answer through.
+func (f *freshnessFixture) stampedState(t *testing.T) string {
+	t.Helper()
+	reply, err := f.service.SimilarityStats(context.Background(),
+		seam.PalaceSimilarityStatsRequest{Database: "main"})
+	if err != nil {
+		t.Fatalf("a stamped stats read refused: %v", err)
+	}
+	return reply.State
+}
+
+// RULING 4: a POLICY edit discards. A stamped read then reports `empty` — honestly
+// nothing built — instead of the old admission set under a revision it was not built
+// at.
+func TestAPolicyEditDiscardsTheBuiltSimilarityState(t *testing.T) {
+	f := newFreshnessFixture(t)
+	f.build(t)
+	if state := f.stampedState(t); state != string(ProjectionReady) {
+		t.Fatalf("a stamped read before any edit = %q, want ready", state)
+	}
+
+	f.policy.Threshold, f.revision = 0.95, 5
+	if state := f.stampedState(t); state != string(ProjectionEmpty) {
+		t.Fatalf("after a threshold edit a stamped read = %q, want empty (the state was built "+
+			"under a threshold that is no longer configured)", state)
+	}
+}
+
+// A REVISION bump with the same four knob values also discards. It has to: the reply
+// carries ConfigRevision, so serving the old state would name a revision the state was
+// not built at even though the numbers happen to match.
+func TestAConfigRevisionBumpAloneDiscards(t *testing.T) {
+	f := newFreshnessFixture(t)
+	f.build(t)
+	f.revision = 9
+	if state := f.stampedState(t); state != string(ProjectionEmpty) {
+		t.Fatalf("after a revision bump a stamped read = %q, want empty", state)
+	}
+}
+
+// A COHORT change discards for the same reason, and it is the sharper case: a built
+// state scanned under a superseded embedding model is not "older neighbors", it is
+// neighbors of vectors the current cohort would never have scored together.
+func TestACohortChangeDiscardsTheBuiltSimilarityState(t *testing.T) {
+	f := newFreshnessFixture(t)
+	f.build(t)
+	f.cohort.ModelDigest = "sha256:bb"
+	if state := f.stampedState(t); state != string(ProjectionEmpty) {
+		t.Fatalf("after a cohort change a stamped read = %q, want empty", state)
+	}
+}
+
+// NO change keeps the built state. Without this the widening would be a discard on
+// every read, which is a whole-corpus rebuild per call rather than a freshness rule.
+func TestUnchangedInputsKeepTheBuiltSimilarityState(t *testing.T) {
+	f := newFreshnessFixture(t)
+	f.build(t)
+	for i := 0; i < 3; i++ {
+		if state := f.stampedState(t); state != string(ProjectionReady) {
+			t.Fatalf("read %d with unchanged inputs = %q, want ready", i, state)
+		}
+	}
+}
+
+// A READER THAT FAILS is not a change: an unreadable authority or an unresolvable
+// cohort pin says nothing about whether the built state's inputs still exist, and
+// discarding a good answer over a transient would turn a flaky read into an empty
+// projection. The rebuild path is where an unresolvable input refuses by name.
+func TestAFailedInputReadDoesNotDiscard(t *testing.T) {
+	f := newFreshnessFixture(t)
+	f.build(t)
+
+	failing := NewSimilarityProjection(f.store,
+		func(context.Context) (SimilarityPolicy, uint64, error) {
+			return SimilarityPolicy{}, 0, projectionUnavailable("no authority", CauseProjectionUnavailable)
+		},
+		func(context.Context) (VectorCohort, error) {
+			return VectorCohort{}, projectionUnavailable("no pin", CauseProjectionUnavailable)
+		}, nil)
+	// Give the failing projection a built state under the fixture's inputs.
+	view, err := f.store.AcquireView(context.Background(), "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer view.Release()
+	failing.mu.Lock()
+	failing.built["main"] = &similarityBuilt{generation: view.Generation(), state: ProjectionReady,
+		policy: f.policy, builtUnder: BuiltUnder{Cohort: f.cohort, ConfigRevision: f.revision},
+		neighbors: map[int64][]SimilarityRecord{}, archived: map[int64]bool{}}
+	failing.mu.Unlock()
+
+	if failing.builtUnderChanged(context.Background(), "main") {
+		t.Fatal("a failed input read was treated as a changed input and would discard a good state")
+	}
+}
+
+// A database with NO built state is never a change: discarding nothing is not a
+// decision, and reporting one would make every first read of every database look like
+// an invalidation in the diagnostics.
+func TestAnUnbuiltDatabaseIsNotAChange(t *testing.T) {
+	f := newFreshnessFixture(t)
+	if f.service.projection.builtUnderChanged(context.Background(), "main") {
+		t.Fatal("an unbuilt database reported a changed input")
+	}
+	if f.service.projection.builtUnderChanged(context.Background(), "absent") {
+		t.Fatal("an unknown database reported a changed input")
+	}
+}

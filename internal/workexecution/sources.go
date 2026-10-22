@@ -1,0 +1,127 @@
+package workexecution
+
+import (
+	"context"
+
+	"github.com/jeffpierce/gormlin/internal/conversation"
+	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+func (e *Executor) captureAndPublish(ctx context.Context, producer *conversation.WorkProducer, enrollment seam.WorkExecutionEnrollment, revision uint64) error {
+	key := string(enrollment.Command.WorkOriginID)
+	e.mu.Lock()
+	after := e.sourceCursor[key]
+	e.mu.Unlock()
+	page, err := e.store.ReadChildOutcomeSources(ctx, producer, enrollment.Command.WorkOriginID, after, pageSize)
+	if err != nil {
+		return at("read_child_outcome_sources", err)
+	}
+	parent, err := e.store.ReadConversationCoordinate(ctx, enrollment.Producer.ConversationID)
+	if err != nil {
+		return at("read_parent_coordinate", err)
+	}
+	if parent.StandingAgentID != enrollment.Producer.StandingAgentID {
+		return protocol("parent_standing_identity_mismatch")
+	}
+	for _, source := range page.Sources {
+		cacheKey := key + "\x00" + source.Key
+		e.mu.Lock()
+		_, published := e.published[cacheKey]
+		e.mu.Unlock()
+		if published {
+			continue
+		}
+		command := seam.ChildResultCaptureCommand{CommandID: captureID(enrollment.Command.WorkOriginID, enrollment.Command.ProducerRevision, source.Source), ProducerRevision: enrollment.Command.ProducerRevision, ChildWorkOriginID: enrollment.Command.WorkOriginID, Source: source.Source}
+		obs, err := e.store.CaptureChildResult(ctx, producer, command)
+		if err != nil {
+			return at("capture_child_source", err)
+		}
+		// A local unknown disposition is observable without causing a provider wake.
+		// The canonical publication writer independently enforces this same boundary.
+		if obs.Source.Kind == "native_local_abandon" || obs.Source.Kind == "ordinary_local_abandon" {
+			continue
+		}
+		if enrollment.Command.ParentBinding == nil && enrollment.Command.ParentRouteModel == nil {
+			continue
+		}
+		e.mu.Lock()
+		_, done := e.published[cacheKey]
+		e.mu.Unlock()
+		if done {
+			continue
+		}
+		if err := e.publishOne(ctx, producer, enrollment, revision, parent, cacheKey, obs); err != nil {
+			return err
+		}
+	}
+	// Retry the same source page after a failed capture or publication. Exact
+	// successful captures are replayable; advancing early could skip evidence.
+	e.mu.Lock()
+	if !page.HasMore {
+		delete(e.sourceCursor, key)
+	} else {
+		if _, exists := e.sourceCursor[key]; !exists && len(e.sourceCursor) >= maxCacheEntries {
+			e.sourceCursor = make(map[string]string)
+		}
+		e.sourceCursor[key] = page.ThroughKey
+	}
+	e.mu.Unlock()
+	return nil
+}
+
+func (e *Executor) publishOne(ctx context.Context, producer *conversation.WorkProducer, enrollment seam.WorkExecutionEnrollment, revision uint64, parent seam.ConversationCoordinate, cacheKey string, obs seam.ChildResultObservation) error {
+	var binding seam.WorkBindingIntent
+	if enrollment.Command.ParentBinding != nil {
+		binding = *enrollment.Command.ParentBinding
+	}
+	cmd := seam.ChildResultPublishCommand{CommandID: publicationID(obs.ResultID, parent, binding, enrollment.Command.ProducerRevision, revision), ProducerRevision: enrollment.Command.ProducerRevision, ResultID: obs.ResultID, Parent: parent, Binding: binding, RouteModel: enrollment.Command.ParentRouteModel, ExpectedConfigRevision: revision}
+	var captured seam.GoalExecutionCaptureReply
+	if e.goalChildren != nil {
+		var readErr error
+		if enrollment.Producer.Kind == "dag.run" {
+			if enrollment.Command.WorkOriginID == "" || enrollment.Command.WorkOriginID != obs.ChildWorkOriginID {
+				return protocol("dag_goal_origin_mismatch")
+			}
+			captured, readErr = e.goalChildren.GoalExecutionForDAGWorkOrigin(ctx, enrollment.Producer.ResourceID, enrollment.Command.WorkOriginID)
+		} else {
+			captured, readErr = e.goalChildren.GoalExecutionForOperation(ctx, enrollment.Producer.ResourceID)
+		}
+		if readErr != nil {
+			return at("read_goal_child_snapshot", readErr)
+		}
+	}
+	var hook func(context.Context, *ledger.WriteTx) error
+	if e.goalChildren != nil && captured.Selected {
+		state := string(obs.Outcome)
+		if state == "cancelled" {
+			state = "canceled"
+		}
+		if state != "completed" && state != "canceled" {
+			state = "failed"
+		}
+		hook = func(hookCtx context.Context, tx *ledger.WriteTx) error {
+			return e.goalChildren.RecordGoalChildOriginOutcomeTx(hookCtx, tx, captured.Snapshot.GoalID, obs.ChildWorkOriginID, state, obs.SourceObservedAt)
+		}
+	}
+	if _, err := e.store.PublishChildResultWithHook(ctx, producer, cmd, hook); err != nil {
+		return at("publish_child_result", err)
+	}
+	if e.goalChildren != nil && captured.Selected {
+		e.goalChildren.NotifyGoalAccountingChange(ctx, captured.Snapshot.GoalID)
+	}
+	e.mu.Lock()
+	if _, exists := e.published[cacheKey]; !exists && len(e.published) >= maxCacheEntries {
+		e.published = make(map[string]struct{})
+	}
+	e.published[cacheKey] = struct{}{}
+	e.mu.Unlock()
+	return nil
+}
+
+type discardSink struct{}
+
+func (discardSink) Emit(seam.StreamEvent) error  { return nil }
+func (discardSink) Accepted(seam.Accepted) error { return nil }
+func (discardSink) Result(seam.Result) error     { return nil }
+func (discardSink) Error(seam.ErrorEvent) error  { return nil }

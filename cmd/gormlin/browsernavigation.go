@@ -1,0 +1,139 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/bridge"
+	"github.com/jeffpierce/gormlin/internal/browser/cef"
+	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/shell"
+	"github.com/jeffpierce/gormlin/internal/tools"
+)
+
+// issueNavigation is the shared toolbar/tool dispatch boundary. Its terminal
+// outcome is about issuing a native command, never about loading a document.
+// CEF's request observations are delivered independently through fanout.
+func (b *browserWiring) issueNavigation(ctx context.Context, action, url string) seam.BrowserNavigationReceipt {
+	execution := tools.ExecutionContextFrom(ctx)
+	origin := tools.OriginFromContext(ctx)
+	b.mu.Lock()
+	r := seam.BrowserNavigationReceipt{
+		OperationID: seam.NewOpaqueID(), ParentOperationID: execution.OperationID,
+		ToolCallID: execution.ToolCallID, ConfigRevision: execution.ConfigRevision,
+		OriginKind: origin.Kind, OriginID: origin.ID, Action: action, RequestedURL: url,
+		TargetID: b.targetID, Generation: b.generation,
+		ExpectedDocumentRevision: b.observation.DocumentRevision,
+		Outcome:                  "rejected", Completion: "not_confirmed", Association: "unknown",
+		IssuedAt: time.Now().UTC(),
+	}
+	attached := b.attached && b.adapter != nil
+	b.mu.Unlock()
+	if r.ConfigRevision.IsZero() && b.configRevision != nil {
+		r.ConfigRevision = b.configRevision()
+	}
+	if action == bridge.BrowserActionHome {
+		if b.homepage != nil {
+			url, r.ConfigRevision = b.homepage()
+			r.RequestedURL = url
+		}
+		if b.homepage == nil || url == "" || r.ConfigRevision.IsZero() {
+			r.ErrorCode = "home_unavailable"
+		}
+	}
+	var err error
+	if r.ErrorCode != "" {
+		// Configuration absence is a pre-dispatch refusal, with no native effect.
+	} else if !attached {
+		r.ErrorCode = "host_unavailable"
+	} else {
+		// Native queue admission is bounded even when a browser callback wedges.
+		dispatchCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		switch action {
+		case bridge.BrowserActionNavigate, bridge.BrowserActionHome:
+			err = b.adapter.Navigate(dispatchCtx, url)
+		case bridge.BrowserActionBack:
+			err = b.adapter.Back(dispatchCtx)
+		case bridge.BrowserActionForward:
+			err = b.adapter.Forward(dispatchCtx)
+		case bridge.BrowserActionReload:
+			err = b.adapter.Reload(dispatchCtx)
+		case bridge.BrowserActionStop:
+			err = b.adapter.Stop(dispatchCtx)
+		default:
+			r.ErrorCode = "unknown_action"
+		}
+		cancel()
+		if r.ErrorCode == "" && err == nil {
+			r.Outcome, r.EffectStarted = "issued", true
+		} else if err != nil {
+			var dispatchErr *cef.DispatchError
+			if errors.As(err, &dispatchErr) {
+				r.ErrorCode, r.EffectStarted = dispatchErr.Code, dispatchErr.EffectStarted
+				if r.EffectStarted {
+					r.Outcome = "effect_uncertain"
+				}
+			} else {
+				r.ErrorCode, r.Outcome, r.EffectStarted = "native_dispatch_failed", "effect_uncertain", true
+			}
+		}
+	}
+	if r.Outcome == "issued" && r.ToolCallID != "" && action != bridge.BrowserActionStop {
+		r.ObservationWait = b.waitForBrowserObservation(ctx, r.ExpectedDocumentRevision)
+	}
+	r.SettledAt = time.Now().UTC()
+	b.mu.Lock()
+	b.observation.Revision++
+	b.observation.ObservedAt = r.SettledAt
+	r.ObservedState = b.observationLocked()
+	// Value copy: subsequent callbacks cannot rewrite an earlier tool result.
+	b.lastNavigation = &r
+	b.mu.Unlock()
+	b.log.Info("browser navigation receipt", "module", "browser", "receipt", true,
+		"operation_id", r.OperationID, "parent_operation_id", r.ParentOperationID,
+		"tool_call_id", r.ToolCallID, "origin_kind", r.OriginKind, "origin_id", r.OriginID,
+		"config_revision", r.ConfigRevision, "target_id", r.TargetID, "generation", r.Generation,
+		"expected_document_revision", r.ExpectedDocumentRevision, "action", action,
+		"requested_url", shell.RedactNavigationURL(url), "outcome", r.Outcome,
+		"error_code", r.ErrorCode, "effect_started", r.EffectStarted,
+		"completion", r.Completion, "association", r.Association, "observation_wait", r.ObservationWait,
+		"elapsed_ms", r.SettledAt.Sub(r.IssuedAt).Milliseconds())
+	b.postState()
+	return r
+}
+
+func (b *browserWiring) observationLocked() seam.BrowserObservation {
+	value := b.observation
+	value.URL, value.Title, value.Loading = b.url, b.title, b.loading
+	return value
+}
+
+// A bounded observation wait preserves usable sequential tool actions without
+// inventing command correlation. A newer document can belong to another actor;
+// the receipt continues to report unknown association even when this wakes.
+func (b *browserWiring) waitForBrowserObservation(ctx context.Context, priorDocument uint64) string {
+	waitCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	for {
+		b.mu.Lock()
+		observed := b.observation.DocumentRevision > priorDocument && !b.loading
+		changed := b.observationChanged
+		attached := b.attached
+		b.mu.Unlock()
+		if observed {
+			return "new_document_observed"
+		}
+		if !attached {
+			return "host_unavailable"
+		}
+		select {
+		case <-changed:
+		case <-waitCtx.Done():
+			if ctx.Err() != nil {
+				return "cancelled"
+			}
+			return "timed_out"
+		}
+	}
+}

@@ -1,0 +1,210 @@
+package child
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+
+	"github.com/jeffpierce/gormlin/internal/config"
+	"github.com/jeffpierce/gormlin/internal/conversation"
+	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/message"
+	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/tools"
+)
+
+type Config struct {
+	Lifetime          context.Context
+	Store             *conversation.Store
+	Messages          *message.Authority
+	ReadConfig        func(context.Context) (config.Snapshot, error)
+	QualifyRouteModel func(context.Context, seam.ConfigRevision, seam.RouteModelIntent) (seam.RouteModelCoordinate, seam.UsageBindingMetadata, *seam.TypedError)
+	GoalLinker        interface {
+		LinkGoalChildOriginTx(context.Context, *ledger.WriteTx, seam.OpaqueID, seam.OpaqueID) (seam.GoalExecutionSnapshot, bool, error)
+	}
+}
+type params struct {
+	Action          string                 `json:"action"`
+	StandingAgentID seam.OpaqueID          `json:"standing_agent_id"`
+	BindingID       seam.OpaqueID          `json:"model_binding_id"`
+	RouteModel      *seam.RouteModelIntent `json:"route_model,omitempty"`
+	Title           string                 `json:"title"`
+	Input           string                 `json:"input"`
+	OriginID        seam.OpaqueID          `json:"work_origin_id"`
+	OperationID     seam.OpaqueID          `json:"operation_id"`
+}
+
+func Handler(cfg Config) tools.RichHandler {
+	return func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
+		if cfg.Lifetime == nil || cfg.Lifetime.Err() != nil || cfg.Store == nil || cfg.Messages == nil || cfg.ReadConfig == nil {
+			return tools.ToolResult{}, errors.New("child authority unavailable")
+		}
+		var p params
+		if len(call.Arguments) > seam.MaxWorkCommandBytes {
+			return tools.ToolResult{}, errors.New("child arguments exceed bound")
+		}
+		decoder := json.NewDecoder(bytes.NewReader(call.Arguments))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&p); err != nil {
+			return tools.ToolResult{}, errors.New("invalid child arguments")
+		}
+		if decoder.Decode(&struct{}{}) != io.EOF {
+			return tools.ToolResult{}, errors.New("trailing child arguments")
+		}
+		execution := tools.ExecutionContextFrom(ctx)
+		if call.ID == "" || execution.OperationID == "" || execution.AcceptedOrigin == nil || execution.StandingAgentID == "" || (execution.ToolCallID != "" && execution.ToolCallID != call.ID) {
+			return tools.ToolResult{}, errors.New("accepted child caller provenance missing")
+		}
+		_, caller, accepted, err := cfg.Store.OpenMessageWorkProducer(ctx, cfg.Lifetime, execution.OperationID)
+		if err != nil {
+			return tools.ToolResult{}, err
+		}
+		if caller.PrincipalID != execution.AcceptedOrigin.Endpoint.PrincipalID || caller.ConversationID != execution.AcceptedOrigin.ConversationID || caller.StandingAgentID != execution.StandingAgentID || execution.ConfigRevision.String() != accepted.ConfigRevision.String() {
+			return tools.ToolResult{}, errors.New("accepted child caller provenance mismatch")
+		}
+		var reply any
+		var resultImages []tools.Block
+		switch p.Action {
+		case "spawn":
+			reply, err = spawn(ctx, cfg, call, p, execution, accepted)
+		case "status", "cancel":
+			if p.OriginID == "" || p.StandingAgentID != "" || p.BindingID != "" || p.RouteModel != nil || p.Title != "" || p.Input != "" {
+				return tools.ToolResult{}, errors.New("status/cancel require exact child origin without spawn fields")
+			}
+			producer, _, openErr := cfg.Store.OpenChildMessageProducer(ctx, cfg.Lifetime, execution.OperationID, p.OriginID)
+			if openErr != nil {
+				return tools.ToolResult{}, openErr
+			}
+			snapshot, readErr := cfg.Store.ReadWorkExecution(ctx, producer, p.OriginID)
+			if readErr != nil {
+				return tools.ToolResult{}, readErr
+			}
+			if p.Action == "status" {
+				if p.OperationID != "" {
+					return tools.ToolResult{}, errors.New("status does not accept an operation override")
+				}
+				sources, sourceErr := cfg.Store.ReadChildOutcomeSources(ctx, producer, p.OriginID, "", 25)
+				if sourceErr != nil {
+					return tools.ToolResult{}, sourceErr
+				}
+				reply = executionReply(snapshot, sources)
+				resultImages = executionImageBlocks(snapshot)
+			} else {
+				if p.OperationID == "" {
+					stopKey, _ := json.Marshal([]string{"gormlin.child.stop.v1", string(p.OriginID)})
+					sum := sha256.Sum256(stopKey)
+					stop, stopErr := cfg.Store.StopUnadmittedChild(ctx, producer, seam.ChildStopCommand{
+						CommandID: seam.OpaqueID(hex.EncodeToString(sum[:])), ChildWorkOriginID: p.OriginID,
+						ProducerRevision: snapshot.Enrollment.Command.ProducerRevision,
+					})
+					err = stopErr
+					if err == nil {
+						reply = stopReply(stop)
+					}
+					break
+				}
+				if snapshot.Invocation == nil || snapshot.Invocation.Accepted.OperationID != p.OperationID {
+					return tools.ToolResult{}, errors.New("child cancellation operation does not match retained invocation")
+				}
+				outcome, cancelErr := cfg.Messages.Cancel(ctx, p.OperationID)
+				err = cancelErr
+				reply = struct {
+					OperationID seam.OpaqueID      `json:"operation_id"`
+					Outcome     seam.CancelOutcome `json:"request_outcome"`
+				}{p.OperationID, outcome}
+			}
+		default:
+			return tools.ToolResult{}, errors.New("unknown child action")
+		}
+		if err != nil {
+			return tools.ToolResult{}, err
+		}
+		raw, err := json.Marshal(reply)
+		if err != nil {
+			return tools.ToolResult{}, err
+		}
+		if len(raw) > 16<<20 {
+			return tools.ToolResult{}, errors.New("child reply exceeds read bound")
+		}
+		result := tools.TextResult(string(raw))
+		result.Blocks = append(result.Blocks, resultImages...)
+		return result, nil
+	}
+}
+
+func spawn(ctx context.Context, cfg Config, call tools.ToolCall, p params, execution tools.ExecutionContext, accepted seam.Accepted) (any, error) {
+	if p.StandingAgentID == "" || p.Input == "" || p.OriginID != "" || p.OperationID != "" || (p.BindingID != "" && p.RouteModel != nil) {
+		return nil, errors.New("spawn requires standing_agent_id, input, and at most one explicit target; no origin override")
+	}
+	producer, _, _, err := cfg.Store.OpenMessageWorkProducer(ctx, cfg.Lifetime, execution.OperationID)
+	if err != nil {
+		return nil, err
+	}
+	source := seam.ConversationCoordinate{ConversationID: accepted.ConversationID, StandingAgentID: accepted.StandingAgentID, HeadID: accepted.ConversationHeadID, Generation: accepted.ExpectedConversationGeneration}
+	raw, _ := json.Marshal([]string{"gormlin.child.spawn.v1", string(execution.OperationID), call.ID})
+	sum := sha256.Sum256(raw)
+	cmd := seam.ChildCreateCommand{CommandID: seam.OpaqueID(hex.EncodeToString(sum[:])), ProducerRevision: 1, Source: source, Destination: source, ChildStandingAgentID: p.StandingAgentID, Title: p.Title, Input: seam.TextContent(p.Input)}
+	if execution.AcceptedOrigin.Work != nil {
+		originID := execution.AcceptedOrigin.Work.WorkOriginID
+		cmd.ParentWorkOriginID = &originID
+	}
+	if p.RouteModel != nil {
+		cmd.RouteModel = &seam.RouteModelCoordinate{RouteModelIntent: *p.RouteModel}
+	} else if p.BindingID == "" {
+		cmd.RouteModel = seam.CloneRouteModelCoordinate(accepted.SelectedRouteModel)
+	}
+	if cmd.RouteModel != nil {
+		prior, err := cfg.Store.ReplayChildAdmission(ctx, producer, cmd)
+		if err != nil || prior != nil {
+			if err != nil {
+				return nil, err
+			}
+			if err := registerTurnChildStopper(cfg, execution, *prior); err != nil {
+				return nil, err
+			}
+			return admissionReply(*prior), nil
+		}
+	}
+	snapshot, err := cfg.ReadConfig(ctx)
+	if err != nil {
+		return nil, err
+	}
+	selection, err := childSelection(ctx, cfg, snapshot, p, accepted)
+	if err != nil {
+		return nil, err
+	}
+	cmd.Binding, cmd.RouteModel, cmd.ExpectedConfigRevision = selection.binding, selection.routeModel, snapshot.Revision
+	if selection.routeModel != nil && selection.routeModel.ConfigurationRevision != 0 {
+		cmd.ExpectedConfigRevision = selection.routeModel.ConfigurationRevision
+	}
+	// Source is the accepted operation, not its current view. The operation's
+	// lifetime owns the tool call; the admitted child owns independent execution.
+	var hooks []conversation.ChildAdmissionCommitHook
+	if goal := execution.GoalExecution; goal != nil && cfg.GoalLinker != nil {
+		hooks = append(hooks, func(linkCtx context.Context, tx *ledger.WriteTx, child seam.ChildAdmission) error {
+			linked, found, linkErr := cfg.GoalLinker.LinkGoalChildOriginTx(linkCtx, tx, goal.OperationID, child.WorkOriginID)
+			if linkErr != nil {
+				return linkErr
+			}
+			if !found {
+				return nil
+			}
+			if linked.GoalID != goal.GoalID || linked.GoalRevision != goal.GoalRevision || linked.PrincipalID != goal.PrincipalID || linked.StandingAgentID != goal.StandingAgentID {
+				return errors.New("child goal inheritance differs from the accepted parent snapshot")
+			}
+			return nil
+		})
+	}
+	admitted, err := cfg.Store.AdmitExecutableSelectionChild(ctx, producer, cmd, selection.parentBinding, selection.parentRouteModel, hooks...)
+	if err != nil {
+		return nil, err
+	}
+	if err := registerTurnChildStopper(cfg, execution, admitted); err != nil {
+		return nil, err
+	}
+	return admissionReply(admitted), nil
+}

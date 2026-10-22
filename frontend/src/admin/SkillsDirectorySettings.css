@@ -1,0 +1,68 @@
+.skillsDirectorySettings {
+  display: grid;
+  gap: var(--space-md);
+  min-width: 0;
+  padding: var(--space-lg);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-card);
+  color: var(--color-text-primary);
+  background: var(--color-surface-raised);
+}
+
+.skillsDirectorySettings h2,
+.skillsDirectorySettings p { margin: 0; }
+.skillsDirectorySettings label { color: var(--color-text-secondary); font-size: var(--font-size-12-5); font-weight: var(--font-weight-semibold); }
+.skillsDirectorySettings textarea {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: var(--target-min);
+  padding: var(--space-sm);
+  resize: vertical;
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-control);
+  color: var(--color-text-primary);
+  background: var(--color-surface-sunken);
+  font: var(--font-size-13)/1.5 var(--font-mono);
+}
+.skillsDirectorySettings__note,
+.skillsDirectorySettings__help { color: var(--color-text-secondary); font-size: var(--font-size-12-5); }
+.skillsDirectorySettings footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-sm); min-width: 0; }
+.skillsDirectorySettings footer span { flex: 1 1 auto; min-width: 0; margin-inline-end: auto; color: var(--color-text-secondary); font-size: var(--font-size-12-5); }
+.skillsDirectorySettings footer button {
+  min-height: var(--target-min);
+  max-width: 100%;
+  min-width: 0;
+  padding: 0 var(--space-md);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-control);
+  color: var(--color-text-primary);
+  background: var(--color-surface-sunken);
+  font: inherit;
+  font-size: var(--font-size-13);
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+}
+.skillsDirectorySettings footer button:last-child { color: var(--color-action-primary-text); background: var(--color-action-primary-background); }
+.skillsDirectorySettings footer button:disabled { color: var(--color-text-secondary); cursor: not-allowed; }
+.skillsDirectorySettings :is(button, textarea):focus-visible {
+  outline: var(--focus-outline-width) solid var(--color-border-focus);
+  outline-offset: var(--focus-outline-offset);
+  box-shadow: 0 0 0 var(--focus-shadow-spread) var(--color-text-primary);
+}
+.skillsDirectorySettings__error { color: var(--color-error-text); }
+.skillsDirectorySettings__status { color: var(--color-success-text); }
+
+@media (max-width: 480px) {
+  .skillsDirectorySettings footer span { flex-basis: 100%; }
+}
+
+@media (forced-colors: active) {
+  .skillsDirectorySettings,
+  .skillsDirectorySettings textarea,
+  .skillsDirectorySettings footer button { border-color: CanvasText; }
+  .skillsDirectorySettings footer button,
+  .skillsDirectorySettings footer button:last-child { background: ButtonFace; color: ButtonText; }
+  .skillsDirectorySettings :is(button, textarea):focus-visible { outline-color: Highlight; box-shadow: none; }
+}

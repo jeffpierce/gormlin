@@ -1,0 +1,118 @@
+//go:build linux
+
+#include "shim_linux_private.h"
+#include <limits.h>
+
+shim_linux_native_t* shim_linux_native(int handle) {
+  shim_slot_t* slot = shim_slot_get(handle);
+  return slot && !slot->retiring ? (shim_linux_native_t*)slot->owner_state : NULL;
+}
+
+static int parent_is_shell(Display* display, Window parent) {
+  XWindowAttributes attributes;
+  return display && parent &&
+      parent == (Window)(uintptr_t)shim_views_window_handle() &&
+      XGetWindowAttributes(display, parent, &attributes) != 0;
+}
+
+int shim_linux_create_content(int x, int y, int w, int h,
+                              const unsigned short* url, int url_len) {
+  Display* display = p_cef_get_xdisplay ? p_cef_get_xdisplay() : NULL;
+  Window parent = (Window)(uintptr_t)shim_views_window_handle();
+  cef_request_context_t* context = shim_context_for_kind(1);
+  cef_window_info_t window_info;
+  cef_browser_settings_t browser_settings;
+  cef_string_t target;
+  cef_client_t* client;
+  cef_browser_t* browser;
+  shim_slot_t* slot;
+  int handle;
+  shim_creation_begin();
+  int shape_event = 0, shape_error = 0, shape_major = 0, shape_minor = 0;
+  if (!display || !XShapeQueryExtension(display, &shape_event, &shape_error) ||
+      !XShapeQueryVersion(display, &shape_major, &shape_minor) ||
+      shape_major < 1 || (shape_major == 1 && shape_minor < 1))
+    return shim_creation_fail("x11_shape_input_unavailable");
+  if (!parent_is_shell(display, parent) || context == NULL ||
+      x < SHRT_MIN || y < SHRT_MIN || x > SHRT_MAX || y > SHRT_MAX ||
+      w <= 0 || h <= 0 || w > USHRT_MAX || h > USHRT_MAX ||
+      !p_cef_browser_host_create_browser_sync)
+    return shim_creation_fail("linux_content_child_parent_unavailable");
+  handle = shim_table_alloc();
+  if (handle == 0) return 0;
+  slot = shim_slot_get(handle);
+  slot->context_kind = 1;
+  slot->owner_state = calloc(1, sizeof(shim_linux_native_t));
+  if (!slot->owner_state) {
+    shim_table_free(handle);
+    return shim_creation_fail("linux_content_native_state_allocation_failed");
+  }
+  shim_linux_native_t* state = (shim_linux_native_t*)slot->owner_state;
+  state->handle = handle;
+  state->x = x; state->y = y; state->width = w; state->height = h;
+  state->visible = 0; state->geometry_revision = 1;
+  shim_client_init();
+  memset(&window_info, 0, sizeof(window_info));
+  window_info.size = sizeof(window_info);
+  window_info.parent_window = (cef_window_handle_t)parent;
+  window_info.bounds.x = x; window_info.bounds.y = y;
+  window_info.bounds.width = w; window_info.bounds.height = h;
+  memset(&browser_settings, 0, sizeof(browser_settings));
+  browser_settings.size = sizeof(browser_settings);
+  shim_set_str(&target, url, url_len);
+  client = shim_client();
+  client->base.add_ref(&client->base);
+  context->base.base.add_ref(&context->base.base);
+  int previous_pending = g_pending_handle;
+  g_pending_handle = handle;
+  browser = p_cef_browser_host_create_browser_sync(
+      &window_info, client, &target, &browser_settings, NULL, context);
+  g_pending_handle = previous_pending;
+  if (!browser) {
+    shim_table_free(handle);
+    return shim_creation_fail("cef_windowed_content_child_create_failed");
+  }
+  slot = shim_slot_get(handle);
+  if (!slot || slot->retiring) {
+    browser->base.release(&browser->base);
+    return shim_creation_fail("linux_content_child_retired_during_create");
+  }
+  if (!slot->browser) {
+    slot->browser = browser;
+    slot->browser_id = browser->get_identifier(browser);
+  } else {
+    browser->base.release(&browser->base);
+  }
+  browser = slot->browser;
+  cef_browser_host_t* host = browser->get_host(browser);
+  if (host) {
+    state->browser = (Window)host->get_window_handle(host);
+    host->base.release(&host->base);
+  }
+  if (!state->browser) {
+    cef_browser_host_t* closing = browser->get_host(browser);
+    if (closing) { closing->close_browser(closing, 1); closing->base.release(&closing->base); }
+    return shim_creation_fail("cef_content_child_xid_unavailable");
+  }
+  Window actual_parent = 0;
+  Window root = 0;
+  Window* children = NULL;
+  unsigned int child_count = 0;
+  int direct_child = XQueryTree(display, state->browser, &root, &actual_parent,
+                                 &children, &child_count) != 0 && actual_parent == parent;
+  if (children) XFree(children);
+  if (!direct_child) {
+    cef_browser_host_t* closing = browser->get_host(browser);
+    if (closing) { closing->close_browser(closing, 1); closing->base.release(&closing->base); }
+    return shim_creation_fail("cef_content_child_parent_readback_mismatch");
+  }
+  XUnmapWindow(display, state->browser);
+  XMoveResizeWindow(display, state->browser, x, y, (unsigned int)w, (unsigned int)h);
+  if (!shim_linux_apply_region(state)) {
+    cef_browser_host_t* closing = browser->get_host(browser);
+    if (closing) { closing->close_browser(closing, 1); closing->base.release(&closing->base); }
+    return shim_creation_fail("cef_content_child_region_setup_failed");
+  }
+  XSync(display, False);
+  return handle;
+}

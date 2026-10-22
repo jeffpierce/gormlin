@@ -1,0 +1,25 @@
+.mcpServers { display: flex; flex-direction: column; gap: var(--space-md); min-width: 0; padding: var(--space-lg); border: 1px solid var(--color-border-default); border-radius: var(--radius-card); color: var(--color-text-primary); background: var(--color-surface-raised); }
+.mcpServers :is(h2, h3, p) { margin: 0; }
+.mcpServers > header p, .mcpServers__help, .mcpServers__runtime span { color: var(--color-text-secondary); font-size: var(--font-size-12-5); }
+.mcpServers__list { display: grid; gap: var(--space-md); min-width: 0; }
+.mcpServers__row { display: flex; flex-direction: column; gap: var(--space-md); min-width: 0; padding: var(--space-md); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); background: var(--color-surface-base); }
+.mcpServers__row > header, .mcpServers__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); min-width: 0; }
+.mcpServers__row > header h3 { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.mcpServers__fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: var(--space-md); min-width: 0; }
+.mcpServers__fields label { display: flex; flex-direction: column; gap: var(--space-xs); min-width: 0; color: var(--color-text-secondary); font-size: var(--font-size-12-5); font-weight: var(--font-weight-semibold); }
+.mcpServers__wide { grid-column: 1 / -1; }
+.mcpServers__check { flex-direction: row !important; align-items: center; min-height: var(--target-min); gap: var(--space-sm); }
+.mcpServers__check input { width: 1.2rem; height: 1.2rem; accent-color: var(--color-action-primary-background); }
+.mcpServers :is(input:not([type=checkbox]), textarea, select, button) { box-sizing: border-box; min-height: var(--target-min); max-width: 100%; min-width: 0; padding: 0 var(--space-sm); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); color: var(--color-text-primary); background: var(--color-surface-sunken); font: inherit; font-size: var(--font-size-13); }
+.mcpServers textarea { width: 100%; padding: var(--space-sm); resize: vertical; font-family: var(--font-mono); }
+.mcpServers button { cursor: pointer; font-weight: var(--font-weight-semibold); }
+.mcpServers button:disabled { color: var(--color-text-secondary); cursor: not-allowed; }
+.mcpServers__primary { color: var(--color-action-primary-text) !important; background: var(--color-action-primary-background) !important; }
+.mcpServers__actions > span { flex: 1 1 auto; min-width: 0; margin-inline-end: auto; color: var(--color-text-secondary); font-size: var(--font-size-12-5); }
+.mcpServers__runtime, .mcpServers__catalog { display: flex; flex-direction: column; gap: var(--space-xs); min-width: 0; padding: var(--space-sm); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); }
+.mcpServers__catalog ul { display: grid; gap: var(--space-xs); margin: 0; padding-inline-start: 1.25rem; }
+.mcpServers__catalog li { overflow-wrap: anywhere; }
+.mcpServers__error { color: var(--color-error-text); overflow-wrap: anywhere; }
+.mcpServers :is(button, input, textarea, select):focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); }
+@media (max-width: 480px) { .mcpServers__actions > span { flex-basis: 100%; } }
+@media (forced-colors: active) { .mcpServers, .mcpServers__row, .mcpServers :is(input, textarea, select, button) { border-color: CanvasText; } .mcpServers :is(input, textarea, select) { color: FieldText; background: Field; } .mcpServers button { color: ButtonText; background: ButtonFace; } .mcpServers :is(button, input, textarea, select):focus-visible { outline-color: Highlight; } }

@@ -1,0 +1,74 @@
+# Development plans, decisions and history are local-only, preserved on disk.
+# Contract prose, design catalogs, design tooling and agent notes are local-only (Jeff, 2026-10-22).
+# The contracts/catalog Go package and the five ledgers it embeds stay tracked: the product consumes them.
+docs/planning/
+internal/assets/dist/
+!internal/assets/dist/PLACEHOLDER.txt
+
+# Worker/reviewer scratch data roots and WebView2 profiles from launching dist/gormlin.exe locally.
+.tmp/
+.reviewtmp/
+
+# CEF binary distribution (fetched by tools/fetch-cef.ps1; never committed).
+# Ignore the whole third_party/ root: it holds both the extracted cef/ tree
+# and the downloaded .tar.bz2 archive that sits beside it.
+third_party/
+dist/cef/
+# DAG planning drafts are operator working documents, never repository content.
+dags/
+# Build outputs are never repository content.
+dist/
+# Session scratch and build residue (2026-09-22): never repository content.
+.fucked/
+.gopath/
+.gomodcache*/
+Microsoft/
+packages/
+/*.exe
+.gocache*/
+.codex-*/
+
+# Local authority and historical evidence (Jeff's 2026-09-24/25 rulings).
+# Keep these files; copy them into continuation workspaces when needed.
+/docs/*
+!/docs/README.md
+!/docs/BUILDING.md
+!/docs/CONTRIBUTING.md
+!/docs/SECURITY.md
+!/docs/howto/
+!/docs/examples/
+/design/
+/provenance/
+/census/
+/baselines/
+/spikes/
+/evidence/
+/contracts/catalog/*.md
+!/contracts/catalog/README.md
+/.local-history/
+# Jeff's manual bug collection is a working log, kept on disk (RQ-63).
+/BUGS.md
+# Isolated worker worktrees created by Claude Code agents.
+/.claude/worktrees/
+
+# Local launch experiments and generated build residue.
+/*.log
+/run-r[0-9]*.cmd
+/-
+/frontend/*.tsbuildinfo
+
+# Local-only design documents and working notes (Jeff, 2026-10-22: "make sure
+# the design documents and notes are not checked in"). Kept on disk, never committed.
+/contracts/*
+!/contracts/catalog/
+/contracts/catalog/*
+!/contracts/catalog/*.go
+!/contracts/catalog/provider-model-binding-ledger.v1.json
+!/contracts/catalog/provider-account-ledger.v1.json
+!/contracts/catalog/provider-route-instance-ledger.v1.json
+!/contracts/catalog/provider-route-type-catalog.v1.json
+!/contracts/catalog/openai-effort-capabilities.v1.json
+/tools/design-preview/
+/internal/shell/ADMISSION-REPORT.md
+/CLAUDE.md
+/AGENTS.md

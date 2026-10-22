@@ -1,0 +1,53 @@
+.badge {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-pill);
+  background: var(--color-badge-count-background);
+  color: var(--color-badge-count-text);
+  font-family: var(--font-sans);
+  font-weight: var(--font-weight-bold);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* Redesign-C2-MissionControl.dc.html:641 — corner overlay badge. */
+.badge[data-size='xs'] {
+  min-width: 0.875rem;
+  height: 0.875rem;
+  padding: 0 0.1875rem;
+  /* No 10px token exists in typography.css (10.5px is the smallest step);
+     reuse the closest defined step rather than add an out-of-scope token. */
+  font-size: var(--font-size-10-5);
+}
+
+/* Redesign-C2-MissionControl.dc.html:92 — chat tab unread badge. */
+.badge[data-size='sm'] {
+  min-width: 1rem;
+  height: 1rem;
+  padding: 0 0.25rem;
+  font-size: var(--font-size-10-5);
+}
+
+/* Redesign-C2-MissionControl.dc.html:486 — active/stage tab badge. */
+.badge[data-size='md'] {
+  min-width: 1.0625rem;
+  height: 1.0625rem;
+  padding: 0 0.3125rem;
+  font-size: var(--font-size-10-5);
+}
+
+/*
+ * Forced colours strip background-color outright. The pair still reads: the
+ * digits are the carrier, with an explicit border keeping the chip legible
+ * as a shape rather than dissolving into the surrounding text.
+ */
+@media (forced-colors: active) {
+  .badge {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+}

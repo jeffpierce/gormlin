@@ -1,0 +1,33 @@
+/*
+ * Motion: the single, always-loaded prefers-reduced-motion safety net.
+ *
+ * A11-02 (spec audit 2, area 11): every CSS file under src that declares a
+ * `transition` or `animation` already carries its own local
+ * `@media (prefers-reduced-motion: reduce)` branch next to that declaration
+ * (a recursive grep over every frontend src CSS file confirms this; see the
+ * audit brief item for the file list). Two local branches (ToolCallRow.css,
+ * and the diagnostic and Transcript "scale durations to 0.01ms" pattern)
+ * intentionally shrink duration instead of setting `none`, so a
+ * transitionend or animationend event still fires and dependent state does
+ * not get stuck; leave those local exceptions as-is.
+ *
+ * This file is the shared fallback underneath all of that: it is imported
+ * once from tokens/index.css, which main.tsx imports unconditionally, so it
+ * applies before any specific surface mounts. Unlike that,
+ * primitives/system-modes/system-modes.css carries the same fallback
+ * pattern but only loads once something imports ToolCallRow.tsx. A future
+ * component that forgets its local branch still gets a safe default here
+ * instead of silently shipping unchecked motion.
+ *
+ * Packet: reduced motion is a shared acceptance requirement -
+ * design/prior/gormlin-ui-redesign-implementation-plan-2026-08-28.md lines
+ * 541-559 and 1281-1291.
+ */
+@media (prefers-reduced-motion: reduce) {
+  :where(*, *::before, *::after) {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

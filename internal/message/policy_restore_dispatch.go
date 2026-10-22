@@ -1,0 +1,162 @@
+package message
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/contextplan"
+	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/tools"
+)
+
+func (a *Authority) runPolicyRestore(job *dispatchJob) {
+	state := *job.policyRestore
+	ctx, cancelCause := context.WithCancelCause(context.Background())
+	cancel := func() { cancelCause(context.Canceled) }
+	a.mu.Lock()
+	job.op.cancelFunc = cancel
+	job.op.cancelCauseFunc = cancelCause
+	wasCancelled := job.op.cancelRequested
+	a.mu.Unlock()
+	defer cancel()
+	if wasCancelled {
+		cancel()
+	}
+	timing := seam.Timing{AcceptedAt: job.acceptedAt}
+	var req seam.DispatchRequest
+	var err error
+	lastCause := ""
+	parkID := job.op.policyParkID
+	var outcome seam.DispatchOutcome
+	parts := append([]seam.ContentBlock(nil), state.ResponseParts...)
+	for {
+		job.policyResume, err = a.waitForPolicyPark(ctx, job, parkID)
+		if err != nil {
+			break
+		}
+		job.policyPendingRequest = nil
+		req, err = a.reconstructPolicyRequest(ctx, job, state)
+		if err == nil {
+			toolCtx, toolCancelCause := dispatchToolContextOn(ctx, a, job)
+			toolCancel := func() { toolCancelCause(context.Canceled) }
+			execution := tools.ExecutionContextFrom(toolCtx)
+			execution.Skills = job.skills
+			toolCtx = tools.WithExecutionContext(toolCtx, execution)
+			if state.Summary != nil {
+				req, err = a.resumePolicySummary(toolCtx, job, job.provider.adapter, req, state)
+				if err == nil {
+					// This exact outer request was prepared by the completed
+					// summary; do not compact the same source again.
+					prepared := req
+					job.policyPendingRequest = &prepared
+				}
+			}
+			if err == nil {
+				ordinary := job.binding.ExecutionMode == seam.ExecutionModeOrdinary && a.live != nil
+				outcome, parts, err = a.dispatchProviderRounds(toolCtx, job, job.provider.adapter, req,
+					job.policyStream, job.working, ordinary)
+				toolCancel()
+				break
+			}
+			toolCancel()
+		}
+		// Only an unconsumed grant can wait for source/dependency repair.
+		// Once admitted, a failed or ambiguous actual attempt settles normally;
+		// this loop must never replay a possibly paid summary chunk.
+		if job.policyResume == nil || ctx.Err() != nil || errors.Is(err, context.Canceled) || job.policySuspended {
+			break
+		}
+		if err = a.waitPolicyDependency(ctx, job, parkID, err, &lastCause); err != nil {
+			break
+		}
+	}
+	if job.policySuspended {
+		a.logWith(job.op.operationID, job.op.traceID).Info("message: restored policy park suspended",
+			"park_id", job.op.policyParkID, "terminal_written", false, "inbox_settled", false)
+		return
+	}
+	if err != nil && outcome.Started == nil {
+		started := false
+		outcome.Started = &started
+	}
+	started := time.Now().UTC()
+	timing.DispatchStartedAt = &started
+	a.finishProviderDispatch(ctx, job, job.policyStream, job.provider.credential, outcome, parts, err, timing)
+}
+
+func (a *Authority) reconstructPolicyRequest(ctx context.Context, job *dispatchJob, state policyCheckpointState) (seam.DispatchRequest, error) {
+	var zero seam.DispatchRequest
+	if job.policyAccepted == nil {
+		return zero, errors.New("message: original policy acceptance is unavailable")
+	}
+	if err := a.restorePolicyDefinitions(ctx, job, state); err != nil {
+		return zero, err
+	}
+	canonical := state.Canonical
+	if state.Summary != nil && state.Outer != nil {
+		canonical = *state.Outer
+	}
+	history, failure := a.loadDispatchHistory(ctx, job.cmd, a.logWith(job.op.operationID, job.op.traceID))
+	if failure != nil {
+		return zero, *failure
+	}
+	if !policyJSONEqual(history.Entries, canonical.History.Entries) ||
+		history.Conversation.HeadID != canonical.History.Conversation.HeadID ||
+		history.Conversation.Generation != canonical.History.Conversation.Generation {
+		return zero, errors.New("message: retained policy history differs from its durable accepted source")
+	}
+	goalHistory, err := a.goalControlHistory(ctx, history, job.cmd)
+	if err != nil {
+		return zero, err
+	}
+	settings := seam.CloneModelRequestSettings(job.op.requestSettings)
+	req := seam.DispatchRequest{Command: job.cmd, History: canonical.History, WorkingTurns: job.working,
+		StreamID: state.Stream.StreamID, Binding: job.binding, RouteModel: job.routeModel,
+		AgentDefinition: job.agentDefinition, RequestSettings: settings, MaxTokens: settings.MaxTokens,
+		Temperature: settings.Temperature, ReasoningEffort: settings.Effort, WorkspaceRoot: job.op.workspaceRoot,
+		PermissionTier:   job.op.permissionTier,
+		GoalInstructions: acceptedGoalInstructions(job.op.goalExecution), RelatedGoalContext: cloneRelatedGoalContexts(job.op.relatedGoalContext),
+		HostGoalControlEvents: job.op.goalControlEvents, HostGoalControlHistory: goalHistory}
+	if err = a.renewPolicyRuntime(ctx, job, &req); err != nil {
+		return zero, err
+	}
+	if job.binding.ExecutionMode == seam.ExecutionModeNativeAgent {
+		if err = a.restorePolicyNativeControl(ctx, job, &req, state.Pending); err != nil {
+			return zero, err
+		}
+		// Canonical history remains original; callbacks reflect the qualified
+		// pending native decision, including already-confirmed compaction.
+		canonical.Continuation = state.Pending.Continuation
+		canonical.InstructionRefs = state.Pending.InstructionRefs
+	}
+	req, err = restorePolicyRequest(canonical, req)
+	if err != nil {
+		return zero, err
+	}
+	if req.Keyframe == "" && state.PalaceContext != "" {
+		// Older checkpoint records retained only appended Palace context. Reuse
+		// those exact bytes; never invent a timestamp for an already-sent turn.
+		req.Keyframe = state.PalaceContext
+	}
+	job.keyframe = &harnessKeyframeParts{stamp: req.Keyframe, sent: true,
+		appends: cloneHostPromptAppends(req.HostPromptAppends), relatedGoalContextAppended: state.RelatedGoalContextAppended}
+	appendRelatedGoalPrompt(job, &req)
+	// Rebuild host-owned trust instructions from canonical inbox/source facts.
+	// Pending content is already projected; its safe quoting instructions must
+	// accompany that restored provider view.
+	trustView, err := contextplan.Project(req, nil)
+	if err != nil {
+		return zero, err
+	}
+	req.SourceTrustInstructions = trustView.SourceTrustInstructions
+	if state.Summary == nil {
+		prepared, restoreErr := restorePolicyRequest(state.Pending, req)
+		if restoreErr != nil {
+			return zero, restoreErr
+		}
+		appendRelatedGoalPrompt(job, &prepared)
+		job.policyPendingRequest = &prepared
+	}
+	return req, nil
+}

@@ -1,0 +1,159 @@
+import { useEffect, useRef, useState } from 'react';
+import type { ToolResultArtifactRef, ToolResultBlock } from './transcriptModel';
+import { artifactImageSrc } from './transcriptModel';
+import { useAnnouncer } from './useAnnouncer';
+import { useFocusRing } from '../primitives/focus';
+import { VerifiedImageView } from './VerifiedImageView';
+import { withoutUntrustedFrames } from './untrustedFrameText';
+import { GeneratedImageView } from './GeneratedImageView';
+
+function safeObjectURI(uri: string | undefined): string | null {
+  if (!uri) return null;
+  if (/^gormlin-objects:\/\/sha256\/[a-f0-9]{2}\/[a-f0-9]{2}\/[a-f0-9]{64}$/.test(uri)
+    || uri.startsWith('gormlin-artifacts://')) return artifactImageSrc(uri);
+  return null;
+}
+
+export function objectDownloadURI(uri: string | undefined, filename = ''): string | null {
+  const href = safeObjectURI(uri);
+  if (!href || !/^gormlin-objects:\/\/sha256\//.test(uri || '')) return null;
+  const download = new URL(href);
+  download.searchParams.set('download', '1');
+  const base = filename.split('.')[0].toUpperCase();
+  if (filename && filename.length <= 120 && filename.trim() === filename && /^[A-Za-z0-9 ._-]+$/.test(filename)
+    && filename !== '.' && filename !== '..' && !filename.endsWith('.')
+    && !/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/.test(base)) download.searchParams.set('filename', filename);
+  return download.href;
+}
+
+function safeRemoteLink(uri: string): string | null {
+  try { const parsed = new URL(uri); return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.href : null; }
+  catch { return null; }
+}
+
+function CopyJSON({ text, label }: { text: string; label: string }) {
+  const { announce } = useAnnouncer(); const focusRing = useFocusRing({ className: 'toolCallRow__copyButton' });
+  const [failed, setFailed] = useState(false);
+  const copy = () => {
+    if (typeof navigator === 'undefined' || !navigator.clipboard) { setFailed(true); announce('polite', `Could not copy ${label}.`); return; }
+    navigator.clipboard.writeText(text).then(() => { setFailed(false); announce('polite', `Copied ${label}.`); }, () => { setFailed(true); announce('polite', `Could not copy ${label}.`); });
+  };
+  return <div className="toolCallRow__jsonBlock"><pre className="toolCallRow__jsonPre">{text}</pre><button {...focusRing} type="button" aria-label={`Copy ${label}`} onClick={copy}>Copy</button>{failed && <span>Copy failed.</span>}</div>;
+}
+
+// People read the content inside host security frames; the exact framed text
+// stays in Technical details.
+function SourceText({ text }: { text: string }) {
+  return <pre className="toolCallRow__sourceText">{withoutUntrustedFrames(text)}</pre>;
+}
+
+function BlockView({ block, index }: { block: ToolResultBlock; index: number }) {
+  if (block.kind === 'text') return <div key={index}><SourceText text={block.text} /></div>;
+  if (block.kind === 'image') return block.generated
+    ? <GeneratedImageView key={index} block={block} info={block.generated} />
+    : <div key={index} className="toolCallRow__sourceMedia"><VerifiedImageView image={{ uri: block.uri, mediaType: block.mediaType, size: block.size }} alt={block.filename || 'Tool result image'} /></div>;
+  if (block.kind === 'json') return <details key={index} className="toolCallRow__sourceJSON"><summary>Structured result data</summary><CopyJSON text={block.text} label="structured result data" /></details>;
+  if (block.kind === 'audio') {
+    const src = safeObjectURI(block.uri);
+    return <div key={index} className="toolCallRow__sourceMedia">{block.text && <SourceText text={block.text} />}{src ? <audio controls preload="none" aria-label={block.filename || 'Audio result'} src={src} /> : <span>Audio result is retained but has no playable host object.</span>}</div>;
+  }
+  if (block.kind === 'document') {
+    const href = objectDownloadURI(block.uri, block.filename);
+    return <div key={index} className="toolCallRow__sourceMedia">{block.text && <SourceText text={block.text} />}{href ? <a className="toolCallRow__download" href={href} download={block.filename || true}>{block.filename || `Download ${block.mediaType || 'document'}`}</a> : <span>Document result is retained but has no downloadable host object.</span>}</div>;
+  }
+  if (block.kind === 'resource') {
+    const href = objectDownloadURI(block.uri, block.filename);
+    return <div key={index} className="toolCallRow__sourceResource">{block.text && <SourceText text={block.text} />}{href ? <a className="toolCallRow__download" href={href} download={block.filename || true}>{block.filename || 'Download resource'}</a> : !block.text && <span>Resource is retained but cannot be rendered here.</span>}</div>;
+  }
+  if (block.kind === 'resource_link') {
+    const href = safeRemoteLink(block.uri);
+    return <div key={index} className="toolCallRow__sourceResource">{href ? <a href={href} target="_blank" rel="noopener noreferrer">{block.text || href}</a> : <span>{block.text || 'Remote resource link'} (unsupported link scheme)</span>}</div>;
+  }
+  if (block.kind === 'opaque') return <div key={index} className="toolCallRow__unsupported" role="note">{unsupportedNotice(block)}</div>;
+  return <div key={index} className="toolCallRow__unsupported" role="note">This content block could not be rendered.</div>;
+}
+
+function unsupportedNotice(block: Extract<ToolResultBlock, { kind: 'opaque' }>): string {
+  const raw = block.raw;
+  if (typeof raw === 'object' && raw !== null && 'data' in raw && typeof raw.data === 'object' && raw.data !== null && 'source_type' in raw.data) {
+    const sourceType = raw.data.source_type;
+    if (typeof sourceType === 'string' && sourceType.length > 0 && sourceType.length <= 128) {
+      return `The source block “${sourceType}” is unsupported here. It remains recoverable in the complete original result.`;
+    }
+  }
+  const sourceType = block.observedType.length <= 128 ? block.observedType : 'unrecognized';
+  return `The source block “${sourceType}” is unsupported here. It remains recoverable in the complete original result.`;
+}
+
+export function ToolResultContent({ blocks }: { blocks: readonly ToolResultBlock[] }) {
+  return <>
+    {blocks.length > 0 && <div className="toolCallRow__blocks">{blocks.map((block, index) => <BlockView key={`${block.kind}-${index}`} block={block} index={index} />)}</div>}
+  </>;
+}
+
+export function ToolResultAudit({ blocks, originalResult, structuredContent, auditOpen = false }: {
+  blocks: readonly ToolResultBlock[]; originalResult?: ToolResultArtifactRef; structuredContent?: unknown; auditOpen?: boolean;
+}) {
+  const originalHref = safeObjectURI(originalResult?.uri);
+  const originalDownloadHref = objectDownloadURI(originalResult?.uri, 'mcp-result.json');
+  const preserved = blocks.flatMap((block, index) => {
+    const metadata = block.kind === 'opaque' ? block.raw : block.rawData;
+    return metadata === undefined ? [] : [{ index, kind: block.kind, metadata }];
+  });
+  return <>
+    {preserved.length > 0 && <><div className="toolCallRow__auditLabel">Preserved block metadata and unsupported payload references</div><pre className="toolCallRow__metadata">{JSON.stringify(preserved, null, 2)}</pre></>}
+    {originalDownloadHref && <a className="toolCallRow__download" href={originalDownloadHref}>Download complete original MCP result</a>}
+    {originalResult && <div className="toolCallRow__identity">Original result: {originalResult.size} bytes · SHA-256 {originalResult.sha256}</div>}
+    {originalResult && originalHref && <ExactOriginalPreview artifact={originalResult} href={originalHref} auditOpen={auditOpen} />}
+    {originalResult && structuredContent !== undefined && <div className="toolCallRow__sourceText">Structured content is included in the preserved original result.</div>}
+    {!originalResult && structuredContent !== undefined && <><div className="toolCallRow__auditLabel">Structured content</div><CopyJSON text={JSON.stringify(structuredContent, null, 2)} label="structured content" /></>}
+  </>;
+}
+
+const inlineAuditLimit = 256 * 1024;
+
+function ExactOriginalPreview({ artifact, href, auditOpen }: { artifact: ToolResultArtifactRef; href: string; auditOpen: boolean }) {
+  const [state, setState] = useState<{ status: 'idle' | 'loading' | 'ready' | 'error'; text?: string; message?: string }>({ status: 'idle' });
+  const started = useRef(false);
+  const load = async () => {
+    if (started.current) return;
+    started.current = true;
+    if (artifact.size > inlineAuditLimit) { setState({ status: 'error', message: 'Original result exceeds the 256 KiB inline preview limit. Download it or retrieve bounded chunks with mcp.read_result.' }); return; }
+    if (!/^gormlin-objects:\/\/sha256\/[a-f0-9]{2}\/[a-f0-9]{2}\/[a-f0-9]{64}$/.test(artifact.uri)
+      || artifact.media_type !== 'application/json' || !/^[a-f0-9]{64}$/.test(artifact.sha256)) {
+      setState({ status: 'error', message: 'Original result reference is not an owned JSON object. The download remains available.' }); return;
+    }
+    setState({ status: 'loading' });
+    try {
+      const response = await fetch(href);
+      if (!response.ok || response.body === null) throw new Error('response unavailable');
+      const reader = response.body.getReader(); const chunks: Uint8Array[] = []; let length = 0;
+      for (;;) {
+        const part = await reader.read();
+        if (part.done) break;
+        length += part.value.byteLength;
+        if (length > artifact.size || length > inlineAuditLimit) { await reader.cancel(); throw new Error('response too large'); }
+        chunks.push(part.value);
+      }
+      if (length !== artifact.size) throw new Error('size mismatch');
+      const bytes = new Uint8Array(length); let offset = 0;
+      for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+      if (typeof crypto === 'undefined' || !crypto.subtle) throw new Error('digest unavailable');
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+      const actualHash = Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('');
+      if (actualHash !== artifact.sha256) throw new Error('digest mismatch');
+      const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      setState({ status: 'ready', text });
+    } catch {
+      setState({ status: 'error', message: 'Could not verify the exact original result bytes. The download remains available.' });
+    }
+  };
+  useEffect(() => { if (auditOpen) void load(); }, [auditOpen]);
+  return <details className="toolCallRow__sourceJSON toolCallRow__exactOriginal">
+    <summary>View exact original JSON</summary>
+    {state.status === 'idle' && <span>Open this preview to verify the owned object before displaying or copying it.</span>}
+    {state.status === 'loading' && <span role="status">Verifying original result bytes…</span>}
+    {state.status === 'ready' && state.text !== undefined && <><div className="toolCallRow__auditLabel">Verified original JSON text</div><CopyJSON text={state.text} label="exact original MCP result JSON" /></>}
+    {state.status === 'error' && <span role="status">{state.message}</span>}
+  </details>;
+}

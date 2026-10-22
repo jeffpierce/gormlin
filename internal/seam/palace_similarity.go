@@ -1,0 +1,137 @@
+package seam
+
+import "context"
+
+// palace_similarity.go — no provenance header (W-native; not a quarry port).
+// The sole authoritative wire definition for gormlin.palace.similarity.neighbors.v1
+// and gormlin.palace.similarity.stats.v1, and the palace_similarity agent
+// tool's neighbors/stats actions, per contracts/catalog/palace-similarity.v1.md
+// "Wire shape". PalaceSimilarityService is query-only: there is no command
+// schema, because the projection writes nothing. No View, ViewSet or
+// Generation crosses this port (internal/palace never leaves internal/palace);
+// every reply is a copied, bounded, typed summary the tool marks
+// untrusted_data. Scores are labeled similarity, never confidence or
+// relevance.
+
+// PalaceSimilarityService is implemented by the similarity leaf's W-native
+// service (internal/palace/similarity_service.go) and is the one port both
+// the bridge query and the palace_similarity agent tool call.
+type PalaceSimilarityService interface {
+	SimilarityNeighbors(context.Context, PalaceSimilarityNeighborsRequest) (PalaceSimilarityNeighborsReply, error)
+	SimilarityStats(context.Context, PalaceSimilarityStatsRequest) (PalaceSimilarityStatsReply, error)
+}
+
+// PalaceSimilarityFreshness is "current" (rebuild to the current Generation
+// first, or refuse) or "stamped" (answer from the built Generation and name
+// it) — palace-projection-seam.v1.md's Freshness, spelled on the wire.
+type PalaceSimilarityFreshness string
+
+const (
+	PalaceSimilarityFreshnessCurrent PalaceSimilarityFreshness = "current"
+	PalaceSimilarityFreshnessStamped PalaceSimilarityFreshness = "stamped"
+)
+
+// PalaceSimilarityNeighborsRequest is gormlin.palace.similarity.neighbors.v1's
+// request. memory_id must be positive; limit is 1..100, default 20;
+// min_score must be finite; freshness defaults to stamped.
+type PalaceSimilarityNeighborsRequest struct {
+	Database        string                    `json:"database"`
+	MemoryID        int64                     `json:"memory_id"`
+	Limit           int                       `json:"limit"`
+	IncludeArchived bool                      `json:"include_archived"`
+	MinScore        float64                   `json:"min_score"`
+	ReciprocalOnly  bool                      `json:"reciprocal_only"`
+	Freshness       PalaceSimilarityFreshness `json:"freshness"`
+}
+
+// PalaceSimilarityStatsRequest is gormlin.palace.similarity.stats.v1's request.
+type PalaceSimilarityStatsRequest struct {
+	Database  string                    `json:"database"`
+	Freshness PalaceSimilarityFreshness `json:"freshness"`
+}
+
+// PalaceSimilarityGeneration is the copied, Palace-internal-free provenance
+// stamp every reply carries (palace-projection-seam.v1.md, ruling 8).
+type PalaceSimilarityGeneration struct {
+	Sequence      uint64 `json:"sequence"`
+	Digest        string `json:"digest"`
+	GraphRevision uint64 `json:"graph_revision"`
+}
+
+// PalaceSimilarityCohort is the compatibility gate a built state was scanned
+// under: model, input scheme, model digest and dimension.
+type PalaceSimilarityCohort struct {
+	Model       string `json:"model"`
+	InputScheme string `json:"input_scheme"`
+	ModelDigest string `json:"model_digest"`
+	Dimensions  int    `json:"dimensions"`
+}
+
+// PalaceSimilarityPolicy is the admission policy a built state was scanned
+// under.
+type PalaceSimilarityPolicy struct {
+	Threshold         float64 `json:"threshold"`
+	TopK              int     `json:"top_k"`
+	Margin            float64 `json:"margin"`
+	RequireReciprocal bool    `json:"require_reciprocal"`
+}
+
+// PalaceSimilarityOtherCohort is one non-matching cohort's population count,
+// part of the cohort-coverage fields read from the index-coverage projection
+// rather than counted a second time (palace-similarity.v1.md, "Wire shape").
+type PalaceSimilarityOtherCohort struct {
+	Model       string `json:"model"`
+	InputScheme string `json:"input_scheme"`
+	ModelDigest string `json:"model_digest"`
+	Dimensions  int    `json:"dimensions"`
+	Memories    int    `json:"memories"`
+	Archived    int    `json:"archived"`
+}
+
+// PalaceSimilarityRecord is one derived neighbor on the wire.
+type PalaceSimilarityRecord struct {
+	TargetID   int64   `json:"target_id"`
+	Score      float64 `json:"score"`
+	Rank       int     `json:"rank"`
+	Reciprocal bool    `json:"reciprocal"`
+	Margin     float64 `json:"margin"`
+}
+
+// PalaceSimilarityNeighborsReply is gormlin.palace.similarity.neighbors.v1's
+// reply. CohortMemories, CohortArchived, OtherCohorts and UnknownProvenance
+// are the index-coverage projection's counts and are zero-valued in this
+// leaf's v1 service until that projection lands (see the port brief's
+// request to its owner) — never fabricated, only not yet wired.
+type PalaceSimilarityNeighborsReply struct {
+	Database          string                        `json:"database"`
+	Generation        PalaceSimilarityGeneration    `json:"generation"`
+	Cohort            PalaceSimilarityCohort        `json:"cohort"`
+	Policy            PalaceSimilarityPolicy        `json:"policy"`
+	ConfigRevision    uint64                        `json:"config_revision"`
+	State             string                        `json:"state"`
+	BuiltAt           string                        `json:"built_at"`
+	Records           []PalaceSimilarityRecord      `json:"records"`
+	Total             int                           `json:"total"`
+	Returned          int                           `json:"returned"`
+	CohortMemories    int                           `json:"cohort_memories"`
+	CohortArchived    int                           `json:"cohort_archived"`
+	OtherCohorts      []PalaceSimilarityOtherCohort `json:"other_cohorts"`
+	UnknownProvenance int                           `json:"unknown_provenance"`
+}
+
+// PalaceSimilarityStatsReply is gormlin.palace.similarity.stats.v1's reply.
+type PalaceSimilarityStatsReply struct {
+	Database       string                     `json:"database"`
+	Generation     PalaceSimilarityGeneration `json:"generation"`
+	Cohort         PalaceSimilarityCohort     `json:"cohort"`
+	Policy         PalaceSimilarityPolicy     `json:"policy"`
+	ConfigRevision uint64                     `json:"config_revision"`
+	State          string                     `json:"state"`
+	BuiltAt        string                     `json:"built_at"`
+	Sources        int                        `json:"sources"`
+	Records        int                        `json:"records"`
+	Reciprocal     int                        `json:"reciprocal"`
+	Entries        int                        `json:"entries"`
+	ApproxBytes    int64                      `json:"approx_bytes"`
+	RebuildMillis  int64                      `json:"rebuild_millis"`
+}

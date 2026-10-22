@@ -1,0 +1,124 @@
+/* C2: 32px/46px wide caption; 30px/42px Compact caption. Chromium sends
+ * these actual DOM drag rectangles to the CEF Views window. */
+.titlebar {
+  --caption-height: 32px;
+  --caption-control-width: 46px;
+  align-items: center;
+  background: var(--color-shell-titlebar);
+  box-sizing: border-box;
+  color: var(--color-text-emphasis);
+  display: flex;
+  flex: 0 0 var(--caption-height);
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+  height: var(--caption-height);
+  justify-content: space-between;
+  padding-left: var(--space-md);
+  -webkit-app-region: drag;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.titlebar__brand {
+  align-items: center;
+  cursor: default;
+  display: flex;
+  gap: 9px;
+  min-width: 0;
+}
+
+.titlebar__mark {
+  display: block;
+  flex: 0 0 16px;
+  height: 16px;
+  width: 16px;
+}
+
+.titlebar__wordmark {
+  color: var(--color-text-emphasis);
+  line-height: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The controls cluster sits flush at the right edge with no padding after
+ * it: frame_windows.go measures its width from the window's right border. */
+.titlebar__controls {
+  display: flex;
+  flex: 0 0 auto;
+  -webkit-app-region: no-drag;
+}
+
+.titlebar__control {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  box-sizing: border-box;
+  color: var(--color-text-emphasis);
+  cursor: pointer;
+  display: flex;
+  flex: 0 0 var(--caption-control-width);
+  height: var(--caption-height);
+  justify-content: center;
+  padding: 0;
+  width: var(--caption-control-width);
+}
+
+.titlebar__control:hover {
+  background: var(--color-surface-overlay);
+}
+
+.titlebar__control--close:hover {
+  background: var(--color-error);
+  color: var(--color-action-primary-text);
+}
+
+.titlebar__glyph {
+  display: block;
+  line-height: 1;
+}
+
+.titlebar__glyph--minimize {
+  font-size: var(--font-size-13);
+}
+
+.titlebar__glyph--maximize {
+  font-size: var(--font-size-12);
+}
+
+.titlebar__glyph--close {
+  font-size: var(--font-size-14);
+}
+
+@media (forced-colors: active) {
+  .titlebar {
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  .titlebar__mark,
+  .titlebar__wordmark {
+    color: CanvasText;
+  }
+
+  .titlebar__control {
+    color: ButtonText;
+    forced-color-adjust: auto;
+  }
+
+  .titlebar__control:hover,
+  .titlebar__control--close:hover {
+    background: Highlight;
+    color: HighlightText;
+  }
+}
+
+.layout[data-shell-mode='compact'] .titlebar { --caption-height: 30px; --caption-control-width: 42px; padding-left: 10px; font-size: var(--font-size-11-5); }
+.layout[data-shell-mode='compact'] .titlebar__brand { gap: 8px; }
+.layout[data-shell-mode='compact'] .titlebar__mark { flex-basis: 15px; width: 15px; height: 15px; }
+.layout[data-shell-mode='compact'] .titlebar__glyph--minimize { font-size: var(--font-size-12); }
+.layout[data-shell-mode='compact'] .titlebar__glyph--maximize { font-size: calc(.625rem * var(--ui-text-scale, 1)); }
+.layout[data-shell-mode='compact'] .titlebar__glyph--close { font-size: var(--font-size-13); }
+
+.layout[data-shell-mode='compact'][data-density='compact'] .titlebar__wordmark { line-height: normal; }

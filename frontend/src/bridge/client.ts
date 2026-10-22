@@ -1,0 +1,255 @@
+import { PROVIDER_ROUTE_ENROLL } from './providerRouteEnrollmentRequests';
+import { ONBOARDING_API_KEY } from './onboardingAPIKeyWire';
+import { createTransport, type FlatEnvelope, type Transport } from './transport';
+import { readReady } from './clientReady';
+import { createReadAdmission, isPollingRead } from './readAdmission';
+import { createReadAdmissionDiagnostics } from './readAdmissionDiagnostics';
+import { uiEventRequests } from './uiEventRequests';
+import { asRefusalCause } from './refusalCause';
+import { composeClientRequests, recoveryRequests, type ClientRequest } from './clientRequests';
+import type { SchemaEvent } from './claudeCodeSetupRequests';
+import type { HostDiagnosticsRequest, HostDiagnosticsReply } from './hostDiagnosticsWire';
+import type { UIEventInput, UIEventReply } from './uiEventWire';
+import type { ConversationScope } from './conversationWire';
+import type { ExpectedBinding } from './expectedBindingWire';
+import type { BrowserAnswerForward } from '../browser/browserAnswerPrimeWire';
+import { Schema, parseInbound, type InboundEnvelope } from './schemas';
+import { createOperationTracker, type InboundEnvelope as TrackerEnvelope, type OperationHandle, type OperationTracker } from './sequence';
+import { failure, isObject, mintId, noHost, numberValue, stringValue, type Accepted, type BridgeErrorReply, type BridgeFailure, type CancelReply, type HostClientOptions, type HostReady, type JsonObject, type SendInput, type TranscriptReply } from './clientTypes';
+export type { FlatEnvelope, Transport, OperationHandle, OperationTracker, SchemaEvent, Accepted, BridgeErrorReply, BridgeFailure, CancelReply, HostClientOptions, HostReady, SendInput, TranscriptReply };
+export type HostClient = ReturnType<typeof composeClientRequests> & {
+  ready(): Promise<HostReady>;
+  lastReady(): HostReady | null;
+  hostState(): 'host' | 'no-host';
+  send(input: SendInput): Promise<{ accepted: Accepted; handle: OperationHandle }>;
+  cancel(operation_id: string, scope?: ConversationScope): Promise<CancelReply>;
+  hostDiagnostics(options?: HostDiagnosticsRequest): Promise<HostDiagnosticsReply>;
+  uiEvent(input: UIEventInput): Promise<UIEventReply>;
+  loadTranscript(conversation_id: string | null): Promise<TranscriptReply>;
+  sendRaw(env: FlatEnvelope): Promise<void>;
+  subscribeErrors(fn: (reply: BridgeErrorReply) => void): () => void;
+  subscribeEvents(fn: (event: SchemaEvent) => void): () => void;
+};
+export function createHostClient(options: HostClientOptions = {}): HostClient {
+  const timeoutMs = options.timeoutMs ?? 10_000;
+  const transport = options.transport ?? createTransport();
+  const tracker = options.tracker ?? createOperationTracker();
+  let readyState: HostReady | null = null;
+  let coordinates: Pick<HostReady, 'standing_agent_id' | 'conversation_id' | 'conversation_head_id' | 'conversation_generation'> | null = null;
+  let readyPromise: Promise<HostReady> | null = null;
+  let resolveReady: ((value: HostReady) => void) | null = null;
+  const pending = new Map<string, { schemas: readonly string[]; resolve: (value: unknown) => void; reject: (reason: BridgeFailure) => void; timer: ReturnType<typeof setTimeout> | undefined }>(); const directReads = new Set<string>();
+  const errorListeners = new Set<(reply: BridgeErrorReply) => void>();
+  /** Host progress fan-out for request families; message events use their typed tracker. */
+  const eventListeners = new Set<(event: SchemaEvent) => void>();
+  const operations = new Map<string, { message_id: string; message_generation: number; scope?: ConversationScope; legacy: boolean }>();
+  const observeCoordinates = (next: NonNullable<typeof coordinates>): void => {
+    if (coordinates?.conversation_id === next.conversation_id
+      && (next.conversation_generation < coordinates.conversation_generation
+        || (next.conversation_generation === coordinates.conversation_generation
+          && next.conversation_head_id !== coordinates.conversation_head_id))) return;
+    coordinates = next;
+  };
+  const hostState = (): 'host' | 'no-host' => (transport.state().state === 'no-host' ? 'no-host' : 'host');
+  const observeAdmission = createReadAdmissionDiagnostics((event) => {
+    void uiEventRequests(request).uiEvent(event).catch(() => undefined);
+  }, hostState);
+  const readAdmission = createReadAdmission({ failure, onEvent: (event) => observeAdmission('background', event) });
+  // UI refreshes can launch several distinct queries in one render. Bound the
+  // foreground reads too; otherwise they bypass readAdmission and flood the
+  // host's four-slot diagnostic lane before its first read can complete.
+  const directAdmission = createReadAdmission({ maxInflight: 2, maxWaiting: 32, failure,
+    onEvent: (event) => observeAdmission('foreground', event) });
+  const requestNow = (kind: string, schema_version: string, payload: JsonObject, schemas: readonly string[], deadlineMs: number, correlation_id: string): Promise<unknown> => {
+    if (hostState() === 'no-host') return Promise.reject(noHost(schema_version, correlation_id));
+    return new Promise((resolve, reject) => { const timer = kind === 'command' && (schema_version === ONBOARDING_API_KEY && payload.action === 'connect' || schema_version === PROVIDER_ROUTE_ENROLL) && deadlineMs === 0 ? undefined : setTimeout(() => { pending.delete(correlation_id); reject(failure('reply-timeout', schema_version, correlation_id, 'No correlated host reply arrived before the deadline.')); }, deadlineMs);
+      pending.set(correlation_id, { schemas, resolve, reject, timer }); const sent = transport.send({ kind, schema_version, correlation_id, payload });
+      if (!sent.ok) { pending.delete(correlation_id); clearTimeout(timer); reject(noHost(schema_version, correlation_id)); }
+    });
+  };
+  const request: ClientRequest = (kind, schema_version, payload, schemas, deadlineMs = timeoutMs): Promise<unknown> => { let correlation_id: string;
+    try { correlation_id = mintId(); } catch (cause: unknown) { return Promise.reject(cause); } const polling = isPollingRead(kind, schema_version, payload); if (!polling && hostState() === 'no-host') return Promise.reject(noHost(schema_version));
+    if (polling) return readAdmission.submit({ schema: schema_version, correlation_id, deadline: Date.now() + deadlineMs,
+      canDispatch: () => hostState() === 'no-host' ? 'unavailable' : directReads.size > 0 ? 'waiting' : 'ready', dispatch: (remaining) => requestNow(kind, schema_version, payload, schemas, remaining, correlation_id) });
+    if (kind !== 'query') return requestNow(kind, schema_version, payload, schemas, deadlineMs, correlation_id);
+    directReads.add(correlation_id);
+    return directAdmission.submit({ schema: schema_version, correlation_id, deadline: Date.now() + deadlineMs,
+      canDispatch: () => hostState() === 'no-host' ? 'unavailable' : 'ready',
+      dispatch: (remaining) => requestNow(kind, schema_version, payload, schemas, remaining, correlation_id),
+    }).finally(() => { directReads.delete(correlation_id); readAdmission.wake(); });
+  };
+  const ingestEvent = (inbound: InboundEnvelope): void => {
+    const payload = isObject(inbound.payload) ? (inbound.payload as JsonObject) : undefined;
+    if (!payload) return;
+    let env: TrackerEnvelope | undefined;
+    const operation_id = stringValue(payload.operation_id);
+    switch (inbound.schema_version) {
+      case Schema.MessageAccepted: {
+        const command_id = stringValue(payload.command_id);
+        if (operation_id && command_id) env = { ...payload, type: 'accepted', operation_id, command_id };
+        break;
+      }
+      case Schema.MessageStream: {
+        const sequence = numberValue(payload.sequence);
+        if (operation_id && sequence !== undefined) env = { ...payload, type: 'stream', operation_id, sequence };
+        break;
+      }
+      case Schema.MessageResult:
+        if (payload.outcome === 'completed' && operations.get(operation_id ?? '')?.legacy && coordinates
+          && payload.conversation_id === coordinates.conversation_id
+          && payload.standing_agent_id === coordinates.standing_agent_id) {
+          const head = stringValue(payload.conversation_head_id);
+          const generation = numberValue(payload.conversation_generation);
+          if (head && generation !== undefined && generation >= 0) {
+            observeCoordinates({ ...coordinates, conversation_head_id: head, conversation_generation: generation });
+            console.info('bridge.conversation.committed', { operation_id, conversation_id: coordinates.conversation_id, head_id: head, generation });
+          }
+        }
+        if (operation_id) env = { ...payload, type: 'result', operation_id };
+        break;
+      case Schema.MessageError:
+        env = { ...payload, type: 'error' };
+        break;
+      default:
+        return;
+    }
+    if (env) tracker.ingest(env);
+  };
+  const handleInbound = (flat: FlatEnvelope): void => {
+    const expected = typeof flat.correlation_id === 'string' ? pending.get(flat.correlation_id)?.schemas : undefined;
+    const inbound = parseInbound(flat, expected);
+    if ('ok' in inbound) {
+      console.warn('bridge.client.unparsed', { reason: inbound.reason, schema_version: flat.schema_version, correlation_id: flat.correlation_id, kind: flat.kind });
+      const current = flat.kind === 'reply' && typeof flat.correlation_id === 'string'
+        ? pending.get(flat.correlation_id) : undefined;
+      if (current) {
+        pending.delete(flat.correlation_id); clearTimeout(current.timer);
+        current.reject(failure(inbound.reason === 'unknown-schema-version' ? 'unexpected-reply' : 'malformed-reply',
+          flat.schema_version, flat.correlation_id,
+          inbound.reason === 'unknown-schema-version' ? 'The correlated host reply schema was not expected.'
+            : `The correlated host reply was malformed (${inbound.reason}).`));
+      }
+      return;
+    }
+    if (inbound.schema_version === Schema.HostReady) {
+      const ready = readReady(inbound.payload);
+      if (!ready) { console.warn('bridge.client.malformed_ready', inbound.payload); return; }
+      readyState = ready; observeCoordinates(ready);
+      if (resolveReady) resolveReady(ready);
+      resolveReady = null; readyPromise = null;
+      return;
+    }
+    if (inbound.kind === 'event') {
+      ingestEvent(inbound);
+      const payload = isObject(inbound.payload) ? (inbound.payload as JsonObject) : {};
+      eventListeners.forEach((listener) => listener({ schema_version: inbound.schema_version,
+        correlation_id: inbound.correlation_id as string, payload }));
+    }
+    const correlation_id = inbound.correlation_id as string;
+    if (inbound.schema_version === Schema.BridgeError) {
+      const payload = isObject(inbound.payload) ? (inbound.payload as JsonObject) : {};
+      errorListeners.forEach((listener) => listener({ schema_version: inbound.schema_version, correlation_id, payload }));
+    }
+    const current = pending.get(correlation_id);
+    if (!current) return;
+    if (inbound.kind !== 'reply' && inbound.schema_version !== Schema.MessageAccepted) return;
+    pending.delete(correlation_id); clearTimeout(current.timer);
+    if (inbound.schema_version === Schema.BridgeError) {
+      const payload = isObject(inbound.payload) ? (inbound.payload as JsonObject) : {};
+      const code = stringValue(payload.code);
+      // The host's closed cause_type travels with the rejection so a surface can
+      // render one glyph+word for the refusal without parsing the message.
+      const cause_type = asRefusalCause(payload.cause_type);
+      current.reject(code
+        ? { ...failure(code, inbound.schema_version, correlation_id, stringValue(payload.message) ?? code),
+          ...(cause_type === undefined ? {} : { cause_type }) }
+        : failure('malformed-reply', inbound.schema_version, correlation_id, 'The bridge error reply has no typed code.'));
+    } else if (current.schemas.includes(inbound.schema_version)) {
+      current.resolve(inbound.payload);
+    } else {
+      current.reject(failure('unexpected-reply', inbound.schema_version, correlation_id, 'The correlated reply schema was not expected.'));
+    }
+  };
+  transport.subscribe((env) => handleInbound(env));
+  const ready = (): Promise<HostReady> => {
+    if (readyState) return Promise.resolve(readyState);
+    if (hostState() === 'no-host') return Promise.reject(noHost(Schema.HostReady));
+    if (readyPromise) return readyPromise;
+    readyPromise = new Promise<HostReady>((resolve, reject) => {
+      resolveReady = resolve;
+      setTimeout(() => {
+        if (!resolveReady) return;
+        resolveReady = null; readyPromise = null;
+        reject(failure('reply-timeout', Schema.HostReady, null, 'The host ready event did not arrive before the deadline.'));
+      }, timeoutMs);
+    });
+    return readyPromise;
+  };
+  const send = (input: SendInput): Promise<{ accepted: Accepted; handle: OperationHandle }> => {
+    if (hostState() === 'no-host') return Promise.reject(noHost(Schema.MessageSend));
+    const scope = input.scope;
+    const target = scope ?? coordinates;
+    if (!readyState || !target) return Promise.reject(failure('not-ready', Schema.MessageSend, null, 'The host has not published a ready conversation state.'));
+    const targetHead = scope === undefined ? coordinates!.conversation_head_id : scope.head_id;
+    const targetGeneration = scope === undefined ? coordinates!.conversation_generation : scope.generation;
+    let command_id: string; let message_id: string; let operation_id: string; let trace_id: string; let causal_id: string;
+    try {
+      command_id = mintId(); message_id = mintId(); operation_id = mintId(); trace_id = mintId(); causal_id = mintId();
+    } catch (cause: unknown) { return Promise.reject(cause); }
+    const message_generation = input.message_generation ?? 1;
+    operations.set(operation_id, { message_id, message_generation, scope, legacy: scope === undefined });
+    const payload: JsonObject = {
+      schema_version: Schema.MessageSend, command_id, operation_id, trace_id,
+      causal: { causal_id, parent_operation_id: null, command_id, conversation_id: target.conversation_id, conversation_head_id: targetHead, message_id, message_generation, stream_id: null, sequence: null, emitted_by: 'frontend', reason: 'page-send' },
+      created_at: new Date().toISOString(), config_revision: input.config_revision ?? input.route_model?.configuration_revision ?? null, actor: 'operator', redaction: { secrets_excluded: true, bodies_excluded: true },
+      standing_agent_id: target.standing_agent_id, conversation_id: target.conversation_id, conversation_head_id: targetHead, expected_conversation_generation: targetGeneration,
+      ...(scope === undefined ? {} : { attachment_id: scope.attachment_id, attachment_revision: scope.attachment_revision }),
+      message_id, message_generation, ...('route_model' in input ? { route_model: input.route_model }
+        : { model_binding_id: input.model_binding_id, expected_binding: input.expected_binding }),
+      execution_mode: input.execution_mode, input: input.input, stream: input.stream, client_capabilities: input.client_capabilities ?? {}, ...(input.browser_answer_forward === undefined ? {} : { browser_answer_forward: input.browser_answer_forward }),
+    };
+    return request('command', Schema.MessageSend, payload, [Schema.MessageAccepted]).then((value) => {
+      if (!isObject(value) || !stringValue(value.operation_id) || !stringValue(value.command_id) || !stringValue(value.message_id)) throw failure('malformed-reply', Schema.MessageAccepted, null, 'The accepted reply is missing operation identity.');
+      const accepted = value as Accepted;
+      const meta = operations.get(operation_id);
+      operations.delete(operation_id);
+      operations.set(accepted.operation_id, { message_id, message_generation, scope: meta?.scope, legacy: meta?.legacy ?? scope === undefined });
+      return { accepted, handle: tracker.handle(accepted.operation_id) };
+    });
+  };
+  const cancel = (operation_id: string, scope?: ConversationScope): Promise<CancelReply> =>
+    request('command', Schema.MessageCancel, { schema_version: Schema.MessageCancel, target_operation_id: operation_id, ...(scope === undefined ? {} : { attachment_id: scope.attachment_id, attachment_revision: scope.attachment_revision, conversation_id: scope.conversation_id }) }, [Schema.MessageCancel]).then((value) => {
+      if (!isObject(value)) throw failure('malformed-reply', Schema.MessageCancel, null, 'The cancel reply is not an object.');
+      return value as CancelReply;
+    });
+  const loadTranscript = (conversation_id: string | null): Promise<TranscriptReply> =>
+    request('query', Schema.TranscriptLoad, { conversation_id }, [Schema.TranscriptLoad]).then((value) => {
+      if (!isObject(value)) throw failure('malformed-reply', Schema.TranscriptLoad, null, 'The transcript reply is not an object.');
+      const id = stringValue(value.conversation_id); const standing_agent_id = stringValue(value.standing_agent_id);
+      const head_id = stringValue(value.head_id); const generation = numberValue(value.generation); const messages = value.messages;
+      if (!id || !standing_agent_id || !head_id || generation === undefined || !Array.isArray(messages)) throw failure('malformed-reply', Schema.TranscriptLoad, null, 'The transcript reply is missing conversation identity.');
+      const reply = { ...value, conversation_id: id, standing_agent_id, head_id, generation, messages } as TranscriptReply;
+      observeCoordinates({ standing_agent_id, conversation_id: id, conversation_head_id: head_id, conversation_generation: generation });
+      return reply;
+    });
+  const sendRaw = (env: FlatEnvelope): Promise<void> => {
+    if (hostState() === 'no-host') return Promise.reject(noHost(env.schema_version, env.correlation_id));
+    const sent = transport.send(env);
+    if (!sent.ok) return Promise.reject(noHost(env.schema_version, env.correlation_id));
+    return Promise.resolve();
+  };
+  const subscribeErrors = (fn: (reply: BridgeErrorReply) => void): (() => void) => { errorListeners.add(fn); return () => errorListeners.delete(fn); };
+  const subscribeEvents = (fn: (event: SchemaEvent) => void): (() => void) => { eventListeners.add(fn); return () => eventListeners.delete(fn); };
+  const lastReady = (): HostReady | null => readyState && coordinates ? {
+    ...readyState, ...coordinates,
+    standing: { ...readyState.standing, standing_agent_id: coordinates.standing_agent_id,
+      conversation_id: coordinates.conversation_id, head_id: coordinates.conversation_head_id,
+      generation: coordinates.conversation_generation } as HostReady['standing'],
+  } : readyState;
+  const recovery = recoveryRequests(request, (reply) => {
+    if (coordinates?.conversation_id === reply.conversation_id && reply.generation >= 0) {
+      observeCoordinates({ ...coordinates, conversation_head_id: reply.head_id, conversation_generation: reply.generation });
+    }
+  });
+  return { ...composeClientRequests(request, subscribeEvents, recovery), ready, lastReady, hostState, send, cancel, loadTranscript, sendRaw, subscribeErrors, subscribeEvents };
+}

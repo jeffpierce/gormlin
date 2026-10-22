@@ -1,0 +1,59 @@
+@layer tokens {
+  :root {
+    /* C2 font families, bundled by fonts.css for reproducible offline rendering. */
+    --font-sans: 'Inter', 'Segoe UI', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+    /*
+     * Fixed rem steps replace the old clamp() scale: fluid sizing does
+     * nothing useful in a fixed desktop window, and rem means app zoom and
+     * OS text scaling move everything together. packet README:499.
+     *
+     * Sizes used (px, at the 16px root): 10.5, 11, 11.5, 12, 12.5, 13,
+     * 13.5, 14, 14.5, 15, 15.5, 16, 18, 21, 24, 27, 38. packet README:502.
+     *
+     * The reference floor is 11.5px, and only for column headers and monospace
+     * metadata (ids, paths, tool names, URLs). Nothing below this floor
+     * appears by default. Operator text-size preferences may go smaller.
+     * Jeff explicitly requires smaller sizes, including Compact. packet README:503.
+     */
+    --font-size-10-5: calc(0.65625rem * var(--ui-text-scale, 1)); /* 10.5px — below floor; column-header/mono metadata use only */
+    --font-size-11: calc(0.6875rem * var(--ui-text-scale, 1)); /* 11px — below floor; column-header/mono metadata use only */
+    --font-size-11-5: calc(0.71875rem * var(--ui-text-scale, 1)); /* 11.5px — the type floor; column headers, mono metadata */
+    --font-size-12: calc(0.75rem * var(--ui-text-scale, 1)); /* 12px */
+    --font-size-12-5: calc(0.78125rem * var(--ui-text-scale, 1)); /* 12.5px */
+    --font-size-13: calc(0.8125rem * var(--ui-text-scale, 1)); /* 13px */
+    --font-size-13-5: calc(0.84375rem * var(--ui-text-scale, 1)); /* 13.5px */
+    --font-size-14: calc(0.875rem * var(--ui-text-scale, 1)); /* 14px */
+    --font-size-14-5: calc(0.90625rem * var(--ui-text-scale, 1)); /* 14.5px */
+    --font-size-15: calc(0.9375rem * var(--ui-text-scale, 1)); /* 15px */
+    --font-size-15-5: calc(0.96875rem * var(--ui-text-scale, 1)); /* 15.5px */
+    --font-size-16: calc(1rem * var(--ui-text-scale, 1)); /* 16px */
+    --font-size-17: calc(1.0625rem * var(--ui-text-scale, 1)); /* Alerts introductory copy */
+    --font-size-18: calc(1.125rem * var(--ui-text-scale, 1)); /* 18px */
+    --font-size-20: calc(1.25rem * var(--ui-text-scale, 1)); /* C2 usage modal heading */
+    --font-size-21: calc(1.3125rem * var(--ui-text-scale, 1)); /* 21px */
+    --font-size-24: calc(1.5rem * var(--ui-text-scale, 1)); /* 24px */
+    --font-size-26: calc(1.625rem * var(--ui-text-scale, 1)); /* C2 usage summary value */
+    --font-size-27: calc(1.6875rem * var(--ui-text-scale, 1)); /* 27px */
+    --font-size-38: calc(2.375rem * var(--ui-text-scale, 1)); /* 38px */
+
+    /* Weights. packet README:502. */
+    --font-weight-regular: 400;
+    --font-weight-medium: 500;
+    --font-weight-semibold: 600;
+    --font-weight-bold: 700;
+
+    /*
+     * Line-heights by content class. packet README:502.
+     * Prose: body copy, transcript text. Headings: titles, panel headers.
+     * Code: monospace blocks, tool-call output.
+     */
+    --line-height-prose-tight: 1.5;
+    --line-height-prose: 1.65;
+    --line-height-heading-tight: 1.25;
+    --line-height-heading: 1.35;
+    --line-height-code: 1.7;
+    --line-height-code-loose: 1.75;
+  }
+}

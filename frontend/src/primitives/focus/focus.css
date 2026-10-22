@@ -1,0 +1,25 @@
+/*
+ * The redesign keeps three durable focus zones (topbar, chat, stage). Tab and
+ * Shift+Tab wrap within the active zone; F6 is the only key crossing a zone
+ * boundary. Keep this primitive global so every focusable control gets the
+ * same predictable indicator, including controls inside a composite widget.
+ * Source: design/reference/gormlin-ui-redesign-2026-08-28/README.md:344-352.
+ */
+@layer gormlin-focus {
+  :where(:focus-visible),
+  .gormlin-focus-ring:focus-visible {
+    outline: var(--focus-outline-width) solid var(--color-border-focus);
+    outline-offset: var(--focus-outline-offset);
+    box-shadow: 0 0 0 var(--focus-shadow-spread) var(--color-text-primary);
+  }
+}
+
+/* The backing shadow is intentionally removed in forced colours. */
+@media (forced-colors: active) {
+  :where(:focus-visible),
+  .gormlin-focus-ring:focus-visible {
+    outline: var(--focus-outline-width) solid Highlight;
+    outline-offset: var(--focus-outline-offset);
+    box-shadow: none;
+  }
+}

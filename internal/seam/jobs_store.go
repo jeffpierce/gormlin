@@ -1,0 +1,74 @@
+package seam
+
+import "context"
+
+type JobAdmission struct {
+	Job      JobRecord `json:"job"`
+	Replayed bool      `json:"replayed"`
+}
+
+type JobCancelAdmission struct {
+	Job      JobRecord `json:"job"`
+	Action   JobAction `json:"action"`
+	Replayed bool      `json:"replayed"`
+}
+
+type JobListQuery struct {
+	PrincipalID    OpaqueID
+	HostID         OpaqueID // Exact producer-host scope, mutually exclusive with OwnerMachineID.
+	OwnerMachineID string   // Host-qualified cold-read scope; never page/tool authority.
+	BeforeJobID    OpaqueID
+	Limit          int // Default 50, maximum 100; IDs are pagination keys, not time.
+}
+
+type JobList struct {
+	Jobs       []JobRecord `json:"jobs"`
+	NextCursor OpaqueID    `json:"next_cursor,omitempty"`
+}
+
+// JobSettlement carries actual observation, not a verdict inferred from an OS
+// request acknowledgement. ReasonCode is a bounded registered cause, never a
+// raw command, environment, arbitrary process output or raw OS error string.
+type JobSettlement struct {
+	Outcome          JobOutcome
+	ReasonCode       string
+	NoProcessCreated bool
+	Exit             *JobProcessExit
+}
+
+// JobRepository owns lifecycle/control SQL in the shared operational ledger.
+// Methods take short transactions only; OS creation/termination/output waits
+// never occur inside them. Every mutation checks the exact target and owner.
+// Identity and JSON types live here; schema and SQL live only in internal/jobs.
+type JobRepository interface {
+	// Admit first checks principal+operation+tool-call exact replay, then bounds.
+	// It mints job/attempt/receipt identities once. Changed digest/provenance
+	// under the same replay key is a conflict, never another process.
+	Admit(context.Context, JobStartIntent) (JobAdmission, error)
+	Get(context.Context, JobTarget) (JobRecord, error)
+	List(context.Context, JobListQuery) (JobList, error)
+	// BeginLaunch atomically claims accepted -> starting unless cancelled.
+	// Its caller owns the in-memory launch slot; a repeat is NOT launch authority.
+	BeginLaunch(ctx context.Context, target JobTarget, owner HostProcessIdentity) (JobRecord, error)
+	// MarkRunning retains the exact incarnation even if cancel was admitted
+	// during launch; the control worker then targets this owned live handle.
+	MarkRunning(ctx context.Context, target JobTarget, owner, root HostProcessIdentity) (JobRecord, error)
+	// Settle is immutable/idempotent for identical terminal evidence. Success
+	// requires root exit zero + group empty + no cancel/shutdown intent. Failed
+	// without exit needs NoProcessCreated. Interrupted preserves uncertainty.
+	Settle(ctx context.Context, target JobTarget, owner HostProcessIdentity, evidence JobSettlement) (JobRecord, error)
+	// AdmitCancel validates actor principal/host and exact target. Exact replay
+	// precedes current revision validation; changed semantics conflict. Admission
+	// records cancellation intent and action identity BEFORE any OS effect.
+	AdmitCancel(context.Context, JobCancelCommand) (JobCancelAdmission, error)
+	// SetAction advances separate observable control progress; it cannot rewrite
+	// receipt identity or terminal job evidence. Repeating the same state is safe.
+	SetAction(ctx context.Context, target JobTarget, commandID OpaqueID, owner HostProcessIdentity, state JobActionState, reason string) (JobAction, error)
+	Actions(context.Context, JobTarget) ([]JobAction, error)
+	// MarkShutdown records host intent before kill-on-close. No exit is inferred.
+	MarkShutdown(ctx context.Context, target JobTarget, owner HostProcessIdentity) (JobRecord, error)
+	// Active returns accepted/starting/running records for recovery. The caller
+	// must qualify an old owner's death before resolving its jobs as interrupted.
+	// It must never launch an accepted intent recovered after host restart.
+	Active(context.Context) ([]JobRecord, error)
+}

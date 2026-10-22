@@ -1,0 +1,35 @@
+.requestPolicy { display: flex; flex: 0 0 auto; flex-direction: column; gap: var(--space-md); min-height: 0; overflow: visible; padding: var(--space-lg); color: var(--color-text-primary); background: var(--color-surface-base); }
+.requestPolicy__header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-md); }
+.requestPolicy h2, .requestPolicy h3 { margin: 0; color: var(--color-text-emphasis); }
+.requestPolicy h2 { font-size: 1rem; }
+.requestPolicy h3 { font-size: .85rem; }
+.requestPolicy p { margin: 0; line-height: 1.45; }
+.requestPolicy__header p, .requestPolicy__scope, .requestPolicy__note, .requestPolicy__counts p, .requestPolicy__muted { color: var(--color-text-secondary); }
+.requestPolicy__saved { color: var(--color-info-text); font-size: .82rem; }
+.requestPolicy__revision { color: var(--color-text-secondary); font-family: ui-monospace, Consolas, monospace; font-size: .8rem; }
+.requestPolicy__field { display: flex; flex-direction: column; gap: var(--space-xs); min-width: 0; color: var(--color-text-secondary); font-size: .82rem; }
+.requestPolicy__field select, .requestPolicy__field input:not([type='checkbox']) { min-height: var(--target-min); min-width: 0; padding: 0 var(--space-sm); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-raised); color: var(--color-text-primary); font: inherit; }
+.requestPolicy__check { flex-direction: row; align-items: center; min-height: var(--target-min); }
+.requestPolicy__check input { width: 1.25rem; height: 1.25rem; }
+.requestPolicy__scope { font-family: ui-monospace, Consolas, monospace; font-size: .78rem; overflow-wrap: anywhere; }
+.requestPolicy__form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-sm); }
+.requestPolicy__form .requestPolicy__check { grid-column: 1 / -1; }
+.requestPolicy__actions { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
+.requestPolicy__actions button { min-height: var(--target-min); padding: 0 var(--space-md); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-action-primary-background); color: var(--color-action-primary-text); font: inherit; cursor: pointer; }
+.requestPolicy__actions button:disabled { cursor: not-allowed; opacity: .55; }
+.requestPolicy__actions button:focus-visible, .requestPolicy select:focus-visible, .requestPolicy input:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); }
+.requestPolicy__error, .requestPolicy__status, .requestPolicy__counts { padding: var(--space-md); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-raised); }
+.requestPolicy__error { border-inline-start: var(--space-md) solid var(--color-error); color: var(--color-error-text); }
+.requestPolicy__status { color: var(--color-info-text); }
+.requestPolicy__counts dl { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--space-sm); margin: var(--space-sm) 0; }
+.requestPolicy__counts dl div { padding: var(--space-sm); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); background: var(--color-surface-sunken); }
+.requestPolicy__counts dt { color: var(--color-text-secondary); font-size: .75rem; }
+.requestPolicy__counts dd { margin: var(--space-xs) 0 0; color: var(--color-text-primary); font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+@media (max-width: 64rem) { .requestPolicy__counts dl { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 48rem) { .requestPolicy__header { flex-direction: column; } .requestPolicy__form { grid-template-columns: 1fr; } .requestPolicy__counts dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Short row labels, not one long paragraph: each fact gets its own dt/dd row. */
+dl.requestPolicy__note { display: grid; gap: var(--space-xs); margin: 0; }
+.requestPolicy__note > div { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-sm); }
+.requestPolicy__note dt { min-width: 11rem; color: var(--color-text-emphasis); font-size: .78rem; font-weight: 600; }
+.requestPolicy__note dd { margin: 0; color: var(--color-text-secondary); font-size: .78rem; }
+@media (forced-colors: active) { .requestPolicy__actions button, .requestPolicy__field select, .requestPolicy__field input, .requestPolicy__error, .requestPolicy__status, .requestPolicy__counts { border-color: ButtonText; } }

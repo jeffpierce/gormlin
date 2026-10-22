@@ -1,0 +1,174 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"runtime"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/bridge"
+	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+const (
+	cefShiftDown   int64 = 1 << 1
+	cefControlDown int64 = 1 << 2
+	cefAltDown     int64 = 1 << 3
+	cefCommandDown int64 = 1 << 7
+	cefAltGrDown   int64 = 1 << 12
+)
+
+func keyboardAction(key, modifiers int64) (string, string, bool) {
+	if runtime.GOOS == "darwin" && modifiers&(cefCommandDown|cefControlDown|cefAltDown|cefAltGrDown) == 0 {
+		if key == 0x75 || key == 0 {
+			name := "F6"
+			if key == 0 {
+				name = "NativeFocusTraversal"
+			}
+			if modifiers&cefShiftDown != 0 {
+				return name, "focus_zone_previous", true
+			}
+			return name, "focus_zone_next", true
+		}
+		if key == 0x1b {
+			return "Escape", "focus_chatbar", true
+		}
+	}
+	// Lock-state, repeat and left/right flags are metadata, not extra chords.
+	if runtime.GOOS == "darwin" {
+		if modifiers&cefCommandDown == 0 ||
+			modifiers&(cefControlDown|cefAltDown|cefAltGrDown) != 0 {
+			return "", "", false
+		}
+	} else if modifiers&cefControlDown == 0 ||
+		modifiers&(cefAltDown|cefCommandDown|cefAltGrDown) != 0 {
+		return "", "", false
+	}
+	shift := modifiers&cefShiftDown != 0
+	zoomKey := func() (string, bool) {
+		switch key {
+		case 0xbb, 0x6b:
+			return "+", true
+		case 0xbd, 0x6d:
+			return "-", true
+		case 0x30, 0x60:
+			return "0", true
+		default:
+			return "", false
+		}
+	}
+	if name, ok := zoomKey(); ok {
+		switch name {
+		case "+":
+			return name, "page_zoom_in", true
+		case "-":
+			return name, "page_zoom_out", true
+		default:
+			return name, "page_zoom_reset", true
+		}
+	}
+	switch key {
+	case 0x4c:
+		if shift {
+			return "", "", false
+		}
+		return "L", "focus_address", true
+	case 0x54:
+		if shift {
+			return "T", "reopen_closed_tab", true
+		}
+		return "T", "new_tab", true
+	case 0x57:
+		if shift {
+			return "", "", false
+		}
+		return "W", "close_tab", true
+	default:
+		return "", "", false
+	}
+}
+
+func (b *browserWiring) routeKeyboardShortcut(ev cef.Event) {
+	key, action, ok := keyboardAction(ev.Keyboard.WindowsKeyCode, ev.Keyboard.Modifiers)
+	if !ok {
+		return
+	}
+	receipt := bridge.BrowserKeyboardShortcut{ReceiptID: string(seam.NewOpaqueID()), Key: key, Action: action, Outcome: "rejected"}
+	b.mu.Lock()
+	receipt.TargetID, receipt.Generation = b.targetID, b.generation
+	active := b.activeHandle == ev.Handle && b.tabs[ev.Handle] != nil
+	tabID := b.activeTabID
+	binding := browserTargetBinding{handle: b.activeHandle, targetID: b.targetID, generation: b.generation}
+	b.mu.Unlock()
+	if !active {
+		receipt.ErrorCode = "inactive_native_target"
+		b.publishKeyboard(receipt)
+		return
+	}
+	owner := b.ownerSnapshot()
+	focusExit := action == "focus_address" || action == "focus_chatbar" || action == "focus_zone_next" || action == "focus_zone_previous"
+	if !focusExit && (b.ownership == nil || owner.State != "human") {
+		receipt.ErrorCode = "human_does_not_own_input"
+		b.publishKeyboard(receipt)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var err error
+	switch action {
+	case "focus_address", "focus_chatbar", "focus_zone_next", "focus_zone_previous":
+		if b.focusAddress == nil {
+			err = errors.New("native shell focus callback is not configured")
+			receipt.ErrorCode = "native_focus_unavailable"
+			break
+		}
+		err = b.focusAddress(ctx)
+		if err != nil {
+			receipt.ErrorCode = "native_focus_failed"
+			b.log.Warn("browser native focus handoff failed", "module", "browser", "receipt_id", receipt.ReceiptID, "error", err)
+		}
+	case "new_tab":
+		_, err = b.createTab(ctx, "about:blank", false)
+	case "close_tab":
+		guarded := withBrowserTarget(cef.WithInputGuard(ctx, b.ownership.HumanGuard(owner.Revision)), binding)
+		var navigation *seam.BrowserNavigationReceipt
+		navigation, err = b.closeTab(guarded, tabID)
+		if navigation != nil {
+			receipt.ErrorCode = navigation.ErrorCode
+			switch navigation.Outcome {
+			case "issued":
+				receipt.Outcome = "forwarded"
+			case "effect_uncertain":
+				receipt.Outcome = "effect_uncertain"
+			default:
+				receipt.Outcome = "rejected"
+			}
+			b.publishKeyboard(receipt)
+			return
+		}
+	case "reopen_closed_tab":
+		err = b.reopenClosedTab(ctx)
+	case "page_zoom_in", "page_zoom_out", "page_zoom_reset":
+		err = b.applyPageZoom(ctx, ev.Handle, action, receipt.ReceiptID)
+	}
+	if err != nil {
+		if receipt.ErrorCode == "" {
+			receipt.ErrorCode = "shortcut_action_failed"
+		}
+		receipt.Outcome = "rejected"
+	} else {
+		receipt.Outcome = "forwarded"
+	}
+	b.publishKeyboard(receipt)
+}
+
+func (b *browserWiring) publishKeyboard(receipt bridge.BrowserKeyboardShortcut) {
+	b.log.Info("browser keyboard shortcut", "module", "browser", "receipt_id", receipt.ReceiptID,
+		"key", receipt.Key, "action", receipt.Action, "target_id", receipt.TargetID,
+		"generation", receipt.Generation, "outcome", receipt.Outcome, "error_code", receipt.ErrorCode)
+	b.mu.Lock()
+	b.lastKeyboard = &receipt
+	b.mu.Unlock()
+	b.postState()
+}
