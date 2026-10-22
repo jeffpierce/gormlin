@@ -30,7 +30,7 @@ var actionClassTable = map[ActionKey]ActionClassName{
 	{"browser", "type_into_selector"}: ActionExternal, {"browser", "scroll"}: ActionExternal,
 	{"browser", "new_tab"}: ActionExternal, {"browser", "back"}: ActionExternal,
 	{"browser", "forward"}: ActionExternal, {"browser", "reload"}: ActionExternal,
-	{"exec", "run"}: ActionExternal, {"computer_use", "start"}: ActionExternal,
+	{"exec", "run"}: ActionExternal, {"computer_use", "start"}: ActionExternal, {"computer_use", "batch"}: ActionExternal,
 	{"computer_use", "status"}: ActionExternal, {"computer_use", "stop"}: ActionExternal,
 	{"computer_use", "windows"}: ActionExternal, {"computer_use", "inspect"}: ActionExternal,
 	{"computer_use", "screenshot"}: ActionExternal, {"computer_use", "invoke"}: ActionExternal,

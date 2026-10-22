@@ -19,12 +19,28 @@ static int cu_foreground(const char *id,HWND h,int *possible,char *cause,size_t 
     if(minimized)ShowWindowAsync(h,SW_SHOWNOACTIVATE);
     *possible=1;
     SetForegroundWindow(h);
-    ULONGLONG deadline=GetTickCount64()+1000;
+    ULONGLONG deadline=GetTickCount64()+250;
     do{
         if(cu_target_current(id,h))return 1;
         Sleep(10);
     }while(GetTickCount64()<deadline);
-    cu_input_error(cause,cap,"target_foreground_failed");
+    /* Windows' foreground lock refuses SetForegroundWindow from a process that
+     * is not the foreground one (this helper never is), so an unfocused target
+     * stayed behind: target_foreground_failed on every first click (gormlin:827
+     * driver run). Sharing the foreground thread's input state for the call is
+     * the standard keystroke-free way past it; detach immediately after. */
+    HWND fg=GetForegroundWindow();
+    DWORD fgThread=fg?GetWindowThreadProcessId(fg,NULL):0,self=GetCurrentThreadId();
+    BOOL attached=fgThread&&fgThread!=self&&AttachThreadInput(self,fgThread,TRUE);
+    BringWindowToTop(h);
+    SetForegroundWindow(h);
+    if(attached)AttachThreadInput(self,fgThread,FALSE);
+    deadline=GetTickCount64()+1000;
+    do{
+        if(cu_target_current(id,h))return 1;
+        Sleep(10);
+    }while(GetTickCount64()<deadline);
+    cu_input_error(cause,cap,attached?"target_foreground_failed":"target_foreground_failed_unattached");
     return 0;
 }
 static int cu_check(HWND h,const RECT *expected,RECT *current){return expected&&GetWindowRect(h,current)&&EqualRect(expected,current);}
