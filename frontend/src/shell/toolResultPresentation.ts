@@ -17,6 +17,39 @@ function observedText(call: LiveCall): string {
   }).filter((text) => text.trim() !== '').join('\n'));
 }
 
+function hostMetadata(call: LiveCall): Record<string, unknown> | null {
+  return typeof call.resultMetadata === 'object' && call.resultMetadata !== null
+    ? call.resultMetadata as Record<string, unknown> : null;
+}
+
+function isRemoteMcpCall(call: LiveCall): boolean {
+  return call.name === 'mcp' && hostMetadata(call)?.source === 'mcp';
+}
+
+function remoteMcpContent(call: LiveCall): string {
+  const allBlocks = call.blocks ?? [];
+  const count = hostMetadata(call)?.content_block_count;
+  const blocks = typeof count === 'number' && Number.isInteger(count) && count >= 0
+    ? allBlocks.slice(0, count)
+    : allBlocks.filter((block) => {
+      if (block.kind !== 'text' && block.kind !== 'json') return true;
+      const content = withoutUntrustedFrames(block.text).trim();
+      return !content.startsWith('Remote metadata (JSON):') && !content.startsWith('Structured content (JSON):');
+    });
+  const text = withoutUntrustedFrames(blocks.flatMap((block) => {
+    if (block.kind === 'text' || block.kind === 'json') return [block.text];
+    if (block.kind === 'audio' || block.kind === 'document' || block.kind === 'resource') return [block.text ?? ''];
+    if (block.kind === 'resource_link') return [block.text];
+    return [];
+  }).filter((value) => value.trim() !== '').join('\n')).replace(/\s+/g, ' ').trim();
+  if (text !== '') return text.length <= 100 ? text : `${text.slice(0, 99)}…`;
+  if (blocks.length === 0 && typeof count === 'number' && count > 0) return 'Remote content was not available here';
+  if (blocks.length === 0) return 'No content returned';
+  const labels = [...new Set(blocks.map((block) => block.kind === 'json' ? 'structured data'
+    : block.kind === 'resource_link' ? 'link' : block.kind === 'opaque' ? 'unsupported content' : block.kind))];
+  return `Content returned: ${labels.join(', ')}`;
+}
+
 function resultBodySummary(call: LiveCall): string {
   const labels = [...new Set((call.blocks ?? []).map((block) => block.kind === 'json' ? 'structured data'
     : block.kind === 'resource_link' ? 'link' : block.kind === 'opaque' ? 'unsupported content' : block.kind))];
@@ -37,11 +70,13 @@ function observedStatus(call: LiveCall): LiveCall['status'] {
 
 /** Keep the summary grounded in the call and its observed result. Full source
  * arguments, IDs, and provider payload remain available in Technical details. */
-export function toolResultPresentation(call: LiveCall): { summary: string; stillRunning: boolean; stateWord?: 'Stopped'; observedStatus: LiveCall['status'] } {
+export function toolResultPresentation(call: LiveCall): { summary: string; stillRunning: boolean; stateWord?: 'Stopped' | 'denied'; observedStatus: LiveCall['status'] } {
   const browserData = call.name === 'browser' ? call.blocks?.find((block) => block.kind === 'json') : undefined;
-  const summaryResult = browserData?.kind === 'json' ? browserData.text : observedText(call);
-  const action = describeToolAction(call.name, call.arguments, summaryResult);
+  const remoteMcp = isRemoteMcpCall(call);
+  const summaryResult = browserData?.kind === 'json' ? browserData.text : remoteMcp ? '' : observedText(call);
   const status = observedStatus(call);
+  const actionResult = status === 'error' ? call.errorMessage ?? summaryResult : summaryResult;
+  const action = describeToolAction(call.name, call.arguments, actionResult, status);
   // Provider retry status cards carry their own plain text (http retry).
   if (call.statusCard) {
     if (call.status === 'running') return { summary: call.note || `${action} · running`, stillRunning: false, observedStatus: call.status };
@@ -59,10 +94,16 @@ export function toolResultPresentation(call: LiveCall): { summary: string; still
     // row does not claim details are missing when they are present below.
     const failureText = call.errorMessage ?? call.result;
     const failure = failureText === undefined ? undefined : withoutUntrustedFrames(failureText);
-    const remote = call.name === 'mcp' && meta?.is_error === true ? describeToolResult(call.name, call.arguments, failure, call.resultMetadata).text : '';
+    if (failure?.includes('ERR-TOOL-TIER-DENIED')) return { summary: `${action} · ${describeToolFailure(failure)}`, stillRunning: false, stateWord: 'denied', observedStatus: status };
+    const remoteContent = remoteMcp ? remoteMcpContent(call) : '';
+    const remote = call.name === 'mcp' && meta?.is_error === true
+      ? remoteMcp ? `Remote tool reported an error${remoteContent === 'No content returned' ? '' : `: ${remoteContent}`}`
+        : describeToolResult(call.name, call.arguments, failure, call.resultMetadata).text : '';
     const body = resultBodySummary(call);
+    if (call.name === 'fs' && action.startsWith('Write failed')) return { summary: `${action} · ${describeToolFailure(failure)}`, stillRunning: false, observedStatus: status };
     return { summary: `${action} · failed: ${remote || describeToolFailure(failure)}${body ? ` · ${body}` : ''}`, stillRunning: false, observedStatus: status };
   }
+  if (call.name === 'fs' && action.startsWith('Wrote ')) return { summary: action, stillRunning: false, observedStatus: status };
   // Browser blocks preserve machine-readable Data separately from the model's
   // untrusted-content frame. Project those facts for the human summary while
   // retaining the exact source/security frame in technical details.
@@ -71,6 +112,6 @@ export function toolResultPresentation(call: LiveCall): { summary: string; still
   const nonTextBlocks = (call.blocks ?? []).some((block) => !['text', 'json'].includes(block.kind));
   const generic = result.text === 'result details were not returned'
     || result.text === 'a result was returned, but its details are not available here';
-  const details = body && (!summaryResult.trim() || generic || nonTextBlocks) ? body : result.text;
+  const details = remoteMcp ? remoteMcpContent(call) : body && (!summaryResult.trim() || generic || nonTextBlocks) ? body : result.text;
   return { summary: `${action} · ${details}`, stillRunning: result.running, observedStatus: status };
 }

@@ -25,7 +25,9 @@ export function useLayoutToolCalls(configHoldCleared = false) {
       const browserReceipt = toolCall.kind === 'live-tool-call' ? toolCall.navigationReceipt : undefined;
       const browserPresentation = browserReceipt === undefined ? undefined : browserNavigationPresentation(browserReceipt);
       const human = toolCall.kind === 'live-tool-call' ? toolResultPresentation(toolCall) : undefined;
-      const status = browserPresentation === undefined ? human?.stillRunning ? stateFor('running') : toolCallStatus(toolCall, human?.observedStatus) : stateFor(browserPresentation.status);
+      const status = browserPresentation !== undefined ? stateFor(browserPresentation.status)
+        : human?.stateWord === 'denied' ? stateFor('denied')
+          : human?.stillRunning ? stateFor('running') : toolCallStatus(toolCall, human?.observedStatus);
       // Copy policy: a tool with no result yet shows only its state word, not
       // an invented summary sentence.
       const name = toolCall.kind === 'live-tool-call' ? toolCall.name : toolCall.outcome;

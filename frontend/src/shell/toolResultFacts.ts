@@ -1,6 +1,6 @@
 import { describeJobsSystemAction, describeJobsSystemResult } from './jobsSystemToolResultFacts';
 import { describeAskUserAction, describeAskUserResult } from './askUserToolResultFacts';
-import { describePalaceResult } from './palaceToolResultFacts'; import { describeMcpResult } from './mcpToolResultFacts'; import { describeGoalToolResult } from './goalToolResultFacts';
+import { describePalaceResult } from './palaceToolResultFacts'; import { describeMcpResult } from './mcpToolResultFacts'; import { describeGoalToolResult } from './goalToolResultFacts'; import { describeFileWriteAction } from './fileWriteActionFacts';
 import { browserResultAction, browserResultRow, describeBrowserAction, describeBrowserResult } from './browserToolResultFacts';
 
 type Row = Record<string, unknown>;
@@ -32,7 +32,7 @@ function requestFor(name: string, args: Row | null): Row | null {
   return name === 'palace' ? row(args?.request) : args;
 }
 
-function actionFor(name: string, args: Row | null, request: Row | null): string {
+function actionFor(name: string, args: Row | null, request: Row | null, rawResult?: string, status: 'running' | 'done' | 'error' | 'unknown' = 'unknown'): string {
   const action = text(request, 'action');
   if (name === 'exec') return 'Ran command';
   if (name === 'web_search') return 'Searched the web';
@@ -62,7 +62,7 @@ function actionFor(name: string, args: Row | null, request: Row | null): string 
     inspect_native: 'Inspected native worker recovery', abandon_native: 'Recorded native worker abandonment', retry_native: 'Retried native worker recovery',
     steer: 'Sent a worker instruction', detach: 'Detached a worker wait', history: 'Read worker history',
   };
-  if (name === 'fs') return `${verbs[action] ?? 'Used files'}${target(args, name) ? ` ${target(args, name)}` : ''}`;
+  if (name === 'fs') return action === 'write' ? describeFileWriteAction(target(args, name), rawResult, status, records(row(rawResult)).some((item) => item.written === true)) : `${verbs[action] ?? 'Used files'}${target(args, name) ? ` ${target(args, name)}` : ''}`;
   if (name === 'browser') return `${words(action || 'Used the browser')}${target(args, name) ? ` · ${target(args, name)}` : ''}`;
   if (action !== '') return `${verbs[action] ?? words(action)}${target(request, name) ? ` · ${target(request, name)}` : ''}`;
   return `${words(name)}${target(args, name) ? ` · ${target(args, name)}` : ''}`;
@@ -248,12 +248,12 @@ function specificResult(name: string, action: string, rows: Row[], rawArguments?
   if (count !== null) return `${count} ${count === 1 ? 'item' : 'items'} returned`;
   return '';
 }
-export function describeToolAction(name: string, rawArguments: unknown, rawResult?: string): string {
+export function describeToolAction(name: string, rawArguments: unknown, rawResult?: string, status: 'running' | 'done' | 'error' | 'unknown' = 'unknown'): string {
   if (name === 'ask_user') return describeAskUserAction(rawResult);
   if (name === 'browser') return describeBrowserAction(rawArguments, rawResult);
   if (name === 'dag') { const action = describeJobsSystemAction(rawArguments, rawResult); if (action) return action; }
   const args = row(rawArguments); const request = requestFor(name, args);
-  return short(actionFor(name, args, request), 100);
+  return short(actionFor(name, args, request, rawResult, status), 100);
 }
 export function describeToolResult(name: string, rawArguments: unknown, rawResult: string | undefined, metadata?: unknown): { text: string; running: boolean } {
   if (rawResult === undefined || rawResult.trim() === '') return { text: 'result details were not returned', running: false };

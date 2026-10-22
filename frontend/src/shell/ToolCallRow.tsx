@@ -52,10 +52,13 @@ export function ToolCallRow({
   const duration = formatDuration(durationMs);
   const metadataPreview = hostMetadataPreview(resultMetadata);
   const visibleStateWord = stateWord !== undefined && !summary.toLowerCase().includes(stateWord.toLowerCase()) ? stateWord : undefined;
-  const labelledStateWord = stateWord !== undefined && stateWord.toLowerCase() !== status.word.toLowerCase() ? stateWord : undefined;
+  // The status icon is aria-hidden, so the accessible name carries the status word unless the
+  // summary already says it, plus any visible state word that adds something new.
+  const spokenStatus = summary.toLowerCase().includes(status.word.toLowerCase()) ? '' : ` · ${status.word}`;
+  const labelledStateWord = visibleStateWord !== undefined && visibleStateWord.toLowerCase() !== status.word.toLowerCase() ? visibleStateWord : undefined;
   return <div className="toolCallRowGroup" data-state={status.kind}>
     <button {...focusRing} type="button" aria-expanded={expanded} aria-controls={detailId}
-      aria-label={`${name}: ${summary} · ${status.word}${labelledStateWord === undefined ? '' : `, ${labelledStateWord}`}`} onClick={onToggle}>
+      aria-label={`${name}: ${summary}${spokenStatus}${labelledStateWord === undefined ? '' : `, ${labelledStateWord}`}`} onClick={onToggle}>
       <span className="toolCallRow__status" aria-hidden="true"><StatusIndicator state={status} showWord={false} /></span>
       <span className="toolCallRow__name">{name}</span><span className="toolCallRow__summary">{summary}</span>
       {visibleStateWord !== undefined && <span className="toolCallRow__stateWord" style={{ color: status.textColorToken }}>{visibleStateWord}</span>}
