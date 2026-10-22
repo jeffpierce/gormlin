@@ -228,3 +228,11 @@
 .usage-strip__notice { display: flex; min-width: 0; flex-basis: 100%; align-items: center; gap: var(--space-xs); margin: var(--space-sm) 0 0; color: var(--color-text-secondary); font-size: var(--font-size-12); }
 .usage-strip__notice > span { min-width: 0; overflow-wrap: anywhere; }
 .usage-strip__noticeDismiss { flex: 0 0 auto; border: 0; background: transparent; color: var(--color-text-secondary); cursor: pointer; }
+
+/* Child-agent roster sits on its own row under the strip (not in the design strip). */
+.usage-strip__contextTools {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--space-sm);
+  min-width: 0;
+}

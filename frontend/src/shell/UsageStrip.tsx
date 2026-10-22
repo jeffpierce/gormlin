@@ -88,6 +88,17 @@ function costText(value: UsageValue): string {
   return raw.startsWith('$') || raw.startsWith('~') || /estimate unavailable/i.test(raw) ? raw : `$${raw}`;
 }
 
+/* The strip shows the design's short money form ("$0.00"); the full host
+ * text (estimate wording, unpriced count, full precision) stays in the
+ * accessible label and the title. */
+function compactCostText(value: UsageValue): string {
+  const full = costText(value);
+  const match = /^(~?)\$(\d+(?:\.\d+)?)/.exec(full);
+  if (!match) return full;
+  const amount = Number(match[2]);
+  return Number.isFinite(amount) ? `${match[1]}$${amount.toFixed(2)}` : full;
+}
+
 function barWidth(value: UsageValue): CSSProperties['width'] {
   const numeric = percentValue(value);
   return numeric === undefined ? '0%' : `${numeric}%`;
@@ -158,12 +169,12 @@ export function UsageStrip({
 
         <span className="usage-strip__divider" aria-hidden="true" />
 
-        <span className="usage-strip__today" role="status" aria-label={`${todayLabel} · host local day`} title={`Host local calendar day${asOf ? ` · as of ${asOf}` : ''}`}>
+        <span className="usage-strip__today" role="status" aria-label={`${todayLabel} · host local day`} title={`Host local calendar day${asOf ? ` · as of ${asOf}` : ''} · ${costText(todayCost)}`}>
           <span aria-hidden="true">Today</span>
           <span className="usage-strip__mono" aria-hidden="true">
             ↑{inputLowerBound ? '≥' : ''}{compactCount(todayInput)} ↓{outputLowerBound ? '≥' : ''}{compactCount(todayOutput)}
           </span>
-          <span className="usage-strip__cost" aria-hidden="true">{costText(todayCost)}</span>
+          <span className="usage-strip__cost" aria-hidden="true">{compactCostText(todayCost)}</span>
         </span>
 
         <span
@@ -188,10 +199,11 @@ export function UsageStrip({
           <span className="usage-strip__detailLabel" aria-hidden="true">Usage detail
             <svg aria-hidden="true" focusable="false" viewBox="0 0 12 12" width="11" height="11"><path d="M2.6 4.4 6 7.8l3.4-3.4" /></svg>
           </span>
-          <span className="usage-strip__compactTotals" aria-hidden="true">↑{inputLowerBound ? '≥' : ''}{compactCount(todayInput)} ↓{outputLowerBound ? '≥' : ''}{compactCount(todayOutput)} · {costText(todayCost)}</span>
+          <span className="usage-strip__compactTotals" aria-hidden="true">↑{inputLowerBound ? '≥' : ''}{compactCount(todayInput)} ↓{outputLowerBound ? '≥' : ''}{compactCount(todayOutput)} · {compactCostText(todayCost)}</span>
         </button>
-        {contextTools}
       </div>
+      {/* Not part of the design's strip: its own row, so Usage detail stays right-aligned. */}
+      {contextTools ? <div className="usage-strip__contextTools">{contextTools}</div> : null}
     </section>
   );
 }

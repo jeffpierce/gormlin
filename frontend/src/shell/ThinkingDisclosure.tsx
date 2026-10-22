@@ -42,7 +42,7 @@ export function ThinkingDisclosure({ text, defaultOpen }: ThinkingDisclosureProp
     <details key={defaultOpen ? 'open' : 'closed'} className="gormlinTranscript__thinking" open={defaultOpen}>
       <summary className="gormlinTranscript__thinkingSummary">
         <ThinkingGlyph />
-        <span className="gormlinTranscript__thinkingLabel">Thinking</span>
+        <span className="gormlinTranscript__thinkingLabel">thinking</span>
         <span className="gormlinTranscript__thinkingPreview" aria-hidden="true">{text}</span>
       </summary>
       <span className="gormlinTranscript__thinkingText">{text}</span>

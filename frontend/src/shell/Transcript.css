@@ -60,53 +60,64 @@
   overflow-wrap: anywhere;
 }
 
-/* README.md:150 - "`thinking` rows are italic and use the idle glyph." */
+/* README.md:150 - "`thinking` rows are italic and use the idle glyph." The
+ * design (C2 MissionControl tool list) draws thinking as one more tool row:
+ * same 30px height, padding, 15px glyph column and gap; mono name; one-line
+ * ellipsised detail; chevron at the end. Open, the text sits BELOW the row at
+ * the tool-detail inset (ToolCallRow.css .toolCallRow__detail), never beside
+ * the label. */
 .gormlinTranscript__thinking {
-  align-items: baseline;
-  color: var(--color-text-emphasis);
-  display: flex;
-  font-size: calc(var(--chat-thinking-base, .9375rem) * var(--chat-text-scale, 1));
-  font-style: italic;
-  gap: var(--space-sm);
-  line-height: var(--line-height-chat-user);
-  margin: 0;
-}
-
-.gormlinTranscript__thinkingText {
-  font-style: italic;
-}
-
-.gormlinTranscript__thinkingLabel {
-  font-weight: 600;
-}
-
-/*
- * ThinkingDisclosure.tsx: the <details> keeps the row's flex layout, the summary
- * carries glyph + label (+ collapsed preview) and the body span is the old text
- * run. Keep the open summary at intrinsic width so the body begins after the
- * label in browser engines with different flex sizing behavior.
- */
-.gormlinTranscript__thinking > .gormlinTranscript__thinkingText {
-  flex: 1 1 0;
-  min-width: 0;
   display: block;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
+  margin: 0;
+  min-width: 0;
 }
 
 .gormlinTranscript__thinkingSummary {
-  align-items: baseline;
+  align-items: center;
+  border-radius: var(--radius-row);
+  color: var(--color-text-primary);
   cursor: pointer;
   display: flex;
-  flex: 0 1 auto;
   gap: var(--space-sm);
+  height: 30px;
   list-style: none;
   min-width: 0;
+  padding: 0 var(--space-sm);
 }
 
-.gormlinTranscript__thinking[open] > .gormlinTranscript__thinkingSummary {
-  flex: 0 0 max-content;
-  min-width: max-content;
+.gormlinTranscript__thinkingSummary:hover {
+  background: var(--color-surface-selected);
+}
+
+.gormlinTranscript__thinkingSummary > span[aria-hidden='true']:first-child {
+  display: inline-flex;
+  flex: 0 0 15px;
+  width: 15px;
+}
+
+.gormlinTranscript__thinkingLabel {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: 0.78125rem;
+  font-style: italic;
+  font-weight: 400;
+  line-height: 1.25;
+}
+
+/* Single-line preview: CSS ellipsis over the full text, never string slicing. */
+.gormlinTranscript__thinkingPreview {
+  color: var(--color-text-secondary);
+  flex: 1 1 auto;
+  font-size: 0.8125rem;
+  font-style: italic;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gormlinTranscript__thinking[open] > .gormlinTranscript__thinkingSummary > .gormlinTranscript__thinkingPreview {
+  visibility: hidden;
 }
 
 .gormlinTranscript__thinkingSummary::-webkit-details-marker {
@@ -118,30 +129,32 @@
   outline-offset: var(--focus-outline-offset);
 }
 
-/* Collapsed rows get a small right-pointing chevron; open rows show none. */
-.gormlinTranscript__thinking:not([open]) > .gormlinTranscript__thinkingSummary::before {
-  align-self: center;
+/* Chevron at the row's end, like the tool rows: right when closed, down when open. */
+.gormlinTranscript__thinkingSummary::after {
   border-bottom: 1.5px solid currentColor;
   border-right: 1.5px solid currentColor;
   content: '';
   flex: none;
   height: 5px;
+  margin-inline: auto var(--space-xs);
   opacity: 0.6;
   transform: rotate(-45deg);
   width: 5px;
 }
 
-/* Single-line preview: CSS ellipsis over the full text, never string slicing. */
-.gormlinTranscript__thinkingPreview {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.gormlinTranscript__thinking[open] > .gormlinTranscript__thinkingSummary::after {
+  transform: rotate(45deg);
 }
 
-.gormlinTranscript__thinking[open] > .gormlinTranscript__thinkingSummary > .gormlinTranscript__thinkingPreview {
-  display: none;
+.gormlinTranscript__thinking > .gormlinTranscript__thinkingText {
+  color: var(--color-text-secondary);
+  display: block;
+  font-size: calc(0.875rem * var(--chat-text-scale, 1));
+  font-style: italic;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  padding: var(--space-xs) var(--space-lg) var(--space-sm) calc(var(--space-lg) + 23px);
+  white-space: pre-wrap;
 }
 
 .gormlinTranscript__image { max-width: 100%; margin: var(--space-sm) 0; }
