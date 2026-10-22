@@ -5,6 +5,7 @@ import './a11y.css';
 import './Composer.css';
 import './ComposerControls.css';
 import './ComposerCompact.css';
+import './ComposerChip.css';
 import type { ComposerBinding } from './composerTypes';
 import type { ComposerImage, ImageChooserCapture } from './composerTypes';
 import type { ComposerManualRoute, ComposerModelOption } from './useComposerModelOptions';

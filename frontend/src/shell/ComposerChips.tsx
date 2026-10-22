@@ -1,3 +1,4 @@
+import { ChipChevron } from './ChipChevron';
 import type { ComposerBinding } from './composerTypes';
 import type { ComposerModelOption } from './useComposerModelOptions';
 import { sameRouteModelSelection, type RouteModelChoice } from './routeModelChoice';
@@ -93,6 +94,7 @@ export function EffortChipSelect({ level, effective, source, options, disabled, 
         {hasLevel ? null : <option value="">Unavailable</option>}
         {options.map((option) => <option key={option.value} value={option.value}>{option.value === NO_EFFORT_VALUE ? 'No effort' : effortLabel(option)}</option>)}
       </select>
+      <ChipChevron />
     </label>
   );
 }
@@ -218,8 +220,8 @@ export function BindingChipSelect({ bindings, options = [], selectedBindingId, s
           if (event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ') { event.preventDefault(); begin('selected'); }
           else if (event.key === 'ArrowUp') { event.preventDefault(); begin('last'); }
         }}>
-        <span className="gormlinComposer__bindingChipText">{account && <><span className="gormlinComposer__modelPrefix">{account} · </span><wbr /></>}<span className="gormlinComposer__modelChoiceName">{modelLabel}</span>{selectedRouteModel?.explicit_unverified ? ' · unverified' : ''}{inventory && <span className="gormlinComposer__inventoryMark" data-inventory-status={selectedOption?.inventoryStatus ?? 'unchecked'}> · {inventory}</span>}{preferredSelection && <small className="gormlinComposer__bindingChipContext">Preferred · {account} / {selectedOption?.routeLabel ?? selectedRouteModel?.route_instance_id} · {selectedRouteModel?.execution_mode}</small>}</span>
-        <span className="gormlinComposer__selectCaret" aria-hidden="true">⌄</span>
+        <span className="gormlinComposer__bindingChipText">{account && <><span className="gormlinComposer__modelPrefix">{account} ·&nbsp;</span><wbr /></>}<span className="gormlinComposer__modelChoiceName">{modelLabel}</span>{selectedRouteModel?.explicit_unverified ? ' · unverified' : ''}{inventory && <span className="gormlinComposer__inventoryMark" data-inventory-status={selectedOption?.inventoryStatus ?? 'unchecked'}> · {inventory}</span>}{preferredSelection && <small className="gormlinComposer__bindingChipContext">Preferred · {account} / {selectedOption?.routeLabel ?? selectedRouteModel?.route_instance_id} · {selectedRouteModel?.execution_mode}</small>}</span>
+        <ChipChevron />
       </button>
       {open && <div className="gormlinComposer__modelMenu">
         {preferenceReason && <p className="gormlinComposer__modelEmpty" role="status">{preferenceReason}</p>}

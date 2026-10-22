@@ -3,10 +3,8 @@
 .workerRoster { position: relative; display: inline-block; max-width: 100%; color: var(--color-text-primary); font: inherit; }
 .workerRoster__summary { display: inline-flex; min-height: var(--target-min); align-items: center; gap: var(--space-sm); padding: 0 var(--space-sm); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); color: var(--color-text-secondary); background: var(--color-surface-raised); font-size: var(--font-size-12); list-style: none; cursor: pointer; }
 .workerRoster__summary::-webkit-details-marker { display: none; }
-/* Same expand chevron, same place (row end) as TranscriptRow. */
-.workerRoster__chevron { flex: 0 0 auto; width: 12px; height: 12px; transition: transform 120ms ease; }
-@media (prefers-reduced-motion: reduce) { .workerRoster__chevron { transition: none; } }
-.workerRoster[open] .workerRoster__chevron { transform: rotate(180deg); }
+/* The chevron is the shared ChipChevron (shell/ChipChevron.tsx). */
+.workerRoster[open] .gormlinChipChevron { transform: rotate(180deg); }
 .workerRoster__summary span { color: var(--color-text-emphasis); font-family: var(--font-mono); }
 .workerRoster__content { box-sizing: border-box; position: fixed; z-index: 30; top: 16px; left: 16px; right: auto; bottom: auto; display: grid; width: min(34rem, calc(100vw - 2rem)); max-width: calc(100vw - 2rem); max-height: min(30rem, calc(100vh - 2rem)); gap: var(--space-sm); overflow: auto; padding: var(--space-md); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-raised); box-shadow: 0 12px 28px var(--color-shadow-menu); }
 .workerRoster__heading, .workerRoster__row, .workerRoster__actions { display: flex; align-items: center; gap: var(--space-sm); }
