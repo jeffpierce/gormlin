@@ -153,7 +153,8 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 			return false
 		}
 	})
-	stopShellObservation, err := observeCEFShell(host, shellHandle, sh, log, recovery)
+	stopShellObservation, err := observeCEFShell(host, shellHandle, sh, log, recovery,
+		func(ev cef.Event) { w.routeShellContextMenu(host, shellHandle, ev) })
 	if err != nil {
 		return "", errors.Join(fmt.Errorf("window: observe CEF shell: %w", err), w.shutdown())
 	}

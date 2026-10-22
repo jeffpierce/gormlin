@@ -71,6 +71,7 @@ typedef cef_v8_exception_t cef_v8exception_t;
 
 #include "shim.h"
 #include "shim_slot_state.h"
+#include "shim_context_menu_internal.h"
 
 /* Implemented in Go (internal/browser/cef/host.go, cef-host task) and linked
  * in via cgo. Declared directly rather than including the generated
@@ -135,6 +136,7 @@ extern cef_v8value_t* (*p_cef_v8value_create_function)(
     const cef_string_t*, cef_v8handler_t*);
 extern cef_v8value_t* (*p_cef_v8value_create_string)(const cef_string_t*);
 extern cef_v8value_t* (*p_cef_v8value_create_undefined)(void);
+extern cef_v8value_t* (*p_cef_v8value_create_int)(int32_t);
 extern cef_v8context_t* (*p_cef_v8context_get_current_context)(void);
 extern cef_shared_process_message_builder_t* (*p_cef_shared_message_builder_create)(
     const cef_string_t*, size_t);

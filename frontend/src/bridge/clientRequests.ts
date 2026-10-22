@@ -46,6 +46,7 @@ import { subscriptionComparisonRequests } from '../usage/subscriptionComparisonR
 import { billingReportRequests } from '../usage/billingReportRequests';
 import { workerRosterRequests } from './workerRosterRequests';
 import { uiEventRequests } from './uiEventRequests';
+import { clipboardRequests } from './clipboardRequests';
 export type RecoveryClient = ReturnType<typeof recoveryRequests>;
 type EventListener = (event: SchemaEvent) => void;
 
@@ -56,6 +57,7 @@ export function composeClientRequests(request: ClientRequest, subscribeEvents: (
     ...askUserRequests(request),
     ...hostDiagnosticsRequests(request),
     ...uiEventRequests(request),
+    ...clipboardRequests(request),
     ...onboardingAPIKeyRequests(request),
     ...conversationWorkspaceRequests(request),
     ...onboardingWorkspaceRequests(request),

@@ -202,6 +202,9 @@ func (h *Host) run(ready chan<- error) {
 	root := utf16Units(filepath.Dir(h.opts.CachePath))
 	shell := utf16Units(h.opts.ShellCachePath)
 	logf := utf16Units(h.opts.LogPath)
+	// Context setup emits synchronous request-context receipts through the
+	// active host callback, before Start can return to its caller.
+	setActiveHost(h)
 	rc := int(C.shim_start(u16ptr(cache), C.int(len(cache)),
 		u16ptr(root), C.int(len(root)), u16ptr(shell), C.int(len(shell)),
 		u16ptr(logf), C.int(len(logf))))
@@ -210,6 +213,7 @@ func (h *Host) run(ready chan<- error) {
 	runtime.KeepAlive(shell)
 	runtime.KeepAlive(logf)
 	if rc != 0 {
+		clearActiveHost(h)
 		ready <- fmt.Errorf("cef: shim_start(cache=%q log=%q) failed rc=%d win32_error=%d",
 			h.opts.CachePath, h.opts.LogPath, rc, uint32(C.shim_last_error()))
 		return

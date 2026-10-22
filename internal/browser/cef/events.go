@@ -45,10 +45,15 @@ const (
 	// EventRenderGone is SHIM_EV_RENDERGONE: this browser's renderer process
 	// terminated (crash, kill, OOM). The handle stays valid and recovers on a
 	// reload/navigate; see crash.go for the typed refusal in between.
-	EventRenderGone          EventKind = 12
-	EventShellFocusRequested EventKind = 13
-	EventOpenLinkTab         EventKind = 14
-	EventDownload            EventKind = 15
+	EventRenderGone              EventKind = 12
+	EventShellFocusRequested     EventKind = 13
+	EventOpenLinkTab             EventKind = 14
+	EventDownload                EventKind = 15
+	EventContextCopyImage        EventKind = 16
+	EventContextSaveImage        EventKind = 17
+	EventContextCopyImageAddress EventKind = 18
+	EventContextCopyLinkAddress  EventKind = 19
+	EventContextClipboardResult  EventKind = 20
 )
 
 func (k EventKind) String() string {
@@ -83,6 +88,16 @@ func (k EventKind) String() string {
 		return "open_link_tab"
 	case EventDownload:
 		return "download"
+	case EventContextCopyImage:
+		return "context_copy_image"
+	case EventContextSaveImage:
+		return "context_save_image"
+	case EventContextCopyImageAddress:
+		return "context_copy_image_address"
+	case EventContextCopyLinkAddress:
+		return "context_copy_link_address"
+	case EventContextClipboardResult:
+		return "context_clipboard_result"
 	default:
 		return "unknown"
 	}
@@ -105,6 +120,10 @@ type Event struct {
 	Keyboard        KeyboardShortcutInfo
 	RenderGone      RenderGoneInfo
 	LinkURL         string
+	ContextKind     int
+	ContextTarget   string
+	ContextFrameID  int64
+	ClipboardResult ContextMenuClipboardResult
 	Download        DownloadInfo
 }
 
@@ -155,6 +174,14 @@ func decodeEvent(handle Handle, kind int, str string, aux int64) Event {
 		ev.RenderGone = decodeRenderGone(str, aux)
 	case EventOpenLinkTab:
 		ev.LinkURL = str
+	case EventContextCopyImage:
+		ev.ContextKind, ev.ContextTarget = int(aux), str
+	case EventContextSaveImage:
+		ev.ContextKind, ev.ContextTarget = int(aux), str
+	case EventContextCopyImageAddress:
+		ev.ContextKind, ev.ContextTarget = int(aux), str
+	case EventContextCopyLinkAddress:
+		ev.ContextKind, ev.ContextTarget = int(aux), str
 	}
 	return ev
 }

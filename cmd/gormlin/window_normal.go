@@ -265,7 +265,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		ChildResultNavigation:  w.store, ChildResultObservations: w.store,
 		Lanes: w.lanes, Log: w.log, StageRect: browser.StageRect,
 		PalaceBootstrapWorkspaceRoot: d.workspaceRoot,
-		WindowControl:                windowControlHandler(w.sh), BrowserControl: browser.BrowserControl,
+		WindowControl:                windowControlHandler(w.sh), BrowserControl: browser.BrowserControl, ClipboardResult: w.acceptShellClipboardResult,
 		ShellZoom: browser.ShellZoom, ShellFocusObservation: shellFocusObservation(w.sh),
 		ShellFocusDebugEnabled: shellFocusDebugEnabled(d.configAuthority),
 		NativeFilePick:         nativeFilePickHandler(w.sh),

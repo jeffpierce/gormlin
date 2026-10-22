@@ -78,6 +78,7 @@ type Deps struct {
 	// BrowserControl consumes gormlin.browser.control.v1. Nil is a valid,
 	// unwired state and produces a typed route-unavailable reply.
 	BrowserControl        BrowserControlHandler
+	ClipboardResult       ClipboardResultHandler
 	Teams                 seam.TeamsAuthority
 	Heartbeats            seam.HeartbeatControl
 	Review                seam.ReviewControl

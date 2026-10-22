@@ -3,6 +3,7 @@
 
 #include "shim_owner_readback.h"
 #include "shim_wheel.h"
+#include "shim_context_menu_api.h"
 
 /* Public shim surface called from Go via cgo. Deliberately CEF-free so the Go
  * side only sees plain C types; the implementation files compile against the

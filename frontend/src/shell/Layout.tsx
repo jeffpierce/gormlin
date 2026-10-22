@@ -39,6 +39,7 @@ import { ShellLayoutControls } from './ShellLayoutControls';
 import { useConversationWorkspaceDialog } from './useConversationWorkspaceDialog';
 import { AlertNotificationBanner } from '../control-plane/AlertNotificationBanner';
 import { ConfigFileNotice } from './ConfigFileNotice';
+import { ShellClipboardEffect } from './ShellClipboardEffect';
 import { useComposerModelOptions } from './useComposerModelOptions';
 import { useShellZoom } from './useShellZoom';
 import { useTextSizing } from './textPreferences';
@@ -152,7 +153,7 @@ export function Layout() {
     <Stage
       stageTab={shell.stageTab} onSelect={openStage} density={density}
       chatTab={compact ? { selected: compactChat, onSelect: openChat, surface: chatSurface } : undefined}
-      banner={<>{holdsBanner}<ConfigFileNotice client={host.client} /><AlertNotificationBanner notice={compact && controlPanels.rulingBannerState.count > 0 && controlPanels.alerts.notice?.event.event_kind === 'dag:task_holding' ? null : controlPanels.alerts.notice}
+      banner={<><ShellClipboardEffect client={host.client} />{holdsBanner}<ConfigFileNotice client={host.client} /><AlertNotificationBanner notice={compact && controlPanels.rulingBannerState.count > 0 && controlPanels.alerts.notice?.event.event_kind === 'dag:task_holding' ? null : controlPanels.alerts.notice}
         onOpen={controlPanels.onOpenAlertEvent} onDismiss={controlPanels.alerts.dismiss} /></>}
       onTabBarNaturalWidth={responsive.reportTabBarWidth}
       browser={browser}

@@ -14,10 +14,16 @@ import (
 // hold, before browserWiring consumes the shared Browser event channel.
 // A dead UI renderer is handed to recovery, which reloads the shell document.
 func observeCEFShell(host *cef.Host, handle cef.Handle, sh *shell.Shell, log *slog.Logger,
-	recovery *shellRecovery) (func(), error) {
+	recovery *shellRecovery, onContextMenu func(cef.Event)) (func(), error) {
 	var mu sync.Mutex
 	lastAddress := ""
 	return host.ObserveShellEvents(handle, func(ev cef.Event) {
+		if ev.Kind >= cef.EventContextCopyImage && ev.Kind <= cef.EventContextCopyLinkAddress {
+			if onContextMenu != nil {
+				onContextMenu(ev)
+			}
+			return
+		}
 		mu.Lock()
 		if ev.Kind == cef.EventAddress {
 			lastAddress = ev.Address

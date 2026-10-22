@@ -5,6 +5,8 @@
 static cef_request_context_t* g_content;
 static cef_request_context_t* g_shell;
 
+
+
 static void release_context(cef_request_context_t** context) {
   if (*context == NULL) return;
   (*context)->base.base.release(&(*context)->base.base);

@@ -17,30 +17,31 @@ import (
 )
 
 type windowStartup struct {
-	computer   *computeruse.Service
-	ctx        context.Context
-	cancel     context.CancelFunc
-	d          windowDeps
-	startup    *providerhost.StartupSession
-	providers  *providerhost.Resources
-	jobs       *jobcontrol.Authority
-	registry   *tools.Registry
-	store      *conversation.Store
-	surface    conversationSurface
-	objects    *objects.Store
-	lanes      *bridge.Lanes
-	sh         *shell.Shell
-	gate       *bridge.StartupSession
-	log        *slog.Logger
-	finalizeMu sync.Mutex
-	finalized  bool
-	mu         sync.RWMutex
-	normal     *windowNormal
-	published  bool
-	closing    bool
-	workers    sync.WaitGroup
-	reposts    sync.WaitGroup
-	retireOnce sync.Once
+	computer         *computeruse.Service
+	ctx              context.Context
+	cancel           context.CancelFunc
+	d                windowDeps
+	startup          *providerhost.StartupSession
+	providers        *providerhost.Resources
+	jobs             *jobcontrol.Authority
+	registry         *tools.Registry
+	store            *conversation.Store
+	surface          conversationSurface
+	objects          *objects.Store
+	lanes            *bridge.Lanes
+	sh               *shell.Shell
+	gate             *bridge.StartupSession
+	log              *slog.Logger
+	finalizeMu       sync.Mutex
+	finalized        bool
+	mu               sync.RWMutex
+	normal           *windowNormal
+	pendingClipboard map[string]string
+	published        bool
+	closing          bool
+	workers          sync.WaitGroup
+	reposts          sync.WaitGroup
+	retireOnce       sync.Once
 }
 
 // The early reader always observes the current owner graph. Failed Open never

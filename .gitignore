@@ -72,3 +72,6 @@ packages/
 /internal/shell/ADMISSION-REPORT.md
 /CLAUDE.md
 /AGENTS.md
+
+# Retired code moved aside instead of deleted (never-delete rule); kept on disk, not shipped.
+/_retired/

@@ -30,6 +30,10 @@ func (b *browserWiring) routeEvent(ev cef.Event) {
 		b.openContextLinkTab(ev)
 		return
 	}
+	if ev.Kind >= cef.EventContextCopyImage && ev.Kind <= cef.EventContextClipboardResult {
+		b.routeContextMenuEvent(ev)
+		return
+	}
 	if b.adapter == nil {
 		return
 	}

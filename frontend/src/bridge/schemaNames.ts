@@ -28,6 +28,8 @@ export const Schema = {
   SubscriptionPeriodCompare: 'gormlin.subscription.period.compare.v1',
   ConfigRead: 'gormlin.config.read.v1', ConfigApply: 'gormlin.config.apply.v1',
   ConfigFileStatus: 'gormlin.config.file.status.v1',
+  ClipboardRequest: 'gormlin.clipboard.request.v1', ClipboardResult: 'gormlin.clipboard.result.v1',
+  ClipboardOutcome: 'gormlin.clipboard.outcome.v1',
   RequestPolicySummary: 'gormlin.policy.summary.v1',
   TimePolicySummary: 'gormlin.time_policy.summary.v1',
   MoneyPolicySummary: 'gormlin.money_policy.summary.v1',

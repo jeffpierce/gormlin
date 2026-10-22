@@ -26,6 +26,7 @@ fp_get_browser_view_t p_cef_browser_view_get_for_browser = NULL;
 cef_v8value_t* (*p_cef_v8value_create_function)(const cef_string_t*, cef_v8handler_t*) = NULL;
 cef_v8value_t* (*p_cef_v8value_create_string)(const cef_string_t*) = NULL;
 cef_v8value_t* (*p_cef_v8value_create_undefined)(void) = NULL;
+cef_v8value_t* (*p_cef_v8value_create_int)(int32_t) = NULL;
 cef_v8context_t* (*p_cef_v8context_get_current_context)(void) = NULL;
 cef_shared_process_message_builder_t* (*p_cef_shared_message_builder_create)(
     const cef_string_t*, size_t) = NULL;
@@ -50,7 +51,6 @@ void shim_set_str(cef_string_t* out, const unsigned short* s, int n) {
     out->dtor = NULL; /* static view: cef_string_clear skips NULL dtors */
   }
 }
-
 
 /* --- bootstrap / initialize --- */
 
@@ -98,6 +98,7 @@ static int load_cef(const unsigned short* dir, int dir_len) {
       GetProcAddress(m, "cef_v8_value_create_string");
   p_cef_v8value_create_undefined = (void*)
       GetProcAddress(m, "cef_v8_value_create_undefined");
+  p_cef_v8value_create_int = (void*)GetProcAddress(m, "cef_v8_value_create_int");
   p_cef_v8context_get_current_context = (void*)
       GetProcAddress(m, "cef_v8_context_get_current_context");
   p_cef_shared_message_builder_create = (void*)

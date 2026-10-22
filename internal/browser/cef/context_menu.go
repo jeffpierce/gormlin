@@ -8,76 +8,117 @@ package cef
 import "C"
 
 import (
-	"fmt"
 	"log/slog"
+	"strconv"
+	"strings"
+	"sync/atomic"
 )
 
+var contextMenuOperationSequence uint64
+
+func nextContextMenuOperationID(kind string) string {
+	return "cef-context-menu-" + kind + "-" +
+		strconv.FormatUint(atomic.AddUint64(&contextMenuOperationSequence, 1), 10)
+}
+
+func contextMenuIDs(value *C.char) []int {
+	if value == nil {
+		return []int{}
+	}
+	text := C.GoString(value)
+	if text == "" {
+		return []int{}
+	}
+	parts := strings.Split(text, ",")
+	ids := make([]int, 0, len(parts))
+	for _, part := range parts {
+		id, err := strconv.Atoi(part)
+		if err == nil {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
 //export goCefContextMenu
-func goCefContextMenu(handle C.int, policy C.int, selection C.int) {
+func goCefContextMenu(handle C.int, contextKind C.int, decision C.int,
+	hasImage C.int, hasLink C.int, hasSelection C.int, editable C.int,
+	offeredIDs *C.char, keptIDs *C.char, addedIDs *C.char,
+	removedIDs *C.char) {
 	h := getActiveHost()
 	if h == nil {
 		slog.Warn("cef.context_menu.no_active_host", "module", moduleBrowser,
 			"handle", int(handle))
 		return
 	}
-	name := "unknown"
-	switch int(policy) {
+	kindName := "unknown"
+	switch int(contextKind) {
 	case 1:
-		name = "shell_suppressed"
+		kindName = "browser"
 	case 2:
-		name = "editable_commands"
-	case 3:
-		name = "browser_actions"
+		kindName = "shell"
+	}
+	policy := "chromium_native_items_filtered"
+	decisionName := "show"
+	cause := "allowed_items_remain"
+	if int(decision) == 2 {
+		policy = "empty_suppressed"
+		decisionName = "suppress"
+		cause = "filter_removed_everything"
 	}
 	h.log.Info("cef.context_menu.policy", "module", moduleBrowser, "receipt", true,
-		"handle", int(handle), "policy", name, "has_selection", selection != 0)
+		"operation_id", nextContextMenuOperationID("policy"),
+		"handle", int(handle), "context_kind", int(contextKind),
+		"context_kind_name", kindName, "policy", policy,
+		"decision", decisionName, "cause", cause,
+		"has_image", hasImage != 0, "has_link", hasLink != 0,
+		"has_selection", hasSelection != 0, "editable", editable != 0,
+		"offered_ids", contextMenuIDs(offeredIDs),
+		"kept_ids", contextMenuIDs(keptIDs),
+		"added_ids", contextMenuIDs(addedIDs),
+		"removed_ids", contextMenuIDs(removedIDs))
 }
 
 //export goCefContextMenuCommand
-func goCefContextMenuCommand(handle C.int, command C.int, performed C.int) {
+func goCefContextMenuCommand(handle C.int, command C.int, contextKind C.int,
+	performed C.int, causeCode C.int) {
 	h := getActiveHost()
 	if h == nil {
 		return
 	}
 	name := "unknown"
 	switch int(command) {
-	case 26501:
-		name = "back"
-	case 26502:
-		name = "forward"
-	case 26503:
-		name = "reload"
 	case 26504:
 		name = "gormlin_home"
 	case 26505:
 		name = "open_link_tab"
+	case 26506:
+		name = "copy_image"
+	case 26507:
+		name = "save_image_as"
+	case 26508:
+		name = "copy_image_address"
+	case 26509:
+		name = "copy_link_address"
+	}
+	decision := "not_performed"
+	if performed != 0 {
+		decision = "performed"
+	}
+	cause := "action_completed"
+	switch int(causeCode) {
+	case 1:
+		cause = "home_navigation_unavailable"
+	case 2:
+		cause = "link_url_unavailable"
+	case 3:
+		cause = "home_navigation_dispatched"
+	case 4:
+		cause = "host_event_queued"
 	}
 	h.log.Info("cef.context_menu.command", "module", moduleBrowser, "receipt", true,
-		"handle", int(handle), "command", name, "performed", performed != 0)
-}
-
-//export goCefContextMenuPresentation
-func goCefContextMenuPresentation(handle C.int, styled C.int, selected C.int, dpi C.int,
-	highContrast C.int, drawCalls C.int, fontStatus C.int, fontError C.int,
-	fallback C.int, drawnBackground C.uint, requestedBackground C.uint) {
-	h := getActiveHost()
-	if h == nil {
-		return
-	}
-	h.log.Info("cef.context_menu.presentation", "module", moduleBrowser, "receipt", true,
-		"handle", int(handle), "styled", styled != 0, "inter_loaded", fontStatus == 1,
-		"font_status", int(fontStatus), "font_error", int(fontError),
-		"forced_colors", highContrast != 0, "owner_draw_calls", int(drawCalls),
-		"drawn_background", menuColor(drawnBackground),
-		"requested_background", menuColor(requestedBackground),
-		"fallback_reason", int(fallback), "dpi", int(dpi),
-		"selected_command_id", int(selected))
-}
-
-func menuColor(value C.uint) string {
-	if value == 0xffffffff {
-		return "unavailable"
-	}
-	v := uint32(value)
-	return fmt.Sprintf("#%02x%02x%02x", v&0xff, (v>>8)&0xff, (v>>16)&0xff)
+		"operation_id", nextContextMenuOperationID("command"),
+		"handle", int(handle), "context_kind", int(contextKind),
+		"command", name, "decision", decision,
+		"cause", cause, "performed", performed != 0)
 }
