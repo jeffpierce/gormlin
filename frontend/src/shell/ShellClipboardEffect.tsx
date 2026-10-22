@@ -38,22 +38,27 @@ async function writeClipboard(request: ClipboardRequest): Promise<void> {
   if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') {
     throw new DOMException('Image clipboard writing is unavailable.', 'NotAllowedError');
   }
-  const response = await fetch(request.src ?? '');
+  // Write FIRST with a promise-valued item, then produce the PNG. Chromium only
+  // writes for a focused document; awaiting the fetch and conversion before
+  // calling write() is the documented way to lose that window.
+  await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngFrom(request.src ?? '') })]);
+}
+
+async function pngFrom(src: string): Promise<Blob> {
+  const response = await fetch(src);
   if (!response.ok) throw new Error(`The image could not be read (${response.status}).`);
-  let blob = await response.blob();
-  if (blob.type.toLowerCase() !== 'image/png') {
-    const bitmap = await createImageBitmap(blob);
-    try {
-      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-      const context = canvas.getContext('2d');
-      if (!context) throw new Error('Image conversion is unavailable.');
-      context.drawImage(bitmap, 0, 0);
-      blob = await canvas.convertToBlob({ type: 'image/png' });
-    } finally {
-      bitmap.close();
-    }
+  const blob = await response.blob();
+  if (blob.type.toLowerCase() === 'image/png') return blob;
+  const bitmap = await createImageBitmap(blob);
+  try {
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Image conversion is unavailable.');
+    context.drawImage(bitmap, 0, 0);
+    return await canvas.convertToBlob({ type: 'image/png' });
+  } finally {
+    bitmap.close();
   }
-  await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
 }
 
 function parseOutcome(value: unknown): { action: ClipboardAction; outcome: string; cause: string } | null {

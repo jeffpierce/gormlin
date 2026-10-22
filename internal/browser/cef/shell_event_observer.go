@@ -80,9 +80,13 @@ func (h *Host) ObserveShellEvents(handle Handle, fn func(Event)) (func(), error)
 }
 
 func (h *Host) offerShellEvent(ev Event) {
-	switch ev.Kind {
-	case EventAddress, EventLoadStart, EventLoadEnd, EventLoadError,
-		EventRenderGone, EventBeforeClose:
+	// The Browser fan-out skips every shell-handle event (browserwiring.go),
+	// so a shell event kind missing here is dropped with no consumer at all.
+	contextMenu := ev.Kind >= EventContextCopyImage && ev.Kind <= EventContextCopyLinkAddress
+	switch {
+	case contextMenu:
+	case ev.Kind == EventAddress, ev.Kind == EventLoadStart, ev.Kind == EventLoadEnd,
+		ev.Kind == EventLoadError, ev.Kind == EventRenderGone, ev.Kind == EventBeforeClose:
 	default:
 		return
 	}
@@ -90,6 +94,11 @@ func (h *Host) offerShellEvent(ev Event) {
 	observer := h.shellObserver
 	if observer == nil || observer.handle != ev.Handle {
 		h.shellObserverMu.Unlock()
+		if contextMenu && ev.ContextKind == 2 {
+			h.log.Warn("cef.context_menu.event", "module", moduleBrowser, "receipt", true,
+				"handle", ev.Handle, "kind", ev.Kind.String(), "decision", "dropped",
+				"cause", "no_shell_observer")
+		}
 		return
 	}
 	select {

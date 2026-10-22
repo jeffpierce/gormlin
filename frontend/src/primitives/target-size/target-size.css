@@ -25,10 +25,14 @@
   pointer-events: auto;
 }
 
-/* Transparent generated content expands pointer activation without painting. */
+/* Transparent generated content expands pointer activation without painting.
+ * z-index -1 keeps the hit layer BEHIND the control's own content (the
+ * control isolates its stacking context), so a right-click on an image or
+ * link inside a target still reaches that image or link. At z-index 0 the
+ * layer covered them, and Chromium's context menu saw only the button. */
 :where(.target-size)::after {
   content: '';
-  z-index: 0;
+  z-index: -1;
   background: transparent;
 }
 
