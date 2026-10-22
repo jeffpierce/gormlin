@@ -2,6 +2,8 @@ package credentialauthority
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/ledger"
@@ -40,6 +42,16 @@ func (a *Authority) EnrollSourceTx(ctx context.Context, tx *ledger.WriteTx, requ
 	locator, err := marshalLocator(request.Locator)
 	if err != nil {
 		return Receipt{}, err
+	}
+	// One sign-in, one account: enrolling the same source kind at the same
+	// locator again minted "Claude subscription 2" over one Claude login
+	// (2026-10-15, found 2026-10-22). Refuse and name the owning account.
+	var owner string
+	switch err := tx.QueryRow(ctx, `SELECT account_id FROM credential_sources WHERE kind=? AND locator_json=? AND enabled=1 LIMIT 1`, request.Kind, locator).Scan(&owner); {
+	case err == nil:
+		return Receipt{}, duplicateSourceFailure(owner)
+	case !errors.Is(err, sql.ErrNoRows):
+		return Receipt{}, storageFailure("source_duplicate_lookup")
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO credential_sources(source_id,account_id,kind,ownership,locator_json,revision,enabled,created_at,updated_at) VALUES(?,?,?,?,?,1,1,?,?)`, request.SourceID, request.AccountID, request.Kind, request.Ownership, locator, now.UTC().Format(time.RFC3339Nano), now.UTC().Format(time.RFC3339Nano)); err != nil {
 		return Receipt{}, storageFailure("source_insert")

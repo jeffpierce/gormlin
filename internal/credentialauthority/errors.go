@@ -124,6 +124,14 @@ func holdErrorWithCause(id, cause, action, message string) error {
 	}
 }
 
+// duplicateSourceFailure refuses a second enrollment of the same sign-in
+// (same source kind and locator); the message names the account that has it.
+func duplicateSourceFailure(ownerAccountID string) error {
+	return newError(seam.CodeCredentialUnavailable, seam.PhaseValidation,
+		fmt.Sprintf("this sign-in is already enrolled as account %s; use that account instead of adding it again", ownerAccountID),
+		"source_duplicate_locator")
+}
+
 func validationFailure(kind string) error {
 	return newError(seam.CodeCredentialUnavailable, seam.PhaseValidation, "credential authority request is invalid", kind)
 }
