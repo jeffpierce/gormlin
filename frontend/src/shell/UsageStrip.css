@@ -87,11 +87,13 @@
   background: var(--color-border-subtle);
 }
 
+/* Spend is plain text, the same in every layout (Jeff 2026-10-22: "unify it
+ * without colors for now"); no threshold colouring. */
 .usage-strip__cost {
-  color: var(--color-success-text);
+  color: inherit;
   font-family: var(--font-mono);
   font-size: var(--font-size-12);
-  font-weight: var(--font-weight-semibold);
+  font-weight: inherit;
 }
 
 .usage-strip__lane {
