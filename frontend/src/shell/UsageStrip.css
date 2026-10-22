@@ -229,10 +229,33 @@
 .usage-strip__notice > span { min-width: 0; overflow-wrap: anywhere; }
 .usage-strip__noticeDismiss { flex: 0 0 auto; border: 0; background: transparent; color: var(--color-text-secondary); cursor: pointer; }
 
-/* Child-agent roster sits on its own row under the strip (not in the design strip). */
-.usage-strip__contextTools {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: var(--space-sm);
-  min-width: 0;
+/* Chips and the roster button share one row; the roster sits at its end. */
+.usage-strip__settingsRow { display: flex; align-items: center; gap: 8px; margin-top: 8px; min-width: 0; }
+.usage-strip__settingsRow > .usage-strip__composerSettings { margin-top: 0; flex: 1 1 auto; min-width: 0; }
+.usage-strip__contextTools { flex: 0 0 auto; margin-inline-start: auto; min-width: 0; }
+
+/* The strip is ONE line at every width (Jeff 2026-10-22: it flipped between one
+ * and two lines as numbers changed). Width, not content, picks the compact
+ * forms: a container query on the strip, so a value change can't re-wrap it. */
+.usage-strip { container-type: inline-size; }
+.usage-strip__summary { flex-wrap: nowrap; }
+.usage-strip__context, .usage-strip__today { flex-wrap: nowrap; white-space: nowrap; }
+.usage-strip__today { overflow: hidden; flex: 0 1 auto; }
+.usage-strip__lane { flex: 0 0 auto; white-space: nowrap; }
+.usage-strip__detail { flex: 0 0 auto; white-space: nowrap; }
+@container (max-width: 640px) {
+  .usage-strip__wideContext { display: none; }
+  .usage-strip__compactContext { display: inline; white-space: nowrap; }
+  .usage-strip__lane > :not(.usage-strip__lane-dot) { display: none; }
 }
+@container (max-width: 480px) {
+  .usage-strip__today, .usage-strip__divider { display: none; }
+  .usage-strip__compactTotals { display: inline; white-space: nowrap; }
+  .usage-strip__detailLabel { display: none; }
+}
+
+/* In the composer chip row the roster button is chip-sized (26px, like the
+ * design chips) and keeps a 44px AAA hit area through the same transparent
+ * layer the target-size primitive uses (its ::before is the chevron here). */
+.usage-strip__contextTools .workerRoster__summary { position: relative; isolation: isolate; min-height: 26px; height: 26px; padding: 0 9px; }
+.usage-strip__contextTools .workerRoster__summary::after { content: ''; position: absolute; inset: 50% auto auto 50%; width: max(100%, var(--target-min)); height: max(100%, var(--target-min)); transform: translate(-50%, -50%); z-index: -1; background: transparent; }

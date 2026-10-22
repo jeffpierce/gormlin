@@ -140,7 +140,12 @@ export function UsageStrip({
 
   return (
     <section className="usage-strip" aria-label="Usage summary">
-      {composerSettings && <div className="usage-strip__composerSettings" role="group" aria-label="Composer settings">{composerSettings}</div>}
+      {/* One row: the design's chips, then the child-agent roster button (not in
+       * the design strip) at the row's end, instead of a row of its own. */}
+      {(composerSettings || contextTools) && <div className="usage-strip__settingsRow">
+        {composerSettings && <div className="usage-strip__composerSettings" role="group" aria-label="Composer settings">{composerSettings}</div>}
+        {contextTools ? <div className="usage-strip__contextTools">{contextTools}</div> : null}
+      </div>}
       {windowNotice && <p className="usage-strip__notice" role="status">
         <span>{windowNotice}</span>
         {onWindowNoticeDismiss && <button type="button" className="usage-strip__noticeDismiss target-size gormlin-focus-ring" aria-label="Dismiss context window notice" onClick={onWindowNoticeDismiss}>×</button>}
@@ -202,8 +207,6 @@ export function UsageStrip({
           <span className="usage-strip__compactTotals" aria-hidden="true">↑{inputLowerBound ? '≥' : ''}{compactCount(todayInput)} ↓{outputLowerBound ? '≥' : ''}{compactCount(todayOutput)} · {compactCostText(todayCost)}</span>
         </button>
       </div>
-      {/* Not part of the design's strip: its own row, so Usage detail stays right-aligned. */}
-      {contextTools ? <div className="usage-strip__contextTools">{contextTools}</div> : null}
     </section>
   );
 }
