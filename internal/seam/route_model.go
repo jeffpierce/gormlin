@@ -9,7 +9,9 @@ import (
 // facts, not authority: admission resolves the selected account, route, payer,
 // and mode against current configuration and leases the current credential
 // generation before effect. A picker generation is only an observation.
-// The model observation is provenance, not a provider eligibility gate.
+// Listing provenance is not a send gate; a credential-scoped provider refusal
+// may disable its exact model in the picker, while host admission remains the
+// send authority.
 // A binding ID has no place in a new route-model choice.
 type RouteModelIntent struct {
 	AccountID             OpaqueID              `json:"account_id"`

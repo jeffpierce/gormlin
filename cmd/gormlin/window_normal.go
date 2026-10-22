@@ -159,7 +159,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		cfg.PalaceTurnContext = composePalaceTurnContext(palace, palaceSide.bootstrap, palaceSide.surfaces.recall, w.log)
 	}
 	if w.providers != nil {
-		cfg.Runtime, cfg.ManagedRecovery, cfg.ReadContextWindow = w.providers.Runtime, w.providers.ManagedRecovery, makeContextWindowReader(usageStore, w.providers.ModelDiscovery)
+		cfg.Runtime, cfg.ManagedRecovery, cfg.ReadContextWindow, cfg.RecordModelUnavailable, cfg.RecordModelAccepted = w.providers.Runtime, w.providers.ManagedRecovery, makeContextWindowReader(usageStore, w.providers.ModelDiscovery), modelUnavailableRecorder(w.providers.ModelDiscovery), modelAcceptedRecorder(w.providers.ModelDiscovery)
 		cfg.ReadModelWindow = makeModelWindowReader(w.providers.ModelDiscovery)
 		cfg.ReadRouteModelChoice, cfg.ExplainMissingBinding = routeModelChoiceReader(d.configAuthority, w.providers.ModelDiscovery), providerhost.MissingBindingExplainer(d.configAuthority, w.providers)
 	} else {

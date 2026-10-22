@@ -173,6 +173,8 @@ func (a *Authority) runDispatch(job *dispatchJob) {
 			"terminal_written", false, "inbox_settled", false)
 		return
 	}
+	outcome = a.recordUnavailableModel(dispatchCtx, op.operationID, job.routeModel, outcome)
+	a.recordAcceptedModel(dispatchCtx, op.operationID, job.routeModel, outcome)
 
 	a.finishProviderDispatch(dispatchCtx, job, wrapped, handle, outcome, responseParts, dispatchErr, timing)
 }

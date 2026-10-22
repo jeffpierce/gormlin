@@ -76,6 +76,7 @@ export function modelInventoryCauseText(cause: SourceModelsCause | undefined, de
 
 /** Per-model provider notes (a model's unavailable_reason). */
 const modelNotes: Readonly<Record<string, string>> = {
+  'gormlin: gemini_model_retired_http_404': 'Gemini rejected this model for this credential (HTTP 404) · refresh cannot confirm acceptance',
   'ollama: remote_model_prohibited_on_local_route': 'Cloud model · choose cloud connection',
   'ollama: local_model_unavailable_on_cloud_relay': 'Local model · choose local connection',
   'ollama: chat_completion_unsupported': 'Chat not advertised',

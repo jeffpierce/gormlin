@@ -1,5 +1,5 @@
 import type { Dispatch, SetStateAction } from 'react';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useConversationControllers } from './useConversationControllers';
 import { useConversationWorkspaceDialog } from './useConversationWorkspaceDialog';
 import { useChildResultNavigation } from './useChildResultNavigation';
@@ -35,6 +35,7 @@ import { useTurnRoutes } from './useTurnRoutes';
 import { selectedAccountNotice } from './selectedAccountNotice';
 import { imageOutputNotice } from './imageOutputNotice';
 import { sameRouteModelSelection } from './routeModelChoice';
+import { retiredModelFailureOperations } from './retiredModelFailure';
 
 type Controller = ReturnType<typeof useConversationControllers>;
 type ModelPicker = ReturnType<typeof useComposerModelOptions>;
@@ -76,6 +77,19 @@ export function ChatSurface({
   imageInput,
 }: ChatSurfaceProps) {
   const conversationId = host.activeId ?? undefined;
+  const retiredFailureScan = useRef<{ conversationId: string | undefined; seeded: boolean; seen: Set<string> }>({
+    conversationId, seeded: false, seen: new Set()
+  });
+  useEffect(() => {
+    const scan = retiredFailureScan.current;
+    if (scan.conversationId !== conversationId) {
+      scan.conversationId = conversationId; scan.seeded = false; scan.seen.clear();
+    }
+    const fresh = retiredModelFailureOperations(host.messages).filter((id) => !scan.seen.has(id));
+    for (const id of fresh) scan.seen.add(id);
+    if (scan.seeded && fresh.length > 0) void modelPicker.load();
+    scan.seeded = true;
+  }, [conversationId, host.messages, modelPicker.load]);
   const chatTabs = host.tabs;
   const focusReporter = useMemo(() => createUIEventReporter((event) => host.client.uiEvent(event)), [host.client]);
   useEffect(() => () => focusReporter.dispose(), [focusReporter]);

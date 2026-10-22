@@ -6,8 +6,9 @@ import { releaseDateOf } from './modelLineGroups';
 import { composerModelNote, composerModelReason } from './composerModelReason';
 import { imageInputLabel, imageInputSupport } from '../bridge/modelCapabilities';
 
-export function ComposerModelChoiceRow({ option, selected, optionRef, onNavigate, onSelect }: {
+export function ComposerModelChoiceRow({ option, selected, duplicateDisplayLabel = false, optionRef, onNavigate, onSelect }: {
   readonly option: ComposerModelOption; readonly selected: boolean;
+  readonly duplicateDisplayLabel?: boolean;
   readonly optionRef?: (node: HTMLButtonElement | null) => void;
   readonly onNavigate: (event: KeyboardEvent<HTMLButtonElement>, option: ComposerModelOption) => void;
   readonly onSelect: (choice: RouteModelChoice, key: string) => void;
@@ -18,7 +19,7 @@ export function ComposerModelChoiceRow({ option, selected, optionRef, onNavigate
   const caption = [chronology, option.routeModel?.explicit_unverified ? 'Unverified model ID' : '',
     option.mode ? option.mode === 'native_agent' ? 'Native agent' : 'Ordinary' : '',
     option.modelId ? imageInputLabel[imageInputSupport(option.capabilities)] : '',
-    option.modelId !== option.label ? option.modelId : '',
+    duplicateDisplayLabel && option.modelId ? `Model ID: ${option.modelId}` : option.modelId !== option.label ? option.modelId : '',
     composerModelReason(option.unavailableReason) ?? composerModelNote(option.modelNote)].filter(Boolean).join(' · ');
   return <button type="button" className="gormlinComposer__modelChoice" tabIndex={0}
     aria-pressed={selected} aria-disabled={!canSelectComposerModel(option)}

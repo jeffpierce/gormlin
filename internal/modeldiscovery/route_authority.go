@@ -75,6 +75,16 @@ func (a *Authority) refreshRoute(ctx context.Context, revision uint64, route Rou
 	if err := json.Unmarshal(models, &o.Models); err != nil {
 		return a.completeRoute(ctx, sequence, o, nil, Failed, "invalid_inventory")
 	}
+	if err := a.preserveUnavailableModelMarks(ctx, revision, route, o.CredentialGeneration, &o.Models); err != nil {
+		return a.completeRoute(ctx, sequence, o, nil, Failed, "model_unavailable_merge_failed")
+	}
+	models, err = validateModels(seam.ProviderModelList{Models: o.Models, ProviderRequestID: list.ProviderRequestID})
+	if err != nil {
+		return a.completeRoute(ctx, sequence, o, nil, Failed, "invalid_inventory")
+	}
+	if err := json.Unmarshal(models, &o.Models); err != nil {
+		return a.completeRoute(ctx, sequence, o, nil, Failed, "invalid_inventory")
+	}
 	o.ModelCount, o.ProviderRequestID = len(o.Models), list.ProviderRequestID
 	if o.Models == nil {
 		o.Models = []seam.ProviderModel{}

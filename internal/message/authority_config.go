@@ -18,6 +18,8 @@ type Config struct {
 	ReadConfigRevision        func(context.Context) (seam.ConfigRevision, error)
 	ReadAdmissionConfig       func(context.Context) (seam.ConfigRevision, seam.GeneralSettings, error)
 	ReadRouteModelChoice      func(context.Context, seam.ConfigRevision, seam.RouteModelIntent) (seam.RouteModelCoordinate, seam.UsageBindingMetadata, *seam.TypedError)
+	RecordModelUnavailable    func(context.Context, seam.OpaqueID, seam.RouteModelCoordinate, int, string) error
+	RecordModelAccepted       func(context.Context, seam.OpaqueID, seam.RouteModelCoordinate) error
 	ExplainMissingBinding     func(context.Context, seam.OpaqueID) *seam.TypedError
 	ReadGeneralSettings       func(context.Context) (seam.GeneralSettings, error)
 	ReadSkillCatalog          func(context.Context, seam.ConfigRevision) (*seam.SkillCatalog, error)

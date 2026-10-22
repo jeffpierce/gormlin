@@ -69,6 +69,7 @@ export function EffortChipSelect({ level, effective, source, options, disabled, 
   const sourceLabel = source === 'chat' ? 'chat override' : source === 'agent' ? 'agent default' : source === 'model' ? 'model default' : source === 'fallback' ? 'model fallback' : 'Admin default';
   const effectiveOption = options.find((option) => option.value === effective);
   const disabledReason = options.length === 1 ? options[0].disabledReason : undefined;
+  const disabledLabel = disabledReason ? effortLabel(options[0]) : undefined;
   const effectiveLabel = effectiveOption ? effortLabel(effectiveOption) : effective === null || effective === '' ? 'unknown' : effortLevelLabel(effective);
   const kindLabel = options[0]?.value === NO_EFFORT_VALUE ? 'Effort' : 'Thinking';
   const note = (effectiveOption ?? options[0])?.note;
@@ -76,13 +77,13 @@ export function EffortChipSelect({ level, effective, source, options, disabled, 
   return (
     <label
       className={`gormlinComposer__chip gormlinComposer__chip--effort gormlinComposer__effortChip${hasLevel ? '' : ' gormlinComposer__chip--empty'}`}
-      title={disabledReason ?? `${effectiveLabel}, from ${sourceLabel}.${noteText}`}
+      title={disabledReason ? `${disabledLabel}: ${disabledReason}` : `${effectiveLabel}, from ${sourceLabel}.${noteText}`}
       aria-disabled={disabledReason ? true : undefined}
-      aria-label={disabledReason ? `${kindLabel}: ${effectiveLabel}. ${disabledReason}` : `Effective effort: ${effectiveLabel}, from ${sourceLabel}. ${hasLevel ? `Selection: ${effortLabel(options.find((option) => option.value === level)!)}` : 'Selection unavailable'}.${noteText}`}
+      aria-label={disabledReason ? `${kindLabel}: ${disabledLabel}. ${disabledReason}` : `Effective effort: ${effectiveLabel}, from ${sourceLabel}. ${hasLevel ? `Selection: ${effortLabel(options.find((option) => option.value === level)!)}` : 'Selection unavailable'}.${noteText}`}
     >
       <select
         className="gormlinComposer__effortChipSelect gormlin-focus-ring"
-        aria-label={disabledReason ? `${kindLabel}: ${effectiveLabel}. ${disabledReason}` : `Chat effort override. Effective effort is ${effectiveLabel}, from ${sourceLabel}.${noteText}`}
+        aria-label={disabledReason ? `${kindLabel}: ${disabledLabel}. ${disabledReason}` : `Chat effort override. Effective effort is ${effectiveLabel}, from ${sourceLabel}.${noteText}`}
         aria-describedby={errorId}
         data-effort-value={hasLevel ? level : ''}
         value={hasLevel ? level : ''}
@@ -90,7 +91,7 @@ export function EffortChipSelect({ level, effective, source, options, disabled, 
         onChange={(event) => onChange?.(event.target.value)}
       >
         {hasLevel ? null : <option value="">Unavailable</option>}
-        {options.map((option) => <option key={option.value} value={option.value}>{effortLabel(option)}</option>)}
+        {options.map((option) => <option key={option.value} value={option.value}>{option.value === NO_EFFORT_VALUE ? 'No effort' : effortLabel(option)}</option>)}
       </select>
     </label>
   );
@@ -194,8 +195,9 @@ export function BindingChipSelect({ bindings, options = [], selectedBindingId, s
       {Array.from(new Set(rows.filter((option) => option.accountId === accountId).map((option) => option.routeId))).map((routeId) => <div key={routeId} role="group"
         aria-label={rows.find((option) => option.accountId === accountId && option.routeId === routeId)?.routeLabel ?? routeId}>
         <div className="gormlinComposer__modelRouteGroup">{rows.find((option) => option.accountId === accountId && option.routeId === routeId)?.routeLabel ?? routeId}</div>
-        {rows.filter((option) => option.accountId === accountId && option.routeId === routeId).map((option) => <ComposerModelChoiceRow key={option.key}
+        {rows.filter((option) => option.accountId === accountId && option.routeId === routeId).map((option, _index, routeOptions) => <ComposerModelChoiceRow key={option.key}
           option={option} selected={option.key === selectedOption?.key}
+          duplicateDisplayLabel={!!option.modelId && new Set(routeOptions.filter((candidate) => candidate.label === option.label).map((candidate) => candidate.modelId).filter(Boolean)).size > 1}
           optionRef={(node) => { if (node) optionRefs.current.set(option.key, node); else optionRefs.current.delete(option.key); }}
           onNavigate={optionKeyDown} onSelect={(_choice, key) => { onChange?.(key); close(true); }} />)}
       </div>)}

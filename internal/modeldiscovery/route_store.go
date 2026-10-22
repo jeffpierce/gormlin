@@ -89,7 +89,9 @@ func decodeRouteObservation(data string) (*RouteObservation, error) {
 		o.CredentialGeneration < 0 || o.ModelCount < 0 || o.ModelCount > seam.ProviderModelLimit ||
 		!boundedText(o.Cause, 256, true) || !boundedText(o.ProviderRequestID, 512, false) || o.Models != nil ||
 		(o.Outcome != Success && o.Outcome != Failed && o.Outcome != Unavailable) ||
-		(o.Outcome == Success && (o.FinishedAt == nil || o.CredentialGeneration == 0)) {
+		(o.Outcome == Success && (o.FinishedAt == nil || o.CredentialGeneration == 0)) ||
+		(o.ModelAvailability != nil && !validModelAvailabilityObservation(&o)) ||
+		(o.ModelAvailability == nil && o.Cause == "model_availability_observed") {
 		return nil, &Error{Cause: "stored_observation_invalid"}
 	}
 	return &o, nil

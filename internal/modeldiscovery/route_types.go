@@ -17,17 +17,29 @@ type RouteCoordinate struct {
 }
 
 type RouteObservation struct {
-	ID                    seam.OpaqueID        `json:"observation_id"`
-	StartedAt             time.Time            `json:"started_at"`
-	FinishedAt            *time.Time           `json:"finished_at,omitempty"`
-	ConfigurationRevision uint64               `json:"configuration_revision"`
-	Route                 RouteCoordinate      `json:"route"`
-	CredentialGeneration  int64                `json:"credential_generation"`
-	Outcome               Outcome              `json:"outcome"`
-	Cause                 string               `json:"cause"`
-	Models                []seam.ProviderModel `json:"models,omitempty"`
-	ModelCount            int                  `json:"model_count"`
-	ProviderRequestID     string               `json:"provider_request_id,omitempty"`
+	ID                    seam.OpaqueID                 `json:"observation_id"`
+	StartedAt             time.Time                     `json:"started_at"`
+	FinishedAt            *time.Time                    `json:"finished_at,omitempty"`
+	ConfigurationRevision uint64                        `json:"configuration_revision"`
+	Route                 RouteCoordinate               `json:"route"`
+	CredentialGeneration  int64                         `json:"credential_generation"`
+	Outcome               Outcome                       `json:"outcome"`
+	Cause                 string                        `json:"cause"`
+	ModelAvailability     *ModelAvailabilityObservation `json:"model_availability,omitempty"`
+	Models                []seam.ProviderModel          `json:"models,omitempty"`
+	ModelCount            int                           `json:"model_count"`
+	ProviderRequestID     string                        `json:"provider_request_id,omitempty"`
+}
+
+// ModelAvailabilityObservation records send-derived evidence inside the
+// existing route inventory store. It carries no provider body or credential.
+type ModelAvailabilityObservation struct {
+	OperationID seam.OpaqueID `json:"operation_id"`
+	ModelID     string        `json:"model_id"`
+	State       string        `json:"state"`
+	HTTPStatus  int           `json:"http_status"`
+	Cause       string        `json:"cause"`
+	Applied     bool          `json:"applied"`
 }
 
 // RouteSnapshot distinguishes a current observed empty list from an

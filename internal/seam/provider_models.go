@@ -39,10 +39,16 @@ type ProviderModel struct {
 	UnavailableReason string             `json:"unavailable_reason,omitempty"`
 }
 
+// ProviderModelUnavailableGeminiRetired is a Gormlin observation written after
+// Gemini returns HTTP 404 saying the model is no longer available. It is
+// credential scoped by the enclosing route inventory and survives listings.
+const ProviderModelUnavailableGeminiRetired = "gormlin: gemini_model_retired_http_404"
+
 // A listing marks a model that cannot serve a chat turn with one of these
 // UnavailableReason codes. The row stays in the inventory (Admin shows it with
-// its reason); chat pickers leave it out. The frontend's isChatCapableModel
-// (frontend/src/shell/composerModelReason.ts) reads the same codes.
+// its reason). This send-derived Gormlin marker also stays in the inventory,
+// but the Chat picker shows it disabled because a later listing cannot prove
+// that the credential can send it. The frontend reads these reason codes.
 const (
 	ChatUnsupportedOllama       = "ollama: chat_completion_unsupported"
 	ChatUnsupportedOpenAIPrefix = "openai: chat_unsupported_"

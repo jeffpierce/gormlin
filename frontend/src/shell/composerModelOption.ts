@@ -8,6 +8,9 @@ import type { ComposerModelOption } from './useComposerModelOptions';
 export const composerModelOptionKey = (choice: Pick<RouteModelChoice, 'account_id' | 'route_instance_id' | 'vendor_model_id' | 'execution_mode'>) =>
   JSON.stringify([choice.account_id, choice.route_instance_id, choice.vendor_model_id, choice.execution_mode]);
 
+const retiredGeminiModel = 'gormlin: gemini_model_retired_http_404';
+const retiredGeminiReason = 'Gemini rejected a send for this model with HTTP 404 and marked it unavailable to this credential. A successful model listing cannot confirm acceptance; a completed send clears the mark. Refresh models after a successful send to update the picker.';
+
 /** Provider inventory notes describe the candidate; they never decide selection. */
 export function composerModelOption(model: DiscoveredModel, route: ProviderTopologyRoute, shortname: string,
   reply: SourceModelsReply, mode: 'ordinary' | 'native_agent'): ComposerModelOption {
@@ -17,7 +20,8 @@ export function composerModelOption(model: DiscoveredModel, route: ProviderTopol
     routeId: route.route_instance_id, routeLabel: route.label, modelId: model.id, label: model.display_name ?? model.id,
     mode, routeModel, capabilities: model.capabilities, line: model.line, releasedAt: model.released_at, createdAt: model.created_at,
     modelNote: model.unavailable_reason,
-    unavailableReason: routeModel ? undefined : 'Route payer or observed model provenance is unavailable.' };
+    unavailableReason: model.unavailable_reason === retiredGeminiModel ? retiredGeminiReason
+      : routeModel ? undefined : 'Route payer or observed model provenance is unavailable.' };
 }
 
 export function canSelectComposerModel(option: ComposerModelOption): boolean {

@@ -118,7 +118,9 @@ func (a *Authority) readRoute(ctx context.Context, revision uint64, route RouteC
 	}
 	latestSuccess := out.LatestAttempt.Outcome == Success && out.LatestAttempt.FinishedAt != nil &&
 		out.LastSuccess != nil && out.LastSuccess.ID == out.LatestAttempt.ID
+	modelAvailabilityObserved := out.LatestAttempt.ModelAvailability != nil && out.LatestAttempt.FinishedAt != nil &&
+		out.LastSuccess != nil && out.LatestAttempt.CredentialGeneration == out.LastSuccess.CredentialGeneration
 	refreshInProgress := out.Refreshing && active.ID == out.LatestAttempt.ID && out.LatestAttempt.FinishedAt == nil
-	out.Stale = !currentSuccess || (!latestSuccess && !refreshInProgress)
+	out.Stale = !currentSuccess || (!latestSuccess && !modelAvailabilityObserved && !refreshInProgress)
 	return out, nil
 }

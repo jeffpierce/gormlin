@@ -132,6 +132,8 @@ type Authority struct {
 	readConfigRevision       func(context.Context) (seam.ConfigRevision, error)
 	readAdmissionConfig      func(context.Context) (seam.ConfigRevision, seam.GeneralSettings, error)
 	readRouteModelChoice     func(context.Context, seam.ConfigRevision, seam.RouteModelIntent) (seam.RouteModelCoordinate, seam.UsageBindingMetadata, *seam.TypedError)
+	recordModelUnavailable   func(context.Context, seam.OpaqueID, seam.RouteModelCoordinate, int, string) error
+	recordModelAccepted      func(context.Context, seam.OpaqueID, seam.RouteModelCoordinate) error
 	explainMissingBinding    func(context.Context, seam.OpaqueID) *seam.TypedError
 	readGeneralSettings      func(context.Context) (seam.GeneralSettings, error)
 	readSkillCatalog         func(context.Context, seam.ConfigRevision) (*seam.SkillCatalog, error)
@@ -213,6 +215,8 @@ func New(cfg Config) *Authority {
 		readConfigRevision:       cfg.ReadConfigRevision,
 		readAdmissionConfig:      cfg.ReadAdmissionConfig,
 		readRouteModelChoice:     cfg.ReadRouteModelChoice,
+		recordModelUnavailable:   cfg.RecordModelUnavailable,
+		recordModelAccepted:      cfg.RecordModelAccepted,
 		explainMissingBinding:    cfg.ExplainMissingBinding,
 		readGeneralSettings:      cfg.ReadGeneralSettings,
 		readSkillCatalog:         cfg.ReadSkillCatalog,
