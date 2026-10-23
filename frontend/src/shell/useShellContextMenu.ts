@@ -71,9 +71,7 @@ function replyText(target: ContextMenuTarget): string {
   if (message === null) return '';
   const blocks = Array.from(message.querySelectorAll<HTMLElement>('.gormlinTranscriptMarkdown'))
     .filter((block) => block.closest('[data-context-menu-tool-call-id]') === null);
-  return blocks.map((block) => block.innerText.trim()).filter((text) => text !== '').join('
-
-');
+  return blocks.map((block) => block.innerText.trim()).filter((text) => text !== '').join('\n\n');
 }
 
 function messageText(target: ContextMenuTarget): string {
