@@ -18,5 +18,8 @@ export function DAGJobsResultCell({ client, target, active }: { readonly client:
   const line = read.phase === 'ready' ? firstReadableResultLine(read.previewTexts ?? []) : undefined;
   const absent = read.phase === 'error' ? 'Saved result could not be read; inspect the saved response for its cause.'
     : read.phase === 'ready' ? 'No plain-text result preview' : 'Saved result has not been read yet.';
-  return <td ref={cell}>{line ?? <span aria-label={absent}>—</span>}</td>;
+  return <td ref={cell} data-context-menu-message-id={target.result.result_id}
+    data-context-menu-markdown={line ?? ''} data-context-menu-failed="false">
+    <div data-context-menu-message-content="">{line ?? <span aria-label={absent}>—</span>}</div>
+  </td>;
 }

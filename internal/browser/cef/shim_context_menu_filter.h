@@ -12,6 +12,10 @@ typedef struct {
   int has_selection;
   int editable;
   int item_count;
+  int surface_token;
+  int surface_items;
+  int surface_age_ms;
+  char surface_cause[32];
   char offered_ids[SHIM_CONTEXT_MENU_ID_TEXT_CAPACITY];
   char kept_ids[SHIM_CONTEXT_MENU_ID_TEXT_CAPACITY];
   char added_ids[SHIM_CONTEXT_MENU_ID_TEXT_CAPACITY];

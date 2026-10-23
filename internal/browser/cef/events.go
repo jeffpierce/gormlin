@@ -98,6 +98,10 @@ func (k EventKind) String() string {
 		return "context_copy_link_address"
 	case EventContextClipboardResult:
 		return "context_clipboard_result"
+	case EventShellContextMenuCommand:
+		return "shell_context_menu_command"
+	case EventShellContextMenuNotice:
+		return "shell_context_menu_notice"
 	default:
 		return "unknown"
 	}
@@ -107,24 +111,26 @@ func (k EventKind) String() string {
 // Exactly one of the payload fields is populated, per Kind; the others are
 // the zero value.
 type Event struct {
-	Handle          Handle
-	Kind            EventKind
-	Title           string
-	Address         string
-	Console         ConsoleMessage
-	LoadEnd         LoadEndInfo
-	LoadError       LoadErrorInfo
-	LoadingState    LoadingStateInfo
-	NativeBrowserID int64
-	Native          *NativeNavigationObservation
-	Keyboard        KeyboardShortcutInfo
-	RenderGone      RenderGoneInfo
-	LinkURL         string
-	ContextKind     int
-	ContextTarget   string
-	ContextFrameID  int64
-	ClipboardResult ContextMenuClipboardResult
-	Download        DownloadInfo
+	Handle           Handle
+	Kind             EventKind
+	Title            string
+	Address          string
+	Console          ConsoleMessage
+	LoadEnd          LoadEndInfo
+	LoadError        LoadErrorInfo
+	LoadingState     LoadingStateInfo
+	NativeBrowserID  int64
+	Native           *NativeNavigationObservation
+	Keyboard         KeyboardShortcutInfo
+	RenderGone       RenderGoneInfo
+	LinkURL          string
+	ContextKind      int
+	ContextTarget    string
+	ContextFrameID   int64
+	ClipboardResult  ContextMenuClipboardResult
+	ContextMenuIndex int
+	ContextMenuCause string
+	Download         DownloadInfo
 }
 
 // consoleSep matches shim_handlers.c's packing of source+message into

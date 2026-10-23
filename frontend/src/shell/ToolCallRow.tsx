@@ -21,6 +21,8 @@ export interface ToolCallRowProps {
   readonly onToggle: () => void;
   readonly toolCallId?: string;
   readonly arguments?: unknown;
+  readonly contextMenuInput?: string;
+  readonly contextMenuOutput?: string;
   readonly blocks?: readonly ToolResultBlock[];
   readonly resultMetadata?: unknown;
   readonly originalResult?: ToolResultArtifactRef;
@@ -51,6 +53,7 @@ function inputText(value: unknown): string {
 
 export function ToolCallRow({
   status, name, summary, detail, stateWord, durationMs, expanded, onToggle, toolCallId, arguments: input,
+  contextMenuInput, contextMenuOutput,
   blocks, resultMetadata, originalResult, structuredContent,
 }: ToolCallRowProps) {
   const [auditOpen, setAuditOpen] = useState(false);
@@ -66,7 +69,8 @@ export function ToolCallRow({
   const spokenStatus = summary.toLowerCase().includes(status.word.toLowerCase()) ? '' : ` · ${status.word}`;
   const labelledStateWord = visibleStateWord !== undefined && visibleStateWord.toLowerCase() !== status.word.toLowerCase() ? visibleStateWord : undefined;
   const ariaLabel = `${name}: ${summary}${spokenStatus}${labelledStateWord === undefined ? '' : `, ${labelledStateWord}`}`;
-  return <TranscriptRow kind="tool" stateKind={status.kind} glyph={<StatusIndicator state={status} showWord={false} />}
+  return <TranscriptRow kind="tool" stateKind={status.kind} toolCallId={toolCallId} contextMenuInput={contextMenuInput} contextMenuOutput={contextMenuOutput}
+    glyph={<StatusIndicator state={status} showWord={false} />}
     name={name} summary={summary} ariaLabel={ariaLabel} stateWord={visibleStateWord} stateColor={status.textColorToken}
     duration={duration} expanded={expanded} onToggle={onToggle}>
     <div className="toolCallRow__auditLabel">Input</div><pre className="toolCallRow__sourceText">{inputText(input)}</pre>

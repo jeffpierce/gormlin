@@ -104,6 +104,7 @@ export interface TranscriptMessage<TToolCall = unknown> {
   readonly accumulatedInput?: boolean;
   readonly id: string;
   readonly role: TranscriptRole;
+  readonly failed?: boolean;
   readonly segments: ReadonlyArray<TranscriptSegment<TToolCall>>;
   readonly chronology?: TranscriptChronology;
 }
@@ -151,6 +152,15 @@ function MessageTime({ createdAt }: { createdAt?: string }) {
   </time>;
 }
 
+function markdownText<TToolCall>(segments: readonly TranscriptSegment<TToolCall>[]): string {
+  const parts: string[] = [];
+  for (const segment of segments) {
+    if (segment.kind === 'text' || segment.kind === 'inbox') parts.push(segment.text);
+    if (segment.kind === 'input-item') parts.push(markdownText(segment.segments));
+  }
+  return parts.filter((part) => part !== '').join('\n\n');
+}
+
 function TranscriptSegmentView<TToolCall>({
   segment,
   renderToolCall,
@@ -160,10 +170,12 @@ function TranscriptSegmentView<TToolCall>({
   onOpenLink,
   thinkingDefaultOpen,
   viewerPrincipalId,
+  failed,
 }: {
   segment: TranscriptSegment<TToolCall>;
   renderToolCall: TranscriptProps<TToolCall>['renderToolCall'];
   thinkingDefaultOpen: boolean;
+  failed?: boolean;
   viewerPrincipalId?: string;
   parentConversationId?: string;
   parentMessageId?: string;
@@ -174,11 +186,13 @@ function TranscriptSegmentView<TToolCall>({
     const source = segment.origin === 'operator' ? inputLabel({ kind: 'human', principal_id: segment.principalID }, viewerPrincipalId)
       : segment.origin === 'agent' ? 'Worker result' : segment.origin === 'job' ? 'Job result' : 'Automated input';
     const label = `${source}${segment.editedBy ? segment.editedBy === viewerPrincipalId ? ' · edited by you' : ' · edited by operator' : ''}`;
-    return <section className="gormlinTranscript__inputItem" aria-label={label} data-inbox-item={segment.itemID}>
+    return <section className="gormlinTranscript__inputItem" aria-label={label} data-inbox-item={segment.itemID}
+      data-context-menu-message-content=""
+      data-context-menu-message-id={segment.itemID} data-context-menu-markdown={markdownText(segment.segments)} data-context-menu-failed={failed ? 'true' : 'false'}>
       <strong>{label}</strong>
       {segment.segments.map((part) => <TranscriptSegmentView key={part.id} segment={part} renderToolCall={renderToolCall}
         parentConversationId={parentConversationId} parentMessageId={parentMessageId} onOpenChildResult={onOpenChildResult}
-        onOpenLink={onOpenLink} thinkingDefaultOpen={thinkingDefaultOpen} viewerPrincipalId={viewerPrincipalId} />)}
+        onOpenLink={onOpenLink} thinkingDefaultOpen={thinkingDefaultOpen} viewerPrincipalId={viewerPrincipalId} failed={failed} />)}
     </section>;
   }
 
@@ -196,7 +210,9 @@ function TranscriptSegmentView<TToolCall>({
   }
 
   if (segment.kind === 'inbox') {
-    return <aside className="gormlinTranscript__inbox" aria-label={segment.origin === 'operator'
+    return <aside className="gormlinTranscript__inbox" data-context-menu-message-id={segment.itemIDs[0] ?? segment.id}
+      data-context-menu-message-content=""
+      data-context-menu-markdown={segment.text} data-context-menu-failed={failed || segment.deliveryState === 'failed' ? 'true' : 'false'} aria-label={segment.origin === 'operator'
       ? `Your message, ${segment.deliveryState === 'delivered' ? 'delivered while the reply was in progress' : 'delivery unconfirmed'}: ${segment.text}` : `${segment.origin === 'agent' ? 'Worker result' : segment.origin === 'job' ? 'Job result' : 'Automated input'}${segment.editedBy ? ' · edited by operator' : ''}`}>
       {segment.deliveryState !== 'delivered' && <strong>Delivery unconfirmed</strong>}
       {segment.origin !== 'operator' && <strong>{segment.origin === 'agent' ? 'Worker result' : segment.origin === 'job' ? 'Job result' : 'Automated input'}{segment.editedBy ? segment.editedBy === viewerPrincipalId ? ' · edited by you' : ' · edited by operator' : ''}</strong>}
@@ -225,6 +241,9 @@ export function Transcript<TToolCall = unknown>({ messages, renderToolCall, pare
             key={message.id}
             className="gormlinTranscript__message"
             data-role={message.role}
+            data-context-menu-message-id={message.chronology?.hostMessageId ?? message.id}
+            data-context-menu-markdown={markdownText(message.segments)}
+            data-context-menu-failed={message.failed ? 'true' : 'false'}
             aria-label={`${message.role === 'assistant' ? agentLabel : inputLabel(message.chronology?.provenance, viewerPrincipalId, message.accumulatedInput)} message`}
           >
             <div className="gormlinTranscript__heading">
@@ -239,9 +258,9 @@ export function Transcript<TToolCall = unknown>({ messages, renderToolCall, pare
               {pendingInbox && <PendingInboxStatuses chips={pendingInbox.chips.filter((chip) => message.inboxItemIDs?.includes(chip.item.item_id))} control={pendingInbox} />}
               <TranscriptMessageActions message={message} onBranch={onBranch} />
             </div>
-            <div className="gormlinTranscript__segments">
+            <div className="gormlinTranscript__segments" data-context-menu-message-content="">
               {message.segments.map((segment) => (
-                <TranscriptSegmentView key={segment.id} segment={segment} renderToolCall={renderToolCall} thinkingDefaultOpen={thinkingDefaultOpen} parentConversationId={parentConversationId} parentMessageId={message.chronology?.hostMessageId} viewerPrincipalId={viewerPrincipalId} onOpenChildResult={onOpenChildResult} onOpenLink={onOpenLink} />
+                <TranscriptSegmentView key={segment.id} segment={segment} renderToolCall={renderToolCall} thinkingDefaultOpen={thinkingDefaultOpen} failed={message.failed} parentConversationId={parentConversationId} parentMessageId={message.chronology?.hostMessageId} viewerPrincipalId={viewerPrincipalId} onOpenChildResult={onOpenChildResult} onOpenLink={onOpenLink} />
               ))}
             </div>
           </article>

@@ -18,7 +18,8 @@ func observeCEFShell(host *cef.Host, handle cef.Handle, sh *shell.Shell, log *sl
 	var mu sync.Mutex
 	lastAddress := ""
 	return host.ObserveShellEvents(handle, func(ev cef.Event) {
-		if ev.Kind >= cef.EventContextCopyImage && ev.Kind <= cef.EventContextCopyLinkAddress {
+		if (ev.Kind >= cef.EventContextCopyImage && ev.Kind <= cef.EventContextCopyLinkAddress) ||
+			ev.Kind == cef.EventShellContextMenuCommand || ev.Kind == cef.EventShellContextMenuNotice {
 			if onContextMenu != nil {
 				onContextMenu(ev)
 			}

@@ -169,6 +169,8 @@ export function Composer({
             ref={textareaRef}
             className="gormlinComposer__textarea gormlin-focus-ring"
             data-conversation-input=""
+            data-context-menu-editable=""
+            data-context-menu-composer=""
             aria-label="Message"
             aria-describedby={sendReason === undefined ? undefined : sendReasonId}
             placeholder={noHost ? 'No agent host connected.' : placeholder}

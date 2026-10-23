@@ -155,12 +155,20 @@ func uiEventAttrs(event seam.UIEvent) []any {
 		attrs = append(attrs, "conversation_id", event.ConversationID)
 	}
 	for key, value := range event.Fields {
-		if uiSensitiveField.MatchString(key) {
+		menuToken := (event.Event == "shell.context_menu.command" ||
+			event.Event == "shell.context_menu.surface.post") &&
+			key == "token" && isContextMenuToken(value)
+		if uiSensitiveField.MatchString(key) && !menuToken {
 			continue
 		}
 		attrs = append(attrs, "ui."+key, scrubUIValue(fmt.Sprint(value)))
 	}
 	return attrs
+}
+
+func isContextMenuToken(value any) bool {
+	number, ok := value.(float64)
+	return ok && number >= 1 && number <= 2147483647 && number == float64(int64(number))
 }
 
 func scrubUIValue(value string) string {

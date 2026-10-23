@@ -114,7 +114,7 @@ export function ChatSurface({
   });
   return (
     <SurfaceErrorBoundary surface="chat">
-    <div className="layout__chat-surface" data-focus-zone="chat">
+    <div className="layout__chat-surface" data-focus-zone="chat" data-context-menu-pane={conversationId}>
       {!compact ? <ChatTabStrip
           tabs={chatTabs}
           activeTabId={conversationId}

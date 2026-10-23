@@ -2,6 +2,7 @@
 
 #include "shim_internal.h"
 #include "shim_read_render_private.h"
+#include "shim_shell_menu.h"
 
 #include <wchar.h>
 
@@ -100,6 +101,11 @@ void shim_shell_render_created(cef_browser_t* browser, cef_frame_t* frame,
     injected = global->set_value_bykey(global, &key, native_post,
                                         V8_PROPERTY_ATTRIBUTE_NONE);
   }
+  /* The menu-surface function is an extra: if it fails to install, the
+   * shell channel must still come up. The frontend reports a missing
+   * __gormlinNativeMenuSurface as shell.context_menu.surface.post. */
+  if (injected)
+    (void)shim_shell_menu_render_install(browser, frame, context, global);
   wide(&code, bootstrap);
   wide(&script, SHIM_UTF16_LITERAL("gormlin://shell/channel-bootstrap.js"));
   if (injected) injected = context->eval(context, &code, &script, 1,

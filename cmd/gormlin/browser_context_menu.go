@@ -115,6 +115,14 @@ func (b *browserWiring) postClipboardOutcome(requestID string, handle cef.Handle
 // routeShellContextMenu observes the shell-owned CEF view, whose events are
 // intentionally excluded from browserWiring's shared browser event stream.
 func (w *windowStartup) routeShellContextMenu(host *cef.Host, handle cef.Handle, ev cef.Event) {
+	if ev.Kind == cef.EventShellContextMenuNotice {
+		w.postShellContextMenuNotice(handle, string(seam.NewOpaqueID()), ev.ContextMenuCause)
+		return
+	}
+	if ev.Kind == cef.EventShellContextMenuCommand {
+		w.routeShellContextMenuCommand(handle, ev)
+		return
+	}
 	requestID := string(seam.NewOpaqueID())
 	if ev.ContextKind != 2 {
 		w.log.Warn("shell.context_menu.route", "module", string(seam.ModuleShell),
@@ -127,6 +135,7 @@ func (w *windowStartup) routeShellContextMenu(host *cef.Host, handle cef.Handle,
 			w.log.Warn("shell.context_menu.download_dispatch", "module", string(seam.ModuleShell),
 				"receipt", true, "operation_id", requestID, "handle", handle,
 				"context_kind", ev.ContextKind, "decision", "rejected", "cause", "cef_start_download_refused")
+			w.postShellContextMenuNotice(handle, requestID, "image_save_unavailable")
 		}
 		return
 	}
@@ -162,6 +171,84 @@ func (w *windowStartup) routeShellContextMenu(host *cef.Host, handle cef.Handle,
 	w.log.Info("shell.clipboard.request", "module", string(seam.ModuleShell),
 		"receipt", true, "operation_id", requestID, "request_id", requestID,
 		"action", action, "decision", "published", "cause", "operator_context_menu")
+}
+
+func (w *windowStartup) postShellContextMenuNotice(handle cef.Handle, operationID, cause string) {
+	if cause != "surface_missing" && cause != "surface_stale" && cause != "menu_item_add_failed" &&
+		cause != "menu_model_unavailable" && cause != "image_save_unavailable" {
+		cause = "menu_model_unavailable"
+	}
+	kind, body := bridge.Outbound(bridge.KindEvent, "shell.context_menu.notice", operationID,
+		struct {
+			Cause string `json:"cause"`
+		}{Cause: cause})
+	if w.sh == nil {
+		w.log.Warn("shell.context_menu.surface_notice", "module", string(seam.ModuleShell),
+			"receipt", true, "operation_id", operationID, "handle", handle,
+			"decision", "rejected", "cause", "page_channel_unavailable")
+		return
+	}
+	if err := w.sh.PostToPage(kind, body); err != nil {
+		w.log.Warn("shell.context_menu.surface_notice", "module", string(seam.ModuleShell),
+			"receipt", true, "operation_id", operationID, "handle", handle,
+			"decision", "rejected", "cause", "page_channel_unavailable")
+		return
+	}
+	w.log.Info("shell.context_menu.surface_notice", "module", string(seam.ModuleShell),
+		"receipt", true, "operation_id", operationID, "handle", handle,
+		"decision", "published", "cause", cause)
+}
+
+func shellMenuClipboardLabel(label string) bool {
+	switch label {
+	case "Copy message", "Copy as Markdown", "Copy code block", "Copy input", "Copy output":
+		return true
+	default:
+		return false
+	}
+}
+
+func (w *windowStartup) routeShellContextMenuCommand(handle cef.Handle, ev cef.Event) {
+	token, index, label := ev.ContextFrameID, ev.ContextMenuIndex, ev.ContextTarget
+	requestID := fmt.Sprintf("shell-context-menu-%d-%d", token, index)
+	cause := "command_event_published"
+	performed := token > 0 && index >= 0 && label != ""
+	if !performed {
+		cause = "menu_token_unavailable"
+	}
+	if performed {
+		if shellMenuClipboardLabel(label) {
+			w.mu.Lock()
+			if w.pendingClipboard == nil {
+				w.pendingClipboard = make(map[string]string)
+			}
+			w.pendingClipboard[requestID] = "copy_text"
+			w.mu.Unlock()
+		}
+		payload := struct {
+			Token int64 `json:"token"`
+			Index int   `json:"index"`
+		}{Token: token, Index: index}
+		kind, body := bridge.Outbound(bridge.KindEvent, "shell.context_menu.command", requestID, payload)
+		if w.sh == nil {
+			w.mu.Lock()
+			delete(w.pendingClipboard, requestID)
+			w.mu.Unlock()
+			performed = false
+			cause = "page_channel_unavailable"
+		} else if err := w.sh.PostToPage(kind, body); err != nil {
+			w.mu.Lock()
+			delete(w.pendingClipboard, requestID)
+			w.mu.Unlock()
+			performed = false
+			cause = "page_channel_unavailable"
+		}
+	}
+	args := []any{"module", string(seam.ModuleShell), "receipt", true,
+		"operation_id", requestID, "handle", handle, "token", token,
+		"index", index, "item_label", label, "performed", performed,
+		"decision", map[bool]string{true: "published", false: "rejected"}[performed], "cause", cause}
+	w.log.Info("shell.context_menu.command", args...)
 }
 
 func (w *windowStartup) acceptShellClipboardResult(result bridge.ClipboardResult) error {

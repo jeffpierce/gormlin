@@ -47,6 +47,7 @@ import './textSizing.css';
 import { useContextStatusPanel } from './ContextStatusPanel';
 import { NativeCatalogRefresh } from './NativeCatalogRefresh';
 import { GoalsPanel } from '../goals/GoalsPanel';
+import { useShellContextMenu } from './useShellContextMenu';
 export function Layout() {
   const shell = useShellState();
   useTextSizing();
@@ -103,6 +104,7 @@ export function Layout() {
     sendPreparedAnswer: host.sendPreparedBrowserAnswer, openConversation, onPrimeObserved: host.reconcileBrowserAnswerPrime });
   const openTranscriptLink = useTranscriptLinks({ browser, openBrowser: () => openStage('browser'),
     selectPage: () => browserAnswer.answer?.onSelectAnswer(''), reportError: setWorkflowError, announce });
+  useShellContextMenu(host.client, { openLink: openTranscriptLink, send: host.send });
   const controlPanels = useWorkspacePanels({ host, usage, announce, displayControls: <ShellLayoutControls density={density} panePosition={shell.panePosition} onDensity={shell.setDensityOverride} onPanePosition={shell.setPanePosition} />, enabled: Boolean(host.ready) && !(compact && compactChat)
     && ['board', 'jobs', 'teams'].includes(shell.stageTab), activeSurface: compact && compactChat ? 'chat' : shell.stageTab,
     onOpenConversation: openConversation, onSelectSurface: openStage, onOpenChat: openChat,
@@ -147,7 +149,7 @@ export function Layout() {
     modelChip, effortLevel, effortOverride, effortSource, effortOptions, accessTier, defaultPermissionTier: host.defaultPermissionTier, openStage, openConversation,
     imageInput,
   }} />;
-  if (controlPanels.onboardingActive) return <div className="layout layout--onboarding" data-shell-mode="onboarding" data-density="aaa"><Announcer key="announcer" /><Titlebar key="titlebar" firstRun />{controlPanels.onboarding}</div>;
+  if (controlPanels.onboardingActive) return <div className="layout layout--onboarding" data-shell-mode="onboarding" data-density="aaa"><Announcer key="announcer" /><Titlebar key="titlebar" firstRun /><ShellClipboardEffect client={host.client} />{controlPanels.onboarding}</div>;
   const holdsBanner = compact ? controlPanels.rulingBanner : null;
   const stage = (
     <Stage

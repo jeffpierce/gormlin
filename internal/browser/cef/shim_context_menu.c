@@ -2,15 +2,19 @@
 
 #include "shim_internal.h"
 #include "shim_context_menu_filter.h"
+#include "shim_shell_menu.h"
 #include "include/capi/cef_context_menu_handler_capi.h"
 #include "include/capi/cef_menu_model_capi.h"
 
 extern void goCefContextMenu(int handle, int context_kind, int decision,
     int has_image, int has_link, int has_selection, int editable,
     const char* offered_ids, const char* kept_ids, const char* added_ids,
-    const char* removed_ids);
+    const char* removed_ids, int surface_token, int surface_items,
+    int surface_age_ms, const char* surface_cause);
 extern void goCefContextMenuCommand(int handle, int command, int context_kind,
                                     int performed, int cause);
+extern void goCefShellContextMenuCommand(int handle, int token, int index,
+    const unsigned short* label, int label_len);
 
 #define GORM_MENU_HOME (MENU_ID_USER_FIRST + 4)
 #define GORM_MENU_OPEN_LINK_TAB (MENU_ID_USER_FIRST + 5)
@@ -60,13 +64,15 @@ static void CEF_CALLBACK before_context_menu(
   (void)self;
   shim_context_menu_filter(params, model, context_kind, &policy);
   shim_context_menu_add_gormlin_items(params, model, context_kind, &policy);
+  shim_shell_menu_add(handle, model, context_kind, &policy);
   theme_menu(model);
   shim_context_menu_record_kept_ids(model, &policy);
   decision = policy.item_count > 0 ? 1 : 2;
   goCefContextMenu(handle, context_kind, decision,
       policy.has_image, policy.has_link, policy.has_selection, policy.editable,
       policy.offered_ids, policy.kept_ids, policy.added_ids,
-      policy.removed_ids);
+      policy.removed_ids, policy.surface_token, policy.surface_items,
+      policy.surface_age_ms, policy.surface_cause);
   release_menu_args(browser, frame, params, model);
 }
 
@@ -93,9 +99,22 @@ static int CEF_CALLBACK context_menu_command(
   int context_kind = slot != NULL ? slot->context_kind : 0;
   int performed = 0;
   int handled = 0;
+  int shell_menu_handled = 0;
   int cause = 0;
   (void)self;
   (void)event_flags;
+  if (context_kind == 2 && command_id >= GORM_MENU_SHELL_BASE &&
+      command_id < GORM_MENU_SHELL_BASE + SHIM_SHELL_MENU_MAX_ITEMS) {
+    int token = 0, index = command_id - GORM_MENU_SHELL_BASE, label_len = 0;
+    const unsigned short* label = NULL;
+    handled = 1;
+    shell_menu_handled = 1;
+    performed = shim_shell_menu_command(handle, command_id, &token, &index,
+        &label, &label_len);
+    goCefShellContextMenuCommand(handle, token, index, label, label_len);
+    shim_shell_menu_close(handle);
+    cause = performed ? 4 : 1;
+  }
   if (context_kind == 1) {
     switch (command_id) {
       case GORM_MENU_HOME:
@@ -169,7 +188,7 @@ static int CEF_CALLBACK context_menu_command(
         p_cef_string_userfree_utf16_free((void*)target);
     }
   }
-  if (handled)
+  if (handled && !shell_menu_handled)
     goCefContextMenuCommand(handle, command_id, context_kind, performed, cause);
   release_menu_args(browser, frame, params, NULL);
   return handled;

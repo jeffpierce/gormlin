@@ -182,8 +182,9 @@ export function entryRows(entries: readonly unknown[], computerUseOperations: Re
   entries.forEach((raw, index) => {
     const entry = objectValue(raw); if (entry === null) return;
     const chronology = entryChronology(entry, index);
-    rows.push(...inboxInputRows(entryField(entry, 'InboxItems', 'inbox_items'), entryField(entry, 'Input', 'input'), contentRows, chronology.provenance).map((row) => withChronology(row, chronology)));
     const outcome = entryField(entry, 'Outcome', 'outcome');
+    rows.push(...inboxInputRows(entryField(entry, 'InboxItems', 'inbox_items'), entryField(entry, 'Input', 'input'), contentRows, chronology.provenance)
+      .map((row) => withChronology(outcome === 'failed' ? { ...row, failed: true } : row, chronology)));
     const working = entryField(entry, 'WorkingTurns', 'working_turns');
     const presentation = computerUsePresentation(workingResponseContent(working) ?? entryField(entry, 'Response', 'response'), working,
       entryField(entry, 'FinalAssistantReport', 'final_assistant_report'), outcome, computerUseOperations.has(chronology.operationId ?? ''), computerUseOperations.get(chronology.operationId ?? ''));

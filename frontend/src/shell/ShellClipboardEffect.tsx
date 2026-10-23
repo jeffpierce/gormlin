@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import { Schema } from '../bridge/schemaNames';
 import type { ClipboardAction } from '../bridge/clipboardRequests';
+import { subscribeShellContextMenuNotice } from './shellContextMenuNotice';
 import './ShellClipboardEffect.css';
 
-interface ClipboardRequest {
+export interface ClipboardRequest {
   readonly request_id: string;
   readonly action: ClipboardAction;
   readonly src?: string;
@@ -20,7 +21,7 @@ function parseRequest(value: unknown): ClipboardRequest | null {
   return row as unknown as ClipboardRequest;
 }
 
-function clipboardCause(error: unknown): string {
+export function clipboardCause(error: unknown): string {
   if (error && typeof error === 'object') {
     const value = error as { name?: unknown };
     const allowed = ['NotAllowedError', 'SecurityError', 'DataError', 'TypeError', 'InvalidStateError', 'AbortError', 'TimeoutError', 'UnknownError', 'ClipboardError', 'clipboard_api_unavailable'];
@@ -29,7 +30,7 @@ function clipboardCause(error: unknown): string {
   return 'ClipboardError';
 }
 
-async function writeClipboard(request: ClipboardRequest): Promise<void> {
+export async function writeShellClipboard(request: ClipboardRequest): Promise<void> {
   if (request.action === 'copy_text') {
     if (!navigator.clipboard?.writeText) throw new DOMException('Text clipboard writing is unavailable.', 'NotAllowedError');
     await navigator.clipboard.writeText(request.text ?? '');
@@ -69,7 +70,7 @@ function parseOutcome(value: unknown): { action: ClipboardAction; outcome: strin
     cause: typeof row.cause === 'string' ? row.cause.slice(0, 128) : 'clipboard_write_failed' };
 }
 
-function clipboardFailureNotice(action: ClipboardAction, cause: string): string {
+export function clipboardFailureNotice(action: ClipboardAction, cause: string): string {
   const subject = action === 'copy_image' ? 'the image' : 'the text';
   const reason: Record<string, string> = {
     NotAllowedError: 'The browser did not allow the clipboard write.',
@@ -86,6 +87,7 @@ function clipboardFailureNotice(action: ClipboardAction, cause: string): string 
     image_unavailable: 'The image could not be downloaded.',
     image_too_large: 'The image is larger than 16 MiB.',
     renderer_effect_unavailable: 'The browser could not start this clipboard action.',
+    stale_command_target: 'The context-menu target changed before this action could run.',
   };
   return `Could not copy ${subject} to the clipboard. ${reason[cause] ?? 'The clipboard operation failed.'}`;
 }
@@ -93,11 +95,16 @@ function clipboardFailureNotice(action: ClipboardAction, cause: string): string 
 /** Runs host-published menu actions inside the shell document and reports each outcome. */
 export function ShellClipboardEffect({ client }: { readonly client: HostClient }) {
   const [notice, setNotice] = useState<string | null>(null);
-  useEffect(() => client.subscribeEvents((event) => {
+  useEffect(() => {
+    const unsubscribeNotice = subscribeShellContextMenuNotice(setNotice);
+    const unsubscribe = client.subscribeEvents((event) => {
     if (event.schema_version === Schema.ClipboardOutcome) {
       const outcome = parseOutcome(event.payload);
-      if (outcome) setNotice(outcome.outcome === 'ok' ? null
-        : clipboardFailureNotice(outcome.action, outcome.cause));
+      if (outcome) {
+        if (outcome.cause === 'stale_command_target' || outcome.cause === 'menu_item_index_unavailable') return;
+        setNotice(outcome.outcome === 'ok' ? null
+          : clipboardFailureNotice(outcome.action, outcome.cause));
+      }
       return;
     }
     if (event.schema_version !== Schema.ClipboardRequest) return;
@@ -106,7 +113,7 @@ export function ShellClipboardEffect({ client }: { readonly client: HostClient }
     void (async () => {
       let result: { outcome: 'ok' | 'failed'; cause?: string };
       try {
-        await writeClipboard(request);
+        await writeShellClipboard(request);
         result = { outcome: 'ok' };
       } catch (error: unknown) {
         result = { outcome: 'failed', cause: clipboardCause(error) };
@@ -120,7 +127,9 @@ export function ShellClipboardEffect({ client }: { readonly client: HostClient }
           : `${clipboardFailureNotice(request.action, result.cause ?? 'clipboard_write_failed')} Gormlin could not record its result.`);
       }
     })();
-  }), [client]);
+    });
+    return () => { unsubscribe(); unsubscribeNotice(); };
+  }, [client]);
   if (!notice) return null;
   return <div className="shellClipboardNotice" role="alert">{notice}<button type="button" onClick={() => setNotice(null)}>Dismiss</button></div>;
 }

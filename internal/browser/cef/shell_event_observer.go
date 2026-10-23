@@ -82,7 +82,8 @@ func (h *Host) ObserveShellEvents(handle Handle, fn func(Event)) (func(), error)
 func (h *Host) offerShellEvent(ev Event) {
 	// The Browser fan-out skips every shell-handle event (browserwiring.go),
 	// so a shell event kind missing here is dropped with no consumer at all.
-	contextMenu := ev.Kind >= EventContextCopyImage && ev.Kind <= EventContextCopyLinkAddress
+	contextMenu := (ev.Kind >= EventContextCopyImage && ev.Kind <= EventContextCopyLinkAddress) ||
+		ev.Kind == EventShellContextMenuCommand || ev.Kind == EventShellContextMenuNotice
 	switch {
 	case contextMenu:
 	case ev.Kind == EventAddress, ev.Kind == EventLoadStart, ev.Kind == EventLoadEnd,

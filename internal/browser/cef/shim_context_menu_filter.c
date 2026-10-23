@@ -19,11 +19,24 @@ static int edit_command(int id) {
           id <= MENU_ID_ADD_TO_DICTIONARY);
 }
 
-static int cef_content_command(int id, int context_kind) {
-  if (edit_command(id)) return 1;
-  if (context_kind != 1) return 0;
-  return id == MENU_ID_BACK || id == MENU_ID_FORWARD ||
-         id == MENU_ID_RELOAD || id == MENU_ID_STOPLOAD;
+static int shell_edit_command(int id, const shim_context_menu_policy_t* policy) {
+  int editable = policy != NULL && policy->editable;
+  if (id == MENU_ID_COPY)
+    return editable || (policy != NULL && policy->has_selection);
+  if (id == MENU_ID_UNDO || id == MENU_ID_REDO || id == MENU_ID_CUT ||
+      id == MENU_ID_PASTE || id == MENU_ID_SELECT_ALL)
+    return editable;
+  return 0;
+}
+
+static int cef_content_command(int id, int context_kind,
+                               const shim_context_menu_policy_t* policy) {
+  if (context_kind == 1) {
+    if (edit_command(id)) return 1;
+    return id == MENU_ID_BACK || id == MENU_ID_FORWARD ||
+           id == MENU_ID_RELOAD || id == MENU_ID_STOPLOAD;
+  }
+  return context_kind == 2 && shell_edit_command(id, policy);
 }
 
 static void append_id(char* output, size_t capacity, int id) {
@@ -48,12 +61,13 @@ static void record_ids(cef_menu_model_t* model, int context_kind,
     int id = model->get_command_id_at(model, i);
     append_id(policy->offered_ids, sizeof(policy->offered_ids), id);
     if (item_type(model, i) == MENUITEMTYPE_SUBMENU ||
-        !cef_content_command(id, context_kind))
+        !cef_content_command(id, context_kind, policy))
       append_id(policy->removed_ids, sizeof(policy->removed_ids), id);
   }
 }
 
-static void remove_disallowed(cef_menu_model_t* model, int context_kind) {
+static void remove_disallowed(cef_menu_model_t* model, int context_kind,
+                              const shim_context_menu_policy_t* policy) {
   size_t count, i;
   if (model == NULL || model->get_count == NULL ||
       model->get_command_id_at == NULL || model->remove_at == NULL) return;
@@ -64,7 +78,7 @@ static void remove_disallowed(cef_menu_model_t* model, int context_kind) {
     if (type == MENUITEMTYPE_SEPARATOR) continue;
     int id = model->get_command_id_at(model, index);
     if (type == MENUITEMTYPE_SUBMENU ||
-        !cef_content_command(id, context_kind))
+        !cef_content_command(id, context_kind, policy))
       model->remove_at(model, index);
   }
 }
@@ -122,7 +136,7 @@ void shim_context_menu_filter(cef_context_menu_params_t* params,
   policy->has_selection = (type_flags & CM_TYPEFLAG_SELECTION) != 0;
   policy->editable = (type_flags & CM_TYPEFLAG_EDITABLE) != 0;
   record_ids(model, context_kind, policy);
-  remove_disallowed(model, context_kind);
+  remove_disallowed(model, context_kind, policy);
   prune_separators(model);
 }
 
@@ -182,9 +196,10 @@ void shim_context_menu_add_gormlin_items(cef_context_menu_params_t* params,
     add_recorded_item(model, GORM_MENU_COPY_IMAGE,
                       SHIM_UTF16_LITERAL("Copy image"), policy);
     add_recorded_item(model, GORM_MENU_SAVE_IMAGE,
-                      SHIM_UTF16_LITERAL("Save image as…"), policy);
-    add_recorded_item(model, GORM_MENU_COPY_IMAGE_ADDRESS,
-                      SHIM_UTF16_LITERAL("Copy image address"), policy);
+                      SHIM_UTF16_LITERAL("Save image as\u2026"), policy);
+    if (context_kind == 1)
+      add_recorded_item(model, GORM_MENU_COPY_IMAGE_ADDRESS,
+                        SHIM_UTF16_LITERAL("Copy image address"), policy);
   }
   if (has_link) {
     if (context_kind == 1)

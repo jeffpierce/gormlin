@@ -42,9 +42,11 @@ export function TeamsStream({ messages, run, tasks, selectedAgent, members, even
   const displayName = (id: string): string => id === client.lastReady()?.endpoint?.principal_id ? 'You' : agentDisplayName(id);
   return <div className="teamsStream" aria-label="Teams activity stream">
     {items.length === 0 && <p className="teamsSurface__empty">{eventsOnly && !run ? 'Select a run to observe machine activity.' : 'No durable activity observed for this destination.'}</p>}
-    {items.map((item) => item.kind === 'message' ? <article className="teamsStream__prose" key={item.key}>
+    {items.map((item) => item.kind === 'message' ? <article className="teamsStream__prose" key={item.key}
+      data-context-menu-message-id={item.message.message_id} data-context-menu-markdown={item.message.body}
+      data-context-menu-failed="false">
       <header><TeamsAvatar name={displayName(item.message.sender_id)} identity={item.message.sender_id} size="sm" /><strong>{displayName(item.message.sender_id)}</strong><StatusIndicator state={stateFor(messageState(item.message, deliveries[item.message.message_id] ?? []))} showWord={false} /><span className="teamsSurface__muted">{messageStateLabel(item.message, deliveries[item.message.message_id] ?? [])}</span><time dateTime={item.message.created_at} title={item.message.created_at}>{time(item.message.created_at)}</time></header>
-      <p>{item.message.body}</p>
+      <div data-context-menu-message-content=""><p>{item.message.body}</p></div>
       {(deliveries[item.message.message_id] ?? []).filter((delivery) => delivery.reply?.response).map((delivery) => <TeamsReply key={delivery.delivery_id} delivery={delivery} agentName={displayName(delivery.target_agent_id)} />)}
       {(deliveries[item.message.message_id] ?? []).length > 0 && <details><summary>Delivery evidence</summary><ul aria-label="Delivery outcomes">{(deliveries[item.message.message_id] ?? []).map((delivery) => <li key={delivery.delivery_id}><StatusIndicator state={stateFor(deliveryExecutionState(delivery))} showWord={false} /> {deliveryExecutionLabel(delivery)} · {displayName(delivery.target_agent_id)}<TeamsReplyDetails delivery={delivery} agentName={displayName(delivery.target_agent_id)} onOpenConversation={onOpenConversation} /></li>)}</ul><pre>{JSON.stringify(deliveries[item.message.message_id], null, 2)}</pre></details>}
     </article> : run ? <TeamsMachineRow key={item.key} log={item.log} run={run} task={taskFor(item.log)} agentDisplayName={agentDisplayName} /> : null)}

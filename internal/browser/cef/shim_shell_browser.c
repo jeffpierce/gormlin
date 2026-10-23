@@ -2,24 +2,26 @@
 
 #include "shim_internal.h"
 #include "shim_read_render_private.h"
+#include "shim_shell_menu.h"
 
 static int g_bound = 0;
 static unsigned short g_renderer[READ_TOKEN_CAP], g_context[READ_TOKEN_CAP];
 static int g_shell_renderer_len = 0, g_shell_context_len = 0;
 
-static void clear_generation(void) {
+static void clear_generation(int handle) {
   g_shell_renderer_len = 0;
   g_shell_context_len = 0;
+  shim_shell_menu_reset(handle);
 }
 
 void shim_shell_navigation(int handle) {
-  if (handle == g_bound) clear_generation();
+  if (handle == g_bound) clear_generation(handle);
 }
 
 void shim_shell_retire(int handle, int reason) {
   if (handle != g_bound) return;
   g_bound = 0;
-  clear_generation();
+  clear_generation(handle);
   goCefShellRetired(handle, reason);
 }
 
@@ -27,7 +29,7 @@ int shim_shell_bind(int handle) {
   if (handle <= 0 || !shim_table_get(handle) ||
       (g_bound != 0 && g_bound != handle)) return 1;
   g_bound = handle;
-  clear_generation();
+  clear_generation(handle);
   return 0;
 }
 
@@ -70,11 +72,12 @@ int shim_shell_browser_message(cef_browser_t* browser, cef_frame_t* frame,
   cef_list_value_t* args;
   unsigned short *renderer = NULL, *context = NULL;
   shell_wire_view_t wire;
-  int rl = 0, cl = 0, handle, activation, inbound, reason = 0;
+  int rl = 0, cl = 0, handle, activation, inbound, surface, reason = 0;
   if (message == NULL) return 0;
   activation = shim_read_name_is(message, "gormlin.shell.context.v1");
   inbound = shim_read_name_is(message, "gormlin.shell.in.shared.v1");
-  if (!activation && !inbound) return 0;
+  surface = shim_read_name_is(message, "gormlin.shell.menu_surface.v1");
+  if (!activation && !inbound && !surface) return 0;
   handle = browser != NULL && browser->get_identifier != NULL
                ? shim_table_find_by_browser_id(browser->get_identifier(browser)) : 0;
   if (source != PID_RENDERER || message->get_argument_list == NULL ||
@@ -93,6 +96,32 @@ int shim_shell_browser_message(cef_browser_t* browser, cef_frame_t* frame,
     else
       goCefShellInbound(handle, wire.body, wire.body_len);
     shim_shell_wire_release(&wire);
+    return 1;
+  }
+  if (surface) {
+    int token = 0, count = 0;
+    shim_shell_menu_reset(handle);
+    args = message->get_argument_list(message);
+    if (args == NULL || args->get_size(args) < 4u ||
+        shim_read_arg_text(args, 0, READ_TOKEN_CAP, &renderer, &rl) != 0 ||
+        shim_read_arg_text(args, 1, READ_TOKEN_CAP, &context, &cl) != 0 ||
+        !shim_read_arg_int(args, 2, &token) ||
+        !shim_read_arg_int(args, 3, &count)) {
+      reason = 2;
+      goto done;
+    }
+    if (!token_same(renderer, rl, context, cl)) {
+      goCefShellRejected(handle, 3);
+      goto surface_done;
+    }
+    if (!shim_shell_menu_store(handle, args, token, count, 4u)) {
+      reason = 2;
+      goto done;
+    }
+surface_done:
+    if (reason != 0) goCefShellRejected(handle, reason);
+    if (args != NULL) args->base.release(&args->base);
+    free(renderer); free(context);
     return 1;
   }
   args = message->get_argument_list(message);

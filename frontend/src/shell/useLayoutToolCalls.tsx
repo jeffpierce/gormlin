@@ -8,6 +8,11 @@ import { stateFor } from '../state-vocab';
 import { browserNavigationPresentation } from './browserNavigationPresentation';
 import { toolResultPresentation } from './toolResultPresentation';
 
+function toolInputText(value: unknown): string {
+  if (typeof value === 'string') return value;
+  try { return JSON.stringify(value, null, 2) ?? ''; } catch { return String(value); }
+}
+
 export function useLayoutToolCalls(configHoldCleared = false) {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const renderToolCall = useCallback(
@@ -37,6 +42,9 @@ export function useLayoutToolCalls(configHoldCleared = false) {
       const summary = callSummary ?? browserPresentation?.detail ?? human?.summary ?? (toolCall.kind === 'outcome' ? toolCall.detail : detail);
       const stateWord = browserPresentation?.stateWord ?? human?.stateWord ?? status.word;
       const durationMs = toolCall.kind === 'live-tool-call' ? toolCall.durationMs : undefined;
+      const contextMenuInput = toolCall.kind === 'live-tool-call' ? toolInputText(toolCall.arguments) : undefined;
+      const contextMenuOutput = toolCall.kind === 'live-tool-call'
+        ? toolInputText(toolCall.errorMessage ?? toolCall.result ?? '') : undefined;
       return (
         <ToolCallRow
           status={status}
@@ -47,6 +55,8 @@ export function useLayoutToolCalls(configHoldCleared = false) {
           durationMs={durationMs}
           toolCallId={toolCall.kind === 'live-tool-call' ? toolCall.toolCallId : undefined}
           {...(toolCall.kind === 'live-tool-call' ? { arguments: toolCall.arguments } : {})}
+          contextMenuInput={contextMenuInput}
+          contextMenuOutput={contextMenuOutput}
           blocks={toolCall.kind === 'live-tool-call' ? toolCall.blocks : undefined}
           resultMetadata={toolCall.kind === 'live-tool-call' ? toolCall.resultMetadata : undefined}
           originalResult={toolCall.kind === 'live-tool-call' ? toolCall.originalResult : undefined}

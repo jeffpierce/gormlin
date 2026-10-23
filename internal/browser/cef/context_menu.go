@@ -44,7 +44,8 @@ func contextMenuIDs(value *C.char) []int {
 func goCefContextMenu(handle C.int, contextKind C.int, decision C.int,
 	hasImage C.int, hasLink C.int, hasSelection C.int, editable C.int,
 	offeredIDs *C.char, keptIDs *C.char, addedIDs *C.char,
-	removedIDs *C.char) {
+	removedIDs *C.char, surfaceToken C.int, surfaceItems C.int,
+	surfaceAgeMS C.int, surfaceCause *C.char) {
 	h := getActiveHost()
 	if h == nil {
 		slog.Warn("cef.context_menu.no_active_host", "module", moduleBrowser,
@@ -66,17 +67,30 @@ func goCefContextMenu(handle C.int, contextKind C.int, decision C.int,
 		decisionName = "suppress"
 		cause = "filter_removed_everything"
 	}
+	if int(contextKind) == 2 && surfaceCause != nil && C.GoString(surfaceCause) != "" {
+		cause = C.GoString(surfaceCause)
+	}
 	h.log.Info("cef.context_menu.policy", "module", moduleBrowser, "receipt", true,
 		"operation_id", nextContextMenuOperationID("policy"),
 		"handle", int(handle), "context_kind", int(contextKind),
 		"context_kind_name", kindName, "policy", policy,
 		"decision", decisionName, "cause", cause,
+		"surface_token", int(surfaceToken), "surface_items", int(surfaceItems),
+		"surface_age_ms", int(surfaceAgeMS),
 		"has_image", hasImage != 0, "has_link", hasLink != 0,
 		"has_selection", hasSelection != 0, "editable", editable != 0,
 		"offered_ids", contextMenuIDs(offeredIDs),
 		"kept_ids", contextMenuIDs(keptIDs),
 		"added_ids", contextMenuIDs(addedIDs),
 		"removed_ids", contextMenuIDs(removedIDs))
+	if int(contextKind) == 2 && surfaceCause != nil {
+		cause := C.GoString(surfaceCause)
+		switch cause {
+		case "surface_missing", "surface_stale", "menu_item_add_failed", "menu_model_unavailable":
+			h.dispatchEvent(Event{Handle: Handle(handle), Kind: EventShellContextMenuNotice,
+				ContextKind: 2, ContextMenuCause: cause})
+		}
+	}
 }
 
 //export goCefContextMenuCommand

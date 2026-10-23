@@ -72,7 +72,7 @@ const markdownComponents: Components = {
       </div>
     : <blockquote className="browser-answer-markdown__quote">{children}</blockquote>,
   code: ({ children, className, node: _node, ...props }) => <code className={`browser-answer-markdown__code${className ? ` ${className}` : ''}`} {...props}>{children}</code>,
-  pre: ({ children }) => <pre className="browser-answer-markdown__pre" tabIndex={0} aria-label="Code block">{children}</pre>,
+  pre: ({ children }) => <pre className="browser-answer-markdown__pre" tabIndex={0} aria-label="Code block" data-context-menu-code="">{children}</pre>,
   table: ({ children }) => <div className="browser-answer-markdown__table" tabIndex={0} aria-label="Markdown table"><table>{children}</table></div>,
   input: ({ checked }) => <input type="checkbox" checked={Boolean(checked)} disabled readOnly aria-label={checked ? 'Completed task' : 'Incomplete task'} />,
   a: ({ children, href }) => <MarkdownLink href={href}>{children}</MarkdownLink>,

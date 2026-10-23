@@ -30,6 +30,8 @@ export const Schema = {
   ConfigFileStatus: 'gormlin.config.file.status.v1',
   ClipboardRequest: 'gormlin.clipboard.request.v1', ClipboardResult: 'gormlin.clipboard.result.v1',
   ClipboardOutcome: 'gormlin.clipboard.outcome.v1',
+  ShellContextMenuCommand: 'shell.context_menu.command',
+  ShellContextMenuNotice: 'shell.context_menu.notice',
   RequestPolicySummary: 'gormlin.policy.summary.v1',
   TimePolicySummary: 'gormlin.time_policy.summary.v1',
   MoneyPolicySummary: 'gormlin.money_policy.summary.v1',

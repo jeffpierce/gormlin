@@ -26,14 +26,28 @@ export interface TranscriptRowProps {
   readonly expanded: boolean;
   readonly onToggle: () => void;
   readonly stateKind?: string;
+  readonly toolCallId?: string;
+  readonly contextMenuInput?: string;
+  readonly contextMenuOutput?: string;
+  readonly contextMenuMessageId?: string;
+  readonly contextMenuMarkdown?: string;
+  readonly contextMenuFailed?: boolean;
   /** Detail content, rendered under the row only while expanded. */
   readonly children?: ReactNode;
 }
 
-export function TranscriptRow({ kind, glyph, name, summary, ariaLabel, stateWord, stateColor, duration, expanded, onToggle, stateKind, children }: TranscriptRowProps) {
+export function TranscriptRow({ kind, glyph, name, summary, ariaLabel, stateWord, stateColor, duration, expanded, onToggle, stateKind,
+  toolCallId, contextMenuInput, contextMenuOutput, contextMenuMessageId, contextMenuMarkdown,
+  contextMenuFailed, children }: TranscriptRowProps) {
   const focusRing = useFocusRing({ className: 'toolCallRow__toggle target-size' });
   const detailId = `transcript-row-detail-${useId().replace(/:/g, '')}`;
-  return <div className="toolCallRowGroup" data-row-kind={kind} data-state={stateKind}>
+  return <div className="toolCallRowGroup" data-row-kind={kind} data-state={stateKind}
+    data-context-menu-tool-call-id={toolCallId}
+    data-context-menu-input={toolCallId === undefined ? undefined : contextMenuInput ?? ''}
+    data-context-menu-output={toolCallId === undefined ? undefined : contextMenuOutput ?? ''}
+    data-context-menu-message-id={contextMenuMessageId}
+    data-context-menu-markdown={contextMenuMarkdown}
+    data-context-menu-failed={contextMenuFailed === undefined ? undefined : contextMenuFailed ? 'true' : 'false'}>
     <button {...focusRing} type="button" aria-expanded={expanded} aria-controls={detailId} aria-label={ariaLabel} onClick={onToggle}>
       <span className="toolCallRow__status" aria-hidden="true">{glyph}</span>
       <span className="toolCallRow__name">{name}</span><span className="toolCallRow__summary">{summary}</span>

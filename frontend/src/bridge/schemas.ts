@@ -279,7 +279,7 @@ const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
   PALACE_MEMORY_QUERY, PALACE_MEMORY_GET, PALACE_MEMORY_MUTATE, Schema.PalaceGraphQuery, Schema.PalaceGraphMutate, PALACE_SEMANTIC_EMBED, PALACE_SEMANTIC_SEARCH, PALACE_INDEX_START, PALACE_INDEX_STATUS, PALACE_INDEX_CONTROL,
   Schema.PalaceRecallQuery,
   // Right-click menu clipboard requests and Browser-page outcomes arrive as host events.
-  Schema.ClipboardRequest, Schema.ClipboardOutcome,
+  Schema.ClipboardRequest, Schema.ClipboardOutcome, Schema.ShellContextMenuCommand, Schema.ShellContextMenuNotice,
 ]);
 function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null; }
 export function parseInbound(flat: unknown, expectedReplySchemas: readonly string[] = []): InboundEnvelope | BridgeParseError {

@@ -18,9 +18,12 @@ export function TeamsReply({ delivery, agentName }: ReplyProps) {
   if (!reply?.response) return null;
   const stamp = retainedTime(reply.observed_at);
   const blocks = reply.response.blocks;
-  return <section className="teamsStream__reply" aria-label={`Reply from ${agentName}`}>
+  return <section className="teamsStream__reply" aria-label={`Reply from ${agentName}`}
+    data-context-menu-message-id={delivery.delivery_id}
+    data-context-menu-markdown={blocks.filter((block) => block.type === 'text' && block.text).map((block) => block.text).join('\n\n')}
+    data-context-menu-failed="false">
     <header><TeamsAvatar name={agentName} identity={delivery.target_agent_id} size="sm" /><strong>{agentName}</strong>{stamp && <time dateTime={reply.observed_at} title={reply.observed_at}>{stamp}</time>}{replyState(delivery) !== 'completed' && <StatusIndicator state={stateFor(replyState(delivery))} />}</header>
-    {blocks.filter((b) => b.type === 'text' && b.text).map((b, i) => <p key={i}>{b.text}</p>)}
+    <div data-context-menu-message-content="">{blocks.filter((b) => b.type === 'text' && b.text).map((b, i) => <p key={i}>{b.text}</p>)}</div>
     {blocks.some((b) => b.type !== 'text' && b.type !== 'reasoning') && <p>This reply also contains non-text output. Open its conversation to inspect it.</p>}
   </section>;
 }

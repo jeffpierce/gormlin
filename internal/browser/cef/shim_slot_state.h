@@ -1,6 +1,9 @@
 #ifndef CEF_SHIM_SLOT_STATE_H
 #define CEF_SHIM_SLOT_STATE_H
 
+#define SHIM_SHELL_MENU_MAX_ITEMS 16
+#define SHIM_SHELL_MENU_LABEL_UNITS 64
+
 /* Browser lifetimes are UI-thread-owned stable allocations. Positive handles
  * are opaque signed-int32 identities, never array indices and never reused.
  * Lookup returns live records during ordered retirement; shim_table_get
@@ -8,6 +11,11 @@
  * that can retire that lifetime. Iterate by handle and re-lookup each record. */
 typedef struct shim_slot_t {
   int handle, browser_id, context_kind, retiring;
+  int shell_menu_surface_valid, shell_menu_surface_token, shell_menu_surface_count;
+  int shell_menu_open_token, shell_menu_open_count;
+  unsigned long long shell_menu_received_tick;
+  unsigned short shell_menu_labels[SHIM_SHELL_MENU_MAX_ITEMS][SHIM_SHELL_MENU_LABEL_UNITS + 1];
+  unsigned short shell_menu_open_labels[SHIM_SHELL_MENU_MAX_ITEMS][SHIM_SHELL_MENU_LABEL_UNITS + 1];
   cef_browser_t* browser; /* owned ref, released by shim_table_free */
   cef_browser_view_t* view;
   struct _cef_overlay_controller_t* overlay;

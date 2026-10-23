@@ -76,9 +76,11 @@ export function PendingInbox({ control }: { control?: InboxComposerControl }) {
     const text = reviewFeedbackText(chip.item) ?? textOf(chip);
     const images = chip.item.content.blocks.filter((block) => block.type === 'image').length;
     const child = chip.item.origin === 'agent' ? renderChildResultInput(text) : null;
-    return <article className="gormlinTranscript__message pendingInbox__message" data-role="user" key={chip.item.item_id} data-inbox-item={chip.item.item_id}>
+    return <article className="gormlinTranscript__message pendingInbox__message" data-role="user" key={chip.item.item_id} data-inbox-item={chip.item.item_id}
+      data-context-menu-message-id={chip.item.item_id} data-context-menu-markdown={text}
+      data-context-menu-failed={chip.item.state === 'failed' ? 'true' : 'false'}>
       <div className="gormlinTranscript__heading"><span className="gormlinTranscript__roleLabel">{chip.item.origin === 'operator' ? 'You' : chip.item.origin === 'agent' ? 'Worker result' : chip.item.origin === 'job' ? 'Job result' : 'Automated input'}</span><PendingInboxStatus chip={chip} control={control} /></div>
-      <div className="gormlinTranscript__segments">{child ?? <TranscriptMarkdown text={text} />}{images > 0 && <span className="pendingInbox__images">{images} attached image{images === 1 ? '' : 's'}</span>}</div>
+      <div className="gormlinTranscript__segments" data-context-menu-message-content="">{child ?? <TranscriptMarkdown text={text} />}{images > 0 && <span className="pendingInbox__images">{images} attached image{images === 1 ? '' : 's'}</span>}</div>
     </article>;
   })}</>;
 }
