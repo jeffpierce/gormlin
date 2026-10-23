@@ -54,6 +54,16 @@ func (r *Router) routeUsageSummary(env Envelope, deps Deps, log *slog.Logger) {
 					reply.Valuation = &valuation
 				}
 			}
+			if plans, ok := deps.ProviderAdmin.(seam.ProviderPlanCreditReader); ok {
+				accounts, plansErr := plans.ReadProviderPlanCreditAccounts(queryCtx)
+				if plansErr != nil {
+					reply.PlanCreditReason = "plan_credit_configuration_unavailable"
+				} else {
+					reply.PlanCredits = projectPlanCredits(queryCtx, deps.Usage, deps.Valuation, accounts, time.Now())
+				}
+			} else {
+				reply.PlanCreditReason = "plan_credit_configuration_unavailable"
+			}
 		}
 		if err != nil {
 			log.Warn("usage query failed", "error", err.Error(), "duration_ms", time.Since(started).Milliseconds())
@@ -97,6 +107,14 @@ func (r *Router) routeUsageSummary(env Envelope, deps Deps, log *slog.Logger) {
 			"context_budget_config_revision", reply.ContextWindow.BudgetConfigRevision,
 			"context_budget_standing_agent_id", reply.ContextWindow.BudgetStandingAgentID,
 			"context_budget_operation_id", reply.ContextWindow.BudgetOperationID)
+		if log.Enabled(queryCtx, slog.LevelDebug) {
+			for _, credit := range reply.PlanCredits {
+				log.Debug("usage.plan_credit.period", "module", "pricing", "operation_id", env.CorrelationID,
+					"account_id", credit.AccountID, "period_start", credit.PlanCredit.PeriodStart,
+					"period_end", credit.PlanCredit.PeriodEnd, "estimated_spend", credit.PlanCredit.EstimatedSpend,
+					"credit", credit.PlanCredit.CreditAmount, "attempt_count", credit.PlanCredit.AttemptCount)
+			}
+		}
 		kind, payload := Outbound(KindReply, SchemaUsageSummary, env.CorrelationID, reply)
 		r.post(kind, payload, env.CorrelationID)
 	})

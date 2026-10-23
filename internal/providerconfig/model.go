@@ -69,6 +69,10 @@ type Account struct {
 	// images bill separately. Only an OpenAI account may set it
 	// (account_image_generation.go); it selects no route or credential.
 	ImageGeneration bool `json:"image_generation,omitempty"`
+	// OllamaPlanCredit is an operator-selected monthly allowance estimate.
+	PlanCreditPlan         string `json:"plan_credit_plan,omitempty"`
+	PlanCreditBillingDay   *int   `json:"plan_credit_billing_day,omitempty"`
+	PlanCreditCustomAmount string `json:"plan_credit_custom_amount,omitempty"`
 }
 
 type BillingLane struct {

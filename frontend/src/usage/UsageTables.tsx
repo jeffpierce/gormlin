@@ -1,5 +1,8 @@
 import type { UsageGroup } from './usageWire';
+import type { UsagePlanCredit } from '../bridge/planCreditWire';
 import { UsageGroupCost, type UsageCostSource } from './UsageGroupCost';
+import { PlanCreditDisplay } from './PlanCreditDisplay';
+import { planCreditReasonText } from './planCreditText';
 
 import { tokenCount, tokenCountLabel, tokenLowerBound } from './usageTokenDisplay';
 export { tokenCount } from './usageTokenDisplay';
@@ -23,9 +26,11 @@ interface UsageTableProps {
   groups: readonly UsageGroup[];
   totalTokens?: number | null;
   cost: UsageCostSource;
+  planCredits?: readonly UsagePlanCredit[];
+  planCreditReason?: string;
 }
 
-export function UsageTable({ kind, groups, totalTokens, cost }: UsageTableProps) {
+export function UsageTable({ kind, groups, totalTokens, cost, planCredits, planCreditReason }: UsageTableProps) {
   const title = kind === 'provider' ? 'By provider' : kind === 'agent' ? 'By agent' : 'Session history';
   const columns = kind === 'provider' ? ['Provider', 'Input', 'Output', 'Cache R', 'Cache W', 'Calls', 'Est. cost']
     : kind === 'agent' ? ['Agent', 'Share of known tokens', 'Tokens', 'Calls', 'Est. cost']
@@ -46,10 +51,17 @@ export function UsageTable({ kind, groups, totalTokens, cost }: UsageTableProps)
               : kind === 'agent' && group.id === '' ? '(direct)' : (group.id || 'Unknown');
             const lane = configuredClass(group);
             const identity = kind === 'session' && name.length > 8 ? <span className="usageDashboard__sessionId" tabIndex={0} title={name} aria-label={`Session ${name}`}>{`${name.slice(0, 8)}…`}</span> : name;
+            const accountCredits = provider && planCredits ? Array.from(new Set(group.buckets.map((bucket) => bucket.account_id)))
+              .flatMap((accountId) => {
+                const item = planCredits.find((credit) => credit.account_id === accountId);
+                return item ? [{ accountId, label: group.buckets.find((bucket) => bucket.account_id === accountId)?.account_label || accountId, projection: item.plan_credit }] : [];
+              }) : [];
             return <tr key={group.id}>
                 <th scope="row"><span className="usageDashboard__identity">
                   {kind === 'provider' ? <span className="usageDashboard__providerIdentity"><span className="usageDashboard__laneSwatch" style={{ background: laneColor[lane] ?? 'var(--color-text-secondary)' }} aria-hidden="true" /><span>{name}</span><span className="usageDashboard__laneBadge">configured {lane}</span></span> : identity}
-                </span></th>
+                </span>{accountCredits.length > 0 && <div className="usageDashboard__planCredits">{accountCredits.map((credit) => <div key={credit.accountId}>
+                  <strong>{credit.label}</strong><PlanCreditDisplay context="usage" projection={credit.projection} />
+                </div>)}</div>}{provider && !planCredits && <p className="usageDashboard__empty">{planCreditReasonText(planCreditReason)}</p>}</th>
                 {kind === 'provider' ? <>
                   <td><Count value={counters.input_tokens} lowerBound={tokenLowerBound(group.totals, 'input')} /></td><td><Count value={counters.output_tokens} lowerBound={tokenLowerBound(group.totals, 'output')} /></td>
                   <td><Count value={counters.cache_read_tokens} /></td><td><Count value={counters.cache_write_tokens} /></td>

@@ -13,6 +13,12 @@ type ProviderAdminReader interface {
 	ReadProviderTopology(context.Context) (ProviderTopology, error)
 }
 
+// ProviderPlanCreditReader reads only configured Ollama plan coordinates; it
+// performs no runtime or credential observation.
+type ProviderPlanCreditReader interface {
+	ReadProviderPlanCreditAccounts(context.Context) ([]ProviderTopologyAccount, error)
+}
+
 const (
 	ProviderTopologySchema        = "gormlin.provider.topology.read.v2"
 	TopologyStateConfigured       = "configured"
@@ -60,7 +66,11 @@ type ProviderTopologyAccount struct {
 	Enabled  bool   `json:"enabled"`
 	// ImageGeneration is the account's hosted image generation opt-in
 	// (account_image_generation.go), so the composer can say it is off.
-	ImageGeneration bool `json:"image_generation,omitempty"`
+	ImageGeneration        bool                  `json:"image_generation,omitempty"`
+	PlanCreditPlan         string                `json:"plan_credit_plan,omitempty"`
+	PlanCreditBillingDay   *int                  `json:"plan_credit_billing_day,omitempty"`
+	PlanCreditCustomAmount string                `json:"plan_credit_custom_amount,omitempty"`
+	PlanCredit             *PlanCreditProjection `json:"plan_credit,omitempty"`
 }
 
 type ProviderTopologyBillingLane struct {

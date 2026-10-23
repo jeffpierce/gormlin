@@ -16,6 +16,7 @@ import { contextStripTooltipText, laneStripTooltipText, todayStripTooltipText, u
 import { currentBillingLaneLabel, selectedRouteLane, type SelectedBindingLaneHint } from './usageLanePresentation';
 
 export type { SelectedBindingLaneHint } from './usageLanePresentation';
+import { selectedOllamaPlanCreditDetail } from './usagePlanCredit';
 
 function todayQuery(selectedBindingId?: string, conversationId?: string, routeModel?: RouteModelChoice): UsageSummaryRequest {
   return {
@@ -247,6 +248,8 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
     pending: contextIdentityMatches && measured?.newer_attempt_id !== undefined,
     asOf: measured?.observed_at ?? ambientTodayReply?.as_of,
   });
+  const planCreditDetail = selectedOllamaPlanCreditDetail({ selectedRouteModel, selectedBindingId, topology,
+    reply: ambientTodayReply, stale: ambientTodayStale });
   const stripProps: UsageStripAmbientProps = {
     contextTokens: contextInput !== null && contextInput !== undefined && contextLimit !== null && contextLimit !== undefined
       ? `${compact(contextInput)}/${compact(contextLimit)}`
@@ -267,7 +270,7 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
     todayOutputPartial: (ambientTodayReply?.totals.token_coverage?.output_gap_attempts ?? 0) > 0,
     todayTooltip,
     lane: laneInfo?.intendedClass,
-    laneTooltip: laneStripTooltipText(laneInfo?.intendedClass, laneInfo?.accountLabel, laneInfo?.billingLaneLabel),
+    laneTooltip: [laneStripTooltipText(laneInfo?.intendedClass, laneInfo?.accountLabel, laneInfo?.billingLaneLabel), planCreditDetail].filter(Boolean).join(' · '),
     detailTooltip: usageDetailTooltipText(todayTooltip, client !== undefined),
     stale: ambientTodayStale,
     error: ambientTodayError ?? undefined,

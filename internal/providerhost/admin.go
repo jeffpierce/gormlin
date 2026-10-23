@@ -118,8 +118,13 @@ func projectTopology(snapshot config.Snapshot, state config.ProviderState,
 	}
 	out.Accounts = make([]seam.ProviderTopologyAccount, 0, len(d.Accounts))
 	for _, item := range d.Accounts {
-		out.Accounts = append(out.Accounts, seam.ProviderTopologyAccount{ID: item.ID, VendorID: item.VendorID, Label: item.Label, Purpose: item.Purpose, Enabled: item.Enabled,
-			ImageGeneration: item.ImageGeneration})
+		row := seam.ProviderTopologyAccount{ID: item.ID, VendorID: item.VendorID, Label: item.Label, Purpose: item.Purpose, Enabled: item.Enabled,
+			ImageGeneration: item.ImageGeneration, PlanCreditPlan: item.PlanCreditPlan, PlanCreditCustomAmount: item.PlanCreditCustomAmount}
+		if item.PlanCreditBillingDay != nil {
+			day := *item.PlanCreditBillingDay
+			row.PlanCreditBillingDay = &day
+		}
+		out.Accounts = append(out.Accounts, row)
 	}
 	out.BillingLanes = make([]seam.ProviderTopologyBillingLane, 0, len(d.BillingLanes))
 	for _, item := range d.BillingLanes {

@@ -58,6 +58,9 @@ func configPatchCount(p seam.ConfigPatch) int {
 	if p.AccountImageGeneration != nil {
 		count++
 	}
+	if p.AccountPlanCredit != nil {
+		count++
+	}
 	if p.ConversationPermissionTier != nil {
 		count++
 	}

@@ -1,0 +1,8 @@
+.providerAccounts__planCredit { padding-block: var(--space-sm); border-top: 1px solid var(--color-border-subtle); }
+.providerAccounts__planCreditControls { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-sm) var(--space-md); }
+.providerAccounts__planCreditControls label { display: inline-flex; flex-direction: column; gap: var(--space-xs); color: var(--color-text-secondary); font-size: var(--font-size-12-5); }
+.providerAccounts__planCreditControls select { min-height: var(--target-min); }
+.providerAccounts__planCreditControls input { min-width: 5rem; min-height: var(--target-min); }
+.providerAccounts__planCreditControls button { min-height: var(--target-min); }
+.providerAccounts__accountPlanCredit { display: block; margin: 0; padding: var(--space-sm) var(--space-md) var(--space-md) calc(var(--space-md) * 2 + .5rem); border-top: 1px solid var(--color-border-subtle); }
+.providerAccounts__accountPlanCredit--note { color: var(--color-text-secondary); font-size: var(--font-size-12-5); }

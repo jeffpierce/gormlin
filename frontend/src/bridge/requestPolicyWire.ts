@@ -1,6 +1,7 @@
 export type ExecutionMode = 'ordinary' | 'native_agent' | string;
 import type { PalaceInstructionRef } from './palaceWire';
 import type { PermissionTier, ResolvedPermissionTier } from './permissionTierProjection';
+import type { AccountPlanCreditPatch } from './planCreditWire';
 
 export interface RequestLimitScope {
   readonly account_id: string;
@@ -239,7 +240,6 @@ export interface ConfigAccount {
   /** Opted into OpenAI's hosted image generation (bills per image). */
   readonly image_generation: boolean;
 }
-
 export interface AccountShortnamePatch {
   readonly account_id: string; readonly shortname: string;
 }
@@ -295,7 +295,7 @@ export interface MoneyPolicySummary {
 export interface RequestPolicyClient {
   readonly readConfig: (conversationId?: string) => Promise<ConfigView>;
   readonly readRequestTargets: () => Promise<RequestTargetsView>;
-  readonly applyConfig: (payload: { readonly command_id?: string; readonly expected_revision: number; readonly patch: { readonly composer?: { readonly send_hold_ms: number }; readonly request_limit?: RequestLimitRule; readonly time_limit?: TimeLimitRule; readonly money_limit?: MoneyLimitRule; readonly standing_agent?: StandingAgentEdit; readonly conversation_permission_tier?: ConversationPermissionTierPatch; readonly general?: GeneralPatch; readonly account_shortname?: AccountShortnamePatch; readonly account_full_input_window?: AccountFullInputWindowPatch; readonly account_image_generation?: AccountImageGenerationPatch; readonly debug_modules?: readonly string[]; readonly skills_directories?: readonly string[]; readonly palace_tool_faces?: readonly PalaceToolFaceConfig[]; readonly palace_profiles?: readonly PalaceProfile[]; readonly mcp_servers?: readonly MCPServerPatch[]; readonly review_co_author_lines?: readonly string[]; readonly exec_runtimes?: Readonly<Record<string, string>> } }) => Promise<ConfigApplyReceipt>;
+  readonly applyConfig: (payload: { readonly command_id?: string; readonly expected_revision: number; readonly patch: { readonly composer?: { readonly send_hold_ms: number }; readonly request_limit?: RequestLimitRule; readonly time_limit?: TimeLimitRule; readonly money_limit?: MoneyLimitRule; readonly standing_agent?: StandingAgentEdit; readonly conversation_permission_tier?: ConversationPermissionTierPatch; readonly general?: GeneralPatch; readonly account_shortname?: AccountShortnamePatch; readonly account_full_input_window?: AccountFullInputWindowPatch; readonly account_image_generation?: AccountImageGenerationPatch; readonly account_plan_credit?: AccountPlanCreditPatch; readonly debug_modules?: readonly string[]; readonly skills_directories?: readonly string[]; readonly palace_tool_faces?: readonly PalaceToolFaceConfig[]; readonly palace_profiles?: readonly PalaceProfile[]; readonly mcp_servers?: readonly MCPServerPatch[]; readonly review_co_author_lines?: readonly string[]; readonly exec_runtimes?: Readonly<Record<string, string>> } }) => Promise<ConfigApplyReceipt>;
   readonly policySummary: (payload: { readonly scope: RequestLimitScope; readonly window_start: string; readonly window_end: string }) => Promise<RequestPolicySummary>;
   readonly timePolicySummary: (payload: { readonly scope: RequestLimitScope; readonly window_start: string; readonly window_end: string }) => Promise<TimePolicySummary>;
   readonly moneyPolicySummary: (payload: { readonly scope: RequestLimitScope; readonly window_start: string; readonly window_end: string; readonly currency: string }) => Promise<MoneyPolicySummary>;

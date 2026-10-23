@@ -1,4 +1,5 @@
 import type { NativeHomeAffinity } from './nativeHomeWire';
+import type { OllamaPlanCreditPlan, PlanCreditProjection } from './planCreditWire';
 export const PROVIDER_TOPOLOGY_SCHEMA = 'gormlin.provider.topology.read.v2' as const;
 
 export type ProviderTopologyState =
@@ -24,6 +25,10 @@ export interface ProviderTopologyAccount {
   readonly purpose: string; readonly enabled: boolean;
   /** The account's hosted image generation opt-in (Admin > Providers); absent means off. */
   readonly image_generation?: boolean;
+  readonly plan_credit_plan?: OllamaPlanCreditPlan;
+  readonly plan_credit_billing_day?: number;
+  readonly plan_credit_custom_amount?: string;
+  readonly plan_credit?: PlanCreditProjection;
 }
 export interface ProviderTopologyBillingLane {
   readonly billing_lane_id: string; readonly label: string; readonly intended_class: string;

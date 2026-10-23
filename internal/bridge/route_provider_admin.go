@@ -37,6 +37,18 @@ func (r *Router) routeProviderTopology(env Envelope, deps Deps, log *slog.Logger
 			r.replyError(env, code, message, log)
 			return
 		}
+		enrichTopologyPlanCredits(ctx, deps.Usage, deps.Valuation, view.Accounts, time.Now())
+		if log.Enabled(ctx, slog.LevelDebug) {
+			for _, account := range view.Accounts {
+				if account.PlanCredit == nil {
+					continue
+				}
+				credit := account.PlanCredit
+				log.Debug("usage.plan_credit.period", "module", "pricing", "operation_id", env.CorrelationID,
+					"account_id", account.ID, "period_start", credit.PeriodStart, "period_end", credit.PeriodEnd,
+					"estimated_spend", credit.EstimatedSpend, "credit", credit.CreditAmount, "attempt_count", credit.AttemptCount)
+			}
+		}
 		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, view)
 		r.post(kind, payload, env.CorrelationID)
 		log.Info("provider topology read completed", "duration_ms", time.Since(started).Milliseconds(),

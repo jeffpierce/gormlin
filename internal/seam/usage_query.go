@@ -122,6 +122,8 @@ type UsageSummaryReply struct {
 	ValuationReason       string                   `json:"valuation_reason,omitempty"`
 	WindowValuation       *UsageWindowValuation    `json:"window_valuation,omitempty"`
 	WindowValuationReason string                   `json:"window_valuation_reason,omitempty"`
+	PlanCredits           []UsagePlanCredit        `json:"plan_credits"`
+	PlanCreditReason      string                   `json:"plan_credit_reason,omitempty"`
 	Billing               *BillingSummary          `json:"billing,omitempty"`
 	NextCursor            string                   `json:"next_cursor"`
 	Error                 *TypedError              `json:"error,omitempty"`

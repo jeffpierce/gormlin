@@ -228,6 +228,7 @@ type ConfigPatch struct {
 	// AccountImageGeneration turns one account's hosted image generation
 	// opt-in on or off (account_image_generation.go).
 	AccountImageGeneration *AccountImageGenerationEdit `json:"account_image_generation,omitempty"`
+	AccountPlanCredit      *AccountPlanCreditEdit      `json:"account_plan_credit,omitempty"`
 	// ConversationPermissionTier changes one conversation's selection or
 	// clears it when Tier is omitted.
 	ConversationPermissionTier *ConversationPermissionTierEdit `json:"conversation_permission_tier,omitempty"`

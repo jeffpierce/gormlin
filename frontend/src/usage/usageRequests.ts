@@ -4,6 +4,7 @@ import { parseBillingSummary } from './billingRequests';
 import { parseUsageTokenCoverage } from './usageTokenCoverage';
 import { parseContextWindowMeasurement } from './contextWindowRequests';
 import { parseUsageWindowValuation } from './usageWindowValuationRequests';
+import { parseUsagePlanCredit } from '../bridge/planCreditWire';
 import type {
   UsageAttemptView,
   UsageAttribution,
@@ -207,6 +208,8 @@ function parse(value: unknown): UsageSummaryReply {
     valuation_reason: row.valuation_reason === undefined ? undefined : requiredString(row.valuation_reason, 'valuation_reason'),
     window_valuation: row.window_valuation === undefined || row.window_valuation === null ? undefined : parseUsageWindowValuation(row.window_valuation),
     window_valuation_reason: row.window_valuation_reason === undefined ? undefined : requiredString(row.window_valuation_reason, 'window_valuation_reason'),
+    plan_credits: row.plan_credits === undefined ? undefined : (Array.isArray(row.plan_credits) ? row.plan_credits.map(parseUsagePlanCredit) : (() => { throw new Error('Malformed usage plan_credits.'); })()),
+    plan_credit_reason: row.plan_credit_reason === undefined ? undefined : requiredString(row.plan_credit_reason, 'plan_credit_reason'),
     billing: row.billing === undefined || row.billing === null ? undefined : parseBillingSummary(row.billing),
     next_cursor: requiredString(row.next_cursor, 'next_cursor'),
     error: null,

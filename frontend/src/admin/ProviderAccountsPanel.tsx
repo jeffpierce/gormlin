@@ -8,12 +8,14 @@ import { ProviderAccountFullWindow } from './ProviderAccountFullWindow';
 import { ProviderAccountImageGeneration } from './ProviderAccountImageGeneration';
 import { ProviderAddAccountForm } from './ProviderAddAccountForm';
 import { ProviderAccountActions } from './ProviderAccountActions';
+import { ProviderAccountPlanCredit } from './ProviderAccountPlanCredit';
 import { accountSource, type AccountSource } from './providerAccountSource';
 import { providerAccountRows, providerName, providerRouteReadinessText, routeKind, runtimeState, type ProviderAccountRow } from './providerAccounts';
 import type { ProviderTopologyObservation } from './providerTopologyObservation';
 import type { ConfigAccount } from '../bridge/requestPolicyWire';
 import { useAddAccount } from './useAddAccount';
 import { adminErrorText } from './adminErrorText';
+import { PlanCreditDisplay } from '../usage/PlanCreditDisplay';
 import './providerAccounts.css';
 
 /*
@@ -80,6 +82,8 @@ function AccountRow({ row, client, revision, shortname, shortnameRevision, onSho
   readonly source: AccountSource; readonly refreshTopology: ProviderTopologyObservation['refresh']; readonly onChanged: () => Promise<unknown>;
 }) {
   const label = generatedCollisionLabel(row, shortname) ?? row.account.label;
+  const ollamaSubscription = row.routes.some(({ route }) => route.route_type_id === 'RT-OLLAMA-SUBSCRIPTION-CLOUD-HTTP'
+    || route.route_type_id === 'RT-OLLAMA-SUBSCRIPTION-LOCAL-RELAY');
   return <li className="providerAccounts__row providerAccounts__account">
     <details>
       <summary>
@@ -105,6 +109,8 @@ function AccountRow({ row, client, revision, shortname, shortnameRevision, onSho
         {shortname && row.routes.some(({ route }) => route.route_type_id === 'RT-OPENAI-API-HTTP') &&
           <ProviderAccountImageGeneration client={client} accountId={row.account.account_id} accountLabel={shortname.shortname}
             value={shortname.image_generation} revision={shortnameRevision} onSaved={onShortnameSaved} />}
+        {ollamaSubscription &&
+          <ProviderAccountPlanCredit client={client} account={row.account} revision={revision} onSaved={refreshTopology} />}
         <ProviderAccountActions client={client} row={row} source={source} revision={revision} onChanged={onChanged} />
       </div>
       <ProviderAccountModels client={client} row={row} revision={revision} refreshTopology={refreshTopology} />
@@ -119,6 +125,13 @@ function AccountRow({ row, client, revision, shortname, shortnameRevision, onSho
         </dl>
       </details>
     </details>
+    {ollamaSubscription && row.account.plan_credit_plan && row.account.plan_credit_plan !== 'free' && row.account.plan_credit &&
+      <div className="providerAccounts__accountPlanCredit"><PlanCreditDisplay projection={row.account.plan_credit} /></div>}
+    {ollamaSubscription && row.account.plan_credit_plan === 'free' &&
+      <p className="providerAccounts__accountPlanCredit providerAccounts__accountPlanCredit--note">Free plan · no published dollar credit; no meter is shown.</p>}
+    {ollamaSubscription && row.account.plan_credit_plan && row.account.plan_credit_plan !== 'free' && !row.account.plan_credit &&
+      <p className="providerAccounts__accountPlanCredit providerAccounts__accountPlanCredit--note">{row.account.plan_credit_billing_day === undefined
+        ? 'Billing day not set; period spend is unavailable.' : 'Plan is set; period spend is not available yet.'}</p>}
   </li>;
 }
 

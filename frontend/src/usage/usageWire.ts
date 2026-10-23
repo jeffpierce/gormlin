@@ -3,6 +3,7 @@ import type { RouteModelChoice } from '../bridge/routeModelChoiceWire';
 import type { PricingEstimate } from '../pricing/pricingWire';
 import type { BillingSummary } from './billingWire';
 import type { UsageWindowValuation } from './usageWindowValuationWire';
+import type { UsagePlanCredit } from '../bridge/planCreditWire';
 export interface UsageCounters {
   readonly input_tokens: number | null;
   readonly output_tokens: number | null;
@@ -191,6 +192,8 @@ export interface UsageSummaryReply {
   readonly valuation_reason?: string;
   readonly window_valuation?: UsageWindowValuation;
   readonly window_valuation_reason?: string;
+  readonly plan_credits?: readonly UsagePlanCredit[];
+  readonly plan_credit_reason?: string;
   readonly billing?: BillingSummary;
   readonly next_cursor: string;
   readonly error?: UsageTypedError | null;

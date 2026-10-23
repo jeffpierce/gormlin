@@ -67,6 +67,7 @@ func ValidateWithOptions(d Desired, registry Registry, options ValidationOptions
 	validateAccountShortnames(&report, d)
 	validateFullInputWindow(&report, d)
 	validateImageGeneration(&report, d)
+	validatePlanCredit(&report, d)
 	for i, item := range d.BillingLanes {
 		path := fmt.Sprintf("billing_lanes[%d]", i)
 		if err := boundedID(item.ID, path+".billing_lane_id"); err != nil {

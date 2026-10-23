@@ -103,7 +103,7 @@ export function UsageDashboard({ reply, selectedDateLabel, billingReportClient }
     </div>
     <p className="usageDashboard__explanation">{contextMeasurementText(reply.context_window)}</p>
     <UsageLanes lanes={reply.lanes} totalTokens={totals.counters.total_tokens} cost={cost} details={(group) => group.buckets.map((bucket, i) => <BucketDetails key={i} bucket={bucket} />)} />
-    <UsageTable kind="provider" groups={reply.providers} cost={cost} />
+    <UsageTable kind="provider" groups={reply.providers} cost={cost} planCredits={reply.plan_credits} planCreditReason={reply.plan_credit_reason} />
     <UsageTable kind="agent" groups={reply.agents} totalTokens={totals.counters.total_tokens} cost={cost} />
     <UsageTable kind="session" groups={reply.sessions} cost={cost} />
     <UsageValuationPanel valuation={reply.valuation} valuationReason={reply.valuation_reason}

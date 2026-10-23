@@ -1,0 +1,37 @@
+.planCredit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-12-5);
+}
+
+.planCredit__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-xs) var(--space-sm);
+}
+
+.planCredit__line > strong:first-child { color: var(--color-text-primary); }
+.planCredit__warning,
+.planCredit__overage { color: var(--color-warning-text); }
+.planCredit__overage,
+.planCredit__provenance,
+.planCredit__coverage { margin: 0; }
+.planCredit__progress {
+  --progress-fill: var(--color-info);
+  max-width: 28rem;
+}
+.planCredit--warning .planCredit__progress { --progress-fill: var(--color-warning); }
+.planCredit__progress .progress__value { font-size: var(--font-size-12); }
+.usageDashboard__planCredits { display: flex; flex-direction: column; gap: var(--space-sm); margin-top: var(--space-sm); }
+.usageDashboard__planCredits > div { display: flex; flex-direction: column; gap: var(--space-xs); min-width: 12rem; }
+.usageDashboard__planCredits > div + div { padding-top: var(--space-sm); border-top: 1px solid var(--color-border-subtle); }
+.usageDashboard__planCredits > div > strong { color: var(--color-text-primary); font-size: var(--font-size-12-5); }
+
+@media (forced-colors: active) {
+  .planCredit__warning,
+  .planCredit__overage { color: CanvasText; text-decoration: underline; text-decoration-style: dotted; }
+}

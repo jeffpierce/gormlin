@@ -42,7 +42,11 @@ func (a *Authority) ApplyConfig(ctx context.Context, cmd seam.ConfigApplyCommand
 	delegate := a.controlDelegate
 	a.mu.RUnlock()
 	if delegate != nil {
-		return delegate(ctx, cloneControlCommand(cmd))
+		receipt, err := delegate(ctx, cloneControlCommand(cmd))
+		if err == nil {
+			a.logPlanCreditSet(cmd, receipt)
+		}
+		return receipt, err
 	}
 	if a.ledger == nil {
 		return seam.ConfigApplyReceipt{}, configError(seam.CodePolicyUnavailable, "ledger_missing", "Durable configuration is unavailable.")
@@ -72,6 +76,7 @@ func (a *Authority) ApplyConfig(ctx context.Context, cmd seam.ConfigApplyCommand
 		return receipt, err
 	}
 	a.logControlCommit(receipt)
+	a.logPlanCreditSet(cmd, receipt)
 	// Once per applied edit, after the commit: the prepared view of the list.
 	if next, ok := prepared.Snapshot(); ok {
 		a.logPalaceToolFacesApplied(receipt, prepared.facesBefore, next.Config.PalaceToolFaces)

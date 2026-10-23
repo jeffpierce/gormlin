@@ -116,6 +116,13 @@ func applyPatch(c Config, cmd seam.ConfigApplyCommand) (Config, error) {
 		}
 		c = updated
 	}
+	if edit := cmd.Patch.AccountPlanCredit; edit != nil {
+		updated, err := applyAccountPlanCreditValue(c, *edit)
+		if err != nil {
+			return Config{}, err
+		}
+		c = updated
+	}
 	if edit := cmd.Patch.ConversationPermissionTier; edit != nil {
 		updated, err := applyConversationPermissionTier(c, *edit)
 		if err != nil {

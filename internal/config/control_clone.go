@@ -110,6 +110,14 @@ func cloneControlCommand(cmd seam.ConfigApplyCommand) seam.ConfigApplyCommand {
 		v := *cmd.Patch.AccountImageGeneration
 		cmd.Patch.AccountImageGeneration = &v
 	}
+	if cmd.Patch.AccountPlanCredit != nil {
+		v := *cmd.Patch.AccountPlanCredit
+		if v.BillingDay != nil {
+			day := *v.BillingDay
+			v.BillingDay = &day
+		}
+		cmd.Patch.AccountPlanCredit = &v
+	}
 	if cmd.Patch.ConversationPermissionTier != nil {
 		v := *cmd.Patch.ConversationPermissionTier
 		if v.Tier != nil {
