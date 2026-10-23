@@ -65,6 +65,17 @@ function currentText(element: HTMLElement | null, selector: string): string {
   return content?.innerText ?? '';
 }
 
+/** The reply as rendered: its markdown blocks only, without thinking text or tool rows. */
+function replyText(target: ContextMenuTarget): string {
+  const message = target.message;
+  if (message === null) return '';
+  const blocks = Array.from(message.querySelectorAll<HTMLElement>('.gormlinTranscriptMarkdown'))
+    .filter((block) => block.closest('[data-context-menu-tool-call-id]') === null);
+  return blocks.map((block) => block.innerText.trim()).filter((text) => text !== '').join('
+
+');
+}
+
 function messageText(target: ContextMenuTarget): string {
   return target.message?.dataset.contextMenuMarkdown ?? currentText(target.message, '[data-context-menu-message-content]');
 }
@@ -100,7 +111,7 @@ function selectMessage(target: ContextMenuTarget): boolean {
 
 function textFor(target: ContextMenuTarget, label: ContextMenuItem): string | null {
   switch (label) {
-    case ContextMenuLabel.CopyMessage: return currentText(target.message, '[data-context-menu-message-content]') || messageText(target);
+    case ContextMenuLabel.CopyMessage: return replyText(target) || currentText(target.message, '[data-context-menu-message-content]') || messageText(target);
     case ContextMenuLabel.CopyMarkdown: return messageText(target);
     case ContextMenuLabel.CopyCodeBlock: return target.code?.innerText ?? null;
     case ContextMenuLabel.CopyInput: return target.tool?.dataset.contextMenuInput ?? '';
@@ -112,7 +123,15 @@ function textFor(target: ContextMenuTarget, label: ContextMenuItem): string | nu
 async function copyText(client: HostClient, command: ContextMenuCommand, label: ContextMenuItem, text: string): Promise<void> {
   const clipboardRequestID = requestID(command.token, command.index);
   try {
-    await writeShellClipboard({ request_id: clipboardRequestID, action: 'copy_text', text });
+    // A clipboard write that never settles (for example a permission prompt nobody
+    // answers) must surface as a failure, not leave the action silently pending.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new DOMException('The clipboard did not respond in time.', 'TimeoutError')), 4_000);
+    });
+    try {
+      await Promise.race([writeShellClipboard({ request_id: clipboardRequestID, action: 'copy_text', text }), timeout]);
+    } finally { clearTimeout(timer); }
   } catch (error) {
     const cause = clipboardCause(error);
     try {
@@ -145,7 +164,7 @@ async function execute(client: HostClient, options: ShellContextMenuOptions, com
     return;
   }
   if (label === ContextMenuLabel.QuoteInReply) {
-    const quote = currentText(target.message, '[data-context-menu-message-content]') || messageText(target);
+    const quote = replyText(target) || currentText(target.message, '[data-context-menu-message-content]') || messageText(target);
     const performed = quoteIntoComposer(target, quote);
     if (!performed) publishShellContextMenuNotice('Could not insert the quote in the composer.');
     report(client, command, label, performed, performed ? 'quote_inserted' : 'composer_unavailable');
@@ -202,6 +221,10 @@ export function useShellContextMenu(client: HostClient, options: ShellContextMen
       const command = commandOf(event);
       if (command === null) return;
       const target = matchingContextMenuTarget(command);
+      void client.uiEvent({ level: 'info', event: 'shell.context_menu.command.received', surface: 'shell',
+        operation_id: menuOperationID(command.token, command.index), cause: target === null ? 'target_missing' : 'target_matched',
+        fields: { token: command.token, index: command.index, has_focus: document.hasFocus(),
+          visibility: document.visibilityState } }).catch(() => undefined);
       if (target === null) {
         const label = typeof event.payload.item_label === 'string' ? event.payload.item_label : 'unknown';
         void releaseUnperformedClipboard(client, command, label, 'stale_command_target');

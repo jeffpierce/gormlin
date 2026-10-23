@@ -58,6 +58,7 @@ static cef_download_handler_t* g_download = NULL;
 static cef_browser_process_handler_t* g_bph = NULL;
 
 void shim_context_menu_install(cef_client_t* client);
+void shim_shell_permission_install(cef_client_t* client);
 
 static void CEF_CALLBACK on_title_change(cef_display_handler_t* self,
                                          cef_browser_t* browser,
@@ -252,6 +253,7 @@ void shim_client_init(void) {
 #endif
   shim_views_install_drag_handler(g_client);
   shim_context_menu_install(g_client);
+  shim_shell_permission_install(g_client);
 #if defined(__APPLE__)
   shim_mac_content_focus_install(g_client);
 #endif

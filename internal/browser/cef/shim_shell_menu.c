@@ -31,6 +31,15 @@ static int allowed_label(const unsigned short* value, int length) {
   return 0;
 }
 
+/* Clipboard-writing items; choosing one arms the shell clipboard permission. */
+int shim_shell_menu_label_writes_clipboard(const unsigned short* label, int length) {
+  return same_text(label, length, SHIM_UTF16_LITERAL("Copy message")) ||
+      same_text(label, length, SHIM_UTF16_LITERAL("Copy as Markdown")) ||
+      same_text(label, length, SHIM_UTF16_LITERAL("Copy code block")) ||
+      same_text(label, length, SHIM_UTF16_LITERAL("Copy input")) ||
+      same_text(label, length, SHIM_UTF16_LITERAL("Copy output"));
+}
+
 void shim_shell_menu_reset(int handle) {
   shim_slot_t* slot = shim_slot_get(handle);
   if (slot == NULL) return;

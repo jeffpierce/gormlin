@@ -111,6 +111,9 @@ static int CEF_CALLBACK context_menu_command(
     shell_menu_handled = 1;
     performed = shim_shell_menu_command(handle, command_id, &token, &index,
         &label, &label_len);
+    if (performed && label != NULL &&
+        shim_shell_menu_label_writes_clipboard(label, label_len))
+      shim_shell_clipboard_arm(handle);
     goCefShellContextMenuCommand(handle, token, index, label, label_len);
     shim_shell_menu_close(handle);
     cause = performed ? 4 : 1;
@@ -176,6 +179,8 @@ static int CEF_CALLBACK context_menu_command(
         break;
     }
     if (event_kind != 0) {
+      if (context_kind == 2 && event_kind != SHIM_EV_CONTEXT_SAVE_IMAGE)
+        shim_shell_clipboard_arm(handle); /* shell Copy image / address */
       handled = 1;
       cause = 2;
       goCefContextMenuEvent(handle, event_kind, context_kind,
