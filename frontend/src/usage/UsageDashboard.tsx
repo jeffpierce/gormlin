@@ -9,6 +9,7 @@ import { UsageValuationPanel } from './UsageValuation';
 import { unpricedShort } from './usagePartialCounts';
 import { BillingEvidence } from './BillingEvidence';
 import type { BillingReportPageClient } from './billingWire';
+import { hasOllamaEstimate, OLLAMA_RATE_PROVENANCE } from './usageOllamaProvenance';
 
 const empty = '—';
 const numberText = (value: number | null): string => value === null ? 'unknown' : value.toLocaleString();
@@ -61,8 +62,13 @@ function BucketDetails({ bucket }: { readonly bucket: UsageBucket }): ReactEleme
 }
 
 function GroupEvidence({ label, groups }: { readonly label: string; readonly groups: readonly { id: string; totals: UsageTotals; buckets: readonly UsageBucket[] }[] }): ReactElement {
+  const groupName = (group: { id: string; buckets: readonly UsageBucket[] }): string => {
+    const ollama = group.id.toLowerCase() === 'ollama' || group.id.toLowerCase() === 'vendor-ollama'
+      || group.buckets.some((bucket) => bucket.vendor_id.toLowerCase() === 'ollama' || bucket.vendor_id.toLowerCase() === 'vendor-ollama');
+    return label === 'Providers' && ollama ? 'Ollama' : group.id || (label === 'Agents' ? '(direct)' : 'Unknown');
+  };
   return <section className="usageDashboard__groupEvidence" aria-label={`${label} attribution evidence`}><h4>{label}</h4>
-    {groups.length === 0 ? <p className="usageDashboard__empty">No {label.toLowerCase()} groups in this scope.</p> : groups.map((group) => <div key={`${label}:${group.id}`}><h5>{group.id || (label === 'Agents' ? '(direct)' : 'Unknown')}</h5><p>{group.totals.attempts} attempts · {group.totals.uncertain_calls} uncertain dispatches · grouped billing total unavailable</p>{group.buckets.map((bucket, index) => <BucketDetails key={`${group.id}:${bucket.model_binding_id}:${index}`} bucket={bucket} />)}</div>)}
+    {groups.length === 0 ? <p className="usageDashboard__empty">No {label.toLowerCase()} groups in this scope.</p> : groups.map((group) => <div key={`${label}:${group.id}`}><h5>{groupName(group)}</h5><p>{group.totals.attempts} attempts · {group.totals.uncertain_calls} uncertain dispatches · grouped billing total unavailable</p>{group.buckets.map((bucket, index) => <BucketDetails key={`${group.id}:${bucket.model_binding_id}:${index}`} bucket={bucket} />)}</div>)}
   </section>;
 }
 
@@ -86,12 +92,13 @@ function estimatedAPICostText(reply: UsageSummaryReply): string {
 export function UsageDashboard({ reply, selectedDateLabel, billingReportClient }: UsageDashboardProps): ReactElement {
   const totals = reply.totals;
   const costText = estimatedAPICostText(reply);
+  const ollamaSpend = hasOllamaEstimate(reply.window_valuation);
   const liveMetadata: UsageBindingMetadata | null = reply.live.selected_metadata;
   const cost = { valuation: reply.window_valuation, reason: reply.window_valuation_reason };
   return <div className="usageDashboard" aria-label="Usage details">
     <div className="usageDashboard__cards">
       <article className="usageDashboard__card"><h3>Tokens {selectedDateLabel.toLowerCase()}</h3><strong aria-label={`Known token total: ${tokenCountLabel(totals.counters.total_tokens, tokenLowerBound(totals, 'total'))}; ${totalsLabel(totals)}`}>{compactText(totals.counters.total_tokens, tokenLowerBound(totals, 'total'))}</strong></article>
-      <article className="usageDashboard__card usageDashboard__card--cost"><h3>Estimated API cost {selectedDateLabel.toLowerCase()}</h3><strong className={costText.length > 16 ? 'usageDashboard__costStatus' : undefined} aria-label={`Estimated API cost ${costText}`}>{costText}</strong></article>
+      <article className="usageDashboard__card usageDashboard__card--cost"><h3>Estimated API cost {selectedDateLabel.toLowerCase()}</h3><strong className={costText.length > 16 ? 'usageDashboard__costStatus' : undefined} aria-label={`Estimated API cost ${costText}${ollamaSpend ? `; ${OLLAMA_RATE_PROVENANCE}` : ''}`}>{costText}</strong>{ollamaSpend && <span>{OLLAMA_RATE_PROVENANCE}</span>}</article>
       <article className="usageDashboard__card"><h3>Active sessions</h3><strong aria-label={`Active sessions: ${numberText(reply.live.active_sessions)}`}>{compactText(reply.live.active_sessions)}</strong></article>
     </div>
     <p className="usageDashboard__explanation">{contextMeasurementText(reply.context_window)}</p>

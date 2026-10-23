@@ -1,6 +1,7 @@
 package pricing
 
 import (
+	"sort"
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -10,19 +11,80 @@ import (
 // request's input selected, the threshold, and where each applied price came
 // from. A long-context request left unpriced is a warning: that turn was
 // billed at a premium Gormlin cannot state.
-func (s *Store) logEstimate(e seam.PricingEstimate, request seam.PricingEstimateRequest) {
-	attrs := []any{"module", "pricing", "operation_id", string(e.EstimateID), "attempt_id", string(e.AttemptID),
+func (s *Store) logEstimate(e seam.PricingEstimate, request seam.PricingEstimateRequest, snapshot *seam.PricingSnapshot) {
+	operationID := request.OperationID
+	if operationID == "" {
+		operationID = e.EstimateID
+	}
+	attrs := []any{"module", "pricing", "operation_id", string(operationID), "estimate_id", string(e.EstimateID), "attempt_id", string(e.AttemptID),
 		"vendor_id", e.VendorID, "vendor_model_id", e.VendorModelID, "service_tier", e.ServiceTier,
 		"snapshot_id", string(e.SnapshotID), "recalculation_of", string(e.OriginalEstimateID),
 		"input_tokens", tokenAttr(request.Counters.InputTokens), "context_band", e.ContextBand,
 		"context_threshold_tokens", thresholdAttr(e.ContextThresholdTokens), "context_band_basis", e.ContextBandBasis,
 		"rate_source", e.RateSource, "rate_sources", componentSources(e.Components),
 		"coverage", e.Coverage, "missing_categories", strings.Join(e.MissingCategories, ",")}
+	decision, cause := "priced", "published_rate_snapshot"
+	if e.Coverage == "partial" {
+		decision, cause = "partially_priced", strings.Join(e.MissingCategories, ",")
+	} else if e.Coverage != "complete" {
+		decision, cause = "unpriced", strings.Join(e.MissingCategories, ",")
+	}
+	if e.VendorID == "ollama" && request.IntendedClass == "local" {
+		decision, cause = "priced", "local inference"
+	}
+	s.log.Info("pricing.estimate.observed", append(attrs, "decision", decision, "cause", cause,
+		"rate_basis", estimateRateBasis(e.Components), "rate_periods", estimateRatePeriods(e.Components))...)
+	if e.VendorID == "ollama" && request.IntendedClass != "local" && !hasOllamaRateRow(request, snapshot) {
+		s.log.Warn("Ollama cloud pricing rate row missing", "module", "pricing", "operation_id", string(operationID),
+			"estimate_id", string(e.EstimateID), "attempt_id", string(e.AttemptID),
+			"decision", "left_unpriced", "cause", "no_exact_model_rate_row", "vendor_model_id", e.VendorModelID)
+	}
 	if e.Coverage != "complete" && bandGap(e.MissingCategories) {
 		s.log.Warn("pricing estimate left a context-banded request unpriced", attrs...)
-		return
 	}
 	s.log.Debug("pricing estimate calculated", attrs...)
+}
+
+func estimateRateBasis(components []seam.PricingComponent) string {
+	parts := make([]string, 0, len(components))
+	for _, component := range components {
+		basis := component.RateBasis
+		if basis == "" {
+			basis = component.RatePeriod
+		}
+		if basis == "" {
+			basis = "published_category_rate"
+		}
+		if component.RatePeriod != "" && component.RateBasis != "" {
+			basis = component.RatePeriod + ":" + component.RateBasis
+		}
+		parts = append(parts, component.Category+"="+basis)
+	}
+	sort.Strings(parts)
+	return strings.Join(parts, ",")
+}
+
+func estimateRatePeriods(components []seam.PricingComponent) string {
+	parts := make([]string, 0, len(components))
+	for _, component := range components {
+		if component.RatePeriod != "" {
+			parts = append(parts, component.Category+"="+component.RatePeriod)
+		}
+	}
+	sort.Strings(parts)
+	return strings.Join(parts, ",")
+}
+
+func hasOllamaRateRow(request seam.PricingEstimateRequest, snapshot *seam.PricingSnapshot) bool {
+	if snapshot == nil {
+		return false
+	}
+	for _, rate := range snapshot.Rates {
+		if rate.VendorID == "ollama" && rate.VendorModelID == request.VendorModelID && rate.ServiceTier == request.ServiceTier {
+			return true
+		}
+	}
+	return false
 }
 
 func thresholdAttr(v *int64) any {

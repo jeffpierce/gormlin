@@ -66,7 +66,7 @@ function parseSnapshotMetadata(value: unknown, label: string, allowRates = false
   const row = object(value, label);
   if ('rates' in row && !allowRates) throw new Error(`Pricing ${label} metadata unexpectedly contains rate rows.`);
   const vendor = text(row.vendor_id, `${label}.vendor_id`);
-  if (vendor !== 'openai' && vendor !== 'anthropic' && vendor !== 'gemini') throw new Error(`Pricing ${label}.vendor_id is unsupported.`);
+  if (vendor !== 'openai' && vendor !== 'anthropic' && vendor !== 'gemini' && vendor !== 'ollama') throw new Error(`Pricing ${label}.vendor_id is unsupported.`);
   return {
     snapshot_id: text(row.snapshot_id, `${label}.snapshot_id`),
     vendor_id: vendor,
@@ -90,6 +90,16 @@ function parsePricingRate(value: unknown, label: string): PricingRate {
     }
   }
   if (typeof row.available !== 'boolean') throw new Error(`Pricing ${label}.available is malformed.`);
+  let offPeakWindow: PricingRate['off_peak_window'];
+  if (row.off_peak_window !== undefined) {
+    const window = object(row.off_peak_window, `${label}.off_peak_window`);
+    const start = window.weekday_peak_start_minute_utc;
+    const end = window.weekday_peak_end_minute_utc;
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || (start as number) < 0 || (start as number) >= (end as number) || (end as number) > 1440
+      || typeof window.weekend_off_peak_all_day !== 'boolean') throw new Error(`Pricing ${label}.off_peak_window is malformed.`);
+    offPeakWindow = { weekday_peak_start_minute_utc: start as number, weekday_peak_end_minute_utc: end as number,
+      weekend_off_peak_all_day: window.weekend_off_peak_all_day };
+  }
   return {
     vendor_id: text(row.vendor_id, `${label}.vendor_id`),
     vendor_model_id: optionalText(row, 'vendor_model_id', label),
@@ -97,6 +107,8 @@ function parsePricingRate(value: unknown, label: string): PricingRate {
     model_observation_id: optionalText(row, 'model_observation_id', label),
     model_documentation_url: optionalText(row, 'model_documentation_url', label),
     service_tier: text(row.service_tier, `${label}.service_tier`),
+    rate_period: optionalText(row, 'rate_period', label),
+    ...(offPeakWindow === undefined ? {} : { off_peak_window: offPeakWindow }),
     context_band: optionalText(row, 'context_band', label),
     context_min_inclusive: minimum as number | undefined,
     context_max_exclusive: maximum as number | undefined,
@@ -148,6 +160,10 @@ export function parsePricingEstimate(value: unknown, label = 'estimate'): Pricin
       ...(optionalText(component, 'currency', `${label}.components[${index}]`) === undefined
         ? {} : { currency: optionalText(component, 'currency', `${label}.components[${index}]`) }),
       coverage: text(component.coverage, `${label}.components[${index}].coverage`),
+      ...(optionalText(component, 'rate_period', `${label}.components[${index}]`) === undefined
+        ? {} : { rate_period: optionalText(component, 'rate_period', `${label}.components[${index}]`) }),
+      ...(optionalText(component, 'rate_basis', `${label}.components[${index}]`) === undefined
+        ? {} : { rate_basis: optionalText(component, 'rate_basis', `${label}.components[${index}]`) }),
       ...(optionalText(component, 'reason', `${label}.components[${index}]`) === undefined
         ? {} : { reason: optionalText(component, 'reason', `${label}.components[${index}]`) }),
     };

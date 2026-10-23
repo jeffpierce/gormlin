@@ -36,8 +36,16 @@ func (s *usageGroupSums) add(view seam.UsageAttemptView, kind string, value usag
 		sum := s.sums[key]
 		if sum == nil {
 			sum = &usageModelSum{row: seam.UsageModelValuation{Kind: kind, ValuedSubtotal: "0", Coverage: "unavailable"},
-				sum: exactUsageAmount{units: new(big.Int)}, reasons: make(map[string]struct{}), complete: true}
+				sum: exactUsageAmount{units: new(big.Int)}, reasons: make(map[string]struct{}), vendors: make(map[string]bool), rateVendors: make(map[string]bool), complete: true}
 			s.sums[key] = sum
+		}
+		if a.Metadata.VendorID != "" {
+			sum.vendors[a.Metadata.VendorID] = true
+		}
+		if value.priced && value.amount != "" && value.currency != "" && kind == seam.PricingEstimatedAPI && a.Metadata.IntendedClass != "local" {
+			if vendor, ok := seam.PricingSourceVendorID(a.Metadata.VendorID); ok {
+				sum.rateVendors[vendor] = true
+			}
 		}
 		if value.priced && value.currency != "" {
 			if sum.row.Currency == "" {
@@ -55,7 +63,8 @@ func (s *usageGroupSums) rows() []seam.UsageGroupValuation {
 	for key, sum := range s.sums {
 		row := seam.UsageGroupValuation{Dimension: key.dimension, ID: key.id, Kind: key.kind, Currency: sum.row.Currency,
 			AttemptCount: sum.row.AttemptCount, ValuedAttempts: sum.row.ValuedAttempts, UnpricedAttempts: sum.row.UnpricedAttempts,
-			PartialAttempts: sum.row.PartialAttempts, ValuedSubtotal: sum.sum.String(), Coverage: "unavailable"}
+			PartialAttempts: sum.row.PartialAttempts, ValuedSubtotal: sum.sum.String(), Coverage: "unavailable", VendorIDs: sortedVendorIDs(sum.vendors),
+			RateVendorIDs: sortedVendorIDs(sum.rateVendors)}
 		if s.mixed[key] {
 			// Unlike currencies are never added: no subtotal, no amount.
 			sum.reasons["mixed_currency"] = struct{}{}
@@ -83,4 +92,13 @@ func (s *usageGroupSums) rows() []seam.UsageGroupValuation {
 		return a.Kind < b.Kind
 	})
 	return out
+}
+
+func sortedVendorIDs(vendors map[string]bool) []string {
+	result := make([]string, 0, len(vendors))
+	for vendor := range vendors {
+		result = append(result, vendor)
+	}
+	sort.Strings(result)
+	return result
 }

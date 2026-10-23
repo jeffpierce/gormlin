@@ -37,6 +37,7 @@ type GoalBudgetObservation struct {
 	Coverage      string          `json:"coverage"`
 	ObservedAt    time.Time       `json:"observed_at"`
 	Reason        string          `json:"reason,omitempty"`
+	VendorIDs     []string        `json:"vendor_ids,omitempty"`
 }
 
 type GoalBlocker struct {

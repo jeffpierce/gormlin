@@ -33,6 +33,7 @@ export interface GoalBudgetObservation {
   readonly coverage: string;
   readonly observed_at: string;
   readonly reason?: string;
+  readonly vendor_ids?: readonly string[];
 }
 
 export interface GoalProgress {
@@ -114,6 +115,7 @@ export interface GoalAccountingAttempt {
 
 export interface GoalAccountingSpend {
   readonly kind: string;
+  readonly vendor_ids?: readonly string[];
   readonly currency?: string;
   readonly valued_subtotal?: string | null;
   readonly amount?: string | null;

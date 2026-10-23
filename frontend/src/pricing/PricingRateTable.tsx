@@ -3,6 +3,17 @@ import type { PricingSnapshot } from './pricingWire';
 
 const shown = (value: string | number | undefined): string => value === undefined || value === '' ? 'unavailable' : String(value);
 const RATE_PAGE_SIZE = 50;
+const clockText = (minute: number): string => `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')} UTC`;
+
+function ratePeriod(rate: PricingSnapshot['rates'][number]): string {
+  if (rate.rate_period !== 'off_peak' || !rate.off_peak_window) return shown(rate.rate_period?.replace(/_/g, '-'));
+  const window = rate.off_peak_window;
+  return `off-peak · weekdays outside ${clockText(window.weekday_peak_start_minute_utc)}–${clockText(window.weekday_peak_end_minute_utc)}; weekends all day`;
+}
+
+function categoryLabel(vendor: string, category: string): string {
+  return vendor === 'ollama' && category === 'cache_read' ? 'Cached input' : category;
+}
 
 export function PricingRateTable({ snapshot }: { readonly snapshot: PricingSnapshot }): ReactElement {
   const [visibleCount, setVisibleCount] = useState(RATE_PAGE_SIZE);
@@ -20,6 +31,7 @@ export function PricingRateTable({ snapshot }: { readonly snapshot: PricingSnaps
             <tr>
               <th>Exact model</th>
               <th>Tier</th>
+              <th>Rate period</th>
               <th>Context band</th>
               <th>Category</th>
               <th>Published rate</th>
@@ -36,13 +48,14 @@ export function PricingRateTable({ snapshot }: { readonly snapshot: PricingSnaps
                   {!rate.available && <span className="pricing__unpriced"> · unavailable</span>}
                 </td>
                 <td>{shown(rate.service_tier)}</td>
+                <td>{ratePeriod(rate)}</td>
                 <td>
                   {shown(rate.context_band)}
                   {rate.context_min_inclusive !== undefined || rate.context_max_exclusive !== undefined
                     ? ` (${shown(rate.context_min_inclusive)}–${shown(rate.context_max_exclusive)})`
                     : ''}
                 </td>
-                <td>{rate.category}</td>
+                <td>{categoryLabel(rate.vendor_id, rate.category)}</td>
                 <td>
                   {rate.price_per_million_tokens === undefined
                     ? 'unpriced'

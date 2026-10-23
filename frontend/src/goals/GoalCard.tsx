@@ -1,5 +1,6 @@
 import type { GoalAction, GoalView } from '../bridge/goalsWire';
 import { GoalAccountingPanel } from './GoalAccountingPanel';
+import { hasOllamaVendor, OLLAMA_RATE_PROVENANCE } from '../usage/usageOllamaProvenance';
 
 interface Props {
   readonly goal: GoalView;
@@ -19,7 +20,8 @@ function budgetSummary(goal: GoalView): string {
     const amount = observation.observed_value === null || observation.observed_value === undefined ? 'Unknown' : observation.observed_value;
     const headroom = observation.state === 'within_limit' && observation.coverage === 'complete' && amount !== 'Unknown' && observation.unit === budget.unit
       ? subtractDecimal(budget.limit, amount) : null;
-    return `${amount} ${observation.unit} of ${budget.limit} · ${observation.coverage}${headroom === null ? '' : ` · ${headroom} ${budget.unit} headroom`}${observation.reason ? ` (${observation.reason})` : ''}`;
+    const provenance = budget.basis === 'estimated_api_cost' && observation.observed_value != null && hasOllamaVendor(observation.vendor_ids ?? []) ? ` · ${OLLAMA_RATE_PROVENANCE}` : '';
+    return `${amount} ${observation.unit} of ${budget.limit} · ${observation.coverage}${headroom === null ? '' : ` · ${headroom} ${budget.unit} headroom`}${observation.reason ? ` (${observation.reason})` : ''}${provenance}`;
   }).join('; ');
 }
 

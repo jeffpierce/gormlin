@@ -1,7 +1,7 @@
-export type PricingVendor = 'openai' | 'anthropic' | 'gemini';
+export type PricingVendor = 'openai' | 'anthropic' | 'gemini' | 'ollama';
 
 export const pricingVendorName = (vendor: PricingVendor): string =>
-  vendor === 'openai' ? 'OpenAI' : vendor === 'anthropic' ? 'Anthropic' : 'Gemini';
+  vendor === 'openai' ? 'OpenAI' : vendor === 'anthropic' ? 'Anthropic' : vendor === 'ollama' ? 'Ollama' : 'Gemini';
 
 export interface PricingRefreshPolicy {
   readonly enabled: boolean;
@@ -31,6 +31,12 @@ export interface PricingRate {
   readonly model_observation_id?: string;
   readonly model_documentation_url?: string;
   readonly service_tier: string;
+  readonly rate_period?: string;
+  readonly off_peak_window?: {
+    readonly weekday_peak_start_minute_utc: number;
+    readonly weekday_peak_end_minute_utc: number;
+    readonly weekend_off_peak_all_day: boolean;
+  };
   readonly context_band?: string;
   readonly context_min_inclusive?: number;
   readonly context_max_exclusive?: number;
@@ -85,6 +91,8 @@ export interface PricingComponent {
   readonly amount?: string;
   readonly currency?: string;
   readonly coverage: string;
+  readonly rate_period?: string;
+  readonly rate_basis?: string;
   readonly reason?: string;
   /** Per-item pricing (one generated image at its published price). */
   readonly units?: number;

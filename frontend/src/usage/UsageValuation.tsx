@@ -4,6 +4,7 @@ import type { UsageValuationReply } from './usageWire';
 import type { UsageWindowValuation } from './usageWindowValuationWire';
 import { unpricedSummary } from './usagePartialCounts';
 import { componentQuantity } from '../pricing/componentQuantity';
+import { hasOllamaEstimate, OLLAMA_RATE_PROVENANCE } from './usageOllamaProvenance';
 
 interface ValueGroup {
   readonly kind: string;
@@ -95,17 +96,20 @@ export function UsageValuationPanel({
   readonly shownAttemptCount: number;
   readonly hasMorePages: boolean;
 }): ReactElement {
+  const windowHasOllamaSpend = hasOllamaEstimate(windowValuation);
   const windowPanel = <section className="usageValuation" aria-label="Published price estimates for full selected window">
     <h3>Published-price estimates for the full selected window</h3>
     <p>These are estimates from the retained published-price snapshot, not reported provider charges. They may omit account-specific discounts or regional pricing. Subscription API-equivalent values are shown separately from metered API cost.</p>
     {!windowValuation
       ? <p>{windowValuationReason ? `Unavailable: ${windowValuationReason}` : 'No full-window estimate was returned.'}</p>
       : <>
-        {windowValuation.estimated_api_cost && <p><strong>Estimated API cost:</strong> {windowAmountLabel(windowValuation.estimated_api_cost)}; {unpricedSummary(windowValuation.estimated_api_cost)}.</p>}
+        {windowValuation.estimated_api_cost && <p><strong>Estimated API cost:</strong> {windowAmountLabel(windowValuation.estimated_api_cost)}; {unpricedSummary(windowValuation.estimated_api_cost)}.{windowHasOllamaSpend ? ` ${OLLAMA_RATE_PROVENANCE}.` : ''}</p>}
         {windowValuation.api_equivalent && <p><strong>Subscription API-equivalent value:</strong> {windowAmountLabel(windowValuation.api_equivalent)}; {unpricedSummary(windowValuation.api_equivalent)}. This is not subscription spend.</p>}
         {windowValuation.models.length === 0 ? <p>No eligible metered API or subscription attempts were observed in this window.</p> : <ul className="usageValuation__totals">{windowValuation.models.map((model) => <li key={`${model.vendor_id}:${model.account_id}:${model.route_instance_id}:${model.vendor_model_id}:${model.kind}:${model.service_tier}:${model.currency}`}>
           <strong>{model.kind === 'estimated_api_cost' ? 'Estimated API cost' : 'API-equivalent value'}</strong> · {model.model_display_name || model.vendor_model_id} ({model.vendor_id}, {model.service_tier || 'tier unavailable'})
           {': '}{windowAmountLabel(model)} · {unpricedSummary(model)} of {model.attempt_count}
+          {model.vendor_id.toLowerCase() === 'ollama' && model.intended_class === 'local' ? ' · local inference' : ''}
+          {model.vendor_id.toLowerCase() === 'ollama' && model.intended_class !== 'local' && model.kind === 'estimated_api_cost' ? ` · ${OLLAMA_RATE_PROVENANCE}` : ''}
         </li>)}</ul>}
       </>}
   </section>;
@@ -120,6 +124,8 @@ export function UsageValuationPanel({
   }
 
   const { groups, unpriced } = pageGroups(valuation);
+  const pageHasOllamaSpend = valuation.attempts.some((attempt) => attempt.estimate?.vendor_id.toLowerCase() === 'ollama'
+    && attempt.estimate.kind === 'estimated_api_cost' && attempt.estimate.service_tier_basis !== 'local_inference');
   return (
     <>{windowPanel}<section className="usageValuation" aria-label="Values for attempts shown on this page">
       <h3>Values for attempts shown on this page</h3>
@@ -139,6 +145,7 @@ export function UsageValuationPanel({
             </li>
           ))}
         </ul>}
+      {pageHasOllamaSpend && <p>{OLLAMA_RATE_PROVENANCE}.</p>}
       <p>{unpriced} shown attempt(s) have no complete amount and known currency; they are excluded from the values above.</p>
       <div className="usageValuation__attempts">
         {valuation.attempts.map((item) => {
@@ -161,12 +168,15 @@ export function UsageValuationPanel({
                   <div><dt>Known subtotal</dt><dd>{estimate.valued_subtotal === undefined ? 'unavailable' : `${estimate.valued_subtotal} ${estimate.currency ?? 'currency unavailable'}`}</dd></div>
                   <div><dt>Missing categories</dt><dd>{estimate.missing_categories.length ? estimate.missing_categories.join(', ') : 'none reported'}</dd></div>
                   <div><dt>Actual provider charge</dt><dd>Not reported by published-price valuation</dd></div>
+                  {estimate.vendor_id.toLowerCase() === 'ollama' && estimate.kind === 'estimated_api_cost' && estimate.service_tier_basis !== 'local_inference'
+                    && <div><dt>Ollama rate basis</dt><dd>{OLLAMA_RATE_PROVENANCE}</dd></div>}
                 </>}
               </dl>
               {estimate && <ul>{estimate.components.map((component, index) => (
                 <li key={`${component.category}:${index}`}>
                   {component.category}: {componentQuantity(component)}
                   {' · '}{component.amount ?? 'unpriced'} · {component.coverage}
+                  {component.rate_period ? ` · rate period: ${component.rate_period.replace(/_/g, '-')}` : ''}
                   {component.reason ? ` — ${component.reason}` : ''}
                 </li>
               ))}</ul>}

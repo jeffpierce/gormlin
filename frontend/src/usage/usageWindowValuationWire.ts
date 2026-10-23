@@ -37,6 +37,8 @@ export interface UsageModelValuation {
 export interface UsageGroupValuation extends UsageWindowValuationTotal {
   readonly dimension: 'provider' | 'agent' | 'session' | 'lane';
   readonly id: string;
+  readonly vendor_ids: readonly string[];
+  readonly rate_vendor_ids: readonly string[];
   readonly kind: 'estimated_api_cost' | 'api_equivalent';
 }
 

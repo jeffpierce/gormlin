@@ -75,7 +75,12 @@ function group(value: unknown, index: number): UsageGroupValuation {
   const dimension = string(input.dimension, `${label}.dimension`);
   const kind = string(input.kind, `${label}.kind`);
   if (!['provider', 'agent', 'session', 'lane'].includes(dimension) || (kind !== 'estimated_api_cost' && kind !== 'api_equivalent')) throw new Error(`Malformed ${label}.`);
-  return { dimension: dimension as UsageGroupValuation['dimension'], id: string(input.id, `${label}.id`), kind, ...total(input, label) };
+  const vendorIds = input.vendor_ids === undefined ? [] : input.vendor_ids;
+  if (!Array.isArray(vendorIds) || vendorIds.some((item) => typeof item !== 'string')) throw new Error(`Malformed ${label}.vendor_ids.`);
+  const rateVendorIds = input.rate_vendor_ids === undefined ? [] : input.rate_vendor_ids;
+  if (!Array.isArray(rateVendorIds) || rateVendorIds.some((item) => typeof item !== 'string')) throw new Error(`Malformed ${label}.rate_vendor_ids.`);
+  return { dimension: dimension as UsageGroupValuation['dimension'], id: string(input.id, `${label}.id`),
+    vendor_ids: vendorIds as string[], rate_vendor_ids: rateVendorIds as string[], kind, ...total(input, label) };
 }
 export function parseUsageWindowValuation(value: unknown): UsageWindowValuation {
   const input = row(value, 'usage.window_valuation');

@@ -13,6 +13,7 @@ const (
 	openAISourceURL    = "https://developers.openai.com/api/docs/pricing"
 	anthropicSourceURL = "https://platform.claude.com/docs/en/about-claude/pricing"
 	geminiSourceURL    = "https://ai.google.dev/gemini-api/docs/pricing"
+	ollamaSourceURL    = "https://ollama.com/pricing"
 	maxSourceBytes     = 5 << 20
 	parserVersion      = "published_html_v2"
 )
@@ -47,6 +48,8 @@ func (s *Store) source(vendor string) (string, bool) {
 		return anthropicSourceURL, true
 	case "gemini":
 		return geminiSourceURL, true
+	case "ollama":
+		return ollamaSourceURL, true
 	default:
 		return "", false
 	}

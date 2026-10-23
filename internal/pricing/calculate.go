@@ -15,12 +15,19 @@ type calculated struct {
 	complete   bool
 	hasValued  bool
 	band       requestBand
+	ratePeriod string
 }
 
 func calculate(request seam.PricingEstimateRequest, snapshot *seam.PricingSnapshot) calculated {
 	result := calculated{components: make([]seam.PricingComponent, 0), missing: make([]string, 0)}
 	if request.Kind != seam.PricingAPIEquivalent && request.Kind != seam.PricingEstimatedAPI {
 		result.missing = append(result.missing, "unsupported_estimate_kind")
+		return result
+	}
+	if request.VendorID == "ollama" && request.IntendedClass == "local" {
+		zero := "0"
+		result.subtotal, result.currency, result.complete, result.hasValued = &zero, stringPtr("USD"), true, true
+		result.components = append(result.components, seam.PricingComponent{Category: "local_inference", Amount: &zero, Currency: "USD", Coverage: "complete", Reason: "local inference", RateBasis: "local inference"})
 		return result
 	}
 	if snapshot == nil {
@@ -39,6 +46,13 @@ func calculate(request seam.PricingEstimateRequest, snapshot *seam.PricingSnapsh
 	input := request.Counters.InputTokens
 	output := request.Counters.OutputTokens
 	result.band = bandFor(request, snapshot)
+	if request.VendorID == "ollama" {
+		var reason string
+		result.ratePeriod, reason = ollamaRatePeriod(request, snapshot)
+		if reason != "" {
+			result.missing = append(result.missing, reason)
+		}
+	}
 	for _, count := range []*int64{input, output, request.Counters.CacheReadTokens, request.Counters.CacheWriteTokens, request.CacheWrite5mTokens, request.CacheWrite1hTokens} {
 		if count != nil && *count < 0 {
 			result.missing = append(result.missing, "negative_usage_count")
@@ -69,7 +83,7 @@ func calculate(request seam.PricingEstimateRequest, snapshot *seam.PricingSnapsh
 			if request.Counters.CacheWriteTokens == nil && (write5 == nil || write1 == nil) {
 				result.missing = append(result.missing, "cache_write_duration_unknown")
 			}
-		} else if request.Counters.CacheWriteTokens == nil {
+		} else if request.VendorID != "ollama" && request.Counters.CacheWriteTokens == nil {
 			result.missing = append(result.missing, "cache_write_tokens_unknown")
 		}
 	}
@@ -89,8 +103,13 @@ func calculate(request seam.PricingEstimateRequest, snapshot *seam.PricingSnapsh
 				writesKnown = ok
 			}
 			if request.VendorID != "anthropic" && request.Counters.CacheWriteTokens != nil {
+				if request.VendorID != "ollama" {
+					writesKnown = true
+					writeCount = *request.Counters.CacheWriteTokens
+				}
+			}
+			if request.VendorID == "ollama" {
 				writesKnown = true
-				writeCount = *request.Counters.CacheWriteTokens
 			}
 			if writesKnown {
 				used, ok := checkedTokenSum(*request.Counters.CacheReadTokens, writeCount)
@@ -117,7 +136,7 @@ func calculate(request seam.PricingEstimateRequest, snapshot *seam.PricingSnapsh
 			if request.CacheWrite1hTokens != nil {
 				result.add(request, snapshot, "cache_write_1h", request.CacheWrite1hTokens)
 			}
-		} else if request.Counters.CacheWriteTokens != nil {
+		} else if request.VendorID != "ollama" && request.Counters.CacheWriteTokens != nil {
 			result.add(request, snapshot, "cache_write", request.Counters.CacheWriteTokens)
 		}
 	}
@@ -138,6 +157,10 @@ func calculate(request seam.PricingEstimateRequest, snapshot *seam.PricingSnapsh
 func (c *calculated) add(request seam.PricingEstimateRequest, snapshot *seam.PricingSnapshot, category string, count *int64) {
 	component := seam.PricingComponent{Category: category, ObservedTokens: count, Coverage: "unpriced"}
 	componentBand(&component, c.band)
+	if request.VendorID == "ollama" {
+		component.RatePeriod = c.ratePeriod
+		component.RateBasis = ollamaCategoryBasis(category)
+	}
 	if count == nil || *count < 0 {
 		component.Reason = "usage_count_unknown"
 		c.missing = append(c.missing, category+"_usage_unknown")
@@ -163,6 +186,7 @@ func (c *calculated) add(request seam.PricingEstimateRequest, snapshot *seam.Pri
 		return
 	}
 	component.RateSource, component.RateSourceURL = rateSourceOf(rate, snapshot)
+	component.RatePeriod = rate.RatePeriod
 	component.PricePerMillion = rate.PricePerMillion
 	component.Currency = rate.Currency
 	amount, err := moneyAmount(*rate.PricePerMillion, *count)

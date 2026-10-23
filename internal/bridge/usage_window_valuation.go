@@ -17,10 +17,12 @@ type usageModelKey struct {
 }
 
 type usageModelSum struct {
-	row      seam.UsageModelValuation
-	sum      exactUsageAmount
-	reasons  map[string]struct{}
-	complete bool
+	row         seam.UsageModelValuation
+	sum         exactUsageAmount
+	reasons     map[string]struct{}
+	vendors     map[string]bool
+	rateVendors map[string]bool
+	complete    bool
 }
 
 type exactUsageAmount struct {

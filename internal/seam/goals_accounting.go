@@ -75,6 +75,7 @@ type GoalIdentityAccounting struct {
 
 type GoalSpendAccounting struct {
 	Kind           string     `json:"kind"`
+	VendorIDs      []string   `json:"vendor_ids,omitempty"`
 	Currency       string     `json:"currency,omitempty"`
 	ValuedSubtotal *string    `json:"valued_subtotal,omitempty"`
 	Amount         *string    `json:"amount,omitempty"`

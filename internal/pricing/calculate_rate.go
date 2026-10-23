@@ -22,12 +22,23 @@ func selectRate(request seam.PricingEstimateRequest, snapshot *seam.PricingSnaps
 	if request.Counters.InputTokens != nil {
 		total = *request.Counters.InputTokens
 	}
+	period := ""
+	if request.VendorID == "ollama" {
+		var reason string
+		period, reason = ollamaRatePeriod(request, snapshot)
+		if reason != "" {
+			return nil, reason
+		}
+	}
 	var found *seam.PricingRate
 	count := 0
 	exceeded, unbounded, unresolved := false, false, false
 	for i := range snapshot.Rates {
 		rate := &snapshot.Rates[i]
 		if rate.Category != category || !rateMatchesRequest(rate, request) {
+			continue
+		}
+		if period != "" && rate.RatePeriod != period {
 			continue
 		}
 		if rate.ContextBand != "" && rate.ContextMinInclusive == nil && rate.ContextMaxExclusive == nil {

@@ -40,6 +40,9 @@ func mapPricingIdentities(ctx context.Context, vendor string, rates []parsedRate
 	result.Authority = "present"
 	result.IdentityCount = len(identities)
 	result.Fingerprint = identityFingerprint(identities)
+	if vendor == "ollama" {
+		return mapOllamaPricingIdentities(result, rates, identities)
+	}
 	matchedIDs, matchedRates := map[string]bool{}, map[string]bool{}
 	for i := range rates {
 		matches := make([]seam.PricingModelIdentity, 0, 1)
@@ -104,7 +107,51 @@ func applyPublishedIDs(vendor string, rates []parsedRate) {
 		if vendor == "gemini" && rates[i].rate.VendorModelID == "" {
 			rates[i].rate.VendorModelID = "models/" + rates[i].identityKey
 		}
+		if vendor == "ollama" && rates[i].rate.VendorModelID == "" {
+			rates[i].rate.VendorModelID = rates[i].identityKey
+		}
 	}
+}
+
+func mapOllamaPricingIdentities(result identityMapping, rates []parsedRate, identities []seam.PricingModelIdentity) identityMapping {
+	mappedIDs, mappedRates := map[string]bool{}, map[string]bool{}
+	joined := make([]parsedRate, 0, len(rates))
+	for _, item := range rates {
+		itemMapped := false
+		seenModelIDs := map[string]bool{}
+		for _, identity := range identities {
+			if identity.VendorID != "ollama" || identity.VendorModelID == "" || identity.DisplayName == "" || identity.ObservationID == "" || ollamaPricingModelID(identity.VendorModelID) != item.identityKey {
+				continue
+			}
+			if seenModelIDs[identity.VendorModelID] {
+				continue
+			}
+			seenModelIDs[identity.VendorModelID] = true
+			mapped := item
+			mapped.rate.VendorModelID = identity.VendorModelID
+			mapped.rate.ModelDisplayName = identity.DisplayName
+			mapped.rate.ModelObservationID = identity.ObservationID
+			mappedIDs[identity.VendorModelID] = true
+			mappedRates[item.identityKey] = true
+			joined = append(joined, mapped)
+			itemMapped = true
+		}
+		if !itemMapped {
+			joined = append(joined, item)
+		}
+	}
+	result.InventoryWithoutRate, result.RateWithoutInventory = unmappedNames(identities, rates, mappedIDs, mappedRates)
+	return countMapped(result, "ollama", joined)
+}
+
+// ollamaPricingModelID maps a daemon cloud tag to the pricing table's name:
+// "glm-5.3-flash:cloud" -> "glm-5.3-flash", "gpt-oss:120b-cloud" -> "gpt-oss:120b".
+func ollamaPricingModelID(model string) string {
+	model = strings.TrimSuffix(model, ":cloud")
+	if i := strings.LastIndex(model, ":"); i >= 0 {
+		model = model[:i+1] + strings.TrimSuffix(model[i+1:], "-cloud")
+	}
+	return model
 }
 
 func countMapped(result identityMapping, vendor string, rates []parsedRate) identityMapping {

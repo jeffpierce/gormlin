@@ -19,6 +19,7 @@ type parsedPage struct {
 	rates                   []parsedRate
 	identityMapping         identityMapping
 	bands                   openAIBandReport
+	ollama                  ollamaParseReport
 }
 
 func parseSource(ctx context.Context, vendor string, body []byte, supplement *pageSupplement, inventory seam.PricingModelInventory) (parsedPage, error) {
@@ -34,6 +35,8 @@ func parseSource(ctx context.Context, vendor string, body []byte, supplement *pa
 		page, err = parseAnthropicPage(doc)
 	case "gemini":
 		page, err = parseGeminiPage(doc, time.Now())
+	case "ollama":
+		page, err = parseOllamaPage(doc)
 	default:
 		return parsedPage{}, fmt.Errorf("unsupported_vendor")
 	}

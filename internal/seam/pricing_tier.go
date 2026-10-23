@@ -40,6 +40,10 @@ func PricingServiceTierID(vendor, value string) (string, bool) {
 		case "standard", "batch", "flex", "priority":
 			return value, true
 		}
+	case "ollama":
+		if value == "standard" {
+			return "standard", true
+		}
 	}
 	return "", false
 }

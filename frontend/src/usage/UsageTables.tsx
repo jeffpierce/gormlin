@@ -35,12 +35,15 @@ export function UsageTable({ kind, groups, totalTokens, cost }: UsageTableProps)
     {!groups.length ? <p className="usageDashboard__empty">No {kind} usage recorded in this scope.</p>
       : <div className="usageDashboard__tableScroll" role="region" aria-label={title} tabIndex={0}>
         <table className={`usageDashboard__table usageDashboard__table--${kind}`}>
-          <thead><tr>{columns.map((column) => <th scope="col" key={column} title={column === 'Est. cost' ? 'Published-price estimate for this row, not a provider charge. Subscription rows show API-equivalent value.' : undefined}>{column}</th>)}</tr></thead>
+          <thead><tr>{columns.map((column) => <th scope="col" key={column} title={column === 'Est. cost' ? 'Published-price estimate for this row, not a provider charge. Subscription API-equivalent rows are labeled separately.' : undefined}>{column}</th>)}</tr></thead>
           <tbody>{groups.map((group) => {
             const counters = group.totals.counters;
             const share = counters.total_tokens !== null && totalTokens != null && totalTokens > 0
               ? Math.min(100, counters.total_tokens / totalTokens * 100) : null;
-            const name = kind === 'agent' && group.id === '' ? '(direct)' : (group.id || 'Unknown');
+            const provider = group.id.toLowerCase() === 'ollama' || group.id.toLowerCase() === 'vendor-ollama'
+              || group.buckets.some((bucket) => bucket.vendor_id.toLowerCase() === 'ollama' || bucket.vendor_id.toLowerCase() === 'vendor-ollama');
+            const name = kind === 'provider' && provider ? 'Ollama'
+              : kind === 'agent' && group.id === '' ? '(direct)' : (group.id || 'Unknown');
             const lane = configuredClass(group);
             const identity = kind === 'session' && name.length > 8 ? <span className="usageDashboard__sessionId" tabIndex={0} title={name} aria-label={`Session ${name}`}>{`${name.slice(0, 8)}…`}</span> : name;
             return <tr key={group.id}>

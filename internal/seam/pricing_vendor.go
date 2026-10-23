@@ -4,9 +4,11 @@ const (
 	ProviderVendorAnthropic = "VENDOR-ANTHROPIC"
 	ProviderVendorOpenAI    = "VENDOR-OPENAI"
 	ProviderVendorGemini    = "VENDOR-GEMINI"
+	ProviderVendorOllama    = "VENDOR-OLLAMA"
 	PricingSourceAnthropic  = "anthropic"
 	PricingSourceOpenAI     = "openai"
 	PricingSourceGemini     = "gemini"
+	PricingSourceOllama     = "ollama"
 )
 
 // PricingSourceVendorID maps exact provider vendor identity to one supported
@@ -19,6 +21,8 @@ func PricingSourceVendorID(providerVendorID string) (string, bool) {
 		return PricingSourceOpenAI, true
 	case ProviderVendorGemini, PricingSourceGemini:
 		return PricingSourceGemini, true
+	case ProviderVendorOllama, PricingSourceOllama:
+		return PricingSourceOllama, true
 	default:
 		return "", false
 	}

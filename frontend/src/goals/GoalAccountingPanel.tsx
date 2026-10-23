@@ -1,4 +1,5 @@
 import type { GoalAccountingSnapshot, GoalAccountingView, GoalUsageCounters } from '../bridge/goalsWire';
+import { hasOllamaVendor, OLLAMA_RATE_PROVENANCE } from '../usage/usageOllamaProvenance';
 
 const count = (value: number | null): string => value === null ? 'Unknown' : value.toLocaleString();
 const when = (value?: string): string => value ? new Date(value).toLocaleString() : 'Not observed';
@@ -25,6 +26,7 @@ function Spend({ accounting }: { readonly accounting: GoalAccountingView }) {
     <strong>{spendName[entry.kind] ?? entry.kind}</strong>: {entry.amount === undefined || entry.amount === null ? 'Unknown amount' : `${entry.amount} ${entry.currency ?? 'currency unknown'}`}
     {entry.valued_subtotal != null && ` · Valued subtotal ${entry.valued_subtotal} ${entry.currency ?? ''}`}
     {` · ${entry.coverage}`}{entry.reason ? ` · ${entry.reason}` : ''}
+    {entry.kind === 'estimated_api_cost' && entry.valued_subtotal != null && hasOllamaVendor(entry.vendor_ids ?? []) && <span> · {OLLAMA_RATE_PROVENANCE}</span>}
     {entry.estimate_ids.length > 0 && <span> · Estimate refs: {entry.estimate_ids.join(', ')}</span>}
   </li>)}</ul>;
 }

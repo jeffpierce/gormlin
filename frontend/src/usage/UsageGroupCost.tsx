@@ -1,5 +1,6 @@
 import type { UsageGroupValuation, UsageWindowValuation } from './usageWindowValuationWire';
 import { usagePartialCounts as counts } from './usagePartialCounts';
+import { hasOllamaVendor, OLLAMA_RATE_PROVENANCE } from './usageOllamaProvenance';
 
 export interface UsageCostSource {
   readonly valuation?: UsageWindowValuation;
@@ -18,7 +19,7 @@ function rowText(row: UsageGroupValuation): string {
 }
 
 function rowDetail(row: UsageGroupValuation): string {
-  const kind = row.kind === 'api_equivalent' ? 'Subscription API-equivalent value (not subscription spend)' : 'Estimated metered API cost';
+  const kind = row.kind === 'api_equivalent' ? 'Subscription API-equivalent value (not subscription spend)' : 'Estimated API cost';
   const { partial, unpriced } = counts(row);
   const split = row.partial_attempts === undefined ? ''
     : ` ${partial} valued attempt(s) omit some price categories; ${unpriced} attempt(s) have no usable estimate.`;
@@ -40,13 +41,20 @@ export function UsageGroupCost({ dimension, id, source }: {
     const why = 'This host values usage per model only; per-row estimates need a newer host.';
     return <span className="usageDashboard__unknown" title={why} aria-label={why}>not valued per row</span>;
   }
-  const rows = source.valuation.groups.filter((row) => row.dimension === dimension && row.id === id);
+  const rows = source.valuation.groups.filter((row) => row.dimension === dimension
+    && (row.id === id || (dimension === 'provider' && (row.vendor_ids.includes(id)
+      || (hasOllamaVendor(row.vendor_ids) && ['ollama', 'vendor-ollama'].includes(id.toLowerCase()))))));
   if (rows.length === 0) {
     const local = dimension === 'lane' && id === 'local';
     const why = local ? 'Local models have no published price.'
       : 'No metered-API or subscription attempts in this row. Local and no-effect attempts carry no published-price estimate.';
     return <span className="usageDashboard__unknown" title={why} aria-label={why}>{local ? 'no price (local)' : 'not priced'}</span>;
   }
-  const detail = `${rows.map(rowDetail).join(' ')} ${note}`;
-  return <span title={detail} aria-label={`${rows.map(rowText).join('; ')}. ${detail}`}>{rows.map(rowText).join(' · ')}</span>;
+  const ollamaSpend = rows.some((row) => row.kind === 'estimated_api_cost' && hasOllamaVendor(row.rate_vendor_ids));
+  const provenance = ollamaSpend ? ` ${OLLAMA_RATE_PROVENANCE}.` : '';
+  const detail = `${rows.map(rowDetail).join(' ')} ${note}${provenance}`;
+  return <span title={detail} aria-label={`${rows.map(rowText).join('; ')}. ${detail}`}>
+    {rows.map(rowText).join(' · ')}
+    {ollamaSpend && <small className="usageDashboard__costProvenance">{OLLAMA_RATE_PROVENANCE}</small>}
+  </span>;
 }

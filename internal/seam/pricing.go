@@ -46,20 +46,22 @@ type PricingStatus struct {
 }
 
 type PricingRate struct {
-	VendorID              string   `json:"vendor_id"`
-	VendorModelID         string   `json:"vendor_model_id,omitempty"`
-	ModelDisplayName      string   `json:"model_display_name"`
-	ModelObservationID    OpaqueID `json:"model_observation_id,omitempty"`
-	ModelDocumentationURL string   `json:"model_documentation_url,omitempty"`
-	ServiceTier           string   `json:"service_tier"`
-	ContextBand           string   `json:"context_band,omitempty"`
-	ContextMinInclusive   *int64   `json:"context_min_inclusive,omitempty"`
-	ContextMaxExclusive   *int64   `json:"context_max_exclusive,omitempty"`
-	Category              string   `json:"category"`
-	Currency              string   `json:"currency"`
-	PricePerMillion       *string  `json:"price_per_million_tokens,omitempty"`
-	Available             bool     `json:"available"`
-	SourceLocator         string   `json:"source_locator"`
+	VendorID              string                `json:"vendor_id"`
+	VendorModelID         string                `json:"vendor_model_id,omitempty"`
+	ModelDisplayName      string                `json:"model_display_name"`
+	ModelObservationID    OpaqueID              `json:"model_observation_id,omitempty"`
+	ModelDocumentationURL string                `json:"model_documentation_url,omitempty"`
+	ServiceTier           string                `json:"service_tier"`
+	RatePeriod            string                `json:"rate_period,omitempty"`
+	OffPeakWindow         *PricingOffPeakWindow `json:"off_peak_window,omitempty"`
+	ContextBand           string                `json:"context_band,omitempty"`
+	ContextMinInclusive   *int64                `json:"context_min_inclusive,omitempty"`
+	ContextMaxExclusive   *int64                `json:"context_max_exclusive,omitempty"`
+	Category              string                `json:"category"`
+	Currency              string                `json:"currency"`
+	PricePerMillion       *string               `json:"price_per_million_tokens,omitempty"`
+	Available             bool                  `json:"available"`
+	SourceLocator         string                `json:"source_locator"`
 	// RateSource names the document the price was read from:
 	// "published_page" (the vendor's HTML pricing page, the default when
 	// empty) or "published_page_markdown" (the vendor's own markdown rendition
@@ -67,6 +69,14 @@ type PricingRate struct {
 	// snapshot's SourceURL.
 	RateSource    string `json:"rate_source,omitempty"`
 	RateSourceURL string `json:"rate_source_url,omitempty"`
+}
+
+// PricingOffPeakWindow is the UTC price window published by a pricing source.
+// Weekday peak time is half-open [start,end); weekends may be all off-peak.
+type PricingOffPeakWindow struct {
+	WeekdayPeakStartMinuteUTC int  `json:"weekday_peak_start_minute_utc"`
+	WeekdayPeakEndMinuteUTC   int  `json:"weekday_peak_end_minute_utc"`
+	WeekendOffPeakAllDay      bool `json:"weekend_off_peak_all_day"`
 }
 
 type PricingSnapshot struct {
@@ -101,6 +111,7 @@ type PricingRefreshPolicy struct {
 
 type PricingEstimateRequest struct {
 	AttemptID               OpaqueID      `json:"attempt_id"`
+	OperationID             OpaqueID      `json:"operation_id,omitempty"`
 	MeasurementFingerprint  string        `json:"measurement_fingerprint,omitempty"`
 	PricingSnapshotID       OpaqueID      `json:"pricing_snapshot_id,omitempty"`
 	AccountID               OpaqueID      `json:"account_id"`
@@ -115,6 +126,8 @@ type PricingEstimateRequest struct {
 	ModelObservationID      OpaqueID      `json:"model_observation_id,omitempty"`
 	ServiceTier             string        `json:"service_tier"`
 	ServiceTierBasis        string        `json:"service_tier_basis,omitempty"`
+	IntendedClass           string        `json:"intended_class,omitempty"`
+	AttemptedAt             *time.Time    `json:"attempted_at,omitempty"`
 	Kind                    string        `json:"kind"`
 	Counters                UsageCounters `json:"counters"`
 	CacheWrite5mTokens      *int64        `json:"cache_write_5m_tokens,omitempty"`
@@ -155,6 +168,8 @@ type PricingComponent struct {
 	ContextThresholdTokens *int64 `json:"context_threshold_tokens,omitempty"`
 	RateSource             string `json:"rate_source,omitempty"`
 	RateSourceURL          string `json:"rate_source_url,omitempty"`
+	RatePeriod             string `json:"rate_period,omitempty"`
+	RateBasis              string `json:"rate_basis,omitempty"`
 	// Units/Unit/UnitPrice describe a component priced per item rather than
 	// per token (one generated image at its published per-image price).
 	Units     *int64  `json:"units,omitempty"`

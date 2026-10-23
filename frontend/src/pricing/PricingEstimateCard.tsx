@@ -28,6 +28,8 @@ export function PricingEstimateCard({ estimate, title }: Props): ReactElement {
     <section className="pricing__estimate">
       <h3>{title}</h3>
       <p className="pricing__estimateKind">{estimateKind(estimate.kind)}</p>
+      {estimate.vendor_id === 'ollama' && estimate.kind === 'estimated_api_cost' && estimate.service_tier_basis !== 'local_inference'
+        && <p>estimated from Ollama's published rates, not an actual charge</p>}
       <dl>
         <div><dt>Estimate</dt><dd><code>{estimate.estimate_id}</code></dd></div>
         <div>
@@ -54,6 +56,8 @@ export function PricingEstimateCard({ estimate, title }: Props): ReactElement {
               {/* A per-item price (an image) has no per-million rate; its unit price is in the quantity. */}
               {item.units === undefined || item.price_per_million_tokens ? <>{' · '}{item.price_per_million_tokens ?? 'unpriced'} per million</> : null}
               {' · '}{item.amount ?? 'unpriced'} · {item.coverage}
+              {item.rate_period ? ` · rate period: ${item.rate_period.replace(/_/g, '-')}` : ''}
+              {item.rate_basis ? ` · rate basis: ${item.rate_basis.replace(/_/g, ' ')}` : ''}
               {item.reason ? ` — ${item.reason}` : ''}
             </li>
           ))}

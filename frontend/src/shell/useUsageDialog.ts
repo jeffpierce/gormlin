@@ -9,6 +9,7 @@ import type { RouteModelChoice } from '../bridge/routeModelChoiceWire';
 import type { ProviderTopologyObservation } from '../admin/providerTopologyObservation';
 import { contextMeasurementText, contextWindowNotice } from '../usage/contextMeasurementText';
 import { contextMatchesCurrentSelection, contextRequestMatchesSelection } from '../usage/contextScope';
+import { hasOllamaEstimate, OLLAMA_RATE_PROVENANCE } from '../usage/usageOllamaProvenance';
 
 function todayQuery(selectedBindingId?: string, conversationId?: string, routeModel?: RouteModelChoice): UsageSummaryRequest {
   return {
@@ -236,11 +237,13 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
   const compact = (count: number): string => count >= 1_000_000 ? `${(count / 1_000_000).toFixed(1)}M`
     : count >= 1_000 ? `${(count / 1_000).toFixed(1)}k` : String(count);
   const apiSpend = ambientTodayReply?.window_valuation?.estimated_api_cost;
-  const todayCost = apiSpend?.attempt_count
+  const baseTodayCost = apiSpend?.attempt_count
     ? apiSpend.valued_attempts > 0
       ? `~${apiSpend.currency === 'USD' ? '$' : ''}${apiSpend.valued_subtotal} ${apiSpend.currency || 'currency unavailable'} API estimate${apiSpend.unpriced_attempts > 0 ? `; ${apiSpend.unpriced_attempts} unpriced` : ''}`
       : 'API estimate unavailable'
     : undefined;
+  const todayCost = baseTodayCost && hasOllamaEstimate(ambientTodayReply?.window_valuation)
+    ? `${baseTodayCost}; ${OLLAMA_RATE_PROVENANCE}` : baseTodayCost;
   const stripProps: UsageStripAmbientProps = {
     contextTokens: contextInput !== null && contextInput !== undefined && contextLimit !== null && contextLimit !== undefined
       ? `${compact(contextInput)}/${compact(contextLimit)}`

@@ -12,11 +12,20 @@ func (e *Evaluator) requestFor(view seam.UsageAttemptView) (seam.PricingEstimate
 	}
 	class := meta.IntendedClass
 	kind, tier, tierBasis := "", "", ""
+	ollama := pricingVendorFor(meta.VendorID) == "ollama"
 	switch class {
 	case "subscription":
-		kind, tier, tierBasis = seam.PricingAPIEquivalent, e.comparisonTier, "counterfactual_comparison_tier"
+		if ollama {
+			kind, tier, tierBasis = seam.PricingEstimatedAPI, "standard", "ollama_published_usage_credit_rates"
+		} else {
+			kind, tier, tierBasis = seam.PricingAPIEquivalent, e.comparisonTier, "counterfactual_comparison_tier"
+		}
 	case "metered-api":
 		kind = seam.PricingEstimatedAPI
+		if ollama {
+			tier, tierBasis = "standard", "ollama_published_usage_credit_rates"
+			break
+		}
 		observed := ""
 		if view.LastObservation != nil {
 			observed = view.LastObservation.ObservedServiceTier
@@ -34,7 +43,10 @@ func (e *Evaluator) requestFor(view seam.UsageAttemptView) (seam.PricingEstimate
 			return seam.PricingEstimateRequest{}, "unavailable", "provider_service_tier_not_observed"
 		}
 	case "local":
-		return seam.PricingEstimateRequest{}, seam.UsageValuationNotApplicable, "local_route_has_no_published_api_cost"
+		if !ollama {
+			return seam.PricingEstimateRequest{}, seam.UsageValuationNotApplicable, "local_route_has_no_published_api_cost"
+		}
+		kind, tier, tierBasis = seam.PricingEstimatedAPI, "standard", "local_inference"
 	default:
 		return seam.PricingEstimateRequest{}, "unavailable", "intended_billing_class_unknown"
 	}
@@ -42,10 +54,18 @@ func (e *Evaluator) requestFor(view seam.UsageAttemptView) (seam.PricingEstimate
 	if !supported {
 		return seam.PricingEstimateRequest{}, "unavailable", "published_pricing_source_unavailable_for_provider_vendor"
 	}
-	request := seam.PricingEstimateRequest{AttemptID: view.Attribution.AttemptID, VendorID: pricingVendorID,
+	request := seam.PricingEstimateRequest{AttemptID: view.Attribution.AttemptID, OperationID: view.Attribution.OperationID, VendorID: pricingVendorID,
 		VendorModelID: view.Attribution.SelectedBinding.VendorModelID, Kind: kind, ServiceTier: tier,
 		ServiceTierBasis: tierBasis, Counters: view.Counters, CacheWrite5mTokens: view.Counters.CacheWrite5mTokens,
-		CacheWrite1hTokens: view.Counters.CacheWrite1hTokens, UsageCoverage: view.Coverage, BillingLaneID: meta.BillingLaneID}
+		CacheWrite1hTokens: view.Counters.CacheWrite1hTokens, UsageCoverage: view.Coverage, BillingLaneID: meta.BillingLaneID, IntendedClass: class}
+	attemptedAt := view.EffectAt
+	if attemptedAt == nil {
+		attemptedAt = view.DispatchedAt
+	}
+	if attemptedAt != nil {
+		at := attemptedAt.UTC()
+		request.AttemptedAt = &at
+	}
 	selected := view.Attribution.SelectedBinding
 	request.RouteTypeID, request.RouteGeneration, request.ExecutionMode = selected.RouteTypeID, selected.RouteGeneration, selected.ExecutionMode
 	if route := view.Attribution.SelectedRouteModel; route != nil {
@@ -66,6 +86,10 @@ func (e *Evaluator) requestFor(view seam.UsageAttemptView) (seam.PricingEstimate
 	}
 	if request.AttemptID == "" || request.AccountID == "" || request.RouteInstanceID == "" || request.VendorModelID == "" {
 		return seam.PricingEstimateRequest{}, "unavailable", "accepted_model_route_attribution_incomplete"
+	}
+	if ollama && class != "local" && !ollamaCloudExecution(string(request.RouteTypeID), request.VendorModelID) {
+		// A local model run through the signed-in relay bills nothing, even on a subscription lane.
+		request.IntendedClass, request.ServiceTierBasis = "local", "local_inference"
 	}
 	request.GeneratedImages = generatedImages(view.LastObservation)
 	return request, "estimable", ""

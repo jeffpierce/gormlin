@@ -3,6 +3,7 @@ package goalruntime
 import (
 	"context"
 	"math/big"
+	"sort"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -23,12 +24,18 @@ func sumEstimateKind(kind string, attempts []seam.GoalAttemptAccounting, hasUnal
 	allNoEffect := true
 	currencyConflict := false
 	currency := ""
+	vendors := make(map[string]bool)
 	for _, attempt := range attempts {
-		want := kind == "api_equivalent" && attempt.IntendedClass == "subscription" || kind == "estimated_api_cost" && attempt.IntendedClass == "metered-api"
+		ollama := attempt.VendorID == seam.ProviderVendorOllama || attempt.VendorID == seam.PricingSourceOllama
+		want := kind == "api_equivalent" && attempt.IntendedClass == "subscription" ||
+			kind == "estimated_api_cost" && (attempt.IntendedClass == "metered-api" || ollama && attempt.IntendedClass == "subscription")
 		if !want {
 			continue
 		}
 		relevant = true
+		if attempt.VendorID != "" {
+			vendors[attempt.VendorID] = true
+		}
 		if attempt.NoEffectQualified {
 			continue
 		}
@@ -78,6 +85,10 @@ func sumEstimateKind(kind string, attempts []seam.GoalAttemptAccounting, hasUnal
 			complete = false
 		}
 	}
+	for vendor := range vendors {
+		out.VendorIDs = append(out.VendorIDs, vendor)
+	}
+	sort.Strings(out.VendorIDs)
 	if !relevant {
 		out.Coverage, out.Reason = "not_applicable", "no attributed attempts use this billing class"
 		return out
@@ -209,6 +220,7 @@ func (r *Runtime) spendBudgetObservation(ctx context.Context, selected seam.Goal
 			continue
 		}
 		out.Coverage, out.Reason, out.ObservedValue = spend.Coverage, spend.Reason, spend.Amount
+		out.VendorIDs = append([]string{}, spend.VendorIDs...)
 		if out.ObservedValue == nil {
 			out.ObservedValue = spend.ValuedSubtotal
 		}

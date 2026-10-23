@@ -246,7 +246,7 @@ func (s *Store) saveEstimate(ctx context.Context, request seam.PricingEstimateRe
 	if err = tx.Commit(); err != nil {
 		return seam.PricingEstimate{}, err
 	}
-	s.logEstimate(result, request)
+	s.logEstimate(result, request, snapshot)
 	return result, nil
 }
 

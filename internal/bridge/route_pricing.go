@@ -65,7 +65,7 @@ func (r *Router) routePricing(env Envelope, deps Deps, log *slog.Logger) {
 			VendorID string `json:"vendor_id"`
 		}
 		if !decodePricing(env.Payload, &request) || !pricingVendor(request.VendorID) {
-			r.replyError(env, seam.CodeProtocolUnqualified, "Pricing refresh requires vendor_id openai, anthropic or gemini.", log)
+			r.replyError(env, seam.CodeProtocolUnqualified, "Pricing refresh requires vendor_id openai, anthropic, gemini or ollama.", log)
 			return
 		}
 		r.runPricingCommand(env, deps, log, func(ctx context.Context) (any, error) { return deps.Pricing.Refresh(ctx, request.VendorID) })
@@ -184,5 +184,5 @@ func decodePricing(raw json.RawMessage, target any) bool {
 }
 
 func pricingVendor(value string) bool {
-	return value == "openai" || value == "anthropic" || value == "gemini"
+	return value == "openai" || value == "anthropic" || value == "gemini" || value == "ollama"
 }

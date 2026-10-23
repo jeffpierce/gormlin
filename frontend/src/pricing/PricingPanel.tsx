@@ -14,7 +14,7 @@ import type {
 import { pricingVendorName } from './pricingWire';
 import './pricing.css';
 
-const vendors: readonly PricingVendor[] = ['openai', 'anthropic', 'gemini'];
+const vendors: readonly PricingVendor[] = ['openai', 'anthropic', 'gemini', 'ollama'];
 
 function duration(seconds: number): string {
   if (seconds % 86400 === 0) return `${seconds / 86400} days`;
@@ -207,7 +207,7 @@ export function PricingPanel({ client }: { readonly client: HostClient }): React
         <div>
           <h2 id="pricing-heading">Published model pricing</h2>
           <p>
-            Official published rates support API-equivalent estimates. They do not report an invoice
+            Official published rates support API-equivalent and estimated-cost calculations. They do not report an invoice
             or subscription allowance. {refreshPolicyText(refreshPolicy)}
           </p>
         </div>

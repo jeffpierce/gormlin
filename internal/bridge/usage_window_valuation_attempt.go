@@ -22,12 +22,23 @@ func valueUsageAttempt(view seam.UsageAttemptView, values map[seam.OpaqueID]seam
 		return usageModelKey{}, "", usageAttemptValue{}, false
 	}
 	class := view.Attribution.Metadata.IntendedClass
+	pricingVendor, supported := seam.PricingSourceVendorID(view.Attribution.Metadata.VendorID)
+	ollama := supported && pricingVendor == "ollama"
 	kind := ""
 	switch class {
 	case "metered-api":
 		kind = seam.PricingEstimatedAPI
 	case "subscription":
-		kind = seam.PricingAPIEquivalent
+		if ollama {
+			kind = seam.PricingEstimatedAPI
+		} else {
+			kind = seam.PricingAPIEquivalent
+		}
+	case "local":
+		if !ollama {
+			return usageModelKey{}, "", usageAttemptValue{}, false
+		}
+		kind = seam.PricingEstimatedAPI
 	default:
 		return usageModelKey{}, "", usageAttemptValue{}, false
 	}

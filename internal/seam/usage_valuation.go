@@ -58,13 +58,15 @@ const (
 // and kind. A group whose priced attempts disagree on currency has no amount
 // and carries the mixed_currency reason.
 type UsageGroupValuation struct {
-	Dimension        string `json:"dimension"`
-	ID               string `json:"id"`
-	Kind             string `json:"kind"`
-	Currency         string `json:"currency,omitempty"`
-	AttemptCount     int    `json:"attempt_count"`
-	ValuedAttempts   int    `json:"valued_attempts"`
-	UnpricedAttempts int    `json:"unpriced_attempts"`
+	Dimension        string   `json:"dimension"`
+	ID               string   `json:"id"`
+	VendorIDs        []string `json:"vendor_ids"`
+	RateVendorIDs    []string `json:"rate_vendor_ids"`
+	Kind             string   `json:"kind"`
+	Currency         string   `json:"currency,omitempty"`
+	AttemptCount     int      `json:"attempt_count"`
+	ValuedAttempts   int      `json:"valued_attempts"`
+	UnpricedAttempts int      `json:"unpriced_attempts"`
 	// PartialAttempts are valued attempts whose estimate omits categories.
 	// They are also counted in UnpricedAttempts; attempts with no usable
 	// estimate at all are UnpricedAttempts - PartialAttempts.
