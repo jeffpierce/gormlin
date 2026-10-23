@@ -14,9 +14,9 @@ import { stateFor } from '../state-vocab';
  */
 const THINKING_GLYPH_COLOR = stateFor('pending').colorToken;
 
-export function ThinkingGlyph() {
+export function ThinkingGlyph({ pulse = false }: { readonly pulse?: boolean }) {
   return (
-    <span aria-hidden="true">
+    <span className={pulse ? 'gormlinTranscript__waitingGlyph' : undefined} aria-hidden="true">
       <svg width="15" height="15" viewBox="0 0 12 12" aria-hidden="true" focusable="false" style={{ color: THINKING_GLYPH_COLOR }}>
         <circle cx="6" cy="6" r="4" fill="none" stroke="currentColor" strokeWidth="1.5" />
       </svg>

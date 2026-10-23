@@ -1,4 +1,5 @@
 .pendingInbox__status, .pendingInbox__actions, .pendingInbox__images { color: var(--color-text-secondary); font-size: var(--font-size-11-5); font-weight: 400; }
+.pendingInbox__state { display: inline-flex; align-items: center; gap: var(--space-xs); }
 .pendingInbox__actions { position: relative; }
 .pendingInbox__actions summary { cursor: pointer; }
 .pendingInbox__actions[open] { flex: 1 1 100%; }

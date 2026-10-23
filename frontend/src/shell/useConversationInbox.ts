@@ -9,9 +9,17 @@ import { typedErrorOf } from './transcriptModel';
 export interface PendingInboxChip {
   readonly item: InboxItem; readonly held: boolean; readonly submitting?: boolean; readonly error?: string;
 }
-type Held = { chip: PendingInboxChip; images: readonly ComposerImage[]; phase: 'held' | 'submitting' | 'unconfirmed'; timer?: ReturnType<typeof setTimeout> };
+type Held = { chip: PendingInboxChip; images: readonly ComposerImage[]; phase: 'held' | 'submitting' | 'unconfirmed'; timer?: ReturnType<typeof setTimeout>; noAckTimer?: ReturnType<typeof setTimeout>; unconfirmedTimer?: ReturnType<typeof setTimeout> };
 type Announce = (level: 'polite' | 'assertive', message: string, clearIfCurrent?: string) => void;
 const WAITING_FOR_DELIVERY = 'Message saved, waiting for delivery.';
+const NOT_CONFIRMED = 'Not confirmed by Gormlin yet';
+
+function clearAcknowledgementTimers(local: Held): void {
+  if (local.noAckTimer !== undefined) clearTimeout(local.noAckTimer);
+  if (local.unconfirmedTimer !== undefined) clearTimeout(local.unconfirmedTimer);
+  local.noAckTimer = undefined;
+  local.unconfirmedTimer = undefined;
+}
 
 export function useConversationInbox(client: HostClient, journal: ConversationJournal,
   activeID: MutableRefObject<string | null>, announce?: Announce, holdMS = 1500) {
@@ -66,14 +74,30 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
     if (local.timer !== undefined) clearTimeout(local.timer);
     local.timer = undefined;
     local.phase = 'submitting'; local.chip = { ...local.chip, submitting: true, error: undefined }; changed();
+    const submittedAt = Date.now();
+    local.noAckTimer = setTimeout(() => {
+      if (held.current.get(itemID) !== local || local.phase !== 'submitting') return;
+      void client.uiEvent({ level: 'info', event: 'conversation.send.no_ack', surface: 'chat',
+        operation_id: itemID, conversation_id: id,
+        fields: { identity_kind: 'inbox_item_id', elapsed_ms: Date.now() - submittedAt, decision: 'no_ack' } }).catch(() => undefined);
+    }, 5_000);
+    local.unconfirmedTimer = setTimeout(() => {
+      if (held.current.get(itemID) !== local || local.phase !== 'submitting') return;
+      local.phase = 'unconfirmed'; local.chip = { ...local.chip, submitting: false, error: NOT_CONFIRMED }; changed();
+    }, 10_000);
     try {
       const item = await client.conversationInboxSubmit(scope, itemID, local.chip.item.content, mode, route ?? undefined);
+      clearAcknowledgementTimers(local);
       held.current.delete(itemID); changed();
       mutate(id, (latest) => ({ ...latest, inbox: [...latest.inbox.filter((row) => row.item_id !== itemID), item] }));
       announce?.('polite', item.state === 'pending' ? WAITING_FOR_DELIVERY : `Message ${item.state}.`);
       void refresh(id); void poll(id);
     } catch (error) {
-      local.phase = 'unconfirmed'; local.chip = { ...local.chip, submitting: false, error: typedErrorOf(error)?.message ?? 'Submission was not confirmed. Retry checks the same saved message identity.' };
+      clearAcknowledgementTimers(local);
+      const typed = typedErrorOf(error);
+      const message = typed?.code === 'reply-timeout' || Date.now() - submittedAt >= 9_500 ? NOT_CONFIRMED
+        : typed?.message || 'Submission was not confirmed. Retry checks the same saved message identity.';
+      local.phase = 'unconfirmed'; local.chip = { ...local.chip, submitting: false, error: message };
       changed(); announce?.('assertive', local.chip.error!); void refresh(id);
     }
   }, [announce, client, current, mutate, poll, refresh]);

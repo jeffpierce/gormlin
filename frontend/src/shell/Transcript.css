@@ -100,10 +100,18 @@
 .gormlinTranscript__message[data-role='user'] .gormlinTranscript__text { border-left: 2px solid var(--color-chat-quote-border); padding-left: 16px; line-height: var(--line-height-chat-user); }
 .gormlinTranscript__message[data-role='assistant'] { gap: 11px; }
 .gormlinTranscript__message[data-role='assistant'] .gormlinTranscript__roleLabel { color: var(--color-chat-prime); }
+.gormlinTranscript__waitingRow { cursor: default; font-style: italic; }
+.gormlinTranscript__waitingGlyph { animation: gormlinWaitingPulse 1.2s ease-in-out infinite; }
+.gormlinTranscript__waitingAnnouncement {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap;
+}
+@keyframes gormlinWaitingPulse { 50% { opacity: .35; } }
 
 @media (prefers-reduced-motion: reduce) {
   .gormlinTranscript * {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+  .gormlinTranscript__waitingGlyph { animation: none; }
 }

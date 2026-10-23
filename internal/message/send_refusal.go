@@ -16,12 +16,14 @@ func (a *Authority) recordWorkRefusal(ctx context.Context, cmd seam.SendCommand,
 		return accepted, false, fmt.Errorf("message: work decision callback returned decision and replay")
 	}
 	if existing != nil {
+		logSendAcceptance(log, cmd, *existing, "same_command_replay")
 		return *existing, true, nil
 	}
 	if decision == nil {
 		return accepted, false, fmt.Errorf("message: work decision callback returned no observation")
 	}
 	if decision.Observation.Envelope.OperationID != accepted.Envelope.OperationID {
+		logSendAcceptance(log, cmd, decision.Observation, "work_decision_replay")
 		return decision.Observation, true, nil
 	}
 	accepted = decision.Observation
@@ -29,6 +31,7 @@ func (a *Authority) recordWorkRefusal(ctx context.Context, cmd seam.SendCommand,
 	if accepted.Error != nil {
 		emittedError = *accepted.Error
 	}
+	logSendAcceptance(log, cmd, accepted, string(emittedError.Code))
 	if err := sink.Accepted(accepted); err != nil {
 		return accepted, false, fmt.Errorf("message: emit work refusal accepted: %w", err)
 	}

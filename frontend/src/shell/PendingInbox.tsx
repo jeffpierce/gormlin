@@ -3,6 +3,8 @@ import type { PendingInboxChip } from './useConversationInbox';
 import { renderChildResultInput } from './ChildResultInput';
 import { TranscriptMarkdown } from './TranscriptMarkdown';
 import { reviewFeedbackText } from './reviewFeedbackInput';
+import { StatusIndicator } from '../primitives/status-indicator';
+import { stateFor } from '../state-vocab';
 import './PendingInbox.css';
 
 export interface InboxComposerControl {
@@ -19,9 +21,14 @@ export interface InboxComposerControl {
 }
 
 const textOf = (chip: PendingInboxChip) => chip.item.content.blocks.filter((block) => block.type === 'text').map((block) => block.text).join('\n');
-const statusOf = (chip: PendingInboxChip) => chip.submitting || chip.item.state === 'preparing' ? 'Sending'
-  : chip.error ? 'Not confirmed' : chip.item.state === 'failed' && ['ERR-CANCELLED', 'cancelled_before_handoff'].includes(chip.item.cause ?? '') ? 'Stopped'
+const statusOf = (chip: PendingInboxChip) => chip.error ? chip.error
+  : chip.submitting || chip.held || chip.item.state === 'preparing' ? 'Sending'
+    : chip.item.state === 'failed' && ['ERR-CANCELLED', 'cancelled_before_handoff'].includes(chip.item.cause ?? '') ? 'Stopped'
     : chip.item.state === 'failed' ? 'Delivery failed' : chip.item.state === 'removed' ? 'Removed' : 'Queued';
+const stateOf = (chip: PendingInboxChip) => chip.error || chip.submitting || chip.held
+  || ['pending', 'preparing'].includes(chip.item.state) ? 'pending'
+    : chip.item.state === 'failed' && ['ERR-CANCELLED', 'cancelled_before_handoff'].includes(chip.item.cause ?? '') ? 'cancelled'
+      : chip.item.state === 'failed' ? 'failed' : 'cancelled';
 const editable = (chip: PendingInboxChip) => !chip.submitting && !chip.error && (chip.held || chip.item.state === 'pending');
 const actionable = (chip: PendingInboxChip) => editable(chip) || chip.item.state === 'failed' || chip.item.state === 'removed' || Boolean(chip.error);
 
@@ -51,9 +58,9 @@ export function PendingInboxStatus({ chip, control }: { chip: PendingInboxChip; 
     catch (failure) { setError(failure instanceof Error ? failure.message : 'The pending message could not be changed.'); }
     finally { setBusy(false); }
   };
-  if (!actionable(chip)) return <span className="pendingInbox__status" role="status">{statusOf(chip)}</span>;
+  if (!actionable(chip)) return <span className="pendingInbox__status" role="status"><StatusIndicator state={stateFor(stateOf(chip))} showWord={false} />{statusOf(chip)}</span>;
   return <details className="pendingInbox__actions">
-    <summary className="target-size">{statusOf(chip)}</summary>
+    <summary className="target-size"><span className="pendingInbox__state"><StatusIndicator state={stateFor(stateOf(chip))} showWord={false} />{statusOf(chip)}</span></summary>
     <div className="pendingInbox__actionBody">
       {chip.item.cause && <span>{chip.item.cause}</span>}
       {editing ? <><textarea aria-label="Edit pending message" value={draft} onChange={(event) => setDraft(event.target.value)} />

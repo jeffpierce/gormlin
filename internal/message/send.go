@@ -8,32 +8,20 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Send validates and appends an operation to the command FIFO. Provider
-// dispatch runs afterward; the command type cannot carry credentials.
 type admissionFunc func(context.Context, seam.SendCommand, seam.Accepted) (*seam.Accepted, error)
 type workDecisionFunc func(context.Context, seam.SendCommand, seam.Accepted, seam.Outcome) (*seam.WorkAdmissionDecision, *seam.Accepted, error)
 
-func (a *Authority) Send(ctx context.Context, cmd seam.SendCommand, sink Sink) (seam.Accepted, error) {
-	accepted, _, err := a.send(ctx, cmd, sink, func(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted) (*seam.Accepted, error) {
-		if a.journal == nil {
-			return nil, nil
-		}
-		if err := a.journal.BeginDispatch(ctx, cmd, accepted); err != nil {
-			return nil, err
-		}
-		return nil, nil
-	}, nil)
-	return accepted, err
-}
-
 func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, admit admissionFunc, decide workDecisionFunc) (seam.Accepted, bool, error) {
+	operationID := seam.NewOpaqueID()
+	traceID := seam.NewOpaqueID()
 	if !a.beginSend() {
-		return seam.Accepted{}, false, runtimeAdmissionFailure("message_authority_closed")
+		failure := runtimeAdmissionFailure("message_authority_closed")
+		logSendAcceptance(a.logWith(operationID, traceID), cmd,
+			seam.Accepted{Envelope: seam.Envelope{OperationID: operationID}, State: seam.AcceptanceRejected}, string(failure.Code))
+		return seam.Accepted{}, false, failure
 	}
 	defer a.admissionWG.Done()
 	now := time.Now().UTC()
-	operationID := seam.NewOpaqueID()
-	traceID := seam.NewOpaqueID()
 	causalID := seam.NewOpaqueID()
 	if cmd.Origin != nil && cmd.Origin.Work != nil {
 		cmd.OperationID, cmd.TraceID = operationID, traceID
@@ -162,6 +150,7 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 		if decide != nil {
 			return a.recordWorkRefusal(ctx, cmd, accepted, *typedErr, sink, decide, log)
 		}
+		logSendAcceptance(log, cmd, accepted, string(typedErr.Code))
 		if err := sink.Accepted(accepted); err != nil {
 			return accepted, false, fmt.Errorf("message: emit rejected accepted: %w", err)
 		}
@@ -180,6 +169,7 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 	permissionTier := seam.ResolvePermissionTier(settings.ConversationPermissionTiers[string(cmd.ConversationID)], "", settings.DefaultPermissionTier, revision)
 	op := &opState{configRevision: revision, permissionTier: permissionTier, workspaceRoot: settings.WorkspaceRoot, workspaceSource: workspaceSelection.Source, workspaceRevision: workspaceSelection.Revision, standingAgentID: cmd.StandingAgentID, conversationID: cmd.ConversationID, operationID: operationID, traceID: traceID, commandID: cmd.CommandID, binding: binding, routeModel: routeModel, generalSettings: settings, acceptedAt: now}
 	op.usageMetadata = provider.metadata
+	sink = &firstEventLogSink{down: sink, log: log, op: op}
 	op.requestSettings = seam.CloneModelRequestSettings(requestSettings)
 	op.hostGate = make(chan struct{})
 	op.hostCallsChanged = make(chan struct{})
@@ -192,6 +182,7 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 		if decide != nil {
 			return a.recordWorkRefusal(ctx, cmd, accepted, typed, sink, decide, log)
 		}
+		logSendAcceptance(log, cmd, accepted, string(typed.Code))
 		if err := sink.Accepted(accepted); err != nil {
 			return accepted, false, err
 		}
@@ -234,6 +225,7 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 		if decide != nil {
 			return a.recordWorkRefusal(ctx, cmd, rejected, typed, sink, decide, log)
 		}
+		logSendAcceptance(log, cmd, rejected, string(typed.Code))
 		if emitErr := sink.Accepted(rejected); emitErr != nil {
 			return rejected, false, fmt.Errorf("message: emit journal rejection accepted: %w", emitErr)
 		}
@@ -244,6 +236,7 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 	}
 	if existing != nil {
 		a.releaseUndispatched(op)
+		logSendAcceptance(log, cmd, *existing, "same_command_replay")
 		return *existing, true, nil
 	}
 	a.captureGoalExecution(ctx, job, log)
@@ -288,6 +281,7 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 		"decision_point", "route_selection", "queue_depth", depth+1, "bound", 0,
 		"config_revision", revision, "workspace_root", settings.WorkspaceRoot,
 		"workspace_source", workspaceSelection.Source, "workspace_revision", workspaceSelection.Revision)
+	logSendAcceptance(log, cmd, accepted, "admitted_to_dispatch_queue")
 
 	if err := job.sink.Accepted(accepted); err != nil {
 		return accepted, false, fmt.Errorf("message: emit accepted: %w", err)

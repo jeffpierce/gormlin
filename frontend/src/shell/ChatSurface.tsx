@@ -37,6 +37,7 @@ import { selectedAccountNotice } from './selectedAccountNotice';
 import { imageOutputNotice } from './imageOutputNotice';
 import { sameRouteModelSelection } from './routeModelChoice';
 import { retiredModelFailureOperations } from './retiredModelFailure';
+import { waitingReplyFor } from './conversationWaitingReply';
 
 type Controller = ReturnType<typeof useConversationControllers>;
 type ModelPicker = ReturnType<typeof useComposerModelOptions>;
@@ -102,6 +103,7 @@ export function ChatSurface({
     busy: hasActiveConversationWork(host.active) };
   const represented = representedInboxIDs(host.messages);
   const turnRoutes = useTurnRoutes(host.client, conversationId, host.messages);
+  const waitingReply = waitingReplyFor(host.active, host.operations, modelPicker.options);
   const accountNotice = selectedAccountNotice(host.providerTopology.view, effectiveRouteChoice?.account_id);
   const selectedOption = effectiveRouteChoice ? modelPicker.options.find((option) => option.routeModel && sameRouteModelSelection(option.routeModel, effectiveRouteChoice)) : undefined;
   const imageNotice = imageOutputNotice(host.providerTopology.view, effectiveRouteChoice?.account_id, selectedOption?.capabilities);
@@ -130,7 +132,7 @@ export function ChatSurface({
         run={runConversationAction} />
       <div className="layout__transcript">
         <TranscriptViewport key={conversationId ?? 'no-active-conversation'} revision={`${inbox.chips.map((chip) => `${chip.item.item_id}:${chip.item.state}:${chip.submitting}:${chip.error}`).join(',')}:${transcriptContentRevision}:${compact ? controlPanels.inlineReview?.revision ?? '' : ''}:${workflowError ?? ''}:${pasteError ?? ''}:${modelPicker.error}:${effortMutation.error ?? ''}:${usage.stripProps.error ?? ''}:${usage.notReadyNotice}:${usage.stripProps.cacheSpike ?? ''}:${host.chatModelsError ?? ''}:${host.operations.map((operation) => `${operation.requestId}:${operation.state}`).join(',')}:${host.active?.liveOperations.map((operation) => operation.provider_wait?.until ?? '').join(',') ?? ''}:${host.images.map((item) => `${item.id}:${item.state}:${item.error ?? ''}`).join(',')}`}>
-          <Transcript emptyMessage={branchEmptyMessage(conversationId, host.catalog, chatTabs)} pendingInbox={inbox} turnRoutes={turnRoutes} thinkingDefaultOpen={displayDefaults.showThinkingByDefault ?? true} messages={host.messages} assistantLabel={host.active?.coordinate.standing_agent_id} viewerPrincipalId={host.ready?.endpoint?.principal_id} renderToolCall={renderToolCall} parentConversationId={conversationId} onOpenChildResult={childNavigation.handleOpenChildResult} onOpenLink={openTranscriptLink}
+          <Transcript emptyMessage={branchEmptyMessage(conversationId, host.catalog, chatTabs)} pendingInbox={inbox} turnRoutes={turnRoutes} waitingReply={waitingReply} thinkingDefaultOpen={displayDefaults.showThinkingByDefault ?? true} messages={host.messages} assistantLabel={host.active?.coordinate.standing_agent_id} viewerPrincipalId={host.ready?.endpoint?.principal_id} renderToolCall={renderToolCall} parentConversationId={conversationId} onOpenChildResult={childNavigation.handleOpenChildResult} onOpenLink={openTranscriptLink}
             onBranch={conversationId ? (request) => runConversationAction(host.branch(conversationId, request)) : undefined} localNotices={<>
             {host.active?.branchNotice && <TranscriptLocalNotice message={host.active.branchNotice} action="Dismiss" onAction={host.dismissBranchNotice} />}
             {(workflowError || host.active?.stale) && <TranscriptLocalNotice message={workflowError || host.active!.stale!} action="Refresh saved state" onAction={() => runConversationAction(host.refreshTranscript())} />}{pasteError && <TranscriptLocalNotice message={pasteError} />}

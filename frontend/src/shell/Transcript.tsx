@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ToolResultBlock } from './transcriptModel';
 import './Transcript.css';
 import { VerifiedImageView } from './VerifiedImageView';
@@ -15,6 +15,8 @@ import { PendingInboxStatuses, type InboxComposerControl } from './PendingInbox'
 import type { TurnRoute } from '../bridge/turnRouteRequests';
 import { TurnRouteLabel, firstAssistantPerOperation } from './TurnRouteLabel';
 import { TranscriptMessageActions, type TranscriptBranchRequest } from './TranscriptMessageActions';
+import { TranscriptWaitingRow } from './TranscriptWaitingRow';
+import type { WaitingReply } from './conversationWaitingReply';
 
 /*
  * Design anchors:
@@ -127,6 +129,7 @@ export interface TranscriptProps<TToolCall = unknown> {
   readonly turnRoutes?: ReadonlyMap<string, TurnRoute>;
   /** Branch from a saved answer, or edit and resend a saved message, into a new conversation. */
   readonly onBranch?: (request: TranscriptBranchRequest) => void;
+  readonly waitingReply?: WaitingReply | null;
 }
 
 const ROLE_LABEL: Record<TranscriptRole, string> = {
@@ -228,8 +231,17 @@ function TranscriptSegmentView<TToolCall>({
   );
 }
 
-export function Transcript<TToolCall = unknown>({ messages, renderToolCall, parentConversationId, onOpenChildResult, onOpenLink, localNotices, emptyMessage = 'No messages yet.', assistantLabel = ROLE_LABEL.assistant, viewerPrincipalId, live = true, thinkingDefaultOpen = true, pendingInbox, turnRoutes, onBranch }: TranscriptProps<TToolCall>) {
+export function Transcript<TToolCall = unknown>({ messages, renderToolCall, parentConversationId, onOpenChildResult, onOpenLink, localNotices, emptyMessage = 'No messages yet.', assistantLabel = ROLE_LABEL.assistant, viewerPrincipalId, live = true, thinkingDefaultOpen = true, pendingInbox, turnRoutes, onBranch, waitingReply }: TranscriptProps<TToolCall>) {
   const presentation = compactStoppedMessages(messages);
+  const announcedWaits = useRef(new Set<string>());
+  const [announcementID, setAnnouncementID] = useState('');
+  useEffect(() => {
+    if (waitingReply === null || waitingReply === undefined) { setAnnouncementID(''); return; }
+    if (announcedWaits.current.has(waitingReply.operationId)) return;
+    announcedWaits.current.add(waitingReply.operationId);
+    setAnnouncementID(waitingReply.operationId);
+  }, [waitingReply?.operationId]);
+  const announceWaiting = waitingReply !== null && waitingReply !== undefined && announcementID === waitingReply.operationId;
   const labeled = turnRoutes && turnRoutes.size > 0 ? firstAssistantPerOperation(presentation.messages) : undefined;
   const agentLabel = assistantLabel.startsWith('agent:') ? assistantLabel.split(':')[1] || assistantLabel : assistantLabel;
   return (
@@ -265,6 +277,8 @@ export function Transcript<TToolCall = unknown>({ messages, renderToolCall, pare
             </div>
           </article>
         ))}
+        {waitingReply && <TranscriptWaitingRow key={waitingReply.operationId} assistantLabel={assistantLabel}
+          modelName={waitingReply.modelName} announce={announceWaiting} />}
         {localNotices}
       </div>
     </div>
