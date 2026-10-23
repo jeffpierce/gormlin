@@ -22,6 +22,7 @@ const bool = (value: unknown, label: string): boolean => {
 };
 const optionalText = (value: unknown, label: string): string | undefined => value === undefined || value === null ? undefined : text(value, label);
 const optionalInteger = (value: unknown, label: string): number | undefined => value === undefined || value === null ? undefined : integer(value, label);
+const optionalBool = (value: unknown, label: string): boolean | undefined => value === undefined || value === null ? undefined : bool(value, label);
 const list = (value: unknown, label: string): readonly unknown[] => {
   if (!Array.isArray(value) || value.length > 4096) throw new Error(`Malformed provider topology ${label}.`);
   return value;
@@ -37,6 +38,8 @@ const bindingStatuses = ['configured', 'activated', 'held'] as const;
 const sourceClasses = ['environment', 'pasted_key', 'sign_in_file', 'local_endpoint', 'unknown'] as const;
 const signInStates = ['chatgpt', 'not_signed_in', 'not_chatgpt', 'unreadable'] as const;
 const signInNotices = ['not_signed_in', 'not_chatgpt', 'unreadable', 'shared_sign_in', 'shared_login', 'login_changed'] as const;
+const readinessValues = ['ready', 'needs_attention', 'not_checked'] as const;
+const credentialEvidenceValues = ['resolved', 'missing', 'failed'] as const;
 /** A Codex sign-in's observed state and payer notice. A value this build does not know is left out, never fatal. */
 const known = <T extends string>(value: unknown, values: readonly T[]): T | undefined =>
   typeof value === 'string' && values.includes(value as T) ? value as T : undefined;
@@ -51,6 +54,23 @@ const parseSignIn = (x: JsonObject) => {
   };
 };
 
+function parseReadinessEvidence(raw: unknown, label: string) {
+  const x = object(raw, label);
+  const listingAt = optionalText(x.last_listing_at, 'last_listing_at');
+  const replyAt = optionalText(x.last_reply_at, 'last_reply_at');
+  for (const value of [listingAt, replyAt]) {
+    if (value !== undefined && Number.isNaN(Date.parse(value))) throw new Error(`Malformed provider topology ${label} time.`);
+  }
+  return {
+    credential: oneOf(x.credential, credentialEvidenceValues, 'readiness credential'),
+    ...(listingAt === undefined ? {} : { last_listing_at: listingAt }),
+    ...optionalField(x, 'last_listing_ok', optionalBool),
+    ...optionalField(x, 'last_listing_model_count', optionalInteger),
+    ...(replyAt === undefined ? {} : { last_reply_at: replyAt }),
+    ...optionalField(x, 'last_reply_ok', optionalBool),
+  };
+}
+
 export function parseProviderTopology(value: unknown): ProviderTopologyPayload {
   const root = object(value, 'reply');
   if (text(root.schema_version, 'schema_version') !== PROVIDER_TOPOLOGY_SCHEMA) throw new Error('Malformed provider topology schema version.');
@@ -58,7 +78,7 @@ export function parseProviderTopology(value: unknown): ProviderTopologyPayload {
   const parseAccounts = list(root.accounts, 'accounts').map((raw, i) => { const x = object(raw, `accounts[${i}]`); return { account_id: text(x.account_id, 'account_id'), vendor_id: text(x.vendor_id, 'vendor_id'), label: text(x.label, 'label'), purpose: text(x.purpose, 'purpose'), enabled: bool(x.enabled, 'enabled'), ...(x.image_generation === true ? { image_generation: true } : {}) }; });
   const parseLanes = list(root.billing_lanes, 'billing_lanes').map((raw, i) => { const x = object(raw, `billing_lanes[${i}]`); return { billing_lane_id: text(x.billing_lane_id, 'billing_lane_id'), label: text(x.label, 'label'), intended_class: text(x.intended_class, 'intended_class') }; });
   const parseCredentials = list(root.credentials, 'credentials').map((raw, i) => { const x = object(raw, `credentials[${i}]`); const sourceClass = x.source_class === undefined || x.source_class === null ? undefined : oneOf(x.source_class, sourceClasses, 'source_class'); return { credential_reference_id: text(x.credential_reference_id, 'credential_reference_id'), account_id: text(x.account_id, 'account_id'), source_id: text(x.source_id, 'source_id'), enabled: bool(x.enabled, 'enabled'), ...(sourceClass === undefined ? {} : { source_class: sourceClass }), ...optionalField(x, 'source_kind', optionalText), ...optionalField(x, 'environment_name', optionalText), ...optionalField(x, 'sign_in_location', optionalText), ...parseSignIn(x) }; });
-  const parseRoutes = list(root.routes, 'routes').map((raw, i) => { const x = object(raw, `routes[${i}]`); return { route_instance_id: text(x.route_instance_id, 'route_instance_id'), account_id: text(x.account_id, 'account_id'), route_type_id: text(x.route_type_id, 'route_type_id'), credential_reference_id: text(x.credential_reference_id, 'credential_reference_id'), label: text(x.label, 'label'), enabled: bool(x.enabled, 'enabled'), generation: integer(x.generation, 'generation'), ...optionalField(x, 'billing_lane_id', optionalText), execution_modes: x.execution_modes === undefined ? [] : list(x.execution_modes, 'execution_modes').map((mode) => oneOf(mode, executionModes, 'execution_mode')), availability: x.availability === undefined ? 'pending' as const : oneOf(x.availability, ['active', 'unavailable', 'disabled', 'pending'] as const, 'availability'), ...optionalField(x, 'unavailable_cause', optionalText), ...optionalField(x, 'unavailable_message', optionalText), ...optionalField(x, 'unavailable_at', optionalText) }; });
+  const parseRoutes = list(root.routes, 'routes').map((raw, i) => { const x = object(raw, `routes[${i}]`); return { route_instance_id: text(x.route_instance_id, 'route_instance_id'), account_id: text(x.account_id, 'account_id'), route_type_id: text(x.route_type_id, 'route_type_id'), credential_reference_id: text(x.credential_reference_id, 'credential_reference_id'), label: text(x.label, 'label'), enabled: bool(x.enabled, 'enabled'), generation: integer(x.generation, 'generation'), ...optionalField(x, 'billing_lane_id', optionalText), execution_modes: x.execution_modes === undefined ? [] : list(x.execution_modes, 'execution_modes').map((mode) => oneOf(mode, executionModes, 'execution_mode')), availability: x.availability === undefined ? 'pending' as const : oneOf(x.availability, ['active', 'unavailable', 'disabled', 'pending'] as const, 'availability'), ...optionalField(x, 'unavailable_cause', optionalText), ...optionalField(x, 'unavailable_message', optionalText), ...optionalField(x, 'unavailable_at', optionalText), readiness: oneOf(x.readiness, readinessValues, 'readiness'), evidence: parseReadinessEvidence(x.evidence, `routes[${i}].evidence`), ...optionalField(x, 'cause', optionalText) }; });
   const parseBindings = list(root.bindings, 'bindings').map((raw, i) => { const x = object(raw, `bindings[${i}]`); return { model_binding_id: text(x.model_binding_id, 'model_binding_id'), route_instance_id: text(x.route_instance_id, 'route_instance_id'), account_id: text(x.account_id, 'account_id'), route_type_id: text(x.route_type_id, 'route_type_id'), route_generation: integer(x.route_generation, 'route_generation'), vendor_model_id: text(x.vendor_model_id, 'vendor_model_id'), execution_mode: oneOf(x.execution_mode, executionModes, 'execution_mode'), billing_lane_id: text(x.billing_lane_id, 'billing_lane_id'), label: text(x.label, 'label'), enabled: bool(x.enabled, 'enabled'), status: oneOf(x.status, bindingStatuses, 'status'), ...(optionalText(x.hold_cause, 'hold_cause') === undefined ? {} : { hold_cause: optionalText(x.hold_cause, 'hold_cause') }), ...optionalField(x, 'credential_reference_id', optionalText), ...optionalField(x, 'credential_generation', optionalInteger), ...optionalField(x, 'resolver_revision', optionalInteger), ...optionalField(x, 'source_revision', optionalInteger), ...optionalField(x, 'reference_revision', optionalInteger), ...optionalField(x, 'grant_revision', optionalInteger), ...optionalField(x, 'pin_id', optionalText), ...optionalField(x, 'pin_revision', optionalInteger), ...optionalField(x, 'subject_namespace', optionalText) }; });
   const parseHome = (raw: unknown, label: string) => parseNativeHome(raw, `provider topology ${label}`, true);
   const parseRuntime = list(root.runtime_bindings, 'runtime_bindings').map((raw, i) => { const x = object(raw, `runtime_bindings[${i}]`); const expiry = optionalText(x.credential_expires_at, 'credential_expires_at'); if (expiry !== undefined && Number.isNaN(Date.parse(expiry))) throw new Error('Malformed provider topology credential_expires_at.'); return { model_binding_id: text(x.model_binding_id, 'model_binding_id'), account_id: text(x.account_id, 'account_id'), route_instance_id: text(x.route_instance_id, 'route_instance_id'), route_type_id: text(x.route_type_id, 'route_type_id'), route_generation: integer(x.route_generation, 'route_generation'), vendor_model_id: text(x.vendor_model_id, 'vendor_model_id'), execution_mode: oneOf(x.execution_mode, executionModes, 'execution_mode'), vendor_id: text(x.vendor_id, 'vendor_id'), account_label: text(x.account_label, 'account_label'), billing_lane_id: text(x.billing_lane_id, 'billing_lane_id'), intended_class: text(x.intended_class, 'intended_class'), configured_auth_source: text(x.configured_auth_source, 'configured_auth_source'), credential_reference_id: text(x.credential_reference_id, 'credential_reference_id'), credential_generation: integer(x.credential_generation, 'credential_generation'), pin_id: text(x.pin_id, 'pin_id'), pin_revision: integer(x.pin_revision, 'pin_revision'), expected_auth_class: text(x.expected_auth_class, 'expected_auth_class'), native_home: parseHome(x.native_home, `runtime_bindings[${i}].native_home`), ...(expiry === undefined ? {} : { credential_expires_at: expiry }) }; });

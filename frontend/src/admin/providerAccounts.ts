@@ -1,4 +1,4 @@
-import type { ProviderTopologyAccount, ProviderTopologyBinding, ProviderTopologyPayload, ProviderTopologyRoute, ProviderTopologyRuntimeBinding, } from '../bridge/providerAdminWire';
+import type { ProviderTopologyAccount, ProviderTopologyBinding, ProviderTopologyCredential, ProviderTopologyPayload, ProviderTopologyRoute, ProviderTopologyRuntimeBinding, } from '../bridge/providerAdminWire';
 import { currentProviderTopology } from '../bridge/providerCatalog';
 import { stateFor, type PresentationState } from '../state-vocab';
 /*
@@ -14,6 +14,8 @@ export interface ProviderModelRow {
 }
 export interface ProviderRouteRow {
     readonly route: ProviderTopologyRoute;
+    readonly credential?: ProviderTopologyCredential;
+    readonly accountEnabled: boolean;
     readonly payer: string;
     readonly active: boolean;
     readonly cause?: string;
@@ -55,52 +57,91 @@ export function routeKind(routeType: string): string {
         return 'API';
     return '';
 }
-export function providerRouteState(route: ProviderTopologyRoute, current = true): PresentationState {
-    if (!current)
-        return stateFor('pending');
+export function providerRouteState(route: ProviderTopologyRoute): PresentationState {
     if (!route.enabled || route.availability === 'disabled')
         return stateFor('unavailable');
-    return stateFor(route.availability === 'active' ? 'unknown' : route.availability === 'unavailable' ? 'unavailable' : 'pending');
+    if (route.availability === 'unavailable' || route.readiness === 'needs_attention')
+        return stateFor('unavailable');
+    return route.readiness === 'ready' ? stateFor('healthy') : stateFor('pending');
 }
+
+export function providerRouteReadinessText(row: ProviderRouteRow): string {
+    const { route, credential } = row;
+    if (!row.accountEnabled)
+        return 'Disabled · this account is turned off.';
+    if (!route.enabled || route.availability === 'disabled')
+        return 'Disabled · this route is turned off.';
+    if (route.readiness === 'needs_attention')
+        return `Needs attention · ${route.cause ?? 'Provider readiness could not be confirmed.'}`;
+    if (route.readiness === 'not_checked')
+        return 'Not checked yet';
+    const signIn = credential?.source_class === 'sign_in_file';
+    const credentialText = signIn ? 'signed in' : credential?.source_class === 'local_endpoint' ? 'local route' : 'credential resolved';
+    const listingAt = route.evidence.last_listing_ok ? route.evidence.last_listing_at : undefined;
+    const replyAt = route.evidence.last_reply_ok ? route.evidence.last_reply_at : undefined;
+    if (replyAt && (!listingAt || Date.parse(replyAt) > Date.parse(listingAt)))
+        return `Ready · ${credentialText} · last reply ${clockTime(replyAt)}`;
+    if (listingAt) {
+        const count = route.evidence.last_listing_model_count;
+        const listed = count === undefined ? 'Models listed' : `${count} models listed`;
+        return `Ready · ${credentialText} · ${listed} ${relativeTime(listingAt)}`;
+    }
+    return `Ready · ${credentialText}`;
+}
+
+function clockTime(value: string): string {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? 'time unavailable' : new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(date);
+}
+
+function relativeTime(value: string): string {
+    const seconds = Math.max(0, Math.floor((Date.now() - Date.parse(value)) / 1000));
+    if (!Number.isFinite(seconds)) return 'at an unrecorded time';
+    if (seconds < 60) return 'just now';
+    if (seconds < 3600) return `${Math.floor(seconds / 60)} min${Math.floor(seconds / 60) === 1 ? '' : 's'} ago`;
+    if (seconds < 86400) return `${Math.floor(seconds / 3600)} hr${Math.floor(seconds / 3600) === 1 ? '' : 's'} ago`;
+    return `${Math.floor(seconds / 86400)} day${Math.floor(seconds / 86400) === 1 ? '' : 's'} ago`;
+}
+
 export function providerAccountRows(view: ProviderTopologyPayload): readonly ProviderAccountRow[] {
     const current = currentProviderTopology(view);
     return view.accounts.map(account => {
         const routes = view.routes.filter(route => route.account_id === account.account_id).map(route => {
             const lane = view.billing_lanes.find(item => item.billing_lane_id === route.billing_lane_id);
+            const credential = view.credentials.find(item => item.credential_reference_id === route.credential_reference_id);
             const cause = route.availability === 'unavailable' ? route.unavailable_message ?? route.unavailable_cause : !route.enabled || route.availability === 'disabled' ? 'Account route is disabled.' : undefined;
             return {
-                route, payer: lane?.label ?? '', active: current && route.availability === 'active', state: providerRouteState(route, current), ...(cause ? {
+                route, credential, accountEnabled: account.enabled, payer: lane?.label ?? '', active: current && route.availability === 'active', state: providerRouteState(route), ...(cause ? {
                     cause
                 } : {})
             };
         });
         const routeType = routes.length === 1 ? routes[0].route.route_type_id : '';
-        const unavailable = routes.find(item => item.route.availability === 'unavailable');
-        const confirmed = routes.some(item => item.active && item.state.kind === 'healthy');
-        const activeUnverified = routes.some(item => item.active && item.state.kind === 'unknown');
-        const state = !account.enabled ? stateFor('unavailable') : confirmed ? stateFor('healthy')
-            : unavailable ? stateFor('unavailable') : activeUnverified ? stateFor('unknown') : stateFor('pending');
+        const enabledRoutes = routes.filter(item => item.route.enabled && item.route.availability !== 'disabled');
+        const needsAttention = enabledRoutes.some(item => item.route.readiness === 'needs_attention' || item.route.availability === 'unavailable');
+        const allReady = enabledRoutes.length > 0 && enabledRoutes.every(item => item.route.readiness === 'ready');
+        const allDisabled = routes.length > 0 && enabledRoutes.length === 0;
+        const state = !account.enabled || allDisabled ? stateFor('unavailable') : needsAttention ? stateFor('unavailable')
+            : allReady ? stateFor('healthy') : stateFor('pending');
         return {
             account, provider: view.vendors.find(item => item.vendor_id === account.vendor_id)?.label ?? providerName(routeType), kind: routeKind(routeType), payer: routes.length === 1 ? routes[0].payer : '', routes, state, models: [], ...(!account.enabled ? {
                 note: 'Account is disabled.'
-            } : unavailable?.cause ? {
-                note: unavailable.cause
             } : {})
         };
     });
 }
 export function runtimeState(view: ProviderTopologyPayload | null, stale: boolean): PresentationState {
     if (!view)
-        return stateFor('unknown');
+        return stateFor('pending');
     if (stale)
         return stateFor('stale');
     if (view.runtime_state === 'active')
-        return currentProviderTopology(view) ? stateFor('unknown') : stateFor('stale');
+        return currentProviderTopology(view) ? stateFor('healthy') : stateFor('stale');
     if (view.runtime_state === 'held')
         return stateFor('pending');
     if (view.runtime_state === 'revision_mismatch')
         return stateFor('stale');
     if (view.runtime_state === 'closed' || view.runtime_state === 'unavailable')
         return stateFor('unavailable');
-    return stateFor('unknown');
+    return stateFor('pending');
 }

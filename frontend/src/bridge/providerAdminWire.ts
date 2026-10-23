@@ -1,10 +1,20 @@
 import type { NativeHomeAffinity } from './nativeHomeWire';
-export const PROVIDER_TOPOLOGY_SCHEMA = 'gormlin.provider.topology.read.v1' as const;
+export const PROVIDER_TOPOLOGY_SCHEMA = 'gormlin.provider.topology.read.v2' as const;
 
 export type ProviderTopologyState =
   | 'configured' | 'active' | 'held' | 'closed' | 'unavailable' | 'revision_mismatch';
 export type ProviderBindingStatus = 'configured' | 'activated' | 'held';
 export type ProviderExecutionMode = 'ordinary' | 'native_agent';
+export type ProviderRouteReadiness = 'ready' | 'needs_attention' | 'not_checked';
+export type ProviderCredentialEvidence = 'resolved' | 'missing' | 'failed';
+export interface ProviderRouteReadinessEvidence {
+  readonly credential: ProviderCredentialEvidence;
+  readonly last_listing_at?: string;
+  readonly last_listing_ok?: boolean;
+  readonly last_listing_model_count?: number;
+  readonly last_reply_at?: string;
+  readonly last_reply_ok?: boolean;
+}
 
 export interface ProviderTopologyVendor {
   readonly vendor_id: string; readonly label: string; readonly enabled: boolean;
@@ -49,6 +59,9 @@ export interface ProviderTopologyRoute {
   readonly unavailable_cause?: string;
   readonly unavailable_message?: string;
   readonly unavailable_at?: string;
+  readonly readiness: ProviderRouteReadiness;
+  readonly evidence: ProviderRouteReadinessEvidence;
+  readonly cause?: string;
 }
 export interface ProviderTopologyBinding {
   readonly model_binding_id: string; readonly route_instance_id: string; readonly account_id: string;

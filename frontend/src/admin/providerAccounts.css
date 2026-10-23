@@ -82,6 +82,7 @@
 .providerAccounts__shortname input[type="checkbox"] { width: 1rem; height: 1rem; min-width: 1rem; min-height: 1rem; margin: 0; padding: 0; accent-color: var(--color-primary); cursor: pointer; }
 .providerAccounts__smallAction { min-height: var(--target-min) !important; }
 .providerAccounts__meta { color: var(--color-text-secondary); font-size: var(--font-size-12-5); }
+.providerAccounts__readiness { color: var(--color-text-primary); font-size: var(--font-size-12-5); }
 .providerAccounts__cause { display: inline-flex; align-items: center; gap: var(--space-xs); color: var(--color-error-text); font-size: var(--font-size-12-5); }
 .providerAccounts__provenance { color: var(--color-text-secondary); font-size: var(--font-size-12-5); }
 .providerAccounts__rowActions { display: inline-flex; gap: var(--space-xs); margin-inline-start: auto; }

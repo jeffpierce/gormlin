@@ -19,6 +19,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/providergeneration"
 	"github.com/jeffpierce/gormlin/internal/providerruntime"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/usage"
 )
 
 type Options struct {
@@ -42,6 +43,8 @@ type Resources struct {
 	Activation        *provideractivation.Authority
 	ManagedRecovery   seam.ManagedRecoveryResolver
 	ModelDiscovery    *modeldiscovery.Authority
+	Usage             *usage.Store
+	log               *slog.Logger
 	native            *nativeResourceOwner
 	recovery          *routeRecovery
 	controlMu         sync.Mutex
@@ -138,7 +141,7 @@ func Open(ctx context.Context, options Options) (*Resources, error) {
 	}
 	resources := &Resources{
 		Credentials: credentials, ProtectedMaterial: protectedMaterial, Runtime: runtime, Activation: activation,
-		ManagedRecovery: native, native: native,
+		ManagedRecovery: native, native: native, Usage: usage.NewStore(options.Ledger, log), log: log,
 		ModelDiscovery: modeldiscovery.New(options.Ledger, runtime, log),
 		operations:     newResourceOperations(ctx),
 		codexLogins:    codexLogins,

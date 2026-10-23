@@ -9,7 +9,7 @@ import { ProviderAccountImageGeneration } from './ProviderAccountImageGeneration
 import { ProviderAddAccountForm } from './ProviderAddAccountForm';
 import { ProviderAccountActions } from './ProviderAccountActions';
 import { accountSource, type AccountSource } from './providerAccountSource';
-import { providerAccountRows, providerName, routeKind, runtimeState, type ProviderAccountRow } from './providerAccounts';
+import { providerAccountRows, providerName, providerRouteReadinessText, routeKind, runtimeState, type ProviderAccountRow } from './providerAccounts';
 import type { ProviderTopologyObservation } from './providerTopologyObservation';
 import type { ConfigAccount } from '../bridge/requestPolicyWire';
 import { useAddAccount } from './useAddAccount';
@@ -47,8 +47,10 @@ export function ProviderAccountsPanel({ client, observation }: {
 
   return <section className="providerAccounts" aria-label="Provider accounts">
     <header className="providerAccounts__header">
-      <span className="providerAccounts__runtime"><StatusIndicator state={runtimeState(view, observation.stale)} />
-        {view && <span>configuration {view.config_revision}</span>}</span>
+      <span className="providerAccounts__runtime" title={view ? `Configuration revision ${view.config_revision}; runtime revision ${view.runtime_revision}` : undefined}>
+        <StatusIndicator state={runtimeState(view, observation.stale)} />
+        <span>{view ? view.runtime_state.replace('_', ' ') : observation.busy ? 'Reading provider status' : 'Provider status not read yet'}</span>
+      </span>
       <button type="button" className="providerAccounts__refresh" disabled={observation.busy}
         onClick={() => { void observation.refresh().catch(() => undefined); void refreshAccountConfig(); }}>Refresh</button>
       {!adding && <button type="button" className="providerAccounts__primary" onClick={() => setAdding(true)}>Add account</button>}
@@ -63,18 +65,19 @@ export function ProviderAccountsPanel({ client, observation }: {
         shortname={accountConfig?.accounts.find((account) => account.account_id === row.account.account_id)}
         shortnameRevision={accountConfig?.revision ?? 0} onShortnameSaved={refreshAccountConfig}
         source={accountSource(view ?? null, row)}
+        refreshTopology={observation.refresh}
         onChanged={async () => { await observation.refresh().catch(() => undefined); await refreshAccountConfig(); }} />)}
       {rows.length === 0 && view && <li className="providerAccounts__row"><StatusIndicator state={stateFor('empty')} /></li>}
-      {!view && <li className="providerAccounts__row"><StatusIndicator state={stateFor(observation.busy ? 'loading' : 'unknown')} /></li>}
+      {!view && <li className="providerAccounts__row"><StatusIndicator state={stateFor(observation.busy ? 'loading' : 'no-data')} /></li>}
     </ul>
 
   </section>;
 }
 
-function AccountRow({ row, client, revision, shortname, shortnameRevision, onShortnameSaved, source, onChanged }: {
+function AccountRow({ row, client, revision, shortname, shortnameRevision, onShortnameSaved, source, refreshTopology, onChanged }: {
   readonly row: ProviderAccountRow; readonly client: HostClient; readonly revision: number;
   readonly shortname?: ConfigAccount; readonly shortnameRevision: number; readonly onShortnameSaved: () => Promise<boolean>;
-  readonly source: AccountSource; readonly onChanged: () => Promise<unknown>;
+  readonly source: AccountSource; readonly refreshTopology: ProviderTopologyObservation['refresh']; readonly onChanged: () => Promise<unknown>;
 }) {
   const label = generatedCollisionLabel(row, shortname) ?? row.account.label;
   return <li className="providerAccounts__row providerAccounts__account">
@@ -86,6 +89,9 @@ function AccountRow({ row, client, revision, shortname, shortnameRevision, onSho
         {source.summary && <span className="providerAccounts__meta">{source.summary}</span>}
         {row.payer && <span className="providerAccounts__meta">Payer: {row.payer}</span>}
         {row.routes.length > 1 && <span className="providerAccounts__meta">{row.routes.length} routes</span>}
+        {row.routes.map((route) => <span key={route.route.route_instance_id} className="providerAccounts__readiness">
+          {providerRouteReadinessText(route)}
+        </span>)}
         {row.note && <span className="providerAccounts__cause">{row.note}</span>}
         {source.notice && <span className="providerAccounts__cause" role="status">{source.notice}</span>}
       </summary>
@@ -101,7 +107,7 @@ function AccountRow({ row, client, revision, shortname, shortnameRevision, onSho
             value={shortname.image_generation} revision={shortnameRevision} onSaved={onShortnameSaved} />}
         <ProviderAccountActions client={client} row={row} source={source} revision={revision} onChanged={onChanged} />
       </div>
-      <ProviderAccountModels client={client} row={row} revision={revision} />
+      <ProviderAccountModels client={client} row={row} revision={revision} refreshTopology={refreshTopology} />
       <details className="providerAccounts__identity"><summary>Details Gormlin keeps</summary>
         <dl>
           <div><dt>Account</dt><dd>{label} · <code>{row.account.account_id}</code></dd></div>

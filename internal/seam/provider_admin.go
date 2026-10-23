@@ -14,7 +14,7 @@ type ProviderAdminReader interface {
 }
 
 const (
-	ProviderTopologySchema        = "gormlin.provider.topology.read.v1"
+	ProviderTopologySchema        = "gormlin.provider.topology.read.v2"
 	TopologyStateConfigured       = "configured"
 	TopologyStateActive           = "active"
 	TopologyStateHeld             = "held"
@@ -103,19 +103,22 @@ type ProviderTopologyCredential struct {
 }
 
 type ProviderTopologyRoute struct {
-	ID                 string          `json:"route_instance_id"`
-	AccountID          string          `json:"account_id"`
-	TypeID             string          `json:"route_type_id"`
-	CredentialID       string          `json:"credential_reference_id"`
-	BillingLaneID      string          `json:"billing_lane_id,omitempty"`
-	Modes              []ExecutionMode `json:"execution_modes,omitempty"`
-	Label              string          `json:"label"`
-	Enabled            bool            `json:"enabled"`
-	Generation         int             `json:"generation"`
-	Availability       string          `json:"availability"`
-	UnavailableCause   string          `json:"unavailable_cause,omitempty"`
-	UnavailableMessage string          `json:"unavailable_message,omitempty"`
-	UnavailableAt      string          `json:"unavailable_at,omitempty"`
+	ID                 string                    `json:"route_instance_id"`
+	AccountID          string                    `json:"account_id"`
+	TypeID             string                    `json:"route_type_id"`
+	CredentialID       string                    `json:"credential_reference_id"`
+	BillingLaneID      string                    `json:"billing_lane_id,omitempty"`
+	Modes              []ExecutionMode           `json:"execution_modes,omitempty"`
+	Label              string                    `json:"label"`
+	Enabled            bool                      `json:"enabled"`
+	Generation         int                       `json:"generation"`
+	Availability       string                    `json:"availability"`
+	UnavailableCause   string                    `json:"unavailable_cause,omitempty"`
+	UnavailableMessage string                    `json:"unavailable_message,omitempty"`
+	UnavailableAt      string                    `json:"unavailable_at,omitempty"`
+	Readiness          ProviderReadiness         `json:"readiness"`
+	Evidence           ProviderReadinessEvidence `json:"evidence"`
+	Cause              string                    `json:"cause,omitempty"`
 }
 
 type ProviderTopologyBinding struct {

@@ -15,8 +15,9 @@ type Listing = { readonly state: 'loading' | 'success' | 'failed';
   readonly reuseNote?: string; readonly accountID: string; readonly referenceID: string; readonly typeID: string; readonly scope: string };
 const failureLine = (error: unknown) => adminErrorText(error, 'Model inventory was not reached.');
 
-export function ProviderAccountModels({ client, row, revision }: {
+export function ProviderAccountModels({ client, row, revision, refreshTopology }: {
   readonly client: HostClient; readonly row: ProviderAccountRow; readonly revision: number;
+  readonly refreshTopology: () => Promise<unknown>;
 }) {
   const [listings, setListings] = useState<Readonly<Record<string, Listing>>>({});
   const tickets = useRef(new Map<string, number>());
@@ -46,21 +47,25 @@ export function ProviderAccountModels({ client, row, revision }: {
         || reply.route_generation !== route.generation || reply.config_revision !== revision) {
         setListings((prior) => ({ ...prior, [id]: { ...prior[id], ...identity, scope: `${scope}:stale`,
           state: 'success', reuseNote: modelInventoryReuseText(reply) } }));
+        await refreshTopology().catch(() => undefined);
         return;
       }
       if (!reply.inventory_observed) {
         setListings((prior) => ({ ...prior, [id]: { ...prior[id], ...identity, scope, state: 'failed',
           cause: modelInventoryCauseText(reply.cause_type, reply.cause_detail), reuseNote: modelInventoryReuseText(reply) } }));
+        await refreshTopology().catch(() => undefined);
         return;
       }
       publishRouteModelInventory(reply);
       setListings((prior) => ({ ...prior, [id]: { ...identity, scope, state: 'success', models: reply.models,
         reuseNote: modelInventoryReuseText(reply) } }));
+      await refreshTopology().catch(() => undefined);
     } catch (error) {
       if (epoch === generation.current && mine === tickets.current.get(id)) setListings((prior) => ({ ...prior,
         [id]: { ...prior[id], ...identity, scope, state: 'failed', cause: failureLine(error) } }));
+      await refreshTopology().catch(() => undefined);
     }
-  }, [client, revision, row.account.account_id, scope]);
+  }, [client, refreshTopology, revision, row.account.account_id, scope]);
 
   useEffect(() => {
     void Promise.all(row.routes.filter(item => item.active).map(item => find(item)));

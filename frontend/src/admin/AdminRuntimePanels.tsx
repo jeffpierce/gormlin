@@ -45,7 +45,7 @@ function Notice({ children }: { readonly children: string }) {
 }
 
 function topologyStateIndicator(value: ProviderTopologyPayload['runtime_state']) {
-  if (value === 'active') return stateFor('unknown');
+  if (value === 'active') return stateFor('healthy');
   if (value === 'held') return stateFor('holding');
   if (value === 'closed') return stateFor('cancelled');
   if (value === 'unavailable') return stateFor('unavailable');
@@ -123,10 +123,13 @@ function credentialRow(credential: ProviderTopologyCredential, view: ProviderTop
   const route = view.routes.find((item) => item.credential_reference_id === credential.credential_reference_id);
   const routes=view.routes.filter(item=>item.credential_reference_id===credential.credential_reference_id);
   const unavailable=routes.find(item=>item.availability==='unavailable');
+  const activeRoutes=routes.filter(item=>item.availability==='active');
+  const activeNeedsAttention=activeRoutes.some(item=>item.readiness==='needs_attention');
+  const activeReady=activeRoutes.length>0&&activeRoutes.every(item=>item.readiness==='ready');
   const vendor = view.vendors.find((item) => item.vendor_id === account?.vendor_id);
   const state = !credential.enabled ? stateFor('unavailable')
-    : routes.some(item=>item.availability==='active')?stateFor(current?'unknown':'pending')
-    : unavailable?stateFor('unavailable'):route?providerRouteState(route,current):stateFor('pending');
+    : activeRoutes.length>0?stateFor(!current?'pending':activeNeedsAttention?'unavailable':activeReady?'healthy':'pending')
+    : unavailable?stateFor('unavailable'):route?providerRouteState(route):stateFor('pending');
   return {
     credential, state,
     provider: vendor?.label || providerName(route?.route_type_id ?? ''),

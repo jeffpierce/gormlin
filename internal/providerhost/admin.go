@@ -26,6 +26,7 @@ func (r *AdminReader) ReadProviderTopology(ctx context.Context) (seam.ProviderTo
 	if ctx == nil || ctx.Err() != nil || r == nil || r.config == nil {
 		return seam.ProviderTopology{}, adminError(seam.CodeRouteUnavailable, "topology_dependencies_unavailable")
 	}
+	readOperationID := seam.NewOpaqueID()
 	snapshot, readErr := r.config.Read(ctx)
 	if readErr != nil {
 		return seam.ProviderTopology{}, adminReadFailure(readErr, "configuration_unavailable")
@@ -71,6 +72,10 @@ func (r *AdminReader) ReadProviderTopology(ctx context.Context) (seam.ProviderTo
 		causes[string(failure.RouteInstanceID)] = failure.Cause
 	}
 	out := projectTopology(snapshot, state, bindingTargets, metadata, causes, diagnostics, stateName)
+	r.projectRouteReadiness(ctx, readOperationID, snapshot.Revision, state.Desired, out.Routes)
+	if err := ctx.Err(); err != nil {
+		return seam.ProviderTopology{}, adminReadFailure(err, "topology_context_cancelled")
+	}
 	if r.resources != nil {
 		r.resources.annotateCredentialSources(ctx, snapshot, out.Credentials)
 	}
