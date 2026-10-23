@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/jeffpierce/gormlin/contracts/catalog"
+	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -62,9 +63,10 @@ type Config struct {
 	BrowserSidebarWidth    int    `json:"BrowserSidebarWidth,omitempty"`
 	// LoggingLevel is consumed by diag.Handler's live level filter. Format and
 	// file path are live sink-generation settings consumed by the host.
-	LoggingLevel    string `json:"LoggingLevel,omitempty"`
-	LoggingFormat   string `json:"LoggingFormat,omitempty"`
-	LoggingFilePath string `json:"LoggingFilePath,omitempty"`
+	LoggingLevel                string `json:"LoggingLevel,omitempty"`
+	LoggingFormat               string `json:"LoggingFormat,omitempty"`
+	LoggingFilePath             string `json:"LoggingFilePath,omitempty"`
+	LoggingRetentionBudgetBytes int64  `json:"LoggingRetentionBudgetBytes,omitempty"`
 	// SessionMode is consumed at shell startup by conversation_surface: auto
 	// resumes the exact standing-route target; manual opens a new root.
 	SessionMode string `json:"SessionMode,omitempty"`
@@ -181,6 +183,7 @@ func Defaults() Config {
 	cfg.BrowserSearchURLPrefix = defaultBrowserSearchURLPrefix
 	cfg.BrowserSidebarWidth = defaultBrowserSidebarWidth
 	cfg.LoggingLevel = defaultLoggingLevel
+	cfg.LoggingRetentionBudgetBytes = defaultLoggingRetentionBudgetBytes
 	cfg.DefaultPermissionTier = seam.PermissionTierFull
 	cfg.SessionMode = defaultSessionMode
 	cfg.MaxTokens = defaultMaxTokens
@@ -212,6 +215,7 @@ const defaultBrowserSearchURLPrefix = "https://www.google.com/search?q="
 const defaultBrowserSidebarWidth = 244
 const defaultLoggingLevel = "info"
 const defaultLoggingFormat = "json"
+const defaultLoggingRetentionBudgetBytes int64 = diag.DefaultLogRetentionBudgetBytes
 const defaultSessionMode = "auto"
 const defaultMaxTokens int64 = 65536
 const defaultThinkingLevel = "medium"

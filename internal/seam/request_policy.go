@@ -56,6 +56,7 @@ type GeneralSettings struct {
 	LoggingLevel                     string                    `json:"logging_level"`
 	LoggingFormat                    string                    `json:"logging_format"`
 	LoggingFilePath                  string                    `json:"logging_file_path"`
+	LoggingRetentionBudgetBytes      int64                     `json:"logging_retention_budget_bytes"`
 	SessionMode                      string                    `json:"session_mode"`
 	Onboarding                       string                    `json:"onboarding"`
 	PageAccessibilityPolicy          string                    `json:"page_accessibility_policy"`
@@ -94,6 +95,7 @@ type GeneralPatch struct {
 	LoggingLevel                     *string                    `json:"logging_level,omitempty"`
 	LoggingFormat                    *string                    `json:"logging_format,omitempty"`
 	LoggingFilePath                  *string                    `json:"logging_file_path,omitempty"`
+	LoggingRetentionBudgetBytes      *int64                     `json:"logging_retention_budget_bytes,omitempty"`
 	SessionMode                      *string                    `json:"session_mode,omitempty"`
 	Onboarding                       *string                    `json:"onboarding,omitempty"`
 	PageAccessibilityPolicy          *string                    `json:"page_accessibility_policy,omitempty"`

@@ -20,9 +20,7 @@ import (
 )
 
 const (
-	logFileName      = "gormlin.log.jsonl"
-	fileSinkMaxBytes = 8 << 20 // rotate the JSON log at 8 MiB
-	fileSinkMaxFiles = 3       // keep gormlin.log.jsonl.1..3
+	logFileName = "gormlin.log.jsonl"
 )
 
 // boot runs the startup route in order, emitting a receipt=true line after
@@ -81,7 +79,8 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	if err := os.MkdirAll(logsDir, 0o755); err != nil {
 		return failBoot(early, "diag-sinks", err, nil, nil, stderrSink, flags)
 	}
-	initialFileSink, err := diag.NewFileSink(logPath, fileSinkMaxBytes, fileSinkMaxFiles)
+	initialFileSink, err := diag.NewRetainedFileSink(logPath, "json", diag.DefaultLogFileMaxBytes,
+		diag.DefaultLogRetentionBudgetBytes, diag.DefaultLogRetentionAge)
 	if err != nil {
 		return failBoot(early, "diag-sinks", err, nil, nil, stderrSink, flags)
 	}
@@ -90,15 +89,15 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	handler.SetModules(flags.debugModules)
 	log := slog.New(handler).With("session_id", sessionID)
 	diagnostics := diaghost.New(ring, sessionID, logPath)
-	diagnostics.SetLoggingState(seam.HostLoggingDiagnostics{DesiredFormat: "json", DesiredPath: logPath,
-		ObservedFormat: "json", ObservedPath: logPath})
+	publishLoggingState(fileSink, diagnostics, 0, diag.DefaultLogRetentionBudgetBytes)
 	// internal/ledger's Migrate and transcript logging use slog.Default.
 	slog.SetDefault(log)
 	installProcessObserver(log)
 	log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "diag-sinks",
 		"stderr", true, "file", filepath.Join(logsDir, logFileName),
 		"data_root_source", flags.dataRootSource(),
-		"max_bytes", int64(fileSinkMaxBytes), "max_files", fileSinkMaxFiles,
+		"max_bytes", int64(diag.DefaultLogFileMaxBytes), "retention_budget_bytes", diag.DefaultLogRetentionBudgetBytes,
+		"retention_age_days", int64(diag.DefaultLogRetentionAge.Hours()/24),
 		"queue_capacity", diag.DefaultFileSinkQueueCapacity,
 		// The next boot's previous-session scan reads these two: pid tells the
 		// main process's crash report from a CEF helper's, window_owner tells a

@@ -5,23 +5,21 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
-	"os"
 	"strconv"
 	"time"
 )
 
 const PreviousLogReadLimit = 4 << 20
 
-// SeedPrevious reads the newest bounded tail from path.1 followed by path,
-// before the new file sink appends. It imports only WARN/ERROR JSON records.
+// SeedPrevious reads the newest bounded tail from retained segments followed
+// by path, before the new file sink appends. It imports only WARN/ERROR records.
 func (r *Ring) SeedPrevious(path string, maxBytes int64) error {
 	return r.SeedPreviousFormatBefore(path, maxBytes, "json", time.Time{})
 }
 
 // SeedPreviousFormatBefore imports bounded WARN/ERROR records from the active
-// and first rotated file. A nonzero cutoff excludes records emitted during the
+// and retained segments. A nonzero cutoff excludes records emitted during the
 // current process, which lets boot reseed after loading persisted sink intent.
 func (r *Ring) SeedPreviousFormatBefore(path string, maxBytes int64, format string, cutoff time.Time) error {
 	if maxBytes <= 0 || maxBytes > PreviousLogReadLimit {
@@ -179,55 +177,6 @@ func previousEntry(when time.Time, level, message string, attrs map[string]strin
 	entry.ErrorType = firstAttr(attrs, "error_type", "cause_type")
 	entry.Cause = firstAttr(attrs, "cause", "error", "reason")
 	return entry
-}
-
-// readPreviousTail returns the newest maxBytes of path.1 followed by path, in
-// write order. Missing files contribute nothing.
-func readPreviousTail(path string, maxBytes int64) ([]byte, error) {
-	active, err := readTail(path, maxBytes)
-	if err != nil && !os.IsNotExist(err) {
-		return nil, err
-	}
-	remaining := maxBytes - int64(len(active))
-	rotated := []byte(nil)
-	if remaining > 0 {
-		rotated, err = readTail(path+".1", remaining)
-		if err != nil && !os.IsNotExist(err) {
-			return nil, err
-		}
-	}
-	return append(append([]byte(nil), rotated...), active...), nil
-}
-
-func readTail(path string, max int64) ([]byte, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	start := info.Size() - max
-	if start < 0 {
-		start = 0
-	}
-	if _, err := f.Seek(start, io.SeekStart); err != nil {
-		return nil, err
-	}
-	data, err := io.ReadAll(io.LimitReader(f, max))
-	if err != nil {
-		return nil, err
-	}
-	if start > 0 {
-		if newline := bytes.IndexByte(data, '\n'); newline >= 0 {
-			data = data[newline+1:]
-		} else {
-			return nil, nil
-		}
-	}
-	return data, nil
 }
 
 func parsePrevious(data []byte) []Entry {

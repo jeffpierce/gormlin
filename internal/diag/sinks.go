@@ -20,6 +20,16 @@ const (
 	fileSinkOverflow = "diag.file_sink_overflow"
 )
 
+const (
+	// DefaultLogFileMaxBytes is the active log rotation threshold.
+	DefaultLogFileMaxBytes int64 = 8 << 20
+	// DefaultLogRetentionBudgetBytes bounds compressed rotated segments.
+	DefaultLogRetentionBudgetBytes int64 = 1 << 30
+)
+
+// DefaultLogRetentionAge is the hard age cap for retained segments.
+const DefaultLogRetentionAge = 14 * 24 * time.Hour
+
 // NewStderrSink returns a synchronous, human-readable slog handler. The standard
 // text handler emits time, level, message, and attrs, including module.
 func NewStderrSink(w io.Writer) slog.Handler {
@@ -29,16 +39,13 @@ func NewStderrSink(w io.Writer) slog.Handler {
 	return slog.NewTextHandler(w, &slog.HandlerOptions{Level: slog.LevelDebug})
 }
 
-// FileSink is an asynchronous, bounded text or JSON-lines slog handler. maxBytes is
-// the active-file rotation threshold and maxFiles is the number of retained
-// rotated files (path.1 through path.N); maxFiles may be zero to retain no rotated files.
-// Both values are explicit because deployment policy owns log retention. The
-// in-memory queue always has
+// FileSink is an asynchronous, bounded text or JSON-lines slog handler. The
+// active file rotates at maxBytes; closed segments are compressed and retained
+// by total compressed-byte budget and age. The in-memory queue always has
 // DefaultFileSinkQueueCapacity (4096) entries.
 type FileSink struct {
 	path            string
 	maxBytes        int64
-	maxFiles        int
 	queue           chan fileSinkEvent
 	wake            chan struct{}
 	handler         slog.Handler
@@ -46,6 +53,12 @@ type FileSink struct {
 	handlerMu       sync.RWMutex
 	file            *os.File
 	bytes           int64
+	activeStart     time.Time
+	lastEndNano     int64
+	retentionMu     sync.RWMutex
+	budgetBytes     int64
+	maxAge          time.Duration
+	policyUpdates   chan retentionUpdate
 	mu              sync.Mutex
 	closed          bool
 	overflowPending bool
@@ -64,32 +77,27 @@ type fileSinkEvent struct {
 	record  slog.Record
 	ack     chan struct{}
 }
-type fileSinkHandler struct {
-	sink    *FileSink
-	handler slog.Handler
-}
 
-func (h *fileSinkHandler) Enabled(ctx context.Context, level slog.Level) bool {
-	return h.handler.Enabled(ctx, level)
-}
-func (h *fileSinkHandler) Handle(_ context.Context, record slog.Record) error {
-	return h.sink.enqueue(h.handler, record)
-}
-func (h *fileSinkHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
-	return &fileSinkHandler{sink: h.sink, handler: h.handler.WithAttrs(attrs)}
-}
-func (h *fileSinkHandler) WithGroup(name string) slog.Handler {
-	return &fileSinkHandler{sink: h.sink, handler: h.handler.WithGroup(name)}
-}
-
-// NewFileSink opens path and starts the single JSON-writing consumer.
+// NewFileSink opens path and starts the single JSON-writing consumer. maxFiles
+// is retained for source compatibility; retention uses the default byte/age policy.
 func NewFileSink(path string, maxBytes int64, maxFiles int) (*FileSink, error) {
 	return NewFormattedFileSink(path, "json", maxBytes, maxFiles)
 }
 
 // NewFormattedFileSink prepares an asynchronous rotating file sink in text or
-// JSON-lines format. The caller may publish it only after construction succeeds.
+// JSON-lines format. maxFiles is a compatibility parameter, not a retention cap.
+// The caller may publish the sink only after construction succeeds.
 func NewFormattedFileSink(path, format string, maxBytes int64, maxFiles int) (*FileSink, error) {
+	if maxFiles < 0 {
+		return nil, fmt.Errorf("diag: maxFiles must not be negative, got %d", maxFiles)
+	}
+	return NewRetainedFileSink(path, format, maxBytes, DefaultLogRetentionBudgetBytes, DefaultLogRetentionAge)
+}
+
+// NewRetainedFileSink prepares a bounded, asynchronous log sink with compressed
+// segment retention. maxBytes applies to the active file; budgetBytes and
+// maxAge bound closed segments, whichever is reached first.
+func NewRetainedFileSink(path, format string, maxBytes, budgetBytes int64, maxAge time.Duration) (*FileSink, error) {
 	if path == "" {
 		return nil, errors.New("diag: file sink path is empty")
 	}
@@ -99,8 +107,11 @@ func NewFormattedFileSink(path, format string, maxBytes int64, maxFiles int) (*F
 	if maxBytes <= 0 {
 		return nil, fmt.Errorf("diag: maxBytes must be positive, got %d", maxBytes)
 	}
-	if maxFiles < 0 {
-		return nil, fmt.Errorf("diag: maxFiles must not be negative, got %d", maxFiles)
+	if budgetBytes <= 0 {
+		return nil, fmt.Errorf("diag: budgetBytes must be positive, got %d", budgetBytes)
+	}
+	if maxAge <= 0 {
+		return nil, fmt.Errorf("diag: maxAge must be positive, got %s", maxAge)
 	}
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, fileSinkMode)
 	if err != nil {
@@ -112,16 +123,24 @@ func NewFormattedFileSink(path, format string, maxBytes int64, maxFiles int) (*F
 		return nil, fmt.Errorf("diag: stat log file: %w", err)
 	}
 	sink := &FileSink{
-		path:     path,
-		maxBytes: maxBytes,
-		maxFiles: maxFiles,
-		queue:    make(chan fileSinkEvent, DefaultFileSinkQueueCapacity),
-		wake:     make(chan struct{}, 1),
-		done:     make(chan struct{}),
-		file:     file,
-		bytes:    info.Size(),
+		path:          path,
+		maxBytes:      maxBytes,
+		budgetBytes:   budgetBytes,
+		maxAge:        maxAge,
+		policyUpdates: make(chan retentionUpdate),
+		queue:         make(chan fileSinkEvent, DefaultFileSinkQueueCapacity),
+		wake:          make(chan struct{}, 1),
+		done:          make(chan struct{}),
+		file:          file,
+		bytes:         info.Size(),
+		activeStart:   info.ModTime(),
 	}
 	sink.setFormat(format)
+	if err := sink.migrateLegacySegments(); err != nil {
+		_ = sink.file.Close()
+		return nil, fmt.Errorf("diag: migrate legacy log segments: %w", err)
+	}
+	sink.setLastSegmentEnd()
 	if sink.bytes > sink.maxBytes {
 		if err := sink.rotate(); err != nil {
 			if sink.file != nil {
@@ -129,6 +148,12 @@ func NewFormattedFileSink(path, format string, maxBytes int64, maxFiles int) (*F
 			}
 			return nil, fmt.Errorf("diag: rotate existing log file: %w", err)
 		}
+	}
+	if err := sink.pruneSegments(time.Now()); err != nil {
+		if sink.file != nil {
+			_ = sink.file.Close()
+		}
+		return nil, fmt.Errorf("diag: apply log retention: %w", err)
 	}
 	sink.worker.Add(1)
 	go sink.consume()
@@ -155,44 +180,6 @@ func (s *FileSink) currentHandler() slog.Handler {
 	return s.handler
 }
 
-// Dropped returns records discarded because the bounded queue was full.
-func (s *FileSink) Dropped() uint64 {
-	return s.dropped.Load()
-}
-func (s *FileSink) Enabled(ctx context.Context, level slog.Level) bool {
-	return s.currentHandler().Enabled(ctx, level)
-}
-func (s *FileSink) Handle(_ context.Context, record slog.Record) error {
-	return s.enqueue(s.currentHandler(), record)
-}
-func (s *FileSink) WithAttrs(attrs []slog.Attr) slog.Handler {
-	return &fileSinkHandler{sink: s, handler: s.currentHandler().WithAttrs(attrs)}
-}
-func (s *FileSink) WithGroup(name string) slog.Handler {
-	return &fileSinkHandler{sink: s, handler: s.currentHandler().WithGroup(name)}
-}
-func (s *FileSink) enqueue(handler slog.Handler, record slog.Record) error {
-	event := fileSinkEvent{handler: handler, record: record.Clone()}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.closed {
-		return nil
-	}
-	select {
-	case s.queue <- event:
-	default:
-		s.dropped.Add(1)
-		if !s.overflowPending {
-			s.overflowPending = true
-			select {
-			case s.wake <- struct{}{}:
-			default:
-			}
-		}
-		s.overflowDropped++
-	}
-	return nil
-}
 func (s *FileSink) consume() {
 	defer s.worker.Done()
 	defer close(s.done)
@@ -216,6 +203,9 @@ func (s *FileSink) consume() {
 			}
 			s.writeEvent(event)
 		case <-s.wake:
+		case update := <-s.policyUpdates:
+			err := s.applyRetention(update.budgetBytes, update.maxAge)
+			update.done <- err
 		}
 	}
 }

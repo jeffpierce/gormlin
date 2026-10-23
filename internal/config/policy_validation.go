@@ -29,6 +29,9 @@ func validateSnapshot(c Config) (Config, error) {
 	if c.LoggingFormat == "" {
 		c.LoggingFormat = defaultLoggingFormat
 	}
+	if c.LoggingRetentionBudgetBytes == 0 {
+		c.LoggingRetentionBudgetBytes = defaultLoggingRetentionBudgetBytes
+	}
 	if c.DefaultPermissionTier == "" {
 		c.DefaultPermissionTier = seam.PermissionTierFull
 	}

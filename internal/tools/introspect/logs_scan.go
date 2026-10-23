@@ -1,0 +1,242 @@
+package introspect
+
+import (
+	"bufio"
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const maxLogLineBytes = 2 << 20
+
+type scanStats struct {
+	matches     int
+	malformed   int
+	unknownTime int
+	unavailable int
+}
+
+func scanLogs(ctx context.Context, files []logFile, limit int, filter interface{ MatchString(string) bool }, window logWindow) ([]string, scanStats, error) {
+	lines := make([]string, 0, limit)
+	var total scanStats
+	for _, file := range files {
+		if err := ctx.Err(); err != nil {
+			return nil, total, err
+		}
+		keep := limit - len(lines)
+		found, stats, err := scanOneLog(ctx, file, keep, filter, window)
+		if err != nil {
+			return nil, total, err
+		}
+		total.matches += stats.matches
+		total.malformed += stats.malformed
+		total.unknownTime += stats.unknownTime
+		total.unavailable += stats.unavailable
+		for _, line := range found {
+			if len(lines) == limit {
+				break
+			}
+			lines = append(lines, line)
+		}
+	}
+	return lines, total, nil
+}
+
+func scanOneLog(ctx context.Context, item logFile, keep int, filter interface{ MatchString(string) bool }, window logWindow) ([]string, scanStats, error) {
+	reader, err := openLog(item)
+	if reader == nil && err == nil {
+		return nil, scanStats{unavailable: 1}, nil
+	}
+	if err != nil {
+		return nil, scanStats{}, err
+	}
+	defer reader.Close()
+	scanner := bufio.NewScanner(reader)
+	scanner.Buffer(make([]byte, 64*1024), maxLogLineBytes)
+	selected := make([]string, 0, keep)
+	var stats scanStats
+	for scanner.Scan() {
+		if err := ctx.Err(); err != nil {
+			return nil, stats, err
+		}
+		line := scanner.Text()
+		if line == "" {
+			continue
+		}
+		textLog := strings.HasPrefix(strings.TrimSpace(line), "time=") || strings.HasPrefix(strings.TrimSpace(line), "level=")
+		if !json.Valid([]byte(line)) && !textLog {
+			stats.malformed++
+			continue
+		}
+		if filter != nil && !filter.MatchString(line) {
+			continue
+		}
+		if window.enabled {
+			stamp, ok := logTimestamp(line)
+			if !ok {
+				stats.unknownTime++
+				continue
+			}
+			if (!window.since.IsZero() && stamp.Before(window.since)) || (!window.until.IsZero() && stamp.After(window.until)) {
+				continue
+			}
+		}
+		stats.matches++
+		if keep > 0 {
+			if len(selected) < keep {
+				selected = append(selected, line)
+			} else {
+				copy(selected, selected[1:])
+				selected[len(selected)-1] = line
+			}
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, stats, fmt.Errorf("scan Gormlin log line: %w", err)
+	}
+	for left, right := 0, len(selected)-1; left < right; left, right = left+1, right-1 {
+		selected[left], selected[right] = selected[right], selected[left]
+	}
+	return selected, stats, nil
+}
+
+func openLog(item logFile) (io.ReadCloser, error) {
+	file, _, err := openRegular(item.path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil // rotation or pruning may win the race with this read
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !item.compressed {
+		return file, nil
+	}
+	reader, err := gzip.NewReader(file)
+	if err != nil {
+		_ = file.Close()
+		return nil, fmt.Errorf("open compressed Gormlin log segment: %w", err)
+	}
+	return &joinedReadCloser{Reader: reader, closers: []io.Closer{reader, file}}, nil
+}
+
+func openRegular(path string) (*os.File, os.FileInfo, error) {
+	before, err := os.Lstat(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !before.Mode().IsRegular() {
+		return nil, nil, fmt.Errorf("Gormlin log path is not a regular file")
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	after, err := file.Stat()
+	if err != nil || !after.Mode().IsRegular() || !os.SameFile(before, after) {
+		_ = file.Close()
+		if err != nil {
+			return nil, nil, err
+		}
+		return nil, nil, fmt.Errorf("Gormlin log path changed during open")
+	}
+	return file, after, nil
+}
+
+func regularFileSize(path string) (int64, bool, error) {
+	file, info, err := openRegular(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	_ = file.Close()
+	return info.Size(), true, nil
+}
+
+type joinedReadCloser struct {
+	io.Reader
+	closers []io.Closer
+}
+
+func (r *joinedReadCloser) Close() error {
+	var first error
+	for _, closer := range r.closers {
+		if err := closer.Close(); err != nil && first == nil {
+			first = err
+		}
+	}
+	return first
+}
+
+func logTimestamp(line string) (time.Time, bool) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(line), &fields); err != nil {
+		for _, field := range strings.Fields(line) {
+			if !strings.HasPrefix(field, "time=") {
+				continue
+			}
+			value := strings.TrimPrefix(field, "time=")
+			if len(value) >= 2 && value[0] == '"' && value[len(value)-1] == '"' {
+				if unquoted, err := strconv.Unquote(value); err == nil {
+					value = unquoted
+				}
+			}
+			stamp, err := time.Parse(time.RFC3339Nano, value)
+			return stamp, err == nil
+		}
+		return time.Time{}, false
+	}
+	for _, key := range []string{"time", "timestamp", "created_at"} {
+		raw, ok := fields[key]
+		if !ok {
+			continue
+		}
+		var value string
+		if json.Unmarshal(raw, &value) == nil {
+			stamp, err := time.Parse(time.RFC3339Nano, value)
+			if err == nil {
+				return stamp, true
+			}
+		}
+	}
+	return time.Time{}, false
+}
+
+func legacyTimeRange(ctx context.Context, item logFile) (time.Time, time.Time, bool, error) {
+	reader, err := openLog(item)
+	if reader == nil && err == nil {
+		return time.Time{}, time.Time{}, false, fmt.Errorf("legacy segment rotated or was pruned during range inspection")
+	}
+	if err != nil {
+		return time.Time{}, time.Time{}, false, err
+	}
+	defer reader.Close()
+	scanner := bufio.NewScanner(reader)
+	scanner.Buffer(make([]byte, 64*1024), maxLogLineBytes)
+	var first, last time.Time
+	for scanner.Scan() {
+		if err := ctx.Err(); err != nil {
+			return time.Time{}, time.Time{}, false, err
+		}
+		stamp, ok := logTimestamp(scanner.Text())
+		if !ok {
+			continue
+		}
+		if first.IsZero() {
+			first = stamp
+		}
+		last = stamp
+	}
+	if err := scanner.Err(); err != nil {
+		return time.Time{}, time.Time{}, false, fmt.Errorf("scan legacy log time range: %w", err)
+	}
+	return first, last, !first.IsZero(), nil
+}

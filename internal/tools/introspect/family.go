@@ -18,17 +18,20 @@ type familyRequest struct {
 	Filter    string        `json:"filter"`
 	Turns     []json.Number `json:"turns"`
 	SessionID string        `json:"session_id"`
+	Since     string        `json:"since"`
+	Until     string        `json:"until"`
+	Limit     json.Number   `json:"limit"`
 }
 
 func Definition() tools.ToolDefinition {
 	return tools.ToolDefinition{
 		Name:        "introspect",
-		Description: "Inspect Gormlin's local runtime. thinking indexes or reads only the calling conversation's provider-recorded reasoning. Index can filter by prompt or reasoning text. Read only the turns you need; responses are capped at 20 turns and 20000 runes. Provider-redacted blocks remain placeholders.",
-		InputSchema: json.RawMessage(`{"type":"object","additionalProperties":false,"required":["action","mode"],"properties":{"action":{"type":"string","enum":["thinking"]},"mode":{"type":"string","enum":["index","read"]},"filter":{"type":"string","maxLength":256},"turns":{"type":"array","items":{"type":"integer","minimum":1}},"session_id":{"type":"string","maxLength":256}}}`),
+		Description: "Inspect Gormlin's local runtime. thinking indexes or reads only the calling conversation's provider-recorded reasoning. Index can filter by prompt or reasoning text. Read only the turns you need; responses are capped at 20 turns and 20000 runes. Provider-redacted blocks remain placeholders. logs: where Gormlin logs live, and search/tail them by operation ID or text.",
+		InputSchema: json.RawMessage(`{"type":"object","additionalProperties":false,"required":["action","mode"],"properties":{"action":{"type":"string","enum":["thinking","logs"]},"mode":{"type":"string","enum":["index","read","where","search","tail"]},"filter":{"type":"string","maxLength":256,"description":"Case-insensitive regular expression filter; ordinary text searches work."},"turns":{"type":"array","items":{"type":"integer","minimum":1}},"session_id":{"type":"string","maxLength":256},"since":{"type":"string","format":"date-time"},"until":{"type":"string","format":"date-time"},"limit":{"type":"integer","minimum":1,"maximum":500,"description":"Maximum lines to return; defaults to 50."}}}`),
 	}
 }
 
-func Register(registry *tools.Registry, controller *Controller) {
+func Register(registry *tools.Registry, controller *Controller, logs ...LogSource) {
 	registry.RegisterRich(Definition(), func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
 		var req familyRequest
 		decoder := json.NewDecoder(bytes.NewReader(call.Arguments))
@@ -40,8 +43,18 @@ func Register(registry *tools.Registry, controller *Controller) {
 		if err := decoder.Decode(new(any)); err != io.EOF {
 			return tools.ToolResult{}, fmt.Errorf("invalid introspect arguments: trailing data")
 		}
+		if req.Action == "logs" {
+			var source LogSource
+			if len(logs) > 0 {
+				source = logs[0]
+			}
+			return runLogs(ctx, req, source)
+		}
 		if req.Action != "thinking" {
-			return tools.ToolResult{}, fmt.Errorf("action must be thinking")
+			return tools.ToolResult{}, fmt.Errorf("action must be thinking or logs")
+		}
+		if req.Since != "" || req.Until != "" || req.Limit != "" {
+			return tools.ToolResult{}, fmt.Errorf("thinking does not accept since, until, or limit")
 		}
 		if controller == nil {
 			return tools.ToolResult{}, fmt.Errorf("thinking history sources are unavailable")

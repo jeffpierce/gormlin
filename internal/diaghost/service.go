@@ -120,8 +120,26 @@ func (s *Service) ReadHostDiagnostics(ctx context.Context, request seam.HostDiag
 
 func (s *Service) loggingState() (seam.HostLoggingDiagnostics, string) {
 	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.logging, s.logPath
+	state, path := s.logging, s.logPath
+	s.mu.RUnlock()
+	if path == "" || state.ObservedRetentionBudgetBytes <= 0 {
+		return state, path
+	}
+	info, err := diag.InspectRetention(path, state.ObservedRetentionBudgetBytes, diag.DefaultLogRetentionAge)
+	if err != nil {
+		state.RetentionError = err.Error()
+		return state, path
+	}
+	state.RetentionError = ""
+	state.RetainedCompressedBytes = info.CompressedBytes
+	state.RetentionKeepingSeconds = int64(info.Keeping.Seconds())
+	return state, path
+}
+
+// CurrentLoggingState returns the live observed target and its applied
+// retention policy without taking a ring snapshot or reading any other section.
+func (s *Service) CurrentLoggingState() (seam.HostLoggingDiagnostics, string) {
+	return s.loggingState()
 }
 
 func (s *Service) section(name seam.HostDiagnosticsSection) SectionReader {

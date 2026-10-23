@@ -152,6 +152,10 @@ func cloneControlCommand(cmd seam.ConfigApplyCommand) seam.ConfigApplyCommand {
 			path := *v.LoggingFilePath
 			v.LoggingFilePath = &path
 		}
+		if v.LoggingRetentionBudgetBytes != nil {
+			budget := *v.LoggingRetentionBudgetBytes
+			v.LoggingRetentionBudgetBytes = &budget
+		}
 		if v.Onboarding != nil {
 			value := *v.Onboarding
 			v.Onboarding = &value

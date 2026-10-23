@@ -2,8 +2,10 @@ package diag
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -26,7 +28,7 @@ func TestStderrSinkWritesReadableRecord(t *testing.T) {
 	}
 }
 
-func TestFileSinkRotationBounds(t *testing.T) {
+func TestFileSinkRotationCompressesAndIgnoresLegacyFileCap(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "diag.jsonl")
 	sink, err := NewFileSink(path, 128, 2)
 	if err != nil {
@@ -40,13 +42,27 @@ func TestFileSinkRotationBounds(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, suffix := range []string{"", ".1", ".2"} {
-		data, err := os.ReadFile(path + suffix)
-		if err != nil {
-			t.Fatalf("read %s: %v", path+suffix, err)
+	retention, err := InspectRetention(path, DefaultLogRetentionBudgetBytes, DefaultLogRetentionAge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(retention.Segments) <= 2 {
+		t.Fatalf("legacy maxFiles truncated retained segments: got %d, want more than 2", len(retention.Segments))
+	}
+	paths := []string{path}
+	for _, segment := range retention.Segments {
+		if !segment.Compressed {
+			t.Fatalf("retained segment %s is not compressed", segment.Path)
 		}
-		if suffix != "" && len(data) == 0 {
-			t.Fatalf("rotation output %s is empty", path+suffix)
+		paths = append(paths, segment.Path)
+	}
+	for _, segmentPath := range paths {
+		data, err := readLogSegment(segmentPath)
+		if err != nil {
+			t.Fatalf("read %s: %v", segmentPath, err)
+		}
+		if len(data) == 0 {
+			t.Fatalf("rotation output %s is empty", segmentPath)
 		}
 		for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
 			if line == "" {
@@ -54,13 +70,27 @@ func TestFileSinkRotationBounds(t *testing.T) {
 			}
 			var record map[string]any
 			if err := json.Unmarshal([]byte(line), &record); err != nil {
-				t.Fatalf("invalid JSON in %s: %v", path+suffix, err)
+				t.Fatalf("invalid JSON in %s: %v", segmentPath, err)
 			}
 		}
 	}
-	if _, err := os.Stat(path + ".3"); !os.IsNotExist(err) {
-		t.Fatalf("rotation exceeded maxFiles=2: stat path.3 error=%v", err)
+}
+
+func readLogSegment(path string) ([]byte, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
 	}
+	defer file.Close()
+	if !strings.HasSuffix(path, ".gz") {
+		return io.ReadAll(file)
+	}
+	reader, err := gzip.NewReader(file)
+	if err != nil {
+		return nil, err
+	}
+	defer reader.Close()
+	return io.ReadAll(reader)
 }
 
 func TestFileSinkCloseDrains(t *testing.T) {

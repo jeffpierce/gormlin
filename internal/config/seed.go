@@ -44,6 +44,7 @@ type fileConfig struct {
 	LoggingLevel                     *string                `json:"logging_level"`
 	LoggingFormat                    *string                `json:"logging_format"`
 	LoggingFilePath                  *string                `json:"logging_file_path"`
+	LoggingRetentionBudgetBytes      *int64                 `json:"logging_retention_budget_bytes"`
 	SessionMode                      *string                `json:"session_mode"`
 	Onboarding                       *string                `json:"onboarding"`
 	PageAccessibilityPolicy          *string                `json:"page_accessibility_policy"`
@@ -111,6 +112,8 @@ func (f *fileConfig) UnmarshalJSON(data []byte) error {
 			target = &f.LoggingFormat
 		case "logging_file_path", "loggingFilePath", "LoggingFilePath":
 			target = &f.LoggingFilePath
+		case "logging_retention_budget_bytes", "loggingRetentionBudgetBytes", "LoggingRetentionBudgetBytes":
+			target = &f.LoggingRetentionBudgetBytes
 		case "onboarding", "Onboarding":
 			target = &f.Onboarding
 		case "page_accessibility_policy", "PageAccessibilityPolicy":
@@ -190,6 +193,7 @@ func SeedWithOptions(flags Flags, options InitialSeedOptions, log *slog.Logger) 
 		"LoggingLevel":                     "default",
 		"LoggingFormat":                    "default",
 		"LoggingFilePath":                  "default",
+		"LoggingRetentionBudgetBytes":      "default",
 		"SessionMode":                      "default",
 		"Onboarding":                       "default",
 		"PageAccessibilityPolicy":          "default",

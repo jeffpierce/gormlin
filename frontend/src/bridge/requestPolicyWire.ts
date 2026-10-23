@@ -120,6 +120,7 @@ export interface GeneralSettings {
   readonly logging_level: string;
   readonly logging_format: string;
   readonly logging_file_path: string;
+  readonly logging_retention_budget_bytes: number;
   readonly session_mode: string;
  readonly onboarding: OnboardingPreference;
  readonly page_accessibility_policy: PageAccessibilityPolicy;
@@ -148,6 +149,7 @@ export interface GeneralPatch {
   readonly logging_level?: string;
   readonly logging_format?: string;
   readonly logging_file_path?: string;
+  readonly logging_retention_budget_bytes?: number;
   readonly session_mode?: string;
  readonly onboarding?: OnboardingPreference;
  readonly page_accessibility_policy?: PageAccessibilityPolicy;

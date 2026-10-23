@@ -40,6 +40,7 @@ func renderedSources(cfg Config, from map[string]string) []Source {
 		{field: "LoggingLevel", value: cfg.LoggingLevel},
 		{field: "LoggingFormat", value: cfg.LoggingFormat},
 		{field: "LoggingFilePath", value: cfg.LoggingFilePath},
+		{field: "LoggingRetentionBudgetBytes", value: fmt.Sprintf("%d", cfg.LoggingRetentionBudgetBytes)},
 		{field: "SessionMode", value: cfg.SessionMode},
 		{field: "Composer", value: fmt.Sprintf("send_hold_ms=%d", composerSettings(cfg).SendHoldMS)},
 		{field: "ShowThinkingByDefault", value: fmt.Sprintf("%t", !cfg.HideThinkingByDefault)},

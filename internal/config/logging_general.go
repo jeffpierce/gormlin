@@ -33,5 +33,8 @@ func applyLoggingGeneral(c Config, patch *seam.GeneralPatch) Config {
 	if patch.LoggingFilePath != nil {
 		c.LoggingFilePath = *patch.LoggingFilePath
 	}
+	if patch.LoggingRetentionBudgetBytes != nil {
+		c.LoggingRetentionBudgetBytes = *patch.LoggingRetentionBudgetBytes
+	}
 	return c
 }

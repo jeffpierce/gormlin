@@ -30,7 +30,7 @@ export interface HostDiagnosticsRecent {
   readonly rolled_off: number;
   readonly capacity: number;
   readonly log_path: string;
-  readonly logging: { readonly desired_format: string; readonly desired_path: string; readonly observed_format: string; readonly observed_path: string; readonly consumer_error?: string; readonly configuration_revision: number };
+  readonly logging: { readonly desired_format: string; readonly desired_path: string; readonly desired_retention_budget_bytes: number; readonly observed_format: string; readonly observed_path: string; readonly observed_retention_budget_bytes: number; readonly retained_compressed_bytes: number; readonly retention_keeping_seconds: number; readonly retention_error?: string; readonly runtime_error?: string; readonly consumer_error?: string; readonly configuration_revision: number };
 }
 export interface DiagnosticSectionError {
   readonly code: string;

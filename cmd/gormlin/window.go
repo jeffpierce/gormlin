@@ -75,7 +75,7 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 	}
 	store.SetCurrentEndpoint(surface.Endpoint)
 	d.store = store
-	registerIntrospectThinking(registry, store)
+	registerIntrospectThinking(registry, store, d.diagnostics)
 	surfaceEndpoint := surface.Endpoint
 	defer timedTeardown(log, "conversation-surface", func() { closeConversationSurface(store, surfaceEndpoint) })
 	d.standing = seam.Conversation{ConversationID: surface.Conversation.ConversationID,

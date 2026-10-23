@@ -78,7 +78,8 @@ func runLedgerMaintenance(ctx context.Context, flags cliFlags, profile bootProfi
 	if err := os.MkdirAll(filepath.Dir(logPath), 0o755); err != nil {
 		return fail("diag-sinks", err, early, nil)
 	}
-	fileSink, err := diag.NewFileSink(logPath, fileSinkMaxBytes, fileSinkMaxFiles)
+	fileSink, err := diag.NewRetainedFileSink(logPath, "json", diag.DefaultLogFileMaxBytes,
+		diag.DefaultLogRetentionBudgetBytes, diag.DefaultLogRetentionAge)
 	if err != nil {
 		return fail("diag-sinks", err, early, nil)
 	}

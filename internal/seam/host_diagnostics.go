@@ -64,12 +64,18 @@ type HostRecentDiagnostics struct {
 }
 
 type HostLoggingDiagnostics struct {
-	DesiredFormat         string `json:"desired_format"`
-	DesiredPath           string `json:"desired_path"`
-	ObservedFormat        string `json:"observed_format"`
-	ObservedPath          string `json:"observed_path"`
-	ConsumerError         string `json:"consumer_error,omitempty"`
-	ConfigurationRevision uint64 `json:"configuration_revision"`
+	DesiredFormat                string `json:"desired_format"`
+	DesiredPath                  string `json:"desired_path"`
+	DesiredRetentionBudgetBytes  int64  `json:"desired_retention_budget_bytes"`
+	ObservedFormat               string `json:"observed_format"`
+	ObservedPath                 string `json:"observed_path"`
+	ObservedRetentionBudgetBytes int64  `json:"observed_retention_budget_bytes"`
+	RetainedCompressedBytes      int64  `json:"retained_compressed_bytes"`
+	RetentionKeepingSeconds      int64  `json:"retention_keeping_seconds"`
+	RetentionError               string `json:"retention_error,omitempty"`
+	RuntimeError                 string `json:"runtime_error,omitempty"`
+	ConsumerError                string `json:"consumer_error,omitempty"`
+	ConfigurationRevision        uint64 `json:"configuration_revision"`
 }
 
 type HostDiagnosticSectionError struct {

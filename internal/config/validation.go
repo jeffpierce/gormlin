@@ -86,6 +86,9 @@ func (c Config) validateBase() error {
 	if strings.IndexByte(c.LoggingFilePath, 0) >= 0 {
 		return &FieldError{Field: "LoggingFilePath", Reason: "must not contain a NUL byte"}
 	}
+	if c.LoggingRetentionBudgetBytes < 1<<20 || c.LoggingRetentionBudgetBytes > 64<<30 {
+		return &FieldError{Field: "LoggingRetentionBudgetBytes", Reason: "must be between 1 MiB and 64 GiB"}
+	}
 	if c.Onboarding != "" && c.Onboarding != "completed" && c.Onboarding != "skipped" {
 		return &FieldError{Field: "Onboarding", Reason: "must be empty, completed, or skipped"}
 	}

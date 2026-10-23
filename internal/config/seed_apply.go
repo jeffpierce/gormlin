@@ -83,6 +83,10 @@ func applyFileConfig(cfg *Config, from map[string]string, file fileConfig) error
 		cfg.LoggingFilePath = *file.LoggingFilePath
 		from["LoggingFilePath"] = "file"
 	}
+	if file.LoggingRetentionBudgetBytes != nil {
+		cfg.LoggingRetentionBudgetBytes = *file.LoggingRetentionBudgetBytes
+		from["LoggingRetentionBudgetBytes"] = "file"
+	}
 	if file.Onboarding != nil {
 		cfg.Onboarding = *file.Onboarding
 		from["Onboarding"] = "file"

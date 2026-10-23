@@ -6,7 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"strconv"
+	"time"
 )
 
 func (s *FileSink) rotateIfNeeded() {
@@ -17,6 +17,7 @@ func (s *FileSink) rotateIfNeeded() {
 		s.noteError(fmt.Errorf("diag: rotate log file: %w", err))
 	}
 }
+
 func (s *FileSink) rotate() error {
 	if s.file == nil {
 		return errors.New("diag: file sink is unavailable")
@@ -26,34 +27,44 @@ func (s *FileSink) rotate() error {
 		return fmt.Errorf("close active log: %w", err)
 	}
 	s.file = nil
-	s.bytes = 0
-	if s.maxFiles > 0 {
-		for i := s.maxFiles; i >= 1; i-- {
-			rotated := s.rotatedPath(i)
-			if i == s.maxFiles {
-				if err := os.Remove(rotated); err != nil && !errors.Is(err, os.ErrNotExist) {
-					return fmt.Errorf("remove %s: %w", rotated, err)
-				}
-				continue
-			}
-			if err := os.Rename(rotated, s.rotatedPath(i+1)); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return fmt.Errorf("rename %s: %w", rotated, err)
-			}
-		}
-		if err := os.Rename(s.path, s.rotatedPath(1)); err != nil {
-			return fmt.Errorf("rename active log: %w", err)
-		}
+	start := s.activeStart
+	if start.IsZero() {
+		start = time.Now()
+	}
+	endNano := s.nextSegmentEnd(start)
+	segment, compressed, uncompressed, err := s.compressSegment(s.path, start.UnixNano(), endNano)
+	if err != nil {
+		s.reopenActive()
+		return fmt.Errorf("compress active log: %w", err)
 	}
 	file, err := os.OpenFile(s.path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, fileSinkMode)
 	if err != nil {
-		return fmt.Errorf("open rotated log: %w", err)
+		return fmt.Errorf("open new active log: %w", err)
 	}
 	s.file = file
+	s.bytes = 0
+	s.activeStart = time.Unix(0, endNano).UTC()
+	s.emitRotatedReceipt(segment, compressed, uncompressed, "rotation_threshold")
+	if err := s.pruneSegments(time.Now()); err != nil {
+		return fmt.Errorf("prune after rotation: %w", err)
+	}
+	s.clearError()
 	return nil
 }
-func (s *FileSink) rotatedPath(index int) string {
-	return s.path + "." + strconv.Itoa(index)
+
+func (s *FileSink) reopenActive() {
+	file, err := os.OpenFile(s.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, fileSinkMode)
+	if err != nil {
+		s.noteError(fmt.Errorf("reopen active log after failed rotation: %w", err))
+		return
+	}
+	s.file = file
+	if info, err := file.Stat(); err == nil {
+		s.bytes = info.Size()
+		s.activeStart = info.ModTime()
+	}
 }
+
 func (s *FileSink) noteError(err error) {
 	if err == nil {
 		return
@@ -64,10 +75,17 @@ func (s *FileSink) noteError(err error) {
 		s.err = err
 	}
 }
+
 func (s *FileSink) storedError() error {
 	s.errMu.Lock()
 	defer s.errMu.Unlock()
 	return s.err
+}
+
+func (s *FileSink) clearError() {
+	s.errMu.Lock()
+	s.err = nil
+	s.errMu.Unlock()
 }
 
 // Close stops admission, drains the bounded queue on the consumer goroutine,

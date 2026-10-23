@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // FileSinkSlot keeps existing derived slog handlers attached to the current
@@ -17,6 +18,8 @@ type FileSinkSlot struct {
 	retiring *FileSink // previous generation while Swap drains it (FlushBefore waits)
 	format   string
 	path     string
+	budget   int64
+	maxAge   time.Duration
 	dropped  atomic.Uint64
 	desiredF string
 	desiredP string
@@ -29,7 +32,11 @@ type fileSinkView struct {
 }
 
 func NewFileSinkSlot(initial *FileSink, format, path string) *FileSinkSlot {
-	return &FileSinkSlot{sink: initial, format: format, path: path, desiredF: format, desiredP: path}
+	budget, maxAge := DefaultLogRetentionBudgetBytes, DefaultLogRetentionAge
+	if initial != nil {
+		budget, maxAge = initial.RetentionPolicy()
+	}
+	return &FileSinkSlot{sink: initial, format: format, path: path, budget: budget, maxAge: maxAge, desiredF: format, desiredP: path}
 }
 
 // Handler returns the permanent file-sink endpoint used in the diagnostic
@@ -72,7 +79,12 @@ func (s *FileSinkSlot) Swap(next *FileSink, format, path string) error {
 	if old != nil {
 		s.dropped.Add(old.Dropped())
 	}
+	budget, maxAge := DefaultLogRetentionBudgetBytes, DefaultLogRetentionAge
+	if next != nil {
+		budget, maxAge = next.RetentionPolicy()
+	}
 	s.sink, s.format, s.path = next, format, path
+	s.budget, s.maxAge = budget, maxAge
 	s.desiredF, s.desiredP, s.err = format, path, ""
 	s.retiring = old
 	s.mu.Unlock()
@@ -89,6 +101,52 @@ func (s *FileSinkSlot) Swap(next *FileSink, format, path string) error {
 		return err
 	}
 	return nil
+}
+
+// ChangeRetention updates the active sink's retention policy without replacing
+// the writer generation. The consumer applies pruning before this returns.
+func (s *FileSinkSlot) ChangeRetention(format, path string, budgetBytes int64, maxAge time.Duration) error {
+	if format != "json" && format != "text" {
+		return errors.New("diag: unsupported file sink format")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	active := s.sink
+	if active == nil || s.path != path {
+		return errors.New("diag: active file sink cannot change retention at this path")
+	}
+	if err := active.UpdateRetention(budgetBytes, maxAge); err != nil {
+		s.budget, s.maxAge = active.RetentionPolicy()
+		s.err = err.Error()
+		return err
+	}
+	if s.format != format {
+		active.setFormat(format)
+	}
+	s.format, s.budget, s.maxAge = format, budgetBytes, maxAge
+	s.desiredF, s.desiredP, s.err = format, path, ""
+	return nil
+}
+
+// CurrentRetention reports the configured policy for the active slot.
+func (s *FileSinkSlot) CurrentRetention() (budgetBytes int64, maxAge time.Duration) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.budget, s.maxAge
+}
+
+// RuntimeError reports the active sink's retained write or rotation failure.
+func (s *FileSinkSlot) RuntimeError() string {
+	s.mu.RLock()
+	active := s.sink
+	s.mu.RUnlock()
+	if active == nil {
+		return ""
+	}
+	if err := active.storedError(); err != nil {
+		return err.Error()
+	}
+	return ""
 }
 
 // ChangeFormat changes only the active file's encoder. The slot write lock

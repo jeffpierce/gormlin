@@ -42,7 +42,7 @@ var actionClassTable = map[ActionKey]ActionClassName{
 	{"computer_use", "click"}: ActionExternal, {"computer_use", "double_click"}: ActionExternal,
 	{"computer_use", "right_click"}: ActionExternal, {"computer_use", "drag"}: ActionExternal,
 	{"computer_use", "type_text"}: ActionExternal, {"computer_use", "key"}: ActionExternal,
-	{"web_search", "search"}: ActionRead, {"introspect", "thinking"}: ActionRead,
+	{"web_search", "search"}: ActionRead, {"introspect", "thinking"}: ActionRead, {"introspect", "logs"}: ActionRead,
 	{"provider_models", "list"}: ActionRead, {"clock", "now"}: ActionRead,
 	{"skill", "list"}: ActionRead, {"skill", "load"}: ActionRead,
 	{"ask_user", "ask"}: ActionRead, {"harness_screenshot", "capture"}: ActionRead,
