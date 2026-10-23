@@ -20,6 +20,7 @@ export interface ToolCallRowProps {
   readonly expanded: boolean;
   readonly onToggle: () => void;
   readonly toolCallId?: string;
+  readonly arguments?: unknown;
   readonly blocks?: readonly ToolResultBlock[];
   readonly resultMetadata?: unknown;
   readonly originalResult?: ToolResultArtifactRef;
@@ -42,12 +43,22 @@ function hostMetadataPreview(value: unknown): Record<string, string | number | b
   return Object.keys(preview).length === 0 ? undefined : preview;
 }
 
+function inputText(value: unknown): string {
+  if (value === undefined) return 'Input arguments were not retained.';
+  try { return JSON.stringify(value, null, 2) ?? String(value); }
+  catch { return String(value); }
+}
+
 export function ToolCallRow({
-  status, name, summary, detail, stateWord, durationMs, expanded, onToggle, toolCallId,
+  status, name, summary, detail, stateWord, durationMs, expanded, onToggle, toolCallId, arguments: input,
   blocks, resultMetadata, originalResult, structuredContent,
 }: ToolCallRowProps) {
   const [auditOpen, setAuditOpen] = useState(false);
   const duration = formatDuration(durationMs);
+  const hasOutputBlocks = (blocks?.length ?? 0) > 0;
+  const outputFallback = detail || (status.word.toLowerCase() === 'running'
+    ? 'The tool is still running; no output yet.'
+    : status.word.toLowerCase() === 'unknown' ? 'No output was observed.' : 'The tool returned no output.');
   const metadataPreview = hostMetadataPreview(resultMetadata);
   const visibleStateWord = stateWord !== undefined && !summary.toLowerCase().includes(stateWord.toLowerCase()) ? stateWord : undefined;
   // The status icon is aria-hidden, so the accessible name carries the status word unless the
@@ -58,11 +69,14 @@ export function ToolCallRow({
   return <TranscriptRow kind="tool" stateKind={status.kind} glyph={<StatusIndicator state={status} showWord={false} />}
     name={name} summary={summary} ariaLabel={ariaLabel} stateWord={visibleStateWord} stateColor={status.textColorToken}
     duration={duration} expanded={expanded} onToggle={onToggle}>
-    <ToolResultContent blocks={blocks ?? []} />
+    <div className="toolCallRow__auditLabel">Input</div><pre className="toolCallRow__sourceText">{inputText(input)}</pre>
+    <div className="toolCallRow__auditLabel">Output</div>{hasOutputBlocks
+      ? <ToolResultContent blocks={blocks ?? []} />
+      : <pre className="toolCallRow__sourceText">{outputFallback}</pre>}
     <details className="toolCallRow__resultDetails" onToggle={(event) => setAuditOpen(event.currentTarget.open)}><summary className="toolCallRow__resultDetailsSummary">Technical details</summary>
       <div className="toolCallRow__resultDetailsBody">
         {toolCallId !== undefined && <div className="toolCallRow__identity">Tool item <code>{toolCallId}</code></div>}
-        <pre className="toolCallRow__sourceText">{detail}</pre>
+        {toolCallId === undefined && <pre className="toolCallRow__sourceText">{detail}</pre>}
         {metadataPreview !== undefined && <><div className="toolCallRow__auditLabel">Host result facts</div><pre className="toolCallRow__metadata">{JSON.stringify(metadataPreview, null, 2)}</pre></>}
         <ToolResultAudit blocks={blocks ?? []} originalResult={originalResult} structuredContent={structuredContent} auditOpen={auditOpen} />
       </div>

@@ -3,6 +3,7 @@ package conversation
 import (
 	"fmt"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
 func transcriptToSeam(t Transcript) (seam.Transcript, error) {
@@ -23,6 +24,13 @@ func transcriptToSeam(t Transcript) (seam.Transcript, error) {
 		if err != nil {
 			return seam.Transcript{}, err
 		}
+		tools.AddToolSummaries(&content)
+		workingTurns := m.WorkingTurns
+		if workingTurns != nil {
+			for i := range workingTurns.Turns {
+				tools.AddToolSummaries(&workingTurns.Turns[i].Content)
+			}
+		}
 		switch m.Role {
 		case "user":
 			out.Entries = append(out.Entries, seam.TranscriptEntry{
@@ -31,7 +39,7 @@ func transcriptToSeam(t Transcript) (seam.Transcript, error) {
 				MessageGeneration:      seam.FirstMessageGeneration,
 				Input:                  content,
 				InboxItems:             m.InboxItems,
-				WorkingTurns:           m.WorkingTurns,
+				WorkingTurns:           workingTurns,
 				Outcome:                seam.OutcomeCompleted,
 				CreatedAt:              m.CreatedAt,
 				Provenance:             m.Provenance,

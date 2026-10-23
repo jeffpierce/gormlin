@@ -20,7 +20,7 @@ export type { RefusalCause } from './refusalCause';
 
 export interface ContentDeltaPayload { readonly text: string }
 export interface ReasoningDeltaPayload { readonly text: string }
-export interface ToolStartedPayload { readonly tool_call_id: string; readonly name: string; readonly arguments: unknown; readonly status?: boolean }
+export interface ToolStartedPayload { readonly tool_call_id: string; readonly name: string; readonly arguments: unknown; readonly action?: string; readonly target?: string; readonly status?: boolean }
 export interface ToolProgressPayload { readonly tool_call_id: string; readonly note: string; readonly status?: boolean }
 export interface ToolCompletedPayload {
   readonly tool_call_id: string; readonly result: unknown | null;

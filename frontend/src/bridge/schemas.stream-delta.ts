@@ -22,7 +22,11 @@ export function parseStreamDelta(eventType: unknown, delta: unknown): StreamDelt
       const tool_call_id = typeof delta.tool_call_id === 'string' ? delta.tool_call_id : '';
       const name = typeof delta.name === 'string' ? delta.name : '';
       if (tool_call_id === '' || name === '') return null;
-      return { event_type: eventType, delta: { tool_call_id, name, arguments: delta.arguments, ...(delta.status === true ? { status: true } : {}) } };
+      const action = typeof delta.action === 'string' ? delta.action : undefined;
+      const target = typeof delta.target === 'string' ? delta.target : undefined;
+      return { event_type: eventType, delta: { tool_call_id, name, arguments: delta.arguments,
+        ...(action === undefined ? {} : { action }), ...(target === undefined ? {} : { target }),
+        ...(delta.status === true ? { status: true } : {}) } };
     }
     case 'tool.progress': {
       if (!isRecord(delta)) return null;

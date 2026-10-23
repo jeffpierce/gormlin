@@ -1,0 +1,95 @@
+package message
+
+import (
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/jeffpierce/gormlin/internal/diag"
+	"github.com/jeffpierce/gormlin/internal/tools"
+)
+
+var toolErrorCodePattern = regexp.MustCompile(`^ERR-[A-Z0-9-]{1,80}$`)
+
+type toolTerminationMetadata struct {
+	Termination struct {
+		Code    string `json:"code"`
+		Outcome string `json:"outcome"`
+	} `json:"gormlin_tool_termination"`
+}
+
+type execFailureFields struct {
+	ErrorCode string `json:"error_code"`
+	Error     string `json:"error"`
+	ExitCode  *int   `json:"exit_code"`
+}
+
+// toolReceiptFailure keeps the receipt to a code and an operator-safe cause;
+// it never records arbitrary tool output as an error body.
+func toolReceiptFailure(toolName string, result tools.ToolResult) (string, string) {
+	if !result.IsError {
+		return "", "tool returned a result"
+	}
+	code, cause := "tool-error", "tool returned an untyped error"
+	if result.Canonical != nil && len(result.Canonical.Metadata) > 0 {
+		var metadata toolTerminationMetadata
+		if json.Unmarshal(result.Canonical.Metadata, &metadata) == nil {
+			if toolErrorCodePattern.MatchString(metadata.Termination.Code) {
+				code = metadata.Termination.Code
+			}
+			if metadata.Termination.Outcome == "cancelled" {
+				cause = "context canceled"
+			}
+		}
+	}
+	message := strings.TrimSpace(result.Content)
+	if toolName == "exec" {
+		if fields, ok := execFailure(result); ok {
+			if toolErrorCodePattern.MatchString(fields.ErrorCode) {
+				code = fields.ErrorCode
+			}
+			if fields.Error != "" {
+				message = fields.Error
+				cause = fields.Error
+			} else if fields.ExitCode != nil && *fields.ExitCode != 0 {
+				message = fmt.Sprintf("command exited with status %d", *fields.ExitCode)
+				cause = message
+			}
+		}
+	}
+	if split := strings.Index(message, ": "); split > 0 {
+		candidate := strings.TrimSpace(message[:split])
+		if toolErrorCodePattern.MatchString(candidate) {
+			code, cause = candidate, message[split+2:]
+		}
+	}
+	return code, safeToolErrorCause(cause)
+}
+
+func execFailure(result tools.ToolResult) (execFailureFields, bool) {
+	for _, block := range result.Blocks {
+		if block.Type != tools.BlockTypeJSON || len(block.Data) == 0 {
+			continue
+		}
+		var fields execFailureFields
+		if json.Unmarshal(block.Data, &fields) == nil {
+			return fields, true
+		}
+	}
+	return execFailureFields{}, false
+}
+
+func safeToolErrorCause(value string) string {
+	value = strings.TrimSpace(strings.SplitN(value, "\n", 2)[0])
+	if value == "" || utf8.RuneCountInString(value) > 512 {
+		return "tool failed; detailed cause omitted"
+	}
+	value, _ = diag.RedactOperatorSummary(value)
+	runes := []rune(value)
+	if len(runes) > 180 {
+		value = string(runes[:179]) + "…"
+	}
+	return value
+}

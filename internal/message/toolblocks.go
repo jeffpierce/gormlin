@@ -61,6 +61,7 @@ func providerToolItemID(call tools.ToolCall) *string {
 // retained rows may still have Text/Data mirrors; new rows do not duplicate
 // arguments or results at the top level of the block.
 func toolCallBlock(call tools.ToolCall) seam.ContentBlock {
+	summary := tools.SummarizeToolCall(call.Name, call.Arguments)
 	return seam.ContentBlock{
 		Type: seam.ContentBlockToolUse,
 		ToolCall: &seam.ToolCall{
@@ -68,6 +69,8 @@ func toolCallBlock(call tools.ToolCall) seam.ContentBlock {
 			IDSource:  call.IDSource,
 			Name:      call.Name,
 			Arguments: call.Arguments,
+			Action:    summary.Action,
+			Target:    summary.Target,
 			Index:     call.Index,
 		},
 	}

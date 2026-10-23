@@ -9,7 +9,7 @@ import {
   appendProviderTextDelta, observeProviderTextPhase, appendThinkingDelta, browserNavigationReceipt, contentText, liveToolCallRow, outcomeRow,
   pendingAssistantRow, resultBlocks, resultMetadata, originalResultRef, structuredResultContent, typedErrorOf, typedErrorRow,
   isComputerUseTool,
-  withLiveToolCallNote, withLiveToolCallOutcome, type ShellMessage,
+  mergeLiveToolCallStart, withLiveToolCallNote, withLiveToolCallOutcome, type ShellMessage,
 } from './transcriptModel';
 import type { TranscriptChronology } from './Transcript';
 import { appliedAgentDefinition } from './AppliedAgentInstructions';
@@ -167,11 +167,15 @@ function operationRows(frames: readonly ConversationFrame[], activeHostOperation
       if (type === 'content.delta') partial[index] = withGeneratedImages(partial[index], delta);
     } else if (type === 'tool.started') {
       const toolID = string(delta.tool_call_id);
-      if (toolID === '' || tools.has(toolID)) continue;
+      if (toolID === '') continue;
       if (hiddenToolIDs.has(toolID)) continue;
-      if (isComputerUseTool(string(delta.name))) { hiddenToolIDs.add(toolID); continue; }
+      const name = string(delta.name) || 'unknown tool';
+      if (isComputerUseTool(name)) { hiddenToolIDs.add(toolID); continue; }
+      if (mergeLiveToolCallStart(partial, tools, toolID, {
+        name, arguments: delta.arguments, action: string(delta.action), target: string(delta.target),
+      })) continue;
       tools.set(toolID, partial.length);
-      partial.push(liveToolCallRow(toolID, string(delta.name) || 'unknown tool', delta.arguments, delta.status === true));
+      partial.push(liveToolCallRow(toolID, name, delta.arguments, delta.status === true, string(delta.action), string(delta.target)));
       assistant = null;
     } else if (type === 'tool.progress') {
       const toolID = string(delta.tool_call_id); const index = tools.get(toolID);

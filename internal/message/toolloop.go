@@ -180,17 +180,32 @@ func RunToolLoop(ctx context.Context, p ToolLoopParams, initial ToolLoopOutcome)
 
 			duration := time.Since(started)
 			retentionErr := emitToolCompleted(p.Sink, p.MessageID, call, result)
+			summary := tools.SummarizeToolCall(call.Name, call.Arguments)
+			errorCode, cause := toolReceiptFailure(call.Name, result)
+			decision := "completed"
+			if result.IsError {
+				decision = "failed"
+			}
+			operationID, toolCallID := string(p.OperationID), call.ID
+			if operationID == "" {
+				operationID = "unknown"
+			}
+			if toolCallID == "" {
+				toolCallID = "unknown"
+			}
+			attrs := []any{"module", string(seam.ModuleMessage), seam.LogKeyOperationID, operationID,
+				"tool_call_id", toolCallID, "tool", call.Name, "action", summary.Action, "target", summary.Target,
+				"decision", decision, "cause", cause, "usage_attempt_id", string(outcome.UsageAttemptID),
+				"iteration", iteration, "duration_ms", duration.Milliseconds(), "is_error", result.IsError,
+				"tool_execution_completed", true, "tool_completed_retained", retentionErr == nil}
+			if result.IsError {
+				attrs = append(attrs, "error_code", errorCode)
+			}
 			// This receipt is emitted after the host call has returned and after
 			// the stream retention attempt. Preserve those two facts separately:
 			// a sink failure cannot erase evidence that the tool ran, and a result
 			// is never called retained until tool.completed was accepted.
-			diag.Receipt(log).InfoContext(ctx, "message: tool call completed",
-				seam.LogKeyOperationID, string(p.OperationID),
-				"usage_attempt_id", string(outcome.UsageAttemptID),
-				"tool_call_id", call.ID, "tool", call.Name,
-				"iteration", iteration, "duration_ms", duration.Milliseconds(),
-				"is_error", result.IsError, "tool_execution_completed", true,
-				"tool_completed_retained", retentionErr == nil)
+			diag.Receipt(log).InfoContext(ctx, "message: tool call completed", attrs...)
 			if retentionErr != nil {
 				return outcome, parts, fmt.Errorf("tool.completed retention: %w", retentionErr)
 			}

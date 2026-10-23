@@ -12,6 +12,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/message"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
 // PageSink adapts MessageAuthority's event sink to the page channel. The
@@ -57,7 +58,7 @@ func (s *PageSink) Emit(ev seam.StreamEvent) error {
 // marshals as-is, but delta is replaced with the FLAT per-event-type payload
 // the frontend contract expects (frontend/src/bridge/schemas.ts StreamDelta,
 // mirroring wire-contract.v1.md's tool event payloads: content/reasoning
-// deltas carry {text}; tool.started {tool_call_id,name,arguments};
+// deltas carry {text}; tool.started {tool_call_id,name,arguments,action,target};
 // tool.completed {tool_call_id,result,error,duration_ms}). JOIN FIX (wave-4):
 // the host side posted seam.StreamEvent verbatim, whose delta is canonical
 // {blocks:[...]} — the page's parser returned null for every delta and no
@@ -134,7 +135,9 @@ func flatDelta(ev seam.StreamEvent) any {
 		case d.Command != "":
 			args = d.Command
 		}
-		return map[string]any{"tool_call_id": callID, "name": name, "arguments": args}
+		summary := tools.SummarizeToolCall(name, rawToolArguments(args))
+		return map[string]any{"tool_call_id": callID, "name": name, "arguments": args,
+			"action": summary.Action, "target": summary.Target}
 	case seam.StreamToolCompleted:
 		d := decodeToolBlock(ev)
 		callID := firstNonEmpty(d.ToolCallID, d.ID, d.ItemID, providerItem(ev))

@@ -32,7 +32,9 @@ export function useLayoutToolCalls(configHoldCleared = false) {
       // an invented summary sentence.
       const name = toolCall.kind === 'live-tool-call' ? toolCall.name : toolCall.outcome;
       const detail = browserPresentation?.detail ?? (toolCall.kind === 'live-tool-call' ? (toolCall.errorMessage ?? toolCall.result ?? toolCall.note ?? '') : toolCall.error ? JSON.stringify(toolCall.error, null, 2) : toolCall.detail);
-      const summary = browserPresentation?.detail ?? human?.summary ?? (toolCall.kind === 'outcome' ? toolCall.detail : detail);
+      const callSummary = toolCall.kind === 'live-tool-call' && (toolCall.action || toolCall.target)
+        ? `${toolCall.action ?? ''}${toolCall.action && toolCall.target ? ' ' : ''}${toolCall.target ?? ''}` : undefined;
+      const summary = callSummary ?? browserPresentation?.detail ?? human?.summary ?? (toolCall.kind === 'outcome' ? toolCall.detail : detail);
       const stateWord = browserPresentation?.stateWord ?? human?.stateWord ?? status.word;
       const durationMs = toolCall.kind === 'live-tool-call' ? toolCall.durationMs : undefined;
       return (
@@ -44,6 +46,7 @@ export function useLayoutToolCalls(configHoldCleared = false) {
           stateWord={stateWord}
           durationMs={durationMs}
           toolCallId={toolCall.kind === 'live-tool-call' ? toolCall.toolCallId : undefined}
+          {...(toolCall.kind === 'live-tool-call' ? { arguments: toolCall.arguments } : {})}
           blocks={toolCall.kind === 'live-tool-call' ? toolCall.blocks : undefined}
           resultMetadata={toolCall.kind === 'live-tool-call' ? toolCall.resultMetadata : undefined}
           originalResult={toolCall.kind === 'live-tool-call' ? toolCall.originalResult : undefined}

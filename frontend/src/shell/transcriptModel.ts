@@ -28,6 +28,8 @@ export type ShellToolCall =
       readonly toolCallId: string;
       readonly name: string;
       readonly arguments: unknown;
+      readonly action?: string;
+      readonly target?: string;
       readonly statusCard?: boolean;
       readonly status: 'running' | 'done' | 'error' | 'unknown';
       readonly note?: string;
@@ -148,7 +150,7 @@ export function outcomeRow(outcome: string, detail: string, historical = false, 
 /** One tool call as its own row, minted the moment tool.started is actually
  * observed — sibling constructor to typedErrorRow/outcomeRow. Never a
  * fabricated placeholder: this is called only from the tool.started branch. */
-export function liveToolCallRow(toolCallId: string, name: string, args: unknown, statusCard = false): ShellMessage {
+export function liveToolCallRow(toolCallId: string, name: string, args: unknown, statusCard = false, action?: string, target?: string): ShellMessage {
   const id = mintRowId('tool');
   return {
     id,
@@ -156,7 +158,8 @@ export function liveToolCallRow(toolCallId: string, name: string, args: unknown,
     segments: [{
       kind: 'tool-call',
       id: `${id}-tc`,
-      toolCall: { kind: 'live-tool-call', toolCallId, name, arguments: args, statusCard, status: 'running' },
+        toolCall: { kind: 'live-tool-call', toolCallId, name, arguments: args,
+          ...(action === undefined ? {} : { action }), ...(target === undefined ? {} : { target }), statusCard, status: 'running' },
     }],
   };
 }
@@ -229,5 +232,5 @@ export function appendThinkingDelta(message: ShellMessage, text: string): ShellM
   return { ...message, segments: [...message.segments, { kind: 'thinking', id, text }] };
 }
 
-export { withLiveToolCallNote, withLiveToolCallOutcome } from './transcriptLiveToolCall';
+export { mergeLiveToolCallStart, withLiveToolCallNote, withLiveToolCallOutcome } from './transcriptLiveToolCall';
 export { entryRows } from './transcriptCanonical';

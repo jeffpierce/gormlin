@@ -25,6 +25,10 @@ type ToolCall struct {
 	// Arguments is the provider-supplied argument payload, opaque to this
 	// package. It is never a raw provider response body.
 	Arguments json.RawMessage `json:"arguments"`
+	// Action and Target are the bounded Go-side operator summary. Old rows may
+	// omit them; transcript projection derives them from Arguments.
+	Action string `json:"action,omitempty"`
+	Target string `json:"target,omitempty"`
 	// Index is the block's position among the tool calls emitted for one
 	// turn, for callers that need call order without parsing IDs.
 	Index int `json:"index"`
