@@ -8,8 +8,8 @@ import type { ProviderAccountRow, ProviderRouteRow } from './providerAccounts';
 import { publishRouteModelInventory } from '../bridge/routeModelInventoryEvents';
 import { adminErrorText } from './adminErrorText';
 
-// Provider inventory is an observation under one exact account route. Reading
-// it neither configures models nor starts a paid message.
+// Provider inventory is retained for one account route and credential
+// generation. Reading it neither configures models nor starts a paid message.
 type Listing = { readonly state: 'loading' | 'success' | 'failed';
   readonly models?: readonly DiscoveredModel[]; readonly cause?: string;
   readonly reuseNote?: string; readonly accountID: string; readonly referenceID: string; readonly typeID: string; readonly scope: string };
@@ -22,8 +22,10 @@ export function ProviderAccountModels({ client, row, revision, refreshTopology }
   const [listings, setListings] = useState<Readonly<Record<string, Listing>>>({});
   const tickets = useRef(new Map<string, number>());
   const generation = useRef(0);
-  const scope = JSON.stringify([revision, row.routes.map(({ route }) =>
-    [route.route_instance_id, route.account_id, route.generation, route.route_type_id, route.credential_reference_id])]);
+  // Config revisions and route generations alone do not change the evidence
+  // identity; route type and the active credential generation do.
+  const scope = JSON.stringify(row.routes.map(({ route, credentialGeneration }) =>
+    [route.route_instance_id, route.account_id, route.route_type_id, route.credential_reference_id, credentialGeneration ?? null]));
   useEffect(() => {
     generation.current += 1; tickets.current.clear();
     setListings((prior) => Object.fromEntries(Object.entries(prior).map(([id, listing]) =>
@@ -32,7 +34,7 @@ export function ProviderAccountModels({ client, row, revision, refreshTopology }
         : listing])));
   }, [scope]);
 
-  const find = useCallback(async ({ route }: ProviderRouteRow, force = false) => {
+  const find = useCallback(async ({ route, credentialGeneration }: ProviderRouteRow, force = false) => {
     const id = route.route_instance_id, epoch = generation.current;
     const mine = (tickets.current.get(id) ?? 0) + 1;
     tickets.current.set(id, mine);
@@ -42,9 +44,13 @@ export function ProviderAccountModels({ client, row, revision, refreshTopology }
       const reply = await client.listSourceModels({ command_id: crypto.randomUUID(),
         account_id: row.account.account_id, route_instance_id: id, ...(force ? { force: true } : {}) });
       if (epoch !== generation.current || mine !== tickets.current.get(id)) return;
-      if (reply.account_id !== route.account_id || reply.route_instance_id !== id
-        || reply.route_type_id !== route.route_type_id || reply.credential_reference_id !== route.credential_reference_id
-        || reply.route_generation !== route.generation || reply.config_revision !== revision) {
+      const sameRoute = reply.account_id === route.account_id && reply.route_instance_id === id
+        && reply.route_type_id === route.route_type_id && reply.credential_reference_id === route.credential_reference_id;
+      const sameCredentialGeneration = credentialGeneration !== undefined && credentialGeneration > 0
+        && reply.credential_generation === credentialGeneration;
+      const exactSnapshot = reply.route_generation === route.generation && reply.config_revision === revision
+        && (credentialGeneration === undefined || reply.credential_generation === credentialGeneration);
+      if (!sameRoute || (!sameCredentialGeneration && !exactSnapshot)) {
         setListings((prior) => ({ ...prior, [id]: { ...prior[id], ...identity, scope: `${scope}:stale`,
           state: 'success', reuseNote: modelInventoryReuseText(reply) } }));
         await refreshTopology().catch(() => undefined);

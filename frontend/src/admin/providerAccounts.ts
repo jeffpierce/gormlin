@@ -15,6 +15,7 @@ export interface ProviderModelRow {
 export interface ProviderRouteRow {
     readonly route: ProviderTopologyRoute;
     readonly credential?: ProviderTopologyCredential;
+    readonly credentialGeneration?: number;
     readonly accountEnabled: boolean;
     readonly payer: string;
     readonly active: boolean;
@@ -109,9 +110,12 @@ export function providerAccountRows(view: ProviderTopologyPayload): readonly Pro
         const routes = view.routes.filter(route => route.account_id === account.account_id).map(route => {
             const lane = view.billing_lanes.find(item => item.billing_lane_id === route.billing_lane_id);
             const credential = view.credentials.find(item => item.credential_reference_id === route.credential_reference_id);
+            const runtime = view.resources.find(item => item.route_instance_id === route.route_instance_id
+                && item.generation === route.generation && item.active);
             const cause = route.availability === 'unavailable' ? route.unavailable_message ?? route.unavailable_cause : !route.enabled || route.availability === 'disabled' ? 'Account route is disabled.' : undefined;
             return {
-                route, credential, accountEnabled: account.enabled, payer: lane?.label ?? '', active: current && route.availability === 'active', state: providerRouteState(route), ...(cause ? {
+                route, credential, credentialGeneration: runtime?.credential_generation,
+                accountEnabled: account.enabled, payer: lane?.label ?? '', active: current && route.availability === 'active', state: providerRouteState(route), ...(cause ? {
                     cause
                 } : {})
             };

@@ -34,6 +34,7 @@ func (a *Authority) readRoute(ctx context.Context, revision uint64, route RouteC
 		route.AccountID, route.RouteTypeID, route.CredentialReference)
 	if err == nil && lease != nil {
 		credentialGeneration = lease.Snapshot().CredentialGeneration
+		out.runtimeCredentialGeneration = credentialGeneration
 		out.Current = credentialGeneration > 0
 		_ = lease.Release(context.Background())
 	} else if err != nil {

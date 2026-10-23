@@ -53,4 +53,5 @@ type RouteSnapshot struct {
 	Stale                          bool              `json:"stale"`
 	LatestAttempt                  *RouteObservation `json:"latest_attempt,omitempty"`
 	LastSuccess                    *RouteObservation `json:"last_success,omitempty"`
+	runtimeCredentialGeneration    int64
 }

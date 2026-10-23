@@ -20,14 +20,16 @@ type ProviderRouteAttemptCoordinate struct {
 }
 
 type ProviderRouteAttempt struct {
-	AttemptID   seam.OpaqueID
-	OperationID seam.OpaqueID
-	FinishedAt  time.Time
-	Outcome     string
+	AttemptID       seam.OpaqueID
+	OperationID     seam.OpaqueID
+	RouteGeneration int
+	FinishedAt      time.Time
+	Outcome         string
 }
 
 // ReadLatestProviderRouteAttempt returns the latest finished, dispatched
-// attempt for one exact route and credential generation coordinate.
+// attempt for one account, route instance/type, and credential generation.
+// The observed route generation is retained as provenance, not a lookup key.
 func (s *Store) ReadLatestProviderRouteAttempt(ctx context.Context, operationID seam.OpaqueID, route ProviderRouteAttemptCoordinate) (*ProviderRouteAttempt, error) {
 	if operationID == "" {
 		operationID = seam.NewOpaqueID()
@@ -107,14 +109,15 @@ func decodeProviderRouteAttempt(attemptID, raw string, route ProviderRouteAttemp
 	}
 	binding := projection.Attribution.SelectedBinding
 	if binding.AccountID != route.AccountID || binding.RouteInstanceID != route.RouteInstanceID ||
-		binding.RouteTypeID != route.RouteTypeID || binding.RouteGeneration != route.RouteGeneration ||
+		binding.RouteTypeID != route.RouteTypeID || binding.RouteGeneration < 1 ||
 		projection.Attribution.CredentialReferenceID != route.CredentialReferenceID ||
 		projection.Attribution.CredentialGeneration != route.CredentialGeneration ||
 		projection.DispatchedAt == nil || projection.FinishedAt == nil || projection.Attribution.OperationID == "" {
 		return nil, nil
 	}
 	return &ProviderRouteAttempt{AttemptID: seam.OpaqueID(attemptID), OperationID: projection.Attribution.OperationID,
-		FinishedAt: projection.FinishedAt.UTC(), Outcome: projection.Outcome}, nil
+		RouteGeneration: binding.RouteGeneration,
+		FinishedAt:      projection.FinishedAt.UTC(), Outcome: projection.Outcome}, nil
 }
 
 func (s *Store) logRouteReadiness(operationID seam.OpaqueID, route ProviderRouteAttemptCoordinate, decision, cause string, last *ProviderRouteAttempt) {
@@ -123,13 +126,16 @@ func (s *Store) logRouteReadiness(operationID seam.OpaqueID, route ProviderRoute
 	}
 	lastOperation, lastOutcome := seam.OpaqueID(""), ""
 	var lastFinishedAt any = "not_observed"
+	var evidenceRouteGeneration any = "not_observed"
 	if last != nil {
 		lastOperation, lastOutcome = last.OperationID, last.Outcome
 		lastFinishedAt = last.FinishedAt.UTC()
+		evidenceRouteGeneration = last.RouteGeneration
 	}
 	s.log.Debug("provider route last-attempt read", "module", "usage", "operation_id", operationID,
 		"account_id", route.AccountID, "route_instance_id", route.RouteInstanceID,
 		"route_generation", route.RouteGeneration, "credential_reference_id", route.CredentialReferenceID,
 		"credential_generation", route.CredentialGeneration, "decision", decision, "cause", cause,
+		"evidence_route_generation", evidenceRouteGeneration,
 		"last_operation_id", lastOperation, "last_outcome", lastOutcome, "last_finished_at", lastFinishedAt)
 }

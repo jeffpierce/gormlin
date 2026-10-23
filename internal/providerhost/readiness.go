@@ -12,9 +12,15 @@ import (
 )
 
 type readinessSignal struct {
-	at    time.Time
-	ok    bool
-	cause string
+	at              time.Time
+	ok              bool
+	cause           string
+	routeGeneration int
+}
+
+type readinessProjection struct {
+	EvidenceRouteGeneration int
+	CredentialGeneration    int64
 }
 
 func (r *AdminReader) projectRouteReadiness(ctx context.Context, operationID seam.OpaqueID, revision uint64,
@@ -29,55 +35,65 @@ func (r *AdminReader) projectRouteReadiness(ctx context.Context, operationID sea
 	}
 	for i := range routes {
 		route := &routes[i]
-		r.projectOneRouteReadiness(ctx, operationID, revision, refs, route)
+		projection := r.projectOneRouteReadiness(ctx, operationID, revision, refs, route)
+		evidenceRouteGeneration := projection.EvidenceRouteGeneration
+		cause := readinessCause(route)
+		if evidenceRouteGeneration > 0 && evidenceRouteGeneration != route.Generation {
+			cause = "evidence_carried_across_route_generation"
+		}
 		log.Debug("provider route readiness projected", "module", "providerhost", "operation_id", operationID,
-			"configuration_revision", revision, "route_instance_id", route.ID, "route_generation", route.Generation,
+			"configuration_revision", revision, "account_id", route.AccountID, "route_instance_id", route.ID,
+			"route_type_id", route.TypeID, "route_generation", route.Generation,
+			"credential_reference_id", route.CredentialID,
+			"credential_generation", readinessCredentialGenerationValue(projection.CredentialGeneration),
+			"evidence_route_generation", readinessRouteGenerationValue(evidenceRouteGeneration),
 			"credential_evidence", route.Evidence.Credential, "last_listing_at", readinessLogValue(route.Evidence.LastListingAt),
 			"last_listing_ok", readinessLogValue(route.Evidence.LastListingOK), "last_listing_model_count", readinessLogValue(route.Evidence.LastListingModels),
 			"last_reply_at", readinessLogValue(route.Evidence.LastReplyAt), "last_reply_ok", readinessLogValue(route.Evidence.LastReplyOK),
-			"decision", route.Readiness, "cause", readinessCause(route))
+			"decision", route.Readiness, "cause", cause, "readiness_cause", readinessCause(route))
 	}
 }
 
 func (r *AdminReader) projectOneRouteReadiness(ctx context.Context, operationID seam.OpaqueID, revision uint64,
-	refs map[string]providerconfig.CredentialReference, route *seam.ProviderTopologyRoute) {
+	refs map[string]providerconfig.CredentialReference, route *seam.ProviderTopologyRoute) readinessProjection {
 	route.Evidence.Credential = seam.ProviderCredentialMissing
 	if route.CredentialID == "" {
 		setReadiness(route, seam.ProviderReadinessNeedsAttention, "Credential reference is not configured.")
-		return
+		return readinessProjection{}
 	}
 	if _, configured := refs[route.CredentialID]; !configured {
 		setReadiness(route, seam.ProviderReadinessNeedsAttention, "Credential reference is not configured.")
-		return
+		return readinessProjection{}
 	}
 	if r.resources == nil || r.resources.Credentials == nil {
 		route.Evidence.Credential = seam.ProviderCredentialFailed
 		setReadiness(route, seam.ProviderReadinessNeedsAttention, "Credential status could not be read.")
-		return
+		return readinessProjection{}
 	}
 	credential, err := r.resources.Credentials.ReadReferenceReadiness(ctx, operationID, route.CredentialID)
 	if err != nil {
 		route.Evidence.Credential = seam.ProviderCredentialFailed
 		setReadiness(route, seam.ProviderReadinessNeedsAttention, "Credential status could not be read.")
-		return
+		return readinessProjection{}
 	}
 	if !credential.Exists {
 		route.Evidence.Credential = seam.ProviderCredentialMissing
 		setReadiness(route, seam.ProviderReadinessNeedsAttention, "Credential is not resolved.")
-		return
+		return readinessProjection{}
 	}
 	if credential.State == "failed" || credential.State == "resolved" && (credential.CurrentGeneration == nil || *credential.CurrentGeneration < 1) {
 		route.Evidence.Credential = seam.ProviderCredentialFailed
 		setReadiness(route, seam.ProviderReadinessNeedsAttention, "Credential resolution failed.")
-		return
+		return readinessProjection{}
 	}
 	if credential.State != "resolved" {
 		route.Evidence.Credential = seam.ProviderCredentialMissing
 		setReadiness(route, seam.ProviderReadinessNeedsAttention, "Credential is not resolved.")
-		return
+		return readinessProjection{}
 	}
 	route.Evidence.Credential = seam.ProviderCredentialResolved
 	credentialGeneration := *credential.CurrentGeneration
+	projection := readinessProjection{CredentialGeneration: credentialGeneration}
 
 	signals := []readinessSignal{}
 	listingReadFailed := false
@@ -87,14 +103,14 @@ func (r *AdminReader) projectOneRouteReadiness(ctx context.Context, operationID 
 	} else if r.resources.ModelDiscovery == nil {
 		listingReadFailed = true
 	} else {
-		snapshot, readErr := r.resources.ModelDiscovery.ReadRoute(ctx, revision, modeldiscovery.RouteCoordinate{
+		snapshot, readErr := r.resources.ModelDiscovery.ReadLatestRouteEvidence(ctx, revision, modeldiscovery.RouteCoordinate{
 			AccountID: seam.OpaqueID(route.AccountID), RouteInstanceID: seam.OpaqueID(route.ID),
 			RouteTypeID: seam.OpaqueID(route.TypeID), RouteGeneration: route.Generation,
 			CredentialReference: seam.CredentialReferenceID(route.CredentialID),
-		})
+		}, credentialGeneration)
 		if readErr != nil {
 			listingReadFailed = true
-		} else {
+		} else if snapshot.Current {
 			signal, count := listingSignal(snapshot, credentialGeneration)
 			if signal != nil {
 				signals = append(signals, *signal)
@@ -125,13 +141,20 @@ func (r *AdminReader) projectOneRouteReadiness(ctx context.Context, operationID 
 			ok := attempt.Outcome == string(seam.OutcomeCompleted)
 			route.Evidence.LastReplyAt = timePointer(attempt.FinishedAt)
 			route.Evidence.LastReplyOK = &ok
-			signals = append(signals, readinessSignal{at: attempt.FinishedAt, ok: ok, cause: "The last provider reply did not complete."})
+			signals = append(signals, readinessSignal{at: attempt.FinishedAt, ok: ok,
+				cause: "The last provider reply did not complete.", routeGeneration: attempt.RouteGeneration})
 		}
 	}
+	latest := latestReadinessSignal(signals)
+	evidenceRouteGeneration := 0
+	if latest != nil {
+		evidenceRouteGeneration = latest.routeGeneration
+	}
+	projection.EvidenceRouteGeneration = evidenceRouteGeneration
 
 	if !route.Enabled || route.Availability == "disabled" {
 		setReadiness(route, seam.ProviderReadinessNotChecked, "")
-		return
+		return projection
 	}
 	if route.Availability == "unavailable" {
 		cause := route.UnavailableMessage
@@ -139,7 +162,7 @@ func (r *AdminReader) projectOneRouteReadiness(ctx context.Context, operationID 
 			cause = "The provider route is unavailable."
 		}
 		setReadiness(route, seam.ProviderReadinessNeedsAttention, cause)
-		return
+		return projection
 	}
 	if listingReadFailed || useReadFailed {
 		cause := "Recent provider readiness evidence could not be read."
@@ -149,26 +172,21 @@ func (r *AdminReader) projectOneRouteReadiness(ctx context.Context, operationID 
 			cause = "Recent provider reply evidence could not be read."
 		}
 		setReadiness(route, seam.ProviderReadinessNeedsAttention, cause)
-		return
+		return projection
 	}
-	if len(signals) == 0 {
+	if latest == nil {
 		setReadiness(route, seam.ProviderReadinessNotChecked, "")
-		return
-	}
-	latest := signals[0]
-	for _, signal := range signals[1:] {
-		if signal.at.After(latest.at) || signal.at.Equal(latest.at) && !signal.ok {
-			latest = signal
-		}
+		return projection
 	}
 	if latest.ok {
 		setReadiness(route, seam.ProviderReadinessReady, "")
-		return
+		return projection
 	}
 	setReadiness(route, seam.ProviderReadinessNeedsAttention, latest.cause)
+	return projection
 }
 
-func listingSignal(snapshot modeldiscovery.RouteSnapshot, credentialGeneration int64) (*readinessSignal, *int) {
+func listingSignal(snapshot modeldiscovery.RouteEvidence, credentialGeneration int64) (*readinessSignal, *int) {
 	var latest *readinessSignal
 	var latestCount *int
 	consider := func(signal readinessSignal, count *int) {
@@ -179,17 +197,31 @@ func listingSignal(snapshot modeldiscovery.RouteSnapshot, credentialGeneration i
 	if latestAttempt := snapshot.LatestAttempt; latestAttempt != nil && latestAttempt.CredentialGeneration == credentialGeneration {
 		if latestAttempt.FinishedAt != nil {
 			consider(readinessSignal{at: *latestAttempt.FinishedAt, ok: latestAttempt.Outcome == modeldiscovery.Success,
-				cause: "The latest model listing did not succeed."}, &latestAttempt.ModelCount)
+				cause: "The latest model listing did not succeed.", routeGeneration: latestAttempt.Route.RouteGeneration}, &latestAttempt.ModelCount)
 		}
 		if latestAttempt.FinishedAt == nil && latestAttempt.Cause == "refresh_interrupted" && !snapshot.Refreshing {
-			consider(readinessSignal{at: latestAttempt.StartedAt, cause: "The latest model listing was interrupted."}, nil)
+			consider(readinessSignal{at: latestAttempt.StartedAt, cause: "The latest model listing was interrupted.",
+				routeGeneration: latestAttempt.Route.RouteGeneration}, nil)
 		}
 	}
 	if success := snapshot.LastSuccess; success != nil && success.CredentialGeneration == credentialGeneration && success.FinishedAt != nil {
 		count := success.ModelCount
-		consider(readinessSignal{at: *success.FinishedAt, ok: true}, &count)
+		consider(readinessSignal{at: *success.FinishedAt, ok: true, routeGeneration: success.Route.RouteGeneration}, &count)
 	}
 	return latest, latestCount
+}
+
+func latestReadinessSignal(signals []readinessSignal) *readinessSignal {
+	if len(signals) == 0 {
+		return nil
+	}
+	latest := signals[0]
+	for _, signal := range signals[1:] {
+		if signal.at.After(latest.at) || signal.at.Equal(latest.at) && !signal.ok {
+			latest = signal
+		}
+	}
+	return &latest
 }
 
 func timePointer(value time.Time) *time.Time {
@@ -213,4 +245,18 @@ func readinessLogValue[T any](value *T) any {
 		return "not_observed"
 	}
 	return *value
+}
+
+func readinessRouteGenerationValue(value int) any {
+	if value < 1 {
+		return "not_observed"
+	}
+	return value
+}
+
+func readinessCredentialGenerationValue(value int64) any {
+	if value < 1 {
+		return "not_observed"
+	}
+	return value
 }
