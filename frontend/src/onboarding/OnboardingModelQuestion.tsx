@@ -32,7 +32,9 @@ export function OnboardingModelQuestion({ route, models, modelId, busy, onModel,
     {models.stale && <p role="status">Provider settings changed since these models were read. Refresh models to update the list.</p>}
     <button type="button" disabled={models.listing} onClick={models.refresh}>Refresh models</button>
     {!models.listing && models.failure !== null && <OnboardingStateRow state={stateFor('unavailable')}
-      line={`No ${route.label} model list`} cause={models.failure} live="alert" />}
+      line={models.failure === 'account_removed'
+        ? `Selected model ${modelId || '(unknown)'} unavailable: its provider was removed. Choose another provider and model.`
+        : `No ${route.label} model list`} cause={models.failure === 'account_removed' ? undefined : models.failure} live="alert" />}
     {!models.listing && empty && <OnboardingStateRow state={stateFor('empty')} line={models.inventory?.models.length ? 'No chat models available on this connection' : `${route.label} listed no models`} />}
     {!models.listing && models.choices.length > 0 && <div className="setup__field">
       <label htmlFor="setup-model">Model</label>

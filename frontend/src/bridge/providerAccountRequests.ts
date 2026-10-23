@@ -6,6 +6,7 @@
  */
 import type { ProviderTopologyPayload } from './providerAdminWire';
 import { parseProviderTopology } from './providerAdminRequests';
+import { publishProviderModelInvalidation } from './providerModelInvalidationEvents';
 
 export const PROVIDER_ACCOUNT_UPDATE = 'gormlin.provider.account.update.v1' as const;
 export const PROVIDER_ACCOUNT_SIGNIN = 'gormlin.provider.account.signin.v1' as const;
@@ -82,7 +83,12 @@ export function providerAccountRequests(request: Request) {
       const payload: Record<string, unknown> = { command_id: commandID, expected_revision: input.expectedRevision, account_id: input.accountID, action: input.action };
       if (input.action === 'replace_key') payload.secret = input.secret ?? '';
       const raw = await request('command', PROVIDER_ACCOUNT_UPDATE, payload, [PROVIDER_ACCOUNT_UPDATE], 130_000);
-      return parseUpdate(raw, commandID, input.accountID);
+      const reply = parseUpdate(raw, commandID, input.accountID);
+      const cause = input.action === 'remove' ? 'account_removed'
+        : input.action === 'enable' ? 'account_enabled' : input.action === 'disable' ? 'account_disabled' : undefined;
+      if (cause) publishProviderModelInvalidation({ cause, accountId: reply.account_id,
+        configurationRevision: reply.resulting_revision });
+      return reply;
     },
     /** Opens the vendor's own sign-in for this account where it reads its login. */
     async launchProviderAccountSignIn(accountID: string): Promise<ProviderAccountSignInReply> {

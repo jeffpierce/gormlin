@@ -3,6 +3,7 @@ import type { ProviderTopologyPayload } from './providerAdminWire';
 import { parseProviderTopology } from './providerAdminRequests';
 import { enrollmentText, validEnrollmentSource } from './providerEnrollmentRequests';
 import { parseProviderConnectionCancel } from './providerConnectionCancel';
+import { publishProviderModelInvalidation } from './providerModelInvalidationEvents';
 
 export const PROVIDER_ROUTE_ENROLL = 'gormlin.provider.route-enroll.v2' as const;
 export interface ProviderRouteEnrollment {
@@ -70,10 +71,13 @@ export function providerRouteEnrollmentRequests(request: Request) {
         throw new Error('The provider did not return a valid account connection result.');
       }
       const topology = parseProviderTopology(raw.topology);
-      return { schema_version: PROVIDER_ROUTE_ENROLL, command_id: command.command_id,
+      const reply: ProviderRouteEnrollmentReply = { schema_version: PROVIDER_ROUTE_ENROLL, command_id: command.command_id,
         receipt_id: raw.receipt_id, resulting_revision: raw.resulting_revision as number,
         account_id: command.account_id, route_instance_id: command.route_instance_id,
         credential_reference_id: command.credential_reference_id, topology };
+      publishProviderModelInvalidation({ cause: 'account_added', accountId: reply.account_id,
+        configurationRevision: reply.resulting_revision });
+      return reply;
     },
   };
 }

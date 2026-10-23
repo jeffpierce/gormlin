@@ -5,6 +5,10 @@ import { routeChoiceFor } from '../bridge/routeModelChoices';
 import type { RouteModelChoice } from './routeModelChoice';
 import type { ComposerModelOption } from './useComposerModelOptions';
 
+export const MODEL_PROVIDER_REMOVED_NOTICE = 'Model unavailable: its provider was removed. Choose another model.';
+export const MODEL_PROVIDER_DISABLED_NOTICE = 'Model unavailable: its provider account is disabled. Choose another model.';
+export const MODEL_ROUTE_REMOVED_NOTICE = 'Model unavailable: its provider route was removed. Choose another model.';
+
 export const composerModelOptionKey = (choice: Pick<RouteModelChoice, 'account_id' | 'route_instance_id' | 'vendor_model_id' | 'execution_mode'>) =>
   JSON.stringify([choice.account_id, choice.route_instance_id, choice.vendor_model_id, choice.execution_mode]);
 

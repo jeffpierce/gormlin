@@ -168,7 +168,8 @@ export function BindingChipSelect({ bindings, options = [], selectedBindingId, s
   // Inventory is advisory (contract v2): Send still sends this exact model.
   // The chip says when the current route listing does not confirm it.
   const inventory = selectedRouteModel && !selectedRouteModel.explicit_unverified
-    ? inventoryMark(selectedOption?.inventoryStatus ?? (selectedOption ? undefined : loading ? 'reading' : 'unchecked')) : undefined;
+    ? selectedOption?.unavailableReason?.startsWith('Model unavailable:') ? selectedOption.unavailableReason
+      : inventoryMark(selectedOption?.inventoryStatus ?? (selectedOption ? undefined : loading ? 'reading' : 'unchecked')) : undefined;
   const inventoryNote = inventory ? selectedOption?.modelNote ?? (loading ? 'Reading the selected route’s current models.' : 'The current route models have not been read yet.') : undefined;
   const [open, setOpen] = useState(false);
   const [showMore, setShowMore] = useState(false);

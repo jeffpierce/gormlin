@@ -112,6 +112,10 @@ func (a *EnrollmentAdmin) enrollProviderRoute(ctx context.Context, request seam.
 		if receipt.CommandID != request.CommandID || receipt.Outcome != "applied" || receipt.ReceiptID == "" || receipt.ResultingRevision != request.ExpectedRevision+1 {
 			return out, enrollmentError(seam.CodeRouteUnavailable, "enrollment_receipt_unconfirmed")
 		}
+		a.log.InfoContext(ctx, "provider.models.invalidated", "module", string(seam.ModuleModelDiscovery),
+			"operation_id", string(request.CommandID), "cause", "account_added", "account_id", request.AccountID,
+			"route_count", 1, "models_removed", 0, "models_added", 0, "config_revision", receipt.ResultingRevision,
+			"inventory_count_complete", false, "inventory_count_cause", "new_route_inventory_not_observed")
 		topology, readErr := NewAdminReader(a.config, a.resources).ReadProviderTopology(ctx)
 		if readErr != nil {
 			return out, readErr

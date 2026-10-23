@@ -14,18 +14,23 @@ import (
 // undo that step if the command does not apply, what to do after it commits,
 // and the notices the operator receives.
 type accountUpdatePlan struct {
-	command      provideractivation.ProviderCommand
-	beforeApply  func(context.Context) error
-	rollback     func(context.Context) (bool, error)
-	settle       func()
-	keySource    string
-	notices      []string
-	routeNotices []seam.ProviderAccountRouteNotice
-	removed      []removedSource
-	keyVerified  bool
-	keyCause     string
-	modelCount   int
-	routes       []string
+	command            provideractivation.ProviderCommand
+	beforeApply        func(context.Context) error
+	rollback           func(context.Context) (bool, error)
+	settle             func()
+	keySource          string
+	notices            []string
+	routeNotices       []seam.ProviderAccountRouteNotice
+	removed            []removedSource
+	keyVerified        bool
+	keyCause           string
+	modelCount         int
+	routes             []string
+	modelChangeCause   string
+	modelsRemoved      int
+	modelsAdded        int
+	modelCountComplete bool
+	modelCountCause    string
 }
 
 // planAccountUpdate builds the next provider graph for one action against the
@@ -52,9 +57,13 @@ func (a *AccountAdmin) planAccountUpdate(ctx context.Context, snapshot config.Sn
 		state.Desired.Accounts[index].Enabled = false
 		setAccountRoutesEnabled(&state.Desired, request.AccountID, false)
 		plan.notices = clearAccountDefault(&state.Desired, request.AccountID)
+		plan.modelChangeCause = "account_disabled"
+		plan.modelsRemoved, plan.modelCountComplete, plan.modelCountCause = a.resources.countAccountModels(ctx, snapshot, snapshot.Config.Providers.Desired, request.AccountID)
 	case seam.ProviderAccountEnable:
 		state.Desired.Accounts[index].Enabled = true
 		plan.routeNotices = setAccountRoutesEnabled(&state.Desired, request.AccountID, true)
+		plan.modelChangeCause = "account_enabled"
+		plan.modelsAdded, plan.modelCountComplete, plan.modelCountCause = a.resources.countAccountModels(ctx, snapshot, state.Desired, request.AccountID)
 		for _, left := range plan.routeNotices {
 			a.log.Warn("provider account enable left a route disabled", "module", "config", "command_id", request.CommandID,
 				"account_id", request.AccountID, "route_instance_id", left.RouteInstanceID, "cause", left.Cause)
@@ -68,6 +77,8 @@ func (a *AccountAdmin) planAccountUpdate(ctx context.Context, snapshot config.Sn
 		}
 		removed := removeAccountGraph(&state, request.AccountID)
 		plan.notices = removed.notices
+		plan.modelChangeCause = "account_removed"
+		plan.modelsRemoved, plan.modelCountComplete, plan.modelCountCause = a.resources.countAccountModels(ctx, snapshot, snapshot.Config.Providers.Desired, request.AccountID)
 		effects, err := a.removedSourceEffects(ctx, snapshot, state, removed.sourceIDs)
 		if err != nil {
 			return plan, err

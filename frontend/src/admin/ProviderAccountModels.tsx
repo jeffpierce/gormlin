@@ -69,7 +69,7 @@ export function ProviderAccountModels({ client, row, revision, refreshTopology }
 
   useEffect(() => {
     void Promise.all(row.routes.filter(item => item.active).map(item => find(item)));
-  }, [row.account.account_id]);
+  }, [row.account.account_id, scope]);
 
   return <div className="providerAccounts__models">
     {row.routes.map((routeRow) => {

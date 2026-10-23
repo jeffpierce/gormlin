@@ -4,12 +4,14 @@ import type { HostClient } from '../bridge/client';
 import type { ProviderTopologyObservation } from '../admin/providerTopologyObservation';
 import type { ComposerManualRoute, ComposerModelOption } from './composerModelOptionTypes';
 import { subscribeRouteModelInventory } from '../bridge/routeModelInventoryEvents';
+import { subscribeProviderModelInvalidation } from '../bridge/providerModelInvalidationEvents';
 import { modelInventoryReuseText } from '../bridge/modelInventoryText';
 import { unverifiedRouteChoiceFor } from '../bridge/routeModelChoices';
 import { sameRouteModel, sameRouteModelSelection, type RouteModelChoice } from './routeModelChoice';
 import { inventoryScope, inventoryMatches, newerInventory, routeCause, causeText, failureText, type Inventory } from './composerModelInventory';
-import { resolveAgentModelPreference, type AgentModelPreference } from './agentModelPreference';
-import { activateComposerModelOption, composerModelOption, composerModelOptionKey as optionKey } from './composerModelOption';
+import type { AgentModelPreference } from './agentModelPreference';
+import { useComposerAgentPreference } from './useComposerAgentPreference';
+import { activateComposerModelOption, composerModelOption, composerModelOptionKey as optionKey, MODEL_PROVIDER_DISABLED_NOTICE, MODEL_PROVIDER_REMOVED_NOTICE, MODEL_ROUTE_REMOVED_NOTICE } from './composerModelOption';
 import { isChatCapableModel } from './composerModelReason';
 import { composerPickerEvents, pickerDebugSelected } from './composerModelDiagnostics';
 export type { ComposerManualRoute, ComposerModelOption } from './composerModelOptionTypes';
@@ -27,11 +29,10 @@ export function useComposerModelOptions(client: HostClient, topology: ProviderTo
     activeAgentIdRef.current = activeAgentId;
     const [pickerDebug, setPickerDebug] = useState(false);
     const lastPickerDigest = useRef('');
-    useEffect(() => {
-        setError('');
-    }, [activeConversationId]);
     const view = topology.view;
     const currentScope = view ? inventoryScope(view) : '';
+    useEffect(() => { setError(''); if (listedScope && currentScope && listedScope !== currentScope) void observer.current?.refresh(false); }, [activeConversationId, currentScope, listedScope]);
+    useEffect(() => subscribeProviderModelInvalidation(() => { void observer.current?.refresh(false); }), [client]);
     useEffect(() => subscribeRouteModelInventory((reply) => {
         if (!view || listedScope !== currentScope)
             return;
@@ -135,9 +136,11 @@ export function useComposerModelOptions(client: HostClient, topology: ProviderTo
             const account = view.accounts.find((candidate) => candidate.account_id === selectedChoice.account_id);
             const selectedInventory = listedScope === currentScope ? inventories.get(selectedChoice.route_instance_id) : undefined;
             const routeReason = selectedInventory?.unavailableReason;
+            const unavailableReason = !account ? MODEL_PROVIDER_REMOVED_NOTICE : !route ? MODEL_ROUTE_REMOVED_NOTICE
+                : !account.enabled || !route.enabled ? MODEL_PROVIDER_DISABLED_NOTICE : undefined;
             const notChat = routeReason ? undefined
                 : selectedInventory?.reply?.models.find((model) => model.id === selectedChoice.vendor_model_id && !isChatCapableModel(model));
-            const reason = routeReason ?? (notChat ? `The route lists this model as unable to chat (${notChat.unavailable_reason}).`
+            const reason = unavailableReason ?? routeReason ?? (notChat ? `The route lists this model as unable to chat (${notChat.unavailable_reason}).`
                 : selectedInventory ? 'The selected model is absent from the current route inventory or its route changed.'
                 : 'Reading the selected route’s current models.');
             result.push({
@@ -148,7 +151,7 @@ export function useComposerModelOptions(client: HostClient, topology: ProviderTo
                 mode: selectedChoice.execution_mode, routeModel: selectedChoice,
                 inventoryStatus: !selectedInventory || selectedInventory.unavailableReason === 'Reading current route models…' ? 'reading'
                     : selectedInventory.unavailableReason ? 'unavailable' : 'absent',
-                modelNote: `${reason} ${notChat ? 'Choose a chat model.' : 'Send to see the current route result.'}`
+                modelNote: unavailableReason ?? `${reason} ${notChat ? 'Choose a chat model.' : 'Send to see the current route result.'}`, unavailableReason
             });
         }
         return result;
@@ -216,7 +219,7 @@ export function useComposerModelOptions(client: HostClient, topology: ProviderTo
                 }];
         });
     }, [currentScope, inventories, listedScope, shortnames, topology.stale, view]);
-    const preferred = resolveAgentModelPreference(options, view, allowPreference ? preference : null, activeConversationId, activeAgentId, listedScope === currentScope && !loading, topology.stale);
+    const preferred = useComposerAgentPreference(client, options, view, allowPreference ? preference : null, activeConversationId, activeAgentId, listedScope === currentScope && !loading, topology.stale, inventories);
     const load = useCallback(async () => {
         await observer.current?.refresh(true);
     }, []);

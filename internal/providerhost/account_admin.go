@@ -106,6 +106,7 @@ func (a *AccountAdmin) UpdateProviderAccount(ctx context.Context, request seam.P
 				AccountID: request.AccountID, Action: request.Action, ReceiptID: receipt.ReceiptID, ResultingRevision: receipt.ResultingRevision,
 				KeyVerified: plan.keyVerified, KeyCause: plan.keyCause, ModelCount: plan.modelCount, Notices: append([]string{}, plan.notices...),
 				RouteNotices: plan.routeNotices}
+			a.logModelInvalidation(ctx, request, plan, receipt.ResultingRevision)
 			break
 		}
 		code, cause := enrollmentFailureCategory(applyErr)

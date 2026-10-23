@@ -3,6 +3,7 @@ import type { HostClient, HostReady } from '../bridge/client';
 import { chatBindingsFromTopology } from '../bridge/providerCatalog';
 import type { ProviderTopologyPayload } from '../bridge/providerAdminWire';
 import type { ProviderTopologyObservation } from '../admin/providerTopologyObservation';
+import { subscribeProviderModelInvalidation } from '../bridge/providerModelInvalidationEvents';
 
 type InFlight = { readonly source: string; readonly generation: number; readonly promise: Promise<ProviderTopologyPayload> };
 const topologyErrorText = (cause: unknown): string => cause instanceof Error ? cause.message : 'Provider topology could not be read.';
@@ -99,6 +100,8 @@ export function useChatModelCatalog(client: HostClient, ready: HostReady | null,
       throw cause;
     } finally { if (generation.current === currentTicket) setBusy(false); }
   }, [client, readTopology, setReady]);
+
+  useEffect(() => subscribeProviderModelInvalidation(() => { void refreshChatModels().catch(() => undefined); }), [refreshChatModels]);
 
   // Effects clear state after commit; never render the previous identity in that interval.
   const observationCurrent = mounted.current && sourceRef.current === source && observedClient.current === client;

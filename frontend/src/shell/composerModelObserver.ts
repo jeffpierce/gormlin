@@ -5,6 +5,8 @@ export type ComposerObservation = Awaited<ReturnType<typeof observeComposerModel
 export class ComposerModelObserver {
     private live = false;
     private working = false;
+    private rerun = false;
+    private rerunForce = false;
     private condition = '';
     private occurrences = 0;
     private firstObservedAt = '';
@@ -21,8 +23,9 @@ export class ComposerModelObserver {
         this.inventories = value;
     }
     async refresh(force = true): Promise<void> {
-        if (!this.live || this.working)
+        if (!this.live)
             return;
+        if (this.working) { this.rerun = true; this.rerunForce = this.rerunForce || force; return; }
         this.working = true;
         this.busy(true);
         try {
@@ -53,6 +56,11 @@ export class ComposerModelObserver {
             this.working = false;
             if (this.live) {
                 this.busy(false);
+                if (this.rerun) {
+                    const rerunForce = this.rerunForce;
+                    this.rerun = false; this.rerunForce = false;
+                    void this.refresh(rerunForce);
+                }
             }
         }
     }

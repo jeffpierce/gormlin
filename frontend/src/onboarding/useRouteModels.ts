@@ -6,6 +6,7 @@ import { modelInventoryReuseText } from '../bridge/modelInventoryText';
 import { createUIEventReporter } from '../diagnostic/uiEvent';
 import { releaseDateOf } from '../shell/modelLineGroups';
 import { setupCause } from './setupDiagnostics';
+import { subscribeProviderModelInvalidation } from '../bridge/providerModelInvalidationEvents';
 
 export interface RouteModelChoice { readonly id: string; readonly label: string }
 export interface RouteModels {
@@ -64,6 +65,19 @@ export function useRouteModels(client: HostClient, target: { readonly accountId:
     } else setState({ choices: [], listing: false, observed: false, failure: null });
     return () => { epoch.current += 1; report.dispose(); };
   }, [client, target?.accountId, target?.routeInstanceId, refreshSequence]);
+  useEffect(() => {
+    if (!target) return;
+    return subscribeProviderModelInvalidation((event) => {
+      if (event.accountId !== target.accountId) return;
+      if (event.cause === 'account_removed') {
+        epoch.current += 1;
+        setState({ choices: [], listing: false, observed: false, failure: 'account_removed' });
+      } else {
+        forceNext.current = false;
+        setRefreshSequence((old) => old + 1);
+      }
+    });
+  }, [target?.accountId, target?.routeInstanceId]);
   return { ...state, refresh, stale: Boolean(target && state.inventory && target.revision !== undefined
     && state.inventory.config_revision !== target.revision) };
 }

@@ -3,6 +3,7 @@ import type { HostClient } from '../bridge/client';
 import type { RouteModelChoice } from '../bridge/routeModelChoiceWire';
 import { createUIEventReporter } from '../diagnostic/uiEvent';
 import { ModelDefaultOwner } from './modelDefaultState';
+import { subscribeProviderModelInvalidation } from '../bridge/providerModelInvalidationEvents';
 
 export function useModelDefaultPreference(client: HostClient, ready: boolean) {
   const reporter = useRef<ReturnType<typeof createUIEventReporter>>();
@@ -13,6 +14,7 @@ export function useModelDefaultPreference(client: HostClient, ready: boolean) {
     return () => { owner.stop(); reporter.current?.dispose(); reporter.current = undefined; };
   }, [client, owner]);
   useEffect(() => { owner.setReady(ready); }, [owner, ready]);
+  useEffect(() => subscribeProviderModelInvalidation(() => owner.read()), [owner]);
   return { ...(observed.owner === owner ? observed.state : owner.snapshot()), choose: (choice: RouteModelChoice) => owner.choose(choice), read: () => owner.read() };
 }
 export type ModelDefaultController = ReturnType<typeof useModelDefaultPreference>;

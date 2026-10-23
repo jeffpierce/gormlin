@@ -6,6 +6,7 @@ import { TimePolicyPanel } from './TimePolicyPanel';
 import { MoneyPolicyPanel } from './MoneyPolicyPanel';
 import { refreshRequestPolicyInventories } from './refreshRequestPolicyInventories';
 import { adminErrorText } from './adminErrorText';
+import { subscribeProviderModelInvalidation } from '../bridge/providerModelInvalidationEvents';
 import './requestPolicy.css';
 
 interface Draft { policyId: string; enabled: boolean; requestLimit: string; windowStart: string; windowEnd: string }
@@ -126,6 +127,7 @@ export function RequestPolicyPanel({ client }: RequestPolicyPanelProps) {
   }, [client, selectedId, selectedIdentity, targets]);
 
   useEffect(() => { void loadConfig(false, true); }, [client]);
+  useEffect(() => subscribeProviderModelInvalidation(() => { void loadConfig(false, true); }), [loadConfig]);
 
   const selectBinding = (id: string) => {
     setSelectedId(id); setSummary(null); setStatus(null); setError(null);

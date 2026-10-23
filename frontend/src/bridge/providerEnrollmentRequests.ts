@@ -1,5 +1,6 @@
 import { PROVIDER_ENROLL, type ProviderEnrollment, type ProviderEnrollmentReceipt, type ProviderEnrollmentReply } from './providerEnrollmentWire';
 import { parseProviderTopology } from './providerAdminRequests';
+import { publishProviderModelInvalidation } from './providerModelInvalidationEvents';
 
 type Request = (kind: string, schema: string, payload: Record<string, unknown>, replies: readonly string[], deadlineMs?: number) => Promise<unknown>;
 const encoder = new TextEncoder();
@@ -88,7 +89,10 @@ export function providerEnrollmentRequests(request: Request) {
       if (!raw || raw.schema_version !== PROVIDER_ENROLL || !receipt) {
         throw new Error('The enrollment receipt could not be verified. Retain this exact request for retry.');
       }
-      return { schema_version: PROVIDER_ENROLL, ...receipt, topology: parseProviderTopology(raw.topology) };
+      const reply: ProviderEnrollmentReply = { schema_version: PROVIDER_ENROLL, ...receipt, topology: parseProviderTopology(raw.topology) };
+      publishProviderModelInvalidation({ cause: 'account_added', accountId: reply.account_id,
+        configurationRevision: reply.resulting_revision });
+      return reply;
     },
   };
 }

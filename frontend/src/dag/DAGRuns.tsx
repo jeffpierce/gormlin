@@ -3,6 +3,7 @@ import type { HostClient, HostReady } from '../bridge/client';
 import type { ConfigView } from '../bridge/requestPolicyWire';
 import type { DAGCreateCommand, DAGDefinition, DAGMutation, DAGNativeAbandonRetryReceipt, DAGOrdinaryOrphanRetryReceipt, DAGRouteModelChoice, DAGSnapshot, DAGTaskCommand, DAGTaskSnapshot, DAGTaskSpec } from '../bridge/dagWire';
 import { routeModelChoices } from '../bridge/routeModelChoices';
+import { subscribeProviderModelInvalidation } from '../bridge/providerModelInvalidationEvents';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
 import './dag.css';
@@ -95,7 +96,7 @@ export function DAGRuns({ client, ready = null, onResumeConversation, selectedRu
   const [queryError, setQueryError] = useState<string | null>(null); const [mutationError, setMutationError] = useState<string | null>(null); const [status, setStatus] = useState<string | null>(null); const [retained, setRetained] = useState<Retained | null>(null); const [focusRunId, setFocusRunId] = useState<string | null>(null);
   const [childOpenId, setChildOpenId] = useState<string | null>(null); const [childOpenError, setChildOpenError] = useState<string | null>(null);
   const mounted = useRef(true); const querySequence = useRef(0); const mutationSequence = useRef(0); const configSequence = useRef(0);
-  const queryInFlight = useRef(false); const configInFlight = useRef(false); const mutationInFlight = useRef(false); const choiceInFlight = useRef(false); const queryContextRef = useRef(''); const mutationContextRef = useRef(''); const runDetailRef = useRef<HTMLElement | null>(null); const inspectRef = useRef<() => void>(() => undefined); const loadConfigRef = useRef<() => void>(() => undefined);
+  const queryInFlight = useRef(false); const configInFlight = useRef(false); const mutationInFlight = useRef(false); const choiceInFlight = useRef(false); const choiceRefreshRequested = useRef(false); const queryContextRef = useRef(''); const mutationContextRef = useRef(''); const runDetailRef = useRef<HTMLElement | null>(null); const inspectRef = useRef<() => void>(() => undefined); const loadConfigRef = useRef<() => void>(() => undefined);
   const attachment = ready?.attachment; const queryKey = [selectedRunId, beforeSequence ?? 0].join(':'); const mutationKey = [ready?.conversation_id ?? '', ready?.conversation_head_id ?? '', ready?.conversation_generation ?? -1, attachment?.attachment_id ?? '', attachment?.attachment_revision ?? -1, selectedRunId, beforeSequence ?? 0].join(':');
   queryContextRef.current = queryKey; mutationContextRef.current = mutationKey;
   const query = useMemo(() => ({ ...(selectedRunId ? { run_id: selectedRunId } : {}), ...(beforeSequence === undefined ? {} : { before_sequence: beforeSequence }), limit: 32 }), [beforeSequence, selectedRunId]);
@@ -119,7 +120,8 @@ export function DAGRuns({ client, ready = null, onResumeConversation, selectedRu
     finally { configInFlight.current = false; if (mounted.current && configSequence.current === token) setConfigBusy(false); if (mounted.current && queryContextRef.current !== key && expanded && !mutationInFlight.current) loadConfigRef.current(); }
   }, [client, expanded, ownsConfig, queryKey]);
   const loadChoices = useCallback(async () => {
-    if (mutationInFlight.current || choiceInFlight.current) return;
+    if (mutationInFlight.current) { choiceRefreshRequested.current = true; return; }
+    if (choiceInFlight.current) { choiceRefreshRequested.current = true; return; }
     choiceInFlight.current = true;
     setChoiceBusy(true); setChoiceError(null);
     try {
@@ -133,8 +135,12 @@ export function DAGRuns({ client, ready = null, onResumeConversation, selectedRu
       if (projection.errors.length > 0) setChoiceError(`Some route inventories failed: ${projection.errors.join('; ')}`);
       else if (choices.length === 0) setChoiceError('No route reply supplied the exact credential generation. Refresh route models; if listing still cannot return route coordinates, the host cannot safely admit an exact route choice.');
     } catch (cause) { setChoiceOptions([]); setChoiceError(errorText(cause)); }
-    finally { choiceInFlight.current = false; setChoiceBusy(false); }
+    finally { choiceInFlight.current = false; setChoiceBusy(false); if (choiceRefreshRequested.current) { choiceRefreshRequested.current = false; window.setTimeout(() => { void loadChoices(); }, 0); } }
   }, [client]);
+  useEffect(() => {
+    if (!expanded) return;
+    return subscribeProviderModelInvalidation(() => { void loadChoices(); });
+  }, [expanded, loadChoices]);
   inspectRef.current = () => { void inspect(); };
   loadConfigRef.current = () => { void loadConfig(); };
   useEffect(() => { if (!expanded) return; setQueryError(null); inspectRef.current(); loadConfigRef.current(); void loadChoices(); const timer = window.setInterval(() => inspectRef.current(), 2000); return () => window.clearInterval(timer); }, [expanded, loadChoices, queryKey]);
@@ -173,8 +179,8 @@ export function DAGRuns({ client, ready = null, onResumeConversation, selectedRu
       }
     } catch (cause) {
       if (ownsMutation(token)) { const unresolved = uncertain(cause); if (!unresolved) setRetained(null); setMutationError(errorText(cause)); }
-    } finally { mutationInFlight.current = false; if (ownsMutation(token)) setBusy(null); }
-  }, [client, mutationKey, ownsMutation, retained]);
+    } finally { mutationInFlight.current = false; if (ownsMutation(token)) setBusy(null); if (choiceRefreshRequested.current && expanded) { choiceRefreshRequested.current = false; window.setTimeout(() => { void loadChoices(); }, 0); } }
+  }, [client, expanded, loadChoices, mutationKey, ownsMutation, retained]);
   const submit = useCallback(() => {
     const reason = validate(); if (reason) { setQueryError(reason); return; } if (!config || !ready?.attachment) return;
     const definition: DAGDefinition = { title: draft.title.trim(), tasks: draft.tasks.map((task): DAGTaskSpec => ({ key: task.key, title: task.title, instructions: task.instructions, standing_agent_id: task.standing_agent_id, route_model: task.route_model!, depends_on: task.depends_on })) };
