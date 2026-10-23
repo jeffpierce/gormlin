@@ -98,7 +98,7 @@ export function AdminView({ displayControls, client, memoryBank, memorySemantic,
     </aside>
     <main className="adminView__main">
       <div className="adminView__body">
-        {activeSection === 'general' && <GeneralPanel client={client} displayControls={displayControls} />}
+        {activeSection === 'general' && <GeneralPanel client={client} displayControls={displayControls} headerAction={onOpenSetup && <div className="adminView__sectionAction"><button type="button" onClick={onOpenSetup}>Open setup wizard</button></div>} />}
         {activeSection === 'providers' && <section className="adminView__section" aria-labelledby="admin-providers-heading"><header className="adminView__pageHeader"><h1 id="admin-providers-heading">Providers</h1></header><ProviderAccountsPanel client={client} observation={topology} /></section>}
         {activeSection === 'agents' && <section className="adminView__section" aria-labelledby="admin-agents-heading"><header className="adminView__pageHeader"><h1 id="admin-agents-heading">Agents</h1><p>Manage standing agent identities and instructions.</p></header><StandingAgentsPanel client={client} topology={topology} onNewAgentConversation={onNewAgentConversation} /></section>}
         {activeSection === 'teamsChannels' && teamsChannels}
@@ -111,7 +111,6 @@ export function AdminView({ displayControls, client, memoryBank, memorySemantic,
         {activeSection === 'tools' && <ToolsAdminPanel client={client} ready={ready} topology={topology} />}
         {activeSection === 'integrations' && <IntegrationsAdminPanel client={client} ready={ready} topology={topology} />}
         {activeSection === 'credentials' && <CredentialsAdminPanel client={client} topology={topology} />}
-        {activeSection === 'general' && onOpenSetup && <div className="adminView__sectionAction"><button type="button" onClick={onOpenSetup}>Open setup wizard</button></div>}
       </div>
     </main>
   </div>;

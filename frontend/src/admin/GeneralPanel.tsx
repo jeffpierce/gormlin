@@ -5,7 +5,7 @@ import type { HostClient } from '../bridge/client';
 import type { ConfigView } from '../bridge/requestPolicyWire';
 import type { HostDiagnosticsReply } from '../bridge/hostDiagnosticsWire';
 import { ConfigToggle, UnavailableToggle, type GeneralToggleSpec, type ToggleKey } from './GeneralToggle';
-import { ContextCompactionFields } from './ContextCompactionFields';
+import { ContextCompactionFields, compactionDirty, compactionDraft, compactionPolicy, type CompactionDraft } from './ContextCompactionFields';
 import { TextSizeFields } from './TextSizeFields';
 import { refreshDisplayDefaults } from '../shell/displayDefaults';
 import { adminErrorText } from './adminErrorText';
@@ -63,9 +63,14 @@ function ObservedField({ field, section, value, help }: { readonly field: Field;
   </div>;
 }
 
-export interface GeneralPanelProps { readonly client: HostClient; readonly displayControls?: ReactNode }
+export interface GeneralPanelProps {
+  readonly client: HostClient;
+  readonly displayControls?: ReactNode;
+  /** A page-level action shown in the header (the setup wizard), above the scrolling sections and clear of the sticky Save bar. */
+  readonly headerAction?: ReactNode;
+}
 
-export function GeneralPanel({ client, displayControls }: GeneralPanelProps) {
+export function GeneralPanel({ client, displayControls, headerAction }: GeneralPanelProps) {
   const ollama = useOllamaSetup(client);
   const [config, setConfig] = useState<ConfigView | null>(null);
   const [draft, setDraft] = useState<Draft>({ homepage: '', searchPrefix: '', sidebarWidth: '', loggingLevel: '', loggingFormat: '', loggingFilePath: '', sessionMode: '', maxTokens: '', thinkingLevel: '', temperature: '', memoryDirectory: '', memoryDatabase: '', embeddingURL: '', embeddingModel: '', embeddingKeepAlive: '', embeddingTimeout: '' });
@@ -79,7 +84,10 @@ export function GeneralPanel({ client, displayControls }: GeneralPanelProps) {
   const [primaryAgentID, setPrimaryAgentID] = useState<string | null>(null);
   const [primaryAgentReadError, setPrimaryAgentReadError] = useState<string | null>(null);
   const toggleDirty = (key: ToggleKey): boolean => toggles[key] !== savedToggles[key];
-  const dirty = toggleDirty('showThinking') || toggleDirty('sidebarCollapsed') || toggleDirty('cronEnabled') || draft.homepage !== saved.homepage || draft.searchPrefix !== saved.searchPrefix || draft.sidebarWidth !== saved.sidebarWidth || draft.loggingLevel !== saved.loggingLevel || draft.loggingFormat !== saved.loggingFormat || draft.loggingFilePath !== saved.loggingFilePath || draft.sessionMode !== saved.sessionMode || draft.maxTokens !== saved.maxTokens || draft.thinkingLevel !== saved.thinkingLevel || draft.temperature !== saved.temperature || draft.memoryDirectory !== saved.memoryDirectory || draft.memoryDatabase !== saved.memoryDatabase || draft.embeddingURL !== saved.embeddingURL || draft.embeddingModel !== saved.embeddingModel || draft.embeddingKeepAlive !== saved.embeddingKeepAlive || draft.embeddingTimeout !== saved.embeddingTimeout;
+  const [compaction, setCompaction] = useState<CompactionDraft | null>(null);
+  const [savedCompaction, setSavedCompaction] = useState<CompactionDraft | null>(null);
+  const compactionChanged = compaction !== null && savedCompaction !== null && compactionDirty(compaction, savedCompaction);
+  const dirty = toggleDirty('showThinking') || toggleDirty('sidebarCollapsed') || toggleDirty('cronEnabled') || draft.homepage !== saved.homepage || draft.searchPrefix !== saved.searchPrefix || draft.sidebarWidth !== saved.sidebarWidth || draft.loggingLevel !== saved.loggingLevel || draft.loggingFormat !== saved.loggingFormat || draft.loggingFilePath !== saved.loggingFilePath || draft.sessionMode !== saved.sessionMode || draft.maxTokens !== saved.maxTokens || draft.thinkingLevel !== saved.thinkingLevel || draft.temperature !== saved.temperature || draft.memoryDirectory !== saved.memoryDirectory || draft.memoryDatabase !== saved.memoryDatabase || draft.embeddingURL !== saved.embeddingURL || draft.embeddingModel !== saved.embeddingModel || draft.embeddingKeepAlive !== saved.embeddingKeepAlive || draft.embeddingTimeout !== saved.embeddingTimeout || compactionChanged;
   const dirtyFields = useMemo(() => [
     ...(draft.homepage !== saved.homepage ? ['Homepage'] : []),
     ...(draft.searchPrefix !== saved.searchPrefix ? ['Search engine URL prefix'] : []),
@@ -103,6 +111,7 @@ export function GeneralPanel({ client, displayControls }: GeneralPanelProps) {
       const [configReply, readyReply, diagnosticsReply] = await Promise.allSettled([client.readConfig(), currentReady ? Promise.resolve(currentReady) : client.ready(), client.hostDiagnostics({ sections: ['session'] })]);
       if (configReply.status === 'rejected') throw configReply.reason;
       const next = configReply.value; setConfig(next); const nextDraft = savedDraft(next); setDraft(nextDraft); setSaved(nextDraft);
+      const nextCompaction = compactionDraft(next.general.context_compaction); setCompaction(nextCompaction); setSavedCompaction(nextCompaction);
       setLoggingObservation(diagnosticsReply.status === 'fulfilled' ? diagnosticsReply.value.recent.logging : null);
       const nextToggles: Toggles = { showThinking: next.general.show_thinking_by_default, sidebarCollapsed: next.general.browser_sidebar_collapsed_by_default, cronEnabled: next.general.cron_enabled }; setToggles(nextToggles); setSavedToggles(nextToggles);
       if (readyReply.status === 'fulfilled') { setPrimaryAgentID(readyReply.value.standing_agent_id); setPrimaryAgentReadError(null); }
@@ -122,9 +131,12 @@ export function GeneralPanel({ client, displayControls }: GeneralPanelProps) {
     if (!/^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(draft.embeddingURL)) { setError('Embedding Ollama URL must be an absolute http or https URL.'); return; }
     if (draft.embeddingModel.trim() === '') { setError('Embedding model must not be empty.'); return; }
     if (draft.embeddingTimeout.trim() === '' || !Number.isInteger(Number(draft.embeddingTimeout)) || Number(draft.embeddingTimeout) < 1) { setError('Embedding timeout must be a positive whole number of seconds.'); return; }
+    const policy = compactionChanged && compaction ? compactionPolicy(compaction) : null;
+    if (typeof policy === 'string') { setError(policy); return; }
     setBusy(true); setError(null);
     try {
       const patch = {
+        ...(policy ? { context_compaction: policy } : {}),
         ...(draft.homepage !== saved.homepage ? { browser_homepage: draft.homepage } : {}),
         ...(draft.searchPrefix !== saved.searchPrefix ? { browser_search_url_prefix: draft.searchPrefix } : {}),
         ...(draft.sidebarWidth !== saved.sidebarWidth ? { browser_sidebar_width: Number(draft.sidebarWidth) } : {}),
@@ -155,7 +167,7 @@ export function GeneralPanel({ client, displayControls }: GeneralPanelProps) {
   };
 
   return <section className="generalPanel" aria-labelledby="admin-general-heading">
-    <header className="generalPanel__header"><h2 id="admin-general-heading">General</h2><p>Defaults every agent inherits unless it overrides them.</p></header>
+    <header className="generalPanel__header"><h2 id="admin-general-heading">General</h2><p>Defaults every agent inherits unless it overrides them.</p>{headerAction}</header>
     {error && <p className="generalPanel__capability" role="alert"><strong>Settings need attention.</strong> {error}</p>}
     {status && !error && <p className="generalPanel__srOnly" role="status">{status}</p>}
     {!config && !error && <p className="generalPanel__capability" role="status">{busy ? 'Reading saved configuration…' : 'No configuration readback yet.'}</p>}
@@ -171,8 +183,8 @@ export function GeneralPanel({ client, displayControls }: GeneralPanelProps) {
     </section>)}
     {displayControls}
     <TextSizeFields />
-    {config && <ContextCompactionFields client={client} config={config} onApplied={load} />}
-    <footer className="generalPanel__footer"><span className={dirty ? 'generalPanel__footerDot generalPanel__footerDot--dirty' : 'generalPanel__footerDot'} aria-hidden="true" /><span>{dirty ? `${dirtyFields.length} unsaved changes · ${dirtyFields.join(', ')}` : 'All changes saved'}</span><span className="generalPanel__footerNote">{config ? `Saved revision ${config.revision}.` : 'Configuration not loaded.'}</span><button type="button" onClick={() => { setDraft(saved); setToggles(savedToggles); setStatus('Draft discarded.'); setError(null); }} disabled={busy || !dirty}>Discard</button><button type="button" onClick={() => void save()} disabled={busy || !dirty}>Save changes</button></footer>
+    {compaction && savedCompaction && <ContextCompactionFields draft={compaction} saved={savedCompaction} disabled={busy} unsavedBadge={compactionChanged} onChange={setCompaction} />}
+    <footer className="generalPanel__footer"><span className={dirty ? 'generalPanel__footerDot generalPanel__footerDot--dirty' : 'generalPanel__footerDot'} aria-hidden="true" /><span>{dirty ? `${dirtyFields.length + (compactionChanged ? 1 : 0)} unsaved changes · ${[...dirtyFields, ...(compactionChanged ? ['Context compaction'] : [])].join(', ')}` : 'All changes saved'}</span><span className="generalPanel__footerNote" title={config ? `Configuration revision ${config.revision}` : undefined}>{config ? '' : 'Configuration not loaded.'}</span><button type="button" onClick={() => { setDraft(saved); setToggles(savedToggles); setCompaction(savedCompaction); setStatus('Draft discarded.'); setError(null); }} disabled={busy || !dirty}>Discard</button><button type="button" onClick={() => void save()} disabled={busy || !dirty}>Save changes</button></footer>
   </section>;
 }
 
