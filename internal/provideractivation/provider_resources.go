@@ -65,7 +65,11 @@ func (a *Authority) prepareProviderResources(ctx context.Context, p *providerPre
 			}
 			continue
 		}
-		owners = append(owners, owner)
+		// A reused route keeps its live runtime resource and has no new owner;
+		// the runtime rejects an owner without a closer (rc.2 witness).
+		if owner.Close != nil {
+			owners = append(owners, owner)
+		}
 		resources = append(resources, resource)
 		bindings = append(bindings, rows...)
 	}
