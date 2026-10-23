@@ -1,7 +1,9 @@
 import { useCallback, useState } from 'react';
 import { toolCallStatus } from './layoutTranscriptPresentation';
 import type { TranscriptToolCallSegment } from './Transcript';
+import type { TranscriptToolCallContext } from './Transcript';
 import type { ShellToolCall } from './transcriptModel';
+import type { SendAgainAction } from './messageActions';
 import { ToolCallRow } from './ToolCallRow';
 import { TranscriptErrorRow } from './TranscriptErrorRow';
 import { stateFor } from '../state-vocab';
@@ -13,10 +15,10 @@ function toolInputText(value: unknown): string {
   try { return JSON.stringify(value, null, 2) ?? ''; } catch { return String(value); }
 }
 
-export function useLayoutToolCalls(configHoldCleared = false) {
+export function useLayoutToolCalls(configHoldCleared = false, onSendAgain?: SendAgainAction) {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const renderToolCall = useCallback(
-    (segment: TranscriptToolCallSegment<ShellToolCall>) => {
+    (segment: TranscriptToolCallSegment<ShellToolCall>, context?: TranscriptToolCallContext) => {
       if (segment.kind !== 'tool-call') return null;
       const toolCall = segment.toolCall;
       if (toolCall.kind === 'typed-error') {
@@ -24,9 +26,11 @@ export function useLayoutToolCalls(configHoldCleared = false) {
         // assistant turn. Keep the failed receipt available, but stop showing
         // it as the current problem as soon as the picker is ready again.
         const historical = toolCall.historical || (configHoldCleared && toolCall.code === 'ERR-CONFIG-STALE');
-        return <TranscriptErrorRow error={historical ? { ...toolCall, historical: true } : toolCall} />;
+        return <TranscriptErrorRow error={historical ? { ...toolCall, historical: true } : toolCall}
+          context={context} onSendAgain={onSendAgain} />;
       }
-      if (toolCall.kind === 'outcome' && toolCall.outcome === 'failed') return <TranscriptErrorRow error={toolCall} />;
+      if (toolCall.kind === 'outcome' && toolCall.outcome === 'failed') return <TranscriptErrorRow error={toolCall}
+        context={context} onSendAgain={onSendAgain} />;
       const browserReceipt = toolCall.kind === 'live-tool-call' ? toolCall.navigationReceipt : undefined;
       const browserPresentation = browserReceipt === undefined ? undefined : browserNavigationPresentation(browserReceipt);
       const human = toolCall.kind === 'live-tool-call' ? toolResultPresentation(toolCall) : undefined;
@@ -70,7 +74,7 @@ export function useLayoutToolCalls(configHoldCleared = false) {
         />
       );
     },
-    [expanded, configHoldCleared],
+    [expanded, configHoldCleared, onSendAgain],
   );
 
   return renderToolCall;

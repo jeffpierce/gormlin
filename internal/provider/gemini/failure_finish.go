@@ -1,6 +1,9 @@
 package gemini
 
-import "github.com/jeffpierce/gormlin/internal/seam"
+import (
+	"github.com/jeffpierce/gormlin/internal/outcome"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
 
 // finishFailure names why Gemini ended a 200 response without a usable
 // result. Kind is Gormlin's own code; token is Google's closed enum value
@@ -47,7 +50,7 @@ func finishSentence(kind, token, model string) (string, seam.Retryability) {
 	case "prompt_blocked":
 		return "Gemini blocked this prompt before answering (block reason " + token + "). Nothing was generated. Rephrase the request or remove the flagged content, then send again.", seam.RetryExplicitPolicyOnly
 	case "safety_stop":
-		return "Gemini stopped this reply under its safety policy (" + label + ")." + partialKept + " Rephrase the request to continue.", seam.RetryExplicitPolicyOnly
+		return outcome.SafetyFilterMessage("Gemini", token) + partialKept, seam.RetryExplicitPolicyOnly
 	case "recitation_stop":
 		return "Gemini stopped this reply because it closely matched existing material (" + label + ")." + partialKept + " Rephrase the request, for example ask for a summary instead of verbatim text.", seam.RetryExplicitPolicyOnly
 	case "language_stop":

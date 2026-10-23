@@ -5,6 +5,7 @@ import { hasActiveConversationWork, scopeOf } from './conversationControllerStat
 import type { ConversationJournal } from './useConversationJournal';
 import type { ComposerImage } from './composerTypes';
 import { typedErrorOf } from './transcriptModel';
+import type { SendAgainIntent } from './messageActions';
 
 export interface PendingInboxChip {
   readonly item: InboxItem; readonly held: boolean; readonly submitting?: boolean; readonly error?: string;
@@ -21,10 +22,30 @@ function clearAcknowledgementTimers(local: Held): void {
   local.unconfirmedTimer = undefined;
 }
 
+function observeSendAgainItem(intents: Map<string, SendAgainIntent>, item: InboxItem): void {
+  const intent = intents.get(item.item_id);
+  if (!intent) return;
+  if (item.operation_id) {
+    intents.delete(item.item_id);
+    intent.onOperationId(item.operation_id);
+  } else if (item.state === 'failed' || item.state === 'removed') {
+    intents.delete(item.item_id);
+    intent.onFailure();
+  }
+}
+
+function failSendAgain(intents: Map<string, SendAgainIntent>, itemID: string): void {
+  const intent = intents.get(itemID);
+  if (!intent) return;
+  intents.delete(itemID);
+  intent.onFailure();
+}
+
 export function useConversationInbox(client: HostClient, journal: ConversationJournal,
   activeID: MutableRefObject<string | null>, announce?: Announce, holdMS = 1500) {
   const { current, mutate, poll } = journal;
   const held = useRef(new Map<string, Held>());
+  const sendAgainIntents = useRef(new Map<string, SendAgainIntent>());
   const [, rerender] = useState(0);
   const changed = () => rerender((revision) => revision + 1);
   const refreshing = useRef(new Set<string>());
@@ -35,6 +56,7 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
     refreshing.current.add(id);
     try {
       const items = await client.conversationInboxList(scope);
+      for (const item of items) observeSendAgainItem(sendAgainIntents.current, item);
       backoff.current.delete(id);
       const previous = new Map((current.current[id]?.inbox ?? []).map((item) => [item.item_id, item.state]));
       const settled = items.some((item) => ['delivered', 'failed'].includes(item.state)
@@ -88,12 +110,14 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
     try {
       const item = await client.conversationInboxSubmit(scope, itemID, local.chip.item.content, mode, route ?? undefined);
       clearAcknowledgementTimers(local);
+      observeSendAgainItem(sendAgainIntents.current, item);
       held.current.delete(itemID); changed();
       mutate(id, (latest) => ({ ...latest, inbox: [...latest.inbox.filter((row) => row.item_id !== itemID), item] }));
       announce?.('polite', item.state === 'pending' ? WAITING_FOR_DELIVERY : `Message ${item.state}.`);
       void refresh(id); void poll(id);
     } catch (error) {
       clearAcknowledgementTimers(local);
+      failSendAgain(sendAgainIntents.current, itemID);
       const typed = typedErrorOf(error);
       const message = typed?.code === 'reply-timeout' || Date.now() - submittedAt >= 9_500 ? NOT_CONFIRMED
         : typed?.message || 'Submission was not confirmed. Retry checks the same saved message identity.';
@@ -102,26 +126,28 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
     }
   }, [announce, client, current, mutate, poll, refresh]);
 
-  const send = useCallback((text: string, interrupt = false): string | null => {
-    const id = activeID.current; const controller = id === null ? undefined : current.current[id];
+  const send = useCallback((text: string, interrupt = false, sendAgain?: SendAgainIntent): string | null => {
+    const id = sendAgain?.conversationId ?? activeID.current; const controller = id === null ? undefined : current.current[id];
     const busy = hasActiveConversationWork(controller);
     if (!id || !controller?.hydrated || (!controller.selectedRouteModel && !busy) || !scopeOf(controller)) {
       announce?.('assertive', 'Wait for the saved conversation and choose a model before sending.'); return null;
     }
-    const images = controller.images;
+    const images = sendAgain === undefined ? controller.images : [];
     if (images.some((image) => image.state !== 'ready' || !image.canonical)) {
       announce?.('assertive', 'Resolve or remove the attached images before sending.'); return null;
     }
-    if (!text.trim() && images.length === 0) return null;
-    const itemID = crypto.randomUUID();
-    const content: InboxItem['content'] = { blocks: [
+    const blocks = sendAgain?.contentBlocks.length ? [...sendAgain.contentBlocks] : [
       ...(text.trim() ? [{ type: 'text', text }] : []),
       ...images.map((image) => image.canonical as unknown as Record<string, unknown>),
-    ] };
+    ];
+    if (blocks.length === 0) return null;
+    const itemID = crypto.randomUUID();
+    const content: InboxItem['content'] = { blocks };
     const item: InboxItem = { item_id: itemID, conversation_id: id, content, origin: 'operator', state: 'pending', revision: 0, created_at: new Date().toISOString() };
+    if (sendAgain !== undefined) sendAgainIntents.current.set(itemID, sendAgain);
     const local: Held = { chip: { item, held: busy && !interrupt }, images, phase: 'held' };
     held.current.set(itemID, local);
-    mutate(id, (latest) => ({ ...latest, draft: '', images: latest.images.filter((image) => !images.some((sent) => sent.id === image.id)) }));
+    if (sendAgain === undefined) mutate(id, (latest) => ({ ...latest, draft: '', images: latest.images.filter((image) => !images.some((sent) => sent.id === image.id)) }));
     if (busy && !interrupt && holdMS > 0) local.timer = setTimeout(() => { void submit(id, itemID, 'accumulate'); }, holdMS);
     else void submit(id, itemID, interrupt ? 'interrupt' : 'accumulate');
     changed(); return itemID;
@@ -143,6 +169,7 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
     const local = locals[locals.length - 1];
     if (local) {
       clearTimeout(local.timer); held.current.delete(local.chip.item.item_id); changed();
+      failSendAgain(sendAgainIntents.current, local.chip.item.item_id);
       const text = local.chip.item.content.blocks.filter((block) => block.type === 'text').map((block) => block.text).join('\n');
       mutate(id, (latest) => ({ ...latest, draft: [text, latest.draft].filter(Boolean).join('\n'), images: [...local.images, ...latest.images] }));
       announce?.('polite', 'Send cancelled. Message and attachments restored.'); return true;
@@ -168,7 +195,7 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
     const item = chip.item; const local = held.current.get(item.item_id);
     if (local) {
       if (local.phase !== 'held') throw new Error('Submission is in progress or unconfirmed. Check its saved identity before removing it.');
-      clearTimeout(local.timer); held.current.delete(item.item_id); changed(); return;
+      clearTimeout(local.timer); held.current.delete(item.item_id); failSendAgain(sendAgainIntents.current, item.item_id); changed(); return;
     }
     const controller = current.current[item.conversation_id]; const scope = controller && scopeOf(controller);
     if (!scope) return;

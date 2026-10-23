@@ -17,6 +17,7 @@ import { TurnRouteLabel, firstAssistantPerOperation } from './TurnRouteLabel';
 import { TranscriptMessageActions, type TranscriptBranchRequest } from './TranscriptMessageActions';
 import { TranscriptWaitingRow } from './TranscriptWaitingRow';
 import type { WaitingReply } from './conversationWaitingReply';
+import { markdownText, transcriptSendAgainSource } from './transcriptSendAgainSource';
 
 /*
  * Design anchors:
@@ -101,6 +102,14 @@ export interface TranscriptInputItemSegment<TToolCall = unknown> {
   readonly segments: readonly TranscriptSegment<TToolCall>[];
 }
 
+export interface TranscriptToolCallContext {
+  readonly operationId?: string;
+  readonly sourceMessageId?: string;
+  readonly sourceText?: string;
+  readonly sourceContentBlocks?: readonly Record<string, unknown>[];
+  readonly conversationId?: string;
+}
+
 export interface TranscriptMessage<TToolCall = unknown> {
   readonly inboxItemIDs?: readonly string[];
   readonly accumulatedInput?: boolean;
@@ -117,7 +126,7 @@ export interface TranscriptProps<TToolCall = unknown> {
   readonly live?: boolean;
   readonly messages: ReadonlyArray<TranscriptMessage<TToolCall>>;
   /** Slot: renders one tool-call row from its opaque payload. */
-  readonly renderToolCall: (segment: TranscriptToolCallSegment<TToolCall>) => ReactNode;
+  readonly renderToolCall: (segment: TranscriptToolCallSegment<TToolCall>, context?: TranscriptToolCallContext) => ReactNode;
   readonly parentConversationId?: string;
   readonly onOpenChildResult?: (request: ChildResultOpenRequest) => void;
   readonly onOpenLink?: (url: string) => void;
@@ -155,20 +164,12 @@ function MessageTime({ createdAt }: { createdAt?: string }) {
   </time>;
 }
 
-function markdownText<TToolCall>(segments: readonly TranscriptSegment<TToolCall>[]): string {
-  const parts: string[] = [];
-  for (const segment of segments) {
-    if (segment.kind === 'text' || segment.kind === 'inbox') parts.push(segment.text);
-    if (segment.kind === 'input-item') parts.push(markdownText(segment.segments));
-  }
-  return parts.filter((part) => part !== '').join('\n\n');
-}
-
 function TranscriptSegmentView<TToolCall>({
   segment,
   renderToolCall,
   parentConversationId,
   parentMessageId,
+  toolCallContext,
   onOpenChildResult,
   onOpenLink,
   thinkingDefaultOpen,
@@ -182,6 +183,7 @@ function TranscriptSegmentView<TToolCall>({
   viewerPrincipalId?: string;
   parentConversationId?: string;
   parentMessageId?: string;
+  toolCallContext?: TranscriptToolCallContext;
   onOpenChildResult?: (request: ChildResultOpenRequest) => void;
   onOpenLink?: (url: string) => void;
 }) {
@@ -195,7 +197,8 @@ function TranscriptSegmentView<TToolCall>({
       <strong>{label}</strong>
       {segment.segments.map((part) => <TranscriptSegmentView key={part.id} segment={part} renderToolCall={renderToolCall}
         parentConversationId={parentConversationId} parentMessageId={parentMessageId} onOpenChildResult={onOpenChildResult}
-        onOpenLink={onOpenLink} thinkingDefaultOpen={thinkingDefaultOpen} viewerPrincipalId={viewerPrincipalId} failed={failed} />)}
+        onOpenLink={onOpenLink} thinkingDefaultOpen={thinkingDefaultOpen} viewerPrincipalId={viewerPrincipalId} failed={failed}
+        toolCallContext={toolCallContext} />)}
     </section>;
   }
 
@@ -226,7 +229,7 @@ function TranscriptSegmentView<TToolCall>({
 
   return (
     <div className="gormlinTranscript__toolCall">
-      {renderToolCall(segment)}
+      {renderToolCall(segment, toolCallContext)}
     </div>
   );
 }
@@ -272,7 +275,7 @@ export function Transcript<TToolCall = unknown>({ messages, renderToolCall, pare
             </div>
             <div className="gormlinTranscript__segments" data-context-menu-message-content="">
               {message.segments.map((segment) => (
-                <TranscriptSegmentView key={segment.id} segment={segment} renderToolCall={renderToolCall} thinkingDefaultOpen={thinkingDefaultOpen} failed={message.failed} parentConversationId={parentConversationId} parentMessageId={message.chronology?.hostMessageId} viewerPrincipalId={viewerPrincipalId} onOpenChildResult={onOpenChildResult} onOpenLink={onOpenLink} />
+                <TranscriptSegmentView key={segment.id} segment={segment} renderToolCall={renderToolCall} thinkingDefaultOpen={thinkingDefaultOpen} failed={message.failed} parentConversationId={parentConversationId} parentMessageId={message.chronology?.hostMessageId} viewerPrincipalId={viewerPrincipalId} onOpenChildResult={onOpenChildResult} onOpenLink={onOpenLink} toolCallContext={transcriptSendAgainSource(presentation.messages, message.chronology?.operationId, parentConversationId)} />
               ))}
             </div>
           </article>

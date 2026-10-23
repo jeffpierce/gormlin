@@ -1,6 +1,32 @@
 package outcome
 
-import "strconv"
+import (
+	"strconv"
+	"strings"
+)
+
+// SafetyFilterMessage names the provider and the readable filter category
+// without blaming the message or recommending a rewrite after a possible
+// classifier misfire.
+func SafetyFilterMessage(provider, category string) string {
+	message := provider + "'s safety filter stopped this reply. Safety filters can misfire; this stop does not mean your message was the problem."
+	if readable := readableStopCategory(category); readable != "" {
+		message += " Category: " + readable + "."
+	}
+	return message
+}
+
+func readableStopCategory(category string) string {
+	words := strings.FieldsFunc(strings.ToLower(strings.TrimSpace(category)), func(r rune) bool {
+		return r == '_' || r == '-' || r == ' ' || r == '\t' || r == '\n'
+	})
+	for index, word := range words {
+		if word != "" {
+			words[index] = strings.ToUpper(word[:1]) + word[1:]
+		}
+	}
+	return strings.Join(words, " ")
+}
 
 // ProviderStopMessage words a reply the provider ended on purpose before it
 // was complete: the model refused (reason "refusal"), the provider's content
@@ -17,19 +43,22 @@ func ProviderStopMessage(provider, reason string, textShown bool, toolCallsNotRu
 }
 
 func providerStopSentence(provider, reason string, textShown bool) string {
-	const rephrase = " Rephrase the request, or choose another model."
 	const retry = " Send the request again; if it stops the same way, choose another model."
 	switch reason {
 	case "refusal":
+		// OpenAI's refusal part is the model declining in its own words, not a
+		// classifier stop, so it keeps the model-refusal wording.
+		const rephrase = " Rephrase the request, or choose another model."
 		if textShown {
 			return provider + "'s model refused this request (refusal). Its refusal is shown above." + rephrase
 		}
 		return provider + "'s model refused this request (refusal) without giving a reason." + rephrase
 	case "content_filter":
+		message := SafetyFilterMessage(provider, reason)
 		if textShown {
-			return provider + "'s content filter stopped this reply (content_filter). The text above is what arrived before the stop; the reply is incomplete." + rephrase
+			return message + " The partial reply is shown above and is incomplete."
 		}
-		return provider + "'s content filter blocked this reply (content_filter) before any text arrived." + rephrase
+		return message + " No reply text arrived before the stop."
 	}
 	if textShown {
 		return provider + " stopped this reply before it finished (" + reason + "). The text above is incomplete." + retry

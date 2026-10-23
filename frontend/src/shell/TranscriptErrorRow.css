@@ -1,10 +1,19 @@
 .transcriptErrorRow {
+  align-items: flex-start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-sm);
   min-width: 0;
   padding: var(--space-xs) var(--space-sm);
 }
 
 .transcriptErrorRow--historical {
   color: var(--color-text-secondary);
+}
+
+.transcriptErrorRow__disclosure {
+  flex: 1 1 24rem;
+  min-width: 0;
 }
 
 .transcriptErrorRow__summary {
@@ -55,6 +64,20 @@
 
 .transcriptErrorRow__details code {
   overflow-wrap: anywhere;
+}
+
+.transcriptErrorRow__action {
+  align-items: flex-start;
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.transcriptErrorRow__sendStatus {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-12);
+  max-width: 20rem;
 }
 
 .transcriptErrorRow__reference {

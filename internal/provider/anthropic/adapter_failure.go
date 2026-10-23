@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/jeffpierce/gormlin/internal/outcome"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -137,12 +138,9 @@ func streamFailure(err error, maxTokens int, purpose string) *seam.TypedError {
 // Max tokens setting, so it names that and gives no Admin advice.
 func stopReasonFailure(stop *StopReasonError, maxTokens int, purpose string) *seam.TypedError {
 	if stop.Reason == "refusal" {
-		category := ""
-		if stop.Category != "" {
-			category = " (category: " + stop.Category + ")"
-		}
-		return rejected(seam.ReasonSafetyRefusal, "refusal", "Claude declined to continue this reply: Anthropic's safety classifier stopped it"+category+
-			". Its partial text was discarded and will not be sent back to Claude. Rephrase the request, or choose a different model.")
+		message := outcome.SafetyFilterMessage("Anthropic", stop.Category) +
+			" The partial reply was discarded and will not be sent back to Claude."
+		return rejected(seam.ReasonSafetyRefusal, "refusal", message)
 	}
 	if purpose == ContextSummaryPurpose {
 		failure := rejected("context_summary_output_reserve_reached", "max_tokens", fmt.Sprintf(

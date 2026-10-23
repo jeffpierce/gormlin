@@ -2,7 +2,7 @@ import { useLayoutToolCalls } from './useLayoutToolCalls';
 import { AskUserDialog } from './AskUserDialog';
 import { useTranscriptLinks } from './useTranscriptLinks';
 import { transcriptRevision } from './layoutTranscriptPresentation';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import './Layout.css';
 import './focus-zones.css';
 import { Titlebar } from './Titlebar';
@@ -48,6 +48,7 @@ import { useContextStatusPanel } from './ContextStatusPanel';
 import { NativeCatalogRefresh } from './NativeCatalogRefresh';
 import { GoalsPanel } from '../goals/GoalsPanel';
 import { useShellContextMenu } from './useShellContextMenu';
+import { sendAgain, type SendAgainActionRequest } from './messageActions';
 export function Layout() {
   const shell = useShellState();
   useTextSizing();
@@ -125,7 +126,11 @@ export function Layout() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const renderToolCall = useLayoutToolCalls(host.selectedRouteModel !== null);
+  const sendAgainFromFailure = useCallback((request: SendAgainActionRequest) => {
+    const { text, ...receipt } = request;
+    return sendAgain(text, host.send, receipt);
+  }, [host.send]);
+  const renderToolCall = useLayoutToolCalls(host.selectedRouteModel !== null, sendAgainFromFailure);
   const modelChip = effectiveRouteChoice?.vendor_model_id ?? 'Choose model';
   const selectedModel = modelPicker.options.find((option) => option.routeModel && effectiveRouteChoice
     && option.routeModel.account_id === effectiveRouteChoice.account_id
