@@ -24,13 +24,8 @@ func transcriptToSeam(t Transcript) (seam.Transcript, error) {
 		if err != nil {
 			return seam.Transcript{}, err
 		}
-		tools.AddToolSummaries(&content)
-		workingTurns := m.WorkingTurns
-		if workingTurns != nil {
-			for i := range workingTurns.Turns {
-				tools.AddToolSummaries(&workingTurns.Turns[i].Content)
-			}
-		}
+		tools.AddToolSummaries(&content) // content is freshly decoded, not shared
+		workingTurns := summarizedWorkingTurns(m.WorkingTurns)
 		switch m.Role {
 		case "user":
 			out.Entries = append(out.Entries, seam.TranscriptEntry{
