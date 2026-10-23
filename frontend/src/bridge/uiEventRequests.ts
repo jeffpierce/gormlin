@@ -9,7 +9,9 @@ const scrub = (value: string): string => value.replace(credentialValue, '[REDACT
 function bounded(input: UIEventInput): Record<string, unknown> {
   const fields: Record<string, string | number | boolean | null> = {};
   Object.entries(input.fields ?? {}).slice(0, 16).forEach(([key, value]) => {
-    if (sensitive.test(key)) return;
+    // A context-menu token is a small integer counter, not a credential; the host allows it too.
+    const menuToken = key === 'token' && typeof value === 'number' && input.event.startsWith('shell.context_menu.');
+    if (sensitive.test(key) && !menuToken) return;
     const name = key.slice(0, 64);
     fields[name] = typeof value === 'string' ? scrub(value.slice(0, 256) + (value.length > 256 ? '…[truncated]' : '')) : value;
   });

@@ -29,6 +29,9 @@ func (r *Router) routeUIEvent(env Envelope, deps Deps, log *slog.Logger) {
 		return
 	}
 	if deps.Endpoint == nil || deps.Endpoint.PrincipalID == "" {
+		// Without this line every UI receipt vanished silently (rc.2 witness, 2026-10-22).
+		log.Warn("UI event refused", "module", string(seam.ModuleUIEvents), "event", scrubUIValue(event.Event),
+			"cause", "trusted_surface_identity_unavailable", "endpoint_present", deps.Endpoint != nil)
 		r.replyError(env, seam.CodeRouteUnavailable, "trusted surface identity is unavailable", log)
 		return
 	}
@@ -68,10 +71,18 @@ func (r *Router) routeUIEvent(env Envelope, deps Deps, log *slog.Logger) {
 			uiLog = uiLog.With("op_id", event.OperationID)
 		}
 		level := map[string]slog.Level{"debug": slog.LevelDebug, "info": slog.LevelInfo, "warn": slog.LevelWarn, "error": slog.LevelError}[event.Level]
+		if level >= slog.LevelInfo {
+			// Operator-surface events at info and above are operation receipts
+			// (composer.access_tier.set, shell.context_menu.command, send no-ack…).
+			// Without receipt=true the log floor drops them unless --debug=ui.events.
+			attrs = append(attrs, "receipt", true)
+		}
 		uiLog.Log(ctx, level, scrubUIValue(event.Event), attrs...)
 		r.replyUIEvent(env)
 	})
 	if !ok {
+		log.Warn("UI event refused", "module", string(seam.ModuleUIEvents), "event", scrubUIValue(event.Event),
+			"cause", "diagnostic_lane_rejected")
 		r.replyRejection(env, rejection, log)
 	}
 }
