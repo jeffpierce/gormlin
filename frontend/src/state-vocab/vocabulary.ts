@@ -86,7 +86,7 @@ export const STATE_VOCABULARY = {
   'hot-applied': { kind: 'hot-applied', shapeGlyphId: 'check-disc', ...SUCCESS, word: 'hot-applied' },
   'temporarily-degraded': {
     kind: 'temporarily-degraded',
-    shapeGlyphId: 'pause-square',
+    shapeGlyphId: 'warning-triangle',
     ...WARNING,
     word: 'temporarily degraded',
   },

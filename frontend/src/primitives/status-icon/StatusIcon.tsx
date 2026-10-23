@@ -55,6 +55,14 @@ const GLYPHS = {
     </>
   ),
   'hollow-circle': <circle cx="6" cy="6" r="4" fill="none" stroke="currentColor" strokeWidth="1.5" />,
+  // Warnings get their own shape (Jeff 2026-10-22: the warnings chip used the holds glyph
+  // and read as a duplicate holds button). Geometry from the C2 alert row's triangle.
+  'warning-triangle': (
+    <>
+      <path d="M6 1.5 L11 10.5 H1 Z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+      <path d="M6 5 V7.4 M6 9 V9.2" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+    </>
+  ),
 } satisfies Record<ShapeGlyphId, ReactNode>;
 
 export function StatusIcon({ state, inheritColor = false }: StatusIconProps) {

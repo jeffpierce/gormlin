@@ -66,7 +66,8 @@ export type ShapeGlyphId =
   | 'x-disc'
   | 'dashed-lock'
   | 'cancelled-disc'
-  | 'hollow-circle';
+  | 'hollow-circle'
+  | 'warning-triangle';
 
 /**
  * A typed CSS-variable reference from the shared token package. Indicator and
