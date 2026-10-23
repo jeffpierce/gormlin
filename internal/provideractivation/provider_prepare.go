@@ -5,7 +5,6 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
-	"github.com/jeffpierce/gormlin/internal/providergeneration"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -45,13 +44,17 @@ func (a *Authority) prepareProvider(ctx context.Context, cmd ProviderCommand, bo
 	if err := a.prepareProviderGrants(p, projection); err != nil {
 		return nil, err
 	}
-	identities := []providergeneration.RouteIdentity{}
-	for _, route := range activeProviderRoutes(state.Desired) {
-		identities = append(identities, providergeneration.RouteIdentity{RouteInstanceID: route.ID, AccountID: route.AccountID, RouteTypeID: route.TypeID})
-	}
-	generations := map[string]int{}
-	if len(identities) > 0 {
-		reservation, reserveErr := a.providers.Generations.Reserve(ctx, string(p.attempt), prior.Revision, identities)
+	generationDecision := decideProviderGenerations(prior, cmd.Config.Desired, cmd.Credentials)
+	a.requireLiveReuse(ctx, prior.Revision, cmd.Config.Desired, &generationDecision)
+	p.reservedRoutes = generationDecision.reservedIDs
+	generations := generationDecision.generations
+	a.log.Info("provider generation reuse decided", "module", "config", "component", "provider-activation",
+		"operation_id", p.attempt, "attempt_id", p.attempt, "config_revision", prior.Revision,
+		"configuration_revision", prior.Revision, "routes_reused", generationDecision.reused,
+		"routes_reserved", len(generationDecision.reserve), "reserved_route_causes", generationDecision.causes,
+		"receipt", true)
+	if len(generationDecision.reserve) > 0 {
+		reservation, reserveErr := a.providers.Generations.Reserve(ctx, string(p.attempt), prior.Revision, generationDecision.reserve)
 		if reserveErr != nil {
 			return nil, reserveErr
 		}

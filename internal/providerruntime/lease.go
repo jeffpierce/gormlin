@@ -51,6 +51,19 @@ func (r *Registry) AcquireRoute(ctx context.Context, expectedRevision uint64, ke
 	if err := r.recoverUnavailable(ctx, key.RouteInstanceID, accountID, routeType); err != nil {
 		return nil, err
 	}
+	return r.acquireActiveRoute(ctx, expectedRevision, key, accountID, routeType, credentialReference)
+}
+
+// AcquireActiveRoute leases an already active route without invoking source
+// recovery. Provider activation uses this while carrying an unchanged resource
+// into a new configuration revision.
+func (r *Registry) AcquireActiveRoute(ctx context.Context, expectedRevision uint64, key ResourceKey,
+	accountID, routeType seam.OpaqueID, credentialReference seam.CredentialReferenceID) (*RouteLease, error) {
+	return r.acquireActiveRoute(contextOrBackground(ctx), expectedRevision, key, accountID, routeType, credentialReference)
+}
+
+func (r *Registry) acquireActiveRoute(ctx context.Context, expectedRevision uint64, key ResourceKey,
+	accountID, routeType seam.OpaqueID, credentialReference seam.CredentialReferenceID) (*RouteLease, error) {
 	if err := r.takeGate(ctx); err != nil {
 		return nil, err
 	}

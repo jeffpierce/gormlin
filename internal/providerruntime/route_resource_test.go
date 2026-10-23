@@ -9,9 +9,9 @@ import (
 
 type routeTestCredential struct{}
 
-type routeTestAdapter struct{}
+type routeTestAdapter struct{ bindingID seam.OpaqueID }
 
-func (routeTestAdapter) BindingID() seam.OpaqueID { return "" }
+func (a routeTestAdapter) BindingID() seam.OpaqueID { return a.bindingID }
 func (routeTestAdapter) Dispatch(context.Context, seam.DispatchRequest, seam.StreamSink) (seam.DispatchOutcome, error) {
 	return seam.DispatchOutcome{}, nil
 }
@@ -67,7 +67,7 @@ func TestZeroBindingRouteDiscoveryIsExactAndSurvivesRevision(t *testing.T) {
 			if coordinate.VendorModelID != "model-a" {
 				t.Fatal("wrong model reached route adapter factory")
 			}
-			return routeTestAdapter{}, nil
+			return routeTestAdapter{bindingID: coordinate.ModelBindingID}, nil
 		},
 		DiscoverModels: func(_ context.Context, credential seam.CredentialHandle) (seam.ProviderModelList, error) {
 			if credential.ReferenceID() != "cred-a" || credential.Generation() != 5 {
@@ -102,6 +102,16 @@ func TestZeroBindingRouteDiscoveryIsExactAndSurvivesRevision(t *testing.T) {
 	if adapter, err := lease.AdapterForModel(choice); err != nil || adapter == nil || adapter.BindingID() != "" {
 		t.Fatalf("route model adapter unavailable: %v", err)
 	}
+	boundChoice := choice
+	boundChoice.ModelBindingID = "binding-new"
+	if adapter, err := lease.AdapterForModel(boundChoice); err != nil || adapter == nil || adapter.BindingID() != boundChoice.ModelBindingID {
+		t.Fatalf("route binding adapter unavailable: %v", err)
+	}
+	activeLease, err := r.AcquireActiveRoute(ctx, 1, key, resource.AccountID, resource.RouteType, "cred-a")
+	if err != nil {
+		t.Fatalf("active route reuse lease unavailable: %v", err)
+	}
+	_ = activeLease.Release(ctx)
 	wrong := choice
 	wrong.AccountID = "other-account"
 	if _, err := lease.AdapterForModel(wrong); err == nil {

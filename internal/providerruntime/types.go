@@ -73,12 +73,19 @@ func (l *RouteLease) AdapterForModel(coordinate seam.BindingCoordinate) (seam.Pr
 		return nil, runtimeError("ERR-RUNTIME-ROUTE-DISPATCH-UNAVAILABLE", "route has no model dispatch adapter")
 	}
 	s := l.resource
-	if coordinate.ModelBindingID != "" || coordinate.AccountID != s.accountID ||
+	if coordinate.AccountID != s.accountID ||
 		coordinate.RouteInstanceID != s.key.RouteInstanceID || coordinate.RouteTypeID != s.routeTypeID ||
 		coordinate.RouteGeneration != s.key.Generation || coordinate.VendorModelID == "" || !coordinate.ExecutionMode.Valid() {
 		return nil, runtimeError("ERR-RUNTIME-ROUTE-MODEL-IDENTITY", "model coordinate does not match leased route")
 	}
-	return s.adapterForModel(coordinate)
+	adapter, err := s.adapterForModel(coordinate)
+	if err != nil {
+		return nil, err
+	}
+	if adapter == nil || adapter.BindingID() != coordinate.ModelBindingID {
+		return nil, runtimeError("ERR-RUNTIME-ROUTE-MODEL-IDENTITY", "route adapter does not match model binding")
+	}
+	return adapter, nil
 }
 
 func (l *RouteLease) Release(ctx context.Context) error {

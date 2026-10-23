@@ -37,7 +37,15 @@ func (a *Authority) prepareProviderResources(ctx context.Context, p *providerPre
 		if _, excluded := p.command.Excluded[route.ID]; excluded {
 			continue
 		}
-		resource, rows, owner, err := a.prepareProviderRoute(ctx, p, route, byRoute[route.ID], projection)
+		var resource providerruntime.RouteResource
+		var rows []providerruntime.PreparedBinding
+		var owner providerruntime.ResourceOwner
+		var err error
+		if p.reservedRoutes[route.ID] {
+			resource, rows, owner, err = a.prepareProviderRoute(ctx, p, route, byRoute[route.ID], projection)
+		} else {
+			resource, rows, err = a.reuseProviderRoute(ctx, p, route, byRoute[route.ID], projection)
+		}
 		if err != nil {
 			if owner.Close != nil {
 				a.closePreparedRoutes([]providerruntime.ResourceOwner{owner})

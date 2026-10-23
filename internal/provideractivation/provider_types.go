@@ -66,6 +66,7 @@ type providerPreparation struct {
 	attempt         seam.OpaqueID
 	runtimeExpected uint64
 	bootstrap       bool
+	reservedRoutes  map[string]bool
 	handoff         config.ProviderCommandHandoff
 	credentialBatch *credentialauthority.PreparedActivationBatch
 	credentials     []*credentialauthority.PreparedCredential

@@ -74,7 +74,7 @@ func (f *routeFactory) Build(ctx context.Context, prep provideractivation.RouteP
 			Adapters:       adapters,
 			DiscoverModels: anthropicRouteDiscovery(client, baseURL, seam.APIKeyProviderAnthropicSubscriptionToken),
 			AdapterForModel: func(coordinate seam.BindingCoordinate) (seam.ProviderAdapter, error) {
-				return anthropic.NewAdapter("", client, f.requestCodec, f.streamCodec, f.log), nil
+				return anthropic.NewAdapter(coordinate.ModelBindingID, client, f.requestCodec, f.streamCodec, f.log), nil
 			},
 			Close: onceRouteClose(closeTransport),
 		}, nil
@@ -99,7 +99,7 @@ func (f *routeFactory) Build(ctx context.Context, prep provideractivation.RouteP
 		return provideractivation.PreparedRoute{Adapters: adapters,
 			DiscoverModels: anthropicRouteDiscovery(client, baseURL, seam.APIKeyProviderAnthropic),
 			AdapterForModel: func(coordinate seam.BindingCoordinate) (seam.ProviderAdapter, error) {
-				return anthropic.NewAdapterAtBase("", client, baseURL, f.requestCodec, f.streamCodec, f.log), nil
+				return anthropic.NewAdapterAtBase(coordinate.ModelBindingID, client, baseURL, f.requestCodec, f.streamCodec, f.log), nil
 			},
 			Close: onceRouteClose(closeTransport)}, nil
 
@@ -145,6 +145,9 @@ func (f *routeFactory) Build(ctx context.Context, prep provideractivation.RouteP
 			Adapters:       adapters,
 			DiscoverModels: discoverer.DiscoverModels,
 			AdapterForModel: func(coordinate seam.BindingCoordinate) (seam.ProviderAdapter, error) {
+				if coordinate.ModelBindingID != "" {
+					return codex.NewManagedWithBroker(coordinate, home, bundle.broker, admission, f.log)
+				}
 				return codex.NewManagedRouteModelWithBroker(coordinate, home, bundle.broker, admission, f.log)
 			},
 			Close: func(ctx context.Context) error {
