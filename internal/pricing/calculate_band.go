@@ -115,6 +115,9 @@ func rateThreshold(rate *seam.PricingRate) *int64 {
 }
 
 func rateMatchesRequest(rate *seam.PricingRate, request seam.PricingEstimateRequest) bool {
+	if request.VendorID == "ollama" {
+		return ollamaRateMatchesModel(rate, request.VendorModelID) && rate.ServiceTier == request.ServiceTier
+	}
 	if rate.VendorID != request.VendorID || rate.VendorModelID == "" || rate.VendorModelID != request.VendorModelID || rate.ServiceTier != request.ServiceTier {
 		return false
 	}

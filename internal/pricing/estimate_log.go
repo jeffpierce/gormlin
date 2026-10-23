@@ -80,7 +80,7 @@ func hasOllamaRateRow(request seam.PricingEstimateRequest, snapshot *seam.Pricin
 		return false
 	}
 	for _, rate := range snapshot.Rates {
-		if rate.VendorID == "ollama" && rate.VendorModelID == request.VendorModelID && rate.ServiceTier == request.ServiceTier {
+		if ollamaRateMatchesModel(&rate, request.VendorModelID) && rate.ServiceTier == request.ServiceTier {
 			return true
 		}
 	}
