@@ -119,7 +119,7 @@ func TestRefusalStopIsANamedFailureNotACompletion(t *testing.T) {
 	out, err := adapter.Dispatch(context.Background(), seam.DispatchRequest{Credential: betaCredential{},
 		Binding: seam.BindingCoordinate{VendorModelID: "claude-opus-5-5"}}, &thinkingSink{})
 	if err == nil || out.TerminalEventType != seam.StreamMessageFailed || out.Failure == nil ||
-		out.Failure.UnderlyingCause.Reason != "safety_refusal" || !strings.Contains(out.Failure.Message, "category: cyber") {
+		out.Failure.UnderlyingCause.Reason != "safety_refusal" || !strings.Contains(out.Failure.Message, "Category: Cyber (cyber)") {
 		t.Fatalf("refusal was not a named failure: terminal=%q failure=%+v err=%v", out.TerminalEventType, out.Failure, err)
 	}
 }

@@ -28,7 +28,6 @@ func init() {
 		conversation.WorkDispatchMigration(),
 		conversation.WorkAdmissionDecisionMigration(),
 		conversation.ChildResultMigration(),
-		conversation.ChildResultCaptureRefusalMigration(),
 		conversation.WorkExecutionMigration(),
 		conversation.ChildStopMigration(),
 		modeldiscovery.Migration(),

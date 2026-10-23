@@ -194,7 +194,7 @@ func RunToolLoop(ctx context.Context, p ToolLoopParams, initial ToolLoopOutcome)
 				toolCallID = "unknown"
 			}
 			attrs := []any{"module", string(seam.ModuleMessage), seam.LogKeyOperationID, operationID,
-				"tool_call_id", toolCallID, "tool", call.Name, "action", summary.Action, "target", summary.Target,
+				"tool_call_id", toolCallID, "tool", call.Name, "action", receiptAction(call.Name, summary.Action),
 				"decision", decision, "cause", cause, "usage_attempt_id", string(outcome.UsageAttemptID),
 				"iteration", iteration, "duration_ms", duration.Milliseconds(), "is_error", result.IsError,
 				"tool_execution_completed", true, "tool_completed_retained", retentionErr == nil}

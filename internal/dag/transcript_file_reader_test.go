@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -14,19 +13,7 @@ import (
 func TestJobsFileBackedInvocationReaders(t *testing.T) {
 	ctx := context.Background()
 	f := newRetryDAGFixture(t)
-	tx, err := f.l.BeginWrite(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, statement := range conversation.TranscriptFileMigration().SQL {
-		if _, err := tx.Exec(ctx, statement); err != nil {
-			_ = tx.Rollback()
-			t.Fatal(err)
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatal(err)
-	}
+	// The transcript-file schema (108) is part of the registered test chain.
 	if err := f.c.EnableTranscriptFiles(ctx, filepath.Join(t.TempDir(), "transcripts")); err != nil {
 		t.Fatal(err)
 	}

@@ -11,7 +11,8 @@ import (
 func SafetyFilterMessage(provider, category string) string {
 	message := provider + "'s safety filter stopped this reply. Safety filters can misfire; this stop does not mean your message was the problem."
 	if readable := readableStopCategory(category); readable != "" {
-		message += " Category: " + readable + "."
+		// The readable name for the operator, and the vendor's exact code for diagnosis.
+		message += " Category: " + readable + " (" + strings.TrimSpace(category) + ")."
 	}
 	return message
 }

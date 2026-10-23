@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/alerts"
+	"github.com/jeffpierce/gormlin/internal/billing"
 	_ "github.com/jeffpierce/gormlin/internal/browser/library"
 	_ "github.com/jeffpierce/gormlin/internal/browser/ownership"
 	"github.com/jeffpierce/gormlin/internal/config"
@@ -34,7 +35,6 @@ func init() {
 		conversation.WorkDispatchMigration(),
 		conversation.WorkAdmissionDecisionMigration(),
 		conversation.ChildResultMigration(),
-		conversation.ChildResultCaptureRefusalMigration(),
 		conversation.WorkExecutionMigration(),
 		conversation.ChildStopMigration(),
 		modeldiscovery.Migration(),
@@ -55,6 +55,15 @@ func init() {
 		modeldiscovery.RouteMigration(),
 		heartbeat.RouteModelMigration(),
 		standingagent.SourceMigration(),
+		// 104-110: the child-source readers now consult capture refusals (110),
+		// so these tests need the same contiguous chain production has.
+		conversation.PolicyParkMigration(),
+		conversation.PolicyRulingMigration(),
+		conversation.MoneyPolicyMigration(),
+		billing.Migration(),
+		conversation.TranscriptFileMigration(),
+		conversation.JournalRetentionMigration(),
+		conversation.ChildResultCaptureRefusalMigration(),
 	} {
 		ledger.Register(migration)
 	}
