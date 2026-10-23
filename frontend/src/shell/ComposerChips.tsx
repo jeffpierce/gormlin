@@ -10,6 +10,7 @@ import { effortLevelLabel, type EffortChoice } from '../bridge/modelCapabilities
 import { ComposerModelChoiceRow } from './ComposerModelChoiceRow';
 import { ComposerModelMenuFocus } from './composerModelMenuFocus';
 import { NO_EFFORT_VALUE, type ComposerChipState } from './composerChipState';
+import type { PermissionTier } from '../bridge/permissionTierProjection';
 
 /** Composer.tsx's chip row: Model, Effort and Access. Split out to keep Composer.tsx under the file-size line. */
 
@@ -103,28 +104,44 @@ function permissionTierLabel(tier: 'plan' | 'project' | 'full'): string {
   return tier === 'plan' ? 'Plan' : tier === 'project' ? 'Project' : 'Full access';
 }
 
-function permissionTierName(permission: ComposerChipState['accessTier']): string {
-  if (permission === null) return 'Access unavailable';
-  const label = permissionTierLabel(permission.tier);
-  if (permission.source === 'conversation') {
-    return `Permission mode: ${label}. Set for this conversation. Change conversation_permission_tiers in Gormlin's settings file (gormlin.json) to change it.`;
-  }
-  if (permission.source === 'standing_agent') {
-    return `Permission mode: ${label}. From the standing agent's default. Set default_permission_tier in Gormlin's settings file (gormlin.json) to change it.`;
-  }
-  if (permission.source === 'admin_default') {
-    return `Permission mode: ${label}. From Gormlin's default setting. Set default_permission_tier in Gormlin's settings file (gormlin.json) to change it.`;
-  }
-  return `Permission mode: ${label}. From Gormlin's fallback setting. Set default_permission_tier in Gormlin's settings file (gormlin.json) to change it.`;
+function permissionTierSource(source: NonNullable<ComposerChipState['accessTier']>['source']): string {
+  if (source === 'conversation') return 'set for this conversation';
+  if (source === 'standing_agent') return "from this standing agent's default";
+  if (source === 'admin_default') return 'from the Admin default';
+  return "from Gormlin's full access fallback";
 }
 
-/** The composer shows the host-resolved permission mode and has no tier picker. */
-export function AccessChip({ permission }: { readonly permission: ComposerChipState['accessTier'] }) {
-  const tier = permission?.tier;
+/** Native select keeps the Effort chip's keyboard behavior while the face shows the resolved tier. */
+export function AccessChip({ permission, defaultTier, disabled, error, errorId, onChange }: {
+  readonly permission: ComposerChipState['accessTier'];
+  readonly defaultTier?: PermissionTier | null;
+  readonly disabled: boolean;
+  readonly error?: string | null;
+  readonly errorId?: string;
+  readonly onChange?: (tier: PermissionTier | null) => void;
+}) {
+  if (permission === null) return <span role="status" className="gormlinComposer__chip gormlinComposer__chip--access">Access unavailable</span>;
+  const label = permissionTierLabel(permission.tier);
+  const inheritedLabel = permissionTierLabel(permission.source === 'conversation' ? defaultTier ?? permission.tier : permission.tier);
+  const source = permissionTierSource(permission.source);
+  const description = `Permission tier: ${label}, ${source}. Choose this conversation's tier.`;
   return (
-    <span role="status" className={`gormlinComposer__chip gormlinComposer__chip--access${tier === 'full' ? ' gormlinComposer__chip--elevated' : ''}`} aria-label={permissionTierName(permission)}>
-      {permission === null ? 'Access unavailable' : permissionTierLabel(permission.tier)}
-    </span>
+    <>
+      <label className={`gormlinComposer__chip gormlinComposer__chip--access gormlinComposer__accessChip${permission.tier === 'full' ? ' gormlinComposer__chip--elevated' : ''}`}
+        title={description} data-tier-source={permission.source}>
+        <span className="gormlinComposer__accessChipLabel" aria-hidden="true">{label}</span>
+        <ChipChevron />
+        <select className="gormlinComposer__accessChipSelect gormlin-focus-ring" aria-label={description} title={description}
+          aria-describedby={error ? errorId : undefined} value={permission.source === 'conversation' ? permission.tier : 'default'}
+          disabled={disabled} onChange={(event) => onChange?.(event.target.value === 'default' ? null : event.target.value as PermissionTier)}>
+          <option value="default">Default ({inheritedLabel})</option>
+          <option value="plan">Plan</option>
+          <option value="project">Project</option>
+          <option value="full">Full access</option>
+        </select>
+      </label>
+      {error && <span id={errorId} className="gormlinComposer__accessError" role="alert">{error}</span>}
+    </>
   );
 }
 

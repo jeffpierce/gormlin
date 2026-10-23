@@ -71,7 +71,7 @@ export function useConversationControllers(options: UseConversationControllersOp
     void refreshRef.current().catch((error) =>
       console.warn('conversation.catalog.refresh.failed', typedErrorOf(error)?.code ?? 'unavailable'));
   }, []);
-  const { operations, inbox, permissionTier } = useConversationMessaging(client, journal, activeID, ready, options.announce, undefined, onAcceptedInput);
+  const { operations, inbox, permissionTier, defaultPermissionTier } = useConversationMessaging(client, journal, activeID, ready, options.announce, undefined, onAcceptedInput);
   const images = useComposerImages(client, journal, activeID, ready, options.browser ?? {
     attached: false, target_id: null, generation: null, loading: false, can_go_back: false, can_go_forward: false,
     observation: null, navigation: null, input_owner: { revision: 0, state: 'unavailable', auto_acquire: false, owner: null, previous_owner: null, resumable: false, expires_at: null, cause: '', receipt_id: '', effect_uncertain: false },
@@ -209,7 +209,7 @@ export function useConversationControllers(options: UseConversationControllersOp
     modelLabel: active?.selectedRouteModel?.vendor_model_id ?? (client.hostState() === 'no-host' ? 'No host' : 'Choose model'),
     messages: active?.messages ?? [], images: active?.images ?? [], imageImportAvailable: ready?.image_import_available === true,
     captureImageChooser: images.captureChooser, addImageFiles: images.addFiles, removeImage: images.remove, retryImage: images.retry,
-    selectedBindingId, selectedRouteModel: active?.selectedRouteModel ?? null, permissionTier,
+    selectedBindingId, selectedRouteModel: active?.selectedRouteModel ?? null, permissionTier, defaultPermissionTier,
     modelChoiceSource: active?.modelChoiceSource ?? 'none', modelChoiceEffort: active?.modelChoiceEffort ?? '',
     modelChoiceEffortOverride: active?.modelChoiceEffortOverride ?? '',
     modelChoiceEffortSource: active?.modelChoiceEffortSource ?? 'admin',

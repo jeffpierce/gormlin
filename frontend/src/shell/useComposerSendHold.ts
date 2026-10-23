@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
-import type { ResolvedPermissionTier } from '../bridge/permissionTierProjection';
+import type { PermissionTier, ResolvedPermissionTier } from '../bridge/permissionTierProjection';
 import { observeDisplayDefaults } from './displayDefaults';
 
 interface ComposerRuntimeSettings {
   readonly sendHoldMS: number;
   readonly permissionTier: ResolvedPermissionTier | null;
+  readonly defaultPermissionTier: PermissionTier | null;
   readonly conversationId: string | null;
 }
 
@@ -20,8 +21,9 @@ interface PublishedTier {
 export function useComposerSendHold(client: HostClient, ready: HostReady | null, conversationId: string | null): {
   readonly sendHoldMS: number;
   readonly permissionTier: ResolvedPermissionTier | null;
+  readonly defaultPermissionTier: PermissionTier | null;
 } {
-  const [settings, setSettings] = useState<ComposerRuntimeSettings>({ sendHoldMS: 1500, permissionTier: null, conversationId: null });
+  const [settings, setSettings] = useState<ComposerRuntimeSettings>({ sendHoldMS: 1500, permissionTier: null, defaultPermissionTier: null, conversationId: null });
   const lastPublished = useRef<PublishedTier>({ conversationId: null, tier: null, revision: null });
   const endpoint = ready?.endpoint;
   const identity = endpoint === undefined ? null
@@ -33,7 +35,7 @@ export function useComposerSendHold(client: HostClient, ready: HostReady | null,
     const previousTier = settings.permissionTier?.tier ?? null;
     const previousRevision = settings.permissionTier?.config_revision
       ?? (lastPublished.current.conversationId === settings.conversationId ? lastPublished.current.revision : null);
-    setSettings((current) => ({ ...current, permissionTier: null, conversationId }));
+    setSettings((current) => ({ ...current, permissionTier: null, defaultPermissionTier: null, conversationId }));
     if (conversationId !== null && previousTier !== null) {
       void client.uiEvent({ level: 'info', event: 'composer.permission_tier.published', surface: 'chat',
         conversation_id: conversationId, cause: identity === null ? 'host_unavailable' : 'conversation_changed',
@@ -45,7 +47,7 @@ export function useComposerSendHold(client: HostClient, ready: HostReady | null,
   useEffect(() => {
     if (identity === null) return;
     const targetConversation = conversationId;
-    let disposed = false, reading = false, failures = 0;
+    let disposed = false, reading = false, refreshPending = false, failures = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const publishTier = (tier: ResolvedPermissionTier | null, configRevision: number | null, cause: string) => {
       if (disposed) return;
@@ -62,7 +64,8 @@ export function useComposerSendHold(client: HostClient, ready: HostReady | null,
       }
     };
     const read = async () => {
-      if (disposed || reading) return;
+      if (disposed) return;
+      if (reading) { refreshPending = true; return; }
       clearTimeout(timer);
       if (document.visibilityState === 'hidden') {
         timer = setTimeout(() => { void read(); }, 30_000);
@@ -72,7 +75,8 @@ export function useComposerSendHold(client: HostClient, ready: HostReady | null,
       try {
         const config = await client.readConfig(targetConversation ?? undefined);
         if (disposed) return;
-        setSettings((current) => ({ ...current, sendHoldMS: config.composer?.send_hold_ms ?? 1500 }));
+        setSettings((current) => ({ ...current, sendHoldMS: config.composer?.send_hold_ms ?? 1500,
+          defaultPermissionTier: config.general.default_permission_tier }));
         observeDisplayDefaults(config);
         const permissionTier = config.composer_permission_tier ?? null;
         publishTier(permissionTier, config.revision, permissionTier === null ? 'permission_tier_unavailable' : 'config_read');
@@ -83,7 +87,8 @@ export function useComposerSendHold(client: HostClient, ready: HostReady | null,
         publishTier(null, priorRevision, 'config_read_failed');
       } finally {
         reading = false;
-        if (!disposed) timer = setTimeout(() => { void read(); }, Math.min(60_000, 15_000 * 2 ** Math.min(failures, 2)));
+        if (!disposed && refreshPending) { refreshPending = false; void read(); }
+        else if (!disposed) timer = setTimeout(() => { void read(); }, Math.min(60_000, 15_000 * 2 ** Math.min(failures, 2)));
       }
     };
     const refresh = () => { void read(); };
@@ -100,5 +105,6 @@ export function useComposerSendHold(client: HostClient, ready: HostReady | null,
     };
   }, [client, identity, revision, conversationId]);
   return { sendHoldMS: settings.sendHoldMS,
-    permissionTier: settings.conversationId === conversationId ? settings.permissionTier : null };
+    permissionTier: settings.conversationId === conversationId ? settings.permissionTier : null,
+    defaultPermissionTier: settings.conversationId === conversationId ? settings.defaultPermissionTier : null };
 }

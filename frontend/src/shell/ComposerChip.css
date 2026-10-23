@@ -46,9 +46,21 @@
 .gormlinComposer__bindingChipText { font-weight: var(--font-weight-regular); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gormlinComposer__effortChipSelect { field-sizing: content; padding-inline-end: 27px; }
 .gormlinComposer__effortChip > .gormlinChipChevron { position: absolute; inset-inline-end: 9px; top: 50%; transform: translateY(-50%); }
+.gormlinComposer__accessChip { position: relative; padding: 0; gap: 0; overflow: visible; }
+.gormlinComposer__accessChipLabel { padding: 0 27px 0 9px; }
+.gormlinComposer__accessChipSelect { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.gormlinComposer__accessChip > .gormlinChipChevron { position: absolute; inset-inline-end: 9px; top: 50%; transform: translateY(-50%); }
+.gormlinComposer__accessChip:focus-within { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); box-shadow: 0 0 0 var(--focus-shadow-spread) var(--color-text-primary); }
+.gormlinComposer__accessChip:has(> .gormlinComposer__accessChipSelect:disabled) { cursor: not-allowed; }
+.gormlinComposer__accessError { flex: 1 0 100%; padding-inline-start: 2px; color: var(--color-error-text); font-size: var(--font-size-12); line-height: 1.3; overflow-wrap: anywhere; }
 .gormlinChipChevron { flex: 0 0 auto; width: 12px; height: 12px; color: var(--color-text-secondary); pointer-events: none; }
 
 /* Compact shell: the same one style at the compact size, for every chip. */
 .layout[data-shell-mode='compact'] .gormlinComposer__chip,
 .layout[data-shell-mode='compact'] .usage-strip__contextTools .workerRoster__summary { font-size: var(--font-size-11-5); }
 .layout[data-shell-mode='compact'] .gormlinComposer__effortChipSelect { min-width: 0; max-width: 22rem; height: 100%; min-height: 0; padding: 0 27px 0 9px; }
+
+@media (forced-colors: active) {
+  .gormlinComposer__accessChip:focus-within { outline-color: Highlight; box-shadow: none; }
+  .gormlinComposer__accessError { color: CanvasText; }
+}

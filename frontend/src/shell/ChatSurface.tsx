@@ -6,6 +6,7 @@ import { useChildResultNavigation } from './useChildResultNavigation';
 import { useWorkspacePanels } from './useWorkspacePanels';
 import { useComposerModelOptions } from './useComposerModelOptions';
 import { useEffortChipMutation } from './useEffortChipMutation';
+import { useAccessTierMutation } from './useAccessTierMutation';
 import { useLayoutToolCalls } from './useLayoutToolCalls';
 import { useTranscriptLinks } from './useTranscriptLinks';
 import { useUsageDialog } from './useUsageDialog';
@@ -64,6 +65,7 @@ export interface ChatSurfaceProps {
   effortSource: ComposerChipState['effortSource'];
   effortOptions: ComposerChipState['effortOptions'];
   accessTier: ComposerChipState['accessTier'];
+  defaultPermissionTier: Controller['defaultPermissionTier'];
   openStage: (tab: StageTab) => void;
   openConversation: (id: string) => Promise<void>;
   imageInput?: ComposerImageInput;
@@ -73,10 +75,11 @@ export function ChatSurface({
   compact, host, runConversationAction, repository, workflowError, pasteError, setPasteError, announce,
   modelPicker, usage, effortMutation, controlPanels, childNavigation,
   transcriptContentRevision, renderToolCall, openTranscriptLink, effectiveRouteChoice,
-  modelChip, effortLevel, effortOverride, effortSource, effortOptions, accessTier, openStage, openConversation,
+  modelChip, effortLevel, effortOverride, effortSource, effortOptions, accessTier, defaultPermissionTier, openStage, openConversation,
   imageInput,
 }: ChatSurfaceProps) {
   const conversationId = host.activeId ?? undefined;
+  const accessMutation = useAccessTierMutation(host.client, host.activeId ?? '');
   const retiredFailureScan = useRef<{ conversationId: string | undefined; seeded: boolean; seen: Set<string> }>({
     conversationId, seeded: false, seen: new Set()
   });
@@ -159,7 +162,9 @@ export function ChatSurface({
         placeholder={`Message ${host.active?.coordinate.standing_agent_id.split(':')[1] || 'prime'}…`}
         effortLevel={effortLevel} effortOverride={effortOverride} effortSource={effortSource} effortOptions={effortOptions}
         onEffortChange={host.ready ? effortMutation.apply : undefined} effortBusy={effortMutation.busy} effortError={effortMutation.error}
-        accessTier={accessTier}
+        accessTier={accessTier} accessDefaultTier={defaultPermissionTier}
+        onAccessTierChange={host.ready && host.activeId ? (tier) => accessMutation.apply(tier, accessTier) : undefined}
+        accessBusy={accessMutation.busy} accessError={accessMutation.error}
         noHost={host.hostState === 'no-host'}
         selectedRouteModel={effectiveRouteChoice} preferredSelection={host.modelChoiceSource === 'agent_preference'} preferenceReason={modelPicker.preferenceReason} modelSelectionReady={modelPicker.selectedReady}
         onModelChange={modelPicker.choose} modelOptions={modelPicker.options} manualRoutes={modelPicker.manualRoutes} onManualModelChoice={modelPicker.chooseManual} modelPickerBusy={modelPicker.busy} modelPickerLoading={modelPicker.loading} onOpenProviderAdmin={() => openStage('admin')}

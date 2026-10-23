@@ -7,6 +7,11 @@ export interface ResolvedPermissionTier {
   readonly config_revision: number;
 }
 
+export function parsePermissionTier(value: unknown, label: string): PermissionTier {
+  if (value === 'plan' || value === 'project' || value === 'full') return value;
+  throw new Error(`Malformed ${label}.`);
+}
+
 const object = (value: unknown): Record<string, unknown> => {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('Malformed composer permission tier.');
   return value as Record<string, unknown>;

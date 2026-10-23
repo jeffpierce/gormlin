@@ -144,7 +144,7 @@ export function Layout() {
     compact, host, runConversationAction, repository, workflowError, pasteError, setPasteError, announce,
     modelPicker, usage, effortMutation, controlPanels, childNavigation,
     transcriptContentRevision, renderToolCall, openTranscriptLink, effectiveRouteChoice,
-    modelChip, effortLevel, effortOverride, effortSource, effortOptions, accessTier, openStage, openConversation,
+    modelChip, effortLevel, effortOverride, effortSource, effortOptions, accessTier, defaultPermissionTier: host.defaultPermissionTier, openStage, openConversation,
     imageInput,
   }} />;
   if (controlPanels.onboardingActive) return <div className="layout layout--onboarding" data-shell-mode="onboarding" data-density="aaa"><Announcer key="announcer" /><Titlebar key="titlebar" firstRun />{controlPanels.onboarding}</div>;
