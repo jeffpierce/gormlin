@@ -2,7 +2,9 @@ package conversation
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -27,6 +29,10 @@ func (s *Store) ReadChildOutcomeSources(ctx context.Context, producer *WorkProdu
 	}
 	defer tx.Close()
 	if _, err = s.childOriginEvidenceTx(ctx, tx, producer, origin); err != nil {
+		return out, err
+	}
+	producerKey, err := producerKey(producer.identity)
+	if err != nil {
 		return out, err
 	}
 	rows, err := tx.Query(ctx, `WITH all_work_invocations AS (
@@ -91,8 +97,7 @@ func (s *Store) ReadChildOutcomeSources(ctx context.Context, producer *WorkProdu
 		return out, err
 	}
 	defer rows.Close()
-	out.ThroughKey = afterKey
-	out.Sources = make([]seam.ChildOutcomeSource, 0, limit)
+	candidates := make([]seam.ChildOutcomeSource, 0, limit+1)
 	for rows.Next() {
 		var item seam.ChildOutcomeSource
 		if err = rows.Scan(&item.Key, &item.Source.Kind, &item.Source.OperationID, &item.Source.ReceiptID, &item.Source.DecisionCommandID, &item.Source.RecoveryEventID); err != nil {
@@ -104,18 +109,33 @@ func (s *Store) ReadChildOutcomeSources(ctx context.Context, producer *WorkProdu
 		if item.Key != item.Source.Kind+":"+string(item.Source.ReceiptID) {
 			return out, admissionProtocol("source_page_identity", "The source cursor identity is inconsistent.")
 		}
-		if len(out.Sources) == limit {
-			out.HasMore = true
-			break
-		}
-		out.Sources = append(out.Sources, item)
-		out.ThroughKey = item.Key
+		candidates = append(candidates, item)
 	}
 	if err = rows.Err(); err != nil {
 		return out, err
 	}
+	if err = rows.Close(); err != nil {
+		return out, err
+	}
 	if err = producer.validFor(s); err != nil {
 		return out, err
+	}
+	out.ThroughKey = afterKey
+	out.Sources = make([]seam.ChildOutcomeSource, 0, limit)
+	if len(candidates) > limit {
+		out.HasMore = true
+		candidates = candidates[:limit]
+	}
+	for _, item := range candidates {
+		out.ThroughKey = item.Key
+		_, refusalErr := readCaptureRefusalBySourceTx(ctx, tx, producerKey, origin, item.Source)
+		if refusalErr == nil {
+			continue
+		}
+		if !errors.Is(refusalErr, sql.ErrNoRows) {
+			return seam.ChildOutcomeSourcePage{}, refusalErr
+		}
+		out.Sources = append(out.Sources, item)
 	}
 	raw, err := json.Marshal(out)
 	if err != nil {

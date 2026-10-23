@@ -2,6 +2,7 @@ package workexecution
 
 import (
 	"context"
+	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/ledger"
@@ -35,6 +36,10 @@ func (e *Executor) captureAndPublish(ctx context.Context, producer *conversation
 		command := seam.ChildResultCaptureCommand{CommandID: captureID(enrollment.Command.WorkOriginID, enrollment.Command.ProducerRevision, source.Source), ProducerRevision: enrollment.Command.ProducerRevision, ChildWorkOriginID: enrollment.Command.WorkOriginID, Source: source.Source}
 		obs, err := e.store.CaptureChildResult(ctx, producer, command)
 		if err != nil {
+			var settled seam.ChildResultCaptureSettledError
+			if errors.As(err, &settled) {
+				continue
+			}
 			return at("capture_child_source", err)
 		}
 		// A local unknown disposition is observable without causing a provider wake.

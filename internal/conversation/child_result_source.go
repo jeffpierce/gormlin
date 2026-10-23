@@ -205,8 +205,17 @@ func resolveProviderResultTx(ctx context.Context, q catalogReader, producer *Wor
 		return err
 	}
 	var receipt seam.Receipt
-	if err = json.Unmarshal([]byte(receiptJSON), &receipt); err != nil || receipt.ReceiptID != result.ReceiptID || receipt.OperationID != result.OperationID || receipt.Outcome != result.Outcome {
-		return admissionProtocol("child_result_provider_receipt", "The provider result receipt is inconsistent.")
+	if err = json.Unmarshal([]byte(receiptJSON), &receipt); err != nil {
+		return admissionProtocol("child_result_provider_receipt_json", "The retained provider receipt is not valid JSON.")
+	}
+	if receipt.ReceiptID != result.ReceiptID {
+		return admissionProtocol("child_result_provider_receipt_id", "The retained provider receipt_id does not match the result receipt_id.")
+	}
+	if receipt.OperationID != result.OperationID {
+		return admissionProtocol("child_result_provider_operation_id", "The retained provider operation_id does not match the result operation_id.")
+	}
+	if receipt.Outcome != result.Outcome {
+		return admissionProtocol("child_result_provider_outcome_mismatch", "The retained provider receipt outcome does not match the result outcome.")
 	}
 	if receipt.Timing.TerminalAt != nil {
 		out.SourceObservedAt = *receipt.Timing.TerminalAt

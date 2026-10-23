@@ -2,6 +2,7 @@ package providerhost
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/credentialauthority"
@@ -13,13 +14,18 @@ import (
 type AdminReader struct {
 	config    *config.Authority
 	resources *Resources
+	log       *slog.Logger
 }
 
 // NewAdminReader returns the read-only provider topology observer. It retains
 // only authority pointers; each call obtains immutable config and value-only
 // runtime snapshots independently.
-func NewAdminReader(authority *config.Authority, resources *Resources) seam.ProviderAdminReader {
-	return &AdminReader{config: authority, resources: resources}
+func NewAdminReader(authority *config.Authority, resources *Resources, logs ...*slog.Logger) seam.ProviderAdminReader {
+	var log *slog.Logger
+	if len(logs) > 0 {
+		log = logs[0]
+	}
+	return &AdminReader{config: authority, resources: resources, log: log}
 }
 
 func (r *AdminReader) ReadProviderTopology(ctx context.Context) (seam.ProviderTopology, error) {
@@ -72,6 +78,21 @@ func (r *AdminReader) ReadProviderTopology(ctx context.Context) (seam.ProviderTo
 		causes[string(failure.RouteInstanceID)] = failure.Cause
 	}
 	out := projectTopology(snapshot, state, bindingTargets, metadata, causes, diagnostics, stateName)
+	for i := range out.Accounts {
+		account := state.Desired.Accounts[i]
+		if label, repaired := providerconfig.RepairGeneratedAccountLabel(state.Desired, account); repaired {
+			out.Accounts[i].Label = label
+			for routeIndex := range out.Routes {
+				if out.Routes[routeIndex].AccountID == account.ID && out.Routes[routeIndex].Label == account.Label {
+					out.Routes[routeIndex].Label = label
+				}
+			}
+			if r.log != nil {
+				r.log.Debug("provider.account.label_repaired", "module", "providerhost", "operation_id", readOperationID,
+					"decision", "regenerated_at_read", "cause", "legacy_replacement_separator", "label_kind", accountLabelKind(account, state.Desired))
+			}
+		}
+	}
 	r.projectRouteReadiness(ctx, readOperationID, snapshot.Revision, state.Desired, out.Routes)
 	if err := ctx.Err(); err != nil {
 		return seam.ProviderTopology{}, adminReadFailure(err, "topology_context_cancelled")

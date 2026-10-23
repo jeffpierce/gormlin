@@ -13,12 +13,13 @@ import (
 )
 
 const (
-	SchemaChildResultNavigation  = seam.ChildResultNavigationSchema
-	SchemaChildResultObservation = "gormlin.conversation.child-result-observation.v1"
+	SchemaChildResultNavigation      = seam.ChildResultNavigationSchema
+	SchemaChildResultObservation     = "gormlin.conversation.child-result-observation.v1"
+	SchemaChildResultCaptureRefusals = seam.ChildResultCaptureRefusalSchema
 )
 
 func init() {
-	for _, schema := range []string{SchemaChildResultNavigation, SchemaChildResultObservation} {
+	for _, schema := range []string{SchemaChildResultNavigation, SchemaChildResultObservation, SchemaChildResultCaptureRefusals} {
 		schemaTable[KindQuery][schema] = struct{}{}
 		schemaTable[KindReply][schema] = struct{}{}
 	}
@@ -38,11 +39,12 @@ func (r *Router) routeChildResult(env Envelope, deps Deps, log *slog.Logger) {
 		ResultID             seam.OpaqueID `json:"result_id"`
 		ParentConversationID seam.OpaqueID `json:"parent_conversation_id,omitempty"`
 		ParentMessageID      seam.OpaqueID `json:"parent_message_id,omitempty"`
+		AfterSequence        int64         `json:"after_sequence,omitempty"`
+		Limit                int           `json:"limit,omitempty"`
 	}
 	decoder := json.NewDecoder(bytes.NewReader(env.Payload))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&req) != nil || decoder.Decode(&struct{}{}) != io.EOF ||
-		(env.SchemaVersion == SchemaChildResultObservation && (req.ParentConversationID != "" || req.ParentMessageID != "")) {
+	if decoder.Decode(&req) != nil || decoder.Decode(&struct{}{}) != io.EOF || !validChildResultRequest(env.SchemaVersion, req) {
 		r.replyError(env, seam.CodeProtocolUnqualified, "Malformed child result request.", log)
 		return
 	}
@@ -52,7 +54,10 @@ func (r *Router) routeChildResult(env Envelope, deps Deps, log *slog.Logger) {
 		defer cancel()
 		var out any
 		var err error
-		if env.SchemaVersion == SchemaChildResultObservation && deps.ChildResultObservations != nil {
+		if env.SchemaVersion == SchemaChildResultCaptureRefusals && deps.ChildResultCaptureRefusals != nil {
+			out, err = deps.ChildResultCaptureRefusals.ReadChildResultCaptureRefusals(ctx, seam.ChildResultCaptureRefusalRequest{Endpoint: endpoint,
+				ParentConversationID: req.ParentConversationID, AfterSequence: req.AfterSequence, Limit: req.Limit})
+		} else if env.SchemaVersion == SchemaChildResultObservation && deps.ChildResultObservations != nil {
 			out, err = deps.ChildResultObservations.ReadChildResultObservation(ctx, seam.ChildResultObservationRequest{Endpoint: endpoint, ResultID: req.ResultID})
 		} else if env.SchemaVersion == SchemaChildResultNavigation && deps.ChildResultNavigation != nil {
 			out, err = deps.ChildResultNavigation.ReadChildResultNavigation(ctx, seam.ChildResultNavigationRequest{Endpoint: endpoint, ResultID: req.ResultID, ParentConversationID: req.ParentConversationID, ParentMessageID: req.ParentMessageID})
@@ -75,10 +80,29 @@ func (r *Router) routeChildResult(env Envelope, deps Deps, log *slog.Logger) {
 			return
 		}
 		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, out)
-		log.Info("child result read qualified", "module", "bridge", "schema", env.SchemaVersion, "correlation_id", env.CorrelationID, "result_id", req.ResultID, "parent_message_id", req.ParentMessageID)
+		log.Info("child result read qualified", "module", "bridge", "schema", env.SchemaVersion, "correlation_id", env.CorrelationID, "result_id", req.ResultID, "parent_message_id", req.ParentMessageID, "parent_conversation_id", req.ParentConversationID)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {
 		r.replyRejection(env, rejection, log)
+	}
+}
+
+func validChildResultRequest(schema string, req struct {
+	ResultID             seam.OpaqueID `json:"result_id"`
+	ParentConversationID seam.OpaqueID `json:"parent_conversation_id,omitempty"`
+	ParentMessageID      seam.OpaqueID `json:"parent_message_id,omitempty"`
+	AfterSequence        int64         `json:"after_sequence,omitempty"`
+	Limit                int           `json:"limit,omitempty"`
+}) bool {
+	switch schema {
+	case SchemaChildResultNavigation:
+		return req.ResultID != "" && req.ParentConversationID != "" && req.ParentMessageID != "" && req.AfterSequence == 0 && req.Limit == 0
+	case SchemaChildResultObservation:
+		return req.ResultID != "" && req.ParentConversationID == "" && req.ParentMessageID == "" && req.AfterSequence == 0 && req.Limit == 0
+	case SchemaChildResultCaptureRefusals:
+		return req.ResultID == "" && req.ParentConversationID != "" && req.ParentMessageID == "" && req.AfterSequence >= 0 && req.Limit >= 0 && req.Limit <= 100
+	default:
+		return false
 	}
 }

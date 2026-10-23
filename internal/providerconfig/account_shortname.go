@@ -107,6 +107,34 @@ func derivedShortname(d Desired, account Account) string {
 	return account.ID
 }
 
+// RepairGeneratedAccountLabel repairs the exact replacement-character form
+// emitted by the old API-key enrollment label generator. It deliberately does
+// not rewrite arbitrary operator labels or shortnames.
+func RepairGeneratedAccountLabel(d Desired, account Account) (string, bool) {
+	for _, vendor := range d.Vendors {
+		if vendor.ID != account.VendorID || strings.TrimSpace(vendor.Label) == "" {
+			continue
+		}
+		for _, route := range d.Routes {
+			if route.AccountID != account.ID {
+				continue
+			}
+			kind := ""
+			switch route.TypeID {
+			case RouteTypeAnthropicAPIMessages, RouteTypeOpenAIAPIHTTP, RouteTypeGeminiAPIGenerateContent:
+				kind = "API key"
+			case RouteTypeAnthropicSubscriptionMessages:
+				kind = "subscription"
+			}
+			if kind == "" || account.Label != strings.TrimSpace(vendor.Label)+" � "+kind {
+				continue
+			}
+			return strings.TrimSpace(vendor.Label) + " · " + kind, true
+		}
+	}
+	return account.Label, false
+}
+
 // validateAccountShortnames refuses an explicit shortname that is unusable as a
 // prefix or that another account already answers to. Case-insensitive, because
 // two accounts whose shortnames differ only in case would read as one name in a

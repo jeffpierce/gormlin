@@ -56,7 +56,7 @@ func validateChildResultCaptureCommand(cmd seam.ChildResultCaptureCommand) error
 
 func checkChildResultCommandCollision(ctx context.Context, q catalogReader, commandID seam.OpaqueID) error {
 	var value string
-	err := q.QueryRow(ctx, `SELECT command_id FROM child_result_captures WHERE command_id=? UNION ALL SELECT command_id FROM child_result_deliveries WHERE command_id=? UNION ALL SELECT command_id FROM work_dispatch_decisions WHERE command_id=? UNION ALL SELECT command_id FROM work_invocations WHERE command_id=? UNION ALL SELECT command_id FROM work_continuation_invocations WHERE command_id=? UNION ALL SELECT command_id FROM dispatch_intents WHERE command_id=? UNION ALL SELECT command_id FROM operations WHERE command_id=? UNION ALL SELECT command_id FROM conversation_actions WHERE command_id=? UNION ALL SELECT command_id FROM work_origins WHERE command_id=? UNION ALL SELECT command_id FROM child_stop_intents WHERE command_id=? UNION ALL SELECT command_id FROM work_operator_stop_intents WHERE command_id=? UNION ALL SELECT command_id FROM work_execution_plans WHERE command_id=? LIMIT 1`, string(commandID), string(commandID), string(commandID), string(commandID), string(commandID), string(commandID), string(commandID), string(commandID), string(commandID), string(commandID), string(commandID), string(commandID)).Scan(&value)
+	err := q.QueryRow(ctx, `SELECT command_id FROM child_result_captures WHERE command_id=? UNION ALL SELECT command_id FROM child_result_capture_refusals WHERE command_id=? UNION ALL SELECT command_id FROM child_result_deliveries WHERE command_id=? UNION ALL SELECT command_id FROM work_dispatch_decisions WHERE command_id=? UNION ALL SELECT command_id FROM work_invocations WHERE command_id=? UNION ALL SELECT command_id FROM work_continuation_invocations WHERE command_id=? UNION ALL SELECT command_id FROM dispatch_intents WHERE command_id=? UNION ALL SELECT command_id FROM operations WHERE command_id=? UNION ALL SELECT command_id FROM conversation_actions WHERE command_id=? UNION ALL SELECT command_id FROM work_origins WHERE command_id=? UNION ALL SELECT command_id FROM child_stop_intents WHERE command_id=? UNION ALL SELECT command_id FROM work_operator_stop_intents WHERE command_id=? UNION ALL SELECT command_id FROM work_execution_plans WHERE command_id=? LIMIT 1`, string(commandID), string(commandID), string(commandID), string(commandID), string(commandID), string(commandID), string(commandID), string(commandID), string(commandID), string(commandID), string(commandID), string(commandID), string(commandID)).Scan(&value)
 	if err == nil {
 		return admissionConflict("child_result_command_collision", "The child result command identity is already used.")
 	}
@@ -68,8 +68,27 @@ func checkChildResultCommandCollision(ctx context.Context, q catalogReader, comm
 
 func (s *Store) CaptureChildResult(ctx context.Context, producer *WorkProducer, command seam.ChildResultCaptureCommand) (seam.ChildResultObservation, error) {
 	out, err := s.captureChildResult(ctx, producer, command)
-	if err != nil && s != nil && s.log != nil {
-		s.log.Warn("conversation.child.result_capture_refused", "module", "conversation", "command_id", safeLogID(command.CommandID), "child_origin_id", safeLogID(command.ChildWorkOriginID), "code", admissionErrorCode(err), "cause_type", admissionErrorCause(err))
+	if err == nil || s == nil {
+		return out, err
+	}
+	if isPermanentChildCaptureRefusal(err) {
+		refusal, settledNow, settleErr := s.settleChildResultCaptureRefusal(ctx, producer, command, err)
+		if settleErr == nil {
+			if settledNow && s.log != nil {
+				s.log.Warn("conversation.child.result_capture_refused", "module", "conversation", "command_id", safeLogID(command.CommandID),
+					"child_origin_id", safeLogID(command.ChildWorkOriginID), "operation_id", safeLogID(command.Source.OperationID),
+					"source_kind", command.Source.Kind, "source_receipt_id", safeLogID(command.Source.ReceiptID), "code", admissionErrorCode(err),
+					"cause_type", refusal.CauseType, "cause", refusal.Cause)
+			}
+			return out, seam.ChildResultCaptureSettledError{RefusalID: refusal.RefusalID, Cause: err}
+		}
+		err = errors.Join(err, settleErr)
+	}
+	if s.log != nil {
+		code, causeType, cause := childCaptureRefusalCause(err)
+		s.log.Warn("conversation.child.result_capture_refused", "module", "conversation", "command_id", safeLogID(command.CommandID),
+			"child_origin_id", safeLogID(command.ChildWorkOriginID), "operation_id", safeLogID(command.Source.OperationID),
+			"source_kind", command.Source.Kind, "source_receipt_id", safeLogID(command.Source.ReceiptID), "code", code, "cause_type", causeType, "cause", cause)
 	}
 	return out, err
 }

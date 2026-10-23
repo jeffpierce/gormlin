@@ -53,7 +53,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	var topology seam.ProviderAdminReader
 	var inventory requesttargets.InventoryReader
 	if w.providers != nil {
-		topology = providerhost.NewAdminReader(d.configAuthority, w.providers)
+		topology = providerhost.NewAdminReader(d.configAuthority, w.providers, w.log)
 		inventory = w.providers.ModelDiscovery
 	}
 	preferences := conversationModelPreferences{config: d.configAuthority, store: w.store}
@@ -250,7 +250,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		LiveControls: authority, HostDiagnostics: d.diagnostics,
 		DAGHolds: normal.dag, DAG: normal.dag, DAGLogs: normal.dag,
 		Jobs: w.jobs, ImageImport: imports.Handle, Config: d.configAuthority,
-		ProviderAdmin: providerhost.NewAdminReader(d.configAuthority, w.providers),
+		ProviderAdmin: providerhost.NewAdminReader(d.configAuthority, w.providers, w.log),
 		Policy:        usageStore, Orphans: w.store, Authority: authority, Usage: usageStore,
 		Store: w.store, Conversations: w.store, ConversationPreferences: preferences, Journal: w.store, Endpoint: &w.surface.Endpoint,
 		GlobalWork:              globalWork,
@@ -262,7 +262,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		Valuation:              usagevaluation.New(usageStore, prices, usagevaluation.DefaultComparisonTier),
 		SubscriptionComparison: economics.subscription,
 		GoalEfficiency:         economics.efficiency,
-		ChildResultNavigation:  w.store, ChildResultObservations: w.store,
+		ChildResultNavigation:  w.store, ChildResultObservations: w.store, ChildResultCaptureRefusals: w.store,
 		Lanes: w.lanes, Log: w.log, StageRect: browser.StageRect,
 		PalaceBootstrapWorkspaceRoot: d.workspaceRoot,
 		WindowControl:                windowControlHandler(w.sh), BrowserControl: browser.BrowserControl, ClipboardResult: w.acceptShellClipboardResult,

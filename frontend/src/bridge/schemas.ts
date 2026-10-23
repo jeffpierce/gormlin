@@ -249,7 +249,7 @@ const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
   Schema.ReviewQuery,
   Schema.ReviewCommand,
   Schema.MessageAccepted, Schema.MessageStream, Schema.MessageResult, Schema.MessageError,
-  Schema.HostReady, Schema.StartupStatus, Schema.HostDiagnostics, Schema.TranscriptLoad, Schema.ChildResultNavigation, Schema.ChildResultObservation, Schema.MessageCancel, Schema.BridgeError,
+  Schema.HostReady, Schema.StartupStatus, Schema.HostDiagnostics, Schema.TranscriptLoad, Schema.ChildResultNavigation, Schema.ChildResultObservation, Schema.ChildResultCaptureRefusals, Schema.MessageCancel, Schema.BridgeError,
   Schema.BrowserState, Schema.BrowserControl, Schema.RecoveryInspect, Schema.RecoveryContinue,
   Schema.ComputerUse,
   Schema.RecoveryPreview, Schema.RecoveryAdopt,

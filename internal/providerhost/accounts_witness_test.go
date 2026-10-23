@@ -52,7 +52,7 @@ func init() {
 	hostmigrations.RegisterAll()
 	for _, migration := range []ledger.Migration{
 		conversation.ChildAdmissionMigration(), conversation.WakeAdmissionMigration(), conversation.WorkFrameMigration(),
-		conversation.WorkDispatchMigration(), conversation.WorkAdmissionDecisionMigration(), conversation.ChildResultMigration(),
+		conversation.WorkDispatchMigration(), conversation.WorkAdmissionDecisionMigration(), conversation.ChildResultMigration(), conversation.ChildResultCaptureRefusalMigration(),
 		conversation.WorkExecutionMigration(), conversation.ChildStopMigration(), modeldiscovery.Migration(),
 		ModelCommandMigration(), EnrollmentCommandMigration(), teams.Migration(), review.Migration(), review.ActionsMigration(),
 		alerts.Migration(), alerts.DeliveryMigration(), heartbeat.Migration(), conversation.WakeStopMigration(),

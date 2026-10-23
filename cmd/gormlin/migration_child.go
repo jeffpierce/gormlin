@@ -16,6 +16,7 @@ func init() {
 	ledger.Register(conversation.WorkDispatchMigration())
 	ledger.Register(conversation.WorkAdmissionDecisionMigration())
 	ledger.Register(conversation.ChildResultMigration())
+	ledger.Register(conversation.ChildResultCaptureRefusalMigration())
 	ledger.Register(conversation.WorkExecutionMigration())
 	ledger.Register(conversation.ChildStopMigration())
 }

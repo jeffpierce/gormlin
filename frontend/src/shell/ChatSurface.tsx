@@ -23,6 +23,7 @@ import { branchEmptyMessage } from './branchEmptyMessage';
 import { PendingInbox } from './PendingInbox';
 import { representedInboxIDs } from './transcriptPresentation';
 import { TranscriptImageErrors } from './TranscriptImageErrors';
+import { ChildResultCaptureRefusalRows } from './ChildResultCaptureRefusalRows';
 import { Composer, type ComposerFocusObservation } from './Composer';
 import type { ComposerImageInput } from './composerInterface';
 import { UsageStrip } from './UsageStrip';
@@ -148,6 +149,7 @@ export function ChatSurface({
             <ProviderWaitNotice operations={host.active?.liveOperations} routeName={routeName} />
             <PendingInbox control={{ ...inbox, chips: inbox.chips.filter((chip) => !represented.has(chip.item.item_id)) }} />
             <TranscriptImageErrors images={host.images} onRetry={host.retryImage} />
+            <ChildResultCaptureRefusalRows key={conversationId ?? 'no-active-conversation'} client={host.client} parentConversationId={conversationId} />
             <RecoveryPanel client={host.client} ready={host.activeReady} operations={host.operations} onAdopted={host.refreshTranscript} />
             <OrphanRecoveryPanel client={host.client} ready={host.activeReady} coordinate={host.active?.coordinate ?? null} dispatches={host.active?.dispatches ?? []}
               qualifiedLiveOperationIds={host.active?.liveOperations.map((operation) => operation.operation_id)} onReleased={host.refreshTranscript} />

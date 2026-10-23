@@ -13,7 +13,7 @@ export function apiKeyMetadata(provider: APIKeyProvider, _revision?: number): AP
   const name = names[provider];
   const connection = isSubscription(provider) ? 'subscription' : 'API key';
   return { action: 'connect', command_id: crypto.randomUUID(), provider,
-    account_id: crypto.randomUUID(), account_label: `${name} — ${connection}`, account_purpose: `${connection} connection added during setup`,
+    account_id: crypto.randomUUID(), account_label: `${name} · ${connection}`, account_purpose: `${connection} connection added during setup`,
     billing_lane_id: crypto.randomUUID(), billing_lane_label: isSubscription(provider) ? `${name} — subscription` : `${name} — metered API`,
     route_instance_id: crypto.randomUUID(), route_label: isSubscription(provider) ? `${name} subscription` : `${name} API`,
     credential_source_id: crypto.randomUUID(), credential_reference_id: crypto.randomUUID() };
