@@ -256,7 +256,10 @@ export function useComposerModelOptions(client: HostClient, topology: ProviderTo
         && sameRouteModel(option.routeModel, selectedChoice)
         && option.routeModel.observation_id === selectedChoice.observation_id && !option.unavailableReason));
     const inventoryNotice = view?.routes.flatMap((route) => {
-        const note = inventories.get(route.route_instance_id)?.reuseNote;
+        // A valid retained list (same route, generation and credential) is normal and stays quiet;
+        // only a list that failed to match or read explains itself in the chat.
+        const inventory = inventories.get(route.route_instance_id);
+        const note = inventory?.retry ? inventory.reuseNote : undefined;
         return note ? [`${route.label}: ${note}`] : [];
     }).join(' ') ?? '';
     const failedRoutes = view?.routes.filter((route) => inventories.get(route.route_instance_id)?.retry).map((route) => route.label) ?? [];
