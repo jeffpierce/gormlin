@@ -14,6 +14,6 @@ func logSendAcceptance(log *slog.Logger, cmd seam.SendCommand, accepted seam.Acc
 	if cause == "" && accepted.Error != nil {
 		cause = string(accepted.Error.Code)
 	}
-	log.Info("message.send.acceptance", "conversation_id", cmd.ConversationID,
+	log.Info("message.send.acceptance", "receipt", true, "conversation_id", cmd.ConversationID,
 		"decision", decision, "cause", cause)
 }

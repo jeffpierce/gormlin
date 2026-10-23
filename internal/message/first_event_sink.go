@@ -79,7 +79,7 @@ func (s *firstEventLogSink) record(eventType string) {
 		if acceptedAt.IsZero() {
 			acceptedAt = s.op.acceptedAt
 		}
-		s.log.Info("message.first_event.delivered", "conversation_id", s.op.conversationID,
+		s.log.Info("message.first_event.delivered", "receipt", true, "conversation_id", s.op.conversationID,
 			"event_type", eventType, "ms_since_accept", time.Since(acceptedAt).Milliseconds())
 	})
 }
