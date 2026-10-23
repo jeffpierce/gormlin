@@ -74,6 +74,7 @@ export function Layout() {
     });
   };
   const usage = useUsageDialog({ shell, client: host.ready ? host.client : undefined,
+    policyClient: host.ready ? host.client : undefined,
     selectedRouteModel: usageRouteChoice ?? undefined, topology: host.providerTopology, conversationId: host.active?.coordinate.conversation_id,
     emptyConversationHydrated: host.active?.hydrated === true && host.active.messages.length === 0,
     operationsRevision: host.operations.map((op) => `${op.requestId}:${op.operationId}:${op.state}`).join('|'),

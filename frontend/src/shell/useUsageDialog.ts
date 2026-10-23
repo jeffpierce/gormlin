@@ -7,9 +7,15 @@ import type { UsageSummaryReply, UsageSummaryRequest } from '../usage/usageWire'
 import type { UsageDiagnosticModalProps } from '../usage/UsageDiagnosticModal';
 import type { RouteModelChoice } from '../bridge/routeModelChoiceWire';
 import type { ProviderTopologyObservation } from '../admin/providerTopologyObservation';
-import { contextMeasurementText, contextWindowNotice } from '../usage/contextMeasurementText';
+import type { RequestPolicyClient } from '../bridge/requestPolicyWire';
+import { contextWindowNotice } from '../usage/contextMeasurementText';
 import { contextMatchesCurrentSelection, contextRequestMatchesSelection } from '../usage/contextScope';
 import { hasOllamaEstimate, OLLAMA_RATE_PROVENANCE } from '../usage/usageOllamaProvenance';
+import { useContextCompactionSettings } from './useContextCompactionSettings';
+import { contextStripTooltipText, laneStripTooltipText, todayStripTooltipText, usageDetailTooltipText } from './usageStripTooltipText';
+import { currentBillingLaneLabel, selectedRouteLane, type SelectedBindingLaneHint } from './usageLanePresentation';
+
+export type { SelectedBindingLaneHint } from './usageLanePresentation';
 
 function todayQuery(selectedBindingId?: string, conversationId?: string, routeModel?: RouteModelChoice): UsageSummaryRequest {
   return {
@@ -19,28 +25,10 @@ function todayQuery(selectedBindingId?: string, conversationId?: string, routeMo
   };
 }
 
-/**
- * usage-02-lane-pill-blank: the exact intended-class/billing-lane already
- * carried on the selected chat binding, straight from the provider topology
- * wire (bridge/hostBindingWire.ts's HostBinding, once it threads
- * `intended_class` through from ProviderTopologyRuntimeBinding — see the
- * companion request filed for bridge/hostBindingWire.ts and
- * bridge/providerCatalog.ts). This is a synchronous fact the shell already
- * holds before any usage.summary request completes, so the ambient pill can
- * show it immediately instead of rendering blank until the first live reply
- * lands (usage-presentation.v1.md: "labels the exact selected binding's
- * intended lane from live metadata, even before the first request").
- */
-export interface SelectedBindingLaneHint {
-  readonly intendedClass?: string;
-  readonly accountLabel?: string;
-  readonly billingLaneId?: string;
-  readonly billingLaneLabel?: string;
-}
-
 export interface UsageDialogOptions {
   readonly shell: UseShellStateResult;
   readonly client?: UsageSummaryClient & SubscriptionComparisonClient & BillingReportPageClient;
+  readonly policyClient?: Pick<RequestPolicyClient, 'readConfig'>;
   readonly selectedBindingId?: string;
   readonly selectedRouteModel?: RouteModelChoice;
   readonly topology?: ProviderTopologyObservation;
@@ -57,8 +45,9 @@ export interface UsageDialogOptions {
 export interface UsageStripAmbientProps {
   readonly contextTokens?: string | number;
   readonly contextPercent?: string | number;
-  readonly contextDetail?: string;
+  readonly contextTooltip?: string;
   readonly contextPending?: boolean;
+  readonly contextStale?: boolean;
   /** True when the meter is an estimate from the last request on a different model. */
   readonly contextEstimated?: boolean;
   /** The host confirmed this conversation has no provider request yet. */
@@ -74,11 +63,12 @@ export interface UsageStripAmbientProps {
   readonly coverageLabel?: string;
   readonly todayInputPartial?: boolean;
   readonly todayOutputPartial?: boolean;
+  readonly todayTooltip?: string;
   readonly lane?: string;
-  readonly laneDetail?: string;
+  readonly laneTooltip?: string;
+  readonly detailTooltip?: string;
   readonly cacheSpike?: string;
   readonly stale?: boolean;
-  readonly asOf?: string;
   readonly error?: string;
   /** False while the host connection is not ready. */
   readonly ready?: boolean;
@@ -93,28 +83,11 @@ function causeMessage(cause: unknown): string {
   return String(cause);
 }
 
-function selectedRouteLane(topology: ProviderTopologyObservation | undefined, choice: RouteModelChoice | undefined): SelectedBindingLaneHint | undefined {
-  const view = topology?.view;
-  // Current topology owns billing intent. The route generation qualifies
-  // measured inventory/context freshness, not the stable account/route/payer
-  // tuple used to present configured billing intent.
-  if (!choice || !view || topology?.stale || view.runtime_state !== 'active' ||
-    view.config_revision !== view.runtime_revision) return undefined;
-  const route = view.routes.find((item) => item.route_instance_id === choice.route_instance_id &&
-    item.account_id === choice.account_id && item.route_type_id === choice.route_type_id &&
-    item.credential_reference_id === choice.credential_reference_id &&
-    item.billing_lane_id === choice.billing_lane_id && item.enabled);
-  const account = view.accounts.find((item) => item.account_id === choice.account_id && item.enabled);
-  const lane = view.billing_lanes.find((item) => item.billing_lane_id === choice.billing_lane_id);
-  if (!route || !account || !lane || !lane.intended_class) return undefined;
-  return { intendedClass: lane.intended_class, accountLabel: account.label,
-    billingLaneId: lane.billing_lane_id, billingLaneLabel: lane.label };
-}
-
 /** Owns the live Today query and the modal's independently selected scope. */
 export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) {
   const options = normalizeOptions(value);
-  const { shell, client, selectedBindingId, selectedRouteModel, selectedBindingLane, topology, conversationId, emptyConversationHydrated, detailConversationFilter = false, operationsRevision, activeOperations } = options;
+  const { shell, client, policyClient, selectedBindingId, selectedRouteModel, selectedBindingLane, topology, conversationId, emptyConversationHydrated, detailConversationFilter = false, operationsRevision, activeOperations } = options;
+  const compaction = useContextCompactionSettings(policyClient);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [notReadyPulse, setNotReadyPulse] = useState(0);
   useEffect(() => {
@@ -201,16 +174,18 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
   // Cache the last-observed lane per binding so a switch back to a binding
   // already seen this session shows its real, previously observed lane
   // immediately instead of blanking while the confirming request is in flight.
-  const laneCache = useRef(new Map<string, { readonly lane: string; readonly laneDetail: string }>());
+  const laneCache = useRef(new Map<string, {
+    readonly intendedClass: string; readonly accountLabel?: string; readonly billingLaneLabel?: string;
+  }>());
   const liveMetadata = ambientTodayReply?.live.selected_metadata ?? null;
   const liveBindingId = ambientTodayReply?.live.selected_binding?.model_binding_id;
   if (liveMetadata && liveBindingId) {
     laneCache.current.set(liveBindingId, {
-      lane: liveMetadata.intended_class,
-      laneDetail: `${liveMetadata.account_label || 'account unknown'} · ${liveMetadata.billing_lane_id || 'lane unknown'}`,
+      intendedClass: liveMetadata.intended_class,
+      accountLabel: liveMetadata.account_label || undefined,
+      billingLaneLabel: currentBillingLaneLabel(topology, liveMetadata.billing_lane_id),
     });
   }
-  const laneMatch = selectedRouteModel === undefined && selectedBindingId !== undefined && liveBindingId === selectedBindingId ? liveMetadata : null;
   const laneCached = selectedRouteModel === undefined && selectedBindingId !== undefined ? laneCache.current.get(selectedBindingId) : undefined;
   // usage-02-lane-pill-blank: before any live reply lands for this binding
   // (no cache entry yet either), fall back to the synchronous topology-wire
@@ -218,11 +193,17 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
   // rather than rendering blank until the first usage.summary reply arrives.
   const laneHint = selectedRouteModel ? selectedRouteLane(topology, selectedRouteModel) : selectedBindingLane;
   const laneHintUsable = laneHint?.intendedClass ? laneHint : undefined;
+  const laneInfo = laneCached ?? (laneHintUsable?.intendedClass ? {
+    intendedClass: laneHintUsable.intendedClass,
+    accountLabel: laneHintUsable.accountLabel,
+    billingLaneLabel: laneHintUsable.billingLaneLabel,
+  } : undefined);
   const measured = ambientTodayReply?.context_window;
-  const contextMatches = !ambientTodayStale && contextMatchesCurrentSelection(
+  const contextIdentityMatches = contextMatchesCurrentSelection(
     ambientTodayReply, conversationId, selectedBindingId, selectedRouteModel);
-  const contextInput = contextMatches ? measured?.input_tokens : null;
-  const contextLimit = contextMatches ? measured?.usable_tokens : null;
+  const contextMatches = !ambientTodayStale && contextIdentityMatches;
+  const contextInput = contextIdentityMatches ? measured?.input_tokens : null;
+  const contextLimit = contextIdentityMatches ? measured?.usable_tokens : null;
   const noRequest = !ambientTodayStale && measured?.reason === 'no_request_observed'
     && contextRequestMatchesSelection(ambientTodayReply, conversationId, selectedBindingId, selectedRouteModel);
   const startupZero = noRequest && emptyConversationHydrated === true;
@@ -244,36 +225,51 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
     : undefined;
   const todayCost = baseTodayCost && hasOllamaEstimate(ambientTodayReply?.window_valuation)
     ? `${baseTodayCost}; ${OLLAMA_RATE_PROVENANCE}` : baseTodayCost;
+  const todayTooltip = todayStripTooltipText({
+    input: ambientTodayReply?.totals.counters.input_tokens ?? undefined,
+    output: ambientTodayReply?.totals.counters.output_tokens ?? undefined,
+    inputMissingAttempts: ambientTodayReply?.totals.token_coverage?.input_gap_attempts,
+    outputMissingAttempts: ambientTodayReply?.totals.token_coverage?.output_gap_attempts,
+    cost: todayCost,
+    pricedAttempts: apiSpend?.valued_attempts,
+    unpricedAttempts: apiSpend?.unpriced_attempts,
+    stale: ambientTodayStale,
+    asOf: ambientTodayReply?.as_of,
+  });
+  const contextTooltip = contextStripTooltipText({
+    measurement: contextIdentityMatches ? measured : undefined,
+    settings: compaction.settings,
+    settingsAvailable: compaction.available,
+    noRequest,
+    startupZero,
+    selectionMismatch: !contextIdentityMatches && (measured?.status === 'observed' || measured?.status === 'estimated'),
+    stale: ambientTodayStale && contextIdentityMatches,
+    pending: contextIdentityMatches && measured?.newer_attempt_id !== undefined,
+    asOf: measured?.observed_at ?? ambientTodayReply?.as_of,
+  });
   const stripProps: UsageStripAmbientProps = {
     contextTokens: contextInput !== null && contextInput !== undefined && contextLimit !== null && contextLimit !== undefined
       ? `${compact(contextInput)}/${compact(contextLimit)}`
       : contextInput !== null && contextInput !== undefined ? `${compact(contextInput)} used` : startupZero ? 0 : undefined,
     contextPercent: contextInput !== null && contextInput !== undefined && contextLimit !== null && contextLimit !== undefined && contextLimit > 0
       ? Number((contextInput / contextLimit * 100).toFixed(1)) : undefined,
-    contextEstimated: contextMatches && measured?.status === 'estimated',
-    contextPending: contextMatches && measured?.newer_attempt_id !== undefined,
+    contextEstimated: contextIdentityMatches && measured?.status === 'estimated',
+    contextPending: contextIdentityMatches && measured?.newer_attempt_id !== undefined,
+    contextStale: ambientTodayStale && contextIdentityMatches,
     contextNoRequest: noRequest && !startupZero,
-    contextWindowSource: contextMatches ? measured?.window_source : undefined,
+    contextWindowSource: contextIdentityMatches ? measured?.window_source : undefined,
+    contextTooltip,
     windowNotice, onWindowNoticeDismiss: dismissWindowNotice,
-    contextDetail: startupZero ? 'New conversation: no provider usage has been measured. Showing zero until the first request; system and tool instructions are not included in this startup value.'
-      : ambientTodayStale ? 'Context unknown: the usage observation is stale.'
-      : measured && !contextMatches && (measured.status === 'observed' || measured.status === 'estimated')
-        ? 'Context unknown: the last observation belongs to a different conversation or model.'
-        : measured ? contextMeasurementText(measured, { nativeAgent: selectedRouteModel?.execution_mode === 'native_agent' })
-          : 'Context unknown: no usage observation is available yet.',
     todayInput: ambientTodayReply?.totals.counters.input_tokens ?? undefined,
     todayOutput: ambientTodayReply?.totals.counters.output_tokens ?? undefined,
     todayCost,
     todayInputPartial: (ambientTodayReply?.totals.token_coverage?.input_gap_attempts ?? 0) > 0,
     todayOutputPartial: (ambientTodayReply?.totals.token_coverage?.output_gap_attempts ?? 0) > 0,
-    lane: laneMatch ? laneMatch.intended_class : (laneCached?.lane ?? laneHintUsable?.intendedClass),
-    laneDetail: laneMatch
-      ? `${laneMatch.account_label || 'account unknown'} · ${laneMatch.billing_lane_id || 'lane unknown'}`
-      : (laneCached?.laneDetail ?? (laneHintUsable
-        ? `${laneHintUsable.accountLabel || 'account unknown'} · ${laneHintUsable.billingLaneLabel || laneHintUsable.billingLaneId || 'lane unknown'}`
-        : undefined)),
+    todayTooltip,
+    lane: laneInfo?.intendedClass,
+    laneTooltip: laneStripTooltipText(laneInfo?.intendedClass, laneInfo?.accountLabel, laneInfo?.billingLaneLabel),
+    detailTooltip: usageDetailTooltipText(todayTooltip, client !== undefined),
     stale: ambientTodayStale,
-    asOf: ambientTodayReply?.as_of,
     error: ambientTodayError ?? undefined,
     ready: client !== undefined,
   };

@@ -131,7 +131,7 @@
   align-items: center;
   justify-content: center;
   gap: calc(var(--space-xs) + var(--space-hairline) / 2);
-  margin-inline-start: auto;
+  margin-inline-start: 0;
   padding: calc(var(--space-xs) / 2) var(--space-sm);
   border: var(--space-hairline) solid var(--color-border-default);
   border-radius: var(--radius-control);
@@ -150,9 +150,16 @@
   background: var(--color-surface-raised);
 }
 
-.usage-strip__detail:disabled {
+.usage-strip__detail:disabled,
+.usage-strip__detail[aria-disabled='true'] {
   cursor: not-allowed;
   opacity: 0.55;
+}
+
+.usage-strip__detailTooltip {
+  min-width: 0;
+  flex: 0 0 auto;
+  margin-inline-start: auto;
 }
 
 .usage-strip__detail svg {

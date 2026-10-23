@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactElement, ReactNode, RefObject } from 'react';
 import '../primitives/focus';
 import '../primitives/target-size/target-size.css';
+import { Tooltip } from '../primitives/tooltip';
 import './UsageStrip.css';
 
 type UsageValue = string | number | undefined;
@@ -11,8 +12,9 @@ export interface UsageStripProps {
   readonly contextTokens?: UsageValue;
   /** Host-observed context percentage. Undefined leaves the meter indeterminate. */
   readonly contextPercent?: UsageValue;
-  readonly contextDetail?: string;
+  readonly contextTooltip?: string;
   readonly contextPending?: boolean;
+  readonly contextStale?: boolean;
   /** Estimated from the last request on a different model; rendered with a ~ prefix. */
   readonly contextEstimated?: boolean;
   /** The host confirmed no provider request has happened in this conversation yet. */
@@ -31,13 +33,14 @@ export interface UsageStripProps {
   readonly coverageLabel?: string;
   readonly todayInputPartial?: boolean;
   readonly todayOutputPartial?: boolean;
+  readonly todayTooltip?: string;
   /** Host-observed billing lane. */
   readonly lane?: string;
-  readonly laneDetail?: string;
-  readonly asOf?: string;
+  readonly laneTooltip?: string;
+  readonly detailTooltip?: string;
   readonly onUsageDetail: () => void;
   readonly detailButtonRef?: RefObject<HTMLButtonElement>;
-  /** False disables the detail trigger while the host is unavailable. */
+  /** False presents the detail trigger as unavailable while preserving its explanation. */
   readonly ready?: boolean;
   /** Compact context and worker controls that share this existing footer row. */
   readonly contextTools?: ReactNode;
@@ -108,8 +111,9 @@ export function UsageStrip({
   composerSettings,
   contextTokens,
   contextPercent,
-  contextDetail,
+  contextTooltip,
   contextPending,
+  contextStale,
   contextEstimated,
   contextNoRequest,
   contextWindowSource,
@@ -120,21 +124,23 @@ export function UsageStrip({
   todayCost,
   todayInputPartial,
   todayOutputPartial,
+  todayTooltip,
   lane,
-  laneDetail,
+  laneTooltip,
+  detailTooltip,
   onUsageDetail,
   detailButtonRef,
-  asOf,
   ready = true,
   contextTools,
 }: UsageStripProps): ReactElement {
   const contextPercentNumber = percentValue(contextPercent);
   const contextLabel = !hasValue(contextTokens) && !hasValue(contextPercent)
     ? contextNoRequest ? 'ctx no request yet' : 'ctx unknown'
-    : `ctx ${supplied(contextTokens)}${hasValue(contextPercent) ? ` · ${percentText(contextPercent, contextEstimated)}` : ''}${contextEstimated ? ' · estimated' : ''}${windowSourceSuffix(contextWindowSource)}${contextPending ? ' · previous' : ''}`;
+    : `ctx ${supplied(contextTokens)}${hasValue(contextPercent) ? ` · ${percentText(contextPercent, contextEstimated)}` : ''}${contextEstimated ? ' · estimated' : ''}${windowSourceSuffix(contextWindowSource)}${contextPending ? ' · previous' : ''}${contextStale ? ' · stale' : ''}`;
   const inputLowerBound = hasValue(todayInput) && todayInputPartial;
   const outputLowerBound = hasValue(todayOutput) && todayOutputPartial;
-  const todayLabel = `Today input ${inputLowerBound ? 'at least ' : ''}${supplied(todayInput)}, output ${outputLowerBound ? 'at least ' : ''}${supplied(todayOutput)} ${costText(todayCost)}`;
+  const contextHelp = contextTooltip ?? 'Context usage is unavailable until the host can measure a provider request.';
+  const todayHelp = todayTooltip ?? 'Today shows host-local input, output, and spend totals across the host account.';
   const laneValue = supplied(lane);
   const laneWord = hasValue(lane) ? `${laneValue} lane` : laneValue;
 
@@ -151,61 +157,63 @@ export function UsageStrip({
         {onWindowNoticeDismiss && <button type="button" className="usage-strip__noticeDismiss target-size gormlin-focus-ring" aria-label="Dismiss context window notice" onClick={onWindowNoticeDismiss}>×</button>}
       </p>}
       <div className="usage-strip__summary">
-        <span className="usage-strip__context" aria-label={contextDetail ?? contextLabel}>
-          <span
-            className="usage-strip__context-bar"
-            data-measurement={contextPercentNumber === undefined ? 'unknown' : contextEstimated ? 'estimated' : 'observed'}
-            role={contextPercentNumber === undefined ? 'status' : 'meter'}
-            aria-label="Usable context budget usage"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={contextPercentNumber}
-            aria-valuetext={contextDetail ?? contextLabel}
-          >
+        <Tooltip className="usage-strip__contextTooltip" content={contextHelp}>
+          <span className="usage-strip__context gormlin-focus-ring" role="group" tabIndex={0} aria-label="Context usage">
             <span
-              className="usage-strip__context-fill"
-              style={{ width: barWidth(contextPercent) }}
-              aria-hidden="true"
-            />
+              className="usage-strip__context-bar"
+              data-measurement={contextPercentNumber === undefined ? 'unknown' : contextEstimated ? 'estimated' : 'observed'}
+              role={contextPercentNumber === undefined ? 'status' : 'meter'}
+              aria-label="Usable context budget usage"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={contextPercentNumber}
+              aria-valuetext={contextHelp}
+            >
+              <span
+                className="usage-strip__context-fill"
+                style={{ width: barWidth(contextPercent) }}
+                aria-hidden="true"
+              />
+            </span>
+            <span className="usage-strip__mono usage-strip__wideContext" aria-hidden="true">{contextLabel}</span>
+            <span className="usage-strip__mono usage-strip__compactContext" aria-hidden="true">{contextNoRequest && !hasValue(contextPercent) ? 'no request yet' : percentText(contextPercent, contextEstimated)}</span>
           </span>
-          <span className="usage-strip__mono usage-strip__wideContext" title={contextDetail ?? 'Context occupancy is unavailable until the host observes request usage for this conversation.'} aria-hidden="true">{contextLabel}</span>
-          <span className="usage-strip__mono usage-strip__compactContext" title={contextDetail ?? contextLabel} aria-hidden="true">{contextNoRequest && !hasValue(contextPercent) ? 'no request yet' : percentText(contextPercent, contextEstimated)}</span>
-        </span>
+        </Tooltip>
 
         <span className="usage-strip__divider" aria-hidden="true" />
 
-        <span className="usage-strip__today" role="status" aria-label={`${todayLabel} · host local day`} title={`Host local calendar day${asOf ? ` · as of ${asOf}` : ''} · ${costText(todayCost)}`}>
-          <span aria-hidden="true">Today</span>
-          <span className="usage-strip__mono" aria-hidden="true">
-            ↑{inputLowerBound ? '≥' : ''}{compactCount(todayInput)} ↓{outputLowerBound ? '≥' : ''}{compactCount(todayOutput)}
+        <Tooltip className="usage-strip__todayTooltip" content={todayHelp}>
+          <span className="usage-strip__today gormlin-focus-ring" role="group" tabIndex={0} aria-label="Today's usage totals">
+            <span aria-hidden="true">Today</span>
+            <span className="usage-strip__mono" aria-hidden="true">
+              ↑{inputLowerBound ? '≥' : ''}{compactCount(todayInput)} ↓{outputLowerBound ? '≥' : ''}{compactCount(todayOutput)}
+            </span>
+            <span className="usage-strip__cost" aria-hidden="true">{compactCostText(todayCost)}</span>
           </span>
-          <span className="usage-strip__cost" aria-hidden="true">{compactCostText(todayCost)}</span>
-        </span>
+        </Tooltip>
 
-        <span
-          className="usage-strip__lane"
-          role="status"
-          aria-label={hasValue(lane) ? `Billing lane intent: ${laneValue}${laneDetail ? ` · ${laneDetail}` : ''}` : 'Billing lane intent unavailable'}
-          title={laneDetail ?? undefined}
-        >
-          {hasValue(lane) ? <span className="usage-strip__lane-dot" aria-hidden="true" /> : null}
-          <span aria-hidden="true">{laneWord}</span>
-        </span>
-
-        <button
-          ref={detailButtonRef}
-          className="usage-strip__detail target-size gormlin-focus-ring"
-          type="button"
-          disabled={!ready}
-          aria-label={ready ? `Usage detail. ${todayLabel}` : 'Usage detail: host not ready'}
-          title={ready ? `Usage detail · ${todayLabel}${laneDetail ? ` · ${laneDetail}` : ''}` : undefined}
-          onClick={onUsageDetail}
-        >
-          <span className="usage-strip__detailLabel" aria-hidden="true">Usage detail
-            <svg aria-hidden="true" focusable="false" viewBox="0 0 12 12" width="11" height="11"><path d="M2.6 4.4 6 7.8l3.4-3.4" /></svg>
+        <Tooltip className="usage-strip__laneTooltip" content={laneTooltip ?? 'The payer details for this chat are unavailable.'}>
+          <span className="usage-strip__lane gormlin-focus-ring" role="group" tabIndex={0} aria-label={hasValue(lane) ? `${laneValue} payer lane` : 'Payer lane unavailable'}>
+            {hasValue(lane) ? <span className="usage-strip__lane-dot" aria-hidden="true" /> : null}
+            <span aria-hidden="true">{laneWord}</span>
           </span>
-          <span className="usage-strip__compactTotals" aria-hidden="true">↑{inputLowerBound ? '≥' : ''}{compactCount(todayInput)} ↓{outputLowerBound ? '≥' : ''}{compactCount(todayOutput)} · {compactCostText(todayCost)}</span>
-        </button>
+        </Tooltip>
+
+        <Tooltip className="usage-strip__detailTooltip" content={detailTooltip ?? `Usage detail opens a fuller usage view. ${todayHelp}`}>
+          <button
+            ref={detailButtonRef}
+            className="usage-strip__detail target-size gormlin-focus-ring"
+            type="button"
+            aria-disabled={!ready}
+            aria-label="Usage detail"
+            onClick={onUsageDetail}
+          >
+            <span className="usage-strip__detailLabel" aria-hidden="true">Usage detail
+              <svg aria-hidden="true" focusable="false" viewBox="0 0 12 12" width="11" height="11"><path d="M2.6 4.4 6 7.8l3.4-3.4" /></svg>
+            </span>
+            <span className="usage-strip__compactTotals" aria-hidden="true">↑{inputLowerBound ? '≥' : ''}{compactCount(todayInput)} ↓{outputLowerBound ? '≥' : ''}{compactCount(todayOutput)} · {compactCostText(todayCost)}</span>
+          </button>
+        </Tooltip>
       </div>
     </section>
   );
