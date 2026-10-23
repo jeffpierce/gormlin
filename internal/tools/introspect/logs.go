@@ -32,7 +32,7 @@ func runLogs(ctx context.Context, req familyRequest, source LogSource) (result t
 	decision, cause := "rejected", "invalid_request"
 	defer func() {
 		exec := tools.ExecutionContextFrom(ctx)
-		slog.InfoContext(ctx, "introspect.logs", "module", "introspect", "operation_id", exec.OperationID,
+		slog.InfoContext(ctx, "introspect.logs", "receipt", true, "module", "introspect", "operation_id", exec.OperationID,
 			"decision", decision, "cause", cause, "mode", mode, "filter_length", utf8.RuneCountInString(req.Filter),
 			"matches", matched, "truncated", truncated)
 	}()

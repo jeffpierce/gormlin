@@ -124,7 +124,7 @@ func (s *Store) settleChildResultCaptureRefusal(ctx context.Context, producer *W
 		return seam.ChildResultCaptureRefusal{}, false, err
 	}
 	if s.log != nil {
-		s.log.Info("conversation.child.result_capture_settled", "module", "conversation", "operation_id", safeLogID(command.Source.OperationID),
+		s.log.Info("conversation.child.result_capture_settled", "receipt", true, "module", "conversation", "operation_id", safeLogID(command.Source.OperationID),
 			"child_origin_id", safeLogID(command.ChildWorkOriginID), "command_id", safeLogID(command.CommandID), "decision", "refused_terminal", "cause", message, "cause_type", causeType)
 	}
 	return out, true, nil

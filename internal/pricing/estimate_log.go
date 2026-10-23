@@ -32,7 +32,7 @@ func (s *Store) logEstimate(e seam.PricingEstimate, request seam.PricingEstimate
 	if e.VendorID == "ollama" && request.IntendedClass == "local" {
 		decision, cause = "priced", "local inference"
 	}
-	s.log.Info("pricing.estimate.observed", append(attrs, "decision", decision, "cause", cause,
+	s.log.Info("pricing.estimate.observed", append(attrs, "receipt", true, "decision", decision, "cause", cause,
 		"rate_basis", estimateRateBasis(e.Components), "rate_periods", estimateRatePeriods(e.Components))...)
 	if e.VendorID == "ollama" && request.IntendedClass != "local" && !hasOllamaRateRow(request, snapshot) {
 		s.log.Warn("Ollama cloud pricing rate row missing", "module", "pricing", "operation_id", string(operationID),

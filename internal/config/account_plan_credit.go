@@ -49,7 +49,7 @@ func (a *Authority) logPlanCreditSet(cmd seam.ConfigApplyCommand, receipt seam.C
 	if edit.BillingDay != nil {
 		day = *edit.BillingDay
 	}
-	a.log.Info("provider.account.plan_credit.set", "module", "config", "operation_id", cmd.CommandID,
+	a.log.Info("provider.account.plan_credit.set", "receipt", true, "module", "config", "operation_id", cmd.CommandID,
 		"account_id", edit.AccountID, "plan", edit.Plan, "billing_day", day,
 		"config_revision", *receipt.ResultingRevision, "cause", "operator_configuration_edit")
 }

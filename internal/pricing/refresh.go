@@ -57,7 +57,7 @@ func (s *Store) refresh(ctx context.Context, vendor string) (seam.PricingRefresh
 		"mapped_rate_count", page.identityMapping.MappedRateCount,
 		"unmapped_rate_count", page.identityMapping.UnmappedCount}, bandAttrs(vendor, page.bands)...)...)
 	if vendor == "ollama" {
-		s.log.Info("pricing.source.observed", "module", "pricing", "operation_id", string(observationID),
+		s.log.Info("pricing.source.observed", "receipt", true, "module", "pricing", "operation_id", string(observationID),
 			"decision", "snapshot_saved", "cause", "published_pricing_table_parsed", "vendor_id", vendor,
 			"rows_parsed", page.ollama.Rows, "models_parsed", page.ollama.Models,
 			"off_peak_rows", page.ollama.OffPeakRows, "off_peak_window", page.ollama.OffPeakWindow,
