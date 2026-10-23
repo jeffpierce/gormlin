@@ -12,7 +12,9 @@ export interface Inventory {
 }
 export const successfulModelRefreshIntervalMs = 60_000;
 export const inventoryScope = (view: ProviderTopologyPayload) => JSON.stringify({
-    revision: view.config_revision, runtime: view.runtime_revision, routes: view.routes.map(route => [route.account_id, route.route_instance_id, route.generation, route.credential_reference_id, route.enabled, route.billing_lane_id, route.execution_modes, route.availability, route.unavailable_cause])
+    // Route identity only: a settings edit that leaves every route, generation and credential
+    // unchanged must not read as "Provider routes changed" (gormlin:819).
+    routes: view.routes.map(route => [route.account_id, route.route_instance_id, route.generation, route.credential_reference_id, route.enabled, route.billing_lane_id, route.execution_modes, route.availability, route.unavailable_cause])
 });
 export const failureText = (error: unknown) => error instanceof Error ? error.message : 'Model listing was not reached.';
 /** The host's most specific listing cause; see bridge/modelInventoryText. */
@@ -21,7 +23,9 @@ export const routeCause = (route: ProviderTopologyRoute) => route.availability =
 export function inventoryMatches(reply: SourceModelsReply, route: ProviderTopologyRoute, view: ProviderTopologyPayload): boolean {
     const resource = view.resources.find(item => item.route_instance_id === route.route_instance_id
         && item.generation === route.generation && item.active);
-    return reply.config_revision === view.config_revision && reply.account_id === route.account_id
+    // A listing stays valid across config revisions while its route, generation and credential
+    // generation are unchanged; a settings edit no longer makes every list "could not be read".
+    return reply.account_id === route.account_id
         && reply.route_instance_id === route.route_instance_id && reply.route_type_id === route.route_type_id
         && reply.route_generation === route.generation && reply.credential_reference_id === route.credential_reference_id
         && Boolean(reply.credential_generation && reply.observation_id)
