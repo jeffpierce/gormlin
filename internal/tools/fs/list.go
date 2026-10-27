@@ -8,7 +8,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -74,7 +73,7 @@ func List(ctx context.Context, params map[string]interface{}) (tools.ToolResult,
 	slog.DebugContext(ctx, "fs.list starting", "pattern", pattern, "directory", dir, "root", walkRoot)
 	var omissions Omissions
 	ignorer := newIgnoreState(walkRoot)
-	var matches []string
+	newest := newestFiles{limit: limit}
 	walkInfo, walkStatErr := os.Stat(walkRoot)
 	var walkErr error
 	if walkStatErr == nil && (!walkInfo.IsDir() && !absolute) {
@@ -119,7 +118,21 @@ func List(ctx context.Context, params map[string]interface{}) (tools.ToolResult,
 					return matchErr
 				}
 				if ok {
-					matches = append(matches, filePath)
+					// Stat while walking (the walk checks Stop on every entry)
+					// and keep only the newest `limit`; nothing unbounded runs
+					// after the walk.
+					info, statErr := os.Stat(filePath)
+					if statErr != nil {
+						if !os.IsNotExist(statErr) {
+							omissions.Skipped("unreadable", filePath)
+						}
+						return nil
+					}
+					if info.IsDir() {
+						return nil
+					}
+					omissions.Examined++
+					newest.add(listedFile{Path: filePath, Size: info.Size(), Mod: info.ModTime().Unix()})
 					break
 				}
 			}
@@ -133,34 +146,8 @@ func List(ctx context.Context, params map[string]interface{}) (tools.ToolResult,
 		return tools.ToolResult{}, fmt.Errorf("fs.list: walk %q: %w", walkRoot, walkErr)
 	}
 
-	type fileInfo struct {
-		Path string `json:"path"`
-		Size int64  `json:"size"`
-		Mod  int64  `json:"mod_time"`
-	}
-	results := make([]fileInfo, 0, len(matches))
-	for _, filePath := range matches {
-		info, statErr := os.Stat(filePath)
-		if statErr != nil {
-			if !os.IsNotExist(statErr) {
-				omissions.Skipped("unreadable", filePath)
-			}
-			continue
-		}
-		if info.IsDir() {
-			continue
-		}
-		omissions.Examined++
-		results = append(results, fileInfo{Path: filePath, Size: info.Size(), Mod: info.ModTime().Unix()})
-	}
-	sort.Slice(results, func(i, j int) bool {
-		if results[i].Mod == results[j].Mod {
-			return results[i].Path < results[j].Path
-		}
-		return results[i].Mod > results[j].Mod
-	})
-	if limit > 0 && len(results) > limit {
-		results = results[:limit]
+	results := newest.sorted()
+	if newest.truncated() {
 		omissions.Truncated, omissions.Limit = true, limit
 	}
 	result := map[string]interface{}{"pattern": globExpr, "count": len(results), "files": results}

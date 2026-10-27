@@ -209,6 +209,12 @@ func (r *Registry) Run(ctx context.Context, call ToolCall) (result ToolResult, e
 			return errorToolResultFromError(call.ID, err), nil
 		}
 	}
+	return runUntilStopped(ctx, call, func() (ToolResult, error) { return invokeHandler(ctx, h, call, complete) })
+}
+
+// invokeHandler runs one admitted handler. Its recover and completion fence
+// stay with the handler, which may outlive Run after an operator Stop.
+func invokeHandler(ctx context.Context, h registeredHandler, call ToolCall, complete func(context.Context) error) (result ToolResult, err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			logHandlerPanic(call, recovered)
