@@ -2,74 +2,81 @@ package ownership
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func init() {
-	ledger.Register(ledger.Migration{Version: 13, Name: "browser-ownership-receipts", SQL: []string{
-		`CREATE TABLE browser_ownership_settings (singleton INTEGER PRIMARY KEY CHECK(singleton=1), auto_acquire INTEGER NOT NULL, eligible_after TEXT NOT NULL)`,
-		`INSERT INTO browser_ownership_settings VALUES(1,1,'')`,
-		`CREATE TABLE browser_ownership_receipts (receipt_id TEXT PRIMARY KEY, operation_id TEXT NOT NULL UNIQUE, parent_operation_id TEXT NOT NULL, target_id TEXT NOT NULL, generation INTEGER NOT NULL, cause TEXT NOT NULL, created_at TEXT NOT NULL, payload_json TEXT NOT NULL)`,
-	}})
+// settingsSection is the settings.json section this package owns: the
+// persistent "agents may acquire the browser" switch. Leases, owners and
+// transition receipts live only in the running Authority; receipts are log lines.
+const settingsSection = "browserOwnership"
+
+type persistedSettings struct {
+	AutoAcquire   bool   `json:"autoAcquire"`
+	EligibleAfter string `json:"eligibleAfter,omitempty"`
 }
 
 type Store struct{ ledger *ledger.Ledger }
 
 func NewStore(l *ledger.Ledger) *Store { return &Store{ledger: l} }
 
-func (s *Store) Settings(ctx context.Context) (bool, time.Time, error) {
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return false, time.Time{}, err
+// Settings returns the stored switch; an absent section means auto-acquire on.
+func (s *Store) Settings(_ context.Context) (bool, time.Time, error) {
+	if s == nil || s.ledger == nil {
+		return false, time.Time{}, fmt.Errorf("browser ownership: store unavailable")
 	}
-	defer tx.Close()
-	var enabled int
-	var stamp string
-	err = tx.QueryRow(ctx, `SELECT auto_acquire,eligible_after FROM browser_ownership_settings WHERE singleton=1`).Scan(&enabled, &stamp)
+	cur := persistedSettings{AutoAcquire: true}
+	found, err := s.ledger.Homes().Settings.Read(settingsSection, &cur)
 	if err != nil {
-		return false, time.Time{}, err
+		return false, time.Time{}, fmt.Errorf("browser ownership: read settings: %w", err)
 	}
 	var at time.Time
-	if stamp != "" {
-		at, err = time.Parse(time.RFC3339Nano, stamp)
+	if found && cur.EligibleAfter != "" {
+		if at, err = time.Parse(time.RFC3339Nano, cur.EligibleAfter); err != nil {
+			return false, time.Time{}, fmt.Errorf("browser ownership: settings eligibleAfter: %w", err)
+		}
 	}
-	return enabled == 1, at, err
+	return cur.AutoAcquire, at, nil
 }
 
-func (s *Store) Record(ctx context.Context, r seam.BrowserOwnershipReceipt, auto bool, after time.Time, updateSettings bool) error {
+// Record validates the transition receipt and writes the switch when it
+// changed (updateSettings). The receipt itself is logged by the caller, not stored.
+func (s *Store) Record(_ context.Context, r seam.BrowserOwnershipReceipt, auto bool, after time.Time, updateSettings bool) error {
 	if r.ReceiptID == "" || r.OperationID == "" || r.TargetID == "" || r.Generation == 0 || r.CreatedAt.IsZero() {
 		return fmt.Errorf("browser ownership: invalid receipt")
 	}
-	raw, err := json.Marshal(r)
-	if err != nil {
-		return err
+	if s == nil || s.ledger == nil {
+		return fmt.Errorf("browser ownership: store unavailable")
 	}
-	if len(raw) > 32768 {
-		return fmt.Errorf("browser ownership: oversized receipt")
+	if !updateSettings {
+		return nil
 	}
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	_, err = tx.Exec(ctx, `INSERT INTO browser_ownership_receipts VALUES(?,?,?,?,?,?,?,?)`, string(r.ReceiptID), string(r.OperationID), string(r.ParentOperationID), r.TargetID, r.Generation, r.Cause, r.CreatedAt.Format(time.RFC3339Nano), string(raw))
-	if err != nil {
-		return err
-	}
-	stamp := ""
+	cur := persistedSettings{AutoAcquire: auto}
 	if !after.IsZero() {
-		stamp = after.Format(time.RFC3339Nano)
+		cur.EligibleAfter = after.Format(time.RFC3339Nano)
 	}
-	if updateSettings {
-		_, err = tx.Exec(ctx, `UPDATE browser_ownership_settings SET auto_acquire=?,eligible_after=? WHERE singleton=1`, auto, stamp)
-		if err != nil {
-			return err
-		}
+	if err := s.ledger.Homes().Settings.Write(settingsSection, cur); err != nil {
+		return fmt.Errorf("browser ownership: write settings: %w", err)
 	}
-	return tx.Commit()
+	slog.Default().Info("browser ownership switch written", "module", "browser", "operation_id", r.OperationID,
+		"target_id", r.TargetID, "generation", r.Generation, "auto_acquire", auto, "cause", r.Cause)
+	return nil
+}
+
+// SettingsForStartup reads the switch for a new Authority. Without receipt
+// history there is no legacy idle-expiry repair: recovered is always false and
+// latchCause is empty.
+func (s *Store) SettingsForStartup(ctx context.Context, target string, generation uint64, operator seam.SurfaceEndpoint) (bool, time.Time, bool, string, error) {
+	if s == nil || target == "" || generation == 0 {
+		return false, time.Time{}, false, "invalid_startup_target_or_generation", fmt.Errorf("browser ownership: invalid startup target or generation")
+	}
+	if _, err := newRegistry(operator); err != nil {
+		return false, time.Time{}, false, "invalid_startup_operator", err
+	}
+	auto, after, err := s.Settings(ctx)
+	return auto, after, false, "", err
 }
