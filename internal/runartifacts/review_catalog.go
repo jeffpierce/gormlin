@@ -6,13 +6,12 @@ import (
 	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/dag"
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 func (s *Store) ResolveRunReviewSet(ctx context.Context, endpoint seam.SurfaceEndpoint, ref seam.RunReviewSetRef) (seam.RunReviewSetSource, error) {
 	if s.endpoints != nil {
-		if err := s.endpoints.ValidateEndpointReadTx(ctx, nil, endpoint); err != nil {
+		if err := s.endpoints.ValidateEndpointReadTx(ctx, endpoint); err != nil {
 			return seam.RunReviewSetSource{}, err
 		}
 	}
@@ -21,12 +20,12 @@ func (s *Store) ResolveRunReviewSet(ctx context.Context, endpoint seam.SurfaceEn
 
 // ValidateRunReviewSetTx resolves the same set for a writer; the transaction
 // is not used.
-func (s *Store) ValidateRunReviewSetTx(ctx context.Context, _ *ledger.WriteTx, endpoint seam.SurfaceEndpoint, ref seam.RunReviewSetRef) (seam.RunReviewSetSource, error) {
+func (s *Store) ValidateRunReviewSetTx(ctx context.Context, endpoint seam.SurfaceEndpoint, ref seam.RunReviewSetRef) (seam.RunReviewSetSource, error) {
 	if s == nil || s.mem == nil {
 		return seam.RunReviewSetSource{}, artifactError("review_set_transaction", "The run review set writer is unavailable.")
 	}
 	if s.endpoints != nil {
-		if err := s.endpoints.ValidateEndpointTx(ctx, nil, endpoint); err != nil {
+		if err := s.endpoints.ValidateEndpointTx(ctx, endpoint); err != nil {
 			return seam.RunReviewSetSource{}, err
 		}
 	}

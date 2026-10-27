@@ -4,18 +4,17 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func hydrateTranscriptMessagesFromFiles(ctx context.Context, _ *ledger.Ledger, files *TranscriptFiles, transcript *Transcript) error {
-	return hydrateTranscriptMessagesFromReader(ctx, nil, files, transcript)
+func hydrateTranscriptMessagesFromFiles(ctx context.Context, files *TranscriptFiles, transcript *Transcript) error {
+	return hydrateTranscriptMessagesFromReader(ctx, files, transcript)
 }
 
-func hydrateTranscriptMessagesFromReader(ctx context.Context, read catalogReader, files *TranscriptFiles, transcript *Transcript) error {
+func hydrateTranscriptMessagesFromReader(ctx context.Context, files *TranscriptFiles, transcript *Transcript) error {
 	for i := range transcript.Messages {
 		message := &transcript.Messages[i]
-		ref, err := readTranscriptRef(ctx, read, message.ConversationID, "message", message.MessageID)
+		ref, err := readTranscriptRef(ctx, nil, message.ConversationID, "message", message.MessageID)
 		if err != nil {
 			return fmt.Errorf("load canonical transcript reference for message %s: %w", message.MessageID, err)
 		}
@@ -42,7 +41,7 @@ func hydrateTranscriptMessagesFromReader(ctx context.Context, read catalogReader
 	return nil
 }
 
-func hydrateResultFramesFromReader(ctx context.Context, read catalogReader, files *TranscriptFiles, frames []seam.ConversationFrame) error {
+func hydrateResultFramesFromReader(ctx context.Context, files *TranscriptFiles, frames []seam.ConversationFrame) error {
 	if files == nil {
 		return nil
 	}
@@ -51,7 +50,7 @@ func hydrateResultFramesFromReader(ctx context.Context, read catalogReader, file
 		if frame.EventKey != "result" {
 			continue
 		}
-		ref, err := readTranscriptRef(ctx, read, string(frame.ConversationID), "result", string(frame.OperationID))
+		ref, err := readTranscriptRef(ctx, nil, string(frame.ConversationID), "result", string(frame.OperationID))
 		if err != nil {
 			return fmt.Errorf("load canonical result reference %s: %w", frame.OperationID, err)
 		}

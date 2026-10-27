@@ -37,10 +37,10 @@ func (s *Store) SaveNativeContextCheckpoint(ctx context.Context, target seam.Con
 		}
 	}
 	live.mu.Unlock()
-	if err = validateCheckpointTarget(ctx, nil, target, true); err != nil {
+	if err = validateCheckpointTarget(ctx, target, true); err != nil {
 		return err
 	}
-	if err = validateNativeContextCheckpoint(ctx, nil, target, cp, true); err != nil {
+	if err = validateNativeContextCheckpoint(ctx, target, cp, true); err != nil {
 		return err
 	}
 	live.mu.Lock()

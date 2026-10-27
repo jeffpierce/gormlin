@@ -27,7 +27,7 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 	}
 	var scope map[seam.OpaqueID]bool
 	if parentConversationID != "" {
-		parents, scopeErr := recordedConversationPredecessorsTx(ctx, nil, parentConversationID)
+		parents, scopeErr := recordedConversationPredecessorsTx(ctx, parentConversationID)
 		if scopeErr != nil {
 			return page, scopeErr
 		}
@@ -83,7 +83,7 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 		if keyErr != nil {
 			return seam.WorkerRosterPage{}, keyErr
 		}
-		inv, invErr := readLatestWorkInvocationTx(ctx, nil, key, admission.WorkOriginID, s.transcriptFiles)
+		inv, invErr := readLatestWorkInvocationTx(ctx, key, admission.WorkOriginID, s.transcriptFiles)
 		if invErr == nil {
 			row.OperationID = inv.Invocation.Accepted.OperationID
 			row.InvocationSequence = inv.Invocation.Sequence
@@ -92,14 +92,14 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 			if inv.Invocation.Accepted.SelectedRouteModel != nil {
 				row.ActualModel = inv.Invocation.Accepted.SelectedRouteModel.VendorModelID
 			}
-			if err := readOriginalWorkResultTx(ctx, nil, &inv, s.transcriptFiles); err != nil {
+			if err := readOriginalWorkResultTx(ctx, &inv, s.transcriptFiles); err != nil {
 				return seam.WorkerRosterPage{}, err
 			}
 			producer, identity, _, openErr := s.OpenMessageWorkProducer(ctx, ctx, admission.Producer.ResourceID)
 			if openErr != nil {
 				missing, missingErr := false, error(nil)
 				if errors.Is(openErr, sql.ErrNoRows) {
-					missing, missingErr = workerRosterProducerResourceMissingTx(ctx, nil, principal, admission)
+					missing, missingErr = workerRosterProducerResourceMissingTx(ctx, principal, admission)
 				}
 				if missingErr != nil {
 					return seam.WorkerRosterPage{}, missingErr
@@ -107,7 +107,7 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 				if !missing {
 					return seam.WorkerRosterPage{}, openErr
 				}
-				operatorStop, factsErr := readWorkerRosterMissingParentFacts(ctx, s, nil, admission, &inv, &row)
+				operatorStop, factsErr := readWorkerRosterMissingParentFacts(ctx, s, admission, &inv, &row)
 				if factsErr != nil {
 					return seam.WorkerRosterPage{}, factsErr
 				}
@@ -125,7 +125,7 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 			if identity != admission.Producer {
 				return seam.WorkerRosterPage{}, producerUnavailable("worker_roster_producer_identity")
 			}
-			execution, executionErr := s.ReadWorkExecutionTx(ctx, nil, producer, admission.WorkOriginID)
+			execution, executionErr := s.ReadWorkExecutionTx(ctx, producer, admission.WorkOriginID)
 			if executionErr != nil && !isExecutionEnrollmentMissing(executionErr) {
 				return seam.WorkerRosterPage{}, executionErr
 			}
@@ -153,7 +153,7 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 			if openErr != nil {
 				missing, missingErr := false, error(nil)
 				if errors.Is(openErr, sql.ErrNoRows) {
-					missing, missingErr = workerRosterProducerResourceMissingTx(ctx, nil, principal, admission)
+					missing, missingErr = workerRosterProducerResourceMissingTx(ctx, principal, admission)
 				}
 				if missingErr != nil {
 					return seam.WorkerRosterPage{}, missingErr
@@ -161,7 +161,7 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 				if !missing {
 					return seam.WorkerRosterPage{}, openErr
 				}
-				stop, stopErr := readChildStopForIdentityTx(ctx, nil, admission.Producer, admission.WorkOriginID)
+				stop, stopErr := readChildStopForIdentityTx(ctx, admission.Producer, admission.WorkOriginID)
 				if stopErr != nil {
 					return seam.WorkerRosterPage{}, stopErr
 				}
@@ -177,7 +177,7 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 			if identity != admission.Producer {
 				return seam.WorkerRosterPage{}, producerUnavailable("worker_roster_producer_identity")
 			}
-			stop, stopErr := readChildStopTx(ctx, nil, producer, admission.WorkOriginID)
+			stop, stopErr := readChildStopTx(ctx, producer, admission.WorkOriginID)
 			if stopErr != nil {
 				return seam.WorkerRosterPage{}, stopErr
 			}

@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/config"
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/providerhost"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -18,7 +18,7 @@ const (
 	headlessStartupMaximumRetry = 10 * time.Second
 )
 
-func startHeadlessProviders(ctx context.Context, authority *config.Authority, db *ledger.Ledger, flags cliFlags, log *slog.Logger, startConfig func() error) (*providerhost.Resources, error) {
+func startHeadlessProviders(ctx context.Context, authority *config.Authority, db *homes.Homes, flags cliFlags, log *slog.Logger, startConfig func() error) (*providerhost.Resources, error) {
 	return retryHeadlessProviderStartup(ctx, log, func() uint64 {
 		return authority.Current().Revision
 	}, func(attemptCtx context.Context) (*providerhost.Resources, error) {

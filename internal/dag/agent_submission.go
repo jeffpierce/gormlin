@@ -11,12 +11,12 @@ func (s *Store) createParent(ctx context.Context, cmd seam.DAGCreateCommand) (se
 	var attachment seam.ConversationAttachment
 	if cmd.Agent == nil {
 		var err error
-		attachment, err = s.conversations.ValidateAttachmentTx(ctx, nil, cmd.AttachmentCoordinate)
+		attachment, err = s.conversations.ValidateAttachmentTx(ctx, cmd.AttachmentCoordinate)
 		if err != nil {
 			return attachment, seam.ConversationCoordinate{}, err
 		}
 	} else {
-		caller, err := s.conversations.ReadAcceptedToolCallerTx(ctx, nil, cmd.Agent.Actor)
+		caller, err := s.conversations.ReadAcceptedToolCallerTx(ctx, cmd.Agent.Actor)
 		if err != nil {
 			return attachment, seam.ConversationCoordinate{}, err
 		}
@@ -32,7 +32,7 @@ func (s *Store) createParent(ctx context.Context, cmd seam.DAGCreateCommand) (se
 			return attachment, seam.ConversationCoordinate{}, invalid("agent_result_binding", "The Jobs system result binding differs from the accepted parent selection.")
 		}
 	}
-	parent, err := s.conversations.ReadConversationCoordinateTx(ctx, nil, cmd.ConversationID)
+	parent, err := s.conversations.ReadConversationCoordinateTx(ctx, cmd.ConversationID)
 	if err == nil && (parent.HeadID != cmd.ExpectedHeadID || parent.Generation != cmd.ExpectedGeneration) {
 		err = typed(seam.CodeGenerationStale, seam.PhaseValidation, "parent_stale", "The selected parent conversation is stale")
 	}

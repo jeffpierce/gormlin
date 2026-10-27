@@ -8,7 +8,7 @@ import (
 	"sort"
 	"sync"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -27,7 +27,7 @@ const (
 // token and due sequence end with the process; the schedules and their
 // cadence (next due time) survive.
 type Store struct {
-	ledger *ledger.Ledger // only for l.Homes(); wave C replaces it with *homes.Homes
+	ledger *homes.Homes // only for l.Homes(); wave C replaces it with *homes.Homes
 	log    *slog.Logger
 
 	mu          sync.Mutex
@@ -36,7 +36,7 @@ type Store struct {
 	occurrences map[string]*seam.HeartbeatOccurrence
 }
 
-func NewStore(l *ledger.Ledger, log *slog.Logger) *Store {
+func NewStore(l *homes.Homes, log *slog.Logger) *Store {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -62,7 +62,7 @@ func (s *Store) loadLocked() error {
 		return nil
 	}
 	var doc settingsDoc
-	found, err := s.ledger.Homes().Settings.Read(settingsSection, &doc)
+	found, err := s.ledger.Settings.Read(settingsSection, &doc)
 	if err != nil {
 		return fmt.Errorf("heartbeat: read saved schedules: %w", err)
 	}
@@ -91,7 +91,7 @@ func (s *Store) persistLocked() error {
 		doc.Schedules = append(doc.Schedules, saved)
 	}
 	sort.Slice(doc.Schedules, func(i, j int) bool { return doc.Schedules[i].ScheduleID < doc.Schedules[j].ScheduleID })
-	if err := s.ledger.Homes().Settings.Write(settingsSection, doc); err != nil {
+	if err := s.ledger.Settings.Write(settingsSection, doc); err != nil {
 		return fmt.Errorf("heartbeat: save schedules: %w", err)
 	}
 	return nil
@@ -133,7 +133,7 @@ func copyOccurrence(o *seam.HeartbeatOccurrence) seam.HeartbeatOccurrence {
 // ValidateOccurrenceProducerTx proves the in-process occurrence resource. It
 // intentionally does not inspect schedule.enabled: pausing a schedule cannot
 // revoke a wake that was already admitted.
-func (s *Store) ValidateOccurrenceProducerTx(_ context.Context, _ *ledger.WriteTx, identity seam.WorkProducerIdentity, revision int64) error {
+func (s *Store) ValidateOccurrenceProducerTx(_ context.Context, identity seam.WorkProducerIdentity, revision int64) error {
 	if err := s.valid(); err != nil {
 		return err
 	}

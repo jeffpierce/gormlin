@@ -3,10 +3,11 @@ package conversation
 import (
 	"context"
 	"encoding/json"
+
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func qualifyNativeCatalogTx(ctx context.Context, _ nativeCatalogQuerier, query seam.NativeCatalogQuery, snapshot seam.NativeCatalogSnapshot) (nativeCatalogCandidate, error) {
+func qualifyNativeCatalogTx(ctx context.Context, query seam.NativeCatalogQuery, snapshot seam.NativeCatalogSnapshot) (nativeCatalogCandidate, error) {
 	var candidate nativeCatalogCandidate
 	if snapshot.ConfigRevision == 0 || query.ExpectedHeadID == "" || query.ExpectedGeneration < 0 ||
 		!nativeCatalogSelectionValid(query, snapshot) ||
@@ -16,11 +17,11 @@ func qualifyNativeCatalogTx(ctx context.Context, _ nativeCatalogQuerier, query s
 	if err := snapshot.NativeHome.Validate(); err != nil {
 		return candidate, nativeCatalogUnavailable("native_home_invalid", "The native host home is unavailable.")
 	}
-	attachment, err := validateAttachmentTx(ctx, nil, query.AttachmentCoordinate)
+	attachment, err := validateAttachmentTx(ctx, query.AttachmentCoordinate)
 	if err != nil {
 		return candidate, err
 	}
-	coordinate, err := coordinateTx(ctx, nil, query.ConversationID)
+	coordinate, err := coordinateTx(ctx, query.ConversationID)
 	if err != nil {
 		return candidate, err
 	}

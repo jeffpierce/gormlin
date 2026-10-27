@@ -12,7 +12,7 @@ import (
 	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/filestore"
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/objects"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -71,13 +71,13 @@ type outputRecorder interface {
 
 // NewStore keeps the lines of a job's output in jobs/<id>.log under the data
 // root of l's homes. The object store is not used: output is a plain log.
-func NewStore(l *ledger.Ledger, _ objects.Store, jobs seam.JobRepository, log *slog.Logger) *Store {
+func NewStore(l *homes.Homes, _ objects.Store, jobs seam.JobRepository, log *slog.Logger) *Store {
 	if log == nil {
 		log = slog.Default()
 	}
 	var files *filestore.Store
 	if l != nil {
-		files = l.Homes().Files
+		files = l.Files
 	}
 	rec, _ := jobs.(outputRecorder)
 	return &Store{files: files, jobs: jobs, rec: rec, log: log.With("module", "jobs", "component", "output"), live: map[seam.JobTarget]*capture{}}

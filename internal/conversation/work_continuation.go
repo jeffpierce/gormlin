@@ -4,18 +4,17 @@ import (
 	"context"
 	"log/slog"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func validateWorkContinuationScope(ctx context.Context, q catalogReader, cmd seam.WorkDispatchCommand) error {
+func validateWorkContinuationScope(ctx context.Context, cmd seam.WorkDispatchCommand) error {
 	if cmd.Sequence < 2 || cmd.PreviousOperationID == "" || cmd.RolloverCommandID == "" {
 		return admissionProtocol("work_continuation_shape", "The successor invocation is missing its rollover coordinates.")
 	}
-	if err := requireNoWorkOperatorStop(ctx, q, cmd.WorkOriginID); err != nil {
+	if err := requireNoWorkOperatorStop(ctx, cmd.WorkOriginID); err != nil {
 		return err
 	}
-	rollover, err := readContextRolloverTx(ctx, nil, cmd.RolloverCommandID)
+	rollover, err := readContextRolloverTx(ctx, cmd.RolloverCommandID)
 	if err != nil {
 		return err
 	}
@@ -40,8 +39,8 @@ func validateWorkContinuationScope(ctx context.Context, q catalogReader, cmd sea
 	return nil
 }
 
-func (s *Store) validateWorkContinuationTx(ctx context.Context, _ *ledger.WriteTx, cmd seam.WorkDispatchCommand, originalOperation seam.OpaqueID) error {
-	if err := validateWorkContinuationScope(ctx, nil, cmd); err != nil {
+func (s *Store) validateWorkContinuationTx(ctx context.Context, cmd seam.WorkDispatchCommand, originalOperation seam.OpaqueID) error {
+	if err := validateWorkContinuationScope(ctx, cmd); err != nil {
 		return err
 	}
 	work.mu.Lock()
@@ -56,7 +55,7 @@ func (s *Store) validateWorkContinuationTx(ctx context.Context, _ *ledger.WriteT
 	if latest.OperationID != string(cmd.PreviousOperationID) || (latest.OperationID == string(originalOperation) && cmd.Sequence != 2) {
 		return admissionConflict("work_continuation_predecessor", "The successor does not follow the latest accepted invocation.")
 	}
-	items, sourceChanged, err := s.pendingInboxTx(ctx, nil, cmd.Target.ConversationID, false)
+	items, sourceChanged, err := s.pendingInboxTx(ctx, cmd.Target.ConversationID, false)
 	if err != nil {
 		return err
 	}

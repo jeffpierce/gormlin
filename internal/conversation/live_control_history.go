@@ -18,7 +18,7 @@ func (s *Store) History(ctx context.Context, actor seam.LiveControlActor, query 
 	if limit <= 0 || limit > seam.LiveControlMaxHistory {
 		limit = seam.LiveControlMaxHistory
 	}
-	if err := validateLiveControlActorReadTx(ctx, nil, actor); err != nil {
+	if err := validateLiveControlActorReadTx(ctx, actor); err != nil {
 		return nil, err
 	}
 	f := s.flight()

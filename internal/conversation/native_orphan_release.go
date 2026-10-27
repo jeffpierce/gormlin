@@ -39,10 +39,10 @@ func (s *Store) AbandonNativeOrphan(ctx context.Context, cmd seam.OrphanReleaseC
 		return reply, orphanHeld("native_candidate_invalid", "The retained request is not a qualified native abandonment candidate.")
 	}
 	if cmd.Recovery != nil {
-		if _, err = s.ValidateWorkerRecoveryInvocationTx(ctx, nil, *cmd.Recovery, true); err != nil {
+		if _, err = s.ValidateWorkerRecoveryInvocationTx(ctx, *cmd.Recovery, true); err != nil {
 			return reply, err
 		}
-		if _, _, err = validateRecoverySourcePrincipal(ctx, nil, cmd.Recovery.Actor, cmd.OperationID); err != nil {
+		if _, _, err = validateRecoverySourcePrincipal(ctx, cmd.Recovery.Actor, cmd.OperationID); err != nil {
 			return reply, err
 		}
 	}
@@ -65,10 +65,10 @@ func (s *Store) AbandonNativeOrphan(ctx context.Context, cmd seam.OrphanReleaseC
 		return reply, err
 	}
 	frame := seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{ConversationID: cmd.ConversationID}, OperationID: cmd.OperationID, SchemaVersion: seam.SchemaNativeOrphanAbandoned, EventKey: nativeOrphanAction + ":" + string(base.ReceiptID), Payload: raw, CreatedAt: now}
-	if err = validateNativeOrphanFrameTx(ctx, nil, frame); err != nil {
+	if err = validateNativeOrphanFrameTx(ctx, frame); err != nil {
 		return reply, err
 	}
-	if _, err = appendCanonicalFrameTx(ctx, nil, frame, nil); err != nil {
+	if _, err = appendCanonicalFrameTx(ctx, frame, nil); err != nil {
 		return reply, err
 	}
 	s.log.Info("conversation.native_orphan.abandoned", "module", "conversation", "command_id", cmd.CommandID, "operation_id", cmd.OperationID, "receipt_id", base.ReceiptID, "head_advanced", false, "remote_outcome", "unknown")

@@ -42,7 +42,7 @@ func (s *Store) SaveContextCheckpoint(ctx context.Context, target seam.ContextCh
 		}
 		return nil
 	}
-	if err = validateCheckpointTarget(ctx, nil, target, true); err != nil {
+	if err = validateCheckpointTarget(ctx, target, true); err != nil {
 		return err
 	}
 	hub.mu.Lock()

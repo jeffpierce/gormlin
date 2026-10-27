@@ -10,13 +10,13 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/diag"
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // Configuration opens without writers. Provider bootstrap must finish before
 // start is called, including on the headless path. Stop is safe before start.
-func openLiveConfig(ctx context.Context, db *ledger.Ledger, seed config.Config, flags cliFlags, options config.InitialSeedOptions, log *slog.Logger, handler *diag.Handler, logging ...loggingConsumer) (*config.Authority, func() error, func(), error) {
+func openLiveConfig(ctx context.Context, db *homes.Homes, seed config.Config, flags cliFlags, options config.InitialSeedOptions, log *slog.Logger, handler *diag.Handler, logging ...loggingConsumer) (*config.Authority, func() error, func(), error) {
 	authority, err := config.OpenAuthorityWithOptions(ctx, db, seed, options, log)
 	if err != nil {
 		return nil, nil, nil, err

@@ -3,13 +3,12 @@ package dag
 import (
 	"context"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 type workerRecoveryAuthority interface {
 	ValidateWorkerRecoveryInvocation(context.Context, seam.WorkerRecoveryInvocation, bool) (seam.SurfaceEndpoint, error)
-	ValidateWorkerRecoveryInvocationTx(context.Context, *ledger.WriteTx, seam.WorkerRecoveryInvocation, bool) (seam.SurfaceEndpoint, error)
+	ValidateWorkerRecoveryInvocationTx(context.Context, seam.WorkerRecoveryInvocation, bool) (seam.SurfaceEndpoint, error)
 }
 
 // qualifyRecoveryCommand proves the immutable actor and final tool arguments
@@ -63,6 +62,5 @@ func (s *Store) validateRecovery(ctx context.Context, inv seam.WorkerRecoveryInv
 	if !ok {
 		return seam.SurfaceEndpoint{}, invalid("recovery_authority", "The conversation recovery authority is unavailable.")
 	}
-	return authority.ValidateWorkerRecoveryInvocationTx(ctx, nil, inv, requireLive)
+	return authority.ValidateWorkerRecoveryInvocationTx(ctx, inv, requireLive)
 }
-

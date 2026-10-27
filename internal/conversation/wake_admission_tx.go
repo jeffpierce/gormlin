@@ -5,19 +5,18 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // admitWakeTx shares wake admission with parent publication.
-func (s *Store) admitWakeTx(ctx context.Context, tx *ledger.WriteTx, producer *WorkProducer, cmd seam.WakeCreateCommand, acceptedJSON []byte, digest, key string) (out seam.WakeAdmission, err error) {
-	return s.admitWakeTxWithSource(ctx, tx, producer, cmd, acceptedJSON, digest, key, false)
+func (s *Store) admitWakeTx(ctx context.Context, producer *WorkProducer, cmd seam.WakeCreateCommand, acceptedJSON []byte, digest, key string) (out seam.WakeAdmission, err error) {
+	return s.admitWakeTxWithSource(ctx, producer, cmd, acceptedJSON, digest, key, false)
 }
 
 // admitWakeTxWithSource permits an original-parent source and a proven
 // controlled-rollover destination only for the child-result publication owner.
 // The tx parameter is unused (wave C removes it).
-func (s *Store) admitWakeTxWithSource(ctx context.Context, _ *ledger.WriteTx, producer *WorkProducer, cmd seam.WakeCreateCommand, _ []byte, digest, key string, rolloverSuccessor bool) (out seam.WakeAdmission, err error) {
+func (s *Store) admitWakeTxWithSource(ctx context.Context, producer *WorkProducer, cmd seam.WakeCreateCommand, _ []byte, digest, key string, rolloverSuccessor bool) (out seam.WakeAdmission, err error) {
 	if err = producer.validFor(s); err != nil {
 		return out, err
 	}
@@ -33,16 +32,16 @@ func (s *Store) admitWakeTxWithSource(ctx context.Context, _ *ledger.WriteTx, pr
 		}
 	}
 	f.mu.Unlock()
-	if err = producer.validator(ctx, nil, producer.identity, cmd.ProducerRevision); err != nil {
+	if err = producer.validator(ctx, producer.identity, cmd.ProducerRevision); err != nil {
 		return out, typedAdmissionError(err, seam.CodeRouteUnavailable, seam.PhaseRouting, "producer_resource_refused", "The producer resource is unavailable.")
 	}
 	if err = producer.lifetime.Err(); err != nil {
 		return out, producerUnavailable("producer_capability_ended")
 	}
 	if rolloverSuccessor {
-		err = validateProducerWakeSource(ctx, nil, producer.identity, cmd)
+		err = validateProducerWakeSource(ctx, producer.identity, cmd)
 	} else {
-		err = validateProducerWake(ctx, nil, producer.identity, cmd)
+		err = validateProducerWake(ctx, producer.identity, cmd)
 	}
 	if err != nil {
 		return out, err
@@ -51,7 +50,7 @@ func (s *Store) admitWakeTxWithSource(ctx context.Context, _ *ledger.WriteTx, pr
 	if rolloverSuccessor {
 		parentCoordinate = cmd.Source
 	}
-	if err = validateParentOrigin(ctx, nil, cmd.ParentWorkOriginID, parentCoordinate); err != nil {
+	if err = validateParentOrigin(ctx, cmd.ParentWorkOriginID, parentCoordinate); err != nil {
 		return out, err
 	}
 	// Observed head, selection and attachment are provenance. The common inbox
@@ -87,7 +86,7 @@ func (s *Store) admitWakeTxWithSource(ctx context.Context, _ *ledger.WriteTx, pr
 		return out, err
 	}
 	RecordWorkOrigin(out.WorkOriginID, producer.identity.Kind, wakeActionDiscriminator, string(out.OperationID), producer.identity)
-	frame, err := appendWorkFrameTx(ctx, nil, out.WorkOriginID, seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{ConversationID: cmd.Destination.ConversationID},
+	frame, err := appendWorkFrameTx(ctx, out.WorkOriginID, seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{ConversationID: cmd.Destination.ConversationID},
 		OperationID: out.OperationID, SchemaVersion: seam.WorkQueuedSchema, EventKey: "work.queued", Payload: eventJSON, CreatedAt: created})
 	if err != nil {
 		s.withdrawWake(out.WorkOriginID, "queued_frame_failed")

@@ -7,7 +7,6 @@ import (
 	"strconv"
 
 	"github.com/jeffpierce/gormlin/internal/config"
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -20,7 +19,7 @@ func (s *Store) QualifyJobProducer(ctx context.Context, input seam.JobProducer) 
 	if s == nil {
 		return seam.JobProducer{}, out, admissionProtocol("job_source_store", "The job source catalog is unavailable.")
 	}
-	qualified, parent, err := s.qualifyJobProducerTx(ctx, nil, input)
+	qualified, parent, err := s.qualifyJobProducerTx(ctx, input)
 	if err != nil {
 		s.log.Debug("conversation.job_source.producer_refused", "module", "conversation", "operation_id", input.OperationID, "code", admissionErrorCode(err), "cause_type", admissionErrorCause(err))
 		return seam.JobProducer{}, out, err
@@ -28,14 +27,14 @@ func (s *Store) QualifyJobProducer(ctx context.Context, input seam.JobProducer) 
 	return qualified, parent, nil
 }
 
-func (s *Store) qualifyJobProducerTx(ctx context.Context, _ *ledger.WriteTx, input seam.JobProducer) (seam.JobProducer, seam.JobParent, error) {
+func (s *Store) qualifyJobProducerTx(ctx context.Context, input seam.JobProducer) (seam.JobProducer, seam.JobParent, error) {
 	var parent seam.JobParent
 	if input.OperationID == "" || input.UsageAttemptID == "" || input.ToolCallID == "" ||
 		input.PrincipalID == "" || input.HostID == "" || input.StandingAgentID == "" ||
 		input.ConfigRevision.IsZero() || input.Origin == nil {
 		return seam.JobProducer{}, parent, admissionProtocol("job_source_shape", "The accepted job producer coordinates are incomplete.")
 	}
-	accepted, origin, err := readAcceptedDispatch(ctx, nil, input.OperationID)
+	accepted, origin, err := readAcceptedDispatch(ctx, input.OperationID)
 	if err != nil {
 		return seam.JobProducer{}, parent, err
 	}
@@ -58,21 +57,21 @@ func (s *Store) qualifyJobProducerTx(ctx context.Context, _ *ledger.WriteTx, inp
 		input.ConfigRevision.String() != accepted.ConfigRevision.String() || input.Kind != string(origin.Kind) {
 		return seam.JobProducer{}, parent, admissionConflict("job_source_acceptance", "The job producer does not match accepted operation authority.")
 	}
-	if err := requireToolStarted(ctx, nil, input.OperationID, string(input.ToolCallID)); err != nil {
+	if err := requireToolStarted(ctx, input.OperationID, string(input.ToolCallID)); err != nil {
 		return seam.JobProducer{}, parent, err
 	}
 	if input.HostID != origin.Endpoint.HostID {
-		if err := qualifyJobProducerExecutor(ctx, nil, s, input.HostID, accepted.OperationID, origin.Endpoint); err != nil {
+		if err := qualifyJobProducerExecutor(ctx, s, input.HostID, accepted.OperationID, origin.Endpoint); err != nil {
 			return seam.JobProducer{}, parent, err
 		}
 	}
 	if origin.Work != nil {
-		if _, err := readWorkProducerKind(ctx, nil, origin.Work.WorkOriginID, origin.Work.OriginOperationID, origin.Work.Producer); err != nil {
+		if _, err := readWorkProducerKind(ctx, origin.Work.WorkOriginID, origin.Work.OriginOperationID, origin.Work.Producer); err != nil {
 			return seam.JobProducer{}, parent, err
 		}
 		// This tool belongs to its exact accepted invocation, which may be a
 		// committed successor. The immutable original remains a separate read.
-		invocation, err := ReadQualifiedWorkInvocationTx(ctx, nil, origin.Work.Producer, origin.Work.WorkOriginID, accepted.OperationID)
+		invocation, err := ReadQualifiedWorkInvocationTx(ctx, origin.Work.Producer, origin.Work.WorkOriginID, accepted.OperationID)
 		if err != nil {
 			return seam.JobProducer{}, parent, err
 		}
@@ -80,7 +79,7 @@ func (s *Store) qualifyJobProducerTx(ctx context.Context, _ *ledger.WriteTx, inp
 			return seam.JobProducer{}, parent, admissionConflict("job_source_invocation", "The accepted work invocation differs from its origin.")
 		}
 	}
-	attribution, projection, err := readTargetUsage(ctx, nil, input.UsageAttemptID, input.OperationID)
+	attribution, projection, err := readTargetUsage(ctx, input.UsageAttemptID, input.OperationID)
 	if err != nil {
 		return seam.JobProducer{}, parent, err
 	}
@@ -110,10 +109,10 @@ func (s *Store) qualifyJobProducerTx(ctx context.Context, _ *ledger.WriteTx, inp
 	if policyRenewal {
 		policyView := projection
 		policyView.Attribution = attribution
-		if err := qualifyAcceptedPolicyProvider(ctx, nil, accepted, policyView); err != nil {
+		if err := qualifyAcceptedPolicyProvider(ctx, accepted, policyView); err != nil {
 			return seam.JobProducer{}, parent, err
 		}
-		if err := qualifyRetainedPolicyOverrides(ctx, nil, policyView); err != nil {
+		if err := qualifyRetainedPolicyOverrides(ctx, policyView); err != nil {
 			return seam.JobProducer{}, parent, err
 		}
 		validationAttribution, err = acceptedProviderValidationAttribution(attribution, accepted)
@@ -125,7 +124,7 @@ func (s *Store) qualifyJobProducerTx(ctx context.Context, _ *ledger.WriteTx, inp
 	if err != nil || revision == 0 {
 		return seam.JobProducer{}, parent, admissionProtocol("job_source_config_revision", "The accepted configuration revision is invalid.")
 	}
-	snapshot, err := config.ReadRevisionTx(ctx, nil, revision)
+	snapshot, err := config.ReadRevisionTx(ctx, revision)
 	if err != nil {
 		return seam.JobProducer{}, parent, err
 	}
@@ -182,15 +181,15 @@ func (s *Store) QualifyJobActor(ctx context.Context, input seam.JobControlActor)
 	if s == nil {
 		return seam.JobControlActor{}, admissionProtocol("job_actor_store", "The job actor catalog is unavailable.")
 	}
-	return s.qualifyJobActorTx(ctx, nil, input)
+	return s.qualifyJobActorTx(ctx, input)
 }
 
-func (s *Store) qualifyJobActorTx(ctx context.Context, _ *ledger.WriteTx, input seam.JobControlActor) (seam.JobControlActor, error) {
+func (s *Store) qualifyJobActorTx(ctx context.Context, input seam.JobControlActor) (seam.JobControlActor, error) {
 	if input.OperationID == "" {
 		if input.Endpoint.EndpointID == "" {
 			return seam.JobControlActor{}, admissionProtocol("job_actor_shape", "The job actor has neither endpoint nor accepted operation.")
 		}
-		if err := requireEndpointTx(ctx, nil, input.Endpoint); err != nil {
+		if err := requireEndpointTx(ctx, input.Endpoint); err != nil {
 			return seam.JobControlActor{}, err
 		}
 		return input, nil
@@ -198,7 +197,7 @@ func (s *Store) qualifyJobActorTx(ctx context.Context, _ *ledger.WriteTx, input 
 	if input.ToolCallID == "" {
 		return seam.JobControlActor{}, admissionProtocol("job_actor_tool", "An accepted operation actor requires its tool call identity.")
 	}
-	accepted, origin, err := readAcceptedDispatch(ctx, nil, input.OperationID)
+	accepted, origin, err := readAcceptedDispatch(ctx, input.OperationID)
 	if err != nil {
 		return seam.JobControlActor{}, err
 	}
@@ -206,7 +205,7 @@ func (s *Store) qualifyJobActorTx(ctx context.Context, _ *ledger.WriteTx, input 
 	if origin.Work != nil {
 		durablePrincipal = origin.Work.Producer.PrincipalID
 	}
-	if err := requireToolStarted(ctx, nil, input.OperationID, string(input.ToolCallID)); err != nil {
+	if err := requireToolStarted(ctx, input.OperationID, string(input.ToolCallID)); err != nil {
 		return seam.JobControlActor{}, err
 	}
 	if input.Endpoint.EndpointID != "" && input.Endpoint != origin.Endpoint {

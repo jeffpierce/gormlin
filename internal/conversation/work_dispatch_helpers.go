@@ -5,13 +5,12 @@ import (
 	"encoding/json"
 	"strconv"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // persistDispatchAdmissionTx is shared by both ingress paths. The caller owns
 // the writer and adds its ingress-specific authority before this common fence.
-func (s *Store) persistDispatchAdmissionTx(ctx context.Context, _ *ledger.WriteTx, cmd seam.SendCommand, accepted seam.Accepted, requireGUI bool) error {
+func (s *Store) persistDispatchAdmissionTx(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted, requireGUI bool) error {
 	if cmd.Origin == nil || (requireGUI && cmd.Origin.Kind != "local-gui") || cmd.CommandID == "" || accepted.OperationID == "" {
 		return journalError(seam.CodeAttachmentStale, "missing_origin", "A live conversation attachment is required.")
 	}
@@ -41,16 +40,16 @@ func (s *Store) persistDispatchAdmissionTx(ctx context.Context, _ *ledger.WriteT
 		if err != nil || revision == 0 {
 			return journalError(seam.CodeConfigInvalid, "config_revision_missing", "The accepted configuration revision is unavailable.")
 		}
-		if err := s.configRevisionCheck(ctx, nil, revision); err != nil {
+		if err := s.configRevisionCheck(ctx, revision); err != nil {
 			return err
 		}
 	}
 	if requireGUI {
-		if _, err := validateAttachmentTx(ctx, nil, cmd.Origin.AttachmentCoordinate); err != nil {
+		if _, err := validateAttachmentTx(ctx, cmd.Origin.AttachmentCoordinate); err != nil {
 			return err
 		}
 	}
-	head, err := coordinateTx(ctx, nil, cmd.ConversationID)
+	head, err := coordinateTx(ctx, cmd.ConversationID)
 	if err != nil {
 		return err
 	}
@@ -60,7 +59,7 @@ func (s *Store) persistDispatchAdmissionTx(ctx context.Context, _ *ledger.WriteT
 	if head.HeadID != cmd.ConversationHeadID || head.Generation != cmd.ExpectedConversationGeneration {
 		return journalError(seam.CodeGenerationStale, "stale_admission_head", "The conversation head changed before durable admission.")
 	}
-	if err := fenceAcceptedWorkspaceTx(ctx, nil, cmd, accepted); err != nil {
+	if err := fenceAcceptedWorkspaceTx(ctx, cmd, accepted); err != nil {
 		return err
 	}
 	if admitted, err := joinCommandAdmitted(ctx, cmd.CommandID); err != nil {
@@ -74,33 +73,33 @@ func (s *Store) persistDispatchAdmissionTx(ctx context.Context, _ *ledger.WriteT
 		return journalError(seam.CodeConversationBusy, "durable_conversation_reserved", "A reply is still being settled for this conversation.")
 	}
 	if requireGUI {
-		if err := s.consumeNativeCatalogRefreshTx(ctx, nil, cmd, accepted); err != nil {
+		if err := s.consumeNativeCatalogRefreshTx(ctx, cmd, accepted); err != nil {
 			return err
 		}
 	}
-	if err := s.admitBrowserAnswerForwardTx(ctx, nil, cmd, accepted); err != nil {
+	if err := s.admitBrowserAnswerForwardTx(ctx, cmd, accepted); err != nil {
 		return err
 	}
 	if err := joinAdmitDispatch(ctx, cmd, accepted, *cmd.Origin, cmd.Origin.Endpoint); err != nil {
 		return err
 	}
-	_, err = appendFrameTx(ctx, nil, seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{ConversationID: cmd.ConversationID},
+	_, err = appendFrameTx(ctx, seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{ConversationID: cmd.ConversationID},
 		OperationID: accepted.OperationID, SchemaVersion: seam.SchemaAccepted, EventKey: "accepted", Payload: acceptedJSON, CreatedAt: accepted.CreatedAt})
 	if err != nil {
 		return err
 	}
-	changedTitle, err := setPendingInputTitleTx(ctx, nil, cmd.ConversationID, dispatchTitleInput(cmd))
+	changedTitle, err := setPendingInputTitleTx(ctx, cmd.ConversationID, dispatchTitleInput(cmd))
 	if err != nil {
 		return err
 	}
 	if changedTitle {
-		if err = bumpCatalogRevisionTx(ctx, nil); err != nil {
+		if err = bumpCatalogRevisionTx(ctx); err != nil {
 			return err
 		}
 	}
 	if accepted.SelectedRouteModel != nil {
 		if requireGUI {
-			revision, _, err := saveRouteModelChoiceTx(ctx, nil, cmd.ConversationID, accepted.SelectedRouteModel.RouteModelIntent)
+			revision, _, err := saveRouteModelChoiceTx(ctx, cmd.ConversationID, accepted.SelectedRouteModel.RouteModelIntent)
 			if err != nil {
 				return err
 			}
@@ -108,14 +107,14 @@ func (s *Store) persistDispatchAdmissionTx(ctx context.Context, _ *ledger.WriteT
 				"conversation_id", cmd.ConversationID, "account_id", accepted.SelectedRouteModel.AccountID,
 				"route_instance_id", accepted.SelectedRouteModel.RouteInstanceID,
 				"vendor_model_id", accepted.SelectedRouteModel.VendorModelID, "revision", revision, "prior_revision", revision-1)
-		} else if err := s.seedAcceptedWorkRouteModelChoiceTx(ctx, nil, cmd, accepted); err != nil {
+		} else if err := s.seedAcceptedWorkRouteModelChoiceTx(ctx, cmd, accepted); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (s *Store) seedAcceptedWorkRouteModelChoiceTx(ctx context.Context, _ *ledger.WriteTx, cmd seam.SendCommand, accepted seam.Accepted) error {
+func (s *Store) seedAcceptedWorkRouteModelChoiceTx(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted) error {
 	if cmd.Origin == nil || cmd.Origin.Work == nil || accepted.SelectedRouteModel == nil {
 		return nil
 	}
@@ -128,7 +127,7 @@ func (s *Store) seedAcceptedWorkRouteModelChoiceTx(ctx context.Context, _ *ledge
 	} else if found && saved.SelectionComplete() {
 		return nil
 	}
-	revision, _, err := saveRouteModelChoiceTx(ctx, nil, cmd.ConversationID, choice)
+	revision, _, err := saveRouteModelChoiceTx(ctx, cmd.ConversationID, choice)
 	if err != nil {
 		return err
 	}

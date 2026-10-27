@@ -6,7 +6,7 @@ import (
 	"log/slog"
 	"sync"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/usagelog"
 )
@@ -27,9 +27,9 @@ type Store struct {
 	evidence []seam.SubscriptionChargeEvidence // append order
 }
 
-func NewStore(l *ledger.Ledger, usage seam.UsageScopeSnapshotReader, valuator CapturedValuator) *Store {
+func NewStore(l *homes.Homes, usage seam.UsageScopeSnapshotReader, valuator CapturedValuator) *Store {
 	logger := slog.Default()
-	log := l.Homes().Usage
+	log := l.Usage
 	s := &Store{log: log, slog: logger, usage: usage, valuer: valuator}
 	log.Replay(func(line usagelog.Line) {
 		if line.Kind == usagelog.KindCharge && line.Charge != nil {

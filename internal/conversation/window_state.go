@@ -47,10 +47,10 @@ func (h *contextHub) writeWindowLocked(entry windowEntry) error {
 }
 
 func (s *Store) BindPrimaryConversationWindow(ctx context.Context, endpoint seam.SurfaceEndpoint) (seam.WindowConversationState, error) {
-	if err := requireEndpointTx(ctx, nil, endpoint); err != nil {
+	if err := requireEndpointTx(ctx, endpoint); err != nil {
 		return seam.WindowConversationState{}, err
 	}
-	selection, err := readSelectionTx(ctx, nil, endpoint.PrincipalID)
+	selection, err := readSelectionTx(ctx, endpoint.PrincipalID)
 	if err != nil {
 		return seam.WindowConversationState{}, err
 	}
@@ -75,7 +75,7 @@ func (s *Store) BindPrimaryConversationWindow(ctx context.Context, endpoint seam
 }
 
 func (s *Store) ReadWindowConversationState(ctx context.Context, endpoint seam.SurfaceEndpoint) (seam.WindowConversationState, error) {
-	return readWindowStateTx(ctx, nil, endpoint)
+	return readWindowStateTx(ctx, endpoint)
 }
 
 type windowStateReader interface {
@@ -83,8 +83,8 @@ type windowStateReader interface {
 	Query(context.Context, string, ...any) (*sql.Rows, error)
 }
 
-func readWindowStateTx(ctx context.Context, _ windowStateReader, endpoint seam.SurfaceEndpoint) (seam.WindowConversationState, error) {
-	if err := requireEndpointTx(ctx, nil, endpoint); err != nil {
+func readWindowStateTx(ctx context.Context, endpoint seam.SurfaceEndpoint) (seam.WindowConversationState, error) {
+	if err := requireEndpointTx(ctx, endpoint); err != nil {
 		return seam.WindowConversationState{}, err
 	}
 	hub.mu.Lock()

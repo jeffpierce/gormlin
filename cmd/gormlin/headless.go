@@ -8,7 +8,7 @@ import (
 	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/config"
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	palacestore "github.com/jeffpierce/gormlin/internal/palace"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	toolspalacebackup "github.com/jeffpierce/gormlin/internal/tools/palacebackup"
@@ -52,7 +52,7 @@ type headlessPalace struct {
 	storedFace []seam.FaceConfig
 }
 
-func runHeadless(ctx context.Context, flags cliFlags, stdout io.Writer, db *ledger.Ledger, authority *config.Authority, startConfig func() error, conversationID string, log *slog.Logger) (err error) {
+func runHeadless(ctx context.Context, flags cliFlags, stdout io.Writer, db *homes.Homes, authority *config.Authority, startConfig func() error, conversationID string, log *slog.Logger) (err error) {
 	reason := "no-window"
 	if flags.dumpTranscript {
 		reason = "dump-transcript"

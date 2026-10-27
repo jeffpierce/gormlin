@@ -29,6 +29,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/credentialauthority"
 	_ "github.com/jeffpierce/gormlin/internal/dag"
 	"github.com/jeffpierce/gormlin/internal/heartbeat"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/hostmigrations"
 	_ "github.com/jeffpierce/gormlin/internal/joboutput"
 	_ "github.com/jeffpierce/gormlin/internal/jobs"
@@ -112,7 +113,7 @@ func TestAccountsWitness(t *testing.T) {
 	dir := t.TempDir()
 	log := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	t.Setenv("OPENAI_API_KEY", "sk-witness-personal-key-0000000000")
-	db, err := ledger.Open(ctx, filepath.Join(dir, "ledger.sqlite"), log)
+	db, err := homes.Open(filepath.Dir(filepath.Join(dir, "ledger.sqlite")), log)
 	if err != nil {
 		t.Fatal(err)
 	}

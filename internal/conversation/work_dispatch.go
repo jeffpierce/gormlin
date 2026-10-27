@@ -82,27 +82,27 @@ func (w *WorkDispatch) Prepare(ctx context.Context) (seam.SendCommand, *seam.Acc
 	if err := w.valid(); err != nil {
 		return seam.SendCommand{}, nil, err
 	}
-	if decision, replayErr := w.replayDecision(ctx, nil); replayErr != nil || decision != nil {
+	if decision, replayErr := w.replayDecision(ctx); replayErr != nil || decision != nil {
 		return seam.SendCommand{}, decision, replayErr
 	}
-	origin, err := w.loadOrigin(ctx, nil)
+	origin, err := w.loadOrigin(ctx)
 	if err != nil {
 		return seam.SendCommand{}, nil, err
 	}
 	if w.command.Sequence > 1 {
-		if err = validateWorkContinuationScope(ctx, nil, w.command); err != nil {
+		if err = validateWorkContinuationScope(ctx, w.command); err != nil {
 			return seam.SendCommand{}, nil, err
 		}
 	}
 	if origin.kind != "child" {
 		return seam.SendCommand{}, nil, admissionProtocol("wake_uses_inbox", "Wake input is delivered by the conversation inbox.")
 	}
-	prior, err := w.replay(ctx, nil)
+	prior, err := w.replay(ctx)
 	if err != nil || prior != nil {
 		return seam.SendCommand{}, prior, err
 	}
 	if origin.kind == "child" {
-		stop, stopErr := readChildStopTx(ctx, nil, w.producer, w.command.WorkOriginID)
+		stop, stopErr := readChildStopTx(ctx, w.producer, w.command.WorkOriginID)
 		if stopErr != nil {
 			return seam.SendCommand{}, nil, stopErr
 		}
@@ -149,20 +149,20 @@ func (w *WorkDispatch) BeginWorkDispatch(ctx context.Context, cmd seam.SendComma
 	}()
 	workAdmitMu.Lock()
 	defer workAdmitMu.Unlock()
-	if decision, replayErr := w.replayDecision(ctx, nil); replayErr != nil || decision != nil {
+	if decision, replayErr := w.replayDecision(ctx); replayErr != nil || decision != nil {
 		return decision, replayErr
 	}
-	origin, err := w.loadOrigin(ctx, nil)
+	origin, err := w.loadOrigin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if origin.kind != "child" {
 		return nil, admissionProtocol("wake_uses_inbox", "Wake input is delivered by the conversation inbox.")
 	}
-	if prior, e := w.replay(ctx, nil); e != nil || prior != nil {
+	if prior, e := w.replay(ctx); e != nil || prior != nil {
 		return prior, e
 	}
-	stop, stopErr := readChildStopTx(ctx, nil, w.producer, w.command.WorkOriginID)
+	stop, stopErr := readChildStopTx(ctx, w.producer, w.command.WorkOriginID)
 	if stopErr != nil {
 		return nil, stopErr
 	}
@@ -176,10 +176,10 @@ func (w *WorkDispatch) BeginWorkDispatch(ctx context.Context, cmd seam.SendComma
 	if err = validatePreparedWork(cmd, expected, accepted); err != nil {
 		return nil, err
 	}
-	if err = decisionCommandCollision(ctx, nil, w.command.CommandID, w.command.WorkOriginID); err != nil {
+	if err = decisionCommandCollision(ctx, w.command.CommandID, w.command.WorkOriginID); err != nil {
 		return nil, err
 	}
-	if err = w.producer.validator(ctx, nil, w.producer.identity, w.command.ProducerRevision); err != nil {
+	if err = w.producer.validator(ctx, w.producer.identity, w.command.ProducerRevision); err != nil {
 		return nil, typedAdmissionError(err, seam.CodeRouteUnavailable, seam.PhaseRouting, "producer_resource_refused", "The work producer resource is unavailable.")
 	}
 	principal, err := joinPrincipalID(ctx)
@@ -189,32 +189,32 @@ func (w *WorkDispatch) BeginWorkDispatch(ctx context.Context, cmd seam.SendComma
 	if principal != w.producer.identity.PrincipalID || w.owner.PrincipalID != principal {
 		return nil, producerUnavailable("principal_mismatch")
 	}
-	if err = requireEndpointTx(ctx, nil, w.owner); err != nil {
+	if err = requireEndpointTx(ctx, w.owner); err != nil {
 		return nil, err
 	}
-	if _, known, e := endpointProcessTx(ctx, nil, w.owner); e != nil {
+	if _, known, e := endpointProcessTx(ctx, w.owner); e != nil {
 		return nil, e
 	} else if !known {
 		return nil, orphanHeld("process_identity_missing", "Work dispatch requires a registered host process.")
 	}
-	if err = w.store.validateWorkDispatchSelectionTx(ctx, nil, w.command.ExpectedConfigRevision, origin.binding, origin.routeModel, accepted); err != nil {
+	if err = w.store.validateWorkDispatchSelectionTx(ctx, w.command.ExpectedConfigRevision, origin.binding, origin.routeModel, accepted); err != nil {
 		return nil, err
 	}
 	if w.command.Sequence > 1 {
-		if err = w.store.validateWorkContinuationTx(ctx, nil, w.command, origin.operationID); err != nil {
+		if err = w.store.validateWorkContinuationTx(ctx, w.command, origin.operationID); err != nil {
 			if errors.Is(err, errInboxLifecycleChanged) {
 				return nil, journalError(seam.CodeGenerationStale, "inbox_batch_changed", "Pending inputs changed; the host will gather the complete batch.")
 			}
 			return nil, err
 		}
-		if err = w.store.claimInboxStartTx(ctx, nil, cmd, accepted.OperationID); err != nil {
+		if err = w.store.claimInboxStartTx(ctx, cmd, accepted.OperationID); err != nil {
 			if errors.Is(err, errInboxLifecycleChanged) {
 				return nil, journalError(seam.CodeGenerationStale, "inbox_batch_changed", "Pending inputs changed; the host will gather the complete batch.")
 			}
 			return nil, err
 		}
 	}
-	if err = w.store.persistDispatchAdmissionTx(ctx, nil, cmd, accepted, false); err != nil {
+	if err = w.store.persistDispatchAdmissionTx(ctx, cmd, accepted, false); err != nil {
 		return nil, err
 	}
 	sequence := uint64(1)

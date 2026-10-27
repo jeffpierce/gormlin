@@ -7,7 +7,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -50,7 +49,7 @@ func firstInputTitle(input seam.Content) string {
 	return string(runes)
 }
 
-func createRootWithTitleSourceTx(ctx context.Context, _ *ledger.WriteTx, agent seam.OpaqueID, title, source string) (seam.ConversationCoordinate, error) {
+func createRootWithTitleSourceTx(ctx context.Context, agent seam.OpaqueID, title, source string) (seam.ConversationCoordinate, error) {
 	c := seam.ConversationCoordinate{ConversationID: seam.NewOpaqueID(), StandingAgentID: agent, HeadID: seam.NewOpaqueID()}
 	files, err := settledFiles()
 	if err != nil {
@@ -80,7 +79,7 @@ func readConversationMeta(ctx context.Context, conversationID seam.OpaqueID) (Co
 	return meta, err
 }
 
-func setPendingInputTitleTx(ctx context.Context, _ *ledger.WriteTx, conversationID seam.OpaqueID, input seam.Content) (bool, error) {
+func setPendingInputTitleTx(ctx context.Context, conversationID seam.OpaqueID, input seam.Content) (bool, error) {
 	title := firstInputTitle(input)
 	if title == "" {
 		return false, nil
@@ -94,7 +93,7 @@ func setPendingInputTitleTx(ctx context.Context, _ *ledger.WriteTx, conversation
 	return true, files.AppendFact(ctx, string(conversationID), factMeta, meta)
 }
 
-func setManualTitleTx(ctx context.Context, _ *ledger.WriteTx, conversationID seam.OpaqueID, expectedRevision int64, title string) (bool, error) {
+func setManualTitleTx(ctx context.Context, conversationID seam.OpaqueID, expectedRevision int64, title string) (bool, error) {
 	meta, err := readConversationMeta(ctx, conversationID)
 	if err != nil || meta.Revision != expectedRevision {
 		return false, err

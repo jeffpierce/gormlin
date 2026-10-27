@@ -2,7 +2,7 @@ package credentialauthority
 
 import (
 	"context"
-	"github.com/jeffpierce/gormlin/internal/ledger"
+
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -10,13 +10,13 @@ import (
 // settings.json. The transaction argument is retired (always nil from callers;
 // it only identifies the batch that applied). It performs no external IO and
 // logs no success.
-func (a *Authority) ApplyPreparedTx(ctx context.Context, tx *ledger.WriteTx, p *PreparedCredential) (receipt Receipt, err error) {
+func (a *Authority) ApplyPreparedTx(ctx context.Context, p *PreparedCredential) (receipt Receipt, err error) {
 	defer func() {
 		if err != nil && p != nil {
 			a.logRequalificationFailure(p.plan, p.generation, err)
 		}
 	}()
-	if err := a.validateMutationTx(tx); err != nil {
+	if err := a.validateMutationTx(); err != nil {
 		return Receipt{}, err
 	}
 	if p == nil {
@@ -32,8 +32,7 @@ func (a *Authority) ApplyPreparedTx(ctx context.Context, tx *ledger.WriteTx, p *
 		batch.mu.Lock()
 		batchState := batch.state
 		atomic := batch.requiresAtomicApply
-		appliedTx := batch.appliedTx
-		allowed := (batchState == SubjectQualified && !atomic && p.subjectMode != PinInitial) || (batchState == SubjectApplied && appliedTx == tx)
+		allowed := (batchState == SubjectQualified && !atomic && p.subjectMode != PinInitial) || batchState == SubjectApplied
 		if !allowed {
 			batch.mu.Unlock()
 			return Receipt{}, conflictFailure("subject_batch_application_required")
@@ -50,7 +49,7 @@ func (a *Authority) ApplyPreparedTx(ctx context.Context, tx *ledger.WriteTx, p *
 	if p.observed.ExpiresAt != nil && !p.observed.ExpiresAt.After(a.clock()) {
 		return Receipt{}, prepareUnavailable("credential_observation_expired")
 	}
-	if err := a.checkPreparedSubjectTx(ctx, nil, p); err != nil {
+	if err := a.checkPreparedSubjectTx(ctx, p); err != nil {
 		return Receipt{}, err
 	}
 	if err := a.checkPreparedPreState(ctx, p); err != nil {

@@ -5,13 +5,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // JobResultReadTx is implemented by jobs.Store. It reads the source result
 // and immutable JobProducer through the caller's existing writer.
-type JobResultReadTx func(context.Context, *ledger.WriteTx, seam.OpaqueID) (seam.JobResultOutboxRecord, seam.JobProducer, error)
+type JobResultReadTx func(context.Context, seam.OpaqueID) (seam.JobResultOutboxRecord, seam.JobProducer, error)
 
 // JobResultPublisher is the conversation-owned publication authority.
 type JobResultPublisher struct {
@@ -41,21 +40,21 @@ func (p *JobResultPublisher) PublishJobResult(ctx context.Context, resultID seam
 	if currentRevision == 0 {
 		return out, admissionProtocol("job_result_revision", "The current configuration revision is unavailable.")
 	}
-	record, inputProducer, err := p.readTx(ctx, nil, resultID)
+	record, inputProducer, err := p.readTx(ctx, resultID)
 	if err != nil {
 		return out, err
 	}
 	if record.ResultID != resultID || (record.State != seam.JobResultPending && record.State != seam.JobResultHeld) {
 		return out, admissionConflict("job_result_state", "The job result is not publishable.")
 	}
-	qualified, parent, err := p.store.qualifyJobProducerTx(ctx, nil, inputProducer)
+	qualified, parent, err := p.store.qualifyJobProducerTx(ctx, inputProducer)
 	if err != nil {
 		return out, err
 	}
 	if err := validateJobResultSource(record.Result, qualified, parent); err != nil {
 		return out, err
 	}
-	current, err := coordinateTx(ctx, nil, parent.Conversation.ConversationID)
+	current, err := coordinateTx(ctx, parent.Conversation.ConversationID)
 	if err != nil {
 		return out, err
 	}
@@ -77,7 +76,7 @@ func (p *JobResultPublisher) PublishJobResult(ctx context.Context, resultID seam
 	if err != nil {
 		return out, err
 	}
-	wakeAdmission, err := p.store.AdmitInboxWakeTx(ctx, nil, producer, wake)
+	wakeAdmission, err := p.store.AdmitInboxWakeTx(ctx, producer, wake)
 	if err != nil {
 		return out, err
 	}
@@ -101,11 +100,11 @@ func (s *Store) resultProducer(ctx context.Context, producer seam.JobProducer) (
 		PrincipalID: producer.PrincipalID, StandingAgentID: producer.StandingAgentID,
 		ConversationID: producer.ConversationID,
 	}
-	return s.NewWorkProducer(ctx, identity, func(ctx context.Context, _ *ledger.WriteTx, got seam.WorkProducerIdentity, revision int64) error {
+	return s.NewWorkProducer(ctx, identity, func(ctx context.Context, got seam.WorkProducerIdentity, revision int64) error {
 		if revision != 1 || got != identity {
 			return producerUnavailable("job_result_producer_revision")
 		}
-		actual, _, err := readMessageWorkResource(ctx, nil, producer.OperationID)
+		actual, _, err := readMessageWorkResource(ctx, producer.OperationID)
 		if err != nil {
 			return err
 		}

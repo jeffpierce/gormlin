@@ -3,14 +3,13 @@ package conversation
 import (
 	"context"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // FinalizePolicyAdmissionTx consumes one grant beside its new usage attempt. A
 // held replacement is registered at the same moment; no admission is called a
 // dispatch.
-func (s *Store) FinalizePolicyAdmissionTx(_ context.Context, _ *ledger.WriteTx, view seam.UsageAttemptView, p seam.PolicyParkPreparation) error {
+func (s *Store) FinalizePolicyAdmissionTx(_ context.Context, view seam.UsageAttemptView, p seam.PolicyParkPreparation) error {
 	if s == nil || !s.policyParksEnabled {
 		return policyParkMalformed("policy_admission_owner_invalid", nil)
 	}

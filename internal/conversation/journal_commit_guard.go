@@ -5,14 +5,13 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // guardOriginalDispatchTx prevents a late original-host write from creating
 // competing terminal evidence after recovery already resolved the attempt.
 // An operation with no in-process intent is admissible.
-func guardOriginalDispatchTx(_ context.Context, _ *ledger.WriteTx, operationID string) error {
+func guardOriginalDispatchTx(_ context.Context, operationID string) error {
 	in, ok := dispatchIntentFor(operationID)
 	if !ok {
 		return nil
@@ -25,12 +24,12 @@ func guardOriginalDispatchTx(_ context.Context, _ *ledger.WriteTx, operationID s
 
 // GuardDispatchEffectTx is injected into the usage owner to fence new provider
 // attempts/effects without a package cycle.
-func GuardDispatchEffectTx(ctx context.Context, tx *ledger.WriteTx, operationID seam.OpaqueID) error {
-	return guardOriginalDispatchTx(ctx, tx, string(operationID))
+func GuardDispatchEffectTx(ctx context.Context, operationID seam.OpaqueID) error {
+	return guardOriginalDispatchTx(ctx, string(operationID))
 }
 
-func validateDispatchCommitTx(ctx context.Context, tx *ledger.WriteTx, req CommitRequest) error {
-	if err := guardOriginalDispatchTx(ctx, tx, req.OperationID); err != nil {
+func validateDispatchCommitTx(ctx context.Context, req CommitRequest) error {
+	if err := guardOriginalDispatchTx(ctx, req.OperationID); err != nil {
 		return err
 	}
 	journal.mu.Lock()

@@ -12,7 +12,7 @@ import (
 // actual opaque producer. Its source is historical evidence; retry must also
 // prove that source still belongs to the latest accepted chain invocation.
 func retrySelectedInvocation(ctx context.Context, store *conversation.Store, origin seam.OpaqueID, observation seam.ChildResultObservation) (*conversation.QualifiedWorkInvocation, error) {
-	latest, err := store.ReadLatestQualifiedWorkInvocationTx(ctx, nil, observation.Producer, origin)
+	latest, err := store.ReadLatestQualifiedWorkInvocationTx(ctx, observation.Producer, origin)
 	unadmitted := observation.Source.Kind == "admission_decision" || observation.Source.Kind == "unadmitted_stop"
 	var typed seam.TypedError
 	if errors.As(err, &typed) && typed.UnderlyingCause.Type == "work_invocation_missing" {

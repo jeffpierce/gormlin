@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -22,8 +21,8 @@ func childStopRefusal() error {
 	}
 }
 
-func qualifyChildStopProducer(ctx context.Context, _ *ledger.WriteTx, producer *WorkProducer, revision int64) error {
-	if err := producer.validator(ctx, nil, producer.identity, revision); err != nil {
+func qualifyChildStopProducer(ctx context.Context, producer *WorkProducer, revision int64) error {
+	if err := producer.validator(ctx, producer.identity, revision); err != nil {
 		return typedAdmissionError(err, seam.CodeRouteUnavailable, seam.PhaseRouting, "producer_resource_refused", "The work producer resource is unavailable.")
 	}
 	principal, err := joinCurrentPrincipal(ctx)
@@ -65,7 +64,7 @@ func (s *Store) StopUnadmittedChild(ctx context.Context, producer *WorkProducer,
 		return out, err
 	}
 	// One stop per child: a second request answers with the first.
-	saved, err := readChildStopTx(ctx, nil, producer, command.ChildWorkOriginID)
+	saved, err := readChildStopTx(ctx, producer, command.ChildWorkOriginID)
 	if err != nil {
 		return out, err
 	}
@@ -74,16 +73,16 @@ func (s *Store) StopUnadmittedChild(ctx context.Context, producer *WorkProducer,
 		s.log.Info("conversation.child.stop_existing", "module", "conversation", "child_work_origin_id", command.ChildWorkOriginID, "stop_id", saved.StopID, "operation_id", saved.OperationID, "receipt_id", saved.ReceiptID)
 		return out, nil
 	}
-	evidence, err := s.childOriginEvidenceTx(ctx, nil, producer, command.ChildWorkOriginID)
+	evidence, err := s.childOriginEvidenceTx(ctx, producer, command.ChildWorkOriginID)
 	if err != nil {
 		return out, err
 	}
 	if evidence.Receipt.ProducerRevision != command.ProducerRevision {
 		return out, admissionConflict("child_stop_producer_revision", "The stop command does not name the original producer revision.")
 	}
-	invocation, invocationErr := readWorkInvocationTx(ctx, nil, key, command.ChildWorkOriginID)
+	invocation, invocationErr := readWorkInvocationTx(ctx, key, command.ChildWorkOriginID)
 	if invocationErr == nil {
-		if err = qualifyChildStopProducer(ctx, nil, producer, command.ProducerRevision); err != nil {
+		if err = qualifyChildStopProducer(ctx, producer, command.ProducerRevision); err != nil {
 			return out, err
 		}
 		out = seam.ChildStopReply{Disposition: "already_admitted", Invocation: &invocation.Invocation}
@@ -93,7 +92,7 @@ func (s *Store) StopUnadmittedChild(ctx context.Context, producer *WorkProducer,
 	if !isWorkInvocationMissing(invocationErr) {
 		return out, invocationErr
 	}
-	if err = qualifyChildStopProducer(ctx, nil, producer, command.ProducerRevision); err != nil {
+	if err = qualifyChildStopProducer(ctx, producer, command.ProducerRevision); err != nil {
 		return out, err
 	}
 	receipt := seam.ChildStopReceipt{

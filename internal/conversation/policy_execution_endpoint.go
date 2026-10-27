@@ -9,7 +9,7 @@ import (
 // requirePolicyExecutionEndpointTx: execution ownership is the claim of the
 // in-process hold when one exists, else the original owner endpoint. The query
 // argument is unused; it stays for callers outside this file.
-func requirePolicyExecutionEndpointTx(_ context.Context, _ policyParkQueryer, operationID seam.OpaqueID, original, current seam.SurfaceEndpoint) error {
+func requirePolicyExecutionEndpointTx(_ context.Context, operationID seam.OpaqueID, original, current seam.SurfaceEndpoint) error {
 	actual, claimed := policyClaimedEndpoint(operationID)
 	if !claimed {
 		actual = original
@@ -23,7 +23,7 @@ func requirePolicyExecutionEndpointTx(_ context.Context, _ policyParkQueryer, op
 // policyExecutionEndpointTx is called from files that hold no Store, so it
 // cannot see the registry's per-store claim policy; it reports the claim of the
 // operation's active hold.
-func policyExecutionEndpointTx(_ context.Context, _ policyParkQueryer, operationID seam.OpaqueID) (seam.SurfaceEndpoint, bool, error) {
+func policyExecutionEndpointTx(_ context.Context, operationID seam.OpaqueID) (seam.SurfaceEndpoint, bool, error) {
 	endpoint, claimed := policyClaimedEndpoint(operationID)
 	return endpoint, claimed, nil
 }
@@ -37,15 +37,15 @@ func policyClaimedEndpoint(operationID seam.OpaqueID) (seam.SurfaceEndpoint, boo
 	return seam.SurfaceEndpoint{}, false
 }
 
-func (s *Store) requireCurrentPolicyExecutorTx(ctx context.Context, q policyParkQueryer, operationID seam.OpaqueID) error {
-	endpoint, claimed, _ := policyExecutionEndpointTx(ctx, q, operationID)
+func (s *Store) requireCurrentPolicyExecutorTx(ctx context.Context, operationID seam.OpaqueID) error {
+	endpoint, claimed, _ := policyExecutionEndpointTx(ctx, operationID)
 	if !claimed {
 		return nil
 	}
 	if s.currentEndpoint == nil {
 		return policyParkMalformed("policy_current_executor_missing", nil)
 	}
-	return requirePolicyExecutionEndpointTx(ctx, q, operationID, endpoint, *s.currentEndpoint)
+	return requirePolicyExecutionEndpointTx(ctx, operationID, endpoint, *s.currentEndpoint)
 }
 
 func validPolicyExecutorEndpoint(e seam.SurfaceEndpoint) bool {
@@ -63,7 +63,7 @@ func withPolicyProvider(auth *seam.PolicyAdmissionAuthorization, provider *seam.
 // qualifyAcceptedPolicyProvider checks that the attempt keeps the semantic
 // binding and route/model the operation was accepted with, and that a provider
 // continuation names exactly the ruling that authorized it.
-func qualifyAcceptedPolicyProvider(_ context.Context, _ policyParkQueryer, accepted seam.Accepted, view seam.UsageAttemptView) error {
+func qualifyAcceptedPolicyProvider(_ context.Context, accepted seam.Accepted, view seam.UsageAttemptView) error {
 	a, auth := view.Attribution, view.PolicyAuthorization
 	if !sameJSON(accepted.SelectedBinding, a.SelectedBinding) || !sameJSON(accepted.SelectedRouteModel, a.SelectedRouteModel) {
 		return policyParkMalformed("accepted_policy_provider_mismatch", nil)

@@ -6,7 +6,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -118,6 +117,6 @@ func completePublication(publication *seam.JobResultPublication) bool {
 
 // ReadJobResultTx reads the pending result and its producer for the
 // publisher. The transaction is not used: the outbox is in-process.
-func (s *Store) ReadJobResultTx(ctx context.Context, _ *ledger.WriteTx, resultID seam.OpaqueID) (seam.JobResultOutboxRecord, seam.JobProducer, error) {
+func (s *Store) ReadJobResultTx(ctx context.Context, resultID seam.OpaqueID) (seam.JobResultOutboxRecord, seam.JobProducer, error) {
 	return s.ReadJobResultSource(ctx, resultID)
 }

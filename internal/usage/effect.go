@@ -18,17 +18,13 @@ func (s *Store) MarkEffect(ctx context.Context, id seam.OpaqueID, e seam.UsageEf
 		return err
 	}
 	v := st.view
-	tx, err := s.beginTx(ctx)
-	if err != nil {
-		return err
-	}
-	defer rollback(tx)
+	defer rollback()
 	if s.dispatchGuard != nil {
-		if err := s.dispatchGuard(ctx, tx, v.Attribution.OperationID); err != nil {
+		if err := s.dispatchGuard(ctx, v.Attribution.OperationID); err != nil {
 			return refusedBeforeEffect(v, err)
 		}
 	}
-	if err := s.guardPolicyEffect(ctx, tx, v); err != nil {
+	if err := s.guardPolicyEffect(ctx, v); err != nil {
 		return refusedBeforeEffect(v, err)
 	}
 	if v.EffectAt != nil {
@@ -69,7 +65,7 @@ func (s *Store) MarkEffect(ctx context.Context, id seam.OpaqueID, e seam.UsageEf
 		st.baseline = baseline
 	}
 	st.view = v
-	if err := commit(tx); err != nil {
+	if err := commit(); err != nil {
 		return err
 	}
 	s.attempts.put(st)
@@ -134,13 +130,9 @@ func (s *Store) finish(ctx context.Context, id seam.OpaqueID, result seam.UsageA
 		}
 		return nil
 	}
-	tx, err := s.beginTx(ctx)
-	if err != nil {
-		return err
-	}
-	defer rollback(tx)
+	defer rollback()
 	if s.dispatchGuard != nil {
-		if err := s.dispatchGuard(ctx, tx, v.Attribution.OperationID); err != nil {
+		if err := s.dispatchGuard(ctx, v.Attribution.OperationID); err != nil {
 			return err
 		}
 	}
@@ -185,7 +177,7 @@ func (s *Store) finish(ctx context.Context, id seam.OpaqueID, result seam.UsageA
 		v.Coverage = "partial"
 	}
 	st.view = v
-	if err := commit(tx); err != nil {
+	if err := commit(); err != nil {
 		return err
 	}
 	if !v.NoEffectQualified {

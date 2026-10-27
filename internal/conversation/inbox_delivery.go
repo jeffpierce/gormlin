@@ -6,13 +6,12 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // pendingInboxTx lists the pending batch of one conversation. The goal source
 // policy runs outside the state lock because it may call back into the store.
-func (s *Store) pendingInboxTx(ctx context.Context, _ *ledger.WriteTx, conversationID seam.OpaqueID, boundary bool) ([]seam.InboxItem, bool, error) {
+func (s *Store) pendingInboxTx(ctx context.Context, conversationID seam.OpaqueID, boundary bool) ([]seam.InboxItem, bool, error) {
 	f := s.flight()
 	f.mu.Lock()
 	items := itemsOf(f.pendingOrdered(conversationID, "", boundary))
@@ -27,7 +26,7 @@ func (s *Store) pendingInboxTx(ctx context.Context, _ *ledger.WriteTx, conversat
 			retained = append(retained, item)
 			continue
 		}
-		cause, policyErr := s.inboxSourcePolicy(ctx, nil, item)
+		cause, policyErr := s.inboxSourcePolicy(ctx, item)
 		if policyErr != nil {
 			return nil, changed, policyErr
 		}
@@ -76,7 +75,7 @@ func (f *flightMemory) prepareInboxItemsLocked(items []seam.InboxItem, operation
 func (s *Store) PrepareInboxTurn(ctx context.Context, target seam.LiveControlTarget, revision uint64) (batch seam.InboxBatch, err error) {
 	onlyOperator := target.Conversation.StandingAgentID == seam.StandingAgentID
 	if onlyOperator {
-		child, e := childConversationTx(ctx, nil, target.Conversation.ConversationID, target.PrincipalID)
+		child, e := childConversationTx(ctx, target.Conversation.ConversationID, target.PrincipalID)
 		if e != nil {
 			return batch, e
 		}
@@ -84,11 +83,11 @@ func (s *Store) PrepareInboxTurn(ctx context.Context, target seam.LiveControlTar
 			onlyOperator = false
 		}
 	}
-	items, _, err := s.pendingInboxTx(ctx, nil, target.Conversation.ConversationID, onlyOperator)
+	items, _, err := s.pendingInboxTx(ctx, target.Conversation.ConversationID, onlyOperator)
 	if err != nil || len(items) == 0 {
 		return batch, err
 	}
-	if err = s.qualifyLiveControlTargetTx(ctx, nil, seam.LiveControlActor{PrincipalID: target.PrincipalID}, target); err != nil {
+	if err = s.qualifyLiveControlTargetTx(ctx, seam.LiveControlActor{PrincipalID: target.PrincipalID}, target); err != nil {
 		return batch, err
 	}
 	turn := seam.WorkingTurn{Sequence: revision + 1, Role: seam.WorkingTurnUser, SourceUsageAttemptID: target.UsageAttemptID}
@@ -98,7 +97,7 @@ func (s *Store) PrepareInboxTurn(ctx context.Context, target seam.LiveControlTar
 		turn.Content.Blocks = append(turn.Content.Blocks, expanded.Blocks...)
 		turn.ControlLinks = append(turn.ControlLinks, seam.WorkingTurnControlLink{InboxItemID: item.ItemID, InboxEditedBy: item.EditedBy, InboxProvenance: item.Provenance, Boundary: "tool_round", InboxOrigin: item.Origin, InboxSourceRef: item.SourceRef, InboxBlockStart: start, InboxBlockCount: len(item.Content.Blocks)})
 	}
-	if err = insertWorkingTurnTx(ctx, nil, target.OperationID, turn); err != nil {
+	if err = insertWorkingTurnTx(ctx, target.OperationID, turn); err != nil {
 		return batch, err
 	}
 	f := s.flight()
@@ -113,7 +112,7 @@ func (s *Store) PrepareInboxTurn(ctx context.Context, target seam.LiveControlTar
 }
 
 func (s *Store) PrepareInboxStart(ctx context.Context, conversationID seam.OpaqueID) ([]seam.InboxItem, error) {
-	items, _, err := s.pendingInboxTx(ctx, nil, conversationID, false)
+	items, _, err := s.pendingInboxTx(ctx, conversationID, false)
 	return items, err
 }
 
@@ -137,7 +136,7 @@ func (s *Store) FinishInbox(ctx context.Context, ids []seam.OpaqueID, operationI
 			}
 			// The frame shares the owning operation and is replayed by the
 			// normal journal. Item identity, not text, identifies the inline input.
-			if _, err = appendCanonicalFrameTx(ctx, nil, seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{FrameID: seam.NewOpaqueID(), ConversationID: appended.ConversationID},
+			if _, err = appendCanonicalFrameTx(ctx, seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{FrameID: seam.NewOpaqueID(), ConversationID: appended.ConversationID},
 				OperationID: operationID, SchemaVersion: "gormlin.conversation.inbox.changed.v1", EventKey: "inbox:" + string(id) + ":" + state,
 				Payload: raw, CreatedAt: time.Now().UTC()}, nil); err != nil {
 				return err

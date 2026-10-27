@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/config"
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/provideractivation"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -17,7 +17,7 @@ import (
 // same activation owner every other provider mutation uses, so runtime,
 // payer lanes and credential generations move together or not at all.
 type AccountAdmin struct {
-	db        *ledger.Ledger
+	db        *homes.Homes
 	config    *config.Authority
 	resources *Resources
 	log       *slog.Logger
@@ -29,7 +29,7 @@ type AccountAdmin struct {
 }
 
 // NewAccountAdmin returns the account update owner.
-func NewAccountAdmin(db *ledger.Ledger, authority *config.Authority, resources *Resources, log *slog.Logger) seam.ProviderAccountAdmin {
+func NewAccountAdmin(db *homes.Homes, authority *config.Authority, resources *Resources, log *slog.Logger) seam.ProviderAccountAdmin {
 	if log == nil {
 		log = slog.Default()
 	}

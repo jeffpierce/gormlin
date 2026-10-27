@@ -8,14 +8,14 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/config"
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // EnrollmentAdmin owns the narrow provider-enrollment admission boundary. It
 // retains only trusted authorities and never stores resolved credential handles.
 type EnrollmentAdmin struct {
-	db           *ledger.Ledger
+	db           *homes.Homes
 	config       *config.Authority
 	resources    *Resources
 	log          *slog.Logger
@@ -24,14 +24,14 @@ type EnrollmentAdmin struct {
 	operations   map[connectionKey]map[*connectionOperation]struct{}
 }
 
-func NewEnrollmentAdmin(db *ledger.Ledger, authority *config.Authority, resources *Resources, log *slog.Logger) seam.ProviderEnrollmentAdmin {
+func NewEnrollmentAdmin(db *homes.Homes, authority *config.Authority, resources *Resources, log *slog.Logger) seam.ProviderEnrollmentAdmin {
 	if log == nil {
 		log = slog.Default()
 	}
 	return &EnrollmentAdmin{db: db, config: authority, resources: resources, log: log, gate: make(chan struct{}, 1)}
 }
 
-func NewProviderRouteEnrollmentAdmin(db *ledger.Ledger, authority *config.Authority, resources *Resources, log *slog.Logger) seam.ProviderRouteEnrollmentAdmin {
+func NewProviderRouteEnrollmentAdmin(db *homes.Homes, authority *config.Authority, resources *Resources, log *slog.Logger) seam.ProviderRouteEnrollmentAdmin {
 	return NewEnrollmentAdmin(db, authority, resources, log).(*EnrollmentAdmin)
 }
 

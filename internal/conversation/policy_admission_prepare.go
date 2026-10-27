@@ -3,14 +3,13 @@ package conversation
 import (
 	"context"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // PreparePolicyAdmissionTx qualifies consent without consuming it. Usage calls
 // FinalizePolicyAdmissionTx only after recording the actual new attempt. The
 // transaction argument is unused: holds and rulings are in-process.
-func (s *Store) PreparePolicyAdmissionTx(_ context.Context, _ *ledger.WriteTx, a seam.UsageAttribution, p seam.PolicyParkPreparation) (*seam.PolicyAdmissionAuthorization, error) {
+func (s *Store) PreparePolicyAdmissionTx(_ context.Context, a seam.UsageAttribution, p seam.PolicyParkPreparation) (*seam.PolicyAdmissionAuthorization, error) {
 	if s == nil || !s.policyParksEnabled {
 		return nil, policyParkMalformed("policy_admission_owner_invalid", nil)
 	}
@@ -20,7 +19,7 @@ func (s *Store) PreparePolicyAdmissionTx(_ context.Context, _ *ledger.WriteTx, a
 }
 
 // PreviewPolicyAdmissionTx gives the usage preflight the same read-only answer.
-func (s *Store) PreviewPolicyAdmissionTx(_ context.Context, _ *ledger.ReadTx, a seam.UsageAttribution, p seam.PolicyParkPreparation) (*seam.PolicyAdmissionAuthorization, error) {
+func (s *Store) PreviewPolicyAdmissionTx(_ context.Context, a seam.UsageAttribution, p seam.PolicyParkPreparation) (*seam.PolicyAdmissionAuthorization, error) {
 	if s == nil || !s.policyParksEnabled {
 		return nil, policyParkMalformed("policy_admission_preview_owner_invalid", nil)
 	}

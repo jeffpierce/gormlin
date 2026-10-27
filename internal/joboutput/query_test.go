@@ -23,7 +23,7 @@ func newFixture(t *testing.T) (context.Context, *Store, seam.JobTarget, seam.Hos
 		t.Fatal(err)
 	}
 	l := &ledger.Ledger{}
-	l.UseHomes(h)
+	l = h
 	repository := jobs.NewStore(l, log)
 	owner := seam.HostProcessIdentity{MachineID: "synthetic-machine", PID: 1, CreationToken: "synthetic-creation"}
 	admission, err := repository.Admit(context.Background(), seam.JobStartIntent{

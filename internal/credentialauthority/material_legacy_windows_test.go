@@ -10,13 +10,12 @@ import (
 	"unsafe"
 
 	"github.com/jeffpierce/gormlin/internal/homes"
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"golang.org/x/sys/windows"
 )
 
 func TestLegacyWindowsMaterialRecoversToCurrentFormat(t *testing.T) {
 	ctx := context.Background()
-	db, err := ledger.Open(ctx, filepath.Join(t.TempDir(), "material.db"), nil)
+	db, err := homes.Open(filepath.Dir(filepath.Join(t.TempDir(), "material.db")), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -25,7 +24,7 @@ func TestLegacyWindowsMaterialRecoversToCurrentFormat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db.UseHomes(h)
+	db = h
 	const source, account, provider, route, value = "source", "account", "openai", "route", "test-key"
 	store := NewProtectedMaterialStore(db)
 	if err := store.PutAPIKey(ctx, source, account, provider, route, []byte(value)); err != nil {

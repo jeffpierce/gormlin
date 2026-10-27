@@ -28,18 +28,18 @@ type childOriginEvidence struct {
 	Receipt seam.ChildAdmission
 }
 
-func (s *Store) childOriginEvidenceTx(ctx context.Context, q catalogReader, producer *WorkProducer, originID seam.OpaqueID) (childOriginEvidence, error) {
+func (s *Store) childOriginEvidenceTx(ctx context.Context, producer *WorkProducer, originID seam.OpaqueID) (childOriginEvidence, error) {
 	if s != nil {
 		if _, err := s.children(); err != nil {
 			return childOriginEvidence{}, err
 		}
 	}
-	return childOriginEvidenceForIdentityTx(ctx, q, producer.identity, originID)
+	return childOriginEvidenceForIdentityTx(ctx, producer.identity, originID)
 }
 
 // childOriginEvidenceForIdentityTx finds the admitted child among the
 // children this process knows (admitted now, or read from its job file).
-func childOriginEvidenceForIdentityTx(_ context.Context, _ catalogReader, identity seam.WorkProducerIdentity, originID seam.OpaqueID) (childOriginEvidence, error) {
+func childOriginEvidenceForIdentityTx(_ context.Context, identity seam.WorkProducerIdentity, originID seam.OpaqueID) (childOriginEvidence, error) {
 	for _, rec := range allLoadedChildOrigins() {
 		adm := rec.Admission
 		if adm.WorkOriginID != originID {
@@ -94,7 +94,7 @@ func childResultSourceDigest(observation seam.ChildResultObservation) (string, e
 	return hex.EncodeToString(sum[:]), nil
 }
 
-func resolveChildOutcomeTx(ctx context.Context, q catalogReader, producer *WorkProducer, originID seam.OpaqueID, source seam.ChildResultSource) (seam.ChildResultObservation, error) {
+func resolveChildOutcomeTx(ctx context.Context, producer *WorkProducer, originID seam.OpaqueID, source seam.ChildResultSource) (seam.ChildResultObservation, error) {
 	var out seam.ChildResultObservation
 	if err := validateChildResultSource(source); err != nil {
 		return out, err
@@ -105,7 +105,7 @@ func resolveChildOutcomeTx(ctx context.Context, q catalogReader, producer *WorkP
 	if producer.store == nil {
 		return out, producerUnavailable("producer_store_missing")
 	}
-	evidence, err := producer.store.childOriginEvidenceTx(ctx, q, producer, originID)
+	evidence, err := producer.store.childOriginEvidenceTx(ctx, producer, originID)
 	if err != nil {
 		return out, err
 	}
@@ -114,23 +114,23 @@ func resolveChildOutcomeTx(ctx context.Context, q catalogReader, producer *WorkP
 	out.Source = source
 	switch source.Kind {
 	case childSourceAdmission:
-		err = resolveAdmissionDecisionTx(ctx, q, producer, evidence, &out)
+		err = resolveAdmissionDecisionTx(ctx, producer, evidence, &out)
 	case childSourceProvider:
-		err = resolveProviderResultTx(ctx, q, producer, evidence, &out)
+		err = resolveProviderResultTx(ctx, producer, evidence, &out)
 	case childSourceConversation:
-		err = resolveConversationResultTx(ctx, q, producer, evidence, &out)
+		err = resolveConversationResultTx(ctx, producer, evidence, &out)
 	case childSourceRecovery:
-		err = resolveRecoveredCompletionTx(ctx, q, producer, evidence, &out)
+		err = resolveRecoveredCompletionTx(ctx, producer, evidence, &out)
 	case childSourceRetire:
-		err = resolveRecoveryRetirementTx(ctx, q, producer, evidence, &out)
+		err = resolveRecoveryRetirementTx(ctx, producer, evidence, &out)
 	case childSourceNativeAbandon:
-		err = resolveNativeAbandonChildTx(ctx, q, producer, evidence, &out)
+		err = resolveNativeAbandonChildTx(ctx, producer, evidence, &out)
 	case childSourceOrdinaryAbandon:
-		err = resolveOrdinaryOrphanReleaseChildTx(ctx, q, producer, evidence, &out)
+		err = resolveOrdinaryOrphanReleaseChildTx(ctx, producer, evidence, &out)
 	case childSourceStop:
-		err = resolveChildStopTx(ctx, q, producer, &out)
+		err = resolveChildStopTx(ctx, producer, &out)
 	case childSourceOperatorStop:
-		err = resolveOperatorWorkStopTx(ctx, q, producer, &out)
+		err = resolveOperatorWorkStopTx(ctx, producer, &out)
 	}
 	if err != nil {
 		return seam.ChildResultObservation{}, err
@@ -147,12 +147,12 @@ func resolveChildOutcomeTx(ctx context.Context, q catalogReader, producer *WorkP
 	return out, nil
 }
 
-func resolveAdmissionDecisionTx(ctx context.Context, q catalogReader, producer *WorkProducer, evidence childOriginEvidence, out *seam.ChildResultObservation) error {
+func resolveAdmissionDecisionTx(ctx context.Context, producer *WorkProducer, evidence childOriginEvidence, out *seam.ChildResultObservation) error {
 	key, err := producerKey(producer.identity)
 	if err != nil {
 		return err
 	}
-	d, err := readWorkDecisionTx(ctx, q, key, out.ChildWorkOriginID, out.Source.DecisionCommandID)
+	d, err := readWorkDecisionTx(ctx, key, out.ChildWorkOriginID, out.Source.DecisionCommandID)
 	if err != nil {
 		return err
 	}
@@ -170,12 +170,12 @@ func resolveAdmissionDecisionTx(ctx context.Context, q catalogReader, producer *
 	return nil
 }
 
-func resolveProviderResultTx(ctx context.Context, q catalogReader, producer *WorkProducer, evidence childOriginEvidence, out *seam.ChildResultObservation) error {
-	stored, err := readChildSourceInvocationTx(ctx, q, producer, evidence, out.Source)
+func resolveProviderResultTx(ctx context.Context, producer *WorkProducer, evidence childOriginEvidence, out *seam.ChildResultObservation) error {
+	stored, err := readChildSourceInvocationTx(ctx, producer, evidence, out.Source)
 	if err != nil {
 		return err
 	}
-	if err = readOriginalWorkResultTx(ctx, q, &stored, producer.store.transcriptFiles); err != nil {
+	if err = readOriginalWorkResultTx(ctx, &stored, producer.store.transcriptFiles); err != nil {
 		return err
 	}
 	if stored.Invocation.Result == nil || stored.Invocation.Result.ReceiptID != out.Source.ReceiptID {

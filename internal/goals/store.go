@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -21,7 +21,7 @@ var ErrContinuationInactive = errors.New("goal is no longer active")
 // process memory that ends with the process, guarded by mu together with
 // every goal file write.
 type Store struct {
-	ledger   *ledger.Ledger // kept for ledger.Homes(); wave C replaces it with *homes.Homes
+	ledger   *homes.Homes // kept for ledger.Homes(); wave C replaces it with *homes.Homes
 	resolver seam.GoalTargetResolver
 	log      *slog.Logger
 
@@ -30,7 +30,7 @@ type Store struct {
 	ops     opMemory
 }
 
-func NewStore(l *ledger.Ledger, resolver seam.GoalTargetResolver, log *slog.Logger) *Store {
+func NewStore(l *homes.Homes, resolver seam.GoalTargetResolver, log *slog.Logger) *Store {
 	if log == nil {
 		log = slog.Default()
 	}

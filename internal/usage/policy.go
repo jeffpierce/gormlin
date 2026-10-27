@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -27,7 +26,7 @@ type occupancy struct {
 
 // existingAttempt refuses a second admission of an attempt id this process
 // already holds: provider dispatch must never repeat.
-func (s *Store) existingAttempt(ctx context.Context, tx *ledger.WriteTx, a seam.UsageAttribution, preparation *seam.PolicyParkPreparation) (bool, error) {
+func (s *Store) existingAttempt(ctx context.Context, a seam.UsageAttribution, preparation *seam.PolicyParkPreparation) (bool, error) {
 	st, ok := s.attempts.get(a.AttemptID)
 	if !ok {
 		return false, nil
@@ -39,7 +38,7 @@ func (s *Store) existingAttempt(ctx context.Context, tx *ledger.WriteTx, a seam.
 	if preparation != nil && v.Outcome == "held" {
 		replay := *preparation
 		replay.ExistingOnly = true
-		if err := s.retainPolicyPark(ctx, tx, v, replay); err != nil {
+		if err := s.retainPolicyPark(ctx, v, replay); err != nil {
 			return true, err
 		}
 	}
@@ -98,11 +97,11 @@ func policyCauseType(err error) string {
 	}
 	return name
 }
-func (s *Store) policyDecision(ctx context.Context, tx *ledger.WriteTx, a seam.UsageAttribution) (seam.RequestPolicyDecision, bool, string, error) {
-	return s.policyDecisionWithAuthorization(ctx, tx, a, nil)
+func (s *Store) policyDecision(ctx context.Context, a seam.UsageAttribution) (seam.RequestPolicyDecision, bool, string, error) {
+	return s.policyDecisionWithAuthorization(ctx, a, nil)
 }
 
-func (s *Store) policyDecisionWithAuthorization(ctx context.Context, tx *ledger.WriteTx, a seam.UsageAttribution, auth *seam.PolicyAdmissionAuthorization) (seam.RequestPolicyDecision, bool, string, error) {
+func (s *Store) policyDecisionWithAuthorization(ctx context.Context, a seam.UsageAttribution, auth *seam.PolicyAdmissionAuthorization) (seam.RequestPolicyDecision, bool, string, error) {
 	now := a.AdmittedAt.UTC()
 	d := seam.RequestPolicyDecision{DecisionID: seam.NewOpaqueID(), AttemptID: a.AttemptID, ConfigRevision: a.ConfigRevision, Outcome: policyUnguarded, CreatedAt: now}
 	if !s.requirePolicy {

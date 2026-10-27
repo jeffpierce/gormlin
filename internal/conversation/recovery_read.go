@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -32,12 +31,12 @@ func (s *Store) LoadRecoveryAttempts(_ context.Context, conversationID, attemptI
 }
 
 func (s *Store) LoadRecoveryAction(ctx context.Context, request seam.RecoveryContinueRequest) (*seam.RecoveryContinueReply, error) {
-	return readRecoveryActionTx(ctx, nil, request)
+	return readRecoveryActionTx(ctx, request)
 }
 
 // readRecoveryGrant returns the pending native-recovery grant of a conversation.
 // The tx parameter is unused (wave C removes it).
-func readRecoveryGrant(_ context.Context, _ *ledger.ReadTx, conversationID string) (*seam.RecoveryGrant, error) {
+func readRecoveryGrant(_ context.Context, conversationID string) (*seam.RecoveryGrant, error) {
 	f := processFlight
 	f.mu.Lock()
 	defer f.mu.Unlock()

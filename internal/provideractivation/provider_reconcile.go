@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/providerruntime"
 )
@@ -24,7 +25,7 @@ func (a *Authority) ReconcileProviders(ctx context.Context) (config.ProviderComm
 func (a *Authority) reconcileProvider(ctx context.Context) (config.ProviderCommandReceipt, error) {
 	pending := a.pendingProvider
 	p := pending.preparation
-	saved, receipt, found, err := a.config.ObservePreparedProviderCommandTx(ctx, nil, p.prepared)
+	saved, receipt, found, err := a.config.ObservePreparedProviderCommandTx(ctx, p.prepared)
 	if err != nil {
 		return receipt, err
 	}
@@ -56,7 +57,7 @@ func (a *Authority) reconcileProvider(ctx context.Context) (config.ProviderComma
 		return receipt, failure("provider_reconcile_revision_unrelated")
 	}
 	proposed := saved.Revision == p.next.Revision
-	if err = a.providers.Credentials.CheckPreparedBatchRead(ctx, nil, p.credentialBatch, proposed); err != nil {
+	if err = a.providers.Credentials.CheckPreparedBatchRead(ctx, p.credentialBatch, proposed); err != nil {
 		return receipt, err
 	}
 	state, err := a.runtime.Reconcile(ctx, runtimeRevision)

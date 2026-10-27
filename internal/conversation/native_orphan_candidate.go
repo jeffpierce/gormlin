@@ -9,7 +9,7 @@ import (
 
 // qualifyNativeOrphanTx validates only immutable local coordinates. It never
 // opens a credential or provider and never treats a session row as terminal.
-func qualifyNativeOrphanTx(_ context.Context, _ catalogReader, req seam.OrphanInspectRequest, accepted seam.Accepted, command seam.SendCommand, binding seam.BindingCoordinate, mode seam.ExecutionMode, out *orphanCandidate) error {
+func qualifyNativeOrphanTx(_ context.Context, req seam.OrphanInspectRequest, accepted seam.Accepted, command seam.SendCommand, binding seam.BindingCoordinate, mode seam.ExecutionMode, out *orphanCandidate) error {
 	if mode != seam.ExecutionModeNativeAgent || binding.ExecutionMode != seam.ExecutionModeNativeAgent {
 		return orphanHeld("native_candidate_required", "The retained request is not a qualified managed-native attempt.")
 	}

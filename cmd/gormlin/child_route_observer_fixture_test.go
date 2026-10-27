@@ -9,8 +9,8 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/conversation"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/hostprocess"
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/message"
 	"github.com/jeffpierce/gormlin/internal/modeldiscovery"
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
@@ -29,7 +29,7 @@ func (childObserverCredential) AuthClass() seam.AuthClass               { return
 type childRouteObserver struct {
 	t         *testing.T
 	ctx       context.Context
-	db        *ledger.Ledger
+	db        *homes.Homes
 	config    *config.Authority
 	store     *conversation.Store
 	runtime   *providerruntime.Registry
@@ -46,7 +46,7 @@ func newChildRouteObserver(t *testing.T) *childRouteObserver {
 	f := &childRouteObserver{t: t, ctx: context.Background(), models: []seam.ProviderModel{{ID: "future-model"}}}
 	root := t.TempDir()
 	var err error
-	f.db, err = ledger.Open(f.ctx, filepath.Join(root, "child-observer.db"), nil)
+	f.db, err = homes.Open(filepath.Dir(filepath.Join(root, "child-observer.db")), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

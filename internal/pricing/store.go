@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -33,7 +32,7 @@ type Store struct {
 	inventory seam.PricingModelInventory
 }
 
-func NewStore(_ *ledger.Ledger, log *slog.Logger, client *http.Client, inventory seam.PricingModelInventory) *Store {
+func NewStore(log *slog.Logger, client *http.Client, inventory seam.PricingModelInventory) *Store {
 	if log == nil {
 		log = slog.Default()
 	}

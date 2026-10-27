@@ -27,7 +27,7 @@ type bookmarkRecord struct {
 
 func (s *Store) loadBookmarks() ([]seam.BrowserBookmark, error) {
 	var recs []bookmarkRecord
-	err := s.ledger.Homes().Files.ReadJSON(bookmarksFile, &recs)
+	err := s.ledger.Files.ReadJSON(bookmarksFile, &recs)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -57,7 +57,7 @@ func (s *Store) saveBookmarks(marks []seam.BrowserBookmark) error {
 		seen[m.URL] = true
 		recs = append(recs, bookmarkRecord{ID: m.ID, URL: m.URL, Title: m.Title, CreatedAt: m.CreatedAt.UTC()})
 	}
-	if err := s.ledger.Homes().Files.WriteJSON(bookmarksFile, recs); err != nil {
+	if err := s.ledger.Files.WriteJSON(bookmarksFile, recs); err != nil {
 		return fmt.Errorf("browser library: write bookmarks: %w", err)
 	}
 	return nil

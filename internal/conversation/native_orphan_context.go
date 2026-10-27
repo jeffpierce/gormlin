@@ -20,7 +20,7 @@ func recordNativeAbandon(reply seam.NativeOrphanReleaseReply, request seam.Orpha
 
 // readNativeAbandonActionTx returns the abandonment recorded for the source
 // operation when its receipt is the one asked for.
-func readNativeAbandonActionTx(_ context.Context, _ catalogReader, sourceOperationID, receiptID seam.OpaqueID) (seam.NativeOrphanReleaseReply, error) {
+func readNativeAbandonActionTx(_ context.Context, sourceOperationID, receiptID seam.OpaqueID) (seam.NativeOrphanReleaseReply, error) {
 	live.mu.Lock()
 	defer live.mu.Unlock()
 	reply, ok := live.abandoned[sourceOperationID]
@@ -33,7 +33,7 @@ func readNativeAbandonActionTx(_ context.Context, _ catalogReader, sourceOperati
 // readNativeAbandonRequestTx returns the recovery actor's inspect request the
 // abandonment was made with. The observation id is no longer a key: one source
 // operation has at most one abandonment.
-func readNativeAbandonRequestTx(_ context.Context, _ catalogReader, _ string, base seam.OrphanReleaseReply) (seam.OrphanInspectRequest, error) {
+func readNativeAbandonRequestTx(_ context.Context, _ string, base seam.OrphanReleaseReply) (seam.OrphanInspectRequest, error) {
 	live.mu.Lock()
 	defer live.mu.Unlock()
 	request, ok := abandonedRequests[base.OperationID]
@@ -45,7 +45,7 @@ func readNativeAbandonRequestTx(_ context.Context, _ catalogReader, _ string, ba
 
 // readNativeAbandonContext returns the abandonment of the conversation's
 // current head, if one was recorded.
-func readNativeAbandonContext(_ context.Context, _ catalogReader, conversationID, headID string, generation int) (*seam.NativeAbandonContext, error) {
+func readNativeAbandonContext(_ context.Context, conversationID, headID string, generation int) (*seam.NativeAbandonContext, error) {
 	live.mu.Lock()
 	defer live.mu.Unlock()
 	var newest *seam.NativeOrphanReleaseReply

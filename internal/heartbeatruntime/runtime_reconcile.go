@@ -39,7 +39,7 @@ func (s *Service) reconcile(schedule seam.HeartbeatSchedule) bool {
 		return true
 	}
 	cmd := seam.HeartbeatOccurrenceResolution{CommandID: resolutionCommandID(o, result.ReceiptID), OccurrenceID: o.OccurrenceID, ExpectedResolutionRevision: o.ResolutionRevision, Resolution: resolution, ReferenceID: result.ReceiptID, HoldReason: terminalCause(result)}
-	if _, _, err = s.Store.ResolveOccurrenceTx(ctx, nil, o.PrincipalID, cmd); err != nil {
+	if _, _, err = s.Store.ResolveOccurrenceTx(ctx, o.PrincipalID, cmd); err != nil {
 		s.Logger.Warn("heartbeat.resolve_failed", "module", "heartbeat", "occurrence_id", o.OccurrenceID, "cause", err.Error())
 		return false
 	}

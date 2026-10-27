@@ -7,7 +7,6 @@ import (
 	"time"
 
 	browserlibrary "github.com/jeffpierce/gormlin/internal/browser/library"
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -25,7 +24,7 @@ func (s *Store) BrowserAnswerPrime(ctx context.Context, endpoint seam.SurfaceEnd
 	if ref == nil {
 		return out, catalogError(seam.CodeConversationMissing, "answer_missing", "The Browser answer is closed or unavailable.")
 	}
-	answer, err := readRetainedAnswerTx(ctx, nil, endpoint, *ref, s.transcriptFiles)
+	answer, err := readRetainedAnswerTx(ctx, endpoint, *ref, s.transcriptFiles)
 	if err != nil {
 		return out, err
 	}
@@ -49,11 +48,11 @@ func (s *Store) BrowserAnswerPrime(ctx context.Context, endpoint seam.SurfaceEnd
 	}
 	if link != nil {
 		out.State, out.Destination, out.OperationID, out.AcceptedAt = "sent", link.Destination, link.AdmittedOperationID, link.AdmittedAt.UTC().Format(time.RFC3339Nano)
-		out.OperationState, err = forwardOperationStateTx(ctx, nil, *link)
+		out.OperationState, err = forwardOperationStateTx(ctx, *link)
 		return out, err
 	}
 	out.State = "not_sent"
-	route, err := routeTx(ctx, nil)
+	route, err := routeTx(ctx)
 	if err != nil {
 		return out, err
 	}
@@ -69,7 +68,7 @@ func (s *Store) BrowserAnswerPrime(ctx context.Context, endpoint seam.SurfaceEnd
 	return out, nil
 }
 
-func forwardOperationStateTx(ctx context.Context, _ catalogReader, link browserlibrary.AnswerForwardLink) (string, error) {
+func forwardOperationStateTx(ctx context.Context, link browserlibrary.AnswerForwardLink) (string, error) {
 	facts, err := readDispatchFacts(ctx, link.AdmittedOperationID)
 	if err != nil {
 		return "", err
@@ -81,7 +80,7 @@ func forwardOperationStateTx(ctx context.Context, _ catalogReader, link browserl
 	return facts.State, nil
 }
 
-func (s *Store) admitBrowserAnswerForwardTx(ctx context.Context, tx *ledger.WriteTx, cmd seam.SendCommand, accepted seam.Accepted) error {
+func (s *Store) admitBrowserAnswerForwardTx(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted) error {
 	fwd := cmd.BrowserAnswerForward
 	if fwd == nil {
 		return nil
@@ -89,18 +88,18 @@ func (s *Store) admitBrowserAnswerForwardTx(ctx context.Context, tx *ledger.Writ
 	if cmd.Origin == nil || cmd.Origin.Kind != "local-gui" {
 		return journalError(seam.CodeAttachmentStale, "forward_non_gui", "Browser answer forwarding is available only from a live GUI attachment.")
 	}
-	ref, err := browserlibrary.LoadAnswerReferenceTx(ctx, tx, fwd.AnswerID)
+	ref, err := browserlibrary.LoadAnswerReferenceTx(ctx, nil, fwd.AnswerID)
 	if err != nil {
 		return err
 	}
 	if ref == nil {
 		return catalogError(seam.CodeConversationMissing, "answer_missing", "The Browser answer is closed or unavailable.")
 	}
-	answer, err := readRetainedAnswerTx(ctx, tx, cmd.Origin.Endpoint, *ref, s.transcriptFiles)
+	answer, err := readRetainedAnswerTx(ctx, cmd.Origin.Endpoint, *ref, s.transcriptFiles)
 	if err != nil {
 		return err
 	}
-	route, err := routeTx(ctx, tx)
+	route, err := routeTx(ctx)
 	if err != nil {
 		return err
 	}
@@ -115,14 +114,14 @@ func (s *Store) admitBrowserAnswerForwardTx(ctx context.Context, tx *ledger.Writ
 	if !reflect.DeepEqual(expected, cmd.Input) {
 		return journalError(seam.CodeProtocolUnqualified, "forward_input_changed", "The Browser answer input changed before admission.")
 	}
-	prior, err := browserlibrary.LoadAnswerForwardBySourceTx(ctx, tx, string(cmd.Origin.Endpoint.PrincipalID), ref.ConversationID, ref.OperationID)
+	prior, err := browserlibrary.LoadAnswerForwardBySourceTx(ctx, nil, string(cmd.Origin.Endpoint.PrincipalID), ref.ConversationID, ref.OperationID)
 	if err != nil {
 		return err
 	}
 	if prior != nil {
 		return journalError(seam.CodeConversationActionConflict, "answer_already_forwarded", "This Browser answer already has an admitted destination message.")
 	}
-	return browserlibrary.InsertAnswerForwardTx(ctx, tx, browserlibrary.AnswerForwardLink{
+	return browserlibrary.InsertAnswerForwardTx(ctx, browserlibrary.AnswerForwardLink{
 		PrincipalID: string(cmd.Origin.Endpoint.PrincipalID), SourceConversationID: ref.ConversationID, SourceOperationID: ref.OperationID,
 		SourceMessageID: answer.Source.MessageID, PayloadDigest: answer.PayloadDigest, AnswerID: fwd.AnswerID,
 		Destination:     seam.ConversationCoordinate{ConversationID: cmd.ConversationID, StandingAgentID: cmd.StandingAgentID, HeadID: cmd.ConversationHeadID, Generation: cmd.ExpectedConversationGeneration},

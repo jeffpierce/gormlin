@@ -17,10 +17,10 @@ func (s *Store) InspectWorkerOperation(ctx context.Context, actor seam.LiveContr
 	if !boundedIdentity(string(operation), 512) {
 		return out, admissionProtocol("worker_query_operation", "Query requires an exact bounded operation ID.")
 	}
-	if err := validateLiveControlActorReadTx(ctx, nil, actor); err != nil {
+	if err := validateLiveControlActorReadTx(ctx, actor); err != nil {
 		return out, err
 	}
-	accepted, origin, err := readAcceptedDispatch(ctx, nil, operation)
+	accepted, origin, err := readAcceptedDispatch(ctx, operation)
 	if err == nil {
 		principal := origin.Endpoint.PrincipalID
 		if origin.Work != nil {
@@ -33,7 +33,7 @@ func (s *Store) InspectWorkerOperation(ctx context.Context, actor seam.LiveContr
 		if origin.Work != nil {
 			out.WorkOriginID, out.OriginOperationID = origin.Work.WorkOriginID, origin.Work.OriginOperationID
 		}
-		return inspectAcceptedWorkerTx(ctx, nil, out, accepted, s.transcriptFiles)
+		return inspectAcceptedWorkerTx(ctx, out, accepted, s.transcriptFiles)
 	}
 	if admissionErrorCause(err) != "live_control_operation_missing" {
 		return out, err
@@ -54,7 +54,7 @@ func (s *Store) InspectWorkerOperation(ctx context.Context, actor seam.LiveContr
 		return out, err
 	}
 	out.IdentityKind, out.OriginOperationID, out.Conversation = "child_origin", operation, child.Child
-	invocation, err := readWorkInvocationTx(ctx, nil, key, child.WorkOriginID)
+	invocation, err := readWorkInvocationTx(ctx, key, child.WorkOriginID)
 	if isWorkInvocationMissing(err) {
 		out.State, out.Reason = "admitted_no_provider_invocation", "child_admission_is_not_provider_acceptance"
 		return out, nil
@@ -62,10 +62,10 @@ func (s *Store) InspectWorkerOperation(ctx context.Context, actor seam.LiveContr
 	if err != nil {
 		return out, err
 	}
-	return inspectAcceptedWorkerTx(ctx, nil, out, invocation.Invocation.Accepted, s.transcriptFiles)
+	return inspectAcceptedWorkerTx(ctx, out, invocation.Invocation.Accepted, s.transcriptFiles)
 }
 
-func inspectAcceptedWorkerTx(ctx context.Context, q catalogReader, out seam.WorkerControlInspection, accepted seam.Accepted, fileStores ...*TranscriptFiles) (seam.WorkerControlInspection, error) {
+func inspectAcceptedWorkerTx(ctx context.Context, out seam.WorkerControlInspection, accepted seam.Accepted, fileStores ...*TranscriptFiles) (seam.WorkerControlInspection, error) {
 	out.AcceptedOperationID, out.AcceptedCommandID, out.AcceptedReceiptID = accepted.OperationID, accepted.CommandID, accepted.ReceiptID
 	out.Conversation = seam.ConversationCoordinate{ConversationID: accepted.ConversationID, StandingAgentID: accepted.StandingAgentID,
 		HeadID: accepted.ConversationHeadID, Generation: accepted.ExpectedConversationGeneration}
@@ -80,7 +80,7 @@ func inspectAcceptedWorkerTx(ctx context.Context, q catalogReader, out seam.Work
 	out.RetainedActive = dispatch.Active
 	// Reuse the validated result/receipt association without returning transcript
 	// bodies or manufacturing a result from the mutable dispatch state.
-	result, err := readAcceptedOperationResultTx(ctx, q, accepted, 0, fileStores...)
+	result, err := readAcceptedOperationResultTx(ctx, accepted, 0, fileStores...)
 	if err != nil {
 		return out, err
 	}

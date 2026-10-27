@@ -23,7 +23,7 @@ func (s *Store) SubmitDiscordInbox(ctx context.Context, admission seam.DiscordIn
 	if err != nil {
 		return out, err
 	}
-	if err = requireEndpointTx(ctx, nil, admission.Endpoint); err != nil {
+	if err = requireEndpointTx(ctx, admission.Endpoint); err != nil {
 		return out, err
 	}
 	st := discordState
@@ -42,7 +42,7 @@ func (s *Store) SubmitDiscordInbox(ctx context.Context, admission seam.DiscordIn
 	if err != nil {
 		return out, err
 	}
-	attachment, err := openAttachmentTx(ctx, nil, admission.Endpoint, target.ConversationID)
+	attachment, err := openAttachmentTx(ctx, admission.Endpoint, target.ConversationID)
 	if err != nil {
 		return out, err
 	}
@@ -111,7 +111,7 @@ func digestDiscord(value []byte) string {
 func discordTarget(ctx context.Context, a seam.DiscordInboxAdmission) (seam.ConversationCoordinate, error) {
 	intent := a.Source.RouteIntent
 	if intent == nil || (intent.RemoteMessageID == "" && intent.RemoteThreadID == "") {
-		main, err := routeTx(ctx, nil)
+		main, err := routeTx(ctx)
 		return main.Target, err
 	}
 	st := discordState
@@ -123,7 +123,7 @@ func discordTarget(ctx context.Context, a seam.DiscordInboxAdmission) (seam.Conv
 		if intent.RemoteMessageID != "" && (!haveMessage || message.conversation != thread.conversation) {
 			return seam.ConversationCoordinate{}, admissionProtocol("discord_route_mismatch", "The Discord thread and reply do not map to the same saved conversation.")
 		}
-		return coordinateTx(ctx, nil, thread.conversation)
+		return coordinateTx(ctx, thread.conversation)
 	}
 	if intent.RemoteMessageID == "" {
 		if intent.RemoteThreadID != "" {
@@ -134,7 +134,7 @@ func discordTarget(ctx context.Context, a seam.DiscordInboxAdmission) (seam.Conv
 	if !haveMessage {
 		return seam.ConversationCoordinate{}, admissionProtocol("discord_route_unknown", "The referenced Discord message is not mapped to a saved Gormlin conversation.")
 	}
-	return coordinateTx(ctx, nil, message.conversation)
+	return coordinateTx(ctx, message.conversation)
 }
 
 func bindDiscordThread(source seam.DiscordSourceEvent, target seam.ConversationCoordinate, attachment seam.ConversationAttachment) error {
@@ -154,11 +154,11 @@ func bindDiscordThread(source seam.DiscordSourceEvent, target seam.ConversationC
 
 func (s *Store) readDiscordDuplicate(ctx context.Context, endpoint seam.SurfaceEndpoint, itemID, conversationID seam.OpaqueID) (seam.DiscordInboxReceipt, error) {
 	var out seam.DiscordInboxReceipt
-	target, err := coordinateTx(ctx, nil, conversationID)
+	target, err := coordinateTx(ctx, conversationID)
 	if err != nil {
 		return out, err
 	}
-	attachment, err := openAttachmentTx(ctx, nil, endpoint, target.ConversationID)
+	attachment, err := openAttachmentTx(ctx, endpoint, target.ConversationID)
 	if err != nil {
 		return out, err
 	}

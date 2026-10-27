@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -16,7 +16,7 @@ import (
 // the delivery state of this run. Events are rebuilt from jobs and recorded
 // by their owners; nothing here survives an exit except preferences.
 type Store struct {
-	ledger *ledger.Ledger // kept only for Homes(); wave C replaces it with *homes.Homes
+	ledger *homes.Homes // kept only for Homes(); wave C replaces it with *homes.Homes
 	log    *slog.Logger
 
 	mu         sync.Mutex
@@ -27,7 +27,7 @@ type Store struct {
 	attempts   map[string]*discordAttempt
 }
 
-func NewStore(l *ledger.Ledger, log *slog.Logger) *Store {
+func NewStore(l *homes.Homes, log *slog.Logger) *Store {
 	if log == nil {
 		log = slog.Default()
 	}

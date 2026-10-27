@@ -27,7 +27,7 @@ func (s *Store) prepareGUIWorkspace(ctx context.Context, cmd seam.DAGCreateComma
 
 func (s *Store) createWorkspace(ctx context.Context, cmd seam.DAGCreateCommand, prepared *seam.DAGRunWorkspace) (*seam.DAGRunWorkspace, error) {
 	if cmd.Agent != nil {
-		caller, err := s.conversations.ReadAcceptedToolCallerTx(ctx, nil, cmd.Agent.Actor)
+		caller, err := s.conversations.ReadAcceptedToolCallerTx(ctx, cmd.Agent.Actor)
 		if err != nil || caller.Workspace == nil {
 			return nil, err
 		}
@@ -35,7 +35,7 @@ func (s *Store) createWorkspace(ctx context.Context, cmd seam.DAGCreateCommand, 
 		// parent selector changed. Do not re-resolve or filesystem-check it here.
 		prepared = &seam.DAGRunWorkspace{Selection: *caller.Workspace, ConfigRevision: caller.ConfigRevision}
 	} else if prepared != nil {
-		if err := s.conversations.ValidateWorkspaceSelectionTx(ctx, nil, prepared.Selection); err != nil {
+		if err := s.conversations.ValidateWorkspaceSelectionTx(ctx, prepared.Selection); err != nil {
 			return nil, err
 		}
 	}
@@ -68,5 +68,5 @@ func (s *Store) inheritTaskWorkspace(ctx context.Context, producer *conversation
 			"work_origin_id", originID, "cause", "accepted_workspace_path_not_recorded")
 		return nil
 	}
-	return s.conversations.InheritChildWorkspaceTx(ctx, nil, producer, originID, value.Selection)
+	return s.conversations.InheritChildWorkspaceTx(ctx, producer, originID, value.Selection)
 }

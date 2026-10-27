@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -18,7 +17,7 @@ func validateProducerParent(ctx context.Context, identity seam.WorkProducerIdent
 	} else if principal != identity.PrincipalID {
 		return producerUnavailable("principal_mismatch")
 	}
-	current, err := coordinateTx(ctx, nil, identity.ConversationID)
+	current, err := coordinateTx(ctx, identity.ConversationID)
 	if err != nil {
 		return err
 	}
@@ -37,7 +36,7 @@ func validateStandingAgent(ctx context.Context, id seam.OpaqueID) error {
 
 // validateParentOrigin accepts a parent work origin that is a child admitted
 // to, or running in, the parent conversation.
-func validateParentOrigin(_ context.Context, _ *ledger.WriteTx, id *seam.OpaqueID, parent seam.ConversationCoordinate) error {
+func validateParentOrigin(_ context.Context, id *seam.OpaqueID, parent seam.ConversationCoordinate) error {
 	if id == nil {
 		return nil
 	}
@@ -55,7 +54,7 @@ func validateParentOrigin(_ context.Context, _ *ledger.WriteTx, id *seam.OpaqueI
 	return conversationMissing("parent_work_origin_missing")
 }
 
-func parentRootTx(ctx context.Context, _ *ledger.WriteTx, id seam.OpaqueID) (seam.OpaqueID, error) {
+func parentRootTx(ctx context.Context, id seam.OpaqueID) (seam.OpaqueID, error) {
 	return joinConversationRoot(ctx, id)
 }
 
@@ -133,7 +132,7 @@ func safeLogID(id seam.OpaqueID) string {
 
 // Child ownership belongs to its conversation, including later inbox
 // operations. It does not disappear when a follow-up has no Work invocation.
-func childConversationTx(_ context.Context, _ catalogReader, conversation, principal seam.OpaqueID) (bool, error) {
+func childConversationTx(_ context.Context, conversation, principal seam.OpaqueID) (bool, error) {
 	for _, rec := range allLoadedChildOrigins() {
 		if rec.Admission.Child.ConversationID == conversation && rec.Admission.Producer.PrincipalID == principal {
 			return true, nil

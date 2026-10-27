@@ -19,7 +19,7 @@ func (s *Store) CaptureRunReview(ctx context.Context, endpoint seam.SurfaceEndpo
 		return out, err
 	}
 	requestDigest := digest(raw)
-	if err = s.endpoints.ValidateEndpointReadTx(ctx, nil, endpoint); err != nil {
+	if err = s.endpoints.ValidateEndpointReadTx(ctx, endpoint); err != nil {
 		return out, err
 	}
 	var found bool
@@ -78,7 +78,7 @@ func (s *Store) CaptureRunReview(ctx context.Context, endpoint seam.SurfaceEndpo
 
 // validateEndpoint re-proves the operator endpoint with the review's verifier.
 func (s *Store) validateEndpoint(ctx context.Context, endpoint seam.SurfaceEndpoint) error {
-	return s.endpoints.ValidateEndpointTx(ctx, nil, endpoint)
+	return s.endpoints.ValidateEndpointTx(ctx, endpoint)
 }
 
 func (b *book) replayCapture(principal seam.OpaqueID, command seam.RunReviewCaptureCommand, requestDigest string) (seam.RunReviewCaptureReply, bool, error) {

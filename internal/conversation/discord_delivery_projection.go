@@ -35,7 +35,7 @@ func validateDiscordDestination(d seam.DiscordDestination) error {
 // cursor starts at the conversation's current head so only later output is sent.
 func ensureDiscordCursor(ctx context.Context, endpoint seam.SurfaceEndpoint, d seam.DiscordDestination,
 	conversationID seam.OpaqueID) (seam.ConversationAttachment, int64, error) {
-	attachment, err := openAttachmentTx(ctx, nil, endpoint, conversationID)
+	attachment, err := openAttachmentTx(ctx, endpoint, conversationID)
 	if err != nil {
 		return attachment, 0, err
 	}

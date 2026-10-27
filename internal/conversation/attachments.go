@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -20,7 +19,7 @@ func scanAttachment(row *sql.Row) (seam.ConversationAttachment, error) {
 
 // openAttachmentTx returns the endpoint's open attachment to the conversation or
 // creates one. Attachments live only in this process.
-func openAttachmentTx(_ context.Context, _ *ledger.WriteTx, endpoint seam.SurfaceEndpoint, conversationID seam.OpaqueID) (seam.ConversationAttachment, error) {
+func openAttachmentTx(_ context.Context, endpoint seam.SurfaceEndpoint, conversationID seam.OpaqueID) (seam.ConversationAttachment, error) {
 	live.mu.Lock()
 	defer live.mu.Unlock()
 	for _, a := range live.attachments {
@@ -36,9 +35,9 @@ func openAttachmentTx(_ context.Context, _ *ledger.WriteTx, endpoint seam.Surfac
 
 // validateAttachmentTx checks the exact attachment coordinate. Endpoint
 // authority is stamped by host ingress, never page data.
-func validateAttachmentTx(ctx context.Context, q catalogReader, coordinate seam.AttachmentCoordinate) (seam.ConversationAttachment, error) {
+func validateAttachmentTx(ctx context.Context, coordinate seam.AttachmentCoordinate) (seam.ConversationAttachment, error) {
 	var a seam.ConversationAttachment
-	if err := requireEndpointTx(ctx, q, coordinate.Endpoint); err != nil {
+	if err := requireEndpointTx(ctx, coordinate.Endpoint); err != nil {
 		return a, err
 	}
 	a, ok := liveAttachmentByID(coordinate.AttachmentID)
@@ -50,7 +49,7 @@ func validateAttachmentTx(ctx context.Context, q catalogReader, coordinate seam.
 }
 
 func (s *Store) ValidateAttachment(ctx context.Context, coordinate seam.AttachmentCoordinate) (seam.ConversationAttachment, error) {
-	a, err := validateAttachmentTx(ctx, nil, coordinate)
+	a, err := validateAttachmentTx(ctx, coordinate)
 	if err != nil {
 		s.log.Warn("conversation: attachment refused", "module", "conversation", "attachment_id", coordinate.AttachmentID,
 			"attachment_revision", coordinate.AttachmentRevision, "endpoint_id", coordinate.Endpoint.EndpointID,

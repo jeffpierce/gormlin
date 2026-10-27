@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -66,25 +65,25 @@ func (s *Store) CommitContextRollover(ctx context.Context, commandID seam.Opaque
 	if view.Phase != "handoff_ready" {
 		return seam.ContextRollover{}, catalogError(seam.CodeConversationActionConflict, "context_rollover_handoff_missing", "Palace references and bootstrap must be retained before the successor is minted.")
 	}
-	current, err := coordinateTx(ctx, nil, view.Predecessor.ConversationID)
+	current, err := coordinateTx(ctx, view.Predecessor.ConversationID)
 	if err != nil {
 		return seam.ContextRollover{}, err
 	}
-	if err = rolloverHeadFenceTx(ctx, nil, start, current); err != nil {
-		return seam.ContextRollover{}, retainRolloverFailure(ctx, nil, commandID, err)
+	if err = rolloverHeadFenceTx(ctx, start, current); err != nil {
+		return seam.ContextRollover{}, retainRolloverFailure(ctx, commandID, err)
 	}
 	facts, err := readConversationFacts(ctx, current.ConversationID)
 	if err != nil {
 		return seam.ContextRollover{}, err
 	}
-	successor, err := createRootWithTitleSourceTx(ctx, nil, current.StandingAgentID, facts.Title+" (continued)", facts.TitleSource)
+	successor, err := createRootWithTitleSourceTx(ctx, current.StandingAgentID, facts.Title+" (continued)", facts.TitleSource)
 	if err != nil {
 		return seam.ContextRollover{}, err
 	}
-	if err = copyRolloverWorkspaceTx(ctx, nil, current.ConversationID, successor.ConversationID); err != nil {
+	if err = copyRolloverWorkspaceTx(ctx, current.ConversationID, successor.ConversationID); err != nil {
 		return seam.ContextRollover{}, err
 	}
-	if _, err = copyModelChoiceTx(ctx, nil, current.ConversationID, successor.ConversationID); err != nil {
+	if _, err = copyModelChoiceTx(ctx, current.ConversationID, successor.ConversationID); err != nil {
 		return seam.ContextRollover{}, err
 	}
 	if start.Attachment.AttachmentID != "" {
@@ -104,7 +103,7 @@ func (s *Store) CommitContextRollover(ctx context.Context, commandID seam.Opaque
 	return view, nil
 }
 
-func rolloverHeadFenceTx(ctx context.Context, _ *ledger.WriteTx, start seam.ContextRolloverStart, current seam.ConversationCoordinate) error {
+func rolloverHeadFenceTx(ctx context.Context, start seam.ContextRolloverStart, current seam.ConversationCoordinate) error {
 	_, running, err := runningDispatchOf(ctx, current.ConversationID)
 	if err != nil {
 		return err
@@ -128,8 +127,8 @@ func rolloverHeadFenceTx(ctx context.Context, _ *ledger.WriteTx, start seam.Cont
 	return catalogError(seam.CodeCatalogStale, "context_rollover_head_changed", "The predecessor head changed outside the named rollover source operation.")
 }
 
-func copyRolloverWorkspaceTx(ctx context.Context, tx *ledger.WriteTx, from, to seam.OpaqueID) error {
-	workspace, err := readWorkspaceTx(ctx, tx, from)
+func copyRolloverWorkspaceTx(ctx context.Context, from, to seam.OpaqueID) error {
+	workspace, err := readWorkspaceTx(ctx, from)
 	if err != nil || workspace.Revision == 0 {
 		return err
 	}

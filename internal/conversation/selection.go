@@ -9,17 +9,17 @@ import (
 
 // readSelectionTx returns the GUI's saved selection for the principal. It lives
 // in this process only; the revision is an in-memory compare-and-set counter.
-func readSelectionTx(_ context.Context, _ catalogReader, principal seam.OpaqueID) (seam.ConversationSelection, error) {
+func readSelectionTx(_ context.Context, principal seam.OpaqueID) (seam.ConversationSelection, error) {
 	live.mu.Lock()
 	defer live.mu.Unlock()
 	return live.selections[principal], nil
 }
 
 func (s *Store) ReadConversationSelection(ctx context.Context, endpoint seam.SurfaceEndpoint) (seam.ConversationSelection, error) {
-	if err := requireEndpointTx(ctx, nil, endpoint); err != nil {
+	if err := requireEndpointTx(ctx, endpoint); err != nil {
 		return seam.ConversationSelection{}, err
 	}
-	return readSelectionTx(ctx, nil, endpoint.PrincipalID)
+	return readSelectionTx(ctx, endpoint.PrincipalID)
 }
 
 func (s *Store) SetConversationSelection(ctx context.Context, command seam.ConversationSelectionCommand) (result seam.ConversationSelectionMutation, err error) {
@@ -36,15 +36,15 @@ func (s *Store) SetConversationSelection(ctx context.Context, command seam.Conve
 	if command.CommandID == "" {
 		return result, catalogError(seam.CodeConversationActionConflict, "command_missing", "A conversation selection requires a command identity.")
 	}
-	if err = requireEndpointTx(ctx, nil, command.Endpoint); err != nil {
+	if err = requireEndpointTx(ctx, command.Endpoint); err != nil {
 		return result, err
 	}
-	attachment, err := validateAttachmentTx(ctx, nil, seam.AttachmentCoordinate{Endpoint: command.Endpoint, AttachmentID: command.AttachmentID,
+	attachment, err := validateAttachmentTx(ctx, seam.AttachmentCoordinate{Endpoint: command.Endpoint, AttachmentID: command.AttachmentID,
 		AttachmentRevision: command.ExpectedAttachmentRevision, ConversationID: command.ConversationID})
 	if err != nil {
 		return result, err
 	}
-	if _, err = coordinateTx(ctx, nil, attachment.ConversationID); err != nil {
+	if _, err = coordinateTx(ctx, attachment.ConversationID); err != nil {
 		return result, err
 	}
 	live.mu.Lock()

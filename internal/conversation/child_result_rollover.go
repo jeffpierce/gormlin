@@ -3,7 +3,6 @@ package conversation
 import (
 	"context"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -11,7 +10,7 @@ import (
 // links. The first coordinate must be retained in the predecessor and either
 // be its committed closeout head or the exact head named by its source op.
 // Later edges continue by conversation identity. No route/Main lookup.
-func childResultDestinationTx(ctx context.Context, q catalogReader, parent seam.ConversationCoordinate) (seam.ConversationCoordinate, bool, map[seam.OpaqueID]struct{}, error) {
+func childResultDestinationTx(ctx context.Context, parent seam.ConversationCoordinate) (seam.ConversationCoordinate, bool, map[seam.OpaqueID]struct{}, error) {
 	current, moved := parent, false
 	chain := make(map[seam.OpaqueID]struct{})
 	seen := map[seam.OpaqueID]bool{parent.ConversationID: true}
@@ -23,7 +22,7 @@ func childResultDestinationTx(ctx context.Context, q catalogReader, parent seam.
 		if !found {
 			break
 		}
-		record, err := readContextRolloverTx(ctx, q, command)
+		record, err := readContextRolloverTx(ctx, command)
 		if err != nil {
 			return seam.ConversationCoordinate{}, false, nil, err
 		}
@@ -33,7 +32,7 @@ func childResultDestinationTx(ctx context.Context, q catalogReader, parent seam.
 		predecessor := record.Predecessor
 		parentOwned := moved
 		if !moved {
-			parentOwned, err = rolloverOwnsParentCoordinateTx(ctx, q, record, parent)
+			parentOwned, err = rolloverOwnsParentCoordinateTx(ctx, record, parent)
 			if err != nil {
 				return seam.ConversationCoordinate{}, false, nil, err
 			}
@@ -55,7 +54,7 @@ func childResultDestinationTx(ctx context.Context, q catalogReader, parent seam.
 			return seam.ConversationCoordinate{}, false, nil, admissionProtocol("child_result_rollover_bootstrap", "The committed rollover bootstrap does not match its successor.")
 		}
 		chain[successor.ConversationID] = struct{}{}
-		current, err = coordinateTx(ctx, q, successor.ConversationID)
+		current, err = coordinateTx(ctx, successor.ConversationID)
 		if err != nil || current.StandingAgentID != parent.StandingAgentID {
 			if err != nil {
 				return seam.ConversationCoordinate{}, false, nil, err
@@ -77,12 +76,12 @@ func childResultDestinationTx(ctx context.Context, q catalogReader, parent seam.
 	return current, moved, chain, nil
 }
 
-func rolloverOwnsParentCoordinateTx(ctx context.Context, _ catalogReader, record seam.ContextRollover, parent seam.ConversationCoordinate) (bool, error) {
+func rolloverOwnsParentCoordinateTx(ctx context.Context, record seam.ContextRollover, parent seam.ConversationCoordinate) (bool, error) {
 	return joinRolloverOwnsParent(ctx, record, parent)
 }
 
-func (s *Store) admitChildResultWakeTx(ctx context.Context, _ *ledger.WriteTx, producer *WorkProducer, cmd seam.WakeCreateCommand) (seam.WakeAdmission, error) {
-	destination, moved, _, err := childResultDestinationTx(ctx, nil, cmd.Source)
+func (s *Store) admitChildResultWakeTx(ctx context.Context, producer *WorkProducer, cmd seam.WakeCreateCommand) (seam.WakeAdmission, error) {
+	destination, moved, _, err := childResultDestinationTx(ctx, cmd.Source)
 	if err != nil {
 		return seam.WakeAdmission{}, err
 	}
@@ -95,5 +94,5 @@ func (s *Store) admitChildResultWakeTx(ctx context.Context, _ *ledger.WriteTx, p
 	if err != nil {
 		return seam.WakeAdmission{}, admissionProtocol("identity_digest", "The producer identity could not be recorded.")
 	}
-	return s.admitWakeTxWithSource(ctx, nil, producer, canonical, accepted, digest, key, moved)
+	return s.admitWakeTxWithSource(ctx, producer, canonical, accepted, digest, key, moved)
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -17,11 +16,11 @@ const (
 	timePolicyNotConfigured = "not_configured"
 )
 
-func (s *Store) timePolicyDecision(ctx context.Context, tx *ledger.WriteTx, a seam.UsageAttribution) (*seam.TimePolicyDecision, bool, error) {
-	return s.timePolicyDecisionWithAuthorization(ctx, tx, a, nil)
+func (s *Store) timePolicyDecision(ctx context.Context, a seam.UsageAttribution) (*seam.TimePolicyDecision, bool, error) {
+	return s.timePolicyDecisionWithAuthorization(ctx, a, nil)
 }
 
-func (s *Store) timePolicyDecisionWithAuthorization(ctx context.Context, tx *ledger.WriteTx, a seam.UsageAttribution, auth *seam.PolicyAdmissionAuthorization) (*seam.TimePolicyDecision, bool, error) {
+func (s *Store) timePolicyDecisionWithAuthorization(ctx context.Context, a seam.UsageAttribution, auth *seam.PolicyAdmissionAuthorization) (*seam.TimePolicyDecision, bool, error) {
 	if !s.requirePolicy {
 		return nil, false, nil
 	}

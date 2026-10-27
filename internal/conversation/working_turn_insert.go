@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -21,7 +20,7 @@ type workingTurnQuerier interface {
 // captured once, only when inserting its immutable turn: the newest stream
 // frame already appended for the operation. User/tool-result/steering turns
 // do not advance assistant text coverage.
-func insertWorkingTurnTx(_ context.Context, _ *ledger.WriteTx, operation seam.OpaqueID, turn seam.WorkingTurn) error {
+func insertWorkingTurnTx(_ context.Context, operation seam.OpaqueID, turn seam.WorkingTurn) error {
 	work.mu.Lock()
 	defer work.mu.Unlock()
 	var cutoff int64 = -1

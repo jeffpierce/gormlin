@@ -4,7 +4,6 @@ import (
 	"context"
 	"sync/atomic"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -24,7 +23,7 @@ func liveAuthority(cause string) (*Authority, error) {
 
 // ReadRevisionTx returns the live configuration when revision is the live
 // revision. The transaction argument is unused: no history is kept.
-func ReadRevisionTx(_ context.Context, _ configReader, revision uint64) (Snapshot, error) {
+func ReadRevisionTx(_ context.Context, revision uint64) (Snapshot, error) {
 	a, err := liveAuthority("revision_authority_unopened")
 	if err != nil {
 		return Snapshot{}, err
@@ -39,7 +38,7 @@ func (a *Authority) ReadRevision(_ context.Context, revision uint64) (Snapshot, 
 }
 
 // CheckRevisionTx fails with a stale-settings error unless revision is live.
-func CheckRevisionTx(_ context.Context, _ *ledger.WriteTx, revision uint64) error {
+func CheckRevisionTx(_ context.Context, revision uint64) error {
 	a, err := liveAuthority("revision_authority_unopened")
 	if err != nil {
 		return err

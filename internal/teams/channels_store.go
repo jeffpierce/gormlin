@@ -45,7 +45,7 @@ func (s *Store) loadChannelsLocked() error {
 		return nil
 	}
 	var doc teamsDoc
-	found, err := s.ledger.Homes().Settings.Read(channelsSection, &doc)
+	found, err := s.ledger.Settings.Read(channelsSection, &doc)
 	if err != nil {
 		return fmt.Errorf("teams: read saved channels: %w", err)
 	}
@@ -68,7 +68,7 @@ func (s *Store) persistChannelsLocked(recs []*channelRec) error {
 		doc.Channels = append(doc.Channels, savedChannel{ChannelID: r.ch.ChannelID, PrincipalID: r.principal, Sequence: r.ch.Sequence,
 			Name: r.ch.Name, State: r.ch.State, CreatedAt: r.ch.CreatedAt, UpdatedAt: r.ch.UpdatedAt, Members: r.ch.MemberAgentIDs})
 	}
-	if err := s.ledger.Homes().Settings.Write(channelsSection, doc); err != nil {
+	if err := s.ledger.Settings.Write(channelsSection, doc); err != nil {
 		return fmt.Errorf("teams: save channels: %w", err)
 	}
 	return nil

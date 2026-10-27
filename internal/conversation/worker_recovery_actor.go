@@ -7,21 +7,20 @@ import (
 	"encoding/json"
 	"reflect"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 const workerRecoveryToolName = "worker_recovery"
 
 func (s *Store) ValidateWorkerRecoveryInvocation(ctx context.Context, inv seam.WorkerRecoveryInvocation, requireLive bool) (seam.SurfaceEndpoint, error) {
-	return validateWorkerRecoveryInvocationRead(ctx, nil, inv, requireLive)
+	return validateWorkerRecoveryInvocationRead(ctx, inv, requireLive)
 }
 
-func (s *Store) ValidateWorkerRecoveryInvocationTx(ctx context.Context, _ *ledger.WriteTx, inv seam.WorkerRecoveryInvocation, requireLive bool) (seam.SurfaceEndpoint, error) {
-	return validateWorkerRecoveryInvocationRead(ctx, nil, inv, requireLive)
+func (s *Store) ValidateWorkerRecoveryInvocationTx(ctx context.Context, inv seam.WorkerRecoveryInvocation, requireLive bool) (seam.SurfaceEndpoint, error) {
+	return validateWorkerRecoveryInvocationRead(ctx, inv, requireLive)
 }
 
-func validateWorkerRecoveryInvocationRead(ctx context.Context, q catalogReader, inv seam.WorkerRecoveryInvocation, requireLive bool) (seam.SurfaceEndpoint, error) {
+func validateWorkerRecoveryInvocationRead(ctx context.Context, inv seam.WorkerRecoveryInvocation, requireLive bool) (seam.SurfaceEndpoint, error) {
 	if inv.Call.Name != workerRecoveryToolName || inv.Call.ID == "" || inv.Actor.ToolCallID != string(inv.Call.ID) {
 		return seam.SurfaceEndpoint{}, recoveryAuthError("worker_recovery_call", "The durable worker recovery tool call is not the accepted call.")
 	}
@@ -34,7 +33,7 @@ func validateWorkerRecoveryInvocationRead(ctx context.Context, q catalogReader, 
 	if inv.Actor.Endpoint != nil {
 		return seam.SurfaceEndpoint{}, recoveryAuthError("worker_recovery_actor_endpoint", "Worker recovery actor endpoint must come from accepted durable provenance.")
 	}
-	accepted, durable, err := readAcceptedDispatch(ctx, q, inv.Actor.OperationID)
+	accepted, durable, err := readAcceptedDispatch(ctx, inv.Actor.OperationID)
 	if err != nil {
 		return seam.SurfaceEndpoint{}, err
 	}
@@ -60,7 +59,7 @@ func validateWorkerRecoveryInvocationRead(ctx context.Context, q catalogReader, 
 	if durable.Work != nil && durable.Work.Producer.PrincipalID != principal {
 		return seam.SurfaceEndpoint{}, recoveryAuthError("worker_recovery_work_principal", "The work producer and accepted endpoint principals disagree.")
 	}
-	if err := requireWorkerRecoveryFrame(ctx, q, inv.Actor.OperationID, inv.Call); err != nil {
+	if err := requireWorkerRecoveryFrame(ctx, inv.Actor.OperationID, inv.Call); err != nil {
 		return seam.SurfaceEndpoint{}, err
 	}
 	if durable.Endpoint.EndpointID == "" || durable.Endpoint.Generation <= 0 || durable.Endpoint.PrincipalID == "" {
@@ -68,11 +67,11 @@ func validateWorkerRecoveryInvocationRead(ctx context.Context, q catalogReader, 
 	}
 	if requireLive {
 		if durable.Kind == "local-gui" {
-			if _, err := validateAttachmentTx(ctx, q, durable.AttachmentCoordinate); err != nil {
+			if _, err := validateAttachmentTx(ctx, durable.AttachmentCoordinate); err != nil {
 				return seam.SurfaceEndpoint{}, recoveryAuthError("worker_recovery_actor_attachment", "The local GUI recovery actor attachment is unavailable.")
 			}
 		}
-		if err := requireEndpointTx(ctx, q, durable.Endpoint); err != nil {
+		if err := requireEndpointTx(ctx, durable.Endpoint); err != nil {
 			return seam.SurfaceEndpoint{}, err
 		}
 		dispatch, found, err := joinDispatchIntent(ctx, inv.Actor.OperationID)
@@ -90,7 +89,7 @@ func validateWorkerRecoveryInvocationRead(ctx context.Context, q catalogReader, 
 	return durable.Endpoint, nil
 }
 
-func requireWorkerRecoveryFrame(ctx context.Context, _ catalogReader, operationID seam.OpaqueID, want seam.ToolCall) error {
+func requireWorkerRecoveryFrame(ctx context.Context, operationID seam.OpaqueID, want seam.ToolCall) error {
 	frames, err := joinOperationStreamFrames(ctx, operationID)
 	if err != nil {
 		return err
@@ -178,8 +177,8 @@ func recoveryAuthError(reason, message string) error {
 	return catalogError(seam.CodeProtocolUnqualified, reason, message)
 }
 
-func validateRecoverySourcePrincipal(ctx context.Context, q catalogReader, actor seam.LiveControlActor, sourceOperationID seam.OpaqueID) (seam.Accepted, seam.AcceptedOrigin, error) {
-	accepted, origin, err := readAcceptedDispatch(ctx, q, sourceOperationID)
+func validateRecoverySourcePrincipal(ctx context.Context, actor seam.LiveControlActor, sourceOperationID seam.OpaqueID) (seam.Accepted, seam.AcceptedOrigin, error) {
+	accepted, origin, err := readAcceptedDispatch(ctx, sourceOperationID)
 	if err != nil {
 		return accepted, origin, err
 	}

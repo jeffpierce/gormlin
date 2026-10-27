@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"unicode/utf8"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/workspace"
 )
@@ -52,7 +51,7 @@ func (h *contextHub) setWorkspace(id seam.OpaqueID, entry workspaceEntry) error 
 // fenceAcceptedWorkspaceTx checks that the workspace selector read by message
 // admission is still current. A zero revision is meaningful: it is the
 // inherited/unset selector state.
-func fenceAcceptedWorkspaceTx(ctx context.Context, tx *ledger.WriteTx, cmd seam.SendCommand, accepted seam.Accepted) error {
+func fenceAcceptedWorkspaceTx(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted) error {
 	if accepted.Workspace == nil {
 		return nil // historical accepted frames predate workspace capture.
 	}
@@ -62,7 +61,7 @@ func fenceAcceptedWorkspaceTx(ctx context.Context, tx *ledger.WriteTx, cmd seam.
 	if accepted.Workspace.Source == "operation" {
 		return nil
 	}
-	current, err := readWorkspaceTx(ctx, tx, cmd.ConversationID)
+	current, err := readWorkspaceTx(ctx, cmd.ConversationID)
 	if err != nil {
 		return err
 	}
@@ -72,13 +71,13 @@ func fenceAcceptedWorkspaceTx(ctx context.Context, tx *ledger.WriteTx, cmd seam.
 	return nil
 }
 
-func readWorkspaceTx(_ context.Context, _ catalogReader, id seam.OpaqueID) (seam.ConversationWorkspace, error) {
+func readWorkspaceTx(_ context.Context, id seam.OpaqueID) (seam.ConversationWorkspace, error) {
 	entry, err := hub.workspaceOf(id)
 	return seam.ConversationWorkspace{ConversationID: id, Revision: entry.Revision, Path: entry.Path}, err
 }
 
 func (s *Store) ReadConversationWorkspace(ctx context.Context, id seam.OpaqueID) (seam.ConversationWorkspace, error) {
-	return readWorkspaceTx(ctx, nil, id)
+	return readWorkspaceTx(ctx, id)
 }
 
 func validateWorkspacePath(path string) error {
@@ -100,16 +99,16 @@ func (s *Store) SetConversationWorkspace(ctx context.Context, cmd seam.SetConver
 			return seam.ConversationMutation{}, err
 		}
 	}
-	return s.catalogAction(ctx, "workspace-set", cmd.CatalogActionOwner, cmd, func(ctx context.Context, tx *ledger.WriteTx, r *seam.ConversationMutation) error {
-		a, err := validateAttachmentTx(ctx, tx, seam.AttachmentCoordinate{Endpoint: cmd.Endpoint, AttachmentID: cmd.AttachmentID, AttachmentRevision: cmd.ExpectedAttachmentRevision, ConversationID: cmd.ConversationID})
+	return s.catalogAction(ctx, "workspace-set", cmd.CatalogActionOwner, cmd, func(ctx context.Context, r *seam.ConversationMutation) error {
+		a, err := validateAttachmentTx(ctx, seam.AttachmentCoordinate{Endpoint: cmd.Endpoint, AttachmentID: cmd.AttachmentID, AttachmentRevision: cmd.ExpectedAttachmentRevision, ConversationID: cmd.ConversationID})
 		if err != nil {
 			return err
 		}
-		c, err := coordinateTx(ctx, tx, cmd.ConversationID)
+		c, err := coordinateTx(ctx, cmd.ConversationID)
 		if err != nil {
 			return err
 		}
-		current, err := readWorkspaceTx(ctx, tx, cmd.ConversationID)
+		current, err := readWorkspaceTx(ctx, cmd.ConversationID)
 		if err != nil {
 			return err
 		}
@@ -122,12 +121,12 @@ func (s *Store) SetConversationWorkspace(ctx context.Context, cmd seam.SetConver
 		}
 		r.Conversation, r.Attachment = c, &a
 		r.Workspace = &seam.ConversationWorkspace{ConversationID: cmd.ConversationID, Revision: next, Path: cmd.Path}
-		return bumpCatalogRevisionTx(ctx, tx)
+		return bumpCatalogRevisionTx(ctx)
 	})
 }
 
-func copyWorkspaceTx(ctx context.Context, tx *ledger.WriteTx, source, destination seam.OpaqueID) (*seam.ConversationWorkspace, error) {
-	value, err := readWorkspaceTx(ctx, tx, source)
+func copyWorkspaceTx(ctx context.Context, source, destination seam.OpaqueID) (*seam.ConversationWorkspace, error) {
+	value, err := readWorkspaceTx(ctx, source)
 	if err != nil || value.Path == "" {
 		return nil, err
 	}

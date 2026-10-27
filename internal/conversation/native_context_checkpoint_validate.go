@@ -15,7 +15,7 @@ const maxNativeContextCheckpointJSON = 128 << 10
 // is the completed receipt of this exact head, that the accepted native route,
 // home and credential agree with that receipt, and that its source session is
 // the receipt's session or the prior checkpoint's observation for this source.
-func validateNativeContextCheckpoint(ctx context.Context, _ catalogReader, target seam.ContextCheckpointTarget, cp seam.NativeContextCheckpoint, requireCreatorOperation bool) error {
+func validateNativeContextCheckpoint(ctx context.Context, target seam.ContextCheckpointTarget, cp seam.NativeContextCheckpoint, requireCreatorOperation bool) error {
 	if cp.ID == "" || cp.SourceReceiptID == "" || cp.CreatedByOperationID == "" || cp.CreatedAt.IsZero() ||
 		cp.ConversationID != target.ConversationID || cp.HeadID != target.HeadID || cp.Generation != target.Generation ||
 		(requireCreatorOperation && cp.CreatedByOperationID != target.OperationID) || !validNativeSession(cp.SourceSession) ||

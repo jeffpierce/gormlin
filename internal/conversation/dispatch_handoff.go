@@ -3,7 +3,6 @@ package conversation
 import (
 	"context"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -17,7 +16,7 @@ type dispatchHandoff struct {
 // adoption. possibleEffect records evidence, not the inbox disposition alone.
 // Native compaction precedes normal usage admission: its in-process intent is
 // possible-issued evidence even when there is no usage attempt to consult.
-func dispatchHandoffTx(ctx context.Context, _ *ledger.WriteTx, operation, attempt seam.OpaqueID) (result dispatchHandoff, err error) {
+func dispatchHandoffTx(ctx context.Context, operation, attempt seam.OpaqueID) (result dispatchHandoff, err error) {
 	result = dispatchHandoff{state: "pending", cause: "recovered_before_provider_handoff", attempt: attempt}
 	views, err := usageAttemptViews(ctx, operation, attempt)
 	if err != nil {

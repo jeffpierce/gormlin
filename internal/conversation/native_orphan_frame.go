@@ -4,13 +4,12 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // validateNativeOrphanFrameTx checks that an abandonment frame names a local
 // abandonment this process recorded and carries exactly its reply.
-func validateNativeOrphanFrameTx(_ context.Context, _ *ledger.WriteTx, frame seam.ConversationFrame) error {
+func validateNativeOrphanFrameTx(_ context.Context, frame seam.ConversationFrame) error {
 	var reply seam.NativeOrphanReleaseReply
 	if err := json.Unmarshal(frame.Payload, &reply); err != nil {
 		return err

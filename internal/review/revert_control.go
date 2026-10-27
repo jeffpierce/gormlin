@@ -18,7 +18,7 @@ func (h *Host) admitRevert(ctx context.Context, endpoint seam.SurfaceEndpoint, c
 		return reply, err
 	}
 	requestDigest := digest(raw)
-	if err := h.endpoints.ValidateEndpointTx(ctx, nil, endpoint); err != nil {
+	if err := h.endpoints.ValidateEndpointTx(ctx, endpoint); err != nil {
 		return reply, err
 	}
 	var proposal Proposal

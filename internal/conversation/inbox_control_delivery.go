@@ -62,7 +62,7 @@ func (s *Store) finishInboxControl(item seam.InboxItem) {
 	if result.RequestHandedOff && result.SteerDelivery.HandedAt.IsZero() {
 		result.SteerDelivery.HandedAt = result.FinishedAt
 		if attempt != "" {
-			if _, view, err := readTargetUsage(nil, nil, attempt, item.OperationID); err == nil && view.DispatchedAt != nil {
+			if _, view, err := readTargetUsage(nil, attempt, item.OperationID); err == nil && view.DispatchedAt != nil {
 				result.SteerDelivery.HandedAt = *view.DispatchedAt
 			}
 		}

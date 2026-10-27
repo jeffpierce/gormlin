@@ -6,7 +6,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -23,16 +22,16 @@ func (s *Store) SetConversationTabPreference(ctx context.Context, cmd seam.Conve
 	if (cmd.Pinned == nil) == (cmd.Muted == nil) {
 		return seam.ConversationMutation{}, catalogError(seam.CodeProtocolUnqualified, "presentation_field", "A tab preference changes exactly one field.")
 	}
-	return s.catalogAction(ctx, action, cmd.CatalogActionOwner, cmd, func(ctx context.Context, tx *ledger.WriteTx, r *seam.ConversationMutation) error {
-		a, err := validateAttachmentTx(ctx, tx, seam.AttachmentCoordinate{Endpoint: cmd.Endpoint, AttachmentID: cmd.AttachmentID, AttachmentRevision: cmd.ExpectedAttachmentRevision, ConversationID: cmd.ConversationID})
+	return s.catalogAction(ctx, action, cmd.CatalogActionOwner, cmd, func(ctx context.Context, r *seam.ConversationMutation) error {
+		a, err := validateAttachmentTx(ctx, seam.AttachmentCoordinate{Endpoint: cmd.Endpoint, AttachmentID: cmd.AttachmentID, AttachmentRevision: cmd.ExpectedAttachmentRevision, ConversationID: cmd.ConversationID})
 		if err != nil {
 			return err
 		}
-		c, err := coordinateTx(ctx, tx, cmd.ConversationID)
+		c, err := coordinateTx(ctx, cmd.ConversationID)
 		if err != nil {
 			return err
 		}
-		pinned, muted, revision, err := presentationTx(ctx, tx, cmd.Endpoint, cmd.ConversationID)
+		pinned, muted, revision, err := presentationTx(ctx, cmd.Endpoint, cmd.ConversationID)
 		if err != nil {
 			return err
 		}
@@ -65,11 +64,11 @@ func (s *Store) SetConversationTabPreference(ctx context.Context, cmd seam.Conve
 
 func (s *Store) DuplicateConversation(ctx context.Context, cmd seam.DuplicateConversationCommand) (seam.ConversationMutation, error) {
 	var copied *copiedModelChoice
-	result, err := s.catalogAction(ctx, "duplicate", cmd.CatalogActionOwner, cmd, func(ctx context.Context, tx *ledger.WriteTx, r *seam.ConversationMutation) error {
-		if _, err := validateAttachmentTx(ctx, tx, seam.AttachmentCoordinate{Endpoint: cmd.Endpoint, AttachmentID: cmd.AttachmentID, AttachmentRevision: cmd.ExpectedAttachmentRevision, ConversationID: cmd.ConversationID}); err != nil {
+	result, err := s.catalogAction(ctx, "duplicate", cmd.CatalogActionOwner, cmd, func(ctx context.Context, r *seam.ConversationMutation) error {
+		if _, err := validateAttachmentTx(ctx, seam.AttachmentCoordinate{Endpoint: cmd.Endpoint, AttachmentID: cmd.AttachmentID, AttachmentRevision: cmd.ExpectedAttachmentRevision, ConversationID: cmd.ConversationID}); err != nil {
 			return err
 		}
-		source, err := coordinateTx(ctx, tx, cmd.ConversationID)
+		source, err := coordinateTx(ctx, cmd.ConversationID)
 		if err != nil {
 			return err
 		}
@@ -89,32 +88,32 @@ func (s *Store) DuplicateConversation(ctx context.Context, cmd seam.DuplicateCon
 			// title must not imply the transcript was copied.
 			title = "Branch of " + facts.Title
 		}
-		root, err := parentRootTx(ctx, tx, source.ConversationID)
+		root, err := parentRootTx(ctx, source.ConversationID)
 		if err != nil {
 			return err
 		}
-		copy, err := createRootTx(ctx, tx, source.StandingAgentID, title)
+		copy, err := createRootTx(ctx, source.StandingAgentID, title)
 		if err != nil {
 			return err
 		}
 		if err = setConversationLineage(ctx, copy.ConversationID, root, source.ConversationID, source.HeadID); err != nil {
 			return err
 		}
-		attachment, err := openAttachmentTx(ctx, tx, cmd.Endpoint, copy.ConversationID)
+		attachment, err := openAttachmentTx(ctx, cmd.Endpoint, copy.ConversationID)
 		if err != nil {
 			return err
 		}
-		workspace, err := copyWorkspaceTx(ctx, tx, source.ConversationID, copy.ConversationID)
+		workspace, err := copyWorkspaceTx(ctx, source.ConversationID, copy.ConversationID)
 		if err != nil {
 			return err
 		}
-		copied, err = copyModelChoiceTx(ctx, tx, source.ConversationID, copy.ConversationID)
+		copied, err = copyModelChoiceTx(ctx, source.ConversationID, copy.ConversationID)
 		if err != nil {
 			return err
 		}
 		r.Conversation, r.Attachment = copy, &attachment
 		r.Workspace = workspace
-		return bumpCatalogRevisionTx(ctx, tx)
+		return bumpCatalogRevisionTx(ctx)
 	})
 	if err == nil && copied != nil {
 		s.log.Info("conversation.model_choice.copied", "module", "conversation", "source_conversation_id", cmd.ConversationID,
@@ -125,7 +124,7 @@ func (s *Store) DuplicateConversation(ctx context.Context, cmd seam.DuplicateCon
 
 // presentationTx reads one tab's pin/mute state; an unseen tab is unpinned,
 // unmuted at revision 0.
-func presentationTx(_ context.Context, _ catalogReader, endpoint seam.SurfaceEndpoint, conversationID seam.OpaqueID) (bool, bool, int64, error) {
+func presentationTx(_ context.Context, endpoint seam.SurfaceEndpoint, conversationID seam.OpaqueID) (bool, bool, int64, error) {
 	st := hub.presentationOf(endpoint, conversationID)
 	return st.pinned, st.muted, st.revision, nil
 }

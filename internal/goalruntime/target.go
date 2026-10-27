@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -14,8 +13,8 @@ type lineageReader interface {
 }
 
 type lineageWriterReader interface {
-	ReadContextSuccessorTx(context.Context, *ledger.WriteTx, seam.OpaqueID) (seam.ContextRollover, error)
-	ReadConversationCoordinateTx(context.Context, *ledger.WriteTx, seam.OpaqueID) (seam.ConversationCoordinate, error)
+	ReadContextSuccessorTx(context.Context, seam.OpaqueID) (seam.ContextRollover, error)
+	ReadConversationCoordinateTx(context.Context, seam.OpaqueID) (seam.ConversationCoordinate, error)
 }
 
 type targetResolver struct{ reader lineageReader }
@@ -35,17 +34,17 @@ func (r targetResolver) ResolveGoalTarget(ctx context.Context, principal, standi
 		r.reader.ReadContextSuccessor, r.reader.ReadConversationCoordinate)
 }
 
-func (r targetResolver) ResolveGoalTargetTx(ctx context.Context, tx *ledger.WriteTx, principal, standing seam.OpaqueID, original seam.ConversationCoordinate) (seam.GoalTarget, error) {
+func (r targetResolver) ResolveGoalTargetTx(ctx context.Context, principal, standing seam.OpaqueID, original seam.ConversationCoordinate) (seam.GoalTarget, error) {
 	reader, ok := r.reader.(lineageWriterReader)
 	if !ok {
 		return seam.GoalTarget{}, fmt.Errorf("goal target writer reader is unavailable")
 	}
 	return resolveGoalTarget(ctx, principal, standing, original,
 		func(ctx context.Context, id seam.OpaqueID) (seam.ContextRollover, error) {
-			return reader.ReadContextSuccessorTx(ctx, tx, id)
+			return reader.ReadContextSuccessorTx(ctx, id)
 		},
 		func(ctx context.Context, id seam.OpaqueID) (seam.ConversationCoordinate, error) {
-			return reader.ReadConversationCoordinateTx(ctx, tx, id)
+			return reader.ReadConversationCoordinateTx(ctx, id)
 		})
 }
 

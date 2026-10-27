@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -32,7 +33,7 @@ type acceptanceHome interface {
 }
 
 type Service struct {
-	ledger   *ledger.Ledger // kept for ledger.Homes(); wave C replaces it with *homes.Homes
+	ledger   *homes.Homes // kept for ledger.Homes(); wave C replaces it with *homes.Homes
 	goals    seam.GoalAuthority
 	specs    seam.GoalSpecRevisionReader
 	receipts seam.GoalCompletionReceiptReader
@@ -47,7 +48,7 @@ type assessmentRecord struct {
 	assessment seam.GoalEfficiencyAssessment
 }
 
-func New(l *ledger.Ledger, goals seam.GoalAuthority, specs seam.GoalSpecRevisionReader, receipts seam.GoalCompletionReceiptReader) *Service {
+func New(l *homes.Homes, goals seam.GoalAuthority, specs seam.GoalSpecRevisionReader, receipts seam.GoalCompletionReceiptReader) *Service {
 	return &Service{ledger: l, goals: goals, specs: specs, receipts: receipts}
 }
 
@@ -84,7 +85,7 @@ func (s *Service) acceptances(ctx context.Context, principal, goal, standing sea
 
 func (s *Service) readRubrics() ([]seam.GoalEfficiencyRubricVersion, error) {
 	var v rubricSettings
-	if _, err := s.ledger.Homes().Settings.Read(settingsSection, &v); err != nil {
+	if _, err := s.ledger.Settings.Read(settingsSection, &v); err != nil {
 		return nil, fmt.Errorf("goal efficiency: read rubrics: %w", err)
 	}
 	return v.Rubrics, nil

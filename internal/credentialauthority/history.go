@@ -3,15 +3,15 @@ package credentialauthority
 import (
 	"context"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 )
 
 // HasDurableHistory reports structural existence only: whether settings.json
 // holds any credential source, reference or stored API-key row. Disabled
 // records count. No key, locator, subject value or credential material is
 // returned.
-func HasDurableHistory(_ context.Context, db *ledger.Ledger) (bool, error) {
-	settings := db.Homes().Settings
+func HasDurableHistory(_ context.Context, db *homes.Homes) (bool, error) {
+	settings := db.Settings
 	var w credentialsWire
 	if _, err := settings.Read(credentialsSection, &w); err != nil {
 		return false, err

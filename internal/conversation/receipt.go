@@ -10,7 +10,7 @@ import (
 	"errors"
 	"log/slog"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -30,21 +30,21 @@ type RecordReceiptCoordinates struct {
 
 // RecordReceipt records a terminal non-completed outcome without touching the
 // conversation head. The operation state and receipt share one write commit.
-func RecordReceipt(ctx context.Context, l *ledger.Ledger, log *slog.Logger, operationID, receiptID string, outcome string, receipt json.RawMessage, terminalState string, coords RecordReceiptCoordinates, configRevision uint64) error {
+func RecordReceipt(ctx context.Context, l *homes.Homes, log *slog.Logger, operationID, receiptID string, outcome string, receipt json.RawMessage, terminalState string, coords RecordReceiptCoordinates, configRevision uint64) error {
 	return recordReceiptWithResult(ctx, l, log, operationID, receiptID, outcome, receipt, terminalState, coords, configRevision, nil)
 }
 
 // recordReceiptWithResult ends an operation with a non-completed outcome. The
 // result, when there is one, becomes a line in the conversation's transcript;
 // the in-process reservation is settled. The receipt itself is not stored.
-func recordReceiptWithResult(ctx context.Context, l *ledger.Ledger, log *slog.Logger, operationID, receiptID string, outcome string, _ json.RawMessage, _ string, coords RecordReceiptCoordinates, _ uint64, result *seam.Result, fileStores ...*TranscriptFiles) error {
+func recordReceiptWithResult(ctx context.Context, l *homes.Homes, log *slog.Logger, operationID, receiptID string, outcome string, _ json.RawMessage, _ string, coords RecordReceiptCoordinates, _ uint64, result *seam.Result, fileStores ...*TranscriptFiles) error {
 	if l == nil {
 		return errors.New("conversation: nil ledger")
 	}
 	if outcome == "completed" {
 		return errors.New("conversation: RecordReceipt cannot record completed outcome")
 	}
-	if err := guardOriginalDispatchTx(ctx, nil, operationID); err != nil {
+	if err := guardOriginalDispatchTx(ctx, operationID); err != nil {
 		return err
 	}
 	files, _, err := transcriptFilesForAuthority(ctx, l)
@@ -56,11 +56,11 @@ func recordReceiptWithResult(ctx context.Context, l *ledger.Ledger, log *slog.Lo
 	}
 	head, headErr := transcriptHead(ctx, files, coords.ConversationID)
 	if result != nil {
-		if err := appendTerminalResultWithFilesTx(ctx, nil, *result, files, "", result.SentKeyframe, result.HostPromptAppends); err != nil {
+		if err := appendTerminalResultWithFilesTx(ctx, *result, files, "", result.SentKeyframe, result.HostPromptAppends); err != nil {
 			return err
 		}
 	}
-	if err := settleDispatchIntentTx(ctx, nil, operationID, outcome); err != nil {
+	if err := settleDispatchIntentTx(ctx, operationID, outcome); err != nil {
 		return err
 	}
 	attrs := []any{"module", "conversation", "operation_id", operationID, "receipt_id", receiptID, "outcome", outcome,

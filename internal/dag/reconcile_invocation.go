@@ -17,9 +17,9 @@ func readDAGInvocation(ctx context.Context, store *conversation.Store, identity 
 	var out conversation.QualifiedWorkInvocation
 	var err error
 	if operation == "" {
-		out, err = store.ReadLatestQualifiedWorkInvocationTx(ctx, nil, identity, origin)
+		out, err = store.ReadLatestQualifiedWorkInvocationTx(ctx, identity, origin)
 	} else {
-		out, err = store.ReadQualifiedWorkInvocationTx(ctx, nil, identity, origin, operation)
+		out, err = store.ReadQualifiedWorkInvocationTx(ctx, identity, origin, operation)
 	}
 	var typedErr seam.TypedError
 	if errors.As(err, &typedErr) && typedErr.UnderlyingCause.Type == "work_invocation_missing" {

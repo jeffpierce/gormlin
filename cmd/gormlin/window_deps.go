@@ -1,12 +1,13 @@
 package main
 
 import (
+	"log/slog"
+
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/diaghost"
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
-	"log/slog"
 )
 
 // windowDeps holds boot-owned dependencies and the deferred configuration
@@ -21,7 +22,7 @@ type windowDeps struct {
 	cfg             config.Config
 	rev             config.Snapshot
 	gate            Gate // cef-gate result; boot rejects a windowed launch when the engine is missing
-	ledger          *ledger.Ledger
+	ledger          *homes.Homes
 	store           *conversation.Store
 	standing        seam.Conversation
 	log             *slog.Logger

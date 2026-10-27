@@ -11,7 +11,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/credentialauthority"
 	"github.com/jeffpierce/gormlin/internal/credentialsource"
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/modeldiscovery"
 	"github.com/jeffpierce/gormlin/internal/provider/anthropic"
 	"github.com/jeffpierce/gormlin/internal/provideractivation"
@@ -23,7 +23,7 @@ import (
 )
 
 type Options struct {
-	Ledger            *ledger.Ledger
+	Ledger            *homes.Homes
 	Config            *config.Authority
 	FingerprintKey    credentialauthority.FingerprintKeyProvider
 	RequestCodec      anthropic.RequestCodec
@@ -115,7 +115,7 @@ func Open(ctx context.Context, options Options) (*Resources, error) {
 		return nil, err
 	}
 	runtime := providerruntime.New(providerruntime.Options{Logger: log, RetireTimeout: runtimeRetireTimeout})
-	gens := providergeneration.New(options.Ledger, log)
+	gens := providergeneration.New(log)
 	native := newNativeResourceOwner(options, credentials, log)
 	factory, err := newRouteFactory(ctx, options, native, log)
 	if err != nil {

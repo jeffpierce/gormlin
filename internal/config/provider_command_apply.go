@@ -3,7 +3,6 @@ package config
 import (
 	"context"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/providerruntime"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -13,7 +12,7 @@ import (
 // transaction argument is unused (callers may pass nil). The receipt is built
 // for the caller and is not stored. The change is live when this returns, so
 // the caller undoes its own runtime work if a later step fails.
-func (a *Authority) ApplyPreparedProviderCommandTx(ctx context.Context, _ *ledger.WriteTx, p *PreparedProviderCommand, handoff ProviderCommandHandoff) (ProviderCommandReceipt, error) {
+func (a *Authority) ApplyPreparedProviderCommandTx(ctx context.Context, p *PreparedProviderCommand, handoff ProviderCommandHandoff) (ProviderCommandReceipt, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}

@@ -2,6 +2,7 @@ package provideractivation
 
 import (
 	"context"
+
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/providerruntime"
 )
@@ -134,21 +135,21 @@ func (a *Authority) commitProvider(ctx context.Context, p *providerPreparation, 
 	}
 	p.handoff = handoff
 	if p.reservation != nil {
-		if err = a.providers.Generations.CheckReservationTx(ctx, nil, *p.reservation); err != nil {
+		if err = a.providers.Generations.CheckReservationTx(ctx, *p.reservation); err != nil {
 			return empty, providerruntime.NotCommitted, err
 		}
 	}
-	receipt, err := a.config.ApplyPreparedProviderCommandTx(ctx, nil, p.prepared, handoff)
+	receipt, err := a.config.ApplyPreparedProviderCommandTx(ctx, p.prepared, handoff)
 	if err != nil {
 		return receipt, providerruntime.NotCommitted, err
 	}
 	if receipt.AttemptID != p.attempt || receipt.PriorRevision != p.prior.Revision || receipt.ResultingRevision != p.next.Revision || receipt.Outcome != "applied" {
 		return receipt, providerruntime.NotCommitted, failure("provider_receipt_candidate_mismatch")
 	}
-	if _, err = a.providers.Credentials.ApplyPreparedBatchTx(ctx, nil, p.credentialBatch); err != nil {
+	if _, err = a.providers.Credentials.ApplyPreparedBatchTx(ctx, p.credentialBatch); err != nil {
 		return receipt, providerruntime.NotCommitted, err
 	}
-	if err = a.checkProviderGrants(ctx, nil, p); err != nil {
+	if err = a.checkProviderGrants(ctx, p); err != nil {
 		return receipt, providerruntime.NotCommitted, err
 	}
 	return receipt, providerruntime.Committed, nil

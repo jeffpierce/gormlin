@@ -4,13 +4,12 @@ import (
 	"context"
 	"errors"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // SetPolicyParkWriter is installed once, before the store is published. The
 // conversation owner writes inside the existing admission transaction.
-func (s *Store) SetPolicyParkWriter(writer func(context.Context, *ledger.WriteTx, seam.UsageAttemptView, seam.PolicyParkPreparation) error) {
+func (s *Store) SetPolicyParkWriter(writer func(context.Context, seam.UsageAttemptView, seam.PolicyParkPreparation) error) {
 	s.policyParkWriter = writer
 }
 
@@ -23,11 +22,11 @@ func (s *Store) BeginPreparedAttempt(ctx context.Context, attribution seam.Usage
 	return s.beginAttempt(ctx, attribution, &preparation)
 }
 
-func (s *Store) retainPolicyPark(ctx context.Context, tx *ledger.WriteTx, view seam.UsageAttemptView, preparation seam.PolicyParkPreparation) error {
+func (s *Store) retainPolicyPark(ctx context.Context, view seam.UsageAttemptView, preparation seam.PolicyParkPreparation) error {
 	if s.policyParkWriter == nil {
 		return errors.New("usage: exact pending-work policy park writer is unavailable")
 	}
-	return s.policyParkWriter(ctx, tx, view, preparation)
+	return s.policyParkWriter(ctx, view, preparation)
 }
 
 func (s *Store) logPolicyPark(view seam.UsageAttemptView, preparation seam.PolicyParkPreparation) {

@@ -21,7 +21,7 @@ func (s *Store) ReadWorkingTurns(ctx context.Context, conversationID, operationI
 	if !facts.Found || facts.ConversationID != conversationID {
 		return nil, fmt.Errorf("conversation: working-turn operation is outside the calling conversation")
 	}
-	sequence, err := readWorkingTurnsTx(ctx, nil, string(operationID))
+	sequence, err := readWorkingTurnsTx(ctx, string(operationID))
 	if err != nil {
 		return nil, fmt.Errorf("conversation: read operation working turns: %w", err)
 	}

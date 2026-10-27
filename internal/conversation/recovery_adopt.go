@@ -24,7 +24,7 @@ func (s *Store) AdoptCompletedAttempt(ctx context.Context, adoption seam.Recover
 	if adoption.EventID == "" || adoption.Receipt.OperationID == "" || adoption.Receipt.OperationID == attempt.OperationID || r.CommandID == attempt.Command.CommandID || adoption.Receipt.CommandID != r.CommandID {
 		return reply, errors.New("adoption requires distinct local operation and command identity")
 	}
-	head, err := readHead(ctx, nil, string(r.ConversationID))
+	head, err := readHead(ctx, string(r.ConversationID))
 	if err != nil {
 		return reply, err
 	}
@@ -55,7 +55,7 @@ func (s *Store) AdoptCompletedAttempt(ctx context.Context, adoption seam.Recover
 	if err != nil {
 		return reply, err
 	}
-	committed, err := commitCompletedTx(ctx, nil, CommitRequest{ConversationID: head.ConversationID,
+	committed, err := commitCompletedTx(ctx, CommitRequest{ConversationID: head.ConversationID,
 		RecoverySourceOperationID: string(r.AttemptOperationID),
 		OperationID:               string(adoption.Receipt.OperationID), CommandID: string(r.CommandID), ExpectedGeneration: head.Generation,
 		UserMessage:      Message{MessageID: string(attempt.Command.MessageID), Content: userJSON},
@@ -67,7 +67,7 @@ func (s *Store) AdoptCompletedAttempt(ctx context.Context, adoption seam.Recover
 	if err = s.SetProviderAttemptState(r.AttemptOperationID, "recovered_completed"); err != nil {
 		return reply, err
 	}
-	if err := settleDispatchIntentTx(ctx, nil, string(r.AttemptOperationID), "recovered_completed"); err != nil {
+	if err := settleDispatchIntentTx(ctx, string(r.AttemptOperationID), "recovered_completed"); err != nil {
 		return reply, err
 	}
 	reply.RecoveryEventID, reply.RecoveryOperationID, reply.ReceiptID = adoption.EventID, adoption.Receipt.OperationID, adoption.Receipt.ReceiptID

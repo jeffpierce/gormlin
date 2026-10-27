@@ -8,13 +8,12 @@ import (
 	"errors"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // catalogMutation applies one conversation action. The tx is always nil: the
 // catalog has no transaction any more, wave C drops the parameter.
-type catalogMutation func(context.Context, *ledger.WriteTx, *seam.ConversationMutation) error
+type catalogMutation func(context.Context, *seam.ConversationMutation) error
 
 // actionDigest hashes an action's intent. Other conversation files still key
 // their own command records on it; the catalog itself no longer does.
@@ -86,19 +85,19 @@ func (s *Store) catalogAction(ctx context.Context, action string, owner seam.Cat
 	}()
 	hub.action.Lock()
 	defer hub.action.Unlock()
-	if err = requireEndpointTx(ctx, nil, owner.Endpoint); err != nil {
+	if err = requireEndpointTx(ctx, owner.Endpoint); err != nil {
 		return result, err
 	}
 	result = seam.ConversationMutation{CommandID: owner.CommandID, OperationID: seam.NewOpaqueID(),
 		TraceID: seam.NewOpaqueID(), ReceiptID: seam.NewOpaqueID(), Action: action, CreatedAt: time.Now().UTC()}
-	result.StandingRoute, _, err = ensureRouteTx(ctx, nil)
+	result.StandingRoute, _, err = ensureRouteTx(ctx)
 	if err != nil {
 		return result, err
 	}
-	if err = apply(ctx, nil, &result); err != nil {
+	if err = apply(ctx, &result); err != nil {
 		return result, err
 	}
-	if result.StandingRoute, err = routeTx(ctx, nil); err != nil {
+	if result.StandingRoute, err = routeTx(ctx); err != nil {
 		return result, err
 	}
 	result.CatalogRevision = hub.catalogRevision()
@@ -128,7 +127,7 @@ func checkRouteIdentity(r seam.StandingRoute, id seam.OpaqueID) error {
 
 // selectRouteTx retargets the standing route the action observed. A route that
 // changed since the action read it is refused.
-func selectRouteTx(_ context.Context, _ *ledger.WriteTx, r seam.StandingRoute, target seam.OpaqueID) error {
+func selectRouteTx(_ context.Context, r seam.StandingRoute, target seam.OpaqueID) error {
 	current, err := hub.route(r.RouteKey)
 	if err != nil {
 		return err

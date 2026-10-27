@@ -13,7 +13,7 @@ import (
 // a new tab needs its current open attachment.
 func (s *Store) SetWindowConversationState(ctx context.Context, endpoint seam.SurfaceEndpoint,
 	command seam.WindowConversationStateCommand) (seam.WindowConversationStateReceipt, error) {
-	previous, err := readWindowStateTx(ctx, nil, endpoint)
+	previous, err := readWindowStateTx(ctx, endpoint)
 	if err != nil {
 		return seam.WindowConversationStateReceipt{}, err
 	}
@@ -45,7 +45,7 @@ func (s *Store) SetWindowConversationState(ctx context.Context, endpoint seam.Su
 	if err != nil {
 		return seam.WindowConversationStateReceipt{}, err
 	}
-	state, err := readWindowStateTx(ctx, nil, endpoint)
+	state, err := readWindowStateTx(ctx, endpoint)
 	if err != nil {
 		return seam.WindowConversationStateReceipt{}, err
 	}
@@ -79,7 +79,7 @@ func validateWindowStateCommand(ctx context.Context, endpoint seam.SurfaceEndpoi
 		if tab.AttachmentRevision <= 0 {
 			return errors.New("window conversation tab attachment revision is invalid")
 		}
-		if _, err := validateAttachmentTx(ctx, nil, seam.AttachmentCoordinate{Endpoint: endpoint,
+		if _, err := validateAttachmentTx(ctx, seam.AttachmentCoordinate{Endpoint: endpoint,
 			AttachmentID: tab.AttachmentID, AttachmentRevision: tab.AttachmentRevision,
 			ConversationID: tab.ConversationID}); err != nil {
 			return err

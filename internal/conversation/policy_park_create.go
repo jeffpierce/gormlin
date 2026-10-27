@@ -6,13 +6,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // CreatePolicyParkTx registers the message-owned continuation of a held turn in
 // process. The transaction argument is unused: holds are never persisted.
-func (s *Store) CreatePolicyParkTx(_ context.Context, _ *ledger.WriteTx, view seam.UsageAttemptView, preparation seam.PolicyParkPreparation) error {
+func (s *Store) CreatePolicyParkTx(_ context.Context, view seam.UsageAttemptView, preparation seam.PolicyParkPreparation) error {
 	policyHolds.mu.Lock()
 	defer policyHolds.mu.Unlock()
 	return s.createPolicyParkLocked(view, preparation)

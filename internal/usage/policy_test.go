@@ -11,14 +11,14 @@ import (
 	"github.com/jeffpierce/gormlin/contracts/catalog"
 	"github.com/jeffpierce/gormlin/internal/config"
 	_ "github.com/jeffpierce/gormlin/internal/conversation"
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	usage "github.com/jeffpierce/gormlin/internal/usage"
 )
 
 type policyFixture struct {
 	ctx       context.Context
-	ledger    *ledger.Ledger
+	ledger    *homes.Homes
 	authority *config.Authority
 	store     *usage.Store
 	binding   catalog.ModelBinding
@@ -33,7 +33,7 @@ func newPolicyFixture(t *testing.T, limit int64) *policyFixture {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	t.Cleanup(cancel)
 	root := t.TempDir()
-	l, err := ledger.Open(ctx, filepath.Join(root, "usage.db"), nil)
+	l, err := homes.Open(filepath.Dir(filepath.Join(root, "usage.db")), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

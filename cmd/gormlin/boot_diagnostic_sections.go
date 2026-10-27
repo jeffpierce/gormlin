@@ -6,12 +6,12 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/diaghost"
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 func registerBootDiagnostics(service *diaghost.Service, sessionID string, started time.Time, opened config.Config,
-	sources []config.Source, gate Gate, db *ledger.Ledger, logsDir string) error {
+	sources []config.Source, gate Gate, db *homes.Homes, logsDir string) error {
 	rootSource := ""
 	for _, source := range sources {
 		if source.Field == "DataRoot" {
@@ -27,6 +27,6 @@ func registerBootDiagnostics(service *diaghost.Service, sessionID string, starte
 	// data_root would claim a relocation which has not happened.
 	return service.RegisterSection(seam.DiagnosticsBuild, diaghost.BuildSection(func(context.Context) (diaghost.BuildPaths, error) {
 		return diaghost.BuildPaths{ReleaseDir: gate.ReleaseDir, DataRoot: opened.DataRoot,
-			DataRootSource: rootSource, LedgerPath: db.Path(), LogDir: logsDir}, nil
+			DataRootSource: rootSource, LogDir: logsDir}, nil
 	}))
 }

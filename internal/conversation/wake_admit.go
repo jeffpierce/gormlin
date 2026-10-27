@@ -3,7 +3,6 @@ package conversation
 import (
 	"context"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -43,7 +42,7 @@ func (s *Store) AdmitWake(ctx context.Context, producer *WorkProducer, input sea
 	if err = producer.lifetime.Err(); err != nil {
 		return out, producerUnavailable("producer_capability_ended")
 	}
-	out, err = s.admitWakeTx(ctx, nil, producer, cmd, acceptedJSON, digest, key)
+	out, err = s.admitWakeTx(ctx, producer, cmd, acceptedJSON, digest, key)
 	if err != nil {
 		return out, err
 	}
@@ -52,7 +51,7 @@ func (s *Store) AdmitWake(ctx context.Context, producer *WorkProducer, input sea
 		return out, err
 	}
 	if len(hooks) == 1 && hooks[0] != nil {
-		if err = hooks[0](ctx, nil, out); err != nil {
+		if err = hooks[0](ctx, out); err != nil {
 			s.withdrawWake(out.WorkOriginID, "commit_hook_refused")
 			return out, err
 		}
@@ -78,8 +77,8 @@ func (s *Store) withdrawWake(id seam.OpaqueID, cause string) {
 	s.log.Info("conversation.wake.withdrawn", "module", "conversation", "work_origin_id", id, "cause", cause)
 }
 
-func validateProducerWake(ctx context.Context, tx *ledger.WriteTx, identity seam.WorkProducerIdentity, cmd seam.WakeCreateCommand) error {
-	if err := validateProducerWakeSource(ctx, tx, identity, cmd); err != nil {
+func validateProducerWake(ctx context.Context, identity seam.WorkProducerIdentity, cmd seam.WakeCreateCommand) error {
+	if err := validateProducerWakeSource(ctx, identity, cmd); err != nil {
 		return err
 	}
 	if cmd.Destination.ConversationID != cmd.Source.ConversationID || cmd.Destination.StandingAgentID != cmd.Source.StandingAgentID {
@@ -88,8 +87,8 @@ func validateProducerWake(ctx context.Context, tx *ledger.WriteTx, identity seam
 	return nil
 }
 
-func validateProducerWakeSource(ctx context.Context, _ *ledger.WriteTx, identity seam.WorkProducerIdentity, cmd seam.WakeCreateCommand) error {
-	current, err := coordinateTx(ctx, nil, identity.ConversationID)
+func validateProducerWakeSource(ctx context.Context, identity seam.WorkProducerIdentity, cmd seam.WakeCreateCommand) error {
+	current, err := coordinateTx(ctx, identity.ConversationID)
 	if err != nil {
 		return err
 	}

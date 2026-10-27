@@ -3,9 +3,10 @@ package runartifacts
 import (
 	"context"
 	"errors"
-	"github.com/jeffpierce/gormlin/internal/procspawn"
 	"path/filepath"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/procspawn"
 
 	"github.com/jeffpierce/gormlin/internal/objects"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -39,7 +40,7 @@ func (s *Store) OpenRunArtifact(ctx context.Context, endpoint seam.SurfaceEndpoi
 func (s *Store) prepareOpen(ctx context.Context, endpoint seam.SurfaceEndpoint, command seam.RunArtifactsOpenCommand, config EditorConfig) (seam.RunArtifactsOpenReceipt, objects.Ref, *seam.RunArtifactAction, error) {
 	receipt := seam.RunArtifactsOpenReceipt{CommandID: command.CommandID, RunID: command.RunID, ArtifactID: command.ArtifactID, SourceID: command.SourceID, LocationID: command.LocationID}
 	if s.endpoints != nil {
-		if err := s.endpoints.ValidateEndpointTx(ctx, nil, endpoint); err != nil {
+		if err := s.endpoints.ValidateEndpointTx(ctx, endpoint); err != nil {
 			return receipt, objects.Ref{}, nil, err
 		}
 	}

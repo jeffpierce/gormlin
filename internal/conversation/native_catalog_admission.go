@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -27,12 +26,12 @@ type nativeCatalogStoredRefresh struct {
 
 type liveRefresh = nativeCatalogStoredRefresh
 
-func (s *Store) consumeNativeCatalogRefreshTx(ctx context.Context, _ *ledger.WriteTx, cmd seam.SendCommand, accepted seam.Accepted) error {
+func (s *Store) consumeNativeCatalogRefreshTx(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted) error {
 	if cmd.Origin == nil || cmd.Origin.Kind != "local-gui" {
 		return nil
 	}
 	if accepted.NativeCatalogRefresh == nil {
-		if _, err := loadNativeCatalogRefreshByConversationTx(ctx, nil, cmd.ConversationID); err == nil {
+		if _, err := loadNativeCatalogRefreshByConversationTx(ctx, cmd.ConversationID); err == nil {
 			return nativeCatalogStale("refresh_reference_missing", "A prepared native catalog refresh must be explicitly attached to this send.")
 		}
 		return nil
@@ -46,14 +45,14 @@ func (s *Store) consumeNativeCatalogRefreshTx(ctx context.Context, _ *ledger.Wri
 		return nativeCatalogStale("refresh_config_changed", "The prepared native catalog refresh configuration changed before dispatch.")
 	}
 	query := nativeCatalogQueryForCommand(cmd, ref.Snapshot)
-	candidate, err := qualifyNativeCatalogTx(ctx, nil, query, ref.Snapshot)
+	candidate, err := qualifyNativeCatalogTx(ctx, query, ref.Snapshot)
 	if err != nil {
 		return err
 	}
 	if err := validateNativeCatalogRefreshRef(ref, candidate, cmd, ref.Snapshot); err != nil {
 		return err
 	}
-	stored, err := loadNativeCatalogRefreshByCommandTx(ctx, nil, ref.CommandID)
+	stored, err := loadNativeCatalogRefreshByCommandTx(ctx, ref.CommandID)
 	if err != nil {
 		return err
 	}
@@ -66,7 +65,7 @@ func (s *Store) consumeNativeCatalogRefreshTx(ctx context.Context, _ *ledger.Wri
 	if err := validateStoredNativeCatalogRefresh(stored, candidate, cmd); err != nil {
 		return err
 	}
-	if err := validateNativeCatalogRefreshPrincipalTx(ctx, nil, stored, cmd.Origin.Endpoint); err != nil {
+	if err := validateNativeCatalogRefreshPrincipalTx(ctx, stored, cmd.Origin.Endpoint); err != nil {
 		return err
 	}
 	if !finishNativeCatalogRefresh(ref.CommandID, "consumed", accepted.OperationID) {
@@ -91,7 +90,7 @@ func finishNativeCatalogRefresh(commandID seam.OpaqueID, state string, operation
 }
 
 // loadNativeCatalogRefreshByCommandTx returns sql.ErrNoRows when none exists.
-func loadNativeCatalogRefreshByCommandTx(_ context.Context, _ catalogReader, commandID seam.OpaqueID) (nativeCatalogStoredRefresh, error) {
+func loadNativeCatalogRefreshByCommandTx(_ context.Context, commandID seam.OpaqueID) (nativeCatalogStoredRefresh, error) {
 	live.mu.Lock()
 	defer live.mu.Unlock()
 	for _, r := range live.refreshes {
@@ -103,7 +102,7 @@ func loadNativeCatalogRefreshByCommandTx(_ context.Context, _ catalogReader, com
 }
 
 // loadNativeCatalogRefreshByConversationTx returns the newest pending refresh.
-func loadNativeCatalogRefreshByConversationTx(_ context.Context, _ catalogReader, conversationID seam.OpaqueID) (nativeCatalogStoredRefresh, error) {
+func loadNativeCatalogRefreshByConversationTx(_ context.Context, conversationID seam.OpaqueID) (nativeCatalogStoredRefresh, error) {
 	live.mu.Lock()
 	defer live.mu.Unlock()
 	for i := len(live.refreshes) - 1; i >= 0; i-- {
@@ -124,7 +123,7 @@ func validateStoredNativeCatalogRefresh(stored nativeCatalogStoredRefresh, candi
 	return nil
 }
 
-func validateNativeCatalogRefreshPrincipalTx(_ context.Context, _ catalogReader, stored nativeCatalogStoredRefresh, endpoint seam.SurfaceEndpoint) error {
+func validateNativeCatalogRefreshPrincipalTx(_ context.Context, stored nativeCatalogStoredRefresh, endpoint seam.SurfaceEndpoint) error {
 	live.mu.Lock()
 	saved, ok := live.endpoints[stored.endpoint.EndpointID]
 	live.mu.Unlock()

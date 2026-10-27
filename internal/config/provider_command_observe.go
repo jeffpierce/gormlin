@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -16,12 +15,12 @@ func (a *Authority) ObservePreparedProviderCommand(ctx context.Context, p *Prepa
 	if a == nil || a.ledger == nil || p == nil || p.authority != a {
 		return Snapshot{}, ProviderCommandReceipt{}, false, configError(seam.CodeConfigInvalid, "provider_observation_owner", "The provider command observation belongs to a different configuration authority.")
 	}
-	return a.ObservePreparedProviderCommandTx(ctx, nil, p)
+	return a.ObservePreparedProviderCommandTx(ctx, p)
 }
 
 // ObservePreparedProviderCommandTx is ObservePreparedProviderCommand for callers
 // that still hold a read transaction; it is unused.
-func (a *Authority) ObservePreparedProviderCommandTx(_ context.Context, _ *ledger.ReadTx, p *PreparedProviderCommand) (Snapshot, ProviderCommandReceipt, bool, error) {
+func (a *Authority) ObservePreparedProviderCommandTx(_ context.Context, p *PreparedProviderCommand) (Snapshot, ProviderCommandReceipt, bool, error) {
 	if a == nil || a.ledger == nil || p == nil || p.authority != a {
 		return Snapshot{}, ProviderCommandReceipt{}, false, configError(seam.CodeConfigInvalid, "provider_observation_owner", "The provider command observation belongs to a different configuration authority.")
 	}

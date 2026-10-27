@@ -28,6 +28,6 @@ type LegacyDefinition struct {
 // ReadLegacyDefinitions returns nothing: the ledger tables that held agent
 // definitions are deleted and nothing is carried over from them. An agent is
 // defined by its Palace entries.
-func ReadLegacyDefinitions(_ context.Context, _ QueryRunner) ([]LegacyDefinition, error) {
+func ReadLegacyDefinitions(_ context.Context) ([]LegacyDefinition, error) {
 	return nil, nil
 }

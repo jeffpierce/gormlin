@@ -39,7 +39,7 @@ func validateChildResultCaptureCommand(cmd seam.ChildResultCaptureCommand) error
 // checkChildResultCommandCollision used to refuse a command id that any
 // ledger table already held. Command ids are no longer remembered, so there is
 // nothing to collide with.
-func checkChildResultCommandCollision(_ context.Context, _ catalogReader, _ seam.OpaqueID) error {
+func checkChildResultCommandCollision(_ context.Context, _ seam.OpaqueID) error {
 	return nil
 }
 
@@ -89,7 +89,7 @@ func (s *Store) captureChildResult(ctx context.Context, producer *WorkProducer, 
 		s.log.Info("conversation.child.result_capture_deduplicated", "module", "conversation", "command_id", command.CommandID, "result_id", existing.ResultID, "source_receipt_id", existing.Source.ReceiptID)
 		return existing, nil
 	}
-	if err = producer.validator(ctx, nil, producer.identity, command.ProducerRevision); err != nil {
+	if err = producer.validator(ctx, producer.identity, command.ProducerRevision); err != nil {
 		return empty, typedAdmissionError(err, seam.CodeRouteUnavailable, seam.PhaseRouting, "producer_resource_refused", "The child result producer is unavailable.")
 	}
 	principal, err := joinCurrentPrincipal(ctx)
@@ -99,7 +99,7 @@ func (s *Store) captureChildResult(ctx context.Context, producer *WorkProducer, 
 	if principal != producer.identity.PrincipalID {
 		return empty, producerUnavailable("principal_mismatch")
 	}
-	obs, err := resolveChildOutcomeTx(ctx, nil, producer, command.ChildWorkOriginID, command.Source)
+	obs, err := resolveChildOutcomeTx(ctx, producer, command.ChildWorkOriginID, command.Source)
 	if err != nil {
 		return empty, err
 	}

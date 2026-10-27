@@ -5,28 +5,27 @@ import (
 	"database/sql"
 	"reflect"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // validateLiveControlActorTx is the current actor authorization witness. It
 // deliberately does not qualify the target: a principal may control a
 // different accepted operation than the one which supplied the actor proof.
-func validateLiveControlActorTx(ctx context.Context, _ *ledger.WriteTx, actor seam.LiveControlActor) error {
+func validateLiveControlActorTx(ctx context.Context, actor seam.LiveControlActor) error {
 	if err := validateLiveControlActor(actor); err != nil {
 		return err
 	}
-	return validateLiveControlActorReadTx(ctx, nil, actor)
+	return validateLiveControlActorReadTx(ctx, actor)
 }
 
-func validateLiveControlActorReadTx(ctx context.Context, q catalogReader, actor seam.LiveControlActor) error {
+func validateLiveControlActorReadTx(ctx context.Context, actor seam.LiveControlActor) error {
 	if err := validateLiveControlActor(actor); err != nil {
 		return err
 	}
 	if actor.Endpoint != nil {
-		return requireEndpointTx(ctx, q, *actor.Endpoint)
+		return requireEndpointTx(ctx, *actor.Endpoint)
 	}
-	accepted, origin, err := readAcceptedDispatch(ctx, q, actor.OperationID)
+	accepted, origin, err := readAcceptedDispatch(ctx, actor.OperationID)
 	if err != nil {
 		return err
 	}
@@ -43,7 +42,7 @@ func validateLiveControlActorReadTx(ctx context.Context, q catalogReader, actor 
 	if durablePrincipal == "" || actor.PrincipalID != durablePrincipal {
 		return admissionConflict("live_control_actor_principal", "The AI live-control actor principal is not the accepted durable principal.")
 	}
-	return requireToolStarted(ctx, nil, actor.OperationID, actor.ToolCallID)
+	return requireToolStarted(ctx, actor.OperationID, actor.ToolCallID)
 }
 
 type catalogRowsReader interface {
@@ -53,7 +52,7 @@ type catalogRowsReader interface {
 
 // readAcceptedDispatch returns the in-process acceptance of a running
 // operation. The q parameter is unused (wave C removes it).
-func readAcceptedDispatch(_ context.Context, _ catalogReader, operationID seam.OpaqueID) (seam.Accepted, seam.AcceptedOrigin, error) {
+func readAcceptedDispatch(_ context.Context, operationID seam.OpaqueID) (seam.Accepted, seam.AcceptedOrigin, error) {
 	factsMu.Lock()
 	defer factsMu.Unlock()
 	f := opFacts[operationID]
@@ -79,7 +78,7 @@ func readAcceptedDispatch(_ context.Context, _ catalogReader, operationID seam.O
 	return accepted, origin, nil
 }
 
-func requireToolStarted(_ context.Context, _ catalogRowsReader, operationID seam.OpaqueID, toolCallID string) error {
+func requireToolStarted(_ context.Context, operationID seam.OpaqueID, toolCallID string) error {
 	factsMu.Lock()
 	defer factsMu.Unlock()
 	if f := opFacts[operationID]; f != nil && f.tools[toolCallID] {

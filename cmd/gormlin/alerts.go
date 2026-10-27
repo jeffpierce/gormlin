@@ -8,11 +8,11 @@ import (
 	"github.com/jeffpierce/gormlin/internal/alerts"
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/discord"
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func composeAlertsAuthority(l *ledger.Ledger, cfg *config.Authority, policy seam.RequestPolicyReader, log *slog.Logger) seam.AlertsAuthority {
+func composeAlertsAuthority(l *homes.Homes, cfg *config.Authority, policy seam.RequestPolicyReader, log *slog.Logger) seam.AlertsAuthority {
 	authority := alerts.NewAuthority(alerts.NewStore(l, log), cfg, policy, log)
 	if money, ok := policy.(seam.MoneyPolicyReader); ok {
 		authority.SetMoneyPolicyReader(money)
@@ -23,7 +23,7 @@ func composeAlertsAuthority(l *ledger.Ledger, cfg *config.Authority, policy seam
 // composeAlerts returns the concrete authority, not the seam interface: the
 // activation route (activation.go) hands it a window focus path and resolves
 // activations through it, and neither verb belongs on the page-facing seam.
-func composeAlerts(l *ledger.Ledger, cfg *config.Authority, policy seam.RequestPolicyReader,
+func composeAlerts(l *homes.Homes, cfg *config.Authority, policy seam.RequestPolicyReader,
 	targets seam.RequestTargetsProjector,
 	hwnd uintptr, taskbarReady <-chan struct{}, taskbarReadyError func() error, log *slog.Logger) (*alerts.Authority, *alertDeliveries) {
 	store := alerts.NewStore(l, log)

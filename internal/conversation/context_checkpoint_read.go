@@ -36,8 +36,8 @@ func (h *contextHub) checkpointsOf(conversationID seam.OpaqueID, maxGeneration i
 // the accepted dispatch that produced it, with the working-turn revision the
 // checkpoint claims. Past heads are known by generation only: a generation
 // older than the current head is accepted as named.
-func validateCheckpointTarget(ctx context.Context, q catalogReader, target seam.ContextCheckpointTarget, requireLatest bool) error {
-	current, err := coordinateTx(ctx, q, target.ConversationID)
+func validateCheckpointTarget(ctx context.Context, target seam.ContextCheckpointTarget, requireLatest bool) error {
+	current, err := coordinateTx(ctx, target.ConversationID)
 	var typed seam.TypedError
 	if errors.As(err, &typed) && typed.Code == seam.CodeConversationMissing {
 		return conversationMissing("context_checkpoint_head_missing")
@@ -58,7 +58,7 @@ func validateCheckpointTarget(ctx context.Context, q catalogReader, target seam.
 	if !facts.Found {
 		return conversationMissing("context_checkpoint_dispatch_missing")
 	}
-	accepted, _, err := readAcceptedDispatch(ctx, q, target.OperationID)
+	accepted, _, err := readAcceptedDispatch(ctx, target.OperationID)
 	if err != nil {
 		return err
 	}
@@ -67,7 +67,7 @@ func validateCheckpointTarget(ctx context.Context, q catalogReader, target seam.
 		facts.ExpectedHeadID != target.HeadID || facts.ExpectedGeneration != target.Generation {
 		return admissionConflict("context_checkpoint_dispatch", "The checkpoint target is not the exact accepted dispatch head.")
 	}
-	turns, err := readWorkingTurnsTx(ctx, nil, string(target.OperationID))
+	turns, err := readWorkingTurnsTx(ctx, string(target.OperationID))
 	if err != nil {
 		return err
 	}
@@ -96,10 +96,10 @@ func (s *Store) LoadContextCheckpoint(ctx context.Context, target seam.ContextCh
 		!boundedIdentity(string(target.OperationID), 512) || target.Generation < 0 {
 		return nil, admissionProtocol("context_checkpoint_target", "The checkpoint read target is invalid.")
 	}
-	if err := validateCheckpointTarget(ctx, nil, target, false); err != nil {
+	if err := validateCheckpointTarget(ctx, target, false); err != nil {
 		return nil, err
 	}
-	current, err := coordinateTx(ctx, nil, target.ConversationID)
+	current, err := coordinateTx(ctx, target.ConversationID)
 	if err != nil {
 		return nil, err
 	}
@@ -141,7 +141,7 @@ func checkpointCreatorMatches(ctx context.Context, cp seam.ContextCheckpoint) (b
 	if err != nil || !facts.Found {
 		return false, err
 	}
-	accepted, _, err := readAcceptedDispatch(ctx, nil, cp.CreatedByOperationID)
+	accepted, _, err := readAcceptedDispatch(ctx, cp.CreatedByOperationID)
 	if err != nil {
 		return false, err
 	}

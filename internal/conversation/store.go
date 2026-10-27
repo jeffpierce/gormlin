@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/config"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -20,15 +21,15 @@ import (
 // The concrete functions in commit.go, standing.go, and transcript.go remain
 // the implementation; Store only converts identities, shapes, and errors.
 type Store struct {
-	ledger                          *ledger.Ledger
+	ledger                          *homes.Homes
 	log                             *slog.Logger
 	standingAuthority               *config.Authority
-	configRevisionCheck             func(context.Context, *ledger.WriteTx, uint64) error
-	workBindingValidator            func(context.Context, *ledger.WriteTx, uint64, seam.WorkBindingIntent) error
-	workDispatchValidator           func(context.Context, *ledger.WriteTx, uint64, seam.WorkBindingIntent, seam.Accepted) error
-	workRouteModelValidator         func(context.Context, *ledger.WriteTx, uint64, seam.RouteModelCoordinate) error
-	workRouteModelDispatchValidator func(context.Context, *ledger.WriteTx, uint64, seam.RouteModelCoordinate, seam.Accepted) error
-	qualifyWorkerTargetTx           func(context.Context, *ledger.WriteTx, seam.DAGWorkerIdentity) (seam.DAGWorkerTarget, error)
+	configRevisionCheck             func(context.Context, uint64) error
+	workBindingValidator            func(context.Context, uint64, seam.WorkBindingIntent) error
+	workDispatchValidator           func(context.Context, uint64, seam.WorkBindingIntent, seam.Accepted) error
+	workRouteModelValidator         func(context.Context, uint64, seam.RouteModelCoordinate) error
+	workRouteModelDispatchValidator func(context.Context, uint64, seam.RouteModelCoordinate, seam.Accepted) error
+	qualifyWorkerTargetTx           func(context.Context, seam.DAGWorkerIdentity) (seam.DAGWorkerTarget, error)
 	hostProcessObserver             seam.HostProcessObserver
 	dispatchActivityReader          seam.DispatchActivityReader
 	modelAgentPreferenceReader      seam.ConversationAgentPreferenceReader
@@ -51,14 +52,14 @@ func (s *Store) SetStandingAgentAuthority(authority *config.Authority) {
 
 // SetConfigRevisionCheck is configured once before the production store is
 // shared. The config owner fences acceptance inside the journal transaction.
-func (s *Store) SetConfigRevisionCheck(check func(context.Context, *ledger.WriteTx, uint64) error) {
+func (s *Store) SetConfigRevisionCheck(check func(context.Context, uint64) error) {
 	s.configRevisionCheck = check
 }
 
 // SetDAGWorkerTargetQualifier installs the DAG-owned exact target reader once
 // at startup. Conversation persists the resulting coordinate but never reads
 // DAG tables or reconstructs their qualification query.
-func (s *Store) SetDAGWorkerTargetQualifier(check func(context.Context, *ledger.WriteTx, seam.DAGWorkerIdentity) (seam.DAGWorkerTarget, error)) {
+func (s *Store) SetDAGWorkerTargetQualifier(check func(context.Context, seam.DAGWorkerIdentity) (seam.DAGWorkerTarget, error)) {
 	s.qualifyWorkerTargetTx = check
 }
 
@@ -69,7 +70,7 @@ func (s *Store) SetInboxSourcePolicy(policy InboxSourcePolicy) {
 }
 
 // NewStore builds the seam-facing adapter over an opened, migrated ledger.
-func NewStore(l *ledger.Ledger, log *slog.Logger) *Store {
+func NewStore(l *homes.Homes, log *slog.Logger) *Store {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -90,7 +91,7 @@ func (s *Store) EnableTranscriptFiles(ctx context.Context, absRoot string) error
 	if err != nil {
 		return err
 	}
-	if err := recordTranscriptRoot(ctx, s.ledger, files.root); err != nil {
+	if err := recordTranscriptRoot(ctx, files.root); err != nil {
 		return err
 	}
 	if err := registerTranscriptFiles(s.ledger, files); err != nil {
@@ -117,7 +118,7 @@ func (s *Store) LoadTranscript(ctx context.Context, conversationID seam.OpaqueID
 	var t Transcript
 	var err error
 	if s.transcriptFiles != nil {
-		t, err = loadTranscriptWithFiles(ctx, s.ledger, string(conversationID), s.transcriptFiles)
+		t, err = loadTranscriptWithFiles(ctx, string(conversationID), s.transcriptFiles)
 	} else {
 		t, err = LoadTranscript(ctx, s.ledger, string(conversationID))
 	}

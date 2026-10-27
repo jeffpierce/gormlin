@@ -11,7 +11,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -54,13 +54,13 @@ func digestBytes(data []byte) string {
 
 // OpenAuthority opens the saved configuration from settings.json or seeds it
 // exactly once. It never migrates or opens a database.
-func OpenAuthority(ctx context.Context, l *ledger.Ledger, seed Config, log *slog.Logger) (*Authority, error) {
+func OpenAuthority(ctx context.Context, l *homes.Homes, seed Config, log *slog.Logger) (*Authority, error) {
 	return OpenAuthorityWithOptions(ctx, l, seed, InitialSeedOptions{}, log)
 }
 
 // OpenAuthorityWithOptions chooses the first provider graph when it seeds.
 // l is only the carrier of the data root's homes while packages move off it.
-func OpenAuthorityWithOptions(ctx context.Context, l *ledger.Ledger, seed Config, options InitialSeedOptions, log *slog.Logger) (*Authority, error) {
+func OpenAuthorityWithOptions(ctx context.Context, l *homes.Homes, seed Config, options InitialSeedOptions, log *slog.Logger) (*Authority, error) {
 	if l == nil {
 		return nil, configError(seam.CodePolicyUnavailable, "homes_missing", "Durable configuration is unavailable.")
 	}
@@ -82,7 +82,7 @@ func OpenAuthorityWithOptions(ctx context.Context, l *ledger.Ledger, seed Config
 		return nil, err
 	}
 	seed.BootstrapInputDigest = digest
-	settings := l.Homes().Settings
+	settings := l.Settings
 	var raw json.RawMessage
 	found, err := settings.Read(settingsSection, &raw)
 	if err != nil {
@@ -170,7 +170,7 @@ func (a *Authority) persistLocked(cfg Config) error {
 	if err != nil {
 		return configError(seam.CodeConfigInvalid, "provider_state_persistence_hold", "Provider state uses a route descriptor that is not registered for durable configuration.")
 	}
-	if err := a.ledger.Homes().Settings.Write(settingsSection, stored); err != nil {
+	if err := a.ledger.Settings.Write(settingsSection, stored); err != nil {
 		a.log.Error("configuration persist failed", "module", "config", "revision", a.revision, "cause", err.Error())
 		return err
 	}

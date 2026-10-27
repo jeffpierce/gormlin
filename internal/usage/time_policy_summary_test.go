@@ -6,13 +6,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 func TestTimePolicySummaryClipsAndUnionsExactRouteModelLane(t *testing.T) {
 	ctx := context.Background()
-	db, err := ledger.Open(ctx, filepath.Join(t.TempDir(), "time-policy.db"), nil)
+	db, err := homes.Open(filepath.Dir(filepath.Join(t.TempDir(), "time-policy.db")), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,7 +5,6 @@ import (
 	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -96,7 +95,7 @@ func (e *Executor) publishOne(ctx context.Context, producer *conversation.WorkPr
 			return at("read_goal_child_snapshot", readErr)
 		}
 	}
-	var hook func(context.Context, *ledger.WriteTx) error
+	var hook func(context.Context) error
 	if e.goalChildren != nil && captured.Selected {
 		state := string(obs.Outcome)
 		if state == "cancelled" {
@@ -105,8 +104,8 @@ func (e *Executor) publishOne(ctx context.Context, producer *conversation.WorkPr
 		if state != "completed" && state != "canceled" {
 			state = "failed"
 		}
-		hook = func(hookCtx context.Context, tx *ledger.WriteTx) error {
-			return e.goalChildren.RecordGoalChildOriginOutcomeTx(hookCtx, tx, captured.Snapshot.GoalID, obs.ChildWorkOriginID, state, obs.SourceObservedAt)
+		hook = func(hookCtx context.Context) error {
+			return e.goalChildren.RecordGoalChildOriginOutcomeTx(hookCtx, captured.Snapshot.GoalID, obs.ChildWorkOriginID, state, obs.SourceObservedAt)
 		}
 	}
 	if _, err := e.store.PublishChildResultWithHook(ctx, producer, cmd, hook); err != nil {

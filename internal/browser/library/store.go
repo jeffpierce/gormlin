@@ -7,7 +7,7 @@ import (
 	"sort"
 	"sync"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -27,7 +27,7 @@ type Snapshot struct {
 // files (see files.go); the session (tabs, answer references, close fences,
 // Palace-save intents, forward links) is in-process and ends with the process.
 type Store struct {
-	ledger *ledger.Ledger // only for ledger.Homes() until wave C
+	ledger *homes.Homes // only for ledger.Homes() until wave C
 	mem    *memory
 	hist   historyCache
 }
@@ -51,7 +51,7 @@ var (
 	active   *memory
 )
 
-func NewStore(l *ledger.Ledger) *Store {
+func NewStore(l *homes.Homes) *Store {
 	m := &memory{closes: map[string]struct{}{}, palace: map[string]*answerPalaceRow{}}
 	activeMu.Lock()
 	active = m

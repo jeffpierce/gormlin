@@ -44,7 +44,7 @@ func (s *Store) verifyCurrentAttempt(ctx context.Context, row proposalRow) error
 	if err != nil {
 		return err
 	}
-	target, _, err := s.qualifyPublicationTx(ctx, nil, id, "")
+	target, _, err := s.qualifyPublicationTx(ctx, id, "")
 	if err != nil {
 		return err
 	}

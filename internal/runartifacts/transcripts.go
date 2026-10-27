@@ -69,7 +69,7 @@ func (s *Store) storeTranscriptExport(ctx context.Context, target seam.RunTransc
 	if err != nil {
 		return err
 	}
-	if err = s.transcriptTargets.ValidateRunTranscriptTargetTx(ctx, nil, target); err != nil {
+	if err = s.transcriptTargets.ValidateRunTranscriptTargetTx(ctx, target); err != nil {
 		return err
 	}
 	coverage := map[string]any{"conversation_id": target.ConversationID, "head_id": transcript.Conversation.HeadID, "generation": transcript.Conversation.Generation,

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"sort"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -40,7 +39,7 @@ func (s *Store) Read(_ context.Context, principal, id seam.OpaqueID) (seam.Heart
 
 // ReadScheduleTx and ReadOccurrenceTx keep their transaction parameter for
 // wave C to delete; they read the same in-process state as Read.
-func (s *Store) ReadScheduleTx(ctx context.Context, _ *ledger.WriteTx, principal, id seam.OpaqueID) (seam.HeartbeatSchedule, error) {
+func (s *Store) ReadScheduleTx(ctx context.Context, principal, id seam.OpaqueID) (seam.HeartbeatSchedule, error) {
 	return s.Read(ctx, principal, id)
 }
 
@@ -95,7 +94,7 @@ func (s *Store) ReadOccurrence(_ context.Context, principal, id seam.OpaqueID) (
 	return copyOccurrence(o), nil
 }
 
-func (s *Store) ReadOccurrenceTx(ctx context.Context, _ *ledger.WriteTx, principal, id seam.OpaqueID) (seam.HeartbeatOccurrence, error) {
+func (s *Store) ReadOccurrenceTx(ctx context.Context, principal, id seam.OpaqueID) (seam.HeartbeatOccurrence, error) {
 	return s.ReadOccurrence(ctx, principal, id)
 }
 

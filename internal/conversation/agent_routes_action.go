@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/config"
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -29,7 +28,7 @@ func (s *Store) SelectAgentRoute(ctx context.Context, cmd seam.SelectAgentRouteC
 		return result, catalogError(seam.CodeProtocolUnqualified, "agent_route_command_invalid", "The agent route selection is incomplete or invalid.")
 	}
 	preparedRevision, preparedAgent, prepareErr := s.prepareCurrentAgentDefinition(ctx, cmd.StandingAgentID)
-	if err = requireEndpointTx(ctx, nil, cmd.Endpoint); err != nil {
+	if err = requireEndpointTx(ctx, cmd.Endpoint); err != nil {
 		return result, err
 	}
 	if prepareErr != nil {
@@ -37,21 +36,21 @@ func (s *Store) SelectAgentRoute(ctx context.Context, cmd seam.SelectAgentRouteC
 	}
 	hub.action.Lock()
 	defer hub.action.Unlock()
-	snapshot, err := activeConfigTx(ctx, nil)
+	snapshot, err := activeConfigTx(ctx)
 	if err != nil {
 		return result, err
 	}
 	if s.standingAuthority != nil && snapshot.Revision != preparedRevision {
 		return result, catalogError(seam.CodeConfigStale, "agent_config_changed", "Agent configuration changed before route selection. Refresh and try again.")
 	}
-	definition, err := s.configResolveEnabledAgentTx(ctx, nil, snapshot.Revision, cmd.StandingAgentID, preparedAgent)
+	definition, err := s.configResolveEnabledAgentTx(ctx, snapshot.Revision, cmd.StandingAgentID, preparedAgent)
 	if err != nil {
 		return result, err
 	}
 	if definition == nil || !definition.Enabled {
 		return result, catalogError(seam.CodeAgentDisabled, "agent_disabled", "This standing-agent is disabled or unconfigured.")
 	}
-	current, routeErr := agentRouteTx(ctx, nil, cmd.StandingAgentID)
+	current, routeErr := agentRouteTx(ctx, cmd.StandingAgentID)
 	missing := errors.Is(routeErr, sql.ErrNoRows)
 	if missing {
 		if cmd.ExpectedRouteRevision != 0 {
@@ -62,7 +61,7 @@ func (s *Store) SelectAgentRoute(ctx context.Context, cmd seam.SelectAgentRouteC
 	} else if current.Revision != cmd.ExpectedRouteRevision || cmd.ExpectedRouteRevision == 0 {
 		return result, catalogError(seam.CodeStandingRouteStale, "route_revision_mismatch", "The standing-agent route changed; refresh it before selecting a target.")
 	}
-	target, err := coordinateTx(ctx, nil, cmd.ConversationID)
+	target, err := coordinateTx(ctx, cmd.ConversationID)
 	if err != nil {
 		return result, err
 	}
@@ -80,8 +79,8 @@ func (s *Store) SelectAgentRoute(ctx context.Context, cmd seam.SelectAgentRouteC
 	return result, nil
 }
 
-func (s *Store) configResolveEnabledAgentTx(ctx context.Context, tx *ledger.WriteTx, revision uint64, id seam.OpaqueID, prepared *config.PreparedStandingAgent) (*seam.StandingAgentDefinition, error) {
-	definition, err := s.verifyAgentDefinitionTx(ctx, tx, revision, id, prepared)
+func (s *Store) configResolveEnabledAgentTx(ctx context.Context, revision uint64, id seam.OpaqueID, prepared *config.PreparedStandingAgent) (*seam.StandingAgentDefinition, error) {
+	definition, err := s.verifyAgentDefinitionTx(ctx, revision, id, prepared)
 	if err != nil {
 		return nil, err
 	}

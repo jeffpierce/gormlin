@@ -6,14 +6,13 @@ import (
 	"errors"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // readContinuation assembles what the next native turn needs: the completed
 // receipt at the head (from the transcript), the process's pending provider
 // attempts, any recovery grant and any native abandonment of this head.
-func readContinuation(ctx context.Context, _ *ledger.ReadTx, conversationID, headID string) (*seam.ContinuationSnapshot, error) {
+func readContinuation(ctx context.Context, conversationID, headID string) (*seam.ContinuationSnapshot, error) {
 	out := &seam.ContinuationSnapshot{}
 	current, count, err := completedHeadReceiptAt(ctx, conversationID, headID)
 	if err != nil {
@@ -27,17 +26,17 @@ func readContinuation(ctx context.Context, _ *ledger.ReadTx, conversationID, hea
 			setLegacyInstructionError(out, "native legacy attribution: current receipt is not valid JSON")
 		} else {
 			out.Receipt = &receipt
-			if err := readNativeLegacyDefinitions(ctx, nil, conversationID, current, receipt, out); err != nil {
+			if err := readNativeLegacyDefinitions(ctx, conversationID, current, receipt, out); err != nil {
 				return nil, err
 			}
 		}
 	}
 	out.Pending = pendingProviderAttempts(seam.OpaqueID(conversationID))
-	out.Recovery, err = readRecoveryGrant(ctx, nil, conversationID)
+	out.Recovery, err = readRecoveryGrant(ctx, conversationID)
 	if err != nil {
 		return out, err
 	}
-	out.NativeAbandon, err = readNativeAbandonContext(ctx, nil, conversationID, headID, int(current.generation))
+	out.NativeAbandon, err = readNativeAbandonContext(ctx, conversationID, headID, int(current.generation))
 	return out, err
 }
 
@@ -78,7 +77,7 @@ func transitionProviderAttempt(operationID seam.OpaqueID, to string) bool {
 }
 
 func (s *Store) BeginProviderAttempt(ctx context.Context, attempt seam.ProviderAttempt) error {
-	head, err := readHead(ctx, nil, string(attempt.Command.ConversationID))
+	head, err := readHead(ctx, string(attempt.Command.ConversationID))
 	if err != nil {
 		return err
 	}

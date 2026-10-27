@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -29,7 +28,7 @@ type boardConversationActivity struct {
 // ReadBoardLaneActivityTx verifies the exact conversations retained by one
 // selected lane. The caller already owns the read transaction and has checked
 // the DAG principal/run scope.
-func (s *Store) ReadBoardLaneActivityTx(ctx context.Context, _ *ledger.ReadTx, principal, agent seam.OpaqueID, coordinates []seam.ConversationCoordinate) (BoardLaneActivity, error) {
+func (s *Store) ReadBoardLaneActivityTx(ctx context.Context, principal, agent seam.OpaqueID, coordinates []seam.ConversationCoordinate) (BoardLaneActivity, error) {
 	if principal == "" || agent == "" {
 		return BoardLaneActivity{}, fmt.Errorf("conversation: board lane activity identity is incomplete")
 	}
@@ -48,7 +47,7 @@ func (s *Store) ReadBoardLaneActivityTx(ctx context.Context, _ *ledger.ReadTx, p
 			continue
 		}
 		seen[coordinate.ConversationID] = struct{}{}
-		head, err := coordinateTx(ctx, nil, coordinate.ConversationID)
+		head, err := coordinateTx(ctx, coordinate.ConversationID)
 		if err != nil {
 			return BoardLaneActivity{}, err
 		}

@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	palacestore "github.com/jeffpierce/gormlin/internal/palace"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -26,7 +25,7 @@ const (
 // into a soul, a role and an agent_instructions entry plus an agent_def that
 // names them, and it never leaves the default agent blank. A failure is logged
 // and never stops boot.
-func ensureStandingAgentEntries(ctx context.Context, _ *ledger.Ledger, palace *palacestore.Store, log *slog.Logger) {
+func ensureStandingAgentEntries(ctx context.Context, palace *palacestore.Store, log *slog.Logger) {
 	if palace == nil {
 		return
 	}

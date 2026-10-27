@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/zalando/go-keyring"
 )
@@ -18,14 +18,14 @@ const credentialService = "gormlin-discord-bot"
 type endpointValidator func(context.Context, seam.SurfaceEndpoint) error
 
 type Admin struct {
-	ledger   *ledger.Ledger // only for l.Homes(); wave C replaces it with *homes.Homes
+	ledger   *homes.Homes // only for l.Homes(); wave C replaces it with *homes.Homes
 	keyring  keyring.Keyring
 	validate endpointValidator
 	log      *slog.Logger
 	st       adminState
 }
 
-func NewAdmin(l *ledger.Ledger, validate endpointValidator, logger *slog.Logger) *Admin {
+func NewAdmin(l *homes.Homes, validate endpointValidator, logger *slog.Logger) *Admin {
 	if logger == nil {
 		logger = slog.Default()
 	}

@@ -138,7 +138,7 @@ func (s *Store) observeDispatch(candidates []globalWorkCandidate, activity globa
 
 // readIndependentDAGHolds counts held DAG runs from their job files.
 func (s *Store) readIndependentDAGHolds(_ context.Context) (int, error) {
-	jobs, err := s.ledger.Homes().Jobs.List("dag")
+	jobs, err := s.ledger.Jobs.List("dag")
 	if err != nil {
 		return 0, fmt.Errorf("global work dag-job read: %w", err)
 	}

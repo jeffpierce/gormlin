@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -14,10 +13,10 @@ import (
 // carried for log correlation only; there is no replay, so a repeated command
 // makes a second schedule.
 func (s *Store) Create(ctx context.Context, principal seam.OpaqueID, cmd seam.HeartbeatScheduleCreate) (seam.HeartbeatSchedule, bool, error) {
-	return s.CreateTx(ctx, nil, principal, cmd)
+	return s.CreateTx(ctx, principal, cmd)
 }
 
-func (s *Store) CreateTx(_ context.Context, _ *ledger.WriteTx, principal seam.OpaqueID, cmd seam.HeartbeatScheduleCreate) (out seam.HeartbeatSchedule, replayed bool, err error) {
+func (s *Store) CreateTx(_ context.Context, principal seam.OpaqueID, cmd seam.HeartbeatScheduleCreate) (out seam.HeartbeatSchedule, replayed bool, err error) {
 	if err = s.valid(); err != nil || !validID(principal) {
 		return out, false, errors.New("heartbeat: create identity is invalid")
 	}
@@ -50,10 +49,10 @@ func (s *Store) CreateTx(_ context.Context, _ *ledger.WriteTx, principal seam.Op
 }
 
 func (s *Store) Update(ctx context.Context, principal seam.OpaqueID, cmd seam.HeartbeatScheduleUpdate) (seam.HeartbeatSchedule, bool, error) {
-	return s.UpdateTx(ctx, nil, principal, cmd)
+	return s.UpdateTx(ctx, principal, cmd)
 }
 
-func (s *Store) UpdateTx(_ context.Context, _ *ledger.WriteTx, principal seam.OpaqueID, cmd seam.HeartbeatScheduleUpdate) (out seam.HeartbeatSchedule, replayed bool, err error) {
+func (s *Store) UpdateTx(_ context.Context, principal seam.OpaqueID, cmd seam.HeartbeatScheduleUpdate) (out seam.HeartbeatSchedule, replayed bool, err error) {
 	if err = s.valid(); err != nil || !validID(principal) || !validID(cmd.ScheduleID) || cmd.ExpectedRevision <= 0 {
 		return out, false, errors.New("heartbeat: update identity is invalid")
 	}

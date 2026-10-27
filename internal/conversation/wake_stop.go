@@ -6,7 +6,6 @@ import (
 	"reflect"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -32,7 +31,7 @@ func (f *flightMemory) ownedWake(producer *WorkProducer, origin seam.OpaqueID) (
 
 // StopWakeTx withdraws a still-pending wake. The tx parameter is unused (wave
 // C removes it). A wake whose delivery began is reported as already admitted.
-func (s *Store) StopWakeTx(ctx context.Context, _ *ledger.WriteTx, producer *WorkProducer, command seam.WakeStopCommand) (out seam.WakeStopReply, err error) {
+func (s *Store) StopWakeTx(ctx context.Context, producer *WorkProducer, command seam.WakeStopCommand) (out seam.WakeStopReply, err error) {
 	if s == nil {
 		return out, admissionProtocol("transaction_owner", "The wake stop store is unavailable.")
 	}
@@ -63,7 +62,7 @@ func (s *Store) StopWakeTx(ctx context.Context, _ *ledger.WriteTx, producer *Wor
 	if w.admission.ProducerRevision != command.ProducerRevision {
 		return out, admissionConflict("wake_stop_producer_revision", "The wake stop does not name the original producer revision.")
 	}
-	if err = qualifyChildStopProducer(ctx, nil, producer, command.ProducerRevision); err != nil {
+	if err = qualifyChildStopProducer(ctx, producer, command.ProducerRevision); err != nil {
 		return out, err
 	}
 	r := f.inbox[command.WakeWorkOriginID]
@@ -88,7 +87,7 @@ func (s *Store) StopWake(ctx context.Context, producer *WorkProducer, command se
 	if err = producer.validFor(s); err != nil {
 		return out, err
 	}
-	return s.StopWakeTx(ctx, nil, producer, command)
+	return s.StopWakeTx(ctx, producer, command)
 }
 
 func (s *Store) ReadWakeStop(_ context.Context, producer *WorkProducer, origin seam.OpaqueID) (*seam.WakeStopReceipt, error) {

@@ -16,8 +16,8 @@ import (
 	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/filestore"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -47,11 +47,11 @@ var _ seam.JobRepository = (*Store)(nil)
 
 // NewStore binds the command-job lifecycle to the homes of l: job files under
 // jobs/ through the jobs home. The ledger itself is not used.
-func NewStore(l *ledger.Ledger, log *slog.Logger) *Store {
+func NewStore(l *homes.Homes, log *slog.Logger) *Store {
 	if l == nil {
 		return newStore(nil, nil, log)
 	}
-	h := l.Homes()
+	h := l
 	return newStore(h.Files, h.Jobs, log)
 }
 

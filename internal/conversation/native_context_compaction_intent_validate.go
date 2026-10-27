@@ -10,7 +10,7 @@ import (
 // validateNativeCompactionIntent checks the intent's shape, the accepted
 // dispatch's native authority, the source receipt of the head, and that the
 // intent names the qualified native session tip.
-func validateNativeCompactionIntent(ctx context.Context, _ catalogReader, intent seam.NativeContextCompactionIntent) error {
+func validateNativeCompactionIntent(ctx context.Context, intent seam.NativeContextCompactionIntent) error {
 	t, d := intent.Target, intent.Decision
 	if !boundedIdentity(string(t.OperationID), 512) || !boundedIdentity(string(intent.ReservedCheckpointID), 512) || intent.CreatedAt.IsZero() ||
 		d.Mode != seam.ContinuationResume || d.Session == nil || !validNativeSession(*d.Session) ||
@@ -18,7 +18,7 @@ func validateNativeCompactionIntent(ctx context.Context, _ catalogReader, intent
 		d.CredentialSource == "" || d.NativeHome.Validate() != nil {
 		return admissionProtocol("native_compaction_intent_shape", "The accepted native compaction intent is incomplete.")
 	}
-	if err := validateNativeCompactionTarget(ctx, nil, t, true); err != nil {
+	if err := validateNativeCompactionTarget(ctx, t, true); err != nil {
 		return err
 	}
 	accepted, err := acceptedDispatchOf(ctx, t.OperationID)

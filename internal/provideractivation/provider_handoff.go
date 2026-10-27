@@ -2,9 +2,9 @@ package provideractivation
 
 import (
 	"context"
+
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/credentialauthority"
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/providerruntime"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -33,7 +33,7 @@ func providerHandoff(p *providerPreparation, proposal providerruntime.Activation
 	}
 	return h, nil
 }
-func (a *Authority) checkProviderGrants(ctx context.Context, _ *ledger.WriteTx, p *providerPreparation) error {
+func (a *Authority) checkProviderGrants(ctx context.Context, p *providerPreparation) error {
 	routes := map[string]providerconfig.Route{}
 	for _, route := range p.next.Config.Providers.Desired.Routes {
 		routes[route.ID] = route
@@ -56,7 +56,7 @@ func (a *Authority) checkProviderGrants(ctx context.Context, _ *ledger.WriteTx, 
 		}
 		generation := identity.Generation
 		target := credentialauthority.ResolveTarget{ReferenceID: route.CredentialID, SourceID: identity.Target.SourceID, AccountID: string(c.AccountID), RouteInstanceID: string(c.RouteInstanceID), RouteTypeID: string(c.RouteTypeID), Mode: c.ExecutionMode, ExpectedCredentialClass: descriptor.CredentialClass, ExpectedSourceRevision: identity.SourceRevision, ExpectedReferenceRevision: identity.ReferenceRevision, ExpectedGrantRevision: p.command.GrantRevisions[string(c.ModelBindingID)], ExpectedGeneration: &generation}
-		if err = a.providers.Credentials.CheckPreparedBindingTx(ctx, nil, prepared, target); err != nil {
+		if err = a.providers.Credentials.CheckPreparedBindingTx(ctx, prepared, target); err != nil {
 			return err
 		}
 	}
@@ -87,7 +87,7 @@ func (a *Authority) checkProviderGrants(ctx context.Context, _ *ledger.WriteTx, 
 		generation := identity.Generation
 		for _, mode := range route.Modes {
 			target := credentialauthority.ResolveTarget{ReferenceID: route.CredentialID, SourceID: identity.Target.SourceID, AccountID: route.AccountID, RouteInstanceID: route.ID, RouteTypeID: route.TypeID, Mode: mode, ExpectedCredentialClass: descriptor.CredentialClass, ExpectedSourceRevision: identity.SourceRevision, ExpectedReferenceRevision: identity.ReferenceRevision, ExpectedGrantRevision: grantRevisions[mode], ExpectedGeneration: &generation}
-			if err := a.providers.Credentials.CheckPreparedBindingTx(ctx, nil, prepared, target); err != nil {
+			if err := a.providers.Credentials.CheckPreparedBindingTx(ctx, prepared, target); err != nil {
 				return err
 			}
 		}

@@ -10,7 +10,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/config"
 	_ "github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/homes"
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -18,7 +17,7 @@ func TestFileInputAndAdminEditShareOneDurableAuthority(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	root := t.TempDir()
-	db, err := ledger.Open(ctx, filepath.Join(root, "config.db"), nil)
+	db, err := homes.Open(filepath.Dir(filepath.Join(root, "config.db")), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +26,7 @@ func TestFileInputAndAdminEditShareOneDurableAuthority(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db.UseHomes(h)
+	db = h
 	seed := config.Defaults().WithDataRoot(root)
 	seed.BootstrapConfigPath = filepath.Join(root, "gormlin.json")
 	authority, err := config.OpenAuthority(ctx, db, seed, nil)

@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -58,7 +57,7 @@ func findForward(match func(AnswerForwardLink) bool) (*AnswerForwardLink, error)
 
 // InsertAnswerForwardTx records the in-process link from a retained answer to
 // its send. A second send of the same answer or source operation is rejected.
-func InsertAnswerForwardTx(_ context.Context, _ *ledger.WriteTx, link AnswerForwardLink) error {
+func InsertAnswerForwardTx(_ context.Context, link AnswerForwardLink) error {
 	if link.PrincipalID == "" || link.SourceConversationID == "" || link.SourceOperationID == "" ||
 		link.SourceMessageID == "" || link.PayloadDigest == "" || link.AnswerID == "" || link.Destination.ConversationID == "" ||
 		link.Destination.StandingAgentID == "" || link.Destination.HeadID == "" || link.StandingRouteID == "" ||

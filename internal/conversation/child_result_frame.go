@@ -4,13 +4,12 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (s *Store) appendChildResultFrameTx(ctx context.Context, _ *ledger.WriteTx, producer *WorkProducer, publication seam.ChildResultPublication) (seam.ConversationFrame, error) {
+func (s *Store) appendChildResultFrameTx(ctx context.Context, producer *WorkProducer, publication seam.ChildResultPublication) (seam.ConversationFrame, error) {
 	var frame seam.ConversationFrame
-	obs, err := readChildResultTx(ctx, nil, producer, publication.ResultID)
+	obs, err := readChildResultTx(ctx, producer, publication.ResultID)
 	if err != nil {
 		return frame, err
 	}
@@ -26,8 +25,8 @@ func (s *Store) appendChildResultFrameTx(ctx context.Context, _ *ledger.WriteTx,
 		return frame, admissionProtocol("child_result_frame_bounds", "The child result event exceeds its durable bound.")
 	}
 	frame = seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{ConversationID: wake.Destination.ConversationID}, OperationID: wake.OperationID, SchemaVersion: seam.ChildResultEventSchema, EventKey: "child.result", Payload: body, CreatedAt: publication.CreatedAt}
-	if err = validateWorkFrameOwnerTx(ctx, nil, wake.WorkOriginID, frame); err != nil {
+	if err = validateWorkFrameOwnerTx(ctx, wake.WorkOriginID, frame); err != nil {
 		return frame, err
 	}
-	return appendCanonicalFrameTx(ctx, nil, frame, nil)
+	return appendCanonicalFrameTx(ctx, frame, nil)
 }

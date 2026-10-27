@@ -38,7 +38,7 @@ func (a *Authority) Resolve(ctx context.Context, request ResolveRequest) (Resolv
 	if err != nil {
 		return Resolved{}, a.validationFailureReceipt(ctx, request, err)
 	}
-	receipt, err := a.ApplyPreparedTx(ctx, nil, prepared)
+	receipt, err := a.ApplyPreparedTx(ctx, prepared)
 	if err != nil {
 		prepared.Discard()
 		return Resolved{}, err

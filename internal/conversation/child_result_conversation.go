@@ -8,19 +8,19 @@ import (
 
 // A later child conversation turn has its own accepted operation and result.
 // It is a supplemental source, never a second invocation for the work origin.
-func resolveConversationResultTx(ctx context.Context, q catalogReader, producer *WorkProducer, evidence childOriginEvidence, out *seam.ChildResultObservation) error {
+func resolveConversationResultTx(ctx context.Context, producer *WorkProducer, evidence childOriginEvidence, out *seam.ChildResultObservation) error {
 	key, err := producerKey(producer.identity)
 	if err != nil {
 		return err
 	}
-	registered, err := registeredWorkInvocationTx(ctx, q, out.Source.OperationID)
+	registered, err := registeredWorkInvocationTx(ctx, out.Source.OperationID)
 	if err != nil {
 		return err
 	}
 	if registered {
 		return admissionProtocol("child_conversation_registered_invocation", "A registered work invocation must use its provider result source.")
 	}
-	original, err := readWorkInvocationTx(ctx, q, key, out.ChildWorkOriginID)
+	original, err := readWorkInvocationTx(ctx, key, out.ChildWorkOriginID)
 	if err != nil {
 		return err
 	}
@@ -28,7 +28,7 @@ func resolveConversationResultTx(ctx context.Context, q catalogReader, producer 
 	if first.ConversationID != evidence.Receipt.Child.ConversationID || first.StandingAgentID != evidence.Receipt.Child.StandingAgentID || out.Source.OperationID == first.OperationID {
 		return admissionProtocol("child_conversation_original", "The supplemental source must follow this exact original child invocation.")
 	}
-	accepted, origin, err := readAcceptedDispatch(ctx, q, out.Source.OperationID)
+	accepted, origin, err := readAcceptedDispatch(ctx, out.Source.OperationID)
 	if err != nil {
 		return err
 	}
@@ -39,14 +39,10 @@ func resolveConversationResultTx(ctx context.Context, q catalogReader, producer 
 	if principal != producer.identity.PrincipalID {
 		return admissionProtocol("child_conversation_lineage", "The supplemental result belongs to another child principal.")
 	}
-	query, ok := q.(catalogQueryReader)
-	if !ok {
-		return admissionProtocol("child_conversation_reader", "The supplemental result reader cannot qualify its accepted-chain anchor.")
-	}
-	if err = qualifyConversationResultAnchorTx(ctx, query, producer.identity, out.ChildWorkOriginID, accepted, producer.store.transcriptFiles); err != nil {
+	if err = qualifyConversationResultAnchorTx(ctx, producer.identity, out.ChildWorkOriginID, accepted, producer.store.transcriptFiles); err != nil {
 		return err
 	}
-	result, err := readAcceptedOperationResultTx(ctx, q, accepted, 0, producer.store.transcriptFiles)
+	result, err := readAcceptedOperationResultTx(ctx, accepted, 0, producer.store.transcriptFiles)
 	if err != nil {
 		return err
 	}

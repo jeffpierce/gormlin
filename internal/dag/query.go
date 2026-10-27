@@ -18,7 +18,7 @@ func (s *Store) QueryDAG(ctx context.Context, q seam.DAGQuery) (out seam.DAGSnap
 	if q.HoldLimit == 0 {
 		q.HoldLimit = 25
 	}
-	if err = s.conversations.ValidateEndpointReadTx(ctx, nil, q.Endpoint); err != nil {
+	if err = s.conversations.ValidateEndpointReadTx(ctx, q.Endpoint); err != nil {
 		return out, err
 	}
 	principal := string(q.Endpoint.PrincipalID)
@@ -82,7 +82,7 @@ func (s *Store) QueryDAG(ctx context.Context, q seam.DAGQuery) (out seam.DAGSnap
 			ids = append(ids, task.Spec.StandingAgentID)
 		}
 	}
-	out.ConfigurationRevision, out.Agents, err = s.configuration.ReadDAGAgentsTx(ctx, nil, ids)
+	out.ConfigurationRevision, out.Agents, err = s.configuration.ReadDAGAgentsTx(ctx, ids)
 	if err != nil {
 		return seam.DAGSnapshot{}, err
 	}

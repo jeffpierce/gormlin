@@ -20,7 +20,7 @@ type preferenceRow struct {
 
 func (s *Store) readSection() (alertsSection, error) {
 	var sec alertsSection
-	if _, err := s.ledger.Homes().Settings.Read("alerts", &sec); err != nil {
+	if _, err := s.ledger.Settings.Read("alerts", &sec); err != nil {
 		return sec, fmt.Errorf("alerts: read alerts settings: %w", err)
 	}
 	return sec, nil
@@ -63,7 +63,7 @@ func (s *Store) writePreference(kind seam.AlertEventKind, channel seam.AlertChan
 	if !found {
 		sec.Preferences = append(sec.Preferences, preferenceRow{EventKind: kind, Channel: channel, Enabled: enabled})
 	}
-	if err := s.ledger.Homes().Settings.Write("alerts", sec); err != nil {
+	if err := s.ledger.Settings.Write("alerts", sec); err != nil {
 		return fmt.Errorf("alerts: write alerts settings: %w", err)
 	}
 	return nil

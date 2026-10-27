@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -15,7 +14,7 @@ func (s *Store) PublishChildResult(ctx context.Context, producer *WorkProducer, 
 // PublishChildResultWithHook lets an owner join a terminal source fact to the
 // moment the canonical inbox wake is admitted. The hook receives no ledger
 // writer any more (nil); it runs after the wake and frame are in place.
-func (s *Store) PublishChildResultWithHook(ctx context.Context, producer *WorkProducer, input seam.ChildResultPublishCommand, hook func(context.Context, *ledger.WriteTx) error) (out seam.ChildResultPublication, err error) {
+func (s *Store) PublishChildResultWithHook(ctx context.Context, producer *WorkProducer, input seam.ChildResultPublishCommand, hook func(context.Context) error) (out seam.ChildResultPublication, err error) {
 	if err = producer.validFor(s); err != nil {
 		return out, err
 	}
@@ -37,16 +36,16 @@ func (s *Store) PublishChildResultWithHook(ctx context.Context, producer *WorkPr
 	prior, published := st.published[cmd.ResultID]
 	st.mu.Unlock()
 	if published {
-		out, err = s.readChildPublicationTx(ctx, nil, producer, cmd.ResultID)
+		out, err = s.readChildPublicationTx(ctx, producer, cmd.ResultID)
 		if err == nil && hook != nil {
-			err = hook(ctx, nil)
+			err = hook(ctx)
 		}
 		if err == nil {
 			s.log.Info("conversation.child.result_publication_existing", "module", "conversation", "result_id", prior.ResultID, "receipt_id", prior.ReceiptID, "wake_origin_id", prior.Wake.WorkOriginID)
 		}
 		return out, err
 	}
-	obs, err := readChildResultTx(ctx, nil, producer, cmd.ResultID)
+	obs, err := readChildResultTx(ctx, producer, cmd.ResultID)
 	if err != nil {
 		return out, err
 	}
@@ -67,12 +66,12 @@ func (s *Store) PublishChildResultWithHook(ctx context.Context, producer *WorkPr
 		InboxOrigin: "agent", InboxSourceRef: "child result " + string(obs.ResultID)}
 	// This shared helper validates actual producer, principal, current parent CAS,
 	// and source provenance, and admits the parent inbox item.
-	wake, err := s.admitChildResultWakeTx(ctx, nil, producer, wakeCmd)
+	wake, err := s.admitChildResultWakeTx(ctx, producer, wakeCmd)
 	if err != nil {
 		return out, err
 	}
 	out = seam.ChildResultPublication{SchemaVersion: seam.ChildResultPublicationSchema, CommandID: cmd.CommandID, ReceiptID: seam.NewOpaqueID(), ResultID: obs.ResultID, ResultReceiptID: obs.ReceiptID, Wake: wake, RequestDigest: digest, CreatedAt: time.Now().UTC()}
-	frame, err := s.appendChildResultFrameTx(ctx, nil, producer, out)
+	frame, err := s.appendChildResultFrameTx(ctx, producer, out)
 	if err != nil {
 		return out, err
 	}
@@ -84,7 +83,7 @@ func (s *Store) PublishChildResultWithHook(ctx context.Context, producer *WorkPr
 	st.published[obs.ResultID] = out
 	st.mu.Unlock()
 	if hook != nil {
-		if err = hook(ctx, nil); err != nil {
+		if err = hook(ctx); err != nil {
 			return out, err
 		}
 	}

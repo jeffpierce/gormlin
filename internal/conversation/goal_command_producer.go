@@ -3,7 +3,6 @@ package conversation
 import (
 	"context"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -21,7 +20,7 @@ func (s *Store) OpenGoalCommandWorkProducer(ctx, lifetime context.Context, princ
 	if err != nil {
 		return nil, identity, err
 	}
-	current, err := coordinateTx(ctx, nil, target.ConversationID)
+	current, err := coordinateTx(ctx, target.ConversationID)
 	if err != nil {
 		return nil, identity, err
 	}
@@ -30,7 +29,7 @@ func (s *Store) OpenGoalCommandWorkProducer(ctx, lifetime context.Context, princ
 	}
 	identity = seam.WorkProducerIdentity{Kind: GoalCommandWorkProducerKind, ResourceID: commandID,
 		PrincipalID: principal, StandingAgentID: target.StandingAgentID, ConversationID: target.ConversationID}
-	validator := func(ctx context.Context, _ *ledger.WriteTx, got seam.WorkProducerIdentity, revision int64) error {
+	validator := func(ctx context.Context, got seam.WorkProducerIdentity, revision int64) error {
 		if revision != 1 || got != identity {
 			return producerUnavailable("goal_command_producer_revision")
 		}
@@ -38,7 +37,7 @@ func (s *Store) OpenGoalCommandWorkProducer(ctx, lifetime context.Context, princ
 		if err != nil {
 			return err
 		}
-		current, err := coordinateTx(ctx, nil, identity.ConversationID)
+		current, err := coordinateTx(ctx, identity.ConversationID)
 		if err != nil {
 			return err
 		}

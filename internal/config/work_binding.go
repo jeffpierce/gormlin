@@ -3,7 +3,6 @@ package config
 import (
 	"context"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -14,7 +13,7 @@ import (
 //
 // This is metadata qualification only. It does not resolve credentials,
 // authenticate, activate a route, or contact a provider.
-func (a *Authority) ValidateWorkBinding(_ context.Context, _ *ledger.WriteTx, expectedRevision uint64, intent seam.WorkBindingIntent) error {
+func (a *Authority) ValidateWorkBinding(_ context.Context, expectedRevision uint64, intent seam.WorkBindingIntent) error {
 	if a == nil || a.ledger == nil {
 		return workBindingMismatch("binding_transaction_owner")
 	}

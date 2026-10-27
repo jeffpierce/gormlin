@@ -3,8 +3,9 @@ package conversation
 import (
 	"context"
 	"encoding/json"
-	"github.com/jeffpierce/gormlin/internal/seam"
 	"sort"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // ReadChildOutcomeSources discovers actual retained sources; capture still
@@ -22,7 +23,7 @@ func (s *Store) ReadChildOutcomeSources(ctx context.Context, producer *WorkProdu
 	if limit < 1 || limit > 100 {
 		return out, admissionProtocol("source_page_limit", "The child source page limit is invalid.")
 	}
-	if _, err = s.childOriginEvidenceTx(ctx, nil, producer, origin); err != nil {
+	if _, err = s.childOriginEvidenceTx(ctx, producer, origin); err != nil {
 		return out, err
 	}
 	// The sources other owners retain (provider result, decision, recovery,
@@ -85,5 +86,5 @@ func (s *Store) ReadConversationCoordinate(ctx context.Context, id seam.OpaqueID
 	if !boundedIdentity(string(id), 512) {
 		return seam.ConversationCoordinate{}, admissionProtocol("coordinate_identity", "The conversation identity is invalid.")
 	}
-	return coordinateTx(ctx, nil, id)
+	return coordinateTx(ctx, id)
 }

@@ -31,7 +31,7 @@ func (s *Service) Create(ctx context.Context, endpoint seam.SurfaceEndpoint, cmd
 			s.Logger.Warn("heartbeat.create_refused", "module", "heartbeat", "agent_id", current.StandingAgentID, "cause", err.Error())
 			return seam.HeartbeatSchedule{}, false, err
 		}
-		return s.Store.CreateTx(ctx, nil, endpoint.PrincipalID, current)
+		return s.Store.CreateTx(ctx, endpoint.PrincipalID, current)
 	}
 	return seam.HeartbeatSchedule{}, false, errors.New("heartbeat: configuration kept changing while saving; try again")
 }

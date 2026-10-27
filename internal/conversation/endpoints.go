@@ -32,7 +32,7 @@ func (s *Store) OpenEndpoint(_ context.Context, hostID seam.OpaqueID) (seam.Surf
 
 // endpointStateTx reports whether the exact endpoint incarnation is closed. An
 // unknown or changed incarnation is stale.
-func endpointStateTx(_ context.Context, _ catalogReader, e seam.SurfaceEndpoint) (bool, error) {
+func endpointStateTx(_ context.Context, e seam.SurfaceEndpoint) (bool, error) {
 	live.mu.Lock()
 	defer live.mu.Unlock()
 	saved, ok := live.endpoints[e.EndpointID]
@@ -42,8 +42,8 @@ func endpointStateTx(_ context.Context, _ catalogReader, e seam.SurfaceEndpoint)
 	return saved.closed, nil
 }
 
-func requireEndpointTx(ctx context.Context, q catalogReader, e seam.SurfaceEndpoint) error {
-	closed, err := endpointStateTx(ctx, q, e)
+func requireEndpointTx(ctx context.Context, e seam.SurfaceEndpoint) error {
+	closed, err := endpointStateTx(ctx, e)
 	if err != nil {
 		return err
 	}
@@ -55,7 +55,7 @@ func requireEndpointTx(ctx context.Context, q catalogReader, e seam.SurfaceEndpo
 
 // CloseEndpoint closes the endpoint and every open attachment it owns.
 func (s *Store) CloseEndpoint(ctx context.Context, endpoint seam.SurfaceEndpoint) error {
-	closed, err := endpointStateTx(ctx, nil, endpoint)
+	closed, err := endpointStateTx(ctx, endpoint)
 	if err != nil {
 		return err
 	}

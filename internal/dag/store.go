@@ -6,13 +6,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"sync"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/conversation"
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/objects"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -29,7 +29,7 @@ const (
 )
 
 type StoreConfig struct {
-	Ledger           *ledger.Ledger
+	Ledger           *homes.Homes
 	Conversations    *conversation.Store
 	Configuration    *config.Authority
 	Lifetime         context.Context
@@ -40,7 +40,7 @@ type StoreConfig struct {
 }
 
 type Store struct {
-	ledger           *ledger.Ledger
+	ledger           *homes.Homes
 	conversations    *conversation.Store
 	configuration    *config.Authority
 	lifetime         context.Context
@@ -113,7 +113,7 @@ func (s *Store) OpenWorkProducer(ctx, lifetime context.Context, runID seam.Opaqu
 	}); err != nil {
 		return nil, id, err
 	}
-	live, err := s.conversations.ReadConversationCoordinateTx(ctx, nil, seam.OpaqueID(conv))
+	live, err := s.conversations.ReadConversationCoordinateTx(ctx, seam.OpaqueID(conv))
 	if err != nil {
 		return nil, id, err
 	}
@@ -121,7 +121,7 @@ func (s *Store) OpenWorkProducer(ctx, lifetime context.Context, runID seam.Opaqu
 		return nil, id, invalid("producer_parent_scope", "DAG run parent authority no longer matches")
 	}
 	id = seam.WorkProducerIdentity{Kind: producerKind, ResourceID: runID, PrincipalID: seam.OpaqueID(principal), StandingAgentID: seam.OpaqueID(agent), ConversationID: seam.OpaqueID(conv)}
-	validator := func(ctx context.Context, _ *ledger.WriteTx, got seam.WorkProducerIdentity, rev int64) error {
+	validator := func(ctx context.Context, got seam.WorkProducerIdentity, rev int64) error {
 		if rev != producerRevision || got != id {
 			return invalid("producer_revision", "DAG producer revision is immutable")
 		}

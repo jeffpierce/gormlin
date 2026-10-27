@@ -3,21 +3,19 @@ package conversation
 import (
 	"context"
 	"crypto/rand"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // CommitRequest is the complete input to one head-advancing conversation commit.
-// ExpectedGeneration is the generation read by the caller; it is compared
-// while the write transaction owns the ledger's write lock.
+// ExpectedGeneration is the generation read by the caller; commitPairTx
+// compares it with the transcript's head before writing.
 type CommitRequest struct {
 	Outcome                   string
 	ConversationID            string
@@ -71,41 +69,22 @@ func (e *DuplicateCommandError) Error() string {
 	return fmt.Sprintf("conversation: duplicate command_id %q", e.CommandID)
 }
 
-// CommitCompleted writes the two messages, the new head, the completed
-// operation, and its receipt in one BEGIN IMMEDIATE transaction. No statement
-// that mutates the domain runs before the generation comparison or command
-// identity check.
-func CommitCompleted(ctx context.Context, l *ledger.Ledger, log *slog.Logger, req CommitRequest) (CommitResult, error) {
+// CommitCompleted writes the turn's result lines (two messages, the new head
+// and its receipt) to the conversation's transcript file. The turn is
+// committed when those lines are written.
+func CommitCompleted(ctx context.Context, l *homes.Homes, log *slog.Logger, req CommitRequest) (CommitResult, error) {
 	req.Outcome = "completed"
 	return commitPair(ctx, l, log, req)
 }
 
-func commitPair(ctx context.Context, l *ledger.Ledger, log *slog.Logger, req CommitRequest) (CommitResult, error) {
-	var result CommitResult
+func commitPair(ctx context.Context, l *homes.Homes, log *slog.Logger, req CommitRequest) (CommitResult, error) {
 	if l == nil {
-		return result, errors.New("conversation: nil ledger")
+		return CommitResult{}, errors.New("conversation: commit has no data root homes")
 	}
-
-	tx, err := l.BeginWrite(ctx)
-	if err != nil {
-		return result, preserveLedgerError(fmt.Errorf("conversation: begin write: %w", err))
-	}
-	committed := false
-	defer func() {
-		if !committed {
-			_ = tx.Rollback()
-		}
-	}()
-
-	result, err = commitPairTx(ctx, tx, req)
+	result, err := commitPairTx(ctx, req)
 	if err != nil {
 		return result, err
 	}
-	if err := tx.Commit(); err != nil {
-		return result, preserveLedgerError(fmt.Errorf("conversation: commit write: %w", err))
-	}
-	committed = true
-
 	logger := conversationLogger(log)
 	logger.Info("conversation commit", "module", "conversation", "receipt", true,
 		"operation_id", req.OperationID, "receipt_id", req.ReceiptID,
@@ -113,43 +92,9 @@ func commitPair(ctx context.Context, l *ledger.Ledger, log *slog.Logger, req Com
 	return result, nil
 }
 
-// RecordReceipt moved to receipt.go (wave-4 join: split for the 300-line
-// house limit when the non-completed path gained its operations upsert).
-
-func readHead(ctx context.Context, tx *ledger.WriteTx, conversationID string) (Head, error) {
-	var head Head
-	var committedAt string
-	var messageID sql.NullString
-	err := tx.QueryRow(ctx,
-		`SELECT conversation_id, head_id, generation, committed_at, message_id FROM conversation_heads WHERE conversation_id = ? ORDER BY generation DESC, head_id DESC LIMIT 1`,
-		conversationID).Scan(&head.ConversationID, &head.HeadID, &head.Generation, &committedAt, &messageID)
-	if err != nil {
-		return head, err
-	}
-	if committedAt != "" {
-		head.CommittedAt, err = time.Parse(time.RFC3339Nano, committedAt)
-		if err != nil {
-			return head, fmt.Errorf("parse committed_at: %w", err)
-		}
-	}
-	if messageID.Valid {
-		head.MessageID = messageID.String
-	}
-	return head, nil
-}
-
-type operationRecord struct {
-	ID    string
-	State string
-}
-
-func operationForCommand(ctx context.Context, tx *ledger.WriteTx, commandID string) (operationRecord, error) {
-	var operation operationRecord
-	err := tx.QueryRow(ctx, `SELECT operation_id, state FROM operations WHERE command_id = ?`, commandID).Scan(&operation.ID, &operation.State)
-	if errors.Is(err, sql.ErrNoRows) {
-		return operationRecord{}, nil
-	}
-	return operation, err
+// readHead is the conversation's current head, from its transcript file.
+func readHead(ctx context.Context, conversationID string) (Head, error) {
+	return transcriptHead(ctx, defaultTranscriptFiles(), conversationID)
 }
 
 func terminalOperationState(state string) bool {
@@ -161,35 +106,8 @@ func terminalOperationState(state string) bool {
 	}
 }
 
-func insertMessage(ctx context.Context, tx *ledger.WriteTx, message Message, conversationID string, generation int64, role string) error {
-	if message.MessageID == "" {
-		return errors.New("message ID is empty")
-	}
-	createdAt := message.CreatedAt
-	if createdAt.IsZero() {
-		createdAt = time.Now().UTC()
-	}
-	_, err := tx.Exec(ctx,
-		`INSERT INTO messages (message_id, conversation_id, generation, role, content_json, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		message.MessageID, conversationID, generation, role, string(message.Content), createdAt.UTC().Format(time.RFC3339Nano))
-	return err
-}
-
 func makeHead(conversationID, headID string, generation int64, messageID string, committedAt time.Time) Head {
 	return Head{ConversationID: conversationID, HeadID: headID, Generation: generation, CommittedAt: committedAt, MessageID: messageID}
-}
-
-func preserveLedgerError(err error) error {
-	var busy *ledger.BusyError
-	if errors.As(err, &busy) {
-		return busy
-	}
-	return err
-}
-
-func isUniqueViolation(err error) bool {
-	message := strings.ToLower(err.Error())
-	return strings.Contains(message, "unique") || strings.Contains(message, "constraint") && strings.Contains(message, "command")
 }
 
 func conversationLogger(log *slog.Logger) *slog.Logger {

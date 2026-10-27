@@ -30,7 +30,7 @@ func (s *Store) admitTask(ctx context.Context, producer *conversation.WorkProduc
 	if err != nil {
 		return seam.DAGAttemptSnapshot{}, err
 	}
-	child, err := s.conversations.AdmitExecutableSelectionPreparedChildTx(ctx, nil, producer, prepared, plan.ParentBinding, plan.ParentRouteModel)
+	child, err := s.conversations.AdmitExecutableSelectionPreparedChildTx(ctx, producer, prepared, plan.ParentBinding, plan.ParentRouteModel)
 	if err != nil {
 		return seam.DAGAttemptSnapshot{}, err
 	}
@@ -110,7 +110,7 @@ func (s *Store) dependencyContent(ctx context.Context, producer *conversation.Wo
 		if t == nil {
 			return seam.Content{}, invalid("dependency_task", "A dependency task does not exist.")
 		}
-		obs, err := s.conversations.ReadChildResultTx(ctx, nil, producer, dep.ResultID)
+		obs, err := s.conversations.ReadChildResultTx(ctx, producer, dep.ResultID)
 		if err != nil {
 			return seam.Content{}, err
 		}

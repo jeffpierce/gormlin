@@ -12,7 +12,7 @@ import (
 func composeDiscordHost(ctx context.Context, w *windowStartup, d windowDeps, ingress discord.InboxIngress,
 	logger *slog.Logger) (*discord.Admin, *discord.Host, error) {
 	admin := discord.NewAdmin(d.ledger, func(ctx context.Context, endpoint seam.SurfaceEndpoint) error {
-		return w.store.ValidateEndpointReadTx(ctx, nil, endpoint)
+		return w.store.ValidateEndpointReadTx(ctx, endpoint)
 	}, logger)
 	var artifactStore objects.Store
 	if w.objects != nil {

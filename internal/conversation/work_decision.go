@@ -10,7 +10,7 @@ import (
 
 type storedWorkDecision struct{ Decision seam.WorkAdmissionDecision }
 
-func readWorkDecisionTx(_ context.Context, _ catalogReader, key string, origin, command seam.OpaqueID) (storedWorkDecision, error) {
+func readWorkDecisionTx(_ context.Context, key string, origin, command seam.OpaqueID) (storedWorkDecision, error) {
 	work.mu.Lock()
 	entry, known := work.origins[origin]
 	decision, found := work.decisions[workDecisionKey{origin, command}]
@@ -26,12 +26,12 @@ func isWorkDecisionMissing(err error) bool {
 	return errors.As(err, &t) && t.UnderlyingCause.Type == "work_decision_missing"
 }
 
-func (w *WorkDispatch) checkedDecision(ctx context.Context, q catalogReader) (*seam.WorkAdmissionDecision, error) {
+func (w *WorkDispatch) checkedDecision(ctx context.Context) (*seam.WorkAdmissionDecision, error) {
 	key, err := producerKey(w.producer.identity)
 	if err != nil {
 		return nil, err
 	}
-	stored, err := readWorkDecisionTx(ctx, q, key, w.command.WorkOriginID, w.command.CommandID)
+	stored, err := readWorkDecisionTx(ctx, key, w.command.WorkOriginID, w.command.CommandID)
 	if err != nil {
 		if isWorkDecisionMissing(err) {
 			return nil, nil
@@ -42,7 +42,7 @@ func (w *WorkDispatch) checkedDecision(ctx context.Context, q catalogReader) (*s
 	if d.RequestDigest != w.digest || !reflect.DeepEqual(d.Command, w.command) {
 		return nil, admissionConflict("decision_changed", "This command already has a different admission decision.")
 	}
-	origin, err := w.loadOrigin(ctx, q)
+	origin, err := w.loadOrigin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -58,8 +58,8 @@ func (w *WorkDispatch) checkedDecision(ctx context.Context, q catalogReader) (*s
 	return &d, nil
 }
 
-func (w *WorkDispatch) replayDecision(ctx context.Context, q catalogReader) (*seam.Accepted, error) {
-	d, err := w.checkedDecision(ctx, q)
+func (w *WorkDispatch) replayDecision(ctx context.Context) (*seam.Accepted, error) {
+	d, err := w.checkedDecision(ctx)
 	if err != nil || d == nil {
 		return nil, err
 	}
@@ -78,12 +78,12 @@ func (s *Store) ReadWorkAdmissionDecision(ctx context.Context, producer *WorkPro
 	if err != nil {
 		return seam.WorkAdmissionDecision{}, err
 	}
-	stored, err := readWorkDecisionTx(ctx, nil, key, origin, command)
+	stored, err := readWorkDecisionTx(ctx, key, origin, command)
 	if err != nil {
 		return seam.WorkAdmissionDecision{}, err
 	}
 	w := &WorkDispatch{store: s, producer: producer, command: stored.Decision.Command, digest: stored.Decision.RequestDigest}
-	source, err := w.loadOrigin(ctx, nil)
+	source, err := w.loadOrigin(ctx)
 	if err != nil {
 		return seam.WorkAdmissionDecision{}, err
 	}

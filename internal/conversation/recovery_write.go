@@ -6,7 +6,6 @@ import (
 	"errors"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -26,12 +25,12 @@ func (s *Store) SaveRecoveryObservation(_ context.Context, c seam.Conversation, 
 
 func (s *Store) RetireProviderAttempt(ctx context.Context, request seam.RecoveryContinueRequest, observation seam.RecoveryObservation, view seam.RecoveryAttemptView) (seam.RecoveryContinueReply, error) {
 	reply := seam.RecoveryContinueReply{CommandID: request.CommandID, Outcome: "held", ConversationID: request.ConversationID, Attempt: view}
-	if prior, err := readRecoveryActionTx(ctx, nil, request); err != nil {
+	if prior, err := readRecoveryActionTx(ctx, request); err != nil {
 		return reply, err
 	} else if prior != nil {
 		return *prior, nil
 	}
-	head, err := readHead(ctx, nil, string(request.ConversationID))
+	head, err := readHead(ctx, string(request.ConversationID))
 	if err != nil {
 		return reply, err
 	}
@@ -39,14 +38,14 @@ func (s *Store) RetireProviderAttempt(ctx context.Context, request seam.Recovery
 	if reply.HeadID != request.ExpectedHeadID || reply.Generation != request.ExpectedGeneration {
 		return reply, errors.New("recovery conversation head changed")
 	}
-	_, observation, _, err = validateRecoveryRetirementEvidence(ctx, nil, request, observation, view)
+	_, observation, _, err = validateRecoveryRetirementEvidence(ctx, request, observation, view)
 	if err != nil {
 		return reply, err
 	}
 	if err = s.SetProviderAttemptState(request.AttemptOperationID, "abandoned_terminal"); err != nil {
 		return reply, err
 	}
-	if err = settleDispatchIntentTx(ctx, nil, string(request.AttemptOperationID), "abandoned_terminal"); err != nil {
+	if err = settleDispatchIntentTx(ctx, string(request.AttemptOperationID), "abandoned_terminal"); err != nil {
 		return reply, err
 	}
 	reply.RecoveryEventID, reply.Outcome = seam.NewOpaqueID(), "continued_saved"
@@ -87,7 +86,7 @@ func (s *Store) RetireProviderAttempt(ctx context.Context, request seam.Recovery
 
 // consumeRecoveryGrant marks the pending grant named by a continuation receipt
 // as used by this operation. The tx parameter is unused (wave C removes it).
-func consumeRecoveryGrant(_ context.Context, _ *ledger.WriteTx, operationID string, receiptJSON json.RawMessage) error {
+func consumeRecoveryGrant(_ context.Context, operationID string, receiptJSON json.RawMessage) error {
 	var receipt seam.Receipt
 	if err := json.Unmarshal(receiptJSON, &receipt); err != nil {
 		return err

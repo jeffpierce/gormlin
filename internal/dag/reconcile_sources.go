@@ -53,7 +53,7 @@ func (s *Store) qualifiedAttemptObservations(ctx context.Context, producer *conv
 	}
 	out := []seam.ChildResultObservation{}
 	for _, id := range ids {
-		obs, e := s.conversations.ReadChildResultTx(ctx, nil, producer, id)
+		obs, e := s.conversations.ReadChildResultTx(ctx, producer, id)
 		if e != nil {
 			return nil, e
 		}

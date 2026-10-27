@@ -61,7 +61,7 @@ func validateDecisionCommand(actual, expected seam.SendCommand, a seam.Accepted,
 	return validateDecisionObservation(command, actual.Origin.Work.OriginOperationID, a, outcome)
 }
 
-func decisionCommandCollision(ctx context.Context, _ catalogReader, commandID, originID seam.OpaqueID) error {
+func decisionCommandCollision(ctx context.Context, commandID, originID seam.OpaqueID) error {
 	work.mu.Lock()
 	_, decided := work.decided[commandID]
 	planOrigin, planned := work.planCommands[commandID]

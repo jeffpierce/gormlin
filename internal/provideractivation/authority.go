@@ -9,14 +9,14 @@ import (
 	"sync/atomic"
 
 	"github.com/jeffpierce/gormlin/internal/config"
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/providerruntime"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 type Options struct {
 	Config    *config.Authority
-	Ledger    *ledger.Ledger
+	Ledger    *homes.Homes
 	Runtime   *providerruntime.Registry
 	Logger    *slog.Logger
 	Providers *ProviderOptions

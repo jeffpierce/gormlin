@@ -27,29 +27,29 @@ func (s *Store) BeginContextRollover(ctx context.Context, in seam.ContextRollove
 	}
 	hub.action.Lock()
 	defer hub.action.Unlock()
-	if existing, err := readContextRolloverTx(ctx, nil, in.CommandID); err == nil {
+	if existing, err := readContextRolloverTx(ctx, in.CommandID); err == nil {
 		return existing, nil
 	}
 	var predecessor seam.ConversationCoordinate
 	var err error
 	if workOrigin {
-		accepted, origin, e := readAcceptedDispatch(ctx, nil, in.SourceOperationID)
+		accepted, origin, e := readAcceptedDispatch(ctx, in.SourceOperationID)
 		if e != nil {
 			return seam.ContextRollover{}, e
 		}
 		if origin.Work == nil || accepted.OperationID != in.SourceOperationID || accepted.ConversationID == "" {
 			return seam.ContextRollover{}, catalogError(seam.CodeConversationActionConflict, "context_rollover_work_source", "An attachment-free rollover requires an accepted work-origin operation.")
 		}
-		predecessor, err = coordinateTx(ctx, nil, accepted.ConversationID)
+		predecessor, err = coordinateTx(ctx, accepted.ConversationID)
 		if err == nil && (accepted.StandingAgentID != predecessor.StandingAgentID || accepted.ConversationHeadID != in.ExpectedHeadID || accepted.ExpectedConversationGeneration != in.ExpectedGeneration) {
 			err = catalogError(seam.CodeConversationActionConflict, "context_rollover_work_source", "The accepted work operation does not name this predecessor head.")
 		}
 		in.Attachment.ConversationID = accepted.ConversationID
 	} else {
 		var attachment seam.ConversationAttachment
-		attachment, err = validateAttachmentTx(ctx, nil, in.Attachment)
+		attachment, err = validateAttachmentTx(ctx, in.Attachment)
 		if err == nil {
-			predecessor, err = coordinateTx(ctx, nil, attachment.ConversationID)
+			predecessor, err = coordinateTx(ctx, attachment.ConversationID)
 		}
 	}
 	if err != nil {
@@ -62,7 +62,7 @@ func (s *Store) BeginContextRollover(ctx context.Context, in seam.ContextRollove
 		return seam.ContextRollover{}, catalogError(seam.CodeProtocolUnqualified, "context_rollover_writer", "The host writer stamp must name the predecessor's standing agent.")
 	}
 	if in.SourceOperationID != "" {
-		accepted, origin, sourceErr := readAcceptedDispatch(ctx, nil, in.SourceOperationID)
+		accepted, origin, sourceErr := readAcceptedDispatch(ctx, in.SourceOperationID)
 		if sourceErr != nil {
 			return seam.ContextRollover{}, sourceErr
 		}

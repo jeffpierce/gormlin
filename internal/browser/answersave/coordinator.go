@@ -11,19 +11,19 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/browser/library"
 	"github.com/jeffpierce/gormlin/internal/conversation"
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 type Coordinator struct {
 	mu      sync.Mutex
-	db      *ledger.Ledger
+	db      *homes.Homes
 	library *library.Store
 	palace  seam.PalaceAnswerStore
 	log     *slog.Logger
 }
 
-func New(db *ledger.Ledger, palace seam.PalaceAnswerStore, log *slog.Logger) *Coordinator {
+func New(db *homes.Homes, palace seam.PalaceAnswerStore, log *slog.Logger) *Coordinator {
 	if log == nil {
 		log = slog.Default()
 	}

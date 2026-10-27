@@ -8,12 +8,12 @@ import (
 
 // resolveNativeAbandonChildTx projects the original immutable local action.
 // It never interprets abandonment as provider termination or successful work.
-func resolveNativeAbandonChildTx(ctx context.Context, q catalogReader, producer *WorkProducer, evidence childOriginEvidence, out *seam.ChildResultObservation) error {
-	stored, err := readChildSourceInvocationTx(ctx, q, producer, evidence, out.Source)
+func resolveNativeAbandonChildTx(ctx context.Context, producer *WorkProducer, evidence childOriginEvidence, out *seam.ChildResultObservation) error {
+	stored, err := readChildSourceInvocationTx(ctx, producer, evidence, out.Source)
 	if err != nil {
 		return err
 	}
-	record, err := readNativeAbandonActionTx(ctx, q, out.Source.OperationID, out.Source.ReceiptID)
+	record, err := readNativeAbandonActionTx(ctx, out.Source.OperationID, out.Source.ReceiptID)
 	if err != nil {
 		return err
 	}

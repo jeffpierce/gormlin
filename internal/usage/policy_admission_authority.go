@@ -5,18 +5,17 @@ import (
 	"encoding/json"
 	"errors"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // PolicyAdmissionAuthority composes the conversation owner's durable grant and
 // cancellation fences with usage's existing write. It performs no provider I/O.
 type PolicyAdmissionAuthority struct {
-	Preview         func(context.Context, *ledger.ReadTx, seam.UsageAttribution, seam.PolicyParkPreparation) (*seam.PolicyAdmissionAuthorization, error)
-	Prepare         func(context.Context, *ledger.WriteTx, seam.UsageAttribution, seam.PolicyParkPreparation) (*seam.PolicyAdmissionAuthorization, error)
-	Finalize        func(context.Context, *ledger.WriteTx, seam.UsageAttemptView, seam.PolicyParkPreparation) error
-	GuardEffect     func(context.Context, *ledger.WriteTx, seam.UsageAttemptView) error
-	ObserveDispatch func(context.Context, *ledger.WriteTx, seam.UsageAttemptView) error
+	Preview         func(context.Context, seam.UsageAttribution, seam.PolicyParkPreparation) (*seam.PolicyAdmissionAuthorization, error)
+	Prepare         func(context.Context, seam.UsageAttribution, seam.PolicyParkPreparation) (*seam.PolicyAdmissionAuthorization, error)
+	Finalize        func(context.Context, seam.UsageAttemptView, seam.PolicyParkPreparation) error
+	GuardEffect     func(context.Context, seam.UsageAttemptView) error
+	ObserveDispatch func(context.Context, seam.UsageAttemptView) error
 }
 
 // SetPolicyAdmissionAuthority installs all four boundaries together before the
@@ -30,7 +29,7 @@ func (s *Store) SetPolicyAdmissionAuthority(authority PolicyAdmissionAuthority) 
 	return nil
 }
 
-func (s *Store) preparePolicyAdmission(ctx context.Context, tx *ledger.WriteTx, attribution seam.UsageAttribution, preparation *seam.PolicyParkPreparation) (*seam.PolicyAdmissionAuthorization, error) {
+func (s *Store) preparePolicyAdmission(ctx context.Context, attribution seam.UsageAttribution, preparation *seam.PolicyParkPreparation) (*seam.PolicyAdmissionAuthorization, error) {
 	if preparation == nil {
 		return nil, nil
 	}
@@ -40,7 +39,7 @@ func (s *Store) preparePolicyAdmission(ctx context.Context, tx *ledger.WriteTx, 
 		}
 		return nil, nil
 	}
-	authorization, err := s.policyAdmission.Prepare(ctx, tx, attribution, *preparation)
+	authorization, err := s.policyAdmission.Prepare(ctx, attribution, *preparation)
 	if err != nil || authorization == nil {
 		if err == nil && preparation.Resume != nil {
 			err = errors.New("usage: resume did not qualify an exact boundary authorization")
@@ -59,9 +58,9 @@ func (s *Store) preparePolicyAdmission(ctx context.Context, tx *ledger.WriteTx, 
 	return &captured, nil
 }
 
-func (s *Store) guardPolicyEffect(ctx context.Context, tx *ledger.WriteTx, view seam.UsageAttemptView) error {
+func (s *Store) guardPolicyEffect(ctx context.Context, view seam.UsageAttemptView) error {
 	if s.policyAdmission == nil {
 		return nil
 	}
-	return s.policyAdmission.GuardEffect(ctx, tx, view)
+	return s.policyAdmission.GuardEffect(ctx, view)
 }

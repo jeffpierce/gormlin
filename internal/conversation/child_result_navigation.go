@@ -3,7 +3,6 @@ package conversation
 import (
 	"context"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -14,7 +13,7 @@ func (s *Store) ReadChildResultNavigation(ctx context.Context, request seam.Chil
 	if s == nil || s.ledger == nil || request.Endpoint.EndpointID == "" || request.Endpoint.Generation <= 0 || request.Endpoint.PrincipalID == "" || request.Endpoint.HostID == "" || !boundedIdentity(string(request.ResultID), 512) || !boundedIdentity(string(request.ParentConversationID), 512) || !boundedIdentity(string(request.ParentMessageID), 512) {
 		return out, admissionProtocol("child_navigation_identity", "The child result navigation identity is invalid.")
 	}
-	if err := requireEndpointTx(ctx, nil, request.Endpoint); err != nil {
+	if err := requireEndpointTx(ctx, request.Endpoint); err != nil {
 		return out, err
 	}
 	producer, err := s.navigationProducer(request.ResultID)
@@ -24,11 +23,11 @@ func (s *Store) ReadChildResultNavigation(ctx context.Context, request seam.Chil
 	if producer.identity.PrincipalID != request.Endpoint.PrincipalID {
 		return out, admissionProtocol("child_navigation_principal", "The published child result belongs to another host principal.")
 	}
-	obs, err := readChildResultTx(ctx, nil, producer, request.ResultID)
+	obs, err := readChildResultTx(ctx, producer, request.ResultID)
 	if err != nil {
 		return out, err
 	}
-	publication, err := s.readChildPublicationTx(ctx, nil, producer, request.ResultID)
+	publication, err := s.readChildPublicationTx(ctx, producer, request.ResultID)
 	if err != nil {
 		return out, err
 	}
@@ -36,7 +35,7 @@ func (s *Store) ReadChildResultNavigation(ctx context.Context, request seam.Chil
 		publication.Wake.Source.ConversationID != obs.Parent.ConversationID || publication.Wake.Source.StandingAgentID != obs.Parent.StandingAgentID || publication.Wake.Destination.StandingAgentID != obs.Parent.StandingAgentID {
 		return out, admissionProtocol("child_navigation_association", "The child result publication does not match its observation.")
 	}
-	parentMessage, parentErr := s.parentWakeMessageID(ctx, nil, producer, publication.Wake.WorkOriginID)
+	parentMessage, parentErr := s.parentWakeMessageID(ctx, producer, publication.Wake.WorkOriginID)
 	if parentErr != nil {
 		return out, parentErr
 	}
@@ -51,7 +50,7 @@ func (s *Store) ReadChildResultObservation(ctx context.Context, request seam.Chi
 	if s == nil || s.ledger == nil || request.Endpoint.EndpointID == "" || request.Endpoint.Generation <= 0 || request.Endpoint.PrincipalID == "" || request.Endpoint.HostID == "" || !boundedIdentity(string(request.ResultID), 512) {
 		return out, admissionProtocol("child_observation_identity", "The child result observation identity is invalid.")
 	}
-	if err := requireEndpointTx(ctx, nil, request.Endpoint); err != nil {
+	if err := requireEndpointTx(ctx, request.Endpoint); err != nil {
 		return out, err
 	}
 	producer, err := s.navigationProducer(request.ResultID)
@@ -61,11 +60,11 @@ func (s *Store) ReadChildResultObservation(ctx context.Context, request seam.Chi
 	if producer.identity.PrincipalID != request.Endpoint.PrincipalID {
 		return out, admissionProtocol("child_observation_principal", "The child result belongs to another host principal.")
 	}
-	return readChildResultTx(ctx, nil, producer, request.ResultID)
+	return readChildResultTx(ctx, producer, request.ResultID)
 }
 
-func (s *Store) parentWakeMessageID(ctx context.Context, q catalogReader, producer *WorkProducer, origin seam.OpaqueID) (seam.OpaqueID, error) {
-	delivery, err := readInboxWakeTx(ctx, q, producer, origin, producer.store.transcriptFiles)
+func (s *Store) parentWakeMessageID(ctx context.Context, producer *WorkProducer, origin seam.OpaqueID) (seam.OpaqueID, error) {
+	delivery, err := readInboxWakeTx(ctx, producer, origin, producer.store.transcriptFiles)
 	if err != nil {
 		return "", err
 	}
@@ -96,5 +95,5 @@ func (s *Store) navigationProducer(resultID seam.OpaqueID) (*WorkProducer, error
 	if !validProducerIdentity(identity) || obs.Producer != identity {
 		return nil, admissionProtocol("child_navigation_producer", "The child result producer identity is invalid.")
 	}
-	return &WorkProducer{store: s, lifetime: context.Background(), identity: identity, validator: func(context.Context, *ledger.WriteTx, seam.WorkProducerIdentity, int64) error { return nil }}, nil
+	return &WorkProducer{store: s, lifetime: context.Background(), identity: identity, validator: func(context.Context, seam.WorkProducerIdentity, int64) error { return nil }}, nil
 }

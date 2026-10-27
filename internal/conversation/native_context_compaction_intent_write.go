@@ -18,7 +18,7 @@ func (s *Store) BeginNativeContextCompaction(ctx context.Context, intent seam.Na
 		return admissionProtocol("native_compaction_intent_bound", "The native compaction intent is invalid or exceeds its storage bound.")
 	}
 	target := intent.Target
-	if err = validateNativeCompactionIntent(ctx, nil, intent); err != nil {
+	if err = validateNativeCompactionIntent(ctx, intent); err != nil {
 		return err
 	}
 	live.mu.Lock()

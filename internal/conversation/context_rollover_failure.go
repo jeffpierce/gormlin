@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -38,7 +37,7 @@ func (s *Store) RecordContextRolloverCause(_ context.Context, commandID seam.Opa
 // commit attempt could not proceed. The caller returns the original typed
 // error; recovery can inspect Cause and retry after the stated condition
 // changes.
-func retainRolloverFailure(_ context.Context, _ *ledger.WriteTx, commandID seam.OpaqueID, cause error) error {
+func retainRolloverFailure(_ context.Context, commandID seam.OpaqueID, cause error) error {
 	if cause == nil {
 		return nil
 	}

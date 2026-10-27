@@ -5,11 +5,10 @@ import (
 	"errors"
 	"reflect"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func verifyCurrentReviewExecutionTx(ctx context.Context, _ *ledger.WriteTx, id seam.DAGWorkerIdentity, target seam.DAGWorkerTarget) error {
+func verifyCurrentReviewExecutionTx(ctx context.Context, id seam.DAGWorkerIdentity, target seam.DAGWorkerTarget) error {
 	if id.OperationID == "" || id.ToolCallID == "" || id.StandingAgentID != target.StandingAgentID ||
 		id.ConfigRevision.IsZero() || id.Origin.Endpoint.PrincipalID != target.PrincipalID ||
 		id.Origin.ConversationID != target.Child.ConversationID {

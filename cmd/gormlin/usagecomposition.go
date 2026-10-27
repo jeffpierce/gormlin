@@ -7,12 +7,12 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/config"
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/usage"
 )
 
-func buildUsageStore(ctx context.Context, db *ledger.Ledger, log *slog.Logger) (*usage.Store, error) {
+func buildUsageStore(ctx context.Context, db *homes.Homes, log *slog.Logger) (*usage.Store, error) {
 	store := usage.NewStore(db, log)
 	importCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()

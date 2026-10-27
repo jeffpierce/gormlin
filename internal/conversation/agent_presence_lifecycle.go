@@ -17,12 +17,12 @@ func (s *Store) RenewAgentPresence(ctx context.Context, cmd seam.AgentPresenceRe
 	if cmd.LeaseSeconds == 0 {
 		cmd.LeaseSeconds = presenceDefaultLease
 	}
-	if err = requireEndpointTx(ctx, nil, cmd.Endpoint); err != nil {
+	if err = requireEndpointTx(ctx, cmd.Endpoint); err != nil {
 		return out, err
 	}
 	hub.action.Lock()
 	defer hub.action.Unlock()
-	view, err := readPresenceTx(ctx, nil, cmd.RegistrationID, cmd.Endpoint.PrincipalID)
+	view, err := readPresenceTx(ctx, cmd.RegistrationID, cmd.Endpoint.PrincipalID)
 	if err != nil {
 		return out, err
 	}
@@ -45,12 +45,12 @@ func (s *Store) WithdrawAgentPresence(ctx context.Context, cmd seam.AgentPresenc
 	if cmd.RegistrationID == "" || cmd.ExpectedLeaseRevision < 1 {
 		return out, catalogError(seam.CodeProtocolUnqualified, "presence_withdraw_invalid", "The presence withdrawal is incomplete.")
 	}
-	if err = requireEndpointTx(ctx, nil, cmd.Endpoint); err != nil {
+	if err = requireEndpointTx(ctx, cmd.Endpoint); err != nil {
 		return out, err
 	}
 	hub.action.Lock()
 	defer hub.action.Unlock()
-	view, err := readPresenceTx(ctx, nil, cmd.RegistrationID, cmd.Endpoint.PrincipalID)
+	view, err := readPresenceTx(ctx, cmd.RegistrationID, cmd.Endpoint.PrincipalID)
 	if err != nil {
 		return out, err
 	}
@@ -71,7 +71,7 @@ func (s *Store) WithdrawAgentPresence(ctx context.Context, cmd seam.AgentPresenc
 
 // readPresenceTx reads one registration. A lease past its expiry, or one whose
 // host endpoint is closed or replaced, reads as expired_unknown.
-func readPresenceTx(ctx context.Context, _ catalogReader, id, principal seam.OpaqueID) (seam.AgentPresenceView, error) {
+func readPresenceTx(ctx context.Context, id, principal seam.OpaqueID) (seam.AgentPresenceView, error) {
 	hub.mu.Lock()
 	v, ok := hub.presence[id]
 	hub.mu.Unlock()
@@ -82,7 +82,7 @@ func readPresenceTx(ctx context.Context, _ catalogReader, id, principal seam.Opa
 }
 
 func observePresence(ctx context.Context, v seam.AgentPresenceView) (seam.AgentPresenceView, error) {
-	closed, err := endpointStateTx(ctx, nil, v.Endpoint)
+	closed, err := endpointStateTx(ctx, v.Endpoint)
 	var typed seam.TypedError
 	if err != nil {
 		if !asTyped(err, &typed) {

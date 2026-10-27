@@ -34,7 +34,7 @@ var errMaterialMissing = errors.New("provider material row not found")
 
 func (s *ProtectedMaterialStore) readDoc() (materialDoc, error) {
 	var doc materialDoc
-	if _, err := s.db.Homes().Settings.Read(materialSection, &doc); err != nil {
+	if _, err := s.db.Settings.Read(materialSection, &doc); err != nil {
 		return materialDoc{}, fmt.Errorf("read %s: %w", materialSection, err)
 	}
 	return doc, nil
@@ -92,7 +92,7 @@ func (s *ProtectedMaterialStore) materialMutate(op string, fn func(rows []materi
 	if err != nil {
 		return err
 	}
-	if err := s.db.Homes().Settings.Write(materialSection, materialDoc{Rows: rows}); err != nil {
+	if err := s.db.Settings.Write(materialSection, materialDoc{Rows: rows}); err != nil {
 		return fmt.Errorf("write %s: %w", materialSection, err)
 	}
 	slog.Default().Debug("provider material section written", "module", "credential", "op", op, "rows", len(rows))

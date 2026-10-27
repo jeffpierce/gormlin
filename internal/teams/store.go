@@ -8,12 +8,12 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 type Store struct {
-	ledger        *ledger.Ledger // only for l.Homes(); wave C replaces it with *homes.Homes
+	ledger        *homes.Homes // only for l.Homes(); wave C replaces it with *homes.Homes
 	conversations *conversation.Store
 	log           *slog.Logger
 
@@ -26,7 +26,7 @@ type Store struct {
 	targets  map[string]*DeliveryTarget // delivery id -> captured target, this process only
 }
 
-func NewStore(l *ledger.Ledger, log *slog.Logger) *Store {
+func NewStore(l *homes.Homes, log *slog.Logger) *Store {
 	if log == nil {
 		log = slog.Default()
 	}

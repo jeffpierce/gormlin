@@ -76,10 +76,10 @@ func (s *Store) createDAGCurrent(ctx context.Context, cmd seam.DAGCreateCommand)
 	stage = "agent_preparation"
 	agents := s.prepareCreateAgents(ctx, cmd)
 	stage = "validate_endpoint"
-	if err = config.CheckRevisionTx(ctx, nil, cmd.ExpectedConfigRevision); err != nil {
+	if err = config.CheckRevisionTx(ctx, cmd.ExpectedConfigRevision); err != nil {
 		return out, err
 	}
-	if err = s.conversations.ValidateEndpointTx(ctx, nil, cmd.Endpoint); err != nil {
+	if err = s.conversations.ValidateEndpointTx(ctx, cmd.Endpoint); err != nil {
 		return out, err
 	}
 	stage = "parent_attachment"
@@ -92,13 +92,13 @@ func (s *Store) createDAGCurrent(ctx context.Context, cmd seam.DAGCreateCommand)
 		return out, err
 	}
 	stage = "binding_validation"
-	snap, err := config.ReadRevisionTx(ctx, nil, cmd.ExpectedConfigRevision)
+	snap, err := config.ReadRevisionTx(ctx, cmd.ExpectedConfigRevision)
 	if err != nil {
 		return out, err
 	}
 	var binding seam.WorkBindingIntent
 	if cmd.ParentRouteModel != nil {
-		if err = s.configuration.ValidateWorkRouteModel(ctx, nil, cmd.ExpectedConfigRevision, *cmd.ParentRouteModel); err != nil {
+		if err = s.configuration.ValidateWorkRouteModel(ctx, cmd.ExpectedConfigRevision, *cmd.ParentRouteModel); err != nil {
 			return out, err
 		}
 	} else {
@@ -106,7 +106,7 @@ func (s *Store) createDAGCurrent(ctx context.Context, cmd seam.DAGCreateCommand)
 		if err != nil {
 			return out, err
 		}
-		if err = s.configuration.ValidateWorkBinding(ctx, nil, cmd.ExpectedConfigRevision, binding); err != nil {
+		if err = s.configuration.ValidateWorkBinding(ctx, cmd.ExpectedConfigRevision, binding); err != nil {
 			return out, err
 		}
 	}
@@ -116,7 +116,7 @@ func (s *Store) createDAGCurrent(ctx context.Context, cmd seam.DAGCreateCommand)
 		if prepared.err != nil {
 			return out, prepared.err
 		}
-		definition, resolveErr := s.configuration.VerifyPreparedStandingAgentTx(ctx, nil, prepared.value)
+		definition, resolveErr := s.configuration.VerifyPreparedStandingAgentTx(ctx, prepared.value)
 		if resolveErr != nil {
 			return out, resolveErr
 		}
@@ -124,7 +124,7 @@ func (s *Store) createDAGCurrent(ctx context.Context, cmd seam.DAGCreateCommand)
 			return out, typed(seam.CodeAgentDisabled, seam.PhaseValidation, "task_agent_disabled", "The DAG task standing agent is disabled")
 		}
 		if spec.RouteModel != nil {
-			if bindingErr := s.configuration.ValidateWorkRouteModel(ctx, nil, cmd.ExpectedConfigRevision, *spec.RouteModel); bindingErr != nil {
+			if bindingErr := s.configuration.ValidateWorkRouteModel(ctx, cmd.ExpectedConfigRevision, *spec.RouteModel); bindingErr != nil {
 				return out, bindingErr
 			}
 		} else {
@@ -132,7 +132,7 @@ func (s *Store) createDAGCurrent(ctx context.Context, cmd seam.DAGCreateCommand)
 			if bindingErr != nil {
 				return out, bindingErr
 			}
-			if bindingErr = s.configuration.ValidateWorkBinding(ctx, nil, cmd.ExpectedConfigRevision, taskBinding); bindingErr != nil {
+			if bindingErr = s.configuration.ValidateWorkBinding(ctx, cmd.ExpectedConfigRevision, taskBinding); bindingErr != nil {
 				return out, bindingErr
 			}
 			taskBindings[spec.Key] = taskBinding

@@ -3,7 +3,6 @@ package credentialauthority
 import (
 	"context"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -24,7 +23,7 @@ type RetireSourceRequest struct {
 // source as held. The records stay in settings.json, disabled. Retiring an
 // already retired source is a no-op receipt with outcome "already_retired".
 func (a *Authority) RetireSource(ctx context.Context, request RetireSourceRequest) (Receipt, error) {
-	receipt, err := a.RetireSourceTx(ctx, nil, request)
+	receipt, err := a.RetireSourceTx(ctx, request)
 	if err != nil {
 		return Receipt{}, err
 	}
@@ -34,8 +33,8 @@ func (a *Authority) RetireSource(ctx context.Context, request RetireSourceReques
 
 // RetireSourceTx applies the retirement at once. The transaction argument is
 // retired (always nil from callers).
-func (a *Authority) RetireSourceTx(ctx context.Context, _ *ledger.WriteTx, request RetireSourceRequest) (Receipt, error) {
-	if err := a.validateMutationTx(nil); err != nil {
+func (a *Authority) RetireSourceTx(ctx context.Context, request RetireSourceRequest) (Receipt, error) {
+	if err := a.validateMutationTx(); err != nil {
 		return Receipt{}, err
 	}
 	a.writeMu.Lock()

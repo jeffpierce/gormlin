@@ -9,7 +9,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/conversation"
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/modeldiscovery"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/teams"
@@ -63,7 +63,7 @@ func (d *teamsDirectory) Snapshot(ctx context.Context) (teams.DirectorySnapshot,
 	return teams.DirectorySnapshot{Revision: observed.configRevision + uint64(observed.catalogRevision), ConfigRevision: observed.configRevision, Members: members}, nil
 }
 
-func composeTeamsAuthority(configAuthority *config.Authority, conversations *conversation.Store, l *ledger.Ledger, inventory *modeldiscovery.Authority, endpoint *seam.SurfaceEndpoint, log *slog.Logger) *teams.Host {
+func composeTeamsAuthority(configAuthority *config.Authority, conversations *conversation.Store, l *homes.Homes, inventory *modeldiscovery.Authority, endpoint *seam.SurfaceEndpoint, log *slog.Logger) *teams.Host {
 	directory := &teamsDirectory{config: configAuthority, conversations: conversations}
 	store := teams.NewStore(l, log)
 	store.SetConversationStore(conversations)

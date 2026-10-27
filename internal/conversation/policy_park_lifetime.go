@@ -3,7 +3,6 @@ package conversation
 import (
 	"context"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -24,7 +23,7 @@ func (s *Store) EnablePolicyParks() { s.policyParksEnabled = true }
 
 // retainedPolicyParkTx reports whether an active hold keeps this operation's
 // turn alive. The query argument is unused: holds are in-process.
-func (s *Store) retainedPolicyParkTx(_ context.Context, _ policyParkQueryer, operationID seam.OpaqueID) (bool, error) {
+func (s *Store) retainedPolicyParkTx(_ context.Context, operationID seam.OpaqueID) (bool, error) {
 	if !s.policyParksEnabled {
 		return false, nil
 	}
@@ -41,7 +40,7 @@ func (s *Store) retainedPolicyParkTx(_ context.Context, _ policyParkQueryer, ope
 
 // settlePolicyParksTx ends the active hold of an operation whose dispatch
 // reached a terminal outcome, and every unresolved ruling on it.
-func settlePolicyParksTx(_ context.Context, _ *ledger.WriteTx, operationID, outcome string) error {
+func settlePolicyParksTx(_ context.Context, operationID, outcome string) error {
 	if operationID == "" || outcome == "" || len(outcome) > 64 {
 		return policyParkMalformed("policy_park_terminal_identity_invalid", nil)
 	}

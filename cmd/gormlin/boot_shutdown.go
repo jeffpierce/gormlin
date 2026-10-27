@@ -4,10 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/jeffpierce/gormlin/internal/diag"
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"log/slog"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/diag"
+	"github.com/jeffpierce/gormlin/internal/homes"
 )
 
 const (
@@ -25,17 +26,8 @@ const (
 // is flushed within stderrFlushTimeout. A ledger or file-sink close error is
 // a failure exit, not a shrug; a stderr flush timeout is not, because the
 // only thing it proves is that nobody is reading stderr any more.
-func shutdown(log *slog.Logger, l *ledger.Ledger, fileSink *diag.FileSinkSlot, stderrSink *diag.AsyncSink, afterLedgerClose ...func()) int {
+func shutdown(log *slog.Logger, l *homes.Homes, fileSink *diag.FileSinkSlot, stderrSink *diag.AsyncSink, afterLedgerClose ...func()) int {
 	code := exitOK
-	if l != nil {
-		if err := l.Close(); err != nil {
-			log.Error("shutdown failed", "module", "cli", "receipt", true, "stage", "shutdown-ledger",
-				"error_type", fmt.Sprintf("%T", err), "error", err.Error())
-			code = exitFailure
-		} else {
-			log.Info("shutdown receipt", "module", "cli", "receipt", true, "stage", "shutdown-ledger")
-		}
-	}
 	for _, closeOwner := range afterLedgerClose {
 		closeOwner()
 	}
@@ -59,7 +51,7 @@ func shutdown(log *slog.Logger, l *ledger.Ledger, fileSink *diag.FileSinkSlot, s
 // was already constructed in reverse order, and returns the failure code.
 // The ambiguous window stage is left to the window lifecycle owner, which can
 // distinguish a creation failure from an ordinary failure after a surface ran.
-func failBoot(log *slog.Logger, stage string, err error, l *ledger.Ledger, fileSink *diag.FileSinkSlot, stderrSink *diag.AsyncSink, flags cliFlags, afterLedgerClose ...func()) int {
+func failBoot(log *slog.Logger, stage string, err error, l *homes.Homes, fileSink *diag.FileSinkSlot, stderrSink *diag.AsyncSink, flags cliFlags, afterLedgerClose ...func()) int {
 	code := exitFailure
 	if bootCancellationOnly(err) && platformBootContext().Err() != nil {
 		code = exitOK
@@ -68,12 +60,6 @@ func failBoot(log *slog.Logger, stage string, err error, l *ledger.Ledger, fileS
 	} else {
 		log.Error("boot failed", "module", "cli", "receipt", true, "stage", stage,
 			"error_type", fmt.Sprintf("%T", err), "error", err.Error())
-	}
-	if l != nil {
-		if closeErr := l.Close(); closeErr != nil {
-			log.Error("shutdown failed", "module", "cli", "receipt", true, "stage", "shutdown-ledger", "error", closeErr)
-			code = exitFailure
-		}
 	}
 	for _, closeOwner := range afterLedgerClose {
 		closeOwner()

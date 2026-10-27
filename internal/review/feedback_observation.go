@@ -6,13 +6,12 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // Project the feedback item's actual shared inbox operation without copying
 // provider or response bodies into the review receipt.
-func (a *FeedbackAuthority) observeExecutionTx(ctx context.Context, _ *ledger.ReadTx, resource FeedbackResource) (seam.ReviewFeedbackReceipt, error) {
+func (a *FeedbackAuthority) observeExecutionTx(ctx context.Context, resource FeedbackResource) (seam.ReviewFeedbackReceipt, error) {
 	out := resource.Delivery
 	if a == nil || a.conversations == nil || out.WorkOriginID == "" {
 		return out, errors.New("review: feedback inbox observation is unavailable")
@@ -21,7 +20,7 @@ func (a *FeedbackAuthority) observeExecutionTx(ctx context.Context, _ *ledger.Re
 	if err != nil {
 		return out, err
 	}
-	delivery, err := a.conversations.ReadInboxWakeTx(ctx, nil, producer, out.WorkOriginID)
+	delivery, err := a.conversations.ReadInboxWakeTx(ctx, producer, out.WorkOriginID)
 	if err != nil {
 		return out, err
 	}

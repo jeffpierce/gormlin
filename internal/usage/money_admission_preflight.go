@@ -50,7 +50,7 @@ func (s *Store) captureMoneyAdmission(ctx context.Context, a seam.UsageAttributi
 			out.reason = "policy_admission_preview_unavailable"
 			return nil, nil
 		}
-		auth, err := s.policyAdmission.Preview(ctx, nil, a, *p)
+		auth, err := s.policyAdmission.Preview(ctx, a, *p)
 		if err != nil {
 			return nil, err
 		}

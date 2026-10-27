@@ -13,12 +13,12 @@ func (s *Store) ReadChildResultPublication(ctx context.Context, producer *WorkPr
 	if !boundedIdentity(string(resultID), 512) {
 		return seam.ChildResultPublication{}, admissionProtocol("child_result_id", "The child result identity is invalid.")
 	}
-	return s.readChildPublicationTx(ctx, nil, producer, resultID)
+	return s.readChildPublicationTx(ctx, producer, resultID)
 }
 
 // readChildPublicationTx returns the publication this process made for a
 // captured result, after checking it still belongs to that result and parent.
-func (s *Store) readChildPublicationTx(ctx context.Context, _ catalogReader, producer *WorkProducer, resultID seam.OpaqueID) (out seam.ChildResultPublication, err error) {
+func (s *Store) readChildPublicationTx(ctx context.Context, producer *WorkProducer, resultID seam.OpaqueID) (out seam.ChildResultPublication, err error) {
 	if err = producer.validFor(s); err != nil {
 		return out, err
 	}
@@ -32,7 +32,7 @@ func (s *Store) readChildPublicationTx(ctx context.Context, _ catalogReader, pro
 	if !ok {
 		return seam.ChildResultPublication{}, conversationMissing("child_publication_missing")
 	}
-	obs, err := readChildResultTx(ctx, nil, producer, resultID)
+	obs, err := readChildResultTx(ctx, producer, resultID)
 	if err != nil {
 		return seam.ChildResultPublication{}, err
 	}

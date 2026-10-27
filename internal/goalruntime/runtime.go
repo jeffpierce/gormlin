@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/goals"
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -278,11 +277,11 @@ func (r *Runtime) RecordGoalChildOriginOutcome(ctx context.Context, goal, origin
 func (r *Runtime) RecordGoalCancellation(ctx context.Context, o seam.GoalCancellationObservation) error {
 	return r.store.RecordGoalCancellation(ctx, o)
 }
-func (r *Runtime) LinkGoalChildOriginTx(ctx context.Context, _ *ledger.WriteTx, parent, origin seam.OpaqueID) (seam.GoalExecutionSnapshot, bool, error) {
-	return r.store.LinkGoalChildOriginTx(ctx, nil, parent, origin)
+func (r *Runtime) LinkGoalChildOriginTx(ctx context.Context, parent, origin seam.OpaqueID) (seam.GoalExecutionSnapshot, bool, error) {
+	return r.store.LinkGoalChildOriginTx(ctx, parent, origin)
 }
-func (r *Runtime) BindGoalContinuationInboxTx(ctx context.Context, _ *ledger.WriteTx, b seam.GoalContinuationInboxBinding) error {
-	return r.store.BindGoalContinuationInboxTx(ctx, nil, b)
+func (r *Runtime) BindGoalContinuationInboxTx(ctx context.Context, b seam.GoalContinuationInboxBinding) error {
+	return r.store.BindGoalContinuationInboxTx(ctx, b)
 }
 
 var _ seam.GoalAuthority = (*Runtime)(nil)

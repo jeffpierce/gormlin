@@ -47,7 +47,7 @@ func isWorkInvocationMissing(err error) bool {
 	return errors.As(err, &t) && t.UnderlyingCause.Type == "work_invocation_missing"
 }
 
-func (s *Store) readExecutionEnrollment(_ context.Context, _ catalogReader, key string, origin seam.OpaqueID) (out seam.WorkExecutionEnrollment, err error) {
+func (s *Store) readExecutionEnrollment(_ context.Context, key string, origin seam.OpaqueID) (out seam.WorkExecutionEnrollment, err error) {
 	work.mu.Lock()
 	entry, ok := work.enrollments[origin]
 	work.mu.Unlock()
@@ -58,7 +58,7 @@ func (s *Store) readExecutionEnrollment(_ context.Context, _ catalogReader, key 
 }
 
 // readExecutionPlan returns the newest plan of an origin and its sequence.
-func readExecutionPlan(_ context.Context, _ catalogReader, origin seam.OpaqueID) (*seam.WorkDispatchCommand, int64, error) {
+func readExecutionPlan(_ context.Context, origin seam.OpaqueID) (*seam.WorkDispatchCommand, int64, error) {
 	work.mu.Lock()
 	defer work.mu.Unlock()
 	plans := work.plans[origin]
@@ -69,7 +69,7 @@ func readExecutionPlan(_ context.Context, _ catalogReader, origin seam.OpaqueID)
 	return &cmd, int64(len(plans)), nil
 }
 
-func (s *Store) checkedExecutionDecision(ctx context.Context, q catalogReader, p *WorkProducer, plan *seam.WorkDispatchCommand) (*seam.WorkAdmissionDecision, error) {
+func (s *Store) checkedExecutionDecision(ctx context.Context, p *WorkProducer, plan *seam.WorkDispatchCommand) (*seam.WorkAdmissionDecision, error) {
 	if plan == nil {
 		return nil, nil
 	}
@@ -77,5 +77,5 @@ func (s *Store) checkedExecutionDecision(ctx context.Context, q catalogReader, p
 	if err != nil {
 		return nil, err
 	}
-	return (&WorkDispatch{store: s, producer: p, command: *plan, digest: digest}).checkedDecision(ctx, q)
+	return (&WorkDispatch{store: s, producer: p, command: *plan, digest: digest}).checkedDecision(ctx)
 }

@@ -2,14 +2,12 @@ package credentialauthority
 
 import (
 	"context"
-
-	"github.com/jeffpierce/gormlin/internal/ledger"
 )
 
 // RegisterReferenceTx registers a reference and its grants. The transaction
 // argument is retired (always nil from callers).
-func (a *Authority) RegisterReferenceTx(ctx context.Context, _ *ledger.WriteTx, request RegisterReferenceRequest) (Receipt, error) {
-	if err := a.validateMutationTx(nil); err != nil {
+func (a *Authority) RegisterReferenceTx(ctx context.Context, request RegisterReferenceRequest) (Receipt, error) {
+	if err := a.validateMutationTx(); err != nil {
 		return Receipt{}, err
 	}
 	a.writeMu.Lock()

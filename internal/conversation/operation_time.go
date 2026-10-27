@@ -3,8 +3,6 @@ package conversation
 import (
 	"context"
 	"sync"
-
-	"github.com/jeffpierce/gormlin/internal/ledger"
 )
 
 var (
@@ -25,7 +23,7 @@ func recordOperationAcceptedAt(operationID, at string) {
 // operationAcceptedAtTx returns the original admission timestamp recorded by
 // recordOperationAcceptedAt. An operation whose admission this process never
 // saw (for example one recovered from a transcript) takes the terminal write time.
-func operationAcceptedAtTx(_ context.Context, _ *ledger.WriteTx, operationID, terminalAt string) (string, error) {
+func operationAcceptedAtTx(_ context.Context, operationID, terminalAt string) (string, error) {
 	acceptedAtMu.Lock()
 	defer acceptedAtMu.Unlock()
 	if at, ok := acceptedAt[operationID]; ok {

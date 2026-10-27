@@ -35,7 +35,7 @@ func (s *Store) planTaskAdmission(ctx context.Context, producer *conversation.Wo
 	if run.StopRequested {
 		return plan, held("run_stop_requested", "The DAG run has a durable Stop fence; no new attempt may be admitted.")
 	}
-	current, err := s.conversations.ReadConversationCoordinateTx(ctx, nil, run.Parent.ConversationID)
+	current, err := s.conversations.ReadConversationCoordinateTx(ctx, run.Parent.ConversationID)
 	if err != nil {
 		return plan, err
 	}
@@ -78,10 +78,10 @@ func (s *Store) planTaskAdmission(ctx context.Context, producer *conversation.Wo
 			return plan, selectErr
 		}
 		routeModel = &selected
-		if err = s.configuration.ValidateWorkRouteModel(ctx, nil, currentRevision, *routeModel); err != nil {
+		if err = s.configuration.ValidateWorkRouteModel(ctx, currentRevision, *routeModel); err != nil {
 			return plan, err
 		}
-	} else if err = s.configuration.ValidateWorkBinding(ctx, nil, currentRevision, binding); err != nil {
+	} else if err = s.configuration.ValidateWorkBinding(ctx, currentRevision, binding); err != nil {
 		return plan, err
 	}
 	if run.ParentBinding.RouteModel != nil {
@@ -89,13 +89,13 @@ func (s *Store) planTaskAdmission(ctx context.Context, producer *conversation.Wo
 		if selectErr != nil {
 			return plan, selectErr
 		}
-		if err = s.configuration.ValidateWorkRouteModel(ctx, nil, currentRevision, selected); err != nil {
+		if err = s.configuration.ValidateWorkRouteModel(ctx, currentRevision, selected); err != nil {
 			return plan, err
 		}
 		plan.ParentRouteModel = &selected
 	} else {
 		pb := run.ParentBinding.Binding
-		if err = s.configuration.ValidateWorkBinding(ctx, nil, currentRevision, pb); err != nil {
+		if err = s.configuration.ValidateWorkBinding(ctx, currentRevision, pb); err != nil {
 			return plan, err
 		}
 		plan.ParentBinding = &pb

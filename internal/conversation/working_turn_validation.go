@@ -6,19 +6,18 @@ import (
 	"errors"
 	"reflect"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func verifyFreshDeliveryUsage(ctx context.Context, _ *ledger.WriteTx, target seam.LiveControlTarget, deliveryID seam.OpaqueID) error {
-	if err := verifyWorkingUsage(ctx, nil, target, deliveryID); err != nil {
+func verifyFreshDeliveryUsage(ctx context.Context, target seam.LiveControlTarget, deliveryID seam.OpaqueID) error {
+	if err := verifyWorkingUsage(ctx, target, deliveryID); err != nil {
 		return err
 	}
-	source, _, err := readTargetUsage(ctx, nil, target.UsageAttemptID, target.OperationID)
+	source, _, err := readTargetUsage(ctx, target.UsageAttemptID, target.OperationID)
 	if err != nil {
 		return err
 	}
-	delivery, _, err := readTargetUsage(ctx, nil, deliveryID, target.OperationID)
+	delivery, _, err := readTargetUsage(ctx, deliveryID, target.OperationID)
 	if err != nil {
 		return err
 	}
@@ -41,7 +40,7 @@ func verifyFreshDeliveryUsage(ctx context.Context, _ *ledger.WriteTx, target sea
 	return nil
 }
 
-func validateWorkingTurnControlText(ctx context.Context, _ *ledger.WriteTx, target seam.LiveControlTarget, turn seam.WorkingTurn) error {
+func validateWorkingTurnControlText(ctx context.Context, target seam.LiveControlTarget, turn seam.WorkingTurn) error {
 	if len(turn.ControlLinks) != 1 {
 		return admissionProtocol("working_turn_control_count", "A correction working turn must contain exactly one control receipt link.")
 	}

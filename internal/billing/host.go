@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/usagelog"
 )
@@ -43,7 +43,7 @@ type Host struct {
 	close   sync.Once
 }
 
-func NewHost(lifetime context.Context, db *ledger.Ledger, sources func(context.Context) ([]seam.BillingSourceConfig, error), fetch Fetcher, log *slog.Logger) *Host {
+func NewHost(lifetime context.Context, db *homes.Homes, sources func(context.Context) ([]seam.BillingSourceConfig, error), fetch Fetcher, log *slog.Logger) *Host {
 	if lifetime == nil {
 		lifetime = context.Background()
 	}
@@ -52,7 +52,7 @@ func NewHost(lifetime context.Context, db *ledger.Ledger, sources func(context.C
 	}
 	var usageLog *usagelog.Log
 	if db != nil {
-		usageLog = db.Homes().Usage
+		usageLog = db.Usage
 	}
 	ctx, cancel := context.WithCancel(lifetime)
 	h := &Host{book: newBook(usageLog, log), sources: sources, fetch: fetch, log: log, ctx: ctx, cancel: cancel,

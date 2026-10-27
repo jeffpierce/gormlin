@@ -20,18 +20,18 @@ func (w *WorkDispatch) RecordWorkDecision(ctx context.Context, cmd seam.SendComm
 	}()
 	workAdmitMu.Lock()
 	defer workAdmitMu.Unlock()
-	if saved, e := w.checkedDecision(ctx, nil); e != nil || saved != nil {
+	if saved, e := w.checkedDecision(ctx); e != nil || saved != nil {
 		return saved, nil, e
 	}
-	origin, err := w.loadOrigin(ctx, nil)
+	origin, err := w.loadOrigin(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
-	if saved, e := w.replay(ctx, nil); e != nil || saved != nil {
+	if saved, e := w.replay(ctx); e != nil || saved != nil {
 		return nil, saved, e
 	}
 	if origin.kind == "child" {
-		stop, stopErr := readChildStopTx(ctx, nil, w.producer, w.command.WorkOriginID)
+		stop, stopErr := readChildStopTx(ctx, w.producer, w.command.WorkOriginID)
 		if stopErr != nil {
 			return nil, nil, stopErr
 		}
@@ -39,7 +39,7 @@ func (w *WorkDispatch) RecordWorkDecision(ctx context.Context, cmd seam.SendComm
 			return nil, nil, childStopRefusal()
 		}
 	}
-	if err = decisionCommandCollision(ctx, nil, w.command.CommandID, w.command.WorkOriginID); err != nil {
+	if err = decisionCommandCollision(ctx, w.command.CommandID, w.command.WorkOriginID); err != nil {
 		return nil, nil, err
 	}
 	expected, err := w.prepared(origin)
@@ -49,7 +49,7 @@ func (w *WorkDispatch) RecordWorkDecision(ctx context.Context, cmd seam.SendComm
 	if err = validateDecisionCommand(cmd, expected, accepted, outcome, w.command); err != nil {
 		return nil, nil, err
 	}
-	if err = w.producer.validator(ctx, nil, w.producer.identity, w.command.ProducerRevision); err != nil {
+	if err = w.producer.validator(ctx, w.producer.identity, w.command.ProducerRevision); err != nil {
 		return nil, nil, typedAdmissionError(err, seam.CodeRouteUnavailable, seam.PhaseRouting, "producer_resource_refused", "The work producer resource is unavailable.")
 	}
 	principal, err := joinPrincipalID(ctx)
@@ -59,17 +59,17 @@ func (w *WorkDispatch) RecordWorkDecision(ctx context.Context, cmd seam.SendComm
 	if principal != w.producer.identity.PrincipalID || w.owner.PrincipalID != principal {
 		return nil, nil, producerUnavailable("principal_mismatch")
 	}
-	current, err := coordinateTx(ctx, nil, w.command.Target.ConversationID)
+	current, err := coordinateTx(ctx, w.command.Target.ConversationID)
 	if err != nil {
 		return nil, nil, err
 	}
 	if current.StandingAgentID != w.command.Target.StandingAgentID {
 		return nil, nil, admissionConflict("work_target_identity", "The work target standing identity changed.")
 	}
-	if err = requireEndpointTx(ctx, nil, w.owner); err != nil {
+	if err = requireEndpointTx(ctx, w.owner); err != nil {
 		return nil, nil, err
 	}
-	if _, known, e := endpointProcessTx(ctx, nil, w.owner); e != nil {
+	if _, known, e := endpointProcessTx(ctx, w.owner); e != nil {
 		return nil, nil, e
 	} else if !known {
 		return nil, nil, orphanHeld("process_identity_missing", "Work decisions require a registered host process.")

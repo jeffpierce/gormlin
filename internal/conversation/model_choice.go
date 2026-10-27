@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -17,7 +16,7 @@ func (s *Store) SetConversationAgentPreferenceReader(reader seam.ConversationAge
 }
 
 func (s *Store) ReadConversationModelDefault(ctx context.Context, endpoint seam.SurfaceEndpoint) (seam.ConversationModelDefault, error) {
-	if err := requireEndpointTx(ctx, nil, endpoint); err != nil {
+	if err := requireEndpointTx(ctx, endpoint); err != nil {
 		return seam.ConversationModelDefault{}, err
 	}
 	out := seam.ConversationModelDefault{PrincipalID: endpoint.PrincipalID, Source: "none"}
@@ -43,7 +42,7 @@ func (s *Store) SetConversationModelDefault(ctx context.Context, cmd seam.SetCon
 	if cmd.CommandID == "" {
 		return result, catalogError(seam.CodeConversationActionConflict, "command_missing", "A model choice requires a command identity.")
 	}
-	if err = requireEndpointTx(ctx, nil, cmd.Endpoint); err != nil {
+	if err = requireEndpointTx(ctx, cmd.Endpoint); err != nil {
 		return result, err
 	}
 	if err = s.saveModelDefault(cmd.RouteModel); err != nil {
@@ -58,19 +57,19 @@ func (s *Store) ReadConversationModelChoice(ctx context.Context, endpoint seam.S
 	if agentPreference == nil {
 		agentPreference = s.readAgentModelPreference(ctx, endpoint, conversationID)
 	}
-	if err := requireEndpointTx(ctx, nil, endpoint); err != nil {
+	if err := requireEndpointTx(ctx, endpoint); err != nil {
 		return seam.ConversationModelChoice{}, err
 	}
-	if _, err := coordinateTx(ctx, nil, conversationID); err != nil {
+	if _, err := coordinateTx(ctx, conversationID); err != nil {
 		return seam.ConversationModelChoice{}, err
 	}
-	return readModelChoiceTx(ctx, nil, endpoint.PrincipalID, conversationID, agentPreference, s.log)
+	return readModelChoiceTx(ctx, endpoint.PrincipalID, conversationID, agentPreference, s.log)
 }
 
 // readModelChoiceTx resolves the conversation's model by precedence: its own
 // saved fact line, the agent preference, the settings default, then the route
 // last used from this GUI.
-func readModelChoiceTx(ctx context.Context, _ *ledger.ReadTx, principalID, conversationID seam.OpaqueID, agentPreference *seam.RouteModelIntent, log *slog.Logger) (seam.ConversationModelChoice, error) {
+func readModelChoiceTx(ctx context.Context, principalID, conversationID seam.OpaqueID, agentPreference *seam.RouteModelIntent, log *slog.Logger) (seam.ConversationModelChoice, error) {
 	out := seam.ConversationModelChoice{ConversationID: conversationID, Source: "none"}
 	saved, found, err := loadConversationChoice(ctx, conversationID)
 	if err != nil {
@@ -91,7 +90,7 @@ func readModelChoiceTx(ctx context.Context, _ *ledger.ReadTx, principalID, conve
 		out.RouteModel, out.Source = choice, "global_default"
 		return out, nil
 	}
-	choice, err := lastUsedRouteModelTx(ctx, nil, principalID, log)
+	choice, err := lastUsedRouteModelTx(ctx, principalID, log)
 	if err != nil {
 		return out, err
 	}
@@ -113,18 +112,18 @@ func (s *Store) SetConversationModelChoice(ctx context.Context, cmd seam.SetConv
 	if cmd.CommandID == "" {
 		return result, catalogError(seam.CodeConversationActionConflict, "command_missing", "A model choice requires a command identity.")
 	}
-	if err = requireEndpointTx(ctx, nil, cmd.Endpoint); err != nil {
+	if err = requireEndpointTx(ctx, cmd.Endpoint); err != nil {
 		return result, err
 	}
-	attachment, err := validateAttachmentTx(ctx, nil, seam.AttachmentCoordinate{Endpoint: cmd.Endpoint, AttachmentID: cmd.AttachmentID,
+	attachment, err := validateAttachmentTx(ctx, seam.AttachmentCoordinate{Endpoint: cmd.Endpoint, AttachmentID: cmd.AttachmentID,
 		AttachmentRevision: cmd.ExpectedAttachmentRevision, ConversationID: cmd.ConversationID})
 	if err != nil {
 		return result, err
 	}
-	if _, err = coordinateTx(ctx, nil, attachment.ConversationID); err != nil {
+	if _, err = coordinateTx(ctx, attachment.ConversationID); err != nil {
 		return result, err
 	}
-	revision, effort, err := saveRouteModelChoiceTx(ctx, nil, cmd.ConversationID, cmd.RouteModel)
+	revision, effort, err := saveRouteModelChoiceTx(ctx, cmd.ConversationID, cmd.RouteModel)
 	if err != nil {
 		return result, err
 	}
@@ -157,7 +156,7 @@ func missingRouteModelField(choice seam.RouteModelIntent) string {
 
 // saveModelChoiceTx writes the conversation's model-choice fact line and returns
 // its in-memory revision (a compare counter, not a durable one).
-func saveModelChoiceTx(ctx context.Context, _ *ledger.WriteTx, conversationID seam.OpaqueID, choice seam.RouteModelIntent, effort string) (int64, error) {
+func saveModelChoiceTx(ctx context.Context, conversationID seam.OpaqueID, choice seam.RouteModelIntent, effort string) (int64, error) {
 	prior, _, err := loadConversationChoice(ctx, conversationID)
 	if err != nil {
 		return 0, err
@@ -169,16 +168,16 @@ func saveModelChoiceTx(ctx context.Context, _ *ledger.WriteTx, conversationID se
 // conversationEffortOverrideTx reads the independent Chat effort override.
 // Route-memory writes use it so remembering an admitted model cannot silently
 // reset the effort tier.
-func conversationEffortOverrideTx(ctx context.Context, _ *ledger.WriteTx, conversationID seam.OpaqueID) (string, error) {
+func conversationEffortOverrideTx(ctx context.Context, conversationID seam.OpaqueID) (string, error) {
 	saved, _, err := loadConversationChoice(ctx, conversationID)
 	return saved.effort, err
 }
 
-func saveRouteModelChoiceTx(ctx context.Context, tx *ledger.WriteTx, conversationID seam.OpaqueID, choice seam.RouteModelIntent) (int64, string, error) {
-	effort, err := conversationEffortOverrideTx(ctx, tx, conversationID)
+func saveRouteModelChoiceTx(ctx context.Context, conversationID seam.OpaqueID, choice seam.RouteModelIntent) (int64, string, error) {
+	effort, err := conversationEffortOverrideTx(ctx, conversationID)
 	if err != nil {
 		return 0, "", err
 	}
-	revision, err := saveModelChoiceTx(ctx, tx, conversationID, choice, effort)
+	revision, err := saveModelChoiceTx(ctx, conversationID, choice, effort)
 	return revision, effort, err
 }

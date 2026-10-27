@@ -2,10 +2,11 @@ package provideractivation
 
 import (
 	"context"
+	"reflect"
+
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/providerruntime"
 	"github.com/jeffpierce/gormlin/internal/seam"
-	"reflect"
 )
 
 // ApplyConfig preserves ConfigAuthority command/digest semantics while carrying
@@ -54,7 +55,7 @@ func (a *Authority) ApplyConfig(ctx context.Context, cmd seam.ConfigApplyCommand
 	commitEntered := false
 	state, activationErr := a.runtime.Activate(ctx, cmd.ExpectedRevision, candidate, func(ctx context.Context, proposal providerruntime.ActivationProposal) (providerruntime.CommitState, error) {
 		commitEntered = true
-		receipt, err = a.config.ApplyPreparedControlTx(ctx, nil, prepared)
+		receipt, err = a.config.ApplyPreparedControlTx(ctx, prepared)
 		if err != nil {
 			return providerruntime.NotCommitted, err
 		}
@@ -113,7 +114,7 @@ func (a *Authority) applyProviderConfig(ctx context.Context, prepared *config.Pr
 }
 
 func (a *Authority) commitReceiptOnly(ctx context.Context, p *config.PreparedControlChange) (seam.ConfigApplyReceipt, error) {
-	receipt, err := a.config.ApplyPreparedControlTx(ctx, nil, p)
+	receipt, err := a.config.ApplyPreparedControlTx(ctx, p)
 	if err != nil {
 		return receipt, err
 	}

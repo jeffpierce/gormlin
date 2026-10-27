@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -25,7 +24,7 @@ func (s *Store) AppendWorkingTurns(ctx context.Context, append seam.WorkingTurnA
 	workAdmitMu.Lock()
 	defer workAdmitMu.Unlock()
 	actor := seam.LiveControlActor{PrincipalID: append.Target.PrincipalID}
-	if err := s.qualifyLiveControlTargetTx(ctx, nil, actor, append.Target); err != nil {
+	if err := s.qualifyLiveControlTargetTx(ctx, actor, append.Target); err != nil {
 		return 0, err
 	}
 	work.mu.Lock()
@@ -38,7 +37,7 @@ func (s *Store) AppendWorkingTurns(ctx context.Context, append seam.WorkingTurnA
 		if turn.Sequence != want || turn.Sequence == 0 {
 			return 0, admissionConflict("working_turn_sequence", "Working turns must use the next contiguous positive sequence.")
 		}
-		if err := validateWorkingTurnTx(ctx, nil, append.Target, turn); err != nil {
+		if err := validateWorkingTurnTx(ctx, append.Target, turn); err != nil {
 			return 0, err
 		}
 		content, links, _, marshalErr := workingTurnPayload(turn)
@@ -69,7 +68,7 @@ func (s *Store) AppendWorkingTurns(ctx context.Context, append seam.WorkingTurnA
 		if turn.Sequence <= uint64(current) {
 			continue
 		}
-		if err := insertWorkingTurnTx(ctx, nil, append.Target.OperationID, turn); err != nil {
+		if err := insertWorkingTurnTx(ctx, append.Target.OperationID, turn); err != nil {
 			return 0, err
 		}
 	}
@@ -78,34 +77,34 @@ func (s *Store) AppendWorkingTurns(ctx context.Context, append seam.WorkingTurnA
 	return append.ExpectedRevision + uint64(len(append.Turns)), nil
 }
 
-func validateWorkingTurnTx(ctx context.Context, _ *ledger.WriteTx, target seam.LiveControlTarget, turn seam.WorkingTurn) error {
+func validateWorkingTurnTx(ctx context.Context, target seam.LiveControlTarget, turn seam.WorkingTurn) error {
 	if turn.Role != seam.WorkingTurnUser && turn.Role != seam.WorkingTurnAssistant {
 		return admissionProtocol("working_turn_role", "The working-turn role is invalid.")
 	}
 	if turn.SourceUsageAttemptID == "" {
 		return admissionProtocol("working_turn_usage", "Every working turn requires its source usage attempt.")
 	}
-	if err := verifyWorkingUsage(ctx, nil, target, turn.SourceUsageAttemptID); err != nil {
+	if err := verifyWorkingUsage(ctx, target, turn.SourceUsageAttemptID); err != nil {
 		return err
 	}
 	if len(turn.ControlLinks) != 0 && turn.Role != seam.WorkingTurnUser {
 		return admissionProtocol("working_turn_control_role", "A control receipt may only link a user working turn.")
 	}
 	if len(turn.ControlLinks) != 0 {
-		if err := validateWorkingTurnControlText(ctx, nil, target, turn); err != nil {
+		if err := validateWorkingTurnControlText(ctx, target, turn); err != nil {
 			return err
 		}
 	}
 	for _, link := range turn.ControlLinks {
-		if err := verifyWorkingControl(ctx, nil, target, link); err != nil {
+		if err := verifyWorkingControl(ctx, target, link); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func verifyWorkingUsage(ctx context.Context, _ *ledger.WriteTx, target seam.LiveControlTarget, attemptID seam.OpaqueID) error {
-	attribution, _, err := readTargetUsage(ctx, nil, attemptID, target.OperationID)
+func verifyWorkingUsage(ctx context.Context, target seam.LiveControlTarget, attemptID seam.OpaqueID) error {
+	attribution, _, err := readTargetUsage(ctx, attemptID, target.OperationID)
 	if err != nil {
 		return err
 	}
@@ -125,7 +124,7 @@ func verifyWorkingUsage(ctx context.Context, _ *ledger.WriteTx, target seam.Live
 	return nil
 }
 
-func verifyWorkingControl(ctx context.Context, _ *ledger.WriteTx, target seam.LiveControlTarget, link seam.WorkingTurnControlLink) error {
+func verifyWorkingControl(ctx context.Context, target seam.LiveControlTarget, link seam.WorkingTurnControlLink) error {
 	command, err := loadLiveControlTx(ctx, nil, seam.LiveControlActor{PrincipalID: target.PrincipalID}, link.CommandID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return admissionProtocol("working_turn_control_missing", "The working-turn control receipt is unavailable.")
@@ -149,10 +148,10 @@ func verifyWorkingControl(ctx context.Context, _ *ledger.WriteTx, target seam.Li
 	if queueSequence != link.QueueSequence || boundary != link.Boundary || deliveryAttempt != link.DeliveryUsageAttemptID {
 		return admissionConflict("working_turn_control_link", "The working-turn control link differs from its recorded receipt.")
 	}
-	return verifyFreshDeliveryUsage(ctx, nil, target, link.DeliveryUsageAttemptID)
+	return verifyFreshDeliveryUsage(ctx, target, link.DeliveryUsageAttemptID)
 }
 
-func readWorkingTurnsTx(ctx context.Context, tx workingTurnQuerier, operationID string) (*seam.WorkingTurnSequence, error) {
+func readWorkingTurnsTx(ctx context.Context, operationID string) (*seam.WorkingTurnSequence, error) {
 	work.mu.Lock()
 	saved := append([]storedWorkingTurn(nil), work.turns[seam.OpaqueID(operationID)]...)
 	work.mu.Unlock()
@@ -166,7 +165,7 @@ func readWorkingTurnsTx(ctx context.Context, tx workingTurnQuerier, operationID 
 			return nil, fmt.Errorf("conversation: working-turn sequence %d is not contiguous; expected %d", turn.Sequence, index+1)
 		}
 		links := append([]seam.WorkingTurnControlLink(nil), turn.ControlLinks...)
-		if err := hydrateInboxLinksTx(ctx, tx, links); err != nil {
+		if err := hydrateInboxLinksTx(ctx, links); err != nil {
 			return nil, err
 		}
 		turn.ControlLinks = links
@@ -184,14 +183,14 @@ func readWorkingTurnsTx(ctx context.Context, tx workingTurnQuerier, operationID 
 	return out, nil
 }
 
-func attachWorkingTurnsTx(ctx context.Context, tx *ledger.ReadTx, conversationID string, messages []Message) error {
+func attachWorkingTurnsTx(ctx context.Context, conversationID string, messages []Message) error {
 	operations, err := joinAssistantOperations(ctx, conversationID)
 	if err != nil {
 		return err
 	}
 	byGeneration := make(map[int64]*seam.WorkingTurnSequence)
 	for generation, operationID := range operations {
-		sequence, readErr := readWorkingTurnsTx(ctx, tx, string(operationID))
+		sequence, readErr := readWorkingTurnsTx(ctx, string(operationID))
 		if readErr != nil {
 			return readErr
 		}

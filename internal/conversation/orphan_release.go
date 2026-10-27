@@ -39,14 +39,14 @@ func (s *Store) ReleaseOrphan(ctx context.Context, cmd seam.OrphanReleaseCommand
 		return reply, err
 	}
 	fresh := s.observeOwner(ctx, c)
-	current, err := loadOrphanTx(ctx, nil, cmd.OrphanInspectRequest)
+	current, err := loadOrphanTx(ctx, cmd.OrphanInspectRequest)
 	if err != nil {
 		return reply, err
 	}
 	if !sameOrphanCandidate(current, c) {
 		return reply, orphanHeld("owner_changed", "The retained owner changed before release.")
 	}
-	observation, err := saveOrphanObservationTx(ctx, nil, cmd.OrphanInspectRequest, c, fresh, "release_recheck")
+	observation, err := saveOrphanObservationTx(ctx, cmd.OrphanInspectRequest, c, fresh, "release_recheck")
 	if err != nil {
 		return reply, err
 	}
@@ -73,7 +73,7 @@ func (s *Store) ReleaseOrphan(ctx context.Context, cmd seam.OrphanReleaseCommand
 		forget()
 		return seam.OrphanReleaseReply{}, err
 	}
-	if _, err = appendFrameTx(ctx, nil, seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{ConversationID: cmd.ConversationID}, OperationID: cmd.OperationID, SchemaVersion: seam.SchemaOrphanReleased, EventKey: orphanReleaseAction + ":" + string(reply.ReceiptID), Payload: raw, CreatedAt: reply.CreatedAt}); err != nil {
+	if _, err = appendFrameTx(ctx, seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{ConversationID: cmd.ConversationID}, OperationID: cmd.OperationID, SchemaVersion: seam.SchemaOrphanReleased, EventKey: orphanReleaseAction + ":" + string(reply.ReceiptID), Payload: raw, CreatedAt: reply.CreatedAt}); err != nil {
 		s.log.Error("conversation.orphan.release_frame_failed", "module", "conversation", "operation_id", cmd.OperationID, "receipt_id", reply.ReceiptID, "cause", err.Error())
 		return seam.OrphanReleaseReply{}, err
 	}

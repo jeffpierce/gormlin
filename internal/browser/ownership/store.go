@@ -6,7 +6,7 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -20,9 +20,9 @@ type persistedSettings struct {
 	EligibleAfter string `json:"eligibleAfter,omitempty"`
 }
 
-type Store struct{ ledger *ledger.Ledger }
+type Store struct{ ledger *homes.Homes }
 
-func NewStore(l *ledger.Ledger) *Store { return &Store{ledger: l} }
+func NewStore(l *homes.Homes) *Store { return &Store{ledger: l} }
 
 // Settings returns the stored switch; an absent section means auto-acquire on.
 func (s *Store) Settings(_ context.Context) (bool, time.Time, error) {
@@ -30,7 +30,7 @@ func (s *Store) Settings(_ context.Context) (bool, time.Time, error) {
 		return false, time.Time{}, fmt.Errorf("browser ownership: store unavailable")
 	}
 	cur := persistedSettings{AutoAcquire: true}
-	found, err := s.ledger.Homes().Settings.Read(settingsSection, &cur)
+	found, err := s.ledger.Settings.Read(settingsSection, &cur)
 	if err != nil {
 		return false, time.Time{}, fmt.Errorf("browser ownership: read settings: %w", err)
 	}
@@ -59,7 +59,7 @@ func (s *Store) Record(_ context.Context, r seam.BrowserOwnershipReceipt, auto b
 	if !after.IsZero() {
 		cur.EligibleAfter = after.Format(time.RFC3339Nano)
 	}
-	if err := s.ledger.Homes().Settings.Write(settingsSection, cur); err != nil {
+	if err := s.ledger.Settings.Write(settingsSection, cur); err != nil {
 		return fmt.Errorf("browser ownership: write settings: %w", err)
 	}
 	slog.Default().Info("browser ownership switch written", "module", "browser", "operation_id", r.OperationID,

@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -19,7 +19,7 @@ type Service struct {
 	state           State
 	backend         Backend
 	indicator       Indicator
-	ledger          *ledger.Ledger // unused; wave C removes it
+	ledger          *homes.Homes // unused; wave C removes it
 	cleanups        map[string]Request
 	log             *slog.Logger
 	ctx             context.Context
@@ -41,7 +41,7 @@ type revocation struct {
 	humanInputID string
 }
 
-func New(db *ledger.Ledger, backend Backend, indicator Indicator, log *slog.Logger) (*Service, error) {
+func New(db *homes.Homes, backend Backend, indicator Indicator, log *slog.Logger) (*Service, error) {
 	if log == nil {
 		log = slog.Default()
 	}

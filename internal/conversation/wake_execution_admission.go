@@ -3,13 +3,12 @@ package conversation
 import (
 	"context"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // AdmitInboxWakeTx joins immutable source provenance and common inbox admission.
 // It performs no provider work. The tx parameter is unused (wave C removes it).
-func (s *Store) AdmitInboxWakeTx(ctx context.Context, _ *ledger.WriteTx, producer *WorkProducer, input seam.WakeCreateCommand) (seam.WakeAdmission, error) {
+func (s *Store) AdmitInboxWakeTx(ctx context.Context, producer *WorkProducer, input seam.WakeCreateCommand) (seam.WakeAdmission, error) {
 	var wake seam.WakeAdmission
 	if s == nil {
 		return wake, admissionProtocol("transaction_owner", "The wake admission store is unavailable.")
@@ -25,5 +24,5 @@ func (s *Store) AdmitInboxWakeTx(ctx context.Context, _ *ledger.WriteTx, produce
 	if err != nil {
 		return wake, admissionProtocol("identity_digest", "The producer identity could not be recorded.")
 	}
-	return s.admitWakeTx(ctx, nil, producer, cmd, acceptedJSON, digest, key)
+	return s.admitWakeTx(ctx, producer, cmd, acceptedJSON, digest, key)
 }

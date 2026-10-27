@@ -17,14 +17,14 @@ type committedRollovers struct {
 	successors   map[seam.OpaqueID]seam.ContextRollover
 }
 
-func readCommittedRolloversTx(ctx context.Context, q catalogQueryReader) (committedRollovers, error) {
+func readCommittedRolloversTx(ctx context.Context) (committedRollovers, error) {
 	out := committedRollovers{predecessors: map[seam.OpaqueID]seam.ContextRollover{}, successors: map[seam.OpaqueID]seam.ContextRollover{}}
 	commands, err := joinCommittedRolloverCommands(ctx)
 	if err != nil {
 		return committedRollovers{}, err
 	}
 	for _, command := range commands {
-		record, readErr := readContextRolloverTx(ctx, q, command)
+		record, readErr := readContextRolloverTx(ctx, command)
 		if readErr != nil {
 			return committedRollovers{}, readErr
 		}
@@ -43,7 +43,7 @@ func readCommittedRolloversTx(ctx context.Context, q catalogQueryReader) (commit
 	return out, nil
 }
 
-func validateCommittedRolloverTx(ctx context.Context, _ catalogReader, record seam.ContextRollover, agent seam.OpaqueID) error {
+func validateCommittedRolloverTx(ctx context.Context, record seam.ContextRollover, agent seam.OpaqueID) error {
 	if record.Phase != "committed" || record.Successor == nil || record.Predecessor.StandingAgentID != agent ||
 		record.Successor.StandingAgentID != agent || record.Writer.Principal != string(agent) ||
 		record.SessionMemoryRef == "" || record.HandoffMemoryRef == "" || record.Bootstrap == "" {
@@ -62,7 +62,7 @@ func validateCommittedRolloverTx(ctx context.Context, _ catalogReader, record se
 // spawnedChildConversationIDsTx follows only immutable child origins and their
 // committed context-rollover successors. Parent metadata alone is not proof:
 // user-created forks also carry parent coordinates.
-func spawnedChildConversationIDsTx(ctx context.Context, q catalogQueryReader) (map[seam.OpaqueID]struct{}, error) {
+func spawnedChildConversationIDsTx(ctx context.Context) (map[seam.OpaqueID]struct{}, error) {
 	type seed struct{ conversation, agent string }
 	seeds := make([]seed, 0)
 	for _, rec := range allLoadedChildOrigins() {
@@ -72,7 +72,7 @@ func spawnedChildConversationIDsTx(ctx context.Context, q catalogQueryReader) (m
 	if len(seeds) == 0 {
 		return out, nil
 	}
-	rollovers, err := readCommittedRolloversTx(ctx, q)
+	rollovers, err := readCommittedRolloversTx(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -84,7 +84,7 @@ func spawnedChildConversationIDsTx(ctx context.Context, q catalogQueryReader) (m
 			if !exists {
 				break
 			}
-			if err = validateCommittedRolloverTx(ctx, q, record, agent); err != nil {
+			if err = validateCommittedRolloverTx(ctx, record, agent); err != nil {
 				return nil, err
 			}
 			current = record.Successor.ConversationID
@@ -100,15 +100,15 @@ func spawnedChildConversationIDsTx(ctx context.Context, q catalogQueryReader) (m
 // recordedConversationPredecessorsTx walks committed rollover records back
 // from the exact active conversation. The rollover table and matching bootstrap
 // remain the sole authority for this view's compaction ancestry.
-func recordedConversationPredecessorsTx(ctx context.Context, q catalogQueryReader, active seam.OpaqueID) ([]seam.OpaqueID, error) {
+func recordedConversationPredecessorsTx(ctx context.Context, active seam.OpaqueID) ([]seam.OpaqueID, error) {
 	if active == "" {
 		return nil, nil
 	}
-	agent, err := conversationStandingAgentTx(ctx, q, active)
+	agent, err := conversationStandingAgentTx(ctx, active)
 	if err != nil {
 		return nil, err
 	}
-	rollovers, err := readCommittedRolloversTx(ctx, q)
+	rollovers, err := readCommittedRolloversTx(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +120,7 @@ func recordedConversationPredecessorsTx(ctx context.Context, q catalogQueryReade
 		if !exists {
 			return chain, nil
 		}
-		if err = validateCommittedRolloverTx(ctx, q, record, agent); err != nil {
+		if err = validateCommittedRolloverTx(ctx, record, agent); err != nil {
 			return nil, err
 		}
 		current = record.Predecessor.ConversationID
@@ -136,6 +136,6 @@ func recordedConversationPredecessorsTx(ctx context.Context, q catalogQueryReade
 	return chain, nil
 }
 
-func conversationStandingAgentTx(ctx context.Context, _ catalogReader, id seam.OpaqueID) (seam.OpaqueID, error) {
+func conversationStandingAgentTx(ctx context.Context, id seam.OpaqueID) (seam.OpaqueID, error) {
 	return joinConversationStandingAgent(ctx, id)
 }

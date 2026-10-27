@@ -8,14 +8,13 @@ import (
 	"errors"
 	"unicode/utf8"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // WorkProducerValidator proves the producer's real durable resource while the
 // admission transaction owns the ledger writer. It must not perform I/O other
 // than reads through tx.
-type WorkProducerValidator func(context.Context, *ledger.WriteTx, seam.WorkProducerIdentity, int64) error
+type WorkProducerValidator func(context.Context, seam.WorkProducerIdentity, int64) error
 
 // WorkProducer is an opaque, host-owned capability. Its fields intentionally
 // remain private: page input can name an action, but cannot manufacture the
@@ -40,7 +39,7 @@ func (s *Store) NewWorkProducer(lifetime context.Context, identity seam.WorkProd
 // SetWorkBindingValidator installs the configuration authority used by child
 // admission. Store composition calls this before sharing the Store. A second
 // installation is ignored so a running Store cannot silently change owners.
-func (s *Store) SetWorkBindingValidator(check func(context.Context, *ledger.WriteTx, uint64, seam.WorkBindingIntent) error) {
+func (s *Store) SetWorkBindingValidator(check func(context.Context, uint64, seam.WorkBindingIntent) error) {
 	if s == nil || check == nil || s.workBindingValidator != nil {
 		return
 	}
@@ -49,7 +48,7 @@ func (s *Store) SetWorkBindingValidator(check func(context.Context, *ledger.Writ
 
 // SetWorkDispatchValidator installs the same-writer runtime/binding fence for
 // provider admission. It is deliberately write-once before host sharing.
-func (s *Store) SetWorkDispatchValidator(check func(context.Context, *ledger.WriteTx, uint64, seam.WorkBindingIntent, seam.Accepted) error) {
+func (s *Store) SetWorkDispatchValidator(check func(context.Context, uint64, seam.WorkBindingIntent, seam.Accepted) error) {
 	if s == nil || check == nil || s.workDispatchValidator != nil {
 		return
 	}
@@ -58,8 +57,8 @@ func (s *Store) SetWorkDispatchValidator(check func(context.Context, *ledger.Wri
 
 // These writer-owned checks qualify v2 work without manufacturing a binding.
 func (s *Store) SetWorkRouteModelValidators(
-	check func(context.Context, *ledger.WriteTx, uint64, seam.RouteModelCoordinate) error,
-	dispatch func(context.Context, *ledger.WriteTx, uint64, seam.RouteModelCoordinate, seam.Accepted) error,
+	check func(context.Context, uint64, seam.RouteModelCoordinate) error,
+	dispatch func(context.Context, uint64, seam.RouteModelCoordinate, seam.Accepted) error,
 ) {
 	if s == nil || check == nil || dispatch == nil || s.workRouteModelValidator != nil || s.workRouteModelDispatchValidator != nil {
 		return

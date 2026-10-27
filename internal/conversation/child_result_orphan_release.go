@@ -9,7 +9,7 @@ import (
 // readOrdinaryOrphanReleaseActionTx returns the ordinary owner release this
 // process recorded for a source operation. It never asks the provider; the
 // remote result stays unknown.
-func readOrdinaryOrphanReleaseActionTx(_ context.Context, _ catalogReader, sourceOperationID, receiptID seam.OpaqueID) (seam.OrphanReleaseReply, error) {
+func readOrdinaryOrphanReleaseActionTx(_ context.Context, sourceOperationID, receiptID seam.OpaqueID) (seam.OrphanReleaseReply, error) {
 	rec, ok := orphanReleaseForSource(sourceOperationID)
 	if !ok || rec.Reply.ReceiptID != receiptID {
 		return seam.OrphanReleaseReply{}, orphanHeld("ordinary_release_receipt_missing", "No ordinary owner release for this operation was recorded by this run.")
@@ -30,8 +30,8 @@ func readOrdinaryOrphanReleaseActionTx(_ context.Context, _ catalogReader, sourc
 	return out, nil
 }
 
-func resolveOrdinaryOrphanReleaseChildTx(ctx context.Context, q catalogReader, producer *WorkProducer, evidence childOriginEvidence, out *seam.ChildResultObservation) error {
-	stored, err := readChildSourceInvocationTx(ctx, q, producer, evidence, out.Source)
+func resolveOrdinaryOrphanReleaseChildTx(ctx context.Context, producer *WorkProducer, evidence childOriginEvidence, out *seam.ChildResultObservation) error {
+	stored, err := readChildSourceInvocationTx(ctx, producer, evidence, out.Source)
 	if err != nil {
 		return err
 	}
@@ -40,7 +40,7 @@ func resolveOrdinaryOrphanReleaseChildTx(ctx context.Context, q catalogReader, p
 	if accepted.SelectedBinding.ExecutionMode != seam.ExecutionModeOrdinary || stored.Invocation.Result != nil {
 		return admissionProtocol("child_result_ordinary_abandon_operation", "The ordinary local abandonment does not belong to this exact pending child invocation.")
 	}
-	release, err := readOrdinaryOrphanReleaseActionTx(ctx, q, out.Source.OperationID, out.Source.ReceiptID)
+	release, err := readOrdinaryOrphanReleaseActionTx(ctx, out.Source.OperationID, out.Source.ReceiptID)
 	if err != nil {
 		return err
 	}

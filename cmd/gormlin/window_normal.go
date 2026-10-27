@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
 	"github.com/jeffpierce/gormlin/internal/bridge"
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/dagcontrol"
@@ -76,7 +77,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	if err := palace.EnsureAgentsDatabase(ctx); err != nil {
 		return nil, err
 	}
-	ensureStandingAgentEntries(ctx, d.ledger, palace, w.log)
+	ensureStandingAgentEntries(ctx, palace, w.log)
 	goalAuthority := goalstore.NewStore(d.ledger, goalruntime.NewTargetResolver(w.store), w.log)
 	w.store.SetInboxSourcePolicy(goalAuthority.InboxLifecycleCauseTx)
 	goalHost := goalruntime.New(goalAuthority, nil)

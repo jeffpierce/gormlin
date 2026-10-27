@@ -63,7 +63,7 @@ func (s *Store) ReadPendingWakes(ctx context.Context, standingAgentID, conversat
 	if limit < 1 || limit > maxPendingWakeLimit {
 		return out, admissionProtocol("pending_wake_limit", "Pending wake page size must be between 1 and 100.")
 	}
-	target, err := coordinateTx(ctx, nil, conversationID)
+	target, err := coordinateTx(ctx, conversationID)
 	if err != nil {
 		return out, err
 	}
@@ -84,7 +84,9 @@ func (s *Store) ReadPendingWakes(ctx context.Context, standingAgentID, conversat
 		candidates = append(candidates, seam.PendingWake{Admission: a, State: r.item.State, Input: w.command.Input})
 	}
 	f.mu.Unlock()
-	sort.Slice(candidates, func(i, j int) bool { return candidates[i].Admission.WakeSequence < candidates[j].Admission.WakeSequence })
+	sort.Slice(candidates, func(i, j int) bool {
+		return candidates[i].Admission.WakeSequence < candidates[j].Admission.WakeSequence
+	})
 	out.Wakes = make([]seam.PendingWake, 0, limit)
 	for _, candidate := range candidates {
 		if len(out.Wakes) == limit {

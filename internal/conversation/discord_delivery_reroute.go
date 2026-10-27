@@ -15,7 +15,7 @@ func (s *Store) rerouteDiscordDelivery(ctx context.Context, endpoint seam.Surfac
 	if commandID == "" || validateDiscordDestination(destination) != nil {
 		return out, admissionProtocol("discord_reroute_invalid", "Rerouting Discord output requires a command identity and complete new destination.")
 	}
-	if err := requireEndpointTx(ctx, nil, endpoint); err != nil {
+	if err := requireEndpointTx(ctx, endpoint); err != nil {
 		return out, err
 	}
 	st := discordState

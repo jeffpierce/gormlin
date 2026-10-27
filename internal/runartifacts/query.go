@@ -68,7 +68,7 @@ func (s *Store) createSnapshot(ctx context.Context, endpoint seam.SurfaceEndpoin
 		return out, err
 	}
 	if s.endpoints != nil {
-		if err = s.endpoints.ValidateEndpointTx(ctx, nil, endpoint); err != nil {
+		if err = s.endpoints.ValidateEndpointTx(ctx, endpoint); err != nil {
 			return out, err
 		}
 	}
@@ -132,7 +132,7 @@ func (s *Store) createSnapshot(ctx context.Context, endpoint seam.SurfaceEndpoin
 
 func (s *Store) readSnapshot(ctx context.Context, endpoint seam.SurfaceEndpoint, runID, snapshotID seam.OpaqueID) (catalogSnapshot, error) {
 	if s.endpoints != nil {
-		if err := s.endpoints.ValidateEndpointReadTx(ctx, nil, endpoint); err != nil {
+		if err := s.endpoints.ValidateEndpointReadTx(ctx, endpoint); err != nil {
 			return catalogSnapshot{}, err
 		}
 	}

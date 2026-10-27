@@ -5,14 +5,13 @@ import (
 	"strconv"
 
 	conversationstore "github.com/jeffpierce/gormlin/internal/conversation"
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // QualifyWorkerTargetTx reads the exact DAG target for an already accepted
 // work invocation. It never checks parked-tool liveness or authorizes the
 // actor. The transaction parameter is retired and ignored.
-func (s *Store) QualifyWorkerTargetTx(ctx context.Context, _ *ledger.WriteTx, id seam.DAGWorkerIdentity) (seam.DAGWorkerTarget, error) {
+func (s *Store) QualifyWorkerTargetTx(ctx context.Context, id seam.DAGWorkerIdentity) (seam.DAGWorkerTarget, error) {
 	if s == nil {
 		return seam.DAGWorkerTarget{}, invalid("worker_store", "The DAG store is missing.")
 	}
@@ -25,7 +24,7 @@ func (s *Store) qualifyWorkerTarget(ctx context.Context, id seam.DAGWorkerIdenti
 
 // QualifyReviewOriginTx preserves accepted provenance for post-result review.
 // It grants no live worker control or permission to retry a DAG attempt.
-func (s *Store) QualifyReviewOriginTx(ctx context.Context, _ *ledger.WriteTx, id seam.DAGWorkerIdentity) (seam.DAGWorkerTarget, error) {
+func (s *Store) QualifyReviewOriginTx(ctx context.Context, id seam.DAGWorkerIdentity) (seam.DAGWorkerTarget, error) {
 	if s == nil {
 		return seam.DAGWorkerTarget{}, invalid("review_store", "The DAG store is missing.")
 	}
@@ -70,7 +69,7 @@ func (s *Store) qualifyWorkerOrigin(ctx context.Context, id seam.DAGWorkerIdenti
 		w.Producer.StandingAgentID != run.Parent.StandingAgentID || w.Producer.ConversationID != run.Parent.ConversationID {
 		return out, invalid("worker_origin_scope", "The accepted worker identity does not match its origin.")
 	}
-	qualified, err := s.conversations.ReadQualifiedWorkInvocationTx(ctx, nil, w.Producer, w.WorkOriginID, id.OperationID)
+	qualified, err := s.conversations.ReadQualifiedWorkInvocationTx(ctx, w.Producer, w.WorkOriginID, id.OperationID)
 	if err != nil {
 		return out, err
 	}
@@ -127,7 +126,7 @@ func (s *Store) qualifyWorkerOrigin(ctx context.Context, id seam.DAGWorkerIdenti
 
 // Existing private entry point delegates to the conversation chain authority.
 func validateWorkerContinuationChain(ctx context.Context, store *conversationstore.Store, producer seam.WorkProducerIdentity, origin seam.OpaqueID, through int64, operation string, current seam.WorkDispatchCommand) error {
-	qualified, err := store.ReadQualifiedWorkInvocationTx(ctx, nil, producer, origin, seam.OpaqueID(operation))
+	qualified, err := store.ReadQualifiedWorkInvocationTx(ctx, producer, origin, seam.OpaqueID(operation))
 	if err != nil {
 		return err
 	}

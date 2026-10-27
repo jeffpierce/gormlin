@@ -68,7 +68,7 @@ func (s *Store) children() (*childState, error) {
 	if st.loaded {
 		return st, nil
 	}
-	jobs, err := s.ledger.Homes().Jobs.List(childJobKind)
+	jobs, err := s.ledger.Jobs.List(childJobKind)
 	if err != nil {
 		return nil, fmt.Errorf("conversation: reading child assignment jobs: %w", err)
 	}
@@ -179,7 +179,7 @@ func (s *Store) saveChildOrigin(rec childOriginRecord) error {
 	job := jobfiles.Job{ID: string(adm.WorkOriginID), Kind: childJobKind, Title: rec.Command.Title, State: jobfiles.StateRunning,
 		Owner:     jobfiles.Owner{ConversationID: string(adm.Source.ConversationID), StandingAgentID: string(adm.Child.StandingAgentID)},
 		CreatedAt: adm.CreatedAt, Body: body}
-	if err := s.ledger.Homes().Jobs.Write(job); err != nil {
+	if err := s.ledger.Jobs.Write(job); err != nil {
 		return fmt.Errorf("conversation: writing child assignment job %s: %w", job.ID, err)
 	}
 	st.mu.Lock()
@@ -191,7 +191,7 @@ func (s *Store) saveChildOrigin(rec childOriginRecord) error {
 // settleChildJob moves a child's assignment job to its final state. The job
 // stays readable after the child ends.
 func (s *Store) settleChildJob(origin seam.OpaqueID, state, cause string) {
-	jobs := s.ledger.Homes().Jobs
+	jobs := s.ledger.Jobs
 	job, err := jobs.Read(string(origin))
 	if err != nil {
 		childLog(s).Error("conversation.child.job_settle_failed", "module", "conversation", "job_id", origin, "state", state, "cause", err.Error())

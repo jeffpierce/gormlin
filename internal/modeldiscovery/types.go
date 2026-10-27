@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/providerruntime"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -59,7 +59,7 @@ type Error struct{ Cause string }
 func (e *Error) Error() string { return "model discovery: " + e.Cause }
 
 type Authority struct {
-	db      *ledger.Ledger // unused; wave C removes it
+	db      *homes.Homes // unused; wave C removes it
 	runtime *providerruntime.Registry
 	log     *slog.Logger
 	mu      sync.Mutex
@@ -78,7 +78,7 @@ type flight struct {
 
 // New does not migrate, acquire a lease, or perform network work. Composition
 // must create one Authority for its runtime/ledger.
-func New(db *ledger.Ledger, runtime *providerruntime.Registry, log *slog.Logger) *Authority {
+func New(db *homes.Homes, runtime *providerruntime.Registry, log *slog.Logger) *Authority {
 	if log == nil {
 		log = slog.Default()
 	}

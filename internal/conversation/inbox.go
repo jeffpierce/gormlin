@@ -26,10 +26,10 @@ func (s *Store) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam.Inb
 	}
 	// The principal and conversation are the admission authority. A moving head,
 	// active operation, or attached UI revision does not invalidate a correction.
-	if err := requireEndpointTx(ctx, nil, cmd.Endpoint); err != nil {
+	if err := requireEndpointTx(ctx, cmd.Endpoint); err != nil {
 		return seam.InboxItem{}, err
 	}
-	coord, err := coordinateTx(ctx, nil, cmd.ConversationID)
+	coord, err := coordinateTx(ctx, cmd.ConversationID)
 	if err != nil {
 		return seam.InboxItem{}, err
 	}
@@ -65,7 +65,7 @@ func (s *Store) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam.Inb
 }
 
 func (s *Store) ListInbox(ctx context.Context, coord seam.AttachmentCoordinate) ([]seam.InboxItem, error) {
-	if err := requireEndpointTx(ctx, nil, coord.Endpoint); err != nil {
+	if err := requireEndpointTx(ctx, coord.Endpoint); err != nil {
 		return nil, err
 	}
 	f := s.flight()
@@ -82,7 +82,7 @@ func (s *Store) ListInbox(ctx context.Context, coord seam.AttachmentCoordinate) 
 }
 
 func (s *Store) EditInbox(ctx context.Context, cmd seam.InboxMutation, remove bool) (seam.InboxItem, error) {
-	if err := requireEndpointTx(ctx, nil, cmd.Endpoint); err != nil {
+	if err := requireEndpointTx(ctx, cmd.Endpoint); err != nil {
 		return seam.InboxItem{}, err
 	}
 	f := s.flight()

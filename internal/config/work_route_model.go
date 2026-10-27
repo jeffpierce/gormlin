@@ -4,14 +4,13 @@ import (
 	"context"
 	"strconv"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // ValidateWorkRouteModel joins a retained work choice to the saved provider
 // graph against the live configuration. A retained coordinate is historical provenance;
 // a future dispatch resolves its stable selection against current runtime state.
-func (a *Authority) ValidateWorkRouteModel(_ context.Context, _ *ledger.WriteTx, revision uint64, choice seam.RouteModelCoordinate) error {
+func (a *Authority) ValidateWorkRouteModel(_ context.Context, revision uint64, choice seam.RouteModelCoordinate) error {
 	if a == nil || a.ledger == nil ||
 		!choice.ProvenanceValid() {
 		return workRouteModelMismatch("work_route_model_shape")
@@ -37,8 +36,8 @@ func (a *Authority) ValidateWorkRouteModel(_ context.Context, _ *ledger.WriteTx,
 	return nil
 }
 
-func (a *Authority) ValidateWorkRouteModelDispatch(ctx context.Context, tx *ledger.WriteTx, revision uint64, choice seam.RouteModelCoordinate, accepted seam.Accepted) error {
-	if err := a.ValidateWorkRouteModel(ctx, tx, revision, choice); err != nil {
+func (a *Authority) ValidateWorkRouteModelDispatch(ctx context.Context, revision uint64, choice seam.RouteModelCoordinate, accepted seam.Accepted) error {
+	if err := a.ValidateWorkRouteModel(ctx, revision, choice); err != nil {
 		return err
 	}
 	snapshot, err := a.activeSnapshot()

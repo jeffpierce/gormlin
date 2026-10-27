@@ -19,7 +19,7 @@ type PolicyRulingReceiptReader interface {
 // (receipts are deleted), so there is nothing to prove it against: it fails at
 // the point of cause. The caller (policy ruling) must stop requiring a retained
 // config receipt; see join_needs_config.go.
-func ReadPolicyRulingReceipt(_ context.Context, _ PolicyRulingReceiptReader, command seam.ConfigApplyCommand) (seam.ConfigApplyReceipt, *seam.PolicyRuleOverride, error) {
+func ReadPolicyRulingReceipt(_ context.Context, command seam.ConfigApplyCommand) (seam.ConfigApplyReceipt, *seam.PolicyRuleOverride, error) {
 	slog.Warn("policy ruling config receipt requested but receipts are not retained", "module", "config",
 		"command_id", command.CommandID, "cause", "config_receipts_deleted")
 	return seam.ConfigApplyReceipt{}, nil, errPolicyRulingReceiptsDeleted()

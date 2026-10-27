@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -24,7 +23,7 @@ func catalogError(code seam.Code, reason, message string) error {
 }
 
 // coordinateTx reads a conversation's owner and current head from its transcript.
-func coordinateTx(ctx context.Context, _ catalogReader, id seam.OpaqueID) (seam.ConversationCoordinate, error) {
+func coordinateTx(ctx context.Context, id seam.OpaqueID) (seam.ConversationCoordinate, error) {
 	var c seam.ConversationCoordinate
 	l := hub.boundLedger()
 	if l == nil {
@@ -42,14 +41,14 @@ func coordinateTx(ctx context.Context, _ catalogReader, id seam.OpaqueID) (seam.
 		HeadID: seam.OpaqueID(t.HeadID), Generation: int(t.Generation)}, nil
 }
 
-func standingRouteOf(ctx context.Context, q catalogReader, key string) (seam.StandingRoute, error) {
+func standingRouteOf(ctx context.Context, key string) (seam.StandingRoute, error) {
 	var r seam.StandingRoute
 	hr, err := hub.route(key)
 	if err != nil {
 		return r, err
 	}
 	r = seam.StandingRoute{RouteID: hr.id, RouteKey: string(hr.key), Revision: hr.revision}
-	r.Target, err = coordinateTx(ctx, q, hr.conversation)
+	r.Target, err = coordinateTx(ctx, hr.conversation)
 	if err == nil && r.Target.StandingAgentID != hr.agent {
 		err = fmt.Errorf("conversation: route %s target owner mismatch", r.RouteID)
 	}
@@ -57,16 +56,16 @@ func standingRouteOf(ctx context.Context, q catalogReader, key string) (seam.Sta
 }
 
 // routeTx reads the prime standing route; sql.ErrNoRows means none was set.
-func routeTx(ctx context.Context, q catalogReader) (seam.StandingRoute, error) {
-	return standingRouteOf(ctx, q, StandingAgentID)
+func routeTx(ctx context.Context) (seam.StandingRoute, error) {
+	return standingRouteOf(ctx, StandingAgentID)
 }
 
-func catalogRevisionTx(context.Context, catalogReader) (int64, error) {
+func catalogRevisionTx(context.Context) (int64, error) {
 	return hub.catalogRevision(), nil
 }
 
 // agentMainTx reports whether conversationID is the addressed agent's route target.
-func agentMainTx(_ context.Context, _ catalogReader, agentID, conversationID seam.OpaqueID) (bool, error) {
+func agentMainTx(_ context.Context, agentID, conversationID seam.OpaqueID) (bool, error) {
 	hr, err := hub.route(string(agentID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
@@ -75,7 +74,7 @@ func agentMainTx(_ context.Context, _ catalogReader, agentID, conversationID sea
 }
 
 // bumpCatalogRevisionTx advances the in-process catalog revision.
-func bumpCatalogRevisionTx(_ context.Context, _ *ledger.WriteTx) error {
+func bumpCatalogRevisionTx(_ context.Context) error {
 	hub.bumpCatalog()
 	return nil
 }

@@ -28,17 +28,13 @@ func (s *Store) MarkDispatched(ctx context.Context, id seam.OpaqueID, at time.Ti
 	if v.FinishedAt != nil {
 		return errors.New("usage dispatch marker after terminal attempt")
 	}
-	tx, err := s.beginTx(ctx)
-	if err != nil {
-		return err
-	}
-	defer rollback(tx)
+	defer rollback()
 	if s.dispatchGuard != nil {
-		if err := s.dispatchGuard(ctx, tx, v.Attribution.OperationID); err != nil {
+		if err := s.dispatchGuard(ctx, v.Attribution.OperationID); err != nil {
 			return err
 		}
 	}
-	if err := s.guardPolicyEffect(ctx, tx, v); err != nil {
+	if err := s.guardPolicyEffect(ctx, v); err != nil {
 		return err
 	}
 	if at.IsZero() {
@@ -46,11 +42,11 @@ func (s *Store) MarkDispatched(ctx context.Context, id seam.OpaqueID, at time.Ti
 	}
 	v.DispatchedAt = &at
 	if s.policyAdmission != nil {
-		if err := s.policyAdmission.ObserveDispatch(ctx, tx, v); err != nil {
+		if err := s.policyAdmission.ObserveDispatch(ctx, v); err != nil {
 			return err
 		}
 	}
-	if err := commit(tx); err != nil {
+	if err := commit(); err != nil {
 		return err
 	}
 	st.view = v

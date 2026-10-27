@@ -6,12 +6,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 type Options struct {
-	Ledger          *ledger.Ledger
+	Ledger          *homes.Homes
 	Logger          *slog.Logger
 	Adapters        []SourceAdapter
 	Clock           func() time.Time
@@ -42,7 +42,7 @@ func New(options Options) (*Authority, error) {
 		logger = slog.Default()
 	}
 	log := logger.With(seam.LogKeyModule, string(seam.ModuleCredential))
-	state, err := loadState(options.Ledger.Homes().Settings, log)
+	state, err := loadState(options.Ledger.Settings, log)
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +99,7 @@ func (a *Authority) validateConfig(ctx context.Context, request ConfigValidation
 	if request.ConfigRevision.IsZero() {
 		return holdError("HOLD-CREDENTIAL-CONFIG-AUTHORITY-001", "obtain an activated ConfigAuthority revision before mutating credential authority state", "config revision is required")
 	}
-	if err := a.configValidator(ctx, nil, request); err != nil {
+	if err := a.configValidator(ctx, request); err != nil {
 		return holdError("HOLD-CREDENTIAL-CONFIG-AUTHORITY-001", "reconcile the candidate with the trusted ConfigAuthority snapshot", "trusted configuration validation did not qualify this mutation")
 	}
 	return nil

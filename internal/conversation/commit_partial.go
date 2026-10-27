@@ -7,14 +7,14 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // CommitPartial atomically retains the accepted input, honest partial
 // assistant content, terminal result/receipt, provider-attempt settlement,
 // and the advanced conversation head.
-func CommitPartial(ctx context.Context, l *ledger.Ledger, log *slog.Logger, req CommitRequest) (CommitResult, error) {
+func CommitPartial(ctx context.Context, l *homes.Homes, log *slog.Logger, req CommitRequest) (CommitResult, error) {
 	if req.Outcome != string(seam.OutcomeFailed) && req.Outcome != string(seam.OutcomeCancelled) && req.Outcome != string(seam.OutcomeUncertain) {
 		return CommitResult{}, errors.New("conversation: partial commit requires failed, cancelled, or uncertain outcome")
 	}

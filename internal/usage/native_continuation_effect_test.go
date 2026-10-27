@@ -10,7 +10,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/continuationpolicy"
 	_ "github.com/jeffpierce/gormlin/internal/conversation"
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	usage "github.com/jeffpierce/gormlin/internal/usage"
 )
@@ -26,7 +26,7 @@ func (continuationCredential) ApplyCodexAuth(context.Context, seam.CodexAuthTarg
 
 func TestEffectiveImportUsesKnownZeroWithoutRewritingAcceptedResume(t *testing.T) {
 	ctx := context.Background()
-	l, err := ledger.Open(ctx, filepath.Join(t.TempDir(), "usage.db"), nil)
+	l, err := homes.Open(filepath.Dir(filepath.Join(t.TempDir(), "usage.db")), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestEffectiveImportUsesKnownZeroWithoutRewritingAcceptedResume(t *testing.T
 
 func TestLegacyResumeStillRequiresPriorCumulativeBaseline(t *testing.T) {
 	ctx := context.Background()
-	l, err := ledger.Open(ctx, filepath.Join(t.TempDir(), "usage.db"), nil)
+	l, err := homes.Open(filepath.Dir(filepath.Join(t.TempDir(), "usage.db")), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

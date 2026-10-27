@@ -3,7 +3,6 @@ package dag
 import (
 	"context"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -18,7 +17,7 @@ func (s *Store) ResolveRunTranscriptTargets(ctx context.Context, run seam.Opaque
 	if err != nil {
 		return nil, err
 	}
-	lineage, err := s.conversations.ReadInboxLineageReadTx(ctx, nil, doc.Parent)
+	lineage, err := s.conversations.ReadInboxLineageReadTx(ctx, doc.Parent)
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +66,7 @@ func (s *Store) ResolveRunTranscriptTargets(ctx context.Context, run seam.Opaque
 
 // ValidateRunTranscriptTargetTx rechecks that a target coordinate is still
 // one of the run's qualified transcript targets. The transaction is retired.
-func (s *Store) ValidateRunTranscriptTargetTx(ctx context.Context, _ *ledger.WriteTx, target seam.RunTranscriptTarget) error {
+func (s *Store) ValidateRunTranscriptTargetTx(ctx context.Context, target seam.RunTranscriptTarget) error {
 	if target.RunID == "" || target.ConversationID == "" {
 		return invalid("artifact_transcript_target", "The exact transcript target is incomplete.")
 	}

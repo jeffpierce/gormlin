@@ -33,7 +33,7 @@ func (s *Store) ControlDAG(ctx context.Context, cmd seam.DAGTaskCommand) (out se
 			return out, err
 		}
 	}
-	if err = s.conversations.ValidateEndpointTx(ctx, nil, cmd.Endpoint); err != nil {
+	if err = s.conversations.ValidateEndpointTx(ctx, cmd.Endpoint); err != nil {
 		return out, err
 	}
 	if cmd.Recovery != nil {

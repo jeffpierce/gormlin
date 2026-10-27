@@ -32,7 +32,7 @@ func (s *Store) CompletePolicyParkRaise(ctx context.Context, principal, commandI
 	policyHolds.mu.Unlock()
 
 	// The config read happens outside the registry lock: it is another group's call.
-	actual, override, err := config.ReadPolicyRulingReceipt(ctx, nil, *work.ConfigCommand)
+	actual, override, err := config.ReadPolicyRulingReceipt(ctx, *work.ConfigCommand)
 	if err != nil {
 		s.log.Warn("conversation.policy_park.raise_receipt_unavailable", "module", "conversation", "command_id", commandID,
 			"config_command_id", work.ConfigCommand.CommandID, "error", err)

@@ -3,11 +3,10 @@ package usage
 import (
 	"context"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (s *Store) moneyPolicyDecision(ctx context.Context, tx *ledger.WriteTx, a seam.UsageAttribution, auth *seam.PolicyAdmissionAuthorization, observed *moneyAdmissionObservation) (*seam.MoneyPolicyDecision, bool, error) {
+func (s *Store) moneyPolicyDecision(ctx context.Context, a seam.UsageAttribution, auth *seam.PolicyAdmissionAuthorization, observed *moneyAdmissionObservation) (*seam.MoneyPolicyDecision, bool, error) {
 	if !s.requirePolicy {
 		return nil, false, nil
 	}

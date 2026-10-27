@@ -3,34 +3,33 @@ package conversation
 import (
 	"context"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (s *Store) validateWorkSelectionTx(ctx context.Context, _ *ledger.WriteTx, revision uint64, binding seam.WorkBindingIntent, route *seam.RouteModelCoordinate) error {
+func (s *Store) validateWorkSelectionTx(ctx context.Context, revision uint64, binding seam.WorkBindingIntent, route *seam.RouteModelCoordinate) error {
 	if route == nil {
 		if s.workBindingValidator == nil {
 			return configAdmissionError("binding_validator_missing", "The work binding authority is not configured.")
 		}
-		return s.workBindingValidator(ctx, nil, revision, binding)
+		return s.workBindingValidator(ctx, revision, binding)
 	}
 	if binding != (seam.WorkBindingIntent{}) || s.workRouteModelValidator == nil {
 		return configAdmissionError("route_model_validator_missing", "The work route and model authority is not configured.")
 	}
-	return s.workRouteModelValidator(ctx, nil, revision, *route)
+	return s.workRouteModelValidator(ctx, revision, *route)
 }
 
-func (s *Store) validateWorkDispatchSelectionTx(ctx context.Context, _ *ledger.WriteTx, revision uint64, binding seam.WorkBindingIntent, route *seam.RouteModelCoordinate, accepted seam.Accepted) error {
+func (s *Store) validateWorkDispatchSelectionTx(ctx context.Context, revision uint64, binding seam.WorkBindingIntent, route *seam.RouteModelCoordinate, accepted seam.Accepted) error {
 	if route == nil {
 		if s.workDispatchValidator == nil {
 			return configAdmissionError("dispatch_validator_missing", "Work dispatch qualification is unavailable.")
 		}
-		return s.workDispatchValidator(ctx, nil, revision, binding, accepted)
+		return s.workDispatchValidator(ctx, revision, binding, accepted)
 	}
 	if binding != (seam.WorkBindingIntent{}) || s.workRouteModelDispatchValidator == nil {
 		return configAdmissionError("route_model_dispatch_validator_missing", "Work route and model dispatch qualification is unavailable.")
 	}
-	return s.workRouteModelDispatchValidator(ctx, nil, revision, *route, accepted)
+	return s.workRouteModelDispatchValidator(ctx, revision, *route, accepted)
 }
 
 func workSelectionMode(origin dispatchOrigin) seam.ExecutionMode {

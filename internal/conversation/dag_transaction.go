@@ -3,14 +3,13 @@ package conversation
 import (
 	"context"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // validateWriteTx only requires a usable store: the transaction parameters of
 // the DAG-facing reads below are retained for callers, but conversation state
 // is read in process.
-func (s *Store) validateWriteTx(_ *ledger.WriteTx) error {
+func (s *Store) validateWriteTx() error {
 	if s == nil {
 		return admissionProtocol("transaction_owner", "The conversation store is unavailable.")
 	}
@@ -18,28 +17,28 @@ func (s *Store) validateWriteTx(_ *ledger.WriteTx) error {
 }
 
 // ReadChildResultTx reads one source-backed observation.
-func (s *Store) ReadChildResultTx(ctx context.Context, tx *ledger.WriteTx, producer *WorkProducer, resultID seam.OpaqueID) (seam.ChildResultObservation, error) {
-	if err := s.validateWriteTx(tx); err != nil {
+func (s *Store) ReadChildResultTx(ctx context.Context, producer *WorkProducer, resultID seam.OpaqueID) (seam.ChildResultObservation, error) {
+	if err := s.validateWriteTx(); err != nil {
 		return seam.ChildResultObservation{}, err
 	}
 	if err := producer.validFor(s); err != nil {
 		return seam.ChildResultObservation{}, err
 	}
-	return readChildResultTx(ctx, nil, producer, resultID)
+	return readChildResultTx(ctx, producer, resultID)
 }
 
 // ReadConversationCoordinateTx reads an exact conversation coordinate.
-func (s *Store) ReadConversationCoordinateTx(ctx context.Context, tx *ledger.WriteTx, id seam.OpaqueID) (seam.ConversationCoordinate, error) {
-	if err := s.validateWriteTx(tx); err != nil {
+func (s *Store) ReadConversationCoordinateTx(ctx context.Context, id seam.OpaqueID) (seam.ConversationCoordinate, error) {
+	if err := s.validateWriteTx(); err != nil {
 		return seam.ConversationCoordinate{}, err
 	}
-	return coordinateTx(ctx, nil, id)
+	return coordinateTx(ctx, id)
 }
 
 // ReadContextSuccessorTx reads a predecessor's recorded rollover so lifecycle
 // checks see the chain as the conversation owner holds it.
-func (s *Store) ReadContextSuccessorTx(ctx context.Context, tx *ledger.WriteTx, predecessorID seam.OpaqueID) (seam.ContextRollover, error) {
-	if err := s.validateWriteTx(tx); err != nil {
+func (s *Store) ReadContextSuccessorTx(ctx context.Context, predecessorID seam.OpaqueID) (seam.ContextRollover, error) {
+	if err := s.validateWriteTx(); err != nil {
 		return seam.ContextRollover{}, err
 	}
 	command, found, err := joinRolloverByPredecessor(ctx, predecessorID)
@@ -49,29 +48,29 @@ func (s *Store) ReadContextSuccessorTx(ctx context.Context, tx *ledger.WriteTx, 
 	if !found {
 		return seam.ContextRollover{}, nil
 	}
-	return readContextRolloverTx(ctx, nil, command)
+	return readContextRolloverTx(ctx, command)
 }
 
 // ValidateAttachmentTx validates the exact live attachment.
-func (s *Store) ValidateAttachmentTx(ctx context.Context, tx *ledger.WriteTx, coordinate seam.AttachmentCoordinate) (seam.ConversationAttachment, error) {
-	if err := s.validateWriteTx(tx); err != nil {
+func (s *Store) ValidateAttachmentTx(ctx context.Context, coordinate seam.AttachmentCoordinate) (seam.ConversationAttachment, error) {
+	if err := s.validateWriteTx(); err != nil {
 		return seam.ConversationAttachment{}, err
 	}
-	return validateAttachmentTx(ctx, nil, coordinate)
+	return validateAttachmentTx(ctx, coordinate)
 }
 
 // ValidateEndpointTx validates the exact live endpoint.
-func (s *Store) ValidateEndpointTx(ctx context.Context, tx *ledger.WriteTx, endpoint seam.SurfaceEndpoint) error {
-	if err := s.validateWriteTx(tx); err != nil {
+func (s *Store) ValidateEndpointTx(ctx context.Context, endpoint seam.SurfaceEndpoint) error {
+	if err := s.validateWriteTx(); err != nil {
 		return err
 	}
-	return requireEndpointTx(ctx, nil, endpoint)
+	return requireEndpointTx(ctx, endpoint)
 }
 
 // ValidateEndpointReadTx validates an endpoint for a caller that holds a read snapshot.
-func (s *Store) ValidateEndpointReadTx(ctx context.Context, _ *ledger.ReadTx, endpoint seam.SurfaceEndpoint) error {
+func (s *Store) ValidateEndpointReadTx(ctx context.Context, endpoint seam.SurfaceEndpoint) error {
 	if s == nil {
 		return admissionProtocol("transaction_owner", "The conversation store is unavailable.")
 	}
-	return requireEndpointTx(ctx, nil, endpoint)
+	return requireEndpointTx(ctx, endpoint)
 }

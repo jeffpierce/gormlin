@@ -10,7 +10,6 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/conversation"
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -60,7 +59,7 @@ func (a *FeedbackAuthority) RequestChanges(ctx context.Context, endpoint seam.Su
 	// A failed configuration refresh must not prevent replay of an already
 	// retained command.
 	snapshot, configErr := a.readConfig(ctx)
-	if err = a.store.endpoints.ValidateEndpointTx(ctx, nil, endpoint); err != nil {
+	if err = a.store.endpoints.ValidateEndpointTx(ctx, endpoint); err != nil {
 		return seam.ReviewActionReceipt{}, err
 	}
 	var replay seam.ReviewActionReceipt
@@ -101,14 +100,14 @@ func (a *FeedbackAuthority) RequestChanges(ctx context.Context, endpoint seam.Su
 		proposal.State != "proposed" || identity.OperationID == "" || identity.ToolCallID == "" {
 		return seam.ReviewActionReceipt{}, errors.New("review: request-changes target is stale or no longer proposed")
 	}
-	target, _, err := a.store.qualifyReviewOriginTx(ctx, nil, identity)
+	target, _, err := a.store.qualifyReviewOriginTx(ctx, identity)
 	if err != nil {
 		return seam.ReviewActionReceipt{}, err
 	}
 	if target.AttemptID != proposal.AttemptID || target.RunID != proposal.RunID || target.TaskID != proposal.TaskID || target.PrincipalID != endpoint.PrincipalID || target.Child.ConversationID == "" {
 		return seam.ReviewActionReceipt{}, errors.New("review: proposing work no longer matches the retained proposal")
 	}
-	root, err := a.store.rootReviewIdentityTx(ctx, nil, identity)
+	root, err := a.store.rootReviewIdentityTx(ctx, identity)
 	if err != nil {
 		return seam.ReviewActionReceipt{}, err
 	}
@@ -119,7 +118,7 @@ func (a *FeedbackAuthority) RequestChanges(ctx context.Context, endpoint seam.Su
 	if (binding.ModelBindingID == "") == (routeModel == nil) {
 		return seam.ReviewActionReceipt{}, errors.New("review: proposing model selection is unavailable")
 	}
-	current, err := a.conversations.ReadConversationCoordinateTx(ctx, nil, target.Child.ConversationID)
+	current, err := a.conversations.ReadConversationCoordinateTx(ctx, target.Child.ConversationID)
 	if err != nil {
 		return seam.ReviewActionReceipt{}, err
 	}
@@ -141,7 +140,7 @@ func (a *FeedbackAuthority) RequestChanges(ctx context.Context, endpoint seam.Su
 	}
 	input := seam.WakeCreateCommand{CommandID: command.CommandID, ProducerRevision: 1, InboxOrigin: "operator", InboxSourceRef: "review feedback", ParentWorkOriginID: &target.WorkOriginID, Source: current, Destination: current, Binding: binding, RouteModel: routeModel, ExpectedConfigRevision: snapshot.Revision,
 		Input: reviewFeedbackContent(command)}
-	wake, err := a.conversations.AdmitInboxWakeTx(ctx, nil, producer, input)
+	wake, err := a.conversations.AdmitInboxWakeTx(ctx, producer, input)
 	if err != nil {
 		undo()
 		return seam.ReviewActionReceipt{}, fmt.Errorf("review: admit feedback wake: %w", err)
@@ -179,7 +178,7 @@ func (a *FeedbackAuthority) replayFeedbackLocked(ctx context.Context, task strin
 }
 
 func (a *FeedbackAuthority) openProducerInTx(ctx context.Context, task seam.OpaqueID, identity seam.WorkProducerIdentity) (*conversation.WorkProducer, error) {
-	validator := func(vctx context.Context, _ *ledger.WriteTx, got seam.WorkProducerIdentity, revision int64) error {
+	validator := func(vctx context.Context, got seam.WorkProducerIdentity, revision int64) error {
 		if revision != 1 || got != identity {
 			return errors.New("review: feedback producer identity changed")
 		}
@@ -190,7 +189,7 @@ func (a *FeedbackAuthority) openProducerInTx(ctx context.Context, task seam.Opaq
 		if resource.Producer != got || resource.Delivery.WorkOriginID != "" {
 			return errors.New("review: feedback resource unavailable")
 		}
-		target, _, err := a.store.qualifyReviewOriginTx(vctx, nil, resource.Identity)
+		target, _, err := a.store.qualifyReviewOriginTx(vctx, resource.Identity)
 		if err != nil {
 			return err
 		}
@@ -224,7 +223,7 @@ func (a *FeedbackAuthority) producerForResource(lifetime context.Context, resour
 	}
 	identity := resource.Producer
 	resourceID := identity.ResourceID
-	validator := func(vctx context.Context, _ *ledger.WriteTx, got seam.WorkProducerIdentity, revision int64) error {
+	validator := func(vctx context.Context, got seam.WorkProducerIdentity, revision int64) error {
 		if revision != 1 || got != identity {
 			return errors.New("review: feedback producer identity changed")
 		}
@@ -235,7 +234,7 @@ func (a *FeedbackAuthority) producerForResource(lifetime context.Context, resour
 		if current.Producer != got || current.Delivery.WorkOriginID == "" {
 			return errors.New("review: feedback resource unavailable")
 		}
-		target, _, err := a.store.qualifyReviewOriginTx(vctx, nil, current.Identity)
+		target, _, err := a.store.qualifyReviewOriginTx(vctx, current.Identity)
 		if err != nil {
 			return err
 		}

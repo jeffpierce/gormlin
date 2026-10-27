@@ -6,7 +6,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func readChildStopTx(ctx context.Context, q catalogReader, producer *WorkProducer, origin seam.OpaqueID) (*seam.ChildStopReceipt, error) {
+func readChildStopTx(ctx context.Context, producer *WorkProducer, origin seam.OpaqueID) (*seam.ChildStopReceipt, error) {
 	if producer == nil || producer.store == nil {
 		return nil, producerUnavailable("producer_capability_invalid")
 	}
@@ -16,7 +16,7 @@ func readChildStopTx(ctx context.Context, q catalogReader, producer *WorkProduce
 	if err := producer.validFor(producer.store); err != nil {
 		return nil, err
 	}
-	return readChildStopForIdentityTx(ctx, q, producer.identity, origin)
+	return readChildStopForIdentityTx(ctx, producer.identity, origin)
 }
 
 // childStop returns the pre-admission stop this process recorded for a child.
@@ -33,11 +33,11 @@ func (s *Store) childStop(origin seam.OpaqueID) (*seam.ChildStopReceipt, error) 
 	return nil, nil
 }
 
-func readChildStopForIdentityTx(ctx context.Context, q catalogReader, identity seam.WorkProducerIdentity, origin seam.OpaqueID) (*seam.ChildStopReceipt, error) {
+func readChildStopForIdentityTx(ctx context.Context, identity seam.WorkProducerIdentity, origin seam.OpaqueID) (*seam.ChildStopReceipt, error) {
 	if !validProducerIdentity(identity) || !boundedIdentity(string(origin), 512) {
 		return nil, admissionProtocol("child_stop_origin", "The child stop origin identity is invalid.")
 	}
-	evidence, err := childOriginEvidenceForIdentityTx(ctx, q, identity, origin)
+	evidence, err := childOriginEvidenceForIdentityTx(ctx, identity, origin)
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +62,7 @@ func readChildStopForIdentityTx(ctx context.Context, q catalogReader, identity s
 	if err != nil {
 		return nil, err
 	}
-	_, invocationErr := readWorkInvocationTx(ctx, q, key, origin)
+	_, invocationErr := readWorkInvocationTx(ctx, key, origin)
 	if invocationErr == nil {
 		return nil, admissionProtocol("child_stop_invocation_present", "A stopped child already has an accepted invocation.")
 	}

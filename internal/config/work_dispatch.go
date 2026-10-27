@@ -5,7 +5,6 @@ import (
 	"strconv"
 
 	"github.com/jeffpierce/gormlin/internal/credentialclass"
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -13,11 +12,11 @@ import (
 // trusted work acceptance against the same active configuration revision and
 // desired binding used by admission. It is metadata-only: no credential
 // source, provider, filesystem, or runtime work is performed here.
-func (a *Authority) ValidateWorkDispatch(ctx context.Context, tx *ledger.WriteTx, expectedRevision uint64, intent seam.WorkBindingIntent, accepted seam.Accepted) error {
+func (a *Authority) ValidateWorkDispatch(ctx context.Context, expectedRevision uint64, intent seam.WorkBindingIntent, accepted seam.Accepted) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if err := a.ValidateWorkBinding(ctx, tx, expectedRevision, intent); err != nil {
+	if err := a.ValidateWorkBinding(ctx, expectedRevision, intent); err != nil {
 		return err
 	}
 	canonicalRevision := strconv.FormatUint(expectedRevision, 10)

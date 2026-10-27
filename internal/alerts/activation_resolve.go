@@ -29,7 +29,7 @@ func (s *Store) ResolveActivation(ctx context.Context, activation Activation) (s
 		return s.resolvePolicyPark(activation, out), nil
 	}
 	if activation.HoldID != "" {
-		job, err := s.ledger.Homes().Jobs.Read(activation.HoldID)
+		job, err := s.ledger.Jobs.Read(activation.HoldID)
 		switch {
 		case err != nil && jobfiles.IsMissing(err):
 			out.Reason = "The hold this notification named is no longer retained."

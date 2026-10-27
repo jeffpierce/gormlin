@@ -5,18 +5,19 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"github.com/jeffpierce/gormlin/internal/config"
-	"github.com/jeffpierce/gormlin/internal/credentialauthority"
-	"github.com/jeffpierce/gormlin/internal/ledger"
-	"github.com/jeffpierce/gormlin/internal/seam"
 	"log/slog"
 	"syscall"
+
+	"github.com/jeffpierce/gormlin/internal/config"
+	"github.com/jeffpierce/gormlin/internal/credentialauthority"
+	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 var apiKeyRejected = errors.New("provider rejected the selected key")
 
 // NewAPIKeyConnector shares the canonical route enroller and sole material owner.
-func NewAPIKeyConnector(db *ledger.Ledger, authority *config.Authority, resources *Resources, endpoint seam.SurfaceEndpoint, log *slog.Logger) seam.APIKeyConnector {
+func NewAPIKeyConnector(db *homes.Homes, authority *config.Authority, resources *Resources, endpoint seam.SurfaceEndpoint, log *slog.Logger) seam.APIKeyConnector {
 	admin := NewProviderRouteEnrollmentAdmin(db, authority, resources, log).(*EnrollmentAdmin)
 	connect := func(ctx context.Context, request seam.APIKeyConnectRequest, secret []byte, list seam.APIKeyModelLister) (seam.APIKeyConnectReply, error) {
 		route, ok := apiKeyRoute(request.Provider)

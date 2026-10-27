@@ -9,12 +9,12 @@ import (
 	"github.com/jeffpierce/gormlin/internal/browser/cef"
 	browserlibrary "github.com/jeffpierce/gormlin/internal/browser/library"
 	"github.com/jeffpierce/gormlin/internal/browser/ownership"
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
-func (b *browserWiring) configureOwnership(db *ledger.Ledger, endpoint seam.SurfaceEndpoint, cancel func(context.Context, seam.OpaqueID) (seam.CancelOutcome, error)) {
+func (b *browserWiring) configureOwnership(db *homes.Homes, endpoint seam.SurfaceEndpoint, cancel func(context.Context, seam.OpaqueID) (seam.CancelOutcome, error)) {
 	b.ownerStore = ownership.NewStore(db)
 	b.libraryStore = browserlibrary.NewStore(db)
 	b.ownerEndpoint = endpoint

@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -44,7 +43,7 @@ func (s *Store) queueWake(ctx context.Context, message Message, delivery Deliver
 		return err
 	}
 	command := seam.WakeCreateCommand{CommandID: seam.OpaqueID(delivery.DeliveryID), ProducerRevision: teamsDeliveryRevision, Source: target, Destination: target, Binding: binding, RouteModel: route, ExpectedConfigRevision: delivery.Target.ExpectedConfigRevision, Input: seam.TextContent(message.Body), InboxOrigin: "agent", InboxSourceRef: teamsInboxSourceRef(message.SenderID, delivery.DeliveryID)}
-	wake, err := s.conversations.AdmitInboxWakeTx(ctx, nil, producer, command)
+	wake, err := s.conversations.AdmitInboxWakeTx(ctx, producer, command)
 	if err != nil {
 		return err
 	}
@@ -90,7 +89,7 @@ func (s *Store) OpenProducer(ctx, lifetime context.Context, resourceID seam.Opaq
 }
 
 func (s *Store) deliveryValidator(identity seam.WorkProducerIdentity) conversation.WorkProducerValidator {
-	return func(_ context.Context, _ *ledger.WriteTx, got seam.WorkProducerIdentity, revision int64) error {
+	return func(_ context.Context, got seam.WorkProducerIdentity, revision int64) error {
 		if revision != teamsDeliveryRevision || got != identity {
 			return fmt.Errorf("teams: delivery producer revision or identity changed")
 		}

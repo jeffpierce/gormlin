@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/jeffpierce/gormlin/internal/ledger"
+
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -19,15 +19,15 @@ func (s *Store) OpenMessageWorkProducer(ctx, lifetime context.Context, operation
 	if !boundedIdentity(string(operationID), 512) {
 		return nil, identity, accepted, producerUnavailable("message_producer_operation")
 	}
-	identity, accepted, err := readMessageWorkResource(ctx, nil, operationID)
+	identity, accepted, err := readMessageWorkResource(ctx, operationID)
 	if err != nil {
 		return nil, identity, accepted, err
 	}
-	validator := func(ctx context.Context, _ *ledger.WriteTx, got seam.WorkProducerIdentity, revision int64) error {
+	validator := func(ctx context.Context, got seam.WorkProducerIdentity, revision int64) error {
 		if revision != 1 || got != identity {
 			return producerUnavailable("message_producer_revision")
 		}
-		actual, _, err := readMessageWorkResource(ctx, nil, operationID)
+		actual, _, err := readMessageWorkResource(ctx, operationID)
 		if err != nil {
 			return err
 		}
@@ -40,7 +40,7 @@ func (s *Store) OpenMessageWorkProducer(ctx, lifetime context.Context, operation
 	return producer, identity, accepted, err
 }
 
-func readMessageWorkResource(ctx context.Context, _ catalogReader, operationID seam.OpaqueID) (identity seam.WorkProducerIdentity, accepted seam.Accepted, err error) {
+func readMessageWorkResource(ctx context.Context, operationID seam.OpaqueID) (identity seam.WorkProducerIdentity, accepted seam.Accepted, err error) {
 	in, ok := dispatchIntentFor(string(operationID))
 	if !ok {
 		return identity, accepted, producerUnavailable("message_producer_operation_unknown")

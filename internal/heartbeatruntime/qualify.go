@@ -9,14 +9,14 @@ import (
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/heartbeat"
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // Config is the host-owned authority set used by the scheduler. No provider
 // client or page supplied URL belongs here.
 type Config struct {
-	Ledger        *ledger.Ledger // retained for the composition root; wave C removes it
+	Ledger        *homes.Homes // retained for the composition root; wave C removes it
 	Store         *heartbeat.Store
 	Conversations *conversation.Store
 	Activity      seam.AgentActivityReader
@@ -46,7 +46,7 @@ func sameCoordinate(a, b seam.ConversationCoordinate) bool {
 }
 
 func (s *Service) qualifyTarget(ctx context.Context, prepared *config.PreparedStandingAgent, agent seam.OpaqueID, destination seam.ConversationCoordinate, expected uint64) error {
-	if err := s.Conversations.ValidateEndpointTx(ctx, nil, s.Endpoint); err != nil {
+	if err := s.Conversations.ValidateEndpointTx(ctx, s.Endpoint); err != nil {
 		return err
 	}
 	revision, err := s.currentRevision(ctx)
@@ -59,7 +59,7 @@ func (s *Service) qualifyTarget(ctx context.Context, prepared *config.PreparedSt
 	if destination.StandingAgentID != agent {
 		return errors.New("heartbeat: destination agent does not match schedule agent")
 	}
-	current, err := s.Conversations.ReadConversationCoordinateTx(ctx, nil, destination.ConversationID)
+	current, err := s.Conversations.ReadConversationCoordinateTx(ctx, destination.ConversationID)
 	if err != nil {
 		return err
 	}
@@ -68,7 +68,7 @@ func (s *Service) qualifyTarget(ctx context.Context, prepared *config.PreparedSt
 	}
 	// Saved schedule route coordinates are retained as provenance only. The
 	// inbox turn resolves the current conversation choice when it is dispatched.
-	definition, err := s.Configuration.VerifyPreparedStandingAgentTx(ctx, nil, prepared)
+	definition, err := s.Configuration.VerifyPreparedStandingAgentTx(ctx, prepared)
 	if err != nil {
 		return err
 	}

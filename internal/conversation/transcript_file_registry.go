@@ -6,7 +6,7 @@ import (
 	"log/slog"
 	"sync"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -15,11 +15,11 @@ import (
 // caller of one data root shares one in-process view of each transcript.
 var transcriptFileRegistry = struct {
 	sync.RWMutex
-	byLedger map[*ledger.Ledger]*TranscriptFiles
+	byLedger map[*homes.Homes]*TranscriptFiles
 	last     *TranscriptFiles
-}{byLedger: make(map[*ledger.Ledger]*TranscriptFiles)}
+}{byLedger: make(map[*homes.Homes]*TranscriptFiles)}
 
-func registerTranscriptFiles(l *ledger.Ledger, files *TranscriptFiles) error {
+func registerTranscriptFiles(l *homes.Homes, files *TranscriptFiles) error {
 	if l == nil || files == nil {
 		return errors.New("conversation transcript file registration requires a ledger and files")
 	}
@@ -41,7 +41,7 @@ func defaultTranscriptFiles() *TranscriptFiles {
 	return transcriptFileRegistry.last
 }
 
-func transcriptFilesForLedger(l *ledger.Ledger) *TranscriptFiles {
+func transcriptFilesForLedger(l *homes.Homes) *TranscriptFiles {
 	if l == nil {
 		return nil
 	}
@@ -52,14 +52,14 @@ func transcriptFilesForLedger(l *ledger.Ledger) *TranscriptFiles {
 
 // transcriptFilesForAuthority returns the transcripts of the ledger's data
 // root, opening <root>/transcripts the first time.
-func transcriptFilesForAuthority(_ context.Context, l *ledger.Ledger) (*TranscriptFiles, bool, error) {
+func transcriptFilesForAuthority(_ context.Context, l *homes.Homes) (*TranscriptFiles, bool, error) {
 	if l == nil {
 		return nil, false, errors.New("transcript authority requires an open ledger")
 	}
 	if files := transcriptFilesForLedger(l); files != nil {
 		return files, true, nil
 	}
-	dir, err := l.Homes().Files.Path("transcripts")
+	dir, err := l.Files.Path("transcripts")
 	if err != nil {
 		return nil, false, err
 	}

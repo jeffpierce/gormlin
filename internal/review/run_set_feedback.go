@@ -6,7 +6,6 @@ import (
 	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -59,7 +58,7 @@ func (a *FeedbackAuthority) requestRunChanges(ctx context.Context, endpoint seam
 		return seam.ReviewActionReceipt{}, errors.New("review: run feedback has no aggregate source")
 	}
 	source := proposal.RunSet.Source
-	destination, err := a.conversations.ResolveInboxDestinationTx(ctx, nil, source.Parent)
+	destination, err := a.conversations.ResolveInboxDestinationTx(ctx, source.Parent)
 	if err != nil {
 		return seam.ReviewActionReceipt{}, err
 	}
@@ -77,7 +76,7 @@ func (a *FeedbackAuthority) requestRunChanges(ctx context.Context, endpoint seam
 		undo()
 		return seam.ReviewActionReceipt{}, err
 	}
-	wake, err := a.conversations.AdmitInboxWakeTx(ctx, nil, producer, seam.WakeCreateCommand{CommandID: command.CommandID, ProducerRevision: 1,
+	wake, err := a.conversations.AdmitInboxWakeTx(ctx, producer, seam.WakeCreateCommand{CommandID: command.CommandID, ProducerRevision: 1,
 		InboxOrigin: "operator", InboxSourceRef: "review feedback", Source: destination, Destination: destination,
 		Binding: source.Binding, RouteModel: source.RouteModel, ExpectedConfigRevision: configRevision, Input: runFeedbackContent(resource)})
 	if err != nil {
@@ -95,7 +94,7 @@ func (a *FeedbackAuthority) requestRunChanges(ctx context.Context, endpoint seam
 }
 
 func (a *FeedbackAuthority) runFeedbackProducer(lifetime context.Context, identity seam.WorkProducerIdentity) (*conversation.WorkProducer, error) {
-	return a.conversations.NewWorkProducer(lifetime, identity, func(ctx context.Context, _ *ledger.WriteTx, got seam.WorkProducerIdentity, revision int64) error {
+	return a.conversations.NewWorkProducer(lifetime, identity, func(ctx context.Context, got seam.WorkProducerIdentity, revision int64) error {
 		resource, err := a.store.readFeedbackResource(ctx, identity.ResourceID)
 		if err != nil {
 			return err

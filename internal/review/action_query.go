@@ -18,7 +18,7 @@ func (h *Host) Query(ctx context.Context, endpoint seam.SurfaceEndpoint, query s
 	if err != nil || reply.Proposal == nil {
 		return reply, err
 	}
-	if err := h.endpoints.ValidateEndpointReadTx(ctx, nil, endpoint); err != nil {
+	if err := h.endpoints.ValidateEndpointReadTx(ctx, endpoint); err != nil {
 		return reply, err
 	}
 	var recent []actionRow
@@ -47,7 +47,7 @@ func (h *Host) Query(ctx context.Context, endpoint seam.SurfaceEndpoint, query s
 			if err != nil {
 				return reply, err
 			}
-			observed, err := h.feedback.observeExecutionTx(ctx, nil, resource)
+			observed, err := h.feedback.observeExecutionTx(ctx, resource)
 			if err != nil {
 				return reply, err
 			}

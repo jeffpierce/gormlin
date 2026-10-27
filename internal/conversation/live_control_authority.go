@@ -4,7 +4,6 @@ import (
 	"context"
 	"reflect"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -15,10 +14,10 @@ func (s *Store) Qualify(ctx context.Context, actor seam.LiveControlActor, target
 	if s == nil {
 		return seam.LiveControlTarget{}, admissionProtocol("live_control_store", "The live-control catalog is unavailable.")
 	}
-	if err := validateLiveControlActorTx(ctx, nil, actor); err != nil {
+	if err := validateLiveControlActorTx(ctx, actor); err != nil {
 		return seam.LiveControlTarget{}, err
 	}
-	dag, err := s.qualifyLiveControlTarget(ctx, nil, actor, target)
+	dag, err := s.qualifyLiveControlTarget(ctx, actor, target)
 	if err != nil {
 		return seam.LiveControlTarget{}, err
 	}
@@ -28,32 +27,32 @@ func (s *Store) Qualify(ctx context.Context, actor seam.LiveControlActor, target
 	return target, nil
 }
 
-func (s *Store) qualifyLiveControlTargetTx(ctx context.Context, _ *ledger.WriteTx, actor seam.LiveControlActor, target seam.LiveControlTarget) error {
-	_, err := s.qualifyLiveControlTarget(ctx, nil, actor, target)
+func (s *Store) qualifyLiveControlTargetTx(ctx context.Context, actor seam.LiveControlActor, target seam.LiveControlTarget) error {
+	_, err := s.qualifyLiveControlTarget(ctx, actor, target)
 	return err
 }
 
-func (s *Store) qualifyLiveControlTarget(ctx context.Context, _ *ledger.WriteTx, actor seam.LiveControlActor, target seam.LiveControlTarget) (*seam.DAGWorkerTarget, error) {
+func (s *Store) qualifyLiveControlTarget(ctx context.Context, actor seam.LiveControlActor, target seam.LiveControlTarget) (*seam.DAGWorkerTarget, error) {
 	if err := validateLiveControlTarget(target); err != nil {
 		return nil, err
 	}
 	if actor.PrincipalID == "" || actor.PrincipalID != target.PrincipalID {
 		return nil, admissionConflict("live_control_target_principal", "The live-control target does not belong to the actor principal.")
 	}
-	accepted, durableOrigin, err := readAcceptedDispatch(ctx, nil, target.OperationID)
+	accepted, durableOrigin, err := readAcceptedDispatch(ctx, target.OperationID)
 	if err != nil {
 		return nil, err
 	}
-	attribution, view, err := readTargetUsage(ctx, nil, target.UsageAttemptID, target.OperationID)
+	attribution, view, err := readTargetUsage(ctx, target.UsageAttemptID, target.OperationID)
 	if err != nil {
 		return nil, err
 	}
 	validationAccepted := accepted
 	if view.PolicyAuthorization != nil && view.PolicyAuthorization.Provider != nil {
-		if err = qualifyAcceptedPolicyProvider(ctx, nil, accepted, view); err != nil {
+		if err = qualifyAcceptedPolicyProvider(ctx, accepted, view); err != nil {
 			return nil, err
 		}
-		if err = qualifyRetainedPolicyOverrides(ctx, nil, view); err != nil {
+		if err = qualifyRetainedPolicyOverrides(ctx, view); err != nil {
 			return nil, err
 		}
 		// Only the compared runtime coordinate changes in this detached view.
@@ -75,7 +74,7 @@ func (s *Store) qualifyLiveControlTarget(ctx context.Context, _ *ledger.WriteTx,
 	}
 	var dag *seam.DAGWorkerTarget
 	if target.Origin.Work != nil {
-		kind, originKind, err := readWorkProducerAuthority(ctx, nil, target.Origin.Work.WorkOriginID, target.Origin.Work.OriginOperationID, target.Origin.Work.Producer)
+		kind, originKind, err := readWorkProducerAuthority(ctx, target.Origin.Work.WorkOriginID, target.Origin.Work.OriginOperationID, target.Origin.Work.Producer)
 		if err != nil {
 			return nil, err
 		}
@@ -87,7 +86,7 @@ func (s *Store) qualifyLiveControlTarget(ctx context.Context, _ *ledger.WriteTx,
 			if s.qualifyWorkerTargetTx == nil {
 				return nil, admissionProtocol("live_control_dag_qualifier", "The DAG target qualifier is unavailable.")
 			}
-			qualified, err := s.qualifyWorkerTargetTx(ctx, nil, seam.DAGWorkerIdentity{
+			qualified, err := s.qualifyWorkerTargetTx(ctx, seam.DAGWorkerIdentity{
 				OperationID: target.OperationID, StandingAgentID: target.Conversation.StandingAgentID,
 				ConfigRevision: target.ConfigRevision, Origin: durableOrigin,
 			})
@@ -107,12 +106,12 @@ func (s *Store) qualifyLiveControlTarget(ctx context.Context, _ *ledger.WriteTx,
 	return dag, nil
 }
 
-func readWorkProducerKind(ctx context.Context, q catalogReader, originID, originOperation seam.OpaqueID, producer seam.WorkProducerIdentity) (string, error) {
-	kind, _, err := readWorkProducerAuthority(ctx, q, originID, originOperation, producer)
+func readWorkProducerKind(ctx context.Context, originID, originOperation seam.OpaqueID, producer seam.WorkProducerIdentity) (string, error) {
+	kind, _, err := readWorkProducerAuthority(ctx, originID, originOperation, producer)
 	return kind, err
 }
 
-func readWorkProducerAuthority(ctx context.Context, q catalogReader, originID, originOperation seam.OpaqueID, producer seam.WorkProducerIdentity) (string, string, error) {
+func readWorkProducerAuthority(ctx context.Context, originID, originOperation seam.OpaqueID, producer seam.WorkProducerIdentity) (string, string, error) {
 	factsMu.Lock()
 	known, ok := workOriginsKnown[originID]
 	factsMu.Unlock()
@@ -152,7 +151,7 @@ func matchAcceptedTarget(accepted seam.Accepted, origin seam.AcceptedOrigin, tar
 	return nil
 }
 
-func readTargetUsage(ctx context.Context, q catalogReader, attemptID, operationID seam.OpaqueID) (seam.UsageAttribution, seam.UsageAttemptView, error) {
+func readTargetUsage(ctx context.Context, attemptID, operationID seam.OpaqueID) (seam.UsageAttribution, seam.UsageAttemptView, error) {
 	factsMu.Lock()
 	defer factsMu.Unlock()
 	if f := opFacts[operationID]; f != nil {

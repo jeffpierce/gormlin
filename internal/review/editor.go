@@ -28,7 +28,7 @@ func (h *Host) openEditor(ctx context.Context, endpoint seam.SurfaceEndpoint, co
 		return seam.ReviewActionReceipt{}, err
 	}
 	requestDigest := digest(raw)
-	if err := h.endpoints.ValidateEndpointTx(ctx, nil, endpoint); err != nil {
+	if err := h.endpoints.ValidateEndpointTx(ctx, endpoint); err != nil {
 		return seam.ReviewActionReceipt{}, err
 	}
 	reply := seam.ReviewActionReceipt{CommandID: command.CommandID, ProposalID: command.ProposalID, Action: command.Action}

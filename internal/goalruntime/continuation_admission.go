@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -20,8 +19,8 @@ func (r *Runtime) admitContinuation(ctx context.Context, store terminalStore, pr
 		origin := *parent
 		wake.ParentWorkOriginID = &origin
 	}
-	return store.AdmitWake(ctx, producer, wake, func(bindCtx context.Context, _ *ledger.WriteTx, admitted seam.WakeAdmission) error {
-		return r.store.BindGoalContinuationInboxTx(bindCtx, nil, seam.GoalContinuationInboxBinding{GoalID: goalID,
+	return store.AdmitWake(ctx, producer, wake, func(bindCtx context.Context, admitted seam.WakeAdmission) error {
+		return r.store.BindGoalContinuationInboxTx(bindCtx, seam.GoalContinuationInboxBinding{GoalID: goalID,
 			DecisionID: decision.DecisionID, InboxItemID: admitted.WorkOriginID})
 	})
 }

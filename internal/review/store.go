@@ -10,16 +10,16 @@ import (
 	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 type WorkerQualifier interface {
-	QualifyWorkerTargetTx(context.Context, *ledger.WriteTx, seam.DAGWorkerIdentity) (seam.DAGWorkerTarget, error)
+	QualifyWorkerTargetTx(context.Context, seam.DAGWorkerIdentity) (seam.DAGWorkerTarget, error)
 }
 type EndpointVerifier interface {
-	ValidateEndpointReadTx(context.Context, *ledger.ReadTx, seam.SurfaceEndpoint) error
-	ValidateEndpointTx(context.Context, *ledger.WriteTx, seam.SurfaceEndpoint) error
+	ValidateEndpointReadTx(context.Context, seam.SurfaceEndpoint) error
+	ValidateEndpointTx(context.Context, seam.SurfaceEndpoint) error
 }
 type Store struct {
 	book          *book
@@ -39,13 +39,13 @@ func (s *Store) SetConversationStore(conversations *conversation.Store) {
 	}
 }
 
-func NewStore(db *ledger.Ledger, workers WorkerQualifier, endpoints EndpointVerifier, log *slog.Logger) *Store {
+func NewStore(db *homes.Homes, workers WorkerQualifier, endpoints EndpointVerifier, log *slog.Logger) *Store {
 	if log == nil {
 		log = slog.Default()
 	}
 	s := &Store{workers: workers, endpoints: endpoints, log: log}
 	if db != nil {
-		s.book = newBook(db.Homes().Files, log)
+		s.book = newBook(db.Files, log)
 	}
 	return s
 }
@@ -95,14 +95,14 @@ func (s *Store) Publish(ctx context.Context, id seam.DAGWorkerIdentity, workspac
 	if err = s.book.with(func() (e error) { existing, found, e = s.book.replay(id, requestDigest); return }); err != nil || found {
 		return existing, err
 	}
-	if _, _, err = s.qualifyPublicationTx(ctx, nil, id, request.FeedbackItemID); err != nil {
+	if _, _, err = s.qualifyPublicationTx(ctx, id, request.FeedbackItemID); err != nil {
 		return Proposal{}, err
 	}
 	snapshot, err := Capture(ctx, workspace, request.Paths)
 	if err != nil {
 		return Proposal{}, err
 	}
-	target, supersedes, err := s.qualifyPublicationTx(ctx, nil, id, request.FeedbackItemID)
+	target, supersedes, err := s.qualifyPublicationTx(ctx, id, request.FeedbackItemID)
 	if err != nil {
 		return Proposal{}, err
 	}
@@ -153,7 +153,7 @@ func (s *Store) Read(ctx context.Context, endpoint seam.SurfaceEndpoint, proposa
 	if s == nil || s.book == nil || s.endpoints == nil {
 		return Proposal{}, errors.New("review: read authority unavailable")
 	}
-	if err := s.endpoints.ValidateEndpointReadTx(ctx, nil, endpoint); err != nil {
+	if err := s.endpoints.ValidateEndpointReadTx(ctx, endpoint); err != nil {
 		return Proposal{}, err
 	}
 	var proposal Proposal

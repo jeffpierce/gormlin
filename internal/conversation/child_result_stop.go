@@ -2,11 +2,12 @@ package conversation
 
 import (
 	"context"
+
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func resolveChildStopTx(ctx context.Context, q catalogReader, producer *WorkProducer, out *seam.ChildResultObservation) error {
-	stop, err := readChildStopTx(ctx, q, producer, out.ChildWorkOriginID)
+func resolveChildStopTx(ctx context.Context, producer *WorkProducer, out *seam.ChildResultObservation) error {
+	stop, err := readChildStopTx(ctx, producer, out.ChildWorkOriginID)
 	if err != nil {
 		return err
 	}
@@ -20,8 +21,8 @@ func resolveChildStopTx(ctx context.Context, q catalogReader, producer *WorkProd
 	return nil
 }
 
-func resolveOperatorWorkStopTx(ctx context.Context, q catalogReader, producer *WorkProducer, out *seam.ChildResultObservation) error {
-	stop, err := readWorkOperatorStopTx(ctx, q, producer, out.ChildWorkOriginID)
+func resolveOperatorWorkStopTx(ctx context.Context, producer *WorkProducer, out *seam.ChildResultObservation) error {
+	stop, err := readWorkOperatorStopTx(ctx, producer, out.ChildWorkOriginID)
 	if err != nil {
 		return err
 	}

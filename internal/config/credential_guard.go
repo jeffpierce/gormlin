@@ -4,7 +4,6 @@ import (
 	"context"
 	"strconv"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -12,7 +11,7 @@ import (
 // ValidateCredentialMutation is the trusted, read-only credential authority
 // port. It reads the live configuration; the transaction argument is unused.
 // This method does no filesystem, provider, key, or other external work.
-func (a *Authority) ValidateCredentialMutation(ctx context.Context, _ *ledger.WriteTx, request seam.CredentialConfigValidationRequest) error {
+func (a *Authority) ValidateCredentialMutation(ctx context.Context, request seam.CredentialConfigValidationRequest) error {
 	if a == nil || a.ledger == nil {
 		return credentialConfigMismatch("credential_transaction_owner")
 	}

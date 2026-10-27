@@ -47,10 +47,10 @@ func (s *Store) ConfirmNativeContextCompaction(ctx context.Context, target seam.
 	if err != nil || len(cpRaw) > maxNativeContextCheckpointJSON {
 		return nil, admissionProtocol("native_context_checkpoint_bound", "The native checkpoint exceeds its storage bound.")
 	}
-	if err = validateNativeCompactionTarget(ctx, nil, target, true); err != nil {
+	if err = validateNativeCompactionTarget(ctx, target, true); err != nil {
 		return nil, err
 	}
-	if err = validateNativeContextCheckpoint(ctx, nil, target, cp, true); err != nil {
+	if err = validateNativeContextCheckpoint(ctx, target, cp, true); err != nil {
 		return nil, err
 	}
 	live.mu.Lock()

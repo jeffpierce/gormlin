@@ -3,14 +3,13 @@ package goals
 import (
 	"context"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // InboxLifecycleCauseTx reports whether an exact, host-bound goal wake is still
 // eligible for delivery. Conversation owns changing the pending inbox row. The
 // transaction argument is retained only for callers that still pass one.
-func (s *Store) InboxLifecycleCauseTx(ctx context.Context, _ *ledger.WriteTx, item seam.InboxItem) (string, error) {
+func (s *Store) InboxLifecycleCauseTx(ctx context.Context, item seam.InboxItem) (string, error) {
 	if item.Origin != "goal" || item.EditedBy != "" {
 		return "", nil
 	}

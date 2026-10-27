@@ -7,7 +7,7 @@ import (
 )
 
 func (s *Store) ReadContextCheckpointStatus(ctx context.Context, coord seam.AttachmentCoordinate) (*seam.ContextCheckpointStatus, error) {
-	if _, err := validateAttachmentTx(ctx, nil, coord); err != nil {
+	if _, err := validateAttachmentTx(ctx, coord); err != nil {
 		return nil, err
 	}
 	latest := hub.checkpointsOf(coord.ConversationID, int(^uint(0)>>1))

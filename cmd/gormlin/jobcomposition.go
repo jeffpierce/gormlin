@@ -7,18 +7,18 @@ import (
 	"path/filepath"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/hostprocess"
 	"github.com/jeffpierce/gormlin/internal/jobcontrol"
 	"github.com/jeffpierce/gormlin/internal/joboutput"
 	"github.com/jeffpierce/gormlin/internal/jobprocess"
 	"github.com/jeffpierce/gormlin/internal/jobs"
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // Imports register lifecycle/output migrations before boot opens the ledger.
 // Recovery runs before any tool admission and never relaunches saved intents.
-func buildCommandJobs(ctx context.Context, l *ledger.Ledger, dataRoot string, log *slog.Logger) (*jobcontrol.Authority, error) {
+func buildCommandJobs(ctx context.Context, l *homes.Homes, dataRoot string, log *slog.Logger) (*jobcontrol.Authority, error) {
 	owner, err := hostprocess.Current(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("command jobs: host identity: %w", err)

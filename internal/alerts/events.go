@@ -76,7 +76,7 @@ func (s *Store) events() ([]seam.AlertEvent, error) {
 // failed run, done is a completed run. The kind of an event is its state, so
 // a job that moves on stops being a hold on the next read.
 func (s *Store) jobEvents() ([]seam.AlertEvent, error) {
-	jobs, err := s.ledger.Homes().Jobs.List("dag")
+	jobs, err := s.ledger.Jobs.List("dag")
 	if err != nil {
 		return nil, fmt.Errorf("alerts: list dag jobs: %w", err)
 	}

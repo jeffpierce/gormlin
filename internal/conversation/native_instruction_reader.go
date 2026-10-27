@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -19,7 +18,7 @@ type committedHeadReceipt struct {
 	raw            string
 }
 
-func readNativeLegacyDefinitions(ctx context.Context, _ *ledger.ReadTx, conversationID string, current committedHeadReceipt, receipt seam.Receipt, out *seam.ContinuationSnapshot) error {
+func readNativeLegacyDefinitions(ctx context.Context, conversationID string, current committedHeadReceipt, receipt seam.Receipt, out *seam.ContinuationSnapshot) error {
 	if errText := validateCommittedReceipt(conversationID, current.standingAgent, current.operationID, current.configRevision, current.receiptID, receipt); errText != "" {
 		setLegacyInstructionError(out, errText)
 		return nil

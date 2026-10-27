@@ -17,7 +17,7 @@ func (s *Store) EnqueueDiscordFrames(ctx context.Context, endpoint seam.SurfaceE
 	if limit < 1 || limit > 250 {
 		limit = 100
 	}
-	if err := requireEndpointTx(ctx, nil, endpoint); err != nil {
+	if err := requireEndpointTx(ctx, endpoint); err != nil {
 		return out, err
 	}
 	// Drain retained work for its pinned conversation and remote destination
@@ -25,7 +25,7 @@ func (s *Store) EnqueueDiscordFrames(ctx context.Context, endpoint seam.SurfaceE
 	if pending := readDiscordPending(endpoint, destination); pending != nil {
 		return append(out, *pending), nil
 	}
-	main, err := routeTx(ctx, nil)
+	main, err := routeTx(ctx)
 	if err != nil {
 		return out, err
 	}
@@ -82,7 +82,7 @@ func (s *Store) RecordDiscordDelivery(ctx context.Context, endpoint seam.Surface
 	if endpoint.EndpointID != observed.EndpointID {
 		return admissionProtocol("discord_endpoint_mismatch", "The delivery observation belongs to a different host endpoint.")
 	}
-	if err := requireEndpointTx(ctx, nil, endpoint); err != nil {
+	if err := requireEndpointTx(ctx, endpoint); err != nil {
 		return err
 	}
 	return s.recordDiscordDelivery(observed)

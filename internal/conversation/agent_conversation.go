@@ -7,7 +7,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/config"
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -21,15 +20,15 @@ func (s *Store) NewAgentConversation(ctx context.Context, cmd seam.NewAgentConve
 		if prepareErr != nil {
 			return seam.ConversationMutation{}, prepareErr
 		}
-		result, err := s.catalogAction(ctx, "agent-new", cmd.CatalogActionOwner, cmd, func(ctx context.Context, tx *ledger.WriteTx, r *seam.ConversationMutation) error {
-			snapshot, err := activeConfigTx(ctx, tx)
+		result, err := s.catalogAction(ctx, "agent-new", cmd.CatalogActionOwner, cmd, func(ctx context.Context, r *seam.ConversationMutation) error {
+			snapshot, err := activeConfigTx(ctx)
 			if err != nil {
 				return err
 			}
 			if s.standingAuthority != nil && snapshot.Revision != revision {
 				return errAgentConfigChangedDuringCreate
 			}
-			definition, err := s.verifyAgentDefinitionTx(ctx, tx, snapshot.Revision, cmd.StandingAgentID, prepared)
+			definition, err := s.verifyAgentDefinitionTx(ctx, snapshot.Revision, cmd.StandingAgentID, prepared)
 			if err != nil {
 				return err
 			}
@@ -51,18 +50,18 @@ func (s *Store) NewAgentConversation(ctx context.Context, cmd seam.NewAgentConve
 				title = definition.DisplayName
 				source = "pending"
 			}
-			coordinate, err := createRootWithTitleSourceTx(ctx, tx, cmd.StandingAgentID, title, source)
+			coordinate, err := createRootWithTitleSourceTx(ctx, cmd.StandingAgentID, title, source)
 			if err != nil {
 				return err
 			}
-			if err := ensureAgentRouteForConversationTx(ctx, tx, coordinate); err != nil {
+			if err := ensureAgentRouteForConversationTx(ctx, coordinate); err != nil {
 				return err
 			}
-			attachment, err := openAttachmentTx(ctx, tx, cmd.Endpoint, coordinate.ConversationID)
+			attachment, err := openAttachmentTx(ctx, cmd.Endpoint, coordinate.ConversationID)
 			if err != nil {
 				return err
 			}
-			if err := bumpCatalogRevisionTx(ctx, tx); err != nil {
+			if err := bumpCatalogRevisionTx(ctx); err != nil {
 				return err
 			}
 			r.Conversation, r.Attachment = coordinate, &attachment
@@ -79,8 +78,8 @@ func (s *Store) NewAgentConversation(ctx context.Context, cmd seam.NewAgentConve
 
 // Child admission shares the writer and exact configuration revision already
 // used for its binding validation. Unconfigured historical identities survive.
-func (s *Store) validateChildDefinition(ctx context.Context, tx *ledger.WriteTx, revision uint64, id seam.OpaqueID, prepared *config.PreparedStandingAgent) error {
-	definition, err := s.verifyAgentDefinitionTx(ctx, tx, revision, id, prepared)
+func (s *Store) validateChildDefinition(ctx context.Context, revision uint64, id seam.OpaqueID, prepared *config.PreparedStandingAgent) error {
+	definition, err := s.verifyAgentDefinitionTx(ctx, revision, id, prepared)
 	if err != nil {
 		return err
 	}

@@ -4,7 +4,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/goalefficiency"
 	"github.com/jeffpierce/gormlin/internal/goalruntime"
 	"github.com/jeffpierce/gormlin/internal/goals"
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/subscriptioncomparison"
 	"github.com/jeffpierce/gormlin/internal/usage"
 	"github.com/jeffpierce/gormlin/internal/usagevaluation"
@@ -15,7 +15,7 @@ type goalEconomics struct {
 	efficiency   *goalefficiency.Service
 }
 
-func composeGoalEconomics(l *ledger.Ledger, usageStore *usage.Store, prices *pricingHost,
+func composeGoalEconomics(l *homes.Homes, usageStore *usage.Store, prices *pricingHost,
 	runtime *goalruntime.Runtime, authority *goals.Store) goalEconomics {
 	valuer := usagevaluation.New(usageStore, prices, usagevaluation.DefaultComparisonTier)
 	return goalEconomics{

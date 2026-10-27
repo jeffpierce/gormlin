@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/config"
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/provideractivation"
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -16,14 +16,14 @@ import (
 // the existing activation owner. Its gate is context-aware; activation retains
 // the process-wide publication/CAS boundary shared with other mutations.
 type ModelAdmin struct {
-	db        *ledger.Ledger
+	db        *homes.Homes
 	config    *config.Authority
 	resources *Resources
 	log       *slog.Logger
 	gate      chan struct{}
 }
 
-func NewModelAdmin(db *ledger.Ledger, authority *config.Authority, resources *Resources, log *slog.Logger) seam.ProviderModelAdmin {
+func NewModelAdmin(db *homes.Homes, authority *config.Authority, resources *Resources, log *slog.Logger) seam.ProviderModelAdmin {
 	if log == nil {
 		log = slog.Default()
 	}

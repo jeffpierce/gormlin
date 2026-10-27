@@ -7,7 +7,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func workerRosterProducerResourceMissingTx(ctx context.Context, _ catalogReader, principal seam.OpaqueID, admission seam.ChildAdmission) (bool, error) {
+func workerRosterProducerResourceMissingTx(ctx context.Context, principal seam.OpaqueID, admission seam.ChildAdmission) (bool, error) {
 	var found bool
 	for _, rec := range allLoadedChildOrigins() {
 		if rec.Admission.WorkOriginID != admission.WorkOriginID || rec.Admission.Producer.PrincipalID != principal {
@@ -29,15 +29,15 @@ func workerRosterProducerResourceMissingTx(ctx context.Context, _ catalogReader,
 }
 
 // Retain qualified enrollment, stop, and rollover facts without a live parent.
-func readWorkerRosterMissingParentFacts(ctx context.Context, s *Store, tx catalogReader, admission seam.ChildAdmission, inv *workInvocationStored, row *seam.WorkerRosterRow) (*seam.WorkOperatorStopReceipt, error) {
-	childStop, err := readChildStopForIdentityTx(ctx, nil, admission.Producer, admission.WorkOriginID)
+func readWorkerRosterMissingParentFacts(ctx context.Context, s *Store, admission seam.ChildAdmission, inv *workInvocationStored, row *seam.WorkerRosterRow) (*seam.WorkOperatorStopReceipt, error) {
+	childStop, err := readChildStopForIdentityTx(ctx, admission.Producer, admission.WorkOriginID)
 	if err != nil {
 		return nil, err
 	}
 	if childStop != nil {
 		return nil, admissionProtocol("child_stop_invocation_present", "A stopped child already has an accepted invocation.")
 	}
-	operatorStop, err := readWorkOperatorStopForIdentityTx(ctx, nil, admission.Producer, admission.WorkOriginID, s.transcriptFiles)
+	operatorStop, err := readWorkOperatorStopForIdentityTx(ctx, admission.Producer, admission.WorkOriginID, s.transcriptFiles)
 	if err != nil {
 		return nil, err
 	}
@@ -45,14 +45,14 @@ func readWorkerRosterMissingParentFacts(ctx context.Context, s *Store, tx catalo
 	if err != nil {
 		return nil, err
 	}
-	enrollment, err := s.readExecutionEnrollment(ctx, nil, key, admission.WorkOriginID)
+	enrollment, err := s.readExecutionEnrollment(ctx, key, admission.WorkOriginID)
 	if isExecutionEnrollmentMissing(err) {
 		return operatorStop, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	target, err := coordinateTx(ctx, nil, enrollment.Target.ConversationID)
+	target, err := coordinateTx(ctx, enrollment.Target.ConversationID)
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +74,7 @@ func readWorkerRosterMissingParentFacts(ctx context.Context, s *Store, tx catalo
 			if json.Unmarshal([]byte(successorJSON), &committed) != nil || committed.ConversationID == "" || committed.StandingAgentID != enrollment.Target.StandingAgentID {
 				return nil, admissionProtocol("work_rollover_successor", "The committed work successor is invalid.")
 			}
-			successor, err := coordinateTx(ctx, nil, committed.ConversationID)
+			successor, err := coordinateTx(ctx, committed.ConversationID)
 			if err != nil {
 				return nil, err
 			}
@@ -84,7 +84,7 @@ func readWorkerRosterMissingParentFacts(ctx context.Context, s *Store, tx catalo
 			row.CurrentTarget = &successor
 		}
 	}
-	plan, _, err := readExecutionPlan(ctx, nil, admission.WorkOriginID)
+	plan, _, err := readExecutionPlan(ctx, admission.WorkOriginID)
 	if err != nil {
 		return nil, err
 	}

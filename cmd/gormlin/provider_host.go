@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/config"
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/providerhost"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -18,7 +18,7 @@ import (
 
 // startHostProviders is shared by window and headless startup. It returns only
 // after the runtime and durable configuration agree and CLI writers are admitted.
-func startHostProviders(ctx context.Context, authority *config.Authority, db *ledger.Ledger, flags cliFlags, log *slog.Logger, registry *tools.Registry, startConfig func() error) (_ *providerhost.Resources, err error) {
+func startHostProviders(ctx context.Context, authority *config.Authority, db *homes.Homes, flags cliFlags, log *slog.Logger, registry *tools.Registry, startConfig func() error) (_ *providerhost.Resources, err error) {
 	defer func() {
 		if err == nil {
 			return

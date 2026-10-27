@@ -7,14 +7,14 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func readWorkOperatorStopTx(ctx context.Context, q catalogReader, p *WorkProducer, origin seam.OpaqueID) (*seam.WorkOperatorStopReceipt, error) {
-	return readWorkOperatorStopForIdentityTx(ctx, q, p.identity, origin)
+func readWorkOperatorStopTx(ctx context.Context, p *WorkProducer, origin seam.OpaqueID) (*seam.WorkOperatorStopReceipt, error) {
+	return readWorkOperatorStopForIdentityTx(ctx, p.identity, origin)
 }
 
 // readWorkOperatorStopForIdentityTx returns the operator stop recorded for an
 // origin in this process, if any. A stop whose child has since been invoked
 // again is refused rather than shown against the wrong run.
-func readWorkOperatorStopForIdentityTx(ctx context.Context, q catalogReader, identity seam.WorkProducerIdentity, origin seam.OpaqueID, _ ...*TranscriptFiles) (*seam.WorkOperatorStopReceipt, error) {
+func readWorkOperatorStopForIdentityTx(ctx context.Context, identity seam.WorkProducerIdentity, origin seam.OpaqueID, _ ...*TranscriptFiles) (*seam.WorkOperatorStopReceipt, error) {
 	key, err := producerKey(identity)
 	if err != nil {
 		return nil, err
@@ -26,7 +26,7 @@ func readWorkOperatorStopForIdentityTx(ctx context.Context, q catalogReader, ide
 		return nil, nil
 	}
 	receipt := entry.receipt
-	latest, err := readLatestWorkInvocationTx(ctx, q, key, origin)
+	latest, err := readLatestWorkInvocationTx(ctx, key, origin)
 	if err != nil {
 		return nil, err
 	}
@@ -36,7 +36,7 @@ func readWorkOperatorStopForIdentityTx(ctx context.Context, q catalogReader, ide
 	return &receipt, nil
 }
 
-func requireNoWorkOperatorStop(_ context.Context, _ catalogReader, origin seam.OpaqueID) error {
+func requireNoWorkOperatorStop(_ context.Context, origin seam.OpaqueID) error {
 	work.mu.Lock()
 	_, stopped := work.stops[origin]
 	work.mu.Unlock()
@@ -65,27 +65,27 @@ func (s *Store) recordWorkOperatorStop(ctx context.Context, p *WorkProducer, ori
 	}
 	workAdmitMu.Lock()
 	defer workAdmitMu.Unlock()
-	if saved, readErr := readWorkOperatorStopTx(ctx, nil, p, origin); readErr != nil {
+	if saved, readErr := readWorkOperatorStopTx(ctx, p, origin); readErr != nil {
 		return zero, invocation, false, readErr
 	} else if saved != nil {
-		latest, e := readLatestWorkInvocationTx(ctx, nil, key, origin)
+		latest, e := readLatestWorkInvocationTx(ctx, key, origin)
 		if e != nil {
 			return zero, invocation, false, e
 		}
-		if err = readOriginalWorkResultTx(ctx, nil, &latest); err != nil {
+		if err = readOriginalWorkResultTx(ctx, &latest); err != nil {
 			return zero, invocation, false, err
 		}
 		return *saved, latest.Invocation, true, nil
 	}
-	evidence, err := s.childOriginEvidenceTx(ctx, nil, p, origin)
+	evidence, err := s.childOriginEvidenceTx(ctx, p, origin)
 	if err != nil {
 		return zero, invocation, false, err
 	}
-	latest, err := readLatestWorkInvocationTx(ctx, nil, key, origin)
+	latest, err := readLatestWorkInvocationTx(ctx, key, origin)
 	if err != nil {
 		return zero, invocation, false, err
 	}
-	if err = readOriginalWorkResultTx(ctx, nil, &latest); err != nil {
+	if err = readOriginalWorkResultTx(ctx, &latest); err != nil {
 		return zero, invocation, false, err
 	}
 	if latest.Invocation.Result != nil {
@@ -99,7 +99,7 @@ func (s *Store) recordWorkOperatorStop(ctx context.Context, p *WorkProducer, ori
 		if !found {
 			return zero, latest.Invocation, false, nil
 		}
-		rollover, rerr := readContextRolloverTx(ctx, nil, command)
+		rollover, rerr := readContextRolloverTx(ctx, command)
 		if rerr != nil {
 			return zero, invocation, false, rerr
 		}
@@ -111,11 +111,11 @@ func (s *Store) recordWorkOperatorStop(ctx context.Context, p *WorkProducer, ori
 	if !known {
 		return zero, invocation, false, conversationMissing("work_origin_missing")
 	}
-	if err = qualifyChildStopProducer(ctx, nil, p, revision); err != nil {
+	if err = qualifyChildStopProducer(ctx, p, revision); err != nil {
 		return zero, invocation, false, err
 	}
 	requestID := seam.NewOpaqueID()
-	if err = checkChildResultCommandCollision(ctx, nil, requestID); err != nil {
+	if err = checkChildResultCommandCollision(ctx, requestID); err != nil {
 		return zero, invocation, false, err
 	}
 	receipt := seam.WorkOperatorStopReceipt{SchemaVersion: seam.WorkOperatorStopSchema, StopID: seam.NewOpaqueID(), CommandID: requestID,

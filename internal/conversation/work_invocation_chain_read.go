@@ -20,41 +20,41 @@ type QualifiedWorkInvocation struct {
 	Rollover *seam.ContextRollover
 }
 
-func ReadQualifiedWorkInvocationTx(ctx context.Context, q WorkInvocationReader, producer seam.WorkProducerIdentity, origin, operation seam.OpaqueID, _ ...*TranscriptFiles) (QualifiedWorkInvocation, error) {
+func ReadQualifiedWorkInvocationTx(ctx context.Context, producer seam.WorkProducerIdentity, origin, operation seam.OpaqueID, _ ...*TranscriptFiles) (QualifiedWorkInvocation, error) {
 	key, err := producerKey(producer)
 	if err != nil {
 		return QualifiedWorkInvocation{}, err
 	}
-	stored, err := readExactWorkInvocationTx(ctx, nil, key, origin, operation)
-	return qualifiedWorkInvocationTx(ctx, nil, stored, err)
+	stored, err := readExactWorkInvocationTx(ctx, key, origin, operation)
+	return qualifiedWorkInvocationTx(ctx, stored, err)
 }
 
-func ReadLatestQualifiedWorkInvocationTx(ctx context.Context, q WorkInvocationReader, producer seam.WorkProducerIdentity, origin seam.OpaqueID, _ ...*TranscriptFiles) (QualifiedWorkInvocation, error) {
+func ReadLatestQualifiedWorkInvocationTx(ctx context.Context, producer seam.WorkProducerIdentity, origin seam.OpaqueID, _ ...*TranscriptFiles) (QualifiedWorkInvocation, error) {
 	key, err := producerKey(producer)
 	if err != nil {
 		return QualifiedWorkInvocation{}, err
 	}
-	stored, err := readLatestWorkInvocationTx(ctx, nil, key, origin)
-	return qualifiedWorkInvocationTx(ctx, nil, stored, err)
+	stored, err := readLatestWorkInvocationTx(ctx, key, origin)
+	return qualifiedWorkInvocationTx(ctx, stored, err)
 }
 
-func qualifiedWorkInvocationTx(ctx context.Context, q catalogReader, stored workInvocationStored, err error, _ ...*TranscriptFiles) (QualifiedWorkInvocation, error) {
+func qualifiedWorkInvocationTx(ctx context.Context, stored workInvocationStored, err error, _ ...*TranscriptFiles) (QualifiedWorkInvocation, error) {
 	if err != nil {
 		return QualifiedWorkInvocation{}, err
 	}
-	if err = readOriginalWorkResultTx(ctx, q, &stored); err != nil {
+	if err = readOriginalWorkResultTx(ctx, &stored); err != nil {
 		return QualifiedWorkInvocation{}, err
 	}
-	rollover, err := invocationRolloverTx(ctx, q, stored.Invocation.Accepted.OperationID)
+	rollover, err := invocationRolloverTx(ctx, stored.Invocation.Accepted.OperationID)
 	return QualifiedWorkInvocation{Invocation: stored.Invocation, Rollover: rollover}, err
 }
 
-func invocationRolloverTx(ctx context.Context, _ catalogReader, operation seam.OpaqueID) (*seam.ContextRollover, error) {
+func invocationRolloverTx(ctx context.Context, operation seam.OpaqueID) (*seam.ContextRollover, error) {
 	command, found, err := joinRolloverCommandBySource(ctx, operation)
 	if err != nil || !found {
 		return nil, err
 	}
-	record, err := readContextRolloverTx(ctx, nil, command)
+	record, err := readContextRolloverTx(ctx, command)
 	if err == nil && record.SourceOperationID != operation {
 		err = admissionProtocol("invocation_rollover_source", "The handoff does not name its exact source operation.")
 	}

@@ -7,13 +7,13 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/contracts/catalog"
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 type orphanFixture struct {
 	store           *Store
-	ledger          *ledger.Ledger
+	ledger          *homes.Homes
 	owner, observer seam.AttachmentCoordinate
 	request         seam.OrphanInspectRequest
 	command         seam.SendCommand
@@ -26,7 +26,7 @@ type orphanFixture struct {
 func makeOrphanFixture(t *testing.T, register bool) orphanFixture {
 	t.Helper()
 	ctx := context.Background()
-	l, err := ledger.Open(ctx, filepath.Join(t.TempDir(), "orphan.db"), nil)
+	l, err := homes.Open(filepath.Dir(filepath.Join(t.TempDir(), "orphan.db")), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

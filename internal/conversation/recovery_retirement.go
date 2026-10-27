@@ -111,7 +111,7 @@ func validateSavedRecoveryReply(eventID, operationID, conversationID, headID str
 	return reply, nil
 }
 
-func readRecoveryActionTx(_ context.Context, _ catalogReader, request seam.RecoveryContinueRequest) (*seam.RecoveryContinueReply, error) {
+func readRecoveryActionTx(_ context.Context, request seam.RecoveryContinueRequest) (*seam.RecoveryContinueReply, error) {
 	f := processFlight
 	f.mu.Lock()
 	event := f.eventByCommand(request.CommandID)

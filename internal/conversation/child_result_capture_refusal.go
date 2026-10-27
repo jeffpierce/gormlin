@@ -58,7 +58,7 @@ func (s *Store) settleChildResultCaptureRefusal(ctx context.Context, producer *W
 	if err := validateChildResultCaptureCommand(command); err != nil {
 		return out, false, err
 	}
-	evidence, err := s.childOriginEvidenceTx(ctx, nil, producer, command.ChildWorkOriginID)
+	evidence, err := s.childOriginEvidenceTx(ctx, producer, command.ChildWorkOriginID)
 	if err != nil {
 		return out, false, err
 	}

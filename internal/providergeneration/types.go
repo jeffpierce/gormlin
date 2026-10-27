@@ -1,7 +1,6 @@
 package providergeneration
 
 import (
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"log/slog"
 	"sync"
 	"time"
@@ -53,7 +52,7 @@ type savedReservation struct {
 	reservation Reservation
 }
 
-func New(_ *ledger.Ledger, log *slog.Logger) *Store {
+func New(log *slog.Logger) *Store {
 	if log == nil {
 		log = slog.Default()
 	}

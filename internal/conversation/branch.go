@@ -7,7 +7,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -41,7 +40,7 @@ func (s *Store) BranchConversation(ctx context.Context, cmd seam.BranchConversat
 	}
 	// Committed generations never change, so the history is read before the
 	// writer opens; the writer then re-checks the exact head the operator saw.
-	source, err := loadTranscriptWithFiles(ctx, s.ledger, string(cmd.ConversationID), s.transcriptFiles)
+	source, err := loadTranscriptWithFiles(ctx, string(cmd.ConversationID), s.transcriptFiles)
 	if err != nil {
 		return seam.ConversationMutation{}, err
 	}
@@ -52,11 +51,11 @@ func (s *Store) BranchConversation(ctx context.Context, cmd seam.BranchConversat
 	started := time.Now()
 	var route branchRoute
 	receipt := &seam.ConversationBranchReceipt{CopiedExchanges: len(pairs), CopiedBytes: copiedHistoryBytes(pairs), OmittedParts: cmd.OmittedParts}
-	result, err := s.catalogAction(ctx, "branch", cmd.CatalogActionOwner, cmd, func(ctx context.Context, tx *ledger.WriteTx, r *seam.ConversationMutation) error {
-		if _, err := validateAttachmentTx(ctx, tx, seam.AttachmentCoordinate{Endpoint: cmd.Endpoint, AttachmentID: cmd.AttachmentID, AttachmentRevision: cmd.ExpectedAttachmentRevision, ConversationID: cmd.ConversationID}); err != nil {
+	result, err := s.catalogAction(ctx, "branch", cmd.CatalogActionOwner, cmd, func(ctx context.Context, r *seam.ConversationMutation) error {
+		if _, err := validateAttachmentTx(ctx, seam.AttachmentCoordinate{Endpoint: cmd.Endpoint, AttachmentID: cmd.AttachmentID, AttachmentRevision: cmd.ExpectedAttachmentRevision, ConversationID: cmd.ConversationID}); err != nil {
 			return err
 		}
-		origin, err := coordinateTx(ctx, tx, cmd.ConversationID)
+		origin, err := coordinateTx(ctx, cmd.ConversationID)
 		if err != nil {
 			return err
 		}
@@ -75,44 +74,44 @@ func (s *Store) BranchConversation(ctx context.Context, cmd seam.BranchConversat
 			}
 			title = "Branch of " + facts.Title
 		}
-		root, err := parentRootTx(ctx, tx, cmd.ConversationID)
+		root, err := parentRootTx(ctx, cmd.ConversationID)
 		if err != nil {
 			return err
 		}
-		branch, err := createRootTx(ctx, tx, origin.StandingAgentID, title)
+		branch, err := createRootTx(ctx, origin.StandingAgentID, title)
 		if err != nil {
 			return err
 		}
 		if err = setConversationLineage(ctx, branch.ConversationID, root, cmd.ConversationID, branchHead); err != nil {
 			return err
 		}
-		if err := copyBranchHistoryTx(ctx, tx, s.transcriptFiles, string(branch.ConversationID), pairs); err != nil {
+		if err := copyBranchHistoryTx(ctx, s.transcriptFiles, string(branch.ConversationID), pairs); err != nil {
 			return err
 		}
-		attachment, err := openAttachmentTx(ctx, tx, cmd.Endpoint, branch.ConversationID)
+		attachment, err := openAttachmentTx(ctx, cmd.Endpoint, branch.ConversationID)
 		if err != nil {
 			return err
 		}
-		workspace, err := copyWorkspaceTx(ctx, tx, cmd.ConversationID, branch.ConversationID)
+		workspace, err := copyWorkspaceTx(ctx, cmd.ConversationID, branch.ConversationID)
 		if err != nil {
 			return err
 		}
-		if route, err = branchModelChoiceTx(ctx, tx, cmd.ConversationID, branch.ConversationID); err != nil {
+		if route, err = branchModelChoiceTx(ctx, cmd.ConversationID, branch.ConversationID); err != nil {
 			return err
 		}
 		receipt.ModelChoiceSource = route.source
 		if route.choice != nil {
 			receipt.VendorModelID = route.choice.VendorModelID
 		}
-		if receipt.SourceCheckpointGeneration, err = sourceCheckpointGenerationTx(ctx, tx, cmd.ConversationID, cmd.ThroughGeneration); err != nil {
+		if receipt.SourceCheckpointGeneration, err = sourceCheckpointGenerationTx(ctx, cmd.ConversationID, cmd.ThroughGeneration); err != nil {
 			return err
 		}
 		r.Branch = receipt
-		if r.Conversation, err = coordinateTx(ctx, tx, branch.ConversationID); err != nil {
+		if r.Conversation, err = coordinateTx(ctx, branch.ConversationID); err != nil {
 			return err
 		}
 		r.Attachment, r.Workspace = &attachment, workspace
-		return bumpCatalogRevisionTx(ctx, tx)
+		return bumpCatalogRevisionTx(ctx)
 	})
 	if err != nil {
 		return result, err

@@ -24,10 +24,10 @@ func (s *Store) SubmitInboxControl(ctx context.Context, req seam.LiveControlBegi
 	if req.Mode != "" && req.Mode != "graceful" && req.Mode != "forceful" {
 		return out, admissionProtocol("inbox_control_mode", "Unknown steering mode.")
 	}
-	if err = validateLiveControlActorTx(ctx, nil, req.Actor); err != nil {
+	if err = validateLiveControlActorTx(ctx, req.Actor); err != nil {
 		return out, err
 	}
-	accepted, origin, err := readAcceptedDispatch(ctx, nil, req.Target.OperationID)
+	accepted, origin, err := readAcceptedDispatch(ctx, req.Target.OperationID)
 	if err != nil {
 		return out, err
 	}
@@ -42,23 +42,23 @@ func (s *Store) SubmitInboxControl(ctx context.Context, req seam.LiveControlBegi
 	if req.Actor.Endpoint != nil {
 		endpoint = *req.Actor.Endpoint
 	} else {
-		_, actorOrigin, e := readAcceptedDispatch(ctx, nil, req.Actor.OperationID)
+		_, actorOrigin, e := readAcceptedDispatch(ctx, req.Actor.OperationID)
 		if e != nil {
 			return out, e
 		}
 		endpoint = actorOrigin.Endpoint
 	}
-	if err = requireEndpointTx(ctx, nil, endpoint); err != nil {
+	if err = requireEndpointTx(ctx, endpoint); err != nil {
 		return out, err
 	}
-	attachment, err := openAttachmentTx(ctx, nil, endpoint, accepted.ConversationID)
+	attachment, err := openAttachmentTx(ctx, endpoint, accepted.ConversationID)
 	if err != nil {
 		return out, err
 	}
 	out.Owner = seam.AttachmentCoordinate{Endpoint: endpoint, AttachmentID: attachment.AttachmentID, AttachmentRevision: attachment.Revision, ConversationID: accepted.ConversationID}
 	child := false
 	if req.Actor.Endpoint == nil {
-		if child, err = childConversationTx(ctx, nil, accepted.ConversationID, principal); err != nil {
+		if child, err = childConversationTx(ctx, accepted.ConversationID, principal); err != nil {
 			return out, err
 		}
 	}

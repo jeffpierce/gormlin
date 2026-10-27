@@ -3,15 +3,13 @@ package credentialauthority
 import (
 	"context"
 	"time"
-
-	"github.com/jeffpierce/gormlin/internal/ledger"
 )
 
 // CheckPreparedBindingTx verifies one candidate route against the exact
 // post-Apply state. A prepared reference may authorize sibling
 // routes, so the requested route's grant is queried independently.
-func (a *Authority) CheckPreparedBindingTx(ctx context.Context, _ *ledger.WriteTx, p *PreparedCredential, target ResolveTarget) error {
-	if err := a.validateMutationTx(nil); err != nil {
+func (a *Authority) CheckPreparedBindingTx(ctx context.Context, p *PreparedCredential, target ResolveTarget) error {
+	if err := a.validateMutationTx(); err != nil {
 		return err
 	}
 	if p == nil {
@@ -39,7 +37,7 @@ func (a *Authority) CheckPreparedBindingTx(ctx context.Context, _ *ledger.WriteT
 	if p.generation <= 0 || p.resolverRevision <= 0 {
 		return conflictFailure("prepared_identity")
 	}
-	if err := a.checkPreparedSubjectTx(ctx, nil, p); err != nil {
+	if err := a.checkPreparedSubjectTx(ctx, p); err != nil {
 		return err
 	}
 	if err := validatePreparedTarget(target, p); err != nil {

@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/pricing"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -23,8 +23,8 @@ type pricingHost struct {
 	identityAttempts map[string]string
 }
 
-func newPricingHost(lifetime context.Context, ledger *ledger.Ledger, inventory seam.PricingModelInventory, log *slog.Logger) *pricingHost {
-	return newPricingHostWithStore(lifetime, pricing.NewStore(ledger, log, nil, inventory), log)
+func newPricingHost(lifetime context.Context, ledger *homes.Homes, inventory seam.PricingModelInventory, log *slog.Logger) *pricingHost {
+	return newPricingHostWithStore(lifetime, pricing.NewStore(log, nil, inventory), log)
 }
 
 func newPricingHostWithStore(lifetime context.Context, store *pricing.Store, log *slog.Logger) *pricingHost {

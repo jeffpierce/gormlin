@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -182,4 +181,4 @@ type ConfigValidationRequest = seam.CredentialConfigValidationRequest
 // ConfigValidator is injected by the trusted ConfigAuthority join. It runs
 // before a mutation is applied and must be read-only/no-IO. The transaction
 // argument is retired and always nil.
-type ConfigValidator func(context.Context, *ledger.WriteTx, ConfigValidationRequest) error
+type ConfigValidator func(context.Context, ConfigValidationRequest) error

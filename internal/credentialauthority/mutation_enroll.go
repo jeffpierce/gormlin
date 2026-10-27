@@ -2,14 +2,12 @@ package credentialauthority
 
 import (
 	"context"
-
-	"github.com/jeffpierce/gormlin/internal/ledger"
 )
 
 // EnrollSourceTx enrolls a source. The transaction argument is retired (always
 // nil from callers); the change is applied and written to settings.json at once.
-func (a *Authority) EnrollSourceTx(ctx context.Context, _ *ledger.WriteTx, request EnrollSourceRequest) (Receipt, error) {
-	if err := a.validateMutationTx(nil); err != nil {
+func (a *Authority) EnrollSourceTx(ctx context.Context, request EnrollSourceRequest) (Receipt, error) {
+	if err := a.validateMutationTx(); err != nil {
 		return Receipt{}, err
 	}
 	a.writeMu.Lock()

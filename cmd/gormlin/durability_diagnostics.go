@@ -7,7 +7,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/diaghost"
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -20,7 +20,7 @@ const storageBackupsShown = 5
 // registerDurabilityDiagnostics publishes the journal footprint and
 // compaction (storage) and the watched gormlin.json outcome
 // (config_file) as host diagnostics sections.
-func registerDurabilityDiagnostics(service *diaghost.Service, l *ledger.Ledger, store *conversation.Store) error {
+func registerDurabilityDiagnostics(service *diaghost.Service, l *homes.Homes, store *conversation.Store) error {
 	if service == nil {
 		return nil
 	}
@@ -45,7 +45,7 @@ func registerDurabilityDiagnostics(service *diaghost.Service, l *ledger.Ledger, 
 
 // readStorageDiagnostics reports each part independently: one unreadable
 // part is named in place and never hides the others.
-func readStorageDiagnostics(ctx context.Context, l *ledger.Ledger, store *conversation.Store) map[string]any {
+func readStorageDiagnostics(ctx context.Context, l *homes.Homes, store *conversation.Store) map[string]any {
 	out := map[string]any{"observed_at": time.Now().UTC()}
 	if journal, err := store.ReadJournalFootprint(ctx); err != nil {
 		out["journal_error"] = err.Error()

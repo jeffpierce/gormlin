@@ -6,7 +6,6 @@ import (
 	"sort"
 
 	"github.com/jeffpierce/gormlin/internal/config"
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -17,14 +16,14 @@ func (s *Store) prepareAgentDefinition(ctx context.Context, revision uint64, id 
 	return s.standingAuthority.PrepareStandingAgent(ctx, revision, id)
 }
 
-func (s *Store) verifyAgentDefinitionTx(ctx context.Context, tx *ledger.WriteTx, revision uint64, id seam.OpaqueID, prepared *config.PreparedStandingAgent) (*seam.StandingAgentDefinition, error) {
+func (s *Store) verifyAgentDefinitionTx(ctx context.Context, revision uint64, id seam.OpaqueID, prepared *config.PreparedStandingAgent) (*seam.StandingAgentDefinition, error) {
 	if s.standingAuthority == nil {
-		return config.ResolveStandingAgentTx(ctx, tx, revision, id)
+		return config.ResolveStandingAgentTx(ctx, revision, id)
 	}
 	if prepared == nil {
 		return nil, catalogError(seam.CodeAgentUnavailable, "agent_definition_not_prepared", "The standing-agent definition was not prepared before admission.")
 	}
-	return s.standingAuthority.VerifyPreparedStandingAgentTx(ctx, tx, prepared)
+	return s.standingAuthority.VerifyPreparedStandingAgentTx(ctx, prepared)
 }
 
 func (s *Store) prepareCurrentAgentDefinition(ctx context.Context, id seam.OpaqueID) (uint64, *config.PreparedStandingAgent, error) {
@@ -41,7 +40,7 @@ func (s *Store) prepareCurrentAgentDefinition(ctx context.Context, id seam.Opaqu
 
 // activeConfigTx reads the active configuration through the installed
 // authority. Without one there is no configuration to read.
-func activeConfigTx(ctx context.Context, _ *ledger.WriteTx) (config.Snapshot, error) {
+func activeConfigTx(ctx context.Context) (config.Snapshot, error) {
 	authority := hub.standingAuthority()
 	if authority == nil {
 		return config.Snapshot{}, errors.New("conversation: no configuration authority is installed (SetStandingAgentAuthority was not called)")
@@ -50,7 +49,7 @@ func activeConfigTx(ctx context.Context, _ *ledger.WriteTx) (config.Snapshot, er
 }
 
 // rootCandidatesTx lists an agent's lineage-free roots from the transcripts.
-func rootCandidatesTx(ctx context.Context, _ *ledger.WriteTx, id seam.OpaqueID) ([]seam.OpaqueID, error) {
+func rootCandidatesTx(ctx context.Context, id seam.OpaqueID) ([]seam.OpaqueID, error) {
 	all, err := listConversationFacts(ctx)
 	if err != nil {
 		return nil, err

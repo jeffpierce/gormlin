@@ -85,5 +85,5 @@ func (s *Store) requalify(ctx context.Context, caller seam.RunArtifactCaller) er
 	if s.callerWriter == nil {
 		return artifactError("caller_writer_unavailable", "The accepted run artifact caller writer is unavailable.")
 	}
-	return s.callerWriter.ValidateRunArtifactCallerTx(ctx, nil, caller)
+	return s.callerWriter.ValidateRunArtifactCallerTx(ctx, caller)
 }

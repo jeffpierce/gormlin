@@ -7,7 +7,6 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/credentialauthority"
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/provideractivation"
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -23,7 +22,7 @@ func (a *EnrollmentAdmin) prepareEnrollmentCommand(ctx context.Context, snapshot
 		return zero, enrollmentError(seam.CodeProtocolUnqualified, "enrollment_route_invalid")
 	}
 	desired := snapshot.Config.Providers.Desired.DeepCopy()
-	if err := checkEnrollmentIDs(ctx, a.db, desired, request); err != nil {
+	if err := checkEnrollmentIDs(ctx, desired, request); err != nil {
 		return zero, err
 	}
 	installation, executable, err := a.enrollmentNativeInstallation(ctx, routeInfo, request)
@@ -170,7 +169,7 @@ func enrollmentActivationPlan(desired providerconfig.Desired, route enrollmentRo
 	return plan, nil
 }
 
-func checkEnrollmentIDs(_ context.Context, _ *ledger.Ledger, desired providerconfig.Desired, request seam.ProviderEnrollment) error {
+func checkEnrollmentIDs(_ context.Context, desired providerconfig.Desired, request seam.ProviderEnrollment) error {
 	checks := []struct {
 		id     string
 		values []string

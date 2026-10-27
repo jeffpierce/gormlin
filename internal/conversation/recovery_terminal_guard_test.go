@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -17,7 +17,7 @@ import (
 // error, receipt, or completed commit must not create competing evidence.
 func TestReconciledOriginalRejectsLateWrites(t *testing.T) {
 	ctx := context.Background()
-	l, err := ledger.Open(ctx, filepath.Join(t.TempDir(), "guard.db"), nil)
+	l, err := homes.Open(filepath.Dir(filepath.Join(t.TempDir(), "guard.db")), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestReconciledOriginalRejectsLateWrites(t *testing.T) {
 	}
 }
 
-func setDispatchState(t *testing.T, l *ledger.Ledger, operationID, state string) {
+func setDispatchState(t *testing.T, l *homes.Homes, operationID, state string) {
 	t.Helper()
 	tx, err := l.BeginWrite(context.Background())
 	if err != nil {
@@ -120,7 +120,7 @@ func isGuardConflict(err error) bool {
 	return err != nil && errors.As(err, &typed) && typed.Code == seam.CodeConversationActionConflict
 }
 
-func guardRows(t *testing.T, l *ledger.Ledger, conversationID, operationID seam.OpaqueID) string {
+func guardRows(t *testing.T, l *homes.Homes, conversationID, operationID seam.OpaqueID) string {
 	t.Helper()
 	tx, err := l.BeginRead(context.Background())
 	if err != nil {

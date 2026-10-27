@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -15,7 +14,7 @@ import (
 // ledger keeps only references; without transcript files the body stays in
 // the message row. The copies carry no operation, receipt or admission time:
 // those belong to the source turn that produced them.
-func copyBranchHistoryTx(ctx context.Context, _ *ledger.WriteTx, files *TranscriptFiles, conversationID string, pairs []branchPair) error {
+func copyBranchHistoryTx(ctx context.Context, files *TranscriptFiles, conversationID string, pairs []branchPair) error {
 	if len(pairs) == 0 {
 		return nil
 	}

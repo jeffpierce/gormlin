@@ -24,7 +24,7 @@ type rolloverRecord struct {
 }
 
 // readContextRolloverTx returns a copy of one rollover; sql.ErrNoRows when none.
-func readContextRolloverTx(_ context.Context, _ catalogReader, id seam.OpaqueID) (seam.ContextRollover, error) {
+func readContextRolloverTx(_ context.Context, id seam.OpaqueID) (seam.ContextRollover, error) {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
 	record, ok := hub.rollovers[id]
@@ -41,7 +41,7 @@ func (s *Store) ReadContextPredecessor(ctx context.Context, successorID seam.Opa
 	if !ok {
 		return seam.ContextRollover{}, nil
 	}
-	return readContextRolloverTx(ctx, nil, boot.command)
+	return readContextRolloverTx(ctx, boot.command)
 }
 
 func (s *Store) ReadContextSuccessor(ctx context.Context, predecessorID seam.OpaqueID) (seam.ContextRollover, error) {

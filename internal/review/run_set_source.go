@@ -5,7 +5,6 @@ import (
 	"errors"
 	"reflect"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -14,7 +13,7 @@ import (
 // filesystem/Git capture happens outside the book lock.
 type RunReviewCatalog interface {
 	ResolveRunReviewSet(context.Context, seam.SurfaceEndpoint, seam.RunReviewSetRef) (seam.RunReviewSetSource, error)
-	ValidateRunReviewSetTx(context.Context, *ledger.WriteTx, seam.SurfaceEndpoint, seam.RunReviewSetRef) (seam.RunReviewSetSource, error)
+	ValidateRunReviewSetTx(context.Context, seam.SurfaceEndpoint, seam.RunReviewSetRef) (seam.RunReviewSetSource, error)
 }
 
 func (s *Store) SetRunReviewCatalog(catalog RunReviewCatalog) {
@@ -68,7 +67,7 @@ func runSetAuthorityError(cause, message string) error {
 }
 
 func (s *Store) revalidateRunSet(ctx context.Context, endpoint seam.SurfaceEndpoint, source seam.RunReviewSetSource) error {
-	current, err := s.runCatalog.ValidateRunReviewSetTx(ctx, nil, endpoint, source.Reference)
+	current, err := s.runCatalog.ValidateRunReviewSetTx(ctx, endpoint, source.Reference)
 	if err != nil {
 		return err
 	}

@@ -4,16 +4,16 @@ import (
 	"context"
 	"log/slog"
 
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/joboutput"
 	"github.com/jeffpierce/gormlin/internal/jobs"
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/objects"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 type EndpointVerifier interface {
-	ValidateEndpointReadTx(context.Context, *ledger.ReadTx, seam.SurfaceEndpoint) error
-	ValidateEndpointTx(context.Context, *ledger.WriteTx, seam.SurfaceEndpoint) error
+	ValidateEndpointReadTx(context.Context, seam.SurfaceEndpoint) error
+	ValidateEndpointTx(context.Context, seam.SurfaceEndpoint) error
 }
 
 type EditorConfig struct {
@@ -67,12 +67,12 @@ type TranscriptReader interface {
 }
 
 type RunArtifactCallerRequalifier interface {
-	ValidateRunArtifactCallerTx(context.Context, *ledger.WriteTx, seam.RunArtifactCaller) error
+	ValidateRunArtifactCallerTx(context.Context, seam.RunArtifactCaller) error
 }
 
 type TranscriptTargetResolver interface {
 	ResolveRunTranscriptTargets(context.Context, seam.OpaqueID) ([]seam.RunTranscriptTarget, error)
-	ValidateRunTranscriptTargetTx(context.Context, *ledger.WriteTx, seam.RunTranscriptTarget) error
+	ValidateRunTranscriptTargetTx(context.Context, seam.RunTranscriptTarget) error
 }
 
 type AgentNameReader interface {
@@ -110,7 +110,7 @@ func (s *Store) SetReviewDiffReader(review ReviewDiffReader) {
 	}
 }
 
-func NewStore(db *ledger.Ledger, objectStore objects.Store, endpoints EndpointVerifier,
+func NewStore(db *homes.Homes, objectStore objects.Store, endpoints EndpointVerifier,
 	callers seam.RunArtifactCallerQualifier, editor EditorReader, log *slog.Logger) *Store {
 	if log == nil {
 		log = slog.Default()

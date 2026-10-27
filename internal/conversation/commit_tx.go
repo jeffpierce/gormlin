@@ -6,13 +6,12 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // Shared transaction-local commit retains normal command/generation guards.
 // Its caller owns the final commit and any atomic recovery bookkeeping.
-func commitPairTx(ctx context.Context, tx *ledger.WriteTx, req CommitRequest) (CommitResult, error) {
+func commitPairTx(ctx context.Context, req CommitRequest) (CommitResult, error) {
 	var result CommitResult
 	if req.Outcome == "" {
 		req.Outcome = "completed"
@@ -22,7 +21,7 @@ func commitPairTx(ctx context.Context, tx *ledger.WriteTx, req CommitRequest) (C
 		return result, err
 	}
 	req.TranscriptFiles = files
-	if err := validateDispatchCommitTx(ctx, tx, req); err != nil {
+	if err := validateDispatchCommitTx(ctx, req); err != nil {
 		return result, err
 	}
 	old, err := transcriptHead(ctx, files, req.ConversationID)
@@ -83,14 +82,14 @@ func commitPairTx(ctx context.Context, tx *ledger.WriteTx, req CommitRequest) (C
 	result.NewHead, result.ReceiptID = newHead, req.ReceiptID
 	// The turn is committed when its result line is written; the head fact
 	// follows it.
-	if err := appendCommittedResultTx(ctx, tx, req, result); err != nil {
+	if err := appendCommittedResultTx(ctx, req, result); err != nil {
 		return result, err
 	}
 	if err := files.AppendFact(ctx, req.ConversationID, factHead, newHead); err != nil {
 		return result, fmt.Errorf("conversation: write head: %w", err)
 	}
 	updateDispatchIntent(req.OperationID, func(d *dispatchIntent) { d.PairCommitted = true })
-	if err := settleDispatchIntentTx(ctx, tx, req.OperationID, req.Outcome); err != nil {
+	if err := settleDispatchIntentTx(ctx, req.OperationID, req.Outcome); err != nil {
 		return result, err
 	}
 	return result, nil
@@ -99,7 +98,7 @@ func commitPairTx(ctx context.Context, tx *ledger.WriteTx, req CommitRequest) (C
 // commitCompletedTx keeps the recovery-adoption path tied to the completed
 // outcome while the transaction body is shared with automatic partial
 // settlement.
-func commitCompletedTx(ctx context.Context, tx *ledger.WriteTx, req CommitRequest) (CommitResult, error) {
+func commitCompletedTx(ctx context.Context, req CommitRequest) (CommitResult, error) {
 	req.Outcome = "completed"
-	return commitPairTx(ctx, tx, req)
+	return commitPairTx(ctx, req)
 }

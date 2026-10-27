@@ -17,7 +17,7 @@ func validateBrowserAnswerReference(ctx context.Context, store *conversation.Sto
 	}
 	// Endpoints and operations live in the running process; the endpoint must be
 	// the live one the answer came from.
-	if err := store.ValidateEndpointReadTx(ctx, nil, endpoint); err != nil {
+	if err := store.ValidateEndpointReadTx(ctx, endpoint); err != nil {
 		return fmt.Errorf("answer endpoint is not live: %w", err)
 	}
 	return nil

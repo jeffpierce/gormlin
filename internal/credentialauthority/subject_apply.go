@@ -2,11 +2,10 @@ package credentialauthority
 
 import (
 	"context"
-	"github.com/jeffpierce/gormlin/internal/ledger"
 )
 
-func (a *Authority) ApplySubjectPinsTx(ctx context.Context, tx *ledger.WriteTx, b *PreparedActivationBatch) error {
-	if err := a.validateMutationTx(tx); err != nil {
+func (a *Authority) ApplySubjectPinsTx(ctx context.Context, b *PreparedActivationBatch) error {
+	if err := a.validateMutationTx(); err != nil {
 		return err
 	}
 	if err := b.validateOwner(a); err != nil {
@@ -28,20 +27,19 @@ func (a *Authority) ApplySubjectPinsTx(ctx context.Context, tx *ledger.WriteTx, 
 		p.subjectApplied = true
 		p.mu.Unlock()
 	}
-	b.appliedTx = tx
 	b.state = SubjectApplied
 	return nil
 }
 
 const timeRFC3339Nano = "2006-01-02T15:04:05.999999999Z07:00"
 
-func (a *Authority) ApplyPreparedBatchTx(ctx context.Context, tx *ledger.WriteTx, b *PreparedActivationBatch) ([]Receipt, error) {
-	if err := a.ApplySubjectPinsTx(ctx, tx, b); err != nil {
+func (a *Authority) ApplyPreparedBatchTx(ctx context.Context, b *PreparedActivationBatch) ([]Receipt, error) {
+	if err := a.ApplySubjectPinsTx(ctx, b); err != nil {
 		return nil, err
 	}
 	receipts := make([]Receipt, 0, len(b.credentials))
 	for _, p := range b.credentials {
-		r, err := a.ApplyPreparedTx(ctx, tx, p)
+		r, err := a.ApplyPreparedTx(ctx, p)
 		if err != nil {
 			return nil, err
 		}
@@ -50,7 +48,7 @@ func (a *Authority) ApplyPreparedBatchTx(ctx context.Context, tx *ledger.WriteTx
 	return receipts, nil
 }
 
-func (a *Authority) CheckPreparedBatchRead(ctx context.Context, _ *ledger.ReadTx, b *PreparedActivationBatch, committed bool) error {
+func (a *Authority) CheckPreparedBatchRead(ctx context.Context, b *PreparedActivationBatch, committed bool) error {
 	if a == nil || a.state == nil {
 		return storageFailure("subject_read_authority")
 	}

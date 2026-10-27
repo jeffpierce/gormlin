@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -55,7 +54,7 @@ func (s *Store) occurrenceOpen(principal, schedule string) bool {
 	return latest.Resolution != seam.HeartbeatResolutionCompleted && latest.Resolution != seam.HeartbeatResolutionOperatorReleased
 }
 
-func (s *Store) ClaimDueTx(_ context.Context, _ *ledger.WriteTx, principal seam.OpaqueID, cmd seam.HeartbeatScheduleClaim) (out seam.HeartbeatClaimResult, replayed bool, err error) {
+func (s *Store) ClaimDueTx(_ context.Context, principal seam.OpaqueID, cmd seam.HeartbeatScheduleClaim) (out seam.HeartbeatClaimResult, replayed bool, err error) {
 	if err = s.valid(); err != nil {
 		return out, false, err
 	}

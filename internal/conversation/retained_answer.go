@@ -9,13 +9,13 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // ReadRetainedAnswer exports only a completed operation's committed assistant
 // text. The read snapshot closes before the caller can enter Palace storage.
-func ReadRetainedAnswer(ctx context.Context, db *ledger.Ledger, endpoint seam.SurfaceEndpoint, ref seam.BrowserAnswerReference) (seam.PalaceAnswerImport, error) {
+func ReadRetainedAnswer(ctx context.Context, db *homes.Homes, endpoint seam.SurfaceEndpoint, ref seam.BrowserAnswerReference) (seam.PalaceAnswerImport, error) {
 	if db == nil {
 		return seam.PalaceAnswerImport{}, fmt.Errorf("retained answer authority unavailable")
 	}
@@ -23,12 +23,12 @@ func ReadRetainedAnswer(ctx context.Context, db *ledger.Ledger, endpoint seam.Su
 	if err != nil {
 		return seam.PalaceAnswerImport{}, err
 	}
-	return readRetainedAnswerTx(ctx, nil, endpoint, ref, files)
+	return readRetainedAnswerTx(ctx, endpoint, ref, files)
 }
 
 // readRetainedAnswerTx reads the completed assistant message from the
 // conversation's transcript file.
-func readRetainedAnswerTx(ctx context.Context, _ catalogReader, endpoint seam.SurfaceEndpoint, ref seam.BrowserAnswerReference, fileStores ...*TranscriptFiles) (seam.PalaceAnswerImport, error) {
+func readRetainedAnswerTx(ctx context.Context, endpoint seam.SurfaceEndpoint, ref seam.BrowserAnswerReference, fileStores ...*TranscriptFiles) (seam.PalaceAnswerImport, error) {
 	var out seam.PalaceAnswerImport
 	if endpoint.EndpointID == "" || endpoint.Generation <= 0 || endpoint.PrincipalID == "" || ref.OperationID == "" || ref.ConversationID == "" {
 		return out, fmt.Errorf("retained answer authority unavailable")

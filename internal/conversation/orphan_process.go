@@ -46,10 +46,10 @@ func (s *Store) RegisterEndpointProcess(ctx context.Context, e seam.SurfaceEndpo
 	if !validProcessIdentity(id) {
 		return orphanHeld("process_identity_missing", "A complete host-owned process identity is required.")
 	}
-	if err := requireEndpointTx(ctx, nil, e); err != nil {
+	if err := requireEndpointTx(ctx, e); err != nil {
 		return err
 	}
-	saved, known, err := endpointProcessTx(ctx, nil, e)
+	saved, known, err := endpointProcessTx(ctx, e)
 	if err != nil {
 		return err
 	}
@@ -73,7 +73,7 @@ func (s *Store) RegisterEndpointProcess(ctx context.Context, e seam.SurfaceEndpo
 	return nil
 }
 
-func endpointProcessTx(_ context.Context, _ catalogReader, e seam.SurfaceEndpoint) (seam.HostProcessIdentity, bool, error) {
+func endpointProcessTx(_ context.Context, e seam.SurfaceEndpoint) (seam.HostProcessIdentity, bool, error) {
 	rec, ok := orphanProcess(e.EndpointID)
 	if !ok {
 		return seam.HostProcessIdentity{}, false, nil

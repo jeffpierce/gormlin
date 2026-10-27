@@ -10,7 +10,6 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/conversation"
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/message"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -37,7 +36,7 @@ type Config struct {
 	GoalChildren interface {
 		GoalExecutionForOperation(context.Context, seam.OpaqueID) (seam.GoalExecutionCaptureReply, error)
 		GoalExecutionForDAGWorkOrigin(context.Context, seam.OpaqueID, seam.OpaqueID) (seam.GoalExecutionCaptureReply, error)
-		RecordGoalChildOriginOutcomeTx(context.Context, *ledger.WriteTx, seam.OpaqueID, seam.OpaqueID, string, time.Time) error
+		RecordGoalChildOriginOutcomeTx(context.Context, seam.OpaqueID, seam.OpaqueID, string, time.Time) error
 		NotifyGoalAccountingChange(context.Context, seam.OpaqueID)
 	}
 	Logger   *slog.Logger
@@ -57,7 +56,7 @@ type Executor struct {
 	goalChildren interface {
 		GoalExecutionForOperation(context.Context, seam.OpaqueID) (seam.GoalExecutionCaptureReply, error)
 		GoalExecutionForDAGWorkOrigin(context.Context, seam.OpaqueID, seam.OpaqueID) (seam.GoalExecutionCaptureReply, error)
-		RecordGoalChildOriginOutcomeTx(context.Context, *ledger.WriteTx, seam.OpaqueID, seam.OpaqueID, string, time.Time) error
+		RecordGoalChildOriginOutcomeTx(context.Context, seam.OpaqueID, seam.OpaqueID, string, time.Time) error
 		NotifyGoalAccountingChange(context.Context, seam.OpaqueID)
 	}
 	log      *slog.Logger

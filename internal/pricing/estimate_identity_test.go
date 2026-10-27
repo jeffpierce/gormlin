@@ -10,7 +10,7 @@ import (
 
 func TestIdentityImprovementLinksOnlyAutomaticPartialEstimate(t *testing.T) {
 	ctx := context.Background()
-	store := NewStore(nil, nil, nil)
+	store := NewStore(nil, nil)
 	oldSnapshot := testSnapshot("old-snapshot", "")
 	newSnapshot := testSnapshot("new-snapshot", "model-observation")
 	for _, snapshot := range []seam.PricingSnapshot{oldSnapshot, newSnapshot} {

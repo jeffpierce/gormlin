@@ -12,7 +12,7 @@ import (
 	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/config"
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/usagelog"
 )
@@ -24,10 +24,10 @@ type Store struct {
 	opMu             sync.Mutex
 	attempts         *book
 	requirePolicy    bool
-	dispatchGuard    func(context.Context, *ledger.WriteTx, seam.OpaqueID) error
+	dispatchGuard    func(context.Context, seam.OpaqueID) error
 	attemptObserver  seam.UsageAttemptChangeObserver
 	timeActivity     seam.UsageAttemptActivity
-	policyParkWriter func(context.Context, *ledger.WriteTx, seam.UsageAttemptView, seam.PolicyParkPreparation) error
+	policyParkWriter func(context.Context, seam.UsageAttemptView, seam.PolicyParkPreparation) error
 	policyAdmission  *PolicyAdmissionAuthority
 	policyConfig     func(context.Context, uint64) (config.Snapshot, error)
 	moneyValuator    func(context.Context, []seam.UsageAttemptView) (seam.UsageValuationReply, error)
@@ -35,7 +35,7 @@ type Store struct {
 
 // SetDispatchGuard installs the conversation owner's recovery fence before the
 // store is shared. The check composes inside the same write as admission/effect.
-func (s *Store) SetDispatchGuard(guard func(context.Context, *ledger.WriteTx, seam.OpaqueID) error) {
+func (s *Store) SetDispatchGuard(guard func(context.Context, seam.OpaqueID) error) {
 	s.dispatchGuard = guard
 }
 
@@ -46,24 +46,20 @@ func (s *Store) RequirePolicy() { s.requirePolicy = true }
 // NewStore loads the usage log into memory. A missing or unreadable file is
 // logged with its cause and skipped; the store always starts. The ledger
 // parameter is kept only to reach the data root's homes (wave C removes it).
-func NewStore(l *ledger.Ledger, log *slog.Logger) *Store {
+func NewStore(l *homes.Homes, log *slog.Logger) *Store {
 	if log == nil {
 		log = slog.Default()
 	}
-	usageLog := l.Homes().Usage
+	usageLog := l.Usage
 	s := &Store{usageLog: usageLog, log: log, attempts: newBook()}
 	lines := s.attempts.replay(usageLog)
 	log.Info("usage: log loaded", "module", "usage", "path", "usage", "requests", lines)
 	return s
 }
 
-// beginTx returns the transaction handed to the conversation owner's
-// callbacks. Usage keeps no transaction of its own: it is always nil.
-func (s *Store) beginTx(_ context.Context) (*ledger.WriteTx, error) { return nil, nil }
+func rollback() {}
 
-func rollback(_ *ledger.WriteTx) {}
-
-func commit(_ *ledger.WriteTx) error { return nil }
+func commit() error { return nil }
 
 func (s *Store) BeginAttempt(ctx context.Context, a seam.UsageAttribution) error {
 	return s.beginAttempt(ctx, a, nil)
@@ -82,29 +78,25 @@ func (s *Store) beginAttempt(ctx context.Context, a seam.UsageAttribution, prepa
 	}
 	s.opMu.Lock()
 	defer s.opMu.Unlock()
-	tx, err := s.beginTx(ctx)
-	if err != nil {
-		return err
-	}
-	defer rollback(tx)
+	defer rollback()
 	if s.dispatchGuard != nil {
-		if err := s.dispatchGuard(ctx, tx, a.OperationID); err != nil {
+		if err := s.dispatchGuard(ctx, a.OperationID); err != nil {
 			return err
 		}
 	}
-	if exists, err := s.existingAttempt(ctx, tx, a, preparation); exists {
+	if exists, err := s.existingAttempt(ctx, a, preparation); exists {
 		return err
 	}
-	authorization, err := s.preparePolicyAdmission(ctx, tx, a, preparation)
+	authorization, err := s.preparePolicyAdmission(ctx, a, preparation)
 	if err != nil {
 		return err
 	}
-	decision, requestHeld, reason, policyErr := s.policyDecisionWithAuthorization(ctx, tx, a, authorization)
-	timeDecision, timeHeld, timeErr := s.timePolicyDecisionWithAuthorization(ctx, tx, a, authorization)
+	decision, requestHeld, reason, policyErr := s.policyDecisionWithAuthorization(ctx, a, authorization)
+	timeDecision, timeHeld, timeErr := s.timePolicyDecisionWithAuthorization(ctx, a, authorization)
 	if timeErr != nil && !timeHeld {
 		return timeErr
 	}
-	moneyDecision, moneyHeld, moneyErr := s.moneyPolicyDecision(ctx, tx, a, authorization, moneyObservation)
+	moneyDecision, moneyHeld, moneyErr := s.moneyPolicyDecision(ctx, a, authorization, moneyObservation)
 	if moneyErr != nil && !moneyHeld {
 		return moneyErr
 	}
@@ -143,15 +135,15 @@ func (s *Store) beginAttempt(ctx context.Context, a seam.UsageAttribution, prepa
 	}
 	st := attemptState{view: v, reserved: !held && (decision.Outcome == policyAllowed || decision.Outcome == policyUnavailable)}
 	if preparation != nil && s.policyAdmission != nil {
-		if err := s.policyAdmission.Finalize(ctx, tx, v, *preparation); err != nil {
+		if err := s.policyAdmission.Finalize(ctx, v, *preparation); err != nil {
 			return err
 		}
 	} else if held && preparation != nil {
-		if err := s.retainPolicyPark(ctx, tx, v, *preparation); err != nil {
+		if err := s.retainPolicyPark(ctx, v, *preparation); err != nil {
 			return err
 		}
 	}
-	if err := commit(tx); err != nil {
+	if err := commit(); err != nil {
 		return err
 	}
 	s.attempts.put(st)

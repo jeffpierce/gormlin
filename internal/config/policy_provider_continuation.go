@@ -12,10 +12,7 @@ import (
 // QualifyPolicyProviderContinuation verifies that a resumed operation still
 // selects the accepted provider identity while using the current credential
 // and route generations. It is read-only and performs no provider I/O.
-func QualifyPolicyProviderContinuation(ctx context.Context, q PolicyRulingReceiptReader, accepted seam.Accepted, actual seam.UsageAttribution, actualConfigRevision seam.ConfigRevision, actualNativeHome seam.NativeHomeAffinity) error {
-	if q == nil {
-		return continuationProviderError("policy_provider_continuation_reader_missing", "The accepted provider configuration cannot be read.")
-	}
+func QualifyPolicyProviderContinuation(ctx context.Context, accepted seam.Accepted, actual seam.UsageAttribution, actualConfigRevision seam.ConfigRevision, actualNativeHome seam.NativeHomeAffinity) error {
 	if accepted.State != seam.AcceptanceAccepted || accepted.ProviderSnapshot == nil || !continuationIdentityMatches(accepted, actual) {
 		return continuationProviderError("policy_provider_continuation_acceptance_unqualified", "The resumed request does not match its accepted operation identity.")
 	}
@@ -32,11 +29,11 @@ func QualifyPolicyProviderContinuation(ctx context.Context, q PolicyRulingReceip
 	}
 	// Superseded configurations are not kept, so both revisions must be the
 	// live one (see join_needs_config.go).
-	oldSnapshot, err := ReadRevisionTx(ctx, nil, acceptedRevision)
+	oldSnapshot, err := ReadRevisionTx(ctx, acceptedRevision)
 	if err != nil {
 		return continuationProviderError("policy_provider_continuation_accepted_revision_unavailable", "The accepted provider configuration snapshot is unavailable.")
 	}
-	currentSnapshot, err := ReadRevisionTx(ctx, nil, currentRevision)
+	currentSnapshot, err := ReadRevisionTx(ctx, currentRevision)
 	if err != nil {
 		return continuationProviderError("policy_provider_continuation_current_revision_unavailable", "The current provider configuration snapshot is unavailable.")
 	}

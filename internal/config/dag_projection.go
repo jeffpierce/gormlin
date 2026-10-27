@@ -4,7 +4,6 @@ import (
 	"context"
 	"sort"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -15,7 +14,7 @@ func (a *Authority) ReadDAGAgents(ctx context.Context, ids []seam.OpaqueID) (uin
 	if a == nil || a.ledger == nil {
 		return 0, nil, agentUnavailable("projection_authority_unavailable")
 	}
-	revision, rows, err := a.ReadDAGAgentsTx(ctx, nil, ids)
+	revision, rows, err := a.ReadDAGAgentsTx(ctx, ids)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -25,7 +24,7 @@ func (a *Authority) ReadDAGAgents(ctx context.Context, ids []seam.OpaqueID) (uin
 
 // ReadDAGAgentsTx shares the caller's cold snapshot without delivering config
 // subscribers or exposing instructions, credentials, or binding secrets.
-func (a *Authority) ReadDAGAgentsTx(ctx context.Context, _ *ledger.ReadTx, ids []seam.OpaqueID) (uint64, []seam.DAGAgentSummary, error) {
+func (a *Authority) ReadDAGAgentsTx(ctx context.Context, ids []seam.OpaqueID) (uint64, []seam.DAGAgentSummary, error) {
 	if a == nil || len(ids) > 33 {
 		return 0, nil, agentUnavailable("projection_owner_or_bound")
 	}

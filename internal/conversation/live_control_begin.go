@@ -18,7 +18,7 @@ func (s *Store) Begin(ctx context.Context, req seam.LiveControlBegin) (out seam.
 	if err != nil {
 		return out, err
 	}
-	if err = validateLiveControlActorTx(ctx, nil, req.Actor); err != nil {
+	if err = validateLiveControlActorTx(ctx, req.Actor); err != nil {
 		return seam.LiveControlCommand{}, err
 	}
 	f := s.flight()
@@ -31,7 +31,7 @@ func (s *Store) Begin(ctx context.Context, req seam.LiveControlBegin) (out seam.
 	if req.Actor.PrincipalID != req.Target.PrincipalID {
 		return out, admissionProtocol("live_control_principal", "The target belongs to another principal.")
 	}
-	qualificationErr := s.qualifyLiveControlTargetTx(ctx, nil, req.Actor, req.Target)
+	qualificationErr := s.qualifyLiveControlTargetTx(ctx, req.Actor, req.Target)
 	if qualificationErr != nil {
 		var typed seam.TypedError
 		if !errors.As(qualificationErr, &typed) {

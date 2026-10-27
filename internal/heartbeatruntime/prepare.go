@@ -23,7 +23,7 @@ func (s *Service) Prepare(ctx context.Context, endpoint seam.SurfaceEndpoint, ag
 	if endpoint.PrincipalID != s.Endpoint.PrincipalID {
 		return out, errors.New("heartbeat: endpoint principal mismatch")
 	}
-	if err = s.Conversations.ValidateEndpointTx(ctx, nil, endpoint); err != nil {
+	if err = s.Conversations.ValidateEndpointTx(ctx, endpoint); err != nil {
 		return out, err
 	}
 	revision, err := s.currentRevision(ctx)
@@ -33,7 +33,7 @@ func (s *Service) Prepare(ctx context.Context, endpoint seam.SurfaceEndpoint, ag
 	if revision != snapshot.Revision {
 		return out, errors.New("heartbeat: configuration changed during preparation")
 	}
-	definition, err := s.Configuration.VerifyPreparedStandingAgentTx(ctx, nil, prepared)
+	definition, err := s.Configuration.VerifyPreparedStandingAgentTx(ctx, prepared)
 	if err != nil {
 		return out, err
 	}
@@ -47,7 +47,7 @@ func (s *Service) Prepare(ctx context.Context, endpoint seam.SurfaceEndpoint, ag
 	if err != nil {
 		return out, err
 	}
-	coordinate, err := s.Conversations.ReadConversationCoordinateTx(ctx, nil, route.Target.ConversationID)
+	coordinate, err := s.Conversations.ReadConversationCoordinateTx(ctx, route.Target.ConversationID)
 	if err != nil {
 		return out, err
 	}
@@ -73,10 +73,10 @@ func (s *Service) PrepareExisting(ctx context.Context, endpoint seam.SurfaceEndp
 	if err != nil {
 		return out, err
 	}
-	if err = s.Conversations.ValidateEndpointTx(ctx, nil, endpoint); err != nil {
+	if err = s.Conversations.ValidateEndpointTx(ctx, endpoint); err != nil {
 		return out, err
 	}
-	current, err := s.Conversations.ReadConversationCoordinateTx(ctx, nil, schedule.Destination.ConversationID)
+	current, err := s.Conversations.ReadConversationCoordinateTx(ctx, schedule.Destination.ConversationID)
 	if err != nil {
 		return out, err
 	}
@@ -90,7 +90,7 @@ func (s *Service) PrepareExisting(ctx context.Context, endpoint seam.SurfaceEndp
 	if revision != snapshot.Revision {
 		return out, errors.New("heartbeat: configuration changed during preparation")
 	}
-	definition, err := s.Configuration.VerifyPreparedStandingAgentTx(ctx, nil, prepared)
+	definition, err := s.Configuration.VerifyPreparedStandingAgentTx(ctx, prepared)
 	if err != nil || (definition != nil && !definition.Enabled) {
 		if err == nil {
 			err = errors.New("heartbeat: standing agent is disabled")

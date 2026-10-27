@@ -2,11 +2,10 @@ package conversation
 
 import (
 	"context"
-	"errors"
 	"encoding/json"
+	"errors"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -82,13 +81,13 @@ func (s *Store) BeginDispatch(ctx context.Context, cmd seam.SendCommand, accepte
 			return journalError(seam.CodeConversationBusy, "operation_still_active", "A reply is still running for this conversation.")
 		}
 	}
-	if err := s.claimInboxStartTx(ctx, nil, cmd, accepted.OperationID); err != nil {
+	if err := s.claimInboxStartTx(ctx, cmd, accepted.OperationID); err != nil {
 		if errors.Is(err, errInboxLifecycleChanged) {
 			return journalError(seam.CodeGenerationStale, "inbox_batch_changed", "Pending inputs changed; the host will gather the complete batch.")
 		}
 		return err
 	}
-	if err := s.persistDispatchAdmissionTx(ctx, nil, cmd, accepted, true); err != nil {
+	if err := s.persistDispatchAdmissionTx(ctx, cmd, accepted, true); err != nil {
 		return err
 	}
 	if err := admitCommandIntent(cmd, accepted); err != nil {
@@ -154,7 +153,7 @@ func admitCommandIntent(cmd seam.SendCommand, accepted seam.Accepted) error {
 // settleDispatchIntentTx ends the operation's reservation with its outcome.
 // A late result from the original host must not undo an explicit recovery
 // action, so recovered and abandoned states are left as they are.
-func settleDispatchIntentTx(ctx context.Context, _ *ledger.WriteTx, operationID, outcome string) error {
+func settleDispatchIntentTx(ctx context.Context, operationID, outcome string) error {
 	now := time.Now().UTC()
 	settled := false
 	updateDispatchIntent(operationID, func(d *dispatchIntent) {
@@ -167,5 +166,5 @@ func settleDispatchIntentTx(ctx context.Context, _ *ledger.WriteTx, operationID,
 	if !settled {
 		return nil
 	}
-	return settlePolicyParksTx(ctx, nil, operationID, outcome)
+	return settlePolicyParksTx(ctx, operationID, outcome)
 }

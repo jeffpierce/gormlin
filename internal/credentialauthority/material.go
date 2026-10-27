@@ -7,7 +7,7 @@ import (
 	"log/slog"
 	"runtime"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 )
 
 const maxProtectedMaterial = 128 * 1024
@@ -22,9 +22,9 @@ func (e *LegacyMaterialError) Error() string {
 
 // ProtectedMaterialStore is the sole owner of provider API-key material. The
 // settings row contains only a DPAPI blob and non-secret coordinates.
-type ProtectedMaterialStore struct{ db *ledger.Ledger }
+type ProtectedMaterialStore struct{ db *homes.Homes }
 
-func NewProtectedMaterialStore(db *ledger.Ledger) *ProtectedMaterialStore {
+func NewProtectedMaterialStore(db *homes.Homes) *ProtectedMaterialStore {
 	return &ProtectedMaterialStore{db: db}
 }
 

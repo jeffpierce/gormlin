@@ -13,7 +13,7 @@ func (s *Store) LoadUnresolvedNativeContextCompaction(ctx context.Context, targe
 	if s == nil {
 		return nil, errors.New("conversation: native context compaction store is unavailable")
 	}
-	if err := validateNativeCompactionTarget(ctx, nil, target, true); err != nil {
+	if err := validateNativeCompactionTarget(ctx, target, true); err != nil {
 		return nil, err
 	}
 	live.mu.Lock()
@@ -33,8 +33,8 @@ func (s *Store) LoadUnresolvedNativeContextCompaction(ctx context.Context, targe
 // while allowing live steering to append after the provider RPC was issued.
 // The caller's WorkingRevision remains intent provenance; it is not a
 // prerequisite for retaining an already-correlated provider side effect.
-func validateNativeCompactionTarget(ctx context.Context, _ catalogReader, target seam.ContextCheckpointTarget, _ bool) error {
-	return validateCheckpointTarget(ctx, nil, target, false)
+func validateNativeCompactionTarget(ctx context.Context, target seam.ContextCheckpointTarget, _ bool) error {
+	return validateCheckpointTarget(ctx, target, false)
 }
 
 func sameIntentTarget(a, b seam.ContextCheckpointTarget) bool {

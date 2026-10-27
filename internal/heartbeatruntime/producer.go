@@ -5,7 +5,6 @@ import (
 	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -15,8 +14,8 @@ func occurrenceIdentity(o seam.HeartbeatOccurrence) seam.WorkProducerIdentity {
 
 func (s *Service) occurrenceProducer(lifetime context.Context, o seam.HeartbeatOccurrence) (*conversation.WorkProducer, error) {
 	identity := occurrenceIdentity(o)
-	return s.Conversations.NewWorkProducer(lifetime, identity, func(ctx context.Context, tx *ledger.WriteTx, got seam.WorkProducerIdentity, revision int64) error {
-		return s.Store.ValidateOccurrenceProducerTx(ctx, nil, got, revision)
+	return s.Conversations.NewWorkProducer(lifetime, identity, func(ctx context.Context, got seam.WorkProducerIdentity, revision int64) error {
+		return s.Store.ValidateOccurrenceProducerTx(ctx, got, revision)
 	})
 }
 

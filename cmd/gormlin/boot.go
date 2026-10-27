@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/jeffpierce/gormlin/internal/homes"
 	"io"
 	"log/slog"
 	"os"
@@ -12,11 +11,12 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/homes"
+
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/diaghost"
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -135,24 +135,17 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "config-seed",
 		"fields", len(sources))
 
-	// Stage: ledger open. Open logs its own open receipt (identity,
-	// journal_mode readback, sqlite_version, application_id readback).
-	l, err := ledger.Open(ctx, cfg.LedgerPath, log)
+	// Stage: homes open. Transcripts, settings, the usage log and job
+	// files live under the data root; nothing is read until used.
+	l, err := homes.Open(cfg.DataRoot, log)
 	if err != nil {
-		return failBoot(log, "ledger-open", err, nil, fileSink, stderrSink, flags)
+		return failBoot(log, "homes-open", err, nil, fileSink, stderrSink, flags)
 	}
-	log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "ledger-open",
-		"identity", l.Identity(), "path", l.Path())
-	dataHomes, err := homes.Open(cfg.DataRoot, log)
-	if err != nil {
-		return failBoot(log, "homes-open", err, l, fileSink, stderrSink, flags)
-	}
-	l.UseHomes(dataHomes)
 	log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "homes-open", "data_root", cfg.DataRoot)
 
 	// Stage: interrupted jobs. A job file whose state is still running was
 	// owned by a process that is gone; show it interrupted.
-	interrupted, err := l.Homes().Jobs.MarkInterrupted()
+	interrupted, err := l.Jobs.MarkInterrupted()
 	if err != nil {
 		return failBoot(log, "jobs-interrupted", err, l, fileSink, stderrSink, flags)
 	}

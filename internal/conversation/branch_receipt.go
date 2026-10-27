@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -21,8 +20,8 @@ type branchRoute struct {
 // it from that frame); the branch has no frames, so that route becomes the
 // branch's saved choice instead of a silent fall back to the principal-wide
 // default, which could change the model, account or payer.
-func branchModelChoiceTx(ctx context.Context, _ *ledger.WriteTx, source, branch seam.OpaqueID) (branchRoute, error) {
-	copied, err := copyModelChoiceTx(ctx, nil, source, branch)
+func branchModelChoiceTx(ctx context.Context, source, branch seam.OpaqueID) (branchRoute, error) {
+	copied, err := copyModelChoiceTx(ctx, source, branch)
 	if err != nil {
 		return branchRoute{}, err
 	}
@@ -36,11 +35,11 @@ func branchModelChoiceTx(ctx context.Context, _ *ledger.WriteTx, source, branch 
 		}
 		return branchRoute{source: "saved"}, nil
 	}
-	choice, err := newestAcceptedRouteModelTx(ctx, nil, source)
+	choice, err := newestAcceptedRouteModelTx(ctx, source)
 	if err != nil || choice == nil {
 		return branchRoute{source: "none"}, err
 	}
-	if _, err := saveModelChoiceTx(ctx, nil, branch, *choice, ""); err != nil {
+	if _, err := saveModelChoiceTx(ctx, branch, *choice, ""); err != nil {
 		return branchRoute{}, err
 	}
 	return branchRoute{source: "last_accepted", choice: choice}, nil
@@ -49,7 +48,7 @@ func branchModelChoiceTx(ctx context.Context, _ *ledger.WriteTx, source, branch 
 // newestAcceptedRouteModelTx reads the route-model of the conversation's
 // newest accepted turn that recorded a complete selection. Accepted frames are
 // in process, so only this process's turns are visible.
-func newestAcceptedRouteModelTx(_ context.Context, _ *ledger.WriteTx, conversationID seam.OpaqueID) (*seam.RouteModelIntent, error) {
+func newestAcceptedRouteModelTx(_ context.Context, conversationID seam.OpaqueID) (*seam.RouteModelIntent, error) {
 	frames := journalFramesAfter(string(conversationID), 0)
 	for i := len(frames) - 1; i >= 0; i-- {
 		f := frames[i]
@@ -74,7 +73,7 @@ func newestAcceptedRouteModelTx(_ context.Context, _ *ledger.WriteTx, conversati
 // sourceCheckpointGenerationTx names the newest context checkpoint of the
 // source at or before the branch point. Checkpoints belong to the checkpoint
 // owner; see join_needs_conv_transcript.go.
-func sourceCheckpointGenerationTx(ctx context.Context, _ *ledger.WriteTx, source seam.OpaqueID, through int) (int, error) {
+func sourceCheckpointGenerationTx(ctx context.Context, source seam.OpaqueID, through int) (int, error) {
 	return newestCheckpointGeneration(ctx, source, through)
 }
 

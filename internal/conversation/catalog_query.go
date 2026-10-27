@@ -69,7 +69,7 @@ func (s *Store) QueryConversations(ctx context.Context, query seam.ConversationC
 			"expected_revision", cursor.Revision, "catalog_revision", out.Revision)
 		return out, catalogError(seam.CodeCatalogStale, "catalog_revision_changed", "The catalog changed; refresh from the first page.")
 	}
-	out.StandingRoute, err = routeTx(ctx, nil)
+	out.StandingRoute, err = routeTx(ctx)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, catalogError(seam.CodeStandingRouteStale, "route_not_initialized", "The standing route has not been initialized.")
 	}
@@ -94,7 +94,7 @@ func (s *Store) QueryConversations(ctx context.Context, query seam.ConversationC
 			return out, catalogError(seam.CodeCatalogStale, "cursor_anchor_missing", "The catalog cursor no longer names an exact row; refresh the catalog.")
 		}
 	}
-	spawned, err := spawnedChildConversationIDsTx(ctx, nil)
+	spawned, err := spawnedChildConversationIDsTx(ctx)
 	if err != nil {
 		return out, err
 	}
@@ -118,7 +118,7 @@ func (s *Store) QueryConversations(ctx context.Context, query seam.ConversationC
 			ParentConversationID: f.Parent, BranchHeadID: f.BranchHead, CreatedAt: f.CreatedAt}
 		entry.IsCurrentMain = entry.ConversationID == out.StandingRoute.Target.ConversationID
 		_, entry.SpawnedChild = spawned[entry.ConversationID]
-		entry.IsCurrentAgentMain, err = agentMainTx(ctx, nil, entry.StandingAgentID, entry.ConversationID)
+		entry.IsCurrentAgentMain, err = agentMainTx(ctx, entry.StandingAgentID, entry.ConversationID)
 		if err != nil {
 			return out, err
 		}

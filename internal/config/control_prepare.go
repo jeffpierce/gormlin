@@ -5,7 +5,6 @@ import (
 	"math"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -117,13 +116,13 @@ func (a *Authority) prepareControl(_ context.Context, cmd seam.ConfigApplyComman
 // unused (callers may pass nil); the change is live when this returns, so a
 // caller composing it with other work must undo that work on its own failure.
 // No consumer delivery or success logging occurs here.
-func (a *Authority) ApplyPreparedControlTx(ctx context.Context, _ *ledger.WriteTx, p *PreparedControlChange) (seam.ConfigApplyReceipt, error) {
+func (a *Authority) ApplyPreparedControlTx(ctx context.Context, p *PreparedControlChange) (seam.ConfigApplyReceipt, error) {
 	return a.applyPreparedControl(ctx, p, nil)
 }
 
 // ApplyPreparedControlSnapshotTx applies a settings action with a provider
 // coordinator's final candidate snapshot as the one resulting revision.
-func (a *Authority) ApplyPreparedControlSnapshotTx(ctx context.Context, _ *ledger.WriteTx, p *PreparedControlChange, final Snapshot) (seam.ConfigApplyReceipt, error) {
+func (a *Authority) ApplyPreparedControlSnapshotTx(ctx context.Context, p *PreparedControlChange, final Snapshot) (seam.ConfigApplyReceipt, error) {
 	return a.applyPreparedControl(ctx, p, &final)
 }
 

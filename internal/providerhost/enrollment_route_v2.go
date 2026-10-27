@@ -2,13 +2,14 @@ package providerhost
 
 import (
 	"context"
+	"time"
+
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/credentialsource"
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/provideractivation"
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/seam"
-	"time"
 )
 
 func (a *EnrollmentAdmin) EnrollProviderRoute(ctx context.Context, request seam.ProviderRouteEnrollment, endpoint seam.SurfaceEndpoint) (seam.ProviderRouteEnrollmentReply, error) {
@@ -229,6 +230,6 @@ func (a *EnrollmentAdmin) prepareRouteEnrollmentCommand(ctx context.Context, sna
 	return command, nil
 }
 
-func checkRouteEnrollmentIDs(ctx context.Context, db *ledger.Ledger, desired providerconfig.Desired, request seam.ProviderRouteEnrollment) error {
-	return checkEnrollmentIDs(ctx, db, desired, routeEnrollmentLegacy(request))
+func checkRouteEnrollmentIDs(ctx context.Context, db *homes.Homes, desired providerconfig.Desired, request seam.ProviderRouteEnrollment) error {
+	return checkEnrollmentIDs(ctx, desired, routeEnrollmentLegacy(request))
 }

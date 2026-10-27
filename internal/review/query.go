@@ -79,7 +79,7 @@ func (s *Store) list(ctx context.Context, endpoint seam.SurfaceEndpoint, runID s
 	if s == nil || s.book == nil || s.endpoints == nil {
 		return out, errors.New("review: read authority unavailable")
 	}
-	if err := s.endpoints.ValidateEndpointReadTx(ctx, nil, endpoint); err != nil {
+	if err := s.endpoints.ValidateEndpointReadTx(ctx, endpoint); err != nil {
 		return out, err
 	}
 	err := s.book.with(func() error {
@@ -118,7 +118,7 @@ func (s *Store) attributeOne(ctx context.Context, endpoint seam.SurfaceEndpoint,
 	if s == nil || s.book == nil || s.endpoints == nil || view == nil {
 		return
 	}
-	if err := s.endpoints.ValidateEndpointReadTx(ctx, nil, endpoint); err != nil {
+	if err := s.endpoints.ValidateEndpointReadTx(ctx, endpoint); err != nil {
 		s.logger().DebugContext(ctx, "review attribution unavailable", "module", "review",
 			"proposal_id", view.ID, "reason", "endpoint", "error", err.Error())
 		return

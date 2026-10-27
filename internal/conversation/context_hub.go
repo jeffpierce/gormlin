@@ -7,15 +7,14 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/homes"
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // Settings sections owned by this package (settings.json).
 const (
-	sectionStandingRoutes = "standing_routes"          // route key -> conversation id
-	sectionWorkspaces     = "conversation_workspaces"  // conversation id -> path
-	sectionWindow         = "conversation_window"      // primary window's saved tabs
+	sectionStandingRoutes = "standing_routes"         // route key -> conversation id
+	sectionWorkspaces     = "conversation_workspaces" // conversation id -> path
+	sectionWindow         = "conversation_window"     // primary window's saved tabs
 )
 
 type presentationKey struct {
@@ -47,7 +46,7 @@ type rolloverBootstrap struct {
 type contextHub struct {
 	mu     sync.Mutex
 	action sync.Mutex // one catalog action at a time
-	ledger *ledger.Ledger
+	ledger *homes.Homes
 	log    *slog.Logger
 
 	authority *config.Authority
@@ -76,7 +75,7 @@ var hub = &contextHub{}
 
 // bind attaches the hub to a ledger (for its homes). A different ledger is a
 // different data root: the in-process state starts over.
-func (h *contextHub) bind(l *ledger.Ledger, log *slog.Logger) {
+func (h *contextHub) bind(l *homes.Homes, log *slog.Logger) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.ledger == l && h.routes != nil {
@@ -110,7 +109,7 @@ func (h *contextHub) homes() (hs *homes.Homes, err error) {
 			hs, err = nil, fmt.Errorf("conversation: data root homes unavailable: %v", r)
 		}
 	}()
-	return h.ledger.Homes(), nil
+	return h.ledger, nil
 }
 
 func (h *contextHub) bumpCatalog() int64 {
@@ -126,7 +125,7 @@ func (h *contextHub) catalogRevision() int64 {
 	return h.catalogRev
 }
 
-func (h *contextHub) boundLedger() *ledger.Ledger {
+func (h *contextHub) boundLedger() *homes.Homes {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.ledger

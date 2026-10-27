@@ -18,11 +18,11 @@ type dispatchOrigin struct {
 	input       seam.Content
 }
 
-func (w *WorkDispatch) loadOrigin(ctx context.Context, q catalogReader) (out dispatchOrigin, err error) {
-	return loadOriginForIdentityTx(ctx, q, w.producer.identity, w.command.WorkOriginID)
+func (w *WorkDispatch) loadOrigin(ctx context.Context) (out dispatchOrigin, err error) {
+	return loadOriginForIdentityTx(ctx, w.producer.identity, w.command.WorkOriginID)
 }
 
-func loadOriginForIdentityTx(_ context.Context, _ catalogReader, identity seam.WorkProducerIdentity, originID seam.OpaqueID) (out dispatchOrigin, err error) {
+func loadOriginForIdentityTx(_ context.Context, identity seam.WorkProducerIdentity, originID seam.OpaqueID) (out dispatchOrigin, err error) {
 	key, err := producerKey(identity)
 	if err != nil {
 		return out, err
@@ -37,16 +37,16 @@ func loadOriginForIdentityTx(_ context.Context, _ catalogReader, identity seam.W
 	return entry.origin, nil
 }
 
-func (w *WorkDispatch) replay(ctx context.Context, q catalogReader) (*seam.Accepted, error) {
+func (w *WorkDispatch) replay(ctx context.Context) (*seam.Accepted, error) {
 	key, err := producerKey(w.producer.identity)
 	if err != nil {
 		return nil, err
 	}
 	var stored workInvocationStored
 	if w.command.Sequence > 1 {
-		stored, err = readLatestWorkInvocationTx(ctx, q, key, w.command.WorkOriginID, w.store.transcriptFiles)
+		stored, err = readLatestWorkInvocationTx(ctx, key, w.command.WorkOriginID, w.store.transcriptFiles)
 	} else {
-		stored, err = readWorkInvocationTx(ctx, q, key, w.command.WorkOriginID)
+		stored, err = readWorkInvocationTx(ctx, key, w.command.WorkOriginID)
 	}
 	if err != nil {
 		var typed seam.TypedError

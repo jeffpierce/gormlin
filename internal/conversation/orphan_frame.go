@@ -4,14 +4,13 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // A release frame cannot manufacture recovery merely by naming its schema.
 // The release this process recorded, with both of its owner observations,
 // must exist and carry the same payload before the frame is appended.
-func validateOrphanReleaseFrameTx(_ context.Context, _ *ledger.WriteTx, frame seam.ConversationFrame) error {
+func validateOrphanReleaseFrameTx(_ context.Context, frame seam.ConversationFrame) error {
 	var reply seam.OrphanReleaseReply
 	if err := json.Unmarshal(frame.Payload, &reply); err != nil {
 		return err

@@ -10,7 +10,7 @@ import (
 // RecoverDiscordDeliveries converts an interrupted in-flight REST attempt to
 // an explicit uncertain result. A message is never blindly recreated.
 func (s *Store) RecoverDiscordDeliveries(ctx context.Context, endpoint seam.SurfaceEndpoint) error {
-	if err := requireEndpointTx(ctx, nil, endpoint); err != nil {
+	if err := requireEndpointTx(ctx, endpoint); err != nil {
 		return err
 	}
 	st := discordState

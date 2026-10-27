@@ -6,7 +6,6 @@ import (
 	"reflect"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -16,13 +15,13 @@ type recoveryRetirementAttempt struct {
 	AuthorityJSON string
 }
 
-func readRetirementAttemptTx(ctx context.Context, q catalogReader, request seam.RecoveryContinueRequest) (recoveryRetirementAttempt, error) {
-	return readRetirementAttemptStateTx(ctx, q, request, "pending")
+func readRetirementAttemptTx(ctx context.Context, request seam.RecoveryContinueRequest) (recoveryRetirementAttempt, error) {
+	return readRetirementAttemptStateTx(ctx, request, "pending")
 }
 
 // readRetirementAttemptStateTx reads the in-process provider attempt. The q
 // parameter is unused (wave C removes it).
-func readRetirementAttemptStateTx(_ context.Context, _ catalogReader, request seam.RecoveryContinueRequest, expectedState string) (recoveryRetirementAttempt, error) {
+func readRetirementAttemptStateTx(_ context.Context, request seam.RecoveryContinueRequest, expectedState string) (recoveryRetirementAttempt, error) {
 	var out recoveryRetirementAttempt
 	f := processFlight
 	f.mu.Lock()
@@ -58,7 +57,7 @@ func readRetirementAttemptStateTx(_ context.Context, _ catalogReader, request se
 	return out, nil
 }
 
-func readRecoveryInspectionTx(_ context.Context, _ catalogReader, eventID, operationID, conversationID, headID string, generation int) (seam.RecoveryObservation, time.Time, error) {
+func readRecoveryInspectionTx(_ context.Context, eventID, operationID, conversationID, headID string, generation int) (seam.RecoveryObservation, time.Time, error) {
 	f := processFlight
 	f.mu.Lock()
 	event := f.eventByID(seam.OpaqueID(eventID))
@@ -86,22 +85,22 @@ func readRecoveryInspectionTx(_ context.Context, _ catalogReader, eventID, opera
 // validateRecoveryRetirementEvidence checks the fresh inspection against the
 // recorded attempt. The sibling-operation guard needs the in-process dispatch
 // registry and is reported in join_needs_conv_inbox.go.
-func validateRecoveryRetirementEvidence(ctx context.Context, _ *ledger.WriteTx, request seam.RecoveryContinueRequest, supplied seam.RecoveryObservation, view seam.RecoveryAttemptView) (recoveryRetirementAttempt, seam.RecoveryObservation, time.Time, error) {
+func validateRecoveryRetirementEvidence(ctx context.Context, request seam.RecoveryContinueRequest, supplied seam.RecoveryObservation, view seam.RecoveryAttemptView) (recoveryRetirementAttempt, seam.RecoveryObservation, time.Time, error) {
 	none := func(err error) (recoveryRetirementAttempt, seam.RecoveryObservation, time.Time, error) {
 		return recoveryRetirementAttempt{}, seam.RecoveryObservation{}, time.Time{}, err
 	}
-	attempt, err := readRetirementAttemptTx(ctx, nil, request)
+	attempt, err := readRetirementAttemptTx(ctx, request)
 	if err != nil {
 		return none(err)
 	}
-	requested, _, err := readRecoveryInspectionTx(ctx, nil, string(request.ObservationID), string(request.AttemptOperationID), string(request.ConversationID), string(request.ExpectedHeadID), request.ExpectedGeneration)
+	requested, _, err := readRecoveryInspectionTx(ctx, string(request.ObservationID), string(request.AttemptOperationID), string(request.ConversationID), string(request.ExpectedHeadID), request.ExpectedGeneration)
 	if err != nil {
 		return none(err)
 	}
 	if view.ObservationID == "" || view.AttemptOperationID != request.AttemptOperationID || !view.Qualified || view.Binding == nil || *view.Binding != attempt.Attempt.Authority.Binding || !reflect.DeepEqual(view.ProviderSession, attempt.Attempt.Session) || view.RemoteState != supplied.State || view.RemoteTipTurnID != supplied.TipTurnID || view.ObservedAt.IsZero() {
 		return none(admissionProtocol("recovery_retirement_view", "The fresh recovery inspection does not match the recorded provider authority."))
 	}
-	fresh, freshAt, err := readRecoveryInspectionTx(ctx, nil, string(view.ObservationID), string(request.AttemptOperationID), string(request.ConversationID), string(request.ExpectedHeadID), request.ExpectedGeneration)
+	fresh, freshAt, err := readRecoveryInspectionTx(ctx, string(view.ObservationID), string(request.AttemptOperationID), string(request.ConversationID), string(request.ExpectedHeadID), request.ExpectedGeneration)
 	if err != nil {
 		return none(err)
 	}

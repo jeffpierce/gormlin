@@ -3,10 +3,11 @@ package config
 import (
 	"context"
 	"fmt"
-	"github.com/jeffpierce/gormlin/internal/ledger"
-	"github.com/jeffpierce/gormlin/internal/seam"
 	"log/slog"
 	"sync"
+
+	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // Snapshot is an immutable view of the configuration authority at one
@@ -46,7 +47,7 @@ type subscriber struct {
 // apply so subscribers observe revisions in order.
 type Authority struct {
 	mu     sync.RWMutex
-	ledger *ledger.Ledger
+	ledger *homes.Homes
 
 	applyMu sync.Mutex
 	// writeMu serializes publication of a new configuration (durable.go

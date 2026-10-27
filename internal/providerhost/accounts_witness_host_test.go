@@ -13,7 +13,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/credentialauthority"
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	. "github.com/jeffpierce/gormlin/internal/providerhost"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -27,7 +27,7 @@ type witnessHost struct {
 	ctx       context.Context
 	dir       string
 	log       *slog.Logger
-	db        *ledger.Ledger
+	db        *homes.Homes
 	authority *config.Authority
 	resources *Resources
 	enroll    seam.ProviderRouteEnrollmentAdmin
@@ -39,7 +39,7 @@ func openWitnessHost(t *testing.T, ctx context.Context) *witnessHost {
 	t.Helper()
 	h := &witnessHost{t: t, ctx: ctx, dir: t.TempDir(), log: slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo})),
 		endpoint: seam.SurfaceEndpoint{EndpointID: "witness-endpoint", PrincipalID: "witness-principal", HostID: "witness-host", Generation: 1}}
-	db, err := ledger.Open(ctx, filepath.Join(h.dir, "ledger.sqlite"), h.log)
+	db, err := homes.Open(filepath.Dir(filepath.Join(h.dir, "ledger.sqlite")), h.log)
 	if err != nil {
 		t.Fatal(err)
 	}

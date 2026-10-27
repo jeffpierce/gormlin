@@ -80,10 +80,10 @@ func (s *Store) ReadAgentPresenceRegistration(ctx context.Context, endpoint seam
 	if endpoint.EndpointID == "" || endpoint.Generation <= 0 || endpoint.PrincipalID == "" || endpoint.HostID == "" || id == "" || !boundedIdentity(string(id), 512) {
 		return seam.AgentPresenceView{}, catalogError(seam.CodeProtocolUnqualified, "presence_registration_invalid", "The exact endpoint and registration are required.")
 	}
-	if _, err := endpointStateTx(ctx, nil, endpoint); err != nil {
+	if _, err := endpointStateTx(ctx, endpoint); err != nil {
 		return seam.AgentPresenceView{}, err
 	}
-	view, err := readPresenceTx(ctx, nil, id, endpoint.PrincipalID)
+	view, err := readPresenceTx(ctx, id, endpoint.PrincipalID)
 	if err != nil {
 		return view, err
 	}

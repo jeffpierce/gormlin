@@ -94,7 +94,7 @@ func (s *Store) ReserveRecoveryInterrupt(ctx context.Context, commandID seam.Opa
 
 func validateStopTarget(ctx context.Context, s *Store, intent seam.RecoveryStopIntent) error {
 	r := intent.Request
-	head, err := readHead(ctx, nil, string(r.ConversationID))
+	head, err := readHead(ctx, string(r.ConversationID))
 	if err != nil {
 		return err
 	}

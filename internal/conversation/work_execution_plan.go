@@ -28,7 +28,7 @@ func (s *Store) PrepareWorkExecutionPlan(ctx context.Context, p *WorkProducer, r
 	if err = p.validFor(s); err != nil {
 		return zero, err
 	}
-	en, err := s.readExecutionEnrollment(ctx, nil, key, r.WorkOriginID)
+	en, err := s.readExecutionEnrollment(ctx, key, r.WorkOriginID)
 	if err != nil {
 		return zero, err
 	}
@@ -37,8 +37,8 @@ func (s *Store) PrepareWorkExecutionPlan(ctx context.Context, p *WorkProducer, r
 	}
 	var continuationSequence uint64
 	var previousOperation, rolloverCommand seam.OpaqueID
-	if inv, e := readLatestWorkInvocationTx(ctx, nil, key, r.WorkOriginID); e == nil {
-		if err = readOriginalWorkResultTx(ctx, nil, &inv); err != nil {
+	if inv, e := readLatestWorkInvocationTx(ctx, key, r.WorkOriginID); e == nil {
+		if err = readOriginalWorkResultTx(ctx, &inv); err != nil {
 			return zero, err
 		}
 		if inv.Invocation.Result == nil || inv.Invocation.Result.Outcome != seam.OutcomeCompleted {
@@ -51,7 +51,7 @@ func (s *Store) PrepareWorkExecutionPlan(ctx context.Context, p *WorkProducer, r
 		if !found {
 			return inv.Invocation.Command, nil
 		}
-		rollover, rerr := readContextRolloverTx(ctx, nil, command)
+		rollover, rerr := readContextRolloverTx(ctx, command)
 		if rerr != nil {
 			return zero, rerr
 		}
@@ -65,7 +65,7 @@ func (s *Store) PrepareWorkExecutionPlan(ctx context.Context, p *WorkProducer, r
 		}
 		// The successor conversation identity is fixed by the rollover;
 		// resolve its current head here so intervening work rebases naturally.
-		r.Target, err = coordinateTx(ctx, nil, successor.ConversationID)
+		r.Target, err = coordinateTx(ctx, successor.ConversationID)
 		if err != nil {
 			return zero, err
 		}
@@ -75,10 +75,10 @@ func (s *Store) PrepareWorkExecutionPlan(ctx context.Context, p *WorkProducer, r
 		return zero, e
 	}
 	if en.OriginKind == "child" {
-		if err = requireNoWorkOperatorStop(ctx, nil, r.WorkOriginID); err != nil {
+		if err = requireNoWorkOperatorStop(ctx, r.WorkOriginID); err != nil {
 			return zero, err
 		}
-		stop, stopErr := readChildStopTx(ctx, nil, p, r.WorkOriginID)
+		stop, stopErr := readChildStopTx(ctx, p, r.WorkOriginID)
 		if stopErr != nil {
 			return zero, stopErr
 		}
@@ -86,7 +86,7 @@ func (s *Store) PrepareWorkExecutionPlan(ctx context.Context, p *WorkProducer, r
 			return zero, childStopRefusal()
 		}
 	}
-	old, oldSeq, err := readExecutionPlan(ctx, nil, r.WorkOriginID)
+	old, oldSeq, err := readExecutionPlan(ctx, r.WorkOriginID)
 	if err != nil {
 		return zero, err
 	}
@@ -98,7 +98,7 @@ func (s *Store) PrepareWorkExecutionPlan(ctx context.Context, p *WorkProducer, r
 			return zero, admissionConflict("execution_plan_cas", "The previous plan changed.")
 		}
 		if continuationSequence <= 1 {
-			decision, e := s.checkedExecutionDecision(ctx, nil, p, old)
+			decision, e := s.checkedExecutionDecision(ctx, p, old)
 			if e != nil {
 				return zero, e
 			}
@@ -112,7 +112,7 @@ func (s *Store) PrepareWorkExecutionPlan(ctx context.Context, p *WorkProducer, r
 	} else if r.PreviousCommandID != "" {
 		return zero, admissionConflict("execution_plan_cas", "The requested previous plan does not exist.")
 	}
-	if err = p.validator(ctx, nil, p.identity, r.ProducerRevision); err != nil {
+	if err = p.validator(ctx, p.identity, r.ProducerRevision); err != nil {
 		return zero, typedAdmissionError(err, seam.CodeRouteUnavailable, seam.PhaseRouting, "producer_resource_refused", "The work producer resource is unavailable.")
 	}
 	principal, err := joinPrincipalID(ctx)
@@ -122,7 +122,7 @@ func (s *Store) PrepareWorkExecutionPlan(ctx context.Context, p *WorkProducer, r
 	if principal != p.identity.PrincipalID {
 		return zero, producerUnavailable("principal_mismatch")
 	}
-	origin, err := (&WorkDispatch{store: s, producer: p, command: seam.WorkDispatchCommand{WorkOriginID: r.WorkOriginID}}).loadOrigin(ctx, nil)
+	origin, err := (&WorkDispatch{store: s, producer: p, command: seam.WorkDispatchCommand{WorkOriginID: r.WorkOriginID}}).loadOrigin(ctx)
 	if err != nil {
 		return zero, err
 	}
@@ -132,14 +132,14 @@ func (s *Store) PrepareWorkExecutionPlan(ctx context.Context, p *WorkProducer, r
 	if r.Target.StandingAgentID != en.Target.StandingAgentID || (continuationSequence == 0 && r.Target.ConversationID != en.Target.ConversationID) {
 		return zero, admissionConflict("execution_target_identity", "The plan target differs from enrollment.")
 	}
-	current, err := coordinateTx(ctx, nil, r.Target.ConversationID)
+	current, err := coordinateTx(ctx, r.Target.ConversationID)
 	if err != nil {
 		return zero, err
 	}
 	if current != r.Target {
 		return zero, generationStale("execution_plan_target_stale")
 	}
-	if err = s.validateWorkSelectionTx(ctx, nil, r.ExpectedConfigRevision, origin.binding, origin.routeModel); err != nil {
+	if err = s.validateWorkSelectionTx(ctx, r.ExpectedConfigRevision, origin.binding, origin.routeModel); err != nil {
 		return zero, err
 	}
 	if _, active, aerr := joinActiveDispatch(ctx, r.Target.ConversationID); aerr != nil {
@@ -151,7 +151,7 @@ func (s *Store) PrepareWorkExecutionPlan(ctx context.Context, p *WorkProducer, r
 	cmd := seam.WorkDispatchCommand{CommandID: seam.NewOpaqueID(), WorkOriginID: r.WorkOriginID, ProducerRevision: r.ProducerRevision, Target: r.Target, ExpectedConfigRevision: r.ExpectedConfigRevision, Stream: true,
 		Sequence: continuationSequence, PreviousOperationID: previousOperation, RolloverCommandID: rolloverCommand}
 	if continuationSequence > 1 {
-		items, _, e := s.pendingInboxTx(ctx, nil, r.Target.ConversationID, false)
+		items, _, e := s.pendingInboxTx(ctx, r.Target.ConversationID, false)
 		if e != nil {
 			return zero, e
 		}
@@ -160,7 +160,7 @@ func (s *Store) PrepareWorkExecutionPlan(ctx context.Context, p *WorkProducer, r
 			cmd.InboxItems = append(cmd.InboxItems, item.ItemID)
 		}
 	}
-	if err = checkChildResultCommandCollision(ctx, nil, cmd.CommandID); err != nil {
+	if err = checkChildResultCommandCollision(ctx, cmd.CommandID); err != nil {
 		return zero, err
 	}
 	if err = validateExecutionPlanShape(cmd); err != nil {

@@ -15,7 +15,7 @@ func (s *Store) jobs() (*jobfiles.Store, error) {
 	if s == nil || s.ledger == nil {
 		return nil, fmt.Errorf("goals: authority unavailable")
 	}
-	return s.ledger.Homes().Jobs, nil
+	return s.ledger.Jobs, nil
 }
 
 // load reads one goal file. A missing goal is reported with its id.

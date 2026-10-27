@@ -2,13 +2,11 @@ package providergeneration
 
 import (
 	"context"
-
-	"github.com/jeffpierce/gormlin/internal/ledger"
 )
 
 // CheckReservationTx verifies a caller-held reservation against the one this
 // process made. The transaction is unused: reservations are in-process.
-func (s *Store) CheckReservationTx(_ context.Context, _ *ledger.WriteTx, expected Reservation) error {
+func (s *Store) CheckReservationTx(_ context.Context, expected Reservation) error {
 	if s == nil {
 		return failure(CodeLedgerRequired)
 	}

@@ -10,7 +10,7 @@ import (
 	"github.com/jeffpierce/gormlin/contracts/catalog"
 	_ "github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/conversation"
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	usage "github.com/jeffpierce/gormlin/internal/usage"
 )
@@ -18,7 +18,7 @@ import (
 func TestOrphanReleaseFencesUsageWithoutRefundingPossibleEffect(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	l, err := ledger.Open(ctx, filepath.Join(t.TempDir(), "orphan-usage.db"), nil)
+	l, err := homes.Open(filepath.Dir(filepath.Join(t.TempDir(), "orphan-usage.db")), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

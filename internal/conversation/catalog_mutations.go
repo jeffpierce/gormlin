@@ -5,12 +5,11 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 func (s *Store) NewConversation(ctx context.Context, cmd seam.NewConversationCommand) (seam.ConversationMutation, error) {
-	return s.catalogAction(ctx, "new", cmd.CatalogActionOwner, cmd, func(ctx context.Context, tx *ledger.WriteTx, r *seam.ConversationMutation) error {
+	return s.catalogAction(ctx, "new", cmd.CatalogActionOwner, cmd, func(ctx context.Context, r *seam.ConversationMutation) error {
 		if cmd.StandingRouteID == "" || r.StandingRoute.RouteID != cmd.StandingRouteID {
 			return catalogError(seam.CodeStandingRouteStale, "route_identity_changed", "The selected Main route no longer exists. Select Main again to start a conversation.")
 		}
@@ -23,21 +22,21 @@ func (s *Store) NewConversation(ctx context.Context, cmd seam.NewConversationCom
 			title = "New conversation"
 			source = "pending"
 		}
-		c, err := createRootWithTitleSourceTx(ctx, tx, r.StandingRoute.Target.StandingAgentID, title, source)
+		c, err := createRootWithTitleSourceTx(ctx, r.StandingRoute.Target.StandingAgentID, title, source)
 		if err != nil {
 			return err
 		}
 		// The route revision was read under this writer. A UI catalog snapshot
 		// is never a prerequisite for creating a new conversation.
-		if err = selectRouteTx(ctx, tx, r.StandingRoute, c.ConversationID); err != nil {
+		if err = selectRouteTx(ctx, r.StandingRoute, c.ConversationID); err != nil {
 			return err
 		}
-		a, err := openAttachmentTx(ctx, tx, cmd.Endpoint, c.ConversationID)
+		a, err := openAttachmentTx(ctx, cmd.Endpoint, c.ConversationID)
 		if err != nil {
 			return err
 		}
 		r.Conversation, r.Attachment = c, &a
-		pinned, muted, revision, err := presentationTx(ctx, tx, cmd.Endpoint, c.ConversationID)
+		pinned, muted, revision, err := presentationTx(ctx, cmd.Endpoint, c.ConversationID)
 		if err != nil {
 			return err
 		}
@@ -47,17 +46,17 @@ func (s *Store) NewConversation(ctx context.Context, cmd seam.NewConversationCom
 }
 
 func (s *Store) ResumeConversation(ctx context.Context, cmd seam.ResumeConversationCommand) (seam.ConversationMutation, error) {
-	return s.catalogAction(ctx, "resume", cmd.CatalogActionOwner, cmd, func(ctx context.Context, tx *ledger.WriteTx, r *seam.ConversationMutation) error {
-		c, err := coordinateTx(ctx, tx, cmd.ConversationID)
+	return s.catalogAction(ctx, "resume", cmd.CatalogActionOwner, cmd, func(ctx context.Context, r *seam.ConversationMutation) error {
+		c, err := coordinateTx(ctx, cmd.ConversationID)
 		if err != nil {
 			return err
 		}
-		a, err := openAttachmentTx(ctx, tx, cmd.Endpoint, c.ConversationID)
+		a, err := openAttachmentTx(ctx, cmd.Endpoint, c.ConversationID)
 		if err != nil {
 			return err
 		}
 		r.Conversation, r.Attachment = c, &a
-		pinned, muted, revision, err := presentationTx(ctx, tx, cmd.Endpoint, c.ConversationID)
+		pinned, muted, revision, err := presentationTx(ctx, cmd.Endpoint, c.ConversationID)
 		if err != nil {
 			return err
 		}
@@ -67,11 +66,11 @@ func (s *Store) ResumeConversation(ctx context.Context, cmd seam.ResumeConversat
 }
 
 func (s *Store) PromoteConversation(ctx context.Context, cmd seam.PromoteConversationCommand) (seam.ConversationMutation, error) {
-	return s.catalogAction(ctx, "promote", cmd.CatalogActionOwner, cmd, func(ctx context.Context, tx *ledger.WriteTx, r *seam.ConversationMutation) error {
+	return s.catalogAction(ctx, "promote", cmd.CatalogActionOwner, cmd, func(ctx context.Context, r *seam.ConversationMutation) error {
 		if err := checkRouteIdentity(r.StandingRoute, cmd.StandingRouteID); err != nil {
 			return err
 		}
-		c, err := coordinateTx(ctx, tx, cmd.ConversationID)
+		c, err := coordinateTx(ctx, cmd.ConversationID)
 		if err != nil {
 			return err
 		}
@@ -82,22 +81,22 @@ func (s *Store) PromoteConversation(ctx context.Context, cmd seam.PromoteConvers
 		if c.ConversationID == r.StandingRoute.Target.ConversationID {
 			return nil
 		}
-		return selectRouteTx(ctx, tx, r.StandingRoute, c.ConversationID)
+		return selectRouteTx(ctx, r.StandingRoute, c.ConversationID)
 	})
 }
 
 func (s *Store) DetachConversation(ctx context.Context, cmd seam.DetachConversationCommand) (seam.ConversationMutation, error) {
-	return s.catalogAction(ctx, "detach", cmd.CatalogActionOwner, cmd, func(ctx context.Context, tx *ledger.WriteTx, r *seam.ConversationMutation) error {
+	return s.catalogAction(ctx, "detach", cmd.CatalogActionOwner, cmd, func(ctx context.Context, r *seam.ConversationMutation) error {
 		a, err := attachmentByID(ctx, cmd.AttachmentID)
 		if err != nil {
 			return err
 		}
-		a, err = validateAttachmentTx(ctx, tx, seam.AttachmentCoordinate{Endpoint: cmd.Endpoint, AttachmentID: cmd.AttachmentID,
+		a, err = validateAttachmentTx(ctx, seam.AttachmentCoordinate{Endpoint: cmd.Endpoint, AttachmentID: cmd.AttachmentID,
 			AttachmentRevision: cmd.ExpectedAttachmentRevision, ConversationID: a.ConversationID})
 		if err != nil {
 			return err
 		}
-		r.Conversation, err = coordinateTx(ctx, tx, a.ConversationID)
+		r.Conversation, err = coordinateTx(ctx, a.ConversationID)
 		if err != nil {
 			return err
 		}

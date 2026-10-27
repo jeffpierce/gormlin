@@ -3,20 +3,19 @@ package conversation
 import (
 	"context"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // GuardPolicyEffectTx fences a provider effect against a pending hold or a
 // requested cancellation. A cancellation never erases an already retained effect.
-func (s *Store) GuardPolicyEffectTx(ctx context.Context, _ *ledger.WriteTx, view seam.UsageAttemptView) error {
+func (s *Store) GuardPolicyEffectTx(ctx context.Context, view seam.UsageAttemptView) error {
 	if s == nil || !s.policyParksEnabled {
 		return policyParkMalformed("policy_effect_owner_invalid", nil)
 	}
-	if err := s.requireCurrentPolicyExecutorTx(ctx, nil, view.Attribution.OperationID); err != nil {
+	if err := s.requireCurrentPolicyExecutorTx(ctx, view.Attribution.OperationID); err != nil {
 		return err
 	}
-	if err := qualifyRetainedPolicyOverrides(ctx, nil, view); err != nil {
+	if err := qualifyRetainedPolicyOverrides(ctx, view); err != nil {
 		return err
 	}
 	policyHolds.mu.Lock()
@@ -58,8 +57,8 @@ func guardPolicyEffectLocked(view seam.UsageAttemptView) error {
 
 // ObservePolicyDispatchTx is coupled to usage's real dispatch marker. Grant
 // admission alone remains resuming; it cannot manufacture a dispatched outcome.
-func (s *Store) ObservePolicyDispatchTx(ctx context.Context, tx *ledger.WriteTx, view seam.UsageAttemptView) error {
-	if err := s.GuardPolicyEffectTx(ctx, tx, view); err != nil {
+func (s *Store) ObservePolicyDispatchTx(ctx context.Context, view seam.UsageAttemptView) error {
+	if err := s.GuardPolicyEffectTx(ctx, view); err != nil {
 		return err
 	}
 	auth := view.PolicyAuthorization

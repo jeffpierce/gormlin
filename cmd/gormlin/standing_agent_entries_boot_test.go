@@ -25,8 +25,8 @@ func TestBootSeedsTheDefaultAgentOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	log := slog.New(slog.DiscardHandler)
-	ensureStandingAgentEntries(ctx, nil, palace, log)
-	ensureStandingAgentEntries(ctx, nil, palace, log)
+	ensureStandingAgentEntries(ctx, palace, log)
+	ensureStandingAgentEntries(ctx, palace, log)
 
 	defs, err := palace.AgentDefEntries(ctx, seam.StandingAgentID)
 	if err != nil || len(defs) != 1 {

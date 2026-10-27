@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -37,21 +37,21 @@ func (e *NotFoundError) Error() string {
 // fact, the committed messages in causal order (each generation is a user /
 // assistant pair; timestamps can be identical, so role order is causal), and
 // the conversation's own facts. Nothing else is read.
-func LoadTranscript(ctx context.Context, l *ledger.Ledger, conversationID string) (Transcript, error) {
+func LoadTranscript(ctx context.Context, l *homes.Homes, conversationID string) (Transcript, error) {
 	files, _, err := transcriptFilesForAuthority(ctx, l)
 	if err != nil {
 		return Transcript{}, err
 	}
-	return loadTranscriptWithFiles(ctx, l, conversationID, files)
+	return loadTranscriptWithFiles(ctx, conversationID, files)
 }
 
-func loadTranscriptWithFiles(ctx context.Context, _ *ledger.Ledger, conversationID string, files *TranscriptFiles) (Transcript, error) {
-	return loadTranscriptTx(ctx, nil, conversationID, files)
+func loadTranscriptWithFiles(ctx context.Context, conversationID string, files *TranscriptFiles) (Transcript, error) {
+	return loadTranscriptTx(ctx, conversationID, files)
 }
 
 // loadTranscriptTx builds the transcript from files (or, when files is nil,
 // from the default transcript folder). The reader argument is unused.
-func loadTranscriptTx(ctx context.Context, _ *ledger.ReadTx, conversationID string, fileSets ...*TranscriptFiles) (Transcript, error) {
+func loadTranscriptTx(ctx context.Context, conversationID string, fileSets ...*TranscriptFiles) (Transcript, error) {
 	files, err := settledFiles(fileSets...)
 	if err != nil {
 		return Transcript{}, err
@@ -68,7 +68,7 @@ func loadTranscriptTx(ctx context.Context, _ *ledger.ReadTx, conversationID stri
 	if err != nil {
 		return Transcript{}, fmt.Errorf("load conversation messages %q: %w", conversationID, err)
 	}
-	continuation, err := readContinuation(ctx, nil, conversationID, head.HeadID)
+	continuation, err := readContinuation(ctx, conversationID, head.HeadID)
 	if err != nil {
 		return Transcript{}, fmt.Errorf("load continuation evidence: %w", err)
 	}

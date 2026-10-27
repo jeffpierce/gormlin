@@ -17,7 +17,7 @@ func (s *Store) ReadChildResultCaptureRefusals(ctx context.Context, request seam
 	if limit == 0 {
 		limit = 25
 	}
-	if err := requireEndpointTx(ctx, nil, request.Endpoint); err != nil {
+	if err := requireEndpointTx(ctx, request.Endpoint); err != nil {
 		return out, err
 	}
 	st, err := s.children()

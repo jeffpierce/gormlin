@@ -12,7 +12,7 @@ import (
 // Reserve moves the exact command to its effect reservation. It is
 // independent from usage MarkEffect and only reserves the current target.
 func (s *Store) Reserve(ctx context.Context, actor seam.LiveControlActor, commandID seam.OpaqueID, expected seam.LiveControlTarget) (out seam.LiveControlReservation, err error) {
-	if err = validateLiveControlActorTx(ctx, nil, actor); err != nil {
+	if err = validateLiveControlActorTx(ctx, actor); err != nil {
 		return out, err
 	}
 	f := s.flight()
@@ -40,7 +40,7 @@ func (s *Store) Reserve(ctx context.Context, actor seam.LiveControlActor, comman
 		f.mu.Unlock()
 		return out, refusal
 	}
-	if err = s.qualifyLiveControlTargetTx(ctx, nil, actor, expected); err != nil {
+	if err = s.qualifyLiveControlTargetTx(ctx, actor, expected); err != nil {
 		return out, err
 	}
 	now := time.Now().UTC()

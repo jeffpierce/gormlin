@@ -33,7 +33,7 @@ func qualifiedPolicyRevision(view seam.UsageAttemptView, revision seam.ConfigRev
 
 // qualifyRetainedPolicyOverrides requires every override carried by an attempt
 // to be one an actual ruling of this operation recorded.
-func qualifyRetainedPolicyOverrides(_ context.Context, _ policyParkQueryer, view seam.UsageAttemptView) error {
+func qualifyRetainedPolicyOverrides(_ context.Context, view seam.UsageAttemptView) error {
 	if view.PolicyAuthorization == nil || len(view.PolicyAuthorization.Overrides) == 0 {
 		return nil
 	}

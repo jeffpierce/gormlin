@@ -6,24 +6,23 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // appendWorkFrameTx appends the one work-owned journal event admitted by the
 // wake contract. The origin and the frame are checked together, so a caller
 // cannot redirect a queued event to another conversation or operation.
-func appendWorkFrameTx(ctx context.Context, _ *ledger.WriteTx, workOriginID seam.OpaqueID, frame seam.ConversationFrame) (seam.ConversationFrame, error) {
-	if err := validateWorkFrameOwnerTx(ctx, nil, workOriginID, frame); err != nil {
+func appendWorkFrameTx(ctx context.Context, workOriginID seam.OpaqueID, frame seam.ConversationFrame) (seam.ConversationFrame, error) {
+	if err := validateWorkFrameOwnerTx(ctx, workOriginID, frame); err != nil {
 		return frame, err
 	}
 	if frame.SchemaVersion != seam.WorkQueuedSchema || frame.EventKey != "work.queued" {
 		return frame, journalError(seam.CodeProtocolUnqualified, "work_frame_schema", "Only the canonical work.queued frame is admitted for a work origin.")
 	}
-	return appendCanonicalFrameTx(ctx, nil, frame, nil)
+	return appendCanonicalFrameTx(ctx, frame, nil)
 }
 
-func validateWorkFrameOwnerTx(_ context.Context, _ *ledger.WriteTx, workOriginID seam.OpaqueID, frame seam.ConversationFrame) error {
+func validateWorkFrameOwnerTx(_ context.Context, workOriginID seam.OpaqueID, frame seam.ConversationFrame) error {
 	if err := validateCanonicalFrame(frame); err != nil {
 		return err
 	}
@@ -48,7 +47,7 @@ func validateWorkFrameOwnerTx(_ context.Context, _ *ledger.WriteTx, workOriginID
 // beforeInsert runs only for a new frame. The transaction and file-manager
 // parameters are retained for existing callers; frames are in process and the
 // durable transcript is written by the transcript owner.
-func appendCanonicalFrameTx(ctx context.Context, _ *ledger.WriteTx, frame seam.ConversationFrame, beforeInsert func() error, _ ...*TranscriptFiles) (seam.ConversationFrame, error) {
+func appendCanonicalFrameTx(ctx context.Context, frame seam.ConversationFrame, beforeInsert func() error, _ ...*TranscriptFiles) (seam.ConversationFrame, error) {
 	if err := validateCanonicalFrame(frame); err != nil {
 		return frame, err
 	}

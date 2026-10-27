@@ -16,7 +16,7 @@ func (s *Store) ReadDiscordDeliveryHistory(ctx context.Context, endpoint seam.Su
 	if limit < 1 || limit > 100 {
 		return out, admissionProtocol("discord_history_limit", "Discord delivery history page size must be between 1 and 100.")
 	}
-	if err := requireEndpointTx(ctx, nil, endpoint); err != nil {
+	if err := requireEndpointTx(ctx, endpoint); err != nil {
 		return out, err
 	}
 	st := discordState

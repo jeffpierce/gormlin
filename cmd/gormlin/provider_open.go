@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 
 	"github.com/jeffpierce/gormlin/internal/config"
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	provanthropic "github.com/jeffpierce/gormlin/internal/provider/anthropic"
 	"github.com/jeffpierce/gormlin/internal/providerhost"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -26,7 +26,7 @@ func providerOpeningFailure(cause string, err error) error { return &providerOpe
 
 // Opening owns no publication or configuration writer. On success the caller
 // owns resources even when a later route preparation must retry.
-func openHostProviderResources(ctx context.Context, authority *config.Authority, db *ledger.Ledger, flags cliFlags, log *slog.Logger, registry *tools.Registry) (*providerhost.Resources, providerhost.BootstrapOptions, error) {
+func openHostProviderResources(ctx context.Context, authority *config.Authority, db *homes.Homes, flags cliFlags, log *slog.Logger, registry *tools.Registry) (*providerhost.Resources, providerhost.BootstrapOptions, error) {
 	options := providerhost.BootstrapOptions{}
 	snapshot, err := authority.Read(ctx)
 	if err != nil {
@@ -37,7 +37,7 @@ func openHostProviderResources(ctx context.Context, authority *config.Authority,
 		return nil, options, providerOpeningFailure("native_executable_invalid", err)
 	}
 	options.CodexExecutable = binary
-	key, err := openProviderFingerprintKey(ctx, authority, snapshot, db, true)
+	key, err := openProviderFingerprintKey(ctx, authority, snapshot, true)
 	if err != nil {
 		return nil, options, providerOpeningFailure("fingerprint_key_unavailable", err)
 	}

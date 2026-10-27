@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -28,12 +27,12 @@ func orphanRequestJSON(req seam.OrphanInspectRequest) ([]byte, error) {
 	}{req, req.Endpoint})
 }
 
-func loadOrphanTx(ctx context.Context, q catalogReader, req seam.OrphanInspectRequest) (orphanCandidate, error) {
+func loadOrphanTx(ctx context.Context, req seam.OrphanInspectRequest) (orphanCandidate, error) {
 	var c orphanCandidate
-	if _, err := validateAttachmentTx(ctx, q, req.AttachmentCoordinate); err != nil {
+	if _, err := validateAttachmentTx(ctx, req.AttachmentCoordinate); err != nil {
 		return c, err
 	}
-	head, err := coordinateTx(ctx, q, req.ConversationID)
+	head, err := coordinateTx(ctx, req.ConversationID)
 	if err != nil {
 		return c, err
 	}
@@ -58,10 +57,10 @@ func loadOrphanTx(ctx context.Context, q catalogReader, req seam.OrphanInspectRe
 		return c, err
 	}
 	c.owner = origin.Endpoint
-	if _, err = endpointStateTx(ctx, q, c.owner); err != nil {
+	if _, err = endpointStateTx(ctx, c.owner); err != nil {
 		return c, err
 	}
-	c.identity, c.identityKnown, err = endpointProcessTx(ctx, q, c.owner)
+	c.identity, c.identityKnown, err = endpointProcessTx(ctx, c.owner)
 	if err != nil {
 		return c, err
 	}
@@ -91,7 +90,7 @@ func loadOrphanTx(ctx context.Context, q catalogReader, req seam.OrphanInspectRe
 		if json.Unmarshal([]byte(acceptedRaw), &nativeAccepted) != nil || json.Unmarshal([]byte(commandRaw), &nativeCommand) != nil || nativeAccepted.OperationID != req.OperationID || nativeAccepted.ConversationID != req.ConversationID || nativeAccepted.CommandID != nativeCommand.CommandID || nativeCommand.ConversationID != req.ConversationID || nativeCommand.ConversationHeadID != req.ExpectedHeadID || nativeCommand.ExpectedConversationGeneration != req.ExpectedGeneration || !validAcceptedSendSelection(nativeCommand, nativeAccepted) || nativeAccepted.State != seam.AcceptanceAccepted || nativeAccepted.ConversationHeadID != req.ExpectedHeadID || nativeAccepted.ExpectedConversationGeneration != req.ExpectedGeneration || nativeAccepted.SelectedBinding.ExecutionMode != nativeCommand.ExecutionMode {
 			return c, orphanHeld("accepted_coordinate_invalid", "The retained native acceptance does not match this request.")
 		}
-		if err := qualifyNativeOrphanTx(ctx, q, req, nativeAccepted, nativeCommand, c.binding, nativeCommand.ExecutionMode, &c); err != nil {
+		if err := qualifyNativeOrphanTx(ctx, req, nativeAccepted, nativeCommand, c.binding, nativeCommand.ExecutionMode, &c); err != nil {
 			return c, err
 		}
 		c.native = true
@@ -107,7 +106,7 @@ func loadOrphanTx(ctx context.Context, q catalogReader, req seam.OrphanInspectRe
 }
 
 func (s *Store) readOrphan(ctx context.Context, req seam.OrphanInspectRequest) (orphanCandidate, error) {
-	return loadOrphanTx(ctx, nil, req)
+	return loadOrphanTx(ctx, req)
 }
 
 func (s *Store) InspectOrphan(ctx context.Context, req seam.OrphanInspectRequest) (seam.OrphanInspection, error) {
@@ -116,7 +115,7 @@ func (s *Store) InspectOrphan(ctx context.Context, req seam.OrphanInspectRequest
 		return seam.OrphanInspection{}, err
 	}
 	observation := s.observeOwner(ctx, c)
-	current, err := loadOrphanTx(ctx, nil, req)
+	current, err := loadOrphanTx(ctx, req)
 	if err != nil {
 		return seam.OrphanInspection{}, err
 	}
@@ -124,13 +123,13 @@ func (s *Store) InspectOrphan(ctx context.Context, req seam.OrphanInspectRequest
 		return seam.OrphanInspection{}, orphanHeld("owner_changed", "The retained owner changed during inspection.")
 	}
 	if req.Recovery != nil {
-		if _, err = s.ValidateWorkerRecoveryInvocationTx(ctx, nil, *req.Recovery, true); err != nil {
+		if _, err = s.ValidateWorkerRecoveryInvocationTx(ctx, *req.Recovery, true); err != nil {
 			return seam.OrphanInspection{}, err
 		}
 		if err = validateRecoveryInspectCommand(*req.Recovery, req.OperationID); err != nil {
 			return seam.OrphanInspection{}, err
 		}
-		if _, _, err = validateRecoverySourcePrincipal(ctx, nil, req.Recovery.Actor, req.OperationID); err != nil {
+		if _, _, err = validateRecoverySourcePrincipal(ctx, req.Recovery.Actor, req.OperationID); err != nil {
 			return seam.OrphanInspection{}, err
 		}
 	}
@@ -138,7 +137,7 @@ func (s *Store) InspectOrphan(ctx context.Context, req seam.OrphanInspectRequest
 	if c.native {
 		purpose = "native_inspection"
 	}
-	view, err := saveOrphanObservationTx(ctx, nil, req, c, observation, purpose)
+	view, err := saveOrphanObservationTx(ctx, req, c, observation, purpose)
 	if err != nil {
 		return view, err
 	}
@@ -146,7 +145,7 @@ func (s *Store) InspectOrphan(ctx context.Context, req seam.OrphanInspectRequest
 	return view, nil
 }
 
-func saveOrphanObservationTx(_ context.Context, _ *ledger.WriteTx, req seam.OrphanInspectRequest, c orphanCandidate, o seam.HostProcessObservation, purpose string) (seam.OrphanInspection, error) {
+func saveOrphanObservationTx(_ context.Context, req seam.OrphanInspectRequest, c orphanCandidate, o seam.HostProcessObservation, purpose string) (seam.OrphanInspection, error) {
 	view := seam.OrphanInspection{ObservationID: seam.NewOpaqueID(), OperationID: req.OperationID, ConversationID: req.ConversationID, HeadID: req.ExpectedHeadID, Generation: req.ExpectedGeneration, Owner: o, RemoteOutcome: "unknown", ReleaseAction: "", ReleaseAllowed: c.ordinary && c.identityKnown && o.State == "dead"}
 	if c.native && c.nativeValid {
 		view.ReleaseAction = "abandon_native"

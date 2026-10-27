@@ -6,7 +6,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func registeredWorkInvocationTx(ctx context.Context, _ catalogReader, operation seam.OpaqueID) (bool, error) {
+func registeredWorkInvocationTx(ctx context.Context, operation seam.OpaqueID) (bool, error) {
 	return joinWorkInvocationRegistered(ctx, operation)
 }
 
@@ -14,7 +14,7 @@ func registeredWorkInvocationTx(ctx context.Context, _ catalogReader, operation 
 // origin whose accepted execution target is the supplemental result's
 // conversation. The shared reader qualifies that invocation's full committed
 // rollover chain and retained accepted head before local ordering is checked.
-func qualifyConversationResultAnchorTx(ctx context.Context, q catalogQueryReader, producer seam.WorkProducerIdentity, origin seam.OpaqueID, later seam.Accepted, fileStores ...*TranscriptFiles) error {
+func qualifyConversationResultAnchorTx(ctx context.Context, producer seam.WorkProducerIdentity, origin seam.OpaqueID, later seam.Accepted, fileStores ...*TranscriptFiles) error {
 	anchorOperation, anchorSequence, laterSequence, found, err := joinConversationResultAnchor(ctx, origin, later)
 	if err != nil {
 		return err
@@ -22,7 +22,7 @@ func qualifyConversationResultAnchorTx(ctx context.Context, q catalogQueryReader
 	if !found {
 		return admissionProtocol("child_conversation_anchor", "The supplemental result is outside this child work origin's accepted execution conversations.")
 	}
-	anchor, err := ReadQualifiedWorkInvocationTx(ctx, q, producer, origin, anchorOperation, fileStores...)
+	anchor, err := ReadQualifiedWorkInvocationTx(ctx, producer, origin, anchorOperation, fileStores...)
 	if err != nil {
 		return err
 	}

@@ -19,7 +19,7 @@ type pathObservation struct {
 // or review manifests. It never enumerates a checkout.
 func (s *Store) observeRunPaths(ctx context.Context, endpoint seam.SurfaceEndpoint, run seam.OpaqueID) (map[string]pathObservation, error) {
 	if s.endpoints != nil {
-		if err := s.endpoints.ValidateEndpointReadTx(ctx, nil, endpoint); err != nil {
+		if err := s.endpoints.ValidateEndpointReadTx(ctx, endpoint); err != nil {
 			return nil, err
 		}
 	}

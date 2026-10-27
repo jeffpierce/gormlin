@@ -10,7 +10,7 @@ import (
 
 func (h *Host) latestRevert(ctx context.Context, endpoint seam.SurfaceEndpoint, proposalID seam.OpaqueID) (RevertReceipt, error) {
 	var receipt RevertReceipt
-	if err := h.endpoints.ValidateEndpointReadTx(ctx, nil, endpoint); err != nil {
+	if err := h.endpoints.ValidateEndpointReadTx(ctx, endpoint); err != nil {
 		return receipt, err
 	}
 	raw, err := h.latestReceipt(string(proposalID), string(endpoint.PrincipalID), "revert")
@@ -52,7 +52,7 @@ func (h *Host) reconcileRevert(ctx context.Context, endpoint seam.SurfaceEndpoin
 		return reply, err
 	}
 	requestDigest := digest(raw)
-	if err := h.endpoints.ValidateEndpointTx(ctx, nil, endpoint); err != nil {
+	if err := h.endpoints.ValidateEndpointTx(ctx, endpoint); err != nil {
 		return reply, err
 	}
 	var proposal Proposal

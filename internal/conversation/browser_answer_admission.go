@@ -3,7 +3,6 @@ package conversation
 import (
 	"context"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -19,13 +18,13 @@ type BrowserAnswerDispatch struct {
 // row exists (legacy terminal operation rows are handled by the caller), while
 // a found row may still be queued, held, or uncertain and must remain
 // recoverable by the caller.
-func ReadBrowserAnswerDispatch(ctx context.Context, q *ledger.ReadTx, operationID seam.OpaqueID) (BrowserAnswerDispatch, bool, error) {
+func ReadBrowserAnswerDispatch(ctx context.Context, operationID seam.OpaqueID) (BrowserAnswerDispatch, bool, error) {
 	var out BrowserAnswerDispatch
 	facts, err := readDispatchFacts(ctx, operationID)
 	if err != nil || !facts.Found {
 		return out, false, err
 	}
-	accepted, _, err := readAcceptedDispatch(ctx, q, operationID)
+	accepted, _, err := readAcceptedDispatch(ctx, operationID)
 	if err != nil {
 		return out, true, err
 	}

@@ -152,12 +152,12 @@ func (s *Store) admitChild(ctx context.Context, producer *WorkProducer, input se
 		return out, err
 	}
 	prepared := preparedSelection.inner
-	out, err = s.admitChildPreparedTx(ctx, nil, producer, prepared, parentBinding, parentRouteModel)
+	out, err = s.admitChildPreparedTx(ctx, producer, prepared, parentBinding, parentRouteModel)
 	if err != nil {
 		return out, err
 	}
 	if len(hooks) == 1 && hooks[0] != nil {
-		if err = hooks[0](ctx, nil, out); err != nil {
+		if err = hooks[0](ctx, out); err != nil {
 			return out, err
 		}
 	}

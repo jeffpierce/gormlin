@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/config"
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/modeldiscovery"
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/providerruntime"
@@ -28,7 +28,7 @@ func (retainedCredential) AuthClass() seam.AuthClass               { return seam
 
 func TestListReadsCanonicalRetainedRouteInventory(t *testing.T) {
 	ctx := context.Background()
-	db, err := ledger.Open(ctx, filepath.Join(t.TempDir(), "models.db"), nil)
+	db, err := homes.Open(filepath.Dir(filepath.Join(t.TempDir(), "models.db")), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
