@@ -31,7 +31,7 @@ type WorkProducer struct {
 // and resource authority. The callback is required because an identity alone
 // is not proof that the host still owns its resource.
 func (s *Store) NewWorkProducer(lifetime context.Context, identity seam.WorkProducerIdentity, validator WorkProducerValidator) (*WorkProducer, error) {
-	if s == nil || s.ledger == nil || lifetime == nil || lifetime.Err() != nil || !validProducerIdentity(identity) || validator == nil {
+	if s == nil || lifetime == nil || lifetime.Err() != nil || !validProducerIdentity(identity) || validator == nil {
 		return nil, producerUnavailable("producer_capability_invalid")
 	}
 	return &WorkProducer{store: s, lifetime: lifetime, identity: identity, validator: validator}, nil

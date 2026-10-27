@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -69,28 +68,17 @@ func (s *Store) ReadGoalChildAttributionSource(ctx context.Context, parentOperat
 }
 
 func (s *Store) readAcceptedOrigin(ctx context.Context, operation, principal seam.OpaqueID, accepted seam.Accepted) (*seam.AcceptedOrigin, error) {
-	tx, err := s.ledger.BeginRead(ctx)
+	dispatch, found, err := joinDispatch(ctx, operation)
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Close()
-	var raw string
-	if err = tx.QueryRow(ctx, `SELECT origin_json FROM dispatch_intents WHERE operation_id=?`, string(operation)).Scan(&raw); err != nil {
-		return nil, err
+	if !found || dispatch.Origin == nil || dispatch.Origin.ConversationID != accepted.ConversationID ||
+		dispatch.Endpoint.PrincipalID == "" || dispatch.Endpoint.PrincipalID != principal {
+		return nil, admissionProtocol("goal_attribution_origin_association", "The retained work origin does not match its accepted operation.")
 	}
-	if len(raw) > maxJournalPayload {
-		return nil, admissionProtocol("goal_attribution_origin_bounds", "The saved work origin exceeds its read bound.")
-	}
-	var saved struct {
-		Origin   *seam.AcceptedOrigin `json:"origin"`
-		Endpoint seam.SurfaceEndpoint `json:"endpoint"`
-	}
-	if json.Unmarshal([]byte(raw), &saved) != nil || saved.Origin == nil || saved.Origin.ConversationID != accepted.ConversationID ||
-		saved.Endpoint.PrincipalID == "" || saved.Endpoint.PrincipalID != principal {
-		return nil, admissionProtocol("goal_attribution_origin_association", "The saved work origin does not match its accepted operation.")
-	}
-	saved.Origin.Endpoint = saved.Endpoint
-	return saved.Origin, nil
+	origin := *dispatch.Origin
+	origin.Endpoint = dispatch.Endpoint
+	return &origin, nil
 }
 
 func sameOptionalOrigin(saved *seam.OpaqueID, actual seam.OpaqueID) bool {

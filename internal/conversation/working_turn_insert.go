@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -17,28 +16,29 @@ type workingTurnQuerier interface {
 	Query(context.Context, string, ...any) (*sql.Rows, error)
 }
 
-// The caller owns accepted-source qualification and the commit transaction.
-// Capture assistant stream coverage once, only when inserting its immutable
-// row. User/tool-result/steering rows do not advance assistant text coverage.
-func insertWorkingTurnTx(ctx context.Context, tx *ledger.WriteTx, operation seam.OpaqueID, turn seam.WorkingTurn) error {
-	content, links, digest, err := workingTurnPayload(turn)
-	if err != nil {
-		return err
-	}
-	var cutoff any
+// insertWorkingTurnTx records one immutable working turn for an operation.
+// The caller owns accepted-source qualification. Assistant stream coverage is
+// captured once, only when inserting its immutable turn: the newest stream
+// frame already appended for the operation. User/tool-result/steering turns
+// do not advance assistant text coverage.
+func insertWorkingTurnTx(_ context.Context, _ *ledger.WriteTx, operation seam.OpaqueID, turn seam.WorkingTurn) error {
+	work.mu.Lock()
+	defer work.mu.Unlock()
+	var cutoff int64 = -1
 	if turn.Role == seam.WorkingTurnAssistant {
-		var sequence int64
-		if err = tx.QueryRow(ctx, `SELECT COALESCE(MAX(conversation_sequence),0) FROM conversation_frames
-   WHERE operation_id=? AND schema_version=?`, operation, seam.SchemaStreamEvent).Scan(&sequence); err != nil {
-			return err
+		cutoff = 0
+		for key, frame := range work.frames {
+			if key.operation == operation && frame.SchemaVersion == seam.SchemaStreamEvent && frame.ConversationSequence > cutoff {
+				cutoff = frame.ConversationSequence
+			}
 		}
-		cutoff = sequence
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO live_control_working_turns
-  (operation_id,sequence,role,content_json,source_usage_attempt_id,control_links_json,digest,created_at,source_frame_sequence)
-  VALUES(?,?,?,?,?,?,?,?,?)`, operation, turn.Sequence, string(turn.Role), string(content),
-		turn.SourceUsageAttemptID, string(links), digest, time.Now().UTC().Format(time.RFC3339Nano), cutoff)
-	return err
+	list := work.turns[operation]
+	if uint64(len(list))+1 != turn.Sequence {
+		return admissionConflict("working_turn_sequence", "Working turns must use the next contiguous positive sequence.")
+	}
+	work.turns[operation] = append(list, storedWorkingTurn{turn: turn, frameCutoff: cutoff})
+	return nil
 }
 
 func workingTurnPayload(turn seam.WorkingTurn) (json.RawMessage, json.RawMessage, string, error) {

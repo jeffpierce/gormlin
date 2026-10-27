@@ -7,15 +7,15 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func qualifyJobProducerExecutor(ctx context.Context, tx *ledger.WriteTx, store *Store, hostID seam.OpaqueID, operationID seam.OpaqueID, original seam.SurfaceEndpoint) error {
-	claimed, exists, err := policyExecutionEndpointTx(ctx, tx, operationID)
+func qualifyJobProducerExecutor(ctx context.Context, _ *ledger.WriteTx, store *Store, hostID seam.OpaqueID, operationID seam.OpaqueID, original seam.SurfaceEndpoint) error {
+	claimed, exists, err := policyExecutionEndpointTx(ctx, nil, operationID)
 	if err != nil {
 		return err
 	}
 	if !exists || claimed.HostID != hostID {
 		return admissionConflict("job_source_host", "The job producer host differs from accepted provenance without a matching executor claim.")
 	}
-	if err := store.requireCurrentPolicyExecutorTx(ctx, tx, operationID); err != nil {
+	if err := store.requireCurrentPolicyExecutorTx(ctx, nil, operationID); err != nil {
 		return err
 	}
 	if claimed.PrincipalID != original.PrincipalID {

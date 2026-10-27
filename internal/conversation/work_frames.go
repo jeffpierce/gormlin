@@ -2,10 +2,8 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
-	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/ledger"
@@ -13,105 +11,83 @@ import (
 )
 
 // appendWorkFrameTx appends the one work-owned journal event admitted by the
-// wake contract. The origin and common owner are checked together, so a caller
+// wake contract. The origin and the frame are checked together, so a caller
 // cannot redirect a queued event to another conversation or operation.
-func appendWorkFrameTx(ctx context.Context, tx *ledger.WriteTx, workOriginID seam.OpaqueID, frame seam.ConversationFrame) (seam.ConversationFrame, error) {
-	if err := validateWorkFrameOwnerTx(ctx, tx, workOriginID, frame); err != nil {
+func appendWorkFrameTx(ctx context.Context, _ *ledger.WriteTx, workOriginID seam.OpaqueID, frame seam.ConversationFrame) (seam.ConversationFrame, error) {
+	if err := validateWorkFrameOwnerTx(ctx, nil, workOriginID, frame); err != nil {
 		return frame, err
 	}
 	if frame.SchemaVersion != seam.WorkQueuedSchema || frame.EventKey != "work.queued" {
 		return frame, journalError(seam.CodeProtocolUnqualified, "work_frame_schema", "Only the canonical work.queued frame is admitted for a work origin.")
 	}
-	return appendCanonicalFrameTx(ctx, tx, frame, nil)
+	return appendCanonicalFrameTx(ctx, nil, frame, nil)
 }
 
-func validateWorkFrameOwnerTx(ctx context.Context, tx *ledger.WriteTx, workOriginID seam.OpaqueID, frame seam.ConversationFrame) error {
+func validateWorkFrameOwnerTx(_ context.Context, _ *ledger.WriteTx, workOriginID seam.OpaqueID, frame seam.ConversationFrame) error {
 	if err := validateCanonicalFrame(frame); err != nil {
 		return err
 	}
 	if workOriginID == "" {
 		return journalError(seam.CodeProtocolUnqualified, "work_origin_missing", "The work origin is required for a work frame.")
 	}
-	var operationID, destinationID, registeredOrigin, ownerConversationID string
-	err := tx.QueryRow(ctx, `SELECT w.operation_id,w.destination_conversation_id,o.work_origin_id,o.conversation_id
-		FROM work_origins w JOIN conversation_frame_operations o ON o.operation_id=w.operation_id
-		WHERE w.work_origin_id=? AND w.origin_kind='wake'`, string(workOriginID)).Scan(
-		&operationID, &destinationID, &registeredOrigin, &ownerConversationID)
-	if errors.Is(err, sql.ErrNoRows) {
+	work.mu.Lock()
+	entry, ok := work.origins[workOriginID]
+	work.mu.Unlock()
+	if !ok || entry.origin.kind != "wake" {
 		return journalError(seam.CodeConversationMissing, "work_frame_owner_missing", "The work frame owner is unavailable.")
 	}
-	if err != nil {
-		return err
-	}
-	if registeredOrigin != string(workOriginID) || ownerConversationID != destinationID || operationID != string(frame.OperationID) || destinationID != string(frame.ConversationID) {
-		return journalError(seam.CodeProtocolUnqualified, "work_frame_owner_mismatch", "The work frame does not match its durable origin and destination.")
+	if entry.origin.operationID != frame.OperationID || entry.origin.target.ConversationID != frame.ConversationID {
+		return journalError(seam.CodeProtocolUnqualified, "work_frame_owner_mismatch", "The work frame does not match its origin and destination.")
 	}
 	return nil
 }
 
-// appendCanonicalFrameTx owns the shared bounded journal write after the
-// caller has authenticated its operation owner and any domain-specific guards.
-// It deliberately checks the replay row before allocating a sequence or ID.
-func appendCanonicalFrameTx(ctx context.Context, tx *ledger.WriteTx, frame seam.ConversationFrame, beforeInsert func() error, fileManagers ...*TranscriptFiles) (seam.ConversationFrame, error) {
+// appendCanonicalFrameTx owns the shared bounded in-process frame write after
+// the caller has authenticated its operation owner and any domain-specific
+// guards. It checks for the replay first, before allocating a sequence or ID.
+// beforeInsert runs only for a new frame. The transaction and file-manager
+// parameters are retained for existing callers; frames are in process and the
+// durable transcript is written by the transcript owner.
+func appendCanonicalFrameTx(ctx context.Context, _ *ledger.WriteTx, frame seam.ConversationFrame, beforeInsert func() error, _ ...*TranscriptFiles) (seam.ConversationFrame, error) {
 	if err := validateCanonicalFrame(frame); err != nil {
 		return frame, err
 	}
-	existing, err := scanFrame(tx.QueryRow(ctx, `SELECT frame_id,conversation_id,conversation_sequence,operation_id,schema_version,event_key,payload_json,created_at FROM conversation_frames WHERE operation_id=? AND event_key=?`, frame.OperationID, frame.EventKey))
-	if err == nil {
-		if existing.SchemaVersion != frame.SchemaVersion {
+	key := workFrameKey{frame.OperationID, frame.EventKey}
+	work.mu.Lock()
+	existing, replay := work.frames[key]
+	work.mu.Unlock()
+	if replay {
+		if existing.SchemaVersion != frame.SchemaVersion || string(existing.Payload) != string(frame.Payload) {
+			slog.Warn("frame identity reused with different content", "module", "conversation",
+				"operation_id", frame.OperationID, "event_key", frame.EventKey, "conversation_id", frame.ConversationID)
 			return frame, journalError(seam.CodeConversationActionConflict, "frame_identity_conflict", "A frame identity was reused with different content.")
 		}
-		canonicalPayload := existing.Payload
-		if existing.EventKey == "result" {
-			var files *TranscriptFiles
-			if len(fileManagers) > 0 {
-				files = fileManagers[0]
-			}
-			if files != nil {
-				ref, refErr := readTranscriptRef(ctx, tx, string(existing.ConversationID), "result", string(existing.OperationID))
-				if refErr != nil {
-					return frame, fmt.Errorf("load canonical result reference %s: %w", existing.OperationID, refErr)
-				}
-				canonicalPayload, err = files.ReadEntry(ctx, string(existing.ConversationID), ref)
-				if err != nil {
-					return frame, fmt.Errorf("load canonical result body %s: %w", existing.OperationID, err)
-				}
-			} else if err = requireFileRefManagerWhenReferenced(ctx, tx, string(existing.ConversationID), "result", string(existing.OperationID), nil); err != nil {
-				return frame, err
-			}
-		}
-		if string(canonicalPayload) != string(frame.Payload) {
-			return frame, journalError(seam.CodeConversationActionConflict, "frame_identity_conflict", "A frame identity was reused with different content.")
-		}
-		existing.Payload = canonicalPayload
 		return existing, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return frame, err
 	}
 	if beforeInsert != nil {
 		if err := beforeInsert(); err != nil {
 			return frame, err
 		}
 	}
-	if err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(conversation_sequence),0)+1 FROM conversation_frames WHERE conversation_id=?`, frame.ConversationID).Scan(&frame.ConversationSequence); err != nil {
-		return frame, err
+	work.mu.Lock()
+	if existing, replay = work.frames[key]; replay {
+		work.mu.Unlock()
+		return existing, nil
 	}
+	work.frameSeq[frame.ConversationID]++
+	frame.ConversationSequence = work.frameSeq[frame.ConversationID]
 	frame.FrameID = seam.NewOpaqueID()
 	if frame.CreatedAt.IsZero() {
 		frame.CreatedAt = time.Now().UTC()
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO conversation_frames(frame_id,conversation_id,conversation_sequence,operation_id,schema_version,event_key,payload_json,created_at) VALUES(?,?,?,?,?,?,?,?)`,
-		frame.FrameID, frame.ConversationID, frame.ConversationSequence, frame.OperationID, frame.SchemaVersion, frame.EventKey, string(frame.Payload), frame.CreatedAt.Format(time.RFC3339Nano)); err != nil {
-		return frame, err
-	}
+	work.frames[key] = frame
+	work.mu.Unlock()
+	slog.Debug("frame appended", "module", "conversation", "operation_id", frame.OperationID, "event_key", frame.EventKey,
+		"conversation_id", frame.ConversationID, "sequence", frame.ConversationSequence)
 	if frame.SchemaVersion == seam.SchemaHostPromptMetadata {
 		return frame, nil
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO frame_deliveries(attachment_id,frame_id)
-		SELECT a.attachment_id,? FROM conversation_attachments a JOIN surface_endpoints e ON e.endpoint_id=a.endpoint_id
-		WHERE a.conversation_id=? AND a.closed=0 AND e.closed=0 AND a.endpoint_generation=e.endpoint_generation`, frame.FrameID, frame.ConversationID)
-	return frame, err
+	return frame, joinFrameDelivery(ctx, frame)
 }
 
 func validateCanonicalFrame(frame seam.ConversationFrame) error {

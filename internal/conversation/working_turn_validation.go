@@ -10,15 +10,15 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func verifyFreshDeliveryUsage(ctx context.Context, tx *ledger.WriteTx, target seam.LiveControlTarget, deliveryID seam.OpaqueID) error {
-	if err := verifyWorkingUsage(ctx, tx, target, deliveryID); err != nil {
+func verifyFreshDeliveryUsage(ctx context.Context, _ *ledger.WriteTx, target seam.LiveControlTarget, deliveryID seam.OpaqueID) error {
+	if err := verifyWorkingUsage(ctx, nil, target, deliveryID); err != nil {
 		return err
 	}
-	source, _, err := readTargetUsage(ctx, tx, target.UsageAttemptID, target.OperationID)
+	source, _, err := readTargetUsage(ctx, nil, target.UsageAttemptID, target.OperationID)
 	if err != nil {
 		return err
 	}
-	delivery, _, err := readTargetUsage(ctx, tx, deliveryID, target.OperationID)
+	delivery, _, err := readTargetUsage(ctx, nil, deliveryID, target.OperationID)
 	if err != nil {
 		return err
 	}
@@ -41,12 +41,12 @@ func verifyFreshDeliveryUsage(ctx context.Context, tx *ledger.WriteTx, target se
 	return nil
 }
 
-func validateWorkingTurnControlText(ctx context.Context, tx *ledger.WriteTx, target seam.LiveControlTarget, turn seam.WorkingTurn) error {
+func validateWorkingTurnControlText(ctx context.Context, _ *ledger.WriteTx, target seam.LiveControlTarget, turn seam.WorkingTurn) error {
 	if len(turn.ControlLinks) != 1 {
 		return admissionProtocol("working_turn_control_count", "A correction working turn must contain exactly one control receipt link.")
 	}
 	link := turn.ControlLinks[0]
-	command, err := loadLiveControlTx(ctx, tx, seam.LiveControlActor{PrincipalID: target.PrincipalID}, link.CommandID)
+	command, err := loadLiveControlTx(ctx, nil, seam.LiveControlActor{PrincipalID: target.PrincipalID}, link.CommandID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return admissionProtocol("working_turn_control_missing", "The working-turn control receipt is unavailable.")
 	}

@@ -2,11 +2,7 @@ package conversation
 
 import (
 	"context"
-	"crypto/sha256"
-	"database/sql"
-	"encoding/hex"
-	"encoding/json"
-	"errors"
+	"sync"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/ledger"
@@ -30,44 +26,36 @@ func NewJobResultPublisher(store *Store, readTx JobResultReadTx) *JobResultPubli
 }
 
 func (p *JobResultPublisher) PublishJobResult(ctx context.Context, resultID seam.OpaqueID, currentRevision uint64) (out seam.JobResultPublication, err error) {
-	if p == nil || p.store == nil || p.store.ledger == nil || p.readTx == nil || resultID == "" {
+	if p == nil || p.store == nil || p.readTx == nil || resultID == "" {
 		return out, admissionProtocol("job_result_publisher", "The job result publication authority is unavailable.")
 	}
-	tx, err := p.store.ledger.BeginWrite(ctx)
-	if err != nil {
-		return out, err
-	}
-	defer tx.Rollback()
-	var saved string
-	err = tx.QueryRow(ctx, "SELECT publication_json FROM job_result_publications WHERE result_id=?", string(resultID)).Scan(&saved)
-	if err == nil {
-		out, err = readJobPublication(saved, resultID)
-		if err != nil {
-			return out, err
-		}
-		return out, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return out, err
+	jobPublishMu.Lock()
+	defer jobPublishMu.Unlock()
+	work.mu.Lock()
+	saved, published := work.publications[resultID]
+	work.mu.Unlock()
+	if published {
+		p.store.log.Debug("conversation.job_result.publication_replayed", "module", "conversation", "result_id", resultID, "wake_origin_id", saved.Wake.WorkOriginID)
+		return saved, nil
 	}
 	if currentRevision == 0 {
 		return out, admissionProtocol("job_result_revision", "The current configuration revision is unavailable.")
 	}
-	record, inputProducer, err := p.readTx(ctx, tx, resultID)
+	record, inputProducer, err := p.readTx(ctx, nil, resultID)
 	if err != nil {
 		return out, err
 	}
 	if record.ResultID != resultID || (record.State != seam.JobResultPending && record.State != seam.JobResultHeld) {
 		return out, admissionConflict("job_result_state", "The job result is not publishable.")
 	}
-	qualified, parent, err := p.store.qualifyJobProducerTx(ctx, tx, inputProducer)
+	qualified, parent, err := p.store.qualifyJobProducerTx(ctx, nil, inputProducer)
 	if err != nil {
 		return out, err
 	}
 	if err := validateJobResultSource(record.Result, qualified, parent); err != nil {
 		return out, err
 	}
-	current, err := coordinateTx(ctx, tx, parent.Conversation.ConversationID)
+	current, err := coordinateTx(ctx, nil, parent.Conversation.ConversationID)
 	if err != nil {
 		return out, err
 	}
@@ -89,33 +77,23 @@ func (p *JobResultPublisher) PublishJobResult(ctx context.Context, resultID seam
 	if err != nil {
 		return out, err
 	}
-	wakeAdmission, err := p.store.AdmitInboxWakeTx(ctx, tx, producer, wake)
+	wakeAdmission, err := p.store.AdmitInboxWakeTx(ctx, nil, producer, wake)
 	if err != nil {
 		return out, err
 	}
 	out = seam.JobResultPublication{
 		ResultID: resultID, ReceiptID: seam.NewOpaqueID(), Wake: wakeAdmission, CreatedAt: time.Now().UTC(),
 	}
-	publicationJSON, err := json.Marshal(out)
-	if err != nil || len(publicationJSON) > maxJournalPayload {
-		return out, admissionProtocol("job_result_publication_bounds", "The job result publication exceeds its bound.")
-	}
-	resultJSON, err := json.Marshal(record.Result)
-	if err != nil {
-		return out, err
-	}
-	sum := sha256.Sum256(resultJSON)
-	requestDigest := hex.EncodeToString(sum[:])
-	_, err = tx.Exec(ctx, "INSERT INTO job_result_publications(result_id,command_id,producer_key,request_digest,wake_origin_id,publication_json,created_at) VALUES(?,?,?,?,?,?,?)",
-		string(resultID), string(resultID), producerKeyFor(qualified), requestDigest, string(wakeAdmission.WorkOriginID), string(publicationJSON), out.CreatedAt.UTC().Format(time.RFC3339Nano))
-	if err != nil {
-		return out, err
-	}
-	if err = tx.Commit(); err != nil {
-		return out, err
-	}
+	work.mu.Lock()
+	work.publications[resultID] = out
+	work.mu.Unlock()
+	p.store.log.Info("conversation.job_result.published", "module", "conversation", "result_id", resultID,
+		"wake_origin_id", wakeAdmission.WorkOriginID, "job_id", record.Result.Source.JobID, "config_revision", currentRevision)
 	return out, nil
 }
+
+// jobPublishMu makes publishing one job result exactly once in this process.
+var jobPublishMu sync.Mutex
 
 func (s *Store) resultProducer(ctx context.Context, producer seam.JobProducer) (*WorkProducer, error) {
 	identity := seam.WorkProducerIdentity{
@@ -123,11 +101,11 @@ func (s *Store) resultProducer(ctx context.Context, producer seam.JobProducer) (
 		PrincipalID: producer.PrincipalID, StandingAgentID: producer.StandingAgentID,
 		ConversationID: producer.ConversationID,
 	}
-	return s.NewWorkProducer(ctx, identity, func(ctx context.Context, tx *ledger.WriteTx, got seam.WorkProducerIdentity, revision int64) error {
+	return s.NewWorkProducer(ctx, identity, func(ctx context.Context, _ *ledger.WriteTx, got seam.WorkProducerIdentity, revision int64) error {
 		if revision != 1 || got != identity {
 			return producerUnavailable("job_result_producer_revision")
 		}
-		actual, _, err := readMessageWorkResource(ctx, tx, producer.OperationID)
+		actual, _, err := readMessageWorkResource(ctx, nil, producer.OperationID)
 		if err != nil {
 			return err
 		}
@@ -146,13 +124,4 @@ func producerKeyFor(producer seam.JobProducer) string {
 	}
 	key, _ := producerKey(identity)
 	return key
-}
-
-func readJobPublication(raw string, resultID seam.OpaqueID) (seam.JobResultPublication, error) {
-	var out seam.JobResultPublication
-	if len(raw) > maxJournalPayload || json.Unmarshal([]byte(raw), &out) != nil ||
-		out.ResultID != resultID || out.Wake.WorkOriginID == "" || out.Wake.CommandID != resultID {
-		return out, admissionProtocol("job_result_publication_corrupt", "The saved job result publication is invalid.")
-	}
-	return out, nil
 }

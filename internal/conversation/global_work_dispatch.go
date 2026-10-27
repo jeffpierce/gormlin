@@ -2,12 +2,10 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
 	"fmt"
 	"sort"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -62,102 +60,36 @@ func (s *Store) readGlobalWorkActivity(ctx context.Context, agents []seam.Opaque
 	return activity
 }
 
+// readGlobalWorkCandidates joins the in-process active dispatches (with the
+// executor endpoint each is attributed to) and the operations still pending
+// without a dispatch, bounded by maxGlobalWorkCandidates.
 func (s *Store) readGlobalWorkCandidates(ctx context.Context) ([]globalWorkCandidate, error) {
-	tx, err := s.ledger.BeginRead(ctx)
+	active, err := joinActiveDispatchCandidates(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Close()
-	rows, err := tx.Query(ctx, `SELECT d.operation_id,d.state,d.origin_json,d.conversation_id,
-		c.standing_agent_id
-		FROM dispatch_intents d JOIN conversations c ON c.conversation_id=d.conversation_id
-		WHERE d.active=1 ORDER BY d.accepted_at,d.operation_id LIMIT ?`, maxGlobalWorkCandidates+1)
+	if len(active) > maxGlobalWorkCandidates {
+		return nil, fmt.Errorf("global work candidate read exceeded bound %d", maxGlobalWorkCandidates)
+	}
+	pending, err := joinPendingOperationCandidates(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := make([]globalWorkCandidate, 0, maxGlobalWorkCandidates)
-	seen := make(map[seam.OpaqueID]struct{})
-	for rows.Next() {
-		var id, state, raw, conversation, agent string
-		if err := rows.Scan(&id, &state, &raw, &conversation, &agent); err != nil {
-			return nil, err
-		}
-		if len(out) == maxGlobalWorkCandidates {
-			return nil, fmt.Errorf("global work candidate read exceeded bound %d", maxGlobalWorkCandidates)
-		}
-		var origin struct {
-			Endpoint seam.SurfaceEndpoint `json:"endpoint"`
-		}
-		if err := json.Unmarshal([]byte(raw), &origin); err != nil {
-			return nil, fmt.Errorf("global work operation %s has invalid origin: %w", id, err)
-		}
-		operation := seam.OpaqueID(id)
-		endpoint, err := globalWorkExecutorEndpoint(ctx, tx, operation, origin.Endpoint)
-		if err != nil {
-			return nil, fmt.Errorf("global work operation %s executor qualification failed: %w", id, err)
-		}
-		candidate := globalWorkCandidate{
-			operation: operation, conversation: seam.OpaqueID(conversation),
-			agent: seam.OpaqueID(agent), state: state, endpoint: endpoint,
-		}
+	out := append(make([]globalWorkCandidate, 0, len(active)+len(pending)), active...)
+	seen := make(map[seam.OpaqueID]struct{}, len(active))
+	for _, candidate := range active {
 		seen[candidate.operation] = struct{}{}
-		out = append(out, candidate)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	rows, err = tx.Query(ctx, `SELECT o.operation_id,o.state,o.conversation_id,c.standing_agent_id
-		FROM operations o JOIN conversations c ON c.conversation_id=o.conversation_id
-		WHERE o.state IN('pending','accepted','cancelling','held','uncertain')
-		  AND NOT EXISTS (SELECT 1 FROM dispatch_intents d WHERE d.operation_id=o.operation_id AND d.active=1)
-		ORDER BY o.accepted_at,o.operation_id LIMIT ?`, maxGlobalWorkCandidates+1)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id, state, conversation, agent string
-		if err := rows.Scan(&id, &state, &conversation, &agent); err != nil {
-			return nil, err
-		}
-		if len(out) == maxGlobalWorkCandidates {
-			return nil, fmt.Errorf("global work compatibility read exceeded bound %d", maxGlobalWorkCandidates)
-		}
-		operation := seam.OpaqueID(id)
-		if _, ok := seen[operation]; ok {
+	for _, candidate := range pending {
+		if _, ok := seen[candidate.operation]; ok {
 			continue
 		}
-		seen[operation] = struct{}{}
-		out = append(out, globalWorkCandidate{operation: operation, state: state, conversation: seam.OpaqueID(conversation), agent: seam.OpaqueID(agent)})
+		if len(out) >= maxGlobalWorkCandidates {
+			return nil, fmt.Errorf("global work compatibility read exceeded bound %d", maxGlobalWorkCandidates)
+		}
+		out = append(out, candidate)
 	}
-	return out, rows.Err()
-}
-
-// globalWorkExecutorEndpoint uses the durable cold-owner claim only for local
-// activity matching. The accepted origin remains immutable and is never
-// rewritten into the candidate's provenance.
-func globalWorkExecutorEndpoint(ctx context.Context, q *ledger.ReadTx, operation seam.OpaqueID, origin seam.SurfaceEndpoint) (seam.SurfaceEndpoint, error) {
-	claimed, exists, err := policyExecutionEndpointTx(ctx, q, operation)
-	if err != nil {
-		return seam.SurfaceEndpoint{}, err
-	}
-	if !exists {
-		return origin, nil // Explicit legacy schema or initial unclaimed executor.
-	}
-	if !validPolicyExecutorEndpoint(origin) || claimed.PrincipalID != origin.PrincipalID {
-		return seam.SurfaceEndpoint{}, policyParkMalformed("global_work_executor_provenance_mismatch", nil)
-	}
-	// A closed endpoint is still valid provenance for a liveness observation:
-	// observeDispatch will fail to match it to the current executor and report
-	// uncertainty. Admission/effect paths separately require an open endpoint.
-	if _, err := endpointStateTx(ctx, q, claimed); err != nil {
-		return seam.SurfaceEndpoint{}, err
-	}
-	return claimed, nil
+	return out, nil
 }
 
 func (s *Store) observeDispatch(candidates []globalWorkCandidate, activity globalWorkActivity) (running, holds, uncertain int, operations []seam.ActiveWorkItem) {
@@ -204,22 +136,17 @@ func (s *Store) observeDispatch(candidates []globalWorkCandidate, activity globa
 	return running, holds, uncertain, operations
 }
 
-func (s *Store) readIndependentDAGHolds(ctx context.Context) (int, error) {
-	tx, err := s.ledger.BeginRead(ctx)
+// readIndependentDAGHolds counts held DAG runs from their job files.
+func (s *Store) readIndependentDAGHolds(_ context.Context) (int, error) {
+	jobs, err := s.ledger.Homes().Jobs.List("dag")
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("global work dag-job read: %w", err)
 	}
-	defer tx.Close()
-	var holds int
-	err = tx.QueryRow(ctx, `SELECT COALESCE(SUM(CASE WHEN t.state='held'
-		AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.operation_id=a.operation_id
-			AND o.state IN('pending','accepted','cancelling','held','uncertain'))
-		AND NOT EXISTS (SELECT 1 FROM dispatch_intents d WHERE d.operation_id=a.operation_id AND d.active=1)
-		THEN 1 ELSE 0 END),0)
-		FROM dag_tasks t LEFT JOIN dag_attempts a ON a.attempt_id=t.current_attempt_id`).Scan(&holds)
-	return holds, err
+	holds := 0
+	for _, job := range jobs {
+		if job.State == jobfiles.StateHeld {
+			holds++
+		}
+	}
+	return holds, nil
 }
-
-var _ interface {
-	Query(context.Context, string, ...any) (*sql.Rows, error)
-} = (*ledger.ReadTx)(nil)

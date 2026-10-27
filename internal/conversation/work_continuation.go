@@ -2,7 +2,7 @@ package conversation
 
 import (
 	"context"
-	"encoding/json"
+	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -15,54 +15,53 @@ func validateWorkContinuationScope(ctx context.Context, q catalogReader, cmd sea
 	if err := requireNoWorkOperatorStop(ctx, q, cmd.WorkOriginID); err != nil {
 		return err
 	}
-	var phase, sourceOperation, successorJSON string
-	if err := q.QueryRow(ctx, "SELECT phase,source_operation_id,COALESCE(successor_json,'') FROM conversation_context_rollovers WHERE command_id=?", cmd.RolloverCommandID).Scan(&phase, &sourceOperation, &successorJSON); err != nil {
+	rollover, err := readContextRolloverTx(ctx, nil, cmd.RolloverCommandID)
+	if err != nil {
 		return err
 	}
-	var latestOperation string
-	if err := q.QueryRow(ctx, "SELECT operation_id FROM (SELECT operation_id,1 sequence FROM work_invocations WHERE work_origin_id=? UNION ALL SELECT operation_id,sequence FROM work_continuation_invocations WHERE work_origin_id=?) ORDER BY sequence DESC LIMIT 1", cmd.WorkOriginID, cmd.WorkOriginID).Scan(&latestOperation); err != nil {
-		return err
+	work.mu.Lock()
+	latest, ok := work.latestInvocationLocked(cmd.WorkOriginID)
+	work.mu.Unlock()
+	if !ok {
+		return conversationMissing("work_invocation_missing")
 	}
-	if latestOperation != string(cmd.PreviousOperationID) || sourceOperation != latestOperation {
+	if latest.OperationID != string(cmd.PreviousOperationID) || string(rollover.SourceOperationID) != latest.OperationID {
+		slog.Info("work continuation refused", "module", "conversation", "work_origin_id", cmd.WorkOriginID,
+			"reason", "predecessor", "latest_operation_id", latest.OperationID, "previous_operation_id", cmd.PreviousOperationID)
 		return admissionConflict("work_continuation_predecessor", "The successor does not follow the exact latest accepted invocation.")
 	}
-	if phase != "committed" || successorJSON == "" {
+	if rollover.Phase != "committed" || rollover.Successor == nil {
 		return admissionConflict("work_continuation_rollover", "The exact predecessor rollover has not committed.")
 	}
-	var successor seam.ConversationCoordinate
-	if err := json.Unmarshal([]byte(successorJSON), &successor); err != nil || successor.ConversationID != cmd.Target.ConversationID || successor.StandingAgentID != cmd.Target.StandingAgentID {
+	successor := *rollover.Successor
+	if successor.ConversationID != cmd.Target.ConversationID || successor.StandingAgentID != cmd.Target.StandingAgentID {
 		return admissionConflict("work_continuation_target", "The successor target differs from the committed rollover.")
 	}
 	return nil
 }
 
-func (s *Store) validateWorkContinuationTx(ctx context.Context, tx *ledger.WriteTx, cmd seam.WorkDispatchCommand, originalOperation seam.OpaqueID) error {
-	if err := validateWorkContinuationScope(ctx, tx, cmd); err != nil {
+func (s *Store) validateWorkContinuationTx(ctx context.Context, _ *ledger.WriteTx, cmd seam.WorkDispatchCommand, originalOperation seam.OpaqueID) error {
+	if err := validateWorkContinuationScope(ctx, nil, cmd); err != nil {
 		return err
 	}
-	var currentSequence int64
-	if err := tx.QueryRow(ctx, "SELECT sequence FROM (SELECT 1 sequence FROM work_invocations WHERE work_origin_id=? UNION ALL SELECT sequence FROM work_continuation_invocations WHERE work_origin_id=?) ORDER BY sequence DESC LIMIT 1", cmd.WorkOriginID, cmd.WorkOriginID).Scan(&currentSequence); err != nil {
-		return err
+	work.mu.Lock()
+	latest, ok := work.latestInvocationLocked(cmd.WorkOriginID)
+	work.mu.Unlock()
+	if !ok {
+		return conversationMissing("work_invocation_missing")
 	}
-	if currentSequence+1 != int64(cmd.Sequence) {
+	if latest.Invocation.Sequence+1 != cmd.Sequence {
 		return admissionConflict("work_continuation_order", "A prior successor invocation changed.")
 	}
-	var currentOperation string
-	if err := tx.QueryRow(ctx, "SELECT operation_id FROM (SELECT operation_id,1 sequence FROM work_invocations WHERE work_origin_id=? UNION ALL SELECT operation_id,sequence FROM work_continuation_invocations WHERE work_origin_id=?) ORDER BY sequence DESC LIMIT 1", cmd.WorkOriginID, cmd.WorkOriginID).Scan(&currentOperation); err != nil {
-		return err
-	}
-	if currentOperation != string(cmd.PreviousOperationID) || (currentOperation == string(originalOperation) && cmd.Sequence != 2) {
+	if latest.OperationID != string(cmd.PreviousOperationID) || (latest.OperationID == string(originalOperation) && cmd.Sequence != 2) {
 		return admissionConflict("work_continuation_predecessor", "The successor does not follow the latest accepted invocation.")
 	}
-	items, sourceChanged, err := s.pendingInboxTx(ctx, tx, cmd.Target.ConversationID, false)
+	items, sourceChanged, err := s.pendingInboxTx(ctx, nil, cmd.Target.ConversationID, false)
 	if err != nil {
 		return err
 	}
 	if sourceChanged {
 		return errInboxLifecycleChanged
 	}
-	if err = validatePendingInboxSnapshot(items, cmd.InboxItems, cmd.InboxBatch); err != nil {
-		return err
-	}
-	return nil
+	return validatePendingInboxSnapshot(items, cmd.InboxItems, cmd.InboxBatch)
 }

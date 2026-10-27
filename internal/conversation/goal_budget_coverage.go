@@ -12,7 +12,7 @@ import (
 
 func (s *Store) ReadGoalAcceptedWork(ctx context.Context, query seam.GoalAcceptedWorkQuery) (seam.GoalAcceptedWorkHistory, error) {
 	out := seam.GoalAcceptedWorkHistory{ObservedAt: time.Now().UTC()}
-	if s == nil || s.ledger == nil || query.GoalID == "" || query.PrincipalID == "" || query.CreatedAt.IsZero() {
+	if s == nil || query.GoalID == "" || query.PrincipalID == "" || query.CreatedAt.IsZero() {
 		return out, fmt.Errorf("conversation: exact goal work scope is required")
 	}
 	target := query.Target
@@ -26,57 +26,37 @@ func (s *Store) ReadGoalAcceptedWork(ctx context.Context, query seam.GoalAccepte
 		out.Reason = "goal target chain differs from its retained links"
 		return out, nil
 	}
-	tx, err := s.ledger.BeginRead(ctx)
+	principal, err := joinPrincipalID(ctx)
 	if err != nil {
 		return out, err
 	}
-	defer tx.Close()
-	var principal string
-	if err = tx.QueryRow(ctx, `SELECT principal_id FROM conversation_principals WHERE singleton=1`).Scan(&principal); err != nil {
-		return out, err
-	}
-	if principal != string(query.PrincipalID) {
+	if principal != query.PrincipalID {
 		out.Reason = "goal principal differs from conversation owner"
 		return out, nil
 	}
-	if err = validateCoverageCoordinate(ctx, tx, target.StandingAgentID, target.Original); err != nil {
+	if err = validateCoverageCoordinate(ctx, nil, target.StandingAgentID, target.Original); err != nil {
 		out.Reason = "goal original coordinate is not retained"
 		return out, nil
 	}
 	for _, coordinate := range coordinates {
-		if err = validateCoverageCoordinate(ctx, tx, target.StandingAgentID, coordinate); err != nil {
+		if err = validateCoverageCoordinate(ctx, nil, target.StandingAgentID, coordinate); err != nil {
 			out.Reason = "goal target coordinate is not retained"
 			return out, nil
 		}
 	}
-	if err = validateCoverageTip(ctx, tx, target); err != nil {
+	if err = validateCoverageTip(ctx, nil, target); err != nil {
 		out.Reason = "goal target is no longer the exact current chain"
 		return out, nil
 	}
 	for _, coordinate := range coordinates {
-		rows, queryErr := tx.Query(ctx, `SELECT accepted_at FROM dispatch_intents WHERE conversation_id=?`, string(coordinate.ConversationID))
-		if queryErr != nil {
-			return out, queryErr
+		times, timesErr := joinAcceptedTimes(ctx, coordinate.ConversationID)
+		if timesErr != nil {
+			return out, timesErr
 		}
-		for rows.Next() {
-			var stamp string
-			if queryErr = rows.Scan(&stamp); queryErr != nil {
-				rows.Close()
-				return out, queryErr
-			}
-			acceptedAt, parseErr := time.Parse(time.RFC3339Nano, stamp)
-			if parseErr != nil {
-				rows.Close()
-				return out, fmt.Errorf("conversation: accepted operation timestamp is invalid")
-			}
+		for _, acceptedAt := range times {
 			if !acceptedAt.Before(query.CreatedAt) {
 				out.AcceptedOperationCount++
 			}
-		}
-		queryErr = rows.Err()
-		rows.Close()
-		if queryErr != nil {
-			return out, queryErr
 		}
 	}
 	out.Complete = true
@@ -116,56 +96,49 @@ type goalCoverageReader interface {
 	QueryRow(context.Context, string, ...any) *sql.Row
 }
 
-func validateCoverageCoordinate(ctx context.Context, query goalCoverageReader, standing seam.OpaqueID, coordinate seam.ConversationCoordinate) error {
-	var actualStanding string
-	if err := query.QueryRow(ctx, `SELECT standing_agent_id FROM conversations WHERE conversation_id=?`, string(coordinate.ConversationID)).Scan(&actualStanding); err != nil {
+func validateCoverageCoordinate(ctx context.Context, _ goalCoverageReader, standing seam.OpaqueID, coordinate seam.ConversationCoordinate) error {
+	actualStanding, err := joinStandingAgent(ctx, coordinate.ConversationID)
+	if err != nil {
 		return err
 	}
-	if actualStanding != string(standing) {
+	if actualStanding != standing {
 		return fmt.Errorf("conversation: goal target standing agent changed")
 	}
-	var retained int
-	if err := query.QueryRow(ctx, `SELECT count(*) FROM conversation_heads WHERE conversation_id=? AND head_id=? AND generation=?`,
-		string(coordinate.ConversationID), string(coordinate.HeadID), coordinate.Generation).Scan(&retained); err != nil {
+	retained, err := joinHeadRetained(ctx, coordinate)
+	if err != nil {
 		return err
 	}
-	if retained != 1 {
+	if !retained {
 		return fmt.Errorf("conversation: goal target head is not retained")
 	}
 	return nil
 }
 
-func validateCoverageTip(ctx context.Context, tx *ledger.ReadTx, target seam.GoalTarget) error {
-	var latestHead string
-	var latestGeneration int
-	if err := tx.QueryRow(ctx, `SELECT head_id,generation FROM conversation_heads WHERE conversation_id=? ORDER BY generation DESC LIMIT 1`,
-		string(target.Current.ConversationID)).Scan(&latestHead, &latestGeneration); err != nil {
+func validateCoverageTip(ctx context.Context, _ *ledger.ReadTx, target seam.GoalTarget) error {
+	latestHead, latestGeneration, err := joinLatestHead(ctx, target.Current.ConversationID)
+	if err != nil {
 		return err
 	}
-	if latestHead != string(target.Current.HeadID) || latestGeneration != target.Current.Generation {
+	if latestHead != target.Current.HeadID || latestGeneration != target.Current.Generation {
 		return fmt.Errorf("conversation: goal target tip changed")
 	}
-	var successor string
-	err := tx.QueryRow(ctx, `SELECT command_id FROM conversation_context_rollovers WHERE predecessor_conversation_id=?`, string(target.Current.ConversationID)).Scan(&successor)
-	if err != nil && err != sql.ErrNoRows {
+	if _, later, err := joinRolloverByPredecessor(ctx, target.Current.ConversationID); err != nil {
 		return err
-	}
-	if err == nil {
+	} else if later {
 		return fmt.Errorf("conversation: goal target has a later rollover")
 	}
 	for _, link := range target.SuccessorLinks {
-		if err := validateCoverageCoordinate(ctx, tx, target.StandingAgentID, link.Predecessor); err != nil {
+		if err := validateCoverageCoordinate(ctx, nil, target.StandingAgentID, link.Predecessor); err != nil {
 			return fmt.Errorf("conversation: goal rollover predecessor is not retained")
 		}
-		if err := validateCoverageCoordinate(ctx, tx, target.StandingAgentID, link.Successor); err != nil {
+		if err := validateCoverageCoordinate(ctx, nil, target.StandingAgentID, link.Successor); err != nil {
 			return fmt.Errorf("conversation: goal rollover successor is not retained")
 		}
-		var command string
-		err = tx.QueryRow(ctx, `SELECT command_id FROM conversation_context_rollovers WHERE predecessor_conversation_id=?`, string(link.Predecessor.ConversationID)).Scan(&command)
-		if err != nil {
+		command, found, err := joinRolloverByPredecessor(ctx, link.Predecessor.ConversationID)
+		if err != nil || !found {
 			return fmt.Errorf("conversation: retained goal target link is unavailable")
 		}
-		rollover, readErr := readContextRolloverTx(ctx, tx, seam.OpaqueID(command))
+		rollover, readErr := readContextRolloverTx(ctx, nil, command)
 		if readErr != nil || rollover.CommandID != link.RolloverCommandID || rollover.Phase != "committed" || rollover.Successor == nil ||
 			rollover.Predecessor != link.Predecessor || *rollover.Successor != link.Successor || !rollover.UpdatedAt.Equal(link.CommittedAt) {
 			return fmt.Errorf("conversation: goal target rollover differs from retained link")

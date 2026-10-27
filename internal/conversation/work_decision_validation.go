@@ -2,8 +2,6 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"reflect"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -63,21 +61,23 @@ func validateDecisionCommand(actual, expected seam.SendCommand, a seam.Accepted,
 	return validateDecisionObservation(command, actual.Origin.Work.OriginOperationID, a, outcome)
 }
 
-func decisionCommandCollision(ctx context.Context, q catalogReader, commandID, originID seam.OpaqueID) error {
-	var owner string
-	err := q.QueryRow(ctx, `SELECT work_origin_id FROM work_dispatch_decisions WHERE command_id=?`, commandID).Scan(&owner)
-	if err == nil {
+func decisionCommandCollision(ctx context.Context, _ catalogReader, commandID, originID seam.OpaqueID) error {
+	work.mu.Lock()
+	_, decided := work.decided[commandID]
+	planOrigin, planned := work.planCommands[commandID]
+	work.mu.Unlock()
+	if decided {
 		return admissionConflict("command_already_decided", "This command identity already has a saved decision.")
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
+	if planned && planOrigin != originID {
+		return admissionConflict("command_already_used", "This command identity already belongs to an action.")
+	}
+	taken, err := joinCommandTaken(ctx, commandID)
+	if err != nil {
 		return err
 	}
-	err = q.QueryRow(ctx, `SELECT operation_id FROM dispatch_intents WHERE command_id=? UNION ALL SELECT operation_id FROM operations WHERE command_id=? UNION ALL SELECT operation_id FROM conversation_actions WHERE command_id=? UNION ALL SELECT operation_id FROM child_stop_intents WHERE command_id=? UNION ALL SELECT command_id FROM work_execution_plans WHERE command_id=? AND work_origin_id<>? LIMIT 1`, commandID, commandID, commandID, commandID, commandID, originID).Scan(&owner)
-	if err == nil {
-		return admissionConflict("command_already_used", "This command identity already belongs to a durable action.")
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return err
+	if taken {
+		return admissionConflict("command_already_used", "This command identity already belongs to an action.")
 	}
 	return nil
 }

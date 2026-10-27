@@ -2,9 +2,8 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
+
 	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -13,43 +12,30 @@ func (s *Store) EnrollWorkExecution(ctx context.Context, p *WorkProducer, c seam
 	if err = p.validFor(s); err != nil {
 		return out, err
 	}
-	tx, err := s.ledger.BeginWrite(ctx)
+	workAdmitMu.Lock()
+	defer workAdmitMu.Unlock()
+	out, err = s.enrollWorkExecutionTx(ctx, nil, p, c)
 	if err != nil {
-		return out, err
-	}
-	defer tx.Rollback()
-	out, err = s.enrollWorkExecutionTx(ctx, tx, p, c)
-	if err != nil {
+		s.log.Warn("conversation.work.execution_enroll_refused", "module", "conversation", "work_origin_id", c.WorkOriginID, "code", admissionErrorCode(err), "cause_type", admissionErrorCause(err))
 		return out, err
 	}
 	if err = p.validFor(s); err != nil {
 		return out, err
 	}
-	if err = tx.Commit(); err != nil {
-		return out, err
-	}
-	s.log.Info("conversation.work.execution_enrolled", "receipt", true, "module", "conversation", "work_origin_id", out.Command.WorkOriginID, "sequence", out.Sequence, "origin_kind", out.OriginKind, "conversation_id", out.Target.ConversationID, "config_revision", out.Command.ExpectedConfigRevision)
+	s.log.Info("conversation.work.execution_enrolled", "module", "conversation", "work_origin_id", out.Command.WorkOriginID, "sequence", out.Sequence, "origin_kind", out.OriginKind, "conversation_id", out.Target.ConversationID, "config_revision", out.Command.ExpectedConfigRevision)
 	return out, nil
 }
+
 func (s *Store) ReadWorkExecution(ctx context.Context, p *WorkProducer, origin seam.OpaqueID) (out seam.WorkExecutionSnapshot, err error) {
-	if err = p.validFor(s); err != nil {
-		return out, err
-	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return out, err
-	}
-	defer tx.Close()
-	return s.ReadWorkExecutionTx(ctx, tx, p, origin)
+	return s.ReadWorkExecutionTx(ctx, nil, p, origin)
 }
 
-// ReadWorkExecutionTx reads one execution snapshot from the caller's read
-// transaction. It keeps enrollment, plan, decision, invocation, and result
-// observations on one ledger snapshot for projections that already hold a
-// wider read transaction.
-func (s *Store) ReadWorkExecutionTx(ctx context.Context, tx *ledger.ReadTx, p *WorkProducer, origin seam.OpaqueID) (out seam.WorkExecutionSnapshot, err error) {
-	if s == nil || s.ledger == nil || tx == nil || !tx.BelongsTo(s.ledger) {
-		return out, errors.New("conversation: execution read transaction is not owned by store")
+// ReadWorkExecutionTx reads one execution snapshot: enrollment, plan,
+// decision, invocation and result observations. The transaction parameter is
+// retained for callers that still pass one; the state is in process.
+func (s *Store) ReadWorkExecutionTx(ctx context.Context, _ *ledger.ReadTx, p *WorkProducer, origin seam.OpaqueID) (out seam.WorkExecutionSnapshot, err error) {
+	if s == nil {
+		return out, producerUnavailable("execution_store_missing")
 	}
 	if err = p.validFor(s); err != nil {
 		return out, err
@@ -58,7 +44,7 @@ func (s *Store) ReadWorkExecutionTx(ctx context.Context, tx *ledger.ReadTx, p *W
 	if err != nil {
 		return out, err
 	}
-	out.Enrollment, err = s.readExecutionEnrollment(ctx, tx, key, origin)
+	out.Enrollment, err = s.readExecutionEnrollment(ctx, nil, key, origin)
 	if err != nil {
 		return out, err
 	}
@@ -66,73 +52,45 @@ func (s *Store) ReadWorkExecutionTx(ctx context.Context, tx *ledger.ReadTx, p *W
 		return out, producerUnavailable("producer_scope_mismatch")
 	}
 	if out.Enrollment.OriginKind == "child" {
-		out.Stop, err = readChildStopTx(ctx, tx, p, origin)
+		out.Stop, err = readChildStopTx(ctx, nil, p, origin)
 		if err != nil {
 			return out, err
 		}
-		out.OperatorStop, err = readWorkOperatorStopTx(ctx, tx, p, origin)
+		out.OperatorStop, err = readWorkOperatorStopTx(ctx, nil, p, origin)
 		if err != nil {
 			return out, err
 		}
 	}
-	out.CurrentTarget, err = coordinateTx(ctx, tx, out.Enrollment.Target.ConversationID)
+	out.CurrentTarget, err = coordinateTx(ctx, nil, out.Enrollment.Target.ConversationID)
 	if err != nil {
 		return out, err
 	}
 	if out.CurrentTarget.StandingAgentID != out.Enrollment.Target.StandingAgentID {
 		return out, generationStale("execution_target_identity")
 	}
-	var active int
-	err = tx.QueryRow(ctx, "SELECT active FROM dispatch_intents WHERE conversation_id=? AND active=1", out.CurrentTarget.ConversationID).Scan(&active)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	_, out.Active, err = joinActiveDispatch(ctx, out.CurrentTarget.ConversationID)
+	if err != nil {
 		return out, err
 	}
-	out.Active = active != 0
-	if inv, e := readLatestWorkInvocationTx(ctx, tx, key, origin, s.transcriptFiles); e == nil {
-		if err = readOriginalWorkResultTx(ctx, tx, &inv, s.transcriptFiles); err != nil {
+	if inv, e := readLatestWorkInvocationTx(ctx, nil, key, origin); e == nil {
+		if err = readOriginalWorkResultTx(ctx, nil, &inv); err != nil {
 			return out, err
 		}
 		out.Invocation = &inv.Invocation
-		var commandID, phase, successorJSON string
-		rollErr := tx.QueryRow(ctx, "SELECT command_id,phase,COALESCE(successor_json,'') FROM conversation_context_rollovers WHERE source_operation_id=?", inv.OperationID).Scan(&commandID, &phase, &successorJSON)
-		if rollErr != nil && !errors.Is(rollErr, sql.ErrNoRows) {
-			return out, rollErr
-		}
-		if rollErr == nil {
-			out.RolloverCommandID = seam.OpaqueID(commandID)
-			switch phase {
-			case "started", "handoff_ready":
-				out.RolloverPending = true
-			case "committed":
-				var committed seam.ConversationCoordinate
-				if json.Unmarshal([]byte(successorJSON), &committed) != nil || committed.ConversationID == "" || committed.StandingAgentID != out.Enrollment.Target.StandingAgentID {
-					return out, admissionProtocol("work_rollover_successor", "The committed work successor is invalid.")
-				}
-				successor, e := coordinateTx(ctx, tx, committed.ConversationID)
-				if e != nil {
-					return out, e
-				}
-				if successor.StandingAgentID != committed.StandingAgentID {
-					return out, admissionProtocol("work_rollover_successor", "The committed work successor is unavailable.")
-				}
-				out.CurrentTarget = successor
-				if err = tx.QueryRow(ctx, "SELECT count(*) FROM dispatch_intents WHERE conversation_id=? AND active=1", successor.ConversationID).Scan(&active); err != nil {
-					return out, err
-				}
-				out.Active = active != 0
-			}
+		if err = s.applyExecutionRollover(ctx, &out, inv); err != nil {
+			return out, err
 		}
 	} else if !isWorkInvocationMissing(e) {
 		return out, e
 	}
-	out.Plan, _, err = readExecutionPlan(ctx, tx, origin)
+	out.Plan, _, err = readExecutionPlan(ctx, nil, origin)
 	if err != nil {
 		return out, err
 	}
 	if out.Plan != nil && (out.Plan.ProducerRevision != out.Enrollment.Command.ProducerRevision || out.Plan.Target.StandingAgentID != out.CurrentTarget.StandingAgentID) {
 		return out, admissionProtocol("execution_plan_scope", "The plan is outside its enrollment scope.")
 	}
-	out.Decision, err = s.checkedExecutionDecision(ctx, tx, p, out.Plan)
+	out.Decision, err = s.checkedExecutionDecision(ctx, nil, p, out.Plan)
 	if err != nil {
 		return out, err
 	}
@@ -147,4 +105,37 @@ func (s *Store) ReadWorkExecutionTx(ctx context.Context, tx *ledger.ReadTx, p *W
 		return seam.WorkExecutionSnapshot{}, admissionProtocol("execution_bounds", "The execution snapshot exceeds its bound.")
 	}
 	return out, nil
+}
+
+// applyExecutionRollover folds the latest invocation's context rollover into
+// the snapshot: a pending handoff, or the committed successor as the target.
+func (s *Store) applyExecutionRollover(ctx context.Context, out *seam.WorkExecutionSnapshot, inv workInvocationStored) error {
+	command, found, err := joinRolloverCommandBySource(ctx, seam.OpaqueID(inv.OperationID))
+	if err != nil || !found {
+		return err
+	}
+	rollover, err := readContextRolloverTx(ctx, nil, command)
+	if err != nil {
+		return err
+	}
+	out.RolloverCommandID = rollover.CommandID
+	switch rollover.Phase {
+	case "started", "handoff_ready":
+		out.RolloverPending = true
+	case "committed":
+		if rollover.Successor == nil || rollover.Successor.ConversationID == "" || rollover.Successor.StandingAgentID != out.Enrollment.Target.StandingAgentID {
+			return admissionProtocol("work_rollover_successor", "The committed work successor is invalid.")
+		}
+		successor, e := coordinateTx(ctx, nil, rollover.Successor.ConversationID)
+		if e != nil {
+			return e
+		}
+		if successor.StandingAgentID != rollover.Successor.StandingAgentID {
+			return admissionProtocol("work_rollover_successor", "The committed work successor is unavailable.")
+		}
+		out.CurrentTarget = successor
+		_, out.Active, err = joinActiveDispatch(ctx, successor.ConversationID)
+		return err
+	}
+	return nil
 }
