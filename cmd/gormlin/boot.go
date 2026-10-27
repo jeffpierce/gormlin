@@ -129,8 +129,6 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 		if err != nil {
 			return failBoot(log, "profile-relocation", err, nil, fileSink, stderrSink, flags)
 		}
-		copy := profile.options.ProfileRelocation.AdoptionReceipt
-		cfg.LedgerPath = filepath.Join(copy.TargetRoot, copy.TargetLedgerRelative)
 	}
 	log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "config-seed",
 		"fields", len(sources))

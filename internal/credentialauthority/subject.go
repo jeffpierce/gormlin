@@ -2,13 +2,13 @@ package credentialauthority
 
 import (
 	"encoding/json"
-	"github.com/jeffpierce/gormlin/internal/ledger"
-	"github.com/jeffpierce/gormlin/internal/seam"
 	"sort"
 	"strings"
 	"sync"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 type SubjectNamespace string
@@ -125,7 +125,6 @@ type PreparedActivationBatch struct {
 	pins                []subjectPin
 	state               SubjectApplyState
 	requiresAtomicApply bool
-	appliedTx           *ledger.WriteTx
 	readbackAuthorized  bool
 	readbackCommitted   bool
 }
@@ -188,7 +187,6 @@ func (b *PreparedActivationBatch) MarkCommitted() error {
 	}
 	b.state = SubjectCommitted
 	b.readbackAuthorized = false
-	b.appliedTx = nil
 	for _, p := range b.credentials {
 		p.mu.Lock()
 		p.state = preparedCommitted
@@ -210,7 +208,6 @@ func (b *PreparedActivationBatch) Discard() {
 	}
 	b.state = SubjectDiscarded
 	b.readbackAuthorized = false
-	b.appliedTx = nil
 	for _, p := range b.credentials {
 		p.mu.Lock()
 		if p.state != preparedCommitted {

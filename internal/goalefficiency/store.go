@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/homes"
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -50,12 +49,6 @@ type assessmentRecord struct {
 
 func New(l *homes.Homes, goals seam.GoalAuthority, specs seam.GoalSpecRevisionReader, receipts seam.GoalCompletionReceiptReader) *Service {
 	return &Service{ledger: l, goals: goals, specs: specs, receipts: receipts}
-}
-
-// Migration keeps this domain's version in the ledger's migration sequence. The
-// ledger holds nothing for goal efficiency any more; wave C deletes this.
-func Migration() ledger.Migration {
-	return ledger.Migration{Version: 87, Name: "goal-efficiency-authority-retired", SQL: []string{`SELECT 1`}}
 }
 
 func (s *Service) ready() error {

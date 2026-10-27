@@ -10,8 +10,6 @@ import (
 	"runtime"
 	"strings"
 	"time"
-
-	"github.com/jeffpierce/gormlin/internal/ledger"
 )
 
 // Options names the caller-selected legacy profile and release root.
@@ -26,10 +24,10 @@ type Options struct {
 
 // Receipt reports path and integrity metadata without profile contents.
 type Receipt struct {
-	Outcome              string
-	RecoveryCause        string
-	SourceRoot           string
-	TargetRoot           string
+	Outcome       string
+	RecoveryCause string
+	SourceRoot    string
+	TargetRoot    string
 	// SourceLedgerRelative, TargetLedgerRelative, CopyID and LedgerBackup are
 	// retired and always zero: adoption copies the data root folder and nothing
 	// else. They stay until the callers are cleaned up (wave C).
@@ -42,7 +40,6 @@ type Receipt struct {
 	FileCount       int64
 	ByteCount       int64
 	TreeSHA256      string
-	LedgerBackup    *ledger.BackupManifest
 	StartedAt       time.Time
 	FinishedAt      time.Time
 }

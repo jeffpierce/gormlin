@@ -11,7 +11,6 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/homes"
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -69,7 +68,7 @@ func (s *Store) SetInboxSourcePolicy(policy InboxSourcePolicy) {
 	s.inboxSourcePolicy = policy
 }
 
-// NewStore builds the seam-facing adapter over an opened, migrated ledger.
+// NewStore builds the seam-facing adapter over the data root homes.
 func NewStore(l *homes.Homes, log *slog.Logger) *Store {
 	if log == nil {
 		log = slog.Default()
@@ -230,18 +229,6 @@ func commitError(err error) error {
 			Message: "conversation head commit lost a generation race",
 			UnderlyingCause: seam.UnderlyingCause{
 				Source: "internal/conversation", Type: "stale_generation", Message: err.Error(),
-			},
-		}
-	}
-	var busy *ledger.BusyError
-	if errors.As(err, &busy) {
-		return seam.TypedError{
-			Code: seam.CodeLedgerBusy, Phase: seam.PhaseCommit,
-			Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNotApplicable,
-			Resumption: seam.ResumptionReconcileBeforeRetry, Presentation: seam.PresentationOperatorAttention,
-			Message: "operational ledger was busy at receipt-commit time",
-			UnderlyingCause: seam.UnderlyingCause{
-				Source: "internal/ledger", Type: "ledger_busy", Message: err.Error(),
 			},
 		}
 	}

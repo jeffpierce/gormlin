@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"time"
-
-	"github.com/jeffpierce/gormlin/internal/ledger"
 )
 
 // Wave B shims. The ledger's conversation tables, migrations and restore are
@@ -14,21 +12,6 @@ import (
 // the data root, so nothing here does any work.
 
 const JournalRetentionMigrationVersion = 109
-
-// JournalRetentionMigration is retired: the stream journal is in process only.
-func JournalRetentionMigration() ledger.Migration {
-	return ledger.Migration{Version: JournalRetentionMigrationVersion, Name: "conversation-stream-journal-retention"}
-}
-
-// TitleProvenanceMigration is retired: the title is a fact line in the transcript.
-func TitleProvenanceMigration() ledger.Migration {
-	return ledger.Migration{Version: 82, Name: "conversation-title-provenance"}
-}
-
-// TranscriptFileMigration is retired: the transcript file is the home.
-func TranscriptFileMigration() ledger.Migration {
-	return ledger.Migration{Version: 108, Name: "conversation-transcript-file-references"}
-}
 
 // TranscriptRestoreReceipt is retired with ledger restore.
 type TranscriptRestoreReceipt struct {
@@ -49,8 +32,6 @@ type TranscriptRestore struct {
 	Root, AsideDir string
 	Receipt        TranscriptRestoreReceipt
 }
-
-var _ ledger.RestoreCompanion = (*TranscriptRestore)(nil)
 
 var errRestoreRetired = errors.New("ledger restore is retired: a backup is a copy of the data root")
 

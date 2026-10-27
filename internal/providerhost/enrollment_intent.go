@@ -4,18 +4,11 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/provideractivation"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 const maxEnrollmentIntentBytes = 2 << 20
-
-// EnrollmentCommandMigration is a transitional empty descriptor. The enrollment
-// command table is gone; wave C deletes this function with its callers.
-func EnrollmentCommandMigration() ledger.Migration {
-	return ledger.Migration{Version: 40, Name: "provider-enrollment-commands"}
-}
 
 // readEnrollmentIntent finds nothing: accepted commands are not persisted, so a
 // request is always a new command. The activation authority owns replay.

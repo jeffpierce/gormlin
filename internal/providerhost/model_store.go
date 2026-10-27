@@ -4,18 +4,11 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/provideractivation"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 const maxModelIntentBytes = 2 << 20
-
-// ModelCommandMigration is a transitional empty descriptor. The model command
-// table is gone; wave C deletes this function with its callers.
-func ModelCommandMigration() ledger.Migration {
-	return ledger.Migration{Version: 39, Name: "provider-model-commands"}
-}
 
 // readModelIntent finds nothing: commands are not persisted, so every request
 // builds a fresh command.

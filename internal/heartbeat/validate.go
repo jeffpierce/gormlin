@@ -5,7 +5,6 @@ import (
 	"errors"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -14,14 +13,6 @@ import (
 // carry no SQL and create nothing.
 const MigrationVersion = 56
 const RouteModelMigrationVersion = 65
-
-func Migration() ledger.Migration {
-	return ledger.Migration{Version: MigrationVersion, Name: "heartbeat-retired"}
-}
-
-func RouteModelMigration() ledger.Migration {
-	return ledger.Migration{Version: RouteModelMigrationVersion, Name: "heartbeat-route-model-retired"}
-}
 
 func validID(id seam.OpaqueID) bool { return id != "" && len(id) <= maxIdentitySize }
 

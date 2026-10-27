@@ -73,10 +73,8 @@ func prepareBootProfile(ctx context.Context, flags cliFlags, log *slog.Logger) (
 		"target", receipt.TargetRoot, "copy_id", receipt.CopyID, "files", receipt.FileCount,
 		"bytes", receipt.ByteCount, "tree_sha256", receipt.TreeSHA256)
 	if receipt.Outcome == "copied" || receipt.Outcome == "recovered_interrupted_target" || receipt.Outcome == "recovered_published_copy" {
-		if receipt.LedgerBackup != nil {
-			profile.options.ProfileRelocation = &config.ProfileRelocation{OwnerIdentity: "gormlin.boot.profile.v1",
-				SourceRoot: receipt.SourceRoot, TargetRoot: receipt.TargetRoot, AdoptionReceipt: receipt}
-		}
+		profile.options.ProfileRelocation = &config.ProfileRelocation{OwnerIdentity: "gormlin.boot.profile.v1",
+			SourceRoot: receipt.SourceRoot, TargetRoot: receipt.TargetRoot, AdoptionReceipt: receipt}
 	}
 	return profile, nil
 }

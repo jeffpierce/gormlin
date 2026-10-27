@@ -27,7 +27,7 @@ type registry struct {
 }
 
 func (s *Store) jobs() (*jobfiles.Store, error) {
-	if s.ledger == nil || s.ledger == nil || s.ledger.Jobs == nil {
+	if s.ledger == nil || s.ledger.Jobs == nil {
 		return nil, invalid("jobs_home_missing", "The jobs home is not open.")
 	}
 	return s.ledger.Jobs, nil

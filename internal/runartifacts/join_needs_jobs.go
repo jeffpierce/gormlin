@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -29,10 +28,4 @@ func (unavailableSources) LatestReviewAction(context.Context, seam.OpaqueID, ...
 }
 func (unavailableSources) LogExports(context.Context, string, seam.OpaqueID) ([]LogExportRow, error) {
 	return nil, errRunSourcesMissing
-}
-
-// Migration is kept only so host composition still compiles; the run
-// artifact catalog has no tables any more. Wave C deletes it and its caller.
-func Migration() ledger.Migration {
-	return ledger.Migration{Version: 100, Name: "jobs-run-artifacts"}
 }
