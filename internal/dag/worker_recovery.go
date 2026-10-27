@@ -58,32 +58,11 @@ func (s *Store) qualifyRecoveryCommand(ctx context.Context, cmd seam.DAGTaskComm
 	return endpoint, nil
 }
 
-func (s *Store) validateRecoveryTx(ctx context.Context, tx *ledger.WriteTx, inv seam.WorkerRecoveryInvocation, requireLive bool) (seam.SurfaceEndpoint, error) {
+func (s *Store) validateRecovery(ctx context.Context, inv seam.WorkerRecoveryInvocation, requireLive bool) (seam.SurfaceEndpoint, error) {
 	authority, ok := any(s.conversations).(workerRecoveryAuthority)
 	if !ok {
 		return seam.SurfaceEndpoint{}, invalid("recovery_authority", "The conversation recovery authority is unavailable.")
 	}
-	return authority.ValidateWorkerRecoveryInvocationTx(ctx, tx, inv, requireLive)
+	return authority.ValidateWorkerRecoveryInvocationTx(ctx, nil, inv, requireLive)
 }
 
-func controlDigest(cmd seam.DAGTaskCommand) (string, error) {
-	if cmd.Recovery == nil {
-		d, _, err := digest(struct {
-			Endpoint seam.SurfaceEndpoint `json:"endpoint"`
-			Command  seam.DAGTaskCommand  `json:"command"`
-		}{cmd.Endpoint, cmd})
-		return d, err
-	}
-	canonical, err := seam.CanonicalWorkerRecoveryArguments(cmd.Recovery.Call.Arguments)
-	if err != nil {
-		return "", err
-	}
-	recovery := *cmd.Recovery
-	recovery.Call.Arguments = canonical
-	d, _, err := digest(struct {
-		Endpoint seam.SurfaceEndpoint           `json:"endpoint"`
-		Command  seam.DAGTaskCommand            `json:"command"`
-		Recovery *seam.WorkerRecoveryInvocation `json:"recovery"`
-	}{cmd.Endpoint, cmd, &recovery})
-	return d, err
-}

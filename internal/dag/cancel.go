@@ -6,63 +6,49 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (s *Store) PendingCancels(ctx context.Context, runID seam.OpaqueID) ([]CancelWork, error) {
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Close()
-	rows, err := tx.Query(ctx, "SELECT command_id,run_id,task_id,attempt_id,work_origin_id FROM dag_cancels WHERE run_id=? AND response='' ORDER BY created_at", string(runID))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
+// PendingCancels lists cancellations whose outcome has not been recorded.
+func (s *Store) PendingCancels(_ context.Context, runID seam.OpaqueID) ([]CancelWork, error) {
 	out := []CancelWork{}
-	for rows.Next() {
-		var c CancelWork
-		if err = rows.Scan(&c.CommandID, &c.RunID, &c.TaskID, &c.AttemptID, &c.WorkOriginID); err != nil {
-			return nil, err
+	err := s.read(runID, func(r *runDoc) error {
+		for _, c := range r.Cancels {
+			if c.Response == "" {
+				out = append(out, CancelWork{CommandID: c.CommandID, RunID: runID, TaskID: c.TaskID, AttemptID: c.AttemptID, WorkOriginID: c.WorkOriginID})
+			}
 		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
+		return nil
+	})
+	return out, err
 }
 
-func (s *Store) RecordCancelResponse(ctx context.Context, runID, attemptID, commandID seam.OpaqueID, response string) error {
+func (s *Store) RecordCancelResponse(_ context.Context, runID, attemptID, commandID seam.OpaqueID, response string) error {
 	switch response {
 	case "stopped_before_admission", string(seam.CancelledBeforeStart), string(seam.CompletedBeforeCancel), string(seam.CancelEffectUncertain), string(seam.CancelNotFound):
 	default:
 		return invalid("cancel_response", "Cancellation response is not a qualified request outcome")
 	}
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	var old string
-	if err = tx.QueryRow(ctx, "SELECT response FROM dag_cancels WHERE command_id=? AND run_id=? AND attempt_id=?", string(commandID), string(runID), string(attemptID)).Scan(&old); err != nil {
-		return err
-	}
-	if old == response {
+	return s.mutate(runID, func(r *runDoc) error {
+		var c *cancelDoc
+		for _, x := range r.Cancels {
+			if x.CommandID == commandID && x.AttemptID == attemptID {
+				c = x
+			}
+		}
+		if c == nil {
+			return invalid("cancel_missing", "The cancellation request does not exist.")
+		}
+		if c.Response == response {
+			return errNoChange
+		}
+		if c.Response != "" {
+			return conflict("cancel_response_changed", "The cancellation request already has a recorded response")
+		}
+		c.Response = response
+		if _, a := r.attempt(attemptID); a != nil {
+			a.CancelResponse = response
+		}
+		r.touch()
+		r.appendLog("cancel_response", "", string(attemptID), response, "")
+		s.log.Info("DAG cancel response recorded", "module", "dag", "run_id", runID, "attempt_id", attemptID, "response", response)
 		return nil
-	}
-	if old != "" {
-		return conflict("cancel_response_changed", "The cancellation request already has a recorded response")
-	}
-	if _, err = tx.Exec(ctx, "UPDATE dag_cancels SET response=? WHERE command_id=?", response, string(commandID)); err != nil {
-		return err
-	}
-	if _, err = tx.Exec(ctx, "UPDATE dag_attempts SET cancel_response=? WHERE attempt_id=?", response, string(attemptID)); err != nil {
-		return err
-	}
-	if _, err = s.bump(ctx, tx); err != nil {
-		return err
-	}
-	if _, err = tx.Exec(ctx, "UPDATE dag_runs SET revision=revision+1 WHERE run_id=?", string(runID)); err != nil {
-		return err
-	}
-	if err = s.appendLog(ctx, tx, runID, "cancel_response", "", string(attemptID), response); err != nil {
-		return err
-	}
-	return tx.Commit()
+	})
 }

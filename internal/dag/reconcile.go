@@ -2,268 +2,246 @@ package dag
 
 import (
 	"context"
-	"encoding/json"
-	"github.com/jeffpierce/gormlin/internal/ledger"
+
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// observed is what the conversation side currently says about one attempt. It
+// is gathered from a private copy of the run so no conversation call runs
+// under the registry mutex.
+type observed struct {
+	task, attempt seam.OpaqueID
+	observations  []seam.ChildResultObservation
+	latest        seam.ChildResultObservation
+	operation     string
+	invoked       bool
+}
+
+// Reconcile brings a run's attempts, holds, task readiness and state in line
+// with the qualified child results the conversation side has produced.
 func (s *Store) Reconcile(ctx context.Context, runID seam.OpaqueID) error {
-	producer, _, err := s.OpenWorkProducer(ctx, s.lifetime, runID)
+	producer, identity, err := s.OpenWorkProducer(ctx, s.lifetime, runID)
 	if err != nil {
 		return err
 	}
-	tx, err := s.ledger.BeginWrite(ctx)
+	run, err := s.copyRun(runID)
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
-	rows, err := tx.Query(ctx, "SELECT a.attempt_id,a.task_id,a.work_origin_id,a.state,a.reason,t.reason,t.current_attempt_id FROM dag_attempts a JOIN dag_tasks t ON t.task_id=a.task_id WHERE a.run_id=? AND a.work_origin_id IS NOT NULL ORDER BY a.ordinal", string(runID))
-	if err != nil {
-		return err
-	}
-	type item struct {
-		a, t, o                          seam.OpaqueID
-		state, attemptReason, taskReason string
-		current                          bool
-	}
-	var items []item
-	for rows.Next() {
-		var i item
-		var a, t, o, state, attemptReason, taskReason, current string
-		if err = rows.Scan(&a, &t, &o, &state, &attemptReason, &taskReason, &current); err != nil {
-			rows.Close()
-			return err
-		}
-		i = item{a: seam.OpaqueID(a), t: seam.OpaqueID(t), o: seam.OpaqueID(o), state: state, attemptReason: attemptReason, taskReason: taskReason, current: current == a}
-		items = append(items, i)
-	}
-	rows.Close()
-	if err = rows.Err(); err != nil {
-		return err
-	}
-	changed := false
-	for _, i := range items {
-		observations, er := s.qualifiedAttemptObservationsTx(ctx, tx, producer, runID, i.t, i.a)
-		if er != nil {
-			return er
-		}
-		latest, er := s.effectiveAttemptTx(ctx, tx, producer, runID, i.t, i.a)
-		if er != nil {
-			return er
-		}
-		knownRows, er := tx.Query(ctx, "SELECT result_id FROM dag_results WHERE attempt_id=?", string(i.a))
-		if er != nil {
-			return er
-		}
-		known := map[string]bool{}
-		for knownRows.Next() {
-			var id string
-			if er = knownRows.Scan(&id); er != nil {
-				knownRows.Close()
-				return er
-			}
-			known[id] = true
-		}
-		knownRows.Close()
-		if er = knownRows.Err(); er != nil {
-			return er
-		}
-		for _, obs := range observations {
-			source, _ := json.Marshal(obs.Source)
-			if known[string(obs.ResultID)] {
+	var seen []observed
+	for _, t := range run.Tasks {
+		for _, a := range t.Attempts {
+			if a.WorkOriginID == "" {
 				continue
 			}
-			var inserted int64
-			result, er := tx.Exec(ctx, "INSERT OR IGNORE INTO dag_results(attempt_id,result_id,receipt_id,result_sequence,source_json,outcome,observed_at) VALUES(?,?,?,?,?,?,?)", string(i.a), string(obs.ResultID), string(obs.ReceiptID), obs.ResultSequence, string(source), string(obs.Outcome), obs.SourceObservedAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00"))
-			if er != nil {
-				return er
+			o := observed{task: t.ID, attempt: a.ID}
+			if o.observations, err = s.qualifiedAttemptObservations(ctx, producer, run, t.ID, a.ID); err != nil {
+				return err
 			}
-			inserted, er = result.RowsAffected()
-			if er != nil {
-				return er
+			if o.latest, err = s.effectiveAttempt(ctx, producer, run, t.ID, a.ID); err != nil {
+				return err
 			}
-			if inserted > 0 {
-				known[string(obs.ResultID)] = true
+			if o.operation, err = s.invocationOperation(ctx, identity, a.WorkOriginID); err != nil {
+				return err
+			}
+			if o.latest.ResultID == "" && t.Current == a.ID {
+				if o.invoked, err = s.joinOriginHasInvocation(ctx, a.WorkOriginID); err != nil {
+					return err
+				}
+			}
+			seen = append(seen, o)
+		}
+	}
+	return s.mutate(runID, func(r *runDoc) error {
+		changed := false
+		for _, o := range seen {
+			if s.applyObserved(r, o) {
 				changed = true
 			}
 		}
-		operation, er := s.invocationOperationTx(ctx, tx, i.o)
-		if er != nil {
-			return er
-		}
-		var savedOperation string
-		if er = tx.QueryRow(ctx, "SELECT COALESCE(operation_id,'') FROM dag_attempts WHERE attempt_id=?", string(i.a)).Scan(&savedOperation); er != nil {
-			return er
-		}
-		if operation != savedOperation {
-			if _, er = tx.Exec(ctx, "UPDATE dag_attempts SET operation_id=? WHERE attempt_id=?", operation, string(i.a)); er != nil {
-				return er
-			}
+		if settleHolds(r, seen) {
 			changed = true
 		}
-		if latest.ResultID != "" {
-			state := string(latest.Outcome)
-			if state != i.state {
-				if _, er = tx.Exec(ctx, "UPDATE dag_attempts SET state=?,reason=? WHERE attempt_id=?", state, resultReason(latest), string(i.a)); er != nil {
-					return er
-				}
-				if i.current {
-					if _, er = tx.Exec(ctx, "UPDATE dag_tasks SET state=?,reason=? WHERE task_id=? AND current_attempt_id=?", state, resultReason(latest), string(i.t), string(i.a)); er != nil {
-						return er
-					}
-				}
-				if er = s.appendObservedLog(ctx, tx, runID, "attempt_reconciled", string(i.t), string(i.a), resultReason(latest), latest.Outcome); er != nil {
-					return er
-				}
-				changed = true
-			}
-		} else if i.current {
-			var activeHold int
-			if er = tx.QueryRow(ctx, "SELECT COUNT(*) FROM dag_holds WHERE attempt_id=? AND state IN('open','ruled','cancel_requested')", string(i.a)).Scan(&activeHold); er != nil {
-				return er
-			}
-			if activeHold > 0 {
-				if _, er = tx.Exec(ctx, "UPDATE dag_attempts SET state='held',reason='operator_wait' WHERE attempt_id=? AND state NOT IN('completed','failed','cancelled','interrupted') AND (state<>'held' OR reason<>'operator_wait')", string(i.a)); er != nil {
-					return er
-				}
-				if _, er = tx.Exec(ctx, "UPDATE dag_tasks SET state='held',reason='operator_wait' WHERE task_id=? AND current_attempt_id=? AND state NOT IN('completed','failed','cancelled','interrupted') AND (state<>'held' OR reason<>'operator_wait')", string(i.t), string(i.a)); er != nil {
-					return er
-				}
-				if i.state != "held" || i.attemptReason != "operator_wait" || i.taskReason != "operator_wait" {
-					changed = true
-				}
-				continue
-			}
-			var invocations int
-			if er = tx.QueryRow(ctx, "SELECT COUNT(*) FROM work_invocations WHERE work_origin_id=?", string(i.o)).Scan(&invocations); er != nil {
-				return er
-			}
-			state := "pending"
-			if invocations > 0 {
-				state = "running"
-			}
-			if i.attemptReason == "operator_wait" {
-				_, er = tx.Exec(ctx, "UPDATE dag_attempts SET state=?,reason='' WHERE attempt_id=? AND (state<>? OR reason='operator_wait')", state, string(i.a), state)
-			} else {
-				_, er = tx.Exec(ctx, "UPDATE dag_attempts SET state=? WHERE attempt_id=? AND state<>?", state, string(i.a), state)
-			}
-			if er != nil {
-				return er
-			}
-			if i.taskReason == "operator_wait" {
-				_, er = tx.Exec(ctx, "UPDATE dag_tasks SET state=?,reason='' WHERE task_id=? AND current_attempt_id=? AND (state<>? OR reason='operator_wait')", state, string(i.t), string(i.a), state)
-			} else {
-				_, er = tx.Exec(ctx, "UPDATE dag_tasks SET state=? WHERE task_id=? AND current_attempt_id=? AND state<>?", state, string(i.t), string(i.a), state)
-			}
-			if er != nil {
-				return er
-			}
-			if i.state != state || i.attemptReason == "operator_wait" || i.taskReason == "operator_wait" {
-				changed = true
-			}
+		if refreshReadyTasks(r) {
+			changed = true
 		}
-	}
-	holdsChanged, er := s.reconcileWorkerHoldsTx(ctx, tx, producer, runID)
-	if er != nil {
-		return er
-	}
-	if holdsChanged {
-		changed = true
-	}
-	readyChanged, er := s.refreshReadyTasks(ctx, tx, runID)
-	if er != nil {
-		return er
-	}
-	if readyChanged {
-		changed = true
-	}
-	runStateChanged, er := s.refreshRunState(ctx, tx, runID)
-	if er != nil {
-		return er
-	}
-	if runStateChanged {
-		changed = true
-	}
-	if changed {
-		if _, err = s.bump(ctx, tx); err != nil {
-			return err
+		if refreshRunState(r) {
+			changed = true
 		}
-		if _, err = tx.Exec(ctx, "UPDATE dag_runs SET revision=revision+1 WHERE run_id=?", string(runID)); err != nil {
-			return err
+		if !changed {
+			return errNoChange
 		}
-	}
-	return tx.Commit()
+		r.touch()
+		return nil
+	})
 }
 
-func (s *Store) refreshReadyTasks(ctx context.Context, tx *ledger.WriteTx, runID seam.OpaqueID) (bool, error) {
-	requested, err := runStopRequested(ctx, tx, runID)
-	if err != nil {
-		return false, err
-	}
-	if requested {
-		return false, nil
-	}
-	rows, err := tx.Query(ctx, "SELECT task_id FROM dag_tasks WHERE run_id=? AND state='pending' AND (current_attempt_id IS NULL OR current_attempt_id='')", string(runID))
-	if err != nil {
-		return false, err
-	}
-	var ids []seam.OpaqueID
-	for rows.Next() {
-		var id seam.OpaqueID
-		if err = rows.Scan(&id); err != nil {
-			rows.Close()
-			return false, err
-		}
-		ids = append(ids, id)
-	}
-	rows.Close()
-	if err = rows.Err(); err != nil {
-		return false, err
+// applyObserved records new results and the attempt's state on r.
+func (s *Store) applyObserved(r *runDoc, o observed) bool {
+	t, a := r.attempt(o.attempt)
+	if a == nil {
+		return false
 	}
 	changed := false
-	for _, id := range ids {
-		var total, settled int
-		if err = tx.QueryRow(ctx, "SELECT COUNT(*) FROM dag_edges WHERE run_id=? AND child_task_id=?", string(runID), string(id)).Scan(&total); err != nil {
-			return false, err
+	known := map[seam.OpaqueID]bool{}
+	for _, res := range a.Results {
+		known[res.ResultID] = true
+	}
+	for _, obs := range o.observations {
+		if known[obs.ResultID] {
+			continue
 		}
-		if err = tx.QueryRow(ctx, "SELECT COUNT(DISTINCT e.parent_task_id) FROM dag_edges e JOIN dag_tasks p ON p.task_id=e.parent_task_id JOIN dag_attempts a ON a.attempt_id=p.current_attempt_id JOIN dag_results r ON r.attempt_id=a.attempt_id AND r.outcome='completed' WHERE e.run_id=? AND e.child_task_id=? AND p.state='completed'", string(runID), string(id)).Scan(&settled); err != nil {
-			return false, err
+		a.Results = append(a.Results, resultDoc{ResultID: obs.ResultID, ReceiptID: obs.ReceiptID, Sequence: obs.ResultSequence, Source: obs.Source,
+			Outcome: string(obs.Outcome), ObservedAt: obs.SourceObservedAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00")})
+		known[obs.ResultID] = true
+		changed = true
+	}
+	if o.operation != a.OperationID {
+		a.OperationID = o.operation
+		changed = true
+	}
+	current := t.Current == a.ID
+	if o.latest.ResultID != "" {
+		state := string(o.latest.Outcome)
+		if state != a.State {
+			reason := resultReason(o.latest)
+			a.State, a.Reason = state, reason
+			if current {
+				t.State, t.Reason = state, reason
+			}
+			r.appendLog("attempt_reconciled", string(t.ID), string(a.ID), reason, o.latest.Outcome)
+			s.log.Info("DAG attempt reconciled", "module", "dag", "run_id", r.RunID, "task_id", t.ID, "attempt_id", a.ID, "state", state, "reason", reason, "source", o.latest.Source.Kind)
+			changed = true
 		}
-		if total > 0 && total == settled {
-			if _, err = tx.Exec(ctx, "UPDATE dag_tasks SET state='ready',reason='' WHERE task_id=? AND state='pending'", string(id)); err != nil {
-				return false, err
+		return changed
+	}
+	if !current {
+		return changed
+	}
+	if activeHold(r, a.ID) {
+		if !terminalAttempt(a.State) && (a.State != "held" || a.Reason != "operator_wait") {
+			a.State, a.Reason = "held", "operator_wait"
+		}
+		if !terminalAttempt(t.State) && (t.State != "held" || t.Reason != "operator_wait") {
+			t.State, t.Reason = "held", "operator_wait"
+		}
+		return changed
+	}
+	state := "pending"
+	if o.invoked {
+		state = "running"
+	}
+	if a.Reason == "operator_wait" || t.Reason == "operator_wait" || a.State != state {
+		a.State, t.State = state, state
+		if a.Reason == "operator_wait" {
+			a.Reason = ""
+		}
+		if t.Reason == "operator_wait" {
+			t.Reason = ""
+		}
+		changed = true
+	}
+	return changed
+}
+
+func activeHold(r *runDoc, attempt seam.OpaqueID) bool {
+	for _, h := range r.Holds {
+		if h.AttemptID == attempt && (h.State == holdOpen || h.State == holdRuled || h.State == holdCancel) {
+			return true
+		}
+	}
+	return false
+}
+
+// settleHolds closes active holds whose attempt reached a terminal result.
+// It never manufactures an outcome from a dead worker.
+func settleHolds(r *runDoc, seen []observed) bool {
+	changed := false
+	for _, h := range r.Holds {
+		if h.State != holdOpen && h.State != holdRuled && h.State != holdCancel {
+			continue
+		}
+		for _, o := range seen {
+			if o.attempt != h.AttemptID || o.latest.ResultID == "" {
+				continue
 			}
-			if err = s.appendLog(ctx, tx, runID, "task_ready", string(id), "", "dependencies_settled"); err != nil {
-				return false, err
+			state := string(o.latest.Outcome)
+			if !terminalAttempt(state) {
+				continue
 			}
+			h.State, h.UpdatedAt = state, now()
+			h.Generation++
+			r.appendLog("worker_hold_settled", string(h.TaskID), string(h.AttemptID), state, "")
 			changed = true
 		}
 	}
-	return changed, nil
+	return changed
 }
 
-func (s *Store) refreshRunState(ctx context.Context, tx *ledger.WriteTx, runID seam.OpaqueID) (bool, error) {
+// refreshReadyTasks readies pending tasks whose parents all completed with a
+// completed result.
+func refreshReadyTasks(r *runDoc) bool {
+	if r.StopRequested {
+		return false
+	}
+	changed := false
+	for _, t := range r.Tasks {
+		if t.State != "pending" || t.Current != "" {
+			continue
+		}
+		parents := map[seam.OpaqueID]bool{}
+		for _, e := range r.Edges {
+			if e.Child == t.ID {
+				parents[e.Parent] = true
+			}
+		}
+		settled := 0
+		for p := range parents {
+			pt := r.task(p)
+			if pt == nil || pt.State != "completed" {
+				continue
+			}
+			if a := r.currentAttempt(pt); a != nil && hasOutcome(a, string(seam.OutcomeCompleted)) {
+				settled++
+			}
+		}
+		if len(parents) > 0 && settled == len(parents) {
+			t.State, t.Reason = "ready", ""
+			r.appendLog("task_ready", string(t.ID), "", "dependencies_settled", "")
+			changed = true
+		}
+	}
+	return changed
+}
+
+func hasOutcome(a *attemptDoc, outcome string) bool {
+	for _, res := range a.Results {
+		if res.Outcome == outcome {
+			return true
+		}
+	}
+	return false
+}
+
+// refreshRunState derives the run state from its tasks.
+func refreshRunState(r *runDoc) bool {
 	var total, done, failed, cancelled, blocked, readyRunning, pendingAttempt int
-	if err := tx.QueryRow(ctx, "SELECT COUNT(*) FROM dag_tasks WHERE run_id=?", string(runID)).Scan(&total); err != nil {
-		return false, err
-	}
-	if err := tx.QueryRow(ctx, "SELECT COUNT(*) FROM dag_tasks WHERE run_id=? AND state='completed'", string(runID)).Scan(&done); err != nil {
-		return false, err
-	}
-	if err := tx.QueryRow(ctx, "SELECT COUNT(*) FROM dag_tasks WHERE run_id=? AND state IN('running','ready')", string(runID)).Scan(&readyRunning); err != nil {
-		return false, err
-	}
-	if err := tx.QueryRow(ctx, "SELECT COUNT(*) FROM dag_tasks WHERE run_id=? AND state='pending' AND current_attempt_id IS NOT NULL", string(runID)).Scan(&pendingAttempt); err != nil {
-		return false, err
-	}
-	if err := tx.QueryRow(ctx, "SELECT COUNT(*) FROM dag_tasks WHERE run_id=? AND ((state='pending' AND (current_attempt_id IS NULL OR current_attempt_id='')) OR state IN('held','uncertain'))", string(runID)).Scan(&blocked); err != nil {
-		return false, err
-	}
-	if err := tx.QueryRow(ctx, "SELECT COUNT(*) FROM dag_tasks WHERE run_id=? AND state='failed'", string(runID)).Scan(&failed); err != nil {
-		return false, err
-	}
-	if err := tx.QueryRow(ctx, "SELECT COUNT(*) FROM dag_tasks WHERE run_id=? AND state='cancelled'", string(runID)).Scan(&cancelled); err != nil {
-		return false, err
+	for _, t := range r.Tasks {
+		total++
+		switch {
+		case t.State == "completed":
+			done++
+		case t.State == "failed":
+			failed++
+		case t.State == "cancelled":
+			cancelled++
+		case t.State == "running" || t.State == "ready":
+			readyRunning++
+		case t.State == "pending" && t.Current != "":
+			pendingAttempt++
+		case t.State == "pending" || t.State == "held" || t.State == "uncertain":
+			blocked++
+		}
 	}
 	state := "running"
 	if total > 0 && done == total {
@@ -279,13 +257,9 @@ func (s *Store) refreshRunState(ctx context.Context, tx *ledger.WriteTx, runID s
 	} else if failed > 0 && readyRunning == 0 && pendingAttempt == 0 && blocked == 0 {
 		state = "failed"
 	}
-	var previous string
-	if err := tx.QueryRow(ctx, "SELECT state FROM dag_runs WHERE run_id=?", string(runID)).Scan(&previous); err != nil {
-		return false, err
+	if r.State == state {
+		return false
 	}
-	if previous == state {
-		return false, nil
-	}
-	_, err := tx.Exec(ctx, "UPDATE dag_runs SET state=? WHERE run_id=?", state, string(runID))
-	return true, err
+	r.State = state
+	return true
 }

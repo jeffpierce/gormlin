@@ -2,11 +2,9 @@ package dag
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -20,85 +18,82 @@ func (s *Store) QueryDAG(ctx context.Context, q seam.DAGQuery) (out seam.DAGSnap
 	if q.HoldLimit == 0 {
 		q.HoldLimit = 25
 	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
+	if err = s.conversations.ValidateEndpointReadTx(ctx, nil, q.Endpoint); err != nil {
 		return out, err
 	}
-	closed := false
-	defer func() {
-		if !closed {
-			_ = tx.Close()
-		}
-	}()
-	if err = s.conversations.ValidateEndpointReadTx(ctx, tx, q.Endpoint); err != nil {
-		return out, err
-	}
-	var principal string
-	if err = tx.QueryRow(ctx, "SELECT principal_id FROM surface_endpoints WHERE endpoint_id=?", string(q.Endpoint.EndpointID)).Scan(&principal); err != nil {
-		return out, err
-	}
-	if principal != string(q.Endpoint.PrincipalID) {
-		return out, invalid("principal_scope", "DAG query principal does not match endpoint")
-	}
+	principal := string(q.Endpoint.PrincipalID)
 	out.SchemaVersion = seam.DAGSnapshotSchema
 	out.GeneratedAt = time.Now().UTC()
 	out.Holds = []seam.DAGHoldSnapshot{}
-	out.Revision, err = s.revision(ctx, tx)
-	if err != nil {
-		return out, err
-	}
-	args := []any{principal}
-	where := "r.principal_id=?"
-	if q.BeforeSequence > 0 {
-		where += " AND r.sequence<?"
-		args = append(args, q.BeforeSequence)
-	}
-	rows, err := tx.Query(ctx, "SELECT r.run_id,r.sequence,r.title,r.state,r.revision,r.parent_conversation_id,r.parent_standing_agent_id,r.parent_head_id,r.parent_generation,r.created_at FROM dag_runs r WHERE "+where+" ORDER BY r.sequence DESC LIMIT ?", append(args, q.Limit+1)...)
-	if err != nil {
-		return out, err
-	}
-	summaries, err := scanSummaries(rows)
-	if err != nil {
-		return out, err
-	}
-	out.HasMore = len(summaries) > q.Limit
-	if out.HasMore {
-		summaries = summaries[:q.Limit]
-	}
-	out.Runs = summaries
-	if len(summaries) > 0 && out.HasMore {
-		out.NextBeforeSequence = summaries[len(summaries)-1].Sequence
-	}
-	if q.RunID != "" {
-		var owner string
-		if err = tx.QueryRow(ctx, "SELECT principal_id FROM dag_runs WHERE run_id=?", string(q.RunID)).Scan(&owner); err != nil {
-			return out, err
+	out.Revision = s.catalogRevision()
+	err = s.readAll(func(all []*runDoc) error {
+		for i := len(all) - 1; i >= 0; i-- {
+			r := all[i]
+			if r.Principal != principal || (q.BeforeSequence > 0 && r.Sequence >= q.BeforeSequence) {
+				continue
+			}
+			if len(out.Runs) == q.Limit {
+				out.HasMore = true
+				break
+			}
+			out.Runs = append(out.Runs, summarize(r))
 		}
-		if owner != principal {
-			return out, invalid("principal_scope", "DAG run belongs to another principal")
+		if out.Runs == nil {
+			out.Runs = []seam.DAGRunSummary{}
 		}
-		r, er := s.readRun(ctx, tx, q.RunID, principal)
-		if er != nil {
-			return out, er
+		if out.HasMore {
+			out.NextBeforeSequence = out.Runs[len(out.Runs)-1].Sequence
 		}
-		out.Run = &r
-	}
-	holds, moreHolds, nextHold, err := s.readHoldRows(ctx, tx, principal, q.RunID, q.HoldsAfterSequence, q.HoldLimit, q.IncludeSettledHolds, "")
+		if q.RunID != "" {
+			for _, r := range all {
+				if r.RunID != q.RunID {
+					continue
+				}
+				if r.Principal != principal {
+					return invalid("principal_scope", "DAG run belongs to another principal")
+				}
+				snap, er := s.snapshotRun(ctx, r)
+				if er != nil {
+					return er
+				}
+				out.Run = &snap
+			}
+			if out.Run == nil {
+				return invalid("run_missing", "The DAG run does not exist.")
+			}
+		}
+		out.Holds, out.HoldsHasMore, out.NextHoldSequence = s.holdPage(all, principal, q.RunID, q.HoldsAfterSequence, q.HoldLimit, q.IncludeSettledHolds)
+		return nil
+	})
 	if err != nil {
-		return out, err
-	}
-	out.Holds = holds
-	out.HoldsHasMore = moreHolds
-	if moreHolds {
-		out.NextHoldSequence = nextHold
-	}
-	if err = s.projectSnapshot(ctx, tx, principal, &out); err != nil {
 		return seam.DAGSnapshot{}, err
 	}
-	err = tx.Close()
-	closed = true
+	if out.Run != nil {
+		for i := range out.Run.Tasks {
+			if out.Run.Tasks[i].EffectiveResultID, err = s.effectiveResultID(ctx, runProducer(out.Run, principal), out.Run.Tasks[i]); err != nil {
+				return seam.DAGSnapshot{}, err
+			}
+		}
+	}
+	ids := []seam.OpaqueID{}
+	if out.Run != nil {
+		ids = append(ids, out.Run.Parent.StandingAgentID)
+		for _, task := range out.Run.Tasks {
+			ids = append(ids, task.Spec.StandingAgentID)
+		}
+	}
+	out.ConfigurationRevision, out.Agents, err = s.configuration.ReadDAGAgentsTx(ctx, nil, ids)
 	if err != nil {
 		return seam.DAGSnapshot{}, err
+	}
+	if out.Run != nil {
+		for i := range out.Agents {
+			meta, e := s.laneDismissal(ctx, seam.OpaqueID(principal), out.Run, out.Agents[i])
+			if e != nil {
+				return seam.DAGSnapshot{}, e
+			}
+			out.Agents[i].Dismissal = meta
+		}
 	}
 	out.Agents, err = s.configuration.HydrateDAGAgents(ctx, out.ConfigurationRevision, out.Agents)
 	if err != nil {
@@ -110,123 +105,121 @@ func (s *Store) QueryDAG(ctx context.Context, q seam.DAGQuery) (out seam.DAGSnap
 	return out, nil
 }
 
-func scanSummaries(rows *sql.Rows) ([]seam.DAGRunSummary, error) {
-	defer rows.Close()
-	out := []seam.DAGRunSummary{}
-	for rows.Next() {
-		var r seam.DAGRunSummary
-		var conv, agent, head, created string
-		if err := rows.Scan(&r.RunID, &r.Sequence, &r.Title, &r.State, &r.Revision, &conv, &agent, &head, &r.Parent.Generation, &created); err != nil {
-			return nil, err
+func summarize(r *runDoc) seam.DAGRunSummary {
+	sum := seam.DAGRunSummary{RunID: r.RunID, Sequence: r.Sequence, Title: r.Title, State: r.State, Revision: r.Revision,
+		Parent: r.Parent, CreatedAt: parseTime(r.CreatedAt), StopRequested: r.StopRequested}
+	counts := seam.DAGTaskCounts{}
+	for _, t := range r.Tasks {
+		counts.Total++
+		switch t.State {
+		case "completed":
+			counts.Completed++
+		case "failed":
+			counts.Failed++
+		case "cancelled":
+			counts.Cancelled++
+		case "held":
+			counts.Held++
+		case "running":
+			counts.Active++
+		case "pending", "ready":
+			if t.Current != "" {
+				counts.Active++
+			} else {
+				counts.Pending++
+			}
+		default:
+			counts.Unknown++
 		}
-		r.Parent.ConversationID = seam.OpaqueID(conv)
-		r.Parent.StandingAgentID = seam.OpaqueID(agent)
-		r.Parent.HeadID = seam.OpaqueID(head)
-		createdAt, parseErr := parseDAGTime(created)
-		if parseErr != nil {
-			return nil, parseErr
-		}
-		r.CreatedAt = createdAt
-		out = append(out, r)
 	}
-	return out, rows.Err()
+	sum.Progress = &counts
+	return sum
 }
 
-func (s *Store) readRun(ctx context.Context, q queryer, runID seam.OpaqueID, principal string) (out seam.DAGRunSnapshot, err error) {
-	var bind, def string
-	var created string
-	if err = q.QueryRow(ctx, `SELECT run_id,sequence,title,state,revision,parent_conversation_id,parent_standing_agent_id,parent_head_id,parent_generation,created_at,definition_digest,parent_binding_json,definition_json FROM dag_runs WHERE run_id=?`, string(runID)).Scan(&out.RunID, &out.Sequence, &out.Title, &out.State, &out.Revision, &out.Parent.ConversationID, &out.Parent.StandingAgentID, &out.Parent.HeadID, &out.Parent.Generation, &created, &out.DefinitionDigest, &bind, &def); err != nil {
-		return out, err
-	}
-	out.CreatedAt, err = parseDAGTime(created)
-	if err != nil {
-		return out, err
-	}
-	if rawDigest([]byte(def)) != out.DefinitionDigest {
+// snapshotRun projects one run Body onto the wire snapshot.
+func (s *Store) snapshotRun(ctx context.Context, r *runDoc) (seam.DAGRunSnapshot, error) {
+	out := seam.DAGRunSnapshot{DAGRunSummary: summarize(r), DefinitionDigest: r.DefinitionDigest, Workspace: r.Workspace,
+		ParentBinding: r.ParentBinding.Binding, ParentRouteModel: r.ParentBinding.RouteModel}
+	if rawDigest(r.Definition) != r.DefinitionDigest {
 		return out, invalid("definition_digest", "DAG run definition digest is invalid")
 	}
-	selection, decodeErr := decodeDAGSelection(bind)
-	if decodeErr != nil {
-		err = decodeErr
-		return out, err
-	}
-	out.ParentBinding, out.ParentRouteModel = selection.Binding, selection.RouteModel
-	var definition seam.DAGDefinition
-	if err = json.Unmarshal([]byte(def), &definition); err != nil {
-		return out, err
-	}
-	rows, err := q.Query(ctx, "SELECT task_id,task_key,spec_json,state,reason,current_attempt_id FROM dag_tasks WHERE run_id=? ORDER BY rowid", string(runID))
-	if err != nil {
-		return out, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var t seam.DAGTaskSnapshot
-		var key, spec, state, reason string
-		var current sql.NullString
-		if err = rows.Scan(&t.TaskID, &key, &spec, &state, &reason, &current); err != nil {
-			return out, err
+	out.Tasks = []seam.DAGTaskSnapshot{}
+	for _, t := range r.Tasks {
+		snap := seam.DAGTaskSnapshot{TaskID: t.ID, Spec: t.Spec, State: t.State, Reason: t.Reason, CurrentAttemptID: t.Current, Attempts: []seam.DAGAttemptSnapshot{}}
+		if snap.Spec.Key == "" {
+			snap.Spec.Key = t.Key
 		}
-		if err = json.Unmarshal([]byte(spec), &t.Spec); err != nil {
-			return out, err
+		for _, a := range t.Attempts {
+			as, err := attemptSnapshot(a)
+			if err != nil {
+				return out, err
+			}
+			snap.Attempts = append(snap.Attempts, as)
 		}
-		if t.Spec.Key == "" {
-			t.Spec.Key = key
-		}
-		t.State = tState(state)
-		t.Reason = reason
-		if current.Valid {
-			t.CurrentAttemptID = seam.OpaqueID(current.String)
-		}
-		t.Attempts, err = s.readAttempts(ctx, q, t.TaskID)
-		if err != nil {
-			return out, err
-		}
-		t.EffectiveResultID, err = s.readEffectiveResultID(ctx, q, t)
-		if err != nil {
-			return out, err
-		}
-		out.Tasks = append(out.Tasks, t)
+		out.Tasks = append(out.Tasks, snap)
 	}
-	if err = rows.Err(); err != nil {
-		return out, err
+	out.Logs = []seam.DAGLogEntry{}
+	for i := len(r.Logs) - 1; i >= 0 && len(out.Logs) < maxRecentLogs; i-- {
+		l := r.Logs[i]
+		out.Logs = append(out.Logs, seam.DAGLogEntry{CommandID: seam.OpaqueID(l.CommandID), ReceiptID: seam.OpaqueID(l.ReceiptID), Sequence: l.Sequence,
+			TaskID: seam.OpaqueID(l.TaskID), AttemptID: seam.OpaqueID(l.AttemptID), Event: l.Event, Reason: l.Reason, Outcome: seam.Outcome(l.Outcome), CreatedAt: parseTime(l.CreatedAt)})
 	}
-	out.Logs, err = s.readLogs(ctx, q, runID)
-	if err != nil {
-		return out, err
+	if len(r.Logs) > 0 && r.Logs[0].Sequence > 1 {
+		out.LogsPrunedThrough = r.Logs[0].Sequence - 1
 	}
-	var first sql.NullInt64
-	if err = q.QueryRow(ctx, "SELECT MIN(sequence) FROM dag_logs WHERE run_id=?", string(runID)).Scan(&first); err == nil && first.Valid && first.Int64 > 1 {
-		out.LogsPrunedThrough = first.Int64 - 1
-	}
-	if err != nil {
-		return out, err
-	}
-	out.Workspace, err = s.readRunWorkspace(ctx, q, runID)
-	if err != nil {
-		return out, err
-	}
-	out.LogExport, err = s.latestLogExport(ctx, q, principal, runID)
-	return out, err
+	return out, nil
 }
 
-func (s *Store) latestLogExport(ctx context.Context, q queryer, principal string, runID seam.OpaqueID) (*seam.DAGLogExportReceipt, error) {
-	var out seam.DAGLogExportReceipt
-	var command, receipt, created string
-	err := q.QueryRow(ctx, `SELECT command_id,receipt_id,run_revision,created_at,first_sequence,last_sequence,entry_count,pruned_through,digest,size,media_type,uri,path FROM dag_log_exports WHERE principal_id=? AND run_id=? ORDER BY rowid DESC LIMIT 1`, principal, string(runID)).Scan(&command, &receipt, &out.RunRevision, &created, &out.FirstSequence, &out.LastSequence, &out.EntryCount, &out.PrunedThrough, &out.Digest, &out.Size, &out.MediaType, &out.URI, &out.Path)
-	if sqlNoRows(err) {
-		return nil, nil
+func attemptSnapshot(a *attemptDoc) (seam.DAGAttemptSnapshot, error) {
+	if a.ConfigRevision == 0 {
+		return seam.DAGAttemptSnapshot{}, invalid("attempt_config_revision", "DAG attempt configuration revision is invalid")
 	}
-	if err != nil {
-		return nil, err
+	out := seam.DAGAttemptSnapshot{AttemptID: a.ID, Ordinal: a.Ordinal, State: a.State, WorkOriginID: a.WorkOriginID, ChildReceiptID: a.ChildReceiptID,
+		ConfigRevision: a.ConfigRevision, OperationID: seam.OpaqueID(a.OperationID), CancelRequested: a.CancelRequested, CancelResponse: a.CancelResponse,
+		Reason: a.Reason, CreatedAt: parseTime(a.CreatedAt), Results: []seam.DAGResultRef{}, Dependencies: []seam.DAGDependencyRef{},
+		NativeAbandonRetry: a.NativeRetry, OrdinaryOrphanRetry: a.OrdinaryRetry}
+	if a.Admission != nil {
+		ad := a.Admission
+		if ad.SchemaVersion != seam.ChildAdmissionSchema || ad.WorkOriginID != a.WorkOriginID || ad.ReceiptID != a.ChildReceiptID ||
+			ad.ConfigRevision != a.ConfigRevision || ad.Child.ConversationID == "" || ad.Child.StandingAgentID == "" || ad.Child.HeadID == "" {
+			return out, invalid("attempt_child", "DAG child admission linkage is invalid")
+		}
+		out.Child = ad.Child
+	} else if a.WorkOriginID != "" || a.ChildReceiptID != "" {
+		return out, invalid("attempt_child", "DAG attempt child linkage is incomplete")
 	}
-	out.SchemaVersion, out.CommandID, out.ReceiptID, out.PrincipalID, out.RunID = seam.DAGLogExportedSchema, seam.OpaqueID(command), seam.OpaqueID(receipt), seam.OpaqueID(principal), runID
-	out.CreatedAt, err = parseDAGTime(created)
-	if err != nil {
-		return nil, err
+	for _, r := range a.Results {
+		out.Results = append(out.Results, seam.DAGResultRef{ResultID: r.ResultID, ReceiptID: r.ReceiptID, Sequence: r.Sequence, Source: r.Source, Outcome: seam.Outcome(r.Outcome)})
 	}
-	return &out, nil
+	out.Dependencies = append(out.Dependencies, a.Deps...)
+	return out, nil
 }
+
+func (s *Store) ScanRuns(ctx context.Context, afterSequence int64, limit int) ([]seam.DAGRunSummary, bool, error) {
+	if afterSequence < 0 || limit < 0 || limit > maxPage {
+		return nil, false, invalid("scan_bounds", "DAG run scan bounds are invalid")
+	}
+	if limit == 0 {
+		limit = 25
+	}
+	out := []seam.DAGRunSummary{}
+	more := false
+	err := s.readAll(func(all []*runDoc) error {
+		for _, r := range all {
+			if r.Sequence <= afterSequence {
+				continue
+			}
+			if len(out) == limit {
+				more = true
+				break
+			}
+			out = append(out, summarize(r))
+		}
+		return nil
+	})
+	return out, more, err
+}
+
 func parseDAGTime(raw string) (time.Time, error) {
 	if raw == "" {
 		return time.Time{}, invalid("timestamp_missing", "DAG state timestamp is missing")
@@ -238,36 +231,7 @@ func parseDAGTime(raw string) (time.Time, error) {
 	return t, nil
 }
 
-func tState(s string) string { return s }
-
-type queryer interface {
-	conversation.StoreBoundWorkInvocationReader
-	Query(context.Context, string, ...any) (*sql.Rows, error)
-}
-
-func (s *Store) ScanRuns(ctx context.Context, afterSequence int64, limit int) ([]seam.DAGRunSummary, bool, error) {
-	if afterSequence < 0 || limit < 0 || limit > maxPage {
-		return nil, false, invalid("scan_bounds", "DAG run scan bounds are invalid")
-	}
-	if limit == 0 {
-		limit = 25
-	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return nil, false, err
-	}
-	defer tx.Close()
-	rows, err := tx.Query(ctx, "SELECT run_id,sequence,title,state,revision,parent_conversation_id,parent_standing_agent_id,parent_head_id,parent_generation,created_at FROM dag_runs WHERE sequence>? ORDER BY sequence ASC LIMIT ?", afterSequence, limit+1)
-	if err != nil {
-		return nil, false, err
-	}
-	out, err := scanSummaries(rows)
-	if err != nil {
-		return nil, false, err
-	}
-	more := len(out) > limit
-	if more {
-		out = out[:limit]
-	}
-	return out, more, nil
+// runProducer is the producer identity every child origin of the run carries.
+func runProducer(r *seam.DAGRunSnapshot, principal string) seam.WorkProducerIdentity {
+	return seam.WorkProducerIdentity{Kind: producerKind, ResourceID: r.RunID, PrincipalID: seam.OpaqueID(principal), StandingAgentID: r.Parent.StandingAgentID, ConversationID: r.Parent.ConversationID}
 }

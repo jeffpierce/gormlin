@@ -1,0 +1,199 @@
+package dag
+
+import (
+	"encoding/json"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// runDoc is the Body of one jobs/<id>.json file of kind "dag". It holds the
+// run's tasks, attempts, holds, operator rulings and a bounded log. The Store
+// is its single owner and rewrites it whole on each change. Scheduling and
+// live worker state are not stored here.
+type runDoc struct {
+	RunID              seam.OpaqueID               `json:"run_id"`
+	Sequence           int64                       `json:"sequence"`
+	Principal          string                      `json:"principal"`
+	Endpoint           seam.SurfaceEndpoint        `json:"endpoint"`
+	AttachmentID       string                      `json:"attachment_id,omitempty"`
+	AttachmentRevision int64                       `json:"attachment_revision,omitempty"`
+	Parent             seam.ConversationCoordinate `json:"parent"`
+	ParentBinding      dagSelection                `json:"parent_binding"`
+	DefinitionDigest   string                      `json:"definition_digest"`
+	Definition         json.RawMessage             `json:"definition"`
+	Title              string                      `json:"title"`
+	State              string                      `json:"state"`
+	Revision           int64                       `json:"revision"`
+	CreatedAt          string                      `json:"created_at"`
+	CallerOperationID  string                      `json:"caller_operation_id,omitempty"`
+	CallerToolCallID   string                      `json:"caller_tool_call_id,omitempty"`
+	CallerRequestHash  string                      `json:"caller_request_digest,omitempty"`
+	StopRequested      bool                        `json:"stop_requested,omitempty"`
+	Workspace          *seam.DAGRunWorkspace       `json:"workspace,omitempty"`
+	Tasks              []*taskDoc                  `json:"tasks"`
+	Edges              []edgeDoc                   `json:"edges"`
+	Cancels            []*cancelDoc                `json:"cancels,omitempty"`
+	Holds              []*holdDoc                  `json:"holds,omitempty"`
+	Logs               []logDoc                    `json:"logs,omitempty"`
+	NextLog            int64                       `json:"next_log"`
+	Proposals          []json.RawMessage           `json:"change_proposals,omitempty"`
+}
+
+type edgeDoc struct {
+	Parent seam.OpaqueID `json:"parent"`
+	Child  seam.OpaqueID `json:"child"`
+}
+
+type taskDoc struct {
+	ID       seam.OpaqueID    `json:"id"`
+	Key      string           `json:"key"`
+	Spec     seam.DAGTaskSpec `json:"spec"`
+	Binding  dagSelection     `json:"binding"`
+	State    string           `json:"state"`
+	Reason   string           `json:"reason,omitempty"`
+	Current  seam.OpaqueID    `json:"current_attempt,omitempty"`
+	Attempts []*attemptDoc    `json:"attempts,omitempty"`
+}
+
+type attemptDoc struct {
+	ID              seam.OpaqueID           `json:"id"`
+	Ordinal         int                     `json:"ordinal"`
+	State           string                  `json:"state"`
+	WorkOriginID    seam.OpaqueID           `json:"work_origin_id,omitempty"`
+	Admission       *seam.ChildAdmission    `json:"admission,omitempty"`
+	ChildReceiptID  seam.OpaqueID           `json:"child_receipt_id,omitempty"`
+	ConfigRevision  uint64                  `json:"config_revision"`
+	OperationID     string                  `json:"operation_id,omitempty"`
+	CancelRequested bool                    `json:"cancel_requested,omitempty"`
+	CancelResponse  string                  `json:"cancel_response,omitempty"`
+	Reason          string                  `json:"reason,omitempty"`
+	CreatedAt       string                  `json:"created_at"`
+	Deps            []seam.DAGDependencyRef `json:"deps,omitempty"`
+	Results         []resultDoc             `json:"results,omitempty"`
+
+	NativeRetry   *seam.DAGNativeAbandonRetryReceipt  `json:"native_abandon_retry,omitempty"`
+	OrdinaryRetry *seam.DAGOrdinaryOrphanRetryReceipt `json:"ordinary_orphan_retry,omitempty"`
+}
+
+type resultDoc struct {
+	ResultID   seam.OpaqueID          `json:"result_id"`
+	ReceiptID  seam.OpaqueID          `json:"receipt_id"`
+	Sequence   int64                  `json:"sequence"`
+	Source     seam.ChildResultSource `json:"source"`
+	Outcome    string                 `json:"outcome"`
+	ObservedAt string                 `json:"observed_at"`
+}
+
+type cancelDoc struct {
+	CommandID    seam.OpaqueID `json:"command_id"`
+	TaskID       seam.OpaqueID `json:"task_id"`
+	AttemptID    seam.OpaqueID `json:"attempt_id"`
+	WorkOriginID seam.OpaqueID `json:"work_origin_id"`
+	Response     string        `json:"response,omitempty"`
+	CreatedAt    string        `json:"created_at"`
+}
+
+type logDoc struct {
+	Sequence  int64  `json:"sequence"`
+	TaskID    string `json:"task_id,omitempty"`
+	AttemptID string `json:"attempt_id,omitempty"`
+	Event     string `json:"event"`
+	Reason    string `json:"reason,omitempty"`
+	CreatedAt string `json:"created_at"`
+	CommandID string `json:"command_id,omitempty"`
+	ReceiptID string `json:"receipt_id,omitempty"`
+	Outcome   string `json:"outcome,omitempty"`
+}
+
+// holdDoc is a worker's question to the operator and Jeff's reply to it.
+type holdDoc struct {
+	ID         seam.OpaqueID               `json:"id"`
+	Sequence   int64                       `json:"sequence"`
+	TaskID     seam.OpaqueID               `json:"task_id"`
+	AttemptID  seam.OpaqueID               `json:"attempt_id"`
+	OriginID   seam.OpaqueID               `json:"work_origin_id"`
+	Operation  string                      `json:"operation_id"`
+	ToolCallID string                      `json:"tool_call_id"`
+	Standing   string                      `json:"standing_agent_id"`
+	Config     uint64                      `json:"config_revision"`
+	Child      seam.ConversationCoordinate `json:"child"`
+	Question   string                      `json:"question"`
+	Evidence   string                      `json:"evidence,omitempty"`
+	Proposal   *seam.DAGHoldProposal       `json:"proposal,omitempty"`
+	State      string                      `json:"state"`
+	Generation int64                       `json:"generation"`
+	CreatedAt  string                      `json:"created_at"`
+	UpdatedAt  string                      `json:"updated_at"`
+	Ruling     *rulingDoc                  `json:"ruling,omitempty"`
+}
+
+type rulingDoc struct {
+	ID         seam.OpaqueID `json:"id"`
+	ReceiptID  seam.OpaqueID `json:"receipt_id"`
+	CommandID  seam.OpaqueID `json:"command_id"`
+	Action     string        `json:"action"`
+	Reply      string        `json:"reply,omitempty"`
+	ProposalID seam.OpaqueID `json:"proposal_id,omitempty"`
+	CreatedAt  string        `json:"created_at"`
+	ReceivedAt string        `json:"received_at,omitempty"`
+}
+
+func (r *runDoc) task(id seam.OpaqueID) *taskDoc {
+	for _, t := range r.Tasks {
+		if t.ID == id {
+			return t
+		}
+	}
+	return nil
+}
+
+func (r *runDoc) attempt(id seam.OpaqueID) (*taskDoc, *attemptDoc) {
+	for _, t := range r.Tasks {
+		for _, a := range t.Attempts {
+			if a.ID == id {
+				return t, a
+			}
+		}
+	}
+	return nil, nil
+}
+
+func (r *runDoc) attemptByOrigin(origin seam.OpaqueID) (*taskDoc, *attemptDoc) {
+	if origin == "" {
+		return nil, nil
+	}
+	for _, t := range r.Tasks {
+		for _, a := range t.Attempts {
+			if a.WorkOriginID == origin {
+				return t, a
+			}
+		}
+	}
+	return nil, nil
+}
+
+func (r *runDoc) currentAttempt(t *taskDoc) *attemptDoc {
+	if t == nil || t.Current == "" {
+		return nil
+	}
+	for _, a := range t.Attempts {
+		if a.ID == t.Current {
+			return a
+		}
+	}
+	return nil
+}
+
+func (r *runDoc) hold(id seam.OpaqueID) *holdDoc {
+	for _, h := range r.Holds {
+		if h.ID == id {
+			return h
+		}
+	}
+	return nil
+}
+
+func (r *runDoc) touch() { r.Revision++ }
+
+func parseTime(raw string) time.Time { t, _ := time.Parse(time.RFC3339Nano, raw); return t }

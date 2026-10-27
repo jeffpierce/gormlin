@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"sort"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -14,7 +13,7 @@ type laneActivityPart struct {
 	taskID, taskState, attemptID, attemptState string
 }
 
-func (s *Store) laneDismissal(ctx context.Context, tx *ledger.ReadTx, principal seam.OpaqueID, run *seam.DAGRunSnapshot, agent seam.DAGAgentSummary) (*seam.DAGLaneDismissal, error) {
+func (s *Store) laneDismissal(ctx context.Context, principal seam.OpaqueID, run *seam.DAGRunSnapshot, agent seam.DAGAgentSummary) (*seam.DAGLaneDismissal, error) {
 	coordinates := make([]seam.ConversationCoordinate, 0, len(run.Tasks)+1)
 	if run.Parent.StandingAgentID == agent.StandingAgentID {
 		coordinates = append(coordinates, run.Parent)
@@ -61,7 +60,7 @@ func (s *Store) laneDismissal(ctx context.Context, tx *ledger.ReadTx, principal 
 		}
 		return parts[i].attemptID < parts[j].attemptID
 	})
-	activity, err := s.conversations.ReadBoardLaneActivityTx(ctx, tx, principal, agent.StandingAgentID, coordinates)
+	activity, err := s.conversations.ReadBoardLaneActivityTx(ctx, nil, principal, agent.StandingAgentID, coordinates)
 	if err != nil {
 		return nil, err
 	}

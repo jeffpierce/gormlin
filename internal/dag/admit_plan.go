@@ -2,12 +2,8 @@ package dag
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
 
-	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/conversation"
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -18,122 +14,100 @@ type taskAdmissionPlan struct {
 	ParentBinding    *seam.WorkBindingIntent
 	ParentRouteModel *seam.RouteModelCoordinate
 }
-type preparedTaskAdmission struct {
-	Plan     taskAdmissionPlan
-	Prepared conversation.PreparedChildAdmission
+
+// copyRun returns a private copy of a run for work that must call the
+// conversation store, which may not run under the registry mutex.
+func (s *Store) copyRun(id seam.OpaqueID) (*runDoc, error) {
+	var c *runDoc
+	err := s.read(id, func(r *runDoc) error {
+		var err error
+		c, err = cloneRun(r)
+		return err
+	})
+	return c, err
 }
 
-// Dependency qualification currently needs conversation's WriteTx-only result
-// reader. This first writer performs reads only and is rolled back before any
-// Palace definition resolution. The final writer recomputes the whole plan.
-func (s *Store) prepareTaskAdmission(ctx context.Context, producer *conversation.WorkProducer, runID, taskID seam.OpaqueID, retry bool) (preparedTaskAdmission, error) {
-	var out preparedTaskAdmission
-	attemptID, commandID := seam.NewOpaqueID(), seam.NewOpaqueID()
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return out, err
-	}
-	out.Plan, err = s.assembleTaskAdmissionTx(ctx, tx, producer, runID, taskID, retry, attemptID, commandID)
-	closeErr := tx.Rollback()
-	if err != nil {
-		return out, err
-	}
-	if closeErr != nil {
-		return out, closeErr
-	}
-	out.Prepared, err = s.conversations.PrepareChildAdmission(ctx, out.Plan.Command)
-	return out, err
-}
-
-func (s *Store) assembleTaskAdmissionTx(ctx context.Context, tx *ledger.WriteTx, producer *conversation.WorkProducer,
-	runID, taskID seam.OpaqueID, retry bool, attemptID, commandID seam.OpaqueID) (taskAdmissionPlan, error) {
+// planTaskAdmission works out what admitting the task would do now, from a
+// private copy of the run. It writes nothing. retry skips the first-attempt
+// readiness checks.
+func (s *Store) planTaskAdmission(ctx context.Context, producer *conversation.WorkProducer, run *runDoc, taskID seam.OpaqueID, retry bool) (taskAdmissionPlan, error) {
 	var plan taskAdmissionPlan
-	run, err := s.loadRunAdmission(ctx, tx, runID)
+	if run.StopRequested {
+		return plan, held("run_stop_requested", "The DAG run has a durable Stop fence; no new attempt may be admitted.")
+	}
+	current, err := s.conversations.ReadConversationCoordinateTx(ctx, nil, run.Parent.ConversationID)
 	if err != nil {
 		return plan, err
 	}
-	var specJSON, state, bindingJSON string
-	var current sql.NullString
-	if err = tx.QueryRow(ctx, "SELECT spec_json,state,current_attempt_id,binding_json FROM dag_tasks WHERE task_id=? AND run_id=?", string(taskID), string(runID)).Scan(&specJSON, &state, &current, &bindingJSON); err != nil {
-		return plan, err
+	if current.StandingAgentID != run.Parent.StandingAgentID {
+		return plan, held("parent_standing_changed", "The saved parent standing agent changed")
+	}
+	parent := current
+	task := run.task(taskID)
+	if task == nil {
+		return plan, invalid("task_missing", "The DAG task does not exist.")
 	}
 	if !retry {
-		if current.Valid && current.String != "" {
+		if task.Current != "" {
 			return plan, held("active_attempt", "DAG task already has an attempt")
 		}
-		if state != "ready" && state != "held" {
+		if task.State != "ready" && task.State != "held" {
 			return plan, held("not_ready", "DAG task is not dependency-ready")
 		}
+		if task.State == "held" && len(task.Attempts) > 0 {
+			return plan, held("attempt_held", "The DAG task has an existing held attempt")
+		}
 	}
-	var priorAttempts int
-	if err = tx.QueryRow(ctx, "SELECT COUNT(*) FROM dag_attempts WHERE task_id=?", string(taskID)).Scan(&priorAttempts); err != nil {
-		return plan, err
-	}
-	if state == "held" && priorAttempts > 0 && !retry {
-		return plan, held("attempt_held", "The DAG task has an existing held attempt")
-	}
-	var spec seam.DAGTaskSpec
-	if err = json.Unmarshal([]byte(specJSON), &spec); err != nil {
-		return plan, err
-	}
-	if err = tx.QueryRow(ctx, "SELECT COALESCE(MAX(ordinal),0)+1 FROM dag_attempts WHERE task_id=?", string(taskID)).Scan(&plan.Ordinal); err != nil {
-		return plan, err
-	}
+	plan.Ordinal = len(task.Attempts) + 1
 	if plan.Ordinal > maxAttempts {
 		return plan, held("attempt_bound", "DAG task attempt limit reached")
 	}
-	plan.Dependencies, err = s.dependencyInputs(ctx, tx, producer, runID, taskID)
+	plan.Dependencies, err = s.dependencyInputs(ctx, producer, run, task)
 	if err != nil {
 		return plan, err
 	}
-	selection, err := decodeDAGSelection(bindingJSON)
-	if err != nil {
-		return plan, invalid("binding_corrupt", "The saved DAG task binding is invalid")
-	}
-	binding, routeModel := selection.Binding, selection.RouteModel
-	var currentRevision uint64
-	if err = tx.QueryRow(ctx, "SELECT revision FROM configuration_active WHERE singleton=1").Scan(&currentRevision); err != nil {
-		return plan, err
-	}
-	currentConfig, err := config.ReadRevisionTx(ctx, tx, currentRevision)
+	binding, routeModel := task.Binding.Binding, task.Binding.RouteModel
+	snapshot, err := s.configuration.Read(ctx)
 	if err != nil {
 		return plan, err
 	}
+	currentRevision := snapshot.Revision
 	if routeModel != nil {
-		selected, selectErr := currentDAGRouteChoice(*routeModel, currentConfig)
+		selected, selectErr := currentDAGRouteChoice(*routeModel, snapshot)
 		if selectErr != nil {
 			return plan, selectErr
 		}
 		routeModel = &selected
-		if err = s.configuration.ValidateWorkRouteModel(ctx, tx, currentRevision, *routeModel); err != nil {
+		if err = s.configuration.ValidateWorkRouteModel(ctx, nil, currentRevision, *routeModel); err != nil {
 			return plan, err
 		}
-	} else if err = s.configuration.ValidateWorkBinding(ctx, tx, currentRevision, binding); err != nil {
+	} else if err = s.configuration.ValidateWorkBinding(ctx, nil, currentRevision, binding); err != nil {
 		return plan, err
 	}
-	if run.ParentRouteModel != nil {
-		selected, selectErr := currentDAGRouteChoice(*run.ParentRouteModel, currentConfig)
+	if run.ParentBinding.RouteModel != nil {
+		selected, selectErr := currentDAGRouteChoice(*run.ParentBinding.RouteModel, snapshot)
 		if selectErr != nil {
 			return plan, selectErr
 		}
-		if err = s.configuration.ValidateWorkRouteModel(ctx, tx, currentRevision, selected); err != nil {
+		if err = s.configuration.ValidateWorkRouteModel(ctx, nil, currentRevision, selected); err != nil {
 			return plan, err
 		}
 		plan.ParentRouteModel = &selected
 	} else {
-		if err = s.configuration.ValidateWorkBinding(ctx, tx, currentRevision, run.ParentBinding); err != nil {
+		pb := run.ParentBinding.Binding
+		if err = s.configuration.ValidateWorkBinding(ctx, nil, currentRevision, pb); err != nil {
 			return plan, err
 		}
-		plan.ParentBinding = &run.ParentBinding
+		plan.ParentBinding = &pb
 	}
-	input, err := s.dependencyContent(ctx, tx, producer, spec.Instructions, plan.Dependencies)
+	input, err := s.dependencyContent(ctx, producer, run, task.Spec.Instructions, plan.Dependencies)
 	if err != nil {
 		return plan, err
 	}
-	plan.Command = seam.ChildCreateCommand{CommandID: commandID, ProducerRevision: producerRevision,
-		Source: run.Parent, Destination: run.Parent, ChildStandingAgentID: spec.StandingAgentID,
+	plan.Command = seam.ChildCreateCommand{CommandID: seam.NewOpaqueID(), ProducerRevision: producerRevision,
+		Source: parent, Destination: parent, ChildStandingAgentID: task.Spec.StandingAgentID,
 		Binding: binding, RouteModel: routeModel, ExpectedConfigRevision: currentRevision,
-		Title: spec.Title, Input: input, OriginalAttachment: nil,
-		Upstream: &seam.UpstreamWorkCoordinate{RunID: runID, TaskID: taskID, AttemptID: attemptID}}
+		Title: task.Spec.Title, Input: input, OriginalAttachment: nil,
+		Upstream: &seam.UpstreamWorkCoordinate{RunID: run.RunID, TaskID: taskID, AttemptID: seam.NewOpaqueID()}}
 	return plan, nil
 }
