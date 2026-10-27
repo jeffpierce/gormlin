@@ -2,21 +2,15 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
-	"errors"
 	"fmt"
+	"sort"
+
 	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func nextInboxSequenceTx(ctx context.Context, tx *ledger.WriteTx) (int64, error) {
-	var sequence int64
-	err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(arrival_sequence),0)+1 FROM conversation_inbox`).Scan(&sequence)
-	return sequence, err
-}
-
-func insertWakeInboxTx(ctx context.Context, tx *ledger.WriteTx, producer seam.WorkProducerIdentity, cmd seam.WakeCreateCommand, wake seam.WakeAdmission, sequence int64) error {
+// insertWakeInbox queues the inbox item of an admitted wake. f.mu is held.
+func (s *Store) insertWakeInbox(ctx context.Context, f *flightMemory, producer seam.WorkProducerIdentity, cmd seam.WakeCreateCommand, wake seam.WakeAdmission) error {
 	origin, source := cmd.InboxOrigin, cmd.InboxSourceRef
 	if origin == "" {
 		origin = "wake"
@@ -29,7 +23,7 @@ func insertWakeInboxTx(ctx context.Context, tx *ledger.WriteTx, producer seam.Wo
 	if source == "" {
 		source = fmt.Sprintf("%s %s", producer.Kind, producer.ResourceID)
 	}
-	coordinate, err := coordinateTx(ctx, tx, wake.Destination.ConversationID)
+	coordinate, err := coordinateTx(ctx, nil, wake.Destination.ConversationID)
 	if err != nil {
 		return err
 	}
@@ -43,58 +37,42 @@ func insertWakeInboxTx(ctx context.Context, tx *ledger.WriteTx, producer seam.Wo
 		send.ModelBindingID = ""
 		send.ExecutionMode = choice.ExecutionMode
 	}
-	content, err := json.Marshal(cmd.Input)
-	if err != nil {
-		return err
-	}
-	body, err := json.Marshal(send)
-	if err != nil {
-		return err
-	}
-	_, err = tx.Exec(ctx, `INSERT INTO conversation_inbox(item_id,conversation_id,principal_id,origin,source_ref,content_json,send_json,state,revision,created_at,arrival_sequence)
- VALUES(?,?,?,?,?,?,?,'pending',1,?,?)`, wake.WorkOriginID, coordinate.ConversationID, producer.PrincipalID, origin, source, string(content), string(body), wake.CreatedAt.Format("2006-01-02T15:04:05.999999999Z07:00"), sequence)
-	return err
+	sequence := f.nextInboxSequence()
+	item := seam.InboxItem{ItemID: wake.WorkOriginID, ConversationID: coordinate.ConversationID, Origin: origin, SourceRef: source,
+		Content: cmd.Input, State: "pending", Revision: 1, ArrivalSequence: sequence, CreatedAt: wake.CreatedAt, Send: &send}
+	f.inbox[wake.WorkOriginID] = &inboxRecord{item: item, principal: producer.PrincipalID}
+	s.log.Info("conversation.inbox.wake_queued", "module", "conversation", "item_id", wake.WorkOriginID, "conversation_id", coordinate.ConversationID,
+		"origin", origin, "producer_kind", producer.Kind, "arrival_sequence", sequence)
+	return nil
 }
 
 // ListPendingInboxOwners activates conversations through the current host endpoint.
 // The producer item keeps its own identity; no UI attachment owns its lifetime.
 func (s *Store) ListPendingInboxOwners(ctx context.Context, endpoint seam.SurfaceEndpoint) ([]seam.AttachmentCoordinate, error) {
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
+	if err := requireEndpointTx(ctx, nil, endpoint); err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
-	if err = requireEndpointTx(ctx, tx, endpoint); err != nil {
-		return nil, err
-	}
-	rows, err := tx.Query(ctx, `SELECT DISTINCT conversation_id FROM conversation_inbox WHERE principal_id=? AND state IN ('pending','preparing') ORDER BY conversation_id`, endpoint.PrincipalID)
-	if err != nil {
-		return nil, err
-	}
-	var ids []seam.OpaqueID
-	for rows.Next() {
-		var id seam.OpaqueID
-		if err = rows.Scan(&id); err != nil {
-			rows.Close()
-			return nil, err
+	f := s.flight()
+	f.mu.Lock()
+	seen := map[seam.OpaqueID]bool{}
+	for _, r := range f.inbox {
+		if r.principal == endpoint.PrincipalID && (r.item.State == "pending" || r.item.State == "preparing") {
+			seen[r.item.ConversationID] = true
 		}
+	}
+	f.mu.Unlock()
+	ids := make([]seam.OpaqueID, 0, len(seen))
+	for id := range seen {
 		ids = append(ids, id)
 	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return nil, err
-	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
 	owners := make([]seam.AttachmentCoordinate, 0, len(ids))
 	for _, id := range ids {
-		a, e := openAttachmentTx(ctx, tx, endpoint, id)
+		a, e := openAttachmentTx(ctx, nil, endpoint, id)
 		if e != nil {
 			return nil, e
 		}
 		owners = append(owners, seam.AttachmentCoordinate{Endpoint: endpoint, AttachmentID: a.AttachmentID, AttachmentRevision: a.Revision, ConversationID: id})
-	}
-	if err = tx.Commit(); err != nil {
-		return nil, err
 	}
 	return owners, nil
 }
@@ -103,12 +81,7 @@ func (s *Store) ReadInboxWake(ctx context.Context, producer *WorkProducer, origi
 	if err := producer.validFor(s); err != nil {
 		return seam.InboxDelivery{}, err
 	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return seam.InboxDelivery{}, err
-	}
-	defer tx.Close()
-	return readInboxWakeTx(ctx, tx, producer, origin, s.transcriptFiles)
+	return readInboxWakeTx(ctx, nil, producer, origin, s.transcriptFiles)
 }
 
 func readInboxWakeTx(ctx context.Context, q catalogReader, producer *WorkProducer, origin seam.OpaqueID, fileStores ...*TranscriptFiles) (out seam.InboxDelivery, err error) {
@@ -125,10 +98,15 @@ func readInboxWakeTx(ctx context.Context, q catalogReader, producer *WorkProduce
 	if view.kind != "wake" {
 		return out, conversationMissing("inbox_origin_kind")
 	}
-	out.Item, err = scanInbox(q.QueryRow(ctx, "SELECT "+inboxColumns+" FROM conversation_inbox WHERE item_id=? AND principal_id=?", origin, producer.identity.PrincipalID))
-	if err != nil {
-		return out, err
+	f := producer.store.flight()
+	f.mu.Lock()
+	rec := f.inbox[origin]
+	if rec == nil || rec.principal != producer.identity.PrincipalID {
+		f.mu.Unlock()
+		return out, conversationMissing("inbox_item_missing")
 	}
+	out.Item = rec.item
+	f.mu.Unlock()
 	if out.Item.ConversationID != view.target.ConversationID {
 		_, chain, resolveErr := inboxDestinationTx(ctx, q, view.target)
 		if resolveErr != nil {
@@ -141,20 +119,15 @@ func readInboxWakeTx(ctx context.Context, q catalogReader, producer *WorkProduce
 	if out.Item.OperationID == "" {
 		return out, nil
 	}
-	// A preparing claim is not a provider acceptance. Read the actual journal.
-	var state, raw string
-	err = q.QueryRow(ctx, `SELECT state,accepted_json FROM dispatch_intents WHERE operation_id=?`, out.Item.OperationID).Scan(&state, &raw)
-	if errors.Is(err, sql.ErrNoRows) {
+	// A preparing claim is not a provider acceptance. Report acceptance only
+	// when the operation is still known to this process.
+	accepted, _, acceptErr := readAcceptedDispatch(ctx, q, out.Item.OperationID)
+	if acceptErr != nil {
+		producer.store.log.Debug("conversation.inbox.wake_acceptance_unknown", "module", "conversation", "item_id", origin,
+			"operation_id", out.Item.OperationID, "state", out.Item.State, "cause", acceptErr.Error())
 		return out, nil
 	}
-	if err != nil {
-		return out, err
-	}
-	if raw == "" {
-		return out, nil
-	}
-	var accepted seam.Accepted
-	if json.Unmarshal([]byte(raw), &accepted) != nil || accepted.OperationID != out.Item.OperationID || accepted.ConversationID != out.Item.ConversationID || accepted.State != seam.AcceptanceAccepted {
+	if accepted.ConversationID != out.Item.ConversationID {
 		return out, admissionProtocol("inbox_accepted_association", "The inbox operation acceptance does not match its item.")
 	}
 	out.Accepted = &accepted
@@ -162,24 +135,25 @@ func readInboxWakeTx(ctx context.Context, q catalogReader, producer *WorkProduce
 	return out, err
 }
 
-// ReadInboxWakeTx keeps a source projection and its batch delivery in one snapshot.
-func (s *Store) ReadInboxWakeTx(ctx context.Context, tx *ledger.ReadTx, producer *WorkProducer, origin seam.OpaqueID) (seam.InboxDelivery, error) {
-	if s == nil || s.ledger == nil || tx == nil || !tx.BelongsTo(s.ledger) {
-		return seam.InboxDelivery{}, admissionProtocol("transaction_owner", "The inbox read transaction does not belong to this store.")
+// ReadInboxWakeTx keeps a source projection and its batch delivery in one view.
+// The transaction parameter is unused (wave C removes it).
+func (s *Store) ReadInboxWakeTx(ctx context.Context, _ *ledger.ReadTx, producer *WorkProducer, origin seam.OpaqueID) (seam.InboxDelivery, error) {
+	if s == nil {
+		return seam.InboxDelivery{}, admissionProtocol("transaction_owner", "The inbox store is unavailable.")
 	}
 	if err := producer.validFor(s); err != nil {
 		return seam.InboxDelivery{}, err
 	}
-	return readInboxWakeTx(ctx, tx, producer, origin, s.transcriptFiles)
+	return readInboxWakeTx(ctx, nil, producer, origin, s.transcriptFiles)
 }
 
-// ReadInboxWakeWriteTx observes retained delivery inside a caller-owned writer.
-func (s *Store) ReadInboxWakeWriteTx(ctx context.Context, tx *ledger.WriteTx, producer *WorkProducer, origin seam.OpaqueID) (seam.InboxDelivery, error) {
-	if s == nil || s.ledger == nil || tx == nil || !tx.BelongsTo(s.ledger) {
-		return seam.InboxDelivery{}, admissionProtocol("transaction_owner", "The inbox writer does not belong to this store.")
+// ReadInboxWakeWriteTx observes retained delivery for a caller that held a writer.
+func (s *Store) ReadInboxWakeWriteTx(ctx context.Context, _ *ledger.WriteTx, producer *WorkProducer, origin seam.OpaqueID) (seam.InboxDelivery, error) {
+	if s == nil {
+		return seam.InboxDelivery{}, admissionProtocol("transaction_owner", "The inbox store is unavailable.")
 	}
 	if err := producer.validFor(s); err != nil {
 		return seam.InboxDelivery{}, err
 	}
-	return readInboxWakeTx(ctx, tx, producer, origin, s.transcriptFiles)
+	return readInboxWakeTx(ctx, nil, producer, origin, s.transcriptFiles)
 }

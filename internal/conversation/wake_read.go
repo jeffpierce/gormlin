@@ -2,9 +2,8 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
+	"sort"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -15,9 +14,9 @@ const (
 	maxPendingWakeBytes     = 16 << 20
 )
 
-// ReadWakeAdmission reads an immutable wake receipt through the producer
-// scope. Current target, config, attachment and pending state are irrelevant
-// to this historical read.
+// ReadWakeAdmission reads a wake admission through the producer scope.
+// Current target, config, attachment and pending state are irrelevant to this
+// read.
 func (s *Store) ReadWakeAdmission(ctx context.Context, producer *WorkProducer, originID seam.OpaqueID) (out seam.WakeAdmission, err error) {
 	defer func() {
 		if err != nil && s != nil && s.log != nil {
@@ -35,29 +34,15 @@ func (s *Store) ReadWakeAdmission(ctx context.Context, producer *WorkProducer, o
 	if err != nil {
 		return out, admissionProtocol("identity_digest", "The producer identity could not be read.")
 	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return out, err
-	}
-	defer tx.Close()
-	if err = producer.validFor(s); err != nil {
-		return out, err
-	}
-	var resultJSON, originKind string
-	err = tx.QueryRow(ctx, `SELECT result_json,origin_kind FROM work_origins WHERE work_origin_id=? AND producer_key=?`, string(originID), key).Scan(&resultJSON, &originKind)
-	if errors.Is(err, sql.ErrNoRows) {
+	f := s.flight()
+	f.mu.Lock()
+	w := f.wakes[originID]
+	f.mu.Unlock()
+	if w == nil || w.producerKey != key {
 		return out, conversationMissing("work_origin_missing")
 	}
-	if err != nil {
-		return out, err
-	}
-	if originKind != "wake" {
-		return out, conversationMissing("wake_work_origin_kind_mismatch")
-	}
-	if err = json.Unmarshal([]byte(resultJSON), &out); err != nil {
-		return out, admissionProtocol("receipt_corrupt", "The saved wake admission receipt is invalid.")
-	}
-	if out.SchemaVersion != seam.WakeAdmissionSchema || out.Producer != producer.identity || out.WorkOriginID != originID {
+	out = w.admission
+	if out.Producer != producer.identity || out.WorkOriginID != originID {
 		return out, producerUnavailable("producer_scope_mismatch")
 	}
 	s.log.Info("conversation: wake admission read", "module", "conversation", "receipt", true,
@@ -78,12 +63,7 @@ func (s *Store) ReadPendingWakes(ctx context.Context, standingAgentID, conversat
 	if limit < 1 || limit > maxPendingWakeLimit {
 		return out, admissionProtocol("pending_wake_limit", "Pending wake page size must be between 1 and 100.")
 	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return out, err
-	}
-	defer tx.Close()
-	target, err := coordinateTx(ctx, tx, conversationID)
+	target, err := coordinateTx(ctx, nil, conversationID)
 	if err != nil {
 		return out, err
 	}
@@ -92,48 +72,27 @@ func (s *Store) ReadPendingWakes(ctx context.Context, standingAgentID, conversat
 	}
 	out.Target = target
 	out.ThroughSequence = afterSequence
-	rows, err := tx.Query(ctx, `SELECT json_extract(w.result_json,'$.wake_sequence'),i.state,w.result_json,w.accepted_command_json
- FROM conversation_inbox i JOIN work_origins w ON w.work_origin_id=i.item_id
- WHERE w.destination_standing_agent_id=? AND i.conversation_id=? AND json_extract(w.result_json,'$.wake_sequence')>? AND i.state='pending' AND w.origin_kind='wake'
- ORDER BY json_extract(w.result_json,'$.wake_sequence') ASC LIMIT ?`, string(standingAgentID), string(conversationID), afterSequence, limit+1)
-	if err != nil {
-		return out, err
+	f := s.flight()
+	f.mu.Lock()
+	var candidates []seam.PendingWake
+	for id, w := range f.wakes {
+		r := f.inbox[id]
+		a := w.admission
+		if r == nil || r.item.State != "pending" || r.item.ConversationID != conversationID || a.Destination.StandingAgentID != standingAgentID || a.WakeSequence <= afterSequence {
+			continue
+		}
+		candidates = append(candidates, seam.PendingWake{Admission: a, State: r.item.State, Input: w.command.Input})
 	}
-	defer rows.Close()
+	f.mu.Unlock()
+	sort.Slice(candidates, func(i, j int) bool { return candidates[i].Admission.WakeSequence < candidates[j].Admission.WakeSequence })
 	out.Wakes = make([]seam.PendingWake, 0, limit)
-	for rows.Next() {
-		var sequence int64
-		var state, resultJSON, acceptedJSON string
-		if err = rows.Scan(&sequence, &state, &resultJSON, &acceptedJSON); err != nil {
-			return out, err
-		}
-		var admission seam.WakeAdmission
-		if err = json.Unmarshal([]byte(resultJSON), &admission); err != nil || admission.SchemaVersion != seam.WakeAdmissionSchema || admission.WakeSequence != sequence ||
-			admission.Destination.ConversationID != target.ConversationID ||
-			admission.Destination.StandingAgentID != target.StandingAgentID || admission.WorkOriginID == "" {
-			return out, admissionProtocol("receipt_corrupt", "A saved pending wake receipt is invalid.")
-		}
-		var canonical canonicalWakeCommand
-		if err = json.Unmarshal([]byte(acceptedJSON), &canonical); err != nil || canonical.Action != wakeActionDiscriminator {
-			return out, admissionProtocol("command_corrupt", "A saved pending wake command is invalid.")
-		}
-		command := canonical.WakeCreateCommand
-		if canonical.OriginalAttachment != nil {
-			a := canonical.OriginalAttachment
-			command.OriginalAttachment = &seam.AttachmentCoordinate{Endpoint: a.Endpoint, AttachmentID: a.AttachmentID,
-				AttachmentRevision: a.AttachmentRevision, ConversationID: a.ConversationID}
-		}
-		_, _, digest, canonicalErr := canonicalizeWakeCommand(command)
-		if canonicalErr != nil || digest != admission.RequestDigest || command.CommandID != admission.CommandID {
-			return out, admissionProtocol("command_corrupt", "A saved pending wake command is invalid.")
-		}
-		candidate := seam.PendingWake{Admission: admission, State: state, Input: command.Input}
+	for _, candidate := range candidates {
 		if len(out.Wakes) == limit {
 			out.HasMore = true
 			break
 		}
 		out.Wakes = append(out.Wakes, candidate)
-		out.ThroughSequence = sequence
+		out.ThroughSequence = candidate.Admission.WakeSequence
 		encoded, marshalErr := json.Marshal(out)
 		if marshalErr != nil {
 			return out, marshalErr
@@ -147,9 +106,6 @@ func (s *Store) ReadPendingWakes(ctx context.Context, standingAgentID, conversat
 			out.HasMore = true
 			break
 		}
-	}
-	if err = rows.Err(); err != nil {
-		return out, err
 	}
 	s.log.Info("conversation: pending wakes read", "module", "conversation", "receipt", true,
 		"standing_agent_id", standingAgentID, "conversation_id", conversationID, "after_sequence", afterSequence,

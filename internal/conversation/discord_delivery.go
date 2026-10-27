@@ -3,7 +3,6 @@ package conversation
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -18,54 +17,34 @@ func (s *Store) EnqueueDiscordFrames(ctx context.Context, endpoint seam.SurfaceE
 	if limit < 1 || limit > 250 {
 		limit = 100
 	}
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return out, err
-	}
-	defer tx.Rollback()
-	if err = requireEndpointTx(ctx, tx, endpoint); err != nil {
+	if err := requireEndpointTx(ctx, nil, endpoint); err != nil {
 		return out, err
 	}
 	// Drain retained work for its pinned conversation and remote destination
 	// before consulting Main. A tab switch or newer binding cannot redirect it.
-	pending, err := readDiscordPendingTx(ctx, tx, endpoint, destination)
+	if pending := readDiscordPending(endpoint, destination); pending != nil {
+		return append(out, *pending), nil
+	}
+	main, err := routeTx(ctx, nil)
 	if err != nil {
 		return out, err
 	}
-	if pending != nil {
-		out = append(out, *pending)
-		return out, tx.Commit()
-	}
-	main, err := routeTx(ctx, tx)
+	attachment, cursorThrough, err := ensureDiscordCursor(ctx, endpoint, destination, main.Target.ConversationID)
 	if err != nil {
 		return out, err
 	}
-	attachment, cursorThrough, err := ensureDiscordCursorTx(ctx, tx, endpoint, destination, main.Target.ConversationID)
-	if err != nil {
-		return out, err
-	}
-	projection, exists, err := readDiscordProjectionTx(ctx, tx, endpoint, destination, main.Target.ConversationID, cursorThrough)
-	if err != nil {
-		return out, err
-	}
+	projection, exists := readDiscordProjection(endpoint, destination, main.Target.ConversationID, cursorThrough)
 	if !exists {
 		projection.ThroughSequence = cursorThrough
 	}
-	frames, err := readDiscordFramesTx(ctx, tx, attachment, projection.ThroughSequence, limit)
+	frames, err := readDiscordFrames(ctx, main.Target.ConversationID, projection.ThroughSequence, limit)
 	if err != nil {
-		return out, err
-	}
-	// With transcript files the ledger's result frame carries no body; the
-	// canonical answer comes from the file, exactly as a page reads it. A
-	// backlog whose delta frames were compacted still delivers the whole
-	// answer from here.
-	if err = hydrateResultFramesFromReader(ctx, tx, s.transcriptFiles, frames); err != nil {
 		s.log.Warn("conversation.discord.result_unreadable", "module", "conversation", "conversation_id", main.Target.ConversationID,
 			"after_sequence", projection.ThroughSequence, "cause", err.Error())
 		return out, fmt.Errorf("conversation: read the canonical answer for Discord delivery: %w", err)
 	}
 	if len(frames) == 0 {
-		return out, tx.Commit()
+		return out, nil
 	}
 	if projection.OperationID == "" {
 		projection.OperationID = frames[0].OperationID
@@ -76,23 +55,21 @@ func (s *Store) EnqueueDiscordFrames(ctx context.Context, endpoint seam.SurfaceE
 	projection.AttachmentID = attachment.AttachmentID
 	projected := projectDiscordFrames(projection, frames)
 	if projected.Content == projection.Content && !projected.Finished {
-		if err = saveDiscordProjectionTx(ctx, tx, endpoint, destination, main.Target.ConversationID, projected, exists); err != nil {
-			return out, err
+		saveDiscordProjection(endpoint, destination, main.Target.ConversationID, projected)
+		st := discordState
+		st.mu.Lock()
+		if c := st.cursors[discordCursorKey{endpoint.EndpointID, destination.IntegrationID, main.Target.ConversationID, destination.BindingRev}]; c != nil && c.through <= projected.ThroughSequence {
+			c.through = projected.ThroughSequence
 		}
-		if _, err = tx.Exec(ctx, `UPDATE discord_delivery_cursors SET through_sequence=?,updated_at=? WHERE endpoint_id=? AND integration_id=?
-			AND conversation_id=? AND binding_revision=? AND through_sequence<=?`, projected.ThroughSequence, time.Now().UTC().Format(time.RFC3339Nano),
-			string(endpoint.EndpointID), string(destination.IntegrationID), string(main.Target.ConversationID), destination.BindingRev, projected.ThroughSequence); err != nil {
-			return out, err
-		}
-		return out, tx.Commit()
+		st.mu.Unlock()
+		return out, nil
 	}
-	delivery, err := createDiscordDeliveryTx(ctx, tx, endpoint, destination, main.Target.ConversationID, projected)
+	delivery, err := createDiscordDelivery(endpoint, destination, main.Target.ConversationID, projected)
 	if err != nil {
-		return out, err
-	}
-	if err = tx.Commit(); err != nil {
 		return nil, err
 	}
+	s.log.Info("conversation.discord.delivery_queued", "module", "conversation", "delivery_id", delivery.DeliveryID,
+		"conversation_id", delivery.ConversationID, "operation_id", delivery.OperationID, "chunk_count", len(delivery.Chunks), "through_sequence", delivery.ThroughSequence)
 	return append(out, delivery), nil
 }
 
@@ -102,30 +79,18 @@ func (s *Store) RecordDiscordDelivery(ctx context.Context, endpoint seam.Surface
 	if observed.DeliveryID == "" || observed.AttemptID == "" || !validDiscordDeliveryState(observed.Status) {
 		return admissionProtocol("discord_delivery_invalid", "The Discord delivery observation is incomplete.")
 	}
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
 	if endpoint.EndpointID != observed.EndpointID {
 		return admissionProtocol("discord_endpoint_mismatch", "The delivery observation belongs to a different host endpoint.")
 	}
-	if err = requireEndpointTx(ctx, tx, endpoint); err != nil {
+	if err := requireEndpointTx(ctx, nil, endpoint); err != nil {
 		return err
 	}
-	stored, err := readDiscordDeliveryTx(ctx, tx, observed.DeliveryID)
-	if err != nil {
-		return err
-	}
-	if !sameDiscordDelivery(stored, observed) {
-		return catalogError(seam.CodeConversationActionConflict, "discord_delivery_changed", "The Discord delivery observation does not match its durable destination and render plan.")
-	}
-	return recordDiscordDeliveryTx(ctx, tx, stored, observed)
+	return s.recordDiscordDelivery(observed)
 }
 
 func (s *Store) RerouteDiscordDelivery(ctx context.Context, endpoint seam.SurfaceEndpoint, deliveryID seam.OpaqueID,
 	destination seam.DiscordDestination, commandID seam.OpaqueID) (seam.DiscordDelivery, error) {
-	return rerouteDiscordDelivery(ctx, s.ledger, endpoint, deliveryID, destination, commandID)
+	return s.rerouteDiscordDelivery(ctx, endpoint, deliveryID, destination, commandID)
 }
 
 func validDiscordDeliveryState(state string) bool {

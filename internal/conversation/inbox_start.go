@@ -14,11 +14,11 @@ import (
 // leave an unowned preparing batch or replay a pending paid operation.
 var errInboxLifecycleChanged = errors.New("conversation: pending goal input was cancelled by lifecycle policy")
 
-func (s *Store) claimInboxStartTx(ctx context.Context, tx *ledger.WriteTx, cmd seam.SendCommand, operationID seam.OpaqueID) error {
+func (s *Store) claimInboxStartTx(ctx context.Context, _ *ledger.WriteTx, cmd seam.SendCommand, operationID seam.OpaqueID) error {
 	if len(cmd.InboxItems) == 0 {
 		return nil
 	}
-	all, sourceChanged, err := s.pendingInboxTx(ctx, tx, cmd.ConversationID, false)
+	all, sourceChanged, err := s.pendingInboxTx(ctx, nil, cmd.ConversationID, false)
 	if err != nil {
 		return err
 	}
@@ -28,16 +28,19 @@ func (s *Store) claimInboxStartTx(ctx context.Context, tx *ledger.WriteTx, cmd s
 	if err = validatePendingInboxSnapshot(all, cmd.InboxItems, cmd.InboxBatch); err != nil {
 		return err
 	}
+	f := s.flight()
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	items := make([]seam.InboxItem, 0, len(cmd.InboxItems))
 	for _, id := range cmd.InboxItems {
-		item, err := scanInbox(tx.QueryRow(ctx, "SELECT "+inboxColumns+" FROM conversation_inbox WHERE item_id=? AND conversation_id=?", id, cmd.ConversationID))
-		if err != nil {
-			return err
+		r := f.inbox[id]
+		if r == nil || r.item.ConversationID != cmd.ConversationID {
+			return conversationMissing("inbox_item_missing")
 		}
-		if item.State != "pending" {
+		if r.item.State != "pending" {
 			return journalError(seam.CodeConversationBusy, "inbox_already_claimed", "The saved message is already being delivered.")
 		}
-		items = append(items, item)
+		items = append(items, r.item)
 	}
 	if err = validatePendingInboxSnapshot(items, cmd.InboxItems, cmd.InboxBatch); err != nil {
 		return err
@@ -45,7 +48,9 @@ func (s *Store) claimInboxStartTx(ctx context.Context, tx *ledger.WriteTx, cmd s
 	if !reflect.DeepEqual(seam.InboxContent(items), cmd.Input) {
 		return journalError(seam.CodeGenerationStale, "inbox_input_changed", "The pending message changed before delivery; the host will use its latest content.")
 	}
-	return prepareInboxItemsTx(ctx, tx, items, operationID, "next_turn", 0)
+	f.prepareInboxItemsLocked(items, operationID, "next_turn", 0)
+	s.log.Info("conversation.inbox.claimed", "module", "conversation", "conversation_id", cmd.ConversationID, "operation_id", operationID, "item_count", len(items), "boundary", "next_turn")
+	return nil
 }
 
 // validatePendingInboxSnapshot is shared by continuation planning/admission

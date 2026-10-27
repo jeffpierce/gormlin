@@ -2,9 +2,7 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -113,16 +111,21 @@ func validateSavedRecoveryReply(eventID, operationID, conversationID, headID str
 	return reply, nil
 }
 
-func readRecoveryActionTx(ctx context.Context, q catalogReader, request seam.RecoveryContinueRequest) (*seam.RecoveryContinueReply, error) {
-	var eventID, operationID, conversationID, headID, kind, replyRaw, observationRaw string
-	var generation int
-	err := q.QueryRow(ctx, `SELECT event_id,operation_id,conversation_id,head_id,generation,event_kind,result_json,observation_json FROM provider_recovery_events WHERE action_command_id=?`, string(request.CommandID)).Scan(&eventID, &operationID, &conversationID, &headID, &generation, &kind, &replyRaw, &observationRaw)
-	if errors.Is(err, sql.ErrNoRows) {
+func readRecoveryActionTx(_ context.Context, _ catalogReader, request seam.RecoveryContinueRequest) (*seam.RecoveryContinueReply, error) {
+	f := processFlight
+	f.mu.Lock()
+	event := f.eventByCommand(request.CommandID)
+	var saved recoveryEvent
+	if event != nil {
+		saved = *event
+	}
+	f.mu.Unlock()
+	if event == nil {
 		return nil, nil
 	}
-	if err != nil {
-		return nil, err
-	}
+	eventID, operationID, conversationID, headID := string(saved.ID), string(saved.Operation), string(saved.Conversation), string(saved.Head)
+	kind, replyRaw, observationRaw, generation := saved.Kind, saved.Result, saved.Observation, saved.Generation
+	var err error
 	if kind != "continue_saved" {
 		return nil, admissionConflict("recovery_action_kind", "This command identity belongs to another recovery action.")
 	}

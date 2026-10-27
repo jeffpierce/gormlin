@@ -1,16 +1,6 @@
 package conversation
 
-import (
-	"github.com/jeffpierce/gormlin/internal/seam"
-	"time"
-)
-
-func queuedHandoffTime(result seam.LiveControlResult) any {
-	if result.SteerDelivery == nil || result.SteerDelivery.HandedAt.IsZero() {
-		return nil
-	}
-	return result.SteerDelivery.HandedAt.UTC().Format(time.RFC3339Nano)
-}
+import "github.com/jeffpierce/gormlin/internal/seam"
 
 func sameQueuedDeliveryFacts(old, next seam.QueuedSteerDelivery) error {
 	changed := old.Mode != "" && next.Mode != "" && old.Mode != next.Mode ||
