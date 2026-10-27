@@ -1,16 +1,11 @@
 package conversation
 
 import (
-	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
-	"time"
 	"unicode/utf8"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -117,111 +112,3 @@ func parentOriginValueWake(cmd seam.WakeCreateCommand) seam.OpaqueID {
 	return *cmd.ParentWorkOriginID
 }
 
-func (s *Store) AdmitWake(ctx context.Context, producer *WorkProducer, input seam.WakeCreateCommand, hooks ...WakeAdmissionCommitHook) (out seam.WakeAdmission, err error) {
-	defer func() {
-		if err != nil && s != nil && s.log != nil {
-			s.log.Warn("conversation: wake admission refused", "module", "conversation", "command_id", safeLogID(input.CommandID),
-				"producer_revision", input.ProducerRevision, "code", admissionErrorCode(err), "cause_type", admissionErrorCause(err), "outcome", "refused")
-		}
-	}()
-	if err = producer.validFor(s); err != nil {
-		return out, err
-	}
-	if len(hooks) > 1 {
-		return out, admissionProtocol("wake_commit_hook_count", "Wake admission accepts at most one host commit hook.")
-	}
-	if input.InboxOrigin == "goal" && (len(hooks) != 1 || hooks[0] == nil) {
-		return out, admissionProtocol("goal_inbox_binding", "Goal continuation requires its same-transaction goal binding.")
-	}
-	cmd, acceptedJSON, digest, err := canonicalizeWakeCommand(input)
-	if err != nil {
-		return out, err
-	}
-	key, err := producerKey(producer.identity)
-	if err != nil {
-		return out, admissionProtocol("identity_digest", "The producer identity could not be recorded.")
-	}
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return out, err
-	}
-	defer tx.Rollback()
-	if err = producer.lifetime.Err(); err != nil {
-		return out, producerUnavailable("producer_capability_ended")
-	}
-	var replayCount int
-	if err = tx.QueryRow(ctx, "SELECT count(*) FROM work_origins WHERE producer_key=? AND command_id=?", key, cmd.CommandID).Scan(&replayCount); err != nil {
-		return out, err
-	}
-	out, err = s.admitWakeTx(ctx, tx, producer, cmd, acceptedJSON, digest, key)
-	if err != nil {
-		return out, err
-	}
-	var queueDepth int
-	if err = tx.QueryRow(ctx, `SELECT count(*) FROM conversation_inbox i JOIN conversations c ON c.conversation_id=i.conversation_id WHERE c.standing_agent_id=? AND i.conversation_id=? AND i.state='pending'`,
-		string(cmd.Destination.StandingAgentID), string(cmd.Destination.ConversationID)).Scan(&queueDepth); err != nil {
-		return out, err
-	}
-	if err = producer.validFor(s); err != nil {
-		return out, err
-	}
-	if len(hooks) == 1 && hooks[0] != nil {
-		if err = hooks[0](ctx, tx, out); err != nil {
-			return out, err
-		}
-	}
-	if err = tx.Commit(); err != nil {
-		return out, err
-	}
-	s.log.Info("conversation: wake admission committed", "module", "conversation", "receipt", true, "work_origin_id", out.WorkOriginID,
-		"operation_id", out.OperationID, "conversation_id", out.Destination.ConversationID, "wake_sequence", out.WakeSequence,
-		"frame_id", out.Frame.FrameID, "frame_sequence", out.Frame.ConversationSequence, "trace_id", out.TraceID,
-		"config_revision", out.ConfigRevision, "queue_depth", queueDepth, "replayed", replayCount != 0)
-	return out, nil
-}
-
-func validateProducerWake(ctx context.Context, tx *ledger.WriteTx, identity seam.WorkProducerIdentity, cmd seam.WakeCreateCommand) error {
-	if err := validateProducerWakeSource(ctx, tx, identity, cmd); err != nil {
-		return err
-	}
-	if cmd.Destination.ConversationID != cmd.Source.ConversationID || cmd.Destination.StandingAgentID != cmd.Source.StandingAgentID {
-		return generationStale("wake_coordinate_stale")
-	}
-	return nil
-}
-
-func validateProducerWakeSource(ctx context.Context, tx *ledger.WriteTx, identity seam.WorkProducerIdentity, cmd seam.WakeCreateCommand) error {
-	var principal seam.OpaqueID
-	if err := tx.QueryRow(ctx, `SELECT principal_id FROM conversation_principals WHERE singleton=1`).Scan(&principal); errors.Is(err, sql.ErrNoRows) {
-		return producerUnavailable("principal_missing")
-	} else if err != nil {
-		return err
-	} else if principal != identity.PrincipalID {
-		return producerUnavailable("principal_mismatch")
-	}
-	current, err := coordinateTx(ctx, tx, identity.ConversationID)
-	if err != nil {
-		return err
-	}
-	if identity.StandingAgentID != current.StandingAgentID || cmd.Source.StandingAgentID != current.StandingAgentID || cmd.Source.ConversationID != identity.ConversationID {
-		return generationStale("wake_coordinate_stale")
-	}
-	return nil
-}
-
-func insertWakeWorkOrigin(ctx context.Context, tx *ledger.WriteTx, key string, identity seam.WorkProducerIdentity, cmd seam.WakeCreateCommand, rootID seam.OpaqueID,
-	acceptedJSON []byte, digest string, resultJSON []byte, result seam.WakeAdmission) error {
-	_, err := tx.Exec(ctx, `INSERT INTO work_origins(
-		work_origin_id,origin_kind,producer_key,producer_kind,resource_id,principal_id,standing_agent_id,producer_conversation_id,
-		command_id,producer_revision,parent_work_origin_id,source_conversation_id,source_standing_agent_id,source_head_id,source_generation,
-		destination_conversation_id,destination_standing_agent_id,destination_head_id,destination_generation,
-		child_conversation_id,child_standing_agent_id,child_head_id,child_generation,root_conversation_id,config_revision,
-		request_digest,accepted_command_json,result_json,operation_id,trace_id,receipt_id,created_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		string(result.WorkOriginID), wakeActionDiscriminator, key, identity.Kind, string(identity.ResourceID), string(identity.PrincipalID), string(identity.StandingAgentID), string(identity.ConversationID),
-		string(cmd.CommandID), cmd.ProducerRevision, nullableOpaque(cmd.ParentWorkOriginID), string(cmd.Source.ConversationID), string(cmd.Source.StandingAgentID), string(cmd.Source.HeadID), cmd.Source.Generation,
-		string(cmd.Destination.ConversationID), string(cmd.Destination.StandingAgentID), string(cmd.Destination.HeadID), cmd.Destination.Generation,
-		nil, nil, nil, nil, string(rootID), cmd.ExpectedConfigRevision,
-		digest, string(acceptedJSON), string(resultJSON), string(result.OperationID), string(result.TraceID), string(result.ReceiptID), result.CreatedAt.UTC().Format(time.RFC3339Nano))
-	return err
-}

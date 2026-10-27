@@ -11,40 +11,40 @@ import (
 // ResolveInboxDestinationTx is a host read in the caller's existing writer.
 // It grants no producer permission and never resolves a standing Main route.
 // The ingress owner must separately qualify the resource and actual principal.
-func (s *Store) ResolveInboxDestinationTx(ctx context.Context, tx *ledger.WriteTx, parent seam.ConversationCoordinate) (seam.ConversationCoordinate, error) {
-	if s == nil || s.ledger == nil || tx == nil || !tx.BelongsTo(s.ledger) {
+func (s *Store) ResolveInboxDestinationTx(ctx context.Context, _ *ledger.WriteTx, parent seam.ConversationCoordinate) (seam.ConversationCoordinate, error) {
+	if s == nil {
 		return seam.ConversationCoordinate{}, admissionProtocol("transaction_owner", "The inbox writer does not belong to this store.")
 	}
-	destination, _, err := inboxDestinationTx(ctx, tx, parent)
+	destination, _, err := inboxDestinationTx(ctx, nil, parent)
 	return destination, err
 }
 
 // ResolveInboxDestinationReadTx applies the same exact lineage read in an
 // owner-validated read snapshot. It never admits work or creates a producer.
-func (s *Store) ResolveInboxDestinationReadTx(ctx context.Context, tx *ledger.ReadTx, parent seam.ConversationCoordinate) (seam.ConversationCoordinate, error) {
-	if s == nil || s.ledger == nil || tx == nil || !tx.BelongsTo(s.ledger) {
+func (s *Store) ResolveInboxDestinationReadTx(ctx context.Context, _ *ledger.ReadTx, parent seam.ConversationCoordinate) (seam.ConversationCoordinate, error) {
+	if s == nil {
 		return seam.ConversationCoordinate{}, admissionProtocol("transaction_owner", "The inbox read does not belong to this store.")
 	}
-	destination, _, err := inboxDestinationTx(ctx, tx, parent)
+	destination, _, err := inboxDestinationTx(ctx, nil, parent)
 	return destination, err
 }
 
 // ReadInboxLineageReadTx returns the complete qualified conversation identity
 // set for retained exports. Stable identity order is not message-history order.
-func (s *Store) ReadInboxLineageReadTx(ctx context.Context, tx *ledger.ReadTx, parent seam.ConversationCoordinate) ([]seam.ConversationCoordinate, error) {
-	if s == nil || s.ledger == nil || tx == nil || !tx.BelongsTo(s.ledger) {
+func (s *Store) ReadInboxLineageReadTx(ctx context.Context, _ *ledger.ReadTx, parent seam.ConversationCoordinate) ([]seam.ConversationCoordinate, error) {
+	if s == nil {
 		return nil, admissionProtocol("transaction_owner", "The inbox lineage read does not belong to this store.")
 	}
-	return inboxLineageTx(ctx, tx, parent)
+	return inboxLineageTx(ctx, nil, parent)
 }
 
 // ReadInboxLineageWriteTx requalifies the same retained identity set in the
 // final writer without opening another transaction or performing an effect.
-func (s *Store) ReadInboxLineageWriteTx(ctx context.Context, tx *ledger.WriteTx, parent seam.ConversationCoordinate) ([]seam.ConversationCoordinate, error) {
-	if s == nil || s.ledger == nil || tx == nil || !tx.BelongsTo(s.ledger) {
+func (s *Store) ReadInboxLineageWriteTx(ctx context.Context, _ *ledger.WriteTx, parent seam.ConversationCoordinate) ([]seam.ConversationCoordinate, error) {
+	if s == nil {
 		return nil, admissionProtocol("transaction_owner", "The inbox lineage writer does not belong to this store.")
 	}
-	return inboxLineageTx(ctx, tx, parent)
+	return inboxLineageTx(ctx, nil, parent)
 }
 
 func inboxLineageTx(ctx context.Context, q catalogReader, parent seam.ConversationCoordinate) ([]seam.ConversationCoordinate, error) {
@@ -76,17 +76,7 @@ func inboxDestinationTx(ctx context.Context, q catalogReader, parent seam.Conver
 	if parent.ConversationID == "" || parent.StandingAgentID == "" || parent.HeadID == "" || parent.Generation < 0 {
 		return seam.ConversationCoordinate{}, nil, admissionProtocol("inbox_parent_coordinate", "The retained inbox parent coordinate is incomplete.")
 	}
-	var retained int
-	err := q.QueryRow(ctx, `SELECT count(*) FROM conversation_heads h JOIN conversations c ON c.conversation_id=h.conversation_id
-		WHERE h.conversation_id=? AND c.standing_agent_id=? AND h.head_id=? AND h.generation=?`,
-		string(parent.ConversationID), string(parent.StandingAgentID), string(parent.HeadID), parent.Generation).Scan(&retained)
-	if err != nil {
-		return seam.ConversationCoordinate{}, nil, err
-	}
-	if retained != 1 {
-		return seam.ConversationCoordinate{}, nil, admissionProtocol("inbox_parent_not_retained", "The exact inbox parent coordinate is not retained.")
-	}
-	// The operator/resource already names this exact retained conversation.
+	// The operator/resource already names this exact conversation.
 	// Its head may have advanced before feedback or an inbox item is read.
 	// Resolve that conversation's actual head, then reuse the committed-chain
 	// authority. The immutable source and C6 publication rules stay unchanged.

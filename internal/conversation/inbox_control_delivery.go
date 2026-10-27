@@ -1,29 +1,20 @@
 package conversation
 
 import (
-	"context"
-	"database/sql"
-	"encoding/json"
-	"errors"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func finishInboxControlTx(ctx context.Context, tx *ledger.WriteTx, item seam.InboxItem) error {
-	var principal string
-	err := tx.QueryRow(ctx, "SELECT principal_id FROM live_control_commands WHERE command_id=?", item.ItemID).Scan(&principal)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
+// finishInboxControl mirrors an inbox item's delivery state onto the live
+// control command that created it. The caller holds f.mu.
+func (s *Store) finishInboxControl(item seam.InboxItem) {
+	f := s.flight()
+	rec, ok := f.live[item.ItemID]
+	if !ok {
+		return
 	}
-	if err != nil {
-		return err
-	}
-	command, err := loadLiveControlTx(ctx, tx, seam.LiveControlActor{PrincipalID: seam.OpaqueID(principal)}, item.ItemID)
-	if err != nil {
-		return err
-	}
+	command := rec.cmd
 	state := seam.LiveControlQueued
 	result := seam.LiveControlResult{Target: command.Target, Reason: "conversation_inbox_" + item.State, FinishedAt: time.Now().UTC()}
 	switch item.State {
@@ -46,12 +37,12 @@ func finishInboxControlTx(ctx context.Context, tx *ledger.WriteTx, item seam.Inb
 		}
 	case "pending":
 	default:
-		return nil
+		return
 	}
 	result.State = state
 	var attempt seam.OpaqueID
-	if err = tx.QueryRow(ctx, "SELECT delivery_attempt_id FROM conversation_inbox WHERE item_id=?", item.ItemID).Scan(&attempt); err != nil {
-		return err
+	if r := f.inbox[item.ItemID]; r != nil {
+		attempt = r.attempt
 	}
 	result.SteerDelivery = &seam.QueuedSteerDelivery{Mode: seam.SteerDeliveryQueuedBoundary, QueuedAt: item.CreatedAt, Boundary: item.Boundary, DeliveryUsageAttemptID: attempt}
 	if command.Result != nil && command.Result.SteerDelivery != nil {
@@ -71,32 +62,15 @@ func finishInboxControlTx(ctx context.Context, tx *ledger.WriteTx, item seam.Inb
 	if result.RequestHandedOff && result.SteerDelivery.HandedAt.IsZero() {
 		result.SteerDelivery.HandedAt = result.FinishedAt
 		if attempt != "" {
-			var raw string
-			e := tx.QueryRow(ctx, `SELECT projection_json FROM usage_attempts WHERE attempt_id=? AND operation_id=?`, attempt, item.OperationID).Scan(&raw)
-			if e != nil && !errors.Is(e, sql.ErrNoRows) {
-				return e
-			}
-			if e == nil {
-				var view seam.UsageAttemptView
-				if e = json.Unmarshal([]byte(raw), &view); e != nil {
-					return e
-				}
-				if view.DispatchedAt != nil {
-					result.SteerDelivery.HandedAt = *view.DispatchedAt
-				}
+			if _, view, err := readTargetUsage(nil, nil, attempt, item.OperationID); err == nil && view.DispatchedAt != nil {
+				result.SteerDelivery.HandedAt = *view.DispatchedAt
 			}
 		}
 	}
-	raw, err := json.Marshal(result)
-	if err != nil {
-		return err
-	}
-	_, err = tx.Exec(ctx, "UPDATE live_control_commands SET state=?,result_json=?,updated_at=?,handed_at=? WHERE command_id=?", state, string(raw), result.FinishedAt.Format(time.RFC3339Nano), queuedHandoffTime(result), command.CommandID)
-	if err != nil {
-		return err
-	}
 	previous := command.State
-	command.State = state
-	command.Result = &result
-	return appendLiveControlTransition(ctx, tx, command, previous, state, result.Reason, &result)
+	command.State, command.Result, command.UpdatedAt = state, &result, result.FinishedAt
+	rec.cmd = command
+	rec.addTransition(command, previous, state, result.Reason, &result)
+	s.log.Info("conversation.live_control.inbox_mirrored", "module", "conversation", "command_id", command.CommandID, "item_id", item.ItemID,
+		"from_state", previous, "to_state", state, "reason", result.Reason)
 }

@@ -3,20 +3,17 @@ package conversation
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // SubmitDiscordInbox admits one host-verified Discord event into the normal
-// operator inbox. Source identity lookup precedes Main resolution so a
-// redelivery remains bound to its original conversation after tab changes.
+// operator inbox. A redelivery of the same event remains bound to its original
+// conversation after tab changes.
 func (s *Store) SubmitDiscordInbox(ctx context.Context, admission seam.DiscordInboxAdmission) (seam.DiscordInboxReceipt, error) {
 	var out seam.DiscordInboxReceipt
 	if err := validateDiscordAdmission(admission); err != nil {
@@ -26,85 +23,58 @@ func (s *Store) SubmitDiscordInbox(ctx context.Context, admission seam.DiscordIn
 	if err != nil {
 		return out, err
 	}
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
+	if err = requireEndpointTx(ctx, nil, admission.Endpoint); err != nil {
 		return out, err
 	}
-	defer tx.Rollback()
-	if err = requireEndpointTx(ctx, tx, admission.Endpoint); err != nil {
-		return out, err
-	}
-	var oldPrincipal, oldBot, oldOperator, oldChannel, oldPayload, oldRoute, itemID, conversationID string
-	err = tx.QueryRow(ctx, `SELECT principal_id,bot_id,operator_id,dm_channel_id,payload_digest,route_digest,item_id,conversation_id
-		FROM discord_source_events WHERE integration_id=? AND event_id=?`, string(admission.Source.IntegrationID), admission.Source.EventID).
-		Scan(&oldPrincipal, &oldBot, &oldOperator, &oldChannel, &oldPayload, &oldRoute, &itemID, &conversationID)
-	if err == nil {
-		if oldPrincipal != string(admission.Endpoint.PrincipalID) || oldBot != admission.Source.BotID ||
-			oldOperator != admission.Source.OperatorID || oldChannel != admission.Source.DMChannelID ||
-			oldPayload != payloadDigest || oldRoute != routeDigest {
+	st := discordState
+	sourceKey := [2]string{string(admission.Source.IntegrationID), admission.Source.EventID}
+	st.mu.Lock()
+	old, seen := st.sources[sourceKey]
+	st.mu.Unlock()
+	if seen {
+		if old.principal != admission.Endpoint.PrincipalID || old.bot != admission.Source.BotID || old.operator != admission.Source.OperatorID ||
+			old.channel != admission.Source.DMChannelID || old.payloadDigest != payloadDigest || old.routeDigest != routeDigest {
 			return out, catalogError(seam.CodeConversationActionConflict, "discord_event_reused", "This Discord event identity was already used with different content or routing.")
 		}
-		return readDiscordDuplicate(ctx, tx, admission.Endpoint, itemID, conversationID)
+		return s.readDiscordDuplicate(ctx, admission.Endpoint, old.item, old.conversation)
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return out, err
-	}
-	target, err := discordTargetTx(ctx, tx, admission)
+	target, err := discordTarget(ctx, admission)
 	if err != nil {
 		return out, err
 	}
-	attachment, err := openAttachmentTx(ctx, tx, admission.Endpoint, target.ConversationID)
+	attachment, err := openAttachmentTx(ctx, nil, admission.Endpoint, target.ConversationID)
 	if err != nil {
 		return out, err
 	}
 	if admission.Source.RouteIntent != nil && admission.Source.RouteIntent.RemoteThreadID != "" {
-		if err = bindDiscordThreadTx(ctx, tx, admission.Source, target, attachment); err != nil {
+		if err = bindDiscordThread(admission.Source, target, attachment); err != nil {
 			return out, err
 		}
 	}
 	coord := seam.AttachmentCoordinate{Endpoint: admission.Endpoint, AttachmentID: attachment.AttachmentID,
 		AttachmentRevision: attachment.Revision, ConversationID: target.ConversationID}
-	sequence, err := nextInboxSequenceTx(ctx, tx)
-	if err != nil {
-		return out, err
-	}
 	now := time.Now().UTC()
-	itemIDValue := seam.NewOpaqueID()
+	itemID := seam.NewOpaqueID()
 	command := seam.SendCommand{Envelope: seam.Envelope{SchemaVersion: seam.SchemaSendCommand},
-		CommandID: itemIDValue, StandingAgentID: target.StandingAgentID, ConversationID: target.ConversationID,
+		CommandID: itemID, StandingAgentID: target.StandingAgentID, ConversationID: target.ConversationID,
 		ConversationHeadID: target.HeadID, ExpectedConversationGeneration: int(target.Generation),
 		MessageID: seam.NewOpaqueID(), MessageGeneration: seam.FirstMessageGeneration,
 		Input: admission.Content, Stream: true, Origin: &seam.AcceptedOrigin{AttachmentCoordinate: coord, Kind: "local-gui", Transport: "discord"}}
-	contentJSON, err := json.Marshal(admission.Content)
-	if err != nil {
-		return out, err
-	}
-	sendJSON, err := json.Marshal(command)
-	if err != nil {
-		return out, err
-	}
-	_, err = tx.Exec(ctx, `INSERT INTO conversation_inbox(item_id,conversation_id,principal_id,origin,transport,source_ref,content_json,send_json,state,revision,created_at,arrival_sequence)
-		VALUES(?,?,?,'operator','discord','Discord DM',?,?,'pending',1,?,?)`, string(itemIDValue), string(target.ConversationID),
-		string(admission.Endpoint.PrincipalID), string(contentJSON), string(sendJSON), now.Format(time.RFC3339Nano), sequence)
-	if err != nil {
-		return out, err
-	}
-	_, err = tx.Exec(ctx, `INSERT INTO discord_source_events(integration_id,event_id,principal_id,bot_id,operator_id,dm_channel_id,binding_revision,config_revision,payload_digest,route_digest,item_id,conversation_id,created_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, string(admission.Source.IntegrationID), admission.Source.EventID,
-		string(admission.Endpoint.PrincipalID), admission.Source.BotID, admission.Source.OperatorID,
-		admission.Source.DMChannelID, admission.Source.BindingRev, admission.Source.ConfigRev,
-		payloadDigest, routeDigest, string(itemIDValue), string(target.ConversationID), now.Format(time.RFC3339Nano))
-	if err != nil {
-		return out, err
-	}
-	if err = tx.Commit(); err != nil {
-		return out, err
-	}
-	out = seam.DiscordInboxReceipt{Conversation: target, Attachment: attachment, Item: seam.InboxItem{
-		ItemID: itemIDValue, ConversationID: target.ConversationID, Origin: "operator", Transport: "discord",
+	f := s.flight()
+	f.mu.Lock()
+	sequence := f.nextInboxSequence()
+	item := seam.InboxItem{ItemID: itemID, ConversationID: target.ConversationID, Origin: "operator", Transport: "discord",
 		SourceRef: "Discord DM", Content: admission.Content, State: "pending", Revision: 1,
-		ArrivalSequence: sequence, CreatedAt: now, Send: &command}}
-	return out, nil
+		ArrivalSequence: sequence, CreatedAt: now, Send: &command}
+	f.inbox[itemID] = &inboxRecord{item: item, principal: admission.Endpoint.PrincipalID}
+	f.mu.Unlock()
+	st.mu.Lock()
+	st.sources[sourceKey] = discordSource{principal: admission.Endpoint.PrincipalID, bot: admission.Source.BotID, operator: admission.Source.OperatorID,
+		channel: admission.Source.DMChannelID, payloadDigest: payloadDigest, routeDigest: routeDigest, item: itemID, conversation: target.ConversationID}
+	st.mu.Unlock()
+	s.log.Info("conversation.discord.inbox_admitted", "module", "conversation", "item_id", itemID, "conversation_id", target.ConversationID,
+		"integration_id", admission.Source.IntegrationID, "arrival_sequence", sequence)
+	return seam.DiscordInboxReceipt{Conversation: target, Attachment: attachment, Item: item}, nil
 }
 
 func validateDiscordAdmission(a seam.DiscordInboxAdmission) error {
@@ -136,84 +106,65 @@ func digestDiscord(value []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func discordTargetTx(ctx context.Context, tx *ledger.WriteTx, a seam.DiscordInboxAdmission) (seam.ConversationCoordinate, error) {
+// discordTarget resolves where an inbound event belongs: Main, or the
+// conversation a replied-to message or mapped thread names.
+func discordTarget(ctx context.Context, a seam.DiscordInboxAdmission) (seam.ConversationCoordinate, error) {
 	intent := a.Source.RouteIntent
 	if intent == nil || (intent.RemoteMessageID == "" && intent.RemoteThreadID == "") {
-		main, err := routeTx(ctx, tx)
+		main, err := routeTx(ctx, nil)
 		return main.Target, err
 	}
-	if intent.RemoteThreadID != "" {
-		var conversationID string
-		err := tx.QueryRow(ctx, `SELECT conversation_id FROM discord_route_threads WHERE integration_id=? AND bot_id=? AND dm_channel_id=? AND remote_thread_id=?`,
-			string(a.Source.IntegrationID), a.Source.BotID, a.Source.DMChannelID, intent.RemoteThreadID).Scan(&conversationID)
-		if err == nil {
-			if intent.RemoteMessageID != "" {
-				var messageConversation string
-				checkErr := tx.QueryRow(ctx, `SELECT conversation_id FROM discord_route_messages WHERE integration_id=? AND bot_id=? AND dm_channel_id=? AND remote_message_id=?`,
-					string(a.Source.IntegrationID), a.Source.BotID, a.Source.DMChannelID, intent.RemoteMessageID).Scan(&messageConversation)
-				if checkErr != nil || messageConversation != conversationID {
-					return seam.ConversationCoordinate{}, admissionProtocol("discord_route_mismatch", "The Discord thread and reply do not map to the same saved conversation.")
-				}
-			}
-			return coordinateTx(ctx, tx, seam.OpaqueID(conversationID))
+	st := discordState
+	st.mu.Lock()
+	thread, haveThread := st.threads[discordRouteKey{string(a.Source.IntegrationID), a.Source.BotID, a.Source.DMChannelID, intent.RemoteThreadID}]
+	message, haveMessage := st.messages[discordRouteKey{string(a.Source.IntegrationID), a.Source.BotID, a.Source.DMChannelID, intent.RemoteMessageID}]
+	st.mu.Unlock()
+	if intent.RemoteThreadID != "" && haveThread {
+		if intent.RemoteMessageID != "" && (!haveMessage || message.conversation != thread.conversation) {
+			return seam.ConversationCoordinate{}, admissionProtocol("discord_route_mismatch", "The Discord thread and reply do not map to the same saved conversation.")
 		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return seam.ConversationCoordinate{}, err
-		}
-		if intent.RemoteMessageID == "" {
-			return seam.ConversationCoordinate{}, admissionProtocol("discord_route_unknown", "The Discord thread is not mapped to a saved Gormlin conversation.")
-		}
+		return coordinateTx(ctx, nil, thread.conversation)
 	}
 	if intent.RemoteMessageID == "" {
+		if intent.RemoteThreadID != "" {
+			return seam.ConversationCoordinate{}, admissionProtocol("discord_route_unknown", "The Discord thread is not mapped to a saved Gormlin conversation.")
+		}
 		return seam.ConversationCoordinate{}, admissionProtocol("discord_route_unsupported", "This Discord reply does not identify a supported prior conversation message.")
 	}
-	var conversationID string
-	err := tx.QueryRow(ctx, `SELECT conversation_id FROM discord_route_messages
-		WHERE integration_id=? AND bot_id=? AND dm_channel_id=? AND remote_message_id=?`,
-		string(a.Source.IntegrationID), a.Source.BotID, a.Source.DMChannelID, intent.RemoteMessageID).Scan(&conversationID)
-	if errors.Is(err, sql.ErrNoRows) {
+	if !haveMessage {
 		return seam.ConversationCoordinate{}, admissionProtocol("discord_route_unknown", "The referenced Discord message is not mapped to a saved Gormlin conversation.")
 	}
-	if err != nil {
-		return seam.ConversationCoordinate{}, err
-	}
-	return coordinateTx(ctx, tx, seam.OpaqueID(conversationID))
+	return coordinateTx(ctx, nil, message.conversation)
 }
 
-func bindDiscordThreadTx(ctx context.Context, tx *ledger.WriteTx, source seam.DiscordSourceEvent,
-	target seam.ConversationCoordinate, attachment seam.ConversationAttachment) error {
-	_, err := tx.Exec(ctx, `INSERT OR IGNORE INTO discord_route_threads(integration_id,bot_id,dm_channel_id,remote_thread_id,conversation_id,attachment_id,created_at)
-		VALUES(?,?,?,?,?,?,?)`, string(source.IntegrationID), source.BotID, source.DMChannelID, source.RouteIntent.RemoteThreadID,
-		string(target.ConversationID), string(attachment.AttachmentID), time.Now().UTC().Format(time.RFC3339Nano))
-	if err != nil {
-		return err
+func bindDiscordThread(source seam.DiscordSourceEvent, target seam.ConversationCoordinate, attachment seam.ConversationAttachment) error {
+	st := discordState
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	key := discordRouteKey{string(source.IntegrationID), source.BotID, source.DMChannelID, source.RouteIntent.RemoteThreadID}
+	if old, ok := st.threads[key]; ok {
+		if old.conversation != target.ConversationID || old.attachment != attachment.AttachmentID {
+			return catalogError(seam.CodeConversationActionConflict, "discord_thread_reused", "This Discord thread identity is already mapped to another saved conversation.")
+		}
+		return nil
 	}
-	var conversationID, attachmentID string
-	err = tx.QueryRow(ctx, `SELECT conversation_id,attachment_id FROM discord_route_threads WHERE integration_id=? AND bot_id=? AND dm_channel_id=? AND remote_thread_id=?`,
-		string(source.IntegrationID), source.BotID, source.DMChannelID, source.RouteIntent.RemoteThreadID).Scan(&conversationID, &attachmentID)
-	if err != nil {
-		return err
-	}
-	if conversationID != string(target.ConversationID) || attachmentID != string(attachment.AttachmentID) {
-		return catalogError(seam.CodeConversationActionConflict, "discord_thread_reused", "This Discord thread identity is already mapped to another saved conversation.")
-	}
+	st.threads[key] = discordRoute{conversation: target.ConversationID, attachment: attachment.AttachmentID}
 	return nil
 }
 
-func readDiscordDuplicate(ctx context.Context, tx *ledger.WriteTx, endpoint seam.SurfaceEndpoint, itemID, conversationID string) (seam.DiscordInboxReceipt, error) {
+func (s *Store) readDiscordDuplicate(ctx context.Context, endpoint seam.SurfaceEndpoint, itemID, conversationID seam.OpaqueID) (seam.DiscordInboxReceipt, error) {
 	var out seam.DiscordInboxReceipt
-	target, err := coordinateTx(ctx, tx, seam.OpaqueID(conversationID))
+	target, err := coordinateTx(ctx, nil, conversationID)
 	if err != nil {
 		return out, err
 	}
-	attachment, err := openAttachmentTx(ctx, tx, endpoint, target.ConversationID)
+	attachment, err := openAttachmentTx(ctx, nil, endpoint, target.ConversationID)
 	if err != nil {
 		return out, err
 	}
-	item, err := scanInbox(tx.QueryRow(ctx, "SELECT "+inboxColumns+" FROM conversation_inbox WHERE item_id=? AND principal_id=?",
-		itemID, string(endpoint.PrincipalID)))
-	if err != nil {
-		return out, err
+	item, ok := s.ReadInboxItem(itemID)
+	if !ok {
+		return out, fmt.Errorf("conversation: Discord source mapping points at an inbox item that is gone")
 	}
 	if item.ConversationID != target.ConversationID || item.Transport != "discord" {
 		return out, fmt.Errorf("conversation: Discord source mapping points at a mismatched inbox item")

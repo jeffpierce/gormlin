@@ -2,19 +2,26 @@ package conversation
 
 import (
 	"context"
+
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func hydrateInboxLinksTx(ctx context.Context, tx catalogReader, links []seam.WorkingTurnControlLink) error {
+// hydrateInboxLinksTx adds the current delivery state of each linked inbox item.
+// The tx parameter is unused (wave C removes it).
+func hydrateInboxLinksTx(_ context.Context, _ catalogReader, links []seam.WorkingTurnControlLink) error {
+	f := processFlight
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	for index := range links {
 		if links[index].InboxItemID == "" {
 			continue
 		}
-		var raw string
-		if err := tx.QueryRow(ctx, "SELECT state,"+inboxProvenanceColumn+" FROM conversation_inbox WHERE item_id=?", links[index].InboxItemID).Scan(&links[index].InboxDeliveryState, &raw); err != nil {
-			return err
+		r := f.inbox[links[index].InboxItemID]
+		if r == nil {
+			return conversationMissing("inbox_item_missing")
 		}
-		links[index].InboxProvenance = inboxProvenance(raw, links[index].InboxItemID)
+		links[index].InboxDeliveryState = r.item.State
+		links[index].InboxProvenance = f.provenanceLocked(r.item.ItemID)
 	}
 	return nil
 }

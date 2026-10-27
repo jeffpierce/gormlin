@@ -12,12 +12,10 @@ import (
 )
 
 func (s *Store) Finish(ctx context.Context, actor seam.LiveControlActor, commandID seam.OpaqueID, result seam.LiveControlResult) error {
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	command, err := loadLiveControlTx(ctx, tx, actor, commandID)
+	f := s.flight()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	command, err := f.loadLiveLocked(actor, commandID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return admissionProtocol("live_control_missing", "The live-control command was not found.")
 	}
@@ -55,10 +53,7 @@ func (s *Store) Finish(ctx context.Context, actor seam.LiveControlActor, command
 	if err = validateLiveControlFinish(command.Action, command.State, result); err != nil {
 		return err
 	}
-	resultJSON, err := json.Marshal(result)
-	if err != nil {
-		return err
-	}
+	rec := f.live[commandID]
 	if command.Result != nil {
 		merged, mergeErr := mergeLiveControlResult(*command.Result, result)
 		if mergeErr != nil {
@@ -73,29 +68,21 @@ func (s *Store) Finish(ctx context.Context, actor seam.LiveControlActor, command
 			return oldErr
 		}
 		if string(oldJSON) == string(mergedJSON) {
-			return tx.Commit()
+			return nil
 		}
 		previousState := command.State
 		now := time.Now().UTC()
-		if _, err = tx.Exec(ctx, `UPDATE live_control_commands SET state=?,updated_at=?,result_json=?,handed_at=? WHERE command_id=?`, merged.State, now.Format(time.RFC3339Nano), string(mergedJSON), queuedHandoffTime(merged), string(commandID)); err != nil {
-			return err
-		}
-		command.State, command.UpdatedAt, command.Result = merged.State, now, &merged
-		if err = appendLiveControlTransition(ctx, tx, command, previousState, merged.State, "finish_enrichment", &merged); err != nil {
-			return err
-		}
-		return tx.Commit()
+		rec.cmd.State, rec.cmd.UpdatedAt, rec.cmd.Result = merged.State, now, &merged
+		rec.addTransition(rec.cmd, previousState, merged.State, "finish_enrichment", &merged)
+		s.log.Info("conversation.live_control.finished", "module", "conversation", "command_id", commandID, "from_state", previousState, "to_state", merged.State, "kind", "finish_enrichment")
+		return nil
 	}
 	now := time.Now().UTC()
 	previousState := command.State
-	if _, err = tx.Exec(ctx, `UPDATE live_control_commands SET state=?,updated_at=?,result_json=?,handed_at=? WHERE command_id=?`, result.State, now.Format(time.RFC3339Nano), string(resultJSON), queuedHandoffTime(result), string(commandID)); err != nil {
-		return err
-	}
-	command.UpdatedAt, command.State = now, result.State
-	if err = appendLiveControlTransition(ctx, tx, command, previousState, result.State, "finish", &result); err != nil {
-		return err
-	}
-	return tx.Commit()
+	rec.cmd.UpdatedAt, rec.cmd.State, rec.cmd.Result = now, result.State, &result
+	rec.addTransition(rec.cmd, previousState, result.State, "finish", &result)
+	s.log.Info("conversation.live_control.finished", "module", "conversation", "command_id", commandID, "from_state", previousState, "to_state", result.State, "kind", "finish")
+	return nil
 }
 
 func validateDetachResult(command seam.LiveControlCommand, result seam.LiveControlResult) error {

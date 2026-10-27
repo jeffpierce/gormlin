@@ -2,12 +2,13 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
-	"time"
+	"sync"
+
+	"github.com/jeffpierce/gormlin/internal/settingsfile"
 
 	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -34,21 +35,35 @@ func EnsureStandingMain(ctx context.Context, l *ledger.Ledger, log *slog.Logger)
 	return Standing{StandingAgentID: string(r.Target.StandingAgentID), ConversationID: string(r.Target.ConversationID), HeadID: string(r.Target.HeadID), Generation: int64(r.Target.Generation)}, err
 }
 
+// standingSection is this package's settings.json section: each standing
+// agent's Main route and current conversation.
+const standingSection = "standing_agents"
+
+type standingRouteRecord struct {
+	RouteID        seam.OpaqueID `json:"route_id"`
+	ConversationID seam.OpaqueID `json:"conversation_id"`
+	Revision       int64         `json:"revision"`
+}
+
+type standingSettings struct {
+	Routes map[string]standingRouteRecord `json:"routes"`
+}
+
+var (
+	standingMu   sync.Mutex
+	standingFile *settingsfile.File // bound by EnsureStandingRoute
+)
+
 func (s *Store) EnsureStandingRoute(ctx context.Context) (seam.StandingRoute, error) {
 	if s.ledger == nil {
 		return seam.StandingRoute{}, errors.New("conversation: nil ledger")
 	}
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return seam.StandingRoute{}, err
-	}
-	defer tx.Rollback()
-	r, initialized, err := ensureRouteTx(ctx, tx)
+	standingMu.Lock()
+	standingFile = s.ledger.Homes().Settings
+	standingMu.Unlock()
+	r, initialized, err := ensureRouteTx(ctx, nil)
 	if err != nil {
 		s.log.Error("conversation: standing route initialization failed", "module", "conversation", "cause", err.Error())
-		return r, err
-	}
-	if err := tx.Commit(); err != nil {
 		return r, err
 	}
 	s.log.Info("conversation: standing route resolved", "module", "conversation", "receipt", true,
@@ -58,60 +73,38 @@ func (s *Store) EnsureStandingRoute(ctx context.Context) (seam.StandingRoute, er
 	return r, nil
 }
 
-func ensureRouteTx(ctx context.Context, tx *ledger.WriteTx) (seam.StandingRoute, bool, error) {
-	r, err := routeTx(ctx, tx)
-	if err == nil {
-		return r, false, nil
+// ensureRouteTx resolves the Main route from settings.json, creating the root
+// conversation the first time. The tx parameter is unused (wave C removes it).
+func ensureRouteTx(ctx context.Context, _ *ledger.WriteTx) (seam.StandingRoute, bool, error) {
+	standingMu.Lock()
+	defer standingMu.Unlock()
+	if standingFile == nil {
+		return seam.StandingRoute{}, false, errors.New("conversation: standing settings are not bound; call EnsureStandingRoute first")
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return r, false, err
+	var saved standingSettings
+	if _, err := standingFile.Read(standingSection, &saved); err != nil {
+		return seam.StandingRoute{}, false, fmt.Errorf("conversation: read %s settings: %w", standingSection, err)
 	}
-	rows, err := tx.Query(ctx, `SELECT conversation_id FROM conversations WHERE standing_agent_id=? ORDER BY conversation_id`, StandingAgentID)
-	if err != nil {
-		return r, false, err
-	}
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err = rows.Scan(&id); err != nil {
-			break
+	if record, ok := saved.Routes[StandingAgentID]; ok {
+		target, err := coordinateTx(ctx, nil, record.ConversationID)
+		if err != nil {
+			return seam.StandingRoute{}, false, fmt.Errorf("conversation: standing route %s names a missing conversation %s: %w", record.RouteID, record.ConversationID, err)
 		}
-		ids = append(ids, id)
+		return seam.StandingRoute{RouteID: record.RouteID, RouteKey: StandingAgentID, Revision: record.Revision, Target: target}, false, nil
 	}
-	if err == nil {
-		err = rows.Err()
-	}
-	rows.Close()
+	root, err := createRootWithTitleSourceTx(ctx, nil, seam.OpaqueID(StandingAgentID), "Main", "pending")
 	if err != nil {
-		return r, false, err
+		return seam.StandingRoute{}, false, err
 	}
-	if len(ids) > 1 {
-		return r, false, &StandingConflictError{StandingAgentID: StandingAgentID, ConversationIDs: ids}
+	if saved.Routes == nil {
+		saved.Routes = map[string]standingRouteRecord{}
 	}
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	if _, err = tx.Exec(ctx, `INSERT OR IGNORE INTO standing_agents(standing_agent_id,created_at) VALUES(?,?)`, StandingAgentID, now); err != nil {
-		return r, false, err
+	record := standingRouteRecord{RouteID: seam.NewOpaqueID(), ConversationID: root.ConversationID, Revision: 1}
+	saved.Routes[StandingAgentID] = record
+	if err = standingFile.Write(standingSection, saved); err != nil {
+		return seam.StandingRoute{}, false, fmt.Errorf("conversation: write %s settings: %w", standingSection, err)
 	}
-	if len(ids) == 0 {
-		c, e := createRootWithTitleSourceTx(ctx, tx, seam.OpaqueID(StandingAgentID), "Main", "pending")
-		if e != nil {
-			return r, false, e
-		}
-		ids = append(ids, string(c.ConversationID))
-	}
-	// A route cannot hide a missing/corrupt historical head.
-	if _, err = coordinateTx(ctx, tx, seam.OpaqueID(ids[0])); err != nil {
-		return r, false, err
-	}
-	_, err = tx.Exec(ctx, `INSERT INTO standing_routes(standing_route_id,route_key,standing_agent_id,conversation_id,route_revision,created_at) VALUES(?,?,?,?,1,?)`, string(seam.NewOpaqueID()), StandingAgentID, StandingAgentID, ids[0], now)
-	if err != nil {
-		return r, false, err
-	}
-	if err = bumpCatalogRevisionTx(ctx, tx); err != nil {
-		return r, false, err
-	}
-	r, err = routeTx(ctx, tx)
-	return r, true, err
+	return seam.StandingRoute{RouteID: record.RouteID, RouteKey: StandingAgentID, Revision: record.Revision, Target: root}, true, nil
 }
 
 func createRootTx(ctx context.Context, tx *ledger.WriteTx, agent seam.OpaqueID, title string) (seam.ConversationCoordinate, error) {

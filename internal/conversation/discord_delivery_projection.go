@@ -3,14 +3,11 @@ package conversation
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -33,106 +30,78 @@ func validateDiscordDestination(d seam.DiscordDestination) error {
 	return nil
 }
 
-func ensureDiscordCursorTx(ctx context.Context, tx *ledger.WriteTx, endpoint seam.SurfaceEndpoint, d seam.DiscordDestination,
+// ensureDiscordCursor activates the cursor of the exact current Main and
+// destination, deactivating any other, and returns its through sequence. A new
+// cursor starts at the conversation's current head so only later output is sent.
+func ensureDiscordCursor(ctx context.Context, endpoint seam.SurfaceEndpoint, d seam.DiscordDestination,
 	conversationID seam.OpaqueID) (seam.ConversationAttachment, int64, error) {
-	attachment, err := openAttachmentTx(ctx, tx, endpoint, conversationID)
+	attachment, err := openAttachmentTx(ctx, nil, endpoint, conversationID)
 	if err != nil {
 		return attachment, 0, err
 	}
-	var currentConversation, bot, operator, channel string
-	var binding int64
-	err = tx.QueryRow(ctx, `SELECT conversation_id,bot_id,operator_id,dm_channel_id,binding_revision
-		FROM discord_delivery_cursors WHERE endpoint_id=? AND integration_id=? AND active=1`,
-		string(endpoint.EndpointID), string(d.IntegrationID)).Scan(&currentConversation, &bot, &operator, &channel, &binding)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return attachment, 0, err
-	}
-	if err == nil && (currentConversation != string(conversationID) || bot != d.BotID || operator != d.OperatorID || channel != d.DMChannelID || binding != d.BindingRev) {
-		if _, err = tx.Exec(ctx, `UPDATE discord_delivery_cursors SET active=0,updated_at=? WHERE endpoint_id=? AND integration_id=? AND active=1`,
-			time.Now().UTC().Format(time.RFC3339Nano), string(endpoint.EndpointID), string(d.IntegrationID)); err != nil {
-			return attachment, 0, err
+	key := discordCursorKey{endpoint.EndpointID, d.IntegrationID, conversationID, d.BindingRev}
+	st := discordState
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	for k, c := range st.cursors {
+		if k != key && k.endpoint == endpoint.EndpointID && k.integration == d.IntegrationID && c.active {
+			c.active = false
 		}
 	}
-	var through int64
-	err = tx.QueryRow(ctx, `SELECT through_sequence FROM discord_delivery_cursors WHERE endpoint_id=? AND integration_id=? AND conversation_id=? AND binding_revision=?`,
-		string(endpoint.EndpointID), string(d.IntegrationID), string(conversationID), d.BindingRev).Scan(&through)
-	if errors.Is(err, sql.ErrNoRows) {
-		if err = tx.QueryRow(ctx, `SELECT COALESCE(MAX(conversation_sequence),0) FROM conversation_frames WHERE conversation_id=?`, string(conversationID)).Scan(&through); err != nil {
-			return attachment, 0, err
-		}
-		_, err = tx.Exec(ctx, `INSERT INTO discord_delivery_cursors(endpoint_id,integration_id,conversation_id,attachment_id,bot_id,operator_id,dm_channel_id,
-			binding_revision,config_revision,start_sequence,through_sequence,active,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,1,?)`,
-			string(endpoint.EndpointID), string(d.IntegrationID), string(conversationID), string(attachment.AttachmentID), d.BotID, d.OperatorID,
-			d.DMChannelID, d.BindingRev, d.ConfigRev, through, through, time.Now().UTC().Format(time.RFC3339Nano))
-		return attachment, through, err
+	if c, ok := st.cursors[key]; ok {
+		c.attachment, c.active = attachment.AttachmentID, true
+		return attachment, c.through, nil
 	}
+	through, err := discordFramesHead(ctx, conversationID)
 	if err != nil {
 		return attachment, 0, err
 	}
-	_, err = tx.Exec(ctx, `UPDATE discord_delivery_cursors SET attachment_id=?,config_revision=?,active=1,updated_at=?
-		WHERE endpoint_id=? AND integration_id=? AND conversation_id=? AND binding_revision=?`,
-		string(attachment.AttachmentID), d.ConfigRev, time.Now().UTC().Format(time.RFC3339Nano), string(endpoint.EndpointID),
-		string(d.IntegrationID), string(conversationID), d.BindingRev)
-	return attachment, through, err
+	st.cursors[key] = &discordCursor{attachment: attachment.AttachmentID, start: through, through: through, active: true}
+	return attachment, through, nil
 }
 
-func readDiscordPendingTx(ctx context.Context, tx *ledger.WriteTx, endpoint seam.SurfaceEndpoint, d seam.DiscordDestination) (*seam.DiscordDelivery, error) {
-	var id seam.OpaqueID
-	err := tx.QueryRow(ctx, `SELECT delivery_id FROM discord_frame_deliveries WHERE endpoint_id=? AND integration_id=?
-		AND bot_id=? AND operator_id=? AND dm_channel_id=? AND binding_revision=?
-		AND status='pending' AND (next_attempt_at IS NULL OR next_attempt_at<=?) ORDER BY created_at,delivery_id LIMIT 1`,
-		string(endpoint.EndpointID), string(d.IntegrationID), d.BotID, d.OperatorID, d.DMChannelID, d.BindingRev,
-		time.Now().UTC().Format(time.RFC3339Nano)).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	delivery, err := readDiscordDeliveryTx(ctx, tx, id)
-	return &delivery, err
-}
-
-func readDiscordProjectionTx(ctx context.Context, tx *ledger.WriteTx, endpoint seam.SurfaceEndpoint, d seam.DiscordDestination,
-	conversationID seam.OpaqueID, cursorThrough int64) (discordProjection, bool, error) {
-	var p discordProjection
-	var ids string
-	err := tx.QueryRow(ctx, `SELECT operation_id,through_sequence,projection_revision,content,remote_message_ids_json,finished
-		FROM discord_stream_projections WHERE endpoint_id=? AND integration_id=? AND conversation_id=? AND binding_revision=? AND finished=0 AND through_sequence>=?
-		ORDER BY through_sequence DESC LIMIT 1`, string(endpoint.EndpointID), string(d.IntegrationID), string(conversationID), d.BindingRev, cursorThrough).
-		Scan(&p.OperationID, &p.ThroughSequence, &p.Revision, &p.Content, &ids, &p.Finished)
-	if errors.Is(err, sql.ErrNoRows) {
-		return discordProjection{ThroughSequence: cursorThrough, RemoteIDs: []string{}}, false, nil
-	}
-	if err != nil {
-		return p, false, err
-	}
-	if err = json.Unmarshal([]byte(ids), &p.RemoteIDs); err != nil {
-		return p, false, err
-	}
-	if p.RemoteIDs == nil {
-		p.RemoteIDs = []string{}
-	}
-	return p, true, nil
-}
-
-func readDiscordFramesTx(ctx context.Context, tx *ledger.WriteTx, attachment seam.ConversationAttachment, after int64, limit int) ([]seam.ConversationFrame, error) {
-	rows, err := tx.Query(ctx, `SELECT frame_id,conversation_id,conversation_sequence,operation_id,schema_version,event_key,payload_json,created_at
-		FROM conversation_frames WHERE conversation_id=? AND conversation_sequence>? ORDER BY conversation_sequence LIMIT ?`,
-		string(attachment.ConversationID), after, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	frames := make([]seam.ConversationFrame, 0, limit)
-	for rows.Next() {
-		frame, scanErr := scanFrame(rows)
-		if scanErr != nil {
-			return nil, scanErr
+// readDiscordPending returns the oldest pending delivery pinned to this exact
+// destination whose retry time has come.
+func readDiscordPending(endpoint seam.SurfaceEndpoint, d seam.DiscordDestination) *seam.DiscordDelivery {
+	st := discordState
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	var found *discordRecord
+	for _, r := range st.orderedDeliveries(endpoint.EndpointID) {
+		x := r.delivery
+		if x.Destination.IntegrationID != d.IntegrationID || x.Destination.BotID != d.BotID || x.Destination.OperatorID != d.OperatorID ||
+			x.Destination.DMChannelID != d.DMChannelID || x.Destination.BindingRev != d.BindingRev || x.Status != "pending" ||
+			(!x.NextAttemptAt.IsZero() && x.NextAttemptAt.After(time.Now())) {
+			continue
 		}
-		frames = append(frames, frame)
+		found = r // newest first, so the last match is the oldest
 	}
-	return frames, rows.Err()
+	if found == nil {
+		return nil
+	}
+	out := found.delivery
+	return &out
+}
+
+func readDiscordProjection(endpoint seam.SurfaceEndpoint, d seam.DiscordDestination, conversationID seam.OpaqueID, cursorThrough int64) (discordProjection, bool) {
+	st := discordState
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	var best *discordProjection
+	for k, p := range st.projections {
+		if k.endpoint == endpoint.EndpointID && k.integration == d.IntegrationID && k.conversation == conversationID && k.binding == d.BindingRev &&
+			!p.Finished && p.ThroughSequence >= cursorThrough && (best == nil || p.ThroughSequence > best.ThroughSequence) {
+			best = p
+		}
+	}
+	if best == nil {
+		return discordProjection{ThroughSequence: cursorThrough, RemoteIDs: []string{}}, false
+	}
+	out := *best
+	if out.RemoteIDs == nil {
+		out.RemoteIDs = []string{}
+	}
+	return out, true
 }
 
 func projectDiscordFrames(p discordProjection, frames []seam.ConversationFrame) discordProjection {
@@ -173,23 +142,15 @@ func projectDiscordFrames(p discordProjection, frames []seam.ConversationFrame) 
 	return p
 }
 
-func saveDiscordProjectionTx(ctx context.Context, tx *ledger.WriteTx, endpoint seam.SurfaceEndpoint, d seam.DiscordDestination,
-	conversationID seam.OpaqueID, p discordProjection, exists bool) error {
-	ids, err := json.Marshal(p.RemoteIDs)
-	if err != nil {
-		return err
-	}
-	_, err = tx.Exec(ctx, `INSERT INTO discord_stream_projections(endpoint_id,integration_id,conversation_id,operation_id,binding_revision,
-		through_sequence,projection_revision,content,remote_message_ids_json,finished,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)
-		ON CONFLICT(endpoint_id,integration_id,conversation_id,operation_id,binding_revision) DO UPDATE SET through_sequence=excluded.through_sequence,
-		projection_revision=excluded.projection_revision,content=excluded.content,remote_message_ids_json=excluded.remote_message_ids_json,
-		finished=excluded.finished,updated_at=excluded.updated_at`, string(endpoint.EndpointID), string(d.IntegrationID), string(conversationID),
-		string(p.OperationID), d.BindingRev, p.ThroughSequence, p.Revision, p.Content, string(ids), p.Finished, time.Now().UTC().Format(time.RFC3339Nano))
-	return err
+func saveDiscordProjection(endpoint seam.SurfaceEndpoint, d seam.DiscordDestination, conversationID seam.OpaqueID, p discordProjection) {
+	st := discordState
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	copied := p
+	st.projections[discordProjectionKey{endpoint.EndpointID, d.IntegrationID, conversationID, p.OperationID, d.BindingRev}] = &copied
 }
 
-func createDiscordDeliveryTx(ctx context.Context, tx *ledger.WriteTx, endpoint seam.SurfaceEndpoint, d seam.DiscordDestination,
-	conversationID seam.OpaqueID, p discordProjection) (seam.DiscordDelivery, error) {
+func createDiscordDelivery(endpoint seam.SurfaceEndpoint, d seam.DiscordDestination, conversationID seam.OpaqueID, p discordProjection) (seam.DiscordDelivery, error) {
 	p.Revision++
 	deliveryID := seam.NewOpaqueID()
 	content := p.Content
@@ -205,33 +166,19 @@ func createDiscordDeliveryTx(ctx context.Context, tx *ledger.WriteTx, endpoint s
 		ordinal := len(chunks)
 		chunks = append(chunks, seam.DiscordRenderChunk{Ordinal: ordinal, Nonce: discordChunkNonce(deliveryID, ordinal), Content: "Attachment: " + label, Attachments: []seam.DiscordRenderAttachment{attachment}})
 	}
+	now := time.Now().UTC()
 	delivery := seam.DiscordDelivery{DeliveryID: deliveryID, EndpointID: endpoint.EndpointID, AttachmentID: p.AttachmentID,
 		ConversationID: conversationID, FrameID: p.Frame.FrameID, Sequence: p.Frame.ConversationSequence,
 		OperationID: p.OperationID, Destination: d, ProjectionRev: p.Revision, ThroughSequence: p.ThroughSequence,
-		Chunks: chunks, RemoteMessageIDs: p.RemoteIDs, Status: "pending"}
+		Chunks: chunks, RemoteMessageIDs: p.RemoteIDs, Status: "pending", CreatedAt: now, UpdatedAt: now}
 	if delivery.AttachmentID == "" {
 		return delivery, fmt.Errorf("conversation: Discord delivery has no retained attachment")
 	}
-	chunksJSON, err := json.Marshal(chunks)
-	if err != nil {
-		return delivery, err
-	}
-	remoteJSON, err := json.Marshal(p.RemoteIDs)
-	if err != nil {
-		return delivery, err
-	}
-	_, err = tx.Exec(ctx, `INSERT INTO discord_frame_deliveries(delivery_id,endpoint_id,integration_id,attachment_id,conversation_id,frame_id,conversation_sequence,
-		operation_id,bot_id,operator_id,dm_channel_id,binding_revision,config_revision,projection_revision,through_sequence,chunks_json,remote_message_ids_json,status,created_at,updated_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending',?,?)`, string(delivery.DeliveryID), string(endpoint.EndpointID), string(d.IntegrationID),
-		string(delivery.AttachmentID), string(conversationID), string(delivery.FrameID), delivery.Sequence, string(p.OperationID), d.BotID,
-		d.OperatorID, d.DMChannelID, d.BindingRev, d.ConfigRev, p.Revision, p.ThroughSequence, string(chunksJSON), string(remoteJSON),
-		time.Now().UTC().Format(time.RFC3339Nano), time.Now().UTC().Format(time.RFC3339Nano))
-	if err != nil {
-		return delivery, err
-	}
-	if err = saveDiscordProjectionTx(ctx, tx, endpoint, d, conversationID, p, true); err != nil {
-		return delivery, err
-	}
+	st := discordState
+	st.mu.Lock()
+	st.deliveries[deliveryID] = &discordRecord{delivery: delivery, created: now}
+	st.mu.Unlock()
+	saveDiscordProjection(endpoint, d, conversationID, p)
 	return delivery, nil
 }
 

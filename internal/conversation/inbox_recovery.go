@@ -6,56 +6,35 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (s *Store) BindInboxAttempt(ctx context.Context, ids []seam.OpaqueID, operationID, attemptID seam.OpaqueID) error {
-	if len(ids) == 0 {
-		return nil
-	}
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
+func (s *Store) BindInboxAttempt(_ context.Context, ids []seam.OpaqueID, operationID, attemptID seam.OpaqueID) error {
+	f := s.flight()
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	for _, id := range ids {
-		if _, err = tx.Exec(ctx, "UPDATE conversation_inbox SET delivery_attempt_id=? WHERE item_id=? AND operation_id=? AND state='preparing'", attemptID, id, operationID); err != nil {
-			return err
+		if r := f.inbox[id]; r != nil && r.item.OperationID == operationID && r.item.State == "preparing" {
+			r.attempt = attemptID
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 // Reconcile only delivery owners absent from this host. Existing orphan-owner
 // observation decides whether another process is still running. A possible
-// provider handoff is never silently replayed after restart.
+// provider handoff is never silently replayed.
 func (s *Store) RecoverInbox(ctx context.Context, conversationID seam.OpaqueID, live []seam.OpaqueID) error {
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return err
-	}
-	rows, err := tx.Query(ctx, "SELECT item_id,operation_id,delivery_attempt_id,cause FROM conversation_inbox WHERE conversation_id=? AND state='preparing'", conversationID)
-	if err != nil {
-		tx.Close()
-		return err
-	}
 	type reservation struct {
 		id, operation, attempt seam.OpaqueID
 		cause                  string
 	}
+	f := s.flight()
+	f.mu.Lock()
 	var pending []reservation
-	for rows.Next() {
-		var r reservation
-		if err = rows.Scan(&r.id, &r.operation, &r.attempt, &r.cause); err != nil {
-			rows.Close()
-			tx.Close()
-			return err
+	for _, r := range f.inbox {
+		if r.item.ConversationID == conversationID && r.item.State == "preparing" {
+			pending = append(pending, reservation{r.item.ItemID, r.item.OperationID, r.attempt, r.item.Cause})
 		}
-		pending = append(pending, r)
 	}
-	err = rows.Err()
-	rows.Close()
-	tx.Close()
-	if err != nil {
-		return err
-	}
+	f.mu.Unlock()
 	for _, r := range pending {
 		owned := false
 		for _, id := range live {
@@ -79,18 +58,7 @@ func (s *Store) RecoverInbox(ctx context.Context, conversationID seam.OpaqueID, 
 		// Current and adopted input share the same handoff evidence. In
 		// particular, native compaction can have been issued before a normal
 		// usage attempt was created or bound to this item.
-		writer, err := s.ledger.BeginWrite(ctx)
-		if err != nil {
-			return err
-		}
-		attempt := r.attempt
-		if r.cause == "legacy_wake_owner_unsettled" {
-			// The old wake owner did not know this adopted item's ID; look
-			// across its exact operation for a later observed handoff.
-			attempt = ""
-		}
-		handoff, err := dispatchHandoffTx(ctx, writer, r.operation, attempt)
-		writer.Rollback()
+		handoff, err := dispatchHandoffTx(ctx, nil, r.operation, r.attempt)
 		if err != nil {
 			return err
 		}
