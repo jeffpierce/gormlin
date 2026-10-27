@@ -67,6 +67,15 @@ type transcriptFileLine struct {
 	InputDigest            string                  `json:"input_digest,omitempty"`
 	SentKeyframe           *string                 `json:"sent_keyframe,omitempty"`
 	HostPromptAppends      []seam.HostPromptAppend `json:"host_prompt_appends,omitempty"`
+	// digest is the SHA-256 of the line's bytes on disk, recorded in the SQL
+	// reference row. Reads never compare it: the JSONL line is the transcript.
+	digest string
+}
+
+// lineDigest is the SQL-side digest of one JSONL line, without its newline.
+func lineDigest(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
 }
 
 type transcriptFileState struct {
@@ -163,9 +172,11 @@ func loadTranscriptFile(path, conversationID, transcriptID string) (*transcriptF
 				break // Ignore only a torn final JSONL line.
 			}
 			var line transcriptFileLine
-			if err := json.Unmarshal(bytes.TrimSuffix(raw, []byte{'\n'}), &line); err != nil {
+			body := bytes.TrimSuffix(raw, []byte{'\n'})
+			if err := json.Unmarshal(body, &line); err != nil {
 				return nil, fmt.Errorf("decode conversation transcript %q line %d: %w", transcriptID, lineNumber, err)
 			}
+			line.digest = lineDigest(body)
 			if err := validateTranscriptLine(line, conversationID, transcriptID); err != nil {
 				return nil, fmt.Errorf("validate conversation transcript %q line %d: %w", transcriptID, lineNumber, err)
 			}
@@ -230,6 +241,7 @@ func (f *TranscriptFiles) appendLine(conversationID string, line transcriptFileL
 	if err != nil {
 		return TranscriptFileRef{}, fmt.Errorf("encode conversation transcript entry: %w", err)
 	}
+	line.digest = lineDigest(data)
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return TranscriptFileRef{}, fmt.Errorf("open conversation transcript for append: %w", err)
@@ -310,26 +322,20 @@ func (f *TranscriptFiles) AppendResult(ctx context.Context, conversationID, oper
 	return f.appendLine(conversationID, line)
 }
 
-// ReadEntry resolves one SQL-side reference and verifies its content digest.
+// ReadEntry returns the transcript line an SQL-side reference names.
 func (f *TranscriptFiles) ReadEntry(ctx context.Context, conversationID string, ref TranscriptFileRef) (json.RawMessage, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	state, _, transcriptID, err := f.state(conversationID)
+	state, _, _, err := f.state(conversationID)
 	if err != nil {
 		return nil, err
-	}
-	if ref.TranscriptID != transcriptID {
-		return nil, errors.New("conversation transcript reference names another generation")
 	}
 	line, ok := state.byID[ref.EntryID]
 	if !ok {
 		return nil, fmt.Errorf("conversation transcript entry %s is missing", ref.EntryID)
-	}
-	if transcriptRef(line).Digest != ref.Digest {
-		return nil, fmt.Errorf("conversation transcript entry %s digest mismatch", ref.EntryID)
 	}
 	if line.Kind == "message" && line.Message != nil {
 		return append(json.RawMessage(nil), line.Message.Content...), nil
@@ -340,27 +346,21 @@ func (f *TranscriptFiles) ReadEntry(ctx context.Context, conversationID string, 
 	return nil, errors.New("conversation transcript reference has an unsupported entry kind")
 }
 
-// ReadMessage resolves one committed message and verifies the SQL-side digest
-// before returning every field carried by its canonical JSONL line.
+// ReadMessage returns every field of the committed message line a reference
+// names.
 func (f *TranscriptFiles) ReadMessage(ctx context.Context, conversationID string, ref TranscriptFileRef) (Message, error) {
 	if err := ctx.Err(); err != nil {
 		return Message{}, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	state, _, transcriptID, err := f.state(conversationID)
+	state, _, _, err := f.state(conversationID)
 	if err != nil {
 		return Message{}, err
-	}
-	if ref.TranscriptID != transcriptID {
-		return Message{}, errors.New("conversation transcript reference names another generation")
 	}
 	line, ok := state.byID[ref.EntryID]
 	if !ok || line.Kind != "message" || line.Message == nil {
 		return Message{}, fmt.Errorf("conversation transcript message entry %s is missing", ref.EntryID)
-	}
-	if transcriptRef(line).Digest != ref.Digest {
-		return Message{}, fmt.Errorf("conversation transcript entry %s digest mismatch", ref.EntryID)
 	}
 	m := line.Message
 	return Message{
@@ -414,10 +414,9 @@ func (f *TranscriptFiles) Lines(ctx context.Context, conversationID string) ([]j
 	return out, nil
 }
 
+// transcriptRef addresses a cached line by the digest of its on-disk bytes.
 func transcriptRef(line transcriptFileLine) TranscriptFileRef {
-	data, _ := json.Marshal(line)
-	digest := sha256.Sum256(data)
-	return TranscriptFileRef{TranscriptID: line.TranscriptID, EntryID: line.EntryID, Digest: hex.EncodeToString(digest[:])}
+	return TranscriptFileRef{TranscriptID: line.TranscriptID, EntryID: line.EntryID, Digest: line.digest}
 }
 
 func sameTranscriptEntry(a, b transcriptFileLine) bool {

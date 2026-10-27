@@ -75,9 +75,8 @@ func NewStore(l *ledger.Ledger, log *slog.Logger) *Store {
 	return &Store{ledger: l, log: log}
 }
 
-// EnableTranscriptFiles explicitly selects append-only plaintext files as the
-// canonical body authority for this Store. Existing profiles must first pass
-// MigrateCopiedProfileTranscripts with a retained consistent backup.
+// EnableTranscriptFiles opens the append-only JSONL transcripts in absRoot
+// (<data root>/transcripts) as this Store's message bodies.
 func (s *Store) EnableTranscriptFiles(ctx context.Context, absRoot string) error {
 	if s == nil || s.ledger == nil {
 		return errors.New("conversation transcript files require an open ledger")
@@ -85,14 +84,11 @@ func (s *Store) EnableTranscriptFiles(ctx context.Context, absRoot string) error
 	if s.transcriptFiles != nil {
 		return errors.New("conversation transcript files are already enabled")
 	}
-	if err := requireTranscriptFileSchema(ctx, s.ledger); err != nil {
-		return err
-	}
-	if err := requireTranscriptFileCoverage(ctx, s.ledger, absRoot); err != nil {
-		return err
-	}
 	files, err := NewTranscriptFiles(absRoot)
 	if err != nil {
+		return err
+	}
+	if err := recordTranscriptRoot(ctx, s.ledger, files.root); err != nil {
 		return err
 	}
 	if err := registerTranscriptFiles(s.ledger, files); err != nil {

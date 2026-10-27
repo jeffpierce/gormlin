@@ -141,7 +141,7 @@ func TestTranscriptFileAuthoritySurvivesColdReopenAndContinuesWriting(t *testing
 		t.Fatal(err)
 	}
 	defer reopened.Close()
-	if _, err := LoadTranscript(ctx, reopened, string(cmd.ConversationID)); err == nil || !strings.Contains(err.Error(), "transcript file authority is enabled") {
+	if _, err := LoadTranscript(ctx, reopened, string(cmd.ConversationID)); err == nil || !strings.Contains(err.Error(), "were not opened in this run") {
 		t.Fatalf("unconfigured cold reader did not fail closed: %v", err)
 	}
 	unconfiguredRead, err := reopened.BeginRead(ctx)
@@ -330,7 +330,9 @@ func TestMigrateProfileTranscriptsRetainsSqlRollbackBodies(t *testing.T) {
 	}
 }
 
-func TestRelocateCopiedTranscriptRootRequiresVerifiedCopiedFiles(t *testing.T) {
+// A copied profile opens the transcripts in its own folder as they are: no
+// relocation step, no re-verification of the copy (Jeff, 2026-10-27).
+func TestCopiedTranscriptFolderOpensAsIs(t *testing.T) {
 	ctx := context.Background()
 	f := openPartialHydrationFixture(t)
 	tx, err := f.ledger.BeginWrite(ctx)
@@ -374,7 +376,7 @@ func TestRelocateCopiedTranscriptRootRequiresVerifiedCopiedFiles(t *testing.T) {
 	}
 	defer reopened.Close()
 	store := NewStore(reopened, nil)
-	if err := RelocateCopiedProfileTranscriptRoot(ctx, store, profileRoot, destinationRoot); err != nil {
+	if err := store.EnableTranscriptFiles(ctx, destinationRoot); err != nil {
 		t.Fatal(err)
 	}
 	loaded, err := store.LoadTranscript(ctx, cmd.ConversationID)
@@ -382,7 +384,7 @@ func TestRelocateCopiedTranscriptRootRequiresVerifiedCopiedFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(loaded.Entries) != 1 || loaded.Entries[0].Response == nil || loaded.Entries[0].Response.Blocks[0].Text != response.Blocks[0].Text {
-		t.Fatalf("relocated strict transcript read = %+v", loaded.Entries)
+		t.Fatalf("copied transcript read = %+v", loaded.Entries)
 	}
 }
 

@@ -60,6 +60,7 @@ func (f *TranscriptFiles) AppendCopiedMessages(ctx context.Context, conversation
 			return nil, fmt.Errorf("encode copied transcript entry: %w", err)
 		}
 		body = append(append(body, data...), '\n')
+		line.digest = lineDigest(data)
 		pending = append(pending, line)
 		pendingIndex = append(pendingIndex, i)
 	}

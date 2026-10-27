@@ -77,8 +77,8 @@ func transcriptFileConversation(name string) (string, bool) {
 }
 
 // eachReferencedLine walks one transcript file and reports every complete
-// line with whether the restored ledger references it (same entry, same
-// digest). A torn tail, an unreadable line, a repeat, or an entry the
+// line with whether the restored ledger references its entry. A torn tail,
+// an unreadable line, a repeat, or an entry the
 // ledger does not reference is not kept.
 func eachReferencedLine(path, conversationID string, refs map[string]string, visit func(raw []byte, entryID string, keep bool) error) error {
 	transcriptID, err := TranscriptID(conversationID)
@@ -100,7 +100,7 @@ func eachReferencedLine(path, conversationID string, refs map[string]string, vis
 			keep, entryID := false, ""
 			if raw[len(raw)-1] == '\n' && json.Unmarshal(body, &line) == nil && validateTranscriptLine(line, conversationID, transcriptID) == nil {
 				entryID = line.EntryID
-				keep = !seen[entryID] && refs[entryID] != "" && refs[entryID] == transcriptRef(line).Digest
+				keep = !seen[entryID] && refs[entryID] != ""
 				seen[entryID] = true
 			}
 			if err := visit(body, entryID, keep); err != nil {

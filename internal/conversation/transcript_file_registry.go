@@ -41,26 +41,15 @@ func transcriptFilesForLedger(l *ledger.Ledger) *TranscriptFiles {
 	return transcriptFileRegistry.byLedger[l]
 }
 
-func replaceTranscriptFilesForLedger(l *ledger.Ledger, expectedRoot string, files *TranscriptFiles) error {
-	if l == nil || files == nil {
-		return errors.New("transcript relocation requires an open ledger and file manager")
-	}
-	transcriptFileRegistry.Lock()
-	defer transcriptFileRegistry.Unlock()
-	prior := transcriptFileRegistry.byLedger[l]
-	if prior != nil && prior.root != expectedRoot {
-		return errors.New("opened ledger transcript manager changed during relocation")
-	}
-	transcriptFileRegistry.byLedger[l] = files
-	return nil
-}
-
-// transcriptFilesForAuthority resolves only the durable authority declared by
-// this exact ledger identity. An enabled profile with no matching manager is
-// an error, never a reason to fall back to SQL body columns.
+// transcriptFilesForAuthority returns the transcripts this run opened. A
+// profile whose bodies live in files but were not opened is an error, never a
+// reason to read the empty SQL body columns.
 func transcriptFilesForAuthority(ctx context.Context, l *ledger.Ledger) (*TranscriptFiles, bool, error) {
 	if l == nil {
 		return nil, false, errors.New("transcript authority requires an open ledger")
+	}
+	if files := transcriptFilesForLedger(l); files != nil {
+		return files, true, nil
 	}
 	read, err := l.BeginRead(ctx)
 	if err != nil {
@@ -82,9 +71,5 @@ func transcriptFilesForAuthority(ctx context.Context, l *ledger.Ledger) (*Transc
 	if err != nil {
 		return nil, false, fmt.Errorf("read durable transcript file authority: %w", err)
 	}
-	files := transcriptFilesForLedger(l)
-	if files == nil || files.root != root {
-		return nil, true, fmt.Errorf("transcript file authority is enabled for this opened ledger but its recorded root %q is not enabled", root)
-	}
-	return files, true, nil
+	return nil, true, fmt.Errorf("this profile's transcripts (last opened from %q) were not opened in this run", root)
 }
