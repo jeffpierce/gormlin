@@ -2,25 +2,27 @@ package usage
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
 	"errors"
-	"github.com/jeffpierce/gormlin/internal/ledger"
-	"github.com/jeffpierce/gormlin/internal/seam"
 	"strings"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/usagelog"
 )
 
 func (s *Store) MarkEffect(ctx context.Context, id seam.OpaqueID, e seam.UsageEffect) error {
-	tx, err := s.ledger.BeginWrite(ctx)
+	s.opMu.Lock()
+	defer s.opMu.Unlock()
+	st, err := s.load(id)
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
-	v, err := loadView(ctx, tx, id)
+	v := st.view
+	tx, err := s.beginTx(ctx)
 	if err != nil {
 		return err
 	}
+	defer rollback(tx)
 	if s.dispatchGuard != nil {
 		if err := s.dispatchGuard(ctx, tx, v.Attribution.OperationID); err != nil {
 			return refusedBeforeEffect(v, err)
@@ -40,17 +42,13 @@ func (s *Store) MarkEffect(ctx context.Context, id seam.OpaqueID, e seam.UsageEf
 		if v.PolicyDecision.Outcome == policyHeld || (v.PolicyDecision.Outcome == policyUnavailable && !unknownReservation) || v.NoEffectQualified {
 			return errors.New("usage attempt policy does not permit provider effect")
 		}
-		result, err := tx.Exec(ctx, `UPDATE usage_policy_decisions SET effect_marked=1 WHERE attempt_id=? AND effect_marked=0 AND released_at IS NULL AND (outcome NOT IN (?,?) OR (outcome=? AND reserved=1))`, string(id), policyHeld, policyUnavailable, policyUnavailable)
-		if err != nil {
-			return err
-		}
-		count, err := result.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if count != 1 {
+		outcome := v.PolicyDecision.Outcome
+		active := !st.effectMarked && !st.released &&
+			(outcome != policyHeld && outcome != policyUnavailable || (outcome == policyUnavailable && st.reserved))
+		if !active {
 			return errors.New("usage attempt policy reservation is no longer active")
 		}
+		st.effectMarked = true
 	}
 	if e.ObservedAt.IsZero() {
 		e.ObservedAt = time.Now().UTC()
@@ -61,118 +59,86 @@ func (s *Store) MarkEffect(ctx context.Context, id seam.OpaqueID, e seam.UsageEf
 		v.ProviderSession = e.ProviderSession
 	}
 	if e.NativeContinuation != nil {
-		if err := validateNativeContinuation(ctx, tx, v.Attribution, *e.NativeContinuation, e.ProviderSession); err != nil {
+		if err := validateNativeContinuation(v.Attribution, *e.NativeContinuation, e.ProviderSession); err != nil {
 			return err
 		}
 		decision := *e.NativeContinuation
 		v.NativeContinuation = &decision
 	}
-	baseline, err := nativeBaseline(ctx, tx, v)
-	if err != nil {
+	if baseline := s.nativeBaseline(v); baseline != nil {
+		st.baseline = baseline
+	}
+	st.view = v
+	if err := commit(tx); err != nil {
 		return err
 	}
-	if baseline != nil {
-		raw, err := json.Marshal(baseline)
-		if err != nil {
-			return err
-		}
-		if _, err = tx.Exec(ctx, `UPDATE usage_attempts SET baseline_json=? WHERE attempt_id=?`, string(raw), string(id)); err != nil {
-			return err
-		}
-	}
-	if err := saveView(ctx, tx, v); err != nil {
-		return err
-	}
-	if err := bump(ctx, tx); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	s.log.Info("usage: provider effect reserved", "module", "usage", "receipt", true, "operation_id", v.Attribution.OperationID, "trace_id", v.Attribution.TraceID, "attempt_id", id, "native_baseline_known", baseline != nil, "provider_completion_proven", false)
+	s.attempts.put(st)
+	s.log.Info("usage: provider effect reserved", "module", "usage", "receipt", true, "operation_id", v.Attribution.OperationID, "trace_id", v.Attribution.TraceID, "attempt_id", id, "native_baseline_known", st.baseline != nil, "provider_completion_proven", false)
 	return nil
 }
 
-func nativeBaseline(ctx context.Context, tx *ledger.WriteTx, v seam.UsageAttemptView) (*seam.UsageCounters, error) {
+// nativeBaseline is the thread's lifetime counters before this request: zero
+// for a new or imported thread, and for a resumed one the end counters of the
+// latest completed request of the same thread, account, route and credential.
+func (s *Store) nativeBaseline(v seam.UsageAttemptView) *seam.UsageCounters {
 	a := v.Attribution
 	mode, sourceReceipt := a.NativeContextMode, a.SourceReceiptID
 	if v.NativeContinuation != nil {
 		mode, sourceReceipt = v.NativeContinuation.Mode, v.NativeContinuation.SourceReceipt
 	}
 	if mode == "" {
-		return nil, nil
+		return nil
 	}
 	if mode == seam.ContinuationEmpty || mode == seam.ContinuationImport {
-		return zeroCounters(), nil
+		return zeroCounters()
 	}
 	if sourceReceipt == "" || v.ProviderSession == nil {
-		return nil, nil
+		return nil
 	}
-	var raw string
-	err := tx.QueryRow(ctx, `SELECT receipt_json FROM receipts WHERE receipt_id=?`, string(sourceReceipt)).Scan(&raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+	prior := s.attempts.matching(func(p *attemptState) bool {
+		pv := p.view
+		return p.cumulative != nil && pv.Attribution.AttemptID != a.AttemptID && pv.Coverage == "complete" &&
+			pv.Outcome == "completed" && pv.FinishedAt != nil && !pv.Attribution.Historical && pv.ProviderSession != nil &&
+			pv.ProviderSession.ProviderSessionID == v.ProviderSession.ProviderSessionID &&
+			pv.Attribution.CredentialSource == a.CredentialSource &&
+			seam.SameNativeSelection(pv.Attribution.SelectedBinding, a.SelectedBinding) &&
+			seam.SameNativeRouteModelSelection(pv.Attribution.SelectedRouteModel, a.SelectedRouteModel)
+	})
+	if len(prior) == 0 {
+		return nil
 	}
-	if err != nil {
-		return nil, err
-	}
-	var receipt seam.Receipt
-	if err := json.Unmarshal([]byte(raw), &receipt); err != nil {
-		return nil, err
-	}
-	if receipt.ActualBinding == nil || !seam.SameNativeSelection(a.SelectedBinding, *receipt.ActualBinding) ||
-		!seam.SameNativeRouteModelSelection(a.SelectedRouteModel, receipt.ActualRouteModel) || receipt.ProviderSession == nil ||
-		receipt.ProviderSession.ProviderSessionID != v.ProviderSession.ProviderSessionID || receipt.Continuation == nil || receipt.Continuation.CredentialSource != a.CredentialSource {
-		return nil, nil
-	}
-	op := receipt.OperationID
-	if receipt.Recovery != nil {
-		op = receipt.Recovery.SourceOperationID
-	}
-	rows, err := tx.Query(ctx, `SELECT projection_json,cumulative_json FROM usage_attempts WHERE operation_id=? AND cumulative_json IS NOT NULL ORDER BY admitted_ns DESC,attempt_id DESC`, string(op))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var viewRaw, totalRaw string
-		if err := rows.Scan(&viewRaw, &totalRaw); err != nil {
-			return nil, err
-		}
-		var prior seam.UsageAttemptView
-		if err := json.Unmarshal([]byte(viewRaw), &prior); err != nil {
-			return nil, err
-		}
-		if prior.Coverage != "complete" || prior.Outcome != "completed" || prior.FinishedAt == nil || prior.Attribution.Historical || prior.ProviderSession == nil || prior.ProviderSession.ProviderSessionID != v.ProviderSession.ProviderSessionID || prior.Attribution.CredentialSource != a.CredentialSource || !seam.SameNativeSelection(prior.Attribution.SelectedBinding, a.SelectedBinding) || !seam.SameNativeRouteModelSelection(prior.Attribution.SelectedRouteModel, a.SelectedRouteModel) {
-			continue
-		}
-		var total seam.UsageCounters
-		if err := json.Unmarshal([]byte(totalRaw), &total); err != nil {
-			return nil, err
-		}
-		return &total, nil
-	}
-	return nil, rows.Err()
+	total := *prior[0].cumulative
+	return &total
 }
 
 func (s *Store) FinishAttempt(ctx context.Context, id seam.OpaqueID, result seam.UsageAttemptResult) error {
-	tx, err := s.ledger.BeginWrite(ctx)
+	s.opMu.Lock()
+	err := s.finish(ctx, id, result)
+	s.opMu.Unlock()
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
-	v, err := loadView(ctx, tx, id)
+	s.notifyAttemptChange(ctx, id)
+	return nil
+}
+
+func (s *Store) finish(ctx context.Context, id seam.OpaqueID, result seam.UsageAttemptResult) error {
+	st, err := s.load(id)
 	if err != nil {
 		return err
 	}
+	v := st.view
 	if v.FinishedAt != nil {
 		if v.Outcome != result.Outcome || v.NoEffectQualified != result.NoEffectQualified {
 			return errors.New("usage terminal result conflicts with retained outcome")
 		}
-		tx.Rollback()
-		s.notifyAttemptChange(ctx, id)
 		return nil
 	}
+	tx, err := s.beginTx(ctx)
+	if err != nil {
+		return err
+	}
+	defer rollback(tx)
 	if s.dispatchGuard != nil {
 		if err := s.dispatchGuard(ctx, tx, v.Attribution.OperationID); err != nil {
 			return err
@@ -182,7 +148,7 @@ func (s *Store) FinishAttempt(ctx context.Context, id seam.OpaqueID, result seam
 		return errors.New("usage no-effect qualification conflicts with reserved effect")
 	}
 	if result.NoEffectQualified && v.EffectAt == nil {
-		if err := releasePolicy(ctx, tx, id, v); err != nil {
+		if err := releasePolicy(&st); err != nil {
 			return err
 		}
 		v.NoEffectQualified = true
@@ -218,17 +184,21 @@ func (s *Store) FinishAttempt(ctx context.Context, id seam.OpaqueID, result seam
 	} else {
 		v.Coverage = "partial"
 	}
-	if err := saveView(ctx, tx, v); err != nil {
+	st.view = v
+	if err := commit(tx); err != nil {
 		return err
 	}
-	if err := bump(ctx, tx); err != nil {
-		return err
+	if !v.NoEffectQualified {
+		cost := s.costOf(ctx, v)
+		if err := s.usageLog.Append(lineFor(st, cost)); err != nil {
+			return err
+		}
+		s.log.Info("usage: request written", "module", "usage", "receipt", true, "operation_id", v.Attribution.OperationID,
+			"trace_id", v.Attribution.TraceID, "attempt_id", id, "conversation_id", v.Attribution.ConversationID,
+			"path", usagelog.Path(*v.FinishedAt), "decision", "written", "cost_known", cost != nil)
 	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
+	s.attempts.put(st)
 	s.log.Info("usage: attempt finalized", "module", "usage", "receipt", true, "operation_id", v.Attribution.OperationID, "trace_id", v.Attribution.TraceID, "attempt_id", id, "outcome", v.Outcome, "coverage", v.Coverage, "reason", v.Reason, "provider_final_counts", providerFinal, "evidence_count", v.EvidenceCount)
-	s.notifyAttemptChange(ctx, id)
 	return nil
 }
 
@@ -241,7 +211,10 @@ func providerFinalObservation(o *seam.UsageObservation) bool {
 	return o != nil && o.Scope == "request_cumulative" && strings.HasPrefix(o.Reason, "provider_final;")
 }
 
-func releasePolicy(ctx context.Context, tx *ledger.WriteTx, id seam.OpaqueID, v seam.UsageAttemptView) error {
+// releasePolicy frees the request-count slot of a request that never reached
+// the provider.
+func releasePolicy(st *attemptState) error {
+	v := st.view
 	if v.PolicyDecision == nil {
 		return nil
 	}
@@ -249,18 +222,12 @@ func releasePolicy(ctx context.Context, tx *ledger.WriteTx, id seam.OpaqueID, v 
 	if v.PolicyDecision.Outcome != policyAllowed && !unknownReservation {
 		return nil
 	}
-	var effectMarked int
-	var released sql.NullInt64
-	var reserved int
-	if err := tx.QueryRow(ctx, `SELECT effect_marked,released_at,reserved FROM usage_policy_decisions WHERE attempt_id=?`, string(id)).Scan(&effectMarked, &released, &reserved); err != nil {
-		return err
-	}
-	if effectMarked != 0 {
+	if st.effectMarked {
 		return errors.New("usage attempt effect was already reserved")
 	}
-	if released.Valid || reserved == 0 {
+	if st.released || !st.reserved {
 		return nil
 	}
-	_, err := tx.Exec(ctx, `UPDATE usage_policy_decisions SET reserved=0,released_at=?,no_effect_qualified=1 WHERE attempt_id=? AND effect_marked=0 AND released_at IS NULL AND reserved=1`, time.Now().UTC().UnixNano(), string(id))
-	return err
+	st.reserved, st.released = false, true
+	return nil
 }

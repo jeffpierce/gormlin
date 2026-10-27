@@ -8,6 +8,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/usagelog"
 )
 
 type Fetcher func(context.Context, seam.BillingSourceConfig, time.Time, time.Time) (seam.BillingReport, error)
@@ -27,7 +28,7 @@ type refreshJob struct {
 }
 
 type Host struct {
-	db      *ledger.Ledger
+	book    *book
 	sources func(context.Context) ([]seam.BillingSourceConfig, error)
 	fetch   Fetcher
 	log     *slog.Logger
@@ -49,10 +50,14 @@ func NewHost(lifetime context.Context, db *ledger.Ledger, sources func(context.C
 	if log == nil {
 		log = slog.Default()
 	}
+	var usageLog *usagelog.Log
+	if db != nil {
+		usageLog = db.Homes().Usage
+	}
 	ctx, cancel := context.WithCancel(lifetime)
-	h := &Host{db: db, sources: sources, fetch: fetch, log: log, ctx: ctx, cancel: cancel,
+	h := &Host{book: newBook(usageLog, log), sources: sources, fetch: fetch, log: log, ctx: ctx, cancel: cancel,
 		queue: make(chan refreshJob, queueCapacity), active: map[string]bool{}, queued: map[string]time.Time{}}
-	if db != nil && sources != nil && fetch != nil {
+	if usageLog != nil && sources != nil && fetch != nil {
 		for i := 0; i < workerCount; i++ {
 			h.workers.Add(1)
 			go h.worker()
@@ -82,8 +87,8 @@ func (h *Host) Summary(ctx context.Context, query seam.BillingQuery) (seam.Billi
 	if h == nil {
 		return out, &ReadError{Phase: "host_unavailable"}
 	}
-	if h.db == nil {
-		return out, &ReadError{Phase: "ledger_unavailable"}
+	if h.book == nil {
+		return out, &ReadError{Phase: "usage_log_unavailable"}
 	}
 	window, err := coverUTCDays(query.WindowStart, query.WindowEnd)
 	if err != nil {
@@ -117,19 +122,16 @@ func (h *Host) Summary(ctx context.Context, query seam.BillingQuery) (seam.Billi
 				credentialCount++
 			}
 		}
+		snapshot, readErr := h.book.snapshot(source.ID, digest, formatTime(window.start), formatTime(window.end))
+		if readErr != nil {
+			return out, &ReadError{Phase: "source_snapshot_read", Cause: readErr}
+		}
 		active, full := false, false
 		if source.Enabled && keyPresent && h.fetch != nil {
-			snapshot, readErr := readSourceSnapshot(ctx, h.db, source.ID, digest, formatTime(window.start), formatTime(window.end))
-			if readErr != nil {
-				return out, &ReadError{Phase: "source_snapshot_read", Cause: readErr}
-			}
 			job := refreshJob{key: refreshKey(source.ID, digest, window), digest: digest, source: source, window: window}
 			active, full = h.schedule(job, snapshot.LastAttempt)
 		}
-		view, found, viewErr := sourceView(ctx, h.db, source, digest, window, keyPresent, active, full)
-		if viewErr != nil {
-			return out, &ReadError{Phase: "source_projection", Cause: viewErr}
-		}
+		view, found := sourceView(source, snapshot, keyPresent, active, full)
 		if found {
 			hasReport = true
 		}
@@ -219,10 +221,8 @@ func (h *Host) refresh(job refreshJob) {
 		h.persistFailure(job, "malformed_provider_report")
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := saveReport(ctx, h.db, report); err != nil {
-		h.log.Error("billing report persistence failed", "module", "billing", "source_id", job.source.ID, "source_digest", job.digest, "cause", "ledger_write_failed")
+	if err := h.book.save(report); err != nil {
+		h.log.Error("billing report persistence failed", "module", "billing", "source_id", job.source.ID, "source_digest", job.digest, "cause", err.Error())
 		return
 	}
 	h.log.Info("billing report retained", "module", "billing", "receipt", true, "source_id", job.source.ID,
@@ -231,9 +231,5 @@ func (h *Host) refresh(job refreshJob) {
 }
 
 func (h *Host) persistFailure(job refreshJob, code string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := saveFailure(ctx, h.db, job.source, job.digest, formatTime(job.window.start), formatTime(job.window.end), code, time.Now().UTC()); err != nil {
-		h.log.Error("billing failure observation persistence failed", "module", "billing", "source_id", job.source.ID, "source_digest", job.digest, "cause", "ledger_write_failed")
-	}
+	h.book.fail(job.source.ID, job.digest, formatTime(job.window.start), formatTime(job.window.end), code, time.Now().UTC())
 }

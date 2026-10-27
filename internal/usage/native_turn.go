@@ -3,6 +3,7 @@ package usage
 import (
 	"context"
 	"errors"
+
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -13,15 +14,13 @@ func (s *Store) BindNativeTurn(ctx context.Context, id seam.OpaqueID, session se
 	if session.ProviderSessionID == "" || session.ProviderTurnID == "" {
 		return errors.New("native usage turn identity incomplete")
 	}
-	tx, err := s.ledger.BeginWrite(ctx)
+	s.opMu.Lock()
+	defer s.opMu.Unlock()
+	st, err := s.load(id)
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
-	v, err := loadView(ctx, tx, id)
-	if err != nil {
-		return err
-	}
+	v := st.view
 	if v.Attribution.Historical {
 		return errors.New("native usage turn cannot bind historical attempt")
 	}
@@ -50,15 +49,8 @@ func (s *Store) BindNativeTurn(ctx context.Context, id seam.OpaqueID, session se
 	bound := *v.ProviderSession
 	bound.ProviderTurnID = session.ProviderTurnID
 	v.ProviderSession = &bound
-	if err = saveView(ctx, tx, v); err != nil {
-		return err
-	}
-	if err = bump(ctx, tx); err != nil {
-		return err
-	}
-	if err = tx.Commit(); err != nil {
-		return err
-	}
+	st.view = v
+	s.attempts.put(st)
 	s.log.Info("usage: native turn bound", "module", "usage", "receipt", true, "operation_id", v.Attribution.OperationID, "trace_id", v.Attribution.TraceID, "attempt_id", id, "provider_session_id", session.ProviderSessionID, "provider_turn_id", session.ProviderTurnID)
 	return nil
 }

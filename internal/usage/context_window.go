@@ -2,11 +2,8 @@ package usage
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
 	"errors"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -30,59 +27,12 @@ func (s *Store) RecentConversationAttempts(ctx context.Context, conversationID s
 	if limit < 1 {
 		return nil, nil
 	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return nil, err
+	states := s.attempts.matching(func(st *attemptState) bool {
+		a := st.view.Attribution
+		return a.ConversationID == conversationID && a.Purpose != "context_compaction"
+	})
+	if len(states) > limit {
+		states = states[:limit]
 	}
-	defer tx.Close()
-	rows, err := tx.Query(ctx, `SELECT projection_json FROM usage_attempts WHERE conversation_id=?
-	 AND COALESCE(json_extract(attribution_json,'$.purpose'),'') <> 'context_compaction'
-	 ORDER BY admitted_ns DESC,attempt_id DESC LIMIT ?`, string(conversationID), limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var views []seam.UsageAttemptView
-	for rows.Next() {
-		var raw string
-		if err = rows.Scan(&raw); err != nil {
-			return nil, err
-		}
-		var view seam.UsageAttemptView
-		if err = json.Unmarshal([]byte(raw), &view); err != nil {
-			return nil, err
-		}
-		if view.Attribution.ConversationID != conversationID {
-			return nil, errors.New("context attempt scope mismatch")
-		}
-		views = append(views, view)
-	}
-	if err = rows.Err(); err != nil {
-		return nil, err
-	}
-	rows.Close()
-	for i := range views {
-		if err = restoreContextObservationID(ctx, tx, &views[i]); err != nil {
-			return nil, err
-		}
-	}
-	return views, nil
-}
-
-func restoreContextObservationID(ctx context.Context, tx *ledger.ReadTx, view *seam.UsageAttemptView) error {
-	if view.LastObservation != nil && view.LastObservationID == "" {
-		// Older projections did not retain which event backs LastObservation.
-		// Rejoin its canonical event key so late, unpromoted evidence cannot be
-		// mistaken for the observation currently shown by the context meter.
-		key, keyErr := observationKey(*view.LastObservation)
-		if keyErr != nil {
-			return keyErr
-		}
-		lookupErr := tx.QueryRow(ctx, `SELECT event_id FROM usage_observations WHERE attempt_id=? AND event_key=?`,
-			string(view.Attribution.AttemptID), key).Scan(&view.LastObservationID)
-		if lookupErr != nil && !errors.Is(lookupErr, sql.ErrNoRows) {
-			return lookupErr
-		}
-	}
-	return nil
+	return views(states), nil
 }

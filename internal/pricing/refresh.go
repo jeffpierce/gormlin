@@ -4,11 +4,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -88,49 +86,22 @@ func (s *Store) recordFailure(ctx context.Context, vendor, source string, at tim
 }
 
 func (s *Store) saveSnapshot(ctx context.Context, snapshot seam.PricingSnapshot, status seam.PricingStatus) error {
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err = tx.Exec(ctx, `INSERT INTO pricing_snapshots(snapshot_id,vendor_id,source_url,content_sha256,observed_at,effective_date,parser_version,calculation_version,currency) VALUES(?,?,?,?,?,?,?,?,?)`, string(snapshot.SnapshotID), snapshot.VendorID, snapshot.SourceURL, snapshot.ContentSHA256, stamp(snapshot.ObservedAt), snapshot.EffectiveDate, snapshot.ParserVersion, snapshot.CalculationVersion, snapshot.Currency); err != nil {
-		return err
-	}
-	for i, rate := range snapshot.Rates {
-		raw, e := json.Marshal(rate)
-		if e != nil {
-			return e
-		}
-		if _, err = tx.Exec(ctx, `INSERT INTO pricing_rates(snapshot_id,ordinal,rate_json) VALUES(?,?,?)`, string(snapshot.SnapshotID), i, string(raw)); err != nil {
-			return err
-		}
-	}
-	if err = insertObservation(ctx, tx, status); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-func (s *Store) saveFailure(ctx context.Context, status seam.PricingStatus) error {
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if err = insertObservation(ctx, tx, status); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-func insertObservation(ctx context.Context, tx *ledger.WriteTx, status seam.PricingStatus) error {
 	if status.ObservationID == "" {
 		status.ObservationID = seam.NewOpaqueID()
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO pricing_source_observations(fetch_id,vendor_id,source_url,observed_at,state,content_sha256,parser_version,effective_date,snapshot_id,failure_code,failure_cause) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-		string(status.ObservationID), status.VendorID, status.SourceURL, stamp(*status.LastObservedAt), status.State,
-		status.ContentSHA256, status.ParserVersion, status.EffectiveDate, string(status.SnapshotID), status.FailureCode, status.FailureCause)
-	return err
+	if dropped := s.mem.addSnapshot(snapshot, status); dropped > 0 {
+		s.log.Warn("pricing: older snapshots dropped from memory", "module", "pricing", "vendor_id", snapshot.VendorID,
+			"dropped", dropped, "bound", maxSnapshotsPerVendor)
+	}
+	return nil
+}
+
+func (s *Store) saveFailure(ctx context.Context, status seam.PricingStatus) error {
+	if status.ObservationID == "" {
+		status.ObservationID = seam.NewOpaqueID()
+	}
+	s.mem.addFailure(status)
+	return nil
 }
 
 func stamp(at time.Time) string { return at.UTC().Format(time.RFC3339Nano) }

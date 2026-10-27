@@ -23,21 +23,24 @@ const (
 // rendition); a snapshot from an older parser is refreshed on next check.
 const ParserVersion = parserVersion
 
+// Store holds published pricing in memory: snapshots are fetched at startup
+// and on the host's schedule, and estimates are computed from them. Nothing
+// here is written to disk.
 type Store struct {
-	ledger    *ledger.Ledger
+	mem       *memory
 	log       *slog.Logger
 	client    *http.Client
 	inventory seam.PricingModelInventory
 }
 
-func NewStore(l *ledger.Ledger, log *slog.Logger, client *http.Client, inventory seam.PricingModelInventory) *Store {
+func NewStore(_ *ledger.Ledger, log *slog.Logger, client *http.Client, inventory seam.PricingModelInventory) *Store {
 	if log == nil {
 		log = slog.Default()
 	}
 	if client == nil {
 		client = boundedClient()
 	}
-	return &Store{ledger: l, log: log, client: client, inventory: inventory}
+	return &Store{mem: newMemory(), log: log, client: client, inventory: inventory}
 }
 
 func (s *Store) source(vendor string) (string, bool) {

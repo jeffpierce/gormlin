@@ -3,14 +3,13 @@ package usage
 import (
 	"context"
 	"errors"
-	"reflect"
 
 	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // SetPolicyParkWriter is installed once, before the store is published. The
-// conversation owner writes inside the existing usage admission transaction.
+// conversation owner writes inside the existing admission transaction.
 func (s *Store) SetPolicyParkWriter(writer func(context.Context, *ledger.WriteTx, seam.UsageAttemptView, seam.PolicyParkPreparation) error) {
 	s.policyParkWriter = writer
 }
@@ -28,25 +27,7 @@ func (s *Store) retainPolicyPark(ctx context.Context, tx *ledger.WriteTx, view s
 	if s.policyParkWriter == nil {
 		return errors.New("usage: exact pending-work policy park writer is unavailable")
 	}
-	if err := s.policyParkWriter(ctx, tx, view, preparation); err != nil {
-		return err
-	}
-	return nil
-}
-
-func (s *Store) verifyPolicyParkReplay(ctx context.Context, tx *ledger.WriteTx, attribution seam.UsageAttribution, preparation seam.PolicyParkPreparation) error {
-	view, err := loadView(ctx, tx, attribution.AttemptID)
-	if err != nil {
-		return err
-	}
-	if !reflect.DeepEqual(view.Attribution, attribution) {
-		return newAdmissionError(errors.New("usage attempt identity conflicts with retained attribution"), &view, true)
-	}
-	if view.Outcome != "held" {
-		return nil // The ordinary existing-attempt fence still refuses dispatch.
-	}
-	preparation.ExistingOnly = true
-	return s.retainPolicyPark(ctx, tx, view, preparation)
+	return s.policyParkWriter(ctx, tx, view, preparation)
 }
 
 func (s *Store) logPolicyPark(view seam.UsageAttemptView, preparation seam.PolicyParkPreparation) {

@@ -40,17 +40,11 @@ func (s *Store) TimePolicySummary(ctx context.Context, q seam.TimePolicyQuery) (
 	if err := validTimePolicyQuery(q); err != nil {
 		return out, err
 	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return out, err
-	}
-	defer tx.Close()
-	return s.timePolicySummaryTx(ctx, tx, q, asOf)
+	return s.timePolicySummary(ctx, q, asOf)
 }
 
-// timePolicySummaryTx is reusable by the admission writer while it owns the
-// same write transaction that will retain the subsequent policy decision.
-func (s *Store) timePolicySummaryTx(ctx context.Context, tx usageQueryer, q seam.TimePolicyQuery, asOf time.Time) (seam.TimePolicySummary, error) {
+// timePolicySummary is reusable by the admission writer.
+func (s *Store) timePolicySummary(ctx context.Context, q seam.TimePolicyQuery, asOf time.Time) (seam.TimePolicySummary, error) {
 	started := time.Now()
 	out := seam.TimePolicySummary{TimePolicyQuery: q, AsOf: asOf.UTC(), Gaps: []seam.TimePolicyGap{}}
 	if err := validTimePolicyQuery(q); err != nil {
@@ -59,45 +53,30 @@ func (s *Store) timePolicySummaryTx(ctx context.Context, tx usageQueryer, q seam
 	if err := ctx.Err(); err != nil {
 		return out, err
 	}
-	if err := tx.QueryRow(ctx, `SELECT revision FROM usage_revision WHERE singleton=1`).Scan(&out.Revision); err != nil {
-		return out, err
-	}
 	if !out.AsOf.After(q.WindowStart) {
 		out.Complete = true
-		s.log.Info("usage: time policy summary read", "module", "usage", "account_id", q.Scope.AccountID, "route_instance_id", q.Scope.RouteInstanceID, "model_binding_id", q.Scope.ModelBindingID, "vendor_model_id", q.Scope.VendorModelID, "execution_mode", q.Scope.ExecutionMode, "billing_lane_id", q.Scope.BillingLaneID, "intended_class", q.Scope.IntendedClass, "window_start", q.WindowStart.UTC(), "window_end", q.WindowEnd.UTC(), "as_of", out.AsOf, "revision", out.Revision, "scanned_attempts", 0, "qualified_intervals", 0, "open_intervals", 0, "no_effect_attempts", 0, "elapsed_milliseconds", 0, "gap_reasons", 0, "has_more", false, "complete", true, "read_duration_ms", time.Since(started).Milliseconds())
+		s.log.Info("usage: time policy summary read", "module", "usage", "account_id", q.Scope.AccountID, "route_instance_id", q.Scope.RouteInstanceID, "model_binding_id", q.Scope.ModelBindingID, "vendor_model_id", q.Scope.VendorModelID, "execution_mode", q.Scope.ExecutionMode, "billing_lane_id", q.Scope.BillingLaneID, "intended_class", q.Scope.IntendedClass, "window_start", q.WindowStart.UTC(), "window_end", q.WindowEnd.UTC(), "as_of", out.AsOf, "scanned_attempts", 0, "qualified_intervals", 0, "open_intervals", 0, "no_effect_attempts", 0, "elapsed_milliseconds", 0, "gap_reasons", 0, "has_more", false, "complete", true, "read_duration_ms", time.Since(started).Milliseconds())
 		return out, nil
 	}
 	effectiveEnd := q.WindowEnd
 	if asOf.Before(effectiveEnd) {
 		effectiveEnd = asOf
 	}
-	query, args := timePolicyCandidates(q, effectiveEnd)
-	rows, err := tx.Query(ctx, query, args...)
-	if err != nil {
-		return out, err
-	}
-	defer rows.Close()
+	states := s.attempts.matching(func(st *attemptState) bool { return timeCandidate(st.view, q, effectiveEnd) })
 	intervals := make([]timeInterval, 0, 16)
 	gaps := map[string]*timeGapAccumulator{}
-	for rows.Next() {
+	for _, st := range states {
 		if err := ctx.Err(); err != nil {
 			return out, err
 		}
-		var id, raw string
-		if err := rows.Scan(&id, &raw); err != nil {
-			return out, err
-		}
+		v := st.view
+		id := string(v.Attribution.AttemptID)
 		if out.ScannedAttempts == timePolicyCandidateLimit {
 			out.HasMore = true
 			addTimeGap(gaps, "candidate_bound", seam.OpaqueID(id))
 			break
 		}
 		out.ScannedAttempts++
-		var v seam.UsageAttemptView
-		if err := json.Unmarshal([]byte(raw), &v); err != nil {
-			addTimeGap(gaps, "invalid_attempt_record", seam.OpaqueID(id))
-			continue
-		}
 		if v.FinishedAt != nil && !v.FinishedAt.IsZero() && !v.FinishedAt.After(q.WindowStart) {
 			continue
 		}
@@ -180,7 +159,7 @@ func (s *Store) timePolicySummaryTx(ctx context.Context, tx usageQueryer, q seam
 	for _, gap := range out.Gaps {
 		gapReasons = append(gapReasons, gap.Reason)
 	}
-	s.log.Info("usage: time policy summary read", "module", "usage", "account_id", q.Scope.AccountID, "route_instance_id", q.Scope.RouteInstanceID, "model_binding_id", q.Scope.ModelBindingID, "vendor_model_id", q.Scope.VendorModelID, "execution_mode", q.Scope.ExecutionMode, "billing_lane_id", q.Scope.BillingLaneID, "intended_class", q.Scope.IntendedClass, "window_start", q.WindowStart.UTC(), "window_end", q.WindowEnd.UTC(), "as_of", out.AsOf, "revision", out.Revision, "scanned_attempts", out.ScannedAttempts, "qualified_intervals", out.QualifiedIntervals, "open_intervals", out.OpenIntervals, "no_effect_attempts", out.NoEffectAttempts, "elapsed_milliseconds", out.ElapsedMilliseconds, "gap_reasons", gapReasons, "has_more", out.HasMore, "complete", out.Complete, "read_duration_ms", time.Since(started).Milliseconds())
+	s.log.Info("usage: time policy summary read", "module", "usage", "account_id", q.Scope.AccountID, "route_instance_id", q.Scope.RouteInstanceID, "model_binding_id", q.Scope.ModelBindingID, "vendor_model_id", q.Scope.VendorModelID, "execution_mode", q.Scope.ExecutionMode, "billing_lane_id", q.Scope.BillingLaneID, "intended_class", q.Scope.IntendedClass, "window_start", q.WindowStart.UTC(), "window_end", q.WindowEnd.UTC(), "as_of", out.AsOf, "scanned_attempts", out.ScannedAttempts, "qualified_intervals", out.QualifiedIntervals, "open_intervals", out.OpenIntervals, "no_effect_attempts", out.NoEffectAttempts, "elapsed_milliseconds", out.ElapsedMilliseconds, "gap_reasons", gapReasons, "has_more", out.HasMore, "complete", out.Complete, "read_duration_ms", time.Since(started).Milliseconds())
 	return out, nil
 }
 

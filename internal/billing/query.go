@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -42,47 +41,39 @@ func coverUTCDays(start, end time.Time) (reportWindow, error) {
 	return reportWindow{start: windowStart, end: windowEnd}, nil
 }
 
-func sourceView(ctx context.Context, db *ledger.Ledger, source seam.BillingSourceConfig, digest string,
-	window reportWindow, enabledKey, active bool, queueFull bool) (seam.BillingSourceView, bool, error) {
+func sourceView(source seam.BillingSourceConfig, snapshot sourceSnapshot,
+	enabledKey, active bool, queueFull bool) (seam.BillingSourceView, bool) {
 	view := seam.BillingSourceView{Source: source, State: "unavailable", Reason: "no_report", LastAttemptAt: nil, Report: nil}
-	snapshot, err := readSourceSnapshot(ctx, db, source.ID, digest, formatTime(window.start), formatTime(window.end))
-	if err != nil {
-		return view, false, err
-	}
 	view.Report, view.LastAttemptAt = snapshot.Report, snapshot.LastAttempt
 	if !source.Enabled {
 		view.Reason = "source_disabled"
 		if view.Report != nil {
 			view.State = "stale"
 		}
-		return view, view.Report != nil, nil
+		return view, view.Report != nil
 	}
 	if !enabledKey {
 		view.Reason = "missing_credential"
 		if view.Report != nil {
 			view.State = "stale"
 		}
-		return view, view.Report != nil, nil
+		return view, view.Report != nil
 	}
 	if snapshot.LastState == "failure" {
 		view.Reason = snapshot.LastReason
 		if view.Report != nil {
 			view.State = "stale"
 		}
-		return view, view.Report != nil, nil
-	}
-	if snapshot.LastState == "success" && view.Report != nil {
-		view.State, view.Reason = "available", ""
-		return view, true, nil
+		return view, view.Report != nil
 	}
 	if view.Report != nil {
 		view.State, view.Reason = "available", ""
-		return view, true, nil
+		return view, true
 	}
 	if active || queueFull {
 		view.State, view.Reason = "pending", "refresh_pending"
 	}
-	return view, false, nil
+	return view, false
 }
 
 func envPresent(name string) bool {

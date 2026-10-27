@@ -9,7 +9,7 @@ import (
 
 // Rule selection still uses the original accepted snapshot. Only validation of
 // a conversation-qualified renewed runtime uses its actual provider revision.
-func validatePolicyAttemptSelection(ctx context.Context, tx usageQueryer, original config.Config,
+func (s *Store) validatePolicyAttemptSelection(ctx context.Context, original config.Config,
 	a seam.UsageAttribution, auth *seam.PolicyAdmissionAuthorization) error {
 	if auth == nil || auth.Provider == nil {
 		return config.ValidateUsageBinding(original, a)
@@ -18,7 +18,7 @@ func validatePolicyAttemptSelection(ctx context.Context, tx usageQueryer, origin
 	if err != nil {
 		return err
 	}
-	actual, err := config.ReadRevisionTx(ctx, tx, revision)
+	actual, err := s.policyConfigAt(ctx, revision)
 	if err != nil {
 		return err
 	}

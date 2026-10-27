@@ -2,7 +2,6 @@ package usage
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -29,33 +28,22 @@ func (s *Store) MoneyPolicySummary(ctx context.Context, q seam.MoneyPolicyQuery)
 	if !validMoneyPolicyQuery(q) {
 		return captured.summary, errors.New("money policy summary requires an exact scope, positive UTC window and valid currency")
 	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return captured.summary, err
-	}
-	captured, captureErr := s.captureMoneyPolicyTx(ctx, tx, q, asOf)
-	closeErr := tx.Close()
+	captured, captureErr := s.captureMoneyPolicy(ctx, q, asOf)
 	if captureErr != nil {
 		return captured.summary, captureErr
-	}
-	if closeErr != nil {
-		return captured.summary, closeErr
 	}
 	return s.valueMoneyPolicyCapture(ctx, captured)
 }
 
-// captureMoneyPolicyTx reads one exact admission-window snapshot. The caller
+// captureMoneyPolicy reads one exact admission-window snapshot. The caller
 // closes its read transaction before handing views to the pricing authority.
-func (s *Store) captureMoneyPolicyTx(ctx context.Context, tx usageQueryer, q seam.MoneyPolicyQuery, asOf time.Time) (moneyPolicyCapture, error) {
+func (s *Store) captureMoneyPolicy(ctx context.Context, q seam.MoneyPolicyQuery, asOf time.Time) (moneyPolicyCapture, error) {
 	started := time.Now()
 	out := moneyPolicyCapture{summary: seam.MoneyPolicySummary{MoneyPolicyQuery: q, AsOf: asOf.UTC(), ValuedSubtotal: "0", Gaps: []seam.MoneyPolicyGap{}, EstimateReferences: []seam.MoneyPolicyEstimateReference{}}}
 	if !validMoneyPolicyQuery(q) {
 		return out, errors.New("money policy summary requires an exact scope, positive UTC window and valid currency")
 	}
 	if err := ctx.Err(); err != nil {
-		return out, err
-	}
-	if err := tx.QueryRow(ctx, `SELECT revision FROM usage_revision WHERE singleton=1`).Scan(&out.summary.Revision); err != nil {
 		return out, err
 	}
 	gaps := map[string]*moneyPolicyGapCount{}
@@ -73,40 +61,21 @@ func (s *Store) captureMoneyPolicyTx(ctx context.Context, tx usageQueryer, q sea
 		out.summary.Amount, out.summary.Complete = &zero, true
 		return out, nil
 	}
-	query, args := moneyPolicyCandidates(q, effectiveEnd)
-	rows, err := tx.Query(ctx, query, args...)
-	if err != nil {
-		return out, err
-	}
-	defer rows.Close()
-	for rows.Next() {
+	states := s.attempts.matching(func(st *attemptState) bool { return moneyCandidate(st.view.Attribution, q, effectiveEnd) })
+	for _, st := range states {
 		if err := ctx.Err(); err != nil {
 			return out, err
 		}
-		var id, raw string
-		var admitted int64
-		if err := rows.Scan(&id, &raw, &admitted); err != nil {
-			return out, err
-		}
+		view := st.view
+		id := string(view.Attribution.AttemptID)
 		if out.summary.ScannedAttempts == moneyPolicyCandidateLimit {
 			out.summary.HasMore = true
 			addMoneyPolicyGap(gaps, "candidate_bound", seam.OpaqueID(id))
 			break
 		}
 		out.summary.ScannedAttempts++
-		var view seam.UsageAttemptView
-		if err := json.Unmarshal([]byte(raw), &view); err != nil {
-			addMoneyPolicyGap(gaps, "invalid_attempt_record", seam.OpaqueID(id))
-			continue
-		}
-		if view.Attribution.AttemptID == "" || view.Attribution.AttemptID != seam.OpaqueID(id) || view.Attribution.OperationID == "" {
+		if view.Attribution.AttemptID == "" || view.Attribution.OperationID == "" {
 			addMoneyPolicyGap(gaps, "ambiguous_attempt_identity", seam.OpaqueID(id))
-			continue
-		}
-		admittedAt := time.Unix(0, admitted).UTC()
-		if view.Attribution.AdmittedAt.IsZero() || !view.Attribution.AdmittedAt.Equal(admittedAt) ||
-			view.Attribution.AdmittedAt.Before(q.WindowStart) || !view.Attribution.AdmittedAt.Before(effectiveEnd) {
-			addMoneyPolicyGap(gaps, "admission_window_unqualified", seam.OpaqueID(id))
 			continue
 		}
 		if !sameScope(view.Attribution, q.Scope) {
@@ -134,9 +103,6 @@ func (s *Store) captureMoneyPolicyTx(ctx context.Context, tx usageQueryer, q sea
 		}
 		out.views = append(out.views, view)
 	}
-	if err := rows.Err(); err != nil {
-		return out, err
-	}
 	if err := ctx.Err(); err != nil {
 		return out, err
 	}
@@ -146,8 +112,7 @@ func (s *Store) captureMoneyPolicyTx(ctx context.Context, tx usageQueryer, q sea
 		"vendor_model_id", q.Scope.VendorModelID, "execution_mode", q.Scope.ExecutionMode,
 		"billing_lane_id", q.Scope.BillingLaneID, "intended_class", q.Scope.IntendedClass,
 		"currency", q.Currency, "window_start", q.WindowStart, "window_end", q.WindowEnd,
-		"as_of", out.summary.AsOf, "revision", out.summary.Revision,
-		"scanned_attempts", out.summary.ScannedAttempts, "candidate_views", len(out.views),
+		"as_of", out.summary.AsOf, "scanned_attempts", out.summary.ScannedAttempts, "candidate_views", len(out.views),
 		"no_effect_attempts", out.summary.NoEffectAttempts, "has_more", out.summary.HasMore,
 		"gap_reasons", moneyPolicyGapReasons(out.summary.Gaps), "capture_duration_ms", time.Since(started).Milliseconds())
 	return out, nil

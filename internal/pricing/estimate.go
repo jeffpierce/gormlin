@@ -2,8 +2,6 @@ package pricing
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
 	"fmt"
 	"time"
 
@@ -46,21 +44,12 @@ func (s *Store) RecalculateIfAbsent(ctx context.Context, estimateID, snapshotID 
 }
 
 func (s *Store) recalculate(ctx context.Context, estimateID, snapshotID seam.OpaqueID, once bool) (seam.PricingEstimate, error) {
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return seam.PricingEstimate{}, err
+	rec, ok := s.mem.estimate(estimateID)
+	if !ok {
+		return seam.PricingEstimate{}, fmt.Errorf("%w: estimate %s", ErrNotRetained, estimateID)
 	}
-	var raw string
-	err = tx.QueryRow(ctx, `SELECT request_json FROM pricing_estimates WHERE estimate_id=?`, string(estimateID)).Scan(&raw)
-	_ = tx.Close()
-	if err != nil {
-		return seam.PricingEstimate{}, err
-	}
-	var request seam.PricingEstimateRequest
-	if err = json.Unmarshal([]byte(raw), &request); err != nil {
-		return seam.PricingEstimate{}, fmt.Errorf("pricing: stored estimate request invalid")
-	}
-	// Older valuation attempts may have persisted the canonical provider-vendor
+	request := rec.request
+	// Older valuation attempts may have carried the canonical provider-vendor
 	// identity here. Normalize only this exact supported ID mapping for the new
 	// linked estimate; the retained original request/result remain untouched.
 	if sourceVendor, ok := seam.PricingSourceVendorID(request.VendorID); ok {
@@ -75,8 +64,8 @@ func (s *Store) recalculate(ctx context.Context, estimateID, snapshotID seam.Opa
 	}
 	completeAnthropicModelIdentity(&request, snapshot)
 	if once {
-		if current, found, readErr := s.recalculationFor(ctx, estimateID, snapshotID); readErr != nil || found {
-			return current, readErr
+		if current, found := s.recalculationFor(estimateID, snapshotID); found {
+			return current, nil
 		}
 	}
 	request.PricingSnapshotID = snapshotID
@@ -88,85 +77,24 @@ func (s *Store) recalculate(ctx context.Context, estimateID, snapshotID seam.Opa
 }
 
 func (s *Store) EstimateByID(ctx context.Context, id seam.OpaqueID) (seam.PricingEstimate, error) {
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return seam.PricingEstimate{}, err
+	rec, ok := s.mem.estimate(id)
+	if !ok {
+		return seam.PricingEstimate{}, fmt.Errorf("%w: estimate %s", ErrNotRetained, id)
 	}
-	defer tx.Close()
-	var raw string
-	err = tx.QueryRow(ctx, `SELECT result_json FROM pricing_estimates WHERE estimate_id=?`, string(id)).Scan(&raw)
-	if err != nil {
-		return seam.PricingEstimate{}, err
-	}
-	var result seam.PricingEstimate
-	if err = json.Unmarshal([]byte(raw), &result); err != nil {
-		return seam.PricingEstimate{}, fmt.Errorf("pricing: stored estimate invalid")
-	}
-	return result, nil
+	return rec.result, nil
 }
 
 func (s *Store) EstimatesByAttemptIDs(ctx context.Context, ids []seam.OpaqueID) ([]seam.PricingEstimate, error) {
-	if len(ids) == 0 {
-		return []seam.PricingEstimate{}, nil
-	}
 	result := make([]seam.PricingEstimate, 0)
-	for start := 0; start < len(ids); start += 400 {
-		end := start + 400
-		if end > len(ids) {
-			end = len(ids)
-		}
-		placeholders, args := idPlaceholders(ids[start:end])
-		tx, err := s.ledger.BeginRead(ctx)
-		if err != nil {
-			return nil, err
-		}
-		rows, err := tx.Query(ctx, `SELECT result_json FROM pricing_estimates WHERE attempt_id IN (`+placeholders+`) ORDER BY calculated_at,estimate_id`, args...)
-		if err != nil {
-			_ = tx.Close()
-			return nil, err
-		}
-		for rows.Next() {
-			var raw string
-			var item seam.PricingEstimate
-			if err = rows.Scan(&raw); err != nil {
-				_ = rows.Close()
-				_ = tx.Close()
-				return nil, err
-			}
-			if err = json.Unmarshal([]byte(raw), &item); err != nil {
-				_ = rows.Close()
-				_ = tx.Close()
-				return nil, fmt.Errorf("pricing: stored estimate invalid")
-			}
-			result = append(result, item)
-		}
-		rowErr := rows.Err()
-		_ = rows.Close()
-		_ = tx.Close()
-		if rowErr != nil {
-			return nil, rowErr
-		}
-	}
-	return result, nil
-}
-
-func idPlaceholders(ids []seam.OpaqueID) (string, []any) {
-	marks := ""
-	args := make([]any, 0, len(ids))
 	for _, id := range ids {
 		if id == "" {
 			continue
 		}
-		if marks != "" {
-			marks += ","
+		for _, rec := range s.mem.forAttempt(id) {
+			result = append(result, rec.result)
 		}
-		marks += "?"
-		args = append(args, string(id))
 	}
-	if marks == "" {
-		marks = "NULL"
-	}
-	return marks, args
+	return result, nil
 }
 
 func validEstimateRequest(request seam.PricingEstimateRequest) error {
@@ -185,7 +113,7 @@ func (s *Store) saveEstimate(ctx context.Context, request seam.PricingEstimateRe
 			return prior, err
 		}
 		if original == "" {
-			if previous, err := s.latestEstimateFor(ctx, request.AttemptID, request.Kind); err == nil {
+			if previous, ok := s.latestEstimateFor(request.AttemptID, request.Kind); ok {
 				original = previous.EstimateID
 			}
 		}
@@ -211,40 +139,12 @@ func (s *Store) saveEstimate(ctx context.Context, request seam.PricingEstimateRe
 		result.SnapshotID = snapshot.SnapshotID
 	}
 	applyBandReceipt(&result, calc)
-	requestJSON, err := json.Marshal(request)
-	if err != nil {
-		return seam.PricingEstimate{}, err
-	}
-	resultJSON, err := json.Marshal(result)
-	if err != nil {
-		return seam.PricingEstimate{}, err
-	}
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return seam.PricingEstimate{}, err
-	}
-	defer tx.Rollback()
-	idempotenceKey := request.MeasurementFingerprint
+	rec := &estimateRecord{request: request, result: result, key: request.MeasurementFingerprint, original: original}
 	if explicitRecalculation {
-		idempotenceKey = refreshKey
+		rec.key = refreshKey
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO pricing_estimates(estimate_id,attempt_id,measurement_fingerprint,idempotence_key,account_id,route_instance_id,original_estimate_id,kind,snapshot_id,calculation_version,calculated_at,request_json,result_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, string(result.EstimateID), string(result.AttemptID), request.MeasurementFingerprint, idempotenceKey, string(result.AccountID), string(result.RouteInstanceID), string(original), result.Kind, string(result.SnapshotID), result.CalculationVersion, stamp(now), string(requestJSON), string(resultJSON))
-	if err != nil {
-		_ = tx.Rollback()
-		if refreshKey != "" && snapshot != nil {
-			if prior, found, readErr := s.recalculationFor(ctx, original, snapshot.SnapshotID); readErr != nil || found {
-				return prior, readErr
-			}
-		}
-		if !explicitRecalculation {
-			if prior, found, readErr := s.existingForMeasurement(ctx, request); readErr != nil || found {
-				return prior, readErr
-			}
-		}
-		return seam.PricingEstimate{}, err
-	}
-	if err = tx.Commit(); err != nil {
-		return seam.PricingEstimate{}, err
+	if dropped := s.mem.addEstimate(rec); len(dropped) > 0 {
+		s.log.Warn("pricing: older estimates dropped from memory", "module", "pricing", "dropped", len(dropped), "bound", maxEstimates)
 	}
 	s.logEstimate(result, request, snapshot)
 	return result, nil
@@ -254,38 +154,27 @@ func (s *Store) existingForMeasurement(ctx context.Context, request seam.Pricing
 	if request.MeasurementFingerprint == "" {
 		return seam.PricingEstimate{}, false, nil
 	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return seam.PricingEstimate{}, false, err
-	}
-	defer tx.Close()
-	var raw string
-	err = tx.QueryRow(ctx, `SELECT result_json FROM pricing_estimates WHERE attempt_id=? AND idempotence_key=? AND kind=? ORDER BY calculated_at,estimate_id LIMIT 1`, string(request.AttemptID), request.MeasurementFingerprint, request.Kind).Scan(&raw)
-	if err != nil {
-		if err == sql.ErrNoRows {
-			return seam.PricingEstimate{}, false, nil
+	for _, rec := range s.mem.forAttempt(request.AttemptID) {
+		if rec.key == request.MeasurementFingerprint && rec.result.Kind == request.Kind {
+			return rec.result, true, nil
 		}
-		return seam.PricingEstimate{}, false, err
 	}
-	var result seam.PricingEstimate
-	if err = json.Unmarshal([]byte(raw), &result); err != nil {
-		return seam.PricingEstimate{}, false, fmt.Errorf("pricing: stored estimate invalid")
-	}
-	return result, true, nil
+	return seam.PricingEstimate{}, false, nil
 }
 
-func (s *Store) latestEstimateFor(ctx context.Context, attempt seam.OpaqueID, kind string) (seam.PricingEstimate, error) {
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return seam.PricingEstimate{}, err
+func (s *Store) latestEstimateFor(attempt seam.OpaqueID, kind string) (seam.PricingEstimate, bool) {
+	var best *estimateRecord
+	for _, rec := range s.mem.forAttempt(attempt) {
+		if rec.result.Kind != kind {
+			continue
+		}
+		r := rec
+		if best == nil || !r.result.CalculatedAt.Before(best.result.CalculatedAt) {
+			best = &r
+		}
 	}
-	defer tx.Close()
-	var raw string
-	err = tx.QueryRow(ctx, `SELECT result_json FROM pricing_estimates WHERE attempt_id=? AND kind=? ORDER BY calculated_at DESC,estimate_id DESC LIMIT 1`, string(attempt), kind).Scan(&raw)
-	if err != nil {
-		return seam.PricingEstimate{}, err
+	if best == nil {
+		return seam.PricingEstimate{}, false
 	}
-	var result seam.PricingEstimate
-	err = json.Unmarshal([]byte(raw), &result)
-	return result, err
+	return best.result, true
 }

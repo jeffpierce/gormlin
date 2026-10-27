@@ -14,7 +14,7 @@ type moneyAdmissionObservation struct {
 	selections    []moneyRuleSelection
 	authorization *seam.PolicyAdmissionAuthorization
 	summaries     map[string]seam.MoneyPolicySummary
-	revision      int64
+	generation    uint64
 	reason        string
 }
 
@@ -25,17 +25,7 @@ func (s *Store) preflightMoneyAdmission(ctx context.Context, a seam.UsageAttribu
 		return nil, nil
 	}
 	out := &moneyAdmissionObservation{summaries: map[string]seam.MoneyPolicySummary{}}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		out.reason = "money_snapshot_unavailable"
-		s.logMoneyPreflightCause(a, out.reason, nil, err)
-		return out, moneyContextError(ctx, err)
-	}
-	captures, err := s.captureMoneyAdmission(ctx, tx, a, p, out)
-	closeErr := tx.Close()
-	if err == nil {
-		err = closeErr
-	}
+	captures, err := s.captureMoneyAdmission(ctx, a, p, out)
 	if err != nil {
 		out.reason = "money_preflight_unavailable"
 		s.logMoneyPreflightCause(a, out.reason, nil, err)
@@ -55,22 +45,20 @@ func (s *Store) preflightMoneyAdmission(ctx context.Context, a seam.UsageAttribu
 	return out, nil
 }
 
-func (s *Store) captureMoneyAdmission(ctx context.Context, tx *ledger.ReadTx, a seam.UsageAttribution, p *seam.PolicyParkPreparation, out *moneyAdmissionObservation) ([]moneyPolicyCapture, error) {
+func (s *Store) captureMoneyAdmission(ctx context.Context, a seam.UsageAttribution, p *seam.PolicyParkPreparation, out *moneyAdmissionObservation) ([]moneyPolicyCapture, error) {
 	if p != nil && s.policyAdmission != nil {
 		if s.policyAdmission.Preview == nil {
 			out.reason = "policy_admission_preview_unavailable"
 			return nil, nil
 		}
-		auth, err := s.policyAdmission.Preview(ctx, tx, a, *p)
+		auth, err := s.policyAdmission.Preview(ctx, nil, a, *p)
 		if err != nil {
 			return nil, err
 		}
 		out.authorization = auth
 	}
-	if err := tx.QueryRow(ctx, `SELECT revision FROM usage_revision WHERE singleton=1`).Scan(&out.revision); err != nil {
-		return nil, err
-	}
-	selections, _, reason, err := moneyPolicyRulesTx(ctx, tx, a, out.authorization)
+	out.generation = s.attempts.generation()
+	selections, _, reason, err := s.moneyPolicyRules(ctx, a, out.authorization)
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +71,7 @@ func (s *Store) captureMoneyAdmission(ctx context.Context, tx *ledger.ReadTx, a 
 		if selection.reason != "" {
 			continue
 		}
-		captured, err := s.captureMoneyPolicyTx(ctx, tx, moneyRuleQuery(selection.rule), time.Now().UTC())
+		captured, err := s.captureMoneyPolicy(ctx, moneyRuleQuery(selection.rule), time.Now().UTC())
 		if err != nil {
 			return nil, err
 		}
@@ -97,7 +85,7 @@ func moneyObservationKey(q seam.MoneyPolicyQuery) string {
 	return string(raw)
 }
 
-func (o *moneyAdmissionObservation) applicable(ctx context.Context, tx *ledger.WriteTx, selections []moneyRuleSelection, auth *seam.PolicyAdmissionAuthorization) (string, error) {
+func (o *moneyAdmissionObservation) applicable(ctx context.Context, b *book, selections []moneyRuleSelection, auth *seam.PolicyAdmissionAuthorization) (string, error) {
 	if o == nil {
 		return "money_snapshot_unavailable", nil
 	}
@@ -110,12 +98,10 @@ func (o *moneyAdmissionObservation) applicable(ctx context.Context, tx *ledger.W
 	if !reflect.DeepEqual(o.authorization, auth) {
 		return "money_authorization_changed", nil
 	}
-	var revision int64
-	if err := tx.QueryRow(ctx, `SELECT revision FROM usage_revision WHERE singleton=1`).Scan(&revision); err != nil {
-		return "money_usage_revision_unavailable", err
-	}
-	if revision != o.revision {
-		return "money_usage_revision_changed", nil
+	// In-process change detection only: any attempt written since the
+	// preflight capture makes its measurement stale.
+	if b.generation() != o.generation {
+		return "money_usage_changed", nil
 	}
 	return "", nil
 }

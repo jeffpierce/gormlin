@@ -14,16 +14,16 @@ type moneyRuleSelection struct {
 	reason   string
 }
 
-func moneyPolicyRulesTx(ctx context.Context, tx usageQueryer, a seam.UsageAttribution, auth *seam.PolicyAdmissionAuthorization) ([]moneyRuleSelection, string, string, error) {
+func (s *Store) moneyPolicyRules(ctx context.Context, a seam.UsageAttribution, auth *seam.PolicyAdmissionAuthorization) ([]moneyRuleSelection, string, string, error) {
 	revision, err := revisionNumber(a.ConfigRevision)
 	if err != nil {
 		return nil, "unavailable", "policy_revision_missing", err
 	}
-	snapshot, err := config.ReadRevisionTx(ctx, tx, revision)
+	snapshot, err := s.policyConfigAt(ctx, revision)
 	if err != nil {
 		return nil, "unavailable", "policy_snapshot_unavailable", err
 	}
-	if err := validatePolicyAttemptSelection(ctx, tx, snapshot.Config, a, auth); err != nil {
+	if err := s.validatePolicyAttemptSelection(ctx, snapshot.Config, a, auth); err != nil {
 		return nil, "unavailable", "binding_scope_unqualified", err
 	}
 	_, _, rules, revisions, authReason := overlayPolicyAuthorization(a, snapshot.Config.RequestLimits, snapshot.Config.TimeLimits, snapshot.Config.MoneyLimits, auth)

@@ -30,15 +30,7 @@ func (s *Store) PolicySummary(ctx context.Context, q seam.RequestPolicyQuery) (s
 	if err := validPolicyQuery(q); err != nil {
 		return out, err
 	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return out, err
-	}
-	defer tx.Close()
-	counts, err := s.countOccupancy(ctx, tx, q.Scope, q.WindowStart, q.WindowEnd)
-	if err != nil {
-		return out, err
-	}
+	counts := s.countOccupancy(q.Scope, q.WindowStart, q.WindowEnd)
 	out.Occupied = counts.occupied
 	out.PossibleEffect = counts.possibleEffect
 	out.Reserved = counts.reserved

@@ -2,27 +2,26 @@ package billing
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"path/filepath"
+	"log/slog"
 	"testing"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/filestore"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/usagelog"
 )
 
 func TestReadReportPagesRetainedRowsWithoutChangingHistory(t *testing.T) {
 	ctx := context.Background()
-	db, err := ledger.Open(ctx, filepath.Join(t.TempDir(), "billing-read.db"), nil)
+	files, err := filestore.New(t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = db.Close() })
-	if err := seedReportReadRows(ctx, db); err != nil {
+	host := &Host{book: newBook(usagelog.New(files, nil), slog.Default())}
+	if err := seedReportReadRows(host.book); err != nil {
 		t.Fatal(err)
 	}
-	host := &Host{db: db}
 	first, err := host.ReadReport(ctx, seam.BillingReportQuery{ReportID: "report-1", Limit: 2})
 	if err != nil {
 		t.Fatal(err)
@@ -47,46 +46,19 @@ func TestReadReportPagesRetainedRowsWithoutChangingHistory(t *testing.T) {
 	if _, err := host.ReadReport(ctx, seam.BillingReportQuery{ReportID: "missing"}); !typedErrorCode(err, seam.CodeRouteUnavailable) {
 		t.Fatalf("missing report error = %v", err)
 	}
-	read, err := db.BeginRead(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer read.Close()
-	var count int
-	if err := read.QueryRow(ctx, `SELECT count(*) FROM billing_reports`).Scan(&count); err != nil || count != 1 {
-		t.Fatalf("read changed retained report history: count=%d err=%v", count, err)
+	reloaded := newBook(host.book.log, slog.Default())
+	if _, ok := reloaded.report("report-1"); !ok {
+		t.Fatal("the report written to the usage log was not replayed")
 	}
 }
 
-func seedReportReadRows(ctx context.Context, db *ledger.Ledger) error {
-	write, err := db.BeginWrite(ctx)
-	if err != nil {
-		return err
-	}
-	defer write.Rollback()
-	if _, err := write.Exec(ctx, `CREATE TABLE billing_reports(report_id TEXT PRIMARY KEY, report_json TEXT NOT NULL, summary_json TEXT NOT NULL)`); err != nil {
-		return err
-	}
+func seedReportReadRows(b *book) error {
 	start := time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC)
-	report := seam.BillingReport{ID: "report-1", SourceDigest: "digest-1", WindowStart: start,
+	report := seam.BillingReport{ID: "report-1", SourceDigest: "digest-1", WindowStart: start, ObservedAt: start,
 		WindowEnd: start.AddDate(0, 0, 1), RowCount: 3, Rows: []seam.BillingRow{
 			readTestRow(start, "0.1", "p0"), readTestRow(start, "0.2", "p1"), readTestRow(start, "-0.25", "p2"),
 		}, PageSHA256: []string{"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, Totals: []seam.BillingMoney{{Amount: "0.05", Currency: "USD"}}}
-	full, err := json.Marshal(report)
-	if err != nil {
-		return err
-	}
-	header := report
-	header.Rows = []seam.BillingRow{}
-	header.RowsOmitted = true
-	compact, err := json.Marshal(header)
-	if err != nil {
-		return err
-	}
-	if _, err = write.Exec(ctx, `INSERT INTO billing_reports(report_id,report_json,summary_json) VALUES(?,?,?)`, report.ID, string(full), string(compact)); err != nil {
-		return err
-	}
-	return write.Commit()
+	return b.save(report)
 }
 
 func readTestRow(day time.Time, amount, project string) seam.BillingRow {

@@ -2,8 +2,6 @@ package subscriptioncomparison
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -11,11 +9,13 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/usagelog"
 )
 
 var decimalAmount = regexp.MustCompile(`^(0|[1-9][0-9]*)(\.[0-9]+)?$`)
 var currencyCode = regexp.MustCompile(`^[A-Z]{3}$`)
 
+// RecordCharge appends the operator's charge as a line of the usage log.
 func (s *Store) RecordCharge(ctx context.Context, request seam.SubscriptionChargeRecordRequest, principal seam.OpaqueID) (seam.SubscriptionChargeEvidence, error) {
 	if err := s.ready(); err != nil {
 		return seam.SubscriptionChargeEvidence{}, err
@@ -25,25 +25,12 @@ func (s *Store) RecordCharge(ctx context.Context, request seam.SubscriptionCharg
 		strings.TrimSpace(request.EvidenceSource) == "" || len(request.EvidenceSource) > 2048 {
 		return seam.SubscriptionChargeEvidence{}, errors.New("subscription comparison: charge evidence is malformed")
 	}
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return seam.SubscriptionChargeEvidence{}, err
-	}
-	defer tx.Rollback()
-	prior, err := readByCommand(ctx, tx, principal, request.CommandID)
-	if err == nil {
-		if sameCommand(prior, request, principal) {
-			return prior, tx.Commit()
-		}
-		return seam.SubscriptionChargeEvidence{}, ErrIdempotencyConflict
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return seam.SubscriptionChargeEvidence{}, err
-	}
-	if request.SupersedesEvidenceID != "" {
-		if err = validateSupersession(ctx, tx, request); err != nil {
-			return seam.SubscriptionChargeEvidence{}, err
-		}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if request.SupersedesEvidenceID != "" && !s.supersedable(request) {
+		s.slog.Warn("subscription comparison: charge refused", "module", "subscriptioncomparison",
+			"account_id", request.AccountID, "supersedes", request.SupersedesEvidenceID, "decision", "invalid_revision")
+		return seam.SubscriptionChargeEvidence{}, ErrInvalidRevision
 	}
 	item := seam.SubscriptionChargeEvidence{
 		EvidenceID: seam.NewOpaqueID(), CommandID: request.CommandID, RecordedByPrincipal: principal,
@@ -51,67 +38,34 @@ func (s *Store) RecordCharge(ctx context.Context, request seam.SubscriptionCharg
 		PeriodStart: request.PeriodStart.UTC(), PeriodEnd: request.PeriodEnd.UTC(), Amount: request.Amount,
 		Currency: request.Currency, EvidenceSource: strings.TrimSpace(request.EvidenceSource), RecordedAt: time.Now().UTC(),
 	}
-	raw, err := json.Marshal(item)
-	if err != nil {
-		return seam.SubscriptionChargeEvidence{}, err
-	}
-	_, err = tx.Exec(ctx, `INSERT INTO subscription_charge_evidence
-		(evidence_id,command_id,recorded_by_principal,account_id,vendor_id,period_start_ns,period_end_ns,recorded_ns,supersedes_evidence_id,amount,currency,evidence_source,evidence_json)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, item.EvidenceID, item.CommandID, item.RecordedByPrincipal, item.AccountID,
-		item.VendorID, item.PeriodStart.UnixNano(), item.PeriodEnd.UnixNano(), item.RecordedAt.UnixNano(),
-		item.SupersedesEvidenceID, item.Amount, item.Currency, item.EvidenceSource, string(raw))
-	if err != nil {
+	if err := s.log.Append(usagelog.Line{Kind: usagelog.KindCharge, At: item.RecordedAt, Charge: &item}); err != nil {
 		return seam.SubscriptionChargeEvidence{}, fmt.Errorf("subscription comparison: persist charge evidence: %w", err)
 	}
-	if err = tx.Commit(); err != nil {
-		return seam.SubscriptionChargeEvidence{}, err
-	}
+	s.evidence = append(s.evidence, item)
+	s.slog.Info("subscription comparison: charge recorded", "module", "subscriptioncomparison", "evidence_id", item.EvidenceID,
+		"account_id", item.AccountID, "vendor_id", item.VendorID, "supersedes", item.SupersedesEvidenceID,
+		"path", usagelog.Path(item.RecordedAt), "decision", "written")
 	return item, nil
 }
 
-func readByCommand(ctx context.Context, tx interface {
-	QueryRow(context.Context, string, ...any) *sql.Row
-}, principal, command seam.OpaqueID) (seam.SubscriptionChargeEvidence, error) {
-	var raw string
-	err := tx.QueryRow(ctx, `SELECT evidence_json FROM subscription_charge_evidence WHERE recorded_by_principal=? AND command_id=?`, principal, command).Scan(&raw)
-	if err != nil {
-		return seam.SubscriptionChargeEvidence{}, err
+// supersedable reports whether the named evidence exists in exactly this
+// scope and has not been superseded already. Caller holds s.mu.
+func (s *Store) supersedable(request seam.SubscriptionChargeRecordRequest) bool {
+	found := false
+	for _, e := range s.evidence {
+		if e.SupersedesEvidenceID == request.SupersedesEvidenceID {
+			return false
+		}
+		if e.EvidenceID == request.SupersedesEvidenceID && sameScope(e, request.SubscriptionPeriodScope) {
+			found = true
+		}
 	}
-	var item seam.SubscriptionChargeEvidence
-	if err = json.Unmarshal([]byte(raw), &item); err != nil {
-		return seam.SubscriptionChargeEvidence{}, errors.New("subscription comparison: retained charge evidence is malformed")
-	}
-	return item, nil
+	return found
 }
 
-func sameCommand(old seam.SubscriptionChargeEvidence, request seam.SubscriptionChargeRecordRequest, principal seam.OpaqueID) bool {
-	return old.RecordedByPrincipal == principal && old.CommandID == request.CommandID && old.AccountID == request.AccountID &&
-		old.VendorID == request.VendorID && old.PeriodStart.Equal(request.PeriodStart) && old.PeriodEnd.Equal(request.PeriodEnd) &&
-		old.Amount == request.Amount && old.Currency == request.Currency && old.EvidenceSource == strings.TrimSpace(request.EvidenceSource) &&
-		old.SupersedesEvidenceID == request.SupersedesEvidenceID
-}
-
-func validateSupersession(ctx context.Context, tx interface {
-	QueryRow(context.Context, string, ...any) *sql.Row
-}, request seam.SubscriptionChargeRecordRequest) error {
-	var count int
-	err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM subscription_charge_evidence
-		WHERE evidence_id=? AND account_id=? AND vendor_id=? AND period_start_ns=? AND period_end_ns=?`,
-		request.SupersedesEvidenceID, request.AccountID, request.VendorID, request.PeriodStart.UnixNano(), request.PeriodEnd.UnixNano()).Scan(&count)
-	if err != nil {
-		return err
-	}
-	if count != 1 {
-		return ErrInvalidRevision
-	}
-	err = tx.QueryRow(ctx, `SELECT COUNT(*) FROM subscription_charge_evidence WHERE supersedes_evidence_id=?`, request.SupersedesEvidenceID).Scan(&count)
-	if err != nil {
-		return err
-	}
-	if count != 0 {
-		return ErrInvalidRevision
-	}
-	return nil
+func sameScope(e seam.SubscriptionChargeEvidence, scope seam.SubscriptionPeriodScope) bool {
+	return e.AccountID == scope.AccountID && e.VendorID == scope.VendorID &&
+		e.PeriodStart.Equal(scope.PeriodStart) && e.PeriodEnd.Equal(scope.PeriodEnd)
 }
 
 func validScope(scope seam.SubscriptionPeriodScope) bool {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sort"
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -37,54 +38,36 @@ func (s *Store) ReadChargeHistory(ctx context.Context, request seam.Subscription
 		}
 		cursor = &decoded
 	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return seam.SubscriptionChargeHistoryReply{}, err
-	}
-	defer tx.Close()
-	query := `SELECT evidence_json,recorded_ns,evidence_id FROM subscription_charge_evidence
-		WHERE account_id=? AND vendor_id=? AND period_start_ns=? AND period_end_ns=?`
-	args := []any{request.AccountID, request.VendorID, request.PeriodStart.UnixNano(), request.PeriodEnd.UnixNano()}
-	if cursor != nil {
-		query += ` AND (recorded_ns<? OR (recorded_ns=? AND evidence_id<?))`
-		args = append(args, cursor.RecordedNS, cursor.RecordedNS, cursor.EvidenceID)
-	}
-	query += ` ORDER BY recorded_ns DESC,evidence_id DESC LIMIT ?`
-	args = append(args, request.Limit+1)
-	rows, err := tx.Query(ctx, query, args...)
-	if err != nil {
-		return seam.SubscriptionChargeHistoryReply{}, err
-	}
-	defer rows.Close()
 	out := seam.SubscriptionChargeHistoryReply{SubscriptionPeriodScope: request.SubscriptionPeriodScope,
 		Evidence: make([]seam.SubscriptionChargeEvidence, 0, request.Limit)}
-	var more *historyCursor
-	for rows.Next() {
-		var raw, id string
-		var recordedNS int64
-		if err = rows.Scan(&raw, &recordedNS, &id); err != nil {
-			return seam.SubscriptionChargeHistoryReply{}, err
+	s.mu.Lock()
+	scoped := make([]seam.SubscriptionChargeEvidence, 0)
+	for _, e := range s.evidence {
+		if sameScope(e, request.SubscriptionPeriodScope) {
+			scoped = append(scoped, e)
+		}
+	}
+	s.mu.Unlock()
+	sort.Slice(scoped, func(i, j int) bool {
+		if !scoped[i].RecordedAt.Equal(scoped[j].RecordedAt) {
+			return scoped[i].RecordedAt.After(scoped[j].RecordedAt)
+		}
+		return scoped[i].EvidenceID > scoped[j].EvidenceID
+	})
+	var err error
+	for _, item := range scoped {
+		if cursor != nil && !(item.RecordedAt.UnixNano() < cursor.RecordedNS ||
+			(item.RecordedAt.UnixNano() == cursor.RecordedNS && item.EvidenceID < cursor.EvidenceID)) {
+			continue
 		}
 		if len(out.Evidence) == request.Limit {
-			more = &historyCursor{AccountID: request.AccountID, VendorID: request.VendorID,
+			last := out.Evidence[len(out.Evidence)-1]
+			out.NextCursor, err = encodeCursor(historyCursor{AccountID: request.AccountID, VendorID: request.VendorID,
 				StartNS: request.PeriodStart.UnixNano(), EndNS: request.PeriodEnd.UnixNano(),
-				RecordedNS: out.Evidence[len(out.Evidence)-1].RecordedAt.UnixNano(), EvidenceID: out.Evidence[len(out.Evidence)-1].EvidenceID}
+				RecordedNS: last.RecordedAt.UnixNano(), EvidenceID: last.EvidenceID})
 			break
 		}
-		var item seam.SubscriptionChargeEvidence
-		if err = json.Unmarshal([]byte(raw), &item); err != nil {
-			return seam.SubscriptionChargeHistoryReply{}, errors.New("subscription comparison: retained charge history is malformed")
-		}
-		if string(item.EvidenceID) != id || item.RecordedAt.UnixNano() != recordedNS {
-			return seam.SubscriptionChargeHistoryReply{}, errors.New("subscription comparison: charge history index disagrees with evidence")
-		}
 		out.Evidence = append(out.Evidence, item)
-	}
-	if err = rows.Err(); err != nil {
-		return seam.SubscriptionChargeHistoryReply{}, err
-	}
-	if more != nil {
-		out.NextCursor, err = encodeCursor(*more)
 	}
 	return out, err
 }

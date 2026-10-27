@@ -2,8 +2,6 @@ package usage
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
 	"errors"
 	"reflect"
 	"strconv"
@@ -28,21 +26,23 @@ type occupancy struct {
 	unknown                                            bool
 }
 
-func existingAttempt(ctx context.Context, tx usageQueryer, a seam.UsageAttribution) (bool, error) {
-	var raw string
-	err := tx.QueryRow(ctx, `SELECT projection_json FROM usage_attempts WHERE attempt_id=?`, string(a.AttemptID)).Scan(&raw)
-	if errors.Is(err, sql.ErrNoRows) {
+// existingAttempt refuses a second admission of an attempt id this process
+// already holds: provider dispatch must never repeat.
+func (s *Store) existingAttempt(ctx context.Context, tx *ledger.WriteTx, a seam.UsageAttribution, preparation *seam.PolicyParkPreparation) (bool, error) {
+	st, ok := s.attempts.get(a.AttemptID)
+	if !ok {
 		return false, nil
 	}
-	if err != nil {
-		return true, err
-	}
-	var v seam.UsageAttemptView
-	if err := json.Unmarshal([]byte(raw), &v); err != nil {
-		return true, err
-	}
+	v := st.view
 	if !reflect.DeepEqual(v.Attribution, a) {
 		return true, &AdmissionError{Cause: errors.New("usage attempt identity conflicts with retained attribution"), retained: true}
+	}
+	if preparation != nil && v.Outcome == "held" {
+		replay := *preparation
+		replay.ExistingOnly = true
+		if err := s.retainPolicyPark(ctx, tx, v, replay); err != nil {
+			return true, err
+		}
 	}
 	if v.PolicyDecision != nil && v.PolicyDecision.Outcome == policyHeld {
 		return true, newAdmissionError(typedPolicy(seam.CodeRequestLimit, "The request limit is reached for this connection and period.", "retained_request_limit"), &v, true)
@@ -56,8 +56,6 @@ func existingAttempt(ctx context.Context, tx usageQueryer, a seam.UsageAttributi
 	if v.PolicyDecision != nil && v.PolicyDecision.Outcome == policyUnavailable {
 		return true, newAdmissionError(typedPolicy(seam.CodePolicyUnavailable, "The request policy decision is retained and provider dispatch is not repeated.", "retained_policy_unavailable"), &v, true)
 	}
-	// An exact retry is an idempotency read, not a successful re-admission:
-	// the retained attempt is evidence that provider dispatch must not repeat.
 	return true, newAdmissionError(errors.New("usage attempt already exists; idempotency replay retained and provider dispatch refused"), &v, true)
 }
 
@@ -91,9 +89,6 @@ func policyCauseType(err error) string {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return "context_deadline"
 	}
-	if errors.Is(err, sql.ErrNoRows) {
-		return "record_missing"
-	}
 	t := reflect.TypeOf(err)
 	if t == nil {
 		return "unknown_error"
@@ -119,12 +114,12 @@ func (s *Store) policyDecisionWithAuthorization(ctx context.Context, tx *ledger.
 		d.Outcome = policyUnavailable
 		return d, false, "policy_revision_missing", errors.New("configuration revision missing")
 	}
-	snapshot, err := config.ReadRevisionTx(ctx, tx, revision)
+	snapshot, err := s.policyConfigAt(ctx, revision)
 	if err != nil {
 		d.Outcome = policyUnavailable
 		return d, false, "policy_snapshot_unavailable", err
 	}
-	if err := validatePolicyAttemptSelection(ctx, tx, snapshot.Config, a, auth); err != nil {
+	if err := s.validatePolicyAttemptSelection(ctx, snapshot.Config, a, auth); err != nil {
 		d.Outcome = policyUnavailable
 		return d, false, "binding_scope_unqualified", err
 	}
@@ -153,11 +148,7 @@ func (s *Store) policyDecisionWithAuthorization(ctx context.Context, tx *ledger.
 	d.PolicyID = selected.PolicyID
 	d.Rule = selected
 	d.ConfigRevision = authorizedRuleRevision(overrideRevisions, false, selected.PolicyID, a.ConfigRevision)
-	counts, err := s.countOccupancy(ctx, tx, selected.Scope, selected.WindowStart, selected.WindowEnd)
-	if err != nil {
-		d.Outcome = policyUnavailable
-		return d, false, "occupancy_read_failed", err
-	}
+	counts := s.countOccupancy(selected.Scope, selected.WindowStart, selected.WindowEnd)
 	d.OccupiedBefore = counts.occupied
 	if counts.occupied >= selected.RequestLimit {
 		if validSendOnce(auth, authorizationReason) {
@@ -179,34 +170,19 @@ func (s *Store) policyDecisionWithAuthorization(ctx context.Context, tx *ledger.
 	return d, false, "", nil
 }
 
-type usageQueryer interface {
-	Query(context.Context, string, ...any) (*sql.Rows, error)
-	QueryRow(context.Context, string, ...any) *sql.Row
-}
-
-func (s *Store) countOccupancy(ctx context.Context, tx usageQueryer, scope seam.RequestLimitScope, start, end time.Time) (occupancy, error) {
+// countOccupancy counts, from memory, how the requests of one route (and
+// model, for a legacy binding scope) occupy the policy window.
+func (s *Store) countOccupancy(scope seam.RequestLimitScope, start, end time.Time) occupancy {
 	var out occupancy
-	query := `SELECT u.projection_json,COALESCE(p.reserved,0) FROM usage_attempts u LEFT JOIN usage_policy_decisions p ON p.attempt_id=u.attempt_id WHERE admitted_ns>=? AND admitted_ns<? AND account_id=? AND route_instance_id=?`
-	args := []any{start.UnixNano(), end.UnixNano(), scope.AccountID, scope.RouteInstanceID}
-	if scope.ModelBindingID != "" {
-		query += ` AND model_binding_id=?`
-		args = append(args, scope.ModelBindingID)
-	}
-	rows, err := tx.Query(ctx, query, args...)
-	if err != nil {
-		return out, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var raw string
-		var reserved int
-		if err := rows.Scan(&raw, &reserved); err != nil {
-			return out, err
-		}
-		var v seam.UsageAttemptView
-		if err := json.Unmarshal([]byte(raw), &v); err != nil {
-			return out, err
-		}
+	states := s.attempts.matching(func(st *attemptState) bool {
+		a := st.view.Attribution
+		b := a.SelectedBinding
+		return !a.AdmittedAt.Before(start) && a.AdmittedAt.Before(end) &&
+			string(b.AccountID) == scope.AccountID && string(b.RouteInstanceID) == scope.RouteInstanceID &&
+			(scope.ModelBindingID == "" || string(b.ModelBindingID) == scope.ModelBindingID)
+	})
+	for _, st := range states {
+		v := st.view
 		if v.Attribution.Historical {
 			attrScope := policyScope(v.Attribution)
 			if attrScope.BillingLaneID == "" || attrScope.IntendedClass == "" || sameScope(v.Attribution, scope) {
@@ -217,7 +193,7 @@ func (s *Store) countOccupancy(ctx context.Context, tx usageQueryer, scope seam.
 		if !sameScope(v.Attribution, scope) {
 			continue
 		}
-		oldUnavailableHold := v.PolicyDecision != nil && v.PolicyDecision.Outcome == policyUnavailable && reserved == 0 && v.Outcome == "held" && v.FinishedAt != nil && !v.NoEffectQualified
+		oldUnavailableHold := v.PolicyDecision != nil && v.PolicyDecision.Outcome == policyUnavailable && !st.reserved && v.Outcome == "held" && v.FinishedAt != nil && !v.NoEffectQualified
 		requestHold := v.PolicyDecision != nil && (v.PolicyDecision.Outcome == policyHeld || oldUnavailableHold)
 		timeHold := v.TimePolicyDecision != nil && v.TimePolicyDecision.Outcome == timePolicyHeld
 		moneyHold := v.MoneyPolicyDecision != nil && v.MoneyPolicyDecision.Outcome == "held"
@@ -239,36 +215,5 @@ func (s *Store) countOccupancy(ctx context.Context, tx usageQueryer, scope seam.
 			out.reserved++
 		}
 	}
-	return out, rows.Err()
-}
-
-func insertPolicyDecision(ctx context.Context, tx *ledger.WriteTx, d seam.RequestPolicyDecision, scope seam.RequestLimitScope, held bool) error {
-	ruleRaw, err := json.Marshal(d.Rule)
-	if err != nil {
-		return err
-	}
-	scopeRaw, err := json.Marshal(scope)
-	if err != nil {
-		return err
-	}
-	reserved := 0
-	if !held && (d.Outcome == policyAllowed || d.Outcome == policyUnavailable) {
-		reserved = 1
-	}
-	var limit any
-	if d.Rule != nil {
-		limit = d.Rule.RequestLimit
-	}
-	_, err = tx.Exec(ctx, `INSERT INTO usage_policy_decisions(decision_id,attempt_id,config_revision,policy_id,outcome,occupied_before,request_limit,rule_json,scope_json,created_ns,reserved,effect_marked,released_at,no_effect_qualified) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, string(d.DecisionID), string(d.AttemptID), d.ConfigRevision.String(), d.PolicyID, d.Outcome, d.OccupiedBefore, limit, string(ruleRaw), string(scopeRaw), d.CreatedAt.UnixNano(), reserved, 0, nil, 0)
-	return err
-}
-
-func init() {
-	// Version 11 is the policy decision/reservation ledger. Usage migration 7
-	// remains the sole source of attempt identity and accounting evidence.
-	// The config owner supplies version 10 independently.
-	ledger.Register(ledger.Migration{Version: 11, Name: "usage-request-policy", SQL: []string{
-		`CREATE TABLE usage_policy_decisions (decision_id TEXT PRIMARY KEY, attempt_id TEXT NOT NULL UNIQUE REFERENCES usage_attempts(attempt_id), config_revision TEXT NOT NULL, policy_id TEXT NOT NULL, outcome TEXT NOT NULL, occupied_before INTEGER NOT NULL, request_limit INTEGER, rule_json TEXT NOT NULL, scope_json TEXT NOT NULL, created_ns INTEGER NOT NULL, reserved INTEGER NOT NULL, effect_marked INTEGER NOT NULL, released_at INTEGER, no_effect_qualified INTEGER NOT NULL)`,
-		`CREATE INDEX usage_policy_scope ON usage_policy_decisions(outcome,created_ns)`,
-	}})
+	return out
 }

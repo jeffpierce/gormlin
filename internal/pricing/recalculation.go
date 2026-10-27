@@ -1,11 +1,6 @@
 package pricing
 
 import (
-	"context"
-	"database/sql"
-	"encoding/json"
-	"fmt"
-
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -13,24 +8,25 @@ func refreshRecalculationKey(estimateID, snapshotID seam.OpaqueID) string {
 	return "refresh-recalc:" + string(estimateID) + ":" + string(snapshotID)
 }
 
-func (s *Store) recalculationFor(ctx context.Context, estimateID, snapshotID seam.OpaqueID) (seam.PricingEstimate, bool, error) {
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return seam.PricingEstimate{}, false, err
+// recalculationFor finds the one linked correction of estimateID against
+// snapshotID that an ordinary refresh already made.
+func (s *Store) recalculationFor(estimateID, snapshotID seam.OpaqueID) (seam.PricingEstimate, bool) {
+	rec, ok := s.mem.estimate(estimateID)
+	if !ok {
+		return seam.PricingEstimate{}, false
 	}
-	defer tx.Close()
-	var raw string
-	err = tx.QueryRow(ctx, `SELECT result_json FROM pricing_estimates WHERE original_estimate_id=? AND snapshot_id=? AND idempotence_key=? ORDER BY calculated_at DESC,estimate_id DESC LIMIT 1`,
-		string(estimateID), string(snapshotID), refreshRecalculationKey(estimateID, snapshotID)).Scan(&raw)
-	if err == sql.ErrNoRows {
-		return seam.PricingEstimate{}, false, nil
+	key := refreshRecalculationKey(estimateID, snapshotID)
+	var best *estimateRecord
+	for _, candidate := range s.mem.forAttempt(rec.result.AttemptID) {
+		if candidate.original == estimateID && candidate.result.SnapshotID == snapshotID && candidate.key == key {
+			c := candidate
+			if best == nil || !c.result.CalculatedAt.Before(best.result.CalculatedAt) {
+				best = &c
+			}
+		}
 	}
-	if err != nil {
-		return seam.PricingEstimate{}, false, err
+	if best == nil {
+		return seam.PricingEstimate{}, false
 	}
-	var estimate seam.PricingEstimate
-	if err = json.Unmarshal([]byte(raw), &estimate); err != nil {
-		return seam.PricingEstimate{}, false, fmt.Errorf("pricing: stored recalculation invalid")
-	}
-	return estimate, true, nil
+	return best.result, true
 }

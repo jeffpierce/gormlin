@@ -34,39 +34,20 @@ func (s *Store) ReadLatestProviderRouteAttempt(ctx context.Context, operationID 
 	if operationID == "" {
 		operationID = seam.NewOpaqueID()
 	}
-	if s == nil || s.ledger == nil || route.AccountID == "" || route.RouteInstanceID == "" ||
+	if s == nil || route.AccountID == "" || route.RouteInstanceID == "" ||
 		route.RouteTypeID == "" || route.RouteGeneration < 1 || route.CredentialReferenceID == "" || route.CredentialGeneration < 1 {
 		return nil, errors.New("usage: exact provider route coordinate required")
 	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		s.logRouteReadiness(operationID, route, "read_failed", "ledger_read_failed", nil)
-		return nil, err
-	}
-	defer tx.Close()
-	rows, err := tx.Query(ctx, `SELECT attempt_id,projection_json FROM usage_attempts
-		WHERE account_id=? AND route_instance_id=? ORDER BY admitted_ns DESC,attempt_id DESC`,
-		string(route.AccountID), string(route.RouteInstanceID))
-	if err != nil {
-		s.logRouteReadiness(operationID, route, "read_failed", "route_attempt_query_failed", nil)
-		return nil, err
-	}
-	defer rows.Close()
+	states := s.attempts.matching(func(st *attemptState) bool {
+		b := st.view.Attribution.SelectedBinding
+		return b.AccountID == route.AccountID && b.RouteInstanceID == route.RouteInstanceID
+	})
 	var latest *ProviderRouteAttempt
-	for rows.Next() {
-		var attemptID, raw string
-		if err := rows.Scan(&attemptID, &raw); err != nil {
-			s.logRouteReadiness(operationID, route, "read_failed", "route_attempt_scan_failed", nil)
-			return nil, err
-		}
-		attempt, err := decodeProviderRouteAttempt(attemptID, raw, route)
-		if err != nil {
-			s.logRouteReadiness(operationID, route, "read_failed", "route_attempt_projection_invalid", nil)
-			return nil, err
-		}
+	for _, st := range states {
+		attempt := providerRouteAttempt(st.view, route)
 		if attempt == nil {
 			continue
 		}
@@ -74,10 +55,6 @@ func (s *Store) ReadLatestProviderRouteAttempt(ctx context.Context, operationID 
 			(attempt.FinishedAt.Equal(latest.FinishedAt) && attempt.AttemptID > latest.AttemptID) {
 			latest = attempt
 		}
-	}
-	if err := rows.Err(); err != nil {
-		s.logRouteReadiness(operationID, route, "read_failed", "route_attempt_iteration_failed", nil)
-		return nil, err
 	}
 	decision := "not_found"
 	if latest != nil {
@@ -87,37 +64,18 @@ func (s *Store) ReadLatestProviderRouteAttempt(ctx context.Context, operationID 
 	return latest, nil
 }
 
-func decodeProviderRouteAttempt(attemptID, raw string, route ProviderRouteAttemptCoordinate) (*ProviderRouteAttempt, error) {
-	var projection struct {
-		Attribution struct {
-			OperationID           seam.OpaqueID              `json:"operation_id"`
-			CredentialReferenceID seam.CredentialReferenceID `json:"credential_reference_id"`
-			CredentialGeneration  int64                      `json:"credential_generation"`
-			SelectedBinding       struct {
-				AccountID       seam.OpaqueID `json:"account_id"`
-				RouteInstanceID seam.OpaqueID `json:"route_instance_id"`
-				RouteTypeID     seam.OpaqueID `json:"route_type_id"`
-				RouteGeneration int           `json:"route_generation"`
-			} `json:"selected_binding"`
-		} `json:"attribution"`
-		DispatchedAt *time.Time `json:"dispatched_at"`
-		FinishedAt   *time.Time `json:"finished_at"`
-		Outcome      string     `json:"outcome"`
-	}
-	if err := json.Unmarshal([]byte(raw), &projection); err != nil {
-		return nil, fmt.Errorf("usage: provider attempt projection decode failed")
-	}
-	binding := projection.Attribution.SelectedBinding
+func providerRouteAttempt(v seam.UsageAttemptView, route ProviderRouteAttemptCoordinate) *ProviderRouteAttempt {
+	a := v.Attribution
+	binding := a.SelectedBinding
 	if binding.AccountID != route.AccountID || binding.RouteInstanceID != route.RouteInstanceID ||
 		binding.RouteTypeID != route.RouteTypeID || binding.RouteGeneration < 1 ||
-		projection.Attribution.CredentialReferenceID != route.CredentialReferenceID ||
-		projection.Attribution.CredentialGeneration != route.CredentialGeneration ||
-		projection.DispatchedAt == nil || projection.FinishedAt == nil || projection.Attribution.OperationID == "" {
-		return nil, nil
+		a.CredentialReferenceID != route.CredentialReferenceID ||
+		a.CredentialGeneration != route.CredentialGeneration ||
+		v.DispatchedAt == nil || v.FinishedAt == nil || a.OperationID == "" {
+		return nil
 	}
-	return &ProviderRouteAttempt{AttemptID: seam.OpaqueID(attemptID), OperationID: projection.Attribution.OperationID,
-		RouteGeneration: binding.RouteGeneration,
-		FinishedAt:      projection.FinishedAt.UTC(), Outcome: projection.Outcome}, nil
+	return &ProviderRouteAttempt{AttemptID: a.AttemptID, OperationID: a.OperationID,
+		RouteGeneration: binding.RouteGeneration, FinishedAt: v.FinishedAt.UTC(), Outcome: v.Outcome}
 }
 
 func (s *Store) logRouteReadiness(operationID seam.OpaqueID, route ProviderRouteAttemptCoordinate, decision, cause string, last *ProviderRouteAttempt) {
