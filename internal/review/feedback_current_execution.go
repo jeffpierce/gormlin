@@ -2,7 +2,6 @@ package review
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"reflect"
 
@@ -10,31 +9,25 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func verifyCurrentReviewExecutionTx(ctx context.Context, tx *ledger.WriteTx, id seam.DAGWorkerIdentity, target seam.DAGWorkerTarget) error {
+func verifyCurrentReviewExecutionTx(ctx context.Context, _ *ledger.WriteTx, id seam.DAGWorkerIdentity, target seam.DAGWorkerTarget) error {
 	if id.OperationID == "" || id.ToolCallID == "" || id.StandingAgentID != target.StandingAgentID ||
 		id.ConfigRevision.IsZero() || id.Origin.Endpoint.PrincipalID != target.PrincipalID ||
 		id.Origin.ConversationID != target.Child.ConversationID {
 		return errors.New("review: current execution identity is incomplete")
 	}
-	var acceptedJSON, originJSON string
-	err := tx.QueryRow(ctx, `SELECT accepted_json,origin_json FROM dispatch_intents WHERE operation_id=?`, string(id.OperationID)).Scan(&acceptedJSON, &originJSON)
+	accepted, savedOrigin, savedEndpoint, err := joinDispatchEvidence(ctx, id.OperationID)
 	if err != nil {
 		return err
 	}
-	var accepted seam.Accepted
-	var saved struct {
-		Origin   *seam.AcceptedOrigin `json:"origin"`
-		Endpoint seam.SurfaceEndpoint `json:"endpoint"`
-	}
-	if json.Unmarshal([]byte(acceptedJSON), &accepted) != nil || json.Unmarshal([]byte(originJSON), &saved) != nil || saved.Origin == nil {
+	if savedOrigin == nil {
 		return errors.New("review: current execution receipt is invalid")
 	}
-	providedOrigin, savedOrigin := id.Origin, *saved.Origin
+	providedOrigin, wantOrigin := id.Origin, *savedOrigin
 	providedEndpoint := providedOrigin.Endpoint
-	providedOrigin.Endpoint, savedOrigin.Endpoint = seam.SurfaceEndpoint{}, seam.SurfaceEndpoint{}
-	if !reflect.DeepEqual(providedOrigin, savedOrigin) || saved.Endpoint.PrincipalID != target.PrincipalID ||
-		(providedEndpoint.EndpointID != "" && providedEndpoint != saved.Endpoint) ||
-		(providedEndpoint.PrincipalID != "" && providedEndpoint.PrincipalID != saved.Endpoint.PrincipalID) {
+	providedOrigin.Endpoint, wantOrigin.Endpoint = seam.SurfaceEndpoint{}, seam.SurfaceEndpoint{}
+	if !reflect.DeepEqual(providedOrigin, wantOrigin) || savedEndpoint.PrincipalID != target.PrincipalID ||
+		(providedEndpoint.EndpointID != "" && providedEndpoint != savedEndpoint) ||
+		(providedEndpoint.PrincipalID != "" && providedEndpoint.PrincipalID != savedEndpoint.PrincipalID) {
 		return errors.New("review: current execution origin differs from its accepted receipt")
 	}
 	if accepted.OperationID != id.OperationID || accepted.State != seam.AcceptanceAccepted ||
@@ -42,29 +35,12 @@ func verifyCurrentReviewExecutionTx(ctx context.Context, tx *ledger.WriteTx, id 
 		accepted.ConfigRevision.String() != id.ConfigRevision.String() {
 		return errors.New("review: current execution acceptance differs from its host identity")
 	}
-	rows, err := tx.Query(ctx, `SELECT payload_json FROM conversation_frames WHERE operation_id=? AND schema_version=? ORDER BY conversation_sequence`,
-		string(id.OperationID), seam.SchemaStreamEvent)
+	started, err := joinToolStarted(ctx, id.OperationID, id.ToolCallID)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var raw []byte
-		if err = rows.Scan(&raw); err != nil {
-			return err
-		}
-		var event seam.StreamEvent
-		if json.Unmarshal(raw, &event) != nil || event.EventType != seam.StreamToolStarted || event.Delta == nil {
-			continue
-		}
-		for _, block := range event.Delta.Blocks {
-			if block.ToolCall != nil && string(block.ToolCall.ID) == id.ToolCallID {
-				return nil
-			}
-		}
+	if !started {
+		return errors.New("review: current tool call has no durable tool.started frame")
 	}
-	if err = rows.Err(); err != nil {
-		return err
-	}
-	return errors.New("review: current tool call has no durable tool.started frame")
+	return nil
 }

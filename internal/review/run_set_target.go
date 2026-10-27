@@ -6,58 +6,108 @@ import (
 	"errors"
 	"path/filepath"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (s *Store) proposedTargetTx(ctx context.Context, tx *ledger.WriteTx, endpoint seam.SurfaceEndpoint, command seam.ReviewCommand) (Proposal, error) {
-	return s.reviewTargetTx(ctx, tx, endpoint, command, false)
+func (s *Store) proposedTarget(ctx context.Context, endpoint seam.SurfaceEndpoint, command seam.ReviewCommand) (proposalRow, error) {
+	return s.reviewTarget(ctx, endpoint, command, false)
 }
 
-func (s *Store) reviewTargetTx(ctx context.Context, tx *ledger.WriteTx, endpoint seam.SurfaceEndpoint, command seam.ReviewCommand, retry bool) (Proposal, error) {
-	var encoded, state, currentAttempt, originKind, originRaw string
-	var revision int64
-	err := tx.QueryRow(ctx, `SELECT p.snapshot_json,p.state,p.revision,COALESCE(t.current_attempt_id,''),p.origin_kind,p.origin_json
-	 FROM review_proposals p LEFT JOIN dag_tasks t ON t.task_id=p.task_id AND t.run_id=p.run_id
-	 WHERE p.proposal_id=? AND p.principal_id=?`, command.ProposalID, endpoint.PrincipalID).
-		Scan(&encoded, &state, &revision, &currentAttempt, &originKind, &originRaw)
+// reviewTarget proves the command names the exact current proposal, then proves
+// outside the book lock that its source (worker attempt or run source set) is
+// still current.
+func (s *Store) reviewTarget(ctx context.Context, endpoint seam.SurfaceEndpoint, command seam.ReviewCommand, retry bool) (proposalRow, error) {
+	var target proposalRow
+	err := s.book.with(func() error {
+		row, _, e := s.reviewTargetLocked(endpoint, command, retry)
+		if e == nil {
+			target = *row
+		}
+		return e
+	})
 	if err != nil {
-		return Proposal{}, err
+		return target, err
 	}
-	proposal, err := decodeProposal(encoded)
+	if target.Proposal.RunSet == nil {
+		return target, s.verifyCurrentAttempt(ctx, target)
+	}
+	if s.runCatalog == nil {
+		return target, errors.New("review: aggregate origin authority is unavailable or inconsistent")
+	}
+	return target, s.revalidateRunSet(ctx, endpoint, target.Proposal.RunSet.Source)
+}
+
+// verifyCurrentAttempt requalifies the proposing worker with the DAG and
+// requires its attempt to still be the one that proposed.
+func (s *Store) verifyCurrentAttempt(ctx context.Context, row proposalRow) error {
+	id, err := s.book.identity(&row)
 	if err != nil {
-		return proposal, err
+		return err
 	}
+	target, _, err := s.qualifyPublicationTx(ctx, nil, id, "")
+	if err != nil {
+		return err
+	}
+	if target.AttemptID != row.Proposal.AttemptID {
+		return errors.New("review: proposing worker attempt changed")
+	}
+	return nil
+}
+
+// reviewTargetLocked is the book-only half of reviewTarget; the caller holds
+// the book lock.
+func (s *Store) reviewTargetLocked(endpoint seam.SurfaceEndpoint, command seam.ReviewCommand, retry bool) (*proposalRow, Proposal, error) {
+	row, err := s.book.proposal(string(command.ProposalID), string(endpoint.PrincipalID))
+	if err != nil {
+		return nil, Proposal{}, err
+	}
+	proposal, state := row.Proposal, row.Proposal.State
 	allowed := state == "proposed" || (retry && proposal.RunSet != nil && (state == "partially_landed" || state == "failed" || state == "uncertain"))
-	if revision != command.Revision || proposal.reviewDigest() != command.Digest || !allowed {
-		return proposal, errors.New("review: target is stale or no longer proposed")
+	if proposal.Revision != command.Revision || proposal.reviewDigest() != command.Digest || !allowed {
+		return nil, proposal, errors.New("review: target is stale or no longer proposed")
 	}
-	proposal.State, proposal.Revision = state, revision
-	if retry && proposal.RunSet != nil {
-		var active int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM review_actions WHERE proposal_id=? AND action!='request_changes' AND state IN('queued','running','ref_pending','reconciling','repairing_index','repairing_revert')`, proposal.ID).Scan(&active); err != nil {
-			return proposal, err
-		}
-		if active != 0 {
-			return proposal, errors.New("review: an admitted effect or reconciliation is still active")
-		}
+	if retry && proposal.RunSet != nil && s.book.countActions(string(proposal.ID), activeEffectStates...) != 0 {
+		return nil, proposal, errors.New("review: an admitted effect or reconciliation is still active")
 	}
 	if proposal.RunSet == nil {
-		if originKind != "worker_proposal" || currentAttempt != string(proposal.AttemptID) {
-			return proposal, errors.New("review: proposing worker attempt changed")
+		if row.OriginKind != "worker_proposal" {
+			return nil, proposal, errors.New("review: proposing worker attempt changed")
 		}
-		return proposal, nil
+		return row, proposal, nil
 	}
-	var origin seam.ReviewOrigin
-	if originKind != "run_review_set" || json.Unmarshal([]byte(originRaw), &origin) != nil {
-		return proposal, errors.New("review: aggregate origin receipt is invalid")
+	if row.OriginKind != "run_review_set" || proposal.Origin == nil || proposal.Origin.Kind != "run_review_set" {
+		return nil, proposal, errors.New("review: aggregate origin receipt is invalid")
 	}
-	actual, _ := json.Marshal(proposal.Origin)
-	expected, _ := json.Marshal(origin)
-	if string(actual) != string(expected) || s.runCatalog == nil {
-		return proposal, errors.New("review: aggregate origin authority is unavailable or inconsistent")
+	return row, proposal, nil
+}
+
+// replayAction answers a command whose id was already admitted.
+func (s *Store) replayAction(endpoint seam.SurfaceEndpoint, command seam.ReviewCommand, requestDigest, changed string) (seam.ReviewActionReceipt, bool, error) {
+	var reply seam.ReviewActionReceipt
+	var found bool
+	err := s.book.with(func() (e error) {
+		reply, found, e = s.book.replayLocked(endpoint, command, requestDigest, changed)
+		return
+	})
+	return reply, found, err
+}
+
+func (b *book) replayLocked(endpoint seam.SurfaceEndpoint, command seam.ReviewCommand, requestDigest, changed string) (seam.ReviewActionReceipt, bool, error) {
+	reply := seam.ReviewActionReceipt{CommandID: command.CommandID, ProposalID: command.ProposalID, Action: command.Action}
+	a := b.actionByCommand(string(endpoint.PrincipalID), string(command.CommandID))
+	if a == nil {
+		return reply, false, nil
 	}
-	return proposal, s.revalidateRunSetTx(ctx, tx, endpoint, proposal.RunSet.Source)
+	reply.TaskID, reply.State, reply.Error = seam.OpaqueID(a.Task), a.State, a.Error
+	if a.RequestDigest != requestDigest {
+		return reply, true, errors.New(changed)
+	}
+	var receipt RunEffectReceipt
+	if err := json.Unmarshal([]byte(a.Receipt), &receipt); err != nil {
+		return reply, true, err
+	}
+	reply.RepositoryResults = receipt.project()
+	return reply, true, nil
 }
 
 func reviewEditorPath(proposal Proposal, location, path string) (string, error) {

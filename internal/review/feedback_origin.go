@@ -13,50 +13,52 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// Every *Tx function below keeps its transaction parameter only so the call
+// shape is stable; the ledger is retired and the parameter is ignored.
+
 type reviewOriginQualifier interface {
 	QualifyReviewOriginTx(context.Context, *ledger.WriteTx, seam.DAGWorkerIdentity) (seam.DAGWorkerTarget, error)
 }
 
-func feedbackResourceIDTx(ctx context.Context, tx *ledger.WriteTx, id seam.DAGWorkerIdentity, selectedItem seam.OpaqueID) (seam.OpaqueID, error) {
+// feedbackResourceIDTx finds the retained request-changes resource whose
+// delivered inbox item this worker identity is executing. The delivery receipt
+// the resource already retains names the shared operation and the work origin.
+func (s *Store) feedbackResourceIDTx(_ context.Context, _ *ledger.WriteTx, id seam.DAGWorkerIdentity, selectedItem seam.OpaqueID) (seam.OpaqueID, error) {
 	if id.Origin.Work != nil && id.Origin.Work.Producer.Kind == "review.feedback" {
 		return id.Origin.Work.Producer.ResourceID, nil
 	}
-	var task string
-	query := `SELECT a.task_id FROM conversation_inbox i
-	 JOIN work_origins w ON w.work_origin_id=i.item_id
-	 JOIN review_actions a ON a.task_id=w.resource_id
-		WHERE i.operation_id=? AND i.conversation_id=? AND i.principal_id=? AND i.origin='operator' AND i.source_ref='review feedback'
-	 AND w.origin_kind='wake' AND w.producer_kind='review.feedback' AND w.principal_id=?`
-	args := []any{string(id.OperationID), string(id.Origin.ConversationID), string(id.Origin.Endpoint.PrincipalID), string(id.Origin.Endpoint.PrincipalID)}
-	if selectedItem != "" {
-		query += ` AND i.item_id=?`
-		args = append(args, string(selectedItem))
-	}
-	rows, err := tx.Query(ctx, query, args...)
+	var matches []seam.OpaqueID
+	err := s.book.with(func() error {
+		for _, a := range s.book.actions {
+			if a.Action != "request_changes" || a.Principal != string(id.Origin.Endpoint.PrincipalID) {
+				continue
+			}
+			var resource FeedbackResource
+			if json.Unmarshal([]byte(a.Receipt), &resource) != nil || resource.Delivery.WorkOriginID == "" {
+				continue
+			}
+			if resource.Delivery.OperationID != id.OperationID || resource.Producer.ConversationID != id.Origin.ConversationID ||
+				(selectedItem != "" && resource.Delivery.WorkOriginID != selectedItem) {
+				continue
+			}
+			matches = append(matches, seam.OpaqueID(a.Task))
+		}
+		return nil
+	})
 	if err != nil {
 		return "", err
 	}
-	defer rows.Close()
-	if !rows.Next() {
-		if err = rows.Err(); err != nil {
-			return "", err
-		}
+	if len(matches) == 0 {
 		return "", sql.ErrNoRows
 	}
-	if err = rows.Scan(&task); err != nil {
-		return "", err
-	}
-	if rows.Next() {
+	if len(matches) > 1 {
 		return "", errors.New("review: shared inbox operation contains multiple feedback items; supply feedback_item_id")
 	}
-	if err = rows.Err(); err != nil {
-		return "", err
-	}
-	return seam.OpaqueID(task), nil
+	return matches[0], nil
 }
 
-func isFeedbackOriginTx(ctx context.Context, tx *ledger.WriteTx, id seam.DAGWorkerIdentity, selectedItem seam.OpaqueID) (bool, error) {
-	_, err := feedbackResourceIDTx(ctx, tx, id, selectedItem)
+func (s *Store) isFeedbackOriginTx(ctx context.Context, tx *ledger.WriteTx, id seam.DAGWorkerIdentity, selectedItem seam.OpaqueID) (bool, error) {
+	_, err := s.feedbackResourceIDTx(ctx, tx, id, selectedItem)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -67,26 +69,26 @@ func (s *Store) qualifyPublicationTx(ctx context.Context, tx *ledger.WriteTx, id
 	if selectedItem != "" {
 		return s.qualifyReviewOriginForItemTx(ctx, tx, id, selectedItem)
 	}
-	isFeedback, err := isFeedbackOriginTx(ctx, tx, id, selectedItem)
+	isFeedback, err := s.isFeedbackOriginTx(ctx, tx, id, selectedItem)
 	if err != nil {
 		return seam.DAGWorkerTarget{}, "", err
 	}
 	if isFeedback {
 		return s.qualifyReviewOriginForItemTx(ctx, tx, id, selectedItem)
 	}
-	target, err := s.workers.QualifyWorkerTargetTx(ctx, tx, id)
+	target, err := s.workers.QualifyWorkerTargetTx(ctx, nil, id)
 	return target, "", err
 }
 
-func rootReviewIdentityTx(ctx context.Context, tx *ledger.WriteTx, id seam.DAGWorkerIdentity) (seam.DAGWorkerIdentity, error) {
-	resourceID, err := feedbackResourceIDTx(ctx, tx, id, "")
+func (s *Store) rootReviewIdentityTx(ctx context.Context, tx *ledger.WriteTx, id seam.DAGWorkerIdentity) (seam.DAGWorkerIdentity, error) {
+	resourceID, err := s.feedbackResourceIDTx(ctx, tx, id, "")
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
 			return seam.DAGWorkerIdentity{}, err
 		}
 		return restoreWorkerEndpointTx(ctx, tx, id)
 	}
-	resource, err := readFeedbackResourceTx(ctx, tx, resourceID)
+	resource, err := s.readFeedbackResource(ctx, resourceID)
 	if err != nil {
 		return seam.DAGWorkerIdentity{}, err
 	}
@@ -97,27 +99,23 @@ func rootReviewIdentityTx(ctx context.Context, tx *ledger.WriteTx, id seam.DAGWo
 	return restoreWorkerEndpointTx(ctx, tx, root)
 }
 
-func restoreWorkerEndpointTx(ctx context.Context, tx *ledger.WriteTx, id seam.DAGWorkerIdentity) (seam.DAGWorkerIdentity, error) {
+func restoreWorkerEndpointTx(ctx context.Context, _ *ledger.WriteTx, id seam.DAGWorkerIdentity) (seam.DAGWorkerIdentity, error) {
 	if id.OperationID == "" || id.Origin.Kind != "work" || id.Origin.Work == nil {
 		return seam.DAGWorkerIdentity{}, errors.New("review: retained worker endpoint identity is unavailable")
 	}
-	var raw string
-	if err := tx.QueryRow(ctx, `SELECT origin_json FROM dispatch_intents WHERE operation_id=?`, string(id.OperationID)).Scan(&raw); err != nil {
+	_, savedOrigin, savedEndpoint, err := joinDispatchEvidence(ctx, id.OperationID)
+	if err != nil {
 		return seam.DAGWorkerIdentity{}, err
 	}
-	var saved struct {
-		Origin   *seam.AcceptedOrigin `json:"origin"`
-		Endpoint seam.SurfaceEndpoint `json:"endpoint"`
-	}
-	if json.Unmarshal([]byte(raw), &saved) != nil || saved.Origin == nil || saved.Origin.Work == nil || saved.Endpoint.PrincipalID == "" {
+	if savedOrigin == nil || savedOrigin.Work == nil || savedEndpoint.PrincipalID == "" {
 		return seam.DAGWorkerIdentity{}, errors.New("review: retained worker endpoint evidence is invalid")
 	}
-	providedOrigin, savedOrigin := id.Origin, *saved.Origin
-	providedOrigin.Endpoint, savedOrigin.Endpoint = seam.SurfaceEndpoint{}, seam.SurfaceEndpoint{}
-	if !reflect.DeepEqual(providedOrigin, savedOrigin) || (id.Origin.Endpoint.EndpointID != "" && id.Origin.Endpoint != saved.Endpoint) {
+	providedOrigin, wantOrigin := id.Origin, *savedOrigin
+	providedOrigin.Endpoint, wantOrigin.Endpoint = seam.SurfaceEndpoint{}, seam.SurfaceEndpoint{}
+	if !reflect.DeepEqual(providedOrigin, wantOrigin) || (id.Origin.Endpoint.EndpointID != "" && id.Origin.Endpoint != savedEndpoint) {
 		return seam.DAGWorkerIdentity{}, errors.New("review: retained worker endpoint does not match the accepted origin")
 	}
-	id.Origin.Endpoint = saved.Endpoint
+	id.Origin.Endpoint = savedEndpoint
 	return id, nil
 }
 
@@ -127,26 +125,26 @@ func (s *Store) qualifyReviewOriginTx(ctx context.Context, tx *ledger.WriteTx, i
 
 func (s *Store) qualifyReviewOriginForItemTx(ctx context.Context, tx *ledger.WriteTx, id seam.DAGWorkerIdentity, selectedItem seam.OpaqueID) (seam.DAGWorkerTarget, seam.OpaqueID, error) {
 	var target seam.DAGWorkerTarget
-	if s == nil || tx == nil || !tx.BelongsTo(s.ledger) {
-		return target, "", errors.New("review: missing origin transaction")
+	if s == nil || s.book == nil {
+		return target, "", errors.New("review: missing origin authority")
 	}
 	qualifier, ok := s.workers.(reviewOriginQualifier)
 	if !ok {
 		return target, "", errors.New("review: DAG review origin authority is unavailable")
 	}
-	resourceID, err := feedbackResourceIDTx(ctx, tx, id, selectedItem)
+	resourceID, err := s.feedbackResourceIDTx(ctx, tx, id, selectedItem)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) && selectedItem == "" {
 			id, err = restoreWorkerEndpointTx(ctx, tx, id)
 			if err != nil {
 				return target, "", err
 			}
-			target, err = qualifier.QualifyReviewOriginTx(ctx, tx, id)
+			target, err = qualifier.QualifyReviewOriginTx(ctx, nil, id)
 			return target, "", err
 		}
 		return target, "", err
 	}
-	resource, err := readFeedbackResourceTx(ctx, tx, resourceID)
+	resource, err := s.readFeedbackResource(ctx, resourceID)
 	if err != nil {
 		return target, "", err
 	}
@@ -158,7 +156,7 @@ func (s *Store) qualifyReviewOriginForItemTx(ctx context.Context, tx *ledger.Wri
 	if err != nil {
 		return target, "", err
 	}
-	target, err = qualifier.QualifyReviewOriginTx(ctx, tx, root)
+	target, err = qualifier.QualifyReviewOriginTx(ctx, nil, root)
 	if err != nil {
 		return target, "", err
 	}
@@ -170,7 +168,14 @@ func (s *Store) qualifyReviewOriginForItemTx(ctx context.Context, tx *ledger.Wri
 	}
 	var parentState, parentDigest string
 	var parentRevision int64
-	if err = tx.QueryRow(ctx, `SELECT state,revision,json_extract(snapshot_json,'$.snapshot.digest') FROM review_proposals WHERE proposal_id=? AND principal_id=?`, string(resource.Command.ProposalID), string(target.PrincipalID)).Scan(&parentState, &parentRevision, &parentDigest); err != nil {
+	if err = s.book.with(func() error {
+		parent, e := s.book.proposal(string(resource.Command.ProposalID), string(target.PrincipalID))
+		if e != nil {
+			return e
+		}
+		parentState, parentRevision, parentDigest = parent.Proposal.State, parent.Proposal.Revision, parent.Proposal.Snapshot.Digest
+		return nil
+	}); err != nil {
 		return target, "", err
 	}
 	if parentState != "changes_requested" || parentRevision != resource.Command.Revision+1 || parentDigest != resource.Command.Digest {
@@ -198,7 +203,7 @@ func qualifyFeedbackAcceptance(ctx context.Context, tx *ledger.WriteTx, store *S
 	if err != nil {
 		return target, "", err
 	}
-	delivery, err := store.conversations.ReadInboxWakeWriteTx(ctx, tx, producer, resource.Delivery.WorkOriginID)
+	delivery, err := store.conversations.ReadInboxWakeWriteTx(ctx, nil, producer, resource.Delivery.WorkOriginID)
 	if err != nil {
 		return target, "", err
 	}

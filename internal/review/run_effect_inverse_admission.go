@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -88,43 +87,37 @@ func (h *Host) admitRunRevert(ctx context.Context, endpoint seam.SurfaceEndpoint
 	if err != nil {
 		return seam.ReviewActionReceipt{}, err
 	}
-	tx, err := h.ledger.BeginWrite(ctx)
-	if err != nil {
+	if err := h.endpoints.ValidateEndpointTx(ctx, nil, endpoint); err != nil {
 		return seam.ReviewActionReceipt{}, err
-	}
-	defer tx.Rollback()
-	if err := h.endpoints.ValidateEndpointTx(ctx, tx, endpoint); err != nil {
-		return seam.ReviewActionReceipt{}, err
-	}
-	if replay, found, err := replayRunAction(ctx, tx, endpoint, command, digest(raw)); found || err != nil {
-		return replay, err
-	}
-	var state string
-	var revision, active int64
-	if err := tx.QueryRow(ctx, `SELECT state,revision FROM review_proposals WHERE proposal_id=? AND principal_id=?`, proposal.ID, endpoint.PrincipalID).Scan(&state, &revision); err != nil {
-		return seam.ReviewActionReceipt{}, err
-	}
-	if state != proposal.State || revision != command.Revision {
-		return seam.ReviewActionReceipt{}, errors.New("review: whole-run inverse target changed during capture")
-	}
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM review_actions WHERE proposal_id=? AND action!='request_changes' AND state IN('queued','running','ref_pending','reconciling','repairing_index','repairing_revert')`, proposal.ID).Scan(&active); err != nil {
-		return seam.ReviewActionReceipt{}, err
-	}
-	if active != 0 {
-		return seam.ReviewActionReceipt{}, errors.New("review: another whole-run effect is still active")
 	}
 	reply := seam.ReviewActionReceipt{TaskID: seam.NewOpaqueID(), CommandID: command.CommandID, ProposalID: proposal.ID, Action: "revert", State: "queued", RepositoryResults: receipt.project()}
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	_, err = tx.Exec(ctx, `INSERT INTO review_actions(task_id,command_id,principal_id,proposal_id,request_digest,action,request_json,state,receipt_json,created_at,updated_at) VALUES(?,?,?,?,?,'revert',?,'queued',?,?,?)`,
-		reply.TaskID, command.CommandID, endpoint.PrincipalID, proposal.ID, digest(raw), string(raw), string(encoded), now, now)
-	if err == nil {
-		_, err = tx.Exec(ctx, `UPDATE review_proposals SET state='revert_queued',revision=revision+1 WHERE proposal_id=?`, proposal.ID)
+	var replay seam.ReviewActionReceipt
+	var replayed bool
+	err = h.book.with(func() error {
+		var e error
+		if replay, replayed, e = h.book.replayLocked(endpoint, command, digest(raw), "review: changed same-command replay"); replayed || e != nil {
+			return e
+		}
+		row, e := h.book.proposal(string(proposal.ID), string(endpoint.PrincipalID))
+		if e != nil {
+			return e
+		}
+		if row.Proposal.State != proposal.State || row.Proposal.Revision != command.Revision {
+			return errors.New("review: whole-run inverse target changed during capture")
+		}
+		if h.book.countActions(string(proposal.ID), activeEffectStates...) != 0 {
+			return errors.New("review: another whole-run effect is still active")
+		}
+		if _, e = h.book.addAction(actionRow{Task: string(reply.TaskID), Command: string(command.CommandID), Principal: string(endpoint.PrincipalID),
+			ProposalID: string(proposal.ID), RequestDigest: digest(raw), Action: "revert", Request: string(raw), State: "queued", Receipt: string(encoded)}); e != nil {
+			return e
+		}
+		h.book.move(row, "revert_queued")
+		return nil
+	})
+	if replayed || err != nil {
+		return replay, err
 	}
-	if err == nil {
-		err = tx.Commit()
-	}
-	if err == nil {
-		h.notify()
-	}
-	return reply, err
+	h.notify()
+	return reply, nil
 }

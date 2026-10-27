@@ -8,16 +8,12 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func readRunFeedbackResource(ctx context.Context, q feedbackQuery, resourceID seam.OpaqueID, resource FeedbackResource, command seam.ReviewCommand, principal, runID seam.OpaqueID, proposalRaw, proposalState string, revision int64, state string) (FeedbackResource, error) {
+func readRunFeedbackResource(ctx context.Context, resourceID seam.OpaqueID, resource FeedbackResource, command seam.ReviewCommand, principal seam.OpaqueID, proposal Proposal, state string) (FeedbackResource, error) {
 	fail := func() (FeedbackResource, error) {
 		return FeedbackResource{}, errors.New("review: run feedback resource differs from its actual operator review source")
 	}
-	proposal, err := decodeProposal(proposalRaw)
-	if err != nil {
-		return FeedbackResource{}, err
-	}
 	if proposal.RunSet == nil || proposal.Origin == nil || proposal.Origin.RunReviewSet == nil || resource.Command != command ||
-		proposal.RunID != runID || proposal.ID != command.ProposalID || proposal.reviewDigest() != command.Digest ||
+		proposal.ID != command.ProposalID || proposal.reviewDigest() != command.Digest ||
 		resource.RunReviewSet.SourceSet != proposal.RunSet.Source.Reference || resource.RunReviewSet.Parent != proposal.RunSet.Source.Parent ||
 		proposal.Origin.RunReviewSet.Operator.PrincipalID != principal || resource.Binding != proposal.RunSet.Source.Binding ||
 		!reflect.DeepEqual(resource.RouteModel, proposal.RunSet.Source.RouteModel) ||
@@ -31,18 +27,16 @@ func readRunFeedbackResource(ctx context.Context, q feedbackQuery, resourceID se
 		destination.StandingAgentID != resource.RunReviewSet.Parent.StandingAgentID {
 		return fail()
 	}
-	var retained int
-	if err = q.QueryRow(ctx, `SELECT count(*) FROM conversation_heads h JOIN conversations c ON c.conversation_id=h.conversation_id
-	 WHERE h.conversation_id=? AND h.head_id=? AND h.generation=? AND c.standing_agent_id=?`,
-		destination.ConversationID, destination.HeadID, destination.Generation, destination.StandingAgentID).Scan(&retained); err != nil {
+	retained, err := joinHeadRetained(ctx, destination)
+	if err != nil {
 		return FeedbackResource{}, err
 	}
-	if retained != 1 {
+	if !retained {
 		return fail()
 	}
 	settled := resource.Delivery != (seam.ReviewFeedbackReceipt{})
-	if state != "queued" || !((proposalState == "proposed" && revision == command.Revision && !settled) ||
-		(proposalState == "changes_requested" && revision == command.Revision+1)) {
+	if state != "queued" || !((proposal.State == "proposed" && proposal.Revision == command.Revision && !settled) ||
+		(proposal.State == "changes_requested" && proposal.Revision == command.Revision+1)) {
 		return fail()
 	}
 	if settled && (resource.Delivery.WorkOriginID == "" || resource.Delivery.OperationID == "" || resource.Delivery.ReceiptID == "" ||

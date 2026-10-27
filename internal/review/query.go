@@ -2,7 +2,6 @@ package review
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"strconv"
 
@@ -77,104 +76,53 @@ func (s *Store) list(ctx context.Context, endpoint seam.SurfaceEndpoint, runID s
 			return out, errors.New("review: invalid proposal page cursor")
 		}
 	}
-	if s == nil || s.ledger == nil || s.endpoints == nil {
+	if s == nil || s.book == nil || s.endpoints == nil {
 		return out, errors.New("review: read authority unavailable")
 	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
+	if err := s.endpoints.ValidateEndpointReadTx(ctx, nil, endpoint); err != nil {
 		return out, err
 	}
-	txOpen := true
-	defer func() {
-		if txOpen {
-			_ = tx.Close()
-		}
-	}()
-	if err := s.endpoints.ValidateEndpointReadTx(ctx, tx, endpoint); err != nil {
-		return out, err
-	}
-	rows, err := tx.Query(ctx, `SELECT sequence,CASE WHEN projection_json='' THEN snapshot_json ELSE projection_json END,projection_json='',state,revision FROM review_proposals WHERE principal_id=? AND (?='' OR run_id=?) AND (?=0 OR sequence<?) ORDER BY sequence DESC LIMIT 51`, string(endpoint.PrincipalID), string(runID), string(runID), before, before)
-	if err != nil {
-		return out, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		if len(out.Proposals) == 50 {
-			out.HasMore = true
-			break
-		}
-		var raw, state string
-		var revision, sequence int64
-		var legacy bool
-		if err := rows.Scan(&sequence, &raw, &legacy, &state, &revision); err != nil {
-			return out, err
-		}
-		var view seam.ReviewProposal
-		if legacy {
-			proposal, err := decodeProposal(raw)
-			if err != nil {
-				return out, err
+	err := s.book.with(func() error {
+		for i := len(s.book.proposals) - 1; i >= 0; i-- {
+			row := s.book.proposals[i]
+			if row.Principal != string(endpoint.PrincipalID) || (runID != "" && row.Proposal.RunID != runID) || (before != 0 && row.Seq >= before) {
+				continue
 			}
-			view = project(proposal)
-		} else if err := json.Unmarshal([]byte(raw), &view); err != nil {
-			return out, err
+			if len(out.Proposals) == 50 {
+				out.HasMore = true
+				break
+			}
+			out.Proposals = append(out.Proposals, project(row.Proposal))
+			out.NextCursor = strconv.FormatInt(row.Seq, 10)
 		}
-		view.State, view.Revision = state, revision
-		out.Proposals = append(out.Proposals, view)
-		out.NextCursor = strconv.FormatInt(sequence, 10)
+		return nil
+	})
+	if err != nil {
+		return out, err
 	}
 	if !out.HasMore {
 		out.NextCursor = ""
 	}
-	if err := rows.Err(); err != nil {
-		return out, err
-	}
-	// The page is closed before attribution: display names are a separate read
-	// on the same transaction and must not interleave with this cursor.
-	rows.Close()
 	views := make([]*seam.ReviewProposal, 0, len(out.Proposals))
 	for i := range out.Proposals {
 		views = append(views, &out.Proposals[i])
 	}
-	s.attribute(ctx, tx, views)
-	txOpen = false
-	if err := tx.Close(); err != nil {
-		return out, err
-	}
+	s.attribute(ctx, views)
 	s.attributeAgentNames(ctx, views)
 	return out, nil
 }
 
-// attributeOne resolves the names for a single detail read. Read closed its own
-// transaction, so this opens a read of its own; the names are a display
-// observation and carry no part of the proposal's identity or authority.
+// attributeOne resolves the names for a single detail read. The names are a
+// display observation and carry no part of the proposal's identity or authority.
 func (s *Store) attributeOne(ctx context.Context, endpoint seam.SurfaceEndpoint, view *seam.ReviewProposal) {
-	if s == nil || s.ledger == nil || s.endpoints == nil || view == nil {
+	if s == nil || s.book == nil || s.endpoints == nil || view == nil {
 		return
 	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		s.logger().DebugContext(ctx, "review attribution unavailable", "module", "review",
-			"proposal_id", view.ID, "reason", "read_transaction", "error", err.Error())
-		return
-	}
-	txOpen := true
-	defer func() {
-		if txOpen {
-			_ = tx.Close()
-		}
-	}()
-	if err := s.endpoints.ValidateEndpointReadTx(ctx, tx, endpoint); err != nil {
+	if err := s.endpoints.ValidateEndpointReadTx(ctx, nil, endpoint); err != nil {
 		s.logger().DebugContext(ctx, "review attribution unavailable", "module", "review",
 			"proposal_id", view.ID, "reason", "endpoint", "error", err.Error())
 		return
 	}
-	s.attribute(ctx, tx, []*seam.ReviewProposal{view})
-	txOpen = false
-	if err := tx.Close(); err != nil {
-		s.logger().DebugContext(ctx, "review attribution unavailable", "module", "review",
-			"proposal_id", view.ID, "reason", "read_close", "error", err.Error())
-		return
-	}
+	s.attribute(ctx, []*seam.ReviewProposal{view})
 	s.attributeAgentNames(ctx, []*seam.ReviewProposal{view})
 }

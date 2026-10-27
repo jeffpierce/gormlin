@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/ledger"
@@ -50,16 +49,17 @@ func runFeedbackContent(resource FeedbackResource) seam.Content {
 	return seam.TextContent(string(raw))
 }
 
-func (a *FeedbackAuthority) requestRunChangesTx(ctx context.Context, tx *ledger.WriteTx, endpoint seam.SurfaceEndpoint, command seam.ReviewCommand, raw []byte, requestDigest string, configRevision uint64) (seam.ReviewActionReceipt, error) {
-	proposal, err := a.store.proposedTargetTx(ctx, tx, endpoint, command)
+func (a *FeedbackAuthority) requestRunChanges(ctx context.Context, endpoint seam.SurfaceEndpoint, command seam.ReviewCommand, raw []byte, requestDigest string, configRevision uint64) (seam.ReviewActionReceipt, error) {
+	target, err := a.store.proposedTarget(ctx, endpoint, command)
 	if err != nil {
 		return seam.ReviewActionReceipt{}, err
 	}
+	proposal := target.Proposal
 	if proposal.RunSet == nil {
 		return seam.ReviewActionReceipt{}, errors.New("review: run feedback has no aggregate source")
 	}
 	source := proposal.RunSet.Source
-	destination, err := a.conversations.ResolveInboxDestinationTx(ctx, tx, source.Parent)
+	destination, err := a.conversations.ResolveInboxDestinationTx(ctx, nil, source.Parent)
 	if err != nil {
 		return seam.ReviewActionReceipt{}, err
 	}
@@ -68,42 +68,25 @@ func (a *FeedbackAuthority) requestRunChangesTx(ctx context.Context, tx *ledger.
 		StandingAgentID: destination.StandingAgentID, ConversationID: destination.ConversationID}
 	resource := FeedbackResource{Command: command, RunReviewSet: &RunFeedbackSource{SourceSet: source.Reference, Parent: source.Parent, Destination: destination},
 		Binding: source.Binding, RouteModel: source.RouteModel, Producer: identity}
-	encoded, err := json.Marshal(resource)
-	if err != nil {
-		return seam.ReviewActionReceipt{}, err
-	}
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	if _, err = tx.Exec(ctx, `INSERT INTO review_actions(task_id,command_id,principal_id,proposal_id,request_digest,action,request_json,state,receipt_json,created_at,updated_at)
-	 VALUES(?,?,?,?,?,? ,?,'queued',?,?,?)`, task, command.CommandID, endpoint.PrincipalID, command.ProposalID, requestDigest, command.Action, string(raw), string(encoded), now, now); err != nil {
-		return seam.ReviewActionReceipt{}, err
-	}
-	if _, err = tx.Exec(ctx, `UPDATE review_proposals SET state='changes_requested',revision=revision+1 WHERE proposal_id=? AND principal_id=? AND state='proposed' AND revision=?`,
-		command.ProposalID, endpoint.PrincipalID, command.Revision); err != nil {
-		return seam.ReviewActionReceipt{}, err
+	undo, replay, replayed, err := a.retainFeedbackRequest(endpoint, command, raw, requestDigest, task, resource)
+	if replayed || err != nil {
+		return replay, err
 	}
 	producer, err := a.runFeedbackProducer(a.lifetime, identity)
 	if err != nil {
+		undo()
 		return seam.ReviewActionReceipt{}, err
 	}
-	wake, err := a.conversations.AdmitInboxWakeTx(ctx, tx, producer, seam.WakeCreateCommand{CommandID: command.CommandID, ProducerRevision: 1,
+	wake, err := a.conversations.AdmitInboxWakeTx(ctx, nil, producer, seam.WakeCreateCommand{CommandID: command.CommandID, ProducerRevision: 1,
 		InboxOrigin: "operator", InboxSourceRef: "review feedback", Source: destination, Destination: destination,
 		Binding: source.Binding, RouteModel: source.RouteModel, ExpectedConfigRevision: configRevision, Input: runFeedbackContent(resource)})
 	if err != nil {
+		undo()
 		return seam.ReviewActionReceipt{}, err
 	}
 	resource.Delivery = seam.ReviewFeedbackReceipt{WorkOriginID: wake.WorkOriginID, OperationID: wake.OperationID, ReceiptID: wake.ReceiptID,
 		WakeSequence: wake.WakeSequence, ExecutionState: "queued"}
-	encoded, err = json.Marshal(resource)
-	if err != nil {
-		return seam.ReviewActionReceipt{}, err
-	}
-	if _, err = tx.Exec(ctx, `UPDATE review_actions SET receipt_json=?,updated_at=? WHERE task_id=? AND request_digest=?`, string(encoded), now, task, requestDigest); err != nil {
-		return seam.ReviewActionReceipt{}, err
-	}
-	if err = a.lifetime.Err(); err != nil {
-		return seam.ReviewActionReceipt{}, err
-	}
-	if err = tx.Commit(); err != nil {
+	if err = a.settleFeedbackDelivery(task, resource); err != nil {
 		return seam.ReviewActionReceipt{}, err
 	}
 	a.store.log.Info("run review feedback queued", "module", "review", "receipt", true, "proposal_id", proposal.ID, "run_id", proposal.RunID,
@@ -112,8 +95,8 @@ func (a *FeedbackAuthority) requestRunChangesTx(ctx context.Context, tx *ledger.
 }
 
 func (a *FeedbackAuthority) runFeedbackProducer(lifetime context.Context, identity seam.WorkProducerIdentity) (*conversation.WorkProducer, error) {
-	return a.conversations.NewWorkProducer(lifetime, identity, func(ctx context.Context, tx *ledger.WriteTx, got seam.WorkProducerIdentity, revision int64) error {
-		resource, err := readFeedbackResourceTx(ctx, tx, identity.ResourceID)
+	return a.conversations.NewWorkProducer(lifetime, identity, func(ctx context.Context, _ *ledger.WriteTx, got seam.WorkProducerIdentity, revision int64) error {
+		resource, err := a.store.readFeedbackResource(ctx, identity.ResourceID)
 		if err != nil {
 			return err
 		}

@@ -9,9 +9,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// RunReviewCatalog owns complete immutable source membership. Validation in the
-// final writer reads only that retained membership and caller/run ownership;
-// filesystem/Git capture happens outside the ledger writer.
+// RunReviewCatalog owns complete immutable source membership. Validation just
+// before retention reads only that retained membership and caller/run ownership;
+// filesystem/Git capture happens outside the book lock.
 type RunReviewCatalog interface {
 	ResolveRunReviewSet(context.Context, seam.SurfaceEndpoint, seam.RunReviewSetRef) (seam.RunReviewSetSource, error)
 	ValidateRunReviewSetTx(context.Context, *ledger.WriteTx, seam.SurfaceEndpoint, seam.RunReviewSetRef) (seam.RunReviewSetSource, error)
@@ -67,8 +67,8 @@ func runSetAuthorityError(cause, message string) error {
 		UnderlyingCause: seam.UnderlyingCause{Source: "internal/review", Type: cause}}
 }
 
-func (s *Store) revalidateRunSetTx(ctx context.Context, tx *ledger.WriteTx, endpoint seam.SurfaceEndpoint, source seam.RunReviewSetSource) error {
-	current, err := s.runCatalog.ValidateRunReviewSetTx(ctx, tx, endpoint, source.Reference)
+func (s *Store) revalidateRunSet(ctx context.Context, endpoint seam.SurfaceEndpoint, source seam.RunReviewSetSource) error {
+	current, err := s.runCatalog.ValidateRunReviewSetTx(ctx, nil, endpoint, source.Reference)
 	if err != nil {
 		return err
 	}

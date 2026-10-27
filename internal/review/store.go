@@ -2,7 +2,6 @@ package review
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -23,7 +22,7 @@ type EndpointVerifier interface {
 	ValidateEndpointTx(context.Context, *ledger.WriteTx, seam.SurfaceEndpoint) error
 }
 type Store struct {
-	ledger        *ledger.Ledger
+	book          *book
 	conversations *conversation.Store
 	workers       WorkerQualifier
 	endpoints     EndpointVerifier
@@ -44,7 +43,11 @@ func NewStore(db *ledger.Ledger, workers WorkerQualifier, endpoints EndpointVeri
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Store{ledger: db, workers: workers, endpoints: endpoints, log: log}
+	s := &Store{workers: workers, endpoints: endpoints, log: log}
+	if db != nil {
+		s.book = newBook(db.Homes().Files, log)
+	}
+	return s
 }
 
 type PublishRequest struct {
@@ -69,10 +72,10 @@ type Proposal struct {
 }
 
 // Publish is called by a host tool with its stamped worker and workspace.
-// Filesystem/Git reads happen outside the writer; provenance is requalified
-// inside the final writer before any durable proposal exists.
+// Filesystem/Git reads happen outside the book lock; provenance is requalified
+// before the proposal is retained.
 func (s *Store) Publish(ctx context.Context, id seam.DAGWorkerIdentity, workspace string, request PublishRequest) (Proposal, error) {
-	if s == nil || s.ledger == nil || s.workers == nil {
+	if s == nil || s.book == nil || s.workers == nil {
 		return Proposal{}, errors.New("review: publication authority unavailable")
 	}
 	if id.OperationID == "" || id.ToolCallID == "" || !utf8.ValidString(request.Intent) || strings.TrimSpace(request.Intent) == "" || len(request.Intent) > 4096 || len(request.Paths) == 0 || len(request.Paths) > MaxFiles || len(request.FeedbackItemID) > 512 {
@@ -87,49 +90,19 @@ func (s *Store) Publish(ctx context.Context, id seam.DAGWorkerIdentity, workspac
 		return Proposal{}, err
 	}
 	requestDigest := digest(raw)
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return Proposal{}, err
-	}
-	existing, found, err := replay(ctx, tx, id, requestDigest)
-	if err != nil || found {
-		_ = tx.Rollback()
+	var existing Proposal
+	var found bool
+	if err = s.book.with(func() (e error) { existing, found, e = s.book.replay(id, requestDigest); return }); err != nil || found {
 		return existing, err
 	}
-	_, _, err = s.qualifyPublicationTx(ctx, tx, id, request.FeedbackItemID)
-	_ = tx.Rollback()
-	if err != nil {
+	if _, _, err = s.qualifyPublicationTx(ctx, nil, id, request.FeedbackItemID); err != nil {
 		return Proposal{}, err
 	}
 	snapshot, err := Capture(ctx, workspace, request.Paths)
 	if err != nil {
 		return Proposal{}, err
 	}
-	tx, err = s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return Proposal{}, err
-	}
-	defer tx.Rollback()
-	existing, found, err = replay(ctx, tx, id, requestDigest)
-	if err != nil || found {
-		return existing, err
-	}
-	target, supersedes, err := s.qualifyPublicationTx(ctx, tx, id, request.FeedbackItemID)
-	if err != nil {
-		return Proposal{}, err
-	}
-	if supersedes != "" {
-		var repository string
-		if err := tx.QueryRow(ctx, `SELECT json_extract(snapshot_json,'$.snapshot.repository') FROM review_proposals WHERE proposal_id=? AND principal_id=?`, string(supersedes), string(target.PrincipalID)).Scan(&repository); err != nil {
-			return Proposal{}, err
-		}
-		if repository != snapshot.Repository {
-			return Proposal{}, errors.New("review: replacement workspace differs from the reviewed repository")
-		}
-	}
-	proposal := Proposal{ID: seam.NewOpaqueID(), SupersedesProposalID: supersedes, RunID: target.RunID, TaskID: target.TaskID, AttemptID: target.AttemptID,
-		StandingAgentID: target.StandingAgentID, Intent: request.Intent, State: "proposed", Revision: 1, CreatedAt: time.Now().UTC(), Snapshot: snapshot}
-	encoded, err := json.Marshal(proposal)
+	target, supersedes, err := s.qualifyPublicationTx(ctx, nil, id, request.FeedbackItemID)
 	if err != nil {
 		return Proposal{}, err
 	}
@@ -137,64 +110,59 @@ func (s *Store) Publish(ctx context.Context, id seam.DAGWorkerIdentity, workspac
 	if err != nil {
 		return Proposal{}, err
 	}
-	projection, err := json.Marshal(project(proposal))
-	if err != nil {
-		return Proposal{}, err
-	}
-	_, err = tx.Exec(ctx, `INSERT INTO review_proposals(proposal_id,principal_id,run_id,task_id,attempt_id,operation_id,tool_call_id,request_digest,identity_json,intent,snapshot_json,state,revision,created_at,projection_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,'proposed',1,?,?)`,
-		string(proposal.ID), string(target.PrincipalID), string(target.RunID), string(target.TaskID), string(target.AttemptID), string(id.OperationID), id.ToolCallID, requestDigest, string(identity), request.Intent, string(encoded), proposal.CreatedAt.Format(time.RFC3339Nano), string(projection))
-	if err != nil {
-		return Proposal{}, err
-	}
-	if err = tx.Commit(); err != nil {
-		return Proposal{}, err
+	var proposal Proposal
+	err = s.book.with(func() error {
+		var e error
+		if existing, found, e = s.book.replay(id, requestDigest); e != nil || found {
+			return e
+		}
+		if supersedes != "" {
+			prior, e := s.book.proposal(string(supersedes), string(target.PrincipalID))
+			if e != nil {
+				return e
+			}
+			if prior.Proposal.Snapshot.Repository != snapshot.Repository {
+				return errors.New("review: replacement workspace differs from the reviewed repository")
+			}
+		}
+		proposal = Proposal{ID: seam.NewOpaqueID(), SupersedesProposalID: supersedes, RunID: target.RunID, TaskID: target.TaskID, AttemptID: target.AttemptID,
+			StandingAgentID: target.StandingAgentID, Intent: request.Intent, State: "proposed", Revision: 1, CreatedAt: time.Now().UTC(), Snapshot: snapshot}
+		s.book.addProposal(&proposalRow{Principal: string(target.PrincipalID), RequestDigest: requestDigest, OperationID: string(id.OperationID),
+			ToolCallID: id.ToolCallID, Identity: identity, OriginKind: "worker_proposal", Proposal: proposal})
+		return nil
+	})
+	if err != nil || found {
+		return existing, err
 	}
 	s.log.InfoContext(ctx, "review proposal published", "module", "review", "proposal_id", proposal.ID, "run_id", target.RunID, "task_id", target.TaskID, "attempt_id", target.AttemptID, "operation_id", id.OperationID, "digest", snapshot.Digest, "files", len(snapshot.Files))
 	return proposal, nil
 }
 
-func replay(ctx context.Context, tx *ledger.WriteTx, id seam.DAGWorkerIdentity, requestDigest string) (Proposal, bool, error) {
-	var raw, savedDigest string
-	err := tx.QueryRow(ctx, `SELECT request_digest,snapshot_json FROM review_proposals WHERE operation_id=? AND tool_call_id=?`, string(id.OperationID), id.ToolCallID).Scan(&savedDigest, &raw)
-	if errors.Is(err, sql.ErrNoRows) {
+func (b *book) replay(id seam.DAGWorkerIdentity, requestDigest string) (Proposal, bool, error) {
+	row := b.proposalByCall(string(id.OperationID), id.ToolCallID)
+	if row == nil {
 		return Proposal{}, false, nil
 	}
-	if err != nil {
-		return Proposal{}, false, err
-	}
-	if savedDigest != requestDigest {
+	if row.RequestDigest != requestDigest {
 		return Proposal{}, true, errors.New("review: changed publication replay")
 	}
-	proposal, err := decodeProposal(raw)
-	return proposal, true, err
-}
-func decodeProposal(raw string) (Proposal, error) {
-	var proposal Proposal
-	if err := json.Unmarshal([]byte(raw), &proposal); err != nil {
-		return proposal, err
-	}
-	return proposal, proposal.verifyOrigin()
+	return row.Proposal, true, nil
 }
 
 func (s *Store) Read(ctx context.Context, endpoint seam.SurfaceEndpoint, proposalID seam.OpaqueID) (Proposal, error) {
-	if s == nil || s.ledger == nil || s.endpoints == nil {
+	if s == nil || s.book == nil || s.endpoints == nil {
 		return Proposal{}, errors.New("review: read authority unavailable")
 	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
+	if err := s.endpoints.ValidateEndpointReadTx(ctx, nil, endpoint); err != nil {
 		return Proposal{}, err
 	}
-	defer tx.Close()
-	if err = s.endpoints.ValidateEndpointReadTx(ctx, tx, endpoint); err != nil {
-		return Proposal{}, err
-	}
-	var raw, state string
-	var revision int64
-	err = tx.QueryRow(ctx, `SELECT snapshot_json,state,revision FROM review_proposals WHERE proposal_id=? AND principal_id=?`, string(proposalID), string(endpoint.PrincipalID)).Scan(&raw, &state, &revision)
-	if err != nil {
-		return Proposal{}, err
-	}
-	proposal, err := decodeProposal(raw)
-	proposal.State, proposal.Revision = state, revision
+	var proposal Proposal
+	err := s.book.with(func() error {
+		row, e := s.book.proposal(string(proposalID), string(endpoint.PrincipalID))
+		if e == nil {
+			proposal = row.Proposal
+		}
+		return e
+	})
 	return proposal, err
 }
