@@ -3,76 +3,79 @@ package conversation
 import (
 	"context"
 	"database/sql"
-	"errors"
+	"fmt"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 const primaryWindowSlot = "primary"
 
+// windowEntry is the primary window's saved conversation tabs (settings.json).
+type windowEntry struct {
+	WindowID    string     `json:"window_id"`
+	Revision    int64      `json:"revision"`
+	Initialized bool       `json:"initialized"`
+	Active      *string    `json:"active_conversation_id,omitempty"`
+	Tabs        []string   `json:"tabs"`
+	UpdatedAt   *time.Time `json:"updated_at,omitempty"`
+}
+
+// windowLocked reads the saved window; found is false before first bind.
+func (h *contextHub) windowLocked() (entry windowEntry, found bool, err error) {
+	hs, err := h.homes()
+	if err != nil {
+		return entry, false, err
+	}
+	if found, err = hs.Settings.Read(sectionWindow, &entry); err != nil {
+		return entry, false, fmt.Errorf("conversation: read saved window tabs: %w", err)
+	}
+	return entry, found, nil
+}
+
+func (h *contextHub) writeWindowLocked(entry windowEntry) error {
+	hs, err := h.homes()
+	if err != nil {
+		return err
+	}
+	if err = hs.Settings.Write(sectionWindow, entry); err != nil {
+		return fmt.Errorf("conversation: persist saved window tabs: %w", err)
+	}
+	h.log.Info("conversation: window tabs saved", "module", "conversation", "window_id", entry.WindowID,
+		"revision", entry.Revision, "tabs", len(entry.Tabs))
+	return nil
+}
+
 func (s *Store) BindPrimaryConversationWindow(ctx context.Context, endpoint seam.SurfaceEndpoint) (seam.WindowConversationState, error) {
-	tx, err := s.ledger.BeginWrite(ctx)
+	if err := requireEndpointTx(ctx, nil, endpoint); err != nil {
+		return seam.WindowConversationState{}, err
+	}
+	selection, err := readSelectionTx(ctx, nil, endpoint.PrincipalID)
 	if err != nil {
 		return seam.WindowConversationState{}, err
 	}
-	defer tx.Rollback()
-	if err = requireEndpointTx(ctx, tx, endpoint); err != nil {
-		return seam.WindowConversationState{}, err
-	}
-	var windowID string
-	err = tx.QueryRow(ctx, `SELECT window_id FROM conversation_window_state WHERE principal_id=? AND window_slot=?`,
-		string(endpoint.PrincipalID), primaryWindowSlot).Scan(&windowID)
-	if errors.Is(err, sql.ErrNoRows) {
-		windowID = string(seam.NewOpaqueID())
-		selection, readErr := readSelectionTx(ctx, tx, endpoint.PrincipalID)
-		if readErr != nil {
-			return seam.WindowConversationState{}, readErr
-		}
-		initialized := 0
+	hub.mu.Lock()
+	entry, found, err := hub.windowLocked()
+	if err == nil && !found {
+		entry = windowEntry{WindowID: string(seam.NewOpaqueID()), Tabs: []string{}}
 		if selection.ConversationID != nil {
-			initialized = 1
+			id := string(*selection.ConversationID)
+			entry.Initialized, entry.Active, entry.Tabs, entry.UpdatedAt = true, &id, []string{id}, selection.UpdatedAt
 		}
-		var active any
-		if selection.ConversationID != nil {
-			active = string(*selection.ConversationID)
-		}
-		_, err = tx.Exec(ctx, `INSERT INTO conversation_window_state(window_id,principal_id,window_slot,revision,initialized,active_conversation_id,updated_at)
-			VALUES(?,?,?,?,?,?,?)`, windowID, string(endpoint.PrincipalID), primaryWindowSlot, 0, initialized,
-			active, timeValue(selection.UpdatedAt))
-		if err != nil {
-			return seam.WindowConversationState{}, err
-		}
-		if selection.ConversationID != nil {
-			_, err = tx.Exec(ctx, `INSERT INTO conversation_window_tabs(window_id,position,conversation_id) VALUES(?,?,?)`, windowID, 0, string(*selection.ConversationID))
-			if err != nil {
-				return seam.WindowConversationState{}, err
-			}
-		}
-	} else if err != nil {
-		return seam.WindowConversationState{}, err
+		err = hub.writeWindowLocked(entry)
 	}
-	if err = bindWindowEndpoint(ctx, tx, endpoint, seam.OpaqueID(windowID)); err != nil {
-		return seam.WindowConversationState{}, err
+	if err == nil {
+		hub.windowEndpoints[endpointKey{endpoint.EndpointID, endpoint.Generation}] = struct{}{}
 	}
-	state, err := readWindowStateTx(ctx, tx, endpoint)
+	hub.mu.Unlock()
 	if err != nil {
-		return state, err
-	}
-	if err = tx.Commit(); err != nil {
 		return seam.WindowConversationState{}, err
 	}
-	return state, nil
+	return s.ReadWindowConversationState(ctx, endpoint)
 }
 
 func (s *Store) ReadWindowConversationState(ctx context.Context, endpoint seam.SurfaceEndpoint) (seam.WindowConversationState, error) {
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return seam.WindowConversationState{}, err
-	}
-	defer tx.Close()
-	return readWindowStateTx(ctx, tx, endpoint)
+	return readWindowStateTx(ctx, nil, endpoint)
 }
 
 type windowStateReader interface {
@@ -80,85 +83,33 @@ type windowStateReader interface {
 	Query(context.Context, string, ...any) (*sql.Rows, error)
 }
 
-func readWindowStateTx(ctx context.Context, q windowStateReader, endpoint seam.SurfaceEndpoint) (seam.WindowConversationState, error) {
-	if err := requireEndpointTx(ctx, q, endpoint); err != nil {
+func readWindowStateTx(ctx context.Context, _ windowStateReader, endpoint seam.SurfaceEndpoint) (seam.WindowConversationState, error) {
+	if err := requireEndpointTx(ctx, nil, endpoint); err != nil {
 		return seam.WindowConversationState{}, err
 	}
-	var state seam.WindowConversationState
-	var active, updated sql.NullString
-	err := q.QueryRow(ctx, `SELECT s.window_id,s.revision,s.initialized,s.active_conversation_id,s.updated_at
-		FROM conversation_window_endpoints e JOIN conversation_window_state s ON s.window_id=e.window_id AND s.principal_id=e.principal_id
-		WHERE e.endpoint_id=? AND e.endpoint_generation=? AND e.principal_id=?`,
-		string(endpoint.EndpointID), endpoint.Generation, string(endpoint.PrincipalID)).Scan(
-		&state.WindowID, &state.Revision, &state.Initialized, &active, &updated)
-	if err != nil {
-		return state, err
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	if _, bound := hub.windowEndpoints[endpointKey{endpoint.EndpointID, endpoint.Generation}]; !bound {
+		return seam.WindowConversationState{}, fmt.Errorf("conversation: endpoint %s generation %d is not bound to the primary window: %w",
+			endpoint.EndpointID, endpoint.Generation, sql.ErrNoRows)
 	}
-	if active.Valid {
-		id := seam.OpaqueID(active.String)
+	entry, found, err := hub.windowLocked()
+	if err != nil {
+		return seam.WindowConversationState{}, err
+	}
+	if !found {
+		return seam.WindowConversationState{}, fmt.Errorf("conversation: the primary window has no saved state: %w", sql.ErrNoRows)
+	}
+	state := seam.WindowConversationState{WindowID: seam.OpaqueID(entry.WindowID), Revision: entry.Revision,
+		Initialized: entry.Initialized, UpdatedAt: entry.UpdatedAt, Tabs: make([]seam.WindowConversationTab, 0, len(entry.Tabs))}
+	if entry.Active != nil {
+		id := seam.OpaqueID(*entry.Active)
 		state.ActiveConversationID = &id
 	}
-	if updated.Valid {
-		at, parseErr := time.Parse(time.RFC3339Nano, updated.String)
-		if parseErr != nil {
-			return state, parseErr
-		}
-		state.UpdatedAt = &at
-	}
-	state.Tabs = make([]seam.WindowConversationTab, 0)
-	rows, err := q.Query(ctx, `SELECT conversation_id FROM conversation_window_tabs WHERE window_id=? ORDER BY position`, string(state.WindowID))
-	if err != nil {
-		return state, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id string
-		if err = rows.Scan(&id); err != nil {
-			return state, err
-		}
+	for _, id := range entry.Tabs {
 		state.Tabs = append(state.Tabs, seam.WindowConversationTab{ConversationID: seam.OpaqueID(id)})
 	}
-	return state, rows.Err()
-}
-
-func bindWindowEndpoint(ctx context.Context, tx *ledger.WriteTx, endpoint seam.SurfaceEndpoint, windowID seam.OpaqueID) error {
-	var existing string
-	err := tx.QueryRow(ctx, `SELECT window_id FROM conversation_window_endpoints WHERE endpoint_id=? AND endpoint_generation=?`,
-		string(endpoint.EndpointID), endpoint.Generation).Scan(&existing)
-	if err == nil {
-		if existing != string(windowID) {
-			return errors.New("endpoint is already bound to another logical window")
-		}
-		return nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
-	_, err = tx.Exec(ctx, `INSERT INTO conversation_window_endpoints(endpoint_id,endpoint_generation,window_id,principal_id) VALUES(?,?,?,?)`,
-		string(endpoint.EndpointID), endpoint.Generation, string(windowID), string(endpoint.PrincipalID))
-	return err
-}
-
-func updateSelectionProjection(ctx context.Context, tx *ledger.WriteTx, principal seam.OpaqueID, active *seam.OpaqueID, now time.Time) error {
-	current, err := readSelectionTx(ctx, tx, principal)
-	if err != nil {
-		return err
-	}
-	var activeID any
-	if active != nil {
-		activeID = string(*active)
-	}
-	_, err = tx.Exec(ctx, `INSERT INTO principal_conversation_selection(principal_id,conversation_id,revision,updated_at) VALUES(?,?,?,?)
-		ON CONFLICT(principal_id) DO UPDATE SET conversation_id=excluded.conversation_id,revision=excluded.revision,updated_at=excluded.updated_at`,
-		string(principal), activeID, current.Revision+1, now.Format(time.RFC3339Nano))
-	return err
-}
-
-func timeValue(value *time.Time) any {
-	if value == nil {
-		return nil
-	}
-	return value.UTC().Format(time.RFC3339Nano)
+	return state, nil
 }
 
 var _ seam.ConversationWindowStateStore = (*Store)(nil)

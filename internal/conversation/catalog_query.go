@@ -6,7 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
+	"sort"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -39,8 +39,17 @@ func parseConversationCursor(raw string) (conversationCursor, error) {
 	return c, nil
 }
 
-// QueryConversations joins route, current heads and metadata in one read
-// transaction. The cursor is a keyset coordinate within that exact revision.
+// newer reports whether a sorts before b in the catalog's newest-first order.
+func newer(a, b conversationFacts) bool {
+	if !a.CreatedAt.Equal(b.CreatedAt) {
+		return a.CreatedAt.After(b.CreatedAt)
+	}
+	return a.ConversationID > b.ConversationID
+}
+
+// QueryConversations joins the standing route and every conversation's
+// transcript facts. The cursor is a keyset coordinate within one in-process
+// catalog revision; a changed revision refuses the page.
 func (s *Store) QueryConversations(ctx context.Context, query seam.ConversationCatalogQuery) (out seam.ConversationCatalog, err error) {
 	out.Conversations = []seam.ConversationCatalogEntry{}
 	limit := query.Limit
@@ -54,94 +63,47 @@ func (s *Store) QueryConversations(ctx context.Context, query seam.ConversationC
 	if err != nil {
 		return out, err
 	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return out, err
-	}
-	defer tx.Close()
-	out.Revision, err = catalogRevisionTx(ctx, tx)
-	if err != nil {
-		return out, err
-	}
+	out.Revision = hub.catalogRevision()
 	if query.Cursor != "" && cursor.Revision != out.Revision {
 		s.log.Info("conversation: catalog page refused", "module", "conversation", "reason", "catalog_revision_changed",
 			"expected_revision", cursor.Revision, "catalog_revision", out.Revision)
 		return out, catalogError(seam.CodeCatalogStale, "catalog_revision_changed", "The catalog changed; refresh from the first page.")
 	}
-	cursorSortKey := ""
-	if query.Cursor != "" {
-		cursorSortKey, err = catalogTimestampSortKey(cursor.CreatedAt)
-		if err != nil {
-			return out, catalogError(seam.CodeCatalogStale, "cursor_invalid", "The catalog cursor is invalid; refresh the catalog.")
-		}
-	}
-	out.StandingRoute, err = routeTx(ctx, tx)
+	out.StandingRoute, err = routeTx(ctx, nil)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, catalogError(seam.CodeStandingRouteStale, "route_not_initialized", "The standing route has not been initialized.")
 	}
 	if err != nil {
 		return out, err
 	}
+	all, err := listConversationFacts(ctx)
+	if err != nil {
+		return out, err
+	}
+	sort.Slice(all, func(i, j int) bool { return newer(all[i], all[j]) })
+	start := 0
 	if query.Cursor != "" {
-		var exists int
-		err = tx.QueryRow(ctx, `SELECT count(*) FROM conversations WHERE conversation_id=? AND created_at=?`, string(cursor.ConversationID), cursor.CreatedAt).Scan(&exists)
-		if err != nil {
-			return out, err
+		start = -1
+		for i, f := range all {
+			if f.ConversationID == cursor.ConversationID && f.CreatedAt.UTC().Format(time.RFC3339Nano) == cursor.CreatedAt {
+				start = i + 1
+				break
+			}
 		}
-		if exists != 1 {
+		if start < 0 {
 			return out, catalogError(seam.CodeCatalogStale, "cursor_anchor_missing", "The catalog cursor no longer names an exact row; refresh the catalog.")
 		}
 	}
-	spawnedChildren, err := spawnedChildConversationIDsTx(ctx, tx)
+	spawned, err := spawnedChildConversationIDsTx(ctx, nil)
 	if err != nil {
 		return out, err
 	}
-	rows, err := tx.Query(ctx, `WITH catalog_rows AS (
-		SELECT c.conversation_id,c.standing_agent_id,h.head_id,h.generation,
-			m.title,m.metadata_revision,m.root_conversation_id,m.parent_conversation_id,m.branch_head_id,
-			c.created_at,`+catalogTimestampSortKeySQL+` AS created_sort_key
-		FROM conversations c JOIN conversation_heads h ON h.conversation_id=c.conversation_id
-		JOIN conversation_metadata m ON m.conversation_id=c.conversation_id
-		WHERE h.generation=(SELECT max(generation) FROM conversation_heads WHERE conversation_id=c.conversation_id)
-	)
-	SELECT conversation_id,standing_agent_id,head_id,generation,title,metadata_revision,
-		root_conversation_id,parent_conversation_id,branch_head_id,created_at
-	FROM catalog_rows
-	WHERE (?='' OR created_sort_key<? OR (created_sort_key=? AND conversation_id<?))
-	ORDER BY created_sort_key DESC,conversation_id DESC LIMIT ?`, query.Cursor, cursorSortKey, cursorSortKey, string(cursor.ConversationID), limit+1)
-	if err != nil {
-		return out, err
-	}
-	defer rows.Close()
-	var last conversationCursor
-	for rows.Next() {
-		var entry seam.ConversationCatalogEntry
-		var parent, branch sql.NullString
-		var createdAt string
-		if err = rows.Scan(&entry.ConversationID, &entry.StandingAgentID, &entry.HeadID, &entry.Generation,
-			&entry.Title, &entry.MetadataRevision, &entry.RootConversationID, &parent, &branch, &createdAt); err != nil {
-			return out, err
-		}
-		entry.CreatedAt, err = time.Parse(time.RFC3339Nano, createdAt)
-		if err != nil {
-			return out, fmt.Errorf("conversation: invalid catalog timestamp for %s: %w", entry.ConversationID, err)
-		}
-		if parent.Valid {
-			id := seam.OpaqueID(parent.String)
-			entry.ParentConversationID = &id
-		}
-		if branch.Valid {
-			id := seam.OpaqueID(branch.String)
-			entry.BranchHeadID = &id
-		}
-		entry.IsCurrentMain = entry.ConversationID == out.StandingRoute.Target.ConversationID
-		_, entry.SpawnedChild = spawnedChildren[entry.ConversationID]
-		entry.IsCurrentAgentMain, err = agentMainTx(ctx, tx, entry.StandingAgentID, entry.ConversationID)
-		if err != nil {
-			return out, err
-		}
+	for i := start; i < len(all); i++ {
+		f := all[i]
 		if len(out.Conversations) == limit {
-			body, marshalErr := json.Marshal(last)
+			last := out.Conversations[len(out.Conversations)-1]
+			body, marshalErr := json.Marshal(conversationCursor{Revision: out.Revision,
+				CreatedAt: last.CreatedAt.UTC().Format(time.RFC3339Nano), ConversationID: last.ConversationID})
 			if marshalErr != nil {
 				return out, marshalErr
 			}
@@ -149,11 +111,18 @@ func (s *Store) QueryConversations(ctx context.Context, query seam.ConversationC
 			out.NextCursor = &next
 			break
 		}
+		entry := seam.ConversationCatalogEntry{
+			ConversationCoordinate: seam.ConversationCoordinate{ConversationID: f.ConversationID,
+				StandingAgentID: f.StandingAgentID, HeadID: f.HeadID, Generation: f.Generation},
+			Title: f.Title, MetadataRevision: f.MetadataRevision, RootConversationID: f.Root,
+			ParentConversationID: f.Parent, BranchHeadID: f.BranchHead, CreatedAt: f.CreatedAt}
+		entry.IsCurrentMain = entry.ConversationID == out.StandingRoute.Target.ConversationID
+		_, entry.SpawnedChild = spawned[entry.ConversationID]
+		entry.IsCurrentAgentMain, err = agentMainTx(ctx, nil, entry.StandingAgentID, entry.ConversationID)
+		if err != nil {
+			return out, err
+		}
 		out.Conversations = append(out.Conversations, entry)
-		last = conversationCursor{Revision: out.Revision, CreatedAt: createdAt, ConversationID: entry.ConversationID}
-	}
-	if err = rows.Err(); err != nil {
-		return out, err
 	}
 	s.log.Info("conversation: catalog snapshot", "module", "conversation", "catalog_revision", out.Revision,
 		"standing_route_id", out.StandingRoute.RouteID, "route_revision", out.StandingRoute.Revision,

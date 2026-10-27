@@ -16,12 +16,6 @@ var errAgentConfigChangedDuringCreate = errors.New("agent configuration changed 
 // NewAgentConversation opens a fresh root under a configured identity without
 // changing the independent prime standing route or its Main conversation.
 func (s *Store) NewAgentConversation(ctx context.Context, cmd seam.NewAgentConversationCommand) (seam.ConversationMutation, error) {
-	if cmd.CommandID == "" {
-		return seam.ConversationMutation{}, catalogError(seam.CodeConversationActionConflict, "command_missing", "A conversation action requires a command identity.")
-	}
-	if replay, ok, err := s.readCatalogReplay(ctx, "agent-new", cmd.CatalogActionOwner, cmd); err != nil || ok {
-		return replay, err
-	}
 	for attempt := 0; attempt < 4; attempt++ {
 		revision, prepared, prepareErr := s.prepareCurrentAgentDefinition(ctx, cmd.StandingAgentID)
 		if prepareErr != nil {

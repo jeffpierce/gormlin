@@ -2,8 +2,6 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -30,9 +28,6 @@ type branchPair struct {
 // Provenance is the parent conversation and the source head at the branch
 // point (conversation_metadata.parent_conversation_id / branch_head_id).
 func (s *Store) BranchConversation(ctx context.Context, cmd seam.BranchConversationCommand) (seam.ConversationMutation, error) {
-	if replay, ok, err := s.readCatalogReplay(ctx, "branch", cmd.CatalogActionOwner, cmd); err != nil || ok {
-		return replay, err
-	}
 	if cmd.ThroughGeneration < 0 || cmd.ThroughGeneration > cmd.ExpectedConversationGeneration {
 		return seam.ConversationMutation{}, catalogError(seam.CodeProtocolUnqualified, "branch_point_invalid",
 			"The branch point must be a committed message of this conversation.")
@@ -68,20 +63,17 @@ func (s *Store) BranchConversation(ctx context.Context, cmd seam.BranchConversat
 		if origin.HeadID != cmd.ExpectedHeadID || origin.Generation != cmd.ExpectedConversationGeneration {
 			return catalogError(seam.CodeCatalogStale, "source_head_changed", "The source conversation changed; refresh it before branching.")
 		}
-		var branchHead string
-		if err := tx.QueryRow(ctx, `SELECT head_id FROM conversation_heads WHERE conversation_id=? AND generation=?`,
-			string(cmd.ConversationID), cmd.ThroughGeneration).Scan(&branchHead); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return catalogError(seam.CodeProtocolUnqualified, "branch_point_missing", "The chosen message has no saved head to branch from.")
-			}
+		branchHead, err := headAtGeneration(ctx, cmd.ConversationID, cmd.ThroughGeneration)
+		if err != nil {
 			return err
 		}
 		title := strings.TrimSpace(cmd.Title)
 		if title == "" {
-			if err := tx.QueryRow(ctx, `SELECT title FROM conversation_metadata WHERE conversation_id=?`, string(cmd.ConversationID)).Scan(&title); err != nil {
-				return err
+			facts, factsErr := readConversationFacts(ctx, cmd.ConversationID)
+			if factsErr != nil {
+				return factsErr
 			}
-			title = "Branch of " + title
+			title = "Branch of " + facts.Title
 		}
 		root, err := parentRootTx(ctx, tx, cmd.ConversationID)
 		if err != nil {
@@ -91,8 +83,7 @@ func (s *Store) BranchConversation(ctx context.Context, cmd seam.BranchConversat
 		if err != nil {
 			return err
 		}
-		if _, err = tx.Exec(ctx, `UPDATE conversation_metadata SET root_conversation_id=?,parent_conversation_id=?,branch_head_id=? WHERE conversation_id=?`,
-			string(root), string(cmd.ConversationID), branchHead, string(branch.ConversationID)); err != nil {
+		if err = setConversationLineage(ctx, branch.ConversationID, root, cmd.ConversationID, branchHead); err != nil {
 			return err
 		}
 		if err := copyBranchHistoryTx(ctx, tx, s.transcriptFiles, string(branch.ConversationID), pairs); err != nil {

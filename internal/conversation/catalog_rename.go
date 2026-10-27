@@ -2,8 +2,6 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -12,8 +10,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// RenameConversation changes only the shared catalog title. The command uses
-// the same endpoint, command identity, replay, and receipt path as New/Promote.
+// RenameConversation changes only the shared catalog title. The title is a
+// fact line in the conversation's transcript (last line wins).
 func (s *Store) RenameConversation(ctx context.Context, cmd seam.RenameConversationCommand) (seam.ConversationMutation, error) {
 	return s.catalogAction(ctx, "rename", cmd.CatalogActionOwner, cmd, func(ctx context.Context, tx *ledger.WriteTx, result *seam.ConversationMutation) error {
 		title := strings.TrimSpace(cmd.Title)
@@ -24,24 +22,15 @@ func (s *Store) RenameConversation(ctx context.Context, cmd seam.RenameConversat
 		if err != nil {
 			return err
 		}
-		var current string
-		var revision int64
-		err = tx.QueryRow(ctx, `SELECT title,metadata_revision FROM conversation_metadata WHERE conversation_id=?`, string(cmd.ConversationID)).Scan(&current, &revision)
-		if errors.Is(err, sql.ErrNoRows) {
-			return catalogError(seam.CodeConversationMissing, "metadata_missing", "Conversation metadata is unavailable.")
-		}
+		facts, err := readConversationFacts(ctx, cmd.ConversationID)
 		if err != nil {
 			return err
 		}
 		result.Conversation = coordinate
-		var source string
-		if err = tx.QueryRow(ctx, `SELECT title_source FROM conversation_metadata WHERE conversation_id=?`, string(cmd.ConversationID)).Scan(&source); err != nil {
-			return err
-		}
-		if current == title && source == "manual" {
+		if facts.Title == title && facts.TitleSource == "manual" {
 			return nil
 		}
-		updated, err := setManualTitleTx(ctx, tx, cmd.ConversationID, revision, title)
+		updated, err := setManualTitleTx(ctx, tx, cmd.ConversationID, facts.MetadataRevision, title)
 		if err != nil {
 			return err
 		}

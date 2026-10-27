@@ -2,6 +2,8 @@ package conversation
 
 import (
 	"context"
+	"errors"
+	"sort"
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/ledger"
@@ -10,7 +12,7 @@ import (
 
 func (s *Store) prepareAgentDefinition(ctx context.Context, revision uint64, id seam.OpaqueID) (*config.PreparedStandingAgent, error) {
 	if s.standingAuthority == nil {
-		return nil, nil // Legacy test stores have no Palace composition.
+		return nil, nil // No Palace composition installed.
 	}
 	return s.standingAuthority.PrepareStandingAgent(ctx, revision, id)
 }
@@ -35,4 +37,30 @@ func (s *Store) prepareCurrentAgentDefinition(ctx context.Context, id seam.Opaqu
 	}
 	prepared, err := s.standingAuthority.PrepareStandingAgent(ctx, snapshot.Revision, id)
 	return snapshot.Revision, prepared, err
+}
+
+// activeConfigTx reads the active configuration through the installed
+// authority. Without one there is no configuration to read.
+func activeConfigTx(ctx context.Context, _ *ledger.WriteTx) (config.Snapshot, error) {
+	authority := hub.standingAuthority()
+	if authority == nil {
+		return config.Snapshot{}, errors.New("conversation: no configuration authority is installed (SetStandingAgentAuthority was not called)")
+	}
+	return authority.Read(ctx)
+}
+
+// rootCandidatesTx lists an agent's lineage-free roots from the transcripts.
+func rootCandidatesTx(ctx context.Context, _ *ledger.WriteTx, id seam.OpaqueID) ([]seam.OpaqueID, error) {
+	all, err := listConversationFacts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var ids []seam.OpaqueID
+	for _, f := range all {
+		if f.StandingAgentID == id && f.Root == f.ConversationID && f.Parent == nil {
+			ids = append(ids, f.ConversationID)
+		}
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	return ids, nil
 }

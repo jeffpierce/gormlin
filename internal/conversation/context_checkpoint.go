@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,8 +12,10 @@ import (
 
 const maxContextCheckpointSummary = 256 << 10
 
-// SaveContextCheckpoint durably adds an immutable prompt projection. It never
-// updates transcript, dispatch, or working-turn state.
+// SaveContextCheckpoint adds an immutable prompt projection to this process's
+// context state. It never updates transcript, dispatch, or working-turn state.
+// Checkpoints end with the process: after a restart the prompt is rebuilt
+// from the transcript.
 func (s *Store) SaveContextCheckpoint(ctx context.Context, target seam.ContextCheckpointTarget, checkpoint seam.ContextCheckpoint) error {
 	if s == nil || s.ledger == nil {
 		return errors.New("conversation: context checkpoint store is unavailable")
@@ -29,35 +30,39 @@ func (s *Store) SaveContextCheckpoint(ctx context.Context, target seam.ContextCh
 	if len(raw) > maxJournalPayload {
 		return admissionProtocol("context_checkpoint_storage_bound", "The checkpoint exceeds the durable context-record bound.")
 	}
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	var previous string
-	err = tx.QueryRow(ctx, `SELECT checkpoint_json FROM conversation_context_checkpoints WHERE checkpoint_id=?`, string(checkpoint.ID)).Scan(&previous)
-	if err == nil {
-		if previous != string(raw) {
+	hub.action.Lock()
+	defer hub.action.Unlock()
+	if previous, ok := hub.checkpointByID(checkpoint.ID); ok {
+		previousRaw, marshalErr := json.Marshal(previous)
+		if marshalErr != nil {
+			return marshalErr
+		}
+		if string(previousRaw) != string(raw) {
 			return admissionConflict("context_checkpoint_id_reused", "The checkpoint identity already names different immutable content.")
 		}
 		return nil
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
+	if err = validateCheckpointTarget(ctx, nil, target, true); err != nil {
 		return err
 	}
-	if err = validateCheckpointTarget(ctx, tx, target, true); err != nil {
-		return err
+	hub.mu.Lock()
+	hub.checkpoints = append(hub.checkpoints, checkpoint)
+	hub.mu.Unlock()
+	s.log.Info("conversation: context checkpoint saved", "module", "conversation", "checkpoint_id", checkpoint.ID,
+		"conversation_id", checkpoint.ConversationID, "covered_generation", checkpoint.CoveredGeneration,
+		"operation_id", target.OperationID, "summary_bytes", len(checkpoint.Summary))
+	return nil
+}
+
+func (h *contextHub) checkpointByID(id seam.OpaqueID) (seam.ContextCheckpoint, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, cp := range h.checkpoints {
+		if cp.ID == id {
+			return cp, true
+		}
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO conversation_context_checkpoints(
-		checkpoint_id,conversation_id,covered_head_id,covered_generation,working_operation_id,
-		covered_working_sequence,source_working_revision,source_digest,checkpoint_json,created_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?)`, string(checkpoint.ID), string(checkpoint.ConversationID), string(checkpoint.CoveredHeadID),
-		checkpoint.CoveredGeneration, string(checkpoint.WorkingOperationID), checkpoint.CoveredWorkingSequence,
-		checkpoint.SourceWorkingRevision, checkpoint.SourceDigest, string(raw), checkpoint.CreatedAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00"))
-	if err != nil {
-		return fmt.Errorf("conversation: save context checkpoint: %w", err)
-	}
-	return tx.Commit()
+	return seam.ContextCheckpoint{}, false
 }
 
 func validateContextCheckpoint(target seam.ContextCheckpointTarget, cp seam.ContextCheckpoint) error {
@@ -90,51 +95,6 @@ func validateContextCheckpoint(target seam.ContextCheckpointTarget, cp seam.Cont
 	}
 	if cp.CreatedAt.IsZero() {
 		return admissionProtocol("context_checkpoint_created_at", "The checkpoint creation time is missing.")
-	}
-	return nil
-}
-
-func validateCheckpointTarget(ctx context.Context, q catalogReader, target seam.ContextCheckpointTarget, requireLatest bool) error {
-	var exists int
-	err := q.QueryRow(ctx, `SELECT 1 FROM conversation_heads WHERE conversation_id=? AND head_id=? AND generation=?`,
-		string(target.ConversationID), string(target.HeadID), target.Generation).Scan(&exists)
-	if errors.Is(err, sql.ErrNoRows) {
-		return conversationMissing("context_checkpoint_head_missing")
-	}
-	if err != nil {
-		return err
-	}
-	var conversation, head string
-	var generation int
-	err = q.QueryRow(ctx, `SELECT conversation_id,head_id,generation FROM conversation_heads WHERE conversation_id=? ORDER BY generation DESC,head_id DESC LIMIT 1`, string(target.ConversationID)).Scan(&conversation, &head, &generation)
-	if err != nil {
-		return err
-	}
-	if requireLatest && (head != string(target.HeadID) || generation != target.Generation) {
-		return generationStale("context_checkpoint_target_stale")
-	}
-	var raw, dispatchConversation, dispatchHead string
-	var dispatchGeneration int
-	err = q.QueryRow(ctx, `SELECT accepted_json,conversation_id,expected_head_id,expected_generation FROM dispatch_intents WHERE operation_id=?`, string(target.OperationID)).Scan(&raw, &dispatchConversation, &dispatchHead, &dispatchGeneration)
-	if errors.Is(err, sql.ErrNoRows) {
-		return conversationMissing("context_checkpoint_dispatch_missing")
-	}
-	if err != nil {
-		return err
-	}
-	var accepted seam.Accepted
-	if len(raw) > maxJournalPayload || json.Unmarshal([]byte(raw), &accepted) != nil ||
-		accepted.State != seam.AcceptanceAccepted || accepted.OperationID != target.OperationID ||
-		accepted.ConversationID != target.ConversationID ||
-		dispatchConversation != string(target.ConversationID) || dispatchHead != string(target.HeadID) || dispatchGeneration != target.Generation {
-		return admissionConflict("context_checkpoint_dispatch", "The checkpoint target is not the exact accepted dispatch head.")
-	}
-	var maxSequence uint64
-	if err = q.QueryRow(ctx, `SELECT COALESCE(MAX(sequence),0) FROM live_control_working_turns WHERE operation_id=?`, string(target.OperationID)).Scan(&maxSequence); err != nil {
-		return err
-	}
-	if maxSequence != target.WorkingRevision {
-		return admissionConflict("context_checkpoint_working_revision", "The durable working-turn revision does not match the checkpoint target.")
 	}
 	return nil
 }

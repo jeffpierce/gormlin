@@ -2,10 +2,8 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
-	"errors"
+	"sort"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/ledger"
@@ -14,6 +12,9 @@ import (
 
 const maxPresentationUpdates = 100
 
+// SetConversationTabPreference changes one tab's pin or mute for one live
+// endpoint incarnation. Pins are exclusive per endpoint: pinning replaces the
+// previous pinned tab, and the replacement is reported to the caller.
 func (s *Store) SetConversationTabPreference(ctx context.Context, cmd seam.ConversationTabPreferenceCommand) (seam.ConversationMutation, error) {
 	action := "tab-pin"
 	if cmd.Muted != nil {
@@ -40,32 +41,9 @@ func (s *Store) SetConversationTabPreference(ctx context.Context, cmd seam.Conve
 		}
 		var replacements []seam.ConversationPresentationUpdate
 		if cmd.Pinned != nil && *cmd.Pinned {
-			var count int
-			if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM conversation_tab_presentation WHERE endpoint_id=? AND endpoint_generation=? AND conversation_id<>? AND pinned=1`, string(cmd.Endpoint.EndpointID), cmd.Endpoint.Generation, string(cmd.ConversationID)).Scan(&count); err != nil {
-				return err
-			}
-			if count > maxPresentationUpdates {
+			replacements = hub.otherPins(cmd.Endpoint, cmd.ConversationID)
+			if len(replacements) > maxPresentationUpdates {
 				return catalogError(seam.CodeProtocolUnqualified, "presentation_updates_capacity", "Too many conversations are pinned. Unpin another conversation before pinning this one.")
-			}
-			rows, err := tx.Query(ctx, `SELECT conversation_id,muted,presentation_revision FROM conversation_tab_presentation WHERE endpoint_id=? AND endpoint_generation=? AND conversation_id<>? AND pinned=1 ORDER BY conversation_id`, string(cmd.Endpoint.EndpointID), cmd.Endpoint.Generation, string(cmd.ConversationID))
-			if err != nil {
-				return err
-			}
-			for rows.Next() {
-				var id string
-				var otherMuted int
-				var otherRevision int64
-				if err := rows.Scan(&id, &otherMuted, &otherRevision); err != nil {
-					rows.Close()
-					return err
-				}
-				replacements = append(replacements, seam.ConversationPresentationUpdate{ConversationID: seam.OpaqueID(id), Pinned: false, Muted: otherMuted == 1, PresentationRevision: otherRevision + 1})
-			}
-			if err := rows.Close(); err != nil {
-				return err
-			}
-			if err := rows.Err(); err != nil {
-				return err
 			}
 		}
 		if cmd.Pinned != nil {
@@ -74,14 +52,9 @@ func (s *Store) SetConversationTabPreference(ctx context.Context, cmd seam.Conve
 			muted = *cmd.Muted
 		}
 		revision++
-		_, err = tx.Exec(ctx, `INSERT INTO conversation_tab_presentation(endpoint_id,endpoint_generation,conversation_id,presentation_revision,pinned,muted,updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(endpoint_id,endpoint_generation,conversation_id) DO UPDATE SET presentation_revision=excluded.presentation_revision,pinned=excluded.pinned,muted=excluded.muted,updated_at=excluded.updated_at`, string(cmd.Endpoint.EndpointID), cmd.Endpoint.Generation, string(cmd.ConversationID), revision, boolInt(pinned), boolInt(muted), time.Now().UTC().Format(time.RFC3339Nano))
-		if err != nil {
-			return err
-		}
+		hub.setPresentation(cmd.Endpoint, cmd.ConversationID, presentationState{revision: revision, pinned: pinned, muted: muted})
 		for _, update := range replacements {
-			if _, err := tx.Exec(ctx, `UPDATE conversation_tab_presentation SET presentation_revision=?,pinned=0,updated_at=? WHERE endpoint_id=? AND endpoint_generation=? AND conversation_id=? AND pinned=1`, update.PresentationRevision, time.Now().UTC().Format(time.RFC3339Nano), string(cmd.Endpoint.EndpointID), cmd.Endpoint.Generation, string(update.ConversationID)); err != nil {
-				return err
-			}
+			hub.setPresentation(cmd.Endpoint, update.ConversationID, presentationState{revision: update.PresentationRevision, muted: update.Muted})
 		}
 		r.Conversation, r.Attachment = c, &a
 		r.Pinned, r.Muted, r.PresentationRevision = &pinned, &muted, revision
@@ -93,8 +66,7 @@ func (s *Store) SetConversationTabPreference(ctx context.Context, cmd seam.Conve
 func (s *Store) DuplicateConversation(ctx context.Context, cmd seam.DuplicateConversationCommand) (seam.ConversationMutation, error) {
 	var copied *copiedModelChoice
 	result, err := s.catalogAction(ctx, "duplicate", cmd.CatalogActionOwner, cmd, func(ctx context.Context, tx *ledger.WriteTx, r *seam.ConversationMutation) error {
-		a, err := validateAttachmentTx(ctx, tx, seam.AttachmentCoordinate{Endpoint: cmd.Endpoint, AttachmentID: cmd.AttachmentID, AttachmentRevision: cmd.ExpectedAttachmentRevision, ConversationID: cmd.ConversationID})
-		if err != nil {
+		if _, err := validateAttachmentTx(ctx, tx, seam.AttachmentCoordinate{Endpoint: cmd.Endpoint, AttachmentID: cmd.AttachmentID, AttachmentRevision: cmd.ExpectedAttachmentRevision, ConversationID: cmd.ConversationID}); err != nil {
 			return err
 		}
 		source, err := coordinateTx(ctx, tx, cmd.ConversationID)
@@ -109,12 +81,13 @@ func (s *Store) DuplicateConversation(ctx context.Context, cmd seam.DuplicateCon
 		}
 		title := strings.TrimSpace(cmd.Title)
 		if title == "" {
-			if err = tx.QueryRow(ctx, `SELECT title FROM conversation_metadata WHERE conversation_id=?`, string(source.ConversationID)).Scan(&title); err != nil {
-				return err
+			facts, factsErr := readConversationFacts(ctx, source.ConversationID)
+			if factsErr != nil {
+				return factsErr
 			}
 			// Duplicate is an empty branch with ancestry (Jeff 2026-09-24); the
 			// title must not imply the transcript was copied.
-			title = "Branch of " + title
+			title = "Branch of " + facts.Title
 		}
 		root, err := parentRootTx(ctx, tx, source.ConversationID)
 		if err != nil {
@@ -124,7 +97,7 @@ func (s *Store) DuplicateConversation(ctx context.Context, cmd seam.DuplicateCon
 		if err != nil {
 			return err
 		}
-		if _, err = tx.Exec(ctx, `UPDATE conversation_metadata SET root_conversation_id=?,parent_conversation_id=?,branch_head_id=? WHERE conversation_id=?`, string(root), string(source.ConversationID), string(source.HeadID), string(copy.ConversationID)); err != nil {
+		if err = setConversationLineage(ctx, copy.ConversationID, root, source.ConversationID, source.HeadID); err != nil {
 			return err
 		}
 		attachment, err := openAttachmentTx(ctx, tx, cmd.Endpoint, copy.ConversationID)
@@ -141,7 +114,6 @@ func (s *Store) DuplicateConversation(ctx context.Context, cmd seam.DuplicateCon
 		}
 		r.Conversation, r.Attachment = copy, &attachment
 		r.Workspace = workspace
-		_ = a
 		return bumpCatalogRevisionTx(ctx, tx)
 	})
 	if err == nil && copied != nil {
@@ -151,19 +123,36 @@ func (s *Store) DuplicateConversation(ctx context.Context, cmd seam.DuplicateCon
 	return result, err
 }
 
-func presentationTx(ctx context.Context, q catalogReader, endpoint seam.SurfaceEndpoint, conversationID seam.OpaqueID) (bool, bool, int64, error) {
-	var pinned, muted int
-	var revision int64
-	err := q.QueryRow(ctx, `SELECT pinned,muted,presentation_revision FROM conversation_tab_presentation WHERE endpoint_id=? AND endpoint_generation=? AND conversation_id=?`, string(endpoint.EndpointID), endpoint.Generation, string(conversationID)).Scan(&pinned, &muted, &revision)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, false, 0, nil
-	}
-	return pinned == 1, muted == 1, revision, err
+// presentationTx reads one tab's pin/mute state; an unseen tab is unpinned,
+// unmuted at revision 0.
+func presentationTx(_ context.Context, _ catalogReader, endpoint seam.SurfaceEndpoint, conversationID seam.OpaqueID) (bool, bool, int64, error) {
+	st := hub.presentationOf(endpoint, conversationID)
+	return st.pinned, st.muted, st.revision, nil
 }
 
-func boolInt(value bool) int {
-	if value {
-		return 1
+func (h *contextHub) presentationOf(endpoint seam.SurfaceEndpoint, conversationID seam.OpaqueID) presentationState {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.presentation[presentationKey{endpoint.EndpointID, endpoint.Generation, conversationID}]
+}
+
+func (h *contextHub) setPresentation(endpoint seam.SurfaceEndpoint, conversationID seam.OpaqueID, st presentationState) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.presentation[presentationKey{endpoint.EndpointID, endpoint.Generation, conversationID}] = st
+}
+
+// otherPins lists the endpoint's pinned tabs other than conversationID, as the
+// unpin updates a new pin implies.
+func (h *contextHub) otherPins(endpoint seam.SurfaceEndpoint, conversationID seam.OpaqueID) []seam.ConversationPresentationUpdate {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var out []seam.ConversationPresentationUpdate
+	for key, st := range h.presentation {
+		if key.endpoint == endpoint.EndpointID && key.generation == endpoint.Generation && key.convo != conversationID && st.pinned {
+			out = append(out, seam.ConversationPresentationUpdate{ConversationID: key.convo, Pinned: false, Muted: st.muted, PresentationRevision: st.revision + 1})
+		}
 	}
-	return 0
+	sort.Slice(out, func(i, j int) bool { return out[i].ConversationID < out[j].ConversationID })
+	return out
 }

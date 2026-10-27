@@ -2,8 +2,6 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"fmt"
 	"reflect"
 	"time"
@@ -20,28 +18,23 @@ func (s *Store) BrowserAnswerPrime(ctx context.Context, endpoint seam.SurfaceEnd
 	if s == nil || s.ledger == nil || endpoint.EndpointID == "" || answerID == "" {
 		return out, fmt.Errorf("browser answer forward: endpoint and answer are required")
 	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return out, err
-	}
-	defer tx.Close()
-	ref, err := browserlibrary.LoadAnswerReferenceTx(ctx, tx, answerID)
+	ref, err := browserlibrary.LoadAnswerReferenceTx(ctx, nil, answerID)
 	if err != nil {
 		return out, err
 	}
 	if ref == nil {
 		return out, catalogError(seam.CodeConversationMissing, "answer_missing", "The Browser answer is closed or unavailable.")
 	}
-	answer, err := readRetainedAnswerTx(ctx, tx, endpoint, *ref, s.transcriptFiles)
+	answer, err := readRetainedAnswerTx(ctx, nil, endpoint, *ref, s.transcriptFiles)
 	if err != nil {
 		return out, err
 	}
 	out.AnswerID, out.Source = answerID, answer.Source
-	linkByAnswer, err := browserlibrary.LoadAnswerForwardByAnswerTx(ctx, tx, string(endpoint.PrincipalID), answerID)
+	linkByAnswer, err := browserlibrary.LoadAnswerForwardByAnswerTx(ctx, nil, string(endpoint.PrincipalID), answerID)
 	if err != nil {
 		return out, err
 	}
-	link, err := browserlibrary.LoadAnswerForwardBySourceTx(ctx, tx, string(endpoint.PrincipalID), ref.ConversationID, ref.OperationID)
+	link, err := browserlibrary.LoadAnswerForwardBySourceTx(ctx, nil, string(endpoint.PrincipalID), ref.ConversationID, ref.OperationID)
 	if err != nil {
 		return out, err
 	}
@@ -56,11 +49,11 @@ func (s *Store) BrowserAnswerPrime(ctx context.Context, endpoint seam.SurfaceEnd
 	}
 	if link != nil {
 		out.State, out.Destination, out.OperationID, out.AcceptedAt = "sent", link.Destination, link.AdmittedOperationID, link.AdmittedAt.UTC().Format(time.RFC3339Nano)
-		out.OperationState, err = forwardOperationStateTx(ctx, tx, *link)
+		out.OperationState, err = forwardOperationStateTx(ctx, nil, *link)
 		return out, err
 	}
 	out.State = "not_sent"
-	route, err := routeTx(ctx, tx)
+	route, err := routeTx(ctx, nil)
 	if err != nil {
 		return out, err
 	}
@@ -76,20 +69,18 @@ func (s *Store) BrowserAnswerPrime(ctx context.Context, endpoint seam.SurfaceEnd
 	return out, nil
 }
 
-func forwardOperationStateTx(ctx context.Context, q catalogReader, link browserlibrary.AnswerForwardLink) (string, error) {
-	var state string
-	err := q.QueryRow(ctx, `SELECT state FROM dispatch_intents WHERE operation_id=?
-		AND conversation_id=? AND expected_head_id=? AND expected_generation=?`,
-		string(link.AdmittedOperationID), string(link.Destination.ConversationID), string(link.Destination.HeadID), link.Destination.Generation).Scan(&state)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", fmt.Errorf("browser answer forward: the linked durable admission is unavailable")
+func forwardOperationStateTx(ctx context.Context, _ catalogReader, link browserlibrary.AnswerForwardLink) (string, error) {
+	facts, err := readDispatchFacts(ctx, link.AdmittedOperationID)
+	if err != nil {
+		return "", err
 	}
-	return state, err
+	if !facts.Found || facts.ConversationID != link.Destination.ConversationID ||
+		facts.ExpectedHeadID != link.Destination.HeadID || facts.ExpectedGeneration != link.Destination.Generation {
+		return "", fmt.Errorf("browser answer forward: the linked admission is unavailable")
+	}
+	return facts.State, nil
 }
 
-// admitBrowserAnswerForwardTx is called only after the ordinary GUI fences
-// have passed. Its insert shares the dispatch transaction and therefore rolls
-// back with the accepted frame on any later admission failure.
 func (s *Store) admitBrowserAnswerForwardTx(ctx context.Context, tx *ledger.WriteTx, cmd seam.SendCommand, accepted seam.Accepted) error {
 	fwd := cmd.BrowserAnswerForward
 	if fwd == nil {

@@ -46,6 +46,7 @@ type Store struct {
 // shared. It lets admission resolve Palace snapshots before acquiring writers.
 func (s *Store) SetStandingAgentAuthority(authority *config.Authority) {
 	s.standingAuthority = authority
+	hub.setAuthority(authority)
 }
 
 // SetConfigRevisionCheck is configured once before the production store is
@@ -72,6 +73,7 @@ func NewStore(l *ledger.Ledger, log *slog.Logger) *Store {
 	if log == nil {
 		log = slog.Default()
 	}
+	hub.bind(l, log)
 	return &Store{ledger: l, log: log}
 }
 
