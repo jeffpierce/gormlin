@@ -1,18 +1,12 @@
 package config
 
 import (
-	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-	"fmt"
+	"log/slog"
 	"path/filepath"
 	"runtime"
 	"strings"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/appdata"
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -48,12 +42,9 @@ func relocationRoots(value *ProfileRelocation) ([]string, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	backup := value.AdoptionReceipt.LedgerBackup
 	if !sameConfigPath(receiptSource, source) || !sameConfigPath(receiptTarget, target) ||
-		(value.AdoptionReceipt.Outcome != "copied" && value.AdoptionReceipt.Outcome != "recovered_interrupted_target" && value.AdoptionReceipt.Outcome != "recovered_published_copy") ||
-		value.AdoptionReceipt.CopyID == "" ||
-		backup == nil || backup.LedgerIdentity == "" || backup.IntegrityCheck != "ok" {
-		return nil, "", configError(seam.CodeConfigInvalid, "profile_relocation_copy_unproven", "The copied profile ledger could not be verified for relocation.")
+		(value.AdoptionReceipt.Outcome != "copied" && value.AdoptionReceipt.Outcome != "recovered_interrupted_target") {
+		return nil, "", configError(seam.CodeConfigInvalid, "profile_relocation_copy_unproven", "The copied profile folder could not be verified for relocation.")
 	}
 	roots := value.AdoptionReceipt.RelocationRoots
 	if len(roots) == 0 {
@@ -152,7 +143,10 @@ func configPathWithin(parent, child string) bool {
 	return err == nil && rel != "." && rel != ".." && !filepath.IsAbs(rel) && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-func applyProfileRelocationTx(ctx context.Context, tx *ledger.WriteTx, openedLedgerPath, openedLedgerIdentity string, relocation *ProfileRelocation, seed Config, snapshot Snapshot) (Snapshot, bool, error) {
+// applyProfileRelocation rebases the saved Gormlin-owned paths from the source
+// root to the adopted target root. changed reports whether the caller must
+// persist the result.
+func applyProfileRelocation(relocation *ProfileRelocation, snapshot Snapshot) (Snapshot, bool, error) {
 	if relocation == nil {
 		return snapshot, false, nil
 	}
@@ -160,19 +154,6 @@ func applyProfileRelocationTx(ctx context.Context, tx *ledger.WriteTx, openedLed
 	updated, changed, err := rebaseProfileConfig(old, relocation)
 	if err != nil {
 		return Snapshot{}, false, err
-	}
-	seeded, _, err := rebaseProfileConfig(seed, relocation)
-	if err != nil {
-		return Snapshot{}, false, err
-	}
-	backupIdentity := relocation.AdoptionReceipt.LedgerBackup.LedgerIdentity
-	if openedLedgerIdentity != backupIdentity {
-		return Snapshot{}, false, configError(seam.CodeConfigInvalid, "profile_relocation_ledger_identity_mismatch", "The opened ledger is not the verified copied profile ledger.")
-	}
-	if !sameConfigPath(updated.BootstrapConfigPath, seeded.BootstrapConfigPath) ||
-		!sameConfigPath(updated.LedgerPath, seeded.LedgerPath) ||
-		!sameConfigPath(filepath.Clean(openedLedgerPath), filepath.Clean(seeded.LedgerPath)) {
-		return Snapshot{}, false, configError(seam.CodeConfigInvalid, "profile_relocation_identity_mismatch", "The selected profile does not match the opened configuration ledger.")
 	}
 	if !changed {
 		return Snapshot{Config: updated, Revision: snapshot.Revision}, false, nil
@@ -187,46 +168,7 @@ func applyProfileRelocationTx(ctx context.Context, tx *ledger.WriteTx, openedLed
 	if err != nil {
 		return Snapshot{}, false, err
 	}
-	next := Snapshot{Config: updated, Revision: snapshot.Revision + 1}
-	if err := insertRevisionTx(ctx, tx, next); err != nil {
-		return Snapshot{}, false, err
-	}
-	if _, err := tx.Exec(ctx, `UPDATE configuration_active SET revision=? WHERE singleton=1 AND revision=?`, next.Revision, snapshot.Revision); err != nil {
-		return Snapshot{}, false, err
-	}
-	if err := recordProfileRelocation(ctx, tx, relocation, snapshot.Revision, next.Revision); err != nil {
-		return Snapshot{}, false, err
-	}
-	return next, true, nil
-}
-
-func recordProfileRelocation(ctx context.Context, tx *ledger.WriteTx, relocation *ProfileRelocation, previous, next uint64) error {
-	sources, target, err := relocationRoots(relocation)
-	if err != nil {
-		return err
-	}
-	metadata := struct {
-		Owner, Target, CopyID string
-		Sources               []string
-	}{relocation.OwnerIdentity, target, relocation.AdoptionReceipt.CopyID, sources}
-	endpoint, err := json.Marshal(metadata)
-	if err != nil {
-		return err
-	}
-	requestHash := sha256.Sum256(endpoint)
-	digest := hex.EncodeToString(requestHash[:])
-	commandHash := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%v\x00%s\x00%s\x00%d", metadata.Owner, metadata.Sources, metadata.Target, metadata.CopyID, previous)))
-	commandID := "profile-relocation-" + hex.EncodeToString(commandHash[:12])
-	receiptID := seam.NewOpaqueID()
-	result := next
-	receipt := seam.ConfigApplyReceipt{CommandID: seam.OpaqueID(commandID), ReceiptID: receiptID, ExpectedRevision: previous,
-		ObservedRevision: previous, ResultingRevision: &result, Outcome: "applied",
-		Message: "Profile data paths were relocated to the selected application root.", CreatedAt: time.Now().UTC(), ConsumerErrors: []string{}}
-	raw, err := json.Marshal(receipt)
-	if err != nil {
-		return err
-	}
-	_, err = tx.Exec(ctx, `INSERT INTO configuration_actions(command_id,request_digest,source,endpoint_json,expected_revision,observed_revision,resulting_revision,outcome,receipt_id,receipt_json,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-		commandID, digest, "appdata.relocation", string(endpoint), fmt.Sprint(previous), previous, next, "applied", receiptID, string(raw), receipt.CreatedAt.Format(time.RFC3339Nano))
-	return err
+	slog.Info("profile paths relocated", "module", "config", "owner", relocation.OwnerIdentity,
+		"source", relocation.SourceRoot, "target", relocation.TargetRoot, "revision", snapshot.Revision+1)
+	return Snapshot{Config: updated, Revision: snapshot.Revision + 1}, true, nil
 }

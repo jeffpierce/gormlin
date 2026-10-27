@@ -10,12 +10,16 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// settingsSection is the section of settings.json this package owns.
+const settingsSection = "config"
+
+// configReader is kept only so the exported ReadRevisionTx signature does not
+// change under callers that still hold a query handle (wave C removes it).
 type configReader interface {
 	QueryRow(context.Context, string, ...any) *sql.Row
 }
@@ -48,16 +52,20 @@ func digestBytes(data []byte) string {
 	return "sha256:" + hex.EncodeToString(h[:])
 }
 
-// OpenAuthority opens the existing canonical snapshot or seeds it exactly once.
-// Migrations are owned by boot; this function never migrates or opens a ledger.
+// OpenAuthority opens the saved configuration from settings.json or seeds it
+// exactly once. It never migrates or opens a database.
 func OpenAuthority(ctx context.Context, l *ledger.Ledger, seed Config, log *slog.Logger) (*Authority, error) {
 	return OpenAuthorityWithOptions(ctx, l, seed, InitialSeedOptions{}, log)
 }
 
-// OpenAuthorityWithOptions chooses the first provider graph inside the first-seed transaction.
+// OpenAuthorityWithOptions chooses the first provider graph when it seeds.
+// l is only the carrier of the data root's homes while packages move off it.
 func OpenAuthorityWithOptions(ctx context.Context, l *ledger.Ledger, seed Config, options InitialSeedOptions, log *slog.Logger) (*Authority, error) {
 	if l == nil {
-		return nil, configError(seam.CodePolicyUnavailable, "ledger_missing", "Durable configuration is unavailable.")
+		return nil, configError(seam.CodePolicyUnavailable, "homes_missing", "Durable configuration is unavailable.")
+	}
+	if log == nil {
+		log = slog.Default()
 	}
 	if seed.BootstrapConfigPath == "" {
 		seed.BootstrapConfigPath = filepath.Join(seed.DataRoot, "gormlin.json")
@@ -74,192 +82,144 @@ func OpenAuthorityWithOptions(ctx context.Context, l *ledger.Ledger, seed Config
 		return nil, err
 	}
 	seed.BootstrapInputDigest = digest
-	tx, err := l.BeginWrite(ctx)
+	settings := l.Homes().Settings
+	var raw json.RawMessage
+	found, err := settings.Read(settingsSection, &raw)
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
-	var revision uint64
-	var savedDigest string
-	err = tx.QueryRow(ctx, `SELECT revision,bootstrap_file_digest FROM configuration_active WHERE singleton=1`).Scan(&revision, &savedDigest)
-	if errors.Is(err, sql.ErrNoRows) {
+	snapshot := Snapshot{Revision: 1}
+	migratedFace, state := "", "loaded"
+	if !found {
 		if options.FreshEmptyProviders && digest == "absent" {
 			seed = freshEmptyProviderSeed(seed)
 		}
-		seed, err = validateSnapshot(seed)
+		snapshot.Config, err = validateSnapshot(seed)
 		if err != nil {
 			return nil, err
 		}
-		revision = 1
-		if err = insertRevisionTx(ctx, tx, Snapshot{Config: seed, Revision: revision}); err != nil {
+		state = "seeded"
+	} else {
+		snapshot.Config, migratedFace, err = decodeStoredConfig(raw)
+		if err != nil {
 			return nil, err
 		}
-		if _, err = tx.Exec(ctx, `INSERT INTO configuration_active(singleton,revision,bootstrap_file_digest) VALUES(1,?,?)`, revision, digest); err != nil {
-			return nil, err
-		}
-	} else if err != nil {
-		return nil, err
 	}
-	snapshot, migratedFace, err := readRevisionMigrating(ctx, tx, revision)
+	changed := !found
+	var upgraded bool
+	snapshot, upgraded, err = upgradeNativeInstallations(snapshot)
 	if err != nil {
 		return nil, err
 	}
-	snapshot, err = upgradeNativeInstallationsTx(ctx, tx, snapshot)
-	if err != nil {
-		return nil, err
-	}
-	revision = snapshot.Revision
+	changed = changed || upgraded
 	if options.ProfileRelocation != nil {
-		snapshot, _, err = applyProfileRelocationTx(ctx, tx, l.Path(), l.Identity(), options.ProfileRelocation, seed, snapshot)
+		var relocated bool
+		snapshot, relocated, err = applyProfileRelocation(options.ProfileRelocation, snapshot)
 		if err != nil {
 			return nil, err
 		}
-		revision = snapshot.Revision
+		changed = changed || relocated
 	}
 	// A changed watched file or path is input to the live file layer, not a
 	// reason to refuse the saved authority at startup.
-	if err = tx.Commit(); err != nil {
-		return nil, err
-	}
 	a := NewAuthority(snapshot.Config, log)
 	a.ledger, a.revision = l, snapshot.Revision
+	if changed {
+		a.writeMu.Lock()
+		err = a.persistLocked(snapshot.Config)
+		a.writeMu.Unlock()
+		if err != nil {
+			return nil, err
+		}
+	}
 	if migratedFace != "" {
 		a.log.Info("palace tool face migrated", "module", "config", "receipt", true,
 			"revision", snapshot.Revision, "face_id", migratedFace,
-			"cause", "stored revision predates palace_tool_faces; the legacy palace_tool_face is now the one list entry and is written as the list at the next save")
+			"cause", "stored settings predate palace_tool_faces; the legacy palace_tool_face is now the one list entry and is written as the list at the next save")
 	}
 	a.startConsumers()
-	a.log.Info("configuration opened", "module", "config", "receipt", true, "revision", revision, "bootstrap_file_present", digest != "absent", "provider_origin", snapshot.Config.ProviderOrigin)
+	activeAuthority.Store(a)
+	a.log.Info("configuration opened", "module", "config", "receipt", true, "state", state, "revision", snapshot.Revision,
+		"bootstrap_file_present", digest != "absent", "provider_origin", snapshot.Config.ProviderOrigin,
+		"native_installations_upgraded", upgraded, "persisted", changed)
 	return a, nil
 }
 
-func insertRevisionTx(ctx context.Context, tx *ledger.WriteTx, snapshot Snapshot) error {
-	stored, err := configForStorage(snapshot.Config)
+// decodeStoredConfig reads one saved config section and migrates its face
+// selection to the list (palace_tool_faces_migrate.go). The second result is
+// the ID a legacy stored `palace_tool_face` became, or "" when nothing migrated.
+func decodeStoredConfig(raw []byte) (Config, string, error) {
+	var cfg Config
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return Config{}, "", configError(seam.CodePolicyUnavailable, "snapshot_invalid", "The saved configuration cannot be read.")
+	}
+	migratedFace, err := migrateStoredPalaceToolFaces(raw, &cfg)
+	if err != nil {
+		return Config{}, "", configError(seam.CodePolicyUnavailable, "snapshot_invalid", "The saved configuration cannot be read.")
+	}
+	cfg, err = validateSnapshot(cfg)
+	if err != nil {
+		return Config{}, "", err
+	}
+	return cfg, migratedFace, nil
+}
+
+// persistLocked writes cfg to settings.json. The caller holds writeMu.
+func (a *Authority) persistLocked(cfg Config) error {
+	stored, err := configForStorage(cfg)
 	if err != nil {
 		return configError(seam.CodeConfigInvalid, "provider_state_persistence_hold", "Provider state uses a route descriptor that is not registered for durable configuration.")
 	}
-	raw, err := json.Marshal(stored)
-	if err != nil {
+	if err := a.ledger.Homes().Settings.Write(settingsSection, stored); err != nil {
+		a.log.Error("configuration persist failed", "module", "config", "revision", a.revision, "cause", err.Error())
 		return err
-	}
-	_, err = tx.Exec(ctx, `INSERT INTO configuration_revisions(revision,snapshot_json,created_at) VALUES(?,?,?)`, snapshot.Revision, string(raw), time.Now().UTC().Format(time.RFC3339Nano))
-	return err
-}
-
-func readRevision(ctx context.Context, q configReader, revision uint64) (Snapshot, error) {
-	snapshot, _, err := readRevisionMigrating(ctx, q, revision)
-	return snapshot, err
-}
-
-// readRevisionMigrating reads one stored revision and migrates its face selection
-// to the list (palace_tool_faces_migrate.go). The second result is the ID a legacy
-// stored `palace_tool_face` became, or "" when nothing migrated. Only the boot
-// caller logs it; a later Read of the same legacy row migrates it again silently,
-// until the next save writes the list.
-func readRevisionMigrating(ctx context.Context, q configReader, revision uint64) (Snapshot, string, error) {
-	var out Snapshot
-	if revision == 0 {
-		return out, "", configError(seam.CodePolicyUnavailable, "revision_missing", "The accepted configuration revision is missing.")
-	}
-	var raw string
-	err := q.QueryRow(ctx, `SELECT snapshot_json FROM configuration_revisions WHERE revision=?`, revision).Scan(&raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return out, "", configError(seam.CodePolicyUnavailable, "revision_unavailable", "The accepted configuration revision is unavailable.")
-	}
-	if err != nil {
-		return out, "", err
-	}
-	if err = json.Unmarshal([]byte(raw), &out.Config); err != nil {
-		return out, "", configError(seam.CodePolicyUnavailable, "snapshot_invalid", "The saved configuration snapshot cannot be read.")
-	}
-	migratedFace, err := migrateStoredPalaceToolFaces([]byte(raw), &out.Config)
-	if err != nil {
-		return out, "", configError(seam.CodePolicyUnavailable, "snapshot_invalid", "The saved configuration snapshot cannot be read.")
-	}
-	out.Config, err = validateSnapshot(out.Config)
-	if err != nil {
-		return Snapshot{}, "", err
-	}
-	out.Revision = revision
-	return out, migratedFace, nil
-}
-
-// ReadRevisionTx uses only the caller's query snapshot. Both admission's read
-// preflight and its authoritative writer qualify the same immutable revision.
-func ReadRevisionTx(ctx context.Context, tx configReader, revision uint64) (Snapshot, error) {
-	return readRevision(ctx, tx, revision)
-}
-
-// ReadRevision returns one immutable persisted configuration revision. It is
-// for deriving accepted-operation resources; current settings must still be
-// read through Read before admitting new work.
-func (a *Authority) ReadRevision(ctx context.Context, revision uint64) (Snapshot, error) {
-	if a.ledger == nil {
-		current := a.Current()
-		if current.Revision != revision {
-			return Snapshot{}, configError(seam.CodePolicyUnavailable, "revision_unavailable", "The accepted configuration revision is unavailable.")
-		}
-		return current, nil
-	}
-	tx, err := a.ledger.BeginRead(ctx)
-	if err != nil {
-		return Snapshot{}, err
-	}
-	defer tx.Close()
-	return readRevision(ctx, tx, revision)
-}
-
-func CheckRevisionTx(ctx context.Context, tx *ledger.WriteTx, revision uint64) error {
-	var active uint64
-	if err := tx.QueryRow(ctx, `SELECT revision FROM configuration_active WHERE singleton=1`).Scan(&active); err != nil {
-		return err
-	}
-	if revision == 0 || active != revision {
-		return configError(seam.CodeConfigStale, "revision_changed", "Settings changed before this request was accepted. Refresh and send a new request.")
 	}
 	return nil
 }
 
-// Read always uses the ledger on production authorities. Current is a cache
-// retained for legacy consumers; it must never authorize production admission.
-func (a *Authority) Read(ctx context.Context) (Snapshot, error) {
-	snapshot, err := a.readWithConsumerErrors(ctx)
-	if onlyNonBlockingConsumerErrors(err) {
-		err = nil
+// publishLocked saves next and makes it the live configuration. It replaces the
+// ledger commit: either the file write succeeds and the in-process state moves
+// to it, or nothing changes. The caller holds writeMu.
+func (a *Authority) publishLocked(next Snapshot, source string) error {
+	if err := a.persistLocked(next.Config); err != nil {
+		return err
 	}
+	a.mu.Lock()
+	previous := a.revision
+	a.config, a.revision, a.source = cloneConfig(next.Config), next.Revision, source
+	a.mu.Unlock()
+	a.log.Info("configuration published", "module", "config", "previous_revision", previous,
+		"revision", next.Revision, "source", source)
+	return nil
+}
+
+// activeSnapshot is the live configuration, re-validated so time-dependent
+// normalization (expired limit windows) is evaluated at read time.
+func (a *Authority) activeSnapshot() (Snapshot, error) {
+	a.mu.RLock()
+	snapshot := a.snapshotLocked()
+	a.mu.RUnlock()
+	cfg, err := validateSnapshot(snapshot.Config)
 	if err != nil {
-		return snapshot, err
-	}
-	if err := a.projectPalaceProfiles(ctx, &snapshot); err != nil {
 		return Snapshot{}, err
 	}
+	snapshot.Config = cfg
 	return snapshot, nil
 }
 
-func (a *Authority) readWithConsumerErrors(ctx context.Context) (Snapshot, error) {
-	if a.ledger == nil {
-		return a.Current(), nil
+// revisionSnapshot returns the live configuration when revision is the live
+// revision. Older revisions are not kept anywhere.
+func (a *Authority) revisionSnapshot(revision uint64) (Snapshot, error) {
+	if revision == 0 {
+		return Snapshot{}, configError(seam.CodePolicyUnavailable, "revision_missing", "The accepted configuration revision is missing.")
 	}
-	tx, err := a.ledger.BeginRead(ctx)
+	snapshot, err := a.activeSnapshot()
 	if err != nil {
 		return Snapshot{}, err
 	}
-	defer tx.Close()
-	var revision uint64
-	if err = tx.QueryRow(ctx, `SELECT revision FROM configuration_active WHERE singleton=1`).Scan(&revision); err != nil {
-		return Snapshot{}, err
-	}
-	snapshot, err := readRevision(ctx, tx, revision)
-	if err != nil {
-		return Snapshot{}, err
-	}
-	var source sql.NullString
-	if err = tx.QueryRow(ctx, `SELECT source FROM configuration_actions WHERE resulting_revision=? AND outcome='applied' ORDER BY created_at DESC LIMIT 1`, revision).Scan(&source); err == nil && source.Valid {
-		snapshot.Source = source.String
-	}
-	tx.Close()
-	if err := a.refreshConsumers(ctx, snapshot); err != nil {
-		return snapshot, err
+	if snapshot.Revision != revision {
+		a.log.Debug("configuration revision not live", "module", "config", "wanted_revision", revision, "live_revision", snapshot.Revision)
+		return Snapshot{}, configError(seam.CodePolicyUnavailable, "revision_unavailable", "The accepted configuration revision is unavailable.")
 	}
 	return snapshot, nil
 }

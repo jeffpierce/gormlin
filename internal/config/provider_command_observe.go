@@ -3,109 +3,61 @@ package config
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// ObservePreparedProviderCommand reads the live snapshot. found reports whether
+// that snapshot is the prepared candidate (its resulting revision is live), in
+// which case the receipt the apply built is returned.
 func (a *Authority) ObservePreparedProviderCommand(ctx context.Context, p *PreparedProviderCommand) (Snapshot, ProviderCommandReceipt, bool, error) {
 	if a == nil || a.ledger == nil || p == nil || p.authority != a {
 		return Snapshot{}, ProviderCommandReceipt{}, false, configError(seam.CodeConfigInvalid, "provider_observation_owner", "The provider command observation belongs to a different configuration authority.")
 	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	tx, err := a.ledger.BeginRead(ctx)
-	if err != nil {
-		return Snapshot{}, ProviderCommandReceipt{}, false, err
-	}
-	defer tx.Close()
-	return a.ObservePreparedProviderCommandTx(ctx, tx, p)
+	return a.ObservePreparedProviderCommandTx(ctx, nil, p)
 }
 
-// ObservePreparedProviderCommandTx shares the caller-owned read snapshot with
-// credential subject/generation reconciliation. It never closes that snapshot.
-func (a *Authority) ObservePreparedProviderCommandTx(ctx context.Context, tx *ledger.ReadTx, p *PreparedProviderCommand) (Snapshot, ProviderCommandReceipt, bool, error) {
-	if a == nil || a.ledger == nil || tx == nil || !tx.BelongsTo(a.ledger) || p == nil || p.authority != a {
-		return Snapshot{}, ProviderCommandReceipt{}, false, configError(seam.CodeConfigInvalid, "provider_observation_owner", "The provider command read snapshot does not belong to this authority.")
+// ObservePreparedProviderCommandTx is ObservePreparedProviderCommand for callers
+// that still hold a read transaction; it is unused.
+func (a *Authority) ObservePreparedProviderCommandTx(_ context.Context, _ *ledger.ReadTx, p *PreparedProviderCommand) (Snapshot, ProviderCommandReceipt, bool, error) {
+	if a == nil || a.ledger == nil || p == nil || p.authority != a {
+		return Snapshot{}, ProviderCommandReceipt{}, false, configError(seam.CodeConfigInvalid, "provider_observation_owner", "The provider command observation belongs to a different configuration authority.")
 	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	var active uint64
-	if err := tx.QueryRow(ctx, "SELECT revision FROM configuration_active WHERE singleton=1").Scan(&active); err != nil {
-		return Snapshot{}, ProviderCommandReceipt{}, false, err
-	}
-	snapshot, err := readRevision(ctx, tx, active)
+	snapshot, err := a.activeSnapshot()
 	if err != nil {
 		return Snapshot{}, ProviderCommandReceipt{}, false, err
 	}
-	receipt, found, err := lookupProviderCommandTx(ctx, tx, p.command.CommandID, p.digest)
-	if err != nil {
-		return snapshot, ProviderCommandReceipt{}, false, err
-	}
-	if !found {
+	if p.candidate == nil || p.Snapshot().Revision != snapshot.Revision {
 		return snapshot, ProviderCommandReceipt{}, false, nil
 	}
-	if receipt.ResultingRevision != snapshot.Revision {
-		return snapshot, ProviderCommandReceipt{}, false, configError(seam.CodeConfigConflict, "provider_observation_unrelated_revision", "The durable provider receipt does not match the active configuration revision.")
+	if !sameJSON(p.Snapshot().Config, snapshot.Config) {
+		return snapshot, ProviderCommandReceipt{}, false, configError(seam.CodeConfigConflict, "provider_observation_snapshot", "The live configuration does not match the prepared provider snapshot.")
 	}
-	if p.candidate != nil && !sameJSON(p.Snapshot().Config, snapshot.Config) {
-		return snapshot, ProviderCommandReceipt{}, false, configError(seam.CodeConfigConflict, "provider_observation_snapshot", "The durable provider receipt does not match the prepared configuration snapshot.")
-	}
-	return snapshot, receipt, true, nil
+	a.log.Debug("prepared provider command observed live", "module", "config", "command_id", p.command.CommandID, "revision", snapshot.Revision)
+	return snapshot, ProviderCommandReceipt{CommandID: p.command.CommandID, RequestDigest: p.digest, ExpectedRevision: p.command.ExpectedRevision,
+		PriorRevision: p.command.ExpectedRevision, ResultingRevision: snapshot.Revision, Outcome: "applied"}, true, nil
 }
 
+// ObserveProviderCommit logs the applied provider handoff and lets the
+// consumers observe the live configuration. The receipt is the caller's own
+// from ApplyPreparedProviderCommandTx; nothing stores it to check against.
 func (a *Authority) ObserveProviderCommit(ctx context.Context, receipt ProviderCommandReceipt) error {
 	if a == nil || a.ledger == nil {
-		return configError(seam.CodePolicyUnavailable, "ledger_missing", "Durable configuration is unavailable.")
+		return configError(seam.CodePolicyUnavailable, "homes_missing", "Durable configuration is unavailable.")
 	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	tx, err := a.ledger.BeginRead(ctx)
+	current, err := a.activeSnapshot()
 	if err != nil {
 		return err
 	}
-	var raw string
-	var savedDigest string
-	err = tx.QueryRow(ctx, "SELECT request_digest,receipt_json FROM provider_command_receipts WHERE command_id=? AND receipt_id=?", receipt.CommandID, receipt.ReceiptID).Scan(&savedDigest, &raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		_ = tx.Close()
-		return configError(seam.CodePolicyUnavailable, "provider_observation_missing", "The durable provider command receipt is unavailable.")
+	if receipt.ResultingRevision > current.Revision {
+		return configError(seam.CodeConfigConflict, "provider_observation_mismatch", "The provider command receipt is for a revision that is not live.")
 	}
-	if err != nil {
-		_ = tx.Close()
-		return err
-	}
-	var active uint64
-	if err = tx.QueryRow(ctx, "SELECT revision FROM configuration_active WHERE singleton=1").Scan(&active); err != nil {
-		_ = tx.Close()
-		return err
-	}
-	saved, err := decodeProviderReceipt(raw)
-	if err != nil {
-		_ = tx.Close()
-		return err
-	}
-	historical, err := readRevision(ctx, tx, saved.ResultingRevision)
-	if err != nil {
-		_ = tx.Close()
-		return err
-	}
-	current, err := readRevision(ctx, tx, active)
-	if err != nil {
-		_ = tx.Close()
-		return err
-	}
-	_ = tx.Close()
-	if savedDigest != receipt.RequestDigest || !sameJSON(saved, receipt) || historical.Revision != saved.ResultingRevision {
-		return configError(seam.CodeConfigConflict, "provider_observation_mismatch", "The durable provider command receipt does not match the requested commit observation.")
-	}
-	a.logProviderCommit(saved)
+	a.logProviderCommit(receipt)
 	if a.consumerQueue == nil || a.consumerStop == nil {
 		return configError(seam.CodePolicyUnavailable, "provider_consumer_unavailable", "Provider configuration consumers are unavailable.")
 	}

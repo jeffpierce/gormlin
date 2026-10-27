@@ -2,7 +2,7 @@ package config
 
 import (
 	"context"
-	"encoding/json"
+
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -33,27 +33,14 @@ func (a *Authority) ObserveControlCommit(ctx context.Context, r seam.ConfigApply
 	if a == nil || a.ledger == nil {
 		return seam.ConfigApplyReceipt{}, credentialConfigMismatch("control_ledger_required")
 	}
-	// Read the durable receipt rather than trusting a caller-supplied outcome.
-	tx, err := a.ledger.BeginRead(ctx)
-	if err != nil {
-		return r, err
+	// The outcome is the caller's own receipt from ApplyPreparedControlTx: no
+	// receipt is stored anywhere to check it against. An applied outcome must
+	// name the live revision or a later one.
+	if r.Outcome == "applied" {
+		if r.ResultingRevision == nil || *r.ResultingRevision > a.Current().Revision {
+			return r, configError(seam.CodeConfigConflict, "observed_receipt_not_live", "The observed settings receipt is not the live configuration.")
+		}
 	}
-	var raw string
-	err = tx.QueryRow(ctx, "SELECT receipt_json FROM configuration_actions WHERE command_id=? AND receipt_id=?", r.CommandID, r.ReceiptID).Scan(&raw)
-	_ = tx.Close()
-	if err != nil {
-		return r, err
-	}
-	saved, err := decodeControlReceipt(raw)
-	if err != nil {
-		return r, err
-	}
-	a.logControlCommit(saved)
-	return a.completeApply(ctx, saved)
-}
-
-func decodeControlReceipt(raw string) (seam.ConfigApplyReceipt, error) {
-	var r seam.ConfigApplyReceipt
-	err := json.Unmarshal([]byte(raw), &r)
-	return r, err
+	a.logControlCommit(r)
+	return a.completeApply(ctx, r)
 }

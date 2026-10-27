@@ -58,10 +58,7 @@ func (a *Authority) ResolveStandingAgent(ctx context.Context, _ seam.ConfigRevis
 
 // ResolveStandingAgentTx serves stores composed without the configuration
 // authority (older tests): only the default agent exists there, undefined.
-func ResolveStandingAgentTx(_ context.Context, tx *ledger.WriteTx, _ uint64, id seam.OpaqueID) (*seam.StandingAgentDefinition, error) {
-	if tx == nil {
-		return nil, agentUnavailable("writer_missing")
-	}
+func ResolveStandingAgentTx(_ context.Context, _ *ledger.WriteTx, _ uint64, id seam.OpaqueID) (*seam.StandingAgentDefinition, error) {
 	if id == seam.StandingAgentID {
 		return nil, nil
 	}
@@ -77,27 +74,17 @@ func (a *Authority) ResolveStandingAgentBinding(ctx context.Context, revision se
 		return seam.BindingCoordinate{}, agentUnavailable("binding_unavailable")
 	}
 	var bindings []seam.BindingCoordinate
-	if a.ledger == nil {
-		snapshot := a.Current()
-		if snapshot.Revision != number {
-			return seam.BindingCoordinate{}, agentUnavailable("config_revision_unavailable")
-		}
-		for _, binding := range snapshot.Config.Bindings {
-			bindings = append(bindings, binding.Coordinate)
-		}
-	} else {
-		tx, err := a.ledger.BeginRead(ctx)
+	snapshot := a.Current()
+	if a.ledger != nil {
+		snapshot, err = a.revisionSnapshot(number)
 		if err != nil {
 			return seam.BindingCoordinate{}, err
 		}
-		snapshot, err := readRevision(ctx, tx, number)
-		_ = tx.Close()
-		if err != nil {
-			return seam.BindingCoordinate{}, err
-		}
-		for _, binding := range snapshot.Config.Bindings {
-			bindings = append(bindings, binding.Coordinate)
-		}
+	} else if snapshot.Revision != number {
+		return seam.BindingCoordinate{}, agentUnavailable("config_revision_unavailable")
+	}
+	for _, binding := range snapshot.Config.Bindings {
+		bindings = append(bindings, binding.Coordinate)
 	}
 	var found *seam.BindingCoordinate
 	for _, binding := range bindings {

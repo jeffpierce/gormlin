@@ -8,7 +8,7 @@ import (
 )
 
 // PreparedStandingAgent is an agent read from its Palace entries before any
-// ledger writer is acquired, so no Palace read happens under a writer.
+// publication, so no Palace read happens under the write lock.
 type PreparedStandingAgent struct {
 	authority *Authority
 	value     *seam.StandingAgentDefinition
@@ -27,8 +27,8 @@ func (a *Authority) PrepareStandingAgent(ctx context.Context, revision uint64, i
 
 // VerifyPreparedStandingAgentTx hands back the prepared agent. There is no
 // pinned revision, digest or election left to re-check (Jeff, 2026-10-27).
-func (a *Authority) VerifyPreparedStandingAgentTx(_ context.Context, tx *ledger.WriteTx, p *PreparedStandingAgent) (*seam.StandingAgentDefinition, error) {
-	if a == nil || tx == nil || p == nil || p.authority != a {
+func (a *Authority) VerifyPreparedStandingAgentTx(_ context.Context, _ *ledger.WriteTx, p *PreparedStandingAgent) (*seam.StandingAgentDefinition, error) {
+	if a == nil || p == nil || p.authority != a {
 		return nil, agentUnavailable("prepared_definition_owner_invalid")
 	}
 	return seam.CloneStandingAgentDefinition(p.value), nil

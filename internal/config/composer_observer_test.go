@@ -9,6 +9,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	_ "github.com/jeffpierce/gormlin/internal/conversation"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -24,9 +25,11 @@ func TestObserveComposerSettingAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, _, err = db.Migrate(ctx); err != nil {
+	h, err := homes.Open(root, nil)
+	if err != nil {
 		t.Fatal(err)
 	}
+	db.UseHomes(h)
 	seed := config.Defaults().WithDataRoot(root)
 	seed.BootstrapConfigPath = filepath.Join(root, "gormlin.json")
 	a, err := config.OpenAuthority(ctx, db, seed, nil)

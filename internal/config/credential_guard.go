@@ -10,22 +10,20 @@ import (
 )
 
 // ValidateCredentialMutation is the trusted, read-only credential authority
-// port. It reads the active revision inside the caller's exact ledger write
-// transaction. An activation transaction may provisionally select its candidate
-// revision first; credentials and configuration then commit or roll back together.
+// port. It reads the live configuration; the transaction argument is unused.
 // This method does no filesystem, provider, key, or other external work.
-func (a *Authority) ValidateCredentialMutation(ctx context.Context, tx *ledger.WriteTx, request seam.CredentialConfigValidationRequest) error {
-	if a == nil || a.ledger == nil || !tx.BelongsTo(a.ledger) {
+func (a *Authority) ValidateCredentialMutation(ctx context.Context, _ *ledger.WriteTx, request seam.CredentialConfigValidationRequest) error {
+	if a == nil || a.ledger == nil {
 		return credentialConfigMismatch("credential_transaction_owner")
 	}
 	revision, err := strconv.ParseUint(request.ConfigRevision.String(), 10, 63)
 	if err != nil || revision == 0 || strconv.FormatUint(revision, 10) != request.ConfigRevision.String() {
 		return credentialConfigMismatch("credential_config_revision")
 	}
-	if err := CheckRevisionTx(ctx, tx, revision); err != nil {
+	if err := a.checkRevision(revision); err != nil {
 		return err
 	}
-	snapshot, err := readRevision(ctx, tx, revision)
+	snapshot, err := a.revisionSnapshot(revision)
 	if err != nil {
 		return err
 	}
@@ -73,11 +71,9 @@ func (a *Authority) ValidateCredentialMutation(ctx context.Context, tx *ledger.W
 				if ref.Enabled {
 					return credentialConfigMismatch("credential_invalidate_enabled")
 				}
-				var account, source string
-				if err := tx.QueryRow(ctx, "SELECT account_id,source_id FROM credential_references WHERE credential_reference_id=?", ref.ID).Scan(&account, &source); err != nil {
-					return credentialConfigMismatch("credential_reference_unavailable")
-				}
-				if account != ref.AccountID || source != ref.SourceID {
+				// The credential store owns whether the reference exists; this
+				// authority no longer reads its table (join_needs_config.go).
+				if ref.AccountID != request.AccountID || ref.SourceID != request.SourceID {
 					return credentialConfigMismatch("credential_reference_identity")
 				}
 				return nil

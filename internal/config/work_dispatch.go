@@ -33,7 +33,7 @@ func (a *Authority) ValidateWorkDispatch(ctx context.Context, tx *ledger.WriteTx
 	if accepted.SelectedBinding.RouteGeneration <= 0 {
 		return workBindingMismatch("dispatch_route_generation")
 	}
-	snapshot, err := ReadRevisionTx(ctx, tx, expectedRevision)
+	snapshot, err := a.revisionSnapshot(expectedRevision)
 	if err != nil {
 		return err
 	}

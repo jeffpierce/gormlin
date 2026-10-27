@@ -44,7 +44,7 @@ func (a *Authority) PrepareProviderChangeFromControl(ctx context.Context, expect
 
 func (a *Authority) prepareProviderChange(ctx context.Context, expected uint64, state ProviderState, requestLimits *[]seam.RequestLimitRule, control *PreparedControlChange) (*PreparedProviderChange, error) {
 	if a == nil || a.ledger == nil {
-		return nil, credentialConfigMismatch("provider_ledger_required")
+		return nil, credentialConfigMismatch("provider_homes_required")
 	}
 	prior, err := a.Read(ctx)
 	if err != nil {
@@ -84,26 +84,22 @@ func (a *Authority) prepareProviderChange(ctx context.Context, expected uint64, 
 	return &PreparedProviderChange{authority: a, expected: expected, next: cloneSnapshot(snapshot), control: control}, nil
 }
 
-// ApplyPreparedProviderTx provisionally writes a candidate revision and active
-// pointer into the caller's shared transaction. Credential validation in that
-// transaction can then read the candidate intent. This method never commits,
-// rolls back, updates caches, notifies consumers, or publishes runtime state.
-// On any error the caller must roll back the whole transaction. Its return is
-// provisional until the outer commit and runtime publication are reconciled.
-func (a *Authority) ApplyPreparedProviderTx(ctx context.Context, tx *ledger.WriteTx, candidate *PreparedProviderChange) (uint64, error) {
-	if a == nil || a.ledger == nil || !tx.BelongsTo(a.ledger) || candidate == nil || candidate.authority != a {
+// ApplyPreparedProviderTx saves and publishes a provider candidate. The
+// transaction argument is unused (callers may pass nil). The change is live when
+// this returns, so the caller undoes its own work if a later step fails.
+func (a *Authority) ApplyPreparedProviderTx(ctx context.Context, _ *ledger.WriteTx, candidate *PreparedProviderChange) (uint64, error) {
+	if a == nil || a.ledger == nil || candidate == nil || candidate.authority != a {
 		return 0, credentialConfigMismatch("provider_candidate_owner")
 	}
-	if err := CheckRevisionTx(ctx, tx, candidate.expected); err != nil {
+	a.writeMu.Lock()
+	defer a.writeMu.Unlock()
+	if err := a.checkRevision(candidate.expected); err != nil {
 		return 0, err
 	}
-	if err := validateBindingIdentityHistoryTx(ctx, tx, candidate.next.Config); err != nil {
+	if err := a.validateBindingIdentityHistory(ctx, candidate.next.Config); err != nil {
 		return 0, err
 	}
-	if err := insertRevisionTx(ctx, tx, candidate.next); err != nil {
-		return 0, err
-	}
-	if _, err := tx.Exec(ctx, "UPDATE configuration_active SET revision=? WHERE singleton=1 AND revision=?", candidate.next.Revision, candidate.expected); err != nil {
+	if err := a.publishLocked(candidate.next, ""); err != nil {
 		return 0, err
 	}
 	return candidate.next.Revision, nil

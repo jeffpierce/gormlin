@@ -10,11 +10,11 @@ import (
 )
 
 // Snapshot is an immutable view of the configuration authority at one
-// revision. The authority copies every slice before storing or returning it.
+// in-process revision (a counter that restarts at 1 each boot). The authority copies every slice before storing or returning it.
 type Snapshot struct {
 	Config   Config
 	Revision uint64
-	// Source is the trusted entry point that created this durable revision.
+	// Source is the trusted entry point that created this revision.
 	// It is observer metadata only; consumers must not use it to authorize work.
 	Source string
 }
@@ -48,10 +48,15 @@ type Authority struct {
 	mu     sync.RWMutex
 	ledger *ledger.Ledger
 
-	applyMu  sync.Mutex
+	applyMu sync.Mutex
+	// writeMu serializes publication of a new configuration (durable.go
+	// publish). It replaces the ledger writer that used to order commits.
+	writeMu  sync.Mutex
 	config   Config
 	revision uint64
-	log      *slog.Logger
+	// source is the trusted entry point of the last applied change.
+	source string
+	log    *slog.Logger
 
 	nextSubscriberID            uint64
 	subscribers                 []subscriber
@@ -185,6 +190,7 @@ func (a *Authority) snapshotLocked() Snapshot {
 	return Snapshot{
 		Config:   cloneConfig(a.config),
 		Revision: a.revision,
+		Source:   a.source,
 	}
 }
 

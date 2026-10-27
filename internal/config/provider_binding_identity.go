@@ -2,11 +2,8 @@ package config
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
 	"fmt"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -23,75 +20,26 @@ type bindingIdentity struct {
 	BillingLaneID string
 }
 
-type bindingHistoryReader interface {
-	Query(context.Context, string, ...any) (*sql.Rows, error)
-}
-
-func (a *Authority) validateBindingIdentityHistory(ctx context.Context, candidate Config) error {
-	tx, err := a.ledger.BeginRead(ctx)
-	if err != nil {
-		return configError(seam.CodePolicyUnavailable, "binding_history_unavailable", "Provider binding identity history is unavailable.")
-	}
-	defer tx.Close()
-	return validateBindingIdentityHistoryTx(ctx, tx, candidate)
-}
-
-// validateBindingIdentityHistoryTx checks only IDs present in candidate. A
-// contradictory historical ID that is not being used by this mutation does
-// not block unrelated provider changes; an ID used by the candidate is held
-// conservatively when its history cannot be resolved to one tuple.
-func validateBindingIdentityHistoryTx(ctx context.Context, q bindingHistoryReader, candidate Config) error {
+// validateBindingIdentityHistory checks only IDs present in candidate against
+// the live configuration: a model binding ID keeps its provider coordinate.
+// Superseded configurations are not kept, so the check covers what is live now.
+// An ID the candidate uses that the live configuration cannot resolve to one
+// tuple is held conservatively.
+func (a *Authority) validateBindingIdentityHistory(_ context.Context, candidate Config) error {
 	want, err := bindingIdentities(candidate)
 	if err != nil || len(want) == 0 {
 		return err
 	}
-	rows, err := q.Query(ctx, "SELECT snapshot_json FROM configuration_revisions ORDER BY revision")
+	live := a.Current().Config
+	have, err := bindingIdentitiesFiltered(live, want)
 	if err != nil {
-		return configError(seam.CodePolicyUnavailable, "binding_history_unavailable", "Provider binding identity history is unavailable.")
+		return err
 	}
-	defer rows.Close()
-	have := make(map[string]bindingIdentity, len(want))
-	ambiguous := make(map[string]bool)
-	for rows.Next() {
-		var raw string
-		if err := rows.Scan(&raw); err != nil {
-			return configError(seam.CodePolicyUnavailable, "binding_history_unavailable", "Provider binding identity history is unreadable.")
-		}
-		var snapshot Config
-		if err := json.Unmarshal([]byte(raw), &snapshot); err != nil {
-			return configError(seam.CodePolicyUnavailable, "binding_history_invalid", "A saved provider binding identity snapshot is unreadable.")
-		}
-		past, err := bindingIdentitiesFiltered(snapshot, want)
-		if err != nil {
-			return err
-		}
-		for id, identity := range past {
-			if _, interested := want[id]; !interested {
-				continue
-			}
-			if prior, exists := have[id]; exists && prior != identity {
-				// A legacy selection hold may have persisted the coordinate with
-				// no model yet. That placeholder is not a binding assignment:
-				// retain a later explicit model, but never let a later placeholder
-				// erase an already-bound model.
-				if sameStableCoordinate(prior, identity) {
-					if bindingIdentityHistoryConflict(prior, identity) {
-						ambiguous[id] = true
-						continue
-					}
-					have[id] = mergeBindingIdentity(prior, identity)
-					continue
-				}
-				ambiguous[id] = true
-				continue
-			}
-			have[id] = identity
-		}
+	if err := compareBindingIdentityHistory(want, have, map[string]bool{}); err != nil {
+		a.log.Warn("model binding identity conflict", "module", "config", "cause", err.Error())
+		return err
 	}
-	if err := rows.Err(); err != nil {
-		return configError(seam.CodePolicyUnavailable, "binding_history_unavailable", "Provider binding identity history could not be read.")
-	}
-	return compareBindingIdentityHistory(want, have, ambiguous)
+	return nil
 }
 
 func compareBindingIdentityHistory(want, have map[string]bindingIdentity, ambiguous map[string]bool) error {
@@ -104,11 +52,6 @@ func compareBindingIdentityHistory(want, have map[string]bindingIdentity, ambigu
 		}
 	}
 	return nil
-}
-
-func bindingIdentityHistoryConflict(a, b bindingIdentity) bool {
-	return (a.VendorModelID != "" && b.VendorModelID != "" && a.VendorModelID != b.VendorModelID) ||
-		(a.BillingLaneID != "" && b.BillingLaneID != "" && a.BillingLaneID != b.BillingLaneID)
 }
 
 func sameStableCoordinate(a, b bindingIdentity) bool {
@@ -126,16 +69,6 @@ func bindingIdentityCompatible(prior, candidate bindingIdentity) bool {
 		return false
 	}
 	return true
-}
-
-func mergeBindingIdentity(a, b bindingIdentity) bindingIdentity {
-	if a.VendorModelID == "" {
-		a.VendorModelID = b.VendorModelID
-	}
-	if a.BillingLaneID == "" {
-		a.BillingLaneID = b.BillingLaneID
-	}
-	return a
 }
 
 func bindingIdentities(c Config) (map[string]bindingIdentity, error) {
@@ -182,6 +115,3 @@ func bindingIdentitiesFiltered(c Config, interested map[string]bindingIdentity) 
 func bindingIdentityConflict(id, reason string) error {
 	return configError(seam.CodeConfigConflict, "model_binding_identity_conflict", fmt.Sprintf("Provider binding %q cannot be reused: %s.", id, reason))
 }
-
-var _ bindingHistoryReader = (*ledger.ReadTx)(nil)
-var _ bindingHistoryReader = (*ledger.WriteTx)(nil)

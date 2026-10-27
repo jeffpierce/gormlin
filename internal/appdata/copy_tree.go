@@ -8,17 +8,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-
-	"github.com/jeffpierce/gormlin/internal/ledger"
 )
 
-const profileLedgerRelativePath = "ledger/gormlin-ledger.db"
-
 type treeManifest struct {
-	FileCount    int64
-	ByteCount    int64
-	TreeSHA256   string
-	LedgerBackup *ledger.BackupManifest
+	FileCount  int64
+	ByteCount  int64
+	TreeSHA256 string
 }
 
 type treeEntry struct {
@@ -26,35 +21,12 @@ type treeEntry struct {
 	info os.FileInfo
 }
 
-func copyTree(ctx context.Context, source, stage string, rootMode os.FileMode, selectedLedger string) (treeManifest, error) {
+func copyTree(ctx context.Context, source, stage string, rootMode os.FileMode) (treeManifest, error) {
 	var result treeManifest
 	var entries []treeEntry
 	sourceIdentity, err := canonicalProfilePath(source)
 	if err != nil {
 		return result, fmt.Errorf("appdata: resolve source identity: %w", err)
-	}
-	ledgerPath := filepath.Join(sourceIdentity, filepath.FromSlash(profileLedgerRelativePath))
-	if selectedLedger != "" {
-		ledgerPath, err = canonicalProfilePath(selectedLedger)
-		if err != nil {
-			return result, fmt.Errorf("appdata: resolve selected source ledger: %w", err)
-		}
-		if !isWithin(sourceIdentity, ledgerPath) {
-			return result, errors.New("appdata: selected source ledger is outside the explicit source root")
-		}
-	}
-	ledgerRelative, err := filepath.Rel(sourceIdentity, ledgerPath)
-	if err != nil {
-		return result, fmt.Errorf("appdata: resolve selected source ledger: %w", err)
-	}
-	ledgerRelative = filepath.Clean(ledgerRelative)
-	ledgerInfo, ledgerErr := os.Lstat(ledgerPath)
-	hasLedger := ledgerErr == nil
-	if ledgerErr != nil && !errors.Is(ledgerErr, os.ErrNotExist) {
-		return result, fmt.Errorf("appdata: inspect profile ledger: %w", ledgerErr)
-	}
-	if hasLedger && !ledgerInfo.Mode().IsRegular() {
-		return result, errors.New("appdata: profile ledger is not a regular file")
 	}
 	err = filepath.WalkDir(sourceIdentity, func(path string, item os.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -71,9 +43,6 @@ func copyTree(ctx context.Context, source, stage string, rootMode os.FileMode, s
 			return fmt.Errorf("appdata: resolve source entry: %w", err)
 		}
 		if rel == "." {
-			return nil
-		}
-		if hasLedger && isLedgerSidecar(rel, ledgerRelative) {
 			return nil
 		}
 		info, err := os.Lstat(path)
@@ -106,22 +75,6 @@ func copyTree(ctx context.Context, source, stage string, rootMode os.FileMode, s
 		}
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("appdata: unsupported profile entry type at %q", rel)
-		}
-		if hasLedger && filepath.Clean(rel) == ledgerRelative {
-			manifest, err := ledger.BackupExistingReadOnly(ctx, path, destination)
-			if err != nil {
-				return fmt.Errorf("appdata: snapshot profile ledger: %w", err)
-			}
-			if err := os.Chmod(destination, info.Mode().Perm()); err != nil {
-				return fmt.Errorf("appdata: preserve ledger mode: %w", err)
-			}
-			_ = os.Remove(destination + ".manifest.json")
-			copy := manifest
-			result.LedgerBackup = &copy
-			result.FileCount++
-			result.ByteCount += manifest.ByteCount
-			entries = append(entries, treeEntry{path: destination, info: info})
-			return nil
 		}
 		bytes, err := copyRegular(ctx, path, destination, info)
 		if err != nil {
@@ -162,17 +115,6 @@ func stagedEntryPath(stage, rel string) (string, error) {
 		return "", errors.New("appdata: source entry escapes the staging directory")
 	}
 	return destination, nil
-}
-
-func isLedgerSidecar(rel, ledgerRelative string) bool {
-	name := filepath.Clean(rel)
-	ledger := filepath.Clean(ledgerRelative)
-	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
-		if name == ledger+suffix {
-			return true
-		}
-	}
-	return false
 }
 
 func copyRegular(ctx context.Context, source, destination string, before os.FileInfo) (int64, error) {

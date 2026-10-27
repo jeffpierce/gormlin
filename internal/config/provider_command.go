@@ -4,10 +4,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"math"
 	"strings"
 	"time"
@@ -26,46 +24,18 @@ type providerCommandDigestInput struct {
 	CredentialPlanDigest string                   `json:"credential_plan_digest"`
 }
 
-func (a *Authority) LookupProviderCommand(ctx context.Context, cmd ProviderCommand) (ProviderCommandReceipt, bool, error) {
+// LookupProviderCommand validates the command and reports that no earlier
+// receipt exists: provider command receipts are not retained, so a command is
+// never recognized as a replay.
+func (a *Authority) LookupProviderCommand(_ context.Context, cmd ProviderCommand) (ProviderCommandReceipt, bool, error) {
 	cmd = cloneProviderCommand(cmd)
-	digest, err := validateProviderCommand(cmd)
-	if err != nil {
+	if _, err := validateProviderCommand(cmd); err != nil {
 		return ProviderCommandReceipt{}, false, err
 	}
 	if a == nil || a.ledger == nil {
-		return ProviderCommandReceipt{}, false, configError(seam.CodePolicyUnavailable, "ledger_missing", "Durable configuration is unavailable.")
+		return ProviderCommandReceipt{}, false, configError(seam.CodePolicyUnavailable, "homes_missing", "Durable configuration is unavailable.")
 	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	tx, err := a.ledger.BeginRead(ctx)
-	if err != nil {
-		return ProviderCommandReceipt{}, false, err
-	}
-	defer tx.Close()
-	return lookupProviderCommandTx(ctx, tx, cmd.CommandID, digest)
-}
-
-func lookupProviderCommandTx(ctx context.Context, q configReader, commandID seam.OpaqueID, digest string) (ProviderCommandReceipt, bool, error) {
-	var savedDigest, raw string
-	err := q.QueryRow(ctx, "SELECT request_digest,receipt_json FROM provider_command_receipts WHERE command_id=?", commandID).Scan(&savedDigest, &raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ProviderCommandReceipt{}, false, nil
-	}
-	if err != nil {
-		return ProviderCommandReceipt{}, false, err
-	}
-	if savedDigest != digest {
-		return ProviderCommandReceipt{}, false, configError(seam.CodeConfigConflict, "provider_command_reused", "This provider command ID was already used for a different request.")
-	}
-	receipt, err := decodeProviderReceipt(raw)
-	if err != nil {
-		return ProviderCommandReceipt{}, false, err
-	}
-	if receipt.CommandID != commandID || receipt.RequestDigest != digest {
-		return ProviderCommandReceipt{}, false, configError(seam.CodePolicyUnavailable, "provider_command_receipt_mismatch", "The saved provider command receipt does not match its command.")
-	}
-	return receipt, true, nil
+	return ProviderCommandReceipt{}, false, nil
 }
 
 func (a *Authority) PrepareProviderCommand(ctx context.Context, cmd ProviderCommand, candidate *PreparedProviderChange) (*PreparedProviderCommand, error) {
@@ -75,14 +45,7 @@ func (a *Authority) PrepareProviderCommand(ctx context.Context, cmd ProviderComm
 		return nil, err
 	}
 	if a == nil || a.ledger == nil {
-		return nil, configError(seam.CodePolicyUnavailable, "ledger_missing", "Durable configuration is unavailable.")
-	}
-	saved, found, err := a.LookupProviderCommand(ctx, cmd)
-	if err != nil {
-		return nil, err
-	}
-	if found {
-		return &PreparedProviderCommand{authority: a, command: cmd, digest: digest, receipt: saved, replay: true}, nil
+		return nil, configError(seam.CodePolicyUnavailable, "homes_missing", "Durable configuration is unavailable.")
 	}
 	if candidate == nil || candidate.authority != a {
 		return nil, configError(seam.CodeConfigInvalid, "provider_candidate_owner", "The provider candidate belongs to a different configuration authority.")
@@ -109,15 +72,7 @@ func (a *Authority) commandMatchesCandidate(ctx context.Context, cmd ProviderCom
 	if err != nil || !bytes.Equal(desiredRaw, candidateRaw) {
 		return configError(seam.CodeConfigConflict, "provider_desired_changed", "The provider desired state differs from the prepared candidate.")
 	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	tx, err := a.ledger.BeginRead(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Close()
-	current, err := readRevision(ctx, tx, cmd.ExpectedRevision)
+	current, err := a.revisionSnapshot(cmd.ExpectedRevision)
 	if err != nil {
 		return err
 	}
