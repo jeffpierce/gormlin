@@ -122,8 +122,12 @@ func newChildRouteObserver(t *testing.T) *childRouteObserver {
 	}
 	// The real journal admitted the controlled parent; no executor or provider
 	// adapter is started, so no generation request can leave this observer.
+	// The child tool registers turn ownership through a real (runtime-less)
+	// message authority; a zero-value Authority has no logger and panics.
+	messages := message.New(message.Config{Store: f.store, Journal: f.store, LiveControls: f.store})
+	t.Cleanup(messages.Close)
 	f.registry = tools.NewRegistry()
-	f.registry.RegisterRich(toolschild.Definition(), toolschild.Handler(toolschild.Config{Lifetime: f.ctx, Store: f.store, Messages: &message.Authority{},
+	f.registry.RegisterRich(toolschild.Definition(), toolschild.Handler(toolschild.Config{Lifetime: f.ctx, Store: f.store, Messages: messages,
 		ReadConfig: f.config.Read, QualifyRouteModel: routeModelChoiceReader(f.config, f.inventory)}))
 	return f
 }
