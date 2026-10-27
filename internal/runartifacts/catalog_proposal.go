@@ -3,7 +3,6 @@ package runartifacts
 import (
 	"context"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -87,9 +86,9 @@ func (f catalogProposalFile) normalized() seam.ReviewFile {
 	return out
 }
 
-func (s *Store) addCatalogProposalFile(ctx context.Context, tx *ledger.WriteTx, proposal seam.OpaqueID, state string, revision int64, agentName, repository, snapshotDigest, reviewDigest string, fallback *seam.RunArtifactSourceRef, file seam.ReviewFile, diffEligible bool, observations map[string]pathObservation, out *catalogSnapshot) {
+func (s *Store) addCatalogProposalFile(ctx context.Context, proposal seam.OpaqueID, state string, revision int64, agentName, repository, snapshotDigest, reviewDigest string, fallback *seam.RunArtifactSourceRef, file seam.ReviewFile, diffEligible bool, observations map[string]pathObservation, out *catalogSnapshot) {
 	location := canonicalLocationID(repository, "workspace", file.Path)
-	group, fileState, commit, landingRef := proposalFileState(ctx, tx, proposal, state, repository, location, snapshotDigest, reviewDigest, file.Path, reviewFileChanged(file), observations, out)
+	group, fileState, commit, landingRef := proposalFileState(ctx, s.sources, proposal, state, repository, location, snapshotDigest, reviewDigest, file.Path, reviewFileChanged(file), observations, out)
 	if group == "" {
 		return
 	}
@@ -97,7 +96,7 @@ func (s *Store) addCatalogProposalFile(ctx context.Context, tx *ledger.WriteTx, 
 	if landingRef != nil {
 		refs = append(refs, *landingRef)
 	}
-	refs = append(refs, proposalInverseRefs(ctx, tx, proposal, repository, location, snapshotDigest, revision)...)
+	refs = append(refs, proposalInverseRefs(ctx, s.sources, proposal, repository, location, snapshotDigest, revision)...)
 	item := seam.RunArtifactFile{ArtifactID: logicalArtifactID(location, file.Path), Group: group, Kind: fileKind(file.Path), LocationID: location, Repository: repository, Path: file.Path, State: fileState, ShortCommit: shortCommit(commit), AgentName: agentName, Sources: refs}
 	if diffEligible && group == seam.RunArtifactUncommitted && proposalDiffMatches(observations, repository, file.Path, file.AfterSHA256, file.Disposition) {
 		item.Action = &seam.RunArtifactAction{Kind: "diff", SourceID: proposal, ProposalID: proposal, Revision: revision, Digest: reviewDigest, Path: file.Path, LocationID: location}

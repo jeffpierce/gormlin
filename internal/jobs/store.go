@@ -1,98 +1,210 @@
+// Package jobs is the command-job lifecycle authority. Each job is one file,
+// jobs/<job_id>.json, written through internal/jobfiles with kind "command";
+// its body is the job record (command, producer, outcome, output coverage)
+// and, for a foreground job, its waiter (the parent to tell when a detached
+// job ends). Control actions and the pending result delivery of a detached
+// job are in-process state that ends when Gormlin exits. The Store contains no
+// process handles and never performs an OS operation.
 package jobs
 
 import (
 	"context"
-	"database/sql"
+	"encoding/json"
 	"errors"
 	"log/slog"
-	"time"
+	"sort"
+	"sync"
 
+	"github.com/jeffpierce/gormlin/internal/filestore"
+	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Store is the durable command-job lifecycle authority. It contains no
-// process handles and never performs an OS operation.
+// Kind is the jobfiles kind of every file this package owns.
+const Kind = "command"
+
+// body is the "body" of a command job file.
+type body struct {
+	Record seam.JobRecord  `json:"record"`
+	Waiter *seam.JobWaiter `json:"waiter,omitempty"`
+}
+
+// Store serializes every read-modify-write of a command job file under mu.
 type Store struct {
-	ledger *ledger.Ledger
-	log    *slog.Logger
+	files *filestore.Store
+	jobs  *jobfiles.Store
+	log   *slog.Logger
+
+	mu          sync.Mutex
+	active      map[seam.JobTarget]struct{}                   // non-terminal jobs this process knows of
+	actions     map[seam.JobTarget][]seam.JobAction           // control progress, in-process only
+	outbox      map[seam.OpaqueID]*seam.JobResultOutboxRecord // pending result deliveries, in-process only
+	outboxByJob map[seam.JobTarget]seam.OpaqueID
 }
 
 var _ seam.JobRepository = (*Store)(nil)
 
+// NewStore binds the command-job lifecycle to the homes of l: job files under
+// jobs/ through the jobs home. The ledger itself is not used.
 func NewStore(l *ledger.Ledger, log *slog.Logger) *Store {
+	if l == nil {
+		return newStore(nil, nil, log)
+	}
+	h := l.Homes()
+	return newStore(h.Files, h.Jobs, log)
+}
+
+func newStore(files *filestore.Store, jobs *jobfiles.Store, log *slog.Logger) *Store {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Store{ledger: l, log: log.With("module", "jobs")}
-}
-
-func (s *Store) write(ctx context.Context) (*ledger.WriteTx, error) {
-	if s == nil || s.ledger == nil {
-		return nil, jobErr(seam.CodeJobInvalid, "job ledger is unavailable")
+	return &Store{
+		files: files, jobs: jobs, log: log.With("module", "jobs"),
+		active:  map[seam.JobTarget]struct{}{},
+		actions: map[seam.JobTarget][]seam.JobAction{},
+		outbox:  map[seam.OpaqueID]*seam.JobResultOutboxRecord{}, outboxByJob: map[seam.JobTarget]seam.OpaqueID{},
 	}
-	return s.ledger.BeginWrite(ctx)
 }
 
-func (s *Store) read(ctx context.Context) (*ledger.ReadTx, error) {
-	if s == nil || s.ledger == nil {
-		return nil, jobErr(seam.CodeJobInvalid, "job ledger is unavailable")
+// load reads the job file of target. The caller holds mu.
+func (s *Store) load(target seam.JobTarget) (body, error) {
+	if s == nil || s.jobs == nil {
+		return body{}, jobErr(seam.CodeJobInvalid, "job files are unavailable")
 	}
-	return s.ledger.BeginRead(ctx)
+	job, err := s.jobs.Read(string(target.JobID))
+	if jobfiles.IsMissing(err) {
+		return body{}, jobErr(seam.CodeJobMissing, "job target was not found")
+	}
+	if err != nil {
+		return body{}, storeErr("read job file", err)
+	}
+	return decodeBody(job, target)
 }
 
-func scanJob(row interface{ Scan(...any) error }) (seam.JobRecord, error) {
-	var (
-		jobID, attemptID, principal, host, digest, producerJSON, recordJSON string
-		state, outcome, created, updated                                    string
-		control                                                             int64
-	)
-	if err := row.Scan(&jobID, &attemptID, &principal, &host, &digest, &producerJSON, &recordJSON,
-		&state, &outcome, &control, &created, &updated); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return seam.JobRecord{}, jobErr(seam.CodeJobMissing, "job target was not found")
+func decodeBody(job jobfiles.Job, target seam.JobTarget) (body, error) {
+	var b body
+	if job.Kind != Kind {
+		return b, jobErr(seam.CodeJobMissing, "job target was not found")
+	}
+	if err := json.Unmarshal(job.Body, &b); err != nil {
+		return b, storeErr("decode job file", err)
+	}
+	if b.Record.JobID != seam.OpaqueID(job.ID) || (target.JobAttemptID != "" && b.Record.JobAttemptID != target.JobAttemptID) {
+		return b, jobErr(seam.CodeJobMissing, "job target was not found")
+	}
+	return b, nil
+}
+
+// save replaces the job file with b. The envelope state is derived from the
+// record here and nowhere else. The caller holds mu.
+func (s *Store) save(b body) error {
+	raw, err := json.Marshal(b)
+	if err != nil {
+		return storeErr("encode job file", err)
+	}
+	r := b.Record
+	state, cause := jobfiles.StateRunning, ""
+	if r.State == seam.JobTerminal {
+		cause = r.ReasonCode
+		switch r.Outcome {
+		case seam.JobSucceeded:
+			state, cause = jobfiles.StateDone, ""
+		case seam.JobFailed:
+			state = jobfiles.StateFailed
+		case seam.JobCancelled:
+			state = jobfiles.StateCancelled
+		default:
+			state = jobfiles.StateInterrupted
 		}
-		return seam.JobRecord{}, safeDBError("read job", err)
 	}
-	var record seam.JobRecord
-	if err := decode(recordJSON, &record); err != nil {
-		return seam.JobRecord{}, safeDBError("decode job record", err)
-	}
-	// These columns are the query/index authority; repair only fields that the
-	// JSON projection could not have represented, never the command body.
-	record.JobID, record.JobAttemptID = seam.OpaqueID(jobID), seam.OpaqueID(attemptID)
-	record.Producer.PrincipalID, record.Producer.HostID = seam.OpaqueID(principal), seam.OpaqueID(host)
-	record.RequestDigest = digest
-	record.State, record.Outcome = seam.JobState(state), seam.JobOutcome(outcome)
-	record.ControlRevision = control
-	return record, nil
+	err = s.jobs.Write(jobfiles.Job{
+		ID: string(r.JobID), Kind: Kind, State: state, Cause: cause,
+		Owner:     jobfiles.Owner{ConversationID: string(r.Producer.ConversationID), StandingAgentID: string(r.Producer.StandingAgentID)},
+		CreatedAt: r.CreatedAt, Body: raw,
+	})
+	return storeErr("write job file", err)
 }
 
-func loadJob(ctx context.Context, tx interface {
-	QueryRow(context.Context, string, ...any) *sql.Row
-}, target seam.JobTarget) (seam.JobRecord, error) {
-	return scanJob(tx.QueryRow(ctx, `SELECT job_id,job_attempt_id,principal_id,host_id,request_digest,producer_json,record_json,state,outcome,control_revision,created_at,updated_at FROM command_jobs WHERE job_id=? AND job_attempt_id=?`, target.JobID, target.JobAttemptID))
-}
-
-func putJob(ctx context.Context, tx *ledger.WriteTx, record seam.JobRecord) error {
-	raw, err := encode(record)
+// all returns every readable command job, oldest first. Unreadable files are
+// logged by jobfiles or here and skipped.
+func (s *Store) all() ([]body, error) {
+	files, err := s.jobs.List(Kind)
 	if err != nil {
-		return safeDBError("encode job record", err)
+		return nil, storeErr("list job files", err)
 	}
-	producer, err := encode(record.Producer)
-	if err != nil {
-		return safeDBError("encode job producer", err)
+	out := make([]body, 0, len(files))
+	for _, job := range files {
+		b, err := decodeBody(job, seam.JobTarget{})
+		if err != nil {
+			s.log.Error("command job file skipped", "job_id", job.ID, "decision", "skip", "error", err.Error())
+			continue
+		}
+		out = append(out, b)
 	}
-	_, err = tx.Exec(ctx, `UPDATE command_jobs SET principal_id=?,host_id=?,request_digest=?,producer_json=?,record_json=?,state=?,outcome=?,control_revision=?,updated_at=? WHERE job_id=? AND job_attempt_id=?`,
-		record.Producer.PrincipalID, record.Producer.HostID, record.RequestDigest, producer, raw,
-		record.State, record.Outcome, record.ControlRevision, record.UpdatedAt.UTC().Format(time.RFC3339Nano), record.JobID, record.JobAttemptID)
-	return safeDBError("update job", err)
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i].Record, out[j].Record
+		if !a.CreatedAt.Equal(b.CreatedAt) {
+			return a.CreatedAt.Before(b.CreatedAt)
+		}
+		return a.JobID < b.JobID
+	})
+	return out, nil
 }
 
 func (s *Store) logState(record seam.JobRecord, event string) {
-	s.log.Info("job lifecycle receipt", "receipt", true, "event", event,
+	s.log.Info("job lifecycle", "event", event,
 		"job_id", record.JobID, "job_attempt_id", record.JobAttemptID,
 		"principal_id", record.Producer.PrincipalID, "host_id", record.Producer.HostID,
-		"state", record.State, "outcome", record.Outcome,
-		"control_revision", record.ControlRevision)
+		"state", record.State, "outcome", record.Outcome, "control_revision", record.ControlRevision)
+}
+
+// RecordOutput is the only writer of JobRecord.Output.
+func (s *Store) RecordOutput(_ context.Context, target seam.JobTarget, coverage seam.JobOutputCoverage) error {
+	if err := validateTarget(target); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, err := s.load(target)
+	if err != nil {
+		return err
+	}
+	b.Record.Output = &coverage
+	if err := s.save(b); err != nil {
+		return err
+	}
+	s.log.Info("job output coverage recorded", "job_id", target.JobID, "job_attempt_id", target.JobAttemptID,
+		"durable_through", coverage.DurableThrough, "retained_bytes", coverage.RetainedBytes,
+		"dropped_bytes", coverage.DroppedBytes, "closed", coverage.Closed, "loss_reasons", coverage.LossReasons)
+	return nil
+}
+
+// OutputReserved sums what every retained command job has reserved.
+func (s *Store) OutputReserved(context.Context) (int64, int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	jobs, err := s.all()
+	if err != nil {
+		return 0, 0, err
+	}
+	var bytes, chunks int64
+	for _, b := range jobs {
+		if out := b.Record.Output; out != nil {
+			bytes += out.ReservedBytes
+			chunks += out.ReservedChunks
+		}
+	}
+	return bytes, chunks, nil
+}
+
+func storeErr(op string, err error) error {
+	if err == nil {
+		return nil
+	}
+	var typed *Error
+	if errors.As(err, &typed) {
+		return err
+	}
+	return &Error{Code: seam.CodeJobInvalid, Message: op + " failed", cause: err}
 }

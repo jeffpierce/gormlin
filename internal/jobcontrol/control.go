@@ -135,7 +135,7 @@ func (a *Authority) finishActions(job seam.JobRecord) {
 }
 
 // Close starts owned shutdown once. A caller timeout stops waiting only; durable
-// intent and owned cleanup continue. The host should keep the ledger open until
+// intent and owned cleanup continue. The host should keep the job files writable until
 // it can observe a completed Close or report an explicitly incomplete shutdown.
 func (a *Authority) Close(ctx context.Context) error {
 	a.closeOnce.Do(func() { a.closing.Store(true); go a.shutdown() })

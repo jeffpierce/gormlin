@@ -36,10 +36,11 @@ type JobSettlement struct {
 	Exit             *JobProcessExit
 }
 
-// JobRepository owns lifecycle/control SQL in the shared operational ledger.
-// Methods take short transactions only; OS creation/termination/output waits
-// never occur inside them. Every mutation checks the exact target and owner.
-// Identity and JSON types live here; schema and SQL live only in internal/jobs.
+// JobRepository owns the lifecycle of command jobs: one file per job
+// (jobs/<job_id>.json) plus in-process control state. OS creation, termination
+// and output waits never occur inside a method. Every mutation checks the
+// exact target and owner. Identity and JSON types live here; the files live
+// only in internal/jobs.
 type JobRepository interface {
 	// Admit first checks principal+operation+tool-call exact replay, then bounds.
 	// It mints job/attempt/receipt identities once. Changed digest/provenance

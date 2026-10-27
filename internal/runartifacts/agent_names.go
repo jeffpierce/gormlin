@@ -2,8 +2,9 @@ package runartifacts
 
 import (
 	"context"
-	"database/sql"
+	"encoding/json"
 	"fmt"
+	"sort"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -12,43 +13,32 @@ const agentNameBatch = 33
 
 func (s *Store) readRunAgentNames(ctx context.Context, endpoint seam.SurfaceEndpoint, run seam.OpaqueID) map[seam.OpaqueID]string {
 	out := map[seam.OpaqueID]string{}
-	if s == nil || s.ledger == nil {
+	if s == nil || s.sources == nil {
 		return out
 	}
-	tx, err := s.ledger.BeginRead(ctx)
+	if s.endpoints != nil {
+		if err := s.endpoints.ValidateEndpointReadTx(ctx, nil, endpoint); err != nil {
+			s.logAgentNameIssue(ctx, run, "proposal_ids_unavailable", 0, fmt.Sprintf("%T", err))
+			return out
+		}
+	}
+	proposals, err := s.sources.ReviewProposals(ctx, string(endpoint.PrincipalID), run)
 	if err != nil {
 		s.logAgentNameIssue(ctx, run, "proposal_ids_unavailable", 0, fmt.Sprintf("%T", err))
 		return out
 	}
-	if s.endpoints != nil {
-		err = s.endpoints.ValidateEndpointReadTx(ctx, tx, endpoint)
-	}
+	seen := map[string]bool{}
 	ids := make([]seam.OpaqueID, 0)
-	if err == nil {
-		var rows *sql.Rows
-		rows, err = tx.Query(ctx, `SELECT DISTINCT json_extract(snapshot_json,'$.standing_agent_id') FROM review_proposals WHERE principal_id=? AND run_id=? AND json_extract(snapshot_json,'$.standing_agent_id')<>'' ORDER BY 1`, string(endpoint.PrincipalID), string(run))
-		if err == nil {
-			for rows.Next() {
-				var id string
-				if err = rows.Scan(&id); err != nil {
-					break
-				}
-				ids = append(ids, seam.OpaqueID(id))
-			}
-			if err == nil {
-				err = rows.Err()
-			}
-			_ = rows.Close()
+	for _, proposal := range proposals {
+		var snapshot struct {
+			StandingAgentID string `json:"standing_agent_id"`
+		}
+		if json.Unmarshal([]byte(proposal.SnapshotJSON), &snapshot) == nil && snapshot.StandingAgentID != "" && !seen[snapshot.StandingAgentID] {
+			seen[snapshot.StandingAgentID] = true
+			ids = append(ids, seam.OpaqueID(snapshot.StandingAgentID))
 		}
 	}
-	closeErr := tx.Close()
-	if err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		s.logAgentNameIssue(ctx, run, "proposal_ids_unavailable", len(ids), fmt.Sprintf("%T", err))
-		return out
-	}
+	sort.Slice(ids, func(a, b int) bool { return ids[a] < ids[b] })
 	if len(ids) == 0 {
 		return out
 	}

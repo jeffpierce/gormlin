@@ -2,17 +2,17 @@ package runartifacts
 
 import (
 	"context"
+	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func proposalInverseRefs(ctx context.Context, tx *ledger.WriteTx, proposal seam.OpaqueID, repository, location, snapshotDigest string, revision int64) []seam.RunArtifactSourceRef {
-	var task, raw, created string
-	err := tx.QueryRow(ctx, `SELECT task_id,receipt_json,created_at FROM review_actions WHERE proposal_id=? AND action IN('revert','reconcile_revert','repair_revert') AND receipt_json<>'' ORDER BY created_at DESC,task_id DESC LIMIT 1`, string(proposal)).Scan(&task, &raw, &created)
-	if err != nil {
+func proposalInverseRefs(ctx context.Context, sources RunSources, proposal seam.OpaqueID, repository, location, snapshotDigest string, revision int64) []seam.RunArtifactSourceRef {
+	row, found, err := sources.LatestReviewAction(ctx, proposal, "revert", "reconcile_revert", "repair_revert")
+	if err != nil || !found {
 		return nil
 	}
+	task, raw, created := row.TaskID, row.ReceiptJSON, row.CreatedAt.UTC().Format(time.RFC3339Nano)
 	var receipt struct {
 		SchemaVersion string `json:"schema_version"`
 		Repositories  []struct {

@@ -1,47 +1,18 @@
 package joboutput
 
 import (
-	"context"
 	"encoding/json"
-	"io"
-	"log/slog"
-	"path/filepath"
 	"testing"
 
-	_ "github.com/jeffpierce/gormlin/internal/browser/ownership"
-	_ "github.com/jeffpierce/gormlin/internal/conversation"
-	"github.com/jeffpierce/gormlin/internal/jobs"
-	"github.com/jeffpierce/gormlin/internal/ledger"
-	"github.com/jeffpierce/gormlin/internal/objects"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 func TestEmptyOutputWireUsesArrays(t *testing.T) {
-	ctx := context.Background()
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	root := t.TempDir()
-	l, err := ledger.Open(ctx, filepath.Join(root, "ledger.db"), log)
-	if err != nil {
+	ctx, store, target, owner := newFixture(t)
+	if _, err := store.Open(ctx, target, owner); err != nil {
 		t.Fatal(err)
 	}
-	defer l.Close()
-	if _, _, err = l.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
-	owner := seam.HostProcessIdentity{MachineID: "wire-machine", PID: 1, CreationToken: "wire-owner"}
-	repo := jobs.NewStore(l, log)
-	admission, err := repo.Admit(ctx, seam.JobStartIntent{
-		Producer:      seam.JobProducer{PrincipalID: "wire-principal", HostID: "wire-host", OperationID: "wire-operation", ToolCallID: "wire-call"},
-		RequestDigest: "wire-query", Owner: owner, Command: seam.JobCommand{Command: "wire-test"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	store := NewStore(l, objects.Store{Root: filepath.Join(root, "objects")}, repo, log)
-	if _, err = store.Open(ctx, admission.Job.JobTarget, owner); err != nil {
-		t.Fatal(err)
-	}
-	page, err := store.Read(ctx, seam.JobOutputQuery{JobTarget: admission.Job.JobTarget})
+	page, err := store.Read(ctx, seam.JobOutputQuery{JobTarget: target})
 	if err != nil {
 		t.Fatal(err)
 	}

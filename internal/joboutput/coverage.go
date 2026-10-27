@@ -22,6 +22,9 @@ type outputChunk struct {
 	data   []byte
 }
 
+// capture owns one job's bounded queue and its append worker. row is the
+// coverage of what the worker has written; the fields below it belong to the
+// producer side (Offer) and merge into row when the capture finishes.
 type capture struct {
 	store  *Store
 	target seam.JobTarget
@@ -30,6 +33,7 @@ type capture struct {
 	done   chan struct{}
 
 	mu              sync.Mutex
+	row             captureRow
 	queueBytes      int
 	observedThrough int64
 	droppedBytes    int64
@@ -42,12 +46,11 @@ type capture struct {
 }
 
 func newCapture(store *Store, target seam.JobTarget) *capture {
-	c := &capture{
+	return &capture{
 		store: store, target: target, wake: make(chan struct{}, 1),
 		done: make(chan struct{}), lossReasons: map[string]bool{},
+		row: captureRow{target: target, lossReasons: []string{}},
 	}
-	go c.publishLoop()
-	return c
 }
 
 var _ seam.JobOutputCapture = (*capture)(nil)
@@ -132,23 +135,29 @@ func (c *capture) Finish(ctx context.Context, drainComplete bool) (seam.JobOutpu
 	}
 }
 
-func (c *capture) Snapshot(ctx context.Context) (seam.JobOutputCoverage, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	coverage, err := c.store.inspect(ctx, c.target)
-	if err != nil {
-		return seam.JobOutputCoverage{}, err
-	}
+func (c *capture) Snapshot(context.Context) (seam.JobOutputCoverage, error) {
+	return c.coverage(), nil
+}
+
+// coverage is the live view: what is written, plus what the producer side has
+// observed or dropped before the worker caught up.
+func (c *capture) coverage() seam.JobOutputCoverage {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	row := c.row
+	row.lossReasons = append([]string{}, row.lossReasons...)
+	if !row.closed {
+		row.unknownTail = true
+		row.addReason(lossUnknownTail)
+	}
+	coverage := row.coverage()
 	if !c.closed {
 		observed := c.observedThrough
 		coverage.ObservedThrough = &observed
 		coverage.DroppedBytes += c.droppedBytes
 		coverage.LossReasons = mergeReasons(coverage.LossReasons, c.lossReasons)
 	}
-	return coverage, nil
+	return coverage
 }
 
 func mergeReasons(existing []string, additions map[string]bool) []string {
@@ -190,14 +199,11 @@ func (c *capture) publishLoop() {
 		}
 		c.queueBytes -= len(chunk.data)
 		c.mu.Unlock()
-		if err := c.store.publishChunk(context.Background(), c.target, chunk); err != nil && firstErr == nil {
+		if err := c.publishChunk(chunk); err != nil && firstErr == nil {
 			firstErr = err
 		}
 	}
-	c.mu.Lock()
-	drain, observed, dropped, reasons := c.finishDrain, c.observedThrough, c.droppedBytes, c.lossReasons
-	c.mu.Unlock()
-	coverage, err := c.store.finishCapture(context.Background(), c.target, drain, observed, dropped, reasons, firstErr != nil)
+	coverage, err := c.finishCapture(firstErr != nil)
 	if firstErr != nil && err == nil {
 		err = firstErr
 	}

@@ -28,25 +28,12 @@ type commitScopeFact struct {
 
 func (s *Store) observeCommitScope(ctx context.Context, caller seam.RunArtifactCaller, repository, commit string) string {
 	fact := commitScopeFact{Decision: "unobserved", Commit: commit, Repository: repository, ObservedAt: time.Now().UTC(), OperationID: caller.OperationID, TaskID: caller.TaskID, AttemptID: caller.AttemptID}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		fact.ObservationErr = "ledger_read"
-		return encodeCommitScope(fact)
-	}
-	var started string
-	err = tx.QueryRow(ctx, `SELECT created_at FROM dag_runs WHERE run_id=?`, string(caller.RunID)).Scan(&started)
-	if closeErr := tx.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
+	run, err := s.sources.ReadRun(ctx, caller.RunID)
+	if err != nil || run.CreatedAt.IsZero() {
 		fact.ObservationErr = "run_interval"
 		return encodeCommitScope(fact)
 	}
-	fact.RunStartedAt, err = time.Parse(time.RFC3339Nano, started)
-	if err != nil {
-		fact.ObservationErr = "run_interval"
-		return encodeCommitScope(fact)
-	}
+	fact.RunStartedAt = run.CreatedAt
 	reflog, err := git(ctx, repository, "reflog", "--all", "--max-count=10000", "--date=unix", "--format=%H%x00%gs%x00%gD")
 	if err != nil {
 		fact.ObservationErr = "reflog_read"

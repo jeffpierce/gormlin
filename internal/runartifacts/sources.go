@@ -1,0 +1,57 @@
+package runartifacts
+
+import (
+	"context"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// RunSources reads what other owners keep about a run: the DAG run job, its
+// review proposals and review actions, and its exported logs. Nothing here is
+// stored by this package.
+type RunSources interface {
+	ReadRun(ctx context.Context, run seam.OpaqueID) (RunInfo, error)
+	ReviewProposals(ctx context.Context, principal string, run seam.OpaqueID) ([]ProposalRow, error)
+	ReviewProposal(ctx context.Context, proposal seam.OpaqueID, principal string, run seam.OpaqueID) (ProposalRow, error)
+	// LatestReviewAction returns the newest recorded action of the proposal
+	// with a receipt and one of the named actions; ok is false when none.
+	LatestReviewAction(ctx context.Context, proposal seam.OpaqueID, actions ...string) (ReviewActionRow, bool, error)
+	LogExports(ctx context.Context, principal string, run seam.OpaqueID) ([]LogExportRow, error)
+}
+
+type RunInfo struct {
+	Principal                                                 string
+	Revision                                                  int64
+	CreatedAt                                                 time.Time
+	ParentConversationID, ParentStandingAgentID, ParentHeadID string
+	ParentGeneration                                          int64
+	ParentBindingJSON                                         string
+}
+
+type ProposalRow struct {
+	ID           seam.OpaqueID
+	SnapshotJSON string
+	State        string
+	Revision     int64
+	CreatedAt    time.Time
+}
+
+type ReviewActionRow struct {
+	TaskID, Action, State, ReceiptJSON string
+	CreatedAt                          time.Time
+}
+
+type LogExportRow struct {
+	CommandID, ReceiptID, Path, Digest, MediaType string
+	Size                                          int64
+	CreatedAt                                     time.Time
+	RunRevision                                   int64
+}
+
+// SetRunSources connects the owners of run, review and log-export state.
+func (s *Store) SetRunSources(sources RunSources) {
+	if s != nil && sources != nil {
+		s.sources = sources
+	}
+}

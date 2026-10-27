@@ -2,7 +2,6 @@ package runartifacts
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"path/filepath"
@@ -10,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -21,27 +19,14 @@ func jsonUnmarshalBounded(raw string, target any) error {
 	return json.Unmarshal([]byte(raw), target)
 }
 
-func (s *Store) readOpenReceipts(ctx context.Context, tx *ledger.WriteTx, run seam.OpaqueID, principal string, out *catalogSnapshot) error {
-	rows, err := tx.Query(ctx, `SELECT command_id,receipt_json FROM run_artifact_open_commands WHERE principal_id=? AND run_id=? ORDER BY created_at,command_id`, principal, string(run))
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id, raw string
-		var receipt seam.RunArtifactsOpenReceipt
-		if err = rows.Scan(&id, &raw); err != nil {
-			return err
-		}
-		if jsonUnmarshalBounded(raw, &receipt) != nil || string(receipt.CommandID) != id {
-			return artifactError("open_receipt_corrupt", "A retained artifact action receipt is invalid.")
-		}
+func (s *Store) readOpenReceipts(_ context.Context, run seam.OpaqueID, principal string, out *catalogSnapshot) error {
+	for _, receipt := range s.mem.opensFor(seam.OpaqueID(principal), run) {
 		if receipt.State == "launching" {
 			receipt = uncertainReceipt(receipt)
 		}
 		out.OpenReceipts = append(out.OpenReceipts, receipt)
 	}
-	return rows.Err()
+	return nil
 }
 
 func encodeCursor(offset int) string {
@@ -63,13 +48,6 @@ func nullableInt(v *int) any {
 		return nil
 	}
 	return *v
-}
-func nullableIntPointer(v sql.NullInt64) *int {
-	if !v.Valid {
-		return nil
-	}
-	x := int(v.Int64)
-	return &x
 }
 func countGroup(files []seam.RunArtifactFile, group seam.RunArtifactGroup) int {
 	n := 0

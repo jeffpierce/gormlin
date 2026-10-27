@@ -16,70 +16,32 @@ type pathObservation struct {
 }
 
 // observeRunPaths reads only paths already named by retained run publications
-// or review manifests. Git and filesystem work runs after the ledger snapshot
-// closes; it never enumerates a checkout.
+// or review manifests. It never enumerates a checkout.
 func (s *Store) observeRunPaths(ctx context.Context, endpoint seam.SurfaceEndpoint, run seam.OpaqueID) (map[string]pathObservation, error) {
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return nil, err
-	}
 	if s.endpoints != nil {
-		if err = s.endpoints.ValidateEndpointReadTx(ctx, tx, endpoint); err != nil {
-			tx.Close()
+		if err := s.endpoints.ValidateEndpointReadTx(ctx, nil, endpoint); err != nil {
 			return nil, err
 		}
 	}
-	var owner string
-	if err = tx.QueryRow(ctx, `SELECT principal_id FROM dag_runs WHERE run_id=?`, string(run)).Scan(&owner); err != nil {
-		tx.Close()
+	run_, err := s.sources.ReadRun(ctx, run)
+	if err != nil {
 		return nil, err
 	}
+	owner := run_.Principal
 	if owner != string(endpoint.PrincipalID) {
-		tx.Close()
 		return nil, artifactError("query_principal", "The selected run belongs to another principal.")
 	}
 	paths := map[string]pathIdentity{}
-	rows, err := tx.Query(ctx, `SELECT DISTINCT repository,path FROM run_artifact_file_versions v JOIN run_artifact_publications p ON p.publication_id=v.publication_id WHERE p.principal_id=? AND p.run_id=? AND v.location_intent='workspace'`, owner, string(run))
+	for _, v := range s.mem.publishedPaths(seam.OpaqueID(owner), run) {
+		paths[canonicalLocationID(v.Repository, "workspace", v.Path)+"\x00"+v.Path] = pathIdentity{v.Repository, v.Path}
+	}
+	proposals, err := s.sources.ReviewProposals(ctx, owner, run)
 	if err != nil {
-		tx.Close()
 		return nil, err
 	}
-	for rows.Next() {
-		var repo, path string
-		if err = rows.Scan(&repo, &path); err != nil {
-			rows.Close()
-			tx.Close()
-			return nil, err
-		}
-		paths[canonicalLocationID(repo, "workspace", path)+"\x00"+path] = pathIdentity{repo, path}
+	for _, proposal := range proposals {
+		addProposalPaths(paths, proposal.SnapshotJSON)
 	}
-	if err = rows.Err(); err != nil {
-		rows.Close()
-		tx.Close()
-		return nil, err
-	}
-	rows.Close()
-	proposals, err := tx.Query(ctx, `SELECT snapshot_json FROM review_proposals WHERE principal_id=? AND run_id=?`, owner, string(run))
-	if err != nil {
-		tx.Close()
-		return nil, err
-	}
-	for proposals.Next() {
-		var raw string
-		if err = proposals.Scan(&raw); err != nil {
-			proposals.Close()
-			tx.Close()
-			return nil, err
-		}
-		addProposalPaths(paths, raw)
-	}
-	if err = proposals.Err(); err != nil {
-		proposals.Close()
-		tx.Close()
-		return nil, err
-	}
-	proposals.Close()
-	_ = tx.Close()
 	out := make(map[string]pathObservation, len(paths))
 	for key, item := range paths {
 		changed, observeErr := explicitGitChange(ctx, item.repository, item.path)

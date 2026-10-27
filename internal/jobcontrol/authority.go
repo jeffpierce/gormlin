@@ -5,9 +5,6 @@ package jobcontrol
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"sync"
@@ -77,13 +74,8 @@ func (a *Authority) Start(ctx context.Context, intent seam.JobStartIntent, spec 
 	if err := validateProducer(intent.Producer); err != nil {
 		return seam.JobAdmission{}, err
 	}
-	// Host owner and digest are computed here, never accepted from tool JSON.
+	// The host owner is set here, never accepted from tool JSON.
 	intent.Owner = a.Owner
-	digest, err := startDigest(intent)
-	if err != nil {
-		return seam.JobAdmission{}, err
-	}
-	intent.RequestDigest = digest
 	intent.Command.Executable = spec.Executable
 	intent.Command.ResolvedWorkdir = spec.Workdir
 	intent.Command.Argv = append([]string(nil), spec.Args...)
@@ -94,7 +86,7 @@ func (a *Authority) Start(ctx context.Context, intent seam.JobStartIntent, spec 
 		return seam.JobAdmission{}, problem(seam.CodeJobDenied, "command-job owner is shutting down or requires recovery")
 	}
 	admission, err := a.Store.Admit(ctx, intent)
-	if err != nil || admission.Replayed {
+	if err != nil {
 		return admission, err
 	}
 	launchCtx, cancel := context.WithCancel(context.Background())
@@ -108,21 +100,6 @@ func (a *Authority) Start(ctx context.Context, intent seam.JobStartIntent, spec 
 		"job_attempt_id", e.job.JobAttemptID, "operation_id", e.job.Producer.OperationID,
 		"tool_call_id", e.job.Producer.ToolCallID)
 	return admission, nil
-}
-
-func startDigest(intent seam.JobStartIntent) (string, error) {
-	request := struct {
-		Producer         seam.JobProducer
-		Command          string
-		Args             []string
-		Runtime, Workdir string
-	}{intent.Producer, intent.Command.Command, append([]string{}, intent.Command.Args...), intent.Command.Runtime, intent.Command.Workdir}
-	data, err := json.Marshal(request)
-	if err != nil {
-		return "", problem(seam.CodeJobInvalid, "command-job request cannot be normalized")
-	}
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:]), nil
 }
 
 func cloneEnv(env []string) []string {
