@@ -2,7 +2,6 @@ package goals
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -63,47 +62,24 @@ func (s *Store) readGoalHistory(ctx context.Context, q seam.GoalReadQuery) (repl
 	if q.GoalID == "" {
 		return s.readGoalHistoryCatalog(ctx, q, maxBytes)
 	}
-	// Resolve any explicit conversation filter after releasing the candidate
-	// snapshot, just as ordinary current reads do.
+	g, err := s.load(q.GoalID)
+	if err != nil || g.body.PrincipalID != q.PrincipalID || (q.StandingAgentID != "" && g.body.StandingAgentID != q.StandingAgentID) ||
+		(q.ExcludeCompleted && g.body.State == seam.GoalCompleted) {
+		return unavailableGoalHistory(q), nil
+	}
 	if q.ConversationID != "" {
-		candidates, _, err := s.readGoalCandidates(ctx, q, "", "")
-		if err != nil {
-			return reply, err
-		}
-		if len(candidates) == 0 {
-			return unavailableGoalHistory(q), nil
-		}
-		core, err := goalViewCore(candidates[0])
-		if err != nil {
-			return reply, err
-		}
-		target := s.projectGoalTarget(ctx, core.Target)
+		target := s.projectGoalTarget(ctx, g.coreView().Target)
 		if target.ChainState == "unavailable" || target.Current.ConversationID != q.ConversationID {
 			return unavailableGoalHistory(q), nil
 		}
 	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return reply, err
-	}
-	defer tx.Close()
 	reply = seam.GoalReadReply{Projection: seam.GoalReadDetail, Goals: []seam.GoalView{},
-		History: &seam.GoalHistoryPage{Mode: seam.GoalHistoryRecordsMode, GoalID: q.GoalID, ObservedAt: time.Now().UTC(), Records: []seam.GoalHistoryRecord{}}}
-	var standing seam.OpaqueID
-	err = tx.QueryRow(ctx, `SELECT standing_agent_id,revision,state FROM goals WHERE goal_id=? AND principal_id=? AND (?='' OR standing_agent_id=?) AND (?=0 OR state<>'completed')`,
-		q.GoalID, q.PrincipalID, q.StandingAgentID, q.StandingAgentID, q.ExcludeCompleted).Scan(&standing, &reply.History.GoalRevision, &reply.History.GoalState)
-	if err == sql.ErrNoRows {
-		return unavailableGoalHistory(q), nil
-	}
-	if err != nil {
-		return reply, fmt.Errorf("goals: read exact history goal scope: %w", err)
-	}
-	if err := tx.QueryRow(ctx, "SELECT revision FROM goals_meta WHERE singleton=1").Scan(&reply.OwnerRevision); err != nil {
-		return reply, err
-	}
+		History: &seam.GoalHistoryPage{Mode: seam.GoalHistoryRecordsMode, GoalID: q.GoalID, GoalRevision: g.revision(), GoalState: g.body.State,
+			ObservedAt: time.Now().UTC(), Records: []seam.GoalHistoryRecord{}}}
+	standing := g.body.StandingAgentID
 	var cursor goalHistoryCursor
 	if q.History.Cursor == "" {
-		cursor, err = newHistoryCursor(ctx, tx, q, standing)
+		cursor, err = newHistoryCursor(g, q, standing)
 	} else {
 		cursor, err = decodeHistoryCursor(q.History.Cursor, q, standing)
 	}
@@ -111,7 +87,7 @@ func (s *Store) readGoalHistory(ctx context.Context, q seam.GoalReadQuery) (repl
 		return reply, err
 	}
 	reply.History.Section = cursor.Section
-	return buildHistoryPage(ctx, tx, reply, cursor, limit, maxBytes)
+	return buildHistoryPage(g, reply, cursor, limit, maxBytes)
 }
 
 func unavailableGoalHistory(q seam.GoalReadQuery) seam.GoalReadReply {

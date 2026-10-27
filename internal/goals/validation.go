@@ -173,5 +173,4 @@ func applyState(c seam.GoalCommand, state seam.GoalState, blocker string) (seam.
 	default:
 		return state, blocker, fmt.Errorf("goals: unsupported command action %q", c.Action)
 	}
-	return state, blocker, nil
 }

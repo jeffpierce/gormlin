@@ -3,7 +3,6 @@ package goals
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -11,33 +10,28 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// ReadGoalSpecRevision reads the exact canonical bytes retained when this
+// ReadGoalSpecRevision reads the exact specification retained when this
 // revision was accepted. It does not substitute the current specification.
-func (s *Store) ReadGoalSpecRevision(ctx context.Context, principal, goal seam.OpaqueID, revision uint64) (seam.GoalSpecRevision, error) {
-	if s == nil || s.ledger == nil || principal == "" || goal == "" || revision == 0 {
+func (s *Store) ReadGoalSpecRevision(ctx context.Context, principal, goalID seam.OpaqueID, revision uint64) (seam.GoalSpecRevision, error) {
+	if s == nil || s.ledger == nil || principal == "" || goalID == "" || revision == 0 {
 		return seam.GoalSpecRevision{}, fmt.Errorf("goals: exact principal, goal, and revision required")
 	}
-	tx, err := s.ledger.BeginRead(ctx)
+	g, err := s.load(goalID)
 	if err != nil {
 		return seam.GoalSpecRevision{}, err
 	}
-	defer tx.Close()
-	var raw string
-	err = tx.QueryRow(ctx, `SELECT r.spec_json FROM goal_revisions r JOIN goals g ON g.goal_id=r.goal_id WHERE g.goal_id=? AND g.principal_id=? AND r.revision=?`,
-		string(goal), string(principal), revision).Scan(&raw)
+	record, ok := g.specAt(revision)
+	if g.body.PrincipalID != principal || !ok {
+		return seam.GoalSpecRevision{}, fmt.Errorf("goals: exact specification revision is unavailable")
+	}
+	raw, err := json.Marshal(record.Spec)
 	if err != nil {
-		if err == sql.ErrNoRows {
-			return seam.GoalSpecRevision{}, fmt.Errorf("goals: exact specification revision is unavailable")
-		}
 		return seam.GoalSpecRevision{}, err
 	}
-	var spec seam.GoalSpec
-	if err = json.Unmarshal([]byte(raw), &spec); err != nil {
-		return seam.GoalSpecRevision{}, fmt.Errorf("goals: retained specification is invalid: %w", err)
-	}
-	digest := sha256.Sum256([]byte(raw))
+	digest := sha256.Sum256(raw)
+	spec := record.Spec
 	normalizeSpecContent(&spec)
-	return seam.GoalSpecRevision{GoalID: goal, Revision: revision, SpecDigest: hex.EncodeToString(digest[:]), Spec: spec}, nil
+	return seam.GoalSpecRevision{GoalID: goalID, Revision: revision, SpecDigest: hex.EncodeToString(digest[:]), Spec: spec}, nil
 }
 
 var _ seam.GoalSpecRevisionReader = (*Store)(nil)

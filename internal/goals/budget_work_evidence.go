@@ -2,15 +2,14 @@ package goals
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// GoalWorkEvidence is a scalar completeness check over the goal authority's
-// own retained execution and attribution rows. It carries no transcript data.
+// GoalWorkEvidence is a scalar completeness check over the goal's own retained
+// execution and attribution records. It carries no transcript data.
 type GoalWorkEvidence struct {
 	CreatedAt           time.Time
 	Snapshots           uint64
@@ -22,69 +21,45 @@ type GoalWorkEvidence struct {
 	Selections          uint64
 }
 
-func (s *Store) ReadGoalWorkEvidence(ctx context.Context, principal, goal seam.OpaqueID) (GoalWorkEvidence, error) {
+func (s *Store) ReadGoalWorkEvidence(ctx context.Context, principal, goalID seam.OpaqueID) (GoalWorkEvidence, error) {
 	var out GoalWorkEvidence
-	if s == nil || s.ledger == nil || principal == "" || goal == "" {
+	if s == nil || s.ledger == nil || principal == "" || goalID == "" {
 		return out, fmt.Errorf("goals: exact work evidence scope required")
 	}
-	tx, err := s.ledger.BeginRead(ctx)
+	g, err := s.load(goalID)
 	if err != nil {
 		return out, err
 	}
-	defer tx.Close()
-	var owner, created string
-	if err = tx.QueryRow(ctx, `SELECT principal_id,created_at FROM goals WHERE goal_id=?`, string(goal)).Scan(&owner, &created); err != nil {
-		return out, err
-	}
-	if owner != string(principal) {
+	if g.body.PrincipalID != principal {
 		return out, fmt.Errorf("goals: work evidence principal mismatch")
 	}
-	if out.CreatedAt, err = time.Parse(time.RFC3339Nano, created); err != nil {
-		return out, fmt.Errorf("goals: creation timestamp is invalid")
-	}
-	counts := []struct {
-		table string
-		into  *uint64
-	}{
-		{"goal_operation_snapshots", &out.Snapshots},
-		{"goal_usage_memberships", &out.Memberships},
-		{"goal_usage_unallocated", &out.Unallocated},
-		{"goal_child_origins", &out.ChildOrigins},
-		{"goal_usage_attribution_repairs", &out.AttributionRepairs},
-		{"goal_completion_accounting_snapshots", &out.CompletionSnapshots},
-	}
-	for _, item := range counts {
-		if err = tx.QueryRow(ctx, "SELECT count(*) FROM "+item.table+" WHERE goal_id=?", string(goal)).Scan(item.into); err != nil {
-			return GoalWorkEvidence{}, fmt.Errorf("goals: read %s evidence: %w", item.table, err)
+	out.CreatedAt = g.job.CreatedAt
+	out.Memberships = uint64(len(g.body.Memberships))
+	out.Unallocated = uint64(len(g.body.Unallocated))
+	out.ChildOrigins = uint64(len(g.body.Children))
+	out.AttributionRepairs = uint64(len(g.body.Repairs))
+	out.CompletionSnapshots = uint64(len(g.body.Accounting))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, snap := range s.ops.snapshots {
+		if snap.GoalID == goalID {
+			out.Snapshots++
 		}
 	}
-	rows, err := tx.Query(ctx, `SELECT explicit_goal_id,explicit_goal_ids_json FROM goal_operation_selections WHERE principal_id=?`, string(principal))
-	if err != nil {
-		return GoalWorkEvidence{}, fmt.Errorf("goals: read selection evidence: %w", err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var single, raw string
-		if err = rows.Scan(&single, &raw); err != nil {
-			return GoalWorkEvidence{}, err
+	for _, sel := range s.ops.selections {
+		if sel.PrincipalID != principal {
+			continue
 		}
-		if single == string(goal) {
+		if sel.ExplicitGoalID == goalID {
 			out.Selections++
 			continue
 		}
-		var selected []seam.OpaqueID
-		if err = json.Unmarshal([]byte(raw), &selected); err != nil {
-			return GoalWorkEvidence{}, fmt.Errorf("goals: selection evidence is invalid")
-		}
-		for _, id := range selected {
-			if id == goal {
+		for _, id := range sel.ExplicitGoalIDs {
+			if id == goalID {
 				out.Selections++
 				break
 			}
 		}
-	}
-	if err = rows.Err(); err != nil {
-		return GoalWorkEvidence{}, err
 	}
 	return out, nil
 }

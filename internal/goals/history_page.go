@@ -1,12 +1,10 @@
 package goals
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"unicode/utf8"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -28,11 +26,11 @@ func historyReplyFits(reply seam.GoalReadReply, maxBytes int) bool {
 	return err == nil && len(raw) <= maxBytes
 }
 
-func buildHistoryPage(ctx context.Context, tx *ledger.ReadTx, base seam.GoalReadReply,
+func buildHistoryPage(g *goal, base seam.GoalReadReply,
 	cursor goalHistoryCursor, limit, maxBytes int) (seam.GoalReadReply, error) {
 	var records []seam.GoalHistoryRecord
 	for len(records) < limit {
-		position, row, err := seekHistoryRow(ctx, tx, cursor)
+		position, row, err := seekHistoryRow(g, cursor)
 		if err != nil {
 			return base, err
 		}
@@ -52,7 +50,7 @@ func buildHistoryPage(ctx context.Context, tx *ledger.ReadTx, base seam.GoalRead
 		}
 		after := cursor
 		after.Before, after.FragmentRow, after.Offset, after.RecordDigest = row.rowID, 0, 0, ""
-		after, next, err := seekHistoryRow(ctx, tx, after)
+		after, next, err := seekHistoryRow(g, after)
 		if err != nil {
 			return base, err
 		}

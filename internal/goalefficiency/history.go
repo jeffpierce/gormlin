@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -28,33 +27,43 @@ func (s *Service) ReadHistory(ctx context.Context, q seam.GoalEfficiencyHistoryQ
 	if err != nil {
 		return seam.GoalEfficiencyHistoryReply{}, err
 	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return seam.GoalEfficiencyHistoryReply{}, err
-	}
-	defer tx.Close()
 	var out seam.GoalEfficiencyHistoryReply
 	out.Rubrics = make([]seam.GoalEfficiencyRubricVersion, 0)
 	out.Acceptances = make([]seam.GoalEfficiencyAcceptanceEvent, 0)
 	out.Assessments = make([]seam.GoalEfficiencyAssessment, 0)
-	if err = tx.QueryRow(ctx, "SELECT revision FROM goal_efficiency_meta WHERE singleton=1").Scan(&out.OwnerRevision); err != nil {
+	rubrics, err := s.readRubrics()
+	if err != nil {
 		return out, err
 	}
-	where := `principal_id=? AND (?='' OR goal_id=?) AND (?='' OR goal_id IN (SELECT goal_id FROM goals WHERE principal_id=? AND standing_agent_id=?))`
-	args := []any{string(q.PrincipalID), string(q.GoalID), string(q.GoalID), string(q.StandingAgentID), string(q.PrincipalID), string(q.StandingAgentID)}
+	var ownRubrics []seam.GoalEfficiencyRubricVersion
+	for _, r := range rubrics {
+		if r.PrincipalID == q.PrincipalID {
+			ownRubrics = append(ownRubrics, r)
+		}
+	}
+	acceptances, err := s.acceptances(ctx, q.PrincipalID, q.GoalID, q.StandingAgentID)
+	if err != nil {
+		return out, err
+	}
+	inScope := map[seam.OpaqueID]bool{}
+	for _, a := range acceptances {
+		inScope[a.GoalID] = true
+	}
+	var assessments []seam.GoalEfficiencyAssessment
+	s.mu.Lock()
+	for _, rec := range s.assessments {
+		if rec.principal == q.PrincipalID && inScope[rec.assessment.GoalID] {
+			assessments = append(assessments, rec.assessment)
+		}
+	}
+	s.mu.Unlock()
 	more := false
-	if more, err = readPage(ctx, tx, "goal_efficiency_rubrics", "principal_id=?", []any{string(q.PrincipalID)}, limit, offset, &out.Rubrics); err != nil {
-		return out, err
-	}
-	pageMore, err := readPage(ctx, tx, "goal_efficiency_acceptances", where, args, limit, offset, &out.Acceptances)
-	if err != nil {
-		return out, err
-	}
+	var pageMore bool
+	out.Rubrics, pageMore = newestPage(ownRubrics, limit, offset)
 	more = more || pageMore
-	pageMore, err = readPage(ctx, tx, "goal_efficiency_assessments", where, args, limit, offset, &out.Assessments)
-	if err != nil {
-		return out, err
-	}
+	out.Acceptances, pageMore = newestPage(acceptances, limit, offset)
+	more = more || pageMore
+	out.Assessments, pageMore = newestPage(assessments, limit, offset)
 	more = more || pageMore
 	if more {
 		out.NextCursor = encodeCursor(offset + limit)
@@ -62,35 +71,13 @@ func (s *Service) ReadHistory(ctx context.Context, q seam.GoalEfficiencyHistoryQ
 	return out, nil
 }
 
-func readPage[T any](ctx context.Context, tx *ledger.ReadTx, table, where string, args []any, limit, offset int, out *[]T) (bool, error) {
-	query := "SELECT record_json FROM " + table + " WHERE " + where + " ORDER BY created_at DESC,rowid DESC LIMIT ? OFFSET ?"
-	params := append(append([]any{}, args...), limit+1, offset)
-	rows, err := tx.Query(ctx, query, params...)
-	if err != nil {
-		return false, err
+// newestPage returns one page of items, newest first (items arrive oldest first).
+func newestPage[T any](items []T, limit, offset int) ([]T, bool) {
+	page := make([]T, 0, limit)
+	for i := len(items) - 1 - offset; i >= 0 && len(page) < limit; i-- {
+		page = append(page, items[i])
 	}
-	defer rows.Close()
-	items := make([]T, 0, limit+1)
-	for rows.Next() {
-		var raw string
-		if err = rows.Scan(&raw); err != nil {
-			return false, err
-		}
-		var item T
-		if err = unmarshal(raw, &item); err != nil {
-			return false, err
-		}
-		items = append(items, item)
-	}
-	if err = rows.Err(); err != nil {
-		return false, err
-	}
-	more := len(items) > limit
-	if more {
-		items = items[:limit]
-	}
-	*out = items
-	return more, nil
+	return page, len(items)-offset-len(page) > 0
 }
 
 func decodeCursor(cursor string) (int, error) {

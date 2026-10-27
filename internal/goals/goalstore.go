@@ -1,0 +1,126 @@
+package goals
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/jobfiles"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+func (s *Store) jobs() (*jobfiles.Store, error) {
+	if s == nil || s.ledger == nil {
+		return nil, fmt.Errorf("goals: authority unavailable")
+	}
+	return s.ledger.Homes().Jobs, nil
+}
+
+// load reads one goal file. A missing goal is reported with its id.
+func (s *Store) load(id seam.OpaqueID) (*goal, error) {
+	jobs, err := s.jobs()
+	if err != nil {
+		return nil, err
+	}
+	job, err := jobs.Read(string(id))
+	if err != nil {
+		if jobfiles.IsMissing(err) {
+			return nil, fmt.Errorf("goals: goal %s does not exist", id)
+		}
+		return nil, err
+	}
+	if job.Kind != KindGoal {
+		return nil, fmt.Errorf("goals: job %s is a %s job, not a goal", id, job.Kind)
+	}
+	return decodeGoal(job)
+}
+
+// all returns every active goal, oldest first.
+func (s *Store) all() ([]*goal, error) {
+	jobs, err := s.jobs()
+	if err != nil {
+		return nil, err
+	}
+	list, err := jobs.List(KindGoal)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*goal, 0, len(list))
+	for _, job := range list {
+		g, err := decodeGoal(job)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, g)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if !out[i].job.CreatedAt.Equal(out[j].job.CreatedAt) {
+			return out[i].job.CreatedAt.Before(out[j].job.CreatedAt)
+		}
+		return out[i].job.ID < out[j].job.ID
+	})
+	return out, nil
+}
+
+// save writes the goal file. The caller holds s.mu.
+func (s *Store) save(g *goal) error {
+	jobs, err := s.jobs()
+	if err != nil {
+		return err
+	}
+	job, err := g.encode()
+	if err != nil {
+		return err
+	}
+	if err = jobs.Write(job); err != nil {
+		return err
+	}
+	g.job.UpdatedAt = time.Now().UTC()
+	return nil
+}
+
+// mutate is the single write path for an existing goal: load, change, save,
+// all under the store lock so two writers of one goal never interleave.
+func (s *Store) mutate(id seam.OpaqueID, change func(*goal) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	g, err := s.load(id)
+	if err != nil {
+		return err
+	}
+	if err = change(g); err != nil {
+		return err
+	}
+	return s.save(g)
+}
+
+// findDecision locates a continuation decision by id across all goals.
+func (s *Store) findDecision(id seam.OpaqueID) (*goal, int, error) {
+	goals, err := s.all()
+	if err != nil {
+		return nil, 0, err
+	}
+	for _, g := range goals {
+		for i := range g.body.Decisions {
+			if g.body.Decisions[i].DecisionID == id {
+				return g, i, nil
+			}
+		}
+	}
+	return nil, 0, fmt.Errorf("goals: continuation decision %s does not exist", id)
+}
+
+// errNothingToSave is returned by a mutate callback that found the change
+// already in the goal; mutate returns it without writing.
+var errNothingToSave = errors.New("goals: nothing to save")
+
+func jsonUnmarshal(text string, v any) error { return json.Unmarshal([]byte(text), v) }
+
+func mustJSON(value any) string {
+	data, _ := json.Marshal(value)
+	return string(data)
+}
+
+func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }

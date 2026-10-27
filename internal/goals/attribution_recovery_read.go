@@ -2,13 +2,15 @@ package goals
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
+	"sort"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// GoalChildAttributionRecoveryPage lists linked child work origins in origin
+// order together with what this process still knows of their parent operation.
 func (s *Store) GoalChildAttributionRecoveryPage(ctx context.Context, cursor string, limit int) (seam.GoalChildAttributionPage, error) {
 	var out seam.GoalChildAttributionPage
 	if limit < 0 || limit > 100 {
@@ -17,47 +19,40 @@ func (s *Store) GoalChildAttributionRecoveryPage(ctx context.Context, cursor str
 	if limit == 0 {
 		limit = 25
 	}
-	tx, err := s.ledger.BeginRead(ctx)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	goals, err := s.all()
 	if err != nil {
 		return out, err
 	}
-	defer tx.Close()
-	rows, err := tx.Query(ctx, `SELECT c.goal_id,c.goal_revision,g.principal_id,g.standing_agent_id,c.work_origin_id,c.parent_operation_id,
-		p.operation_id,p.goal_id,p.goal_revision,p.principal_id,p.standing_agent_id,p.work_role,p.work_origin_id,p.spec_json,r.spec_json
-		FROM goal_child_origins c JOIN goals g ON g.goal_id=c.goal_id
-		LEFT JOIN goal_operation_snapshots p ON p.operation_id=c.parent_operation_id
-		LEFT JOIN goal_revisions r ON r.goal_id=c.goal_id AND r.revision=c.goal_revision
-		WHERE c.work_origin_id>? ORDER BY c.work_origin_id LIMIT ?`, cursor, limit+1)
-	if err != nil {
-		return out, err
+	type linked struct {
+		g *goal
+		c childRecord
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var c seam.GoalChildAttributionCandidate
-		var parentOp, parentGoal, parentPrincipal, parentStanding, parentRole, parentOrigin, parentSpec, revisionSpec sql.NullString
-		var parentRevision sql.NullInt64
-		if err = rows.Scan(&c.GoalID, &c.GoalRevision, &c.PrincipalID, &c.StandingAgentID, &c.WorkOriginID, &c.ParentOperationID,
-			&parentOp, &parentGoal, &parentRevision, &parentPrincipal, &parentStanding, &parentRole, &parentOrigin, &parentSpec, &revisionSpec); err != nil {
-			return out, err
+	var children []linked
+	for _, g := range goals {
+		for _, c := range g.body.Children {
+			if string(c.WorkOriginID) > cursor {
+				children = append(children, linked{g, c})
+			}
 		}
-		c.ParentSnapshotFound = parentOp.Valid
-		if parentOrigin.Valid {
-			c.ParentWorkOriginID = seam.OpaqueID(parentOrigin.String)
+	}
+	sort.Slice(children, func(i, j int) bool { return children[i].c.WorkOriginID < children[j].c.WorkOriginID })
+	for _, item := range children {
+		g, child := item.g, item.c
+		c := seam.GoalChildAttributionCandidate{GoalID: g.id(), GoalRevision: child.GoalRevision, PrincipalID: g.body.PrincipalID,
+			StandingAgentID: g.body.StandingAgentID, WorkOriginID: child.WorkOriginID, ParentOperationID: child.ParentOperationID}
+		parent, found := s.ops.snapshots[child.ParentOperationID]
+		c.ParentSnapshotFound = found
+		if found {
+			c.ParentWorkOriginID, c.ParentWorkRole = parent.WorkOriginID, parent.WorkRole
+			revision, hasRevision := g.specAt(child.GoalRevision)
+			c.ParentSnapshotValid = parent.GoalID == c.GoalID && parent.GoalRevision == c.GoalRevision && c.GoalRevision > 0 &&
+				parent.PrincipalID == c.PrincipalID && parent.StandingAgentID == c.StandingAgentID &&
+				(parent.WorkRole == "primary" || parent.WorkRole == "delegated") &&
+				(parent.WorkRole != "delegated" || parent.WorkOriginID != "") && hasRevision && equalGoalSpecJSON(mustJSON(parent.Spec), mustJSON(revision.Spec))
 		}
-		if parentRole.Valid {
-			c.ParentWorkRole = parentRole.String
-		}
-		parentSpecMatches := parentSpec.Valid && revisionSpec.Valid && equalGoalSpecJSON(parentSpec.String, revisionSpec.String)
-		c.ParentSnapshotValid = parentOp.Valid && parentOp.String == string(c.ParentOperationID) &&
-			parentGoal.Valid && parentGoal.String == string(c.GoalID) && parentRevision.Valid && parentRevision.Int64 > 0 && uint64(parentRevision.Int64) == c.GoalRevision &&
-			parentPrincipal.Valid && parentPrincipal.String == string(c.PrincipalID) &&
-			parentStanding.Valid && parentStanding.String == string(c.StandingAgentID) &&
-			parentRole.Valid && (parentRole.String == "primary" || parentRole.String == "delegated") &&
-			(parentRole.String != "delegated" || parentOrigin.Valid && parentOrigin.String != "") && parentSpecMatches
 		out.Candidates = append(out.Candidates, c)
-	}
-	if err = rows.Err(); err != nil {
-		return out, err
 	}
 	if len(out.Candidates) > limit {
 		out.Candidates = out.Candidates[:limit]

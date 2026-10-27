@@ -2,11 +2,10 @@ package goalefficiency
 
 import (
 	"context"
-	"database/sql"
+	"log/slog"
 	"encoding/json"
 	"fmt"
 	"math/big"
-	"reflect"
 	"regexp"
 	"strings"
 
@@ -62,61 +61,29 @@ func (s *Service) RecordRubricVersion(ctx context.Context, c seam.GoalEfficiency
 	if err := validateRubric(c); err != nil {
 		return seam.GoalEfficiencyRubricVersion{}, err
 	}
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return seam.GoalEfficiencyRubricVersion{}, err
-	}
-	defer tx.Rollback()
-	var priorPrincipal, priorJSON string
-	err = tx.QueryRow(ctx, "SELECT principal_id,record_json FROM goal_efficiency_rubrics WHERE command_id=?", string(c.CommandID)).Scan(&priorPrincipal, &priorJSON)
-	if err == nil {
-		if priorPrincipal != string(actor.PrincipalID) {
-			return seam.GoalEfficiencyRubricVersion{}, fmt.Errorf("command is unavailable under this principal")
-		}
-		var old seam.GoalEfficiencyRubricVersion
-		if err = unmarshal(priorJSON, &old); err != nil {
-			return old, err
-		}
-		if !rubricReplayMatches(c, old) {
-			return seam.GoalEfficiencyRubricVersion{}, fmt.Errorf("command ID was already used for a different rubric payload")
-		}
-		return old, nil
-	}
-	if err != sql.ErrNoRows {
-		return seam.GoalEfficiencyRubricVersion{}, err
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var settings rubricSettings
+	if _, err := s.ledger.Homes().Settings.Read(settingsSection, &settings); err != nil {
+		return seam.GoalEfficiencyRubricVersion{}, fmt.Errorf("goal efficiency: read rubrics: %w", err)
 	}
 	rubricID := c.RubricID
 	if rubricID == "" {
 		rubricID = seam.NewOpaqueID()
 	}
-	var version uint64
-	err = tx.QueryRow(ctx, "SELECT COALESCE(MAX(version),0) FROM goal_efficiency_rubrics WHERE rubric_id=? AND principal_id=?", string(rubricID), string(actor.PrincipalID)).Scan(&version)
-	if err != nil {
-		return seam.GoalEfficiencyRubricVersion{}, err
+	var prev uint64
+	for _, r := range settings.Rubrics {
+		if r.RubricID == rubricID && r.PrincipalID == actor.PrincipalID && r.Version > prev {
+			prev = r.Version
+		}
 	}
-	prev := version
-	version++
-	out := seam.GoalEfficiencyRubricVersion{RubricID: rubricID, Version: version, PreviousVersion: prev, Name: strings.TrimSpace(c.Name), ComparableScope: strings.TrimSpace(c.ComparableScope), Complexity: strings.TrimSpace(c.Complexity), TokenBaseline: c.TokenBaseline, MoneyBaseline: c.MoneyBaseline, PrincipalID: actor.PrincipalID, Actor: actor.Actor, CreatedAt: now()}
-	data, err := marshal(out)
-	if err != nil {
-		return out, err
+	out := seam.GoalEfficiencyRubricVersion{RubricID: rubricID, Version: prev + 1, PreviousVersion: prev, Name: strings.TrimSpace(c.Name), ComparableScope: strings.TrimSpace(c.ComparableScope), Complexity: strings.TrimSpace(c.Complexity), TokenBaseline: c.TokenBaseline, MoneyBaseline: c.MoneyBaseline, PrincipalID: actor.PrincipalID, Actor: actor.Actor, CreatedAt: now()}
+	settings.Rubrics = append(settings.Rubrics, out)
+	if err := s.ledger.Homes().Settings.Write(settingsSection, settings); err != nil {
+		return out, fmt.Errorf("goal efficiency: write rubrics: %w", err)
 	}
-	if _, err = tx.Exec(ctx, "INSERT INTO goal_efficiency_rubrics(rubric_id,version,principal_id,command_id,created_at,record_json) VALUES(?,?,?,?,?,?)", string(rubricID), version, string(actor.PrincipalID), string(c.CommandID), out.CreatedAt.Format(timeFormat), data); err != nil {
-		return out, err
-	}
-	if _, err = nextRevision(ctx, tx); err != nil {
-		return out, err
-	}
-	if err = tx.Commit(); err != nil {
-		return out, err
-	}
+	slog.Info("goal efficiency rubric recorded", "module", "goalefficiency", "rubric_id", out.RubricID, "version", out.Version)
 	return out, nil
-}
-
-func rubricReplayMatches(c seam.GoalEfficiencyRubricCommand, saved seam.GoalEfficiencyRubricVersion) bool {
-	return (c.RubricID == "" || c.RubricID == saved.RubricID) && strings.TrimSpace(c.Name) == saved.Name &&
-		strings.TrimSpace(c.ComparableScope) == saved.ComparableScope && strings.TrimSpace(c.Complexity) == saved.Complexity &&
-		reflect.DeepEqual(c.TokenBaseline, saved.TokenBaseline) && reflect.DeepEqual(c.MoneyBaseline, saved.MoneyBaseline)
 }
 
 func unmarshal(data string, out any) error { return json.Unmarshal([]byte(data), out) }

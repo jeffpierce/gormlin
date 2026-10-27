@@ -2,11 +2,20 @@ package goals
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
+
+func completionReceipts(g *goal) []seam.GoalReceipt {
+	var out []seam.GoalReceipt
+	for _, r := range g.body.Receipts {
+		if r.Action == seam.GoalComplete && r.State == seam.GoalCompleted {
+			out = append(out, r)
+		}
+	}
+	return out
+}
 
 // CompletionAccountingReceiptsForAttempt resolves exact memberships and
 // completed receipts whose revision includes each membership.
@@ -14,76 +23,46 @@ func (s *Store) CompletionAccountingReceiptsForAttempt(ctx context.Context, atte
 	if s == nil || s.ledger == nil || attempt == "" {
 		return nil, fmt.Errorf("goals: exact usage attempt is required")
 	}
-	tx, err := s.ledger.BeginRead(ctx)
+	goals, err := s.all()
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Close()
-	rows, err := tx.Query(ctx, `SELECT g.principal_id,m.goal_id,m.goal_revision,c.receipt_json
-FROM goal_usage_memberships m JOIN goals g ON g.goal_id=m.goal_id
-JOIN goal_commands c ON c.goal_id=m.goal_id WHERE m.attempt_id=? ORDER BY c.created_at,c.receipt_id`, string(attempt))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	refs := make([]seam.GoalCompletionAccountingRef, 0)
 	seen := make(map[seam.OpaqueID]bool)
-	for rows.Next() {
-		var principal, goal, raw string
-		var membershipRevision uint64
-		if err = rows.Scan(&principal, &goal, &membershipRevision, &raw); err != nil {
-			return nil, err
+	for _, g := range goals {
+		for _, m := range g.body.Memberships {
+			if m.AttemptID != attempt {
+				continue
+			}
+			for _, receipt := range completionReceipts(g) {
+				if receipt.Revision < m.GoalRevision || seen[receipt.ReceiptID] {
+					continue
+				}
+				seen[receipt.ReceiptID] = true
+				refs = append(refs, seam.GoalCompletionAccountingRef{PrincipalID: g.body.PrincipalID, GoalID: g.id(), ReceiptID: receipt.ReceiptID,
+					CompletionRevision: receipt.Revision, MembershipRevision: m.GoalRevision})
+			}
 		}
-		var receipt seam.GoalReceipt
-		if err = json.Unmarshal([]byte(raw), &receipt); err != nil {
-			return nil, fmt.Errorf("goals: retained completion receipt is invalid: %w", err)
-		}
-		if receipt.Action != seam.GoalComplete || receipt.State != seam.GoalCompleted || receipt.Revision < membershipRevision || seen[receipt.ReceiptID] {
-			continue
-		}
-		seen[receipt.ReceiptID] = true
-		refs = append(refs, seam.GoalCompletionAccountingRef{PrincipalID: seam.OpaqueID(principal), GoalID: seam.OpaqueID(goal), ReceiptID: receipt.ReceiptID,
-			CompletionRevision: receipt.Revision, MembershipRevision: membershipRevision})
 	}
-	return refs, rows.Err()
+	return refs, nil
 }
 
-func (s *Store) CompletionAccountingReceiptsForGoal(ctx context.Context, principal, goal seam.OpaqueID) ([]seam.GoalReceipt, error) {
-	if s == nil || s.ledger == nil || principal == "" || goal == "" {
+func (s *Store) CompletionAccountingReceiptsForGoal(ctx context.Context, principal, goalID seam.OpaqueID) ([]seam.GoalReceipt, error) {
+	if s == nil || s.ledger == nil || principal == "" || goalID == "" {
 		return nil, fmt.Errorf("goals: exact principal and goal are required")
 	}
-	tx, err := s.ledger.BeginRead(ctx)
+	g, err := s.load(goalID)
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Close()
-	var owner string
-	if err = tx.QueryRow(ctx, `SELECT principal_id FROM goals WHERE goal_id=?`, string(goal)).Scan(&owner); err != nil {
-		return nil, err
-	}
-	if owner != string(principal) {
+	if g.body.PrincipalID != principal {
 		return nil, fmt.Errorf("goals: goal is outside caller scope")
 	}
-	rows, err := tx.Query(ctx, `SELECT receipt_json FROM goal_commands WHERE goal_id=? ORDER BY created_at,receipt_id`, string(goal))
-	if err != nil {
-		return nil, err
+	receipts := completionReceipts(g)
+	if receipts == nil {
+		receipts = make([]seam.GoalReceipt, 0, 1)
 	}
-	defer rows.Close()
-	receipts := make([]seam.GoalReceipt, 0, 1)
-	for rows.Next() {
-		var raw string
-		var receipt seam.GoalReceipt
-		if err = rows.Scan(&raw); err != nil {
-			return nil, err
-		}
-		if err = json.Unmarshal([]byte(raw), &receipt); err != nil {
-			return nil, fmt.Errorf("goals: retained receipt is invalid: %w", err)
-		}
-		if receipt.Action == seam.GoalComplete && receipt.State == seam.GoalCompleted {
-			receipts = append(receipts, receipt)
-		}
-	}
-	return receipts, rows.Err()
+	return receipts, nil
 }
 
 // CompletedAccountingRecoveryPage walks every completed goal in stable keyset
@@ -102,38 +81,23 @@ func (s *Store) CompletedAccountingRecoveryPage(ctx context.Context, cursor stri
 	if err != nil {
 		return seam.GoalAccountingRecoveryPage{}, err
 	}
-	tx, err := s.ledger.BeginRead(ctx)
+	goals, err := s.all()
 	if err != nil {
 		return seam.GoalAccountingRecoveryPage{}, err
 	}
-	defer tx.Close()
-	rows, err := tx.Query(ctx, `SELECT goal_id,principal_id,created_at FROM goals
-WHERE state=? AND (created_at>? OR (created_at=? AND goal_id>?))
-ORDER BY created_at,goal_id LIMIT ?`, string(seam.GoalCompleted), afterTime, afterTime, afterID, limit+1)
-	if err != nil {
-		return seam.GoalAccountingRecoveryPage{}, err
-	}
-	defer rows.Close()
-	entries := make([]seam.GoalAccountingRecoveryTarget, 0, limit+1)
-	createdAt := make([]string, 0, limit+1)
-	for rows.Next() {
-		var goal, principal, created string
-		if err = rows.Scan(&goal, &principal, &created); err != nil {
-			return seam.GoalAccountingRecoveryPage{}, err
+	out := seam.GoalAccountingRecoveryPage{}
+	var last *goal
+	for _, g := range goals {
+		created := stamp(g.job.CreatedAt)
+		if g.body.State != seam.GoalCompleted || (afterTime != "" && !(created > afterTime || (created == afterTime && string(g.id()) > afterID))) {
+			continue
 		}
-		entries = append(entries, seam.GoalAccountingRecoveryTarget{GoalID: seam.OpaqueID(goal), PrincipalID: seam.OpaqueID(principal)})
-		createdAt = append(createdAt, created)
-	}
-	if err = rows.Err(); err != nil {
-		return seam.GoalAccountingRecoveryPage{}, err
-	}
-	more := len(entries) > limit
-	if more {
-		entries = entries[:limit]
-	}
-	out := seam.GoalAccountingRecoveryPage{Goals: entries}
-	if more {
-		out.NextCursor = encodeCursor(createdAt[limit-1], string(entries[limit-1].GoalID))
+		if len(out.Goals) == limit {
+			out.NextCursor = encodeCursor(stamp(last.job.CreatedAt), string(last.id()))
+			break
+		}
+		out.Goals = append(out.Goals, seam.GoalAccountingRecoveryTarget{GoalID: g.id(), PrincipalID: g.body.PrincipalID})
+		last = g
 	}
 	return out, nil
 }

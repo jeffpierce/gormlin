@@ -2,14 +2,12 @@ package goals
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"time"
 	"unicode/utf8"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -26,6 +24,9 @@ type ContinuationRecoveryPage struct {
 	NextCursor string
 }
 
+// ListUnboundContinuationRecovery lists continuation decisions made by this
+// process whose inbox item was never bound. Inbox items end with the process,
+// so a decision from an earlier run is never a recovery candidate.
 func (s *Store) ListUnboundContinuationRecovery(ctx context.Context, principal, standing seam.OpaqueID, cursor string, limit int) (ContinuationRecoveryPage, error) {
 	if principal == "" || standing == "" {
 		return ContinuationRecoveryPage{}, fmt.Errorf("goals: exact recovery owner scope required")
@@ -40,93 +41,90 @@ func (s *Store) ListUnboundContinuationRecovery(ctx context.Context, principal, 
 	if err != nil {
 		return ContinuationRecoveryPage{}, err
 	}
-	tx, err := s.ledger.BeginRead(ctx)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	goals, err := s.all()
 	if err != nil {
 		return ContinuationRecoveryPage{}, err
 	}
-	defer tx.Close()
-	rows, err := tx.Query(ctx, `SELECT d.decision_json,d.created_at FROM goal_continuation_decisions d JOIN goals g ON g.goal_id=d.goal_id
-		WHERE g.principal_id=? AND g.standing_agent_id=? AND json_extract(d.decision_json,'$.outcome')=?
-		AND COALESCE(json_extract(d.decision_json,'$.continuation_command_id'),'')<>''
-		AND json_extract(d.decision_json,'$.inbox_binding') IS NULL
-		AND NOT EXISTS(SELECT 1 FROM goal_continuation_inbox_bindings b WHERE b.decision_id=d.decision_id)
-		AND NOT EXISTS(SELECT 1 FROM goal_continuation_recovery_observations r WHERE r.decision_id=d.decision_id
-			AND json_extract(r.observation_json,'$.disposition')='superseded')
-		AND (d.created_at>? OR (d.created_at=? AND d.decision_id>?))
-		ORDER BY d.created_at,d.decision_id LIMIT ?`, string(principal), string(standing), seam.GoalBoundaryContinueReady, afterTime, afterTime, afterID, limit+1)
-	if err != nil {
-		return ContinuationRecoveryPage{}, err
+	type found struct {
+		g       *goal
+		d       seam.GoalContinuationDecision
+		created string
 	}
-	defer rows.Close()
-	type stored struct {
-		raw, created string
-		decision     seam.GoalContinuationDecision
-	}
-	items := make([]stored, 0, limit+1)
-	for rows.Next() {
-		var item stored
-		if err = rows.Scan(&item.raw, &item.created); err != nil {
-			return ContinuationRecoveryPage{}, err
+	var items []found
+	for _, g := range goals {
+		if g.body.PrincipalID != principal || g.body.StandingAgentID != standing {
+			continue
 		}
-		if err = json.Unmarshal([]byte(item.raw), &item.decision); err != nil {
-			return ContinuationRecoveryPage{}, err
+		for _, d := range g.body.Decisions {
+			created := stamp(d.RecordedAt)
+			if d.Outcome != seam.GoalBoundaryContinueReady || d.ContinuationCommand == "" || d.InboxBinding != nil || d.RecordedAt.Before(s.started) ||
+				!(created > afterTime || (created == afterTime && string(d.DecisionID) > afterID)) {
+				continue
+			}
+			if _, bound := s.boundInboxFor(d.DecisionID); bound || hasSupersededRecovery(g, d.DecisionID) {
+				continue
+			}
+			items = append(items, found{g, d, created})
 		}
-		items = append(items, item)
 	}
-	if err = rows.Err(); err != nil {
-		return ContinuationRecoveryPage{}, err
-	}
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].created != items[j].created {
+			return items[i].created < items[j].created
+		}
+		return items[i].d.DecisionID < items[j].d.DecisionID
+	})
 	more := len(items) > limit
 	if more {
 		items = items[:limit]
 	}
 	page := ContinuationRecoveryPage{Candidates: make([]ContinuationRecoveryCandidate, 0, len(items))}
-	if err = rows.Close(); err != nil {
-		return ContinuationRecoveryPage{}, err
-	}
 	for _, item := range items {
-		candidate := ContinuationRecoveryCandidate{Decision: item.decision, CreatedAt: item.created,
-			Disposition: "eligible"}
-		var state seam.GoalState
-		if err = tx.QueryRow(ctx, `SELECT state FROM goals WHERE goal_id=?`, string(item.decision.GoalID)).Scan(&state); err != nil {
-			return ContinuationRecoveryPage{}, err
-		}
-		caseLater, queryErr := hasLaterGoalBoundary(ctx, tx, item.decision.GoalID, item.created, item.decision.DecisionID)
-		if queryErr != nil {
-			return ContinuationRecoveryPage{}, queryErr
-		}
-		caseLifecycle, queryErr := hasLaterLifecycleCommand(ctx, tx, item.decision.GoalID, item.decision.GoalRevision)
-		if queryErr != nil {
-			return ContinuationRecoveryPage{}, queryErr
-		}
+		candidate := ContinuationRecoveryCandidate{Decision: item.d, CreatedAt: item.created, Disposition: "eligible"}
 		switch {
-		case state != seam.GoalActive:
+		case item.g.body.State != seam.GoalActive:
 			candidate.Disposition, candidate.CauseCode, candidate.Cause = "superseded", "goal_not_active", "The goal is no longer active."
-		case caseLater:
+		case hasLaterGoalBoundary(item.g, item.created, item.d.DecisionID):
 			candidate.Disposition, candidate.CauseCode, candidate.Cause = "superseded", "later_goal_boundary", "A later goal boundary superseded this continuation intent."
-		case caseLifecycle:
+		case hasLaterLifecycleCommand(item.g, item.d.GoalRevision):
 			candidate.Disposition, candidate.CauseCode, candidate.Cause = "superseded", "later_lifecycle_command", "A later pause, stop, resume, or completion superseded this continuation intent."
 		}
 		page.Candidates = append(page.Candidates, candidate)
 	}
 	if more && len(items) > 0 {
 		last := items[len(items)-1]
-		page.NextCursor = encodeCursor(last.created, string(last.decision.DecisionID))
+		page.NextCursor = encodeCursor(last.created, string(last.d.DecisionID))
 	}
 	return page, nil
 }
 
-func hasLaterGoalBoundary(ctx context.Context, tx *ledger.ReadTx, goal seam.OpaqueID, created string, decision seam.OpaqueID) (bool, error) {
-	var count int
-	err := tx.QueryRow(ctx, `SELECT count(*) FROM goal_continuation_decisions WHERE goal_id=? AND (created_at>? OR (created_at=? AND decision_id>?))`, string(goal), created, created, string(decision)).Scan(&count)
-	return count > 0, err
+func hasSupersededRecovery(g *goal, decision seam.OpaqueID) bool {
+	for _, r := range g.body.Recovery {
+		if r.DecisionID == decision && r.Observation.Disposition == "superseded" {
+			return true
+		}
+	}
+	return false
 }
 
-func hasLaterLifecycleCommand(ctx context.Context, tx *ledger.ReadTx, goal seam.OpaqueID, revision uint64) (bool, error) {
-	var count int
-	err := tx.QueryRow(ctx, `SELECT count(*) FROM goal_commands WHERE goal_id=? AND CAST(json_extract(receipt_json,'$.revision') AS INTEGER)>?
-		AND json_extract(receipt_json,'$.action') IN ('pause','stop','resume','complete')`, string(goal), revision).Scan(&count)
-	return count > 0, err
+func hasLaterGoalBoundary(g *goal, created string, decision seam.OpaqueID) bool {
+	for _, d := range g.body.Decisions {
+		at := stamp(d.RecordedAt)
+		if at > created || (at == created && d.DecisionID > decision) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasLaterLifecycleCommand(g *goal, revision uint64) bool {
+	for _, r := range g.body.Receipts {
+		if r.Revision > revision && (r.Action == seam.GoalPause || r.Action == seam.GoalStop || r.Action == seam.GoalResume || r.Action == seam.GoalComplete) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Store) RecordContinuationRecoveryObservation(ctx context.Context, decisionID seam.OpaqueID, observation seam.GoalContinuationRecoveryObservation) error {
@@ -138,84 +136,39 @@ func (s *Store) RecordContinuationRecoveryObservation(ctx context.Context, decis
 	}
 	identity := observation
 	identity.ObservedAt = time.Time{}
-	body, err := json.Marshal(identity)
+	identityJSON, err := json.Marshal(identity)
 	if err != nil {
 		return err
 	}
-	sum := sha256.Sum256(append([]byte(string(decisionID)+"\n"), body...))
-	key := hex.EncodeToString(sum[:])
-	encoded, err := json.Marshal(observation)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	g, idx, err := s.findDecision(decisionID)
 	if err != nil {
 		return err
 	}
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	var decisionJSON string
-	if err = tx.QueryRow(ctx, `SELECT decision_json FROM goal_continuation_decisions WHERE decision_id=?`, string(decisionID)).Scan(&decisionJSON); err != nil {
-		return err
-	}
-	var decision seam.GoalContinuationDecision
-	if err = json.Unmarshal([]byte(decisionJSON), &decision); err != nil {
-		return err
-	}
-	result, err := tx.Exec(ctx, `INSERT OR IGNORE INTO goal_continuation_recovery_observations(observation_key,decision_id,observed_at,observation_json) VALUES(?,?,?,?)`, key, string(decisionID), observation.ObservedAt.UTC().Format(time.RFC3339Nano), string(encoded))
-	if err != nil {
-		return err
-	}
-	changed, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if err = tx.Commit(); err != nil {
-		return err
-	}
-	if changed != 0 {
-		attrs := []any{"goal_id", decision.GoalID, "decision_id", decisionID, "boundary_operation_id", decision.BoundaryOperationID,
-			"boundary_command_id", decision.BoundaryCommandID, "disposition", observation.Disposition, "cause_code", observation.CauseCode,
-			"conversation_id", observation.Target.ConversationID, "head_id", observation.Target.HeadID,
-			"generation", observation.Target.Generation, "configuration_revision", recoveryConfigRevision(observation.Route)}
-		if observation.Route != nil {
-			attrs = append(attrs, "account_id", observation.Route.AccountID, "route_instance_id", observation.Route.RouteInstanceID,
-				"route_type_id", observation.Route.RouteTypeID, "billing_lane_id", observation.Route.BillingLaneID,
-				"vendor_model_id", observation.Route.VendorModelID, "execution_mode", observation.Route.ExecutionMode)
+	decision := g.body.Decisions[idx]
+	for _, old := range g.body.Recovery {
+		prior := old.Observation
+		prior.ObservedAt = time.Time{}
+		if raw, _ := json.Marshal(prior); old.DecisionID == decisionID && string(raw) == string(identityJSON) {
+			return nil
 		}
-		s.logEvent("goal continuation recovery observed", attrs...)
 	}
+	g.body.Recovery = append(g.body.Recovery, recoveryRecord{DecisionID: decisionID, Observation: observation})
+	if err = s.save(g); err != nil {
+		return err
+	}
+	attrs := []any{"goal_id", decision.GoalID, "decision_id", decisionID, "boundary_operation_id", decision.BoundaryOperationID,
+		"boundary_command_id", decision.BoundaryCommandID, "disposition", observation.Disposition, "cause_code", observation.CauseCode,
+		"conversation_id", observation.Target.ConversationID, "head_id", observation.Target.HeadID,
+		"generation", observation.Target.Generation, "configuration_revision", recoveryConfigRevision(observation.Route)}
+	if observation.Route != nil {
+		attrs = append(attrs, "account_id", observation.Route.AccountID, "route_instance_id", observation.Route.RouteInstanceID,
+			"route_type_id", observation.Route.RouteTypeID, "billing_lane_id", observation.Route.BillingLaneID,
+			"vendor_model_id", observation.Route.VendorModelID, "execution_mode", observation.Route.ExecutionMode)
+	}
+	s.logEvent("goal continuation recovery observed", attrs...)
 	return nil
-}
-
-func loadContinuationRecoveryObservations(ctx context.Context, tx *ledger.ReadTx, decisionID seam.OpaqueID) ([]seam.GoalContinuationRecoveryObservation, bool, error) {
-	rows, err := tx.Query(ctx, `SELECT observation_json FROM goal_continuation_recovery_observations WHERE decision_id=? ORDER BY observed_at,observation_key LIMIT ?`, string(decisionID), goalHistoryPage+1)
-	if err != nil {
-		return nil, false, err
-	}
-	defer rows.Close()
-	items := make([]seam.GoalContinuationRecoveryObservation, 0, goalHistoryPage)
-	for rows.Next() {
-		var raw string
-		var item seam.GoalContinuationRecoveryObservation
-		if err = rows.Scan(&raw); err != nil {
-			return nil, false, err
-		}
-		if err = json.Unmarshal([]byte(raw), &item); err != nil {
-			return nil, false, err
-		}
-		items = append(items, item)
-	}
-	if err = rows.Err(); err != nil {
-		return nil, false, err
-	}
-	more := len(items) > goalHistoryPage
-	if more {
-		items = items[:goalHistoryPage]
-	}
-	if items == nil {
-		items = []seam.GoalContinuationRecoveryObservation{}
-	}
-	return items, more, nil
 }
 
 func validRecoveryObservation(o seam.GoalContinuationRecoveryObservation) bool {

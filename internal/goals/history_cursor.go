@@ -1,14 +1,12 @@
 package goals
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -70,7 +68,7 @@ func decodeHistoryCursor(raw string, q seam.GoalReadQuery, standing seam.OpaqueI
 	return cursor, nil
 }
 
-func newHistoryCursor(ctx context.Context, tx *ledger.ReadTx, q seam.GoalReadQuery, standing seam.OpaqueID) (goalHistoryCursor, error) {
+func newHistoryCursor(g *goal, q seam.GoalReadQuery, standing seam.OpaqueID) (goalHistoryCursor, error) {
 	section := q.History.Section
 	if section == "" {
 		section = seam.GoalHistoryAll
@@ -82,19 +80,15 @@ func newHistoryCursor(ctx context.Context, tx *ledger.ReadTx, q seam.GoalReadQue
 	cursor := goalHistoryCursor{Version: 1, Principal: q.PrincipalID, Standing: standing,
 		Goal: q.GoalID, Section: section, Watermarks: make([]int64, len(sources))}
 	for i, source := range sources {
-		query := "SELECT COALESCE(MAX(rowid),0) FROM " + source.table + " WHERE " + source.goalWhere
-		if err := tx.QueryRow(ctx, query, q.GoalID).Scan(&cursor.Watermarks[i]); err != nil {
-			return cursor, fmt.Errorf("goals: capture %s history watermark: %w", source.section, err)
-		}
+		cursor.Watermarks[i] = historyWatermark(g, source)
 	}
 	return cursor, nil
 }
 
-func seekHistoryRow(ctx context.Context, tx *ledger.ReadTx, cursor goalHistoryCursor) (goalHistoryCursor, *goalHistoryRow, error) {
+func seekHistoryRow(g *goal, cursor goalHistoryCursor) (goalHistoryCursor, *goalHistoryRow, error) {
 	sources, _ := historySources(cursor.Section)
 	for cursor.Source < len(sources) {
-		row, err := readHistoryRow(ctx, tx, sources[cursor.Source], cursor.Goal,
-			cursor.Watermarks[cursor.Source], cursor.Before, cursor.FragmentRow)
+		row, err := readHistoryRow(g, sources[cursor.Source], cursor.Watermarks[cursor.Source], cursor.Before, cursor.FragmentRow)
 		if err != nil {
 			return cursor, nil, err
 		}

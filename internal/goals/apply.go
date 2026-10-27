@@ -2,13 +2,11 @@ package goals
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -28,99 +26,8 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 	if err := validatePayload(command); err != nil {
 		return seam.GoalReceipt{}, err
 	}
-	digest, err := goalCommandDigest(command, caller)
-	if err != nil {
-		return seam.GoalReceipt{}, err
-	}
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return seam.GoalReceipt{}, err
-	}
-	defer tx.Rollback()
-	var oldDigest, oldReceipt string
-	err = tx.QueryRow(ctx, `SELECT digest,receipt_json FROM goal_commands WHERE command_id=?`, string(command.CommandID)).Scan(&oldDigest, &oldReceipt)
-	if err == nil {
-		if oldDigest != digest {
-			return seam.GoalReceipt{}, fmt.Errorf("goals: command id was already used for different content")
-		}
-		var receipt seam.GoalReceipt
-		if err = json.Unmarshal([]byte(oldReceipt), &receipt); err != nil {
-			return seam.GoalReceipt{}, err
-		}
-		return receipt, nil
-	}
-	if err != sql.ErrNoRows {
-		return seam.GoalReceipt{}, err
-	}
-	now := time.Now().UTC()
-	stamp := now.Format(time.RFC3339Nano)
-	goalID := command.GoalID
-	var spec seam.GoalSpec
-	var state seam.GoalState
-	var revision uint64
-	var blocker string
-	var created string
-	var createdSpecJSON string
-	if command.Action == seam.GoalCreate {
-		if command.Spec == nil {
-			return seam.GoalReceipt{}, fmt.Errorf("goals: create requires a full specification")
-		}
-		if goalID != "" {
-			return seam.GoalReceipt{}, fmt.Errorf("goals: goal id is host-minted")
-		}
-		spec = *command.Spec
-		if err = validateSpec(spec, caller.PrincipalID); err != nil {
-			return seam.GoalReceipt{}, err
-		}
-		normalizeSpecTarget(&spec, caller.PrincipalID)
-		if goalID == "" {
-			goalID = seam.NewOpaqueID()
-		}
-		state, revision, created = seam.GoalActive, 1, stamp
-		original, _ := json.Marshal(spec.Target.Original)
-		spec.Target.Current = spec.Target.Original
-		spec.Target.SuccessorLinks = []seam.GoalTargetSuccessor{}
-		spec.Target.ChainState = "original"
-		spec.Target.ChainReason = ""
-		spec.Target.PrincipalID = caller.PrincipalID
-		specJSON, _ := json.Marshal(spec)
-		_, err = tx.Exec(ctx, `INSERT INTO goals(goal_id,principal_id,standing_agent_id,original_target_json,spec_json,state,blocker_json,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)`, string(goalID), string(caller.PrincipalID), string(spec.Target.StandingAgentID), string(original), string(specJSON), string(state), "", revision, stamp, stamp)
-		if err != nil {
-			return seam.GoalReceipt{}, err
-		}
-	} else {
-		if goalID == "" {
-			return seam.GoalReceipt{}, fmt.Errorf("goals: goal id is required")
-		}
-		if err = tx.QueryRow(ctx, `SELECT spec_json,state,blocker_json,revision,created_at FROM goals WHERE goal_id=? AND principal_id=?`, string(goalID), string(caller.PrincipalID)).Scan(&createdSpecJSON, &state, &blocker, &revision, &created); err != nil {
-			return seam.GoalReceipt{}, err
-		}
-		if err = json.Unmarshal([]byte(createdSpecJSON), &spec); err != nil {
-			return seam.GoalReceipt{}, err
-		}
-		if command.Spec != nil {
-			if err = validateSpec(*command.Spec, caller.PrincipalID); err != nil {
-				return seam.GoalReceipt{}, err
-			}
-			if command.Action == seam.GoalRevise && (command.Spec.Target.StandingAgentID != spec.Target.StandingAgentID || command.Spec.Target.Original != spec.Target.Original) {
-				return seam.GoalReceipt{}, fmt.Errorf("goals: revision cannot change the original target")
-			}
-			spec = *command.Spec
-			normalizeSpecTarget(&spec, caller.PrincipalID)
-		}
-		revision++
-		state, blocker, err = applyState(command, state, blocker)
-		if err != nil {
-			return seam.GoalReceipt{}, err
-		}
-	}
-	if command.Progress != nil {
-		if strings.TrimSpace(command.Progress.Summary) == "" {
-			return seam.GoalReceipt{}, fmt.Errorf("goals: progress needs a concrete summary")
-		}
-		progress := *command.Progress
-		progress.ReportedAt = now
-		command.Progress = &progress
+	if command.Progress != nil && strings.TrimSpace(command.Progress.Summary) == "" {
+		return seam.GoalReceipt{}, fmt.Errorf("goals: progress needs a concrete summary")
 	}
 	if command.Action == seam.GoalProgressAction && command.Progress == nil {
 		return seam.GoalReceipt{}, fmt.Errorf("goals: progress action needs progress content")
@@ -131,99 +38,157 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 	if command.Action == seam.GoalComplete && (command.Completion == nil || strings.TrimSpace(command.Completion.Summary) == "") {
 		return seam.GoalReceipt{}, fmt.Errorf("goals: completion needs a concrete result summary")
 	}
-	specJSON, _ := json.Marshal(spec)
-	blockerJSON := blocker
+	now := time.Now().UTC()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var g *goal
+	var err error
 	if command.Action == seam.GoalCreate {
-		blockerJSON = ""
-	}
-	if command.Action != seam.GoalCreate {
-		if _, err = tx.Exec(ctx, `UPDATE goals SET spec_json=?,state=?,blocker_json=?,revision=?,updated_at=? WHERE goal_id=? AND principal_id=?`, string(specJSON), string(state), blockerJSON, revision, stamp, string(goalID), string(caller.PrincipalID)); err != nil {
+		if g, err = s.newGoal(command, caller, now); err != nil {
 			return seam.GoalReceipt{}, err
 		}
-	}
-	if _, err = tx.Exec(ctx, `UPDATE goals_meta SET revision=revision+1 WHERE singleton=1`); err != nil {
-		return seam.GoalReceipt{}, err
-	}
-	var originalJSON string
-	if err = tx.QueryRow(ctx, `SELECT original_target_json FROM goals WHERE goal_id=?`, string(goalID)).Scan(&originalJSON); err != nil {
-		return seam.GoalReceipt{}, err
-	}
-	var original seam.ConversationCoordinate
-	if err = json.Unmarshal([]byte(originalJSON), &original); err != nil {
-		return seam.GoalReceipt{}, err
-	}
-	refs := append([]seam.GoalOperationReference(nil), caller.ActiveOperations...)
-	if command.Action == seam.GoalStop {
-		// Capture primary scopes under the same writer transaction as the
-		// lifecycle change, closing the read-before-stop admission race.
-		refs, err = appendCapturedPrimaryOperations(ctx, tx, goalID, caller.PrincipalID, refs)
-		if err != nil {
+	} else {
+		if command.GoalID == "" {
+			return seam.GoalReceipt{}, fmt.Errorf("goals: goal id is required")
+		}
+		if g, err = s.load(command.GoalID); err != nil {
 			return seam.GoalReceipt{}, err
 		}
-	}
-	children := append([]seam.GoalChildOriginReference(nil), caller.ChildOriginRefs...)
-	receipt := seam.GoalReceipt{ReceiptID: seam.NewOpaqueID(), CommandID: command.CommandID, GoalID: goalID, Revision: revision, State: state, Action: command.Action, Actor: caller.Actor, SourceOperation: caller.SourceOperationID, SourceConversation: caller.SourceConversationID, SourceHumanMessage: caller.SourceHumanMessageID, ObservedGoalRevision: command.GoalRevision, CreatedAt: now, OperationRefs: refs, Cancellation: "not_requested", Completion: command.Completion, Blocker: command.Blocker}
-	if command.Action == seam.GoalStop {
-		receipt.Cancellation = "cancellation_dispatch_pending"
-		receipt.ChildOriginRefs = children
-	}
-	data, _ := json.Marshal(receipt)
-	if _, err = tx.Exec(ctx, `INSERT INTO goal_commands(command_id,digest,goal_id,receipt_id,receipt_json,created_at) VALUES(?,?,?,?,?,?)`, string(command.CommandID), digest, string(goalID), string(receipt.ReceiptID), string(data), stamp); err != nil {
-		return seam.GoalReceipt{}, err
-	}
-	if _, err = tx.Exec(ctx, `INSERT INTO goal_revisions(goal_id,revision,command_id,spec_json,state,created_at) VALUES(?,?,?,?,?,?)`, string(goalID), revision, string(command.CommandID), string(specJSON), string(state), stamp); err != nil {
-		return seam.GoalReceipt{}, err
+		if g.body.PrincipalID != caller.PrincipalID {
+			return seam.GoalReceipt{}, fmt.Errorf("goals: goal %s is outside the caller's scope", command.GoalID)
+		}
+		if err = s.applyToExisting(g, command, caller); err != nil {
+			return seam.GoalReceipt{}, err
+		}
 	}
 	if command.Progress != nil {
-		raw, _ := json.Marshal(command.Progress)
-		if _, err = tx.Exec(ctx, `INSERT INTO goal_progress(goal_id,revision,command_id,progress_json,created_at) VALUES(?,?,?,?,?)`, string(goalID), revision, string(command.CommandID), string(raw), stamp); err != nil {
-			return seam.GoalReceipt{}, err
-		}
+		progress := *command.Progress
+		progress.ReportedAt = now
+		command.Progress = &progress
 	}
+	revision := g.commitRevision(now)
+	refs := append([]seam.GoalOperationReference(nil), caller.ActiveOperations...)
 	if command.Action == seam.GoalStop {
+		// Primary scopes are captured under the same lock as the lifecycle
+		// change, closing the read-before-stop admission race.
+		refs = s.appendCapturedPrimaryOperations(g.id(), caller.PrincipalID, refs)
+	}
+	receipt := seam.GoalReceipt{ReceiptID: seam.NewOpaqueID(), CommandID: command.CommandID, GoalID: g.id(), Revision: revision,
+		State: g.body.State, Action: command.Action, Actor: caller.Actor, SourceOperation: caller.SourceOperationID,
+		SourceConversation: caller.SourceConversationID, SourceHumanMessage: caller.SourceHumanMessageID,
+		ObservedGoalRevision: command.GoalRevision, CreatedAt: now, OperationRefs: refs, Cancellation: "not_requested",
+		Completion: command.Completion, Blocker: command.Blocker}
+	if command.Action == seam.GoalStop {
+		receipt.Cancellation = "cancellation_dispatch_pending"
+		receipt.ChildOriginRefs = append([]seam.GoalChildOriginReference(nil), caller.ChildOriginRefs...)
 		for _, ref := range refs {
-			if ref.OperationID != "" {
-				_, err = tx.Exec(ctx, `INSERT OR IGNORE INTO goal_cancellation_observations(goal_id,operation_id,state,cause,observed_at) VALUES(?,?,?,?,?)`, string(goalID), string(ref.OperationID), "dispatch_pending", "", stamp)
-				if err != nil {
-					return seam.GoalReceipt{}, err
-				}
+			if ref.OperationID != "" && !hasCancellation(g, ref.OperationID) {
+				g.body.Cancellations = append(g.body.Cancellations, seam.GoalCancellationObservation{
+					GoalID: g.id(), OperationID: ref.OperationID, State: "dispatch_pending", ObservedAt: now})
 			}
 		}
 	}
-	if err = tx.Commit(); err != nil {
+	g.body.Receipts = append(g.body.Receipts, receipt)
+	if command.Progress != nil {
+		g.body.Progress = append(g.body.Progress, progressRecord{Revision: revision, Progress: *command.Progress})
+	}
+	if err = s.save(g); err != nil {
 		return seam.GoalReceipt{}, err
 	}
 	s.logApply(receipt, "applied", nil)
 	return receipt, nil
 }
 
-func appendCapturedPrimaryOperations(ctx context.Context, tx *ledger.WriteTx, goalID, principalID seam.OpaqueID, refs []seam.GoalOperationReference) ([]seam.GoalOperationReference, error) {
-	rows, err := tx.Query(ctx, `SELECT operation_id FROM goal_operation_snapshots
-WHERE goal_id=? AND principal_id=? AND work_role='primary'
-ORDER BY captured_at,operation_id`, string(goalID), string(principalID))
-	if err != nil {
+func (s *Store) newGoal(command seam.GoalCommand, caller seam.GoalCommandContext, now time.Time) (*goal, error) {
+	if command.Spec == nil {
+		return nil, fmt.Errorf("goals: create requires a full specification")
+	}
+	if command.GoalID != "" {
+		return nil, fmt.Errorf("goals: goal id is host-minted")
+	}
+	spec := *command.Spec
+	if err := validateSpec(spec, caller.PrincipalID); err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var operation string
-		if err = rows.Scan(&operation); err != nil {
-			return nil, err
+	normalizeSpecTarget(&spec, caller.PrincipalID)
+	original := spec.Target.Original
+	spec.Target.Current = original
+	spec.Target.SuccessorLinks = []seam.GoalTargetSuccessor{}
+	spec.Target.ChainState = "original"
+	spec.Target.ChainReason = ""
+	spec.Target.PrincipalID = caller.PrincipalID
+	g := &goal{}
+	g.job.ID, g.job.CreatedAt = string(seam.NewOpaqueID()), now
+	g.body = goalBody{PrincipalID: caller.PrincipalID, StandingAgentID: spec.Target.StandingAgentID, Original: original,
+		Spec: spec, State: seam.GoalActive}
+	return g, nil
+}
+
+func (s *Store) applyToExisting(g *goal, command seam.GoalCommand, caller seam.GoalCommandContext) error {
+	if command.Spec != nil {
+		if err := validateSpec(*command.Spec, caller.PrincipalID); err != nil {
+			return err
 		}
+		if command.Action == seam.GoalRevise && (command.Spec.Target.StandingAgentID != g.body.Spec.Target.StandingAgentID || command.Spec.Target.Original != g.body.Spec.Target.Original) {
+			return fmt.Errorf("goals: revision cannot change the original target")
+		}
+		g.body.Spec = *command.Spec
+		normalizeSpecTarget(&g.body.Spec, caller.PrincipalID)
+	}
+	blocker := ""
+	if g.body.Blocker != nil {
+		blocker = mustJSON(g.body.Blocker)
+	}
+	state, blocker, err := applyState(command, g.body.State, blocker)
+	if err != nil {
+		return err
+	}
+	g.body.State = state
+	g.body.Blocker = nil
+	if blocker != "" {
+		var b seam.GoalBlocker
+		if err = jsonUnmarshal(blocker, &b); err != nil {
+			return err
+		}
+		g.body.Blocker = &b
+	}
+	return nil
+}
+
+func hasCancellation(g *goal, operation seam.OpaqueID) bool {
+	for _, c := range g.body.Cancellations {
+		if c.OperationID == operation {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Store) appendCapturedPrimaryOperations(goalID, principalID seam.OpaqueID, refs []seam.GoalOperationReference) []seam.GoalOperationReference {
+	var primary []seam.GoalExecutionSnapshot
+	for _, snap := range s.ops.snapshots {
+		if snap.GoalID == goalID && snap.PrincipalID == principalID && snap.WorkRole == "primary" {
+			primary = append(primary, snap)
+		}
+	}
+	sort.Slice(primary, func(i, j int) bool {
+		if !primary[i].CapturedAt.Equal(primary[j].CapturedAt) {
+			return primary[i].CapturedAt.Before(primary[j].CapturedAt)
+		}
+		return primary[i].OperationID < primary[j].OperationID
+	})
+	for _, snap := range primary {
 		found := false
 		for i := range refs {
-			if refs[i].OperationID == seam.OpaqueID(operation) {
+			if refs[i].OperationID == snap.OperationID {
 				refs[i].Role, refs[i].WorkOriginID = "primary", ""
 				found = true
 				break
 			}
 		}
 		if !found {
-			refs = append(refs, seam.GoalOperationReference{OperationID: seam.OpaqueID(operation), Role: "primary"})
+			refs = append(refs, seam.GoalOperationReference{OperationID: snap.OperationID, Role: "primary"})
 		}
 	}
-	if err = rows.Err(); err != nil {
-		return nil, err
-	}
-	return refs, nil
+	return refs
 }

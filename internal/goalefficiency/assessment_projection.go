@@ -1,17 +1,10 @@
 package goalefficiency
 
 import (
-	"context"
-	"database/sql"
 	"math/big"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
-
-type queryRows interface {
-	Query(context.Context, string, ...any) (*sql.Rows, error)
-	QueryRow(context.Context, string, ...any) *sql.Row
-}
 
 func terminalSnapshots(all []seam.GoalAccountingSnapshot, a seam.GoalEfficiencyAcceptanceEvent) ([]seam.GoalAccountingSnapshot, string, string) {
 	byID := map[seam.OpaqueID]seam.GoalAccountingSnapshot{}
