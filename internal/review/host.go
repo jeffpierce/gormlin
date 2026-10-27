@@ -2,7 +2,6 @@ package review
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"sync"
@@ -11,7 +10,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Host owns durable landing tasks and the window-lifetime executor. Accepted
+// Host owns the landing queue and the window-lifetime executor. Accepted
 // decisions survive page deadlines; shutdown cancels work and waits for exit.
 type Host struct {
 	*Store
@@ -34,21 +33,39 @@ func NewHost(ctx context.Context, store *Store, editor EditorReader, feedback ..
 }
 
 func NewHostWithCoAuthors(ctx context.Context, store *Store, editor EditorReader, feedback *FeedbackAuthority, coAuthors func() []string) (*Host, error) {
+	if store == nil || store.book == nil {
+		return nil, errors.New("review: host needs a store with retained run files")
+	}
 	lifetime, cancel := context.WithCancel(ctx)
 	h := &Host{Store: store, ctx: lifetime, cancel: cancel, wake: make(chan struct{}, 1), editor: editor, feedback: feedback, coAuthors: coAuthors}
-	tx, err := store.ledger.BeginWrite(ctx)
-	if err != nil {
-		cancel()
-		return nil, err
-	}
-	defer tx.Rollback()
-	_, err = tx.Exec(ctx, `UPDATE review_proposals SET state=CASE WHEN state IN('reverting','revert_uncertain') THEN 'revert_uncertain' ELSE 'uncertain' END,revision=revision+1 WHERE proposal_id IN (SELECT proposal_id FROM review_actions WHERE state IN ('running','ref_pending','repairing_revert'))`)
-	if err == nil {
-		_, err = tx.Exec(ctx, `UPDATE review_actions SET state='uncertain',error='Host stopped before the effect outcome was retained; inspect its exact receipt before another effect.' WHERE state IN ('running','ref_pending','launching','reconciling','repairing_index','repairing_revert')`)
-	}
-	if err == nil {
-		err = tx.Commit()
-	}
+	// An effect that was running when the last host stopped has no retained
+	// outcome: its proposal becomes uncertain and says so.
+	err := store.book.with(func() error {
+		moved := map[string]bool{}
+		for _, a := range store.book.actions {
+			if a.State != "running" && a.State != "ref_pending" && a.State != "repairing_revert" || moved[a.ProposalID] {
+				continue
+			}
+			moved[a.ProposalID] = true
+			row, e := store.book.proposal(a.ProposalID, "")
+			if e != nil {
+				return e
+			}
+			next := "uncertain"
+			if row.Proposal.State == "reverting" || row.Proposal.State == "revert_uncertain" {
+				next = "revert_uncertain"
+			}
+			store.book.move(row, next)
+			store.log.Warn("review effect interrupted by host stop", "module", "review", "proposal_id", a.ProposalID, "task_id", a.Task, "action_state", a.State, "state", next)
+		}
+		for _, a := range store.book.actions {
+			switch a.State {
+			case "running", "ref_pending", "launching", "reconciling", "repairing_index", "repairing_revert":
+				store.book.setAction(a, "uncertain", "", "Host stopped before the effect outcome was retained; inspect its exact receipt before another effect.")
+			}
+		}
+		return nil
+	})
 	if err != nil {
 		cancel()
 		return nil, err
@@ -98,44 +115,40 @@ func (h *Host) Command(ctx context.Context, endpoint seam.SurfaceEndpoint, comma
 		return seam.ReviewActionReceipt{}, err
 	}
 	requestDigest := digest(raw)
-	tx, err := h.ledger.BeginWrite(ctx)
-	if err != nil {
+	if err := h.endpoints.ValidateEndpointTx(ctx, nil, endpoint); err != nil {
 		return seam.ReviewActionReceipt{}, err
 	}
-	defer tx.Rollback()
-	if err := h.endpoints.ValidateEndpointTx(ctx, tx, endpoint); err != nil {
-		return seam.ReviewActionReceipt{}, err
-	}
-	var savedDigest, taskID, state string
-	err = tx.QueryRow(ctx, `SELECT request_digest,task_id,state FROM review_actions WHERE principal_id=? AND command_id=?`, string(endpoint.PrincipalID), string(command.CommandID)).Scan(&savedDigest, &taskID, &state)
-	if err == nil {
-		if savedDigest != requestDigest {
-			return seam.ReviewActionReceipt{}, errors.New("review: changed same-command replay")
-		}
-		replay, _, err := replayRunAction(ctx, tx, endpoint, command, requestDigest)
+	if replay, found, err := h.replayAction(endpoint, command, requestDigest, "review: changed same-command replay"); found || err != nil {
 		return replay, err
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return seam.ReviewActionReceipt{}, err
-	}
-	proposal, err := h.reviewTargetTx(ctx, tx, endpoint, command, true)
+	target, err := h.reviewTarget(ctx, endpoint, command, true)
 	if err != nil {
 		return seam.ReviewActionReceipt{}, err
 	}
-	if proposal.RunSet != nil {
-		return h.admitRunApproval(ctx, tx, endpoint, command, raw, requestDigest, proposal)
+	if target.Proposal.RunSet != nil {
+		return h.admitRunApproval(ctx, endpoint, command, raw, requestDigest, target.Proposal)
 	}
 	task := seam.NewOpaqueID()
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	_, err = tx.Exec(ctx, `INSERT INTO review_actions(task_id,command_id,principal_id,proposal_id,request_digest,action,request_json,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'queued',?,?)`, string(task), string(command.CommandID), string(endpoint.PrincipalID), string(command.ProposalID), requestDigest, command.Action, string(raw), now, now)
-	if err == nil {
-		_, err = tx.Exec(ctx, `UPDATE review_proposals SET state='approved',revision=revision+1 WHERE proposal_id=?`, string(command.ProposalID))
-	}
-	if err == nil {
-		err = tx.Commit()
-	}
-	if err != nil {
-		return seam.ReviewActionReceipt{}, err
+	var replay seam.ReviewActionReceipt
+	var replayed bool
+	err = h.book.with(func() error {
+		var e error
+		if replay, replayed, e = h.book.replayLocked(endpoint, command, requestDigest, "review: changed same-command replay"); replayed || e != nil {
+			return e
+		}
+		row, _, e := h.reviewTargetLocked(endpoint, command, true)
+		if e != nil {
+			return e
+		}
+		if _, e = h.book.addAction(actionRow{Task: string(task), Command: string(command.CommandID), Principal: string(endpoint.PrincipalID),
+			ProposalID: string(command.ProposalID), RequestDigest: requestDigest, Action: command.Action, Request: string(raw), State: "queued"}); e != nil {
+			return e
+		}
+		h.book.move(row, "approved")
+		return nil
+	})
+	if replayed || err != nil {
+		return replay, err
 	}
 	h.log.InfoContext(ctx, "review approval admitted", "module", "review", "task_id", task, "command_id", command.CommandID, "proposal_id", command.ProposalID, "digest", command.Digest)
 	h.notify()
@@ -173,37 +186,37 @@ func (h *Host) run() {
 		}
 	}
 }
+
+// claim takes the oldest queued landing or revert and marks it running.
 func (h *Host) claim() (string, string, Proposal, bool, error) {
-	tx, err := h.ledger.BeginWrite(h.ctx)
-	if err != nil {
-		return "", "", Proposal{}, false, err
-	}
-	defer tx.Rollback()
-	var task, action, raw string
-	err = tx.QueryRow(h.ctx, `SELECT a.task_id,a.action,p.snapshot_json FROM review_actions a JOIN review_proposals p ON p.proposal_id=a.proposal_id WHERE a.state='queued' AND a.action IN('approve','revert') ORDER BY a.created_at LIMIT 1`).Scan(&task, &action, &raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", Proposal{}, false, nil
-	}
-	if err != nil {
-		return "", "", Proposal{}, false, err
-	}
-	proposal, err := decodeProposal(raw)
-	if err != nil {
-		return "", "", Proposal{}, false, err
-	}
-	_, err = tx.Exec(h.ctx, `UPDATE review_actions SET state='running',updated_at=? WHERE task_id=?`, time.Now().UTC().Format(time.RFC3339Nano), task)
-	if err == nil {
-		next := "landing"
-		if action == "revert" {
-			next = "reverting"
+	var task, action string
+	var proposal Proposal
+	var found bool
+	err := h.book.with(func() error {
+		for _, a := range h.book.actions {
+			if a.State != "queued" || (a.Action != "approve" && a.Action != "revert") {
+				continue
+			}
+			row, e := h.book.proposal(a.ProposalID, "")
+			if e != nil {
+				return e
+			}
+			next := "landing"
+			if a.Action == "revert" {
+				next = "reverting"
+			}
+			task, action, proposal, found = a.Task, a.Action, row.Proposal, true
+			h.book.setAction(a, "running", "", "")
+			h.book.move(row, next)
+			proposal.State, proposal.Revision = row.Proposal.State, row.Proposal.Revision
+			h.log.Debug("review task claimed", "module", "review", "task_id", task, "action", action, "proposal_id", proposal.ID, "state", next)
+			return nil
 		}
-		_, err = tx.Exec(h.ctx, `UPDATE review_proposals SET state=?,revision=revision+1 WHERE proposal_id=?`, next, string(proposal.ID))
-	}
-	if err == nil {
-		err = tx.Commit()
-	}
-	return task, action, proposal, err == nil, err
+		return nil
+	})
+	return task, action, proposal, found && err == nil, err
 }
+
 func (h *Host) execute(task string, proposal Proposal) {
 	if proposal.RunSet != nil {
 		h.executeRunLanding(task, proposal)
@@ -225,46 +238,58 @@ func (h *Host) execute(task string, proposal Proposal) {
 		}
 	}
 	// Retain the result even if window shutdown cancelled the Git operation.
-	settle, stop := context.WithTimeout(context.Background(), 5*time.Second)
-	defer stop()
 	raw, _ := json.Marshal(receipt)
-	tx, err := h.ledger.BeginWrite(settle)
-	if err == nil {
-		defer tx.Rollback()
-		_, err = tx.Exec(settle, `UPDATE review_actions SET state=?,receipt_json=?,error=?,updated_at=? WHERE task_id=?`, state, string(raw), cause, time.Now().UTC().Format(time.RFC3339Nano), task)
-		if err == nil {
-			_, err = tx.Exec(settle, `UPDATE review_proposals SET state=?,revision=revision+1 WHERE proposal_id=?`, proposalState, string(proposal.ID))
+	err := h.book.with(func() error {
+		a, e := h.book.actionByTask(task)
+		if e != nil {
+			return e
 		}
-		if err == nil {
-			err = tx.Commit()
+		row, e := h.book.proposal(string(proposal.ID), "")
+		if e != nil {
+			return e
 		}
-	}
+		h.book.setAction(a, state, string(raw), cause)
+		h.book.move(row, proposalState)
+		return nil
+	})
 	h.log.Info("review landing outcome", "module", "review", "task_id", task, "proposal_id", proposal.ID, "commit", receipt.Commit, "index_applied", receipt.IndexApplied, "state", state, "cause", cause, "receipt_error", err, "duration_ms", time.Since(started).Milliseconds())
 }
+
 func (h *Host) saveReceipt(ctx context.Context, task string, receipt LandingReceipt) error {
 	raw, err := json.Marshal(receipt)
 	if err != nil {
 		return err
 	}
-	tx, err := h.ledger.BeginWrite(ctx)
-	if err != nil {
+	var row proposalRow
+	if err = h.book.with(func() error {
+		a, e := h.book.actionByTask(task)
+		if e != nil {
+			return e
+		}
+		p, e := h.book.proposal(a.ProposalID, "")
+		if e != nil {
+			return e
+		}
+		if a.State != "running" || p.Proposal.State != "landing" {
+			return errors.New("review: approved attempt changed before landing effect")
+		}
+		row = *p
+		return nil
+	}); err != nil {
 		return err
 	}
-	defer tx.Rollback()
-	var qualified int
-	err = tx.QueryRow(ctx, `SELECT COUNT(*) FROM review_actions a JOIN review_proposals p ON p.proposal_id=a.proposal_id JOIN dag_tasks t ON t.task_id=p.task_id AND t.run_id=p.run_id WHERE a.task_id=? AND a.state='running' AND p.state='landing' AND t.current_attempt_id=p.attempt_id`, task).Scan(&qualified)
-	if err != nil {
+	if err = h.verifyCurrentAttempt(ctx, row); err != nil {
 		return err
 	}
-	if qualified != 1 {
-		return errors.New("review: approved attempt changed before landing effect")
-	}
-	result, err := tx.Exec(ctx, `UPDATE review_actions SET state='ref_pending',receipt_json=?,updated_at=? WHERE task_id=? AND state='running'`, string(raw), time.Now().UTC().Format(time.RFC3339Nano), task)
-	if err != nil {
-		return err
-	}
-	if count, err := result.RowsAffected(); err != nil || count != 1 {
-		return errors.New("review: landing receipt lost its exact running task")
-	}
-	return tx.Commit()
+	return h.book.with(func() error {
+		a, e := h.book.actionByTask(task)
+		if e != nil {
+			return e
+		}
+		if a.State != "running" {
+			return errors.New("review: landing receipt lost its exact running task")
+		}
+		h.book.setAction(a, "ref_pending", string(raw), "")
+		return nil
+	})
 }

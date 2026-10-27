@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"time"
+	"slices"
 )
 
 func (h *Host) saveRunEffects(ctx context.Context, task string, proposal Proposal, receipt RunEffectReceipt) error {
@@ -15,26 +15,23 @@ func (h *Host) saveRunEffects(ctx context.Context, task string, proposal Proposa
 	if err != nil {
 		return err
 	}
-	tx, err := h.ledger.BeginWrite(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	result, err := tx.Exec(ctx, `UPDATE review_actions SET receipt_json=?,updated_at=? WHERE task_id=? AND state IN('running','ref_pending','reconciling','repairing_index','repairing_revert')
-	 AND proposal_id IN(SELECT proposal_id FROM review_proposals WHERE proposal_id=? AND origin_kind='run_review_set' AND state IN('landing','reverting','uncertain','failed','partially_landed','revert_uncertain','partially_reverted'))`,
-		string(raw), time.Now().UTC().Format(time.RFC3339Nano), task, proposal.ID)
-	if err != nil {
-		return err
-	}
-	if n, err := result.RowsAffected(); err != nil || n != 1 {
-		return errors.New("review: whole-run effect lost its exact admitted action")
-	}
-	return tx.Commit()
+	runStates := []string{"landing", "reverting", "uncertain", "failed", "partially_landed", "revert_uncertain", "partially_reverted"}
+	actionStates := []string{"running", "ref_pending", "reconciling", "repairing_index", "repairing_revert"}
+	return h.book.with(func() error {
+		a, e := h.book.actionByTask(task)
+		if e != nil {
+			return errors.New("review: whole-run effect lost its exact admitted action")
+		}
+		row, e := h.book.proposal(a.ProposalID, "")
+		if e != nil || !slices.Contains(actionStates, a.State) || row.OriginKind != "run_review_set" || !slices.Contains(runStates, row.Proposal.State) {
+			return errors.New("review: whole-run effect lost its exact admitted action")
+		}
+		h.book.setAction(a, a.State, string(raw), a.Error)
+		return nil
+	})
 }
 
 func (h *Host) settleRunEffects(task string, proposal Proposal, receipt RunEffectReceipt, reverting bool) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
 	if err := receipt.verify(proposal); err != nil {
 		return err
 	}
@@ -43,49 +40,49 @@ func (h *Host) settleRunEffects(task string, proposal Proposal, receipt RunEffec
 	if err != nil {
 		return err
 	}
-	tx, err := h.ledger.BeginWrite(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	_, err = tx.Exec(ctx, `UPDATE review_actions SET state=?,receipt_json=?,error='',updated_at=? WHERE task_id=? AND proposal_id=?`,
-		state, string(raw), time.Now().UTC().Format(time.RFC3339Nano), task, proposal.ID)
-	if err == nil {
-		_, err = tx.Exec(ctx, `UPDATE review_proposals SET state=?,revision=revision+1 WHERE proposal_id=?`, next, proposal.ID)
-	}
-	if err == nil {
-		err = tx.Commit()
-	}
-	h.log.InfoContext(ctx, "whole-run review effect settled", "module", "review", "task_id", task, "proposal_id", proposal.ID, "state", next, "repositories", len(receipt.Repositories), "receipt_error", err)
+	err = h.book.with(func() error {
+		a, e := h.book.actionByTask(task)
+		if e != nil || a.ProposalID != string(proposal.ID) {
+			return errors.New("review: whole-run settlement lost its exact action")
+		}
+		row, e := h.book.proposal(string(proposal.ID), "")
+		if e != nil {
+			return e
+		}
+		h.book.setAction(a, state, string(raw), "")
+		h.book.move(row, next)
+		return nil
+	})
+	h.log.Info("whole-run review effect settled", "module", "review", "task_id", task, "proposal_id", proposal.ID, "state", next, "repositories", len(receipt.Repositories), "receipt_error", err)
 	return err
 }
 
-func (h *Host) readRunEffects(ctx context.Context, proposal Proposal, action string) (RunEffectReceipt, error) {
-	tx, err := h.ledger.BeginRead(ctx)
-	if err != nil {
-		return RunEffectReceipt{}, err
-	}
-	defer tx.Close()
-	var raw string
+func (h *Host) readRunEffects(_ context.Context, proposal Proposal, action string) (RunEffectReceipt, error) {
+	kinds := []string{"revert", "reconcile_revert", "repair_revert"}
 	if action == "approve" {
-		err = tx.QueryRow(ctx, `SELECT receipt_json FROM review_actions WHERE proposal_id=? AND action IN('approve','reconcile','repair_index') ORDER BY created_at DESC,task_id DESC LIMIT 1`, proposal.ID).Scan(&raw)
-	} else {
-		err = tx.QueryRow(ctx, `SELECT receipt_json FROM review_actions WHERE proposal_id=? AND action IN('revert','reconcile_revert','repair_revert') ORDER BY created_at DESC,task_id DESC LIMIT 1`, proposal.ID).Scan(&raw)
+		kinds = []string{"approve", "reconcile", "repair_index"}
 	}
+	raw, err := h.latestReceipt(string(proposal.ID), "", kinds...)
 	if err != nil {
 		return RunEffectReceipt{}, err
 	}
 	return decodeRunEffects(raw, proposal)
 }
 
-func (h *Host) readRunEffectTask(ctx context.Context, task string, proposal Proposal) (RunEffectReceipt, error) {
-	tx, err := h.ledger.BeginRead(ctx)
-	if err != nil {
-		return RunEffectReceipt{}, err
-	}
-	defer tx.Close()
+func (h *Host) readRunEffectTask(_ context.Context, task string, proposal Proposal) (RunEffectReceipt, error) {
 	var raw string
-	if err := tx.QueryRow(ctx, `SELECT receipt_json FROM review_actions WHERE task_id=? AND proposal_id=?`, task, proposal.ID).Scan(&raw); err != nil {
+	err := h.book.with(func() error {
+		a, e := h.book.actionByTask(task)
+		if e != nil {
+			return e
+		}
+		if a.ProposalID != string(proposal.ID) {
+			return errNoRow
+		}
+		raw = a.Receipt
+		return nil
+	})
+	if err != nil {
 		return RunEffectReceipt{}, err
 	}
 	return decodeRunEffects(raw, proposal)

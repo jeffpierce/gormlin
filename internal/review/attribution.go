@@ -2,11 +2,8 @@ package review
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"log/slog"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -30,8 +27,8 @@ func (s *Store) UseAgentNames(reader AgentNameReader) *Store {
 
 // attribute fills task titles while the proposal read transaction is open.
 // Agent names are resolved after it closes so Palace never runs under it.
-func (s *Store) attribute(ctx context.Context, tx *ledger.ReadTx, views []*seam.ReviewProposal) {
-	if s == nil || tx == nil || len(views) == 0 {
+func (s *Store) attribute(ctx context.Context, views []*seam.ReviewProposal) {
+	if s == nil || len(views) == 0 {
 		return
 	}
 	titled, titleErrors := 0, 0
@@ -39,7 +36,7 @@ func (s *Store) attribute(ctx context.Context, tx *ledger.ReadTx, views []*seam.
 		if view == nil || view.TaskID == "" {
 			continue
 		}
-		title, err := taskTitle(ctx, tx, view.RunID, view.TaskID)
+		title, err := s.taskTitle(ctx, view.RunID, view.TaskID)
 		if err != nil {
 			titleErrors++
 			continue
@@ -55,7 +52,7 @@ func (s *Store) attribute(ctx context.Context, tx *ledger.ReadTx, views []*seam.
 }
 
 // Agent names may require Palace I/O, so this runs only after the review
-// caller closes its ledger read transaction.
+// caller closes its review read.
 func (s *Store) attributeAgentNames(ctx context.Context, views []*seam.ReviewProposal) {
 	named, err := s.agentNamesFor(ctx, views)
 	s.logger().DebugContext(ctx, "review agent names resolved", "module", "review",
@@ -106,21 +103,10 @@ func (s *Store) agentNamesFor(ctx context.Context, views []*seam.ReviewProposal)
 // agentNameBatch matches the configuration projection's own accepted bound.
 const agentNameBatch = 33
 
-// taskTitle reads the title from the DAG task's retained spec. The spec is the
-// same authority the run projection titles a lane from; review reads it rather
-// than keeping a second copy that could disagree. A task that no longer exists
+// taskTitle asks the DAG for the task's title. A task that no longer exists
 // yields no title and no error, because an absent name is not a read failure.
-func taskTitle(ctx context.Context, tx *ledger.ReadTx, runID, taskID seam.OpaqueID) (string, error) {
-	var title sql.NullString
-	err := tx.QueryRow(ctx, `SELECT json_extract(spec_json,'$.title') FROM dag_tasks WHERE task_id=? AND run_id=?`,
-		string(taskID), string(runID)).Scan(&title)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	return title.String, nil
+func (s *Store) taskTitle(ctx context.Context, runID, taskID seam.OpaqueID) (string, error) {
+	return joinTaskTitle(ctx, runID, taskID)
 }
 
 // logger keeps diagnostics available for a store built without a logger; an

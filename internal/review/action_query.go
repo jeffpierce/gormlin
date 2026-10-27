@@ -18,34 +18,36 @@ func (h *Host) Query(ctx context.Context, endpoint seam.SurfaceEndpoint, query s
 	if err != nil || reply.Proposal == nil {
 		return reply, err
 	}
-	tx, err := h.ledger.BeginRead(ctx)
-	if err != nil {
+	if err := h.endpoints.ValidateEndpointReadTx(ctx, nil, endpoint); err != nil {
 		return reply, err
 	}
-	defer tx.Close()
-	if err := h.endpoints.ValidateEndpointReadTx(ctx, tx, endpoint); err != nil {
-		return reply, err
-	}
-	if err := tx.QueryRow(ctx, `SELECT state,revision FROM review_proposals WHERE proposal_id=? AND principal_id=?`, string(query.ProposalID), string(endpoint.PrincipalID)).Scan(&reply.Proposal.State, &reply.Proposal.Revision); err != nil {
-		return reply, err
-	}
-	rows, err := tx.Query(ctx, `SELECT task_id,command_id,proposal_id,action,state,receipt_json,error FROM review_actions WHERE proposal_id=? AND principal_id=? ORDER BY created_at DESC LIMIT 20`, string(query.ProposalID), string(endpoint.PrincipalID))
-	if err != nil {
-		return reply, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var action seam.ReviewActionReceipt
-		var raw string
-		if err := rows.Scan(&action.TaskID, &action.CommandID, &action.ProposalID, &action.Action, &action.State, &raw, &action.Error); err != nil {
-			return reply, err
+	var recent []actionRow
+	err = h.book.with(func() error {
+		row, e := h.book.proposal(string(query.ProposalID), string(endpoint.PrincipalID))
+		if e != nil {
+			return e
 		}
+		reply.Proposal.State, reply.Proposal.Revision = row.Proposal.State, row.Proposal.Revision
+		for i := len(h.book.actions) - 1; i >= 0 && len(recent) < 20; i-- {
+			a := h.book.actions[i]
+			if a.ProposalID == string(query.ProposalID) && a.Principal == string(endpoint.PrincipalID) {
+				recent = append(recent, *a)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return reply, err
+	}
+	for _, saved := range recent {
+		action := seam.ReviewActionReceipt{TaskID: seam.OpaqueID(saved.Task), CommandID: seam.OpaqueID(saved.Command),
+			ProposalID: seam.OpaqueID(saved.ProposalID), Action: saved.Action, State: saved.State, Error: saved.Error}
 		if action.Action == "request_changes" {
-			resource, err := readFeedbackResourceReadTx(ctx, tx, action.TaskID)
+			resource, err := h.readFeedbackResource(ctx, action.TaskID)
 			if err != nil {
 				return reply, err
 			}
-			observed, err := h.feedback.observeExecutionTx(ctx, tx, resource)
+			observed, err := h.feedback.observeExecutionTx(ctx, nil, resource)
 			if err != nil {
 				return reply, err
 			}
@@ -55,7 +57,7 @@ func (h *Host) Query(ctx context.Context, endpoint seam.SurfaceEndpoint, query s
 		}
 		if reply.Proposal.Origin != nil && reply.Proposal.Origin.Kind == "run_review_set" {
 			var receipt RunEffectReceipt
-			if err := json.Unmarshal([]byte(raw), &receipt); err != nil {
+			if err := json.Unmarshal([]byte(saved.Receipt), &receipt); err != nil {
 				return reply, err
 			}
 			action.RepositoryResults = receipt.project()
@@ -63,11 +65,11 @@ func (h *Host) Query(ctx context.Context, endpoint seam.SurfaceEndpoint, query s
 			continue
 		}
 		var landing LandingReceipt
-		if err := json.Unmarshal([]byte(raw), &landing); err != nil {
+		if err := json.Unmarshal([]byte(saved.Receipt), &landing); err != nil {
 			return reply, err
 		}
 		action.Commit = landing.Commit
 		reply.Actions = append(reply.Actions, action)
 	}
-	return reply, rows.Err()
+	return reply, nil
 }

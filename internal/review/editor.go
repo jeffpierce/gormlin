@@ -2,14 +2,13 @@ package review
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
-	"github.com/jeffpierce/gormlin/internal/procspawn"
 	"os"
 	"path/filepath"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/procspawn"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -29,36 +28,32 @@ func (h *Host) openEditor(ctx context.Context, endpoint seam.SurfaceEndpoint, co
 		return seam.ReviewActionReceipt{}, err
 	}
 	requestDigest := digest(raw)
-	tx, err := h.ledger.BeginWrite(ctx)
-	if err != nil {
-		return seam.ReviewActionReceipt{}, err
-	}
-	defer tx.Rollback()
-	if err := h.endpoints.ValidateEndpointTx(ctx, tx, endpoint); err != nil {
+	if err := h.endpoints.ValidateEndpointTx(ctx, nil, endpoint); err != nil {
 		return seam.ReviewActionReceipt{}, err
 	}
 	reply := seam.ReviewActionReceipt{CommandID: command.CommandID, ProposalID: command.ProposalID, Action: command.Action}
-	var saved string
-	err = tx.QueryRow(ctx, `SELECT request_digest,task_id,state,error FROM review_actions WHERE principal_id=? AND command_id=?`, string(endpoint.PrincipalID), string(command.CommandID)).Scan(&saved, &reply.TaskID, &reply.State, &reply.Error)
-	if err == nil {
-		if saved != requestDigest {
-			return reply, errors.New("review: changed editor command replay")
+	var proposal Proposal
+	var replayed bool
+	err = h.book.with(func() error {
+		if a := h.book.actionByCommand(string(endpoint.PrincipalID), string(command.CommandID)); a != nil {
+			reply.TaskID, reply.State, reply.Error = seam.OpaqueID(a.Task), a.State, a.Error
+			if a.RequestDigest != requestDigest {
+				return errors.New("review: changed editor command replay")
+			}
+			replayed = true
+			return nil
 		}
-		return reply, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
+		row, e := h.book.proposal(string(command.ProposalID), string(endpoint.PrincipalID))
+		if e != nil {
+			return e
+		}
+		proposal = row.Proposal
+		return nil
+	})
+	if replayed || err != nil {
 		return reply, err
 	}
-	var encoded string
-	var revision int64
-	if err := tx.QueryRow(ctx, `SELECT snapshot_json,revision FROM review_proposals WHERE proposal_id=? AND principal_id=?`, string(command.ProposalID), string(endpoint.PrincipalID)).Scan(&encoded, &revision); err != nil {
-		return reply, err
-	}
-	proposal, err := decodeProposal(encoded)
-	if err != nil {
-		return reply, err
-	}
-	if command.Revision != revision || command.Digest != proposal.reviewDigest() {
+	if command.Revision != proposal.Revision || command.Digest != proposal.reviewDigest() {
 		return reply, errors.New("review: editor proposal identity is stale")
 	}
 	path, err := reviewEditorPath(proposal, command.LocationID, command.Path)
@@ -88,11 +83,11 @@ func (h *Host) openEditor(ctx context.Context, endpoint seam.SurfaceEndpoint, co
 		return reply, err
 	}
 	reply.TaskID, reply.State = seam.NewOpaqueID(), "launching"
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	_, err = tx.Exec(ctx, `INSERT INTO review_actions(task_id,command_id,principal_id,proposal_id,request_digest,action,request_json,state,created_at,updated_at) VALUES(?,?,?,?,?,'open_editor',?,'launching',?,?)`, string(reply.TaskID), string(command.CommandID), string(endpoint.PrincipalID), string(command.ProposalID), requestDigest, string(intent), now, now)
-	if err == nil {
-		err = tx.Commit()
-	}
+	err = h.book.with(func() error {
+		_, e := h.book.addAction(actionRow{Task: string(reply.TaskID), Command: string(command.CommandID), Principal: string(endpoint.PrincipalID),
+			ProposalID: string(command.ProposalID), RequestDigest: requestDigest, Action: "open_editor", Request: string(intent), State: "launching"})
+		return e
+	})
 	if err != nil {
 		return reply, err
 	}
@@ -113,18 +108,14 @@ func (h *Host) openEditor(ctx context.Context, endpoint seam.SurfaceEndpoint, co
 			reply.State = "uncertain"
 		}
 	}
-	settle, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
 	result, _ := json.Marshal(map[string]any{"editor_pid": pid, "path": path, "executable": config.Executable})
-	tx, err = h.ledger.BeginWrite(settle)
-	if err != nil {
-		return reply, err
-	}
-	defer tx.Rollback()
-	_, err = tx.Exec(settle, `UPDATE review_actions SET state=?,receipt_json=?,error=?,updated_at=? WHERE task_id=?`, reply.State, string(result), reply.Error, time.Now().UTC().Format(time.RFC3339Nano), string(reply.TaskID))
-	if err == nil {
-		err = tx.Commit()
-	}
-	h.log.InfoContext(settle, "review editor launch", "module", "review", "task_id", reply.TaskID, "proposal_id", proposal.ID, "config_revision", config.Revision, "pid", pid, "state", reply.State, "cause", reply.Error, "receipt_error", err)
+	err = h.book.with(func() error {
+		a, e := h.book.actionByTask(string(reply.TaskID))
+		if e == nil {
+			h.book.setAction(a, reply.State, string(result), reply.Error)
+		}
+		return e
+	})
+	h.log.InfoContext(ctx, "review editor launch", "module", "review", "task_id", reply.TaskID, "proposal_id", proposal.ID, "config_revision", config.Revision, "pid", pid, "state", reply.State, "cause", reply.Error, "receipt_error", err, "settled_at", time.Now().UTC())
 	return reply, err
 }
