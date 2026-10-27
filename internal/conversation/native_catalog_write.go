@@ -2,10 +2,6 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
-	"errors"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -31,60 +27,36 @@ func (s *Store) RefreshNativeCatalog(ctx context.Context, cmd seam.NativeCatalog
 	})
 }
 
-func (s *Store) LoadNativeCatalogAction(ctx context.Context, cmd seam.NativeCatalogCommand) (*seam.ConversationMutation, error) {
-	owner := nativeCatalogOwner(cmd)
-	digest, err := actionDigest(nativeCatalogAction, owner, cmd)
-	if err != nil {
-		return nil, err
-	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Close()
-	var previousDigest, previousJSON, previousAction string
-	err = tx.QueryRow(ctx, `SELECT request_digest,result_json,action FROM conversation_actions WHERE command_id=?`, string(cmd.CommandID)).
-		Scan(&previousDigest, &previousJSON, &previousAction)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if previousAction != nativeCatalogAction || previousDigest != digest {
-		return nil, catalogError(seam.CodeConversationActionConflict, "command_changed", "This native catalog command already records a different action.")
-	}
-	var result seam.ConversationMutation
-	if err := json.Unmarshal([]byte(previousJSON), &result); err != nil {
-		return nil, err
-	}
-	return &result, nil
+// LoadNativeCatalogAction once replayed a saved action by command identity.
+// Command replay is gone, so no saved action ever exists.
+func (s *Store) LoadNativeCatalogAction(_ context.Context, _ seam.NativeCatalogCommand) (*seam.ConversationMutation, error) {
+	return nil, nil
 }
 
-func (s *Store) prepareNativeCatalogTx(ctx context.Context, tx *ledger.WriteTx, cmd seam.NativeCatalogCommand, snapshot seam.NativeCatalogSnapshot, result *seam.ConversationMutation) error {
-	query := cmd.NativeCatalogQuery
-	candidate, err := qualifyNativeCatalogTx(ctx, tx, query, snapshot)
+func (s *Store) prepareNativeCatalogTx(ctx context.Context, _ *ledger.WriteTx, cmd seam.NativeCatalogCommand, snapshot seam.NativeCatalogSnapshot, result *seam.ConversationMutation) error {
+	candidate, err := qualifyNativeCatalogTx(ctx, nil, cmd.NativeCatalogQuery, snapshot)
 	if err != nil {
 		return err
 	}
 	if cmd.ExpectedFingerprint == "" || cmd.ExpectedFingerprint != candidate.fingerprint {
 		return nativeCatalogStale("fingerprint_changed", "The native catalog changed; inspect it again before preparing refresh.")
 	}
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	if _, err := tx.Exec(ctx, `UPDATE native_catalog_refreshes SET state='superseded',terminal_at=? WHERE conversation_id=? AND state='pending'`, now, string(cmd.ConversationID)); err != nil {
-		return err
+	ref := seam.NativeCatalogRefreshRef{CommandID: cmd.CommandID, ReceiptID: result.ReceiptID, SourceReceiptID: candidate.sourceReceipt,
+		SourceSessionID: candidate.sourceSession, HeadID: cmd.ExpectedHeadID, Generation: cmd.ExpectedGeneration, Snapshot: snapshot}
+	live.mu.Lock()
+	superseded := 0
+	for _, r := range live.refreshes {
+		if r.conversationID == cmd.ConversationID && r.state == "pending" {
+			r.state = "superseded"
+			superseded++
+		}
 	}
-	ref := seam.NativeCatalogRefreshRef{CommandID: cmd.CommandID, ReceiptID: result.ReceiptID, SourceReceiptID: candidate.sourceReceipt, SourceSessionID: candidate.sourceSession, HeadID: cmd.ExpectedHeadID, Generation: cmd.ExpectedGeneration, Snapshot: snapshot}
-	raw, err := json.Marshal(snapshot)
-	if err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `INSERT INTO native_catalog_refreshes(command_id,receipt_id,conversation_id,attachment_id,attachment_revision,endpoint_id,endpoint_generation,expected_head_id,expected_generation,snapshot_json,fingerprint,source_receipt_id,source_session_id,state,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'pending',?)`,
-		string(ref.CommandID), string(ref.ReceiptID), string(cmd.ConversationID), string(cmd.AttachmentID), cmd.AttachmentRevision,
-		string(cmd.Endpoint.EndpointID), cmd.Endpoint.Generation, string(cmd.ExpectedHeadID), cmd.ExpectedGeneration, string(raw), candidate.fingerprint,
-		string(ref.SourceReceiptID), ref.SourceSessionID, now); err != nil {
-		return err
-	}
+	live.refreshes = append(live.refreshes, &liveRefresh{ref: ref, conversationID: cmd.ConversationID, attachmentID: cmd.AttachmentID,
+		attachmentRev: cmd.AttachmentRevision, endpoint: cmd.Endpoint, expectedHeadID: cmd.ExpectedHeadID,
+		expectedGeneration: cmd.ExpectedGeneration, fingerprint: candidate.fingerprint, state: "pending"})
+	live.mu.Unlock()
+	s.log.Info("conversation.native_catalog.refresh_prepared", "module", "conversation", "command_id", cmd.CommandID,
+		"conversation_id", cmd.ConversationID, "head_id", cmd.ExpectedHeadID, "generation", cmd.ExpectedGeneration, "superseded", superseded)
 	providerEffect := false
 	result.ProviderEffect = &providerEffect
 	result.Conversation, result.Attachment = candidate.conversation, &candidate.attachment
@@ -92,69 +64,38 @@ func (s *Store) prepareNativeCatalogTx(ctx context.Context, tx *ledger.WriteTx, 
 	return nil
 }
 
-func (s *Store) cancelNativeCatalogTx(ctx context.Context, tx *ledger.WriteTx, cmd seam.NativeCatalogCommand, result *seam.ConversationMutation) error {
+func (s *Store) cancelNativeCatalogTx(ctx context.Context, _ *ledger.WriteTx, cmd seam.NativeCatalogCommand, result *seam.ConversationMutation) error {
 	if cmd.RefreshCommandID == "" {
 		return nativeCatalogStale("refresh_command_missing", "The pending native catalog refresh command is required.")
 	}
-	var ref seam.NativeCatalogRefreshRef
-	var conversationID, attachmentID, endpointID, sourceReceipt, sourceSession, snapshotJSON, state string
-	var attachmentRevision, endpointGeneration, generation int64
-	err := tx.QueryRow(ctx, `SELECT receipt_id,conversation_id,attachment_id,attachment_revision,endpoint_id,endpoint_generation,expected_head_id,expected_generation,snapshot_json,source_receipt_id,source_session_id,state
-		FROM native_catalog_refreshes WHERE command_id=?`, string(cmd.RefreshCommandID)).
-		Scan(&ref.ReceiptID, &conversationID, &attachmentID, &attachmentRevision, &endpointID, &endpointGeneration,
-			&ref.HeadID, &generation, &snapshotJSON, &sourceReceipt, &sourceSession, &state)
-	if errors.Is(err, sql.ErrNoRows) {
+	stored, err := loadNativeCatalogRefreshByCommandTx(ctx, nil, cmd.RefreshCommandID)
+	if err != nil {
 		return nativeCatalogStale("refresh_missing", "The pending native catalog refresh no longer exists.")
 	}
-	if err != nil {
-		return err
-	}
-	if state != "pending" {
+	if stored.state != "pending" {
 		return nativeCatalogStale("refresh_not_pending", "The pending native catalog refresh is no longer pending.")
 	}
-	if conversationID != string(cmd.ConversationID) {
+	if stored.conversationID != cmd.ConversationID {
 		return nativeCatalogStale("refresh_conversation", "The pending native catalog refresh belongs to another conversation.")
 	}
-	if _, err := validateAttachmentTx(ctx, tx, cmd.AttachmentCoordinate); err != nil {
-		return err
-	}
-	var originalPrincipal seam.OpaqueID
-	if err := tx.QueryRow(ctx, `SELECT principal_id FROM surface_endpoints WHERE endpoint_id=? AND endpoint_generation=?`, endpointID, endpointGeneration).Scan(&originalPrincipal); err != nil {
-		return err
-	}
-	if originalPrincipal == "" || originalPrincipal != cmd.Endpoint.PrincipalID {
-		return catalogError(seam.CodeAttachmentStale, "refresh_principal", "The pending native catalog refresh belongs to another principal.")
-	}
-	if err := json.Unmarshal([]byte(snapshotJSON), &ref.Snapshot); err != nil {
-		return err
-	}
-	ref.CommandID, ref.SourceReceiptID, ref.SourceSessionID = cmd.RefreshCommandID, seam.OpaqueID(sourceReceipt), sourceSession
-	ref.Generation = int(generation)
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	updated, err := tx.Exec(ctx, `UPDATE native_catalog_refreshes SET state='cancelled',terminal_at=? WHERE command_id=? AND state='pending'`, now, string(cmd.RefreshCommandID))
+	attachment, err := validateAttachmentTx(ctx, nil, cmd.AttachmentCoordinate)
 	if err != nil {
 		return err
 	}
-	count, err := updated.RowsAffected()
-	if err != nil {
+	if err := validateNativeCatalogRefreshPrincipalTx(ctx, nil, stored, cmd.Endpoint); err != nil {
 		return err
 	}
-	if count != 1 {
+	if !finishNativeCatalogRefresh(cmd.RefreshCommandID, "cancelled", "") {
 		return nativeCatalogStale("refresh_race", "The pending native catalog refresh changed before cancellation.")
 	}
-	conversation, err := coordinateTx(ctx, tx, cmd.ConversationID)
+	conversation, err := coordinateTx(ctx, nil, cmd.ConversationID)
 	if err != nil {
 		return err
 	}
-	attachment, err := scanAttachment(tx.QueryRow(ctx, `SELECT `+attachmentColumns+` FROM conversation_attachments WHERE attachment_id=?`, string(cmd.AttachmentID)))
-	if err != nil {
-		return err
-	}
-	ref.ReceiptID = seam.OpaqueID(string(ref.ReceiptID))
+	s.log.Info("conversation.native_catalog.refresh_cancelled", "module", "conversation", "command_id", cmd.RefreshCommandID, "conversation_id", cmd.ConversationID)
 	result.Conversation, result.Attachment = conversation, &attachment
-	result.NativeRefresh = &seam.NativeCatalogRefreshState{NativeCatalogRefreshRef: ref, State: "cancelled"}
+	result.NativeRefresh = &seam.NativeCatalogRefreshState{NativeCatalogRefreshRef: stored.ref, State: "cancelled"}
 	providerEffect := false
 	result.ProviderEffect = &providerEffect
-	_ = attachmentID
 	return nil
 }

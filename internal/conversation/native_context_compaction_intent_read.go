@@ -2,78 +2,39 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"strings"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 func (s *Store) LoadUnresolvedNativeContextCompaction(ctx context.Context, target seam.ContextCheckpointTarget, sourceReceipt seam.OpaqueID) (*seam.NativeContextCompactionRecord, error) {
-	if s == nil || s.ledger == nil {
+	if s == nil {
 		return nil, errors.New("conversation: native context compaction store is unavailable")
 	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
+	if err := validateNativeCompactionTarget(ctx, nil, target, true); err != nil {
 		return nil, err
 	}
-	defer tx.Close()
-	if err = validateNativeCompactionTarget(ctx, tx, target, true); err != nil {
-		return nil, err
-	}
-	var raw, state, causeRaw, created, updated string
-	err = tx.QueryRow(ctx, `SELECT intent_json,state,COALESCE(cause_json,''),created_at,updated_at
-		FROM conversation_native_context_compaction_intents WHERE conversation_id=? AND head_id=? AND generation=? AND source_receipt_id=? AND state IN ('pending','unknown')`,
-		string(target.ConversationID), string(target.HeadID), target.Generation, string(sourceReceipt)).
-		Scan(&raw, &state, &causeRaw, &created, &updated)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if len(raw) > maxNativeContextCheckpointJSON {
-		return nil, admissionProtocol("native_compaction_intent_storage_bound", "The retained native compaction intent exceeds its storage bound.")
-	}
-	var intent seam.NativeContextCompactionIntent
-	if json.Unmarshal([]byte(raw), &intent) != nil || intent.Target.ConversationID != target.ConversationID ||
-		intent.Target.HeadID != target.HeadID || intent.Target.Generation != target.Generation || intent.Decision.SourceReceipt != sourceReceipt {
-		return nil, admissionProtocol("native_compaction_intent_integrity", "The retained native compaction intent does not match its source head.")
-	}
-	var cause *seam.UnderlyingCause
-	if causeRaw != "" {
-		var decoded seam.UnderlyingCause
-		if len(causeRaw) > 4096 || json.Unmarshal([]byte(causeRaw), &decoded) != nil || validateCompactionCause(&decoded) != nil {
-			return nil, admissionProtocol("native_compaction_cause_integrity", "The retained native compaction cause is invalid.")
+	live.mu.Lock()
+	defer live.mu.Unlock()
+	for _, c := range live.compactions {
+		t := c.intent.Target
+		if !isUnresolvedCompaction(c.state) || t.ConversationID != target.ConversationID || t.HeadID != target.HeadID ||
+			t.Generation != target.Generation || c.intent.Decision.SourceReceipt != sourceReceipt {
+			continue
 		}
-		cause = &decoded
+		return &seam.NativeContextCompactionRecord{Intent: c.intent, State: c.state, Cause: c.cause, UpdatedAt: c.updated}, nil
 	}
-	createdAt, err := time.Parse(time.RFC3339Nano, created)
-	if err != nil || !intent.CreatedAt.Equal(createdAt) {
-		return nil, admissionProtocol("native_compaction_intent_time", "The retained native compaction intent timestamp is invalid.")
-	}
-	updatedAt, err := time.Parse(time.RFC3339Nano, updated)
-	if err != nil {
-		return nil, admissionProtocol("native_compaction_outcome_time", "The retained native compaction outcome timestamp is invalid.")
-	}
-	return &seam.NativeContextCompactionRecord{Intent: intent, State: state, Cause: cause, UpdatedAt: updatedAt}, nil
+	return nil, nil
 }
 
 // validateNativeCompactionTarget keeps the accepted head and operation exact,
 // while allowing live steering to append after the provider RPC was issued.
-// The caller's WorkingRevision remains durable intent provenance; it is not a
+// The caller's WorkingRevision remains intent provenance; it is not a
 // prerequisite for retaining an already-correlated provider side effect.
-func validateNativeCompactionTarget(ctx context.Context, q catalogReader, target seam.ContextCheckpointTarget, requireLatest bool) error {
-	var latest uint64
-	if err := q.QueryRow(ctx, `SELECT COALESCE(MAX(sequence),0) FROM live_control_working_turns WHERE operation_id=?`,
-		string(target.OperationID)).Scan(&latest); err != nil {
-		return err
-	}
-	current := target
-	current.WorkingRevision = latest
-	return validateCheckpointTarget(ctx, q, current, requireLatest)
+func validateNativeCompactionTarget(ctx context.Context, _ catalogReader, target seam.ContextCheckpointTarget, _ bool) error {
+	return validateCheckpointTarget(ctx, nil, target, false)
 }
 
 func sameIntentTarget(a, b seam.ContextCheckpointTarget) bool {

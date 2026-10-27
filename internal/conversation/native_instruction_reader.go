@@ -19,7 +19,7 @@ type committedHeadReceipt struct {
 	raw            string
 }
 
-func readNativeLegacyDefinitions(ctx context.Context, tx *ledger.ReadTx, conversationID string, current committedHeadReceipt, receipt seam.Receipt, out *seam.ContinuationSnapshot) error {
+func readNativeLegacyDefinitions(ctx context.Context, _ *ledger.ReadTx, conversationID string, current committedHeadReceipt, receipt seam.Receipt, out *seam.ContinuationSnapshot) error {
 	if errText := validateCommittedReceipt(conversationID, current.standingAgent, current.operationID, current.configRevision, current.receiptID, receipt); errText != "" {
 		setLegacyInstructionError(out, errText)
 		return nil
@@ -53,28 +53,16 @@ func readNativeLegacyDefinitions(ctx context.Context, tx *ledger.ReadTx, convers
 		return nil
 	}
 
-	rows, err := tx.Query(ctx, `SELECT h.generation, o.operation_id, o.config_revision,
-		r.receipt_id, r.receipt_json
-		FROM conversation_heads h
-		JOIN operations o ON o.message_id = h.message_id AND o.conversation_id = h.conversation_id
-		JOIN receipts r ON r.operation_id = o.operation_id
-		WHERE h.conversation_id = ? AND h.generation <= ?
-		  AND o.state = 'completed' AND r.outcome = 'completed'
-		ORDER BY h.generation ASC`, conversationID, current.generation)
+	history, err := completedHeadReceipts(ctx, conversationID, current.generation)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
 
 	refs := make([]seam.NativeAgentDefinitionRef, 0)
 	seenOperations := make(map[string]struct{})
 	seenRefs := make(map[string]struct{})
-	for rows.Next() {
-		var generation, configRevision int64
-		var operationID, receiptID, raw string
-		if err := rows.Scan(&generation, &operationID, &configRevision, &receiptID, &raw); err != nil {
-			return err
-		}
+	for _, entry := range history {
+		configRevision, operationID, receiptID, raw := entry.configRevision, entry.operationID, entry.receiptID, entry.raw
 		var historical seam.Receipt
 		if err := json.Unmarshal([]byte(raw), &historical); err != nil {
 			setLegacyInstructionError(out, "native legacy attribution: committed receipt is not valid JSON")
@@ -136,9 +124,6 @@ func readNativeLegacyDefinitions(ctx context.Context, tx *ledger.ReadTx, convers
 				return nil
 			}
 		}
-	}
-	if err := rows.Err(); err != nil {
-		return err
 	}
 	out.LegacyAgentDefinitions = refs
 	return nil
