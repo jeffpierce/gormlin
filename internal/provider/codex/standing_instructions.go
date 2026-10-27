@@ -43,7 +43,6 @@ type legacyInstructionJSON struct {
 type legacyDefinitionJSON struct {
 	StandingAgentID string          `json:"standing_agent_id"`
 	Revision        uint64          `json:"revision"`
-	Digest          string          `json:"digest"`
 	ConfigRevision  json.RawMessage `json:"config_revision"`
 	Instructions    string          `json:"instructions"`
 }
@@ -79,7 +78,7 @@ func composeNativeStandingInstructions(definition string, decision string, state
 	refs := make(map[string]seam.NativeAgentDefinitionRef, len(stateCopy.LegacyDefinitions))
 	for _, ref := range stateCopy.LegacyDefinitions {
 		key := legacyDefinitionKey(ref.Definition)
-		if ref.Definition.StandingAgentID == "" || ref.Definition.Revision == 0 || ref.Definition.Digest == "" || ref.ConfigRevision.IsZero() || refs[key].Definition.StandingAgentID != "" {
+		if ref.Definition.StandingAgentID == "" || ref.Definition.Revision == 0 || ref.ConfigRevision.IsZero() || refs[key].Definition.StandingAgentID != "" {
 			return "", seam.NativeStandingInstructionState{}, errors.New("codex: legacy instruction attribution identity is invalid")
 		}
 		refs[key] = ref
@@ -87,7 +86,7 @@ func composeNativeStandingInstructions(definition string, decision string, state
 	bodies := make(map[string]seam.StandingAgentDefinition, len(legacy))
 	for _, definition := range legacy {
 		key := acceptedDefinitionKey(definition)
-		if definition.StandingAgentID == "" || definition.Revision == 0 || definition.Digest == "" || bodies[key].StandingAgentID != "" {
+		if definition.StandingAgentID == "" || definition.Revision == 0 || bodies[key].StandingAgentID != "" {
 			return "", seam.NativeStandingInstructionState{}, errors.New("codex: legacy instruction attribution body identity is invalid")
 		}
 		if _, ok := refs[key]; !ok || refs[key].ConfigRevision.IsZero() {
@@ -109,7 +108,7 @@ func composeNativeStandingInstructions(definition string, decision string, state
 		}
 		key := acceptedDefinitionKey(definition)
 		ref, ok := refs[key]
-		if !ok || ref.Definition.StandingAgentID != definition.StandingAgentID || ref.Definition.Revision != definition.Revision || ref.Definition.Digest != definition.Digest {
+		if !ok || ref.Definition.StandingAgentID != definition.StandingAgentID || ref.Definition.Revision != definition.Revision {
 			return "", seam.NativeStandingInstructionState{}, errors.New("codex: legacy instruction attribution metadata mismatch")
 		}
 		if bytes+len([]byte(definition.EffectiveInstructions())) > seam.MaxLegacyAgentInstructionBytes {
@@ -117,7 +116,7 @@ func composeNativeStandingInstructions(definition string, decision string, state
 		}
 		bytes += len([]byte(definition.EffectiveInstructions()))
 		configRevision, _ := ref.ConfigRevision.MarshalJSON()
-		items = append(items, legacyDefinitionJSON{StandingAgentID: string(definition.StandingAgentID), Revision: definition.Revision, Digest: definition.Digest, ConfigRevision: configRevision, Instructions: definition.EffectiveInstructions()})
+		items = append(items, legacyDefinitionJSON{StandingAgentID: string(definition.StandingAgentID), Revision: definition.Revision, ConfigRevision: configRevision, Instructions: definition.EffectiveInstructions()})
 		filtered = append(filtered, ref)
 	}
 	if len(items) == 0 {
@@ -152,9 +151,9 @@ func standingInstructionValidationFailure() *seam.TypedError {
 }
 
 func acceptedDefinitionKey(definition seam.StandingAgentDefinition) string {
-	return string(definition.StandingAgentID) + "\x00" + strconv.FormatUint(definition.Revision, 10) + "\x00" + definition.Digest
+	return string(definition.StandingAgentID) + "\x00" + strconv.FormatUint(definition.Revision, 10)
 }
 
 func legacyDefinitionKey(definition seam.AcceptedAgentDefinition) string {
-	return string(definition.StandingAgentID) + "\x00" + strconv.FormatUint(definition.Revision, 10) + "\x00" + definition.Digest
+	return string(definition.StandingAgentID) + "\x00" + strconv.FormatUint(definition.Revision, 10)
 }

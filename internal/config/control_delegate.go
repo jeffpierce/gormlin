@@ -49,7 +49,6 @@ func (a *Authority) ObserveControlCommit(ctx context.Context, r seam.ConfigApply
 		return r, err
 	}
 	a.logControlCommit(saved)
-	a.logStandingElectionCommit(ctx, saved)
 	return a.completeApply(ctx, saved)
 }
 

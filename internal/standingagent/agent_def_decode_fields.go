@@ -6,85 +6,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-
-	"github.com/jeffpierce/gormlin/internal/seam"
 )
-
-func decodeAgentDefInstructionRef(lines []string, start int) (*seam.PalaceInstructionRef, int, error) {
-	ref := &seam.PalaceInstructionRef{}
-	seen := map[string]bool{}
-	consumed := false
-	for i := start; i < len(lines); i++ {
-		line := strings.TrimSuffix(lines[i], "\r")
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-		if !strings.HasPrefix(line, "  ") {
-			break
-		}
-		consumed = true
-		if strings.HasPrefix(line, "   ") || strings.Contains(line[:2], "\t") {
-			return nil, i, protocol("invalid nested object indentation")
-		}
-		key, raw, ok := strings.Cut(line[2:], ":")
-		if !ok || key == "" || strings.ContainsAny(key, " \t") {
-			return nil, i, protocol("malformed instruction reference")
-		}
-		if seen[key] {
-			return nil, i, protocol("duplicate instruction reference field " + key)
-		}
-		seen[key] = true
-		if !strings.HasPrefix(raw, " ") {
-			return nil, i, protocol("expected space after reference field delimiter")
-		}
-		value, err := scalar(strings.TrimPrefix(raw, " "))
-		if err != nil {
-			return nil, i, err
-		}
-		switch key {
-		case "database":
-			v, ok := value.(string)
-			if !ok {
-				return nil, i, protocol("database must be a string")
-			}
-			ref.Database = v
-		case "memory_id":
-			v, ok := value.(float64)
-			if !ok || v <= 0 || v > 1<<53-1 || v != math.Trunc(v) {
-				return nil, i, protocol("memory_id must be a positive integer")
-			}
-			ref.MemoryID = int64(v)
-		case "digest":
-			v, ok := value.(string)
-			if !ok {
-				return nil, i, protocol("digest must be a string")
-			}
-			ref.Digest = v
-		default:
-			return nil, i, protocol("unknown instruction reference field " + key)
-		}
-	}
-	if !consumed || !seen["database"] || !seen["memory_id"] || !seen["digest"] {
-		return nil, start, protocol("instruction reference requires database, memory_id, and digest")
-	}
-	return ref, start + countIndented(lines, start), nil
-}
-
-func countIndented(lines []string, start int) int {
-	count := 0
-	for i := start; i < len(lines); i++ {
-		line := strings.TrimSuffix(lines[i], "\r")
-		if strings.TrimSpace(line) == "" {
-			count++
-			continue
-		}
-		if !strings.HasPrefix(line, "  ") {
-			break
-		}
-		count++
-	}
-	return count
-}
 
 func decodeAgentField(out *AgentDefBody, key, raw string) error {
 	v, err := scalar(raw)
@@ -98,8 +20,14 @@ func decodeAgentField(out *AgentDefBody, key, raw string) error {
 		return setBool(&out.Enabled, v)
 	case "standing":
 		return setBool(&out.Standing, v)
-	case "instructions":
-		return setString(&out.Instructions, v)
+	case "soul":
+		return setEntry(&out.Soul, v)
+	case "role":
+		return setEntry(&out.Role, v)
+	case "agent_instructions":
+		return setEntry(&out.AgentInstructions, v)
+	case "instructions", "persona":
+		return protocol(key + " is not an agent_def field; name entries with soul, role and agent_instructions")
 	case "model":
 		return setString(&out.Model, v)
 	case "database":
@@ -271,6 +199,16 @@ func setBool(dst **bool, value any) error {
 	*dst = &v
 	return nil
 }
+func setEntry(dst **int64, value any) error {
+	var n *int
+	if err := setInt(&n, value); err != nil {
+		return err
+	}
+	entry := int64(*n)
+	*dst = &entry
+	return nil
+}
+
 func setInt(dst **int, value any) error {
 	n, ok := value.(float64)
 	if !ok || n < -(1<<53-1) || n > 1<<53-1 || n < math.MinInt || n > math.MaxInt || n != math.Trunc(n) {

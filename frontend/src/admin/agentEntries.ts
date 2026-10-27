@@ -1,0 +1,38 @@
+// A standing agent is three Palace agents-database entries named by its
+// agent_def entry (Jeff, 2026-10-27: "It takes a soul entry, a role entry,
+// and agent_instructions entry, no hashes, no nothing").
+export const AGENTS_DATABASE = 'agents';
+
+export type AgentLayer = 'soul' | 'role' | 'agent_instructions';
+export const AGENT_LAYERS: readonly { readonly key: AgentLayer; readonly label: string; readonly help: string }[] = [
+  { key: 'soul', label: 'Soul', help: 'Who the agent is: its voice and values.' },
+  { key: 'role', label: 'Role', help: 'The job it does.' },
+  { key: 'agent_instructions', label: 'Agent instructions', help: 'Its operating rules.' },
+];
+
+export interface AgentDefFields {
+  readonly name: string;
+  readonly enabled: boolean;
+  readonly standing: boolean;
+  readonly entries: Readonly<Record<AgentLayer, number | null>>;
+}
+
+const MANAGED = new Set(['name', 'enabled', 'standing', 'soul', 'role', 'agent_instructions']);
+
+/** Rewrites only the managed keys of an agent_def body; every other line
+ * (model, effort, contextWindow, ...) is kept exactly as written. */
+export function writeAgentDefFields(existing: string, fields: AgentDefFields): string {
+  const kept = existing.split('\n').filter((line) => {
+    const key = line.split(':', 1)[0]?.trim() ?? '';
+    return line.trim() !== '' && !MANAGED.has(key);
+  });
+  const lines = [`name: ${JSON.stringify(fields.name)}`, `enabled: ${fields.enabled}`, `standing: ${fields.standing}`];
+  for (const layer of AGENT_LAYERS) {
+    const entry = fields.entries[layer.key];
+    if (entry !== null) lines.push(`${layer.key}: ${entry}`);
+  }
+  return [...lines, ...kept].join('\n') + '\n';
+}
+
+export const commandId = (purpose: string): string =>
+  `admin-agent-${purpose}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;

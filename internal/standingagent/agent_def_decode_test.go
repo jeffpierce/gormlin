@@ -6,8 +6,12 @@ import (
 	"testing"
 )
 
-func TestDecodeAgentDefPreservesPresenceAndNestedRefs(t *testing.T) {
-	body, err := DecodeAgentDef([]byte("name: \"Ada Lovelace\"\nenabled: true\nstanding: false\ninstructions: \"line one\\nline two\"\ndatabase: personal\nfallbacks[2]: model-a, \"model,b\"\ncontextWindow: 8192\npersona:\n  database: agents\n  memory_id: 12\n  digest: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"))
+// Jeff, 2026-10-27: an agent takes a soul entry, a role entry and an
+// agent_instructions entry. agent_def names them by entry number.
+func TestDecodeAgentDefReadsEntryNumbers(t *testing.T) {
+	body, err := DecodeAgentDef([]byte(strings.Join([]string{
+		`name: "Ada Lovelace"`, `enabled: true`, `standing: false`, `soul: 12`, `role: 13`, `agent_instructions: 14`,
+		`database: personal`, `fallbacks[2]: model-a, "model,b"`, `contextWindow: 8192`, ``}, "\n")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -17,20 +21,14 @@ func TestDecodeAgentDefPreservesPresenceAndNestedRefs(t *testing.T) {
 	if body.Standing == nil || *body.Standing || body.Model != nil {
 		t.Fatalf("presence not preserved: %#v", body)
 	}
+	if body.Soul == nil || *body.Soul != 12 || body.Role == nil || *body.Role != 13 || body.AgentInstructions == nil || *body.AgentInstructions != 14 {
+		t.Fatalf("entry numbers = soul %v role %v agent_instructions %v", body.Soul, body.Role, body.AgentInstructions)
+	}
 	if body.Fallbacks == nil || len(*body.Fallbacks) != 2 || (*body.Fallbacks)[1] != "model,b" {
 		t.Fatalf("fallbacks = %#v", body.Fallbacks)
 	}
-	if body.ContextWindow == nil || *body.ContextWindow != 8192 {
-		t.Fatalf("context window = %#v", body.ContextWindow)
-	}
-	if body.Database == nil || *body.Database != "personal" {
-		t.Fatalf("personal database = %#v", body.Database)
-	}
-	if body.Persona == nil || body.Persona.Database != "agents" || body.Persona.MemoryID != 12 {
-		t.Fatalf("persona = %#v", body.Persona)
-	}
-	if body.Instructions == nil || *body.Instructions != "line one\nline two" || (*body.Fallbacks)[1] != "model,b" {
-		t.Fatalf("escaped string or quoted array item lost: %#v", body)
+	if body.ContextWindow == nil || *body.ContextWindow != 8192 || body.Database == nil || *body.Database != "personal" {
+		t.Fatalf("tuning = %#v", body)
 	}
 }
 
@@ -42,9 +40,10 @@ func TestDecodeAgentDefRejectsNonCanonicalBodies(t *testing.T) {
 		"duplicate array field":  []byte("fallbacks[1]: a\nfallbacks[2]: b, c\n"),
 		"trailing root value":    []byte("name: Ada\nfalse\n"),
 		"removed binding field":  []byte("defaultModelBindingID: old-id\n"),
-		"bad nested indentation": []byte("persona:\n database: agents\n"),
+		"inline instructions":    []byte("instructions: \"do things\"\n"),
+		"persona object":         []byte("persona:\n  database: agents\n"),
 		"invalid fallback count": []byte("fallbacks[2]: only-one\n"),
-		"imprecise memory id":    []byte("persona:\n  database: agents\n  memory_id: 9007199254740993\n  digest: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"),
+		"fractional entry":       []byte("soul: 1.5\n"),
 	}
 	for name, input := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -61,7 +60,7 @@ func TestDecodeAgentDefValidatesNameAndReferences(t *testing.T) {
 	for name, input := range map[string]string{
 		"blank name":                  "name: \"   \"\n",
 		"long name":                   "name: \"" + strings.Repeat("a", 129) + "\"\n",
-		"invalid reference digest":    "persona:\n  database: agents\n  memory_id: 1\n  digest: nope\n",
+		"zero soul entry":             "soul: 0\n",
 		"blank personal database":     "database: \" \"\n",
 		"oversized personal database": "database: " + strings.Repeat("a", MaxPalaceDatabaseBytes+1) + "\n",
 	} {

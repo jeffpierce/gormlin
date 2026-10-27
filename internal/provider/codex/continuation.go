@@ -201,7 +201,7 @@ func (a *Adapter) prepareSession(ctx context.Context, req seam.DispatchRequest, 
 			"elapsed_ms", time.Since(settingsStarted).Milliseconds()}
 		if req.AgentDefinition != nil {
 			logAttrs = append(logAttrs, "standing_agent_id", req.AgentDefinition.StandingAgentID,
-				"definition_revision", req.AgentDefinition.Revision, "definition_digest", req.AgentDefinition.Digest)
+				"definition_revision", req.AgentDefinition.Revision, "agent_def_entry", req.AgentDefinition.AgentDefEntry)
 		}
 		if err != nil {
 			logAttrs = append(logAttrs, "status", "failed", "cause_type", "settings_update_failed")

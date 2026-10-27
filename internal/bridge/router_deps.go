@@ -170,7 +170,6 @@ type Deps struct {
 	// PalaceBootstrapWorkspaceRoot is captured by the host composition; bridge
 	// payloads cannot select an arbitrary workspace path.
 	PalaceBootstrapWorkspaceRoot string
-	PalaceInstructions           seam.PalaceInstructionStore
 	OnboardingLocal              seam.OnboardingLocalModels
 	OnboardingWorkspace          seam.WorkspaceChooser
 	OnboardingAPIKey             seam.OnboardingAPIKey

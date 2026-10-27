@@ -17,7 +17,6 @@ func TestA119LegacyAttributionKeepsExactBodyAndScope(t *testing.T) {
 			Definition: seam.AcceptedAgentDefinition{
 				StandingAgentID: "agent:legacy",
 				Revision:        4,
-				Digest:          "digest-legacy",
 			},
 			ConfigRevision: seam.ConfigRevisionInt(31),
 		}},
@@ -26,7 +25,6 @@ func TestA119LegacyAttributionKeepsExactBodyAndScope(t *testing.T) {
 		StandingAgentID: "agent:legacy",
 		Revision:        4,
 		Instructions:    oldBody,
-		Digest:          "digest-legacy",
 	}}
 
 	got, returned, err := composeNativeStandingInstructions("", seam.ContinuationResume, state, legacy)
@@ -47,7 +45,7 @@ func TestA119LegacyAttributionKeepsExactBodyAndScope(t *testing.T) {
 			t.Fatalf("attribution missing %q: %s", want, got)
 		}
 	}
-	if len(returned.LegacyDefinitions) != 1 || returned.LegacyDefinitions[0].Definition.Digest != "digest-legacy" {
+	if len(returned.LegacyDefinitions) != 1 {
 		t.Fatalf("returned redacted state=%#v", returned)
 	}
 
@@ -58,7 +56,7 @@ func TestA119LegacyAttributionKeepsExactBodyAndScope(t *testing.T) {
 
 func TestLegacyAttributionRejectsUnqualifiedBody(t *testing.T) {
 	state := seam.NativeStandingInstructionState{Format: seam.NativeStandingInstructionFormat}
-	legacy := []seam.StandingAgentDefinition{{StandingAgentID: "agent:legacy", Revision: 1, Digest: "digest", Instructions: "old"}}
+	legacy := []seam.StandingAgentDefinition{{StandingAgentID: "agent:legacy", Revision: 1, Instructions: "old"}}
 	if _, _, err := composeNativeStandingInstructions("current", seam.ContinuationResume, state, legacy); err == nil {
 		t.Fatal("unqualified legacy body was accepted")
 	}
@@ -76,7 +74,7 @@ func TestLegacyAttributionValidationIsTypedBeforeTransport(t *testing.T) {
 			StandingInstructions: seam.NativeStandingInstructionState{
 				Format: seam.NativeStandingInstructionFormat,
 				LegacyDefinitions: []seam.NativeAgentDefinitionRef{{
-					Definition:     seam.AcceptedAgentDefinition{StandingAgentID: "agent:legacy", Revision: 1, Digest: "digest"},
+					Definition:     seam.AcceptedAgentDefinition{StandingAgentID: "agent:legacy", Revision: 1},
 					ConfigRevision: seam.ConfigRevisionInt(31),
 				}},
 			},
@@ -100,12 +98,12 @@ func TestA119PrepareSessionUsesAttributionOnResumeOnly(t *testing.T) {
 		StandingInstructions: seam.NativeStandingInstructionState{
 			Format: seam.NativeStandingInstructionFormat,
 			LegacyDefinitions: []seam.NativeAgentDefinitionRef{{
-				Definition:     seam.AcceptedAgentDefinition{StandingAgentID: "agent:legacy", Revision: 4, Digest: "digest-legacy"},
+				Definition:     seam.AcceptedAgentDefinition{StandingAgentID: "agent:legacy", Revision: 4},
 				ConfigRevision: seam.ConfigRevisionInt(31),
 			}},
 		},
 		LegacyDefinitions: []seam.StandingAgentDefinition{{
-			StandingAgentID: "agent:legacy", Revision: 4, Digest: "digest-legacy", Instructions: "AGENT_A119_LEGACY",
+			StandingAgentID: "agent:legacy", Revision: 4, Instructions: "AGENT_A119_LEGACY",
 		}},
 		Authorize: func(context.Context, seam.RemoteContinuation) (seam.ContinuationDecision, *seam.TypedError) {
 			return seam.ContinuationDecision{Mode: seam.ContinuationResume, Session: &seam.ProviderSession{ProviderSessionID: "thread-1"}}, nil

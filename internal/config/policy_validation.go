@@ -6,7 +6,6 @@ import (
 
 	"github.com/jeffpierce/gormlin/contracts/catalog"
 	"github.com/jeffpierce/gormlin/internal/seam"
-	"github.com/jeffpierce/gormlin/internal/standingagent"
 )
 
 func validateSnapshot(c Config) (Config, error) {
@@ -91,9 +90,6 @@ func validateSnapshot(c Config) (Config, error) {
 	}
 	if c.BillingSources == nil {
 		c.BillingSources = []seam.BillingSourceConfig{}
-	}
-	if err := standingagent.ValidateReferences(c.StandingAgentRevisions); err != nil {
-		return Config{}, configError(seam.CodeConfigInvalid, "invalid_standing_agent_references", err.Error())
 	}
 	if c.Providers != nil {
 		state, compiled, err := providerProjection(c)

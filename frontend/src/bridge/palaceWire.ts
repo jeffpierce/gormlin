@@ -8,8 +8,6 @@ export interface PalaceMemory { readonly id: number; readonly created_at: string
 export interface PalaceDatabasesReply { readonly databases: readonly PalaceDatabase[]; readonly default_database: string }
 export interface PalaceRecentReply { readonly database: string; readonly memories: readonly PalaceMemory[] }
 export interface PalaceSetReply extends PalaceMemory {}
-export interface PalaceInstructionRef { readonly database: string; readonly memory_id: number; readonly digest: string }
-export interface PalaceInstructionSnapshot { readonly reference: PalaceInstructionRef; readonly source_updated_at: string; readonly subject: string; readonly content: string }
 export type PalaceMemoryArchive = 'active' | 'archived' | 'all';
 export interface PalaceMemorySummary { readonly id: number; readonly subject: string; readonly memory_type: string; readonly updated_at: string; readonly archived: boolean; readonly foundational: boolean; readonly written_by?: PalaceWrittenBy }
 export interface PalaceMemoryPage { readonly database: string; readonly memories: readonly PalaceMemorySummary[]; readonly total: number; readonly offset: number; readonly limit: number }

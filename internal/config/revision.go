@@ -68,8 +68,8 @@ type Authority struct {
 	palaceProfilesNativeValid   bool
 	palaceProfilesBindingID     uint64
 	palaceProfilesConsumerBound bool
-	standingCapture             seam.StandingAgentCaptureStore
-	standingResolver            seam.StandingAgentCapturedResolver
+	standingAgentsMu            sync.RWMutex
+	standingAgents              seam.StandingAgentEntries
 	execRuntimeStateReader      ExecRuntimeStateReader
 	// palaceToolFaceRuntime is ruling 70's composition fact, reported once by
 	// cmd/gormlin/toolface.go. Nil means no composition root has reported, which

@@ -74,8 +74,7 @@ func (a *Authority) readCurrentContextBudget(ctx context.Context, conversationID
 			}
 			return seam.ContextBudgetSnapshot{}, errContextBudgetSettings
 		}
-		if definition != nil && (definition.StandingAgentID != conversation.StandingAgentID || definition.Revision == 0 ||
-			definition.Digest == "" || !definition.Enabled) {
+		if definition != nil && (definition.StandingAgentID != conversation.StandingAgentID || definition.Revision == 0 || !definition.Enabled) {
 			return seam.ContextBudgetSnapshot{}, errContextBudgetSettings
 		}
 	} else if conversation.StandingAgentID != "" {

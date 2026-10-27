@@ -76,6 +76,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	if err := palace.EnsureAgentsDatabase(ctx); err != nil {
 		return nil, err
 	}
+	ensureStandingAgentEntries(ctx, d.ledger, palace, w.log)
 	goalAuthority := goalstore.NewStore(d.ledger, goalruntime.NewTargetResolver(w.store), w.log)
 	w.store.SetInboxSourcePolicy(goalAuthority.InboxLifecycleCauseTx)
 	goalHost := goalruntime.New(goalAuthority, nil)
@@ -97,7 +98,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	usageStore.SetAttemptChangeObserver(goalUsage.Notify)
 	goalHost.SetAccountingChangeObserver(goalUsage.NotifyGoal)
 	// Palace owns agent_def bytes; config retains the elected immutable reference.
-	d.configAuthority.ConfigureStandingAgentPalace(palace, palace)
+	d.configAuthority.SetStandingAgentEntries(palace)
 	if err := w.initializeAgentRoutes(ctx); err != nil {
 		return nil, err
 	}
@@ -135,9 +136,8 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		WorkspaceRoot:             d.workspaceRoot,
 		ForegroundJobs:            w.jobs, Jobs: w.jobs,
 		ImageObjects: w.objects, MediaObjects: w.objects,
-		StandingAgents:     d.configAuthority,
-		PalaceInstructions: palace,
-		GoalExecutions:     goalHost, GoalContinuations: goalHost, GoalUsage: goalHost, Goals: goalHost,
+		StandingAgents: d.configAuthority,
+		GoalExecutions: goalHost, GoalContinuations: goalHost, GoalUsage: goalHost, Goals: goalHost,
 		OnGoalTerminal:     goalTerminalObserver(w.ctx, w.store, goalHost, d.configAuthority.Read),
 		ReadSkillCatalog:   skillCatalogReader(d.configAuthority),
 		ReadConfigRevision: messageConfigRevisionReader(d.configAuthority),
@@ -208,7 +208,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	w.registry.RegisterRich(toolschild.Definition(), toolschild.Handler(toolschild.Config{Lifetime: w.ctx, Store: w.store, Messages: authority, ReadConfig: d.configAuthority.Read,
 		QualifyRouteModel: routeModelChoiceReader(d.configAuthority, w.providers.ModelDiscovery), GoalLinker: goalHost}))
 	w.registry.RegisterRich(toolsprovidermodels.Definition(), providerModelsToolHandler(w.ctx, w.store, d.configAuthority, teamsInventory, w.log))
-	w.registry.RegisterRich(toolsstandingagent.Definition(), toolsstandingagent.Handler(toolsstandingagent.Config{Lifetime: w.ctx, Store: w.store, Control: d.configAuthority, Capture: standingAgentSourceCapture(palace)}))
+	w.registry.RegisterRich(toolsstandingagent.Definition(), toolsstandingagent.Handler(toolsstandingagent.Config{Lifetime: w.ctx, Agents: palace}))
 	dagStore, producerFactory, err := w.composeDAGStore(d, authority.IsOperatorWaiting, authority.ResolveWorkspaceSelection)
 	if err != nil {
 		return nil, err

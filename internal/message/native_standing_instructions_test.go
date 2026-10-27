@@ -23,9 +23,9 @@ func (historicalAgentResolver) ResolveStandingAgentBinding(context.Context, seam
 	panic("historical attribution must not resolve or change a binding")
 }
 
-func TestNativeAttributionUsesExactHistoricalRevision(t *testing.T) {
-	ref := seam.NativeAgentDefinitionRef{Definition: seam.AcceptedAgentDefinition{StandingAgentID: "agent-1", Revision: 6, Digest: "accepted-digest"}, ConfigRevision: seam.ConfigRevisionInt(33)}
-	old := seam.StandingAgentDefinition{StandingAgentID: "agent-1", Revision: 6, Digest: "accepted-digest", Instructions: "old exact instruction"}
+func TestNativeAttributionQuotesOnlyTheSameAgentDef(t *testing.T) {
+	ref := seam.NativeAgentDefinitionRef{Definition: seam.AcceptedAgentDefinition{StandingAgentID: "agent-1", Revision: 6}, ConfigRevision: seam.ConfigRevisionInt(33)}
+	old := seam.StandingAgentDefinition{StandingAgentID: "agent-1", Revision: 6, Instructions: "old exact instruction"}
 	authority := &Authority{standingAgents: historicalAgentResolver{t: t, definition: old}}
 	job := &dispatchJob{cmd: seam.SendCommand{StandingAgentID: "agent-1"}}
 	history := seam.Transcript{Continuation: &seam.ContinuationSnapshot{LegacyAgentDefinitions: []seam.NativeAgentDefinitionRef{ref}}}
@@ -34,13 +34,13 @@ func TestNativeAttributionUsesExactHistoricalRevision(t *testing.T) {
 	if failure != nil || state.Format != seam.NativeStandingInstructionFormat || len(bodies) != 1 || bodies[0].Instructions != old.Instructions || len(state.LegacyDefinitions) != 1 {
 		t.Fatalf("state=%#v bodies=%#v failure=%v", state, bodies, failure)
 	}
-	// A resolver returning a different immutable revision must refuse attribution;
-	// the caller cannot quote a newer definition as an earlier provider instruction.
+	// A different agent_def entry now: its old text can't be reconstructed, so
+	// it is not quoted as history, and the turn is not refused for it.
 	old.Revision = 7
 	authority.standingAgents = historicalAgentResolver{t: t, definition: old}
-	_, bodies, failure = authority.nativeStandingInstructions(context.Background(), job, history, decision)
-	if failure == nil || failure.UnderlyingCause.Type != "native_instruction_definition_mismatch" || len(bodies) != 0 {
-		t.Fatalf("mismatched revision admitted: bodies=%#v failure=%v", bodies, failure)
+	state, bodies, failure = authority.nativeStandingInstructions(context.Background(), job, history, decision)
+	if failure != nil || len(bodies) != 0 || len(state.LegacyDefinitions) != 0 {
+		t.Fatalf("a different agent_def was quoted as history or refused the turn: bodies=%#v failure=%v", bodies, failure)
 	}
 	// Import selects a new native context: prior-thread bodies must not cross it.
 	state, bodies, failure = authority.nativeStandingInstructions(context.Background(), job, history, seam.ContinuationDecision{Mode: seam.ContinuationImport})

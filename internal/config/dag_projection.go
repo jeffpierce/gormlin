@@ -6,7 +6,6 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
-	"github.com/jeffpierce/gormlin/internal/standingagent"
 )
 
 // ReadDAGAgents takes one configuration snapshot, releases the ledger read,
@@ -42,10 +41,6 @@ func (a *Authority) ReadDAGAgentsTx(ctx context.Context, tx *ledger.ReadTx, ids 
 	if err := tx.QueryRow(ctx, "SELECT revision FROM configuration_active WHERE singleton=1").Scan(&revision); err != nil {
 		return 0, nil, err
 	}
-	snapshot, err := readRevision(ctx, tx, revision)
-	if err != nil {
-		return 0, nil, err
-	}
 	unique := make(map[seam.OpaqueID]bool, len(ids))
 	for _, id := range ids {
 		if id != "" {
@@ -63,30 +58,6 @@ func (a *Authority) ReadDAGAgentsTx(ctx context.Context, tx *ledger.ReadTx, ids 
 			return 0, nil, err
 		}
 		row := seam.DAGAgentSummary{StandingAgentID: seam.OpaqueID(id)}
-		if pinned, ok := snapshot.Config.StandingAgentRevisions[id]; ok {
-			row.DefinitionRevision = pinned
-			source, sourceErr := electedSourceIfPresent(ctx, tx, row.StandingAgentID, pinned)
-			if sourceErr != nil {
-				row.DefinitionRefusal = a.dagAgentRefusal(row.StandingAgentID, pinned, sourceErr)
-				out = append(out, row)
-				continue
-			}
-			if source != nil {
-				row.DefinitionRevision = source.Revision
-				out = append(out, row)
-				continue
-			}
-			definition, readErr := standingagent.ReadDefinition(ctx, tx, row.StandingAgentID, pinned)
-			if readErr != nil {
-				row.DefinitionRefusal = a.dagAgentRefusal(row.StandingAgentID, pinned, readErr)
-				out = append(out, row)
-				continue
-			}
-			row.DefinitionRevision = definition.Revision
-			row.DisplayName = definition.DisplayName
-			enabled := definition.Enabled
-			row.Enabled = &enabled
-		}
 		out = append(out, row)
 	}
 	return revision, out, nil
@@ -102,7 +73,7 @@ func (a *Authority) HydrateDAGAgents(ctx context.Context, revision uint64, agent
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if out[i].DefinitionRevision == 0 || out[i].Enabled != nil || out[i].DefinitionRefusal != nil {
+		if out[i].Enabled != nil || out[i].DefinitionRefusal != nil {
 			continue
 		}
 		prepared, err := a.PrepareStandingAgent(ctx, revision, out[i].StandingAgentID)
@@ -114,10 +85,10 @@ func (a *Authority) HydrateDAGAgents(ctx context.Context, revision uint64, agent
 			continue
 		}
 		definition := prepared.value
-		if definition == nil || definition.Revision != out[i].DefinitionRevision {
-			out[i].DefinitionRefusal = a.dagAgentRefusal(out[i].StandingAgentID, out[i].DefinitionRevision, agentUnavailable("dag_definition_revision_changed"))
+		if definition == nil {
 			continue
 		}
+		out[i].DefinitionRevision = definition.Revision
 		out[i].DisplayName = definition.DisplayName
 		enabled := definition.Enabled
 		out[i].Enabled = &enabled

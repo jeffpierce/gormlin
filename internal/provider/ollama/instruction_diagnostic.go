@@ -1,8 +1,6 @@
 package ollama
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"log/slog"
 
@@ -46,8 +44,7 @@ func standingInstructionLogAttrs(req seam.DispatchRequest, body []byte) []slog.A
 	fields = append(fields,
 		slog.String("standing_agent_id", string(req.AgentDefinition.StandingAgentID)),
 		slog.Uint64("definition_revision", req.AgentDefinition.Revision),
-		slog.String("definition_digest", req.AgentDefinition.Digest),
-		slog.String("effective_instruction_sha256", instructionDigest(effective)),
+		slog.Int64("agent_def_entry", req.AgentDefinition.AgentDefEntry),
 		slog.Int("effective_instruction_bytes", len([]byte(effective))),
 	)
 	var encoded encodedInstructionRequest
@@ -61,16 +58,10 @@ func standingInstructionLogAttrs(req seam.DispatchRequest, body []byte) []slog.A
 		}
 		fields = append(fields,
 			slog.Bool("encoded_instruction_observed", true),
-			slog.String("encoded_current_instruction_sha256", instructionDigest(message.Content)),
 			slog.Int("encoded_current_instruction_bytes", len([]byte(message.Content))),
 			slog.Bool("encoded_instruction_matches_wrapper", message.Content == provider.ComposeStandingAgentInstructions(effective)),
 		)
 		return fields
 	}
 	return append(fields, slog.Bool("encoded_instruction_observed", false))
-}
-
-func instructionDigest(value string) string {
-	digest := sha256.Sum256([]byte(value))
-	return hex.EncodeToString(digest[:])
 }

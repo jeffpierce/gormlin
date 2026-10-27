@@ -12,7 +12,6 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
-	"github.com/jeffpierce/gormlin/internal/standingagent"
 )
 
 // configAppliedMessage is the message an APPLIED settings receipt carries. It is a
@@ -25,15 +24,13 @@ const configAppliedMessage = "Settings saved. Work already accepted keeps its ea
 // PreparedControlChange is an immutable preparation of the existing settings
 // command. Source, endpoint, digest and replay semantics stay owned by config.
 type PreparedControlChange struct {
-	authority                *Authority
-	command                  seam.ConfigApplyCommand
-	digest                   string
-	receipt                  seam.ConfigApplyReceipt
-	next                     *Snapshot
-	electedSource            *seam.StandingAgentElectedSource
-	facesBefore              []seam.FaceConfig
-	electionCaptureAttempted bool
-	replay                   bool
+	authority   *Authority
+	command     seam.ConfigApplyCommand
+	digest      string
+	receipt     seam.ConfigApplyReceipt
+	next        *Snapshot
+	facesBefore []seam.FaceConfig
+	replay      bool
 }
 
 func (p *PreparedControlChange) Snapshot() (Snapshot, bool) {
@@ -68,7 +65,6 @@ func (a *Authority) PrepareControlChange(ctx context.Context, cmd seam.ConfigApp
 	if closeErr != nil {
 		return nil, closeErr
 	}
-	a.prepareStandingElection(ctx, p)
 	return p, nil
 }
 
@@ -151,16 +147,6 @@ func (a *Authority) prepareControl(ctx context.Context, q configReader, cmd seam
 	if err != nil {
 		return nil, err
 	}
-	if edit := cmd.Patch.StandingAgent; edit != nil {
-		if edit.Election == nil {
-			p.receipt.ErrorCode, p.receipt.Message = seam.CodeConfigInvalid, "New standing-agent definitions must elect a Palace agent_def memory."
-			return p, nil
-		}
-		if code, err := validateElectionEdit(*edit, next.Config.StandingAgentRevisions); err != nil {
-			p.receipt.ErrorCode, p.receipt.Message = code, err.Error()
-			return p, nil
-		}
-	}
 	// Captured BEFORE the patch, because ruling 70's condition is a TRANSITION
 	// (disabled -> enabled) and the post-patch value alone cannot tell an enable
 	// from an edit of a face that was already on.
@@ -233,15 +219,6 @@ func (a *Authority) applyPreparedControlTx(ctx context.Context, tx *ledger.Write
 	if !fresh.replay && !p.replay && fresh.receipt.ObservedRevision == p.receipt.ObservedRevision {
 		fresh.receipt.ReceiptID = p.receipt.ReceiptID
 		fresh.receipt.CreatedAt = p.receipt.CreatedAt
-		if p.electionCaptureAttempted && fresh.next != nil {
-			if p.electedSource == nil {
-				fresh.next = nil
-				fresh.receipt = cloneControlReceipt(p.receipt)
-			} else {
-				copyOfSource := *p.electedSource
-				fresh.electedSource = &copyOfSource
-			}
-		}
 	}
 	if final != nil {
 		if fresh.next == nil || final.Revision != fresh.next.Revision || final.Config.BootstrapFileDigest != fresh.next.Config.BootstrapFileDigest {
@@ -259,11 +236,6 @@ func (a *Authority) writeControlTx(ctx context.Context, tx *ledger.WriteTx, p *P
 		return cloneControlReceipt(p.receipt), nil
 	}
 	if p.next != nil {
-		if p.electedSource != nil {
-			if err := standingagent.WriteSourceTx(ctx, tx, *p.electedSource); err != nil {
-				return seam.ConfigApplyReceipt{}, err
-			}
-		}
 		if err := insertRevisionTx(ctx, tx, *p.next); err != nil {
 			return seam.ConfigApplyReceipt{}, err
 		}

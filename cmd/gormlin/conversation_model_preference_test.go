@@ -28,24 +28,15 @@ func electObserverModelPreference(t *testing.T, f *childRouteObserver, model str
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.config.ConfigureStandingAgentPalace(p, p)
-	snapshot, err := f.config.Read(f.ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = f.config.ApplyConfig(f.ctx, seam.ConfigApplyCommand{CommandID: "preference-election", Source: "observer",
-		ExpectedRevision: snapshot.Revision, Patch: seam.ConfigPatch{StandingAgent: &seam.StandingAgentEdit{
-			StandingAgentID: f.parent.StandingAgentID,
-			Election:        &seam.StandingAgentElection{Database: "agents", MemoryID: saved.Memory.ID, ExpectedUpdatedAt: saved.Memory.UpdatedAt}}}}); err != nil {
-		t.Fatal(err)
-	}
+	_ = saved
+	f.config.SetStandingAgentEntries(p)
 	current, err := f.config.Read(f.ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	definition, err := f.config.ResolveStandingAgent(f.ctx, seam.ConfigRevisionInt(int64(current.Revision)), f.parent.StandingAgentID)
 	if err != nil || definition == nil || definition.Model == nil || *definition.Model != model {
-		t.Fatalf("Palace election did not retain the model preference: %+v %v", definition, err)
+		t.Fatalf("the agent_def entry did not carry the model preference: %+v %v", definition, err)
 	}
 }
 

@@ -46,7 +46,7 @@ func attachTranscriptInstructionsTx(ctx context.Context, tx *ledger.ReadTx, conv
 			continue
 		}
 		definition := receipt.AgentDefinition
-		if definition == nil || definition.StandingAgentID != seam.OpaqueID(agentID) || definition.Revision == 0 || definition.Digest == "" {
+		if definition == nil || definition.StandingAgentID != seam.OpaqueID(agentID) || definition.Revision == 0 {
 			continue
 		}
 		definitions[generation] = definition

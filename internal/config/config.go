@@ -43,7 +43,9 @@ type Config struct {
 	RequestLimits []seam.RequestLimitRule
 	TimeLimits    []seam.TimeLimitRule  `json:"TimeLimits,omitempty"`
 	MoneyLimits   []seam.MoneyLimitRule `json:"MoneyLimits,omitempty"`
-	// StandingAgentRevisions references immutable definition rows owned by internal/standingagent.
+	// StandingAgentRevisions is retired: agents are Palace entries now (Jeff,
+	// 2026-10-27). The field stays only so older saved revisions still load;
+	// nothing reads it.
 	StandingAgentRevisions map[string]uint64
 	// DefaultPermissionTier is the Admin General tier for new turns. Empty
 	// legacy snapshots normalize to full in validateSnapshot.

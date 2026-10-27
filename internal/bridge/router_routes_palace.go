@@ -6,8 +6,6 @@ func (r *Router) routeForPalace(schema string) routeHandler {
 		return r.routePalace
 	case SchemaPalaceDatabaseCreate:
 		return r.routePalaceDatabaseCreate
-	case SchemaPalaceInstructionCapture, SchemaPalaceInstructionResolve:
-		return r.routePalaceInstructions
 	case SchemaPalaceMemoryQuery, SchemaPalaceMemoryGet, SchemaPalaceMemoryMutate:
 		return r.routePalaceMemory
 	case SchemaPalaceSemanticEmbed, SchemaPalaceSemanticSearch:

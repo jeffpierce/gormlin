@@ -25,9 +25,6 @@ func configPatchCount(p seam.ConfigPatch) int {
 	if p.SkillsDirectories != nil {
 		count++
 	}
-	if p.StandingAgent != nil {
-		count++
-	}
 	if p.General != nil {
 		count++
 	}

@@ -18,9 +18,9 @@ func (e *ProtocolError) Error() string { return "ERR-PROTOCOL-UNQUALIFIED: " + e
 // intentionally absent there: model binding was removed from this body.
 type AgentDefBody = seam.StandingAgentBody
 
-// DecodeAgentDef decodes the flat TOON object form used by Palace agent_def
-// bodies. Nested persona and role objects use two-space indentation. Arrays
-// use TOON's inline length header and comma delimiter.
+// DecodeAgentDef decodes the flat TOON form of an agent_def entry. soul, role
+// and agent_instructions are entry numbers in the agents database. Arrays use
+// TOON's inline length header and comma delimiter.
 func DecodeAgentDef(data []byte) (AgentDefBody, error) {
 	var out AgentDefBody
 	if !utf8.Valid(data) {
@@ -58,22 +58,6 @@ func DecodeAgentDef(data []byte) (AgentDefBody, error) {
 		} else {
 			raw = raw[1:]
 		}
-		if key == "persona" || key == "role" {
-			if raw != "" {
-				return out, protocol(key + " must be an object")
-			}
-			ref, next, err := decodeAgentDefInstructionRef(lines, i+1)
-			if err != nil {
-				return out, err
-			}
-			i = next - 1
-			if key == "persona" {
-				out.Persona = ref
-			} else {
-				out.Role = ref
-			}
-			continue
-		}
 		if err := decodeAgentField(&out, key, raw); err != nil {
 			return out, err
 		}
@@ -84,9 +68,9 @@ func DecodeAgentDef(data []byte) (AgentDefBody, error) {
 	if out.Database != nil && (!utf8.ValidString(*out.Database) || strings.TrimSpace(*out.Database) == "" || len(*out.Database) > MaxPalaceDatabaseBytes) {
 		return AgentDefBody{}, &ValidationError{Reason: "personal Palace database must be nonempty valid UTF-8 and at most 256 bytes"}
 	}
-	for label, ref := range map[string]*seam.PalaceInstructionRef{"persona": out.Persona, "role": out.Role} {
-		if err := validateInstructionRef(ref); err != nil {
-			return AgentDefBody{}, &ValidationError{Reason: label + " reference: " + err.Error()}
+	for label, entry := range map[string]*int64{"soul": out.Soul, "role": out.Role, "agent_instructions": out.AgentInstructions} {
+		if entry != nil && *entry < 1 {
+			return AgentDefBody{}, &ValidationError{Reason: label + " must be a positive agents entry number"}
 		}
 	}
 	return out, nil

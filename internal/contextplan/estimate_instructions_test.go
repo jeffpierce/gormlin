@@ -13,8 +13,7 @@ import (
 func TestEstimateCountsResolvedInstructionsThroughProviderWrapper(t *testing.T) {
 	resolved := strings.Repeat("elected instruction ", 80)
 	req := seam.DispatchRequest{AgentDefinition: &seam.StandingAgentDefinition{
-		Instructions:         "stale inline text",
-		ResolvedInstructions: &resolved,
+		Instructions: resolved,
 	}}
 	before := req
 
@@ -29,7 +28,7 @@ func TestEstimateCountsResolvedInstructionsThroughProviderWrapper(t *testing.T) 
 	got := Estimate(req)
 	emptyResolved := ""
 	short := req
-	short.AgentDefinition = &seam.StandingAgentDefinition{ResolvedInstructions: &emptyResolved}
+	short.AgentDefinition = &seam.StandingAgentDefinition{Instructions: emptyResolved}
 	base := Estimate(short)
 	wrappedLong := provider.ComposeStandingAgentInstructions(resolved)
 	wrappedEmpty := provider.ComposeStandingAgentInstructions("")

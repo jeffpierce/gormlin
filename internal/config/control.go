@@ -81,7 +81,6 @@ func (a *Authority) ApplyConfig(ctx context.Context, cmd seam.ConfigApplyCommand
 	if next, ok := prepared.Snapshot(); ok {
 		a.logPalaceToolFacesApplied(receipt, prepared.facesBefore, next.Config.PalaceToolFaces)
 	}
-	a.logStandingElectionCommit(ctx, receipt)
 	return a.completeApply(ctx, receipt)
 }
 

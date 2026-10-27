@@ -1,10 +1,9 @@
 import { Schema } from './schemas';
 import type {
-  ConfigAccount, ConfigApplyReceipt, ConfigView, ContextCompactionSettings, ExecRuntimeSnapshot, MCPServerView, PalaceAccessLevel, PalaceProfile, PalaceProfileRoles, PalaceToolFaceConfig, RequestLimitRule, RequestLimitScope, RequestPolicyClient, RequestPolicySummary, RequestTargetsView, StandingAgentDefinition, StandingAgentRefusal, StandingAgentSource, TimeLimitRule, TimePolicySummary,
+  ConfigAccount, ConfigApplyReceipt, ConfigView, ContextCompactionSettings, ExecRuntimeSnapshot, MCPServerView, PalaceAccessLevel, PalaceProfile, PalaceProfileRoles, PalaceToolFaceConfig, RequestLimitRule, RequestLimitScope, RequestPolicyClient, RequestPolicySummary, RequestTargetsView, StandingAgentDefinition, StandingAgentRefusal, TimeLimitRule, TimePolicySummary,
 } from './requestPolicyWire';
 import { moneyPolicySummaryRequest, parseMoneyLimitRule } from './moneyPolicyWire';
 import { parseComposerPermissionTier, parsePermissionTier } from './permissionTierProjection';
-import type { PalaceInstructionRef } from './palaceWire';
 
 type Request = (kind: string, schema: string, payload: Record<string, unknown>, replies: readonly string[], deadlineMs?: number) => Promise<unknown>;
 type JsonObject = Record<string, unknown>;
@@ -50,19 +49,7 @@ export const requestLimitScopeKey = (value: RequestLimitScope): string => JSON.s
   value.account_id, value.route_instance_id, value.model_binding_id ?? '', value.vendor_model_id ?? '',
   value.execution_mode ?? '', value.billing_lane_id, value.intended_class,
 ]);
-const instructionRef = (value: unknown, label: string): PalaceInstructionRef | undefined => {
-  if (value == null) return undefined;
-  const row = object(value, label); const digest = text(row.digest, `${label}.digest`);
-  if (!/^[0-9a-f]{64}$/.test(digest)) throw new Error(`Malformed ${label}.digest.`);
-  return { database: text(row.database, `${label}.database`), memory_id: integer(row.memory_id, `${label}.memory_id`), digest };
-};
-const source = (value: unknown, label: string): StandingAgentSource => {
-  const row = object(value, label); const reference = instructionRef(row.reference, label + '.reference');
-  const body_digest = text(row.body_digest, label + '.body_digest');
-  const definition_digest = text(row.definition_digest, label + '.definition_digest');
-  if (!reference || !/^[0-9a-f]{64}$/.test(body_digest) || !/^[0-9a-f]{64}$/.test(definition_digest)) throw new Error(`Malformed ${label}.`);
-  return { reference, body_digest, definition_digest, revision: integer(row.revision, label + '.revision'), config_revision: integer(row.config_revision, label + '.config_revision') };
-};
+const entryNumber = (value: unknown): number | undefined => typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : undefined;
 const rule = (value: unknown, label: string): RequestLimitRule => {
   const row = object(value, label);
   if (typeof row.enabled !== 'boolean') throw new Error(`Malformed ${label}.enabled.`);
@@ -101,7 +88,8 @@ const parseTargets = (value: unknown): RequestTargetsView => {
 };
 const standingAgent = (value: unknown, label: string): StandingAgentDefinition => {
   const row = object(value, label);
-  return { standing_agent_id: text(row.standing_agent_id, label + '.standing_agent_id'), revision: integer(row.revision, label + '.revision'), digest: text(row.digest, label + '.digest'), display_name: text(row.display_name, label + '.display_name'), enabled: typeof row.enabled === 'boolean' ? row.enabled : (() => { throw new Error('Malformed ' + label + '.enabled.'); })(), instructions: text(row.instructions, label + '.instructions'), default_model_binding_id: text(row.default_model_binding_id, label + '.default_model_binding_id'), ...(row.persona == null ? {} : { persona: instructionRef(row.persona, label + '.persona') }), ...(row.role == null ? {} : { role: instructionRef(row.role, label + '.role') }), ...(row.source == null ? {} : { source: source(row.source, label + '.source') }), ...(typeof row.standing === 'boolean' ? { standing: row.standing } : {}), ...(typeof row.model === 'string' ? { model: row.model } : {}), ...(typeof row.contextWindow === 'number' && Number.isSafeInteger(row.contextWindow) ? { contextWindow: row.contextWindow } : {}) };
+  const soul = entryNumber(row.soul_entry), role = entryNumber(row.role_entry), instructions = entryNumber(row.agent_instructions_entry);
+  return { standing_agent_id: text(row.standing_agent_id, label + '.standing_agent_id'), revision: integer(row.revision, label + '.revision'), display_name: text(row.display_name, label + '.display_name'), enabled: typeof row.enabled === 'boolean' ? row.enabled : (() => { throw new Error('Malformed ' + label + '.enabled.'); })(), default_model_binding_id: text(row.default_model_binding_id, label + '.default_model_binding_id'), agent_def_entry: integer(row.agent_def_entry, label + '.agent_def_entry'), ...(soul === undefined ? {} : { soul_entry: soul }), ...(role === undefined ? {} : { role_entry: role }), ...(instructions === undefined ? {} : { agent_instructions_entry: instructions }), ...(typeof row.standing === 'boolean' ? { standing: row.standing } : {}), ...(typeof row.model === 'string' ? { model: row.model } : {}), ...(typeof row.contextWindow === 'number' && Number.isSafeInteger(row.contextWindow) ? { contextWindow: row.contextWindow } : {}) };
 };
 const standingAgentRefusal = (value: unknown, label: string): StandingAgentRefusal => {
   const row = object(value, label);

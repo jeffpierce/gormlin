@@ -31,9 +31,9 @@ func TestNativeLegacyReaderMergesFrozenStateAcrossDowngrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	agentID := seam.OpaqueID(standing.StandingAgentID)
-	rev1 := seam.AcceptedAgentDefinition{StandingAgentID: agentID, Revision: 1, Digest: "digest-one"}
-	rev2 := seam.AcceptedAgentDefinition{StandingAgentID: agentID, Revision: 2, Digest: "digest-two"}
-	rev3 := seam.AcceptedAgentDefinition{StandingAgentID: agentID, Revision: 3, Digest: "digest-three"}
+	rev1 := seam.AcceptedAgentDefinition{StandingAgentID: agentID, Revision: 1}
+	rev2 := seam.AcceptedAgentDefinition{StandingAgentID: agentID, Revision: 2}
+	rev3 := seam.AcceptedAgentDefinition{StandingAgentID: agentID, Revision: 3}
 	frozen := &seam.NativeStandingInstructionState{
 		Format: seam.NativeStandingInstructionFormat,
 		LegacyDefinitions: []seam.NativeAgentDefinitionRef{{

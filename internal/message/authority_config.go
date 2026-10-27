@@ -42,7 +42,6 @@ type Config struct {
 	ManagedRecovery           seam.ManagedRecoveryResolver
 	Catalog                   Catalog
 	StandingAgents            seam.StandingAgentResolver
-	PalaceInstructions        seam.PalaceInstructionResolver
 	PersonalDatabases         seam.PalacePersonalDatabaseService
 	PalaceTurnContext         seam.PalaceTurnContextService
 	GoalExecutions            seam.GoalExecutionSnapshotAuthority

@@ -49,20 +49,6 @@ func cloneControlCommand(cmd seam.ConfigApplyCommand) seam.ConfigApplyCommand {
 		v := cloneStrings(*cmd.Patch.SkillsDirectories)
 		cmd.Patch.SkillsDirectories = &v
 	}
-	if cmd.Patch.StandingAgent != nil {
-		v := *cmd.Patch.StandingAgent
-		if v.Election != nil {
-			election := *v.Election
-			v.Election = &election
-		}
-		if v.PalaceSources != nil {
-			sources := *v.PalaceSources
-			sources.Persona = seam.ClonePalaceInstructionRef(sources.Persona)
-			sources.Role = seam.ClonePalaceInstructionRef(sources.Role)
-			v.PalaceSources = &sources
-		}
-		cmd.Patch.StandingAgent = &v
-	}
 	if cmd.Patch.PalaceToolFace != nil {
 		// Detach the Families slice as well as the struct: the caller keeps its
 		// own value and a prepared command must not alias it (the digest is taken

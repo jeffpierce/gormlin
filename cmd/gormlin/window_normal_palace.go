@@ -131,7 +131,7 @@ func (p palaceComposition) applyDeps(deps *bridge.Deps, palace *palacestore.Stor
 	}
 	deps.Palace = palace
 	deps.PalaceDatabaseCreator = palace
-	deps.PalaceMemory, deps.PalaceSemantic, deps.PalaceInstructions = palace, palace, palace
+	deps.PalaceMemory, deps.PalaceSemantic = palace, palace
 	deps.PalaceGraph, deps.PalaceGraphMutation = palace, palace
 	deps.PalaceIndex = index
 	deps.PalaceRecall = p.surfaces.recall.recallService()

@@ -134,9 +134,6 @@ func OpenAuthorityWithOptions(ctx context.Context, l *ledger.Ledger, seed Config
 }
 
 func insertRevisionTx(ctx context.Context, tx *ledger.WriteTx, snapshot Snapshot) error {
-	if err := validateStandingDefinitionsTx(ctx, tx, snapshot.Config); err != nil {
-		return err
-	}
 	stored, err := configForStorage(snapshot.Config)
 	if err != nil {
 		return configError(seam.CodeConfigInvalid, "provider_state_persistence_hold", "Provider state uses a route descriptor that is not registered for durable configuration.")

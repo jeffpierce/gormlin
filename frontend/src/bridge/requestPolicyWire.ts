@@ -1,5 +1,4 @@
 export type ExecutionMode = 'ordinary' | 'native_agent' | string;
-import type { PalaceInstructionRef } from './palaceWire';
 import type { PermissionTier, ResolvedPermissionTier } from './permissionTierProjection';
 import type { AccountPlanCreditPatch } from './planCreditWire';
 
@@ -60,17 +59,19 @@ export interface RequestTargetsView {
   readonly reason?: string;
 }
 
+// A standing agent is its agent_def entry plus the soul, role and
+// agent_instructions entries it names in the Palace agents database (Jeff,
+// 2026-10-27). revision is the agent_def entry number.
 export interface StandingAgentDefinition {
   readonly standing_agent_id: string;
   readonly revision: number;
-  readonly digest: string;
   readonly display_name: string;
   readonly enabled: boolean;
-  readonly instructions: string;
   readonly default_model_binding_id: string;
-  readonly persona?: PalaceInstructionRef;
-  readonly role?: PalaceInstructionRef;
-  readonly source?: StandingAgentSource;
+  readonly agent_def_entry: number;
+  readonly soul_entry?: number;
+  readonly role_entry?: number;
+  readonly agent_instructions_entry?: number;
   readonly standing?: boolean;
   readonly model?: string;
   readonly contextWindow?: number;
@@ -81,14 +82,6 @@ export interface StandingAgentRefusal {
   readonly revision: number;
   readonly code: string;
   readonly cause: string;
-}
-
-export interface StandingAgentSource {
-  readonly reference: PalaceInstructionRef;
-  readonly body_digest: string;
-  readonly definition_digest: string;
-  readonly revision: number;
-  readonly config_revision: number;
 }
 
 export interface StandingAgentElection { readonly database: string; readonly memory_id: number; readonly expected_updated_at: string }

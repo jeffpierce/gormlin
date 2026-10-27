@@ -32,7 +32,7 @@ func (a contextBudgetTestAgents) ResolveStandingAgent(_ context.Context, _ seam.
 
 func TestContextBudgetProjectionTracksIdleAndAcceptedLifetime(t *testing.T) {
 	window, max := int64(131072), int64(65536)
-	agent := &seam.StandingAgentDefinition{StandingAgentID: "agent", Revision: 7, Digest: "digest", Enabled: true,
+	agent := &seam.StandingAgentDefinition{StandingAgentID: "agent", Revision: 7, Enabled: true,
 		ContextWindow: contextBudgetIntPointer(int(window)), MaxTokens: contextBudgetIntPointer(int(max))}
 	store := contextBudgetTestStore{coordinate: seam.ConversationCoordinate{ConversationID: "conversation", StandingAgentID: "agent"}}
 	reads := 0

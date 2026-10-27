@@ -101,7 +101,7 @@ func readNativeLegacyDefinitions(ctx context.Context, tx *ledger.ReadTx, convers
 				return nil
 			}
 			for _, ref := range known {
-				key := fmt.Sprintf("%s\x00%d\x00%s", ref.Definition.StandingAgentID, ref.Definition.Revision, ref.Definition.Digest)
+				key := fmt.Sprintf("%s\x00%d", ref.Definition.StandingAgentID, ref.Definition.Revision)
 				if _, exists := seenRefs[key]; exists {
 					continue
 				}
@@ -127,7 +127,7 @@ func readNativeLegacyDefinitions(ctx context.Context, tx *ledger.ReadTx, convers
 			setLegacyInstructionError(out, errText)
 			return nil
 		}
-		key := fmt.Sprintf("%s\x00%d\x00%s", definition.StandingAgentID, definition.Revision, definition.Digest)
+		key := fmt.Sprintf("%s\x00%d", definition.StandingAgentID, definition.Revision)
 		if _, exists := seenRefs[key]; !exists {
 			seenRefs[key] = struct{}{}
 			refs = append(refs, ref)
@@ -168,7 +168,7 @@ func validateCommittedReceipt(conversationID, standingAgentID, operationID strin
 		if string(receipt.AgentDefinition.StandingAgentID) != standingAgentID {
 			return "native legacy attribution: accepted definition belongs to another standing agent"
 		}
-		if receipt.AgentDefinition.Revision == 0 || receipt.AgentDefinition.Digest == "" || len(receipt.AgentDefinition.Digest) > 256 {
+		if receipt.AgentDefinition.Revision == 0 {
 			return "native legacy attribution: accepted standing-agent evidence is incomplete"
 		}
 	}
@@ -188,7 +188,7 @@ func validateNativeInstructionState(state seam.NativeStandingInstructionState, s
 		if errText := validateNativeDefinitionRef(ref, standingAgentID); errText != "" {
 			return nil, errText
 		}
-		key := fmt.Sprintf("%s\x00%d\x00%s", ref.Definition.StandingAgentID, ref.Definition.Revision, ref.Definition.Digest)
+		key := fmt.Sprintf("%s\x00%d", ref.Definition.StandingAgentID, ref.Definition.Revision)
 		if _, exists := seen[key]; exists {
 			return nil, "native legacy attribution: duplicate standing-instruction reference"
 		}
@@ -202,10 +202,10 @@ func validateNativeDefinitionRef(ref seam.NativeAgentDefinitionRef, standingAgen
 	if string(ref.Definition.StandingAgentID) == "" || string(ref.Definition.StandingAgentID) != standingAgentID {
 		return "native legacy attribution: standing-agent reference is invalid"
 	}
-	if ref.Definition.Revision == 0 || ref.Definition.Digest == "" {
+	if ref.Definition.Revision == 0 {
 		return "native legacy attribution: accepted standing-agent evidence is incomplete"
 	}
-	if len(ref.Definition.Digest) > 256 || ref.ConfigRevision.IsZero() || ref.ConfigRevision.String() == "" {
+	if ref.ConfigRevision.IsZero() || ref.ConfigRevision.String() == "" {
 		return "native legacy attribution: standing-agent reference is unbounded or missing config revision"
 	}
 	return ""

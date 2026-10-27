@@ -62,25 +62,12 @@ func TestMemoryOperatorDurabilityBoundaries(t *testing.T) {
 		t.Fatal("changed replay payload unexpectedly succeeded")
 	}
 
-	captured, err := reopened.CaptureInstruction(ctx, seam.PalaceInstructionCapture{
-		Database: "main", MemoryID: updated.Memory.ID, ExpectedUpdatedAt: updated.Memory.UpdatedAt,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	edit := seam.PalaceMemoryMutation{CommandID: "instruction-edit", Database: "main", Action: "save",
 		ExpectedUpdatedAt: updated.Memory.UpdatedAt, Memory: updated.Memory}
 	edit.Memory.Content = "new source content"
 	edited, err := reopened.MutateMemory(ctx, edit)
 	if err != nil {
 		t.Fatal(err)
-	}
-	resolved, err := reopened.ResolveInstruction(ctx, captured.Reference)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resolved.Content != "updated content" {
-		t.Fatalf("captured instruction changed after source edit: %q", resolved.Content)
 	}
 
 	snapshot := filepath.Join(dir, "main.gob")

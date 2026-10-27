@@ -15,25 +15,27 @@ func (a *Authority) resolveStandingAgent(ctx context.Context, revision seam.Conf
 	}
 	definition, err := a.standingAgents.ResolveStandingAgent(ctx, revision, cmd.StandingAgentID)
 	if err != nil {
+		// The Palace names the exact entry that is wrong; pass its words on.
 		var typed *seam.TypedError
 		if errors.As(err, &typed) && typed != nil {
 			return nil, typed
 		}
-		return nil, standingAgentError(seam.CodeAgentUnavailable, "definition_resolve_failed", "The selected standing-agent definition is unavailable at this configuration revision.")
+		var value seam.TypedError
+		if errors.As(err, &value) {
+			return nil, &value
+		}
+		return nil, standingAgentError(seam.CodeAgentUnavailable, "definition_resolve_failed", "This agent's soul, role and instructions could not be read from the Palace.")
 	}
 	if definition == nil {
 		return nil, nil
 	}
-	if definition.StandingAgentID != cmd.StandingAgentID || definition.Revision == 0 || definition.Digest == "" {
+	if definition.StandingAgentID != cmd.StandingAgentID || definition.Revision == 0 {
 		return nil, standingAgentError(seam.CodeAgentUnavailable, "definition_invalid", "The selected standing-agent definition is invalid at this configuration revision.")
 	}
 	if !definition.Enabled {
 		return nil, standingAgentError(seam.CodeAgentDisabled, "definition_disabled", "The selected standing-agent definition is disabled.")
 	}
 	copyDefinition := seam.CloneStandingAgentDefinition(definition)
-	if failure := a.resolvePalaceInstructions(ctx, copyDefinition); failure != nil {
-		return nil, failure
-	}
 	if cmd.RouteModel == nil && cmd.ModelBindingID == "" && definition.DefaultModelBindingID != "" {
 		binding, bindErr := a.standingAgents.ResolveStandingAgentBinding(ctx, revision, definition.DefaultModelBindingID)
 		if bindErr != nil {
@@ -72,10 +74,10 @@ func acceptedStandingAgent(definition *seam.StandingAgentDefinition) *seam.Accep
 		return nil
 	}
 	return &seam.AcceptedAgentDefinition{
-		StandingAgentID: definition.StandingAgentID,
-		Revision:        definition.Revision,
-		Digest:          definition.Digest,
-		Persona:         seam.ClonePalaceInstructionRef(definition.Persona),
-		Role:            seam.ClonePalaceInstructionRef(definition.Role),
+		StandingAgentID:   definition.StandingAgentID,
+		Revision:          definition.Revision,
+		SoulEntry:         definition.SoulEntry,
+		RoleEntry:         definition.RoleEntry,
+		InstructionsEntry: definition.InstructionsEntry,
 	}
 }

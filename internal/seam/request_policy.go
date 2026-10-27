@@ -184,7 +184,6 @@ type ConfigPatch struct {
 	MoneyLimit        *MoneyLimitRule    `json:"money_limit,omitempty"`
 	DebugModules      *[]string          `json:"debug_modules,omitempty"`
 	SkillsDirectories *[]string          `json:"skills_directories,omitempty"`
-	StandingAgent     *StandingAgentEdit `json:"standing_agent,omitempty"`
 	General           *GeneralPatch      `json:"general,omitempty"`
 	// PalaceToolFace is the whole `palace.tool_face` selection, edited as one
 	// value rather than field by field: Enabled, Listen, Families and

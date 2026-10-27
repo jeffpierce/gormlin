@@ -101,18 +101,20 @@ func TestNativeMemoryJournalWitness(t *testing.T) {
 		t.Fatalf("metadata edit lost embedding identity: %+v %v", stored, err)
 	}
 
-	// CaptureInstruction is an existing non-memory production writer: it clones
-	// the loaded snapshot and checkpoints it while retaining the committed WAL
-	// lineage/sequence. Keep the old pair to simulate a crash after snapshot
-	// rename but before the WAL header reset.
+	// A non-memory writer (graph, catalog, semantic embed) checkpoints the
+	// loaded snapshot through saveSnapshotLocked while retaining the committed
+	// WAL lineage/sequence. Keep the old pair to simulate a crash after
+	// snapshot rename but before the WAL header reset.
 	oldWAL, _ := os.ReadFile(walPath)
 	_, _, highestBeforeCheckpoint, _, err := parseJournal(oldWAL)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := reopened.CaptureInstruction(ctx, seam.PalaceInstructionCapture{Database: "main",
-		MemoryID: created.Memory.ID, ExpectedUpdatedAt: edit.Memory.UpdatedAt}); err != nil {
-		t.Fatalf("CaptureInstruction checkpoint: %v", err)
+	reopened.mu.Lock()
+	checkpointErr := reopened.saveSnapshotLocked("main")
+	reopened.mu.Unlock()
+	if checkpointErr != nil {
+		t.Fatalf("non-memory checkpoint: %v", checkpointErr)
 	}
 	checkpointSnapshot, _ = os.ReadFile(snapshotPath)
 	checkpointData, err := decodeSnapshotBytes(checkpointSnapshot)

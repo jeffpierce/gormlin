@@ -2,7 +2,6 @@ package config
 
 import (
 	"github.com/jeffpierce/gormlin/internal/seam"
-	"github.com/jeffpierce/gormlin/internal/standingagent"
 )
 
 func applyPatch(c Config, cmd seam.ConfigApplyCommand) (Config, error) {
@@ -167,15 +166,6 @@ func applyPatch(c Config, cmd seam.ConfigApplyCommand) (Config, error) {
 			return Config{}, err
 		}
 		c.SkillsDirectories = cloneStrings(*cmd.Patch.SkillsDirectories)
-	}
-	if edit := cmd.Patch.StandingAgent; edit != nil {
-		if c.StandingAgentRevisions == nil {
-			c.StandingAgentRevisions = make(map[string]uint64)
-		}
-		c.StandingAgentRevisions[string(edit.StandingAgentID)] = edit.ExpectedDefinitionRevision + 1
-		if err := standingagent.ValidateReferences(c.StandingAgentRevisions); err != nil {
-			return Config{}, invalidPolicy(err.Error())
-		}
 	}
 	c = applyBrowserHomepageGeneral(c, cmd.Patch.General)
 	if err := applyWorkspaceGeneral(&c, cmd.Patch.General); err != nil {

@@ -9,7 +9,6 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/seam"
-	"github.com/jeffpierce/gormlin/internal/standingagent"
 )
 
 // Validate checks durable structural invariants. A saved workspace may be
@@ -36,9 +35,6 @@ func (c Config) validateBase() error {
 	}
 	if c.ProviderOrigin != "" && ((c.ProviderOrigin != FreshEmptyProviderOrigin && c.ProviderOrigin != LegacyAdoptedProviderOrigin) || c.Providers == nil) {
 		return &FieldError{Field: "ProviderOrigin", Reason: "invalid provider initialization origin"}
-	}
-	if err := standingagent.ValidateReferences(c.StandingAgentRevisions); err != nil {
-		return &FieldError{Field: "StandingAgentRevisions", Reason: err.Error()}
 	}
 	if c.DataRoot == "" {
 		return &FieldError{Field: "DataRoot", Reason: "must not be empty"}

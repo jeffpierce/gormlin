@@ -155,7 +155,6 @@ type Authority struct {
 	recoveryInspectors       map[seam.OpaqueID]seam.ProviderRecoveryInspector
 	managedRecovery          seam.ManagedRecoveryResolver
 	standingAgents           seam.StandingAgentResolver
-	palaceInstructions       seam.PalaceInstructionResolver
 	personalDatabases        seam.PalacePersonalDatabaseService
 	palaceTurnContext        seam.PalaceTurnContextService
 	goalExecutions           seam.GoalExecutionSnapshotAuthority
@@ -241,7 +240,6 @@ func New(cfg Config) *Authority {
 		secretInput:              cfg.SecretInput,
 		requestPacer:             newProviderPacer(250 * time.Millisecond),
 		standingAgents:           cfg.StandingAgents,
-		palaceInstructions:       cfg.PalaceInstructions,
 		personalDatabases:        cfg.PersonalDatabases,
 		palaceTurnContext:        cfg.PalaceTurnContext,
 		goalExecutions:           cfg.GoalExecutions,

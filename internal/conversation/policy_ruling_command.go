@@ -56,7 +56,7 @@ func validatePolicyRulingCommand(command seam.PolicyParkRulingCommand) error {
 func exactlyOneRulingPatch(p seam.ConfigPatch) bool {
 	count := 0
 	for _, present := range []bool{p.ExecRuntimes != nil, p.Composer != nil, p.RequestLimit != nil, p.TimeLimit != nil, p.MoneyLimit != nil,
-		p.DebugModules != nil, p.SkillsDirectories != nil, p.StandingAgent != nil, p.General != nil, p.PalaceToolFace != nil,
+		p.DebugModules != nil, p.SkillsDirectories != nil, p.General != nil, p.PalaceToolFace != nil,
 		p.PalaceToolFaces != nil, p.PalaceSimilarity != nil, p.PalaceProfiles != nil, p.MCPServers != nil, p.AccountShortname != nil,
 		p.AccountFullInputWindow != nil, p.AccountImageGeneration != nil} {
 		if present {

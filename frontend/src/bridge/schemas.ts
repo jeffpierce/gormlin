@@ -26,11 +26,8 @@ import type { UsageSummaryReply as UsageSummaryPayload } from '../usage/usageWir
 import type { BillingReportPage } from '../usage/billingWire';
 import type { DAGHoldMutation } from './dagWire';
 import type { LiveControlReply } from './liveControlWire';
-import type { PalaceInstructionRef } from './palaceWire';
 import { PALACE_SEMANTIC_EMBED, PALACE_SEMANTIC_SEARCH } from './palaceSemanticWire';
 import { PALACE_INDEX_START, PALACE_INDEX_STATUS, PALACE_INDEX_CONTROL } from './palaceIndexWire';
-export const PALACE_INSTRUCTION_CAPTURE = 'gormlin.palace.instruction.capture.v1';
-export const PALACE_INSTRUCTION_RESOLVE = 'gormlin.palace.instruction.resolve.v1';
 export const PALACE_MEMORY_QUERY = 'gormlin.palace.memory.query.v1';
 export const PALACE_MEMORY_GET = 'gormlin.palace.memory.get.v1';
 export const PALACE_MEMORY_MUTATE = 'gormlin.palace.memory.mutate.v1';
@@ -121,7 +118,7 @@ export interface TranscriptLoadQuery { readonly kind: 'query'; readonly schema_v
 export type OutboundEnvelope = MessageSendCommand | MessageCancelCommand | ShellZoomCommand | HostDiagnosticsQuery | UIEventCommand | TranscriptLoadQuery;
 // --- Inbound (host -> page) payloads ---
 export interface MessageAcceptedPayload {
-  readonly accepted_agent_definition?: { readonly standing_agent_id: string; readonly revision: number; readonly digest: string; readonly persona?: PalaceInstructionRef; readonly role?: PalaceInstructionRef };
+  readonly accepted_agent_definition?: { readonly standing_agent_id: string; readonly revision: number; readonly soul_entry?: number; readonly role_entry?: number; readonly agent_instructions_entry?: number };
   readonly schema_version: typeof Schema.MessageAccepted; readonly operation_id: OperationId;
   readonly trace_id: TraceId; readonly causal: OpaqueCausal; readonly command_id: CommandId;
   readonly standing_agent_id: string; readonly conversation_id: ConversationId;
@@ -275,7 +272,7 @@ const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
   Schema.AlertsRead, Schema.AlertsApply,
   Schema.CredentialDiscovery, Schema.SourceModels, Schema.NativeFilePick,
   Schema.CodexInstall, Schema.ClaudeCodeInstall, Schema.ClaudeCodeSignIn,
-  Schema.PalaceDatabases, Schema.PalaceDatabaseCreate, Schema.PalaceRecent, Schema.PalaceSet, PALACE_INSTRUCTION_CAPTURE, PALACE_INSTRUCTION_RESOLVE,
+  Schema.PalaceDatabases, Schema.PalaceDatabaseCreate, Schema.PalaceRecent, Schema.PalaceSet,
   PALACE_MEMORY_QUERY, PALACE_MEMORY_GET, PALACE_MEMORY_MUTATE, Schema.PalaceGraphQuery, Schema.PalaceGraphMutate, PALACE_SEMANTIC_EMBED, PALACE_SEMANTIC_SEARCH, PALACE_INDEX_START, PALACE_INDEX_STATUS, PALACE_INDEX_CONTROL,
   Schema.PalaceRecallQuery,
   // Right-click menu clipboard requests and Browser-page outcomes arrive as host events.
