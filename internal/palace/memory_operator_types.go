@@ -135,14 +135,16 @@ func validateMemoryRequest(in seam.PalaceMemoryMutation) error {
 	if len([]byte(in.ExpectedUpdatedAt)) > maxInstructionRevision || !utf8.ValidString(in.ExpectedUpdatedAt) {
 		return errors.New("expected memory version is invalid")
 	}
+	// expected_updated_at is optional: given, a changed entry is refused;
+	// omitted, the entry is written as it is now.
 	if in.Action == "save" {
-		if in.Memory.ID < 0 || (in.Memory.ID == 0 && in.ExpectedUpdatedAt != "") || (in.Memory.ID > 0 && in.ExpectedUpdatedAt == "") {
-			return errors.New("save version and memory identity do not match")
+		if in.Memory.ID < 0 {
+			return errors.New("save memory identity is negative")
 		}
 		return validateMemoryText(in.Memory)
 	}
-	if in.Memory.ID < 1 || in.ExpectedUpdatedAt == "" {
-		return errors.New("delete requires a memory identity and version")
+	if in.Memory.ID < 1 {
+		return errors.New("delete requires a memory identity")
 	}
 	return nil
 }

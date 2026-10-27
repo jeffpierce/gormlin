@@ -159,9 +159,6 @@ func (s *Store) memoryReceiptRetention(commandID, database, action string, out m
 
 func saveMemoryCandidate(engine *snapshotData, in seam.PalaceMemory, expected string, now time.Time, writer seam.WriterStamp) (Memory, error) {
 	if in.ID == 0 {
-		if expected != "" {
-			return Memory{}, memoryError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryReconcileFirst, "The selected memory version is stale.", "create_version_mismatch")
-		}
 		id, allocErr := allocateMemoryID(engine)
 		if allocErr != nil {
 			return Memory{}, memoryError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetryReconcileFirst, "No memory identity is available.", "memory_id_exhausted")
@@ -176,10 +173,18 @@ func saveMemoryCandidate(engine *snapshotData, in seam.PalaceMemory, expected st
 	if current == nil {
 		return Memory{}, memoryError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryReconcileFirst, "The selected memory is unavailable or stale.", "memory_missing")
 	}
-	if current.UpdatedAt.UTC().Format(time.RFC3339Nano) != expected {
+	if expected != "" && current.UpdatedAt.UTC().Format(time.RFC3339Nano) != expected {
 		return Memory{}, memoryError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryReconcileFirst, "The selected memory changed. Reload it before saving.", "updated_at_mismatch")
 	}
 	memory := detached(*current)
+	// An update that leaves subject or memory_type empty keeps the stored one:
+	// an agent_def is found by its subject, so blanking it would lose the agent.
+	if in.Subject == "" {
+		in.Subject = memory.Subject
+	}
+	if in.MemoryType == "" {
+		in.MemoryType = memory.MemoryType
+	}
 	textChanged := memory.Subject != in.Subject || memory.Content != in.Content
 	memory.MemoryType, memory.Subject, memory.Content = in.MemoryType, in.Subject, in.Content
 	memory.Keywords, memory.Tags = append([]string(nil), in.Keywords...), append([]string(nil), in.Tags...)
@@ -217,7 +222,7 @@ func deleteMemoryCandidate(engine *snapshotData, id int64, expected string) (Mem
 	if current == nil {
 		return Memory{}, memoryError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryReconcileFirst, "The selected memory is unavailable or stale.", "memory_missing")
 	}
-	if current.UpdatedAt.UTC().Format(time.RFC3339Nano) != expected {
+	if expected != "" && current.UpdatedAt.UTC().Format(time.RFC3339Nano) != expected {
 		return Memory{}, memoryError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryReconcileFirst, "The selected memory changed. Reload it before deleting.", "updated_at_mismatch")
 	}
 	deleted := detached(*current)

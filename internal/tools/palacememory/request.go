@@ -30,11 +30,11 @@ type request struct {
 	Memory          memoryInput `json:"memory"`
 }
 
-// memoryInput keeps identity at the request level for every action. ID is
-// decoded only to normalize older callers that put it inside memory; it is not
-// part of the advertised schema.
+// memoryInput: an id inside memory (id or memory_id) means the same entry as
+// the top-level memory_id, so it is accepted wherever the caller put it.
 type memoryInput struct {
 	ID           *int64          `json:"id,omitempty"`
+	MemoryID     *int64          `json:"memory_id,omitempty"`
 	CreatedAt    string          `json:"created_at"`
 	UpdatedAt    string          `json:"updated_at"`
 	MemoryType   string          `json:"memory_type"`
@@ -112,18 +112,25 @@ func decode(raw json.RawMessage) (request, error) {
 	return p, nil
 }
 
+// normalizeMemoryID takes the entry number from memory_id, memory.id or
+// memory.memory_id. Only two different numbers are refused: then the target
+// really is unknown.
 func (p *request) normalizeMemoryID() error {
-	if p.MemoryID != nil && p.Memory.ID != nil && *p.MemoryID != *p.Memory.ID {
-		return invalid("memory_id conflicts with legacy memory.id; provide one matching identifier")
+	var id *int64
+	for _, candidate := range []*int64{p.MemoryID, p.Memory.ID, p.Memory.MemoryID} {
+		if candidate == nil {
+			continue
+		}
+		if id != nil && *id != *candidate {
+			return invalid(fmt.Sprintf("two different memory ids were given (%d and %d); send one", *id, *candidate))
+		}
+		id = candidate
 	}
-	if p.MemoryID == nil && p.Memory.ID != nil {
-		id := *p.Memory.ID
-		p.MemoryID = &id
+	value := int64(0)
+	if id != nil {
+		value = *id
 	}
-	if p.MemoryID == nil {
-		id := int64(0)
-		p.MemoryID = &id
-	}
+	p.MemoryID = &value
 	return nil
 }
 
@@ -178,7 +185,13 @@ func validateQuery(p *request) error {
 	return nil
 }
 
+// validateMutation: command_id and expected_updated_at are optional. Without
+// a command_id one is minted; without expected_updated_at an update writes the
+// entry as it is now (Jeff, 2026-10-27: remove the checks).
 func validateMutation(p *request) error {
+	if p.CommandID == "" {
+		p.CommandID = "palace-" + string(seam.NewOpaqueID())
+	}
 	if err := boundedText("command_id", p.CommandID, 128, true); err != nil {
 		return err
 	}
@@ -188,11 +201,8 @@ func validateMutation(p *request) error {
 	if p.Action == "save" && *p.MemoryID < 0 {
 		return invalid("memory_id must be nonnegative for save; omit it or use 0 to create")
 	}
-	if *p.MemoryID > 0 && p.ExpectedUpdated == "" {
-		return invalid("expected_updated_at is required when memory_id is positive")
-	}
-	if *p.MemoryID == 0 && p.ExpectedUpdated != "" {
-		return invalid("expected_updated_at must be empty when memory_id is omitted or 0 for create")
+	if *p.MemoryID == 0 {
+		p.ExpectedUpdated = "" // a version means nothing for a new entry
 	}
 	if err := boundedText("expected_updated_at", p.ExpectedUpdated, 128, false); err != nil {
 		return err

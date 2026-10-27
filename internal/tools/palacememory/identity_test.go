@@ -72,7 +72,7 @@ func TestPalaceMemoryOneIDFlowsSearchReadUpdateReadbackDelete(t *testing.T) {
 
 func TestPalaceMemoryConflictingIDFormsAreRejected(t *testing.T) {
 	_, err := Handler(&identityService{})(context.Background(), tools.ToolCall{Arguments: json.RawMessage(`{"action":"save","database":"main","command_id":"update-1","memory_id":71,"expected_updated_at":"v1","memory":{"id":72,"content":"x"}}`)})
-	if err == nil || !strings.Contains(err.Error(), "memory_id conflicts with legacy memory.id") {
+	if err == nil || !strings.Contains(err.Error(), "two different memory ids were given") {
 		t.Fatalf("conflicting ID error = %v", err)
 	}
 
