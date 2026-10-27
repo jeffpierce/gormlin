@@ -2,60 +2,50 @@ package conversation
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// FinalizePolicyAdmissionTx consumes one grant beside its new usage attempt.
-// A held replacement is retained atomically; no admission is called a dispatch.
-func (s *Store) FinalizePolicyAdmissionTx(ctx context.Context, tx *ledger.WriteTx, view seam.UsageAttemptView, p seam.PolicyParkPreparation) error {
-	qualified, err := s.PreparePolicyAdmissionTx(ctx, tx, view.Attribution, p)
+// FinalizePolicyAdmissionTx consumes one grant beside its new usage attempt. A
+// held replacement is registered at the same moment; no admission is called a
+// dispatch.
+func (s *Store) FinalizePolicyAdmissionTx(_ context.Context, _ *ledger.WriteTx, view seam.UsageAttemptView, p seam.PolicyParkPreparation) error {
+	if s == nil || !s.policyParksEnabled {
+		return policyParkMalformed("policy_admission_owner_invalid", nil)
+	}
+	policyHolds.mu.Lock()
+	defer policyHolds.mu.Unlock()
+	qualified, err := s.prepareLocked(view.Attribution, p)
 	if err != nil {
 		return err
 	}
 	if !sameJSON(qualified, view.PolicyAuthorization) {
 		return policyParkMalformed("policy_admission_authorization_changed", nil)
 	}
-	var retained string
-	if err := tx.QueryRow(ctx, `SELECT projection_json FROM usage_attempts WHERE attempt_id=?`, string(view.Attribution.AttemptID)).Scan(&retained); err != nil {
-		return err
-	}
-	var stored seam.UsageAttemptView
-	if json.Unmarshal([]byte(retained), &stored) != nil || !sameJSON(stored, view) {
-		return policyParkMalformed("policy_admission_attempt_not_retained", nil)
-	}
 	if qualified == nil || !qualified.ConsumesGrant {
 		if view.Outcome == "held" {
-			return s.CreatePolicyParkTx(ctx, tx, view, p)
+			return s.createPolicyParkLocked(view, p)
 		}
 		return nil
 	}
-	parkState, rulingState, cause := "resuming", "resuming", ""
-	var replacement any
-	if view.Outcome == "held" {
-		parkState, rulingState, cause = "superseded", "still_held", view.Reason
-		replacement = string(view.Attribution.AttemptID)
-	}
-	parkResult, err := tx.Exec(ctx, `UPDATE conversation_policy_parks SET state=?,revision=revision+1,updated_at=? WHERE park_id=? AND state='ready'`,
-		parkState, rfc3339Now(), string(qualified.SourceParkID))
-	if err != nil {
-		return err
-	}
-	if err = requireOneRulingUpdate(parkResult); err != nil {
-		return err
+	hold, g := policyHolds.holds[qualified.SourceParkID], policyHolds.rulings[qualified.RulingCommandID]
+	if hold == nil || g == nil || hold.state != "ready" || g.receipt.State != "ready" {
+		return policyParkMalformed("policy_ruling_state_changed", nil)
 	}
 	if view.Outcome == "held" {
-		if err = s.CreatePolicyParkTx(ctx, tx, view, p); err != nil {
+		hold.touch("superseded")
+		if err = s.createPolicyParkLocked(view, p); err != nil {
 			return err
 		}
+		g.receipt.ReplacementParkID = view.Attribution.AttemptID
+		g.touch("still_held", view.Reason)
+	} else {
+		hold.touch("resuming")
+		g.touch("resuming", "")
 	}
-	rulingResult, err := tx.Exec(ctx, `UPDATE conversation_policy_rulings SET state=?,authorized_attempt_id=?,replacement_park_id=?,cause=?,updated_at=?
-		WHERE command_id=? AND state='ready' AND authorized_attempt_id IS NULL`, rulingState, string(view.Attribution.AttemptID), replacement, cause,
-		rfc3339Now(), string(qualified.RulingCommandID))
-	if err != nil {
-		return err
-	}
-	return requireOneRulingUpdate(rulingResult)
+	g.receipt.AuthorizedAttemptID = view.Attribution.AttemptID
+	s.log.Info("conversation.policy_park.grant_consumed", "module", "conversation", "park_id", hold.id, "command_id", g.receipt.CommandID,
+		"operation_id", hold.operation, "attempt_id", view.Attribution.AttemptID, "park_state", hold.state, "ruling_state", g.receipt.State)
+	return nil
 }

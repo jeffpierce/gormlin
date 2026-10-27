@@ -2,154 +2,122 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
-	"errors"
 	"strconv"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/config"
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // CompletePolicyParkRaise attaches the config authority's actual receipt to a
-// previously persisted Raise intent. It never applies configuration itself.
+// raise ruling. It never applies configuration itself. The receipt source is
+// config.ReadPolicyRulingReceipt, called without a transaction: the config
+// group supplies its in-process answer at the join.
 func (s *Store) CompletePolicyParkRaise(ctx context.Context, principal, commandID seam.OpaqueID) (seam.PolicyParkRulingReceipt, error) {
 	var zero seam.PolicyParkRulingReceipt
-	if s == nil || s.ledger == nil || !s.policyParksEnabled || principal == "" || commandID == "" {
+	if s == nil || !s.policyParksEnabled || principal == "" || commandID == "" {
 		return zero, journalError(seam.CodePolicyUnavailable, "policy_ruling_raise_unavailable", "Policy park ruling completion is unavailable.")
 	}
-	tx, err := s.ledger.BeginWrite(ctx)
+	policyHolds.mu.Lock()
+	g, err := rulingLocked(principal, commandID)
 	if err != nil {
+		policyHolds.mu.Unlock()
 		return zero, err
 	}
-	defer tx.Rollback()
-	ruling, err := readPolicyRulingTx(ctx, tx, principal, commandID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return zero, catalogError(seam.CodeConversationMissing, "policy_ruling_missing", "The policy park ruling is no longer available.")
-	}
-	if err != nil {
-		return zero, err
-	}
-	if ruling.receipt.Action != seam.PolicyParkRaise || ruling.command.Raise == nil || ruling.receipt.ConfigCommandID == "" {
+	if g.receipt.Action != seam.PolicyParkRaise || g.command.Raise == nil || g.receipt.ConfigCommandID == "" {
+		policyHolds.mu.Unlock()
 		return zero, journalError(seam.CodeProtocolUnqualified, "policy_ruling_raise_source_invalid", "The retained ruling is not a valid Raise action.")
 	}
-	work := policyRulingWork(ruling)
-	if work.ConfigCommand == nil {
-		return zero, policyParkMalformed("policy_ruling_config_command_missing", nil)
-	}
-	actual, override, err := config.ReadPolicyRulingReceipt(ctx, tx, *work.ConfigCommand)
+	work := policyRulingWork(g)
+	policyHolds.mu.Unlock()
+
+	// The config read happens outside the registry lock: it is another group's call.
+	actual, override, err := config.ReadPolicyRulingReceipt(ctx, nil, *work.ConfigCommand)
 	if err != nil {
+		s.log.Warn("conversation.policy_park.raise_receipt_unavailable", "module", "conversation", "command_id", commandID,
+			"config_command_id", work.ConfigCommand.CommandID, "error", err)
 		return zero, err
 	}
-	if actual.CommandID != work.ConfigCommand.CommandID || actual.ReceiptID == "" ||
-		(actual.Outcome != "applied" && actual.Outcome != "rejected") {
+	if actual.CommandID != work.ConfigCommand.CommandID || actual.ReceiptID == "" || (actual.Outcome != "applied" && actual.Outcome != "rejected") {
 		return zero, policyParkMalformed("policy_ruling_config_receipt_invalid", nil)
 	}
-	if ruling.receipt.ConfigReceipt != nil && ruling.receipt.ConfigReceipt.ReceiptID != actual.ReceiptID {
+	policyHolds.mu.Lock()
+	defer policyHolds.mu.Unlock()
+	if g.receipt.ConfigReceipt != nil && g.receipt.ConfigReceipt.ReceiptID != actual.ReceiptID {
 		return zero, policyParkMalformed("policy_ruling_config_receipt_conflict", nil)
 	}
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	if ruling.receipt.State == "pending" {
+	if g.receipt.State == "pending" {
 		if actual.Outcome == "rejected" {
 			if override != nil {
 				return zero, policyParkMalformed("rejected_policy_ruling_has_override", nil)
 			}
-			result, updateErr := tx.Exec(ctx, `UPDATE conversation_policy_rulings SET state='failed',cause='config_rejected',config_receipt_id=?,updated_at=? WHERE command_id=? AND state='pending' AND (config_receipt_id IS NULL OR config_receipt_id=?)`,
-				string(actual.ReceiptID), now, string(commandID), string(actual.ReceiptID))
-			if updateErr != nil {
-				return zero, updateErr
-			}
-			if err = requireOneRulingUpdate(result); err != nil {
-				return zero, err
-			}
+			g.touch("failed", "config_rejected")
 		} else {
 			if actual.ResultingRevision == nil || override == nil {
 				return zero, policyParkMalformed("applied_policy_ruling_source_incomplete", nil)
 			}
-			park, _, owner, qualifyErr := readQualifiedRulingPark(ctx, tx, ruling.receipt.ParkID, principal)
-			if qualifyErr != nil {
-				return zero, qualifyErr
-			}
-			if park.OperationID != ruling.receipt.OperationID || park.State != "parked" || !sameJSON(owner, ruling.owner) {
+			hold := policyHolds.holds[g.receipt.ParkID]
+			if hold == nil || hold.operation != g.receipt.OperationID || hold.state != "parked" {
 				return zero, policyParkMalformed("policy_ruling_active_park_changed", nil)
 			}
-			if err = retainPolicyRuleOverride(ctx, tx, ruling.receipt.OperationID, commandID, actual, *override); err != nil {
+			if err = retainPolicyRuleOverride(g.receipt.OperationID, commandID, actual, *override); err != nil {
 				return zero, err
 			}
-			parkResult, updateErr := tx.Exec(ctx, `UPDATE conversation_policy_parks SET state='ready',revision=revision+1,updated_at=? WHERE park_id=? AND operation_id=? AND state='parked'`,
-				now, string(ruling.receipt.ParkID), string(ruling.receipt.OperationID))
-			if updateErr != nil {
-				return zero, updateErr
-			}
-			if err = requireOneRulingUpdate(parkResult); err != nil {
-				return zero, err
-			}
-			result, updateErr := tx.Exec(ctx, `UPDATE conversation_policy_rulings SET state='ready',config_receipt_id=?,updated_at=? WHERE command_id=? AND state='pending' AND (config_receipt_id IS NULL OR config_receipt_id=?)`,
-				string(actual.ReceiptID), now, string(commandID), string(actual.ReceiptID))
-			if updateErr != nil {
-				return zero, updateErr
-			}
-			if err = requireOneRulingUpdate(result); err != nil {
-				return zero, err
-			}
+			hold.touch("ready")
+			g.touch("ready", "")
 		}
-	} else if ruling.receipt.ConfigReceipt == nil {
-		result, updateErr := tx.Exec(ctx, `UPDATE conversation_policy_rulings SET config_receipt_id=?,updated_at=? WHERE command_id=? AND (config_receipt_id IS NULL OR config_receipt_id=?)`,
-			string(actual.ReceiptID), now, string(commandID), string(actual.ReceiptID))
-		if updateErr != nil {
-			return zero, updateErr
-		}
-		if err = requireOneRulingUpdate(result); err != nil {
-			return zero, err
-		}
-	} else if ruling.receipt.ConfigReceipt.ReceiptID != actual.ReceiptID {
-		return zero, policyParkMalformed("policy_ruling_config_receipt_conflict", nil)
 	}
-	updated, err := readPolicyRulingTx(ctx, tx, principal, commandID)
-	if err != nil {
-		return zero, err
-	}
-	if err = tx.Commit(); err != nil {
-		return zero, err
-	}
-	s.log.Info("conversation.policy_park.raise_completed", "module", "conversation", "receipt", true,
-		"command_id", commandID, "park_id", updated.receipt.ParkID, "operation_id", updated.receipt.OperationID,
-		"config_command_id", updated.receipt.ConfigCommandID, "config_receipt_id", actual.ReceiptID,
-		"config_outcome", actual.Outcome, "ruling_state", updated.receipt.State)
-	return updated.receipt, nil
+	receipt := actual
+	g.receipt.ConfigReceipt = &receipt
+	g.receipt.UpdatedAt = time.Now().UTC()
+	s.log.Info("conversation.policy_park.raise_completed", "module", "conversation", "command_id", commandID,
+		"park_id", g.receipt.ParkID, "operation_id", g.receipt.OperationID, "config_command_id", g.receipt.ConfigCommandID,
+		"config_receipt_id", actual.ReceiptID, "config_outcome", actual.Outcome, "ruling_state", g.receipt.State)
+	return g.receipt, nil
 }
 
-func retainPolicyRuleOverride(ctx context.Context, tx *ledger.WriteTx, operationID, commandID seam.OpaqueID, receipt seam.ConfigApplyReceipt, override seam.PolicyRuleOverride) error {
+// retainPolicyRuleOverride records the edited rule an applied raise consented
+// to. Caller holds policyHolds.mu.
+func retainPolicyRuleOverride(operationID, commandID seam.OpaqueID, receipt seam.ConfigApplyReceipt, override seam.PolicyRuleOverride) error {
 	if receipt.ResultingRevision == nil || override.ConfigCommandID != receipt.CommandID || override.ConfigRevision.String() != strconv.FormatUint(*receipt.ResultingRevision, 10) {
 		return policyParkMalformed("policy_ruling_override_receipt_mismatch", nil)
 	}
 	override.RulingCommandID = commandID
-	var kind, policyID string
-	var rule any
 	if policyOverrideRuleCount(override) != 1 {
 		return policyParkMalformed("policy_ruling_override_shape_invalid", nil)
 	}
-	if override.CountRule != nil {
-		kind, policyID, rule = "count", override.CountRule.PolicyID, override.CountRule
-	} else if override.TimeRule != nil {
-		kind, policyID, rule = "time", override.TimeRule.PolicyID, override.TimeRule
-	} else {
-		kind, policyID, rule = "money", override.MoneyRule.PolicyID, override.MoneyRule
+	kind, policyID := "count", ""
+	switch {
+	case override.CountRule != nil:
+		policyID = override.CountRule.PolicyID
+	case override.TimeRule != nil:
+		kind, policyID = "time", override.TimeRule.PolicyID
+	default:
+		kind, policyID = "money", override.MoneyRule.PolicyID
 	}
 	if policyID == "" {
 		return policyParkMalformed("policy_ruling_override_identity_invalid", nil)
 	}
-	raw, err := json.Marshal(rule)
-	if err != nil {
-		return err
+	kept := policyHolds.overrides[operationID][:0:0]
+	for _, o := range policyHolds.overrides[operationID] {
+		if k, id := policyOverrideKey(o); k != kind || id != policyID {
+			kept = append(kept, o)
+		}
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO conversation_policy_overrides(operation_id,kind,policy_id,ruling_command_id,config_command_id,config_revision,rule_json)
-		VALUES(?,?,?,?,?,?,?) ON CONFLICT(operation_id,kind,policy_id) DO UPDATE SET ruling_command_id=excluded.ruling_command_id,
-		config_command_id=excluded.config_command_id,config_revision=excluded.config_revision,rule_json=excluded.rule_json`,
-		string(operationID), kind, policyID, string(commandID), string(receipt.CommandID), override.ConfigRevision.String(), string(raw))
-	return err
+	policyHolds.overrides[operationID] = append(kept, override)
+	return nil
+}
+
+func policyOverrideKey(o seam.PolicyRuleOverride) (string, string) {
+	switch {
+	case o.CountRule != nil:
+		return "count", o.CountRule.PolicyID
+	case o.TimeRule != nil:
+		return "time", o.TimeRule.PolicyID
+	case o.MoneyRule != nil:
+		return "money", o.MoneyRule.PolicyID
+	}
+	return "", ""
 }
 
 func policyOverrideRuleCount(override seam.PolicyRuleOverride) int {
@@ -160,15 +128,4 @@ func policyOverrideRuleCount(override seam.PolicyRuleOverride) int {
 		}
 	}
 	return count
-}
-
-func requireOneRulingUpdate(result sql.Result) error {
-	count, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if count != 1 {
-		return policyParkMalformed("policy_ruling_state_changed", nil)
-	}
-	return nil
 }
