@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -14,17 +16,25 @@ import (
 // automatic intent before it reached the shared inbox. No work was admitted.
 var ErrContinuationInactive = errors.New("goal is no longer active")
 
+// Store is the goals authority. A goal's durable state is its job file; the
+// operation-level state below (snapshots, selections, inbox bindings) is
+// process memory that ends with the process, guarded by mu together with
+// every goal file write.
 type Store struct {
-	ledger   *ledger.Ledger
+	ledger   *ledger.Ledger // kept for ledger.Homes(); wave C replaces it with *homes.Homes
 	resolver seam.GoalTargetResolver
 	log      *slog.Logger
+
+	mu      sync.Mutex
+	started time.Time
+	ops     opMemory
 }
 
 func NewStore(l *ledger.Ledger, resolver seam.GoalTargetResolver, log *slog.Logger) *Store {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Store{ledger: l, resolver: resolver, log: log}
+	return &Store{ledger: l, resolver: resolver, log: log, started: time.Now().UTC(), ops: newOpMemory()}
 }
 
 func (s *Store) ReadGoal(ctx context.Context, q seam.GoalReadQuery) (seam.GoalReadReply, error) {

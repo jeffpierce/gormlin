@@ -2,13 +2,9 @@ package goals
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
 	"fmt"
 	"sort"
-	"strings"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -17,46 +13,28 @@ func (s *Store) GoalControlEventsForInboxItems(ctx context.Context, ids []seam.O
 	if len(ids) == 0 {
 		return []seam.GoalControlEvent{}, nil
 	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Close()
-	marks := placeholders(len(ids))
-	args := controlIDArgs(ids)
-	query := `SELECT DISTINCT d.decision_json FROM goal_continuation_decisions d
-		WHERE d.decision_id IN (
-			SELECT decision_id FROM goal_continuation_inbox_bindings WHERE inbox_item_id IN (` + marks + `)
-			UNION SELECT d2.decision_id FROM goal_continuation_decisions d2,
-			json_each(d2.decision_json,'$.existing_inbox_items') x WHERE x.value IN (` + marks + `))`
-	rows, err := tx.Query(ctx, query, append(args, args...)...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	decisions, err := readControlDecisions(rows)
-	if err != nil {
-		return nil, err
-	}
-	events, err := buildControlEvents(ctx, tx, decisions)
-	if err != nil {
-		return nil, err
-	}
 	requested := make(map[seam.OpaqueID]bool, len(ids))
 	for _, id := range ids {
 		requested[id] = true
 	}
-	filtered := events[:0]
-	for _, event := range events {
-		matched := false
-		for _, id := range event.InboxItemIDs {
+	events, err := s.controlEventsWhere(func(d seam.GoalContinuationDecision) bool {
+		for _, id := range decisionInboxIDs(d) {
 			if requested[id] {
-				matched = true
-				break
+				return true
 			}
 		}
-		if matched {
-			filtered = append(filtered, event)
+		return false
+	})
+	if err != nil {
+		return nil, err
+	}
+	filtered := events[:0]
+	for _, event := range events {
+		for _, id := range event.InboxItemIDs {
+			if requested[id] {
+				filtered = append(filtered, event)
+				break
+			}
 		}
 	}
 	sortControlEvents(filtered)
@@ -74,28 +52,17 @@ func (s *Store) GoalControlEventsForOperation(ctx context.Context, operation sea
 func (s *Store) GoalControlEventsForOperations(ctx context.Context, operations []seam.OpaqueID) (map[seam.OpaqueID][]seam.GoalControlEvent, error) {
 	operations = uniqueControlIDs(operations)
 	result := make(map[seam.OpaqueID][]seam.GoalControlEvent, len(operations))
+	wanted := make(map[seam.OpaqueID]bool, len(operations))
 	for _, id := range operations {
 		result[id] = []seam.GoalControlEvent{}
+		wanted[id] = true
 	}
 	if len(operations) == 0 {
 		return result, nil
 	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Close()
-	rows, err := tx.Query(ctx, `SELECT decision_json FROM goal_continuation_decisions
-		WHERE json_extract(decision_json,'$.admission.operation_id') IN (`+placeholders(len(operations))+`)`, controlIDArgs(operations)...)
-	if err != nil {
-		return nil, err
-	}
-	decisions, err := readControlDecisions(rows)
-	rows.Close()
-	if err != nil {
-		return nil, err
-	}
-	events, err := buildControlEvents(ctx, tx, decisions)
+	events, err := s.controlEventsWhere(func(d seam.GoalContinuationDecision) bool {
+		return d.Admission != nil && wanted[d.Admission.OperationID]
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -110,42 +77,48 @@ func (s *Store) GoalControlEventsForOperations(ctx context.Context, operations [
 	return result, nil
 }
 
-func buildControlEvents(ctx context.Context, tx *ledger.ReadTx, decisions []seam.GoalContinuationDecision) ([]seam.GoalControlEvent, error) {
-	commandIDs := make([]seam.OpaqueID, 0, len(decisions))
-	for _, d := range decisions {
-		if d.BoundaryCommandID != "" {
-			commandIDs = append(commandIDs, d.BoundaryCommandID)
-		}
-	}
-	receipts, err := controlReceipts(ctx, tx, uniqueControlIDs(commandIDs))
+// controlEventsWhere builds control events from every goal's decisions that
+// match, resolving a command-bounded decision's receipt within its own goal.
+func (s *Store) controlEventsWhere(match func(seam.GoalContinuationDecision) bool) ([]seam.GoalControlEvent, error) {
+	goals, err := s.all()
 	if err != nil {
 		return nil, err
 	}
-	events := make([]seam.GoalControlEvent, 0, len(decisions))
-	for _, d := range decisions {
-		items := decisionInboxIDs(d)
-		if d.BoundaryCommandID != "" {
-			r, ok := receipts[d.BoundaryCommandID]
-			if !ok || r.GoalID != d.GoalID || r.CommandID != d.BoundaryCommandID {
+	events := []seam.GoalControlEvent{}
+	for _, g := range goals {
+		for _, d := range g.body.Decisions {
+			if !match(d) {
 				continue
 			}
-			kind, eligible := controlCommandKind(r)
-			if !eligible || len(items) == 0 {
+			items := decisionInboxIDs(d)
+			if d.BoundaryCommandID != "" {
+				var receipt *seam.GoalReceipt
+				for i := range g.body.Receipts {
+					if g.body.Receipts[i].CommandID == d.BoundaryCommandID {
+						receipt = &g.body.Receipts[i]
+					}
+				}
+				if receipt == nil {
+					continue
+				}
+				kind, eligible := controlCommandKind(*receipt)
+				if !eligible || len(items) == 0 {
+					continue
+				}
+				view := controlReceiptView(*receipt)
+				events = append(events, seam.GoalControlEvent{Kind: kind, GoalID: receipt.GoalID, GoalRevision: d.GoalRevision,
+					DecisionID: d.DecisionID, InboxItemIDs: items, BoundaryCommandID: d.BoundaryCommandID,
+					CommandReceipt: &view, Admission: cloneAdmission(d.Admission)})
 				continue
 			}
-			view := controlReceiptView(r)
-			events = append(events, seam.GoalControlEvent{Kind: kind, GoalID: r.GoalID, GoalRevision: d.GoalRevision,
-				DecisionID: d.DecisionID, InboxItemIDs: items, BoundaryCommandID: d.BoundaryCommandID,
-				CommandReceipt: &view, Admission: cloneAdmission(d.Admission)})
-			continue
+			if d.BoundaryOperationID == "" || len(items) == 0 ||
+				(d.Outcome != seam.GoalBoundaryContinueReady && d.Outcome != seam.GoalBoundaryJoinInbox) {
+				continue
+			}
+			events = append(events, seam.GoalControlEvent{Kind: seam.GoalControlAutomaticContinuation, GoalID: d.GoalID,
+				GoalRevision: d.GoalRevision, DecisionID: d.DecisionID, InboxItemIDs: items,
+				BoundaryOperationID: d.BoundaryOperationID, Admission: cloneAdmission(d.Admission)})
 		}
-		if d.BoundaryOperationID == "" || len(items) == 0 ||
-			(d.Outcome != seam.GoalBoundaryContinueReady && d.Outcome != seam.GoalBoundaryJoinInbox) {
-			continue
-		}
-		events = append(events, seam.GoalControlEvent{Kind: seam.GoalControlAutomaticContinuation, GoalID: d.GoalID,
-			GoalRevision: d.GoalRevision, DecisionID: d.DecisionID, InboxItemIDs: items,
-			BoundaryOperationID: d.BoundaryOperationID, Admission: cloneAdmission(d.Admission)})
 	}
 	return events, nil
 }
@@ -188,53 +161,6 @@ func decisionInboxIDs(d seam.GoalContinuationDecision) []seam.OpaqueID {
 	return uniqueControlIDs(items)
 }
 
-func controlReceipts(ctx context.Context, tx *ledger.ReadTx, ids []seam.OpaqueID) (map[seam.OpaqueID]seam.GoalReceipt, error) {
-	out := make(map[seam.OpaqueID]seam.GoalReceipt, len(ids))
-	if len(ids) == 0 {
-		return out, nil
-	}
-	rows, err := tx.Query(ctx, `SELECT command_id,receipt_json FROM goal_commands WHERE command_id IN (`+placeholders(len(ids))+`)`, controlIDArgs(ids)...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id, raw string
-		var receipt seam.GoalReceipt
-		if err = rows.Scan(&id, &raw); err != nil {
-			return nil, err
-		}
-		if err = json.Unmarshal([]byte(raw), &receipt); err != nil {
-			return nil, err
-		}
-		if receipt.CommandID != seam.OpaqueID(id) || receipt.ReceiptID == "" || receipt.GoalID == "" {
-			return nil, fmt.Errorf("goals: saved control receipt has invalid identity")
-		}
-		out[receipt.CommandID] = receipt
-	}
-	return out, rows.Err()
-}
-
-func readControlDecisions(rows *sql.Rows) ([]seam.GoalContinuationDecision, error) {
-	defer rows.Close()
-	out := []seam.GoalContinuationDecision{}
-	for rows.Next() {
-		var raw string
-		var d seam.GoalContinuationDecision
-		if err := rows.Scan(&raw); err != nil {
-			return nil, err
-		}
-		if err := json.Unmarshal([]byte(raw), &d); err != nil {
-			return nil, err
-		}
-		if d.DecisionID == "" || d.GoalID == "" {
-			return nil, fmt.Errorf("goals: saved continuation decision has invalid identity")
-		}
-		out = append(out, d)
-	}
-	return out, rows.Err()
-}
-
 func cloneAdmission(a *seam.GoalContinuationAdmission) *seam.GoalContinuationAdmission {
 	if a == nil {
 		return nil
@@ -253,18 +179,6 @@ func uniqueControlIDs(ids []seam.OpaqueID) []seam.OpaqueID {
 		}
 	}
 	return out
-}
-
-func placeholders(count int) string {
-	return strings.TrimRight(strings.Repeat("?,", count), ",")
-}
-
-func controlIDArgs(ids []seam.OpaqueID) []any {
-	args := make([]any, 0, len(ids))
-	for _, id := range ids {
-		args = append(args, string(id))
-	}
-	return args
 }
 
 func sortControlEvents(events []seam.GoalControlEvent) {

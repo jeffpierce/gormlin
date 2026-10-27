@@ -1,37 +1,105 @@
 package goals
 
 import (
-	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strconv"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-type goalHistorySource struct {
-	section                                        seam.GoalHistorySection
-	table, goalWhere, id, stamp, revision, payload string
+// historyEntry is one record of a goal's history section. Its 1-based position
+// in the (append-only) list is its stable place for paging.
+type historyEntry struct {
+	id       string
+	at       string
+	revision uint64
+	payload  any
 }
 
-// SQL fragments are host constants. Request strings never become identifiers.
+type goalHistorySource struct {
+	section seam.GoalHistorySection
+	entries func(g *goal) []historyEntry
+}
+
 var goalHistorySources = []goalHistorySource{
-	{seam.GoalHistorySpecs, "goal_revisions", "goal_id=?", "CAST(revision AS TEXT)", "created_at", "revision", "spec_json"},
-	{seam.GoalHistoryReceipts, "goal_commands", "goal_id=?", "receipt_id", "created_at", "COALESCE(json_extract(receipt_json,'$.revision'),0)", "receipt_json"},
-	{seam.GoalHistoryProgress, "goal_progress", "goal_id=?", "CAST(sequence AS TEXT)", "created_at", "revision", "progress_json"},
-	{seam.GoalHistoryDecisions, "goal_continuation_decisions", "goal_id=?", "decision_id", "created_at", "goal_revision", "decision_json"},
-	{seam.GoalHistoryRecovery, "goal_continuation_recovery_observations", "decision_id IN (SELECT decision_id FROM goal_continuation_decisions WHERE goal_id=?)", "observation_key", "observed_at", "0", "observation_json"},
-	{seam.GoalHistoryBudgets, "goal_budget_observations", "goal_id=?", "json_array(budget_id,observed_at)", "observed_at", "0", "observation_json"},
-	{seam.GoalHistoryMemberships, "goal_usage_memberships", "goal_id=?", "attempt_id", "linked_at", "goal_revision",
-		"json_object('attempt_id',attempt_id,'goal_revision',goal_revision,'work_role',work_role,'linked_at',linked_at)"},
-	{seam.GoalHistoryUnallocated, "goal_usage_unallocated", "goal_id=?", "attempt_id", "observed_at", "0",
-		"json_object('attempt_id',attempt_id,'reason',reason,'observed_at',observed_at)"},
-	{seam.GoalHistoryChildren, "goal_child_origins", "goal_id=?", "work_origin_id", "linked_at", "goal_revision",
-		"json_object('work_origin_id',work_origin_id,'goal_revision',goal_revision,'parent_operation_id',parent_operation_id,'state',state,'linked_at',linked_at,'observed_at',observed_at)"},
-	{seam.GoalHistoryCancels, "goal_cancellation_observations", "goal_id=?", "operation_id", "observed_at", "0",
-		"json_object('operation_id',operation_id,'state',state,'cause',cause,'observed_at',observed_at)"},
-	{seam.GoalHistoryAccounting, "goal_completion_accounting_snapshots", "goal_id=?", "snapshot_id", "created_at", "goal_revision", "snapshot_json"},
+	{seam.GoalHistorySpecs, func(g *goal) []historyEntry {
+		out := make([]historyEntry, 0, len(g.body.Specs))
+		for _, r := range g.body.Specs {
+			out = append(out, historyEntry{strconv.FormatUint(r.Revision, 10), stamp(r.CreatedAt), r.Revision, r.Spec})
+		}
+		return out
+	}},
+	{seam.GoalHistoryReceipts, func(g *goal) []historyEntry {
+		out := make([]historyEntry, 0, len(g.body.Receipts))
+		for _, r := range g.body.Receipts {
+			out = append(out, historyEntry{string(r.ReceiptID), stamp(r.CreatedAt), r.Revision, r})
+		}
+		return out
+	}},
+	{seam.GoalHistoryProgress, func(g *goal) []historyEntry {
+		out := make([]historyEntry, 0, len(g.body.Progress))
+		for i, r := range g.body.Progress {
+			out = append(out, historyEntry{strconv.Itoa(i + 1), stamp(r.Progress.ReportedAt), r.Revision, r.Progress})
+		}
+		return out
+	}},
+	{seam.GoalHistoryDecisions, func(g *goal) []historyEntry {
+		out := make([]historyEntry, 0, len(g.body.Decisions))
+		for _, d := range g.body.Decisions {
+			out = append(out, historyEntry{string(d.DecisionID), stamp(d.RecordedAt), d.GoalRevision, d})
+		}
+		return out
+	}},
+	{seam.GoalHistoryRecovery, func(g *goal) []historyEntry {
+		out := make([]historyEntry, 0, len(g.body.Recovery))
+		for i, r := range g.body.Recovery {
+			out = append(out, historyEntry{string(r.DecisionID) + "#" + strconv.Itoa(i+1), stamp(r.Observation.ObservedAt), 0, r.Observation})
+		}
+		return out
+	}},
+	{seam.GoalHistoryBudgets, func(g *goal) []historyEntry {
+		out := make([]historyEntry, 0, len(g.body.Budgets))
+		for _, b := range g.body.Budgets {
+			out = append(out, historyEntry{string(b.BudgetID) + "@" + stamp(b.ObservedAt), stamp(b.ObservedAt), 0, b})
+		}
+		return out
+	}},
+	{seam.GoalHistoryMemberships, func(g *goal) []historyEntry {
+		out := make([]historyEntry, 0, len(g.body.Memberships))
+		for _, m := range g.body.Memberships {
+			out = append(out, historyEntry{string(m.AttemptID), stamp(m.LinkedAt), m.GoalRevision, m})
+		}
+		return out
+	}},
+	{seam.GoalHistoryUnallocated, func(g *goal) []historyEntry {
+		out := make([]historyEntry, 0, len(g.body.Unallocated))
+		for _, u := range g.body.Unallocated {
+			out = append(out, historyEntry{string(u.AttemptID), stamp(u.ObservedAt), 0, u})
+		}
+		return out
+	}},
+	{seam.GoalHistoryChildren, func(g *goal) []historyEntry {
+		out := make([]historyEntry, 0, len(g.body.Children))
+		for _, c := range g.body.Children {
+			out = append(out, historyEntry{string(c.WorkOriginID), stamp(c.LinkedAt), c.GoalRevision, c})
+		}
+		return out
+	}},
+	{seam.GoalHistoryCancels, func(g *goal) []historyEntry {
+		out := make([]historyEntry, 0, len(g.body.Cancellations))
+		for _, c := range g.body.Cancellations {
+			out = append(out, historyEntry{string(c.OperationID), stamp(c.ObservedAt), 0, c})
+		}
+		return out
+	}},
+	{seam.GoalHistoryAccounting, func(g *goal) []historyEntry {
+		out := make([]historyEntry, 0, len(g.body.Accounting))
+		for _, a := range g.body.Accounting {
+			out = append(out, historyEntry{string(a.SnapshotID), stamp(a.CreatedAt), a.GoalRevision, a})
+		}
+		return out
+	}},
 }
 
 func historySources(section seam.GoalHistorySection) ([]goalHistorySource, error) {
@@ -59,25 +127,32 @@ type goalHistoryRow struct {
 	record seam.GoalHistoryRecord
 }
 
-func readHistoryRow(ctx context.Context, tx *ledger.ReadTx, source goalHistorySource,
-	goal seam.OpaqueID, upper, before, exact int64) (*goalHistoryRow, error) {
-	query := "SELECT rowid," + source.id + "," + source.stamp + "," + source.revision + "," + source.payload +
-		" FROM " + source.table + " WHERE " + source.goalWhere + " AND rowid<=? AND (?=0 OR rowid<?) AND (?=0 OR rowid=?) ORDER BY rowid DESC LIMIT 1"
-	var row goalHistoryRow
-	var raw string
-	err := tx.QueryRow(ctx, query, goal, upper, before, before, exact, exact).Scan(
-		&row.rowID, &row.record.RecordID, &row.record.RecordedAt, &row.record.GoalRevision, &raw)
-	if err == sql.ErrNoRows {
-		return nil, nil
+// historyWatermark is the number of records a section has right now.
+func historyWatermark(g *goal, source goalHistorySource) int64 {
+	return int64(len(source.entries(g)))
+}
+
+// readHistoryRow returns the newest record at or below upper that also lies
+// below `before` and, when exact is set, is exactly that position.
+func readHistoryRow(g *goal, source goalHistorySource, upper, before, exact int64) (*goalHistoryRow, error) {
+	entries := source.entries(g)
+	top := int64(len(entries))
+	if upper < top {
+		top = upper
 	}
-	if err != nil {
-		return nil, fmt.Errorf("goals: read %s history: %w", source.section, err)
+	for pos := top; pos >= 1; pos-- {
+		if (before != 0 && pos >= before) || (exact != 0 && pos != exact) {
+			continue
+		}
+		entry := entries[pos-1]
+		encoded, err := json.Marshal(entry.payload)
+		if err != nil {
+			return nil, fmt.Errorf("goals: %s record %s contains invalid saved JSON", source.section, entry.id)
+		}
+		row := goalHistoryRow{rowID: pos}
+		row.record = seam.GoalHistoryRecord{Section: source.section, RecordID: entry.id, RecordedAt: entry.at,
+			GoalRevision: entry.revision, JSON: encoded, TotalBytes: len(encoded), SHA256: historyDigest(encoded)}
+		return &row, nil
 	}
-	encoded, err := json.Marshal(json.RawMessage(raw))
-	if err != nil {
-		return nil, fmt.Errorf("goals: %s record %s contains invalid saved JSON", source.section, row.record.RecordID)
-	}
-	row.record.Section, row.record.JSON = source.section, encoded
-	row.record.TotalBytes, row.record.SHA256 = len(encoded), historyDigest(encoded)
-	return &row, nil
+	return nil, nil
 }

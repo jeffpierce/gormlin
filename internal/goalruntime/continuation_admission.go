@@ -20,8 +20,8 @@ func (r *Runtime) admitContinuation(ctx context.Context, store terminalStore, pr
 		origin := *parent
 		wake.ParentWorkOriginID = &origin
 	}
-	return store.AdmitWake(ctx, producer, wake, func(bindCtx context.Context, tx *ledger.WriteTx, admitted seam.WakeAdmission) error {
-		return r.store.BindGoalContinuationInboxTx(bindCtx, tx, seam.GoalContinuationInboxBinding{GoalID: goalID,
+	return store.AdmitWake(ctx, producer, wake, func(bindCtx context.Context, _ *ledger.WriteTx, admitted seam.WakeAdmission) error {
+		return r.store.BindGoalContinuationInboxTx(bindCtx, nil, seam.GoalContinuationInboxBinding{GoalID: goalID,
 			DecisionID: decision.DecisionID, InboxItemID: admitted.WorkOriginID})
 	})
 }
