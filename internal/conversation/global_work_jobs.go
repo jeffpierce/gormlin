@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -20,31 +21,25 @@ func (s *Store) readCommandJobActivity(ctx context.Context) seam.CommandJobActiv
 	return snapshot
 }
 
-func (s *Store) observeCommandJobs(ctx context.Context, activity seam.CommandJobActivitySnapshot) (running, holds, uncertain int, err error) {
-	tx, err := s.ledger.BeginRead(ctx)
+// observeCommandJobs counts running command jobs from their job files. A
+// running file with no matching live process is uncertain, never running.
+func (s *Store) observeCommandJobs(_ context.Context, activity seam.CommandJobActivitySnapshot) (running, holds, uncertain int, err error) {
+	jobs, err := s.ledger.Homes().Jobs.List("command")
 	if err != nil {
-		return 0, 0, 0, err
+		return 0, 0, 0, fmt.Errorf("global work command-job read: %w", err)
 	}
-	defer tx.Close()
-	rows, err := tx.Query(ctx, `SELECT state,record_json FROM command_jobs
-		WHERE state IN('accepted','starting','running') ORDER BY created_at,job_id LIMIT ?`, maxGlobalWorkCandidates+1)
-	if err != nil {
-		return 0, 0, 0, err
-	}
-	defer rows.Close()
 	count := 0
-	for rows.Next() {
+	for _, job := range jobs {
+		if job.State != jobfiles.StateRunning {
+			continue
+		}
 		count++
 		if count > maxGlobalWorkCandidates {
 			return 0, 0, 0, fmt.Errorf("global work command-job read exceeded bound %d", maxGlobalWorkCandidates)
 		}
-		var state, raw string
-		if err := rows.Scan(&state, &raw); err != nil {
-			return 0, 0, 0, err
-		}
 		var record seam.JobRecord
-		if err := json.Unmarshal([]byte(raw), &record); err != nil {
-			return 0, 0, 0, fmt.Errorf("global work command-job record is invalid: %w", err)
+		if err := json.Unmarshal(job.Body, &record); err != nil {
+			return 0, 0, 0, fmt.Errorf("global work command-job %s record is invalid: %w", job.ID, err)
 		}
 		var live *seam.CommandJobActivity
 		for i := range activity.Jobs {
@@ -66,9 +61,6 @@ func (s *Store) observeCommandJobs(ctx context.Context, activity seam.CommandJob
 		} else {
 			running++
 		}
-	}
-	if err := rows.Err(); err != nil {
-		return 0, 0, 0, err
 	}
 	return running, holds, uncertain, nil
 }

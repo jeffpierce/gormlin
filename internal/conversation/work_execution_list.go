@@ -14,42 +14,23 @@ func (s *Store) ListWorkExecutions(ctx context.Context, after int64, limit int) 
 	if limit == 0 {
 		limit = 25
 	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return out, err
-	}
-	defer tx.Close()
-	rows, err := tx.Query(ctx, `SELECT work_origin_id,producer_key FROM work_execution_enrollments WHERE sequence>? ORDER BY sequence LIMIT ?`, after, limit+1)
-	if err != nil {
-		return out, err
-	}
-	defer rows.Close()
-	var ids [][2]string
-	for rows.Next() {
-		var id, key string
-		if err = rows.Scan(&id, &key); err != nil {
-			return out, err
+	work.mu.Lock()
+	var entries []seam.WorkExecutionEnrollment
+	for _, id := range work.enrollOrder {
+		entry := work.enrollments[id]
+		if entry.enrollment.Sequence > after {
+			entries = append(entries, entry.enrollment)
 		}
-		ids = append(ids, [2]string{id, key})
+		if len(entries) > limit {
+			break
+		}
 	}
-	if err = rows.Err(); err != nil {
-		rows.Close()
-		return out, err
-	}
-	if err = rows.Close(); err != nil {
-		return out, err
-	}
-	out.HasMore = len(ids) > limit
+	work.mu.Unlock()
+	out.HasMore = len(entries) > limit
 	if out.HasMore {
-		ids = ids[:limit]
+		entries = entries[:limit]
 	}
-	for _, id := range ids {
-		entry, e := s.readExecutionEnrollment(ctx, tx, id[1], seam.OpaqueID(id[0]))
-		if e != nil {
-			return out, e
-		}
-		out.Entries = append(out.Entries, entry)
-	}
+	out.Entries = entries
 	out.ThroughSequence = after
 	if len(out.Entries) > 0 {
 		out.ThroughSequence = out.Entries[len(out.Entries)-1].Sequence

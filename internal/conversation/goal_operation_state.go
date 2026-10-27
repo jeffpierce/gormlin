@@ -2,45 +2,33 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
-	"time"
-
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// ReadGoalOperationState reads only the durable operation receipt owned by
-// this conversation store. No live in-memory activity is treated as terminal.
+// ReadGoalOperationState reads only the retained operation state of this
+// conversation store. No live activity is treated as terminal.
 func (s *Store) ReadGoalOperationState(ctx context.Context, principal, operation seam.OpaqueID) (seam.GoalOperationState, error) {
-	if s == nil || s.ledger == nil || principal == "" || operation == "" {
+	if s == nil || principal == "" || operation == "" {
 		return seam.GoalOperationState{}, nil
 	}
-	tx, err := s.ledger.BeginRead(ctx)
+	owner, err := joinPrincipalID(ctx)
 	if err != nil {
 		return seam.GoalOperationState{}, err
 	}
-	defer tx.Close()
-	var owner string
-	if err = tx.QueryRow(ctx, `SELECT principal_id FROM conversation_principals WHERE singleton=1`).Scan(&owner); err != nil {
-		return seam.GoalOperationState{}, err
-	}
-	if owner != string(principal) {
+	if owner != principal {
 		return seam.GoalOperationState{}, nil
 	}
-	var state string
-	var terminalAt sql.NullString
-	err = tx.QueryRow(ctx, `SELECT state,terminal_at FROM operations WHERE operation_id=?`, string(operation)).Scan(&state, &terminalAt)
-	if err == sql.ErrNoRows {
-		return seam.GoalOperationState{}, nil
-	}
+	state, terminalAt, known, err := joinOperationState(ctx, operation)
 	if err != nil {
 		return seam.GoalOperationState{}, err
+	}
+	if !known {
+		return seam.GoalOperationState{}, nil
 	}
 	result := seam.GoalOperationState{Known: true, State: state}
-	if terminalAt.Valid {
-		if at, parseErr := time.Parse(time.RFC3339Nano, terminalAt.String); parseErr == nil {
-			result.TerminalAt = &at
-			result.Terminal = terminalOutcome(state)
-		}
+	if terminalAt != nil {
+		result.TerminalAt = terminalAt
+		result.Terminal = terminalOutcome(state)
 	}
 	return result, nil
 }

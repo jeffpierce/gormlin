@@ -6,9 +6,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/jeffpierce/gormlin/internal/seam"
 	"reflect"
-	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 const workDispatchAction = "work-dispatch"
@@ -82,35 +82,27 @@ func (w *WorkDispatch) Prepare(ctx context.Context) (seam.SendCommand, *seam.Acc
 	if err := w.valid(); err != nil {
 		return seam.SendCommand{}, nil, err
 	}
-	tx, err := w.store.ledger.BeginRead(ctx)
-	if err != nil {
-		return seam.SendCommand{}, nil, err
-	}
-	defer tx.Close()
-	if err = w.valid(); err != nil {
-		return seam.SendCommand{}, nil, err
-	}
-	if decision, replayErr := w.replayDecision(ctx, tx); replayErr != nil || decision != nil {
+	if decision, replayErr := w.replayDecision(ctx, nil); replayErr != nil || decision != nil {
 		return seam.SendCommand{}, decision, replayErr
 	}
-	origin, err := w.loadOrigin(ctx, tx)
+	origin, err := w.loadOrigin(ctx, nil)
 	if err != nil {
 		return seam.SendCommand{}, nil, err
 	}
 	if w.command.Sequence > 1 {
-		if err = validateWorkContinuationScope(ctx, tx, w.command); err != nil {
+		if err = validateWorkContinuationScope(ctx, nil, w.command); err != nil {
 			return seam.SendCommand{}, nil, err
 		}
 	}
 	if origin.kind != "child" {
 		return seam.SendCommand{}, nil, admissionProtocol("wake_uses_inbox", "Wake input is delivered by the conversation inbox.")
 	}
-	prior, err := w.replay(ctx, tx)
+	prior, err := w.replay(ctx, nil)
 	if err != nil || prior != nil {
 		return seam.SendCommand{}, prior, err
 	}
 	if origin.kind == "child" {
-		stop, stopErr := readChildStopTx(ctx, tx, w.producer, w.command.WorkOriginID)
+		stop, stopErr := readChildStopTx(ctx, nil, w.producer, w.command.WorkOriginID)
 		if stopErr != nil {
 			return seam.SendCommand{}, nil, stopErr
 		}
@@ -155,35 +147,27 @@ func (w *WorkDispatch) BeginWorkDispatch(ctx context.Context, cmd seam.SendComma
 			w.store.log.Warn("conversation.work.dispatch_refused", "module", "conversation", "work_origin_id", w.command.WorkOriginID, "command_id", w.command.CommandID, "cause_type", admissionErrorCause(err), "code", admissionErrorCode(err))
 		}
 	}()
-	tx, err := w.store.ledger.BeginWrite(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-	if err = w.valid(); err != nil {
-		return nil, err
-	}
-	if decision, replayErr := w.replayDecision(ctx, tx); replayErr != nil || decision != nil {
+	workAdmitMu.Lock()
+	defer workAdmitMu.Unlock()
+	if decision, replayErr := w.replayDecision(ctx, nil); replayErr != nil || decision != nil {
 		return decision, replayErr
 	}
-	origin, err := w.loadOrigin(ctx, tx)
+	origin, err := w.loadOrigin(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	if origin.kind != "child" {
 		return nil, admissionProtocol("wake_uses_inbox", "Wake input is delivered by the conversation inbox.")
 	}
-	if prior, e := w.replay(ctx, tx); e != nil || prior != nil {
+	if prior, e := w.replay(ctx, nil); e != nil || prior != nil {
 		return prior, e
 	}
-	if origin.kind == "child" {
-		stop, stopErr := readChildStopTx(ctx, tx, w.producer, w.command.WorkOriginID)
-		if stopErr != nil {
-			return nil, stopErr
-		}
-		if stop != nil {
-			return nil, childStopRefusal()
-		}
+	stop, stopErr := readChildStopTx(ctx, nil, w.producer, w.command.WorkOriginID)
+	if stopErr != nil {
+		return nil, stopErr
+	}
+	if stop != nil {
+		return nil, childStopRefusal()
 	}
 	expected, err := w.prepared(origin)
 	if err != nil {
@@ -192,70 +176,68 @@ func (w *WorkDispatch) BeginWorkDispatch(ctx context.Context, cmd seam.SendComma
 	if err = validatePreparedWork(cmd, expected, accepted); err != nil {
 		return nil, err
 	}
-	if err = decisionCommandCollision(ctx, tx, w.command.CommandID, w.command.WorkOriginID); err != nil {
+	if err = decisionCommandCollision(ctx, nil, w.command.CommandID, w.command.WorkOriginID); err != nil {
 		return nil, err
 	}
-	if err = w.producer.validator(ctx, tx, w.producer.identity, w.command.ProducerRevision); err != nil {
+	if err = w.producer.validator(ctx, nil, w.producer.identity, w.command.ProducerRevision); err != nil {
 		return nil, typedAdmissionError(err, seam.CodeRouteUnavailable, seam.PhaseRouting, "producer_resource_refused", "The work producer resource is unavailable.")
 	}
-	var principal seam.OpaqueID
-	if err = tx.QueryRow(ctx, "SELECT principal_id FROM conversation_principals WHERE singleton=1").Scan(&principal); err != nil {
+	principal, err := joinPrincipalID(ctx)
+	if err != nil {
 		return nil, err
 	}
 	if principal != w.producer.identity.PrincipalID || w.owner.PrincipalID != principal {
 		return nil, producerUnavailable("principal_mismatch")
 	}
-	if err = requireEndpointTx(ctx, tx, w.owner); err != nil {
+	if err = requireEndpointTx(ctx, nil, w.owner); err != nil {
 		return nil, err
 	}
-	if _, known, e := endpointProcessTx(ctx, tx, w.owner); e != nil {
+	if _, known, e := endpointProcessTx(ctx, nil, w.owner); e != nil {
 		return nil, e
 	} else if !known {
 		return nil, orphanHeld("process_identity_missing", "Work dispatch requires a registered host process.")
 	}
-	if err = w.store.validateWorkDispatchSelectionTx(ctx, tx, w.command.ExpectedConfigRevision, origin.binding, origin.routeModel, accepted); err != nil {
+	if err = w.store.validateWorkDispatchSelectionTx(ctx, nil, w.command.ExpectedConfigRevision, origin.binding, origin.routeModel, accepted); err != nil {
 		return nil, err
 	}
 	if w.command.Sequence > 1 {
-		if err = w.store.validateWorkContinuationTx(ctx, tx, w.command, origin.operationID); err != nil {
+		if err = w.store.validateWorkContinuationTx(ctx, nil, w.command, origin.operationID); err != nil {
 			if errors.Is(err, errInboxLifecycleChanged) {
-				if commitErr := tx.Commit(); commitErr != nil {
-					return nil, commitErr
-				}
 				return nil, journalError(seam.CodeGenerationStale, "inbox_batch_changed", "Pending inputs changed; the host will gather the complete batch.")
 			}
 			return nil, err
 		}
-		if err = w.store.claimInboxStartTx(ctx, tx, cmd, accepted.OperationID); err != nil {
+		if err = w.store.claimInboxStartTx(ctx, nil, cmd, accepted.OperationID); err != nil {
 			if errors.Is(err, errInboxLifecycleChanged) {
-				if commitErr := tx.Commit(); commitErr != nil {
-					return nil, commitErr
-				}
 				return nil, journalError(seam.CodeGenerationStale, "inbox_batch_changed", "Pending inputs changed; the host will gather the complete batch.")
 			}
 			return nil, err
 		}
 	}
-	if err = w.store.persistDispatchAdmissionTx(ctx, tx, cmd, accepted, false); err != nil {
+	if err = w.store.persistDispatchAdmissionTx(ctx, nil, cmd, accepted, false); err != nil {
 		return nil, err
 	}
-	requestJSON, e := json.Marshal(w.command)
+	sequence := uint64(1)
+	if w.command.Sequence > 1 {
+		sequence = w.command.Sequence
+	}
+	commandJSON, e := json.Marshal(w.command)
 	if e != nil {
 		return nil, e
 	}
-	if w.command.Sequence > 1 {
-		_, err = tx.Exec(ctx, "INSERT INTO work_continuation_invocations(invocation_id,work_origin_id,sequence,command_id,request_digest,request_json,operation_id,previous_operation_id,rollover_command_id,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
-			w.invocationID, w.command.WorkOriginID, w.command.Sequence, w.command.CommandID, w.digest, string(requestJSON), accepted.OperationID, w.command.PreviousOperationID, w.command.RolloverCommandID, accepted.CreatedAt.UTC().Format(time.RFC3339Nano))
-	} else {
-		_, err = tx.Exec(ctx, "INSERT INTO work_invocations(invocation_id,work_origin_id,command_id,request_digest,request_json,operation_id,created_at) VALUES(?,?,?,?,?,?,?)", w.invocationID, w.command.WorkOriginID, w.command.CommandID, w.digest, string(requestJSON), accepted.OperationID, accepted.CreatedAt.UTC().Format(time.RFC3339Nano))
+	acceptedJSON, e := json.Marshal(accepted)
+	if e != nil {
+		return nil, e
 	}
-	if err != nil {
-		return nil, err
+	originJSON, e := json.Marshal(cmd.Origin)
+	if e != nil {
+		return nil, e
 	}
-
-	if err = tx.Commit(); err != nil {
-		return nil, err
-	}
+	recordWorkInvocation(workInvocationStored{
+		Invocation: seam.WorkInvocation{InvocationID: w.invocationID, WorkOriginID: w.command.WorkOriginID, Sequence: sequence,
+			Command: w.command, RequestDigest: w.digest, Accepted: accepted, CreatedAt: accepted.CreatedAt.UTC()},
+		CommandJSON: string(commandJSON), AcceptedJSON: string(acceptedJSON), OriginJSON: string(originJSON), OperationID: string(accepted.OperationID),
+	})
 	w.store.log.Info("conversation.work.dispatched", "module", "conversation", "work_origin_id", w.command.WorkOriginID, "invocation_id", w.invocationID, "operation_id", accepted.OperationID, "origin_operation_id", origin.operationID, "conversation_id", cmd.ConversationID, "generation", cmd.ExpectedConversationGeneration, "config_revision", w.command.ExpectedConfigRevision, "outcome", "admitted")
 	return nil, nil
 }

@@ -2,11 +2,11 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
 	"errors"
-	"github.com/jeffpierce/gormlin/internal/seam"
+	"log/slog"
 	"reflect"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 type dispatchOrigin struct {
@@ -22,77 +22,21 @@ func (w *WorkDispatch) loadOrigin(ctx context.Context, q catalogReader) (out dis
 	return loadOriginForIdentityTx(ctx, q, w.producer.identity, w.command.WorkOriginID)
 }
 
-func loadOriginForIdentityTx(ctx context.Context, q catalogReader, identity seam.WorkProducerIdentity, originID seam.OpaqueID) (out dispatchOrigin, err error) {
+func loadOriginForIdentityTx(_ context.Context, _ catalogReader, identity seam.WorkProducerIdentity, originID seam.OpaqueID) (out dispatchOrigin, err error) {
 	key, err := producerKey(identity)
 	if err != nil {
 		return out, err
 	}
-	var raw, receipt, digest, commandID, receiptID string
-	var childID, childAgent, childHead sql.NullString
-	var childGeneration sql.NullInt64
-	var destination seam.ConversationCoordinate
-	err = q.QueryRow(ctx, `SELECT origin_kind,operation_id,accepted_command_json,result_json,request_digest,command_id,receipt_id,
- destination_conversation_id,destination_standing_agent_id,destination_head_id,destination_generation,
- child_conversation_id,child_standing_agent_id,child_head_id,child_generation
-		 FROM work_origins WHERE work_origin_id=? AND producer_key=?`, originID, key).Scan(&out.kind, &out.operationID, &raw, &receipt, &digest, &commandID, &receiptID,
-		&destination.ConversationID, &destination.StandingAgentID, &destination.HeadID, &destination.Generation, &childID, &childAgent, &childHead, &childGeneration)
-	if errors.Is(err, sql.ErrNoRows) {
+	work.mu.Lock()
+	entry, ok := work.origins[originID]
+	work.mu.Unlock()
+	if !ok || entry.key != key {
+		slog.Debug("work origin not found", "module", "conversation", "work_origin_id", originID, "known", ok)
 		return out, conversationMissing("work_origin_missing")
 	}
-	if err != nil {
-		return out, err
-	}
-	if len(raw) > seam.MaxWorkCommandBytes || len(receipt) > seam.MaxWorkCommandBytes {
-		return out, admissionProtocol("origin_bounds", "The saved work origin exceeds its read bound.")
-	}
-	corrupt := func() (dispatchOrigin, error) {
-		return dispatchOrigin{}, admissionProtocol("origin_corrupt", "The saved work origin command and receipt disagree.")
-	}
-	switch out.kind {
-	case "child":
-		var c canonicalChildCommand
-		var r seam.ChildAdmission
-		if json.Unmarshal([]byte(raw), &c) != nil || json.Unmarshal([]byte(receipt), &r) != nil {
-			return corrupt()
-		}
-		cmd, body, actual, e := canonicalizeChildCommand(c.toCommand())
-		if e != nil || string(body) != raw || actual != digest || r.RequestDigest != digest || r.SchemaVersion != seam.ChildAdmissionSchema ||
-			r.WorkOriginID != originID || r.Producer != identity || r.CommandID != cmd.CommandID || string(r.CommandID) != commandID ||
-			r.OperationID != out.operationID || string(r.ReceiptID) != receiptID || r.ProducerRevision != cmd.ProducerRevision ||
-			r.Source != cmd.Source || r.Destination != cmd.Destination || r.Destination != destination || r.Binding != cmd.Binding || !sameRouteModelIdentity(r.RouteModel, cmd.RouteModel) || r.ConfigRevision != cmd.ExpectedConfigRevision ||
-			!childID.Valid || !childAgent.Valid || !childHead.Valid || !childGeneration.Valid ||
-			string(r.Child.ConversationID) != childID.String || string(r.Child.StandingAgentID) != childAgent.String || string(r.Child.HeadID) != childHead.String || int64(r.Child.Generation) != childGeneration.Int64 {
-			return corrupt()
-		}
-		out.target, out.binding, out.routeModel, out.input = r.Child, cmd.Binding, cmd.RouteModel, cmd.Input
-	case "wake":
-		var c canonicalWakeCommand
-		var r seam.WakeAdmission
-		if json.Unmarshal([]byte(raw), &c) != nil || json.Unmarshal([]byte(receipt), &r) != nil || c.Action != wakeActionDiscriminator {
-			return corrupt()
-		}
-		cmd := c.WakeCreateCommand
-		if c.OriginalAttachment != nil {
-			a := c.OriginalAttachment
-			cmd.OriginalAttachment = &seam.AttachmentCoordinate{Endpoint: a.Endpoint, AttachmentID: a.AttachmentID, AttachmentRevision: a.AttachmentRevision, ConversationID: a.ConversationID}
-		}
-		cmd, body, actual, e := canonicalizeWakeCommand(cmd)
-		if e != nil || string(body) != raw || actual != digest || r.RequestDigest != digest || r.SchemaVersion != seam.WakeAdmissionSchema ||
-			r.WorkOriginID != originID || r.Producer != identity || r.CommandID != cmd.CommandID || string(r.CommandID) != commandID ||
-			r.OperationID != out.operationID || string(r.ReceiptID) != receiptID || r.ProducerRevision != cmd.ProducerRevision ||
-			r.Source != cmd.Source || r.Destination != cmd.Destination || r.Destination != destination || r.Binding != cmd.Binding ||
-			!sameRouteModelIdentity(r.RouteModel, cmd.RouteModel) || r.ConfigRevision != cmd.ExpectedConfigRevision {
-			return corrupt()
-		}
-		out.target, out.binding, out.routeModel, out.input = r.Destination, cmd.Binding, cmd.RouteModel, cmd.Input
-	default:
-		return corrupt()
-	}
-	if out.operationID == "" || out.target.ConversationID == "" || out.target.StandingAgentID == "" {
-		return corrupt()
-	}
-	return out, nil
+	return entry.origin, nil
 }
+
 func (w *WorkDispatch) replay(ctx context.Context, q catalogReader) (*seam.Accepted, error) {
 	key, err := producerKey(w.producer.identity)
 	if err != nil {
