@@ -2,7 +2,6 @@ package providerhost
 
 import (
 	"context"
-	"encoding/json"
 	"github.com/jeffpierce/gormlin/internal/provideractivation"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -31,41 +30,6 @@ func (a *EnrollmentAdmin) refreshRouteEnrollmentIntent(ctx context.Context, requ
 				}
 			}
 		}
-	}
-	raw, err := json.Marshal(next)
-	if err != nil {
-		return prior, err
-	}
-	oldRaw, err := json.Marshal(prior)
-	if err != nil {
-		return prior, err
-	}
-	tx, err := a.db.BeginWrite(ctx)
-	if err != nil {
-		return prior, err
-	}
-	defer tx.Rollback()
-	result, err := tx.Exec(ctx, `UPDATE provider_enrollment_commands SET command_json=? WHERE command_id=? AND principal_id=? AND request_digest=? AND command_json=? AND NOT EXISTS(SELECT 1 FROM provider_command_receipts WHERE command_id=?)`, string(raw), request.CommandID, endpoint.PrincipalID, digest, string(oldRaw), request.CommandID)
-	if err != nil {
-		return prior, err
-	}
-	changed, err := result.RowsAffected()
-	if err != nil {
-		return prior, err
-	}
-	if changed == 0 {
-		_ = tx.Rollback()
-		actual, found, readErr := a.readRouteEnrollmentIntent(ctx, request, endpoint, digest)
-		if readErr != nil {
-			return prior, readErr
-		}
-		if found {
-			return actual, nil
-		}
-		return prior, enrollmentError(seam.CodeRouteUnavailable, "enrollment_intent_unavailable")
-	}
-	if err = tx.Commit(); err != nil {
-		return prior, err
 	}
 	a.log.Info("provider route enrollment rebased after observed revision change", "module", "config", "command_id", request.CommandID, "route_id", request.RouteInstanceID, "prior_revision", prior.Config.ExpectedRevision, "revision", snapshot.Revision)
 	return next, nil

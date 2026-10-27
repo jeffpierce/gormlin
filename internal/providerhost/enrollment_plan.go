@@ -2,9 +2,7 @@ package providerhost
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"path/filepath"
 
 	"github.com/jeffpierce/gormlin/internal/config"
@@ -172,7 +170,7 @@ func enrollmentActivationPlan(desired providerconfig.Desired, route enrollmentRo
 	return plan, nil
 }
 
-func checkEnrollmentIDs(ctx context.Context, db *ledger.Ledger, desired providerconfig.Desired, request seam.ProviderEnrollment) error {
+func checkEnrollmentIDs(_ context.Context, _ *ledger.Ledger, desired providerconfig.Desired, request seam.ProviderEnrollment) error {
 	checks := []struct {
 		id     string
 		values []string
@@ -185,24 +183,6 @@ func checkEnrollmentIDs(ctx context.Context, db *ledger.Ledger, desired provider
 			if value == check.id {
 				return enrollmentError(seam.CodeConfigConflict, "enrollment_identity_exists")
 			}
-		}
-	}
-	if db == nil {
-		return enrollmentError(seam.CodeRouteUnavailable, "enrollment_ledger_unavailable")
-	}
-	tx, err := db.BeginRead(ctx)
-	if err != nil {
-		return enrollmentError(seam.CodeLedgerBusy, "enrollment_identity_lookup_unavailable")
-	}
-	defer tx.Close()
-	for _, pair := range [][2]string{{"credential_sources", "source_id"}, {"credential_references", "credential_reference_id"}} {
-		var found string
-		err = tx.QueryRow(ctx, "SELECT "+pair[1]+" FROM "+pair[0]+" WHERE "+pair[1]+"=?", map[bool]string{true: request.CredentialSourceID, false: request.CredentialReferenceID}[pair[0] == "credential_sources"]).Scan(&found)
-		if err == nil {
-			return enrollmentError(seam.CodeConfigConflict, "enrollment_identity_exists")
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return enrollmentError(seam.CodeLedgerBusy, "enrollment_identity_lookup_unavailable")
 		}
 	}
 	return nil

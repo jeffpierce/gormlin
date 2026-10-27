@@ -2,10 +2,6 @@ package providerhost
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
-	"errors"
-	"github.com/jeffpierce/gormlin/internal/provideractivation"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -62,33 +58,8 @@ func (a *EnrollmentAdmin) CancelConnection(ctx context.Context, id seam.OpaqueID
 		a.log.Info("provider connection cancellation requested", "module", "providerhost", "command_id", id, "principal_id", endpoint.PrincipalID)
 		return out, nil
 	}
-	// No current context is not proof that an accepted mutation was rolled back.
-	tx, err := a.db.BeginRead(ctx)
-	if err != nil {
-		return out, err
-	}
-	var principal, raw string
-	err = tx.QueryRow(ctx, `SELECT principal_id,command_json FROM provider_enrollment_commands WHERE command_id=?`, id).Scan(&principal, &raw)
-	_ = tx.Close()
-	if errors.Is(err, sql.ErrNoRows) {
-		return out, nil
-	}
-	if err != nil {
-		return out, err
-	}
-	var command provideractivation.ProviderCommand
-	if principal != string(endpoint.PrincipalID) || json.Unmarshal([]byte(raw), &command) != nil || command.Config.CommandID != id || command.Config.Endpoint == nil || command.Config.Endpoint.PrincipalID != endpoint.PrincipalID {
-		return out, enrollmentError(seam.CodeConfigConflict, "enrollment_cancel_identity_mismatch")
-	}
-	receipt, found, err := a.resources.Activation.LookupProviders(ctx, command)
-	if err != nil {
-		return out, err
-	}
-	if found {
-		out.Status = "applied"
-		out.ReceiptID = receipt.ReceiptID
-		out.ResultingRevision = receipt.ResultingRevision
-	}
+	// Nothing running here and no stored command: nothing to cancel or look up.
+	a.log.Info("provider connection cancellation found nothing running", "module", "providerhost", "command_id", id, "principal_id", endpoint.PrincipalID)
 	return out, nil
 }
 func connectionContext(parent, operation context.Context) (context.Context, func()) {

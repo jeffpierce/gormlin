@@ -3,11 +3,8 @@ package providerhost
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/provideractivation"
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
@@ -28,61 +25,19 @@ func routeEnrollmentDigest(request seam.ProviderRouteEnrollment, endpoint seam.S
 	return hex.EncodeToString(sum[:])
 }
 
-func (a *EnrollmentAdmin) readRouteEnrollmentIntent(ctx context.Context, request seam.ProviderRouteEnrollment, endpoint seam.SurfaceEndpoint, digest string) (provideractivation.ProviderCommand, bool, error) {
-	var command provideractivation.ProviderCommand
-	tx, err := a.db.BeginRead(ctx)
-	if err != nil {
-		return command, false, enrollmentError(seam.CodeLedgerBusy, "enrollment_intent_unavailable")
-	}
-	defer tx.Close()
-	var principal, savedDigest, raw string
-	err = tx.QueryRow(ctx, `SELECT principal_id,request_digest,command_json FROM provider_enrollment_commands WHERE command_id=?`, request.CommandID).Scan(&principal, &savedDigest, &raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return command, false, nil
-	}
-	if err != nil {
-		return command, false, enrollmentError(seam.CodeLedgerBusy, "enrollment_intent_unavailable")
-	}
-	if savedDigest != digest || principal != string(endpoint.PrincipalID) {
-		return command, true, enrollmentError(seam.CodeConfigConflict, "enrollment_command_reused")
-	}
-	if json.Unmarshal([]byte(raw), &command) != nil || !validRouteEnrollmentCommand(command, request, endpoint) {
-		return provideractivation.ProviderCommand{}, true, enrollmentError(seam.CodeRouteUnavailable, "enrollment_intent_invalid")
-	}
-	return command, true, nil
+func (a *EnrollmentAdmin) readRouteEnrollmentIntent(_ context.Context, _ seam.ProviderRouteEnrollment, _ seam.SurfaceEndpoint, _ string) (provideractivation.ProviderCommand, bool, error) {
+	return provideractivation.ProviderCommand{}, false, nil
 }
 
-func (a *EnrollmentAdmin) saveRouteEnrollmentIntent(ctx context.Context, request seam.ProviderRouteEnrollment, endpoint seam.SurfaceEndpoint, digest string, command provideractivation.ProviderCommand) (provideractivation.ProviderCommand, error) {
-	raw, err := json.Marshal(command)
-	if err != nil {
+// saveRouteEnrollmentIntent validates the command's shape and returns it; the
+// caller holds it for the life of the request and nothing is stored.
+func (a *EnrollmentAdmin) saveRouteEnrollmentIntent(_ context.Context, request seam.ProviderRouteEnrollment, endpoint seam.SurfaceEndpoint, _ string, command provideractivation.ProviderCommand) (provideractivation.ProviderCommand, error) {
+	if _, err := json.Marshal(command); err != nil {
 		return provideractivation.ProviderCommand{}, enrollmentError(seam.CodeConfigInvalid, "enrollment_intent_capacity")
 	}
-	tx, err := a.db.BeginWrite(ctx)
-	if err != nil {
-		return provideractivation.ProviderCommand{}, enrollmentError(seam.CodeLedgerBusy, "enrollment_intent_unavailable")
-	}
-	defer tx.Rollback()
-	var principal, savedDigest, savedRaw string
-	err = tx.QueryRow(ctx, `SELECT principal_id,request_digest,command_json FROM provider_enrollment_commands WHERE command_id=?`, request.CommandID).Scan(&principal, &savedDigest, &savedRaw)
-	if err == nil {
-		if principal != string(endpoint.PrincipalID) || savedDigest != digest || savedRaw == "" {
-			return provideractivation.ProviderCommand{}, enrollmentError(seam.CodeConfigConflict, "enrollment_command_reused")
-		}
-		var saved provideractivation.ProviderCommand
-		if json.Unmarshal([]byte(savedRaw), &saved) != nil || !validRouteEnrollmentCommand(saved, request, endpoint) {
-			return provideractivation.ProviderCommand{}, enrollmentError(seam.CodeRouteUnavailable, "enrollment_intent_invalid")
-		}
-		return saved, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return provideractivation.ProviderCommand{}, enrollmentError(seam.CodeLedgerBusy, "enrollment_intent_unavailable")
-	}
-	_, err = tx.Exec(ctx, `INSERT INTO provider_enrollment_commands(command_id,principal_id,request_digest,command_json,created_at) VALUES(?,?,?,?,?)`, request.CommandID, endpoint.PrincipalID, digest, string(raw), time.Now().UTC().Format(time.RFC3339Nano))
-	if err != nil {
-		return provideractivation.ProviderCommand{}, enrollmentError(seam.CodeLedgerBusy, "enrollment_intent_unavailable")
-	}
-	if err = tx.Commit(); err != nil {
-		return provideractivation.ProviderCommand{}, enrollmentError(seam.CodeLedgerBusy, "enrollment_intent_commit_unknown")
+	if !validRouteEnrollmentCommand(command, request, endpoint) {
+		a.log.Warn("provider route enrollment command invalid", "module", "providerhost", "command_id", request.CommandID, "cause", "enrollment_intent_invalid")
+		return provideractivation.ProviderCommand{}, enrollmentError(seam.CodeRouteUnavailable, "enrollment_intent_invalid")
 	}
 	return command, nil
 }
