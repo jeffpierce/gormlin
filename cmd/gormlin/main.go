@@ -47,9 +47,6 @@ type cliFlags struct {
 	// Ledger maintenance modes (ledger_maintenance.go): list or restore the
 	// verified backups beside the ledger, then exit. The last one lets one
 	// start upgrade the schema without a safety copy (WARN receipt).
-	restoreLedger              string
-	listLedgerBackups          bool
-	upgradeLedgerWithoutBackup bool
 	// debugModules is the validated ParseDebugFlag result for the boot path.
 	debugModules []string
 	// activationURI is a gormlin: notification activation this process must
@@ -91,7 +88,6 @@ func run(args []string, stdout, stderr io.Writer, gate Gate, gateErr error) int 
 	registerProviderFlags(fs, &flags)
 	registerToolFaceFlags(fs, &flags)
 	registerProfileFlags(fs, &flags)
-	registerLedgerFlags(fs, &flags)
 	fs.StringVar(&flags.debug, "debug", "", "comma-separated list of registered debug modules, or all")
 	fs.BoolVar(&flags.debugList, "debug-list", false, "print the registered debug module names and exit")
 	fs.BoolVar(&flags.showVersion, "version", false, "print the version and exit")
@@ -132,12 +128,6 @@ func run(args []string, stdout, stderr io.Writer, gate Gate, gateErr error) int 
 	// Same discipline as --debug: an unregistered family name is rejected with
 	// the valid set, and a malformed face address never reaches a listener.
 	if err := validateToolFaceFlags(flags); err != nil {
-		fmt.Fprintf(stderr, "gormlin: %v\n", err)
-		return exitUsage
-	}
-	// Ledger maintenance flags are checked before any profile is touched: a
-	// listing or restore must never run a profile adoption as a side effect.
-	if err := validateLedgerFlags(flags); err != nil {
 		fmt.Fprintf(stderr, "gormlin: %v\n", err)
 		return exitUsage
 	}

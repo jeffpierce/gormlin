@@ -44,17 +44,6 @@
 // destination is preserved. Copy lineage lets interrupted path relocation
 // finish automatically against the verified copied ledger.
 //
-// Before a start upgrades an existing ledger's schema it takes a verified
-// copy into <ledger dir>/backups (newest three kept); a step that fails after
-// another committed puts that copy back. `--list-ledger-backups` prints the
-// copies and `--restore-ledger=<path|latest>` restores one with Gormlin
-// closed, setting the replaced ledger and any later transcript lines aside
-// under <ledger dir>/replaced (never deleted). When the copy cannot be made
-// (for example, too little disk space, named with the numbers), the upgrade
-// is refused; `--upgrade-ledger-without-backup` lets that one start upgrade
-// without a copy and logs a WARN receipt naming the risk. None of the three
-// combines with `--adopt-profile-from`.
-//
 // `--no-window` boots the headless stages instead. `--dump-transcript`
 // prints the standing main and exits. There is no synthetic DiagnosticView
 // autorun path. `--autorun-stage browser` selects the Browser Stage on boot

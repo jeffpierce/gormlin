@@ -59,9 +59,6 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 		return failBoot(early, "profile-adoption", err, nil, nil, stderrSink, flags)
 	}
 	launchRoot := profile.root
-	if ledgerMaintenanceRequested(flags) {
-		return runLedgerMaintenance(ctx, flags, profile, stdout, stderr, early, stderrSink, ringHandler)
-	}
 	instance, forwarded, err := claimWindowInstance(ctx, flags, launchRoot, early)
 	if err != nil {
 		return failBoot(early, "single-instance", err, nil, nil, stderrSink, flags)
@@ -153,24 +150,13 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	l.UseHomes(dataHomes)
 	log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "homes-open", "data_root", cfg.DataRoot)
 
-	// Stage: ledger migrate. Version 1 is the ledger core (backup.go),
-	// version 2 the conversation schema (conversation/schema.go init). An
-	// upgrade of an existing ledger is fenced by a verified copy first, and
-	// a partial failure restores it (boot_ledger_migrate.go).
-	migration := bootMigration{withoutBackup: flags.upgradeLedgerWithoutBackup}
-	if profile.options.ProfileRelocation != nil {
-		migration.adoptedFrom = profile.options.ProfileRelocation.SourceRoot
-	}
-	from, to, released, err := migrateBootLedger(ctx, l, migration, log)
+	// Stage: interrupted jobs. A job file whose state is still running was
+	// owned by a process that is gone; show it interrupted.
+	interrupted, err := l.Homes().Jobs.MarkInterrupted()
 	if err != nil {
-		if released {
-			l = nil
-		}
-		return failBoot(log, "ledger-migrate", err, l, fileSink, stderrSink, flags)
+		return failBoot(log, "jobs-interrupted", err, l, fileSink, stderrSink, flags)
 	}
-	reclaimLedgerSpace(ctx, l, log)
-	log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "ledger-migrate",
-		"from", from, "to", to)
+	log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "jobs-interrupted", "count", interrupted)
 	authority, startConfig, stopConfig, err := openLiveConfig(ctx, l, cfg, flags, profile.options, log, handler, loggingConsumer{slot: fileSink, diagnostics: diagnostics})
 	if err != nil {
 		return failBoot(log, "config-authority", err, l, fileSink, stderrSink, flags)
