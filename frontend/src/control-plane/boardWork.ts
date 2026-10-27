@@ -1,0 +1,129 @@
+import type { ConversationCatalogEntry } from '../bridge/conversationWire';
+import type { DAGRunSummary } from '../bridge/dagWire';
+import type { ActiveConversationWork } from '../bridge/globalWorkRequests';
+import type { HeartbeatOccurrence, HeartbeatSchedule } from '../bridge/heartbeatWire';
+import type { JobRecord } from '../bridge/jobsWire';
+import type { WorkerRosterRow } from '../bridge/workerRosterWire';
+import { stateFor, type PresentationState } from '../state-vocab';
+
+/** What a Board row is, shown as a small label under the name. */
+export type BoardKind = 'main' | 'tab' | 'child' | 'dag-worker' | 'dag-run' | 'command' | 'heartbeat';
+export const KIND_LABEL: Record<BoardKind, string> = { main: 'Main', tab: 'Tab', child: 'Child agent', 'dag-worker': 'DAG worker', 'dag-run': 'DAG run', command: 'Command job', heartbeat: 'Heartbeat' };
+
+/** How a row is stopped: the existing request for its kind, or the stated reason there is none. */
+export type BoardStop = { readonly kind: 'conversation'; readonly operationId: string }
+  | { readonly kind: 'child'; readonly row: WorkerRosterRow }
+  | { readonly kind: 'dag-run'; readonly run: DAGRunSummary }
+  | { readonly kind: 'command'; readonly job: JobRecord }
+  | { readonly kind: 'none'; readonly reason: string };
+
+export interface BoardRow {
+  readonly key: string;
+  readonly live: boolean;
+  readonly kind: BoardKind;
+  readonly name: string;
+  readonly state: PresentationState;
+  readonly note?: string;
+  readonly task: string;
+  readonly progress?: { readonly done: number; readonly total: number };
+  readonly startedAt?: string;
+  readonly endedAt?: string;
+  readonly conversationId?: string;
+  readonly noTabReason: string;
+  readonly runId?: string;
+  readonly stop: BoardStop;
+}
+
+/** A presentation state plus the plain-language qualifier shown beside its word (the closed vocabulary has no `stopping` or `queued`). */
+export interface Shown { readonly state: PresentationState; readonly note?: string }
+const word = (state: PresentationState, note: string): Shown => ({ state, note });
+const plain = (state: PresentationState): Shown => ({ state });
+const ACTIVE_OP = ['admitted', 'queued', 'running', 'operator_wait', 'cancelling'];
+
+export function opState(state: string): Shown {
+  switch (state) {
+    case 'running': return plain(stateFor('running'));
+    case 'queued': case 'admitted': return word(stateFor('pending'), state === 'admitted' ? 'starting' : 'queued');
+    case 'operator_wait': return word(stateFor('holding'), 'waiting for you');
+    case 'cancelling': return word(stateFor('cancelled'), 'stopping');
+    case 'completed': return plain(stateFor('completed'));
+    case 'failed': case 'delivery_failed': return plain(stateFor('failed'));
+    case 'cancelled': case 'stopped': return plain(stateFor('cancelled'));
+    case 'held': return plain(stateFor('holding'));
+    case 'uncertain': return word(stateFor('unknown'), 'interrupted');
+    default: return plain(stateFor('unknown'));
+  }
+}
+
+export function conversationRows(ops: readonly ActiveConversationWork[], catalog: readonly ConversationCatalogEntry[], claimed: ReadonlySet<string>): BoardRow[] {
+  return ops.filter((op) => !claimed.has(op.operation_id)).map((op) => {
+    const entry = catalog.find((item) => item.conversation_id === op.conversation_id);
+    const main = entry?.is_current_main === true;
+    const wait = op.provider_wait ? (op.provider_wait.reason === 'provider_cooldown' ? 'waiting on provider cooldown' : 'waiting on account pace') : 'turn in progress';
+    return { key: `op:${op.operation_id}`, live: true, kind: main ? 'main' : 'tab', name: main ? 'Main' : entry?.title || op.standing_agent_id,
+      ...opState(op.state), task: wait, startedAt: op.accepted_at, conversationId: op.conversation_id, noTabReason: '',
+      stop: op.state === 'cancelling' ? { kind: 'none', reason: 'Stop already requested.' } : { kind: 'conversation', operationId: op.operation_id } };
+  });
+}
+
+const canStopChild = (row: WorkerRosterRow) => row.state === 'admitted' || Boolean(!row.finished_at && row.operation_id && ['unknown', 'queued', 'running', 'operator_wait', 'cancelling'].includes(row.state));
+
+export function rosterRow(row: WorkerRosterRow): BoardRow {
+  const dag = row.upstream !== undefined;
+  const stoppable = canStopChild(row) && row.state !== 'cancelling';
+  return { key: `child:${row.work_origin_id}`, live: isActiveRoster(row), kind: dag ? 'dag-worker' : 'child', name: row.title || row.standing_agent_id,
+    ...opState(row.state), task: row.error?.message || row.title || row.standing_agent_id, startedAt: row.accepted_at ?? row.created_at, endedAt: row.finished_at,
+    conversationId: row.current_target?.conversation_id ?? row.conversation_id, noTabReason: '',
+    ...(row.upstream ? { runId: row.upstream.run_id } : {}),
+    stop: stoppable ? { kind: 'child', row } : { kind: 'none', reason: row.state === 'cancelling' ? 'Stop already requested.' : 'This worker is not running.' } };
+}
+
+export const isActiveRoster = (row: WorkerRosterRow) => ACTIVE_OP.includes(row.state);
+
+export function dagRunRow(run: DAGRunSummary): BoardRow {
+  const live = ['running', 'held', 'pending', 'ready'].includes(run.state);
+  const p = run.progress;
+  const base: Shown = run.state === 'held' ? plain(stateFor('holding')) : run.state === 'ready' || run.state === 'pending' ? plain(stateFor('pending')) : opState(run.state);
+  return { key: `run:${run.run_id}`, live, kind: 'dag-run', name: run.title || run.run_id, runId: run.run_id,
+    ...(run.stop_requested ? word(stateFor('cancelled'), 'stopping') : base),
+    task: p ? `${p.completed}/${p.total} tasks done${p.active ? `, ${p.active} active` : ''}${p.held ? `, ${p.held} held` : ''}` : 'Open the run for its tasks',
+    ...(p && p.total > 0 ? { progress: { done: p.completed, total: p.total } } : {}), startedAt: run.created_at,
+    conversationId: run.parent.conversation_id, noTabReason: '',
+    stop: live && run.stop_requested !== true ? { kind: 'dag-run', run } : { kind: 'none', reason: live ? 'Stop already requested.' : 'This run has finished.' } };
+}
+
+const commandText = (job: JobRecord) => [job.command?.command || job.command?.executable || 'command', ...(job.command?.args ?? [])].join(' ');
+
+export function jobRow(job: JobRecord): BoardRow {
+  const live = job.state !== 'terminal';
+  const shown: Shown = live ? (job.state === 'running' ? plain(stateFor('running')) : word(stateFor('pending'), job.state === 'starting' ? 'starting' : 'accepted'))
+    : job.outcome === 'succeeded' ? plain(stateFor('completed')) : job.outcome === 'failed' ? plain(stateFor('failed')) : job.outcome === 'cancelled' ? plain(stateFor('cancelled')) : word(stateFor('unknown'), 'interrupted');
+  const producerConversation = job.producer?.conversation_id;
+  const conversationId = typeof producerConversation === 'string' && producerConversation !== '' ? producerConversation : undefined;
+  return { key: `job:${job.job_id}/${job.job_attempt_id}`, live, kind: 'command', name: (job.command?.command || job.command?.executable || 'command').split(/[\\/]/).pop() || 'command',
+    ...(job.cancel_requested && live ? word(stateFor('cancelled'), 'stopping') : shown), task: commandText(job), startedAt: job.created_at, endedAt: live ? undefined : job.updated_at,
+    conversationId, noTabReason: 'The host did not report which conversation started this job.',
+    stop: live && !job.cancel_requested ? { kind: 'command', job } : { kind: 'none', reason: live ? 'Stop already requested.' : 'This job has finished.' } };
+}
+
+export function heartbeatRow(schedule: HeartbeatSchedule, occurrence: HeartbeatOccurrence): BoardRow | undefined {
+  const execution = occurrence.execution;
+  if (!execution) return undefined;
+  const live = ACTIVE_OP.includes(execution.state);
+  return { key: `hb:${occurrence.occurrence_id}`, live, kind: 'heartbeat', name: `Heartbeat ${schedule.standing_agent_id.split(':')[1] || schedule.standing_agent_id}`,
+    ...opState(execution.state), task: execution.reason || `every ${Math.round(schedule.interval_seconds / 60)} min`, startedAt: occurrence.due_at,
+    endedAt: live ? undefined : execution.observed_at, conversationId: schedule.destination.conversation_id, noTabReason: '',
+    stop: live && execution.operation_id && execution.state !== 'cancelling' ? { kind: 'conversation', operationId: execution.operation_id } : { kind: 'none', reason: 'This heartbeat run is not stoppable now.' } };
+}
+
+export const splitRows = (rows: readonly BoardRow[]) => ({ active: rows.filter((row) => row.live), recent: rows.filter((row) => !row.live)
+  .sort((a, b) => Date.parse(b.endedAt ?? b.startedAt ?? '') - Date.parse(a.endedAt ?? a.startedAt ?? '')).slice(0, 20) });
+
+export function elapsedText(from: string | undefined, to: string | undefined, now: number): string {
+  const start = Date.parse(from ?? '');
+  if (!Number.isFinite(start)) return '—';
+  const end = to ? Date.parse(to) : now;
+  const seconds = Math.max(0, Math.floor(((Number.isFinite(end) ? end : now) - start) / 1000));
+  if (seconds >= 3600) return `${Math.floor(seconds / 3600)}h ${String(Math.floor((seconds % 3600) / 60)).padStart(2, '0')}m`;
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}

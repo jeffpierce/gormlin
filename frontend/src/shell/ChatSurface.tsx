@@ -27,7 +27,6 @@ import { ChildResultCaptureRefusalRows } from './ChildResultCaptureRefusalRows';
 import { Composer, type ComposerFocusObservation } from './Composer';
 import type { ComposerImageInput } from './composerInterface';
 import { UsageStrip } from './UsageStrip';
-import { WorkerRoster } from '../control-plane/WorkerRoster';
 import { RecoveryPanel } from '../recovery/RecoveryPanel';
 import { OrphanRecoveryPanel } from '../recovery/OrphanRecoveryPanel';
 import { createUIEventReporter } from '../diagnostic/uiEvent';
@@ -183,8 +182,7 @@ export function ChatSurface({
         onImageFiles={host.addImageFiles}
         onImagePasteFeedback={(message) => { setPasteError(message); if (message) announce('assertive', message); }}
         onRemoveImage={host.removeImage}
-        renderUsageStrip={(settings) => <UsageStrip {...usage.stripProps} composerSettings={settings} onUsageDetail={usage.open} detailButtonRef={usage.triggerRef}
-          contextTools={conversationId ? <WorkerRoster client={host.client} enabled={Boolean(host.ready)} onOpenConversation={openConversation} parentConversationId={conversationId} routeName={routeName} /> : undefined} />}
+        renderUsageStrip={(settings) => <UsageStrip {...usage.stripProps} composerSettings={settings} onUsageDetail={usage.open} detailButtonRef={usage.triggerRef} />}
       />
     </div>
     </SurfaceErrorBoundary>

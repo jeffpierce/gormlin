@@ -1,0 +1,95 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { HostClient } from '../bridge/client';
+import type { ConversationCatalogEntry } from '../bridge/conversationWire';
+import type { DAGRunSummary } from '../bridge/dagWire';
+import type { ActiveConversationWork } from '../bridge/globalWorkRequests';
+import type { HeartbeatOccurrence, HeartbeatSchedule } from '../bridge/heartbeatWire';
+import type { JobRecord } from '../bridge/jobsWire';
+import type { WorkerRosterRow } from '../bridge/workerRosterWire';
+import { conversationRows, dagRunRow, heartbeatRow, jobRow, rosterRow, splitRows, type BoardRow } from './boardWork';
+
+const POLL_MS = 3000;
+const HEARTBEAT_EVERY = 5;
+const messageOf = (cause: unknown, fallback: string): string => {
+  if (typeof cause === 'object' && cause !== null && 'message' in cause && typeof cause.message === 'string' && cause.message) return cause.message;
+  return fallback;
+};
+
+export interface BoardWorkInput {
+  readonly client: HostClient;
+  readonly active: boolean;
+  readonly operations: readonly ActiveConversationWork[];
+  readonly catalog: readonly ConversationCatalogEntry[];
+  readonly runs: readonly DAGRunSummary[];
+  readonly refreshRuns: () => void;
+}
+
+/** Everything working or recently finished, from the reads the frontend already has.
+ * Each source fails on its own: one unreadable source never hides the others. */
+export function useBoardWork({ client, active, operations, catalog, runs, refreshRuns }: BoardWorkInput) {
+  const [roster, setRoster] = useState<readonly WorkerRosterRow[]>([]);
+  const [jobs, setJobs] = useState<readonly JobRecord[]>([]);
+  const [beats, setBeats] = useState<readonly { readonly schedule: HeartbeatSchedule; readonly occurrence: HeartbeatOccurrence }[]>([]);
+  const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+  const [stopErrors, setStopErrors] = useState<Readonly<Record<string, string>>>({});
+  const tick = useRef(0);
+  const note = useCallback((source: string, message: string) => setErrors((current) => {
+    if ((current[source] ?? '') === message) return current;
+    const next = { ...current }; if (message) next[source] = message; else delete next[source]; return next;
+  }), []);
+
+  const read = useCallback(async () => {
+    const n = tick.current++;
+    const guard = <T,>(source: string, label: string, promise: Promise<T>, apply: (value: T) => void) =>
+      promise.then((value) => { apply(value); note(source, ''); }, (cause) => note(source, `${label}: ${messageOf(cause, 'unreadable')}`));
+    const jobs1 = guard('jobs', 'Command jobs', client.jobsList({ limit: 50 }), (page) => setJobs(page.jobs));
+    const roster1 = guard('roster', 'Child agents', client.readWorkerRoster(), (page) => setRoster(page.rows));
+    const beat1 = n % HEARTBEAT_EVERY === 0 ? guard('heartbeat', 'Heartbeats', (async () => {
+      const schedules = (await client.heartbeatList()).filter((item) => item.last_occurrence_id).slice(0, 8);
+      const found = await Promise.all(schedules.map(async (schedule) => {
+        const page = await client.heartbeatOccurrences(schedule.schedule_id);
+        const occurrence = page.occurrences.find((item) => item.occurrence_id === schedule.last_occurrence_id);
+        return occurrence ? { schedule, occurrence } : undefined;
+      }));
+      return found.filter((item): item is NonNullable<typeof item> => item !== undefined);
+    })(), setBeats) : Promise.resolve();
+    await Promise.all([jobs1, roster1, beat1]);
+  }, [client, note]);
+
+  useEffect(() => {
+    if (!active) return undefined;
+    let disposed = false; let timer: ReturnType<typeof setTimeout>;
+    const loop = async () => { if (disposed) return; await read(); if (!disposed) timer = setTimeout(() => void loop(), POLL_MS); };
+    tick.current = 0; void loop();
+    return () => { disposed = true; clearTimeout(timer); };
+  }, [active, read]);
+
+  const rows = useMemo<BoardRow[]>(() => {
+    const beatRows = beats.map((item) => heartbeatRow(item.schedule, item.occurrence)).filter((row): row is BoardRow => row !== undefined);
+    const claimed = new Set<string>();
+    for (const row of roster) if (row.operation_id) claimed.add(row.operation_id);
+    for (const item of beats) if (item.occurrence.execution?.operation_id) claimed.add(item.occurrence.execution.operation_id);
+    return [...conversationRows(operations, catalog, claimed), ...roster.map(rosterRow), ...runs.map(dagRunRow), ...jobs.map(jobRow), ...beatRows];
+  }, [operations, catalog, roster, runs, jobs, beats]);
+
+  const stop = useCallback(async (row: BoardRow) => {
+    const request = row.stop;
+    if (request.kind === 'none') return;
+    setBusy((current) => new Set(current).add(row.key));
+    setStopErrors((current) => { const next = { ...current }; delete next[row.key]; return next; });
+    try {
+      if (request.kind === 'conversation') await client.cancel(request.operationId);
+      else if (request.kind === 'child') await client.stopChild(request.row.work_origin_id, request.row.operation_id);
+      else if (request.kind === 'dag-run') await client.stopDAGRun({ command_id: crypto.randomUUID(), action: 'stop_run', run_id: request.run.run_id, expected_run_revision: request.run.revision });
+      else await client.jobsCancel({ job_id: request.job.job_id, job_attempt_id: request.job.job_attempt_id, command_id: crypto.randomUUID(), expected_revision: request.job.control_revision });
+      await read(); refreshRuns();
+    } catch (cause) {
+      setStopErrors((current) => ({ ...current, [row.key]: `Stop failed: ${messageOf(cause, 'the host did not settle the request')}` }));
+    } finally {
+      setBusy((current) => { const next = new Set(current); next.delete(row.key); return next; });
+    }
+  }, [client, read, refreshRuns]);
+
+  return { ...splitRows(rows), errors, busy, stopErrors, stop };
+}

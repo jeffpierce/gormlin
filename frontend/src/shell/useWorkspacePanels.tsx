@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { AdminView, type AdminSection } from '../admin/AdminView';
+import { AlertNotificationBanner } from '../control-plane/AlertNotificationBanner';
 import { useControlPlanePanels } from '../control-plane/ControlPlanePanels';
 import type { useConversationControllers } from './useConversationControllers';
 import type { useUsageDialog } from './useUsageDialog';
@@ -55,7 +56,8 @@ export function useWorkspacePanels({ host, usage, enabled, activeSurface, onSele
   };
   const adminReadsRuns = activeSurface === 'admin' && adminSection === 'runs' && Boolean(host.ready);
   const panels = useControlPlanePanels(host.client, (enabled || activeSurface === 'chat' || adminReadsRuns) && setup.phase !== 'setup', Boolean(host.ready), onOpenConversation,
-    onSelectSurface, activeSurface, host.ready?.endpoint, host.selectedRouteModel, onOpenChat, policyParkFocusId);
+    onSelectSurface, activeSurface, host.ready?.endpoint, host.selectedRouteModel, onOpenChat, policyParkFocusId,
+    { operations: host.counts?.operations, catalog: host.catalog });
   const onOpenAlertEvent = (event: AlertEvent) => {
     if (event.policy_park_id) {
       setPolicyParkFocusId(undefined);
@@ -86,6 +88,8 @@ export function useWorkspacePanels({ host, usage, enabled, activeSurface, onSele
     topology={host.providerTopology} ready={host.activeReady} accessibility={setup.accessibility} modelDefault={setup.modelDefault}
     onSkip={() => void leaveSetup('skipped')} onOpenGormlin={() => leaveSetup('completed')} />
     {setup.error && <OnboardingStateRow state={stateFor('failed')} line={setup.error} live="alert" />} </> : null;
-  return { ...panels, inlineReview: panels.inlineReview?.conversationId === host.activeId ? panels.inlineReview : null,
+  // The alert notice moved off the chat stage to the top of the Board; a hold alert would only repeat the holds inbox beneath it.
+  const alertBanner = <AlertNotificationBanner notice={panels.rulingBannerState.count > 0 && alerts.notice?.event.event_kind === 'dag:task_holding' ? null : alerts.notice} onOpen={onOpenAlertEvent} onDismiss={alerts.dismiss} />;
+  return { ...panels, board: <>{alertBanner}{panels.board}</>, inlineReview: panels.inlineReview?.conversationId === host.activeId ? panels.inlineReview : null,
 	admin, alerts, onOpenAlertEvent, onOpenAdmin, onboarding, onboardingActive: setup.phase === 'setup' };
 }
