@@ -6,75 +6,57 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (s *Store) Get(ctx context.Context, target seam.JobTarget) (seam.JobRecord, error) {
+func (s *Store) Get(_ context.Context, target seam.JobTarget) (seam.JobRecord, error) {
 	if err := validateTarget(target); err != nil {
 		return seam.JobRecord{}, err
 	}
-	tx, err := s.read(ctx)
-	if err != nil {
-		return seam.JobRecord{}, safeDBError("begin job read", err)
-	}
-	defer tx.Close()
-	return loadJob(ctx, tx, target)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, err := s.load(target)
+	return b.Record, err
 }
 
-func (s *Store) Settle(ctx context.Context, target seam.JobTarget, owner seam.HostProcessIdentity, settlement seam.JobSettlement) (seam.JobRecord, error) {
+// Settle writes the terminal evidence. A job that is already terminal keeps
+// its first evidence. A detached foreground job's parent is told through the
+// in-process result outbox once the file is written.
+func (s *Store) Settle(_ context.Context, target seam.JobTarget, owner seam.HostProcessIdentity, settlement seam.JobSettlement) (seam.JobRecord, error) {
 	if err := validateTarget(target); err != nil {
 		return seam.JobRecord{}, err
 	}
 	if !validOutcome(settlement.Outcome) || settlement.ReasonCode == "" {
 		return seam.JobRecord{}, jobErr(seam.CodeJobInvalid, "job settlement evidence is incomplete")
 	}
-	tx, err := s.write(ctx)
-	if err != nil {
-		return seam.JobRecord{}, safeDBError("begin settlement transaction", err)
-	}
-	defer tx.Rollback()
-	record, err := loadJob(ctx, tx, target)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, err := s.load(target)
 	if err != nil {
 		return seam.JobRecord{}, err
 	}
+	record := b.Record
 	if !sameOwner(record.Owner, owner) {
 		return seam.JobRecord{}, jobErr(seam.CodeJobDenied, "job settlement owner does not match admission owner")
 	}
-	evidence, err := encode(settlement)
-	if err != nil {
-		return seam.JobRecord{}, safeDBError("encode settlement evidence", err)
-	}
 	if record.State == seam.JobTerminal {
-		var prior string
-		if err = tx.QueryRow(ctx, `SELECT terminal_evidence_json FROM command_jobs WHERE job_id=? AND job_attempt_id=?`, target.JobID, target.JobAttemptID).Scan(&prior); err != nil {
-			return seam.JobRecord{}, safeDBError("read terminal evidence", err)
-		}
-		if prior != evidence {
-			return seam.JobRecord{}, jobErr(seam.CodeJobConflict, "terminal job evidence is immutable")
-		}
-		_ = tx.Rollback()
+		s.log.Info("job settlement ignored", "job_id", target.JobID, "job_attempt_id", target.JobAttemptID,
+			"decision", "already_terminal", "outcome", record.Outcome, "offered_outcome", settlement.Outcome)
 		return record, nil
 	}
 	if err := validateSettlement(record, settlement); err != nil {
 		return seam.JobRecord{}, err
 	}
-	record.State, record.Outcome, record.Exit = seam.JobTerminal, settlement.Outcome, cloneExit(settlement.Exit)
-	record.ReasonCode, record.UpdatedAt = settlement.ReasonCode, now()
-	record.ControlRevision++
-	if err = putJob(ctx, tx, record); err != nil {
+	b.Record.State, b.Record.Outcome, b.Record.Exit = seam.JobTerminal, settlement.Outcome, cloneExit(settlement.Exit)
+	b.Record.ReasonCode, b.Record.UpdatedAt = settlement.ReasonCode, now()
+	b.Record.ControlRevision++
+	result := settleWaiter(&b)
+	if err = s.save(b); err != nil {
 		return seam.JobRecord{}, err
 	}
-	if _, err = tx.Exec(ctx, `UPDATE command_jobs SET terminal_evidence_json=? WHERE job_id=? AND job_attempt_id=?`, evidence, target.JobID, target.JobAttemptID); err != nil {
-		return seam.JobRecord{}, safeDBError("persist terminal evidence", err)
+	delete(s.active, target)
+	if result != nil {
+		s.insertResult(*result, b.Record.UpdatedAt)
 	}
-	if err = finalizeSettlementActions(ctx, tx, record); err != nil {
-		return seam.JobRecord{}, err
-	}
-	if err = settleForeground(ctx, tx, record); err != nil {
-		return seam.JobRecord{}, err
-	}
-	if err = tx.Commit(); err != nil {
-		return seam.JobRecord{}, safeDBError("commit settlement", err)
-	}
-	s.logState(record, "settled")
-	return record, nil
+	s.logState(b.Record, "settled")
+	return b.Record, nil
 }
 
 func validateSettlement(record seam.JobRecord, settlement seam.JobSettlement) error {
@@ -119,35 +101,29 @@ func cloneExit(exit *seam.JobProcessExit) *seam.JobProcessExit {
 	return &copy
 }
 
-func (s *Store) MarkShutdown(ctx context.Context, target seam.JobTarget, owner seam.HostProcessIdentity) (seam.JobRecord, error) {
+func (s *Store) MarkShutdown(_ context.Context, target seam.JobTarget, owner seam.HostProcessIdentity) (seam.JobRecord, error) {
 	if err := validateTarget(target); err != nil {
 		return seam.JobRecord{}, err
 	}
-	tx, err := s.write(ctx)
-	if err != nil {
-		return seam.JobRecord{}, safeDBError("begin shutdown transaction", err)
-	}
-	defer tx.Rollback()
-	record, err := loadJob(ctx, tx, target)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, err := s.load(target)
 	if err != nil {
 		return seam.JobRecord{}, err
 	}
-	if !sameOwner(record.Owner, owner) {
+	if !sameOwner(b.Record.Owner, owner) {
 		return seam.JobRecord{}, jobErr(seam.CodeJobDenied, "job shutdown owner does not match admission owner")
 	}
-	if record.State == seam.JobTerminal {
-		return record, nil
+	if b.Record.State == seam.JobTerminal {
+		return b.Record, nil
 	}
-	if !record.ShutdownRequested {
-		record.ShutdownRequested, record.UpdatedAt = true, now()
-		record.ControlRevision++
-		if err = putJob(ctx, tx, record); err != nil {
+	if !b.Record.ShutdownRequested {
+		b.Record.ShutdownRequested, b.Record.UpdatedAt = true, now()
+		b.Record.ControlRevision++
+		if err = s.save(b); err != nil {
 			return seam.JobRecord{}, err
 		}
 	}
-	if err = tx.Commit(); err != nil {
-		return seam.JobRecord{}, safeDBError("commit shutdown intent", err)
-	}
-	s.logState(record, "shutdown-requested")
-	return record, nil
+	s.logState(b.Record, "shutdown-requested")
+	return b.Record, nil
 }

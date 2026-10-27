@@ -38,10 +38,6 @@ func (a *Authority) StartForeground(ctx, parentLifetime context.Context, intent 
 		return seam.JobForegroundAdmission{}, err
 	}
 	intent.Owner = a.Owner
-	intent.RequestDigest, err = startDigest(intent)
-	if err != nil {
-		return seam.JobForegroundAdmission{}, err
-	}
 	intent.Command.Executable, intent.Command.ResolvedWorkdir = spec.Executable, spec.Workdir
 	intent.Command.Argv = append([]string(nil), spec.Args...)
 	spec.Args, spec.Env = append([]string(nil), spec.Args...), cloneEnv(spec.Env)
@@ -51,7 +47,7 @@ func (a *Authority) StartForeground(ctx, parentLifetime context.Context, intent 
 		return seam.JobForegroundAdmission{}, problem(seam.CodeJobDenied, "command-job owner is shutting down")
 	}
 	admission, err := repo.AdmitForeground(ctx, intent, foreground)
-	if err != nil || admission.Replayed {
+	if err != nil {
 		return admission, err
 	}
 	launchCtx, cancel := context.WithCancel(context.Background())

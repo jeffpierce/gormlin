@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -75,16 +74,16 @@ func (s *Store) captureCommit(ctx context.Context, caller seam.RunArtifactCaller
 	return out, nil
 }
 
-func (s *Store) requalifyTx(ctx context.Context, tx *ledger.WriteTx, caller seam.RunArtifactCaller) error {
-	var principal string
-	if err := tx.QueryRow(ctx, `SELECT principal_id FROM dag_runs WHERE run_id=?`, string(caller.RunID)).Scan(&principal); err != nil {
+func (s *Store) requalify(ctx context.Context, caller seam.RunArtifactCaller) error {
+	run, err := s.sources.ReadRun(ctx, caller.RunID)
+	if err != nil {
 		return err
 	}
-	if principal != string(caller.PrincipalID) {
+	if run.Principal != string(caller.PrincipalID) {
 		return artifactError("run_principal_changed", "The selected run is no longer owned by the accepted principal.")
 	}
 	if s.callerWriter == nil {
 		return artifactError("caller_writer_unavailable", "The accepted run artifact caller writer is unavailable.")
 	}
-	return s.callerWriter.ValidateRunArtifactCallerTx(ctx, tx, caller)
+	return s.callerWriter.ValidateRunArtifactCallerTx(ctx, nil, caller)
 }

@@ -30,11 +30,10 @@ func Definition() tools.ToolDefinition {
 	}
 }
 
-func Handler(l *ledger.Ledger) tools.RichHandler {
+// Handler reads the in-process recorder (Default). The ledger parameter is
+// unused and stays only until its callers drop it.
+func Handler(_ *ledger.Ledger) tools.RichHandler {
 	return func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
-		if l == nil {
-			return tools.ToolResult{}, fmt.Errorf("ERR-ACTION-LOG-UNAVAILABLE: conversation ledger is unavailable")
-		}
 		var req request
 		decoder := json.NewDecoder(bytes.NewReader(call.Arguments))
 		decoder.DisallowUnknownFields()
@@ -56,7 +55,7 @@ func Handler(l *ledger.Ledger) tools.RichHandler {
 			if req.Limit == 0 {
 				req.Limit = 12
 			}
-			page, err := list(ctx, l, string(execution.OperationID), req)
+			page, err := list(Default, string(execution.OperationID), req)
 			if err != nil {
 				return tools.ToolResult{}, err
 			}
@@ -65,7 +64,7 @@ func Handler(l *ledger.Ledger) tools.RichHandler {
 			if req.StartSequence < 1 || req.Limit != 0 || req.BeforeSequence != 0 {
 				return tools.ToolResult{}, fmt.Errorf("ERR-ACTION-LOG-INVALID: detail requires start_sequence only")
 			}
-			entry, err := detail(ctx, l, string(execution.OperationID), req.StartSequence)
+			entry, err := detail(Default, string(execution.OperationID), req.StartSequence)
 			if err != nil {
 				return tools.ToolResult{}, err
 			}

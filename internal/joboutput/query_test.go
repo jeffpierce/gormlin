@@ -4,61 +4,60 @@ import (
 	"context"
 	"io"
 	"log/slog"
-	"path/filepath"
 	"testing"
 
-	_ "github.com/jeffpierce/gormlin/internal/browser/ownership"
-	_ "github.com/jeffpierce/gormlin/internal/conversation"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/jobs"
 	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/objects"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Real SQLite/object-store support for the paging boundary, using production
-// publication writers to retain a gap immediately before the final segment.
-func TestReadPartBoundaryPreservesSegmentAndUnknownTailEndsPaging(t *testing.T) {
-	ctx := context.Background()
+// newFixture admits one never-executed job in a temp data root and returns the
+// output store over it.
+func newFixture(t *testing.T) (context.Context, *Store, seam.JobTarget, seam.HostProcessIdentity) {
+	t.Helper()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	root := t.TempDir()
-	l, err := ledger.Open(ctx, filepath.Join(root, "ledger.db"), log)
+	h, err := homes.Open(t.TempDir(), log)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer l.Close()
-	if _, _, err = l.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+	l := &ledger.Ledger{}
+	l.UseHomes(h)
 	repository := jobs.NewStore(l, log)
 	owner := seam.HostProcessIdentity{MachineID: "synthetic-machine", PID: 1, CreationToken: "synthetic-creation"}
-	admission, err := repository.Admit(ctx, seam.JobStartIntent{
-		Producer:      seam.JobProducer{PrincipalID: "principal", HostID: "host", OperationID: "operation", ToolCallID: "call"},
-		RequestDigest: "query-fixture", Owner: owner, Command: seam.JobCommand{Command: "never-executed"},
+	admission, err := repository.Admit(context.Background(), seam.JobStartIntent{
+		Producer: seam.JobProducer{PrincipalID: "principal", HostID: "host", OperationID: "operation", ToolCallID: "call"},
+		Owner:    owner, Command: seam.JobCommand{Command: "never-executed"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	target := admission.Job.JobTarget
-	store := NewStore(l, objects.Store{Root: filepath.Join(root, "objects")}, repository, log)
-	capture, err := store.Open(ctx, target, owner)
+	return context.Background(), NewStore(l, objects.Store{}, repository, log), admission.Job.JobTarget, owner
+}
+
+// Production append and gap writers retain a gap immediately before the final
+// segment, to check the paging boundary.
+func TestReadPartBoundaryPreservesSegmentAndUnknownTailEndsPaging(t *testing.T) {
+	ctx, store, target, owner := newFixture(t)
+	opened, err := store.Open(ctx, target, owner)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer capture.Finish(ctx, false)
+	c := opened.(*capture)
 	// 127 retained parts, then one gap: that gap fills the 128th page slot.
 	for i := 0; i < seam.JobOutputQueryParts-1; i++ {
-		if err = store.publishChunk(ctx, target, outputChunk{start: int64(i), source: seam.JobStdout, data: []byte("x")}); err != nil {
+		if err = c.publishChunk(outputChunk{start: int64(i), source: seam.JobStdout, data: []byte("x")}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	gapStart := int64(seam.JobOutputQueryParts - 1)
-	if err = store.recordGap(ctx, target, outputChunk{start: gapStart, source: seam.JobStdout, data: []byte("?")}, lossQueue); err != nil {
+	c.mu.Lock()
+	c.gapAndUnlock(outputChunk{start: gapStart, source: seam.JobStdout, data: []byte("?")}, lossQueue)
+	if err = c.publishChunk(outputChunk{start: gapStart + 1, source: seam.JobStderr, data: []byte("Z")}); err != nil {
 		t.Fatal(err)
 	}
-	if err = store.publishChunk(ctx, target, outputChunk{start: gapStart + 1, source: seam.JobStderr, data: []byte("Z")}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = store.Abandon(ctx, target); err != nil {
+	if _, err = c.Finish(ctx, false); err != nil {
 		t.Fatal(err)
 	}
 	page, err := store.Read(ctx, seam.JobOutputQuery{JobTarget: target})

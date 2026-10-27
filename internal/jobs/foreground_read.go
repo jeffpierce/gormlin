@@ -2,36 +2,27 @@ package jobs
 
 import (
 	"context"
-	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // ReadForeground returns the exact waiter and terminal-result delivery for a
-// foreground target. A legacy/background target deliberately returns nil,nil.
-func (s *Store) ReadForeground(ctx context.Context, target seam.JobTarget) (*seam.JobWaiter, *seam.JobResultOutboxRecord, error) {
+// foreground target. A background target deliberately returns nil,nil.
+func (s *Store) ReadForeground(_ context.Context, target seam.JobTarget) (*seam.JobWaiter, *seam.JobResultOutboxRecord, error) {
 	if err := validateTarget(target); err != nil {
 		return nil, nil, err
 	}
-	tx, err := s.read(ctx)
-	if err != nil {
-		return nil, nil, safeDBError("begin foreground status read", err)
-	}
-	defer tx.Close()
-	if _, err = loadJob(ctx, tx, target); err != nil {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, err := s.load(target)
+	if err != nil || b.Waiter == nil {
 		return nil, nil, err
 	}
-	waiter, err := loadWaiterForJob(ctx, tx, target, "")
-	if err != nil {
-		var missing *Error
-		if errors.As(err, &missing) && missing.Code == seam.CodeJobMissing {
-			return nil, nil, nil
-		}
-		return nil, nil, err
-	}
-	delivery, err := readOutboxByWaiter(ctx, tx, waiter)
-	if err != nil {
-		return nil, nil, err
+	waiter := *b.Waiter
+	var delivery *seam.JobResultOutboxRecord
+	if id, ok := s.outboxByJob[target]; ok {
+		copy := *s.outbox[id]
+		delivery = &copy
 	}
 	return &waiter, delivery, nil
 }

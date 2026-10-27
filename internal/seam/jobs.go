@@ -92,8 +92,11 @@ type JobRecord struct {
 	Process           *HostProcessIdentity `json:"process,omitempty"`
 	Exit              *JobProcessExit      `json:"exit,omitempty"`
 	ReasonCode        string               `json:"reason_code,omitempty"`
-	CreatedAt         time.Time            `json:"created_at"`
-	UpdatedAt         time.Time            `json:"updated_at"`
+	// Output is the capture's coverage, recorded in the job file when the
+	// capture opens, loses bytes or closes. Nil means no capture was opened.
+	Output    *JobOutputCoverage `json:"output,omitempty"`
+	CreatedAt time.Time          `json:"created_at"`
+	UpdatedAt time.Time          `json:"updated_at"`
 }
 
 // JobControlActor is separate from the job's original producer. The ingress

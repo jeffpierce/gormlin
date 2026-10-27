@@ -4,7 +4,8 @@ import (
 	"context"
 	"log/slog"
 
-	"github.com/jeffpierce/gormlin/internal/conversation"
+	"github.com/jeffpierce/gormlin/internal/joboutput"
+	"github.com/jeffpierce/gormlin/internal/jobs"
 	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/objects"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -27,7 +28,8 @@ type EditorReader func() EditorConfig
 // Source adapters remain typed to their owning domains; this package does not
 // discover repository state by enumerating a working tree.
 type Store struct {
-	ledger            *ledger.Ledger
+	mem               *memory
+	sources           RunSources
 	objects           objects.Store
 	endpoints         EndpointVerifier
 	callers           seam.RunArtifactCallerQualifier
@@ -37,7 +39,23 @@ type Store struct {
 	transcriptTargets TranscriptTargetResolver
 	agentNames        AgentNameReader
 	editor            EditorReader
+	jobs              CommandJobs
 	log               *slog.Logger
+}
+
+// CommandJobs reads the command jobs of a run: their job files and the output
+// kept in jobs/<job_id>.log.
+type CommandJobs interface {
+	Get(context.Context, seam.JobTarget) (seam.JobRecord, error)
+	JobsForRun(context.Context, seam.OpaqueID) ([]seam.JobRecord, error)
+	Read(context.Context, seam.JobOutputQuery) (seam.JobOutputPage, error)
+}
+
+// SetCommandJobs connects the run's command jobs and their output.
+func (s *Store) SetCommandJobs(jobs CommandJobs) {
+	if s != nil && s.jobs == nil {
+		s.jobs = jobs
+	}
 }
 
 type ReviewDiffReader interface {
@@ -97,13 +115,18 @@ func NewStore(db *ledger.Ledger, objectStore objects.Store, endpoints EndpointVe
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Store{ledger: db, objects: objectStore, endpoints: endpoints, callers: callers, editor: editor, log: log.With("module", "jobs", "component", "run_artifacts")}
+	// The ledger is not used: command jobs are read from the job files of its homes.
+	s := &Store{mem: newMemory(), sources: unavailableSources{}, objects: objectStore, endpoints: endpoints, callers: callers, editor: editor, log: log.With("module", "jobs", "component", "run_artifacts")}
+	if db != nil {
+		jobStore := jobs.NewStore(db, log)
+		s.jobs = commandJobs{Store: jobStore, out: joboutput.NewStore(db, objectStore, jobStore, log)}
+	}
+	return s
 }
 
 var _ seam.RunArtifactsControl = (*Store)(nil)
 var _ seam.RunArtifactPublisher = (*Store)(nil)
 var _ seam.RunArtifactEvidenceExporter = (*Store)(nil)
-var _ conversation.WorkInvocationReader = (*ledger.ReadTx)(nil)
 
 func artifactError(code, message string) error {
 	return seam.TypedError{Code: seam.CodeRouteUnavailable, Phase: seam.PhaseValidation,

@@ -1,13 +1,10 @@
 package actionlog
 
 import (
-	"context"
-	"database/sql"
-	"encoding/json"
-	"errors"
 	"fmt"
+	"sort"
+	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -38,77 +35,61 @@ type detailEntry struct {
 	ResultTruncated bool             `json:"result_truncated"`
 }
 
-type startFrame struct {
-	seq                             int64
-	op, created, turnState, payload string
+// starts returns the retained call starts of a conversation, newest first. A
+// provider-requested start is superseded by the host's own start of the same
+// call later in the same operation.
+func starts(frames []frame) []frame {
+	started := map[string]bool{}
+	for _, f := range frames {
+		if f.event.EventType == seam.StreamToolStarted && f.event.ToolEvent != nil && f.event.ToolEvent.ToolCallID != "" {
+			started[f.op+"\x00"+string(f.event.ToolEvent.ToolCallID)] = true
+		}
+	}
+	var out []frame
+	for _, f := range frames {
+		if f.event.EventType != seam.StreamToolStarted {
+			continue
+		}
+		if f.event.ToolEvent == nil {
+			proposal, ok := seam.ProviderToolProposal(f.event)
+			if !ok || started[f.op+"\x00"+string(proposal.ID)] {
+				continue
+			}
+		}
+		out = append(out, f)
+	}
+	sort.Slice(out, func(a, b int) bool { return out[a].seq > out[b].seq })
+	return out
 }
 
-const startQuery = `SELECT f.conversation_sequence,f.operation_id,f.created_at,d.state,f.payload_json
- FROM conversation_frames f JOIN dispatch_intents d ON d.operation_id=f.operation_id
- WHERE f.conversation_id=? AND f.schema_version=?
- AND json_extract(f.payload_json,'$.event_type')='tool.started'
- AND (json_extract(f.payload_json,'$.tool_event.tool_call_id') IS NOT NULL
-  OR ((json_extract(f.payload_json,'$.delta.blocks[0].data.tool_call_id') IS NOT NULL
-    OR json_extract(f.payload_json,'$.delta.blocks[0].tool_call.id') IS NOT NULL)
-   AND NOT EXISTS (SELECT 1 FROM conversation_frames x WHERE x.operation_id=f.operation_id
-    AND x.conversation_sequence>f.conversation_sequence AND x.schema_version=f.schema_version
-    AND json_extract(x.payload_json,'$.event_type')='tool.started'
-    AND json_extract(x.payload_json,'$.tool_event.tool_call_id')=
-        COALESCE(json_extract(f.payload_json,'$.delta.blocks[0].tool_call.id'),
-                 json_extract(f.payload_json,'$.delta.blocks[0].data.tool_call_id')))))`
-
-func callerConversation(ctx context.Context, tx *ledger.ReadTx, operationID string) (string, error) {
-	var conversation string
-	err := tx.QueryRow(ctx, `SELECT conversation_id FROM dispatch_intents WHERE operation_id=?`, operationID).Scan(&conversation)
-	if err != nil || conversation == "" {
+func conversationFor(r *Recorder, operationID string) (string, error) {
+	conversation, ok := r.conversationOf(operationID)
+	if !ok {
 		return "", fmt.Errorf("ERR-ACTION-LOG-UNAVAILABLE: accepted conversation is unavailable")
 	}
 	return conversation, nil
 }
 
-func list(ctx context.Context, l *ledger.Ledger, operationID string, req request) (page, error) {
+func list(r *Recorder, operationID string, req request) (page, error) {
 	out := page{Coverage: "retained_tool_frames_only", Actions: []action{}}
-	tx, err := l.BeginRead(ctx)
+	conversation, err := conversationFor(r, operationID)
 	if err != nil {
 		return out, err
 	}
-	defer tx.Close()
-	conversation, err := callerConversation(ctx, tx, operationID)
-	if err != nil {
-		return out, err
-	}
-	query := startQuery
-	args := []any{conversation, seam.SchemaStreamEvent}
-	if req.BeforeSequence > 0 {
-		query += ` AND f.conversation_sequence<?`
-		args = append(args, req.BeforeSequence)
-	}
-	query += ` ORDER BY f.conversation_sequence DESC LIMIT ?`
-	args = append(args, req.Limit+1)
-	rows, err := tx.Query(ctx, query, args...)
-	if err != nil {
-		return out, err
-	}
-	starts := make([]startFrame, 0, req.Limit+1)
-	for rows.Next() {
-		var f startFrame
-		if err := rows.Scan(&f.seq, &f.op, &f.created, &f.turnState, &f.payload); err != nil {
-			rows.Close()
-			return out, err
+	frames, states := r.snapshot(conversation)
+	var picked []frame
+	for _, f := range starts(frames) {
+		if req.BeforeSequence > 0 && f.seq >= req.BeforeSequence {
+			continue
 		}
-		starts = append(starts, f)
+		picked = append(picked, f)
 	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return out, err
-	}
-	hasMore := len(starts) > req.Limit
+	hasMore := len(picked) > req.Limit
 	if hasMore {
-		starts = starts[:req.Limit]
+		picked = picked[:req.Limit]
 	}
-	for _, f := range starts {
-		entry, _, _, err := project(ctx, tx, f)
+	for _, f := range picked {
+		entry, _, _, err := project(frames, states, f)
 		if err != nil {
 			return out, err
 		}
@@ -121,27 +102,25 @@ func list(ctx context.Context, l *ledger.Ledger, operationID string, req request
 	return out, nil
 }
 
-func detail(ctx context.Context, l *ledger.Ledger, operationID string, sequence int64) (detailEntry, error) {
+func detail(r *Recorder, operationID string, sequence int64) (detailEntry, error) {
 	var out detailEntry
-	tx, err := l.BeginRead(ctx)
+	conversation, err := conversationFor(r, operationID)
 	if err != nil {
 		return out, err
 	}
-	defer tx.Close()
-	conversation, err := callerConversation(ctx, tx, operationID)
-	if err != nil {
-		return out, err
+	frames, states := r.snapshot(conversation)
+	var found *frame
+	for _, f := range starts(frames) {
+		if f.seq == sequence {
+			f := f
+			found = &f
+			break
+		}
 	}
-	var f startFrame
-	err = tx.QueryRow(ctx, startQuery+` AND f.conversation_sequence=? LIMIT 1`, conversation, seam.SchemaStreamEvent, sequence).
-		Scan(&f.seq, &f.op, &f.created, &f.turnState, &f.payload)
-	if errors.Is(err, sql.ErrNoRows) {
+	if found == nil {
 		return out, fmt.Errorf("ERR-ACTION-LOG-NOT-FOUND: start_sequence is not a retained call in this conversation")
 	}
-	if err != nil {
-		return out, err
-	}
-	entry, start, completed, err := project(ctx, tx, f)
+	entry, start, completed, err := project(frames, states, *found)
 	if err != nil {
 		return out, err
 	}
@@ -155,13 +134,14 @@ func detail(ctx context.Context, l *ledger.Ledger, operationID string, sequence 
 	return out, nil
 }
 
-func project(ctx context.Context, tx *ledger.ReadTx, f startFrame) (action, seam.StreamEvent, *seam.StreamEvent, error) {
-	entry := action{StartSequence: f.seq, OperationID: f.op, StartedAt: f.created,
-		TurnState: f.turnState, ResultState: "unknown"}
-	var start seam.StreamEvent
-	if err := json.Unmarshal([]byte(f.payload), &start); err != nil {
-		return entry, start, nil, fmt.Errorf("ERR-ACTION-LOG-CORRUPT: malformed retained start frame")
+func project(frames []frame, states map[string]string, f frame) (action, seam.StreamEvent, *seam.StreamEvent, error) {
+	state := states[f.op]
+	if state == "" {
+		state = "running"
 	}
+	entry := action{StartSequence: f.seq, OperationID: f.op, StartedAt: f.created.Format(time.RFC3339Nano),
+		TurnState: state, ResultState: "unknown"}
+	start := f.event
 	entry.Observation = "tool_started"
 	if start.ToolEvent == nil {
 		entry.Observation = "provider_requested_only"
@@ -175,10 +155,7 @@ func project(ctx context.Context, tx *ledger.ReadTx, f startFrame) (action, seam
 	}
 	entry.CallID, entry.Tool = string(start.ToolEvent.ToolCallID), start.ToolEvent.Name
 	entry.ArgumentsSummary = summarize(redactedArguments(start.ToolEvent.Arguments, 256), 160)
-	complete, err := completion(ctx, tx, f.op, f.seq, entry.CallID)
-	if err != nil {
-		return entry, start, nil, err
-	}
+	complete := completion(frames, f.op, f.seq, entry.CallID)
 	if complete != nil && complete.ToolEvent != nil {
 		if result := complete.ToolEvent.Result; result != nil {
 			if result.IsError {
@@ -195,22 +172,14 @@ func project(ctx context.Context, tx *ledger.ReadTx, f startFrame) (action, seam
 	return entry, start, complete, nil
 }
 
-func completion(ctx context.Context, tx *ledger.ReadTx, operationID string, sequence int64, callID string) (*seam.StreamEvent, error) {
-	var payload string
-	err := tx.QueryRow(ctx, `SELECT payload_json FROM conversation_frames
-	 WHERE operation_id=? AND conversation_sequence>? AND schema_version=?
-	 AND json_extract(payload_json,'$.event_type')='tool.completed'
-	 AND json_extract(payload_json,'$.tool_event.tool_call_id')=?
-	 ORDER BY conversation_sequence LIMIT 1`, operationID, sequence, seam.SchemaStreamEvent, callID).Scan(&payload)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+// completion finds the first tool.completed of the call after its start.
+func completion(frames []frame, operationID string, sequence int64, callID string) *seam.StreamEvent {
+	for _, f := range frames {
+		if f.op == operationID && f.seq > sequence && f.event.EventType == seam.StreamToolCompleted &&
+			f.event.ToolEvent != nil && string(f.event.ToolEvent.ToolCallID) == callID {
+			event := f.event
+			return &event
+		}
 	}
-	if err != nil {
-		return nil, err
-	}
-	var event seam.StreamEvent
-	if err := json.Unmarshal([]byte(payload), &event); err != nil {
-		return nil, fmt.Errorf("ERR-ACTION-LOG-CORRUPT: malformed retained completion frame")
-	}
-	return &event, nil
+	return nil
 }

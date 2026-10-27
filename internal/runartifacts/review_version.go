@@ -2,7 +2,6 @@ package runartifacts
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/objects"
@@ -38,20 +37,19 @@ type retainedReview struct {
 	} `json:"run_set"`
 }
 
-func (s *Store) reviewVersionObject(ctx context.Context, tx artifactQueryer, snapshotID seam.OpaqueID, action *seam.RunArtifactAction) (objects.Ref, error) {
+func (s *Store) reviewVersionObject(ctx context.Context, snapshotID seam.OpaqueID, action *seam.RunArtifactAction) (objects.Ref, error) {
 	if action == nil || action.ProposalID == "" || action.Digest == "" || action.Path == "" || action.LocationID == "" {
-		return objects.Ref{}, sql.ErrNoRows
+		return objects.Ref{}, errUnretained
 	}
-	var owner string
-	if err := tx.QueryRow(ctx, `SELECT principal_id FROM run_artifact_catalog_snapshots WHERE snapshot_id=?`, string(snapshotID)).Scan(&owner); err != nil {
-		return objects.Ref{}, err
+	snap, ok := s.mem.snapshotByID(snapshotID)
+	if !ok {
+		return objects.Ref{}, errUnretained
 	}
-	var raw string
-	var revision int64
-	err := tx.QueryRow(ctx, `SELECT snapshot_json,revision FROM review_proposals WHERE proposal_id=? AND principal_id=? AND run_id=(SELECT run_id FROM run_artifact_catalog_snapshots WHERE snapshot_id=?)`, string(action.ProposalID), owner, string(snapshotID)).Scan(&raw, &revision)
+	row, err := s.sources.ReviewProposal(ctx, action.ProposalID, string(snap.Principal), snap.Snapshot.RunID)
 	if err != nil {
 		return objects.Ref{}, err
 	}
+	raw, revision := row.SnapshotJSON, row.Revision
 	if action.Revision != revision {
 		return objects.Ref{}, artifactError("review_version_stale", "The retained proposal version no longer matches this exact artifact action.")
 	}
@@ -75,7 +73,7 @@ func (s *Store) reviewVersionObject(ctx context.Context, tx artifactQueryer, sna
 		repository, files = proposal.Snapshot.Repository, proposal.Snapshot.Files
 	}
 	if repository == "" {
-		return objects.Ref{}, sql.ErrNoRows
+		return objects.Ref{}, errUnretained
 	}
 	for _, file := range files {
 		if file.Path != action.Path {

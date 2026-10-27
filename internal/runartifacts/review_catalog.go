@@ -2,7 +2,6 @@ package runartifacts
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 
@@ -11,70 +10,51 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-type queryer interface {
-	QueryRow(context.Context, string, ...any) *sql.Row
-	Query(context.Context, string, ...any) (*sql.Rows, error)
-}
-
 func (s *Store) ResolveRunReviewSet(ctx context.Context, endpoint seam.SurfaceEndpoint, ref seam.RunReviewSetRef) (seam.RunReviewSetSource, error) {
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return seam.RunReviewSetSource{}, err
-	}
-	defer tx.Close()
 	if s.endpoints != nil {
-		if err = s.endpoints.ValidateEndpointReadTx(ctx, tx, endpoint); err != nil {
+		if err := s.endpoints.ValidateEndpointReadTx(ctx, nil, endpoint); err != nil {
 			return seam.RunReviewSetSource{}, err
 		}
 	}
-	return s.resolveRunReviewSetTx(ctx, tx, endpoint, ref)
+	return s.resolveRunReviewSet(ctx, endpoint, ref)
 }
 
-func (s *Store) ValidateRunReviewSetTx(ctx context.Context, tx *ledger.WriteTx, endpoint seam.SurfaceEndpoint, ref seam.RunReviewSetRef) (seam.RunReviewSetSource, error) {
-	if tx == nil || s == nil || s.ledger == nil || !tx.BelongsTo(s.ledger) {
+// ValidateRunReviewSetTx resolves the same set for a writer; the transaction
+// is not used.
+func (s *Store) ValidateRunReviewSetTx(ctx context.Context, _ *ledger.WriteTx, endpoint seam.SurfaceEndpoint, ref seam.RunReviewSetRef) (seam.RunReviewSetSource, error) {
+	if s == nil || s.mem == nil {
 		return seam.RunReviewSetSource{}, artifactError("review_set_transaction", "The run review set writer is unavailable.")
 	}
 	if s.endpoints != nil {
-		if err := s.endpoints.ValidateEndpointTx(ctx, tx, endpoint); err != nil {
+		if err := s.endpoints.ValidateEndpointTx(ctx, nil, endpoint); err != nil {
 			return seam.RunReviewSetSource{}, err
 		}
 	}
-	return s.resolveRunReviewSetTx(ctx, tx, endpoint, ref)
+	return s.resolveRunReviewSet(ctx, endpoint, ref)
 }
 
-func (s *Store) resolveRunReviewSetTx(ctx context.Context, q queryer, endpoint seam.SurfaceEndpoint, ref seam.RunReviewSetRef) (seam.RunReviewSetSource, error) {
+func (s *Store) resolveRunReviewSet(ctx context.Context, endpoint seam.SurfaceEndpoint, ref seam.RunReviewSetRef) (seam.RunReviewSetSource, error) {
 	out := seam.RunReviewSetSource{Reference: ref, PrincipalID: endpoint.PrincipalID, Repositories: []seam.RunReviewRepositorySource{}}
-	var principal, observed, setState, sourceID, sourceDigest, parent, standing, head, bindingRaw string
-	var revision, generation int64
-	var uncommittedCount sql.NullInt64
-	err := q.QueryRow(ctx, `SELECT c.principal_id,c.observed_at,c.source_set_state,c.source_set_id,c.source_set_digest,c.uncommitted_count,c.catalog_revision,r.parent_conversation_id,r.parent_standing_agent_id,r.parent_head_id,r.parent_generation,r.parent_binding_json
-	 FROM run_artifact_catalog_snapshots c JOIN dag_runs r ON r.run_id=c.run_id WHERE c.snapshot_id=? AND c.run_id=?`, string(ref.SnapshotID), string(ref.RunID)).Scan(&principal, &observed, &setState, &sourceID, &sourceDigest, &uncommittedCount, &revision, &parent, &standing, &head, &generation, &bindingRaw)
+	snap, ok := s.mem.snapshot(ref.SnapshotID, ref.RunID)
+	if !ok {
+		return out, artifactError("review_set_stale", "The exact catalog snapshot is no longer available; query the run again.")
+	}
+	run, err := s.sources.ReadRun(ctx, ref.RunID)
 	if err != nil {
 		return out, err
 	}
-	if principal != string(endpoint.PrincipalID) || setState != "available" || !uncommittedCount.Valid || uncommittedCount.Int64 <= 0 || sourceID != string(ref.SourceSetID) || sourceDigest == "" || sourceDigest != ref.Digest || revision != ref.CatalogRevision {
+	c := snap.Snapshot
+	setAvailable := c.UncommittedCount != nil && *c.UncommittedCount > 0 && c.SourceSetID != ""
+	if string(snap.Principal) != string(endpoint.PrincipalID) || !setAvailable || c.SourceSetID != ref.SourceSetID || c.SourceSetDigest == "" || c.SourceSetDigest != ref.Digest || c.Revision != ref.CatalogRevision {
 		return out, artifactError("review_set_stale", "The exact complete catalog source set is unavailable or changed.")
 	}
-	out.Parent = seam.ConversationCoordinate{ConversationID: seam.OpaqueID(parent), StandingAgentID: seam.OpaqueID(standing), HeadID: seam.OpaqueID(head), Generation: int(generation)}
-	if out.Binding, out.RouteModel, err = dag.DecodeRunSelection(bindingRaw); err != nil {
+	principal := string(snap.Principal)
+	out.Parent = seam.ConversationCoordinate{ConversationID: seam.OpaqueID(run.ParentConversationID), StandingAgentID: seam.OpaqueID(run.ParentStandingAgentID), HeadID: seam.OpaqueID(run.ParentHeadID), Generation: int(run.ParentGeneration)}
+	if out.Binding, out.RouteModel, err = dag.DecodeRunSelection(run.ParentBindingJSON); err != nil {
 		return out, artifactError("review_set_binding", "The retained run parent binding is malformed.")
 	}
-	rows, err := q.Query(ctx, `SELECT entry_json FROM run_artifact_catalog_files WHERE snapshot_id=? ORDER BY ordinal`, string(ref.SnapshotID))
-	if err != nil {
-		return out, err
-	}
 	byLocation := map[string]int{}
-	for rows.Next() {
-		var raw string
-		var file seam.RunArtifactFile
-		if err = rows.Scan(&raw); err != nil {
-			rows.Close()
-			return out, err
-		}
-		if json.Unmarshal([]byte(raw), &file) != nil {
-			rows.Close()
-			return out, artifactError("review_set_snapshot", "The retained catalog source entry is invalid.")
-		}
+	for _, file := range c.Files {
 		if file.Group != seam.RunArtifactUncommitted || file.Repository == "" {
 			continue
 		}
@@ -86,12 +66,11 @@ func (s *Store) resolveRunReviewSetTx(ctx context.Context, q queryer, endpoint s
 		}
 		entry := seam.RunReviewFileSource{ArtifactID: file.ArtifactID, Path: file.Path, Sources: []seam.RunReviewSourceReference{}}
 		for _, source := range file.Sources {
-			digest, digestErr := s.reviewSourceDigest(ctx, q, principal, ref.RunID, file.Repository, file.LocationID, file.Path, source)
+			digest, digestErr := s.reviewSourceDigest(ctx, principal, ref.RunID, file.Repository, file.LocationID, file.Path, source)
 			if digestErr != nil {
-				if errors.Is(digestErr, sql.ErrNoRows) {
+				if errors.Is(digestErr, errUnretained) {
 					continue
 				}
-				rows.Close()
 				return out, digestErr
 			}
 			entry.Sources = append(entry.Sources, seam.RunReviewSourceReference{RunArtifactSourceRef: source, Digest: digest})
@@ -100,23 +79,19 @@ func (s *Store) resolveRunReviewSetTx(ctx context.Context, q queryer, endpoint s
 			out.Repositories[idx].Files = append(out.Repositories[idx].Files, entry)
 		}
 	}
-	if err = rows.Err(); err != nil {
-		rows.Close()
-		return out, err
-	}
-	rows.Close()
 	if len(out.Repositories) == 0 {
 		return out, artifactError("review_set_empty", "The exact snapshot has no complete uncommitted repository source set.")
 	}
 	return out, nil
 }
 
-func (s *Store) reviewSourceDigest(ctx context.Context, q queryer, principal string, run seam.OpaqueID, repository, location, path string, source seam.RunArtifactSourceRef) (string, error) {
+func (s *Store) reviewSourceDigest(ctx context.Context, principal string, run seam.OpaqueID, repository, location, path string, source seam.RunArtifactSourceRef) (string, error) {
 	if source.SourceKind == "review_proposal" {
-		var raw string
-		if err := q.QueryRow(ctx, `SELECT snapshot_json FROM review_proposals WHERE proposal_id=? AND principal_id=? AND run_id=?`, string(source.SourceID), principal, string(run)).Scan(&raw); err != nil {
+		row, err := s.sources.ReviewProposal(ctx, source.SourceID, principal, run)
+		if err != nil {
 			return "", err
 		}
+		raw := row.SnapshotJSON
 		var proposal struct {
 			Snapshot struct {
 				Repository string `json:"repository"`
@@ -168,9 +143,11 @@ func (s *Store) reviewSourceDigest(ctx context.Context, q queryer, principal str
 		}
 		return "", artifactError("review_source_missing", "The exact retained proposal file source is unavailable.")
 	}
-	var digest string
-	err := q.QueryRow(ctx, `SELECT v.object_digest FROM run_artifact_file_versions v JOIN run_artifact_publications p ON p.publication_id=v.publication_id WHERE p.principal_id=? AND p.run_id=? AND v.version_id=?`, principal, string(run), string(source.SourceID)).Scan(&digest)
-	return digest, err
+	version, ok := s.mem.version(seam.OpaqueID(principal), run, source.SourceID)
+	if !ok {
+		return "", errUnretained
+	}
+	return version.Digest, nil
 }
 
 func sameArtifactSource(left, right seam.RunArtifactSourceRef) bool {

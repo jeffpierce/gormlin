@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"strings"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -45,9 +44,6 @@ func validateIntent(in seam.JobStartIntent) error {
 	if p.PrincipalID == "" || p.HostID == "" || p.OperationID == "" || p.ToolCallID == "" {
 		return jobErr(seam.CodeJobInvalid, "job producer identity is incomplete")
 	}
-	if strings.TrimSpace(in.RequestDigest) == "" {
-		return jobErr(seam.CodeJobInvalid, "job request digest is required")
-	}
 	commandJSON, err := json.Marshal(in.Command)
 	if err != nil || len(commandJSON) > seam.JobMaxCommandBytes {
 		return jobErr(seam.CodeJobInvalid, "job command exceeds the bounded content limit")
@@ -62,45 +58,12 @@ func validateTarget(t seam.JobTarget) error {
 	return nil
 }
 
-func replayKey(p seam.JobProducer) string {
-	return string(p.PrincipalID) + "\x00" + string(p.OperationID) + "\x00" + string(p.ToolCallID)
-}
-
-func producerDigest(p seam.JobProducer) string {
-	b, _ := json.Marshal(p)
-	h := sha256.Sum256(b)
-	return hex.EncodeToString(h[:])
-}
-
-type cancelSemantics struct {
-	Target           seam.JobTarget `json:"target"`
-	ExpectedRevision int64          `json:"expected_revision"`
-	PrincipalID      seam.OpaqueID  `json:"principal_id"`
-	HostID           seam.OpaqueID  `json:"host_id"`
-	OperationID      seam.OpaqueID  `json:"operation_id"`
-	ToolCallID       seam.OpaqueID  `json:"tool_call_id"`
-}
-
-func cancelKey(c seam.JobCancelCommand) (string, error) {
-	s := cancelSemantics{
-		Target: c.JobTarget, ExpectedRevision: c.ExpectedRevision,
-		PrincipalID: c.Actor.Endpoint.PrincipalID, HostID: c.Actor.Endpoint.HostID,
-		OperationID: c.Actor.OperationID, ToolCallID: c.Actor.ToolCallID,
-	}
-	b, err := json.Marshal(s)
-	if err != nil {
-		return "", err
-	}
-	h := sha256.Sum256(b)
-	return hex.EncodeToString(h[:]), nil
-}
-
 func validateCancel(c seam.JobCancelCommand) error {
 	if err := validateTarget(c.JobTarget); err != nil {
 		return err
 	}
-	if c.CommandID == "" || c.ExpectedRevision < 0 {
-		return jobErr(seam.CodeJobInvalid, "cancel command identity or revision is invalid")
+	if c.CommandID == "" {
+		return jobErr(seam.CodeJobInvalid, "cancel command identity is invalid")
 	}
 	if c.Actor.Endpoint.PrincipalID == "" || c.Actor.Endpoint.HostID == "" {
 		return jobErr(seam.CodeJobInvalid, "cancel actor identity is incomplete")
@@ -142,16 +105,9 @@ func actionTransition(from, to seam.JobActionState) bool {
 
 func now() time.Time { return time.Now().UTC() }
 
-func encode(v any) (string, error) {
-	b, err := json.Marshal(v)
-	return string(b), err
-}
-
-func decode(raw string, dst any) error { return json.Unmarshal([]byte(raw), dst) }
-
-func safeDBError(op string, err error) error {
-	if err == nil {
-		return nil
-	}
-	return &Error{Code: seam.CodeJobInvalid, Message: op + " failed", cause: err}
+// stableFenceID is the command ID of a foreground lifetime fence, so the same
+// waiter and reason always replay the same action.
+func stableFenceID(target seam.JobWaiterIdentity, reason string) seam.OpaqueID {
+	h := sha256.Sum256([]byte(string(target.WaiterID) + "\x00" + reason))
+	return seam.OpaqueID(hex.EncodeToString(h[:16]))
 }

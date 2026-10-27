@@ -3,8 +3,8 @@ package runartifacts
 import (
 	"context"
 	"encoding/json"
+	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -25,7 +25,7 @@ func proposalDiffMatches(observations map[string]pathObservation, repository, pa
 	return observation.Exists && afterSHA != "" && observation.Digest == afterSHA
 }
 
-func proposalFileState(ctx context.Context, tx *ledger.WriteTx, proposal seam.OpaqueID, state, repository, location, snapshotDigest, reviewDigest, path string, changedInSnapshot bool, observations map[string]pathObservation, out *catalogSnapshot) (seam.RunArtifactGroup, string, string, *seam.RunArtifactSourceRef) {
+func proposalFileState(ctx context.Context, sources RunSources, proposal seam.OpaqueID, state, repository, location, snapshotDigest, reviewDigest, path string, changedInSnapshot bool, observations map[string]pathObservation, out *catalogSnapshot) (seam.RunArtifactGroup, string, string, *seam.RunArtifactSourceRef) {
 	observation, observed := observations[canonicalLocationID(repository, "workspace", path)+"\x00"+path]
 	if state == "proposed" {
 		if !observed || !observation.Known {
@@ -52,9 +52,9 @@ func proposalFileState(ctx context.Context, tx *ledger.WriteTx, proposal seam.Op
 	if state == "changes_requested" {
 		return "", "", "", nil
 	}
-	var raw, actionTask, actionCreated, action, actionState string
-	err := tx.QueryRow(ctx, `SELECT task_id,action,state,receipt_json,created_at FROM review_actions WHERE proposal_id=? AND action IN('approve','reconcile','repair_index') AND receipt_json<>'' ORDER BY created_at DESC,task_id DESC LIMIT 1`, string(proposal)).Scan(&actionTask, &action, &actionState, &raw, &actionCreated)
-	if err != nil {
+	row, found, err := sources.LatestReviewAction(ctx, proposal, "approve", "reconcile", "repair_index")
+	raw, actionTask, actionCreated, actionState := row.ReceiptJSON, row.TaskID, row.CreatedAt.UTC().Format(time.RFC3339Nano), row.State
+	if err != nil || !found {
 		out.Issues = append(out.Issues, seam.RunArtifactIssue{Source: "review", Identity: proposal, Code: "landing_receipt_unavailable"})
 		return "", "", "", nil
 	}

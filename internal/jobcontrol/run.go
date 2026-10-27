@@ -78,7 +78,7 @@ func (a *Authority) cleanup(e *execution) {
 	_, err := a.Store.MarkShutdown(ctx, e.job.JobTarget, a.Owner)
 	cancel()
 	a.recordError(e, "persist_cleanup_intent", err)
-	// Even if the ledger failed, deliberately terminate only our own group;
+	// Even if the job file write failed, deliberately terminate only our own group;
 	// the durable unresolved record must remain uncertain, never successful.
 	if e.process != nil {
 		if err := e.process.Close(); err != nil {

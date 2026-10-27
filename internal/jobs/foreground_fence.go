@@ -2,89 +2,58 @@ package jobs
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (s *Store) FenceForeground(ctx context.Context, target seam.JobWaiterIdentity, owner seam.HostProcessIdentity, reason string) (seam.JobForegroundFence, error) {
+// FenceForeground applies a parent-cancelled or deadline fence once per waiter
+// and reason; repeating it returns the first action.
+func (s *Store) FenceForeground(_ context.Context, target seam.JobWaiterIdentity, owner seam.HostProcessIdentity, reason string) (seam.JobForegroundFence, error) {
 	if err := validateWaiterIdentity(target); err != nil {
 		return seam.JobForegroundFence{}, err
 	}
 	if reason != seam.JobFenceParentCancelled && reason != seam.JobFenceExecutionDeadline {
 		return seam.JobForegroundFence{}, jobErr(seam.CodeJobInvalid, "foreground fence reason is invalid")
 	}
-	tx, err := s.write(ctx)
-	if err != nil {
-		return seam.JobForegroundFence{}, safeDBError("begin foreground fence", err)
-	}
-	defer tx.Rollback()
-	commandID := stableFenceID(target, reason)
-	var actionRaw string
-	err = tx.QueryRow(ctx, `SELECT state_json FROM command_job_actions WHERE command_id=? LIMIT 1`, commandID).Scan(&actionRaw)
-	if err == nil {
-		var action seam.JobAction
-		if decode(actionRaw, &action) != nil || action.Receipt.Action != "" || action.Receipt.Waiter == nil || action.Receipt.Waiter.JobTarget != target.JobTarget || action.Receipt.Waiter.WaiterID != target.WaiterID {
-			return seam.JobForegroundFence{}, jobErr(seam.CodeJobConflict, "foreground fence ID was reused with different semantics")
-		}
-		job, readErr := loadJob(ctx, tx, action.Receipt.JobTarget)
-		if readErr != nil {
-			return seam.JobForegroundFence{}, readErr
-		}
-		if !sameOwner(job.Owner, owner) {
-			return seam.JobForegroundFence{}, jobErr(seam.CodeJobDenied, "foreground fence replay owner does not match job admission")
-		}
-		waiter, readErr := loadWaiterForJob(ctx, tx, job.JobTarget, target.WaiterID)
-		if readErr != nil {
-			return seam.JobForegroundFence{}, readErr
-		}
-		if waiter.FenceReason != reason {
-			return seam.JobForegroundFence{}, jobErr(seam.CodeJobConflict, "foreground fence replay reason does not match waiter")
-		}
-		_ = tx.Rollback()
-		return seam.JobForegroundFence{Job: job, Waiter: waiter, Action: &action, Applied: true}, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return seam.JobForegroundFence{}, safeDBError("lookup foreground fence", err)
-	}
-	job, err := loadJob(ctx, tx, target.JobTarget)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, err := s.load(target.JobTarget)
 	if err != nil {
 		return seam.JobForegroundFence{}, err
 	}
+	job := b.Record
 	if !sameOwner(job.Owner, owner) {
 		return seam.JobForegroundFence{}, jobErr(seam.CodeJobDenied, "foreground fence owner does not match job admission")
 	}
-	waiter, err := loadWaiterForJob(ctx, tx, target.JobTarget, target.WaiterID)
+	waiter, err := waiterOf(b, target.WaiterID)
 	if err != nil {
 		return seam.JobForegroundFence{}, err
 	}
+	commandID := stableFenceID(target, reason)
+	if i := s.findAction(job.JobTarget, commandID); i >= 0 {
+		action := s.actions[job.JobTarget][i]
+		return seam.JobForegroundFence{Job: job, Waiter: waiter, Action: &action, Applied: true}, nil
+	}
 	if job.State == seam.JobTerminal || (waiter.State != seam.JobWaiterAttached && waiter.State != seam.JobWaiterTransferred) || job.CancelRequested || job.ShutdownRequested || (reason == seam.JobFenceParentCancelled && waiter.State == seam.JobWaiterTransferred) {
-		_ = tx.Rollback()
+		s.log.Info("foreground fence not applied", "job_id", job.JobID, "waiter_id", waiter.WaiterID, "reason", reason,
+			"decision", "already_decided", "job_state", job.State, "waiter_state", waiter.State)
 		return seam.JobForegroundFence{Job: job, Waiter: waiter}, nil
 	}
-	if err = checkFenceCapacity(ctx, tx, job.JobTarget, target); err != nil {
-		return seam.JobForegroundFence{}, err
-	}
 	created := now()
-	job.CancelRequested, job.UpdatedAt = true, created
-	job.ControlRevision++
+	b.Record.CancelRequested, b.Record.UpdatedAt = true, created
+	b.Record.ControlRevision++
 	waiter.FenceReason, waiter.FencedAt, waiter.Revision = reason, created, waiter.Revision+1
-	if err = putJob(ctx, tx, job); err != nil {
-		return seam.JobForegroundFence{}, err
-	}
-	if err = putWaiter(ctx, tx, waiter); err != nil {
-		return seam.JobForegroundFence{}, err
-	}
+	b.Waiter = &waiter
 	actor := seam.JobControlActor{Endpoint: seam.SurfaceEndpoint{PrincipalID: job.Producer.PrincipalID, HostID: job.Producer.HostID}}
 	waiterTarget := seam.JobWaiterTarget{JobWaiterIdentity: target, Revision: waiter.Revision}
-	action := seam.JobAction{Receipt: seam.JobActionReceipt{JobTarget: job.JobTarget, Waiter: &waiterTarget, CommandID: commandID, ReceiptID: seam.NewOpaqueID(), ActionOperationID: seam.NewOpaqueID(), TraceID: seam.NewOpaqueID(), Actor: actor, ExpectedRevision: waiter.Revision, AdmittedRevision: job.ControlRevision, CreatedAt: created}, State: seam.JobActionAdmitted, UpdatedAt: created}
-	if err = insertAction(ctx, tx, action, string(commandID)); err != nil {
+	action := seam.JobAction{Receipt: seam.JobActionReceipt{JobTarget: job.JobTarget, Waiter: &waiterTarget, CommandID: commandID, ReceiptID: seam.NewOpaqueID(), ActionOperationID: seam.NewOpaqueID(), TraceID: seam.NewOpaqueID(), Actor: actor, ExpectedRevision: waiter.Revision, AdmittedRevision: b.Record.ControlRevision, CreatedAt: created}, State: seam.JobActionAdmitted, UpdatedAt: created}
+	if err = s.addAction(job.JobTarget, action); err != nil {
 		return seam.JobForegroundFence{}, err
 	}
-	if err = tx.Commit(); err != nil {
-		return seam.JobForegroundFence{}, safeDBError("commit foreground fence", err)
+	if err = s.save(b); err != nil {
+		s.actions[job.JobTarget] = s.actions[job.JobTarget][:len(s.actions[job.JobTarget])-1]
+		return seam.JobForegroundFence{}, err
 	}
-	s.logState(job, "foreground-fence-admitted")
-	return seam.JobForegroundFence{Job: job, Waiter: waiter, Action: &action, Applied: true}, nil
+	s.logState(b.Record, "foreground-fence-admitted")
+	return seam.JobForegroundFence{Job: b.Record, Waiter: waiter, Action: &action, Applied: true}, nil
 }

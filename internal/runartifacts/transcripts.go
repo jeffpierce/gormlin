@@ -2,13 +2,10 @@ package runartifacts
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/objects"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -17,7 +14,7 @@ import (
 // invocations attached to the retained run. It runs from the independent
 // evidence refresh loop, so transcript changes become immutable new versions.
 func (s *Store) CaptureRunTranscripts(ctx context.Context, run seam.OpaqueID) error {
-	if s == nil || s.ledger == nil || s.transcripts == nil || s.transcriptTargets == nil || run == "" {
+	if s == nil || s.mem == nil || s.transcripts == nil || s.transcriptTargets == nil || run == "" {
 		return artifactError("transcript_reader_unavailable", "The qualified transcript reader is unavailable.")
 	}
 	targets, err := s.transcriptTargets.ResolveRunTranscriptTargets(ctx, run)
@@ -59,23 +56,12 @@ func (s *Store) CaptureRunTranscripts(ctx context.Context, run seam.OpaqueID) er
 }
 
 func (s *Store) storeTranscriptExport(ctx context.Context, target seam.RunTranscriptTarget, ref objects.Ref, transcript seam.Transcript) error {
-	read, err := s.ledger.BeginRead(ctx)
+	run, err := s.sources.ReadRun(ctx, target.RunID)
 	if err != nil {
 		return err
 	}
-	var principal string
-	err = read.QueryRow(ctx, `SELECT principal_id FROM dag_runs WHERE run_id=?`, string(target.RunID)).Scan(&principal)
-	if closeErr := read.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return err
-	}
-	exists, err := readTranscriptDigest(ctx, s.ledger, target, principal, ref.Digest)
-	if err != nil {
-		return err
-	}
-	if exists {
+	principal := seam.OpaqueID(run.Principal)
+	if s.mem.hasTranscriptDigest(principal, target.RunID, target.ConversationID, target.AttemptID, ref.Digest) {
 		return nil
 	}
 	name := fmt.Sprintf("transcript-%s-g%d-%s.json", shortIdentity(target.ConversationID), transcript.Conversation.Generation, shortIdentity(transcript.Conversation.HeadID))
@@ -83,41 +69,14 @@ func (s *Store) storeTranscriptExport(ctx context.Context, target seam.RunTransc
 	if err != nil {
 		return err
 	}
-	artifact, source, publication := seam.NewOpaqueID(), seam.NewOpaqueID(), seam.NewOpaqueID()
-	w, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return err
-	}
-	defer w.Rollback()
-	if err = s.transcriptTargets.ValidateRunTranscriptTargetTx(ctx, w, target); err != nil {
+	if err = s.transcriptTargets.ValidateRunTranscriptTargetTx(ctx, nil, target); err != nil {
 		return err
 	}
 	coverage := map[string]any{"conversation_id": target.ConversationID, "head_id": transcript.Conversation.HeadID, "generation": transcript.Conversation.Generation,
 		"entry_count": len(transcript.Entries), "continuation_present": transcript.Continuation != nil, "operation_id": target.OperationID, "sequence": target.Sequence}
-	_, err = w.Exec(ctx, `INSERT INTO run_artifact_evidence_exports(export_id,principal_id,run_id,resource_kind,resource_id,attempt_id,artifact_id,source_id,path,object_digest,object_media_type,object_size,coverage_json,exit_observed,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,0,?)`,
-		string(publication), principal, string(target.RunID), "transcript", string(target.ConversationID), string(target.AttemptID), string(artifact), string(source), path, ref.Digest, ref.MediaType, ref.Size, mustJSON(coverage), time.Now().UTC().Format(time.RFC3339Nano))
-	if err != nil {
-		if prior, readErr := readTranscriptDigest(ctx, s.ledger, target, principal, ref.Digest); readErr == nil && prior {
-			return nil
-		} else if readErr != nil {
-			return readErr
-		}
-		return err
-	}
-	return w.Commit()
-}
-
-func readTranscriptDigest(ctx context.Context, db *ledger.Ledger, target seam.RunTranscriptTarget, principal, digest string) (bool, error) {
-	tx, err := db.BeginRead(ctx)
-	if err != nil {
-		return false, err
-	}
-	defer tx.Close()
-	var found int
-	err = tx.QueryRow(ctx, `SELECT 1 FROM run_artifact_evidence_exports WHERE principal_id=? AND run_id=? AND resource_kind='transcript' AND resource_id=? AND attempt_id=? AND object_digest=?`,
-		principal, string(target.RunID), string(target.ConversationID), string(target.AttemptID), digest).Scan(&found)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	return err == nil, err
+	s.mem.addExport(&exportRecord{ID: seam.NewOpaqueID(), Artifact: seam.NewOpaqueID(), Source: seam.NewOpaqueID(), Principal: principal, Run: target.RunID,
+		Kind: "transcript", Resource: target.ConversationID, Attempt: target.AttemptID, Path: path, Digest: ref.Digest, Media: ref.MediaType,
+		Size: ref.Size, Coverage: mustJSON(coverage), Created: time.Now().UTC()})
+	s.log.InfoContext(ctx, "run transcript evidence exported", "run_id", target.RunID, "conversation_id", target.ConversationID, "digest", ref.Digest, "bytes", ref.Size)
+	return nil
 }

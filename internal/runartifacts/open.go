@@ -2,10 +2,6 @@ package runartifacts
 
 import (
 	"context"
-	"crypto/sha256"
-	"database/sql"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"github.com/jeffpierce/gormlin/internal/procspawn"
 	"path/filepath"
@@ -16,18 +12,14 @@ import (
 )
 
 func (s *Store) OpenRunArtifact(ctx context.Context, endpoint seam.SurfaceEndpoint, command seam.RunArtifactsOpenCommand) (seam.RunArtifactsOpenReceipt, error) {
-	if s == nil || s.ledger == nil || command.CommandID == "" || command.RunID == "" || command.SnapshotID == "" || command.ArtifactID == "" || command.SourceID == "" || (command.Action != "open" && command.Action != "diff") {
+	if s == nil || s.mem == nil || command.CommandID == "" || command.RunID == "" || command.SnapshotID == "" || command.ArtifactID == "" || command.SourceID == "" || (command.Action != "open" && command.Action != "diff") {
 		return seam.RunArtifactsOpenReceipt{}, artifactError("open_shape", "The run artifact action is incomplete or unsupported.")
 	}
 	config := EditorConfig{}
 	if command.Action == "open" && s.editor != nil {
 		config = s.editor()
 	}
-	digest, err := openRequestDigest(endpoint, command)
-	if err != nil {
-		return seam.RunArtifactsOpenReceipt{}, err
-	}
-	prepared, ref, action, err := s.prepareOpen(ctx, endpoint, command, digest, config)
+	prepared, ref, action, err := s.prepareOpen(ctx, endpoint, command, config)
 	if err != nil || prepared.State != "launching" {
 		return prepared, err
 	}
@@ -39,57 +31,38 @@ func (s *Store) OpenRunArtifact(ctx context.Context, endpoint seam.SurfaceEndpoi
 	if err != nil {
 		prepared.State, prepared.ErrorCode = "failed", "artifact_action_failed"
 	}
-	if saveErr := s.saveOpenReceipt(ctx, endpoint.PrincipalID, digest, prepared); saveErr != nil {
-		// The durable launching row is retained. A later replay reports uncertainty
-		// instead of launching a second editor or repeating an external effect.
-		return uncertainReceipt(prepared), nil
-	}
+	s.mem.finishOpen(endpoint.PrincipalID, prepared.CommandID, prepared)
+	s.log.InfoContext(ctx, "run artifact action finished", "run_id", command.RunID, "command_id", command.CommandID, "action", command.Action, "state", prepared.State, "error_code", prepared.ErrorCode)
 	return prepared, nil
 }
 
-func (s *Store) prepareOpen(ctx context.Context, endpoint seam.SurfaceEndpoint, command seam.RunArtifactsOpenCommand, digest string, config EditorConfig) (seam.RunArtifactsOpenReceipt, objects.Ref, *seam.RunArtifactAction, error) {
+func (s *Store) prepareOpen(ctx context.Context, endpoint seam.SurfaceEndpoint, command seam.RunArtifactsOpenCommand, config EditorConfig) (seam.RunArtifactsOpenReceipt, objects.Ref, *seam.RunArtifactAction, error) {
 	receipt := seam.RunArtifactsOpenReceipt{CommandID: command.CommandID, RunID: command.RunID, ArtifactID: command.ArtifactID, SourceID: command.SourceID, LocationID: command.LocationID}
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return receipt, objects.Ref{}, nil, err
-	}
-	defer tx.Rollback()
 	if s.endpoints != nil {
-		if err = s.endpoints.ValidateEndpointTx(ctx, tx, endpoint); err != nil {
+		if err := s.endpoints.ValidateEndpointTx(ctx, nil, endpoint); err != nil {
 			return receipt, objects.Ref{}, nil, err
 		}
 	}
-	var priorDigest, state, raw string
-	err = tx.QueryRow(ctx, `SELECT request_digest,state,receipt_json FROM run_artifact_open_commands WHERE principal_id=? AND command_id=?`, string(endpoint.PrincipalID), string(command.CommandID)).Scan(&priorDigest, &state, &raw)
-	if err == nil {
-		if priorDigest != digest {
-			return receipt, objects.Ref{}, nil, artifactError("open_command_reused", "This command ID is already bound to a different artifact action.")
-		}
-		if jsonUnmarshalBounded(raw, &receipt) != nil {
-			return receipt, objects.Ref{}, nil, artifactError("open_receipt_corrupt", "The retained artifact action receipt is invalid.")
-		}
-		if state == "launching" {
-			return uncertainReceipt(receipt), objects.Ref{}, nil, nil
-		}
-		receipt.Replayed = true
-		return receipt, objects.Ref{}, nil, nil
+	snap, ok := s.mem.snapshot(command.SnapshotID, command.RunID)
+	if !ok {
+		s.log.WarnContext(ctx, "run artifact action refused", "run_id", command.RunID, "snapshot_id", command.SnapshotID, "decision", "snapshot_unavailable")
+		return receipt, objects.Ref{}, nil, artifactError("snapshot_unavailable", "The selected snapshot is no longer available; query the run again.")
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return receipt, objects.Ref{}, nil, err
-	}
-	var owner string
-	if err = tx.QueryRow(ctx, `SELECT principal_id FROM run_artifact_catalog_snapshots WHERE snapshot_id=? AND run_id=?`, string(command.SnapshotID), string(command.RunID)).Scan(&owner); err != nil {
-		return receipt, objects.Ref{}, nil, err
-	}
-	if owner != string(endpoint.PrincipalID) {
+	if snap.Principal != endpoint.PrincipalID {
 		return receipt, objects.Ref{}, nil, artifactError("open_principal", "The selected artifact snapshot belongs to another principal.")
 	}
-	var encoded string
-	if err = tx.QueryRow(ctx, `SELECT entry_json FROM run_artifact_catalog_files WHERE snapshot_id=? AND artifact_id=?`, string(command.SnapshotID), string(command.ArtifactID)).Scan(&encoded); err != nil {
-		return receipt, objects.Ref{}, nil, err
-	}
 	var file seam.RunArtifactFile
-	if jsonUnmarshalBounded(encoded, &file) != nil || file.Action == nil || file.Action.SourceID != command.SourceID || file.Action.Kind != command.Action || (file.Action.VersionID != "" && file.Action.VersionID != command.VersionID) || (file.Action.LocationID != "" && file.Action.LocationID != command.LocationID) {
+	found := false
+	for _, entry := range snap.Snapshot.Files {
+		if entry.ArtifactID == command.ArtifactID {
+			file, found = entry, true
+			break
+		}
+	}
+	if !found {
+		return receipt, objects.Ref{}, nil, artifactError("open_stale_action", "The selected artifact is not in this exact snapshot.")
+	}
+	if file.Action == nil || file.Action.SourceID != command.SourceID || file.Action.Kind != command.Action || (file.Action.VersionID != "" && file.Action.VersionID != command.VersionID) || (file.Action.LocationID != "" && file.Action.LocationID != command.LocationID) {
 		return receipt, objects.Ref{}, nil, artifactError("open_stale_action", "The selected artifact action no longer matches this exact snapshot source.")
 	}
 	action := file.Action
@@ -98,21 +71,15 @@ func (s *Store) prepareOpen(ctx context.Context, endpoint seam.SurfaceEndpoint, 
 	}
 	var ref objects.Ref
 	if command.Action == "open" {
-		ref, err = s.sourceObject(ctx, tx, command.RunID, command.SnapshotID, action)
+		var err error
+		ref, err = s.sourceObject(ctx, snap.Principal, command.RunID, command.SnapshotID, action)
 		if err != nil {
 			return receipt, ref, nil, err
 		}
 	}
 	receipt.State = "launching"
-	encodedReceipt, _ := json.Marshal(receipt)
-	configRaw, _ := json.Marshal(config)
-	_, err = tx.Exec(ctx, `INSERT INTO run_artifact_open_commands(principal_id,command_id,request_digest,run_id,snapshot_id,artifact_id,source_id,editor_config_revision,editor_config_json,state,receipt_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, string(endpoint.PrincipalID), string(command.CommandID), digest, string(command.RunID), string(command.SnapshotID), string(command.ArtifactID), string(command.SourceID), config.Revision, string(configRaw), "launching", string(encodedReceipt), nowText(), nowText())
-	if err != nil {
-		return receipt, ref, nil, err
-	}
-	if err = tx.Commit(); err != nil {
-		return receipt, ref, nil, err
-	}
+	s.mem.addOpen(&openRecord{Principal: endpoint.PrincipalID, Run: command.RunID, Snapshot: command.SnapshotID, Artifact: command.ArtifactID,
+		Source: command.SourceID, CommandID: command.CommandID, ConfigRevision: config.Revision, State: "launching", Receipt: receipt, Created: time.Now().UTC()})
 	return receipt, ref, action, nil
 }
 
@@ -150,32 +117,6 @@ func (s *Store) launchEditor(ctx context.Context, action *seam.RunArtifactAction
 	return receipt, nil
 }
 
-func (s *Store) saveOpenReceipt(ctx context.Context, principal seam.OpaqueID, digest string, receipt seam.RunArtifactsOpenReceipt) error {
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	raw, _ := json.Marshal(receipt)
-	_, err = tx.Exec(ctx, `UPDATE run_artifact_open_commands SET state=?,receipt_json=?,updated_at=? WHERE principal_id=? AND command_id=? AND request_digest=? AND state='launching'`, receipt.State, string(raw), nowText(), string(principal), string(receipt.CommandID), digest)
-	if err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-func openRequestDigest(endpoint seam.SurfaceEndpoint, command seam.RunArtifactsOpenCommand) (string, error) {
-	raw, err := json.Marshal(struct {
-		Principal seam.OpaqueID                `json:"principal"`
-		Command   seam.RunArtifactsOpenCommand `json:"command"`
-	}{endpoint.PrincipalID, command})
-	if err != nil {
-		return "", err
-	}
-	sum := sha256.Sum256(raw)
-	return hex.EncodeToString(sum[:]), nil
-}
-
 func uncertainReceipt(receipt seam.RunArtifactsOpenReceipt) seam.RunArtifactsOpenReceipt {
 	receipt.State, receipt.Effect, receipt.ErrorCode = "uncertain", "external_effect_unconfirmed", "action_outcome_uncertain"
 	return receipt
@@ -183,42 +124,30 @@ func uncertainReceipt(receipt seam.RunArtifactsOpenReceipt) seam.RunArtifactsOpe
 
 func nowText() string { return time.Now().UTC().Format(time.RFC3339Nano) }
 
-type artifactQueryer interface {
-	QueryRow(context.Context, string, ...any) *sql.Row
-}
-
-func (s *Store) sourceObject(ctx context.Context, tx artifactQueryer, runID, snapshotID seam.OpaqueID, action *seam.RunArtifactAction) (objects.Ref, error) {
-	var digest, media string
-	var size int64
-	err := tx.QueryRow(ctx, `SELECT v.object_digest,v.object_media_type,v.object_size FROM run_artifact_file_versions v JOIN run_artifact_publications p ON p.publication_id=v.publication_id WHERE p.run_id=? AND v.version_id=? AND p.principal_id=(SELECT principal_id FROM run_artifact_catalog_snapshots WHERE snapshot_id=?)`, string(runID), string(action.VersionID), string(snapshotID)).Scan(&digest, &media, &size)
-	if err == nil {
-		return objects.Ref{Digest: digest, MediaType: media, Size: size}, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return objects.Ref{}, err
+func (s *Store) sourceObject(ctx context.Context, principal, runID, snapshotID seam.OpaqueID, action *seam.RunArtifactAction) (objects.Ref, error) {
+	if v, ok := s.mem.version(principal, runID, action.VersionID); ok {
+		return objects.Ref{Digest: v.Digest, MediaType: v.Media, Size: v.Size}, nil
 	}
 	if action.ProposalID != "" {
-		if ref, reviewErr := s.reviewVersionObject(ctx, tx, snapshotID, action); reviewErr == nil {
+		if ref, reviewErr := s.reviewVersionObject(ctx, snapshotID, action); reviewErr == nil {
 			return ref, nil
-		} else if !errors.Is(reviewErr, sql.ErrNoRows) {
+		} else if !errors.Is(reviewErr, errUnretained) {
 			return objects.Ref{}, reviewErr
 		}
 	}
 	// SourceID is the exact immutable export version. ArtifactID is the stable
 	// logical file identity and can intentionally span multiple transcript versions.
-	err = tx.QueryRow(ctx, `SELECT e.object_digest,e.object_media_type,e.object_size FROM run_artifact_evidence_exports e WHERE e.run_id=? AND e.source_id=? AND e.principal_id=(SELECT principal_id FROM run_artifact_catalog_snapshots WHERE snapshot_id=?)`, string(runID), string(action.SourceID), string(snapshotID)).Scan(&digest, &media, &size)
-	if err == nil {
-		return objects.Ref{Digest: digest, MediaType: media, Size: size}, nil
+	if e, ok := s.mem.exportBySource(principal, runID, action.SourceID); ok {
+		return objects.Ref{Digest: e.Digest, MediaType: e.Media, Size: e.Size}, nil
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
+	rows, err := s.sources.LogExports(ctx, string(principal), runID)
+	if err != nil {
 		return objects.Ref{}, err
 	}
-	err = tx.QueryRow(ctx, `SELECT l.digest,l.media_type,l.size FROM dag_log_exports l WHERE l.principal_id=(SELECT principal_id FROM run_artifact_catalog_snapshots WHERE snapshot_id=?) AND l.run_id=? AND l.receipt_id=?`, string(snapshotID), string(runID), string(action.SourceID)).Scan(&digest, &media, &size)
-	if err == nil {
-		return objects.Ref{Digest: digest, MediaType: media, Size: size}, nil
+	for _, row := range rows {
+		if row.ReceiptID == string(action.SourceID) {
+			return objects.Ref{Digest: row.Digest, MediaType: row.MediaType, Size: row.Size}, nil
+		}
 	}
-	if errors.Is(err, sql.ErrNoRows) {
-		return objects.Ref{}, artifactError("evidence_source_missing", "The exact retained evidence version is no longer available.")
-	}
-	return objects.Ref{}, err
+	return objects.Ref{}, artifactError("evidence_source_missing", "The exact retained evidence version is no longer available.")
 }

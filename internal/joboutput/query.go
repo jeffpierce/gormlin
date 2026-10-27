@@ -2,15 +2,12 @@ package joboutput
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 
-	"github.com/jeffpierce/gormlin/internal/objects"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
-
-const captureSelect = `SELECT job_id,job_attempt_id,durable_through,retained_bytes,dropped_bytes,reserved_bytes,reserved_chunks,closed,drain_complete,unknown_tail,loss_reasons_json FROM command_job_output_captures WHERE job_id=? AND job_attempt_id=?`
 
 type captureRow struct {
 	target         seam.JobTarget
@@ -28,37 +25,29 @@ type captureRow struct {
 type segmentRow struct {
 	start, end int64
 	source     seam.JobOutputSource
-	ref        objects.Ref
+	data       []byte
 }
 
-func scanCapture(row interface{ Scan(...any) error }) (captureRow, error) {
-	var out captureRow
-	var jobID, attemptID, reasons string
-	var closed, drain, unknown int
-	if err := row.Scan(&jobID, &attemptID, &out.durableThrough, &out.retainedBytes, &out.droppedBytes,
-		&out.reservedBytes, &out.reservedChunks, &closed, &drain, &unknown, &reasons); err != nil {
-		if err == sql.ErrNoRows {
-			return captureRow{}, outputErr(seam.CodeJobMissing, "output capture was not found")
-		}
-		return captureRow{}, fmt.Errorf("joboutput: read capture: %w", err)
+func rowFromCoverage(c seam.JobOutputCoverage) captureRow {
+	return captureRow{
+		target: c.JobTarget, durableThrough: c.DurableThrough, retainedBytes: c.RetainedBytes,
+		droppedBytes: c.DroppedBytes, reservedBytes: c.ReservedBytes, reservedChunks: c.ReservedChunks,
+		closed: c.Closed, drainComplete: c.DrainComplete, unknownTail: c.UnknownTail,
+		lossReasons: append([]string{}, c.LossReasons...),
 	}
-	out.target = seam.JobTarget{JobID: seam.OpaqueID(jobID), JobAttemptID: seam.OpaqueID(attemptID)}
-	out.closed, out.drainComplete, out.unknownTail = closed != 0, drain != 0, unknown != 0
-	if err := json.Unmarshal([]byte(reasons), &out.lossReasons); err != nil {
-		return captureRow{}, fmt.Errorf("joboutput: decode loss reasons: %w", err)
-	}
-	return out, nil
 }
 
-func (r *captureRow) addReason(reason string) {
+// addReason records reason (at most eight are kept) and reports whether it is new.
+func (r *captureRow) addReason(reason string) bool {
 	for _, existing := range r.lossReasons {
 		if existing == reason {
-			return
+			return false
 		}
 	}
 	if len(r.lossReasons) < 8 {
 		r.lossReasons = append(r.lossReasons, reason)
 	}
+	return true
 }
 
 func (r captureRow) coverage() seam.JobOutputCoverage {
@@ -72,16 +61,27 @@ func (r captureRow) coverage() seam.JobOutputCoverage {
 	}
 }
 
+func decodeLine(raw []byte, line *logLine) error {
+	if err := json.Unmarshal(raw, line); err != nil {
+		return outputErr(seam.CodeJobInvalid, "output log line is corrupt")
+	}
+	return nil
+}
+
+// inspect is the live capture's view while it runs, else the coverage in the
+// job file. A capture that never closed has an unknown tail.
 func (s *Store) inspect(ctx context.Context, target seam.JobTarget) (seam.JobOutputCoverage, error) {
-	tx, err := s.read(ctx)
+	if c := s.liveCapture(target); c != nil {
+		return c.coverage(), nil
+	}
+	record, err := s.jobs.Get(ctx, target)
 	if err != nil {
 		return seam.JobOutputCoverage{}, err
 	}
-	defer tx.Close()
-	row, err := scanCapture(tx.QueryRow(ctx, captureSelect, target.JobID, target.JobAttemptID))
-	if err != nil {
-		return seam.JobOutputCoverage{}, err
+	if record.Output == nil {
+		return seam.JobOutputCoverage{}, outputErr(seam.CodeJobMissing, "output capture was not found")
 	}
+	row := rowFromCoverage(*record.Output)
 	if !row.closed {
 		row.unknownTail = true
 		row.addReason(lossUnknownTail)
@@ -96,6 +96,34 @@ func (s *Store) Inspect(ctx context.Context, target seam.JobTarget) (seam.JobOut
 	return s.inspect(ctx, target)
 }
 
+var errPageFull = errors.New("page full")
+
+// segments returns the retained lines that end after cursor, at most limit.
+func (s *Store) segments(target seam.JobTarget, cursor int64, limit int) ([]segmentRow, error) {
+	segments := make([]segmentRow, 0, limit)
+	err := s.files.ReadJSONL(logPath(target), func(raw []byte) error {
+		var line logLine
+		if err := decodeLine(raw, &line); err != nil {
+			return err
+		}
+		if line.End <= cursor {
+			return nil
+		}
+		if int64(len(line.Data)) != line.End-line.Start {
+			return outputErr(seam.CodeJobInvalid, "output segment coverage is corrupt")
+		}
+		segments = append(segments, segmentRow{start: line.Start, end: line.End, source: line.Source, data: line.Data})
+		if len(segments) >= limit {
+			return errPageFull
+		}
+		return nil
+	})
+	if err != nil && !errors.Is(err, errPageFull) {
+		return nil, fmt.Errorf("joboutput: read %s: %w", logPath(target), err)
+	}
+	return segments, nil
+}
+
 func (s *Store) Read(ctx context.Context, query seam.JobOutputQuery) (seam.JobOutputPage, error) {
 	if !validTarget(query.JobTarget) || query.Cursor < 0 {
 		return seam.JobOutputPage{}, outputErr(seam.CodeJobInvalid, "output query target or cursor is invalid")
@@ -104,46 +132,17 @@ func (s *Store) Read(ctx context.Context, query seam.JobOutputQuery) (seam.JobOu
 	if maxBytes <= 0 || maxBytes > seam.JobOutputQueryBytes {
 		maxBytes = seam.JobOutputQueryBytes
 	}
-	tx, err := s.read(ctx)
+	coverage, err := s.inspect(ctx, query.JobTarget)
 	if err != nil {
 		return seam.JobOutputPage{}, err
 	}
-	row, err := scanCapture(tx.QueryRow(ctx, captureSelect, query.JobID, query.JobAttemptID))
+	row := rowFromCoverage(coverage)
+	segments, err := s.segments(query.JobTarget, query.Cursor, seam.JobOutputQueryParts+1)
 	if err != nil {
-		_ = tx.Close()
 		return seam.JobOutputPage{}, err
-	}
-	if !row.closed {
-		row.unknownTail = true
-		row.addReason(lossUnknownTail)
-	}
-	rows, err := tx.Query(ctx, `SELECT start_offset,end_offset,source,object_digest,object_media_type,object_size FROM command_job_output_segments WHERE job_id=? AND job_attempt_id=? AND end_offset>? ORDER BY start_offset LIMIT ?`,
-		query.JobID, query.JobAttemptID, query.Cursor, seam.JobOutputQueryParts+1)
-	if err != nil {
-		_ = tx.Close()
-		return seam.JobOutputPage{}, fmt.Errorf("joboutput: query segments: %w", err)
-	}
-	segments := make([]segmentRow, 0, seam.JobOutputQueryParts+1)
-	for rows.Next() {
-		var segment segmentRow
-		if err := rows.Scan(&segment.start, &segment.end, &segment.source, &segment.ref.Digest, &segment.ref.MediaType, &segment.ref.Size); err != nil {
-			rows.Close()
-			_ = tx.Close()
-			return seam.JobOutputPage{}, fmt.Errorf("joboutput: scan segment: %w", err)
-		}
-		segments = append(segments, segment)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		_ = tx.Close()
-		return seam.JobOutputPage{}, fmt.Errorf("joboutput: read segments: %w", err)
-	}
-	rows.Close()
-	if err := tx.Close(); err != nil {
-		return seam.JobOutputPage{}, fmt.Errorf("joboutput: close segment read: %w", err)
 	}
 
-	page := seam.JobOutputPage{Coverage: row.coverage(), Parts: make([]seam.JobOutputPart, 0), RequestedCursor: query.Cursor, NextCursor: query.Cursor}
+	page := seam.JobOutputPage{Coverage: coverage, Parts: make([]seam.JobOutputPart, 0), RequestedCursor: query.Cursor, NextCursor: query.Cursor}
 	position, dataBytes := query.Cursor, 0
 	stoppedBeforeEnd := false
 	for _, segment := range segments {
@@ -170,24 +169,17 @@ func (s *Store) Read(ctx context.Context, query seam.JobOutputQuery) (seam.JobOu
 		if segment.end <= position {
 			continue
 		}
-		data, err := s.objects.Read(ctx, segment.ref)
-		if err != nil {
-			return seam.JobOutputPage{}, fmt.Errorf("joboutput: read output object: %w", err)
-		}
 		start := segment.start
 		if position > start {
 			start = position
 		}
 		offset := int(start - segment.start)
-		available := len(data) - offset
-		if available < 0 || int64(available) != segment.end-start {
-			return seam.JobOutputPage{}, outputErr(seam.CodeJobInvalid, "output segment coverage is corrupt")
-		}
-		take := available
+		take := len(segment.data) - offset
+		available := take
 		if remaining := maxBytes - dataBytes; take > remaining {
 			take = remaining
 		}
-		part := append([]byte(nil), data[offset:offset+take]...)
+		part := append([]byte(nil), segment.data[offset:offset+take]...)
 		page.Parts = append(page.Parts, seam.JobOutputPart{Start: start, End: start + int64(take), Source: segment.source, Data: part})
 		position, dataBytes = start+int64(take), dataBytes+take
 		if take < available {

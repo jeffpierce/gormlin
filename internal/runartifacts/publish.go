@@ -2,11 +2,6 @@ package runartifacts
 
 import (
 	"context"
-	"crypto/sha256"
-	"database/sql"
-	"encoding/hex"
-	"encoding/json"
-	"errors"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -26,7 +21,7 @@ type capturedVersion struct {
 }
 
 func (s *Store) PublishRunArtifacts(ctx context.Context, caller seam.RunArtifactCaller, request seam.RunArtifactPublishCommand) (seam.RunArtifactPublication, error) {
-	if s == nil || s.ledger == nil || s.callers == nil || request.RunID == "" || request.RunID != caller.RunID ||
+	if s == nil || s.mem == nil || s.callers == nil || request.RunID == "" || request.RunID != caller.RunID ||
 		!utf8.ValidString(request.Intent) || strings.TrimSpace(request.Intent) == "" || len(request.Intent) > 4096 ||
 		len(request.Files)+len(request.Commits)+len(request.Resources) == 0 || len(request.Files) > 128 || len(request.Resources) > 128 || len(request.Commits) > 32 {
 		return seam.RunArtifactPublication{}, artifactError("publication_shape", "The run artifact publication request is incomplete or exceeds its bound.")
@@ -53,71 +48,36 @@ func (s *Store) PublishRunArtifacts(ctx context.Context, caller seam.RunArtifact
 	if needsWorkspace && workspaceRoot == "" {
 		return seam.RunArtifactPublication{}, artifactError("workspace_unavailable", "The accepted run has no retained workspace selection.")
 	}
-	raw, err := json.Marshal(struct {
-		Caller  seam.RunArtifactCaller
-		Request seam.RunArtifactPublishCommand
-	}{qualified, request})
-	if err != nil {
-		return seam.RunArtifactPublication{}, err
-	}
-	sum := sha256.Sum256(raw)
-	requestDigest := hex.EncodeToString(sum[:])
 	versions, err := s.captureVersions(ctx, qualified, request)
 	if err != nil {
 		return seam.RunArtifactPublication{}, err
 	}
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return seam.RunArtifactPublication{}, err
-	}
-	defer tx.Rollback()
 	if s.endpoints != nil {
-		if err = s.endpoints.ValidateEndpointTx(ctx, tx, qualified.Endpoint); err != nil {
+		if err = s.endpoints.ValidateEndpointTx(ctx, nil, qualified.Endpoint); err != nil {
 			return seam.RunArtifactPublication{}, err
 		}
 	}
-	if err = s.requalifyTx(ctx, tx, qualified); err != nil {
+	if err = s.requalify(ctx, qualified); err != nil {
 		return seam.RunArtifactPublication{}, err
 	}
-	var saved, publicationID string
-	err = tx.QueryRow(ctx, `SELECT request_digest,publication_id FROM run_artifact_publications WHERE operation_id=? AND tool_call_id=?`, string(qualified.OperationID), qualified.ToolCallID).Scan(&saved, &publicationID)
-	if err == nil {
-		if saved != requestDigest {
-			return seam.RunArtifactPublication{}, artifactError("publication_replay_changed", "This accepted tool call already published different run artifacts.")
+	for _, resource := range request.Resources {
+		if err = s.validateResource(ctx, qualified, resource); err != nil {
+			return seam.RunArtifactPublication{}, err
 		}
-		return seam.RunArtifactPublication{RunID: qualified.RunID, PublicationID: seam.OpaqueID(publicationID), Files: len(versions), Resources: len(request.Resources), Replayed: true}, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return seam.RunArtifactPublication{}, err
 	}
 	publication := seam.NewOpaqueID()
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	_, err = tx.Exec(ctx, `INSERT INTO run_artifact_publications(publication_id,principal_id,run_id,task_id,attempt_id,work_origin_id,operation_id,tool_call_id,request_digest,intent,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-		string(publication), string(qualified.PrincipalID), string(qualified.RunID), string(qualified.TaskID), string(qualified.AttemptID), string(qualified.WorkOriginID), string(qualified.OperationID), qualified.ToolCallID, requestDigest, request.Intent, now)
-	if err != nil {
-		return seam.RunArtifactPublication{}, err
+	now := time.Now().UTC()
+	record := &publicationRecord{ID: publication, Principal: qualified.PrincipalID, Run: qualified.RunID, Task: qualified.TaskID,
+		Attempt: qualified.AttemptID, WorkOrigin: qualified.WorkOriginID, Operation: qualified.OperationID, ToolCall: qualified.ToolCallID,
+		Intent: request.Intent, Created: now, Resources: append([]seam.RunArtifactResourceInput(nil), request.Resources...)}
+	for _, item := range versions {
+		record.Versions = append(record.Versions, versionRecord{ID: seam.NewOpaqueID(),
+			LocationID: canonicalLocationID(item.repository, item.input.LocationIntent, item.path), Intent: item.input.LocationIntent,
+			Repository: item.repository, Path: item.path, Commit: item.commit, CommitScope: item.commitScope, Mode: item.mode,
+			Exists: item.exists, Digest: item.ref.Digest, Media: item.ref.MediaType, Size: item.ref.Size, Created: now})
 	}
-	for i, item := range versions {
-		version := seam.NewOpaqueID()
-		_, err = tx.Exec(ctx, `INSERT INTO run_artifact_file_versions(version_id,publication_id,ordinal,location_id,location_intent,repository,path,commit_id,commit_scope_json,mode,file_exists,object_digest,object_media_type,object_size,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			string(version), string(publication), i+1, canonicalLocationID(item.repository, item.input.LocationIntent, item.path), item.input.LocationIntent, item.repository, item.path, item.commit, item.commitScope, item.mode, boolInt(item.exists), item.ref.Digest, item.ref.MediaType, item.ref.Size, now)
-		if err != nil {
-			return seam.RunArtifactPublication{}, err
-		}
-	}
-	for i, resource := range request.Resources {
-		if err = s.validateResourceTx(ctx, tx, qualified, resource); err != nil {
-			return seam.RunArtifactPublication{}, err
-		}
-		_, err = tx.Exec(ctx, `INSERT INTO run_artifact_resource_refs(publication_id,ordinal,kind,resource_id,attempt_id,created_at) VALUES(?,?,?,?,?,?)`, string(publication), i+1, resource.Kind, string(resource.ResourceID), string(resource.AttemptID), now)
-		if err != nil {
-			return seam.RunArtifactPublication{}, err
-		}
-	}
-	if err = tx.Commit(); err != nil {
-		return seam.RunArtifactPublication{}, err
-	}
-	s.log.InfoContext(ctx, "run artifacts published", "receipt", true, "run_id", qualified.RunID, "publication_id", publication, "operation_id", qualified.OperationID, "task_id", qualified.TaskID, "attempt_id", qualified.AttemptID, "files", len(versions), "resources", len(request.Resources))
+	s.mem.addPublication(record)
+	s.log.InfoContext(ctx, "run artifacts published", "run_id", qualified.RunID, "publication_id", publication, "operation_id", qualified.OperationID, "task_id", qualified.TaskID, "attempt_id", qualified.AttemptID, "files", len(versions), "resources", len(request.Resources))
 	return seam.RunArtifactPublication{RunID: qualified.RunID, PublicationID: publication, Files: len(versions), Resources: len(request.Resources)}, nil
 }
 
