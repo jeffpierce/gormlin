@@ -10,7 +10,7 @@ import (
 
 // ApplyConfig preserves ConfigAuthority command/digest semantics while carrying
 // the same provider resources into the new settings revision. The runtime gate
-// spans only the short ledger commit and publication, never source observation.
+// spans only the short commit and publication, never source observation.
 func (a *Authority) ApplyConfig(ctx context.Context, cmd seam.ConfigApplyCommand) (seam.ConfigApplyReceipt, error) {
 	if err := a.take(ctx); err != nil {
 		return seam.ConfigApplyReceipt{}, err
@@ -54,20 +54,12 @@ func (a *Authority) ApplyConfig(ctx context.Context, cmd seam.ConfigApplyCommand
 	commitEntered := false
 	state, activationErr := a.runtime.Activate(ctx, cmd.ExpectedRevision, candidate, func(ctx context.Context, proposal providerruntime.ActivationProposal) (providerruntime.CommitState, error) {
 		commitEntered = true
-		tx, err := a.ledger.BeginWrite(ctx)
-		if err != nil {
-			return providerruntime.NotCommitted, err
-		}
-		defer tx.Rollback()
-		receipt, err = a.config.ApplyPreparedControlTx(ctx, tx, prepared)
+		receipt, err = a.config.ApplyPreparedControlTx(ctx, nil, prepared)
 		if err != nil {
 			return providerruntime.NotCommitted, err
 		}
 		if receipt.Outcome == "applied" && (receipt.ResultingRevision == nil || *receipt.ResultingRevision != proposal.NewRevision || receipt.ObservedRevision != proposal.ExpectedRevision) {
 			return providerruntime.NotCommitted, failure("control_result_mismatch")
-		}
-		if err = tx.Commit(); err != nil {
-			return providerruntime.Unknown, failure("control_commit_unknown")
 		}
 		if receipt.Outcome != "applied" {
 			return providerruntime.NotCommitted, nil
@@ -121,20 +113,12 @@ func (a *Authority) applyProviderConfig(ctx context.Context, prepared *config.Pr
 }
 
 func (a *Authority) commitReceiptOnly(ctx context.Context, p *config.PreparedControlChange) (seam.ConfigApplyReceipt, error) {
-	tx, err := a.ledger.BeginWrite(ctx)
-	if err != nil {
-		return seam.ConfigApplyReceipt{}, err
-	}
-	defer tx.Rollback()
-	receipt, err := a.config.ApplyPreparedControlTx(ctx, tx, p)
+	receipt, err := a.config.ApplyPreparedControlTx(ctx, nil, p)
 	if err != nil {
 		return receipt, err
 	}
 	if receipt.Outcome == "applied" && !p.Replayed() {
 		return receipt, failure("unexpected_control_publication")
-	}
-	if err = tx.Commit(); err != nil {
-		return receipt, failure("control_receipt_commit_unknown")
 	}
 	return a.config.ObserveControlCommit(ctx, receipt)
 }

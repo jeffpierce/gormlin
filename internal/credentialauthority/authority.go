@@ -2,11 +2,7 @@ package credentialauthority
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"log/slog"
-	"sort"
 	"sync"
 	"time"
 
@@ -25,7 +21,8 @@ type Options struct {
 }
 
 type Authority struct {
-	ledger          *ledger.Ledger
+	state           *credState
+	writeMu         sync.Mutex // one mutation or apply at a time; readers use the state mutex
 	log             *slog.Logger
 	clock           func() time.Time
 	fingerprintKey  FingerprintKeyProvider
@@ -43,6 +40,11 @@ func New(options Options) (*Authority, error) {
 	logger := options.Logger
 	if logger == nil {
 		logger = slog.Default()
+	}
+	log := logger.With(seam.LogKeyModule, string(seam.ModuleCredential))
+	state, err := loadState(options.Ledger.Homes().Settings, log)
+	if err != nil {
+		return nil, err
 	}
 	clock := options.Clock
 	if clock == nil {
@@ -69,7 +71,7 @@ func New(options Options) (*Authority, error) {
 		}
 		qualifications[class] = qualification
 	}
-	return &Authority{ledger: options.Ledger, log: logger.With(seam.LogKeyModule, string(seam.ModuleCredential)), clock: clock, fingerprintKey: options.FingerprintKey, configValidator: options.ConfigValidator, adapters: adapters, qualifications: qualifications}, nil
+	return &Authority{state: state, log: log, clock: clock, fingerprintKey: options.FingerprintKey, configValidator: options.ConfigValidator, adapters: adapters, qualifications: qualifications}, nil
 }
 
 func (a *Authority) Close() error {
@@ -82,39 +84,22 @@ func (a *Authority) Close() error {
 	return nil
 }
 
-func (a *Authority) beginWrite(ctx context.Context) (*ledger.WriteTx, error) {
+// open fails at the point of cause when the authority was closed.
+func (a *Authority) open() error {
 	a.mu.RLock()
 	closed := a.closed
 	a.mu.RUnlock()
 	if closed {
-		return nil, unavailableFailure("authority_closed")
+		return unavailableFailure("authority_closed")
 	}
-	tx, err := a.ledger.BeginWrite(ctx)
-	if err != nil {
-		return nil, storageFailure("begin_write")
-	}
-	return tx, nil
+	return nil
 }
 
-func (a *Authority) beginRead(ctx context.Context) (*ledger.ReadTx, error) {
-	a.mu.RLock()
-	closed := a.closed
-	a.mu.RUnlock()
-	if closed {
-		return nil, unavailableFailure("authority_closed")
-	}
-	tx, err := a.ledger.BeginRead(ctx)
-	if err != nil {
-		return nil, storageFailure("begin_read")
-	}
-	return tx, nil
-}
-
-func (a *Authority) validateConfig(ctx context.Context, tx *ledger.WriteTx, request ConfigValidationRequest) error {
+func (a *Authority) validateConfig(ctx context.Context, request ConfigValidationRequest) error {
 	if request.ConfigRevision.IsZero() {
 		return holdError("HOLD-CREDENTIAL-CONFIG-AUTHORITY-001", "obtain an activated ConfigAuthority revision before mutating credential authority state", "config revision is required")
 	}
-	if err := a.configValidator(ctx, tx, request); err != nil {
+	if err := a.configValidator(ctx, nil, request); err != nil {
 		return holdError("HOLD-CREDENTIAL-CONFIG-AUTHORITY-001", "reconcile the candidate with the trusted ConfigAuthority snapshot", "trusted configuration validation did not qualify this mutation")
 	}
 	return nil
@@ -145,36 +130,4 @@ func safeLogID(value string) string {
 		return value
 	}
 	return "<redacted>"
-}
-
-func digestRequest(action string, request any) (string, error) {
-	canonical, err := canonicalRequest(action, request)
-	if err != nil {
-		return "", validationFailure("request_digest")
-	}
-	digest := sha256.Sum256(canonical)
-	return hex.EncodeToString(digest[:]), nil
-}
-
-func canonicalRequest(action string, request any) ([]byte, error) {
-	// JSON structs are deterministic; grants are sorted in a shallow copy so
-	// semantically identical grant sets replay the same command digest.
-	if value, ok := request.(RegisterReferenceRequest); ok {
-		value.Grants = append([]Grant(nil), value.Grants...)
-		sort.Slice(value.Grants, func(i, j int) bool {
-			a, b := value.Grants[i], value.Grants[j]
-			if a.RouteInstanceID != b.RouteInstanceID {
-				return a.RouteInstanceID < b.RouteInstanceID
-			}
-			return a.Mode < b.Mode
-		})
-		return json.Marshal(struct {
-			Action  string                   `json:"action"`
-			Request RegisterReferenceRequest `json:"request"`
-		}{action, value})
-	}
-	return json.Marshal(struct {
-		Action  string `json:"action"`
-		Request any    `json:"request"`
-	}{action, request})
 }

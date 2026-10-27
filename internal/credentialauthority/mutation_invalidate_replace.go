@@ -2,22 +2,24 @@ package credentialauthority
 
 import (
 	"context"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/ledger"
 )
 
-// InvalidateTx and ReplaceSourceTx apply mutations to tx. Their receipts are provisional until the caller commits tx; on error the caller must roll back the whole transaction.
-func (a *Authority) InvalidateTx(ctx context.Context, tx *ledger.WriteTx, request InvalidateRequest) (Receipt, error) {
-	if err := a.validateMutationTx(tx); err != nil {
+// InvalidateTx and ReplaceSourceTx apply their mutation at once. The
+// transaction argument is retired (always nil from callers).
+func (a *Authority) InvalidateTx(ctx context.Context, _ *ledger.WriteTx, request InvalidateRequest) (Receipt, error) {
+	if err := a.validateMutationTx(nil); err != nil {
 		return Receipt{}, err
 	}
+	a.writeMu.Lock()
+	defer a.writeMu.Unlock()
+	return a.invalidate(ctx, request)
+}
+
+func (a *Authority) invalidate(ctx context.Context, request InvalidateRequest) (Receipt, error) {
 	if request.CommandID == "" {
 		return Receipt{}, validationFailure("command_id_missing")
-	}
-	digest := func() (string, error) { return digestRequest("invalidate", request) }
-	if receipt, replay, replayErr := replayAction(ctx, tx, request.CommandID, digest); replay || replayErr != nil {
-		return receipt, replayErr
 	}
 	if err := validateCommandID(request.CommandID); err != nil {
 		return Receipt{}, err
@@ -25,10 +27,10 @@ func (a *Authority) InvalidateTx(ctx context.Context, tx *ledger.WriteTx, reques
 	if err := validateInvalidateRequest(request); err != nil {
 		return Receipt{}, err
 	}
-	if err := a.validateConfig(ctx, tx, ConfigValidationRequest{Action: "invalidate", ConfigRevision: request.ConfigRevision, ReferenceID: request.ReferenceID}); err != nil {
+	if err := a.validateConfig(ctx, ConfigValidationRequest{Action: "invalidate", ConfigRevision: request.ConfigRevision, ReferenceID: request.ReferenceID}); err != nil {
 		return Receipt{}, err
 	}
-	ref, err := readReference(ctx, tx, request.ReferenceID)
+	ref, err := readReference(ctx, a.state, request.ReferenceID)
 	if err != nil {
 		return Receipt{}, storageFailure("reference_lookup")
 	}
@@ -39,31 +41,38 @@ func (a *Authority) InvalidateTx(ctx context.Context, tx *ledger.WriteTx, reques
 	if err != nil {
 		return Receipt{}, err
 	}
-	if _, err := incrementRevision(ref.ResolverRevision); err != nil {
+	nextResolver, err := incrementRevision(ref.ResolverRevision)
+	if err != nil {
 		return Receipt{}, err
 	}
 	now := a.clock()
-	if _, err := tx.Exec(ctx, `UPDATE credential_references SET enabled=0,revision=revision+1,current_generation=NULL,resolver_revision=resolver_revision+1,state='invalidated',updated_at=? WHERE credential_reference_id=? AND revision=?`, now.UTC().Format(time.RFC3339Nano), request.ReferenceID, request.ExpectedReferenceRevision); err != nil {
-		return Receipt{}, storageFailure("reference_invalidate")
-	}
-	receipt := a.receipt("invalidate", request.CommandID, request.ConfigRevision, now)
-	receipt.ReferenceID, receipt.AccountID, receipt.ReferenceRevision, receipt.Outcome = ref.ReferenceID, ref.AccountID, nextReferenceRevision, "invalidated"
-	if err := insertAction(ctx, tx, request.CommandID, digest, receipt, request.ConfigRevision, request.ExpectedReferenceRevision, now); err != nil {
+	err = a.state.mutate(true, func(d *durable, _ map[string]map[int64]generationRow) error {
+		r := d.refs[request.ReferenceID]
+		r.Enabled, r.Revision, r.Generation, r.ResolverRevision, r.State = false, nextReferenceRevision, nil, nextResolver, "invalidated"
+		d.refs[request.ReferenceID] = r
+		return nil
+	})
+	if err != nil {
 		return Receipt{}, err
 	}
+	a.log.Info("credential reference invalidated", "credential_reference_id", ref.ReferenceID, "account_id", ref.AccountID, "reason", request.Reason, "reference_revision", nextReferenceRevision)
+	receipt := a.receipt("invalidate", request.CommandID, request.ConfigRevision, now)
+	receipt.ReferenceID, receipt.AccountID, receipt.ReferenceRevision, receipt.Outcome = ref.ReferenceID, ref.AccountID, nextReferenceRevision, "invalidated"
 	return receipt, nil
 }
 
-func (a *Authority) ReplaceSourceTx(ctx context.Context, tx *ledger.WriteTx, request ReplaceSourceRequest) (Receipt, error) {
-	if err := a.validateMutationTx(tx); err != nil {
+func (a *Authority) ReplaceSourceTx(ctx context.Context, _ *ledger.WriteTx, request ReplaceSourceRequest) (Receipt, error) {
+	if err := a.validateMutationTx(nil); err != nil {
 		return Receipt{}, err
 	}
+	a.writeMu.Lock()
+	defer a.writeMu.Unlock()
+	return a.replaceSource(ctx, request)
+}
+
+func (a *Authority) replaceSource(ctx context.Context, request ReplaceSourceRequest) (Receipt, error) {
 	if request.CommandID == "" {
 		return Receipt{}, validationFailure("command_id_missing")
-	}
-	digest := func() (string, error) { return digestRequest("replace_source", request) }
-	if receipt, replay, replayErr := replayAction(ctx, tx, request.CommandID, digest); replay || replayErr != nil {
-		return receipt, replayErr
 	}
 	if err := validateCommandID(request.CommandID); err != nil {
 		return Receipt{}, err
@@ -74,10 +83,10 @@ func (a *Authority) ReplaceSourceTx(ctx context.Context, tx *ledger.WriteTx, req
 	if request.Ownership != OwnershipVendorObserver {
 		return Receipt{}, holdError("HOLD-CREDENTIAL-CHILD-MUTATION-FENCE-001", "qualify an explicit source ownership and mutation fence before replacement", "delegated or managed source writers are held in L2")
 	}
-	if err := a.validateConfig(ctx, tx, ConfigValidationRequest{Action: "replace_source", ConfigRevision: request.ConfigRevision, AccountID: request.AccountID, SourceID: request.SourceID}); err != nil {
+	if err := a.validateConfig(ctx, ConfigValidationRequest{Action: "replace_source", ConfigRevision: request.ConfigRevision, AccountID: request.AccountID, SourceID: request.SourceID}); err != nil {
 		return Receipt{}, err
 	}
-	source, err := readSource(ctx, tx, request.SourceID)
+	source, err := readSource(ctx, a.state, request.SourceID)
 	if err != nil {
 		return Receipt{}, storageFailure("source_lookup")
 	}
@@ -91,28 +100,32 @@ func (a *Authority) ReplaceSourceTx(ctx context.Context, tx *ledger.WriteTx, req
 	if err != nil {
 		return Receipt{}, err
 	}
-	var overflowingResolvers int
-	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM credential_references WHERE source_id=? AND resolver_revision=?`, request.SourceID, 9223372036854775807).Scan(&overflowingResolvers); err != nil {
-		return Receipt{}, storageFailure("resolver_revision_lookup")
-	}
-	if overflowingResolvers != 0 {
-		return Receipt{}, storageFailure("resolver_revision_overflow")
-	}
 	now := a.clock()
-	locator, err := marshalLocator(request.Locator)
+	if _, err := marshalLocator(request.Locator); err != nil {
+		return Receipt{}, err
+	}
+	err = a.state.mutate(true, func(d *durable, _ map[string]map[int64]generationRow) error {
+		s := d.sources[request.SourceID]
+		s.Kind, s.Ownership, s.Locator, s.Revision = request.Kind, request.Ownership, request.Locator, nextSourceRevision
+		d.sources[request.SourceID] = s
+		for id, r := range d.refs {
+			if r.SourceID != request.SourceID {
+				continue
+			}
+			next, incErr := incrementRevision(r.ResolverRevision)
+			if incErr != nil {
+				return storageFailure("resolver_revision_overflow")
+			}
+			r.Generation, r.ResolverRevision, r.State = nil, next, "source_replaced"
+			d.refs[id] = r
+		}
+		return nil
+	})
 	if err != nil {
 		return Receipt{}, err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE credential_sources SET kind=?,ownership=?,locator_json=?,revision=revision+1,updated_at=? WHERE source_id=? AND revision=?`, request.Kind, request.Ownership, locator, now.UTC().Format(time.RFC3339Nano), request.SourceID, request.ExpectedSourceRevision); err != nil {
-		return Receipt{}, storageFailure("source_update")
-	}
-	if _, err := tx.Exec(ctx, `UPDATE credential_references SET current_generation=NULL,resolver_revision=resolver_revision+1,state='source_replaced',updated_at=? WHERE source_id=?`, now.UTC().Format(time.RFC3339Nano), request.SourceID); err != nil {
-		return Receipt{}, storageFailure("reference_source_fence")
-	}
+	a.log.Info("credential source replaced", "source_id", request.SourceID, "account_id", source.AccountID, "kind", request.Kind, "source_revision", nextSourceRevision)
 	receipt := a.receipt("replace_source", request.CommandID, request.ConfigRevision, now)
 	receipt.SourceID, receipt.AccountID, receipt.SourceRevision, receipt.Outcome = request.SourceID, source.AccountID, nextSourceRevision, "replaced"
-	if err := insertAction(ctx, tx, request.CommandID, digest, receipt, request.ConfigRevision, request.ExpectedSourceRevision, now); err != nil {
-		return Receipt{}, err
-	}
 	return receipt, nil
 }

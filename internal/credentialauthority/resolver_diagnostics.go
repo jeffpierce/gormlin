@@ -2,43 +2,37 @@ package credentialauthority
 
 import (
 	"context"
-	"encoding/json"
+	"sort"
 )
 
-// ReadResolverDiagnostics reads each reference's last durable resolution
-// receipt. It observes no source, performs no refresh and writes nothing.
-// Receipt is a closed metadata type with no locator, fingerprint or material.
-func (a *Authority) ReadResolverDiagnostics(ctx context.Context) ([]Receipt, error) {
-	tx, err := a.beginRead(ctx)
-	if err != nil {
+// noteResolution keeps the latest resolution outcome per reference for this
+// process. It is a diagnostic view only; nothing is stored.
+func (a *Authority) noteResolution(receipt Receipt) {
+	if receipt.ReferenceID == "" {
+		return
+	}
+	a.state.mu.Lock()
+	defer a.state.mu.Unlock()
+	if a.state.last == nil {
+		a.state.last = map[string]Receipt{}
+	}
+	a.state.last[receipt.ReferenceID] = receipt
+}
+
+// ReadResolverDiagnostics returns each reference's last resolution outcome
+// since this process started. It observes no source, performs no refresh and
+// writes nothing. Receipt is a closed metadata type with no locator,
+// fingerprint or material.
+func (a *Authority) ReadResolverDiagnostics(_ context.Context) ([]Receipt, error) {
+	if err := a.open(); err != nil {
 		return nil, err
 	}
-	defer tx.Close()
-	// This is an append-only rowid table. Insertion order identifies the last
-	// durable outcome even when the wall clock steps back or timestamps tie.
-	rows, err := tx.Query(ctx, `WITH ranked AS (
-	 SELECT credential_reference_id,receipt_json,
-	 ROW_NUMBER() OVER (PARTITION BY credential_reference_id ORDER BY rowid DESC) AS position
-	 FROM credential_resolution_receipts)
-	 SELECT receipt_json FROM ranked WHERE position=1 ORDER BY credential_reference_id`)
-	if err != nil {
-		return nil, storageFailure("resolution_diagnostics_read")
-	}
-	defer rows.Close()
-	out := []Receipt{}
-	for rows.Next() {
-		var raw string
-		if err := rows.Scan(&raw); err != nil {
-			return nil, storageFailure("resolution_diagnostics_read")
-		}
-		var receipt Receipt
-		if err := json.Unmarshal([]byte(raw), &receipt); err != nil {
-			return nil, storageFailure("resolution_diagnostics_decode")
-		}
+	a.state.mu.Lock()
+	defer a.state.mu.Unlock()
+	out := make([]Receipt, 0, len(a.state.last))
+	for _, receipt := range a.state.last {
 		out = append(out, receipt)
 	}
-	if rows.Err() != nil {
-		return nil, storageFailure("resolution_diagnostics_read")
-	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ReferenceID < out[j].ReferenceID })
 	return out, nil
 }

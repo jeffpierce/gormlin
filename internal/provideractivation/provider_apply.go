@@ -133,31 +133,23 @@ func (a *Authority) commitProvider(ctx context.Context, p *providerPreparation, 
 		return empty, providerruntime.NotCommitted, err
 	}
 	p.handoff = handoff
-	tx, err := a.ledger.BeginWrite(ctx)
-	if err != nil {
-		return empty, providerruntime.NotCommitted, err
-	}
-	defer tx.Rollback()
 	if p.reservation != nil {
-		if err = a.providers.Generations.CheckReservationTx(ctx, tx, *p.reservation); err != nil {
+		if err = a.providers.Generations.CheckReservationTx(ctx, nil, *p.reservation); err != nil {
 			return empty, providerruntime.NotCommitted, err
 		}
 	}
-	receipt, err := a.config.ApplyPreparedProviderCommandTx(ctx, tx, p.prepared, handoff)
+	receipt, err := a.config.ApplyPreparedProviderCommandTx(ctx, nil, p.prepared, handoff)
 	if err != nil {
 		return receipt, providerruntime.NotCommitted, err
 	}
 	if receipt.AttemptID != p.attempt || receipt.PriorRevision != p.prior.Revision || receipt.ResultingRevision != p.next.Revision || receipt.Outcome != "applied" {
 		return receipt, providerruntime.NotCommitted, failure("provider_receipt_candidate_mismatch")
 	}
-	if _, err = a.providers.Credentials.ApplyPreparedBatchTx(ctx, tx, p.credentialBatch); err != nil {
+	if _, err = a.providers.Credentials.ApplyPreparedBatchTx(ctx, nil, p.credentialBatch); err != nil {
 		return receipt, providerruntime.NotCommitted, err
 	}
-	if err = a.checkProviderGrants(ctx, tx, p); err != nil {
+	if err = a.checkProviderGrants(ctx, nil, p); err != nil {
 		return receipt, providerruntime.NotCommitted, err
-	}
-	if err = tx.Commit(); err != nil {
-		return receipt, providerruntime.Unknown, failure("provider_commit_unknown")
 	}
 	return receipt, providerruntime.Committed, nil
 }

@@ -2,7 +2,6 @@ package credentialauthority
 
 import (
 	"context"
-	"encoding/json"
 )
 
 // Source classes: the non-secret answer to "where does this account's
@@ -53,46 +52,29 @@ func SourceClassForLocator(kind string) string {
 }
 
 // ReadSourceSummaries lists every enrolled source's non-secret summary. It is a
-// durable ledger read: it observes no source, reads no file or variable, and
+// settings read: it observes no source, reads no file or variable, and
 // performs no provider work. A row whose locator cannot be decoded is still
 // listed, with class unknown, so a bad row is visible rather than hidden.
-func (a *Authority) ReadSourceSummaries(ctx context.Context) ([]SourceSummary, error) {
+func (a *Authority) ReadSourceSummaries(_ context.Context) ([]SourceSummary, error) {
 	if a == nil {
 		return nil, validationFailure("authority_missing")
 	}
-	read, err := a.beginRead(ctx)
-	if err != nil {
+	if err := a.open(); err != nil {
 		return nil, err
 	}
-	defer read.Close()
-	rows, err := read.Query(ctx, `SELECT source_id,account_id,kind,locator_json,revision,enabled FROM credential_sources ORDER BY source_id LIMIT ?`, maxSourceSummaries)
-	if err != nil {
-		return nil, storageFailure("source_summary_read_failed")
-	}
-	defer rows.Close()
 	out := []SourceSummary{}
-	for rows.Next() {
-		var row SourceSummary
-		var locatorJSON string
-		var enabled int
-		if err := rows.Scan(&row.SourceID, &row.AccountID, &row.Kind, &locatorJSON, &row.Revision, &enabled); err != nil {
-			return nil, storageFailure("source_summary_row_failed")
+	for _, src := range a.state.sources() {
+		if len(out) >= maxSourceSummaries {
+			break
 		}
-		row.Enabled = enabled != 0
-		row.Class = SourceClassUnknown
-		var locator Locator
-		if len(locatorJSON) <= MaxLocatorBytes && json.Unmarshal([]byte(locatorJSON), &locator) == nil {
-			row.Class = SourceClassForLocator(locator.Kind)
-			row.EnvName = locator.EnvName
-			if locator.Kind == "file" || locator.Kind == "endpoint" {
-				row.Path = locator.Path
-			}
-			row.ExpectedVendorAccount = locator.ExpectedChatGPTAccountID != ""
+		row := SourceSummary{SourceID: src.SourceID, AccountID: src.AccountID, Kind: src.Kind, Revision: src.Revision, Enabled: src.Enabled}
+		row.Class = SourceClassForLocator(src.Locator.Kind)
+		row.EnvName = src.Locator.EnvName
+		if src.Locator.Kind == "file" || src.Locator.Kind == "endpoint" {
+			row.Path = src.Locator.Path
 		}
+		row.ExpectedVendorAccount = src.Locator.ExpectedChatGPTAccountID != ""
 		out = append(out, row)
-	}
-	if rows.Err() != nil {
-		return nil, storageFailure("source_summary_read_failed")
 	}
 	return out, nil
 }

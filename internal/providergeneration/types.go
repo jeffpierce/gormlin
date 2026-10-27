@@ -3,6 +3,7 @@ package providergeneration
 import (
 	"github.com/jeffpierce/gormlin/internal/ledger"
 	"log/slog"
+	"sync"
 	"time"
 )
 
@@ -32,16 +33,31 @@ type Reservation struct {
 	CreatedAt              time.Time
 	ReceiptID              string
 }
+
+// Store hands out per-route generation numbers. The numbers and reservations
+// live in this process only: they fence one run's provider activations and end
+// when it exits.
 type Store struct {
-	ledger *ledger.Ledger
-	log    *slog.Logger
+	log          *slog.Logger
+	mu           sync.Mutex
+	counters     map[string]routeCounter
+	reservations map[string]savedReservation
 }
 
-func New(l *ledger.Ledger, log *slog.Logger) *Store {
+type routeCounter struct {
+	accountID, routeTypeID string
+	generation             int64
+}
+type savedReservation struct {
+	digest      string
+	reservation Reservation
+}
+
+func New(_ *ledger.Ledger, log *slog.Logger) *Store {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Store{ledger: l, log: log.With("module", "config", "component", "provider-generation")}
+	return &Store{log: log.With("module", "config", "component", "provider-generation"), counters: map[string]routeCounter{}, reservations: map[string]savedReservation{}}
 }
 func (r RouteIdentity) clone() RouteIdentity { return r }
 func (r ReservedRoute) clone() ReservedRoute { r.RouteIdentity = r.RouteIdentity.clone(); return r }

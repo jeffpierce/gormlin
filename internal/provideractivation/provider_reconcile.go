@@ -24,12 +24,7 @@ func (a *Authority) ReconcileProviders(ctx context.Context) (config.ProviderComm
 func (a *Authority) reconcileProvider(ctx context.Context) (config.ProviderCommandReceipt, error) {
 	pending := a.pendingProvider
 	p := pending.preparation
-	read, err := a.ledger.BeginRead(ctx)
-	if err != nil {
-		return config.ProviderCommandReceipt{}, err
-	}
-	defer read.Close()
-	saved, receipt, found, err := a.config.ObservePreparedProviderCommandTx(ctx, read, p.prepared)
+	saved, receipt, found, err := a.config.ObservePreparedProviderCommandTx(ctx, nil, p.prepared)
 	if err != nil {
 		return receipt, err
 	}
@@ -61,10 +56,7 @@ func (a *Authority) reconcileProvider(ctx context.Context) (config.ProviderComma
 		return receipt, failure("provider_reconcile_revision_unrelated")
 	}
 	proposed := saved.Revision == p.next.Revision
-	if err = a.providers.Credentials.CheckPreparedBatchRead(ctx, read, p.credentialBatch, proposed); err != nil {
-		return receipt, err
-	}
-	if err = read.Close(); err != nil {
+	if err = a.providers.Credentials.CheckPreparedBatchRead(ctx, nil, p.credentialBatch, proposed); err != nil {
 		return receipt, err
 	}
 	state, err := a.runtime.Reconcile(ctx, runtimeRevision)
