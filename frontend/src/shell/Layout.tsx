@@ -37,7 +37,6 @@ import { useUsageDialog } from './useUsageDialog';
 import { ConversationWorkflowControls, type ConversationWorkflowControlsHandle } from './ConversationWorkflowControls';
 import { ShellLayoutControls } from './ShellLayoutControls';
 import { useConversationWorkspaceDialog } from './useConversationWorkspaceDialog';
-import { AlertNotificationBanner } from '../control-plane/AlertNotificationBanner';
 import { ConfigFileNotice } from './ConfigFileNotice';
 import { ShellClipboardEffect } from './ShellClipboardEffect';
 import { useComposerModelOptions } from './useComposerModelOptions';
@@ -156,13 +155,11 @@ export function Layout() {
     imageInput,
   }} />;
   if (controlPanels.onboardingActive) return <div className="layout layout--onboarding" data-shell-mode="onboarding" data-density="aaa"><Announcer key="announcer" /><Titlebar key="titlebar" firstRun /><ShellClipboardEffect client={host.client} />{controlPanels.onboarding}</div>;
-  const holdsBanner = compact ? controlPanels.rulingBanner : null;
   const stage = (
     <Stage
       stageTab={shell.stageTab} onSelect={openStage} density={density}
       chatTab={compact ? { selected: compactChat, onSelect: openChat, surface: chatSurface } : undefined}
-      banner={<><ShellClipboardEffect client={host.client} />{holdsBanner}<ConfigFileNotice client={host.client} /><AlertNotificationBanner notice={compact && controlPanels.rulingBannerState.count > 0 && controlPanels.alerts.notice?.event.event_kind === 'dag:task_holding' ? null : controlPanels.alerts.notice}
-        onOpen={controlPanels.onOpenAlertEvent} onDismiss={controlPanels.alerts.dismiss} /></>}
+      banner={<><ShellClipboardEffect client={host.client} /><ConfigFileNotice client={host.client} /></>}
       onTabBarNaturalWidth={responsive.reportTabBarWidth}
       browser={browser}
 	      toolbar={shell.stageTab === 'board' && !(compact && compactChat) ? <>{controlPanels.boardLayoutControl}<GoalsPanel client={host.client} coordinate={host.active?.coordinate ?? null} enabled={Boolean(host.ready)} /></> : undefined}
@@ -195,7 +192,7 @@ export function Layout() {
       <RendererRecoveryNotice client={host.client} />
       <TopBar
         conversationCount={host.conversationCount}
-        liveCluster={<LiveCluster counts={host.counts} onOpenDiagnostics={() => controlPanels.onOpenAdmin('diagnostics')}
+        liveCluster={<LiveCluster counts={host.counts} onOpenBoard={() => openStage('board')} onOpenDiagnostics={() => controlPanels.onOpenAdmin('diagnostics')}
           problems={hostProblems.error !== null || hostProblems.reply === null ? null : { errors: hostProblems.unseen, warnings: hostProblems.unseenWarnings }}
           problemsError={hostProblems.error} />}
         conversationPicker={<ConversationWorkflowControls ref={conversationPickerRef}

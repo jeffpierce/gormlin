@@ -4,6 +4,8 @@ import type { ReviewOpenTarget } from '../bridge/reviewWire';
 import type { RouteModelChoice } from '../bridge/routeModelChoiceWire';
 import type { SurfaceEndpoint } from '../bridge/conversationWire';
 import type { AlertEvent } from '../bridge/alertsWire';
+import type { ActiveConversationWork } from '../bridge/globalWorkRequests';
+import type { ConversationCatalogEntry } from '../bridge/conversationWire';
 import { useJobsPanel } from '../jobs/JobsPanel';
 import { useControlPlane } from './useControlPlane';
 import { ControlPlaneStatus, ControlPlaneObservation, ControlPlaneObservationBody } from './ControlPlaneStatus';
@@ -34,7 +36,8 @@ import { TEAMS_UI_RELEASED } from '../shell/releaseFeatures';
 export function useControlPlanePanels(client: HostClient, enabled: boolean, ready: boolean,
   onOpenConversation: (id: string) => Promise<void>, onSelectSurface: (tab: 'board' | 'jobs' | 'teams') => void, activeSurface: string,
   endpoint?: SurfaceEndpoint,
-  selectedRouteModel?: RouteModelChoice | null, onOpenChat?: () => void, policyParkFocusId?: string) {
+  selectedRouteModel?: RouteModelChoice | null, onOpenChat?: () => void, policyParkFocusId?: string,
+  boardWork?: { readonly operations?: readonly ActiveConversationWork[]; readonly catalog?: readonly ConversationCatalogEntry[] }) {
   const plane = useControlPlane(client, enabled, endpoint);
   const runList = useDAGJobsRunListObservation(plane, endpoint ? JSON.stringify([endpoint.principal_id, endpoint.host_id, endpoint.endpoint_id, endpoint.endpoint_generation]) : '');
   const dismissal = useBoardLaneDismissal(client, endpoint, plane);
@@ -72,7 +75,6 @@ export function useControlPlanePanels(client: HostClient, enabled: boolean, read
   const onOpenTeamChannel = useCallback((channelId: string) => { teamsController.onTeamsSelectChannel('team', '', channelId); onSelectSurface('teams'); }, [onSelectSurface, teamsController.onTeamsSelectChannel]);
   const teamsChannelsPage = <TeamsChannelsPage controller={teamsChannels} directory={teamsController.projection?.directory.members ?? []} onOpenTeamChannel={onOpenTeamChannel} onRefreshDirectory={teamsController.refreshDirectory} />;
   // Chat stays visible beside a selected stage surface in the expanded layout.
-  const boardWorkerRoster = <WorkerRoster client={client} enabled={enabled && activeSurface === 'board'} onOpenConversation={onOpenConversation} />;
   const teamsWorkerRoster = TEAMS_UI_RELEASED ? <WorkerRoster client={client} enabled={enabled && teamsActive} onOpenConversation={onOpenConversation} /> : null;
   const review = useReview(client, enabled && ready, plane.selectedRunId, endpoint?.principal_id, endpoint);
   const [initialLayout] = useState(readShellLayout);
@@ -96,7 +98,7 @@ export function useControlPlanePanels(client: HostClient, enabled: boolean, read
     runListObservation: <DAGJobsRunListObservationView plane={plane} observation={runList} />,
     rulingBanner: <RulingBanner model={rulingBanner} />, rulingBannerState: rulingBanner, onRuleHold: rulingBanner.onRule,
     boardLayoutControl: <ReviewLayoutControl layout={reviewLayout} onChange={setReviewLayout} />,
-    board: <>{boardWorkerRoster}{status}<BoardReviewLayout layout={reviewLayout} review={<ReviewPane model={review} projection={{ agents: plane.snapshot?.agents, tasks: plane.snapshot?.run?.tasks }} onSelectRetained={onSelectRetainedReview} />} board={<div data-board-run-view="" tabIndex={-1} aria-label="Board run view"><BoardSurface active={activeSurface === 'board'} plane={plane} client={client} onOpenConversation={onOpenConversation} onOpenJobs={onOpenJobs} dismissal={dismissal} taskActions={taskActions} observationBody={<ControlPlaneObservationBody plane={plane} />} runEvidence={runEvidence} policyParkFocusId={policyParkFocusId} rulingBannerState={rulingBanner} /></div>} /></>,
+    board: <>{status}<BoardReviewLayout layout={reviewLayout} review={<ReviewPane model={review} projection={{ agents: plane.snapshot?.agents, tasks: plane.snapshot?.run?.tasks }} onSelectRetained={onSelectRetainedReview} />} board={<div data-board-run-view="" tabIndex={-1} aria-label="Board run view"><BoardSurface active={activeSurface === 'board'} plane={plane} client={client} onOpenConversation={onOpenConversation} onOpenJobs={onOpenJobs} dismissal={dismissal} taskActions={taskActions} observationBody={<ControlPlaneObservationBody plane={plane} />} runEvidence={runEvidence} policyParkFocusId={policyParkFocusId} rulingBannerState={rulingBanner} operations={boardWork?.operations} catalog={boardWork?.catalog} /></div>} /></>,
     teams: TEAMS_UI_RELEASED ? <>{status}<TeamsSurface observationControls={<>{teamsWorkerRoster}{observationControls}</>} plane={plane} client={client} onOpenConversation={onOpenConversation} onOpenJobs={onOpenJobs} projection={teamsController.projection} teamsError={teamsController.error} onTeamsSelectChannel={teamsController.onTeamsSelectChannel} onTeamsHistory={teamsController.onTeamsHistory} onTeamsSend={teamsController.onTeamsSend} onTeamsMarkRead={teamsController.onTeamsMarkRead} resolvedSend={teamsController.resolvedSend} pendingSendCount={teamsController.pendingCount} selectedRouteModel={selectedRouteModel} onChooseModel={onOpenChat} namedChannels={teamsChannels.activeChannels} /> </> : null,
     teamsChannels: TEAMS_UI_RELEASED ? teamsChannelsPage : null, onOpenTeamChannel,
     jobs: <>{status}<DAGJobsSurface active={activeSurface === 'jobs'} artifacts={artifactController} plane={plane} taskActions={taskActions} client={client} onOpenConversation={onOpenConversation} onOpenBoard={onOpenBoard} knownRuns={runList.knownRuns} /></>

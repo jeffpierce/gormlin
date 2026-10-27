@@ -1,5 +1,9 @@
 import type { HostClient } from '../bridge/client';
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import type { ConversationCatalogEntry } from '../bridge/conversationWire';
+import type { ActiveConversationWork } from '../bridge/globalWorkRequests';
+import { BoardWorkLists } from './BoardWorkLists';
+import { useBoardWork } from './useBoardWork';
 import { DAGHolds } from '../dag/DAGHolds';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import type { DAGTaskSnapshot } from '../bridge/dagWire';
@@ -24,17 +28,24 @@ export interface BoardSurfaceProps {
   readonly runEvidence?: ReactNode;
   readonly policyParkFocusId?: string;
   readonly rulingBannerState: RulingBannerState;
+  /** Conversations mid-turn right now, from the shell's host work observation. */
+  readonly operations?: readonly ActiveConversationWork[];
+  readonly catalog?: readonly ConversationCatalogEntry[];
 }
 
 const taskTitle = (task: DAGTaskSnapshot): string => task.spec.title || task.spec.key;
 
-export function BoardSurface({ active, plane, client, onOpenConversation, onOpenJobs, dismissal, taskActions, observationBody, runEvidence, policyParkFocusId, rulingBannerState }: BoardSurfaceProps) {
+export function BoardSurface({ active, plane, client, onOpenConversation, onOpenJobs, dismissal, taskActions, observationBody, runEvidence, policyParkFocusId, rulingBannerState, operations = [], catalog = [] }: BoardSurfaceProps) {
+  const [detailOpen, setDetailOpen] = useState(false);
   const policyParks = usePolicyParks(client, active);
   const { snapshot } = plane;
   const run = snapshot?.run?.run_id === plane.selectedRunId ? snapshot?.run : undefined;
   const selectedTask = run?.tasks.find((task) => task.task_id === plane.selectedTaskId);
   const progress = run?.progress;
   const runStatus = run ? boardState(run.state) : undefined;
+  const work = useBoardWork({ client, active, operations, catalog, runs: snapshot?.runs ?? [], refreshRuns: () => { void plane.refresh(); } });
+  useEffect(() => { if (plane.selectedHold) setDetailOpen(true); }, [plane.selectedHold]);
+  const selectRun = (runId: string) => { plane.selectRun(runId); setDetailOpen(true); };
   const agents = snapshot?.agents ?? [];
   const visibleAgents = agents.filter((agent) => !dismissal.hidden(plane.selectedRunId, agent.standing_agent_id));
   const assigned = new Set(run?.tasks.map((task) => task.spec.standing_agent_id));
@@ -58,6 +69,9 @@ export function BoardSurface({ active, plane, client, onOpenConversation, onOpen
       policyParkCount={policyParks.page?.total} policyParkComplete={Boolean(policyParks.page && policyParks.after === undefined && !policyParks.page.has_more && policyParks.page.items.length === 0)}
       policyParkLoading={policyParks.loading} policyParkError={policyParks.error}
       policyParkAttention={policyParks.busy || Boolean(policyParks.mutationError || policyParks.retained)} policyParkFocusId={policyParkFocusId} />
+    <BoardWorkLists work={work} selectedRunId={plane.selectedRunId} detailOpen={detailOpen} onOpenConversation={onOpenConversation} onSelectRun={selectRun} />
+    {detailOpen && <section className="boardSurface__detail" aria-label="Selected run detail">
+    <div className="boardSurface__lanesHeading"><h3>Run detail</h3><button type="button" onClick={() => setDetailOpen(false)}>Close run detail</button></div>
     {snapshot && snapshot.runs.length === 0 && !run && <p className="boardSurface__empty">No runs on this page.</p>}
     {!run && plane.selectedRunId && <p className="boardSurface__empty">{plane.loading ? 'Reading the selected run…' : 'The selected run has not been observed yet.'}</p>}
     <section className="boardSurface__activeDAG" aria-label={run ? `Selected run ${run.title || run.run_id}` : 'Selected run'}>
@@ -87,6 +101,7 @@ export function BoardSurface({ active, plane, client, onOpenConversation, onOpen
       {unboundTasks.length > 0 && <details className="boardSurface__unbound"><summary>{unboundTasks.length} task binding{unboundTasks.length === 1 ? '' : 's'} without an observed agent summary</summary><ul>{unboundTasks.map((task) => <li key={task.task_id}><button type="button" onClick={() => { plane.selectTask(task.task_id); onOpenJobs(); }}>{taskTitle(task)}</button><span>{task.spec.standing_agent_id} · {task.state}</span></li>)}</ul></details>}
       {run.tasks.length === 0 && <p className="boardSurface__empty">No tasks are retained in this saved run.</p>}
       {agents.length > 0 && assigned.size === 0 && <p className="boardSurface__muted">Observed agents have no task bindings in this run.</p>}
+    </section>}
     </section>}
   </section>;
 }
