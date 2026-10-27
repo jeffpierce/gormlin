@@ -185,8 +185,8 @@ func spawn(ctx context.Context, cfg Config, call tools.ToolCall, p params, execu
 	// lifetime owns the tool call; the admitted child owns independent execution.
 	var hooks []conversation.ChildAdmissionCommitHook
 	if goal := execution.GoalExecution; goal != nil && cfg.GoalLinker != nil {
-		hooks = append(hooks, func(linkCtx context.Context, tx *ledger.WriteTx, child seam.ChildAdmission) error {
-			linked, found, linkErr := cfg.GoalLinker.LinkGoalChildOriginTx(linkCtx, tx, goal.OperationID, child.WorkOriginID)
+		hooks = append(hooks, func(linkCtx context.Context, _ *ledger.WriteTx, child seam.ChildAdmission) error {
+			linked, found, linkErr := cfg.GoalLinker.LinkGoalChildOriginTx(linkCtx, nil, goal.OperationID, child.WorkOriginID)
 			if linkErr != nil {
 				return linkErr
 			}
