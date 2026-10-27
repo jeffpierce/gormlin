@@ -2,8 +2,6 @@ package teams
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
 	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
@@ -20,72 +18,71 @@ func deliveryCoordinate(target DeliveryTarget) seam.ConversationCoordinate {
 	return seam.ConversationCoordinate{ConversationID: seam.OpaqueID(target.ConversationID), StandingAgentID: seam.OpaqueID(target.StandingAgentID), HeadID: seam.OpaqueID(target.HeadID), Generation: target.Generation}
 }
 
-func (s *Store) admitDeliveryWakeTx(ctx context.Context, tx *ledger.WriteTx, message Message, delivery Delivery) (seam.WakeAdmission, error) {
-	var wake seam.WakeAdmission
-	if s.conversations == nil {
-		return wake, fmt.Errorf("teams: conversation work authority unavailable")
-	}
-	if delivery.Target == nil || !delivery.Target.Valid() {
-		return wake, ErrTargetUnavailable
-	}
-	binding, legacy := delivery.Target.AdmissionBinding()
-	route, current := delivery.Target.AdmissionRouteModel()
-	if legacy == current {
-		return wake, fmt.Errorf("teams: delivery provider selection is unavailable or ambiguous")
-	}
-	target := deliveryCoordinate(*delivery.Target)
-	identity := seam.WorkProducerIdentity{Kind: teamsDeliveryProducerKind, ResourceID: seam.OpaqueID(delivery.DeliveryID), PrincipalID: seam.OpaqueID(message.SenderID), StandingAgentID: target.StandingAgentID, ConversationID: target.ConversationID}
-	producer, err := s.deliveryProducerTx(ctx, tx, identity)
-	if err != nil {
-		return wake, err
-	}
-	command := seam.WakeCreateCommand{CommandID: seam.OpaqueID(delivery.DeliveryID), ProducerRevision: teamsDeliveryRevision, Source: target, Destination: target, Binding: binding, RouteModel: route, ExpectedConfigRevision: delivery.Target.ExpectedConfigRevision, Input: seam.TextContent(message.Body), InboxOrigin: "agent", InboxSourceRef: teamsInboxSourceRef(message.SenderID, delivery.DeliveryID)}
-	return s.conversations.AdmitInboxWakeTx(ctx, tx, producer, command)
-}
-
 func teamsInboxSourceRef(senderID, deliveryID string) string {
 	return "Teams sender " + senderID + " delivery " + deliveryID
 }
 
-func (s *Store) linkDeliveryWakeTx(ctx context.Context, tx *ledger.WriteTx, deliveryID string, wake seam.WakeAdmission) error {
-	result, err := tx.Exec(ctx, `UPDATE teams_deliveries SET work_origin_id=?,enrollment_sequence=NULL,producer_revision=? WHERE delivery_id=? AND state='pending' AND work_origin_id IS NULL`, wake.WorkOriginID, wake.ProducerRevision, deliveryID)
+// queueWake puts one delivery into the target conversation's inbox and records
+// the work origin on the in-process delivery. It runs outside the store lock:
+// the producer's validator reads the store.
+func (s *Store) queueWake(ctx context.Context, message Message, delivery Delivery) error {
+	if s.conversations == nil {
+		return fmt.Errorf("teams: conversation work authority unavailable")
+	}
+	if delivery.Target == nil || !delivery.Target.Valid() {
+		return ErrTargetUnavailable
+	}
+	binding, legacy := delivery.Target.AdmissionBinding()
+	route, current := delivery.Target.AdmissionRouteModel()
+	if legacy == current {
+		return fmt.Errorf("teams: delivery provider selection is unavailable or ambiguous")
+	}
+	target := deliveryCoordinate(*delivery.Target)
+	identity := seam.WorkProducerIdentity{Kind: teamsDeliveryProducerKind, ResourceID: seam.OpaqueID(delivery.DeliveryID), PrincipalID: seam.OpaqueID(message.SenderID), StandingAgentID: target.StandingAgentID, ConversationID: target.ConversationID}
+	producer, err := s.conversations.NewWorkProducer(ctx, identity, s.deliveryValidator(identity))
 	if err != nil {
 		return err
 	}
-	changed, err := result.RowsAffected()
+	command := seam.WakeCreateCommand{CommandID: seam.OpaqueID(delivery.DeliveryID), ProducerRevision: teamsDeliveryRevision, Source: target, Destination: target, Binding: binding, RouteModel: route, ExpectedConfigRevision: delivery.Target.ExpectedConfigRevision, Input: seam.TextContent(message.Body), InboxOrigin: "agent", InboxSourceRef: teamsInboxSourceRef(message.SenderID, delivery.DeliveryID)}
+	wake, err := s.conversations.AdmitInboxWakeTx(ctx, nil, producer, command)
 	if err != nil {
 		return err
 	}
-	if changed != 1 {
-		return fmt.Errorf("teams: delivery work origin linkage was not retained")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec, ok := s.dels[delivery.DeliveryID]
+	if !ok {
+		return fmt.Errorf("teams: delivery %q disappeared while its wake was queued", delivery.DeliveryID)
 	}
+	for _, item := range rec.ds {
+		if item.DeliveryID == delivery.DeliveryID {
+			item.WorkOriginID, item.ProducerRevision = string(wake.WorkOriginID), wake.ProducerRevision
+		}
+	}
+	s.log.Info("teams.wake_queued", "message_id", message.MessageID, "delivery_id", delivery.DeliveryID, "work_origin_id", wake.WorkOriginID, "conversation_id", delivery.ConversationID)
 	return nil
-}
-
-func (s *Store) deliveryProducerTx(ctx context.Context, tx *ledger.WriteTx, identity seam.WorkProducerIdentity) (*conversation.WorkProducer, error) {
-	if s == nil || s.ledger == nil || s.conversations == nil || tx == nil || !tx.BelongsTo(s.ledger) {
-		return nil, fmt.Errorf("teams: delivery producer authority unavailable")
-	}
-	return s.conversations.NewWorkProducer(ctx, identity, s.deliveryValidator(identity))
 }
 
 func (s *Store) OpenProducer(ctx, lifetime context.Context, resourceID seam.OpaqueID) (*conversation.WorkProducer, seam.WorkProducerIdentity, error) {
 	if s == nil || s.ledger == nil || s.conversations == nil || lifetime == nil || resourceID == "" {
 		return nil, seam.WorkProducerIdentity{}, fmt.Errorf("teams: delivery producer authority unavailable")
 	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return nil, seam.WorkProducerIdentity{}, err
+	s.mu.Lock()
+	rec, ok := s.dels[string(resourceID)]
+	if !ok {
+		s.mu.Unlock()
+		return nil, seam.WorkProducerIdentity{}, fmt.Errorf("teams: delivery %q is not known to this process", resourceID)
 	}
-	defer tx.Close()
-	var sender, targetAgent, conversationID, targetJSON string
-	err = tx.QueryRow(ctx, `SELECT m.sender_id,d.target_agent_id,COALESCE(d.conversation_id,''),COALESCE(d.target_json,'')
- FROM teams_deliveries d JOIN teams_messages m ON m.message_id=d.message_id WHERE d.delivery_id=?`, string(resourceID)).Scan(&sender, &targetAgent, &conversationID, &targetJSON)
-	if err != nil {
-		return nil, seam.WorkProducerIdentity{}, err
+	sender, target := rec.m.SenderID, s.targets[string(resourceID)]
+	var targetAgent, conversationID string
+	for _, item := range rec.ds {
+		if item.DeliveryID == string(resourceID) {
+			targetAgent, conversationID = item.TargetAgentID, item.ConversationID
+		}
 	}
+	s.mu.Unlock()
 	identity := seam.WorkProducerIdentity{Kind: teamsDeliveryProducerKind, ResourceID: resourceID, PrincipalID: seam.OpaqueID(sender), StandingAgentID: seam.OpaqueID(targetAgent), ConversationID: seam.OpaqueID(conversationID)}
-	if err := validateDeliveryResource(sender, targetAgent, conversationID, targetJSON, identity); err != nil {
+	if err := validateDeliveryResource(sender, targetAgent, conversationID, target, identity); err != nil {
 		return nil, seam.WorkProducerIdentity{}, fmt.Errorf("teams: delivery target is unavailable")
 	}
 	producer, err := s.conversations.NewWorkProducer(lifetime, identity, s.deliveryValidator(identity))
@@ -93,28 +90,33 @@ func (s *Store) OpenProducer(ctx, lifetime context.Context, resourceID seam.Opaq
 }
 
 func (s *Store) deliveryValidator(identity seam.WorkProducerIdentity) conversation.WorkProducerValidator {
-	return func(ctx context.Context, tx *ledger.WriteTx, got seam.WorkProducerIdentity, revision int64) error {
+	return func(_ context.Context, _ *ledger.WriteTx, got seam.WorkProducerIdentity, revision int64) error {
 		if revision != teamsDeliveryRevision || got != identity {
 			return fmt.Errorf("teams: delivery producer revision or identity changed")
 		}
-		var sender, targetAgent, conversationID, targetJSON string
-		err := tx.QueryRow(ctx, `SELECT m.sender_id,d.target_agent_id,COALESCE(d.conversation_id,''),COALESCE(d.target_json,'') FROM teams_deliveries d JOIN teams_messages m ON m.message_id=d.message_id WHERE d.delivery_id=?`, string(identity.ResourceID)).Scan(&sender, &targetAgent, &conversationID, &targetJSON)
-		if err == sql.ErrNoRows {
+		s.mu.Lock()
+		rec, ok := s.dels[string(identity.ResourceID)]
+		if !ok {
+			s.mu.Unlock()
 			return fmt.Errorf("teams: delivery resource is missing")
 		}
-		if err != nil {
-			return err
+		sender, target := rec.m.SenderID, s.targets[string(identity.ResourceID)]
+		var targetAgent, conversationID string
+		for _, item := range rec.ds {
+			if item.DeliveryID == string(identity.ResourceID) {
+				targetAgent, conversationID = item.TargetAgentID, item.ConversationID
+			}
 		}
-		return validateDeliveryResource(sender, targetAgent, conversationID, targetJSON, identity)
+		s.mu.Unlock()
+		return validateDeliveryResource(sender, targetAgent, conversationID, target, identity)
 	}
 }
 
-func validateDeliveryResource(sender, targetAgent, conversationID, targetJSON string, identity seam.WorkProducerIdentity) error {
+func validateDeliveryResource(sender, targetAgent, conversationID string, target *DeliveryTarget, identity seam.WorkProducerIdentity) error {
 	if identity.Kind != teamsDeliveryProducerKind || sender != string(identity.PrincipalID) || targetAgent != string(identity.StandingAgentID) || conversationID != string(identity.ConversationID) {
 		return fmt.Errorf("teams: delivery resource identity changed")
 	}
-	var target DeliveryTarget
-	if json.Unmarshal([]byte(targetJSON), &target) != nil || !target.Valid() || !target.AdmissionSelectionValid() || target.StandingAgentID != targetAgent || target.ConversationID != conversationID {
+	if target == nil || !target.Valid() || !target.AdmissionSelectionValid() || target.StandingAgentID != targetAgent || target.ConversationID != conversationID {
 		return fmt.Errorf("teams: delivery target evidence is invalid")
 	}
 	return nil
