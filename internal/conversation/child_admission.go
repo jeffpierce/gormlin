@@ -152,28 +152,20 @@ func (s *Store) admitChild(ctx context.Context, producer *WorkProducer, input se
 		return out, err
 	}
 	prepared := preparedSelection.inner
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return out, err
-	}
-	defer tx.Rollback()
-	out, err = s.admitChildPreparedTx(ctx, tx, producer, prepared, parentBinding, parentRouteModel)
+	out, err = s.admitChildPreparedTx(ctx, nil, producer, prepared, parentBinding, parentRouteModel)
 	if err != nil {
 		return out, err
 	}
 	if len(hooks) == 1 && hooks[0] != nil {
-		if err = hooks[0](ctx, tx, out); err != nil {
+		if err = hooks[0](ctx, nil, out); err != nil {
 			return out, err
 		}
 	}
-	if err = tx.Commit(); err != nil {
-		return out, err
-	}
 	if s.log != nil {
-		s.log.Info("conversation: child admission committed", "module", "conversation", "receipt", true,
+		s.log.Info("conversation: child admitted", "module", "conversation",
 			"work_origin_id", out.WorkOriginID, "command_id", out.CommandID, "operation_id", out.OperationID,
 			"source_conversation_id", out.Source.ConversationID, "child_conversation_id", out.Child.ConversationID,
-			"catalog_revision", out.CatalogRevision, "execution_enrolled", parentBinding != nil || parentRouteModel != nil)
+			"execution_enrolled", parentBinding != nil || parentRouteModel != nil)
 	}
 	return out, nil
 }

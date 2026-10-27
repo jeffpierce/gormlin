@@ -3,10 +3,8 @@ package conversation
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -23,91 +21,69 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 	if err != nil {
 		return page, err
 	}
-	tx, err := s.ledger.BeginRead(ctx)
+	origins, err := s.childOriginList()
 	if err != nil {
 		return page, err
 	}
-	defer tx.Close()
-	query := `SELECT w.work_origin_id,w.operation_id,w.result_json,w.accepted_command_json,w.created_at,
-	 w.child_conversation_id,w.child_standing_agent_id,w.source_conversation_id,w.root_conversation_id,
-	 m.title,m.metadata_revision,COALESCE(m.parent_conversation_id,''),''
-	 FROM work_origins w JOIN conversation_metadata m ON m.conversation_id=w.child_conversation_id
-	 WHERE w.principal_id=? AND w.origin_kind='child'`
-	args := []any{string(principal)}
+	var scope map[seam.OpaqueID]bool
 	if parentConversationID != "" {
-		parents, scopeErr := recordedConversationPredecessorsTx(ctx, tx, parentConversationID)
+		parents, scopeErr := recordedConversationPredecessorsTx(ctx, nil, parentConversationID)
 		if scopeErr != nil {
 			return page, scopeErr
 		}
-		placeholders := make([]string, len(parents))
-		for i, id := range parents {
-			placeholders[i] = "?"
-			args = append(args, string(id))
+		scope = make(map[seam.OpaqueID]bool, len(parents))
+		for _, id := range parents {
+			scope[id] = true
 		}
-		query += ` AND w.source_conversation_id IN (` + strings.Join(placeholders, ",") + `)`
-	}
-	query += ` AND (?='' OR w.created_at>? OR (w.created_at=? AND w.work_origin_id>?)) ORDER BY w.created_at,w.work_origin_id LIMIT ?`
-	args = append(args, cursor.CreatedAt, cursor.CreatedAt, cursor.CreatedAt, string(cursor.WorkOriginID), limit+1)
-	rows, err := tx.Query(ctx, query, args...)
-	if err != nil {
-		return page, err
 	}
 	type item struct {
-		origin, admission, receipt, command, created, conversation, agent, parent, root, title, parentMeta string
-		metadataRevision                                                                                   int64
-		upstream                                                                                           sql.NullString
+		rec              childOriginRecord
+		created          string
+		title            string
+		metadataRevision int64
+		parentMeta       string
 	}
 	list := make([]item, 0, limit+1)
-	for rows.Next() {
-		var x item
-		if err := rows.Scan(&x.origin, &x.admission, &x.receipt, &x.command, &x.created, &x.conversation, &x.agent, &x.parent, &x.root, &x.title, &x.metadataRevision, &x.parentMeta, &x.upstream); err != nil {
-			rows.Close()
-			return page, err
+	for _, rec := range origins {
+		adm := rec.Admission
+		created := adm.CreatedAt.UTC().Format(time.RFC3339Nano)
+		if adm.Producer.PrincipalID != principal || (scope != nil && !scope[adm.Source.ConversationID]) {
+			continue
 		}
-		list = append(list, x)
+		if cursor.CreatedAt != "" && !(created > cursor.CreatedAt || (created == cursor.CreatedAt && string(adm.WorkOriginID) > string(cursor.WorkOriginID))) {
+			continue
+		}
+		title, revision, parentMeta, metaErr := joinConversationMeta(ctx, adm.Child.ConversationID)
+		if metaErr != nil {
+			return page, metaErr
+		}
+		list = append(list, item{rec: rec, created: created, title: title, metadataRevision: revision, parentMeta: parentMeta})
+		if len(list) > limit {
+			break
+		}
 	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return page, err
-	}
-	rows.Close()
 	page.Available = true
 	if len(list) > limit {
 		list = list[:limit]
 		last := list[len(list)-1]
 		page.NextCursor, err = makeWorkerRosterCursor(workerRosterCursor{ParentConversationID: parentConversationID,
-			CreatedAt: last.created, WorkOriginID: seam.OpaqueID(last.origin)})
+			CreatedAt: last.created, WorkOriginID: last.rec.Admission.WorkOriginID})
 		if err != nil {
 			return seam.WorkerRosterPage{}, err
 		}
 	}
 	for _, x := range list {
-		var admission seam.ChildAdmission
-		if len(x.receipt) > maxJournalPayload || json.Unmarshal([]byte(x.receipt), &admission) != nil || admission.WorkOriginID != seam.OpaqueID(x.origin) {
-			return seam.WorkerRosterPage{}, admissionProtocol("worker_roster_receipt", "A retained child receipt is inconsistent.")
+		admission := x.rec.Admission
+		row := seam.WorkerRosterRow{WorkOriginID: admission.WorkOriginID, AdmissionOperationID: admission.OperationID, ConversationID: admission.Child.ConversationID, StandingAgentID: admission.Child.StandingAgentID, ParentConversationID: admission.Source.ConversationID, RootConversationID: admission.RootConversationID, Title: x.title, MetadataRevision: x.metadataRevision, State: seam.WorkerRosterAdmitted, Reason: "child_admitted_no_invocation", CreatedAt: admission.CreatedAt}
+		if rm := x.rec.Command.RouteModel; rm != nil {
+			row.RequestedModel = rm.VendorModelID
 		}
-		t, err := time.Parse(time.RFC3339Nano, x.created)
-		if err != nil {
-			return seam.WorkerRosterPage{}, err
-		}
-		row := seam.WorkerRosterRow{WorkOriginID: seam.OpaqueID(x.origin), AdmissionOperationID: seam.OpaqueID(x.admission), ConversationID: seam.OpaqueID(x.conversation), StandingAgentID: seam.OpaqueID(x.agent), ParentConversationID: seam.OpaqueID(x.parent), RootConversationID: seam.OpaqueID(x.root), Title: x.title, MetadataRevision: x.metadataRevision, State: seam.WorkerRosterAdmitted, Reason: "child_admitted_no_invocation", CreatedAt: t}
-		var cmd struct {
-			RouteModel *seam.RouteModelCoordinate   `json:"route_model"`
-			Binding    seam.WorkBindingIntent       `json:"binding"`
-			Upstream   *seam.UpstreamWorkCoordinate `json:"upstream"`
-		}
-		if len(x.command) > maxJournalPayload || json.Unmarshal([]byte(x.command), &cmd) != nil {
-			return seam.WorkerRosterPage{}, admissionProtocol("worker_roster_command", "A retained child command is inconsistent.")
-		}
-		if cmd.RouteModel != nil {
-			row.RequestedModel = cmd.RouteModel.VendorModelID
-		}
-		row.Upstream = cmd.Upstream
+		row.Upstream = x.rec.Command.Upstream
 		key, keyErr := producerKey(admission.Producer)
 		if keyErr != nil {
 			return seam.WorkerRosterPage{}, keyErr
 		}
-		inv, invErr := readLatestWorkInvocationTx(ctx, tx, key, admission.WorkOriginID, s.transcriptFiles)
+		inv, invErr := readLatestWorkInvocationTx(ctx, nil, key, admission.WorkOriginID, s.transcriptFiles)
 		if invErr == nil {
 			row.OperationID = inv.Invocation.Accepted.OperationID
 			row.InvocationSequence = inv.Invocation.Sequence
@@ -116,14 +92,14 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 			if inv.Invocation.Accepted.SelectedRouteModel != nil {
 				row.ActualModel = inv.Invocation.Accepted.SelectedRouteModel.VendorModelID
 			}
-			if err := readOriginalWorkResultTx(ctx, tx, &inv, s.transcriptFiles); err != nil {
+			if err := readOriginalWorkResultTx(ctx, nil, &inv, s.transcriptFiles); err != nil {
 				return seam.WorkerRosterPage{}, err
 			}
 			producer, identity, _, openErr := s.OpenMessageWorkProducer(ctx, ctx, admission.Producer.ResourceID)
 			if openErr != nil {
 				missing, missingErr := false, error(nil)
 				if errors.Is(openErr, sql.ErrNoRows) {
-					missing, missingErr = workerRosterProducerResourceMissingTx(ctx, tx, principal, admission)
+					missing, missingErr = workerRosterProducerResourceMissingTx(ctx, nil, principal, admission)
 				}
 				if missingErr != nil {
 					return seam.WorkerRosterPage{}, missingErr
@@ -131,7 +107,7 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 				if !missing {
 					return seam.WorkerRosterPage{}, openErr
 				}
-				operatorStop, factsErr := readWorkerRosterMissingParentFacts(ctx, s, tx, admission, &inv, &row)
+				operatorStop, factsErr := readWorkerRosterMissingParentFacts(ctx, s, nil, admission, &inv, &row)
 				if factsErr != nil {
 					return seam.WorkerRosterPage{}, factsErr
 				}
@@ -149,7 +125,7 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 			if identity != admission.Producer {
 				return seam.WorkerRosterPage{}, producerUnavailable("worker_roster_producer_identity")
 			}
-			execution, executionErr := s.ReadWorkExecutionTx(ctx, tx, producer, admission.WorkOriginID)
+			execution, executionErr := s.ReadWorkExecutionTx(ctx, nil, producer, admission.WorkOriginID)
 			if executionErr != nil && !isExecutionEnrollmentMissing(executionErr) {
 				return seam.WorkerRosterPage{}, executionErr
 			}
@@ -177,7 +153,7 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 			if openErr != nil {
 				missing, missingErr := false, error(nil)
 				if errors.Is(openErr, sql.ErrNoRows) {
-					missing, missingErr = workerRosterProducerResourceMissingTx(ctx, tx, principal, admission)
+					missing, missingErr = workerRosterProducerResourceMissingTx(ctx, nil, principal, admission)
 				}
 				if missingErr != nil {
 					return seam.WorkerRosterPage{}, missingErr
@@ -185,7 +161,7 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 				if !missing {
 					return seam.WorkerRosterPage{}, openErr
 				}
-				stop, stopErr := readChildStopForIdentityTx(ctx, tx, admission.Producer, admission.WorkOriginID)
+				stop, stopErr := readChildStopForIdentityTx(ctx, nil, admission.Producer, admission.WorkOriginID)
 				if stopErr != nil {
 					return seam.WorkerRosterPage{}, stopErr
 				}
@@ -201,7 +177,7 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 			if identity != admission.Producer {
 				return seam.WorkerRosterPage{}, producerUnavailable("worker_roster_producer_identity")
 			}
-			stop, stopErr := readChildStopTx(ctx, tx, producer, admission.WorkOriginID)
+			stop, stopErr := readChildStopTx(ctx, nil, producer, admission.WorkOriginID)
 			if stopErr != nil {
 				return seam.WorkerRosterPage{}, stopErr
 			}

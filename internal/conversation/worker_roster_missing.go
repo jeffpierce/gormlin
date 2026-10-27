@@ -2,48 +2,42 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func workerRosterProducerResourceMissingTx(ctx context.Context, tx catalogReader, principal seam.OpaqueID, admission seam.ChildAdmission) (bool, error) {
-	key, err := producerKey(admission.Producer)
+func workerRosterProducerResourceMissingTx(ctx context.Context, _ catalogReader, principal seam.OpaqueID, admission seam.ChildAdmission) (bool, error) {
+	var found bool
+	for _, rec := range allLoadedChildOrigins() {
+		if rec.Admission.WorkOriginID != admission.WorkOriginID || rec.Admission.Producer.PrincipalID != principal {
+			continue
+		}
+		if rec.Admission.Producer != admission.Producer {
+			return false, admissionProtocol("worker_roster_producer_identity", "The retained child producer identity is inconsistent.")
+		}
+		found = true
+	}
+	if !found {
+		return false, conversationMissing("worker_roster_origin_missing")
+	}
+	_, present, err := joinDispatchIntent(ctx, admission.Producer.ResourceID)
 	if err != nil {
 		return false, err
 	}
-	var savedKey, kind, resource, savedPrincipal, standing, conversation, originKind string
-	err = tx.QueryRow(ctx, `SELECT producer_key,producer_kind,resource_id,principal_id,standing_agent_id,producer_conversation_id,origin_kind
-	 FROM work_origins WHERE work_origin_id=? AND principal_id=?`, string(admission.WorkOriginID), string(principal)).Scan(
-		&savedKey, &kind, &resource, &savedPrincipal, &standing, &conversation, &originKind)
-	if err != nil {
-		return false, err
-	}
-	identity := admission.Producer
-	if originKind != "child" || savedKey != key || kind != identity.Kind || resource != string(identity.ResourceID) ||
-		savedPrincipal != string(principal) || identity.PrincipalID != principal || standing != string(identity.StandingAgentID) ||
-		conversation != string(identity.ConversationID) {
-		return false, admissionProtocol("worker_roster_producer_identity", "The retained child producer identity is inconsistent.")
-	}
-	var present int
-	if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM dispatch_intents WHERE operation_id=?)", string(identity.ResourceID)).Scan(&present); err != nil {
-		return false, err
-	}
-	return present == 0, nil
+	return !present, nil
 }
 
 // Retain qualified enrollment, stop, and rollover facts without a live parent.
 func readWorkerRosterMissingParentFacts(ctx context.Context, s *Store, tx catalogReader, admission seam.ChildAdmission, inv *workInvocationStored, row *seam.WorkerRosterRow) (*seam.WorkOperatorStopReceipt, error) {
-	childStop, err := readChildStopForIdentityTx(ctx, tx, admission.Producer, admission.WorkOriginID)
+	childStop, err := readChildStopForIdentityTx(ctx, nil, admission.Producer, admission.WorkOriginID)
 	if err != nil {
 		return nil, err
 	}
 	if childStop != nil {
 		return nil, admissionProtocol("child_stop_invocation_present", "A stopped child already has an accepted invocation.")
 	}
-	operatorStop, err := readWorkOperatorStopForIdentityTx(ctx, tx, admission.Producer, admission.WorkOriginID, s.transcriptFiles)
+	operatorStop, err := readWorkOperatorStopForIdentityTx(ctx, nil, admission.Producer, admission.WorkOriginID, s.transcriptFiles)
 	if err != nil {
 		return nil, err
 	}
@@ -51,14 +45,14 @@ func readWorkerRosterMissingParentFacts(ctx context.Context, s *Store, tx catalo
 	if err != nil {
 		return nil, err
 	}
-	enrollment, err := s.readExecutionEnrollment(ctx, tx, key, admission.WorkOriginID)
+	enrollment, err := s.readExecutionEnrollment(ctx, nil, key, admission.WorkOriginID)
 	if isExecutionEnrollmentMissing(err) {
 		return operatorStop, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	target, err := coordinateTx(ctx, tx, enrollment.Target.ConversationID)
+	target, err := coordinateTx(ctx, nil, enrollment.Target.ConversationID)
 	if err != nil {
 		return nil, err
 	}
@@ -66,12 +60,11 @@ func readWorkerRosterMissingParentFacts(ctx context.Context, s *Store, tx catalo
 		return nil, generationStale("execution_target_identity")
 	}
 	row.CurrentTarget = &target
-	var commandID, phase, successorJSON string
-	err = tx.QueryRow(ctx, "SELECT command_id,phase,COALESCE(successor_json,'') FROM conversation_context_rollovers WHERE source_operation_id=?", inv.OperationID).Scan(&commandID, &phase, &successorJSON)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	commandID, phase, successorJSON, found, err := joinRolloverForSourceOperation(ctx, seam.OpaqueID(inv.OperationID))
+	if err != nil {
 		return nil, err
 	}
-	if err == nil {
+	if found {
 		row.RolloverCommandID = seam.OpaqueID(commandID)
 		switch phase {
 		case "started", "handoff_ready":
@@ -81,7 +74,7 @@ func readWorkerRosterMissingParentFacts(ctx context.Context, s *Store, tx catalo
 			if json.Unmarshal([]byte(successorJSON), &committed) != nil || committed.ConversationID == "" || committed.StandingAgentID != enrollment.Target.StandingAgentID {
 				return nil, admissionProtocol("work_rollover_successor", "The committed work successor is invalid.")
 			}
-			successor, err := coordinateTx(ctx, tx, committed.ConversationID)
+			successor, err := coordinateTx(ctx, nil, committed.ConversationID)
 			if err != nil {
 				return nil, err
 			}
@@ -91,7 +84,7 @@ func readWorkerRosterMissingParentFacts(ctx context.Context, s *Store, tx catalo
 			row.CurrentTarget = &successor
 		}
 	}
-	plan, _, err := readExecutionPlan(ctx, tx, admission.WorkOriginID)
+	plan, _, err := readExecutionPlan(ctx, nil, admission.WorkOriginID)
 	if err != nil {
 		return nil, err
 	}

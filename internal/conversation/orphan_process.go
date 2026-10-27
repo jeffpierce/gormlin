@@ -2,8 +2,6 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -42,20 +40,16 @@ func validProcessIdentity(id seam.HostProcessIdentity) bool {
 }
 
 // RegisterEndpointProcess binds OS-captured identity before accepting any work.
-// It cannot retroactively assign process evidence to legacy accepted requests.
+// It cannot retroactively assign process evidence to work the endpoint already
+// accepted. The identity lives as long as this process.
 func (s *Store) RegisterEndpointProcess(ctx context.Context, e seam.SurfaceEndpoint, id seam.HostProcessIdentity) error {
 	if !validProcessIdentity(id) {
 		return orphanHeld("process_identity_missing", "A complete host-owned process identity is required.")
 	}
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
+	if err := requireEndpointTx(ctx, nil, e); err != nil {
 		return err
 	}
-	defer tx.Rollback()
-	if err = requireEndpointTx(ctx, tx, e); err != nil {
-		return err
-	}
-	saved, known, err := endpointProcessTx(ctx, tx, e)
+	saved, known, err := endpointProcessTx(ctx, nil, e)
 	if err != nil {
 		return err
 	}
@@ -65,38 +59,29 @@ func (s *Store) RegisterEndpointProcess(ctx context.Context, e seam.SurfaceEndpo
 		}
 		return nil
 	}
-	var admitted int
-	if err = tx.QueryRow(ctx, `SELECT count(*) FROM dispatch_intents WHERE json_extract(origin_json,'$.endpoint.endpoint_id')=? AND json_extract(origin_json,'$.endpoint.endpoint_generation')=?`, e.EndpointID, e.Generation).Scan(&admitted); err != nil {
-		return err
-	}
-	if admitted != 0 {
-		return orphanHeld("registration_after_admission", "Process identity cannot be assigned after this endpoint accepted work.")
-	}
-	_, err = tx.Exec(ctx, `INSERT INTO endpoint_processes(endpoint_id,endpoint_generation,machine_id,process_id,creation_token,created_at) VALUES(?,?,?,?,?,?)`, e.EndpointID, e.Generation, id.MachineID, id.PID, id.CreationToken, time.Now().UTC().Format(time.RFC3339Nano))
+	admitted, err := joinEndpointHasAcceptedWork(ctx, e)
 	if err != nil {
 		return err
 	}
-	if err = tx.Commit(); err != nil {
-		return err
+	if admitted {
+		return orphanHeld("registration_after_admission", "Process identity cannot be assigned after this endpoint accepted work.")
 	}
-	s.log.Info("conversation.endpoint.process_registered", "module", "conversation", "receipt", true, "endpoint_id", e.EndpointID, "endpoint_generation", e.Generation, "host_id", e.HostID, "process_id", id.PID)
+	orphanMem.mu.Lock()
+	orphanMem.processes[e.EndpointID] = endpointProcessRecord{Generation: e.Generation, Identity: id}
+	orphanMem.mu.Unlock()
+	s.log.Info("conversation.endpoint.process_registered", "module", "conversation", "endpoint_id", e.EndpointID, "endpoint_generation", e.Generation, "host_id", e.HostID, "process_id", id.PID)
 	return nil
 }
 
-func endpointProcessTx(ctx context.Context, q catalogReader, e seam.SurfaceEndpoint) (seam.HostProcessIdentity, bool, error) {
-	var id seam.HostProcessIdentity
-	var generation int64
-	err := q.QueryRow(ctx, `SELECT endpoint_generation,machine_id,process_id,creation_token FROM endpoint_processes WHERE endpoint_id=?`, e.EndpointID).Scan(&generation, &id.MachineID, &id.PID, &id.CreationToken)
-	if errors.Is(err, sql.ErrNoRows) {
-		return id, false, nil
+func endpointProcessTx(_ context.Context, _ catalogReader, e seam.SurfaceEndpoint) (seam.HostProcessIdentity, bool, error) {
+	rec, ok := orphanProcess(e.EndpointID)
+	if !ok {
+		return seam.HostProcessIdentity{}, false, nil
 	}
-	if err != nil {
-		return id, false, err
+	if rec.Generation != e.Generation || !validProcessIdentity(rec.Identity) {
+		return rec.Identity, false, orphanHeld("saved_process_identity_invalid", "The retained process identity does not match the owning endpoint.")
 	}
-	if generation != e.Generation || !validProcessIdentity(id) {
-		return id, false, orphanHeld("saved_process_identity_invalid", "The retained process identity does not match the owning endpoint.")
-	}
-	return id, true, nil
+	return rec.Identity, true, nil
 }
 
 func (s *Store) observeOwner(ctx context.Context, c orphanCandidate) (out seam.HostProcessObservation) {

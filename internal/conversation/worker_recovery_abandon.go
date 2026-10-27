@@ -16,18 +16,12 @@ func (s *Store) AbandonNativeWorkerRecovery(ctx context.Context, inv seam.Worker
 	if err != nil {
 		return reply, err
 	}
-	tx, err := s.ledger.BeginRead(ctx)
+	accepted, _, err := validateRecoverySourcePrincipal(ctx, nil, inv.Actor, r.OperationID)
 	if err != nil {
-		return reply, err
-	}
-	accepted, _, err := validateRecoverySourcePrincipal(ctx, tx, inv.Actor, r.OperationID)
-	if err != nil {
-		tx.Close()
 		return reply, err
 	}
 	base := seam.OrphanReleaseReply{OperationID: r.OperationID, ConversationID: accepted.ConversationID, HeadID: r.ExpectedHeadID, Generation: *r.ExpectedGeneration}
-	request, err := readNativeAbandonRequestTx(ctx, tx, string(r.ObservationID), base)
-	tx.Close()
+	request, err := readNativeAbandonRequestTx(ctx, nil, string(r.ObservationID), base)
 	if err != nil {
 		return reply, err
 	}
@@ -61,10 +55,5 @@ func (s *Store) QualifyWorkerRecoveryRetry(ctx context.Context, inv seam.WorkerR
 }
 
 func validateRecoverySourcePrincipalFromRequest(ctx context.Context, s *Store, inv seam.WorkerRecoveryInvocation, source seam.OpaqueID) (seam.Accepted, seam.AcceptedOrigin, error) {
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return seam.Accepted{}, seam.AcceptedOrigin{}, err
-	}
-	defer tx.Close()
-	return validateRecoverySourcePrincipal(ctx, tx, inv.Actor, source)
+	return validateRecoverySourcePrincipal(ctx, nil, inv.Actor, source)
 }
