@@ -2,30 +2,34 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
+	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/ledger"
 )
 
-// operationAcceptedAtTx returns the original admission timestamp. Dispatch
-// intents are the authoritative accepted boundary. Legacy terminal rows with
-// no dispatch intent retain any prior timestamp; only rows with neither source
-// fall back to the terminal write time.
-func operationAcceptedAtTx(ctx context.Context, tx *ledger.WriteTx, operationID, terminalAt string) (string, error) {
-	var acceptedAt string
-	err := tx.QueryRow(ctx, `SELECT accepted_at FROM dispatch_intents WHERE operation_id=?`, operationID).Scan(&acceptedAt)
-	if err == nil {
-		return acceptedAt, nil
+var (
+	acceptedAtMu sync.Mutex
+	acceptedAt   = map[string]string{}
+)
+
+// recordOperationAcceptedAt retains the admission timestamp of an in-flight
+// operation. Admission calls it once; the first value wins.
+func recordOperationAcceptedAt(operationID, at string) {
+	acceptedAtMu.Lock()
+	defer acceptedAtMu.Unlock()
+	if _, ok := acceptedAt[operationID]; !ok {
+		acceptedAt[operationID] = at
 	}
-	if err != sql.ErrNoRows {
-		return "", err
-	}
-	err = tx.QueryRow(ctx, `SELECT accepted_at FROM operations WHERE operation_id=?`, operationID).Scan(&acceptedAt)
-	if err == nil {
-		return acceptedAt, nil
-	}
-	if err != sql.ErrNoRows {
-		return "", err
+}
+
+// operationAcceptedAtTx returns the original admission timestamp recorded by
+// recordOperationAcceptedAt. An operation whose admission this process never
+// saw (for example one recovered from a transcript) takes the terminal write time.
+func operationAcceptedAtTx(_ context.Context, _ *ledger.WriteTx, operationID, terminalAt string) (string, error) {
+	acceptedAtMu.Lock()
+	defer acceptedAtMu.Unlock()
+	if at, ok := acceptedAt[operationID]; ok {
+		return at, nil
 	}
 	return terminalAt, nil
 }

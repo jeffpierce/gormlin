@@ -6,7 +6,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func qualifyNativeCatalogTx(ctx context.Context, q nativeCatalogQuerier, query seam.NativeCatalogQuery, snapshot seam.NativeCatalogSnapshot) (nativeCatalogCandidate, error) {
+func qualifyNativeCatalogTx(ctx context.Context, _ nativeCatalogQuerier, query seam.NativeCatalogQuery, snapshot seam.NativeCatalogSnapshot) (nativeCatalogCandidate, error) {
 	var candidate nativeCatalogCandidate
 	if snapshot.ConfigRevision == 0 || query.ExpectedHeadID == "" || query.ExpectedGeneration < 0 ||
 		!nativeCatalogSelectionValid(query, snapshot) ||
@@ -16,65 +16,43 @@ func qualifyNativeCatalogTx(ctx context.Context, q nativeCatalogQuerier, query s
 	if err := snapshot.NativeHome.Validate(); err != nil {
 		return candidate, nativeCatalogUnavailable("native_home_invalid", "The native host home is unavailable.")
 	}
-	attachment, err := validateAttachmentTx(ctx, q, query.AttachmentCoordinate)
+	attachment, err := validateAttachmentTx(ctx, nil, query.AttachmentCoordinate)
 	if err != nil {
 		return candidate, err
 	}
-	coordinate, err := coordinateTx(ctx, q, query.ConversationID)
+	coordinate, err := coordinateTx(ctx, nil, query.ConversationID)
 	if err != nil {
 		return candidate, err
 	}
 	if coordinate.HeadID != query.ExpectedHeadID || coordinate.Generation != query.ExpectedGeneration {
 		return candidate, nativeCatalogStale("head_changed", "The conversation head changed; prepare a fresh native catalog refresh.")
 	}
-	var pending, active int
-	if err := q.QueryRow(ctx, `SELECT count(*) FROM provider_attempts WHERE conversation_id=? AND state='pending'`, string(query.ConversationID)).Scan(&pending); err != nil {
-		return candidate, err
-	}
-	if pending != 0 {
+	if len(pendingProviderAttempts(query.ConversationID)) != 0 {
 		return candidate, nativeCatalogUnavailable("provider_attempt_pending", "An unresolved provider attempt blocks native catalog refresh.")
 	}
-	if err := q.QueryRow(ctx, `SELECT count(*) FROM dispatch_intents WHERE conversation_id=? AND active=1`, string(query.ConversationID)).Scan(&active); err != nil {
-		return candidate, err
-	}
-	if active != 0 {
-		return candidate, nativeCatalogUnavailable("dispatch_active", "An active dispatch blocks native catalog refresh.")
-	}
-
-	rows, err := q.Query(ctx, `SELECT o.config_revision,r.receipt_id,r.receipt_json
-		FROM conversation_heads h
-		JOIN operations o ON o.message_id=h.message_id AND o.conversation_id=h.conversation_id
-		JOIN receipts r ON r.operation_id=o.operation_id
-		WHERE h.conversation_id=? AND h.head_id=? AND h.generation=?
-		  AND o.state='completed' AND r.outcome='completed'`, string(query.ConversationID), string(query.ExpectedHeadID), query.ExpectedGeneration)
+	active, err := activeDispatchFor(ctx, query.ConversationID)
 	if err != nil {
 		return candidate, err
 	}
-	defer rows.Close()
-	var count, configRevision int64
-	var receiptID, raw string
-	for rows.Next() {
-		count++
-		if count == 1 {
-			if err := rows.Scan(&configRevision, &receiptID, &raw); err != nil {
-				return candidate, err
-			}
-		}
+	if active {
+		return candidate, nativeCatalogUnavailable("dispatch_active", "An active dispatch blocks native catalog refresh.")
 	}
-	if err := rows.Err(); err != nil {
+	head, count, err := completedHeadReceiptAt(ctx, string(query.ConversationID), string(query.ExpectedHeadID))
+	if err != nil {
 		return candidate, err
 	}
-	if count != 1 {
+	if count != 1 || int(head.generation) != query.ExpectedGeneration {
 		return candidate, nativeCatalogUnavailable("completed_native_receipt_missing", "The exact completed native receipt is unavailable.")
 	}
+	configRevision, receiptID, raw := head.configRevision, head.receiptID, head.raw
 	if configRevision <= 0 {
 		return candidate, nativeCatalogUnavailable("receipt_config_invalid", "The completed native receipt has no valid configuration revision.")
 	}
-	var activeRevision int64
-	if err := q.QueryRow(ctx, `SELECT revision FROM configuration_active WHERE singleton=1`).Scan(&activeRevision); err != nil {
+	activeRevision, err := activeConfigRevision(ctx)
+	if err != nil {
 		return candidate, err
 	}
-	if activeRevision <= 0 || uint64(activeRevision) != snapshot.ConfigRevision {
+	if activeRevision == 0 || activeRevision != snapshot.ConfigRevision {
 		return candidate, nativeCatalogStale("config_changed", "The active configuration changed; prepare a fresh native catalog refresh.")
 	}
 	var receipt seam.Receipt

@@ -2,17 +2,15 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 func (s *Store) BeginNativeContextCompaction(ctx context.Context, intent seam.NativeContextCompactionIntent) error {
-	if s == nil || s.ledger == nil {
+	if s == nil {
 		return errors.New("conversation: native context compaction store is unavailable")
 	}
 	raw, err := json.Marshal(intent)
@@ -20,82 +18,60 @@ func (s *Store) BeginNativeContextCompaction(ctx context.Context, intent seam.Na
 		return admissionProtocol("native_compaction_intent_bound", "The native compaction intent is invalid or exceeds its storage bound.")
 	}
 	target := intent.Target
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
+	if err = validateNativeCompactionIntent(ctx, nil, intent); err != nil {
 		return err
 	}
-	defer tx.Rollback()
-	if err = validateNativeCompactionIntent(ctx, tx, intent); err != nil {
-		return err
-	}
-	var prior string
-	err = tx.QueryRow(ctx, `SELECT intent_json FROM conversation_native_context_compaction_intents WHERE operation_id=?`, string(target.OperationID)).Scan(&prior)
-	if err == nil {
+	live.mu.Lock()
+	defer live.mu.Unlock()
+	if _, exists := live.compactions[target.OperationID]; exists {
 		return admissionConflict("native_compaction_operation_reused", "This accepted operation already has a native compaction intent and cannot issue again.")
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return err
+	for _, c := range live.compactions {
+		t := c.intent.Target
+		if isUnresolvedCompaction(c.state) && t.ConversationID == target.ConversationID && t.HeadID == target.HeadID &&
+			t.Generation == target.Generation && c.intent.Decision.SourceReceipt == intent.Decision.SourceReceipt {
+			return admissionConflict("native_compaction_source_unresolved", "An earlier native compaction on this accepted source has an unresolved effect.")
+		}
 	}
-	if err = validateNativeCompactionTarget(ctx, tx, target, true); err != nil {
-		return err
-	}
-	var unresolved string
-	err = tx.QueryRow(ctx, `SELECT operation_id FROM conversation_native_context_compaction_intents
-		WHERE conversation_id=? AND head_id=? AND generation=? AND source_receipt_id=? AND state IN ('pending','unknown')`,
-		string(target.ConversationID), string(target.HeadID), target.Generation, string(intent.Decision.SourceReceipt)).Scan(&unresolved)
-	if err == nil {
-		return admissionConflict("native_compaction_source_unresolved", "An earlier native compaction on this accepted source has an unresolved effect.")
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
-	now := intent.CreatedAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00")
-	_, err = tx.Exec(ctx, `INSERT INTO conversation_native_context_compaction_intents(
-		operation_id,conversation_id,head_id,generation,source_receipt_id,intent_json,state,cause_json,created_at,updated_at)
-		VALUES(?,?,?,?,?,?,'pending',NULL,?,?)`, string(target.OperationID), string(target.ConversationID), string(target.HeadID),
-		target.Generation, string(intent.Decision.SourceReceipt), string(raw), now, now)
-	if err != nil {
-		return fmt.Errorf("conversation: retain native compaction intent: %w", err)
-	}
-	return tx.Commit()
+	now := intent.CreatedAt.UTC()
+	live.compactions[target.OperationID] = &liveCompaction{intent: intent, state: seam.NativeCompactionPending, created: now, updated: now}
+	s.log.Info("conversation.native_compaction.begun", "module", "conversation", "operation_id", target.OperationID,
+		"conversation_id", target.ConversationID, "head_id", target.HeadID, "generation", target.Generation, "state", seam.NativeCompactionPending)
+	return nil
 }
 
 func (s *Store) ResolveNativeContextCompaction(ctx context.Context, target seam.ContextCheckpointTarget, state string, cause *seam.UnderlyingCause) error {
-	if s == nil || s.ledger == nil {
+	if s == nil {
 		return errors.New("conversation: native context compaction store is unavailable")
 	}
 	if state != seam.NativeCompactionUnknown && state != seam.NativeCompactionRefused {
 		return admissionProtocol("native_compaction_outcome", "The native compaction outcome is invalid.")
 	}
-	causeRaw, err := boundedCompactionCause(cause)
-	if err != nil {
+	if _, err := boundedCompactionCause(cause); err != nil {
 		return err
 	}
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return err
+	live.mu.Lock()
+	defer live.mu.Unlock()
+	c, ok := live.compactions[target.OperationID]
+	if !ok || c.intent.Target.ConversationID != target.ConversationID || c.intent.Target.HeadID != target.HeadID || c.intent.Target.Generation != target.Generation {
+		return admissionConflict("native_compaction_intent_missing", "No native compaction intent is retained for this operation and head.")
 	}
-	defer tx.Rollback()
-	var old, oldCause string
-	err = tx.QueryRow(ctx, `SELECT state,COALESCE(cause_json,'') FROM conversation_native_context_compaction_intents WHERE operation_id=? AND conversation_id=? AND head_id=? AND generation=?`,
-		string(target.OperationID), string(target.ConversationID), string(target.HeadID), target.Generation).Scan(&old, &oldCause)
-	if err != nil {
-		return err
-	}
-	if old == state && oldCause == causeRaw {
+	if c.state == state && reflectCause(c.cause, cause) {
 		return nil
 	}
-	if old != seam.NativeCompactionPending {
+	if c.state != seam.NativeCompactionPending {
 		return admissionConflict("native_compaction_outcome_changed", "The retained native compaction outcome is already final.")
 	}
-	var encoded any
-	if causeRaw != "" {
-		encoded = causeRaw
+	c.state, c.cause, c.updated = state, cause, time.Now().UTC()
+	s.log.Info("conversation.native_compaction.resolved", "module", "conversation", "operation_id", target.OperationID, "state", state, "cause_type", cause.Type)
+	return nil
+}
+
+func reflectCause(a, b *seam.UnderlyingCause) bool {
+	if a == nil || b == nil {
+		return a == b
 	}
-	_, err = tx.Exec(ctx, `UPDATE conversation_native_context_compaction_intents SET state=?,cause_json=?,updated_at=? WHERE operation_id=? AND state='pending'`,
-		state, encoded, time.Now().UTC().Format("2006-01-02T15:04:05.999999999Z07:00"), string(target.OperationID))
-	if err != nil {
-		return err
-	}
-	return tx.Commit()
+	left, _ := json.Marshal(a)
+	right, _ := json.Marshal(b)
+	return string(left) == string(right)
 }

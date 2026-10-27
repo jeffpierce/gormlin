@@ -28,16 +28,11 @@ type nativeCatalogCandidate struct {
 func (s *Store) InspectNativeCatalog(ctx context.Context, query seam.NativeCatalogQuery, snapshot seam.NativeCatalogSnapshot) (offer seam.NativeCatalogOffer, err error) {
 	offer.Conversation = seam.ConversationCoordinate{ConversationID: query.ConversationID}
 	offer.Snapshot, offer.ProviderEffect = snapshot, false
-	tx, err := s.ledger.BeginRead(ctx)
+	offer.Conversation, err = coordinateTx(ctx, nil, query.ConversationID)
 	if err != nil {
 		return offer, err
 	}
-	defer tx.Close()
-	offer.Conversation, err = coordinateTx(ctx, tx, query.ConversationID)
-	if err != nil {
-		return offer, err
-	}
-	candidate, qualifyErr := qualifyNativeCatalogTx(ctx, tx, query, snapshot)
+	candidate, qualifyErr := qualifyNativeCatalogTx(ctx, nil, query, snapshot)
 	if qualifyErr == nil {
 		offer.Available, offer.Reason = true, "Ready to prepare a native tool refresh."
 		offer.Fingerprint, offer.SourceReceiptID, offer.SourceSessionID = candidate.fingerprint, candidate.sourceReceipt, candidate.sourceSession
@@ -49,7 +44,7 @@ func (s *Store) InspectNativeCatalog(ctx context.Context, query seam.NativeCatal
 			return offer, qualifyErr
 		}
 	}
-	offer.Refresh, err = latestNativeCatalogRefreshTx(ctx, tx, query.ConversationID)
+	offer.Refresh, err = latestNativeCatalogRefreshTx(ctx, nil, query.ConversationID)
 	if err != nil {
 		return offer, err
 	}
@@ -60,7 +55,7 @@ func (s *Store) InspectNativeCatalog(ctx context.Context, query seam.NativeCatal
 			offer.PendingStale = true
 		}
 		if qualifyErr == nil {
-			stored, readErr := loadNativeCatalogRefreshByCommandTx(ctx, tx, offer.Refresh.CommandID)
+			stored, readErr := loadNativeCatalogRefreshByCommandTx(ctx, nil, offer.Refresh.CommandID)
 			if readErr != nil {
 				return offer, readErr
 			}
@@ -76,12 +71,7 @@ func (s *Store) LoadNativeCatalogRefresh(ctx context.Context, cmd seam.SendComma
 	if cmd.Origin == nil || cmd.Origin.Kind != "local-gui" {
 		return nil, nil
 	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Close()
-	stored, err := loadNativeCatalogRefreshByConversationTx(ctx, tx, cmd.ConversationID)
+	stored, err := loadNativeCatalogRefreshByConversationTx(ctx, nil, cmd.ConversationID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -98,7 +88,7 @@ func (s *Store) LoadNativeCatalogRefresh(ctx context.Context, cmd seam.SendComma
 		return nil, err
 	}
 	query := nativeCatalogQueryForCommand(cmd, snapshot)
-	candidate, err := qualifyNativeCatalogTx(ctx, tx, query, snapshot)
+	candidate, err := qualifyNativeCatalogTx(ctx, nil, query, snapshot)
 	if err != nil {
 		return nil, err
 	}
@@ -108,7 +98,7 @@ func (s *Store) LoadNativeCatalogRefresh(ctx context.Context, cmd seam.SendComma
 	if err := validateStoredNativeCatalogRefresh(stored, candidate, cmd); err != nil {
 		return nil, err
 	}
-	if err := validateNativeCatalogRefreshPrincipalTx(ctx, tx, stored, cmd.Origin.Endpoint); err != nil {
+	if err := validateNativeCatalogRefreshPrincipalTx(ctx, nil, stored, cmd.Origin.Endpoint); err != nil {
 		return nil, err
 	}
 	if accepted.NativeCatalogRefresh != nil {
@@ -165,28 +155,18 @@ func validateNativeCatalogRefreshRef(ref seam.NativeCatalogRefreshRef, candidate
 	return nil
 }
 
-func latestNativeCatalogRefreshTx(ctx context.Context, q catalogReader, conversationID seam.OpaqueID) (*seam.NativeCatalogRefreshState, error) {
-	var state seam.NativeCatalogRefreshState
-	var raw, status string
-	var operation sql.NullString
-	err := q.QueryRow(ctx, `SELECT command_id,receipt_id,source_receipt_id,source_session_id,
-		expected_head_id,expected_generation,snapshot_json,state,operation_id
-		FROM native_catalog_refreshes WHERE conversation_id=? ORDER BY rowid DESC LIMIT 1`, string(conversationID)).
-		Scan(&state.CommandID, &state.ReceiptID, &state.SourceReceiptID, &state.SourceSessionID, &state.HeadID, &state.Generation, &raw, &status, &operation)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+func latestNativeCatalogRefreshTx(_ context.Context, _ catalogReader, conversationID seam.OpaqueID) (*seam.NativeCatalogRefreshState, error) {
+	live.mu.Lock()
+	defer live.mu.Unlock()
+	for i := len(live.refreshes) - 1; i >= 0; i-- {
+		r := live.refreshes[i]
+		if r.conversationID != conversationID {
+			continue
+		}
+		state := seam.NativeCatalogRefreshState{NativeCatalogRefreshRef: r.ref, State: r.state, OperationID: r.operationID}
+		return &state, nil
 	}
-	if err != nil {
-		return nil, err
-	}
-	if err := json.Unmarshal([]byte(raw), &state.Snapshot); err != nil {
-		return nil, err
-	}
-	state.State = status
-	if operation.Valid {
-		state.OperationID = seam.OpaqueID(operation.String)
-	}
-	return &state, nil
+	return nil, nil
 }
 
 func nativeCatalogUnavailable(reason, message string) error {
