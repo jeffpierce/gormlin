@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/ledger"
@@ -13,27 +14,47 @@ import (
 const owner = "goal-efficiency"
 const timeFormat = time.RFC3339Nano
 
+// settingsSection is the settings.json section this package owns: the
+// operator's rubric versions. Acceptances are kept in the goal files they are
+// about; assessments are numbers computed from the usage log and goal files,
+// so they live only in memory and are recomputed on demand.
+const settingsSection = "goal_efficiency"
+
+type rubricSettings struct {
+	Rubrics []seam.GoalEfficiencyRubricVersion `json:"rubrics"`
+}
+
+// acceptanceHome is implemented by the goal authority (*goals.Store), which
+// keeps acceptance events inside each goal's job file.
+type acceptanceHome interface {
+	AppendEfficiencyAcceptance(context.Context, seam.GoalEfficiencyAcceptanceEvent) error
+	EfficiencyAcceptances(ctx context.Context, principal, goal, standing seam.OpaqueID) ([]seam.GoalEfficiencyAcceptanceEvent, error)
+}
+
 type Service struct {
-	ledger   *ledger.Ledger
+	ledger   *ledger.Ledger // kept for ledger.Homes(); wave C replaces it with *homes.Homes
 	goals    seam.GoalAuthority
 	specs    seam.GoalSpecRevisionReader
 	receipts seam.GoalCompletionReceiptReader
+
+	mu          sync.Mutex
+	assessments []assessmentRecord
+}
+
+// assessmentRecord is a computed assessment with the principal it belongs to.
+type assessmentRecord struct {
+	principal  seam.OpaqueID
+	assessment seam.GoalEfficiencyAssessment
 }
 
 func New(l *ledger.Ledger, goals seam.GoalAuthority, specs seam.GoalSpecRevisionReader, receipts seam.GoalCompletionReceiptReader) *Service {
 	return &Service{ledger: l, goals: goals, specs: specs, receipts: receipts}
 }
 
+// Migration keeps this domain's version in the ledger's migration sequence. The
+// ledger holds nothing for goal efficiency any more; wave C deletes this.
 func Migration() ledger.Migration {
-	return ledger.Migration{Version: 87, Name: "goal-efficiency-authority", SQL: []string{
-		`CREATE TABLE goal_efficiency_meta (singleton INTEGER PRIMARY KEY CHECK(singleton=1), revision INTEGER NOT NULL)`,
-		`INSERT INTO goal_efficiency_meta(singleton,revision) VALUES(1,0)`,
-		`CREATE TABLE goal_efficiency_rubrics (rubric_id TEXT NOT NULL, version INTEGER NOT NULL, principal_id TEXT NOT NULL, command_id TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, record_json TEXT NOT NULL, PRIMARY KEY(rubric_id,version))`,
-		`CREATE TABLE goal_efficiency_acceptances (acceptance_id TEXT PRIMARY KEY, principal_id TEXT NOT NULL, goal_id TEXT NOT NULL, command_id TEXT NOT NULL UNIQUE, action TEXT NOT NULL, related_acceptance_id TEXT NOT NULL DEFAULT '', supersedes_acceptance_id TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, record_json TEXT NOT NULL)`,
-		`CREATE INDEX goal_efficiency_acceptance_scope ON goal_efficiency_acceptances(principal_id,goal_id,created_at,acceptance_id)`,
-		`CREATE TABLE goal_efficiency_assessments (assessment_id TEXT PRIMARY KEY, principal_id TEXT NOT NULL, goal_id TEXT NOT NULL, command_id TEXT NOT NULL UNIQUE, acceptance_id TEXT NOT NULL, rubric_id TEXT NOT NULL, rubric_version INTEGER NOT NULL, created_at TEXT NOT NULL, record_json TEXT NOT NULL)`,
-		`CREATE INDEX goal_efficiency_assessment_scope ON goal_efficiency_assessments(principal_id,goal_id,created_at,assessment_id)`,
-	}}
+	return ledger.Migration{Version: 87, Name: "goal-efficiency-authority-retired", SQL: []string{`SELECT 1`}}
 }
 
 func (s *Service) ready() error {
@@ -43,18 +64,35 @@ func (s *Service) ready() error {
 	return nil
 }
 
+// home is where acceptance events are kept. A spec reader that cannot keep them
+// is a composition error, reported where it is first needed.
+func (s *Service) home() (acceptanceHome, error) {
+	h, ok := s.specs.(acceptanceHome)
+	if !ok {
+		return nil, fmt.Errorf("goal efficiency: the goal authority %T does not keep acceptance events", s.specs)
+	}
+	return h, nil
+}
+
+func (s *Service) acceptances(ctx context.Context, principal, goal, standing seam.OpaqueID) ([]seam.GoalEfficiencyAcceptanceEvent, error) {
+	h, err := s.home()
+	if err != nil {
+		return nil, err
+	}
+	return h.EfficiencyAcceptances(ctx, principal, goal, standing)
+}
+
+func (s *Service) readRubrics() ([]seam.GoalEfficiencyRubricVersion, error) {
+	var v rubricSettings
+	if _, err := s.ledger.Homes().Settings.Read(settingsSection, &v); err != nil {
+		return nil, fmt.Errorf("goal efficiency: read rubrics: %w", err)
+	}
+	return v.Rubrics, nil
+}
+
 func marshal(value any) (string, error) {
 	data, err := json.Marshal(value)
 	return string(data), err
 }
 
 func now() time.Time { return time.Now().UTC() }
-
-func nextRevision(ctx context.Context, tx *ledger.WriteTx) (uint64, error) {
-	var rev uint64
-	if _, err := tx.Exec(ctx, "UPDATE goal_efficiency_meta SET revision=revision+1 WHERE singleton=1"); err != nil {
-		return 0, err
-	}
-	err := tx.QueryRow(ctx, "SELECT revision FROM goal_efficiency_meta WHERE singleton=1").Scan(&rev)
-	return rev, err
-}

@@ -2,7 +2,7 @@ package goalefficiency
 
 import (
 	"context"
-	"database/sql"
+	"log/slog"
 	"fmt"
 	"strings"
 
@@ -33,77 +33,43 @@ func (s *Service) RecordAcceptance(ctx context.Context, c seam.GoalEfficiencyAcc
 			return seam.GoalEfficiencyAcceptanceEvent{}, fmt.Errorf("acceptance requires a matching completed goal revision and receipt")
 		}
 	}
-	tx, err := s.ledger.BeginWrite(ctx)
+	all, err := s.acceptances(ctx, actor.PrincipalID, "", "")
 	if err != nil {
 		return seam.GoalEfficiencyAcceptanceEvent{}, err
 	}
-	defer tx.Rollback()
-	var priorPrincipal, priorJSON string
-	err = tx.QueryRow(ctx, "SELECT principal_id,record_json FROM goal_efficiency_acceptances WHERE command_id=?", string(c.CommandID)).Scan(&priorPrincipal, &priorJSON)
-	if err == nil {
-		if priorPrincipal != string(actor.PrincipalID) {
-			return seam.GoalEfficiencyAcceptanceEvent{}, fmt.Errorf("command is unavailable under this principal")
-		}
-		var old seam.GoalEfficiencyAcceptanceEvent
-		if err = unmarshal(priorJSON, &old); err != nil {
-			return old, err
-		}
-		if !acceptanceReplayMatches(c, old) {
-			return seam.GoalEfficiencyAcceptanceEvent{}, fmt.Errorf("command ID was already used for a different acceptance payload")
-		}
-		return old, nil
-	}
-	if err != sql.ErrNoRows {
-		return seam.GoalEfficiencyAcceptanceEvent{}, err
-	}
 	if c.Action != seam.GoalEfficiencyAccept {
-		var relatedPrincipal, relatedGoal string
-		if err = tx.QueryRow(ctx, "SELECT principal_id,goal_id FROM goal_efficiency_acceptances WHERE acceptance_id=? AND action='accept'", string(c.RelatedAcceptanceID)).Scan(&relatedPrincipal, &relatedGoal); err != nil {
-			return seam.GoalEfficiencyAcceptanceEvent{}, fmt.Errorf("related accepted event unavailable: %w", err)
+		related, ok := findAccepted(all, c.RelatedAcceptanceID)
+		if !ok {
+			return seam.GoalEfficiencyAcceptanceEvent{}, fmt.Errorf("related accepted event unavailable")
 		}
-		if relatedPrincipal != string(actor.PrincipalID) || relatedGoal != string(c.GoalID) {
+		if related.GoalID != c.GoalID {
 			return seam.GoalEfficiencyAcceptanceEvent{}, fmt.Errorf("related event belongs to another goal or principal")
 		}
 	}
 	if c.Action == seam.GoalEfficiencyAccept && c.SupersedesAcceptanceID != "" {
-		var p string
-		if err = tx.QueryRow(ctx, "SELECT principal_id FROM goal_efficiency_acceptances WHERE acceptance_id=? AND action='accept'", string(c.SupersedesAcceptanceID)).Scan(&p); err != nil {
-			return seam.GoalEfficiencyAcceptanceEvent{}, fmt.Errorf("superseded acceptance unavailable: %w", err)
-		}
-		if p != string(actor.PrincipalID) {
-			return seam.GoalEfficiencyAcceptanceEvent{}, fmt.Errorf("superseded event belongs to another principal")
+		if _, ok := findAccepted(all, c.SupersedesAcceptanceID); !ok {
+			return seam.GoalEfficiencyAcceptanceEvent{}, fmt.Errorf("superseded acceptance unavailable under this principal")
 		}
 	}
-	data, err := marshal(out)
+	home, err := s.home()
 	if err != nil {
 		return out, err
 	}
-	if _, err = tx.Exec(ctx, "INSERT INTO goal_efficiency_acceptances(acceptance_id,principal_id,goal_id,command_id,action,related_acceptance_id,supersedes_acceptance_id,created_at,record_json) VALUES(?,?,?,?,?,?,?,?,?)", string(out.AcceptanceID), string(actor.PrincipalID), string(c.GoalID), string(c.CommandID), string(c.Action), string(c.RelatedAcceptanceID), string(c.SupersedesAcceptanceID), out.CreatedAt.Format(timeFormat), data); err != nil {
+	if err = home.AppendEfficiencyAcceptance(ctx, out); err != nil {
 		return out, err
 	}
-	if _, err = nextRevision(ctx, tx); err != nil {
-		return out, err
-	}
-	if err = tx.Commit(); err != nil {
-		return out, err
-	}
+	slog.Info("goal efficiency acceptance recorded", "module", "goalefficiency", "acceptance_id", out.AcceptanceID,
+		"goal_id", out.GoalID, "goal_revision", out.GoalRevision, "action", out.Action)
 	return out, nil
 }
 
-func acceptanceReplayMatches(c seam.GoalEfficiencyAcceptanceCommand, saved seam.GoalEfficiencyAcceptanceEvent) bool {
-	if c.Action != saved.Action || c.GoalID != saved.GoalID || c.GoalRevision != saved.GoalRevision ||
-		c.CompletionReceiptID != saved.CompletionReceiptID || strings.TrimSpace(c.ComparableScope) != saved.ComparableScope ||
-		strings.TrimSpace(c.Complexity) != saved.Complexity || strings.TrimSpace(c.Summary) != saved.Summary ||
-		c.RelatedAcceptanceID != saved.RelatedAcceptanceID || c.SupersedesAcceptanceID != saved.SupersedesAcceptanceID ||
-		len(c.EvidenceRefs) != len(saved.EvidenceRefs) {
-		return false
-	}
-	for i := range c.EvidenceRefs {
-		if c.EvidenceRefs[i] != saved.EvidenceRefs[i] {
-			return false
+func findAccepted(all []seam.GoalEfficiencyAcceptanceEvent, id seam.OpaqueID) (seam.GoalEfficiencyAcceptanceEvent, bool) {
+	for _, e := range all {
+		if e.AcceptanceID == id && e.Action == seam.GoalEfficiencyAccept {
+			return e, true
 		}
 	}
-	return true
+	return seam.GoalEfficiencyAcceptanceEvent{}, false
 }
 
 func validateAcceptance(c seam.GoalEfficiencyAcceptanceCommand) error {
