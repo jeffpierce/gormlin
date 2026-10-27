@@ -3,9 +3,7 @@ package heartbeat
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -23,8 +21,8 @@ func dueAdvance(due, now time.Time, interval int64) time.Time {
 	return next.Add(time.Duration(missed*interval) * time.Second)
 }
 
-// StableClaimCommandID and stableOccurrenceID make a due sequence replayable
-// across a scheduler restart without encoding mutable clock state in identity.
+// StableClaimCommandID and stableOccurrenceID name one due sequence of one
+// schedule revision without encoding mutable clock state.
 func StableClaimCommandID(scheduleID seam.OpaqueID, revision, dueSequence int64) seam.OpaqueID {
 	return stableID("claim", scheduleID, revision, dueSequence)
 }
@@ -38,80 +36,38 @@ func stableID(kind string, scheduleID seam.OpaqueID, revision, sequence int64) s
 	return seam.OpaqueID(hex.EncodeToString(sum[:16]))
 }
 
-func occurrenceOpen(ctx context.Context, tx *ledger.WriteTx, principal, schedule string) (bool, error) {
-	var state, resolution string
-	err := tx.QueryRow(ctx, `SELECT state,resolution FROM heartbeat_occurrences WHERE principal_id=? AND schedule_id=? ORDER BY due_sequence DESC LIMIT 1`, principal, schedule).Scan(&state, &resolution)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	if state == string(seam.HeartbeatOccurrencePending) {
-		return true, nil
-	}
-	if resolution == string(seam.HeartbeatResolutionCompleted) || resolution == string(seam.HeartbeatResolutionOperatorReleased) {
-		return false, nil
-	}
-	return true, nil
-}
-
-func insertOccurrence(ctx context.Context, tx *ledger.WriteTx, o seam.HeartbeatOccurrence) error {
-	dest, err := json.Marshal(o.Destination)
-	if err != nil {
-		return err
-	}
-	binding, err := json.Marshal(o.Binding)
-	if err != nil {
-		return err
-	}
-	var routeModel string
-	if o.RouteModel != nil {
-		raw, e := json.Marshal(o.RouteModel)
-		if e != nil {
-			return e
+// occurrenceOpen reports whether the schedule's latest occurrence still blocks
+// the next due: pending, or enrolled/held without a completed or released
+// resolution.
+func (s *Store) occurrenceOpen(principal, schedule string) bool {
+	var latest *seam.HeartbeatOccurrence
+	for _, o := range s.occurrences {
+		if string(o.PrincipalID) == principal && string(o.ScheduleID) == schedule && (latest == nil || o.DueSequence > latest.DueSequence) {
+			latest = o
 		}
-		routeModel = string(raw)
 	}
-	prompt, err := json.Marshal(o.Prompt)
-	if err != nil {
-		return err
+	if latest == nil {
+		return false
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO heartbeat_occurrences(occurrence_id,principal_id,schedule_id,schedule_revision,due_sequence,due_at,destination_json,binding_json,route_model_json,expected_config_revision,qualified_config_revision,prompt_json,state,resolution,resolution_revision,resolution_reference_id,hold_reason,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, o.OccurrenceID, o.PrincipalID, o.ScheduleID, o.ScheduleRevision, o.DueSequence, o.DueAt.Format(time.RFC3339Nano), string(dest), string(binding), nullText(routeModel), o.ExpectedConfigRevision, o.QualifiedConfigRevision, string(prompt), o.State, o.Resolution, o.ResolutionRevision, nullID(o.ResolutionReferenceID), o.HoldReason, o.CreatedAt.Format(time.RFC3339Nano), o.UpdatedAt.Format(time.RFC3339Nano))
-	return err
+	if latest.State == seam.HeartbeatOccurrencePending {
+		return true
+	}
+	return latest.Resolution != seam.HeartbeatResolutionCompleted && latest.Resolution != seam.HeartbeatResolutionOperatorReleased
 }
 
-func nullID(id seam.OpaqueID) any {
-	if id == "" {
-		return nil
-	}
-	return string(id)
-}
-
-func (s *Store) ClaimDueTx(ctx context.Context, tx *ledger.WriteTx, principal seam.OpaqueID, cmd seam.HeartbeatScheduleClaim) (out seam.HeartbeatClaimResult, replayed bool, err error) {
-	if err = s.validTx(tx); err != nil {
+func (s *Store) ClaimDueTx(_ context.Context, _ *ledger.WriteTx, principal seam.OpaqueID, cmd seam.HeartbeatScheduleClaim) (out seam.HeartbeatClaimResult, replayed bool, err error) {
+	if err = s.valid(); err != nil {
 		return out, false, err
 	}
 	if !validID(principal) || !validID(cmd.CommandID) || !validID(cmd.ScheduleID) || cmd.ExpectedRevision <= 0 || cmd.Now.IsZero() || !validCoordinate(cmd.CurrentDestination, cmd.CurrentDestination.StandingAgentID) || !validSelection(cmd.CurrentBinding, cmd.CurrentRouteModel) || (cmd.QualifiedConfigRevision == 0 && cmd.QualificationCause == "") {
 		return out, false, errors.New("heartbeat: claim coordinates are invalid")
 	}
-	// A claim command ID is derived from schedule revision and due sequence.
-	// Replay returns the frozen result before inspecting this scan's clock or
-	// live qualification, so a restart cannot retarget an already claimed due.
-	var replayRaw string
-	replayErr := tx.QueryRow(ctx, `SELECT result_json FROM heartbeat_commands WHERE principal_id=? AND scope=? AND command_id=?`, string(principal), scopeClaim, string(cmd.CommandID)).Scan(&replayRaw)
-	if replayErr == nil {
-		err = json.Unmarshal([]byte(replayRaw), &out)
-		return out, true, err
-	}
-	if !errors.Is(replayErr, sql.ErrNoRows) {
-		return out, false, replayErr
-	}
-	digestValue, _, err := digest(scopeClaim, cmd)
-	if err != nil {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err = s.loadLocked(); err != nil {
 		return out, false, err
 	}
-	schedule, err := readSchedule(ctx, tx, string(principal), string(cmd.ScheduleID))
+	schedule, err := s.scheduleLocked(string(principal), string(cmd.ScheduleID))
 	if err != nil {
 		return out, false, err
 	}
@@ -119,15 +75,11 @@ func (s *Store) ClaimDueTx(ctx context.Context, tx *ledger.WriteTx, principal se
 		return out, false, errors.New("heartbeat: schedule revision conflict")
 	}
 	if !schedule.Enabled || schedule.NextDueAt.After(cmd.Now.UTC()) {
-		out = seam.HeartbeatClaimResult{}
-		return saveClaim(ctx, tx, principal, cmd, digestValue, out)
+		return out, false, nil
 	}
-	open, err := occurrenceOpen(ctx, tx, string(principal), string(schedule.ScheduleID))
-	if err != nil {
-		return out, false, err
-	}
-	if open {
-		return saveClaim(ctx, tx, principal, cmd, digestValue, out)
+	if s.occurrenceOpen(string(principal), string(schedule.ScheduleID)) {
+		s.log.Debug("heartbeat.claim_skipped_open_occurrence", "schedule_id", schedule.ScheduleID, "last_occurrence_id", schedule.LastOccurrenceID)
+		return out, false, nil
 	}
 	// The scheduler qualifies the fixed destination only. Provider selection is
 	// resolved by the common inbox turn, independently of schedule provenance.
@@ -142,24 +94,15 @@ func (s *Store) ClaimDueTx(ctx context.Context, tx *ledger.WriteTx, principal se
 		o.State = seam.HeartbeatOccurrenceHeld
 		o.HoldReason = hold
 	}
-	if err = insertOccurrence(ctx, tx, o); err != nil {
+	previous := *schedule
+	schedule.NextDueAt = dueAdvance(schedule.NextDueAt, cmd.Now.UTC(), schedule.IntervalSeconds)
+	schedule.LastDueSequence, schedule.LastOccurrenceID, schedule.LastHoldReason, schedule.UpdatedAt = o.DueSequence, o.OccurrenceID, o.HoldReason, now
+	if err = s.persistLocked(); err != nil {
+		*schedule = previous
 		return out, false, err
 	}
-	nextDue := dueAdvance(schedule.NextDueAt, cmd.Now.UTC(), schedule.IntervalSeconds)
-	if _, err = tx.Exec(ctx, `UPDATE heartbeat_schedules SET next_due_at=?,last_due_sequence=?,last_occurrence_id=?,last_hold_reason=?,updated_at=? WHERE principal_id=? AND schedule_id=? AND revision=?`, nextDue.Format(time.RFC3339Nano), o.DueSequence, o.OccurrenceID, o.HoldReason, now.Format(time.RFC3339Nano), principal, schedule.ScheduleID, schedule.Revision); err != nil {
-		return out, false, err
-	}
-	out = seam.HeartbeatClaimResult{Claimed: true, Occurrence: &o}
-	return saveClaim(ctx, tx, principal, cmd, digestValue, out)
-}
-
-func saveClaim(ctx context.Context, tx *ledger.WriteTx, principal seam.OpaqueID, cmd seam.HeartbeatScheduleClaim, digestValue string, result seam.HeartbeatClaimResult) (seam.HeartbeatClaimResult, bool, error) {
-	raw, err := json.Marshal(result)
-	if err != nil {
-		return result, false, err
-	}
-	if err = commandWrite(ctx, tx, string(principal), scopeClaim, string(cmd.CommandID), digestValue, string(raw)); err != nil {
-		return result, false, err
-	}
-	return result, false, nil
+	stored := o
+	s.occurrences[string(o.OccurrenceID)] = &stored
+	s.log.Info("heartbeat.occurrence_claimed", "schedule_id", schedule.ScheduleID, "occurrence_id", o.OccurrenceID, "due_sequence", o.DueSequence, "state", string(o.State), "hold_reason", o.HoldReason, "next_due_at", schedule.NextDueAt)
+	return seam.HeartbeatClaimResult{Claimed: true, Occurrence: &o}, false, nil
 }

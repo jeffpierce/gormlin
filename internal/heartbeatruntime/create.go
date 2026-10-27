@@ -18,31 +18,20 @@ func (s *Service) Create(ctx context.Context, endpoint seam.SurfaceEndpoint, cmd
 		}
 		current := cmd
 		current.ExpectedConfigRevision, current.RouteModel = snapshot.Revision, route
-		tx, err := s.Ledger.BeginWrite(ctx)
+		revision, err := s.currentRevision(ctx)
 		if err != nil {
 			return seam.HeartbeatSchedule{}, false, err
 		}
-		revision, err := s.currentRevision(ctx, tx)
-		if err == nil && revision != snapshot.Revision {
-			tx.Rollback()
+		if revision != snapshot.Revision {
+			s.Logger.Info("heartbeat.create_retry", "module", "heartbeat", "prepared_config_revision", snapshot.Revision, "current_config_revision", revision, "attempt", attempt)
 			continue
 		}
-		if err != nil {
-			tx.Rollback()
+		// Qualify before saving: a refused target must leave no schedule behind.
+		if err = s.qualifySchedule(ctx, prepared, current.StandingAgentID, current.Destination, revision); err != nil {
+			s.Logger.Warn("heartbeat.create_refused", "module", "heartbeat", "agent_id", current.StandingAgentID, "cause", err.Error())
 			return seam.HeartbeatSchedule{}, false, err
 		}
-		out, replayed, err := s.Store.CreateTx(ctx, tx, endpoint.PrincipalID, current)
-		if err == nil && !replayed {
-			err = s.qualifyScheduleTx(ctx, tx, prepared, current.StandingAgentID, current.Destination, revision)
-		}
-		if err == nil {
-			err = tx.Commit()
-		}
-		tx.Rollback()
-		if err != nil {
-			return seam.HeartbeatSchedule{}, false, err
-		}
-		return out, replayed, nil
+		return s.Store.CreateTx(ctx, nil, endpoint.PrincipalID, current)
 	}
 	return seam.HeartbeatSchedule{}, false, errors.New("heartbeat: configuration kept changing while saving; try again")
 }

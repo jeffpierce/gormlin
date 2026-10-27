@@ -2,10 +2,6 @@ package discord
 
 import (
 	"context"
-	"crypto/sha256"
-	"database/sql"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -22,10 +18,11 @@ const credentialService = "gormlin-discord-bot"
 type endpointValidator func(context.Context, seam.SurfaceEndpoint) error
 
 type Admin struct {
-	ledger   *ledger.Ledger
+	ledger   *ledger.Ledger // only for l.Homes(); wave C replaces it with *homes.Homes
 	keyring  keyring.Keyring
 	validate endpointValidator
 	log      *slog.Logger
+	st       adminState
 }
 
 func NewAdmin(l *ledger.Ledger, validate endpointValidator, logger *slog.Logger) *Admin {
@@ -40,15 +37,9 @@ func (a *Admin) ReadDiscordAdmin(ctx context.Context, endpoint seam.SurfaceEndpo
 	if err := a.validateEndpoint(ctx, endpoint); err != nil {
 		return out, err
 	}
-	tx, err := a.ledger.BeginRead(ctx)
-	if err != nil {
-		return out, err
-	}
-	defer tx.Close()
-	settings, err := readSettings(ctx, tx, endpoint.PrincipalID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return seam.DiscordAdminSettings{ConnectionState: "disconnected"}, nil
-	}
+	a.st.mu.Lock()
+	settings, _, err := a.currentLocked(endpoint.PrincipalID)
+	a.st.mu.Unlock()
 	if err != nil {
 		return out, err
 	}
@@ -71,35 +62,10 @@ func (a *Admin) ApplyDiscordAdmin(ctx context.Context, endpoint seam.SurfaceEndp
 	if err := validateApply(command); err != nil {
 		return seam.DiscordAdminReceipt{}, err
 	}
-	digest, err := applyDigest(command)
+	a.st.mu.Lock()
+	defer a.st.mu.Unlock()
+	previous, _, err := a.currentLocked(endpoint.PrincipalID)
 	if err != nil {
-		return seam.DiscordAdminReceipt{}, err
-	}
-	tx, err := a.ledger.BeginWrite(ctx)
-	if err != nil {
-		return seam.DiscordAdminReceipt{}, err
-	}
-	defer tx.Rollback()
-	var previousDigest, priorJSON string
-	err = tx.QueryRow(ctx, `SELECT request_digest,receipt_json FROM discord_admin_commands WHERE principal_id=? AND command_id=?`,
-		string(endpoint.PrincipalID), string(command.CommandID)).Scan(&previousDigest, &priorJSON)
-	if err == nil {
-		if previousDigest != digest {
-			return seam.DiscordAdminReceipt{}, discordError(seam.CodeConversationActionConflict, "discord_command_reused", "This Discord settings command identity was already used with different settings.")
-		}
-		var receipt seam.DiscordAdminReceipt
-		if err = json.Unmarshal([]byte(priorJSON), &receipt); err != nil {
-			return receipt, err
-		}
-		return receipt, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return seam.DiscordAdminReceipt{}, err
-	}
-	previous, err := readSettings(ctx, tx, endpoint.PrincipalID)
-	if errors.Is(err, sql.ErrNoRows) {
-		previous = seam.DiscordAdminSettings{ConnectionState: "disconnected"}
-	} else if err != nil {
 		return seam.DiscordAdminReceipt{}, err
 	}
 	if previous.Revision != command.ExpectedRevision {
@@ -119,7 +85,6 @@ func (a *Admin) ApplyDiscordAdmin(ctx context.Context, endpoint seam.SurfaceEndp
 	if command.Enabled {
 		state = "connecting"
 	}
-	now := time.Now().UTC()
 	integrationID := previous.IntegrationID
 	if integrationID == "" {
 		integrationID = seam.NewOpaqueID()
@@ -133,37 +98,18 @@ func (a *Admin) ApplyDiscordAdmin(ctx context.Context, endpoint seam.SurfaceEndp
 		next.BotID = ""
 	}
 	if command.ReplaceCredential || next.BindingRevision != previous.BindingRevision || next.Enabled != previous.Enabled {
-		next.ObservedAt = time.Time{}
-		next.Cause = ""
+		next.ObservedAt, next.Cause = time.Time{}, ""
+	} else {
+		next.ObservedAt, next.Cause = previous.ObservedAt, previous.Cause
 	}
 	if next.BindingRevision == 0 && (next.OperatorID != "" || next.DMChannelID != "") {
 		next.BindingRevision = 1
 	}
-	if err = writeSettings(ctx, tx, endpoint.PrincipalID, next); err != nil {
+	if err = a.saveLocked(endpoint.PrincipalID, next); err != nil {
 		if command.ReplaceCredential {
 			_ = a.keyring.Delete(credentialService, string(newRef))
 		}
-		return seam.DiscordAdminReceipt{}, err
-	}
-	receipt := seam.DiscordAdminReceipt{CommandID: command.CommandID, Outcome: "saved",
-		Message: "Discord settings saved. Connection state will be reported separately by the host.", Revision: next.Revision,
-		CredentialReference: newRef, CredentialGeneration: newGeneration}
-	receiptJSON, err := json.Marshal(receipt)
-	if err != nil {
-		return seam.DiscordAdminReceipt{}, err
-	}
-	_, err = tx.Exec(ctx, `INSERT INTO discord_admin_commands(principal_id,command_id,request_digest,receipt_json,created_at) VALUES(?,?,?,?,?)`,
-		string(endpoint.PrincipalID), string(command.CommandID), digest, string(receiptJSON), now.Format(time.RFC3339Nano))
-	if err != nil {
-		if command.ReplaceCredential {
-			_ = a.keyring.Delete(credentialService, string(newRef))
-		}
-		return seam.DiscordAdminReceipt{}, err
-	}
-	if err = tx.Commit(); err != nil {
-		if command.ReplaceCredential {
-			_ = a.keyring.Delete(credentialService, string(newRef))
-		}
+		a.log.Error("discord admin settings save failed", "module", "discord", "principal_id", endpoint.PrincipalID, "command_id", command.CommandID, "cause", err.Error())
 		return seam.DiscordAdminReceipt{}, err
 	}
 	if command.ReplaceCredential && oldRef != "" {
@@ -171,12 +117,15 @@ func (a *Admin) ApplyDiscordAdmin(ctx context.Context, endpoint seam.SurfaceEndp
 	}
 	a.log.Info("discord admin settings saved", "module", "discord", "principal_id", endpoint.PrincipalID,
 		"integration_id", next.IntegrationID, "revision", next.Revision, "enabled", next.Enabled,
-		"credential_generation", next.CredentialGeneration, "binding_revision", next.BindingRevision)
-	return receipt, nil
+		"credential_generation", next.CredentialGeneration, "binding_revision", next.BindingRevision, "command_id", command.CommandID)
+	return seam.DiscordAdminReceipt{CommandID: command.CommandID, Outcome: "saved",
+		Message: "Discord settings saved. Connection state will be reported separately by the host.", Revision: next.Revision,
+		CredentialReference: newRef, CredentialGeneration: newGeneration}, nil
 }
 
-// RecordConnectionObservation stores only safe session identity/state. The
-// config revision fences a delayed Gateway callback from replacing newer state.
+// RecordConnectionObservation keeps only safe session identity/state in
+// memory. The config revision fences a delayed Gateway callback from replacing
+// newer state.
 func (a *Admin) RecordConnectionObservation(ctx context.Context, endpoint seam.SurfaceEndpoint, configRevision uint64,
 	bindingRevision int64, botID, state, cause string) error {
 	if err := a.validateEndpoint(ctx, endpoint); err != nil {
@@ -185,30 +134,24 @@ func (a *Admin) RecordConnectionObservation(ctx context.Context, endpoint seam.S
 	if len(botID) > 128 || len(cause) > 500 || !validConnectionState(state) {
 		return discordError(seam.CodeProtocolUnqualified, "discord_observation_invalid", "The Discord connection observation is malformed.")
 	}
-	tx, err := a.ledger.BeginWrite(ctx)
+	a.st.mu.Lock()
+	defer a.st.mu.Unlock()
+	current, present, err := a.currentLocked(endpoint.PrincipalID)
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
-	var currentRevision uint64
-	var currentBinding int64
-	var enabled bool
-	err = tx.QueryRow(ctx, `SELECT config_revision,binding_revision,enabled FROM discord_admin_config WHERE principal_id=?`, string(endpoint.PrincipalID)).Scan(&currentRevision, &currentBinding, &enabled)
-	if err != nil {
-		return err
+	if !present {
+		return errors.New("discord: no saved settings to observe")
 	}
-	if currentRevision != configRevision || currentBinding != bindingRevision {
+	if current.Revision != configRevision || current.BindingRevision != bindingRevision {
 		return discordError(seam.CodeConversationActionConflict, "discord_observation_stale", "This Discord session belongs to an older configuration revision.")
 	}
-	if !enabled && state != "disconnected" {
+	if !current.Enabled && state != "disconnected" {
 		return discordError(seam.CodeProtocolUnqualified, "discord_observation_disabled", "A disabled Discord integration cannot report an active session.")
 	}
-	_, err = tx.Exec(ctx, `UPDATE discord_admin_config SET bot_id=?,binding_revision=?,connection_state=?,observed_at=?,cause=? WHERE principal_id=?`,
-		botID, bindingRevision, state, time.Now().UTC().Format(time.RFC3339Nano), cause, string(endpoint.PrincipalID))
-	if err != nil {
-		return err
-	}
-	return tx.Commit()
+	current.BotID, current.ConnectionState, current.ObservedAt, current.Cause = botID, state, time.Now().UTC(), cause
+	a.st.settings = current
+	return nil
 }
 
 func (a *Admin) IsCurrentBinding(ctx context.Context, endpoint seam.SurfaceEndpoint, destination seam.DiscordDestination) bool {
@@ -253,13 +196,4 @@ func validateApply(command seam.DiscordAdminApply) error {
 		return discordError(seam.CodeProtocolUnqualified, "discord_binding_required", "Enable Discord only after binding one operator and one direct-message channel.")
 	}
 	return nil
-}
-
-func applyDigest(command seam.DiscordAdminApply) (string, error) {
-	raw, err := json.Marshal(command)
-	if err != nil {
-		return "", err
-	}
-	digest := sha256.Sum256(raw)
-	return hex.EncodeToString(digest[:]), nil
 }

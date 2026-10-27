@@ -2,12 +2,11 @@ package teams
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 )
 
-// ReadSequence is the durable read cursor for one principal and destination.
-// A missing row means that principal has not acknowledged any sequence yet.
+// ReadSequence is the read position for one principal and destination, taken
+// from the destination transcript. No read line means nothing acknowledged.
 func (s *Store) ReadSequence(ctx context.Context, principalID string, channel ChannelKind, targetAgentID string, channelIDs ...string) (int64, error) {
 	channelID := firstChannelID(channelIDs)
 	if s == nil || s.ledger == nil {
@@ -16,17 +15,15 @@ func (s *Store) ReadSequence(ctx context.Context, principalID string, channel Ch
 	if principalID == "" || validateCoordinates(channel, targetAgentID, channelID, 0, 0, 100) != nil {
 		return 0, fmt.Errorf("teams: invalid read coordinate")
 	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.loadLocked(); err != nil {
 		return 0, err
 	}
-	defer tx.Close()
-	var sequence int64
-	err = tx.QueryRow(ctx, `SELECT last_sequence FROM teams_reads WHERE principal_id=? AND channel_kind=? AND target_agent_id=? AND channel_id=?`, principalID, channel, targetAgentID, channelID).Scan(&sequence)
-	if err == sql.ErrNoRows {
-		return 0, nil
+	if d, ok := s.dests[destKey{channel, targetAgentID, channelID}]; ok {
+		return d.reads[principalID].seq, nil
 	}
-	return sequence, err
+	return 0, nil
 }
 
 func (a *Authority) ReadSequence(ctx context.Context, principalID string, channel ChannelKind, targetAgentID string, channelIDs ...string) (int64, error) {

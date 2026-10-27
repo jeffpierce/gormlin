@@ -9,55 +9,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Pending returns deliveries whose durable work may have a newer retained
-// invocation/result observation. It includes uncertain rows for readback, but
-// reconciliation never turns that into an automatic provider retry.
-func (s *Store) Pending(ctx context.Context, limit int) ([]PendingDelivery, error) {
-	if s == nil || s.ledger == nil {
-		return nil, fmt.Errorf("teams: store unavailable")
-	}
-	if limit < 1 || limit > 100 {
-		limit = 100
-	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Close()
-	rows, err := tx.Query(ctx, `SELECT message_id,delivery_id FROM teams_deliveries WHERE state IN ('pending','accepted','uncertain') ORDER BY created_at,delivery_id LIMIT ?`, limit)
-	if err != nil {
-		return nil, err
-	}
-	var ids [][2]string
-	for rows.Next() {
-		var id [2]string
-		if err := rows.Scan(&id[0], &id[1]); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	rows.Close()
-	out := make([]PendingDelivery, 0, len(ids))
-	for _, id := range ids {
-		message, deliveries, err := s.LoadByID(ctx, id[0])
-		if err != nil {
-			return nil, err
-		}
-		for _, delivery := range deliveries {
-			if delivery.DeliveryID == id[1] && (delivery.State == DeliveryPending || delivery.State == DeliveryAccepted || delivery.State == DeliveryUncertain) {
-				out = append(out, PendingDelivery{Message: message, Delivery: delivery})
-				break
-			}
-		}
-	}
-	return out, nil
-}
-
 // RecoverPending reconciles pending/accepted/uncertain rows against the real
 // conversation invocation. It never retries a provider effect.
 func (a *Authority) RecoverPending(ctx context.Context, limit int) (int, error) {
