@@ -2,13 +2,11 @@ package modeldiscovery
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -62,132 +60,73 @@ func (a *Authority) recordModelAvailability(ctx context.Context, operationID sea
 	return nil
 }
 
-func (a *Authority) persistModelAvailability(ctx context.Context, observation *RouteObservation, requireUnavailable bool) (bool, error) {
+func (a *Authority) persistModelAvailability(_ context.Context, observation *RouteObservation, requireUnavailable bool) (bool, error) {
 	observation.FinishedAt = ptrTime(time.Now().UTC())
 	key := routeScopeKey(observation.Route, observation.ConfigurationRevision)
-	tx, err := a.db.BeginWrite(ctx)
-	if err != nil {
-		return false, err
-	}
-	defer tx.Rollback()
+	m := &a.mem
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	mark := observation.ModelAvailability
+	sc := m.routeScopes()[key]
 	if requireUnavailable {
-		state, err := latestModelAvailability(ctx, tx, key, observation.CredentialGeneration, mark.ModelID)
-		if err != nil {
-			return false, err
-		}
-		if state != "unavailable" {
+		if latestModelAvailability(sc, observation.CredentialGeneration, mark.ModelID) != "unavailable" {
 			return false, nil
 		}
 	}
-	var successSequence sql.NullInt64
-	var successMetadata, storedModels sql.NullString
-	err = tx.QueryRow(ctx, `SELECT scope.success_sequence,success.metadata_json,scope.models_json
-		FROM route_model_discovery_scopes scope
-		LEFT JOIN route_model_discovery_observations success ON success.sequence=scope.success_sequence
-		WHERE scope.scope_key=?`, key).Scan(&successSequence, &successMetadata, &storedModels)
-	hasScope := err == nil
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return false, err
-	}
-	if successSequence.Valid != successMetadata.Valid || successMetadata.Valid != storedModels.Valid {
-		return false, &Error{Cause: "stored_inventory_invalid"}
-	}
-	var inventory []byte
-	if successMetadata.Valid {
-		inventory, observation.ModelAvailability.Applied, err = applyModelAvailability(successMetadata.String, storedModels.String, observation)
+	var inventory []seam.ProviderModel
+	changed := false
+	if sc != nil && sc.success != nil {
+		var err error
+		inventory, changed, err = applyModelAvailability(sc.success, observation)
 		if err != nil {
 			return false, err
 		}
+		mark.Applied = changed
 	}
-	if inventory != nil {
-		var models []seam.ProviderModel
-		if json.Unmarshal(inventory, &models) != nil {
-			return false, &Error{Cause: "stored_inventory_invalid"}
-		}
-		observation.ModelCount = len(models)
+	if changed {
+		observation.ModelCount = len(inventory)
 	}
-	metadata, err := routeMetadata(*observation)
-	if err != nil {
-		return false, err
+	if sc == nil {
+		sc = &routeScope{route: observation.Route, revision: observation.ConfigurationRevision}
+		m.route[key] = sc
 	}
-	result, err := tx.Exec(ctx, `INSERT INTO route_model_discovery_observations
-		(observation_id,scope_key,metadata_json) VALUES(?,?,?)`, observation.ID, key, string(metadata))
-	if err != nil {
-		return false, err
-	}
-	sequence, err := result.LastInsertId()
-	if err != nil {
-		return false, err
-	}
-	if !hasScope {
-		_, err = tx.Exec(ctx, `INSERT INTO route_model_discovery_scopes
-			(scope_key,route_id,account_id,route_type_id,route_generation,configuration_revision,
-			credential_reference,latest_sequence) VALUES(?,?,?,?,?,?,?,?)`, key, observation.Route.RouteInstanceID,
-			observation.Route.AccountID, observation.Route.RouteTypeID, observation.Route.RouteGeneration,
-			observation.ConfigurationRevision, observation.Route.CredentialReference, sequence)
-	} else if inventory != nil {
-		var result sql.Result
-		result, err = tx.Exec(ctx, `UPDATE route_model_discovery_scopes SET latest_sequence=?,models_json=?
-			WHERE scope_key=? AND success_sequence=?`, sequence, string(inventory), key, successSequence.Int64)
-		if err == nil {
-			var count int64
-			count, err = result.RowsAffected()
-			if err == nil && count != 1 {
-				err = &Error{Cause: "inventory_changed"}
-			}
-		}
-	} else {
-		_, err = tx.Exec(ctx, `UPDATE route_model_discovery_scopes SET latest_sequence=? WHERE scope_key=?`, sequence, key)
-	}
-	if err != nil {
-		return false, err
-	}
-	if err := tx.Commit(); err != nil {
-		return false, err
+	sc.seq = m.next()
+	sc.latest = clone(observation)
+	sc.marks = append(sc.marks, clone(*observation))
+	if changed {
+		sc.success.Models = inventory
+		sc.success.ModelCount = len(inventory)
 	}
 	return true, nil
 }
 
-func latestModelAvailability(ctx context.Context, tx *ledger.WriteTx, key string, generation int64, modelID string) (string, error) {
-	rows, err := tx.Query(ctx, `SELECT metadata_json FROM route_model_discovery_observations WHERE scope_key=? ORDER BY sequence DESC`, key)
-	if err != nil {
-		return "", err
+// latestModelAvailability is the newest availability state recorded in the
+// scope for one model at one credential generation.
+func latestModelAvailability(sc *routeScope, generation int64, modelID string) string {
+	if sc == nil {
+		return ""
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var metadata string
-		if err := rows.Scan(&metadata); err != nil {
-			return "", err
-		}
-		observation, err := decodeRouteObservation(metadata)
-		if err != nil {
-			return "", err
-		}
-		if observation.ModelAvailability != nil && observation.CredentialGeneration == generation &&
-			observation.ModelAvailability.ModelID == modelID {
-			return observation.ModelAvailability.State, nil
+	for i := len(sc.marks) - 1; i >= 0; i-- {
+		o := sc.marks[i]
+		if o.CredentialGeneration == generation && o.ModelAvailability.ModelID == modelID {
+			return o.ModelAvailability.State
 		}
 	}
-	return "", rows.Err()
+	return ""
 }
 
-func applyModelAvailability(metadata, stored string, event *RouteObservation) ([]byte, bool, error) {
-	success, err := decodeRouteObservation(metadata)
-	if err != nil {
-		return nil, false, err
-	}
+// applyModelAvailability returns the success inventory with the mark applied;
+// changed is false when the mark leaves the inventory as it is.
+func applyModelAvailability(success *RouteObservation, event *RouteObservation) ([]seam.ProviderModel, bool, error) {
 	if success.Outcome != Success || success.Route != event.Route ||
 		success.ConfigurationRevision != event.ConfigurationRevision || success.CredentialGeneration != event.CredentialGeneration {
 		return nil, false, nil
 	}
-	if err := attachRouteModels(success, stored); err != nil {
-		return nil, false, err
-	}
+	models := clone(success.Models)
 	changed := false
 	found := false
-	for index := range success.Models {
-		model := &success.Models[index]
+	for index := range models {
+		model := &models[index]
 		if model.ID != event.ModelAvailability.ModelID {
 			continue
 		}
@@ -202,18 +141,25 @@ func applyModelAvailability(metadata, stored string, event *RouteObservation) ([
 		break
 	}
 	if !found && event.ModelAvailability.State == "unavailable" {
-		if len(success.Models) >= seam.ProviderModelLimit {
+		if len(models) >= seam.ProviderModelLimit {
 			return nil, false, &Error{Cause: "inventory_limit"}
 		}
-		success.Models = append(success.Models, seam.ProviderModel{ID: event.ModelAvailability.ModelID,
+		models = append(models, seam.ProviderModel{ID: event.ModelAvailability.ModelID,
 			DisplayName: event.ModelAvailability.ModelID, UnavailableReason: seam.ProviderModelUnavailableGeminiRetired})
 		changed = true
 	}
 	if !changed {
 		return nil, false, nil
 	}
-	encoded, err := validateModels(seam.ProviderModelList{Models: success.Models, ProviderRequestID: success.ProviderRequestID})
-	return encoded, true, err
+	encoded, err := validateModels(seam.ProviderModelList{Models: models, ProviderRequestID: success.ProviderRequestID})
+	if err != nil {
+		return nil, false, err
+	}
+	var normalized []seam.ProviderModel
+	if err := json.Unmarshal(encoded, &normalized); err != nil {
+		return nil, false, &Error{Cause: "stored_inventory_invalid"}
+	}
+	return normalized, true, nil
 }
 
 func (a *Authority) logModelAvailability(observation RouteObservation, applied bool, cause string, warning bool) {

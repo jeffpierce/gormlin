@@ -33,18 +33,6 @@ func TestListReadsCanonicalRetainedRouteInventory(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	tx, err := db.BeginWrite(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, statement := range modeldiscovery.RouteMigration().SQL {
-		if _, err := tx.Exec(ctx, statement); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatal(err)
-	}
 	var providerCalls int
 	failDiscovery := false
 	emptyDiscovery := false

@@ -2,7 +2,6 @@ package alerts
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"time"
@@ -10,193 +9,152 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// discordPin is the destination one event was pinned to and where its Discord
+// notification stands. In process only: a restart ends unresolved sends.
+type discordPin struct {
+	Destination seam.DiscordDestination
+	State       string
+	RemoteID    string
+	LastError   string
+	NextAttempt time.Time
+	UpdatedAt   string
+}
+
+type discordAttempt struct {
+	EventID, State, RemoteID, Cause string
+	Started, Finished               string
+}
+
 func (s *Store) PrimeChannelDelivery(ctx context.Context, channel seam.AlertChannel) error {
-	tx, err := s.ledger.BeginWrite(ctx)
+	events, err := s.events()
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
-	events, err := s.eventsTx(ctx, tx)
-	if err != nil {
-		return err
-	}
-	now := time.Now().UTC().Format(time.RFC3339Nano)
+	now := nowText()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	primed := 0
 	for _, event := range events {
-		if _, err = tx.Exec(ctx, `INSERT OR IGNORE INTO alerts_deliveries(event_id,channel,state,attempts,last_error,created_at) VALUES(?,?,?,0,'',?)`, event.ID, channel, "skipped_startup", now); err != nil {
-			return err
+		key := deliveryKey(event.ID, channel)
+		if _, ok := s.deliveries[key]; !ok {
+			s.deliveries[key] = &deliveryState{State: "skipped_startup", Created: now}
+			primed++
 		}
 		if channel == seam.AlertDiscord {
-			if _, err = tx.Exec(ctx, `INSERT OR IGNORE INTO alerts_discord_delivery_pins(event_id,integration_id,bot_id,operator_id,dm_channel_id,binding_revision,config_revision,state,last_error,updated_at) VALUES(?,'','','','',0,0,'skipped_startup','',?)`, event.ID, now); err != nil {
-				return err
+			if _, ok := s.discord[event.ID]; !ok {
+				s.discord[event.ID] = &discordPin{State: "skipped_startup", UpdatedAt: now}
 			}
 		}
 	}
-	if err = tx.Commit(); err != nil {
-		return err
-	}
+	s.log.Info("alerts channel primed", "module", "alerts", "channel", channel, "events", len(events), "skipped_startup", primed)
 	return nil
 }
 
-func (s *Store) RecoverDiscordNotificationAttempts(ctx context.Context) error {
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	if _, err = tx.Exec(ctx, `UPDATE alerts_discord_delivery_attempts SET state='uncertain',cause='Host restarted while the Discord notification outcome was unresolved.',finished_at=? WHERE state='sending'`, now); err != nil {
-		return err
-	}
-	if _, err = tx.Exec(ctx, `UPDATE alerts_discord_delivery_pins SET state='uncertain',last_error='Host restarted while the Discord notification outcome was unresolved.',updated_at=? WHERE state='sending'`, now); err != nil {
-		return err
-	}
-	_, err = tx.Exec(ctx, `UPDATE alerts_deliveries SET state='failed',last_error='Discord notification outcome is uncertain after host restart.' WHERE channel='discord' AND event_id IN(SELECT event_id FROM alerts_discord_delivery_pins WHERE state='uncertain') AND state='pending'`)
-	if err != nil {
-		return err
-	}
-	return tx.Commit()
-}
+// RecoverDiscordNotificationAttempts has nothing to recover: sends in flight
+// are in process and end with it, so no unresolved state survives a restart.
+func (s *Store) RecoverDiscordNotificationAttempts(ctx context.Context) error { return nil }
 
 func (s *Store) PinDiscordNotification(ctx context.Context, eventID string, destination seam.DiscordDestination) (seam.DiscordDestination, error) {
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return seam.DiscordDestination{}, err
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pin, ok := s.discord[eventID]
+	if !ok {
+		s.discord[eventID] = &discordPin{Destination: destination, State: "pending", UpdatedAt: nowText()}
+		return destination, nil
 	}
-	defer tx.Rollback()
-	var saved seam.DiscordDestination
-	var state string
-	err = tx.QueryRow(ctx, `SELECT integration_id,bot_id,operator_id,dm_channel_id,binding_revision,config_revision,state FROM alerts_discord_delivery_pins WHERE event_id=?`, eventID).Scan(
-		&saved.IntegrationID, &saved.BotID, &saved.OperatorID, &saved.DMChannelID, &saved.BindingRev, &saved.ConfigRev, &state)
-	if errors.Is(err, sql.ErrNoRows) {
-		now := time.Now().UTC().Format(time.RFC3339Nano)
-		_, err = tx.Exec(ctx, `INSERT INTO alerts_discord_delivery_pins(event_id,integration_id,bot_id,operator_id,dm_channel_id,binding_revision,config_revision,state,last_error,updated_at) VALUES(?,?,?,?,?,?,?,'pending','',?)`, eventID, destination.IntegrationID, destination.BotID, destination.OperatorID, destination.DMChannelID, destination.BindingRev, destination.ConfigRev, now)
-		saved = destination
-	} else if err == nil && state == "pending" && saved.BotID == "" && destination.BotID != "" && sameAlertDestination(saved, destination) {
-		saved.BotID = destination.BotID
-		_, err = tx.Exec(ctx, `UPDATE alerts_discord_delivery_pins SET bot_id=?,updated_at=? WHERE event_id=? AND state='pending' AND bot_id=''`, saved.BotID, time.Now().UTC().Format(time.RFC3339Nano), eventID)
+	if pin.State == "pending" && pin.Destination.BotID == "" && destination.BotID != "" && sameAlertDestination(pin.Destination, destination) {
+		pin.Destination.BotID = destination.BotID
+		pin.UpdatedAt = nowText()
 	}
-	if err != nil {
-		return seam.DiscordDestination{}, err
-	}
-	if err = tx.Commit(); err != nil {
-		return seam.DiscordDestination{}, err
-	}
-	return saved, nil
+	return pin.Destination, nil
 }
 
 func (s *Store) MarkDiscordNotification(ctx context.Context, eventID string, destination seam.DiscordDestination, state, cause string) error {
 	if state != "skipped_disabled" {
 		return fmt.Errorf("alerts: invalid Discord notification state %q", state)
 	}
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return err
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pin, ok := s.discord[eventID]
+	if !ok {
+		s.discord[eventID] = &discordPin{Destination: destination, State: state, LastError: cause, UpdatedAt: nowText()}
+		return nil
 	}
-	defer tx.Rollback()
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	_, err = tx.Exec(ctx, `INSERT OR IGNORE INTO alerts_discord_delivery_pins(event_id,integration_id,bot_id,operator_id,dm_channel_id,binding_revision,config_revision,state,last_error,updated_at) VALUES(?,?,?,?,?,?,?,'skipped_disabled',?,?)`, eventID, destination.IntegrationID, destination.BotID, destination.OperatorID, destination.DMChannelID, destination.BindingRev, destination.ConfigRev, cause, now)
-	if err != nil {
-		return err
+	if pin.State == "pending" {
+		pin.State, pin.LastError, pin.UpdatedAt = state, cause, nowText()
 	}
-	_, err = tx.Exec(ctx, `UPDATE alerts_discord_delivery_pins SET state='skipped_disabled',last_error=?,updated_at=? WHERE event_id=? AND state='pending'`, cause, now, eventID)
-	if err != nil {
-		return err
-	}
-	return tx.Commit()
+	return nil
 }
 
 func (s *Store) BeginDiscordNotificationAttempt(ctx context.Context, eventID string, destination seam.DiscordDestination, attemptID seam.OpaqueID, credentialGeneration int64) error {
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	result, err := tx.Exec(ctx, `UPDATE alerts_discord_delivery_pins SET state='sending',last_error='',updated_at=? WHERE event_id=? AND integration_id=? AND bot_id=? AND operator_id=? AND dm_channel_id=? AND binding_revision=? AND config_revision=? AND state='pending'`, now, eventID, destination.IntegrationID, destination.BotID, destination.OperatorID, destination.DMChannelID, destination.BindingRev, destination.ConfigRev)
-	if err != nil {
-		return err
-	}
-	if affected, _ := result.RowsAffected(); affected != 1 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pin, ok := s.discord[eventID]
+	if !ok || pin.State != "pending" || pin.Destination != destination {
 		return errors.New("alerts: Discord notification destination is no longer the retained pending destination")
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO alerts_discord_delivery_attempts(event_id,attempt_id,state,config_revision,credential_generation,started_at) VALUES(?,?,'sending',?,?,?)`, eventID, string(attemptID), destination.ConfigRev, credentialGeneration, now)
-	if err != nil {
-		return err
+	now := nowText()
+	pin.State, pin.LastError, pin.UpdatedAt = "sending", "", now
+	s.attempts[eventID+"\x00"+string(attemptID)] = &discordAttempt{EventID: eventID, State: "sending", Started: now}
+	if d, ok := s.deliveries[deliveryKey(eventID, seam.AlertDiscord)]; ok {
+		d.State, d.LastError = "pending", ""
+		d.Attempts++
 	}
-	_, err = tx.Exec(ctx, `UPDATE alerts_deliveries SET state='pending',attempts=attempts+1,last_error='' WHERE event_id=? AND channel='discord'`, eventID)
-	if err != nil {
-		return err
-	}
-	return tx.Commit()
+	s.log.Info("alerts discord attempt begun", "module", "alerts", "event_id", eventID, "attempt_id", attemptID, "config_revision", destination.ConfigRev, "credential_generation", credentialGeneration)
+	return nil
 }
 
 func (s *Store) DiscordNotificationCanAttempt(ctx context.Context, eventID string) bool {
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pin, ok := s.discord[eventID]
+	if !ok || pin.State != "pending" {
 		return false
 	}
-	defer tx.Close()
-	var next string
-	err = tx.QueryRow(ctx, `SELECT next_attempt_at FROM alerts_discord_delivery_pins WHERE event_id=? AND state='pending'`, eventID).Scan(&next)
-	if err != nil {
-		return false
-	}
-	if next == "" {
-		return true
-	}
-	due, err := time.Parse(time.RFC3339Nano, next)
-	return err == nil && !time.Now().UTC().Before(due)
+	return pin.NextAttempt.IsZero() || !time.Now().UTC().Before(pin.NextAttempt)
 }
 
 func (s *Store) NoteDiscordNotification(ctx context.Context, eventID, cause string) error {
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return err
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if pin, ok := s.discord[eventID]; ok && pin.State == "pending" {
+		pin.LastError, pin.UpdatedAt = cause, nowText()
 	}
-	defer tx.Rollback()
-	_, err = tx.Exec(ctx, `UPDATE alerts_discord_delivery_pins SET last_error=?,updated_at=? WHERE event_id=? AND state='pending'`, cause, time.Now().UTC().Format(time.RFC3339Nano), eventID)
-	if err != nil {
-		return err
-	}
-	return tx.Commit()
+	return nil
 }
 
 func (s *Store) FinishDiscordNotificationAttempt(ctx context.Context, eventID string, attemptID seam.OpaqueID, state, remoteID, cause string, retryAfter time.Duration) error {
 	if state != "delivered" && state != "failed" && state != "uncertain" && state != "pending" {
 		return fmt.Errorf("alerts: invalid Discord notification result %q", state)
 	}
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return err
+	now := nowText()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if a, ok := s.attempts[eventID+"\x00"+string(attemptID)]; ok && a.State == "sending" {
+		a.State, a.RemoteID, a.Cause, a.Finished = state, remoteID, cause, now
 	}
-	defer tx.Rollback()
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	next := ""
-	if state == "pending" {
-		if retryAfter <= 0 {
-			retryAfter = 2 * time.Second
+	pin, ok := s.discord[eventID]
+	if ok && pin.State == "sending" {
+		pin.State, pin.RemoteID, pin.LastError, pin.UpdatedAt = state, remoteID, cause, now
+		pin.NextAttempt = time.Time{}
+		if state == "pending" {
+			if retryAfter <= 0 {
+				retryAfter = 2 * time.Second
+			}
+			pin.NextAttempt = time.Now().UTC().Add(retryAfter)
 		}
-		next = time.Now().UTC().Add(retryAfter).Format(time.RFC3339Nano)
 	}
-	_, err = tx.Exec(ctx, `UPDATE alerts_discord_delivery_attempts SET state=?,remote_message_id=?,cause=?,finished_at=? WHERE event_id=? AND attempt_id=? AND state='sending'`, state, remoteID, cause, now, eventID, string(attemptID))
-	if err != nil {
-		return err
-	}
-	_, err = tx.Exec(ctx, `UPDATE alerts_discord_delivery_pins SET state=?,remote_message_id=?,last_error=?,next_attempt_at=?,updated_at=? WHERE event_id=? AND state='sending'`, state, remoteID, cause, next, now, eventID)
-	if err != nil {
-		return err
-	}
-	baseState := state
+	base := state
 	if state == "uncertain" {
-		baseState = "failed"
+		base = "failed"
 	}
-	var delivered any
-	if state == "delivered" {
-		delivered = now
+	if d, ok := s.deliveries[deliveryKey(eventID, seam.AlertDiscord)]; ok {
+		d.State, d.LastError = base, cause
+		d.Delivered = ""
+		if state == "delivered" {
+			d.Delivered = now
+		}
 	}
-	_, err = tx.Exec(ctx, `UPDATE alerts_deliveries SET state=?,last_error=?,delivered_at=? WHERE event_id=? AND channel='discord'`, baseState, cause, delivered, eventID)
-	if err != nil {
-		return err
-	}
-	return tx.Commit()
+	s.log.Info("alerts discord attempt finished", "module", "alerts", "event_id", eventID, "attempt_id", attemptID, "state", state, "retry_after", retryAfter, "cause", cause)
+	return nil
 }

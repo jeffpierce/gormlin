@@ -19,7 +19,8 @@ type Service struct {
 	state           State
 	backend         Backend
 	indicator       Indicator
-	ledger          *ledger.Ledger
+	ledger          *ledger.Ledger // unused; wave C removes it
+	cleanups        map[string]Request
 	log             *slog.Logger
 	ctx             context.Context
 	cancel          context.CancelFunc

@@ -20,37 +20,24 @@ func (a *Authority) ExactPricingIdentities(ctx context.Context, vendor string) (
 	if !supported {
 		return []seam.PricingModelIdentity{}, nil
 	}
-	tx, err := a.db.BeginRead(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Close()
-	rows, err := tx.Query(ctx, `SELECT o.metadata_json,s.models_json FROM route_model_discovery_scopes s
-		JOIN route_model_discovery_observations o ON o.sequence=s.success_sequence
-		WHERE s.models_json IS NOT NULL ORDER BY o.sequence DESC`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	registry := providerconfig.DefaultRegistry()
 	seen := map[string]bool{}
 	out := []seam.PricingModelIdentity{}
-	for rows.Next() {
-		var metadata, models string
-		if err = rows.Scan(&metadata, &models); err != nil {
-			return nil, err
+	m := &a.mem
+	m.mu.Lock()
+	scopes := make([]*routeScope, 0, len(m.routeScopes()))
+	for _, sc := range m.routeScopes() {
+		if sc.success != nil {
+			scopes = append(scopes, sc)
 		}
-		observation, err := decodeRouteObservation(metadata)
-		if err != nil {
-			return nil, err
-		}
+	}
+	sort.Slice(scopes, func(i, j int) bool { return scopes[i].successSeq > scopes[j].successSeq })
+	for _, sc := range scopes {
+		observation := sc.success
 		descriptor, known := registry.Lookup(string(observation.Route.RouteTypeID))
 		routeVendor, routeSupported := seam.PricingSourceVendorID(descriptor.VendorID)
 		if !known || !routeSupported || routeVendor != pricingVendor {
 			continue
-		}
-		if err = attachRouteModels(observation, models); err != nil {
-			return nil, err
 		}
 		for _, model := range observation.Models {
 			key := model.ID + "\x00" + model.DisplayName
@@ -62,9 +49,7 @@ func (a *Authority) ExactPricingIdentities(ctx context.Context, vendor string) (
 				DisplayName: model.DisplayName, ObservationID: observation.ID})
 		}
 	}
-	if err = rows.Err(); err != nil {
-		return nil, err
-	}
+	m.mu.Unlock()
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].VendorModelID == out[j].VendorModelID {
 			return out[i].DisplayName < out[j].DisplayName
