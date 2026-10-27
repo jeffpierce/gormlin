@@ -9,7 +9,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/ledger"
 	palacestore "github.com/jeffpierce/gormlin/internal/palace"
 	"github.com/jeffpierce/gormlin/internal/seam"
-	"github.com/jeffpierce/gormlin/internal/standingagent"
 )
 
 // Default entries for an agent that has none. Jeff can replace any of them;
@@ -27,79 +26,17 @@ const (
 // into a soul, a role and an agent_instructions entry plus an agent_def that
 // names them, and it never leaves the default agent blank. A failure is logged
 // and never stops boot.
-func ensureStandingAgentEntries(ctx context.Context, db *ledger.Ledger, palace *palacestore.Store, log *slog.Logger) {
+func ensureStandingAgentEntries(ctx context.Context, _ *ledger.Ledger, palace *palacestore.Store, log *slog.Logger) {
 	if palace == nil {
 		return
 	}
 	ctx = seam.WithWriter(ctx, seam.WriterStamp{Kind: seam.WriterKindHostAPI, OperationID: "ensure_standing_agent_entries"})
-	if db != nil {
-		if tx, err := db.BeginRead(ctx); err == nil {
-			legacy, readErr := standingagent.ReadLegacyDefinitions(ctx, tx)
-			_ = tx.Close()
-			if readErr != nil {
-				log.Warn("standing agent ledger definitions unreadable", "module", "agents", "error", readErr.Error())
-			}
-			for _, def := range legacy {
-				moveLegacyAgent(ctx, palace, def, log)
-			}
-		}
-	}
 	existing, err := palace.AgentDefEntries(ctx, seam.StandingAgentID)
 	if err != nil || len(existing) != 0 {
 		return
 	}
 	entries, err := writeAgentEntries(ctx, palace, seam.StandingAgentID, "Prime", true, true, defaultSoul, defaultRole, defaultInstructions, 0)
 	logAgentEntries(log, "default agent seeded with Palace entries", seam.StandingAgentID, entries, err)
-}
-
-func moveLegacyAgent(ctx context.Context, palace *palacestore.Store, def standingagent.LegacyDefinition, log *slog.Logger) {
-	id := seam.OpaqueID(def.StandingAgentID)
-	defs, err := palace.AgentDefEntries(ctx, id)
-	if err != nil {
-		return
-	}
-	reuse := int64(0)
-	switch len(defs) {
-	case 0:
-	case 1:
-		if _, decodeErr := standingagent.DecodeAgentDef([]byte(defs[0].Content)); decodeErr == nil {
-			return // already the three-entry form
-		}
-		reuse = defs[0].ID
-	default:
-		return // duplicates are the operator's call; the reader names them
-	}
-	name, instructions := def.DisplayName, def.Instructions
-	soulDB, soulID, roleDB, roleID := def.PersonaDatabase, def.PersonaMemory, def.RoleDatabase, def.RoleMemory
-	if reuse != 0 {
-		old := standingagent.ReadLegacyAgentDef(defs[0].Content)
-		if old.Name != "" {
-			name = old.Name
-		}
-		if old.HasPersonaOrRoleOrInstructions {
-			instructions = old.Instructions
-			soulDB, soulID, roleDB, roleID = old.PersonaDatabase, old.PersonaMemoryID, old.RoleDatabase, old.RoleMemoryID
-		}
-	}
-	soul := legacyText(ctx, palace, soulDB, soulID)
-	role := legacyText(ctx, palace, roleDB, roleID)
-	entries, err := writeAgentEntries(ctx, palace, id, name, def.Enabled, id == seam.StandingAgentID, soul, role, instructions, reuse)
-	logAgentEntries(log, "standing agent moved to Palace entries", id, entries, err)
-}
-
-// legacyText reads the text of an old persona/role reference.
-func legacyText(ctx context.Context, palace *palacestore.Store, database string, id int64) string {
-	if id < 1 {
-		return ""
-	}
-	if database == "" {
-		database = palacestore.AgentsDatabase
-	}
-	memory, err := palace.ReadMemory(ctx, database, id)
-	if err != nil {
-		return ""
-	}
-	return memory.Content
 }
 
 type agentEntryNumbers struct{ agentDef, soul, role, instructions int64 }

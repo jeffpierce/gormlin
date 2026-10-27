@@ -17,7 +17,7 @@ func (w *windowStartup) startNormalBrowser(d windowDeps, browser *browserWiring,
 	browser.answerPalace = answersave.New(d.ledger, palace, w.log)
 	browser.answerPrime = w.store.BrowserAnswerPrime
 	browser.answerValidator = func(ctx context.Context, endpoint seam.SurfaceEndpoint, ref seam.BrowserAnswerReference) error {
-		return validateBrowserAnswerReference(ctx, d.ledger, endpoint, ref)
+		return validateBrowserAnswerReference(ctx, w.store, endpoint, ref)
 	}
 	browser.configRevision = func() seam.ConfigRevision { return seam.ConfigRevisionInt(int64(d.configAuthority.Current().Revision)) }
 	browser.homepage = func() (string, seam.ConfigRevision) {

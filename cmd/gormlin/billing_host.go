@@ -10,8 +10,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func init() { ledger.Register(billing.Migration()) }
-
 func newWindowBillingHost(ctx context.Context, db *ledger.Ledger, authority *config.Authority, log *slog.Logger) *billing.Host {
 	return billing.NewHost(ctx, db, func(readCtx context.Context) ([]seam.BillingSourceConfig, error) {
 		snapshot, err := authority.Read(readCtx)
