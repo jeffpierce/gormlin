@@ -2,7 +2,6 @@ package pricing
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -12,22 +11,11 @@ import (
 // automatic partial estimate lacked exact Anthropic identity metadata and a
 // later immutable snapshot now contains that exact model identity.
 func (s *Store) RecalculateIfIdentityImproved(ctx context.Context, estimateID, snapshotID seam.OpaqueID) (seam.PricingEstimate, bool, error) {
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return seam.PricingEstimate{}, false, err
+	rec, ok := s.mem.estimate(estimateID)
+	if !ok {
+		return seam.PricingEstimate{}, false, fmt.Errorf("%w: estimate %s", ErrNotRetained, estimateID)
 	}
-	var requestJSON, resultJSON, original, idempotenceKey string
-	err = tx.QueryRow(ctx, `SELECT request_json,result_json,original_estimate_id,idempotence_key
-		FROM pricing_estimates WHERE estimate_id=?`, string(estimateID)).Scan(&requestJSON, &resultJSON, &original, &idempotenceKey)
-	_ = tx.Close()
-	if err != nil {
-		return seam.PricingEstimate{}, false, err
-	}
-	var request seam.PricingEstimateRequest
-	var previous seam.PricingEstimate
-	if json.Unmarshal([]byte(requestJSON), &request) != nil || json.Unmarshal([]byte(resultJSON), &previous) != nil {
-		return seam.PricingEstimate{}, false, fmt.Errorf("pricing: stored identity correction source invalid")
-	}
+	request, previous, idempotenceKey := rec.request, rec.result, rec.key
 	if idempotenceKey == "" || previous.Coverage != "partial" || previous.SnapshotID == "" ||
 		previous.SnapshotID == snapshotID || request.VendorModelID == "" ||
 		request.ModelDisplayName != "" && request.ModelObservationID != "" {
@@ -57,8 +45,8 @@ func (s *Store) RecalculateIfIdentityImproved(ctx context.Context, estimateID, s
 	if len(calculated.missing) >= len(previous.MissingCategories) {
 		return seam.PricingEstimate{}, false, nil
 	}
-	if prior, found, readErr := s.recalculationFor(ctx, estimateID, snapshotID); readErr != nil || found {
-		return prior, found, readErr
+	if prior, found := s.recalculationFor(estimateID, snapshotID); found {
+		return prior, true, nil
 	}
 	key := refreshRecalculationKey(estimateID, snapshotID)
 	corrected, err := s.saveEstimate(ctx, request, &snapshot, estimateID, true, key)

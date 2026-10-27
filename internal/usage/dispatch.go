@@ -12,15 +12,13 @@ import (
 // reservation and before the adapter issues HTTP Do or native turn/start.
 // A missing marker keeps Calls unknown; it is never inferred from attempts.
 func (s *Store) MarkDispatched(ctx context.Context, id seam.OpaqueID, at time.Time) error {
-	tx, err := s.ledger.BeginWrite(ctx)
+	s.opMu.Lock()
+	defer s.opMu.Unlock()
+	st, err := s.load(id)
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
-	v, err := loadView(ctx, tx, id)
-	if err != nil {
-		return err
-	}
+	v := st.view
 	if v.EffectAt == nil {
 		return errors.New("usage dispatch marker requires effect reservation")
 	}
@@ -30,6 +28,11 @@ func (s *Store) MarkDispatched(ctx context.Context, id seam.OpaqueID, at time.Ti
 	if v.FinishedAt != nil {
 		return errors.New("usage dispatch marker after terminal attempt")
 	}
+	tx, err := s.beginTx(ctx)
+	if err != nil {
+		return err
+	}
+	defer rollback(tx)
 	if s.dispatchGuard != nil {
 		if err := s.dispatchGuard(ctx, tx, v.Attribution.OperationID); err != nil {
 			return err
@@ -42,20 +45,16 @@ func (s *Store) MarkDispatched(ctx context.Context, id seam.OpaqueID, at time.Ti
 		at = time.Now().UTC()
 	}
 	v.DispatchedAt = &at
-	if err := saveView(ctx, tx, v); err != nil {
-		return err
-	}
 	if s.policyAdmission != nil {
 		if err := s.policyAdmission.ObserveDispatch(ctx, tx, v); err != nil {
 			return err
 		}
 	}
-	if err := bump(ctx, tx); err != nil {
+	if err := commit(tx); err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
+	st.view = v
+	s.attempts.put(st)
 	s.log.Info("usage: provider dispatch marked", "module", "usage", "receipt", true, "operation_id", v.Attribution.OperationID, "attempt_id", id, "dispatched_at", at)
 	return nil
 }

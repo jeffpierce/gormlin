@@ -39,14 +39,14 @@ func (s *Store) timePolicyDecisionWithAuthorization(ctx context.Context, tx *led
 	if err != nil {
 		return markUnavailable("policy_revision_missing", err)
 	}
-	snapshot, err := config.ReadRevisionTx(ctx, tx, revision)
+	snapshot, err := s.policyConfigAt(ctx, revision)
 	if err != nil {
 		if ctx.Err() != nil {
 			return d, false, ctx.Err()
 		}
 		return markUnavailable("policy_snapshot_unavailable", err)
 	}
-	if err := validatePolicyAttemptSelection(ctx, tx, snapshot.Config, a, auth); err != nil {
+	if err := s.validatePolicyAttemptSelection(ctx, snapshot.Config, a, auth); err != nil {
 		return markUnavailable("binding_scope_unqualified", err)
 	}
 
@@ -151,7 +151,7 @@ func (s *Store) timePolicyDecisionWithAuthorization(ctx context.Context, tx *led
 	if err := validTimePolicyQuery(q); err != nil {
 		return markUnavailable("invalid_exact_rule_window_or_scope", nil)
 	}
-	summary, err := s.timePolicySummaryTx(ctx, tx, q, now)
+	summary, err := s.timePolicySummary(ctx, q, now)
 	if err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
 			if ctx.Err() != nil {

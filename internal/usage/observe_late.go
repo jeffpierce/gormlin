@@ -2,10 +2,8 @@ package usage
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
 	"errors"
-	"github.com/jeffpierce/gormlin/internal/ledger"
+
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -37,23 +35,11 @@ func validateLateObservation(v seam.UsageAttemptView, o seam.UsageObservation) e
 	return nil
 }
 
-func (s *Store) retainLate(ctx context.Context, tx *ledger.WriteTx, v seam.UsageAttemptView, o seam.UsageObservation, key string) error {
-	var existing string
-	err := tx.QueryRow(ctx, `SELECT event_id FROM usage_observations WHERE attempt_id=? AND event_key=?`, string(v.Attribution.AttemptID), key).Scan(&existing)
-	if err == nil {
-		return nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
+// retainLate keeps a late snapshot of the finished request in memory only; the
+// request's usage-log line is not rewritten and its accounting does not move.
+func (s *Store) retainLate(st attemptState, o seam.UsageObservation) error {
+	v := st.view
 	event := seam.NewOpaqueID()
-	encoded, err := json.Marshal(o)
-	if err != nil {
-		return err
-	}
-	if _, err = tx.Exec(ctx, `INSERT INTO usage_observations VALUES(?,?,?,?,?)`, string(event), string(v.Attribution.AttemptID), key, o.ObservedAt.UnixNano(), string(encoded)); err != nil {
-		return err
-	}
 	v.EvidenceCount++
 	if v.FirstEvidenceID == "" {
 		v.FirstEvidenceID = event
@@ -70,23 +56,15 @@ func (s *Store) retainLate(ctx context.Context, tx *ledger.WriteTx, v seam.Usage
 		}
 	}
 	v.Reason = "late_native_usage_retained"
-	if err = saveView(ctx, tx, v); err != nil {
-		return err
-	}
-	if err = bump(ctx, tx); err != nil {
-		return err
-	}
-	if err = tx.Commit(); err != nil {
-		return err
-	}
+	st.view = v
+	s.attempts.put(st)
 	s.log.Info("usage: late native evidence retained", "module", "usage", "operation_id", v.Attribution.OperationID, "attempt_id", v.Attribution.AttemptID, "event_id", event, "source", o.Source, "scope", o.Scope, "coverage", v.Coverage, "reason", v.Reason)
-	s.notifyAttemptChange(ctx, v.Attribution.AttemptID)
 	return nil
 }
 
-// A late event stays in the evidence log even if it cannot become the latest
-// request observation. The projection advances only for a complete, newer
-// snapshot of the same native turn with nondecreasing thread counters.
+// A late event stays in memory even if it cannot become the latest request
+// observation. The projection advances only for a complete, newer snapshot of
+// the same native turn with nondecreasing thread counters.
 func promoteLateObservation(v seam.UsageAttemptView, next seam.UsageObservation) bool {
 	if !next.Complete || next.ProviderSession == nil || next.ProviderSession.ProviderSessionID == "" ||
 		next.ProviderSession.ProviderTurnID == "" || next.ObservedAt.IsZero() {

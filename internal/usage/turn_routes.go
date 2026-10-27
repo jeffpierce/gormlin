@@ -29,38 +29,34 @@ func (s *Store) ReadTurnRoutes(ctx context.Context, conversationID seam.OpaqueID
 	if len(unique) == 0 {
 		return []seam.TurnRoute{}, nil
 	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Close()
-	args := make([]any, 0, len(unique)+1)
-	args = append(args, string(conversationID))
+	wanted := make(map[seam.OpaqueID]bool, len(unique))
 	for _, id := range unique {
-		args = append(args, string(id))
+		wanted[id] = true
 	}
-	query := `SELECT operation_id,account_id,attribution_json FROM usage_attempts WHERE conversation_id=? AND operation_id IN (?` +
-		strings.Repeat(",?", len(unique)-1) + `) ORDER BY operation_id,admitted_ns,attempt_id`
-	rows, err := tx.Query(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
+	states := s.attempts.matching(func(st *attemptState) bool {
+		a := st.view.Attribution
+		return a.ConversationID == conversationID && wanted[a.OperationID]
+	})
+	// Oldest first within an operation, operations in id order.
+	sort.Slice(states, func(i, j int) bool {
+		a, b := states[i].view.Attribution, states[j].view.Attribution
+		if a.OperationID != b.OperationID {
+			return a.OperationID < b.OperationID
+		}
+		if !a.AdmittedAt.Equal(b.AdmittedAt) {
+			return a.AdmittedAt.Before(b.AdmittedAt)
+		}
+		return a.AttemptID < b.AttemptID
+	})
 	byOperation := map[string]*seam.TurnRoute{}
 	order := []string{}
-	for rows.Next() {
-		var operation, account, raw string
-		if err := rows.Scan(&operation, &account, &raw); err != nil {
-			return nil, err
-		}
-		var attribution seam.UsageAttribution
-		if err := json.Unmarshal([]byte(raw), &attribution); err != nil {
-			s.log.Warn("turn route attribution unreadable", "module", "usage", "operation_id", operation, "cause", "attribution_decode_failed")
-			continue
-		}
+	for _, st := range states {
+		attribution := st.view.Attribution
+		operation := string(attribution.OperationID)
+		account := string(attribution.SelectedBinding.AccountID)
 		turn := byOperation[operation]
 		if turn == nil {
-			turn = &seam.TurnRoute{OperationID: seam.OpaqueID(operation), AccountID: account}
+			turn = &seam.TurnRoute{OperationID: attribution.OperationID, AccountID: account}
 			byOperation[operation] = turn
 			order = append(order, operation)
 		}
@@ -73,9 +69,6 @@ func (s *Store) ReadTurnRoutes(ctx context.Context, conversationID seam.OpaqueID
 		turn.BillingLaneID, turn.IntendedClass = attribution.Metadata.BillingLaneID, attribution.Metadata.IntendedClass
 		turn.ModelBindingID, turn.VendorModelID = string(binding.ModelBindingID), binding.VendorModelID
 		turn.RouteTypeID, turn.ExecutionMode = string(binding.RouteTypeID), binding.ExecutionMode
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
 	}
 	out := make([]seam.TurnRoute, 0, len(order))
 	for _, operation := range order {

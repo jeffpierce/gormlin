@@ -1,7 +1,6 @@
 package usage
 
 import (
-	"database/sql"
 	"encoding/json"
 	"sort"
 
@@ -25,18 +24,11 @@ func newNativeTokenCoverage() *nativeTokenCoverage {
 // Accounting remains frozen. Compare the late cumulative tail against ranges
 // already included in this exact displayed scope, not just its old attempt.
 // A successor subtracting the frozen old baseline may already count that tail.
-func (p *nativeTokenCoverage) add(v seam.UsageAttemptView, baseline, cumulative sql.NullString) error {
+func (p *nativeTokenCoverage) add(v seam.UsageAttemptView, before, end *seam.UsageCounters) error {
 	o := v.LastObservation
 	if v.Attribution.Historical || v.EffectAt == nil || o == nil || o.Scope != "thread_cumulative" ||
-		v.ProviderSession == nil || v.ProviderSession.ProviderSessionID == "" || !baseline.Valid || !cumulative.Valid {
+		v.ProviderSession == nil || v.ProviderSession.ProviderSessionID == "" || before == nil || end == nil {
 		return nil
-	}
-	var before, end seam.UsageCounters
-	if err := json.Unmarshal([]byte(baseline.String), &before); err != nil {
-		return err
-	}
-	if err := json.Unmarshal([]byte(cumulative.String), &end); err != nil {
-		return err
 	}
 	a, b := v.Attribution, v.Attribution.SelectedBinding
 	axis := nativeAxis{string(a.ConversationID), string(b.AccountID), string(b.RouteInstanceID), string(b.RouteTypeID),

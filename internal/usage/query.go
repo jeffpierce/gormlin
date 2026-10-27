@@ -3,7 +3,6 @@ package usage
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -35,82 +34,58 @@ func (s *Store) Summary(ctx context.Context, q seam.UsageSummaryRequest) (seam.U
 	if err != nil {
 		return r, err
 	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return r, err
-	}
-	defer tx.Close()
-	var revision int64
-	if err = tx.QueryRow(ctx, `SELECT revision FROM usage_revision WHERE singleton=1`).Scan(&revision); err != nil {
-		return r, err
-	}
-	r.Revision = strconv.FormatInt(revision, 10)
-	if q.ExpectedRevision != "" && q.ExpectedRevision != r.Revision {
-		return r, errors.New("usage revision changed; refresh first page")
-	}
-	where := []string{"admitted_ns>=?", "admitted_ns<?"}
-	args := []any{w.start.UnixNano(), w.end.UnixNano()}
-	filters := []struct{ col, value string }{{"account_id", string(q.Filter.AccountID)}, {"route_instance_id", string(q.Filter.RouteInstanceID)}, {"model_binding_id", string(q.Filter.ModelBindingID)}, {"billing_lane_id", q.Filter.BillingLaneID}, {"conversation_id", string(q.Filter.ConversationID)}}
-	for _, f := range filters {
-		if f.value != "" {
-			where = append(where, f.col+"=?")
-			args = append(args, f.value)
+	// No revision counter: a page is a read of the in-memory book now.
+	filter := q.Filter
+	states := s.attempts.matching(func(st *attemptState) bool {
+		a := st.view.Attribution
+		if a.AdmittedAt.Before(w.start) || !a.AdmittedAt.Before(w.end) {
+			return false
 		}
+		b := a.SelectedBinding
+		return (filter.AccountID == "" || filter.AccountID == b.AccountID) &&
+			(filter.RouteInstanceID == "" || filter.RouteInstanceID == b.RouteInstanceID) &&
+			(filter.ModelBindingID == "" || filter.ModelBindingID == b.ModelBindingID) &&
+			(filter.BillingLaneID == "" || filter.BillingLaneID == a.Metadata.BillingLaneID) &&
+			(filter.ConversationID == "" || filter.ConversationID == a.ConversationID)
+	})
+	if len(states) > 10000 {
+		return r, errors.New("usage window exceeds 10000 attempts; narrow filters/window")
 	}
-	rows, err := tx.Query(ctx, `SELECT projection_json,baseline_json,cumulative_json FROM usage_attempts WHERE `+strings.Join(where, " AND ")+` ORDER BY admitted_ns DESC,attempt_id DESC LIMIT 10001`, args...)
-	if err != nil {
-		return r, err
-	}
-	defer rows.Close()
 	groups := map[string]int{}
 	providers, agents, sessions := newGroupProjection(), newGroupProjection(), newGroupProjection()
 	lanes := newGroupProjection()
 	nativeCoverage := newNativeTokenCoverage()
 	count := 0
-	for rows.Next() {
-		if err = ctx.Err(); err != nil {
-			return r, err
-		}
-		var raw string
-		var baseline, cumulative sql.NullString
-		if err = rows.Scan(&raw, &baseline, &cumulative); err != nil {
+	for _, st := range states {
+		if err := ctx.Err(); err != nil {
 			return r, err
 		}
 		count++
-		if count > 10000 {
-			return r, errors.New("usage window exceeds 10000 attempts; narrow filters/window")
-		}
-		var v seam.UsageAttemptView
-		if err = json.Unmarshal([]byte(raw), &v); err != nil {
+		v := st.view
+		if err := nativeCoverage.add(v, st.baseline, st.cumulative); err != nil {
 			return r, err
 		}
-		if err = nativeCoverage.add(v, baseline, cumulative); err != nil {
+		if err := accumulate(&r.Totals, v); err != nil {
 			return r, err
 		}
-		if err = accumulate(&r.Totals, v); err != nil {
+		if err := addBucket(&r.Buckets, groups, v); err != nil {
 			return r, err
 		}
-		if err = addBucket(&r.Buckets, groups, v); err != nil {
+		if err := providers.add(&r.Providers, v.Attribution.Metadata.VendorID, v); err != nil {
 			return r, err
 		}
-		if err = providers.add(&r.Providers, v.Attribution.Metadata.VendorID, v); err != nil {
+		if err := agents.add(&r.Agents, string(v.Attribution.StandingAgentID), v); err != nil {
 			return r, err
 		}
-		if err = agents.add(&r.Agents, string(v.Attribution.StandingAgentID), v); err != nil {
+		if err := sessions.add(&r.Sessions, string(v.Attribution.ConversationID), v); err != nil {
 			return r, err
 		}
-		if err = sessions.add(&r.Sessions, string(v.Attribution.ConversationID), v); err != nil {
-			return r, err
-		}
-		if err = lanes.add(&r.Lanes, v.Attribution.Metadata.IntendedClass, v); err != nil {
+		if err := lanes.add(&r.Lanes, v.Attribution.Metadata.IntendedClass, v); err != nil {
 			return r, err
 		}
 		if count > offset && len(r.Attempts) < limit {
 			r.Attempts = append(r.Attempts, v)
 		}
-	}
-	if err = rows.Err(); err != nil {
-		return r, err
 	}
 	if offset > count {
 		return r, errors.New("usage cursor exceeds result count")
@@ -119,7 +94,7 @@ func (s *Store) Summary(ctx context.Context, q seam.UsageSummaryRequest) (seam.U
 		r.NextCursor = writeCursor(offset+len(r.Attempts), scope)
 	}
 	nativeCoverage.apply(&r)
-	s.log.Info("usage: summary read", "module", "usage", "revision", r.Revision, "attempts", count, "page_count", len(r.Attempts), "timezone", r.Timezone, "calendar_date", r.CalendarDate, "calendar_timezone", r.CalendarTimezone, "window_start", r.WindowStart, "window_end", r.WindowEnd, "window_hours", r.WindowEnd.Sub(r.WindowStart).Hours(), "provider_groups", len(r.Providers), "agent_groups", len(r.Agents), "session_groups", len(r.Sessions))
+	s.log.Info("usage: summary read", "module", "usage", "attempts", count, "page_count", len(r.Attempts), "timezone", r.Timezone, "calendar_date", r.CalendarDate, "calendar_timezone", r.CalendarTimezone, "window_start", r.WindowStart, "window_end", r.WindowEnd, "window_hours", r.WindowEnd.Sub(r.WindowStart).Hours(), "provider_groups", len(r.Providers), "agent_groups", len(r.Agents), "session_groups", len(r.Sessions))
 	return r, nil
 }
 
@@ -139,9 +114,6 @@ func queryScope(filter seam.UsageFilter, w calendarWindow) string {
 func readCursor(q seam.UsageSummaryRequest, scope string) (int, error) {
 	if q.Cursor == "" {
 		return 0, nil
-	}
-	if q.ExpectedRevision == "" {
-		return 0, errors.New("usage pagination requires revision")
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(q.Cursor)
 	if err != nil {

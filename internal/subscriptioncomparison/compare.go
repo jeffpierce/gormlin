@@ -2,8 +2,6 @@ package subscriptioncomparison
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
 	"errors"
 	"math/big"
 	"sort"
@@ -127,13 +125,10 @@ func (s *Store) ComparePeriod(ctx context.Context, request seam.SubscriptionPeri
 		}
 		return a.ServiceTierBasis < b.ServiceTierBasis
 	})
-	charge, err := s.latestCharge(ctx, request.SubscriptionPeriodScope)
-	if err == nil {
+	if charge, ok := s.latestCharge(request.SubscriptionPeriodScope); ok {
 		out.ChargeEvidence = &charge
-	} else if errors.Is(err, sql.ErrNoRows) {
-		out.ChargeEvidenceReason = "no_fixed_charge_evidence_for_exact_account_period"
 	} else {
-		return seam.SubscriptionPeriodComparisonReply{}, err
+		out.ChargeEvidenceReason = "no_fixed_charge_evidence_for_exact_account_period"
 	}
 	return out, nil
 }
@@ -147,26 +142,27 @@ func isSubscriptionView(views []seam.UsageAttemptView, id seam.OpaqueID) bool {
 	return false
 }
 
-func (s *Store) latestCharge(ctx context.Context, scope seam.SubscriptionPeriodScope) (seam.SubscriptionChargeEvidence, error) {
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return seam.SubscriptionChargeEvidence{}, err
+// latestCharge is the newest evidence in the scope that nothing supersedes.
+func (s *Store) latestCharge(scope seam.SubscriptionPeriodScope) (seam.SubscriptionChargeEvidence, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	superseded := make(map[seam.OpaqueID]bool)
+	for _, e := range s.evidence {
+		if e.SupersedesEvidenceID != "" {
+			superseded[e.SupersedesEvidenceID] = true
+		}
 	}
-	defer tx.Close()
-	var raw string
-	err = tx.QueryRow(ctx, `SELECT e.evidence_json FROM subscription_charge_evidence e
-		WHERE e.account_id=? AND e.vendor_id=? AND e.period_start_ns=? AND e.period_end_ns=?
-		AND NOT EXISTS(SELECT 1 FROM subscription_charge_evidence child WHERE child.supersedes_evidence_id=e.evidence_id)
-		ORDER BY e.recorded_ns DESC,e.evidence_id DESC LIMIT 1`, scope.AccountID, scope.VendorID,
-		scope.PeriodStart.UnixNano(), scope.PeriodEnd.UnixNano()).Scan(&raw)
-	if err != nil {
-		return seam.SubscriptionChargeEvidence{}, err
+	var best seam.SubscriptionChargeEvidence
+	found := false
+	for _, e := range s.evidence {
+		if !sameScope(e, scope) || superseded[e.EvidenceID] {
+			continue
+		}
+		if !found || e.RecordedAt.After(best.RecordedAt) || (e.RecordedAt.Equal(best.RecordedAt) && e.EvidenceID > best.EvidenceID) {
+			best, found = e, true
+		}
 	}
-	var result seam.SubscriptionChargeEvidence
-	if err = json.Unmarshal([]byte(raw), &result); err != nil {
-		return result, errors.New("subscription comparison: retained charge evidence is malformed")
-	}
-	return result, nil
+	return best, found
 }
 
 type counterTotals struct {

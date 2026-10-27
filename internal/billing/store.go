@@ -1,16 +1,18 @@
 package billing
 
 import (
-	"context"
-	"database/sql"
-	"encoding/json"
 	"errors"
-	"fmt"
+	"log/slog"
+	"sync"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/usagelog"
 )
+
+// maxRetainedReports bounds the reports held in memory; the usage log keeps
+// every report on disk, and reaching the bound is logged, not silent.
+const maxRetainedReports = 256
 
 type sourceSnapshot struct {
 	Report      *seam.BillingReport
@@ -19,142 +21,147 @@ type sourceSnapshot struct {
 	LastReason  string
 }
 
-func readSourceSnapshot(ctx context.Context, db *ledger.Ledger, sourceID, digest, start, end string) (sourceSnapshot, error) {
-	var out sourceSnapshot
-	tx, err := db.BeginRead(ctx)
-	if err != nil {
-		return out, err
-	}
-	defer tx.Close()
-	var raw sql.NullString
-	err = tx.QueryRow(ctx, `SELECT summary_json FROM billing_reports
-		WHERE source_id=? AND source_digest=? AND window_start=? AND window_end=?
-		ORDER BY observed_ns DESC, report_id DESC LIMIT 1`, sourceID, digest, start, end).Scan(&raw)
-	if err == nil && raw.Valid {
-		var report seam.BillingReport
-		if err = json.Unmarshal([]byte(raw.String), &report); err != nil {
-			return out, fmt.Errorf("decode billing report")
+type attemptNote struct {
+	at            time.Time
+	state, reason string
+}
+
+// book is the in-memory view of billing reports (lines of the usage log) and
+// of the last refresh attempt per source window (which ends with the process).
+type book struct {
+	log      *usagelog.Log
+	slog     *slog.Logger
+	mu       sync.Mutex
+	byID     map[seam.OpaqueID]seam.BillingReport
+	order    []seam.OpaqueID
+	latest   map[string]seam.OpaqueID
+	attempts map[string]attemptNote
+}
+
+func newBook(log *usagelog.Log, logger *slog.Logger) *book {
+	b := &book{log: log, slog: logger, byID: map[seam.OpaqueID]seam.BillingReport{},
+		latest: map[string]seam.OpaqueID{}, attempts: map[string]attemptNote{}}
+	log.Replay(func(line usagelog.Line) {
+		if line.Kind == usagelog.KindBilling && line.Billing != nil {
+			b.retain(*line.Billing)
 		}
-		if report.Rows == nil || report.Totals == nil || report.PageSHA256 == nil {
-			return out, errors.New("stored billing report has missing arrays")
+	})
+	logger.Info("billing: reports loaded", "module", "billing", "reports", len(b.byID))
+	return b
+}
+
+func windowKey(sourceID, digest, start, end string) string {
+	return sourceID + "\x00" + digest + "\x00" + start + "\x00" + end
+}
+
+func reportKey(r seam.BillingReport) string {
+	return windowKey(r.Source.ID, r.SourceDigest, formatTime(r.WindowStart), formatTime(r.WindowEnd))
+}
+
+// retain holds report in memory as the newest for its window. Caller holds
+// no lock during replay; save takes b.mu.
+func (b *book) retain(report seam.BillingReport) {
+	b.byID[report.ID] = report
+	b.order = append(b.order, report.ID)
+	b.latest[reportKey(report)] = report.ID
+	if excess := len(b.order) - maxRetainedReports; excess > 0 {
+		newest := b.latestIDs()
+		kept := b.order[:0]
+		for _, id := range b.order {
+			if excess > 0 && !newest[id] {
+				delete(b.byID, id)
+				excess--
+				b.slog.Warn("billing: older report dropped from memory", "module", "billing", "report_id", id,
+					"bound", maxRetainedReports, "decision", "dropped_from_memory_kept_on_disk")
+				continue
+			}
+			kept = append(kept, id)
+		}
+		b.order = kept
+	}
+}
+
+func (b *book) latestIDs() map[seam.OpaqueID]bool {
+	out := make(map[seam.OpaqueID]bool, len(b.latest))
+	for _, id := range b.latest {
+		out[id] = true
+	}
+	return out
+}
+
+func (b *book) snapshot(sourceID, digest, start, end string) (sourceSnapshot, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var out sourceSnapshot
+	key := windowKey(sourceID, digest, start, end)
+	if id, ok := b.latest[key]; ok {
+		report := b.byID[id]
+		report.Rows, report.RowsOmitted = []seam.BillingRow{}, true
+		if report.Totals == nil || report.PageSHA256 == nil {
+			return out, errors.New("retained billing report has missing arrays")
 		}
 		out.Report = &report
-	} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return out, err
 	}
-	var attempt string
-	err = tx.QueryRow(ctx, `SELECT attempted_at,state,reason FROM billing_observations
-		WHERE source_id=? AND source_digest=? AND window_start=? AND window_end=?
-		ORDER BY attempted_ns DESC, observation_id DESC LIMIT 1`, sourceID, digest, start, end).Scan(&attempt, &out.LastState, &out.LastReason)
-	if err == nil {
-		parsed, parseErr := time.Parse(time.RFC3339Nano, attempt)
-		if parseErr != nil {
-			return out, errors.New("stored billing observation time is invalid")
-		}
-		out.LastAttempt = &parsed
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return out, err
+	if note, ok := b.attempts[key]; ok {
+		at := note.at
+		out.LastAttempt, out.LastState, out.LastReason = &at, note.state, note.reason
 	}
 	return out, nil
 }
 
-func saveReport(ctx context.Context, db *ledger.Ledger, report seam.BillingReport) error {
-	tx, err := db.BeginWrite(ctx)
-	if err != nil {
-		return err
-	}
-	committed := false
-	defer func() {
-		if !committed {
-			_ = tx.Rollback()
-		}
-	}()
-	var previous, previousSummary string
-	err = tx.QueryRow(ctx, `SELECT report_id,summary_json FROM billing_reports
-		WHERE source_id=? AND source_digest=? AND window_start=? AND window_end=?
-		ORDER BY observed_ns DESC, report_id DESC LIMIT 1`, report.Source.ID, report.SourceDigest,
-		formatTime(report.WindowStart), formatTime(report.WindowEnd)).Scan(&previous, &previousSummary)
-	if err == nil && previousSummary != "" {
-		var prior seam.BillingReport
-		if err = json.Unmarshal([]byte(previousSummary), &prior); err != nil {
-			return errors.New("decode prior billing summary")
-		}
-		if prior.ObservedOrganizationID != "" && report.ObservedOrganizationID != "" &&
-			prior.ObservedOrganizationID != report.ObservedOrganizationID {
-			previous = ""
+// save appends the report to the usage log, then makes it the newest in
+// memory. A fetch that returns the same provider pages and totals as the
+// newest report is not written again; the attempt is still noted.
+func (b *book) save(report seam.BillingReport) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	key := reportKey(report)
+	if id, ok := b.latest[key]; ok {
+		prior := b.byID[id]
+		if prior.ObservedOrganizationID == "" || report.ObservedOrganizationID == "" ||
+			prior.ObservedOrganizationID == report.ObservedOrganizationID {
+			report.PreviousReportID = prior.ID
+			if sameContent(prior, report) {
+				b.attempts[key] = attemptNote{at: report.ObservedAt, state: "success"}
+				b.slog.Info("billing: report unchanged", "module", "billing", "source_id", report.Source.ID,
+					"report_id", prior.ID, "decision", "not_written")
+				return nil
+			}
 		}
 	}
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	if err := b.log.Append(usagelog.Line{Kind: usagelog.KindBilling, At: report.ObservedAt, Billing: &report}); err != nil {
 		return err
 	}
-	if errors.Is(err, sql.ErrNoRows) {
-		previous = ""
-	}
-	report.PreviousReportID = seam.OpaqueID(previous)
-	encoded, err := json.Marshal(report)
-	if err != nil {
-		return errors.New("encode billing report")
-	}
-	summary := report
-	summary.Rows = []seam.BillingRow{}
-	summary.RowsOmitted = true
-	compact, err := json.Marshal(summary)
-	if err != nil {
-		return errors.New("encode billing summary")
-	}
-	if _, err = tx.Exec(ctx, `INSERT INTO billing_reports
-		(report_id,source_id,source_digest,window_start,window_end,observed_at,observed_ns,previous_report_id,report_json,summary_json)
-		VALUES(?,?,?,?,?,?,?,?,?,?)`, report.ID, report.Source.ID, report.SourceDigest,
-		formatTime(report.WindowStart), formatTime(report.WindowEnd), formatTime(report.ObservedAt), report.ObservedAt.UnixNano(),
-		previous, string(encoded), string(compact)); err != nil {
-		return err
-	}
-	if err = insertObservation(ctx, tx, report.Source.ID, report.SourceDigest,
-		formatTime(report.WindowStart), formatTime(report.WindowEnd), report.ObservedAt,
-		"success", "", string(report.ID)); err != nil {
-		return err
-	}
-	if err = tx.Commit(); err != nil {
-		return err
-	}
-	committed = true
+	b.retain(report)
+	b.attempts[key] = attemptNote{at: report.ObservedAt, state: "success"}
+	b.slog.Info("billing: report written", "module", "billing", "source_id", report.Source.ID, "report_id", report.ID,
+		"path", usagelog.Path(report.ObservedAt), "decision", "written")
 	return nil
 }
 
-func saveFailure(ctx context.Context, db *ledger.Ledger, source seam.BillingSourceConfig, digest, start, end, reason string, at time.Time) error {
-	tx, err := db.BeginWrite(ctx)
-	if err != nil {
-		return err
+func sameContent(a, b seam.BillingReport) bool {
+	if len(a.PageSHA256) != len(b.PageSHA256) {
+		return false
 	}
-	committed := false
-	defer func() {
-		if !committed {
-			_ = tx.Rollback()
+	for i := range a.PageSHA256 {
+		if a.PageSHA256[i] != b.PageSHA256[i] {
+			return false
 		}
-	}()
-	var prior string
-	err = tx.QueryRow(ctx, `SELECT report_id FROM billing_reports
-		WHERE source_id=? AND source_digest=? AND window_start=? AND window_end=?
-		ORDER BY observed_ns DESC, report_id DESC LIMIT 1`, source.ID, digest, start, end).Scan(&prior)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return err
 	}
-	if err = insertObservation(ctx, tx, source.ID, digest, start, end, at, "failure", reason, prior); err != nil {
-		return err
-	}
-	if err = tx.Commit(); err != nil {
-		return err
-	}
-	committed = true
-	return nil
+	return a.RowCount == b.RowCount
 }
 
-func insertObservation(ctx context.Context, tx *ledger.WriteTx, sourceID, digest, start, end string, at time.Time, state, reason, reportID string) error {
-	_, err := tx.Exec(ctx, `INSERT INTO billing_observations
-		(observation_id,source_id,source_digest,window_start,window_end,attempted_at,attempted_ns,state,reason,report_id)
-		VALUES(?,?,?,?,?,?,?,?,?,?)`, seam.NewOpaqueID(), sourceID, digest, start, end,
-		formatTime(at), at.UnixNano(), state, reason, reportID)
-	return err
+func (b *book) fail(sourceID, digest, start, end, reason string, at time.Time) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.attempts[windowKey(sourceID, digest, start, end)] = attemptNote{at: at, state: "failure", reason: reason}
+}
+
+func (b *book) report(id seam.OpaqueID) (seam.BillingReport, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	report, ok := b.byID[id]
+	return report, ok
 }
 
 func formatTime(value time.Time) string { return value.UTC().Format(time.RFC3339Nano) }

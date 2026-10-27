@@ -2,34 +2,15 @@ package pricing
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 func TestIdentityImprovementLinksOnlyAutomaticPartialEstimate(t *testing.T) {
 	ctx := context.Background()
-	db, err := ledger.Open(ctx, filepath.Join(t.TempDir(), "pricing.db"), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	tx, err := db.BeginWrite(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, statement := range Migration().SQL {
-		if _, err := tx.Exec(ctx, statement); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatal(err)
-	}
-	store := NewStore(db, nil, nil, nil)
+	store := NewStore(nil, nil, nil)
 	oldSnapshot := testSnapshot("old-snapshot", "")
 	newSnapshot := testSnapshot("new-snapshot", "model-observation")
 	for _, snapshot := range []seam.PricingSnapshot{oldSnapshot, newSnapshot} {

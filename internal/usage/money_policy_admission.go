@@ -12,7 +12,7 @@ func (s *Store) moneyPolicyDecision(ctx context.Context, tx *ledger.WriteTx, a s
 		return nil, false, nil
 	}
 	base := seam.MoneyPolicyDecision{DecisionID: seam.NewOpaqueID(), AttemptID: a.AttemptID, ConfigRevision: a.ConfigRevision, CreatedAt: a.AdmittedAt.UTC()}
-	selections, state, reason, err := moneyPolicyRulesTx(ctx, tx, a, auth)
+	selections, state, reason, err := s.moneyPolicyRules(ctx, a, auth)
 	if err != nil || len(selections) == 0 {
 		if contextErr := moneyContextError(ctx, err); contextErr != nil {
 			return nil, false, contextErr
@@ -21,7 +21,7 @@ func (s *Store) moneyPolicyDecision(ctx context.Context, tx *ledger.WriteTx, a s
 		s.logMoneyPolicyDecision(a, &base, err)
 		return &base, false, nil
 	}
-	observationReason, err := observed.applicable(ctx, tx, selections, auth)
+	observationReason, err := observed.applicable(ctx, s.attempts, selections, auth)
 	if err != nil {
 		if contextErr := moneyContextError(ctx, err); contextErr != nil {
 			return nil, false, contextErr
@@ -39,7 +39,7 @@ func (s *Store) moneyPolicyDecision(ctx context.Context, tx *ledger.WriteTx, a s
 		if d.Reason == "" {
 			summary, ok := observed.summaries[moneyObservationKey(moneyRuleQuery(rule))]
 			comparison, valid := seam.CompareMoneyAmounts(summary.ValuedSubtotal, rule.LimitAmount)
-			if !ok || !valid || summary.Revision != observed.revision || moneyObservationKey(summary.MoneyPolicyQuery) != moneyObservationKey(moneyRuleQuery(rule)) {
+			if !ok || !valid || moneyObservationKey(summary.MoneyPolicyQuery) != moneyObservationKey(moneyRuleQuery(rule)) {
 				d.Reason = "money_valuation_unavailable"
 			} else {
 				d.Summary = &summary
