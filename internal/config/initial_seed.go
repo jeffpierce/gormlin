@@ -37,7 +37,8 @@ func PathDefaults() Config {
 		MemoryEmbeddingOllamaURL: defaultMemoryEmbeddingOllamaURL, MemoryEmbeddingModel: defaultMemoryEmbeddingModel,
 		MemoryEmbeddingKeepAlive: defaultMemoryEmbeddingKeepAlive, MemoryEmbeddingTimeout: defaultMemoryEmbeddingTimeout,
 		BrowserHomepage: defaultBrowserHomepage, LoggingLevel: defaultLoggingLevel, LoggingFormat: defaultLoggingFormat, SessionMode: defaultSessionMode,
-		BrowserSearchURLPrefix: defaultBrowserSearchURLPrefix, BrowserSidebarWidth: defaultBrowserSidebarWidth,
+		LoggingRetentionBudgetBytes: defaultLoggingRetentionBudgetBytes,
+		BrowserSearchURLPrefix:      defaultBrowserSearchURLPrefix, BrowserSidebarWidth: defaultBrowserSidebarWidth,
 		MaxTokens: defaultMaxTokens, ThinkingLevel: defaultThinkingLevel, Temperature: defaultTemperature,
 		ContextCompaction: &contextCompaction, CronEnabled: &cronEnabled}
 }
