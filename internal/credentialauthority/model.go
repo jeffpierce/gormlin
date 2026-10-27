@@ -180,5 +180,6 @@ func (r Resolved) MarshalJSON() ([]byte, error) {
 type ConfigValidationRequest = seam.CredentialConfigValidationRequest
 
 // ConfigValidator is injected by the trusted ConfigAuthority join. It runs
-// inside the caller's short write transaction and must be read-only/no-IO.
+// before a mutation is applied and must be read-only/no-IO. The transaction
+// argument is retired and always nil.
 type ConfigValidator func(context.Context, *ledger.WriteTx, ConfigValidationRequest) error

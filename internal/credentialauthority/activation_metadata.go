@@ -2,7 +2,6 @@ package credentialauthority
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -32,7 +31,7 @@ type ActivationMetadataResult struct {
 	Err      error
 }
 
-// ReadActivationMetadataEach reads one consistent transaction without source
+// ReadActivationMetadataEach reads the in-process state without source
 // I/O. Per-target failures remain local; transaction failure is reported for
 // each target so the caller can publish an honest per-route observation.
 func (a *Authority) ReadActivationMetadataEach(ctx context.Context, targets []ResolveTarget) []ActivationMetadataResult {
@@ -49,14 +48,12 @@ func (a *Authority) ReadActivationMetadataEach(ctx context.Context, targets []Re
 		}
 		return result
 	}
-	read, err := a.beginRead(ctx)
-	if err != nil {
+	if err := a.open(); err != nil {
 		for i := range result {
 			result[i].Err = err
 		}
 		return result
 	}
-	defer read.Close()
 	seen := map[string]bool{}
 	for i, target := range targets {
 		row := &result[i]
@@ -67,7 +64,7 @@ func (a *Authority) ReadActivationMetadataEach(ctx context.Context, targets []Re
 		}
 		seen[key] = true
 		if row.Err == nil {
-			row.Metadata, row.Err = a.readActivationMetadataTarget(ctx, read, target)
+			row.Metadata, row.Err = a.readActivationMetadataTarget(ctx, target)
 		}
 		if row.Err != nil && a.log != nil {
 			cause := "metadata_read_failed"
@@ -113,18 +110,16 @@ func validateMetadataTarget(target ResolveTarget) error {
 	return nil
 }
 
-func (a *Authority) readActivationMetadataTarget(ctx context.Context, read interface {
-	QueryRow(context.Context, string, ...any) *sql.Row
-}, target ResolveTarget) (ActivationMetadata, error) {
-	ref, err := readReference(ctx, read, target.ReferenceID)
+func (a *Authority) readActivationMetadataTarget(ctx context.Context, target ResolveTarget) (ActivationMetadata, error) {
+	ref, err := readReference(ctx, a.state, target.ReferenceID)
 	if err != nil {
 		return ActivationMetadata{}, unavailableFailure("metadata_reference_unavailable")
 	}
-	source, err := readSource(ctx, read, target.SourceID)
+	source, err := readSource(ctx, a.state, target.SourceID)
 	if err != nil {
 		return ActivationMetadata{}, unavailableFailure("metadata_source_unavailable")
 	}
-	grant, err := readGrant(ctx, read, target.ReferenceID, target.RouteInstanceID, string(target.Mode))
+	grant, err := readGrant(ctx, a.state, target.ReferenceID, target.RouteInstanceID, string(target.Mode))
 	if err != nil {
 		return ActivationMetadata{}, unavailableFailure("metadata_grant_unavailable")
 	}
@@ -155,7 +150,7 @@ func (a *Authority) readActivationMetadataTarget(ctx context.Context, read inter
 		if generationValue == nil {
 			return ActivationMetadata{}, unavailableFailure("metadata_generation_unavailable")
 		}
-		generation, err := readGeneration(ctx, read, target.ReferenceID, *generationValue)
+		generation, err := readGeneration(ctx, a.state, target.ReferenceID, *generationValue)
 		if err != nil || generation == nil {
 			return ActivationMetadata{}, unavailableFailure("metadata_generation_unavailable")
 		}
@@ -182,12 +177,4 @@ func (a *Authority) qualification(class string) (CredentialQualification, bool) 
 	defer a.mu.RUnlock()
 	qualification, ok := a.qualifications[class]
 	return qualification, ok
-}
-
-// Historical pin fields remain readable on stored records, but no current
-// metadata read depends on them or projects them as account eligibility.
-func (a *Authority) readMetadataPin(_ context.Context, _ interface {
-	QueryRow(context.Context, string, ...any) *sql.Row
-}, _ string, _ CredentialQualification, _ *generationRow) (string, int64, SubjectNamespace, error) {
-	return "", 0, "", nil
 }

@@ -2,7 +2,6 @@ package credentialauthority
 
 import (
 	"context"
-	"database/sql"
 	"github.com/jeffpierce/gormlin/internal/ledger"
 )
 
@@ -51,9 +50,9 @@ func (a *Authority) ApplyPreparedBatchTx(ctx context.Context, tx *ledger.WriteTx
 	return receipts, nil
 }
 
-func (a *Authority) CheckPreparedBatchRead(ctx context.Context, tx *ledger.ReadTx, b *PreparedActivationBatch, committed bool) error {
-	if a == nil || tx == nil || !tx.BelongsTo(a.ledger) {
-		return storageFailure("subject_read_transaction_owner")
+func (a *Authority) CheckPreparedBatchRead(ctx context.Context, _ *ledger.ReadTx, b *PreparedActivationBatch, committed bool) error {
+	if a == nil || a.state == nil {
+		return storageFailure("subject_read_authority")
 	}
 	if err := b.validateOwner(a); err != nil {
 		return err
@@ -73,7 +72,7 @@ func (a *Authority) CheckPreparedBatchRead(ctx context.Context, tx *ledger.ReadT
 	}
 
 	for _, p := range b.credentials {
-		if err := a.checkPreparedChildRead(ctx, tx, p, committed); err != nil {
+		if err := a.checkPreparedChildRead(ctx, p, committed); err != nil {
 			return err
 		}
 	}
@@ -100,64 +99,64 @@ func samePreparedGenerationRow(row *generationRow, p *PreparedCredential) bool {
 	want := &generationRow{Generation: p.generation, SourceID: p.sourceAfter.SourceID, SourceRevision: p.sourceAfter.Revision, ReferenceRevision: p.referenceAfter.Revision, ResolverRevision: p.resolverRevision, ConfigRevision: config, FingerprintKeyID: p.keyID, Fingerprint: p.fingerprint, AuthClass: p.qualification.ExpectedAuthClass, Outcome: string(p.observed.Outcome), ExpiresAt: p.observed.ExpiresAt, PinID: p.pinID, PinRevision: p.pinRevision}
 	return sameGenerationRow(row, want)
 }
-func (a *Authority) checkPreparedChildRead(ctx context.Context, tx *ledger.ReadTx, p *PreparedCredential, committed bool) error {
+func (a *Authority) checkPreparedChildRead(ctx context.Context, p *PreparedCredential, committed bool) error {
 	sourceWant := p.sourceAfter
 	if !committed && !p.sourceBeforeExists {
-		if _, err := readSource(ctx, tx, p.sourceAfter.SourceID); err != sql.ErrNoRows {
+		if _, err := readSource(ctx, a.state, p.sourceAfter.SourceID); err != errNotFound {
 			return conflictFailure("source_prior_mismatch")
 		}
 	} else if !committed {
 		sourceWant = p.sourceBefore
 	}
-	if got, err := readSource(ctx, tx, p.sourceAfter.SourceID); committed || p.sourceBeforeExists {
+	if got, err := readSource(ctx, a.state, p.sourceAfter.SourceID); committed || p.sourceBeforeExists {
 		if err != nil || got != sourceWant {
 			return conflictFailure("source_readback")
 		}
 	}
 	refWant := p.referenceAfter
 	if !committed && !p.referenceBeforeExists {
-		if _, err := readReference(ctx, tx, p.plan.Target.ReferenceID); err != sql.ErrNoRows {
+		if _, err := readReference(ctx, a.state, p.plan.Target.ReferenceID); err != errNotFound {
 			return conflictFailure("reference_prior_mismatch")
 		}
 	} else if !committed {
 		refWant = p.referenceBefore
 	}
-	if got, err := readReference(ctx, tx, p.plan.Target.ReferenceID); committed || p.referenceBeforeExists {
+	if got, err := readReference(ctx, a.state, p.plan.Target.ReferenceID); committed || p.referenceBeforeExists {
 		if err != nil || !samePreparedReference(got, refWant) {
 			return conflictFailure("reference_readback")
 		}
 	}
 	grantWant := p.grantAfter
 	if !committed && !p.grantBeforeExists {
-		_, ok := readTargetGrant(ctx, tx, p.plan.Target.ReferenceID, p.plan.Target.RouteInstanceID, p.plan.Target.Mode)
+		_, ok := readTargetGrant(ctx, a.state, p.plan.Target.ReferenceID, p.plan.Target.RouteInstanceID, p.plan.Target.Mode)
 		if ok {
 			return conflictFailure("grant_prior_mismatch")
 		}
 	} else if !committed {
 		grantWant = p.grantBefore
 	}
-	if got, ok := readTargetGrant(ctx, tx, p.plan.Target.ReferenceID, p.plan.Target.RouteInstanceID, p.plan.Target.Mode); committed || p.grantBeforeExists {
+	if got, ok := readTargetGrant(ctx, a.state, p.plan.Target.ReferenceID, p.plan.Target.RouteInstanceID, p.plan.Target.Mode); committed || p.grantBeforeExists {
 		if !ok || got != grantWant {
 			return conflictFailure("grant_readback")
 		}
 	}
 	if committed {
-		row, err := readGeneration(ctx, tx, p.plan.Target.ReferenceID, p.generation)
+		row, err := readGeneration(ctx, a.state, p.plan.Target.ReferenceID, p.generation)
 		if err != nil || !samePreparedGenerationRow(row, p) {
 			return conflictFailure("generation_readback")
 		}
 	} else if p.insertGeneration {
-		if _, err := readGeneration(ctx, tx, p.plan.Target.ReferenceID, p.generation); err != sql.ErrNoRows {
+		if _, err := readGeneration(ctx, a.state, p.plan.Target.ReferenceID, p.generation); err != errNotFound {
 			return conflictFailure("generation_prior_mismatch")
 		}
 		if p.selected != nil {
-			prior, err := readGeneration(ctx, tx, p.plan.Target.ReferenceID, p.selected.Generation)
+			prior, err := readGeneration(ctx, a.state, p.plan.Target.ReferenceID, p.selected.Generation)
 			if err != nil || !sameGenerationRow(prior, p.selected) {
 				return conflictFailure("generation_prior_mismatch")
 			}
 		}
 	} else {
-		row, err := readGeneration(ctx, tx, p.plan.Target.ReferenceID, p.generation)
+		row, err := readGeneration(ctx, a.state, p.plan.Target.ReferenceID, p.generation)
 		if err != nil || !samePreparedGenerationRow(row, p) {
 			return conflictFailure("generation_prior_mismatch")
 		}

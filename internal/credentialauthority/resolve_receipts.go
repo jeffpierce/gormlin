@@ -52,18 +52,10 @@ func (a *Authority) resolutionConflict(ctx context.Context, request ResolveReque
 	return conflictFailure(cause)
 }
 
-func (a *Authority) recordResolution(ctx context.Context, receipt Receipt) error {
-	tx, err := a.beginWrite(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	if err := insertResolutionReceipt(ctx, tx, receipt); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
+// recordResolution logs a refused resolution. Resolution receipts are not
+// stored: the log line is the record.
+func (a *Authority) recordResolution(_ context.Context, receipt Receipt) error {
+	a.noteResolution(receipt)
 	a.logReceipt(receipt)
 	return nil
 }

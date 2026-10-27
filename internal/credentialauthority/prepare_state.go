@@ -2,7 +2,6 @@ package credentialauthority
 
 import (
 	"context"
-	"database/sql"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -21,9 +20,7 @@ type preparedObservationState struct {
 	maxGeneration         int64
 }
 
-func (a *Authority) readActivationState(ctx context.Context, read interface {
-	QueryRow(context.Context, string, ...any) *sql.Row
-}, plan ActivationPlan) (preparedObservationState, error) {
+func (a *Authority) readActivationState(ctx context.Context, read *credState, plan ActivationPlan) (preparedObservationState, error) {
 	var err error
 	sourceID := plan.Target.SourceID
 	if sourceID == "" && plan.Register != nil {
@@ -46,7 +43,7 @@ func (a *Authority) readActivationState(ctx context.Context, read interface {
 
 	sourceBefore, sourceErr := readSource(ctx, read, sourceID)
 	sourceBeforeExists := sourceErr == nil
-	if sourceErr != nil && sourceErr != sql.ErrNoRows {
+	if sourceErr != nil && sourceErr != errNotFound {
 		return preparedObservationState{}, prepareUnavailable("source_lookup")
 	}
 	if sourceBeforeExists && plan.Target.ExpectedSourceRevision > 0 && sourceBefore.Revision != plan.Target.ExpectedSourceRevision {
@@ -86,7 +83,7 @@ func (a *Authority) readActivationState(ctx context.Context, read interface {
 		referenceBefore, referenceErr = readReference(ctx, read, plan.Target.ReferenceID)
 		referenceBeforeExists = referenceErr == nil
 	}
-	if referenceErr != nil && referenceErr != sql.ErrNoRows {
+	if referenceErr != nil && referenceErr != errNotFound {
 		return preparedObservationState{}, prepareUnavailable("reference_lookup")
 	}
 	var referenceAfter storedReference
@@ -207,10 +204,7 @@ func (a *Authority) readActivationState(ctx context.Context, read interface {
 			return preparedObservationState{}, prepareUnavailable("historical_generation_expired")
 		}
 	}
-	var maxGeneration int64
-	if err := read.QueryRow(ctx, "SELECT COALESCE(MAX(generation),0) FROM credential_generations WHERE credential_reference_id=?", plan.Target.ReferenceID).Scan(&maxGeneration); err != nil {
-		return preparedObservationState{}, prepareUnavailable("generation_lookup")
-	}
+	maxGeneration := read.maxGeneration(plan.Target.ReferenceID)
 	if maxGeneration < 0 || maxGeneration == 9223372036854775807 {
 		return preparedObservationState{}, storageFailure("generation_overflow")
 	}
@@ -218,9 +212,7 @@ func (a *Authority) readActivationState(ctx context.Context, read interface {
 	return preparedObservationState{sourceBefore: sourceBefore, sourceAfter: sourceAfter, sourceBeforeExists: sourceBeforeExists, referenceBefore: referenceBefore, referenceAfter: referenceAfter, referenceBeforeExists: referenceBeforeExists, grantBefore: grantBefore, grantAfter: grantAfter, grantBeforeExists: grantBeforeExists, selected: selected, maxGeneration: maxGeneration}, nil
 }
 
-func readTargetGrant(ctx context.Context, tx interface {
-	QueryRow(context.Context, string, ...any) *sql.Row
-}, referenceID, route string, mode seam.ExecutionMode) (storedGrant, bool) {
+func readTargetGrant(ctx context.Context, tx *credState, referenceID, route string, mode seam.ExecutionMode) (storedGrant, bool) {
 	grant, err := readGrant(ctx, tx, referenceID, route, string(mode))
 	return grant, err == nil
 }

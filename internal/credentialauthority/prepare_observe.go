@@ -29,13 +29,11 @@ func (a *Authority) prepareActivationOne(ctx context.Context, plan ActivationPla
 		return nil, prepareHold(HoldChildMutationFence, HoldCauseCredentialHold, "credential class qualification is absent")
 	}
 
-	read, err := a.beginRead(ctx)
-	if err != nil {
-		return nil, prepareUnavailable("begin_read")
+	if err := a.open(); err != nil {
+		return nil, prepareUnavailable("authority_closed")
 	}
-	defer read.Close()
 
-	state, err := a.readActivationState(ctx, read, plan)
+	state, err := a.readActivationState(ctx, a.state, plan)
 	if err != nil {
 		return nil, err
 	}
@@ -55,8 +53,6 @@ func (a *Authority) prepareActivationOne(ctx context.Context, plan ActivationPla
 	var subjectPinBefore storedSubjectPin
 	var subjectPinBeforeFound, subjectPinBeforeRead bool
 	// Retired durable pins are not read or qualified at activation.
-
-	_ = read.Close()
 
 	adapterSource := sourceAfter
 	a.mu.RLock()

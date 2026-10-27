@@ -23,7 +23,6 @@ type Options struct {
 }
 type Authority struct {
 	config          *config.Authority
-	ledger          *ledger.Ledger
 	runtime         *providerruntime.Registry
 	log             *slog.Logger
 	gate            chan struct{}
@@ -56,7 +55,7 @@ func New(options Options) (*Authority, error) {
 		copied := *options.Providers
 		providers = &copied
 	}
-	return &Authority{config: options.Config, ledger: options.Ledger, runtime: options.Runtime, log: options.Logger, gate: make(chan struct{}, 1), providers: providers}, nil
+	return &Authority{config: options.Config, runtime: options.Runtime, log: options.Logger, gate: make(chan struct{}, 1), providers: providers}, nil
 }
 
 // InstallControl is called by host composition before admissions. Runtime must

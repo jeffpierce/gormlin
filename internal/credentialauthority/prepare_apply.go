@@ -2,16 +2,14 @@ package credentialauthority
 
 import (
 	"context"
-	"encoding/json"
-	"time"
-
 	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// ApplyPreparedTx applies a prepared plan to the caller-owned transaction. It
-// never commits, rolls back, performs external IO, or logs success; the caller
-// must roll back the whole transaction after any error.
+// ApplyPreparedTx applies a prepared plan to the in-process state and
+// settings.json. The transaction argument is retired (always nil from callers;
+// it only identifies the batch that applied). It performs no external IO and
+// logs no success.
 func (a *Authority) ApplyPreparedTx(ctx context.Context, tx *ledger.WriteTx, p *PreparedCredential) (receipt Receipt, err error) {
 	defer func() {
 		if err != nil && p != nil {
@@ -24,6 +22,8 @@ func (a *Authority) ApplyPreparedTx(ctx context.Context, tx *ledger.WriteTx, p *
 	if p == nil {
 		return Receipt{}, validationFailure("prepared_missing")
 	}
+	a.writeMu.Lock()
+	defer a.writeMu.Unlock()
 	if p.authority != a {
 		return Receipt{}, conflictFailure("prepared_authority")
 	}
@@ -50,64 +50,68 @@ func (a *Authority) ApplyPreparedTx(ctx context.Context, tx *ledger.WriteTx, p *
 	if p.observed.ExpiresAt != nil && !p.observed.ExpiresAt.After(a.clock()) {
 		return Receipt{}, prepareUnavailable("credential_observation_expired")
 	}
-	if err := a.checkPreparedSubjectTx(ctx, tx, p); err != nil {
+	if err := a.checkPreparedSubjectTx(ctx, nil, p); err != nil {
 		return Receipt{}, err
 	}
-	if err := a.checkPreparedPreState(ctx, tx, p); err != nil {
+	if err := a.checkPreparedPreState(ctx, p); err != nil {
 		return Receipt{}, err
 	}
 	if p.plan.Enroll != nil {
-		if _, err := a.EnrollSourceTx(ctx, tx, *p.plan.Enroll); err != nil {
+		if _, err := a.enrollSource(ctx, *p.plan.Enroll); err != nil {
 			a.logPreparedMutationFailure(p, "enroll_source", p.plan.Enroll.CommandID, err)
 			return Receipt{}, err
 		}
 	}
 	if p.plan.Replace != nil {
-		if _, err := a.ReplaceSourceTx(ctx, tx, *p.plan.Replace); err != nil {
+		if _, err := a.replaceSource(ctx, *p.plan.Replace); err != nil {
 			a.logPreparedMutationFailure(p, "replace_source", p.plan.Replace.CommandID, err)
 			return Receipt{}, err
 		}
 	}
 	if p.plan.Register != nil {
-		if _, err := a.RegisterReferenceTx(ctx, tx, *p.plan.Register); err != nil {
+		if _, err := a.registerReference(ctx, *p.plan.Register); err != nil {
 			a.logPreparedMutationFailure(p, "register_reference", p.plan.Register.CommandID, err)
 			return Receipt{}, err
 		}
 	}
-	if err := a.checkPreparedPostState(ctx, tx, p); err != nil {
+	if err := a.checkPreparedPostState(ctx, p); err != nil {
 		return Receipt{}, err
 	}
 
 	if p.insertGeneration {
-		var maxGeneration int64
-		if err := tx.QueryRow(ctx, "SELECT COALESCE(MAX(generation),0) FROM credential_generations WHERE credential_reference_id=?", p.plan.Target.ReferenceID).Scan(&maxGeneration); err != nil {
-			return Receipt{}, storageFailure("generation_lookup")
-		}
-		if maxGeneration != p.generation-1 {
-			return Receipt{}, conflictFailure("generation_prediction")
-		}
 		now := a.clock().UTC()
-		evidence, _ := json.Marshal(map[string]any{"source_kind": p.sourceAfter.Kind, "stable_identity": true, "pin_id": p.pinID, "pin_revision": p.pinRevision})
-		if _, err := tx.Exec(ctx, "INSERT INTO credential_generations(credential_reference_id,generation,source_id,source_revision,reference_revision,config_revision,fingerprint_key_id,fingerprint,resolver_revision,effective_auth_class,outcome,resolved_at,expires_at,evidence_json,pin_id,pin_revision) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", p.plan.Target.ReferenceID, p.generation, p.sourceAfter.SourceID, p.sourceAfter.Revision, p.referenceAfter.Revision, p.plan.ConfigRevision.String(), p.keyID, p.fingerprint, p.resolverRevision, p.qualification.ExpectedAuthClass, string(p.observed.Outcome), now.Format(time.RFC3339Nano), nullableTime(p.observed.ExpiresAt), string(evidence), nullableString(p.pinID), nullableInt64(p.pinRevision)); err != nil {
-			return Receipt{}, storageFailure("generation_insert")
-		}
-		var updateResult interface{ RowsAffected() (int64, error) }
-		if p.plan.RequalifyCurrent {
-			oldGeneration := *p.plan.Target.ExpectedGeneration
-			updateResult, err = tx.Exec(ctx, "UPDATE credential_references SET current_generation=?,resolver_revision=?,state='resolved',updated_at=? WHERE credential_reference_id=? AND revision=? AND current_generation=?", p.generation, p.resolverRevision, now.Format(time.RFC3339Nano), p.plan.Target.ReferenceID, p.referenceAfter.Revision, oldGeneration)
-		} else {
-			updateResult, err = tx.Exec(ctx, "UPDATE credential_references SET current_generation=?,resolver_revision=?,state='resolved',updated_at=? WHERE credential_reference_id=? AND revision=?", p.generation, p.resolverRevision, now.Format(time.RFC3339Nano), p.plan.Target.ReferenceID, p.referenceAfter.Revision)
-		}
+		ref := p.plan.Target.ReferenceID
+		err = a.state.mutate(false, func(d *durable, gens map[string]map[int64]generationRow) error {
+			var maxGeneration int64
+			for n := range gens[ref] {
+				if n > maxGeneration {
+					maxGeneration = n
+				}
+			}
+			if maxGeneration != p.generation-1 {
+				return conflictFailure("generation_prediction")
+			}
+			r, ok := d.refs[ref]
+			if !ok || r.Revision != p.referenceAfter.Revision {
+				return conflictFailure("generation_select")
+			}
+			if p.plan.RequalifyCurrent && (r.Generation == nil || *r.Generation != *p.plan.Target.ExpectedGeneration) {
+				return conflictFailure("generation_select")
+			}
+			if gens[ref] == nil {
+				gens[ref] = map[int64]generationRow{}
+			}
+			gens[ref][p.generation] = generationRow{Generation: p.generation, SourceID: p.sourceAfter.SourceID, SourceRevision: p.sourceAfter.Revision, ReferenceRevision: p.referenceAfter.Revision, ConfigRevision: p.plan.ConfigRevision.String(), FingerprintKeyID: p.keyID, Fingerprint: p.fingerprint, ResolverRevision: p.resolverRevision, AuthClass: p.qualification.ExpectedAuthClass, Outcome: string(p.observed.Outcome), ExpiresAt: p.observed.ExpiresAt, PinID: p.pinID, PinRevision: p.pinRevision}
+			generation := p.generation
+			r.Generation, r.ResolverRevision, r.State = &generation, p.resolverRevision, "resolved"
+			d.refs[ref] = r
+			_ = now
+			return nil
+		})
 		if err != nil {
-			return Receipt{}, storageFailure("generation_select")
+			return Receipt{}, err
 		}
-		rows, err := updateResult.RowsAffected()
-		if err != nil {
-			return Receipt{}, storageFailure("generation_select")
-		}
-		if rows != 1 {
-			return Receipt{}, conflictFailure("generation_select")
-		}
+		a.log.Debug("credential generation recorded", "credential_reference_id", ref, "generation", p.generation, "source_id", p.sourceAfter.SourceID, "requalify", p.plan.RequalifyCurrent)
 	}
 	now := a.clock().UTC()
 	generation := p.generation
@@ -121,16 +125,14 @@ func (a *Authority) ApplyPreparedTx(ctx context.Context, tx *ledger.WriteTx, p *
 	receipt.SourceRevision, receipt.ReferenceRevision, receipt.GrantRevision = p.sourceAfter.Revision, p.referenceAfter.Revision, p.grantAfter.Revision
 	receipt.Generation, receipt.ResolverRevision, receipt.EffectiveAuthClass, receipt.Outcome, receipt.ObservationID, receipt.ExpiresAt = &generation, p.resolverRevision, p.qualification.ExpectedAuthClass, string(p.observed.Outcome), string(seam.NewOpaqueID()), p.observed.ExpiresAt
 	receipt.PinID, receipt.PinRevision = p.pinID, p.pinRevision
-	if err := insertResolutionReceipt(ctx, tx, receipt); err != nil {
-		return Receipt{}, err
-	}
+	a.noteResolution(receipt)
 	p.receipt = receipt
 	p.state = preparedApplied
 	return receipt, nil
 }
 
-func (a *Authority) checkPreparedPreState(ctx context.Context, tx *ledger.WriteTx, p *PreparedCredential) error {
-	source, sourceErr := readSource(ctx, tx, p.sourceAfter.SourceID)
+func (a *Authority) checkPreparedPreState(ctx context.Context, p *PreparedCredential) error {
+	source, sourceErr := readSource(ctx, a.state, p.sourceAfter.SourceID)
 	if p.sourceBeforeExists {
 		if sourceErr != nil || source.Revision != p.sourceBefore.Revision || source.AccountID != p.sourceBefore.AccountID {
 			return conflictFailure("source_prepare_revision")
@@ -138,7 +140,7 @@ func (a *Authority) checkPreparedPreState(ctx context.Context, tx *ledger.WriteT
 	} else if sourceErr == nil {
 		return conflictFailure("source_prepare_exists")
 	}
-	ref, refErr := readReference(ctx, tx, p.plan.Target.ReferenceID)
+	ref, refErr := readReference(ctx, a.state, p.plan.Target.ReferenceID)
 	if p.referenceBeforeExists {
 		if refErr != nil || ref.Revision != p.referenceBefore.Revision || ref.ResolverRevision != p.referenceBefore.ResolverRevision || !sameGenerationPointer(ref.Generation, p.referenceBefore.Generation) {
 			return conflictFailure("reference_prepare_revision")
@@ -147,7 +149,7 @@ func (a *Authority) checkPreparedPreState(ctx context.Context, tx *ledger.WriteT
 		return conflictFailure("reference_prepare_exists")
 	}
 	if p.plan.Register == nil && p.grantBeforeExists {
-		grant, ok := readTargetGrant(ctx, tx, p.plan.Target.ReferenceID, p.plan.Target.RouteInstanceID, p.plan.Target.Mode)
+		grant, ok := readTargetGrant(ctx, a.state, p.plan.Target.ReferenceID, p.plan.Target.RouteInstanceID, p.plan.Target.Mode)
 		if !ok || grant.Revision != p.grantBefore.Revision {
 			return conflictFailure("grant_prepare_revision")
 		}
@@ -155,12 +157,12 @@ func (a *Authority) checkPreparedPreState(ctx context.Context, tx *ledger.WriteT
 	return nil
 }
 
-func (a *Authority) checkPreparedPostState(ctx context.Context, tx *ledger.WriteTx, p *PreparedCredential) error {
-	source, err := readSource(ctx, tx, p.sourceAfter.SourceID)
+func (a *Authority) checkPreparedPostState(ctx context.Context, p *PreparedCredential) error {
+	source, err := readSource(ctx, a.state, p.sourceAfter.SourceID)
 	if err != nil || source != p.sourceAfter {
 		return conflictFailure("source_plan_post_state")
 	}
-	ref, err := readReference(ctx, tx, p.plan.Target.ReferenceID)
+	ref, err := readReference(ctx, a.state, p.plan.Target.ReferenceID)
 	if err != nil {
 		return conflictFailure("reference_plan_post_state")
 	}
@@ -172,7 +174,7 @@ func (a *Authority) checkPreparedPostState(ctx context.Context, tx *ledger.Write
 		ref.Enabled != p.referenceAfter.Enabled || ref.Revision != p.referenceAfter.Revision || ref.ResolverRevision != expectedResolver {
 		return conflictFailure("reference_plan_post_state")
 	}
-	grant, ok := readTargetGrant(ctx, tx, p.plan.Target.ReferenceID, p.plan.Target.RouteInstanceID, p.plan.Target.Mode)
+	grant, ok := readTargetGrant(ctx, a.state, p.plan.Target.ReferenceID, p.plan.Target.RouteInstanceID, p.plan.Target.Mode)
 	if !ok || grant.RouteInstanceID != p.grantAfter.RouteInstanceID || grant.RouteTypeID != p.grantAfter.RouteTypeID ||
 		grant.Mode != p.grantAfter.Mode || grant.ExpectedCredentialClass != p.grantAfter.ExpectedCredentialClass || grant.Revision != p.grantAfter.Revision {
 		return wrongLaneFailure()

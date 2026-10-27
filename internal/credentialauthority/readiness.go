@@ -2,8 +2,6 @@ package credentialauthority
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -21,33 +19,23 @@ func (a *Authority) ReadReferenceReadiness(ctx context.Context, operationID seam
 	if operationID == "" {
 		operationID = seam.NewOpaqueID()
 	}
-	if a == nil || a.ledger == nil || referenceID == "" {
+	if a == nil || a.state == nil || referenceID == "" {
 		return out, validationFailure("readiness_reference_identity_missing")
 	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	read, err := a.beginRead(ctx)
-	if err != nil {
+	if err := a.open(); err != nil {
 		a.logReadiness(operationID, referenceID, "failed", "credential_status_unavailable", "", nil)
 		return out, err
 	}
-	defer read.Close()
-	var generation sql.NullInt64
-	err = read.QueryRow(ctx, `SELECT state,current_generation FROM credential_references WHERE credential_reference_id=?`, referenceID).Scan(&out.State, &generation)
-	if errors.Is(err, sql.ErrNoRows) {
+	ref, err := a.state.reference(referenceID)
+	if err == errNotFound {
 		a.logReadiness(operationID, referenceID, "missing", "credential_reference_missing", "", nil)
 		return out, nil
 	}
-	if err != nil {
-		a.logReadiness(operationID, referenceID, "failed", "credential_status_read_failed", "", nil)
-		return out, storageFailure("readiness_reference_read_failed")
-	}
+	out.State, out.CurrentGeneration = ref.State, ref.Generation
 	out.Exists = true
-	if generation.Valid {
-		value := generation.Int64
-		out.CurrentGeneration = &value
-	}
 	decision, cause := "missing", "credential_not_resolved"
 	if out.State == "failed" {
 		decision, cause = "failed", "credential_resolution_failed"

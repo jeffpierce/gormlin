@@ -83,20 +83,18 @@ func validateHistoricalRequest(request HistoricalRecoveryRequest) error {
 }
 
 func (a *Authority) readHistoricalRecoveryState(ctx context.Context, authority seam.AttemptAuthority) (historicalRecoveryState, SourceAdapter, error) {
-	read, err := a.beginRead(ctx)
-	if err != nil {
+	if err := a.open(); err != nil {
 		return historicalRecoveryState{}, nil, err
 	}
-	defer read.Close()
-	ref, err := readReference(ctx, read, string(authority.CredentialReferenceID))
+	ref, err := readReference(ctx, a.state, string(authority.CredentialReferenceID))
 	if err != nil {
 		return historicalRecoveryState{}, nil, historicalHold("historical_reference_unavailable")
 	}
-	source, err := readSource(ctx, read, ref.SourceID)
+	source, err := readSource(ctx, a.state, ref.SourceID)
 	if err != nil {
 		return historicalRecoveryState{}, nil, historicalHold("historical_source_unavailable")
 	}
-	grant, err := readGrant(ctx, read, ref.ReferenceID, string(authority.Binding.RouteInstanceID), string(authority.Binding.ExecutionMode))
+	grant, err := readGrant(ctx, a.state, ref.ReferenceID, string(authority.Binding.RouteInstanceID), string(authority.Binding.ExecutionMode))
 	if err != nil {
 		return historicalRecoveryState{}, nil, historicalHold("historical_grant_unavailable")
 	}

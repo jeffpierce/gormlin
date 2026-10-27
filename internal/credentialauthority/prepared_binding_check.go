@@ -8,10 +8,10 @@ import (
 )
 
 // CheckPreparedBindingTx verifies one candidate route against the exact
-// post-Apply durable rows in tx. A prepared reference may authorize sibling
+// post-Apply state. A prepared reference may authorize sibling
 // routes, so the requested route's grant is queried independently.
-func (a *Authority) CheckPreparedBindingTx(ctx context.Context, tx *ledger.WriteTx, p *PreparedCredential, target ResolveTarget) error {
-	if err := a.validateMutationTx(tx); err != nil {
+func (a *Authority) CheckPreparedBindingTx(ctx context.Context, _ *ledger.WriteTx, p *PreparedCredential, target ResolveTarget) error {
+	if err := a.validateMutationTx(nil); err != nil {
 		return err
 	}
 	if p == nil {
@@ -39,27 +39,27 @@ func (a *Authority) CheckPreparedBindingTx(ctx context.Context, tx *ledger.Write
 	if p.generation <= 0 || p.resolverRevision <= 0 {
 		return conflictFailure("prepared_identity")
 	}
-	if err := a.checkPreparedSubjectTx(ctx, tx, p); err != nil {
+	if err := a.checkPreparedSubjectTx(ctx, nil, p); err != nil {
 		return err
 	}
 	if err := validatePreparedTarget(target, p); err != nil {
 		return err
 	}
-	source, err := readSource(ctx, tx, p.sourceAfter.SourceID)
+	source, err := readSource(ctx, a.state, p.sourceAfter.SourceID)
 	if err != nil {
 		return storageFailure("prepared_source_lookup")
 	}
 	if source != p.sourceAfter {
 		return conflictFailure("prepared_source_changed")
 	}
-	ref, err := readReference(ctx, tx, p.plan.Target.ReferenceID)
+	ref, err := readReference(ctx, a.state, p.plan.Target.ReferenceID)
 	if err != nil {
 		return storageFailure("prepared_reference_lookup")
 	}
 	if !samePreparedReference(ref, p.referenceAfter) {
 		return conflictFailure("prepared_reference_changed")
 	}
-	grant, ok := readTargetGrant(ctx, tx, target.ReferenceID, target.RouteInstanceID, target.Mode)
+	grant, ok := readTargetGrant(ctx, a.state, target.ReferenceID, target.RouteInstanceID, target.Mode)
 	if !ok {
 		return wrongLaneFailure()
 	}
@@ -68,7 +68,7 @@ func (a *Authority) CheckPreparedBindingTx(ctx context.Context, tx *ledger.Write
 		grant.Revision != target.ExpectedGrantRevision {
 		return wrongLaneFailure()
 	}
-	row, err := readGeneration(ctx, tx, ref.ReferenceID, p.generation)
+	row, err := readGeneration(ctx, a.state, ref.ReferenceID, p.generation)
 	if err != nil {
 		return storageFailure("prepared_generation_lookup")
 	}

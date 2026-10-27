@@ -2,13 +2,10 @@ package credentialauthority
 
 import (
 	"context"
-	"database/sql"
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"log/slog"
 	"runtime"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/ledger"
 )
@@ -24,14 +21,14 @@ func (e *LegacyMaterialError) Error() string {
 }
 
 // ProtectedMaterialStore is the sole owner of provider API-key material. The
-// ledger row contains only a DPAPI blob and non-secret coordinates.
+// settings row contains only a DPAPI blob and non-secret coordinates.
 type ProtectedMaterialStore struct{ db *ledger.Ledger }
 
 func NewProtectedMaterialStore(db *ledger.Ledger) *ProtectedMaterialStore {
 	return &ProtectedMaterialStore{db: db}
 }
 
-func (s *ProtectedMaterialStore) PutAPIKey(ctx context.Context, sourceID, accountID, providerID, routeTypeID string, key []byte) error {
+func (s *ProtectedMaterialStore) PutAPIKey(_ context.Context, sourceID, accountID, providerID, routeTypeID string, key []byte) error {
 	if s == nil || s.db == nil || sourceID == "" || accountID == "" || providerID == "" || routeTypeID == "" || len(key) == 0 || len(key) > maxProtectedMaterial {
 		return errors.New("protected provider material coordinates are invalid")
 	}
@@ -45,29 +42,18 @@ func (s *ProtectedMaterialStore) PutAPIKey(ctx context.Context, sourceID, accoun
 		return err
 	}
 	defer zeroMaterial(protected)
-	tx, err := s.db.BeginWrite(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	var storedAccount, storedProvider, storedRoute string
-	err = tx.QueryRow(ctx, `SELECT account_id,provider_id,route_type_id FROM credential_protected_material WHERE source_id=?`, sourceID).Scan(&storedAccount, &storedProvider, &storedRoute)
-	if err == nil {
-		if storedAccount != accountID || storedProvider != providerID || storedRoute != routeTypeID {
-			return errors.New("provider material identity mismatch")
+	return s.materialMutate("put", func(rows []materialRow) ([]materialRow, error) {
+		for i := range rows {
+			if rows[i].SourceID == sourceID {
+				if rows[i].AccountID != accountID || rows[i].ProviderID != providerID || rows[i].RouteTypeID != routeTypeID {
+					return nil, errors.New("provider material identity mismatch")
+				}
+				rows[i].Blob = append([]byte(nil), protected...)
+				return rows, nil
+			}
 		}
-		if _, err = tx.Exec(ctx, `UPDATE credential_protected_material SET protected_blob=?,revision=revision+1,updated_at=? WHERE source_id=?`, protected, now, sourceID); err != nil {
-			return fmt.Errorf("provider material replace: %w", err)
-		}
-	} else if errors.Is(err, sql.ErrNoRows) {
-		if _, err = tx.Exec(ctx, `INSERT INTO credential_protected_material(source_id,account_id,provider_id,route_type_id,protected_blob,revision,created_at,updated_at) VALUES(?,?,?,?,?,1,?,?)`, sourceID, accountID, providerID, routeTypeID, protected, now, now); err != nil {
-			return fmt.Errorf("provider material insert: %w", err)
-		}
-	} else {
-		return fmt.Errorf("provider material lookup: %w", err)
-	}
-	return tx.Commit()
+		return append(rows, materialRow{SourceID: sourceID, AccountID: accountID, ProviderID: providerID, RouteTypeID: routeTypeID, Blob: append([]byte(nil), protected...)}), nil
+	})
 }
 
 func (s *ProtectedMaterialStore) ReadAPIKey(ctx context.Context, sourceID, accountID, providerID, routeTypeID string) ([]byte, error) {
@@ -78,18 +64,16 @@ func (s *ProtectedMaterialStore) readAPIKey(ctx context.Context, sourceID, accou
 	if s == nil || s.db == nil || sourceID == "" || accountID == "" || providerID == "" || routeTypeID == "" {
 		return nil, errors.New("protected provider material coordinates are invalid")
 	}
-	tx, err := s.db.BeginRead(ctx)
+	row, found, err := s.materialRead(sourceID)
 	if err != nil {
 		return nil, err
 	}
-	var storedAccount, storedProvider, storedRoute string
-	var protected []byte
-	err = tx.QueryRow(ctx, `SELECT account_id,provider_id,route_type_id,protected_blob FROM credential_protected_material WHERE source_id=?`, sourceID).Scan(&storedAccount, &storedProvider, &storedRoute, &protected)
-	tx.Close()
-	if errors.Is(err, sql.ErrNoRows) {
+	if !found {
 		return nil, errors.New("protected provider material unavailable")
 	}
-	if err != nil || storedAccount != accountID || storedProvider != providerID || storedRoute != routeTypeID {
+	protected := row.Blob
+	if row.AccountID != accountID || row.ProviderID != providerID || row.RouteTypeID != routeTypeID {
+		zeroMaterial(protected)
 		return nil, errors.New("protected provider material identity mismatch")
 	}
 	payload, err := unprotectProviderMaterial(protected)
@@ -138,40 +122,17 @@ func legacyMaterialCause(err error) string {
 	return "legacy_material_unavailable"
 }
 
-func (s *ProtectedMaterialStore) replaceLegacyMaterial(ctx context.Context, sourceID string, oldBlob, payload []byte) error {
-	tx, err := s.db.BeginWrite(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	result, err := tx.Exec(ctx, `UPDATE credential_protected_material SET protected_blob=?,revision=revision+1,updated_at=? WHERE source_id=? AND protected_blob=?`,
-		payload, time.Now().UTC().Format(time.RFC3339Nano), sourceID, oldBlob)
-	if err != nil {
-		return err
-	}
-	changed, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if changed != 1 {
-		return errLegacyMaterialChanged
-	}
-	return tx.Commit()
+func (s *ProtectedMaterialStore) replaceLegacyMaterial(_ context.Context, sourceID string, oldBlob, payload []byte) error {
+	return s.materialMutate("legacy-replace", func(rows []materialRow) ([]materialRow, error) {
+		return replaceBlobIf(rows, sourceID, oldBlob, payload)
+	})
 }
 
-func (s *ProtectedMaterialStore) DeleteAPIKey(ctx context.Context, sourceID string) error {
+func (s *ProtectedMaterialStore) DeleteAPIKey(_ context.Context, sourceID string) error {
 	if s == nil || s.db == nil || sourceID == "" {
 		return errors.New("protected provider material coordinates are invalid")
 	}
-	tx, err := s.db.BeginWrite(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err = tx.Exec(ctx, `DELETE FROM credential_protected_material WHERE source_id=?`, sourceID); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return s.materialMutate("delete", func(rows []materialRow) ([]materialRow, error) { return withoutSource(rows, sourceID), nil })
 }
 
 func encodeMaterial(sourceID, accountID, providerID, routeTypeID string, key []byte) ([]byte, error) {

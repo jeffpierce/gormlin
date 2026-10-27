@@ -9,6 +9,7 @@ import (
 	"testing"
 	"unsafe"
 
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/ledger"
 	"golang.org/x/sys/windows"
 )
@@ -20,20 +21,11 @@ func TestLegacyWindowsMaterialRecoversToCurrentFormat(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	schema, err := db.BeginWrite(ctx)
+	h, err := homes.Open(t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := schema.Exec(ctx, `CREATE TABLE credential_protected_material (
-		source_id TEXT PRIMARY KEY, account_id TEXT NOT NULL, provider_id TEXT NOT NULL,
-		route_type_id TEXT NOT NULL, protected_blob BLOB NOT NULL, revision INTEGER NOT NULL,
-		created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`); err != nil {
-		schema.Rollback()
-		t.Fatal(err)
-	}
-	if err := schema.Commit(); err != nil {
-		t.Fatal(err)
-	}
+	db.UseHomes(h)
 	const source, account, provider, route, value = "source", "account", "openai", "route", "test-key"
 	store := NewProtectedMaterialStore(db)
 	if err := store.PutAPIKey(ctx, source, account, provider, route, []byte(value)); err != nil {
@@ -54,15 +46,14 @@ func TestLegacyWindowsMaterialRecoversToCurrentFormat(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer zeroMaterial(legacy)
-	tx, err := db.BeginWrite(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := tx.Exec(ctx, `UPDATE credential_protected_material SET protected_blob=? WHERE source_id=?`, legacy, source); err != nil {
-		tx.Rollback()
-		t.Fatal(err)
-	}
-	if err := tx.Commit(); err != nil {
+	if err := store.materialMutate("test", func(rows []materialRow) ([]materialRow, error) {
+		for i := range rows {
+			if rows[i].SourceID == source {
+				rows[i].Blob = legacy
+			}
+		}
+		return rows, nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 	for attempt := 0; attempt < 2; attempt++ {
@@ -75,16 +66,11 @@ func TestLegacyWindowsMaterialRecoversToCurrentFormat(t *testing.T) {
 		}
 		zeroMaterial(read)
 	}
-	readTx, err := db.BeginRead(ctx)
+	row, _, err := store.materialRead(source)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var stored []byte
-	err = readTx.QueryRow(ctx, `SELECT protected_blob FROM credential_protected_material WHERE source_id=?`, source).Scan(&stored)
-	readTx.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
+	stored := row.Blob
 	if !bytes.Equal(stored, payload) {
 		t.Fatal("legacy blob was not replaced with the current format")
 	}

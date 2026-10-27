@@ -2,15 +2,11 @@ package credentialauthority
 
 import "github.com/jeffpierce/gormlin/internal/ledger"
 
-func (a *Authority) validateMutationTx(tx *ledger.WriteTx) error {
-	if a == nil || a.ledger == nil || tx == nil || !tx.BelongsTo(a.ledger) {
-		return storageFailure("mutation_transaction_owner")
+// validateMutationTx checks the authority is usable. The transaction argument
+// is retired: mutations apply to the in-process state and settings.json.
+func (a *Authority) validateMutationTx(_ *ledger.WriteTx) error {
+	if a == nil || a.state == nil {
+		return storageFailure("mutation_authority_missing")
 	}
-	a.mu.RLock()
-	closed := a.closed
-	a.mu.RUnlock()
-	if closed {
-		return unavailableFailure("authority_closed")
-	}
-	return nil
+	return a.open()
 }

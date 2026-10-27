@@ -38,20 +38,10 @@ func (a *Authority) Resolve(ctx context.Context, request ResolveRequest) (Resolv
 	if err != nil {
 		return Resolved{}, a.validationFailureReceipt(ctx, request, err)
 	}
-	tx, err := a.beginWrite(ctx)
+	receipt, err := a.ApplyPreparedTx(ctx, nil, prepared)
 	if err != nil {
 		prepared.Discard()
 		return Resolved{}, err
-	}
-	receipt, err := a.ApplyPreparedTx(ctx, tx, prepared)
-	if err != nil {
-		_ = tx.Rollback()
-		prepared.Discard()
-		return Resolved{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		prepared.Discard()
-		return Resolved{}, storageFailure("resolve_commit")
 	}
 	a.logReceipt(receipt)
 	return finalizePrepared(prepared)
