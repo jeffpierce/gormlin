@@ -3,7 +3,9 @@ package library
 import (
 	"context"
 	"fmt"
-	"time"
+	"log/slog"
+	"sort"
+	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -21,129 +23,134 @@ type Snapshot struct {
 	ClosedAnswers    []string
 }
 
-type Store struct{ ledger *ledger.Ledger }
+// Store keeps the browser library. Bookmarks and history are durable plain
+// files (see files.go); the session (tabs, answer references, close fences,
+// Palace-save intents, forward links) is in-process and ends with the process.
+type Store struct {
+	ledger *ledger.Ledger // only for ledger.Homes() until wave C
+	mem    *memory
+	hist   historyCache
+}
 
-func NewStore(l *ledger.Ledger) *Store { return &Store{ledger: l} }
+type memory struct {
+	mu       sync.Mutex
+	tabs     []seam.BrowserTab
+	closed   []seam.BrowserTab
+	activeID string
+	answers  []seam.BrowserAnswerReference
+	closes   map[string]struct{}
+	palace   map[string]*answerPalaceRow // key: principal|answer
+	forwards []AnswerForwardLink
+}
 
-func (s *Store) Load(ctx context.Context) (Snapshot, error) {
-	if s == nil || s.ledger == nil {
-		return Snapshot{}, fmt.Errorf("browser library: store unavailable")
+// active is the memory of the most recently constructed Store. The Tx-named
+// free functions kept for conversation's callers resolve through it; a running
+// Gormlin constructs one Store.
+var (
+	activeMu sync.Mutex
+	active   *memory
+)
+
+func NewStore(l *ledger.Ledger) *Store {
+	m := &memory{closes: map[string]struct{}{}, palace: map[string]*answerPalaceRow{}}
+	activeMu.Lock()
+	active = m
+	activeMu.Unlock()
+	return &Store{ledger: l, mem: m}
+}
+
+func activeMemory() *memory {
+	activeMu.Lock()
+	defer activeMu.Unlock()
+	return active
+}
+
+func (s *Store) usable(what string) error {
+	if s == nil || s.ledger == nil || s.mem == nil {
+		return fmt.Errorf("%s: store unavailable", what)
 	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
+	return nil
+}
+
+func (s *Store) Load(_ context.Context) (Snapshot, error) {
+	if err := s.usable("browser library"); err != nil {
 		return Snapshot{}, err
 	}
-	defer tx.Close()
 	var out Snapshot
-	if err := tx.QueryRow(ctx, `SELECT active_tab_id FROM browser_library_meta WHERE singleton=1`).Scan(&out.ActiveID); err != nil {
-		return Snapshot{}, err
+	s.mem.mu.Lock()
+	out.Tabs = append([]seam.BrowserTab(nil), s.mem.tabs...)
+	out.Closed = append([]seam.BrowserTab(nil), s.mem.closed...)
+	out.ActiveID = s.mem.activeID
+	out.Answers = append([]seam.BrowserAnswerReference(nil), s.mem.answers...)
+	for id := range s.mem.closes {
+		out.ClosedAnswers = append(out.ClosedAnswers, id)
 	}
-	rows, err := tx.Query(ctx, `SELECT tab_id,url,title,loading,pinned FROM browser_library_tabs ORDER BY tab_order`)
+	s.mem.mu.Unlock()
+	sort.Strings(out.ClosedAnswers)
+	history, err := s.LoadHistory(context.Background())
+	if err != nil {
+		out.HistoryReadError = err
+	} else {
+		out.History = history
+	}
+	marks, err := s.loadBookmarks()
 	if err != nil {
 		return Snapshot{}, err
 	}
-	for rows.Next() {
-		var tab seam.BrowserTab
-		var loading, pinned int
-		if err := rows.Scan(&tab.ID, &tab.URL, &tab.Title, &loading, &pinned); err != nil {
-			rows.Close()
-			return Snapshot{}, err
-		}
-		tab.Loading, tab.Pinned = loading != 0, pinned != 0
-		out.Tabs = append(out.Tabs, tab)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return Snapshot{}, err
-	}
-	rows.Close()
-	if err := loadClosed(ctx, tx, &out); err != nil {
-		return Snapshot{}, err
-	}
-	if err := loadHistory(ctx, tx, &out); err != nil {
-		out.History, out.HistoryReadError = nil, err
-	}
-	if err := loadBookmarks(ctx, tx, &out); err != nil {
-		return Snapshot{}, err
-	}
-	if err := loadAnswers(ctx, tx, &out); err != nil {
-		return Snapshot{}, err
-	}
-	if err := loadAnswerCloses(ctx, tx, &out); err != nil {
-		return Snapshot{}, err
-	}
+	out.Bookmarks = marks
 	return out, nil
 }
 
-// SaveSession persists tabs, bookmarks and answer references independently of
-// history. Call SaveHistory separately and report its failure on history status.
-func (s *Store) SaveSession(ctx context.Context, snapshot Snapshot) error {
-	if s == nil || s.ledger == nil {
-		return fmt.Errorf("browser library: store unavailable")
-	}
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
+// SaveSession keeps tabs and answer references in process, writes bookmarks to
+// their file, and applies the monotonic answer close fence. History is saved
+// separately by SaveHistory.
+func (s *Store) SaveSession(_ context.Context, snapshot Snapshot) error {
+	if err := s.usable("browser library"); err != nil {
 		return err
-	}
-	defer tx.Rollback()
-	for _, statement := range []string{
-		`DELETE FROM browser_library_tabs`, `DELETE FROM browser_library_closed_tabs`,
-		`DELETE FROM browser_library_bookmarks`,
-		`DELETE FROM browser_library_answers`,
-	} {
-		if _, err := tx.Exec(ctx, statement); err != nil {
-			return err
-		}
 	}
 	for order, tab := range snapshot.Tabs {
 		if tab.ID == "" {
 			return fmt.Errorf("browser library: tab %d has no id", order)
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO browser_library_tabs VALUES(?,?,?,?,?,?)`, tab.ID, order, tab.URL, tab.Title, boolInt(tab.Loading), boolInt(tab.Pinned)); err != nil {
-			return err
 		}
 	}
 	for order, tab := range snapshot.Closed {
 		if tab.ID == "" {
 			return fmt.Errorf("browser library: closed tab %d has no id", order)
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO browser_library_closed_tabs VALUES(?,?,?,?,?,?)`, order, tab.ID, tab.URL, tab.Title, boolInt(tab.Loading), boolInt(tab.Pinned)); err != nil {
-			return err
-		}
-	}
-	if _, err := tx.Exec(ctx, `UPDATE browser_library_meta SET active_tab_id=? WHERE singleton=1`, snapshot.ActiveID); err != nil {
-		return err
 	}
 	for _, mark := range snapshot.Bookmarks {
 		if mark.ID == "" || mark.URL == "" || mark.CreatedAt.IsZero() {
 			return fmt.Errorf("browser library: invalid bookmark")
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO browser_library_bookmarks VALUES(?,?,?,?)`, mark.ID, mark.URL, mark.Title, mark.CreatedAt.UTC().Format(time.RFC3339Nano)); err != nil {
-			return err
 		}
 	}
 	for _, id := range snapshot.ClosedAnswers {
 		if id == "" {
 			return fmt.Errorf("browser library: empty answer close id")
 		}
-		if _, err := tx.Exec(ctx, `INSERT OR IGNORE INTO browser_library_answer_closes(answer_id) VALUES(?)`, id); err != nil {
-			return err
-		}
 	}
-	for _, answer := range snapshot.Answers {
-		if answer.ID == "" || answer.TabID == "" || answer.ConversationID == "" || answer.RequestID == "" || answer.OperationID == "" || answer.ObservedURL == "" || answer.State == "" || answer.CreatedAt.IsZero() || answer.UpdatedAt.IsZero() {
+	for _, a := range snapshot.Answers {
+		if a.ID == "" || a.TabID == "" || a.ConversationID == "" || a.RequestID == "" || a.OperationID == "" || a.ObservedURL == "" || a.State == "" || a.CreatedAt.IsZero() || a.UpdatedAt.IsZero() {
 			return fmt.Errorf("browser library: invalid answer reference")
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO browser_library_answers SELECT ?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM browser_library_answer_closes WHERE answer_id=?)`, answer.ID, answer.TabID, answer.ConversationID, answer.RequestID, answer.OperationID, answer.ObservedURL, answer.State, answer.CreatedAt.UTC().Format(time.RFC3339Nano), answer.UpdatedAt.UTC().Format(time.RFC3339Nano), answer.ID); err != nil {
-			return err
+	}
+	if err := s.saveBookmarks(snapshot.Bookmarks); err != nil {
+		return err
+	}
+	m := s.mem
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.tabs = append([]seam.BrowserTab(nil), snapshot.Tabs...)
+	m.closed = append([]seam.BrowserTab(nil), snapshot.Closed...)
+	m.activeID = snapshot.ActiveID
+	for _, id := range snapshot.ClosedAnswers {
+		m.closes[id] = struct{}{}
+	}
+	m.answers = nil
+	for _, a := range snapshot.Answers {
+		if _, closed := m.closes[a.ID]; !closed {
+			m.answers = append(m.answers, a)
 		}
 	}
-	return tx.Commit()
-}
-
-func boolInt(value bool) int {
-	if value {
-		return 1
-	}
-	return 0
+	slog.Default().Debug("browser library session saved", "module", "browser", "tabs", len(m.tabs), "answers", len(m.answers), "bookmarks", len(snapshot.Bookmarks))
+	return nil
 }

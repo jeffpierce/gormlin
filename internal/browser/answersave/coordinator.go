@@ -1,5 +1,6 @@
 // Package answersave composes retained conversation text with the private
-// Palace store. Only identity, digest and receipt metadata enter Browser SQL.
+// Palace store. Only identity, digest and receipt metadata stay in the
+// browser library's in-process memory.
 package answersave
 
 import (

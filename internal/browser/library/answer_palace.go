@@ -2,10 +2,8 @@ package library
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"fmt"
-	"time"
+	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -28,61 +26,45 @@ func (e *answerPalaceError) Error() string {
 }
 func (e *answerPalaceError) Unwrap() error { return e.Cause }
 
-func answerPalaceErr(stage string, err error) error {
-	if err == nil {
-		return nil
-	}
-	return &answerPalaceError{Stage: stage, Cause: err}
-}
-
 type answerPalaceRow struct {
-	save        seam.BrowserAnswerPalaceSave
-	receiptJSON string
+	save seam.BrowserAnswerPalaceSave
 }
 
-// LoadAnswerPalace returns nil,nil when no intent exists for this principal.
-// It never reads or reconstructs the answer body.
-func (s *Store) LoadAnswerPalace(ctx context.Context, principalID, answerID string) (*seam.BrowserAnswerPalaceSave, error) {
+func palaceKey(principalID, answerID string) string { return principalID + "|" + answerID }
+
+// LoadAnswerPalace returns nil,nil when no in-process intent exists for this
+// principal. It never reads or reconstructs the answer body.
+func (s *Store) LoadAnswerPalace(_ context.Context, principalID, answerID string) (*seam.BrowserAnswerPalaceSave, error) {
 	if principalID == "" || answerID == "" {
 		return nil, fmt.Errorf("browser answer palace: principal and answer are required")
 	}
-	if s == nil || s.ledger == nil {
-		return nil, fmt.Errorf("browser answer palace: store unavailable")
+	if err := s.usable("browser answer palace"); err != nil {
+		return nil, err
 	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return nil, answerPalaceErr("read.begin", err)
-	}
-	defer tx.Close()
-	row, err := loadAnswerPalaceRow(ctx, tx, answerID, principalID)
-	if err != nil {
-		return nil, answerPalaceErr("read.row", err)
-	}
+	s.mem.mu.Lock()
+	defer s.mem.mu.Unlock()
+	row := s.mem.palace[palaceKey(principalID, answerID)]
 	if row == nil {
 		return nil, nil
 	}
-	return &row.save, nil
+	save := row.save
+	return &save, nil
 }
 
-// PrepareAnswerPalace durably records the pending destination before any
-// Palace call. Existing identity keeps its original destination.
-func (s *Store) PrepareAnswerPalace(ctx context.Context, candidate seam.BrowserAnswerPalaceSave) (seam.BrowserAnswerPalaceSave, error) {
+// PrepareAnswerPalace records the pending destination before any Palace call.
+// An existing identity keeps its original destination.
+func (s *Store) PrepareAnswerPalace(_ context.Context, candidate seam.BrowserAnswerPalaceSave) (seam.BrowserAnswerPalaceSave, error) {
 	if err := validateAnswerPalace(candidate, false); err != nil {
 		return seam.BrowserAnswerPalaceSave{}, err
 	}
-	if s == nil || s.ledger == nil {
-		return seam.BrowserAnswerPalaceSave{}, fmt.Errorf("browser answer palace: store unavailable")
+	if err := s.usable("browser answer palace"); err != nil {
+		return seam.BrowserAnswerPalaceSave{}, err
 	}
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return seam.BrowserAnswerPalaceSave{}, answerPalaceErr("prepare.begin", err)
-	}
-	defer tx.Rollback()
-	existing, err := loadAnswerPalaceRow(ctx, tx, candidate.AnswerID, candidate.Source.PrincipalID)
-	if err != nil {
-		return seam.BrowserAnswerPalaceSave{}, answerPalaceErr("prepare.read", err)
-	}
-	if existing != nil {
+	m := s.mem
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := palaceKey(candidate.Source.PrincipalID, candidate.AnswerID)
+	if existing := m.palace[key]; existing != nil {
 		if !sameAnswerIdentity(existing.save, candidate) {
 			return seam.BrowserAnswerPalaceSave{}, fmt.Errorf("browser answer palace: answer identity conflict")
 		}
@@ -90,49 +72,34 @@ func (s *Store) PrepareAnswerPalace(ctx context.Context, candidate seam.BrowserA
 			return existing.save, nil
 		}
 		candidate = existing.save
-		candidate.State = answerPalaceStatePending
-		candidate.ErrorCode, candidate.Error, candidate.Receipt = "", "", nil
-		if err := updateAnswerPalace(ctx, tx, candidate, time.Now().UTC()); err != nil {
-			return seam.BrowserAnswerPalaceSave{}, answerPalaceErr("prepare.update", err)
-		}
 	} else {
-		claimedBy, err := findAnswerPalaceSource(ctx, tx, candidate.SourceKey)
-		if err != nil {
-			return seam.BrowserAnswerPalaceSave{}, answerPalaceErr("prepare.source", err)
-		}
-		if claimedBy != "" {
-			return seam.BrowserAnswerPalaceSave{}, fmt.Errorf("browser answer palace: source identity already belongs to answer %q", claimedBy)
-		}
-		candidate.State = answerPalaceStatePending
-		candidate.ErrorCode, candidate.Error, candidate.Receipt = "", "", nil
-		if err := insertAnswerPalace(ctx, tx, candidate, time.Now().UTC()); err != nil {
-			return seam.BrowserAnswerPalaceSave{}, answerPalaceErr("prepare.insert", err)
+		for _, other := range m.palace {
+			if other.save.SourceKey == candidate.SourceKey {
+				return seam.BrowserAnswerPalaceSave{}, fmt.Errorf("browser answer palace: source identity already belongs to answer %q", other.save.AnswerID)
+			}
 		}
 	}
-	if err := tx.Commit(); err != nil {
-		return seam.BrowserAnswerPalaceSave{}, answerPalaceErr("prepare.commit", err)
-	}
+	candidate.State = answerPalaceStatePending
+	candidate.ErrorCode, candidate.Error, candidate.Receipt = "", "", nil
+	m.palace[key] = &answerPalaceRow{save: candidate}
+	slog.Default().Debug("browser answer palace intent pending", "module", "browser", "answer_id", candidate.AnswerID, "database", candidate.Database)
 	return candidate, nil
 }
 
-// SettleAnswerPalace stores only the observed Palace metadata. A saved row is
+// SettleAnswerPalace stores the observed Palace outcome. A saved row is
 // monotonic against late failed or uncertain replies.
-func (s *Store) SettleAnswerPalace(ctx context.Context, candidate seam.BrowserAnswerPalaceSave) (seam.BrowserAnswerPalaceSave, error) {
+func (s *Store) SettleAnswerPalace(_ context.Context, candidate seam.BrowserAnswerPalaceSave) (seam.BrowserAnswerPalaceSave, error) {
 	if err := validateAnswerPalace(candidate, true); err != nil {
 		return seam.BrowserAnswerPalaceSave{}, err
 	}
-	if s == nil || s.ledger == nil {
-		return seam.BrowserAnswerPalaceSave{}, fmt.Errorf("browser answer palace: store unavailable")
+	if err := s.usable("browser answer palace"); err != nil {
+		return seam.BrowserAnswerPalaceSave{}, err
 	}
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return seam.BrowserAnswerPalaceSave{}, answerPalaceErr("settle.begin", err)
-	}
-	defer tx.Rollback()
-	existing, err := loadAnswerPalaceRow(ctx, tx, candidate.AnswerID, candidate.Source.PrincipalID)
-	if err != nil {
-		return seam.BrowserAnswerPalaceSave{}, answerPalaceErr("settle.read", err)
-	}
+	m := s.mem
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := palaceKey(candidate.Source.PrincipalID, candidate.AnswerID)
+	existing := m.palace[key]
 	if existing == nil {
 		return seam.BrowserAnswerPalaceSave{}, fmt.Errorf("browser answer palace: pending intent is missing")
 	}
@@ -148,61 +115,48 @@ func (s *Store) SettleAnswerPalace(ctx context.Context, candidate seam.BrowserAn
 		}
 		return candidate, nil
 	}
-	if err := updateAnswerPalace(ctx, tx, candidate, time.Now().UTC()); err != nil {
-		return seam.BrowserAnswerPalaceSave{}, answerPalaceErr("settle.update", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return seam.BrowserAnswerPalaceSave{}, answerPalaceErr("settle.commit", err)
-	}
+	existing.save = candidate
+	slog.Default().Debug("browser answer palace intent settled", "module", "browser", "answer_id", candidate.AnswerID, "state", candidate.State, "error_code", candidate.ErrorCode)
 	return candidate, nil
 }
 
-// LoadAnswerReference resolves the durable Browser-owned answer attachment and
-// applies the monotonic close fence. The caller must still validate the exact
-// retained conversation operation/message before reading its content.
-func (s *Store) LoadAnswerReference(ctx context.Context, answerID string) (*seam.BrowserAnswerReference, error) {
+// LoadAnswerReference resolves the in-process Browser-owned answer attachment
+// and applies the monotonic close fence. The caller must still validate the
+// exact retained conversation operation/message before reading its content.
+func (s *Store) LoadAnswerReference(_ context.Context, answerID string) (*seam.BrowserAnswerReference, error) {
 	if answerID == "" {
 		return nil, fmt.Errorf("browser library: answer id is required")
 	}
-	if s == nil || s.ledger == nil {
-		return nil, fmt.Errorf("browser library: store unavailable")
-	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
+	if err := s.usable("browser library"); err != nil {
 		return nil, err
 	}
-	defer tx.Close()
-	return LoadAnswerReferenceTx(ctx, tx, answerID)
+	return s.mem.answerReference(answerID), nil
 }
 
-// LoadAnswerReferenceTx resolves an answer reference in a caller-owned
-// snapshot. Forward admission uses this form so the source, route and send
-// link share one transaction.
-func LoadAnswerReferenceTx(ctx context.Context, q interface {
-	QueryRow(context.Context, string, ...any) *sql.Row
-}, answerID string) (*seam.BrowserAnswerReference, error) {
+// LoadAnswerReferenceTx resolves an answer reference for conversation's forward
+// admission. The handle is unused; the reference comes from the library store.
+func LoadAnswerReferenceTx(_ context.Context, _ any, answerID string) (*seam.BrowserAnswerReference, error) {
 	if answerID == "" {
 		return nil, fmt.Errorf("browser library: answer id is required")
 	}
-	var answer seam.BrowserAnswerReference
-	var created, updated string
-	err := q.QueryRow(ctx, `SELECT answer_id,tab_id,conversation_id,request_id,operation_id,observed_url,state,created_at,updated_at
-		FROM browser_library_answers WHERE answer_id=? AND NOT EXISTS
-		(SELECT 1 FROM browser_library_answer_closes WHERE answer_id=?)`, answerID, answerID).
-		Scan(&answer.ID, &answer.TabID, &answer.ConversationID, &answer.RequestID, &answer.OperationID, &answer.ObservedURL, &answer.State, &created, &updated)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+	m := activeMemory()
+	if m == nil {
+		return nil, fmt.Errorf("browser library: store was never constructed")
 	}
-	if err != nil {
-		return nil, err
+	return m.answerReference(answerID), nil
+}
+
+func (m *memory) answerReference(answerID string) *seam.BrowserAnswerReference {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, closed := m.closes[answerID]; closed {
+		return nil
 	}
-	answer.CreatedAt, err = time.Parse(time.RFC3339Nano, created)
-	if err != nil {
-		return nil, fmt.Errorf("browser library: answer created_at: %w", err)
+	for _, a := range m.answers {
+		if a.ID == answerID {
+			ref := a
+			return &ref
+		}
 	}
-	answer.UpdatedAt, err = time.Parse(time.RFC3339Nano, updated)
-	if err != nil {
-		return nil, fmt.Errorf("browser library: answer updated_at: %w", err)
-	}
-	return &answer, nil
+	return nil
 }

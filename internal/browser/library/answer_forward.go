@@ -2,8 +2,8 @@ package library
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/ledger"
@@ -20,63 +20,64 @@ type AnswerForwardLink struct {
 	AdmittedAt                                                            time.Time
 }
 
-type answerForwardReader interface {
-	QueryRow(context.Context, string, ...any) *sql.Row
-}
+// answerForwardReader is the transitional read handle callers still pass; the
+// links now live in process, so it is unused.
+type answerForwardReader = any
 
-func LoadAnswerForwardByAnswerTx(ctx context.Context, q answerForwardReader, principal, answerID string) (*AnswerForwardLink, error) {
+func LoadAnswerForwardByAnswerTx(_ context.Context, _ answerForwardReader, principal, answerID string) (*AnswerForwardLink, error) {
 	if principal == "" || answerID == "" {
 		return nil, fmt.Errorf("browser answer forward: principal and answer are required")
 	}
-	return loadAnswerForward(ctx, q, `WHERE principal_id=? AND answer_id=?`, principal, answerID)
+	return findForward(func(l AnswerForwardLink) bool { return l.PrincipalID == principal && l.AnswerID == answerID })
 }
 
-func LoadAnswerForwardBySourceTx(ctx context.Context, q answerForwardReader, principal, conversation, operation string) (*AnswerForwardLink, error) {
+func LoadAnswerForwardBySourceTx(_ context.Context, _ answerForwardReader, principal, conversation, operation string) (*AnswerForwardLink, error) {
 	if principal == "" || conversation == "" || operation == "" {
 		return nil, fmt.Errorf("browser answer forward: source identity is required")
 	}
-	return loadAnswerForward(ctx, q, `WHERE principal_id=? AND source_conversation_id=? AND source_operation_id=?`, principal, conversation, operation)
+	return findForward(func(l AnswerForwardLink) bool {
+		return l.PrincipalID == principal && l.SourceConversationID == conversation && l.SourceOperationID == operation
+	})
 }
 
-func loadAnswerForward(ctx context.Context, q answerForwardReader, where string, args ...any) (*AnswerForwardLink, error) {
-	var link AnswerForwardLink
-	var destinationAgent, admittedAt string
-	err := q.QueryRow(ctx, `SELECT principal_id,source_conversation_id,source_operation_id,source_message_id,payload_digest,answer_id,
-		destination_conversation_id,destination_standing_agent_id,destination_head_id,destination_generation,standing_route_id,standing_route_revision,
-		admitted_operation_id,admitted_at FROM browser_library_answer_forwards `+where, args...).Scan(
-		&link.PrincipalID, &link.SourceConversationID, &link.SourceOperationID, &link.SourceMessageID, &link.PayloadDigest, &link.AnswerID,
-		&link.Destination.ConversationID, &destinationAgent, &link.Destination.HeadID, &link.Destination.Generation, &link.StandingRouteID,
-		&link.StandingRouteRevision, &link.AdmittedOperationID, &admittedAt)
-	if err == sql.ErrNoRows {
-		return nil, nil
+func findForward(match func(AnswerForwardLink) bool) (*AnswerForwardLink, error) {
+	m := activeMemory()
+	if m == nil {
+		return nil, fmt.Errorf("browser answer forward: library store was never constructed")
 	}
-	if err != nil {
-		return nil, err
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, l := range m.forwards {
+		if match(l) {
+			link := l
+			return &link, nil
+		}
 	}
-	link.Destination.StandingAgentID = seam.OpaqueID(destinationAgent)
-	link.AdmittedAt, err = time.Parse(time.RFC3339Nano, admittedAt)
-	if err != nil {
-		return nil, fmt.Errorf("browser answer forward: admitted_at: %w", err)
-	}
-	return &link, nil
+	return nil, nil
 }
 
-// InsertAnswerForwardTx must run in the same write transaction as dispatch
-// admission. A uniqueness error is intentionally surfaced to reject a second
-// send of the same retained answer.
-func InsertAnswerForwardTx(ctx context.Context, tx *ledger.WriteTx, link AnswerForwardLink) error {
-	if tx == nil || link.PrincipalID == "" || link.SourceConversationID == "" || link.SourceOperationID == "" ||
+// InsertAnswerForwardTx records the in-process link from a retained answer to
+// its send. A second send of the same answer or source operation is rejected.
+func InsertAnswerForwardTx(_ context.Context, _ *ledger.WriteTx, link AnswerForwardLink) error {
+	if link.PrincipalID == "" || link.SourceConversationID == "" || link.SourceOperationID == "" ||
 		link.SourceMessageID == "" || link.PayloadDigest == "" || link.AnswerID == "" || link.Destination.ConversationID == "" ||
 		link.Destination.StandingAgentID == "" || link.Destination.HeadID == "" || link.StandingRouteID == "" ||
 		link.StandingRouteRevision <= 0 || link.AdmittedOperationID == "" || link.AdmittedAt.IsZero() {
 		return fmt.Errorf("browser answer forward: invalid link")
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO browser_library_answer_forwards(
-		principal_id,source_conversation_id,source_operation_id,source_message_id,payload_digest,answer_id,
-		destination_conversation_id,destination_standing_agent_id,destination_head_id,destination_generation,
-		standing_route_id,standing_route_revision,admitted_operation_id,admitted_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, link.PrincipalID, link.SourceConversationID, link.SourceOperationID, link.SourceMessageID,
-		link.PayloadDigest, link.AnswerID, link.Destination.ConversationID, link.Destination.StandingAgentID, link.Destination.HeadID,
-		link.Destination.Generation, link.StandingRouteID, link.StandingRouteRevision, link.AdmittedOperationID, link.AdmittedAt.UTC().Format(time.RFC3339Nano))
-	return err
+	m := activeMemory()
+	if m == nil {
+		return fmt.Errorf("browser answer forward: library store was never constructed")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, l := range m.forwards {
+		if l.AnswerID == link.AnswerID || (l.PrincipalID == link.PrincipalID && l.SourceConversationID == link.SourceConversationID && l.SourceOperationID == link.SourceOperationID) {
+			return fmt.Errorf("browser answer forward: answer %q was already sent", link.AnswerID)
+		}
+	}
+	m.forwards = append(m.forwards, link)
+	slog.Default().Info("browser answer forwarded", "module", "browser", "answer_id", link.AnswerID,
+		"operation_id", link.AdmittedOperationID, "destination", link.Destination.ConversationID)
+	return nil
 }
