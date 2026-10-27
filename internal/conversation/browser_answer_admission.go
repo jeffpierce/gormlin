@@ -2,8 +2,6 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -23,11 +21,8 @@ type BrowserAnswerDispatch struct {
 // recoverable by the caller.
 func ReadBrowserAnswerDispatch(ctx context.Context, q *ledger.ReadTx, operationID seam.OpaqueID) (BrowserAnswerDispatch, bool, error) {
 	var out BrowserAnswerDispatch
-	var present int
-	if err := q.QueryRow(ctx, `SELECT 1 FROM dispatch_intents WHERE operation_id=?`, string(operationID)).Scan(&present); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return out, false, nil
-		}
+	facts, err := readDispatchFacts(ctx, operationID)
+	if err != nil || !facts.Found {
 		return out, false, err
 	}
 	accepted, _, err := readAcceptedDispatch(ctx, q, operationID)

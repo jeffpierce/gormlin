@@ -3,7 +3,6 @@ package conversation
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -13,10 +12,12 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// catalogMutation applies one conversation action. The tx is always nil: the
+// catalog has no transaction any more, wave C drops the parameter.
 type catalogMutation func(context.Context, *ledger.WriteTx, *seam.ConversationMutation) error
 
-// Action identity includes host-stamped ownership even though it is deliberately
-// absent from the page wire. An exact retry precedes current-revision checks.
+// actionDigest hashes an action's intent. Other conversation files still key
+// their own command records on it; the catalog itself no longer does.
 func actionDigest(action string, owner seam.CatalogActionOwner, request any) (string, error) {
 	// Creation targets an explicit route or agent. Catalog/config revisions are
 	// observations made by the UI, not part of that command's intent.
@@ -61,42 +62,14 @@ func legacyActionDigest(action string, owner seam.CatalogActionOwner, request an
 	return hex.EncodeToString(sum[:]), nil
 }
 
-// readCatalogReplay avoids resolving a mutable external dependency before an
-// exact retry. catalogAction repeats the check under its writer for races.
-func (s *Store) readCatalogReplay(ctx context.Context, action string, owner seam.CatalogActionOwner, request any) (seam.ConversationMutation, bool, error) {
-	var out seam.ConversationMutation
-	if owner.CommandID == "" {
-		return out, false, nil
-	}
-	digest, err := actionDigest(action, owner, request)
-	if err != nil {
-		return out, false, err
-	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return out, false, err
-	}
-	var oldDigest, raw, oldAction string
-	err = tx.QueryRow(ctx, `SELECT request_digest,result_json,action FROM conversation_actions WHERE command_id=?`, string(owner.CommandID)).Scan(&oldDigest, &raw, &oldAction)
-	closeErr := tx.Close()
-	if errors.Is(err, sql.ErrNoRows) {
-		return out, false, closeErr
-	}
-	if err != nil {
-		return out, false, err
-	}
-	if closeErr != nil {
-		return out, false, closeErr
-	}
-	if oldAction != action || !catalogDigestMatches(action, owner, request, oldDigest, digest) {
-		return out, false, catalogError(seam.CodeConversationActionConflict, "command_changed", "This command identity already records a different conversation action.")
-	}
-	if err := json.Unmarshal([]byte(raw), &out); err != nil {
-		return out, false, err
-	}
-	return out, true, nil
+// readCatalogReplay is retained for callers; there are no stored receipts to
+// replay, so an action always runs.
+func (s *Store) readCatalogReplay(_ context.Context, _ string, _ seam.CatalogActionOwner, _ any) (seam.ConversationMutation, bool, error) {
+	return seam.ConversationMutation{}, false, nil
 }
 
+// catalogAction runs one conversation action. Actions are serialized so the
+// route/attachment/presentation reads inside apply see no interleaved writer.
 func (s *Store) catalogAction(ctx context.Context, action string, owner seam.CatalogActionOwner, request any, apply catalogMutation) (result seam.ConversationMutation, err error) {
 	defer func() {
 		if err == nil || errors.Is(err, errAgentConfigChangedDuringCreate) {
@@ -111,95 +84,32 @@ func (s *Store) catalogAction(ctx context.Context, action string, owner seam.Cat
 			"command_id", owner.CommandID, "endpoint_id", owner.Endpoint.EndpointID,
 			"endpoint_generation", owner.Endpoint.Generation, "code", code, "cause", typed.UnderlyingCause.Type)
 	}()
-	if owner.CommandID == "" {
-		return result, catalogError(seam.CodeConversationActionConflict, "command_missing", "A conversation action requires a command identity.")
-	}
-	digest, err := actionDigest(action, owner, request)
-	if err != nil {
-		return result, err
-	}
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return result, err
-	}
-	defer tx.Rollback()
-	var previousDigest, previousJSON, previousAction string
-	err = tx.QueryRow(ctx, `SELECT request_digest,result_json,action FROM conversation_actions WHERE command_id=?`, string(owner.CommandID)).Scan(&previousDigest, &previousJSON, &previousAction)
-	if err == nil {
-		if previousAction != action || !catalogDigestMatches(action, owner, request, previousDigest, digest) {
-			return result, catalogError(seam.CodeConversationActionConflict, "command_changed", "This command identity already records a different conversation action.")
-		}
-		if err = json.Unmarshal([]byte(previousJSON), &result); err != nil {
-			return result, err
-		}
-		s.log.Info("conversation: action replayed", "module", "conversation", "receipt", true,
-			"action", action, "command_id", owner.CommandID, "operation_id", result.OperationID,
-			"receipt_id", result.ReceiptID, "conversation_id", result.Conversation.ConversationID,
-			"presentation_revision", result.PresentationRevision, "replaced_pin_count", len(result.PresentationUpdates))
-		return result, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return result, err
-	}
-	var used int
-	if err = tx.QueryRow(ctx, `SELECT
-		(SELECT count(*) FROM operations WHERE command_id=?) +
-		(SELECT count(*) FROM dispatch_intents WHERE command_id=?)`, string(owner.CommandID), string(owner.CommandID)).Scan(&used); err != nil {
-		return result, err
-	}
-	if used != 0 {
-		return result, catalogError(seam.CodeConversationActionConflict, "command_used_by_operation", "This command identity already belongs to a message operation.")
-	}
-	if err = requireEndpointTx(ctx, tx, owner.Endpoint); err != nil {
+	hub.action.Lock()
+	defer hub.action.Unlock()
+	if err = requireEndpointTx(ctx, nil, owner.Endpoint); err != nil {
 		return result, err
 	}
 	result = seam.ConversationMutation{CommandID: owner.CommandID, OperationID: seam.NewOpaqueID(),
 		TraceID: seam.NewOpaqueID(), ReceiptID: seam.NewOpaqueID(), Action: action, CreatedAt: time.Now().UTC()}
-	result.StandingRoute, _, err = ensureRouteTx(ctx, tx)
+	result.StandingRoute, _, err = ensureRouteTx(ctx, nil)
 	if err != nil {
 		return result, err
 	}
-	if err = apply(ctx, tx, &result); err != nil {
+	if err = apply(ctx, nil, &result); err != nil {
 		return result, err
 	}
-	result.StandingRoute, err = routeTx(ctx, tx)
-	if err != nil {
+	if result.StandingRoute, err = routeTx(ctx, nil); err != nil {
 		return result, err
 	}
-	result.CatalogRevision, err = catalogRevisionTx(ctx, tx)
-	if err != nil {
-		return result, err
-	}
-	body, err := json.Marshal(result)
-	if err != nil {
-		return result, err
-	}
-	_, err = tx.Exec(ctx, `INSERT INTO conversation_actions(command_id,request_digest,action,operation_id,trace_id,receipt_id,endpoint_id,conversation_id,result_json,created_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?)`, string(owner.CommandID), digest, action, string(result.OperationID), string(result.TraceID), string(result.ReceiptID), string(owner.Endpoint.EndpointID), string(result.Conversation.ConversationID), string(body), result.CreatedAt.Format(time.RFC3339Nano))
-	if err != nil {
-		return result, err
-	}
-	if err = tx.Commit(); err != nil {
-		return result, err
-	}
-	s.log.Info("conversation: action committed", "module", "conversation", "receipt", true,
+	result.CatalogRevision = hub.catalogRevision()
+	s.log.Info("conversation: action committed", "module", "conversation",
 		"action", action, "operation_id", result.OperationID, "trace_id", result.TraceID,
-		"command_id", result.CommandID, "receipt_id", result.ReceiptID, "endpoint_id", owner.Endpoint.EndpointID,
+		"command_id", result.CommandID, "endpoint_id", owner.Endpoint.EndpointID,
 		"conversation_id", result.Conversation.ConversationID, "head_id", result.Conversation.HeadID,
 		"generation", result.Conversation.Generation, "standing_route_id", result.StandingRoute.RouteID,
 		"route_revision", result.StandingRoute.Revision, "catalog_revision", result.CatalogRevision,
 		"presentation_revision", result.PresentationRevision, "replaced_pin_count", len(result.PresentationUpdates))
 	return result, nil
-}
-
-func catalogDigestMatches(action string, owner seam.CatalogActionOwner, request any, stored, current string) bool {
-	if stored == current {
-		return true
-	}
-	// Previously accepted commands used a digest containing the caller's
-	// revision. Their exact retries remain readable after this wire change.
-	legacy, err := legacyActionDigest(action, owner, request)
-	return err == nil && stored == legacy
 }
 
 func checkRoute(r seam.StandingRoute, id seam.OpaqueID, revision int64) error {
@@ -216,17 +126,16 @@ func checkRouteIdentity(r seam.StandingRoute, id seam.OpaqueID) error {
 	return nil
 }
 
-func selectRouteTx(ctx context.Context, tx *ledger.WriteTx, r seam.StandingRoute, target seam.OpaqueID) error {
-	changed, err := tx.Exec(ctx, `UPDATE standing_routes SET conversation_id=?,route_revision=route_revision+1 WHERE standing_route_id=? AND route_revision=?`, string(target), string(r.RouteID), r.Revision)
+// selectRouteTx retargets the standing route the action observed. A route that
+// changed since the action read it is refused.
+func selectRouteTx(_ context.Context, _ *ledger.WriteTx, r seam.StandingRoute, target seam.OpaqueID) error {
+	current, err := hub.route(r.RouteKey)
 	if err != nil {
 		return err
 	}
-	n, err := changed.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if n != 1 {
+	if current.revision != r.Revision {
 		return catalogError(seam.CodeStandingRouteStale, "route_revision_mismatch", "The standing route changed before this action could commit.")
 	}
-	return bumpCatalogRevisionTx(ctx, tx)
+	_, _, err = hub.setRoute(r.RouteKey, target)
+	return err
 }
