@@ -1,6 +1,6 @@
 // Package filestore is Gormlin's only storage primitive besides the Palace:
 // JSON files replaced whole and append-only JSONL files under the data root
-// (docs/sqlite-removal-design-2026-10-27.md). Each file has exactly one owning
+// (docs/storage-four-homes-2026-10-27.md). Each file has exactly one owning
 // package, and that owner serializes its own writes; filestore adds no locks,
 // receipts or digests.
 package filestore
@@ -15,8 +15,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"runtime"
-	"sort"
 	"strings"
 )
 
@@ -236,52 +234,5 @@ func readLine(reader *bufio.Reader) ([]byte, error) {
 		if !errors.Is(err, bufio.ErrBufferFull) {
 			return line, err
 		}
-	}
-}
-
-// List returns the names of files in relDir that end with ext, sorted. A
-// missing folder has no files.
-func (s *Store) List(relDir, ext string) ([]string, error) {
-	path, err := s.Path(relDir)
-	if err != nil {
-		return nil, err
-	}
-	entries, err := os.ReadDir(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("list %s: %w", relDir, err)
-	}
-	var names []string
-	for _, entry := range entries {
-		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ext) && !strings.HasPrefix(entry.Name(), ".") {
-			names = append(names, entry.Name())
-		}
-	}
-	sort.Strings(names)
-	return names, nil
-}
-
-// Remove deletes rel; a file that is already gone is not an error.
-func (s *Store) Remove(rel string) error {
-	path, err := s.Path(rel)
-	if err != nil {
-		return err
-	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("remove %s: %w", rel, err)
-	}
-	return nil
-}
-
-// syncDir makes a rename durable on systems that need the folder synced.
-func syncDir(dir string) {
-	if runtime.GOOS == "windows" {
-		return
-	}
-	if d, err := os.Open(dir); err == nil {
-		_ = d.Sync()
-		_ = d.Close()
 	}
 }

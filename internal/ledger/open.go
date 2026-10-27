@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"io"
 	"log/slog"
 	"os"
@@ -33,6 +34,7 @@ type Ledger struct {
 	db       *sql.DB
 	identity string
 	path     string
+	homes    *homes.Homes // transitional_homes.go
 }
 
 // ForeignFileError reports a file that is not an acceptable Gormlin ledger.

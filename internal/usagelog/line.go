@@ -1,0 +1,90 @@
+// Package usagelog is the usage home: usage/<YYYY-MM>.jsonl under the data
+// root, append-only (docs/storage-four-homes-2026-10-27.md, home 3). Every
+// total, ceiling, warning and graph is computed from these lines in memory.
+// This package owns the files; usage, billing and subscriptioncomparison
+// append through one Log so a single mutex serializes the writes.
+package usagelog
+
+import (
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// Line kinds.
+const (
+	KindRequest = "request" // one provider request
+	KindCharge  = "charge"  // a subscription charge the operator recorded
+	KindBilling = "billing" // a provider billing report Gormlin fetched
+)
+
+// Line is one line of a month file. Request fields sit at the top level of a
+// request line (flattened by the embedded pointer); a charge or billing line
+// carries its own payload.
+type Line struct {
+	Kind string    `json:"kind"`
+	At   time.Time `json:"time"`
+	*Request
+	Charge  *seam.SubscriptionChargeEvidence `json:"charge,omitempty"`
+	Billing *seam.BillingReport              `json:"billing,omitempty"`
+}
+
+// Request is one provider request: who asked, through which account and
+// route, for which model, what it consumed and what it cost.
+type Request struct {
+	Attempt      seam.OpaqueID  `json:"attempt"`
+	Operation    seam.OpaqueID  `json:"operation"`
+	Conversation seam.OpaqueID  `json:"conversation"`
+	Agent        seam.OpaqueID  `json:"agent,omitempty"`
+	AgentRun     *seam.OpaqueID `json:"agent_run,omitempty"`
+	Purpose      string         `json:"purpose,omitempty"`
+
+	Account         seam.OpaqueID      `json:"account"`
+	AccountLabel    string             `json:"account_label,omitempty"`
+	Vendor          string             `json:"vendor"`
+	Route           seam.OpaqueID      `json:"route"`
+	RouteGeneration int                `json:"route_generation,omitempty"`
+	RouteType       seam.OpaqueID      `json:"route_type,omitempty"`
+	Binding         seam.OpaqueID      `json:"binding,omitempty"`
+	Model           string             `json:"model"`
+	Mode            seam.ExecutionMode `json:"mode,omitempty"`
+	// RouteModel is the exact route/model selection when the request was
+	// admitted against one; policy scope and context fallbacks match on it.
+	RouteModel *seam.RouteModelIntent `json:"route_model,omitempty"`
+	Lane       string                 `json:"lane"`
+	Class      string                 `json:"class"`
+
+	Outcome  string `json:"outcome"`
+	Coverage string `json:"coverage"`
+	Reason   string `json:"reason,omitempty"`
+
+	Admitted   time.Time  `json:"admitted"`
+	Effect     *time.Time `json:"effect,omitempty"`
+	Dispatched *time.Time `json:"dispatched,omitempty"`
+	Finished   *time.Time `json:"finished,omitempty"`
+
+	seam.UsageCounters
+
+	Cost *Cost `json:"cost,omitempty"`
+
+	CredentialRef        seam.CredentialReferenceID `json:"credential_ref,omitempty"`
+	CredentialGeneration int64                      `json:"credential_generation,omitempty"`
+	CredentialSource     string                     `json:"credential_source,omitempty"`
+	NativeMode           string                     `json:"native_mode,omitempty"`
+	SessionID            string                     `json:"session_id,omitempty"`
+	TurnID               string                     `json:"turn_id,omitempty"`
+	// ThreadBaseline and ThreadTotal are a native thread's lifetime counters
+	// before this request and at its end; the next turn of the same thread
+	// subtracts ThreadTotal.
+	ThreadBaseline *seam.UsageCounters `json:"thread_baseline,omitempty"`
+	ThreadTotal    *seam.UsageCounters `json:"thread_total,omitempty"`
+	// Observation is the provider's last usage report for the request.
+	Observation *seam.UsageObservation `json:"observation,omitempty"`
+}
+
+// Cost is the estimated money for a request when pricing could value it.
+type Cost struct {
+	Amount   string `json:"amount"`
+	Currency string `json:"currency"`
+	Coverage string `json:"coverage"`
+}

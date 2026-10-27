@@ -12,7 +12,9 @@ import (
 	"log/slog"
 	"os"
 	"regexp"
+	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/filestore"
@@ -54,10 +56,14 @@ type Job struct {
 var validID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 
 // Store reads and writes job files. Each job has one writing owner (the
-// package of its kind), which serializes its own writes.
+// package of its kind), which serializes its own writes. Listing reads an
+// in-process index of the active folder, built on first use and updated by
+// every write, archive and delete, so a Board refresh never re-reads files.
 type Store struct {
-	files *filestore.Store
-	log   *slog.Logger
+	files  *filestore.Store
+	log    *slog.Logger
+	mu     sync.Mutex
+	active map[string]Job // nil until loaded
 }
 
 func New(files *filestore.Store, log *slog.Logger) *Store {
@@ -88,8 +94,13 @@ func (s *Store) Write(job Job) error {
 		job.CreatedAt = now
 	}
 	job.UpdatedAt = now
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if err := s.files.WriteJSON(rel, job); err != nil {
 		return err
+	}
+	if s.active != nil {
+		s.active[job.ID] = job
 	}
 	s.log.Info("job file written", "module", "jobs", "job_id", job.ID, "kind", job.Kind, "state", job.State, "cause", job.Cause)
 	return nil
@@ -106,25 +117,59 @@ func (s *Store) Read(id string) (Job, error) {
 	return job, err
 }
 
-// List returns every job of kind ("" for all kinds), oldest first. A file
-// that cannot be read is logged and skipped, never a reason to hide the rest.
+// List returns every active job of kind ("" for all kinds), oldest first.
 func (s *Store) List(kind string) ([]Job, error) {
-	names, err := s.files.List(Folder, ".json")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.active == nil {
+		jobs, err := s.readFolder(Folder, "")
+		if err != nil {
+			return nil, err
+		}
+		s.active = make(map[string]Job, len(jobs))
+		for _, job := range jobs {
+			s.active[job.ID] = job
+		}
+	}
+	jobs := make([]Job, 0, len(s.active))
+	for _, job := range s.active {
+		if kind == "" || job.Kind == kind {
+			jobs = append(jobs, job)
+		}
+	}
+	sortJobs(jobs)
+	return jobs, nil
+}
+
+// readFolder reads every job file in folder. A file that cannot be read is
+// logged and skipped, never a reason to hide the rest.
+func (s *Store) readFolder(folder, kind string) ([]Job, error) {
+	names, err := s.files.List(folder, ".json")
 	if err != nil {
 		return nil, err
 	}
 	jobs := make([]Job, 0, len(names))
 	for _, name := range names {
 		var job Job
-		if err := s.files.ReadJSON(Folder+"/"+name, &job); err != nil {
-			s.log.Error("job file unreadable", "module", "jobs", "file", name, "error", err.Error())
+		if err := s.files.ReadJSON(folder+"/"+name, &job); err != nil {
+			s.log.Error("job file unreadable", "module", "jobs", "file", folder+"/"+name, "error", err.Error())
 			continue
 		}
 		if kind == "" || job.Kind == kind {
 			jobs = append(jobs, job)
 		}
 	}
+	sortJobs(jobs)
 	return jobs, nil
+}
+
+func sortJobs(jobs []Job) {
+	sort.Slice(jobs, func(a, b int) bool {
+		if !jobs[a].CreatedAt.Equal(jobs[b].CreatedAt) {
+			return jobs[a].CreatedAt.Before(jobs[b].CreatedAt)
+		}
+		return jobs[a].ID < jobs[b].ID
+	})
 }
 
 // MarkInterrupted runs once at startup: a job still marked running or held

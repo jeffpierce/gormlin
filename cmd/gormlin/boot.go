@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/jeffpierce/gormlin/internal/homes"
 	"io"
 	"log/slog"
 	"os"
@@ -145,6 +146,12 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	}
 	log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "ledger-open",
 		"identity", l.Identity(), "path", l.Path())
+	dataHomes, err := homes.Open(cfg.DataRoot, log)
+	if err != nil {
+		return failBoot(log, "homes-open", err, l, fileSink, stderrSink, flags)
+	}
+	l.UseHomes(dataHomes)
+	log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "homes-open", "data_root", cfg.DataRoot)
 
 	// Stage: ledger migrate. Version 1 is the ledger core (backup.go),
 	// version 2 the conversation schema (conversation/schema.go init). An
