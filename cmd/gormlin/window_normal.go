@@ -208,7 +208,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	w.registry.RegisterRich(toolschild.Definition(), toolschild.Handler(toolschild.Config{Lifetime: w.ctx, Store: w.store, Messages: authority, ReadConfig: d.configAuthority.Read,
 		QualifyRouteModel: routeModelChoiceReader(d.configAuthority, w.providers.ModelDiscovery), GoalLinker: goalHost}))
 	w.registry.RegisterRich(toolsprovidermodels.Definition(), providerModelsToolHandler(w.ctx, w.store, d.configAuthority, teamsInventory, w.log))
-	w.registry.RegisterRich(toolsstandingagent.Definition(), toolsstandingagent.Handler(toolsstandingagent.Config{Lifetime: w.ctx, Store: w.store, Control: d.configAuthority}))
+	w.registry.RegisterRich(toolsstandingagent.Definition(), toolsstandingagent.Handler(toolsstandingagent.Config{Lifetime: w.ctx, Store: w.store, Control: d.configAuthority, Capture: standingAgentSourceCapture(palace)}))
 	dagStore, producerFactory, err := w.composeDAGStore(d, authority.IsOperatorWaiting, authority.ResolveWorkspaceSelection)
 	if err != nil {
 		return nil, err

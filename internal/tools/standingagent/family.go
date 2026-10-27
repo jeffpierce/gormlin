@@ -27,6 +27,7 @@ type Config struct {
 	Lifetime context.Context
 	Store    *conversation.Store
 	Control  seam.ConfigControl
+	Capture  CaptureSource
 }
 
 type request struct {
@@ -63,8 +64,9 @@ type definitionSummary struct {
 }
 
 type listReply struct {
-	Revision       uint64              `json:"revision"`
-	StandingAgents []definitionSummary `json:"standing_agents"`
+	Revision            uint64              `json:"revision"`
+	YourStandingAgentID seam.OpaqueID       `json:"your_standing_agent_id"`
+	StandingAgents      []definitionSummary `json:"standing_agents"`
 }
 
 type getReply struct {
@@ -100,7 +102,7 @@ func Handler(cfg Config) tools.RichHandler {
 			if readErr != nil {
 				return errorResult(CodeUnavailable, "standing-agent configuration is unavailable", nil), nil
 			}
-			return boundedJSON(listReply{Revision: view.Revision, StandingAgents: summaries(view.StandingAgents)})
+			return boundedJSON(listReply{Revision: view.Revision, YourStandingAgentID: seam.OpaqueID(execution.StandingAgentID), StandingAgents: summaries(view.StandingAgents)})
 		case "get":
 			view, readErr := cfg.Control.ReadConfig(ctx)
 			if readErr != nil {
@@ -119,6 +121,11 @@ func Handler(cfg Config) tools.RichHandler {
 			}
 			return boundedJSON(getReply{Revision: view.Revision, StandingAgent: *found})
 		case "save":
+			captured, captureErr := captureShortSources(ctx, cfg.Capture, p.Definition.PalaceSources)
+			if captureErr != nil {
+				return errorResult(seam.CodeConfigInvalid, captureErr.Error(), nil), nil
+			}
+			p.Definition.PalaceSources = captured
 			edit, editErr := p.Definition.edit()
 			if editErr != nil {
 				return errorResult(seam.CodeConfigInvalid, editErr.Error(), nil), nil
