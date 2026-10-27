@@ -3,139 +3,100 @@ package dag
 import (
 	"context"
 	"encoding/json"
-	"reflect"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 type runAdmission struct {
-	Parent           seam.ConversationCoordinate
-	ParentBinding    seam.WorkBindingIntent
-	ParentRouteModel *seam.RouteModelCoordinate
-	StopRequested    bool
+	Parent seam.ConversationCoordinate
 }
 
-func (s *Store) loadRunAdmission(ctx context.Context, tx *ledger.WriteTx, runID seam.OpaqueID) (runAdmission, error) {
-	var r runAdmission
-	var bind string
-	if err := tx.QueryRow(ctx, "SELECT parent_conversation_id,parent_standing_agent_id,parent_head_id,parent_generation,parent_binding_json,stop_requested FROM dag_runs WHERE run_id=?", string(runID)).Scan(&r.Parent.ConversationID, &r.Parent.StandingAgentID, &r.Parent.HeadID, &r.Parent.Generation, &bind, &r.StopRequested); err != nil {
-		return r, err
-	}
-	if r.StopRequested {
-		return r, held("run_stop_requested", "The DAG run has a durable Stop fence; no new attempt may be admitted.")
-	}
-	selection, err := decodeDAGSelection(bind)
-	if err != nil {
-		return r, err
-	}
-	r.ParentBinding, r.ParentRouteModel = selection.Binding, selection.RouteModel
-	current, err := s.conversations.ReadConversationCoordinateTx(ctx, tx, r.Parent.ConversationID)
-	if err != nil {
-		return r, err
-	}
-	if current.StandingAgentID != r.Parent.StandingAgentID {
-		return r, held("parent_standing_changed", "The saved parent standing agent changed")
-	}
-	r.Parent = current
-	return r, nil
-}
-
-func (s *Store) admitTaskTx(ctx context.Context, tx *ledger.WriteTx, producer *conversation.WorkProducer, runID, taskID seam.OpaqueID, prepared preparedTaskAdmission) (seam.DAGAttemptSnapshot, error) {
-	planned := prepared.Plan
-	current, err := s.assembleTaskAdmissionTx(ctx, tx, producer, runID, taskID, false,
-		planned.Command.Upstream.AttemptID, planned.Command.CommandID)
+// admitTask admits one task's child and records the new attempt. One
+// admission runs at a time, so the plan it computed is still true when the
+// child is created. retry replaces the task's current attempt.
+func (s *Store) admitTask(ctx context.Context, producer *conversation.WorkProducer, runID, taskID seam.OpaqueID, retry bool) (seam.DAGAttemptSnapshot, error) {
+	s.admit.Lock()
+	defer s.admit.Unlock()
+	run, err := s.copyRun(runID)
 	if err != nil {
 		return seam.DAGAttemptSnapshot{}, err
 	}
-	if !reflect.DeepEqual(current, planned) {
-		s.log.Warn("DAG admission preflight changed", "module", "dag", "run_id", runID,
-			"task_id", taskID, "attempt_id", planned.Command.Upstream.AttemptID,
-			"planned_config_revision", planned.Command.ExpectedConfigRevision,
-			"current_config_revision", current.Command.ExpectedConfigRevision)
-		return seam.DAGAttemptSnapshot{}, held("admission_preflight_changed", "DAG admission inputs changed before the writer. Refresh and retry.")
-	}
-	cmd := planned.Command
-	attemptID := cmd.Upstream.AttemptID
-	if _, err = tx.Exec(ctx, "INSERT INTO dag_attempts(attempt_id,run_id,task_id,ordinal,state,config_revision,created_at) VALUES(?,?,?,?,?,?,?)",
-		string(attemptID), string(runID), string(taskID), planned.Ordinal, "pending", cmd.ExpectedConfigRevision, now()); err != nil {
-		return seam.DAGAttemptSnapshot{}, err
-	}
-	child, err := s.conversations.AdmitExecutableSelectionPreparedChildTx(ctx, tx, producer, prepared.Prepared,
-		planned.ParentBinding, planned.ParentRouteModel)
+	plan, err := s.planTaskAdmission(ctx, producer, run, taskID, retry)
 	if err != nil {
 		return seam.DAGAttemptSnapshot{}, err
 	}
-	childJSON, _ := json.Marshal(child)
-	if err = s.inheritTaskWorkspaceTx(ctx, tx, producer, runID, child.WorkOriginID); err != nil {
+	prepared, err := s.conversations.PrepareChildAdmission(ctx, plan.Command)
+	if err != nil {
 		return seam.DAGAttemptSnapshot{}, err
 	}
-	if _, err = tx.Exec(ctx, "UPDATE dag_attempts SET state='pending',work_origin_id=?,child_json=?,child_receipt_id=?,operation_id='',reason='' WHERE attempt_id=?",
-		string(child.WorkOriginID), string(childJSON), string(child.ReceiptID), string(attemptID)); err != nil {
+	child, err := s.conversations.AdmitExecutableSelectionPreparedChildTx(ctx, nil, producer, prepared, plan.ParentBinding, plan.ParentRouteModel)
+	if err != nil {
 		return seam.DAGAttemptSnapshot{}, err
 	}
-	if _, err = tx.Exec(ctx, "UPDATE dag_tasks SET current_attempt_id=?,state='pending',reason='' WHERE task_id=?", string(attemptID), string(taskID)); err != nil {
+	if err = s.inheritTaskWorkspace(ctx, producer, run, child.WorkOriginID); err != nil {
 		return seam.DAGAttemptSnapshot{}, err
 	}
-	if err = s.appendLog(ctx, tx, runID, "attempt_admitted", string(taskID), string(attemptID), ""); err != nil {
-		return seam.DAGAttemptSnapshot{}, err
-	}
-	for _, d := range planned.Dependencies {
-		if _, err = tx.Exec(ctx, "INSERT INTO dag_dependencies(attempt_id,parent_task_id,parent_attempt_id,result_id,receipt_id) VALUES(?,?,?,?,?)",
-			string(attemptID), string(d.TaskID), string(d.AttemptID), string(d.ResultID), string(d.ReceiptID)); err != nil {
-			return seam.DAGAttemptSnapshot{}, err
+	attemptID := plan.Command.Upstream.AttemptID
+	err = s.mutate(runID, func(r *runDoc) error {
+		t := r.task(taskID)
+		if t == nil || (!retry && t.Current != "") {
+			return held("active_attempt", "DAG task already has an attempt")
 		}
+		admission := child
+		t.Attempts = append(t.Attempts, &attemptDoc{ID: attemptID, Ordinal: plan.Ordinal, State: "pending", WorkOriginID: child.WorkOriginID,
+			Admission: &admission, ChildReceiptID: child.ReceiptID, ConfigRevision: plan.Command.ExpectedConfigRevision, CreatedAt: now(), Deps: plan.Dependencies})
+		t.Current, t.State, t.Reason = attemptID, "pending", ""
+		r.State = "running"
+		r.touch()
+		r.appendLog("attempt_admitted", string(taskID), string(attemptID), "", "")
+		return nil
+	})
+	if err != nil {
+		s.log.Error("DAG attempt admitted but not recorded", "module", "dag", "run_id", runID, "task_id", taskID, "attempt_id", attemptID, "work_origin_id", child.WorkOriginID, "error", err.Error())
+		return seam.DAGAttemptSnapshot{}, err
 	}
-	return seam.DAGAttemptSnapshot{AttemptID: attemptID, Ordinal: planned.Ordinal, State: "pending", WorkOriginID: child.WorkOriginID,
-		Child: child.Child, ChildReceiptID: child.ReceiptID, ConfigRevision: cmd.ExpectedConfigRevision, OperationID: "",
-		CreatedAt: child.CreatedAt, Dependencies: planned.Dependencies}, nil
+	s.log.Info("DAG attempt admitted", "module", "dag", "run_id", runID, "task_id", taskID, "attempt_id", attemptID, "ordinal", plan.Ordinal, "retry", retry, "config_revision", plan.Command.ExpectedConfigRevision)
+	return seam.DAGAttemptSnapshot{AttemptID: attemptID, Ordinal: plan.Ordinal, State: "pending", WorkOriginID: child.WorkOriginID,
+		Child: child.Child, ChildReceiptID: child.ReceiptID, ConfigRevision: plan.Command.ExpectedConfigRevision, OperationID: "",
+		CreatedAt: child.CreatedAt, Dependencies: plan.Dependencies}, nil
 }
 
-func (s *Store) dependencyInputs(ctx context.Context, tx *ledger.WriteTx, p *conversation.WorkProducer, runID, taskID seam.OpaqueID) ([]seam.DAGDependencyRef, error) {
-	rows, err := tx.Query(ctx, "SELECT e.parent_task_id,t.current_attempt_id,a.state FROM dag_edges e JOIN dag_tasks t ON t.task_id=e.parent_task_id JOIN dag_attempts a ON a.attempt_id=t.current_attempt_id WHERE e.run_id=? AND e.child_task_id=? ORDER BY e.parent_task_id", string(runID), string(taskID))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
+func (s *Store) dependencyInputs(ctx context.Context, p *conversation.WorkProducer, run *runDoc, task *taskDoc) ([]seam.DAGDependencyRef, error) {
 	out := []seam.DAGDependencyRef{}
-	for rows.Next() {
-		var d seam.DAGDependencyRef
-		var parent, attempt, state string
-		if err = rows.Scan(&parent, &attempt, &state); err != nil {
-			return nil, err
+	parents := map[seam.OpaqueID]bool{}
+	for _, e := range run.Edges {
+		if e.Child != task.ID || parents[e.Parent] {
+			continue
 		}
-		if state != "completed" {
+		parents[e.Parent] = true
+		pt := run.task(e.Parent)
+		pa := run.currentAttempt(pt)
+		if pa == nil || pa.State != "completed" {
 			return nil, held("dependency_pending", "DAG dependencies are not all successfully settled")
 		}
-		best, er := s.effectiveAttemptTx(ctx, tx, p, runID, seam.OpaqueID(parent), seam.OpaqueID(attempt))
-		if er != nil {
-			return nil, er
+		best, err := s.effectiveAttempt(ctx, p, run, pt.ID, pa.ID)
+		if err != nil {
+			return nil, err
 		}
 		if best.ResultID == "" || best.Outcome != seam.OutcomeCompleted {
 			return nil, held("dependency_outcome", "A dependency has no successful qualified result")
 		}
-		d.TaskID = seam.OpaqueID(parent)
-		d.AttemptID = seam.OpaqueID(attempt)
-		d.ResultID = best.ResultID
-		d.ReceiptID = best.ReceiptID
-		out = append(out, d)
+		out = append(out, seam.DAGDependencyRef{TaskID: pt.ID, AttemptID: pa.ID, ResultID: best.ResultID, ReceiptID: best.ReceiptID})
 	}
-	if err = rows.Err(); err != nil {
-		return nil, err
-	}
-	var expected, actual int
-	if err = tx.QueryRow(ctx, "SELECT COUNT(*) FROM dag_edges WHERE run_id=? AND child_task_id=?", string(runID), string(taskID)).Scan(&expected); err != nil {
-		return nil, err
-	}
-	actual = len(out)
-	if expected != actual {
-		return nil, held("dependency_pending", "DAG dependencies are not all successfully settled")
-	}
+	sortDeps(out)
 	return out, nil
 }
 
-func (s *Store) dependencyContent(ctx context.Context, tx *ledger.WriteTx, producer *conversation.WorkProducer, instructions string, deps []seam.DAGDependencyRef) (seam.Content, error) {
+func sortDeps(d []seam.DAGDependencyRef) {
+	for i := 1; i < len(d); i++ {
+		for j := i; j > 0 && d[j].TaskID < d[j-1].TaskID; j-- {
+			d[j], d[j-1] = d[j-1], d[j]
+		}
+	}
+}
+
+func (s *Store) dependencyContent(ctx context.Context, producer *conversation.WorkProducer, run *runDoc, instructions string, deps []seam.DAGDependencyRef) (seam.Content, error) {
 	type item struct {
 		Ref      seam.DAGDependencyRef  `json:"ref"`
 		TaskKey  string                 `json:"task_key"`
@@ -145,15 +106,15 @@ func (s *Store) dependencyContent(ctx context.Context, tx *ledger.WriteTx, produ
 	}
 	items := make([]item, 0, len(deps))
 	for _, dep := range deps {
-		var taskKey string
-		if err := tx.QueryRow(ctx, "SELECT t.task_key FROM dag_tasks t JOIN dag_attempts a ON a.task_id=t.task_id WHERE t.task_id=? AND a.attempt_id=?", string(dep.TaskID), string(dep.AttemptID)).Scan(&taskKey); err != nil {
-			return seam.Content{}, err
+		t := run.task(dep.TaskID)
+		if t == nil {
+			return seam.Content{}, invalid("dependency_task", "A dependency task does not exist.")
 		}
-		obs, err := s.conversations.ReadChildResultTx(ctx, tx, producer, dep.ResultID)
+		obs, err := s.conversations.ReadChildResultTx(ctx, nil, producer, dep.ResultID)
 		if err != nil {
 			return seam.Content{}, err
 		}
-		items = append(items, item{Ref: dep, TaskKey: taskKey, Source: obs.Source, Outcome: obs.Outcome, Response: obs.Response})
+		items = append(items, item{Ref: dep, TaskKey: t.Key, Source: obs.Source, Outcome: obs.Outcome, Response: obs.Response})
 	}
 	body := struct {
 		Schema string `json:"schema"`

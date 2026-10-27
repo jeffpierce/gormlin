@@ -2,179 +2,135 @@ package dag
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
+	"strconv"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-type holdQuery interface {
-	Query(context.Context, string, ...any) (*sql.Rows, error)
-	QueryRow(context.Context, string, ...any) *sql.Row
-}
-
-type holdRow struct {
-	snap                                                         seam.DAGHoldSnapshot
-	principal, operation, call, standing, state, proposal, child string
-	spec                                                         string
-	ruling, receipt, command, action, reply, proposalID          string
-	created, updated, rulingCreated, received                    sql.NullString
-	currentAttempt, attemptState                                 string
-}
-
-func (s *Store) readHoldRows(ctx context.Context, q holdQuery, principal string, runID seam.OpaqueID, after int64, limit int, settled bool, one seam.OpaqueID) ([]seam.DAGHoldSnapshot, bool, int64, error) {
-	where := `h.principal_id=?`
-	args := []any{principal}
-	if runID != "" {
-		where += " AND h.run_id=?"
-		args = append(args, string(runID))
-	}
-	if !settled {
-		where += ` AND h.state IN ('open','ruled','cancel_requested')`
-	}
-	if after > 0 {
-		where += " AND h.sequence>?"
-		args = append(args, after)
-	}
-	if one != "" {
-		where += " AND h.hold_id=?"
-		args = append(args, string(one))
-	}
-	args = append(args, limit+1)
-	rows, err := q.Query(ctx, `SELECT h.hold_id,h.sequence,h.run_id,h.task_id,h.attempt_id,h.work_origin_id,h.operation_id,h.tool_call_id,h.standing_agent_id,h.question,h.evidence,h.proposal_json,h.state,h.generation,h.created_at,h.updated_at,h.child_json,t.spec_json,COALESCE(t.current_attempt_id,''),COALESCE(a.state,''),COALESCE(r.ruling_id,''),COALESCE(r.receipt_id,''),COALESCE(r.command_id,''),COALESCE(r.action,''),COALESCE(r.reply,''),COALESCE(r.proposal_id,''),COALESCE(r.created_at,''),r.received_at FROM dag_holds h JOIN dag_tasks t ON t.task_id=h.task_id LEFT JOIN dag_attempts a ON a.attempt_id=t.current_attempt_id LEFT JOIN dag_hold_rulings r ON r.hold_id=h.hold_id WHERE `+where+` ORDER BY h.sequence ASC LIMIT ?`, args...)
-	if err != nil {
-		return nil, false, 0, err
-	}
-	defer rows.Close()
-	out := make([]seam.DAGHoldSnapshot, 0, limit)
-	next := after
-	for rows.Next() {
-		var x holdRow
-		if err = rows.Scan(&x.snap.HoldID, &x.snap.Sequence, &x.snap.RunID, &x.snap.TaskID, &x.snap.AttemptID, &x.snap.WorkOriginID, &x.operation, &x.call, &x.standing, &x.snap.Question, &x.snap.Evidence, &x.proposal, &x.state, &x.snap.Generation, &x.created, &x.updated, &x.child, &x.spec, &x.currentAttempt, &x.attemptState, &x.ruling, &x.receipt, &x.command, &x.action, &x.reply, &x.proposalID, &x.rulingCreated, &x.received); err != nil {
-			return nil, false, 0, err
+// holdSnapshot projects one hold of run r onto the wire snapshot.
+func (s *Store) holdSnapshot(r *runDoc, h *holdDoc) seam.DAGHoldSnapshot {
+	snap := seam.DAGHoldSnapshot{HoldID: h.ID, Sequence: h.Sequence, Generation: h.Generation, RunID: r.RunID, TaskID: h.TaskID, AttemptID: h.AttemptID,
+		WorkOriginID: h.OriginID, OperationID: seam.OpaqueID(h.Operation), ToolCallID: h.ToolCallID, Child: h.Child, State: h.State,
+		Question: h.Question, Evidence: h.Evidence, Proposal: h.Proposal, CreatedAt: parseTime(h.CreatedAt), UpdatedAt: parseTime(h.UpdatedAt)}
+	task := r.task(h.TaskID)
+	var attemptState string
+	var current seam.OpaqueID
+	if task != nil {
+		snap.Order = task.Spec.Instructions
+		current = task.Current
+		if a := r.currentAttempt(task); a != nil {
+			attemptState = a.State
 		}
+	}
+	if h.Ruling != nil {
+		rl := &seam.DAGHoldRuling{RulingID: h.Ruling.ID, ReceiptID: h.Ruling.ReceiptID, CommandID: h.Ruling.CommandID, Action: h.Ruling.Action,
+			Reply: h.Ruling.Reply, ProposalID: h.Ruling.ProposalID, CreatedAt: parseTime(h.Ruling.CreatedAt)}
+		if h.Ruling.ReceivedAt != "" {
+			v := parseTime(h.Ruling.ReceivedAt)
+			rl.ReceivedAt = &v
+		}
+		snap.Ruling = rl
+	}
+	snap.WorkerAvailable = workerWaiting(s, snap.OperationID, h.ToolCallID)
+	live := snap.AttemptID == current && !terminalAttempt(attemptState)
+	snap.CanReply = h.State == holdOpen && live && snap.WorkerAvailable
+	snap.CanApprove = snap.CanReply && snap.Proposal != nil
+	snap.CanCancel = (h.State == holdOpen || h.State == holdRuled) && live
+	if !snap.WorkerAvailable && (h.State == holdOpen || h.State == holdRuled) {
+		snap.UnavailableReason = "worker_not_available"
+	}
+	if snap.Proposal != nil && !snap.CanApprove {
+		snap.ApprovalUnavailableReason = "worker_not_available"
+	}
+	return snap
+}
+
+// holdPage lists holds of a principal in ascending sequence. It is called
+// under the registry mutex from a readAll callback.
+func (s *Store) holdPage(all []*runDoc, principal string, runID seam.OpaqueID, after int64, limit int, settled bool) ([]seam.DAGHoldSnapshot, bool, int64) {
+	var rows []seam.DAGHoldSnapshot
+	for _, r := range all {
+		if r.Principal != principal || (runID != "" && r.RunID != runID) {
+			continue
+		}
+		for _, h := range r.Holds {
+			if h.Sequence <= after || (!settled && h.State != holdOpen && h.State != holdRuled && h.State != holdCancel) {
+				continue
+			}
+			rows = append(rows, s.holdSnapshot(r, h))
+		}
+	}
+	sortHolds(rows)
+	out := []seam.DAGHoldSnapshot{}
+	var next int64
+	for _, h := range rows {
 		if len(out) == limit {
-			return out, true, next, nil
+			return out, true, next
 		}
-		if err = decodeHoldRow(&x); err != nil {
-			return nil, false, 0, err
-		}
-		var task seam.DAGTaskSpec
-		if json.Unmarshal([]byte(x.spec), &task) == nil {
-			x.snap.Order = task.Instructions
-		}
-		x.snap.WorkerAvailable = workerWaiting(s, seam.OpaqueID(x.operation), x.call)
-		x.snap.CanReply = x.state == holdOpen && x.snap.AttemptID == seam.OpaqueID(x.currentAttempt) && !terminalAttempt(x.attemptState) && x.snap.WorkerAvailable
-		x.snap.CanApprove = x.snap.CanReply && x.snap.Proposal != nil
-		x.snap.CanCancel = (x.state == holdOpen || x.state == holdRuled) && x.snap.AttemptID == seam.OpaqueID(x.currentAttempt) && !terminalAttempt(x.attemptState)
-		if !x.snap.WorkerAvailable && (x.state == holdOpen || x.state == holdRuled) {
-			x.snap.UnavailableReason = "worker_not_available"
-		}
-		if x.snap.Proposal != nil && !x.snap.CanApprove {
-			x.snap.ApprovalUnavailableReason = "worker_not_available"
-		}
-		out = append(out, x.snap)
-		next = x.snap.Sequence
+		out = append(out, h)
+		next = h.Sequence
 	}
-	if err = rows.Err(); err != nil {
-		return nil, false, 0, err
-	}
-	return out, false, next, nil
+	return out, false, next
 }
 
-func terminalAttempt(s string) bool {
-	return s == "completed" || s == "failed" || s == "cancelled" || s == "interrupted"
-}
-func decodeHoldRow(x *holdRow) error {
-	var err error
-	if x.created.Valid {
-		x.snap.CreatedAt, err = time.Parse(time.RFC3339Nano, x.created.String)
-		if err != nil {
-			return invalid("hold_timestamp", "The saved hold timestamp is invalid.")
+func sortHolds(rows []seam.DAGHoldSnapshot) {
+	for i := 1; i < len(rows); i++ {
+		for j := i; j > 0 && rows[j].Sequence < rows[j-1].Sequence; j-- {
+			rows[j], rows[j-1] = rows[j-1], rows[j]
 		}
 	}
-	if x.updated.Valid {
-		x.snap.UpdatedAt, err = time.Parse(time.RFC3339Nano, x.updated.String)
-		if err != nil {
-			return invalid("hold_timestamp", "The saved hold timestamp is invalid.")
-		}
-	}
-	if x.child != "" && json.Unmarshal([]byte(x.child), &x.snap.Child) != nil {
-		return invalid("hold_child_corrupt", "The saved hold child coordinate is invalid.")
-	}
-	if x.proposal != "" {
-		var p seam.DAGHoldProposal
-		if json.Unmarshal([]byte(x.proposal), &p) != nil || p.ProposalID == "" {
-			return invalid("hold_proposal_corrupt", "The saved hold proposal is invalid.")
-		}
-		x.snap.Proposal = &p
-	}
-	x.snap.State = x.state
-	x.snap.OperationID = seam.OpaqueID(x.operation)
-	x.snap.ToolCallID = x.call
-	if x.ruling != "" {
-		r := &seam.DAGHoldRuling{RulingID: seam.OpaqueID(x.ruling), ReceiptID: seam.OpaqueID(x.receipt), CommandID: seam.OpaqueID(x.command), Action: x.action, Reply: x.reply, ProposalID: seam.OpaqueID(x.proposalID)}
-		if x.rulingCreated.Valid && x.rulingCreated.String != "" {
-			r.CreatedAt, err = time.Parse(time.RFC3339Nano, x.rulingCreated.String)
-			if err != nil {
-				return invalid("hold_timestamp", "The saved ruling timestamp is invalid.")
-			}
-		}
-		if x.received.Valid && x.received.String != "" {
-			v, parseErr := time.Parse(time.RFC3339Nano, x.received.String)
-			if parseErr != nil {
-				return invalid("hold_timestamp", "The saved receipt timestamp is invalid.")
-			}
-			r.ReceivedAt = &v
-		}
-		x.snap.Ruling = r
-	}
-	return nil
 }
 
-func (s *Store) ReadWorkerHold(ctx context.Context, id seam.DAGWorkerIdentity, holdID seam.OpaqueID) (seam.DAGHoldSnapshot, error) {
+// readHold returns one hold by id from whichever run owns it.
+func (s *Store) readHold(id seam.OpaqueID) (seam.DAGHoldSnapshot, error) {
+	var out seam.DAGHoldSnapshot
+	found := false
+	err := s.readAll(func(all []*runDoc) error {
+		for _, r := range all {
+			if h := r.hold(id); h != nil {
+				out, found = s.holdSnapshot(r, h), true
+			}
+		}
+		return nil
+	})
+	if err == nil && !found {
+		err = invalid("hold_missing", "The worker hold is unavailable.")
+	}
+	return out, err
+}
+
+func (s *Store) ReadWorkerHold(_ context.Context, id seam.DAGWorkerIdentity, holdID seam.OpaqueID) (seam.DAGHoldSnapshot, error) {
 	if !validHoldID(holdID) || id.OperationID == "" || id.ToolCallID == "" {
 		return seam.DAGHoldSnapshot{}, invalid("hold_identity", "The worker hold identity is incomplete.")
 	}
-	tx, err := s.ledger.BeginRead(ctx)
+	var owned bool
+	err := s.readAll(func(all []*runDoc) error {
+		for _, r := range all {
+			if h := r.hold(holdID); h != nil {
+				owned = holdActorMatches(h, id)
+			}
+		}
+		return nil
+	})
 	if err != nil {
 		return seam.DAGHoldSnapshot{}, err
 	}
-	defer tx.Close()
-	var principal string
-	if err = tx.QueryRow(ctx, "SELECT principal_id FROM conversation_principals WHERE singleton=1").Scan(&principal); err != nil {
-		return seam.DAGHoldSnapshot{}, err
-	}
-	rows, _, _, err := s.readHoldRows(ctx, tx, principal, "", 0, 1, true, holdID)
+	snap, err := s.readHold(holdID)
 	if err != nil {
-		return seam.DAGHoldSnapshot{}, err
+		return snap, err
 	}
-	if len(rows) != 1 || rows[0].OperationID != id.OperationID || rows[0].ToolCallID != id.ToolCallID || !holdActorMatches(ctx, tx, holdID, id) {
+	if !owned || snap.OperationID != id.OperationID || snap.ToolCallID != id.ToolCallID {
 		return seam.DAGHoldSnapshot{}, invalid("hold_actor", "The worker identity does not own this hold.")
 	}
-	return rows[0], nil
+	return snap, nil
 }
 
-func holdActorMatches(ctx context.Context, q holdQuery, holdID seam.OpaqueID, id seam.DAGWorkerIdentity) bool {
-	var op, call, standing, origin, originOp, kind, resource, principal, originStanding, originConversation, configRev, invocationOp, originJSON, acceptedJSON string
-	if err := q.QueryRow(ctx, `SELECT h.operation_id,h.tool_call_id,h.standing_agent_id,h.work_origin_id,w.operation_id,w.producer_kind,w.resource_id,w.principal_id,w.standing_agent_id,w.producer_conversation_id,h.config_revision,i.operation_id,d.origin_json,d.accepted_json FROM dag_holds h JOIN work_origins w ON w.work_origin_id=h.work_origin_id JOIN work_invocations i ON i.work_origin_id=w.work_origin_id JOIN dispatch_intents d ON d.operation_id=i.operation_id WHERE h.hold_id=?`, string(holdID)).Scan(&op, &call, &standing, &origin, &originOp, &kind, &resource, &principal, &originStanding, &originConversation, &configRev, &invocationOp, &originJSON, &acceptedJSON); err != nil {
-		return false
-	}
-	var saved struct {
-		Origin   *seam.AcceptedOrigin `json:"origin"`
-		Endpoint seam.SurfaceEndpoint `json:"endpoint"`
-	}
-	if json.Unmarshal([]byte(originJSON), &saved) != nil || saved.Origin == nil {
-		return false
-	}
-	var accepted seam.Accepted
-	if json.Unmarshal([]byte(acceptedJSON), &accepted) != nil {
-		return false
-	}
+// holdActorMatches reports whether id is the worker that opened h.
+func holdActorMatches(h *holdDoc, id seam.DAGWorkerIdentity) bool {
 	w := id.Origin.Work
-	return w != nil && op == string(id.OperationID) && call == id.ToolCallID && standing == string(id.StandingAgentID) && origin == string(w.WorkOriginID) && originOp == string(w.OriginOperationID) && invocationOp == string(id.OperationID) && kind == producerKind && resource == string(w.Producer.ResourceID) && principal == string(w.Producer.PrincipalID) && originStanding == string(w.Producer.StandingAgentID) && originConversation == string(w.Producer.ConversationID) && configRev == id.ConfigRevision.String() && accepted.ConfigRevision.String() == id.ConfigRevision.String() && sameWorkerOrigin(*saved.Origin, id.Origin) && saved.Endpoint == id.Origin.Endpoint
+	return w != nil && h.Operation == string(id.OperationID) && h.ToolCallID == id.ToolCallID && h.Standing == string(id.StandingAgentID) &&
+		h.OriginID == w.WorkOriginID && h.Config != 0 && strconv.FormatUint(h.Config, 10) == id.ConfigRevision.String()
 }
 
-var _ holdQuery = (*ledger.ReadTx)(nil)
+func receivedTime(v string) (t time.Time) { t, _ = time.Parse(time.RFC3339Nano, v); return }

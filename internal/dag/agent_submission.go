@@ -3,22 +3,20 @@ package dag
 import (
 	"context"
 	"encoding/hex"
-	"time"
 
-	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (s *Store) createParentTx(ctx context.Context, tx *ledger.WriteTx, cmd seam.DAGCreateCommand) (seam.ConversationAttachment, seam.ConversationCoordinate, error) {
+func (s *Store) createParent(ctx context.Context, cmd seam.DAGCreateCommand) (seam.ConversationAttachment, seam.ConversationCoordinate, error) {
 	var attachment seam.ConversationAttachment
 	if cmd.Agent == nil {
 		var err error
-		attachment, err = s.conversations.ValidateAttachmentTx(ctx, tx, cmd.AttachmentCoordinate)
+		attachment, err = s.conversations.ValidateAttachmentTx(ctx, nil, cmd.AttachmentCoordinate)
 		if err != nil {
 			return attachment, seam.ConversationCoordinate{}, err
 		}
 	} else {
-		caller, err := s.conversations.ReadAcceptedToolCallerTx(ctx, tx, cmd.Agent.Actor)
+		caller, err := s.conversations.ReadAcceptedToolCallerTx(ctx, nil, cmd.Agent.Actor)
 		if err != nil {
 			return attachment, seam.ConversationCoordinate{}, err
 		}
@@ -34,71 +32,24 @@ func (s *Store) createParentTx(ctx context.Context, tx *ledger.WriteTx, cmd seam
 			return attachment, seam.ConversationCoordinate{}, invalid("agent_result_binding", "The Jobs system result binding differs from the accepted parent selection.")
 		}
 	}
-	parent, err := s.conversations.ReadConversationCoordinateTx(ctx, tx, cmd.ConversationID)
+	parent, err := s.conversations.ReadConversationCoordinateTx(ctx, nil, cmd.ConversationID)
 	if err == nil && (parent.HeadID != cmd.ExpectedHeadID || parent.Generation != cmd.ExpectedGeneration) {
 		err = typed(seam.CodeGenerationStale, seam.PhaseValidation, "parent_stale", "The selected parent conversation is stale")
 	}
 	return attachment, parent, err
 }
 
-// Agent replay is keyed by the original accepted operation/tool and canonical
-// arguments. It precedes provider/configuration/Palace lookups, so a committed
-// submission can be reread without redispatching or changing its destination.
-func (s *Store) ReplayDAGSubmission(ctx context.Context, command seam.OpaqueID, source seam.DAGAgentSubmission) (seam.DAGMutation, bool, error) {
-	var out seam.DAGMutation
+// ReplayDAGSubmission used to look a committed submission up by its command
+// receipt. There are no receipts any more: a repeated submission is a new run.
+// The caller is still qualified so a bad actor fails here, at the point of cause.
+func (s *Store) ReplayDAGSubmission(ctx context.Context, _ seam.OpaqueID, source seam.DAGAgentSubmission) (seam.DAGMutation, bool, error) {
 	if !validAgentSubmission(&source) {
-		return out, false, invalid("agent_caller", "The Jobs system caller is incomplete.")
+		return seam.DAGMutation{}, false, invalid("agent_caller", "The Jobs system caller is incomplete.")
 	}
 	if _, err := s.conversations.ReadAcceptedToolCaller(ctx, source.Actor); err != nil {
-		return out, false, err
+		return seam.DAGMutation{}, false, err
 	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return out, false, err
-	}
-	defer tx.Close()
-	var principal, operation, call, request, reply string
-	err = tx.QueryRow(ctx, `SELECT c.principal_id,r.caller_operation_id,r.caller_tool_call_id,r.caller_request_digest,c.mutation_json
- FROM dag_commands c JOIN dag_runs r ON r.command_id=c.command_id WHERE c.command_id=?`, string(command)).Scan(&principal, &operation, &call, &request, &reply)
-	if sqlNoRows(err) {
-		return out, false, nil
-	}
-	if err != nil {
-		return out, false, err
-	}
-	if principal != string(source.Actor.PrincipalID) || operation != string(source.Actor.OperationID) || call != source.Actor.ToolCallID || request != source.RequestDigest {
-		return out, true, conflict("agent_command_changed", "This Jobs system tool call already names a different submission.")
-	}
-	out, err = scanMutation(reply)
-	out.Replayed = true
-	return out, true, err
-}
-
-func agentCreateDigest(cmd seam.DAGCreateCommand) (string, []byte, error) {
-	source := cmd.Agent
-	cmd.Agent = nil
-	cmd.Endpoint = seam.SurfaceEndpoint{}
-	cmd.ExpectedConfigRevision = 0
-	cmd.ParentRouteModel = stableAgentChoice(cmd.ParentRouteModel)
-	cmd.Definition.Tasks = append([]seam.DAGTaskSpec(nil), cmd.Definition.Tasks...)
-	for i := range cmd.Definition.Tasks {
-		cmd.Definition.Tasks[i].RouteModel = stableAgentChoice(cmd.Definition.Tasks[i].RouteModel)
-	}
-	return digest(struct {
-		Source  *seam.DAGAgentSubmission `json:"source"`
-		Command seam.DAGCreateCommand    `json:"command"`
-	}{source, cmd})
-}
-
-func stableAgentChoice(choice *seam.RouteModelCoordinate) *seam.RouteModelCoordinate {
-	if choice == nil {
-		return nil
-	}
-	out := *seam.CloneRouteModelCoordinate(choice)
-	out.RouteGeneration, out.CredentialGeneration, out.ConfigurationRevision = 0, 0, 0
-	out.CredentialReference, out.ObservationID = "", ""
-	out.Capabilities, out.ObservationAt, out.ObservationProvenance = nil, time.Time{}, ""
-	return &out
+	return seam.DAGMutation{}, false, nil
 }
 
 func validAgentSubmission(agent *seam.DAGAgentSubmission) bool {
