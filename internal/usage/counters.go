@@ -4,8 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"github.com/jeffpierce/gormlin/internal/seam"
 	"math"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 func fields(c *seam.UsageCounters) []**int64 {

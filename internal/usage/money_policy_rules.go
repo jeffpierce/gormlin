@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 
-	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 

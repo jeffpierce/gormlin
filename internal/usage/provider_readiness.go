@@ -2,9 +2,7 @@ package usage
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"

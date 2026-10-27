@@ -2,7 +2,6 @@ package usage
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"math"
 	"math/big"
@@ -140,9 +139,6 @@ func (s *Store) timePolicySummary(ctx context.Context, q seam.TimePolicyQuery, a
 				out.OpenIntervals++
 			}
 		}
-	}
-	if err := rows.Err(); err != nil {
-		return out, err
 	}
 	if err := ctx.Err(); err != nil {
 		return out, err

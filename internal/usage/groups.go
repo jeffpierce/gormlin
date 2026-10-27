@@ -2,6 +2,7 @@ package usage
 
 import (
 	"encoding/json"
+
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 

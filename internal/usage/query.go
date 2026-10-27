@@ -6,10 +6,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"github.com/jeffpierce/gormlin/internal/seam"
-	"strconv"
-	"strings"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 func (s *Store) Summary(ctx context.Context, q seam.UsageSummaryRequest) (seam.UsageSummaryReply, error) {

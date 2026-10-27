@@ -1,10 +1,11 @@
 package usage
 
 import (
-	"github.com/jeffpierce/gormlin/internal/seam"
 	"testing"
 	"time"
 	_ "time/tzdata"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 func TestCalendarDSTAndHostToday(t *testing.T) {

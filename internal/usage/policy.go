@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )

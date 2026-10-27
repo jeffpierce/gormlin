@@ -3,8 +3,9 @@ package usage
 import (
 	"errors"
 	"fmt"
-	"github.com/jeffpierce/gormlin/internal/seam"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 type calendarWindow struct {

@@ -88,10 +88,6 @@ func (r *Router) submitSubscription(env Envelope, deps Deps, log *slog.Logger, c
 		defer cancel()
 		result, err := run(ctx)
 		if err != nil {
-			if errors.Is(err, subscriptioncomparison.ErrIdempotencyConflict) {
-				r.replyError(env, seam.CodeCommitConflict, "This operator command ID is already bound to different fixed-charge evidence.", log)
-				return
-			}
 			if errors.Is(err, subscriptioncomparison.ErrInvalidRevision) {
 				r.replyError(env, seam.CodeProtocolUnqualified, "The selected correction target is not a current evidence revision for this exact period.", log)
 				return

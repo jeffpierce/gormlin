@@ -1,9 +1,10 @@
 package usage
 
 import (
-	"github.com/jeffpierce/gormlin/internal/seam"
 	"math"
 	"testing"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 func TestGroupsRetainAccountLaneAndUnknown(t *testing.T) {
