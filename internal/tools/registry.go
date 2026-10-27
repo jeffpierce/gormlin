@@ -210,7 +210,8 @@ func (r *Registry) Run(ctx context.Context, call ToolCall) (result ToolResult, e
 		}
 	}
 	defer func() {
-		if recover() != nil {
+		if recovered := recover(); recovered != nil {
+			logHandlerPanic(call, recovered)
 			result = errorToolResult(call.ID, "tool handler panicked")
 			err = nil
 		}
