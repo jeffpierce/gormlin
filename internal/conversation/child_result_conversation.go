@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -58,12 +57,11 @@ func resolveConversationResultTx(ctx context.Context, q catalogReader, producer 
 	// OriginalOperationID preserves lineage to the one immutable work invocation.
 	out.OriginalOperationID = first.OperationID
 	out.Outcome, out.Response, out.Error = result.Outcome, result.Response, result.Error
-	var raw string
-	if err = q.QueryRow(ctx, "SELECT receipt_json FROM receipts WHERE receipt_id=? AND operation_id=?", result.ReceiptID, result.OperationID).Scan(&raw); err != nil {
+	receipt, err := joinReadReceipt(ctx, result.OperationID, result.ReceiptID)
+	if err != nil {
 		return err
 	}
-	var receipt seam.Receipt
-	if len(raw) > maxJournalPayload || json.Unmarshal([]byte(raw), &receipt) != nil || receipt.ReceiptID != result.ReceiptID || receipt.OperationID != result.OperationID || receipt.Outcome != result.Outcome {
+	if receipt.ReceiptID != result.ReceiptID || receipt.OperationID != result.OperationID || receipt.Outcome != result.Outcome {
 		return admissionProtocol("child_conversation_receipt", "The supplemental child result receipt is inconsistent.")
 	}
 	out.SourceObservedAt = receipt.CreatedAt

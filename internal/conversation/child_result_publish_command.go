@@ -68,22 +68,3 @@ func legacyChildResultInput(obs seam.ChildResultObservation) (seam.Content, erro
 	}
 	return seam.TextContent(string(raw)), nil
 }
-
-func decodeChildPublicationRequest(raw string) (seam.ChildResultPublishCommand, string, error) {
-	var c canonicalChildPublication
-	if len(raw) > seam.MaxWorkCommandBytes || json.Unmarshal([]byte(raw), &c) != nil || c.Action != "child-result-publish" {
-		return seam.ChildResultPublishCommand{}, "", admissionProtocol("child_publication_corrupt", "The saved publication command is invalid.")
-	}
-	cmd := c.ChildResultPublishCommand
-	if a := c.OriginalAttachment; a != nil {
-		cmd.OriginalAttachment = &seam.AttachmentCoordinate{Endpoint: a.Endpoint, AttachmentID: a.AttachmentID, AttachmentRevision: a.AttachmentRevision, ConversationID: a.ConversationID}
-	}
-	frozen, canonical, digest, err := canonicalizeChildPublication(cmd)
-	if err != nil {
-		return frozen, "", err
-	}
-	if string(canonical) != raw {
-		return frozen, "", admissionProtocol("child_publication_corrupt", "The saved publication command is not canonical.")
-	}
-	return frozen, digest, nil
-}

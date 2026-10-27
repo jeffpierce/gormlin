@@ -3,10 +3,8 @@ package conversation
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"reflect"
 
 	"github.com/jeffpierce/gormlin/internal/ledger"
@@ -16,16 +14,11 @@ import (
 const workerRecoveryToolName = "worker_recovery"
 
 func (s *Store) ValidateWorkerRecoveryInvocation(ctx context.Context, inv seam.WorkerRecoveryInvocation, requireLive bool) (seam.SurfaceEndpoint, error) {
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return seam.SurfaceEndpoint{}, err
-	}
-	defer tx.Close()
-	return validateWorkerRecoveryInvocationRead(ctx, tx, inv, requireLive)
+	return validateWorkerRecoveryInvocationRead(ctx, nil, inv, requireLive)
 }
 
-func (s *Store) ValidateWorkerRecoveryInvocationTx(ctx context.Context, tx *ledger.WriteTx, inv seam.WorkerRecoveryInvocation, requireLive bool) (seam.SurfaceEndpoint, error) {
-	return validateWorkerRecoveryInvocationRead(ctx, tx, inv, requireLive)
+func (s *Store) ValidateWorkerRecoveryInvocationTx(ctx context.Context, _ *ledger.WriteTx, inv seam.WorkerRecoveryInvocation, requireLive bool) (seam.SurfaceEndpoint, error) {
+	return validateWorkerRecoveryInvocationRead(ctx, nil, inv, requireLive)
 }
 
 func validateWorkerRecoveryInvocationRead(ctx context.Context, q catalogReader, inv seam.WorkerRecoveryInvocation, requireLive bool) (seam.SurfaceEndpoint, error) {
@@ -82,14 +75,14 @@ func validateWorkerRecoveryInvocationRead(ctx context.Context, q catalogReader, 
 		if err := requireEndpointTx(ctx, q, durable.Endpoint); err != nil {
 			return seam.SurfaceEndpoint{}, err
 		}
-		var active bool
-		var state string
-		if err := q.QueryRow(ctx, "SELECT active,state FROM dispatch_intents WHERE operation_id=?", string(inv.Actor.OperationID)).Scan(&active, &state); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return seam.SurfaceEndpoint{}, recoveryAuthError("worker_recovery_operation_missing", "The accepted worker recovery operation is unavailable.")
-			}
+		dispatch, found, err := joinDispatchIntent(ctx, inv.Actor.OperationID)
+		if err != nil {
 			return seam.SurfaceEndpoint{}, err
 		}
+		if !found {
+			return seam.SurfaceEndpoint{}, recoveryAuthError("worker_recovery_operation_missing", "The accepted worker recovery operation is unavailable.")
+		}
+		active, state := dispatch.Active, dispatch.State
 		if !active || state == "completed" || state == "cancelled" || state == "failed" || state == "abandoned_unknown" {
 			return seam.SurfaceEndpoint{}, recoveryAuthError("worker_recovery_operation_inactive", "The accepted worker recovery operation is no longer active.")
 		}
@@ -97,27 +90,18 @@ func validateWorkerRecoveryInvocationRead(ctx context.Context, q catalogReader, 
 	return durable.Endpoint, nil
 }
 
-func requireWorkerRecoveryFrame(ctx context.Context, q catalogReader, operationID seam.OpaqueID, want seam.ToolCall) error {
-	rowsQ, ok := q.(catalogRowsReader)
-	if !ok {
-		return recoveryAuthError("worker_recovery_tool_reader", "The durable worker recovery tool reader is unavailable.")
-	}
-	rows, err := rowsQ.Query(ctx, `SELECT payload_json FROM conversation_frames WHERE operation_id=? AND schema_version=? ORDER BY conversation_sequence`, string(operationID), seam.SchemaStreamEvent)
+func requireWorkerRecoveryFrame(ctx context.Context, _ catalogReader, operationID seam.OpaqueID, want seam.ToolCall) error {
+	frames, err := joinOperationStreamFrames(ctx, operationID)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
 	wantCanonical, err := seam.CanonicalWorkerRecoveryArguments(want.Arguments)
 	if err != nil {
 		return recoveryAuthError("worker_recovery_arguments", err.Error())
 	}
 	var found []string
 	var foundName string
-	for rows.Next() {
-		var raw []byte
-		if err := rows.Scan(&raw); err != nil {
-			return err
-		}
+	for _, raw := range frames {
 		if len(raw) > maxJournalPayload {
 			return recoveryAuthError("worker_recovery_frame_bounds", "The durable worker recovery frame exceeds its read bound.")
 		}
@@ -168,9 +152,6 @@ func requireWorkerRecoveryFrame(ctx context.Context, q catalogReader, operationI
 			return recoveryAuthError("worker_recovery_frame_conflict", "Contradictory complete worker recovery tool arguments were retained.")
 		}
 		foundName, found = name, append(found, string(canonical))
-	}
-	if err := rows.Err(); err != nil {
-		return err
 	}
 	if foundName == "" || len(found) == 0 {
 		return recoveryAuthError("worker_recovery_tool_missing", "The accepted operation has no complete durable worker recovery tool frame.")

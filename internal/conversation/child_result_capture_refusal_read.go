@@ -17,56 +17,30 @@ func (s *Store) ReadChildResultCaptureRefusals(ctx context.Context, request seam
 	if limit == 0 {
 		limit = 25
 	}
-	tx, err := s.ledger.BeginRead(ctx)
+	if err := requireEndpointTx(ctx, nil, request.Endpoint); err != nil {
+		return out, err
+	}
+	st, err := s.children()
 	if err != nil {
 		return out, err
 	}
-	defer tx.Close()
-	if err = requireEndpointTx(ctx, tx, request.Endpoint); err != nil {
-		return out, err
-	}
-	rows, err := tx.Query(ctx, `SELECT r.child_work_origin_id,r.producer_key,r.source_kind,r.source_receipt_id,r.sequence
-		FROM child_result_capture_refusals r JOIN work_origins w ON w.work_origin_id=r.child_work_origin_id
-		WHERE r.parent_conversation_id=? AND w.principal_id=? AND r.sequence>? ORDER BY r.sequence LIMIT ?`,
-		string(request.ParentConversationID), string(request.Endpoint.PrincipalID), request.AfterSequence, limit+1)
-	if err != nil {
-		return out, err
-	}
-	type rowIdentity struct {
-		origin, producer, kind, receipt string
-		sequence                        int64
-	}
-	ids := make([]rowIdentity, 0, limit+1)
-	for rows.Next() {
-		var id rowIdentity
-		if err = rows.Scan(&id.origin, &id.producer, &id.kind, &id.receipt, &id.sequence); err != nil {
-			rows.Close()
-			return out, err
+	st.mu.Lock()
+	var matched []seam.ChildResultCaptureRefusal
+	for _, r := range st.refusals {
+		rec, ok := st.origins[r.ChildWorkOriginID]
+		if ok && r.ParentConversationID == request.ParentConversationID && rec.Admission.Producer.PrincipalID == request.Endpoint.PrincipalID && r.Sequence > request.AfterSequence {
+			matched = append(matched, r)
 		}
-		ids = append(ids, id)
 	}
-	if err = rows.Err(); err != nil {
-		rows.Close()
-		return out, err
-	}
-	if err = rows.Close(); err != nil {
-		return out, err
-	}
+	st.mu.Unlock()
 	out.SchemaVersion = seam.ChildResultCaptureRefusalSchema
-	out.Refusals = make([]seam.ChildResultCaptureRefusal, 0, min(len(ids), limit))
-	if len(ids) > limit {
+	out.Refusals = make([]seam.ChildResultCaptureRefusal, 0, min(len(matched), limit))
+	if len(matched) > limit {
 		out.HasMore = true
-		ids = ids[:limit]
+		matched = matched[:limit]
 	}
 	out.ThroughSequence = request.AfterSequence
-	for _, id := range ids {
-		refusal, readErr := readCaptureRefusalBySourceTx(ctx, tx, id.producer, seam.OpaqueID(id.origin), seam.ChildResultSource{Kind: id.kind, ReceiptID: seam.OpaqueID(id.receipt)})
-		if readErr != nil {
-			return seam.ChildResultCaptureRefusalPage{}, readErr
-		}
-		if refusal.ParentConversationID != request.ParentConversationID || refusal.Sequence != id.sequence {
-			return seam.ChildResultCaptureRefusalPage{}, admissionProtocol("capture_refusal_read_association", "The saved child capture refusal does not belong to this parent conversation.")
-		}
+	for _, refusal := range matched {
 		out.Refusals = append(out.Refusals, refusal)
 		out.ThroughSequence = refusal.Sequence
 	}

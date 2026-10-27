@@ -2,10 +2,7 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -43,20 +40,17 @@ func loadOrphanTx(ctx context.Context, q catalogReader, req seam.OrphanInspectRe
 	if head.HeadID != req.ExpectedHeadID || head.Generation != req.ExpectedGeneration {
 		return c, journalError(seam.CodeGenerationStale, "orphan_head_changed", "The saved conversation changed. Refresh before checking its owner.")
 	}
-	var conversation, expectedHead, state, originRaw, acceptedRaw, commandRaw string
-	var active bool
-	var generation int
-	err = q.QueryRow(ctx, `SELECT conversation_id,expected_head_id,expected_generation,state,active,origin_json,accepted_json,command_json FROM dispatch_intents WHERE operation_id=?`, req.OperationID).
-		Scan(&conversation, &expectedHead, &generation, &state, &active, &originRaw, &acceptedRaw, &commandRaw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return c, orphanHeld("dispatch_missing", "The exact retained request is unavailable.")
-	}
+	d, found, err := joinDispatchIntent(ctx, req.OperationID)
 	if err != nil {
 		return c, err
 	}
-	if conversation != string(req.ConversationID) || expectedHead != string(req.ExpectedHeadID) || generation != req.ExpectedGeneration || !active {
+	if !found {
+		return c, orphanHeld("dispatch_missing", "The exact retained request is unavailable.")
+	}
+	if d.ConversationID != string(req.ConversationID) || d.ExpectedHeadID != string(req.ExpectedHeadID) || d.ExpectedGeneration != req.ExpectedGeneration || !d.Active {
 		return c, orphanHeld("dispatch_not_active_at_head", "This request no longer owns the selected conversation head.")
 	}
+	originRaw, acceptedRaw, commandRaw := d.OriginJSON, d.AcceptedJSON, d.CommandJSON
 	var origin struct {
 		Endpoint seam.SurfaceEndpoint `json:"endpoint"`
 	}
@@ -102,8 +96,8 @@ func loadOrphanTx(ctx context.Context, q catalogReader, req seam.OrphanInspectRe
 		}
 		c.native = true
 	}
-	var competing int
-	if err = q.QueryRow(ctx, `SELECT count(*) FROM dispatch_intents WHERE conversation_id=? AND active=1 AND operation_id<>?`, req.ConversationID, req.OperationID).Scan(&competing); err != nil {
+	competing, err := joinCompetingActiveDispatches(ctx, req.ConversationID, req.OperationID)
+	if err != nil {
 		return c, err
 	}
 	if competing != 0 {
@@ -113,12 +107,7 @@ func loadOrphanTx(ctx context.Context, q catalogReader, req seam.OrphanInspectRe
 }
 
 func (s *Store) readOrphan(ctx context.Context, req seam.OrphanInspectRequest) (orphanCandidate, error) {
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return orphanCandidate{}, err
-	}
-	defer tx.Close()
-	return loadOrphanTx(ctx, tx, req)
+	return loadOrphanTx(ctx, nil, req)
 }
 
 func (s *Store) InspectOrphan(ctx context.Context, req seam.OrphanInspectRequest) (seam.OrphanInspection, error) {
@@ -127,12 +116,7 @@ func (s *Store) InspectOrphan(ctx context.Context, req seam.OrphanInspectRequest
 		return seam.OrphanInspection{}, err
 	}
 	observation := s.observeOwner(ctx, c)
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return seam.OrphanInspection{}, err
-	}
-	defer tx.Rollback()
-	current, err := loadOrphanTx(ctx, tx, req)
+	current, err := loadOrphanTx(ctx, nil, req)
 	if err != nil {
 		return seam.OrphanInspection{}, err
 	}
@@ -140,13 +124,13 @@ func (s *Store) InspectOrphan(ctx context.Context, req seam.OrphanInspectRequest
 		return seam.OrphanInspection{}, orphanHeld("owner_changed", "The retained owner changed during inspection.")
 	}
 	if req.Recovery != nil {
-		if _, err = s.ValidateWorkerRecoveryInvocationTx(ctx, tx, *req.Recovery, true); err != nil {
+		if _, err = s.ValidateWorkerRecoveryInvocationTx(ctx, nil, *req.Recovery, true); err != nil {
 			return seam.OrphanInspection{}, err
 		}
 		if err = validateRecoveryInspectCommand(*req.Recovery, req.OperationID); err != nil {
 			return seam.OrphanInspection{}, err
 		}
-		if _, _, err = validateRecoverySourcePrincipal(ctx, tx, req.Recovery.Actor, req.OperationID); err != nil {
+		if _, _, err = validateRecoverySourcePrincipal(ctx, nil, req.Recovery.Actor, req.OperationID); err != nil {
 			return seam.OrphanInspection{}, err
 		}
 	}
@@ -154,18 +138,15 @@ func (s *Store) InspectOrphan(ctx context.Context, req seam.OrphanInspectRequest
 	if c.native {
 		purpose = "native_inspection"
 	}
-	view, err := saveOrphanObservationTx(ctx, tx, req, c, observation, purpose)
+	view, err := saveOrphanObservationTx(ctx, nil, req, c, observation, purpose)
 	if err != nil {
 		return view, err
 	}
-	if err = tx.Commit(); err != nil {
-		return view, err
-	}
-	s.log.Info("conversation.orphan.owner_observed", "module", "conversation", "receipt", true, "operation_id", req.OperationID, "conversation_id", req.ConversationID, "head_id", req.ExpectedHeadID, "generation", req.ExpectedGeneration, "owner_endpoint_id", c.owner.EndpointID, "observation_id", view.ObservationID, "owner_state", observation.State, "reason", observation.Reason, "release_allowed", view.ReleaseAllowed, "remote_outcome", "unknown")
+	s.log.Info("conversation.orphan.owner_observed", "module", "conversation", "operation_id", req.OperationID, "conversation_id", req.ConversationID, "head_id", req.ExpectedHeadID, "generation", req.ExpectedGeneration, "owner_endpoint_id", c.owner.EndpointID, "observation_id", view.ObservationID, "owner_state", observation.State, "reason", observation.Reason, "release_allowed", view.ReleaseAllowed, "remote_outcome", "unknown")
 	return view, nil
 }
 
-func saveOrphanObservationTx(ctx context.Context, tx *ledger.WriteTx, req seam.OrphanInspectRequest, c orphanCandidate, o seam.HostProcessObservation, purpose string) (seam.OrphanInspection, error) {
+func saveOrphanObservationTx(_ context.Context, _ *ledger.WriteTx, req seam.OrphanInspectRequest, c orphanCandidate, o seam.HostProcessObservation, purpose string) (seam.OrphanInspection, error) {
 	view := seam.OrphanInspection{ObservationID: seam.NewOpaqueID(), OperationID: req.OperationID, ConversationID: req.ConversationID, HeadID: req.ExpectedHeadID, Generation: req.ExpectedGeneration, Owner: o, RemoteOutcome: "unknown", ReleaseAction: "", ReleaseAllowed: c.ordinary && c.identityKnown && o.State == "dead"}
 	if c.native && c.nativeValid {
 		view.ReleaseAction = "abandon_native"
@@ -189,24 +170,12 @@ func saveOrphanObservationTx(ctx context.Context, tx *ledger.WriteTx, req seam.O
 	if err != nil {
 		return view, err
 	}
-	ownerJSON, err := json.Marshal(c.owner)
-	if err != nil {
-		return view, err
-	}
-	identityJSON, err := json.Marshal(c.identity)
-	if err != nil {
-		return view, err
-	}
-	observationJSON, err := json.Marshal(o)
-	if err != nil {
-		return view, err
-	}
-	viewJSON, err := json.Marshal(view)
-	if err != nil {
-		return view, err
-	}
-	_, err = tx.Exec(ctx, `INSERT INTO orphan_observations(observation_id,operation_id,conversation_id,head_id,generation,invoking_attachment_id,request_json,owner_json,identity_json,observation_json,result_json,purpose,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, view.ObservationID, req.OperationID, req.ConversationID, req.ExpectedHeadID, req.ExpectedGeneration, req.AttachmentID, string(requestJSON), string(ownerJSON), string(identityJSON), string(observationJSON), string(viewJSON), purpose, time.Now().UTC().Format(time.RFC3339Nano))
-	return view, err
+	orphanMem.mu.Lock()
+	orphanMem.observations[view.ObservationID] = orphanObservationRecord{OperationID: req.OperationID, ConversationID: req.ConversationID,
+		HeadID: req.ExpectedHeadID, Generation: req.ExpectedGeneration, AttachmentID: req.AttachmentID, RequestJSON: string(requestJSON),
+		Owner: c.owner, Identity: c.identity, Observation: o, View: view, Purpose: purpose}
+	orphanMem.mu.Unlock()
+	return view, nil
 }
 
 var _ seam.OrphanRecovery = (*Store)(nil)

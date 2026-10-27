@@ -2,9 +2,6 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
-	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -19,15 +16,14 @@ func childResultDestinationTx(ctx context.Context, q catalogReader, parent seam.
 	chain := make(map[seam.OpaqueID]struct{})
 	seen := map[seam.OpaqueID]bool{parent.ConversationID: true}
 	for depth := 0; depth < 64; depth++ {
-		var command string
-		err := q.QueryRow(ctx, `SELECT command_id FROM conversation_context_rollovers WHERE predecessor_conversation_id=?`, string(current.ConversationID)).Scan(&command)
-		if errors.Is(err, sql.ErrNoRows) {
-			break
-		}
+		command, found, err := joinRolloverCommandFor(ctx, current.ConversationID)
 		if err != nil {
 			return seam.ConversationCoordinate{}, false, nil, err
 		}
-		record, err := readContextRolloverTx(ctx, q, seam.OpaqueID(command))
+		if !found {
+			break
+		}
+		record, err := readContextRolloverTx(ctx, q, command)
 		if err != nil {
 			return seam.ConversationCoordinate{}, false, nil, err
 		}
@@ -51,14 +47,11 @@ func childResultDestinationTx(ctx context.Context, q catalogReader, parent seam.
 		if successor.ConversationID == "" || successor.StandingAgentID != parent.StandingAgentID || seen[successor.ConversationID] {
 			return seam.ConversationCoordinate{}, false, nil, admissionProtocol("child_result_rollover_chain", "The committed rollover chain is invalid.")
 		}
-		var bootstrapCommand, bootstrap string
-		if err = q.QueryRow(ctx, `SELECT command_id,content FROM conversation_context_bootstraps WHERE successor_conversation_id=?`, string(successor.ConversationID)).Scan(&bootstrapCommand, &bootstrap); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return seam.ConversationCoordinate{}, false, nil, admissionProtocol("child_result_rollover_bootstrap", "The committed rollover bootstrap is missing.")
-			}
+		bootstrapCommand, bootstrap, err := joinRolloverBootstrap(ctx, successor.ConversationID)
+		if err != nil {
 			return seam.ConversationCoordinate{}, false, nil, err
 		}
-		if bootstrapCommand != command || bootstrap == "" || bootstrap != record.Bootstrap {
+		if bootstrapCommand != string(command) || bootstrap == "" || bootstrap != record.Bootstrap {
 			return seam.ConversationCoordinate{}, false, nil, admissionProtocol("child_result_rollover_bootstrap", "The committed rollover bootstrap does not match its successor.")
 		}
 		chain[successor.ConversationID] = struct{}{}
@@ -72,11 +65,11 @@ func childResultDestinationTx(ctx context.Context, q catalogReader, parent seam.
 		seen[current.ConversationID] = true
 		moved = true
 		if depth == 63 {
-			var more int
-			if err = q.QueryRow(ctx, `SELECT count(*) FROM conversation_context_rollovers WHERE predecessor_conversation_id=?`, string(current.ConversationID)).Scan(&more); err != nil {
-				return seam.ConversationCoordinate{}, false, nil, err
+			_, more, moreErr := joinRolloverCommandFor(ctx, current.ConversationID)
+			if moreErr != nil {
+				return seam.ConversationCoordinate{}, false, nil, moreErr
 			}
-			if more != 0 {
+			if more {
 				return seam.ConversationCoordinate{}, false, nil, admissionProtocol("child_result_rollover_depth", "The committed rollover chain exceeds its traversal bound.")
 			}
 		}
@@ -84,50 +77,12 @@ func childResultDestinationTx(ctx context.Context, q catalogReader, parent seam.
 	return current, moved, chain, nil
 }
 
-func rolloverOwnsParentCoordinateTx(ctx context.Context, q catalogReader, record seam.ContextRollover, parent seam.ConversationCoordinate) (bool, error) {
-	var retained int
-	if err := q.QueryRow(ctx, `SELECT count(*) FROM conversation_heads WHERE conversation_id=? AND head_id=? AND generation=?`,
-		string(parent.ConversationID), string(parent.HeadID), parent.Generation).Scan(&retained); err != nil {
-		return false, err
-	} else if retained != 1 {
-		return false, nil
-	}
-	if parent == record.Predecessor {
-		return true, nil
-	}
-	if parent.ConversationID != record.Predecessor.ConversationID || parent.StandingAgentID != record.Predecessor.StandingAgentID || record.SourceOperationID == "" {
-		return false, nil
-	}
-	var requestJSON string
-	if err := q.QueryRow(ctx, `SELECT request_json FROM conversation_context_rollovers WHERE command_id=?`, string(record.CommandID)).Scan(&requestJSON); err != nil {
-		return false, err
-	}
-	var saved struct{ Request seam.ContextRolloverStart }
-	if json.Unmarshal([]byte(requestJSON), &saved) != nil || saved.Request.SourceOperationID != record.SourceOperationID ||
-		saved.Request.ExpectedHeadID != parent.HeadID || saved.Request.ExpectedGeneration != parent.Generation {
-		return false, nil
-	}
-	var conversation, state, expectedHead, outputHead string
-	var active, expectedGeneration, outputGeneration int
-	err := q.QueryRow(ctx, `SELECT d.conversation_id,d.state,d.active,d.expected_head_id,d.expected_generation,h.head_id,h.generation
-		FROM dispatch_intents d JOIN operations o ON o.operation_id=d.operation_id
-		JOIN conversation_heads h ON h.conversation_id=o.conversation_id AND h.message_id=o.message_id
-		JOIN messages m ON m.message_id=o.message_id
-		WHERE d.operation_id=? AND m.role='assistant'`, string(record.SourceOperationID)).
-		Scan(&conversation, &state, &active, &expectedHead, &expectedGeneration, &outputHead, &outputGeneration)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return conversation == string(parent.ConversationID) && state == "completed" && active == 0 &&
-		expectedHead == string(parent.HeadID) && expectedGeneration == parent.Generation &&
-		outputHead == string(record.Predecessor.HeadID) && outputGeneration == record.Predecessor.Generation, nil
+func rolloverOwnsParentCoordinateTx(ctx context.Context, _ catalogReader, record seam.ContextRollover, parent seam.ConversationCoordinate) (bool, error) {
+	return joinRolloverOwnsParent(ctx, record, parent)
 }
 
-func (s *Store) admitChildResultWakeTx(ctx context.Context, tx *ledger.WriteTx, producer *WorkProducer, cmd seam.WakeCreateCommand) (seam.WakeAdmission, error) {
-	destination, moved, _, err := childResultDestinationTx(ctx, tx, cmd.Source)
+func (s *Store) admitChildResultWakeTx(ctx context.Context, _ *ledger.WriteTx, producer *WorkProducer, cmd seam.WakeCreateCommand) (seam.WakeAdmission, error) {
+	destination, moved, _, err := childResultDestinationTx(ctx, nil, cmd.Source)
 	if err != nil {
 		return seam.WakeAdmission{}, err
 	}
@@ -140,5 +95,5 @@ func (s *Store) admitChildResultWakeTx(ctx context.Context, tx *ledger.WriteTx, 
 	if err != nil {
 		return seam.WakeAdmission{}, admissionProtocol("identity_digest", "The producer identity could not be recorded.")
 	}
-	return s.admitWakeTxWithSource(ctx, tx, producer, canonical, accepted, digest, key, moved)
+	return s.admitWakeTxWithSource(ctx, nil, producer, canonical, accepted, digest, key, moved)
 }

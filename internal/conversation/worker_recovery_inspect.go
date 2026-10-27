@@ -2,9 +2,7 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -27,24 +25,16 @@ func (s *Store) InspectNativeWorkerRecovery(ctx context.Context, inv seam.Worker
 	if err != nil {
 		return reply, err
 	}
-	tx, err := s.ledger.BeginRead(ctx)
+	sourceAccepted, _, err := validateRecoverySourcePrincipal(ctx, nil, inv.Actor, r.OperationID)
 	if err != nil {
-		return reply, err
-	}
-	sourceAccepted, _, err := validateRecoverySourcePrincipal(ctx, tx, inv.Actor, r.OperationID)
-	if err != nil {
-		tx.Close()
 		return reply, err
 	}
 	sourceHead, sourceGeneration := sourceAccepted.ConversationHeadID, sourceAccepted.ExpectedConversationGeneration
-	if prior, found, e := readNativeAbandonForSource(ctx, tx, r.OperationID, sourceHead, sourceGeneration); e != nil {
-		tx.Close()
+	if prior, found, e := readNativeAbandonForSource(ctx, nil, r.OperationID, sourceHead, sourceGeneration); e != nil {
 		return reply, e
 	} else if found {
-		tx.Close()
 		return seam.WorkerRecoveryReply{Action: r.Action, Abandonment: &prior}, nil
 	}
-	tx.Close()
 
 	request := struct {
 		Invocation seam.WorkerRecoveryInvocation
@@ -52,32 +42,32 @@ func (s *Store) InspectNativeWorkerRecovery(ctx context.Context, inv seam.Worker
 	}{inv, r}
 	mutation, err := s.catalogAction(ctx, nativeRecoveryAttachmentAction,
 		seam.CatalogActionOwner{CommandID: workerRecoveryAttachmentCommandID(inv), Endpoint: actorEndpoint}, request,
-		func(ctx context.Context, tx *ledger.WriteTx, out *seam.ConversationMutation) error {
-			if _, err := s.ValidateWorkerRecoveryInvocationTx(ctx, tx, inv, true); err != nil {
+		func(ctx context.Context, _ *ledger.WriteTx, out *seam.ConversationMutation) error {
+			if _, err := s.ValidateWorkerRecoveryInvocationTx(ctx, nil, inv, true); err != nil {
 				return err
 			}
-			accepted, origin, err := validateRecoverySourcePrincipal(ctx, tx, inv.Actor, r.OperationID)
+			accepted, origin, err := validateRecoverySourcePrincipal(ctx, nil, inv.Actor, r.OperationID)
 			if err != nil {
 				return err
 			}
 			if accepted.ConversationHeadID == "" || accepted.ExpectedConversationGeneration < 0 || origin.ConversationID != accepted.ConversationID {
 				return recoveryAuthError("worker_recovery_target", "The native inspection target does not match its accepted source.")
 			}
-			coord, err := coordinateTx(ctx, tx, accepted.ConversationID)
+			coord, err := coordinateTx(ctx, nil, accepted.ConversationID)
 			if err != nil {
 				return err
 			}
 			if coord.HeadID != accepted.ConversationHeadID || coord.Generation != accepted.ExpectedConversationGeneration {
 				return recoveryAuthError("worker_recovery_head", "The native inspection target head changed.")
 			}
-			a, err := openAttachmentTx(ctx, tx, actorEndpoint, coord.ConversationID)
+			a, err := openAttachmentTx(ctx, nil, actorEndpoint, coord.ConversationID)
 			if err != nil {
 				return err
 			}
 			req := seam.OrphanInspectRequest{Recovery: &inv,
 				AttachmentCoordinate: seam.AttachmentCoordinate{Endpoint: actorEndpoint, AttachmentID: a.AttachmentID, AttachmentRevision: a.Revision, ConversationID: coord.ConversationID},
 				OperationID:          r.OperationID, ExpectedHeadID: accepted.ConversationHeadID, ExpectedGeneration: accepted.ExpectedConversationGeneration}
-			candidate, err := loadOrphanTx(ctx, tx, req)
+			candidate, err := loadOrphanTx(ctx, nil, req)
 			if err != nil {
 				return err
 			}
@@ -104,12 +94,8 @@ func (s *Store) InspectNativeWorkerRecovery(ctx context.Context, inv seam.Worker
 }
 
 func readNativeAbandonForSource(ctx context.Context, q catalogReader, source, head seam.OpaqueID, generation int) (seam.NativeOrphanReleaseReply, bool, error) {
-	var raw, receipt string
-	err := q.QueryRow(ctx, `SELECT a.result_json,a.receipt_id FROM conversation_actions a JOIN orphan_releases r ON r.command_id=a.command_id WHERE a.action=? AND r.source_operation_id=? ORDER BY a.created_at DESC,a.command_id DESC LIMIT 1`, nativeOrphanAction, string(source)).Scan(&raw, &receipt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return seam.NativeOrphanReleaseReply{}, false, nil
-	}
-	if err != nil {
+	raw, receipt, found, err := joinNativeAbandonForSource(ctx, source)
+	if err != nil || !found {
 		return seam.NativeOrphanReleaseReply{}, false, err
 	}
 	if len(raw) > maxJournalPayload {

@@ -29,33 +29,30 @@ type childOriginEvidence struct {
 }
 
 func (s *Store) childOriginEvidenceTx(ctx context.Context, q catalogReader, producer *WorkProducer, originID seam.OpaqueID) (childOriginEvidence, error) {
+	if s != nil {
+		if _, err := s.children(); err != nil {
+			return childOriginEvidence{}, err
+		}
+	}
 	return childOriginEvidenceForIdentityTx(ctx, q, producer.identity, originID)
 }
 
-func childOriginEvidenceForIdentityTx(ctx context.Context, q catalogReader, identity seam.WorkProducerIdentity, originID seam.OpaqueID) (childOriginEvidence, error) {
-	origin, err := loadOriginForIdentityTx(ctx, q, identity, originID)
-	if err != nil {
-		return childOriginEvidence{}, err
+// childOriginEvidenceForIdentityTx finds the admitted child among the
+// children this process knows (admitted now, or read from its job file).
+func childOriginEvidenceForIdentityTx(_ context.Context, _ catalogReader, identity seam.WorkProducerIdentity, originID seam.OpaqueID) (childOriginEvidence, error) {
+	for _, rec := range allLoadedChildOrigins() {
+		adm := rec.Admission
+		if adm.WorkOriginID != originID {
+			continue
+		}
+		if adm.SchemaVersion != seam.ChildAdmissionSchema || adm.Producer != identity {
+			return childOriginEvidence{}, producerUnavailable("producer_scope_mismatch")
+		}
+		origin := dispatchOrigin{kind: "child", operationID: adm.OperationID, target: adm.Child,
+			binding: adm.Binding, routeModel: adm.RouteModel, input: rec.Command.Input}
+		return childOriginEvidence{Origin: origin, Receipt: adm}, nil
 	}
-	if origin.kind != "child" {
-		return childOriginEvidence{}, conversationMissing("child_work_origin_kind_mismatch")
-	}
-	key, err := producerKey(identity)
-	if err != nil {
-		return childOriginEvidence{}, err
-	}
-	var raw string
-	if err = q.QueryRow(ctx, "SELECT result_json FROM work_origins WHERE work_origin_id=? AND producer_key=?", originID, key).Scan(&raw); err != nil {
-		return childOriginEvidence{}, err
-	}
-	if len(raw) > maxJournalPayload {
-		return childOriginEvidence{}, admissionProtocol("child_receipt_bounds", "The retained child admission exceeds its read bound.")
-	}
-	var receipt seam.ChildAdmission
-	if err = json.Unmarshal([]byte(raw), &receipt); err != nil || receipt.SchemaVersion != seam.ChildAdmissionSchema || receipt.WorkOriginID != originID || receipt.Producer != identity || receipt.Child != origin.target || receipt.OperationID != origin.operationID {
-		return childOriginEvidence{}, admissionProtocol("child_receipt_integrity", "The retained child admission is inconsistent.")
-	}
-	return childOriginEvidence{Origin: origin, Receipt: receipt}, nil
+	return childOriginEvidence{}, conversationMissing("work_origin_missing")
 }
 
 func validateChildResultSource(source seam.ChildResultSource) error {
@@ -200,13 +197,9 @@ func resolveProviderResultTx(ctx context.Context, q catalogReader, producer *Wor
 			return admissionProtocol("child_result_report_reference", "The canonical child final-report reference does not resolve to retained content.")
 		}
 	}
-	var receiptJSON string
-	if err = q.QueryRow(ctx, "SELECT receipt_json FROM receipts WHERE receipt_id=? AND operation_id=?", result.ReceiptID, result.OperationID).Scan(&receiptJSON); err != nil {
+	receipt, err := joinReadReceipt(ctx, result.OperationID, result.ReceiptID)
+	if err != nil {
 		return err
-	}
-	var receipt seam.Receipt
-	if err = json.Unmarshal([]byte(receiptJSON), &receipt); err != nil {
-		return admissionProtocol("child_result_provider_receipt_json", "The retained provider receipt is not valid JSON.")
 	}
 	if receipt.ReceiptID != result.ReceiptID {
 		return admissionProtocol("child_result_provider_receipt_id", "The retained provider receipt_id does not match the result receipt_id.")
