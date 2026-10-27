@@ -67,6 +67,8 @@ type transcriptFileLine struct {
 	InputDigest            string                  `json:"input_digest,omitempty"`
 	SentKeyframe           *string                 `json:"sent_keyframe,omitempty"`
 	HostPromptAppends      []seam.HostPromptAppend `json:"host_prompt_appends,omitempty"`
+	Fact                   string                  `json:"fact,omitempty"`
+	Value                  json.RawMessage         `json:"value,omitempty"`
 	// digest is the SHA-256 of the line's bytes on disk, recorded in the SQL
 	// reference row. Reads never compare it: the JSONL line is the transcript.
 	digest string
@@ -210,6 +212,10 @@ func validateTranscriptLine(line transcriptFileLine, conversationID, transcriptI
 	case "result":
 		if line.OperationID == "" || len(line.Result) == 0 || line.InputDigest == "" {
 			return errors.New("malformed terminal result entry")
+		}
+	case "fact":
+		if line.Fact == "" || len(line.Value) == 0 {
+			return errors.New("malformed conversation fact entry")
 		}
 	default:
 		return errors.New("unknown transcript entry kind")

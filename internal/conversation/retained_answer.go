@@ -19,47 +19,44 @@ func ReadRetainedAnswer(ctx context.Context, db *ledger.Ledger, endpoint seam.Su
 	if db == nil {
 		return seam.PalaceAnswerImport{}, fmt.Errorf("retained answer authority unavailable")
 	}
-	tx, err := db.BeginRead(ctx)
+	files, _, err := transcriptFilesForAuthority(ctx, db)
 	if err != nil {
 		return seam.PalaceAnswerImport{}, err
 	}
-	defer tx.Close()
-	return readRetainedAnswerTx(ctx, tx, endpoint, ref, transcriptFilesForLedger(db))
+	return readRetainedAnswerTx(ctx, nil, endpoint, ref, files)
 }
 
-// Admission uses its existing write snapshot so source and destination cannot
-// change between checking the retained answer and recording its dispatch.
-func readRetainedAnswerTx(ctx context.Context, tx catalogReader, endpoint seam.SurfaceEndpoint, ref seam.BrowserAnswerReference, fileStores ...*TranscriptFiles) (seam.PalaceAnswerImport, error) {
+// readRetainedAnswerTx reads the completed assistant message from the
+// conversation's transcript file.
+func readRetainedAnswerTx(ctx context.Context, _ catalogReader, endpoint seam.SurfaceEndpoint, ref seam.BrowserAnswerReference, fileStores ...*TranscriptFiles) (seam.PalaceAnswerImport, error) {
 	var out seam.PalaceAnswerImport
 	if endpoint.EndpointID == "" || endpoint.Generation <= 0 || endpoint.PrincipalID == "" || ref.OperationID == "" || ref.ConversationID == "" {
 		return out, fmt.Errorf("retained answer authority unavailable")
 	}
-	var err error
-	var attached int
-	err = tx.QueryRow(ctx, `SELECT COUNT(*) FROM conversation_attachments a JOIN surface_endpoints e ON e.endpoint_id=a.endpoint_id AND e.endpoint_generation=a.endpoint_generation WHERE a.endpoint_id=? AND a.endpoint_generation=? AND a.conversation_id=? AND a.closed=0 AND e.principal_id=? AND e.host_id=? AND e.closed=0`, string(endpoint.EndpointID), endpoint.Generation, ref.ConversationID, string(endpoint.PrincipalID), string(endpoint.HostID)).Scan(&attached)
+	attached, err := retainedAnswerAttached(ctx, endpoint, ref.ConversationID)
 	if err != nil {
 		return out, fmt.Errorf("read answer attachment: %w", err)
 	}
-	if attached != 1 {
+	if !attached {
 		return out, fmt.Errorf("answer conversation is not attached to this principal")
 	}
-	var messageID string
-	var raw []byte
-	err = tx.QueryRow(ctx, `SELECT m.message_id,m.content_json FROM operations o JOIN messages m ON m.message_id=o.message_id AND m.conversation_id=o.conversation_id WHERE o.operation_id=? AND o.conversation_id=? AND o.state='completed' AND m.role='assistant'`, ref.OperationID, ref.ConversationID).Scan(&messageID, &raw)
+	files, err := settledFiles(fileStores...)
+	if err != nil {
+		return out, err
+	}
+	messages, err := files.Messages(ctx, ref.ConversationID)
 	if err != nil {
 		return out, fmt.Errorf("read completed answer message: %w", err)
 	}
-	if len(fileStores) > 0 && fileStores[0] != nil {
-		fileRef, refErr := readTranscriptRef(ctx, tx, ref.ConversationID, "message", messageID)
-		if refErr != nil {
-			return out, fmt.Errorf("read canonical answer reference: %w", refErr)
+	var messageID string
+	var raw []byte
+	for _, m := range messages {
+		if m.Role == "assistant" && m.OperationID == ref.OperationID && (m.Outcome == "" || m.Outcome == seam.OutcomeCompleted) {
+			messageID, raw = m.MessageID, m.Content
 		}
-		raw, refErr = fileStores[0].ReadEntry(ctx, ref.ConversationID, fileRef)
-		if refErr != nil {
-			return out, fmt.Errorf("read canonical answer body: %w", refErr)
-		}
-	} else if err := requireFileRefManagerWhenReferenced(ctx, tx, ref.ConversationID, "message", messageID, nil); err != nil {
-		return out, err
+	}
+	if messageID == "" {
+		return out, fmt.Errorf("read completed answer message: operation %s has no completed assistant message", ref.OperationID)
 	}
 	text, err := retainedAnswerText(raw)
 	if err != nil {
