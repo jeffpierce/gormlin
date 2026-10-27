@@ -9,23 +9,19 @@ import (
 )
 
 // ValidateWorkBinding qualifies one explicit desired binding against the
-// revision named by the caller. The supplied write transaction is the only
-// read authority here: admission must not observe a second revision between
-// its revision fence and its binding join.
+// revision named by the caller, which must be the live revision. The
+// transaction argument is unused.
 //
 // This is metadata qualification only. It does not resolve credentials,
 // authenticate, activate a route, or contact a provider.
-func (a *Authority) ValidateWorkBinding(ctx context.Context, tx *ledger.WriteTx, expectedRevision uint64, intent seam.WorkBindingIntent) error {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	if a == nil || a.ledger == nil || !tx.BelongsTo(a.ledger) {
+func (a *Authority) ValidateWorkBinding(_ context.Context, _ *ledger.WriteTx, expectedRevision uint64, intent seam.WorkBindingIntent) error {
+	if a == nil || a.ledger == nil {
 		return workBindingMismatch("binding_transaction_owner")
 	}
-	if err := CheckRevisionTx(ctx, tx, expectedRevision); err != nil {
+	if err := a.checkRevision(expectedRevision); err != nil {
 		return err
 	}
-	snapshot, err := ReadRevisionTx(ctx, tx, expectedRevision)
+	snapshot, err := a.revisionSnapshot(expectedRevision)
 	if err != nil {
 		return err
 	}

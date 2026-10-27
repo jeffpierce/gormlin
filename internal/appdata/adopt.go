@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -18,8 +19,8 @@ type Options struct {
 	// SourceRoot is deliberately explicit: callers select the old profile.
 	SourceRoot string
 	TargetRoot string
-	// SourceLedgerPath selects the configuration authority's active SQLite
-	// ledger when it is not the canonical ledger/gormlin-ledger.db path.
+	// SourceLedgerPath is retired: nothing reads or copies a ledger file now.
+	// The field stays only until the callers are cleaned up (wave C).
 	SourceLedgerPath string
 }
 
@@ -29,10 +30,13 @@ type Receipt struct {
 	RecoveryCause        string
 	SourceRoot           string
 	TargetRoot           string
+	// SourceLedgerRelative, TargetLedgerRelative, CopyID and LedgerBackup are
+	// retired and always zero: adoption copies the data root folder and nothing
+	// else. They stay until the callers are cleaned up (wave C).
 	SourceLedgerRelative string
 	TargetLedgerRelative string
-	// RelocationRoots are verified prior/current profile roots whose owned
-	// paths may still be present in the copied configuration snapshot.
+	// RelocationRoots are the source roots whose owned paths may still be
+	// present in the copied settings.
 	RelocationRoots []string
 	CopyID          string
 	FileCount       int64
@@ -91,16 +95,8 @@ func Adopt(ctx context.Context, options Options) (Receipt, error) {
 			return empty, err
 		}
 		if containsDB {
-			recovered, ok, err := recoverLineage(ctx, source, target, options.SourceLedgerPath)
-			if err != nil {
-				return empty, err
-			}
-			if ok {
-				return recovered, nil
-			}
-			if recovered.Outcome != "" {
-				return recovered, nil
-			}
+			slog.Info("profile adoption left an initialized target alone", "module", "appdata",
+				"source", source, "target", target)
 			return Receipt{Outcome: "target_initialized", SourceRoot: source, TargetRoot: target}, nil
 		}
 	}
@@ -115,7 +111,7 @@ func Adopt(ctx context.Context, options Options) (Receipt, error) {
 		return empty, fmt.Errorf("appdata: create staging directory: %w", err)
 	}
 	defer removeOwnedStage(parent, stage)
-	manifest, err := copyTree(ctx, source, stage, info.Mode().Perm(), options.SourceLedgerPath)
+	manifest, err := copyTree(ctx, source, stage, info.Mode().Perm())
 	if err != nil {
 		return empty, err
 	}
@@ -123,41 +119,12 @@ func Adopt(ctx context.Context, options Options) (Receipt, error) {
 		if err := mergeInterruptedTarget(ctx, stage, target); err != nil {
 			return empty, err
 		}
-		ledgerBackup := manifest.LedgerBackup
 		manifest, err = manifestForTree(stage)
 		if err != nil {
 			return empty, err
 		}
-		manifest.LedgerBackup = ledgerBackup
 	}
-	copyID, sourceLedgerRelative, targetLedgerRelative := "", "", ""
-	relocationRoots := []string{}
-	if manifest.LedgerBackup != nil {
-		var err error
-		sourceLedgerRelative, err = selectedLedgerRelative(source, options.SourceLedgerPath)
-		if err != nil {
-			return empty, err
-		}
-		relocationRoots, err = sourceProfileRelocationRoots(source, sourceLedgerRelative, manifest.LedgerBackup)
-		if err != nil {
-			return empty, err
-		}
-		targetRoots := append(append([]string(nil), relocationRoots...), target)
-		if err := preservePriorLineage(stage, source, target); err != nil {
-			return empty, err
-		}
-		ledgerBackup := manifest.LedgerBackup
-		manifest, err = manifestForTree(stage)
-		if err != nil {
-			return empty, err
-		}
-		manifest.LedgerBackup = ledgerBackup
-		lineage, err := writeLineage(stage, source, target, sourceLedgerRelative, manifest, *ledgerBackup, targetRoots)
-		if err != nil {
-			return empty, err
-		}
-		copyID, targetLedgerRelative = lineage.CopyID, sourceLedgerRelative
-	}
+	relocationRoots := []string{source}
 	if err := ctx.Err(); err != nil {
 		return empty, err
 	}
@@ -178,12 +145,15 @@ func Adopt(ctx context.Context, options Options) (Receipt, error) {
 	if targetExists {
 		outcome = "recovered_interrupted_target"
 	}
+	finished := time.Now().UTC()
+	slog.Info("profile adopted", "module", "appdata", "outcome", outcome, "source", source, "target", target,
+		"files", manifest.FileCount, "bytes", manifest.ByteCount, "tree_sha256", manifest.TreeSHA256,
+		"elapsed_ms", finished.Sub(started).Milliseconds())
 	return Receipt{Outcome: outcome, SourceRoot: source, TargetRoot: target,
-		SourceLedgerRelative: sourceLedgerRelative, TargetLedgerRelative: targetLedgerRelative, CopyID: copyID,
 		RelocationRoots: relocationRoots,
 		FileCount:       manifest.FileCount, ByteCount: manifest.ByteCount,
-		TreeSHA256: manifest.TreeSHA256, LedgerBackup: manifest.LedgerBackup,
-		StartedAt: started, FinishedAt: time.Now().UTC()}, nil
+		TreeSHA256: manifest.TreeSHA256,
+		StartedAt:  started, FinishedAt: finished}, nil
 }
 
 func removeOwnedStage(parent, stage string) {

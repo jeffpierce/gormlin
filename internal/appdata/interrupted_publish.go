@@ -13,6 +13,11 @@ import (
 )
 
 func targetContainsDatabase(root string) (bool, error) {
+	// settings.json at the root is the first thing a data root writes, so a
+	// target that has one has been initialized by Gormlin.
+	if _, err := os.Lstat(filepath.Join(root, "settings.json")); err == nil {
+		return true, nil
+	}
 	found := false
 	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {

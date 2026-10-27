@@ -5,9 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
-	"time"
 
-	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 type consumerRequest struct {
@@ -16,7 +14,7 @@ type consumerRequest struct {
 }
 
 // SubscribeConsumer adds a named local consumer. Callbacks run without authority
-// or database locks. They must be short and may read Current, but must not
+// locks. They must be short and may read Current, but must not
 // synchronously call Read or ApplyConfig, which wait for this serial dispatcher.
 func (a *Authority) SubscribeConsumer(name string, fn func(Snapshot) error) func() {
 	a.mu.Lock()
@@ -66,8 +64,7 @@ func (a *Authority) startConsumers() {
 	}()
 }
 
-// Close stops notification delivery. Call after the host refresh loop stops
-// and before closing its ledger. Registered callbacks are local, bounded work.
+// Close stops notification delivery. Call after the host refresh loop stops. Registered callbacks are local, bounded work.
 func (a *Authority) Close() {
 	if a.consumerStop == nil {
 		return
@@ -112,9 +109,6 @@ func (a *Authority) deliverConsumers(s Snapshot) error {
 			outcome, code = "failed", "consumer_failed"
 			failures = append(failures, err)
 		}
-		if saveErr := a.recordConsumer(s.Revision, sub, outcome, code); saveErr != nil {
-			failures = append(failures, saveErr)
-		}
 		cause := ""
 		if err != nil {
 			cause = err.Error()
@@ -140,19 +134,4 @@ func invokeConsumer(sub subscriber, s Snapshot) (err error) {
 		sub.fn(cloneSnapshot(s))
 	}
 	return nil
-}
-
-func (a *Authority) recordConsumer(revision uint64, sub subscriber, outcome, code string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	tx, err := a.ledger.BeginWrite(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	_, err = tx.Exec(ctx, `INSERT INTO configuration_consumers(event_id,command_id,revision,consumer_id,outcome,error_code,created_at) VALUES(?,(SELECT command_id FROM configuration_actions WHERE resulting_revision=?),?,?,?,?,?)`, seam.NewOpaqueID(), revision, revision, fmt.Sprintf("%s:%d", sub.name, sub.id), outcome, code, time.Now().UTC().Format(time.RFC3339Nano))
-	if err != nil {
-		return err
-	}
-	return tx.Commit()
 }

@@ -30,11 +30,13 @@ func QualifyPolicyProviderContinuation(ctx context.Context, q PolicyRulingReceip
 	if !ok {
 		return continuationProviderError("policy_provider_continuation_current_revision_invalid", "The current provider configuration revision is unavailable.")
 	}
-	oldSnapshot, err := readRevision(ctx, q, acceptedRevision)
+	// Superseded configurations are not kept, so both revisions must be the
+	// live one (see join_needs_config.go).
+	oldSnapshot, err := ReadRevisionTx(ctx, nil, acceptedRevision)
 	if err != nil {
 		return continuationProviderError("policy_provider_continuation_accepted_revision_unavailable", "The accepted provider configuration snapshot is unavailable.")
 	}
-	currentSnapshot, err := readRevision(ctx, q, currentRevision)
+	currentSnapshot, err := ReadRevisionTx(ctx, nil, currentRevision)
 	if err != nil {
 		return continuationProviderError("policy_provider_continuation_current_revision_unavailable", "The current provider configuration snapshot is unavailable.")
 	}

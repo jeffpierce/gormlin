@@ -15,17 +15,9 @@ func (a *Authority) ReadDAGAgents(ctx context.Context, ids []seam.OpaqueID) (uin
 	if a == nil || a.ledger == nil {
 		return 0, nil, agentUnavailable("projection_authority_unavailable")
 	}
-	tx, err := a.ledger.BeginRead(ctx)
+	revision, rows, err := a.ReadDAGAgentsTx(ctx, nil, ids)
 	if err != nil {
 		return 0, nil, err
-	}
-	revision, rows, err := a.ReadDAGAgentsTx(ctx, tx, ids)
-	closeErr := tx.Close()
-	if err != nil {
-		return 0, nil, err
-	}
-	if closeErr != nil {
-		return 0, nil, closeErr
 	}
 	rows, err = a.HydrateDAGAgents(ctx, revision, rows)
 	return revision, rows, err
@@ -33,14 +25,11 @@ func (a *Authority) ReadDAGAgents(ctx context.Context, ids []seam.OpaqueID) (uin
 
 // ReadDAGAgentsTx shares the caller's cold snapshot without delivering config
 // subscribers or exposing instructions, credentials, or binding secrets.
-func (a *Authority) ReadDAGAgentsTx(ctx context.Context, tx *ledger.ReadTx, ids []seam.OpaqueID) (uint64, []seam.DAGAgentSummary, error) {
-	if a == nil || tx == nil || !tx.BelongsTo(a.ledger) || len(ids) > 33 {
+func (a *Authority) ReadDAGAgentsTx(ctx context.Context, _ *ledger.ReadTx, ids []seam.OpaqueID) (uint64, []seam.DAGAgentSummary, error) {
+	if a == nil || len(ids) > 33 {
 		return 0, nil, agentUnavailable("projection_owner_or_bound")
 	}
-	var revision uint64
-	if err := tx.QueryRow(ctx, "SELECT revision FROM configuration_active WHERE singleton=1").Scan(&revision); err != nil {
-		return 0, nil, err
-	}
+	revision := a.Current().Revision
 	unique := make(map[seam.OpaqueID]bool, len(ids))
 	for _, id := range ids {
 		if id != "" {

@@ -9,14 +9,14 @@ import (
 )
 
 // ValidateWorkRouteModel joins a retained work choice to the saved provider
-// graph on the caller's writer. A retained coordinate is historical provenance;
+// graph against the live configuration. A retained coordinate is historical provenance;
 // a future dispatch resolves its stable selection against current runtime state.
-func (a *Authority) ValidateWorkRouteModel(ctx context.Context, tx *ledger.WriteTx, revision uint64, choice seam.RouteModelCoordinate) error {
-	if a == nil || a.ledger == nil || tx == nil || !tx.BelongsTo(a.ledger) ||
+func (a *Authority) ValidateWorkRouteModel(_ context.Context, _ *ledger.WriteTx, revision uint64, choice seam.RouteModelCoordinate) error {
+	if a == nil || a.ledger == nil ||
 		!choice.ProvenanceValid() {
 		return workRouteModelMismatch("work_route_model_shape")
 	}
-	snapshot, err := currentWorkRouteModelSnapshot(ctx, tx)
+	snapshot, err := a.activeSnapshot()
 	if err != nil {
 		return err
 	}
@@ -41,7 +41,7 @@ func (a *Authority) ValidateWorkRouteModelDispatch(ctx context.Context, tx *ledg
 	if err := a.ValidateWorkRouteModel(ctx, tx, revision, choice); err != nil {
 		return err
 	}
-	snapshot, err := currentWorkRouteModelSnapshot(ctx, tx)
+	snapshot, err := a.activeSnapshot()
 	if err != nil {
 		return err
 	}
@@ -66,14 +66,6 @@ func (a *Authority) ValidateWorkRouteModelDispatch(ctx context.Context, tx *ledg
 		return workRouteModelMismatch("work_route_model_dispatch")
 	}
 	return nil
-}
-
-func currentWorkRouteModelSnapshot(ctx context.Context, tx *ledger.WriteTx) (Snapshot, error) {
-	var revision uint64
-	if err := tx.QueryRow(ctx, `SELECT revision FROM configuration_active WHERE singleton=1`).Scan(&revision); err != nil {
-		return Snapshot{}, err
-	}
-	return ReadRevisionTx(ctx, tx, revision)
 }
 
 func sameAcceptedRouteModelCoordinate(accepted *seam.RouteModelCoordinate, choice seam.RouteModelCoordinate) bool {

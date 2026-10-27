@@ -2,31 +2,26 @@ package config
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
-	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/providerruntime"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (a *Authority) ApplyPreparedProviderCommandTx(ctx context.Context, tx *ledger.WriteTx, p *PreparedProviderCommand, handoff ProviderCommandHandoff) (ProviderCommandReceipt, error) {
+// ApplyPreparedProviderCommandTx saves and publishes the prepared provider
+// configuration and returns the receipt for the caller's runtime handoff. The
+// transaction argument is unused (callers may pass nil). The receipt is built
+// for the caller and is not stored. The change is live when this returns, so
+// the caller undoes its own runtime work if a later step fails.
+func (a *Authority) ApplyPreparedProviderCommandTx(ctx context.Context, _ *ledger.WriteTx, p *PreparedProviderCommand, handoff ProviderCommandHandoff) (ProviderCommandReceipt, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if a == nil || a.ledger == nil || tx == nil || !tx.BelongsTo(a.ledger) || p == nil || p.authority != a {
-		return ProviderCommandReceipt{}, configError(seam.CodeConfigInvalid, "provider_command_owner", "The provider command transaction does not belong to this authority.")
-	}
-	fresh, found, err := lookupProviderCommandTx(ctx, tx, p.command.CommandID, p.digest)
-	if err != nil {
-		return ProviderCommandReceipt{}, err
-	}
-	if found {
-		return fresh, nil
+	if a == nil || a.ledger == nil || p == nil || p.authority != a {
+		return ProviderCommandReceipt{}, configError(seam.CodeConfigInvalid, "provider_command_owner", "The provider command does not belong to this authority.")
 	}
 	if p.replay {
-		return ProviderCommandReceipt{}, configError(seam.CodePolicyUnavailable, "provider_command_replay_missing", "The previously saved provider command receipt is unavailable.")
+		return ProviderCommandReceipt{}, configError(seam.CodePolicyUnavailable, "provider_command_replay_missing", "Provider command receipts are not retained, so a command cannot replay.")
 	}
 	if p.candidate == nil {
 		return ProviderCommandReceipt{}, configError(seam.CodeConfigInvalid, "provider_command_candidate_missing", "The provider command candidate is missing.")
@@ -44,11 +39,9 @@ func (a *Authority) ApplyPreparedProviderCommandTx(ctx context.Context, tx *ledg
 			return ProviderCommandReceipt{}, configError(seam.CodeConfigConflict, "provider_command_generation", "The provider handoff generation does not match the prepared configuration.")
 		}
 	}
-	var active int64
-	if err := tx.QueryRow(ctx, "SELECT revision FROM configuration_active WHERE singleton=1").Scan(&active); err != nil {
-		return ProviderCommandReceipt{}, err
-	}
-	if uint64(active) != p.command.ExpectedRevision {
+	a.writeMu.Lock()
+	defer a.writeMu.Unlock()
+	if active := a.Current().Revision; active != p.command.ExpectedRevision {
 		a.log.Warn("provider publication revision changed", "module", "config",
 			"command_id", p.command.CommandID, "attempt_id", handoff.AttemptID,
 			"prepared_revision", p.command.ExpectedRevision, "current_revision", active,
@@ -61,32 +54,19 @@ func (a *Authority) ApplyPreparedProviderCommandTx(ctx context.Context, tx *ledg
 	if err := validateCredentialSet(next.Config.Providers, handoff.NewRoutes, handoff.Credentials); err != nil {
 		return ProviderCommandReceipt{}, err
 	}
-	if err := validateBindingIdentityHistoryTx(ctx, tx, next.Config); err != nil {
+	if err := a.validateBindingIdentityHistory(ctx, next.Config); err != nil {
 		return ProviderCommandReceipt{}, err
 	}
 	if p.candidate.control != nil {
-		controlReceipt, err := a.ApplyPreparedControlSnapshotTx(ctx, tx, p.candidate.control, next)
+		controlReceipt, err := a.applyPreparedControlLocked(ctx, p.candidate.control, &next)
 		if err != nil {
 			return ProviderCommandReceipt{}, err
 		}
 		if controlReceipt.Outcome != "applied" || controlReceipt.ResultingRevision == nil || *controlReceipt.ResultingRevision != next.Revision {
 			return ProviderCommandReceipt{}, configError(seam.CodeConfigConflict, "joined_control_receipt", "The joined settings receipt does not match provider publication.")
 		}
-	} else {
-		if err := insertRevisionTx(ctx, tx, next); err != nil {
-			return ProviderCommandReceipt{}, err
-		}
-		result, err := tx.Exec(ctx, "UPDATE configuration_active SET revision=? WHERE singleton=1 AND revision=?", next.Revision, p.command.ExpectedRevision)
-		if err != nil {
-			return ProviderCommandReceipt{}, err
-		}
-		if affected, err := result.RowsAffected(); err != nil || affected != 1 {
-			a.log.Warn("provider publication compare-and-swap failed", "module", "config",
-				"command_id", p.command.CommandID, "attempt_id", handoff.AttemptID,
-				"prepared_revision", p.command.ExpectedRevision, "proposed_revision", next.Revision,
-				"cause", "provider_command_revision_race", "rows_affected", affected)
-			return ProviderCommandReceipt{}, configError(seam.CodeConfigStale, "provider_command_revision_race", "The provider configuration changed before publication.")
-		}
+	} else if err := a.publishLocked(next, ""); err != nil {
+		return ProviderCommandReceipt{}, err
 	}
 	receipt := ProviderCommandReceipt{
 		CommandID: p.command.CommandID, AttemptID: handoff.AttemptID, ReceiptID: seam.NewOpaqueID(),
@@ -100,15 +80,7 @@ func (a *Authority) ApplyPreparedProviderCommandTx(ctx context.Context, tx *ledg
 		Unavailable: append([]providerruntime.RouteUnavailable(nil), handoff.Unavailable...),
 		Category:    handoff.Category, Outcome: "applied", CreatedAt: providerReceiptNow(),
 	}
-	raw, err := json.Marshal(receipt)
-	if err != nil {
-		return ProviderCommandReceipt{}, configError(seam.CodeConfigInvalid, "provider_command_receipt_size", "The provider command receipt could not be encoded.")
-	}
-	_, err = tx.Exec(ctx, "INSERT INTO provider_command_receipts(command_id,request_digest,attempt_id,receipt_id,expected_revision,resulting_revision,outcome,receipt_json,created_at) VALUES(?,?,?,?,?,?,?,?,?)", receipt.CommandID, receipt.RequestDigest, receipt.AttemptID, receipt.ReceiptID, receipt.ExpectedRevision, receipt.ResultingRevision, receipt.Outcome, string(raw), receipt.CreatedAt.Format("2006-01-02T15:04:05.999999999Z07:00"))
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return ProviderCommandReceipt{}, configError(seam.CodeConfigConflict, "provider_command_replay_race", "The provider command was already recorded.")
-		}
+	if _, err := providerReceiptJSON(receipt); err != nil {
 		return ProviderCommandReceipt{}, err
 	}
 	return cloneProviderReceipt(receipt), nil

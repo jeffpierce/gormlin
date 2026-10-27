@@ -49,7 +49,7 @@ func (a *Authority) ApplyConfig(ctx context.Context, cmd seam.ConfigApplyCommand
 		return receipt, err
 	}
 	if a.ledger == nil {
-		return seam.ConfigApplyReceipt{}, configError(seam.CodePolicyUnavailable, "ledger_missing", "Durable configuration is unavailable.")
+		return seam.ConfigApplyReceipt{}, configError(seam.CodePolicyUnavailable, "homes_missing", "Durable configuration is unavailable.")
 	}
 	prepared, resolved, err := a.PrepareCurrentControlChange(ctx, cmd)
 	if err != nil {
@@ -59,20 +59,8 @@ func (a *Authority) ApplyConfig(ctx context.Context, cmd seam.ConfigApplyCommand
 		a.log.Info("configuration action rebased on current settings", "module", "config", "command_id", cmd.CommandID,
 			"submitted_revision", cmd.ExpectedRevision, "current_revision", resolved.ExpectedRevision)
 	}
-	tx, err := a.ledger.BeginWrite(ctx)
+	receipt, err := a.ApplyPreparedControlTx(ctx, nil, prepared)
 	if err != nil {
-		return seam.ConfigApplyReceipt{}, err
-	}
-	defer tx.Rollback()
-	receipt, err := a.ApplyPreparedControlTx(ctx, tx, prepared)
-	if err != nil {
-		return receipt, err
-	}
-	if prepared.replay {
-		_ = tx.Rollback()
-		return a.completeApply(ctx, receipt)
-	}
-	if err = tx.Commit(); err != nil {
 		return receipt, err
 	}
 	a.logControlCommit(receipt)
@@ -88,20 +76,9 @@ func (a *Authority) completeApply(ctx context.Context, r seam.ConfigApplyReceipt
 	if r.Outcome != "applied" {
 		return r, nil
 	}
-	if saved, ok, err := a.savedConsumerResult(ctx, r.CommandID); err != nil {
-		return r, err
-	} else if ok {
-		r.ConsumerErrors = saved
-		return r, nil
-	}
 	if _, err := a.readWithConsumerErrors(ctx); err != nil {
 		r.ConsumerErrors = append(r.ConsumerErrors, err.Error())
 		a.log.Error("configuration local apply failed", "module", "config", "receipt", true, "command_id", r.CommandID, "receipt_id", r.ReceiptID, "cause", err.Error())
-	}
-	// The first completed local acknowledgement is retained for exact retries.
-	// Later observations remain separate append-only consumer events.
-	if err := a.saveConsumerResult(r); err != nil {
-		return r, err
 	}
 	return r, nil
 }
