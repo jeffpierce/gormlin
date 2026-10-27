@@ -71,7 +71,7 @@ func (s *Store) BeginContextRollover(ctx context.Context, in seam.ContextRollove
 			return seam.ContextRollover{}, catalogError(seam.CodeConversationActionConflict, "context_rollover_source_provenance", "The source operation was not accepted for this predecessor by this principal.")
 		}
 	}
-	active, running, err := activeDispatchFor(ctx, predecessor.ConversationID)
+	active, running, err := runningDispatchOf(ctx, predecessor.ConversationID)
 	if err != nil {
 		return seam.ContextRollover{}, err
 	}

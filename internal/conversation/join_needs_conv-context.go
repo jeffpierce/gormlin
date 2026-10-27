@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -11,10 +10,6 @@ import (
 // Stubs for state that another wave B leaf owns. Each fails at the point of
 // cause with the owner named; the join replaces the body with a call into the
 // owner's file-backed code. Nothing here is a fallback.
-
-func joinNeed(what, owner string) error {
-	return fmt.Errorf("conversation: join needs %s from %s (not yet wired)", what, owner)
-}
 
 // conversationFacts is one conversation as its transcript file states it:
 // owner, head, and the last-wins fact lines (title, lineage).
@@ -58,8 +53,8 @@ func readDispatchFacts(_ context.Context, op seam.OpaqueID) (dispatchFacts, erro
 	return dispatchFacts{}, joinNeed("dispatch facts of operation "+string(op), "conv-native")
 }
 
-// activeDispatchFor names the operation currently running in a conversation.
-func activeDispatchFor(_ context.Context, conversation seam.OpaqueID) (seam.OpaqueID, bool, error) {
+// runningDispatchOf names the operation currently running in a conversation.
+func runningDispatchOf(_ context.Context, conversation seam.OpaqueID) (seam.OpaqueID, bool, error) {
 	return "", false, joinNeed("the running operation of conversation "+string(conversation), "conv-native")
 }
 

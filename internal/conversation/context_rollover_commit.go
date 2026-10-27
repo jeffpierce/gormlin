@@ -105,7 +105,7 @@ func (s *Store) CommitContextRollover(ctx context.Context, commandID seam.Opaque
 }
 
 func rolloverHeadFenceTx(ctx context.Context, _ *ledger.WriteTx, start seam.ContextRolloverStart, current seam.ConversationCoordinate) error {
-	_, running, err := activeDispatchFor(ctx, current.ConversationID)
+	_, running, err := runningDispatchOf(ctx, current.ConversationID)
 	if err != nil {
 		return err
 	}
