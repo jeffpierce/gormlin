@@ -38,7 +38,7 @@ func TestStartupPricingRefreshRevaluesCapturedHaikuAndLunaUsage(t *testing.T) {
 	if err = tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	transport := &pricingFixtureTransport{started: make(chan string, 2), release: make(chan struct{}, 2)}
+	transport := &pricingFixtureTransport{started: make(chan string, 4), release: make(chan struct{}, 4)}
 	store := pricing.NewStore(db, nil, &http.Client{Transport: transport}, fixtureInventory{})
 	host := newPricingHostWithStore(ctx, store, slog.Default())
 	defer host.Close()
@@ -57,13 +57,19 @@ func TestStartupPricingRefreshRevaluesCapturedHaikuAndLunaUsage(t *testing.T) {
 		}
 		initialByID[item.AttemptID] = *item.Estimate
 	}
+	// Startup refreshes every official source: OpenAI, Anthropic, Gemini and
+	// Ollama. Each must be fetched once; none may be left not_observed.
+	seen := map[string]bool{firstSource: true}
 	transport.release <- struct{}{}
-	secondSource := receiveRefresh(t, transport.started)
-	transport.release <- struct{}{}
-	if firstSource == secondSource {
-		t.Fatalf("pricing host refreshed one source twice: %q", firstSource)
+	for range 3 {
+		source := receiveRefresh(t, transport.started)
+		if seen[source] {
+			t.Fatalf("pricing host refreshed one source twice: %q", source)
+		}
+		seen[source] = true
+		transport.release <- struct{}{}
 	}
-	waitBothSources(t, host)
+	waitAllSources(t, host)
 
 	updated, err := valuator.ValueCapturedAttempts(ctx, views)
 	if err != nil || len(updated.Attempts) != 15 {
@@ -111,17 +117,28 @@ func receiveRefresh(t *testing.T, started <-chan string) string {
 	}
 }
 
-func waitBothSources(t *testing.T, host *pricingHost) {
+// waitAllSources requires every vendor the host lists to be available. A
+// source still not_observed after startup is a failure, not an omission.
+func waitAllSources(t *testing.T, host *pricingHost) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
+	var last []string
 	for time.Now().Before(deadline) {
 		status, err := host.Status(context.Background())
-		if err == nil && len(status.Sources) == 2 && status.Sources[0].State == "available" && status.Sources[1].State == "available" {
+		available := 0
+		last = last[:0]
+		for _, source := range status.Sources {
+			last = append(last, source.VendorID+"="+source.State+" "+source.FailureCode)
+			if source.State == "available" {
+				available++
+			}
+		}
+		if err == nil && len(status.Sources) == 4 && available == 4 {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	t.Fatalf("automatic pricing refresh did not publish both snapshots")
+	t.Fatalf("automatic pricing refresh did not publish every source; last status: %v", last)
 }
 
 func hasPricingReason(values []string, want string) bool {
@@ -153,8 +170,13 @@ func (r *pricingFixtureTransport) RoundTrip(request *http.Request) (*http.Respon
 	case <-r.release:
 	}
 	body := openAIPriceFixture
-	if strings.Contains(request.URL.Host, "claude") {
+	switch {
+	case strings.Contains(request.URL.Host, "claude"):
 		body = anthropicPriceFixture
+	case strings.Contains(request.URL.Host, "ai.google.dev"):
+		body = geminiPriceFixture
+	case strings.Contains(request.URL.Host, "ollama.com"):
+		body = ollamaPriceFixture
 	}
 	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"text/html"}},
 		Body: io.NopCloser(strings.NewReader(body)), Request: request}, nil
@@ -175,6 +197,22 @@ func (fixtureInventory) ExactPricingIdentities(_ context.Context, vendor string)
 
 const anthropicPriceFixture = `<h2>Model pricing</h2><table><tr><th>Name</th><th>Input</th><th>Output</th><th>5m write</th><th>1h write</th><th>Cache hit</th></tr><tr><td><a href="/docs/en/about-claude/models">Claude Haiku 5.5</a></td><td>$0.10</td><td>$0.50</td><td>$0.125</td><td>$0.20</td><td>$0.01</td></tr></table>`
 const openAIPriceFixture = `<div data-content-switcher-root data-content-switcher-initial="Standard"><table><tr><th></th><th>Short context</th><th></th><th></th><th></th><th>Long context</th><th></th><th></th><th></th></tr><tr><th>Model</th><th>Input</th><th>Cache read</th><th>Cache write</th><th>Output</th><th>Input</th><th>Cache read</th><th>Cache write</th><th>Output</th></tr><tr><td>All models</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td></tr></table><astro-island component-export="TextTokenPricingTables" props="{&quot;tier&quot;:&quot;standard&quot;,&quot;rows&quot;:[0,[[0,[&quot;gpt-6-luna&quot;,0.1,0.01,0.125,0.5]]]]}"></astro-island></div>`
+
+// Same shape as Google's pricing page (heading group, Standard table).
+const geminiPriceFixture = `<html><body><div class="heading-group"><h2>Gemini 3.1 Flash Image</h2><code>gemini-3.1-flash-image</code></div>
+<h3>Standard</h3>
+<table><tr><th></th><th>Free Tier</th><th>Paid Tier, per 1M tokens in USD</th></tr>
+<tr><td>Input price</td><td>Not available</td><td>$0.50 (text/image)</td></tr>
+<tr><td>Output price</td><td>Not available</td><td>$3 (text and thinking)<br>$60.00 (images)<br>Equivalent to $0.045 per 0.5K image*</td></tr>
+</table></body></html>`
+
+// Same shape as ollama.com/pricing: the off-peak sentence and one table of
+// /library/ links with Input, Cached input and Output columns.
+const ollamaPriceFixture = `<html><body><p>Off-peak pricing apply outside 12:00 and 18:00 UTC on weekdays and all day on weekends.</p>
+<table><tr><th>Model</th><th>Input</th><th>Cached input</th><th>Output</th></tr>
+<tr><td><a href="/library/glm-5.3">glm-5.3</a></td><td>$0.60</td><td>$0.11</td><td>$2.20</td></tr>
+<tr><td><a href="/library/glm-5.3">glm-5.3 (Off-Peak)</a></td><td>$0.30</td><td>$0.06</td><td>$1.10</td></tr>
+</table></body></html>`
 
 type recordedCounters struct {
 	model, vendor                                string
