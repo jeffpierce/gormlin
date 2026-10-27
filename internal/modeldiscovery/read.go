@@ -2,13 +2,11 @@ package modeldiscovery
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Read only consults value-only runtime diagnostics and the local ledger. It
+// Read only consults value-only runtime diagnostics and the in-process inventory. It
 // does not acquire leases, resolve credentials, repair state, or refresh models.
 func (a *Authority) Read(ctx context.Context, exactBinding seam.BindingCoordinate) (Snapshot, error) {
 	out := Snapshot{RequestedBinding: exactBinding, Stale: true}
@@ -39,59 +37,35 @@ func (a *Authority) Read(ctx context.Context, exactBinding seam.BindingCoordinat
 	a.mu.Unlock()
 	out.Refreshing = busy && activeFlight.Binding.AccountID == exactBinding.AccountID &&
 		activeFlight.Binding.RouteTypeID == exactBinding.RouteTypeID && activeFlight.Binding.RouteGeneration == exactBinding.RouteGeneration
-	tx, err := a.db.BeginRead(ctx)
-	if err != nil {
-		return out, &Error{Cause: "read_failed"}
-	}
-	defer tx.Close()
-	if key == "" {
+	m := &a.mem
+	m.mu.Lock()
+	var sc *bindingScope
+	if key != "" {
+		sc = m.bindingScopes()[key]
+	} else {
 		// A historical coordinate has no active credential to resolve. Choose its
 		// most recently observed credential scope, never any newer route generation.
-		err = tx.QueryRow(ctx, `SELECT scope_key FROM model_discovery_scopes
-		 WHERE route_id=? AND account_id=? AND route_type_id=? AND route_generation=?
-		 ORDER BY latest_sequence DESC LIMIT 1`, exactBinding.RouteInstanceID, exactBinding.AccountID,
-			exactBinding.RouteTypeID, exactBinding.RouteGeneration).Scan(&key)
-		if errors.Is(err, sql.ErrNoRows) {
-			return out, nil
-		}
-		if err != nil {
-			return out, &Error{Cause: "read_failed"}
+		for _, candidate := range m.bindingScopes() {
+			b := candidate.binding
+			if b.RouteInstanceID != exactBinding.RouteInstanceID || b.AccountID != exactBinding.AccountID ||
+				b.RouteTypeID != exactBinding.RouteTypeID || b.RouteGeneration != exactBinding.RouteGeneration {
+				continue
+			}
+			if sc == nil || candidate.seq > sc.seq {
+				sc = candidate
+			}
 		}
 	}
-	var latest string
-	var success, models sql.NullString
-	err = tx.QueryRow(ctx, `SELECT attempt.metadata_json,success.metadata_json,scope.models_json
-	 FROM model_discovery_scopes scope
-	 JOIN model_discovery_observations attempt ON attempt.sequence=scope.latest_sequence
-	 LEFT JOIN model_discovery_observations success ON success.sequence=scope.success_sequence
-	 WHERE scope.scope_key=?`, key).Scan(&latest, &success, &models)
-	if errors.Is(err, sql.ErrNoRows) {
+	if sc == nil || sc.latest == nil {
+		m.mu.Unlock()
 		return out, nil
 	}
-	if err != nil {
-		return out, &Error{Cause: "read_failed"}
+	out.LatestAttempt = clone(sc.latest)
+	if sc.success != nil {
+		out.LastSuccess = clone(sc.success)
 	}
-	out.LatestAttempt, err = decodeObservation(latest)
-	if err != nil {
-		return out, err
-	}
-	if scopeKey(*out.LatestAttempt) != key {
-		return out, &Error{Cause: "stored_scope_invalid"}
-	}
-	if success.Valid != models.Valid {
-		return out, &Error{Cause: "stored_inventory_invalid"}
-	}
-	if success.Valid {
-		out.LastSuccess, err = decodeObservation(success.String)
-		if err != nil {
-			return out, err
-		}
-		if scopeKey(*out.LastSuccess) != key {
-			return out, &Error{Cause: "stored_scope_invalid"}
-		}
-		if err := attachModels(out.LastSuccess, models.String); err != nil {
-			return out, err
-		}
+	m.mu.Unlock()
+	if out.LastSuccess != nil {
 		a.reresolveOpenAIBindingEffort(out.LastSuccess)
 		if out.LatestAttempt.ID == out.LastSuccess.ID {
 			out.LatestAttempt.Models = out.LastSuccess.Models

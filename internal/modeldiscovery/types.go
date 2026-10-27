@@ -59,12 +59,13 @@ type Error struct{ Cause string }
 func (e *Error) Error() string { return "model discovery: " + e.Cause }
 
 type Authority struct {
-	db      *ledger.Ledger
+	db      *ledger.Ledger // unused; wave C removes it
 	runtime *providerruntime.Registry
 	log     *slog.Logger
 	mu      sync.Mutex
 	flights map[seam.OpaqueID]flight
 	carried map[seam.OpaqueID]carryReceipt
+	mem     memory
 }
 
 type flight struct {
@@ -76,7 +77,7 @@ type flight struct {
 }
 
 // New does not migrate, acquire a lease, or perform network work. Composition
-// must register Migration and create one Authority for its runtime/ledger.
+// must create one Authority for its runtime/ledger.
 func New(db *ledger.Ledger, runtime *providerruntime.Registry, log *slog.Logger) *Authority {
 	if log == nil {
 		log = slog.Default()

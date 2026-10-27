@@ -2,8 +2,6 @@ package modeldiscovery
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/providerruntime"
 )
@@ -46,62 +44,20 @@ func (a *Authority) readRoute(ctx context.Context, revision uint64, route RouteC
 	active, busy := a.flights[route.RouteInstanceID]
 	a.mu.Unlock()
 	out.Refreshing = busy && active.Route != nil && *active.Route == route && active.Revision == revision
-	tx, err := a.db.BeginRead(ctx)
-	if err != nil {
-		return out, &Error{Cause: "read_failed"}
-	}
-	defer tx.Close()
-	var latest, latestScopeKey, latestObservationScopeKey string
-	var latestRevision int64
-	err = tx.QueryRow(ctx, `SELECT scope.scope_key,scope.configuration_revision,attempt.scope_key,attempt.metadata_json
-	 FROM route_model_discovery_scopes scope
-	 JOIN route_model_discovery_observations attempt ON attempt.sequence=scope.latest_sequence
-	 WHERE scope.route_id=? AND scope.account_id=? AND scope.route_type_id=?
-	 AND scope.route_generation=? AND scope.credential_reference=? AND scope.configuration_revision<=?
-	 ORDER BY attempt.sequence DESC LIMIT 1`,
-		route.RouteInstanceID, route.AccountID, route.RouteTypeID, route.RouteGeneration,
-		route.CredentialReference, revision).Scan(&latestScopeKey, &latestRevision, &latestObservationScopeKey, &latest)
-	if errors.Is(err, sql.ErrNoRows) {
+	m := &a.mem
+	m.mu.Lock()
+	latestScopes := m.routeMatches(route, revision, false, false)
+	successScopes := m.routeMatches(route, revision, false, true)
+	if len(latestScopes) == 0 || latestScopes[0].latest == nil {
+		m.mu.Unlock()
 		return out, nil
 	}
-	if err != nil {
-		return out, &Error{Cause: "read_failed"}
+	out.LatestAttempt = clone(latestScopes[0].latest)
+	if len(successScopes) > 0 {
+		out.LastSuccess = clone(successScopes[0].success)
 	}
-	out.LatestAttempt, err = decodeRouteObservation(latest)
-	if err != nil {
-		return out, err
-	}
-	if !validStoredRouteScope(out.LatestAttempt, route, latestScopeKey, latestObservationScopeKey, latestRevision, revision) {
-		return out, &Error{Cause: "stored_scope_invalid"}
-	}
-	var successScopeKey, successObservationScopeKey string
-	var successRevision int64
-	var success, models sql.NullString
-	err = tx.QueryRow(ctx, `SELECT scope.scope_key,scope.configuration_revision,success.scope_key,success.metadata_json,scope.models_json
-	 FROM route_model_discovery_scopes scope
-	 JOIN route_model_discovery_observations success ON success.sequence=scope.success_sequence
-	 WHERE scope.route_id=? AND scope.account_id=? AND scope.route_type_id=?
-	 AND scope.route_generation=? AND scope.credential_reference=? AND scope.configuration_revision<=?
-	 ORDER BY success.sequence DESC LIMIT 1`,
-		route.RouteInstanceID, route.AccountID, route.RouteTypeID, route.RouteGeneration,
-		route.CredentialReference, revision).Scan(&successScopeKey, &successRevision, &successObservationScopeKey, &success, &models)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return out, &Error{Cause: "read_failed"}
-	}
-	if success.Valid != models.Valid {
-		return out, &Error{Cause: "stored_inventory_invalid"}
-	}
-	if success.Valid {
-		out.LastSuccess, err = decodeRouteObservation(success.String)
-		if err != nil {
-			return out, err
-		}
-		if !validStoredRouteScope(out.LastSuccess, route, successScopeKey, successObservationScopeKey, successRevision, revision) {
-			return out, &Error{Cause: "stored_scope_invalid"}
-		}
-		if err := attachRouteModels(out.LastSuccess, models.String); err != nil {
-			return out, err
-		}
+	m.mu.Unlock()
+	if out.LastSuccess != nil {
 		a.reresolveOpenAIEffort(out.LastSuccess)
 		if out.LatestAttempt.ID == out.LastSuccess.ID {
 			out.LatestAttempt.Models = out.LastSuccess.Models

@@ -4,22 +4,36 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// Store holds alert preferences (settings.json, section "alerts") and, in
+// process only, the alert list, the preference revision seen by the page, and
+// the delivery state of this run. Events are rebuilt from jobs and recorded
+// by their owners; nothing here survives an exit except preferences.
 type Store struct {
-	ledger *ledger.Ledger
+	ledger *ledger.Ledger // kept only for Homes(); wave C replaces it with *homes.Homes
 	log    *slog.Logger
+
+	mu         sync.Mutex
+	revision   uint64
+	recorded   map[string]seam.AlertEvent
+	deliveries map[string]*deliveryState
+	discord    map[string]*discordPin
+	attempts   map[string]*discordAttempt
 }
 
 func NewStore(l *ledger.Ledger, log *slog.Logger) *Store {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Store{ledger: l, log: log}
+	return &Store{ledger: l, log: log, revision: 1,
+		recorded: map[string]seam.AlertEvent{}, deliveries: map[string]*deliveryState{},
+		discord: map[string]*discordPin{}, attempts: map[string]*discordAttempt{}}
 }
 
 func defaultEnabled(kind seam.AlertEventKind, channel seam.AlertChannel) bool {
@@ -34,27 +48,21 @@ func defaultEnabled(kind seam.AlertEventKind, channel seam.AlertChannel) bool {
 	}
 	return kind == seam.AlertTaskHolding || kind == seam.AlertCeilingReached || kind == seam.AlertTaskFailed || kind == seam.AlertDAGComplete || kind == seam.AlertDAGParked
 }
+
 func (s *Store) Preferences(ctx context.Context) ([]seam.AlertPreference, error) {
 	if s == nil || s.ledger == nil {
 		return nil, fmt.Errorf("alerts: preference authority unavailable")
 	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Close()
-	return preferencesTx(ctx, tx)
+	return s.readPreferences()
 }
+
+// Revision is the in-process counter the page echoes back; it restarts at 1.
 func (s *Store) Revision(ctx context.Context) (uint64, error) {
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return 0, err
-	}
-	defer tx.Close()
-	var rev uint64
-	err = tx.QueryRow(ctx, "SELECT revision FROM alerts_meta WHERE singleton=1").Scan(&rev)
-	return rev, err
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.revision, nil
 }
+
 func (s *Store) Apply(ctx context.Context, cmd seam.AlertPreferenceCommand) (seam.AlertApplyReceipt, error) {
 	if err := preferenceError(cmd.EventKind, cmd.Channel); err != nil {
 		return seam.AlertApplyReceipt{}, err
@@ -62,52 +70,16 @@ func (s *Store) Apply(ctx context.Context, cmd seam.AlertPreferenceCommand) (sea
 	if s == nil || s.ledger == nil {
 		return seam.AlertApplyReceipt{}, fmt.Errorf("alerts: preference authority unavailable")
 	}
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return seam.AlertApplyReceipt{}, err
-	}
-	defer tx.Rollback()
-	var rev uint64
-	if err = tx.QueryRow(ctx, "SELECT revision FROM alerts_meta WHERE singleton=1").Scan(&rev); err != nil {
-		return seam.AlertApplyReceipt{}, err
-	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	// The caller's revision identifies the view behind its click. It does not
-	// gate this exact event/channel assignment: another preference can change
-	// while the page is open without making this command unsafe to apply.
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	if _, err = tx.Exec(ctx, `INSERT INTO alerts_preferences(event_kind,channel,enabled,updated_at) VALUES(?,?,?,?) ON CONFLICT(event_kind,channel) DO UPDATE SET enabled=excluded.enabled,updated_at=excluded.updated_at`, cmd.EventKind, cmd.Channel, boolInt(cmd.Enabled), now); err != nil {
+	// gate this exact event/channel assignment.
+	if err := s.writePreference(cmd.EventKind, cmd.Channel, cmd.Enabled); err != nil {
 		return seam.AlertApplyReceipt{}, err
 	}
-	result, err := tx.Exec(ctx, "UPDATE alerts_meta SET revision=revision+1 WHERE singleton=1 AND revision=?", rev)
-	if err != nil {
-		return seam.AlertApplyReceipt{}, err
-	}
-	affected, rowsErr := result.RowsAffected()
-	if rowsErr != nil {
-		return seam.AlertApplyReceipt{}, fmt.Errorf("alerts: read preference revision advance: %w", rowsErr)
-	}
-	if affected != 1 {
-		return seam.AlertApplyReceipt{}, fmt.Errorf("alerts: preference revision did not advance: rows=%d", affected)
-	}
-	rev++
-	if err = tx.Commit(); err != nil {
-		return seam.AlertApplyReceipt{}, err
-	}
-	s.log.Info("alerts preference applied", "module", "alerts", "receipt", true, "submitted_revision", cmd.ExpectedRevision, "current_revision", rev-1, "resulting_revision", rev, "event_kind", cmd.EventKind, "channel", cmd.Channel, "enabled", cmd.Enabled)
-	return seam.AlertApplyReceipt{ExpectedRevision: cmd.ExpectedRevision, ResultingRevision: rev, Outcome: "applied", Message: "Alert preference saved."}, nil
-}
-func boolInt(v bool) int {
-	if v {
-		return 1
-	}
-	return 0
+	s.revision++
+	s.log.Info("alerts preference applied", "module", "alerts", "submitted_revision", cmd.ExpectedRevision, "resulting_revision", s.revision, "event_kind", cmd.EventKind, "channel", cmd.Channel, "enabled", cmd.Enabled)
+	return seam.AlertApplyReceipt{ExpectedRevision: cmd.ExpectedRevision, ResultingRevision: s.revision, Outcome: "applied", Message: "Alert preference saved."}, nil
 }
 
-func (s *Store) Events(ctx context.Context) ([]seam.AlertEvent, error) {
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Close()
-	return s.eventsTx(ctx, tx)
-}
+func nowText() string { return time.Now().UTC().Format(time.RFC3339Nano) }

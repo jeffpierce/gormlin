@@ -1,11 +1,6 @@
 package modeldiscovery
 
-import (
-	"context"
-	"database/sql"
-
-	"github.com/jeffpierce/gormlin/internal/ledger"
-)
+import "context"
 
 // RouteEvidence is the latest listing evidence for the current route identity
 // and credential generation. Its observations retain the route generations
@@ -40,105 +35,27 @@ func (a *Authority) ReadLatestRouteEvidence(ctx context.Context, revision uint64
 		return out, nil
 	}
 	out.Current = true
-	tx, err := a.db.BeginRead(ctx)
-	if err != nil {
-		return out, &Error{Cause: "read_failed"}
+	m := &a.mem
+	m.mu.Lock()
+	for _, sc := range m.routeMatches(route, revision, true, false) {
+		if sc.latest != nil && sc.latest.CredentialGeneration == credentialGeneration {
+			out.LatestAttempt = clone(sc.latest)
+			break
+		}
 	}
-	defer tx.Close()
-	out.LatestAttempt, err = latestRouteAttemptForCredential(ctx, tx, revision, route, credentialGeneration)
-	if err != nil {
-		return RouteEvidence{}, err
+	for _, sc := range m.routeMatches(route, revision, true, true) {
+		if sc.success.CredentialGeneration == credentialGeneration {
+			out.LastSuccess = clone(sc.success)
+			break
+		}
 	}
-	out.LastSuccess, err = a.latestRouteSuccessForCredential(ctx, tx, revision, route, credentialGeneration)
-	if err != nil {
-		return RouteEvidence{}, err
+	m.mu.Unlock()
+	if out.LastSuccess != nil {
+		a.reresolveOpenAIEffort(out.LastSuccess)
 	}
 	a.mu.Lock()
 	active, busy := a.flights[route.RouteInstanceID]
 	out.Refreshing = busy && out.LatestAttempt != nil && active.ID == out.LatestAttempt.ID
 	a.mu.Unlock()
 	return out, nil
-}
-
-func latestRouteAttemptForCredential(ctx context.Context, tx *ledger.ReadTx, revision uint64,
-	route RouteCoordinate, credentialGeneration int64) (*RouteObservation, error) {
-	rows, err := tx.Query(ctx, `SELECT scope.scope_key,scope.configuration_revision,attempt.scope_key,
-		attempt.metadata_json FROM route_model_discovery_scopes scope
-		JOIN route_model_discovery_observations attempt ON attempt.sequence=scope.latest_sequence
-		WHERE scope.route_id=? AND scope.account_id=? AND scope.route_type_id=?
-		AND scope.credential_reference=? AND scope.configuration_revision<=?
-		ORDER BY attempt.sequence DESC`, route.RouteInstanceID, route.AccountID, route.RouteTypeID,
-		route.CredentialReference, revision)
-	if err != nil {
-		return nil, &Error{Cause: "read_failed"}
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var scopeKey, observationScopeKey, raw string
-		var scopeRevision int64
-		if err := rows.Scan(&scopeKey, &scopeRevision, &observationScopeKey, &raw); err != nil {
-			return nil, &Error{Cause: "read_failed"}
-		}
-		observation, err := decodeRouteObservation(raw)
-		if err != nil || !validStoredRouteEvidenceScope(observation, route, scopeKey, observationScopeKey, scopeRevision, revision) {
-			return nil, &Error{Cause: "stored_scope_invalid"}
-		}
-		if observation.CredentialGeneration == credentialGeneration {
-			return observation, nil
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, &Error{Cause: "read_failed"}
-	}
-	return nil, nil
-}
-
-func (a *Authority) latestRouteSuccessForCredential(ctx context.Context, tx *ledger.ReadTx, revision uint64,
-	route RouteCoordinate, credentialGeneration int64) (*RouteObservation, error) {
-	rows, err := tx.Query(ctx, `SELECT scope.scope_key,scope.configuration_revision,success.scope_key,
-		success.metadata_json,scope.models_json FROM route_model_discovery_scopes scope
-		JOIN route_model_discovery_observations success ON success.sequence=scope.success_sequence
-		WHERE scope.route_id=? AND scope.account_id=? AND scope.route_type_id=?
-		AND scope.credential_reference=? AND scope.configuration_revision<=?
-		ORDER BY success.sequence DESC`, route.RouteInstanceID, route.AccountID, route.RouteTypeID,
-		route.CredentialReference, revision)
-	if err != nil {
-		return nil, &Error{Cause: "read_failed"}
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var scopeKey, observationScopeKey, raw string
-		var models sql.NullString
-		var scopeRevision int64
-		if err := rows.Scan(&scopeKey, &scopeRevision, &observationScopeKey, &raw, &models); err != nil {
-			return nil, &Error{Cause: "read_failed"}
-		}
-		observation, err := decodeRouteObservation(raw)
-		if err != nil || !validStoredRouteEvidenceScope(observation, route, scopeKey, observationScopeKey, scopeRevision, revision) {
-			return nil, &Error{Cause: "stored_scope_invalid"}
-		}
-		if observation.CredentialGeneration != credentialGeneration {
-			continue
-		}
-		if !models.Valid || attachRouteModels(observation, models.String) != nil {
-			return nil, &Error{Cause: "stored_inventory_invalid"}
-		}
-		a.reresolveOpenAIEffort(observation)
-		return observation, nil
-	}
-	if err := rows.Err(); err != nil {
-		return nil, &Error{Cause: "read_failed"}
-	}
-	return nil, nil
-}
-
-func validStoredRouteEvidenceScope(observation *RouteObservation, route RouteCoordinate,
-	scopeKey, observationScopeKey string, scopeRevision int64, readRevision uint64) bool {
-	if observation == nil || scopeRevision < 1 || uint64(scopeRevision) > readRevision ||
-		observation.ConfigurationRevision != uint64(scopeRevision) || observation.Route.RouteGeneration < 1 ||
-		observation.Route.AccountID != route.AccountID || observation.Route.RouteInstanceID != route.RouteInstanceID ||
-		observation.Route.RouteTypeID != route.RouteTypeID || observation.Route.CredentialReference != route.CredentialReference {
-		return false
-	}
-	return routeScopeKey(observation.Route, observation.ConfigurationRevision) == scopeKey && observationScopeKey == scopeKey
 }
