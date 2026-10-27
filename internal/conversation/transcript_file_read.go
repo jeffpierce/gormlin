@@ -8,13 +8,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func hydrateTranscriptMessagesFromFiles(ctx context.Context, l *ledger.Ledger, files *TranscriptFiles, transcript *Transcript) error {
-	read, err := l.BeginRead(ctx)
-	if err != nil {
-		return fmt.Errorf("begin transcript file reference read: %w", err)
-	}
-	defer read.Close()
-	return hydrateTranscriptMessagesFromReader(ctx, read, files, transcript)
+func hydrateTranscriptMessagesFromFiles(ctx context.Context, _ *ledger.Ledger, files *TranscriptFiles, transcript *Transcript) error {
+	return hydrateTranscriptMessagesFromReader(ctx, nil, files, transcript)
 }
 
 func hydrateTranscriptMessagesFromReader(ctx context.Context, read catalogReader, files *TranscriptFiles, transcript *Transcript) error {

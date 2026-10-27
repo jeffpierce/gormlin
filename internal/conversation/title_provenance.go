@@ -50,39 +50,56 @@ func firstInputTitle(input seam.Content) string {
 	return string(runes)
 }
 
-func createRootWithTitleSourceTx(ctx context.Context, tx *ledger.WriteTx, agent seam.OpaqueID, title, source string) (seam.ConversationCoordinate, error) {
+func createRootWithTitleSourceTx(ctx context.Context, _ *ledger.WriteTx, agent seam.OpaqueID, title, source string) (seam.ConversationCoordinate, error) {
 	c := seam.ConversationCoordinate{ConversationID: seam.NewOpaqueID(), StandingAgentID: agent, HeadID: seam.NewOpaqueID()}
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	if _, err := tx.Exec(ctx, `INSERT INTO conversations(conversation_id,standing_agent_id,created_at) VALUES(?,?,?)`, string(c.ConversationID), string(agent), now); err != nil {
+	files, err := settledFiles()
+	if err != nil {
 		return c, err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO conversation_heads(conversation_id,head_id,generation,committed_at,message_id) VALUES(?,?,0,?,NULL)`, string(c.ConversationID), string(c.HeadID), now); err != nil {
+	id := string(c.ConversationID)
+	now := time.Now().UTC()
+	if err := files.AppendFact(ctx, id, factRoot, ConversationRoot{StandingAgentID: string(agent), CreatedAt: now}); err != nil {
 		return c, err
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO conversation_metadata(conversation_id,title,metadata_revision,root_conversation_id,parent_conversation_id,branch_head_id,title_source) VALUES(?,?,1,?,NULL,NULL,?)`, string(c.ConversationID), title, string(c.ConversationID), source)
-	return c, err
+	if err := files.AppendFact(ctx, id, factHead, makeHead(id, string(c.HeadID), 0, "", now)); err != nil {
+		return c, err
+	}
+	return c, files.AppendFact(ctx, id, factMeta, ConversationMeta{Title: title, TitleSource: source, Revision: 1, RootID: id})
 }
 
-func setPendingInputTitleTx(ctx context.Context, tx *ledger.WriteTx, conversationID seam.OpaqueID, input seam.Content) (bool, error) {
+func readConversationMeta(ctx context.Context, conversationID seam.OpaqueID) (ConversationMeta, error) {
+	var meta ConversationMeta
+	files, err := settledFiles()
+	if err != nil {
+		return meta, err
+	}
+	found, err := files.ReadFact(ctx, string(conversationID), factMeta, &meta)
+	if err == nil && !found {
+		err = &NotFoundError{ConversationID: string(conversationID)}
+	}
+	return meta, err
+}
+
+func setPendingInputTitleTx(ctx context.Context, _ *ledger.WriteTx, conversationID seam.OpaqueID, input seam.Content) (bool, error) {
 	title := firstInputTitle(input)
 	if title == "" {
 		return false, nil
 	}
-	updated, err := tx.Exec(ctx, `UPDATE conversation_metadata SET title=?,title_source='derived',metadata_revision=metadata_revision+1
-		WHERE conversation_id=? AND title_source='pending'`, title, string(conversationID))
-	if err != nil {
+	meta, err := readConversationMeta(ctx, conversationID)
+	if err != nil || meta.TitleSource != "pending" {
 		return false, err
 	}
-	count, err := updated.RowsAffected()
-	return count == 1, err
+	meta.Title, meta.TitleSource, meta.Revision = title, "derived", meta.Revision+1
+	files, _ := settledFiles()
+	return true, files.AppendFact(ctx, string(conversationID), factMeta, meta)
 }
 
-func setManualTitleTx(ctx context.Context, tx *ledger.WriteTx, conversationID seam.OpaqueID, expectedRevision int64, title string) (bool, error) {
-	updated, err := tx.Exec(ctx, `UPDATE conversation_metadata SET title=?,title_source='manual',metadata_revision=metadata_revision+1
-		WHERE conversation_id=? AND metadata_revision=?`, title, string(conversationID), expectedRevision)
-	if err != nil {
+func setManualTitleTx(ctx context.Context, _ *ledger.WriteTx, conversationID seam.OpaqueID, expectedRevision int64, title string) (bool, error) {
+	meta, err := readConversationMeta(ctx, conversationID)
+	if err != nil || meta.Revision != expectedRevision {
 		return false, err
 	}
-	count, err := updated.RowsAffected()
-	return count == 1, err
+	meta.Title, meta.TitleSource, meta.Revision = title, "manual", meta.Revision+1
+	files, _ := settledFiles()
+	return true, files.AppendFact(ctx, string(conversationID), factMeta, meta)
 }

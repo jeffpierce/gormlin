@@ -2,9 +2,7 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/ledger"
@@ -23,79 +21,61 @@ type branchRoute struct {
 // it from that frame); the branch has no frames, so that route becomes the
 // branch's saved choice instead of a silent fall back to the principal-wide
 // default, which could change the model, account or payer.
-func branchModelChoiceTx(ctx context.Context, tx *ledger.WriteTx, source, branch seam.OpaqueID) (branchRoute, error) {
-	copied, err := copyModelChoiceTx(ctx, tx, source, branch)
+func branchModelChoiceTx(ctx context.Context, _ *ledger.WriteTx, source, branch seam.OpaqueID) (branchRoute, error) {
+	copied, err := copyModelChoiceTx(ctx, nil, source, branch)
 	if err != nil {
 		return branchRoute{}, err
 	}
 	if copied != nil {
-		var raw string
-		if err := tx.QueryRow(ctx, `SELECT choice_json FROM conversation_model_choices WHERE conversation_id=?`, string(branch)).Scan(&raw); err != nil {
+		choice, err := savedBranchChoice(ctx, branch)
+		if err != nil {
 			return branchRoute{}, err
 		}
-		var choice seam.RouteModelIntent
-		if json.Unmarshal([]byte(raw), &choice) == nil && choice.SelectionComplete() {
-			return branchRoute{source: "saved", choice: &choice}, nil
+		if choice != nil && choice.SelectionComplete() {
+			return branchRoute{source: "saved", choice: choice}, nil
 		}
 		return branchRoute{source: "saved"}, nil
 	}
-	choice, err := newestAcceptedRouteModelTx(ctx, tx, source)
+	choice, err := newestAcceptedRouteModelTx(ctx, nil, source)
 	if err != nil || choice == nil {
 		return branchRoute{source: "none"}, err
 	}
-	if _, err := saveModelChoiceTx(ctx, tx, branch, *choice, ""); err != nil {
+	if _, err := saveModelChoiceTx(ctx, nil, branch, *choice, ""); err != nil {
 		return branchRoute{}, err
 	}
 	return branchRoute{source: "last_accepted", choice: choice}, nil
 }
 
 // newestAcceptedRouteModelTx reads the route-model of the conversation's
-// newest accepted turn that recorded a complete selection.
-func newestAcceptedRouteModelTx(ctx context.Context, tx *ledger.WriteTx, conversationID seam.OpaqueID) (*seam.RouteModelIntent, error) {
-	rows, err := tx.Query(ctx, `SELECT CASE WHEN length(CAST(payload_json AS BLOB))<=? THEN payload_json ELSE '' END
-		FROM conversation_frames WHERE conversation_id=? AND schema_version=? AND event_key='accepted'
-		ORDER BY conversation_sequence DESC LIMIT 200`, maxJournalPayload, string(conversationID), seam.SchemaAccepted)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var payload string
-		if err := rows.Scan(&payload); err != nil {
-			return nil, err
+// newest accepted turn that recorded a complete selection. Accepted frames are
+// in process, so only this process's turns are visible.
+func newestAcceptedRouteModelTx(_ context.Context, _ *ledger.WriteTx, conversationID seam.OpaqueID) (*seam.RouteModelIntent, error) {
+	frames := journalFramesAfter(string(conversationID), 0)
+	for i := len(frames) - 1; i >= 0; i-- {
+		f := frames[i]
+		if f.SchemaVersion != seam.SchemaAccepted || f.EventKey != "accepted" || len(f.Payload) > maxJournalPayload {
+			continue
 		}
 		var accepted struct {
 			ConversationID seam.OpaqueID              `json:"conversation_id"`
 			State          seam.AcceptanceState       `json:"state"`
 			RouteModel     *seam.RouteModelCoordinate `json:"selected_route_model"`
 		}
-		if json.Unmarshal([]byte(payload), &accepted) != nil || accepted.ConversationID != conversationID ||
+		if json.Unmarshal(f.Payload, &accepted) != nil || accepted.ConversationID != conversationID ||
 			accepted.State != seam.AcceptanceAccepted || accepted.RouteModel == nil || !accepted.RouteModel.RouteModelIntent.SelectionComplete() {
 			continue
 		}
 		choice := accepted.RouteModel.RouteModelIntent
 		return &choice, nil
 	}
-	return nil, rows.Err()
+	return nil, nil
 }
 
 // sourceCheckpointGenerationTx names the newest context checkpoint of the
-// source at or before the branch point. A checkpoint is bound to its
-// creator operation in the source conversation, so the branch cannot reuse
-// it; the receipt says so instead.
-func sourceCheckpointGenerationTx(ctx context.Context, tx *ledger.WriteTx, source seam.OpaqueID, through int) (int, error) {
-	var tables int
-	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='conversation_context_checkpoints'`).Scan(&tables); err != nil || tables == 0 {
-		return 0, err
-	}
-	var generation int
-	err := tx.QueryRow(ctx, `SELECT covered_generation FROM conversation_context_checkpoints
-		WHERE conversation_id=? AND covered_generation<=? AND covered_generation>0
-		ORDER BY covered_generation DESC LIMIT 1`, string(source), through).Scan(&generation)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, nil
-	}
-	return generation, err
+// source at or before the branch point. Checkpoints belong to the checkpoint
+// owner; see join_needs_conv_transcript.go.
+func sourceCheckpointGenerationTx(ctx context.Context, _ *ledger.WriteTx, source seam.OpaqueID, through int) (int, error) {
+	return newestCheckpointGeneration(ctx, source, through)
 }
 
 // copiedHistoryBytes is the size of the copied message bodies, the history

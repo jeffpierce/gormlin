@@ -2,11 +2,8 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"fmt"
 	"log/slog"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -36,140 +33,59 @@ func (e *NotFoundError) Error() string {
 	return fmt.Sprintf("conversation %q not found", e.ConversationID)
 }
 
-// LoadTranscript reads one conversation snapshot from one ledger read
-// transaction. The head query selects the latest generation; the message
-// query uses the same read snapshot. Each generation is a committed user /
-// assistant pair: role order is causal, while timestamps can be identical
-// (or supplied by callers) and random message IDs carry no ordering meaning.
+// LoadTranscript reads one conversation from its transcript file: the head
+// fact, the committed messages in causal order (each generation is a user /
+// assistant pair; timestamps can be identical, so role order is causal), and
+// the conversation's own facts. Nothing else is read.
 func LoadTranscript(ctx context.Context, l *ledger.Ledger, conversationID string) (Transcript, error) {
-	files, enabled, err := transcriptFilesForAuthority(ctx, l)
+	files, _, err := transcriptFilesForAuthority(ctx, l)
 	if err != nil {
 		return Transcript{}, err
-	}
-	if !enabled {
-		files = nil
 	}
 	return loadTranscriptWithFiles(ctx, l, conversationID, files)
 }
 
-func loadTranscriptWithFiles(ctx context.Context, l *ledger.Ledger, conversationID string, files *TranscriptFiles) (Transcript, error) {
-	tx, err := l.BeginRead(ctx)
-	if err != nil {
-		return Transcript{}, fmt.Errorf("begin transcript read: %w", err)
-	}
-	defer tx.Close()
-	transcript, err := loadTranscriptTx(ctx, tx, conversationID)
+func loadTranscriptWithFiles(ctx context.Context, _ *ledger.Ledger, conversationID string, files *TranscriptFiles) (Transcript, error) {
+	return loadTranscriptTx(ctx, nil, conversationID, files)
+}
+
+// loadTranscriptTx builds the transcript from files (or, when files is nil,
+// from the default transcript folder). The reader argument is unused.
+func loadTranscriptTx(ctx context.Context, _ *ledger.ReadTx, conversationID string, fileSets ...*TranscriptFiles) (Transcript, error) {
+	files, err := settledFiles(fileSets...)
 	if err != nil {
 		return Transcript{}, err
 	}
-	if files != nil {
-		if err := hydrateTranscriptMessagesFromReader(ctx, tx, files, &transcript); err != nil {
-			return Transcript{}, err
-		}
-	}
-	return transcript, nil
-}
-
-func loadTranscriptTx(ctx context.Context, tx *ledger.ReadTx, conversationID string) (Transcript, error) {
-	var headID, standingAgentID string
-	var generation int64
-	err := tx.QueryRow(ctx, `
-		SELECT h.head_id, h.generation, c.standing_agent_id
-		FROM conversation_heads h
-		JOIN conversations c ON c.conversation_id = h.conversation_id
-		WHERE h.conversation_id = ?
-		ORDER BY h.generation DESC
-		LIMIT 1`, conversationID).Scan(&headID, &generation, &standingAgentID)
+	head, err := transcriptHead(ctx, files, conversationID)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return Transcript{}, &NotFoundError{ConversationID: conversationID}
-		}
-		return Transcript{}, fmt.Errorf("load conversation head %q: %w", conversationID, err)
+		return Transcript{}, err
 	}
-
-	continuation, err := readContinuation(ctx, tx, conversationID, headID)
-	if err != nil {
-		return Transcript{}, fmt.Errorf("load continuation evidence: %w", err)
+	var root ConversationRoot
+	if _, err := files.ReadFact(ctx, conversationID, factRoot, &root); err != nil {
+		return Transcript{}, err
 	}
-	rows, err := tx.Query(ctx, `
-		SELECT message_id, conversation_id, generation, role, content_json, created_at
-		FROM messages
-		WHERE conversation_id = ?
-		ORDER BY generation ASC,
-			CASE role WHEN 'user' THEN 0 WHEN 'assistant' THEN 1 ELSE 2 END ASC,
-			created_at ASC, message_id ASC`, conversationID)
+	messages, err := files.Messages(ctx, conversationID)
 	if err != nil {
 		return Transcript{}, fmt.Errorf("load conversation messages %q: %w", conversationID, err)
 	}
-	defer rows.Close()
-
-	messages := make([]Message, 0)
-	for rows.Next() {
-		var message Message
-		var createdAt string
-		var content []byte
-		if err := rows.Scan(
-			&message.MessageID,
-			&message.ConversationID,
-			&message.Generation,
-			&message.Role,
-			&content,
-			&createdAt,
-		); err != nil {
-			return Transcript{}, fmt.Errorf("scan conversation message %q: %w", conversationID, err)
-		}
-		message.CreatedAt, err = time.Parse(time.RFC3339Nano, createdAt)
-		if err != nil {
-			return Transcript{}, fmt.Errorf("parse conversation message timestamp %q: %w", conversationID, err)
-		}
-		message.Content = content
-		messages = append(messages, message)
-	}
-	if err := rows.Err(); err != nil {
-		return Transcript{}, fmt.Errorf("iterate conversation messages %q: %w", conversationID, err)
-	}
-	if err := attachTranscriptOperationIDsTx(ctx, tx, conversationID, messages); err != nil {
-		return Transcript{}, fmt.Errorf("load transcript operation identity %q: %w", conversationID, err)
-	}
-	if err := attachTranscriptSentKeyframesTx(ctx, tx, conversationID, messages); err != nil {
-		return Transcript{}, fmt.Errorf("load transcript sent keyframes %q: %w", conversationID, err)
-	}
-	if err := attachTranscriptFinalReportsTx(ctx, tx, conversationID, messages); err != nil {
-		return Transcript{}, fmt.Errorf("load transcript assistant reports %q: %w", conversationID, err)
-	}
-	if err := attachTranscriptInboxTx(ctx, tx, conversationID, messages); err != nil {
-		return Transcript{}, err
-	}
-	if err := attachTranscriptProvenanceTx(ctx, tx, conversationID, messages); err != nil {
-		return Transcript{}, fmt.Errorf("load transcript provenance %q: %w", conversationID, err)
-	}
-	if err := attachWorkingTurnsTx(ctx, tx, conversationID, messages); err != nil {
-		return Transcript{}, fmt.Errorf("load working turns %q: %w", conversationID, err)
-	}
-	if err := attachTranscriptInstructionsTx(ctx, tx, conversationID, messages); err != nil {
-		return Transcript{}, fmt.Errorf("load transcript instruction provenance: %w", err)
-	}
-	recovery, err := readHarnessRecoveryTx(ctx, tx, conversationID, headID, generation)
+	continuation, err := readContinuation(ctx, nil, conversationID, head.HeadID)
 	if err != nil {
-		return Transcript{}, fmt.Errorf("load failed-turn recovery %q: %w", conversationID, err)
+		return Transcript{}, fmt.Errorf("load continuation evidence: %w", err)
 	}
-
 	slog.Default().Debug("conversation transcript loaded",
 		"module", string(seam.ModuleConversation),
 		"conversation_id", conversationID,
-		"head_id", headID,
-		"generation", generation,
+		"head_id", head.HeadID,
+		"generation", head.Generation,
 		"count", len(messages),
-		"recovery_attempts", recoveryCount(recovery),
-		"recovery_truncated", recovery != nil && recovery.Truncated,
 	)
 	return Transcript{
 		ConversationID:  conversationID,
-		StandingAgentID: standingAgentID,
-		HeadID:          headID,
-		Generation:      generation,
+		StandingAgentID: root.StandingAgentID,
+		HeadID:          head.HeadID,
+		Generation:      head.Generation,
 		Messages:        messages,
 		Continuation:    continuation,
-		Recovery:        recovery,
+		Recovery:        nil, // failed-turn recovery is in process only; nothing is replayed after a restart
 	}, nil
 }

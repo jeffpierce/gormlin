@@ -2,38 +2,47 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
 	"errors"
-	"fmt"
+	"log/slog"
 	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/ledger"
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// The transcript folder is <data root>/transcripts. A ledger carries its data
+// root through Homes(); the files opened for it are cached here so every
+// caller of one data root shares one in-process view of each transcript.
 var transcriptFileRegistry = struct {
 	sync.RWMutex
 	byLedger map[*ledger.Ledger]*TranscriptFiles
+	last     *TranscriptFiles
 }{byLedger: make(map[*ledger.Ledger]*TranscriptFiles)}
 
 func registerTranscriptFiles(l *ledger.Ledger, files *TranscriptFiles) error {
-	if l == nil || files == nil || l.Identity() == "" {
-		return errors.New("conversation transcript file registration requires ledger identity and files")
+	if l == nil || files == nil {
+		return errors.New("conversation transcript file registration requires a ledger and files")
 	}
 	transcriptFileRegistry.Lock()
 	defer transcriptFileRegistry.Unlock()
-	if prior := transcriptFileRegistry.byLedger[l]; prior != nil {
-		if prior.root == files.root {
-			transcriptFileRegistry.byLedger[l] = files
-			return nil
-		}
+	if prior := transcriptFileRegistry.byLedger[l]; prior != nil && prior.root != files.root {
 		return errors.New("conversation transcript files already use another root for this ledger")
 	}
 	transcriptFileRegistry.byLedger[l] = files
+	transcriptFileRegistry.last = files
 	return nil
 }
 
+// defaultTranscriptFiles is the most recently opened transcript folder, for
+// functions that are reached without a ledger or a Store in hand.
+func defaultTranscriptFiles() *TranscriptFiles {
+	transcriptFileRegistry.RLock()
+	defer transcriptFileRegistry.RUnlock()
+	return transcriptFileRegistry.last
+}
+
 func transcriptFilesForLedger(l *ledger.Ledger) *TranscriptFiles {
-	if l == nil || l.Identity() == "" {
+	if l == nil {
 		return nil
 	}
 	transcriptFileRegistry.RLock()
@@ -41,35 +50,26 @@ func transcriptFilesForLedger(l *ledger.Ledger) *TranscriptFiles {
 	return transcriptFileRegistry.byLedger[l]
 }
 
-// transcriptFilesForAuthority returns the transcripts this run opened. A
-// profile whose bodies live in files but were not opened is an error, never a
-// reason to read the empty SQL body columns.
-func transcriptFilesForAuthority(ctx context.Context, l *ledger.Ledger) (*TranscriptFiles, bool, error) {
+// transcriptFilesForAuthority returns the transcripts of the ledger's data
+// root, opening <root>/transcripts the first time.
+func transcriptFilesForAuthority(_ context.Context, l *ledger.Ledger) (*TranscriptFiles, bool, error) {
 	if l == nil {
 		return nil, false, errors.New("transcript authority requires an open ledger")
 	}
 	if files := transcriptFilesForLedger(l); files != nil {
 		return files, true, nil
 	}
-	read, err := l.BeginRead(ctx)
+	dir, err := l.Homes().Files.Path("transcripts")
 	if err != nil {
 		return nil, false, err
 	}
-	defer read.Close()
-	var tableCount int
-	if err := read.QueryRow(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='conversation_transcript_file_authority'`).Scan(&tableCount); err != nil {
+	files, err := NewTranscriptFiles(dir)
+	if err != nil {
 		return nil, false, err
 	}
-	if tableCount == 0 {
-		return nil, false, nil
+	if err := registerTranscriptFiles(l, files); err != nil {
+		return nil, false, err
 	}
-	var root string
-	err = read.QueryRow(ctx, `SELECT transcript_root FROM conversation_transcript_file_authority WHERE ledger_identity=?`, l.Identity()).Scan(&root)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, false, nil
-	}
-	if err != nil {
-		return nil, false, fmt.Errorf("read durable transcript file authority: %w", err)
-	}
-	return nil, true, fmt.Errorf("this profile's transcripts (last opened from %q) were not opened in this run", root)
+	slog.Default().Info("conversation transcripts opened", "module", string(seam.ModuleConversation), "root", dir)
+	return files, true, nil
 }

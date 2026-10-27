@@ -30,3 +30,16 @@ func summarizedWorkingTurns(in *seam.WorkingTurnSequence) *seam.WorkingTurnSeque
 	}
 	return &out
 }
+
+func cloneAssistantReportReference(report *seam.AssistantReportReference) *seam.AssistantReportReference {
+	if report == nil {
+		return nil
+	}
+	copy := *report
+	if report.WorkingTurnSequence != nil {
+		sequence := *report.WorkingTurnSequence
+		copy.WorkingTurnSequence = &sequence
+	}
+	copy.ProviderItemIDs = append([]string(nil), report.ProviderItemIDs...)
+	return &copy
+}

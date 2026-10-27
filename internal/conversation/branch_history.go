@@ -15,7 +15,7 @@ import (
 // ledger keeps only references; without transcript files the body stays in
 // the message row. The copies carry no operation, receipt or admission time:
 // those belong to the source turn that produced them.
-func copyBranchHistoryTx(ctx context.Context, tx *ledger.WriteTx, files *TranscriptFiles, conversationID string, pairs []branchPair) error {
+func copyBranchHistoryTx(ctx context.Context, _ *ledger.WriteTx, files *TranscriptFiles, conversationID string, pairs []branchPair) error {
 	if len(pairs) == 0 {
 		return nil
 	}
@@ -30,33 +30,21 @@ func copyBranchHistoryTx(ctx context.Context, tx *ledger.WriteTx, files *Transcr
 			copies = append(copies, message)
 		}
 	}
-	var refs []TranscriptFileRef
-	if files != nil {
-		var err error
-		if refs, err = files.AppendCopiedMessages(ctx, conversationID, copies); err != nil {
-			return fmt.Errorf("conversation: copy branch history bodies: %w", err)
-		}
+	files, err := settledFiles(files)
+	if err != nil {
+		return err
 	}
-	committedAt := time.Now().UTC().Format(time.RFC3339Nano)
-	for i, message := range copies {
-		row := message
-		if files != nil {
-			row.Content = []byte("null")
-		}
-		if err := insertMessage(ctx, tx, row, conversationID, message.Generation, message.Role); err != nil {
-			return fmt.Errorf("conversation: insert branch message %d/%s: %w", message.Generation, message.Role, err)
-		}
-		if files != nil {
-			if err := writeTranscriptRefTx(ctx, tx, conversationID, "message", message.MessageID, message.Generation, refs[i]); err != nil {
-				return err
-			}
-		}
+	if _, err := files.AppendCopiedMessages(ctx, conversationID, copies); err != nil {
+		return fmt.Errorf("conversation: copy branch history bodies: %w", err)
+	}
+	committedAt := time.Now().UTC()
+	for _, message := range copies {
 		if message.Role != "assistant" {
 			continue
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO conversation_heads (conversation_id, head_id, generation, committed_at, message_id) VALUES (?, ?, ?, ?, ?)`,
-			conversationID, newUUID(), message.Generation, committedAt, message.MessageID); err != nil {
-			return fmt.Errorf("conversation: insert branch head %d: %w", message.Generation, err)
+		head := makeHead(conversationID, newUUID(), message.Generation, message.MessageID, committedAt)
+		if err := files.AppendFact(ctx, conversationID, factHead, head); err != nil {
+			return fmt.Errorf("conversation: write branch head %d: %w", message.Generation, err)
 		}
 	}
 	return nil

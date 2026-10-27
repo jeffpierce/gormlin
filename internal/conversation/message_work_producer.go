@@ -19,20 +19,15 @@ func (s *Store) OpenMessageWorkProducer(ctx, lifetime context.Context, operation
 	if !boundedIdentity(string(operationID), 512) {
 		return nil, identity, accepted, producerUnavailable("message_producer_operation")
 	}
-	tx, err := s.ledger.BeginRead(ctx)
+	identity, accepted, err := readMessageWorkResource(ctx, nil, operationID)
 	if err != nil {
 		return nil, identity, accepted, err
 	}
-	identity, accepted, err = readMessageWorkResource(ctx, tx, operationID)
-	tx.Close()
-	if err != nil {
-		return nil, identity, accepted, err
-	}
-	validator := func(ctx context.Context, tx *ledger.WriteTx, got seam.WorkProducerIdentity, revision int64) error {
+	validator := func(ctx context.Context, _ *ledger.WriteTx, got seam.WorkProducerIdentity, revision int64) error {
 		if revision != 1 || got != identity {
 			return producerUnavailable("message_producer_revision")
 		}
-		actual, _, err := readMessageWorkResource(ctx, tx, operationID)
+		actual, _, err := readMessageWorkResource(ctx, nil, operationID)
 		if err != nil {
 			return err
 		}
@@ -45,14 +40,13 @@ func (s *Store) OpenMessageWorkProducer(ctx, lifetime context.Context, operation
 	return producer, identity, accepted, err
 }
 
-func readMessageWorkResource(ctx context.Context, q catalogReader, operationID seam.OpaqueID) (identity seam.WorkProducerIdentity, accepted seam.Accepted, err error) {
-	var raw, originRaw string
-	var conversationID, commandID, headID seam.OpaqueID
-	var generation int
-	err = q.QueryRow(ctx, `SELECT conversation_id,command_id,expected_head_id,expected_generation,accepted_json,origin_json FROM dispatch_intents WHERE operation_id=?`, operationID).Scan(&conversationID, &commandID, &headID, &generation, &raw, &originRaw)
-	if err != nil {
-		return identity, accepted, err
+func readMessageWorkResource(ctx context.Context, _ catalogReader, operationID seam.OpaqueID) (identity seam.WorkProducerIdentity, accepted seam.Accepted, err error) {
+	in, ok := dispatchIntentFor(string(operationID))
+	if !ok {
+		return identity, accepted, producerUnavailable("message_producer_operation_unknown")
 	}
+	conversationID, commandID, headID, generation := seam.OpaqueID(in.ConversationID), seam.OpaqueID(in.CommandID), seam.OpaqueID(in.ExpectedHeadID), int(in.ExpectedGeneration)
+	raw, originRaw := in.AcceptedJSON, in.OriginJSON
 	if len(raw) > maxJournalPayload || len(originRaw) > maxJournalPayload {
 		return identity, accepted, admissionProtocol("message_producer_bounds", "The parent acceptance exceeds its read bound.")
 	}
@@ -69,13 +63,19 @@ func readMessageWorkResource(ctx context.Context, q catalogReader, operationID s
 	if origin.Origin.Kind != "local-gui" && origin.Origin.Kind != "work" {
 		return identity, accepted, producerUnavailable("message_producer_origin_kind")
 	}
-	var principal, standing seam.OpaqueID
-	if err = q.QueryRow(ctx, "SELECT principal_id FROM conversation_principals WHERE singleton=1").Scan(&principal); err != nil {
+	principal, err := conversationPrincipalID(ctx)
+	if err != nil {
 		return identity, accepted, err
 	}
-	if err = q.QueryRow(ctx, "SELECT standing_agent_id FROM conversations WHERE conversation_id=?", conversationID).Scan(&standing); err != nil {
+	files, err := settledFiles()
+	if err != nil {
 		return identity, accepted, err
 	}
+	var root ConversationRoot
+	if _, err = files.ReadFact(ctx, in.ConversationID, factRoot, &root); err != nil {
+		return identity, accepted, err
+	}
+	standing := seam.OpaqueID(root.StandingAgentID)
 	if principal != origin.Endpoint.PrincipalID || standing != accepted.StandingAgentID {
 		return identity, accepted, producerUnavailable("message_producer_scope")
 	}
@@ -94,14 +94,7 @@ func (s *Store) OpenChildMessageProducer(ctx, lifetime context.Context, callerOp
 	if !boundedIdentity(string(originID), 512) {
 		return nil, seam.WorkProducerIdentity{}, producerUnavailable("child_origin_identity")
 	}
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return nil, seam.WorkProducerIdentity{}, err
-	}
-	var wanted seam.WorkProducerIdentity
-	var kind string
-	err = tx.QueryRow(ctx, "SELECT producer_kind,resource_id,principal_id,standing_agent_id,producer_conversation_id,origin_kind FROM work_origins WHERE work_origin_id=?", originID).Scan(&wanted.Kind, &wanted.ResourceID, &wanted.PrincipalID, &wanted.StandingAgentID, &wanted.ConversationID, &kind)
-	tx.Close()
+	wanted, kind, err := readWorkOriginProducer(ctx, originID)
 	if err != nil {
 		return nil, wanted, err
 	}
@@ -121,20 +114,15 @@ func (s *Store) OpenChildMessageProducer(ctx, lifetime context.Context, callerOp
 // ReadMessageWorkOrigin returns the exact accepted work origin attached to a
 // message operation. Trusted host continuations use it to preserve parent
 // provenance; callers cannot mint this identity from page JSON.
-func (s *Store) ReadMessageWorkOrigin(ctx context.Context, operationID seam.OpaqueID) (seam.OpaqueID, error) {
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return "", err
-	}
-	defer tx.Close()
-	var raw string
-	if err := tx.QueryRow(ctx, "SELECT origin_json FROM dispatch_intents WHERE operation_id=?", string(operationID)).Scan(&raw); err != nil {
-		return "", err
+func (s *Store) ReadMessageWorkOrigin(_ context.Context, operationID seam.OpaqueID) (seam.OpaqueID, error) {
+	in, ok := dispatchIntentFor(string(operationID))
+	if !ok {
+		return "", errors.New("conversation: message operation is not in process")
 	}
 	var origin struct {
 		Origin *seam.AcceptedOrigin `json:"origin"`
 	}
-	if err := json.Unmarshal([]byte(raw), &origin); err != nil || origin.Origin == nil || origin.Origin.Work == nil || origin.Origin.Work.WorkOriginID == "" {
+	if err := json.Unmarshal([]byte(in.OriginJSON), &origin); err != nil || origin.Origin == nil || origin.Origin.Work == nil || origin.Origin.Work.WorkOriginID == "" {
 		return "", errors.New("conversation: message operation has no accepted work origin")
 	}
 	return origin.Origin.Work.WorkOriginID, nil

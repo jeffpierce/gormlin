@@ -2,27 +2,20 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
 	"errors"
-	"fmt"
+	"encoding/json"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/ledger"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (s *Store) activeDispatchForConversation(ctx context.Context, conversationID seam.OpaqueID) (string, error) {
-	tx, err := s.ledger.BeginRead(ctx)
-	if err != nil {
-		return "", err
-	}
-	defer tx.Close()
-	var operationID string
-	err = tx.QueryRow(ctx, `SELECT operation_id FROM dispatch_intents WHERE conversation_id=? AND active=1 ORDER BY accepted_at LIMIT 1`, conversationID).Scan(&operationID)
-	if errors.Is(err, sql.ErrNoRows) {
+func (s *Store) activeDispatchForConversation(_ context.Context, conversationID seam.OpaqueID) (string, error) {
+	active := activeIntentsFor(string(conversationID))
+	if len(active) == 0 {
 		return "", nil
 	}
-	return operationID, err
+	return active[0].OperationID, nil
 }
 
 var _ seam.DispatchJournal = (*Store)(nil)
@@ -89,24 +82,16 @@ func (s *Store) BeginDispatch(ctx context.Context, cmd seam.SendCommand, accepte
 			return journalError(seam.CodeConversationBusy, "operation_still_active", "A reply is still running for this conversation.")
 		}
 	}
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if err = s.claimInboxStartTx(ctx, tx, cmd, accepted.OperationID); err != nil {
+	if err := s.claimInboxStartTx(ctx, nil, cmd, accepted.OperationID); err != nil {
 		if errors.Is(err, errInboxLifecycleChanged) {
-			if commitErr := tx.Commit(); commitErr != nil {
-				return commitErr
-			}
 			return journalError(seam.CodeGenerationStale, "inbox_batch_changed", "Pending inputs changed; the host will gather the complete batch.")
 		}
 		return err
 	}
-	if err = s.persistDispatchAdmissionTx(ctx, tx, cmd, accepted, true); err != nil {
+	if err := s.persistDispatchAdmissionTx(ctx, nil, cmd, accepted, true); err != nil {
 		return err
 	}
-	if err = tx.Commit(); err != nil {
+	if err := admitCommandIntent(cmd, accepted); err != nil {
 		return err
 	}
 	s.log.Info("conversation.dispatch.admitted", "module", "conversation", "operation_id", accepted.OperationID, "conversation_id", cmd.ConversationID, "head_id", cmd.ConversationHeadID, "generation", cmd.ExpectedConversationGeneration, "attachment_id", cmd.Origin.AttachmentID, "endpoint_id", cmd.Origin.Endpoint.EndpointID)
@@ -119,51 +104,68 @@ func (s *Store) BeginDispatch(ctx context.Context, cmd seam.SendCommand, accepte
 	return nil
 }
 
-func (s *Store) MarkDispatchStarted(ctx context.Context, operationID seam.OpaqueID) error {
-	tx, err := s.ledger.BeginWrite(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	result, err := tx.Exec(ctx, `UPDATE dispatch_intents SET state='started',effect_started_at=COALESCE(effect_started_at,?)
-		WHERE operation_id=? AND active=1 AND state IN ('accepted','started')`, time.Now().UTC().Format(time.RFC3339Nano), operationID)
-	if err != nil {
-		return err
-	}
-	count, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if count != 1 {
-		return journalError(seam.CodeConversationBusy, "dispatch_not_reserved", "The dispatch no longer owns an active durable reservation.")
-	}
-	if err := tx.Commit(); err != nil {
-		return err
+func (s *Store) MarkDispatchStarted(_ context.Context, operationID seam.OpaqueID) error {
+	now := time.Now().UTC()
+	started := false
+	updateDispatchIntent(string(operationID), func(d *dispatchIntent) {
+		if d.Active && (d.State == "accepted" || d.State == "started") {
+			d.State = "started"
+			if d.EffectStartedAt == nil {
+				d.EffectStartedAt = &now
+			}
+			started = true
+		}
+	})
+	if !started {
+		return journalError(seam.CodeConversationBusy, "dispatch_not_reserved", "The dispatch no longer owns an active reservation.")
 	}
 	s.log.Debug("conversation.dispatch.effect_authorized", "module", "conversation", "operation_id", operationID)
 	return nil
 }
 
-func settleDispatchIntentTx(ctx context.Context, tx *ledger.WriteTx, operationID, outcome string) error {
-	// Missing intent is legacy coverage. The terminal receipt is still retained.
-	active := 0
-	// A late result from the original host must not undo an explicit recovery
-	// action committed by another host, especially by reactivating uncertainty.
-	result, err := tx.Exec(ctx, `UPDATE dispatch_intents SET active=?,state=?,terminal_at=? WHERE operation_id=?
-		AND state NOT IN ('recovered_completed','abandoned_terminal','abandoned_unknown')`,
-		active, outcome, time.Now().UTC().Format(time.RFC3339Nano), operationID)
+// admitCommandIntent keeps the accepted command in process for the lifetime of
+// its operation.
+func admitCommandIntent(cmd seam.SendCommand, accepted seam.Accepted) error {
+	commandJSON, err := json.Marshal(cmd)
 	if err != nil {
-		return fmt.Errorf("settle durable dispatch: %w", err)
+		return err
 	}
-	count, err := result.RowsAffected()
+	accepted.Delivery = nil
+	accepted.Input = &cmd.Input
+	accepted.InboxItems = cmd.InboxBatch
+	acceptedJSON, err := json.Marshal(accepted)
 	if err != nil {
-		return fmt.Errorf("settle durable dispatch result: %w", err)
+		return err
 	}
-	if count == 0 {
+	originJSON, err := json.Marshal(struct {
+		Origin   *seam.AcceptedOrigin `json:"origin"`
+		Endpoint seam.SurfaceEndpoint `json:"endpoint"`
+	}{cmd.Origin, cmd.Origin.Endpoint})
+	if err != nil {
+		return err
+	}
+	return admitDispatchIntent(dispatchIntent{OperationID: string(accepted.OperationID), CommandID: string(cmd.CommandID),
+		ConversationID: string(cmd.ConversationID), ExpectedHeadID: string(cmd.ConversationHeadID),
+		ExpectedGeneration: int64(cmd.ExpectedConversationGeneration), CommandJSON: string(commandJSON),
+		AcceptedJSON: string(acceptedJSON), OriginJSON: string(originJSON), State: "accepted", Active: true,
+		AcceptedAt: time.Now().UTC()})
+}
+
+// settleDispatchIntentTx ends the operation's reservation with its outcome.
+// A late result from the original host must not undo an explicit recovery
+// action, so recovered and abandoned states are left as they are.
+func settleDispatchIntentTx(ctx context.Context, _ *ledger.WriteTx, operationID, outcome string) error {
+	now := time.Now().UTC()
+	settled := false
+	updateDispatchIntent(operationID, func(d *dispatchIntent) {
+		switch d.State {
+		case "recovered_completed", "abandoned_terminal", "abandoned_unknown":
+			return
+		}
+		d.Active, d.State, d.TerminalAt, settled = false, outcome, &now, true
+	})
+	if !settled {
 		return nil
 	}
-	if count != 1 {
-		return fmt.Errorf("settle durable dispatch: operation identity matched %d rows", count)
-	}
-	return settlePolicyParksTx(ctx, tx, operationID, outcome)
+	return settlePolicyParksTx(ctx, nil, operationID, outcome)
 }
