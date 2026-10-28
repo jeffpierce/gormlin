@@ -206,7 +206,6 @@ func (h *Home) checkManifest(create bool) error {
 		return nil
 	}
 	return resourceFailure("manifest_conflict")
-	return nil
 }
 
 func (h *Home) Affinity() seam.NativeHomeAffinity {

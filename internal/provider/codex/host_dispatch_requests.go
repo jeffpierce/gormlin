@@ -2,7 +2,6 @@ package codex
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 
@@ -130,17 +129,7 @@ func (h *hostDispatch) admit(a *Adapter, callID, tool string, rawArgs json.RawMe
 		reply(nil, fmt.Errorf("host tool arguments must be an object"))
 		return h.reject("arguments_not_object")
 	}
-	argsRaw, _ := json.Marshal(args)
-	fingerprint, _ := json.Marshal(struct {
-		Tool      string
-		Arguments json.RawMessage
-	}{tool, argsRaw})
-	digest := sha256.Sum256(fingerprint)
 	if old := h.calls[callID]; old != nil {
-		if old.digest != digest {
-			reply(nil, fmt.Errorf("host call identity payload changed"))
-			return h.reject("call_identity_conflict")
-		}
 		if old.response != nil {
 			reply(old.response, nil)
 		} else {
@@ -166,7 +155,7 @@ func (h *hostDispatch) admit(a *Adapter, callID, tool string, rawArgs json.RawMe
 		reply(nil, err)
 		return h.reject("stream_start_failed")
 	}
-	h.calls[callID] = &hostCallState{call: call, digest: digest, requestKey: requestKey, replies: []func(*hostCallCompletion, error){reply}}
+	h.calls[callID] = &hostCallState{call: call, requestKey: requestKey, replies: []func(*hostCallCompletion, error){reply}}
 	h.inFlight++
 	attrs := []any{"receipt", true, "call_id", callID, "tool", tool, "in_flight", h.inFlight}
 	if h.session != nil {
