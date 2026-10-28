@@ -20,11 +20,11 @@ func (a *EnrollmentAdmin) EnrollProviderRoute(ctx context.Context, request seam.
 	defer finish()
 	ctx, stop := connectionContext(ctx, operation)
 	defer stop()
-	return a.enrollProviderRoute(ctx, request, endpoint, routeEnrollmentDigest(request, endpoint), nil)
+	return a.enrollProviderRoute(ctx, request, endpoint, nil)
 }
 
 // before runs only after exact intent replay/commit resolution, before publication.
-func (a *EnrollmentAdmin) enrollProviderRoute(ctx context.Context, request seam.ProviderRouteEnrollment, endpoint seam.SurfaceEndpoint, digest string, before func(context.Context) error) (seam.ProviderRouteEnrollmentReply, error) {
+func (a *EnrollmentAdmin) enrollProviderRoute(ctx context.Context, request seam.ProviderRouteEnrollment, endpoint seam.SurfaceEndpoint, before func(context.Context) error) (seam.ProviderRouteEnrollmentReply, error) {
 	var out seam.ProviderRouteEnrollmentReply
 	if ctx == nil || a == nil || a.db == nil || a.config == nil || a.resources == nil || a.resources.Activation == nil || a.resources.Runtime == nil || a.resources.Credentials == nil {
 		return out, enrollmentError(seam.CodeRouteUnavailable, "enrollment_admin_unavailable")
@@ -46,27 +46,17 @@ func (a *EnrollmentAdmin) enrollProviderRoute(ctx context.Context, request seam.
 	case <-ctx.Done():
 		return out, ctx.Err()
 	}
-	command, found, err := a.readRouteEnrollmentIntent(ctx, request, endpoint, digest)
-	if err != nil {
+	snapshot, readErr := a.config.Read(ctx)
+	if readErr != nil {
+		return out, readErr
+	}
+	if err := verifyClaudeOAuthEnrollmentSource(ctx, snapshot, request); err != nil {
 		return out, err
 	}
-	if !found {
-		snapshot, readErr := a.config.Read(ctx)
-		if readErr != nil {
-			return out, readErr
-		}
-		if err := verifyClaudeOAuthEnrollmentSource(ctx, snapshot, request); err != nil {
-			return out, err
-		}
-		request.ExpectedRevision = snapshot.Revision
-		command, err = a.prepareRouteEnrollmentCommand(ctx, snapshot, request, endpoint)
-		if err != nil {
-			return out, err
-		}
-		command, err = a.saveRouteEnrollmentIntent(ctx, request, endpoint, digest, command)
-		if err != nil {
-			return out, err
-		}
+	request.ExpectedRevision = snapshot.Revision
+	command, err := a.prepareRouteEnrollmentCommand(ctx, snapshot, request, endpoint)
+	if err != nil {
+		return out, err
 	}
 	started := time.Now()
 	prepared := false
@@ -77,7 +67,7 @@ func (a *EnrollmentAdmin) enrollProviderRoute(ctx context.Context, request seam.
 			return out, observeErr
 		}
 		if !committed {
-			command, err = a.refreshRouteEnrollmentIntent(ctx, request, endpoint, digest, command)
+			command, err = a.refreshRouteEnrollmentIntent(ctx, request, endpoint, command)
 			if err != nil {
 				return out, err
 			}
@@ -140,28 +130,6 @@ func verifyClaudeOAuthEnrollmentSource(ctx context.Context, snapshot config.Snap
 	return nil
 }
 
-func routeEnrollmentReadbackMatches(topology seam.ProviderTopology, request seam.ProviderRouteEnrollment, _ uint64) bool {
-	policy, ok := enrollmentRouteForRequest(routeEnrollmentLegacy(request))
-	if !ok {
-		return false
-	}
-	sourceFound := false
-	for _, credential := range topology.Credentials {
-		if credential.ID == request.CredentialReferenceID && credential.AccountID == request.AccountID && credential.SourceID == request.CredentialSourceID {
-			sourceFound = true
-			break
-		}
-	}
-	if !sourceFound {
-		return false
-	}
-	for _, route := range topology.Routes {
-		if route.ID == request.RouteInstanceID && route.TypeID == policy.descriptor.ID && route.AccountID == request.AccountID && route.CredentialID == request.CredentialReferenceID && route.BillingLaneID == request.BillingLaneID && len(route.Modes) == 1 && route.Modes[0] == request.ExecutionMode {
-			return true
-		}
-	}
-	return false
-}
 func routeEnrollmentLegacy(r seam.ProviderRouteEnrollment) seam.ProviderEnrollment {
 	return seam.ProviderEnrollment{CommandID: r.CommandID, ExpectedRevision: r.ExpectedRevision, RouteTypeID: r.RouteTypeID, ExecutionMode: r.ExecutionMode, NativeExecutable: r.NativeExecutable, NativeInstallationPath: r.NativeInstallationPath,
 		AccountID: r.AccountID, AccountLabel: r.AccountLabel, AccountPurpose: r.AccountPurpose, BillingLaneID: r.BillingLaneID, BillingLaneLabel: r.BillingLaneLabel,

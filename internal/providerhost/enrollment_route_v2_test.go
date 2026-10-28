@@ -69,25 +69,6 @@ func TestRouteEnrollmentNeedsNoModelAndCreatesNoBinding(t *testing.T) {
 	}
 }
 
-func TestAppliedRouteEnrollmentReadbackKeepsIdentityWithoutActiveResource(t *testing.T) {
-	request := seam.ProviderRouteEnrollment{RouteTypeID: providerconfig.RouteTypeOpenAIAPIHTTP, ExecutionMode: seam.ExecutionModeOrdinary, AccountID: "account", BillingLaneID: "payer", RouteInstanceID: "route", CredentialSourceID: "source", CredentialReferenceID: "credential"}
-	topology := seam.ProviderTopology{ConfigRevision: 4, RuntimeRevision: 4, RuntimeState: seam.TopologyStateActive,
-		Credentials: []seam.ProviderTopologyCredential{{ID: "credential", AccountID: "account", SourceID: "source", Enabled: true}},
-		Routes:      []seam.ProviderTopologyRoute{{ID: "route", TypeID: providerconfig.RouteTypeOpenAIAPIHTTP, AccountID: "account", CredentialID: "credential", BillingLaneID: "payer", Modes: []seam.ExecutionMode{seam.ExecutionModeOrdinary}, Enabled: true, Availability: "unavailable"}}}
-	if !routeEnrollmentReadbackMatches(topology, request, 4) {
-		t.Fatal("known applied unavailable route identity was rejected")
-	}
-	topology.Credentials[0].SourceID = "other-source"
-	if routeEnrollmentReadbackMatches(topology, request, 4) {
-		t.Fatal("different source passed exact readback")
-	}
-	topology.Credentials[0].SourceID = "source"
-	topology.Routes[0].BillingLaneID = "other-payer"
-	if routeEnrollmentReadbackMatches(topology, request, 4) {
-		t.Fatal("different payer passed exact readback")
-	}
-}
-
 func TestModelFreeRouteRemainsInCredentialPlans(t *testing.T) {
 	request := seam.ProviderRouteEnrollment{CommandID: "route-plan", ExpectedRevision: 1,
 		RouteTypeID: providerconfig.RouteTypeOpenAIAPIHTTP,

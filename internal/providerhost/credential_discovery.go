@@ -40,7 +40,6 @@ var credentialDiscoveryProviderOrder = []seam.CredentialSourceProvider{
 type CredentialDiscoverer struct {
 	authority *config.Authority
 	resources *Resources
-	owner     seam.OpaqueID
 	log       *slog.Logger
 	client    *http.Client
 	now       func() time.Time
@@ -50,11 +49,11 @@ type CredentialDiscoverer struct {
 // configured Claude sign-in path, resources the Codex executable this host has
 // already prepared. Both may be nil: the affected row then reports not-checked
 // with a cause rather than an assumed absent.
-func NewCredentialDiscovery(authority *config.Authority, resources *Resources, owner seam.OpaqueID, log *slog.Logger) *CredentialDiscoverer {
+func NewCredentialDiscovery(authority *config.Authority, resources *Resources, log *slog.Logger) *CredentialDiscoverer {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &CredentialDiscoverer{authority: authority, resources: resources, owner: owner, log: log,
+	return &CredentialDiscoverer{authority: authority, resources: resources, log: log,
 		client: &http.Client{
 			Transport:     &http.Transport{Proxy: nil, DisableKeepAlives: true},
 			Timeout:       credentialDiscoveryProbeTimeout,
@@ -62,15 +61,6 @@ func NewCredentialDiscovery(authority *config.Authority, resources *Resources, o
 		},
 		now: time.Now,
 	}
-}
-
-// Owner is the principal this read was composed for. The bridge stamps the
-// request principal; a mismatch is refused rather than served.
-func (d *CredentialDiscoverer) Owner() seam.OpaqueID {
-	if d == nil {
-		return ""
-	}
-	return d.owner
 }
 
 // Discover returns one fresh bounded observation. A failed probe degrades that

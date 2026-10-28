@@ -12,7 +12,7 @@ func (w *windowStartup) readDiagnosticCredentialSources(normal *windowNormal, pr
 		out["credential_sources_error"] = map[string]any{"cause": "credential_discovery_not_composed"}
 		return nil
 	}
-	observed := providers.CredentialSourcesDiagnostic(normal.deps.CredentialDiscovery, w.surface.Endpoint.PrincipalID)
+	observed := providers.CredentialSourcesDiagnostic(normal.deps.CredentialDiscovery)
 	out["credential_sources"], out["credential_sources_observed_at"] = observed.Sources, observed.ObservedAt
 	out["credential_sources_observing"], out["credential_sources_error"] = observed.Observing, observed.Error
 	var binaries []string

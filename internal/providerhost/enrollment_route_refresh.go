@@ -8,7 +8,7 @@ import (
 
 // Called only after the canonical authority proved this intent has no receipt.
 // A later revision rebases the unchanged selected enrollment onto current desired.
-func (a *EnrollmentAdmin) refreshRouteEnrollmentIntent(ctx context.Context, request seam.ProviderRouteEnrollment, endpoint seam.SurfaceEndpoint, digest string, prior provideractivation.ProviderCommand) (provideractivation.ProviderCommand, error) {
+func (a *EnrollmentAdmin) refreshRouteEnrollmentIntent(ctx context.Context, request seam.ProviderRouteEnrollment, endpoint seam.SurfaceEndpoint, prior provideractivation.ProviderCommand) (provideractivation.ProviderCommand, error) {
 	snapshot, err := a.config.Read(ctx)
 	if err != nil {
 		return prior, err

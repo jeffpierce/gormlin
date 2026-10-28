@@ -23,24 +23,13 @@ func (a *ModelAdmin) RemoveModelBinding(ctx context.Context, request seam.Provid
 		return out, modelError(seam.CodeCancelled, "model_command_cancelled")
 	}
 	started := time.Now()
-	digest := removeModelRequestDigest(request, endpoint.PrincipalID)
-	command, found, err := a.readRemoveIntent(ctx, request, endpoint.PrincipalID, digest)
+	command, err := a.prepareRemoveModelCommand(ctx, request, endpoint)
 	if err != nil {
 		return out, err
 	}
-	if !found {
-		command, err = a.prepareRemoveModelCommand(ctx, request, endpoint)
-		if err != nil {
-			return out, err
-		}
-		command, err = a.saveRemoveIntent(ctx, request, endpoint.PrincipalID, digest, command)
-		if err != nil {
-			return out, err
-		}
-	}
 	a.log.Info("model binding removal admitted", "module", "config", "receipt", true, "command_id", request.CommandID,
 		"binding_id", request.TargetBinding.ModelBindingID, "route_id", request.TargetBinding.RouteInstanceID,
-		"route_generation", request.TargetBinding.RouteGeneration, "expected_revision", request.ExpectedRevision, "replayed_intent", found)
+		"route_generation", request.TargetBinding.RouteGeneration, "expected_revision", request.ExpectedRevision)
 	receipt, err := a.resources.Activation.ApplyProviders(ctx, command)
 	if err != nil {
 		a.log.Warn("model binding removal unconfirmed", "module", "config", "receipt", true, "command_id", request.CommandID, "cause", "activation_unconfirmed", "elapsed_ms", time.Since(started).Milliseconds())

@@ -5,17 +5,16 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-type connectionKey struct{ principal, command seam.OpaqueID }
 type connectionOperation struct{ cancel context.CancelFunc }
 
 // Tracking begins before lane dispatch, so cancellation also reaches queued work.
-func (a *EnrollmentAdmin) TrackConnection(id seam.OpaqueID, endpoint seam.SurfaceEndpoint) (context.Context, func()) {
+func (a *EnrollmentAdmin) TrackConnection(id seam.OpaqueID, _ seam.SurfaceEndpoint) (context.Context, func()) {
 	ctx, cancel := context.WithCancel(context.Background())
 	op := &connectionOperation{cancel}
-	key := connectionKey{endpoint.PrincipalID, id}
+	key := id
 	a.operationsMu.Lock()
 	if a.operations == nil {
-		a.operations = map[connectionKey]map[*connectionOperation]struct{}{}
+		a.operations = map[seam.OpaqueID]map[*connectionOperation]struct{}{}
 	}
 	if a.operations[key] == nil {
 		a.operations[key] = map[*connectionOperation]struct{}{}
@@ -41,13 +40,13 @@ func (a *EnrollmentAdmin) cancelConnections() {
 		}
 	}
 }
-func (a *EnrollmentAdmin) CancelConnection(ctx context.Context, id seam.OpaqueID, endpoint seam.SurfaceEndpoint) (seam.ConnectionCancelReply, error) {
+func (a *EnrollmentAdmin) CancelConnection(ctx context.Context, id seam.OpaqueID, _ seam.SurfaceEndpoint) (seam.ConnectionCancelReply, error) {
 	out := seam.ConnectionCancelReply{SchemaVersion: seam.ProviderRouteEnrollmentSchema, CommandID: id, Status: "not_running"}
 	if !enrollmentText(string(id)) {
 		return out, enrollmentError(seam.CodeProtocolUnqualified, "enrollment_cancel_identity_invalid")
 	}
 	a.operationsMu.Lock()
-	group := a.operations[connectionKey{endpoint.PrincipalID, id}]
+	group := a.operations[id]
 	for op := range group {
 		op.cancel()
 	}
@@ -55,11 +54,11 @@ func (a *EnrollmentAdmin) CancelConnection(ctx context.Context, id seam.OpaqueID
 	a.operationsMu.Unlock()
 	if active {
 		out.Status = "requested"
-		a.log.Info("provider connection cancellation requested", "module", "providerhost", "command_id", id, "principal_id", endpoint.PrincipalID)
+		a.log.Info("provider connection cancellation requested", "module", "providerhost", "command_id", id)
 		return out, nil
 	}
 	// Nothing running here and no stored command: nothing to cancel or look up.
-	a.log.Info("provider connection cancellation found nothing running", "module", "providerhost", "command_id", id, "principal_id", endpoint.PrincipalID)
+	a.log.Info("provider connection cancellation found nothing running", "module", "providerhost", "command_id", id)
 	return out, nil
 }
 func connectionContext(parent, operation context.Context) (context.Context, func()) {

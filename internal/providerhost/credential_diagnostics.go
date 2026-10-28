@@ -18,7 +18,7 @@ type CredentialSourcesDiagnostic struct {
 // CredentialSourcesDiagnostic returns the latest actual source observation
 // while one owned fresh read runs separately. A stalled source cannot occupy
 // the diagnostics lane or prevent queues/startup/errors being read.
-func (r *Resources) CredentialSourcesDiagnostic(discovery seam.CredentialDiscovery, principal seam.OpaqueID) CredentialSourcesDiagnostic {
+func (r *Resources) CredentialSourcesDiagnostic(discovery seam.CredentialDiscovery) CredentialSourcesDiagnostic {
 	if r == nil || discovery == nil {
 		return CredentialSourcesDiagnostic{Error: map[string]any{"cause": "credential_discovery_not_composed"}}
 	}
@@ -36,7 +36,7 @@ func (r *Resources) CredentialSourcesDiagnostic(discovery seam.CredentialDiscove
 	r.diagnosticSources.Observing = true
 	go func() {
 		defer finish()
-		observed, err := discovery.Discover(ctx, seam.CredentialDiscoveryRequest{PrincipalID: principal})
+		observed, err := discovery.Discover(ctx, seam.CredentialDiscoveryRequest{})
 		next := CredentialSourcesDiagnostic{Sources: observed.Sources, ObservedAt: observed.ObservedAt}
 		if err != nil {
 			var typed seam.TypedError
