@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"reflect"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -59,9 +58,6 @@ func (w *WorkDispatch) replay(ctx context.Context) (*seam.Accepted, error) {
 		// The prior invocation is the exact predecessor; this plan is the next
 		// not-yet-admitted successor, not a replay of the original dispatch.
 		return nil, nil
-	}
-	if stored.Invocation.RequestDigest != w.digest || !reflect.DeepEqual(stored.Invocation.Command, w.command) {
-		return nil, admissionConflict("work_dispatch_changed", "This work origin already has a different dispatch request.")
 	}
 	w.store.log.Info("conversation.work.dispatch_replayed", "module", "conversation", "work_origin_id", w.command.WorkOriginID, "invocation_id", stored.Invocation.InvocationID, "operation_id", stored.Invocation.Accepted.OperationID, "outcome", "replayed")
 	return &stored.Invocation.Accepted, nil

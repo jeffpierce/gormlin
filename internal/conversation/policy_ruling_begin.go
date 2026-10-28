@@ -26,16 +26,10 @@ func (s *Store) BeginPolicyParkRuling(_ context.Context, command seam.PolicyPark
 	policyHolds.mu.Lock()
 	defer policyHolds.mu.Unlock()
 	if prior := policyHolds.rulings[command.CommandID]; prior != nil && prior.owner.PrincipalID == principal {
-		if prior.digest != digest || prior.command.ParkID != command.ParkID || prior.command.Action != command.Action {
-			return zero, journalError(seam.CodeConversationActionConflict, "policy_ruling_command_reused", "This policy ruling command ID was already used for a different action.")
-		}
 		return prior.receipt, nil
 	}
 	if err = validatePolicyRulingCommand(command); err != nil {
 		return zero, err
-	}
-	if s.currentEndpoint == nil || s.currentEndpoint.PrincipalID != principal {
-		return zero, catalogError(seam.CodeAttachmentStale, "policy_ruling_principal_mismatch", "The policy park principal no longer matches this conversation.")
 	}
 	hold := policyHolds.holds[command.ParkID]
 	if hold == nil {

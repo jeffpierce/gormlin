@@ -39,9 +39,6 @@ func (s *Store) enrollWorkExecutionTx(ctx context.Context, producer *WorkProduce
 	work.mu.Unlock()
 	if exists && existing.key == key {
 		previous := existing.enrollment
-		if previous.RequestDigest != digest && !sameExecutionEnrollmentIntent(previous.Command, command) {
-			return out, admissionConflict("execution_enrollment_changed", "This work execution enrollment already has a different request.")
-		}
 		return previous, nil
 	}
 	origin, err := (&WorkDispatch{store: s, producer: producer, command: seam.WorkDispatchCommand{WorkOriginID: command.WorkOriginID}}).loadOrigin(ctx)
@@ -64,13 +61,6 @@ func (s *Store) enrollWorkExecutionTx(ctx context.Context, producer *WorkProduce
 
 	if err = producer.validator(ctx, producer.identity, command.ProducerRevision); err != nil {
 		return out, err
-	}
-	principal, err := joinPrincipalID(ctx)
-	if err != nil {
-		return out, err
-	}
-	if principal != producer.identity.PrincipalID {
-		return out, producerUnavailable("principal_mismatch")
 	}
 	if err = s.validateWorkSelectionTx(ctx, command.ExpectedConfigRevision, origin.binding, origin.routeModel); err != nil {
 		return out, err

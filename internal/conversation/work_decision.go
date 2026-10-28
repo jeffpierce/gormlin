@@ -3,7 +3,6 @@ package conversation
 import (
 	"context"
 	"errors"
-	"reflect"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -39,9 +38,6 @@ func (w *WorkDispatch) checkedDecision(ctx context.Context) (*seam.WorkAdmission
 		return nil, err
 	}
 	d := stored.Decision
-	if d.RequestDigest != w.digest || !reflect.DeepEqual(d.Command, w.command) {
-		return nil, admissionConflict("decision_changed", "This command already has a different admission decision.")
-	}
 	origin, err := w.loadOrigin(ctx)
 	if err != nil {
 		return nil, err

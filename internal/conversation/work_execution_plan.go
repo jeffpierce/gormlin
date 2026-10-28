@@ -115,13 +115,6 @@ func (s *Store) PrepareWorkExecutionPlan(ctx context.Context, p *WorkProducer, r
 	if err = p.validator(ctx, p.identity, r.ProducerRevision); err != nil {
 		return zero, typedAdmissionError(err, seam.CodeRouteUnavailable, seam.PhaseRouting, "producer_resource_refused", "The work producer resource is unavailable.")
 	}
-	principal, err := joinPrincipalID(ctx)
-	if err != nil {
-		return zero, err
-	}
-	if principal != p.identity.PrincipalID {
-		return zero, producerUnavailable("principal_mismatch")
-	}
 	origin, err := (&WorkDispatch{store: s, producer: p, command: seam.WorkDispatchCommand{WorkOriginID: r.WorkOriginID}}).loadOrigin(ctx)
 	if err != nil {
 		return zero, err

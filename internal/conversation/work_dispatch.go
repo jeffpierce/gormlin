@@ -182,13 +182,6 @@ func (w *WorkDispatch) BeginWorkDispatch(ctx context.Context, cmd seam.SendComma
 	if err = w.producer.validator(ctx, w.producer.identity, w.command.ProducerRevision); err != nil {
 		return nil, typedAdmissionError(err, seam.CodeRouteUnavailable, seam.PhaseRouting, "producer_resource_refused", "The work producer resource is unavailable.")
 	}
-	principal, err := joinPrincipalID(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if principal != w.producer.identity.PrincipalID || w.owner.PrincipalID != principal {
-		return nil, producerUnavailable("principal_mismatch")
-	}
 	if err = requireEndpointTx(ctx, w.owner); err != nil {
 		return nil, err
 	}

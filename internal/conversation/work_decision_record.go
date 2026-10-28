@@ -52,13 +52,6 @@ func (w *WorkDispatch) RecordWorkDecision(ctx context.Context, cmd seam.SendComm
 	if err = w.producer.validator(ctx, w.producer.identity, w.command.ProducerRevision); err != nil {
 		return nil, nil, typedAdmissionError(err, seam.CodeRouteUnavailable, seam.PhaseRouting, "producer_resource_refused", "The work producer resource is unavailable.")
 	}
-	principal, err := joinPrincipalID(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	if principal != w.producer.identity.PrincipalID || w.owner.PrincipalID != principal {
-		return nil, nil, producerUnavailable("principal_mismatch")
-	}
 	current, err := coordinateTx(ctx, w.command.Target.ConversationID)
 	if err != nil {
 		return nil, nil, err
