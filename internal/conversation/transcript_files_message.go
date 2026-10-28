@@ -93,6 +93,7 @@ func (f *TranscriptFiles) ReadEntry(ctx context.Context, conversationID string, 
 	}
 	return nil, errors.New("conversation transcript reference has an unsupported entry kind")
 }
+
 // ReadMessage returns every field of the committed message line a reference
 // names.
 func (f *TranscriptFiles) ReadMessage(ctx context.Context, conversationID string, ref TranscriptFileRef) (Message, error) {

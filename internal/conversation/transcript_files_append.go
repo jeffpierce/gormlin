@@ -49,6 +49,7 @@ func (f *TranscriptFiles) appendLine(conversationID string, line transcriptFileL
 	state.ordered = append(state.ordered, line)
 	return transcriptRef(line), nil
 }
+
 // transcriptRef addresses a cached line by the digest of its on-disk bytes.
 func transcriptRef(line transcriptFileLine) TranscriptFileRef {
 	return TranscriptFileRef{TranscriptID: line.TranscriptID, EntryID: line.EntryID, Digest: line.digest}
