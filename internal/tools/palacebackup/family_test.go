@@ -9,7 +9,7 @@ package palacebackup
 //
 //   - each of the five actions reaches its own service method with the payload as
 //     sent, and the receipt or result comes back VERBATIM — every digest, count,
-//     mismatch key, set id and `replayed` flag;
+//     mismatch key and set id;
 //   - THE PER-ACTION PARTITION HOLDS. The contract says fields "belonging to another
 //     action are rejected, not ignored", and this is the file that fails if the three
 //     command structs are ever collapsed into one: `databases` on a restore, `set_id`
@@ -97,7 +97,7 @@ func refusal(t *testing.T, err error) *Error {
 func fullReceipt() seam.PalaceBackupReceipt {
 	first := int64(41)
 	return seam.PalaceBackupReceipt{
-		CommandID: "bk-1", RequestDigest: "7c1de440", Action: "backup",
+		CommandID: "bk-1", Action: "backup",
 		SetID: "20260922T041500.000000000Z-7c1de440",
 		Databases: []seam.PalaceBackupDatabaseResult{
 			{Database: "prime", GenerationSequence: 7, GenerationDigest: "3f9a1c2b", GraphRevision: 2},
@@ -111,7 +111,7 @@ func fullReceipt() seam.PalaceBackupReceipt {
 			EdgesByClass: map[string]int{"1": 12, "3": 6}, MaintenanceReceipts: 2,
 			NextID: 42, GraphRevision: 2},
 		VerifyOK: true, MismatchKeys: []string{}, FirstDiffMemory: &first,
-		SavedAt: "2026-09-22T04:15:00Z", Replayed: false,
+		SavedAt: "2026-09-22T04:15:00Z",
 	}
 }
 
@@ -143,7 +143,7 @@ func TestBackupReachesTheServiceAndReturnsItsReceiptVerbatim(t *testing.T) {
 		t.Error("the rendered result is not marked untrusted_data")
 	}
 	receipt := out.Receipt
-	if receipt.SetID != "20260922T041500.000000000Z-7c1de440" || receipt.RequestDigest != "7c1de440" {
+	if receipt.SetID != "20260922T041500.000000000Z-7c1de440" {
 		t.Fatalf("the set identity changed in the rendering: %+v", receipt)
 	}
 	if receipt.ByteDigest != "3f9a1c2b" || receipt.StructureDigest != "91e4d0aa" {
@@ -165,9 +165,8 @@ func TestBackupReachesTheServiceAndReturnsItsReceiptVerbatim(t *testing.T) {
 		t.Fatalf("the count set changed in the rendering: %+v", receipt.Counts)
 	}
 	// verify_ok is the field palace_maintenance's repair gate reads.
-	if !receipt.VerifyOK || receipt.Replayed {
-		t.Fatalf("verify_ok/replayed changed in the rendering: ok=%v replayed=%v",
-			receipt.VerifyOK, receipt.Replayed)
+	if !receipt.VerifyOK {
+		t.Fatalf("verify_ok changed in the rendering: ok=%v", receipt.VerifyOK)
 	}
 }
 

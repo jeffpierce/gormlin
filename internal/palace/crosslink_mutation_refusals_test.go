@@ -44,10 +44,6 @@ func TestCrosslinkRequestRefusals(t *testing.T) {
 			in.Class = 9
 			return in
 		}},
-		{name: "missing fence", wantErr: "expected_revision_required", mutate: func(in seam.PalaceCrosslinkMutation) seam.PalaceCrosslinkMutation {
-			in.ExpectedRevision = nil
-			return in
-		}},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {

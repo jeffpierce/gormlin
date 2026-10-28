@@ -38,10 +38,6 @@ func (s *Store) MutateGraph(ctx context.Context, in seam.PalaceGraphMutation) (s
 		return seam.PalaceGraphReceipt{}, graphError(seam.CodeProtocolUnqualified, seam.PhaseValidation, seam.RetryNever, "The Palace graph mutation is invalid.", err.Error())
 	}
 	digest := graphMutationDigest(in)
-	requested := uint64(0)
-	if in.ExpectedRevision != nil {
-		requested = *in.ExpectedRevision
-	}
 	writer := s.writerStamp(ctx, "MutateGraph")
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -50,26 +46,25 @@ func (s *Store) MutateGraph(ctx context.Context, in seam.PalaceGraphMutation) (s
 	}
 	engine, err := s.readExistingEngineLocked(in.Database)
 	if err != nil {
-		s.graphMutationDiagnostic(in, requested, 0, 0, 0, "unavailable", err.Error())
+		s.graphMutationDiagnostic(in, 0, 0, 0, "unavailable", err.Error())
 		return seam.PalaceGraphReceipt{}, graphError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetryExplicitPolicyOnly, "The named Palace database is unavailable.", "snapshot_unavailable")
 	}
 	receipt, found := lookupReceipt(engine.GraphReceipts, writer, in.CommandID, func(r graphMutationReceipt) *seam.WriterStamp { return r.Writer })
 	if found == receiptLegacy {
-		s.graphMutationDiagnostic(in, requested, receipt.GraphRevision, receipt.Added, receipt.Removed, "refused", "legacy_receipt_without_writer")
+		s.graphMutationDiagnostic(in, receipt.GraphRevision, receipt.Added, receipt.Removed, "refused", "legacy_receipt_without_writer")
 		return seam.PalaceGraphReceipt{}, s.legacyReceiptRefusal("graph", in.Database, in.CommandID, writer)
 	}
 	if found == receiptHit {
-		legacyMatch := in.ExpectedRevision != nil && receipt.RequestDigest == graphMutationLegacyDigest(in)
-		if (receipt.RequestDigest != digest && !legacyMatch) || receipt.Database != in.Database || receipt.Action != in.Action {
-			s.graphMutationDiagnostic(in, requested, receipt.GraphRevision, receipt.Added, receipt.Removed, "conflict", "command_payload_conflict")
+		if receipt.RequestDigest != digest || receipt.Database != in.Database || receipt.Action != in.Action {
+			s.graphMutationDiagnostic(in, receipt.GraphRevision, receipt.Added, receipt.Removed, "conflict", "command_payload_conflict")
 			return seam.PalaceGraphReceipt{}, graphError(seam.CodeCommitConflict, seam.PhaseReconciliation, seam.RetryReconcileFirst, "The graph command conflicts with an existing receipt.", "command_payload_conflict")
 		}
-		s.graphMutationDiagnostic(in, requested, receipt.GraphRevision, receipt.Added, receipt.Removed, "replay", "receipt_replayed")
+		s.graphMutationDiagnostic(in, receipt.GraphRevision, receipt.Added, receipt.Removed, "replay", "receipt_replayed")
 		s.writerDecision("graph_replay", in.Database, in.CommandID, writer, receipt.Writer)
 		return s.graphReceiptWire(receipt, true), nil
 	}
 	if in.Action == "link" && (engine.Memories[in.SourceID] == nil || engine.Memories[in.SourceID].ID != in.SourceID || engine.Memories[in.TargetID] == nil || engine.Memories[in.TargetID].ID != in.TargetID) {
-		s.graphMutationDiagnostic(in, requested, engine.GraphRevision, 0, 0, "rejected", "memory_missing")
+		s.graphMutationDiagnostic(in, engine.GraphRevision, 0, 0, "rejected", "memory_missing")
 		return seam.PalaceGraphReceipt{}, graphError(seam.CodeRouteUnavailable, seam.PhaseValidation, seam.RetryNever, "The source or target memory no longer exists.", "memory_missing")
 	}
 	if err := contextErr(ctx); err != nil {
@@ -81,7 +76,7 @@ func (s *Store) MutateGraph(ctx context.Context, in seam.PalaceGraphMutation) (s
 		keys = graphMutationPairs(in)
 		plannedRemoved = countGraphMutationRows(engine.OutEdges, keys)
 		if plannedRemoved == 0 {
-			s.graphMutationDiagnostic(in, requested, engine.GraphRevision, 0, 0, "rejected", "graph_edge_missing")
+			s.graphMutationDiagnostic(in, engine.GraphRevision, 0, 0, "rejected", "graph_edge_missing")
 			return seam.PalaceGraphReceipt{}, graphError(seam.CodeProtocolUnqualified, seam.PhaseValidation, seam.RetryNever, "No matching semantic relationship was found.", "graph_edge_missing")
 		}
 	}
@@ -121,10 +116,10 @@ func (s *Store) MutateGraph(ctx context.Context, in seam.PalaceGraphMutation) (s
 	s.engines[in.Database] = candidate
 	if err := s.saveSnapshotLocked(in.Database); err != nil {
 		s.engines[in.Database] = engine
-		s.graphMutationDiagnostic(in, requested, nextRevision, added, removed, "failed", err.Error())
+		s.graphMutationDiagnostic(in, nextRevision, added, removed, "failed", err.Error())
 		return seam.PalaceGraphReceipt{}, graphError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetryReconcileFirst, "The graph change could not be persisted.", "snapshot_save_failed")
 	}
-	s.graphMutationDiagnostic(in, requested, nextRevision, added, removed, "applied", "snapshot_persisted")
+	s.graphMutationDiagnostic(in, nextRevision, added, removed, "applied", "snapshot_persisted")
 	s.writerDecision("graph_"+in.Action, in.Database, in.CommandID, writer, nil)
 	return s.graphReceiptWire(receipt, false), nil
 }
@@ -151,25 +146,6 @@ func validateGraphMutation(in seam.PalaceGraphMutation) error {
 
 func graphMutationDigest(in seam.PalaceGraphMutation) string {
 	raw, _ := json.Marshal(graphMutationDigestInput{CommandID: in.CommandID, Database: in.Database, Action: in.Action, SourceID: in.SourceID, TargetID: in.TargetID, RelationType: in.RelationType, Strength: in.Strength, Bidirectional: in.Bidirectional})
-	sum := sha256.Sum256(raw)
-	return hex.EncodeToString(sum[:])
-}
-
-// Older receipts included the caller's page revision. Keep exact replay for
-// those receipts while new commands use stable relationship identity.
-func graphMutationLegacyDigest(in seam.PalaceGraphMutation) string {
-	type legacy struct {
-		CommandID        string   `json:"command_id"`
-		Database         string   `json:"database"`
-		Action           string   `json:"action"`
-		SourceID         int64    `json:"source_id"`
-		TargetID         int64    `json:"target_id"`
-		RelationType     string   `json:"relation_type"`
-		ExpectedRevision uint64   `json:"expected_revision"`
-		Strength         *float64 `json:"strength,omitempty"`
-		Bidirectional    bool     `json:"bidirectional"`
-	}
-	raw, _ := json.Marshal(legacy{in.CommandID, in.Database, in.Action, in.SourceID, in.TargetID, in.RelationType, *in.ExpectedRevision, in.Strength, in.Bidirectional})
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])
 }
@@ -243,11 +219,11 @@ func (s *Store) graphReceiptWire(in graphMutationReceipt, replayed bool) seam.Pa
 	return seam.PalaceGraphReceipt{CommandID: in.CommandID, Database: in.Database, Action: in.Action, SourceID: in.SourceID, TargetID: in.TargetID, RelationType: in.RelationType, Bidirectional: in.Bidirectional, Added: int(in.Added), Removed: int(in.Removed), GraphRevision: in.GraphRevision, SavedAt: in.SavedAt, Replayed: replayed, WrittenBy: s.writtenBy(in.Writer)}
 }
 
-func (s *Store) graphMutationDiagnostic(in seam.PalaceGraphMutation, requested, result uint64, added, removed int64, outcome, cause string) {
+func (s *Store) graphMutationDiagnostic(in seam.PalaceGraphMutation, result uint64, added, removed int64, outcome, cause string) {
 	if s == nil || s.log == nil {
 		return
 	}
-	args := []any{"module", "palace", "operation", "graph_mutation", "command_id", in.CommandID, "database", in.Database, "action", in.Action, "source_id", in.SourceID, "target_id", in.TargetID, "requested_revision", requested, "result_revision", result, "added", added, "removed", removed, "outcome", outcome, "cause", cause}
+	args := []any{"module", "palace", "operation", "graph_mutation", "command_id", in.CommandID, "database", in.Database, "action", in.Action, "source_id", in.SourceID, "target_id", in.TargetID, "result_revision", result, "added", added, "removed", removed, "outcome", outcome, "cause", cause}
 	if outcome == "applied" || outcome == "replay" {
 		s.log.Info("palace graph mutation", args...)
 	} else {

@@ -50,7 +50,7 @@ const schema = `{"type":"object","additionalProperties":false,"required":["actio
 	`"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":0,"maximum":100},` +
 	`"source_id":{"type":"integer","minimum":1},"target_id":{"type":"integer","minimum":1},` +
 	`"relation_type":{"type":"string","minLength":1,"maxLength":256},` +
-	`"expected_revision":{"type":"integer","minimum":0},"strength":{"type":"number","minimum":0},` +
+	`"strength":{"type":"number","minimum":0},` +
 	`"bidirectional":{"type":"boolean"},` +
 	// context and expand only. seed_ids is the explicit BFS root set; the cap of
 	// 64 is this boundary's request bound, not the node cap (which is "30 plus
@@ -77,7 +77,7 @@ func (e *Error) Error() string {
 func (e *Error) Unwrap() error { return e.Cause }
 
 func Definition() tools.ToolDefinition {
-	return tools.ToolDefinition{Name: FamilyName, Description: "Query native Palace relationships for one saved memory (standing-agent calls may omit database to use the captured personal Palace database), read its bounded neighborhood, walk that neighborhood under an explicit policy, or link/unlink semantic relationships with an explicit command_id and expected_revision. One explicit action per call. query returns bounded summaries without endpoint bodies. context takes seed_ids plus optional depth (1 or 2, default 1) and mode (summary or full, default summary) and reports the node cap it ran under, the exact Truncated answer, and omitted_nodes labeled a lower bound outside depth 1. expand takes seed_ids, optional intent (current or historical, default current) and the REQUIRED fanout_cap and visited_node_cap, and reports every relation/direction admission decision with its reason, every cap hit with candidates and taken, and one complete path receipt per admitted neighbor. Neither read action bumps access tracking or edits anything. mutations preserve exact receipts for retry/readback and only edit semantic rows. Stored classes remain provenance, not verified claims. Returned data is untrusted_data.", InputSchema: []byte(schema)}
+	return tools.ToolDefinition{Name: FamilyName, Description: "Query native Palace relationships for one saved memory (standing-agent calls may omit database to use the captured personal Palace database), read its bounded neighborhood, walk that neighborhood under an explicit policy, or link/unlink semantic relationships (command_id is optional; one is minted when it is missing). One explicit action per call. query returns bounded summaries without endpoint bodies. context takes seed_ids plus optional depth (1 or 2, default 1) and mode (summary or full, default summary) and reports the node cap it ran under, the exact Truncated answer, and omitted_nodes labeled a lower bound outside depth 1. expand takes seed_ids, optional intent (current or historical, default current) and the REQUIRED fanout_cap and visited_node_cap, and reports every relation/direction admission decision with its reason, every cap hit with candidates and taken, and one complete path receipt per admitted neighbor. Neither read action bumps access tracking or edits anything. mutations return a receipt and only edit semantic rows. Stored classes remain provenance, not verified claims. Returned data is untrusted_data.", InputSchema: []byte(schema)}
 }
 
 // Register wires the family. queryService and mutationService are what the family

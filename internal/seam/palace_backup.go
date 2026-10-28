@@ -115,7 +115,6 @@ type PalaceBackupReceipt struct {
 	FormatVersion   int                          `json:"format_version,omitempty"`
 	ManifestDigest  string                       `json:"manifest_digest,omitempty"`
 	CommandID       string                       `json:"command_id"`
-	RequestDigest   string                       `json:"request_digest"`
 	Action          string                       `json:"action"`
 	SetID           string                       `json:"set_id"`
 	Databases       []PalaceBackupDatabaseResult `json:"databases"`
@@ -130,7 +129,6 @@ type PalaceBackupReceipt struct {
 	FirstDiffEdge   *PalaceBackupEdgeTriple      `json:"first_differing_edge,omitempty"`
 	TargetPath      string                       `json:"target_path,omitempty"`
 	SavedAt         string                       `json:"saved_at"`
-	Replayed        bool                         `json:"replayed"`
 }
 
 // PalaceBackupListQuery optionally narrows a list to sets that name one

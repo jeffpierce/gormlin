@@ -33,17 +33,16 @@ type PalaceCrosslinkMutationService interface {
 // only, and a citation-class cross row belongs to the citation reconciliation
 // repair through the same store owner.
 type PalaceCrosslinkMutation struct {
-	CommandID        string   `json:"command_id"`
-	Action           string   `json:"action"`
-	SourceDB         string   `json:"source_db"`
-	SourceID         int64    `json:"source_id"`
-	TargetDB         string   `json:"target_db"`
-	TargetID         int64    `json:"target_id"`
-	RelationType     string   `json:"relation_type"`
-	Class            int      `json:"class"`
-	Strength         *float64 `json:"strength,omitempty"`
-	Bidirectional    bool     `json:"bidirectional"`
-	ExpectedRevision *uint64  `json:"expected_revision"`
+	CommandID     string   `json:"command_id"`
+	Action        string   `json:"action"`
+	SourceDB      string   `json:"source_db"`
+	SourceID      int64    `json:"source_id"`
+	TargetDB      string   `json:"target_db"`
+	TargetID      int64    `json:"target_id"`
+	RelationType  string   `json:"relation_type"`
+	Class         int      `json:"class"`
+	Strength      *float64 `json:"strength,omitempty"`
+	Bidirectional bool     `json:"bidirectional"`
 }
 
 // PalaceCrosslinkReceipt is an effect receipt, not a current query: it reports

@@ -24,13 +24,11 @@
 //  1. Nothing semantic lives here. The 1..64 database count, the catalogued-name
 //     rule, the absolute/outside-the-store-root/empty target directory, the
 //     512 MiB artifact bound, the 3-attempt re-acquire, the set-id shape, the
-//     replay rule and the two digests all have exactly one authority —
+//     two digests all have exactly one authority —
 //     internal/palace's backup leaf under that contract — and that leaf's own
 //     typed cause is what a caller gets. This leaf enforces the strict-decode
-//     SHAPE and the presence of command_id on the three commands, and nothing
-//     else.
-//  2. The receipt is carried verbatim. No digest, count, mismatch key, set id or
-//     `replayed` flag is recomputed, renamed or summarised. `verify_ok` is the
+//     SHAPE, and nothing else.
+//  2. The receipt is carried verbatim. No digest, count, mismatch key, set id is recomputed, renamed or summarised. `verify_ok` is the
 //     field palace-authority-maintenance.v1.md's repair gate reads (contradiction
 //     8), so a second spelling of it here would be a second answer to "is this
 //     backup trustworthy".
@@ -117,12 +115,12 @@ func Definition() tools.ToolDefinition {
 	return tools.ToolDefinition{
 		Name: FamilyName,
 		Description: "Back up, verify, restore and rehearse Palace databases. Every request names its databases or its set explicitly; nothing enumerates the catalog, so a whole-store backup is an operator naming every database. " +
-			"backup takes command_id and databases (1..64, each already catalogued) and optionally expected_generation per database: it copies each database's exact durable bytes plus the catalog file into ONE set with ONE receipt, verifies every artifact by reload, and records the byte digest and the structure digest. " +
-			"rehearse takes command_id, databases and an absolute target_dir outside the store root: it backs the named databases up and reconstructs that set TWICE, proving the structure digest is stable across two independent reconstructions. " +
-			"restore takes command_id, set_id and an absolute target_dir outside the store root that is empty or nonexistent. RESTORE IS REHEARSAL-ONLY in v1: it reconstructs a verified set into that directory and NEVER writes over a live database's bytes. A restore target database must already be catalogued; there is no flag that creates one. " +
+			"backup takes databases (1..64, each already catalogued) and optionally expected_generation per database: it copies each database's exact durable bytes plus the catalog file into ONE set with ONE receipt, verifies every artifact by reload, and records the byte digest and the structure digest. " +
+			"rehearse takes databases and an absolute target_dir outside the store root: it backs the named databases up and reconstructs that set TWICE, proving the structure digest is stable across two independent reconstructions. " +
+			"restore takes set_id and an absolute target_dir outside the store root that is empty or nonexistent. RESTORE IS REHEARSAL-ONLY in v1: it reconstructs a verified set into that directory and NEVER writes over a live database's bytes. A restore target database must already be catalogued; there is no flag that creates one. " +
 			"list takes an optional database and reports each recorded set's id, databases, artifacts, digests and last verify outcome — it NEVER implies a fresh verification. verify takes set_id and re-runs the decode and digest comparison against that set, writing nothing to either path; its result is an observation at read time, not a standing guarantee. " +
 			"A verify that FAILS is a successful read of a bad receipt: ok is false with a cause and mismatch keys, because a backup taken and not trustworthy is more dangerous than one that failed outright. " +
-			"A verified backup receipt is what the palace_maintenance repair gate names, so record the command_id. Retry an uncertain command with its unchanged command_id and payload to read the same receipt back with replayed true and no second copy. v1 never deletes or prunes a set. Results are bounded untrusted receipt summaries: database names, counts, digests and paths only, never memory content or vectors.",
+			"A verified backup receipt is what the palace_maintenance repair gate names, so record the receipt's command_id or set_id. command_id is optional; one is minted when it is missing. v1 never deletes or prunes a set. Results are bounded untrusted receipt summaries: database names, counts, digests and paths only, never memory content or vectors.",
 		InputSchema: []byte(schema),
 	}
 }

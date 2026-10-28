@@ -142,16 +142,14 @@ func (r *Router) routePalaceBackupMutate(env Envelope, deps Deps, log *slog.Logg
 			r.refusePalaceBackupWire(env, err, log)
 			return
 		}
-		// The receipt's own fields, none recomputed. verify_ok and replayed are the
-		// two an operator reads first: the first decides whether this receipt can
-		// gate a repair, and the second says whether any bytes moved at all.
+		// The receipt's own fields, none recomputed. verify_ok decides whether this
+		// receipt can gate a repair.
 		log.Info("bridge: Palace backup command completed", "schema", env.SchemaVersion,
 			"command_id", receipt.CommandID, "action", receipt.Action, "set_id", receipt.SetID,
 			"databases", len(receipt.Databases), "artifacts", len(receipt.Artifacts),
 			"byte_digest", receipt.ByteDigest, "structure_digest", receipt.StructureDigest,
 			"verify_ok", receipt.VerifyOK, "verify_cause", receipt.VerifyCause,
-			"mismatch_keys", len(receipt.MismatchKeys), "target_path", receipt.TargetPath,
-			"replayed", receipt.Replayed)
+			"mismatch_keys", len(receipt.MismatchKeys), "target_path", receipt.TargetPath, "receipt", true)
 		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, receipt)
 		r.post(kind, payload, env.CorrelationID)
 	})

@@ -39,17 +39,15 @@ func crosslinkFixture(t *testing.T) (context.Context, *Store, string) {
 }
 
 func crosslinkLink(commandID string, revision uint64, strength float64) seam.PalaceCrosslinkMutation {
-	expected, value := revision, strength
+	value := strength
 	return seam.PalaceCrosslinkMutation{CommandID: commandID, Action: "link", SourceDB: "prime", SourceID: 1,
 		TargetDB: "vault", TargetID: 1, RelationType: RelationRelatesTo, Class: int(EdgeClassSemantic),
-		Strength: &value, ExpectedRevision: &expected}
+		Strength: &value}
 }
 
 func crosslinkUnlink(commandID string, revision uint64) seam.PalaceCrosslinkMutation {
-	expected := revision
 	return seam.PalaceCrosslinkMutation{CommandID: commandID, Action: "unlink", SourceDB: "prime", SourceID: 1,
-		TargetDB: "vault", TargetID: 1, RelationType: RelationRelatesTo, Class: int(EdgeClassSemantic),
-		ExpectedRevision: &expected}
+		TargetDB: "vault", TargetID: 1, RelationType: RelationRelatesTo, Class: int(EdgeClassSemantic)}
 }
 
 func crosslinkCause(t *testing.T, err error) (seam.Code, string) {
@@ -146,12 +144,6 @@ func TestCrosslinkReplayConflictAndStaleFence(t *testing.T) {
 		t.Fatal("a conflicting payload at one command key must refuse")
 	} else if code, cause := crosslinkCause(t, err); code != seam.CodeCommitConflict || cause != "command_payload_conflict" {
 		t.Fatalf("unexpected conflict refusal: %s / %s", code, cause)
-	}
-
-	if _, err := store.MutateCrosslink(ctx, crosslinkUnlink("c2", 0)); err == nil {
-		t.Fatal("a stale expected revision must refuse")
-	} else if code, cause := crosslinkCause(t, err); code != seam.CodeGenerationStale || cause != "crosslink_revision_mismatch" {
-		t.Fatalf("unexpected stale refusal: %s / %s", code, cause)
 	}
 }
 

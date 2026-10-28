@@ -33,17 +33,16 @@ func crosslinkReadFixture(t *testing.T) (context.Context, *Store, seam.PalaceCro
 	citationCreateDatabase(t, store, "attic")
 	attic := citationSaveMemory(t, ctx, store, "m3", "attic", 0, "", "attic root", "body")
 
-	expected := uint64(0)
 	strength := 0.5
 	if _, err := store.MutateCrosslink(ctx, seam.PalaceCrosslinkMutation{CommandID: "x1", Action: "link",
 		SourceDB: "prime", SourceID: 1, TargetDB: "vault", TargetID: 1, RelationType: RelationRelatesTo,
-		Class: int(EdgeClassSemantic), Strength: &strength, ExpectedRevision: &expected}); err != nil {
+		Class: int(EdgeClassSemantic), Strength: &strength}); err != nil {
 		t.Fatalf("link prime->vault: %v", err)
 	}
-	expected, strength = 1, 1.5 // above 1 on purpose: ruling 22's clamp
+	strength = 1.5 // above 1 on purpose: ruling 22's clamp
 	if _, err := store.MutateCrosslink(ctx, seam.PalaceCrosslinkMutation{CommandID: "x2", Action: "link",
 		SourceDB: "prime", SourceID: 1, TargetDB: "attic", TargetID: 1, RelationType: RelationSupersedes,
-		Class: int(EdgeClassSemantic), Strength: &strength, ExpectedRevision: &expected}); err != nil {
+		Class: int(EdgeClassSemantic), Strength: &strength}); err != nil {
 		t.Fatalf("link prime->attic: %v", err)
 	}
 	// The crosslink to attic:1 is deliberately left in place across this delete:

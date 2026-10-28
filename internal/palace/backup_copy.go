@@ -17,6 +17,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
@@ -147,11 +148,8 @@ func (s *Store) backupOneDatabase(ctx context.Context, database, setDir, expecte
 	return backupArtifactCopy{}, Generation{}, backupGenerationMovedError()
 }
 
-func backupSetID(now time.Time, requestDigest string) string {
+func backupSetID(now time.Time, commandID string) string {
 	stamp := now.UTC().Format("20060102T150405.000000000Z")
-	prefix := requestDigest
-	if len(prefix) > 8 {
-		prefix = prefix[:8]
-	}
-	return stamp + "-" + prefix
+	sum := sha256.Sum256([]byte(commandID))
+	return stamp + "-" + hex.EncodeToString(sum[:4])
 }

@@ -65,16 +65,14 @@ func (f *graphContextFixture) memory(subject string) int64 {
 func (f *graphContextFixture) link(source, target int64) {
 	f.t.Helper()
 	strength := 1.0
-	expected := f.revision
 	receipt, err := f.store.MutateGraph(f.ctx, seam.PalaceGraphMutation{
-		CommandID:        f.nextCommandID(),
-		Database:         "main",
-		Action:           "link",
-		SourceID:         source,
-		TargetID:         target,
-		RelationType:     RelationRelatesTo,
-		ExpectedRevision: &expected,
-		Strength:         &strength,
+		CommandID:    f.nextCommandID(),
+		Database:     "main",
+		Action:       "link",
+		SourceID:     source,
+		TargetID:     target,
+		RelationType: RelationRelatesTo,
+		Strength:     &strength,
 	})
 	if err != nil {
 		f.t.Fatalf("MutateGraph(%d->%d): %v", source, target, err)

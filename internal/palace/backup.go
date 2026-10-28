@@ -22,37 +22,32 @@ var _ seam.PalaceBackupService = (*Store)(nil)
 // into one new set, verifies each by reload, and records one receipt.
 func (s *Store) Backup(ctx context.Context, in seam.PalaceBackupMutation) (seam.PalaceBackupReceipt, error) {
 	in.Action = "backup"
+	in.CommandID = backupCommandID(in.CommandID)
 	writer := s.writerStamp(ctx, "Backup")
 	if err := validBackupMutation(in); err != nil {
+		return seam.PalaceBackupReceipt{}, err
+	}
+	if err := s.backupCommandFree(in.CommandID, writer); err != nil {
 		return seam.PalaceBackupReceipt{}, err
 	}
 	databases, err := normalizedDatabases(in.Databases)
 	if err != nil {
 		return seam.PalaceBackupReceipt{}, err
 	}
-	requestDigest := backupRequestDigest(in)
-	if replayed, ok, err := s.backupReplay(in.CommandID, requestDigest, writer); err != nil {
-		return seam.PalaceBackupReceipt{}, err
-	} else if ok {
-		return backupReceiptToWire(replayed, true), nil
-	}
-
-	return s.backupV2(ctx, in, writer, requestDigest, databases)
+	return s.backupV2(ctx, in, writer, databases)
 }
 
 // Restore reconstructs a named set into an empty target directory. v1 is
 // rehearsal-only (ruling 15): the live store is never opened for writing.
 func (s *Store) Restore(ctx context.Context, in seam.PalaceBackupMutation) (seam.PalaceBackupReceipt, error) {
 	in.Action = "restore"
+	in.CommandID = backupCommandID(in.CommandID)
 	writer := s.writerStamp(ctx, "Restore")
 	if err := validBackupMutation(in); err != nil {
 		return seam.PalaceBackupReceipt{}, err
 	}
-	requestDigest := backupRequestDigest(in)
-	if replayed, ok, err := s.backupReplay(in.CommandID, requestDigest, writer); err != nil {
+	if err := s.backupCommandFree(in.CommandID, writer); err != nil {
 		return seam.PalaceBackupReceipt{}, err
-	} else if ok {
-		return backupReceiptToWire(replayed, true), nil
 	}
 	source, found, err := s.backupLedgerBySetID(in.SetID)
 	if err != nil {
@@ -65,7 +60,7 @@ func (s *Store) Restore(ctx context.Context, in seam.PalaceBackupMutation) (seam
 	if err != nil {
 		return seam.PalaceBackupReceipt{}, err
 	}
-	receipt := backupReceipt{CommandID: in.CommandID, RequestDigest: requestDigest, Action: "restore", SetID: source.SetID,
+	receipt := backupReceipt{CommandID: in.CommandID, Action: "restore", SetID: source.SetID,
 		FormatVersion: source.FormatVersion, ManifestDigest: source.ManifestDigest,
 		Databases: source.Databases, Artifacts: source.Artifacts, ByteDigest: result.byteDigest, StructureDigest: result.structureDigest,
 		Counts: result.counts, VerifyOK: result.ok, VerifyCause: result.cause, MismatchKeys: result.mismatchKeys,
@@ -74,7 +69,7 @@ func (s *Store) Restore(ctx context.Context, in seam.PalaceBackupMutation) (seam
 		return seam.PalaceBackupReceipt{}, backupConflictError("the Palace restore receipt could not be persisted")
 	}
 	s.backupDiagnostic("info", "palace_restore", receipt, ternary(result.ok, "ok", "mismatch"), result.cause)
-	return backupReceiptToWire(receipt, false), nil
+	return backupReceiptToWire(receipt), nil
 }
 
 // Rehearse backs up the named (current) databases and reconstructs that set
@@ -82,22 +77,19 @@ func (s *Store) Restore(ctx context.Context, in seam.PalaceBackupMutation) (seam
 // reconstructions.
 func (s *Store) Rehearse(ctx context.Context, in seam.PalaceBackupMutation) (seam.PalaceBackupReceipt, error) {
 	in.Action = "rehearse"
+	in.CommandID = backupCommandID(in.CommandID)
 	writer := s.writerStamp(ctx, "Rehearse")
 	if err := validBackupMutation(in); err != nil {
+		return seam.PalaceBackupReceipt{}, err
+	}
+	if err := s.backupCommandFree(in.CommandID, writer); err != nil {
 		return seam.PalaceBackupReceipt{}, err
 	}
 	databases, err := normalizedDatabases(in.Databases)
 	if err != nil {
 		return seam.PalaceBackupReceipt{}, err
 	}
-	requestDigest := backupRequestDigest(in)
-	if replayed, ok, err := s.backupReplay(in.CommandID, requestDigest, writer); err != nil {
-		return seam.PalaceBackupReceipt{}, err
-	} else if ok {
-		return backupReceiptToWire(replayed, true), nil
-	}
-
-	return s.rehearseV2(ctx, in, writer, requestDigest, databases)
+	return s.rehearseV2(ctx, in, writer, databases)
 }
 
 // ListBackups reports every recorded set; it never implies a fresh
@@ -143,24 +135,6 @@ func (s *Store) VerifyBackup(_ context.Context, in seam.PalaceBackupVerifyQuery)
 	return seam.PalaceBackupVerifyResult{SetID: receipt.SetID, Databases: databases, ByteDigest: byteDigest,
 		StructureDigest: structureDigest, Counts: countsToWire(counts), OK: ok, Cause: cause, MismatchKeys: mismatchKeys,
 		VerifiedAt: backupNow()}, nil
-}
-
-// backupReplay is the "under the Store's owner lock, the same database set
-// plus command id plus exact normalized request digest replays the original
-// receipt before any generation check" rule. The ledger's own mutex is the
-// owner lock here (backup_ledger.go); it never runs the copy or decode work.
-func (s *Store) backupReplay(commandID, requestDigest string, writer seam.WriterStamp) (backupReceipt, bool, error) {
-	existing, found, err := s.backupLedgerLookup(commandID, writer)
-	if err != nil {
-		return backupReceipt{}, false, backupLedgerFailure(err)
-	}
-	if !found {
-		return backupReceipt{}, false, nil
-	}
-	if existing.RequestDigest != requestDigest {
-		return backupReceipt{}, false, backupConflictError("the Palace backup command id conflicts with a different prior request")
-	}
-	return existing, true, nil
 }
 
 func receiptNamesDatabase(receipt backupReceipt, database string) bool {

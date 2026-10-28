@@ -15,7 +15,6 @@ func Definition() tools.ToolDefinition {
 		InputSchema: json.RawMessage(fmt.Sprintf(`{"type":"object","properties":{
 			"action":{"type":"string","enum":["list","status","output","cancel"]},
 			"job_id":{"type":"string","minLength":1},"job_attempt_id":{"type":"string","minLength":1},
-			"expected_revision":{"type":"integer","minimum":1},
 			"cursor":{"description":"Opaque string for list; nonnegative integer byte offset for output.","oneOf":[{"type":"string"},{"type":"integer","minimum":0}]},
 			"limit":{"type":"integer","minimum":1,"maximum":100},
 			"max_bytes":{"type":"integer","minimum":1,"maximum":%d}

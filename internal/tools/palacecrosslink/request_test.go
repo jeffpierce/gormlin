@@ -45,7 +45,7 @@ func TestDecodeKeepsQueryAndMutationFieldsApart(t *testing.T) {
 	decodeCause(t, `{"action":"follow","database":"prime","memory_id":1,"databases":["prime"],"class":1}`)
 	// A mutation carrying a query field.
 	decodeCause(t, `{"action":"link","command_id":"c1","database":"prime","source_db":"prime","source_id":1,`+
-		`"target_db":"vault","target_id":1,"relation_type":"relates_to","class":1,"strength":1,"expected_revision":0}`)
+		`"target_db":"vault","target_id":1,"relation_type":"relates_to","class":1,"strength":1}`)
 	// query never takes a scope: it resolves no foreign endpoint.
 	decodeCause(t, `{"action":"query","database":"prime","memory_id":1,"databases":["prime"]}`)
 	// follow always needs one, and it must include the database being followed.
@@ -54,15 +54,12 @@ func TestDecodeKeepsQueryAndMutationFieldsApart(t *testing.T) {
 	// unlink takes no strength and no bidirectional flag: both would travel in the
 	// request digest while changing nothing about the removal.
 	decodeCause(t, `{"action":"unlink","command_id":"c1","source_db":"prime","source_id":1,"target_db":"vault",`+
-		`"target_id":1,"relation_type":"relates_to","class":1,"expected_revision":1,"strength":1}`)
+		`"target_id":1,"relation_type":"relates_to","class":1,"strength":1}`)
 	decodeCause(t, `{"action":"unlink","command_id":"c1","source_db":"prime","source_id":1,"target_db":"vault",`+
-		`"target_id":1,"relation_type":"relates_to","class":1,"expected_revision":1,"bidirectional":true}`)
+		`"target_id":1,"relation_type":"relates_to","class":1,"bidirectional":true}`)
 	// A same-database crosslink refuses at the tool, as it does at the command.
 	decodeCause(t, `{"action":"link","command_id":"c1","source_db":"prime","source_id":1,"target_db":"prime",`+
-		`"target_id":2,"relation_type":"relates_to","class":1,"strength":1,"expected_revision":0}`)
-	// expected_revision is required, so an omitted fence is never an unfenced edit.
-	decodeCause(t, `{"action":"link","command_id":"c1","source_db":"prime","source_id":1,"target_db":"vault",`+
-		`"target_id":1,"relation_type":"relates_to","class":1,"strength":1}`)
+		`"target_id":2,"relation_type":"relates_to","class":1,"strength":1}`)
 }
 
 func TestDecodeBuildsTheSeamRequests(t *testing.T) {
@@ -89,7 +86,7 @@ func TestDecodeBuildsTheSeamRequests(t *testing.T) {
 
 	p, err = decode(json.RawMessage(`{"action":"link","command_id":"c1","source_db":"prime","source_id":1,` +
 		`"target_db":"vault","target_id":2,"relation_type":"relates_to","class":1,"strength":1.5,` +
-		`"bidirectional":true,"expected_revision":3}`))
+		`"bidirectional":true}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,19 +97,13 @@ func TestDecodeBuildsTheSeamRequests(t *testing.T) {
 	if mutation.Strength == nil || *mutation.Strength != 1.5 {
 		t.Fatalf("mutation strength = %v, want 1.5 preserved for ruling 22's clamp", mutation.Strength)
 	}
-	if mutation.ExpectedRevision == nil || *mutation.ExpectedRevision != 3 {
-		t.Fatalf("mutation expected_revision = %v, want a present 3", mutation.ExpectedRevision)
-	}
-
-	// A zero fence is a real value and must survive as a present pointer, so
-	// omission stays distinguishable from revision 0.
 	p, err = decode(json.RawMessage(`{"action":"unlink","command_id":"c2","source_db":"prime","source_id":1,` +
-		`"target_db":"vault","target_id":2,"relation_type":"relates_to","class":1,"expected_revision":0}`))
+		`"target_db":"vault","target_id":2,"relation_type":"relates_to","class":1}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	unlink := p.mutation()
-	if unlink.ExpectedRevision == nil || *unlink.ExpectedRevision != 0 || unlink.Strength != nil {
-		t.Fatalf("unlink = %+v, want a present zero fence and no strength", unlink)
+	if unlink.Strength != nil {
+		t.Fatalf("unlink = %+v, want no strength", unlink)
 	}
 }

@@ -21,15 +21,14 @@ type request struct {
 }
 
 type mutationRequest struct {
-	Action           string   `json:"action"`
-	CommandID        string   `json:"command_id"`
-	Database         string   `json:"database"`
-	SourceID         int64    `json:"source_id"`
-	TargetID         int64    `json:"target_id"`
-	RelationType     string   `json:"relation_type"`
-	ExpectedRevision *uint64  `json:"expected_revision"`
-	Strength         *float64 `json:"strength,omitempty"`
-	Bidirectional    bool     `json:"bidirectional"`
+	Action        string   `json:"action"`
+	CommandID     string   `json:"command_id"`
+	Database      string   `json:"database"`
+	SourceID      int64    `json:"source_id"`
+	TargetID      int64    `json:"target_id"`
+	RelationType  string   `json:"relation_type"`
+	Strength      *float64 `json:"strength,omitempty"`
+	Bidirectional bool     `json:"bidirectional"`
 }
 
 const maxArguments = 16 << 10
@@ -88,17 +87,17 @@ func decodeMutation(raw []byte) (mutationRequest, error) {
 	if p.Action != "link" && p.Action != "unlink" {
 		return mutationRequest{}, invalid("action must be link or unlink")
 	}
+	if p.CommandID == "" {
+		p.CommandID = "graph-" + string(seam.NewOpaqueID())
+	}
 	if strings.TrimSpace(p.CommandID) == "" || len([]byte(p.CommandID)) > 128 || !utf8.ValidString(p.CommandID) {
-		return mutationRequest{}, invalid("mutation requires a bounded command_id")
+		return mutationRequest{}, invalid("command_id must be a bounded nonblank value")
 	}
 	if p.Database != "" && p.Database != strings.TrimSpace(p.Database) {
 		return mutationRequest{}, invalid("mutation database must not contain surrounding whitespace")
 	}
 	if p.SourceID <= 0 || p.TargetID <= 0 || strings.TrimSpace(p.RelationType) == "" || len([]byte(p.RelationType)) > 256 || !utf8.ValidString(p.RelationType) {
 		return mutationRequest{}, invalid("mutation requires positive IDs and a bounded relation_type")
-	}
-	if p.ExpectedRevision == nil {
-		return mutationRequest{}, invalid("mutation requires expected_revision")
 	}
 	if p.Action == "link" {
 		if p.Strength == nil || math.IsNaN(*p.Strength) || math.IsInf(*p.Strength, 0) || *p.Strength < 0 {
@@ -117,7 +116,7 @@ func decodeMutation(raw []byte) (mutationRequest, error) {
 }
 
 func (p mutationRequest) mutation() seam.PalaceGraphMutation {
-	return seam.PalaceGraphMutation{CommandID: p.CommandID, Database: p.Database, Action: p.Action, SourceID: p.SourceID, TargetID: p.TargetID, RelationType: p.RelationType, ExpectedRevision: p.ExpectedRevision, Strength: p.Strength, Bidirectional: p.Bidirectional}
+	return seam.PalaceGraphMutation{CommandID: p.CommandID, Database: p.Database, Action: p.Action, SourceID: p.SourceID, TargetID: p.TargetID, RelationType: p.RelationType, Strength: p.Strength, Bidirectional: p.Bidirectional}
 }
 
 func invalid(message string) error {

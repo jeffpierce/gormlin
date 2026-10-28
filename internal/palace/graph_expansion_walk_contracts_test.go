@@ -74,11 +74,11 @@ func (f *expansionFixture) memory(subject string) int64 {
 
 func (f *expansionFixture) link(source, target int64, relation string) {
 	f.t.Helper()
-	strength, expected := 1.0, f.revision
+	strength := 1.0
 	receipt, err := f.store.MutateGraph(f.ctx, seam.PalaceGraphMutation{
 		CommandID: f.nextCommandID(), Database: "main", Action: "link",
 		SourceID: source, TargetID: target, RelationType: relation,
-		ExpectedRevision: &expected, Strength: &strength,
+		Strength: &strength,
 	})
 	if err != nil {
 		f.t.Fatalf("MutateGraph(%d-%s->%d): %v", source, relation, target, err)

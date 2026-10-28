@@ -3,7 +3,7 @@ import { validateGraphMutation } from '../bridge/palaceGraphMutationRequests';
 
 const PREFIX = 'gormlin.graph-mutation.pending.v1:';
 const MAX_ENTRY_BYTES = 4096;
-const GRAPH_MUTATION_KEYS = ['action', 'bidirectional', 'command_id', 'database', 'expected_revision', 'relation_type', 'source_id', 'target_id', 'strength'] as const;
+const GRAPH_MUTATION_KEYS = ['action', 'bidirectional', 'command_id', 'database', 'relation_type', 'source_id', 'target_id', 'strength'] as const;
 
 export interface PendingGraphMutation { readonly payload: GraphMutation; readonly raw: string }
 export class GraphMutationRecoveryError extends Error { readonly kind = 'recovery-storage'; }

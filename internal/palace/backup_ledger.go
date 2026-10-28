@@ -34,20 +34,20 @@ var backupLedgerMu sync.Mutex
 // unexported type: encoding/gob ignores unexported fields even in a private
 // type, the convention every other receipt family in this package uses.
 type backupReceipt struct {
-	CommandID, RequestDigest, Action, SetID string
-	FormatVersion                           int
-	ManifestDigest                          string
-	Databases                               []backupDatabaseResult
-	Artifacts                               []backupArtifactRecord
-	ByteDigest, StructureDigest             string
-	Counts                                  backupCounts
-	VerifyOK                                bool
-	VerifyCause                             string
-	MismatchKeys                            []string
-	FirstDiffMemoryID                       *int64
-	FirstDiffEdge                           *PalaceBackupEdgeTripleLocal
-	TargetPath                              string
-	SavedAt                                 string
+	CommandID, Action, SetID    string
+	FormatVersion               int
+	ManifestDigest              string
+	Databases                   []backupDatabaseResult
+	Artifacts                   []backupArtifactRecord
+	ByteDigest, StructureDigest string
+	Counts                      backupCounts
+	VerifyOK                    bool
+	VerifyCause                 string
+	MismatchKeys                []string
+	FirstDiffMemoryID           *int64
+	FirstDiffEdge               *PalaceBackupEdgeTripleLocal
+	TargetPath                  string
+	SavedAt                     string
 	// Writer is the receipt's key principal and replayed provenance. nil marks
 	// a receipt stored before writer tracking (bare command_id key).
 	Writer *seam.WriterStamp
@@ -124,28 +124,6 @@ func (s *Store) saveBackupLedger(ledger backupLedgerFile) error {
 	return os.Rename(tmp, path)
 }
 
-// backupLedgerLookup answers a replay check for the caller's own
-// (principal, command_id) pair: found and identical-payload means replay;
-// found and different means a conflicting command key. A pre-tracking receipt
-// holding the same bare command_id is refused with the plain legacy message
-// (a typed error), never replayed to this caller.
-func (s *Store) backupLedgerLookup(commandID string, writer seam.WriterStamp) (backupReceipt, bool, error) {
-	backupLedgerMu.Lock()
-	defer backupLedgerMu.Unlock()
-	ledger, err := s.loadBackupLedger()
-	if err != nil {
-		return backupReceipt{}, false, err
-	}
-	receipt, found := lookupReceipt(ledger.Receipts, writer, commandID, backupReceiptWriter)
-	if found == receiptLegacy {
-		return backupReceipt{}, false, s.legacyReceiptRefusal("backup", "", commandID, writer)
-	}
-	if found == receiptHit {
-		s.writerDecision("backup_replay", "", commandID, writer, receipt.Writer)
-	}
-	return receipt, found == receiptHit, nil
-}
-
 // backupLedgerFindCommand reads a backup receipt by the command id an operator
 // names (the repair gate's backup_receipt_id). It is a read of verified
 // evidence, not a command: the caller's own receipt wins, otherwise the most
@@ -170,21 +148,7 @@ func (s *Store) backupLedgerFindCommand(commandID string, writer seam.WriterStam
 	return best, found, nil
 }
 
-// backupLedgerFailure keeps a typed refusal (such as the legacy-receipt one)
-// as itself and turns every other ledger failure into the unreadable error.
-func backupLedgerFailure(err error) error {
-	var typed seam.TypedError
-	if errors.As(err, &typed) {
-		return err
-	}
-	return backupUnreadableError("the Palace backup ledger is unreadable")
-}
-
-// backupLedgerRecord writes one receipt after its artifacts are in place. A
-// second write under the same command ID with the identical RequestDigest is
-// tolerated as an idempotent no-op (a concurrent replay of the same work);
-// any other collision is the caller's ERR-COMMIT-CONFLICT to raise before
-// calling this.
+// backupLedgerRecord writes one receipt after its artifacts are in place.
 func (s *Store) backupLedgerRecord(receipt backupReceipt, writer seam.WriterStamp) error {
 	backupLedgerMu.Lock()
 	defer backupLedgerMu.Unlock()
@@ -194,12 +158,31 @@ func (s *Store) backupLedgerRecord(receipt backupReceipt, writer seam.WriterStam
 	}
 	receipt.Writer = stampPtr(writer)
 	key := receiptKeyFor(receipt.Writer, receipt.CommandID)
-	if existing, ok := ledger.Receipts[key]; ok && existing.RequestDigest != receipt.RequestDigest {
-		return errors.New("palace: backup command id conflicts with an existing receipt")
+	if _, ok := ledger.Receipts[key]; ok {
+		// Overwriting would orphan the earlier set's receipt, which the repair
+		// gate finds backups by.
+		return errors.New("palace: backup command id already holds a receipt")
 	}
 	ledger.Receipts[key] = receipt
 	s.writerDecision("backup_"+receipt.Action, "", receipt.CommandID, writer, nil)
 	return s.saveBackupLedger(ledger)
+}
+
+// backupCommandFree refuses a command id that already names a receipt before
+// any artifact is written: a second receipt under it would replace the first,
+// and that earlier set would drop out of the list and the repair gate.
+// backupLedgerRecord repeats the test under the same lock as the write.
+func (s *Store) backupCommandFree(commandID string, writer seam.WriterStamp) error {
+	backupLedgerMu.Lock()
+	defer backupLedgerMu.Unlock()
+	ledger, err := s.loadBackupLedger()
+	if err != nil {
+		return backupUnreadableError("the Palace backup ledger is unreadable")
+	}
+	if _, ok := ledger.Receipts[receiptKeyFor(stampPtr(writer), commandID)]; ok {
+		return backupConflictError("the Palace backup command id already names an earlier receipt; omit command_id to have a new one minted")
+	}
+	return nil
 }
 
 // backupLedgerAll returns every recorded receipt, for list, in no particular

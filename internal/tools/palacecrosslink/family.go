@@ -47,8 +47,7 @@ const schema = `{"type":"object","additionalProperties":false,"required":["actio
 	`"source_db":{"type":"string","minLength":1,"maxLength":256},"source_id":{"type":"integer","minimum":1},` +
 	`"target_db":{"type":"string","minLength":1,"maxLength":256},"target_id":{"type":"integer","minimum":1},` +
 	`"relation_type":{"type":"string","minLength":1,"maxLength":256},"class":{"type":"integer"},` +
-	`"strength":{"type":"number","minimum":0},"bidirectional":{"type":"boolean"},` +
-	`"expected_revision":{"type":"integer","minimum":0}}}`
+	`"strength":{"type":"number","minimum":0},"bidirectional":{"type":"boolean"}}}`
 
 type Error struct {
 	Code    seam.Code
@@ -75,9 +74,9 @@ func Definition() tools.ToolDefinition {
 			"query lists the crosslinks incident to one memory in one database; a standing-agent call may omit database to use its captured personal Palace database, and query resolves no foreign endpoint. " +
 			"follow additionally resolves endpoints, but only inside the databases you name explicitly in databases (at most 16); " +
 			"an endpoint in a database you did not name is reported out_of_scope, and one whose database was read but whose memory is gone is reported missing. " +
-			"link and unlink require a new command_id and the exact expected_revision from a prior read, name one exact tuple (source_db, source_id, target_db, target_id, relation_type, class), " +
+			"link and unlink name one exact tuple (source_db, source_id, target_db, target_id, relation_type, class), " +
 			"accept the semantic class only, and refuse a same-database edge — same-database relationships belong to palace_graph. " +
-			"Retry an uncertain mutation with its unchanged command_id and payload to read the same receipt back. " +
+			"command_id is optional; one is minted when it is missing. " +
 			"A stored class is provenance, not a verified claim. Results are bounded untrusted summaries with exact database and crosslink-revision provenance, never memory bodies.",
 		InputSchema: []byte(schema),
 	}

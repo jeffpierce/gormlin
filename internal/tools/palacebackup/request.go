@@ -28,15 +28,8 @@ package palacebackup
 // decided what was written — an accepted field that does nothing is an unobserved
 // state, and here it would be an unobserved state about which bytes moved.
 //
-// ★ command_id IS REQUIRED ON THE THREE COMMANDS, AND THIS LEAF REFUSES ITS
-// ABSENCE. It is the replay key: "the same database set plus command ID plus exact
-// normalized request digest replays the original receipt before any generation
-// check, including after reopen, and takes no second copy". A command sent without
-// one cannot be retried safely after an ambiguous cancellation, which is the exact
-// situation the key exists for, so an absent command_id is refused here by name
-// rather than reaching a copier that would take bytes no caller can address. The
-// backup leaf validates its content (nonblank UTF-8, at most 128 bytes); this
-// leaf only refuses its ABSENCE, and says which action needed it.
+// command_id is optional on the three commands: it only names the receipt, and
+// the palace backup leaf mints one when it is missing.
 //
 // Nothing else is refused here. Whether a target directory is absolute, outside
 // the store root and empty, whether a database is catalogued, and whether a set id
@@ -145,9 +138,6 @@ func decodeMutation(raw []byte, action string) (mutationRequest, error) {
 			"backup takes action, command_id, databases and the optional expected_generation only; set_id and target_dir belong to restore"); err != nil {
 			return mutationRequest{}, err
 		}
-		if err := requireCommandID(p.CommandID, actionBackup); err != nil {
-			return mutationRequest{}, err
-		}
 		return mutationRequest{mutation: seam.PalaceBackupMutation{CommandID: p.CommandID, Action: actionBackup,
 			Databases: copyNames(p.Databases), ExpectedGeneration: copyGenerations(p.ExpectedGeneration)}}, nil
 	case actionRestore:
@@ -156,18 +146,12 @@ func decodeMutation(raw []byte, action string) (mutationRequest, error) {
 			"restore takes action, command_id, set_id and target_dir only; the restored databases are the set's own, so databases and expected_generation are refused"); err != nil {
 			return mutationRequest{}, err
 		}
-		if err := requireCommandID(p.CommandID, actionRestore); err != nil {
-			return mutationRequest{}, err
-		}
 		return mutationRequest{mutation: seam.PalaceBackupMutation{CommandID: p.CommandID, Action: actionRestore,
 			SetID: p.SetID, TargetDir: p.TargetDir}}, nil
 	default:
 		var p rehearseRequest
 		if err := strictDecode(raw, &p, actionRehearse,
 			"rehearse takes action, command_id, databases and target_dir only; it makes its own set, so set_id and expected_generation are refused"); err != nil {
-			return mutationRequest{}, err
-		}
-		if err := requireCommandID(p.CommandID, actionRehearse); err != nil {
 			return mutationRequest{}, err
 		}
 		return mutationRequest{mutation: seam.PalaceBackupMutation{CommandID: p.CommandID, Action: actionRehearse,
@@ -199,16 +183,6 @@ func decodeVerify(raw []byte) (verifyRequest, error) {
 
 func (p listRequest) query() seam.PalaceBackupListQuery     { return p.PalaceBackupListQuery }
 func (p verifyRequest) query() seam.PalaceBackupVerifyQuery { return p.PalaceBackupVerifyQuery }
-
-// requireCommandID is the one refusal this leaf makes on its own account, for the
-// reason stated in the file header: the replay key must be present before any
-// bytes are copied or installed.
-func requireCommandID(commandID, action string) error {
-	if commandID == "" {
-		return invalid("Palace backup " + action + " requires command_id: it is the replay key that lets an uncertain command be retried without a second copy")
-	}
-	return nil
-}
 
 func copyNames(names []string) []string {
 	if names == nil {

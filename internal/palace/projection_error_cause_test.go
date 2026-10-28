@@ -243,7 +243,7 @@ func TestEveryProjectionProducerClassifiesItsOwnRefusal(t *testing.T) {
 			producer: "backup (malformed mutation)",
 			want:     seam.RefusalMalformedRequest,
 			refuse: func(t *testing.T) error {
-				_, err := causeStore(t).Backup(ctx, seam.PalaceBackupMutation{Databases: []string{"main"}})
+				_, err := causeStore(t).Backup(ctx, seam.PalaceBackupMutation{Databases: []string{"main"}, SetID: "not-a-backup-field"})
 				return err
 			},
 		},
