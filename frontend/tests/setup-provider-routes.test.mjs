@@ -39,9 +39,9 @@ const screenFor = async (id, sources) => routeScreen(providerRoute(id), await re
 
 test('the dropdown is Jeff 12:43\'s route list, in his order', () => {
   assert.deepEqual(PROVIDER_ROUTES.map((route) => route.id),
-    ['claude-subscription', 'claude-api', 'openai-codex', 'openai-api', 'gemini-api', 'ollama-cloud', 'ollama-local']);
+    ['claude-subscription', 'claude-api', 'openai-codex', 'openai-api', 'gemini-api', 'ollama-cloud', 'ollama-signed-in', 'ollama-local']);
   assert.deepEqual(PROVIDER_ROUTES.map((route) => route.label),
-    ['Claude subscription', 'Claude API', 'OpenAI Codex', 'OpenAI API', 'Gemini API', 'Ollama Cloud', 'Ollama (local)']);
+    ['Claude subscription', 'Claude API', 'OpenAI Codex', 'OpenAI API', 'Gemini API', 'Ollama Cloud', 'Ollama Cloud (signed in)', 'Ollama (local)']);
   // Key guidance is mandatory wherever a paste field can appear, and meaningless where none can.
   for (const route of PROVIDER_ROUTES) {
     assert.equal(route.enrollment === 'pasted-key', route.keyGuidance !== undefined, route.id);

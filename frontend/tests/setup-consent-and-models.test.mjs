@@ -118,8 +118,8 @@ test('question 2 lists the models the mocked host returned, first one selected',
   assert.ok(markup.includes('<option value="claude-opus-4" selected="">Claude Opus 4</option>'), markup);
   // No display name: the id is the label, never a blank row.
   assert.ok(markup.includes('<option value="claude-sonnet-4">claude-sonnet-4</option>'), markup);
-  // Provider inventory candidates stay selectable without an eligibility suffix.
-  assert.ok(markup.includes('<option value="legacy-1">Legacy</option>'), markup);
+  // Rows the provider marks unavailable for chat are not offered as a starting model.
+  assert.equal(markup.includes('legacy-1'), false, markup);
   assert.equal(markup.includes('chat support unconfirmed'), false, markup);
   // Nothing to type: no text input anywhere on the screen.
   assert.equal(markup.includes('<input'), false, markup);
