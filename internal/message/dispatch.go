@@ -215,6 +215,8 @@ func (a *Authority) finishProviderDispatch(dispatchCtx context.Context, job *dis
 	})
 	if dispatchFailureWins(outcome, dispatchCtx.Err()) {
 		typedErr = *outcome.Failure
+	} else if terminalOutcome != seam.OutcomeCancelled {
+		typedErr = hostSinkFailure(typedErr, dispatchErr)
 	}
 	if terminalOutcome == seam.OutcomeFailed && phase == seam.PhaseValidation &&
 		outcome.Started != nil && !*outcome.Started && !job.possibleProviderEffect {
