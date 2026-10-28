@@ -20,7 +20,7 @@ func completionReceipts(g *goal) []seam.GoalReceipt {
 // CompletionAccountingReceiptsForAttempt resolves exact memberships and
 // completed receipts whose revision includes each membership.
 func (s *Store) CompletionAccountingReceiptsForAttempt(ctx context.Context, attempt seam.OpaqueID) ([]seam.GoalCompletionAccountingRef, error) {
-	if s == nil || s.ledger == nil || attempt == "" {
+	if s == nil || s.homes == nil || attempt == "" {
 		return nil, fmt.Errorf("goals: exact usage attempt is required")
 	}
 	goals, err := s.all()
@@ -48,7 +48,7 @@ func (s *Store) CompletionAccountingReceiptsForAttempt(ctx context.Context, atte
 }
 
 func (s *Store) CompletionAccountingReceiptsForGoal(ctx context.Context, principal, goalID seam.OpaqueID) ([]seam.GoalReceipt, error) {
-	if s == nil || s.ledger == nil || principal == "" || goalID == "" {
+	if s == nil || s.homes == nil || principal == "" || goalID == "" {
 		return nil, fmt.Errorf("goals: exact principal and goal are required")
 	}
 	g, err := s.load(goalID)
@@ -68,7 +68,7 @@ func (s *Store) CompletionAccountingReceiptsForGoal(ctx context.Context, princip
 // CompletedAccountingRecoveryPage walks every completed goal in stable keyset
 // order. The caller owns the background lifetime and repeats until cursor empty.
 func (s *Store) CompletedAccountingRecoveryPage(ctx context.Context, cursor string, limit int) (seam.GoalAccountingRecoveryPage, error) {
-	if s == nil || s.ledger == nil {
+	if s == nil || s.homes == nil {
 		return seam.GoalAccountingRecoveryPage{}, fmt.Errorf("goals: authority unavailable")
 	}
 	if limit == 0 {

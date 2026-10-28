@@ -21,7 +21,7 @@ var ErrContinuationInactive = errors.New("goal is no longer active")
 // process memory that ends with the process, guarded by mu together with
 // every goal file write.
 type Store struct {
-	ledger   *homes.Homes // kept for ledger.Homes(); wave C replaces it with *homes.Homes
+	homes    *homes.Homes
 	resolver seam.GoalTargetResolver
 	log      *slog.Logger
 
@@ -34,11 +34,11 @@ func NewStore(l *homes.Homes, resolver seam.GoalTargetResolver, log *slog.Logger
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Store{ledger: l, resolver: resolver, log: log, started: time.Now().UTC(), ops: newOpMemory()}
+	return &Store{homes: l, resolver: resolver, log: log, started: time.Now().UTC(), ops: newOpMemory()}
 }
 
 func (s *Store) ReadGoal(ctx context.Context, q seam.GoalReadQuery) (seam.GoalReadReply, error) {
-	if s == nil || s.ledger == nil {
+	if s == nil || s.homes == nil {
 		return seam.GoalReadReply{}, fmt.Errorf("goals: authority unavailable")
 	}
 	if q.GoalID == "" && (q.PrincipalID == "" || q.StandingAgentID == "") {

@@ -17,26 +17,18 @@ type Options struct {
 	// SourceRoot is deliberately explicit: callers select the old profile.
 	SourceRoot string
 	TargetRoot string
-	// SourceLedgerPath is retired: nothing reads or copies a ledger file now.
-	// The field stays only until the callers are cleaned up (wave C).
-	SourceLedgerPath string
 }
 
 // Receipt reports path and integrity metadata without profile contents.
+// Adoption copies the data root folder and nothing else.
 type Receipt struct {
 	Outcome       string
 	RecoveryCause string
 	SourceRoot    string
 	TargetRoot    string
-	// SourceLedgerRelative, TargetLedgerRelative, CopyID and LedgerBackup are
-	// retired and always zero: adoption copies the data root folder and nothing
-	// else. They stay until the callers are cleaned up (wave C).
-	SourceLedgerRelative string
-	TargetLedgerRelative string
 	// RelocationRoots are the source roots whose owned paths may still be
 	// present in the copied settings.
 	RelocationRoots []string
-	CopyID          string
 	FileCount       int64
 	ByteCount       int64
 	TreeSHA256      string

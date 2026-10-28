@@ -17,7 +17,7 @@ type alertProjection struct {
 // ReadProjection reads preferences, events, Discord delivery state and the
 // current hold count at one moment from settings, jobs and process memory.
 func (s *Store) ReadProjection(ctx context.Context) (alertProjection, error) {
-	if s == nil || s.ledger == nil {
+	if s == nil || s.homes == nil {
 		return alertProjection{}, fmt.Errorf("alerts: projection authority unavailable")
 	}
 	var out alertProjection

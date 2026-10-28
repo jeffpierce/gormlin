@@ -17,7 +17,7 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 				Action: command.Action, Actor: caller.Actor, SourceOperation: caller.SourceOperationID}, "failed", resultErr)
 		}
 	}()
-	if s == nil || s.ledger == nil {
+	if s == nil || s.homes == nil {
 		return seam.GoalReceipt{}, fmt.Errorf("goals: authority unavailable")
 	}
 	if err := validateCommand(command, caller); err != nil {

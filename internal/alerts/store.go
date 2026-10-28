@@ -16,7 +16,7 @@ import (
 // the delivery state of this run. Events are rebuilt from jobs and recorded
 // by their owners; nothing here survives an exit except preferences.
 type Store struct {
-	ledger *homes.Homes // kept only for Homes(); wave C replaces it with *homes.Homes
+	homes *homes.Homes
 	log    *slog.Logger
 
 	mu         sync.Mutex
@@ -31,7 +31,7 @@ func NewStore(l *homes.Homes, log *slog.Logger) *Store {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Store{ledger: l, log: log, revision: 1,
+	return &Store{homes: l, log: log, revision: 1,
 		recorded: map[string]seam.AlertEvent{}, deliveries: map[string]*deliveryState{},
 		discord: map[string]*discordPin{}, attempts: map[string]*discordAttempt{}}
 }
@@ -50,7 +50,7 @@ func defaultEnabled(kind seam.AlertEventKind, channel seam.AlertChannel) bool {
 }
 
 func (s *Store) Preferences(ctx context.Context) ([]seam.AlertPreference, error) {
-	if s == nil || s.ledger == nil {
+	if s == nil || s.homes == nil {
 		return nil, fmt.Errorf("alerts: preference authority unavailable")
 	}
 	return s.readPreferences()
@@ -67,7 +67,7 @@ func (s *Store) Apply(ctx context.Context, cmd seam.AlertPreferenceCommand) (sea
 	if err := preferenceError(cmd.EventKind, cmd.Channel); err != nil {
 		return seam.AlertApplyReceipt{}, err
 	}
-	if s == nil || s.ledger == nil {
+	if s == nil || s.homes == nil {
 		return seam.AlertApplyReceipt{}, fmt.Errorf("alerts: preference authority unavailable")
 	}
 	s.mu.Lock()
