@@ -83,7 +83,7 @@ func (s *Store) SetConversationWorkspace(ctx context.Context, cmd seam.SetConver
 		}
 	}
 	return s.catalogAction(ctx, "workspace-set", cmd.CatalogActionOwner, cmd, func(ctx context.Context, r *seam.ConversationMutation) error {
-		a, err := validateAttachmentTx(ctx, seam.AttachmentCoordinate{Endpoint: cmd.Endpoint, AttachmentID: cmd.AttachmentID, AttachmentRevision: cmd.ExpectedAttachmentRevision, ConversationID: cmd.ConversationID})
+		a, err := validateAttachmentTx(ctx, cmd.AttachmentID)
 		if err != nil {
 			return err
 		}

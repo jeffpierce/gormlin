@@ -22,7 +22,6 @@ type ChildStopReceipt struct {
 	Child         ConversationCoordinate `json:"child"`
 	Parent        ConversationCoordinate `json:"parent"`
 	Outcome       Outcome                `json:"outcome"`
-	RequestDigest string                 `json:"request_digest"`
 	CreatedAt     time.Time              `json:"created_at"`
 }
 

@@ -19,22 +19,18 @@ func (s *Store) PrepareWorkExecutionPlan(ctx context.Context, p *WorkProducer, r
 	if r.ProducerRevision <= 0 || r.ExpectedConfigRevision == 0 || r.ExpectedConfigRevision > uint64(^uint64(0)>>1) || r.Target.Generation < 0 || (r.PreviousCommandID != "" && !boundedIdentity(string(r.PreviousCommandID), 512)) {
 		return zero, admissionProtocol("execution_plan_shape", "The requested plan coordinate is invalid.")
 	}
-	key, err := producerKey(p.identity)
-	if err != nil {
-		return zero, err
-	}
 	workAdmitMu.Lock()
 	defer workAdmitMu.Unlock()
-	if err = p.validFor(s); err != nil {
+	if err := p.validFor(s); err != nil {
 		return zero, err
 	}
-	en, err := s.readExecutionEnrollment(ctx, key, r.WorkOriginID)
+	en, err := s.readExecutionEnrollment(ctx, r.WorkOriginID)
 	if err != nil {
 		return zero, err
 	}
 	var continuationSequence uint64
 	var previousOperation, rolloverCommand seam.OpaqueID
-	if inv, e := readLatestWorkInvocationTx(ctx, key, r.WorkOriginID); e == nil {
+	if inv, e := readLatestWorkInvocationTx(ctx, r.WorkOriginID); e == nil {
 		if err = readOriginalWorkResultTx(ctx, &inv); err != nil {
 			return zero, err
 		}

@@ -18,7 +18,7 @@ func (s *Store) PublishChildResultWithHook(ctx context.Context, producer *WorkPr
 	if err = producer.validFor(s); err != nil {
 		return out, err
 	}
-	cmd, _, digest, err := canonicalizeChildPublication(input)
+	cmd, err := canonicalizeChildPublication(input)
 	if err != nil {
 		return out, err
 	}
@@ -67,7 +67,7 @@ func (s *Store) PublishChildResultWithHook(ctx context.Context, producer *WorkPr
 	if err != nil {
 		return out, err
 	}
-	out = seam.ChildResultPublication{SchemaVersion: seam.ChildResultPublicationSchema, CommandID: cmd.CommandID, ReceiptID: seam.NewOpaqueID(), ResultID: obs.ResultID, ResultReceiptID: obs.ReceiptID, Wake: wake, RequestDigest: digest, CreatedAt: time.Now().UTC()}
+	out = seam.ChildResultPublication{SchemaVersion: seam.ChildResultPublicationSchema, CommandID: cmd.CommandID, ReceiptID: seam.NewOpaqueID(), ResultID: obs.ResultID, ResultReceiptID: obs.ReceiptID, Wake: wake, CreatedAt: time.Now().UTC()}
 	frame, err := s.appendChildResultFrameTx(ctx, producer, out)
 	if err != nil {
 		return out, err

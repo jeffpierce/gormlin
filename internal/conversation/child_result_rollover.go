@@ -86,13 +86,9 @@ func (s *Store) admitChildResultWakeTx(ctx context.Context, producer *WorkProduc
 		return seam.WakeAdmission{}, err
 	}
 	cmd.Destination = destination
-	canonical, accepted, digest, err := canonicalizeWakeCommand(cmd)
+	canonical, err := canonicalizeWakeCommand(cmd)
 	if err != nil {
 		return seam.WakeAdmission{}, err
 	}
-	key, err := producerKey(producer.identity)
-	if err != nil {
-		return seam.WakeAdmission{}, admissionProtocol("identity_digest", "The producer identity could not be recorded.")
-	}
-	return s.admitWakeTxWithSource(ctx, producer, canonical, accepted, digest, key, moved)
+	return s.admitWakeTxWithSource(ctx, producer, canonical, moved)
 }

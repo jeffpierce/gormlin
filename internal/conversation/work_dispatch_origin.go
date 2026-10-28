@@ -33,15 +33,14 @@ func loadOriginForIdentityTx(_ context.Context, identity seam.WorkProducerIdenti
 }
 
 func (w *WorkDispatch) replay(ctx context.Context) (*seam.Accepted, error) {
-	key, err := producerKey(w.producer.identity)
-	if err != nil {
-		return nil, err
-	}
-	var stored workInvocationStored
+	var (
+		stored workInvocationStored
+		err    error
+	)
 	if w.command.Sequence > 1 {
-		stored, err = readLatestWorkInvocationTx(ctx, key, w.command.WorkOriginID, w.store.transcriptFiles)
+		stored, err = readLatestWorkInvocationTx(ctx, w.command.WorkOriginID, w.store.transcriptFiles)
 	} else {
-		stored, err = readWorkInvocationTx(ctx, key, w.command.WorkOriginID)
+		stored, err = readWorkInvocationTx(ctx, w.command.WorkOriginID)
 	}
 	if err != nil {
 		var typed seam.TypedError

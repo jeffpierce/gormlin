@@ -126,11 +126,7 @@ func resolveChildOutcomeTx(ctx context.Context, producer *WorkProducer, originID
 }
 
 func resolveAdmissionDecisionTx(ctx context.Context, producer *WorkProducer, evidence childOriginEvidence, out *seam.ChildResultObservation) error {
-	key, err := producerKey(producer.identity)
-	if err != nil {
-		return err
-	}
-	d, err := readWorkDecisionTx(ctx, key, out.ChildWorkOriginID, out.Source.DecisionCommandID)
+	d, err := readWorkDecisionTx(ctx, out.ChildWorkOriginID, out.Source.DecisionCommandID)
 	if err != nil {
 		return err
 	}

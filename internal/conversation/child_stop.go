@@ -48,10 +48,6 @@ func (s *Store) StopUnadmittedChild(ctx context.Context, producer *WorkProducer,
 	if !boundedIdentity(string(command.CommandID), 512) || !boundedIdentity(string(command.ChildWorkOriginID), 512) || command.ProducerRevision <= 0 {
 		return out, admissionProtocol("child_stop_shape", "The child stop command is invalid.")
 	}
-	key, err := producerKey(producer.identity)
-	if err != nil {
-		return out, err
-	}
 	st, err := s.children()
 	if err != nil {
 		return out, err
@@ -70,7 +66,7 @@ func (s *Store) StopUnadmittedChild(ctx context.Context, producer *WorkProducer,
 	if err != nil {
 		return out, err
 	}
-	invocation, invocationErr := readWorkInvocationTx(ctx, key, command.ChildWorkOriginID)
+	invocation, invocationErr := readWorkInvocationTx(ctx, command.ChildWorkOriginID)
 	if invocationErr == nil {
 		if err = qualifyChildStopProducer(ctx, producer, command.ProducerRevision); err != nil {
 			return out, err

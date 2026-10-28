@@ -23,7 +23,7 @@ func (s *Store) SetConversationTabPreference(ctx context.Context, cmd seam.Conve
 		return seam.ConversationMutation{}, catalogError(seam.CodeProtocolUnqualified, "presentation_field", "A tab preference changes exactly one field.")
 	}
 	return s.catalogAction(ctx, action, cmd.CatalogActionOwner, cmd, func(ctx context.Context, r *seam.ConversationMutation) error {
-		a, err := validateAttachmentTx(ctx, seam.AttachmentCoordinate{Endpoint: cmd.Endpoint, AttachmentID: cmd.AttachmentID, AttachmentRevision: cmd.ExpectedAttachmentRevision, ConversationID: cmd.ConversationID})
+		a, err := validateAttachmentTx(ctx, cmd.AttachmentID)
 		if err != nil {
 			return err
 		}
@@ -62,7 +62,7 @@ func (s *Store) SetConversationTabPreference(ctx context.Context, cmd seam.Conve
 func (s *Store) DuplicateConversation(ctx context.Context, cmd seam.DuplicateConversationCommand) (seam.ConversationMutation, error) {
 	var copied *copiedModelChoice
 	result, err := s.catalogAction(ctx, "duplicate", cmd.CatalogActionOwner, cmd, func(ctx context.Context, r *seam.ConversationMutation) error {
-		if _, err := validateAttachmentTx(ctx, seam.AttachmentCoordinate{Endpoint: cmd.Endpoint, AttachmentID: cmd.AttachmentID, AttachmentRevision: cmd.ExpectedAttachmentRevision, ConversationID: cmd.ConversationID}); err != nil {
+		if _, err := validateAttachmentTx(ctx, cmd.AttachmentID); err != nil {
 			return err
 		}
 		source, err := coordinateTx(ctx, cmd.ConversationID)

@@ -2,9 +2,6 @@ package conversation
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"unicode/utf8"
 
@@ -92,15 +89,6 @@ func producerUnavailable(reason string) error {
 		Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction,
 		Message:         "The work producer is unavailable.",
 		UnderlyingCause: seam.UnderlyingCause{Source: "internal/conversation", Type: reason}}
-}
-
-func producerKey(identity seam.WorkProducerIdentity) (string, error) {
-	body, err := json.Marshal(identity)
-	if err != nil {
-		return "", err
-	}
-	sum := sha256.Sum256(body)
-	return hex.EncodeToString(sum[:]), nil
 }
 
 func typedAdmissionError(err error, code seam.Code, phase seam.Phase, reason, message string) error {

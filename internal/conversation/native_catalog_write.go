@@ -74,7 +74,7 @@ func (s *Store) cancelNativeCatalogTx(ctx context.Context, cmd seam.NativeCatalo
 	if stored.state != "pending" {
 		return nativeCatalogStale("refresh_not_pending", "The pending native catalog refresh is no longer pending.")
 	}
-	attachment, err := validateAttachmentTx(ctx, cmd.AttachmentCoordinate)
+	attachment, err := validateAttachmentTx(ctx, cmd.AttachmentCoordinate.AttachmentID)
 	if err != nil {
 		return err
 	}

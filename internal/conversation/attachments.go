@@ -34,8 +34,8 @@ func openAttachmentTx(_ context.Context, endpoint seam.SurfaceEndpoint, conversa
 }
 
 // validateAttachmentTx looks up the live attachment by id.
-func validateAttachmentTx(_ context.Context, coordinate seam.AttachmentCoordinate) (seam.ConversationAttachment, error) {
-	a, ok := liveAttachmentByID(coordinate.AttachmentID)
+func validateAttachmentTx(_ context.Context, attachmentID seam.OpaqueID) (seam.ConversationAttachment, error) {
+	a, ok := liveAttachmentByID(attachmentID)
 	if !ok {
 		return a, catalogError(seam.CodeAttachmentStale, "attachment_missing", "The conversation attachment no longer exists in this process.")
 	}
@@ -43,7 +43,7 @@ func validateAttachmentTx(_ context.Context, coordinate seam.AttachmentCoordinat
 }
 
 func (s *Store) ValidateAttachment(ctx context.Context, coordinate seam.AttachmentCoordinate) (seam.ConversationAttachment, error) {
-	a, err := validateAttachmentTx(ctx, coordinate)
+	a, err := validateAttachmentTx(ctx, coordinate.AttachmentID)
 	if err != nil {
 		s.log.Warn("conversation: attachment missing", "module", "conversation", "attachment_id", coordinate.AttachmentID,
 			"conversation_id", coordinate.ConversationID, "cause_type", "attachment_validation")

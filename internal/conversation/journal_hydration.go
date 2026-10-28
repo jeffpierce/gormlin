@@ -11,7 +11,7 @@ import (
 func (s *Store) HydrateConversation(ctx context.Context, coord seam.AttachmentCoordinate) (seam.ConversationHydration, error) {
 	var out seam.ConversationHydration
 	var err error
-	out.Attachment, err = validateAttachmentTx(ctx, coord)
+	out.Attachment, err = validateAttachmentTx(ctx, coord.AttachmentID)
 	if err != nil {
 		return out, err
 	}

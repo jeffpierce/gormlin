@@ -41,14 +41,9 @@ func inboxProvenance(raw string, itemID seam.OpaqueID) *seam.TranscriptProvenanc
 		OriginID    seam.OpaqueID `json:"work_origin_id"`
 		OperationID seam.OpaqueID `json:"operation_id"`
 		OriginKind  string        `json:"origin_kind"`
-		ProducerKey string        `json:"producer_key"`
 	}
 	if raw == "" || len(raw) > 8192 || json.Unmarshal([]byte(raw), &source) != nil ||
 		source.OriginID != itemID || source.OperationID == "" || source.OriginKind != "wake" || !validProducerIdentity(source.WorkProducerIdentity) {
-		return nil
-	}
-	key, err := producerKey(source.WorkProducerIdentity)
-	if err != nil || key != source.ProducerKey {
 		return nil
 	}
 	kind := seam.TranscriptSourceAutomated

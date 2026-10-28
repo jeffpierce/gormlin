@@ -75,7 +75,6 @@ type ChildResultPublication struct {
 	ResultReceiptID OpaqueID        `json:"result_receipt_id"`
 	Wake            WakeAdmission   `json:"wake"`
 	ResultFrame     FrameCoordinate `json:"result_frame"`
-	RequestDigest   string          `json:"request_digest"`
 	CreatedAt       time.Time       `json:"created_at"`
 }
 

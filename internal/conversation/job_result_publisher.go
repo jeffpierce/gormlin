@@ -102,13 +102,3 @@ func (s *Store) resultProducer(ctx context.Context, producer seam.JobProducer) (
 	}
 	return s.NewWorkProducer(ctx, identity, func(context.Context, seam.WorkProducerIdentity, int64) error { return nil })
 }
-
-func producerKeyFor(producer seam.JobProducer) string {
-	identity := seam.WorkProducerIdentity{
-		Kind: MessageWorkProducerKind, ResourceID: producer.OperationID,
-		PrincipalID: producer.PrincipalID, StandingAgentID: producer.StandingAgentID,
-		ConversationID: producer.ConversationID,
-	}
-	key, _ := producerKey(identity)
-	return key
-}

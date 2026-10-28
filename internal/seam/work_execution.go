@@ -19,7 +19,6 @@ type WorkExecutionEnrollment struct {
 	Producer      WorkProducerIdentity   `json:"producer"`
 	OriginKind    string                 `json:"origin_kind"`
 	Target        ConversationCoordinate `json:"target"`
-	RequestDigest string                 `json:"request_digest"`
 	CreatedAt     time.Time              `json:"created_at"`
 }
 

@@ -44,7 +44,7 @@ func (s *Store) BeginContextRollover(ctx context.Context, in seam.ContextRollove
 		in.Attachment.ConversationID = accepted.ConversationID
 	} else {
 		var attachment seam.ConversationAttachment
-		attachment, err = validateAttachmentTx(ctx, in.Attachment)
+		attachment, err = validateAttachmentTx(ctx, in.Attachment.AttachmentID)
 		if err == nil {
 			predecessor, err = coordinateTx(ctx, attachment.ConversationID)
 		}

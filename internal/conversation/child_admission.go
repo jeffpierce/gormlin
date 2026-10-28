@@ -2,8 +2,6 @@ package conversation
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"unicode/utf8"
 
@@ -25,25 +23,24 @@ type canonicalChildCommand struct {
 	OriginalAttachment *canonicalAttachment `json:"original_attachment,omitempty"`
 }
 
-func canonicalizeChildCommand(cmd seam.ChildCreateCommand) (seam.ChildCreateCommand, []byte, string, error) {
+func canonicalizeChildCommand(cmd seam.ChildCreateCommand) (seam.ChildCreateCommand, []byte, error) {
 	canonical := canonicalChildCommandFrom(cmd)
 	body, err := json.Marshal(canonical)
 	if err != nil {
-		return seam.ChildCreateCommand{}, nil, "", admissionProtocol("command_encoding", "The child command could not be encoded.")
+		return seam.ChildCreateCommand{}, nil, admissionProtocol("command_encoding", "The child command could not be encoded.")
 	}
 	if len(body) > seam.MaxWorkCommandBytes {
-		return seam.ChildCreateCommand{}, nil, "", admissionProtocol("command_bounds", "The child command exceeds the bounded admission size.")
+		return seam.ChildCreateCommand{}, nil, admissionProtocol("command_bounds", "The child command exceeds the bounded admission size.")
 	}
 	var normalized canonicalChildCommand
 	if err := json.Unmarshal(body, &normalized); err != nil {
-		return seam.ChildCreateCommand{}, nil, "", admissionProtocol("command_encoding", "The child command could not be normalized.")
+		return seam.ChildCreateCommand{}, nil, admissionProtocol("command_encoding", "The child command could not be normalized.")
 	}
 	frozen := normalized.toCommand()
 	if err := validateChildShape(frozen); err != nil {
-		return seam.ChildCreateCommand{}, nil, "", err
+		return seam.ChildCreateCommand{}, nil, err
 	}
-	sum := sha256.Sum256(body)
-	return frozen, body, hex.EncodeToString(sum[:]), nil
+	return frozen, body, nil
 }
 
 func canonicalChildCommandFrom(cmd seam.ChildCreateCommand) canonicalChildCommand {

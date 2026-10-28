@@ -27,19 +27,16 @@ type workRegistry struct {
 }
 
 type workOriginEntry struct {
-	key      string
 	revision int64
 	origin   dispatchOrigin
 	producer seam.WorkProducerIdentity
 }
 
 type workEnrollEntry struct {
-	key        string
 	enrollment seam.WorkExecutionEnrollment
 }
 
 type workStopEntry struct {
-	key     string
 	receipt seam.WorkOperatorStopReceipt
 }
 

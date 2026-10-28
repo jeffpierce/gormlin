@@ -17,22 +17,22 @@ type workInvocationStored struct {
 	CommandJSON, AcceptedJSON, OriginJSON, OperationID string
 }
 
-func readWorkInvocationTx(ctx context.Context, key string, originID seam.OpaqueID) (out workInvocationStored, err error) {
-	return readInvocationTx(ctx, key, originID, false, "")
+func readWorkInvocationTx(ctx context.Context, originID seam.OpaqueID) (out workInvocationStored, err error) {
+	return readInvocationTx(ctx, originID, false, "")
 }
 
-func readLatestWorkInvocationTx(ctx context.Context, key string, originID seam.OpaqueID, _ ...*TranscriptFiles) (out workInvocationStored, err error) {
-	return readInvocationTx(ctx, key, originID, true, "")
+func readLatestWorkInvocationTx(ctx context.Context, originID seam.OpaqueID, _ ...*TranscriptFiles) (out workInvocationStored, err error) {
+	return readInvocationTx(ctx, originID, true, "")
 }
 
-func readExactWorkInvocationTx(ctx context.Context, key string, originID, operation seam.OpaqueID, _ ...*TranscriptFiles) (out workInvocationStored, err error) {
+func readExactWorkInvocationTx(ctx context.Context, originID, operation seam.OpaqueID, _ ...*TranscriptFiles) (out workInvocationStored, err error) {
 	if operation == "" {
 		return out, admissionProtocol("invocation_operation", "An exact work operation is required.")
 	}
-	return readInvocationTx(ctx, key, originID, false, operation)
+	return readInvocationTx(ctx, originID, false, operation)
 }
 
-func readInvocationTx(ctx context.Context, key string, originID seam.OpaqueID, latest bool, operation seam.OpaqueID) (out workInvocationStored, err error) {
+func readInvocationTx(ctx context.Context, originID seam.OpaqueID, latest bool, operation seam.OpaqueID) (out workInvocationStored, err error) {
 	work.mu.Lock()
 	_, known := work.origins[originID]
 	list := append([]workInvocationStored(nil), work.invocations[originID]...)
@@ -85,11 +85,7 @@ func (s *Store) ReadWorkInvocation(ctx context.Context, producer *WorkProducer, 
 	if !boundedIdentity(string(originID), 512) {
 		return out, admissionProtocol("origin_id_shape", "The work origin identity is invalid.")
 	}
-	key, err := producerKey(producer.identity)
-	if err != nil {
-		return out, err
-	}
-	stored, err := readWorkInvocationTx(ctx, key, originID)
+	stored, err := readWorkInvocationTx(ctx, originID)
 	if err != nil {
 		return out, err
 	}

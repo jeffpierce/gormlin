@@ -85,8 +85,7 @@ func (s *Store) DetachConversation(ctx context.Context, cmd seam.DetachConversat
 		if err != nil {
 			return err
 		}
-		a, err = validateAttachmentTx(ctx, seam.AttachmentCoordinate{Endpoint: cmd.Endpoint, AttachmentID: cmd.AttachmentID,
-			AttachmentRevision: cmd.ExpectedAttachmentRevision, ConversationID: a.ConversationID})
+		a, err = validateAttachmentTx(ctx, cmd.AttachmentID)
 		if err != nil {
 			return err
 		}
