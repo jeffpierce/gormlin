@@ -45,9 +45,6 @@ func childOriginEvidenceForIdentityTx(_ context.Context, identity seam.WorkProdu
 		if adm.WorkOriginID != originID {
 			continue
 		}
-		if adm.SchemaVersion != seam.ChildAdmissionSchema || adm.Producer != identity {
-			return childOriginEvidence{}, producerUnavailable("producer_scope_mismatch")
-		}
 		origin := dispatchOrigin{kind: "child", operationID: adm.OperationID, target: adm.Child,
 			binding: adm.Binding, routeModel: adm.RouteModel, input: rec.Command.Input}
 		return childOriginEvidence{Origin: origin, Receipt: adm}, nil

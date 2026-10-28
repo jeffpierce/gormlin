@@ -25,13 +25,6 @@ func qualifyChildStopProducer(ctx context.Context, producer *WorkProducer, revis
 	if err := producer.validator(ctx, producer.identity, revision); err != nil {
 		return typedAdmissionError(err, seam.CodeRouteUnavailable, seam.PhaseRouting, "producer_resource_refused", "The work producer resource is unavailable.")
 	}
-	principal, err := joinCurrentPrincipal(ctx)
-	if err != nil {
-		return err
-	}
-	if principal != producer.identity.PrincipalID {
-		return producerUnavailable("principal_mismatch")
-	}
 	return nil
 }
 

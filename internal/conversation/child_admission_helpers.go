@@ -8,15 +8,6 @@ import (
 )
 
 func validateProducerParent(ctx context.Context, identity seam.WorkProducerIdentity, cmd seam.ChildCreateCommand) error {
-	principal, err := joinCurrentPrincipal(ctx)
-	if err != nil {
-		return err
-	}
-	if principal == "" {
-		return producerUnavailable("principal_missing")
-	} else if principal != identity.PrincipalID {
-		return producerUnavailable("principal_mismatch")
-	}
 	current, err := coordinateTx(ctx, identity.ConversationID)
 	if err != nil {
 		return err

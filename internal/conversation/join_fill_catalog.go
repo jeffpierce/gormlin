@@ -151,8 +151,6 @@ func activeConfigRevision(context.Context) (uint64, error) {
 	return authority.Current().Revision, nil
 }
 
-func joinCurrentPrincipal(context.Context) (seam.OpaqueID, error) { return processPrincipal() }
-
 // conversationPrincipalID: the single principal of this installation.
 func conversationPrincipalID(context.Context) (seam.OpaqueID, error) { return processPrincipal() }
 

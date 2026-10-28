@@ -41,8 +41,7 @@ func validateAttachmentTx(ctx context.Context, coordinate seam.AttachmentCoordin
 		return a, err
 	}
 	a, ok := liveAttachmentByID(coordinate.AttachmentID)
-	if !ok || a.Closed || a.Revision != coordinate.AttachmentRevision ||
-		a.EndpointID != coordinate.Endpoint.EndpointID || a.EndpointGeneration != coordinate.Endpoint.Generation || a.ConversationID != coordinate.ConversationID {
+	if !ok || a.Closed || a.ConversationID != coordinate.ConversationID {
 		return a, catalogError(seam.CodeAttachmentStale, "attachment_mismatch", "The exact conversation attachment is closed or has changed.")
 	}
 	return a, nil

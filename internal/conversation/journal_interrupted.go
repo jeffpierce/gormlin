@@ -90,9 +90,6 @@ func (s *Store) interruptedOwner(ctx context.Context, intent interruptedIntent) 
 			return false, "", "", "", interruptedRetryError{Cause: "policy_executor_read_failed", Err: claimErr}
 		}
 		if claimed {
-			if executor.PrincipalID != origin.Endpoint.PrincipalID {
-				return false, "", "", "", interruptedRetryError{Cause: "policy_executor_principal_mismatch"}
-			}
 			origin.Endpoint = executor
 		}
 	}

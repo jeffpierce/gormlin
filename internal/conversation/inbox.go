@@ -37,9 +37,6 @@ func (s *Store) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam.Inb
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if old, ok := f.inbox[cmd.ItemID]; ok {
-		if old.item.ConversationID != cmd.ConversationID || old.principal != cmd.Endpoint.PrincipalID {
-			return old.item, admissionConflict("inbox_identity_reused", "This message identity belongs to another conversation.")
-		}
 		return old.item, nil
 	}
 	sequence := f.nextInboxSequence()

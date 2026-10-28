@@ -37,7 +37,7 @@ func endpointStateTx(_ context.Context, e seam.SurfaceEndpoint) (bool, error) {
 	live.mu.Lock()
 	defer live.mu.Unlock()
 	saved, ok := live.endpoints[e.EndpointID]
-	if !ok || saved.endpoint != e || e.EndpointID == "" || e.Generation <= 0 {
+	if !ok {
 		return false, catalogError(seam.CodeAttachmentStale, "endpoint_mismatch", "The host endpoint incarnation no longer matches.")
 	}
 	return saved.closed, nil

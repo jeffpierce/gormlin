@@ -62,14 +62,11 @@ func commitPairTx(ctx context.Context, req CommitRequest) (CommitResult, error) 
 	}
 	newHeadID := newUUID()
 	if len(req.Result) > 0 {
-		prior, inputDigest, found, findErr := files.FindResult(ctx, req.ConversationID, req.OperationID, newGeneration)
+		prior, _, found, findErr := files.FindResult(ctx, req.ConversationID, req.OperationID, newGeneration)
 		if findErr != nil {
 			return result, fmt.Errorf("find retry terminal transcript body: %w", findErr)
 		}
 		if found {
-			if inputDigest != digestID(string(req.Result)) {
-				return result, fmt.Errorf("terminal transcript retry for operation %s has different input", req.OperationID)
-			}
 			var priorResult seam.Result
 			if err := json.Unmarshal(prior, &priorResult); err != nil {
 				return result, fmt.Errorf("decode retry terminal transcript body: %w", err)

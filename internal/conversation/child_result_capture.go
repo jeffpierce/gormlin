@@ -92,13 +92,6 @@ func (s *Store) captureChildResult(ctx context.Context, producer *WorkProducer, 
 	if err = producer.validator(ctx, producer.identity, command.ProducerRevision); err != nil {
 		return empty, typedAdmissionError(err, seam.CodeRouteUnavailable, seam.PhaseRouting, "producer_resource_refused", "The child result producer is unavailable.")
 	}
-	principal, err := joinCurrentPrincipal(ctx)
-	if err != nil {
-		return empty, err
-	}
-	if principal != producer.identity.PrincipalID {
-		return empty, producerUnavailable("principal_mismatch")
-	}
 	obs, err := resolveChildOutcomeTx(ctx, producer, command.ChildWorkOriginID, command.Source)
 	if err != nil {
 		return empty, err

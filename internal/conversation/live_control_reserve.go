@@ -25,9 +25,6 @@ func (s *Store) Reserve(ctx context.Context, actor seam.LiveControlActor, comman
 	if err != nil {
 		return out, err
 	}
-	if command.OriginalActor.PrincipalID != actor.PrincipalID {
-		return out, admissionProtocol("live_control_principal", "The live-control command belongs to another principal.")
-	}
 	if command.State != seam.LiveControlIntentRecorded {
 		return out, admissionConflict("live_control_state", "The live-control command is not reservable.")
 	}

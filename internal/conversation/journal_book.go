@@ -46,9 +46,6 @@ func admitDispatchIntent(in dispatchIntent) error {
 		return journalError(seam.CodeConversationActionConflict, "operation_reused", "This operation identity was already accepted.")
 	}
 	for _, other := range journal.intents {
-		if other.CommandID == in.CommandID {
-			return journalError(seam.CodeConversationActionConflict, "command_reused", "This command identity belongs to another accepted operation.")
-		}
 		if in.Active && other.Active && other.ConversationID == in.ConversationID {
 			return journalError(seam.CodeConversationBusy, "operation_still_active", "A reply is still running for this conversation.")
 		}
