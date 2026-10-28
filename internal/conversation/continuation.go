@@ -8,15 +8,21 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// readContinuation assembles what the next native turn needs: the process's
-// pending provider attempts, any recovery grant and any native abandonment of
-// this head. Committed heads keep no receipt (receipts were deleted with the
-// ledger), so the snapshot carries none and the policy imports the committed
-// transcript instead of resuming a provider session.
-func readContinuation(ctx context.Context, conversationID, headID string, generation int64) (*seam.ContinuationSnapshot, error) {
+// readContinuation assembles what the next native turn needs: the native
+// session the head was committed with (its native_session line; none when the
+// head has no such line, and the policy then imports the committed transcript
+// into a fresh native session), the process's pending provider attempts, any
+// recovery grant and any native abandonment of this head.
+func readContinuation(ctx context.Context, files *TranscriptFiles, conversationID, headID string, generation int64) (*seam.ContinuationSnapshot, error) {
 	out := &seam.ContinuationSnapshot{}
+	native, found, err := completedHeadReceiptAt(ctx, conversationID, headID, files)
+	if err != nil {
+		return nil, err
+	}
+	if found {
+		out.Receipt = native.continuationReceipt(conversationID)
+	}
 	out.Pending = pendingProviderAttempts(seam.OpaqueID(conversationID))
-	var err error
 	out.Recovery, err = readRecoveryGrant(ctx, conversationID)
 	if err != nil {
 		return out, err

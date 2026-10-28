@@ -3,7 +3,6 @@ package conversation
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"sort"
 
@@ -59,29 +58,24 @@ func retainedAnswerAttached(_ context.Context, endpoint seam.SurfaceEndpoint, co
 	return false, nil
 }
 
-// committedHeadReceipt is the completed receipt of one committed head as the
-// native catalog and checkpoint checks read it.
-type committedHeadReceipt struct {
-	generation     int64
-	standingAgent  string
-	operationID    string
-	configRevision int64
-	receiptID      string
-	raw            string
-}
-
-// completedHeadReceiptAt returns the completed receipt at one head and how many
-// completed receipts the head has. Receipts were deleted with the ledger and
-// the result line does not carry the native session, home or credential, so
-// native catalog refresh and native context checkpoints cannot qualify.
-func completedHeadReceiptAt(_ context.Context, conversationID, headID string) (committedHeadReceipt, int, error) {
-	return committedHeadReceipt{}, 0, fmt.Errorf("conversation: join needs a home for the completed native session of %s at head %s (receipts are deleted; the result line has no provider session)", conversationID, headID)
-}
-
-// completedHeadReceipt returns the completed receipt with the given id when it
-// is the completed receipt of that exact head. See completedHeadReceiptAt.
-func completedHeadReceipt(_ context.Context, conversationID, headID seam.OpaqueID, generation int, receiptID seam.OpaqueID) (seam.Receipt, error) {
-	return seam.Receipt{}, fmt.Errorf("conversation: join needs a home for the completed native session %s of %s at head %s generation %d (receipts are deleted)", receiptID, conversationID, headID, generation)
+// completedHeadReceiptAt reads the native session the completed native turn
+// that committed headID left: the last native_session fact line of the
+// conversation, when it names that head (native_session_fact.go). found is
+// false when the head's lines carry none: the head was committed by a stopped
+// turn or another route, or before native session lines were written. A
+// session of an earlier head is never returned for a later one, because
+// resuming it would drop the turns committed since.
+func completedHeadReceiptAt(ctx context.Context, conversationID, headID string, fileSets ...*TranscriptFiles) (nativeSessionFact, bool, error) {
+	files, err := settledFiles(fileSets...)
+	if err != nil {
+		return nativeSessionFact{}, false, err
+	}
+	var fact nativeSessionFact
+	found, err := files.ReadFact(ctx, conversationID, factNativeSession, &fact)
+	if err != nil || !found || fact.HeadID != headID {
+		return nativeSessionFact{}, false, err
+	}
+	return fact, true, nil
 }
 
 // lastLocalGUIRouteModel scans the accepted local-GUI sends of

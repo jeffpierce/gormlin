@@ -80,9 +80,16 @@ func commitPairTx(ctx context.Context, req CommitRequest) (CommitResult, error) 
 	}
 	newHead := makeHead(req.ConversationID, newHeadID, newGeneration, req.AssistantMessage.MessageID, time.Now().UTC())
 	result.NewHead, result.ReceiptID = newHead, req.ReceiptID
-	// The turn is committed when its result line is written; the head fact
-	// follows it.
+	native, err := completedNativeSession(req, newHead)
+	if err != nil {
+		return result, err
+	}
+	// The turn is committed when its result line is written; the native
+	// session it left (if any) and then the head fact follow it.
 	if err := appendCommittedResultTx(ctx, req, result); err != nil {
+		return result, err
+	}
+	if err := appendNativeSession(ctx, files, req.ConversationID, native); err != nil {
 		return result, err
 	}
 	if err := files.AppendFact(ctx, req.ConversationID, factHead, newHead); err != nil {

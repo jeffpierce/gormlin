@@ -36,14 +36,18 @@ func qualifyNativeCatalogTx(ctx context.Context, query seam.NativeCatalogQuery, 
 	if active {
 		return candidate, nativeCatalogUnavailable("dispatch_active", "An active dispatch blocks native catalog refresh.")
 	}
-	head, count, err := completedHeadReceiptAt(ctx, string(query.ConversationID), string(query.ExpectedHeadID))
+	// A refresh re-imports the head's native session under the new tool
+	// catalog; a head with no native session has nothing to refresh, and the
+	// send would be refused at the continuation decision.
+	native, found, err := completedHeadReceiptAt(ctx, string(query.ConversationID), string(query.ExpectedHeadID))
 	if err != nil {
 		return candidate, err
 	}
-	if count != 1 || int(head.generation) != query.ExpectedGeneration {
-		return candidate, nativeCatalogUnavailable("completed_native_receipt_missing", "The exact completed native receipt is unavailable.")
+	if !found {
+		return candidate, nativeCatalogUnavailable("head_native_session_missing", "The conversation's last turn left no native session to refresh.")
 	}
-	candidate = nativeCatalogCandidate{conversation: coordinate, attachment: attachment, sourceReceipt: seam.OpaqueID(head.receiptID)}
+	candidate = nativeCatalogCandidate{conversation: coordinate, attachment: attachment,
+		sourceReceipt: seam.OpaqueID(native.ReceiptID), sourceSession: native.Session.ProviderSessionID}
 	candidate.fingerprint, err = nativeCatalogFingerprint(query, snapshot, candidate.sourceReceipt, candidate.sourceSession)
 	return candidate, err
 }

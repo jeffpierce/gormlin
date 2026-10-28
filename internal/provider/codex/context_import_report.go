@@ -33,7 +33,9 @@ func importAnnouncementFrom(ctx context.Context) (importAnnouncement, bool) {
 // resumed. Unknown codes still name themselves.
 func importReasonText(reason string) string {
 	switch reason {
-	case "committed_receipt_unavailable_import", "remote_tip_mismatch_import":
+	case "head_native_session_missing_import":
+		return "the last saved turn left no Codex thread to resume (it was stopped, answered by another route, or saved before Gormlin recorded Codex threads)"
+	case "remote_tip_mismatch_import":
 		return "the previous Codex turn did not finish normally (it was stopped or failed)"
 	case "prior_attempt_unsettled_import":
 		return "an earlier attempt was interrupted before it finished"

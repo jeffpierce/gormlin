@@ -68,7 +68,7 @@ func loadTranscriptTx(ctx context.Context, conversationID string, fileSets ...*T
 	if err != nil {
 		return Transcript{}, fmt.Errorf("load conversation messages %q: %w", conversationID, err)
 	}
-	continuation, err := readContinuation(ctx, conversationID, head.HeadID, head.Generation)
+	continuation, err := readContinuation(ctx, files, conversationID, head.HeadID, head.Generation)
 	if err != nil {
 		return Transcript{}, fmt.Errorf("load continuation evidence: %w", err)
 	}

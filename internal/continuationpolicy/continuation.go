@@ -82,7 +82,9 @@ func Decide(_ context.Context, ev seam.ContinuationEvidence) (seam.ContinuationD
 	}
 	rec := snapshot.Receipt
 	if rec == nil || rec.ActualBinding == nil {
-		return importDecision(ev, "committed_receipt_unavailable_import", d.CredentialSource), nil
+		// The head's lines carry no native session: a stopped turn, another
+		// route, or a transcript saved before native session lines existed.
+		return importDecision(ev, "head_native_session_missing_import", d.CredentialSource), nil
 	}
 	d.SourceReceipt = rec.ReceiptID
 	if managed {
