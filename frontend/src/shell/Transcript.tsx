@@ -35,7 +35,7 @@ import { markdownText, transcriptSendAgainSource } from './transcriptSendAgainSo
 
 export type TranscriptRole = 'user' | 'assistant';
 
-export type TranscriptProvenanceKind = 'human' | 'heartbeat' | 'automated' | 'unknown';
+export type TranscriptProvenanceKind = 'human' | 'heartbeat' | 'automated';
 export interface TranscriptProvenance {
   readonly kind: TranscriptProvenanceKind;
   readonly principal_id?: string;
@@ -145,14 +145,14 @@ const ROLE_LABEL: Record<TranscriptRole, string> = {
   assistant: 'Gormlin',
 };
 
-// One operator runs this Gormlin: a message a human sent is theirs.
+// One operator runs this Gormlin. Heartbeat and automated work stamp their
+// provenance; every other input is the operator's.
 function inputLabel(provenance: TranscriptProvenance | undefined, accumulated = false): string {
   if (accumulated) return 'Accumulated input';
   switch (provenance?.kind) {
-    case 'human': return 'You';
     case 'heartbeat': return 'Heartbeat';
     case 'automated': return 'Automated work';
-    default: return 'Unknown source';
+    default: return 'You';
   }
 }
 

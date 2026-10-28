@@ -120,19 +120,13 @@ function providerPhase(value: unknown): 'commentary' | 'partial_answer' | 'final
 
 function entryField(entry: ObjectValue, pascal: string, snake: string): unknown { return pascal in entry ? entry[pascal] : entry[snake]; }
 
+// transcriptProvenance reads who sent an input. Heartbeat and automated work
+// stamp themselves; everything else is the operator.
 export function transcriptProvenance(value: unknown): TranscriptProvenance {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return { kind: 'unknown' };
-  const row = value as Record<string, unknown>;
-  const kind = row.kind;
-  if (kind !== 'human' && kind !== 'heartbeat' && kind !== 'automated' && kind !== 'unknown') return { kind: 'unknown' };
-  const text = (name: string): string | undefined => row[name] === undefined ? undefined : typeof row[name] === 'string' && row[name] !== '' ? row[name] as string : undefined;
-  const producerKind = text('producer_kind');
-  const producerResourceID = text('producer_resource_id');
-  const workOriginID = text('work_origin_id');
-  const principalID = text('principal_id');
-  if (kind === 'heartbeat' && (producerKind !== 'heartbeat.occurrence' || producerResourceID === undefined || workOriginID === undefined)) return { kind: 'unknown' };
-  if (kind === 'automated' && (producerKind === undefined || producerResourceID === undefined || workOriginID === undefined)) return { kind: 'unknown' };
-  return { kind: kind as TranscriptProvenanceKind, principal_id: principalID, producer_kind: producerKind, producer_resource_id: producerResourceID, work_origin_id: workOriginID, standing_agent_id: text('standing_agent_id'), conversation_id: text('conversation_id') };
+  const row = value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  const text = (name: string): string | undefined => typeof row[name] === 'string' && row[name] !== '' ? row[name] as string : undefined;
+  const kind: TranscriptProvenanceKind = row.kind === 'heartbeat' || row.kind === 'automated' ? row.kind : 'human';
+  return { kind, principal_id: text('principal_id'), producer_kind: text('producer_kind'), producer_resource_id: text('producer_resource_id'), work_origin_id: text('work_origin_id'), standing_agent_id: text('standing_agent_id'), conversation_id: text('conversation_id') };
 }
 
 export function contentRows(value: unknown): ShellMessage[] {

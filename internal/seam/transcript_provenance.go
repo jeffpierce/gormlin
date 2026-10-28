@@ -1,24 +1,42 @@
 package seam
 
-// TranscriptSourceKind is deliberately narrower than a generic author role.
-// The host may call an input human-authored only when local-gui principal
-// evidence was retained; every other non-human source remains automated.
+// TranscriptSourceKind says who sent an input: the operator, a heartbeat or
+// other automated work.
 type TranscriptSourceKind string
 
 const (
 	TranscriptSourceHuman     TranscriptSourceKind = "human"
 	TranscriptSourceHeartbeat TranscriptSourceKind = "heartbeat"
 	TranscriptSourceAutomated TranscriptSourceKind = "automated"
-	TranscriptSourceUnknown   TranscriptSourceKind = "unknown"
 )
+
+// ProvenanceOf is who sent an accepted input. Work origins are automated
+// (heartbeat when a heartbeat occurrence produced them), an inbox item an
+// agent wrote is automated, and everything else came from the operator.
+func ProvenanceOf(origin *AcceptedOrigin) *TranscriptProvenance {
+	if origin == nil {
+		return &TranscriptProvenance{Kind: TranscriptSourceHuman}
+	}
+	if origin.Work != nil {
+		p := origin.Work.Producer
+		kind := TranscriptSourceAutomated
+		if p.Kind == "heartbeat.occurrence" {
+			kind = TranscriptSourceHeartbeat
+		}
+		return &TranscriptProvenance{Kind: kind, ProducerKind: p.Kind, ProducerResourceID: p.ResourceID,
+			WorkOriginID: origin.Work.WorkOriginID, StandingAgentID: p.StandingAgentID, ConversationID: p.ConversationID}
+	}
+	if origin.InboxOperator != nil && !*origin.InboxOperator {
+		return &TranscriptProvenance{Kind: TranscriptSourceAutomated, PrincipalID: origin.Endpoint.PrincipalID}
+	}
+	return &TranscriptProvenance{Kind: TranscriptSourceHuman, PrincipalID: origin.Endpoint.PrincipalID}
+}
 
 // TranscriptProvenance is the sanitized source projection exposed to the
 // transcript surface. Raw origin JSON, endpoint details, and input bodies
 // stay inside the conversation authority.
 type TranscriptProvenance struct {
 	Kind TranscriptSourceKind `json:"kind"`
-	// PrincipalID is exposed only as an opaque identity so the shell can say
-	// "You" for the viewer's exact local endpoint and "Human" otherwise.
 	PrincipalID        OpaqueID `json:"principal_id,omitempty"`
 	ProducerKind       string   `json:"producer_kind,omitempty"`
 	ProducerResourceID OpaqueID `json:"producer_resource_id,omitempty"`
