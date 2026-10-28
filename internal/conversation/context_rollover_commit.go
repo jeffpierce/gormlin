@@ -89,9 +89,7 @@ func (s *Store) CommitContextRollover(ctx context.Context, commandID seam.Opaque
 	if start.Attachment.AttachmentID != "" {
 		copyRolloverPresentation(start.Attachment, successor.ConversationID)
 	}
-	if err = repointPendingInbox(ctx, current.ConversationID, successor.ConversationID); err != nil {
-		return seam.ContextRollover{}, err
-	}
+	s.MovePendingInbox(current.ConversationID, successor.ConversationID)
 	hub.mu.Lock()
 	record.view.Phase, record.view.Successor, record.view.Predecessor, record.view.UpdatedAt = "committed", &successor, current, time.Now().UTC()
 	view = record.view
