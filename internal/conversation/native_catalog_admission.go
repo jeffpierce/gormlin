@@ -130,9 +130,6 @@ func validateNativeCatalogRefreshPrincipalTx(_ context.Context, stored nativeCat
 	if !ok || saved.endpoint.Generation != stored.endpoint.Generation {
 		return catalogError(seam.CodeAttachmentStale, "refresh_endpoint_missing", "The native catalog refresh endpoint no longer exists.")
 	}
-	if saved.endpoint.PrincipalID == "" || saved.endpoint.PrincipalID != endpoint.PrincipalID {
-		return catalogError(seam.CodeAttachmentStale, "refresh_principal", "The native catalog refresh belongs to another principal.")
-	}
 	return nil
 }
 

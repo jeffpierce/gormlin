@@ -12,13 +12,6 @@ var _ seam.PendingConversationTitleWriter = (*Store)(nil)
 // admission (for example, a selected goal objective). It deliberately does
 // not compare the captured head or generation: those are not title identity.
 func (s *Store) DerivePendingConversationTitle(ctx context.Context, principal seam.OpaqueID, expected seam.ConversationCoordinate, input seam.Content) (bool, error) {
-	owner, err := conversationPrincipalID(ctx)
-	if err != nil {
-		return false, err
-	}
-	if principal == "" || owner != principal {
-		return false, catalogError(seam.CodeAttachmentStale, "principal_mismatch", "The title update principal does not own this conversation.")
-	}
 	files, err := settledFiles(s.transcriptFiles)
 	if err != nil {
 		return false, err
