@@ -16,8 +16,8 @@ func (a *Authority) ApplyPreparedProviderCommandTx(ctx context.Context, p *Prepa
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if a == nil || a.ledger == nil || p == nil || p.authority != a {
-		return ProviderCommandReceipt{}, configError(seam.CodeConfigInvalid, "provider_command_owner", "The provider command does not belong to this authority.")
+	if a == nil || a.ledger == nil || p == nil {
+		return ProviderCommandReceipt{}, configError(seam.CodeConfigInvalid, "provider_command_missing", "The provider command or configuration is missing.")
 	}
 	if p.candidate == nil {
 		return ProviderCommandReceipt{}, configError(seam.CodeConfigInvalid, "provider_command_candidate_missing", "The provider command candidate is missing.")

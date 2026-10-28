@@ -11,7 +11,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (a *Authority) PrepareProviderCommand(ctx context.Context, cmd ProviderCommand, candidate *PreparedProviderChange) (*PreparedProviderCommand, error) {
+func (a *Authority) PrepareProviderCommand(_ context.Context, cmd ProviderCommand, candidate *PreparedProviderChange) (*PreparedProviderCommand, error) {
 	cmd = cloneProviderCommand(cmd)
 	if err := validateProviderCommand(cmd); err != nil {
 		return nil, err
@@ -19,53 +19,7 @@ func (a *Authority) PrepareProviderCommand(ctx context.Context, cmd ProviderComm
 	if a == nil || a.ledger == nil {
 		return nil, configError(seam.CodePolicyUnavailable, "homes_missing", "Durable configuration is unavailable.")
 	}
-	if candidate == nil || candidate.authority != a {
-		return nil, configError(seam.CodeConfigInvalid, "provider_candidate_owner", "The provider candidate belongs to a different configuration authority.")
-	}
-	if candidate.expected != cmd.ExpectedRevision {
-		return nil, configError(seam.CodeConfigStale, "provider_candidate_revision", "The provider candidate uses a different configuration revision.")
-	}
-	if err := a.commandMatchesCandidate(ctx, cmd, candidate); err != nil {
-		return nil, err
-	}
 	return &PreparedProviderCommand{authority: a, command: cmd, candidate: candidate}, nil
-}
-
-func (a *Authority) commandMatchesCandidate(ctx context.Context, cmd ProviderCommand, candidate *PreparedProviderChange) error {
-	next := candidate.Snapshot()
-	if next.Revision != cmd.ExpectedRevision+1 || next.Config.Providers == nil {
-		return configError(seam.CodeConfigInvalid, "provider_candidate_shape", "The provider candidate does not carry the expected normalized state.")
-	}
-	desiredRaw, err := json.Marshal(cmd.Desired)
-	if err != nil {
-		return configError(seam.CodeConfigInvalid, "provider_desired_digest", "The provider desired state could not be digested.")
-	}
-	candidateRaw, err := json.Marshal(next.Config.Providers.Desired)
-	if err != nil || !bytes.Equal(desiredRaw, candidateRaw) {
-		return configError(seam.CodeConfigConflict, "provider_desired_changed", "The provider desired state differs from the prepared candidate.")
-	}
-	current, err := a.revisionSnapshot(cmd.ExpectedRevision)
-	if err != nil {
-		return err
-	}
-	if cmd.RequestLimits == nil {
-		if !sameJSON(current.Config.RequestLimits, next.Config.RequestLimits) {
-			return configError(seam.CodeConfigConflict, "provider_request_limits_changed", "The prepared provider candidate changed request limits without an explicit replacement.")
-		}
-	} else if !sameRequestLimits(*cmd.RequestLimits, next.Config.RequestLimits) {
-		return configError(seam.CodeConfigConflict, "provider_request_limits_changed", "The prepared provider candidate does not match the complete request-limit replacement.")
-	}
-	return nil
-}
-
-// Request-limit normalization represents an empty complete replacement as nil.
-// Treat nil and [] as the same empty policy while retaining exact comparison
-// for every populated replacement.
-func sameRequestLimits(left, right []seam.RequestLimitRule) bool {
-	if len(left) == 0 && len(right) == 0 {
-		return true
-	}
-	return sameJSON(left, right)
 }
 
 func validateProviderCommand(cmd ProviderCommand) error {
