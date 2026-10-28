@@ -24,7 +24,6 @@ export function useControlPlane(client: HostClient, enabled: boolean, endpoint?:
   const scope = endpoint ? JSON.stringify([endpoint.principal_id, endpoint.host_id, endpoint.endpoint_id, endpoint.endpoint_generation]) : '';
   const scopeRef = useRef(scope);
   scopeRef.current = scope;
-  const priorPrincipal = useRef(endpoint?.principal_id);
   const [snapshot, setSnapshot] = useState<DAGSnapshot | null>(null);
   const [selectedRunId, setSelectedRunId] = useState('');
   const [selectedTaskId, setSelectedTaskId] = useState('');
@@ -48,7 +47,7 @@ export function useControlPlane(client: HostClient, enabled: boolean, endpoint?:
     inFlight.current = null;
     const interruptedStop = stopInFlight.current;
     stopInFlight.current = null;
-    if (interruptedStop && (!endpoint?.principal_id || interruptedStop.principal === endpoint.principal_id)) {
+    if (interruptedStop) {
       setUncertainStop(interruptedStop.command);
     }
     selection.current = { runId: '', before: undefined };
@@ -56,10 +55,6 @@ export function useControlPlane(client: HostClient, enabled: boolean, endpoint?:
     setSnapshot(null); setSelectedRunId(''); setSelectedTaskId(''); setSelectedHold(null);
     setBeforeSequence(undefined); setHoldQuery(holdSelection.current);
     setError(null); setLoading(false); setStopPending(false); setStopReceipt(null); setStopError(null);
-    // Same-principal reconnect retains the exact unresolved command. A new
-    // principal must never acquire it, even if readiness briefly disappeared.
-    if (endpoint?.principal_id && endpoint.principal_id !== priorPrincipal.current) setUncertainStop(null);
-    if (endpoint?.principal_id) priorPrincipal.current = endpoint.principal_id;
   }, [scope]);
   const changeHoldView = useCallback((next: { after?: number; includeSettled: boolean }) => {
     generation.current += 1;

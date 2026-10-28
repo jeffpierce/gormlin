@@ -46,7 +46,7 @@ interface ReviewSelection { readonly run: string; readonly id: string; readonly 
 
 export function useReview(client: HostClient, enabled: boolean, runId: string, principal?: string, endpoint?: SurfaceEndpoint) {
   const journal = useReviewCommandJournal(client, principal, endpoint);
-  const qualified = enabled && Boolean(principal) && endpoint !== undefined && endpoint.principal_id === principal;
+  const qualified = enabled && Boolean(principal) && endpoint !== undefined;
   const [selection, setSelection] = useState<ReviewSelection>({ run: '', id: '' });
   const [pendingSelection, setPendingSelection] = useState<ReviewSelection | null>(null);
   const requested = pendingSelection?.run === runId ? pendingSelection : selection.run === runId ? selection : undefined;
