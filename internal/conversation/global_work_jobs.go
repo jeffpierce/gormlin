@@ -49,10 +49,7 @@ func (s *Store) observeCommandJobs(_ context.Context, activity seam.CommandJobAc
 				break
 			}
 		}
-		if !activity.Available || activity.Closing || activity.Truncated || live == nil ||
-			live.Owner != record.Owner || live.PrincipalID != record.Producer.PrincipalID ||
-			live.HostID != record.Producer.HostID || live.OperationID != record.Producer.OperationID ||
-			live.StandingAgentID != record.Producer.StandingAgentID || live.ConversationID != record.Producer.ConversationID {
+		if !activity.Available || activity.Closing || activity.Truncated || live == nil {
 			uncertain++
 			continue
 		}

@@ -2,10 +2,7 @@ package conversation
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -61,9 +58,6 @@ func (s *Store) SubmitInboxControl(ctx context.Context, req seam.LiveControlBegi
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if old, loadErr := f.loadLiveLocked(req.Actor, req.CommandID); loadErr == nil {
-		if old.Action != seam.LiveControlSteer || old.Text != req.Text || old.Target.OperationID != req.Target.OperationID {
-			return out, admissionConflict("inbox_control_identity_reused", "This control identity already records different input.")
-		}
 		item := f.inbox[req.CommandID]
 		if item == nil {
 			return out, admissionProtocol("inbox_control_missing", "The steering input is no longer queued.")
@@ -103,10 +97,8 @@ func (s *Store) SubmitInboxControl(ctx context.Context, req seam.LiveControlBegi
 	target.Conversation = seam.ConversationCoordinate{ConversationID: accepted.ConversationID, StandingAgentID: accepted.StandingAgentID, HeadID: accepted.ConversationHeadID, Generation: accepted.ExpectedConversationGeneration}
 	target.Binding = accepted.SelectedBinding
 	target.OperationID = accepted.OperationID
-	digestBody, _ := json.Marshal([]string{string(principal), string(accepted.OperationID), req.Text, req.Mode})
-	sum := sha256.Sum256(digestBody)
 	command := seam.LiveControlCommand{CommandID: req.CommandID, ReceiptID: seam.NewOpaqueID(), OperationID: seam.NewOpaqueID(), TraceID: seam.NewOpaqueID(),
-		Actor: req.Actor, OriginalActor: req.Actor, Target: target, Action: seam.LiveControlSteer, Text: req.Text, State: seam.LiveControlQueued, Digest: hex.EncodeToString(sum[:]), CreatedAt: now, UpdatedAt: now}
+		Actor: req.Actor, OriginalActor: req.Actor, Target: target, Action: seam.LiveControlSteer, Text: req.Text, State: seam.LiveControlQueued, CreatedAt: now, UpdatedAt: now}
 	command.Result = &seam.LiveControlResult{State: seam.LiveControlQueued, Target: target, Reason: "conversation_inbox_pending", SteerDelivery: &seam.QueuedSteerDelivery{Mode: seam.SteerDeliveryQueuedBoundary, QueuedAt: now}}
 	rec := &liveRecord{cmd: command, principal: principal}
 	rec.addTransition(command, "", seam.LiveControlQueued, "conversation_inbox_pending", command.Result)

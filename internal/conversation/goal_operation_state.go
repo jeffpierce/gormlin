@@ -8,14 +8,7 @@ import (
 // ReadGoalOperationState reads only the retained operation state of this
 // conversation store. No live activity is treated as terminal.
 func (s *Store) ReadGoalOperationState(ctx context.Context, principal, operation seam.OpaqueID) (seam.GoalOperationState, error) {
-	if s == nil || principal == "" || operation == "" {
-		return seam.GoalOperationState{}, nil
-	}
-	owner, err := joinPrincipalID(ctx)
-	if err != nil {
-		return seam.GoalOperationState{}, err
-	}
-	if owner != principal {
+	if s == nil || operation == "" {
 		return seam.GoalOperationState{}, nil
 	}
 	state, terminalAt, known, err := joinOperationState(ctx, operation)

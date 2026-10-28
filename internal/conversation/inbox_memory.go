@@ -49,14 +49,11 @@ func (f *flightMemory) nextInboxSequence() int64 {
 }
 
 // pendingOrdered lists pending items of one conversation, operator first and
-// then in arrival order. f.mu must be held. An empty principal matches all.
-func (f *flightMemory) pendingOrdered(conversation, principal seam.OpaqueID, operatorOnly bool) []*inboxRecord {
+// then in arrival order. f.mu must be held.
+func (f *flightMemory) pendingOrdered(conversation, _ seam.OpaqueID, operatorOnly bool) []*inboxRecord {
 	var out []*inboxRecord
 	for _, r := range f.inbox {
 		if r.item.ConversationID != conversation || r.item.State != "pending" {
-			continue
-		}
-		if principal != "" && r.principal != principal {
 			continue
 		}
 		if operatorOnly && r.item.Origin != "operator" {
@@ -102,7 +99,7 @@ func (s *Store) MovePendingInbox(from, to seam.OpaqueID) int {
 	return moved
 }
 
-// ReadInboxItem returns one item by identity, whatever its principal.
+// ReadInboxItem returns one item by identity, whoever queued it.
 func (s *Store) ReadInboxItem(id seam.OpaqueID) (seam.InboxItem, bool) {
 	f := s.flight()
 	f.mu.Lock()

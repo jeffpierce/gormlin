@@ -27,20 +27,16 @@ func (s *Store) OpenEndpoint(_ context.Context, hostID seam.OpaqueID) (seam.Surf
 	live.endpoints[e.EndpointID] = &liveEndpoint{endpoint: e}
 	live.mu.Unlock()
 	s.log.Info("conversation: endpoint opened", "module", "conversation",
-		"endpoint_id", e.EndpointID, "endpoint_generation", e.Generation, "host_id", hostID, "principal_id", e.PrincipalID)
+		"endpoint_id", e.EndpointID, "host_id", hostID)
 	return e, nil
 }
 
-// endpointStateTx reports whether the exact endpoint incarnation is closed. An
-// unknown or changed incarnation is stale.
+// endpointStateTx reports whether the endpoint is closed.
 func endpointStateTx(_ context.Context, e seam.SurfaceEndpoint) (bool, error) {
 	live.mu.Lock()
 	defer live.mu.Unlock()
 	saved, ok := live.endpoints[e.EndpointID]
-	if !ok {
-		return false, catalogError(seam.CodeAttachmentStale, "endpoint_mismatch", "The host endpoint incarnation no longer matches.")
-	}
-	return saved.closed, nil
+	return ok && saved.closed, nil
 }
 
 func requireEndpointTx(ctx context.Context, e seam.SurfaceEndpoint) error {
@@ -64,16 +60,18 @@ func (s *Store) CloseEndpoint(ctx context.Context, endpoint seam.SurfaceEndpoint
 		return nil
 	}
 	live.mu.Lock()
-	live.endpoints[endpoint.EndpointID].closed = true
+	if saved, ok := live.endpoints[endpoint.EndpointID]; ok {
+		saved.closed = true
+	}
 	attachments := 0
 	for _, a := range live.attachments {
-		if a.EndpointID == endpoint.EndpointID && a.EndpointGeneration == endpoint.Generation && !a.Closed {
+		if a.EndpointID == endpoint.EndpointID && !a.Closed {
 			a.Closed, a.Revision = true, a.Revision+1
 			attachments++
 		}
 	}
 	live.mu.Unlock()
 	s.log.Info("conversation: endpoint closed", "module", "conversation",
-		"endpoint_id", endpoint.EndpointID, "endpoint_generation", endpoint.Generation, "host_id", endpoint.HostID, "attachments_closed", attachments)
+		"endpoint_id", endpoint.EndpointID, "host_id", endpoint.HostID, "attachments_closed", attachments)
 	return nil
 }

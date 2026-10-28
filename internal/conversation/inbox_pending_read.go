@@ -11,7 +11,7 @@ import (
 // cannot retarget an item to a replacement operation.
 func (s *Store) CapturePendingInboxInterrupt(ctx context.Context, coord seam.AttachmentCoordinate, target seam.OpaqueID) (seam.InboxInterruptCapture, error) {
 	result := seam.InboxInterruptCapture{PendingItemIDs: []seam.OpaqueID{}, MatchedItemIDs: []seam.OpaqueID{}}
-	if s == nil || coord.ConversationID == "" || coord.Endpoint.PrincipalID == "" || target == "" {
+	if s == nil || coord.ConversationID == "" || target == "" {
 		return result, producerUnavailable("inbox_interrupt_scope")
 	}
 	if err := requireEndpointTx(ctx, coord.Endpoint); err != nil {
@@ -23,7 +23,7 @@ func (s *Store) CapturePendingInboxInterrupt(ctx context.Context, coord seam.Att
 	f := s.flight()
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	for _, r := range f.pendingOrdered(coord.ConversationID, coord.Endpoint.PrincipalID, false) {
+	for _, r := range f.pendingOrdered(coord.ConversationID, "", false) {
 		result.PendingItemIDs = append(result.PendingItemIDs, r.item.ItemID)
 		switch existing := r.item.InterruptOperationID; {
 		case existing == target:
@@ -45,12 +45,12 @@ func (s *Store) CapturePendingInboxInterrupt(ctx context.Context, coord seam.Att
 // ListPendingInboxForConversation is a bounded host read used when a terminal
 // producer must decide whether to join already queued input before admitting a
 // goal continuation. It does not claim, reorder, or deliver inbox items.
-func (s *Store) ListPendingInboxForConversation(_ context.Context, conversation, principal seam.OpaqueID) ([]seam.InboxItem, error) {
-	if s == nil || conversation == "" || principal == "" {
+func (s *Store) ListPendingInboxForConversation(_ context.Context, conversation, _ seam.OpaqueID) ([]seam.InboxItem, error) {
+	if s == nil || conversation == "" {
 		return nil, producerUnavailable("inbox_read_scope")
 	}
 	f := s.flight()
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return itemsOf(f.pendingOrdered(conversation, principal, false)), nil
+	return itemsOf(f.pendingOrdered(conversation, "", false)), nil
 }

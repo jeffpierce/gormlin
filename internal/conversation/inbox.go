@@ -24,7 +24,7 @@ func (s *Store) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam.Inb
 	if cmd.Mode != "accumulate" && cmd.Mode != "interrupt" {
 		return seam.InboxItem{}, admissionProtocol("inbox_mode", "Unknown inbox delivery mode.")
 	}
-	// The principal and conversation are the admission authority. A moving head,
+	// The conversation is the admission authority. A moving head,
 	// active operation, or attached UI revision does not invalidate a correction.
 	if err := requireEndpointTx(ctx, cmd.Endpoint); err != nil {
 		return seam.InboxItem{}, err
@@ -70,7 +70,7 @@ func (s *Store) ListInbox(ctx context.Context, coord seam.AttachmentCoordinate) 
 	defer f.mu.Unlock()
 	rows := []*inboxRecord{}
 	for _, r := range f.inbox {
-		if r.item.ConversationID == coord.ConversationID && r.principal == coord.Endpoint.PrincipalID {
+		if r.item.ConversationID == coord.ConversationID {
 			rows = append(rows, r)
 		}
 	}
@@ -86,15 +86,12 @@ func (s *Store) EditInbox(ctx context.Context, cmd seam.InboxMutation, remove bo
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	r, ok := f.inbox[cmd.ItemID]
-	if !ok || r.item.ConversationID != cmd.ConversationID || r.principal != cmd.Endpoint.PrincipalID {
+	if !ok || r.item.ConversationID != cmd.ConversationID {
 		return seam.InboxItem{}, admissionProtocol("inbox_missing", "This message is no longer queued.")
 	}
 	item := r.item
 	if item.State != "pending" && !(remove && item.State == "failed") {
 		return item, admissionConflict("inbox_already_prepared", "This message has entered delivery; its saved content is unchanged.")
-	}
-	if cmd.ExpectedRevision != item.Revision {
-		return item, admissionConflict("inbox_edit_revision", "The pending message changed; refresh it before editing.")
 	}
 	state := "pending"
 	if remove {

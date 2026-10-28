@@ -55,7 +55,7 @@ func (s *Store) ListPendingInboxOwners(ctx context.Context, endpoint seam.Surfac
 	f.mu.Lock()
 	seen := map[seam.OpaqueID]bool{}
 	for _, r := range f.inbox {
-		if r.principal == endpoint.PrincipalID && (r.item.State == "pending" || r.item.State == "preparing") {
+		if r.item.State == "pending" || r.item.State == "preparing" {
 			seen[r.item.ConversationID] = true
 		}
 	}
@@ -100,7 +100,7 @@ func readInboxWakeTx(ctx context.Context, producer *WorkProducer, origin seam.Op
 	f := producer.store.flight()
 	f.mu.Lock()
 	rec := f.inbox[origin]
-	if rec == nil || rec.principal != producer.identity.PrincipalID {
+	if rec == nil {
 		f.mu.Unlock()
 		return out, conversationMissing("inbox_item_missing")
 	}

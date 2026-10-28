@@ -9,7 +9,6 @@ import (
 
 // ResolveInboxDestinationTx is a host read in the caller's existing writer.
 // It grants no producer permission and never resolves a standing Main route.
-// The ingress owner must separately qualify the resource and actual principal.
 func (s *Store) ResolveInboxDestinationTx(ctx context.Context, parent seam.ConversationCoordinate) (seam.ConversationCoordinate, error) {
 	if s == nil {
 		return seam.ConversationCoordinate{}, admissionProtocol("transaction_owner", "The inbox writer does not belong to this store.")
