@@ -37,11 +37,13 @@ func listConversationFacts(ctx context.Context) ([]conversationFacts, error) {
 	for _, id := range ids {
 		facts, err := conversationFactsFrom(ctx, files, seam.OpaqueID(id))
 		var typed seam.TypedError
-		if errors.As(err, &typed) && typed.UnderlyingCause.Type == "conversation_root_missing" {
-			// Reported once per file per process: every catalog read sees it again.
+		if errors.As(err, &typed) && typed.Code == seam.CodeConversationMissing {
+			// One transcript that does not state a conversation is reported
+			// (once per file per process) and left out; it never hides the
+			// rest of the list.
 			if _, seen := ownerlessReported.LoadOrStore(id, true); !seen {
-				slog.Default().Warn("conversation catalog: transcript has no owner fact; it is not listed", "module", string(seam.ModuleConversation),
-					"conversation_id", id)
+				slog.Default().Warn("conversation catalog: transcript does not state a conversation; it is not listed", "module", string(seam.ModuleConversation),
+					"conversation_id", id, "cause", typed.UnderlyingCause.Type)
 			}
 			continue
 		}

@@ -37,4 +37,18 @@ func TestOldTranscriptFactsComeFromItsResultLines(t *testing.T) {
 	if facts.StandingAgentID != "agent:prime:main" || facts.HeadID != "head-1" || facts.Generation != 1 || string(facts.Root) != id {
 		t.Fatalf("facts = %+v", facts)
 	}
+
+	// Witnessed 18:18: a transcript holding only a result line (a first turn
+	// that committed no messages) failed the whole catalog. Its head is at
+	// generation 0.
+	const bare = "32c9fb5cc27b0533db15492652d3df16"
+	bareGen := "gen:" + hex.EncodeToString([]byte(bare))
+	line := `{"version":1,"entry_id":"b1","kind":"result","conversation_id":"` + bare + `","transcript_id":"` + bareGen + `","operation_id":"op9","at":"2026-10-01T00:00:00Z","result":{"standing_agent_id":"agent:prime:main","conversation_head_id":"head-0","operation_id":"op9"},"input_digest":"d9"}`
+	if err := os.WriteFile(filepath.Join(root, "gen-"+strings.TrimPrefix(bareGen, "gen:")+".jsonl"), []byte(line+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bareFacts, err := conversationFactsFrom(context.Background(), files, bare)
+	if err != nil || bareFacts.HeadID != "head-0" || bareFacts.Generation != 0 {
+		t.Fatalf("result-only transcript facts = %+v, %v", bareFacts, err)
+	}
 }

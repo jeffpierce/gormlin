@@ -43,13 +43,21 @@ func factFromLines(conversationID string, lines []transcriptFileLine, name strin
 			if lines[i].Kind != "result" || json.Unmarshal(lines[i].Result, &r) != nil || r.ConversationHeadID == "" {
 				continue
 			}
+			// The generation is the number of committed message pairs: the
+			// highest generation on a message line, 0 when none was committed.
+			generation, messageID := int64(0), ""
 			for _, m := range lines {
-				if m.Kind == "message" && m.Role == "assistant" && m.OperationID != "" && m.OperationID == lines[i].OperationID && m.Message != nil {
-					raw, err := json.Marshal(makeHead(conversationID, r.ConversationHeadID, m.ConversationGeneration, m.Message.MessageID, lines[i].At))
-					return raw, err == nil
+				if m.Kind == "message" && m.Message != nil && m.ConversationGeneration > generation {
+					generation = m.ConversationGeneration
 				}
 			}
-			return nil, false
+			for _, m := range lines {
+				if m.Kind == "message" && m.Message != nil && m.Role == "assistant" && m.ConversationGeneration == generation {
+					messageID = m.Message.MessageID
+				}
+			}
+			raw, err := json.Marshal(makeHead(conversationID, r.ConversationHeadID, generation, messageID, lines[i].At))
+			return raw, err == nil
 		}
 	case factMeta:
 		if _, ok := factFromLines(conversationID, lines, factRoot); !ok {
