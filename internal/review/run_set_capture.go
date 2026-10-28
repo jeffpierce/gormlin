@@ -11,7 +11,7 @@ import (
 
 func (s *Store) CaptureRunReview(ctx context.Context, endpoint seam.SurfaceEndpoint, command seam.RunReviewCaptureCommand) (seam.RunReviewCaptureReply, error) {
 	var out seam.RunReviewCaptureReply
-	if s == nil || s.book == nil || s.endpoints == nil || command.CommandID == "" || len(command.CommandID) > 512 || !validRunSetRef(command.SourceSet) {
+	if s == nil || s.book == nil || command.CommandID == "" || len(command.CommandID) > 512 || !validRunSetRef(command.SourceSet) {
 		return out, errors.New("review: invalid run review capture command")
 	}
 	raw, err := json.Marshal(command)

@@ -76,7 +76,7 @@ func (s *Store) list(ctx context.Context, endpoint seam.SurfaceEndpoint, runID s
 			return out, errors.New("review: invalid proposal page cursor")
 		}
 	}
-	if s == nil || s.book == nil || s.endpoints == nil {
+	if s == nil || s.book == nil {
 		return out, errors.New("review: read authority unavailable")
 	}
 	err := s.book.with(func() error {
@@ -112,7 +112,7 @@ func (s *Store) list(ctx context.Context, endpoint seam.SurfaceEndpoint, runID s
 // attributeOne resolves the names for a single detail read. The names are a
 // display observation and carry no part of the proposal's identity or authority.
 func (s *Store) attributeOne(ctx context.Context, endpoint seam.SurfaceEndpoint, view *seam.ReviewProposal) {
-	if s == nil || s.book == nil || s.endpoints == nil || view == nil {
+	if s == nil || s.book == nil || view == nil {
 		return
 	}
 	s.attribute(ctx, []*seam.ReviewProposal{view})

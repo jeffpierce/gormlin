@@ -47,9 +47,9 @@ func (s *Store) RegisterEndpointProcess(ctx context.Context, e seam.SurfaceEndpo
 		return orphanHeld("process_identity_missing", "A complete host-owned process identity is required.")
 	}
 	orphanMem.mu.Lock()
-	orphanMem.processes[e.EndpointID] = endpointProcessRecord{Generation: e.Generation, Identity: id}
+	orphanMem.processes[e.EndpointID] = endpointProcessRecord{Identity: id}
 	orphanMem.mu.Unlock()
-	s.log.Info("conversation.endpoint.process_registered", "module", "conversation", "endpoint_id", e.EndpointID, "endpoint_generation", e.Generation, "host_id", e.HostID, "process_id", id.PID)
+	s.log.Info("conversation.endpoint.process_registered", "module", "conversation", "endpoint_id", e.EndpointID, "host_id", e.HostID, "process_id", id.PID)
 	return nil
 }
 

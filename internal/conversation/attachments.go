@@ -28,7 +28,7 @@ func openAttachmentTx(_ context.Context, endpoint seam.SurfaceEndpoint, conversa
 		}
 	}
 	a := &seam.ConversationAttachment{AttachmentID: seam.NewOpaqueID(), Revision: 1, EndpointID: endpoint.EndpointID,
-		EndpointGeneration: endpoint.Generation, ConversationID: conversationID}
+		ConversationID: conversationID}
 	live.attachments[a.AttachmentID] = a
 	return *a, nil
 }

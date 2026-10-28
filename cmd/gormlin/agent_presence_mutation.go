@@ -50,7 +50,7 @@ func (r *agentPresenceRuntime) mutate(ctx context.Context, id seam.OpaqueID, a *
 	r.log.Debug("agent.presence.mutation", "module", "shell", "action", a.action,
 		"command_id", result.CommandID, "receipt_id", result.ReceiptID,
 		"agent_id", id, "registration_id", result.Registration.RegistrationID,
-		"endpoint_id", r.endpoint.EndpointID, "endpoint_generation", r.endpoint.Generation,
+		"endpoint_id", r.endpoint.EndpointID,
 		"conversation_id", result.Registration.ConversationID,
 		"route_id", result.Registration.RouteID, "route_revision", result.Registration.RouteRevision,
 		"lease_revision", result.Registration.LeaseRevision, "expires_at", result.Registration.ExpiresAt)
@@ -72,5 +72,5 @@ func (r *agentPresenceRuntime) withdraw(ctx context.Context, id seam.OpaqueID, a
 func (r *agentPresenceRuntime) failure(action string, id seam.OpaqueID, err error) {
 	r.log.Warn("agent.presence.failed", "module", "shell", "action", action,
 		"agent_id", id, "endpoint_id", r.endpoint.EndpointID,
-		"endpoint_generation", r.endpoint.Generation, "cause", err.Error())
+		"cause", err.Error())
 }

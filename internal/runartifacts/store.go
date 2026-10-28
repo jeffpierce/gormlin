@@ -11,11 +11,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-type EndpointVerifier interface {
-	ValidateEndpointReadTx(context.Context, seam.SurfaceEndpoint) error
-	ValidateEndpointTx(context.Context, seam.SurfaceEndpoint) error
-}
-
 type EditorConfig struct {
 	Executable string
 	Arguments  []string
@@ -31,7 +26,6 @@ type Store struct {
 	mem               *memory
 	sources           RunSources
 	objects           objects.Store
-	endpoints         EndpointVerifier
 	callers           seam.RunArtifactCallerQualifier
 	callerWriter      RunArtifactCallerRequalifier
 	review            ReviewDiffReader
@@ -110,13 +104,13 @@ func (s *Store) SetReviewDiffReader(review ReviewDiffReader) {
 	}
 }
 
-func NewStore(db *homes.Homes, objectStore objects.Store, endpoints EndpointVerifier,
+func NewStore(db *homes.Homes, objectStore objects.Store,
 	callers seam.RunArtifactCallerQualifier, editor EditorReader, log *slog.Logger) *Store {
 	if log == nil {
 		log = slog.Default()
 	}
 	// The ledger is not used: command jobs are read from the job files of its homes.
-	s := &Store{mem: newMemory(), sources: unavailableSources{}, objects: objectStore, endpoints: endpoints, callers: callers, editor: editor, log: log.With("module", "jobs", "component", "run_artifacts")}
+	s := &Store{mem: newMemory(), sources: unavailableSources{}, objects: objectStore, callers: callers, editor: editor, log: log.With("module", "jobs", "component", "run_artifacts")}
 	if db != nil {
 		jobStore := jobs.NewStore(db, log)
 		s.jobs = commandJobs{Store: jobStore, out: joboutput.NewStore(db, objectStore, jobStore, log)}

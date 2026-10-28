@@ -17,9 +17,6 @@ func (s *Store) EnqueueDiscordFrames(ctx context.Context, endpoint seam.SurfaceE
 	if limit < 1 || limit > 250 {
 		limit = 100
 	}
-	if err := requireEndpointTx(ctx, endpoint); err != nil {
-		return out, err
-	}
 	// Drain retained work for its pinned conversation and remote destination
 	// before consulting Main. A tab switch or newer binding cannot redirect it.
 	if pending := readDiscordPending(endpoint, destination); pending != nil {
@@ -78,9 +75,6 @@ func (s *Store) EnqueueDiscordFrames(ctx context.Context, endpoint seam.SurfaceE
 func (s *Store) RecordDiscordDelivery(ctx context.Context, endpoint seam.SurfaceEndpoint, observed seam.DiscordDelivery) error {
 	if observed.DeliveryID == "" || observed.AttemptID == "" || !validDiscordDeliveryState(observed.Status) {
 		return admissionProtocol("discord_delivery_invalid", "The Discord delivery observation is incomplete.")
-	}
-	if err := requireEndpointTx(ctx, endpoint); err != nil {
-		return err
 	}
 	return s.recordDiscordDelivery(observed)
 }

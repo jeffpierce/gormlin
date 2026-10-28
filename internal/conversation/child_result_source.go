@@ -134,9 +134,6 @@ func resolveAdmissionDecisionTx(ctx context.Context, producer *WorkProducer, evi
 	if err != nil {
 		return err
 	}
-	if err = validateDecisionObservation(d.Decision.Command, evidence.Origin.operationID, d.Decision.Observation, d.Decision.Outcome); err != nil {
-		return err
-	}
 	out.DecisionID, out.Outcome, out.Error, out.Hold = d.Decision.DecisionID, d.Decision.Outcome, d.Decision.Observation.Error, d.Decision.Observation.Hold
 	out.SourceObservedAt = d.Decision.CreatedAt
 	if out.SourceObservedAt.IsZero() || !validChildOutcome(out.Outcome) {

@@ -17,15 +17,10 @@ import (
 type WorkerQualifier interface {
 	QualifyWorkerTargetTx(context.Context, seam.DAGWorkerIdentity) (seam.DAGWorkerTarget, error)
 }
-type EndpointVerifier interface {
-	ValidateEndpointReadTx(context.Context, seam.SurfaceEndpoint) error
-	ValidateEndpointTx(context.Context, seam.SurfaceEndpoint) error
-}
 type Store struct {
 	book          *book
 	conversations *conversation.Store
 	workers       WorkerQualifier
-	endpoints     EndpointVerifier
 	agentNames    AgentNameReader
 	runCatalog    RunReviewCatalog
 	log           *slog.Logger
@@ -40,11 +35,11 @@ func (s *Store) SetConversationStore(conversations *conversation.Store) {
 	}
 }
 
-func NewStore(db *homes.Homes, workers WorkerQualifier, endpoints EndpointVerifier, log *slog.Logger) *Store {
+func NewStore(db *homes.Homes, workers WorkerQualifier, log *slog.Logger) *Store {
 	if log == nil {
 		log = slog.Default()
 	}
-	s := &Store{workers: workers, endpoints: endpoints, log: log}
+	s := &Store{workers: workers, log: log}
 	if db != nil {
 		s.book = newBook(db.Files, log)
 	}
@@ -148,7 +143,7 @@ func (b *book) replay(id seam.DAGWorkerIdentity, requestDigest string) (Proposal
 }
 
 func (s *Store) Read(ctx context.Context, endpoint seam.SurfaceEndpoint, proposalID seam.OpaqueID) (Proposal, error) {
-	if s == nil || s.book == nil || s.endpoints == nil {
+	if s == nil || s.book == nil {
 		return Proposal{}, errors.New("review: read authority unavailable")
 	}
 	var proposal Proposal

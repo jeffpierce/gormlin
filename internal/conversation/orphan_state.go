@@ -12,8 +12,7 @@ import (
 // disk.
 
 type endpointProcessRecord struct {
-	Generation int64
-	Identity   seam.HostProcessIdentity
+	Identity seam.HostProcessIdentity
 }
 
 type orphanObservationRecord struct {

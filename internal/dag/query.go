@@ -18,9 +18,6 @@ func (s *Store) QueryDAG(ctx context.Context, q seam.DAGQuery) (out seam.DAGSnap
 	if q.HoldLimit == 0 {
 		q.HoldLimit = 25
 	}
-	if err = s.conversations.ValidateEndpointReadTx(ctx, q.Endpoint); err != nil {
-		return out, err
-	}
 	principal := string(q.Endpoint.PrincipalID)
 	out.SchemaVersion = seam.DAGSnapshotSchema
 	out.GeneratedAt = time.Now().UTC()

@@ -56,9 +56,6 @@ func (s *Store) ExportDAGLog(ctx context.Context, command seam.DAGLogExportComma
 		return out, typed(seam.CodeRouteUnavailable, seam.PhaseValidation, "log_export_objects_unavailable", "Transition-log export storage is unavailable.")
 	}
 	stage = "qualify"
-	if err = s.conversations.ValidateEndpointReadTx(ctx, command.Endpoint); err != nil {
-		return out, err
-	}
 	stage = "capture"
 	doc, err := s.captureLogDocument(command)
 	if err != nil {

@@ -48,9 +48,6 @@ func (s *Store) insertWakeInbox(ctx context.Context, f *flightMemory, producer s
 // ListPendingInboxOwners activates conversations through the current host endpoint.
 // The producer item keeps its own identity; no UI attachment owns its lifetime.
 func (s *Store) ListPendingInboxOwners(ctx context.Context, endpoint seam.SurfaceEndpoint) ([]seam.AttachmentCoordinate, error) {
-	if err := requireEndpointTx(ctx, endpoint); err != nil {
-		return nil, err
-	}
 	f := s.flight()
 	f.mu.Lock()
 	seen := map[seam.OpaqueID]bool{}

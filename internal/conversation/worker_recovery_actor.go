@@ -146,10 +146,6 @@ func recoveryAuthError(reason, message string) error {
 	return catalogError(seam.CodeProtocolUnqualified, reason, message)
 }
 
-func validateRecoverySourcePrincipal(ctx context.Context, _ seam.LiveControlActor, sourceOperationID seam.OpaqueID) (seam.Accepted, seam.AcceptedOrigin, error) {
-	return readAcceptedDispatch(ctx, sourceOperationID)
-}
-
 func validateRecoveryActionArguments(inv seam.WorkerRecoveryInvocation, action string, sourceOperationID, headID, observationID seam.OpaqueID, generation int, ack bool) error {
 	r, err := seam.DecodeWorkerRecoveryRequest(inv.Call.Arguments)
 	if err != nil || r.Action != action || r.OperationID != sourceOperationID {

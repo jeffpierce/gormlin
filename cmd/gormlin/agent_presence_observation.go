@@ -20,7 +20,7 @@ func (r *agentPresenceRuntime) observe(ctx context.Context, messages *message.Au
 	if !found {
 		return out, "unknown", "No current runtime assignment is observed on this host."
 	}
-	registration, err := r.store.ReadAgentPresenceRegistration(ctx, r.endpoint, known.RegistrationID)
+	registration, err := r.store.ReadAgentPresenceRegistration(ctx, known.RegistrationID)
 	if err != nil {
 		r.failure("presence_read", id, err)
 		return out, "unknown", "This host's runtime registration could not be read."

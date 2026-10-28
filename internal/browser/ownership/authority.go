@@ -197,7 +197,7 @@ func (a *Authority) Acquire(ctx context.Context, actor seam.BrowserActor, lifeti
 		return nil, a.refusal(actor, s, after, "accepted_before_latest_grant", fmt.Sprintf("the latest Allow agent grant applies only to operations accepted after %s; send a new human message after the grant", after.UTC().Format(time.RFC3339Nano)))
 	}
 	a.log.Info("browser ownership acquisition admitted", "module", "browser", "operation_id", actor.OperationID,
-		"endpoint_id", actor.EndpointID, "endpoint_generation", actor.EndpointGeneration,
+		"endpoint_id", actor.EndpointID,
 		"target_id", a.target, "generation", a.generation, "revision", before.Revision)
 	s.Revision++
 	s.State = "transition"

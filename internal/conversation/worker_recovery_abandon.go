@@ -12,11 +12,10 @@ func (s *Store) AbandonNativeWorkerRecovery(ctx context.Context, inv seam.Worker
 	if err != nil || r.Action != "abandon_native" || r.OperationID == "" || r.ExpectedHeadID == "" || r.ExpectedGeneration == nil || r.ObservationID == "" || r.AcknowledgeUncertainty == nil {
 		return reply, recoveryAuthError("worker_recovery_abandon_request", "The native abandonment request is incomplete or invalid.")
 	}
-	actorEndpoint, err := s.ValidateWorkerRecoveryInvocation(ctx, inv, false)
-	if err != nil {
+	if _, err = s.ValidateWorkerRecoveryInvocation(ctx, inv, false); err != nil {
 		return reply, err
 	}
-	accepted, _, err := validateRecoverySourcePrincipal(ctx, inv.Actor, r.OperationID)
+	accepted, _, err := readAcceptedDispatch(ctx, r.OperationID)
 	if err != nil {
 		return reply, err
 	}
@@ -24,9 +23,6 @@ func (s *Store) AbandonNativeWorkerRecovery(ctx context.Context, inv seam.Worker
 	request, err := readNativeAbandonRequestTx(ctx, string(r.ObservationID), base)
 	if err != nil {
 		return reply, err
-	}
-	if request.Endpoint != actorEndpoint {
-		return reply, recoveryAuthError("worker_recovery_attachment_owner", "The saved native recovery attachment is owned by another live endpoint.")
 	}
 	request.Recovery = &inv
 	cmd := seam.OrphanReleaseCommand{OrphanInspectRequest: request, CommandID: seam.WorkerRecoveryCommandID(inv), ObservationID: r.ObservationID, AcknowledgeUncertainty: *r.AcknowledgeUncertainty}
@@ -47,13 +43,9 @@ func (s *Store) QualifyWorkerRecoveryRetry(ctx context.Context, inv seam.WorkerR
 	if err != nil {
 		return command, err
 	}
-	if _, _, err = validateRecoverySourcePrincipalFromRequest(ctx, s, inv, r.OperationID); err != nil {
+	if _, _, err = readAcceptedDispatch(ctx, r.OperationID); err != nil {
 		return command, err
 	}
 	command = seam.DAGTaskCommand{CommandID: seam.WorkerRecoveryCommandID(inv), Action: "retry", RunID: r.RunID, TaskID: r.TaskID, ExpectedAttemptID: r.ExpectedAttemptID, NativeAbandonReceiptID: r.NativeAbandonReceiptID, ExpectedSourceOperationID: r.OperationID, AcknowledgeUnknownOutcome: *r.AcknowledgeUnknownOutcome, Endpoint: endpoint, Recovery: &inv}
 	return command, nil
-}
-
-func validateRecoverySourcePrincipalFromRequest(ctx context.Context, s *Store, inv seam.WorkerRecoveryInvocation, source seam.OpaqueID) (seam.Accepted, seam.AcceptedOrigin, error) {
-	return validateRecoverySourcePrincipal(ctx, inv.Actor, source)
 }

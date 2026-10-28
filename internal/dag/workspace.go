@@ -34,11 +34,8 @@ func (s *Store) createWorkspace(ctx context.Context, cmd seam.DAGCreateCommand, 
 		// Preserve the accepted path/source/revision even after General or the
 		// parent selector changed. Do not re-resolve or filesystem-check it here.
 		prepared = &seam.DAGRunWorkspace{Selection: *caller.Workspace, ConfigRevision: caller.ConfigRevision}
-	} else if prepared != nil {
-		if err := s.conversations.ValidateWorkspaceSelectionTx(ctx, prepared.Selection); err != nil {
-			return nil, err
-		}
 	}
+
 	if prepared != nil {
 		if err := validateRunWorkspace(*prepared, cmd.ConversationID); err != nil {
 			return nil, err

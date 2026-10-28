@@ -145,7 +145,7 @@ func validateProviderCommand(cmd ProviderCommand) (string, error) {
 }
 
 func validateEndpoint(endpoint *seam.SurfaceEndpoint) error {
-	if endpoint == nil || !boundedCommandID(endpoint.EndpointID) || !boundedCommandID(endpoint.PrincipalID) || !boundedCommandID(endpoint.HostID) || endpoint.Generation <= 0 {
+	if endpoint == nil || !boundedCommandID(endpoint.EndpointID) || !boundedCommandID(endpoint.PrincipalID) || !boundedCommandID(endpoint.HostID) {
 		return configError(seam.CodeConfigInvalid, "provider_command_endpoint", "The provider command endpoint is invalid.")
 	}
 	return nil

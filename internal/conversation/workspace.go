@@ -48,12 +48,6 @@ func (h *contextHub) setWorkspace(id seam.OpaqueID, entry workspaceEntry) error 
 	return nil
 }
 
-// fenceAcceptedWorkspaceTx is kept for its callers; the workspace selector read
-// at admission is the operator's own and is not re-compared at commit.
-func fenceAcceptedWorkspaceTx(_ context.Context, _ seam.SendCommand, _ seam.Accepted) error {
-	return nil
-}
-
 func readWorkspaceTx(_ context.Context, id seam.OpaqueID) (seam.ConversationWorkspace, error) {
 	entry, err := hub.workspaceOf(id)
 	return seam.ConversationWorkspace{ConversationID: id, Revision: entry.Revision, Path: entry.Path}, err

@@ -8,16 +8,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// ValidateWorkspaceSelectionTx fences a GUI workspace observation in the
-// caller's writer. An already accepted caller snapshot is historical evidence
-// and must not be compared with today's mutable parent selector.
-func (s *Store) ValidateWorkspaceSelectionTx(ctx context.Context, selection seam.AcceptedWorkspace) error {
-	if s == nil || s.ledger == nil {
-		return admissionProtocol("workspace_store", "Workspace inheritance requires the conversation store.")
-	}
-	return fenceAcceptedWorkspaceTx(ctx, seam.SendCommand{ConversationID: selection.ConversationID}, seam.Accepted{Workspace: &selection})
-}
-
 // InheritChildWorkspaceTx seeds only a fresh producer-owned child's existing
 // selector. It never copies the parent's selector or reads General/boot again.
 // Filesystem availability remains normal message admission's observation.

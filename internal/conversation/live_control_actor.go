@@ -41,7 +41,7 @@ func readAcceptedDispatch(_ context.Context, operationID seam.OpaqueID) (seam.Ac
 	if origin.Kind != "local-gui" && origin.Kind != "work" {
 		return accepted, origin, admissionProtocol("live_control_origin", "The live-control origin kind is unsupported.")
 	}
-	if origin.Kind == "local-gui" && (origin.Endpoint.EndpointID == "" || origin.Endpoint.Generation <= 0 || origin.Endpoint.PrincipalID == "") {
+	if origin.Kind == "local-gui" && (origin.Endpoint.EndpointID == "" || origin.Endpoint.PrincipalID == "") {
 		return accepted, origin, admissionProtocol("live_control_origin", "The GUI origin endpoint is invalid.")
 	}
 	if origin.Kind == "work" && (origin.Work == nil || origin.Work.WorkOriginID == "" || origin.Work.OriginOperationID == "" ||

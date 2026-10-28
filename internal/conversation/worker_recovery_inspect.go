@@ -24,7 +24,7 @@ func (s *Store) InspectNativeWorkerRecovery(ctx context.Context, inv seam.Worker
 	if err != nil {
 		return reply, err
 	}
-	sourceAccepted, _, err := validateRecoverySourcePrincipal(ctx, inv.Actor, r.OperationID)
+	sourceAccepted, _, err := readAcceptedDispatch(ctx, r.OperationID)
 	if err != nil {
 		return reply, err
 	}
@@ -45,7 +45,7 @@ func (s *Store) InspectNativeWorkerRecovery(ctx context.Context, inv seam.Worker
 			if _, err := s.ValidateWorkerRecoveryInvocationTx(ctx, inv, true); err != nil {
 				return err
 			}
-			accepted, origin, err := validateRecoverySourcePrincipal(ctx, inv.Actor, r.OperationID)
+			accepted, origin, err := readAcceptedDispatch(ctx, r.OperationID)
 			if err != nil {
 				return err
 			}

@@ -33,7 +33,7 @@ func (s *Store) RenewAgentPresence(ctx context.Context, cmd seam.AgentPresenceRe
 	hub.putPresence(view)
 	out = seam.AgentPresenceMutation{CommandID: cmd.CommandID, ReceiptID: seam.NewOpaqueID(), Action: presenceRenewAction, Registration: view, CreatedAt: now}
 	s.log.Debug("conversation: agent presence renewed", "module", "conversation", "command_id", cmd.CommandID,
-		"registration_id", view.RegistrationID, "endpoint_id", cmd.Endpoint.EndpointID, "endpoint_generation", cmd.Endpoint.Generation,
+		"registration_id", view.RegistrationID, "endpoint_id", cmd.Endpoint.EndpointID,
 		"lease_revision", view.LeaseRevision)
 	return out, nil
 }
@@ -58,7 +58,7 @@ func (s *Store) WithdrawAgentPresence(ctx context.Context, cmd seam.AgentPresenc
 	hub.putPresence(view)
 	out = seam.AgentPresenceMutation{CommandID: cmd.CommandID, ReceiptID: seam.NewOpaqueID(), Action: presenceWithdrawAction, Registration: view, CreatedAt: now}
 	s.log.Info("conversation: agent presence withdrawn", "module", "conversation", "command_id", cmd.CommandID,
-		"registration_id", view.RegistrationID, "endpoint_id", cmd.Endpoint.EndpointID, "endpoint_generation", cmd.Endpoint.Generation,
+		"registration_id", view.RegistrationID, "endpoint_id", cmd.Endpoint.EndpointID,
 		"lease_revision", view.LeaseRevision)
 	return out, nil
 }

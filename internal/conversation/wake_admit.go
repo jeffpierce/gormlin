@@ -58,7 +58,7 @@ func (s *Store) AdmitWake(ctx context.Context, producer *WorkProducer, input sea
 	}
 	f := s.flight()
 	f.mu.Lock()
-	queueDepth := len(f.pendingOrdered(cmd.Destination.ConversationID, "", false))
+	queueDepth := len(f.pendingOrdered(cmd.Destination.ConversationID, false))
 	f.mu.Unlock()
 	s.log.Info("conversation: wake admission committed", "module", "conversation", "receipt", true, "work_origin_id", out.WorkOriginID,
 		"operation_id", out.OperationID, "conversation_id", out.Destination.ConversationID, "wake_sequence", out.WakeSequence,
