@@ -43,11 +43,11 @@ func TestTwoPrincipalsSameCommandIDMakeTwoMemories(t *testing.T) {
 		t.Fatal(err)
 	}
 	faceReceipt, err := store.MutateMemory(writerCtx(faceCodex), saveMutation("same-command"))
-	if err != nil || faceReceipt.Replayed {
+	if err != nil {
 		t.Fatalf("face save = %+v, %v", faceReceipt, err)
 	}
 	primeReceipt, err := store.MutateMemory(writerCtx(primeAgent), saveMutation("same-command"))
-	if err != nil || primeReceipt.Replayed {
+	if err != nil {
 		t.Fatalf("a second principal with the same command_id must be a new command: %+v, %v", primeReceipt, err)
 	}
 	if faceReceipt.Memory.ID == primeReceipt.Memory.ID {

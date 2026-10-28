@@ -56,7 +56,6 @@ type PalaceMemoryReceipt struct {
 	Action         string       `json:"action"`
 	Memory         PalaceMemory `json:"memory"`
 	SavedAt        string       `json:"saved_at"`
-	Replayed       bool         `json:"replayed"`
 	EmbeddingState string       `json:"embedding_state"`
 	EmbeddingCause string       `json:"embedding_cause,omitempty"`
 	// WrittenBy is who issued this command (the saver or the deleter). A replay

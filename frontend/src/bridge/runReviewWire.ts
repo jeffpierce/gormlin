@@ -21,5 +21,5 @@ export interface ReviewRepositoryCapture {
   readonly digest: string; readonly files: readonly ReviewFile[];
 }
 export interface RunReviewCaptureCommand { readonly command_id: string; readonly source_set: RunReviewSetRef }
-export interface RunReviewCaptureReply { readonly command_id: string; readonly proposal: RunSetReviewProposal; readonly replayed: boolean }
+export interface RunReviewCaptureReply { readonly command_id: string; readonly proposal: RunSetReviewProposal }
 export interface RunReviewClient { captureRunReview(command: RunReviewCaptureCommand): Promise<RunReviewCaptureReply> }

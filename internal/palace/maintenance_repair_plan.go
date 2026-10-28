@@ -40,12 +40,12 @@ type maintenanceRepairPlan struct {
 // receipt renders the plan's counts into a reply shell the caller then stamps with
 // an outcome. Every reply, refused or applied, carries the same plan facts, so an
 // operator surface reads one shape.
-func (plan maintenanceRepairPlan) receipt(in seam.PalaceMaintenanceRepairRequest, requestDigest string) seam.PalaceMaintenanceRepairReceipt {
+func (plan maintenanceRepairPlan) receipt(in seam.PalaceMaintenanceRepairRequest) seam.PalaceMaintenanceRepairReceipt {
 	return seam.PalaceMaintenanceRepairReceipt{
 		CommandID: in.CommandID, Database: in.Database, Action: in.Action,
 		DryRun: in.DryRun, Confirm: in.Confirm,
-		Generation:    maintenanceGenerationWire(plan.generation),
-		PreviewDigest: plan.previewDigest, RequestDigest: requestDigest,
+		Generation:      maintenanceGenerationWire(plan.generation),
+		PreviewDigest:   plan.previewDigest,
 		BackupReceiptID: in.BackupReceiptID,
 		Planned:         len(plan.targets), WouldRepair: plan.wouldRepair, Skipped: plan.skipped,
 		Targets: plan.targets, DanglingEdges: plan.dangling,

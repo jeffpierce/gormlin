@@ -48,7 +48,7 @@ func runFeedbackContent(resource FeedbackResource) seam.Content {
 	return seam.TextContent(string(raw))
 }
 
-func (a *FeedbackAuthority) requestRunChanges(ctx context.Context, endpoint seam.SurfaceEndpoint, command seam.ReviewCommand, raw []byte, requestDigest string, configRevision uint64) (seam.ReviewActionReceipt, error) {
+func (a *FeedbackAuthority) requestRunChanges(ctx context.Context, endpoint seam.SurfaceEndpoint, command seam.ReviewCommand, raw []byte, configRevision uint64) (seam.ReviewActionReceipt, error) {
 	target, err := a.store.proposedTarget(ctx, endpoint, command)
 	if err != nil {
 		return seam.ReviewActionReceipt{}, err
@@ -67,7 +67,7 @@ func (a *FeedbackAuthority) requestRunChanges(ctx context.Context, endpoint seam
 		StandingAgentID: destination.StandingAgentID, ConversationID: destination.ConversationID}
 	resource := FeedbackResource{Command: command, RunReviewSet: &RunFeedbackSource{SourceSet: source.Reference, Parent: source.Parent, Destination: destination},
 		Binding: source.Binding, RouteModel: source.RouteModel, Producer: identity}
-	undo, replay, replayed, err := a.retainFeedbackRequest(endpoint, command, raw, requestDigest, task, resource)
+	undo, replay, replayed, err := a.retainFeedbackRequest(endpoint, command, raw, task, resource)
 	if replayed || err != nil {
 		return replay, err
 	}

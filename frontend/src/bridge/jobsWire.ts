@@ -20,7 +20,6 @@ export interface JobCommand {
 export interface JobRecord extends JobTarget {
   readonly producer: Readonly<Record<string, unknown>>;
   readonly command: JobCommand;
-  readonly request_digest: string;
   readonly receipt_id: string;
   readonly state: JobState;
   readonly outcome?: JobOutcome;
@@ -88,7 +87,7 @@ export interface JobStatus {
 export interface JobListQuery { readonly limit?: number; readonly cursor?: string; }
 export interface JobOutputQuery extends JobTarget { readonly cursor?: number; readonly max_bytes?: number; }
 export interface JobCancelCommand extends JobTarget { readonly command_id: string; readonly expected_revision: number; }
-export interface JobCancelAdmission { readonly job: JobRecord; readonly action: JobAction; readonly replayed: boolean; }
+export interface JobCancelAdmission { readonly job: JobRecord; readonly action: JobAction; }
 
 export interface JobsClient {
   readonly jobsList: (query?: JobListQuery) => Promise<JobList>;

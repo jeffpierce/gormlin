@@ -29,7 +29,6 @@ type PalaceGraphReceipt struct {
 	Removed       int    `json:"removed"`
 	GraphRevision uint64 `json:"graph_revision"`
 	SavedAt       string `json:"saved_at"`
-	Replayed      bool   `json:"replayed"`
 	// WrittenBy is who issued this command; a replay carries the ORIGINAL stamp.
 	WrittenBy *WrittenBy `json:"written_by,omitempty"`
 }

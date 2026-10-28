@@ -21,7 +21,6 @@ type GoalDAGRunObservation struct {
 	RunID                    OpaqueID  `json:"run_id"`
 	CallerOperationID        OpaqueID  `json:"caller_operation_id"`
 	CallerToolCallID         OpaqueID  `json:"caller_tool_call_id"`
-	CallerRequestDigest      string    `json:"caller_request_digest"`
 	PrincipalID              OpaqueID  `json:"principal_id"`
 	ParentConversationID     OpaqueID  `json:"parent_conversation_id"`
 	CallerStandingAgentID    OpaqueID  `json:"caller_standing_agent_id"`

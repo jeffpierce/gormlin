@@ -37,7 +37,7 @@ func (h *Host) ManageChannel(ctx context.Context, endpoint seam.SurfaceEndpoint,
 		return seam.TeamsChannelMutation{}, err
 	}
 	return seam.TeamsChannelMutation{
-		CommandID: result.CommandID, Channel: result.Channel.Wire(), Disposition: result.Disposition, Replayed: result.Replayed,
+		CommandID: result.CommandID, Channel: result.Channel.Wire(), Disposition: result.Disposition,
 	}, nil
 }
 

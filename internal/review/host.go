@@ -114,7 +114,6 @@ func (h *Host) Command(ctx context.Context, endpoint seam.SurfaceEndpoint, comma
 	if err != nil {
 		return seam.ReviewActionReceipt{}, err
 	}
-	requestDigest := digest(raw)
 	if replay, found, err := h.replayAction(endpoint, command); found || err != nil {
 		return replay, err
 	}
@@ -123,7 +122,7 @@ func (h *Host) Command(ctx context.Context, endpoint seam.SurfaceEndpoint, comma
 		return seam.ReviewActionReceipt{}, err
 	}
 	if target.Proposal.RunSet != nil {
-		return h.admitRunApproval(ctx, endpoint, command, raw, requestDigest, target.Proposal)
+		return h.admitRunApproval(ctx, endpoint, command, raw, target.Proposal)
 	}
 	task := seam.NewOpaqueID()
 	var replay seam.ReviewActionReceipt
@@ -138,7 +137,7 @@ func (h *Host) Command(ctx context.Context, endpoint seam.SurfaceEndpoint, comma
 			return e
 		}
 		if _, e = h.book.addAction(actionRow{Task: string(task), Command: string(command.CommandID), Principal: string(endpoint.PrincipalID),
-			ProposalID: string(command.ProposalID), RequestDigest: requestDigest, Action: command.Action, Request: string(raw), State: "queued"}); e != nil {
+			ProposalID: string(command.ProposalID), Action: command.Action, Request: string(raw), State: "queued"}); e != nil {
 			return e
 		}
 		h.book.move(row, "approved")

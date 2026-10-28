@@ -33,7 +33,7 @@ const client = (saved) => heartbeatRequests(async (kind, seenSchema, request) =>
   assert.equal(kind, 'command');
   assert.equal(request[action].command_id, command.command_id);
   assert.equal(request[action].route_model, undefined);
-  return { ...response, schedule: saved, command_id: command.command_id, replayed: true };
+  return { ...response, schedule: saved, command_id: command.command_id };
 });
 
 test('route-free saves accept the actual Go zero binding as well as empty and omitted historical forms', async () => {

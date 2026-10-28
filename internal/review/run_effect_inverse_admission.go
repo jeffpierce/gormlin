@@ -106,7 +106,7 @@ func (h *Host) admitRunRevert(ctx context.Context, endpoint seam.SurfaceEndpoint
 			return errors.New("review: another whole-run effect is still active")
 		}
 		if _, e = h.book.addAction(actionRow{Task: string(reply.TaskID), Command: string(command.CommandID), Principal: string(endpoint.PrincipalID),
-			ProposalID: string(proposal.ID), RequestDigest: digest(raw), Action: "revert", Request: string(raw), State: "queued", Receipt: string(encoded)}); e != nil {
+			ProposalID: string(proposal.ID), Action: "revert", Request: string(raw), State: "queued", Receipt: string(encoded)}); e != nil {
 			return e
 		}
 		h.book.move(row, "revert_queued")

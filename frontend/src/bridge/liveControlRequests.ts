@@ -57,14 +57,14 @@ function result(value: unknown): LiveControlResult {
   for (const name of ['local_cancellation_requested', 'issued', 'acknowledged', 'terminal_observed', 'no_effect']) boolean(x[name]);
   for (const name of ['terminal_status', 'reason', 'returned_turn_id', 'finished_at']) if (x[name] !== undefined) string(x[name]);
   if (x.detach !== undefined) {
-    const d = object(x.detach); object(d.job); waiter(d.waiter); object(d.action); boolean(d.replayed);
+    const d = object(x.detach); object(d.job); waiter(d.waiter); object(d.action);
   }
   return freeze(x) as LiveControlResult;
 }
 function command(value: unknown): LiveControlCommand {
   const x = object(value);
   string(x.command_id, true); string(x.receipt_id, true); action(x.action); target(x.target);
-  string(x.state, true); string(x.created_at, true); string(x.updated_at, true); boolean(x.replayed);
+  string(x.state, true); string(x.created_at, true); string(x.updated_at, true);
   if (x.text !== undefined) string(x.text);
   if (x.waiter !== undefined) waiter(x.waiter);
   if (x.result !== undefined && x.result !== null) result(x.result);

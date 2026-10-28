@@ -20,7 +20,7 @@ import (
 func TestRepairReachesTheServiceWithAllFourGateArguments(t *testing.T) {
 	service := &recordingMaintenance{receipt: seam.PalaceMaintenanceRepairReceipt{
 		CommandID: "cmd-1", Database: "prime", Action: seam.PalaceMaintenanceActionRepairSubjects,
-		Outcome: seam.PalaceMaintenanceOutcomeApplied, PreviewDigest: "dig", RequestDigest: "req",
+		Outcome: seam.PalaceMaintenanceOutcomeApplied, PreviewDigest: "dig",
 		BackupReceiptID: "bkp-1", BackupVerify: "ok", Planned: 2, Repaired: 2, AddOnly: true,
 		Targets: []seam.PalaceMaintenanceRepairTarget{{MemoryID: 11,
 			Disposition: seam.PalaceMaintenanceDispositionRepaired, ProposedSubject: "first eighty runes"}},

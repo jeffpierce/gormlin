@@ -27,7 +27,7 @@ func (s *Store) TransferWaiter(_ context.Context, command seam.JobDetachCommand,
 		if waiterErr != nil {
 			return seam.JobDetachAdmission{}, waiterErr
 		}
-		return seam.JobDetachAdmission{Job: job, Waiter: waiter, Action: s.actions[job.JobTarget][i], Replayed: true}, nil
+		return seam.JobDetachAdmission{Job: job, Waiter: waiter, Action: s.actions[job.JobTarget][i]}, nil
 	}
 	waiter, err := waiterOf(b, command.Target.WaiterID)
 	if err != nil {

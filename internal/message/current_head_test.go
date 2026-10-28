@@ -22,7 +22,7 @@ func TestCurrentHeadAdmissionRetriesOnlyBeforeEffect(t *testing.T) {
 	cmd := newTestCommand(conversationID, "old-caller-head", 0)
 	admissions := 0
 	var operation seam.OpaqueID
-	accepted, replayed, err := a.send(context.Background(), cmd, &fakeSink{}, func(_ context.Context, resolved seam.SendCommand, accepted seam.Accepted) (*seam.Accepted, error) {
+	accepted, err := a.send(context.Background(), cmd, &fakeSink{}, func(_ context.Context, resolved seam.SendCommand, accepted seam.Accepted) (*seam.Accepted, error) {
 		admissions++
 		if adapter.callCount() != 0 {
 			t.Fatal("provider ran during unresolved durable admission")
@@ -37,8 +37,8 @@ func TestCurrentHeadAdmissionRetriesOnlyBeforeEffect(t *testing.T) {
 		}
 		return nil, nil
 	}, nil)
-	if err != nil || replayed || accepted.State != seam.AcceptanceAccepted {
-		t.Fatalf("head race was not transparently resolved: accepted=%+v replayed=%v err=%v", accepted, replayed, err)
+	if err != nil || accepted.State != seam.AcceptanceAccepted {
+		t.Fatalf("head race was not transparently resolved: accepted=%+v err=%v", accepted, err)
 	}
 	waitTerminal(t, done)
 	if admissions != 2 || adapter.callCount() != 1 {
@@ -68,7 +68,7 @@ func TestCurrentHeadAdmissionStopsOnCancellationOrOtherFailure(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			calls := 0
-			accepted, _, err := a.send(ctx, newTestCommand("pre-effect-failure", "old-head", 0), &fakeSink{}, func(context.Context, seam.SendCommand, seam.Accepted) (*seam.Accepted, error) {
+			accepted, err := a.send(ctx, newTestCommand("pre-effect-failure", "old-head", 0), &fakeSink{}, func(context.Context, seam.SendCommand, seam.Accepted) (*seam.Accepted, error) {
 				calls++
 				cause := "unrelated_failure"
 				if scenario == "cancelled" {

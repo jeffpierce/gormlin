@@ -46,30 +46,30 @@ func validResolution(r seam.HeartbeatResolution) bool {
 	return false
 }
 
-func (s *Store) ResolveOccurrenceTx(_ context.Context, principal seam.OpaqueID, cmd seam.HeartbeatOccurrenceResolution) (out seam.HeartbeatOccurrence, replayed bool, err error) {
+func (s *Store) ResolveOccurrenceTx(_ context.Context, principal seam.OpaqueID, cmd seam.HeartbeatOccurrenceResolution) (out seam.HeartbeatOccurrence, err error) {
 	if err = s.valid(); err != nil {
-		return out, false, err
+		return out, err
 	}
 	if !validID(principal) || !validID(cmd.CommandID) || !validID(cmd.OccurrenceID) || !validID(cmd.ReferenceID) || !validResolution(cmd.Resolution) {
-		return out, false, errors.New("heartbeat: occurrence resolution is invalid")
+		return out, errors.New("heartbeat: occurrence resolution is invalid")
 	}
 	if len(cmd.HoldReason) > maxCauseBytes {
-		return out, false, errors.New("heartbeat: occurrence cause exceeds its bound")
+		return out, errors.New("heartbeat: occurrence cause exceeds its bound")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	o, err := s.occurrenceLocked(string(principal), string(cmd.OccurrenceID))
 	if err != nil {
-		return out, false, err
+		return out, err
 	}
 	if cmd.Resolution == seam.HeartbeatResolutionCompleted && (o.WakeOriginID == "" || (o.State != seam.HeartbeatOccurrenceEnrolled && o.Resolution != seam.HeartbeatResolutionFailed && o.Resolution != seam.HeartbeatResolutionCancelled && o.Resolution != seam.HeartbeatResolutionUncertain)) {
-		return copyOccurrence(o), false, errors.New("heartbeat: completion requires an enrolled wake origin")
+		return copyOccurrence(o), errors.New("heartbeat: completion requires an enrolled wake origin")
 	}
 	if cmd.Resolution == seam.HeartbeatResolutionOperatorReleased && o.State != seam.HeartbeatOccurrenceHeld && !(o.State == seam.HeartbeatOccurrenceEnrolled && (cmd.HoldReason == "wake_stopped" || cmd.HoldReason == "operator_terminal_release")) {
-		return copyOccurrence(o), false, errors.New("heartbeat: operator release requires a held occurrence")
+		return copyOccurrence(o), errors.New("heartbeat: operator release requires a held occurrence")
 	}
 	if cmd.Resolution != seam.HeartbeatResolutionCompleted && cmd.Resolution != seam.HeartbeatResolutionOperatorReleased && cmd.HoldReason == "" {
-		return copyOccurrence(o), false, errors.New("heartbeat: held resolution requires a cause")
+		return copyOccurrence(o), errors.New("heartbeat: held resolution requires a cause")
 	}
 	now := time.Now().UTC()
 	state, hold := o.State, o.HoldReason
@@ -90,5 +90,5 @@ func (s *Store) ResolveOccurrenceTx(_ context.Context, principal seam.OpaqueID, 
 		}
 	}
 	s.log.Info("heartbeat.occurrence_resolved", "schedule_id", o.ScheduleID, "occurrence_id", o.OccurrenceID, "resolution", string(cmd.Resolution), "resolution_revision", next, "cause", hold, "command_id", cmd.CommandID)
-	return copyOccurrence(o), false, nil
+	return copyOccurrence(o), nil
 }

@@ -29,7 +29,7 @@ export function describeJobsSystemAction(rawArguments: unknown, rawResult?: stri
   if (args?.action === 'status') return describeJobsStatusAction(args, rawResult);
   if (args?.action !== 'spec_submit') return null;
   const result = submission(rawResult);
-  const action = result ? result.replayed ? 'Job already submitted' : 'Submitted job' : 'Submit job';
+  const action = result ? 'Submitted job' : 'Submit job';
   const name = title(args);
   return `${action}${name ? ` · ${name}` : ''}`;
 }

@@ -154,7 +154,6 @@ type TeamsProjection struct {
 
 type TeamsSendReply struct {
 	Projection TeamsProjection `json:"projection"`
-	Replayed   bool            `json:"replayed"`
 }
 
 type TeamsMarkReadReply struct {
@@ -214,7 +213,6 @@ type TeamsChannelMutation struct {
 	CommandID   string            `json:"command_id"`
 	Channel     TeamsNamedChannel `json:"channel"`
 	Disposition string            `json:"disposition"`
-	Replayed    bool              `json:"replayed"`
 }
 
 type TeamsChannelManager interface {

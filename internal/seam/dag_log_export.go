@@ -32,7 +32,6 @@ type DAGLogExportReceipt struct {
 	MediaType     string    `json:"media_type"`
 	URI           string    `json:"uri"`
 	Path          string    `json:"path"`
-	Replayed      bool      `json:"replayed"`
 }
 
 type DAGLogExporter interface {

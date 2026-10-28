@@ -73,7 +73,6 @@ type PalaceCrosslinkReceipt struct {
 	StoredStrength    *float64 `json:"stored_strength,omitempty"`
 	CrosslinkRevision uint64   `json:"crosslink_revision"`
 	SavedAt           string   `json:"saved_at"`
-	Replayed          bool     `json:"replayed"`
 	AlreadyPresent    bool     `json:"already_present"`
 	ExistingID        int64    `json:"existing_id,omitempty"`
 	ExistingCreatedAt string   `json:"existing_created_at,omitempty"`

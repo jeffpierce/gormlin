@@ -74,10 +74,9 @@ type JobDetachCommand struct {
 	Actor     JobControlActor `json:"-"`
 }
 type JobDetachAdmission struct {
-	Job      JobRecord `json:"job"`
-	Waiter   JobWaiter `json:"waiter"`
-	Action   JobAction `json:"action"`
-	Replayed bool      `json:"replayed"`
+	Job    JobRecord `json:"job"`
+	Waiter JobWaiter `json:"waiter"`
+	Action JobAction `json:"action"`
 }
 
 // StartForeground retains job+waiter+deadline before launch. parentLifetime is

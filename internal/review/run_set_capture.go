@@ -15,13 +15,8 @@ func (s *Store) CaptureRunReview(ctx context.Context, endpoint seam.SurfaceEndpo
 	if s == nil || s.book == nil || command.CommandID == "" || len(command.CommandID) > 512 || !validRunSetRef(command.SourceSet) {
 		return out, errors.New("review: invalid run review capture command")
 	}
-	raw, err := json.Marshal(command)
-	if err != nil {
-		return out, err
-	}
-	requestDigest := digest(raw)
 	var found bool
-	if err = s.book.with(func() (e error) {
+	if err := s.book.with(func() (e error) {
 		out, found, e = s.book.replayCapture(endpoint.PrincipalID, command)
 		return
 	}); found || err != nil {
@@ -53,14 +48,14 @@ func (s *Store) CaptureRunReview(ctx context.Context, endpoint seam.SurfaceEndpo
 		if out, found, e = s.book.replayCapture(endpoint.PrincipalID, command); e != nil || found {
 			return e
 		}
-		s.book.addProposal(&proposalRow{Principal: string(endpoint.PrincipalID), RequestDigest: requestDigest, Identity: json.RawMessage("{}"),
+		s.book.addProposal(&proposalRow{Principal: string(endpoint.PrincipalID), Identity: json.RawMessage("{}"),
 			OriginKind: "run_review_set", Proposal: proposal})
 		out = seam.RunReviewCaptureReply{CommandID: command.CommandID, Proposal: project(proposal)}
 		receipt, e := json.Marshal(out)
 		if e != nil {
 			return e
 		}
-		s.book.addCapture(captureRow{Principal: string(endpoint.PrincipalID), Command: string(command.CommandID), RequestDigest: requestDigest,
+		s.book.addCapture(captureRow{Principal: string(endpoint.PrincipalID), Command: string(command.CommandID),
 			ProposalID: string(proposal.ID), Receipt: string(receipt), RunID: string(proposal.RunID)})
 		return nil
 	})
@@ -80,6 +75,5 @@ func (b *book) replayCapture(principal seam.OpaqueID, command seam.RunReviewCapt
 	if err := json.Unmarshal([]byte(row.Receipt), &out); err != nil {
 		return out, true, fmt.Errorf("review: retained run capture receipt is not decodable: %w", err)
 	}
-	out.Replayed = true
 	return out, true, nil
 }

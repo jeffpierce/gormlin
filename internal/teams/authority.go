@@ -45,7 +45,6 @@ type SendReply struct {
 	Message           Message
 	Deliveries        []Delivery
 	DirectoryRevision uint64
-	Replayed          bool
 }
 
 func (a *Authority) Send(ctx context.Context, req MessageRequest) (SendReply, error) {
@@ -79,7 +78,7 @@ func (a *Authority) Send(ctx context.Context, req MessageRequest) (SendReply, er
 			if !matchesRetainedRoute(req.RouteModel, deliveries) {
 				return SendReply{}, preAdmission(ErrCommandConflict)
 			}
-			return SendReply{SchemaVersion: SchemaVersion, Message: message, Deliveries: deliveries, Replayed: true}, nil
+			return SendReply{SchemaVersion: SchemaVersion, Message: message, Deliveries: deliveries}, nil
 		}
 	}
 	if req.CommandID == "" {

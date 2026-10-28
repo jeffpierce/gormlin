@@ -78,7 +78,7 @@ func TestCrosslinkLinkPersistsRevisionAndLeavesSnapshotsUntouched(t *testing.T) 
 		t.Fatalf("MutateCrosslink(link): %v", err)
 	}
 	if receipt.Added != 1 || receipt.Removed != 0 || receipt.CrosslinkRevision != 1 ||
-		receipt.Replayed || receipt.AlreadyPresent || receipt.SavedAt == "" {
+		receipt.AlreadyPresent || receipt.SavedAt == "" {
 		t.Fatalf("unexpected link receipt: %+v", receipt)
 	}
 	if receipt.StoredStrength != nil {
@@ -153,7 +153,7 @@ func TestCrosslinkAlreadyPresentAppliesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("MutateCrosslink(already present): %v", err)
 	}
-	if !receipt.AlreadyPresent || receipt.Replayed || receipt.Added != 0 || receipt.CrosslinkRevision != 1 ||
+	if !receipt.AlreadyPresent || receipt.Added != 0 || receipt.CrosslinkRevision != 1 ||
 		receipt.ExistingID != 1 || receipt.ExistingCreatedAt == "" {
 		t.Fatalf("unexpected already-present receipt: %+v", receipt)
 	}

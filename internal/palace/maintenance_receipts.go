@@ -33,8 +33,8 @@ const (
 // reads CommandID, Family and SavedAt only, and no field carries a memory
 // subject, content, keyword or vector.
 type maintenanceReceipt struct {
-	CommandID, RequestDigest, Database, Family string
-	Action, Outcome, Cause, SavedAt            string
+	CommandID, Database, Family     string
+	Action, Outcome, Cause, SavedAt string
 	// Writer is recorded provenance (who ran the command) and the receipt's
 	// key encoding. Nothing refuses or branches on it.
 	Writer *seam.WriterStamp

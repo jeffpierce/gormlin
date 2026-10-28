@@ -117,13 +117,13 @@ export interface TeamsChannelCommand {
 }
 export interface TeamsChannelMutation {
   readonly command_id: string; readonly channel: TeamsNamedChannel;
-  readonly disposition: 'created' | 'renamed' | 'archived' | 'assigned' | 'removed' | 'unchanged'; readonly replayed: boolean;
+  readonly disposition: 'created' | 'renamed' | 'archived' | 'assigned' | 'removed' | 'unchanged';
 }
 export interface TeamsReadQuery { readonly channel: TeamsChannelKind; readonly target_agent_id?: string; readonly channel_id?: string; readonly before_sequence?: number; readonly after_sequence?: number; readonly limit?: number }
 export interface TeamsSendCommand { readonly command_id: string; readonly channel: TeamsChannelKind; readonly target_agent_id?: string; readonly channel_id?: string; readonly body: string; readonly route_model: RouteModelChoice }
 export interface TeamsMarkReadCommand { readonly channel: TeamsChannelKind; readonly target_agent_id?: string; readonly channel_id?: string; readonly sequence: number; readonly activity_sequence?: number }
 export interface TeamsRecoverCommand { readonly limit?: number }
-export interface TeamsSendReply { readonly projection: TeamsProjection; readonly replayed: boolean }
+export interface TeamsSendReply { readonly projection: TeamsProjection }
 export interface TeamsRecoverReply { readonly settled: number; readonly diagnostics: TeamsProjection['diagnostics'] }
 
 export interface TeamsClient {

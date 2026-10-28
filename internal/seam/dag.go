@@ -39,11 +39,10 @@ type DAGCreateCommand struct {
 	Definition             DAGDefinition         `json:"definition"`
 }
 
-// DAGAgentSubmission retains the exact accepted caller and original argument
-// digest while route generations are refreshed by the host.
+// DAGAgentSubmission retains the exact accepted caller while route generations
+// are refreshed by the host.
 type DAGAgentSubmission struct {
-	Actor         LiveControlActor `json:"actor"`
-	RequestDigest string           `json:"request_digest"`
+	Actor LiveControlActor `json:"actor"`
 }
 
 type DAGTaskCommand struct {
@@ -88,7 +87,6 @@ type DAGMutation struct {
 	AttemptID           OpaqueID                       `json:"attempt_id,omitempty"`
 	Revision            int64                          `json:"revision"`
 	Disposition         string                         `json:"disposition"`
-	Replayed            bool                           `json:"replayed"`
 }
 type DAGOrdinaryOrphanRetryReceipt struct {
 	SourceAttemptID           OpaqueID `json:"source_attempt_id"`

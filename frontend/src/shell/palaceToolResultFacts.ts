@@ -26,7 +26,7 @@ export function describePalaceResult(area: string, action: string, raw: string |
   const target = db ? ` · ${db}` : '';
   const id = number(obj(receipt.memory), 'id') ?? number(receipt, 'memory_id', 'id');
   if (area === 'memory') {
-    if (action === 'save' && id !== null) return `${receipt.replayed === true ? 'Saved result recovered' : 'Saved'} memory #${id}${target}`;
+    if (action === 'save' && id !== null) return `Saved memory #${id}${target}`;
     if (action === 'delete' && id !== null) return `Deleted memory #${id}${target}`;
     if (action === 'get' && obj(receipt.memory)) return `Opened memory${id === null ? '' : ` #${id}`}${target}`;
     const n = count(['memories', 'items']); if (n) return `${n} returned${target}`;

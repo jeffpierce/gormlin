@@ -78,7 +78,7 @@ export interface DAGHoldMutation {
   readonly schema_version: string; readonly command_id: string; readonly trace_id: string; readonly receipt_id: string;
   readonly run_id: string; readonly task_id: string; readonly attempt_id: string; readonly hold_id: string;
   readonly hold_generation: number; readonly ruling_id?: string; readonly revision: number; readonly applied: boolean;
-  readonly disposition: string; readonly replayed: boolean; readonly error?: { readonly code: string; readonly message: string };
+  readonly disposition: string; readonly error?: { readonly code: string; readonly message: string };
 }
 
 export interface DAGConversationCoordinate {
@@ -135,7 +135,7 @@ export interface DAGLogExportReceipt {
   readonly schema_version: string; readonly command_id: string; readonly receipt_id: string; readonly principal_id: string;
   readonly run_id: string; readonly run_revision: number; readonly created_at: string; readonly first_sequence: number;
   readonly last_sequence: number; readonly entry_count: number; readonly pruned_through: number; readonly digest: string;
-  readonly size: number; readonly media_type: 'application/json'; readonly uri: string; readonly path: string; readonly replayed: boolean;
+  readonly size: number; readonly media_type: 'application/json'; readonly uri: string; readonly path: string;
 }
 export interface DAGSnapshot {
   readonly configuration_revision?: number; readonly agents?: readonly DAGAgentSummary[];
@@ -146,7 +146,7 @@ export interface DAGSnapshot {
 export interface DAGMutation {
   readonly native_abandon_retry?: DAGNativeAbandonRetryReceipt; readonly ordinary_orphan_retry?: DAGOrdinaryOrphanRetryReceipt;
   readonly schema_version: string; readonly command_id: string; readonly receipt_id: string; readonly run_id: string;
-  readonly task_id?: string; readonly attempt_id?: string; readonly revision: number; readonly disposition: string; readonly replayed: boolean;
+  readonly task_id?: string; readonly attempt_id?: string; readonly revision: number; readonly disposition: string;
 }
 
 export interface DAGClient {

@@ -54,28 +54,28 @@ func (s *Store) occurrenceOpen(principal, schedule string) bool {
 	return latest.Resolution != seam.HeartbeatResolutionCompleted && latest.Resolution != seam.HeartbeatResolutionOperatorReleased
 }
 
-func (s *Store) ClaimDueTx(_ context.Context, principal seam.OpaqueID, cmd seam.HeartbeatScheduleClaim) (out seam.HeartbeatClaimResult, replayed bool, err error) {
+func (s *Store) ClaimDueTx(_ context.Context, principal seam.OpaqueID, cmd seam.HeartbeatScheduleClaim) (out seam.HeartbeatClaimResult, err error) {
 	if err = s.valid(); err != nil {
-		return out, false, err
+		return out, err
 	}
 	if !validID(principal) || !validID(cmd.CommandID) || !validID(cmd.ScheduleID) || cmd.Now.IsZero() || !validCoordinate(cmd.CurrentDestination, cmd.CurrentDestination.StandingAgentID) || !validSelection(cmd.CurrentBinding, cmd.CurrentRouteModel) || (cmd.QualifiedConfigRevision == 0 && cmd.QualificationCause == "") {
-		return out, false, errors.New("heartbeat: claim coordinates are invalid")
+		return out, errors.New("heartbeat: claim coordinates are invalid")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err = s.loadLocked(); err != nil {
-		return out, false, err
+		return out, err
 	}
 	schedule, err := s.scheduleLocked(string(principal), string(cmd.ScheduleID))
 	if err != nil {
-		return out, false, err
+		return out, err
 	}
 	if !schedule.Enabled || schedule.NextDueAt.After(cmd.Now.UTC()) {
-		return out, false, nil
+		return out, nil
 	}
 	if s.occurrenceOpen(string(principal), string(schedule.ScheduleID)) {
 		s.log.Debug("heartbeat.claim_skipped_open_occurrence", "schedule_id", schedule.ScheduleID, "last_occurrence_id", schedule.LastOccurrenceID)
-		return out, false, nil
+		return out, nil
 	}
 	// The scheduler qualifies the fixed destination only. Provider selection is
 	// resolved by the common inbox turn, independently of schedule provenance.
@@ -95,10 +95,10 @@ func (s *Store) ClaimDueTx(_ context.Context, principal seam.OpaqueID, cmd seam.
 	schedule.LastDueSequence, schedule.LastOccurrenceID, schedule.LastHoldReason, schedule.UpdatedAt = o.DueSequence, o.OccurrenceID, o.HoldReason, now
 	if err = s.persistLocked(); err != nil {
 		*schedule = previous
-		return out, false, err
+		return out, err
 	}
 	stored := o
 	s.occurrences[string(o.OccurrenceID)] = &stored
 	s.log.Info("heartbeat.occurrence_claimed", "schedule_id", schedule.ScheduleID, "occurrence_id", o.OccurrenceID, "due_sequence", o.DueSequence, "state", string(o.State), "hold_reason", o.HoldReason, "next_due_at", schedule.NextDueAt)
-	return seam.HeartbeatClaimResult{Claimed: true, Occurrence: &o}, false, nil
+	return seam.HeartbeatClaimResult{Claimed: true, Occurrence: &o}, nil
 }

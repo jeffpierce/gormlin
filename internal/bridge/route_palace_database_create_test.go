@@ -18,7 +18,7 @@ func TestPalaceDatabaseCreateCommandReachesRealStore(t *testing.T) {
 	post := sendCommand(t, deps, SchemaPalaceDatabaseCreate,
 		map[string]any{"command_id": "bridge-create-agents", "name": "agents", "description": "Agent sources"})
 	receipt, ok := replyInner(t, post).(seam.PalaceDatabaseCreateReceipt)
-	if !ok || receipt.Database.Name != "agents" || receipt.Replayed || receipt.CommandID != "bridge-create-agents" {
+	if !ok || receipt.Database.Name != "agents" || receipt.CommandID != "bridge-create-agents" {
 		t.Fatalf("bridge create reply = %+v (%T)", post.payload, replyInner(t, post))
 	}
 	items, _, err := store.Databases(t.Context())

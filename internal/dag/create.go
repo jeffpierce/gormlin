@@ -142,7 +142,7 @@ func (s *Store) createDAGCurrent(ctx context.Context, cmd seam.DAGCreateCommand)
 		ParentBinding: dagSelection{Binding: binding, RouteModel: cmd.ParentRouteModel}, DefinitionDigest: rawDigest(definitionJSON),
 		Definition: definitionJSON, Title: cmd.Definition.Title, State: "pending", Revision: 1, CreatedAt: now(), Workspace: runWorkspace}
 	if cmd.Agent != nil {
-		run.CallerOperationID, run.CallerToolCallID, run.CallerRequestHash = string(cmd.Agent.Actor.OperationID), cmd.Agent.Actor.ToolCallID, cmd.Agent.RequestDigest
+		run.CallerOperationID, run.CallerToolCallID = string(cmd.Agent.Actor.OperationID), cmd.Agent.Actor.ToolCallID
 	}
 	ids := make(map[string]seam.OpaqueID, len(cmd.Definition.Tasks))
 	for _, spec := range cmd.Definition.Tasks {

@@ -9,13 +9,13 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (s *Service) Update(ctx context.Context, endpoint seam.SurfaceEndpoint, cmd seam.HeartbeatScheduleUpdate) (seam.HeartbeatSchedule, bool, error) {
+func (s *Service) Update(ctx context.Context, endpoint seam.SurfaceEndpoint, cmd seam.HeartbeatScheduleUpdate) (seam.HeartbeatSchedule, error) {
 	// A plain pause must still work if the saved Palace definition is held.
 	// Read before the writer only to decide whether preparation is needed;
 	// UpdateTx and the comparison below recheck the schedule under the writer.
 	before, err := s.Store.Read(ctx, endpoint.PrincipalID, cmd.ScheduleID)
 	if err != nil {
-		return seam.HeartbeatSchedule{}, false, err
+		return seam.HeartbeatSchedule{}, err
 	}
 	pausing := !cmd.Enabled && sameScheduleTarget(before, cmd)
 	{
@@ -26,13 +26,13 @@ func (s *Service) Update(ctx context.Context, endpoint seam.SurfaceEndpoint, cmd
 		} else {
 			snapshot, ready, route, e := s.scheduleChoice(ctx, cmd.StandingAgentID, cmd.RouteModel)
 			if e != nil {
-				return seam.HeartbeatSchedule{}, false, e
+				return seam.HeartbeatSchedule{}, e
 			}
 			current.ExpectedConfigRevision, current.RouteModel, prepared = snapshot.Revision, route, ready
 		}
 		existing, e := s.Store.ReadScheduleTx(ctx, endpoint.PrincipalID, cmd.ScheduleID)
 		if e != nil {
-			return seam.HeartbeatSchedule{}, false, e
+			return seam.HeartbeatSchedule{}, e
 		}
 		if !pausing {
 			// Qualify before saving: a refused target must leave the schedule as it was.
@@ -42,7 +42,7 @@ func (s *Service) Update(ctx context.Context, endpoint seam.SurfaceEndpoint, cmd
 			}
 			if e = qualify(ctx, prepared, current.StandingAgentID, current.Destination, current.ExpectedConfigRevision); e != nil {
 				s.Logger.Warn("heartbeat.update_refused", "module", "heartbeat", "schedule_id", cmd.ScheduleID, "cause", e.Error())
-				return seam.HeartbeatSchedule{}, false, e
+				return seam.HeartbeatSchedule{}, e
 			}
 		}
 		return s.Store.UpdateTx(ctx, endpoint.PrincipalID, current)
@@ -87,19 +87,19 @@ func (s *Service) Occurrences(ctx context.Context, endpoint seam.SurfaceEndpoint
 	return page, nil
 }
 
-func (s *Service) Release(ctx context.Context, endpoint seam.SurfaceEndpoint, cmd seam.HeartbeatReleaseCommand) (seam.HeartbeatOccurrence, bool, error) {
+func (s *Service) Release(ctx context.Context, endpoint seam.SurfaceEndpoint, cmd seam.HeartbeatReleaseCommand) (seam.HeartbeatOccurrence, error) {
 	trace := s.releaseTrace(cmd)
 	if cmd.CommandID == "" || cmd.OccurrenceID == "" || cmd.ExpectedResolutionRevision < 0 {
 		err := errors.New("heartbeat: release command is invalid")
 		trace.refused("command_invalid", err)
-		return seam.HeartbeatOccurrence{}, false, err
+		return seam.HeartbeatOccurrence{}, err
 	}
 	// Read shared inbox delivery once before opening the writer. StopWakeTx
 	// rechecks and removes only this pending wake item under the same writer.
 	o, err := s.Store.ReadOccurrence(ctx, endpoint.PrincipalID, cmd.OccurrenceID)
 	if err != nil {
 		trace.refused("occurrence_read_failed", err)
-		return seam.HeartbeatOccurrence{}, false, err
+		return seam.HeartbeatOccurrence{}, err
 	}
 	trace.observe(o)
 	var actual *seam.Result
@@ -110,29 +110,29 @@ func (s *Service) Release(ctx context.Context, endpoint seam.SurfaceEndpoint, cm
 			// The wake stays pending: an unavailable producer is not a reason to
 			// exclude an older wake and advance the cadence.
 			trace.refused("producer_unavailable", err)
-			return o, false, err
+			return o, err
 		}
 		view, readErr := s.Conversations.ReadInboxWake(ctx, producer, o.WakeOriginID)
 		if readErr != nil {
 			trace.refused("inbox_read_failed", readErr)
-			return o, false, readErr
+			return o, readErr
 		}
 		actual = view.Result
 		if actual != nil && actual.Outcome == seam.OutcomeUncertain {
 			err = errors.New("heartbeat: uncertain invocation requires recovery")
 			trace.refused("uncertain_requires_recovery", err)
-			return o, false, err
+			return o, err
 		}
 		if view.Accepted != nil && view.Result == nil {
 			err = errors.New("heartbeat: shared inbox batch is still active")
 			trace.refused("shared_batch_active", err)
-			return o, false, err
+			return o, err
 		}
 	}
 	o, err = s.Store.ReadOccurrenceTx(ctx, endpoint.PrincipalID, cmd.OccurrenceID)
 	if err != nil {
 		trace.refused("occurrence_recheck_failed", err)
-		return o, false, err
+		return o, err
 	}
 	trace.observe(o)
 	if actual != nil {
@@ -144,52 +144,52 @@ func (s *Service) Release(ctx context.Context, endpoint seam.SurfaceEndpoint, cm
 		if !ok || actual.ReceiptID == "" {
 			err = errors.New("heartbeat: shared inbox batch has no settled receipt")
 			trace.refused("result_receipt_missing", err)
-			return o, false, err
+			return o, err
 		}
 		reason := string(actual.Outcome)
 		if resolution == seam.HeartbeatResolutionOperatorReleased {
 			reason = "operator_terminal_release"
 		}
-		resolved, replayed, resolveErr := s.Store.ResolveOccurrenceTx(ctx, endpoint.PrincipalID, seam.HeartbeatOccurrenceResolution{CommandID: cmd.CommandID, OccurrenceID: cmd.OccurrenceID, ExpectedResolutionRevision: cmd.ExpectedResolutionRevision, Resolution: resolution, ReferenceID: actual.ReceiptID, HoldReason: reason})
+		resolved, resolveErr := s.Store.ResolveOccurrenceTx(ctx, endpoint.PrincipalID, seam.HeartbeatOccurrenceResolution{CommandID: cmd.CommandID, OccurrenceID: cmd.OccurrenceID, ExpectedResolutionRevision: cmd.ExpectedResolutionRevision, Resolution: resolution, ReferenceID: actual.ReceiptID, HoldReason: reason})
 		if resolveErr != nil {
 			trace.refused("resolution_rejected", resolveErr)
-			return o, replayed, resolveErr
+			return o, resolveErr
 		}
-		trace.released("settled_shared_batch", resolution, actual.ReceiptID, reason, replayed)
-		return resolved, replayed, nil
+		trace.released("settled_shared_batch", resolution, actual.ReceiptID, reason)
+		return resolved, nil
 	}
 	if o.WakeOriginID != "" {
 		stop, stopErr := s.Conversations.StopWakeTx(ctx, producer, seam.WakeStopCommand{CommandID: cmd.CommandID, WakeWorkOriginID: o.WakeOriginID, ProducerRevision: 1})
 		if stopErr != nil {
 			trace.refused("wake_stop_rejected", stopErr)
-			return o, false, stopErr
+			return o, stopErr
 		}
 		if stop.Disposition != "stopped" || stop.Stop == nil {
 			err = errors.New("heartbeat: wake was already admitted; release did not stop it")
 			trace.refused("wake_already_admitted", err)
-			return o, false, err
+			return o, err
 		}
 		trace.withdrawn(stop)
-		resolved, replayed, resolveErr := s.Store.ResolveOccurrenceTx(ctx, endpoint.PrincipalID, seam.HeartbeatOccurrenceResolution{CommandID: cmd.CommandID, OccurrenceID: cmd.OccurrenceID, ExpectedResolutionRevision: cmd.ExpectedResolutionRevision, Resolution: seam.HeartbeatResolutionOperatorReleased, ReferenceID: stop.Stop.ReceiptID, HoldReason: "wake_stopped"})
+		resolved, resolveErr := s.Store.ResolveOccurrenceTx(ctx, endpoint.PrincipalID, seam.HeartbeatOccurrenceResolution{CommandID: cmd.CommandID, OccurrenceID: cmd.OccurrenceID, ExpectedResolutionRevision: cmd.ExpectedResolutionRevision, Resolution: seam.HeartbeatResolutionOperatorReleased, ReferenceID: stop.Stop.ReceiptID, HoldReason: "wake_stopped"})
 		if resolveErr != nil {
 			trace.refused("resolution_rejected", resolveErr)
-			return o, replayed, resolveErr
+			return o, resolveErr
 		}
-		trace.released("wake_withdrawn", seam.HeartbeatResolutionOperatorReleased, stop.Stop.ReceiptID, "wake_stopped", replayed)
-		return resolved, replayed, nil
+		trace.released("wake_withdrawn", seam.HeartbeatResolutionOperatorReleased, stop.Stop.ReceiptID, "wake_stopped")
+		return resolved, nil
 	}
 	if o.State != seam.HeartbeatOccurrenceHeld {
 		err = errors.New("heartbeat: unadmitted occurrence is not held")
 		trace.refused("unadmitted_not_held", err)
-		return o, false, err
+		return o, err
 	}
-	resolved, replayed, resolveErr := s.Store.ResolveOccurrenceTx(ctx, endpoint.PrincipalID, seam.HeartbeatOccurrenceResolution{CommandID: cmd.CommandID, OccurrenceID: cmd.OccurrenceID, ExpectedResolutionRevision: cmd.ExpectedResolutionRevision, Resolution: seam.HeartbeatResolutionOperatorReleased, ReferenceID: cmd.CommandID})
+	resolved, resolveErr := s.Store.ResolveOccurrenceTx(ctx, endpoint.PrincipalID, seam.HeartbeatOccurrenceResolution{CommandID: cmd.CommandID, OccurrenceID: cmd.OccurrenceID, ExpectedResolutionRevision: cmd.ExpectedResolutionRevision, Resolution: seam.HeartbeatResolutionOperatorReleased, ReferenceID: cmd.CommandID})
 	if resolveErr != nil {
 		trace.refused("resolution_rejected", resolveErr)
-		return o, replayed, resolveErr
+		return o, resolveErr
 	}
-	trace.released("held_occurrence", seam.HeartbeatResolutionOperatorReleased, cmd.CommandID, o.HoldReason, replayed)
-	return resolved, replayed, nil
+	trace.released("held_occurrence", seam.HeartbeatResolutionOperatorReleased, cmd.CommandID, o.HoldReason)
+	return resolved, nil
 }
 
 var _ seam.HeartbeatControl = (*Service)(nil)

@@ -77,21 +77,12 @@ func (s *Store) Publish(ctx context.Context, id seam.DAGWorkerIdentity, workspac
 	if id.OperationID == "" || id.ToolCallID == "" || !utf8.ValidString(request.Intent) || strings.TrimSpace(request.Intent) == "" || len(request.Intent) > 4096 || len(request.Paths) == 0 || len(request.Paths) > MaxFiles || len(request.FeedbackItemID) > 512 {
 		return Proposal{}, errors.New("review: invalid publication identity or manifest")
 	}
-	raw, err := json.Marshal(struct {
-		Identity  seam.DAGWorkerIdentity
-		Workspace string
-		Request   PublishRequest
-	}{id, workspace, request})
-	if err != nil {
-		return Proposal{}, err
-	}
-	requestDigest := digest(raw)
 	var existing Proposal
 	var found bool
-	if err = s.book.with(func() (e error) { existing, found, e = s.book.replay(id); return }); err != nil || found {
+	if err := s.book.with(func() (e error) { existing, found, e = s.book.replay(id); return }); err != nil || found {
 		return existing, err
 	}
-	if _, _, err = s.qualifyPublicationTx(ctx, id, request.FeedbackItemID); err != nil {
+	if _, _, err := s.qualifyPublicationTx(ctx, id, request.FeedbackItemID); err != nil {
 		return Proposal{}, err
 	}
 	snapshot, err := Capture(ctx, workspace, request.Paths)
@@ -123,7 +114,7 @@ func (s *Store) Publish(ctx context.Context, id seam.DAGWorkerIdentity, workspac
 		}
 		proposal = Proposal{ID: seam.NewOpaqueID(), SupersedesProposalID: supersedes, RunID: target.RunID, TaskID: target.TaskID, AttemptID: target.AttemptID,
 			StandingAgentID: target.StandingAgentID, Intent: request.Intent, State: "proposed", Revision: 1, CreatedAt: time.Now().UTC(), Snapshot: snapshot}
-		s.book.addProposal(&proposalRow{Principal: string(target.PrincipalID), RequestDigest: requestDigest, OperationID: string(id.OperationID),
+		s.book.addProposal(&proposalRow{Principal: string(target.PrincipalID), OperationID: string(id.OperationID),
 			ToolCallID: id.ToolCallID, Identity: identity, OriginKind: "worker_proposal", Proposal: proposal})
 		return nil
 	})

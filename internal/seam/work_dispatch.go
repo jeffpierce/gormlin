@@ -46,11 +46,9 @@ type WorkDispatchAdmission interface {
 	RecordWorkDecision(context.Context, SendCommand, Accepted, Outcome) (*WorkAdmissionDecision, *Accepted, error)
 }
 
-// WorkSendResult distinguishes a saved acceptance or refusal from a fresh decision.
-// Replayed never starts a provider or emits a second synthetic lifecycle.
+// WorkSendResult carries the acceptance or refusal of a work send.
 type WorkSendResult struct {
 	Accepted Accepted `json:"accepted"`
-	Replayed bool     `json:"replayed"`
 }
 
 // WorkInvocation joins immutable work admission to the existing provider

@@ -8,11 +8,7 @@ package palace
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
-	"sort"
-	"strings"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -82,11 +78,11 @@ func (m *MaintenanceService) backupCoverage(database, receiptID string, generati
 // mutated before persistence. A target whose updated_at moved since the preview is a
 // NAMED stale skip inside an otherwise successful command, never a silent overwrite.
 func (m *MaintenanceService) repairApply(ctx context.Context, in seam.PalaceMaintenanceRepairRequest,
-	digest string, plan maintenanceRepairPlan, generation Generation, writer seam.WriterStamp) (seam.PalaceMaintenanceRepairReceipt, error) {
+	plan maintenanceRepairPlan, generation Generation, writer seam.WriterStamp) (seam.PalaceMaintenanceRepairReceipt, error) {
 	if err := ctx.Err(); err != nil {
 		return seam.PalaceMaintenanceRepairReceipt{}, err
 	}
-	receipt := plan.receipt(in, digest)
+	receipt := plan.receipt(in)
 	now := time.Now().UTC()
 
 	m.store.mu.Lock()
@@ -147,7 +143,7 @@ func (m *MaintenanceService) repairApply(ctx context.Context, in seam.PalaceMain
 	}
 	receipt.Targets = targets
 
-	stored := maintenanceReceipt{CommandID: in.CommandID, RequestDigest: digest, Database: in.Database,
+	stored := maintenanceReceipt{CommandID: in.CommandID, Database: in.Database,
 		Family: maintenanceReceiptFamily, Action: in.Action, Outcome: seam.PalaceMaintenanceOutcomeApplied,
 		Cause: "repair_persisted", SavedAt: now.Format(time.RFC3339Nano), Writer: stampPtr(writer)}
 	if candidate.MaintenanceReceipts == nil {
@@ -178,7 +174,7 @@ func (m *MaintenanceService) repairApply(ctx context.Context, in seam.PalaceMain
 	m.authority.Discard(in.Database)
 
 	m.log.Info("palace maintenance repair applied", "module", "palace", "op", "maintenance_repair",
-		"command", in.CommandID, "digest", projectionDigestPrefix(digest), "db", in.Database,
+		"command", in.CommandID, "db", in.Database,
 		"action", in.Action, "dry_run", in.DryRun, "confirm", in.Confirm,
 		"preview_digest", projectionDigestPrefix(plan.previewDigest),
 		"gen_seq", generation.Sequence, "next_gen_seq", next.Sequence, "planned", receipt.Planned,
@@ -217,23 +213,4 @@ func maintenanceValidRepair(in seam.PalaceMaintenanceRepairRequest) error {
 		return projectionRefused("The Palace repair id list exceeds its bound.", "ids_out_of_range")
 	}
 	return nil
-}
-
-// maintenanceRequestDigest is the SHA-256 of the exact normalized typed request,
-// the same command identity the memory and graph commands use.
-func maintenanceRequestDigest(in seam.PalaceMaintenanceRepairRequest) string {
-	ids := append([]int64(nil), in.IDs...)
-	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
-	var builder strings.Builder
-	for _, part := range []string{in.CommandID, in.Database, in.Action,
-		fmt.Sprintf("%t", in.DryRun), fmt.Sprintf("%t", in.Confirm), in.BackupReceiptID} {
-		builder.WriteString(part)
-		builder.WriteByte(0)
-	}
-	for _, id := range ids {
-		builder.WriteString(fmt.Sprintf("%d", id))
-		builder.WriteByte(0)
-	}
-	sum := sha256.Sum256([]byte(builder.String()))
-	return hex.EncodeToString(sum[:])
 }

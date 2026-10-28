@@ -71,7 +71,6 @@ func (m *MaintenanceService) RepairPalace(ctx context.Context, in seam.PalaceMai
 	if err := maintenanceValidRepair(in); err != nil {
 		return seam.PalaceMaintenanceRepairReceipt{}, err
 	}
-	digest := maintenanceRequestDigest(in)
 	writer := m.store.writerStamp(ctx, "RepairPalace")
 
 	view, err := m.source.AcquireView(ctx, in.Database)
@@ -85,19 +84,19 @@ func (m *MaintenanceService) RepairPalace(ctx context.Context, in seam.PalaceMai
 		return seam.PalaceMaintenanceRepairReceipt{}, err
 	}
 
-	receipt := plan.receipt(in, digest)
+	receipt := plan.receipt(in)
 	if gate, cause := m.repairGate(in, plan, writer); gate != "" {
 		receipt.Outcome, receipt.Gate, receipt.Cause = seam.PalaceMaintenanceOutcomePreview, gate, cause
 		if gate == maintenanceGateBackupReceipt {
 			receipt.BackupVerify = cause
 		}
 		m.log.Info("palace maintenance repair preview", "module", "palace", "op", "maintenance_repair",
-			"command", in.CommandID, "digest", projectionDigestPrefix(digest), "db", in.Database,
+			"command", in.CommandID, "db", in.Database,
 			"action", in.Action, "dry_run", in.DryRun, "confirm", in.Confirm,
 			"preview_digest", projectionDigestPrefix(plan.previewDigest), "gen_seq", generation.Sequence,
 			"planned", receipt.Planned, "would_repair", receipt.WouldRepair, "skipped", receipt.Skipped,
 			"gate", gate, "cause", cause, "outcome", "preview")
 		return receipt, nil
 	}
-	return m.repairApply(ctx, in, digest, plan, generation, writer)
+	return m.repairApply(ctx, in, plan, generation, writer)
 }

@@ -23,7 +23,6 @@ export interface GraphReceipt {
   readonly removed: number;
   readonly graph_revision: number;
   readonly saved_at: string;
-  readonly replayed: boolean;
 }
 
 export interface PalaceGraphMutationClient {
@@ -53,14 +52,14 @@ function receipt(value: unknown, payload: GraphMutation): GraphReceipt {
   const row = value as Record<string, unknown>;
   if (row.database !== payload.database || row.action !== payload.action ||
     row.source_id !== payload.source_id || row.target_id !== payload.target_id || row.relation_type !== payload.relation_type ||
-    row.bidirectional !== payload.bidirectional || typeof row.replayed !== 'boolean' || typeof row.saved_at !== 'string' ||
+    row.bidirectional !== payload.bidirectional || typeof row.saved_at !== 'string' ||
     !row.saved_at || !Number.isFinite(Date.parse(row.saved_at))) return malformed();
   const added = nonnegative(row.added); const removed = nonnegative(row.removed); const revision = nonnegative(row.graph_revision);
   if (revision < 1 ||
     (payload.action === 'link' ? removed !== 0 || added !== (payload.bidirectional && payload.source_id !== payload.target_id ? 2 : 1) : added !== 0 || removed === 0)) return malformed();
   return { command_id: payload.command_id, database: payload.database, action: payload.action,
     source_id: payload.source_id, target_id: payload.target_id, relation_type: payload.relation_type,
-    bidirectional: payload.bidirectional, added, removed, graph_revision: revision, saved_at: row.saved_at, replayed: row.replayed };
+    bidirectional: payload.bidirectional, added, removed, graph_revision: revision, saved_at: row.saved_at };
 }
 
 export function palaceGraphMutationRequests(request: Request): PalaceGraphMutationClient {

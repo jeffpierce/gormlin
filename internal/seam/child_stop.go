@@ -31,5 +31,4 @@ type ChildStopReply struct {
 	Disposition string            `json:"disposition"`
 	Stop        *ChildStopReceipt `json:"stop,omitempty"`
 	Invocation  *WorkInvocation   `json:"invocation,omitempty"`
-	Replayed    bool              `json:"replayed"`
 }

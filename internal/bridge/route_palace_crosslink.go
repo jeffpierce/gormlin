@@ -172,7 +172,7 @@ func (r *Router) routePalaceCrosslinkMutate(env Envelope, deps Deps, log *slog.L
 			"command_id", receipt.CommandID, "action", receipt.Action,
 			"source_db", receipt.SourceDB, "target_db", receipt.TargetDB,
 			"added", receipt.Added, "removed", receipt.Removed,
-			"already_present", receipt.AlreadyPresent, "replayed", receipt.Replayed,
+			"already_present", receipt.AlreadyPresent,
 			"crosslink_revision", receipt.CrosslinkRevision)
 		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, receipt)
 		r.post(kind, payload, env.CorrelationID)

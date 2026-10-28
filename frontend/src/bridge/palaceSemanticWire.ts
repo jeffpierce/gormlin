@@ -13,7 +13,7 @@ export interface PalaceEmbeddingProfile {
 export interface PalaceSemanticEmbedCommand { readonly command_id: string; readonly database: string; readonly memory_id: number; readonly expected_updated_at: string }
 export interface PalaceSemanticEmbedReceipt {
   readonly command_id: string; readonly database: string; readonly memory_id: number; readonly source_updated_at: string;
-  readonly input_sha256: string; readonly input_bytes: number; readonly profile: PalaceEmbeddingProfile; readonly saved_at: string; readonly replayed: boolean;
+  readonly input_sha256: string; readonly input_bytes: number; readonly profile: PalaceEmbeddingProfile; readonly saved_at: string;
 }
 export interface PalaceSemanticHit { readonly memory: PalaceMemorySummary; readonly score: number }
 export interface PalaceSemanticPage {
