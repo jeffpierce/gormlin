@@ -15,21 +15,18 @@ import (
 
 const credentialService = "gormlin-discord-bot"
 
-type endpointValidator func(context.Context, seam.SurfaceEndpoint) error
-
 type Admin struct {
 	ledger   *homes.Homes // only for l.Homes(); wave C replaces it with *homes.Homes
 	keyring  keyring.Keyring
-	validate endpointValidator
 	log      *slog.Logger
 	st       adminState
 }
 
-func NewAdmin(l *homes.Homes, validate endpointValidator, logger *slog.Logger) *Admin {
+func NewAdmin(l *homes.Homes, logger *slog.Logger) *Admin {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Admin{ledger: l, keyring: keyringAdapter{}, validate: validate, log: logger}
+	return &Admin{ledger: l, keyring: keyringAdapter{}, log: logger}
 }
 
 func (a *Admin) ReadDiscordAdmin(ctx context.Context, endpoint seam.SurfaceEndpoint) (seam.DiscordAdminSettings, error) {

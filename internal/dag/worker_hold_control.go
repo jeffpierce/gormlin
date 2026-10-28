@@ -85,9 +85,6 @@ func (s *Store) RuleHold(ctx context.Context, cmd seam.DAGHoldRulingCommand) (se
 	if err := validateHoldCommand(cmd); err != nil {
 		return seam.DAGHoldMutation{}, err
 	}
-	if err := s.conversations.ValidateEndpointTx(ctx, cmd.Endpoint); err != nil {
-		return seam.DAGHoldMutation{}, err
-	}
 	m := seam.DAGHoldMutation{SchemaVersion: seam.DAGHoldMutationSchema, CommandID: cmd.CommandID, TraceID: cmd.TraceID, ReceiptID: seam.NewOpaqueID(), RunID: cmd.RunID, TaskID: cmd.TaskID, AttemptID: cmd.ExpectedAttemptID, HoldID: cmd.HoldID}
 	err := s.mutate(cmd.RunID, func(r *runDoc) error {
 		m.Revision = r.Revision

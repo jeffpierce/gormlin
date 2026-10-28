@@ -153,18 +153,6 @@ func spawn(ctx context.Context, cfg Config, call tools.ToolCall, p params, execu
 	} else if p.BindingID == "" {
 		cmd.RouteModel = seam.CloneRouteModelCoordinate(accepted.SelectedRouteModel)
 	}
-	if cmd.RouteModel != nil {
-		prior, err := cfg.Store.ReplayChildAdmission(ctx, producer, cmd)
-		if err != nil || prior != nil {
-			if err != nil {
-				return nil, err
-			}
-			if err := registerTurnChildStopper(cfg, execution, *prior); err != nil {
-				return nil, err
-			}
-			return admissionReply(*prior), nil
-		}
-	}
 	snapshot, err := cfg.ReadConfig(ctx)
 	if err != nil {
 		return nil, err

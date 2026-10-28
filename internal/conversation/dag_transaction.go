@@ -58,19 +58,3 @@ func (s *Store) ValidateAttachmentTx(ctx context.Context, coordinate seam.Attach
 	}
 	return validateAttachmentTx(ctx, coordinate)
 }
-
-// ValidateEndpointTx validates the exact live endpoint.
-func (s *Store) ValidateEndpointTx(ctx context.Context, endpoint seam.SurfaceEndpoint) error {
-	if err := s.validateWriteTx(); err != nil {
-		return err
-	}
-	return requireEndpointTx(ctx, endpoint)
-}
-
-// ValidateEndpointReadTx validates an endpoint for a caller that holds a read snapshot.
-func (s *Store) ValidateEndpointReadTx(ctx context.Context, endpoint seam.SurfaceEndpoint) error {
-	if s == nil {
-		return admissionProtocol("transaction_owner", "The conversation store is unavailable.")
-	}
-	return requireEndpointTx(ctx, endpoint)
-}

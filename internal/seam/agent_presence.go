@@ -86,6 +86,6 @@ type AgentPresenceStore interface {
 	RegisterAgentPresence(context.Context, AgentPresenceRegisterCommand) (AgentPresenceMutation, error)
 	RenewAgentPresence(context.Context, AgentPresenceRenewCommand) (AgentPresenceMutation, error)
 	WithdrawAgentPresence(context.Context, AgentPresenceWithdrawCommand) (AgentPresenceMutation, error)
-	ReadAgentPresenceRegistration(context.Context, SurfaceEndpoint, OpaqueID) (AgentPresenceView, error)
-	ReadAgentPresencePage(context.Context, OpaqueID, []OpaqueID, string, int) (AgentPresencePage, error)
+	ReadAgentPresenceRegistration(context.Context, OpaqueID) (AgentPresenceView, error)
+	ReadAgentPresencePage(context.Context, []OpaqueID, string, int) (AgentPresencePage, error)
 }

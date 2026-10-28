@@ -9,7 +9,7 @@ import (
 // OpenEndpoint registers a host endpoint in process with the operator's
 // principal (principal.go).
 func (s *Store) OpenEndpoint(_ context.Context, hostID seam.OpaqueID) (seam.SurfaceEndpoint, error) {
-	e := seam.SurfaceEndpoint{EndpointID: seam.NewOpaqueID(), Generation: 1, HostID: hostID}
+	e := seam.SurfaceEndpoint{EndpointID: seam.NewOpaqueID(), HostID: hostID}
 	if hostID == "" {
 		return e, catalogError(seam.CodeAttachmentStale, "host_missing", "A host-owned endpoint identity is required.")
 	}
@@ -37,17 +37,6 @@ func endpointStateTx(_ context.Context, e seam.SurfaceEndpoint) (bool, error) {
 	defer live.mu.Unlock()
 	saved, ok := live.endpoints[e.EndpointID]
 	return ok && saved.closed, nil
-}
-
-func requireEndpointTx(ctx context.Context, e seam.SurfaceEndpoint) error {
-	closed, err := endpointStateTx(ctx, e)
-	if err != nil {
-		return err
-	}
-	if closed {
-		return catalogError(seam.CodeAttachmentStale, "endpoint_closed", "The host endpoint is closed.")
-	}
-	return nil
 }
 
 // CloseEndpoint closes the endpoint and every open attachment it owns.

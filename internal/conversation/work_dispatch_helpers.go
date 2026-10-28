@@ -47,9 +47,6 @@ func (s *Store) persistDispatchAdmissionTx(ctx context.Context, cmd seam.SendCom
 	if head.HeadID != cmd.ConversationHeadID || head.Generation != cmd.ExpectedConversationGeneration {
 		return journalError(seam.CodeGenerationStale, "stale_admission_head", "The conversation head changed before durable admission.")
 	}
-	if err := fenceAcceptedWorkspaceTx(ctx, cmd, accepted); err != nil {
-		return err
-	}
 	if admitted, err := joinCommandAdmitted(ctx, cmd.CommandID); err != nil {
 		return err
 	} else if admitted {

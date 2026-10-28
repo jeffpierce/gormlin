@@ -23,8 +23,7 @@ func (s *Store) AppendWorkingTurns(ctx context.Context, append seam.WorkingTurnA
 	}
 	workAdmitMu.Lock()
 	defer workAdmitMu.Unlock()
-	actor := seam.LiveControlActor{PrincipalID: append.Target.PrincipalID}
-	if err := s.qualifyLiveControlTargetTx(ctx, actor, append.Target); err != nil {
+	if _, err := s.qualifyLiveControlTarget(ctx, append.Target); err != nil {
 		return 0, err
 	}
 	work.mu.Lock()

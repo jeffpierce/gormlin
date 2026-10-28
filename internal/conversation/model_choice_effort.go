@@ -7,9 +7,6 @@ import (
 )
 
 func (s *Store) ReadConversationEffortOverride(ctx context.Context, endpoint seam.SurfaceEndpoint, id seam.OpaqueID) (string, error) {
-	if err := requireEndpointTx(ctx, endpoint); err != nil {
-		return "", err
-	}
 	if _, err := coordinateTx(ctx, id); err != nil {
 		return "", err
 	}

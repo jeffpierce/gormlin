@@ -16,7 +16,7 @@ func (s *Store) Qualify(ctx context.Context, actor seam.LiveControlActor, target
 	if err := validateLiveControlActorTx(ctx, actor); err != nil {
 		return seam.LiveControlTarget{}, err
 	}
-	dag, err := s.qualifyLiveControlTarget(ctx, actor, target)
+	dag, err := s.qualifyLiveControlTarget(ctx, target)
 	if err != nil {
 		return seam.LiveControlTarget{}, err
 	}
@@ -26,12 +26,7 @@ func (s *Store) Qualify(ctx context.Context, actor seam.LiveControlActor, target
 	return target, nil
 }
 
-func (s *Store) qualifyLiveControlTargetTx(ctx context.Context, actor seam.LiveControlActor, target seam.LiveControlTarget) error {
-	_, err := s.qualifyLiveControlTarget(ctx, actor, target)
-	return err
-}
-
-func (s *Store) qualifyLiveControlTarget(ctx context.Context, actor seam.LiveControlActor, target seam.LiveControlTarget) (*seam.DAGWorkerTarget, error) {
+func (s *Store) qualifyLiveControlTarget(ctx context.Context, target seam.LiveControlTarget) (*seam.DAGWorkerTarget, error) {
 	if err := validateLiveControlTarget(target); err != nil {
 		return nil, err
 	}

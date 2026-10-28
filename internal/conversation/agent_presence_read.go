@@ -15,7 +15,7 @@ func asTyped(err error, target *seam.TypedError) bool { return errors.As(err, ta
 // optional agent list is bounded so a host cannot turn this reader into an
 // unbounded directory scan. Rows remain scoped to their exact host endpoint;
 // multiple hosts are intentionally preserved.
-func (s *Store) ReadAgentPresencePage(ctx context.Context, principal seam.OpaqueID, agents []seam.OpaqueID, cursor string, limit int) (out seam.AgentPresencePage, err error) {
+func (s *Store) ReadAgentPresencePage(ctx context.Context, agents []seam.OpaqueID, cursor string, limit int) (out seam.AgentPresencePage, err error) {
 	if len(agents) > 128 {
 		return out, catalogError(seam.CodeProtocolUnqualified, "presence_agent_limit", "At most 128 standing-agent identities may be read at once.")
 	}
@@ -70,7 +70,7 @@ func (s *Store) ReadAgentPresencePage(ctx context.Context, principal seam.Opaque
 // ReadAgentPresenceRegistration reads one host-owned registration without
 // choosing among historical rows. A closed endpoint remains observable as
 // expired.
-func (s *Store) ReadAgentPresenceRegistration(ctx context.Context, endpoint seam.SurfaceEndpoint, id seam.OpaqueID) (seam.AgentPresenceView, error) {
+func (s *Store) ReadAgentPresenceRegistration(ctx context.Context, id seam.OpaqueID) (seam.AgentPresenceView, error) {
 	return readPresenceTx(ctx, id)
 }
 

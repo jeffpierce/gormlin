@@ -48,7 +48,7 @@ func (b *browserWiring) registerOwnershipPrincipal(kind string, endpoint seam.Su
 		return err
 	}
 	b.log.Info("browser ownership principal admitted", "module", "browser", "receipt", true,
-		"principal_kind", p.Kind, "endpoint_id", p.Endpoint.EndpointID, "endpoint_generation", p.Endpoint.Generation)
+		"principal_kind", p.Kind, "endpoint_id", p.Endpoint.EndpointID)
 	b.postState()
 	return nil
 }
@@ -83,7 +83,7 @@ func (b *browserWiring) admitBrowserMutation(ctx context.Context, action string)
 		return nil, fmt.Errorf("browser ownership: accepted origin unavailable")
 	}
 	actor := seam.BrowserActor{OperationID: e.OperationID, ConversationID: o.ConversationID, StandingAgentID: e.StandingAgentID, PrincipalID: o.Endpoint.PrincipalID, HostID: o.Endpoint.HostID,
-		EndpointID: o.Endpoint.EndpointID, EndpointGeneration: o.Endpoint.Generation, AttachmentID: o.AttachmentID, AttachmentRevision: o.AttachmentRevision, AcceptedAt: e.AcceptedAt}
+		EndpointID: o.Endpoint.EndpointID, AttachmentID: o.AttachmentID, AttachmentRevision: o.AttachmentRevision, AcceptedAt: e.AcceptedAt}
 	b.mu.Lock()
 	binding := browserTargetBinding{handle: b.activeHandle, targetID: b.targetID, generation: b.generation}
 	b.mu.Unlock()

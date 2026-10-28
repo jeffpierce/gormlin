@@ -28,7 +28,7 @@ func (s *Store) Reserve(ctx context.Context, actor seam.LiveControlActor, comman
 	if command.State != seam.LiveControlIntentRecorded {
 		return out, admissionConflict("live_control_state", "The live-control command is not reservable.")
 	}
-	if err = s.qualifyLiveControlTargetTx(ctx, actor, expected); err != nil {
+	if _, err = s.qualifyLiveControlTarget(ctx, expected); err != nil {
 		return out, err
 	}
 	now := time.Now().UTC()

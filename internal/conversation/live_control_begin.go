@@ -24,7 +24,7 @@ func (s *Store) Begin(ctx context.Context, req seam.LiveControlBegin) (out seam.
 	if used {
 		return seam.LiveControlCommand{}, admissionConflict("live_control_command_used", "This command identity already belongs to a live control.")
 	}
-	qualificationErr := s.qualifyLiveControlTargetTx(ctx, req.Actor, req.Target)
+	_, qualificationErr := s.qualifyLiveControlTarget(ctx, req.Target)
 	if qualificationErr != nil {
 		var typed seam.TypedError
 		if !errors.As(qualificationErr, &typed) {

@@ -39,9 +39,6 @@ func (s *Store) SubmitInboxControl(ctx context.Context, req seam.LiveControlBegi
 		}
 		endpoint = actorOrigin.Endpoint
 	}
-	if err = requireEndpointTx(ctx, endpoint); err != nil {
-		return out, err
-	}
 	attachment, err := openAttachmentTx(ctx, endpoint, accepted.ConversationID)
 	if err != nil {
 		return out, err
@@ -49,7 +46,7 @@ func (s *Store) SubmitInboxControl(ctx context.Context, req seam.LiveControlBegi
 	out.Owner = seam.AttachmentCoordinate{Endpoint: endpoint, AttachmentID: attachment.AttachmentID, AttachmentRevision: attachment.Revision, ConversationID: accepted.ConversationID}
 	child := false
 	if req.Actor.Endpoint == nil {
-		if child, err = childConversationTx(ctx, accepted.ConversationID, principal); err != nil {
+		if child, err = childConversationTx(ctx, accepted.ConversationID); err != nil {
 			return out, err
 		}
 	}

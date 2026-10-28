@@ -51,7 +51,7 @@ type Registry struct {
 }
 
 func completeEndpoint(e seam.SurfaceEndpoint) bool {
-	return e.EndpointID != "" && e.Generation > 0 && e.PrincipalID != "" && e.HostID != ""
+	return e.EndpointID != "" && e.PrincipalID != "" && e.HostID != ""
 }
 
 func newRegistry(e seam.SurfaceEndpoint) (*Registry, error) {
@@ -168,7 +168,7 @@ func (a *Authority) RegisterPrincipal(kind string, endpoint seam.SurfaceEndpoint
 		reason = err.Error()
 	}
 	a.log.Info("browser ownership principal registration", "module", "browser", "receipt", true,
-		"requested_kind", kind, "endpoint_id", endpoint.EndpointID, "endpoint_generation", endpoint.Generation,
+		"requested_kind", kind, "endpoint_id", endpoint.EndpointID,
 		"target_id", a.target, "generation", a.generation, "revision", a.Snapshot().Revision,
 		"admitted", err == nil, "changed", changed, "reason", reason)
 	if err != nil {
@@ -190,7 +190,7 @@ func (a *Authority) WithdrawPrincipal(endpoint seam.SurfaceEndpoint) (Principal,
 	s := a.Snapshot()
 	owned := s.State == "agent" && s.Owner != nil && s.Owner.PrincipalID == endpoint.PrincipalID && s.Owner.HostID == endpoint.HostID
 	a.log.Info("browser ownership principal withdrawal", "module", "browser", "receipt", true,
-		"kind", p.Kind, "endpoint_id", endpoint.EndpointID, "endpoint_generation", endpoint.Generation,
+		"kind", p.Kind, "endpoint_id", endpoint.EndpointID,
 		"target_id", a.target, "generation", a.generation, "revision", s.Revision, "state", s.State,
 		"withdrawn", removed, "owned_input", owned, "reason", reason)
 	if err != nil {

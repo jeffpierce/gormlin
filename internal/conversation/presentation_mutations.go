@@ -129,13 +129,13 @@ func presentationTx(_ context.Context, endpoint seam.SurfaceEndpoint, conversati
 func (h *contextHub) presentationOf(endpoint seam.SurfaceEndpoint, conversationID seam.OpaqueID) presentationState {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.presentation[presentationKey{endpoint.EndpointID, endpoint.Generation, conversationID}]
+	return h.presentation[presentationKey{endpoint.EndpointID, conversationID}]
 }
 
 func (h *contextHub) setPresentation(endpoint seam.SurfaceEndpoint, conversationID seam.OpaqueID, st presentationState) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.presentation[presentationKey{endpoint.EndpointID, endpoint.Generation, conversationID}] = st
+	h.presentation[presentationKey{endpoint.EndpointID, conversationID}] = st
 }
 
 // otherPins lists the endpoint's pinned tabs other than conversationID, as the
@@ -145,7 +145,7 @@ func (h *contextHub) otherPins(endpoint seam.SurfaceEndpoint, conversationID sea
 	defer h.mu.Unlock()
 	var out []seam.ConversationPresentationUpdate
 	for key, st := range h.presentation {
-		if key.endpoint == endpoint.EndpointID && key.generation == endpoint.Generation && key.convo != conversationID && st.pinned {
+		if key.endpoint == endpoint.EndpointID && key.convo != conversationID && st.pinned {
 			out = append(out, seam.ConversationPresentationUpdate{ConversationID: key.convo, Pinned: false, Muted: st.muted, PresentationRevision: st.revision + 1})
 		}
 	}

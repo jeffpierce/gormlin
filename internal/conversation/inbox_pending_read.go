@@ -14,16 +14,13 @@ func (s *Store) CapturePendingInboxInterrupt(ctx context.Context, coord seam.Att
 	if s == nil || coord.ConversationID == "" || target == "" {
 		return result, producerUnavailable("inbox_interrupt_scope")
 	}
-	if err := requireEndpointTx(ctx, coord.Endpoint); err != nil {
-		return result, err
-	}
 	if _, err := coordinateTx(ctx, coord.ConversationID); err != nil {
 		return result, err
 	}
 	f := s.flight()
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	for _, r := range f.pendingOrdered(coord.ConversationID, "", false) {
+	for _, r := range f.pendingOrdered(coord.ConversationID, false) {
 		result.PendingItemIDs = append(result.PendingItemIDs, r.item.ItemID)
 		switch existing := r.item.InterruptOperationID; {
 		case existing == target:
@@ -52,5 +49,5 @@ func (s *Store) ListPendingInboxForConversation(_ context.Context, conversation,
 	f := s.flight()
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return itemsOf(f.pendingOrdered(conversation, "", false)), nil
+	return itemsOf(f.pendingOrdered(conversation, false)), nil
 }

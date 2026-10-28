@@ -26,7 +26,7 @@ func (s *Store) catalogAction(ctx context.Context, action string, owner seam.Cat
 		}
 		s.log.Warn("conversation: action refused", "module", "conversation", "action", action,
 			"command_id", owner.CommandID, "endpoint_id", owner.Endpoint.EndpointID,
-			"endpoint_generation", owner.Endpoint.Generation, "code", code, "cause", typed.UnderlyingCause.Type)
+			"code", code, "cause", typed.UnderlyingCause.Type)
 	}()
 	hub.action.Lock()
 	defer hub.action.Unlock()

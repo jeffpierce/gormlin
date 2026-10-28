@@ -35,7 +35,6 @@ func dispatchStatesTx(ctx context.Context, coord seam.AttachmentCoordinate) ([]s
 			owner = claimed
 		}
 		view.OwningEndpointID = owner.EndpointID
-		view.OwningEndpointGeneration = owner.Generation
 		view.SameEndpoint = owner == coord.Endpoint
 		views = append(views, view)
 	}

@@ -16,9 +16,6 @@ func (s *Store) SubmitDiscordInbox(ctx context.Context, admission seam.DiscordIn
 	if err := validateDiscordAdmission(admission); err != nil {
 		return out, err
 	}
-	if err := requireEndpointTx(ctx, admission.Endpoint); err != nil {
-		return out, err
-	}
 	st := discordState
 	sourceKey := [2]string{string(admission.Source.IntegrationID), admission.Source.EventID}
 	st.mu.Lock()

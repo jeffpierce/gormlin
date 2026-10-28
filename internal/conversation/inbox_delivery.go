@@ -14,7 +14,7 @@ import (
 func (s *Store) pendingInboxTx(ctx context.Context, conversationID seam.OpaqueID, boundary bool) ([]seam.InboxItem, bool, error) {
 	f := s.flight()
 	f.mu.Lock()
-	items := itemsOf(f.pendingOrdered(conversationID, "", boundary))
+	items := itemsOf(f.pendingOrdered(conversationID, boundary))
 	f.mu.Unlock()
 	if s.inboxSourcePolicy == nil {
 		return items, false, nil
@@ -75,7 +75,7 @@ func (f *flightMemory) prepareInboxItemsLocked(items []seam.InboxItem, operation
 func (s *Store) PrepareInboxTurn(ctx context.Context, target seam.LiveControlTarget, revision uint64) (batch seam.InboxBatch, err error) {
 	onlyOperator := target.Conversation.StandingAgentID == seam.StandingAgentID
 	if onlyOperator {
-		child, e := childConversationTx(ctx, target.Conversation.ConversationID, target.PrincipalID)
+		child, e := childConversationTx(ctx, target.Conversation.ConversationID)
 		if e != nil {
 			return batch, e
 		}

@@ -18,9 +18,8 @@ const (
 )
 
 type presentationKey struct {
-	endpoint   seam.OpaqueID
-	generation int64
-	convo      seam.OpaqueID
+	endpoint seam.OpaqueID
+	convo    seam.OpaqueID
 }
 
 type presentationState struct {

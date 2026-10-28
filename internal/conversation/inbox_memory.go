@@ -50,7 +50,7 @@ func (f *flightMemory) nextInboxSequence() int64 {
 
 // pendingOrdered lists pending items of one conversation, operator first and
 // then in arrival order. f.mu must be held.
-func (f *flightMemory) pendingOrdered(conversation, _ seam.OpaqueID, operatorOnly bool) []*inboxRecord {
+func (f *flightMemory) pendingOrdered(conversation seam.OpaqueID, operatorOnly bool) []*inboxRecord {
 	var out []*inboxRecord
 	for _, r := range f.inbox {
 		if r.item.ConversationID != conversation || r.item.State != "pending" {

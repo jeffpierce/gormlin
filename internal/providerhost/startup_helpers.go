@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"math"
 	"os"
 	"strings"
 	"syscall"
@@ -95,7 +94,7 @@ func contextErr(ctx context.Context) error {
 	return ctx.Err()
 }
 func validEndpoint(e seam.SurfaceEndpoint) bool {
-	return boundedID(e.EndpointID) && boundedID(e.HostID) && boundedID(e.PrincipalID) && e.Generation > 0 && e.Generation <= math.MaxInt32
+	return boundedID(e.EndpointID) && boundedID(e.HostID) && boundedID(e.PrincipalID)
 }
 func boundedID(id seam.OpaqueID) bool { return len(string(id)) > 0 && len(string(id)) <= 256 }
 

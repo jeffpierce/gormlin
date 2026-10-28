@@ -79,9 +79,6 @@ func (s *Store) createDAGCurrent(ctx context.Context, cmd seam.DAGCreateCommand)
 	if err = config.CheckRevisionTx(ctx, cmd.ExpectedConfigRevision); err != nil {
 		return out, err
 	}
-	if err = s.conversations.ValidateEndpointTx(ctx, cmd.Endpoint); err != nil {
-		return out, err
-	}
 	stage = "parent_attachment"
 	attachment, parent, err := s.createParent(ctx, cmd)
 	if err != nil {
