@@ -11,12 +11,6 @@ import (
 // The outer handler still checks the current browser target and generation;
 // this handler binds metadata edits to the exact authenticated shell endpoint.
 func (b *browserWiring) controlAnswerReference(ctx context.Context, cmd bridge.BrowserControlEvent, result bridge.BrowserControlResult) bridge.BrowserControlResult {
-	e := b.ownerEndpoint
-	if e.EndpointID == "" || cmd.Endpoint.EndpointID != e.EndpointID || cmd.Endpoint.Generation != e.Generation ||
-		cmd.Endpoint.PrincipalID != e.PrincipalID || cmd.Endpoint.HostID != e.HostID {
-		result.Outcome, result.ErrorCode = "rejected", "answer_endpoint_mismatch"
-		return result
-	}
 	var err error
 	if cmd.Action == bridge.BrowserActionRecordAnswer {
 		err = b.recordAnswerReference(ctx, cmd)

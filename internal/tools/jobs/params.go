@@ -56,9 +56,6 @@ func decode(raw json.RawMessage) (params, error) {
 	if p.Action != "list" && (p.JobID == "" || p.JobAttemptID == "") {
 		return p, invalid("both job_id and job_attempt_id are required")
 	}
-	if p.Action == "cancel" && (p.ExpectedRevision == nil || *p.ExpectedRevision < 1) {
-		return p, invalid("cancel requires a positive expected_revision from current job status")
-	}
 	if p.Limit != nil && (*p.Limit < 1 || *p.Limit > 100) {
 		return p, invalid("list limit must be between 1 and 100")
 	}

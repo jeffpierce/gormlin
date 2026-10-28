@@ -49,8 +49,8 @@ func startHostProviders(ctx context.Context, authority *config.Authority, db *ho
 		return nil, errors.Join(err, closeHostProviders(resources, log))
 	}
 	actual := resources.Runtime.Diagnostics()
-	if actual.Held || actual.ActiveRevision != authority.Current().Revision {
-		return nil, errors.Join(fmt.Errorf("provider host: configuration and runtime revisions disagree"), closeHostProviders(resources, log))
+	if actual.Held {
+		return nil, errors.Join(fmt.Errorf("provider host: runtime is held after bootstrap"), closeHostProviders(resources, log))
 	}
 	log.Info("provider host ready", "module", "config", "receipt", true, "mode", "coordinated", "configuration_revision", actual.ActiveRevision, "binding_count", actual.ActiveBindings)
 	return resources, nil

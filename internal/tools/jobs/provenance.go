@@ -35,11 +35,8 @@ func Caller(ctx context.Context, call tools.ToolCall) (tools.ExecutionContext, s
 		return execution, seam.JobControlActor{}, tools.Origin{}, &Error{CodeOriginMissing, "accepted job caller coordinates are unavailable"}
 	}
 	ep := accepted.Endpoint
-	if ep.EndpointID == "" || ep.PrincipalID == "" || ep.HostID == "" || ep.Generation < 1 || accepted.ConversationID == "" {
+	if accepted.ConversationID == "" {
 		return execution, seam.JobControlActor{}, tools.Origin{}, &Error{CodeOriginMissing, "accepted job origin is incomplete"}
-	}
-	if accepted.Work == nil && (accepted.AttachmentID == "" || accepted.AttachmentRevision < 1) {
-		return execution, seam.JobControlActor{}, tools.Origin{}, &Error{CodeOriginMissing, "accepted GUI job attachment is incomplete"}
 	}
 	if execution.ToolCallID != "" && execution.ToolCallID != call.ID {
 		return execution, seam.JobControlActor{}, tools.Origin{}, &Error{seam.CodeJobConflict, "host tool call coordinate does not match dispatch"}

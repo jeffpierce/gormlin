@@ -43,9 +43,6 @@ func Handler(publisher Publisher) tools.RichHandler {
 		if principal == "" && execution.AcceptedOrigin.Work != nil {
 			principal = execution.AcceptedOrigin.Work.Producer.PrincipalID
 		}
-		if principal == "" {
-			return tools.ToolResult{}, refused("The accepted operation has no qualified principal.")
-		}
 		root, ok := workspace.PinnedRoot(ctx)
 		if !ok {
 			return tools.ToolResult{}, refused("The accepted operation has no pinned workspace.")

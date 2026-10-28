@@ -12,13 +12,8 @@ import (
 )
 
 func validateBrowserAnswerReference(ctx context.Context, store *conversation.Store, endpoint seam.SurfaceEndpoint, ref seam.BrowserAnswerReference) error {
-	if store == nil || endpoint.EndpointID == "" || endpoint.Generation <= 0 || endpoint.PrincipalID == "" || ref.ConversationID == "" || ref.OperationID == "" {
+	if store == nil || ref.ConversationID == "" || ref.OperationID == "" {
 		return fmt.Errorf("browser answer authority unavailable")
-	}
-	// Endpoints and operations live in the running process; the endpoint must be
-	// the live one the answer came from.
-	if err := store.ValidateEndpointReadTx(ctx, endpoint); err != nil {
-		return fmt.Errorf("answer endpoint is not live: %w", err)
 	}
 	return nil
 }

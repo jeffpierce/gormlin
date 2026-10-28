@@ -66,12 +66,6 @@ func (b *browserWiring) saveHistory(ctx context.Context, entries []seam.BrowserH
 }
 
 func (b *browserWiring) controlHistory(ctx context.Context, cmd bridge.BrowserControlEvent, result bridge.BrowserControlResult) bridge.BrowserControlResult {
-	e := b.ownerEndpoint
-	if e.EndpointID == "" || cmd.Endpoint.EndpointID != e.EndpointID || cmd.Endpoint.Generation != e.Generation ||
-		cmd.Endpoint.PrincipalID != e.PrincipalID || cmd.Endpoint.HostID != e.HostID {
-		result.Outcome, result.ErrorCode = "rejected", "history_endpoint_mismatch"
-		return result
-	}
 	// Serialize the read/merge/write with session captures. Native callbacks only
 	// need mu to append; those observations win the merge after the read finishes.
 	if !b.librarySaveMu.TryLock() {

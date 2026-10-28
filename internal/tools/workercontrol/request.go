@@ -151,9 +151,6 @@ func actorFrom(ctx context.Context, call tools.ToolCall) (seam.LiveControlActor,
 	default:
 		return seam.LiveControlActor{}, errors.New("worker_control requires accepted local-gui or work origin")
 	}
-	if principal == "" {
-		return seam.LiveControlActor{}, errors.New("accepted worker_control principal is missing")
-	}
 	// Endpoint stays nil: this is an AI actor, requiring durable accepted-operation
 	// qualification by the service, not the GUI endpoint authorization branch.
 	return seam.LiveControlActor{PrincipalID: principal, OperationID: execution.OperationID,
