@@ -51,8 +51,8 @@ func (s *sequencedSink) Emit(ev seam.StreamEvent) error {
 	if ev.Sequence != s.expectedSeq {
 		want := s.expectedSeq
 		s.mu.Unlock()
-		return fmt.Errorf("message: stream sequence out of order for operation %s: got %d want %d",
-			s.op.operationID, ev.Sequence, want)
+		return asHostSink(fmt.Errorf("message: stream sequence out of order for operation %s: got %d want %d",
+			s.op.operationID, ev.Sequence, want))
 	}
 	s.expectedSeq++
 	seq := ev.Sequence
@@ -95,7 +95,7 @@ func (s *sequencedSink) Emit(ev seam.StreamEvent) error {
 		EmittedBy:          string(seam.ModuleMessage),
 	}
 
-	return s.down.Emit(ev)
+	return asHostSink(s.down.Emit(ev))
 }
 
 func providerItemID(id *string) string {
