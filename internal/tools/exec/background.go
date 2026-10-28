@@ -21,8 +21,8 @@ func HandlerWithJobs(policy tools.Policy, table Table, envWhitelist []string, se
 	return handlerWithTool(policy, New(table, envWhitelist), service, firstRetainer(retainers))
 }
 
-// HandlerWithRuntimeResolver selects the immutable runtime table pinned by
-// the accepted operation's configuration revision.
+// HandlerWithRuntimeResolver resolves the runtime table from the live
+// configuration on every call.
 func HandlerWithRuntimeResolver(policy tools.Policy, resolve RuntimeTableResolver, envWhitelist []string, service seam.CommandJobs, retainers ...TextResultRetainer) tools.RichHandler {
 	return handlerWithTool(policy, NewWithRuntimeResolver(resolve, envWhitelist), service, firstRetainer(retainers))
 }
