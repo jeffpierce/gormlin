@@ -3,14 +3,14 @@ package seam
 import "context"
 
 type JobAdmission struct {
-	Job      JobRecord `json:"job"`
-	Replayed bool      `json:"replayed"`
+	Job JobRecord `json:"job"`
 }
 
 type JobCancelAdmission struct {
-	Job      JobRecord `json:"job"`
-	Action   JobAction `json:"action"`
-	Replayed bool      `json:"replayed"`
+	Job    JobRecord `json:"job"`
+	Action JobAction `json:"action"`
+	// Replayed is read by jobcontrol.Authority.Cancel to skip a second cancel execution; never on the wire.
+	Replayed bool `json:"-"`
 }
 
 type JobListQuery struct {

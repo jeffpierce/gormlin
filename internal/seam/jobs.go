@@ -70,14 +70,11 @@ type JobCommand struct {
 	Argv            []string `json:"argv"`
 }
 
-// JobStartIntent is persisted before any OS launch. Digest is a host-computed
-// SHA-256 over normalized requested command/args/runtime/workdir and producer
-// coordinates; no ambient environment values or generated job IDs participate.
+// JobStartIntent is persisted before any OS launch.
 type JobStartIntent struct {
-	Producer      JobProducer         `json:"producer"`
-	Command       JobCommand          `json:"command"`
-	RequestDigest string              `json:"request_digest"`
-	Owner         HostProcessIdentity `json:"owner"`
+	Producer JobProducer         `json:"producer"`
+	Command  JobCommand          `json:"command"`
+	Owner    HostProcessIdentity `json:"owner"`
 }
 
 type JobRecord struct {

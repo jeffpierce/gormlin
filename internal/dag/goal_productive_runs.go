@@ -2,8 +2,6 @@ package dag
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -77,17 +75,12 @@ func (s *Store) ReadGoalDAGRuns(ctx context.Context, q seam.GoalDAGRunQuery) ([]
 				continue
 			}
 			out = append(out, seam.GoalDAGRunObservation{RunID: r.RunID, CallerOperationID: seam.OpaqueID(r.CallerOperationID),
-				CallerToolCallID: seam.OpaqueID(r.CallerToolCallID), CallerRequestDigest: r.CallerRequestHash, PrincipalID: seam.OpaqueID(r.Principal),
+				CallerToolCallID: seam.OpaqueID(r.CallerToolCallID), PrincipalID: seam.OpaqueID(r.Principal),
 				ParentConversationID: r.Parent.ConversationID, CallerStandingAgentID: seam.OpaqueID(snap.StandingAgentID), GoalOwnerStandingAgentID: q.StandingAgentID,
 				State: r.State, Revision: r.Revision, CreatedAt: stamp.UTC(), GoalID: q.GoalID, GoalRevision: snap.GoalRevision})
 		}
 	}
 	return out, nil
-}
-
-func validGoalRequestDigest(value string) bool {
-	decoded, err := hex.DecodeString(value)
-	return err == nil && len(decoded) == sha256.Size
 }
 
 func terminalGoalDAGRun(state string) bool {

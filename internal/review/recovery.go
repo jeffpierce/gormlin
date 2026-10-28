@@ -55,7 +55,6 @@ func (h *Host) reconcile(ctx context.Context, endpoint seam.SurfaceEndpoint, com
 	if err != nil {
 		return seam.ReviewActionReceipt{}, err
 	}
-	requestDigest := digest(raw)
 	reply := seam.ReviewActionReceipt{CommandID: command.CommandID, ProposalID: command.ProposalID, Action: command.Action}
 	var proposal Proposal
 	var receipt LandingReceipt
@@ -91,7 +90,7 @@ func (h *Host) reconcile(ctx context.Context, endpoint seam.SurfaceEndpoint, com
 			reply.State = "repairing_index"
 		}
 		_, e = h.book.addAction(actionRow{Task: string(reply.TaskID), Command: string(command.CommandID), Principal: string(endpoint.PrincipalID),
-			ProposalID: string(command.ProposalID), RequestDigest: requestDigest, Action: command.Action, Request: string(raw), State: reply.State})
+			ProposalID: string(command.ProposalID), Action: command.Action, Request: string(raw), State: reply.State})
 		return e
 	})
 	if replayed || err != nil {

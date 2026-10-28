@@ -48,7 +48,6 @@ func (h *Host) reconcileRevert(ctx context.Context, endpoint seam.SurfaceEndpoin
 	if err != nil {
 		return reply, err
 	}
-	requestDigest := digest(raw)
 	var proposal Proposal
 	var receipt RevertReceipt
 	var replayed bool
@@ -83,7 +82,7 @@ func (h *Host) reconcileRevert(ctx context.Context, endpoint seam.SurfaceEndpoin
 		}
 		reply.TaskID, reply.State = seam.NewOpaqueID(), "repairing_revert"
 		_, e = h.book.addAction(actionRow{Task: string(reply.TaskID), Command: string(command.CommandID), Principal: string(endpoint.PrincipalID),
-			ProposalID: string(command.ProposalID), RequestDigest: requestDigest, Action: command.Action, Request: string(raw), State: "repairing_revert"})
+			ProposalID: string(command.ProposalID), Action: command.Action, Request: string(raw), State: "repairing_revert"})
 		return e
 	})
 	if replayed || err != nil {

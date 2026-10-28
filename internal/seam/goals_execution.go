@@ -34,7 +34,6 @@ type DAGGoalSource struct {
 	RunID, TaskID, AttemptID, WorkOriginID      OpaqueID
 	OperationID, PrincipalID                    OpaqueID
 	CallerOperationID, CallerToolCallID         OpaqueID
-	CallerRequestDigest                         string
 	ParentConversationID, ParentStandingAgentID OpaqueID
 }
 

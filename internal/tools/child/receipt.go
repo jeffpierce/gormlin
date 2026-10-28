@@ -93,8 +93,7 @@ func stopReply(reply seam.ChildStopReply) any {
 		AcceptedOperationID seam.OpaqueID `json:"accepted_operation_id,omitempty"`
 		ChildConversationID seam.OpaqueID `json:"child_conversation_id,omitempty"`
 		Outcome             seam.Outcome  `json:"outcome,omitempty"`
-		Replayed            bool          `json:"replayed"`
-	}{Disposition: reply.Disposition, Replayed: reply.Replayed}
+	}{Disposition: reply.Disposition}
 	if reply.Stop != nil {
 		view.WorkOriginID, view.StopID, view.ControlOperationID = reply.Stop.Command.ChildWorkOriginID, reply.Stop.StopID, reply.Stop.OperationID
 		view.ChildConversationID, view.Outcome = reply.Stop.Child.ConversationID, reply.Stop.Outcome

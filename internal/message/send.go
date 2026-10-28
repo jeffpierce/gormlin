@@ -11,14 +11,14 @@ import (
 type admissionFunc func(context.Context, seam.SendCommand, seam.Accepted) (*seam.Accepted, error)
 type workDecisionFunc func(context.Context, seam.SendCommand, seam.Accepted, seam.Outcome) (*seam.WorkAdmissionDecision, *seam.Accepted, error)
 
-func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, admit admissionFunc, decide workDecisionFunc) (seam.Accepted, bool, error) {
+func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, admit admissionFunc, decide workDecisionFunc) (seam.Accepted, error) {
 	operationID := seam.NewOpaqueID()
 	traceID := seam.NewOpaqueID()
 	if !a.beginSend() {
 		failure := runtimeAdmissionFailure("message_authority_closed")
 		logSendAcceptance(a.logWith(operationID, traceID), cmd,
 			seam.Accepted{Envelope: seam.Envelope{OperationID: operationID}, State: seam.AcceptanceRejected}, string(failure.Code))
-		return seam.Accepted{}, false, failure
+		return seam.Accepted{}, failure
 	}
 	defer a.admissionWG.Done()
 	now := time.Now().UTC()
@@ -152,12 +152,12 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 		}
 		logSendAcceptance(log, cmd, accepted, string(typedErr.Code))
 		if err := sink.Accepted(accepted); err != nil {
-			return accepted, false, fmt.Errorf("message: emit rejected accepted: %w", err)
+			return accepted, fmt.Errorf("message: emit rejected accepted: %w", err)
 		}
 		if err := sink.Error(errorEventFor(env, cmd, *typedErr)); err != nil {
-			return accepted, false, fmt.Errorf("message: emit rejection error event: %w", err)
+			return accepted, fmt.Errorf("message: emit rejection error event: %w", err)
 		}
-		return accepted, false, nil
+		return accepted, nil
 	}
 
 	// Admission: append to the unbounded FIFO; this never waits on dispatch.
@@ -184,12 +184,12 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 		}
 		logSendAcceptance(log, cmd, accepted, string(typed.Code))
 		if err := sink.Accepted(accepted); err != nil {
-			return accepted, false, err
+			return accepted, err
 		}
 		if err := sink.Error(errorEventFor(env, cmd, typed)); err != nil {
-			return accepted, false, err
+			return accepted, err
 		}
-		return accepted, false, nil
+		return accepted, nil
 	}
 
 	env.Causal.RouteInstanceID = ptr(binding.RouteInstanceID)
@@ -227,17 +227,17 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 		}
 		logSendAcceptance(log, cmd, rejected, string(typed.Code))
 		if emitErr := sink.Accepted(rejected); emitErr != nil {
-			return rejected, false, fmt.Errorf("message: emit journal rejection accepted: %w", emitErr)
+			return rejected, fmt.Errorf("message: emit journal rejection accepted: %w", emitErr)
 		}
 		if emitErr := sink.Error(errorEventFor(env, cmd, typed)); emitErr != nil {
-			return rejected, false, fmt.Errorf("message: emit journal rejection error: %w", emitErr)
+			return rejected, fmt.Errorf("message: emit journal rejection error: %w", emitErr)
 		}
-		return rejected, false, nil
+		return rejected, nil
 	}
 	if existing != nil {
 		a.releaseUndispatched(op)
 		logSendAcceptance(log, cmd, *existing, "same_command_replay")
-		return *existing, true, nil
+		return *existing, nil
 	}
 	a.captureGoalExecution(ctx, job, log)
 	job.policyAccepted = &accepted
@@ -284,7 +284,7 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 	logSendAcceptance(log, cmd, accepted, "admitted_to_dispatch_queue")
 
 	if err := job.sink.Accepted(accepted); err != nil {
-		return accepted, false, fmt.Errorf("message: emit accepted: %w", err)
+		return accepted, fmt.Errorf("message: emit accepted: %w", err)
 	}
-	return accepted, false, nil
+	return accepted, nil
 }

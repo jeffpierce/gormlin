@@ -15,16 +15,16 @@ func (s *Store) StopChildWork(ctx context.Context, producer *WorkProducer, comma
 		return seam.WorkerRosterStopReply{}, err
 	}
 	if preAdmission.Disposition != "already_admitted" {
-		return seam.WorkerRosterStopReply{Disposition: preAdmission.Disposition, Stop: preAdmission.Stop, Replayed: preAdmission.Replayed}, nil
+		return seam.WorkerRosterStopReply{Disposition: preAdmission.Disposition, Stop: preAdmission.Stop}, nil
 	}
 	// The original invocation returned above is historical. Re-read latest in
 	// the stop writer so a concurrently admitted successor cannot escape Stop.
-	stop, latest, replayed, err := s.recordWorkOperatorStop(ctx, producer, command.ChildWorkOriginID)
+	stop, latest, err := s.recordWorkOperatorStop(ctx, producer, command.ChildWorkOriginID)
 	if err != nil {
 		return seam.WorkerRosterStopReply{}, err
 	}
 	if stop.StopID == "" {
 		return seam.WorkerRosterStopReply{Disposition: "already_finished", Invocation: &latest}, nil
 	}
-	return seam.WorkerRosterStopReply{Disposition: "cancel_requested", WorkStop: &stop, Invocation: &latest, Replayed: replayed}, nil
+	return seam.WorkerRosterStopReply{Disposition: "cancel_requested", WorkStop: &stop, Invocation: &latest}, nil
 }

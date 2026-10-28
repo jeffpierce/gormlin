@@ -124,13 +124,12 @@ type BackgroundResult struct {
 	State        seam.JobState   `json:"job_state"`
 	Outcome      seam.JobOutcome `json:"outcome,omitempty"`
 	ReasonCode   string          `json:"reason_code,omitempty"`
-	Replayed     bool            `json:"replayed"`
 }
 
 func compactBackground(admission seam.JobAdmission) BackgroundResult {
 	return BackgroundResult{JobID: admission.Job.JobID, JobAttemptID: admission.Job.JobAttemptID,
 		ReceiptID: admission.Job.ReceiptID, State: admission.Job.State,
-		Outcome: admission.Job.Outcome, ReasonCode: admission.Job.ReasonCode, Replayed: admission.Replayed}
+		Outcome: admission.Job.Outcome, ReasonCode: admission.Job.ReasonCode}
 }
 
 func startBackground(ctx context.Context, service seam.CommandJobs, producer seam.JobProducer, p Params, prepared Prepared) (tools.ToolResult, error) {
@@ -147,6 +146,6 @@ func startBackground(ctx context.Context, service seam.CommandJobs, producer sea
 	}
 	slog.InfoContext(ctx, "background command admission returned", "module", "jobs", "operation_id", producer.OperationID,
 		"tool_call_id", producer.ToolCallID, "job_id", admission.Job.JobID, "job_attempt_id", admission.Job.JobAttemptID,
-		"receipt_id", admission.Job.ReceiptID, "state", admission.Job.State, "replayed", admission.Replayed)
+		"receipt_id", admission.Job.ReceiptID, "state", admission.Job.State)
 	return tools.JSONResult(compactBackground(admission))
 }

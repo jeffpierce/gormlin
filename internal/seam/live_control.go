@@ -102,7 +102,6 @@ type LiveControlCommand struct {
 	CreatedAt     time.Time          `json:"created_at"`
 	UpdatedAt     time.Time          `json:"updated_at"`
 	Result        *LiveControlResult `json:"result,omitempty"`
-	Replayed      bool               `json:"replayed"`
 }
 
 type LiveControlReservation struct {

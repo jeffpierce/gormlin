@@ -48,12 +48,11 @@ const (
 )
 
 // Repair outcomes. preview is a plan with no artifact; refused names the gate that
-// held; replayed is an exact prior receipt returned again with no second effect.
+// held.
 const (
-	PalaceMaintenanceOutcomePreview  = "preview"
-	PalaceMaintenanceOutcomeApplied  = "applied"
-	PalaceMaintenanceOutcomeRefused  = "refused"
-	PalaceMaintenanceOutcomeReplayed = "replayed"
+	PalaceMaintenanceOutcomePreview = "preview"
+	PalaceMaintenanceOutcomeApplied = "applied"
+	PalaceMaintenanceOutcomeRefused = "refused"
 )
 
 // PalaceMaintenanceAuditFindingPageBound is the audit's page bound. Findings are
@@ -225,7 +224,6 @@ type PalaceMaintenanceRepairReceipt struct {
 	Outcome   string `json:"outcome"`
 	Gate      string `json:"gate,omitempty"`
 	Cause     string `json:"cause,omitempty"`
-	Replayed  bool   `json:"replayed,omitempty"`
 
 	DryRun  bool `json:"dry_run"`
 	Confirm bool `json:"confirm"`
@@ -233,7 +231,6 @@ type PalaceMaintenanceRepairReceipt struct {
 	Generation     PalaceMaintenanceGeneration  `json:"generation"`
 	NextGeneration *PalaceMaintenanceGeneration `json:"next_generation,omitempty"`
 	PreviewDigest  string                       `json:"preview_digest"`
-	RequestDigest  string                       `json:"request_digest"`
 
 	// BackupReceiptID names a REAL verified backup receipt or the command did not
 	// run: a repair with no verified backup receipt refuses with cause

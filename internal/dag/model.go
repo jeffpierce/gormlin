@@ -28,7 +28,6 @@ type runDoc struct {
 	CreatedAt          string                      `json:"created_at"`
 	CallerOperationID  string                      `json:"caller_operation_id,omitempty"`
 	CallerToolCallID   string                      `json:"caller_tool_call_id,omitempty"`
-	CallerRequestHash  string                      `json:"caller_request_digest,omitempty"`
 	StopRequested      bool                        `json:"stop_requested,omitempty"`
 	Workspace          *seam.DAGRunWorkspace       `json:"workspace,omitempty"`
 	Tasks              []*taskDoc                  `json:"tasks"`

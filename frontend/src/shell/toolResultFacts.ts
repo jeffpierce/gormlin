@@ -130,8 +130,7 @@ function palaceResult(action: string, rows: Row[]): string {
   const receipt = rows.find((item) => item.action !== undefined) ?? rows[0] ?? null;
   const memory = row(receipt?.memory) ?? rows.find((item) => item.memory_type !== undefined) ?? null;
   const id = finite(memory, 'id', 'memory_id') ?? finite(receipt, 'memory_id', 'id');
-  const replayed = rows.some((item) => item.replayed === true);
-  if (action === 'save' && id !== null) return `${replayed ? 'Saved result recovered for' : 'Saved'} memory #${id}`;
+  if (action === 'save' && id !== null) return `Saved memory #${id}`;
   if (action === 'delete' && id !== null) return `Deleted memory #${id}`;
   if (action === 'get' && memory !== null) return `Opened memory${id === null ? '' : ` #${id}`}${text(memory, 'subject') ? `: ${short(text(memory, 'subject'))}` : ''}`;
   const count = observedCount(rows);

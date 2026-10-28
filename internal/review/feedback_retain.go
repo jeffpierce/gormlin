@@ -12,7 +12,7 @@ import (
 // proposal to changes_requested before the wake is admitted (the wake's
 // producer validates against exactly that state). undo reverses both if the
 // admission then fails, so a refused request leaves no queued action behind.
-func (a *FeedbackAuthority) retainFeedbackRequest(endpoint seam.SurfaceEndpoint, command seam.ReviewCommand, raw []byte, requestDigest string, task seam.OpaqueID, resource FeedbackResource) (undo func(), replay seam.ReviewActionReceipt, replayed bool, err error) {
+func (a *FeedbackAuthority) retainFeedbackRequest(endpoint seam.SurfaceEndpoint, command seam.ReviewCommand, raw []byte, task seam.OpaqueID, resource FeedbackResource) (undo func(), replay seam.ReviewActionReceipt, replayed bool, err error) {
 	encoded, err := json.Marshal(resource)
 	if err != nil {
 		return nil, replay, false, err
@@ -33,7 +33,7 @@ func (a *FeedbackAuthority) retainFeedbackRequest(endpoint seam.SurfaceEndpoint,
 			return errors.New("review: request-changes target is stale or no longer proposed")
 		}
 		if _, e = b.addAction(actionRow{Task: string(task), Command: string(command.CommandID), Principal: string(endpoint.PrincipalID),
-			ProposalID: string(command.ProposalID), RequestDigest: requestDigest, Action: command.Action, Request: string(raw), State: "queued", Receipt: string(encoded)}); e != nil {
+			ProposalID: string(command.ProposalID), Action: command.Action, Request: string(raw), State: "queued", Receipt: string(encoded)}); e != nil {
 			return e
 		}
 		b.move(row, "changes_requested")

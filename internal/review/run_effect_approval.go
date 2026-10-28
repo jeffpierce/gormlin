@@ -10,7 +10,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (h *Host) admitRunApproval(ctx context.Context, endpoint seam.SurfaceEndpoint, command seam.ReviewCommand, raw []byte, requestDigest string, proposal Proposal) (seam.ReviewActionReceipt, error) {
+func (h *Host) admitRunApproval(ctx context.Context, endpoint seam.SurfaceEndpoint, command seam.ReviewCommand, raw []byte, proposal Proposal) (seam.ReviewActionReceipt, error) {
 	receipt := newRunEffects(proposal)
 	prior, err := h.latestReceipt(string(proposal.ID), "", "approve", "reconcile", "repair_index")
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -66,7 +66,7 @@ func (h *Host) admitRunApproval(ctx context.Context, endpoint seam.SurfaceEndpoi
 			}
 		}
 		if _, e = h.book.addAction(actionRow{Task: string(reply.TaskID), Command: string(command.CommandID), Principal: string(endpoint.PrincipalID),
-			ProposalID: string(proposal.ID), RequestDigest: requestDigest, Action: "approve", Request: string(raw), State: "queued", Receipt: string(encoded)}); e != nil {
+			ProposalID: string(proposal.ID), Action: "approve", Request: string(raw), State: "queued", Receipt: string(encoded)}); e != nil {
 			return e
 		}
 		h.book.move(row, "approved")

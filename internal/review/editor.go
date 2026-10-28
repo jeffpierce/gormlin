@@ -23,15 +23,10 @@ func (h *Host) openEditor(ctx context.Context, endpoint seam.SurfaceEndpoint, co
 	if command.CommandID == "" || command.ProposalID == "" || command.Revision < 1 || command.Digest == "" || command.Feedback != "" {
 		return seam.ReviewActionReceipt{}, errors.New("review: invalid editor command")
 	}
-	raw, err := json.Marshal(command)
-	if err != nil {
-		return seam.ReviewActionReceipt{}, err
-	}
-	requestDigest := digest(raw)
 	reply := seam.ReviewActionReceipt{CommandID: command.CommandID, ProposalID: command.ProposalID, Action: command.Action}
 	var proposal Proposal
 	var replayed bool
-	err = h.book.with(func() error {
+	err := h.book.with(func() error {
 		if a := h.book.actionByCommand(string(endpoint.PrincipalID), string(command.CommandID)); a != nil {
 			reply.TaskID, reply.State, reply.Error = seam.OpaqueID(a.Task), a.State, a.Error
 			replayed = true
@@ -79,7 +74,7 @@ func (h *Host) openEditor(ctx context.Context, endpoint seam.SurfaceEndpoint, co
 	reply.TaskID, reply.State = seam.NewOpaqueID(), "launching"
 	err = h.book.with(func() error {
 		_, e := h.book.addAction(actionRow{Task: string(reply.TaskID), Command: string(command.CommandID), Principal: string(endpoint.PrincipalID),
-			ProposalID: string(command.ProposalID), RequestDigest: requestDigest, Action: "open_editor", Request: string(intent), State: "launching"})
+			ProposalID: string(command.ProposalID), Action: "open_editor", Request: string(intent), State: "launching"})
 		return e
 	})
 	if err != nil {

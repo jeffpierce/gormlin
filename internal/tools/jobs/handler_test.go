@@ -82,7 +82,7 @@ func TestBackgroundAdmissionAndJobsControlWire(t *testing.T) {
 	if p.OperationID != "operation" || p.ToolCallID != "start-call" || p.StandingAgentID != "standing" || p.ConversationID != "conversation" || p.PrincipalID != "principal" || p.HostID != "host" || p.ConfigRevision.IsZero() {
 		t.Fatal("producer provenance lost")
 	}
-	if service.intent.RequestDigest != "" || service.intent.Owner.PID != 0 {
+	if service.intent.Owner.PID != 0 {
 		t.Fatal("tool invented authority-owned digest or owner")
 	}
 	if service.process.Executable != "synthetic-executable" || service.process.Workdir != "C:/synthetic" || len(service.process.Args) != 1 || service.process.Args[0] != "argument-body" {

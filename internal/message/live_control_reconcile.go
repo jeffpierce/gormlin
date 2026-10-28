@@ -46,10 +46,10 @@ func (a *Authority) reconcileDetachedRead(ctx context.Context, actor seam.LiveCo
 			return command, nil
 		}
 		result.State, result.Reason = seam.LiveControlDetached, "transfer_receipt_reconciled"
-		result.Detach = &seam.JobDetachAdmission{Job: status.Job, Waiter: *status.Waiter, Action: *matched, Replayed: true}
+		result.Detach = &seam.JobDetachAdmission{Job: status.Job, Waiter: *status.Waiter, Action: *matched}
 	case seam.JobActionCompletedBeforeDetach:
 		result.State, result.NoEffect, result.Reason = seam.LiveControlRefused, true, "job_completed_before_detach_reconciled"
-		result.Detach = &seam.JobDetachAdmission{Job: status.Job, Action: *matched, Replayed: true}
+		result.Detach = &seam.JobDetachAdmission{Job: status.Job, Action: *matched}
 		if status.Waiter != nil {
 			result.Detach.Waiter = *status.Waiter
 		}

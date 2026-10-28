@@ -87,7 +87,7 @@ export function useTeamsChannelsController(client: HostClient) {
       const mutation = await client.teamsChannelsManage(command);
       update((current) => {
         const rows = new Map(current.channels.map((item) => [item.channel_id, item])); rows.set(mutation.channel.channel_id, mutation.channel);
-        return { ...current, channels: [...rows.values()].sort((a, b) => a.sequence - b.sequence), pending: current.pending.filter((item) => item.command.command_id !== command.command_id), notice: `${mutation.channel.name} ${mutation.disposition}${mutation.replayed ? ' (replayed)' : ''}.`, error: '' };
+        return { ...current, channels: [...rows.values()].sort((a, b) => a.sequence - b.sequence), pending: current.pending.filter((item) => item.command.command_id !== command.command_id), notice: `${mutation.channel.name} ${mutation.disposition}.`, error: '' };
       });
       void refresh();
       return mutation;

@@ -89,7 +89,7 @@ export function teamsRequests(request: Request): TeamsClient {
       if (!text(command.command_id, 'Teams command_id') || !text(command.body, 'Teams body')) throw new Error('Teams send requires command_id and body.');
       const active = destination(command);
       const value = object(await request('command', Schema.TeamsSend, { command_id: command.command_id, channel: active.kind, ...(active.target_agent_id === undefined ? {} : { target_agent_id: active.target_agent_id }), ...(active.channel_id === undefined ? {} : { channel_id: active.channel_id }), body: command.body, route_model: command.route_model }, [Schema.TeamsSend], 30_000), 'Teams send reply');
-      return { projection: projection(value.projection, active), replayed: value.replayed === true };
+      return { projection: projection(value.projection, active) };
     },
     async teamsMarkRead(command: TeamsMarkReadCommand) {
       const active = destination(command); const payload = { channel: active.kind, ...(active.target_agent_id === undefined ? {} : { target_agent_id: active.target_agent_id }), ...(active.channel_id === undefined ? {} : { channel_id: active.channel_id }), sequence: integer(command.sequence, 'Teams read sequence'), ...(command.activity_sequence === undefined ? {} : { activity_sequence: integer(command.activity_sequence, 'Teams activity sequence') }) };
@@ -129,7 +129,7 @@ export function teamsRequests(request: Request): TeamsClient {
       const disposition = value.disposition;
       if (!['created', 'renamed', 'archived', 'assigned', 'removed', 'unchanged'].includes(String(disposition))) throw new Error('Malformed Teams channel mutation disposition.');
       const commandId = text(value.command_id, 'Teams mutation command id');
-      return { command_id: commandId, channel: namedChannel(value.channel), disposition: disposition as TeamsChannelMutation['disposition'], replayed: value.replayed === true };
+      return { command_id: commandId, channel: namedChannel(value.channel), disposition: disposition as TeamsChannelMutation['disposition'] };
     },
   };
 }

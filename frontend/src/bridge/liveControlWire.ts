@@ -19,11 +19,11 @@ export type LiveControlResult = Readonly<{
   returned_turn_id?: string; finished_at?: string; request_handed_off?: boolean;
   steer_delivery?: Readonly<{ mode: string; queue_sequence: number; queued_at: string; boundary?: string;
     source_usage_attempt_id: string; delivery_usage_attempt_id?: string; delivery_invocation_id?: string; handed_at?: string }>;
-  detach?: Readonly<{ job: Readonly<Record<string, unknown>>; waiter: JobWaiterTarget; action: Readonly<Record<string, unknown>>; replayed: boolean }>;
+  detach?: Readonly<{ job: Readonly<Record<string, unknown>>; waiter: JobWaiterTarget; action: Readonly<Record<string, unknown>> }>;
 }>;
 export type LiveControlCommand = Readonly<{
   command_id: string; receipt_id: string; action: LiveControlAction; target: LiveControlTarget;
-  state: string; text?: string; waiter?: JobWaiterTarget; created_at: string; updated_at: string; result?: LiveControlResult; replayed: boolean;
+  state: string; text?: string; waiter?: JobWaiterTarget; created_at: string; updated_at: string; result?: LiveControlResult;
 }>;
 export type LiveControlReceipt = Readonly<{
   command_id: string; receipt_id: string; action: LiveControlAction; target: LiveControlTarget;

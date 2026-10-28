@@ -122,7 +122,7 @@ func legacyPalaceSet(ctx context.Context, env Envelope, deps Deps, log *slog.Log
 	}
 	log.Info("bridge: legacy Memory Bank set applied", "schema", env.SchemaVersion, "database", receipt.Database,
 		"memory_id", receipt.Memory.ID, "command_id", receipt.CommandID, "result_version", receipt.Memory.UpdatedAt,
-		"saved_at", receipt.SavedAt, "replayed", receipt.Replayed)
+		"saved_at", receipt.SavedAt)
 	return receipt.Memory, nil
 }
 

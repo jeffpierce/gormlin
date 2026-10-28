@@ -51,7 +51,6 @@ type RunReviewCaptureCommand struct {
 type RunReviewCaptureReply struct {
 	CommandID OpaqueID       `json:"command_id"`
 	Proposal  ReviewProposal `json:"proposal"`
-	Replayed  bool           `json:"replayed"`
 }
 
 type RunReviewCapture interface {

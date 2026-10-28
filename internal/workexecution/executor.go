@@ -265,6 +265,6 @@ func (e *Executor) reconcileOne(ctx context.Context, enrollment seam.WorkExecuti
 	if err != nil {
 		return false, at("send_work", err)
 	}
-	e.log.Info("work send observed", "receipt", true, "work_origin_id", safeID(enrollment.Command.WorkOriginID), "command_id", safeID(plan.CommandID), "conversation_id", safeID(plan.Target.ConversationID), "config_revision", plan.ExpectedConfigRevision, "accepted_state", result.Accepted.State, "replayed", result.Replayed)
+	e.log.Info("work send observed", "receipt", true, "work_origin_id", safeID(enrollment.Command.WorkOriginID), "command_id", safeID(plan.CommandID), "conversation_id", safeID(plan.Target.ConversationID), "config_revision", plan.ExpectedConfigRevision, "accepted_state", result.Accepted.State)
 	return true, nil
 }

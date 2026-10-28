@@ -2,9 +2,6 @@ package dag
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -13,9 +10,7 @@ import (
 
 func submit(ctx context.Context, cfg Config, call tools.ToolCall, p params, actor seam.LiveControlActor, accepted seam.Accepted) (seam.DAGMutation, error) {
 	var out seam.DAGMutation
-	canonical, _ := json.Marshal(p)
-	sum := sha256.Sum256(canonical)
-	source := seam.DAGAgentSubmission{Actor: actor, RequestDigest: hex.EncodeToString(sum[:])}
+	source := seam.DAGAgentSubmission{Actor: actor}
 	snapshot, err := cfg.ReadConfig(ctx)
 	if err != nil {
 		return out, err

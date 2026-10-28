@@ -13,7 +13,6 @@ func (h *Host) reconcileRunEffects(ctx context.Context, endpoint seam.SurfaceEnd
 	if err != nil {
 		return seam.ReviewActionReceipt{}, err
 	}
-	requestDigest := digest(raw)
 	reply := seam.ReviewActionReceipt{TaskID: seam.NewOpaqueID(), CommandID: command.CommandID, ProposalID: proposal.ID, Action: command.Action, State: "reconciling"}
 	if command.Action == "repair_index" {
 		reply.State = "repairing_index"
@@ -56,7 +55,7 @@ func (h *Host) reconcileRunEffects(ctx context.Context, endpoint seam.SurfaceEnd
 			return e
 		}
 		_, e = h.book.addAction(actionRow{Task: string(reply.TaskID), Command: string(command.CommandID), Principal: string(endpoint.PrincipalID),
-			ProposalID: string(proposal.ID), RequestDigest: requestDigest, Action: command.Action, Request: string(raw), State: reply.State, Receipt: last.Receipt})
+			ProposalID: string(proposal.ID), Action: command.Action, Request: string(raw), State: reply.State, Receipt: last.Receipt})
 		return e
 	})
 	if replayed || err != nil {

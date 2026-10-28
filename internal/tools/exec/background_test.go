@@ -14,7 +14,7 @@ func TestBackgroundAdmissionExposesOnlyJobLookupReceipt(t *testing.T) {
 		JobStartIntent: seam.JobStartIntent{Producer: seam.JobProducer{PrincipalID: "secret-principal"},
 			Command: seam.JobCommand{Command: "sensitive argument"}},
 		ReceiptID: "receipt-1", State: seam.JobAccepted,
-	}, Replayed: true}
+	}}
 	result, err := tools.JSONResult(compactBackground(admission))
 	if err != nil {
 		t.Fatal(err)
@@ -29,7 +29,7 @@ func TestBackgroundAdmissionExposesOnlyJobLookupReceipt(t *testing.T) {
 		}
 	}
 	for key, want := range map[string]any{"job_id": "job-1", "job_attempt_id": "attempt-1",
-		"receipt_id": "receipt-1", "job_state": "accepted", "replayed": true} {
+		"receipt_id": "receipt-1", "job_state": "accepted"} {
 		if wire[key] != want {
 			t.Errorf("%s = %v, want %v", key, wire[key], want)
 		}

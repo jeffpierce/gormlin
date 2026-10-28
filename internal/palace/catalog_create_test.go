@@ -42,7 +42,7 @@ func TestCreateDatabaseReopensWithoutLosingCatalogFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.Replayed || first.Database.Name != "agents" || first.Database.Description != request.Description || first.Database.CreatedAt == "" || first.SavedAt == "" {
+	if first.Database.Name != "agents" || first.Database.Description != request.Description || first.Database.CreatedAt == "" || first.SavedAt == "" {
 		t.Fatalf("incomplete applied receipt: %+v", first)
 	}
 	if err := store.Close(); err != nil {
@@ -99,7 +99,7 @@ func TestCreateDatabaseCatalogFailureLeavesNoPublishedGhostAndRetryWorks(t *test
 		t.Fatalf("failed create leaked into cold catalog: %+v, %v", items, err)
 	}
 	receipt, err := reopened.CreateDatabase(t.Context(), request)
-	if err != nil || receipt.Replayed || receipt.Database.Name != "agents" {
+	if err != nil || receipt.Database.Name != "agents" {
 		t.Fatalf("retry after failure = %+v, %v", receipt, err)
 	}
 }

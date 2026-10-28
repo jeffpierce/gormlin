@@ -58,7 +58,7 @@ func (s *Store) StopUnadmittedChild(ctx context.Context, producer *WorkProducer,
 		return out, err
 	}
 	if saved != nil {
-		out = seam.ChildStopReply{Disposition: "stopped", Stop: saved, Replayed: true}
+		out = seam.ChildStopReply{Disposition: "stopped", Stop: saved}
 		s.log.Info("conversation.child.stop_existing", "module", "conversation", "child_work_origin_id", command.ChildWorkOriginID, "stop_id", saved.StopID, "operation_id", saved.OperationID, "receipt_id", saved.ReceiptID)
 		return out, nil
 	}

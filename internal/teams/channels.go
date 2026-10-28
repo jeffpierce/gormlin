@@ -57,7 +57,6 @@ type ChannelMutation struct {
 	CommandID   string
 	Channel     NamedChannel
 	Disposition string
-	Replayed    bool
 }
 
 type canonicalCommand struct {

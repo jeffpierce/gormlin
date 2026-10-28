@@ -88,5 +88,4 @@ type WorkerRosterStopReply struct {
 	Stop        *ChildStopReceipt        `json:"stop,omitempty"`
 	WorkStop    *WorkOperatorStopReceipt `json:"work_stop,omitempty"`
 	Invocation  *WorkInvocation          `json:"invocation,omitempty"`
-	Replayed    bool                     `json:"replayed"`
 }

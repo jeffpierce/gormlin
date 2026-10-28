@@ -153,7 +153,7 @@ func (a *Authority) Detach(ctx context.Context, command seam.JobDetachCommand) (
 	}
 	a.Logger.Info("foreground transfer observed", "receipt", true, "job_id", admission.Job.JobID,
 		"job_attempt_id", admission.Job.JobAttemptID, "waiter_id", admission.Waiter.WaiterID,
-		"command_id", command.CommandID, "action_state", admission.Action.State, "replayed", admission.Replayed)
+		"command_id", command.CommandID, "action_state", admission.Action.State)
 	return admission, nil
 }
 

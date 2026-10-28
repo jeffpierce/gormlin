@@ -49,7 +49,7 @@ func (s *Store) StopWakeTx(ctx context.Context, producer *WorkProducer, command 
 	}
 	if w.stop != nil {
 		saved := *w.stop
-		return seam.WakeStopReply{Disposition: "stopped", Stop: &saved, Replayed: true}, nil
+		return seam.WakeStopReply{Disposition: "stopped", Stop: &saved}, nil
 	}
 	if err = qualifyChildStopProducer(ctx, producer, command.ProducerRevision); err != nil {
 		return out, err

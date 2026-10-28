@@ -18,5 +18,4 @@ type PalaceDatabaseCreateReceipt struct {
 	CommandID string         `json:"command_id"`
 	Database  PalaceDatabase `json:"database"`
 	SavedAt   string         `json:"saved_at"`
-	Replayed  bool           `json:"replayed"`
 }

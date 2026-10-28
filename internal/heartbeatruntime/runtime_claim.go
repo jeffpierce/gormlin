@@ -39,7 +39,7 @@ func (s *Service) tickSchedule(schedule seam.HeartbeatSchedule, now time.Time) {
 	defer cancel()
 	qualified, destination, route, cause := s.qualifyDue(ctx, schedule, snapshot.Revision, prepared, prepareErr)
 	claim := seam.HeartbeatScheduleClaim{CommandID: heartbeat.StableClaimCommandID(schedule.ScheduleID, schedule.Revision, schedule.LastDueSequence+1), ScheduleID: schedule.ScheduleID, ExpectedRevision: schedule.Revision, Now: now, CurrentDestination: destination, CurrentBinding: seam.WorkBindingIntent{}, CurrentRouteModel: route, QualifiedConfigRevision: qualified, QualificationCause: cause}
-	result, _, err := s.Store.ClaimDueTx(ctx, schedule.PrincipalID, claim)
+	result, err := s.Store.ClaimDueTx(ctx, schedule.PrincipalID, claim)
 	if err != nil {
 		s.logHold(schedule, "claim_failed", err)
 		return
@@ -76,7 +76,7 @@ func (s *Service) logHold(schedule seam.HeartbeatSchedule, cause string, err err
 
 func (s *Service) holdClaim(ctx context.Context, occurrence seam.HeartbeatOccurrence, cause string, causeErr error) {
 	cmd := seam.HeartbeatOccurrenceResolution{CommandID: resolutionCommandID(occurrence, seam.OpaqueID(cause)), OccurrenceID: occurrence.OccurrenceID, ExpectedResolutionRevision: occurrence.ResolutionRevision, Resolution: seam.HeartbeatResolutionHeld, ReferenceID: occurrence.OccurrenceID, HoldReason: cause}
-	if _, _, err := s.Store.ResolveOccurrenceTx(ctx, occurrence.PrincipalID, cmd); err == nil {
+	if _, err := s.Store.ResolveOccurrenceTx(ctx, occurrence.PrincipalID, cmd); err == nil {
 		s.Logger.Warn("heartbeat.occurrence_held", "module", "heartbeat", "occurrence_id", occurrence.OccurrenceID, "cause", cause, "error", causeErr.Error())
 	} else {
 		s.Logger.Warn("heartbeat.occurrence_hold_failed", "module", "heartbeat", "occurrence_id", occurrence.OccurrenceID, "cause", cause, "error", causeErr.Error(), "hold_error", err.Error())

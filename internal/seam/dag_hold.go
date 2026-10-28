@@ -96,7 +96,6 @@ type DAGHoldMutation struct {
 	Revision       int64       `json:"revision"`
 	Applied        bool        `json:"applied"`
 	Disposition    string      `json:"disposition"`
-	Replayed       bool        `json:"replayed"`
 	Error          *TypedError `json:"error,omitempty"`
 }
 type DAGHoldWaitReply struct {

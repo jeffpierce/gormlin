@@ -9,7 +9,7 @@ import (
 // Send validates and appends an operation to the command FIFO. Provider
 // dispatch runs afterward; the command type cannot carry credentials.
 func (a *Authority) Send(ctx context.Context, cmd seam.SendCommand, sink Sink) (seam.Accepted, error) {
-	accepted, _, err := a.send(ctx, cmd, sink, func(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted) (*seam.Accepted, error) {
+	accepted, err := a.send(ctx, cmd, sink, func(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted) (*seam.Accepted, error) {
 		if a.journal == nil {
 			return nil, nil
 		}

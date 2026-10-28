@@ -31,7 +31,6 @@ type PalaceEmbedReceipt struct {
 	InputBytes      int                    `json:"input_bytes"`
 	Profile         PalaceEmbeddingProfile `json:"profile"`
 	SavedAt         string                 `json:"saved_at"`
-	Replayed        bool                   `json:"replayed"`
 }
 
 type PalaceSemanticQuery struct {

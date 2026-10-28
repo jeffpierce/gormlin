@@ -48,7 +48,7 @@ func (a *Authority) ControlLive(ctx context.Context, req seam.LiveControlBegin) 
 		return seam.LiveControlCommand{}, errors.New("live control authority unavailable")
 	}
 	command, err := a.live.store.Begin(ctx, req)
-	if err != nil || command.Replayed || command.State != seam.LiveControlIntentRecorded {
+	if err != nil || command.State != seam.LiveControlIntentRecorded {
 		return command, err
 	}
 	v, current, handle, err := a.snapshotLiveInvocation(ctx, req.Target.OperationID)

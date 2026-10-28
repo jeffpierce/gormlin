@@ -20,39 +20,36 @@ import (
 const reviewFolder = "review"
 
 type proposalRow struct {
-	Seq           int64           `json:"seq"`
-	Principal     string          `json:"principal_id"`
-	RequestDigest string          `json:"request_digest"`
-	OperationID   string          `json:"operation_id,omitempty"`
-	ToolCallID    string          `json:"tool_call_id,omitempty"`
-	Identity      json.RawMessage `json:"identity,omitempty"`
-	OriginKind    string          `json:"origin_kind"`
-	Proposal      Proposal        `json:"proposal"`
+	Seq         int64           `json:"seq"`
+	Principal   string          `json:"principal_id"`
+	OperationID string          `json:"operation_id,omitempty"`
+	ToolCallID  string          `json:"tool_call_id,omitempty"`
+	Identity    json.RawMessage `json:"identity,omitempty"`
+	OriginKind  string          `json:"origin_kind"`
+	Proposal    Proposal        `json:"proposal"`
 }
 
 type actionRow struct {
-	Task          string    `json:"task_id"`
-	Command       string    `json:"command_id"`
-	Principal     string    `json:"principal_id"`
-	ProposalID    string    `json:"proposal_id"`
-	RunID         string    `json:"run_id"`
-	RequestDigest string    `json:"request_digest"`
-	Action        string    `json:"action"`
-	Request       string    `json:"request"`
-	State         string    `json:"state"`
-	Receipt       string    `json:"receipt"`
-	Error         string    `json:"error,omitempty"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	Task       string    `json:"task_id"`
+	Command    string    `json:"command_id"`
+	Principal  string    `json:"principal_id"`
+	ProposalID string    `json:"proposal_id"`
+	RunID      string    `json:"run_id"`
+	Action     string    `json:"action"`
+	Request    string    `json:"request"`
+	State      string    `json:"state"`
+	Receipt    string    `json:"receipt"`
+	Error      string    `json:"error,omitempty"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
 }
 
 type captureRow struct {
-	Principal     string `json:"principal_id"`
-	Command       string `json:"command_id"`
-	RequestDigest string `json:"request_digest"`
-	ProposalID    string `json:"proposal_id"`
-	Receipt       string `json:"receipt"`
-	RunID         string `json:"run_id"`
+	Principal  string `json:"principal_id"`
+	Command    string `json:"command_id"`
+	ProposalID string `json:"proposal_id"`
+	Receipt    string `json:"receipt"`
+	RunID      string `json:"run_id"`
 }
 
 type runFile struct {

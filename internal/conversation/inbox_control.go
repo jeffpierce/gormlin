@@ -59,7 +59,6 @@ func (s *Store) SubmitInboxControl(ctx context.Context, req seam.LiveControlBegi
 		if item == nil {
 			return out, admissionProtocol("inbox_control_missing", "The steering input is no longer queued.")
 		}
-		old.Replayed = true
 		out.Command, out.Item = old, item.item
 		return out, nil
 	} else if !errors.Is(loadErr, sql.ErrNoRows) {

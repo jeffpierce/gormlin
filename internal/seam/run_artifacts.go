@@ -123,7 +123,6 @@ type RunArtifactsOpenReceipt struct {
 	Path       string          `json:"path,omitempty"`
 	ErrorCode  string          `json:"error_code,omitempty"`
 	Diff       *ReviewFileDiff `json:"diff,omitempty"`
-	Replayed   bool            `json:"replayed,omitempty"`
 }
 
 type RunArtifactFileInput struct {
@@ -157,7 +156,6 @@ type RunArtifactPublication struct {
 	PublicationID OpaqueID `json:"publication_id"`
 	Files         int      `json:"files"`
 	Resources     int      `json:"resources"`
-	Replayed      bool     `json:"replayed"`
 }
 
 type RunArtifactCaller struct {

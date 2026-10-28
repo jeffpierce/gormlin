@@ -48,7 +48,7 @@ func (h *Host) Read(ctx context.Context, endpoint seam.SurfaceEndpoint, query se
 }
 
 func (h *Host) Send(ctx context.Context, endpoint seam.SurfaceEndpoint, command seam.TeamsSendCommand) (seam.TeamsSendReply, error) {
-	reply, err := h.authority.Send(ctx, MessageRequest{CommandID: string(command.CommandID), SenderID: string(endpoint.PrincipalID), Channel: ChannelKind(command.Channel), TargetAgentID: command.TargetAgentID, ChannelID: command.ChannelID, Body: command.Body, RouteModel: command.RouteModel})
+	_, err := h.authority.Send(ctx, MessageRequest{CommandID: string(command.CommandID), SenderID: string(endpoint.PrincipalID), Channel: ChannelKind(command.Channel), TargetAgentID: command.TargetAgentID, ChannelID: command.ChannelID, Body: command.Body, RouteModel: command.RouteModel})
 	if err != nil {
 		return seam.TeamsSendReply{}, err
 	}
@@ -62,7 +62,7 @@ func (h *Host) Send(ctx context.Context, endpoint seam.SurfaceEndpoint, command 
 	if readErr != nil {
 		return seam.TeamsSendReply{}, readErr
 	}
-	return seam.TeamsSendReply{Projection: projection, Replayed: reply.Replayed}, nil
+	return seam.TeamsSendReply{Projection: projection}, nil
 }
 
 func (h *Host) MarkRead(ctx context.Context, endpoint seam.SurfaceEndpoint, command seam.TeamsMarkReadCommand) (seam.TeamsMarkReadReply, error) {

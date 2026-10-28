@@ -12,7 +12,7 @@ const { toolResultPresentation } = await import('data:text/javascript;base64,' +
 const result = { schema_version: 'gormlin.dag.mutation.v1',
   command_id: '75ddaf283f7c349d6d61b8cd3af4e3ebb057f507a35a7f14f1802908c47ed41d',
   receipt_id: '739e86055533cfb4a450358b1715d28c', run_id: '746444af157e4d8b070eceaee43a01dd',
-  revision: 11, disposition: 'created', replayed: false };
+  revision: 11, disposition: 'created' };
 const args = { action: 'spec_submit', title: 'JOBS84_CANCEL_RETRY', tasks: [{ key: 'root' }, { key: 'join' }] };
 const call = { kind: 'live-tool-call', toolCallId: 'call_jrxc9nju', name: 'dag', arguments: args,
   status: 'done', result: JSON.stringify(result) };
@@ -26,9 +26,7 @@ test('created Jobs submission names actual title and retained task count without
   assert.equal(call.result, JSON.stringify(result));
 });
 
-test('replay identifies the existing submission and an absent count is not invented', () => {
-  assert.equal(toolResultPresentation({ ...call, result: JSON.stringify({ ...result, replayed: true }) }).summary,
-    'Job already submitted · JOBS84_CANCEL_RETRY · 2 tasks');
+test('an absent count is not invented', () => {
   assert.equal(toolResultPresentation({ ...call, arguments: { action: 'spec_submit', title: args.title } }).summary,
     'Submitted job · JOBS84_CANCEL_RETRY · Submission recorded');
 });

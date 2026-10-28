@@ -20,7 +20,7 @@ func (a *Authority) SendWork(ctx context.Context, admission seam.WorkDispatchAdm
 		return seam.WorkSendResult{}, err
 	}
 	if replay != nil {
-		return seam.WorkSendResult{Accepted: *replay, Replayed: true}, nil
+		return seam.WorkSendResult{Accepted: *replay}, nil
 	}
 	if isNilWorkValue(a.runtime) || isNilWorkValue(a.journal) || isNilWorkValue(a.usageStore) {
 		return seam.WorkSendResult{}, workRefusal("work_dependencies_missing", "fresh work dispatch requires runtime, journal, and usage authority")
@@ -31,12 +31,12 @@ func (a *Authority) SendWork(ctx context.Context, admission seam.WorkDispatchAdm
 	if sink == nil || isNilWorkValue(sink) {
 		return seam.WorkSendResult{}, workRefusal("work_sink_missing", "fresh work dispatch requires a sink")
 	}
-	accepted, replayed, err := a.send(ctx, cmd, sink, func(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted) (*seam.Accepted, error) {
+	accepted, err := a.send(ctx, cmd, sink, func(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted) (*seam.Accepted, error) {
 		return admission.BeginWorkDispatch(ctx, cmd, accepted)
 	}, func(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted, outcome seam.Outcome) (*seam.WorkAdmissionDecision, *seam.Accepted, error) {
 		return admission.RecordWorkDecision(ctx, cmd, accepted, outcome)
 	})
-	return seam.WorkSendResult{Accepted: accepted, Replayed: replayed}, err
+	return seam.WorkSendResult{Accepted: accepted}, err
 }
 
 func isNilWorkValue(value any) bool {

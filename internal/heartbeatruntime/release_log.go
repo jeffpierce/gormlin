@@ -102,10 +102,10 @@ func (t *releaseTrace) withdrawn(stop seam.WakeStopReply) {
 
 // released records the committed resolution. reference is the exact receipt or
 // stop receipt the resolution was bound to, never a newly invented identity.
-func (t *releaseTrace) released(decision string, resolution seam.HeartbeatResolution, reference seam.OpaqueID, reason string, replayed bool) {
+func (t *releaseTrace) released(decision string, resolution seam.HeartbeatResolution, reference seam.OpaqueID, reason string) {
 	if t == nil || t.log == nil {
 		return
 	}
 	t.log.Info("heartbeat.occurrence_released", t.attrs("receipt", true, "decision", decision,
-		"resolution", string(resolution), "reference_id", reference, "reason", reason, "replayed", replayed, "advanced", true)...)
+		"resolution", string(resolution), "reference_id", reference, "reason", reason, "advanced", true)...)
 }

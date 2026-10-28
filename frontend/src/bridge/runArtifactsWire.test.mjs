@@ -108,7 +108,7 @@ test('actual Go evidence shapes retain bytes and coverage without inventing comm
   assert.throws(() => parseRunArtifactsReply(page({ files: [{ ...retained[0], exit_code: 0 }] }), { run_id: 'run' }));
   const command = { command_id: 'diff-open', run_id: 'run', snapshot_id: 'snapshot', artifact_id: 'file', source_id: 'proposal', action: 'diff', location_id: 'repo-left' };
   const loaded = { command_id: 'diff-open', run_id: 'run', artifact_id: 'file', source_id: 'proposal', effect: 'review_diff_loaded', state: 'loaded', location_id: 'repo-left',
-    proposal_id: 'proposal', revision: 7, digest: 'exact-review-digest', path: 'same.txt', replayed: true,
+    proposal_id: 'proposal', revision: 7, digest: 'exact-review-digest', path: 'same.txt',
     diff: { location_id: 'repo-left', path: 'same.txt', binary: false, added: 1, removed: 0, lines: [] } };
   assert.equal(parseRunArtifactsOpenReceipt(loaded, command).revision, 7);
   assert.throws(() => parseRunArtifactsOpenReceipt({ ...loaded, revision: undefined }, command));

@@ -31,5 +31,4 @@ type WakeStopReply struct {
 	Disposition string           `json:"disposition"`
 	Stop        *WakeStopReceipt `json:"stop,omitempty"`
 	Invocation  *WorkInvocation  `json:"invocation,omitempty"`
-	Replayed    bool             `json:"replayed"`
 }

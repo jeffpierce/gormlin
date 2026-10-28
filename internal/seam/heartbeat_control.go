@@ -22,9 +22,9 @@ type HeartbeatReleaseCommand struct {
 type HeartbeatControl interface {
 	Prepare(context.Context, SurfaceEndpoint, OpaqueID) (HeartbeatPrepared, error)
 	PrepareExisting(context.Context, SurfaceEndpoint, OpaqueID) (HeartbeatPrepared, error)
-	Create(context.Context, SurfaceEndpoint, HeartbeatScheduleCreate) (HeartbeatSchedule, bool, error)
-	Update(context.Context, SurfaceEndpoint, HeartbeatScheduleUpdate) (HeartbeatSchedule, bool, error)
+	Create(context.Context, SurfaceEndpoint, HeartbeatScheduleCreate) (HeartbeatSchedule, error)
+	Update(context.Context, SurfaceEndpoint, HeartbeatScheduleUpdate) (HeartbeatSchedule, error)
 	List(context.Context, SurfaceEndpoint, string, int) (HeartbeatSchedulePage, error)
 	Occurrences(context.Context, SurfaceEndpoint, OpaqueID, string, int) (HeartbeatOccurrencePage, error)
-	Release(context.Context, SurfaceEndpoint, HeartbeatReleaseCommand) (HeartbeatOccurrence, bool, error)
+	Release(context.Context, SurfaceEndpoint, HeartbeatReleaseCommand) (HeartbeatOccurrence, error)
 }

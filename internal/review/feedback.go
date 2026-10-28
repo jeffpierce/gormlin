@@ -55,7 +55,6 @@ func (a *FeedbackAuthority) RequestChanges(ctx context.Context, endpoint seam.Su
 	if err != nil {
 		return seam.ReviewActionReceipt{}, err
 	}
-	requestDigest := digest(raw)
 	// A failed configuration refresh must not prevent replay of an already
 	// retained command.
 	snapshot, configErr := a.readConfig(ctx)
@@ -83,7 +82,7 @@ func (a *FeedbackAuthority) RequestChanges(ctx context.Context, endpoint seam.Su
 		return replay, err
 	}
 	if row.OriginKind == "run_review_set" {
-		return a.requestRunChanges(ctx, endpoint, command, raw, requestDigest, snapshot.Revision)
+		return a.requestRunChanges(ctx, endpoint, command, raw, snapshot.Revision)
 	}
 	proposal := row.Proposal
 	identity, err := a.store.book.identity(&row)
@@ -123,7 +122,7 @@ func (a *FeedbackAuthority) RequestChanges(ctx context.Context, endpoint seam.Su
 	task := seam.NewOpaqueID()
 	producerIdentity := seam.WorkProducerIdentity{Kind: "review.feedback", ResourceID: task, PrincipalID: target.PrincipalID, StandingAgentID: target.Child.StandingAgentID, ConversationID: target.Child.ConversationID}
 	resource := FeedbackResource{Command: command, Identity: identity, RootIdentity: root, Target: target, Binding: binding, RouteModel: routeModel, Producer: producerIdentity}
-	undo, replay, replayed, err := a.retainFeedbackRequest(endpoint, command, raw, requestDigest, task, resource)
+	undo, replay, replayed, err := a.retainFeedbackRequest(endpoint, command, raw, task, resource)
 	if replayed || err != nil {
 		return replay, err
 	}

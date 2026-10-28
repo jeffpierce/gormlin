@@ -17,7 +17,6 @@ func (h *Host) admitRevert(ctx context.Context, endpoint seam.SurfaceEndpoint, c
 	if err != nil {
 		return reply, err
 	}
-	requestDigest := digest(raw)
 	var proposal Proposal
 	var landed LandingReceipt
 	var replayed bool
@@ -74,7 +73,7 @@ func (h *Host) admitRevert(ctx context.Context, endpoint seam.SurfaceEndpoint, c
 		}
 		reply.TaskID, reply.State = seam.NewOpaqueID(), "queued"
 		if _, e = h.book.addAction(actionRow{Task: string(reply.TaskID), Command: string(command.CommandID), Principal: string(endpoint.PrincipalID),
-			ProposalID: string(command.ProposalID), RequestDigest: requestDigest, Action: "revert", Request: string(raw), State: "queued", Receipt: string(receiptRaw)}); e != nil {
+			ProposalID: string(command.ProposalID), Action: "revert", Request: string(raw), State: "queued", Receipt: string(receiptRaw)}); e != nil {
 			return e
 		}
 		h.book.move(row, "revert_queued")
