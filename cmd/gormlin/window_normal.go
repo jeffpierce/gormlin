@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
-	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/dagcontrol"
 	"github.com/jeffpierce/gormlin/internal/goalruntime"
 	goalstore "github.com/jeffpierce/gormlin/internal/goals"
@@ -42,15 +41,8 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	if err != nil {
 		return nil, err
 	}
-	usageStore, err := buildUsageStore(ctx, d.ledger, w.log)
-	if err != nil {
-		return nil, err
-	}
-	usageStore.SetDispatchGuard(conversation.GuardDispatchEffectTx)
-	usageStore.RequirePolicy()
-	if err := configureUsagePolicyAdmission(w.store, usageStore); err != nil {
-		return nil, err
-	}
+	// The boot-built usage store; runWindow installed its policy admission once.
+	usageStore := d.usage
 	var topology seam.ProviderAdminReader
 	var inventory requesttargets.InventoryReader
 	if w.providers != nil {
@@ -293,7 +285,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	}
 	normal.ready.ImageImportAvailable, normal.ready.ToolFace, normal.ready.ToolFaces = true, toolFaceReadyState(normal.toolFace), toolFaceReadyStates(normal.toolFace)
 	normal.ready.Endpoint, normal.ready.StandingRoute, normal.ready.Attachment = &w.surface.Endpoint, &w.surface.Route, &w.surface.Attachment
-	if err := normal.composePolicyParks(w, d); err != nil {
+	if err := normal.composePolicyParks(w, d, toastDelivery.store); err != nil {
 		return nil, err
 	}
 	w.log.Info("window receipt", "module", "cli", "receipt", true, "stage", "message-authority", "bindings", len(catalog), "adapters", len(adapters), "resolvers", len(resolvers), "tools", len(w.registry.Definitions()))

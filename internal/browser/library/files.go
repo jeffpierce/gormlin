@@ -11,8 +11,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Bookmarks and history are plain files under the data root. They belong in
-// the Palace "bookmarks" and "history" databases; see join_needs.
+// Bookmarks and history are plain files under the data root. The plan puts
+// them in the Palace "bookmarks" and "history" databases; that move is not
+// made yet.
 const (
 	bookmarksFile = "browser/bookmarks.json"
 	historyFile   = "browser/history.jsonl"
@@ -27,7 +28,7 @@ type bookmarkRecord struct {
 
 func (s *Store) loadBookmarks() ([]seam.BrowserBookmark, error) {
 	var recs []bookmarkRecord
-	err := s.ledger.Files.ReadJSON(bookmarksFile, &recs)
+	err := s.homes.Files.ReadJSON(bookmarksFile, &recs)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -57,7 +58,7 @@ func (s *Store) saveBookmarks(marks []seam.BrowserBookmark) error {
 		seen[m.URL] = true
 		recs = append(recs, bookmarkRecord{ID: m.ID, URL: m.URL, Title: m.Title, CreatedAt: m.CreatedAt.UTC()})
 	}
-	if err := s.ledger.Files.WriteJSON(bookmarksFile, recs); err != nil {
+	if err := s.homes.Files.WriteJSON(bookmarksFile, recs); err != nil {
 		return fmt.Errorf("browser library: write bookmarks: %w", err)
 	}
 	return nil

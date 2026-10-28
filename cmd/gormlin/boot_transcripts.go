@@ -12,7 +12,7 @@ import (
 )
 
 // openBootTranscriptStore opens <data root>/transcripts before any window,
-// recovery, or headless transcript consumer can read the opened ledger. The
+// recovery, or headless transcript consumer can read the opened homes. The
 // folder is always the one inside the data root: a copied or moved profile
 // reads its own transcripts, whatever folder an earlier run recorded.
 func openBootTranscriptStore(ctx context.Context, l *homes.Homes, cfg config.Config, profile bootProfile, log *slog.Logger) (*conversation.Store, error) {
@@ -27,5 +27,10 @@ func openBootTranscriptStore(ctx context.Context, l *homes.Homes, cfg config.Con
 	}
 	log.Info("transcript authority selected", "module", "conversation", "receipt", true,
 		"authority", "plaintext-jsonl", "root", root)
+	// Child assignment jobs of earlier runs are read once here, so lookups that
+	// cannot reach a Store already know every child (conversation/child_state.go).
+	if err := store.LoadChildOrigins(); err != nil {
+		return nil, fmt.Errorf("load child assignments: %w", err)
+	}
 	return store, nil
 }

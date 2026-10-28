@@ -158,6 +158,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	}
 	reportPreviousSession(log, observedPath, bootStarted, sessionID, instance.Primary())
 	defer stopConfig()
+	usageStore := buildUsageStore(l, authority, log)
 	transcripts, err := openBootTranscriptStore(ctx, l, authority.Current().Config, profile, log)
 	if err != nil {
 		return failBoot(log, "transcript-authority", err, l, fileSink, stderrSink, flags)
@@ -195,7 +196,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	if flags.dumpTranscript || flags.noWindow {
 		runCtx, stopRun := withRunDeadline(ctx, flags.exitAfterSeconds)
 		defer stopRun()
-		err := runHeadless(runCtx, flags, stdout, l, authority, startConfig, st.ConversationID, log)
+		err := runHeadless(runCtx, flags, stdout, l, usageStore, authority, startConfig, st.ConversationID, log)
 		stopConfig()
 		if err != nil {
 			if exitDeadlineExpired(runCtx, flags.exitAfterSeconds) && errors.Is(err, context.DeadlineExceeded) {
@@ -239,6 +240,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 		rev:             snapshot,
 		gate:            gate,
 		ledger:          l,
+		usage:           usageStore,
 		store:           transcripts,
 		standing: seam.Conversation{
 			ConversationID:  seam.OpaqueID(st.ConversationID),

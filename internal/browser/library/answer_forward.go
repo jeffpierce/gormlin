@@ -19,31 +19,31 @@ type AnswerForwardLink struct {
 	AdmittedAt                                                            time.Time
 }
 
-// answerForwardReader is the transitional read handle callers still pass; the
-// links now live in process, so it is unused.
-type answerForwardReader = any
-
-func LoadAnswerForwardByAnswerTx(_ context.Context, _ answerForwardReader, principal, answerID string) (*AnswerForwardLink, error) {
+// LoadAnswerForwardByAnswer returns the send already admitted for this answer,
+// or nil when the answer was never sent.
+func (s *Store) LoadAnswerForwardByAnswer(_ context.Context, principal, answerID string) (*AnswerForwardLink, error) {
 	if principal == "" || answerID == "" {
 		return nil, fmt.Errorf("browser answer forward: principal and answer are required")
 	}
-	return findForward(func(l AnswerForwardLink) bool { return l.PrincipalID == principal && l.AnswerID == answerID })
+	return s.findForward(func(l AnswerForwardLink) bool { return l.PrincipalID == principal && l.AnswerID == answerID })
 }
 
-func LoadAnswerForwardBySourceTx(_ context.Context, _ answerForwardReader, principal, conversation, operation string) (*AnswerForwardLink, error) {
+// LoadAnswerForwardBySource returns the send already admitted for this source
+// operation, or nil when none was.
+func (s *Store) LoadAnswerForwardBySource(_ context.Context, principal, conversation, operation string) (*AnswerForwardLink, error) {
 	if principal == "" || conversation == "" || operation == "" {
 		return nil, fmt.Errorf("browser answer forward: source identity is required")
 	}
-	return findForward(func(l AnswerForwardLink) bool {
+	return s.findForward(func(l AnswerForwardLink) bool {
 		return l.PrincipalID == principal && l.SourceConversationID == conversation && l.SourceOperationID == operation
 	})
 }
 
-func findForward(match func(AnswerForwardLink) bool) (*AnswerForwardLink, error) {
-	m := activeMemory()
-	if m == nil {
-		return nil, fmt.Errorf("browser answer forward: library store was never constructed")
+func (s *Store) findForward(match func(AnswerForwardLink) bool) (*AnswerForwardLink, error) {
+	if err := s.usable("browser answer forward"); err != nil {
+		return nil, err
 	}
+	m := s.mem
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, l := range m.forwards {
@@ -55,23 +55,25 @@ func findForward(match func(AnswerForwardLink) bool) (*AnswerForwardLink, error)
 	return nil, nil
 }
 
-// InsertAnswerForwardTx records the in-process link from a retained answer to
+// InsertAnswerForward records the in-process link from a retained answer to
 // its send. A second send of the same answer or source operation is rejected.
-func InsertAnswerForwardTx(_ context.Context, link AnswerForwardLink) error {
+func (s *Store) InsertAnswerForward(_ context.Context, link AnswerForwardLink) error {
 	if link.PrincipalID == "" || link.SourceConversationID == "" || link.SourceOperationID == "" ||
 		link.SourceMessageID == "" || link.PayloadDigest == "" || link.AnswerID == "" || link.Destination.ConversationID == "" ||
 		link.Destination.StandingAgentID == "" || link.Destination.HeadID == "" || link.StandingRouteID == "" ||
 		link.StandingRouteRevision <= 0 || link.AdmittedOperationID == "" || link.AdmittedAt.IsZero() {
 		return fmt.Errorf("browser answer forward: invalid link")
 	}
-	m := activeMemory()
-	if m == nil {
-		return fmt.Errorf("browser answer forward: library store was never constructed")
+	if err := s.usable("browser answer forward"); err != nil {
+		return err
 	}
+	m := s.mem
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, l := range m.forwards {
 		if l.AnswerID == link.AnswerID || (l.PrincipalID == link.PrincipalID && l.SourceConversationID == link.SourceConversationID && l.SourceOperationID == link.SourceOperationID) {
+			slog.Default().Warn("browser answer forward rejected", "module", "browser", "answer_id", link.AnswerID,
+				"cause", "already_sent", "prior_operation_id", l.AdmittedOperationID)
 			return fmt.Errorf("browser answer forward: answer %q was already sent", link.AnswerID)
 		}
 	}

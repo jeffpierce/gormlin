@@ -133,19 +133,6 @@ func (s *Store) LoadAnswerReference(_ context.Context, answerID string) (*seam.B
 	return s.mem.answerReference(answerID), nil
 }
 
-// LoadAnswerReferenceTx resolves an answer reference for conversation's forward
-// admission. The handle is unused; the reference comes from the library store.
-func LoadAnswerReferenceTx(_ context.Context, _ any, answerID string) (*seam.BrowserAnswerReference, error) {
-	if answerID == "" {
-		return nil, fmt.Errorf("browser library: answer id is required")
-	}
-	m := activeMemory()
-	if m == nil {
-		return nil, fmt.Errorf("browser library: store was never constructed")
-	}
-	return m.answerReference(answerID), nil
-}
-
 func (m *memory) answerReference(answerID string) *seam.BrowserAnswerReference {
 	m.mu.Lock()
 	defer m.mu.Unlock()

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/alerts"
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/message"
 	"github.com/jeffpierce/gormlin/internal/policypark"
@@ -25,9 +26,10 @@ type policyParkHost struct {
 	principal  seam.OpaqueID
 	log        *slog.Logger
 	lastCauses map[seam.OpaqueID]string
+	alerts     *policyParkAlerts
 }
 
-func (n *windowNormal) composePolicyParks(w *windowStartup, d windowDeps) error {
+func (n *windowNormal) composePolicyParks(w *windowStartup, d windowDeps, alertStore *alerts.Store) error {
 	timePolicy, ok := n.deps.Usage.(seam.TimePolicyReader)
 	if !ok {
 		return errors.New("policy park time meter requires the admission usage authority")
@@ -40,10 +42,13 @@ func (n *windowNormal) composePolicyParks(w *windowStartup, d windowDeps) error 
 	if err != nil {
 		return err
 	}
+	if alertStore == nil {
+		return errors.New("policy park alerts require the composed alerts store")
+	}
 	ctx, cancel := context.WithCancel(w.ctx)
 	host := &policyParkHost{ctx: ctx, cancel: cancel, done: make(chan struct{}), store: w.store,
 		messages: n.authority, rulings: rulings, principal: w.surface.Endpoint.PrincipalID, log: w.log,
-		lastCauses: make(map[seam.OpaqueID]string)}
+		lastCauses: make(map[seam.OpaqueID]string), alerts: newPolicyParkAlerts(alertStore, w.log)}
 	n.policyParks = host
 	n.deps.PolicyParks, n.deps.PolicyParkRulings = w.store, host
 	// Both meters read the same usage authority used by admission/effect.
@@ -108,11 +113,13 @@ func (h *policyParkHost) run() {
 func (h *policyParkHost) restore(ctx context.Context) error {
 	var after seam.OpaqueID
 	seen := make(map[seam.OpaqueID]bool)
+	var active []seam.PolicyParkView
 	for {
 		page, err := h.store.ReadPolicyParks(ctx, seam.PolicyParkQuery{PrincipalID: h.principal, After: after, Limit: 100})
 		if err != nil {
 			return err
 		}
+		active = append(active, page.Items...)
 		for _, park := range page.Items {
 			seen[park.ParkID] = true
 			if err = h.messages.RestorePolicyPark(ctx, park.OperationID, park.ParkID, policyJournalSink{}); err != nil {
@@ -129,6 +136,8 @@ func (h *policyParkHost) restore(ctx context.Context) error {
 		}
 		after = page.Items[len(page.Items)-1].ParkID
 	}
+	// The active set is complete here; alerts follow it exactly.
+	h.alerts.sync(active)
 	for id := range h.lastCauses {
 		if id != "raise_recovery" && id != "park_recovery" && !seen[id] {
 			delete(h.lastCauses, id)

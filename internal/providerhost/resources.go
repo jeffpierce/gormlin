@@ -34,6 +34,9 @@ type Options struct {
 	NativeEnvironment func() ([]string, error)
 	ToolDefinitions   func() []seam.ToolDefinition
 	Logger            *slog.Logger
+	// Usage is the host's one usage store; it replays the usage log into its
+	// own book, so the provider host must read the same instance as policy.
+	Usage *usage.Store
 }
 
 type Resources struct {
@@ -67,7 +70,7 @@ func Open(ctx context.Context, options Options) (*Resources, error) {
 		return nil, resourceError("context_invalid")
 	}
 	if options.Ledger == nil || options.Config == nil || options.FingerprintKey == nil ||
-		options.RequestCodec == nil || options.StreamCodec == nil {
+		options.RequestCodec == nil || options.StreamCodec == nil || options.Usage == nil {
 		return nil, resourceError("explicit_dependencies_required")
 	}
 	log := options.Logger
@@ -141,7 +144,7 @@ func Open(ctx context.Context, options Options) (*Resources, error) {
 	}
 	resources := &Resources{
 		Credentials: credentials, ProtectedMaterial: protectedMaterial, Runtime: runtime, Activation: activation,
-		ManagedRecovery: native, native: native, Usage: usage.NewStore(options.Ledger, log), log: log,
+		ManagedRecovery: native, native: native, Usage: options.Usage, log: log,
 		ModelDiscovery: modeldiscovery.New(options.Ledger, runtime, log),
 		operations:     newResourceOperations(ctx),
 		codexLogins:    codexLogins,

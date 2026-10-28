@@ -12,6 +12,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 	toolspalace "github.com/jeffpierce/gormlin/internal/tools/palace"
+	"github.com/jeffpierce/gormlin/internal/usage"
 )
 
 // providerOpenError carries a fixed operator cause separately from private logs.
@@ -26,7 +27,7 @@ func providerOpeningFailure(cause string, err error) error { return &providerOpe
 
 // Opening owns no publication or configuration writer. On success the caller
 // owns resources even when a later route preparation must retry.
-func openHostProviderResources(ctx context.Context, authority *config.Authority, db *homes.Homes, flags cliFlags, log *slog.Logger, registry *tools.Registry) (*providerhost.Resources, providerhost.BootstrapOptions, error) {
+func openHostProviderResources(ctx context.Context, authority *config.Authority, db *homes.Homes, usageStore *usage.Store, flags cliFlags, log *slog.Logger, registry *tools.Registry) (*providerhost.Resources, providerhost.BootstrapOptions, error) {
 	options := providerhost.BootstrapOptions{}
 	snapshot, err := authority.Read(ctx)
 	if err != nil {
@@ -56,7 +57,7 @@ func openHostProviderResources(ctx context.Context, authority *config.Authority,
 		RequestCodec: anthropicRequestCodec{maxTokens: maxTokens, definitions: definitions, logger: log},
 		StreamCodec:  provanthropic.NewSSECodec(log), CodexExecutable: binary,
 		ManagedHomeRoot:   filepath.Join(snapshot.Config.DataRoot, "providers", "native-homes"),
-		NativeEnvironment: providerHostEnvironment, Logger: log,
+		NativeEnvironment: providerHostEnvironment, Logger: log, Usage: usageStore,
 		ToolDefinitions: func() []seam.ToolDefinition {
 			var out []seam.ToolDefinition
 			for _, d := range definitions() {
