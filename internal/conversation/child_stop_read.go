@@ -54,11 +54,7 @@ func readChildStopForIdentityTx(ctx context.Context, identity seam.WorkProducerI
 	if receipt == nil {
 		return nil, nil
 	}
-	key, err := producerKey(identity)
-	if err != nil {
-		return nil, err
-	}
-	_, invocationErr := readWorkInvocationTx(ctx, key, origin)
+	_, invocationErr := readWorkInvocationTx(ctx, origin)
 	if invocationErr == nil {
 		return nil, admissionProtocol("child_stop_invocation_present", "A stopped child already has an accepted invocation.")
 	}

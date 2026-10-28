@@ -97,8 +97,7 @@ func (s *Store) SetConversationModelChoice(ctx context.Context, cmd seam.SetConv
 	if field := missingRouteModelField(cmd.RouteModel); field != "" {
 		return result, catalogError(seam.CodeConfigInvalid, "model_choice_missing_"+field, fmt.Sprintf("The selected model is missing %s.", field))
 	}
-	attachment, err := validateAttachmentTx(ctx, seam.AttachmentCoordinate{Endpoint: cmd.Endpoint, AttachmentID: cmd.AttachmentID,
-		AttachmentRevision: cmd.ExpectedAttachmentRevision, ConversationID: cmd.ConversationID})
+	attachment, err := validateAttachmentTx(ctx, cmd.AttachmentID)
 	if err != nil {
 		return result, err
 	}

@@ -42,12 +42,8 @@ func (s *Store) InspectWorkerOperation(ctx context.Context, actor seam.LiveContr
 	}
 	child := rec.Admission
 	out.WorkOriginID = child.WorkOriginID
-	key, err := producerKey(child.Producer)
-	if err != nil {
-		return out, err
-	}
 	out.IdentityKind, out.OriginOperationID, out.Conversation = "child_origin", operation, child.Child
-	invocation, err := readWorkInvocationTx(ctx, key, child.WorkOriginID)
+	invocation, err := readWorkInvocationTx(ctx, child.WorkOriginID)
 	if isWorkInvocationMissing(err) {
 		out.State, out.Reason = "admitted_no_provider_invocation", "child_admission_is_not_provider_acceptance"
 		return out, nil

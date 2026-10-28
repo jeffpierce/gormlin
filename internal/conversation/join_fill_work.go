@@ -16,24 +16,19 @@ import (
 // wake origin known to the work executor (work.origins) and to live control
 // (RecordWorkOrigin). Child admission, the boot load of child assignments and
 // wake admission call it.
-func registerWorkOrigin(id seam.OpaqueID, identity seam.WorkProducerIdentity, revision int64, origin dispatchOrigin) error {
-	key, err := producerKey(identity)
-	if err != nil {
-		return err
-	}
+func registerWorkOrigin(id seam.OpaqueID, identity seam.WorkProducerIdentity, revision int64, origin dispatchOrigin) {
 	work.mu.Lock()
-	work.origins[id] = workOriginEntry{key: key, revision: revision, origin: origin, producer: identity}
+	work.origins[id] = workOriginEntry{revision: revision, origin: origin, producer: identity}
 	work.mu.Unlock()
 	RecordWorkOrigin(id, identity.Kind, origin.kind, string(origin.operationID), identity)
 	slog.Debug("work origin registered", "module", "conversation", "work_origin_id", id, "origin_kind", origin.kind,
 		"producer_kind", identity.Kind, "operation_id", origin.operationID)
-	return nil
 }
 
 // registerChildWorkOrigin registers an admitted child from its assignment.
-func registerChildWorkOrigin(rec childOriginRecord) error {
+func registerChildWorkOrigin(rec childOriginRecord) {
 	adm := rec.Admission
-	return registerWorkOrigin(adm.WorkOriginID, adm.Producer, adm.ProducerRevision, dispatchOrigin{kind: "child",
+	registerWorkOrigin(adm.WorkOriginID, adm.Producer, adm.ProducerRevision, dispatchOrigin{kind: "child",
 		operationID: adm.OperationID, target: adm.Child, binding: adm.Binding, routeModel: adm.RouteModel, input: rec.Command.Input})
 }
 

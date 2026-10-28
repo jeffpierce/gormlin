@@ -41,7 +41,6 @@ type ChildAdmission struct {
 	ConfigRevision     uint64                  `json:"config_revision"`
 	Attachment         *ConversationAttachment `json:"attachment,omitempty"`
 	Upstream           *UpstreamWorkCoordinate `json:"upstream,omitempty"`
-	RequestDigest      string                  `json:"request_digest"`
 	CatalogRevision    int64                   `json:"catalog_revision"`
 	CreatedAt          time.Time               `json:"created_at"`
 }

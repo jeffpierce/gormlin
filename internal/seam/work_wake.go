@@ -43,7 +43,6 @@ type WakeAdmission struct {
 	Upstream           *UpstreamWorkCoordinate `json:"upstream,omitempty"`
 	WakeSequence       int64                   `json:"wake_sequence"`
 	Frame              FrameCoordinate         `json:"frame"`
-	RequestDigest      string                  `json:"request_digest"`
 	CreatedAt          time.Time               `json:"created_at"`
 }
 

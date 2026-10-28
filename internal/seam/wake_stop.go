@@ -21,7 +21,6 @@ type WakeStopReceipt struct {
 	Producer      WorkProducerIdentity   `json:"producer"`
 	Destination   ConversationCoordinate `json:"destination"`
 	Outcome       Outcome                `json:"outcome"`
-	RequestDigest string                 `json:"request_digest"`
 	CreatedAt     time.Time              `json:"created_at"`
 }
 

@@ -56,5 +56,5 @@ func (s *Store) ValidateAttachmentTx(ctx context.Context, coordinate seam.Attach
 	if err := s.validateWriteTx(); err != nil {
 		return seam.ConversationAttachment{}, err
 	}
-	return validateAttachmentTx(ctx, coordinate)
+	return validateAttachmentTx(ctx, coordinate.AttachmentID)
 }

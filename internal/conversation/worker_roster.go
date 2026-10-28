@@ -79,11 +79,7 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 			row.RequestedModel = rm.VendorModelID
 		}
 		row.Upstream = x.rec.Command.Upstream
-		key, keyErr := producerKey(admission.Producer)
-		if keyErr != nil {
-			return seam.WorkerRosterPage{}, keyErr
-		}
-		inv, invErr := readLatestWorkInvocationTx(ctx, key, admission.WorkOriginID, s.transcriptFiles)
+		inv, invErr := readLatestWorkInvocationTx(ctx, admission.WorkOriginID, s.transcriptFiles)
 		if invErr == nil {
 			row.OperationID = inv.Invocation.Accepted.OperationID
 			row.InvocationSequence = inv.Invocation.Sequence

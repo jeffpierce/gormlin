@@ -60,7 +60,6 @@ type WorkInvocation struct {
 	WorkOriginID    OpaqueID            `json:"work_origin_id"`
 	Sequence        uint64              `json:"sequence"`
 	Command         WorkDispatchCommand `json:"command"`
-	RequestDigest   string              `json:"request_digest"`
 	Accepted        Accepted            `json:"accepted"`
 	State           string              `json:"state"`
 	Active          bool                `json:"active"`

@@ -21,20 +21,12 @@ type QualifiedWorkInvocation struct {
 }
 
 func ReadQualifiedWorkInvocationTx(ctx context.Context, producer seam.WorkProducerIdentity, origin, operation seam.OpaqueID, _ ...*TranscriptFiles) (QualifiedWorkInvocation, error) {
-	key, err := producerKey(producer)
-	if err != nil {
-		return QualifiedWorkInvocation{}, err
-	}
-	stored, err := readExactWorkInvocationTx(ctx, key, origin, operation)
+	stored, err := readExactWorkInvocationTx(ctx, origin, operation)
 	return qualifiedWorkInvocationTx(ctx, stored, err)
 }
 
 func ReadLatestQualifiedWorkInvocationTx(ctx context.Context, producer seam.WorkProducerIdentity, origin seam.OpaqueID, _ ...*TranscriptFiles) (QualifiedWorkInvocation, error) {
-	key, err := producerKey(producer)
-	if err != nil {
-		return QualifiedWorkInvocation{}, err
-	}
-	stored, err := readLatestWorkInvocationTx(ctx, key, origin)
+	stored, err := readLatestWorkInvocationTx(ctx, origin)
 	return qualifiedWorkInvocationTx(ctx, stored, err)
 }
 

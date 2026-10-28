@@ -22,8 +22,7 @@ func (s *Store) SetConversationModelEffort(ctx context.Context, cmd seam.SetConv
 	if cmd.CommandID == "" {
 		return result, catalogError(seam.CodeConversationActionConflict, "command_missing", "A model choice requires a command identity.")
 	}
-	if _, err = validateAttachmentTx(ctx, seam.AttachmentCoordinate{Endpoint: cmd.Endpoint, AttachmentID: cmd.AttachmentID,
-		AttachmentRevision: cmd.ExpectedAttachmentRevision, ConversationID: cmd.ConversationID}); err != nil {
+	if _, err = validateAttachmentTx(ctx, cmd.AttachmentID); err != nil {
 		return result, err
 	}
 	if _, err = coordinateTx(ctx, cmd.ConversationID); err != nil {

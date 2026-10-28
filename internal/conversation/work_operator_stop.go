@@ -15,10 +15,6 @@ func readWorkOperatorStopTx(ctx context.Context, p *WorkProducer, origin seam.Op
 // origin in this process, if any. A stop whose child has since been invoked
 // again is refused rather than shown against the wrong run.
 func readWorkOperatorStopForIdentityTx(ctx context.Context, identity seam.WorkProducerIdentity, origin seam.OpaqueID, _ ...*TranscriptFiles) (*seam.WorkOperatorStopReceipt, error) {
-	key, err := producerKey(identity)
-	if err != nil {
-		return nil, err
-	}
 	work.mu.Lock()
 	entry, ok := work.stops[origin]
 	work.mu.Unlock()
@@ -26,7 +22,7 @@ func readWorkOperatorStopForIdentityTx(ctx context.Context, identity seam.WorkPr
 		return nil, nil
 	}
 	receipt := entry.receipt
-	latest, err := readLatestWorkInvocationTx(ctx, key, origin)
+	latest, err := readLatestWorkInvocationTx(ctx, origin)
 	if err != nil {
 		return nil, err
 	}
@@ -59,20 +55,16 @@ func (s *Store) recordWorkOperatorStop(ctx context.Context, p *WorkProducer, ori
 	if err := p.validFor(s); err != nil {
 		return zero, invocation, false, err
 	}
-	key, err := producerKey(p.identity)
-	if err != nil {
-		return zero, invocation, false, err
-	}
 	workAdmitMu.Lock()
 	defer workAdmitMu.Unlock()
 	if saved, readErr := readWorkOperatorStopTx(ctx, p, origin); readErr != nil {
 		return zero, invocation, false, readErr
 	} else if saved != nil {
-		latest, e := readLatestWorkInvocationTx(ctx, key, origin)
+		latest, e := readLatestWorkInvocationTx(ctx, origin)
 		if e != nil {
 			return zero, invocation, false, e
 		}
-		if err = readOriginalWorkResultTx(ctx, &latest); err != nil {
+		if err := readOriginalWorkResultTx(ctx, &latest); err != nil {
 			return zero, invocation, false, err
 		}
 		return *saved, latest.Invocation, true, nil
@@ -81,7 +73,7 @@ func (s *Store) recordWorkOperatorStop(ctx context.Context, p *WorkProducer, ori
 	if err != nil {
 		return zero, invocation, false, err
 	}
-	latest, err := readLatestWorkInvocationTx(ctx, key, origin)
+	latest, err := readLatestWorkInvocationTx(ctx, origin)
 	if err != nil {
 		return zero, invocation, false, err
 	}
@@ -122,7 +114,7 @@ func (s *Store) recordWorkOperatorStop(ctx context.Context, p *WorkProducer, ori
 		WorkOriginID: origin, Producer: p.identity, Child: evidence.Receipt.Child, Parent: evidence.Receipt.Destination,
 		LatestOperationID: seam.OpaqueID(latest.OperationID), InvocationSequence: latest.Invocation.Sequence, CreatedAt: time.Now().UTC()}
 	work.mu.Lock()
-	work.stops[origin] = workStopEntry{key: key, receipt: receipt}
+	work.stops[origin] = workStopEntry{receipt: receipt}
 	work.mu.Unlock()
 	s.log.Info("conversation.work.operator_stop_recorded", "module", "conversation", "work_origin_id", origin, "stop_id", receipt.StopID,
 		"latest_operation_id", receipt.LatestOperationID, "invocation_sequence", receipt.InvocationSequence)

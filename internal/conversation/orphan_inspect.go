@@ -29,7 +29,7 @@ func orphanRequestJSON(req seam.OrphanInspectRequest) ([]byte, error) {
 
 func loadOrphanTx(ctx context.Context, req seam.OrphanInspectRequest) (orphanCandidate, error) {
 	var c orphanCandidate
-	if _, err := validateAttachmentTx(ctx, req.AttachmentCoordinate); err != nil {
+	if _, err := validateAttachmentTx(ctx, req.AttachmentCoordinate.AttachmentID); err != nil {
 		return c, err
 	}
 	head, err := coordinateTx(ctx, req.ConversationID)

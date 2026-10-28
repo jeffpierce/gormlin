@@ -52,7 +52,7 @@ func (s *Store) BranchConversation(ctx context.Context, cmd seam.BranchConversat
 	var route branchRoute
 	receipt := &seam.ConversationBranchReceipt{CopiedExchanges: len(pairs), CopiedBytes: copiedHistoryBytes(pairs), OmittedParts: cmd.OmittedParts}
 	result, err := s.catalogAction(ctx, "branch", cmd.CatalogActionOwner, cmd, func(ctx context.Context, r *seam.ConversationMutation) error {
-		if _, err := validateAttachmentTx(ctx, seam.AttachmentCoordinate{Endpoint: cmd.Endpoint, AttachmentID: cmd.AttachmentID, AttachmentRevision: cmd.ExpectedAttachmentRevision, ConversationID: cmd.ConversationID}); err != nil {
+		if _, err := validateAttachmentTx(ctx, cmd.AttachmentID); err != nil {
 			return err
 		}
 		origin, err := coordinateTx(ctx, cmd.ConversationID)

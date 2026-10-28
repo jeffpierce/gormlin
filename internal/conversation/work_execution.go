@@ -39,11 +39,7 @@ func (s *Store) ReadWorkExecutionTx(ctx context.Context, p *WorkProducer, origin
 	if err = p.validFor(s); err != nil {
 		return out, err
 	}
-	key, err := producerKey(p.identity)
-	if err != nil {
-		return out, err
-	}
-	out.Enrollment, err = s.readExecutionEnrollment(ctx, key, origin)
+	out.Enrollment, err = s.readExecutionEnrollment(ctx, origin)
 	if err != nil {
 		return out, err
 	}
@@ -65,7 +61,7 @@ func (s *Store) ReadWorkExecutionTx(ctx context.Context, p *WorkProducer, origin
 	if err != nil {
 		return out, err
 	}
-	if inv, e := readLatestWorkInvocationTx(ctx, key, origin); e == nil {
+	if inv, e := readLatestWorkInvocationTx(ctx, origin); e == nil {
 		if err = readOriginalWorkResultTx(ctx, &inv); err != nil {
 			return out, err
 		}

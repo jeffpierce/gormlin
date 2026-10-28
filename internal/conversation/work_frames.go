@@ -47,7 +47,7 @@ func appendCanonicalFrameTx(_ context.Context, frame seam.ConversationFrame, bef
 		return frame, err
 	}
 	if existing, replay := journalFrameFor(frame.OperationID, frame.EventKey); replay {
-		return canonicalFrameReplay(existing, frame)
+		return existing, nil
 	}
 	if beforeInsert != nil {
 		if err := beforeInsert(); err != nil {
@@ -57,16 +57,11 @@ func appendCanonicalFrameTx(_ context.Context, frame seam.ConversationFrame, bef
 	stored, err := storeJournalFrame(frame)
 	if err != nil {
 		if existing, replay := journalFrameFor(frame.OperationID, frame.EventKey); replay {
-			return canonicalFrameReplay(existing, frame)
+			return existing, nil
 		}
 		return frame, err
 	}
 	return stored, nil
-}
-
-// canonicalFrameReplay returns the stored frame for a frame already written.
-func canonicalFrameReplay(existing, _ seam.ConversationFrame) (seam.ConversationFrame, error) {
-	return existing, nil
 }
 
 func validateCanonicalFrame(frame seam.ConversationFrame) error {

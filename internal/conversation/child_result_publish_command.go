@@ -1,8 +1,6 @@
 package conversation
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -14,32 +12,31 @@ type canonicalChildPublication struct {
 	OriginalAttachment *canonicalAttachment `json:"original_attachment,omitempty"`
 }
 
-func canonicalizeChildPublication(input seam.ChildResultPublishCommand) (seam.ChildResultPublishCommand, []byte, string, error) {
+func canonicalizeChildPublication(input seam.ChildResultPublishCommand) (seam.ChildResultPublishCommand, error) {
 	c := canonicalChildPublication{Action: "child-result-publish", ChildResultPublishCommand: input}
 	if a := input.OriginalAttachment; a != nil {
 		c.OriginalAttachment = &canonicalAttachment{Endpoint: a.Endpoint, AttachmentID: a.AttachmentID, AttachmentRevision: a.AttachmentRevision, ConversationID: a.ConversationID}
 	}
 	raw, err := json.Marshal(c)
 	if err != nil || len(raw) > seam.MaxWorkCommandBytes {
-		return input, nil, "", admissionProtocol("child_publication_bounds", "The child publication command exceeds its bound.")
+		return input, admissionProtocol("child_publication_bounds", "The child publication command exceeds its bound.")
 	}
 	var frozen canonicalChildPublication
 	if json.Unmarshal(raw, &frozen) != nil {
-		return input, nil, "", admissionProtocol("child_publication_encoding", "The child publication command is invalid.")
+		return input, admissionProtocol("child_publication_encoding", "The child publication command is invalid.")
 	}
 	cmd := frozen.ChildResultPublishCommand
 	if a := frozen.OriginalAttachment; a != nil {
 		cmd.OriginalAttachment = &seam.AttachmentCoordinate{Endpoint: a.Endpoint, AttachmentID: a.AttachmentID, AttachmentRevision: a.AttachmentRevision, ConversationID: a.ConversationID}
 	}
 	if !boundedIdentity(string(cmd.ResultID), 512) {
-		return cmd, nil, "", admissionProtocol("child_result_id", "The child result identity is invalid.")
+		return cmd, admissionProtocol("child_result_id", "The child result identity is invalid.")
 	}
 	// Reuse the exact wake coordinate/binding/attachment shape, not its freshness.
 	if err := validateWakeShape(seam.WakeCreateCommand{CommandID: cmd.CommandID, ProducerRevision: cmd.ProducerRevision, Source: cmd.Parent, Destination: cmd.Parent, Binding: cmd.Binding, RouteModel: cmd.RouteModel, ExpectedConfigRevision: cmd.ExpectedConfigRevision, OriginalAttachment: cmd.OriginalAttachment}); err != nil {
-		return cmd, nil, "", err
+		return cmd, err
 	}
-	sum := sha256.Sum256(raw)
-	return cmd, raw, hex.EncodeToString(sum[:]), nil
+	return cmd, nil
 }
 
 // childResultInput builds the parent inbox payload: final text, outcome, ids and

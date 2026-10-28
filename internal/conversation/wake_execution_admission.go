@@ -16,13 +16,9 @@ func (s *Store) AdmitInboxWakeTx(ctx context.Context, producer *WorkProducer, in
 	if err := producer.validFor(s); err != nil {
 		return wake, err
 	}
-	cmd, acceptedJSON, digest, err := canonicalizeWakeCommand(input)
+	cmd, err := canonicalizeWakeCommand(input)
 	if err != nil {
 		return wake, err
 	}
-	key, err := producerKey(producer.identity)
-	if err != nil {
-		return wake, admissionProtocol("identity_digest", "The producer identity could not be recorded.")
-	}
-	return s.admitWakeTx(ctx, producer, cmd, acceptedJSON, digest, key)
+	return s.admitWakeTx(ctx, producer, cmd)
 }

@@ -9,10 +9,6 @@ import (
 // A later child conversation turn has its own accepted operation and result.
 // It is a supplemental source, never a second invocation for the work origin.
 func resolveConversationResultTx(ctx context.Context, producer *WorkProducer, evidence childOriginEvidence, out *seam.ChildResultObservation) error {
-	key, err := producerKey(producer.identity)
-	if err != nil {
-		return err
-	}
 	registered, err := registeredWorkInvocationTx(ctx, out.Source.OperationID)
 	if err != nil {
 		return err
@@ -20,7 +16,7 @@ func resolveConversationResultTx(ctx context.Context, producer *WorkProducer, ev
 	if registered {
 		return admissionProtocol("child_conversation_registered_invocation", "A registered work invocation must use its provider result source.")
 	}
-	original, err := readWorkInvocationTx(ctx, key, out.ChildWorkOriginID)
+	original, err := readWorkInvocationTx(ctx, out.ChildWorkOriginID)
 	if err != nil {
 		return err
 	}

@@ -36,11 +36,7 @@ func (s *Store) InheritChildWorkspaceTx(ctx context.Context, producer *WorkProdu
 	if err != nil {
 		return err
 	}
-	key, err := producerKey(producer.identity)
-	if err != nil {
-		return err
-	}
-	_, invocationErr := readWorkInvocationTx(ctx, key, originID)
+	_, invocationErr := readWorkInvocationTx(ctx, originID)
 	if invocationErr == nil || !isWorkInvocationMissing(invocationErr) {
 		if invocationErr == nil {
 			return admissionConflict("workspace_child_not_fresh", "Workspace inheritance cannot replace an existing child selection or accepted invocation.")

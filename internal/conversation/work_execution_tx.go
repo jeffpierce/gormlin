@@ -18,7 +18,7 @@ func (s *Store) enrollWorkExecutionTx(ctx context.Context, producer *WorkProduce
 	if err := producer.validFor(s); err != nil {
 		return out, err
 	}
-	digest, body, err := executionEnrollDigest(command)
+	body, err := canonicalExecutionEnroll(command)
 	if err != nil {
 		return out, err
 	}
@@ -67,15 +67,11 @@ func (s *Store) enrollWorkExecutionTx(ctx context.Context, producer *WorkProduce
 			return out, err
 		}
 	}
-	key, err := producerKey(producer.identity)
-	if err != nil {
-		return out, err
-	}
 	now := time.Now().UTC()
 	work.mu.Lock()
 	sequence := int64(len(work.enrollOrder)) + 1
-	enrollment := seam.WorkExecutionEnrollment{SchemaVersion: seam.WorkExecutionSchema, Sequence: sequence, Command: command, Producer: producer.identity, OriginKind: origin.kind, Target: origin.target, RequestDigest: digest, CreatedAt: now}
-	work.enrollments[command.WorkOriginID] = workEnrollEntry{key: key, enrollment: enrollment}
+	enrollment := seam.WorkExecutionEnrollment{SchemaVersion: seam.WorkExecutionSchema, Sequence: sequence, Command: command, Producer: producer.identity, OriginKind: origin.kind, Target: origin.target, CreatedAt: now}
+	work.enrollments[command.WorkOriginID] = workEnrollEntry{enrollment: enrollment}
 	work.enrollOrder = append(work.enrollOrder, command.WorkOriginID)
 	work.mu.Unlock()
 	if err = producer.validFor(s); err != nil {

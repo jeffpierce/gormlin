@@ -2,8 +2,6 @@ package conversation
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 
@@ -12,21 +10,20 @@ import (
 
 const workExecutionEnrollAction = "work-execution-enroll"
 
-// executionEnrollDigest validates an enrollment request and returns its wire
-// RequestDigest with the canonical command body.
-func executionEnrollDigest(c seam.WorkExecutionEnroll) (string, []byte, error) {
+// canonicalExecutionEnroll validates an enrollment request and returns the
+// canonical command body.
+func canonicalExecutionEnroll(c seam.WorkExecutionEnroll) ([]byte, error) {
 	if !boundedIdentity(string(c.WorkOriginID), 512) || c.ProducerRevision <= 0 || c.ExpectedConfigRevision == 0 || c.ExpectedConfigRevision > uint64(^uint64(0)>>1) {
-		return "", nil, admissionProtocol("execution_shape", "The enrollment coordinates are invalid.")
+		return nil, admissionProtocol("execution_shape", "The enrollment coordinates are invalid.")
 	}
 	body, err := json.Marshal(struct {
 		Action  string                   `json:"action"`
 		Command seam.WorkExecutionEnroll `json:"command"`
 	}{workExecutionEnrollAction, c})
 	if err != nil || len(body) > seam.MaxWorkCommandBytes {
-		return "", nil, admissionProtocol("execution_bounds", "The enrollment exceeds its bound.")
+		return nil, admissionProtocol("execution_bounds", "The enrollment exceeds its bound.")
 	}
-	sum := sha256.Sum256(body)
-	return hex.EncodeToString(sum[:]), body, nil
+	return body, nil
 }
 
 // validateExecutionPlanShape rejects a plan with unusable identities or coordinates.
@@ -47,7 +44,7 @@ func isWorkInvocationMissing(err error) bool {
 	return errors.As(err, &t) && t.UnderlyingCause.Type == "work_invocation_missing"
 }
 
-func (s *Store) readExecutionEnrollment(_ context.Context, key string, origin seam.OpaqueID) (out seam.WorkExecutionEnrollment, err error) {
+func (s *Store) readExecutionEnrollment(_ context.Context, origin seam.OpaqueID) (out seam.WorkExecutionEnrollment, err error) {
 	work.mu.Lock()
 	entry, ok := work.enrollments[origin]
 	work.mu.Unlock()
@@ -73,9 +70,5 @@ func (s *Store) checkedExecutionDecision(ctx context.Context, p *WorkProducer, p
 	if plan == nil {
 		return nil, nil
 	}
-	digest, err := workDispatchDigest(*plan)
-	if err != nil {
-		return nil, err
-	}
-	return (&WorkDispatch{store: s, producer: p, command: *plan, digest: digest}).checkedDecision(ctx)
+	return (&WorkDispatch{store: s, producer: p, command: *plan}).checkedDecision(ctx)
 }

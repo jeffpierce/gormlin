@@ -11,7 +11,6 @@ import (
 type wakeRecord struct {
 	admission   seam.WakeAdmission
 	command     seam.WakeCreateCommand
-	producerKey string
 	stop        *seam.WakeStopReceipt
 }
 
@@ -31,18 +30,14 @@ func (s *Store) AdmitWake(ctx context.Context, producer *WorkProducer, input sea
 	if input.InboxOrigin == "goal" && (len(hooks) != 1 || hooks[0] == nil) {
 		return out, admissionProtocol("goal_inbox_binding", "Goal continuation requires its same-transaction goal binding.")
 	}
-	cmd, acceptedJSON, digest, err := canonicalizeWakeCommand(input)
+	cmd, err := canonicalizeWakeCommand(input)
 	if err != nil {
 		return out, err
-	}
-	key, err := producerKey(producer.identity)
-	if err != nil {
-		return out, admissionProtocol("identity_digest", "The producer identity could not be recorded.")
 	}
 	if err = producer.lifetime.Err(); err != nil {
 		return out, producerUnavailable("producer_capability_ended")
 	}
-	out, err = s.admitWakeTx(ctx, producer, cmd, acceptedJSON, digest, key)
+	out, err = s.admitWakeTx(ctx, producer, cmd)
 	if err != nil {
 		return out, err
 	}

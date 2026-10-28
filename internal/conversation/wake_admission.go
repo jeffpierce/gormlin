@@ -1,8 +1,6 @@
 package conversation
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"unicode/utf8"
 
@@ -17,7 +15,7 @@ type canonicalWakeCommand struct {
 	OriginalAttachment *canonicalAttachment `json:"original_attachment,omitempty"`
 }
 
-func canonicalizeWakeCommand(cmd seam.WakeCreateCommand) (seam.WakeCreateCommand, []byte, string, error) {
+func canonicalizeWakeCommand(cmd seam.WakeCreateCommand) (seam.WakeCreateCommand, error) {
 	var attachment *canonicalAttachment
 	if cmd.OriginalAttachment != nil {
 		a := cmd.OriginalAttachment
@@ -27,14 +25,14 @@ func canonicalizeWakeCommand(cmd seam.WakeCreateCommand) (seam.WakeCreateCommand
 	canonical := canonicalWakeCommand{Action: wakeActionDiscriminator, WakeCreateCommand: cmd, OriginalAttachment: attachment}
 	body, err := json.Marshal(canonical)
 	if err != nil {
-		return seam.WakeCreateCommand{}, nil, "", admissionProtocol("command_encoding", "The wake command could not be encoded.")
+		return seam.WakeCreateCommand{}, admissionProtocol("command_encoding", "The wake command could not be encoded.")
 	}
 	if len(body) > seam.MaxWorkCommandBytes {
-		return seam.WakeCreateCommand{}, nil, "", admissionProtocol("command_bounds", "The wake command exceeds the bounded admission size.")
+		return seam.WakeCreateCommand{}, admissionProtocol("command_bounds", "The wake command exceeds the bounded admission size.")
 	}
 	var normalized canonicalWakeCommand
 	if err := json.Unmarshal(body, &normalized); err != nil {
-		return seam.WakeCreateCommand{}, nil, "", admissionProtocol("command_encoding", "The wake command could not be normalized.")
+		return seam.WakeCreateCommand{}, admissionProtocol("command_encoding", "The wake command could not be normalized.")
 	}
 	frozen := normalized.WakeCreateCommand
 	if normalized.OriginalAttachment != nil {
@@ -43,10 +41,9 @@ func canonicalizeWakeCommand(cmd seam.WakeCreateCommand) (seam.WakeCreateCommand
 			AttachmentRevision: a.AttachmentRevision, ConversationID: a.ConversationID}
 	}
 	if err := validateWakeShape(frozen); err != nil {
-		return seam.WakeCreateCommand{}, nil, "", err
+		return seam.WakeCreateCommand{}, err
 	}
-	sum := sha256.Sum256(body)
-	return frozen, body, hex.EncodeToString(sum[:]), nil
+	return frozen, nil
 }
 
 func validateWakeShape(cmd seam.WakeCreateCommand) error {

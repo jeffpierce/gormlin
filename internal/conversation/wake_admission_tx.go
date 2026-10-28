@@ -9,14 +9,14 @@ import (
 )
 
 // admitWakeTx shares wake admission with parent publication.
-func (s *Store) admitWakeTx(ctx context.Context, producer *WorkProducer, cmd seam.WakeCreateCommand, acceptedJSON []byte, digest, key string) (out seam.WakeAdmission, err error) {
-	return s.admitWakeTxWithSource(ctx, producer, cmd, acceptedJSON, digest, key, false)
+func (s *Store) admitWakeTx(ctx context.Context, producer *WorkProducer, cmd seam.WakeCreateCommand) (out seam.WakeAdmission, err error) {
+	return s.admitWakeTxWithSource(ctx, producer, cmd, false)
 }
 
 // admitWakeTxWithSource permits an original-parent source and a proven
 // controlled-rollover destination only for the child-result publication owner.
 // The tx parameter is unused (wave C removes it).
-func (s *Store) admitWakeTxWithSource(ctx context.Context, producer *WorkProducer, cmd seam.WakeCreateCommand, _ []byte, digest, key string, rolloverSuccessor bool) (out seam.WakeAdmission, err error) {
+func (s *Store) admitWakeTxWithSource(ctx context.Context, producer *WorkProducer, cmd seam.WakeCreateCommand, rolloverSuccessor bool) (out seam.WakeAdmission, err error) {
 	if err = producer.validFor(s); err != nil {
 		return out, err
 	}
@@ -51,8 +51,7 @@ func (s *Store) admitWakeTxWithSource(ctx context.Context, producer *WorkProduce
 	out = seam.WakeAdmission{SchemaVersion: seam.WakeAdmissionSchema, WorkOriginID: seam.NewOpaqueID(), CommandID: cmd.CommandID,
 		OperationID: seam.NewOpaqueID(), TraceID: seam.NewOpaqueID(), ReceiptID: seam.NewOpaqueID(), Producer: producer.identity,
 		ProducerRevision: cmd.ProducerRevision, ParentWorkOriginID: cmd.ParentWorkOriginID, Source: cmd.Source, Destination: cmd.Destination,
-		Binding: cmd.Binding, RouteModel: cmd.RouteModel, ConfigRevision: cmd.ExpectedConfigRevision, Upstream: cmd.Upstream,
-		RequestDigest: digest, CreatedAt: created}
+		Binding: cmd.Binding, RouteModel: cmd.RouteModel, ConfigRevision: cmd.ExpectedConfigRevision, Upstream: cmd.Upstream, CreatedAt: created}
 	f.mu.Lock()
 	for _, w := range f.wakes {
 		if w.admission.Destination.ConversationID == cmd.Destination.ConversationID &&
@@ -71,17 +70,14 @@ func (s *Store) admitWakeTxWithSource(ctx context.Context, producer *WorkProduce
 	f.mu.Lock()
 	err = s.insertWakeInbox(ctx, f, producer.identity, cmd, out)
 	if err == nil {
-		f.wakes[out.WorkOriginID] = &wakeRecord{admission: out, command: cmd, producerKey: key}
+		f.wakes[out.WorkOriginID] = &wakeRecord{admission: out, command: cmd}
 	}
 	f.mu.Unlock()
 	if err != nil {
 		return out, err
 	}
-	if err = registerWorkOrigin(out.WorkOriginID, producer.identity, cmd.ProducerRevision, dispatchOrigin{kind: wakeActionDiscriminator,
-		operationID: out.OperationID, target: cmd.Destination, binding: cmd.Binding, routeModel: cmd.RouteModel, input: cmd.Input}); err != nil {
-		s.withdrawWake(out.WorkOriginID, "origin_registration_failed")
-		return out, err
-	}
+	registerWorkOrigin(out.WorkOriginID, producer.identity, cmd.ProducerRevision, dispatchOrigin{kind: wakeActionDiscriminator,
+		operationID: out.OperationID, target: cmd.Destination, binding: cmd.Binding, routeModel: cmd.RouteModel, input: cmd.Input})
 	frame, err := appendWorkFrameTx(ctx, out.WorkOriginID, seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{ConversationID: cmd.Destination.ConversationID},
 		OperationID: out.OperationID, SchemaVersion: seam.WorkQueuedSchema, EventKey: "work.queued", Payload: eventJSON, CreatedAt: created})
 	if err != nil {

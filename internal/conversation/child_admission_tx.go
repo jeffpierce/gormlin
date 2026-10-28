@@ -13,7 +13,6 @@ import (
 type canonicalChildAdmission struct {
 	cmd          seam.ChildCreateCommand
 	acceptedJSON []byte
-	digest       string
 	agent        *config.PreparedStandingAgent
 	agentErr     error
 }
@@ -32,11 +31,11 @@ func (s *Store) PrepareChildAdmission(ctx context.Context, input seam.ChildCreat
 }
 
 func prepareChildAdmission(input seam.ChildCreateCommand) (canonicalChildAdmission, error) {
-	cmd, acceptedJSON, digest, err := canonicalizeChildCommand(input)
+	cmd, acceptedJSON, err := canonicalizeChildCommand(input)
 	if err != nil {
 		return canonicalChildAdmission{}, err
 	}
-	return canonicalChildAdmission{cmd: cmd, acceptedJSON: acceptedJSON, digest: digest}, nil
+	return canonicalChildAdmission{cmd: cmd, acceptedJSON: acceptedJSON}, nil
 }
 
 func (s *Store) admitChildTx(ctx context.Context, producer *WorkProducer, input seam.ChildCreateCommand, parentBinding *seam.WorkBindingIntent) (seam.ChildAdmission, error) {
@@ -57,7 +56,7 @@ func (s *Store) admitChildPreparedTx(ctx context.Context, producer *WorkProducer
 	if err = producer.validFor(s); err != nil {
 		return out, err
 	}
-	cmd, acceptedJSON, digest := prepared.cmd, prepared.acceptedJSON, prepared.digest
+	cmd, acceptedJSON := prepared.cmd, prepared.acceptedJSON
 	if cmd.RouteModel == nil && s.workBindingValidator == nil {
 		return out, configAdmissionError("binding_validator_missing", "The work binding authority is not configured.")
 	}
@@ -84,7 +83,7 @@ func (s *Store) admitChildPreparedTx(ctx context.Context, producer *WorkProducer
 	}
 	if cmd.OriginalAttachment != nil {
 		attachment := cmd.OriginalAttachment
-		if _, err = validateAttachmentTx(ctx, *attachment); err != nil {
+		if _, err = validateAttachmentTx(ctx, attachment.AttachmentID); err != nil {
 			return out, err
 		}
 	}
@@ -136,7 +135,7 @@ func (s *Store) admitChildPreparedTx(ctx context.Context, producer *WorkProducer
 		Producer: producer.identity, ProducerRevision: cmd.ProducerRevision, ParentWorkOriginID: cmd.ParentWorkOriginID,
 		Source: cmd.Source, Destination: cmd.Destination, Child: child, RootConversationID: rootID,
 		Binding: cmd.Binding, RouteModel: cmd.RouteModel, ConfigRevision: cmd.ExpectedConfigRevision, Attachment: childAttachment,
-		Upstream: cmd.Upstream, RequestDigest: digest, CreatedAt: created}
+		Upstream: cmd.Upstream, CreatedAt: created}
 	var accepted canonicalChildCommand
 	if err = json.Unmarshal(acceptedJSON, &accepted); err != nil {
 		return out, admissionProtocol("command_encoding", "The accepted child command could not be read back.")

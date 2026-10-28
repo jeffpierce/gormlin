@@ -2,15 +2,12 @@ package conversation
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-const workDispatchAction = "work-dispatch"
 
 // WorkDispatch is immutable after construction. Returned commands do not share
 // maps or input with the capability's authority.
@@ -19,7 +16,6 @@ type WorkDispatch struct {
 	producer     *WorkProducer
 	owner        seam.SurfaceEndpoint
 	command      seam.WorkDispatchCommand
-	digest       string
 	invocationID seam.OpaqueID
 	messageID    seam.OpaqueID
 }
@@ -46,22 +42,7 @@ func (s *Store) NewWorkDispatch(producer *WorkProducer, owner seam.SurfaceEndpoi
 	if err = json.Unmarshal(body, &frozen); err != nil {
 		return nil, err
 	}
-	digest, err := workDispatchDigest(frozen)
-	if err != nil {
-		return nil, err
-	}
-	return &WorkDispatch{store: s, producer: producer, owner: owner, command: frozen, digest: digest, invocationID: seam.NewOpaqueID(), messageID: seam.NewOpaqueID()}, nil
-}
-func workDispatchDigest(cmd seam.WorkDispatchCommand) (string, error) {
-	body, err := json.Marshal(struct {
-		Action  string                   `json:"action"`
-		Command seam.WorkDispatchCommand `json:"command"`
-	}{workDispatchAction, cmd})
-	if err != nil || len(body) > seam.MaxWorkCommandBytes {
-		return "", admissionProtocol("command_bounds", "The work dispatch command exceeds its bound.")
-	}
-	sum := sha256.Sum256(body)
-	return hex.EncodeToString(sum[:]), nil
+	return &WorkDispatch{store: s, producer: producer, owner: owner, command: frozen, invocationID: seam.NewOpaqueID(), messageID: seam.NewOpaqueID()}, nil
 }
 func (w *WorkDispatch) MatchesStores(message seam.MessageStore, journal seam.DispatchJournal) bool {
 	if w == nil || w.store == nil {
@@ -206,7 +187,7 @@ func (w *WorkDispatch) BeginWorkDispatch(ctx context.Context, cmd seam.SendComma
 	}
 	recordWorkInvocation(workInvocationStored{
 		Invocation: seam.WorkInvocation{InvocationID: w.invocationID, WorkOriginID: w.command.WorkOriginID, Sequence: sequence,
-			Command: w.command, RequestDigest: w.digest, Accepted: accepted, CreatedAt: accepted.CreatedAt.UTC()},
+			Command: w.command, Accepted: accepted, CreatedAt: accepted.CreatedAt.UTC()},
 		CommandJSON: string(commandJSON), AcceptedJSON: string(acceptedJSON), OriginJSON: string(originJSON), OperationID: string(accepted.OperationID),
 	})
 	w.store.log.Info("conversation.work.dispatched", "module", "conversation", "work_origin_id", w.command.WorkOriginID, "invocation_id", w.invocationID, "operation_id", accepted.OperationID, "origin_operation_id", origin.operationID, "conversation_id", cmd.ConversationID, "generation", cmd.ExpectedConversationGeneration, "config_revision", w.command.ExpectedConfigRevision, "outcome", "admitted")

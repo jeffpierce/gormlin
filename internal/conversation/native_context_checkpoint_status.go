@@ -7,7 +7,7 @@ import (
 )
 
 func (s *Store) ReadNativeContextCheckpointStatus(ctx context.Context, coord seam.AttachmentCoordinate) (*seam.NativeContextCheckpointStatus, error) {
-	if _, err := validateAttachmentTx(ctx, coord); err != nil {
+	if _, err := validateAttachmentTx(ctx, coord.AttachmentID); err != nil {
 		return nil, err
 	}
 	live.mu.Lock()

@@ -104,7 +104,7 @@ func (s *Store) ReadFrames(ctx context.Context, coord seam.AttachmentCoordinate,
 	if after < 0 || limit < 1 || limit > 100 {
 		return out, journalError(seam.CodeProtocolUnqualified, "frame_page_bounds", "Frame page limit must be 1..100 and sequence must be nonnegative.")
 	}
-	attachment, err := validateAttachmentTx(ctx, coord)
+	attachment, err := validateAttachmentTx(ctx, coord.AttachmentID)
 	if err != nil {
 		return out, err
 	}
@@ -127,7 +127,7 @@ func (s *Store) AcknowledgeFrames(ctx context.Context, coord seam.AttachmentCoor
 	if through < 0 {
 		return journalError(seam.CodeProtocolUnqualified, "invalid_ack", "Acknowledgement sequence must be nonnegative.")
 	}
-	attachment, err := validateAttachmentTx(ctx, coord)
+	attachment, err := validateAttachmentTx(ctx, coord.AttachmentID)
 	if err != nil {
 		return err
 	}

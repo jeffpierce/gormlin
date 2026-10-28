@@ -181,12 +181,6 @@ func joinCommandAdmitted(_ context.Context, commandID seam.OpaqueID) (bool, erro
 	return commandOwnedByDispatchOrAction(commandID), nil
 }
 
-// joinCommandTaken reports whether a plan/stop command id is used by another
-// action (child stops, conversation actions, dispatches).
-func joinCommandTaken(_ context.Context, commandID seam.OpaqueID) (bool, error) {
-	return commandOwnedByDispatchOrAction(commandID) || childStopOwnsCommand(commandID), nil
-}
-
 // joinActiveDispatch reports the active dispatch reservation of a conversation.
 func joinActiveDispatch(ctx context.Context, conversation seam.OpaqueID) (seam.OpaqueID, bool, error) {
 	return runningDispatchOf(ctx, conversation)

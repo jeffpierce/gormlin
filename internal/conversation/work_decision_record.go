@@ -46,7 +46,7 @@ func (w *WorkDispatch) RecordWorkDecision(ctx context.Context, cmd seam.SendComm
 	if err != nil {
 		return nil, nil, err
 	}
-	d := seam.WorkAdmissionDecision{SchemaVersion: seam.WorkAdmissionDecisionSchema, DecisionID: seam.NewOpaqueID(), ReceiptID: seam.NewOpaqueID(), WorkOriginID: w.command.WorkOriginID, Command: w.command, RequestDigest: w.digest, Observation: accepted, Outcome: outcome, CreatedAt: time.Now().UTC()}
+	d := seam.WorkAdmissionDecision{SchemaVersion: seam.WorkAdmissionDecisionSchema, DecisionID: seam.NewOpaqueID(), ReceiptID: seam.NewOpaqueID(), WorkOriginID: w.command.WorkOriginID, Command: w.command, Observation: accepted, Outcome: outcome, CreatedAt: time.Now().UTC()}
 	if err = w.valid(); err != nil {
 		return nil, nil, err
 	}

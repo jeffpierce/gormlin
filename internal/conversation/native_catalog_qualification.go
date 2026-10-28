@@ -15,7 +15,7 @@ func qualifyNativeCatalogTx(ctx context.Context, query seam.NativeCatalogQuery, 
 	if err := snapshot.NativeHome.Validate(); err != nil {
 		return candidate, nativeCatalogUnavailable("native_home_invalid", "The native host home is unavailable.")
 	}
-	attachment, err := validateAttachmentTx(ctx, query.AttachmentCoordinate)
+	attachment, err := validateAttachmentTx(ctx, query.AttachmentCoordinate.AttachmentID)
 	if err != nil {
 		return candidate, err
 	}
