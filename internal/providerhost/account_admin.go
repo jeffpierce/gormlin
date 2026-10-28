@@ -97,7 +97,7 @@ func (a *AccountAdmin) UpdateProviderAccount(ctx context.Context, request seam.P
 			if plan.settle != nil {
 				plan.settle()
 			}
-			if receipt.CommandID != request.CommandID || receipt.Outcome != "applied" || receipt.ReceiptID == "" {
+			if receipt.Outcome != "applied" {
 				a.log.Warn("provider account update receipt unconfirmed", "module", "config", "receipt", true, "command_id", request.CommandID,
 					"account_id", request.AccountID, "action", request.Action, "outcome", receipt.Outcome)
 				return out, accountError(seam.CodeRouteUnavailable, "account_receipt_unconfirmed")

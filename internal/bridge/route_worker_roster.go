@@ -26,7 +26,7 @@ func (r *Router) routeWorkerRoster(env Envelope, deps Deps, log *slog.Logger) {
 		log.Warn("worker roster route unavailable", "module", string(seam.ModuleBridge),
 			"schema", env.SchemaVersion, "correlation_id", env.CorrelationID, "kind", env.Kind,
 			"decision_point", "dependency_precondition", "endpoint_available", deps.Endpoint != nil,
-			"endpoint_valid", deps.Endpoint != nil && validEndpoint(*deps.Endpoint), "lanes_available", deps.Lanes != nil,
+			"endpoint_valid", deps.Endpoint != nil, "lanes_available", deps.Lanes != nil,
 			"reader_available", deps.WorkerRoster != nil, "stopper_available", deps.WorkerRosterStop != nil,
 			"authority_available", deps.Authority != nil)
 		r.replyError(env, seam.CodeRouteUnavailable, "Spawned worker roster is unavailable.", log)

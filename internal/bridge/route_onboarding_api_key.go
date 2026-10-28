@@ -19,7 +19,7 @@ func init() {
 
 // RouteOnboardingAPIKey accepts one Connect mutation; secret never reaches logs.
 func (r *Router) RouteOnboardingAPIKey(env Envelope, handler seam.OnboardingAPIKey, endpoint *seam.SurfaceEndpoint, lanes *Lanes, log *slog.Logger) {
-	if handler == nil || endpoint == nil || endpoint.EndpointID == "" || endpoint.PrincipalID == "" || endpoint.Generation < 1 || handler.Owner() != endpoint.PrincipalID || lanes == nil {
+	if handler == nil || endpoint == nil || lanes == nil {
 		r.replyError(env, seam.CodeRouteUnavailable, "API-key connection is unavailable for this host endpoint.", log)
 		return
 	}

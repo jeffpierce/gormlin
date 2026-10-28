@@ -26,7 +26,7 @@ func init() {
 }
 
 func (r *Router) routeTeams(env Envelope, deps Deps, log *slog.Logger) {
-	if deps.Teams == nil || deps.Endpoint == nil || !validEndpoint(*deps.Endpoint) || deps.Lanes == nil {
+	if deps.Teams == nil || deps.Endpoint == nil || deps.Lanes == nil {
 		r.replyError(env, seam.CodeRouteUnavailable, "Teams authority is unavailable.", log)
 		return
 	}

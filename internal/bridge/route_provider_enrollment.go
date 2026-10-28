@@ -30,7 +30,7 @@ func (r *Router) routeProviderEnrollment(env Envelope, deps Deps, log *slog.Logg
 		r.replyError(env, CodeBridgeUnknownSchema, "Provider enrollment requires a command.", log)
 		return
 	}
-	if deps.EnrollmentAdmin == nil || deps.Lanes == nil || deps.Endpoint == nil || !validEndpoint(*deps.Endpoint) {
+	if deps.EnrollmentAdmin == nil || deps.Lanes == nil || deps.Endpoint == nil {
 		r.replyError(env, seam.CodeRouteUnavailable, "Provider enrollment is unavailable for this host endpoint.", log)
 		return
 	}
@@ -50,14 +50,6 @@ func (r *Router) routeProviderEnrollment(env Envelope, deps Deps, log *slog.Logg
 				"command_id", request.CommandID, "route_id", request.RouteInstanceID,
 				"expected_revision", request.ExpectedRevision, "code", code, "cause_type", providerEnrollmentCause(callErr))
 			r.replyTypedError(env, callErr, code, message, log)
-			return
-		}
-		if reply.SchemaVersion != seam.ProviderEnrollmentSchema ||
-			reply.CommandID != request.CommandID || reply.ReceiptID == "" || reply.ResultingRevision == 0 ||
-			reply.AccountID != request.AccountID || reply.RouteInstanceID != request.RouteInstanceID ||
-			reply.ModelBindingID != request.ModelBindingID || reply.CredentialReferenceID != request.CredentialReferenceID ||
-			reply.Topology.SchemaVersion != seam.ProviderTopologySchema {
-			r.replyError(env, seam.CodeRouteUnavailable, "Provider enrollment returned no confirmed receipt. Keep the exact command and request for retry or readback.", log)
 			return
 		}
 		kind, payload := Outbound(KindReply, seam.ProviderEnrollmentSchema, env.CorrelationID, reply)

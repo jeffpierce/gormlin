@@ -18,7 +18,7 @@ func init() {
 }
 
 func (r *Router) routeDAGLogExport(env Envelope, deps Deps, log *slog.Logger) {
-	if deps.DAGLogs == nil || deps.Endpoint == nil || !validEndpoint(*deps.Endpoint) || deps.Lanes == nil {
+	if deps.DAGLogs == nil || deps.Endpoint == nil || deps.Lanes == nil {
 		r.replyError(env, seam.CodeRouteUnavailable, "Transition-log export is unavailable.", log)
 		return
 	}

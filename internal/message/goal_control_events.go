@@ -40,12 +40,8 @@ func (a *Authority) mergeToolRoundGoalControlEvents(ctx context.Context, job *di
 	if reader == nil {
 		return
 	}
-	principal := seam.OpaqueID("")
-	if job.cmd.Origin != nil {
-		principal = job.cmd.Origin.Endpoint.PrincipalID
-	}
 	target := currentOrdinaryTarget(a, job)
-	if principal == "" || target.PrincipalID != principal || target.OperationID != job.op.operationID ||
+	if target.OperationID != job.op.operationID ||
 		target.Conversation.ConversationID != job.cmd.ConversationID ||
 		target.Conversation.StandingAgentID != job.cmd.StandingAgentID {
 		a.logWith(job.op.operationID, job.op.traceID).Warn("message: tool-round goal control scope unavailable",

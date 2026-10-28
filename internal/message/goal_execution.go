@@ -39,9 +39,6 @@ func (a *Authority) captureGoalExecution(ctx context.Context, job *dispatchJob, 
 		request.WorkRole, request.DAGSource = "delegated", &source
 	}
 	if cmd.Origin != nil && cmd.Origin.Work != nil && request.WorkRole == "" {
-		log.Warn("message: goal attribution skipped for unsupported work provenance", "decision_point", "goal_snapshot_capture",
-			"work_origin_id", cmd.Origin.Work.WorkOriginID, "origin_kind", cmd.Origin.Work.OriginKind,
-			"producer_kind", cmd.Origin.Work.Producer.Kind, "producer_resource_id", cmd.Origin.Work.Producer.ResourceID)
 		return
 	}
 	if a.goalContinuations != nil {

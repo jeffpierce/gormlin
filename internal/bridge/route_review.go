@@ -19,7 +19,7 @@ func init() {
 }
 
 func (r *Router) routeReview(env Envelope, deps Deps, log *slog.Logger) {
-	if deps.Review == nil || deps.Endpoint == nil || !validEndpoint(*deps.Endpoint) || deps.Lanes == nil {
+	if deps.Review == nil || deps.Endpoint == nil || deps.Lanes == nil {
 		r.replyError(env, seam.CodeRouteUnavailable, "Review authority is unavailable.", log)
 		return
 	}

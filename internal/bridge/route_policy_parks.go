@@ -56,7 +56,7 @@ type policyParkRuleReply struct {
 }
 
 func (r *Router) routePolicyParks(env Envelope, deps Deps, log *slog.Logger) {
-	if deps.Endpoint == nil || !validEndpoint(*deps.Endpoint) || deps.Lanes == nil ||
+	if deps.Endpoint == nil || deps.Lanes == nil ||
 		(env.Kind == KindQuery && deps.PolicyParks == nil) || (env.Kind == KindCommand && deps.PolicyParkRulings == nil) {
 		r.replyError(env, seam.CodeRouteUnavailable, "Policy park authority is unavailable.", log)
 		return

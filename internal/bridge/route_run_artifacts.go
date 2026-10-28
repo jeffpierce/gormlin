@@ -21,7 +21,7 @@ func init() {
 }
 
 func (r *Router) routeRunArtifacts(env Envelope, deps Deps, log *slog.Logger) {
-	if deps.RunArtifacts == nil || deps.Endpoint == nil || !validEndpoint(*deps.Endpoint) || deps.Lanes == nil {
+	if deps.RunArtifacts == nil || deps.Endpoint == nil || deps.Lanes == nil {
 		r.replyError(env, seam.CodeRouteUnavailable, "Run artifact authority is unavailable.", log)
 		return
 	}

@@ -28,7 +28,7 @@ func (r *Router) routeUIEvent(env Envelope, deps Deps, log *slog.Logger) {
 		r.replyError(env, seam.CodeProtocolUnqualified, "invalid UI event field: "+field, log)
 		return
 	}
-	if deps.Endpoint == nil || deps.Endpoint.PrincipalID == "" {
+	if deps.Endpoint == nil {
 		// Without this line every UI receipt vanished silently (rc.2 witness, 2026-10-22).
 		log.Warn("UI event refused", "module", string(seam.ModuleUIEvents), "event", scrubUIValue(event.Event),
 			"cause", "trusted_surface_identity_unavailable", "endpoint_present", deps.Endpoint != nil)

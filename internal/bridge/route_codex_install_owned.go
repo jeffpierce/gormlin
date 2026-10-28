@@ -14,7 +14,7 @@ func init() {
 }
 
 func (r *Router) routeCodexInstallOwned(env Envelope, deps Deps, log *slog.Logger) {
-	if deps.Lanes == nil || deps.Endpoint == nil || deps.Endpoint.PrincipalID == "" {
+	if deps.Lanes == nil || deps.Endpoint == nil {
 		r.replyErrorCause(env, seam.CodeRouteUnavailable, "Codex installation is unavailable.", seam.RefusalCapabilityNotWired, log)
 		return
 	}

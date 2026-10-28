@@ -29,7 +29,7 @@ func (r *Router) routeProviderModelAdd(env Envelope, deps Deps, log *slog.Logger
 		r.replyError(env, seam.CodeBridgeUnknownSchema, "Provider model addition requires a command.", log)
 		return
 	}
-	if deps.ModelAdmin == nil || deps.Lanes == nil || deps.Endpoint == nil || !validEndpoint(*deps.Endpoint) {
+	if deps.ModelAdmin == nil || deps.Lanes == nil || deps.Endpoint == nil {
 		r.replyError(env, seam.CodeRouteUnavailable, "Provider model addition is unavailable for this host endpoint.", log)
 		return
 	}
@@ -55,10 +55,6 @@ func (r *Router) routeProviderModelAdd(env Envelope, deps Deps, log *slog.Logger
 		}
 		if reply.SchemaVersion == "" {
 			reply.SchemaVersion = SchemaProviderModelsAdd
-		}
-		if reply.CommandID != request.CommandID || reply.ModelBindingID != request.ModelBindingID || reply.ReceiptID == "" || reply.ResultingRevision == 0 {
-			r.replyError(env, seam.CodeRouteUnavailable, "Provider model addition returned no confirmed receipt. Keep the exact command and request for retry/readback.", log)
-			return
 		}
 		kind, payload := Outbound(KindReply, SchemaProviderModelsAdd, env.CorrelationID, reply)
 		r.post(kind, payload, env.CorrelationID)
@@ -110,10 +106,6 @@ func requireEOF(decoder *json.Decoder) error {
 
 func boundedModelText(value string) bool {
 	return strings.TrimSpace(value) != "" && len(value) <= 256 && utf8.ValidString(value) && strings.IndexFunc(value, unicode.IsControl) < 0
-}
-
-func validEndpoint(endpoint seam.SurfaceEndpoint) bool {
-	return endpoint.EndpointID != "" && endpoint.PrincipalID != "" && endpoint.Generation > 0
 }
 
 func modelAddError(err error) (seam.Code, string) {

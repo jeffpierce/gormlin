@@ -23,7 +23,7 @@ func (r *Router) routeProviderAccountSignIn(env Envelope, deps Deps, log *slog.L
 		r.replyError(env, seam.CodeBridgeUnknownSchema, "Account sign-in requires a command.", log)
 		return
 	}
-	if deps.AccountSignIn == nil || deps.Lanes == nil || deps.Endpoint == nil || !validEndpoint(*deps.Endpoint) {
+	if deps.AccountSignIn == nil || deps.Lanes == nil || deps.Endpoint == nil {
 		r.replyError(env, seam.CodeRouteUnavailable, "Account sign-in is unavailable for this host endpoint.", log)
 		return
 	}

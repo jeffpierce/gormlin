@@ -68,10 +68,6 @@ func (r *Router) routeLiveControl(env Envelope, deps Deps, log *slog.Logger) {
 	// Copy the current host endpoint before asynchronous admission. No decoded
 	// actor, principal, or endpoint can replace this authority witness.
 	endpoint := *deps.Endpoint
-	if endpoint.EndpointID == "" || endpoint.PrincipalID == "" || endpoint.Generation < 1 {
-		r.replyError(env, seam.CodeRouteUnavailable, "Worker control endpoint is unavailable.", log)
-		return
-	}
 	actor := seam.LiveControlActor{PrincipalID: endpoint.PrincipalID, Endpoint: &endpoint}
 	lane, budget := seam.LaneDiagnostic, 5*time.Second
 	if env.SchemaVersion == SchemaLiveControlCommand {

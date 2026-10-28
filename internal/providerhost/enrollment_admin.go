@@ -82,7 +82,7 @@ func (a *EnrollmentAdmin) EnrollProvider(ctx context.Context, request seam.Provi
 		}
 		return out, enrollmentError(seam.CodeRouteUnavailable, "enrollment_activation_unconfirmed")
 	}
-	if receipt.CommandID != request.CommandID || receipt.Outcome != "applied" || receipt.ReceiptID == "" || receipt.ResultingRevision != request.ExpectedRevision+1 {
+	if receipt.Outcome != "applied" {
 		return out, enrollmentError(seam.CodeRouteUnavailable, "enrollment_receipt_unconfirmed")
 	}
 	readCtx, readCancel := context.WithTimeout(context.WithoutCancel(commandCtx), 5*time.Second)

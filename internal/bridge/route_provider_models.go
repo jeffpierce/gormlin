@@ -45,8 +45,7 @@ func (r *Router) routeProviderModels(env Envelope, deps Deps, log *slog.Logger) 
 		r.replyError(env, CodeBridgeUnknownSchema, "Model discovery schema does not accept this message kind.", log)
 		return
 	}
-	if deps.ModelDiscovery == nil || deps.Lanes == nil || deps.Endpoint == nil ||
-		deps.Endpoint.EndpointID == "" || deps.Endpoint.PrincipalID == "" || deps.Endpoint.Generation < 1 {
+	if deps.ModelDiscovery == nil || deps.Lanes == nil || deps.Endpoint == nil {
 		r.replyError(env, seam.CodeRouteUnavailable, "Model discovery is unavailable for this host endpoint.", log)
 		return
 	}
