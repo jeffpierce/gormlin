@@ -25,6 +25,7 @@ func (w *windowStartup) composeReview(ctx context.Context, d windowDeps, workers
 		snapshot := d.configAuthority.Current()
 		return runartifacts.EditorConfig{Executable: snapshot.Config.EditorExecutable, Arguments: snapshot.Config.EditorArguments, Revision: uint64(snapshot.Revision)}
 	}, w.log)
+	artifacts.SetRunSources(runartifacts.OwnedRunSources{Runs: workers, Reviews: store, Log: w.log})
 	store.SetRunReviewCatalog(artifacts)
 	artifacts.SetReviewDiffReader(store)
 	artifacts.SetAgentNameReader(d.configAuthority)

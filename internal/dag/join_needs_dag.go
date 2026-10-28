@@ -4,15 +4,12 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/jeffpierce/gormlin/internal/goals"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // State the DAG reads from the conversation owner's in-process work registry,
 // child state and dispatch journal (internal/conversation/work_join_reads.go).
-
-func joinNeeds(what string) error {
-	return fmt.Errorf("dag join needed: %s", what)
-}
 
 // joinChildResultIDs: the ids of the child results a work origin has produced,
 // ascending by result sequence.
@@ -70,8 +67,42 @@ type goalSnapshot struct {
 	LinkedChildOriginID                                                            string
 }
 
-// joinGoalSnapshots: Goal operation snapshots selected for a goal owner (was
-// goal_operation_snapshots joined to goal_child_origins).
-func (s *Store) joinGoalSnapshots(_ context.Context, _ seam.GoalDAGRunQuery) ([]goalSnapshot, error) {
-	return nil, joinNeeds("goal: operation snapshots selected for a goal owner")
+// GoalSnapshotReader is the goal owner's in-process operation snapshots.
+type GoalSnapshotReader interface {
+	GoalDAGSnapshots(context.Context, seam.GoalDAGRunQuery) ([]goals.DAGSnapshot, error)
+}
+
+// SetGoalSnapshotReader connects the goal owner at composition.
+func (s *Store) SetGoalSnapshotReader(r GoalSnapshotReader) {
+	s.mu.Lock()
+	s.goalSnapshots = r
+	s.mu.Unlock()
+}
+
+// joinGoalSnapshots: Goal operation snapshots selected for a goal owner, with
+// the goal's child-origin link and the parent operation's snapshot.
+func (s *Store) joinGoalSnapshots(ctx context.Context, q seam.GoalDAGRunQuery) ([]goalSnapshot, error) {
+	s.mu.Lock()
+	reader := s.goalSnapshots
+	s.mu.Unlock()
+	if reader == nil {
+		return nil, fmt.Errorf("dag: goal operation snapshots are not connected (SetGoalSnapshotReader)")
+	}
+	items, err := reader.GoalDAGSnapshots(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]goalSnapshot, 0, len(items))
+	for _, item := range items {
+		g := item.Snapshot
+		snap := goalSnapshot{OperationID: string(g.OperationID), ConversationID: string(g.ConversationID), GoalID: string(g.GoalID),
+			WorkRole: g.WorkRole, ParentOperationID: string(g.ParentOperationID), WorkOriginID: string(g.WorkOriginID), GoalRevision: g.GoalRevision,
+			StandingAgentID: string(g.StandingAgentID), PrincipalID: string(g.PrincipalID), LinkedChildOriginID: string(item.LinkedChildOriginID)}
+		if p := item.Parent; p != nil {
+			snap.ParentGoalID, snap.ParentPrincipalID, snap.ParentStandingAgentID = string(p.GoalID), string(p.PrincipalID), string(p.StandingAgentID)
+			snap.ParentWorkRole, snap.ParentGoalRevision = p.WorkRole, p.GoalRevision
+		}
+		out = append(out, snap)
+	}
+	return out, nil
 }

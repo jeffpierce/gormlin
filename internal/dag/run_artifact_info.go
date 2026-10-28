@@ -1,0 +1,34 @@
+package dag
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// RunArtifactInfo is what run artifacts read about a DAG run job.
+type RunArtifactInfo struct {
+	Principal         string
+	Revision          int64
+	CreatedAt         time.Time
+	Parent            seam.ConversationCoordinate
+	ParentBindingJSON string
+}
+
+// ReadRunArtifactInfo returns the owner, revision, creation time and parent
+// selection of one run, from its jobs/<id>.json body.
+func (s *Store) ReadRunArtifactInfo(_ context.Context, runID seam.OpaqueID) (RunArtifactInfo, error) {
+	var out RunArtifactInfo
+	err := s.read(runID, func(r *runDoc) error {
+		binding, err := json.Marshal(r.ParentBinding)
+		if err != nil {
+			return err
+		}
+		out = RunArtifactInfo{Principal: r.Principal, Revision: r.Revision, CreatedAt: parseTime(r.CreatedAt),
+			Parent: r.Parent, ParentBindingJSON: string(binding)}
+		return nil
+	})
+	return out, err
+}
