@@ -11,8 +11,6 @@ type ContinuationSnapshot struct {
 	Pending                 []OpaqueID
 	Recovery                *RecoveryGrant
 	NativeAbandon           *NativeAbandonContext
-	LegacyAgentDefinitions  []NativeAgentDefinitionRef
-	LegacyInstructionError  string
 }
 
 type CredentialSource interface{ SourceIdentity() string }

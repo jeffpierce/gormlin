@@ -6,10 +6,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Stubs for state that another wave B leaf owns. Each fails at the point of
-// cause with the owner named; the join replaces the body with a call into the
-// owner's file-backed code. Nothing here is a fallback.
-
 // conversationFacts is one conversation as its transcript file states it:
 // owner, head, and the last-wins fact lines (title, lineage).
 type conversationFacts struct {
