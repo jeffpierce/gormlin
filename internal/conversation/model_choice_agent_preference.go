@@ -15,7 +15,7 @@ func (s *Store) readAgentModelPreference(ctx context.Context, endpoint seam.Surf
 	lookup := context.WithValue(ctx, resolvingModelPreferenceKey{}, true)
 	preference, err := s.modelAgentPreferenceReader.ConversationAgentPreference(lookup, endpoint, conversationID)
 	if err != nil {
-		s.log.Warn("conversation.model_choice.agent_preference_unavailable", "module", "conversation", "conversation_id", conversationID, "cause_type", "preference_read_failed")
+		s.log.Warn("conversation.model_choice.agent_preference_unavailable", "module", "conversation", "conversation_id", conversationID, "cause_type", "preference_read_failed", "error", err.Error())
 		return nil
 	}
 	return preference

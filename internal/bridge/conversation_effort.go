@@ -39,7 +39,7 @@ func readEffectiveConversationChoice(ctx context.Context, deps Deps, store seam.
 		preference, err = deps.ConversationPreferences.ConversationAgentPreference(ctx, *deps.Endpoint, conversationID)
 		if err != nil {
 			log.Warn("agent model preference unavailable", "module", "bridge", "conversation_id", conversationID,
-				"cause_type", "agent_preference_unavailable")
+				"cause_type", "agent_preference_unavailable", "error", err.Error())
 			preference = nil
 		}
 	}

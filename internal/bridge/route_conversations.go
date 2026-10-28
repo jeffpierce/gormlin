@@ -196,7 +196,7 @@ func conversationRequest(ctx context.Context, env Envelope, deps Deps, log *slog
 				choice, choiceErr := readEffectiveConversationChoice(ctx, deps, store, q.ConversationID, log)
 				if choiceErr != nil {
 					log.Warn("conversation hydration model choice unavailable", "module", "bridge",
-						"conversation_id", q.ConversationID, "cause", typedCode(choiceErr, "unavailable"))
+						"conversation_id", q.ConversationID, "cause", typedCode(choiceErr, "unavailable"), "error", choiceErr.Error())
 					h.ModelChoice = nil
 				} else {
 					h.ModelChoice = &choice

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -12,6 +13,10 @@ import (
 // title, lineage and heads are fact lines in its transcript file; the model
 // choice is one too. The principal is the process's single live principal.
 // Rollover lookups over the context hub are in catalog_rollover_lookup.go.
+
+// ownerlessReported holds the transcript ids already reported as having no
+// owner fact, bounded by the number of transcript files.
+var ownerlessReported sync.Map
 
 func conversationRootMissing(id seam.OpaqueID) error {
 	return catalogError(seam.CodeConversationMissing, "conversation_root_missing", "The exact conversation "+string(id)+" has no saved owner.")
@@ -33,8 +38,11 @@ func listConversationFacts(ctx context.Context) ([]conversationFacts, error) {
 		facts, err := conversationFactsFrom(ctx, files, seam.OpaqueID(id))
 		var typed seam.TypedError
 		if errors.As(err, &typed) && typed.UnderlyingCause.Type == "conversation_root_missing" {
-			slog.Default().Warn("conversation catalog: transcript has no owner fact", "module", string(seam.ModuleConversation),
-				"conversation_id", id)
+			// Reported once per file per process: every catalog read sees it again.
+			if _, seen := ownerlessReported.LoadOrStore(id, true); !seen {
+				slog.Default().Warn("conversation catalog: transcript has no owner fact; it is not listed", "module", string(seam.ModuleConversation),
+					"conversation_id", id)
+			}
 			continue
 		}
 		if err != nil {
