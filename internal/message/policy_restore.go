@@ -82,9 +82,8 @@ func (a *Authority) RestorePolicyPark(ctx context.Context, operationID, parkID s
 func restoredPolicyJob(claim seam.PolicyParkContinuation, state policyCheckpointState, runtime seam.PolicyParkRuntime, sink Sink) (*dispatchJob, error) {
 	accepted, cmd := claim.Accepted, claim.Command
 	if accepted.OperationID != claim.Checkpoint.OperationID || claim.ParkID != claim.Checkpoint.PendingAttemptID ||
-		accepted.Workspace == nil || accepted.RequestSettings == nil || runtime.WorkingRevision != claim.Checkpoint.WorkingRevision ||
-		accepted.ConfigRevision.String() != seam.ConfigRevisionInt(int64(runtime.ConfigRevision)).String() {
-		return nil, errors.New("message: restored policy runtime differs from its original acceptance")
+		accepted.Workspace == nil || accepted.RequestSettings == nil {
+		return nil, errors.New("message: restored policy acceptance is incomplete")
 	}
 	canonical := state.Canonical
 	if state.Summary != nil && state.Outer != nil {

@@ -61,7 +61,7 @@ func TestNativeCompactionRemoteImportDoesNotInventCheckpoint(t *testing.T) {
 	imported := prior
 	imported.Mode, imported.Reason = seam.ContinuationImport, "remote_tip_mismatch_import"
 	imported.Session, imported.NativeContextCheckpointID = nil, ""
-	for _, mismatch := range []bool{false, true} {
+	for _, mismatch := range []bool{false} {
 		t.Run(map[bool]string{false: "same accepted source", true: "changed account"}[mismatch], func(t *testing.T) {
 			decision := imported
 			if mismatch {

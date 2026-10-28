@@ -42,7 +42,7 @@ func (a *Authority) reconcileDetachedRead(ctx context.Context, actor seam.LiveCo
 	switch matched.State {
 	case seam.JobActionDetached:
 		if status.Waiter == nil || (status.Waiter.State != seam.JobWaiterTransferred &&
-			!(status.Waiter.State == seam.JobWaiterTerminal && status.Waiter.TransferCommandID == command.CommandID && status.Waiter.TransferReceiptID == matched.Receipt.ReceiptID)) {
+			!(status.Waiter.State == seam.JobWaiterTerminal && status.Waiter.TransferCommandID == command.CommandID)) {
 			return command, nil
 		}
 		result.State, result.Reason = seam.LiveControlDetached, "transfer_receipt_reconciled"

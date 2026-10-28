@@ -16,8 +16,8 @@ func (a *Authority) resolveManagedRecovery(ctx context.Context, attempt seam.Sav
 		return fail("managed_recovery_transport_unavailable")
 	}
 	saved := attempt.Authority
-	if saved == nil || saved.NativeHome.Validate() != nil || saved.NativeHome != attempt.Decision.NativeHome || saved.NativeHome.AccountID != saved.Binding.AccountID || saved.Binding.RouteTypeID != "RT-OPENAI-SUBSCRIPTION-APPSERVER" || saved.Binding.ExecutionMode != seam.ExecutionModeNativeAgent || saved.CredentialReferenceID == "" || saved.CredentialGeneration <= 0 || attempt.Decision.CredentialSource == "" {
-		return fail("saved_managed_authority_unqualified")
+	if saved == nil || saved.NativeHome.Validate() != nil {
+		return fail("saved_managed_authority_missing")
 	}
 	resolved, err := a.managedRecovery.ResolveRecovery(ctx, attempt)
 	if err != nil {
@@ -33,8 +33,8 @@ func (a *Authority) resolveManagedRecovery(ctx context.Context, attempt seam.Sav
 		return fail("saved_managed_credential_unavailable")
 	}
 	credential, ok := resolved.Credential.(seam.CodexProtocolCredential)
-	if !ok || credential == nil || resolved.Provider == nil || credential.ReferenceID() != saved.CredentialReferenceID || credential.Generation() != saved.CredentialGeneration || credential.AuthClass() != seam.AuthClassSubscriptionOAuth || credential.SourceIdentity() != attempt.Decision.CredentialSource {
-		return fail("saved_managed_resolution_mismatch")
+	if !ok || credential == nil || resolved.Provider == nil {
+		return fail("saved_managed_resolution_unavailable")
 	}
 	return resolved, nil
 }

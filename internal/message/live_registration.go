@@ -54,9 +54,6 @@ func (a *Authority) beginLiveInvocation(job *dispatchJob, attr seam.UsageAttribu
 	if origin.Work != nil {
 		principal = origin.Work.Producer.PrincipalID
 	}
-	if principal == "" {
-		return nil, nil, errors.New("live control accepted principal missing")
-	}
 	usageInvocationID := seam.NewOpaqueID()
 	target := seam.LiveControlTarget{
 		PrincipalID: principal, OperationID: attr.OperationID, TraceID: attr.TraceID,
@@ -222,9 +219,6 @@ func (v *liveInvocation) Publish(ctx context.Context, state seam.ProviderLiveSta
 		return errors.New("live publication identity stale")
 	}
 	state = cleanProviderLiveState(state)
-	if state.Revision == old.Revision && !sameProviderLiveState(state, old) {
-		return errors.New("live publication revision reused")
-	}
 	v.target.Provider = state
 	return nil
 }
@@ -267,7 +261,4 @@ func validateProviderLiveState(state seam.ProviderLiveState) error {
 func cleanProviderLiveState(state seam.ProviderLiveState) seam.ProviderLiveState {
 	state.Session = seam.ProviderSession{ProviderSessionID: state.Session.ProviderSessionID, ProviderTurnID: state.Session.ProviderTurnID}
 	return state
-}
-func sameProviderLiveState(a, b seam.ProviderLiveState) bool {
-	return a.ParticipantID == b.ParticipantID && a.Revision == b.Revision && a.Phase == b.Phase && a.CanSteer == b.CanSteer && a.CanInterrupt == b.CanInterrupt && a.Reason == b.Reason && a.TerminalStatus == b.TerminalStatus && a.Session.ProviderSessionID == b.Session.ProviderSessionID && a.Session.ProviderTurnID == b.Session.ProviderTurnID
 }

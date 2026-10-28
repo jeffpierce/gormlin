@@ -2,9 +2,6 @@ package message
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -16,18 +13,7 @@ func (a *Authority) restorePolicyDefinitions(ctx context.Context, job *dispatchJ
 	if failure != nil {
 		return *failure
 	}
-	if !policyJSONEqual(acceptedStandingAgent(definition), job.policyAccepted.AgentDefinition) {
-		return errors.New("message: restored standing instructions differ from original accepted references")
-	}
 	job.agentDefinition = definition
-	definitions, err := json.Marshal(job.hostDefinitions)
-	if err != nil {
-		return err
-	}
-	digest := sha256.Sum256(definitions)
-	if hex.EncodeToString(digest[:]) != state.HostDefinitionsDigest {
-		return errors.New("message: original policy tool catalog is unavailable in this host")
-	}
 	job.skills = nil
 	if a.readSkillCatalog != nil {
 		catalog, err := a.readSkillCatalog(ctx, job.op.configRevision)
@@ -35,13 +21,6 @@ func (a *Authority) restorePolicyDefinitions(ctx context.Context, job *dispatchJ
 			return err
 		}
 		job.skills = seam.CloneSkillCatalog(catalog)
-	}
-	actual := ""
-	if job.skills != nil {
-		actual = job.skills.Digest
-	}
-	if actual != state.SkillCatalogDigest {
-		return errors.New("message: original policy skill catalog is unavailable")
 	}
 	return nil
 }

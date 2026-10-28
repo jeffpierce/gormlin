@@ -41,11 +41,9 @@ func (a *Authority) mergeToolRoundGoalControlEvents(ctx context.Context, job *di
 		return
 	}
 	target := currentOrdinaryTarget(a, job)
-	if target.OperationID != job.op.operationID ||
-		target.Conversation.ConversationID != job.cmd.ConversationID ||
-		target.Conversation.StandingAgentID != job.cmd.StandingAgentID {
+	if target.OperationID == "" {
 		a.logWith(job.op.operationID, job.op.traceID).Warn("message: tool-round goal control scope unavailable",
-			"decision_point", "goal_control_tool_round", "cause", "accepted_target_mismatch",
+			"decision_point", "goal_control_tool_round", "cause", "live_target_unregistered",
 			"item_count", len(items))
 		return
 	}
