@@ -27,19 +27,15 @@ func tokenCounterGaps(v seam.UsageAttemptView) (bool, bool) {
 	if v.FinishedAt == nil || (v.NoEffectQualified && v.EffectAt == nil) {
 		return false, false
 	}
-	if v.EffectAt == nil && v.DispatchedAt == nil && !v.Attribution.Historical {
+	if v.EffectAt == nil && v.DispatchedAt == nil {
 		return false, false // No provider effect was reserved for this admission.
 	}
 	inputGap := v.Counters.InputTokens == nil
 	outputGap := v.Counters.OutputTokens == nil
 	o := v.LastObservation
-	historicalFinalCounts := v.Attribution.Historical && v.Outcome == "completed" &&
-		!inputGap && !outputGap && v.Reason == "historical_receipt_partial_no_dispatch_intent"
-	if v.Coverage != "complete" && !historicalFinalCounts {
+	if v.Coverage != "complete" {
 		switch {
 		case o == nil:
-			// Historical terminal receipts can carry complete numeric request
-			// counts without a separately imported observation.
 			if v.Outcome != "completed" {
 				outputGap = true
 			}

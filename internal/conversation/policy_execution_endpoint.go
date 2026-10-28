@@ -7,14 +7,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// policyExecutionEndpointTx is called from files that hold no Store, so it
-// cannot see the registry's per-store claim policy; it reports the claim of the
-// operation's active hold.
-func policyExecutionEndpointTx(_ context.Context, operationID seam.OpaqueID) (seam.SurfaceEndpoint, bool, error) {
-	endpoint, claimed := policyClaimedEndpoint(operationID)
-	return endpoint, claimed, nil
-}
-
 func policyClaimedEndpoint(operationID seam.OpaqueID) (seam.SurfaceEndpoint, bool) {
 	policyHolds.mu.Lock()
 	defer policyHolds.mu.Unlock()

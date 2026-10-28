@@ -114,8 +114,6 @@ export interface UsageTotals {
   readonly complete_attempts: number;
   readonly partial_attempts: number;
   readonly unknown_attempts: number;
-  readonly historical_attempts: number;
-  readonly unknown_billing_attempts: number;
 }
 
 export interface UsageBucket {

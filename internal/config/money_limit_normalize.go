@@ -173,46 +173,6 @@ func moneyLimitShapeError(rules []seam.MoneyLimitRule) error {
 	return nil
 }
 
-func normalizedMoneyRulingRule(base Config, authored seam.MoneyLimitRule) (*seam.MoneyLimitRule, bool, error) {
-	if err := validateAuthoredMoneyLimit(base, authored); err != nil {
-		return nil, false, err
-	}
-	candidate, rule := cloneConfig(base), authored
-	rule.InactiveReason = ""
-	found := false
-	for i := range candidate.MoneyLimits {
-		if candidate.MoneyLimits[i].PolicyID == rule.PolicyID {
-			candidate.MoneyLimits[i], found = rule, true
-			break
-		}
-	}
-	if !found {
-		candidate.MoneyLimits = append(candidate.MoneyLimits, rule)
-	}
-	normalized, _ := normalizeMoneyLimits(candidate)
-	matched, ok := uniqueMoneyRule(normalized, rule.PolicyID)
-	return matched, ok, nil
-}
-
-func uniqueMoneyRule(rules []seam.MoneyLimitRule, policyID string) (*seam.MoneyLimitRule, bool) {
-	var match *seam.MoneyLimitRule
-	for i := range rules {
-		if rules[i].PolicyID == policyID {
-			if match != nil {
-				return nil, false
-			}
-			copyRule := rules[i]
-			match = &copyRule
-		}
-	}
-	return match, match != nil
-}
-
-func sameMoneyRule(a, b seam.MoneyLimitRule) bool {
-	return a.PolicyID == b.PolicyID && a.Scope == b.Scope && a.Enabled == b.Enabled && a.LimitAmount == b.LimitAmount &&
-		a.Currency == b.Currency && a.WindowStart.Equal(b.WindowStart) && a.WindowEnd.Equal(b.WindowEnd) && a.InactiveReason == b.InactiveReason
-}
-
 func invalidMoneyPolicy(message string) error {
 	return configError(seam.CodeConfigInvalid, "invalid_money_policy", message)
 }

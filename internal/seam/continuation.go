@@ -82,7 +82,6 @@ type ContinuationStore interface {
 // Host callbacks retain policy and durable-write ownership outside adapters.
 type ContinuationControl struct {
 	StandingInstructions NativeStandingInstructionState
-	LegacyDefinitions    []StandingAgentDefinition
 	Decision             ContinuationDecision
 	NativeCompaction     *NativeContextCompactionCallbacks
 	Authorize            func(context.Context, RemoteContinuation) (ContinuationDecision, *TypedError)

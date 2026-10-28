@@ -51,7 +51,6 @@ export interface SubscriptionPeriodComparisonReply extends SubscriptionPeriodSco
   readonly complete_attempts: number;
   readonly partial_attempts: number;
   readonly unknown_attempts: number;
-  readonly historical_attempts: number;
   readonly counters: {
     readonly input_tokens: number | null;
     readonly output_tokens: number | null;

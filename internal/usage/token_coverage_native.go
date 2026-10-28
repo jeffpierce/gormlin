@@ -26,7 +26,7 @@ func newNativeTokenCoverage() *nativeTokenCoverage {
 // A successor subtracting the frozen old baseline may already count that tail.
 func (p *nativeTokenCoverage) add(v seam.UsageAttemptView, before, end *seam.UsageCounters) error {
 	o := v.LastObservation
-	if v.Attribution.Historical || v.EffectAt == nil || o == nil || o.Scope != "thread_cumulative" ||
+	if v.EffectAt == nil || o == nil || o.Scope != "thread_cumulative" ||
 		v.ProviderSession == nil || v.ProviderSession.ProviderSessionID == "" || before == nil || end == nil {
 		return nil
 	}

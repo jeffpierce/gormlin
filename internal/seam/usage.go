@@ -71,7 +71,6 @@ type UsageAttribution struct {
 	SourceReceiptID       OpaqueID                   `json:"source_receipt_id"`
 	ProviderSession       *ProviderSession           `json:"provider_session"`
 	AdmittedAt            time.Time                  `json:"admitted_at"`
-	Historical            bool                       `json:"historical"`
 }
 
 // Observation scopes: request_cumulative is one HTTP request's latest totals;

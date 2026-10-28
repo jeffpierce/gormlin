@@ -79,11 +79,7 @@ func (s *Store) captureMoneyPolicy(ctx context.Context, q seam.MoneyPolicyQuery,
 			continue
 		}
 		if !sameScope(view.Attribution, q.Scope) {
-			reason := "attempt_scope_unqualified"
-			if view.Attribution.Historical {
-				reason = "historical_scope_unqualified"
-			}
-			addMoneyPolicyGap(gaps, reason, seam.OpaqueID(id))
+			addMoneyPolicyGap(gaps, "attempt_scope_unqualified", seam.OpaqueID(id))
 			continue
 		}
 		if view.Attribution.Metadata.IntendedClass != "metered-api" {

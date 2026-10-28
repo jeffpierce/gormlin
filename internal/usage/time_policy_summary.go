@@ -79,7 +79,7 @@ func (s *Store) timePolicySummary(ctx context.Context, q seam.TimePolicyQuery, a
 		if v.FinishedAt != nil && !v.FinishedAt.IsZero() && !v.FinishedAt.After(q.WindowStart) {
 			continue
 		}
-		if !v.Attribution.Historical && v.DispatchedAt != nil && !v.DispatchedAt.Before(effectiveEnd) {
+		if v.DispatchedAt != nil && !v.DispatchedAt.Before(effectiveEnd) {
 			continue
 		}
 		if v.Attribution.AttemptID == "" || v.Attribution.AttemptID != seam.OpaqueID(id) || v.Attribution.OperationID == "" {
@@ -87,15 +87,7 @@ func (s *Store) timePolicySummary(ctx context.Context, q seam.TimePolicyQuery, a
 			continue
 		}
 		if !sameScope(v.Attribution, q.Scope) {
-			if v.Attribution.Historical {
-				addTimeGap(gaps, "historical_scope_unqualified", seam.OpaqueID(id))
-			} else {
-				addTimeGap(gaps, "attempt_scope_unqualified", seam.OpaqueID(id))
-			}
-			continue
-		}
-		if v.Attribution.Historical {
-			addTimeGap(gaps, "historical_dispatch_boundary_unavailable", seam.OpaqueID(id))
+			addTimeGap(gaps, "attempt_scope_unqualified", seam.OpaqueID(id))
 			continue
 		}
 		if v.NoEffectQualified {

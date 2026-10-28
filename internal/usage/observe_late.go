@@ -17,9 +17,6 @@ func validateLateObservation(v seam.UsageAttemptView, o seam.UsageObservation) e
 	if o.Scope != "thread_cumulative" {
 		return errors.New("late usage scope is not native cumulative")
 	}
-	if v.Attribution.Historical {
-		return errors.New("late usage cannot attach to historical attempt")
-	}
 	if v.NoEffectQualified {
 		return errors.New("late usage cannot attach to no-effect attempt")
 	}

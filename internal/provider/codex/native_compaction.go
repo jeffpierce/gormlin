@@ -266,7 +266,7 @@ func cloneObservedSession(source seam.ProviderSession, observedTurn string) seam
 		out.ProviderGeneration = &generation
 	}
 	if source.StandingInstructions != nil {
-		state := cloneNativeStandingState(*source.StandingInstructions)
+		state := *source.StandingInstructions
 		out.StandingInstructions = &state
 	}
 	return out

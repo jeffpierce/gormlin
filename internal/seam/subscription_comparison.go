@@ -83,7 +83,6 @@ type SubscriptionPeriodComparisonReply struct {
 	CompleteAttempts           int64                          `json:"complete_attempts"`
 	PartialAttempts            int64                          `json:"partial_attempts"`
 	UnknownAttempts            int64                          `json:"unknown_attempts"`
-	HistoricalAttempts         int64                          `json:"historical_attempts"`
 	Counters                   UsageCounters                  `json:"counters"`
 	APIEquivalentAttempts      int64                          `json:"api_equivalent_attempts"`
 	APIEquivalentUnknown       int64                          `json:"api_equivalent_unknown_attempts"`

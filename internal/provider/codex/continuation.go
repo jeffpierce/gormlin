@@ -42,7 +42,7 @@ func (a *Adapter) prepareSession(ctx context.Context, req seam.DispatchRequest, 
 	}
 	standingState := control.StandingInstructions
 	paramsFor := func(mode string) (map[string]any, seam.NativeStandingInstructionState, error) {
-		instructions, state, composeErr := composeNativeStandingInstructions(definitionInstructions, mode, control.StandingInstructions, control.LegacyDefinitions)
+		instructions, state, composeErr := composeNativeStandingInstructions(definitionInstructions, control.StandingInstructions)
 		if composeErr != nil {
 			return nil, state, composeErr
 		}
@@ -69,7 +69,7 @@ func (a *Adapter) prepareSession(ctx context.Context, req seam.DispatchRequest, 
 		}
 		prior := *decision.Session
 		session = &prior
-		stateCopy := cloneNativeStandingState(standingState)
+		stateCopy := standingState
 		session.StandingInstructions = &stateCopy
 		raw, err := a.transport.Do(ctx, "thread/read", map[string]any{"threadId": session.ProviderSessionID, "includeTurns": true})
 		remote := a.inspectTip(ctx, raw)
@@ -220,7 +220,7 @@ func (a *Adapter) prepareSession(ctx context.Context, req seam.DispatchRequest, 
 			seam.LogKeyOperationID, string(req.Command.OperationID), seam.LogKeyTraceID, string(req.Command.TraceID)).Info(
 			"codex: standing-agent instructions updated", logAttrs...)
 	}
-	stateCopy := cloneNativeStandingState(standingState)
+	stateCopy := standingState
 	return &seam.ProviderSession{ProviderSessionID: result.Thread.ID, StandingInstructions: &stateCopy}, nil, nil
 }
 

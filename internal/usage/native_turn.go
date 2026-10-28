@@ -21,9 +21,6 @@ func (s *Store) BindNativeTurn(ctx context.Context, id seam.OpaqueID, session se
 		return err
 	}
 	v := st.view
-	if v.Attribution.Historical {
-		return errors.New("native usage turn cannot bind historical attempt")
-	}
 	if v.Attribution.NativeContextMode == "" {
 		return errors.New("native usage turn requires native attempt")
 	}

@@ -24,7 +24,7 @@ const utcText = (value: string): string => {
   const date = new Date(value); return Number.isNaN(date.valueOf()) ? value : date.toISOString();
 };
 const countersLabel = (value: UsageCounters): string => `input ${numberText(value.input_tokens)}, output ${numberText(value.output_tokens)}, cache read ${numberText(value.cache_read_tokens)}, cache write ${numberText(value.cache_write_tokens)}, reasoning ${numberText(value.reasoning_tokens)}, total ${numberText(value.total_tokens)}`;
-const totalsLabel = (value: UsageTotals): string => `${value.attempts} attempts · ${value.complete_attempts} complete · ${value.partial_attempts} partial · ${value.unknown_attempts} unknown · ${value.historical_attempts} historical`;
+const totalsLabel = (value: UsageTotals): string => `${value.attempts} attempts · ${value.complete_attempts} complete · ${value.partial_attempts} partial · ${value.unknown_attempts} unknown`;
 
 function tokenCoverageText(value: UsageTotals): string {
   const coverage = value.token_coverage;

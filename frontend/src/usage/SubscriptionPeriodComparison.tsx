@@ -77,7 +77,7 @@ function ComparisonResult({ result }: { readonly result: SubscriptionPeriodCompa
       Local ledger scan {result.local_usage_scan_complete ? 'completed' : 'incomplete'} at {new Date(result.usage_captured_at).toLocaleString()} (usage revision {result.usage_revision}).
       {' '}{result.local_observation_limitation}
     </p>
-    <p>{result.observed_attempts.toLocaleString()} matching local attempt(s): {result.complete_attempts} complete, {result.partial_attempts} partial, {result.unknown_attempts} unknown, {result.historical_attempts} historical.</p>
+    <p>{result.observed_attempts.toLocaleString()} matching local attempt(s): {result.complete_attempts} complete, {result.partial_attempts} partial, {result.unknown_attempts} unknown.</p>
     {result.mismatched_vendor_attempts > 0 && <p>Excluded {result.mismatched_vendor_attempts} account row(s) whose recorded vendor did not match the selected provider.</p>}
     {result.mismatched_account_attempts > 0 && <p>Excluded {result.mismatched_account_attempts} row(s) whose retained selected account disagreed with the exact requested account.</p>}
     <dl>
