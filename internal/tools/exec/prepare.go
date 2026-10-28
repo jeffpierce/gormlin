@@ -54,7 +54,7 @@ func (t *Tool) Prepare(ctx context.Context, p Params) (Prepared, error) {
 	if len(p.Args) == 0 {
 		table, err := t.tableFor(ctx)
 		if err != nil {
-			return Prepared{}, fmt.Errorf("exec: resolve accepted runtime table: %w", err)
+			return Prepared{}, fmt.Errorf("exec: resolve runtime table: %w", err)
 		}
 		runtimeID = requestedRuntime
 		if runtimeID == "" {

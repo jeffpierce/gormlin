@@ -64,9 +64,9 @@ type Tool struct {
 	envWhitelist []string
 }
 
-// RuntimeTableResolver returns the immutable table for the exact accepted
-// configuration revision carried by the host execution context.
-type RuntimeTableResolver func(context.Context, seam.ConfigRevision) (Table, error)
+// RuntimeTableResolver returns the runtime table for the live configuration:
+// shipped runtimes resolved from PATH plus operator overrides from gormlin.json.
+type RuntimeTableResolver func(context.Context) (Table, error)
 
 // New constructs the exec tool over the boot-resolved runtime table
 // (runtimes.go ResolveAll) and the operator's env whitelist. A zero Table is
@@ -76,8 +76,8 @@ func New(table Table, envWhitelist []string) *Tool {
 	return &Tool{runtimes: table, envWhitelist: envWhitelist}
 }
 
-// NewWithRuntimeResolver is the production constructor. A zero revision is
-// an error; it never falls back to the boot table or current configuration.
+// NewWithRuntimeResolver is the production constructor: the table comes from
+// the resolver on every call, so operator config edits apply to the next call.
 func NewWithRuntimeResolver(resolve RuntimeTableResolver, envWhitelist []string) *Tool {
 	return &Tool{resolveTable: resolve, envWhitelist: envWhitelist}
 }
@@ -86,11 +86,7 @@ func (t *Tool) tableFor(ctx context.Context) (Table, error) {
 	if t.resolveTable == nil {
 		return t.runtimes, nil
 	}
-	revision := tools.ExecutionContextFrom(ctx).ConfigRevision
-	if revision.IsZero() {
-		return Table{}, fmt.Errorf("exec: accepted configuration revision is unavailable")
-	}
-	return t.resolveTable(ctx, revision)
+	return t.resolveTable(ctx)
 }
 
 // defaultRuntimeID mirrors Table.Default's platform rule, but callers go

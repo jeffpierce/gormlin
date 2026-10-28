@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"strconv"
 	"sync"
 	"time"
 
@@ -40,22 +39,14 @@ func (c *execRuntimeCache) prime(snapshot config.Snapshot) error {
 	return err
 }
 
-func (c *execRuntimeCache) resolve(ctx context.Context, revision seam.ConfigRevision) (toolsexec.Table, error) {
-	n, err := strconv.ParseUint(revision.String(), 10, 64)
-	if err != nil || n == 0 {
-		return toolsexec.Table{}, fmt.Errorf("accepted configuration revision is invalid")
-	}
-	if entry, ok := c.cached(n); ok {
-		return entry.table, nil
-	}
+// resolve returns the table for the live configuration. Exec never pins a
+// revision: shipped runtimes need no operator action and overrides come from
+// the live gormlin.json values.
+func (c *execRuntimeCache) resolve(ctx context.Context) (toolsexec.Table, error) {
 	if c.config == nil {
-		return toolsexec.Table{}, fmt.Errorf("configuration revision reader is unavailable")
+		return toolsexec.Table{}, fmt.Errorf("configuration reader is unavailable")
 	}
-	snapshot, err := c.config.ReadRevision(ctx, n)
-	if err != nil {
-		return toolsexec.Table{}, err
-	}
-	entry, err := c.ensure(ctx, snapshot)
+	entry, err := c.ensure(ctx, c.config.Current())
 	if err != nil {
 		return toolsexec.Table{}, err
 	}
