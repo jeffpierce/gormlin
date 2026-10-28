@@ -11,7 +11,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { ReviewActionReceipt, ReviewFileDiff, ReviewOpenTarget, ReviewProposal } from '../bridge/reviewWire';
-import type { SurfaceEndpoint } from '../bridge/conversationWire';
 import { useReviewCommandJournal } from './useReviewCommandJournal';
 import { canApproveReview, resolveReviewRequestedFile, reviewFileKey, reviewManifest, type ReviewManifestFile } from './reviewManifest';
 import { useReviewControlFlight } from './useReviewControlFlight';
@@ -44,8 +43,8 @@ const NO_DIFFS: ReadonlyMap<string, ReviewFileDiff> = new Map();
 const blank = (view: string, selected: string, waiting: boolean): Detail => ({ view, selected, proposal: null, actions: [], diffs: NO_DIFFS, readError: '', stale: waiting, loading: waiting, error: '' });
 interface ReviewSelection { readonly run: string; readonly id: string; readonly target?: ReviewOpenTarget; readonly sequence?: number }
 
-export function useReview(client: HostClient, enabled: boolean, runId: string, principal?: string, endpoint?: SurfaceEndpoint) {
-  const journal = useReviewCommandJournal(client, principal, endpoint);
+export function useReview(client: HostClient, enabled: boolean, runId: string) {
+  const journal = useReviewCommandJournal(client);
   const qualified = enabled;
   const [selection, setSelection] = useState<ReviewSelection>({ run: '', id: '' });
   const [pendingSelection, setPendingSelection] = useState<ReviewSelection | null>(null);

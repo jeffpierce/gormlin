@@ -27,7 +27,7 @@ export function useOnboardingFlow(client: HostClient, topology: ProviderTopology
   const reporter = useRef<ReturnType<typeof createUIEventReporter>>();
   const view = ownTopology ?? topology.view;
   const revision = view?.config_revision ?? Number(ready?.config_revision ?? 0);
-  const account = useAddAccount(client, ready?.endpoint?.principal_id, Boolean(ready?.endpoint?.principal_id), revision,
+  const account = useAddAccount(client, Boolean(ready), revision,
     view?.accounts.map((row) => row.label) ?? [], topology.refresh, true, view ?? null);
   const route = view?.routes.find((row) => row.account_id === connected?.accountId && row.route_instance_id === connected?.routeInstanceId);
   const models = useRouteModels(client, step === 'model' && connected ? { ...connected, revision: view?.config_revision } : null);

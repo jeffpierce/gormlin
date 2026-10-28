@@ -20,7 +20,7 @@ export const MAX_RECORD_BYTES = 512 * 1024;
 
 export type ReviewJournalAction = ReviewCommand['action'];
 export interface ReviewJournalEntry {
-  readonly schema_version: typeof REVIEW_JOURNAL_SCHEMA; readonly principal_id: string;
+  readonly schema_version: typeof REVIEW_JOURNAL_SCHEMA;
   readonly run_id: string; readonly proposal_id: string; readonly revision: number; readonly digest: string;
   readonly action: ReviewJournalAction; readonly command: ReviewCommand; readonly receipt?: ReviewActionReceipt;
 }
@@ -75,7 +75,7 @@ export function validReceipt(value: unknown, command: ReviewCommand): value is R
 }
 
 export function validEntry(value: unknown): value is ReviewJournalEntry {
-  if (!plainObject(value) || !onlyKeys(value, ['schema_version', 'principal_id', 'run_id', 'proposal_id', 'revision', 'digest', 'action', 'command', 'receipt'])) return false;
+  if (!plainObject(value) || !onlyKeys(value, ['schema_version', 'run_id', 'proposal_id', 'revision', 'digest', 'action', 'command', 'receipt'])) return false;
   if (value.schema_version !== REVIEW_JOURNAL_SCHEMA || !id(value.run_id) || !validCommand(value.command)) return false;
   const command = value.command;
   return value.proposal_id === command.proposal_id && value.revision === command.revision && value.digest === command.digest && value.action === command.action
@@ -95,7 +95,7 @@ export function encodeEntry(entry: ReviewJournalEntry): string {
   const c = entry.command;
   const command: ReviewCommand = { command_id: c.command_id, proposal_id: c.proposal_id, revision: c.revision, digest: c.digest, action: c.action,
     ...(c.path === undefined ? {} : { path: c.path }), ...(c.location_id === undefined ? {} : { location_id: c.location_id }), ...(c.feedback === undefined ? {} : { feedback: c.feedback }) };
-  return JSON.stringify({ schema_version: REVIEW_JOURNAL_SCHEMA, principal_id: entry.principal_id, run_id: entry.run_id, proposal_id: command.proposal_id,
+  return JSON.stringify({ schema_version: REVIEW_JOURNAL_SCHEMA, run_id: entry.run_id, proposal_id: command.proposal_id,
     revision: command.revision, digest: command.digest, action: command.action, command, ...(entry.receipt === undefined ? {} : { receipt: entry.receipt }) });
 }
 

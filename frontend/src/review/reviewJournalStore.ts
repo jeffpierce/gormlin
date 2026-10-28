@@ -14,9 +14,9 @@ import type { ReviewActionReceipt } from '../bridge/reviewWire';
 const PREFIX = 'gormlin.review.command-retention.v1';
 export class ReviewJournalStorageError extends Error {}
 
-const principalPrefix = (principal: string) => `${PREFIX}:${encodeURIComponent(principal)}:`;
-export const reviewJournalKey = (principal: string, commandId: string) => `${principalPrefix(principal)}${encodeURIComponent(commandId)}`;
-export const isReviewJournalKey = (key: string | null, principal: string) => key === null || key.startsWith(principalPrefix(principal));
+const KEY_PREFIX = `${PREFIX}:`;
+export const reviewJournalKey = (commandId: string) => `${KEY_PREFIX}${encodeURIComponent(commandId)}`;
+export const isReviewJournalKey = (key: string | null) => key === null || key.startsWith(KEY_PREFIX);
 
 function storage(): Storage {
   try { return window.localStorage; } catch { throw new ReviewJournalStorageError('Profile storage for local review history is unavailable.'); }
@@ -25,8 +25,8 @@ function storage(): Storage {
 export interface ReviewJournalSnapshot { readonly entries: readonly ReviewJournalEntry[]; readonly bytes: number; readonly issues: readonly string[] }
 
 /** Preserve every readable record; malformed or oversized history stays untouched. */
-export function loadReviewJournal(principal: string): ReviewJournalSnapshot {
-  const store = storage(); const prefix = principalPrefix(principal);
+export function loadReviewJournal(): ReviewJournalSnapshot {
+  const store = storage(); const prefix = KEY_PREFIX;
   const entries: ReviewJournalEntry[] = []; let bytes = 0;
   const issues = new Set<string>();
   let count: number;
@@ -37,7 +37,7 @@ export function loadReviewJournal(principal: string): ReviewJournalSnapshot {
     catch { issues.add('Some local review history records could not be read.'); continue; }
     if (key === null || !key.startsWith(prefix)) continue;
     const entry = raw === null ? null : decodeEntry(raw);
-    if (entry === null || reviewJournalKey(principal, entry.command.command_id) !== key) {
+    if (entry === null || reviewJournalKey(entry.command.command_id) !== key) {
       issues.add('A local review history record is malformed and was left untouched.'); continue;
     }
     bytes += byteLength(raw as string);
@@ -54,8 +54,8 @@ export function loadReviewJournal(principal: string): ReviewJournalSnapshot {
  * returned unchanged, never rewritten.
  */
 export function saveReviewRequest(entry: ReviewJournalEntry): ReviewJournalEntry {
-  const store = storage(); const principal = entry.principal_id;
-  const { entries, bytes, issues } = loadReviewJournal(principal);
+  const store = storage();
+  const { entries, bytes, issues } = loadReviewJournal();
   if (issues.length) throw new ReviewJournalStorageError(issues.join(' '));
   const existing = entries.find((item) => item.command.command_id === entry.command.command_id);
   if (existing) return existing;
@@ -64,7 +64,7 @@ export function saveReviewRequest(entry: ReviewJournalEntry): ReviewJournalEntry
   if (entries.length + 1 > MAX_JOURNAL_ENTRIES || bytes + byteLength(encoded) > MAX_JOURNAL_BYTES) {
     throw new ReviewJournalStorageError('Local review history storage is full.');
   }
-  const key = reviewJournalKey(principal, entry.command.command_id);
+  const key = reviewJournalKey(entry.command.command_id);
   let readBack: string | null = null;
   try { store.setItem(key, encoded); readBack = store.getItem(key); } catch { readBack = null; }
   if (readBack !== encoded) {
@@ -76,8 +76,8 @@ export function saveReviewRequest(entry: ReviewJournalEntry): ReviewJournalEntry
 }
 
 /** Attach a verified receipt to its own record only. The saved request stays retryable if this fails. */
-export function saveReviewReceipt(principal: string, commandId: string, receipt: ReviewActionReceipt): ReviewJournalEntry {
-  const store = storage(); const key = reviewJournalKey(principal, commandId);
+export function saveReviewReceipt(commandId: string, receipt: ReviewActionReceipt): ReviewJournalEntry {
+  const store = storage(); const key = reviewJournalKey(commandId);
   let raw: string | null;
   try { raw = store.getItem(key); } catch { raw = null; }
   const current = raw === null ? null : decodeEntry(raw);
@@ -94,7 +94,7 @@ export function saveReviewReceipt(principal: string, commandId: string, receipt:
 
 /** Remove exactly one record, . */
 export function removeReviewRecord(entry: ReviewJournalEntry): void {
-  const store = storage(); const key = reviewJournalKey(entry.principal_id, entry.command.command_id);
+  const store = storage(); const key = reviewJournalKey(entry.command.command_id);
   let raw: string | null;
   try { raw = store.getItem(key); } catch { throw new ReviewJournalStorageError('The saved review request could not be read safely. It remains available and was not cleared.'); }
   if (raw === null) return;

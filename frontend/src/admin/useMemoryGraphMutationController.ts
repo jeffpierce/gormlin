@@ -24,54 +24,52 @@ const codeOf = (cause: unknown): string => typeof cause === 'object' && cause !=
 const messageOf = (cause: unknown): string => cause instanceof Error ? cause.message : typeof cause === 'object' && cause !== null && 'message' in cause && typeof cause.message === 'string' ? cause.message : 'The relationship change could not be confirmed.';
 const invalid = (message: string): never => { throw new Error(`Invalid Palace relationship: ${message}`); };
 
-export function useMemoryGraphMutationController(client: HostClient | null, memory: MemoryBankController, enabled: boolean, principal: string | undefined): MemoryGraphMutationController {
+export function useMemoryGraphMutationController(client: HostClient | null, memory: MemoryBankController, enabled: boolean): MemoryGraphMutationController {
   const [busy, setBusy] = useState(false); const [pendingMutation, setPendingMutation] = useState<GraphMutation | null>(null);
   const [receipt, setReceipt] = useState<GraphReceipt | null>(null); const [error, setError] = useState<string | null>(null);
   const [draft, setDraftState] = useState<GraphEditorDraft>(initialDraft); const [formError, setFormError] = useState<string | null>(null);
   const [retryAttempt, setRetryAttempt] = useState(0);
   const mounted = useRef(true); const inFlight = useRef(false); const pendingRef = useRef<{ payload: GraphMutation; raw: string } | null>(null);
-  const principalRef = useRef(principal); const generationRef = useRef(0);
-  if (principalRef.current !== principal) { principalRef.current = principal; generationRef.current += 1; }
+  const generationRef = useRef(0);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const setPending = useCallback((next: { payload: GraphMutation; raw: string } | null) => {
     pendingRef.current = next; if (mounted.current) setPendingMutation(next?.payload ?? null);
   }, []);
-  const execute = useCallback(async (pending: { payload: GraphMutation; raw: string }, owner: string | undefined, generation: number): Promise<GraphReceipt> => {
+  const execute = useCallback(async (pending: { payload: GraphMutation; raw: string }, generation: number): Promise<GraphReceipt> => {
     if (!client || inFlight.current) throw new Error('A relationship change is already in progress.');
     inFlight.current = true; if (mounted.current) { setBusy(true); setError(null); }
     const active = (): boolean => mounted.current && generationRef.current === generation;
     try {
       const result = await client.palaceGraphMutate(pending.payload);
-      if (owner && pending.raw) { try { retirePendingGraphMutation(owner, pending.raw); } catch { /* The host receipt is authoritative. */ } }
+      if (pending.raw) { try { retirePendingGraphMutation(); } catch { /* The host receipt is authoritative. */ } }
       if (active()) { setPending(null); setReceipt(result); setFormError(null); setRetryAttempt(0); }
       return result;
     } catch (cause) {
       const definite = codeOf(cause) === 'ERR-PROTOCOL-UNQUALIFIED' || messageOf(cause).startsWith('Invalid Palace relationship');
-      if (definite && owner && pending.raw) { try { retirePendingGraphMutation(owner, pending.raw); } catch { /* Keep the host cause visible. */ } }
+      if (definite && pending.raw) { try { retirePendingGraphMutation(); } catch { /* Keep the host cause visible. */ } }
       if (active()) { setError(messageOf(cause)); if (definite) setPending(null); else setRetryAttempt((n) => n + 1); }
       throw cause;
     } finally { inFlight.current = false; if (active()) setBusy(false); }
   }, [client, setPending]);
   useEffect(() => {
     setPending(null); setReceipt(null); setError(null); setFormError(null); setDraftState(initialDraft()); setRetryAttempt(0);
-    if (!principal) return;
-    try { const saved = readPendingGraphMutation(principal); if (saved) setPending(saved); }
+    try { const saved = readPendingGraphMutation(); if (saved) setPending(saved); }
     catch (cause) { setError(`The previous relationship change could not be checked locally: ${messageOf(cause)}`); }
-  }, [principal, setPending]);
+  }, [setPending]);
   // Lost replies retry with the same command ID. The native receipt protects
   // against double application; the user never has to manage the retry.
   useEffect(() => {
     const pending = pendingRef.current;
     if (!enabled || !client || !pending || retryAttempt > 4) return;
-    const timer = setTimeout(() => { if (!inFlight.current && pendingRef.current === pending) void execute(pending, principal, generationRef.current).catch(() => undefined); }, Math.min(8000, 500 * 2 ** retryAttempt));
+    const timer = setTimeout(() => { if (!inFlight.current && pendingRef.current === pending) void execute(pending, generationRef.current).catch(() => undefined); }, Math.min(8000, 500 * 2 ** retryAttempt));
     return () => clearTimeout(timer);
-  }, [client, enabled, execute, pendingMutation, principal, retryAttempt]);
+  }, [client, enabled, execute, pendingMutation, retryAttempt]);
   const setDraft = useCallback((patch: Partial<GraphEditorDraft>) => setDraftState((current) => ({ ...current, ...patch })), []);
   const observePage = useCallback((_page: Pick<GraphPage, 'database' | 'memory' | 'graph_revision'>) => undefined, []);
   const submit = useCallback(async (input: GraphMutationInput): Promise<GraphReceipt> => {
     if (!enabled || !client || !memory.database) invalid('the graph service or database is unavailable.');
     if (inFlight.current) invalid('a relationship change is already in progress.');
-    if (pendingRef.current) await execute(pendingRef.current, principal, generationRef.current);
+    if (pendingRef.current) await execute(pendingRef.current, generationRef.current);
     if (memory.dirty) invalid('save or discard the memory draft first.');
     const source = memory.selectedID; if (source === null || !Number.isSafeInteger(source) || source < 1) invalid('the selected source memory is unavailable.');
     if (!Number.isSafeInteger(input.target_id) || input.target_id < 1) invalid('target ID must be positive.');
@@ -79,8 +77,8 @@ export function useMemoryGraphMutationController(client: HostClient | null, memo
     let payload: GraphMutation;
     if (input.action === 'link') { if (!Number.isFinite(input.strength) || input.strength < 0) invalid('link strength must be finite and nonnegative.'); payload = { command_id: commandID(), database: memory.database, action: 'link', source_id: source!, target_id: input.target_id, relation_type: relation, strength: input.strength, bidirectional: input.bidirectional }; }
     else { if (!Number.isSafeInteger(input.source_id) || input.source_id < 1) invalid('unlink source ID must be positive.'); payload = { command_id: commandID(), database: memory.database, action: 'unlink', source_id: input.source_id, target_id: input.target_id, relation_type: relation, bidirectional: input.bidirectional }; }
-    let raw = ''; if (principal) { try { raw = persistPendingGraphMutation(principal, payload); } catch (cause) { setError(`Local recovery is unavailable: ${messageOf(cause)}. The relationship will still be sent.`); } }
-    const pending = { payload, raw }; setPending(pending); return execute(pending, principal, generationRef.current);
-  }, [client, enabled, execute, memory.database, memory.dirty, memory.selectedID, principal, setPending]);
+    let raw = ''; try { raw = persistPendingGraphMutation(payload); } catch (cause) { setError(`Local recovery is unavailable: ${messageOf(cause)}. The relationship will still be sent.`); }
+    const pending = { payload, raw }; setPending(pending); return execute(pending, generationRef.current);
+  }, [client, enabled, execute, memory.database, memory.dirty, memory.selectedID, setPending]);
   return { busy, crossTargetBusy: busy, pendingMutation, receipt, error, draft, formError, setDraft, setFormError, observePage, submit };
 }

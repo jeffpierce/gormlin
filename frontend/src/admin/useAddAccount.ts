@@ -25,7 +25,7 @@ const pickedCodexSource = (path: string, installationPath: string): DiscoveredCr
     source_id: `codex:user-picked:${installationPath}`, provider: 'codex', kind: 'codex-executable',
     label: path, state: 'found', endpoint: path, installation_path: installationPath, provenance: 'user-picked'
 });
-export function useAddAccount(client: HostClient, principal: string | undefined, active: boolean, revision: number, taken: readonly string[], refreshTopology: () => Promise<ProviderTopologyPayload>, freshSetup = false, existing: ProviderTopologyPayload | null = null) {
+export function useAddAccount(client: HostClient, active: boolean, revision: number, taken: readonly string[], refreshTopology: () => Promise<ProviderTopologyPayload>, freshSetup = false, existing: ProviderTopologyPayload | null = null) {
     const [routeId, setRouteId] = useState<ProviderRouteId>(DEFAULT_PROVIDER_ROUTE);
     const [keyChoice, setKeyChoice] = useState<KeyChoice>('found');
     const [picked, setPicked] = useState<DiscoveredCredentialSource | null>(null);
@@ -53,14 +53,14 @@ export function useAddAccount(client: HostClient, principal: string | undefined,
             }
             sourceWaits.current.clear();
         };
-    }, [principal, active, client]);
+    }, [active, client]);
     const route = providerRoute(routeId);
     // Closing the form ends the session: the discovery hook drops its rows and stops
     // reading, and opening it again is a fresh bounded observation, not a stale one.
-    const discovery = useRouteDiscovery(client, active ? principal : undefined);
+    const discovery = useRouteDiscovery(client, active);
     const setup = useClaudeCodeSetup(client);
     const codexInstall = useCodexInstall(client, active && routeId === 'openai-codex', discovery.recheck, freshSetup ? 'onboarding' : 'admin');
-    const apiKeys: OnboardingAPIKeyController = useOnboardingAPIKeys(principal, client.connectOnboardingAPIKey, freshSetup, client.cancelOnboardingAPIKey);
+    const apiKeys: OnboardingAPIKeyController = useOnboardingAPIKeys(client.connectOnboardingAPIKey, freshSetup, client.cancelOnboardingAPIKey);
     // A path the person picked replaces whatever the host's own search found for that
     // one kind, and is otherwise an ordinary row.
     const sources = useMemo(() => {
@@ -91,7 +91,7 @@ export function useAddAccount(client: HostClient, principal: string | undefined,
         setFilePickError(null);
         setup.close();
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [active, freshSetup, principal]);
+    }, [active, freshSetup]);
     const setRoute = useCallback((next: ProviderRouteId) => {
         setRouteId(next);
         setKeyChoice('found');
@@ -137,7 +137,7 @@ export function useAddAccount(client: HostClient, principal: string | undefined,
         }).catch((e) => setFilePickError(errorText(e)))
             .finally(() => setFilePickPending(false));
     }, [client, filePickPending]);
-    const canConnect = Boolean(principal && !connecting && !cancelPending
+    const canConnect = Boolean(!connecting && !cancelPending
         && setup.panel === 'none' && (screen.source || keyProvider !== undefined && apiKeys.status(keyProvider) !== 'connecting' && apiKeys.value(keyProvider).length > 0));
     const fail = useCallback((line: string) => {
         setConnectError(line);
@@ -158,7 +158,7 @@ export function useAddAccount(client: HostClient, principal: string | undefined,
         try {
             if (screen.source) {
                 const derived = routeForSource(screen.source);
-                if (!derived || !principal) {
+                if (!derived) {
                     fail('This source has no known route.');
                     return null;
                 }
@@ -230,7 +230,7 @@ export function useAddAccount(client: HostClient, principal: string | undefined,
                     accountId: request.account_id, routeInstanceId: request.route_instance_id
                 };
             }
-            else if (keyProvider !== undefined && principal) {
+            else if (keyProvider !== undefined) {
                 const connected = await apiKeys.connect(keyProvider, apiKeyMetadata(keyProvider));
                 if (lifetime.current !== session)
                     return null;
@@ -256,7 +256,7 @@ export function useAddAccount(client: HostClient, principal: string | undefined,
                 setConnecting(false);
         }
         return null;
-    }, [apiKeys, canConnect, client, connecting, fail, keyProvider, principal, refreshTopology, route, screen.source, taken]);
+    }, [apiKeys, canConnect, client, connecting, fail, keyProvider, refreshTopology, route, screen.source, taken]);
     const cancelConnect = useCallback(async () => {
         if (cancelPending)
             return;
