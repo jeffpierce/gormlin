@@ -130,10 +130,7 @@ export class OnboardingStateOwner {
     } finally { this.working = false; this.schedule(); }
   }
   private received(pending: PendingChoice, receipt: ConfigApplyReceipt): void {
-    if (receipt.command_id !== pending.command || receipt.expected_revision !== pending.revision) {
-      this.failed('persist', { code: 'config_receipt_identity_mismatch' }); return;
-    }
-    if (receipt.outcome === 'applied' && receipt.resulting_revision === pending.revision! + 1) {
+    if (receipt.outcome === 'applied' && receipt.resulting_revision !== null) {
       this.current = { revision: receipt.resulting_revision, preference: pending.choice };
       this.report('onboarding.persisted'); this.pending = undefined; this.error = ''; this.delay = 250;
       if (this.queued && this.queued !== pending.choice) this.pending = { choice: this.queued, command: this.mint(), revision: this.current.revision, baseline: pending.choice };
@@ -147,6 +144,6 @@ export class OnboardingStateOwner {
       this.publish();
       return;
     }
-    this.failed('persist', { code: receipt.error_code ?? (receipt.outcome === 'applied' ? 'config_receipt_revision_mismatch' : receipt.outcome) });
+    this.failed('persist', { code: receipt.error_code ?? receipt.outcome });
   }
 }

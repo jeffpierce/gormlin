@@ -61,7 +61,7 @@ export function ReviewFeedbackButton({ proposal, runId, journal, stale, onRefres
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (flight.current || !journal.qualified) return;
+    if (flight.current) return;
     if (invalidState) return;
     if (validation !== '') { setError(validation); return; }
     flight.current = true; setBusy(true); setError('');
@@ -77,7 +77,7 @@ export function ReviewFeedbackButton({ proposal, runId, journal, stale, onRefres
     } finally { flight.current = false; setBusy(false); }
   };
 
-  const submitDisabled = busy || !journal.qualified || invalidState || validation !== '';
+  const submitDisabled = busy || invalidState || validation !== '';
   return <>
     <button ref={buttonRef} type="button" disabled={invalidState} aria-label={invalidState ? 'Request changes unavailable for this proposal state' : undefined} onClick={() => setOpen(true)}>Request changes</button>
     <Modal open={open} onClose={() => setOpen(false)} title="Request changes" returnFocusRef={buttonRef} initialFocusRef={textareaRef} className="reviewFeedback__modal">

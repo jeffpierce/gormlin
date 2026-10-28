@@ -47,7 +47,6 @@ export function useRouteModels(client: HostClient, target: { readonly accountId:
         const reply = await client.listSourceModels({ command_id: crypto.randomUUID(), account_id: target.accountId,
           route_instance_id: target.routeInstanceId, ...(force ? { force: true } : {}) });
         if (!valid()) return;
-        if (reply.account_id !== target.accountId || reply.route_instance_id !== target.routeInstanceId) throw { code: 'source_models_identity_mismatch' };
         setState({ choices: modelChoices(reply.models), listing: false, observed: reply.inventory_observed,
           failure: reply.inventory_observed ? null : reply.cause_type ?? 'inventory_not_observed', inventory: reply });
         if (!reply.inventory_observed) {

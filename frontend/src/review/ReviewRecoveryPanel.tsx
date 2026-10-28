@@ -45,7 +45,7 @@ export function ReviewRecoveryPanel({ client, proposal, runId, journal, onRefres
   useEffect(() => { setObservation(null); setError(''); }, [proposal.proposal_id, proposal.revision]);
 
   const inspect = async () => {
-    if (flight.current || !journal.qualified) return;
+    if (flight.current) return;
     flight.current = true;
     const captured = identity.current;
     const current = () => mounted.current && same(identity.current, captured);
@@ -62,7 +62,7 @@ export function ReviewRecoveryPanel({ client, proposal, runId, journal, onRefres
   /** Retry the exact saved command for this one action; it never substitutes another action's command. */
   const retry = async (action: RecoveryAction) => {
     const pending = pendingFor(action);
-    if (!pending || flight.current || !journal.qualified) return;
+    if (!pending || flight.current) return;
     flight.current = true; setBusy(true); setError('');
     try { const receipt = await journal.retry(pending); if (receipt.state === 'uncertain') setError(receipt.error || 'The outcome remains uncertain.'); onRefresh(); }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Recovery outcome is unknown. Retry keeps the same command identity.'); }
@@ -70,13 +70,13 @@ export function ReviewRecoveryPanel({ client, proposal, runId, journal, onRefres
   };
   /** A current human action always has its own command; exact old retries stay explicit. */
   const act = async (action: RecoveryAction) => {
-    if (flight.current || !journal.qualified) return;
+    if (flight.current) return;
     flight.current = true; setBusy(true); setError('');
     try { const receipt = await journal.submit({ action, proposal }, runId); if (receipt.state === 'uncertain') setError(receipt.error || 'The outcome remains uncertain.'); onRefresh(); }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Recovery outcome is unknown. Retry keeps the same command identity.'); }
     finally { flight.current = false; setBusy(false); }
   };
-  const controlsDisabled = busy || !journal.qualified;
+  const controlsDisabled = busy;
   const reconcileAction = reverting ? 'reconcile_revert' : 'reconcile';
   const repositoryResults = observation?.repository_results;
   const hasRepositoryResults = Boolean(repositoryResults?.length);

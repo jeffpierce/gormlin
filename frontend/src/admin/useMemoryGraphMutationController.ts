@@ -39,7 +39,7 @@ export function useMemoryGraphMutationController(client: HostClient | null, memo
   const execute = useCallback(async (pending: { payload: GraphMutation; raw: string }, owner: string | undefined, generation: number): Promise<GraphReceipt> => {
     if (!client || inFlight.current) throw new Error('A relationship change is already in progress.');
     inFlight.current = true; if (mounted.current) { setBusy(true); setError(null); }
-    const active = (): boolean => mounted.current && principalRef.current === owner && generationRef.current === generation;
+    const active = (): boolean => mounted.current && generationRef.current === generation;
     try {
       const result = await client.palaceGraphMutate(pending.payload);
       if (owner && pending.raw) { try { retirePendingGraphMutation(owner, pending.raw); } catch { /* The host receipt is authoritative. */ } }

@@ -159,7 +159,7 @@ export function DAGStopDiagnostics({ client }: DAGStopDiagnosticsProps) {
         {replayCommand && <button type="button" onClick={replayStop} disabled={requestState === 'pending'}>Check original Stop command</button>}
         <p>Request state: <strong>{requestState}</strong>{requestState === 'uncertain' ? ' · effect and reply are unknown; replay the exact command.' : ''}</p>
         {requestError && <p role="alert">Stop {requestState === 'uncertain' ? 'reply is uncertain' : 'was refused'}: <code>{requestError.code}</code> {requestError.message}</p>}
-        {receipt && <dl><dt>Disposition</dt><dd>{receipt.disposition}{receipt.replayed ? ' · replayed' : ''}</dd><dt>Receipt</dt><dd><code>{receipt.receipt_id}</code></dd><dt>Catalog revision</dt><dd>{receipt.revision}</dd></dl>}
+        {receipt && <dl><dt>Disposition</dt><dd>{receipt.disposition}</dd><dt>Receipt</dt><dd><code>{receipt.receipt_id}</code></dd><dt>Catalog revision</dt><dd>{receipt.revision}</dd></dl>}
       </div>}
     </div>}
   </section>;

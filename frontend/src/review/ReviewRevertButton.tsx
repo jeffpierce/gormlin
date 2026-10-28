@@ -6,7 +6,7 @@ export function ReviewRevertButton({ proposal, runId, journal, onRefresh }: { re
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const flight = useRef(false);
-  const disabled = busy || !journal.qualified;
+  const disabled = busy;
   const revert = async () => {
     if (disabled || flight.current) return;
     flight.current = true; setBusy(true); setError('');

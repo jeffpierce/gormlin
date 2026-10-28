@@ -62,7 +62,6 @@ export function usePolicyParks(client: HostClient, active: boolean): PolicyParkC
     try {
       const receipt: PolicyParkRulingReceipt = await client.rulePolicyPark(command);
       if (!mounted.current) return;
-      if (receipt.operation_id !== park.operation_id) throw new Error('The policy park ruling receipt was for a different operation.');
       setRetained(null); setMutationError(null);
     } catch (cause) {
       if (mounted.current) { if (!uncertain(cause)) setRetained(null); setMutationError(message(cause)); }

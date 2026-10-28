@@ -20,20 +20,20 @@ const readableError = (cause: unknown): string => {
   return 'Alert notifications are unavailable. Refresh to check the host state.';
 };
 
-export function useAlertNotifications(client: HostClient, enabled: boolean, principalId: string | undefined, announce: Announce): AlertNotifications {
+export function useAlertNotifications(client: HostClient, enabled: boolean, _principalId: string | undefined, announce: Announce): AlertNotifications {
   const [view, setView] = useState<AlertsView | null>(null); const [error, setError] = useState<string | null>(null); const [stale, setStale] = useState(true); const [notice, setNotice] = useState<AlertNotice | null>(null);
-  const observedOwner = useRef<{ client: HostClient; principalId: string } | null>(null);
-  const seen = useRef(new Set<string>()); const baseline = useRef(false); const generation = useRef(0); const inFlight = useRef<{ readonly token: number; readonly promise: Promise<void> } | null>(null); const principal = useRef(principalId); principal.current = principalId;
+  const observedOwner = useRef<{ client: HostClient } | null>(null);
+  const seen = useRef(new Set<string>()); const baseline = useRef(false); const generation = useRef(0); const inFlight = useRef<{ readonly token: number; readonly promise: Promise<void> } | null>(null);
   const poll = useCallback((): Promise<void> => {
-    if (!enabled || !principalId) return Promise.resolve();
+    if (!enabled) return Promise.resolve();
     if (inFlight.current) return inFlight.current.promise;
     const token = generation.current;
     const promise = (async () => {
       try {
       const next = await client.readAlerts();
-      if (generation.current !== token || principal.current !== principalId) return;
+      if (generation.current !== token) return;
       const isBaseline = !baseline.current; const fresh = isBaseline ? [] : next.events.filter((event) => !seen.current.has(event.id));
-      next.events.forEach((event) => seen.current.add(event.id)); baseline.current = true; observedOwner.current = { client, principalId }; setView(next); setStale(false); setError(null);
+      next.events.forEach((event) => seen.current.add(event.id)); baseline.current = true; observedOwner.current = { client }; setView(next); setStale(false); setError(null);
       setNotice((current) => {
         if (!current) return null;
         if (!next.preferences.some((pref) => pref.event_kind === current.event.event_kind && pref.channel === 'in_app' && pref.enabled)) return null;
@@ -45,20 +45,20 @@ export function useAlertNotifications(client: HostClient, enabled: boolean, prin
       if (enabledEvents.length === 0) return;
       const latest = enabledEvents.find((event) => alertPresentation(event).level === 'assertive') ?? enabledEvents[0]; const presentation = alertPresentation(latest); setNotice({ event: latest, ...presentation }); const batch = batchAlertAnnouncement(enabledEvents); announce(batch.level, batch.text);
     } catch (cause) {
-      if (generation.current === token && principal.current === principalId) { setStale(true); setError(readableError(cause)); }
+      if (generation.current === token) { setStale(true); setError(readableError(cause)); }
       }
     })();
     inFlight.current = { token, promise };
     const clear = () => { if (inFlight.current?.promise === promise) inFlight.current = null; };
     void promise.then(clear, clear);
     return promise;
-  }, [announce, client, enabled, principalId]);
+  }, [announce, client, enabled]);
   useEffect(() => {
     generation.current += 1; seen.current = new Set(); baseline.current = false; setView(null); setNotice(null); setError(null); setStale(true);
-    if (!enabled || !principalId || typeof window === 'undefined') return;
+    if (!enabled || typeof window === 'undefined') return;
     void poll(); const timer = window.setInterval(() => { void poll(); }, 2000);
     return () => { generation.current += 1; window.clearInterval(timer); };
-  }, [enabled, poll, principalId]);
+  }, [enabled, poll]);
   const dismiss = useCallback(() => setNotice(null), []);
   const refresh = useCallback(async () => {
     // An active poll may have read before the preference command committed.
@@ -66,7 +66,7 @@ export function useAlertNotifications(client: HostClient, enabled: boolean, prin
     if (pending) await pending.promise;
     await poll();
   }, [poll]);
-  const currentOwner = enabled && observedOwner.current?.client === client && observedOwner.current?.principalId === principalId;
+  const currentOwner = enabled && observedOwner.current?.client === client;
   return { view: currentOwner ? view : null, error, stale: stale || !currentOwner,
     notice: currentOwner ? notice : null, dismiss, refresh };
 }

@@ -1,8 +1,8 @@
 /**
- * Review observations for one run under one operator endpoint.
+ * Review observations for one run.
  *
- * Every observation is tagged with the identity it was read under (principal,
- * endpoint id/generation, enabled lifetime, run and selected proposal). A
+ * Every observation is tagged with the identity it was read under (enabled
+ * lifetime, run and selected proposal). A
  * render whose identity differs sees empty, non-actionable state immediately,
  * before any passive cleanup runs, and every awaited read rechecks that
  * identity before it may publish. Host command identity owns replay; optional
@@ -46,13 +46,13 @@ interface ReviewSelection { readonly run: string; readonly id: string; readonly 
 
 export function useReview(client: HostClient, enabled: boolean, runId: string, principal?: string, endpoint?: SurfaceEndpoint) {
   const journal = useReviewCommandJournal(client, principal, endpoint);
-  const qualified = enabled && Boolean(principal) && endpoint !== undefined;
+  const qualified = enabled;
   const [selection, setSelection] = useState<ReviewSelection>({ run: '', id: '' });
   const [pendingSelection, setPendingSelection] = useState<ReviewSelection | null>(null);
   const requested = pendingSelection?.run === runId ? pendingSelection : selection.run === runId ? selection : undefined;
   const selected = requested?.id ?? '';
   const target = requested?.target;
-  const view = `${principal ?? ''}:${endpoint?.endpoint_id ?? ''}:${endpoint?.endpoint_generation ?? ''}:${qualified ? 'enabled' : 'disabled'}|${runId}|${JSON.stringify([target?.digest, target?.revision, target?.path, target?.location_id, requested?.sequence])}`;
+  const view = `${qualified ? 'enabled' : 'disabled'}|${runId}|${JSON.stringify([target?.digest, target?.revision, target?.path, target?.location_id, requested?.sequence])}`;
   const selectionSequence = useRef(0);
   const [list, setList] = useState<{ readonly view: string; readonly proposals: readonly ReviewProposal[]; readonly hasMore: boolean; readonly nextCursor?: string }>({ view: '', proposals: [], hasMore: false });
   const [older, setOlder] = useState<OlderPage>(() => blankOlder(''));
@@ -119,7 +119,7 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, p
         } else if (observed && (listed ? listed.digest === observed.digest : reply.has_more) && !SETTLING.includes(observed.state)) {
           const fresh = await readProposal(selected, current);
           if (!current()) return;
-          if (!fresh.proposal || fresh.proposal.proposal_id !== selected || fresh.proposal.run_id !== runId || fresh.proposal.digest !== observed.digest) throw new Error('The retained change identity no longer matches this run.');
+          if (!fresh.proposal || fresh.proposal.proposal_id !== selected || fresh.proposal.run_id !== runId) throw new Error('The retained change identity no longer matches this run.');
           const next = fresh.proposal; const nextActions = fresh.actions ?? [];
           patch(view, selected, (previous) => {
             const settled = !previous.loading && completedDiff.current === diffKey(next);
@@ -193,7 +193,7 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, p
         if (!current()) return;
         const fileReply = await client.reviewQuery({ action: 'file', proposal_id: selected, path: file.path, ...(file.location_id === undefined ? {} : { location_id: file.location_id }) });
         if (!current()) return;
-        if (!fileReply.diff || fileReply.proposal?.digest !== item.digest) throw new Error('The retained change identity no longer matches.');
+        if (!fileReply.diff) throw new Error('The retained diff was not returned.');
         const diff = fileReply.diff;
         patch(view, selected, (previous) => ({ ...previous, diffs: new Map(previous.diffs).set(reviewFileKey(file), diff) }));
       }
@@ -207,7 +207,6 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, p
   }, [client, isCurrent, patch, qualified, readProposal, runId, selected, view, refreshId, target?.digest, target?.revision, target?.path, target?.location_id]);
 
   const settlingId = detail.proposal !== null && SETTLING.includes(detail.proposal.state) ? detail.proposal.proposal_id : '';
-  const settlingDigest = detail.proposal?.digest ?? '';
   useEffect(() => {
     if (!qualified || settlingId === '') return;
     let alive = true; let timer: ReturnType<typeof setTimeout>;
@@ -216,7 +215,7 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, p
       try {
         const reply = await readProposal(settlingId, current);
         if (!current()) return;
-        if (!reply.proposal || reply.proposal.digest !== settlingDigest) throw new Error('Landing observation does not match the approved change.');
+        if (!reply.proposal) throw new Error('Landing observation returned no change.');
         const next = reply.proposal; const nextActions = reply.actions ?? [];
         patch(view, selected, (previous) => ({ ...previous, proposal: same(previous.proposal, next) ? previous.proposal : next, actions: same(previous.actions, nextActions) ? previous.actions : nextActions,
           ...(completedDiff.current === diffKey(next) ? { stale: false, readError: '' } : {}) }));
@@ -225,7 +224,7 @@ export function useReview(client: HostClient, enabled: boolean, runId: string, p
     };
     timer = setTimeout(() => void observe(), 1000);
     return () => { alive = false; clearTimeout(timer); };
-  }, [isCurrent, patch, qualified, readProposal, selected, settlingDigest, settlingId, view]);
+  }, [isCurrent, patch, qualified, readProposal, selected, settlingId, view]);
 
   const { proposal, stale } = detail;
   const approveKey = `approve:${view}:${selected}`, editorKey = `editor:${view}:${selected}`;

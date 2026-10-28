@@ -64,30 +64,30 @@ function validFeedbackReceipt(value: unknown): value is ReviewFeedbackReceipt {
     && (value.execution_detail === undefined || boundedText(value.execution_detail, MAX_PATH_BYTES));
 }
 
-/** A receipt is only retained when it names this exact command, proposal and action. */
+/** A receipt is retained only when it is well formed. */
 export function validReceipt(value: unknown, command: ReviewCommand): value is ReviewActionReceipt {
   if (!plainObject(value) || !onlyKeys(value, ['feedback', 'repository_results', 'task_id', 'command_id', 'proposal_id', 'action', 'state', 'commit', 'error'])) return false;
-  return id(value.task_id) && value.command_id === command.command_id && value.proposal_id === command.proposal_id && value.action === command.action
+  return id(value.task_id) && id(value.command_id) && id(value.proposal_id) && REVIEW_JOURNAL_ACTIONS.includes(value.action as ReviewJournalAction)
     && RECEIPT_STATES.includes(value.state as string) && optionalId(value.commit)
     && (value.error === undefined || boundedText(value.error, MAX_PATH_BYTES))
     && (value.repository_results === undefined || validReviewRepositoryResults(value.repository_results))
     && (value.feedback === undefined || (command.action === 'request_changes' && validFeedbackReceipt(value.feedback)));
 }
 
-export function validEntry(value: unknown, principal: string): value is ReviewJournalEntry {
+export function validEntry(value: unknown): value is ReviewJournalEntry {
   if (!plainObject(value) || !onlyKeys(value, ['schema_version', 'principal_id', 'run_id', 'proposal_id', 'revision', 'digest', 'action', 'command', 'receipt'])) return false;
-  if (value.schema_version !== REVIEW_JOURNAL_SCHEMA || value.principal_id !== principal || !id(value.run_id) || !validCommand(value.command)) return false;
+  if (value.schema_version !== REVIEW_JOURNAL_SCHEMA || !id(value.run_id) || !validCommand(value.command)) return false;
   const command = value.command;
   return value.proposal_id === command.proposal_id && value.revision === command.revision && value.digest === command.digest && value.action === command.action
     && (value.receipt === undefined || validReceipt(value.receipt, command));
 }
 
 /** Decode one stored record. Returns null for anything that is not exactly a valid entry. */
-export function decodeEntry(raw: string, principal: string): ReviewJournalEntry | null {
+export function decodeEntry(raw: string): ReviewJournalEntry | null {
   if (raw.length > MAX_RECORD_BYTES || byteLength(raw) > MAX_RECORD_BYTES) return null;
   let value: unknown;
   try { value = JSON.parse(raw); } catch { return null; }
-  return validEntry(value, principal) ? value : null;
+  return validEntry(value) ? value : null;
 }
 
 /** Canonical field order so save/read-back can compare exact strings. */
@@ -98,10 +98,6 @@ export function encodeEntry(entry: ReviewJournalEntry): string {
   return JSON.stringify({ schema_version: REVIEW_JOURNAL_SCHEMA, principal_id: entry.principal_id, run_id: entry.run_id, proposal_id: command.proposal_id,
     revision: command.revision, digest: command.digest, action: command.action, command, ...(entry.receipt === undefined ? {} : { receipt: entry.receipt }) });
 }
-
-export const sameCommand = (left: ReviewCommand, right: ReviewCommand): boolean =>
-  left.command_id === right.command_id && left.proposal_id === right.proposal_id && left.revision === right.revision && left.digest === right.digest
-  && left.action === right.action && left.path === right.path && left.location_id === right.location_id && left.feedback === right.feedback;
 
 /** A verified receipt settles the local retry record unless the host itself reported uncertainty. */
 export const isUnresolved = (entry: ReviewJournalEntry): boolean => entry.receipt === undefined || entry.receipt.state === 'uncertain';

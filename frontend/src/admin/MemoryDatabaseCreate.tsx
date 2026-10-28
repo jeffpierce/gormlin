@@ -33,8 +33,8 @@ export function MemoryDatabaseCreate({ client, controller, blocked, onBusyChange
       setPending(null);
       const observed = await controller.refreshDatabases(receipt.database.name);
       setStatus(observed
-        ? `${receipt.replayed ? 'Replayed' : 'Created'} ${receipt.database.name}; it is selected in the saved database list.`
-        : `${receipt.replayed ? 'Replayed' : 'Created'} ${receipt.database.name} at ${receipt.saved_at}. Refresh the database list to check its current availability.`);
+        ? `Created ${receipt.database.name}; it is selected in the saved database list.`
+        : `Created ${receipt.database.name} at ${receipt.saved_at}. Refresh the database list to check its current availability.`);
       if (observed) { setName(''); setDescription(''); }
     } catch (cause) {
       const code = codeOf(cause);

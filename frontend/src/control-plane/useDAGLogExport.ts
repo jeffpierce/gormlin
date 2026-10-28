@@ -56,7 +56,7 @@ export function useDAGLogExport(client: HostClient, run: DAGRunSnapshot | undefi
     life.current.mounted = true;
     life.current.epoch++;
     flight.current = null;
-    stored.current = principal && run ? readPending(principal, run.run_id) : { pending: null, raw: null, blocked: false };
+    stored.current = run ? readPending(principal, run.run_id) : { pending: null, raw: null, blocked: false };
     localReceipt.current = null;
     setReceipt(null); setPending(stored.current.pending); setBlocked(stored.current.blocked);
     setBusy(false); setNotice('');
@@ -64,7 +64,7 @@ export function useDAGLogExport(client: HostClient, run: DAGRunSnapshot | undefi
     return () => { life.current.mounted = false; life.current.epoch++; };
   }, [principal, run?.run_id]);
   const current = useCallback((epoch: number, command: PendingDAGLogExport) => life.current.mounted
-    && epoch === life.current.epoch && scope.current.principal === command.principal_id
+    && epoch === life.current.epoch
     && scope.current.run?.run_id === command.run_id, []);
   const acknowledge = (next: DAGLogExportReceipt) => { localReceipt.current = next; setReceipt(next); };
   const transmit = useCallback(async (command: PendingDAGLogExport, raw: string | null) => {
@@ -92,7 +92,7 @@ export function useDAGLogExport(client: HostClient, run: DAGRunSnapshot | undefi
   }, [client, current]);
   const exportLog = useCallback(() => {
     const selected = scope.current;
-    if (!selected.principal || !selected.run || flight.current || stored.current.blocked) return;
+    if (!selected.run || flight.current || stored.current.blocked) return;
     let command = stored.current.pending;
     if (!command) {
       command = { principal_id: selected.principal, command_id: crypto.randomUUID(), run_id: selected.run.run_id, expected_run_revision: selected.run.revision };
@@ -131,6 +131,6 @@ export function useDAGLogExport(client: HostClient, run: DAGRunSnapshot | undefi
     }
   }, [client, current]);
   const hostReceipt = run?.log_export;
-  const scopedHost = hostReceipt?.principal_id === principal && hostReceipt.run_id === run?.run_id ? hostReceipt : null;
+  const scopedHost = hostReceipt?.run_id === run?.run_id ? hostReceipt : null;
   return { pending, receipt: receipt ?? scopedHost, busy, blocked, error, notice, exportLog, copyPath };
 }

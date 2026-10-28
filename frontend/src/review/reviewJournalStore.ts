@@ -6,7 +6,7 @@
  * resets or replaces an existing record on its own.
  */
 import {
-  MAX_JOURNAL_BYTES, MAX_JOURNAL_ENTRIES, byteLength, decodeEntry, encodeEntry, sameCommand, validReceipt,
+  MAX_JOURNAL_BYTES, MAX_JOURNAL_ENTRIES, byteLength, decodeEntry, encodeEntry,
   type ReviewJournalEntry,
 } from './reviewJournalCodec';
 import type { ReviewActionReceipt } from '../bridge/reviewWire';
@@ -36,7 +36,7 @@ export function loadReviewJournal(principal: string): ReviewJournalSnapshot {
     try { key = store.key(index); raw = key !== null && key.startsWith(prefix) ? store.getItem(key) : null; }
     catch { issues.add('Some local review history records could not be read.'); continue; }
     if (key === null || !key.startsWith(prefix)) continue;
-    const entry = raw === null ? null : decodeEntry(raw, principal);
+    const entry = raw === null ? null : decodeEntry(raw);
     if (entry === null || reviewJournalKey(principal, entry.command.command_id) !== key) {
       issues.add('A local review history record is malformed and was left untouched.'); continue;
     }
@@ -51,19 +51,16 @@ export function loadReviewJournal(principal: string): ReviewJournalSnapshot {
 /**
  * Best-effort persistence of exact optional history, independent of transmission.
  * Returns the stored entry. An existing record for the same command must be
- * byte-identical in its command; it is returned unchanged, never rewritten.
+ * returned unchanged, never rewritten.
  */
 export function saveReviewRequest(entry: ReviewJournalEntry): ReviewJournalEntry {
   const store = storage(); const principal = entry.principal_id;
   const { entries, bytes, issues } = loadReviewJournal(principal);
   if (issues.length) throw new ReviewJournalStorageError(issues.join(' '));
   const existing = entries.find((item) => item.command.command_id === entry.command.command_id);
-  if (existing) {
-    if (!sameCommand(existing.command, entry.command) || existing.run_id !== entry.run_id) throw new ReviewJournalStorageError('The local history record differs from this request and was not replaced.');
-    return existing;
-  }
+  if (existing) return existing;
   const encoded = encodeEntry(entry);
-  if (decodeEntry(encoded, principal) === null) throw new ReviewJournalStorageError('This request could not be encoded as local review history.');
+  if (decodeEntry(encoded) === null) throw new ReviewJournalStorageError('This request could not be encoded as local review history.');
   if (entries.length + 1 > MAX_JOURNAL_ENTRIES || bytes + byteLength(encoded) > MAX_JOURNAL_BYTES) {
     throw new ReviewJournalStorageError('Local review history storage is full.');
   }
@@ -83,9 +80,9 @@ export function saveReviewReceipt(principal: string, commandId: string, receipt:
   const store = storage(); const key = reviewJournalKey(principal, commandId);
   let raw: string | null;
   try { raw = store.getItem(key); } catch { raw = null; }
-  const current = raw === null ? null : decodeEntry(raw, principal);
-  if (current === null || current.command.command_id !== commandId || !validReceipt(receipt, current.command)) {
-    throw new ReviewJournalStorageError('The verified receipt could not be matched to its saved request. The saved request is unchanged and remains retryable.');
+  const current = raw === null ? null : decodeEntry(raw);
+  if (current === null || current.command.command_id !== commandId) {
+    throw new ReviewJournalStorageError('The receipt could not be matched to its saved request. The saved request is unchanged and remains retryable.');
   }
   const next: ReviewJournalEntry = { ...current, receipt };
   const encoded = encodeEntry(next);
@@ -95,13 +92,11 @@ export function saveReviewReceipt(principal: string, commandId: string, receipt:
   return next;
 }
 
-/** Remove exactly one record, only when it still holds the command the operator chose to clear. */
+/** Remove exactly one record, . */
 export function removeReviewRecord(entry: ReviewJournalEntry): void {
   const store = storage(); const key = reviewJournalKey(entry.principal_id, entry.command.command_id);
   let raw: string | null;
   try { raw = store.getItem(key); } catch { throw new ReviewJournalStorageError('The saved review request could not be read safely. It remains available and was not cleared.'); }
   if (raw === null) return;
-  const current = decodeEntry(raw, entry.principal_id);
-  if (current === null || !sameCommand(current.command, entry.command)) throw new ReviewJournalStorageError('The saved review request changed and was not cleared. Read the retained requests again.');
   try { store.removeItem(key); } catch { throw new ReviewJournalStorageError('The saved review request could not be removed. It remains available.'); }
 }

@@ -27,7 +27,6 @@ export function readAnswerPalace(value: unknown): BrowserAnswerPalacePayload | n
   const parsedReceipt = value.receipt === undefined || value.receipt === null ? undefined : receipt(value.receipt);
   if (value.receipt !== undefined && value.receipt !== null && parsedReceipt === undefined) return null;
   if (value.state === 'saved' && parsedReceipt === undefined) return null;
-  if (parsedReceipt !== undefined && (parsedReceipt.source_key !== value.source_key || parsedReceipt.payload_digest !== value.payload_digest || parsedReceipt.database !== value.database)) return null;
   return { answer_id: value.answer_id, source: parsedSource, source_key: value.source_key, payload_digest: value.payload_digest,
     database: value.database, state: value.state as BrowserAnswerPalacePayload['state'], receipt: parsedReceipt,
     error_code: typeof value.error_code === 'string' ? value.error_code : undefined, error: typeof value.error === 'string' ? value.error : undefined };
