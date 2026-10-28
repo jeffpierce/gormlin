@@ -23,7 +23,7 @@ const feedback = (enrollment, wake = 1) => ({ work_origin_id: 'origin', operatio
 const command = { command_id: 'command', proposal_id: 'proposal', revision: 1, digest: 'digest', action: 'request_changes', feedback: 'Please revise.' };
 const action = (receipt) => ({ task_id: 'task', command_id: command.command_id, proposal_id: command.proposal_id, action: command.action, state: 'queued', feedback: receipt });
 const client = (receipt) => reviewRequests(async (kind) => kind === 'command' ? action(receipt) : { has_more: false, actions: [action(receipt)] });
-const entryRaw = (receipt) => JSON.stringify({ schema_version: REVIEW_JOURNAL_SCHEMA, principal_id: 'operator', run_id: 'run', proposal_id: 'proposal', revision: 1, digest: 'digest', action: 'request_changes', command, receipt: action(receipt) });
+const entryRaw = (receipt) => JSON.stringify({ schema_version: REVIEW_JOURNAL_SCHEMA, run_id: 'run', proposal_id: 'proposal', revision: 1, digest: 'digest', action: 'request_changes', command, receipt: action(receipt) });
 
 test('authoritative-inbox feedback with absent legacy enrollment parses in command, query and retained journal receipts', async () => {
   const absentLegacyEnrollment = feedback(0);
@@ -31,19 +31,19 @@ test('authoritative-inbox feedback with absent legacy enrollment parses in comma
   assert.deepEqual(parsed.feedback, absentLegacyEnrollment);
   const queried = await client(absentLegacyEnrollment).reviewQuery({ action: 'list' });
   assert.deepEqual(queried.actions[0].feedback, absentLegacyEnrollment);
-  assert.ok(decodeEntry(entryRaw(absentLegacyEnrollment), 'operator'));
+  assert.ok(decodeEntry(entryRaw(absentLegacyEnrollment)));
   const historical = feedback(23);
   assert.deepEqual((await client(historical).reviewCommand(command)).feedback, historical);
   assert.deepEqual((await client(historical).reviewQuery({ action: 'list' })).actions[0].feedback, historical);
-  assert.ok(decodeEntry(entryRaw(historical), 'operator'));
+  assert.ok(decodeEntry(entryRaw(historical)));
 });
 
 test('invalid enrollment values and nonpositive wake sequences remain rejected by wire and journal decoders', async () => {
   for (const invalid of [-1, 1.5, Number.MAX_SAFE_INTEGER + 1, undefined]) {
     await assert.rejects(client(feedback(invalid)).reviewCommand(command));
     await assert.rejects(client(feedback(invalid)).reviewQuery({ action: 'list' }));
-    assert.equal(decodeEntry(entryRaw(feedback(invalid)), 'operator'), null);
+    assert.equal(decodeEntry(entryRaw(feedback(invalid))), null);
   }
   await assert.rejects(client(feedback(0, 0)).reviewCommand(command));
-  assert.equal(decodeEntry(entryRaw(feedback(0, 0)), 'operator'), null);
+  assert.equal(decodeEntry(entryRaw(feedback(0, 0))), null);
 });
