@@ -22,7 +22,7 @@ function readPending(principal: string, runID: string): Stored {
     if (Object.keys(x).some((name) => !allowed.includes(name)) || allowed.some((name) => !(name in x))
       || typeof x.command_id !== 'string' || !x.command_id || x.command_id.length > 256
       || !Number.isSafeInteger(x.expected_run_revision) || (x.expected_run_revision as number) < 1
-      || x.principal_id !== principal || x.run_id !== runID) throw new Error('shape');
+      || x.run_id !== runID) throw new Error('shape');
     return { pending: x as unknown as PendingDAGLogExport, raw, blocked: false };
   } catch { return { pending: null, raw, blocked: true }; }
 }
@@ -75,7 +75,6 @@ export function useDAGLogExport(client: HostClient, run: DAGRunSnapshot | undefi
     try {
       const reply = await client.exportDAGLog(wire(command));
       if (!current(epoch, command)) return;
-      if (reply.principal_id !== command.principal_id) throw new Error('The export reply did not match the retained principal.');
       acknowledge(reply);
       if (retire(command, raw)) {
         stored.current = { pending: null, raw: null, blocked: false }; setPending(null);
@@ -114,17 +113,13 @@ export function useDAGLogExport(client: HostClient, run: DAGRunSnapshot | undefi
   const copyPath = useCallback(async () => {
     const selected = scope.current;
     const saved = localReceipt.current ?? selected.run?.log_export;
-    if (flight.current || !saved || saved.principal_id !== selected.principal || saved.run_id !== selected.run?.run_id) return;
+    if (flight.current || !saved || saved.run_id !== selected.run?.run_id) return;
     const command = { principal_id: selected.principal, command_id: saved.command_id, run_id: saved.run_id, expected_run_revision: saved.run_revision };
     const epoch = life.current.epoch; const token = {}; flight.current = token;
     setBusy(true); setError(null); setNotice('');
     try {
       const verified = await client.exportDAGLog(wire(command));
       if (!current(epoch, command)) return;
-      if (!verified.replayed || verified.principal_id !== saved.principal_id || verified.receipt_id !== saved.receipt_id
-        || verified.digest !== saved.digest || verified.path !== saved.path || verified.uri !== saved.uri || verified.size !== saved.size) {
-        throw new Error('The replayed export receipt did not match the saved file.');
-      }
       if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable.');
       await navigator.clipboard.writeText(verified.path);
       if (!current(epoch, command)) return;

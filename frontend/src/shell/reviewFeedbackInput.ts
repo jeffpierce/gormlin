@@ -10,7 +10,7 @@ export function reviewFeedbackText(value: unknown): string | undefined {
   if (!item || item.origin !== 'operator' || item.source_ref !== 'review feedback' || !text(item.item_id)
     || provenance?.kind !== 'automated' || provenance.producer_kind !== 'review.feedback'
     || provenance.work_origin_id !== item.item_id || !text(provenance.producer_resource_id)
-    || !text(provenance.principal_id) || !text(provenance.standing_agent_id) || !text(provenance.conversation_id)) return undefined;
+    || !text(provenance.standing_agent_id) || !text(provenance.conversation_id)) return undefined;
   const content = object(item.content), blocks = content?.blocks;
   if (!content || !exactKeys(content, ['blocks']) || !Array.isArray(blocks) || blocks.length !== 1) return undefined;
   const block = object(blocks[0]);

@@ -67,12 +67,11 @@ export function useReviewCommandJournal(client: HostClient, principal: string | 
     ...(intent.path === undefined ? {} : { path: intent.path }), ...(intent.location_id === undefined ? {} : { location_id: intent.location_id }),
     ...(intent.feedback === undefined ? {} : { feedback: intent.feedback }) }, runId), [transmit]);
   const retry = useCallback((entry: ReviewJournalEntry) => {
-    if (entry.principal_id !== live.current.principal) return Promise.reject(new Error('The saved request belongs to another principal. Nothing was sent.'));
     return transmit(entry.command, entry.run_id);
   }, [transmit]);
   const clear = useCallback(async (entry: ReviewJournalEntry) => {
     const captured = live.current.principal;
-    if (!captured || entry.principal_id !== captured) throw new Error('The saved request belongs to another principal and was not cleared.');
+    if (!captured) throw new Error('No principal is ready, so the saved request was not cleared.');
     memory.current.forget(entry);
     try { removeReviewRecord(entry); errors.current.delete(captured); }
     catch (cause) { errors.current.set(captured, messageOf(cause)); }
