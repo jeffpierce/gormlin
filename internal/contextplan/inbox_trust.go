@@ -1,6 +1,8 @@
 package contextplan
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 
@@ -32,9 +34,10 @@ func projectInboxTrust(req seam.DispatchRequest) (seam.DispatchRequest, error) {
 			}
 			if untrustedInboxItem(item) {
 				projected = true
-				out.Blocks = append(out.Blocks, sourceBegin(item.ItemID, item.Origin, item.SourceRef))
+				nonce := frameNonce()
+				out.Blocks = append(out.Blocks, sourceBegin(nonce, item.ItemID, item.Origin, item.SourceRef))
 				out.Blocks = append(out.Blocks, escapeSourceText(item.Content.Blocks)...)
-				out.Blocks = append(out.Blocks, sourceEnd(item.ItemID))
+				out.Blocks = append(out.Blocks, sourceEnd(nonce, item.ItemID))
 			} else {
 				out.Blocks = append(out.Blocks, item.Content.Blocks...)
 			}
@@ -99,16 +102,25 @@ func untrustedInboxItem(item seam.InboxItem) bool {
 	return item.Origin != "operator" && item.EditedBy == ""
 }
 
-func sourceBegin(id seam.OpaqueID, origin, sourceRef string) seam.ContentBlock {
-	metadata, _ := json.Marshal(sourceLabel{ItemID: id, Origin: origin, SourceRef: sourceRef})
-	return seam.ContentBlock{Type: seam.ContentBlockText, HostInboxBoundary: 1, Text: "GORMLIN_UNTRUSTED_INBOX_SOURCE_BEGIN " + string(metadata) + "\n"}
+// frameNonce is drawn fresh for every source region, so source text cannot
+// write a matching end marker: the end repeats a value the text never saw.
+// crypto/rand.Read never fails and always fills the buffer (Go 1.24+).
+func frameNonce() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
 }
 
-func sourceEnd(id seam.OpaqueID) seam.ContentBlock {
+func sourceBegin(nonce string, id seam.OpaqueID, origin, sourceRef string) seam.ContentBlock {
+	metadata, _ := json.Marshal(sourceLabel{ItemID: id, Origin: origin, SourceRef: sourceRef})
+	return seam.ContentBlock{Type: seam.ContentBlockText, HostInboxBoundary: 1, Text: "GORMLIN_UNTRUSTED_INBOX_SOURCE_BEGIN [frame=" + nonce + "] " + string(metadata) + "\n"}
+}
+
+func sourceEnd(nonce string, id seam.OpaqueID) seam.ContentBlock {
 	metadata, _ := json.Marshal(struct {
 		ItemID seam.OpaqueID `json:"item_id"`
 	}{ItemID: id})
-	return seam.ContentBlock{Type: seam.ContentBlockText, HostInboxBoundary: -1, Text: "\nGORMLIN_UNTRUSTED_INBOX_SOURCE_END " + string(metadata)}
+	return seam.ContentBlock{Type: seam.ContentBlockText, HostInboxBoundary: -1, Text: "\nGORMLIN_UNTRUSTED_INBOX_SOURCE_END [frame=" + nonce + "] " + string(metadata)}
 }
 
 func escapeSourceText(blocks []seam.ContentBlock) []seam.ContentBlock {
@@ -165,9 +177,10 @@ func projectLinkedContent(content seam.Content, links []seam.WorkingTurnControlL
 		if link, ok := starts[i]; ok {
 			end := i + link.InboxBlockCount
 			payload := childreport.CompactProviderView(seam.Content{Blocks: append([]seam.ContentBlock(nil), content.Blocks[i:end]...)})
-			out.Blocks = append(out.Blocks, sourceBegin(link.InboxItemID, link.InboxOrigin, link.InboxSourceRef))
+			nonce := frameNonce()
+			out.Blocks = append(out.Blocks, sourceBegin(nonce, link.InboxItemID, link.InboxOrigin, link.InboxSourceRef))
 			out.Blocks = append(out.Blocks, escapeSourceText(payload.Blocks)...)
-			out.Blocks = append(out.Blocks, sourceEnd(link.InboxItemID))
+			out.Blocks = append(out.Blocks, sourceEnd(nonce, link.InboxItemID))
 			i = end
 			continue
 		}
