@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"reflect"
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/contextplan"
@@ -44,7 +43,6 @@ func (a *Authority) prepareNativeContext(ctx context.Context, job *dispatchJob, 
 	// compactor so cold resume cannot clear the source thread's dynamic tools.
 	req.HostTools = a.nativeHostTools(ctx, job, "")
 	prior := req.Continuation.Decision
-	source := *prior.Session
 	compactorRequest, err := contextplan.Project(req, nil)
 	if err != nil {
 		return req, fmt.Errorf("project native compaction context: %w", err)
@@ -55,9 +53,8 @@ func (a *Authority) prepareNativeContext(ctx context.Context, job *dispatchJob, 
 		return req, fmt.Errorf("native context compaction was not confirmed: %w", err)
 	}
 	decision := result.Decision
-	if decision.NativeHome != prior.NativeHome || decision.CredentialSource != prior.CredentialSource ||
-		decision.SourceHead != prior.SourceHead || decision.SourceGeneration != prior.SourceGeneration {
-		return req, errors.New("native compaction qualification changed the accepted account, home, or source head")
+	if decision.SourceHead != prior.SourceHead || decision.SourceGeneration != prior.SourceGeneration {
+		return req, errors.New("native compaction qualification changed the source head")
 	}
 	if decision.Mode == seam.ContinuationImport || decision.Mode == seam.ContinuationEmpty {
 		if result.Observation != nil || decision.Session != nil || decision.NativeContextCheckpointID != "" {
@@ -78,14 +75,12 @@ func (a *Authority) prepareNativeContext(ctx context.Context, job *dispatchJob, 
 		}
 		return prepared, err
 	}
-	if decision.Mode != seam.ContinuationResume || decision.Session == nil || result.Observation == nil ||
-		!reflect.DeepEqual(*decision.Session, source) || decision.SourceReceipt != prior.SourceReceipt ||
-		decision.NativeContextCheckpointID != prior.NativeContextCheckpointID {
-		return req, errors.New("native compaction returned an unqualified continuation decision")
+	if decision.Mode != seam.ContinuationResume || decision.Session == nil || result.Observation == nil {
+		return req, errors.New("native compaction did not return a resume decision with an observation")
 	}
 	observation := *result.Observation
-	if observation.Session.ProviderSessionID != source.ProviderSessionID || observation.Session.ProviderTurnID == "" || observation.ItemID == "" || observation.ObservedAt.IsZero() {
-		return req, errors.New("native context compaction returned incomplete or mismatched provider coordinates")
+	if observation.Session.ProviderTurnID == "" || observation.ItemID == "" || observation.ObservedAt.IsZero() {
+		return req, errors.New("native context compaction returned incomplete provider coordinates")
 	}
 	target := nativeCompactionTarget(job)
 	control, failure := a.continuationControl(ctx, job, req.History, req.Credential, a.logWith(job.op.operationID, job.op.traceID))

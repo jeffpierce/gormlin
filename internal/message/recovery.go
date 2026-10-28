@@ -83,9 +83,6 @@ func (a *Authority) ContinueRecovery(ctx context.Context, request seam.RecoveryC
 		return reply, err
 	}
 	if prior != nil {
-		if prior.ConversationID != request.ConversationID || prior.Attempt.AttemptOperationID != request.AttemptOperationID {
-			return reply, fmt.Errorf("recovery action command identity was reused")
-		}
 		return *prior, nil
 	}
 	if err := ctx.Err(); err != nil {

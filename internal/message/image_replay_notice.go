@@ -64,7 +64,7 @@ func (a *Authority) noticeImageOnce(ctx context.Context, req seam.DispatchReques
 // carries its endpoint; a goal, work, or other run without one falls back to
 // the page that owns the conversation's inbox, when the host knows it.
 func (a *Authority) imageNoticeCoordinate(req seam.DispatchRequest) (seam.AttachmentCoordinate, string, bool) {
-	if origin := req.Command.Origin; origin != nil && origin.Endpoint.EndpointID != "" {
+	if origin := req.Command.Origin; origin != nil {
 		coord := origin.AttachmentCoordinate
 		coord.ConversationID = req.Command.ConversationID
 		return coord, "origin", true
@@ -72,7 +72,7 @@ func (a *Authority) imageNoticeCoordinate(req seam.DispatchRequest) (seam.Attach
 	a.mu.Lock()
 	owner, known := a.inboxOwners[req.Command.ConversationID]
 	a.mu.Unlock()
-	if known && owner.Endpoint.EndpointID != "" {
+	if known {
 		owner.ConversationID = req.Command.ConversationID
 		return owner, "inbox_owner", true
 	}

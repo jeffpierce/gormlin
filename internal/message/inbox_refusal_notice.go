@@ -34,9 +34,6 @@ func (a *Authority) noticeInboxRefusal(coord seam.AttachmentCoordinate, ids []se
 	case !ok:
 		log.Warn("message: inbox input refused", "notice", "not_shown", "notice_reason", "notice_store_unavailable")
 		return
-	case coord.Endpoint.EndpointID == "":
-		log.Warn("message: inbox input refused", "notice", "not_shown", "notice_reason", "no_page_endpoint")
-		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()

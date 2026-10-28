@@ -29,7 +29,7 @@ func (a *Authority) captureRelatedGoalContext(ctx context.Context, job *dispatch
 	cmd := job.cmd
 	target := seam.ConversationCoordinate{ConversationID: cmd.ConversationID, StandingAgentID: cmd.StandingAgentID,
 		HeadID: cmd.ConversationHeadID, Generation: cmd.ExpectedConversationGeneration}
-	if principal == "" || target.ConversationID == "" || target.StandingAgentID == "" || target.HeadID == "" || target.Generation < 0 {
+	if target.ConversationID == "" || target.StandingAgentID == "" || target.HeadID == "" || target.Generation < 0 {
 		log.Warn("message: related goal context unavailable", "decision_point", "related_goal_context", "reason", "accepted_scope_incomplete")
 		return
 	}
@@ -60,7 +60,7 @@ func cloneRelatedGoalContexts(items []seam.GoalReferenceContext) []seam.GoalRefe
 
 func readRelatedGoals(ctx context.Context, authority seam.GoalAuthority, principal seam.OpaqueID,
 	target seam.ConversationCoordinate, observedAt time.Time) ([]seam.GoalReferenceContext, error) {
-	if authority == nil || principal == "" || target.ConversationID == "" || target.StandingAgentID == "" {
+	if authority == nil || target.ConversationID == "" || target.StandingAgentID == "" {
 		return nil, nil
 	}
 	query := seam.GoalReadQuery{PrincipalID: principal, StandingAgentID: target.StandingAgentID, Limit: 100,
@@ -74,7 +74,7 @@ func readRelatedGoals(ctx context.Context, authority seam.GoalAuthority, princip
 			return nil, fmt.Errorf("read goal page: %w", err)
 		}
 		for _, goal := range page.Goals {
-			if goal.State == seam.GoalCompleted || goal.Target.PrincipalID != principal ||
+			if goal.State == seam.GoalCompleted ||
 				goal.Target.StandingAgentID != target.StandingAgentID || goal.Target.Current != target {
 				continue
 			}

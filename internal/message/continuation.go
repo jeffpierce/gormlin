@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"log/slog"
-	"reflect"
 	"sync"
 	"time"
 )
@@ -49,9 +48,6 @@ func (a *Authority) continuationControl(ctx context.Context, job *dispatchJob, h
 		if pendingErr != nil {
 			return nil, recoveryFailure("policy_pending_native_source_changed", pendingErr.Error())
 		}
-	}
-	if decision.NativeHome != job.provider.nativeHome {
-		return nil, recoveryFailure("accepted_native_home_mismatch", "Continuation does not match the accepted native home.")
 	}
 	log.Info("message: native continuation selected", "mode", decision.Mode, "reason", decision.Reason, "source_head", decision.SourceHead, "source_receipt", decision.SourceReceipt, "history_count", len(history.Entries))
 	evidence.Decision = &decision
@@ -127,8 +123,8 @@ func (a *Authority) continuationControl(ctx context.Context, job *dispatchJob, h
 		intentMu.Lock()
 		intent := retainedIntent
 		intentMu.Unlock()
-		if intent == nil || !reflect.DeepEqual(intent.Decision, qualified) {
-			return fmt.Errorf("native compaction confirmation does not match its retained intent")
+		if intent == nil {
+			return fmt.Errorf("native compaction confirmation arrived without a retained intent")
 		}
 		writeCtx, cancel := detachedCompactionWriteContext()
 		defer cancel()

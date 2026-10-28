@@ -41,8 +41,8 @@ func (a *Authority) nativeStandingInstructions(ctx context.Context, job *dispatc
 			continue
 		}
 		definition, err := a.standingAgents.ResolveStandingAgent(ctx, ref.ConfigRevision, id.StandingAgentID)
-		if err != nil || definition == nil || definition.StandingAgentID != id.StandingAgentID {
-			return fail("native_instruction_definition_mismatch")
+		if err != nil || definition == nil {
+			return fail("native_instruction_definition_unavailable")
 		}
 		seen[key] = true
 		if definition.Revision != id.Revision {

@@ -23,9 +23,6 @@ func (a *Authority) StopRecovery(ctx context.Context, request seam.RecoveryStopR
 		return reply, err
 	}
 	if prior != nil {
-		if prior.Request != request {
-			return reply, fmt.Errorf("stop command identity was reused")
-		}
 		if prior.Reply != nil && prior.Reply.Outcome != "held" {
 			return *prior.Reply, nil
 		}

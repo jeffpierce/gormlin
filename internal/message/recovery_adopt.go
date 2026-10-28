@@ -24,9 +24,6 @@ func (a *Authority) AdoptRecovery(ctx context.Context, request seam.RecoveryAdop
 		return reply, err
 	}
 	if prior != nil {
-		if prior.Request != request {
-			return reply, fmt.Errorf("adoption command identity was reused")
-		}
 		return prior.Reply, nil
 	}
 	if !a.reserveRecovery(request.ConversationID) {

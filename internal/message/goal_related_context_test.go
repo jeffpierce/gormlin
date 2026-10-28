@@ -37,11 +37,9 @@ func TestRelatedGoalContextUsesExactHostScopeAcrossPages(t *testing.T) {
 	wrongTarget.HeadID = "other-head"
 	wrongStanding := view("wrong-standing", seam.GoalPaused, target)
 	wrongStanding.Target.StandingAgentID = "other"
-	wrongPrincipal := view("wrong-principal", seam.GoalPaused, target)
-	wrongPrincipal.Target.PrincipalID = "other"
 	reader := &goalReadPages{pages: map[string]seam.GoalReadReply{
 		"": {Goals: []seam.GoalView{view("paused", seam.GoalPaused, target), view("done", seam.GoalCompleted, target),
-			view("wrong-target", seam.GoalActive, wrongTarget), wrongStanding, wrongPrincipal}, NextCursor: "page-2"},
+			view("wrong-target", seam.GoalActive, wrongTarget), wrongStanding}, NextCursor: "page-2"},
 		"page-2": {Goals: []seam.GoalView{view("blocked", seam.GoalBlocked, target)}},
 	}}
 	observed := time.Date(2026, 10, 17, 8, 0, 0, 0, time.UTC)

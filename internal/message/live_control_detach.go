@@ -98,7 +98,7 @@ func (a *Authority) applyDetach(ctx context.Context, actor seam.LiveControlActor
 }
 
 func sameDetachSource(job seam.JobRecord, target seam.LiveControlTarget) bool {
-	return job.Producer.PrincipalID == target.PrincipalID && job.Producer.OperationID == target.OperationID && job.Producer.UsageAttemptID == target.UsageAttemptID
+	return job.Producer.OperationID == target.OperationID && job.Producer.UsageAttemptID == target.UsageAttemptID
 }
 
 func uncertainDetach(command seam.LiveControlCommand, admission ...*seam.JobDetachAdmission) seam.LiveControlResult {
