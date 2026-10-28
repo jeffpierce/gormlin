@@ -225,8 +225,7 @@ const parseReceipt = (value: unknown): ConfigApplyReceipt => {
   if (row.resulting_revision !== null && row.resulting_revision !== undefined && !Number.isSafeInteger(row.resulting_revision)) throw new Error('Malformed config.apply.resulting_revision.');
   if (!Array.isArray(row.consumer_errors)) throw new Error('Malformed config.apply.consumer_errors.');
   return {
-    command_id: text(row.command_id, 'receipt.command_id'), receipt_id: text(row.receipt_id, 'receipt.receipt_id'),
-    expected_revision: integer(row.expected_revision, 'receipt.expected_revision'), observed_revision: integer(row.observed_revision, 'receipt.observed_revision'),
+    command_id: text(row.command_id, 'receipt.command_id'),    expected_revision: integer(row.expected_revision, 'receipt.expected_revision'), observed_revision: integer(row.observed_revision, 'receipt.observed_revision'),
     resulting_revision: row.resulting_revision === undefined ? null : row.resulting_revision as number | null,
     outcome: text(row.outcome, 'receipt.outcome'), error_code: typeof row.error_code === 'string' ? row.error_code : undefined,
     message: text(row.message, 'receipt.message'), created_at: text(row.created_at, 'receipt.created_at'), consumer_errors: row.consumer_errors.map((item) => text(item, 'receipt.consumer_error')),

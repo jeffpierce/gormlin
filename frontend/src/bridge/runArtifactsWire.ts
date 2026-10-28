@@ -44,7 +44,6 @@ export interface RunArtifactsOpenReceipt {
   readonly location_id?: string; readonly effect: '' | 'editor_launched' | 'review_diff_loaded' | 'external_effect_unconfirmed'; readonly state: 'launched' | 'loaded' | 'failed' | 'uncertain';
   readonly proposal_id?: string; readonly revision?: number; readonly digest?: string;
   readonly path?: string; readonly error_code?: string;
-  readonly replayed?: boolean;
 }
 export interface RunArtifactsClient {
   queryRunArtifacts(query: RunArtifactsQuery): Promise<RunArtifactsReply>;

@@ -29,7 +29,7 @@ export function parseOnboardingAPIKeyReply(value: unknown): OnboardingAPIKeyRepl
     const result: OnboardingAPIKeyReply = {
         schema_version: ONBOARDING_API_KEY, command_id: text(x.command_id), receipt_id: optionalText(x.receipt_id), resulting_revision: x.resulting_revision === undefined ? undefined : revision(x.resulting_revision), account_id: text(x.account_id), billing_lane_id: text(x.billing_lane_id), route_instance_id: text(x.route_instance_id), credential_reference_id: text(x.credential_reference_id), credential_source_id: text(x.credential_source_id), provider: provider(x.provider), route_type_id: text(x.route_type_id), models: x.models.map(model), inventory_observed: x.inventory_observed, status: x.status, cause: optionalText(x.cause)
     };
-    if (result.status === 'connected' ? !result.receipt_id || !result.resulting_revision : !result.cause || result.models.length > 0 || result.inventory_observed)
+    if (result.status === 'failed' && (!result.cause || result.models.length > 0 || result.inventory_observed))
         return invalid();
     return result;
 }
