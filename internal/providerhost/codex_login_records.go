@@ -49,6 +49,10 @@ type codexLoginRecords struct {
 	path string
 	log  *slog.Logger
 	data codexLoginFile
+	// observed holds the sources observed by this process. An observer runs
+	// only for a configured source, so a record left by a source that is no
+	// longer configured is never observed and never counts as another account.
+	observed map[string]bool
 }
 
 func openCodexLoginRecords(dataRoot string, log *slog.Logger) *codexLoginRecords {
@@ -57,7 +61,7 @@ func openCodexLoginRecords(dataRoot string, log *slog.Logger) *codexLoginRecords
 		return nil
 	}
 	r := &codexLoginRecords{path: filepath.Join(dataRoot, codexSignInDirectory, codexLoginRecordsFile), log: log,
-		data: codexLoginFile{Version: 1, Sources: map[string]codexLoginEntry{}}}
+		data: codexLoginFile{Version: 1, Sources: map[string]codexLoginEntry{}}, observed: map[string]bool{}}
 	raw, err := os.ReadFile(r.path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
@@ -97,8 +101,9 @@ func (r *codexLoginRecords) ObserveCodexLogin(obs credentialsource.CodexLoginObs
 		out.LoginFP, out.PreviousLoginFP = entry.LoginFP, entry.PreviousLoginFP
 	}
 	r.data.Sources[obs.SourceID] = entry
+	r.observed[obs.SourceID] = true
 	for id, other := range r.data.Sources {
-		if id != obs.SourceID && entry.LoginFP != "" && other.LoginFP == entry.LoginFP {
+		if id != obs.SourceID && r.observed[id] && entry.LoginFP != "" && other.LoginFP == entry.LoginFP {
 			out.SharedWith = append(out.SharedWith, id)
 		}
 	}
