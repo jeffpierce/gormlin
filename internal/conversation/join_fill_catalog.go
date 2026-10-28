@@ -151,32 +151,13 @@ func activeConfigRevision(context.Context) (uint64, error) {
 	return authority.Current().Revision, nil
 }
 
-// hostPrincipal is the single principal of this process. The first endpoint
-// creates it; a reader that comes first (headless work) creates it instead,
-// and the endpoint then shares it.
-func hostPrincipal() seam.OpaqueID {
-	live.mu.Lock()
-	minted := live.principal == ""
-	if minted {
-		live.principal = seam.NewOpaqueID()
-	}
-	principal := live.principal
-	live.mu.Unlock()
-	if minted {
-		slog.Default().Info("conversation: principal created", "module", string(seam.ModuleConversation),
-			"principal_id", principal, "reason", "read_before_first_endpoint")
-	}
-	return principal
-}
-
-// joinCurrentPrincipal: the host's single principal id.
-func joinCurrentPrincipal(context.Context) (seam.OpaqueID, error) { return hostPrincipal(), nil }
+func joinCurrentPrincipal(context.Context) (seam.OpaqueID, error) { return processPrincipal() }
 
 // conversationPrincipalID: the single principal of this installation.
-func conversationPrincipalID(context.Context) (seam.OpaqueID, error) { return hostPrincipal(), nil }
+func conversationPrincipalID(context.Context) (seam.OpaqueID, error) { return processPrincipal() }
 
 // joinPrincipalID is the single conversation principal.
-func joinPrincipalID(context.Context) (seam.OpaqueID, error) { return hostPrincipal(), nil }
+func joinPrincipalID(context.Context) (seam.OpaqueID, error) { return processPrincipal() }
 
 // joinStandingAgentExists: nil when the standing agent is defined in the Palace.
 func joinStandingAgentExists(ctx context.Context, id seam.OpaqueID) error {

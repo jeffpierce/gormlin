@@ -6,8 +6,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// OpenEndpoint registers a host endpoint in process. The local principal is
-// created by the first endpoint of this process and shared by later ones.
+// OpenEndpoint registers a host endpoint in process with the operator's
+// principal (principal.go).
 func (s *Store) OpenEndpoint(_ context.Context, hostID seam.OpaqueID) (seam.SurfaceEndpoint, error) {
 	e := seam.SurfaceEndpoint{EndpointID: seam.NewOpaqueID(), Generation: 1, HostID: hostID}
 	if hostID == "" {
@@ -18,11 +18,12 @@ func (s *Store) OpenEndpoint(_ context.Context, hostID seam.OpaqueID) (seam.Surf
 			return e, err
 		}
 	}
-	live.mu.Lock()
-	if live.principal == "" {
-		live.principal = seam.NewOpaqueID()
+	principal, err := processPrincipal()
+	if err != nil {
+		return e, err
 	}
-	e.PrincipalID = live.principal
+	live.mu.Lock()
+	e.PrincipalID = principal
 	live.endpoints[e.EndpointID] = &liveEndpoint{endpoint: e}
 	live.mu.Unlock()
 	s.log.Info("conversation: endpoint opened", "module", "conversation",
