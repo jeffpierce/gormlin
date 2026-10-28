@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -9,7 +10,6 @@ import (
 	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/homes"
-	"github.com/jeffpierce/gormlin/internal/settingsfile"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -35,32 +35,13 @@ func EnsureStandingMain(ctx context.Context, l *homes.Homes, log *slog.Logger) (
 	return Standing{StandingAgentID: string(r.Target.StandingAgentID), ConversationID: string(r.Target.ConversationID), HeadID: string(r.Target.HeadID), Generation: int64(r.Target.Generation)}, err
 }
 
-// standingSection is this package's settings.json section: each standing
-// agent's Main route and current conversation.
-const standingSection = "standing_agents"
-
-type standingRouteRecord struct {
-	RouteID        seam.OpaqueID `json:"route_id"`
-	ConversationID seam.OpaqueID `json:"conversation_id"`
-	Revision       int64         `json:"revision"`
-}
-
-type standingSettings struct {
-	Routes map[string]standingRouteRecord `json:"routes"`
-}
-
-var (
-	standingMu   sync.Mutex
-	standingFile *settingsfile.File // bound by EnsureStandingRoute
-)
+// standingMu serializes first-time creation of the Main conversation.
+var standingMu sync.Mutex
 
 func (s *Store) EnsureStandingRoute(ctx context.Context) (seam.StandingRoute, error) {
 	if s.ledger == nil {
 		return seam.StandingRoute{}, errors.New("conversation: nil ledger")
 	}
-	standingMu.Lock()
-	standingFile = s.ledger.Settings
-	standingMu.Unlock()
 	r, initialized, err := ensureRouteTx(ctx)
 	if err != nil {
 		s.log.Error("conversation: standing route initialization failed", "module", "conversation", "cause", err.Error())
@@ -73,38 +54,30 @@ func (s *Store) EnsureStandingRoute(ctx context.Context) (seam.StandingRoute, er
 	return r, nil
 }
 
-// ensureRouteTx resolves the Main route from settings.json, creating the root
-// conversation the first time. The tx parameter is unused (wave C removes it).
+// ensureRouteTx resolves the Main route from the context hub's standing routes
+// (settings.json "standing_routes", the one route store routeTx also reads),
+// creating the root conversation the first time.
 func ensureRouteTx(ctx context.Context) (seam.StandingRoute, bool, error) {
 	standingMu.Lock()
 	defer standingMu.Unlock()
-	if standingFile == nil {
-		return seam.StandingRoute{}, false, errors.New("conversation: standing settings are not bound; call EnsureStandingRoute first")
-	}
-	var saved standingSettings
-	if _, err := standingFile.Read(standingSection, &saved); err != nil {
-		return seam.StandingRoute{}, false, fmt.Errorf("conversation: read %s settings: %w", standingSection, err)
-	}
-	if record, ok := saved.Routes[StandingAgentID]; ok {
-		target, err := coordinateTx(ctx, record.ConversationID)
-		if err != nil {
-			return seam.StandingRoute{}, false, fmt.Errorf("conversation: standing route %s names a missing conversation %s: %w", record.RouteID, record.ConversationID, err)
+	if existing, err := hub.route(StandingAgentID); err == nil {
+		r, routeErr := routeTx(ctx)
+		if routeErr != nil {
+			return seam.StandingRoute{}, false, fmt.Errorf("conversation: standing route %s names a missing conversation %s: %w", existing.id, existing.conversation, routeErr)
 		}
-		return seam.StandingRoute{RouteID: record.RouteID, RouteKey: StandingAgentID, Revision: record.Revision, Target: target}, false, nil
+		return r, false, nil
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return seam.StandingRoute{}, false, err
 	}
 	root, err := createRootWithTitleSourceTx(ctx, seam.OpaqueID(StandingAgentID), "Main", "pending")
 	if err != nil {
 		return seam.StandingRoute{}, false, err
 	}
-	if saved.Routes == nil {
-		saved.Routes = map[string]standingRouteRecord{}
+	if _, _, err = hub.setRoute(StandingAgentID, root.ConversationID); err != nil {
+		return seam.StandingRoute{}, false, err
 	}
-	record := standingRouteRecord{RouteID: seam.NewOpaqueID(), ConversationID: root.ConversationID, Revision: 1}
-	saved.Routes[StandingAgentID] = record
-	if err = standingFile.Write(standingSection, saved); err != nil {
-		return seam.StandingRoute{}, false, fmt.Errorf("conversation: write %s settings: %w", standingSection, err)
-	}
-	return seam.StandingRoute{RouteID: record.RouteID, RouteKey: StandingAgentID, Revision: record.Revision, Target: root}, true, nil
+	r, err := routeTx(ctx)
+	return r, true, err
 }
 
 func createRootTx(ctx context.Context, agent seam.OpaqueID, title string) (seam.ConversationCoordinate, error) {
