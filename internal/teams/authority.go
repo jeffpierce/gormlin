@@ -92,27 +92,18 @@ func (a *Authority) Send(ctx context.Context, req MessageRequest) (SendReply, er
 		return SendReply{}, preAdmission(ErrTargetUnavailable)
 	}
 	// The picker revision is a preview, not an admission coordinate. Read the
-	// current directory and route together; retry if configuration changes
-	// between those reads, then freeze the qualified recipient at admission.
-	var directory DirectorySnapshot
-	var qualified seam.RouteModelCoordinate
-	for attempt := 0; attempt < 4; attempt++ {
-		var err error
-		directory, err = a.directory.Snapshot(ctx)
-		if err != nil {
-			return SendReply{}, err
-		}
-		var qualificationError *seam.TypedError
-		qualified, _, qualificationError = a.qualifyRouteModel(ctx, seam.ConfigRevisionInt(int64(directory.ConfigRevision)), *req.RouteModel)
-		if qualificationError != nil {
-			return SendReply{}, preAdmission(qualificationError)
-		}
-		if qualified.ConfigurationRevision == directory.ConfigRevision {
-			break
-		}
-		if attempt == 3 {
-			return SendReply{}, fmt.Errorf("teams: configuration changed continuously during recipient resolution")
-		}
+	// current directory and route together, then freeze the qualified recipient
+	// at admission.
+	directory, err := a.directory.Snapshot(ctx)
+	if err != nil {
+		return SendReply{}, err
+	}
+	qualified, _, qualificationError := a.qualifyRouteModel(ctx, seam.ConfigRevisionInt(int64(directory.ConfigRevision)), *req.RouteModel)
+	if qualificationError != nil {
+		return SendReply{}, preAdmission(qualificationError)
+	}
+	if qualified.ConfigurationRevision != directory.ConfigRevision {
+		return SendReply{}, fmt.Errorf("teams: configuration revision changed between directory read (%d) and route qualification (%d)", directory.ConfigRevision, qualified.ConfigurationRevision)
 	}
 	if req.Channel == ChannelAgent {
 		member, found := enabledMember(req.TargetAgentID, directory.Members)
