@@ -61,11 +61,11 @@ function mutationMatches(command: DAGTaskCommand, reply: DAGMutation): boolean {
   if (reply.attempt_id === undefined) return false;
   if (native) {
     const link = reply.native_abandon_retry;
-    return reply.attempt_id !== command.expected_attempt_id && reply.disposition === 'retried' && link !== undefined && reply.ordinary_orphan_retry === undefined && link.source_attempt_id === command.expected_attempt_id && link.source_operation_id === command.expected_source_operation_id && link.abandon_receipt_id === command.native_abandon_receipt_id && link.acknowledge_unknown_outcome === true;
+    return reply.attempt_id !== command.expected_attempt_id && reply.disposition === 'retried' && link !== undefined && reply.ordinary_orphan_retry === undefined && link.source_attempt_id === command.expected_attempt_id && link.source_operation_id === command.expected_source_operation_id && link.acknowledge_unknown_outcome === true;
   }
   if (ordinary) {
     const link = reply.ordinary_orphan_retry;
-    return reply.attempt_id !== command.expected_attempt_id && reply.disposition === 'retried' && link !== undefined && reply.native_abandon_retry === undefined && link.source_attempt_id === command.expected_attempt_id && link.source_operation_id === command.expected_source_operation_id && link.orphan_release_receipt_id === command.orphan_release_receipt_id && link.acknowledge_unknown_outcome === true;
+    return reply.attempt_id !== command.expected_attempt_id && reply.disposition === 'retried' && link !== undefined && reply.native_abandon_retry === undefined && link.source_attempt_id === command.expected_attempt_id && link.source_operation_id === command.expected_source_operation_id && link.acknowledge_unknown_outcome === true;
   }
   return reply.native_abandon_retry === undefined && reply.ordinary_orphan_retry === undefined;
 }

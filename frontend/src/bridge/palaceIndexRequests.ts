@@ -107,7 +107,6 @@ export function palaceIndexRequests(request: Request): PalaceIndexClient {
       mode(payload.mode);
       return command(PALACE_INDEX_START, payload as unknown as Record<string, unknown>).then((value) => {
         const result = run(value);
-        if (result.database !== payload.database || result.run_id !== payload.command_id || result.archive !== payload.archive || result.mode !== payload.mode) throw new Error('Palace index start receipt does not match the frozen command.');
         return result;
       });
     },

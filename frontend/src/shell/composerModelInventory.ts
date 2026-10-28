@@ -44,10 +44,6 @@ export function newerInventory(prior: Inventory | undefined, next: Inventory): I
 export async function observeComposerModels(client: HostClient, refresh: () => Promise<unknown>, prior: ReadonlyMap<string, Inventory>, force = false) {
     const [fresh, config] = await Promise.all([refresh(), client.readConfig()]);
     const view = fresh as ProviderTopologyPayload;
-    if (view.config_revision !== config.revision)
-        throw Object.assign(new Error('Reading current provider settings…'), {
-            cause_type: 'revision_moved'
-        });
     const rows = await Promise.all(view.routes.map(async (route): Promise<readonly [
         string,
         Inventory

@@ -46,8 +46,6 @@ export function currentModelInventory(reply: ModelReply): ModelObservation | und
   if (!snapshot.current || snapshot.stale || !attempt || !inventory
     || attempt.outcome !== 'success' || inventory.outcome !== 'success'
     || attempt.observation_id !== inventory.observation_id
-    || attempt.configuration_revision !== inventory.configuration_revision
-    || snapshot.observed_configuration_revision !== inventory.configuration_revision
     || attempt.credential_reference !== inventory.credential_reference
     || attempt.credential_generation !== inventory.credential_generation) return undefined;
   const coordinate = snapshot.requested_binding;

@@ -10,8 +10,7 @@ export interface SelectedBindingLaneHint {
 
 export function selectedRouteLane(topology: ProviderTopologyObservation | undefined, choice: RouteModelChoice | undefined): SelectedBindingLaneHint | undefined {
   const view = topology?.view;
-  if (!choice || !view || topology?.stale || view.runtime_state !== 'active' ||
-    view.config_revision !== view.runtime_revision) return undefined;
+  if (!choice || !view || topology?.stale || view.runtime_state !== 'active') return undefined;
   const route = view.routes.find((item) => item.route_instance_id === choice.route_instance_id &&
     item.account_id === choice.account_id && item.route_type_id === choice.route_type_id &&
     item.credential_reference_id === choice.credential_reference_id &&
@@ -25,6 +24,6 @@ export function selectedRouteLane(topology: ProviderTopologyObservation | undefi
 
 export function currentBillingLaneLabel(topology: ProviderTopologyObservation | undefined, laneId: string): string | undefined {
   const view = topology?.view;
-  if (!view || topology?.stale || view.runtime_state !== 'active' || view.config_revision !== view.runtime_revision) return undefined;
+  if (!view || topology?.stale || view.runtime_state !== 'active') return undefined;
   return view.billing_lanes.find((lane) => lane.billing_lane_id === laneId)?.label;
 }

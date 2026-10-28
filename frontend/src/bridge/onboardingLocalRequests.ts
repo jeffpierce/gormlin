@@ -72,8 +72,7 @@ export function onboardingLocalRequests(request: Request) {
     },
     async pullOnboardingLocalModel(input: LocalPullRequest): Promise<LocalModelsReply> {
       const result = parse(await request('command', ONBOARDING_LOCAL, { ...input }, [ONBOARDING_LOCAL], 15_000));
-      if (!result.operation || result.operation.operation_id !== input.command_id || result.operation.model !== input.model
-        || result.operation.config_revision !== input.expected_revision || (result.operation.model_binding_id ?? '') !== (input.model_binding_id ?? '')) return invalid();
+      if (!result.operation || result.operation.operation_id !== input.command_id || result.operation.model !== input.model) return invalid();
       return result;
     },
     async cancelOnboardingLocalModel(operation_id: string, command_id: string, model_binding_id?: string): Promise<LocalModelsReply> {

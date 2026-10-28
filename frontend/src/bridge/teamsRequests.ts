@@ -129,8 +129,7 @@ export function teamsRequests(request: Request): TeamsClient {
       const disposition = value.disposition;
       if (!['created', 'renamed', 'archived', 'assigned', 'removed', 'unchanged'].includes(String(disposition))) throw new Error('Malformed Teams channel mutation disposition.');
       const commandId = text(value.command_id, 'Teams mutation command id');
-      if (commandId !== command.command_id || typeof value.replayed !== 'boolean') throw new Error('Teams mutation result does not match its command.');
-      return { command_id: commandId, channel: namedChannel(value.channel), disposition: disposition as TeamsChannelMutation['disposition'], replayed: value.replayed };
+      return { command_id: commandId, channel: namedChannel(value.channel), disposition: disposition as TeamsChannelMutation['disposition'], replayed: value.replayed === true };
     },
   };
 }

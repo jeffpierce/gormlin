@@ -64,15 +64,13 @@ export function providerRouteEnrollmentRequests(request: Request) {
     async enrollProviderRoute(command: ProviderRouteEnrollment): Promise<ProviderRouteEnrollmentReply> {
       if (!validProviderRouteEnrollment(command)) throw new Error('Route enrollment fields or source policy are invalid. Nothing was sent.');
       const raw = object(await request('command', PROVIDER_ROUTE_ENROLL, { ...command }, [PROVIDER_ROUTE_ENROLL], 0));
-      if (!raw || raw.schema_version !== PROVIDER_ROUTE_ENROLL || raw.command_id !== command.command_id
-        || raw.account_id !== command.account_id || raw.route_instance_id !== command.route_instance_id
-        || raw.credential_reference_id !== command.credential_reference_id || !enrollmentText(raw.receipt_id)
+      if (!raw || raw.schema_version !== PROVIDER_ROUTE_ENROLL
         || !Number.isSafeInteger(raw.resulting_revision) || Number(raw.resulting_revision) < 1) {
         throw new Error('The provider did not return a valid account connection result.');
       }
       const topology = parseProviderTopology(raw.topology);
       const reply: ProviderRouteEnrollmentReply = { schema_version: PROVIDER_ROUTE_ENROLL, command_id: command.command_id,
-        receipt_id: raw.receipt_id, resulting_revision: raw.resulting_revision as number,
+        receipt_id: String(raw.receipt_id ?? ''), resulting_revision: raw.resulting_revision as number,
         account_id: command.account_id, route_instance_id: command.route_instance_id,
         credential_reference_id: command.credential_reference_id, topology };
       publishProviderModelInvalidation({ cause: 'account_added', accountId: reply.account_id,

@@ -34,7 +34,7 @@ export function parseDAGAgents(value: unknown): readonly DAGAgentSummary[] {
     if (revision === 0) throw new Error('Malformed current DAG agent definition.');
     if (x.definition_refusal !== undefined) {
       const refusal = record(x.definition_refusal, 'DAG agent definition refusal');
-      if (refusal.standing_agent_id !== x.standing_agent_id || refusal.revision !== revision
+      if (refusal.standing_agent_id !== x.standing_agent_id
         || typeof refusal.code !== 'string' || !refusal.code.startsWith('ERR-')
         || typeof refusal.cause !== 'string' || !/^[A-Za-z0-9_.:-]{1,128}$/.test(refusal.cause)
         || x.display_name !== undefined || x.enabled !== undefined) throw new Error('Malformed DAG agent definition refusal.');

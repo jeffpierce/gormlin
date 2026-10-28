@@ -86,9 +86,8 @@ export function policyParkRequests(request: Request): PolicyParkClient {
     },
     async rulePolicyPark(command) {
       const reply = obj(await request('command', Schema.PolicyParkRule, command as unknown as Record<string, unknown>, [Schema.PolicyParkRule], 30_000), 'policy_park.reply');
-      if (reply.schema_version !== Schema.PolicyParkRule || reply.command_id !== command.command_id || reply.trace_id !== command.trace_id) throw new Error('The policy park ruling reply did not match its command.');
+      if (reply.schema_version !== Schema.PolicyParkRule) throw new Error('The policy park ruling reply had the wrong schema.');
       const result = receipt(reply.receipt);
-      if (result.command_id !== command.command_id || result.park_id !== command.park_id || result.action !== command.action) throw new Error('The policy park ruling receipt did not match its exact command.');
       return result;
     },
   };

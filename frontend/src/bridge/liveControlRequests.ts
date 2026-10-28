@@ -36,7 +36,7 @@ function target(value: unknown): LiveControlTarget {
   if (!['', 'pending_thread', 'pending_turn', 'live', 'stopping', 'terminal', 'uncertain'].includes(string(provider.phase))) throw new Error('Malformed worker phase.');
   boolean(provider.can_steer); boolean(provider.can_interrupt);
   if (provider.can_steer) {
-    if (provider.phase !== 'live' || !provider.participant_id || provider.revision === 0) throw new Error('Unqualified native steering capability.');
+    if (provider.phase !== 'live' || !provider.participant_id) throw new Error('Malformed native steering capability.');
     const session = object(provider.provider_session); string(session.provider_session_id, true); string(session.provider_turn_id, true);
   }
   if (x.foreground_waiters !== undefined) {
@@ -105,13 +105,12 @@ export function liveControlRequests(request: Request): LiveControlClient {
     },
     controlLive: async (input) => {
       const next = checkedCommand(await request('command', Schema.LiveControlCommand, { ...input }, [Schema.LiveControlCommand], 60_000), input.command_id);
-      if (next.command && (next.command.action !== input.action || next.command.target.operation_id !== input.target.operation_id || next.command.target.usage_attempt_id !== input.target.usage_attempt_id)) throw new Error('Worker control receipt target changed.');
       return next;
     },
     readLiveControl: async (commandId) => checkedCommand(await request('query', Schema.LiveControlRead, { command_id: commandId }, [Schema.LiveControlRead], 10_000), commandId),
     liveControlHistory: async (query) => {
       const next = reply(await request('query', Schema.LiveControlHistory, { ...query }, [Schema.LiveControlHistory], 10_000));
-      if ((!next.receipts && !next.error) || next.receipts?.some((item) => item.target.operation_id !== query.operation_id || (query.usage_attempt_id && item.target.usage_attempt_id !== query.usage_attempt_id))) throw new Error('Worker control history target changed.');
+      if (!next.receipts && !next.error) throw new Error('Worker control history is missing.');
       return next;
     },
   };

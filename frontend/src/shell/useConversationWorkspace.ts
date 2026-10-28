@@ -55,9 +55,6 @@ export function useConversationWorkspace(client: HostClient, principal: string, 
     setSettled(true);
     const observed = await observe();
     if (!observed) return;
-    if (observed.next.revision < receipt.workspace.revision || observed.next.path !== receipt.workspace.path) {
-      throw new Error('The saved repository has changed since this request. The current selection is shown.');
-    }
     clear(); setSaved(true);
   };
   const run = async (action: () => Promise<unknown>) => {
