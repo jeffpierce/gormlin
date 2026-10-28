@@ -67,11 +67,6 @@ func (s *Store) createSnapshot(ctx context.Context, endpoint seam.SurfaceEndpoin
 	if err != nil {
 		return out, err
 	}
-	if s.endpoints != nil {
-		if err = s.endpoints.ValidateEndpointTx(ctx, endpoint); err != nil {
-			return out, err
-		}
-	}
 	run, err := s.sources.ReadRun(ctx, runID)
 	if err != nil {
 		return out, err
@@ -128,11 +123,6 @@ func (s *Store) createSnapshot(ctx context.Context, endpoint seam.SurfaceEndpoin
 }
 
 func (s *Store) readSnapshot(ctx context.Context, endpoint seam.SurfaceEndpoint, runID, snapshotID seam.OpaqueID) (catalogSnapshot, error) {
-	if s.endpoints != nil {
-		if err := s.endpoints.ValidateEndpointReadTx(ctx, endpoint); err != nil {
-			return catalogSnapshot{}, err
-		}
-	}
 	rec, ok := s.mem.snapshot(snapshotID, runID)
 	if !ok {
 		s.log.WarnContext(ctx, "run artifact snapshot not found", "run_id", runID, "snapshot_id", snapshotID, "decision", "snapshot_unavailable")

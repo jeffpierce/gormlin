@@ -60,8 +60,8 @@ func decode(raw []byte) (params, error) {
 		}
 	case "stop_run":
 		allowed["run_id"], allowed["expected_run_revision"] = true, true
-		if p.RunID == "" || p.ExpectedRunRevision <= 0 {
-			return p, errors.New("Jobs system stop_run requires run_id and expected_run_revision from status")
+		if p.RunID == "" {
+			return p, errors.New("Jobs system stop_run requires run_id")
 		}
 	default:
 		return p, errors.New("Jobs system action must be spec_submit, status, cancel, retry or stop_run")

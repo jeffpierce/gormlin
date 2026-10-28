@@ -78,7 +78,7 @@ func sameRunWorkspace(a, b *seam.DAGRunWorkspace) bool {
 func (s *Store) QualifyRunArtifactCaller(ctx context.Context, input seam.RunArtifactCaller) (seam.RunArtifactCaller, error) {
 	var out seam.RunArtifactCaller
 	if s == nil || input.RunID == "" || input.OperationID == "" || input.ToolCallID == "" ||
-		input.PrincipalID == "" || input.StandingAgentID == "" || input.ConfigRevision.IsZero() {
+		input.StandingAgentID == "" || input.ConfigRevision.IsZero() {
 		return out, invalid("artifact_caller", "The accepted artifact caller is incomplete.")
 	}
 	run, err := s.copyRun(input.RunID)

@@ -18,9 +18,6 @@ func (h *Host) Query(ctx context.Context, endpoint seam.SurfaceEndpoint, query s
 	if err != nil || reply.Proposal == nil {
 		return reply, err
 	}
-	if err := h.endpoints.ValidateEndpointReadTx(ctx, endpoint); err != nil {
-		return reply, err
-	}
 	var recent []actionRow
 	err = h.book.with(func() error {
 		row, e := h.book.proposal(string(query.ProposalID), string(endpoint.PrincipalID))

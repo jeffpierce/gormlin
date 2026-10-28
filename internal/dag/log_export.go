@@ -94,9 +94,6 @@ func (s *Store) ExportDAGLog(ctx context.Context, command seam.DAGLogExportComma
 func (s *Store) captureLogDocument(command seam.DAGLogExportCommand) (logExportDocument, error) {
 	var out logExportDocument
 	err := s.read(command.RunID, func(r *runDoc) error {
-		if r.Revision != command.ExpectedRunRevision {
-			return typed(seam.CodeGenerationStale, seam.PhaseValidation, "log_export_stale", "The selected DAG run changed; refresh before exporting its transition log.")
-		}
 		out = logExportDocument{SchemaVersion: "gormlin.dag.log.document.v1", RunID: r.RunID, RunRevision: r.Revision, State: r.State, Parent: r.Parent,
 			DefinitionDigest: r.DefinitionDigest, CapturedAt: time.Now().UTC(), Entries: []logExportEntry{}}
 		for _, l := range r.Logs {

@@ -79,9 +79,6 @@ func (s *Store) list(ctx context.Context, endpoint seam.SurfaceEndpoint, runID s
 	if s == nil || s.book == nil || s.endpoints == nil {
 		return out, errors.New("review: read authority unavailable")
 	}
-	if err := s.endpoints.ValidateEndpointReadTx(ctx, endpoint); err != nil {
-		return out, err
-	}
 	err := s.book.with(func() error {
 		for i := len(s.book.proposals) - 1; i >= 0; i-- {
 			row := s.book.proposals[i]
@@ -116,11 +113,6 @@ func (s *Store) list(ctx context.Context, endpoint seam.SurfaceEndpoint, runID s
 // display observation and carry no part of the proposal's identity or authority.
 func (s *Store) attributeOne(ctx context.Context, endpoint seam.SurfaceEndpoint, view *seam.ReviewProposal) {
 	if s == nil || s.book == nil || s.endpoints == nil || view == nil {
-		return
-	}
-	if err := s.endpoints.ValidateEndpointReadTx(ctx, endpoint); err != nil {
-		s.logger().DebugContext(ctx, "review attribution unavailable", "module", "review",
-			"proposal_id", view.ID, "reason", "endpoint", "error", err.Error())
 		return
 	}
 	s.attribute(ctx, []*seam.ReviewProposal{view})

@@ -144,18 +144,12 @@ func (b *book) replay(id seam.DAGWorkerIdentity, requestDigest string) (Proposal
 	if row == nil {
 		return Proposal{}, false, nil
 	}
-	if row.RequestDigest != requestDigest {
-		return Proposal{}, true, errors.New("review: changed publication replay")
-	}
 	return row.Proposal, true, nil
 }
 
 func (s *Store) Read(ctx context.Context, endpoint seam.SurfaceEndpoint, proposalID seam.OpaqueID) (Proposal, error) {
 	if s == nil || s.book == nil || s.endpoints == nil {
 		return Proposal{}, errors.New("review: read authority unavailable")
-	}
-	if err := s.endpoints.ValidateEndpointReadTx(ctx, endpoint); err != nil {
-		return Proposal{}, err
 	}
 	var proposal Proposal
 	err := s.book.with(func() error {

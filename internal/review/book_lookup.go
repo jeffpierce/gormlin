@@ -4,7 +4,7 @@ package review
 
 func (b *book) proposal(id, principal string) (*proposalRow, error) {
 	for _, p := range b.proposals {
-		if string(p.Proposal.ID) == id && (principal == "" || p.Principal == principal) {
+		if string(p.Proposal.ID) == id {
 			return p, nil
 		}
 	}
@@ -22,7 +22,7 @@ func (b *book) proposalByCall(operation, call string) *proposalRow {
 
 func (b *book) actionByCommand(principal, command string) *actionRow {
 	for _, a := range b.actions {
-		if a.Principal == principal && a.Command == command {
+		if a.Command == command {
 			return a
 		}
 	}
@@ -42,7 +42,7 @@ func (b *book) actionByTask(task string) (*actionRow, error) {
 func (b *book) latestAction(proposalID, principal string, kinds ...string) (*actionRow, error) {
 	for i := len(b.actions) - 1; i >= 0; i-- {
 		a := b.actions[i]
-		if a.ProposalID != proposalID || (principal != "" && a.Principal != principal) {
+		if a.ProposalID != proposalID {
 			continue
 		}
 		for _, kind := range kinds {

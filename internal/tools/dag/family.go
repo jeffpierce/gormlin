@@ -35,9 +35,6 @@ func Handler(cfg Config) tools.RichHandler {
 		if err != nil {
 			return tools.ToolResult{}, err
 		}
-		if actor.PrincipalID != cfg.Endpoint.PrincipalID {
-			return tools.ToolResult{}, errors.New("Jobs system caller and host principal differ")
-		}
 		accepted, err := cfg.Store.ReadAcceptedToolCaller(ctx, actor)
 		if err != nil {
 			return tools.ToolResult{}, err

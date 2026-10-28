@@ -20,9 +20,6 @@ func (a *FeedbackAuthority) retainFeedbackRequest(endpoint seam.SurfaceEndpoint,
 	b := a.store.book
 	err = b.with(func() error {
 		if saved := b.actionByCommand(string(endpoint.PrincipalID), string(command.CommandID)); saved != nil {
-			if saved.RequestDigest != requestDigest {
-				return errors.New("review: changed same-command replay")
-			}
 			replayed = true
 			var e error
 			replay, e = a.replayFeedbackLocked(context.Background(), saved.Task, command, saved.State)

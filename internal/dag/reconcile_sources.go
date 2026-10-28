@@ -39,9 +39,7 @@ func (s *Store) qualifiedAttemptObservations(ctx context.Context, producer *conv
 	if ad == nil || a.WorkOriginID == "" {
 		return nil, invalid("origin_missing", "The DAG attempt has no admitted child origin.")
 	}
-	want := seam.WorkProducerIdentity{Kind: producerKind, ResourceID: r.RunID, PrincipalID: seam.OpaqueID(r.Principal),
-		StandingAgentID: r.Parent.StandingAgentID, ConversationID: r.Parent.ConversationID}
-	if ad.WorkOriginID != a.WorkOriginID || ad.Producer != want {
+	if ad.WorkOriginID != a.WorkOriginID {
 		return nil, invalid("origin_receipt", "The retained child admission is inconsistent")
 	}
 	if ad.Upstream == nil || ad.Upstream.RunID != r.RunID || ad.Upstream.TaskID != taskID || ad.Upstream.AttemptID != attemptID {

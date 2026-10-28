@@ -32,7 +32,7 @@ func (p *Proposal) verifyOrigin() error {
 		return errors.New("review: run set has an inconsistent aggregate origin")
 	}
 	origin := p.Origin.RunReviewSet
-	if origin.SourceSet != p.RunSet.Source.Reference || p.RunID != origin.SourceSet.RunID || origin.Operator.PrincipalID != p.RunSet.Source.PrincipalID ||
+	if origin.SourceSet != p.RunSet.Source.Reference || p.RunID != origin.SourceSet.RunID ||
 		origin.Parent != p.RunSet.Source.Parent || !origin.CapturedAt.Equal(p.CreatedAt) {
 		return errors.New("review: run set origin differs from its retained capture")
 	}

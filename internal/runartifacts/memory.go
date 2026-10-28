@@ -89,7 +89,7 @@ func (m *memory) publishedVersions(principal, run seam.OpaqueID) []publishedVers
 	defer m.mu.Unlock()
 	var out []publishedVersion
 	for _, p := range m.pubs {
-		if p.Principal == principal && p.Run == run {
+		if p.Run == run {
 			for _, v := range p.Versions {
 				out = append(out, publishedVersion{Version: v, Publication: p.ID, Task: p.Task, Attempt: p.Attempt})
 			}
@@ -157,7 +157,7 @@ func (m *memory) finishOpen(principal, command seam.OpaqueID, receipt seam.RunAr
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, rec := range m.opens {
-		if rec.Principal == principal && rec.CommandID == command && rec.State == "launching" {
+		if rec.CommandID == command && rec.State == "launching" {
 			rec.State, rec.Receipt = receipt.State, receipt
 			return
 		}
@@ -169,7 +169,7 @@ func (m *memory) opensFor(principal, run seam.OpaqueID) []seam.RunArtifactsOpenR
 	defer m.mu.Unlock()
 	var out []seam.RunArtifactsOpenReceipt
 	for _, rec := range m.opens {
-		if rec.Principal == principal && rec.Run == run {
+		if rec.Run == run {
 			out = append(out, rec.Receipt)
 		}
 	}
@@ -186,7 +186,7 @@ func (m *memory) export(principal, run seam.OpaqueID, kind string, resource, att
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, rec := range m.exports {
-		if rec.Principal == principal && rec.Run == run && rec.Kind == kind && rec.Resource == resource && rec.Attempt == attempt {
+		if rec.Run == run && rec.Kind == kind && rec.Resource == resource && rec.Attempt == attempt {
 			return *rec, true
 		}
 	}
@@ -200,7 +200,7 @@ func (m *memory) transcriptExports(principal, run seam.OpaqueID) []exportRecord 
 	var out []exportRecord
 	for i := len(m.exports) - 1; i >= 0; i-- {
 		rec := m.exports[i]
-		if rec.Principal == principal && rec.Run == run && rec.Kind == "transcript" {
+		if rec.Run == run && rec.Kind == "transcript" {
 			out = append(out, *rec)
 		}
 	}
@@ -211,7 +211,7 @@ func (m *memory) hasTranscriptDigest(principal, run, conversation, attempt seam.
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, rec := range m.exports {
-		if rec.Principal == principal && rec.Run == run && rec.Kind == "transcript" && rec.Resource == conversation && rec.Attempt == attempt && rec.Digest == digest {
+		if rec.Run == run && rec.Kind == "transcript" && rec.Resource == conversation && rec.Attempt == attempt && rec.Digest == digest {
 			return true
 		}
 	}
@@ -224,7 +224,7 @@ func (m *memory) exportBySource(principal, run, source seam.OpaqueID) (exportRec
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, rec := range m.exports {
-		if rec.Principal == principal && rec.Run == run && rec.Source == source {
+		if rec.Run == run && rec.Source == source {
 			return *rec, true
 		}
 	}
@@ -236,7 +236,7 @@ func (m *memory) hasTranscriptExport(principal, run, resource, attempt seam.Opaq
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, rec := range m.exports {
-		if rec.Principal == principal && rec.Run == run && rec.Kind == "transcript" && rec.Resource == resource && rec.Attempt == attempt {
+		if rec.Run == run && rec.Kind == "transcript" && rec.Resource == resource && rec.Attempt == attempt {
 			return true
 		}
 	}

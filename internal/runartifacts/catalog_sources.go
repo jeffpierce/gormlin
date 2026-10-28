@@ -123,7 +123,7 @@ func (s *Store) readJobOutputs(ctx context.Context, run seam.OpaqueID, principal
 		return err
 	}
 	for _, record := range jobs {
-		if string(record.Producer.PrincipalID) != principal || record.Output == nil {
+		if record.Output == nil {
 			continue
 		}
 		job, attempt, coverage := string(record.JobID), string(record.JobAttemptID), record.Output

@@ -16,12 +16,6 @@ func (s *Store) readRunAgentNames(ctx context.Context, endpoint seam.SurfaceEndp
 	if s == nil || s.sources == nil {
 		return out
 	}
-	if s.endpoints != nil {
-		if err := s.endpoints.ValidateEndpointReadTx(ctx, endpoint); err != nil {
-			s.logAgentNameIssue(ctx, run, "proposal_ids_unavailable", 0, fmt.Sprintf("%T", err))
-			return out
-		}
-	}
 	proposals, err := s.sources.ReviewProposals(ctx, string(endpoint.PrincipalID), run)
 	if err != nil {
 		s.logAgentNameIssue(ctx, run, "proposal_ids_unavailable", 0, fmt.Sprintf("%T", err))

@@ -45,7 +45,7 @@ func (a *FeedbackAuthority) observeExecutionTx(ctx context.Context, resource Fee
 		out.ExecutionStage, out.ExecutionState = "dispatch", "accepted"
 		out.ExecutionDetail = "Feedback was included in this accepted shared conversation operation; its canonical result is not observed yet."
 		if result := delivery.Result; result != nil {
-			if result.OperationID != accepted.OperationID || result.ReceiptID == "" || result.ReceiptID != accepted.ReceiptID || result.ConversationID != accepted.ConversationID || result.StandingAgentID != accepted.StandingAgentID {
+			if result.OperationID != accepted.OperationID || result.ConversationID != accepted.ConversationID || result.StandingAgentID != accepted.StandingAgentID {
 				return out, errors.New("review: feedback shared result identity is invalid")
 			}
 			out.ExecutionStage, out.ExecutionState = "result", string(result.Outcome)

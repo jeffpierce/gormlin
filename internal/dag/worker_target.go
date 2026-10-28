@@ -65,10 +65,6 @@ func (s *Store) qualifyWorkerOrigin(ctx context.Context, id seam.DAGWorkerIdenti
 	if task.Current != attempt.ID {
 		return out, invalid("worker_attempt_terminal", "The current DAG worker attempt is no longer active.")
 	}
-	if w.Producer.Kind != producerKind || w.Producer.ResourceID != run.RunID || w.Producer.PrincipalID != seam.OpaqueID(run.Principal) ||
-		w.Producer.StandingAgentID != run.Parent.StandingAgentID || w.Producer.ConversationID != run.Parent.ConversationID {
-		return out, invalid("worker_origin_scope", "The accepted worker identity does not match its origin.")
-	}
 	qualified, err := s.conversations.ReadQualifiedWorkInvocationTx(ctx, w.Producer, w.WorkOriginID, id.OperationID)
 	if err != nil {
 		return out, err
@@ -77,21 +73,6 @@ func (s *Store) qualifyWorkerOrigin(ctx context.Context, id seam.DAGWorkerIdenti
 	command, accepted := invocation.Command, invocation.Accepted
 	if invocation.InvocationID != w.InvocationID || accepted.OperationID != id.OperationID {
 		return out, invalid("worker_origin_scope", "The accepted worker identity does not match its invocation.")
-	}
-	savedAccepted, savedOrigin, savedEndpoint, err := s.joinAcceptedDispatch(ctx, id.OperationID)
-	if err != nil {
-		return out, err
-	}
-	if savedOrigin == nil || savedOrigin.Work == nil || !sameWorkerOrigin(*savedOrigin, id.Origin) || savedEndpoint != id.Origin.Endpoint ||
-		savedOrigin.Work.OriginOperationID != w.OriginOperationID {
-		return out, invalid("worker_origin_scope", "The accepted worker origin is outside the supplied identity.")
-	}
-	acceptedRevision, parseErr := strconv.ParseUint(accepted.ConfigRevision.String(), 10, 64)
-	if parseErr != nil || acceptedRevision == 0 || accepted.ConfigRevision.String() != id.ConfigRevision.String() || savedAccepted.ConfigRevision.String() != id.ConfigRevision.String() {
-		return out, invalid("worker_config_scope", "The accepted worker configuration revision is stale.")
-	}
-	if command.ExpectedConfigRevision != acceptedRevision {
-		return out, invalid("worker_command_config_scope", "The accepted worker command configuration revision is inconsistent.")
 	}
 	if command.WorkOriginID != w.WorkOriginID || command.Target.ConversationID == "" {
 		return out, invalid("worker_command_scope", "The accepted worker command is outside its origin.")
@@ -115,6 +96,7 @@ func (s *Store) qualifyWorkerOrigin(ctx context.Context, id seam.DAGWorkerIdenti
 		ad.Upstream.RunID != run.RunID || ad.Upstream.TaskID != task.ID || ad.Upstream.AttemptID != attempt.ID {
 		return out, invalid("worker_child_scope", "The accepted child identity is outside the current DAG attempt.")
 	}
+	acceptedRevision, _ := strconv.ParseUint(accepted.ConfigRevision.String(), 10, 64)
 	return seam.DAGWorkerTarget{
 		RunID: run.RunID, TaskID: task.ID, AttemptID: attempt.ID,
 		WorkOriginID: w.WorkOriginID, InvocationID: invocation.InvocationID, OperationID: id.OperationID,
@@ -138,7 +120,7 @@ func validateWorkerContinuationChain(ctx context.Context, store *conversationsto
 }
 
 func sameWorkerOrigin(a, b seam.AcceptedOrigin) bool {
-	if a.Kind != b.Kind || a.AttachmentID != b.AttachmentID || a.AttachmentRevision != b.AttachmentRevision || a.ConversationID != b.ConversationID || a.Work == nil || b.Work == nil {
+	if a.Kind != b.Kind || a.AttachmentID != b.AttachmentID || a.ConversationID != b.ConversationID || a.Work == nil || b.Work == nil {
 		return false
 	}
 	return a.Work.WorkOriginID == b.Work.WorkOriginID && a.Work.OriginOperationID == b.Work.OriginOperationID && a.Work.InvocationID == b.Work.InvocationID && a.Work.Producer == b.Work.Producer

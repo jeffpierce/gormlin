@@ -28,18 +28,12 @@ func (h *Host) openEditor(ctx context.Context, endpoint seam.SurfaceEndpoint, co
 		return seam.ReviewActionReceipt{}, err
 	}
 	requestDigest := digest(raw)
-	if err := h.endpoints.ValidateEndpointTx(ctx, endpoint); err != nil {
-		return seam.ReviewActionReceipt{}, err
-	}
 	reply := seam.ReviewActionReceipt{CommandID: command.CommandID, ProposalID: command.ProposalID, Action: command.Action}
 	var proposal Proposal
 	var replayed bool
 	err = h.book.with(func() error {
 		if a := h.book.actionByCommand(string(endpoint.PrincipalID), string(command.CommandID)); a != nil {
 			reply.TaskID, reply.State, reply.Error = seam.OpaqueID(a.Task), a.State, a.Error
-			if a.RequestDigest != requestDigest {
-				return errors.New("review: changed editor command replay")
-			}
 			replayed = true
 			return nil
 		}

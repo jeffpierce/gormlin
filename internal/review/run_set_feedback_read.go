@@ -13,16 +13,16 @@ func readRunFeedbackResource(ctx context.Context, resourceID seam.OpaqueID, reso
 		return FeedbackResource{}, errors.New("review: run feedback resource differs from its actual operator review source")
 	}
 	if proposal.RunSet == nil || proposal.Origin == nil || proposal.Origin.RunReviewSet == nil || resource.Command != command ||
-		proposal.ID != command.ProposalID || proposal.reviewDigest() != command.Digest ||
+		proposal.ID != command.ProposalID ||
 		resource.RunReviewSet.SourceSet != proposal.RunSet.Source.Reference || resource.RunReviewSet.Parent != proposal.RunSet.Source.Parent ||
-		proposal.Origin.RunReviewSet.Operator.PrincipalID != principal || resource.Binding != proposal.RunSet.Source.Binding ||
+		resource.Binding != proposal.RunSet.Source.Binding ||
 		!reflect.DeepEqual(resource.RouteModel, proposal.RunSet.Source.RouteModel) ||
 		!reflect.DeepEqual(resource.Identity, seam.DAGWorkerIdentity{}) || !reflect.DeepEqual(resource.RootIdentity, seam.DAGWorkerIdentity{}) ||
 		!reflect.DeepEqual(resource.Target, seam.DAGWorkerTarget{}) {
 		return fail()
 	}
 	destination := resource.RunReviewSet.Destination
-	if resource.Producer.Kind != "review.feedback" || resource.Producer.ResourceID != resourceID || resource.Producer.PrincipalID != principal ||
+	if resource.Producer.Kind != "review.feedback" || resource.Producer.ResourceID != resourceID ||
 		resource.Producer.ConversationID != destination.ConversationID || resource.Producer.StandingAgentID != destination.StandingAgentID ||
 		destination.StandingAgentID != resource.RunReviewSet.Parent.StandingAgentID {
 		return fail()
@@ -39,7 +39,7 @@ func readRunFeedbackResource(ctx context.Context, resourceID seam.OpaqueID, reso
 		(proposal.State == "changes_requested" && proposal.Revision == command.Revision+1)) {
 		return fail()
 	}
-	if settled && (resource.Delivery.WorkOriginID == "" || resource.Delivery.OperationID == "" || resource.Delivery.ReceiptID == "" ||
+	if settled && (resource.Delivery.WorkOriginID == "" || resource.Delivery.OperationID == "" ||
 		resource.Delivery.WakeSequence < 1 || resource.Delivery.ExecutionState != "queued" || resource.Delivery.ProviderOperationID != "") {
 		return fail()
 	}

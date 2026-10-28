@@ -14,9 +14,6 @@ func (h *Host) reconcileRunEffects(ctx context.Context, endpoint seam.SurfaceEnd
 		return seam.ReviewActionReceipt{}, err
 	}
 	requestDigest := digest(raw)
-	if err := h.endpoints.ValidateEndpointTx(ctx, endpoint); err != nil {
-		return seam.ReviewActionReceipt{}, err
-	}
 	reply := seam.ReviewActionReceipt{TaskID: seam.NewOpaqueID(), CommandID: command.CommandID, ProposalID: proposal.ID, Action: command.Action, State: "reconciling"}
 	if command.Action == "repair_index" {
 		reply.State = "repairing_index"

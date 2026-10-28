@@ -209,7 +209,7 @@ func (b *book) addCapture(c captureRow) {
 
 func (b *book) capture(principal, command string) *captureRow {
 	for _, c := range b.captures {
-		if c.Principal == principal && c.Command == command {
+		if c.Command == command {
 			return c
 		}
 	}

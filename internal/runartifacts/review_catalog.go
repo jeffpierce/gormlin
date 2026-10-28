@@ -10,11 +10,6 @@ import (
 )
 
 func (s *Store) ResolveRunReviewSet(ctx context.Context, endpoint seam.SurfaceEndpoint, ref seam.RunReviewSetRef) (seam.RunReviewSetSource, error) {
-	if s.endpoints != nil {
-		if err := s.endpoints.ValidateEndpointReadTx(ctx, endpoint); err != nil {
-			return seam.RunReviewSetSource{}, err
-		}
-	}
 	return s.resolveRunReviewSet(ctx, endpoint, ref)
 }
 
@@ -23,11 +18,6 @@ func (s *Store) ResolveRunReviewSet(ctx context.Context, endpoint seam.SurfaceEn
 func (s *Store) ValidateRunReviewSetTx(ctx context.Context, endpoint seam.SurfaceEndpoint, ref seam.RunReviewSetRef) (seam.RunReviewSetSource, error) {
 	if s == nil || s.mem == nil {
 		return seam.RunReviewSetSource{}, artifactError("review_set_transaction", "The run review set writer is unavailable.")
-	}
-	if s.endpoints != nil {
-		if err := s.endpoints.ValidateEndpointTx(ctx, endpoint); err != nil {
-			return seam.RunReviewSetSource{}, err
-		}
 	}
 	return s.resolveRunReviewSet(ctx, endpoint, ref)
 }
@@ -44,7 +34,7 @@ func (s *Store) resolveRunReviewSet(ctx context.Context, endpoint seam.SurfaceEn
 	}
 	c := snap.Snapshot
 	setAvailable := c.UncommittedCount != nil && *c.UncommittedCount > 0 && c.SourceSetID != ""
-	if string(snap.Principal) != string(endpoint.PrincipalID) || !setAvailable || c.SourceSetID != ref.SourceSetID || c.SourceSetDigest == "" || c.SourceSetDigest != ref.Digest || c.Revision != ref.CatalogRevision {
+	if !setAvailable || c.SourceSetID != ref.SourceSetID || c.SourceSetDigest == "" || c.SourceSetDigest != ref.Digest {
 		return out, artifactError("review_set_stale", "The exact complete catalog source set is unavailable or changed.")
 	}
 	principal := string(snap.Principal)

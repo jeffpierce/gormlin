@@ -177,8 +177,8 @@ func attemptSnapshot(a *attemptDoc) (seam.DAGAttemptSnapshot, error) {
 		NativeAbandonRetry: a.NativeRetry, OrdinaryOrphanRetry: a.OrdinaryRetry}
 	if a.Admission != nil {
 		ad := a.Admission
-		if ad.SchemaVersion != seam.ChildAdmissionSchema || ad.WorkOriginID != a.WorkOriginID || ad.ReceiptID != a.ChildReceiptID ||
-			ad.ConfigRevision != a.ConfigRevision || ad.Child.ConversationID == "" || ad.Child.StandingAgentID == "" || ad.Child.HeadID == "" {
+		if ad.SchemaVersion != seam.ChildAdmissionSchema || ad.WorkOriginID != a.WorkOriginID ||
+			ad.Child.ConversationID == "" || ad.Child.StandingAgentID == "" || ad.Child.HeadID == "" {
 			return out, invalid("attempt_child", "DAG child admission linkage is invalid")
 		}
 		out.Child = ad.Child

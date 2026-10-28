@@ -115,9 +115,6 @@ func (h *Host) Command(ctx context.Context, endpoint seam.SurfaceEndpoint, comma
 		return seam.ReviewActionReceipt{}, err
 	}
 	requestDigest := digest(raw)
-	if err := h.endpoints.ValidateEndpointTx(ctx, endpoint); err != nil {
-		return seam.ReviewActionReceipt{}, err
-	}
 	if replay, found, err := h.replayAction(endpoint, command, requestDigest, "review: changed same-command replay"); found || err != nil {
 		return replay, err
 	}

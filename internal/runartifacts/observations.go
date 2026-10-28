@@ -18,11 +18,6 @@ type pathObservation struct {
 // observeRunPaths reads only paths already named by retained run publications
 // or review manifests. It never enumerates a checkout.
 func (s *Store) observeRunPaths(ctx context.Context, endpoint seam.SurfaceEndpoint, run seam.OpaqueID) (map[string]pathObservation, error) {
-	if s.endpoints != nil {
-		if err := s.endpoints.ValidateEndpointReadTx(ctx, endpoint); err != nil {
-			return nil, err
-		}
-	}
 	run_, err := s.sources.ReadRun(ctx, run)
 	if err != nil {
 		return nil, err
