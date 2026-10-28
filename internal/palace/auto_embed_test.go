@@ -30,10 +30,6 @@ func TestSavedMemoryAutoEmbeddingSurvivesReopenAndReportsVectorCommit(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	replayed, err := store.MutateMemory(ctx, mutation)
-	if err != nil || !replayed.Replayed || replayed.EmbeddingState != "queued" {
-		t.Fatalf("replayed queue = %+v, %v", replayed, err)
-	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/tags":
@@ -50,15 +46,12 @@ func TestSavedMemoryAutoEmbeddingSurvivesReopenAndReportsVectorCommit(t *testing
 	defer owner.Close()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		replayed, err = store.MutateMemory(ctx, mutation)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if replayed.EmbeddingState == "indexed" {
+		state, cause := autoEmbedState(store, saved.Memory.ID)
+		if state == "indexed" {
 			break
 		}
-		if replayed.EmbeddingState != "queued" || time.Now().After(deadline) {
-			t.Fatalf("automatic embedding did not commit: %+v", replayed)
+		if state != "queued" || time.Now().After(deadline) {
+			t.Fatalf("automatic embedding did not commit: %s %s", state, cause)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -90,18 +83,15 @@ func TestAutomaticEmbeddingFailureDoesNotClaimIndexed(t *testing.T) {
 	defer owner.Close()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		replay, err := store.MutateMemory(ctx, mutation)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if replay.EmbeddingState == "failed" {
-			if replay.EmbeddingCause == "" {
+		state, cause := autoEmbedState(store, saved.Memory.ID)
+		if state == "failed" {
+			if cause == "" {
 				t.Fatal("failed embedding omitted its cause")
 			}
 			break
 		}
-		if replay.EmbeddingState != "queued" || time.Now().After(deadline) {
-			t.Fatalf("failure was not reported: %+v", replay)
+		if state != "queued" || time.Now().After(deadline) {
+			t.Fatalf("failure was not reported: %s %s", state, cause)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -115,6 +105,19 @@ func TestAutomaticEmbeddingFailureDoesNotClaimIndexed(t *testing.T) {
 	if err != nil || dimensions != 0 {
 		t.Fatalf("failed embedding wrote vector dimensions=%d, %v", dimensions, err)
 	}
+}
+
+// autoEmbedState reads a saved memory's automatic embedding job state from the
+// store, the same job record the save receipt reports.
+func autoEmbedState(store *Store, id int64) (string, string) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	engine, err := store.readExistingEngineLocked("main")
+	if err != nil {
+		return "unreadable", err.Error()
+	}
+	job := engine.AutoEmbeds[id]
+	return job.State, job.Cause
 }
 
 func TestBackupStructureAccountsForPendingAutomaticEmbedding(t *testing.T) {

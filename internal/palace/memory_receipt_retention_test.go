@@ -116,13 +116,4 @@ func TestMemoryReceiptsRetentionThroughStore(t *testing.T) {
 	if view.MemoryCount() != maintenanceReceiptBound+3 {
 		t.Fatalf("memory count after reopen = %d, want %d", view.MemoryCount(), maintenanceReceiptBound+3)
 	}
-	// A replay of the newest command still resolves after reopen: the floor
-	// protected every receipt, so nothing that should still be replayable was
-	// evicted.
-	replay := seam.PalaceMemoryMutation{CommandID: fmt.Sprintf("mem-%04d", maintenanceReceiptBound+2), Database: "main", Action: "save",
-		Memory: seam.PalaceMemory{MemoryType: "note", Subject: fmt.Sprintf("subject %d", maintenanceReceiptBound+2), Content: "content"}}
-	receipt, err := reopened.MutateMemory(ctx, replay)
-	if err != nil || !receipt.Replayed {
-		t.Fatalf("replay after reopen = %+v, %v", receipt, err)
-	}
 }

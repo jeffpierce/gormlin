@@ -1,7 +1,6 @@
 package palace
 
-// crosslink_mutation_request.go — request validation, the normalized request
-// digest and the palace.crosslink diagnostics for
+// crosslink_mutation_request.go — request validation and the palace.crosslink diagnostics for
 // gormlin.palace.crosslink.mutate.v1. Split from crosslink_mutation.go at a
 // function boundary for the 300-line bound; that file's header governs both.
 //
@@ -16,9 +15,6 @@ package palace
 // whose same-database command still accepts any nonblank UTF-8 relation.
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"math"
 	"strings"
@@ -33,22 +29,6 @@ import (
 // which is also what makes graph_typed_edge_lift.go read a lifted row's
 // provenance source as operator rather than migration.
 const crosslinkCommandPath = "palace.crosslink.mutate"
-
-// crosslinkMutationDigestInput is the exact normalized request the digest is
-// taken over. Field order and names are the digest: a payload that differs in
-// any of them is a different request at the same command key and refuses.
-type crosslinkMutationDigestInput struct {
-	CommandID     string   `json:"command_id"`
-	Action        string   `json:"action"`
-	SourceDB      string   `json:"source_db"`
-	SourceID      int64    `json:"source_id"`
-	TargetDB      string   `json:"target_db"`
-	TargetID      int64    `json:"target_id"`
-	RelationType  string   `json:"relation_type"`
-	Class         int      `json:"class"`
-	Strength      *float64 `json:"strength,omitempty"`
-	Bidirectional bool     `json:"bidirectional"`
-}
 
 // validateCrosslinkMutation returns nil or an error whose text is the exact
 // refusal cause, so every ERR-PROTOCOL-UNQUALIFIED carries a code a log can be
@@ -130,15 +110,6 @@ func validateCrosslinkClass(class int) error {
 	}
 }
 
-func crosslinkMutationDigest(in seam.PalaceCrosslinkMutation) string {
-	raw, _ := json.Marshal(crosslinkMutationDigestInput{CommandID: in.CommandID, Action: in.Action,
-		SourceDB: in.SourceDB, SourceID: in.SourceID, TargetDB: in.TargetDB, TargetID: in.TargetID,
-		RelationType: in.RelationType, Class: in.Class,
-		Strength: in.Strength, Bidirectional: in.Bidirectional})
-	sum := sha256.Sum256(raw)
-	return hex.EncodeToString(sum[:])
-}
-
 // crosslinkDiagnostic is the palace.crosslink module's crosslink_mutate
 // operation, traceable through `gormlin --debug=palace.crosslink` or the family
 // through `--debug=palace` with no source edit. It records the database pair,
@@ -158,7 +129,7 @@ func (s *Store) crosslinkDiagnostic(in seam.PalaceCrosslinkMutation, result uint
 		"result_revision", result,
 		"added", added, "removed", removed, "duration_ms", time.Since(started).Milliseconds(),
 		"outcome", outcome, "cause", cause}
-	if outcome == "applied" || outcome == "replay" || outcome == "already_present" {
+	if outcome == "applied" || outcome == "already_present" {
 		s.log.Info("palace crosslink mutation", args...)
 		return
 	}

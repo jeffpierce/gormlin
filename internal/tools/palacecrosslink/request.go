@@ -10,9 +10,7 @@ package palacecrosslink
 // ignoring what does not apply: a field that would have no effect on the chosen
 // action is a REFUSAL, because an accepted field that does nothing is an
 // unobserved state. The unlink action refuses bidirectional for exactly that
-// reason — it is creation metadata, it cannot affect a removal, and it is part of
-// the command's request digest, so silently dropping it would let two different
-// payloads replay as one command.
+// reason — it is creation metadata and cannot affect a removal.
 
 import (
 	"bytes"

@@ -102,7 +102,7 @@ func Handler(service seam.PalaceMemoryService) tools.RichHandler {
 			if callErr != nil {
 				return tools.ToolResult{}, serviceError(callErr)
 			}
-			return boundedJSON(mutationResult{Receipt: mutationReceipt{CommandID: receipt.CommandID, Database: receipt.Database, Action: receipt.Action, Memory: projectMutationMemory(receipt.Memory), WrittenBy: outputWriter(receipt.WrittenBy), SavedAt: receipt.SavedAt, Replayed: receipt.Replayed, EmbeddingState: receipt.EmbeddingState, EmbeddingCause: receipt.EmbeddingCause}, Provenance: provenance{Database: receipt.Database, MemoryID: receipt.Memory.ID, UpdatedAt: receipt.Memory.UpdatedAt, CommandID: receipt.CommandID, SavedAt: receipt.SavedAt}, UntrustedData: true})
+			return boundedJSON(mutationResult{Receipt: mutationReceipt{CommandID: receipt.CommandID, Database: receipt.Database, Action: receipt.Action, Memory: projectMutationMemory(receipt.Memory), WrittenBy: outputWriter(receipt.WrittenBy), SavedAt: receipt.SavedAt, EmbeddingState: receipt.EmbeddingState, EmbeddingCause: receipt.EmbeddingCause}, Provenance: provenance{Database: receipt.Database, MemoryID: receipt.Memory.ID, UpdatedAt: receipt.Memory.UpdatedAt, CommandID: receipt.CommandID, SavedAt: receipt.SavedAt}, UntrustedData: true})
 		default:
 			return tools.ToolResult{}, &Error{Code: seam.CodeProtocolUnqualified, Message: "unknown Palace memory action"}
 		}
@@ -150,7 +150,6 @@ type mutationReceipt struct {
 	Memory         mutationMemory `json:"memory"`
 	WrittenBy      seam.WrittenBy `json:"written_by"`
 	SavedAt        string         `json:"saved_at"`
-	Replayed       bool           `json:"replayed"`
 	EmbeddingState string         `json:"embedding_state"`
 	EmbeddingCause string         `json:"embedding_cause,omitempty"`
 }

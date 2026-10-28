@@ -121,29 +121,23 @@ func TestCrosslinkLinkPersistsRevisionAndLeavesSnapshotsUntouched(t *testing.T) 
 	}
 }
 
-// TestCrosslinkReplayConflictAndStaleFence covers the three command-key
-// outcomes: an exact replay returns the original receipt, a different payload
-// at that key refuses, and a stale fence refuses.
-func TestCrosslinkReplayConflictAndStaleFence(t *testing.T) {
+// TestCrosslinkRepeatedCommandIDIsJudgedByTheRow proves a repeated command id
+// is not a replay: the exact row already exists, so the repeat reports
+// already_present and applies nothing, whatever strength it carries.
+func TestCrosslinkRepeatedCommandIDIsJudgedByTheRow(t *testing.T) {
 	ctx, store, _ := crosslinkFixture(t)
 	first, err := store.MutateCrosslink(ctx, crosslinkLink("c1", 0, 0.5))
 	if err != nil {
 		t.Fatalf("MutateCrosslink(link): %v", err)
 	}
-
-	replay, err := store.MutateCrosslink(ctx, crosslinkLink("c1", 0, 0.5))
-	if err != nil {
-		t.Fatalf("MutateCrosslink(replay): %v", err)
-	}
-	if !replay.Replayed || replay.Added != 1 || replay.CrosslinkRevision != first.CrosslinkRevision ||
-		replay.SavedAt != first.SavedAt {
-		t.Fatalf("a replay must return the original receipt: %+v", replay)
-	}
-
-	if _, err := store.MutateCrosslink(ctx, crosslinkLink("c1", 0, 0.9)); err == nil {
-		t.Fatal("a conflicting payload at one command key must refuse")
-	} else if code, cause := crosslinkCause(t, err); code != seam.CodeCommitConflict || cause != "command_payload_conflict" {
-		t.Fatalf("unexpected conflict refusal: %s / %s", code, cause)
+	for _, strength := range []float64{0.5, 0.9} {
+		again, err := store.MutateCrosslink(ctx, crosslinkLink("c1", 0, strength))
+		if err != nil {
+			t.Fatalf("MutateCrosslink(repeat %v): %v", strength, err)
+		}
+		if !again.AlreadyPresent || again.Added != 0 || again.CrosslinkRevision != first.CrosslinkRevision {
+			t.Fatalf("a repeated command must report the existing row: %+v", again)
+		}
 	}
 }
 

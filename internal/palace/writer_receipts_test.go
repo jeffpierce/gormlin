@@ -56,18 +56,6 @@ func TestTwoPrincipalsSameCommandIDMakeTwoMemories(t *testing.T) {
 	if got := faceReceipt.Memory.WrittenBy; got == nil || got.Label != "face codex" || got.Kind != seam.WriterKindToolFace {
 		t.Fatalf("face memory written_by = %+v", got)
 	}
-
-	// The same principal retrying after a model change replays the ORIGINAL
-	// receipt and stamp.
-	changed := primeAgent
-	changed.UsageAttemptID, changed.Model = "attempt-2", "model-b"
-	replay, err := store.MutateMemory(writerCtx(changed), saveMutation("same-command"))
-	if err != nil || !replay.Replayed || replay.Memory.ID != primeReceipt.Memory.ID {
-		t.Fatalf("same-principal retry = %+v, %v", replay, err)
-	}
-	if replay.WrittenBy == nil || replay.WrittenBy.Model != "model-a" || replay.WrittenBy.UsageAttemptID != "attempt-1" {
-		t.Fatalf("replay did not carry the original stamp: %+v", replay.WrittenBy)
-	}
 	read, err := store.ReadMemory(context.Background(), "main", faceReceipt.Memory.ID)
 	if err != nil || read.WrittenBy == nil || read.WrittenBy.Principal != "face:codex" {
 		t.Fatalf("get written_by = %+v, %v", read.WrittenBy, err)
@@ -95,46 +83,6 @@ func TestNoStampRecordsHostAPINeverAnAgent(t *testing.T) {
 	receipt, err := store.MutateMemory(context.Background(), saveMutation("unstamped"))
 	if err != nil || receipt.WrittenBy == nil || receipt.WrittenBy.Kind != seam.WriterKindHostAPI || receipt.WrittenBy.Principal != "" {
 		t.Fatalf("unstamped save = %+v, %v", receipt.WrittenBy, err)
-	}
-}
-
-func TestLegacyReceiptIsRefusedNotAssignedOrReexecuted(t *testing.T) {
-	dir := t.TempDir()
-	store, err := Open(context.Background(), dir, "main", slog.Default())
-	if err != nil {
-		t.Fatal(err)
-	}
-	first, err := store.MutateMemory(writerCtx(primeAgent), saveMutation("old-command"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Turn that receipt into what an older build wrote: no Writer, bare key.
-	store.mu.Lock()
-	engine, _ := store.readExistingEngineLocked("main")
-	for key, receipt := range engine.MemoryReceipts {
-		delete(engine.MemoryReceipts, key)
-		receipt.Writer = nil
-		engine.MemoryReceipts[receipt.CommandID] = receipt
-	}
-	if err := store.saveSnapshotLocked("main"); err != nil {
-		t.Fatal(err)
-	}
-	store.mu.Unlock()
-	reopened, err := Open(context.Background(), dir, "main", slog.Default())
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = reopened.MutateMemory(writerCtx(faceCodex), saveMutation("old-command"))
-	typed, ok := err.(seam.TypedError)
-	if !ok || !strings.Contains(typed.Message, "before writer tracking") || typed.UnderlyingCause.Type != "legacy_receipt_without_writer" {
-		t.Fatalf("legacy command_id was not refused plainly: %v", err)
-	}
-	page, err := reopened.QueryMemories(context.Background(), seam.PalaceMemoryQuery{Database: "main", Archive: "all"})
-	if err != nil || page.Total != 1 || page.Memories[0].ID != first.Memory.ID {
-		t.Fatalf("a refused legacy command must not re-execute: %+v, %v", page, err)
-	}
-	if _, err := reopened.MutateMemory(writerCtx(faceCodex), saveMutation("fresh-command")); err != nil {
-		t.Fatalf("a new command_id after the refusal: %v", err)
 	}
 }
 
@@ -213,9 +161,6 @@ func TestSnapshotFromBeforeStampsOpensWithEdgeTagsIntact(t *testing.T) {
 	if err != nil || read.WrittenBy == nil || read.WrittenBy.Label != seam.WriterNotRecordedLabel {
 		t.Fatalf("legacy row written_by = %+v, %v", read.WrittenBy, err)
 	}
-	if _, err := store.MutateMemory(writerCtx(faceCodex), saveMutation("old-cmd")); err == nil {
-		t.Fatal("a command from before writer tracking was replayed or re-executed")
-	}
 }
 
 func TestIndexRunIDIsNeverTheCommandID(t *testing.T) {
@@ -246,9 +191,5 @@ func TestIndexRunIDIsNeverTheCommandID(t *testing.T) {
 	second, err := owner.StartIndex(writerCtx(primeAgent), start)
 	if err != nil || second.RunID == first.RunID {
 		t.Fatalf("a second principal reusing the command_id got run %q (first %q): %v", second.RunID, first.RunID, err)
-	}
-	again, err := owner.StartIndex(writerCtx(faceCodex), start)
-	if err != nil || again.RunID != first.RunID {
-		t.Fatalf("the same principal's retry must replay run %q, got %q: %v", first.RunID, again.RunID, err)
 	}
 }

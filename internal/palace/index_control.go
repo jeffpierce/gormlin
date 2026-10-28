@@ -16,15 +16,9 @@ func (s *IndexService) ControlIndex(ctx context.Context, in seam.PalaceIndexCont
 	if s == nil || s.store == nil {
 		return seam.PalaceIndexRun{}, indexError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetryExplicitPolicyOnly, "The Palace index service is unavailable.", "store_unavailable")
 	}
-	digest := indexControlDigest(in)
 	writer := s.store.writerStamp(ctx, "ControlIndex")
 	if err := s.reconcileDatabase(in.Database); err != nil {
 		return seam.PalaceIndexRun{}, err
-	}
-	if replay, run, err := s.readControlReceipt(in, digest, writer); err != nil {
-		return seam.PalaceIndexRun{}, err
-	} else if replay {
-		return run, nil
 	}
 	reserved := false
 	if in.Action == "resume" {
@@ -43,16 +37,6 @@ func (s *IndexService) ControlIndex(ctx context.Context, in seam.PalaceIndexCont
 	if err != nil {
 		s.store.mu.Unlock()
 		return seam.PalaceIndexRun{}, indexError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetryExplicitPolicyOnly, "The named Palace database is unavailable.", "snapshot_unavailable")
-	}
-	if _, found := lookupReceipt(engine.IndexReceipts, writer, in.CommandID, indexReceiptWriter); found != receiptMiss {
-		// A concurrent identical control landed after the first read; answer
-		// from the receipt path.
-		s.store.mu.Unlock()
-		_, run, err := s.readControlReceipt(in, digest, writer)
-		if err != nil {
-			return seam.PalaceIndexRun{}, err
-		}
-		return run, nil
 	}
 	run, ok := engine.IndexRuns[in.RunID]
 	if !ok || run.Database != in.Database {
@@ -88,8 +72,6 @@ func (s *IndexService) ControlIndex(ctx context.Context, in seam.PalaceIndexCont
 	}
 	candidate := cloneSnapshot(engine)
 	candidate.IndexRuns[run.RunID] = run
-	receipt := indexCommandReceipt{CommandID: in.CommandID, RequestDigest: digest, Database: in.Database, RunID: run.RunID, Action: in.Action, SavedAt: indexNow(), Writer: stampPtr(writer)}
-	candidate.IndexReceipts[receiptKeyFor(receipt.Writer, in.CommandID)] = receipt
 	s.store.engines[in.Database] = candidate
 	if err := s.store.saveSnapshotLocked(in.Database); err != nil {
 		s.store.engines[in.Database] = engine
@@ -98,7 +80,7 @@ func (s *IndexService) ControlIndex(ctx context.Context, in seam.PalaceIndexCont
 	}
 	s.store.mu.Unlock()
 	s.store.semanticDiagnostic("info", "palace index maintenance", "module", "palace", "receipt", true,
-		"action", "index_control", "command_id", in.CommandID, "request_digest", digest, "run_id", run.RunID,
+		"action", "index_control", "command_id", in.CommandID, "run_id", run.RunID,
 		"writer_kind", writer.Kind, "principal", receiptPrincipal(writer), "operation_id", writer.OperationID,
 		"database", in.Database, "attempt", run.Attempt, "revision", run.Revision, "outcome", run.State,
 		"control", in.Action, "config_revision", run.Profile.ConfigRevision, "model", run.Profile.Model,

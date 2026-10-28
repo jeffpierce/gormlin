@@ -28,7 +28,7 @@ func requireDatabaseCode(t *testing.T, err error, want seam.Code) {
 	}
 }
 
-func TestCreateDatabaseReopensAndReplaysWithoutLosingCatalogFields(t *testing.T) {
+func TestCreateDatabaseReopensWithoutLosingCatalogFields(t *testing.T) {
 	store, dir := createTestStore(t)
 	store.mu.Lock()
 	store.crosslinks.revision = 7
@@ -62,11 +62,7 @@ func TestCreateDatabaseReopensAndReplaysWithoutLosingCatalogFields(t *testing.T)
 	if _, err := reopened.readExistingEngineLocked("agents"); err != nil {
 		t.Fatalf("created snapshot unavailable: %v", err)
 	}
-	replay, err := reopened.CreateDatabase(t.Context(), request)
-	if err != nil || !replay.Replayed || replay.SavedAt != first.SavedAt || replay.Database != first.Database {
-		t.Fatalf("cold replay = %+v, %v, want %+v", replay, err, first)
-	}
-	_, err = reopened.CreateDatabase(t.Context(), seam.PalaceDatabaseCreate{CommandID: request.CommandID, Name: request.Name, Description: "changed"})
+	_, err = reopened.CreateDatabase(t.Context(), request)
 	requireDatabaseCode(t, err, seam.CodeCommitConflict)
 	_, err = reopened.CreateDatabase(t.Context(), seam.PalaceDatabaseCreate{CommandID: "create-agents-2", Name: request.Name, Description: request.Description})
 	requireDatabaseCode(t, err, seam.CodeCommitConflict)
@@ -87,9 +83,6 @@ func TestCreateDatabaseCatalogFailureLeavesNoPublishedGhostAndRetryWorks(t *test
 	requireDatabaseCode(t, err, seam.CodeRouteUnavailable)
 	if _, ok := store.catalog[request.Name]; ok {
 		t.Fatal("failed creation published catalog entry in memory")
-	}
-	if _, ok := store.databaseCreateReceipts[request.CommandID]; ok {
-		t.Fatal("failed creation published a receipt in memory")
 	}
 	if _, ok := store.engines[request.Name]; ok {
 		t.Fatal("failed creation retained engine in memory")

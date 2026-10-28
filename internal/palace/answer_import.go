@@ -89,7 +89,7 @@ func (s *Store) ImportAnswer(ctx context.Context, database string, in seam.Palac
 	// A context with no stamp is recorded host-api and logged, never the prime.
 	writer := s.writerStamp(ctx, "ImportAnswer")
 	memory.CreatedBy, memory.UpdatedBy = stampPtr(writer), stampPtr(writer)
-	s.writerDecision("answer_import", database, in.SourceKey, writer, nil)
+	s.writerDecision("answer_import", database, in.SourceKey, writer)
 	candidate.Memories[id] = &memory
 	item := browserAnswerImport{PrincipalID: in.Source.PrincipalID, ConversationID: in.Source.ConversationID,
 		OperationID: in.Source.OperationID, MessageID: in.Source.MessageID, SourceKey: in.SourceKey,
@@ -165,7 +165,7 @@ func validateAnswerImport(ctx context.Context, in seam.PalaceAnswerImport) error
 	if err := contextErr(ctx); err != nil {
 		return err
 	}
-	ids := []string{in.Source.PrincipalID, in.Source.ConversationID, in.Source.OperationID, in.Source.MessageID}
+	ids := []string{in.Source.ConversationID, in.Source.OperationID, in.Source.MessageID}
 	for _, value := range ids {
 		if value == "" || len(value) > 512 || !utf8.ValidString(value) {
 			return errors.New("palace: answer source identity is invalid")
@@ -208,7 +208,7 @@ func digestJSON(values ...string) string {
 }
 
 func sameAnswerSource(saved browserAnswerImport, in seam.PalaceAnswerImport) bool {
-	return saved.SourceKey == in.SourceKey && saved.PrincipalID == in.Source.PrincipalID && saved.ConversationID == in.Source.ConversationID && saved.OperationID == in.Source.OperationID && saved.MessageID == in.Source.MessageID && saved.ObservedURL == in.ObservedURL
+	return saved.SourceKey == in.SourceKey && saved.ConversationID == in.Source.ConversationID && saved.OperationID == in.Source.OperationID && saved.MessageID == in.Source.MessageID && saved.ObservedURL == in.ObservedURL
 }
 
 func receiptForImport(item browserAnswerImport, database string, verified time.Time) seam.PalaceAnswerReceipt {

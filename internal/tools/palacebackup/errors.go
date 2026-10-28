@@ -16,9 +16,9 @@ import (
 // causes backup_artifact_unreadable, backup_artifact_undecodable,
 // backup_identity_mismatch, backup_target_unusable, backup_bound_exceeded and
 // backup_decode_inconsistent; ERR-GENERATION-STALE for an expected_generation
-// mismatch or backup_generation_moved; and ERR-COMMIT-CONFLICT for a conflicting
+// mismatch or backup_generation_moved; and ERR-COMMIT-CONFLICT for a reused
 // command key, an existing set directory or a persistence failure. This leaf
-// classifies nothing it did not decide, so a caller can tell a conflicting replay
+// classifies nothing it did not decide, so a caller can tell a reused command key
 // from an undecodable artifact without parsing a message.
 func serviceError(err error) error {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {

@@ -26,7 +26,7 @@ func TestMemoryOperatorDurabilityBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if created.Replayed || created.Memory.ID < 1 {
+	if created.Memory.ID < 1 {
 		t.Fatalf("create receipt = %+v", created)
 	}
 
@@ -49,19 +49,6 @@ func TestMemoryOperatorDurabilityBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	replay, err := reopened.MutateMemory(ctx, update)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !replay.Replayed || replay.Memory.Content != updated.Memory.Content {
-		t.Fatalf("replay receipt = %+v", replay)
-	}
-	conflict := update
-	conflict.Memory.Content = "changed payload"
-	if _, err := reopened.MutateMemory(ctx, conflict); err == nil {
-		t.Fatal("changed replay payload unexpectedly succeeded")
-	}
-
 	edit := seam.PalaceMemoryMutation{CommandID: "instruction-edit", Database: "main", Action: "save",
 		ExpectedUpdatedAt: updated.Memory.UpdatedAt, Memory: updated.Memory}
 	edit.Memory.Content = "new source content"

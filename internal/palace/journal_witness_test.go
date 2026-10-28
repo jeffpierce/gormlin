@@ -58,15 +58,10 @@ func TestNativeMemoryJournalWitness(t *testing.T) {
 		t.Fatal("ordinary save rewrote snapshot")
 	}
 
-	// A separate Store sees the durable receipt and resolves a lost reply.
+	// A separate Store reopens the journal.
 	reopened, err := Open(ctx, dir, "main", slog.Default())
 	if err != nil {
 		t.Fatal(err)
-	}
-	replay, err := reopened.MutateMemory(ctx, seam.PalaceMemoryMutation{CommandID: "journal-save", Database: "main", Action: "save",
-		Memory: seam.PalaceMemory{MemoryType: "note", Subject: "journal subject", Content: "journal body"}})
-	if err != nil || !replay.Replayed {
-		t.Fatalf("lost-reply replay = %+v, %v", replay, err)
 	}
 
 	// Seed an existing vector through a checkpoint, then prove a metadata-only

@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"log/slog"
 	"testing"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -162,87 +161,3 @@ func TestProjectionViewSetIsAllOrNothing(t *testing.T) {
 	}
 }
 
-func TestMaintenanceReceiptsSurviveReopenAndBound(t *testing.T) {
-	ctx := context.Background()
-	dir := t.TempDir()
-	store, err := Open(ctx, dir, "main", slog.Default())
-	if err != nil {
-		t.Fatal(err)
-	}
-	writer := seam.WriterStamp{Kind: "test", Principal: "tester"}
-	base := time.Now().UTC().Add(-48 * time.Hour)
-	for i := 0; i < maintenanceReceiptBound+5; i++ {
-		receipt := maintenanceReceipt{Writer: &writer, CommandID: fmt.Sprintf("audit-%04d", i), RequestDigest: "digest", Database: "main",
-			Family: "authority_audit", Action: "audit", Outcome: "reported", SavedAt: base.Add(time.Duration(i) * time.Second).Format(time.RFC3339Nano)}
-		if _, replayed, err := store.recordMaintenanceReceipt(receipt); err != nil || replayed {
-			t.Fatalf("record %d = %v, replayed %v", i, err, replayed)
-		}
-	}
-	census := store.maintenanceReceiptCensus("main")
-	if len(census) != 1 || census[0].Population != maintenanceReceiptBound || census[0].Overflow {
-		t.Fatalf("census after eviction = %+v", census)
-	}
-	for i := 0; i < 5; i++ {
-		if _, found := store.lookupMaintenanceReceipt("main", fmt.Sprintf("audit-%04d", i), writer); found != receiptMiss {
-			t.Fatalf("receipt audit-%04d was the oldest and should have been evicted", i)
-		}
-	}
-	newest := fmt.Sprintf("audit-%04d", maintenanceReceiptBound+4)
-	if _, found := store.lookupMaintenanceReceipt("main", newest, writer); found != receiptHit {
-		t.Fatalf("newest receipt %s was evicted", newest)
-	}
-
-	// The same command with a different payload is a conflict, not a second
-	// receipt; the identical command replays.
-	conflict := maintenanceReceipt{Writer: &writer, CommandID: newest, RequestDigest: "other", Database: "main", Family: "authority_audit", Action: "audit"}
-	if _, _, err := store.recordMaintenanceReceipt(conflict); err == nil {
-		t.Fatal("a conflicting payload reused a command id")
-	}
-	replay := maintenanceReceipt{Writer: &writer, CommandID: newest, RequestDigest: "digest", Database: "main", Family: "authority_audit", Action: "audit"}
-	if _, replayed, err := store.recordMaintenanceReceipt(replay); err != nil || !replayed {
-		t.Fatalf("replay = %v, replayed %v", err, replayed)
-	}
-
-	// A family driven past its bound entirely inside the floor keeps every
-	// receipt and reports the overflow.
-	now := time.Now().UTC()
-	for i := 0; i <= maintenanceReceiptBound; i++ {
-		receipt := maintenanceReceipt{Writer: &writer, CommandID: fmt.Sprintf("young-%04d", i), RequestDigest: "digest", Database: "main",
-			Family: "citation_reconcile", Action: "report", SavedAt: now.Add(time.Duration(i) * time.Millisecond).Format(time.RFC3339Nano)}
-		if _, _, err := store.recordMaintenanceReceipt(receipt); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, family := range store.maintenanceReceiptCensus("main") {
-		if family.Family != "citation_reconcile" {
-			continue
-		}
-		if family.Population != maintenanceReceiptBound+1 || !family.Overflow || family.InsideFloor != maintenanceReceiptBound+1 {
-			t.Fatalf("floor overflow census = %+v", family)
-		}
-	}
-
-	reopened, err := Open(ctx, dir, "main", slog.Default())
-	if err != nil {
-		t.Fatal(err)
-	}
-	stored, found := reopened.lookupMaintenanceReceipt("main", newest, writer)
-	if ok := found == receiptHit; !ok || stored.Family != "authority_audit" || stored.Outcome != "reported" {
-		t.Fatalf("receipt did not survive reopen: %+v, %v", stored, found)
-	}
-	if census := reopened.maintenanceReceiptCensus("main"); len(census) != 2 {
-		t.Fatalf("families after reopen = %+v", census)
-	}
-	// The family rides the snapshot, so an ordinary memory mutation must clone
-	// it forward rather than drop it.
-	if _, err := reopened.MutateMemory(ctx, seam.PalaceMemoryMutation{CommandID: "after-receipts", Database: "main",
-		Action: "save", Memory: seam.PalaceMemory{MemoryType: "note", Subject: "unrelated", Content: "content"}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, found := reopened.lookupMaintenanceReceipt("main", newest, writer); found != receiptHit {
-		t.Fatal("a memory mutation dropped the maintenance receipt family from the clone")
-	}
-	if _, _, err := reopened.recordMaintenanceReceipt(maintenanceReceipt{CommandID: "x", Database: "absent", Family: "f"}); err == nil {
-		t.Fatal("a receipt was accepted for an uncatalogued database")
-	}
-}
