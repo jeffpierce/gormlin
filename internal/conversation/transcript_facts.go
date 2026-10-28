@@ -77,6 +77,12 @@ func (f *TranscriptFiles) ReadFact(ctx context.Context, conversationID, name str
 			return true, nil
 		}
 	}
+	if raw, ok := factFromLines(conversationID, state.ordered, name); ok {
+		if err := json.Unmarshal(raw, out); err != nil {
+			return false, fmt.Errorf("decode conversation fact %q for %s from its result lines: %w", name, conversationID, err)
+		}
+		return true, nil
+	}
 	return false, nil
 }
 

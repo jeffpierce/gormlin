@@ -36,6 +36,9 @@ func ensureStandingAgentEntries(ctx context.Context, palace *palacestore.Store, 
 		return
 	}
 	if len(existing) != 0 {
+		for _, entry := range existing {
+			convertOldShapeAgentDef(ctx, palace, entry, log)
+		}
 		return
 	}
 	entries, err := writeAgentEntries(ctx, palace, seam.StandingAgentID, "Prime", true, true, defaultSoul, defaultRole, defaultInstructions, 0)
