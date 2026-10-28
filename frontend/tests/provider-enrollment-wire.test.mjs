@@ -15,7 +15,7 @@ const request = { command_id: 'command', expected_revision: 10, route_type_id: '
   model_binding_id: 'binding', vendor_model_id: 'installed-model', binding_label: 'Local model' };
 const receipt = { schema_version: 'gormlin.provider.enroll.v1', command_id: 'command', receipt_id: 'receipt',
   resulting_revision: 11, account_id: 'account', route_instance_id: 'route', model_binding_id: 'binding', credential_reference_id: 'reference',
-  topology: { schema_version: 'gormlin.provider.topology.read.v1', config_revision: 20, runtime_revision: 20, runtime_state: 'active',
+  topology: { schema_version: 'gormlin.provider.topology.read.v2', config_revision: 20, runtime_revision: 20, runtime_state: 'active',
     vendors: [], accounts: [], billing_lanes: [], credentials: [], routes: [], bindings: [], runtime_bindings: [], resources: [], holds: [] } };
 
 test('local policy requires explicit local-only and no environment or auth-bearing URL', () => {

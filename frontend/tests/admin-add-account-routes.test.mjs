@@ -152,7 +152,6 @@ test('a key route asks for a key only when the host found none - always with its
     assert.ok(missing.includes('Get a key from'), id);
     assert.ok(missing.includes('Open key page'), id);
     assert.ok(missing.includes(`<code>${looksLike}</code>`), `${id} shape: ${missing}`);
-    assert.ok(buttonsIn(missing).includes('Verify'), id);
     // The screen never names the variable it looked for.
     assert.equal(missing.includes(name), false, `${id} named ${name}`);
   }
@@ -164,7 +163,7 @@ test('Codex is pointed at through the OS picker; Ollama gets a link and another 
   assert.deepEqual(buttonsIn(found), ['Connect', 'Cancel']);
 
   const missing = await form({ routeId: 'openai-codex', sources: [codex('absent')] });
-  assert.deepEqual(buttonsIn(missing), ['Choose a different file', 'Check again', 'Connect', 'Cancel']);
+  assert.deepEqual(buttonsIn(missing), ['Install Codex', 'Choose a different file', 'Check again', 'Connect', 'Cancel']);
   assert.equal(missing.includes('type="text"'), false, 'a path was typeable');
   const refused = await form({ routeId: 'openai-codex', sources: [codex('absent')], filePickError: 'Not authorized' });
   assert.ok(refused.includes('Not authorized'), refused);
@@ -176,35 +175,18 @@ test('Codex is pointed at through the OS picker; Ollama gets a link and another 
   assert.deepEqual(buttonsIn(down), ['Check again', 'Connect', 'Cancel']);
 });
 
-test('models stay a tick list here, because an Admin account may have several', async () => {
-  const models = [{ id: 'claude-opus-4', display_name: 'Claude Opus 4' }, { id: 'claude-sonnet-4' },
-    { id: 'legacy-1', display_name: 'Legacy', unavailable_reason: 'chat_capability_unproven' }];
+test('Admin configures the account only: model choice belongs to the composer, so no model list is rendered', async () => {
+  const models = [{ id: 'claude-opus-4', display_name: 'Claude Opus 4' }, { id: 'claude-sonnet-4' }];
   const sources = await read([signIn('found')]);
-  const two = renderAddAccountForm({ routeId: 'claude-subscription', sources, models, ticked: ['claude-opus-4', 'claude-sonnet-4'] });
-  assert.equal([...two.matchAll(/type="checkbox"/g)].length, 3, two);
-  assert.equal([...two.matchAll(/type="checkbox" checked=""/g)].length, 2, two);
-  // No display name: the id is the label, never a blank row.
-  assert.ok(two.includes('<strong>claude-sonnet-4</strong>'), two);
-  // An unusable row keeps the provider's own reason and cannot be ticked.
-  assert.ok(two.includes('chat support unconfirmed'), two);
-  assert.ok(/type="checkbox" disabled=""/.test(two), two);
-  assert.equal(/<button type="submit"[^>]*disabled=""/.test(two), false, 'Connect was refused with two ticks');
-
-  // Nothing ticked: there is no model to enrol with, so Connect is not offered as live.
-  const none = renderAddAccountForm({ routeId: 'claude-subscription', sources, models });
-  assert.ok(/<button type="submit"[^>]*disabled=""/.test(none), none);
-  // Ticking only an unusable row is not a tick.
-  const bad = renderAddAccountForm({ routeId: 'claude-subscription', sources, models, ticked: ['legacy-1'] });
-  assert.ok(/<button type="submit"[^>]*disabled=""/.test(bad), bad);
-});
-
-test('a listing the host could not make is one row with its own cause word', async () => {
-  const markup = renderAddAccountForm({ routeId: 'openai-codex', sources: await read([codex('found', 'C:\\codex.exe')]),
+  const markup = renderAddAccountForm({ routeId: 'claude-subscription', sources, models,
+    ticked: ['claude-opus-4', 'claude-sonnet-4'] });
+  assert.equal(markup.includes('type="checkbox"'), false, markup);
+  assert.equal(markup.includes('claude-sonnet-4'), false, markup);
+  // Connect does not wait on a model tick.
+  assert.equal(/<button type="submit"[^>]*disabled=""/.test(markup), false, markup);
+  const failed = renderAddAccountForm({ routeId: 'openai-codex', sources: await read([codex('found', 'C:\\codex.exe')]),
     models: [], modelsFailure: 'Not supported' });
-  assert.ok(markup.includes('No OpenAI Codex model list'), markup);
-  assert.ok(markup.includes('Not supported'), markup);
-  // A refusal is a state word, not a sentence about what a control will not do.
-  assert.equal(/will not|cannot be|isn&#x27;t able|is unable/i.test(markup), false, markup);
+  assert.equal(failed.includes('No OpenAI Codex model list'), false, failed);
 });
 
 test('no rendered add-account screen names an env var, a path, or an endpoint', async () => {
