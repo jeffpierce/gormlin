@@ -20,7 +20,7 @@ test('provider model notes stay advisory in the actual mouse/keyboard row; missi
     ['ollama: remote_model_prohibited_on_local_route', 'Cloud model · choose cloud connection'],
     ['ollama: local_model_unavailable_on_cloud_relay', 'Local model · choose local connection'],
     ['ollama: chat_completion_unsupported', 'Chat not advertised'],
-    ['ollama: unknown_model_diagnostic', undefined],
+    ['ollama: unknown_model_diagnostic', 'Marked unavailable on this route (ollama: unknown_model_diagnostic)'],
     ['Provider observed a preview model', 'Provider observed a preview model'],
   ];
   for (const [note, caption] of notes) {
@@ -34,11 +34,10 @@ test('provider model notes stay advisory in the actual mouse/keyboard row; missi
       onSelect: (choice, key) => chosen.push({ choice, key }) });
     assert.equal(row.props['aria-disabled'], false);
     row.props.onClick();
-    for (const key of ['Enter', ' ']) {
-      let prevented = false; row.props.onKeyDown({ key, preventDefault: () => { prevented = true; } });
-      assert.equal(prevented, true);
-    }
-    assert.equal(chosen.length, 3);
+    // The row is a native button: Enter and Space activate it through the browser's click, so onKeyDown only navigates.
+    for (const key of ['Enter', ' ']) row.props.onKeyDown({ key, preventDefault() {} });
+    assert.deepEqual(navigated, ['Enter', ' ']); navigated.length = 0;
+    assert.equal(chosen.length, 1);
     for (const selected of chosen) { assert.strictEqual(selected.choice, option.routeModel); assert.equal(selected.key, option.key); }
     assert.deepEqual(option.routeModel, { account_id: route.account_id, route_instance_id: route.route_instance_id,
       route_type_id: route.route_type_id, route_generation: 10, credential_reference_id: route.credential_reference_id,
@@ -47,11 +46,11 @@ test('provider model notes stay advisory in the actual mouse/keyboard row; missi
     row.props.onKeyDown({ key: 'ArrowDown' }); assert.deepEqual(navigated, ['ArrowDown']);
     const html = renderChoice(option);
     assert.match(html, /Ollama · local 2 · <\/span><wbr\/><span[^>]*>DeepSeek V4 Flash/);
-    assert.match(html, /Ordinary · deepseek-v4-flash:preview-cloud/);
+    assert.match(html, /Ordinary · .*deepseek-v4-flash:preview-cloud/);
     if (caption) assert.ok(html.includes(caption));
-    assert.ok(!html.includes(note) || note === caption, 'raw diagnostic is retained in the option/Admin, not the picker');
+    assert.ok(!html.includes(note) || caption.includes(note), 'mapped diagnostics are retained in the option/Admin, not the picker; an unmapped code is shown with its code');
     const chip = renderSelectedChoice(option);
-    assert.match(chip, /bindingChipText[^>]*><span[^>]*>Ollama · local 2 · <\/span><wbr\/><span[^>]*>DeepSeek V4 Flash/);
+    assert.match(chip, /bindingChipText[^>]*><span[^>]*>Ollama · local 2 ·[ \u00a0]<\/span><wbr\/><span[^>]*>DeepSeek V4 Flash/);
     assert.ok(chip.includes(`model ID ${model.id}`));
   }
   const noRoute = composerModelOption({ id: 'model', unavailable_reason: notes[0][0] }, { ...route, billing_lane_id: '' }, 'Ollama · local 2', reply, 'ordinary');

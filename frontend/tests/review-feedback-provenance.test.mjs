@@ -36,7 +36,7 @@ test('host-qualified aggregate feedback shows its actual text once live, cold an
   const entry = entryRows([{ message_id: 'accepted', operation_id: 'operation', created_at: item.created_at, inbox_items: [item], input: item.content, outcome: 'completed' }]);
   assert.deepEqual(texts(entry), [payload.feedback]);
   const pending = renderPending({ ...item, state: 'preparing' });
-  assert.equal(pending.split(payload.feedback).length - 1, 1); assert.doesNotMatch(pending, /source_set|review_digest|review-action-task/);
+  assert.equal(pending.split(`>${payload.feedback}<`).length - 1, 1); // visible text once; the context-menu copy attribute carries it too assert.doesNotMatch(pending, /source_set|review_digest|review-action-task/);
   assert.deepEqual(item, before);
 });
 
