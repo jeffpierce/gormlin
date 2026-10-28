@@ -27,6 +27,9 @@ func (s *Store) Backup(ctx context.Context, in seam.PalaceBackupMutation) (seam.
 	if err := validBackupMutation(in); err != nil {
 		return seam.PalaceBackupReceipt{}, err
 	}
+	if err := s.backupCommandFree(in.CommandID, writer); err != nil {
+		return seam.PalaceBackupReceipt{}, err
+	}
 	databases, err := normalizedDatabases(in.Databases)
 	if err != nil {
 		return seam.PalaceBackupReceipt{}, err
@@ -41,6 +44,9 @@ func (s *Store) Restore(ctx context.Context, in seam.PalaceBackupMutation) (seam
 	in.CommandID = backupCommandID(in.CommandID)
 	writer := s.writerStamp(ctx, "Restore")
 	if err := validBackupMutation(in); err != nil {
+		return seam.PalaceBackupReceipt{}, err
+	}
+	if err := s.backupCommandFree(in.CommandID, writer); err != nil {
 		return seam.PalaceBackupReceipt{}, err
 	}
 	source, found, err := s.backupLedgerBySetID(in.SetID)
@@ -74,6 +80,9 @@ func (s *Store) Rehearse(ctx context.Context, in seam.PalaceBackupMutation) (sea
 	in.CommandID = backupCommandID(in.CommandID)
 	writer := s.writerStamp(ctx, "Rehearse")
 	if err := validBackupMutation(in); err != nil {
+		return seam.PalaceBackupReceipt{}, err
+	}
+	if err := s.backupCommandFree(in.CommandID, writer); err != nil {
 		return seam.PalaceBackupReceipt{}, err
 	}
 	databases, err := normalizedDatabases(in.Databases)

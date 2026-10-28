@@ -168,6 +168,23 @@ func (s *Store) backupLedgerRecord(receipt backupReceipt, writer seam.WriterStam
 	return s.saveBackupLedger(ledger)
 }
 
+// backupCommandFree refuses a command id that already names a receipt before
+// any artifact is written: a second receipt under it would replace the first,
+// and that earlier set would drop out of the list and the repair gate.
+// backupLedgerRecord repeats the test under the same lock as the write.
+func (s *Store) backupCommandFree(commandID string, writer seam.WriterStamp) error {
+	backupLedgerMu.Lock()
+	defer backupLedgerMu.Unlock()
+	ledger, err := s.loadBackupLedger()
+	if err != nil {
+		return backupUnreadableError("the Palace backup ledger is unreadable")
+	}
+	if _, ok := ledger.Receipts[receiptKeyFor(stampPtr(writer), commandID)]; ok {
+		return backupConflictError("the Palace backup command id already names an earlier receipt; omit command_id to have a new one minted")
+	}
+	return nil
+}
+
 // backupLedgerAll returns every recorded receipt, for list, in no particular
 // order; the caller sorts.
 func (s *Store) backupLedgerAll() ([]backupReceipt, error) {
