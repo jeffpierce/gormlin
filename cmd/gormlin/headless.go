@@ -17,6 +17,7 @@ import (
 	toolspalacemaintenance "github.com/jeffpierce/gormlin/internal/tools/palacemaintenance"
 	toolspalacerecall "github.com/jeffpierce/gormlin/internal/tools/palacerecall"
 	toolspalacesimilarity "github.com/jeffpierce/gormlin/internal/tools/palacesimilarity"
+	"github.com/jeffpierce/gormlin/internal/usage"
 )
 
 // headlessPalace is the Palace side of a windowless run: the store, the index
@@ -52,12 +53,12 @@ type headlessPalace struct {
 	storedFace []seam.FaceConfig
 }
 
-func runHeadless(ctx context.Context, flags cliFlags, stdout io.Writer, db *homes.Homes, authority *config.Authority, startConfig func() error, conversationID string, log *slog.Logger) (err error) {
+func runHeadless(ctx context.Context, flags cliFlags, stdout io.Writer, db *homes.Homes, usageStore *usage.Store, authority *config.Authority, startConfig func() error, conversationID string, log *slog.Logger) (err error) {
 	reason := "no-window"
 	if flags.dumpTranscript {
 		reason = "dump-transcript"
 	} else {
-		providers, openErr := startHeadlessProviders(ctx, authority, db, flags, log, startConfig)
+		providers, openErr := startHeadlessProviders(ctx, authority, db, usageStore, flags, log, startConfig)
 		if openErr != nil {
 			return openErr
 		}

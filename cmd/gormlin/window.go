@@ -69,6 +69,9 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 	store.SetHostProcessObserver(hostprocess.Observe)
 	store.SetCommandJobActivityReader(commandJobs)
 	commandJobs.Sources = store
+	if err := configureWindowUsage(store, d.usage); err != nil {
+		return "", preSurfaceFailure("window-usage", err)
+	}
 	surface, err := openConversationSurface(ctx, store, d.cfg.SessionMode)
 	if err != nil {
 		return "", preSurfaceFailure("window-conversation", err)

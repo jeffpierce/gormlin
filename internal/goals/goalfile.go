@@ -111,7 +111,29 @@ func decodeGoal(job jobfiles.Job) (*goal, error) {
 	if err := json.Unmarshal(job.Body, &g.body); err != nil {
 		return nil, fmt.Errorf("goals: goal file %s has an unreadable body: %w", job.ID, err)
 	}
+	readInterrupted(g)
 	return g, nil
+}
+
+// InterruptedBlockerKind names the blocker of an active goal whose process
+// ended: boot marked its job file interrupted (jobfiles.MarkInterrupted).
+const InterruptedBlockerKind = "interrupted"
+
+// readInterrupted reports an active goal from an earlier run honestly. Its
+// job file says interrupted because no worker survived the restart, so the
+// goal reads as blocked with that cause until the operator resumes it; it is
+// never shown as active work that nothing is doing. A paused, blocked or
+// exhausted goal needed no worker and keeps its own state.
+func readInterrupted(g *goal) {
+	if g.job.State != jobfiles.StateInterrupted || g.body.State != seam.GoalActive {
+		return
+	}
+	cause := strings.TrimSpace(g.job.Cause)
+	if cause == "" {
+		cause = "Gormlin stopped while this goal was active."
+	}
+	g.body.State = seam.GoalBlocked
+	g.body.Blocker = &seam.GoalBlocker{Kind: InterruptedBlockerKind, Cause: cause}
 }
 
 // jobState maps a goal state onto the shared job envelope states. The body's

@@ -55,22 +55,15 @@ func prepareBootProfile(ctx context.Context, flags cliFlags, log *slog.Logger) (
 	if !info.IsDir() {
 		return profile, fmt.Errorf("profile copy source is not a directory: %s", source)
 	}
-	sourceConfig, _, err := config.SeedWithOptions(config.Flags{DataRoot: source, DataRootSource: "profile-copy-source"},
-		config.InitialSeedOptions{FreshEmptyProviders: true}, log)
-	if err != nil {
-		return profile, fmt.Errorf("read profile copy source configuration: %w", err)
-	}
-	sourceConfig, err = config.LocateProfileLedger(ctx, source, sourceConfig)
-	if err != nil {
-		return profile, fmt.Errorf("locate profile copy source ledger: %w", err)
-	}
-	receipt, err := appdata.Adopt(ctx, appdata.Options{SourceRoot: source, TargetRoot: profile.root, SourceLedgerPath: sourceConfig.LedgerPath})
+	// The source folder is copied whole; its settings.json is read when the
+	// copy opens, so nothing in it is located or parsed here.
+	receipt, err := appdata.Adopt(ctx, appdata.Options{SourceRoot: source, TargetRoot: profile.root})
 	if err != nil {
 		return profile, fmt.Errorf("copy existing profile: %w", err)
 	}
 	log.Info("profile adoption observed", "module", "config", "receipt", true,
 		"outcome", receipt.Outcome, "cause", receipt.RecoveryCause, "source", receipt.SourceRoot,
-		"target", receipt.TargetRoot, "copy_id", receipt.CopyID, "files", receipt.FileCount,
+		"target", receipt.TargetRoot, "files", receipt.FileCount,
 		"bytes", receipt.ByteCount, "tree_sha256", receipt.TreeSHA256)
 	if receipt.Outcome == "copied" || receipt.Outcome == "recovered_interrupted_target" || receipt.Outcome == "recovered_published_copy" {
 		profile.options.ProfileRelocation = &config.ProfileRelocation{OwnerIdentity: "gormlin.boot.profile.v1",

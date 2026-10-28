@@ -12,7 +12,7 @@ import (
 // cost. A snapshot of the same completion receipt and evidence already kept is
 // returned as it is.
 func (s *Store) AppendGoalAccountingSnapshot(ctx context.Context, snapshot seam.GoalAccountingSnapshot) (seam.GoalAccountingSnapshot, error) {
-	if s == nil || s.ledger == nil || snapshot.GoalID == "" || snapshot.CompletionReceiptID == "" || snapshot.EvidenceFingerprint == "" {
+	if s == nil || s.homes == nil || snapshot.GoalID == "" || snapshot.CompletionReceiptID == "" || snapshot.EvidenceFingerprint == "" {
 		return seam.GoalAccountingSnapshot{}, fmt.Errorf("goals: exact completion receipt and evidence fingerprint required")
 	}
 	if snapshot.State != "provisional" && snapshot.State != "settled" {
@@ -77,7 +77,7 @@ func (s *Store) AppendGoalAccountingSnapshot(ctx context.Context, snapshot seam.
 }
 
 func (s *Store) CompletionReceipt(ctx context.Context, principal, goalID, receipt seam.OpaqueID) (seam.GoalReceipt, error) {
-	if s == nil || s.ledger == nil || principal == "" || goalID == "" || receipt == "" {
+	if s == nil || s.homes == nil || principal == "" || goalID == "" || receipt == "" {
 		return seam.GoalReceipt{}, fmt.Errorf("goals: exact principal, goal, and completion receipt required")
 	}
 	g, err := s.load(goalID)

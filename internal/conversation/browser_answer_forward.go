@@ -10,6 +10,19 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// SetBrowserLibrary installs the host's one browser library before the store
+// is shared; answer references and forward links live in its memory.
+func (s *Store) SetBrowserLibrary(library *browserlibrary.Store) {
+	s.browserLibrary = library
+}
+
+func (s *Store) answerLibrary() (*browserlibrary.Store, error) {
+	if s.browserLibrary == nil {
+		return nil, fmt.Errorf("browser answer forward: the host composed no browser library")
+	}
+	return s.browserLibrary, nil
+}
+
 // BrowserAnswerPrime resolves the durable Browser answer and the standing
 // destination in one snapshot. It never synthesizes source text.
 func (s *Store) BrowserAnswerPrime(ctx context.Context, endpoint seam.SurfaceEndpoint, answerID string, prepare bool) (seam.BrowserAnswerPrimeState, error) {
@@ -17,7 +30,11 @@ func (s *Store) BrowserAnswerPrime(ctx context.Context, endpoint seam.SurfaceEnd
 	if s == nil || s.ledger == nil || endpoint.EndpointID == "" || answerID == "" {
 		return out, fmt.Errorf("browser answer forward: endpoint and answer are required")
 	}
-	ref, err := browserlibrary.LoadAnswerReferenceTx(ctx, nil, answerID)
+	library, err := s.answerLibrary()
+	if err != nil {
+		return out, err
+	}
+	ref, err := library.LoadAnswerReference(ctx, answerID)
 	if err != nil {
 		return out, err
 	}
@@ -29,11 +46,11 @@ func (s *Store) BrowserAnswerPrime(ctx context.Context, endpoint seam.SurfaceEnd
 		return out, err
 	}
 	out.AnswerID, out.Source = answerID, answer.Source
-	linkByAnswer, err := browserlibrary.LoadAnswerForwardByAnswerTx(ctx, nil, string(endpoint.PrincipalID), answerID)
+	linkByAnswer, err := library.LoadAnswerForwardByAnswer(ctx, string(endpoint.PrincipalID), answerID)
 	if err != nil {
 		return out, err
 	}
-	link, err := browserlibrary.LoadAnswerForwardBySourceTx(ctx, nil, string(endpoint.PrincipalID), ref.ConversationID, ref.OperationID)
+	link, err := library.LoadAnswerForwardBySource(ctx, string(endpoint.PrincipalID), ref.ConversationID, ref.OperationID)
 	if err != nil {
 		return out, err
 	}
@@ -88,7 +105,11 @@ func (s *Store) admitBrowserAnswerForwardTx(ctx context.Context, cmd seam.SendCo
 	if cmd.Origin == nil || cmd.Origin.Kind != "local-gui" {
 		return journalError(seam.CodeAttachmentStale, "forward_non_gui", "Browser answer forwarding is available only from a live GUI attachment.")
 	}
-	ref, err := browserlibrary.LoadAnswerReferenceTx(ctx, nil, fwd.AnswerID)
+	library, err := s.answerLibrary()
+	if err != nil {
+		return err
+	}
+	ref, err := library.LoadAnswerReference(ctx, fwd.AnswerID)
 	if err != nil {
 		return err
 	}
@@ -114,14 +135,14 @@ func (s *Store) admitBrowserAnswerForwardTx(ctx context.Context, cmd seam.SendCo
 	if !reflect.DeepEqual(expected, cmd.Input) {
 		return journalError(seam.CodeProtocolUnqualified, "forward_input_changed", "The Browser answer input changed before admission.")
 	}
-	prior, err := browserlibrary.LoadAnswerForwardBySourceTx(ctx, nil, string(cmd.Origin.Endpoint.PrincipalID), ref.ConversationID, ref.OperationID)
+	prior, err := library.LoadAnswerForwardBySource(ctx, string(cmd.Origin.Endpoint.PrincipalID), ref.ConversationID, ref.OperationID)
 	if err != nil {
 		return err
 	}
 	if prior != nil {
 		return journalError(seam.CodeConversationActionConflict, "answer_already_forwarded", "This Browser answer already has an admitted destination message.")
 	}
-	return browserlibrary.InsertAnswerForwardTx(ctx, browserlibrary.AnswerForwardLink{
+	return library.InsertAnswerForward(ctx, browserlibrary.AnswerForwardLink{
 		PrincipalID: string(cmd.Origin.Endpoint.PrincipalID), SourceConversationID: ref.ConversationID, SourceOperationID: ref.OperationID,
 		SourceMessageID: answer.Source.MessageID, PayloadDigest: answer.PayloadDigest, AnswerID: fwd.AnswerID,
 		Destination:     seam.ConversationCoordinate{ConversationID: cmd.ConversationID, StandingAgentID: cmd.StandingAgentID, HeadID: cmd.ConversationHeadID, Generation: cmd.ExpectedConversationGeneration},

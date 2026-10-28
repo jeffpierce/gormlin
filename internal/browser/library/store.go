@@ -26,10 +26,13 @@ type Snapshot struct {
 // Store keeps the browser library. Bookmarks and history are durable plain
 // files (see files.go); the session (tabs, answer references, close fences,
 // Palace-save intents, forward links) is in-process and ends with the process.
+// A running Gormlin constructs exactly one Store (cmd/gormlin browser
+// ownership) and hands that instance to every reader: a second Store would
+// hold a second, empty session.
 type Store struct {
-	ledger *homes.Homes // only for ledger.Homes() until wave C
-	mem    *memory
-	hist   historyCache
+	homes *homes.Homes
+	mem   *memory
+	hist  historyCache
 }
 
 type memory struct {
@@ -43,30 +46,13 @@ type memory struct {
 	forwards []AnswerForwardLink
 }
 
-// active is the memory of the most recently constructed Store. The Tx-named
-// free functions kept for conversation's callers resolve through it; a running
-// Gormlin constructs one Store.
-var (
-	activeMu sync.Mutex
-	active   *memory
-)
-
 func NewStore(l *homes.Homes) *Store {
 	m := &memory{closes: map[string]struct{}{}, palace: map[string]*answerPalaceRow{}}
-	activeMu.Lock()
-	active = m
-	activeMu.Unlock()
-	return &Store{ledger: l, mem: m}
-}
-
-func activeMemory() *memory {
-	activeMu.Lock()
-	defer activeMu.Unlock()
-	return active
+	return &Store{homes: l, mem: m}
 }
 
 func (s *Store) usable(what string) error {
-	if s == nil || s.ledger == nil || s.mem == nil {
+	if s == nil || s.homes == nil || s.mem == nil {
 		return fmt.Errorf("%s: store unavailable", what)
 	}
 	return nil

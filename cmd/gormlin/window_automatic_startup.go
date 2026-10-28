@@ -42,7 +42,7 @@ func (w *windowStartup) startupAttempt(ctx context.Context) (string, error) {
 	w.mu.RUnlock()
 	options := providerhost.BootstrapOptions{}
 	if providers == nil {
-		opened, captured, err := openHostProviderResources(ctx, w.d.configAuthority, w.d.ledger, w.d.flags, w.log, w.registry)
+		opened, captured, err := openHostProviderResources(ctx, w.d.configAuthority, w.d.ledger, w.d.usage, w.d.flags, w.log, w.registry)
 		if err != nil {
 			return "provider_resources", err
 		}

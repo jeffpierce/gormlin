@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
 	"reflect"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -43,11 +42,6 @@ func validateLiveControlActorReadTx(ctx context.Context, actor seam.LiveControlA
 		return admissionConflict("live_control_actor_principal", "The AI live-control actor principal is not the accepted durable principal.")
 	}
 	return requireToolStarted(ctx, actor.OperationID, actor.ToolCallID)
-}
-
-type catalogRowsReader interface {
-	catalogReader
-	Query(context.Context, string, ...any) (*sql.Rows, error)
 }
 
 // readAcceptedDispatch returns the acceptance this process recorded for an

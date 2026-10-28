@@ -46,10 +46,5 @@ func readPreferredProfileRoot(home string) (string, error) {
 	if err != nil || !profile.IsDir() {
 		return "", fmt.Errorf("selected Gormlin profile is unavailable: %s", root)
 	}
-	ledger := filepath.Join(root, "ledger", "gormlin-ledger.db")
-	ledgerInfo, err := os.Stat(ledger)
-	if err != nil || !ledgerInfo.Mode().IsRegular() {
-		return "", fmt.Errorf("selected Gormlin profile has no ledger: %s", root)
-	}
 	return filepath.Clean(root), nil
 }

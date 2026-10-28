@@ -12,10 +12,10 @@ import (
 )
 
 func (s *Store) jobs() (*jobfiles.Store, error) {
-	if s == nil || s.ledger == nil {
+	if s == nil || s.homes == nil {
 		return nil, fmt.Errorf("goals: authority unavailable")
 	}
-	return s.ledger.Jobs, nil
+	return s.homes.Jobs, nil
 }
 
 // load reads one goal file. A missing goal is reported with its id.

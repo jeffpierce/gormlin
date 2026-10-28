@@ -19,19 +19,23 @@ const (
 		"When the operator gives you a new soul, role or instructions, edit those entries with the palace tool. They never live in files, so never search the filesystem for them."
 )
 
-// ensureStandingAgentEntries gives every agent its Palace entries (Jeff,
+// ensureStandingAgentEntries gives the default agent its Palace entries (Jeff,
 // 2026-10-27: "It takes a soul entry, a role entry, and agent_instructions
-// entry"). Once per agent it moves a definition the retired ledger tables held
-// into a soul, a role and an agent_instructions entry plus an agent_def that
-// names them, and it never leaves the default agent blank. A failure is logged
-// and never stops boot.
+// entry"): when it has no agent_def it writes a soul, a role and an
+// agent_instructions entry plus the agent_def that names them. Nothing is
+// carried over from the deleted ledger. A failure is logged and never stops
+// boot.
 func ensureStandingAgentEntries(ctx context.Context, palace *palacestore.Store, log *slog.Logger) {
 	if palace == nil {
 		return
 	}
 	ctx = seam.WithWriter(ctx, seam.WriterStamp{Kind: seam.WriterKindHostAPI, OperationID: "ensure_standing_agent_entries"})
 	existing, err := palace.AgentDefEntries(ctx, seam.StandingAgentID)
-	if err != nil || len(existing) != 0 {
+	if err != nil {
+		log.Warn("default agent entries unreadable; seeding skipped", "module", "agents", "standing_agent_id", seam.StandingAgentID, "error", err.Error())
+		return
+	}
+	if len(existing) != 0 {
 		return
 	}
 	entries, err := writeAgentEntries(ctx, palace, seam.StandingAgentID, "Prime", true, true, defaultSoul, defaultRole, defaultInstructions, 0)

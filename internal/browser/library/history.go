@@ -17,7 +17,7 @@ func (s *Store) fill() error {
 		return nil
 	}
 	byID := map[string]seam.BrowserHistoryEntry{}
-	err := s.ledger.Files.ReadJSONL(historyFile, func(line []byte) error {
+	err := s.homes.Files.ReadJSONL(historyFile, func(line []byte) error {
 		var r historyRecord
 		if err := json.Unmarshal(line, &r); err != nil {
 			return historyError("read.row", err)
@@ -85,7 +85,7 @@ func (s *Store) SaveHistory(_ context.Context, entries []seam.BrowserHistoryEntr
 			continue
 		}
 		rec := historyRecord{ID: e.ID, URL: e.URL, Title: e.Title, ObservedAt: e.ObservedAt.UTC()}
-		if err := s.ledger.Files.AppendJSONL(historyFile, rec); err != nil {
+		if err := s.homes.Files.AppendJSONL(historyFile, rec); err != nil {
 			return historyError("write.row", err)
 		}
 		s.hist.byID[e.ID] = e

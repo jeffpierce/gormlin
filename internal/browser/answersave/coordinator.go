@@ -23,11 +23,13 @@ type Coordinator struct {
 	log     *slog.Logger
 }
 
-func New(db *homes.Homes, palace seam.PalaceAnswerStore, log *slog.Logger) *Coordinator {
+// New takes the host's one browser library: the answer references and Palace
+// intents it reads are the browser session's in-process memory.
+func New(db *homes.Homes, answers *library.Store, palace seam.PalaceAnswerStore, log *slog.Logger) *Coordinator {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Coordinator{db: db, library: library.NewStore(db), palace: palace, log: log}
+	return &Coordinator{db: db, library: answers, palace: palace, log: log}
 }
 
 // Run resolves the durable answer before selecting a destination or writing.

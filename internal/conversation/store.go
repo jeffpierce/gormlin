@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"sync"
 
+	browserlibrary "github.com/jeffpierce/gormlin/internal/browser/library"
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -40,6 +41,7 @@ type Store struct {
 	globalWorkMu                    sync.Mutex
 	globalWorkDiagnostic            string
 	transcriptFiles                 *TranscriptFiles
+	browserLibrary                  *browserlibrary.Store
 }
 
 // SetStandingAgentAuthority is installed before the production store is

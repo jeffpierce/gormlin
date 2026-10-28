@@ -12,10 +12,6 @@ import (
 // catalogReader is the read handle other conversation files still pass around
 // (wave C removes it). The catalog reads below ignore it: their state is the
 // in-process hub and the conversation transcripts.
-type catalogReader interface {
-	QueryRow(context.Context, string, ...any) *sql.Row
-}
-
 func catalogError(code seam.Code, reason, message string) error {
 	return seam.TypedError{Code: code, Phase: seam.PhaseValidation, Retryability: seam.RetryReconcileFirst,
 		Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction,

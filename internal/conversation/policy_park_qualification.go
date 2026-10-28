@@ -1,15 +1,8 @@
 package conversation
 
 import (
-	"context"
-	"database/sql"
-
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
-
-type policyParkQueryer interface {
-	QueryRow(context.Context, string, ...any) *sql.Row
-}
 
 type policyParkOwner struct {
 	PrincipalID        seam.OpaqueID              `json:"principal_id"`

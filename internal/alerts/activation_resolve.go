@@ -21,7 +21,7 @@ func (s *Store) ResolveActivation(ctx context.Context, activation Activation) (s
 		PolicyParkID: activation.PolicyParkID, OperationID: activation.OperationID, ConversationID: activation.ConversationID,
 		Target: seam.AlertActivationUnavailable,
 	}
-	if s == nil || s.ledger == nil {
+	if s == nil || s.homes == nil {
 		out.Reason = "The alerts projection authority is unavailable."
 		return out, fmt.Errorf("alerts: projection authority unavailable")
 	}
@@ -29,7 +29,7 @@ func (s *Store) ResolveActivation(ctx context.Context, activation Activation) (s
 		return s.resolvePolicyPark(activation, out), nil
 	}
 	if activation.HoldID != "" {
-		job, err := s.ledger.Jobs.Read(activation.HoldID)
+		job, err := s.homes.Jobs.Read(activation.HoldID)
 		switch {
 		case err != nil && jobfiles.IsMissing(err):
 			out.Reason = "The hold this notification named is no longer retained."
