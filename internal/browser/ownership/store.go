@@ -66,17 +66,3 @@ func (s *Store) Record(_ context.Context, r seam.BrowserOwnershipReceipt, auto b
 		"target_id", r.TargetID, "generation", r.Generation, "auto_acquire", auto, "cause", r.Cause)
 	return nil
 }
-
-// SettingsForStartup reads the switch for a new Authority. Without receipt
-// history there is no legacy idle-expiry repair: recovered is always false and
-// latchCause is empty.
-func (s *Store) SettingsForStartup(ctx context.Context, target string, generation uint64, operator seam.SurfaceEndpoint) (bool, time.Time, bool, string, error) {
-	if s == nil || target == "" || generation == 0 {
-		return false, time.Time{}, false, "invalid_startup_target_or_generation", fmt.Errorf("browser ownership: invalid startup target or generation")
-	}
-	if _, err := newRegistry(operator); err != nil {
-		return false, time.Time{}, false, "invalid_startup_operator", err
-	}
-	auto, after, err := s.Settings(ctx)
-	return auto, after, false, "", err
-}

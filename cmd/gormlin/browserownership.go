@@ -34,38 +34,6 @@ func (b *browserWiring) startOwnership(ctx context.Context) error {
 	return nil
 }
 
-// registerOwnershipPrincipal admits another trusted ingress' host-opened
-// endpoint as an equal browser ownership principal (browser-ownership.v1's
-// bound Discord path). It is host Go code only: no bridge action reaches it, so
-// page content can never author an ownership surface. The ingress calls this
-// once it has opened its own seam.SurfaceEndpoint, and withdraws on loss.
-func (b *browserWiring) registerOwnershipPrincipal(kind string, endpoint seam.SurfaceEndpoint) error {
-	if b.ownership == nil {
-		return fmt.Errorf("browser ownership unavailable")
-	}
-	p, err := b.ownership.RegisterPrincipal(kind, endpoint)
-	if err != nil {
-		return err
-	}
-	b.log.Info("browser ownership principal admitted", "module", "browser", "receipt", true,
-		"principal_kind", p.Kind, "endpoint_id", p.Endpoint.EndpointID, "endpoint_generation", p.Endpoint.Generation)
-	b.postState()
-	return nil
-}
-
-// withdrawOwnershipPrincipal drops an ingress' surface. A lease it still owns is
-// released back to the human by the ownership watcher with its own receipt.
-func (b *browserWiring) withdrawOwnershipPrincipal(endpoint seam.SurfaceEndpoint) error {
-	if b.ownership == nil {
-		return fmt.Errorf("browser ownership unavailable")
-	}
-	if _, err := b.ownership.WithdrawPrincipal(endpoint); err != nil {
-		return err
-	}
-	b.postState()
-	return nil
-}
-
 func (b *browserWiring) ownerSnapshot() seam.BrowserOwnership {
 	if b.ownership == nil {
 		return seam.BrowserOwnership{State: "unavailable", Cause: "ownership_not_initialized"}

@@ -21,7 +21,6 @@ type Authority struct {
 	target                  string
 	generation              uint64
 	operator                seam.SurfaceEndpoint
-	principals              *Registry
 	store                   *Store
 	native                  func(context.Context, string) error
 	changed                 func()
@@ -33,26 +32,13 @@ func New(ctx context.Context, store *Store, target string, generation uint64, op
 	if store == nil || target == "" || generation == 0 {
 		return nil, fmt.Errorf("browser ownership: invalid startup target or generation")
 	}
-	// The host operator endpoint is the primary ownership principal. Other
-	// trusted ingresses (the bound Discord path) are admitted equally through
-	// RegisterPrincipal once they have opened their own host endpoint.
-	principals, err := newRegistry(operator)
-	if err != nil {
-		return nil, err
-	}
-	auto, after, recovered, latchCause, err := store.SettingsForStartup(ctx, target, generation, operator)
+	auto, after, err := store.Settings(ctx)
 	if err != nil {
 		return nil, err
 	}
 	epoch, cancel := context.WithCancel(context.Background())
-	a := &Authority{serial: make(chan struct{}, 1), store: store, target: target, generation: generation, operator: operator, principals: principals, native: native, changed: changed, log: log, eligibleAfter: after, epoch: epoch, epochCancel: cancel,
+	a := &Authority{serial: make(chan struct{}, 1), store: store, target: target, generation: generation, operator: operator, native: native, changed: changed, log: log, eligibleAfter: after, epoch: epoch, epochCancel: cancel,
 		state: seam.BrowserOwnership{Revision: 1, State: "human", AutoAcquire: auto, Cause: "host_started"}}
-	if !auto && latchCause != "" {
-		a.state.Cause = "manual_latch_preserved_" + latchCause
-	}
-	if recovered {
-		a.state.Cause = "host_started_after_legacy_idle_grant_recovery"
-	}
 	s := a.Snapshot()
 	startupCause := s.Cause
 	if err = a.persist(s, &s, startupCause); err != nil {
@@ -60,11 +46,6 @@ func New(ctx context.Context, store *Store, target string, generation uint64, op
 		return nil, err
 	}
 	a.publishIf(s, s.Revision)
-	if recovered {
-		log.Info("browser ownership legacy idle grant recovered", "module", "browser", "target_id", target, "generation", generation, "receipt_id", s.ReceiptID, "changed_at", s.ChangedAt)
-	} else if !auto {
-		log.Warn("browser ownership manual acquisition latch preserved", "module", "browser", "target_id", target, "generation", generation, "cause", latchCause, "receipt_id", s.ReceiptID, "changed_at", s.ChangedAt)
-	}
 	go a.watch(ctx)
 	return a, nil
 }

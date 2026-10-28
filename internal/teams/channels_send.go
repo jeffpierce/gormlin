@@ -11,68 +11,59 @@ func (a *Authority) sendNamed(ctx context.Context, req MessageRequest) (SendRepl
 	if req.RouteModel == nil || !routeModelSelected(*req.RouteModel) || a.qualifyRouteModel == nil {
 		return SendReply{}, preAdmission(ErrTargetUnavailable)
 	}
-	for attempt := 0; attempt < 4; attempt++ {
-		channel, err := a.store.GetChannel(ctx, req.SenderID, req.ChannelID)
-		if err != nil {
+	channel, err := a.store.GetChannel(ctx, req.SenderID, req.ChannelID)
+	if err != nil {
+		return SendReply{}, preAdmission(err)
+	}
+	if channel.State != NamedChannelActive {
+		return SendReply{}, preAdmission(ErrChannelArchived)
+	}
+	if len(channel.MemberAgentIDs) == 0 {
+		return SendReply{}, preAdmission(ErrNoRecipients)
+	}
+
+	directory, err := a.directory.Snapshot(ctx)
+	if err != nil {
+		return SendReply{}, err
+	}
+	qualified, _, qualificationError := a.qualifyRouteModel(
+		ctx, seam.ConfigRevisionInt(int64(directory.ConfigRevision)), *req.RouteModel,
+	)
+	if qualificationError != nil {
+		return SendReply{}, preAdmission(qualificationError)
+	}
+	if qualified.ConfigurationRevision != directory.ConfigRevision {
+		return SendReply{}, fmt.Errorf("teams: configuration revision changed between directory read (%d) and route qualification (%d)", directory.ConfigRevision, qualified.ConfigurationRevision)
+	}
+
+	recipients := recipientsForAssigned(channel.MemberAgentIDs, directory.Members, qualified)
+	message, deliveries, err := a.store.AdmitChannelSnapshot(
+		ctx, req, recipients, channel.Revision, channel.MemberAgentIDs,
+	)
+	if err == ErrStaleChannel {
+		return SendReply{}, preAdmission(ErrChannelRevision)
+	}
+	if err != nil {
+		if isPreAdmission(err) {
 			return SendReply{}, preAdmission(err)
 		}
-		if channel.State != NamedChannelActive {
-			return SendReply{}, preAdmission(ErrChannelArchived)
-		}
-		if len(channel.MemberAgentIDs) == 0 {
-			return SendReply{}, preAdmission(ErrNoRecipients)
-		}
-
-		directory, err := a.directory.Snapshot(ctx)
-		if err != nil {
-			return SendReply{}, err
-		}
-		qualified, _, qualificationError := a.qualifyRouteModel(
-			ctx, seam.ConfigRevisionInt(int64(directory.ConfigRevision)), *req.RouteModel,
-		)
-		if qualificationError != nil {
-			return SendReply{}, preAdmission(qualificationError)
-		}
-		if qualified.ConfigurationRevision != directory.ConfigRevision {
-			if attempt == 3 {
-				return SendReply{}, fmt.Errorf("teams: configuration changed continuously during recipient resolution")
-			}
-			continue
-		}
-
-		recipients := recipientsForAssigned(channel.MemberAgentIDs, directory.Members, qualified)
-		message, deliveries, err := a.store.AdmitChannelSnapshot(
-			ctx, req, recipients, channel.Revision, channel.MemberAgentIDs,
-		)
-		if err == ErrStaleChannel {
-			if attempt < 3 {
-				continue
-			}
-			return SendReply{}, preAdmission(ErrChannelRevision)
-		}
-		if err != nil {
-			if isPreAdmission(err) {
-				return SendReply{}, preAdmission(err)
-			}
-			return SendReply{}, err
-		}
-		message, deliveries, err = a.store.LoadByID(ctx, message.MessageID)
-		if err != nil {
-			return SendReply{}, err
-		}
-		a.log.Info("teams named-channel message receipt",
-			"message_id", message.MessageID,
-			"channel_id", message.ChannelID,
-			"channel_revision", message.ChannelRevision,
-			"state", message.State,
-			"deliveries", len(deliveries),
-		)
-		return SendReply{
-			SchemaVersion: SchemaVersion, Message: message, Deliveries: deliveries,
-			DirectoryRevision: directory.Revision,
-		}, nil
+		return SendReply{}, err
 	}
-	return SendReply{}, preAdmission(ErrChannelRevision)
+	message, deliveries, err = a.store.LoadByID(ctx, message.MessageID)
+	if err != nil {
+		return SendReply{}, err
+	}
+	a.log.Info("teams named-channel message receipt",
+		"message_id", message.MessageID,
+		"channel_id", message.ChannelID,
+		"channel_revision", message.ChannelRevision,
+		"state", message.State,
+		"deliveries", len(deliveries),
+	)
+	return SendReply{
+		SchemaVersion: SchemaVersion, Message: message, Deliveries: deliveries,
+		DirectoryRevision: directory.Revision,
+	}, nil
 }
 
 func recipientsForAssigned(assigned []string, members []Member, choice seam.RouteModelCoordinate) []Recipient {
