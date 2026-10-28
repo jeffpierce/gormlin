@@ -94,9 +94,6 @@ func (s *Store) ExportDAGLog(ctx context.Context, command seam.DAGLogExportComma
 func (s *Store) captureLogDocument(command seam.DAGLogExportCommand) (logExportDocument, error) {
 	var out logExportDocument
 	err := s.read(command.RunID, func(r *runDoc) error {
-		if r.Principal != string(command.Endpoint.PrincipalID) {
-			return invalid("principal_scope", "The selected DAG run belongs to another principal.")
-		}
 		if r.Revision != command.ExpectedRunRevision {
 			return typed(seam.CodeGenerationStale, seam.PhaseValidation, "log_export_stale", "The selected DAG run changed; refresh before exporting its transition log.")
 		}

@@ -104,7 +104,7 @@ func (a *FeedbackAuthority) RequestChanges(ctx context.Context, endpoint seam.Su
 	if err != nil {
 		return seam.ReviewActionReceipt{}, err
 	}
-	if target.AttemptID != proposal.AttemptID || target.RunID != proposal.RunID || target.TaskID != proposal.TaskID || target.PrincipalID != endpoint.PrincipalID || target.Child.ConversationID == "" {
+	if target.AttemptID != proposal.AttemptID || target.RunID != proposal.RunID || target.TaskID != proposal.TaskID || target.Child.ConversationID == "" {
 		return seam.ReviewActionReceipt{}, errors.New("review: proposing work no longer matches the retained proposal")
 	}
 	root, err := a.store.rootReviewIdentityTx(ctx, identity)

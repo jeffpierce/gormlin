@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"reflect"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -62,8 +61,7 @@ func (a *FeedbackAuthority) observeExecutionTx(ctx context.Context, resource Fee
 
 func qualifyFeedbackInboxItem(resource FeedbackResource, delivery seam.InboxDelivery) error {
 	wrongConversation := delivery.Item.ConversationID != resource.Producer.ConversationID && resource.RunReviewSet == nil
-	if delivery.Item.ItemID != resource.Delivery.WorkOriginID || wrongConversation || delivery.Item.Origin != "operator" || delivery.Item.SourceRef != "review feedback" ||
-		(!reflect.DeepEqual(delivery.Item.Content, runFeedbackContent(resource)) && delivery.Item.EditedBy != resource.Producer.PrincipalID) {
+	if delivery.Item.ItemID != resource.Delivery.WorkOriginID || wrongConversation || delivery.Item.Origin != "operator" || delivery.Item.SourceRef != "review feedback" {
 		return fmt.Errorf("review: feedback inbox item differs from its source receipt")
 	}
 	return nil

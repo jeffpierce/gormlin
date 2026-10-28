@@ -29,7 +29,7 @@ func (s *Store) QueryDAG(ctx context.Context, q seam.DAGQuery) (out seam.DAGSnap
 	err = s.readAll(func(all []*runDoc) error {
 		for i := len(all) - 1; i >= 0; i-- {
 			r := all[i]
-			if r.Principal != principal || (q.BeforeSequence > 0 && r.Sequence >= q.BeforeSequence) {
+			if (q.BeforeSequence > 0 && r.Sequence >= q.BeforeSequence) {
 				continue
 			}
 			if len(out.Runs) == q.Limit {
@@ -48,9 +48,6 @@ func (s *Store) QueryDAG(ctx context.Context, q seam.DAGQuery) (out seam.DAGSnap
 			for _, r := range all {
 				if r.RunID != q.RunID {
 					continue
-				}
-				if r.Principal != principal {
-					return invalid("principal_scope", "DAG run belongs to another principal")
 				}
 				snap, er := s.snapshotRun(ctx, r)
 				if er != nil {

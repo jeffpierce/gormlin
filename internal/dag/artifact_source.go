@@ -17,9 +17,6 @@ func (s *Store) ValidateRunArtifactCallerTx(ctx context.Context, input seam.RunA
 	if err != nil {
 		return err
 	}
-	if run.Principal != string(input.PrincipalID) {
-		return invalid("artifact_principal", "The run no longer matches its accepted principal.")
-	}
 	actor := seam.LiveControlActor{PrincipalID: input.PrincipalID, OperationID: input.OperationID, ToolCallID: input.ToolCallID,
 		StandingAgentID: input.StandingAgentID, ConfigRevision: input.ConfigRevision, Origin: input.Origin}
 	accepted, err := s.conversations.ReadAcceptedToolCallerTx(ctx, actor)
@@ -32,7 +29,7 @@ func (s *Store) ValidateRunArtifactCallerTx(ctx context.Context, input seam.RunA
 		if targetErr != nil {
 			return targetErr
 		}
-		if target.RunID != input.RunID || target.PrincipalID != input.PrincipalID || target.TaskID != input.TaskID || target.AttemptID != input.AttemptID || target.WorkOriginID != input.WorkOriginID {
+		if target.RunID != input.RunID || target.TaskID != input.TaskID || target.AttemptID != input.AttemptID || target.WorkOriginID != input.WorkOriginID {
 			return invalid("artifact_worker_lineage", "The accepted operation no longer matches its exact Jobs attempt.")
 		}
 	} else if err := s.requireParentLineage(ctx, run, accepted); err != nil {
@@ -88,9 +85,6 @@ func (s *Store) QualifyRunArtifactCaller(ctx context.Context, input seam.RunArti
 	if err != nil {
 		return out, invalid("artifact_run_missing", "The selected Jobs run is unavailable.")
 	}
-	if run.Principal != string(input.PrincipalID) {
-		return out, invalid("artifact_run_principal", "The selected Jobs run belongs to another principal.")
-	}
 	actor := seam.LiveControlActor{PrincipalID: input.PrincipalID, OperationID: input.OperationID,
 		ToolCallID: input.ToolCallID, StandingAgentID: input.StandingAgentID,
 		ConfigRevision: input.ConfigRevision, Origin: input.Origin}
@@ -102,7 +96,7 @@ func (s *Store) QualifyRunArtifactCaller(ctx context.Context, input seam.RunArti
 		if err != nil {
 			return out, err
 		}
-		if target.RunID != input.RunID || target.PrincipalID != input.PrincipalID {
+		if target.RunID != input.RunID {
 			return out, invalid("artifact_worker_run", "The accepted worker belongs to a different Jobs run.")
 		}
 		input.TaskID, input.AttemptID, input.WorkOriginID = target.TaskID, target.AttemptID, target.WorkOriginID

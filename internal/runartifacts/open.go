@@ -49,9 +49,6 @@ func (s *Store) prepareOpen(ctx context.Context, endpoint seam.SurfaceEndpoint, 
 		s.log.WarnContext(ctx, "run artifact action refused", "run_id", command.RunID, "snapshot_id", command.SnapshotID, "decision", "snapshot_unavailable")
 		return receipt, objects.Ref{}, nil, artifactError("snapshot_unavailable", "The selected snapshot is no longer available; query the run again.")
 	}
-	if snap.Principal != endpoint.PrincipalID {
-		return receipt, objects.Ref{}, nil, artifactError("open_principal", "The selected artifact snapshot belongs to another principal.")
-	}
 	var file seam.RunArtifactFile
 	found := false
 	for _, entry := range snap.Snapshot.Files {

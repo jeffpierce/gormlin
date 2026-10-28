@@ -85,7 +85,7 @@ func (s *Store) list(ctx context.Context, endpoint seam.SurfaceEndpoint, runID s
 	err := s.book.with(func() error {
 		for i := len(s.book.proposals) - 1; i >= 0; i-- {
 			row := s.book.proposals[i]
-			if row.Principal != string(endpoint.PrincipalID) || (runID != "" && row.Proposal.RunID != runID) || (before != 0 && row.Seq >= before) {
+			if (runID != "" && row.Proposal.RunID != runID) || (before != 0 && row.Seq >= before) {
 				continue
 			}
 			if len(out.Proposals) == 50 {

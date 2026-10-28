@@ -51,7 +51,7 @@ func (s *Store) holdSnapshot(r *runDoc, h *holdDoc) seam.DAGHoldSnapshot {
 func (s *Store) holdPage(all []*runDoc, principal string, runID seam.OpaqueID, after int64, limit int, settled bool) ([]seam.DAGHoldSnapshot, bool, int64) {
 	var rows []seam.DAGHoldSnapshot
 	for _, r := range all {
-		if r.Principal != principal || (runID != "" && r.RunID != runID) {
+		if (runID != "" && r.RunID != runID) {
 			continue
 		}
 		for _, h := range r.Holds {

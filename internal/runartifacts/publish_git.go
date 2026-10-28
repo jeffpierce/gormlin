@@ -75,12 +75,9 @@ func (s *Store) captureCommit(ctx context.Context, caller seam.RunArtifactCaller
 }
 
 func (s *Store) requalify(ctx context.Context, caller seam.RunArtifactCaller) error {
-	run, err := s.sources.ReadRun(ctx, caller.RunID)
+	_, err := s.sources.ReadRun(ctx, caller.RunID)
 	if err != nil {
 		return err
-	}
-	if run.Principal != string(caller.PrincipalID) {
-		return artifactError("run_principal_changed", "The selected run is no longer owned by the accepted principal.")
 	}
 	if s.callerWriter == nil {
 		return artifactError("caller_writer_unavailable", "The accepted run artifact caller writer is unavailable.")

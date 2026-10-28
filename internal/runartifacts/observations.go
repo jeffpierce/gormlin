@@ -28,9 +28,6 @@ func (s *Store) observeRunPaths(ctx context.Context, endpoint seam.SurfaceEndpoi
 		return nil, err
 	}
 	owner := run_.Principal
-	if owner != string(endpoint.PrincipalID) {
-		return nil, artifactError("query_principal", "The selected run belongs to another principal.")
-	}
 	paths := map[string]pathIdentity{}
 	for _, v := range s.mem.publishedPaths(seam.OpaqueID(owner), run) {
 		paths[canonicalLocationID(v.Repository, "workspace", v.Path)+"\x00"+v.Path] = pathIdentity{v.Repository, v.Path}

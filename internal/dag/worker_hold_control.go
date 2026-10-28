@@ -91,9 +91,6 @@ func (s *Store) RuleHold(ctx context.Context, cmd seam.DAGHoldRulingCommand) (se
 	m := seam.DAGHoldMutation{SchemaVersion: seam.DAGHoldMutationSchema, CommandID: cmd.CommandID, TraceID: cmd.TraceID, ReceiptID: seam.NewOpaqueID(), RunID: cmd.RunID, TaskID: cmd.TaskID, AttemptID: cmd.ExpectedAttemptID, HoldID: cmd.HoldID}
 	err := s.mutate(cmd.RunID, func(r *runDoc) error {
 		m.Revision = r.Revision
-		if r.Principal != string(cmd.Endpoint.PrincipalID) {
-			return invalid("principal_scope", "DAG hold principal does not match this run.")
-		}
 		h := r.hold(cmd.HoldID)
 		if h == nil {
 			return s.refuse(&m, invalid("hold_missing", "The worker hold is unavailable."))
