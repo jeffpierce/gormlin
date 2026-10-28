@@ -43,7 +43,7 @@ func (a *EnrollmentAdmin) cancelConnections() {
 }
 func (a *EnrollmentAdmin) CancelConnection(ctx context.Context, id seam.OpaqueID, endpoint seam.SurfaceEndpoint) (seam.ConnectionCancelReply, error) {
 	out := seam.ConnectionCancelReply{SchemaVersion: seam.ProviderRouteEnrollmentSchema, CommandID: id, Status: "not_running"}
-	if !endpointValid(endpoint) || !enrollmentText(string(id)) {
+	if !enrollmentText(string(id)) {
 		return out, enrollmentError(seam.CodeProtocolUnqualified, "enrollment_cancel_identity_invalid")
 	}
 	a.operationsMu.Lock()

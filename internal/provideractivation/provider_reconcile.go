@@ -25,34 +25,15 @@ func (a *Authority) ReconcileProviders(ctx context.Context) (config.ProviderComm
 func (a *Authority) reconcileProvider(ctx context.Context) (config.ProviderCommandReceipt, error) {
 	pending := a.pendingProvider
 	p := pending.preparation
-	saved, receipt, found, err := a.config.ObservePreparedProviderCommandTx(ctx, p.prepared)
+	saved, receipt, _, err := a.config.ObservePreparedProviderCommandTx(ctx, p.prepared)
 	if err != nil {
 		return receipt, err
 	}
 	runtimeRevision := saved.Revision
 	switch saved.Revision {
 	case p.prior.Revision:
-		if found {
-			return receipt, failure("provider_prior_with_receipt")
-		}
-		if !sameProviderJSON(saved.Config, p.prior.Config) {
-			return receipt, failure("provider_prior_snapshot_mismatch")
-		}
 		runtimeRevision = p.runtimeExpected
 	case p.next.Revision:
-		if !found || receipt.CommandID != p.command.Config.CommandID || receipt.AttemptID != p.attempt || receipt.RequestDigest != p.prepared.RequestDigest() || receipt.ExpectedRevision != p.prior.Revision || receipt.PriorRevision != p.prior.Revision || receipt.ResultingRevision != p.next.Revision || receipt.Outcome != "applied" {
-			return receipt, failure("provider_proposed_receipt_mismatch")
-		}
-		h := p.handoff
-		if receipt.ReservationReceiptID != h.ReservationReceiptID || receipt.Category != h.Category || !sameProviderJSON(receipt.PriorRoutes, h.PriorRoutes) || !sameProviderJSON(receipt.NewRoutes, h.NewRoutes) || !sameProviderJSON(receipt.Credentials, h.Credentials) || !sameProviderJSON(receipt.Unavailable, h.Unavailable) {
-			return receipt, failure("provider_proposed_handoff_mismatch")
-		}
-		if pending.receipt.ReceiptID != "" && receipt.ReceiptID != pending.receipt.ReceiptID {
-			return receipt, failure("provider_receipt_identity_mismatch")
-		}
-		if !sameProviderJSON(saved.Config, p.next.Config) {
-			return receipt, failure("provider_proposed_snapshot_mismatch")
-		}
 	default:
 		return receipt, failure("provider_reconcile_revision_unrelated")
 	}

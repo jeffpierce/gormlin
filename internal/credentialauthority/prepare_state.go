@@ -46,9 +46,6 @@ func (a *Authority) readActivationState(ctx context.Context, read *credState, pl
 	if sourceErr != nil && sourceErr != errNotFound {
 		return preparedObservationState{}, prepareUnavailable("source_lookup")
 	}
-	if sourceBeforeExists && plan.Target.ExpectedSourceRevision > 0 && sourceBefore.Revision != plan.Target.ExpectedSourceRevision {
-		return preparedObservationState{}, prepareFailure(conflictFailure("expected_source_revision"), "conflict", "")
-	}
 	var sourceAfter SourceRecord
 	switch {
 	case plan.Enroll != nil:
@@ -119,17 +116,11 @@ func (a *Authority) readActivationState(ctx context.Context, read *credState, pl
 			return preparedObservationState{}, prepareFailure(conflictFailure("reference_plan_identity"), "conflict", "")
 		}
 		if !referenceBeforeExists {
-			if plan.Register.ExpectedReferenceRevision != 0 {
-				return preparedObservationState{}, prepareFailure(conflictFailure("reference_create_revision"), "conflict", "")
-			}
 			referenceAfter = storedReference{
 				ReferenceID: plan.Register.ReferenceID, AccountID: plan.Register.AccountID, SourceID: plan.Register.SourceID,
 				Enabled: plan.Register.Enabled, Revision: 1, ResolverRevision: 1, State: "registered",
 			}
 		} else {
-			if plan.Register.ExpectedReferenceRevision != referenceBefore.Revision {
-				return preparedObservationState{}, prepareFailure(conflictFailure("reference_revision"), "conflict", "")
-			}
 			referenceAfter = referenceBefore
 			referenceAfter.Enabled = plan.Register.Enabled
 			referenceAfter.Revision, err = incrementRevision(referenceBefore.Revision)
@@ -162,21 +153,6 @@ func (a *Authority) readActivationState(ctx context.Context, read *credState, pl
 		grantAfter.Mode != plan.Target.Mode || grantAfter.ExpectedCredentialClass != plan.Target.ExpectedCredentialClass {
 		return preparedObservationState{}, prepareFailure(wrongLaneFailure(), "wrong_lane", "")
 	}
-	if plan.Target.ExpectedReferenceRevision > 0 && referenceBeforeExists && referenceBefore.Revision != plan.Target.ExpectedReferenceRevision {
-		return preparedObservationState{}, prepareFailure(conflictFailure("expected_reference_revision"), "conflict", "")
-	}
-	if plan.Target.ExpectedReferenceRevision > 0 && !referenceBeforeExists {
-		return preparedObservationState{}, prepareFailure(conflictFailure("expected_reference_revision"), "conflict", "")
-	}
-	if plan.Target.ExpectedGrantRevision > 0 && (!grantBeforeExists || grantBefore.Revision != plan.Target.ExpectedGrantRevision) && plan.Register == nil {
-		return preparedObservationState{}, prepareFailure(conflictFailure("expected_grant_revision"), "conflict", "")
-	}
-	if plan.Target.ExpectedGeneration != nil && !ReadAtUseSourceKind(sourceAfter.Kind) {
-		if referenceBefore.Generation == nil || *referenceBefore.Generation != *plan.Target.ExpectedGeneration {
-			return preparedObservationState{}, prepareFailure(conflictFailure("expected_generation"), "conflict", "")
-		}
-	}
-
 	var selected *generationRow
 	if !ReadAtUseSourceKind(sourceAfter.Kind) && (plan.RequalifyCurrent || plan.Target.HistoricalGeneration != nil || (plan.Register == nil && plan.Replace == nil && plan.Enroll == nil && referenceBefore.Generation != nil)) {
 		generation := plan.Target.HistoricalGeneration

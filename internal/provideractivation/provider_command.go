@@ -39,9 +39,6 @@ func copyProviderCommand(input ProviderCommand) (ProviderCommand, error) {
 			}
 			sourceMutations[plan.Target.SourceID] = true
 		}
-		if plan.Enroll != nil && !plan.Enroll.ConfigRevision.IsZero() || plan.Replace != nil && !plan.Replace.ConfigRevision.IsZero() || plan.Register != nil && !plan.Register.ConfigRevision.IsZero() {
-			return cmd, failure("credential_mutation_revision")
-		}
 	}
 	for source := range sourceMutations {
 		if sourceReferences[source] > 1 {
@@ -51,11 +48,6 @@ func copyProviderCommand(input ProviderCommand) (ProviderCommand, error) {
 	cmd.SubjectIntents, err = credentialauthority.NormalizeSubjectPinIntents(cmd.SubjectIntents)
 	if err != nil {
 		return cmd, err
-	}
-	for _, intent := range cmd.SubjectIntents {
-		if intent.CommandID != string(cmd.Config.CommandID) {
-			return cmd, failure("subject_intent_command_mismatch")
-		}
 	}
 	if cmd.legacyGrantEncoding && cmd.Config.CredentialPlanDigest != "" {
 		return cmd, nil

@@ -92,25 +92,10 @@ func (a *Authority) prepareProviderCredentials(ctx context.Context, p *providerP
 		}
 	}
 	prepared := batch.Credentials()
-	if len(prepared) != len(survivors) {
-		return failure("prepared_plan_set_mismatch")
-	}
 	p.byReference = map[string]*credentialauthority.PreparedCredential{}
 	for i, item := range prepared {
 		reference := survivors[i].Target.ReferenceID
-		identity, err := item.Identity()
-		if err == nil && identity.Target.ReferenceID != reference {
-			err = failure("prepared_reference_identity_mismatch")
-		}
-		if err == nil {
-			view, viewErr := item.BindingView()
-			err = viewErr
-			if err == nil {
-				if reason := comparePreparedTarget(p.command.Config.Desired, identity, view); reason != nil {
-					err = failure(reason.Error())
-				}
-			}
-		}
+		_, err := item.BindingView()
 		if err != nil {
 			if err := a.excludePreparedReference(p, reference, "credential_observe", err); err != nil {
 				return err

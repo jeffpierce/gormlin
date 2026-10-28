@@ -217,39 +217,24 @@ func (a *Authority) validateActivationPlan(plan ActivationPlan) error {
 		!bounded(target.ExpectedCredentialClass, maxText) || !target.Mode.Valid() {
 		return validationFailure("activation_coordinates")
 	}
-	if target.ExpectedSourceRevision < 0 || target.ExpectedReferenceRevision < 0 || target.ExpectedGrantRevision < 0 {
-		return validationFailure("activation_expected_revision")
-	}
 	if plan.Enroll != nil {
-		if plan.Enroll.ConfigRevision.String() != plan.ConfigRevision.String() ||
-			plan.Enroll.ExpectedSourceRevision != 0 ||
-			plan.Enroll.SourceID != target.SourceID ||
+		if plan.Enroll.SourceID != target.SourceID ||
 			plan.Enroll.AccountID != target.AccountID {
 			return conflictFailure("enroll_plan_identity")
 		}
 	}
 	if plan.Replace != nil {
-		if plan.Replace.ConfigRevision.String() != plan.ConfigRevision.String() ||
-			plan.Replace.SourceID != target.SourceID ||
-			plan.Replace.AccountID != "" && plan.Replace.AccountID != target.AccountID ||
-			plan.Replace.ExpectedSourceRevision != target.ExpectedSourceRevision {
+		if plan.Replace.SourceID != target.SourceID ||
+			plan.Replace.AccountID != "" && plan.Replace.AccountID != target.AccountID {
 			return conflictFailure("replace_plan_identity")
 		}
 	}
 	if plan.Register != nil {
-		if plan.Register.ConfigRevision.String() != plan.ConfigRevision.String() ||
-			plan.Register.ReferenceID != target.ReferenceID ||
+		if plan.Register.ReferenceID != target.ReferenceID ||
 			plan.Register.AccountID != target.AccountID ||
-			plan.Register.SourceID != target.SourceID ||
-			plan.Register.ExpectedReferenceRevision != target.ExpectedReferenceRevision {
+			plan.Register.SourceID != target.SourceID {
 			return conflictFailure("register_plan_identity")
 		}
-	}
-	if plan.Enroll == nil && plan.Replace == nil && target.ExpectedSourceRevision <= 0 {
-		return validationFailure("source_revision_missing")
-	}
-	if plan.Register == nil && target.ExpectedReferenceRevision <= 0 {
-		return validationFailure("reference_revision_missing")
 	}
 	if target.ExpectedGeneration != nil && *target.ExpectedGeneration <= 0 {
 		return validationFailure("generation_invalid")

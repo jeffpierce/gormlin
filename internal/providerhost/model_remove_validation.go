@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"math"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -12,14 +11,12 @@ import (
 func validRemoveModelRequest(r seam.ProviderModelRemove, endpoint seam.SurfaceEndpoint) bool {
 	b := r.TargetBinding
 	for _, value := range []string{string(r.CommandID), string(b.ModelBindingID), string(b.AccountID), string(b.RouteInstanceID),
-		string(b.RouteTypeID), b.VendorModelID, r.CredentialReferenceID, r.BillingLaneID,
-		string(endpoint.EndpointID), string(endpoint.PrincipalID), string(endpoint.HostID)} {
+		string(b.RouteTypeID), b.VendorModelID, r.CredentialReferenceID, r.BillingLaneID} {
 		if !modelText(value) {
 			return false
 		}
 	}
-	return endpoint.Generation > 0 && r.ExpectedRevision > 0 && r.ExpectedRevision < math.MaxInt64 &&
-		b.RouteGeneration > 0 && b.ExecutionMode.Valid()
+	return b.RouteGeneration > 0 && b.ExecutionMode.Valid()
 }
 
 func removeModelRequestDigest(r seam.ProviderModelRemove, principal seam.OpaqueID) string {

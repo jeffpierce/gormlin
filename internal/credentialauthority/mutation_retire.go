@@ -55,9 +55,6 @@ func (a *Authority) RetireSourceTx(ctx context.Context, request RetireSourceRequ
 	if err != nil {
 		return Receipt{}, storageFailure("source_lookup")
 	}
-	if source.AccountID != request.AccountID {
-		return Receipt{}, conflictFailure("source_account_mismatch")
-	}
 	now := a.clock()
 	receipt := a.receipt("retire_source", request.CommandID, request.ConfigRevision, now)
 	receipt.SourceID, receipt.AccountID, receipt.SourceRevision, receipt.Outcome = source.SourceID, source.AccountID, source.Revision, "already_retired"

@@ -22,7 +22,7 @@ func (a *AccountAdmin) LaunchAccountSignIn(ctx context.Context, request seam.Pro
 	if ctx == nil || a == nil || a.config == nil || a.resources == nil || a.resources.Credentials == nil {
 		return out, accountError(seam.CodeRouteUnavailable, "account_admin_unavailable")
 	}
-	if !enrollmentText(string(request.CommandID)) || !enrollmentText(request.AccountID) || !endpointValid(endpoint) {
+	if !enrollmentText(string(request.CommandID)) || !enrollmentText(request.AccountID) {
 		return out, accountError(seam.CodeProtocolUnqualified, "account_request_invalid")
 	}
 	snapshot, err := a.config.Read(ctx)

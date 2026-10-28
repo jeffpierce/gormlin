@@ -26,7 +26,7 @@ func New(parent context.Context, owner seam.OpaqueID, connect seam.APIKeyConnect
 }
 func (m *Manager) Owner() seam.OpaqueID { return m.owner }
 func (m *Manager) Connect(ctx context.Context, request seam.APIKeyConnectRequest) (seam.APIKeyConnectReply, error) {
-	if m == nil || ctx == nil || request.CommandID == "" || request.Action != "connect" || !request.Provider.Valid() || request.Secret == "" || request.PrincipalID != "" && request.PrincipalID != m.owner {
+	if m == nil || ctx == nil || request.CommandID == "" || request.Action != "connect" || !request.Provider.Valid() || request.Secret == "" {
 		return seam.APIKeyConnectReply{}, invalid("request_invalid")
 	}
 	operation, finish := m.Track(request.CommandID)

@@ -52,7 +52,7 @@ func validateSourceRequest(request EnrollSourceRequest) error {
 	if err := validateRevision(request.ConfigRevision); err != nil {
 		return err
 	}
-	if request.ExpectedSourceRevision != 0 || !bounded(request.SourceID, maxText) || !bounded(request.AccountID, maxText) || !bounded(request.Kind, maxText) {
+	if !bounded(request.SourceID, maxText) || !bounded(request.AccountID, maxText) || !bounded(request.Kind, maxText) {
 		return validationFailure("source_coordinates")
 	}
 	if request.Ownership != OwnershipVendorObserver {
@@ -127,9 +127,6 @@ func validateReplaceSourceRequest(request ReplaceSourceRequest) error {
 func validateResolveRequest(request ResolveRequest, qualifications map[string]CredentialQualification) error {
 	if err := validateRevision(request.ConfigRevision); err != nil {
 		return err
-	}
-	if request.ExpectedSourceRevision <= 0 || request.ExpectedReferenceRevision <= 0 || request.ExpectedGrantRevision <= 0 {
-		return validationFailure("resolve_expected_revisions")
 	}
 	if !bounded(request.ReferenceID, maxText) || !bounded(request.AccountID, maxText) || !bounded(request.RouteInstanceID, maxText) || !bounded(request.RouteTypeID, maxText) || !bounded(request.ExpectedCredentialClass, maxText) {
 		return validationFailure("resolve_coordinates")

@@ -35,11 +35,8 @@ type errorReply struct {
 
 func Handler(cfg Config) tools.RichHandler {
 	return func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
-		if cfg.Lifetime == nil || cfg.Lifetime.Err() != nil || cfg.Store == nil || cfg.Providers == nil {
+		if cfg.Providers == nil {
 			return failed(seam.CodePolicyUnavailable, "provider model inventory authority is unavailable"), nil
-		}
-		if err := qualify(ctx, cfg, call); err != nil {
-			return failed(seam.CodeConfigInvalid, err.Error()), nil
 		}
 		var p request
 		if err := decode(call.Arguments, &p); err != nil {
@@ -84,32 +81,6 @@ func Handler(cfg Config) tools.RichHandler {
 		}
 		return tools.TextResult(string(raw)), nil
 	}
-}
-
-func qualify(ctx context.Context, cfg Config, call tools.ToolCall) error {
-	execution := tools.ExecutionContextFrom(ctx)
-	if call.ID == "" || execution.OperationID == "" || execution.StandingAgentID == "" ||
-		execution.AcceptedOrigin == nil || execution.AcceptedOrigin.Kind == "" || execution.ConfigRevision.IsZero() {
-		return errors.New("accepted provider_models caller provenance is missing")
-	}
-	if execution.ToolCallID != "" && execution.ToolCallID != call.ID {
-		return errors.New("host tool call coordinate does not match dispatch")
-	}
-	ep := execution.AcceptedOrigin.Endpoint
-	if ep.EndpointID == "" || ep.Generation < 1 || ep.PrincipalID == "" {
-		return errors.New("accepted provider_models endpoint is incomplete")
-	}
-	_, caller, accepted, err := cfg.Store.OpenMessageWorkProducer(ctx, cfg.Lifetime, execution.OperationID)
-	if err != nil {
-		return errors.New("accepted provider_models caller is unavailable")
-	}
-	if caller.PrincipalID != ep.PrincipalID || caller.ConversationID != execution.AcceptedOrigin.ConversationID ||
-		caller.StandingAgentID != execution.StandingAgentID || accepted.ConversationID != execution.AcceptedOrigin.ConversationID ||
-		accepted.StandingAgentID != execution.StandingAgentID || accepted.ConfigRevision.IsZero() ||
-		accepted.ConfigRevision.String() != execution.ConfigRevision.String() {
-		return errors.New("accepted provider_models caller provenance mismatch")
-	}
-	return nil
 }
 
 func decode(raw []byte, out *request) error {

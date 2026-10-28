@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"math"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -20,13 +19,12 @@ func modelText(value string) bool {
 func validModelRequest(r seam.ProviderModelAdd, endpoint seam.SurfaceEndpoint) bool {
 	b := r.BaseBinding
 	for _, value := range []string{string(r.CommandID), r.CredentialReferenceID, r.BillingLaneID, r.ModelBindingID, r.VendorModelID, r.Label,
-		string(b.ModelBindingID), string(b.AccountID), string(b.RouteInstanceID), string(b.RouteTypeID), b.VendorModelID,
-		string(endpoint.EndpointID), string(endpoint.PrincipalID), string(endpoint.HostID)} {
+		string(b.ModelBindingID), string(b.AccountID), string(b.RouteInstanceID), string(b.RouteTypeID), b.VendorModelID} {
 		if !modelText(value) {
 			return false
 		}
 	}
-	return endpoint.Generation > 0 && r.ExpectedRevision > 0 && r.ExpectedRevision < math.MaxInt64 && b.RouteGeneration > 0 && b.ExecutionMode.Valid() &&
+	return b.RouteGeneration > 0 && b.ExecutionMode.Valid() &&
 		((r.SelectionSource == "manual" && r.ObservationID == "") || (r.SelectionSource == "discovered" && modelText(r.ObservationID)))
 }
 

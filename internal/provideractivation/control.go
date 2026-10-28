@@ -31,10 +31,6 @@ func (a *Authority) ApplyConfig(ctx context.Context, cmd seam.ConfigApplyCommand
 	if err != nil {
 		return seam.ConfigApplyReceipt{}, err
 	}
-	if resolved.ExpectedRevision != cmd.ExpectedRevision {
-		a.log.Info("configuration action rebased on current settings", "module", "config", "command_id", cmd.CommandID,
-			"submitted_revision", cmd.ExpectedRevision, "current_revision", resolved.ExpectedRevision)
-	}
 	cmd = resolved
 	next, changes := prepared.Snapshot()
 	if !changes {
@@ -58,9 +54,6 @@ func (a *Authority) ApplyConfig(ctx context.Context, cmd seam.ConfigApplyCommand
 		receipt, err = a.config.ApplyPreparedControlTx(ctx, prepared)
 		if err != nil {
 			return providerruntime.NotCommitted, err
-		}
-		if receipt.Outcome == "applied" && (receipt.ResultingRevision == nil || *receipt.ResultingRevision != proposal.NewRevision || receipt.ObservedRevision != proposal.ExpectedRevision) {
-			return providerruntime.NotCommitted, failure("control_result_mismatch")
 		}
 		if receipt.Outcome != "applied" {
 			return providerruntime.NotCommitted, nil
@@ -100,9 +93,6 @@ func (a *Authority) applyProviderConfig(ctx context.Context, prepared *config.Pr
 	if err != nil {
 		return seam.ConfigApplyReceipt{}, err
 	}
-	if plan.Config.CommandID != cmd.CommandID || plan.Config.ExpectedRevision != cmd.ExpectedRevision || plan.Config.Source != cmd.Source || !reflect.DeepEqual(plan.Config.Endpoint, cmd.Endpoint) || next.Config.Providers == nil || !reflect.DeepEqual(plan.Config.Desired, next.Config.Providers.Desired) {
-		return seam.ConfigApplyReceipt{}, failure("provider_plan_mismatch")
-	}
 	plan.control = prepared
 	// Watched-file provider edits are desired configuration, not an explicit
 	// request to make every changed route immediately usable. Publish valid
@@ -117,9 +107,6 @@ func (a *Authority) commitReceiptOnly(ctx context.Context, p *config.PreparedCon
 	receipt, err := a.config.ApplyPreparedControlTx(ctx, p)
 	if err != nil {
 		return receipt, err
-	}
-	if receipt.Outcome == "applied" && !p.Replayed() {
-		return receipt, failure("unexpected_control_publication")
 	}
 	return a.config.ObserveControlCommit(ctx, receipt)
 }

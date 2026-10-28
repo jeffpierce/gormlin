@@ -13,12 +13,6 @@ func (a *Authority) prepareProvider(ctx context.Context, cmd ProviderCommand, bo
 	if err != nil {
 		return nil, err
 	}
-	if prior.Revision != cmd.Config.ExpectedRevision {
-		a.log.Warn("provider command preparation revision changed", "module", "config", "component", "provider-activation",
-			"command_id", cmd.Config.CommandID, "prepared_revision", cmd.Config.ExpectedRevision,
-			"current_revision", prior.Revision, "cause", "provider_revision_stale")
-		return nil, failure("provider_revision_stale")
-	}
 	inferProviderTargets(&cmd, prior, automatic)
 	p := &providerPreparation{command: cmd, prior: prior, bootstrap: bootstrap, attempt: seam.NewOpaqueID()}
 	if err := a.adoptProviderExclusions(p); err != nil {
@@ -89,11 +83,6 @@ func (a *Authority) prepareProvider(ctx context.Context, cmd ProviderCommand, bo
 	}
 	p.candidate, err = a.prepareProviderResources(ctx, p)
 	if err != nil {
-		discardProviderCredentials(p)
-		return nil, err
-	}
-	if err = ValidateProviderCandidate(p.next, p.candidate, p.credentials, p.command.Excluded); err != nil {
-		_ = a.runtime.Abort(context.Background(), p.candidate)
 		discardProviderCredentials(p)
 		return nil, err
 	}

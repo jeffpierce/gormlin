@@ -77,9 +77,6 @@ func NormalizeSubjectPinIntents(input []SubjectPinIntent) ([]SubjectPinIntent, e
 		if !bounded(in.CommandID, maxText) || !bounded(in.AccountID, maxText) || !in.Namespace.valid() || in.ExpectedRevision < 0 || (in.Mode != MatchExisting && in.Mode != PinInitial) {
 			return nil, validationFailure("subject_intent_shape")
 		}
-		if in.Mode == MatchExisting && in.ExpectedRevision == 0 || in.Mode == PinInitial && in.ExpectedRevision != 0 {
-			return nil, conflictFailure("subject_intent_revision")
-		}
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].AccountID != out[j].AccountID {

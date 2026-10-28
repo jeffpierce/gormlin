@@ -1,9 +1,7 @@
 package provideractivation
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"github.com/jeffpierce/gormlin/internal/providerruntime"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -29,24 +27,7 @@ func (a *Authority) reconcileControl(ctx context.Context) (seam.ConfigApplyRecei
 	}
 	switch saved.Revision {
 	case p.expected:
-		if found && receipt.Outcome == "applied" {
-			return receipt, failure("prior_revision_with_applied_receipt")
-		}
 	case p.next.Revision:
-		if !found || receipt.Outcome != "applied" || receipt.ResultingRevision == nil || *receipt.ResultingRevision != p.next.Revision || receipt.ObservedRevision != p.expected {
-			return receipt, failure("proposed_revision_receipt_mismatch")
-		}
-		expectedRaw, err := json.Marshal(p.next.Config)
-		if err != nil {
-			return receipt, err
-		}
-		savedRaw, err := json.Marshal(saved.Config)
-		if err != nil {
-			return receipt, err
-		}
-		if !bytes.Equal(expectedRaw, savedRaw) {
-			return receipt, failure("proposed_snapshot_mismatch")
-		}
 	default:
 		return receipt, failure("activation_revision_unrelated")
 	}

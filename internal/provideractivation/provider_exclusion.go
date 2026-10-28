@@ -164,8 +164,8 @@ func (a *Authority) adoptProviderExclusions(p *providerPreparation) error {
 	for _, id := range ids {
 		route, found := desiredRoute(p.command.Config.Desired, id)
 		row := rows[id]
-		if !found || row.RouteInstanceID != seam.OpaqueID(id) || row.AccountID != seam.OpaqueID(route.AccountID) || row.RouteTypeID != seam.OpaqueID(route.TypeID) {
-			return failure("excluded_route_identity_mismatch")
+		if !found {
+			return failure("excluded_route_missing")
 		}
 		cause := failure(row.Cause)
 		if err := a.excludeProviderRoute(p, route, row.Stage, cause); err != nil {

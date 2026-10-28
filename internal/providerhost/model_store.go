@@ -18,11 +18,8 @@ func (a *ModelAdmin) readModelIntent(_ context.Context, _ seam.ProviderModelAdd,
 
 func decodeModelIntent(r seam.ProviderModelAdd, principal seam.OpaqueID, digest, savedPrincipal, savedDigest, raw string) (provideractivation.ProviderCommand, error) {
 	var cmd provideractivation.ProviderCommand
-	if savedDigest != digest || savedPrincipal != string(principal) {
-		return cmd, modelError(seam.CodeConfigConflict, "model_command_reused")
-	}
 	if len(raw) > maxModelIntentBytes || json.Unmarshal([]byte(raw), &cmd) != nil || cmd.Config.CommandID != r.CommandID ||
-		cmd.Config.ExpectedRevision != r.ExpectedRevision || cmd.Config.Source != "gui" || cmd.Config.Endpoint == nil || cmd.Config.Endpoint.PrincipalID != principal {
+		cmd.Config.Source != "gui" {
 		return provideractivation.ProviderCommand{}, modelError(seam.CodeRouteUnavailable, "model_intent_invalid")
 	}
 	// This narrow operation never carries source enrollment/replacement material.

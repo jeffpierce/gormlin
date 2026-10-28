@@ -222,6 +222,3 @@ func enrollmentError(code seam.Code, cause string) error {
 		Message: message, UnderlyingCause: seam.UnderlyingCause{Source: "provider-enrollment", Type: cause, Message: message}}
 }
 
-func endpointValid(endpoint seam.SurfaceEndpoint) bool {
-	return enrollmentText(string(endpoint.EndpointID)) && enrollmentText(string(endpoint.PrincipalID)) && enrollmentText(string(endpoint.HostID)) && endpoint.Generation > 0
-}
