@@ -19,9 +19,6 @@ func agentRouteTx(ctx context.Context, id seam.OpaqueID) (seam.StandingRoute, er
 		return seam.StandingRoute{}, catalogError(seam.CodeAgentUnavailable, "agent_route_identity_invalid", "The standing-agent route identity is invalid.")
 	}
 	route, err := standingRouteOf(ctx, string(id))
-	if err == nil && (route.RouteID == "" || route.Revision < 1 || route.Target.StandingAgentID != id || route.RouteKey != string(id)) {
-		err = catalogError(seam.CodeAgentUnavailable, "agent_route_owner_mismatch", "The standing-agent route owner does not match its target.")
-	}
 	return route, err
 }
 

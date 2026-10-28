@@ -10,9 +10,6 @@ import (
 
 func (s *Store) NewConversation(ctx context.Context, cmd seam.NewConversationCommand) (seam.ConversationMutation, error) {
 	return s.catalogAction(ctx, "new", cmd.CatalogActionOwner, cmd, func(ctx context.Context, r *seam.ConversationMutation) error {
-		if cmd.StandingRouteID == "" || r.StandingRoute.RouteID != cmd.StandingRouteID {
-			return catalogError(seam.CodeStandingRouteStale, "route_identity_changed", "The selected Main route no longer exists. Select Main again to start a conversation.")
-		}
 		title := strings.TrimSpace(cmd.Title)
 		if !utf8.ValidString(title) || utf8.RuneCountInString(title) > 200 {
 			return catalogError(seam.CodeProtocolUnqualified, "title_invalid", "Conversation title must be valid text of at most 200 characters.")
@@ -67,9 +64,6 @@ func (s *Store) ResumeConversation(ctx context.Context, cmd seam.ResumeConversat
 
 func (s *Store) PromoteConversation(ctx context.Context, cmd seam.PromoteConversationCommand) (seam.ConversationMutation, error) {
 	return s.catalogAction(ctx, "promote", cmd.CatalogActionOwner, cmd, func(ctx context.Context, r *seam.ConversationMutation) error {
-		if err := checkRouteIdentity(r.StandingRoute, cmd.StandingRouteID); err != nil {
-			return err
-		}
 		c, err := coordinateTx(ctx, cmd.ConversationID)
 		if err != nil {
 			return err

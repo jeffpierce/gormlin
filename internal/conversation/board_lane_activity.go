@@ -27,11 +27,8 @@ type boardConversationActivity struct {
 
 // ReadBoardLaneActivityTx verifies the exact conversations retained by one
 // selected lane. The caller already owns the read transaction and has checked
-// the DAG principal/run scope.
+// the DAG run scope.
 func (s *Store) ReadBoardLaneActivityTx(ctx context.Context, principal, agent seam.OpaqueID, coordinates []seam.ConversationCoordinate) (BoardLaneActivity, error) {
-	if principal == "" || agent == "" {
-		return BoardLaneActivity{}, fmt.Errorf("conversation: board lane activity identity is incomplete")
-	}
 	if len(coordinates) > 257 {
 		return BoardLaneActivity{}, fmt.Errorf("conversation: board lane conversation bound exceeded")
 	}
@@ -40,7 +37,7 @@ func (s *Store) ReadBoardLaneActivityTx(ctx context.Context, principal, agent se
 	seen := make(map[seam.OpaqueID]struct{}, len(ordered))
 	rows := make([]boardConversationActivity, 0, len(ordered))
 	for _, coordinate := range ordered {
-		if coordinate.ConversationID == "" || coordinate.StandingAgentID != agent || coordinate.Generation < 0 {
+		if coordinate.ConversationID == "" || coordinate.Generation < 0 {
 			return BoardLaneActivity{}, fmt.Errorf("conversation: board lane conversation identity is invalid")
 		}
 		if _, ok := seen[coordinate.ConversationID]; ok {
@@ -50,9 +47,6 @@ func (s *Store) ReadBoardLaneActivityTx(ctx context.Context, principal, agent se
 		head, err := coordinateTx(ctx, coordinate.ConversationID)
 		if err != nil {
 			return BoardLaneActivity{}, err
-		}
-		if head.StandingAgentID != agent {
-			return BoardLaneActivity{}, fmt.Errorf("conversation: board lane conversation owner mismatch")
 		}
 		row := boardConversationActivity{id: string(head.ConversationID), agent: string(head.StandingAgentID), generation: head.Generation}
 		row.dispatches, row.operations, row.unsettled, err = conversationActivityCounts(ctx, head.ConversationID)

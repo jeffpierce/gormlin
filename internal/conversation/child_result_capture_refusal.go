@@ -19,7 +19,7 @@ func childCaptureRefusalCause(err error) (seam.Code, string, string) {
 	if errors.As(err, &typed) {
 		kind := typed.UnderlyingCause.Type
 		if kind == "" {
-			kind = "child_result_source_unqualified"
+			kind = "child_result_source_invalid"
 		}
 		message := strings.TrimSpace(typed.Message)
 		if message == "" || len(message) > 512 {
@@ -27,17 +27,17 @@ func childCaptureRefusalCause(err error) (seam.Code, string, string) {
 		}
 		return typed.Code, kind, message
 	}
-	return seam.CodeProtocolUnqualified, "child_result_source_unqualified", describeCaptureRefusal("child_result_source_unqualified")
+	return seam.CodeProtocolUnqualified, "child_result_source_invalid", describeCaptureRefusal("child_result_source_invalid")
 }
 
 func describeCaptureRefusal(kind string) string {
 	switch kind {
 	case "child_result_provider_receipt":
-		return "The retained provider result receipt does not match its operation."
+		return "The retained provider result does not match its operation."
 	case "child_result_provider_result_missing":
 		return "The retained provider result is missing for this source receipt."
 	case "source_changed":
-		return "The retained outcome changed under an existing source receipt."
+		return "The retained outcome changed under an existing source."
 	case "child_result_source_coordinates", "child_result_source_identity", "capture_source":
 		return "The child result source coordinates are incomplete or inconsistent."
 	case "child_result_source_kind", "child_result_source_kind_unsupported":
@@ -70,9 +70,6 @@ func (s *Store) settleChildResultCaptureRefusal(ctx context.Context, producer *W
 	defer st.mu.Unlock()
 	for _, r := range st.refusals {
 		if r.ChildWorkOriginID == command.ChildWorkOriginID && r.Source.Kind == command.Source.Kind && r.Source.ReceiptID == command.Source.ReceiptID {
-			if !sameRefusalSource(r, command.Source) {
-				return seam.ChildResultCaptureRefusal{}, false, admissionConflict("capture_refusal_changed", "A settled refusal source changed its operation coordinates.")
-			}
 			return r, false, nil
 		}
 	}
@@ -104,10 +101,6 @@ func (s *Store) captureRefused(origin seam.OpaqueID, source seam.ChildResultSour
 		}
 	}
 	return false
-}
-
-func sameRefusalSource(refusal seam.ChildResultCaptureRefusal, source seam.ChildResultSource) bool {
-	return refusal.Source == source
 }
 
 func validCaptureRefusal(refusal seam.ChildResultCaptureRefusal) bool {

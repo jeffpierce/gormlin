@@ -2,10 +2,7 @@ package conversation
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/childreport"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -80,17 +77,6 @@ func validateChildResultSource(source seam.ChildResultSource) error {
 	return nil
 }
 
-func childResultSourceDigest(observation seam.ChildResultObservation) (string, error) {
-	observation.ResultID, observation.ReceiptID, observation.ResultSequence = "", "", 0
-	observation.CreatedAt, observation.SourceDigest = time.Time{}, ""
-	body, err := json.Marshal(observation)
-	if err != nil {
-		return "", err
-	}
-	sum := sha256.Sum256(body)
-	return hex.EncodeToString(sum[:]), nil
-}
-
 func resolveChildOutcomeTx(ctx context.Context, producer *WorkProducer, originID seam.OpaqueID, source seam.ChildResultSource) (seam.ChildResultObservation, error) {
 	var out seam.ChildResultObservation
 	if err := validateChildResultSource(source); err != nil {
@@ -132,11 +118,6 @@ func resolveChildOutcomeTx(ctx context.Context, producer *WorkProducer, originID
 	if err != nil {
 		return seam.ChildResultObservation{}, err
 	}
-	digest, err := childResultSourceDigest(out)
-	if err != nil {
-		return seam.ChildResultObservation{}, err
-	}
-	out.SourceDigest = digest
 	encoded, err := json.Marshal(out)
 	if err != nil || len(encoded) > 16<<20 {
 		return seam.ChildResultObservation{}, admissionProtocol("child_result_bounds", "The child result observation exceeds its read bound.")
@@ -152,9 +133,6 @@ func resolveAdmissionDecisionTx(ctx context.Context, producer *WorkProducer, evi
 	d, err := readWorkDecisionTx(ctx, key, out.ChildWorkOriginID, out.Source.DecisionCommandID)
 	if err != nil {
 		return err
-	}
-	if d.Decision.WorkOriginID != out.ChildWorkOriginID || d.Decision.Command.WorkOriginID != out.ChildWorkOriginID || d.Decision.Observation.OperationID != out.Source.OperationID || d.Decision.ReceiptID != out.Source.ReceiptID {
-		return admissionProtocol("child_result_decision_association", "The admission decision does not belong to this child result source.")
 	}
 	if err = validateDecisionObservation(d.Decision.Command, evidence.Origin.operationID, d.Decision.Observation, d.Decision.Outcome); err != nil {
 		return err
@@ -175,7 +153,7 @@ func resolveProviderResultTx(ctx context.Context, producer *WorkProducer, eviden
 	if err = readOriginalWorkResultTx(ctx, &stored, producer.store.transcriptFiles); err != nil {
 		return err
 	}
-	if stored.Invocation.Result == nil || stored.Invocation.Result.ReceiptID != out.Source.ReceiptID {
+	if stored.Invocation.Result == nil {
 		return conversationMissing("child_result_provider_result_missing")
 	}
 	result := stored.Invocation.Result

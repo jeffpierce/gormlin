@@ -65,18 +65,13 @@ func validateContextCheckpoint(target seam.ContextCheckpointTarget, cp seam.Cont
 		!boundedIdentity(string(target.OperationID), 512) || target.Generation < 0 || cp.CoveredGeneration < 0 {
 		return admissionProtocol("context_checkpoint_identity", "The checkpoint or target identity is invalid.")
 	}
-	if cp.ConversationID != target.ConversationID || cp.CoveredHeadID != target.HeadID || cp.CoveredGeneration != target.Generation || cp.CreatedByOperationID != target.OperationID {
-		return admissionConflict("context_checkpoint_target", "The checkpoint does not match its accepted target.")
-	}
-	if strings.TrimSpace(cp.Summary) == "" || len(cp.Summary) > maxContextCheckpointSummary || !boundedIdentity(cp.SourceDigest, 512) {
-		return admissionProtocol("context_checkpoint_bounds", "The checkpoint summary or source digest is empty or exceeds its storage bound.")
+	if strings.TrimSpace(cp.Summary) == "" || len(cp.Summary) > maxContextCheckpointSummary {
+		return admissionProtocol("context_checkpoint_bounds", "The checkpoint summary is empty or exceeds its storage bound.")
 	}
 	if cp.WorkingOperationID == "" {
 		if cp.CoveredWorkingSequence != 0 || cp.SourceWorkingRevision != 0 {
 			return admissionProtocol("context_checkpoint_working_shape", "Working-turn checkpoint coordinates are incomplete.")
 		}
-	} else if cp.WorkingOperationID != target.OperationID || cp.CoveredWorkingSequence > cp.SourceWorkingRevision || cp.SourceWorkingRevision != target.WorkingRevision {
-		return admissionConflict("context_checkpoint_working_target", "The working-turn checkpoint does not match its accepted operation revision.")
 	}
 	if len(cp.SummaryUsageAttemptIDs) > 256 {
 		return admissionProtocol("context_checkpoint_usage_bound", "The checkpoint names too many summary usage attempts.")

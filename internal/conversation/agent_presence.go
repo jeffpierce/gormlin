@@ -36,9 +36,6 @@ func presenceRouteSnapshot(ctx context.Context, cmd seam.AgentPresenceRegisterCo
 	if err != nil {
 		return err
 	}
-	if current.RouteID != cmd.RouteID || current.Revision != cmd.RouteRevision {
-		return catalogError(seam.CodeStandingRouteStale, "presence_route_stale", "The canonical route changed before presence registration.")
-	}
 	if current.Target.ConversationID != cmd.ConversationID || current.Target.HeadID != cmd.HeadID || current.Target.Generation != cmd.Generation {
 		return catalogError(seam.CodeGenerationStale, "presence_target_stale", "The canonical conversation head changed before presence registration.")
 	}
@@ -58,9 +55,6 @@ func (s *Store) RegisterAgentPresence(ctx context.Context, cmd seam.AgentPresenc
 		cmd.LeaseSeconds = presenceDefaultLease
 	}
 	preparedRevision, preparedAgent, prepareErr := s.prepareCurrentAgentDefinition(ctx, cmd.StandingAgentID)
-	if err = requireEndpointTx(ctx, cmd.Endpoint); err != nil {
-		return out, err
-	}
 	if prepareErr != nil {
 		return out, prepareErr
 	}

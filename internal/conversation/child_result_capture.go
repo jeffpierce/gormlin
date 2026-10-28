@@ -96,9 +96,6 @@ func (s *Store) captureChildResult(ctx context.Context, producer *WorkProducer, 
 	if err != nil {
 		return empty, err
 	}
-	if obs.ChildWorkOriginID != command.ChildWorkOriginID || obs.Source != command.Source {
-		return empty, admissionProtocol("source_association", "The child outcome source does not match the capture command.")
-	}
 	if err = producer.validFor(s); err != nil {
 		return empty, err
 	}

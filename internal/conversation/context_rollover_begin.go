@@ -11,7 +11,7 @@ import (
 func validRolloverStart(in seam.ContextRolloverStart) bool {
 	workOrigin := in.Attachment.AttachmentID == ""
 	return !(in.CommandID == "" || (!workOrigin && in.Attachment.ConversationID == "") || (workOrigin && in.SourceOperationID == "") || in.ExpectedHeadID == "" || in.ExpectedGeneration < 0 ||
-		in.SourceDigest == "" || in.PreparedSession == "" || in.PreparedHandoff == "" || len(in.PreparedSession) > 65536 || len(in.PreparedHandoff) > 65536 || !utf8.ValidString(in.PreparedSession) || !utf8.ValidString(in.PreparedHandoff) ||
+		in.PreparedSession == "" || in.PreparedHandoff == "" || len(in.PreparedSession) > 65536 || len(in.PreparedHandoff) > 65536 || !utf8.ValidString(in.PreparedSession) || !utf8.ValidString(in.PreparedHandoff) ||
 		(in.Profile != "" && in.Scope != nil) || (in.Profile == "" && in.Scope == nil) || (in.Trigger != "manual" && in.Trigger != "keyframe-prompted" && in.Trigger != "slash"))
 }
 
@@ -20,10 +20,7 @@ func validRolloverStart(in seam.ContextRolloverStart) bool {
 func (s *Store) BeginContextRollover(ctx context.Context, in seam.ContextRolloverStart) (seam.ContextRollover, error) {
 	workOrigin := in.Attachment.AttachmentID == ""
 	if !validRolloverStart(in) {
-		return seam.ContextRollover{}, catalogError(seam.CodeProtocolUnqualified, "context_rollover_request", "Context rollover needs bounded session and handoff content, command, accepted source, head, trigger and source digest.")
-	}
-	if in.SourceOperationID != "" && in.Writer.OperationID != string(in.SourceOperationID) {
-		return seam.ContextRollover{}, catalogError(seam.CodeProtocolUnqualified, "context_rollover_writer", "The host writer stamp must name the accepted source operation.")
+		return seam.ContextRollover{}, catalogError(seam.CodeProtocolUnqualified, "context_rollover_request", "Context rollover needs bounded session and handoff content, command, accepted source, head, and trigger.")
 	}
 	hub.action.Lock()
 	defer hub.action.Unlock()
@@ -57,19 +54,6 @@ func (s *Store) BeginContextRollover(ctx context.Context, in seam.ContextRollove
 	}
 	if predecessor.HeadID != in.ExpectedHeadID || predecessor.Generation != in.ExpectedGeneration {
 		return seam.ContextRollover{}, catalogError(seam.CodeCatalogStale, "context_rollover_head_changed", "The conversation head changed before rollover intent was recorded.")
-	}
-	if in.Writer.Principal != string(predecessor.StandingAgentID) {
-		return seam.ContextRollover{}, catalogError(seam.CodeProtocolUnqualified, "context_rollover_writer", "The host writer stamp must name the predecessor's standing agent.")
-	}
-	if in.SourceOperationID != "" {
-		accepted, origin, sourceErr := readAcceptedDispatch(ctx, in.SourceOperationID)
-		if sourceErr != nil {
-			return seam.ContextRollover{}, sourceErr
-		}
-		if accepted.OperationID != in.SourceOperationID || accepted.StandingAgentID != predecessor.StandingAgentID || accepted.ConversationID != predecessor.ConversationID || accepted.ConversationHeadID != in.ExpectedHeadID || accepted.ExpectedConversationGeneration != in.ExpectedGeneration ||
-			(origin.Work == nil && origin.Endpoint.PrincipalID != in.Attachment.Endpoint.PrincipalID) || (workOrigin && origin.Work == nil) || (!workOrigin && origin.Work != nil) {
-			return seam.ContextRollover{}, catalogError(seam.CodeConversationActionConflict, "context_rollover_source_provenance", "The source operation was not accepted for this predecessor by this principal.")
-		}
 	}
 	active, running, err := runningDispatchOf(ctx, predecessor.ConversationID)
 	if err != nil {

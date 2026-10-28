@@ -70,9 +70,6 @@ func (s *Store) StopUnadmittedChild(ctx context.Context, producer *WorkProducer,
 	if err != nil {
 		return out, err
 	}
-	if evidence.Receipt.ProducerRevision != command.ProducerRevision {
-		return out, admissionConflict("child_stop_producer_revision", "The stop command does not name the original producer revision.")
-	}
 	invocation, invocationErr := readWorkInvocationTx(ctx, key, command.ChildWorkOriginID)
 	if invocationErr == nil {
 		if err = qualifyChildStopProducer(ctx, producer, command.ProducerRevision); err != nil {

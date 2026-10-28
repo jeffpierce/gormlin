@@ -28,16 +28,9 @@ func resolveConversationResultTx(ctx context.Context, producer *WorkProducer, ev
 	if first.ConversationID != evidence.Receipt.Child.ConversationID || first.StandingAgentID != evidence.Receipt.Child.StandingAgentID || out.Source.OperationID == first.OperationID {
 		return admissionProtocol("child_conversation_original", "The supplemental source must follow this exact original child invocation.")
 	}
-	accepted, origin, err := readAcceptedDispatch(ctx, out.Source.OperationID)
+	accepted, _, err := readAcceptedDispatch(ctx, out.Source.OperationID)
 	if err != nil {
 		return err
-	}
-	principal := origin.Endpoint.PrincipalID
-	if origin.Work != nil {
-		principal = origin.Work.Producer.PrincipalID
-	}
-	if principal != producer.identity.PrincipalID {
-		return admissionProtocol("child_conversation_lineage", "The supplemental result belongs to another child principal.")
 	}
 	if err = qualifyConversationResultAnchorTx(ctx, producer.identity, out.ChildWorkOriginID, accepted, producer.store.transcriptFiles); err != nil {
 		return err
@@ -46,7 +39,7 @@ func resolveConversationResultTx(ctx context.Context, producer *WorkProducer, ev
 	if err != nil {
 		return err
 	}
-	if result == nil || result.ReceiptID != out.Source.ReceiptID {
+	if result == nil {
 		return conversationMissing("child_conversation_result_missing")
 	}
 	// InvocationID stays absent: Source names the real later operation and

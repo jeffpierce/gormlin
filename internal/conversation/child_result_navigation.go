@@ -10,18 +10,12 @@ import (
 // this process made. It never trusts a transcript payload as an authority source.
 func (s *Store) ReadChildResultNavigation(ctx context.Context, request seam.ChildResultNavigationRequest) (seam.ChildResultNavigation, error) {
 	var out seam.ChildResultNavigation
-	if s == nil || s.ledger == nil || request.Endpoint.EndpointID == "" || request.Endpoint.Generation <= 0 || request.Endpoint.PrincipalID == "" || request.Endpoint.HostID == "" || !boundedIdentity(string(request.ResultID), 512) || !boundedIdentity(string(request.ParentConversationID), 512) || !boundedIdentity(string(request.ParentMessageID), 512) {
+	if s == nil || s.ledger == nil || !boundedIdentity(string(request.ResultID), 512) || !boundedIdentity(string(request.ParentConversationID), 512) || !boundedIdentity(string(request.ParentMessageID), 512) {
 		return out, admissionProtocol("child_navigation_identity", "The child result navigation identity is invalid.")
-	}
-	if err := requireEndpointTx(ctx, request.Endpoint); err != nil {
-		return out, err
 	}
 	producer, err := s.navigationProducer(request.ResultID)
 	if err != nil {
 		return out, err
-	}
-	if producer.identity.PrincipalID != request.Endpoint.PrincipalID {
-		return out, admissionProtocol("child_navigation_principal", "The published child result belongs to another host principal.")
 	}
 	obs, err := readChildResultTx(ctx, producer, request.ResultID)
 	if err != nil {
@@ -30,10 +24,6 @@ func (s *Store) ReadChildResultNavigation(ctx context.Context, request seam.Chil
 	publication, err := s.readChildPublicationTx(ctx, producer, request.ResultID)
 	if err != nil {
 		return out, err
-	}
-	if publication.ResultID != obs.ResultID || publication.ResultReceiptID != obs.ReceiptID ||
-		publication.Wake.Source.ConversationID != obs.Parent.ConversationID || publication.Wake.Source.StandingAgentID != obs.Parent.StandingAgentID || publication.Wake.Destination.StandingAgentID != obs.Parent.StandingAgentID {
-		return out, admissionProtocol("child_navigation_association", "The child result publication does not match its observation.")
 	}
 	parentMessage, parentErr := s.parentWakeMessageID(ctx, producer, publication.Wake.WorkOriginID)
 	if parentErr != nil {
@@ -47,18 +37,12 @@ func (s *Store) ReadChildResultNavigation(ctx context.Context, request seam.Chil
 
 func (s *Store) ReadChildResultObservation(ctx context.Context, request seam.ChildResultObservationRequest) (seam.ChildResultObservation, error) {
 	var out seam.ChildResultObservation
-	if s == nil || s.ledger == nil || request.Endpoint.EndpointID == "" || request.Endpoint.Generation <= 0 || request.Endpoint.PrincipalID == "" || request.Endpoint.HostID == "" || !boundedIdentity(string(request.ResultID), 512) {
+	if s == nil || s.ledger == nil || !boundedIdentity(string(request.ResultID), 512) {
 		return out, admissionProtocol("child_observation_identity", "The child result observation identity is invalid.")
-	}
-	if err := requireEndpointTx(ctx, request.Endpoint); err != nil {
-		return out, err
 	}
 	producer, err := s.navigationProducer(request.ResultID)
 	if err != nil {
 		return out, err
-	}
-	if producer.identity.PrincipalID != request.Endpoint.PrincipalID {
-		return out, admissionProtocol("child_observation_principal", "The child result belongs to another host principal.")
 	}
 	return readChildResultTx(ctx, producer, request.ResultID)
 }

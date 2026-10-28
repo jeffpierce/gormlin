@@ -22,15 +22,12 @@ func (s *Store) SelectAgentRoute(ctx context.Context, cmd seam.SelectAgentRouteC
 	if cmd.StandingAgentID == "" || cmd.StandingAgentID == seam.OpaqueID(StandingAgentID) {
 		return result, catalogError(seam.CodeAgentUnavailable, "prime_route_legacy", "The prime route uses the existing New/Promote actions.")
 	}
-	if cmd.ExpectedRouteRevision < 0 || cmd.ExpectedConversationGeneration < 0 ||
+	if cmd.ExpectedConversationGeneration < 0 ||
 		!boundedIdentity(string(cmd.StandingAgentID), 512) || !boundedIdentity(string(cmd.ConversationID), 512) ||
 		!boundedIdentity(string(cmd.ExpectedHeadID), 512) {
 		return result, catalogError(seam.CodeProtocolUnqualified, "agent_route_command_invalid", "The agent route selection is incomplete or invalid.")
 	}
 	preparedRevision, preparedAgent, prepareErr := s.prepareCurrentAgentDefinition(ctx, cmd.StandingAgentID)
-	if err = requireEndpointTx(ctx, cmd.Endpoint); err != nil {
-		return result, err
-	}
 	if prepareErr != nil {
 		return result, prepareErr
 	}
@@ -50,16 +47,8 @@ func (s *Store) SelectAgentRoute(ctx context.Context, cmd seam.SelectAgentRouteC
 	if definition == nil || !definition.Enabled {
 		return result, catalogError(seam.CodeAgentDisabled, "agent_disabled", "This standing-agent is disabled or unconfigured.")
 	}
-	current, routeErr := agentRouteTx(ctx, cmd.StandingAgentID)
-	missing := errors.Is(routeErr, sql.ErrNoRows)
-	if missing {
-		if cmd.ExpectedRouteRevision != 0 {
-			return result, catalogError(seam.CodeStandingRouteStale, "route_missing", "The standing-agent route is absent; refresh before selecting it.")
-		}
-	} else if routeErr != nil {
+	if _, routeErr := agentRouteTx(ctx, cmd.StandingAgentID); routeErr != nil && !errors.Is(routeErr, sql.ErrNoRows) {
 		return result, routeErr
-	} else if current.Revision != cmd.ExpectedRouteRevision || cmd.ExpectedRouteRevision == 0 {
-		return result, catalogError(seam.CodeStandingRouteStale, "route_revision_mismatch", "The standing-agent route changed; refresh it before selecting a target.")
 	}
 	target, err := coordinateTx(ctx, cmd.ConversationID)
 	if err != nil {
@@ -72,7 +61,7 @@ func (s *Store) SelectAgentRoute(ctx context.Context, cmd seam.SelectAgentRouteC
 	if err != nil {
 		return result, err
 	}
-	current = seam.StandingRoute{RouteID: hr.id, RouteKey: string(hr.key), Revision: hr.revision, Target: target}
+	current := seam.StandingRoute{RouteID: hr.id, RouteKey: string(hr.key), Revision: hr.revision, Target: target}
 	result = seam.AgentRouteMutation{CommandID: cmd.CommandID, OperationID: seam.NewOpaqueID(), TraceID: seam.NewOpaqueID(),
 		ReceiptID: seam.NewOpaqueID(), Action: agentRouteAction, AgentRoute: current, CreatedAt: time.Now().UTC(),
 		CatalogRevision: hub.catalogRevision()}

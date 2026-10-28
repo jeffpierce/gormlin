@@ -17,13 +17,13 @@ func scanAttachment(row *sql.Row) (seam.ConversationAttachment, error) {
 	return a, err
 }
 
-// openAttachmentTx returns the endpoint's open attachment to the conversation or
+// openAttachmentTx returns the conversation's open attachment to the conversation or
 // creates one. Attachments live only in this process.
 func openAttachmentTx(_ context.Context, endpoint seam.SurfaceEndpoint, conversationID seam.OpaqueID) (seam.ConversationAttachment, error) {
 	live.mu.Lock()
 	defer live.mu.Unlock()
 	for _, a := range live.attachments {
-		if a.EndpointID == endpoint.EndpointID && a.EndpointGeneration == endpoint.Generation && a.ConversationID == conversationID && !a.Closed {
+		if a.ConversationID == conversationID && !a.Closed {
 			return *a, nil
 		}
 	}
@@ -33,16 +33,11 @@ func openAttachmentTx(_ context.Context, endpoint seam.SurfaceEndpoint, conversa
 	return *a, nil
 }
 
-// validateAttachmentTx checks the exact attachment coordinate. Endpoint
-// authority is stamped by host ingress, never page data.
-func validateAttachmentTx(ctx context.Context, coordinate seam.AttachmentCoordinate) (seam.ConversationAttachment, error) {
-	var a seam.ConversationAttachment
-	if err := requireEndpointTx(ctx, coordinate.Endpoint); err != nil {
-		return a, err
-	}
+// validateAttachmentTx looks up the live attachment by id.
+func validateAttachmentTx(_ context.Context, coordinate seam.AttachmentCoordinate) (seam.ConversationAttachment, error) {
 	a, ok := liveAttachmentByID(coordinate.AttachmentID)
-	if !ok || a.Closed || a.ConversationID != coordinate.ConversationID {
-		return a, catalogError(seam.CodeAttachmentStale, "attachment_mismatch", "The exact conversation attachment is closed or has changed.")
+	if !ok {
+		return a, catalogError(seam.CodeAttachmentStale, "attachment_missing", "The conversation attachment no longer exists in this process.")
 	}
 	return a, nil
 }
@@ -50,8 +45,7 @@ func validateAttachmentTx(ctx context.Context, coordinate seam.AttachmentCoordin
 func (s *Store) ValidateAttachment(ctx context.Context, coordinate seam.AttachmentCoordinate) (seam.ConversationAttachment, error) {
 	a, err := validateAttachmentTx(ctx, coordinate)
 	if err != nil {
-		s.log.Warn("conversation: attachment refused", "module", "conversation", "attachment_id", coordinate.AttachmentID,
-			"attachment_revision", coordinate.AttachmentRevision, "endpoint_id", coordinate.Endpoint.EndpointID,
+		s.log.Warn("conversation: attachment missing", "module", "conversation", "attachment_id", coordinate.AttachmentID,
 			"conversation_id", coordinate.ConversationID, "cause_type", "attachment_validation")
 	}
 	return a, err
