@@ -34,9 +34,6 @@ func NewAdmin(l *homes.Homes, validate endpointValidator, logger *slog.Logger) *
 
 func (a *Admin) ReadDiscordAdmin(ctx context.Context, endpoint seam.SurfaceEndpoint) (seam.DiscordAdminSettings, error) {
 	var out seam.DiscordAdminSettings
-	if err := a.validateEndpoint(ctx, endpoint); err != nil {
-		return out, err
-	}
 	a.st.mu.Lock()
 	settings, _, err := a.currentLocked(endpoint.PrincipalID)
 	a.st.mu.Unlock()
@@ -56,9 +53,6 @@ func (a *Admin) ReadDiscordAdmin(ctx context.Context, endpoint seam.SurfaceEndpo
 }
 
 func (a *Admin) ApplyDiscordAdmin(ctx context.Context, endpoint seam.SurfaceEndpoint, command seam.DiscordAdminApply) (seam.DiscordAdminReceipt, error) {
-	if err := a.validateEndpoint(ctx, endpoint); err != nil {
-		return seam.DiscordAdminReceipt{}, err
-	}
 	if err := validateApply(command); err != nil {
 		return seam.DiscordAdminReceipt{}, err
 	}
@@ -67,9 +61,6 @@ func (a *Admin) ApplyDiscordAdmin(ctx context.Context, endpoint seam.SurfaceEndp
 	previous, _, err := a.currentLocked(endpoint.PrincipalID)
 	if err != nil {
 		return seam.DiscordAdminReceipt{}, err
-	}
-	if previous.Revision != command.ExpectedRevision {
-		return seam.DiscordAdminReceipt{}, discordError(seam.CodeConversationActionConflict, "discord_revision_changed", "Discord settings changed. Refresh them before applying another update.")
 	}
 	newRef, newGeneration, oldRef := previous.CredentialReference, previous.CredentialGeneration, previous.CredentialReference
 	if command.ReplaceCredential {
@@ -128,9 +119,6 @@ func (a *Admin) ApplyDiscordAdmin(ctx context.Context, endpoint seam.SurfaceEndp
 // newer state.
 func (a *Admin) RecordConnectionObservation(ctx context.Context, endpoint seam.SurfaceEndpoint, configRevision uint64,
 	bindingRevision int64, botID, state, cause string) error {
-	if err := a.validateEndpoint(ctx, endpoint); err != nil {
-		return err
-	}
 	if len(botID) > 128 || len(cause) > 500 || !validConnectionState(state) {
 		return discordError(seam.CodeProtocolUnqualified, "discord_observation_invalid", "The Discord connection observation is malformed.")
 	}
@@ -174,13 +162,6 @@ func validConnectionState(state string) bool {
 func (a *Admin) credentialAvailable(ref seam.OpaqueID) bool {
 	_, err := a.keyring.Get(credentialService, string(ref))
 	return err == nil
-}
-
-func (a *Admin) validateEndpoint(ctx context.Context, endpoint seam.SurfaceEndpoint) error {
-	if a.validate == nil || endpoint.EndpointID == "" || endpoint.PrincipalID == "" || endpoint.Generation < 1 {
-		return discordError(seam.CodeAttachmentStale, "discord_endpoint_missing", "Discord settings require the current host endpoint.")
-	}
-	return a.validate(ctx, endpoint)
 }
 
 func validateApply(command seam.DiscordAdminApply) error {

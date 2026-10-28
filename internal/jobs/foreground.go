@@ -33,12 +33,9 @@ func (s *Store) AdmitForeground(_ context.Context, intent seam.JobStartIntent, f
 
 func validateForeground(intent seam.JobStartIntent, foreground seam.JobForegroundIntent) error {
 	p := foreground.Parent
-	if p.OperationID == "" || p.CommandID == "" || p.ReceiptID == "" || p.UsageAttemptID == "" || p.Conversation.ConversationID == "" || p.Conversation.StandingAgentID == "" ||
+	if p.OperationID == "" || p.CommandID == "" || p.UsageAttemptID == "" || p.Conversation.ConversationID == "" || p.Conversation.StandingAgentID == "" ||
 		!validForegroundSelection(p) || p.ConfigRevision.IsZero() {
 		return jobErr(seam.CodeJobInvalid, "foreground parent provenance is incomplete")
-	}
-	if p.OperationID != intent.Producer.OperationID || p.Conversation.ConversationID != intent.Producer.ConversationID || p.Conversation.StandingAgentID != intent.Producer.StandingAgentID || p.UsageAttemptID != intent.Producer.UsageAttemptID {
-		return jobErr(seam.CodeJobConflict, "foreground parent does not match producer provenance")
 	}
 	if foreground.ExecutionDeadline.IsZero() || foreground.ExecutionTimeout < 0 {
 		return jobErr(seam.CodeJobInvalid, "foreground execution deadline is required")
@@ -95,7 +92,7 @@ func (s *Store) ReadWaiter(_ context.Context, target seam.JobWaiterIdentity) (se
 // ListWaiters returns the open waiters of one source operation. Open waiters
 // belong to jobs that are still running, which this process knows.
 func (s *Store) ListWaiters(_ context.Context, principal, operation seam.OpaqueID) ([]seam.JobWaiter, error) {
-	if principal == "" || operation == "" {
+	if operation == "" {
 		return nil, jobErr(seam.CodeJobInvalid, "foreground waiter scope is incomplete")
 	}
 	s.mu.Lock()

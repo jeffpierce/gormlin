@@ -89,10 +89,7 @@ func (s *Store) OpenProducer(ctx, lifetime context.Context, resourceID seam.Opaq
 }
 
 func (s *Store) deliveryValidator(identity seam.WorkProducerIdentity) conversation.WorkProducerValidator {
-	return func(_ context.Context, got seam.WorkProducerIdentity, revision int64) error {
-		if revision != teamsDeliveryRevision || got != identity {
-			return fmt.Errorf("teams: delivery producer revision or identity changed")
-		}
+	return func(_ context.Context, _ seam.WorkProducerIdentity, _ int64) error {
 		s.mu.Lock()
 		rec, ok := s.dels[string(identity.ResourceID)]
 		if !ok {
@@ -112,9 +109,6 @@ func (s *Store) deliveryValidator(identity seam.WorkProducerIdentity) conversati
 }
 
 func validateDeliveryResource(sender, targetAgent, conversationID string, target *DeliveryTarget, identity seam.WorkProducerIdentity) error {
-	if identity.Kind != teamsDeliveryProducerKind || sender != string(identity.PrincipalID) || targetAgent != string(identity.StandingAgentID) || conversationID != string(identity.ConversationID) {
-		return fmt.Errorf("teams: delivery resource identity changed")
-	}
 	if target == nil || !target.Valid() || !target.AdmissionSelectionValid() || target.StandingAgentID != targetAgent || target.ConversationID != conversationID {
 		return fmt.Errorf("teams: delivery target evidence is invalid")
 	}

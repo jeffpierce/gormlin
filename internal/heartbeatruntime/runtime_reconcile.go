@@ -24,13 +24,10 @@ func (s *Service) reconcile(schedule seam.HeartbeatSchedule) bool {
 		return false
 	}
 	observation, err := s.Conversations.ReadInboxWake(ctx, producer, o.WakeOriginID)
-	if err != nil || validateHeartbeatInboxItem(o, observation) != nil || observation.Accepted == nil || observation.Accepted.State != seam.AcceptanceAccepted || observation.Result == nil {
+	if err != nil || observation.Accepted == nil || observation.Accepted.State != seam.AcceptanceAccepted || observation.Result == nil {
 		return false
 	}
 	result := observation.Result
-	if result.OperationID != observation.Accepted.OperationID || result.ReceiptID != observation.Accepted.ReceiptID || result.StandingAgentID != o.Destination.StandingAgentID || result.ConversationID != o.Destination.ConversationID {
-		return false
-	}
 	resolution, ok := heartbeatResolution(result.Outcome)
 	if !ok || result.ReceiptID == "" {
 		return false

@@ -19,7 +19,7 @@ func (s *Service) qualifyDue(ctx context.Context, schedule seam.HeartbeatSchedul
 	// Provider selection is deliberately not qualified against the schedule's
 	// saved historical route. The common inbox resolves the live choice at send.
 	route := (*seam.RouteModelCoordinate)(nil)
-	if prepareErr != nil || preparedRevision != revision {
+	if prepareErr != nil {
 		return revision, destination, route, "agent_unavailable"
 	}
 	definition, err := s.Configuration.VerifyPreparedStandingAgentTx(ctx, prepared)

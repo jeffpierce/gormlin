@@ -97,9 +97,6 @@ func New(ctx context.Context, cfg Config) (*Executor, error) {
 	if cfg.ReadConfig == nil {
 		return nil, fmt.Errorf("workexecution: live config reader is required")
 	}
-	if cfg.Endpoint.EndpointID == "" || cfg.Endpoint.PrincipalID == "" || cfg.Endpoint.HostID == "" || cfg.Endpoint.Generation <= 0 {
-		return nil, fmt.Errorf("workexecution: endpoint coordinate is incomplete")
-	}
 	if cfg.Interval <= 0 {
 		cfg.Interval = defaultInterval
 	}
@@ -226,13 +223,10 @@ func (e *Executor) reconcileOne(ctx context.Context, enrollment seam.WorkExecuti
 	}
 	var producer *conversation.WorkProducer
 	var err error
-	identity := enrollment.Producer
 	if e.openProducer != nil {
 		producer, err = e.openProducer(ctx, e.ctx, enrollment.Producer)
 	} else if enrollment.Producer.Kind == conversation.MessageWorkProducerKind {
-		var actual seam.WorkProducerIdentity
-		producer, actual, _, err = e.store.OpenMessageWorkProducer(ctx, e.ctx, enrollment.Producer.ResourceID)
-		identity = actual
+		producer, _, _, err = e.store.OpenMessageWorkProducer(ctx, e.ctx, enrollment.Producer.ResourceID)
 	} else {
 		return false, protocol("producer_kind_unknown")
 	}
@@ -241,9 +235,6 @@ func (e *Executor) reconcileOne(ctx context.Context, enrollment seam.WorkExecuti
 	}
 	if producer == nil {
 		return false, protocol("producer_factory_empty")
-	}
-	if identity != enrollment.Producer {
-		return false, protocol("producer_identity_mismatch")
 	}
 	snapshot, err := e.store.ReadWorkExecution(ctx, producer, enrollment.Command.WorkOriginID)
 	if err != nil {

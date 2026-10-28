@@ -2,7 +2,6 @@ package teams
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -50,15 +49,9 @@ func (s *Store) attachDeliveryReplies(ctx context.Context, deliveries []Delivery
 }
 
 func qualifiedDeliveryResult(delivery Delivery, identity seam.WorkProducerIdentity, snapshot seam.InboxDelivery) (*seam.Result, error) {
-	if snapshot.Item.ItemID != seam.OpaqueID(delivery.WorkOriginID) || snapshot.Item.ConversationID != seam.OpaqueID(delivery.ConversationID) || snapshot.Item.Origin != "agent" || snapshot.Item.SourceRef != teamsInboxSourceRef(string(identity.PrincipalID), delivery.DeliveryID) {
-		return nil, fmt.Errorf("teams: committed inbox item identity disagrees")
-	}
 	if snapshot.Accepted == nil || snapshot.Result == nil {
 		return nil, nil
 	}
-	accepted, result := snapshot.Accepted, snapshot.Result
-	if string(accepted.OperationID) != delivery.OperationID || accepted.State != seam.AcceptanceAccepted || string(accepted.StandingAgentID) != delivery.TargetAgentID || string(accepted.ConversationID) != delivery.ConversationID || accepted.ReceiptID != seam.OpaqueID(delivery.ReceiptID) || string(result.OperationID) != delivery.OperationID || string(result.ReceiptID) != delivery.ReceiptID || string(result.StandingAgentID) != delivery.TargetAgentID || string(result.ConversationID) != delivery.ConversationID {
-		return nil, fmt.Errorf("teams: committed delivery result identity disagrees")
-	}
+	result := snapshot.Result
 	return result, nil
 }

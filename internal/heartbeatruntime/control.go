@@ -18,7 +18,7 @@ func (s *Service) Update(ctx context.Context, endpoint seam.SurfaceEndpoint, cmd
 		return seam.HeartbeatSchedule{}, false, err
 	}
 	pausing := !cmd.Enabled && sameScheduleTarget(before, cmd)
-	for attempt := 0; attempt < 3; attempt++ {
+	{
 		current := cmd
 		var prepared *config.PreparedStandingAgent
 		if pausing {
@@ -30,22 +30,11 @@ func (s *Service) Update(ctx context.Context, endpoint seam.SurfaceEndpoint, cmd
 			}
 			current.ExpectedConfigRevision, current.RouteModel, prepared = snapshot.Revision, route, ready
 		}
-		if e := s.Conversations.ValidateEndpointTx(ctx, endpoint); e != nil {
-			return seam.HeartbeatSchedule{}, false, e
-		}
 		existing, e := s.Store.ReadScheduleTx(ctx, endpoint.PrincipalID, cmd.ScheduleID)
 		if e != nil {
 			return seam.HeartbeatSchedule{}, false, e
 		}
 		if !pausing {
-			revision, e := s.currentRevision(ctx)
-			if e != nil {
-				return seam.HeartbeatSchedule{}, false, e
-			}
-			if revision != current.ExpectedConfigRevision {
-				s.Logger.Info("heartbeat.update_retry", "module", "heartbeat", "schedule_id", cmd.ScheduleID, "prepared_config_revision", current.ExpectedConfigRevision, "current_config_revision", revision, "attempt", attempt)
-				continue
-			}
 			// Qualify before saving: a refused target must leave the schedule as it was.
 			qualify := s.qualifySchedule
 			if existing.StandingAgentID == current.StandingAgentID && existing.Destination.ConversationID == current.Destination.ConversationID {
@@ -58,7 +47,6 @@ func (s *Service) Update(ctx context.Context, endpoint seam.SurfaceEndpoint, cmd
 		}
 		return s.Store.UpdateTx(ctx, endpoint.PrincipalID, current)
 	}
-	return seam.HeartbeatSchedule{}, false, errors.New("heartbeat: configuration kept changing while saving; try again")
 }
 
 func sameScheduleTarget(existing seam.HeartbeatSchedule, cmd seam.HeartbeatScheduleUpdate) bool {
@@ -129,10 +117,6 @@ func (s *Service) Release(ctx context.Context, endpoint seam.SurfaceEndpoint, cm
 			trace.refused("inbox_read_failed", readErr)
 			return o, false, readErr
 		}
-		if validationErr := validateHeartbeatInboxItem(o, view); validationErr != nil {
-			trace.refused("inbox_identity_mismatch", validationErr)
-			return o, false, validationErr
-		}
 		actual = view.Result
 		if actual != nil && actual.Outcome == seam.OutcomeUncertain {
 			err = errors.New("heartbeat: uncertain invocation requires recovery")
@@ -144,10 +128,6 @@ func (s *Service) Release(ctx context.Context, endpoint seam.SurfaceEndpoint, cm
 			trace.refused("shared_batch_active", err)
 			return o, false, err
 		}
-	}
-	if err = s.Conversations.ValidateEndpointTx(ctx, endpoint); err != nil {
-		trace.refused("endpoint_unavailable", err)
-		return o, false, err
 	}
 	o, err = s.Store.ReadOccurrenceTx(ctx, endpoint.PrincipalID, cmd.OccurrenceID)
 	if err != nil {

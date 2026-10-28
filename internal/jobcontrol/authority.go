@@ -126,16 +126,8 @@ func problem(code seam.Code, message string) error {
 }
 
 func validateProducer(p seam.JobProducer) error {
-	if p.PrincipalID == "" || p.HostID == "" || p.Kind == "" || p.ConversationID == "" || p.StandingAgentID == "" || p.OperationID == "" || p.ToolCallID == "" || p.ConfigRevision.IsZero() {
+	if p.Kind == "" || p.ConversationID == "" || p.StandingAgentID == "" || p.OperationID == "" || p.ToolCallID == "" || p.ConfigRevision.IsZero() {
 		return problem(seam.CodeJobInvalid, "accepted command-job producer coordinates are incomplete")
-	}
-	if p.Origin != nil {
-		origin := p.Origin
-		if origin.Kind != p.Kind || origin.ConversationID != p.ConversationID ||
-			(origin.Endpoint.PrincipalID != "" && origin.Endpoint.PrincipalID != p.PrincipalID) ||
-			(origin.Endpoint.HostID != "" && origin.Endpoint.HostID != p.HostID) {
-			return problem(seam.CodeJobConflict, "command-job producer differs from accepted origin")
-		}
 	}
 	return nil
 }

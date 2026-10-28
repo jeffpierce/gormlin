@@ -58,7 +58,7 @@ func (s *Store) ClaimDueTx(_ context.Context, principal seam.OpaqueID, cmd seam.
 	if err = s.valid(); err != nil {
 		return out, false, err
 	}
-	if !validID(principal) || !validID(cmd.CommandID) || !validID(cmd.ScheduleID) || cmd.ExpectedRevision <= 0 || cmd.Now.IsZero() || !validCoordinate(cmd.CurrentDestination, cmd.CurrentDestination.StandingAgentID) || !validSelection(cmd.CurrentBinding, cmd.CurrentRouteModel) || (cmd.QualifiedConfigRevision == 0 && cmd.QualificationCause == "") {
+	if !validID(principal) || !validID(cmd.CommandID) || !validID(cmd.ScheduleID) || cmd.Now.IsZero() || !validCoordinate(cmd.CurrentDestination, cmd.CurrentDestination.StandingAgentID) || !validSelection(cmd.CurrentBinding, cmd.CurrentRouteModel) || (cmd.QualifiedConfigRevision == 0 && cmd.QualificationCause == "") {
 		return out, false, errors.New("heartbeat: claim coordinates are invalid")
 	}
 	s.mu.Lock()
@@ -69,9 +69,6 @@ func (s *Store) ClaimDueTx(_ context.Context, principal seam.OpaqueID, cmd seam.
 	schedule, err := s.scheduleLocked(string(principal), string(cmd.ScheduleID))
 	if err != nil {
 		return out, false, err
-	}
-	if schedule.Revision != cmd.ExpectedRevision {
-		return out, false, errors.New("heartbeat: schedule revision conflict")
 	}
 	if !schedule.Enabled || schedule.NextDueAt.After(cmd.Now.UTC()) {
 		return out, false, nil

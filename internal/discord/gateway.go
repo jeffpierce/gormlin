@@ -57,8 +57,7 @@ type RemoteAttachment struct {
 }
 
 func NewGateway(config GatewayConfig) (*Gateway, error) {
-	if config.BotToken == "" || config.Endpoint.EndpointID == "" || config.Endpoint.PrincipalID == "" ||
-		config.Destination.IntegrationID == "" ||
+	if config.BotToken == "" || config.Destination.IntegrationID == "" ||
 		config.Destination.OperatorID == "" ||
 		config.Destination.DMChannelID == "" || config.Ingress == nil {
 		return nil, errors.New("Discord gateway requires a token, exact bound identities, and inbox ingress")

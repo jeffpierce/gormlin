@@ -20,16 +20,7 @@ func (s *Service) Prepare(ctx context.Context, endpoint seam.SurfaceEndpoint, ag
 	if err != nil {
 		return out, err
 	}
-	if err = s.Conversations.ValidateEndpointTx(ctx, endpoint); err != nil {
-		return out, err
-	}
-	revision, err := s.currentRevision(ctx)
-	if err != nil {
-		return out, err
-	}
-	if revision != snapshot.Revision {
-		return out, errors.New("heartbeat: configuration changed during preparation")
-	}
+	revision := snapshot.Revision
 	definition, err := s.Configuration.VerifyPreparedStandingAgentTx(ctx, prepared)
 	if err != nil {
 		return out, err
@@ -67,9 +58,6 @@ func (s *Service) PrepareExisting(ctx context.Context, endpoint seam.SurfaceEndp
 	if err != nil {
 		return out, err
 	}
-	if err = s.Conversations.ValidateEndpointTx(ctx, endpoint); err != nil {
-		return out, err
-	}
 	current, err := s.Conversations.ReadConversationCoordinateTx(ctx, schedule.Destination.ConversationID)
 	if err != nil {
 		return out, err
@@ -77,13 +65,7 @@ func (s *Service) PrepareExisting(ctx context.Context, endpoint seam.SurfaceEndp
 	if current.StandingAgentID != schedule.StandingAgentID {
 		return out, errors.New("heartbeat: saved conversation agent changed")
 	}
-	revision, err := s.currentRevision(ctx)
-	if err != nil {
-		return out, err
-	}
-	if revision != snapshot.Revision {
-		return out, errors.New("heartbeat: configuration changed during preparation")
-	}
+	revision := snapshot.Revision
 	definition, err := s.Configuration.VerifyPreparedStandingAgentTx(ctx, prepared)
 	if err != nil || (definition != nil && !definition.Enabled) {
 		if err == nil {

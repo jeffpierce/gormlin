@@ -80,9 +80,6 @@ func (s *Service) observeOccurrenceExecution(ctx context.Context, occurrence sea
 	if executionErr != nil {
 		return s.unknownExecution(occurrence, now, "execution_read_failed", nil)
 	}
-	if err := validateHeartbeatInboxItem(occurrence, view); err != nil {
-		return s.unknownExecution(occurrence, now, "inbox_identity_mismatch", view.Accepted)
-	}
 	accepted := view.Accepted
 	if result := view.Result; result != nil {
 		if state, ok := terminalExecution(result.Outcome); ok {

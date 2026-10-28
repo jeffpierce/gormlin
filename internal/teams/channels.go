@@ -75,7 +75,7 @@ func canonicalChannelCommand(command ChannelCommand) (canonicalCommand, error) {
 	}
 	switch command.Action {
 	case "create":
-		if command.ChannelID != "" || command.ExpectedRevision != 0 || command.StandingAgentID != "" {
+		if command.ChannelID != "" || command.StandingAgentID != "" {
 			return canonicalCommand{}, ErrChannelValidation
 		}
 		command.Name = strings.TrimSpace(command.Name)
@@ -83,7 +83,7 @@ func canonicalChannelCommand(command ChannelCommand) (canonicalCommand, error) {
 			return canonicalCommand{}, err
 		}
 	case "rename":
-		if command.ChannelID == "" || command.ExpectedRevision < 1 || command.StandingAgentID != "" {
+		if command.ChannelID == "" || command.StandingAgentID != "" {
 			return canonicalCommand{}, ErrChannelValidation
 		}
 		command.Name = strings.TrimSpace(command.Name)
@@ -91,11 +91,11 @@ func canonicalChannelCommand(command ChannelCommand) (canonicalCommand, error) {
 			return canonicalCommand{}, err
 		}
 	case "archive":
-		if command.ChannelID == "" || command.ExpectedRevision < 1 || command.Name != "" || command.StandingAgentID != "" {
+		if command.ChannelID == "" || command.Name != "" || command.StandingAgentID != "" {
 			return canonicalCommand{}, ErrChannelValidation
 		}
 	case "assign", "remove":
-		if command.ChannelID == "" || command.ExpectedRevision < 1 || command.Name != "" || command.StandingAgentID == "" {
+		if command.ChannelID == "" || command.Name != "" || command.StandingAgentID == "" {
 			return canonicalCommand{}, ErrChannelValidation
 		}
 	default:

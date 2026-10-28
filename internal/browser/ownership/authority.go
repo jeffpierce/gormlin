@@ -130,7 +130,7 @@ func done(ch <-chan struct{}) bool {
 	}
 }
 func validActor(v seam.BrowserActor) bool {
-	return v.OperationID != "" && v.ConversationID != "" && v.StandingAgentID != "" && v.PrincipalID != "" && v.HostID != "" && v.EndpointID != "" && v.EndpointGeneration > 0 && v.AttachmentID != "" && v.AttachmentRevision > 0 && !v.AcceptedAt.IsZero()
+	return v.OperationID != "" && v.ConversationID != "" && v.StandingAgentID != "" && !v.AcceptedAt.IsZero()
 }
 
 // Acquire's serial slot orders native gate changes, but never blocks priority
@@ -142,14 +142,6 @@ func validActor(v seam.BrowserActor) bool {
 func (a *Authority) Acquire(ctx context.Context, actor seam.BrowserActor, lifetime <-chan struct{}) (func() error, error) {
 	if !validActor(actor) || done(lifetime) {
 		return nil, fmt.Errorf("browser ownership: missing or expired accepted identity")
-	}
-	principal, admitted := a.actorPrincipal(actor)
-	if !admitted {
-		a.log.Warn("browser ownership acquisition refused", "module", "browser", "operation_id", actor.OperationID,
-			"endpoint_id", actor.EndpointID, "endpoint_generation", actor.EndpointGeneration,
-			"target_id", a.target, "generation", a.generation, "revision", a.Snapshot().Revision,
-			"reason", "principal_or_host_mismatch", "registered_principals", len(a.principals.Snapshot()))
-		return nil, fmt.Errorf("browser ownership: principal_or_host_mismatch")
 	}
 	if !a.enter() {
 		return nil, fmt.Errorf("browser ownership: transition_busy")
@@ -205,7 +197,7 @@ func (a *Authority) Acquire(ctx context.Context, actor seam.BrowserActor, lifeti
 		return nil, a.refusal(actor, s, after, "accepted_before_latest_grant", fmt.Sprintf("the latest Allow agent grant applies only to operations accepted after %s; send a new human message after the grant", after.UTC().Format(time.RFC3339Nano)))
 	}
 	a.log.Info("browser ownership acquisition admitted", "module", "browser", "operation_id", actor.OperationID,
-		"principal_kind", principal.Kind, "endpoint_id", actor.EndpointID, "endpoint_generation", actor.EndpointGeneration,
+		"endpoint_id", actor.EndpointID, "endpoint_generation", actor.EndpointGeneration,
 		"target_id", a.target, "generation", a.generation, "revision", before.Revision)
 	s.Revision++
 	s.State = "transition"

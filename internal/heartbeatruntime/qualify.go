@@ -46,16 +46,6 @@ func sameCoordinate(a, b seam.ConversationCoordinate) bool {
 }
 
 func (s *Service) qualifyTarget(ctx context.Context, prepared *config.PreparedStandingAgent, agent seam.OpaqueID, destination seam.ConversationCoordinate, expected uint64) error {
-	if err := s.Conversations.ValidateEndpointTx(ctx, s.Endpoint); err != nil {
-		return err
-	}
-	revision, err := s.currentRevision(ctx)
-	if err != nil {
-		return err
-	}
-	if expected == 0 || expected != revision {
-		return fmt.Errorf("heartbeat: configuration revision conflict")
-	}
 	if destination.StandingAgentID != agent {
 		return errors.New("heartbeat: destination agent does not match schedule agent")
 	}

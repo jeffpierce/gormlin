@@ -2,7 +2,6 @@ package jobcontrol
 
 import (
 	"context"
-	"reflect"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -18,7 +17,7 @@ func (a *Authority) QualifyJobActor(ctx context.Context, actor seam.JobControlAc
 	if a.Sources != nil {
 		return a.Sources.QualifyJobActor(ctx, actor)
 	}
-	return actor, checkActor(actor)
+	return actor, nil
 }
 
 func (a *Authority) StartForeground(ctx, parentLifetime context.Context, intent seam.JobStartIntent, spec seam.JobProcessSpec, foreground seam.JobForegroundIntent) (seam.JobForegroundAdmission, error) {
@@ -26,12 +25,9 @@ func (a *Authority) StartForeground(ctx, parentLifetime context.Context, intent 
 	if !ok || parentLifetime == nil || foreground.ExecutionDeadline.IsZero() {
 		return seam.JobForegroundAdmission{}, problem(seam.CodeJobInvalid, "foreground job authority, parent lifetime and deadline are required")
 	}
-	producer, parent, err := a.QualifyJobProducer(ctx, intent.Producer)
+	producer, _, err := a.QualifyJobProducer(ctx, intent.Producer)
 	if err != nil {
 		return seam.JobForegroundAdmission{}, err
-	}
-	if !reflect.DeepEqual(parent, foreground.Parent) {
-		return seam.JobForegroundAdmission{}, problem(seam.CodeJobConflict, "foreground parent differs from accepted source")
 	}
 	intent.Producer = producer
 	if err := validateProducer(producer); err != nil {

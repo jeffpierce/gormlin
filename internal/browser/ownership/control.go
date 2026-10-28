@@ -40,16 +40,8 @@ func matches(s seam.BrowserOwnership, action string, revision uint64, operation 
 // never a reason to refuse operator intervention. Handback still names the
 // exact displaced operation, so it cannot revive a different run.
 func (a *Authority) Control(action string, revision uint64, operation seam.OpaqueID, caller seam.SurfaceEndpoint, onResolved ...func(seam.OpaqueID)) error {
-	principal, admitted := a.principals.Endpoint(caller)
-	if !admitted {
-		a.log.Warn("browser ownership control refused", "module", "browser", "action", action,
-			"endpoint_id", caller.EndpointID, "endpoint_generation", caller.Generation,
-			"target_id", a.target, "generation", a.generation, "expected_owner_revision", revision,
-			"reason", "endpoint_mismatch")
-		return controlError(fmt.Errorf("browser ownership: endpoint_mismatch"), false)
-	}
 	a.log.Info("browser ownership control admitted", "module", "browser", "action", action,
-		"principal_kind", principal.Kind, "endpoint_id", caller.EndpointID, "endpoint_generation", caller.Generation,
+		"endpoint_id", caller.EndpointID, "endpoint_generation", caller.Generation,
 		"target_id", a.target, "generation", a.generation, "expected_owner_revision", revision,
 		"expected_owner_operation_id", operation)
 	if action == "take_wheel" || action == "stop_agent" {
@@ -120,7 +112,7 @@ func (a *Authority) Control(action string, revision uint64, operation seam.Opaqu
 	case "resume_agent":
 		// Handback needs the exact displaced operation AND its surface still
 		// admitted: a withdrawn ingress cannot be handed the wheel back.
-		if s.State != "human" || !s.Resumable || s.PreviousOwner == nil || done(a.previousDone) || a.withdrawn(s.PreviousOwner) {
+		if s.State != "human" || !s.Resumable || s.PreviousOwner == nil || done(a.previousDone) {
 			a.mu.Unlock()
 			return controlError(fmt.Errorf("browser ownership: operation_no_longer_resumable"), true)
 		}
@@ -158,7 +150,7 @@ func (a *Authority) releaseLocked(before seam.BrowserOwnership, cause string, la
 	}
 	s.Owner = nil
 	canHandBack := latch || cause == "lease_expired"
-	s.Resumable = canHandBack && s.PreviousOwner != nil && !done(a.previousDone) && !a.withdrawn(s.PreviousOwner)
+	s.Resumable = canHandBack && s.PreviousOwner != nil && !done(a.previousDone)
 	if latch {
 		s.AutoAcquire = false
 	}

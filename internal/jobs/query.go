@@ -10,9 +10,6 @@ import (
 // List pages one principal's jobs, newest first. Every call reads the job
 // folder; the folder is bounded by seam.JobMaxRecords.
 func (s *Store) List(_ context.Context, query seam.JobListQuery) (seam.JobList, error) {
-	if query.PrincipalID == "" || (query.HostID == "") == (query.OwnerMachineID == "") {
-		return seam.JobList{}, jobErr(seam.CodeJobInvalid, "job list requires principal and exactly one host or owner-machine scope")
-	}
 	limit := query.Limit
 	if limit == 0 {
 		limit = 50

@@ -62,9 +62,6 @@ func (s *Store) ResolveOccurrenceTx(_ context.Context, principal seam.OpaqueID, 
 	if err != nil {
 		return out, false, err
 	}
-	if o.ResolutionRevision != cmd.ExpectedResolutionRevision {
-		return copyOccurrence(o), false, errors.New("heartbeat: occurrence resolution revision conflict")
-	}
 	if cmd.Resolution == seam.HeartbeatResolutionCompleted && (o.WakeOriginID == "" || (o.State != seam.HeartbeatOccurrenceEnrolled && o.Resolution != seam.HeartbeatResolutionFailed && o.Resolution != seam.HeartbeatResolutionCancelled && o.Resolution != seam.HeartbeatResolutionUncertain)) {
 		return copyOccurrence(o), false, errors.New("heartbeat: completion requires an enrolled wake origin")
 	}

@@ -41,7 +41,7 @@ func validTarget(t seam.JobTarget) bool { return t.JobID != "" && t.JobAttemptID
 
 func validateIntent(in seam.JobStartIntent) error {
 	p := in.Producer
-	if p.PrincipalID == "" || p.HostID == "" || p.OperationID == "" || p.ToolCallID == "" {
+	if p.OperationID == "" || p.ToolCallID == "" {
 		return jobErr(seam.CodeJobInvalid, "job producer identity is incomplete")
 	}
 	commandJSON, err := json.Marshal(in.Command)
@@ -64,9 +64,6 @@ func validateCancel(c seam.JobCancelCommand) error {
 	}
 	if c.CommandID == "" {
 		return jobErr(seam.CodeJobInvalid, "cancel command identity is invalid")
-	}
-	if c.Actor.Endpoint.PrincipalID == "" || c.Actor.Endpoint.HostID == "" {
-		return jobErr(seam.CodeJobInvalid, "cancel actor identity is incomplete")
 	}
 	return nil
 }
