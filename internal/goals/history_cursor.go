@@ -40,7 +40,7 @@ func decodeHistoryCursor(raw string, q seam.GoalReadQuery, standing seam.OpaqueI
 	if err != nil || json.Unmarshal(decoded, &cursor) != nil || cursor.Version != 1 {
 		return cursor, fmt.Errorf("goals: history cursor is not a supported history cursor; use history.next_cursor, not the goal-list cursor")
 	}
-	if cursor.Principal != q.PrincipalID || cursor.Standing != standing || cursor.Goal != q.GoalID {
+	if cursor.Standing != standing || cursor.Goal != q.GoalID {
 		return cursor, fmt.Errorf("goals: history cursor belongs to a different goal or caller scope; start this goal without a history cursor")
 	}
 	if q.History.Section != "" && cursor.Section != q.History.Section {

@@ -28,9 +28,6 @@ type ContinuationRecoveryPage struct {
 // process whose inbox item was never bound. Inbox items end with the process,
 // so a decision from an earlier run is never a recovery candidate.
 func (s *Store) ListUnboundContinuationRecovery(ctx context.Context, principal, standing seam.OpaqueID, cursor string, limit int) (ContinuationRecoveryPage, error) {
-	if principal == "" || standing == "" {
-		return ContinuationRecoveryPage{}, fmt.Errorf("goals: exact recovery owner scope required")
-	}
 	if limit == 0 {
 		limit = 50
 	}

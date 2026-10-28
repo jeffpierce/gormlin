@@ -164,7 +164,7 @@ func hasCancellation(g *goal, operation seam.OpaqueID) bool {
 func (s *Store) appendCapturedPrimaryOperations(goalID, principalID seam.OpaqueID, refs []seam.GoalOperationReference) []seam.GoalOperationReference {
 	var primary []seam.GoalExecutionSnapshot
 	for _, snap := range s.ops.snapshots {
-		if snap.GoalID == goalID && snap.PrincipalID == principalID && snap.WorkRole == "primary" {
+		if snap.GoalID == goalID && snap.WorkRole == "primary" {
 			primary = append(primary, snap)
 		}
 	}

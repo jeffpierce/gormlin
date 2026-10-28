@@ -10,8 +10,8 @@ import (
 )
 
 func validateCommand(c seam.GoalCommand, caller seam.GoalCommandContext) error {
-	if c.SchemaVersion != seam.SchemaGoalsApply || c.CommandID == "" || caller.PrincipalID == "" {
-		return fmt.Errorf("goals: schema, command id, and host principal are required")
+	if c.SchemaVersion != seam.SchemaGoalsApply || c.CommandID == "" {
+		return fmt.Errorf("goals: schema and command id are required")
 	}
 	if caller.Actor != seam.GoalActorOperator && caller.Actor != seam.GoalActorPrimaryAgent {
 		return fmt.Errorf("goals: host actor is invalid")
@@ -71,7 +71,7 @@ func normalizeSpecTarget(spec *seam.GoalSpec, principal seam.OpaqueID) {
 }
 
 func validateSpec(spec seam.GoalSpec, principal seam.OpaqueID) error {
-	if strings.TrimSpace(spec.Objective) == "" || spec.Target.StandingAgentID == "" || spec.Target.PrincipalID != "" && spec.Target.PrincipalID != principal {
+	if strings.TrimSpace(spec.Objective) == "" || spec.Target.StandingAgentID == "" {
 		return fmt.Errorf("goals: objective and exact standing-agent target are required")
 	}
 	if spec.Target.Original.ConversationID == "" || spec.Target.Original.Generation < 0 || spec.Target.Original.HeadID == "" || spec.Target.Original.StandingAgentID != spec.Target.StandingAgentID {

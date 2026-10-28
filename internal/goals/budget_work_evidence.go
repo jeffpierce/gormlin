@@ -23,7 +23,7 @@ type GoalWorkEvidence struct {
 
 func (s *Store) ReadGoalWorkEvidence(ctx context.Context, principal, goalID seam.OpaqueID) (GoalWorkEvidence, error) {
 	var out GoalWorkEvidence
-	if s == nil || s.homes == nil || principal == "" || goalID == "" {
+	if s == nil || s.homes == nil || goalID == "" {
 		return out, fmt.Errorf("goals: exact work evidence scope required")
 	}
 	g, err := s.load(goalID)

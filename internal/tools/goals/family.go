@@ -116,9 +116,6 @@ func Handler() tools.RichHandler {
 			return tools.ToolResult{}, errors.New("trailing goal arguments")
 		}
 		principal := exec.AcceptedOrigin.Endpoint.PrincipalID
-		if principal == "" {
-			return tools.ToolResult{}, errors.New("accepted principal is unavailable")
-		}
 		var out any
 		var err error
 		if p.Action == "read" {

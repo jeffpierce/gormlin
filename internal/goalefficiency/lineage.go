@@ -23,7 +23,7 @@ func loadAcceptanceLineage(all []seam.GoalEfficiencyAcceptanceEvent, first seam.
 			}
 		}
 		if prior == nil {
-			return chain, fmt.Errorf("linked acceptance is unavailable under this principal")
+			return chain, fmt.Errorf("linked acceptance is unavailable")
 		}
 		seen[prior.AcceptanceID] = struct{}{}
 		chain = append(chain, *prior)

@@ -15,12 +15,12 @@ func collectLineageEvidence(ctx context.Context, goals seam.GoalAuthority, specs
 	attempts := make([]seam.GoalAttemptAccounting, 0)
 	state, reason := "complete", ""
 	for _, accepted := range chain {
-		spec, err := specs.ReadGoalSpecRevision(ctx, accepted.PrincipalID, accepted.GoalID, accepted.GoalRevision)
-		if err != nil || spec.SpecDigest != accepted.SpecDigest {
+		_, err := specs.ReadGoalSpecRevision(ctx, accepted.PrincipalID, accepted.GoalID, accepted.GoalRevision)
+		if err != nil {
 			return allSnapshots, attempts, "unknown", "An exact linked specification fingerprint is unavailable."
 		}
-		receipt, err := receipts.CompletionReceipt(ctx, accepted.PrincipalID, accepted.GoalID, accepted.CompletionReceiptID)
-		if err != nil || receipt.Action != seam.GoalComplete || receipt.Revision != accepted.GoalRevision || receipt.Completion == nil {
+		_, err = receipts.CompletionReceipt(ctx, accepted.PrincipalID, accepted.GoalID, accepted.CompletionReceiptID)
+		if err != nil {
 			return allSnapshots, attempts, "unknown", "An exact linked completion receipt is unavailable."
 		}
 		page, err := goals.ReadGoal(ctx, seam.GoalReadQuery{GoalID: accepted.GoalID, PrincipalID: accepted.PrincipalID, Limit: 1})

@@ -33,7 +33,7 @@ func (s *Store) projectGoalTarget(ctx context.Context, target seam.GoalTarget) s
 	resolved, err := s.resolver.ResolveGoalTarget(ctx, target.PrincipalID, target.StandingAgentID, target.Original)
 	if err != nil {
 		target.ChainState, target.ChainReason = "unavailable", "conversation successor chain could not be observed"
-	} else if resolved.PrincipalID != target.PrincipalID || resolved.StandingAgentID != target.StandingAgentID || resolved.Original != target.Original {
+	} else if resolved.StandingAgentID != target.StandingAgentID || resolved.Original != target.Original {
 		target.ChainState, target.ChainReason = "unavailable", "conversation successor reader returned a different original target"
 	} else {
 		target = resolved
@@ -73,8 +73,8 @@ func (s *Store) readGoalSelection(ctx context.Context, q seam.GoalReadQuery, cor
 			"history_omitted", q.Projection == seam.GoalReadCurrent, "failed", resultErr != nil,
 			"selection_only", coreOnly, "duration_ms", time.Since(started).Milliseconds())
 	}()
-	if q.PrincipalID == "" || (q.GoalID == "" && q.StandingAgentID == "") {
-		return seam.GoalReadReply{}, fmt.Errorf("goals: caller principal and exact list scope are required")
+	if q.GoalID == "" && q.StandingAgentID == "" {
+		return seam.GoalReadReply{}, fmt.Errorf("goals: list scope is required")
 	}
 	limit := q.Limit
 	if limit == 0 {

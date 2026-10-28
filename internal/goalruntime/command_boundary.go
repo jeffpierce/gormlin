@@ -13,8 +13,8 @@ import (
 
 func (r *Runtime) ObserveCommandBoundary(ctx, lifetime context.Context, store commandBoundaryStore, receipt seam.GoalReceipt,
 	caller seam.GoalCommandContext, binding seam.WorkBindingIntent, route *seam.RouteModelCoordinate, configRevision uint64) error {
-	if r == nil || r.store == nil || store == nil || receipt.GoalID == "" || receipt.CommandID == "" || caller.PrincipalID == "" || caller.SourceConversationID == "" {
-		return fmt.Errorf("goal command boundary lacks exact command and host scope")
+	if r == nil || r.store == nil || store == nil || receipt.GoalID == "" || receipt.CommandID == "" || caller.SourceConversationID == "" {
+		return fmt.Errorf("goal command boundary lacks command and source conversation")
 	}
 	page, err := r.ReadGoal(ctx, seam.GoalReadQuery{GoalID: receipt.GoalID, PrincipalID: caller.PrincipalID, Limit: 1})
 	if err != nil {

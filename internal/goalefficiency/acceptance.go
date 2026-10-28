@@ -13,8 +13,8 @@ func (s *Service) RecordAcceptance(ctx context.Context, c seam.GoalEfficiencyAcc
 	if err := s.ready(); err != nil {
 		return seam.GoalEfficiencyAcceptanceEvent{}, err
 	}
-	if actor.PrincipalID == "" || c.SchemaVersion != seam.SchemaGoalEfficiencyAcceptance || c.CommandID == "" || c.GoalID == "" || c.GoalRevision == 0 {
-		return seam.GoalEfficiencyAcceptanceEvent{}, fmt.Errorf("operator context and exact goal revision are required")
+	if c.SchemaVersion != seam.SchemaGoalEfficiencyAcceptance || c.CommandID == "" || c.GoalID == "" || c.GoalRevision == 0 {
+		return seam.GoalEfficiencyAcceptanceEvent{}, fmt.Errorf("exact goal revision is required")
 	}
 	if err := validateAcceptance(c); err != nil {
 		return seam.GoalEfficiencyAcceptanceEvent{}, err
@@ -25,12 +25,8 @@ func (s *Service) RecordAcceptance(ctx context.Context, c seam.GoalEfficiencyAcc
 	}
 	out := seam.GoalEfficiencyAcceptanceEvent{AcceptanceID: seam.NewOpaqueID(), CommandID: c.CommandID, Action: c.Action, GoalID: c.GoalID, GoalRevision: c.GoalRevision, SpecDigest: spec.SpecDigest, CompletionReceiptID: c.CompletionReceiptID, ComparableScope: strings.TrimSpace(c.ComparableScope), Complexity: strings.TrimSpace(c.Complexity), Summary: strings.TrimSpace(c.Summary), EvidenceRefs: append([]seam.OpaqueID{}, c.EvidenceRefs...), RelatedAcceptanceID: c.RelatedAcceptanceID, SupersedesAcceptanceID: c.SupersedesAcceptanceID, PrincipalID: actor.PrincipalID, Actor: actor.Actor, SourceConversationID: actor.SourceConversationID, CreatedAt: now()}
 	if c.Action == seam.GoalEfficiencyAccept {
-		receipt, readErr := s.receipts.CompletionReceipt(ctx, actor.PrincipalID, c.GoalID, c.CompletionReceiptID)
-		if readErr != nil {
+		if _, readErr := s.receipts.CompletionReceipt(ctx, actor.PrincipalID, c.GoalID, c.CompletionReceiptID); readErr != nil {
 			return seam.GoalEfficiencyAcceptanceEvent{}, fmt.Errorf("exact completion receipt unavailable: %w", readErr)
-		}
-		if receipt.Action != seam.GoalComplete || receipt.Completion == nil || receipt.Revision != c.GoalRevision || receipt.GoalID != c.GoalID {
-			return seam.GoalEfficiencyAcceptanceEvent{}, fmt.Errorf("acceptance requires a matching completed goal revision and receipt")
 		}
 	}
 	all, err := s.acceptances(ctx, actor.PrincipalID, "", "")
@@ -38,17 +34,13 @@ func (s *Service) RecordAcceptance(ctx context.Context, c seam.GoalEfficiencyAcc
 		return seam.GoalEfficiencyAcceptanceEvent{}, err
 	}
 	if c.Action != seam.GoalEfficiencyAccept {
-		related, ok := findAccepted(all, c.RelatedAcceptanceID)
-		if !ok {
+		if _, ok := findAccepted(all, c.RelatedAcceptanceID); !ok {
 			return seam.GoalEfficiencyAcceptanceEvent{}, fmt.Errorf("related accepted event unavailable")
-		}
-		if related.GoalID != c.GoalID {
-			return seam.GoalEfficiencyAcceptanceEvent{}, fmt.Errorf("related event belongs to another goal or principal")
 		}
 	}
 	if c.Action == seam.GoalEfficiencyAccept && c.SupersedesAcceptanceID != "" {
 		if _, ok := findAccepted(all, c.SupersedesAcceptanceID); !ok {
-			return seam.GoalEfficiencyAcceptanceEvent{}, fmt.Errorf("superseded acceptance unavailable under this principal")
+			return seam.GoalEfficiencyAcceptanceEvent{}, fmt.Errorf("superseded acceptance unavailable")
 		}
 	}
 	home, err := s.home()

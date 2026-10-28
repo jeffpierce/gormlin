@@ -77,8 +77,8 @@ func (s *Store) AppendGoalAccountingSnapshot(ctx context.Context, snapshot seam.
 }
 
 func (s *Store) CompletionReceipt(ctx context.Context, principal, goalID, receipt seam.OpaqueID) (seam.GoalReceipt, error) {
-	if s == nil || s.homes == nil || principal == "" || goalID == "" || receipt == "" {
-		return seam.GoalReceipt{}, fmt.Errorf("goals: exact principal, goal, and completion receipt required")
+	if s == nil || s.homes == nil || goalID == "" || receipt == "" {
+		return seam.GoalReceipt{}, fmt.Errorf("goals: goal and completion receipt required")
 	}
 	g, err := s.load(goalID)
 	if err != nil {

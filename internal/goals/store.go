@@ -41,8 +41,8 @@ func (s *Store) ReadGoal(ctx context.Context, q seam.GoalReadQuery) (seam.GoalRe
 	if s == nil || s.homes == nil {
 		return seam.GoalReadReply{}, fmt.Errorf("goals: authority unavailable")
 	}
-	if q.GoalID == "" && (q.PrincipalID == "" || q.StandingAgentID == "") {
-		return seam.GoalReadReply{}, fmt.Errorf("goals: exact principal and standing-agent scope required")
+	if q.GoalID == "" && q.StandingAgentID == "" {
+		return seam.GoalReadReply{}, fmt.Errorf("goals: goal or standing-agent scope required")
 	}
 	return s.readGoalPage(ctx, q)
 }

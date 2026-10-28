@@ -26,7 +26,7 @@ func (s *Store) captureInheritedGoalExecution(request seam.GoalExecutionCapture)
 			return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: parent goal selection unavailable for operation %s", request.InheritedParentOperationID)
 		}
 		if sel.WorkRole != "primary" && sel.WorkRole != "delegated" {
-			return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: parent goal selection does not match child principal and lineage")
+			return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: parent goal selection has an invalid work role")
 		}
 		if sel.WorkRole == "delegated" {
 			if sel.Reason != "inherited_parent_not_goal_attributed" && sel.Reason != "dag_run_without_agent_caller" {

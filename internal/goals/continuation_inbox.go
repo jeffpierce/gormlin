@@ -79,9 +79,6 @@ func (s *Store) GoalForContinuationInboxItem(ctx context.Context, itemID seam.Op
 }
 
 func (s *Store) ListPendingGoalContinuationInboxes(ctx context.Context, principal, standing seam.OpaqueID, limit int) ([]seam.GoalContinuationInboxBinding, error) {
-	if principal == "" || standing == "" {
-		return nil, fmt.Errorf("goals: exact principal and standing-agent scope required")
-	}
 	if limit == 0 {
 		limit = 50
 	}

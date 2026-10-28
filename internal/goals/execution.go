@@ -12,8 +12,8 @@ import (
 // the answer for the life of the process. The goal's own state is read from its
 // job file; the per-operation answer is in-process because operations are.
 func (s *Store) CaptureGoalExecution(ctx context.Context, request seam.GoalExecutionCapture) (seam.GoalExecutionCaptureReply, error) {
-	if request.OperationID == "" || request.PrincipalID == "" || request.StandingAgentID == "" || request.ConversationID == "" || (request.WorkRole != "primary" && request.WorkRole != "delegated") {
-		return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: exact operation, principal, standing agent, conversation, and work role are required")
+	if request.OperationID == "" || request.StandingAgentID == "" || request.ConversationID == "" || (request.WorkRole != "primary" && request.WorkRole != "delegated") {
+		return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: exact operation, standing agent, conversation, and work role are required")
 	}
 	var err error
 	request.AmbiguousExplicitGoalIDs, err = canonicalAmbiguousGoalIDs(request.AmbiguousExplicitGoalIDs)
