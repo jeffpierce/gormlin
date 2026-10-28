@@ -8,9 +8,6 @@ import (
 )
 
 func (s *Service) Create(ctx context.Context, endpoint seam.SurfaceEndpoint, cmd seam.HeartbeatScheduleCreate) (seam.HeartbeatSchedule, bool, error) {
-	if err := s.endpointAllowed(endpoint); err != nil {
-		return seam.HeartbeatSchedule{}, false, err
-	}
 	for attempt := 0; attempt < 3; attempt++ {
 		snapshot, prepared, route, err := s.scheduleChoice(ctx, cmd.StandingAgentID, cmd.RouteModel)
 		if err != nil {

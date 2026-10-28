@@ -38,21 +38,7 @@ func NewHost(authority *Authority, currentEndpoint func() seam.SurfaceEndpoint) 
 	return &Host{authority: authority, currentEndpoint: currentEndpoint}
 }
 
-func (h *Host) endpointOK(endpoint seam.SurfaceEndpoint) bool {
-	if h == nil || h.authority == nil || endpoint.EndpointID == "" || endpoint.PrincipalID == "" || endpoint.HostID == "" || endpoint.Generation < 1 {
-		return false
-	}
-	if h.currentEndpoint == nil {
-		return true
-	}
-	current := h.currentEndpoint()
-	return current.EndpointID == endpoint.EndpointID && current.PrincipalID == endpoint.PrincipalID && current.HostID == endpoint.HostID && current.Generation == endpoint.Generation
-}
-
 func (h *Host) Read(ctx context.Context, endpoint seam.SurfaceEndpoint, query seam.TeamsReadQuery) (seam.TeamsProjection, error) {
-	if !h.endpointOK(endpoint) {
-		return seam.TeamsProjection{}, fmt.Errorf("teams: endpoint is stale or unqualified")
-	}
 	channel := ChannelKind(query.Channel)
 	snapshot, err := h.authority.Read(ctx, string(endpoint.PrincipalID), channel, query.TargetAgentID, query.BeforeSequence, query.AfterSequence, query.Limit, query.ChannelID)
 	if err != nil {
@@ -62,9 +48,6 @@ func (h *Host) Read(ctx context.Context, endpoint seam.SurfaceEndpoint, query se
 }
 
 func (h *Host) Send(ctx context.Context, endpoint seam.SurfaceEndpoint, command seam.TeamsSendCommand) (seam.TeamsSendReply, error) {
-	if !h.endpointOK(endpoint) {
-		return seam.TeamsSendReply{}, fmt.Errorf("teams: endpoint is stale or unqualified")
-	}
 	reply, err := h.authority.Send(ctx, MessageRequest{CommandID: string(command.CommandID), SenderID: string(endpoint.PrincipalID), Channel: ChannelKind(command.Channel), TargetAgentID: command.TargetAgentID, ChannelID: command.ChannelID, Body: command.Body, RouteModel: command.RouteModel})
 	if err != nil {
 		return seam.TeamsSendReply{}, err
@@ -83,9 +66,6 @@ func (h *Host) Send(ctx context.Context, endpoint seam.SurfaceEndpoint, command 
 }
 
 func (h *Host) MarkRead(ctx context.Context, endpoint seam.SurfaceEndpoint, command seam.TeamsMarkReadCommand) (seam.TeamsMarkReadReply, error) {
-	if !h.endpointOK(endpoint) {
-		return seam.TeamsMarkReadReply{}, fmt.Errorf("teams: endpoint is stale or unqualified")
-	}
 	result, err := h.authority.MarkRead(ctx, string(endpoint.PrincipalID), ChannelKind(command.Channel), command.TargetAgentID, command.Sequence, command.ActivitySequence, command.ChannelID)
 	if err != nil {
 		return seam.TeamsMarkReadReply{}, err
@@ -94,9 +74,6 @@ func (h *Host) MarkRead(ctx context.Context, endpoint seam.SurfaceEndpoint, comm
 }
 
 func (h *Host) Recover(ctx context.Context, endpoint seam.SurfaceEndpoint, command seam.TeamsRecoverCommand) (seam.TeamsRecoverReply, error) {
-	if !h.endpointOK(endpoint) {
-		return seam.TeamsRecoverReply{}, fmt.Errorf("teams: endpoint is stale or unqualified")
-	}
 	settled, err := h.authority.RecoverPending(ctx, command.Limit)
 	if err != nil {
 		return seam.TeamsRecoverReply{}, err

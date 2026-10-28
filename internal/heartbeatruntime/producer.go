@@ -40,7 +40,7 @@ func (s *Service) OpenProducer(ctx, lifetime context.Context, resourceID seam.Op
 // OpenProducerIdentity is the executor-facing form when a retained producer
 // identity has already been selected by the work factory.
 func (s *Service) OpenProducerIdentity(ctx, lifetime context.Context, identity seam.WorkProducerIdentity) (*conversation.WorkProducer, error) {
-	if identity.Kind != "heartbeat.occurrence" || identity.PrincipalID != s.Endpoint.PrincipalID {
+	if identity.Kind != "heartbeat.occurrence" {
 		return nil, errors.New("heartbeat: producer identity is outside endpoint scope")
 	}
 	o, err := s.Store.ReadOccurrence(ctx, identity.PrincipalID, identity.ResourceID)

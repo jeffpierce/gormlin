@@ -29,9 +29,6 @@ func (s *Store) TransferWaiter(_ context.Context, command seam.JobDetachCommand,
 		}
 		return seam.JobDetachAdmission{Job: job, Waiter: waiter, Action: s.actions[job.JobTarget][i], Replayed: true}, nil
 	}
-	if !sameOwner(job.Owner, owner) || job.Producer.PrincipalID != command.Actor.Endpoint.PrincipalID || job.Producer.HostID != command.Actor.Endpoint.HostID {
-		return seam.JobDetachAdmission{}, jobErr(seam.CodeJobDenied, "detach actor or owner does not match job admission")
-	}
 	waiter, err := waiterOf(b, command.Target.WaiterID)
 	if err != nil {
 		return seam.JobDetachAdmission{}, err

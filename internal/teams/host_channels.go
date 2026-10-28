@@ -3,15 +3,11 @@ package teams
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 func (h *Host) ListChannels(ctx context.Context, endpoint seam.SurfaceEndpoint, query seam.TeamsChannelListQuery) (seam.TeamsChannelList, error) {
-	if !h.endpointOK(endpoint) {
-		return seam.TeamsChannelList{}, fmt.Errorf("teams: endpoint is stale or unqualified")
-	}
 	listed, err := h.authority.store.ListChannels(ctx, string(endpoint.PrincipalID), query.AfterSequence, query.Limit, query.IncludeArchived)
 	if err != nil {
 		return seam.TeamsChannelList{}, err
@@ -27,9 +23,6 @@ func (h *Host) ListChannels(ctx context.Context, endpoint seam.SurfaceEndpoint, 
 }
 
 func (h *Host) ManageChannel(ctx context.Context, endpoint seam.SurfaceEndpoint, command seam.TeamsChannelCommand) (seam.TeamsChannelMutation, error) {
-	if !h.endpointOK(endpoint) {
-		return seam.TeamsChannelMutation{}, fmt.Errorf("teams: endpoint is stale or unqualified")
-	}
 	result, err := h.authority.store.ManageChannel(ctx, string(endpoint.PrincipalID), ChannelCommand{
 		CommandID: command.CommandID, Action: command.Action, ChannelID: command.ChannelID,
 		ExpectedRevision: command.ExpectedRevision, Name: command.Name, StandingAgentID: command.StandingAgentID,

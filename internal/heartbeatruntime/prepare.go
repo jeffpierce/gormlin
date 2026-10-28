@@ -20,9 +20,6 @@ func (s *Service) Prepare(ctx context.Context, endpoint seam.SurfaceEndpoint, ag
 	if err != nil {
 		return out, err
 	}
-	if endpoint.PrincipalID != s.Endpoint.PrincipalID {
-		return out, errors.New("heartbeat: endpoint principal mismatch")
-	}
 	if err = s.Conversations.ValidateEndpointTx(ctx, endpoint); err != nil {
 		return out, err
 	}
@@ -58,9 +55,6 @@ func (s *Service) Prepare(ctx context.Context, endpoint seam.SurfaceEndpoint, ag
 // that same conversation. It never consults a canonical Main route.
 func (s *Service) PrepareExisting(ctx context.Context, endpoint seam.SurfaceEndpoint, scheduleID seam.OpaqueID) (Prepared, error) {
 	var out Prepared
-	if err := s.endpointAllowed(endpoint); err != nil {
-		return out, err
-	}
 	schedule, err := s.Store.Read(ctx, endpoint.PrincipalID, scheduleID)
 	if err != nil {
 		return out, err

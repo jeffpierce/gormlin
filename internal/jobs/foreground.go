@@ -107,7 +107,7 @@ func (s *Store) ListWaiters(_ context.Context, principal, operation seam.OpaqueI
 			return nil, err
 		}
 		w := b.Waiter
-		if w == nil || b.Record.Producer.PrincipalID != principal || w.Parent.OperationID != operation ||
+		if w == nil || w.Parent.OperationID != operation ||
 			(w.State != seam.JobWaiterAttached && w.State != seam.JobWaiterTransferred) {
 			continue
 		}
