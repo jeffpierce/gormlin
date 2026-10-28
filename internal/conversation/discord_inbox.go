@@ -114,6 +114,9 @@ func discordTarget(ctx context.Context, a seam.DiscordInboxAdmission) (seam.Conv
 		main, err := routeTx(ctx)
 		return main.Target, err
 	}
+	if err := registerLoadedDiscordRoutes(); err != nil {
+		return seam.ConversationCoordinate{}, err
+	}
 	st := discordState
 	st.mu.Lock()
 	thread, haveThread := st.threads[discordRouteKey{string(a.Source.IntegrationID), a.Source.BotID, a.Source.DMChannelID, intent.RemoteThreadID}]

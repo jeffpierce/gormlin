@@ -21,17 +21,12 @@ type workingTurnQuerier interface {
 // frame already appended for the operation. User/tool-result/steering turns
 // do not advance assistant text coverage.
 func insertWorkingTurnTx(_ context.Context, operation seam.OpaqueID, turn seam.WorkingTurn) error {
-	work.mu.Lock()
-	defer work.mu.Unlock()
 	var cutoff int64 = -1
 	if turn.Role == seam.WorkingTurnAssistant {
-		cutoff = 0
-		for key, frame := range work.frames {
-			if key.operation == operation && frame.SchemaVersion == seam.SchemaStreamEvent && frame.ConversationSequence > cutoff {
-				cutoff = frame.ConversationSequence
-			}
-		}
+		cutoff = operationStreamHead(operation)
 	}
+	work.mu.Lock()
+	defer work.mu.Unlock()
 	list := work.turns[operation]
 	if uint64(len(list))+1 != turn.Sequence {
 		return admissionConflict("working_turn_sequence", "Working turns must use the next contiguous positive sequence.")

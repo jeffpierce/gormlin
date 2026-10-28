@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -44,49 +43,40 @@ func validateWorkFrameOwnerTx(_ context.Context, workOriginID seam.OpaqueID, fra
 // appendCanonicalFrameTx owns the shared bounded in-process frame write after
 // the caller has authenticated its operation owner and any domain-specific
 // guards. It checks for the replay first, before allocating a sequence or ID.
-// beforeInsert runs only for a new frame. The transaction and file-manager
-// parameters are retained for existing callers; frames are in process and the
-// durable transcript is written by the transcript owner.
-func appendCanonicalFrameTx(ctx context.Context, frame seam.ConversationFrame, beforeInsert func() error, _ ...*TranscriptFiles) (seam.ConversationFrame, error) {
+// beforeInsert runs only for a new frame. Frames live in the one frame store
+// (frame_store.go); the durable transcript is written by the transcript owner.
+// Attached surfaces read new frames by sequence past their watermark.
+func appendCanonicalFrameTx(_ context.Context, frame seam.ConversationFrame, beforeInsert func() error, _ ...*TranscriptFiles) (seam.ConversationFrame, error) {
 	if err := validateCanonicalFrame(frame); err != nil {
 		return frame, err
 	}
-	key := workFrameKey{frame.OperationID, frame.EventKey}
-	work.mu.Lock()
-	existing, replay := work.frames[key]
-	work.mu.Unlock()
-	if replay {
-		if existing.SchemaVersion != frame.SchemaVersion || string(existing.Payload) != string(frame.Payload) {
-			slog.Warn("frame identity reused with different content", "module", "conversation",
-				"operation_id", frame.OperationID, "event_key", frame.EventKey, "conversation_id", frame.ConversationID)
-			return frame, journalError(seam.CodeConversationActionConflict, "frame_identity_conflict", "A frame identity was reused with different content.")
-		}
-		return existing, nil
+	if existing, replay := journalFrameFor(frame.OperationID, frame.EventKey); replay {
+		return canonicalFrameReplay(existing, frame)
 	}
 	if beforeInsert != nil {
 		if err := beforeInsert(); err != nil {
 			return frame, err
 		}
 	}
-	work.mu.Lock()
-	if existing, replay = work.frames[key]; replay {
-		work.mu.Unlock()
-		return existing, nil
+	stored, err := storeJournalFrame(frame)
+	if err != nil {
+		if existing, replay := journalFrameFor(frame.OperationID, frame.EventKey); replay {
+			return canonicalFrameReplay(existing, frame)
+		}
+		return frame, err
 	}
-	work.frameSeq[frame.ConversationID]++
-	frame.ConversationSequence = work.frameSeq[frame.ConversationID]
-	frame.FrameID = seam.NewOpaqueID()
-	if frame.CreatedAt.IsZero() {
-		frame.CreatedAt = time.Now().UTC()
+	return stored, nil
+}
+
+// canonicalFrameReplay returns the stored frame for an identical replay and
+// refuses a reused identity with different content.
+func canonicalFrameReplay(existing, frame seam.ConversationFrame) (seam.ConversationFrame, error) {
+	if existing.SchemaVersion != frame.SchemaVersion || string(existing.Payload) != string(frame.Payload) {
+		slog.Warn("frame identity reused with different content", "module", "conversation",
+			"operation_id", frame.OperationID, "event_key", frame.EventKey, "conversation_id", frame.ConversationID)
+		return frame, journalError(seam.CodeConversationActionConflict, "frame_identity_conflict", "A frame identity was reused with different content.")
 	}
-	work.frames[key] = frame
-	work.mu.Unlock()
-	slog.Debug("frame appended", "module", "conversation", "operation_id", frame.OperationID, "event_key", frame.EventKey,
-		"conversation_id", frame.ConversationID, "sequence", frame.ConversationSequence)
-	if frame.SchemaVersion == seam.SchemaHostPromptMetadata {
-		return frame, nil
-	}
-	return frame, joinFrameDelivery(ctx, frame)
+	return existing, nil
 }
 
 func validateCanonicalFrame(frame seam.ConversationFrame) error {

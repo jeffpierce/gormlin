@@ -7,8 +7,8 @@ import (
 )
 
 // workRegistry is the in-process state of work items: origins, execution
-// enrollments and plans, admission decisions, invocations, operator stops,
-// canonical frames and working turns. It lives only as long as the process
+// enrollments and plans, admission decisions, invocations, operator stops and
+// working turns (frames are in frame_store.go). It lives only as long as the process
 // (wave B: work items are not a durable home). It is global because the
 // readers other files use are free functions without a Store.
 type workRegistry struct {
@@ -22,8 +22,6 @@ type workRegistry struct {
 	decided      map[seam.OpaqueID]seam.OpaqueID // decided command id -> origin
 	invocations  map[seam.OpaqueID][]workInvocationStored
 	stops        map[seam.OpaqueID]workStopEntry
-	frames       map[workFrameKey]seam.ConversationFrame
-	frameSeq     map[seam.OpaqueID]int64
 	turns        map[seam.OpaqueID][]storedWorkingTurn
 	publications map[seam.OpaqueID]seam.JobResultPublication
 }
@@ -73,8 +71,6 @@ func newWorkRegistry() *workRegistry {
 		decided:      map[seam.OpaqueID]seam.OpaqueID{},
 		invocations:  map[seam.OpaqueID][]workInvocationStored{},
 		stops:        map[seam.OpaqueID]workStopEntry{},
-		frames:       map[workFrameKey]seam.ConversationFrame{},
-		frameSeq:     map[seam.OpaqueID]int64{},
 		turns:        map[seam.OpaqueID][]storedWorkingTurn{},
 		publications: map[seam.OpaqueID]seam.JobResultPublication{},
 	}

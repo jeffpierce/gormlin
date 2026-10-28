@@ -2,41 +2,26 @@ package conversation
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// readContinuation assembles what the next native turn needs: the completed
-// receipt at the head (from the transcript), the process's pending provider
-// attempts, any recovery grant and any native abandonment of this head.
-func readContinuation(ctx context.Context, conversationID, headID string) (*seam.ContinuationSnapshot, error) {
+// readContinuation assembles what the next native turn needs: the process's
+// pending provider attempts, any recovery grant and any native abandonment of
+// this head. Committed heads keep no receipt (receipts were deleted with the
+// ledger), so the snapshot carries none and the policy imports the committed
+// transcript instead of resuming a provider session.
+func readContinuation(ctx context.Context, conversationID, headID string, generation int64) (*seam.ContinuationSnapshot, error) {
 	out := &seam.ContinuationSnapshot{}
-	current, count, err := completedHeadReceiptAt(ctx, conversationID, headID)
-	if err != nil {
-		return nil, err
-	}
-	if count > 1 {
-		setLegacyInstructionError(out, "native legacy attribution: current committed head has ambiguous completed receipts")
-	} else if count == 1 {
-		var receipt seam.Receipt
-		if err := json.Unmarshal([]byte(current.raw), &receipt); err != nil {
-			setLegacyInstructionError(out, "native legacy attribution: current receipt is not valid JSON")
-		} else {
-			out.Receipt = &receipt
-			if err := readNativeLegacyDefinitions(ctx, conversationID, current, receipt, out); err != nil {
-				return nil, err
-			}
-		}
-	}
 	out.Pending = pendingProviderAttempts(seam.OpaqueID(conversationID))
+	var err error
 	out.Recovery, err = readRecoveryGrant(ctx, conversationID)
 	if err != nil {
 		return out, err
 	}
-	out.NativeAbandon, err = readNativeAbandonContext(ctx, conversationID, headID, int(current.generation))
+	out.NativeAbandon, err = readNativeAbandonContext(ctx, conversationID, headID, int(generation))
 	return out, err
 }
 

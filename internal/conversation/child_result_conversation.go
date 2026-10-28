@@ -53,17 +53,7 @@ func resolveConversationResultTx(ctx context.Context, producer *WorkProducer, ev
 	// OriginalOperationID preserves lineage to the one immutable work invocation.
 	out.OriginalOperationID = first.OperationID
 	out.Outcome, out.Response, out.Error = result.Outcome, result.Response, result.Error
-	receipt, err := joinReadReceipt(ctx, result.OperationID, result.ReceiptID)
-	if err != nil {
-		return err
-	}
-	if receipt.ReceiptID != result.ReceiptID || receipt.OperationID != result.OperationID || receipt.Outcome != result.Outcome {
-		return admissionProtocol("child_conversation_receipt", "The supplemental child result receipt is inconsistent.")
-	}
-	out.SourceObservedAt = receipt.CreatedAt
-	if receipt.Timing.TerminalAt != nil {
-		out.SourceObservedAt = *receipt.Timing.TerminalAt
-	}
+	out.SourceObservedAt = result.CreatedAt
 	if out.SourceObservedAt.IsZero() || !validChildOutcome(out.Outcome) {
 		return admissionProtocol("child_conversation_outcome", "The supplemental child result outcome is incomplete.")
 	}
