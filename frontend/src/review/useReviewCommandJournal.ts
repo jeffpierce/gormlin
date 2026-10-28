@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { SurfaceEndpoint } from '../bridge/conversationWire';
 import type { ReviewCommand, ReviewProposal } from '../bridge/reviewWire';
 import { recordDiagnosticMetadata } from '../diagnostic/metadataRing';
 import { isUnresolved, type ReviewJournalAction, type ReviewJournalEntry } from './reviewJournalCodec';
@@ -10,51 +9,48 @@ import { createReviewPageHistory, transmitReviewCommand } from './reviewCommandT
 export type { ReviewJournalAction, ReviewJournalEntry } from './reviewJournalCodec';
 export { isUnresolved } from './reviewJournalCodec';
 export interface ReviewIntent { readonly action: ReviewJournalAction; readonly proposal: Pick<ReviewProposal, 'proposal_id' | 'revision' | 'digest'>; readonly path?: string; readonly location_id?: string; readonly feedback?: string }
-interface Loaded { readonly principal: string; readonly entries: readonly ReviewJournalEntry[]; readonly error: string }
+interface Loaded { readonly entries: readonly ReviewJournalEntry[]; readonly error: string }
 const messageOf = (cause: unknown) => cause instanceof Error ? cause.message : 'Optional local review history is unavailable.';
 const note = (stage: string, command: ReviewCommand, runId: string, outcome: string) =>
   recordDiagnosticMetadata(`review.command.${stage}`, { action: command.action, command_id: command.command_id, proposal_id: command.proposal_id, run_id: runId, outcome });
 
 /** Optional per-page/history records. Admission and durable replay belong to the host. */
-export function useReviewCommandJournal(client: HostClient, principal: string | undefined, _endpoint?: SurfaceEndpoint) {
+export function useReviewCommandJournal(client: HostClient) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const memory = useRef(createReviewPageHistory());
-  const errors = useRef(new Map<string, string>());
-  const live = useRef({ principal }); live.current = { principal };
-  const current = loaded?.principal === principal ? loaded : null;
+  const errors = useRef('');
+  const current = loaded;
   const entries = current?.entries ?? EMPTY;
-  const reload = useCallback((forPrincipal: string) => {
+  const reload = useCallback(() => {
     const records = new Map<string, ReviewJournalEntry>();
-    let error = errors.current.get(forPrincipal) ?? '';
+    let error = errors.current;
     try {
-      const saved = loadReviewJournal(forPrincipal);
+      const saved = loadReviewJournal();
       for (const entry of saved.entries) records.set(entry.command.command_id, entry);
       if (saved.issues.length) error = saved.issues.join(' ');
     }
     catch (cause) { error = messageOf(cause); }
-    for (const entry of memory.current.entries(forPrincipal)) records.set(entry.command.command_id, entry);
-    if (live.current.principal === forPrincipal) setLoaded({ principal: forPrincipal,
+    for (const entry of memory.current.entries()) records.set(entry.command.command_id, entry);
+    setLoaded({
       entries: [...records.values()].sort((left, right) => left.command.command_id.localeCompare(right.command.command_id)), error });
   }, []);
-  useEffect(() => { if (principal) reload(principal); else setLoaded(null); }, [principal, reload]);
+  useEffect(() => { reload(); }, [reload]);
   useEffect(() => {
-    if (!principal) return;
-    const observe = (event: StorageEvent) => { if (event.storageArea === window.localStorage && isReviewJournalKey(event.key, principal)) reload(principal); };
+    const observe = (event: StorageEvent) => { if (event.storageArea === window.localStorage && isReviewJournalKey(event.key)) reload(); };
     window.addEventListener('storage', observe); return () => window.removeEventListener('storage', observe);
-  }, [principal, reload]);
+  }, [reload]);
 
   const transmit = useCallback((command: ReviewCommand, runId: string) => {
-    const captured = live.current.principal ?? '';
-    const historyFailed = (cause: unknown) => { errors.current.set(captured, messageOf(cause)); note('history', command, runId, 'optional_storage_unavailable'); reload(captured); };
-    return transmitReviewCommand(client, command, runId, { principal: captured }, {
+    const historyFailed = (cause: unknown) => { errors.current = messageOf(cause); note('history', command, runId, 'optional_storage_unavailable'); reload(); };
+    return transmitReviewCommand(client, command, runId, {
       remember: (entry) => {
         memory.current.remember(entry);
         // Publish the exact in-page record before an optional storage write can fail.
-        reload(captured);
+        reload();
         try {
           saveReviewRequest(entry);
-          if (entry.receipt) saveReviewReceipt(captured, entry.command.command_id, entry.receipt);
-          errors.current.delete(captured); reload(captured);
+          if (entry.receipt) saveReviewReceipt(entry.command.command_id, entry.receipt);
+          errors.current = ''; reload();
         } catch (cause) { historyFailed(cause); }
       },
       failed: historyFailed,
@@ -69,13 +65,12 @@ export function useReviewCommandJournal(client: HostClient, principal: string | 
     return transmit(entry.command, entry.run_id);
   }, [transmit]);
   const clear = useCallback(async (entry: ReviewJournalEntry) => {
-    const captured = live.current.principal ?? '';
     memory.current.forget(entry);
-    try { removeReviewRecord(entry); errors.current.delete(captured); }
-    catch (cause) { errors.current.set(captured, messageOf(cause)); }
+    try { removeReviewRecord(entry); errors.current = ''; }
+    catch (cause) { errors.current = messageOf(cause); }
     recordDiagnosticMetadata('review.command.cleared', { action: entry.action, command_id: entry.command.command_id, proposal_id: entry.proposal_id,
       run_id: entry.run_id, outcome: isUnresolved(entry) ? 'cleared_unresolved_local_history' : 'cleared_local_history' });
-    reload(captured);
+    reload();
   }, [reload]);
   const find = useCallback((proposalId: string, action: ReviewJournalAction) => entries.filter((entry) => entry.proposal_id === proposalId && entry.action === action), [entries]);
   const pending = useCallback((proposalId: string, action: ReviewJournalAction) => entries.find((entry) => entry.proposal_id === proposalId && entry.action === action && isUnresolved(entry)), [entries]);

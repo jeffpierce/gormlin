@@ -22,7 +22,7 @@ const unknownOutcome = (value: unknown) => {
         && !['ERR-LEDGER-BUSY', 'ERR-HOST-STARTING', 'ERR-ROUTE-UNAVAILABLE'].includes(error.code));
 };
 /** Exact Connect intent and pasted secret live only in this mounted setup session. */
-export function useOnboardingAPIKeys(principal: string | undefined, connect: APIKeyConnector | undefined, freshSetup = false, cancelConnection?: CancelConnection) {
+export function useOnboardingAPIKeys(connect: APIKeyConnector | undefined, freshSetup = false, cancelConnection?: CancelConnection) {
     const [values, setValues] = useState<Partial<Record<APIKeyProvider, string>>>({});
     const [records, setRecords] = useState<Records>({});
     const valuesRef = useRef(values), recordsRef = useRef(records), generation = useRef(0);
@@ -57,7 +57,7 @@ export function useOnboardingAPIKeys(principal: string | undefined, connect: API
             valuesRef.current = {};
             recordsRef.current = {};
         };
-    }, [principal, freshSetup, cancelConnection, publish, wake]);
+    }, [freshSetup, cancelConnection, publish, wake]);
     const setValue = useCallback((provider: APIKeyProvider, value: string) => {
         if (inFlight.current.has(provider))
             return;
@@ -75,7 +75,7 @@ export function useOnboardingAPIKeys(principal: string | undefined, connect: API
     }, [publish]);
     const connectKey = useCallback(async (provider: APIKeyProvider, metadata: APIKeyMetadata) => {
         const secret = valuesRef.current[provider];
-        if (!principal || !connect || !secret || inFlight.current.has(provider))
+        if (!connect || !secret || inFlight.current.has(provider))
             throw new Error('Enter a key before connecting this account.');
         const epoch = generation.current, request = recordsRef.current[provider]?.request ?? metadata;
         let delay = 250;
@@ -149,7 +149,7 @@ export function useOnboardingAPIKeys(principal: string | undefined, connect: API
         finally {
             inFlight.current.delete(provider);
         }
-    }, [connect, principal, publish]);
+    }, [connect, publish]);
     const cancelKey = useCallback(async (provider: APIKeyProvider) => {
         const record = recordsRef.current[provider], epoch = generation.current;
         if (!record || !cancelConnection)

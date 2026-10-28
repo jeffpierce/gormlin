@@ -29,20 +29,17 @@ export function discoveryFailureWord(reason: unknown): string {
   return code === 'no-host' ? 'Host unavailable' : code || 'Not observed';
 }
 
-export function useRouteDiscovery(client: HostClient, principal: string | undefined): RouteDiscovery {
+export function useRouteDiscovery(client: HostClient, active: boolean): RouteDiscovery {
   const [sources, setSources] = useState<readonly DiscoveredCredentialSource[] | null>(null);
   const [observedAt, setObservedAt] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  // A read in flight when the principal changes belongs to the previous host.
+  // A read in flight when the session closes or reopens is stale.
   const epoch = useRef(0);
-  const owner = useRef(principal);
-  owner.current = principal;
 
   const read = useCallback(async () => {
-    if (!principal) return;
     const version = ++epoch.current;
-    const current = () => owner.current === principal && epoch.current === version;
+    const current = () => epoch.current === version;
     setReading(true);
     try {
       const reply = await client.readCredentialDiscovery();
@@ -53,12 +50,12 @@ export function useRouteDiscovery(client: HostClient, principal: string | undefi
       // The previous rows are dropped: they described a different moment.
       setSources(null); setObservedAt(null); setFailure(discoveryFailureWord(reason));
     } finally { if (current()) setReading(false); }
-  }, [client, principal]);
+  }, [client]);
 
   useEffect(() => {
     epoch.current += 1; setSources(null); setObservedAt(null); setFailure(null); setReading(false);
-    if (principal) void read();
-  }, [principal, read]);
+    if (active) void read();
+  }, [active, read]);
 
   return { sources, observedAt, reading, failure, recheck: read };
 }

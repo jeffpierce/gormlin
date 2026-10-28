@@ -1,14 +1,13 @@
 import type { GraphMutation } from '../bridge/palaceGraphMutationRequests';
 import { validateGraphMutation } from '../bridge/palaceGraphMutationRequests';
 
-const PREFIX = 'gormlin.graph-mutation.pending.v1:';
+const KEY = 'gormlin.graph-mutation.pending.v1';
 const MAX_ENTRY_BYTES = 4096;
 const GRAPH_MUTATION_KEYS = ['action', 'bidirectional', 'command_id', 'database', 'relation_type', 'source_id', 'target_id', 'strength'] as const;
 
 export interface PendingGraphMutation { readonly payload: GraphMutation; readonly raw: string }
 export class GraphMutationRecoveryError extends Error { readonly kind = 'recovery-storage'; }
 const storage = (): Storage => { if (typeof globalThis.localStorage === 'undefined') throw new GraphMutationRecoveryError('Pending relationship recovery is unavailable in this browser profile.'); return globalThis.localStorage; };
-const keyFor = (principal: string): string => `${PREFIX}${encodeURIComponent(principal)}`;
 const parse = (raw: string): GraphMutation => {
   if (new TextEncoder().encode(raw).length > MAX_ENTRY_BYTES) throw new GraphMutationRecoveryError('Pending relationship recovery is too large to read.');
   let value: unknown; try { value = JSON.parse(raw); } catch { throw new GraphMutationRecoveryError('Pending relationship recovery is malformed.'); }
@@ -18,9 +17,9 @@ const parse = (raw: string): GraphMutation => {
   try { validateGraphMutation(payload as unknown as GraphMutation); } catch { throw new GraphMutationRecoveryError('Pending relationship recovery failed validation.'); }
   return payload as unknown as GraphMutation;
 };
-export const readPendingGraphMutation = (principal: string): PendingGraphMutation | null => { const raw = storage().getItem(keyFor(principal)); return raw === null ? null : { payload: parse(raw), raw }; };
-export const persistPendingGraphMutation = (principal: string, payload: GraphMutation): string => {
+export const readPendingGraphMutation = (): PendingGraphMutation | null => { const raw = storage().getItem(KEY); return raw === null ? null : { payload: parse(raw), raw }; };
+export const persistPendingGraphMutation = (payload: GraphMutation): string => {
   const serialized = JSON.stringify(payload); if (new TextEncoder().encode(serialized).length > MAX_ENTRY_BYTES) throw new GraphMutationRecoveryError('Pending relationship command is too large to retain.');
-  const store = storage(); const key = keyFor(principal); const existing = store.getItem(key); if (existing !== null && existing !== serialized) throw new GraphMutationRecoveryError('Another pending relationship command already requires reconciliation.'); if (existing === null) store.setItem(key, serialized); return serialized;
+  const store = storage(); const key = KEY; const existing = store.getItem(key); if (existing !== null && existing !== serialized) throw new GraphMutationRecoveryError('Another pending relationship command already requires reconciliation.'); if (existing === null) store.setItem(key, serialized); return serialized;
 };
-export const retirePendingGraphMutation = (principal: string, _expectedRaw: string): void => { storage().removeItem(keyFor(principal)); };
+export const retirePendingGraphMutation = (): void => { storage().removeItem(KEY); };

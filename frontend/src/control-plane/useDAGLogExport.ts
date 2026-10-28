@@ -2,23 +2,23 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { DAGLogExportCommand, DAGLogExportReceipt, DAGRunSnapshot } from '../bridge/dagWire';
 
-export interface PendingDAGLogExport extends DAGLogExportCommand { readonly principal_id: string }
-const keyFor = (principal: string, runID: string) => `gormlin.dag-log-export.pending.v1:${encodeURIComponent(principal)}:${encodeURIComponent(runID)}`;
+export type PendingDAGLogExport = DAGLogExportCommand;
+const keyFor = (runID: string) => `gormlin.dag-log-export.pending.v1:${encodeURIComponent(runID)}`;
 const messageOf = (cause: unknown) => typeof cause === 'object' && cause !== null && 'message' in cause && typeof cause.message === 'string'
   ? cause.message : 'The transition-log export outcome is unknown; the exact command was retained.';
 const definitive = (cause: unknown) => typeof cause === 'object' && cause !== null && 'code' in cause
   && ['ERR-DAG-CONFLICT', 'ERR-DAG-INVALID', 'ERR-GENERATION-STALE'].includes(String(cause.code));
 type Stored = { pending: PendingDAGLogExport | null; raw: string | null; blocked: boolean };
-function readPending(principal: string, runID: string): Stored {
+function readPending(runID: string): Stored {
   let raw: string | null = null;
   try {
-    raw = localStorage.getItem(keyFor(principal, runID));
+    raw = localStorage.getItem(keyFor(runID));
     if (raw === null) return { pending: null, raw, blocked: false };
     if (raw.length > 4096) throw new Error('bound');
     const value: unknown = JSON.parse(raw);
     if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('shape');
     const x = value as Record<string, unknown>;
-    const allowed = ['principal_id', 'command_id', 'run_id', 'expected_run_revision'];
+    const allowed = ['command_id', 'run_id', 'expected_run_revision'];
     if (Object.keys(x).some((name) => !allowed.includes(name)) || allowed.some((name) => !(name in x))
       || typeof x.command_id !== 'string' || !x.command_id || x.command_id.length > 256
       || !Number.isSafeInteger(x.expected_run_revision) || (x.expected_run_revision as number) < 1
@@ -28,7 +28,7 @@ function readPending(principal: string, runID: string): Stored {
 }
 function retire(command: PendingDAGLogExport, raw: string | null): boolean {
   try {
-    const key = keyFor(command.principal_id, command.run_id);
+    const key = keyFor(command.run_id);
     if (raw === null || localStorage.getItem(key) !== raw) return false;
     localStorage.removeItem(key);
     return localStorage.getItem(key) === null;
@@ -39,15 +39,14 @@ function wire(command: DAGLogExportCommand): DAGLogExportCommand {
 }
 
 export function useDAGLogExport(client: HostClient, run: DAGRunSnapshot | undefined) {
-  const principal = client.lastReady()?.endpoint?.principal_id ?? '';
   const [pending, setPending] = useState<PendingDAGLogExport | null>(null);
   const [receipt, setReceipt] = useState<DAGLogExportReceipt | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [blocked, setBlocked] = useState(false);
-  const scope = useRef({ principal, run });
-  scope.current = { principal, run };
+  const scope = useRef({ run });
+  scope.current = { run };
   const life = useRef({ mounted: false, epoch: 0 });
   const flight = useRef<object | null>(null);
   const stored = useRef<Stored>({ pending: null, raw: null, blocked: false });
@@ -56,13 +55,13 @@ export function useDAGLogExport(client: HostClient, run: DAGRunSnapshot | undefi
     life.current.mounted = true;
     life.current.epoch++;
     flight.current = null;
-    stored.current = run ? readPending(principal, run.run_id) : { pending: null, raw: null, blocked: false };
+    stored.current = run ? readPending(run.run_id) : { pending: null, raw: null, blocked: false };
     localReceipt.current = null;
     setReceipt(null); setPending(stored.current.pending); setBlocked(stored.current.blocked);
     setBusy(false); setNotice('');
     setError(stored.current.blocked ? 'A saved export intent is unreadable. It has been preserved; a replacement cannot be sent until its storage is repaired.' : null);
     return () => { life.current.mounted = false; life.current.epoch++; };
-  }, [principal, run?.run_id]);
+  }, [run?.run_id]);
   const current = useCallback((epoch: number, command: PendingDAGLogExport) => life.current.mounted
     && epoch === life.current.epoch
     && scope.current.run?.run_id === command.run_id, []);
@@ -95,9 +94,9 @@ export function useDAGLogExport(client: HostClient, run: DAGRunSnapshot | undefi
     if (!selected.run || flight.current || stored.current.blocked) return;
     let command = stored.current.pending;
     if (!command) {
-      command = { principal_id: selected.principal, command_id: crypto.randomUUID(), run_id: selected.run.run_id, expected_run_revision: selected.run.revision };
+      command = { command_id: crypto.randomUUID(), run_id: selected.run.run_id, expected_run_revision: selected.run.revision };
       try {
-        const key = keyFor(command.principal_id, command.run_id);
+        const key = keyFor(command.run_id);
         if (localStorage.getItem(key) !== null) {
           stored.current.blocked = true; setBlocked(true);
           setError('Another saved export intent is present. Reopen this run to read it before retrying.'); return;
@@ -114,7 +113,7 @@ export function useDAGLogExport(client: HostClient, run: DAGRunSnapshot | undefi
     const selected = scope.current;
     const saved = localReceipt.current ?? selected.run?.log_export;
     if (flight.current || !saved || saved.run_id !== selected.run?.run_id) return;
-    const command = { principal_id: selected.principal, command_id: saved.command_id, run_id: saved.run_id, expected_run_revision: saved.run_revision };
+    const command = { command_id: saved.command_id, run_id: saved.run_id, expected_run_revision: saved.run_revision };
     const epoch = life.current.epoch; const token = {}; flight.current = token;
     setBusy(true); setError(null); setNotice('');
     try {

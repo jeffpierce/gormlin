@@ -39,7 +39,7 @@ export function useWorkspacePanels({ host, usage, enabled, activeSurface, onSele
   const memoryBank = useMemoryBankController(host.client, activeSurface === 'admin' && adminSection === 'memory' && Boolean(host.ready));
   const memorySemantic = useMemorySemanticController(host.client, memoryBank, activeSurface === 'admin' && adminSection === 'memory' && Boolean(host.ready));
   const memoryIndex = useMemoryIndexController(host.client, memoryBank, activeSurface === 'admin' && adminSection === 'memory' && Boolean(host.ready));
-  const memoryGraph = useMemoryGraphMutationController(host.client, memoryBank, activeSurface === 'admin' && adminSection === 'memory' && Boolean(host.ready), host.ready?.endpoint?.principal_id);
+  const memoryGraph = useMemoryGraphMutationController(host.client, memoryBank, activeSurface === 'admin' && adminSection === 'memory' && Boolean(host.ready));
   const setup = useOnboardingState(host.client, Boolean(host.ready));
  useEffect(() => { if (setup.error) announce('polite', setup.error); }, [setup.error, announce]);
  useEffect(() => { if (setup.accessibility.error) announce('polite', setup.accessibility.error); }, [setup.accessibility.error, announce]);

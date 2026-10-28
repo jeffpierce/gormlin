@@ -67,16 +67,14 @@ export function useControlPlanePanels(client: HostClient, enabled: boolean, read
   const teamsOwnerKey = endpoint ? JSON.stringify([endpoint.principal_id, endpoint.host_id]) : '';
   const teamsEndpointKey = endpoint ? JSON.stringify([endpoint.principal_id, endpoint.host_id, endpoint.endpoint_id, endpoint.endpoint_generation]) : '';
   const teamsActive = TEAMS_UI_RELEASED && activeSurface === 'teams';
-  const teamsController = useTeamsController(client, enabled && TEAMS_UI_RELEASED, teamsActive, {
-    principalId: endpoint?.principal_id ?? '', hostId: endpoint?.host_id ?? '', endpointKey: teamsEndpointKey,
-  });
+  const teamsController = useTeamsController(client, enabled && TEAMS_UI_RELEASED, teamsActive);
   const teamsChannels = useTeamsChannelsController(client, teamsOwnerKey, teamsEndpointKey);
   useEffect(() => { if (TEAMS_UI_RELEASED && teamsActive && enabled && ready) void teamsChannels.refreshAll(); }, [teamsActive, enabled, ready, teamsChannels.refreshAll]);
   const onOpenTeamChannel = useCallback((channelId: string) => { teamsController.onTeamsSelectChannel('team', '', channelId); onSelectSurface('teams'); }, [onSelectSurface, teamsController.onTeamsSelectChannel]);
   const teamsChannelsPage = <TeamsChannelsPage controller={teamsChannels} directory={teamsController.projection?.directory.members ?? []} onOpenTeamChannel={onOpenTeamChannel} onRefreshDirectory={teamsController.refreshDirectory} />;
   // Chat stays visible beside a selected stage surface in the expanded layout.
   const teamsWorkerRoster = TEAMS_UI_RELEASED ? <WorkerRoster client={client} enabled={enabled && teamsActive} onOpenConversation={onOpenConversation} /> : null;
-  const review = useReview(client, enabled && ready, plane.selectedRunId, endpoint?.principal_id, endpoint);
+  const review = useReview(client, enabled && ready, plane.selectedRunId);
   const [initialLayout] = useState(readShellLayout);
   const [reviewLayout, setReviewLayout] = useState<ReviewLayout>(initialLayout.reviewLayout);
   useEffect(() => { saveShellLayout({ ...readShellLayout(), reviewLayout }); }, [reviewLayout]);

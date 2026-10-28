@@ -157,7 +157,6 @@ function AddAccountArea({ client, revision, taken, adding, view, refreshTopology
   readonly revision: number; readonly taken: readonly string[]; readonly adding: boolean;
   readonly refreshTopology: ProviderTopologyObservation['refresh']; readonly onDone: () => void;
 }) {
-  const principal = client.lastReady()?.endpoint?.principal_id;
-  const account = useAddAccount(client, principal, adding, revision, taken, refreshTopology, false, view);
+  const account = useAddAccount(client, adding, revision, taken, refreshTopology, false, view);
   return adding ? <ProviderAddAccountForm account={account} onDone={onDone} /> : null;
 }
