@@ -47,9 +47,6 @@ func (h *contextHub) writeWindowLocked(entry windowEntry) error {
 }
 
 func (s *Store) BindPrimaryConversationWindow(ctx context.Context, endpoint seam.SurfaceEndpoint) (seam.WindowConversationState, error) {
-	if err := requireEndpointTx(ctx, endpoint); err != nil {
-		return seam.WindowConversationState{}, err
-	}
 	selection, err := readSelectionTx(ctx, endpoint.PrincipalID)
 	if err != nil {
 		return seam.WindowConversationState{}, err
@@ -64,9 +61,6 @@ func (s *Store) BindPrimaryConversationWindow(ctx context.Context, endpoint seam
 		}
 		err = hub.writeWindowLocked(entry)
 	}
-	if err == nil {
-		hub.windowEndpoints[endpointKey{endpoint.EndpointID, endpoint.Generation}] = struct{}{}
-	}
 	hub.mu.Unlock()
 	if err != nil {
 		return seam.WindowConversationState{}, err
@@ -79,15 +73,8 @@ func (s *Store) ReadWindowConversationState(ctx context.Context, endpoint seam.S
 }
 
 func readWindowStateTx(ctx context.Context, endpoint seam.SurfaceEndpoint) (seam.WindowConversationState, error) {
-	if err := requireEndpointTx(ctx, endpoint); err != nil {
-		return seam.WindowConversationState{}, err
-	}
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
-	if _, bound := hub.windowEndpoints[endpointKey{endpoint.EndpointID, endpoint.Generation}]; !bound {
-		return seam.WindowConversationState{}, fmt.Errorf("conversation: endpoint %s generation %d is not bound to the primary window: %w",
-			endpoint.EndpointID, endpoint.Generation, sql.ErrNoRows)
-	}
 	entry, found, err := hub.windowLocked()
 	if err != nil {
 		return seam.WindowConversationState{}, err

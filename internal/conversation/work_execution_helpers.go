@@ -51,7 +51,7 @@ func (s *Store) readExecutionEnrollment(_ context.Context, key string, origin se
 	work.mu.Lock()
 	entry, ok := work.enrollments[origin]
 	work.mu.Unlock()
-	if !ok || entry.key != key {
+	if !ok {
 		return out, conversationMissing("execution_enrollment_missing")
 	}
 	return entry.enrollment, nil

@@ -57,9 +57,6 @@ func (s *Store) RetireProviderAttempt(ctx context.Context, request seam.Recovery
 		return reply, err
 	}
 	retirement := &recoveryRetirementReceipt{SchemaVersion: recoveryRetirementSchema, ReceiptID: seam.NewOpaqueID(), RecoveryEventID: reply.RecoveryEventID, Request: request, QualifiedObservationID: view.ObservationID, CreatedAt: now, Outcome: derived, ReasonCode: reason}
-	if err := validateRecoveryRetirementReceipt(retirement); err != nil {
-		return reply, err
-	}
 	observationJSON, err := marshalRecoveryRetirementObservation(observation, retirement)
 	if err != nil {
 		return reply, err

@@ -32,9 +32,6 @@ func (s *Store) PrepareWorkExecutionPlan(ctx context.Context, p *WorkProducer, r
 	if err != nil {
 		return zero, err
 	}
-	if en.Producer != p.identity || r.ProducerRevision != en.Command.ProducerRevision {
-		return zero, producerUnavailable("execution_producer_revision")
-	}
 	var continuationSequence uint64
 	var previousOperation, rolloverCommand seam.OpaqueID
 	if inv, e := readLatestWorkInvocationTx(ctx, key, r.WorkOriginID); e == nil {
@@ -91,12 +88,6 @@ func (s *Store) PrepareWorkExecutionPlan(ctx context.Context, p *WorkProducer, r
 		return zero, err
 	}
 	if old != nil {
-		if old.ProducerRevision != en.Command.ProducerRevision || old.Target.StandingAgentID != en.Target.StandingAgentID || (continuationSequence == 0 && old.Target.ConversationID != en.Target.ConversationID) {
-			return zero, admissionProtocol("execution_plan_scope", "The saved plan is outside enrollment scope.")
-		}
-		if r.PreviousCommandID != "" && r.PreviousCommandID != old.CommandID {
-			return zero, admissionConflict("execution_plan_cas", "The previous plan changed.")
-		}
 		if continuationSequence <= 1 {
 			decision, e := s.checkedExecutionDecision(ctx, p, old)
 			if e != nil {

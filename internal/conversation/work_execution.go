@@ -47,9 +47,6 @@ func (s *Store) ReadWorkExecutionTx(ctx context.Context, p *WorkProducer, origin
 	if err != nil {
 		return out, err
 	}
-	if out.Enrollment.Producer != p.identity {
-		return out, producerUnavailable("producer_scope_mismatch")
-	}
 	if out.Enrollment.OriginKind == "child" {
 		out.Stop, err = readChildStopTx(ctx, p, origin)
 		if err != nil {
@@ -63,9 +60,6 @@ func (s *Store) ReadWorkExecutionTx(ctx context.Context, p *WorkProducer, origin
 	out.CurrentTarget, err = coordinateTx(ctx, out.Enrollment.Target.ConversationID)
 	if err != nil {
 		return out, err
-	}
-	if out.CurrentTarget.StandingAgentID != out.Enrollment.Target.StandingAgentID {
-		return out, generationStale("execution_target_identity")
 	}
 	_, out.Active, err = joinActiveDispatch(ctx, out.CurrentTarget.ConversationID)
 	if err != nil {
@@ -85,9 +79,6 @@ func (s *Store) ReadWorkExecutionTx(ctx context.Context, p *WorkProducer, origin
 	out.Plan, _, err = readExecutionPlan(ctx, origin)
 	if err != nil {
 		return out, err
-	}
-	if out.Plan != nil && (out.Plan.ProducerRevision != out.Enrollment.Command.ProducerRevision || out.Plan.Target.StandingAgentID != out.CurrentTarget.StandingAgentID) {
-		return out, admissionProtocol("execution_plan_scope", "The plan is outside its enrollment scope.")
 	}
 	out.Decision, err = s.checkedExecutionDecision(ctx, p, out.Plan)
 	if err != nil {

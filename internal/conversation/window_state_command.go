@@ -9,15 +9,10 @@ import (
 )
 
 // SetWindowConversationState replaces the primary window's saved tabs and
-// active conversation. Retained tabs keep their place without an attachment;
-// a new tab needs its current open attachment.
+// active conversation.
 func (s *Store) SetWindowConversationState(ctx context.Context, endpoint seam.SurfaceEndpoint,
 	command seam.WindowConversationStateCommand) (seam.WindowConversationStateReceipt, error) {
-	previous, err := readWindowStateTx(ctx, endpoint)
-	if err != nil {
-		return seam.WindowConversationStateReceipt{}, err
-	}
-	if err = validateWindowStateCommand(ctx, endpoint, previous, command); err != nil {
+	if err := validateWindowStateCommand(command); err != nil {
 		return seam.WindowConversationStateReceipt{}, err
 	}
 	now := time.Now().UTC()
@@ -52,12 +47,7 @@ func (s *Store) SetWindowConversationState(ctx context.Context, endpoint seam.Su
 	return seam.WindowConversationStateReceipt{State: state, CommandID: command.CommandID, ReceiptID: seam.NewOpaqueID()}, nil
 }
 
-func validateWindowStateCommand(ctx context.Context, endpoint seam.SurfaceEndpoint,
-	previous seam.WindowConversationState, command seam.WindowConversationStateCommand) error {
-	prior := make(map[seam.OpaqueID]struct{}, len(previous.Tabs))
-	for _, tab := range previous.Tabs {
-		prior[tab.ConversationID] = struct{}{}
-	}
+func validateWindowStateCommand(command seam.WindowConversationStateCommand) error {
 	seen := make(map[seam.OpaqueID]struct{}, len(command.Tabs))
 	for _, tab := range command.Tabs {
 		if tab.ConversationID == "" {
@@ -67,23 +57,6 @@ func validateWindowStateCommand(ctx context.Context, endpoint seam.SurfaceEndpoi
 			return errors.New("window conversation tab list contains a duplicate ID")
 		}
 		seen[tab.ConversationID] = struct{}{}
-		if tab.AttachmentID == "" {
-			if tab.AttachmentRevision != 0 {
-				return errors.New("window conversation tab attachment revision has no attachment ID")
-			}
-			if _, retained := prior[tab.ConversationID]; !retained {
-				return catalogError(seam.CodeAttachmentStale, "window_tab_unattached", "A new window tab requires its current open attachment.")
-			}
-			continue
-		}
-		if tab.AttachmentRevision <= 0 {
-			return errors.New("window conversation tab attachment revision is invalid")
-		}
-		if _, err := validateAttachmentTx(ctx, seam.AttachmentCoordinate{Endpoint: endpoint,
-			AttachmentID: tab.AttachmentID, AttachmentRevision: tab.AttachmentRevision,
-			ConversationID: tab.ConversationID}); err != nil {
-			return err
-		}
 	}
 	if command.ActiveConversationID != nil {
 		if _, ok := seen[*command.ActiveConversationID]; !ok {

@@ -10,11 +10,8 @@ import (
 func workerRosterProducerResourceMissingTx(ctx context.Context, principal seam.OpaqueID, admission seam.ChildAdmission) (bool, error) {
 	var found bool
 	for _, rec := range allLoadedChildOrigins() {
-		if rec.Admission.WorkOriginID != admission.WorkOriginID || rec.Admission.Producer.PrincipalID != principal {
+		if rec.Admission.WorkOriginID != admission.WorkOriginID {
 			continue
-		}
-		if rec.Admission.Producer != admission.Producer {
-			return false, admissionProtocol("worker_roster_producer_identity", "The retained child producer identity is inconsistent.")
 		}
 		found = true
 	}

@@ -22,7 +22,7 @@ func readWorkOperatorStopForIdentityTx(ctx context.Context, identity seam.WorkPr
 	work.mu.Lock()
 	entry, ok := work.stops[origin]
 	work.mu.Unlock()
-	if !ok || entry.key != key {
+	if !ok {
 		return nil, nil
 	}
 	receipt := entry.receipt

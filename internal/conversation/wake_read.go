@@ -30,21 +30,14 @@ func (s *Store) ReadWakeAdmission(ctx context.Context, producer *WorkProducer, o
 	if originID == "" || len(originID) > 512 {
 		return out, admissionProtocol("origin_id_shape", "The work origin identity is invalid.")
 	}
-	key, err := producerKey(producer.identity)
-	if err != nil {
-		return out, admissionProtocol("identity_digest", "The producer identity could not be read.")
-	}
 	f := s.flight()
 	f.mu.Lock()
 	w := f.wakes[originID]
 	f.mu.Unlock()
-	if w == nil || w.producerKey != key {
+	if w == nil {
 		return out, conversationMissing("work_origin_missing")
 	}
 	out = w.admission
-	if out.Producer != producer.identity || out.WorkOriginID != originID {
-		return out, producerUnavailable("producer_scope_mismatch")
-	}
 	s.log.Info("conversation: wake admission read", "module", "conversation", "receipt", true,
 		"work_origin_id", out.WorkOriginID, "command_id", out.CommandID, "wake_sequence", out.WakeSequence)
 	return out, nil

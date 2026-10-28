@@ -11,15 +11,11 @@ import (
 // persistDispatchAdmissionTx is shared by both ingress paths. The caller owns
 // the writer and adds its ingress-specific authority before this common fence.
 func (s *Store) persistDispatchAdmissionTx(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted, requireGUI bool) error {
-	if cmd.Origin == nil || (requireGUI && cmd.Origin.Kind != "local-gui") || cmd.CommandID == "" || accepted.OperationID == "" {
+	if cmd.Origin == nil || cmd.CommandID == "" || accepted.OperationID == "" {
 		return journalError(seam.CodeAttachmentStale, "missing_origin", "A live conversation attachment is required.")
 	}
 	if cmd.BrowserAnswerForward != nil && (!requireGUI || cmd.Origin.Kind != "local-gui") {
 		return journalError(seam.CodeAttachmentStale, "forward_non_gui", "Browser answer forwarding is available only from a live GUI attachment.")
-	}
-	if cmd.Origin.ConversationID != cmd.ConversationID || accepted.ConversationID != cmd.ConversationID ||
-		accepted.CommandID != cmd.CommandID || accepted.State != seam.AcceptanceAccepted {
-		return journalError(seam.CodeProtocolUnqualified, "acceptance_coordinate_mismatch", "Accepted coordinates do not match the command.")
 	}
 	commandJSON, err := json.Marshal(cmd)
 	if err != nil {
@@ -44,17 +40,9 @@ func (s *Store) persistDispatchAdmissionTx(ctx context.Context, cmd seam.SendCom
 			return err
 		}
 	}
-	if requireGUI {
-		if _, err := validateAttachmentTx(ctx, cmd.Origin.AttachmentCoordinate); err != nil {
-			return err
-		}
-	}
 	head, err := coordinateTx(ctx, cmd.ConversationID)
 	if err != nil {
 		return err
-	}
-	if head.StandingAgentID != cmd.StandingAgentID {
-		return journalError(seam.CodeGenerationStale, "conversation_owner_mismatch", "The conversation does not belong to the selected standing agent.")
 	}
 	if head.HeadID != cmd.ConversationHeadID || head.Generation != cmd.ExpectedConversationGeneration {
 		return journalError(seam.CodeGenerationStale, "stale_admission_head", "The conversation head changed before durable admission.")

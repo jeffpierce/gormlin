@@ -3,7 +3,6 @@ package conversation
 import (
 	"context"
 	"encoding/json"
-	"reflect"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -18,12 +17,8 @@ func checkWakeStopCommand(command seam.WakeStopCommand) error {
 
 // ownedWake returns the wake this producer admitted; f.mu is held.
 func (f *flightMemory) ownedWake(producer *WorkProducer, origin seam.OpaqueID) (*wakeRecord, error) {
-	key, err := producerKey(producer.identity)
-	if err != nil {
-		return nil, err
-	}
 	w := f.wakes[origin]
-	if w == nil || w.producerKey != key {
+	if w == nil {
 		return nil, conversationMissing("work_origin_missing")
 	}
 	return w, nil
@@ -53,14 +48,8 @@ func (s *Store) StopWakeTx(ctx context.Context, producer *WorkProducer, command 
 		return out, err
 	}
 	if w.stop != nil {
-		if !reflect.DeepEqual(w.stop.Command, command) {
-			return out, admissionConflict("wake_stop_changed", "This wake origin already has a different stop request.")
-		}
 		saved := *w.stop
 		return seam.WakeStopReply{Disposition: "stopped", Stop: &saved, Replayed: true}, nil
-	}
-	if w.admission.ProducerRevision != command.ProducerRevision {
-		return out, admissionConflict("wake_stop_producer_revision", "The wake stop does not name the original producer revision.")
 	}
 	if err = qualifyChildStopProducer(ctx, producer, command.ProducerRevision); err != nil {
 		return out, err

@@ -49,9 +49,6 @@ func (f *TranscriptFiles) AppendCopiedMessages(ctx context.Context, conversation
 			return nil, fmt.Errorf("copied transcript message %s: %w", message.MessageID, err)
 		}
 		if prior, exists := state.byID[line.EntryID]; exists {
-			if !sameTranscriptEntry(prior, line) {
-				return nil, fmt.Errorf("conversation transcript entry %s conflicts with the copied history", line.EntryID)
-			}
 			refs[i] = transcriptRef(prior)
 			continue
 		}

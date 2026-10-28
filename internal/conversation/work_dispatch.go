@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"reflect"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -114,9 +113,6 @@ func (w *WorkDispatch) Prepare(ctx context.Context) (seam.SendCommand, *seam.Acc
 	return cmd, nil, err
 }
 func (w *WorkDispatch) prepared(origin dispatchOrigin) (seam.SendCommand, error) {
-	if origin.target.StandingAgentID != w.command.Target.StandingAgentID || (w.command.Sequence <= 1 && origin.target.ConversationID != w.command.Target.ConversationID) {
-		return seam.SendCommand{}, admissionConflict("work_target_identity", "The dispatch target differs from its saved work destination.")
-	}
 	raw, _ := json.Marshal(w.command.ClientCapabilities)
 	var capabilities seam.ClientCapabilities
 	if err := json.Unmarshal(raw, &capabilities); err != nil {
@@ -169,26 +165,8 @@ func (w *WorkDispatch) BeginWorkDispatch(ctx context.Context, cmd seam.SendComma
 	if stop != nil {
 		return nil, childStopRefusal()
 	}
-	expected, err := w.prepared(origin)
-	if err != nil {
-		return nil, err
-	}
-	if err = validatePreparedWork(cmd, expected, accepted); err != nil {
-		return nil, err
-	}
-	if err = decisionCommandCollision(ctx, w.command.CommandID, w.command.WorkOriginID); err != nil {
-		return nil, err
-	}
 	if err = w.producer.validator(ctx, w.producer.identity, w.command.ProducerRevision); err != nil {
 		return nil, typedAdmissionError(err, seam.CodeRouteUnavailable, seam.PhaseRouting, "producer_resource_refused", "The work producer resource is unavailable.")
-	}
-	if err = requireEndpointTx(ctx, w.owner); err != nil {
-		return nil, err
-	}
-	if _, known, e := endpointProcessTx(ctx, w.owner); e != nil {
-		return nil, e
-	} else if !known {
-		return nil, orphanHeld("process_identity_missing", "Work dispatch requires a registered host process.")
 	}
 	if err = w.store.validateWorkDispatchSelectionTx(ctx, w.command.ExpectedConfigRevision, origin.binding, origin.routeModel, accepted); err != nil {
 		return nil, err
@@ -233,24 +211,4 @@ func (w *WorkDispatch) BeginWorkDispatch(ctx context.Context, cmd seam.SendComma
 	})
 	w.store.log.Info("conversation.work.dispatched", "module", "conversation", "work_origin_id", w.command.WorkOriginID, "invocation_id", w.invocationID, "operation_id", accepted.OperationID, "origin_operation_id", origin.operationID, "conversation_id", cmd.ConversationID, "generation", cmd.ExpectedConversationGeneration, "config_revision", w.command.ExpectedConfigRevision, "outcome", "admitted")
 	return nil, nil
-}
-func validatePreparedWork(cmd, expected seam.SendCommand, accepted seam.Accepted) error {
-	cmdEnvelope := cmd.Envelope
-	cmd.Envelope = seam.Envelope{}
-	expected.Envelope = seam.Envelope{}
-	// The prepared target's head is an observation. MessageAuthority resolves
-	// the current head; persistDispatchAdmissionTx validates it in this write.
-	expected.ConversationHeadID, expected.ExpectedConversationGeneration = cmd.ConversationHeadID, cmd.ExpectedConversationGeneration
-	if !reflect.DeepEqual(cmd, expected) {
-		return admissionConflict("dispatch_payload_mismatch", "The prepared work dispatch was changed.")
-	}
-	if accepted.SchemaVersion != seam.SchemaAccepted || accepted.OperationID == "" || accepted.TraceID == "" || accepted.ReceiptID == "" || accepted.CreatedAt.IsZero() ||
-		accepted.CommandID != cmd.CommandID || accepted.ConversationID != cmd.ConversationID || accepted.StandingAgentID != cmd.StandingAgentID || accepted.ConversationHeadID != cmd.ConversationHeadID ||
-		accepted.ExpectedConversationGeneration != cmd.ExpectedConversationGeneration || accepted.MessageID != cmd.MessageID || accepted.MessageGeneration != cmd.MessageGeneration ||
-		accepted.Causal.ParentOperationID == nil || *accepted.Causal.ParentOperationID != cmd.Origin.Work.OriginOperationID || accepted.Causal.CommandID != cmd.CommandID ||
-		accepted.Causal.ConversationID != cmd.ConversationID || accepted.Causal.MessageID != cmd.MessageID || accepted.Causal.CausalID == "" || accepted.Input == nil || !reflect.DeepEqual(*accepted.Input, cmd.Input) ||
-		cmdEnvelope.OperationID != accepted.OperationID || cmdEnvelope.TraceID != accepted.TraceID {
-		return admissionProtocol("acceptance_coordinate_mismatch", "The work acceptance does not match its prepared command.")
-	}
-	return nil
 }

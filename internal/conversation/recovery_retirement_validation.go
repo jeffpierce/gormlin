@@ -93,19 +93,12 @@ func validateRecoveryRetirementEvidence(ctx context.Context, request seam.Recove
 	if err != nil {
 		return none(err)
 	}
-	requested, _, err := readRecoveryInspectionTx(ctx, string(request.ObservationID), string(request.AttemptOperationID), string(request.ConversationID), string(request.ExpectedHeadID), request.ExpectedGeneration)
-	if err != nil {
-		return none(err)
-	}
 	if view.ObservationID == "" || view.AttemptOperationID != request.AttemptOperationID || !view.Qualified || view.Binding == nil || *view.Binding != attempt.Attempt.Authority.Binding || !reflect.DeepEqual(view.ProviderSession, attempt.Attempt.Session) || view.RemoteState != supplied.State || view.RemoteTipTurnID != supplied.TipTurnID || view.ObservedAt.IsZero() {
 		return none(admissionProtocol("recovery_retirement_view", "The fresh recovery inspection does not match the recorded provider authority."))
 	}
 	fresh, freshAt, err := readRecoveryInspectionTx(ctx, string(view.ObservationID), string(request.AttemptOperationID), string(request.ConversationID), string(request.ExpectedHeadID), request.ExpectedGeneration)
 	if err != nil {
 		return none(err)
-	}
-	if !reflect.DeepEqual(fresh, supplied) || !freshAt.Equal(view.ObservedAt) || reflect.DeepEqual(requested, seam.RecoveryObservation{}) {
-		return none(admissionProtocol("recovery_retirement_fresh", "The fresh recovery inspection differs from the supplied action evidence."))
 	}
 	obs := fresh
 	if !obs.Qualified || obs.ThreadID != attempt.Attempt.Session.ProviderSessionID || obs.TurnID != attempt.Attempt.Session.ProviderTurnID || obs.TipTurnID != obs.TurnID || (obs.ThreadStatus != "idle" && obs.ThreadStatus != "notLoaded") || obs.CompletedAt == nil || *obs.CompletedAt <= 0 || obs.CredentialSource != attempt.Attempt.Decision.CredentialSource || obs.NativeHome != attempt.Attempt.Authority.NativeHome {

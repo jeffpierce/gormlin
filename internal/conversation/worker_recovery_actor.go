@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"reflect"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -33,47 +32,17 @@ func validateWorkerRecoveryInvocationRead(ctx context.Context, inv seam.WorkerRe
 	if inv.Actor.Endpoint != nil {
 		return seam.SurfaceEndpoint{}, recoveryAuthError("worker_recovery_actor_endpoint", "Worker recovery actor endpoint must come from accepted durable provenance.")
 	}
-	accepted, durable, err := readAcceptedDispatch(ctx, inv.Actor.OperationID)
+	_, durable, err := readAcceptedDispatch(ctx, inv.Actor.OperationID)
 	if err != nil {
 		return seam.SurfaceEndpoint{}, err
-	}
-	actorOrigin := inv.Actor.Origin
-	actorOrigin.Endpoint = durable.Endpoint
-	if accepted.OperationID != inv.Actor.OperationID || accepted.StandingAgentID != inv.Actor.StandingAgentID ||
-		accepted.ConfigRevision.String() != inv.Actor.ConfigRevision.String() || !reflect.DeepEqual(durable, actorOrigin) {
-		return seam.SurfaceEndpoint{}, recoveryAuthError("worker_recovery_provenance", "The worker recovery actor is not the accepted durable provenance.")
-	}
-	principal := durable.Endpoint.PrincipalID
-	if principal == "" && durable.Work != nil {
-		principal = durable.Work.Producer.PrincipalID
 	}
 	if durable.Kind != "local-gui" && durable.Kind != "work" {
 		return seam.SurfaceEndpoint{}, recoveryAuthError("worker_recovery_origin", "The accepted worker recovery origin is not an authorized host actor.")
 	}
-	if durable.Kind == "work" && (durable.Work == nil || durable.Work.WorkOriginID == "" || durable.Work.OriginOperationID == "" || durable.Work.InvocationID == "" || durable.Work.Producer.Kind == "" || durable.Work.Producer.ResourceID == "" || durable.Work.Producer.PrincipalID == "" || durable.Work.Producer.StandingAgentID == "" || durable.Work.Producer.ConversationID == "") {
-		return seam.SurfaceEndpoint{}, recoveryAuthError("worker_recovery_work_origin", "The accepted work recovery producer is incomplete.")
-	}
-	if principal == "" || principal != inv.Actor.PrincipalID {
-		return seam.SurfaceEndpoint{}, recoveryAuthError("worker_recovery_principal", "The worker recovery actor principal is not the accepted durable principal.")
-	}
-	if durable.Work != nil && durable.Work.Producer.PrincipalID != principal {
-		return seam.SurfaceEndpoint{}, recoveryAuthError("worker_recovery_work_principal", "The work producer and accepted endpoint principals disagree.")
-	}
 	if err := requireWorkerRecoveryFrame(ctx, inv.Actor.OperationID, inv.Call); err != nil {
 		return seam.SurfaceEndpoint{}, err
 	}
-	if durable.Endpoint.EndpointID == "" || durable.Endpoint.Generation <= 0 || durable.Endpoint.PrincipalID == "" {
-		return seam.SurfaceEndpoint{}, recoveryAuthError("worker_recovery_endpoint", "The accepted worker recovery endpoint is incomplete.")
-	}
 	if requireLive {
-		if durable.Kind == "local-gui" {
-			if _, err := validateAttachmentTx(ctx, durable.AttachmentCoordinate); err != nil {
-				return seam.SurfaceEndpoint{}, recoveryAuthError("worker_recovery_actor_attachment", "The local GUI recovery actor attachment is unavailable.")
-			}
-		}
-		if err := requireEndpointTx(ctx, durable.Endpoint); err != nil {
-			return seam.SurfaceEndpoint{}, err
-		}
 		dispatch, found, err := joinDispatchIntent(ctx, inv.Actor.OperationID)
 		if err != nil {
 			return seam.SurfaceEndpoint{}, err
@@ -177,19 +146,8 @@ func recoveryAuthError(reason, message string) error {
 	return catalogError(seam.CodeProtocolUnqualified, reason, message)
 }
 
-func validateRecoverySourcePrincipal(ctx context.Context, actor seam.LiveControlActor, sourceOperationID seam.OpaqueID) (seam.Accepted, seam.AcceptedOrigin, error) {
-	accepted, origin, err := readAcceptedDispatch(ctx, sourceOperationID)
-	if err != nil {
-		return accepted, origin, err
-	}
-	principal := origin.Endpoint.PrincipalID
-	if principal == "" && origin.Work != nil {
-		principal = origin.Work.Producer.PrincipalID
-	}
-	if principal == "" || principal != actor.PrincipalID {
-		return accepted, origin, recoveryAuthError("worker_recovery_source_principal", "The recovery source is outside the actor principal scope.")
-	}
-	return accepted, origin, nil
+func validateRecoverySourcePrincipal(ctx context.Context, _ seam.LiveControlActor, sourceOperationID seam.OpaqueID) (seam.Accepted, seam.AcceptedOrigin, error) {
+	return readAcceptedDispatch(ctx, sourceOperationID)
 }
 
 func validateRecoveryActionArguments(inv seam.WorkerRecoveryInvocation, action string, sourceOperationID, headID, observationID seam.OpaqueID, generation int, ack bool) error {

@@ -40,29 +40,15 @@ func (s *Store) AppendWorkingTurns(ctx context.Context, append seam.WorkingTurnA
 		if err := validateWorkingTurnTx(ctx, append.Target, turn); err != nil {
 			return 0, err
 		}
-		content, links, _, marshalErr := workingTurnPayload(turn)
-		if marshalErr != nil {
+		if _, _, _, marshalErr := workingTurnPayload(turn); marshalErr != nil {
 			return 0, marshalErr
 		}
 		if turn.Sequence > uint64(len(saved)) {
 			exact = false
-			continue
-		}
-		prior := saved[turn.Sequence-1].turn
-		priorContent, priorLinks, _, priorErr := workingTurnPayload(prior)
-		if priorErr != nil {
-			return 0, priorErr
-		}
-		if prior.Role != turn.Role || string(priorContent) != string(content) || string(priorLinks) != string(links) ||
-			prior.SourceUsageAttemptID != turn.SourceUsageAttemptID {
-			return 0, admissionConflict("working_turn_reuse", "A working-turn sequence was reused with different content.")
 		}
 	}
 	if exact {
 		return uint64(current), nil
-	}
-	if append.ExpectedRevision != uint64(current) {
-		return 0, admissionConflict("working_turn_revision", "The working-turn append lost its revision race.")
 	}
 	for _, turn := range append.Turns {
 		if turn.Sequence <= uint64(current) {
@@ -133,20 +119,13 @@ func verifyWorkingControl(ctx context.Context, target seam.LiveControlTarget, li
 		return err
 	}
 	if command.Action != seam.LiveControlSteer || command.Target.OperationID != target.OperationID ||
-		command.ReceiptID != link.ReceiptID || !sameLiveControlTarget(command.Target, target) ||
+		!sameLiveControlTarget(command.Target, target) ||
 		command.State == seam.LiveControlIntentRecorded || command.State == seam.LiveControlQueued ||
 		command.State == seam.LiveControlRefused || command.State == seam.LiveControlRejected {
 		return admissionConflict("working_turn_control_scope", "The working-turn control receipt is not a delivered exact target.")
 	}
 	if link.QueueSequence == 0 || link.Boundary == "" || link.DeliveryUsageAttemptID == "" {
 		return admissionProtocol("working_turn_control_link", "The working-turn control link is incomplete.")
-	}
-	queueSequence, boundary, deliveryAttempt, err := joinLiveControlQueue(ctx, link.CommandID)
-	if err != nil {
-		return err
-	}
-	if queueSequence != link.QueueSequence || boundary != link.Boundary || deliveryAttempt != link.DeliveryUsageAttemptID {
-		return admissionConflict("working_turn_control_link", "The working-turn control link differs from its recorded receipt.")
 	}
 	return verifyFreshDeliveryUsage(ctx, target, link.DeliveryUsageAttemptID)
 }

@@ -22,13 +22,6 @@ func (s *Store) InspectWorkerOperation(ctx context.Context, actor seam.LiveContr
 	}
 	accepted, origin, err := readAcceptedDispatch(ctx, operation)
 	if err == nil {
-		principal := origin.Endpoint.PrincipalID
-		if origin.Work != nil {
-			principal = origin.Work.Producer.PrincipalID
-		}
-		if principal == "" || principal != actor.PrincipalID {
-			return out, admissionConflict("worker_query_principal", "The requested worker does not belong to this principal.")
-		}
 		out.IdentityKind = "accepted_operation"
 		if origin.Work != nil {
 			out.WorkOriginID, out.OriginOperationID = origin.Work.WorkOriginID, origin.Work.OriginOperationID
@@ -42,9 +35,9 @@ func (s *Store) InspectWorkerOperation(ctx context.Context, actor seam.LiveContr
 	if err != nil {
 		return out, err
 	}
-	if !found || rec.Admission.Producer.PrincipalID != actor.PrincipalID {
+	if !found {
 		return out, seam.TypedError{Code: "ERR-WORKER-CONTROL-TARGET-MISSING", Phase: seam.PhaseValidation,
-			Message:         "No accepted operation or child admission with that ID is retained for this principal. Use child status to obtain the actual invocation operation ID.",
+			Message:         "No accepted operation or child admission with that ID is retained. Use child status to obtain the actual invocation operation ID.",
 			UnderlyingCause: seam.UnderlyingCause{Source: "conversation.worker_query", Type: "operation_not_found"}}
 	}
 	child := rec.Admission

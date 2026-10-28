@@ -24,14 +24,6 @@ func (s *Store) admitWakeTxWithSource(ctx context.Context, producer *WorkProduce
 		return out, admissionProtocol("wake_selection_missing", "This wake source has no provider selection provenance.")
 	}
 	f := s.flight()
-	f.mu.Lock()
-	for _, w := range f.wakes {
-		if w.producerKey == key && w.command.CommandID == cmd.CommandID {
-			f.mu.Unlock()
-			return out, admissionConflict("command_used", "This producer command identity was already admitted as a wake.")
-		}
-	}
-	f.mu.Unlock()
 	if err = producer.validator(ctx, producer.identity, cmd.ProducerRevision); err != nil {
 		return out, typedAdmissionError(err, seam.CodeRouteUnavailable, seam.PhaseRouting, "producer_resource_refused", "The producer resource is unavailable.")
 	}

@@ -30,14 +30,10 @@ func (s *Store) enrollWorkExecutionTx(ctx context.Context, producer *WorkProduce
 		return out, err
 	}
 	command = frozen.Command
-	key, err := producerKey(producer.identity)
-	if err != nil {
-		return out, err
-	}
 	work.mu.Lock()
 	existing, exists := work.enrollments[command.WorkOriginID]
 	work.mu.Unlock()
-	if exists && existing.key == key {
+	if exists {
 		previous := existing.enrollment
 		return previous, nil
 	}
@@ -47,10 +43,6 @@ func (s *Store) enrollWorkExecutionTx(ctx context.Context, producer *WorkProduce
 	}
 	if origin.kind != "child" {
 		return out, admissionProtocol("wake_uses_inbox", "Wake input does not enroll in the work executor.")
-	}
-	originRevision, _ := workOriginRevision(command.WorkOriginID)
-	if originRevision != command.ProducerRevision {
-		return out, producerUnavailable("execution_producer_revision")
 	}
 	if origin.kind == "child" && command.ParentBinding == nil && command.ParentRouteModel == nil {
 		return out, admissionProtocol("execution_parent_binding", "Child execution requires an explicit parent result binding.")
@@ -74,6 +66,10 @@ func (s *Store) enrollWorkExecutionTx(ctx context.Context, producer *WorkProduce
 		if err = s.validateWorkSelectionTx(ctx, command.ExpectedConfigRevision, seam.WorkBindingIntent{}, command.ParentRouteModel); err != nil {
 			return out, err
 		}
+	}
+	key, err := producerKey(producer.identity)
+	if err != nil {
+		return out, err
 	}
 	now := time.Now().UTC()
 	work.mu.Lock()
