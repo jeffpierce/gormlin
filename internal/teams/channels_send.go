@@ -2,7 +2,6 @@ package teams
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -31,9 +30,6 @@ func (a *Authority) sendNamed(ctx context.Context, req MessageRequest) (SendRepl
 	)
 	if qualificationError != nil {
 		return SendReply{}, preAdmission(qualificationError)
-	}
-	if qualified.ConfigurationRevision != directory.ConfigRevision {
-		return SendReply{}, fmt.Errorf("teams: configuration revision changed between directory read (%d) and route qualification (%d)", directory.ConfigRevision, qualified.ConfigurationRevision)
 	}
 
 	recipients := recipientsForAssigned(channel.MemberAgentIDs, directory.Members, qualified)
