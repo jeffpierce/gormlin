@@ -66,7 +66,7 @@ func (r *Router) routeGoalEfficiency(env Envelope, deps Deps, log *slog.Logger) 
 			if err == nil && deps.GoalAuthority != nil {
 				var reply seam.GoalReadReply
 				reply, err = deps.GoalAuthority.ReadGoal(ctx, seam.GoalReadQuery{GoalID: req.Command.GoalID, PrincipalID: principal, StandingAgentID: req.StandingAgentID, Limit: 1})
-				if err == nil && (len(reply.Goals) != 1 || !goalTargetContains(reply.Goals[0].Target, req.ConversationID) || reply.Goals[0].Target.PrincipalID != principal || reply.Goals[0].Target.StandingAgentID != req.StandingAgentID || target.StandingAgentID != req.StandingAgentID) {
+				if err == nil && (len(reply.Goals) != 1 || !goalTargetContains(reply.Goals[0].Target, req.ConversationID) || reply.Goals[0].Target.StandingAgentID != req.StandingAgentID || target.StandingAgentID != req.StandingAgentID) {
 					err = seam.TypedError{Code: seam.CodeConversationMissing, Message: "The selected conversation is not part of this goal."}
 				}
 			}
@@ -146,7 +146,7 @@ func ensureEfficiencyConversation(ctx context.Context, deps Deps, principal, sta
 	if err != nil {
 		return err
 	}
-	if len(page.Goals) != 1 || !goalTargetContains(page.Goals[0].Target, conversation) || page.Goals[0].Target.PrincipalID != principal || page.Goals[0].Target.StandingAgentID != standing {
+	if len(page.Goals) != 1 || !goalTargetContains(page.Goals[0].Target, conversation) || page.Goals[0].Target.StandingAgentID != standing {
 		return seam.TypedError{Code: seam.CodeConversationMissing, Message: "The selected conversation is not part of this accepted goal."}
 	}
 	return nil

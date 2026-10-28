@@ -97,7 +97,7 @@ func (r *Router) routeGoals(env Envelope, deps Deps, log *slog.Logger) {
 				return
 			}
 			current, readErr := deps.GoalAuthority.ReadGoal(ctx, seam.GoalReadQuery{GoalID: command.GoalID, PrincipalID: endpoint.PrincipalID, StandingAgentID: req.StandingAgentID, Limit: 1})
-			if readErr != nil || len(current.Goals) != 1 || current.Goals[0].Target.PrincipalID != endpoint.PrincipalID ||
+			if readErr != nil || len(current.Goals) != 1 ||
 				current.Goals[0].Target.StandingAgentID != req.StandingAgentID || !goalTargetContains(current.Goals[0].Target, req.ConversationID) {
 				r.replyTypedError(env, readErr, seam.CodeRouteUnavailable, "The goal could not be read for editing.", log)
 				return

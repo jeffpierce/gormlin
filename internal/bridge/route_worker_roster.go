@@ -48,7 +48,7 @@ func (r *Router) routeWorkerRoster(env Envelope, deps Deps, log *slog.Logger) {
 	}
 	principal := deps.Endpoint.PrincipalID
 	if env.Kind == KindCommand {
-		if principal == "" || req.Action != "stop" || req.WorkOriginID == "" || req.Cursor != "" || req.Limit != 0 || req.ParentConversationID != "" {
+		if req.Action != "stop" || req.WorkOriginID == "" || req.Cursor != "" || req.Limit != 0 || req.ParentConversationID != "" {
 			r.replyError(env, seam.CodeProtocolUnqualified, "Worker stop requires action stop and one exact work_origin_id.", log)
 			return
 		}
@@ -100,8 +100,8 @@ func (r *Router) routeWorkerRoster(env Envelope, deps Deps, log *slog.Logger) {
 	if req.Limit == 0 {
 		req.Limit = 30
 	}
-	if principal == "" || req.Limit < 1 || req.Limit > 50 {
-		r.replyError(env, seam.CodeProtocolUnqualified, "Worker roster page size must be 1..50 and the host principal must be available.", log)
+	if req.Limit < 1 || req.Limit > 50 {
+		r.replyError(env, seam.CodeProtocolUnqualified, "Worker roster page size must be 1..50.", log)
 		return
 	}
 	ok, rejection := deps.Lanes.Submit(seam.LaneDiagnostic, env.CorrelationID, func(ctx context.Context) {

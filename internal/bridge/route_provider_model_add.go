@@ -49,10 +49,6 @@ func (r *Router) routeProviderModelAdd(env Envelope, deps Deps, log *slog.Logger
 			r.replyTypedError(env, callErr, code, message, log)
 			return
 		}
-		if reply.SchemaVersion != "" && reply.SchemaVersion != SchemaProviderModelsAdd {
-			r.replyError(env, seam.CodeRouteUnavailable, "Provider model addition returned an unrecognized receipt schema. Keep the exact command and request for retry/readback.", log)
-			return
-		}
 		if reply.SchemaVersion == "" {
 			reply.SchemaVersion = SchemaProviderModelsAdd
 		}

@@ -62,9 +62,7 @@ func (r *Router) routeStageRect(env Envelope, deps Deps, log *slog.Logger) {
 		return
 	}
 	if ev.Panel != "browser" {
-		// Only the Browser panel reports geometry this wave; an unknown
-		// panel is a page-side drift worth one warning, not an error reply.
-		log.Warn("bridge: stage.rect for unknown panel", "panel", ev.Panel)
+		// Only the Browser panel reports geometry.
 		return
 	}
 	if !finiteStageRect(ev.DPR) || ev.DPR <= 0 {

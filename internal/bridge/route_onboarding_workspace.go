@@ -15,7 +15,7 @@ func init() {
 }
 func (r *Router) routeOnboardingWorkspace(env Envelope, deps Deps, log *slog.Logger) {
 	chooser := deps.OnboardingWorkspace
-	if chooser == nil || deps.Endpoint == nil || deps.Endpoint.EndpointID == "" || deps.Endpoint.Generation < 1 {
+	if chooser == nil || deps.Endpoint == nil {
 		r.replyError(env, seam.CodeRouteUnavailable, "The repository chooser is unavailable for this window.", log)
 		return
 	}

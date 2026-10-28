@@ -43,10 +43,6 @@ func (r *Router) routeProviderModelRemove(env Envelope, deps Deps, log *slog.Log
 			r.replyTypedError(env, callErr, code, message, log)
 			return
 		}
-		if reply.SchemaVersion != "" && reply.SchemaVersion != SchemaProviderModelsRemove {
-			r.replyError(env, seam.CodeRouteUnavailable, "Provider model removal returned an unrecognized receipt schema. Keep the exact command and request for retry/readback.", log)
-			return
-		}
 		if reply.SchemaVersion == "" {
 			reply.SchemaVersion = SchemaProviderModelsRemove
 		}

@@ -66,7 +66,6 @@ func (r *Router) routeWindowControl(env Envelope, deps Deps, log *slog.Logger) {
 		return
 	}
 	if _, known := windowControlActions[cmd.Action]; !known {
-		log.Warn("bridge: window.control unknown action", "action", cmd.Action)
 		r.replyError(env, seam.CodeProtocolUnqualified, "unknown window control action: "+cmd.Action, log)
 		return
 	}
