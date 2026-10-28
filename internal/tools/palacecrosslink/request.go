@@ -29,22 +29,21 @@ import (
 const argumentBound = 64 << 10
 
 type request struct {
-	Action           string   `json:"action"`
-	Database         *string  `json:"database"`
-	MemoryID         *int64   `json:"memory_id"`
-	Databases        []string `json:"databases"`
-	Offset           *int     `json:"offset"`
-	Limit            *int     `json:"limit"`
-	CommandID        *string  `json:"command_id"`
-	SourceDB         *string  `json:"source_db"`
-	SourceID         *int64   `json:"source_id"`
-	TargetDB         *string  `json:"target_db"`
-	TargetID         *int64   `json:"target_id"`
-	RelationType     *string  `json:"relation_type"`
-	Class            *int     `json:"class"`
-	Strength         *float64 `json:"strength"`
-	Bidirectional    *bool    `json:"bidirectional"`
-	ExpectedRevision *uint64  `json:"expected_revision"`
+	Action        string   `json:"action"`
+	Database      *string  `json:"database"`
+	MemoryID      *int64   `json:"memory_id"`
+	Databases     []string `json:"databases"`
+	Offset        *int     `json:"offset"`
+	Limit         *int     `json:"limit"`
+	CommandID     *string  `json:"command_id"`
+	SourceDB      *string  `json:"source_db"`
+	SourceID      *int64   `json:"source_id"`
+	TargetDB      *string  `json:"target_db"`
+	TargetID      *int64   `json:"target_id"`
+	RelationType  *string  `json:"relation_type"`
+	Class         *int     `json:"class"`
+	Strength      *float64 `json:"strength"`
+	Bidirectional *bool    `json:"bidirectional"`
 }
 
 func decode(raw json.RawMessage) (request, error) {
@@ -135,8 +134,8 @@ func (p request) admitMutation(link bool) error {
 	if p.Database != nil || p.MemoryID != nil || p.Databases != nil || p.Offset != nil || p.Limit != nil {
 		return invalid("a crosslink mutation omits the query fields database, memory_id, databases, offset and limit")
 	}
-	if p.CommandID == nil || strings.TrimSpace(*p.CommandID) == "" ||
-		!utf8.ValidString(*p.CommandID) || len([]byte(*p.CommandID)) > 128 {
+	if p.CommandID != nil && (strings.TrimSpace(*p.CommandID) == "" ||
+		!utf8.ValidString(*p.CommandID) || len([]byte(*p.CommandID)) > 128) {
 		return invalid("command_id must be a nonblank UTF-8 value up to 128 bytes")
 	}
 	if p.SourceDB == nil || !nameOK(*p.SourceDB) || p.TargetDB == nil || !nameOK(*p.TargetDB) {
@@ -154,9 +153,6 @@ func (p request) admitMutation(link bool) error {
 	}
 	if p.Class == nil {
 		return invalid("class is required; this surface accepts the semantic class only")
-	}
-	if p.ExpectedRevision == nil {
-		return invalid("expected_revision is required; omit it and the edit is unfenced")
 	}
 	if link {
 		if p.Strength == nil {
@@ -178,9 +174,9 @@ func (p request) admitMutation(link bool) error {
 func (p request) refuseMutationFields() error {
 	if p.CommandID != nil || p.SourceDB != nil || p.SourceID != nil || p.TargetDB != nil ||
 		p.TargetID != nil || p.RelationType != nil || p.Class != nil || p.Strength != nil ||
-		p.Bidirectional != nil || p.ExpectedRevision != nil {
+		p.Bidirectional != nil {
 		return invalid("a crosslink read omits the mutation fields command_id, source_db, source_id, " +
-			"target_db, target_id, relation_type, class, strength, bidirectional and expected_revision")
+			"target_db, target_id, relation_type, class, strength and bidirectional")
 	}
 	return nil
 }
@@ -214,9 +210,13 @@ func (p request) follow() seam.PalaceCrosslinkFollow {
 }
 
 func (p request) mutation() seam.PalaceCrosslinkMutation {
-	out := seam.PalaceCrosslinkMutation{CommandID: *p.CommandID, Action: p.Action,
+	commandID := "crosslink-" + string(seam.NewOpaqueID())
+	if p.CommandID != nil {
+		commandID = *p.CommandID
+	}
+	out := seam.PalaceCrosslinkMutation{CommandID: commandID, Action: p.Action,
 		SourceDB: *p.SourceDB, SourceID: *p.SourceID, TargetDB: *p.TargetDB, TargetID: *p.TargetID,
-		RelationType: *p.RelationType, Class: *p.Class, ExpectedRevision: p.ExpectedRevision}
+		RelationType: *p.RelationType, Class: *p.Class}
 	if p.Strength != nil {
 		strength := *p.Strength
 		out.Strength = &strength

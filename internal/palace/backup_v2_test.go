@@ -146,7 +146,7 @@ func TestLegacySnapshotOnlyBackupRemainsVerifiable(t *testing.T) {
 	snaps := map[string]*snapshotData{"main": snapshot}
 	byteDigest, structureDigest, counts := setLevelDigests(rawFiles, snaps)
 	writer := store.writerStamp(ctx, "backup-v1-fixture")
-	receipt := backupReceipt{CommandID: "legacy-command", RequestDigest: "legacy-request", Action: "backup", SetID: setID,
+	receipt := backupReceipt{CommandID: "legacy-command", Action: "backup", SetID: setID,
 		Databases: []backupDatabaseResult{{Database: "main"}}, Artifacts: []backupArtifactRecord{{Database: "main", FileName: "main.gob", Bytes: int64(len(raw))}},
 		ByteDigest: byteDigest, StructureDigest: structureDigest, Counts: counts, VerifyOK: true, SavedAt: backupNow()}
 	if err := store.backupLedgerRecord(receipt, writer); err != nil {

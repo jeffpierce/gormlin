@@ -7,15 +7,14 @@ type PalaceGraphMutationService interface {
 }
 
 type PalaceGraphMutation struct {
-	CommandID        string   `json:"command_id"`
-	Database         string   `json:"database"`
-	Action           string   `json:"action"`
-	SourceID         int64    `json:"source_id"`
-	TargetID         int64    `json:"target_id"`
-	RelationType     string   `json:"relation_type"`
-	ExpectedRevision *uint64  `json:"expected_revision"`
-	Strength         *float64 `json:"strength,omitempty"`
-	Bidirectional    bool     `json:"bidirectional"`
+	CommandID     string   `json:"command_id"`
+	Database      string   `json:"database"`
+	Action        string   `json:"action"`
+	SourceID      int64    `json:"source_id"`
+	TargetID      int64    `json:"target_id"`
+	RelationType  string   `json:"relation_type"`
+	Strength      *float64 `json:"strength,omitempty"`
+	Bidirectional bool     `json:"bidirectional"`
 }
 
 type PalaceGraphReceipt struct {

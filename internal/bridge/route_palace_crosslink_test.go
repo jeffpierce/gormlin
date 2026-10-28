@@ -171,22 +171,16 @@ func TestCrosslinkFollowCarriesTheExplicitScope(t *testing.T) {
 
 func TestCrosslinkMutateReachesTheOneWriter(t *testing.T) {
 	writer := &recordingCrosslinkWriter{}
-	revision := 4
 	post := sendCommand(t, crosslinkDeps(nil, writer, nil), SchemaPalaceCrosslinkMutate,
 		map[string]any{"command_id": "cmd-1", "action": "link", "source_db": "witness", "source_id": 1,
 			"target_db": "vault", "target_id": 9, "relation_type": "relates_to", "class": 1,
-			"strength": 0.5, "bidirectional": false, "expected_revision": revision})
+			"strength": 0.5, "bidirectional": false})
 
 	if writer.hits != 1 {
 		t.Fatalf("writer calls = %d, want exactly one", writer.hits)
 	}
 	if writer.seen.CommandID != "cmd-1" || writer.seen.SourceDB != "witness" || writer.seen.TargetDB != "vault" {
 		t.Fatalf("decoded mutation = %#v, want the sent tuple", writer.seen)
-	}
-	// The revision fence is a required pointer so an omitted fence differs from
-	// revision 0; it must arrive as the number the caller read, not as nil.
-	if writer.seen.ExpectedRevision == nil || *writer.seen.ExpectedRevision != uint64(revision) {
-		t.Fatalf("expected_revision did not survive the wire: %#v", writer.seen.ExpectedRevision)
 	}
 	receipt, ok := replyInner(t, post).(seam.PalaceCrosslinkReceipt)
 	if !ok {
@@ -216,7 +210,7 @@ func TestCrosslinkReaderAndWriterRefuseIndependently(t *testing.T) {
 	post = sendCommand(t, crosslinkDeps(reader, nil, nil), SchemaPalaceCrosslinkMutate,
 		map[string]any{"command_id": "cmd-1", "action": "link", "source_db": "witness", "source_id": 1,
 			"target_db": "vault", "target_id": 9, "relation_type": "relates_to", "class": 1,
-			"strength": 0.5, "expected_revision": 4})
+			"strength": 0.5})
 	if cause := refusal(t, post); cause.Code != seam.CodeRouteUnavailable ||
 		cause.CauseType != seam.RefusalCapabilityNotWired {
 		t.Errorf("unwired writer refusal = %q / %q, want %q / %q",

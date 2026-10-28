@@ -44,8 +44,8 @@ func TestEveryActionAsksTheGateBeforeTheServiceRuns(t *testing.T) {
 	}{
 		{"query", `{"action":"query","database":"prime","memory_id":1}`, req("query", read, "prime")},
 		{"follow names database plus every scope entry", `{"action":"follow","DATABASE":"prime","memory_id":1,"databases":["jeff","prime"]}`, req("follow", read, "prime", "jeff")},
-		{"link writes both ends", `{"action":"link","command_id":"c","source_db":"gormlin","source_id":1,"target_db":"prime","target_id":2,"relation_type":"r","class":1,"strength":1,"expected_revision":0}`, req("link", write, "gormlin", "prime")},
-		{"unlink writes both ends", `{"action":"unlink","command_id":"c","SOURCE_DB":"gormlin","source_id":1,"target_db":"prime","target_id":2,"relation_type":"r","class":1,"expected_revision":0}`, req("unlink", write, "gormlin", "prime")},
+		{"link writes both ends", `{"action":"link","command_id":"c","source_db":"gormlin","source_id":1,"target_db":"prime","target_id":2,"relation_type":"r","class":1,"strength":1}`, req("link", write, "gormlin", "prime")},
+		{"unlink writes both ends", `{"action":"unlink","command_id":"c","SOURCE_DB":"gormlin","source_id":1,"target_db":"prime","target_id":2,"relation_type":"r","class":1}`, req("unlink", write, "gormlin", "prime")},
 	}
 	for _, c := range cases {
 		gate := &accGate{err: errors.New("ERR-PALACE-ACCESS: refused")}

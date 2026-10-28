@@ -7,7 +7,6 @@ export interface GraphMutation {
   readonly source_id: number;
   readonly target_id: number;
   readonly relation_type: string;
-  readonly expected_revision?: number;
   readonly strength?: number;
   readonly bidirectional: boolean;
 }
@@ -41,7 +40,6 @@ export function validateGraphMutation(payload: GraphMutation): void {
   if (!payload.command_id.trim() || bytes(payload.command_id) > 128 ||
     !payload.database.trim() || payload.database !== payload.database.trim() || bytes(payload.database) > 256 ||
     !validID(payload.source_id) || !validID(payload.target_id) || !payload.relation_type.trim() || bytes(payload.relation_type) > 256 ||
-    (payload.expected_revision !== undefined && (!Number.isSafeInteger(payload.expected_revision) || payload.expected_revision < 0 || payload.expected_revision >= Number.MAX_SAFE_INTEGER)) ||
     typeof payload.bidirectional !== 'boolean' || (payload.action !== 'link' && payload.action !== 'unlink')) {
     throw new Error('Invalid Palace relationship command. Check the database, target and relation.');
   }

@@ -103,11 +103,6 @@ var graphRefusalByCause = map[string]seam.RefusalCause{
 	"graph_seeds_bound_exceeded":     seam.RefusalRequestTooLarge,
 	"crosslink_bound_exceeded":       seam.RefusalRequestTooLarge,
 
-	// generation-stale: "The caller's generation or revision is behind the
-	// host's." Exactly the revision fence on both mutation surfaces.
-	"graph_revision_mismatch":     seam.RefusalGenerationStale,
-	"crosslink_revision_mismatch": seam.RefusalGenerationStale,
-
 	// revision-conflict: "A compare-and-set or commit lost a race to another
 	// writer." A replayed command id whose payload differs is that conflict.
 	"command_payload_conflict": seam.RefusalRevisionConflict,

@@ -97,7 +97,7 @@ func TestBackgroundAdmissionAndJobsControlWire(t *testing.T) {
 	}
 
 	handler := jobtools.Handler(policy, service)
-	cancel := tools.ToolCall{ID: "cancel-call", Arguments: json.RawMessage(`{"action":"cancel","job_id":"job","job_attempt_id":"attempt","expected_revision":4}`)}
+	cancel := tools.ToolCall{ID: "cancel-call", Arguments: json.RawMessage(`{"action":"cancel","job_id":"job","job_attempt_id":"attempt"}`)}
 	for i := 0; i < 2; i++ {
 		if _, err = handler(ctx, cancel); err != nil {
 			t.Fatal(err)
@@ -106,7 +106,7 @@ func TestBackgroundAdmissionAndJobsControlWire(t *testing.T) {
 	if len(service.cancels) != 2 || service.cancels[0].CommandID == "" || service.cancels[0].CommandID != service.cancels[1].CommandID {
 		t.Fatal("cancel retry identity changed")
 	}
-	cancel.Arguments = json.RawMessage(`{"action":"cancel","job_id":"other","job_attempt_id":"other-attempt","expected_revision":5}`)
+	cancel.Arguments = json.RawMessage(`{"action":"cancel","job_id":"other","job_attempt_id":"other-attempt"}`)
 	if _, err = handler(ctx, cancel); err != nil {
 		t.Fatal(err)
 	}

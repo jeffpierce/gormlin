@@ -38,17 +38,16 @@ const crosslinkCommandPath = "palace.crosslink.mutate"
 // taken over. Field order and names are the digest: a payload that differs in
 // any of them is a different request at the same command key and refuses.
 type crosslinkMutationDigestInput struct {
-	CommandID        string   `json:"command_id"`
-	Action           string   `json:"action"`
-	SourceDB         string   `json:"source_db"`
-	SourceID         int64    `json:"source_id"`
-	TargetDB         string   `json:"target_db"`
-	TargetID         int64    `json:"target_id"`
-	RelationType     string   `json:"relation_type"`
-	Class            int      `json:"class"`
-	ExpectedRevision uint64   `json:"expected_revision"`
-	Strength         *float64 `json:"strength,omitempty"`
-	Bidirectional    bool     `json:"bidirectional"`
+	CommandID     string   `json:"command_id"`
+	Action        string   `json:"action"`
+	SourceDB      string   `json:"source_db"`
+	SourceID      int64    `json:"source_id"`
+	TargetDB      string   `json:"target_db"`
+	TargetID      int64    `json:"target_id"`
+	RelationType  string   `json:"relation_type"`
+	Class         int      `json:"class"`
+	Strength      *float64 `json:"strength,omitempty"`
+	Bidirectional bool     `json:"bidirectional"`
 }
 
 // validateCrosslinkMutation returns nil or an error whose text is the exact
@@ -73,9 +72,6 @@ func validateCrosslinkMutation(in seam.PalaceCrosslinkMutation) error {
 	}
 	if in.SourceID < 1 || in.TargetID < 1 {
 		return errors.New("endpoint_invalid")
-	}
-	if in.ExpectedRevision == nil {
-		return errors.New("expected_revision_required")
 	}
 	if err := validateCrosslinkRelation(in.RelationType); err != nil {
 		return err
@@ -137,7 +133,7 @@ func validateCrosslinkClass(class int) error {
 func crosslinkMutationDigest(in seam.PalaceCrosslinkMutation) string {
 	raw, _ := json.Marshal(crosslinkMutationDigestInput{CommandID: in.CommandID, Action: in.Action,
 		SourceDB: in.SourceDB, SourceID: in.SourceID, TargetDB: in.TargetDB, TargetID: in.TargetID,
-		RelationType: in.RelationType, Class: in.Class, ExpectedRevision: *in.ExpectedRevision,
+		RelationType: in.RelationType, Class: in.Class,
 		Strength: in.Strength, Bidirectional: in.Bidirectional})
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])
@@ -146,10 +142,10 @@ func crosslinkMutationDigest(in seam.PalaceCrosslinkMutation) string {
 // crosslinkDiagnostic is the palace.crosslink module's crosslink_mutate
 // operation, traceable through `gormlin --debug=palace.crosslink` or the family
 // through `--debug=palace` with no source edit. It records the database pair,
-// the requested and resulting revision, relation, class, counts, duration,
+// the resulting revision, relation, class, counts, duration,
 // outcome and the actual cause. Memory subjects, content, keywords, vectors and
 // metadata never appear, and the ids are operation-scoped fields.
-func (s *Store) crosslinkDiagnostic(in seam.PalaceCrosslinkMutation, requested, result uint64,
+func (s *Store) crosslinkDiagnostic(in seam.PalaceCrosslinkMutation, result uint64,
 	added, removed int64, outcome, cause string, started time.Time,
 ) {
 	if s == nil || s.log == nil {
@@ -159,7 +155,7 @@ func (s *Store) crosslinkDiagnostic(in seam.PalaceCrosslinkMutation, requested, 
 		"command_id", in.CommandID, "action", in.Action,
 		"source_db", in.SourceDB, "source_id", in.SourceID, "target_db", in.TargetDB, "target_id", in.TargetID,
 		"relation_type", in.RelationType, "class", in.Class, "bidirectional", in.Bidirectional,
-		"requested_revision", requested, "result_revision", result,
+		"result_revision", result,
 		"added", added, "removed", removed, "duration_ms", time.Since(started).Milliseconds(),
 		"outcome", outcome, "cause", cause}
 	if outcome == "applied" || outcome == "replay" || outcome == "already_present" {

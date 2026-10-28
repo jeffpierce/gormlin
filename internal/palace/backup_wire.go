@@ -22,7 +22,7 @@ func edgeTripleToWire(in *PalaceBackupEdgeTripleLocal) *seam.PalaceBackupEdgeTri
 	return &seam.PalaceBackupEdgeTriple{SourceID: in.SourceID, TargetID: in.TargetID, RelationType: in.RelationType, Class: int(in.Class)}
 }
 
-func backupReceiptToWire(receipt backupReceipt, replayed bool) seam.PalaceBackupReceipt {
+func backupReceiptToWire(receipt backupReceipt) seam.PalaceBackupReceipt {
 	databases := make([]seam.PalaceBackupDatabaseResult, 0, len(receipt.Databases))
 	for _, db := range receipt.Databases {
 		databases = append(databases, seam.PalaceBackupDatabaseResult{Database: db.Database,
@@ -36,12 +36,11 @@ func backupReceiptToWire(receipt backupReceipt, replayed bool) seam.PalaceBackup
 	}
 	return seam.PalaceBackupReceipt{
 		FormatVersion: receipt.FormatVersion, ManifestDigest: receipt.ManifestDigest,
-		CommandID: receipt.CommandID, RequestDigest: receipt.RequestDigest, Action: receipt.Action, SetID: receipt.SetID,
+		CommandID: receipt.CommandID, Action: receipt.Action, SetID: receipt.SetID,
 		Databases: databases, Artifacts: artifacts, ByteDigest: receipt.ByteDigest, StructureDigest: receipt.StructureDigest,
 		Counts: countsToWire(receipt.Counts), VerifyOK: receipt.VerifyOK, VerifyCause: receipt.VerifyCause,
 		MismatchKeys: append([]string(nil), receipt.MismatchKeys...), FirstDiffMemory: receipt.FirstDiffMemoryID,
 		FirstDiffEdge: edgeTripleToWire(receipt.FirstDiffEdge), TargetPath: receipt.TargetPath, SavedAt: receipt.SavedAt,
-		Replayed: replayed,
 	}
 }
 

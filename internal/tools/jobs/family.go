@@ -65,12 +65,8 @@ func Handler(policy tools.Policy, service seam.CommandJobs) tools.RichHandler {
 					"redacted_credential_values", redacted, "cursor", p.byteCursor, "receipt", true)
 			}
 		case "cancel":
-			var expected int64
-			if p.ExpectedRevision != nil {
-				expected = *p.ExpectedRevision
-			}
 			result, err = service.Cancel(ctx, seam.JobCancelCommand{JobTarget: p.JobTarget,
-				CommandID: CancelCommandID(actor), ExpectedRevision: expected, Actor: actor})
+				CommandID: CancelCommandID(actor), Actor: actor})
 		}
 		if err != nil {
 			return tools.ToolResult{}, err

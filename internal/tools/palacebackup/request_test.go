@@ -49,35 +49,6 @@ func TestActionsRefuseEachOthersFields(t *testing.T) {
 	}
 }
 
-// command_id is the replay key, so its absence is refused BEFORE any bytes could be
-// copied or installed, and the refusal names the action that needed it.
-func TestCommandsRequireCommandID(t *testing.T) {
-	service := &recordingBackup{}
-	for action, arguments := range map[string]string{
-		"backup":   `{"action":"backup","databases":["prime"]}`,
-		"restore":  `{"action":"restore","set_id":"set-a","target_dir":"C:/x"}`,
-		"rehearse": `{"action":"rehearse","databases":["prime"],"target_dir":"C:/x"}`,
-	} {
-		_, err := callBackup(t, service, arguments)
-		typed := refusal(t, err)
-		if typed.Code != seam.CodeProtocolUnqualified {
-			t.Errorf("%s: code = %s, want %s", action, typed.Code, seam.CodeProtocolUnqualified)
-		}
-		if !contains(typed.Message, action) || !contains(typed.Message, "command_id") {
-			t.Errorf("%s: refusal %q names neither the action nor command_id", action, typed.Message)
-		}
-	}
-	if len(service.mutations) != 0 {
-		t.Fatalf("a command with no command_id reached the service %d time(s)", len(service.mutations))
-	}
-	// The two READS do not require one: neither writes and neither replays.
-	for _, arguments := range []string{`{"action":"list"}`, `{"action":"verify","set_id":"s"}`} {
-		if _, err := callBackup(t, service, arguments); err != nil {
-			t.Errorf("%s was refused for want of a command_id it does not need: %v", arguments, err)
-		}
-	}
-}
-
 func contains(haystack, needle string) bool {
 	for index := 0; index+len(needle) <= len(haystack); index++ {
 		if haystack[index:index+len(needle)] == needle {

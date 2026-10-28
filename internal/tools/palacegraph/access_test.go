@@ -44,8 +44,8 @@ func TestEveryActionAsksTheGateBeforeTheServiceRuns(t *testing.T) {
 		{"query", `{"action":"query","database":"prime","memory_id":1}`, req("query", read, "prime")},
 		{"context", `{"action":"context","database":"prime","seed_ids":[1]}`, req("context", read, "prime")},
 		{"expand", `{"action":"expand","database":"prime","seed_ids":[1],"fanout_cap":1,"visited_node_cap":1}`, req("expand", read, "prime")},
-		{"link with case-variant key", `{"action":"link","command_id":"c","DATABASE":"gormlin","source_id":1,"target_id":2,"relation_type":"r","expected_revision":0,"strength":1}`, req("link", write, "gormlin")},
-		{"unlink", `{"action":"unlink","command_id":"c","database":"gormlin","source_id":1,"target_id":2,"relation_type":"r","expected_revision":0}`, req("unlink", write, "gormlin")},
+		{"link with case-variant key", `{"action":"link","command_id":"c","DATABASE":"gormlin","source_id":1,"target_id":2,"relation_type":"r","strength":1}`, req("link", write, "gormlin")},
+		{"unlink", `{"action":"unlink","command_id":"c","database":"gormlin","source_id":1,"target_id":2,"relation_type":"r"}`, req("unlink", write, "gormlin")},
 	}
 	for _, c := range cases {
 		gate := &accGate{err: errors.New("ERR-PALACE-ACCESS: refused")}

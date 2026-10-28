@@ -61,11 +61,10 @@ func (f *maintenanceFixture) memory(subject, content string) int64 {
 func (f *maintenanceFixture) link(source, target int64, relation string) {
 	f.t.Helper()
 	strength := 1.0
-	expected := f.revision
 	receipt, err := f.store.MutateGraph(f.ctx, seam.PalaceGraphMutation{
 		CommandID: f.nextCommandID(), Database: "main", Action: "link",
 		SourceID: source, TargetID: target, RelationType: relation,
-		ExpectedRevision: &expected, Strength: &strength,
+		Strength: &strength,
 	})
 	if err != nil {
 		f.t.Fatalf("MutateGraph(%d->%d %s): %v", source, target, relation, err)

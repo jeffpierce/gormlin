@@ -11,12 +11,11 @@ import (
 type params struct {
 	Action string `json:"action"`
 	seam.JobTarget
-	ExpectedRevision *int64          `json:"expected_revision"`
-	Cursor           json.RawMessage `json:"cursor"`
-	Limit            *int            `json:"limit"`
-	MaxBytes         *int            `json:"max_bytes"`
-	listCursor       string
-	byteCursor       int64
+	Cursor     json.RawMessage `json:"cursor"`
+	Limit      *int            `json:"limit"`
+	MaxBytes   *int            `json:"max_bytes"`
+	listCursor string
+	byteCursor int64
 }
 
 func invalid(message string) error { return &Error{seam.CodeJobInvalid, message} }
@@ -44,7 +43,7 @@ func decode(raw json.RawMessage) (params, error) {
 	case "output":
 		allowed["job_id"], allowed["job_attempt_id"], allowed["cursor"], allowed["max_bytes"] = true, true, true, true
 	case "cancel":
-		allowed["job_id"], allowed["job_attempt_id"], allowed["expected_revision"] = true, true, true
+		allowed["job_id"], allowed["job_attempt_id"] = true, true
 	default:
 		return p, invalid("jobs action must be list, status, output or cancel")
 	}

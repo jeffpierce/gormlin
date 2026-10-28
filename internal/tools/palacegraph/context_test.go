@@ -221,7 +221,7 @@ func TestNilContextServiceDegradesOnlyContextAndExpand(t *testing.T) {
 		t.Fatalf("query refused because the context service was nil: %v", err)
 	}
 	if _, err := handler(context.Background(), tools.ToolCall{
-		Arguments: json.RawMessage(`{"action":"unlink","database":"fixture","command_id":"c1","source_id":4,"target_id":9,"relation_type":"relates_to","expected_revision":12}`)}); err != nil {
+		Arguments: json.RawMessage(`{"action":"unlink","database":"fixture","command_id":"c1","source_id":4,"target_id":9,"relation_type":"relates_to"}`)}); err != nil {
 		t.Fatalf("unlink refused because the context service was nil: %v", err)
 	}
 	if query.hits != 1 || mutation.hits != 1 {
@@ -237,7 +237,7 @@ func TestActionsRefuseEachOthersFields(t *testing.T) {
 		"seed_ids on query":     `{"action":"query","database":"fixture","memory_id":4,"seed_ids":[4]}`,
 		"memory_id on context":  `{"action":"context","database":"fixture","seed_ids":[4],"memory_id":4}`,
 		"limit on expand":       `{"action":"expand","database":"fixture","seed_ids":[4],"fanout_cap":1,"visited_node_cap":1,"limit":10}`,
-		"depth on unlink":       `{"action":"unlink","database":"fixture","command_id":"c1","source_id":4,"target_id":9,"relation_type":"relates_to","expected_revision":12,"depth":2}`,
+		"depth on unlink":       `{"action":"unlink","database":"fixture","command_id":"c1","source_id":4,"target_id":9,"relation_type":"relates_to","depth":2}`,
 		"mode on context wrong": `{"action":"context","database":"fixture","seed_ids":[4],"strength":1}`,
 		"trailing json":         `{"action":"context","database":"fixture","seed_ids":[4]} {"action":"context"}`,
 	} {

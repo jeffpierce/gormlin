@@ -7,8 +7,6 @@ package palace
 // A field belonging to another action is refused, not ignored.
 
 import (
-	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"sort"
 	"unicode/utf8"
@@ -22,7 +20,7 @@ const (
 )
 
 func validCommandID(id string) bool {
-	return id != "" && len([]byte(id)) <= backupMaxCommandIDLen && utf8.ValidString(id)
+	return len([]byte(id)) <= backupMaxCommandIDLen && utf8.ValidString(id)
 }
 
 // normalizedDatabases validates and returns the sorted, deduplicated
@@ -90,23 +88,6 @@ func validBackupMutation(in seam.PalaceBackupMutation) error {
 	return nil
 }
 
-// backupRequestDigest normalizes and digests the exact request shape for
-// replay comparison — the same command id with a different payload is a
-// conflict, not a second receipt.
-func backupRequestDigest(in seam.PalaceBackupMutation) string {
-	normalized := struct {
-		Action             string
-		Databases          []string
-		ExpectedGeneration map[string]string
-		SetID              string
-		TargetDir          string
-	}{Action: in.Action, Databases: append([]string(nil), in.Databases...), ExpectedGeneration: in.ExpectedGeneration, SetID: in.SetID, TargetDir: in.TargetDir}
-	sort.Strings(normalized.Databases)
-	raw, _ := json.Marshal(normalized)
-	sum := sha256.Sum256(raw)
-	return hexEncode(sum[:])
-}
-
 func requireSetID(id string) error {
 	if id == "" || !utf8.ValidString(id) {
 		return backupProtocolError("a Palace backup verify query must name a set id")
@@ -115,3 +96,13 @@ func requireSetID(id string) error {
 }
 
 var errBackupPersistFailed = errors.New("palace: backup receipt could not be persisted")
+
+// backupCommandID keeps the caller's id for the receipt or mints one: the id
+// only names the receipt in the ledger and the log, so no caller has to invent
+// it.
+func backupCommandID(id string) string {
+	if id == "" {
+		return "backup-" + string(seam.NewOpaqueID())
+	}
+	return id
+}

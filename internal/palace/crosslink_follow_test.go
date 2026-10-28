@@ -159,10 +159,9 @@ func TestCrosslinkSetProjectionStampsEveryGenerationAndRevision(t *testing.T) {
 
 	// A crosslink write advances the crosslink revision and deliberately moves no
 	// per-database Generation digest. Freshness must still fail.
-	expected := uint64(2)
 	if _, err := store.MutateCrosslink(ctx, seam.PalaceCrosslinkMutation{CommandID: "x3", Action: "unlink",
 		SourceDB: "prime", SourceID: 1, TargetDB: "vault", TargetID: 1, RelationType: RelationRelatesTo,
-		Class: int(EdgeClassSemantic), ExpectedRevision: &expected}); err != nil {
+		Class: int(EdgeClassSemantic)}); err != nil {
 		t.Fatalf("unlink: %v", err)
 	}
 	fresh, err := projection.fresh(ctx, scope)
