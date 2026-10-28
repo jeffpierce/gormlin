@@ -82,10 +82,7 @@ func (s *Store) interruptedOwner(ctx context.Context, intent interruptedIntent) 
 		return false, "", "", "", interruptedRetryError{Cause: "origin_invalid", Err: err}
 	}
 	if s.policyParksEnabled {
-		executor, claimed, claimErr := policyExecutionEndpointTx(ctx, seam.OpaqueID(intent.operationID))
-		if claimErr != nil {
-			return false, "", "", "", interruptedRetryError{Cause: "policy_executor_read_failed", Err: claimErr}
-		}
+		executor, claimed := policyClaimedEndpoint(seam.OpaqueID(intent.operationID))
 		if claimed {
 			origin.Endpoint = executor
 		}

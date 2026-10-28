@@ -21,7 +21,6 @@ const (
 
 type occupancy struct {
 	occupied, possibleEffect, reserved, held, released int64
-	unknown                                            bool
 }
 
 // existingAttempt refuses a second admission of an attempt id this process
@@ -153,10 +152,6 @@ func (s *Store) policyDecisionWithAuthorization(ctx context.Context, a seam.Usag
 		d.Outcome = policyHeld
 		return d, true, "request_limit_reached", typedPolicy(seam.CodeRequestLimit, "The request limit is reached for this connection and period.", "request_limit_reached")
 	}
-	if counts.unknown {
-		d.Outcome = policyUnavailable
-		return d, false, "historical_coverage_unknown", errors.New("historical policy coverage unknown")
-	}
 	if authorizationReason != "" {
 		d.Outcome = policyUnavailable
 		return d, false, authorizationReason, errors.New(authorizationReason)
@@ -178,13 +173,6 @@ func (s *Store) countOccupancy(scope seam.RequestLimitScope, start, end time.Tim
 	})
 	for _, st := range states {
 		v := st.view
-		if v.Attribution.Historical {
-			attrScope := policyScope(v.Attribution)
-			if attrScope.BillingLaneID == "" || attrScope.IntendedClass == "" || sameScope(v.Attribution, scope) {
-				out.unknown = true
-			}
-			continue
-		}
 		if !sameScope(v.Attribution, scope) {
 			continue
 		}

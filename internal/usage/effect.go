@@ -90,7 +90,7 @@ func (s *Store) nativeBaseline(v seam.UsageAttemptView) *seam.UsageCounters {
 	prior := s.attempts.matching(func(p *attemptState) bool {
 		pv := p.view
 		return p.cumulative != nil && pv.Attribution.AttemptID != a.AttemptID && pv.Coverage == "complete" &&
-			pv.Outcome == "completed" && pv.FinishedAt != nil && !pv.Attribution.Historical && pv.ProviderSession != nil &&
+			pv.Outcome == "completed" && pv.FinishedAt != nil && pv.ProviderSession != nil &&
 			pv.ProviderSession.ProviderSessionID == v.ProviderSession.ProviderSessionID &&
 			pv.Attribution.CredentialSource == a.CredentialSource &&
 			seam.SameNativeSelection(pv.Attribution.SelectedBinding, a.SelectedBinding) &&

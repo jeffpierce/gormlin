@@ -123,7 +123,6 @@ function parseComparison(value: unknown, expected: SubscriptionPeriodScope): Sub
     complete_attempts: count(row.complete_attempts, 'complete_attempts'),
     partial_attempts: count(row.partial_attempts, 'partial_attempts'),
     unknown_attempts: count(row.unknown_attempts, 'unknown_attempts'),
-    historical_attempts: count(row.historical_attempts, 'historical_attempts'),
     counters: {
       input_tokens: nullableCount('input_tokens'), output_tokens: nullableCount('output_tokens'),
       cache_read_tokens: nullableCount('cache_read_tokens'), cache_write_tokens: nullableCount('cache_write_tokens'),

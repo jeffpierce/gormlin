@@ -132,8 +132,7 @@ func writeCursor(offset int, scope string) string {
 func accumulate(t *seam.UsageTotals, v seam.UsageAttemptView) error {
 	t.Attempts++
 	accumulateTokenCoverage(&t.TokenCoverage, v)
-	t.UnknownBillingAttempts++
-	if v.Attribution.Historical || (v.EffectAt != nil && v.DispatchedAt == nil) {
+	if v.EffectAt != nil && v.DispatchedAt == nil {
 		t.UncertainCalls++
 		t.Calls = nil
 	} else if t.UncertainCalls == 0 {
@@ -147,9 +146,6 @@ func accumulate(t *seam.UsageTotals, v seam.UsageAttemptView) error {
 	}
 	if v.EffectAt != nil {
 		t.EffectAttempts++
-	}
-	if v.Attribution.Historical {
-		t.HistoricalAttempts++
 	}
 	switch v.Coverage {
 	case "complete":

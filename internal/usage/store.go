@@ -65,7 +65,7 @@ func (s *Store) beginAttempt(ctx context.Context, a seam.UsageAttribution, prepa
 	if a.AttemptID == "" || a.OperationID == "" || a.SelectedBinding.AccountID == "" || a.AdmittedAt.IsZero() {
 		return errors.New("usage attribution identity incomplete")
 	}
-	if !a.Historical && (a.Metadata.VendorID == "" || a.Metadata.BillingLaneID == "" || a.Metadata.IntendedClass == "") {
+	if a.Metadata.VendorID == "" || a.Metadata.BillingLaneID == "" || a.Metadata.IntendedClass == "" {
 		return errors.New("usage requires exact accepted vendor and billing intent")
 	}
 	moneyObservation, err := s.preflightMoneyAdmission(ctx, a, preparation)

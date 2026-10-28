@@ -31,9 +31,6 @@ func (s *Store) ComparePeriod(ctx context.Context, request seam.SubscriptionPeri
 		}
 		for _, view := range views {
 			knownCounters.add(view.Counters)
-			if view.Attribution.Historical {
-				out.HistoricalAttempts++
-			}
 			switch view.Coverage {
 			case "complete":
 				out.CompleteAttempts++

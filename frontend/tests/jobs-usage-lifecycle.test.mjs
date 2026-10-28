@@ -12,7 +12,7 @@ const scope = { conversationId: '2c5bdb13318d7accdcbff3951adf9251', since: '2026
   lifecycle: '598869bfe29a95e151c92680b6cc1a35:335d1c8eba4659fba38a8ed82ae4c129:running', active: true };
 function reply(attempts = 0, pending = 0, tokens = null) {
   return { as_of: '2026-10-18T10:39:56.038901Z', totals: { attempts, complete_attempts: attempts - pending, partial_attempts: 0,
-    unknown_attempts: pending, unknown_billing_attempts: attempts, token_coverage: { input_gap_attempts: 0, output_gap_attempts: 0, pending_attempts: pending },
+    unknown_attempts: pending, token_coverage: { input_gap_attempts: 0, output_gap_attempts: 0, pending_attempts: pending },
     counters: { input_tokens: tokens === null ? null : tokens === 0 ? 0 : 12970, output_tokens: tokens === null ? null : tokens === 0 ? 0 : 942, total_tokens: tokens } },
     attempts: attempts ? [{ attribution: { attempt_id: '15dd338ca745b5721c42ab16b08ff7b0', operation_id: '335d1c8eba4659fba38a8ed82ae4c129' },
       finished_at: pending ? null : '2026-10-18T10:39:56.038901Z' }] : [], buckets: [] };

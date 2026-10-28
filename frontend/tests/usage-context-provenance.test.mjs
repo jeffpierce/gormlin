@@ -25,7 +25,7 @@ const payload = { calendar_date: 'today', calendar_timezone: 'local', context_co
 const counters = { input_tokens: null, output_tokens: null, cache_read_tokens: null,
   cache_write_tokens: null, reasoning_tokens: null, total_tokens: null };
 const totals = { counters, attempts: 0, calls: 0, uncertain_calls: 0, effect_attempts: 0,
-  complete_attempts: 0, partial_attempts: 0, unknown_attempts: 0, historical_attempts: 0, unknown_billing_attempts: 0 };
+  complete_attempts: 0, partial_attempts: 0, unknown_attempts: 0 };
 const reply = {
   calendar_date: '2026-10-16', calendar_timezone: 'local', providers: [], agents: [], sessions: [],
   live: { as_of: '2026-10-16T22:00:00Z', scope: 'current_host', active_sessions: 0,
@@ -101,7 +101,7 @@ test('Source77 cancelled Ollama counter gaps survive the actual summary parser i
   const coverage = { input_gap_attempts: 1, output_gap_attempts: 1, pending_attempts: 0 };
   const measuredTotals = { ...totals, counters: { ...counters, input_tokens: 37954, output_tokens: 1314, total_tokens: 39268 },
     attempts: 4, calls: 4, effect_attempts: 4, complete_attempts: 3, unknown_attempts: 1,
-    unknown_billing_attempts: 4, token_coverage: coverage };
+    token_coverage: coverage };
   const measuredBucket = { vendor_id: 'VENDOR-OLLAMA', account_id: 'account', account_label: 'Local Ollama',
     route_instance_id: 'route', route_generation: 1, route_type_id: 'ollama', model_binding_id: '', vendor_model_id: 'qwen3:4b',
     billing_lane_id: 'lane', intended_class: 'local', observed_billing_classification: null,

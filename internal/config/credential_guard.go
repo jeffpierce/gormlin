@@ -71,7 +71,7 @@ func (a *Authority) ValidateCredentialMutation(ctx context.Context, request seam
 					return credentialConfigMismatch("credential_invalidate_enabled")
 				}
 				// The credential store owns whether the reference exists; this
-				// authority no longer reads its table (join_needs_config.go).
+				// authority does not read its table.
 				if ref.AccountID != request.AccountID || ref.SourceID != request.SourceID {
 					return credentialConfigMismatch("credential_reference_identity")
 				}

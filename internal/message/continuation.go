@@ -51,11 +51,6 @@ func (a *Authority) continuationControl(ctx context.Context, job *dispatchJob, h
 	}
 	log.Info("message: native continuation selected", "mode", decision.Mode, "reason", decision.Reason, "source_head", decision.SourceHead, "source_receipt", decision.SourceReceipt, "history_count", len(history.Entries))
 	evidence.Decision = &decision
-	instructionState, legacyDefinitions, instructionFailure := a.nativeStandingInstructions(ctx, job, history, decision)
-	if instructionFailure != nil {
-		return nil, instructionFailure
-	}
-	log.Info("message: native standing-agent attribution qualified", "format", instructionState.Format, "legacy_definition_count", len(legacyDefinitions))
 	control := &seam.ContinuationControl{}
 	callbacks := &seam.NativeContextCompactionCallbacks{}
 	var intentMu sync.Mutex
@@ -146,8 +141,7 @@ func (a *Authority) continuationControl(ctx context.Context, job *dispatchJob, h
 		callbacks = nil
 	}
 	*control = seam.ContinuationControl{
-		StandingInstructions: instructionState,
-		LegacyDefinitions:    legacyDefinitions,
+		StandingInstructions: seam.NativeStandingInstructionState{Format: seam.NativeStandingInstructionFormat},
 		Decision:             decision,
 		NativeCompaction:     callbacks,
 		Authorize: func(ctx context.Context, remote seam.RemoteContinuation) (seam.ContinuationDecision, *seam.TypedError) {

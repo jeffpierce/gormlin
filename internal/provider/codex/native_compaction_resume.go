@@ -61,8 +61,7 @@ func compactionResumeParams(req seam.DispatchRequest, decision seam.Continuation
 	if req.AgentDefinition != nil {
 		definition = req.AgentDefinition.EffectiveInstructions()
 	}
-	instructions, state, err := composeNativeStandingInstructions(definition, decision.Mode,
-		req.Continuation.StandingInstructions, req.Continuation.LegacyDefinitions)
+	instructions, state, err := composeNativeStandingInstructions(definition, req.Continuation.StandingInstructions)
 	if err != nil {
 		return nil, "", state, err
 	}
@@ -85,7 +84,6 @@ func withCompactionStandingState(decision seam.ContinuationDecision, state seam.
 		return decision
 	}
 	session := cloneObservedSession(*decision.Session, decision.Session.ProviderTurnID)
-	state = cloneNativeStandingState(state)
 	session.StandingInstructions = &state
 	decision.Session = &session
 	return decision

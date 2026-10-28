@@ -119,7 +119,6 @@ function totals(value: unknown, label: string): UsageTotals {
     token_coverage: parseUsageTokenCoverage(row.token_coverage, `${label}.token_coverage`),
     counters: counters(row.counters, `${label}.counters`), attempts: integer(row.attempts, `${label}.attempts`), calls: row.calls === undefined ? null : nullableInteger(row.calls, `${label}.calls`), uncertain_calls: row.uncertain_calls === undefined ? 0 : integer(row.uncertain_calls, `${label}.uncertain_calls`), effect_attempts: integer(row.effect_attempts, `${label}.effect_attempts`),
     complete_attempts: integer(row.complete_attempts, `${label}.complete_attempts`), partial_attempts: integer(row.partial_attempts, `${label}.partial_attempts`), unknown_attempts: integer(row.unknown_attempts, `${label}.unknown_attempts`),
-    historical_attempts: integer(row.historical_attempts, `${label}.historical_attempts`), unknown_billing_attempts: integer(row.unknown_billing_attempts, `${label}.unknown_billing_attempts`),
   };
 }
 function group(value: unknown, index: number): UsageGroup {
@@ -177,7 +176,7 @@ function typedError(value: unknown): UsageTypedError {
 }
 function emptyTotals(): UsageTotals {
   const unknown = { input_tokens: null, output_tokens: null, cache_read_tokens: null, cache_write_tokens: null, reasoning_tokens: null, total_tokens: null };
-  return { counters: unknown, attempts: 0, calls: 0, uncertain_calls: 0, effect_attempts: 0, complete_attempts: 0, partial_attempts: 0, unknown_attempts: 0, historical_attempts: 0, unknown_billing_attempts: 0 };
+  return { counters: unknown, attempts: 0, calls: 0, uncertain_calls: 0, effect_attempts: 0, complete_attempts: 0, partial_attempts: 0, unknown_attempts: 0 };
 }
 function parse(value: unknown): UsageSummaryReply {
   const row = record(value, 'summary');

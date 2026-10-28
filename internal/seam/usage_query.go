@@ -42,8 +42,6 @@ type UsageTotals struct {
 	CompleteAttempts       int                `json:"complete_attempts"`
 	PartialAttempts        int                `json:"partial_attempts"`
 	UnknownAttempts        int                `json:"unknown_attempts"`
-	HistoricalAttempts     int                `json:"historical_attempts"`
-	UnknownBillingAttempts int                `json:"unknown_billing_attempts"`
 }
 
 // Token coverage describes the displayed input/output totals independently

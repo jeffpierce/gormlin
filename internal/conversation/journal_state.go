@@ -27,10 +27,7 @@ func dispatchStatesTx(ctx context.Context, coord seam.AttachmentCoordinate) ([]s
 		// Ownership describes the current execution incarnation; the accepted
 		// origin stays immutable when a claim moves execution elsewhere.
 		owner := origin.Endpoint
-		claimed, hasClaim, err := policyExecutionEndpointTx(ctx, view.OperationID)
-		if err != nil {
-			return nil, fmt.Errorf("dispatch state %s: current executor qualification failed: %w", view.OperationID, err)
-		}
+		claimed, hasClaim := policyClaimedEndpoint(view.OperationID)
 		if hasClaim {
 			owner = claimed
 		}
