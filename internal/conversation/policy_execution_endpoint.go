@@ -3,15 +3,9 @@ package conversation
 import (
 	"context"
 
+	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
-
-// requirePolicyExecutionEndpointTx: execution ownership is the claim of the
-// in-process hold when one exists, else the original owner endpoint. The query
-// argument is unused; it stays for callers outside this file.
-func requirePolicyExecutionEndpointTx(context.Context, seam.OpaqueID, seam.SurfaceEndpoint, seam.SurfaceEndpoint) error {
-	return nil
-}
 
 // policyExecutionEndpointTx is called from files that hold no Store, so it
 // cannot see the registry's per-store claim policy; it reports the claim of the
@@ -30,21 +24,6 @@ func policyClaimedEndpoint(operationID seam.OpaqueID) (seam.SurfaceEndpoint, boo
 	return seam.SurfaceEndpoint{}, false
 }
 
-func (s *Store) requireCurrentPolicyExecutorTx(ctx context.Context, operationID seam.OpaqueID) error {
-	endpoint, claimed, _ := policyExecutionEndpointTx(ctx, operationID)
-	if !claimed {
-		return nil
-	}
-	if s.currentEndpoint == nil {
-		return policyParkMalformed("policy_current_executor_missing", nil)
-	}
-	return requirePolicyExecutionEndpointTx(ctx, operationID, endpoint, *s.currentEndpoint)
-}
-
-func validPolicyExecutorEndpoint(e seam.SurfaceEndpoint) bool {
-	return true
-}
-
 func withPolicyProvider(auth *seam.PolicyAdmissionAuthorization, provider *seam.PolicyProviderContinuation) *seam.PolicyAdmissionAuthorization {
 	if provider != nil {
 		copy := *provider
@@ -53,12 +32,13 @@ func withPolicyProvider(auth *seam.PolicyAdmissionAuthorization, provider *seam.
 	return auth
 }
 
-// QualifyPolicyProviderRuntime checks a newly leased candidate against the
-// binding the held operation was accepted with before the host adopts it.
-func (s *Store) QualifyPolicyProviderRuntime(_ context.Context, actual seam.UsageAttribution, revision seam.ConfigRevision, _ seam.NativeHomeAffinity) error {
-	if s == nil || !s.policyParksEnabled {
-		return policyParkMalformed("policy_runtime_qualifier_unavailable", nil)
-	}
+// QualifyPolicyProviderRuntime checks a provider newly leased from the live
+// configuration for a held turn against the account and payer the turn was
+// accepted with, before the message host adopts it. A turn whose hold a Stop
+// or Cancel already ended has no active hold and is not resumed. The live
+// revision the lease came from needs no comparison: the turn continues under
+// the live settings.
+func (s *Store) QualifyPolicyProviderRuntime(_ context.Context, actual seam.UsageAttribution, _ seam.ConfigRevision, home seam.NativeHomeAffinity) error {
 	policyHolds.mu.Lock()
 	h := policyHolds.activeForOperation(actual.OperationID)
 	var accepted *seam.Accepted
@@ -66,8 +46,17 @@ func (s *Store) QualifyPolicyProviderRuntime(_ context.Context, actual seam.Usag
 		accepted = h.accepted
 	}
 	policyHolds.mu.Unlock()
-	if h == nil || accepted == nil || revision.IsZero() {
+	if accepted == nil {
 		return policyParkMalformed("policy_runtime_source_missing", nil)
 	}
+	if err := config.QualifyPolicyProviderContinuation(*accepted, actual, home); err != nil {
+		s.log.Warn("conversation.policy_park.runtime_refused", "module", "conversation", "operation_id", actual.OperationID,
+			"park_id", h.id, "accepted_account_id", accepted.SelectedBinding.AccountID, "leased_account_id", actual.SelectedBinding.AccountID,
+			"leased_credential_reference_id", actual.CredentialReferenceID, "leased_billing_lane_id", actual.Metadata.BillingLaneID, "error", err)
+		return err
+	}
+	s.log.Debug("conversation.policy_park.runtime_qualified", "module", "conversation", "operation_id", actual.OperationID,
+		"park_id", h.id, "account_id", actual.SelectedBinding.AccountID, "credential_reference_id", actual.CredentialReferenceID,
+		"billing_lane_id", actual.Metadata.BillingLaneID)
 	return nil
 }

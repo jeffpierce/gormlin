@@ -4,90 +4,82 @@ import (
 	"context"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// CompletePolicyParkRaise attaches the config authority's actual receipt to a
-// raise ruling. It never applies configuration itself. The receipt source is
-// config.ReadPolicyRulingReceipt, called without a transaction: the config
-// group supplies its in-process answer at the join.
-func (s *Store) CompletePolicyParkRaise(ctx context.Context, principal, commandID seam.OpaqueID) (seam.PolicyParkRulingReceipt, error) {
-	var zero seam.PolicyParkRulingReceipt
-	if s == nil || !s.policyParksEnabled || commandID == "" {
-		return zero, journalError(seam.CodePolicyUnavailable, "policy_ruling_raise_unavailable", "Policy park ruling completion is unavailable.")
-	}
+// CompletePolicyParkRaise records what a Raise ruling's settings edit actually
+// did. The controller applies the edit through the config authority and hands
+// over that call's result in-process; this never applies configuration itself.
+// Applied: the raised rule is read back from the live configuration, kept as
+// this operation's override, and the held turn becomes ready to resume.
+// Rejected or failed: the ruling fails carrying that cause, which is returned,
+// and the turn stays parked for another ruling. A Cancel or Stop that already
+// moved the ruling off pending wins; the edit's result is only attached to it.
+func (s *Store) CompletePolicyParkRaise(_ context.Context, commandID seam.OpaqueID, applied seam.ConfigApplyReceipt, applyErr error) (seam.PolicyParkRulingReceipt, error) {
 	policyHolds.mu.Lock()
 	g, err := rulingLocked(commandID)
 	if err != nil {
 		policyHolds.mu.Unlock()
-		return zero, err
+		return seam.PolicyParkRulingReceipt{}, err
 	}
-	if g.receipt.Action != seam.PolicyParkRaise || g.command.Raise == nil || g.receipt.ConfigCommandID == "" {
-		policyHolds.mu.Unlock()
-		return zero, journalError(seam.CodeProtocolUnqualified, "policy_ruling_raise_source_invalid", "The retained ruling is not a valid Raise action.")
-	}
-	work := policyRulingWork(g)
+	patch, wasPending := *g.command.Raise, g.receipt.State == "pending"
 	policyHolds.mu.Unlock()
 
-	// The config read happens outside the registry lock: it is another group's call.
-	actual, override, err := config.ReadPolicyRulingReceipt(ctx, *work.ConfigCommand)
-	if err != nil {
-		s.log.Warn("conversation.policy_park.raise_receipt_unavailable", "module", "conversation", "command_id", commandID,
-			"config_command_id", work.ConfigCommand.CommandID, "error", err)
-		return zero, err
+	cause, failure := "", applyErr
+	if failure != nil {
+		cause = "config_apply_failed"
+	} else if applied.Outcome != "applied" {
+		cause, failure = "config_rejected", journalError(applied.ErrorCode, "policy_ruling_config_rejected", applied.Message)
 	}
-	policyHolds.mu.Lock()
-	defer policyHolds.mu.Unlock()
-	if g.receipt.State == "pending" {
-		if actual.Outcome == "rejected" {
-			if override != nil {
-				return zero, policyParkMalformed("rejected_policy_ruling_has_override", nil)
-			}
-			g.touch("failed", "config_rejected")
+	// The live settings read happens outside the registry lock: it is the
+	// config authority's call. A ruling Cancel or Stop already moved needs none.
+	var override seam.PolicyRuleOverride
+	if failure == nil && wasPending {
+		if s.standingAuthority == nil {
+			failure = journalError(seam.CodePolicyUnavailable, "policy_park_settings_unavailable", "The configuration authority is not connected.")
 		} else {
-			if actual.ResultingRevision == nil || override == nil {
-				return zero, policyParkMalformed("applied_policy_ruling_source_incomplete", nil)
-			}
-			hold := policyHolds.holds[g.receipt.ParkID]
-			if hold == nil || hold.operation != g.receipt.OperationID || hold.state != "parked" {
-				return zero, policyParkMalformed("policy_ruling_active_park_changed", nil)
-			}
-			if err = retainPolicyRuleOverride(g.receipt.OperationID, commandID, actual, *override); err != nil {
-				return zero, err
-			}
-			hold.touch("ready")
-			g.touch("ready", "")
+			override, failure = s.standingAuthority.RaisedPolicyRule(patch)
+		}
+		if failure != nil {
+			cause = "raised_rule_unavailable"
 		}
 	}
-	receipt := actual
-	g.receipt.ConfigReceipt = &receipt
-	g.receipt.UpdatedAt = time.Now().UTC()
-	s.log.Info("conversation.policy_park.raise_completed", "module", "conversation", "command_id", commandID,
+
+	policyHolds.mu.Lock()
+	defer policyHolds.mu.Unlock()
+	if applyErr == nil {
+		receipt := applied
+		g.receipt.ConfigReceipt = &receipt
+	}
+	resumed := false
+	if g.receipt.State == "pending" {
+		if failure != nil {
+			g.touch("failed", cause)
+		} else {
+			override.RulingCommandID, override.ConfigCommandID = commandID, g.receipt.ConfigCommandID
+			retainPolicyRuleOverride(g.receipt.OperationID, override)
+			policyHolds.holds[g.receipt.ParkID].touch("ready")
+			g.touch("ready", "")
+			resumed = true
+		}
+	} else {
+		g.receipt.UpdatedAt = time.Now().UTC()
+	}
+	log := s.log.Info
+	if failure != nil {
+		log = s.log.Warn
+	}
+	log("conversation.policy_park.raise_completed", "module", "conversation", "receipt", true, "command_id", commandID,
 		"park_id", g.receipt.ParkID, "operation_id", g.receipt.OperationID, "config_command_id", g.receipt.ConfigCommandID,
-		"config_receipt_id", actual.ReceiptID, "config_outcome", actual.Outcome, "ruling_state", g.receipt.State)
-	return g.receipt, nil
+		"config_receipt_id", applied.ReceiptID, "config_outcome", applied.Outcome, "config_revision", override.ConfigRevision,
+		"ruling_state", g.receipt.State, "park_ready", resumed, "cause", cause, "error", failure)
+	return g.receipt, failure
 }
 
 // retainPolicyRuleOverride records the edited rule an applied raise consented
-// to. Caller holds policyHolds.mu.
-func retainPolicyRuleOverride(operationID, commandID seam.OpaqueID, receipt seam.ConfigApplyReceipt, override seam.PolicyRuleOverride) error {
-	override.RulingCommandID = commandID
-	if policyOverrideRuleCount(override) != 1 {
-		return policyParkMalformed("policy_ruling_override_shape_invalid", nil)
-	}
-	kind, policyID := "count", ""
-	switch {
-	case override.CountRule != nil:
-		policyID = override.CountRule.PolicyID
-	case override.TimeRule != nil:
-		kind, policyID = "time", override.TimeRule.PolicyID
-	default:
-		kind, policyID = "money", override.MoneyRule.PolicyID
-	}
-	if policyID == "" {
-		return policyParkMalformed("policy_ruling_override_identity_invalid", nil)
-	}
+// to, replacing an earlier raise of the same rule. Caller holds policyHolds.mu.
+func retainPolicyRuleOverride(operationID seam.OpaqueID, override seam.PolicyRuleOverride) {
+	kind, policyID := policyOverrideKey(override)
 	kept := policyHolds.overrides[operationID][:0:0]
 	for _, o := range policyHolds.overrides[operationID] {
 		if k, id := policyOverrideKey(o); k != kind || id != policyID {
@@ -95,7 +87,6 @@ func retainPolicyRuleOverride(operationID, commandID seam.OpaqueID, receipt seam
 		}
 	}
 	policyHolds.overrides[operationID] = append(kept, override)
-	return nil
 }
 
 func policyOverrideKey(o seam.PolicyRuleOverride) (string, string) {
@@ -108,14 +99,4 @@ func policyOverrideKey(o seam.PolicyRuleOverride) (string, string) {
 		return "money", o.MoneyRule.PolicyID
 	}
 	return "", ""
-}
-
-func policyOverrideRuleCount(override seam.PolicyRuleOverride) int {
-	count := 0
-	for _, present := range []bool{override.CountRule != nil, override.TimeRule != nil, override.MoneyRule != nil} {
-		if present {
-			count++
-		}
-	}
-	return count
 }

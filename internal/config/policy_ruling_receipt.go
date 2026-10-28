@@ -1,110 +1,43 @@
 package config
 
 import (
-	"context"
-	"database/sql"
-	"log/slog"
-
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// PolicyRulingReceiptReader is kept for the ReadPolicyRulingReceipt signature.
-type PolicyRulingReceiptReader interface {
-	QueryRow(context.Context, string, ...any) *sql.Row
-	Query(context.Context, string, ...any) (*sql.Rows, error)
-}
-
-// ReadPolicyRulingReceipt used to prove that a ruling's config command was the
-// actual retained config action. Config actions are no longer retained
-// (receipts are deleted), so there is nothing to prove it against: it fails at
-// the point of cause. The caller (policy ruling) must stop requiring a retained
-// config receipt; see join_needs_config.go.
-func ReadPolicyRulingReceipt(_ context.Context, command seam.ConfigApplyCommand) (seam.ConfigApplyReceipt, *seam.PolicyRuleOverride, error) {
-	slog.Warn("policy ruling config receipt requested but receipts are not retained", "module", "config",
-		"command_id", command.CommandID, "cause", "config_receipts_deleted")
-	return seam.ConfigApplyReceipt{}, nil, errPolicyRulingReceiptsDeleted()
-}
-
-func normalizedRequestRulingRule(base Config, authored seam.RequestLimitRule) (*seam.RequestLimitRule, bool, error) {
-	if err := validateAuthoredRequestLimit(base, authored); err != nil {
-		return nil, false, err
+// RaisedPolicyRule reads back the rule a Raise ruling's applied settings edit
+// left in the live configuration, stamped with the live revision. The ruling
+// calls it right after the edit applied. If another edit of the same rule
+// landed in between, that newer setting is the operator's and is what the held
+// turn continues under. A limit edit replaces the first rule with its policy
+// ID, so that is the one read back.
+func (a *Authority) RaisedPolicyRule(patch seam.ConfigPatch) (seam.PolicyRuleOverride, error) {
+	live, err := a.activeSnapshot()
+	if err != nil {
+		return seam.PolicyRuleOverride{}, err
 	}
-	candidate := cloneConfig(base)
-	rule := authored
-	rule.InactiveReason = ""
-	found := false
-	for i := range candidate.RequestLimits {
-		if candidate.RequestLimits[i].PolicyID == rule.PolicyID {
-			candidate.RequestLimits[i], found = rule, true
-			break
+	out := seam.PolicyRuleOverride{ConfigRevision: seam.ConfigRevisionInt(int64(live.Revision))}
+	switch {
+	case patch.RequestLimit != nil:
+		out.CountRule = firstPolicyRule(live.Config.RequestLimits, func(r seam.RequestLimitRule) bool { return r.PolicyID == patch.RequestLimit.PolicyID })
+	case patch.TimeLimit != nil:
+		out.TimeRule = firstPolicyRule(live.Config.TimeLimits, func(r seam.TimeLimitRule) bool { return r.PolicyID == patch.TimeLimit.PolicyID })
+	case patch.MoneyLimit != nil:
+		out.MoneyRule = firstPolicyRule(live.Config.MoneyLimits, func(r seam.MoneyLimitRule) bool { return r.PolicyID == patch.MoneyLimit.PolicyID })
+	}
+	if out.CountRule == nil && out.TimeRule == nil && out.MoneyRule == nil {
+		a.log.Warn("raised policy rule not in live settings", "module", "config", "revision", live.Revision,
+			"count_rule", patch.RequestLimit != nil, "time_rule", patch.TimeLimit != nil, "money_rule", patch.MoneyLimit != nil)
+		return seam.PolicyRuleOverride{}, configError(seam.CodePolicyUnavailable, "policy_ruling_raised_rule_missing",
+			"The raised limit is not in the saved settings, so the held turn was not resumed.")
+	}
+	return out, nil
+}
+
+func firstPolicyRule[T any](rules []T, match func(T) bool) *T {
+	for _, rule := range rules {
+		if match(rule) {
+			return &rule
 		}
 	}
-	if !found {
-		candidate.RequestLimits = append(candidate.RequestLimits, rule)
-	}
-	normalized, _ := normalizeRequestLimits(candidate)
-	matched, ok := uniqueRequestRule(normalized, rule.PolicyID)
-	return matched, ok, nil
-}
-
-func normalizedTimeRulingRule(base Config, authored seam.TimeLimitRule) (*seam.TimeLimitRule, bool, error) {
-	if err := validateAuthoredTimeLimit(base, authored); err != nil {
-		return nil, false, err
-	}
-	candidate := cloneConfig(base)
-	rule := authored
-	rule.InactiveReason = ""
-	found := false
-	for i := range candidate.TimeLimits {
-		if candidate.TimeLimits[i].PolicyID == rule.PolicyID {
-			candidate.TimeLimits[i], found = rule, true
-			break
-		}
-	}
-	if !found {
-		candidate.TimeLimits = append(candidate.TimeLimits, rule)
-	}
-	normalized, _ := normalizeTimeLimits(candidate)
-	matched, ok := uniqueTimeRule(normalized, rule.PolicyID)
-	return matched, ok, nil
-}
-
-func uniqueRequestRule(rules []seam.RequestLimitRule, policyID string) (*seam.RequestLimitRule, bool) {
-	var match *seam.RequestLimitRule
-	for i := range rules {
-		if rules[i].PolicyID == policyID {
-			if match != nil {
-				return nil, false
-			}
-			copyRule := rules[i]
-			match = &copyRule
-		}
-	}
-	return match, match != nil
-}
-
-func uniqueTimeRule(rules []seam.TimeLimitRule, policyID string) (*seam.TimeLimitRule, bool) {
-	var match *seam.TimeLimitRule
-	for i := range rules {
-		if rules[i].PolicyID == policyID {
-			if match != nil {
-				return nil, false
-			}
-			copyRule := rules[i]
-			match = &copyRule
-		}
-	}
-	return match, match != nil
-}
-
-func sameRequestRule(a, b seam.RequestLimitRule) bool {
-	return a.PolicyID == b.PolicyID && a.Scope == b.Scope && a.Enabled == b.Enabled &&
-		a.RequestLimit == b.RequestLimit && a.WindowStart.Equal(b.WindowStart) &&
-		a.WindowEnd.Equal(b.WindowEnd) && a.InactiveReason == b.InactiveReason
-}
-
-func sameTimeRule(a, b seam.TimeLimitRule) bool {
-	return a.PolicyID == b.PolicyID && a.Scope == b.Scope && a.Enabled == b.Enabled &&
-		a.LimitMilliseconds == b.LimitMilliseconds && a.WindowStart.Equal(b.WindowStart) &&
-		a.WindowEnd.Equal(b.WindowEnd) && a.InactiveReason == b.InactiveReason
+	return nil
 }
