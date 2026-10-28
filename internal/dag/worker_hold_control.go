@@ -27,18 +27,6 @@ func (s *Store) ReceiveHoldRuling(_ context.Context, id seam.DAGWorkerIdentity, 
 	if err != nil {
 		return seam.DAGHoldWaitReply{}, false, err
 	}
-	var owned bool
-	_ = s.readAll(func(all []*runDoc) error {
-		for _, r := range all {
-			if h := r.hold(holdID); h != nil {
-				owned = holdActorMatches(h, id)
-			}
-		}
-		return nil
-	})
-	if snap.OperationID != id.OperationID || snap.ToolCallID != id.ToolCallID || !owned {
-		return seam.DAGHoldWaitReply{}, false, invalid("hold_actor", "The worker identity does not own this hold.")
-	}
 	if snap.State == holdReleased && snap.Ruling != nil {
 		return holdReply(snap), true, nil
 	}
@@ -83,9 +71,6 @@ func (s *Store) ReceiveHoldRuling(_ context.Context, id seam.DAGWorkerIdentity, 
 // A refusal is a returned mutation with Applied=false and the cause.
 func (s *Store) RuleHold(ctx context.Context, cmd seam.DAGHoldRulingCommand) (seam.DAGHoldMutation, error) {
 	if err := validateHoldCommand(cmd); err != nil {
-		return seam.DAGHoldMutation{}, err
-	}
-	if err := s.conversations.ValidateEndpointTx(ctx, cmd.Endpoint); err != nil {
 		return seam.DAGHoldMutation{}, err
 	}
 	m := seam.DAGHoldMutation{SchemaVersion: seam.DAGHoldMutationSchema, CommandID: cmd.CommandID, TraceID: cmd.TraceID, ReceiptID: seam.NewOpaqueID(), RunID: cmd.RunID, TaskID: cmd.TaskID, AttemptID: cmd.ExpectedAttemptID, HoldID: cmd.HoldID}

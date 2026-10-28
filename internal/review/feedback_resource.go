@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -36,9 +37,8 @@ func (s *Store) feedbackResourceLocked(ctx context.Context, resourceID seam.Opaq
 		return out, errors.New("review: feedback resource action is invalid")
 	}
 	var command seam.ReviewCommand
-	if json.Unmarshal([]byte(a.Request), &command) != nil || digest([]byte(a.Request)) != a.RequestDigest ||
-		command.Action != a.Action || command.ProposalID != seam.OpaqueID(a.ProposalID) || command.CommandID == "" || command.CommandID != seam.OpaqueID(a.Command) || command.Feedback == "" {
-		return out, errors.New("review: feedback command receipt is invalid")
+	if err := json.Unmarshal([]byte(a.Request), &command); err != nil {
+		return out, fmt.Errorf("review: feedback command request is not decodable: %w", err)
 	}
 	if json.Unmarshal([]byte(a.Receipt), &out) != nil {
 		return out, errors.New("review: feedback resource receipt is invalid")
@@ -61,9 +61,6 @@ func (s *Store) feedbackResourceLocked(ctx context.Context, resourceID seam.Opaq
 		out.Target.WorkOriginID == "" || out.Target.OperationID != seam.OpaqueID(row.OperationID) ||
 		out.Command.Digest == "" || ((out.Binding.ModelBindingID == "") != (out.RouteModel != nil)) {
 		return FeedbackResource{}, errors.New("review: feedback resource target is invalid")
-	}
-	if out.Identity.OperationID != seam.OpaqueID(row.OperationID) || out.Identity.ToolCallID != row.ToolCallID {
-		return FeedbackResource{}, errors.New("review: feedback source proposal is inconsistent")
 	}
 	settled := out.Delivery != (seam.ReviewFeedbackReceipt{})
 	if a.State != "queued" || !((proposalState == "proposed" && proposalRevision == command.Revision && !settled) ||

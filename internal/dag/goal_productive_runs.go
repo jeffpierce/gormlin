@@ -69,15 +69,6 @@ func (s *Store) ReadGoalDAGRuns(ctx context.Context, q seam.GoalDAGRunQuery) ([]
 			if string(r.Parent.ConversationID) != snap.ConversationID || r.CallerToolCallID == "" || r.State == "" {
 				return nil, invalid("goal_runs_provenance", "A Jobs run for this accepted caller has inconsistent immutable provenance.")
 			}
-			actor, actorErr := s.acceptedDAGCallerActor(ctx, seam.OpaqueID(r.CallerOperationID), r.CallerToolCallID, q.PrincipalID)
-			if actorErr != nil {
-				return nil, actorErr
-			}
-			accepted, callerErr := s.conversations.ReadAcceptedToolCaller(ctx, actor)
-			if callerErr != nil || accepted.OperationID != seam.OpaqueID(r.CallerOperationID) || accepted.State != seam.AcceptanceAccepted ||
-				accepted.ConversationID != r.Parent.ConversationID || accepted.StandingAgentID != seam.OpaqueID(snap.StandingAgentID) {
-				return nil, invalid("goal_runs_caller", "The accepted Jobs caller does not match its canonical parent coordinates.")
-			}
 			stamp, parseErr := time.Parse(time.RFC3339Nano, r.CreatedAt)
 			if parseErr != nil {
 				return nil, invalid("goal_runs_created_at", "A Jobs run for this accepted caller has an invalid creation time.")

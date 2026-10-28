@@ -104,9 +104,6 @@ func (s *Store) holdForCall(id seam.DAGWorkerIdentity) (seam.DAGHoldSnapshot, bo
 		for _, r := range all {
 			for _, h := range r.Holds {
 				if h.Operation == string(id.OperationID) && h.ToolCallID == id.ToolCallID {
-					if !holdActorMatches(h, id) {
-						return invalid("hold_actor", "The worker identity does not own this hold.")
-					}
 					hid = h.ID
 				}
 			}

@@ -62,7 +62,7 @@ func (h *Host) reconcile(ctx context.Context, endpoint seam.SurfaceEndpoint, com
 	var replayed, runSet bool
 	err = h.book.with(func() error {
 		var e error
-		if reply, replayed, e = h.book.replayLocked(endpoint, command, requestDigest, "review: changed recovery command replay"); replayed || e != nil {
+		if reply, replayed, e = h.book.replayLocked(endpoint, command); replayed || e != nil {
 			return e
 		}
 		row, e := h.book.proposal(string(command.ProposalID), string(endpoint.PrincipalID))

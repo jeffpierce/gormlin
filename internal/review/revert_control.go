@@ -23,7 +23,7 @@ func (h *Host) admitRevert(ctx context.Context, endpoint seam.SurfaceEndpoint, c
 	var replayed bool
 	err = h.book.with(func() error {
 		var e error
-		if reply, replayed, e = h.book.replayLocked(endpoint, command, requestDigest, "review: changed revert command replay"); replayed || e != nil {
+		if reply, replayed, e = h.book.replayLocked(endpoint, command); replayed || e != nil {
 			return e
 		}
 		row, e := h.book.proposal(string(command.ProposalID), string(endpoint.PrincipalID))
@@ -62,7 +62,7 @@ func (h *Host) admitRevert(ctx context.Context, endpoint seam.SurfaceEndpoint, c
 		var e error
 		// Recheck replay after the filesystem read: two identical callers may have
 		// reached capture, but only one command may become queued work.
-		if reply, replayed, e = h.book.replayLocked(endpoint, command, requestDigest, "review: changed revert command replay"); replayed || e != nil {
+		if reply, replayed, e = h.book.replayLocked(endpoint, command); replayed || e != nil {
 			return e
 		}
 		row, e := h.book.proposal(string(command.ProposalID), string(endpoint.PrincipalID))
