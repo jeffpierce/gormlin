@@ -28,9 +28,6 @@ func (a *Authority) Resolve(ctx context.Context, request ResolveRequest) (Resolv
 		ReferenceID: request.ReferenceID, AccountID: request.AccountID,
 		RouteInstanceID: request.RouteInstanceID, RouteTypeID: request.RouteTypeID,
 		Mode: request.Mode, ExpectedCredentialClass: request.ExpectedCredentialClass,
-		ExpectedSourceRevision:    request.ExpectedSourceRevision,
-		ExpectedReferenceRevision: request.ExpectedReferenceRevision,
-		ExpectedGrantRevision:     request.ExpectedGrantRevision,
 		ExpectedGeneration:        request.ExpectedGeneration,
 		HistoricalGeneration:      request.HistoricalGeneration,
 	}

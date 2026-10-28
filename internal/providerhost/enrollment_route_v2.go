@@ -72,21 +72,15 @@ func (a *EnrollmentAdmin) enrollProviderRoute(ctx context.Context, request seam.
 	prepared := false
 	delay := 25 * time.Millisecond
 	for {
-		_, committed, observeErr := a.resources.Activation.LookupProviders(ctx, command)
-		if observeErr != nil {
-			return out, observeErr
+		command, err = a.refreshRouteEnrollmentIntent(ctx, request, endpoint, digest, command)
+		if err != nil {
+			return out, err
 		}
-		if !committed {
-			command, err = a.refreshRouteEnrollmentIntent(ctx, request, endpoint, digest, command)
-			if err != nil {
+		if before != nil && !prepared {
+			if err = before(ctx); err != nil {
 				return out, err
 			}
-			if before != nil && !prepared {
-				if err = before(ctx); err != nil {
-					return out, err
-				}
-				prepared = true
-			}
+			prepared = true
 		}
 		request.ExpectedRevision = command.Config.ExpectedRevision
 		receipt, applyErr := a.resources.Activation.ApplyProviders(ctx, command)

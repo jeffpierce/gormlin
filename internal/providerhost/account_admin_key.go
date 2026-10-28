@@ -148,7 +148,7 @@ func (a *AccountAdmin) planReplaceKey(ctx context.Context, snapshot config.Snaps
 		}
 		command.Credentials[i].Replace = &credentialauthority.ReplaceSourceRequest{CommandID: string(seam.NewOpaqueID()),
 			SourceID: ref.SourceID, AccountID: request.AccountID, Kind: keyed.protectedKind,
-			Ownership: credentialauthority.OwnershipVendorObserver, Locator: locator, ExpectedSourceRevision: target.ExpectedSourceRevision}
+			Ownership: credentialauthority.OwnershipVendorObserver, Locator: locator}
 		planned = true
 	}
 	if !planned && convert {

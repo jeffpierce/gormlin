@@ -1,8 +1,6 @@
 package provideractivation
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"github.com/jeffpierce/gormlin/internal/credentialauthority"
 )
@@ -16,7 +14,6 @@ func copyProviderCommand(input ProviderCommand) (ProviderCommand, error) {
 	if err = json.Unmarshal(raw, &cmd); err != nil {
 		return cmd, failure("provider_command_encoding")
 	}
-	cmd.legacyGrantEncoding = input.legacyGrantEncoding
 	cmd.control = input.control
 	seen := map[string]bool{}
 	sourceMutations := map[string]bool{}
@@ -49,14 +46,5 @@ func copyProviderCommand(input ProviderCommand) (ProviderCommand, error) {
 	if err != nil {
 		return cmd, err
 	}
-	if cmd.legacyGrantEncoding && cmd.Config.CredentialPlanDigest != "" {
-		return cmd, nil
-	}
-	raw, err = providerCredentialPlanBytes(cmd)
-	if err != nil {
-		return cmd, err
-	}
-	sum := sha256.Sum256(raw)
-	cmd.Config.CredentialPlanDigest = hex.EncodeToString(sum[:])
 	return cmd, nil
 }

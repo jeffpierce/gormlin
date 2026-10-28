@@ -11,7 +11,6 @@ const (
 	SourceClassPastedKey     = "pasted_key"
 	SourceClassSignInFile    = "sign_in_file"
 	SourceClassLocalEndpoint = "local_endpoint"
-	SourceClassUnknown       = "unknown"
 )
 
 // maxSourceSummaries bounds one listing; the provider graph itself is bounded
@@ -36,25 +35,25 @@ type SourceSummary struct {
 }
 
 // SourceClassForLocator maps a locator kind onto its source class.
-func SourceClassForLocator(kind string) string {
+func SourceClassForLocator(kind string) (string, error) {
 	switch kind {
 	case "environment":
-		return SourceClassEnvironment
+		return SourceClassEnvironment, nil
 	case "protected_material":
-		return SourceClassPastedKey
+		return SourceClassPastedKey, nil
 	case "file":
-		return SourceClassSignInFile
+		return SourceClassSignInFile, nil
 	case "endpoint":
-		return SourceClassLocalEndpoint
+		return SourceClassLocalEndpoint, nil
 	default:
-		return SourceClassUnknown
+		return "", validationFailure("source_locator_kind")
 	}
 }
 
 // ReadSourceSummaries lists every enrolled source's non-secret summary. It is a
 // settings read: it observes no source, reads no file or variable, and
-// performs no provider work. A row whose locator cannot be decoded is still
-// listed, with class unknown, so a bad row is visible rather than hidden.
+// performs no provider work. A source whose locator kind is not one of the four
+// enrollable kinds fails the listing with that cause.
 func (a *Authority) ReadSourceSummaries(_ context.Context) ([]SourceSummary, error) {
 	if a == nil {
 		return nil, validationFailure("authority_missing")
@@ -68,7 +67,11 @@ func (a *Authority) ReadSourceSummaries(_ context.Context) ([]SourceSummary, err
 			break
 		}
 		row := SourceSummary{SourceID: src.SourceID, AccountID: src.AccountID, Kind: src.Kind, Revision: src.Revision, Enabled: src.Enabled}
-		row.Class = SourceClassForLocator(src.Locator.Kind)
+		class, err := SourceClassForLocator(src.Locator.Kind)
+		if err != nil {
+			return nil, err
+		}
+		row.Class = class
 		row.EnvName = src.Locator.EnvName
 		if src.Locator.Kind == "file" || src.Locator.Kind == "endpoint" {
 			row.Path = src.Locator.Path

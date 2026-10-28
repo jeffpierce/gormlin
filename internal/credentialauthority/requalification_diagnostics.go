@@ -15,8 +15,7 @@ func validateRequalificationPlan(plan ActivationPlan) error {
 	if plan.Enroll != nil || plan.Replace != nil || plan.Register != nil {
 		return conflictFailure("requalify_mutation_combination")
 	}
-	if !bounded(target.SourceID, maxText) || target.ExpectedSourceRevision <= 0 ||
-		target.ExpectedReferenceRevision <= 0 || target.ExpectedGrantRevision <= 0 ||
+	if !bounded(target.SourceID, maxText) ||
 		target.ExpectedGeneration == nil || target.HistoricalGeneration != nil {
 		return validationFailure("requalify_fences_required")
 	}

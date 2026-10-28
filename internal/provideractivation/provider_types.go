@@ -53,7 +53,6 @@ type ProviderCommand struct {
 	SubjectIntents      []credentialauthority.SubjectPinIntent
 	TargetRoutes        []string
 	Excluded            map[string]providerruntime.RouteUnavailable
-	legacyGrantEncoding bool
 	control             *config.PreparedControlChange
 }
 
@@ -75,5 +74,4 @@ type providerPreparation struct {
 }
 type pendingProvider struct {
 	preparation *providerPreparation
-	receipt     config.ProviderCommandReceipt
 }

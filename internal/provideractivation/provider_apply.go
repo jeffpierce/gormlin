@@ -57,13 +57,6 @@ func (a *Authority) applyProvidersHeld(ctx context.Context, input ProviderComman
 	if err != nil {
 		return config.ProviderCommandReceipt{}, err
 	}
-	saved, found, err := a.config.LookupProviderCommand(ctx, cmd.Config)
-	if err != nil {
-		return saved, err
-	}
-	if found {
-		return a.observeProviderReplay(ctx, saved, bootstrap)
-	}
 	live := a.runtime.Diagnostics()
 	expectedRuntime := cmd.Config.ExpectedRevision
 	if bootstrap {
@@ -82,9 +75,6 @@ func (a *Authority) applyProvidersHeld(ctx context.Context, input ProviderComman
 		a.logProviderFailure("prepare", cmd.Config, "", err)
 		return config.ProviderCommandReceipt{}, err
 	}
-	if p.prepared.Replayed() {
-		return a.observeProviderReplay(ctx, p.prepared.Receipt(), bootstrap)
-	}
 	p.runtimeExpected = p.prior.Revision
 	p.bootstrap = bootstrap
 	if bootstrap {
@@ -100,7 +90,7 @@ func (a *Authority) applyProvidersHeld(ctx context.Context, input ProviderComman
 	})
 	if state == providerruntime.Unknown && entered {
 		p.credentialBatch.MarkCommitUnknown()
-		a.pendingProvider = &pendingProvider{preparation: p, receipt: receipt}
+		a.pendingProvider = &pendingProvider{preparation: p}
 		a.log.Error("provider replacement commit uncertain", "module", "config", "component", "provider-activation", "command_id", cmd.Config.CommandID, "attempt_id", p.attempt, "prior_revision", p.prior.Revision, "proposed_revision", p.next.Revision)
 		return receipt, activationErr
 	}
@@ -147,13 +137,4 @@ func (a *Authority) commitProvider(ctx context.Context, p *providerPreparation, 
 		return receipt, providerruntime.NotCommitted, err
 	}
 	return receipt, providerruntime.Committed, nil
-}
-
-func (a *Authority) observeProviderReplay(ctx context.Context, saved config.ProviderCommandReceipt, bootstrap bool) (config.ProviderCommandReceipt, error) {
-	// This only retries durable readback and consumer observation. It never
-	// reserves a generation, observes credentials or reconstructs a resource.
-	if err := a.config.ObserveProviderCommit(ctx, saved); err != nil {
-		return saved, err
-	}
-	return saved, nil
 }

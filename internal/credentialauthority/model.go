@@ -40,7 +40,6 @@ type Grant = seam.CredentialGrant
 type EnrollSourceRequest struct {
 	CommandID              string
 	ConfigRevision         seam.ConfigRevision
-	ExpectedSourceRevision int64
 	SourceID               string
 	AccountID              string
 	Kind                   string
@@ -51,7 +50,6 @@ type EnrollSourceRequest struct {
 type RegisterReferenceRequest struct {
 	CommandID                 string
 	ConfigRevision            seam.ConfigRevision
-	ExpectedReferenceRevision int64
 	ReferenceID               string
 	AccountID                 string
 	SourceID                  string
@@ -67,9 +65,6 @@ type ResolveRequest struct {
 	Mode                      seam.ExecutionMode
 	ExpectedCredentialClass   string
 	ConfigRevision            seam.ConfigRevision
-	ExpectedSourceRevision    int64
-	ExpectedReferenceRevision int64
-	ExpectedGrantRevision     int64
 	ExpectedGeneration        *int64
 	HistoricalGeneration      *int64
 }
@@ -77,7 +72,6 @@ type ResolveRequest struct {
 type InvalidateRequest struct {
 	CommandID                 string
 	ConfigRevision            seam.ConfigRevision
-	ExpectedReferenceRevision int64
 	ReferenceID               string
 	Reason                    string
 }
@@ -85,7 +79,6 @@ type InvalidateRequest struct {
 type ReplaceSourceRequest struct {
 	CommandID              string
 	ConfigRevision         seam.ConfigRevision
-	ExpectedSourceRevision int64
 	SourceID               string
 	AccountID              string
 	Kind                   string
