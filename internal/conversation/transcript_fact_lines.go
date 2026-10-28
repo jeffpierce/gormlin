@@ -1,12 +1,6 @@
 package conversation
 
-import (
-	"encoding/json"
-	"log/slog"
-	"sync"
-
-	"github.com/jeffpierce/gormlin/internal/seam"
-)
+import "encoding/json"
 
 // Transcripts written before fact lines existed state their facts on their
 // own lines: the owner on every result line (result.standing_agent_id), the
@@ -15,14 +9,12 @@ import (
 // and head facts of such a file from those lines. Nothing is written and
 // nothing is assumed: a file whose lines do not state a fact has no such fact.
 // Such a file records no title and no lineage, so its meta is its own root
-// with no title; that is reported once per file.
+// with no title.
 
 type resultLineFacts struct {
 	StandingAgentID    string `json:"standing_agent_id"`
 	ConversationHeadID string `json:"conversation_head_id"`
 }
-
-var lineageUnrecordedReported sync.Map
 
 // factFromLines derives fact name from the file's message and result lines.
 func factFromLines(conversationID string, lines []transcriptFileLine, name string) (json.RawMessage, bool) {
@@ -62,10 +54,6 @@ func factFromLines(conversationID string, lines []transcriptFileLine, name strin
 	case factMeta:
 		if _, ok := factFromLines(conversationID, lines, factRoot); !ok {
 			return nil, false
-		}
-		if _, seen := lineageUnrecordedReported.LoadOrStore(conversationID, true); !seen {
-			slog.Default().Warn("conversation transcript records no title or lineage; listed untitled as its own root",
-				"module", string(seam.ModuleConversation), "conversation_id", conversationID)
 		}
 		raw, err := json.Marshal(ConversationMeta{RootID: conversationID})
 		return raw, err == nil
