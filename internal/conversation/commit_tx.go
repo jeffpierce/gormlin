@@ -37,6 +37,9 @@ func commitPairTx(ctx context.Context, req CommitRequest) (CommitResult, error) 
 	}
 
 	newGeneration := old.Generation + 1
+	if req.UserMessage.Provenance == nil {
+		req.UserMessage.Provenance = commitProvenance(req.OperationID)
+	}
 	req.UserMessage, _, err = files.AppendMessage(ctx, Message{
 		MessageID: req.UserMessage.MessageID, ConversationID: req.ConversationID, Content: req.UserMessage.Content,
 		CreatedAt: req.UserMessage.CreatedAt, InboxItems: req.UserMessage.InboxItems, AcceptedAt: req.UserMessage.AcceptedAt,
