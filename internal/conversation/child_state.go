@@ -78,6 +78,9 @@ func (s *Store) children() (*childState, error) {
 			childLog(s).Error("conversation.child.job_unreadable", "module", "conversation", "job_id", job.ID, "state", job.State)
 			continue
 		}
+		if err := registerChildWorkOrigin(rec); err != nil {
+			return nil, fmt.Errorf("conversation: registering child assignment %s: %w", job.ID, err)
+		}
 		st.origins[rec.Admission.WorkOriginID] = rec
 	}
 	st.loaded = true
@@ -181,6 +184,9 @@ func (s *Store) saveChildOrigin(rec childOriginRecord) error {
 		CreatedAt: adm.CreatedAt, Body: body}
 	if err := s.ledger.Jobs.Write(job); err != nil {
 		return fmt.Errorf("conversation: writing child assignment job %s: %w", job.ID, err)
+	}
+	if err := registerChildWorkOrigin(rec); err != nil {
+		return fmt.Errorf("conversation: registering child origin %s: %w", adm.WorkOriginID, err)
 	}
 	st.mu.Lock()
 	st.origins[adm.WorkOriginID] = rec

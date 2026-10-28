@@ -19,6 +19,7 @@ func (w *windowStartup) composeReview(ctx context.Context, d windowDeps, workers
 	}
 	storeAuthority := review.NewStore(d.ledger, workers, w.store, w.log)
 	storeAuthority.SetConversationStore(w.store)
+	storeAuthority.SetTaskTitleReader(workers)
 	store := storeAuthority.UseAgentNames(d.configAuthority)
 	artifacts := runartifacts.NewStore(d.ledger, *w.objects, w.store, workers, func() runartifacts.EditorConfig {
 		snapshot := d.configAuthority.Current()

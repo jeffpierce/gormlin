@@ -2,45 +2,196 @@ package conversation
 
 import (
 	"context"
-	"errors"
+	"encoding/json"
+	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Join stubs owned by the work join agent.
+// Work-domain join: the readers child capture, policy resume and message
+// producers need, answered from the work registry (work_state.go), the child
+// state (child_state.go) and the dispatch journal (journal_book.go).
 
-// joinChildOutcomeCandidates: retained outcome sources of a child origin after
-// a cursor key (provider result, conversation result, decision, ...).
-func joinChildOutcomeCandidates(_ context.Context, _ seam.OpaqueID, _ string, _ int) ([]seam.ChildOutcomeSource, error) {
-	return nil, joinNeeds("a child's retained outcome sources")
+// registerWorkOrigin is the one entry point that makes an accepted child or
+// wake origin known to the work executor (work.origins) and to live control
+// (RecordWorkOrigin). Child admission, the boot load of child assignments and
+// wake admission call it.
+func registerWorkOrigin(id seam.OpaqueID, identity seam.WorkProducerIdentity, revision int64, origin dispatchOrigin) error {
+	key, err := producerKey(identity)
+	if err != nil {
+		return err
+	}
+	work.mu.Lock()
+	work.origins[id] = workOriginEntry{key: key, revision: revision, origin: origin, producer: identity}
+	work.mu.Unlock()
+	RecordWorkOrigin(id, identity.Kind, origin.kind, string(origin.operationID), identity)
+	slog.Debug("work origin registered", "module", "conversation", "work_origin_id", id, "origin_kind", origin.kind,
+		"producer_kind", identity.Kind, "operation_id", origin.operationID)
+	return nil
 }
 
-// joinWorkInvocationRegistered: whether an operation is a registered work
-// invocation (first or continuation) of any origin.
-func joinWorkInvocationRegistered(_ context.Context, _ seam.OpaqueID) (bool, error) {
-	return false, joinNeeds("whether an operation is a registered work invocation")
+// registerChildWorkOrigin registers an admitted child from its assignment.
+func registerChildWorkOrigin(rec childOriginRecord) error {
+	adm := rec.Admission
+	return registerWorkOrigin(adm.WorkOriginID, adm.Producer, adm.ProducerRevision, dispatchOrigin{kind: "child",
+		operationID: adm.OperationID, target: adm.Child, binding: adm.Binding, routeModel: adm.RouteModel, input: rec.Command.Input})
 }
 
-// joinConversationResultAnchor: the accepted invocation of this origin that
-// precedes a later accepted operation in the same conversation, with the
-// conversation sequence of both accepted frames.
-func joinConversationResultAnchor(_ context.Context, _ seam.OpaqueID, _ seam.Accepted) (anchor seam.OpaqueID, anchorSequence, laterSequence int64, found bool, err error) {
-	return "", 0, 0, false, joinNeeds("the accepted invocation that anchors a supplemental child result")
+// joinChildOutcomeCandidates returns the retained outcome sources of a child
+// origin after a cursor key: admission decisions, provider results of its
+// invocations, conversation results that follow an invocation in the same
+// conversation, and an operator stop.
+func joinChildOutcomeCandidates(_ context.Context, origin seam.OpaqueID, afterKey string, limit int) ([]seam.ChildOutcomeSource, error) {
+	var out []seam.ChildOutcomeSource
+	add := func(kind string, op, receipt, decision seam.OpaqueID) {
+		key := kind + ":" + string(receipt)
+		if key <= afterKey || receipt == "" {
+			return
+		}
+		out = append(out, seam.ChildOutcomeSource{Key: key, Source: seam.ChildResultSource{Kind: kind, OperationID: op, ReceiptID: receipt, DecisionCommandID: decision}})
+	}
+	work.mu.Lock()
+	for k, d := range work.decisions {
+		if k.origin == origin {
+			add(childSourceAdmission, d.Observation.OperationID, d.ReceiptID, d.Command.CommandID)
+		}
+	}
+	stop, stopped := work.stops[origin]
+	ops := invocationOperationsLocked(origin)
+	registered := registeredOperationsLocked()
+	work.mu.Unlock()
+	if stopped {
+		add(childSourceOperatorStop, stop.receipt.LatestOperationID, stop.receipt.StopID, "")
+	}
+	for _, op := range ops {
+		if receipt, ok := resultReceipt(op); ok {
+			add(childSourceProvider, op, receipt, "")
+		}
+		for _, later := range laterAccepted(op) {
+			if registered[later] {
+				continue
+			}
+			if receipt, ok := resultReceipt(later); ok {
+				add(childSourceConversation, later, receipt, "")
+			}
+		}
+	}
+	slog.Debug("child outcome candidates", "module", "conversation", "work_origin_id", origin, "after_key", afterKey, "candidates", len(out), "limit", limit)
+	return out, nil
 }
 
-// policyParkRuntimeSources needs the accepted general settings, the working
-// turn sequence of the operation and the next stream sequence of the resumed
-// stream. Those live with the config, working-turn and stream groups; until the
-// join supplies them a resume stops here with the missing source named.
-func (s *Store) policyParkRuntimeSources(_ context.Context, operationID, streamID seam.OpaqueID, revision uint64, _ seam.PolicyParkCheckpoint) (seam.PolicyParkRuntime, error) {
-	s.log.Error("conversation.policy_park.runtime_sources_missing", "module", "conversation", "operation_id", operationID,
-		"stream_id", streamID, "config_revision", revision)
-	return seam.PolicyParkRuntime{}, journalError(seam.CodePolicyUnavailable, "join_needs_policy_park_runtime_sources",
-		"Resuming a held turn needs the accepted general settings, working turns and stream cursor from their owners.")
+// joinWorkInvocationRegistered reports whether an operation is a registered
+// work invocation (first or continuation) of any origin.
+func joinWorkInvocationRegistered(_ context.Context, operation seam.OpaqueID) (bool, error) {
+	work.mu.Lock()
+	defer work.mu.Unlock()
+	return registeredOperationsLocked()[operation], nil
 }
 
-// readWorkOriginProducer: work-origin owner provides the producer identity and
-// origin kind of a work origin id.
+// joinConversationResultAnchor finds the newest accepted invocation of this
+// origin whose accepted frame precedes the later accepted operation's frame in
+// the same conversation, with both conversation sequences.
+func joinConversationResultAnchor(_ context.Context, origin seam.OpaqueID, later seam.Accepted) (anchor seam.OpaqueID, anchorSequence, laterSequence int64, found bool, err error) {
+	laterFrame, ok := operationFrame(later.OperationID, "accepted")
+	if !ok || laterFrame.ConversationID != later.ConversationID {
+		slog.Debug("conversation result anchor: later accepted frame not retained", "module", "conversation", "work_origin_id", origin, "operation_id", later.OperationID)
+		return "", 0, 0, false, nil
+	}
+	laterSequence = laterFrame.ConversationSequence
+	work.mu.Lock()
+	ops := invocationOperationsLocked(origin)
+	work.mu.Unlock()
+	for _, op := range ops {
+		frame, ok := operationFrame(op, "accepted")
+		if !ok || frame.ConversationID != later.ConversationID || frame.ConversationSequence >= laterSequence {
+			continue
+		}
+		if !found || frame.ConversationSequence > anchorSequence {
+			anchor, anchorSequence, found = op, frame.ConversationSequence, true
+		}
+	}
+	slog.Debug("conversation result anchor", "module", "conversation", "work_origin_id", origin, "operation_id", later.OperationID,
+		"anchor_operation_id", anchor, "anchor_sequence", anchorSequence, "later_sequence", laterSequence, "found", found)
+	return anchor, anchorSequence, laterSequence, found, nil
+}
+
+// readWorkOriginProducer returns the producer identity and origin kind of a
+// registered work origin.
 func readWorkOriginProducer(_ context.Context, originID seam.OpaqueID) (seam.WorkProducerIdentity, string, error) {
-	return seam.WorkProducerIdentity{}, "", errors.New("join need: work-origin owner must provide producer identity for origin " + string(originID))
+	work.mu.Lock()
+	entry, ok := work.origins[originID]
+	work.mu.Unlock()
+	if !ok {
+		slog.Debug("work origin producer: origin not registered", "module", "conversation", "work_origin_id", originID)
+		return seam.WorkProducerIdentity{}, "", conversationMissing("work_origin_missing")
+	}
+	return entry.producer, entry.origin.kind, nil
+}
+
+// registeredOperationsLocked is every operation id that is a work invocation.
+// The caller holds work.mu.
+func registeredOperationsLocked() map[seam.OpaqueID]bool {
+	out := map[seam.OpaqueID]bool{}
+	for _, list := range work.invocations {
+		for _, inv := range list {
+			out[seam.OpaqueID(inv.OperationID)] = true
+		}
+	}
+	return out
+}
+
+// invocationOperationsLocked lists an origin's invocation operations in
+// sequence order. The caller holds work.mu.
+func invocationOperationsLocked(origin seam.OpaqueID) []seam.OpaqueID {
+	var out []seam.OpaqueID
+	for _, inv := range work.invocations[origin] {
+		out = append(out, seam.OpaqueID(inv.OperationID))
+	}
+	return out
+}
+
+// operationFrame returns an accepted operation's frame with this event key
+// from the dispatch journal, where AppendFrame keeps accepted, stream and
+// result frames.
+func operationFrame(op seam.OpaqueID, event string) (seam.ConversationFrame, bool) {
+	intent, ok := dispatchIntentFor(string(op))
+	if !ok {
+		return seam.ConversationFrame{}, false
+	}
+	for _, frame := range journalFramesAfter(intent.ConversationID, 0) {
+		if frame.OperationID == op && frame.EventKey == event {
+			return frame, true
+		}
+	}
+	return seam.ConversationFrame{}, false
+}
+
+// resultReceipt returns the receipt id named by an operation's result frame.
+func resultReceipt(op seam.OpaqueID) (seam.OpaqueID, bool) {
+	frame, ok := operationFrame(op, "result")
+	if !ok || frame.SchemaVersion != seam.SchemaResult {
+		return "", false
+	}
+	var result struct {
+		ReceiptID seam.OpaqueID `json:"receipt_id"`
+	}
+	if json.Unmarshal(frame.Payload, &result) != nil || result.ReceiptID == "" {
+		return "", false
+	}
+	return result.ReceiptID, true
+}
+
+// laterAccepted lists operations accepted after op in op's conversation.
+func laterAccepted(op seam.OpaqueID) []seam.OpaqueID {
+	first, ok := operationFrame(op, "accepted")
+	if !ok {
+		return nil
+	}
+	var out []seam.OpaqueID
+	for _, frame := range journalFramesAfter(string(first.ConversationID), first.ConversationSequence) {
+		if frame.EventKey == "accepted" && frame.OperationID != op {
+			out = append(out, frame.OperationID)
+		}
+	}
+	return out
 }

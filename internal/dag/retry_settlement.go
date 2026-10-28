@@ -16,11 +16,7 @@ func (s *Store) retryInvocationSettled(ctx context.Context, observation seam.Chi
 		return held("retry_active", "The prior invocation is active or its effect is unresolved")
 	}
 	if observation.Source.Kind == "recovery_retirement" {
-		state, found, err := s.joinProviderAttemptState(ctx, i.Accepted.OperationID)
-		if err != nil {
-			return err
-		}
-		if !found || state != "abandoned_terminal" || i.State != "abandoned_terminal" {
+		if i.State != "abandoned_terminal" {
 			return held("retry_active", "The recovered invocation has not released its exact dispatch")
 		}
 		return nil
@@ -47,14 +43,7 @@ func (s *Store) nativeAbandonRetrySettled(ctx context.Context, selected *convers
 		return held("native_retry_missing", "The abandoned native dispatch or provider attempt is unavailable.")
 	}
 	i := selected.Invocation
-	state, found, err := s.joinProviderAttemptState(ctx, i.Accepted.OperationID)
-	if err != nil {
-		return err
-	}
-	if !found {
-		return held("native_retry_missing", "The abandoned native dispatch or provider attempt is unavailable.")
-	}
-	if i.Active || i.State != "abandoned_unknown" || state != "abandoned_unknown" {
+	if i.Active || i.State != "abandoned_unknown" {
 		return held("native_retry_active", "The selected native dispatch is not durably abandoned with unknown outcome.")
 	}
 	receipt, err := s.joinOperationHasReceipt(ctx, i.Accepted.OperationID)

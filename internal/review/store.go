@@ -34,8 +34,9 @@ type Store struct {
 // SetConversationStore installs the canonical inbox authority used to qualify
 // a feedback item against its shared accepted operation.
 func (s *Store) SetConversationStore(conversations *conversation.Store) {
-	if s != nil && s.conversations == nil {
+	if s != nil && s.conversations == nil && conversations != nil {
 		s.conversations = conversations
+		setConversationEvidence(conversations)
 	}
 }
 
