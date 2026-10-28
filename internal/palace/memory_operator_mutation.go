@@ -20,7 +20,6 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 	if err := validateMemoryRequest(in); err != nil {
 		return seam.PalaceMemoryReceipt{}, memoryError(seam.CodeProtocolUnqualified, seam.PhaseValidation, seam.RetryNever, "The memory mutation is invalid.", err.Error())
 	}
-	digest := memoryRequestDigest(in)
 	writer := s.writerStamp(ctx, "MutateMemory")
 	s.mu.Lock()
 	wake := false
@@ -35,23 +34,6 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 	if err != nil {
 		s.memoryDiagnostic("error", in.CommandID, in.Database, in.Action, in.Memory.ID, "", "", "unavailable", err.Error())
 		return seam.PalaceMemoryReceipt{}, memoryError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetryExplicitPolicyOnly, "The named Palace database is unavailable.", "snapshot_unavailable")
-	}
-	receipt, found := lookupReceipt(engine.MemoryReceipts, writer, in.CommandID, func(r memoryMutationReceipt) *seam.WriterStamp { return r.Writer })
-	if found == receiptLegacy {
-		return seam.PalaceMemoryReceipt{}, s.legacyReceiptRefusal("memory", in.Database, in.CommandID, writer)
-	}
-	if found == receiptHit {
-		if receipt.RequestDigest != digest || receipt.Database != in.Database || receipt.Action != in.Action {
-			s.memoryDiagnostic("error", in.CommandID, in.Database, in.Action, in.Memory.ID, "", "", "conflict", "command_payload_conflict")
-			return seam.PalaceMemoryReceipt{}, memoryError(seam.CodeCommitConflict, seam.PhaseReconciliation, seam.RetryReconcileFirst, "The memory command conflicts with an existing receipt.", "command_payload_conflict")
-		}
-		s.memoryDiagnostic("info", in.CommandID, in.Database, in.Action, receipt.Memory.ID, "", receipt.Memory.UpdatedAt.UTC().Format(time.RFC3339Nano), "replay", "receipt_replayed")
-		s.writerDecision("memory_replay", in.Database, in.CommandID, writer, receipt.Writer)
-		s.memoryReceiptCensus(in.CommandID, in.Database, in.Action, "replay", len(engine.MemoryReceipts))
-		out := s.memoryReceiptWire(receipt, true)
-		out.EmbeddingState, out.EmbeddingCause = autoEmbedReceiptState(engine, receipt)
-		wake = out.EmbeddingState == "queued"
-		return out, nil
 	}
 	if err := memoryContext(ctx); err != nil {
 		return seam.PalaceMemoryReceipt{}, err
@@ -76,7 +58,7 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 	} else {
 		delete(candidate.AutoEmbeds, result.ID)
 	}
-	receipt = memoryMutationReceipt{CommandID: in.CommandID, RequestDigest: digest, Database: in.Database, Action: in.Action, SavedAt: now.Format(time.RFC3339Nano), Memory: detached(result), Writer: stampPtr(writer)}
+	receipt := memoryMutationReceipt{CommandID: in.CommandID, Database: in.Database, Action: in.Action, SavedAt: now.Format(time.RFC3339Nano), Memory: detached(result), Writer: stampPtr(writer)}
 	if candidate.MemoryReceipts == nil {
 		candidate.MemoryReceipts = map[string]memoryMutationReceipt{}
 	}
@@ -104,9 +86,9 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 		return seam.PalaceMemoryReceipt{}, memoryError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetryReconcileFirst, "The memory change could not be persisted.", "journal_append_failed")
 	}
 	s.memoryDiagnostic("info", in.CommandID, in.Database, in.Action, result.ID, in.ExpectedUpdatedAt, result.UpdatedAt.UTC().Format(time.RFC3339Nano), "applied", "journal_persisted")
-	s.writerDecision("memory_"+in.Action, in.Database, in.CommandID, writer, nil)
+	s.writerDecision("memory_"+in.Action, in.Database, in.CommandID, writer)
 	s.memoryReceiptRetention(in.CommandID, in.Database, in.Action, retention)
-	out := s.memoryReceiptWire(receipt, false)
+	out := s.memoryReceiptWire(receipt)
 	out.EmbeddingState, out.EmbeddingCause = autoEmbedReceiptState(candidate, receipt)
 	wake = in.Action == "save"
 	if wake {
@@ -124,16 +106,6 @@ func missingReceiptKeys(before, after map[string]memoryMutationReceipt) []string
 	}
 	sort.Strings(removed)
 	return removed
-}
-
-// memoryReceiptCensus records the durable command-receipt population a replay
-// leaves behind. Retention only evicts on the write path — "no eviction on a
-// read path" — so a replay reports the population unchanged; see
-// memoryReceiptRetention for what a write records.
-func (s *Store) memoryReceiptCensus(commandID, database, action, outcome string, receipts int) {
-	s.semanticDiagnostic("info", "palace memory receipt census", "action", "memory_receipts",
-		"command_id", commandID, "database", database, "memory_action", action,
-		"outcome", outcome, "receipts", receipts)
 }
 
 // memoryReceiptRetention records what contracts/catalog/command-receipt-retention.v1.md's
@@ -254,9 +226,9 @@ func filterEdges(edges []*Edge, id int64, target bool) []*Edge {
 	return out
 }
 
-func (s *Store) memoryReceiptWire(in memoryMutationReceipt, replayed bool) seam.PalaceMemoryReceipt {
+func (s *Store) memoryReceiptWire(in memoryMutationReceipt) seam.PalaceMemoryReceipt {
 	return seam.PalaceMemoryReceipt{CommandID: in.CommandID, Database: in.Database, Action: in.Action,
-		Memory: s.memoryToWire(detached(in.Memory)), SavedAt: in.SavedAt, Replayed: replayed, WrittenBy: s.writtenBy(in.Writer)}
+		Memory: s.memoryToWire(detached(in.Memory)), SavedAt: in.SavedAt, WrittenBy: s.writtenBy(in.Writer)}
 }
 
 var _ seam.PalaceMemoryService = (*Store)(nil)

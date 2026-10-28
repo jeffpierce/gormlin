@@ -257,8 +257,8 @@ func unavailable(message string) error {
 // ERR-PROTOCOL-UNQUALIFIED for an invalid request or an absent/unverified
 // backup receipt (cause backup_receipt_required), ERR-ROUTE-UNAVAILABLE for an
 // absent, unreadable or catalog-mismatched database, and ERR-COMMIT-CONFLICT for
-// a conflicting command key or a persistence failure. This leaf classifies
-// nothing it did not decide, so a caller can tell a conflicting replay from a
+// a persistence failure. This leaf classifies
+// nothing it did not decide, so a caller can tell a commit failure from a
 // held gate without parsing a message.
 func serviceError(err error) error {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {

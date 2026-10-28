@@ -103,10 +103,6 @@ var graphRefusalByCause = map[string]seam.RefusalCause{
 	"graph_seeds_bound_exceeded":     seam.RefusalRequestTooLarge,
 	"crosslink_bound_exceeded":       seam.RefusalRequestTooLarge,
 
-	// revision-conflict: "A compare-and-set or commit lost a race to another
-	// writer." A replayed command id whose payload differs is that conflict.
-	"command_payload_conflict": seam.RefusalRevisionConflict,
-
 	// internal-error: "Classified refusal of last resort: the producer has no
 	// narrower value." A malformed stored snapshot, an exhausted revision
 	// counter and a failed persist are all host-side faults with no narrower

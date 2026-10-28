@@ -72,29 +72,7 @@ func (m *MaintenanceService) RepairPalace(ctx context.Context, in seam.PalaceMai
 		return seam.PalaceMaintenanceRepairReceipt{}, err
 	}
 	digest := maintenanceRequestDigest(in)
-
-	// Replay before any freshness or gate check, as the memory and graph commands
-	// do: an exact repeat of a persisted command returns its original receipt with
-	// no second effect, including after a reopen.
 	writer := m.store.writerStamp(ctx, "RepairPalace")
-	stored, found := m.store.lookupMaintenanceReceipt(in.Database, in.CommandID, writer)
-	if found == receiptLegacy {
-		return seam.PalaceMaintenanceRepairReceipt{}, m.store.legacyReceiptRefusal("maintenance", in.Database, in.CommandID, writer)
-	}
-	if found == receiptHit {
-		if stored.RequestDigest != digest || stored.Family != maintenanceReceiptFamily || stored.Action != in.Action {
-			return seam.PalaceMaintenanceRepairReceipt{}, projectionError(seam.CodeCommitConflict,
-				seam.PhaseReconciliation, seam.RetryReconcileFirst,
-				"The maintenance repair command conflicts with an existing receipt.", "command_payload_conflict")
-		}
-		m.log.Info("palace maintenance repair replayed", "module", "palace", "op", "maintenance_repair",
-			"command", in.CommandID, "db", in.Database, "outcome", "replayed", "receipt", stored.CommandID,
-			"writer_kind", writer.Kind, "principal", receiptPrincipal(writer), "stored_writer", storedPrincipal(stored.Writer))
-		return seam.PalaceMaintenanceRepairReceipt{CommandID: stored.CommandID, Database: stored.Database,
-			Action: stored.Action, Outcome: seam.PalaceMaintenanceOutcomeReplayed, Cause: stored.Cause,
-			Replayed: true, RequestDigest: stored.RequestDigest, SavedAt: stored.SavedAt,
-			DryRun: in.DryRun, Confirm: in.Confirm, AddOnly: true}, nil
-	}
 
 	view, err := m.source.AcquireView(ctx, in.Database)
 	if err != nil {

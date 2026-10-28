@@ -74,7 +74,7 @@ func TestEnsurePersonalDatabaseSerializesConcurrentFirstUse(t *testing.T) {
 	}
 }
 
-func TestEnsurePersonalDatabaseReturnsTargetAndRefusesBadWriterOrCorruptExisting(t *testing.T) {
+func TestEnsurePersonalDatabaseReturnsTargetAndRefusesCorruptExisting(t *testing.T) {
 	dir := t.TempDir()
 	store, err := Open(t.Context(), dir, "gormlin", nil)
 	if err != nil {
@@ -82,11 +82,8 @@ func TestEnsurePersonalDatabaseReturnsTargetAndRefusesBadWriterOrCorruptExisting
 	}
 	agent := seam.OpaqueID("agent:writer")
 	name := personalDatabaseName(agent)
-	if got, err := store.EnsurePersonalDatabase(t.Context(), agent); err == nil || got.Database != name {
-		t.Fatalf("unstamped ensure = %+v, %v", got, err)
-	}
-	if _, err := store.EnsurePersonalDatabase(personalWriter(t.Context(), string(agent), "op-1"), agent); err != nil {
-		t.Fatal(err)
+	if got, err := store.EnsurePersonalDatabase(t.Context(), agent); err != nil || got.Database != name || !got.Created {
+		t.Fatalf("first ensure = %+v, %v", got, err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, name+".gob"), []byte("corrupt"), 0o600); err != nil {
 		t.Fatal(err)

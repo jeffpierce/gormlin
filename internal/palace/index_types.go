@@ -3,7 +3,6 @@ package palace
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -36,7 +35,7 @@ type indexIssue struct {
 }
 
 type indexRun struct {
-	RunID, CommandID, RequestDigest, Database, Archive, Mode string
+	RunID, CommandID, Database, Archive, Mode string
 	State                                                    string
 	Revision                                                 uint64
 	Attempt                                                  int
@@ -51,10 +50,10 @@ type indexRun struct {
 }
 
 type indexCommandReceipt struct {
-	CommandID, RequestDigest, Database, RunID, Action string
+	CommandID, Database, RunID, Action string
 	SavedAt                                           string
-	// Writer is the receipt's key principal and replayed provenance. nil marks
-	// a receipt stored before writer tracking (bare command_id key).
+	// Writer is recorded provenance (who wrote the entry) and the receipt's key
+	// encoding. Nothing refuses or branches on it.
 	Writer *seam.WriterStamp
 }
 
@@ -75,18 +74,6 @@ func indexError(code seam.Code, phase seam.Phase, retry seam.Retryability, messa
 	return seam.TypedError{Code: code, Phase: phase, Retryability: retry, Fallback: seam.FallbackNever,
 		Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction, Message: message,
 		UnderlyingCause: seam.UnderlyingCause{Source: "internal/palace", Type: cause, Message: cause}}
-}
-
-func indexStartDigest(in seam.PalaceIndexStart) string {
-	raw, _ := json.Marshal(in)
-	sum := sha256.Sum256(raw)
-	return hex.EncodeToString(sum[:])
-}
-
-func indexControlDigest(in seam.PalaceIndexControl) string {
-	raw, _ := json.Marshal(in)
-	sum := sha256.Sum256(raw)
-	return hex.EncodeToString(sum[:])
 }
 
 func validIndexStart(in seam.PalaceIndexStart) error {

@@ -48,12 +48,10 @@ type backupReceipt struct {
 	FirstDiffEdge               *PalaceBackupEdgeTripleLocal
 	TargetPath                  string
 	SavedAt                     string
-	// Writer is the receipt's key principal and replayed provenance. nil marks
-	// a receipt stored before writer tracking (bare command_id key).
+	// Writer is recorded provenance (who wrote the entry) and the receipt's key
+	// encoding. Nothing refuses or branches on it.
 	Writer *seam.WriterStamp
 }
-
-func backupReceiptWriter(r backupReceipt) *seam.WriterStamp { return r.Writer }
 
 type backupDatabaseResult struct {
 	Database                            string
@@ -126,17 +124,14 @@ func (s *Store) saveBackupLedger(ledger backupLedgerFile) error {
 
 // backupLedgerFindCommand reads a backup receipt by the command id an operator
 // names (the repair gate's backup_receipt_id). It is a read of verified
-// evidence, not a command: the caller's own receipt wins, otherwise the most
-// recently saved receipt carrying that command id, whoever wrote it.
-func (s *Store) backupLedgerFindCommand(commandID string, writer seam.WriterStamp) (backupReceipt, bool, error) {
+// evidence, not a command: the most recently saved receipt carrying that
+// command id.
+func (s *Store) backupLedgerFindCommand(commandID string) (backupReceipt, bool, error) {
 	backupLedgerMu.Lock()
 	defer backupLedgerMu.Unlock()
 	ledger, err := s.loadBackupLedger()
 	if err != nil {
 		return backupReceipt{}, false, err
-	}
-	if receipt, found := lookupReceipt(ledger.Receipts, writer, commandID, backupReceiptWriter); found != receiptMiss {
-		return receipt, true, nil
 	}
 	var best backupReceipt
 	found := false
@@ -164,7 +159,7 @@ func (s *Store) backupLedgerRecord(receipt backupReceipt, writer seam.WriterStam
 		return errors.New("palace: backup command id already holds a receipt")
 	}
 	ledger.Receipts[key] = receipt
-	s.writerDecision("backup_"+receipt.Action, "", receipt.CommandID, writer, nil)
+	s.writerDecision("backup_"+receipt.Action, "", receipt.CommandID, writer)
 	return s.saveBackupLedger(ledger)
 }
 

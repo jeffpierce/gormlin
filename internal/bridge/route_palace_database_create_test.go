@@ -27,9 +27,8 @@ func TestPalaceDatabaseCreateCommandReachesRealStore(t *testing.T) {
 	}
 	replay := sendCommand(t, deps, SchemaPalaceDatabaseCreate,
 		map[string]any{"command_id": "bridge-create-agents", "name": "agents", "description": "Agent sources"})
-	replayed, ok := replyInner(t, replay).(seam.PalaceDatabaseCreateReceipt)
-	if !ok || !replayed.Replayed || replayed.SavedAt != receipt.SavedAt {
-		t.Fatalf("bridge replay = %+v", replay.payload)
+	if got := refusal(t, replay); got.Code != seam.CodeCommitConflict {
+		t.Fatalf("repeat create of an existing database = %+v", got)
 	}
 }
 

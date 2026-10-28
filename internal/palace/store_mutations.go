@@ -50,7 +50,7 @@ func (s *Store) Set(ctx context.Context, database string, input seam.PalaceMemor
 	if err := s.appendMemoryJournalLocked(database, engine, candidate, journalFrame{Action: "save", Memory: memory}); err != nil {
 		return seam.PalaceMemory{}, err
 	}
-	s.writerDecision("memory_set", database, "", writer, nil)
+	s.writerDecision("memory_set", database, "", writer)
 	return s.memoryToWire(memory), nil
 }
 
@@ -105,7 +105,7 @@ func (s *Store) Delete(ctx context.Context, database string, id int64) error {
 		return err
 	}
 	// This path keeps no receipt; the log line is the record of who deleted.
-	s.writerDecision("memory_delete", database, "", writer, nil)
+	s.writerDecision("memory_delete", database, "", writer)
 	return nil
 }
 

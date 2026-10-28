@@ -140,10 +140,6 @@ var projectionRefusalByCause = map[string]seam.RefusalCause{
 	"recall_archive_invalid":       seam.RefusalMalformedRequest,
 	"recall_graph_top_n_invalid":   seam.RefusalMalformedRequest,
 	"bootstrap_scope_invalid":      seam.RefusalMalformedRequest,
-
-	// revision-conflict: "A compare-and-set or commit lost a race to another
-	// writer." A replayed command id whose payload differs is that conflict.
-	"command_payload_conflict": seam.RefusalRevisionConflict,
 }
 
 // projectionRefusalCodePhase keys the fallback layer. Both halves matter for the

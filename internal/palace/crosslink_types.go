@@ -113,17 +113,15 @@ func (e *CrossDBEdge) clone() *CrossDBEdge {
 }
 
 // crosslinkMutationReceipt is the durable effect receipt for one crosslink
-// command, keyed by command id inside the catalog file. RequestDigest is the
-// exact normalized request, so a replay of the same payload returns this
-// receipt and a conflicting payload at the same key refuses.
+// command, keyed by command id inside the catalog file.
 //
 // StoredStrength and StrengthClamped carry ruling 22: when the written strength
 // exceeds 1 the hop reads confidence 1 and this receipt keeps the exact stored
 // number. ExistingID and ExistingCreatedAt are set only for the already-present
 // outcome, which applies nothing and advances no revision.
 type crosslinkMutationReceipt struct {
-	CommandID, RequestDigest, Family string
-	Action                           string
+	CommandID, Family string
+	Action            string
 	SourceDB                         string
 	SourceID                         int64
 	TargetDB                         string
@@ -138,12 +136,10 @@ type crosslinkMutationReceipt struct {
 	SavedAt, ExistingCreatedAt       string
 	ExistingID                       int64
 	AlreadyPresent                   bool
-	// Writer is the receipt's key principal and replayed provenance. nil marks
-	// a receipt stored before writer tracking (bare command_id key).
+	// Writer is recorded provenance (who wrote the entry) and the receipt's key
+	// encoding. Nothing refuses or branches on it.
 	Writer *seam.WriterStamp
 }
-
-func crosslinkReceiptWriter(r crosslinkMutationReceipt) *seam.WriterStamp { return r.Writer }
 
 // crosslinkReceiptKey is the key a stored receipt lives under: composite for a
 // writer-tracked receipt, the bare command id for a legacy one.
@@ -151,15 +147,8 @@ func crosslinkReceiptKey(r crosslinkMutationReceipt) string {
 	return receiptKeyFor(r.Writer, r.CommandID)
 }
 
-// databasePair is the receipt's routing identity for the replay check: a
-// command id is only a replay of the same command when the database pair and
-// action match too.
-func (r crosslinkMutationReceipt) databasePair() (string, string) { return r.SourceDB, r.TargetDB }
-
-// crosslinkReceiptWire renders a durable receipt onto the wire. replayed is the
-// caller's fact, not the receipt's: the same stored row answers a first reply
-// and a retry, and only the caller knows which one this is.
-func (s *Store) crosslinkReceiptWire(in crosslinkMutationReceipt, replayed bool) seam.PalaceCrosslinkReceipt {
+// crosslinkReceiptWire renders a durable receipt onto the wire.
+func (s *Store) crosslinkReceiptWire(in crosslinkMutationReceipt) seam.PalaceCrosslinkReceipt {
 	out := seam.PalaceCrosslinkReceipt{
 		CommandID: in.CommandID, Action: in.Action,
 		SourceDB: in.SourceDB, SourceID: in.SourceID,
@@ -167,7 +156,7 @@ func (s *Store) crosslinkReceiptWire(in crosslinkMutationReceipt, replayed bool)
 		RelationType: in.RelationType, Class: int(in.Class), Bidirectional: in.Bidirectional,
 		Added: int(in.Added), Removed: int(in.Removed),
 		CrosslinkRevision: in.CrosslinkRevision, SavedAt: in.SavedAt,
-		Replayed: replayed, AlreadyPresent: in.AlreadyPresent,
+		AlreadyPresent: in.AlreadyPresent,
 		ExistingID: in.ExistingID, ExistingCreatedAt: in.ExistingCreatedAt,
 		WrittenBy: s.writtenBy(in.Writer),
 	}

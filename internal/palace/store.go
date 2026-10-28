@@ -24,7 +24,6 @@ type Store struct {
 	palaceProfiles         []seam.PalaceProfile
 	palaceProfileRevision  uint64
 	palaceProfilesReady    bool
-	databaseCreateReceipts map[string]databaseCreateReceipt
 	engines                map[string]*snapshotData
 	journalUncertain       map[string]bool
 	embedding              EmbeddingConfig
@@ -58,7 +57,7 @@ func Open(ctx context.Context, dir, defaultDB string, log *slog.Logger) (*Store,
 	if !validName(defaultDB) {
 		return nil, errors.New("palace: invalid default database name")
 	}
-	s := &Store{dir: filepath.Clean(dir), defaultDB: defaultDB, catalog: map[string]*DatabaseMeta{}, databaseCreateReceipts: map[string]databaseCreateReceipt{}, engines: map[string]*snapshotData{},
+	s := &Store{dir: filepath.Clean(dir), defaultDB: defaultDB, catalog: map[string]*DatabaseMeta{}, engines: map[string]*snapshotData{},
 		generations: map[string]Generation{}, crosslinks: newCrosslinkState(), journalUncertain: map[string]bool{}, log: log}
 	if err := s.loadCatalog(filepath.Join(s.dir, "_gormlin-meta.gob")); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("palace: decode catalog: %w", err)
@@ -92,9 +91,6 @@ func (s *Store) loadCatalog(path string) error {
 		}
 		s.catalog[name] = meta
 	}
-	for id, receipt := range snap.DatabaseCreateReceipts {
-		s.databaseCreateReceipts[id] = receipt
-	}
 	s.palaceProfiles = seam.ClonePalaceProfiles(snap.PalaceProfiles)
 	s.palaceProfileRevision = snap.PalaceProfileRevision
 	s.palaceProfilesReady = snap.PalaceProfilesInitialized
@@ -127,7 +123,6 @@ func (s *Store) saveCatalogLocked() error {
 	err = gob.NewEncoder(f).Encode(catalogSnapshot{Databases: s.catalog, DefaultDatabase: s.defaultDB,
 		PalaceProfilesInitialized: s.palaceProfilesReady, PalaceProfileRevision: s.palaceProfileRevision,
 		PalaceProfiles:         seam.ClonePalaceProfiles(s.palaceProfiles),
-		DatabaseCreateReceipts: s.databaseCreateReceipts,
 		CrossEdges:             crossEdges, NextCrossID: nextCrossID, CrosslinkRevision: crosslinkRevision,
 		CrossReceipts: crossReceipts})
 	if err == nil {

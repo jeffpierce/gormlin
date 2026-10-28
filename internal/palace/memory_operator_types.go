@@ -2,9 +2,6 @@ package palace
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -73,16 +70,6 @@ func ensureSnapshotMaps(snap *snapshotData) {
 	if snap.MaintenanceReceipts == nil {
 		snap.MaintenanceReceipts = map[string]maintenanceReceipt{}
 	}
-}
-
-// memoryRequestDigest hashes the request only. Stamps are output provenance:
-// the Memory input's WrittenBy is dropped, so a retry under another model or a
-// request that smuggles a written_by hashes (and behaves) the same.
-func memoryRequestDigest(in seam.PalaceMemoryMutation) string {
-	in.Memory.WrittenBy = nil
-	raw, _ := json.Marshal(memoryMutationRequest{in.CommandID, in.Database, in.Action, in.ExpectedUpdatedAt, in.Memory})
-	sum := sha256.Sum256(raw)
-	return hex.EncodeToString(sum[:])
 }
 
 func memoryError(code seam.Code, phase seam.Phase, retry seam.Retryability, message, cause string) error {

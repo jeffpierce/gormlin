@@ -2,9 +2,6 @@ package palace
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -14,18 +11,6 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
-
-// One receipt per successfully created database is enough: names cannot be
-// created twice and there is no delete operation. These bytes live beside the
-// catalog and crosslink state in _gormlin-meta.gob, not in the ledger.
-type databaseCreateReceipt struct {
-	CommandID, RequestDigest, Name, Description, CreatedAt, SavedAt string
-	// Writer is the receipt's key principal and replayed provenance. nil marks
-	// a receipt stored before writer tracking (bare command_id key).
-	Writer *seam.WriterStamp
-}
-
-func databaseCreateReceiptWriter(r databaseCreateReceipt) *seam.WriterStamp { return r.Writer }
 
 func validCreateDatabase(in seam.PalaceDatabaseCreate) bool {
 	if len(in.CommandID) == 0 || len(in.CommandID) > 128 || !utf8.ValidString(in.CommandID) ||
@@ -53,12 +38,6 @@ func containsControl(value string) bool {
 	return false
 }
 
-func databaseCreateDigest(in seam.PalaceDatabaseCreate) string {
-	raw, _ := json.Marshal(in)
-	sum := sha256.Sum256(raw)
-	return hex.EncodeToString(sum[:])
-}
-
 func databaseCreateError(code seam.Code, phase seam.Phase, cause seam.RefusalCause, message, detail string) error {
 	retry := seam.RetryReconcileFirst
 	if code == seam.CodeProtocolUnqualified || code == seam.CodeCommitConflict {
@@ -76,17 +55,17 @@ func (s *Store) databaseCreateLog(commandID, name, outcome, cause string) {
 	}
 	args := []any{"module", "palace", "operation", "database_create", "command_id", commandID,
 		"database", name, "outcome", outcome, "cause", cause}
-	if outcome == "applied" || outcome == "replayed" {
+	if outcome == "applied" {
 		s.log.Info("palace database creation", args...)
 	} else {
 		s.log.Warn("palace database creation", args...)
 	}
 }
 
-func databaseCreateWire(r databaseCreateReceipt, replayed bool) seam.PalaceDatabaseCreateReceipt {
-	return seam.PalaceDatabaseCreateReceipt{CommandID: r.CommandID,
-		Database: seam.PalaceDatabase{Name: r.Name, Description: r.Description, CreatedAt: r.CreatedAt},
-		SavedAt:  r.SavedAt, Replayed: replayed}
+func databaseCreateWire(in seam.PalaceDatabaseCreate, createdAt, savedAt string) seam.PalaceDatabaseCreateReceipt {
+	return seam.PalaceDatabaseCreateReceipt{CommandID: in.CommandID,
+		Database: seam.PalaceDatabase{Name: in.Name, Description: in.Description, CreatedAt: createdAt},
+		SavedAt:  savedAt}
 }
 
 // CreateDatabase is the explicit catalog writer. A new snapshot is persisted
@@ -105,35 +84,9 @@ func (s *Store) CreateDatabase(ctx context.Context, in seam.PalaceDatabaseCreate
 	if ctx != nil && ctx.Err() != nil {
 		return seam.PalaceDatabaseCreateReceipt{}, ctx.Err()
 	}
-	digest := databaseCreateDigest(in)
 	writer := s.writerStamp(ctx, "CreateDatabase")
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	prior, found := lookupReceipt(s.databaseCreateReceipts, writer, in.CommandID, databaseCreateReceiptWriter)
-	if found == receiptLegacy {
-		s.databaseCreateLog(in.CommandID, in.Name, "refused", "legacy_receipt_without_writer")
-		return seam.PalaceDatabaseCreateReceipt{}, s.legacyReceiptRefusal("database_create", in.Name, in.CommandID, writer)
-	}
-	if found == receiptHit {
-		if prior.RequestDigest != digest || prior.Name != in.Name || prior.Description != in.Description {
-			s.databaseCreateLog(in.CommandID, in.Name, "conflict", "command_payload_conflict")
-			return seam.PalaceDatabaseCreateReceipt{}, databaseCreateError(seam.CodeCommitConflict, seam.PhaseReconciliation,
-				seam.RefusalRevisionConflict, "This database command ID already belongs to another request.", "command_payload_conflict")
-		}
-		if _, exists := s.catalog[in.Name]; !exists {
-			s.databaseCreateLog(in.CommandID, in.Name, "unavailable", "receipt_catalog_mismatch")
-			return seam.PalaceDatabaseCreateReceipt{}, databaseCreateError(seam.CodeRouteUnavailable, seam.PhaseReconciliation,
-				seam.RefusalDependencyUnavailable, "The saved database receipt has no catalog entry.", "receipt_catalog_mismatch")
-		}
-		if _, err := s.readExistingEngineLocked(in.Name); err != nil {
-			s.databaseCreateLog(in.CommandID, in.Name, "unavailable", "receipt_snapshot_unavailable")
-			return seam.PalaceDatabaseCreateReceipt{}, databaseCreateError(seam.CodeRouteUnavailable, seam.PhaseReconciliation,
-				seam.RefusalDependencyUnavailable, "The saved database snapshot is unavailable.", "receipt_snapshot_unavailable")
-		}
-		s.databaseCreateLog(in.CommandID, in.Name, "replayed", "receipt_found")
-		s.writerDecision("database_create_replay", in.Name, in.CommandID, writer, prior.Writer)
-		return databaseCreateWire(prior, true), nil
-	}
 	if _, exists := s.catalog[in.Name]; exists {
 		s.databaseCreateLog(in.CommandID, in.Name, "conflict", "database_exists")
 		return seam.PalaceDatabaseCreateReceipt{}, databaseCreateError(seam.CodeCommitConflict, seam.PhaseValidation,
@@ -155,23 +108,14 @@ func (s *Store) CreateDatabase(ctx context.Context, in seam.PalaceDatabaseCreate
 		return seam.PalaceDatabaseCreateReceipt{}, databaseCreateError(seam.CodeRouteUnavailable, seam.PhaseCommit,
 			seam.RefusalDependencyUnavailable, "The Palace database snapshot could not be prepared.", "snapshot_prepare_failed")
 	}
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	receipt := databaseCreateReceipt{CommandID: in.CommandID, RequestDigest: digest,
-		Name: in.Name, Description: in.Description, CreatedAt: now, SavedAt: now, Writer: stampPtr(writer)}
-	priorCatalog, priorReceipts := s.catalog, s.databaseCreateReceipts
+	priorCatalog := s.catalog
 	s.catalog = make(map[string]*DatabaseMeta, len(priorCatalog)+1)
 	for name, meta := range priorCatalog {
 		s.catalog[name] = meta
 	}
 	s.catalog[in.Name] = &DatabaseMeta{Name: in.Name, Description: in.Description, CreatedAt: time.Now().UTC()}
-	receipt.CreatedAt = s.catalog[in.Name].CreatedAt.Format(time.RFC3339Nano)
-	s.databaseCreateReceipts = make(map[string]databaseCreateReceipt, len(priorReceipts)+1)
-	for id, old := range priorReceipts {
-		s.databaseCreateReceipts[id] = old
-	}
-	s.databaseCreateReceipts[receiptKeyFor(receipt.Writer, in.CommandID)] = receipt
 	if err := s.saveCatalogLocked(); err != nil {
-		s.catalog, s.databaseCreateReceipts = priorCatalog, priorReceipts
+		s.catalog = priorCatalog
 		if hadEngine {
 			s.engines[in.Name] = previousEngine
 		} else {
@@ -187,8 +131,9 @@ func (s *Store) CreateDatabase(ctx context.Context, in seam.PalaceDatabaseCreate
 			seam.RefusalDependencyUnavailable, "The Palace catalog could not be saved; retry this command.", "catalog_save_failed")
 	}
 	s.databaseCreateLog(in.CommandID, in.Name, "applied", "catalog_persisted")
-	s.writerDecision("database_create", in.Name, in.CommandID, writer, nil)
-	return databaseCreateWire(receipt, false), nil
+	s.writerDecision("database_create", in.Name, in.CommandID, writer)
+	created := s.catalog[in.Name].CreatedAt.UTC().Format(time.RFC3339Nano)
+	return databaseCreateWire(in, created, created), nil
 }
 
 // An existing uncatalogued snapshot may be the empty first half of a crashed

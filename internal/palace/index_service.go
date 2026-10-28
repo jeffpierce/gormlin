@@ -68,7 +68,6 @@ func (s *IndexService) StartIndex(ctx context.Context, in seam.PalaceIndexStart)
 	if err := memoryContext(ctx); err != nil {
 		return seam.PalaceIndexRun{}, err
 	}
-	digest := indexStartDigest(in)
 	if s == nil || s.store == nil {
 		return seam.PalaceIndexRun{}, indexError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetryExplicitPolicyOnly, "The Palace index service is unavailable.", "store_unavailable")
 	}
@@ -76,14 +75,8 @@ func (s *IndexService) StartIndex(ctx context.Context, in seam.PalaceIndexStart)
 	if err := s.reconcileDatabase(in.Database); err != nil {
 		return seam.PalaceIndexRun{}, err
 	}
-	if replay, run, err := s.readStartReceipt(in, digest, writer); err != nil {
-		return seam.PalaceIndexRun{}, err
-	} else if replay {
-		return run, nil
-	}
 	// The run's identity is its own opaque id, never the caller's command_id:
-	// two principals may use one command_id, and derived embed commands key
-	// off the RunID.
+	// derived embed commands key off the RunID.
 	runID := string(seam.NewOpaqueID())
 	if !s.reserve(in.Database, runID) {
 		return seam.PalaceIndexRun{}, indexError(seam.CodeCommitConflict, seam.PhaseValidation, seam.RetryReconcileFirst, "Another index run is active for this database.", "index_run_active")
@@ -110,23 +103,13 @@ func (s *IndexService) StartIndex(ctx context.Context, in seam.PalaceIndexStart)
 		s.store.mu.Unlock()
 		return seam.PalaceIndexRun{}, indexError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetryExplicitPolicyOnly, "The named Palace database is unavailable.", "snapshot_unavailable")
 	}
-	if _, found := lookupReceipt(engine.IndexReceipts, writer, in.CommandID, indexReceiptWriter); found != receiptMiss {
-		// A concurrent identical start landed between the first read and here;
-		// answer from the receipt path rather than start a second run.
-		s.store.mu.Unlock()
-		_, run, err := s.readStartReceipt(in, digest, writer)
-		if err != nil {
-			return seam.PalaceIndexRun{}, err
-		}
-		return run, nil
-	}
 	for _, existing := range engine.IndexRuns {
 		if existing.Database == in.Database && stateIsLive(existing.State) {
 			s.store.mu.Unlock()
 			return seam.PalaceIndexRun{}, indexError(seam.CodeCommitConflict, seam.PhaseValidation, seam.RetryReconcileFirst, "Another index run is active for this database.", "index_run_active")
 		}
 	}
-	run := indexRun{RunID: runID, CommandID: in.CommandID, RequestDigest: digest, Database: in.Database, Archive: in.Archive, Mode: in.Mode,
+	run := indexRun{RunID: runID, CommandID: in.CommandID, Database: in.Database, Archive: in.Archive, Mode: in.Mode,
 		State: indexStateQueued, Revision: 1, Attempt: 1, Profile: profile, Config: cfg, CreatedAt: indexNow(), UpdatedAt: indexNow(), Targets: map[int64]indexTarget{}, Issues: map[int64]indexIssue{}}
 	for id, memory := range engine.Memories {
 		if memory != nil && archiveIndexMatch(*memory, in.Archive) && indexTargetEligible(*memory, in.Mode, profile) {
@@ -137,8 +120,6 @@ func (s *IndexService) StartIndex(ctx context.Context, in seam.PalaceIndexStart)
 	run.Pending = run.Total
 	candidate := cloneSnapshot(engine)
 	candidate.IndexRuns[run.RunID] = run
-	receipt := indexCommandReceipt{CommandID: in.CommandID, RequestDigest: digest, Database: in.Database, RunID: run.RunID, Action: "start", SavedAt: indexNow(), Writer: stampPtr(writer)}
-	candidate.IndexReceipts[receiptKeyFor(receipt.Writer, in.CommandID)] = receipt
 	if run.Total == 0 {
 		run.State = indexStateCompleted
 		run.Pending = 0
@@ -153,7 +134,7 @@ func (s *IndexService) StartIndex(ctx context.Context, in seam.PalaceIndexStart)
 	}
 	s.store.mu.Unlock()
 	s.store.semanticDiagnostic("info", "palace index maintenance", "module", "palace", "receipt", true,
-		"action", "index_start", "command_id", in.CommandID, "request_digest", digest, "run_id", run.RunID,
+		"action", "index_start", "command_id", in.CommandID, "run_id", run.RunID,
 		"writer_kind", writer.Kind, "principal", receiptPrincipal(writer), "operation_id", writer.OperationID,
 		"database", in.Database, "config_revision", profile.ConfigRevision, "model", profile.Model,
 		"model_digest", profile.ModelDigest, "target_count", run.Total, "outcome", "queued")

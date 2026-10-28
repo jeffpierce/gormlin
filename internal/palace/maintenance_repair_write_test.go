@@ -90,40 +90,6 @@ func TestRepairPalaceReportsMissingExplicitIDs(t *testing.T) {
 	}
 }
 
-// A repeat of the same command byte-for-byte replays its receipt with no second
-// effect; a different payload at the same key refuses.
-func TestRepairPalaceReplaysAndRefusesAConflictingPayload(t *testing.T) {
-	f := newMaintenanceFixture(t)
-	empty := f.memory("", "body for the replay test")
-	preview := f.repair(seam.PalaceMaintenanceRepairRequest{CommandID: "plan-4", Database: "main",
-		Action: seam.PalaceMaintenanceActionRepairSubjects, DryRun: true})
-	backup := f.backupReceiptID()
-	request := seam.PalaceMaintenanceRepairRequest{CommandID: "apply-4", Database: "main",
-		Action: seam.PalaceMaintenanceActionRepairSubjects, DryRun: false, Confirm: true,
-		PreviewDigest: preview.PreviewDigest, BackupReceiptID: backup}
-	first := f.repair(request)
-	if first.Repaired != 1 {
-		t.Fatalf("first apply = %+v, want one repaired", first)
-	}
-	subject := maintenanceSubject(t, f, empty)
-
-	replay := f.repair(request)
-	if replay.Outcome != seam.PalaceMaintenanceOutcomeReplayed || !replay.Replayed {
-		t.Fatalf("replay = %+v, want the original receipt returned", replay)
-	}
-	if maintenanceSubject(t, f, empty) != subject {
-		t.Fatal("a replay had a second effect")
-	}
-
-	conflicting := request
-	conflicting.IDs = []int64{empty}
-	if _, err := f.service.RepairPalace(f.ctx, conflicting); err == nil {
-		t.Fatal("a different payload at the same command id was accepted")
-	} else if typed, ok := err.(seam.TypedError); !ok || typed.Code != seam.CodeCommitConflict {
-		t.Fatalf("conflict error = %v, want ERR-COMMIT-CONFLICT", err)
-	}
-}
-
 // prune_edges is REPORT-ONLY in v1: it returns the dangling findings and removes
 // nothing, whatever the flags say.
 func TestRepairPalacePruneEdgesIsReportOnly(t *testing.T) {

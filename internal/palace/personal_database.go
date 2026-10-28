@@ -22,8 +22,8 @@ func personalDatabaseCommand(agent seam.OpaqueID) string {
 }
 
 // EnsurePersonalDatabase implements the accepted standing-agent default.
-// CreateDatabase remains the sole catalog writer; its principal-scoped stable
-// command receipt serializes and replays concurrent first-use requests.
+// CreateDatabase remains the sole catalog writer; a concurrent first use
+// that loses the create race reuses the winner's database.
 func (s *Store) EnsurePersonalDatabase(ctx context.Context, agent seam.OpaqueID) (seam.PalacePersonalDatabase, error) {
 	name := personalDatabaseName(agent)
 	out := seam.PalacePersonalDatabase{Database: name}
@@ -33,15 +33,8 @@ func (s *Store) EnsurePersonalDatabase(ctx context.Context, agent seam.OpaqueID)
 	if agent == "" {
 		return out, personalDatabaseError(seam.CodeProtocolUnqualified, seam.PhaseValidation, "personal_database_identity_missing")
 	}
-	if ctx == nil {
-		return out, personalDatabaseError(seam.CodeProtocolUnqualified, seam.PhaseValidation, "personal_database_writer_mismatch")
-	}
 	if err := memoryContext(ctx); err != nil {
 		return out, err
-	}
-	writer, ok := seam.WriterFrom(ctx)
-	if !ok || writer.Principal != string(agent) || writer.OperationID == "" {
-		return out, personalDatabaseError(seam.CodeProtocolUnqualified, seam.PhaseValidation, "personal_database_writer_mismatch")
 	}
 
 	s.mu.Lock()
@@ -58,16 +51,12 @@ func (s *Store) EnsurePersonalDatabase(ctx context.Context, agent seam.OpaqueID)
 	}
 	s.mu.Unlock()
 
-	receipt, err := s.CreateDatabase(ctx, seam.PalaceDatabaseCreate{
+	_, err := s.CreateDatabase(ctx, seam.PalaceDatabaseCreate{
 		CommandID: personalDatabaseCommand(agent), Name: name, Description: personalDatabaseDescription,
 	})
 	if err == nil {
-		out.Created = !receipt.Replayed
-		outcome := "created"
-		if receipt.Replayed {
-			outcome = "existing"
-		}
-		s.personalDatabaseLog(name, outcome, "catalog_receipt")
+		out.Created = true
+		s.personalDatabaseLog(name, "created", "catalog_receipt")
 		return out, nil
 	}
 	// A separately admitted catalog create may win between the existence read

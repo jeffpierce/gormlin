@@ -1,26 +1,12 @@
 package palace
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
-
-type semanticEmbedDigestInput struct {
-	CommandID, Database, ExpectedUpdatedAt string
-	MemoryID                               int64
-}
-
-func semanticEmbedDigest(in seam.PalaceEmbedRequest) string {
-	raw, _ := json.Marshal(semanticEmbedDigestInput{in.CommandID, in.Database, in.ExpectedUpdatedAt, in.MemoryID})
-	sum := sha256.Sum256(raw)
-	return hex.EncodeToString(sum[:])
-}
 
 func validSemanticEmbed(in seam.PalaceEmbedRequest) error {
 	if in.CommandID == "" || len([]byte(in.CommandID)) > maxMemoryCommandID || !utf8.ValidString(in.CommandID) ||

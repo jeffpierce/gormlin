@@ -41,8 +41,7 @@ import (
 // MutateCrosslink applies one link or unlink between two catalogued databases.
 //
 // Order is the contract's, exactly: validate, then under the store lock check
-// both databases are catalogued and loadable, then replay the command key
-// then the endpoint and identity
+// both databases are catalogued and loadable, then the endpoint and identity
 // facts, then one atomic apply of rows, revision and receipt in a cloned state
 // flushed to the catalog file.
 func (s *Store) MutateCrosslink(ctx context.Context, in seam.PalaceCrosslinkMutation) (seam.PalaceCrosslinkReceipt, error) {
@@ -59,7 +58,6 @@ func (s *Store) MutateCrosslink(ctx context.Context, in seam.PalaceCrosslinkMuta
 		return seam.PalaceCrosslinkReceipt{}, graphError(seam.CodeProtocolUnqualified, seam.PhaseValidation,
 			seam.RetryNever, "The Palace crosslink request is invalid.", err.Error())
 	}
-	digest := crosslinkMutationDigest(in)
 	writer := s.writerStamp(ctx, "MutateCrosslink")
 
 	s.mu.Lock()
@@ -75,22 +73,6 @@ func (s *Store) MutateCrosslink(ctx context.Context, in seam.PalaceCrosslinkMuta
 	}
 	state := s.crosslinkStateLocked()
 
-	receipt, found := lookupReceipt(state.receipts, writer, in.CommandID, crosslinkReceiptWriter)
-	if found == receiptLegacy {
-		s.crosslinkDiagnostic(in, state.revision, 0, 0, "refused", "legacy_receipt_without_writer", started)
-		return seam.PalaceCrosslinkReceipt{}, s.legacyReceiptRefusal("crosslink", in.SourceDB+"->"+in.TargetDB, in.CommandID, writer)
-	}
-	if found == receiptHit {
-		sourceDB, targetDB := receipt.databasePair()
-		if receipt.RequestDigest != digest || sourceDB != in.SourceDB || targetDB != in.TargetDB || receipt.Action != in.Action {
-			s.crosslinkDiagnostic(in, state.revision, 0, 0, "conflict", "command_payload_conflict", started)
-			return seam.PalaceCrosslinkReceipt{}, graphError(seam.CodeCommitConflict, seam.PhaseReconciliation,
-				seam.RetryReconcileFirst, "The crosslink command conflicts with an existing receipt.", "command_payload_conflict")
-		}
-		s.crosslinkDiagnostic(in, receipt.CrosslinkRevision, receipt.Added, receipt.Removed, "replay", "receipt_replayed", started)
-		s.writerDecision("crosslink_replay", in.SourceDB+"->"+in.TargetDB, in.CommandID, writer, receipt.Writer)
-		return s.crosslinkReceiptWire(receipt, true), nil
-	}
 	key := crosslinkIdentity{sourceDB: in.SourceDB, sourceID: in.SourceID, targetDB: in.TargetDB,
 		targetID: in.TargetID, relationType: in.RelationType, class: EdgeClass(in.Class)}
 	if in.Action == "link" {
@@ -120,7 +102,7 @@ func (s *Store) MutateCrosslink(ctx context.Context, in seam.PalaceCrosslinkMuta
 	}
 	candidate := state.clone()
 	now := time.Now().UTC()
-	receipt = crosslinkMutationReceipt{CommandID: in.CommandID, RequestDigest: digest, Family: crosslinkReceiptFamily,
+	receipt := crosslinkMutationReceipt{CommandID: in.CommandID, Family: crosslinkReceiptFamily,
 		Action: in.Action, SourceDB: in.SourceDB, SourceID: in.SourceID, TargetDB: in.TargetDB, TargetID: in.TargetID,
 		RelationType: in.RelationType, Class: EdgeClass(in.Class), Bidirectional: in.Bidirectional,
 		CrosslinkRevision: nextRevision, SavedAt: now.Format(time.RFC3339Nano), Writer: stampPtr(writer)}
@@ -148,8 +130,8 @@ func (s *Store) MutateCrosslink(ctx context.Context, in seam.PalaceCrosslinkMuta
 	}
 	s.crosslinkRetentionDiagnostic(in, eviction)
 	s.crosslinkDiagnostic(in, nextRevision, receipt.Added, receipt.Removed, "applied", "catalog_persisted", started)
-	s.writerDecision("crosslink_"+in.Action, in.SourceDB+"->"+in.TargetDB, in.CommandID, writer, nil)
-	return s.crosslinkReceiptWire(receipt, false), nil
+	s.writerDecision("crosslink_"+in.Action, in.SourceDB+"->"+in.TargetDB, in.CommandID, writer)
+	return s.crosslinkReceiptWire(receipt), nil
 }
 
 // planCrosslinkLink is the link-only admission: both endpoint memories must
@@ -175,7 +157,7 @@ func (s *Store) planCrosslinkLink(in seam.PalaceCrosslinkMutation, source, targe
 			TargetID: in.TargetID, RelationType: in.RelationType, Class: EdgeClass(in.Class),
 			Bidirectional: in.Bidirectional, CrosslinkRevision: state.revision,
 			SavedAt: time.Now().UTC().Format(time.RFC3339Nano), AlreadyPresent: true,
-			ExistingID: existing.ID, ExistingCreatedAt: existing.CreatedAt.UTC().Format(time.RFC3339Nano)}, false)
+			ExistingID: existing.ID, ExistingCreatedAt: existing.CreatedAt.UTC().Format(time.RFC3339Nano)})
 		return &wire, nil
 	}
 	if state.count() >= crosslinkCapacityBound {

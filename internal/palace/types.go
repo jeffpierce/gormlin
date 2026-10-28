@@ -162,13 +162,13 @@ type snapshotData struct {
 }
 
 type graphMutationReceipt struct {
-	CommandID, RequestDigest, Database, Action, RelationType string
+	CommandID, Database, Action, RelationType string
 	SourceID, TargetID, Added, Removed                       int64
 	Bidirectional                                            bool
 	GraphRevision                                            uint64
 	SavedAt                                                  string
-	// Writer is the receipt's key principal and its replayed provenance. nil
-	// marks a receipt stored before writer tracking (bare command_id key).
+	// Writer is recorded provenance (who wrote the entry) and the receipt's key
+	// encoding. Nothing refuses or branches on it.
 	Writer *seam.WriterStamp
 }
 
@@ -193,7 +193,7 @@ type instructionSnapshot struct {
 // memoryMutationReceipt is Palace-native idempotency state. It intentionally
 // stores the resulting private record so a replay remains exact after reopen.
 type memoryMutationReceipt struct {
-	CommandID, RequestDigest, Database, Action, SavedAt string
+	CommandID, Database, Action, SavedAt string
 	Memory                                              Memory
 	// Writer is the stamp of the command (the saver or the deleter). nil marks
 	// a receipt stored before writer tracking.
@@ -209,9 +209,6 @@ type catalogSnapshot struct {
 	PalaceProfilesInitialized bool
 	PalaceProfileRevision     uint64
 	PalaceProfiles            []seam.PalaceProfile
-	// Additive command receipts for explicit catalog creation. There can be at
-	// most one successful creation receipt per catalogued database name.
-	DatabaseCreateReceipts map[string]databaseCreateReceipt
 	// The four fields below are the crosslink surface's durable bytes, additive
 	// on W's own catalog file `_gormlin-meta.gob` — the one file the backup set
 	// already names — rather than a new file (rulings 21, 43). Gob leaves an
