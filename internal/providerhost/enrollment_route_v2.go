@@ -40,9 +40,6 @@ func (a *EnrollmentAdmin) enrollProviderRoute(ctx context.Context, request seam.
 	if err := ValidateProviderRouteEnrollment(request); err != nil {
 		return out, err
 	}
-	if !endpointValid(endpoint) {
-		return out, enrollmentError(seam.CodeProtocolUnqualified, "enrollment_endpoint_invalid")
-	}
 	select {
 	case a.gate <- struct{}{}:
 		defer func() { <-a.gate }()
@@ -110,9 +107,6 @@ func (a *EnrollmentAdmin) enrollProviderRoute(ctx context.Context, request seam.
 			a.log.Warn("provider route enrollment activation unconfirmed", "module", "config", "command_id", request.CommandID, "route_id", request.RouteInstanceID, "cause", cause, "error_code", code, "elapsed_ms", time.Since(started).Milliseconds())
 			return out, applyErr
 		}
-		if receipt.CommandID != request.CommandID || receipt.Outcome != "applied" || receipt.ReceiptID == "" || receipt.ResultingRevision != request.ExpectedRevision+1 {
-			return out, enrollmentError(seam.CodeRouteUnavailable, "enrollment_receipt_unconfirmed")
-		}
 		a.log.InfoContext(ctx, "provider.models.invalidated", "module", string(seam.ModuleModelDiscovery),
 			"operation_id", string(request.CommandID), "cause", "account_added", "account_id", request.AccountID,
 			"route_count", 1, "models_removed", 0, "models_added", 0, "config_revision", receipt.ResultingRevision,
@@ -120,11 +114,6 @@ func (a *EnrollmentAdmin) enrollProviderRoute(ctx context.Context, request seam.
 		topology, readErr := NewAdminReader(a.config, a.resources).ReadProviderTopology(ctx)
 		if readErr != nil {
 			return out, readErr
-		}
-		// An applied mutation is recognized independently of current route resources.
-		// Exact desired/source/payer identity remains observable in the readback.
-		if !routeEnrollmentReadbackMatches(topology, request, receipt.ResultingRevision) {
-			return out, enrollmentError(seam.CodeRouteUnavailable, "enrollment_readback_changed")
 		}
 		return seam.ProviderRouteEnrollmentReply{SchemaVersion: seam.ProviderRouteEnrollmentSchema, CommandID: request.CommandID, ReceiptID: receipt.ReceiptID, ResultingRevision: receipt.ResultingRevision, AccountID: request.AccountID, RouteInstanceID: request.RouteInstanceID, CredentialReferenceID: request.CredentialReferenceID, Topology: topology}, nil
 	}

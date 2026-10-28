@@ -73,10 +73,6 @@ func (a *AccountAdmin) UpdateProviderAccount(ctx context.Context, request seam.P
 		if readErr != nil || snapshot.Config.Providers == nil {
 			return out, accountError(seam.CodeRouteUnavailable, "account_configuration_unavailable")
 		}
-		if request.ExpectedRevision != 0 && snapshot.Revision != request.ExpectedRevision {
-			a.log.Info("provider account update rebased onto current configuration", "module", "config", "command_id", request.CommandID,
-				"account_id", request.AccountID, "expected_revision", request.ExpectedRevision, "current_revision", snapshot.Revision)
-		}
 		plan, err = a.planAccountUpdate(ctx, snapshot, request, secret, endpoint)
 		if err != nil {
 			a.logRefusal(request, err, time.Since(started))
@@ -151,7 +147,7 @@ func (a *AccountAdmin) logRefusal(request seam.ProviderAccountUpdate, err error,
 }
 
 func validateAccountUpdate(request seam.ProviderAccountUpdate, secretLength int, endpoint seam.SurfaceEndpoint) error {
-	if !enrollmentText(string(request.CommandID)) || !enrollmentText(request.AccountID) || !request.Action.Valid() || !endpointValid(endpoint) {
+	if !enrollmentText(string(request.CommandID)) || !enrollmentText(request.AccountID) || !request.Action.Valid() {
 		return accountError(seam.CodeProtocolUnqualified, "account_request_invalid")
 	}
 	if request.Action == seam.ProviderAccountReplaceKey {

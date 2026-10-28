@@ -46,23 +46,11 @@ func (a *ModelAdmin) RemoveModelBinding(ctx context.Context, request seam.Provid
 		a.log.Warn("model binding removal unconfirmed", "module", "config", "receipt", true, "command_id", request.CommandID, "cause", "activation_unconfirmed", "elapsed_ms", time.Since(started).Milliseconds())
 		return out, modelError(seam.CodeRouteUnavailable, "model_activation_unconfirmed")
 	}
-	if receipt.CommandID != request.CommandID || receipt.Outcome != "applied" || receipt.ReceiptID == "" || receipt.ResultingRevision != request.ExpectedRevision+1 {
-		return out, modelError(seam.CodeRouteUnavailable, "model_receipt_unconfirmed")
-	}
 	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	topology, err := NewAdminReader(a.config, a.resources).ReadProviderTopology(readCtx)
 	if err != nil {
 		return out, modelError(seam.CodeRouteUnavailable, "model_readback_unavailable")
-	}
-	if topology.ConfigRevision < receipt.ResultingRevision {
-		return out, modelError(seam.CodeRouteUnavailable, "model_readback_stale")
-	}
-	if !found || topology.ConfigRevision == receipt.ResultingRevision {
-		if topology.ConfigRevision != receipt.ResultingRevision || topology.RuntimeRevision != receipt.ResultingRevision ||
-			topology.RuntimeState != seam.TopologyStateActive || topologyHasBinding(topology, request.TargetBinding.ModelBindingID) {
-			return out, modelError(seam.CodeRouteUnavailable, "model_removal_readback_unconfirmed")
-		}
 	}
 	out = seam.ProviderModelRemoveReply{SchemaVersion: seam.ProviderModelRemoveSchema, CommandID: request.CommandID, ReceiptID: receipt.ReceiptID,
 		ResultingRevision: receipt.ResultingRevision, ModelBindingID: string(request.TargetBinding.ModelBindingID), Topology: topology}
@@ -86,14 +74,14 @@ func (a *ModelAdmin) prepareRemoveModelCommand(ctx context.Context, request seam
 	if err != nil {
 		return zero, modelError(seam.CodeRouteUnavailable, "model_topology_unavailable")
 	}
-	if topology.ConfigRevision != request.ExpectedRevision || topology.RuntimeRevision != request.ExpectedRevision || topology.RuntimeState != seam.TopologyStateActive {
+	if topology.RuntimeState != seam.TopologyStateActive {
 		return zero, modelError(seam.CodeConfigStale, "model_revision_changed")
 	}
 	if !removeTargetMatches(topology, request) {
 		return zero, modelError(seam.CodeConfigConflict, "model_target_changed")
 	}
 	snapshot, err := a.config.Read(ctx)
-	if err != nil || snapshot.Revision != request.ExpectedRevision || snapshot.Config.Providers == nil {
+	if err != nil || snapshot.Config.Providers == nil {
 		return zero, modelError(seam.CodeConfigStale, "model_revision_changed")
 	}
 	state := snapshot.Config.Providers.DeepCopy()

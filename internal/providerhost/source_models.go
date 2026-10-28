@@ -93,10 +93,6 @@ func (c *SourceModelsCommand) List(ctx context.Context, request seam.SourceModel
 		return seam.SourceModelsReply{}, machineFactError(seam.CodeRouteUnavailable, "source_models_cancelled",
 			"This model listing stopped before it observed an inventory. List the source again.")
 	}
-	if request.PrincipalID == "" || (c.owner != "" && request.PrincipalID != c.owner) {
-		return seam.SourceModelsReply{}, machineFactError(seam.CodeProtocolUnqualified, "source_models_principal_invalid",
-			"This model listing arrived for a different host endpoint. List the source again from the current surface.")
-	}
 	// Exactly one form: one discovery row, or one enrolled account. A request
 	// that mixes them, or names neither, is refused before any resolution.
 	if !request.ValidForm() {

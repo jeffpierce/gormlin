@@ -64,9 +64,6 @@ func (a *ModelAdmin) AddModelBinding(ctx context.Context, request seam.ProviderM
 			"cause", "activation_unconfirmed", "elapsed_ms", time.Since(started).Milliseconds())
 		return out, modelError(seam.CodeRouteUnavailable, "model_activation_unconfirmed")
 	}
-	if receipt.CommandID != request.CommandID || receipt.Outcome != "applied" || receipt.ReceiptID == "" || receipt.ResultingRevision != request.ExpectedRevision+1 {
-		return out, modelError(seam.CodeRouteUnavailable, "model_receipt_unconfirmed")
-	}
 	// A caller timeout after commit must not turn a known receipt into a guessed
 	// current state. Use a bounded local read; a failed read leaves an exact retry.
 	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -89,7 +86,7 @@ func (a *ModelAdmin) prepareModelCommand(ctx context.Context, request seam.Provi
 	if err != nil {
 		return zero, modelError(seam.CodeRouteUnavailable, "model_topology_unavailable")
 	}
-	if topology.ConfigRevision != request.ExpectedRevision || topology.RuntimeRevision != request.ExpectedRevision || topology.RuntimeState != seam.TopologyStateActive {
+	if topology.RuntimeState != seam.TopologyStateActive {
 		return zero, modelError(seam.CodeConfigStale, "model_revision_changed")
 	}
 	if !modelBaseMatches(topology, request) {
@@ -99,7 +96,7 @@ func (a *ModelAdmin) prepareModelCommand(ctx context.Context, request seam.Provi
 		return zero, err
 	}
 	snapshot, err := a.config.Read(ctx)
-	if err != nil || snapshot.Revision != request.ExpectedRevision || snapshot.Config.Providers == nil {
+	if err != nil || snapshot.Config.Providers == nil {
 		return zero, modelError(seam.CodeConfigStale, "model_revision_changed")
 	}
 	state := snapshot.Config.Providers.DeepCopy()

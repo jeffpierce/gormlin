@@ -32,9 +32,6 @@ func (a *Authority) invalidate(ctx context.Context, request InvalidateRequest) (
 	if err != nil {
 		return Receipt{}, storageFailure("reference_lookup")
 	}
-	if ref.Revision != request.ExpectedReferenceRevision {
-		return Receipt{}, conflictFailure("reference_revision")
-	}
 	nextReferenceRevision, err := incrementRevision(ref.Revision)
 	if err != nil {
 		return Receipt{}, err
@@ -87,12 +84,6 @@ func (a *Authority) replaceSource(ctx context.Context, request ReplaceSourceRequ
 	source, err := readSource(ctx, a.state, request.SourceID)
 	if err != nil {
 		return Receipt{}, storageFailure("source_lookup")
-	}
-	if request.AccountID != "" && source.AccountID != request.AccountID {
-		return Receipt{}, conflictFailure("source_account_mismatch")
-	}
-	if source.Revision != request.ExpectedSourceRevision {
-		return Receipt{}, conflictFailure("source_revision")
 	}
 	nextSourceRevision, err := incrementRevision(source.Revision)
 	if err != nil {

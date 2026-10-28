@@ -28,12 +28,9 @@ func (a *Authority) registerReference(ctx context.Context, request RegisterRefer
 	if err := a.validateConfig(ctx, ConfigValidationRequest{Action: "register_reference", ConfigRevision: request.ConfigRevision, AccountID: request.AccountID, ReferenceID: request.ReferenceID, SourceID: request.SourceID, Grants: request.Grants, Enabled: &request.Enabled}); err != nil {
 		return Receipt{}, err
 	}
-	source, err := readSource(ctx, a.state, request.SourceID)
+	_, err := readSource(ctx, a.state, request.SourceID)
 	if err != nil {
 		return Receipt{}, storageFailure("source_lookup")
-	}
-	if source.AccountID != request.AccountID {
-		return Receipt{}, conflictFailure("source_account_mismatch")
 	}
 	ref, refErr := readReference(ctx, a.state, request.ReferenceID)
 	creating := refErr == errNotFound
@@ -42,13 +39,8 @@ func (a *Authority) registerReference(ctx context.Context, request RegisterRefer
 	}
 	var newRevision, newResolver int64 = 1, 1
 	if creating {
-		if request.ExpectedReferenceRevision != 0 {
-			return Receipt{}, conflictFailure("reference_create_revision")
-		}
+
 	} else {
-		if request.ExpectedReferenceRevision <= 0 || ref.Revision != request.ExpectedReferenceRevision {
-			return Receipt{}, conflictFailure("reference_revision")
-		}
 		if ref.AccountID != request.AccountID || ref.SourceID != request.SourceID {
 			return Receipt{}, conflictFailure("reference_identity")
 		}

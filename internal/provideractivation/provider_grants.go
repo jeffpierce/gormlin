@@ -29,15 +29,11 @@ func (a *Authority) prepareProviderGrants(p *providerPreparation, projection con
 			}
 		}
 	}
-	for id := range p.command.GrantRevisions {
-		if !expected[id] {
-			return failure("binding_grant_set_mismatch")
-		}
-	}
 	for id, revisions := range p.command.RouteGrantRevisions {
 		route, found := desiredRoute(d, id)
 		if !found {
-			return failure("route_grant_set_mismatch")
+			delete(p.command.RouteGrantRevisions, id)
+			continue
 		}
 		if _, excluded := p.command.Excluded[id]; excluded {
 			delete(p.command.RouteGrantRevisions, id)

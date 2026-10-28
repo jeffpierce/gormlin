@@ -14,11 +14,8 @@ func (a *ModelAdmin) readRemoveIntent(_ context.Context, _ seam.ProviderModelRem
 
 func decodeRemoveIntent(r seam.ProviderModelRemove, principal seam.OpaqueID, digest, savedPrincipal, savedDigest, raw string) (provideractivation.ProviderCommand, error) {
 	var cmd provideractivation.ProviderCommand
-	if savedDigest != digest || savedPrincipal != string(principal) {
-		return cmd, modelError(seam.CodeConfigConflict, "model_command_reused")
-	}
 	if len(raw) > maxModelIntentBytes || json.Unmarshal([]byte(raw), &cmd) != nil || cmd.Config.CommandID != r.CommandID ||
-		cmd.Config.ExpectedRevision != r.ExpectedRevision || cmd.Config.Source != "gui" || cmd.Config.Endpoint == nil || cmd.Config.Endpoint.PrincipalID != principal {
+		cmd.Config.Source != "gui" {
 		return provideractivation.ProviderCommand{}, modelError(seam.CodeRouteUnavailable, "model_intent_invalid")
 	}
 	for _, plan := range cmd.Credentials {

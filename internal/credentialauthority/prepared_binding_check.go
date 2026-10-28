@@ -62,8 +62,7 @@ func (a *Authority) CheckPreparedBindingTx(ctx context.Context, p *PreparedCrede
 		return wrongLaneFailure()
 	}
 	if grant.RouteInstanceID != target.RouteInstanceID || grant.RouteTypeID != target.RouteTypeID ||
-		grant.Mode != target.Mode || grant.ExpectedCredentialClass != target.ExpectedCredentialClass ||
-		grant.Revision != target.ExpectedGrantRevision {
+		grant.Mode != target.Mode || grant.ExpectedCredentialClass != target.ExpectedCredentialClass {
 		return wrongLaneFailure()
 	}
 	row, err := readGeneration(ctx, a.state, ref.ReferenceID, p.generation)
@@ -106,18 +105,6 @@ func validatePreparedTarget(target ResolveTarget, p *PreparedCredential) error {
 	if !bounded(target.RouteInstanceID, maxText) || !bounded(target.RouteTypeID, maxText) ||
 		!bounded(target.ExpectedCredentialClass, maxText) || !target.Mode.Valid() {
 		return validationFailure("prepared_binding_coordinates")
-	}
-	if target.ExpectedSourceRevision != 0 && target.ExpectedSourceRevision != p.sourceAfter.Revision {
-		return conflictFailure("prepared_source_revision")
-	}
-	if target.ExpectedReferenceRevision != 0 && target.ExpectedReferenceRevision != p.referenceAfter.Revision {
-		return conflictFailure("prepared_reference_revision")
-	}
-	if target.ExpectedGrantRevision <= 0 {
-		return validationFailure("prepared_grant_revision")
-	}
-	if target.ExpectedGeneration != nil && *target.ExpectedGeneration != p.generation {
-		return conflictFailure("prepared_generation")
 	}
 	if target.HistoricalGeneration != nil && *target.HistoricalGeneration != p.generation {
 		return conflictFailure("prepared_historical_generation")

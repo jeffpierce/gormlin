@@ -102,11 +102,6 @@ func validateMetadataTarget(target ResolveTarget) error {
 		!target.Mode.Valid() {
 		return validationFailure("metadata_target_coordinates")
 	}
-	if target.ExpectedSourceRevision != 0 || target.ExpectedReferenceRevision != 0 ||
-		target.ExpectedGrantRevision != 0 || target.ExpectedGeneration != nil ||
-		target.HistoricalGeneration != nil {
-		return validationFailure("metadata_target_must_be_unfenced")
-	}
 	return nil
 }
 

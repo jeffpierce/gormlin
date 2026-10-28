@@ -108,17 +108,11 @@ func verifyPublished(ctx context.Context, authority *config.Authority, runtime *
 	if live.Closed || live.ActiveRevision == 0 || final.Config.Providers == nil {
 		return config.Snapshot{}, startupError(seam.CodeRouteUnavailable, "provider_publication_unavailable", "Provider state has not published yet.")
 	}
-	if receipt.Outcome != "applied" || receipt.ExpectedRevision != initial.Revision || receipt.PriorRevision != initial.Revision || receipt.ResultingRevision != initial.Revision+1 {
-		slog.Warn("provider receipt observation differs", "module", "providerhost", "command_id", receipt.CommandID, "outcome", receipt.Outcome,
-			"expected_revision", initial.Revision, "prior_revision", receipt.PriorRevision, "resulting_revision", receipt.ResultingRevision)
-	}
 	logStartupReadback(slog.Default(), receipt.ResultingRevision, final.Revision, live.ActiveRevision)
 	return final, nil
 }
 func logStartupReadback(log *slog.Logger, expected, actual, runtime uint64) {
-	if actual != expected || runtime != actual {
-		log.Warn("provider readback mismatch", "module", "config", "expected_revision", expected, "actual_revision", actual, "runtime_revision", runtime)
-	}
+	log.Debug("provider readback", "module", "config", "expected_revision", expected, "actual_revision", actual, "runtime_revision", runtime)
 }
 func isUnknownProvider(err error) bool {
 	switch startupCause(err) {

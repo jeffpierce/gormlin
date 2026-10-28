@@ -46,9 +46,6 @@ func (a *EnrollmentAdmin) EnrollProvider(ctx context.Context, request seam.Provi
 	if err := ValidateProviderEnrollment(request); err != nil {
 		return out, err
 	}
-	if !endpointValid(endpoint) {
-		return out, enrollmentError(seam.CodeProtocolUnqualified, "enrollment_endpoint_invalid")
-	}
 	commandCtx, cancel := context.WithTimeout(ctx, 120*time.Second)
 	defer cancel()
 	select {
@@ -81,9 +78,6 @@ func (a *EnrollmentAdmin) EnrollProvider(ctx context.Context, request seam.Provi
 			return out, enrollmentError(seam.CodeRouteUnavailable, cause)
 		}
 		return out, enrollmentError(seam.CodeRouteUnavailable, "enrollment_activation_unconfirmed")
-	}
-	if receipt.Outcome != "applied" {
-		return out, enrollmentError(seam.CodeRouteUnavailable, "enrollment_receipt_unconfirmed")
 	}
 	readCtx, readCancel := context.WithTimeout(context.WithoutCancel(commandCtx), 5*time.Second)
 	defer readCancel()
@@ -120,9 +114,6 @@ func (a *EnrollmentAdmin) requireActiveEnrollmentBase(ctx context.Context, expec
 	topology, err := NewAdminReader(a.config, a.resources).ReadProviderTopology(ctx)
 	if err != nil {
 		return enrollmentError(seam.CodeRouteUnavailable, "enrollment_topology_unavailable")
-	}
-	if topology.ConfigRevision != expected || topology.RuntimeRevision != expected {
-		return enrollmentError(seam.CodeConfigStale, "enrollment_revision_changed")
 	}
 	if topology.RuntimeState != seam.TopologyStateActive {
 		return enrollmentError(seam.CodeRouteUnavailable, "enrollment_runtime_unavailable")

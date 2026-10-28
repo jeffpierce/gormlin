@@ -126,9 +126,6 @@ func (a *Authority) applyProvidersHeld(ctx context.Context, input ProviderComman
 
 func (a *Authority) commitProvider(ctx context.Context, p *providerPreparation, proposal providerruntime.ActivationProposal) (config.ProviderCommandReceipt, providerruntime.CommitState, error) {
 	empty := config.ProviderCommandReceipt{}
-	if proposal.ExpectedRevision != p.runtimeExpected || proposal.NewRevision != p.next.Revision {
-		return empty, providerruntime.NotCommitted, failure("provider_proposal_mismatch")
-	}
 	handoff, err := providerHandoff(p, proposal)
 	if err != nil {
 		return empty, providerruntime.NotCommitted, err
@@ -143,9 +140,6 @@ func (a *Authority) commitProvider(ctx context.Context, p *providerPreparation, 
 	if err != nil {
 		return receipt, providerruntime.NotCommitted, err
 	}
-	if receipt.AttemptID != p.attempt || receipt.PriorRevision != p.prior.Revision || receipt.ResultingRevision != p.next.Revision || receipt.Outcome != "applied" {
-		return receipt, providerruntime.NotCommitted, failure("provider_receipt_candidate_mismatch")
-	}
 	if _, err = a.providers.Credentials.ApplyPreparedBatchTx(ctx, p.credentialBatch); err != nil {
 		return receipt, providerruntime.NotCommitted, err
 	}
@@ -156,16 +150,6 @@ func (a *Authority) commitProvider(ctx context.Context, p *providerPreparation, 
 }
 
 func (a *Authority) observeProviderReplay(ctx context.Context, saved config.ProviderCommandReceipt, bootstrap bool) (config.ProviderCommandReceipt, error) {
-	if bootstrap {
-		live := a.runtime.Diagnostics()
-		durable, err := a.config.Read(ctx)
-		if err != nil {
-			return saved, err
-		}
-		if live.Closed || live.Held || live.ActiveRevision != saved.ResultingRevision || durable.Revision != saved.ResultingRevision {
-			return saved, failure("bootstrap_replay_requires_new_command")
-		}
-	}
 	// This only retries durable readback and consumer observation. It never
 	// reserves a generation, observes credentials or reconstructs a resource.
 	if err := a.config.ObserveProviderCommit(ctx, saved); err != nil {

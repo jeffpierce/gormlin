@@ -43,7 +43,7 @@ func (a *EnrollmentAdmin) saveRouteEnrollmentIntent(_ context.Context, request s
 }
 
 func validRouteEnrollmentCommand(command provideractivation.ProviderCommand, request seam.ProviderRouteEnrollment, endpoint seam.SurfaceEndpoint) bool {
-	if command.Config.CommandID != request.CommandID || command.Config.Source != "gui" || command.Config.Endpoint == nil || command.Config.Endpoint.PrincipalID != endpoint.PrincipalID || len(command.RouteGrantRevisions[request.RouteInstanceID]) != 1 || command.RouteGrantRevisions[request.RouteInstanceID][request.ExecutionMode] != 1 || routeBindingCount(command.Config.Desired.Bindings, request.RouteInstanceID) != 0 {
+	if command.Config.CommandID != request.CommandID || command.Config.Source != "gui" || len(command.RouteGrantRevisions[request.RouteInstanceID]) != 1 || command.RouteGrantRevisions[request.RouteInstanceID][request.ExecutionMode] != 1 || routeBindingCount(command.Config.Desired.Bindings, request.RouteInstanceID) != 0 {
 		return false
 	}
 	requestRoute, ok := enrollmentRouteForRequest(routeEnrollmentLegacy(request))
