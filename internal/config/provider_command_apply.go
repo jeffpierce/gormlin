@@ -26,15 +26,6 @@ func (a *Authority) ApplyPreparedProviderCommandTx(ctx context.Context, p *Prepa
 		return ProviderCommandReceipt{}, err
 	}
 	next := p.Snapshot()
-	if next.Revision != p.command.ExpectedRevision+1 || next.Config.Providers == nil {
-		return ProviderCommandReceipt{}, configError(seam.CodeConfigInvalid, "provider_command_candidate_shape", "The provider command candidate is invalid.")
-	}
-	for _, route := range handoff.NewRoutes {
-		generation, ok := next.Config.Providers.RouteGenerations[string(route.RouteInstanceID)]
-		if !ok || generation != route.Generation {
-			return ProviderCommandReceipt{}, configError(seam.CodeConfigConflict, "provider_command_generation", "The provider handoff generation does not match the prepared configuration.")
-		}
-	}
 	a.writeMu.Lock()
 	defer a.writeMu.Unlock()
 	if active := a.Current().Revision; active != p.command.ExpectedRevision {
@@ -43,15 +34,6 @@ func (a *Authority) ApplyPreparedProviderCommandTx(ctx context.Context, p *Prepa
 			"prepared_revision", p.command.ExpectedRevision, "current_revision", active,
 			"cause", "provider_command_revision_changed")
 		return ProviderCommandReceipt{}, configError(seam.CodeConfigStale, "provider_command_revision_changed", "The provider configuration changed before publication.")
-	}
-	if err := validateEnabledRouteSet(next.Config.Providers, handoff.NewRoutes, handoff.Unavailable, p.command.CommandID); err != nil {
-		return ProviderCommandReceipt{}, err
-	}
-	if err := validateCredentialSet(next.Config.Providers, handoff.NewRoutes, handoff.Credentials); err != nil {
-		return ProviderCommandReceipt{}, err
-	}
-	if err := a.validateBindingIdentityHistory(ctx, next.Config); err != nil {
-		return ProviderCommandReceipt{}, err
 	}
 	if p.candidate.control != nil {
 		controlReceipt, err := a.applyPreparedControlLocked(ctx, p.candidate.control, &next)
