@@ -57,7 +57,7 @@ func (a *Authority) prepareProviderChange(ctx context.Context, expected uint64, 
 	}
 	snapshot := prior
 	if control != nil {
-		if control.authority != a || control.replay || control.next == nil || control.next.Revision != expected+1 {
+		if control.authority != a || control.next == nil || control.next.Revision != expected+1 {
 			return nil, configError(seam.CodeConfigInvalid, "provider_control_candidate", "The joined settings candidate is unavailable.")
 		}
 		snapshot = cloneSnapshot(*control.next)

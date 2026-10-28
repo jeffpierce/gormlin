@@ -8,7 +8,7 @@ import (
 
 // ControlDelegate is installed by trusted host composition before admitting
 // commands. It owns coordinated runtime publication while this authority retains
-// command validation, digest/replay, snapshot and transaction ownership.
+// command validation, snapshot and transaction ownership.
 type ControlDelegate func(context.Context, seam.ConfigApplyCommand) (seam.ConfigApplyReceipt, error)
 
 // SetControlDelegate installs the sole coordinator once. It cannot be swapped or

@@ -15,7 +15,7 @@ func (a *Authority) PrepareCurrentControlChange(ctx context.Context, cmd seam.Co
 		prepared, err := a.PrepareControlChange(ctx, cmd)
 		// Setup choices observe a proven conflict before rebasing so a later
 		// operator/AI answer remains owned by its actual writer.
-		if err != nil || prepared.Replayed() || prepared.Receipt().ErrorCode != seam.CodeConfigStale || setupChoicePatch(cmd.Patch) {
+		if err != nil || prepared.Receipt().ErrorCode != seam.CodeConfigStale || setupChoicePatch(cmd.Patch) {
 			return prepared, cmd, err
 		}
 		current, err := a.Read(ctx)

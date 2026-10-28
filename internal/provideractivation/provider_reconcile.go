@@ -25,7 +25,7 @@ func (a *Authority) ReconcileProviders(ctx context.Context) (config.ProviderComm
 func (a *Authority) reconcileProvider(ctx context.Context) (config.ProviderCommandReceipt, error) {
 	pending := a.pendingProvider
 	p := pending.preparation
-	saved, receipt, _, err := a.config.ObservePreparedProviderCommandTx(ctx, p.prepared)
+	saved, receipt, _, err := a.config.ObservePreparedProviderCommand(ctx, p.prepared)
 	if err != nil {
 		return receipt, err
 	}

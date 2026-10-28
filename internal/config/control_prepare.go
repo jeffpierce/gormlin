@@ -16,15 +16,13 @@ import (
 const configAppliedMessage = "Settings saved. Work already accepted keeps its earlier settings."
 
 // PreparedControlChange is an immutable preparation of the existing settings
-// command. Source and endpoint stay owned by config. Nothing about a command is
-// remembered after it is applied, so a prepared change never replays.
+// command. Source and endpoint stay owned by config.
 type PreparedControlChange struct {
 	authority   *Authority
 	command     seam.ConfigApplyCommand
 	receipt     seam.ConfigApplyReceipt
 	next        *Snapshot
 	facesBefore []seam.FaceConfig
-	replay      bool
 }
 
 func (p *PreparedControlChange) Snapshot() (Snapshot, bool) {
@@ -39,7 +37,6 @@ func (p *PreparedControlChange) Receipt() seam.ConfigApplyReceipt {
 	}
 	return cloneControlReceipt(p.receipt)
 }
-func (p *PreparedControlChange) Replayed() bool { return p != nil && p.replay }
 
 // PrepareControlChange performs only validation against the live configuration,
 // with no notifications or runtime publication.

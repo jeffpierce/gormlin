@@ -21,7 +21,6 @@ type ProviderCommand struct {
 	Endpoint             *seam.SurfaceEndpoint    `json:"endpoint"`
 	Desired              providerconfig.Desired   `json:"desired"`
 	RequestLimits        *[]seam.RequestLimitRule `json:"request_limits,omitempty"`
-	CredentialPlanDigest string                   `json:"credential_plan_digest"`
 }
 
 type ProviderRouteKey struct {
@@ -57,8 +56,6 @@ type ProviderCommandReceipt struct {
 	AttemptID            seam.OpaqueID                      `json:"attempt_id"`
 	ReceiptID            seam.OpaqueID                      `json:"receipt_id"`
 	ReservationReceiptID seam.OpaqueID                      `json:"reservation_receipt_id,omitempty"`
-	RequestDigest        string                             `json:"request_digest"`
-	CredentialPlanDigest string                             `json:"credential_plan_digest"`
 	Source               string                             `json:"source"`
 	Endpoint             *seam.SurfaceEndpoint              `json:"endpoint"`
 	ExpectedRevision     uint64                             `json:"expected_revision"`
@@ -76,10 +73,7 @@ type ProviderCommandReceipt struct {
 type PreparedProviderCommand struct {
 	authority *Authority
 	command   ProviderCommand
-	digest    string
 	candidate *PreparedProviderChange
-	receipt   ProviderCommandReceipt
-	replay    bool
 }
 
 func (p *PreparedProviderCommand) Snapshot() Snapshot {
@@ -88,20 +82,6 @@ func (p *PreparedProviderCommand) Snapshot() Snapshot {
 	}
 	return p.candidate.Snapshot()
 }
-func (p *PreparedProviderCommand) Receipt() ProviderCommandReceipt {
-	if p == nil {
-		return ProviderCommandReceipt{}
-	}
-	return cloneProviderReceipt(p.receipt)
-}
-func (p *PreparedProviderCommand) Replayed() bool { return p != nil && p.replay }
-func (p *PreparedProviderCommand) RequestDigest() string {
-	if p == nil {
-		return ""
-	}
-	return p.digest
-}
-
 func cloneProviderCommand(c ProviderCommand) ProviderCommand {
 	c.Desired = c.Desired.DeepCopy()
 	if c.RequestLimits != nil {
