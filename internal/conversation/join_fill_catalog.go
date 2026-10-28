@@ -113,26 +113,6 @@ func setConversationLineage(ctx context.Context, id, root, parent, branchHead se
 	return nil
 }
 
-// headAtGeneration names the head committed at a past generation.
-func headAtGeneration(ctx context.Context, conversation seam.OpaqueID, generation int) (seam.OpaqueID, error) {
-	files, err := settledFiles()
-	if err != nil {
-		return "", err
-	}
-	heads, err := headHistory(ctx, files, conversation)
-	if err != nil {
-		return "", err
-	}
-	for i := len(heads) - 1; i >= 0; i-- {
-		if heads[i].Generation == int64(generation) {
-			return seam.OpaqueID(heads[i].HeadID), nil
-		}
-	}
-	slog.Default().Info("conversation: no head at generation", "module", string(seam.ModuleConversation),
-		"conversation_id", conversation, "generation", generation, "heads", len(heads))
-	return "", catalogError(seam.CodeProtocolUnqualified, "branch_point_missing", "The chosen message has no saved head to branch from.")
-}
-
 // appendConversationFact appends one fact line (name plus JSON body) to the
 // conversation's transcript. The last line of a name wins on read.
 func appendConversationFact(ctx context.Context, conversationID, name string, value any) error {
@@ -278,45 +258,4 @@ func joinRouteModelChoice(ctx context.Context, conversationID seam.OpaqueID) (se
 		return seam.RouteModelIntent{}, false, err
 	}
 	return *choice, true, nil
-}
-
-// joinHeadRetained reports whether the exact head and generation exist.
-func joinHeadRetained(ctx context.Context, coordinate seam.ConversationCoordinate) (bool, error) {
-	_, found, err := retainedHead(ctx, coordinate)
-	return found, err
-}
-
-// retainedHead finds the exact committed head of a coordinate.
-func retainedHead(ctx context.Context, coordinate seam.ConversationCoordinate) (Head, bool, error) {
-	files, err := settledFiles()
-	if err != nil {
-		return Head{}, false, err
-	}
-	heads, err := headHistory(ctx, files, coordinate.ConversationID)
-	if err != nil {
-		return Head{}, false, err
-	}
-	for _, head := range heads {
-		if head.HeadID == string(coordinate.HeadID) && head.Generation == int64(coordinate.Generation) {
-			return head, true, nil
-		}
-	}
-	return Head{}, false, nil
-}
-
-// joinLatestHead returns the newest head of a conversation.
-func joinLatestHead(ctx context.Context, id seam.OpaqueID) (seam.OpaqueID, int, error) {
-	files, err := settledFiles()
-	if err != nil {
-		return "", 0, err
-	}
-	head, err := transcriptHead(ctx, files, string(id))
-	var missing *NotFoundError
-	if errors.As(err, &missing) {
-		return "", 0, catalogError(seam.CodeConversationMissing, "conversation_head_missing", "The exact conversation has no saved head.")
-	}
-	if err != nil {
-		return "", 0, err
-	}
-	return seam.OpaqueID(head.HeadID), int(head.Generation), nil
 }
