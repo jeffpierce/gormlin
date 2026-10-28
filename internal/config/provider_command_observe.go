@@ -11,16 +11,7 @@ import (
 // ObservePreparedProviderCommand reads the live snapshot. found reports whether
 // that snapshot is the prepared candidate (its resulting revision is live), in
 // which case the receipt the apply built is returned.
-func (a *Authority) ObservePreparedProviderCommand(ctx context.Context, p *PreparedProviderCommand) (Snapshot, ProviderCommandReceipt, bool, error) {
-	if a == nil || a.ledger == nil || p == nil || p.authority != a {
-		return Snapshot{}, ProviderCommandReceipt{}, false, configError(seam.CodeConfigInvalid, "provider_observation_owner", "The provider command observation belongs to a different configuration authority.")
-	}
-	return a.ObservePreparedProviderCommandTx(ctx, p)
-}
-
-// ObservePreparedProviderCommandTx is ObservePreparedProviderCommand for callers
-// that still hold a read transaction; it is unused.
-func (a *Authority) ObservePreparedProviderCommandTx(_ context.Context, p *PreparedProviderCommand) (Snapshot, ProviderCommandReceipt, bool, error) {
+func (a *Authority) ObservePreparedProviderCommand(_ context.Context, p *PreparedProviderCommand) (Snapshot, ProviderCommandReceipt, bool, error) {
 	if a == nil || a.ledger == nil || p == nil || p.authority != a {
 		return Snapshot{}, ProviderCommandReceipt{}, false, configError(seam.CodeConfigInvalid, "provider_observation_owner", "The provider command observation belongs to a different configuration authority.")
 	}
@@ -35,7 +26,7 @@ func (a *Authority) ObservePreparedProviderCommandTx(_ context.Context, p *Prepa
 		return snapshot, ProviderCommandReceipt{}, false, configError(seam.CodeConfigConflict, "provider_observation_snapshot", "The live configuration does not match the prepared provider snapshot.")
 	}
 	a.log.Debug("prepared provider command observed live", "module", "config", "command_id", p.command.CommandID, "revision", snapshot.Revision)
-	return snapshot, ProviderCommandReceipt{CommandID: p.command.CommandID, RequestDigest: p.digest, ExpectedRevision: p.command.ExpectedRevision,
+	return snapshot, ProviderCommandReceipt{CommandID: p.command.CommandID, ExpectedRevision: p.command.ExpectedRevision,
 		PriorRevision: p.command.ExpectedRevision, ResultingRevision: snapshot.Revision, Outcome: "applied"}, true, nil
 }
 
@@ -52,9 +43,6 @@ func (a *Authority) ObserveProviderCommit(ctx context.Context, receipt ProviderC
 	current, err := a.activeSnapshot()
 	if err != nil {
 		return err
-	}
-	if receipt.ResultingRevision > current.Revision {
-		return configError(seam.CodeConfigConflict, "provider_observation_mismatch", "The provider command receipt is for a revision that is not live.")
 	}
 	a.logProviderCommit(receipt)
 	if a.consumerQueue == nil || a.consumerStop == nil {

@@ -19,9 +19,6 @@ func (a *Authority) ApplyPreparedProviderCommandTx(ctx context.Context, p *Prepa
 	if a == nil || a.ledger == nil || p == nil || p.authority != a {
 		return ProviderCommandReceipt{}, configError(seam.CodeConfigInvalid, "provider_command_owner", "The provider command does not belong to this authority.")
 	}
-	if p.replay {
-		return ProviderCommandReceipt{}, configError(seam.CodePolicyUnavailable, "provider_command_replay_missing", "Provider command receipts are not retained, so a command cannot replay.")
-	}
 	if p.candidate == nil {
 		return ProviderCommandReceipt{}, configError(seam.CodeConfigInvalid, "provider_command_candidate_missing", "The provider command candidate is missing.")
 	}
@@ -69,8 +66,8 @@ func (a *Authority) ApplyPreparedProviderCommandTx(ctx context.Context, p *Prepa
 	}
 	receipt := ProviderCommandReceipt{
 		CommandID: p.command.CommandID, AttemptID: handoff.AttemptID, ReceiptID: seam.NewOpaqueID(),
-		ReservationReceiptID: handoff.ReservationReceiptID, RequestDigest: p.digest,
-		CredentialPlanDigest: p.command.CredentialPlanDigest, Source: p.command.Source,
+		ReservationReceiptID: handoff.ReservationReceiptID,
+		Source: p.command.Source,
 		Endpoint: cloneEndpoint(p.command.Endpoint), ExpectedRevision: p.command.ExpectedRevision,
 		PriorRevision: p.command.ExpectedRevision, ResultingRevision: next.Revision,
 		PriorRoutes: append([]ProviderRouteKey(nil), handoff.PriorRoutes...),

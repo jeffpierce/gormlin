@@ -4,19 +4,17 @@ package config
 // the one commit log line.
 //
 // W-native; no quarry provenance. The quarry had no settings command, no receipt
-// and no request digest to detach.
+// and nothing to detach.
 //
 // Named split of internal/config/control_prepare.go at the clone boundary, for
-// CLAUDE.md's 300-line bound. control_prepare.go keeps preparation, replay and the
+// CLAUDE.md's 300-line bound. control_prepare.go keeps preparation and the
 // revision fence; this file is the copying only.
 //
-// WHY EVERY POINTER AND SLICE IS DETACHED, once, here: the request DIGEST is taken
-// from this copy (control_prepare.go hashes the cloned command), and the replay
-// check compares a later command's digest against it. A caller that kept a
-// reference into a patch and reordered a slice afterwards would change what the
-// replay check compares, so an exact retry of one command could read as a
-// different request at the same command id. That is a durable-state hazard, not a
-// tidiness rule, which is why a new pointer field in seam.ConfigPatch must gain a
+// WHY EVERY POINTER AND SLICE IS DETACHED, once, here: the prepared command is
+// applied later (control_prepare.go re-prepares the cloned command under the
+// write lock). A caller that kept a reference into a patch and reordered a slice
+// afterwards would change the edit that is applied after it was validated. That
+// is a durable-state hazard, not a tidiness rule, which is why a new pointer field in seam.ConfigPatch must gain a
 // branch below rather than being left to the shallow struct copy.
 
 import (
@@ -51,15 +49,14 @@ func cloneControlCommand(cmd seam.ConfigApplyCommand) seam.ConfigApplyCommand {
 	}
 	if cmd.Patch.PalaceToolFace != nil {
 		// Detach the Families slice as well as the struct: the caller keeps its
-		// own value and a prepared command must not alias it (the digest is taken
-		// from this copy, and a caller that reordered its slice afterwards would
-		// change what the replay check compares).
+		// own value and a prepared command must not alias it (a caller that
+		// reordered its slice afterwards would change the edit applied after validation).
 		v := clonePalaceToolFace(*cmd.Patch.PalaceToolFace)
 		cmd.Patch.PalaceToolFace = &v
 	}
 	if cmd.Patch.PalaceToolFaces != nil {
 		// The whole list, detached face by face: each face's Families slice and its
-		// Access table, for the same digest reason as the single face above.
+		// Access table, for the same aliasing reason as the single face above.
 		v := ClonePalaceToolFaces(*cmd.Patch.PalaceToolFaces)
 		cmd.Patch.PalaceToolFaces = &v
 	}
@@ -70,9 +67,9 @@ func cloneControlCommand(cmd seam.ConfigApplyCommand) seam.ConfigApplyCommand {
 	}
 	if cmd.Patch.PalaceProfiles != nil {
 		// Detach the list AND each profile's Databases slice, for the reason the
-		// face's Families is detached above: the digest is taken from this copy, and
-		// a caller that reordered its own slice afterwards would change what the
-		// replay check compares.
+		// face's Families is detached above: a caller that
+		// reordered its own slice afterwards would change the edit applied after
+		// validation.
 		v := seam.ClonePalaceProfiles(*cmd.Patch.PalaceProfiles)
 		cmd.Patch.PalaceProfiles = &v
 	}
