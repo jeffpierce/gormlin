@@ -7,7 +7,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-const maxJournalPayload = 8 << 20
+const maxJournalPayload = seam.MaxJournalPayload
 
 // AppendFrame keeps one stream frame of an in-process operation. Frames are
 // in memory only; the committed result is the line in the transcript file.
