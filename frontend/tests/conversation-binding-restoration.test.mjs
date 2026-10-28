@@ -17,7 +17,7 @@ const { newController, hydrateController } = await loadSource('conversationContr
 const { restoredBindingHold } = await loadSource('conversationBindingSelection');
 const coordinate = { conversation_id: 'conversation', standing_agent_id: 'agent', head_id: 'head', generation: 1 };
 const attachment = { attachment_id: 'view', attachment_revision: 1, endpoint_id: 'endpoint',
-  endpoint_generation: 1, conversation_id: 'conversation', acknowledged_sequence: 0, closed: false };
+  conversation_id: 'conversation', acknowledged_sequence: 0, closed: false };
 const recorded = { model_binding_id: 'native-luna', account_id: 'account', route_instance_id: 'native-route',
   route_type_id: 'native', route_generation: 4, vendor_model_id: 'luna', execution_mode: 'native_agent' };
 const currentBinding = { ...recorded, label: 'Luna', route_generation: 9 };

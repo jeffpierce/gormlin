@@ -18,7 +18,7 @@ func TestCommitProvenanceOfAGUISendIsHuman(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := commitProvenance(op)
-	if got == nil || got.Kind != seam.TranscriptSourceHuman || got.PrincipalID != "p1" {
+	if got == nil || got.Kind != seam.TranscriptSourceHuman {
 		t.Fatalf("provenance = %+v", got)
 	}
 }

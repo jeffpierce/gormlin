@@ -60,7 +60,6 @@ func AllAPIKeyProviders() []APIKeyProvider {
 // APIKeyConnectRequest carries one selected enrollment intent. Secret is accepted
 // only at the trusted boundary and excluded from persistence and formatting.
 type APIKeyConnectRequest struct {
-	PrincipalID           OpaqueID       `json:"-"`
 	Action                string         `json:"action"`
 	CommandID             OpaqueID       `json:"command_id"`
 	Provider              APIKeyProvider `json:"provider"`

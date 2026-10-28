@@ -27,7 +27,7 @@ func (p *globalWorkActivityProbe) ReadAgentWork(_ context.Context, agent seam.Op
 }
 
 func TestGlobalWorkCandidatesDriveOneActivityReadPerAgent(t *testing.T) {
-	endpoint := seam.SurfaceEndpoint{EndpointID: "host", PrincipalID: "principal", Generation: 1}
+	endpoint := seam.SurfaceEndpoint{EndpointID: "host", PrincipalID: "principal"}
 	candidates := []globalWorkCandidate{
 		{operation: "b-one", conversation: "b-conversation", agent: "b", endpoint: endpoint},
 		{operation: "b-two", conversation: "b-conversation", agent: "b", endpoint: endpoint},

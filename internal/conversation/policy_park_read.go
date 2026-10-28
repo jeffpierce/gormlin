@@ -49,7 +49,7 @@ func (s *Store) ReadPolicyParks(_ context.Context, query seam.PolicyParkQuery) (
 }
 
 func (h *policyHold) view() seam.PolicyParkView {
-	return seam.PolicyParkView{ParkID: h.id, PrincipalID: h.principal, ConversationID: h.conversation, OperationID: h.operation,
+	return seam.PolicyParkView{ParkID: h.id, ConversationID: h.conversation, OperationID: h.operation,
 		AttemptID: h.id, StandingAgentID: h.usage.Attribution.StandingAgentID, State: h.state, Reason: h.reason,
 		Revision: h.revision, CreatedAt: h.created, UpdatedAt: h.updated, RequestPolicy: h.usage.PolicyDecision,
 		TimePolicy: h.usage.TimePolicyDecision, MoneyPolicy: h.usage.MoneyPolicyDecision}

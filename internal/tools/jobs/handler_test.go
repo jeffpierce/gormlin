@@ -55,7 +55,7 @@ func (p *capturingPolicy) Decide(_ context.Context, origin tools.Origin, _, _ st
 
 func acceptedContext(kind string) context.Context {
 	origin := &seam.AcceptedOrigin{Kind: kind, AttachmentCoordinate: seam.AttachmentCoordinate{
-		Endpoint:     seam.SurfaceEndpoint{EndpointID: "endpoint", Generation: 3, PrincipalID: "principal", HostID: "host"},
+		Endpoint:     seam.SurfaceEndpoint{EndpointID: "endpoint", PrincipalID: "principal", HostID: "host"},
 		AttachmentID: "attachment", AttachmentRevision: 2, ConversationID: "conversation",
 	}}
 	ctx := tools.WithOrigin(context.Background(), tools.Origin{Kind: "local-gui", ID: "fallback-must-not-be-used"})
@@ -114,7 +114,7 @@ func TestBackgroundAdmissionAndJobsControlWire(t *testing.T) {
 		t.Fatal("changed retry evaded authority conflict identity")
 	}
 	actor := service.cancels[0].Actor
-	if actor.Endpoint.EndpointID != "endpoint" || actor.Endpoint.Generation != 3 || actor.OperationID != "operation" || actor.ToolCallID != "cancel-call" {
+	if actor.Endpoint.EndpointID != "endpoint" || actor.OperationID != "operation" || actor.ToolCallID != "cancel-call" {
 		t.Fatal("cancel actor mapping lost")
 	}
 	_, err = handler(ctx, tools.ToolCall{ID: "output-call", Arguments: json.RawMessage(`{"action":"output","job_id":"job","job_attempt_id":"attempt","cursor":32768,"max_bytes":1024}`)})

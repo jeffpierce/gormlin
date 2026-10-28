@@ -48,8 +48,7 @@ type PromoteConversationCommand struct {
 
 type DetachConversationCommand struct {
 	CatalogActionOwner
-	AttachmentID               OpaqueID `json:"attachment_id"`
-	ExpectedAttachmentRevision int64    `json:"expected_attachment_revision"`
+	AttachmentID OpaqueID `json:"attachment_id"`
 }
 
 type AttachmentCoordinate struct {

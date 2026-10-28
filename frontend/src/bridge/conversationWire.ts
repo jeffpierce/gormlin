@@ -17,7 +17,6 @@ export interface StandingRoute {
 
 export interface SurfaceEndpoint {
   readonly endpoint_id: string;
-  readonly endpoint_generation: number;
   readonly principal_id: string;
   readonly host_id: string;
 }
@@ -26,7 +25,6 @@ export interface ConversationAttachment {
   readonly attachment_id: string;
   readonly attachment_revision: number;
   readonly endpoint_id: string;
-  readonly endpoint_generation: number;
   readonly conversation_id: string;
   readonly acknowledged_sequence: number;
   readonly closed: boolean;
@@ -78,7 +76,6 @@ export interface ConversationScope extends ConversationCoordinate {
   readonly attachment_id: string;
   readonly attachment_revision: number;
   readonly endpoint_id?: string;
-  readonly endpoint_generation?: number;
 }
 
 export interface ConversationFrame {
@@ -100,7 +97,7 @@ export interface ConversationHydrationReply {
   readonly snapshot_sequence: number;
   readonly pending_frames: readonly ConversationFrame[];
   readonly legacy_transcript_coverage: boolean;
-  readonly dispatches?: readonly { readonly operation_id: string; readonly command_id: string; readonly state: string; readonly active: boolean; readonly accepted_at: string; readonly effect_started_at: string | null; readonly owning_endpoint_id: string; readonly owning_endpoint_generation: number; readonly expected_head_id: string; readonly expected_generation: number }[];
+  readonly dispatches?: readonly { readonly operation_id: string; readonly command_id: string; readonly state: string; readonly active: boolean; readonly accepted_at: string; readonly effect_started_at: string | null; readonly owning_endpoint_id: string; readonly expected_head_id: string; readonly expected_generation: number }[];
 }
 
 export interface ConversationFramePage {
@@ -120,9 +117,9 @@ export interface NewConversationRequest { readonly command_id?: string; readonly
 export interface RenameConversationRequest { readonly command_id?: string; readonly conversation_id: string; readonly expected_metadata_revision: number; readonly title: string }
 export interface ResumeConversationRequest { readonly command_id?: string; readonly conversation_id: string }
 export interface PromoteConversationRequest { readonly command_id?: string; readonly standing_route_id: string; readonly expected_route_revision: number; readonly conversation_id: string; readonly expected_head_id: string; readonly expected_conversation_generation: number }
-export interface DetachConversationRequest { readonly command_id?: string; readonly attachment_id: string; readonly expected_attachment_revision: number }
-export interface DuplicateConversationRequest { readonly command_id?: string; readonly attachment_id: string; readonly expected_attachment_revision: number; readonly conversation_id: string; readonly expected_head_id: string; readonly expected_conversation_generation: number; readonly title?: string }
-export interface ConversationTabPreferenceRequest { readonly command_id?: string; readonly attachment_id: string; readonly expected_attachment_revision: number; readonly conversation_id: string; readonly expected_presentation_revision?: number; readonly pinned?: boolean; readonly muted?: boolean }
+export interface DetachConversationRequest { readonly command_id?: string; readonly attachment_id: string }
+export interface DuplicateConversationRequest { readonly command_id?: string; readonly attachment_id: string; readonly conversation_id: string; readonly expected_head_id: string; readonly expected_conversation_generation: number; readonly title?: string }
+export interface ConversationTabPreferenceRequest { readonly command_id?: string; readonly attachment_id: string; readonly conversation_id: string; readonly expected_presentation_revision?: number; readonly pinned?: boolean; readonly muted?: boolean }
 export interface ConversationHydrateRequest { readonly attachment_id: string; readonly attachment_revision: number; readonly conversation_id: string }
 export interface ConversationFramesRequest { readonly attachment_id: string; readonly attachment_revision: number; readonly conversation_id: string; readonly after_sequence: number; readonly limit?: number }
 export interface ConversationAckRequest { readonly attachment_id: string; readonly attachment_revision: number; readonly conversation_id: string; readonly through_sequence: number }

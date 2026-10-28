@@ -52,8 +52,8 @@ test('starting-model read progresses while another foreground read remains activ
   await tick();
   assert.equal(sent.length, 3, 'one-shot default read gets the free foreground slot');
   assert.equal(sent[2].payload.action, 'read_default');
-  reply(2, { model_default: { principal_id: 'fixture', route_model: null, revision: 0, source: 'none' } });
-  assert.equal((await startingModel).principal_id, 'fixture');
+  reply(2, { model_default: { route_model: null, revision: 0, source: 'none' } });
+  assert.equal((await startingModel).revision, 0);
   reply(1, transcript);
   await Promise.all([first, second]);
 });

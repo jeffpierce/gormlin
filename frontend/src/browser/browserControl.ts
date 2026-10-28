@@ -49,13 +49,13 @@ function integer(value: unknown): value is number { return typeof value === 'num
 function signedInteger(value: unknown): value is number { return typeof value === 'number' && Number.isInteger(value); }
 function readActor(value: unknown): BrowserActor | null {
   if (!isRecord(value) || typeof value.operation_id !== 'string' || typeof value.conversation_id !== 'string'
-    || typeof value.standing_agent_id !== 'string' || typeof value.principal_id !== 'string' || typeof value.host_id !== 'string'
-    || typeof value.endpoint_id !== 'string' || !integer(value.endpoint_generation) || typeof value.attachment_id !== 'string'
+    || typeof value.standing_agent_id !== 'string' || typeof value.host_id !== 'string'
+    || typeof value.endpoint_id !== 'string' || typeof value.attachment_id !== 'string'
     || !integer(value.attachment_revision) || typeof value.accepted_at !== 'string') return null;
   return {
     operation_id: value.operation_id, conversation_id: value.conversation_id, standing_agent_id: value.standing_agent_id,
-    principal_id: value.principal_id, host_id: value.host_id, endpoint_id: value.endpoint_id,
-    endpoint_generation: value.endpoint_generation, attachment_id: value.attachment_id,
+    host_id: value.host_id, endpoint_id: value.endpoint_id,
+    attachment_id: value.attachment_id,
     attachment_revision: value.attachment_revision, accepted_at: value.accepted_at,
   };
 }

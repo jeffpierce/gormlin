@@ -13,11 +13,10 @@ function load(key: string, conversation: string): Intent | null {
   if (raw.length > 131072) throw new Error('The saved repository request exceeds its bound.');
   const x = JSON.parse(raw) as Intent;
   if (!x || x.scope?.conversation_id !== conversation || typeof x.scope.attachment_id !== 'string' || !x.scope.attachment_id
-    || !Number.isSafeInteger(x.scope.expected_attachment_revision) || x.scope.expected_attachment_revision < 1
     || !Number.isSafeInteger(x.revision) || x.revision < 0 || (!x.picker && !x.command)
     || (x.picker && (typeof x.picker !== 'string' || x.picker.length > 128))
     || (x.command && (typeof x.command.command_id !== 'string' || !x.command.command_id || x.command.conversation_id !== conversation
-      || x.command.attachment_id !== x.scope.attachment_id || x.command.expected_attachment_revision !== x.scope.expected_attachment_revision
+      || x.command.attachment_id !== x.scope.attachment_id
       || x.command.expected_workspace_revision !== x.revision || typeof x.command.path !== 'string' || x.command.path.length > 32768))) {
     throw new Error('The saved repository request could not be read. It has not been replaced.');
   }

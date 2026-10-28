@@ -31,10 +31,8 @@ export function parseReviewFile(value: unknown, aggregate = false): ReviewFile {
 
 function runOrigin(value: unknown): RunSetReviewOrigin {
   const row = object(value), operator = object(row.operator), parent = object(row.parent);
-  const endpointGeneration = count(operator.endpoint_generation);
-  if (endpointGeneration < 1) invalid();
   return { kind: 'run_review_set', run_review_set: {
-    operator: { endpoint_id: text(operator.endpoint_id), endpoint_generation: endpointGeneration, principal_id: text(operator.principal_id), host_id: text(operator.host_id) },
+    operator: { endpoint_id: text(operator.endpoint_id), principal_id: text(operator.principal_id), host_id: text(operator.host_id) },
     parent: { conversation_id: text(parent.conversation_id), standing_agent_id: text(parent.standing_agent_id), head_id: text(parent.head_id), generation: count(parent.generation) },
     source_set: parseRunReviewSetRef(row.source_set), captured_at: date(row.captured_at) } };
 }

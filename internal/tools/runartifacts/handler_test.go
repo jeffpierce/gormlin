@@ -20,7 +20,7 @@ func (p *publisherCapture) PublishRunArtifacts(_ context.Context, caller seam.Ru
 }
 
 func TestHandlerForwardsAcceptedWorkEndpoint(t *testing.T) {
-	endpoint := seam.SurfaceEndpoint{EndpointID: "endpoint-42", Generation: 17, PrincipalID: "principal-9", HostID: "host-3"}
+	endpoint := seam.SurfaceEndpoint{EndpointID: "endpoint-42", PrincipalID: "principal-9", HostID: "host-3"}
 	accepted := &seam.AcceptedOrigin{
 		AttachmentCoordinate: seam.AttachmentCoordinate{Endpoint: endpoint},
 		Kind:                 "work",

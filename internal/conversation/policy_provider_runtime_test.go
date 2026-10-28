@@ -25,7 +25,7 @@ func TestResumedHeldTurnKeepsItsAccountAcrossASettingsChange(t *testing.T) {
 	}
 	store := NewStore(h, log)
 	store.EnablePolicyParks()
-	store.SetCurrentEndpoint(seam.SurfaceEndpoint{EndpointID: seam.NewOpaqueID(), Generation: 1, PrincipalID: seam.NewOpaqueID(), HostID: seam.NewOpaqueID()})
+	store.SetCurrentEndpoint(seam.SurfaceEndpoint{EndpointID: seam.NewOpaqueID(), PrincipalID: seam.NewOpaqueID(), HostID: seam.NewOpaqueID()})
 	operation, park := seam.NewOpaqueID(), seam.NewOpaqueID()
 	binding := seam.BindingCoordinate{ModelBindingID: "binding", AccountID: "account", RouteInstanceID: "route", RouteTypeID: "RT-ANTHROPIC-API-MESSAGES",
 		RouteGeneration: 4, VendorModelID: "claude-opus-5-5", ExecutionMode: seam.ExecutionModeOrdinary}

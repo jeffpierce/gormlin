@@ -12,11 +12,10 @@ type ConversationWorkspace struct {
 
 type SetConversationWorkspaceCommand struct {
 	CatalogActionOwner
-	AttachmentID               OpaqueID `json:"attachment_id"`
-	ExpectedAttachmentRevision int64    `json:"expected_attachment_revision"`
-	ConversationID             OpaqueID `json:"conversation_id"`
-	ExpectedWorkspaceRevision  int64    `json:"expected_workspace_revision"`
-	Path                       string   `json:"path"`
+	AttachmentID              OpaqueID `json:"attachment_id"`
+	ConversationID            OpaqueID `json:"conversation_id"`
+	ExpectedWorkspaceRevision int64    `json:"expected_workspace_revision"`
+	Path                      string   `json:"path"`
 }
 
 type ConversationWorkspaceStore interface {

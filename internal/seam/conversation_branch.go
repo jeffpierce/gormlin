@@ -15,7 +15,6 @@ import "context"
 type BranchConversationCommand struct {
 	CatalogActionOwner
 	AttachmentID                   OpaqueID `json:"attachment_id"`
-	ExpectedAttachmentRevision     int64    `json:"expected_attachment_revision"`
 	ConversationID                 OpaqueID `json:"conversation_id"`
 	ExpectedHeadID                 OpaqueID `json:"expected_head_id"`
 	ExpectedConversationGeneration int      `json:"expected_conversation_generation"`

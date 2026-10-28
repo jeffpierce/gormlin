@@ -22,7 +22,7 @@ import (
 
 func claudeCodeDeps(install ClaudeCodeInstallHandler) Deps {
 	return Deps{
-		Endpoint: &seam.SurfaceEndpoint{EndpointID: "endpoint-1", Generation: 1, PrincipalID: "principal-1", HostID: "host-1"},
+		Endpoint: &seam.SurfaceEndpoint{EndpointID: "endpoint-1", PrincipalID: "principal-1", HostID: "host-1"},
 		Lanes:    NewLanes(DefaultLaneConfig(), nil),
 
 		ClaudeCodeInstall: install,
@@ -31,7 +31,7 @@ func claudeCodeDeps(install ClaudeCodeInstallHandler) Deps {
 
 func claudeCodeSignInDeps(handler ClaudeCodeSignInHandler) Deps {
 	return Deps{
-		Endpoint: &seam.SurfaceEndpoint{EndpointID: "endpoint-1", Generation: 1, PrincipalID: "principal-1", HostID: "host-1"},
+		Endpoint: &seam.SurfaceEndpoint{EndpointID: "endpoint-1", PrincipalID: "principal-1", HostID: "host-1"},
 		Lanes:    NewLanes(DefaultLaneConfig(), nil), ClaudeCodeSignIn: handler,
 	}
 }

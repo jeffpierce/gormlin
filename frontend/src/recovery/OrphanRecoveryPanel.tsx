@@ -8,7 +8,7 @@ import './orphanRecovery.css';
 
 export interface RetainedDispatch {
   readonly operation_id: string; readonly state: string; readonly active: boolean;
-  readonly owning_endpoint_id: string; readonly owning_endpoint_generation: number;
+  readonly owning_endpoint_id: string;
   readonly expected_head_id: string; readonly expected_generation: number;
 }
 export interface OrphanRecoveryPanelProps {
@@ -97,7 +97,7 @@ export function OrphanRecoveryPanel({ client, ready, coordinate, dispatches, onR
       return <article className="orphanRecovery__item" key={dispatch.operation_id}>
         <h4>Interrupted request</h4>
         <p>Saved state: {dispatch.state}</p>
-        <details><summary>Request details</summary><p><code>operation {dispatch.operation_id}</code><br />endpoint {dispatch.owning_endpoint_id} generation {dispatch.owning_endpoint_generation}<br />expected head {dispatch.expected_head_id} generation {dispatch.expected_generation}</p></details>
+        <details><summary>Request details</summary><p><code>operation {dispatch.operation_id}</code><br />endpoint {dispatch.owning_endpoint_id}<br />expected head {dispatch.expected_head_id} generation {dispatch.expected_generation}</p></details>
         <button type="button" onClick={() => void inspect(dispatch)} disabled={row.releasing || row.checking || replaying}>{row.checking ? 'Checking owner…' : replaying ? 'Owner check held while replay is unresolved' : 'Check owner'}</button>
         {row.error && <p className="orphanRecovery__error" role="alert">{row.error}</p>}
         {inspection && <div className="orphanRecovery__observation" role="status">

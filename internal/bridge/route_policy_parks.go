@@ -84,7 +84,7 @@ func (r *Router) routePolicyParksRead(env Envelope, deps Deps, log *slog.Logger)
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		page, err := deps.PolicyParks.ReadPolicyParks(ctx, seam.PolicyParkQuery{
-			PrincipalID: deps.Endpoint.PrincipalID, After: request.After, Limit: request.Limit,
+			After: request.After, Limit: request.Limit,
 		})
 		if err != nil {
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, "Policy parks could not be read.", log)

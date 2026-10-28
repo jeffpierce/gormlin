@@ -59,7 +59,7 @@ func TestAccountListingGuardCoalescesRetainsAndAllowsForcedRefresh(t *testing.T)
 }
 
 func accountRequestWithID(accountID, commandID string) seam.SourceModelsRequest {
-	return seam.SourceModelsRequest{PrincipalID: "p1", CommandID: seam.OpaqueID(commandID), AccountID: accountID}
+	return seam.SourceModelsRequest{CommandID: seam.OpaqueID(commandID), AccountID: accountID}
 }
 
 func waitForAccountListingWaiter(t *testing.T, command *SourceModelsCommand) {

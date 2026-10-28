@@ -77,7 +77,7 @@ func (s *Store) RegisterAgentPresence(ctx context.Context, cmd seam.AgentPresenc
 	if err = presenceRouteSnapshot(ctx, cmd); err != nil {
 		return out, err
 	}
-	view := seam.AgentPresenceView{RegistrationID: seam.NewOpaqueID(), PrincipalID: cmd.Endpoint.PrincipalID, StandingAgentID: cmd.StandingAgentID,
+	view := seam.AgentPresenceView{RegistrationID: seam.NewOpaqueID(), StandingAgentID: cmd.StandingAgentID,
 		RouteID: cmd.RouteID, RouteRevision: cmd.RouteRevision, ConversationID: cmd.ConversationID, HeadID: cmd.HeadID, Generation: cmd.Generation,
 		Endpoint: cmd.Endpoint, LeaseRevision: 1, State: seam.PresenceRegistered,
 		ExpiresAt: now.Add(time.Duration(cmd.LeaseSeconds) * time.Second), RenewedAt: now, ObservedAt: now}

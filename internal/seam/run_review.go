@@ -36,7 +36,6 @@ type RunReviewRepositorySource struct {
 // Page capture commands carry its reference only, never these authority fields.
 type RunReviewSetSource struct {
 	Reference    RunReviewSetRef             `json:"reference"`
-	PrincipalID  OpaqueID                    `json:"principal_id"`
 	Parent       ConversationCoordinate      `json:"parent"`
 	Binding      WorkBindingIntent           `json:"binding"`
 	RouteModel   *RouteModelCoordinate       `json:"route_model,omitempty"`

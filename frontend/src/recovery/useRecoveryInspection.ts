@@ -32,7 +32,7 @@ function semanticSnapshot(ready: HostReady | null, operations: readonly Composer
   const attachment = ready.attachment;
   const key = [
     ready.standing_agent_id, ready.conversation_id, ready.conversation_head_id, ready.conversation_generation,
-    endpoint?.endpoint_id ?? '', endpoint?.endpoint_generation ?? '',
+    endpoint?.endpoint_id ?? '',
     attachment?.attachment_id ?? '', attachment?.attachment_revision ?? '',
   ].join('|');
   const signature = terminalSignature(operations);

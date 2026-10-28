@@ -28,13 +28,12 @@ func (r *Router) routeConversationModelChoice(env Envelope, deps Deps, log *slog
 		return
 	}
 	var request struct {
-		Action                     string                `json:"action"`
-		CommandID                  seam.OpaqueID         `json:"command_id"`
-		AttachmentID               seam.OpaqueID         `json:"attachment_id"`
-		ExpectedAttachmentRevision int64                 `json:"expected_attachment_revision"`
-		ConversationID             seam.OpaqueID         `json:"conversation_id"`
-		RouteModel                 seam.RouteModelIntent `json:"route_model"`
-		Effort                     string                `json:"effort"`
+		Action         string                `json:"action"`
+		CommandID      seam.OpaqueID         `json:"command_id"`
+		AttachmentID   seam.OpaqueID         `json:"attachment_id"`
+		ConversationID seam.OpaqueID         `json:"conversation_id"`
+		RouteModel     seam.RouteModelIntent `json:"route_model"`
+		Effort         string                `json:"effort"`
 	}
 	decoder := json.NewDecoder(bytes.NewReader(env.Payload))
 	decoder.DisallowUnknownFields()
@@ -63,7 +62,7 @@ func (r *Router) routeConversationModelChoice(env Envelope, deps Deps, log *slog
 			value, err = defaults.SetConversationModelDefault(ctx, seam.SetConversationModelDefaultCommand{CatalogActionOwner: owner, RouteModel: request.RouteModel})
 		case "set":
 			choice, setErr := store.SetConversationModelChoice(ctx, seam.SetConversationModelChoiceCommand{CatalogActionOwner: owner,
-				AttachmentID: request.AttachmentID, ExpectedAttachmentRevision: request.ExpectedAttachmentRevision,
+				AttachmentID:   request.AttachmentID,
 				ConversationID: request.ConversationID, RouteModel: request.RouteModel})
 			value, err = choice, setErr
 			if err == nil {
@@ -72,7 +71,7 @@ func (r *Router) routeConversationModelChoice(env Envelope, deps Deps, log *slog
 			}
 		case "set_effort":
 			_, setErr := store.SetConversationModelEffort(ctx, seam.SetConversationModelEffortCommand{CatalogActionOwner: owner,
-				AttachmentID: request.AttachmentID, ExpectedAttachmentRevision: request.ExpectedAttachmentRevision,
+				AttachmentID:   request.AttachmentID,
 				ConversationID: request.ConversationID, Effort: request.Effort})
 			err = setErr
 			if err == nil {
@@ -80,7 +79,7 @@ func (r *Router) routeConversationModelChoice(env Envelope, deps Deps, log *slog
 			}
 		case "read":
 			_, err = deps.Conversations.ValidateAttachment(ctx, seam.AttachmentCoordinate{Endpoint: *deps.Endpoint,
-				AttachmentID: request.AttachmentID, AttachmentRevision: request.ExpectedAttachmentRevision, ConversationID: request.ConversationID})
+				AttachmentID: request.AttachmentID, ConversationID: request.ConversationID})
 			if err == nil {
 				value, err = readEffectiveConversationChoice(ctx, deps, store, request.ConversationID, log)
 			}

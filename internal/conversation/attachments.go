@@ -2,20 +2,9 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
-
-// attachmentColumns and scanAttachment remain only because files outside this
-// leaf still reference them; wave C deletes them with their last caller.
-const attachmentColumns = `attachment_id,attachment_revision,endpoint_id,endpoint_generation,conversation_id,acknowledged_sequence,closed`
-
-func scanAttachment(row *sql.Row) (seam.ConversationAttachment, error) {
-	var a seam.ConversationAttachment
-	err := row.Scan(&a.AttachmentID, &a.Revision, &a.EndpointID, &a.EndpointGeneration, &a.ConversationID, &a.AcknowledgedSequence, &a.Closed)
-	return a, err
-}
 
 // openAttachmentTx returns the conversation's open attachment to the conversation or
 // creates one. Attachments live only in this process.

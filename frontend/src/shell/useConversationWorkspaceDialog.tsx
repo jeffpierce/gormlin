@@ -10,8 +10,7 @@ export function useConversationWorkspaceDialog(host: { client: HostClient; ready
   const show = useCallback((id: string) => {
     const current = host.workspaceTarget(id);
     if (!current || !host.ready?.endpoint?.principal_id) return;
-    setTarget({ title: current.title, scope: { conversation_id: id, attachment_id: current.attachment.attachment_id,
-      expected_attachment_revision: current.attachment.attachment_revision } });
+    setTarget({ title: current.title, scope: { conversation_id: id, attachment_id: current.attachment.attachment_id } });
     setOpen(true);
   }, [host.workspaceTarget, host.ready?.endpoint?.principal_id]);
   const principal = host.ready?.endpoint?.principal_id;

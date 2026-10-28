@@ -7,10 +7,10 @@ export type TeamsMemberStatus = 'available' | 'working' | 'held' | 'needs_attent
 export type TeamsActiveWorkState = 'queued' | 'running' | 'operator_wait' | 'cancelling';
 
 export interface TeamsRuntimeRegistration {
-  readonly registration_id: string; readonly principal_id: string; readonly standing_agent_id: string;
+  readonly registration_id: string; readonly standing_agent_id: string;
   readonly route_id: string; readonly route_revision: number; readonly conversation_id: string;
   readonly head_id: string; readonly generation: number;
-  readonly endpoint: { readonly endpoint_id: string; readonly endpoint_generation: number; readonly principal_id: string; readonly host_id: string };
+  readonly endpoint: { readonly endpoint_id: string; readonly principal_id: string; readonly host_id: string };
   readonly lease_revision: number; readonly state: string; readonly expires_at: string; readonly renewed_at: string;
   readonly withdrawn_at?: string; readonly observed_at: string;
 }

@@ -48,7 +48,6 @@ type ConversationCatalog struct {
 
 type SurfaceEndpoint struct {
 	EndpointID  OpaqueID `json:"endpoint_id"`
-	Generation  int64    `json:"endpoint_generation"`
 	PrincipalID OpaqueID `json:"principal_id"`
 	HostID      OpaqueID `json:"host_id"`
 }
@@ -57,7 +56,6 @@ type ConversationAttachment struct {
 	AttachmentID         OpaqueID `json:"attachment_id"`
 	Revision             int64    `json:"attachment_revision"`
 	EndpointID           OpaqueID `json:"endpoint_id"`
-	EndpointGeneration   int64    `json:"endpoint_generation"`
 	ConversationID       OpaqueID `json:"conversation_id"`
 	AcknowledgedSequence int64    `json:"acknowledged_sequence"`
 	Closed               bool     `json:"closed"`
@@ -118,7 +116,6 @@ type ConversationPresentationStore interface {
 type ConversationTabPreferenceCommand struct {
 	CatalogActionOwner
 	AttachmentID                 OpaqueID `json:"attachment_id"`
-	ExpectedAttachmentRevision   int64    `json:"expected_attachment_revision"`
 	ConversationID               OpaqueID `json:"conversation_id"`
 	ExpectedPresentationRevision int64    `json:"expected_presentation_revision"`
 	Pinned                       *bool    `json:"pinned,omitempty"`
@@ -128,7 +125,6 @@ type ConversationTabPreferenceCommand struct {
 type DuplicateConversationCommand struct {
 	CatalogActionOwner
 	AttachmentID                   OpaqueID `json:"attachment_id"`
-	ExpectedAttachmentRevision     int64    `json:"expected_attachment_revision"`
 	ConversationID                 OpaqueID `json:"conversation_id"`
 	ExpectedHeadID                 OpaqueID `json:"expected_head_id"`
 	ExpectedConversationGeneration int      `json:"expected_conversation_generation"`

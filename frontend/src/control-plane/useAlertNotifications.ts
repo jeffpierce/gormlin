@@ -20,7 +20,7 @@ const readableError = (cause: unknown): string => {
   return 'Alert notifications are unavailable. Refresh to check the host state.';
 };
 
-export function useAlertNotifications(client: HostClient, enabled: boolean, _principalId: string | undefined, announce: Announce): AlertNotifications {
+export function useAlertNotifications(client: HostClient, enabled: boolean, announce: Announce): AlertNotifications {
   const [view, setView] = useState<AlertsView | null>(null); const [error, setError] = useState<string | null>(null); const [stale, setStale] = useState(true); const [notice, setNotice] = useState<AlertNotice | null>(null);
   const observedOwner = useRef<{ client: HostClient } | null>(null);
   const seen = useRef(new Set<string>()); const baseline = useRef(false); const generation = useRef(0); const inFlight = useRef<{ readonly token: number; readonly promise: Promise<void> } | null>(null);

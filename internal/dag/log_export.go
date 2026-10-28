@@ -80,7 +80,7 @@ func (s *Store) ExportDAGLog(ctx context.Context, command seam.DAGLogExportComma
 	if err = s.verifyExportObject(ctx, ref, raw); err != nil {
 		return out, err
 	}
-	out = seam.DAGLogExportReceipt{SchemaVersion: seam.DAGLogExportedSchema, CommandID: command.CommandID, ReceiptID: seam.NewOpaqueID(), PrincipalID: command.Endpoint.PrincipalID,
+	out = seam.DAGLogExportReceipt{SchemaVersion: seam.DAGLogExportedSchema, CommandID: command.CommandID, ReceiptID: seam.NewOpaqueID(),
 		RunID: command.RunID, RunRevision: doc.RunRevision, CreatedAt: time.Now().UTC(), FirstSequence: doc.FirstSequence, LastSequence: doc.LastSequence,
 		EntryCount: doc.EntryCount, PrunedThrough: doc.PrunedThrough, Digest: ref.Digest, Size: ref.Size, MediaType: ref.MediaType, URI: s.objects.URI(ref), Path: path}
 	s.log.Info("DAG transition-log export published", "module", "dag", "run_id", out.RunID, "run_revision", out.RunRevision, "digest", out.Digest, "entry_count", out.EntryCount,

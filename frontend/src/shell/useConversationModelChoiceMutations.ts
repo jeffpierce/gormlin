@@ -27,7 +27,7 @@ export function useConversationModelChoiceMutations(client: HostClient, current:
     const attachment = item.attachment;
     mutate(id, markModelChoiceEditing);
     void enqueue(id, () => client.conversationModelChoiceSet({ attachment_id: attachment.attachment_id,
-      expected_attachment_revision: attachment.attachment_revision, conversation_id: id }, choice)).then((saved) => {
+      conversation_id: id }, choice)).then((saved) => {
       if (!sameAttachment(current.current[id]?.attachment ?? null, attachment)) return;
       mutate(id, (latest) => ({ ...observedModelChoice(latest, saved),
         selectedBindingId: '', restoredBinding: null, restoredBindingSequence: null,
@@ -49,7 +49,7 @@ export function useConversationModelChoiceMutations(client: HostClient, current:
     const attachment = item.attachment;
     mutate(id, markModelChoiceEditing);
     const saved = await enqueue(id, () => client.conversationModelEffortSet({ attachment_id: attachment.attachment_id,
-      expected_attachment_revision: attachment.attachment_revision, conversation_id: id }, effort));
+      conversation_id: id }, effort));
     if (!sameAttachment(current.current[id]?.attachment ?? null, attachment)) throw new Error('Conversation attachment changed. Refresh the saved state.');
     mutate(id, (latest) => observedModelChoice(latest, saved));
   }, [activeID, client, current, enqueue, mutate]);

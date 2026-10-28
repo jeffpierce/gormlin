@@ -22,7 +22,7 @@ func quietLogger() *slog.Logger {
 }
 
 func codexRequest() seam.SourceModelsRequest {
-	return seam.SourceModelsRequest{PrincipalID: "p1", CommandID: "c1", SourceID: "native:codex:executable",
+	return seam.SourceModelsRequest{CommandID: "c1", SourceID: "native:codex:executable",
 		Provider: seam.CredentialSourceProviderCodex, Kind: seam.CredentialSourceKindCodexExecutable}
 }
 

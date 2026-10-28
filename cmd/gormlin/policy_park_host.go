@@ -23,7 +23,6 @@ type policyParkHost struct {
 	store      *conversation.Store
 	messages   *message.Authority
 	rulings    *policypark.Controller
-	principal  seam.OpaqueID
 	log        *slog.Logger
 	lastCauses map[seam.OpaqueID]string
 	alerts     *policyParkAlerts
@@ -47,7 +46,7 @@ func (n *windowNormal) composePolicyParks(w *windowStartup, d windowDeps, alertS
 	}
 	ctx, cancel := context.WithCancel(w.ctx)
 	host := &policyParkHost{ctx: ctx, cancel: cancel, done: make(chan struct{}), store: w.store,
-		messages: n.authority, rulings: rulings, principal: w.surface.Endpoint.PrincipalID, log: w.log,
+		messages: n.authority, rulings: rulings, log: w.log,
 		lastCauses: make(map[seam.OpaqueID]string), alerts: newPolicyParkAlerts(alertStore, w.log)}
 	n.policyParks = host
 	n.deps.PolicyParks, n.deps.PolicyParkRulings = w.store, host
@@ -110,7 +109,7 @@ func (h *policyParkHost) restore(ctx context.Context) error {
 	seen := make(map[seam.OpaqueID]bool)
 	var active []seam.PolicyParkView
 	for {
-		page, err := h.store.ReadPolicyParks(ctx, seam.PolicyParkQuery{PrincipalID: h.principal, After: after, Limit: 100})
+		page, err := h.store.ReadPolicyParks(ctx, seam.PolicyParkQuery{After: after, Limit: 100})
 		if err != nil {
 			return err
 		}

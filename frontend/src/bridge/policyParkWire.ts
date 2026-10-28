@@ -15,7 +15,6 @@ export interface PolicyParkDecision<T> {
 }
 export interface PolicyParkView {
   readonly park_id: string;
-  readonly principal_id: string;
   readonly conversation_id: string;
   readonly standing_agent_id: string;
   readonly operation_id: string;

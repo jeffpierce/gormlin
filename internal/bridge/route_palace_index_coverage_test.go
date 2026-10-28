@@ -75,7 +75,7 @@ func sendQuery(t *testing.T, deps Deps, schema string, payload map[string]any) p
 func palaceMaintenanceDeps(coverage seam.PalaceIndexCoverageService,
 	maintenance seam.PalaceMaintenanceService) Deps {
 	return Deps{
-		Endpoint:            &seam.SurfaceEndpoint{EndpointID: "endpoint-1", Generation: 1, PrincipalID: "principal-1", HostID: "host-1"},
+		Endpoint:            &seam.SurfaceEndpoint{EndpointID: "endpoint-1", PrincipalID: "principal-1", HostID: "host-1"},
 		Lanes:               NewLanes(DefaultLaneConfig(), nil),
 		PalaceIndexCoverage: coverage,
 		PalaceMaintenance:   maintenance,
