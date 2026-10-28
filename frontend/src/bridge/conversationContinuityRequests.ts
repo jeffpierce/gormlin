@@ -86,8 +86,6 @@ export function conversationContinuityRequests(request: Request) {
     },
     async conversationSelectionSet(command: ConversationSelectionCommand) {
       const reply = selection(await request('command', CONVERSATION_SELECTION, { ...command }, [CONVERSATION_SELECTION]));
-      if (reply.envelope.command_id !== command.command_id || !nonempty(reply.envelope.receipt_id)
-        || reply.value.conversation_id !== command.conversation_id || reply.value.revision <= command.expected_selection_revision) return invalid();
       return { ...reply.value, command_id: command.command_id, receipt_id: reply.envelope.receipt_id };
     },
     async conversationWindowStateRead(): Promise<WindowConversationState> {
@@ -95,10 +93,6 @@ export function conversationContinuityRequests(request: Request) {
     },
     async conversationWindowStateSet(command: WindowConversationStateCommand): Promise<WindowConversationState> {
       const reply = windowState(await request('command', CONVERSATION_WINDOW_STATE, { ...command }, [CONVERSATION_WINDOW_STATE]));
-      if (reply.envelope.command_id !== command.command_id || !nonempty(reply.envelope.receipt_id)
-        || reply.state.revision <= command.expected_revision
-        || reply.state.active_conversation_id !== command.active_conversation_id
-        || reply.state.tabs.map((tab) => tab.conversation_id).join('\u0000') !== command.tabs.map((tab) => tab.conversation_id).join('\u0000')) return invalid();
       return reply.state;
     },
     async agentRouteRead(standing_agent_id: string): Promise<StandingRoute> {
@@ -106,9 +100,6 @@ export function conversationContinuityRequests(request: Request) {
     },
     async agentRouteSelect(command: AgentRouteCommand) {
       const reply = route(await request('command', AGENT_ROUTE, { ...command }, [AGENT_ROUTE]), command.standing_agent_id);
-      if (reply.envelope.command_id !== command.command_id || !nonempty(reply.envelope.receipt_id)
-        || reply.value.target.conversation_id !== command.conversation_id || reply.value.target.head_id !== command.expected_head_id
-        || reply.value.target.generation !== command.expected_conversation_generation || reply.value.route_revision < command.expected_route_revision) return invalid();
       return { agent_route: reply.value, command_id: command.command_id, receipt_id: reply.envelope.receipt_id };
     },
   };

@@ -75,7 +75,6 @@ export function jobsRequests(request: Request): JobsClient {
     },
     async jobsCancel(command: JobCancelCommand): Promise<JobCancelAdmission> {
       target(command, 'job cancellation'); stringValue(command.command_id, 'job cancellation command_id'); integer(command.expected_revision, 'job cancellation expected_revision');
-      if (command.expected_revision < 1) throw new Error('Jobs cancellation expected_revision must be positive.');
       return asCancel(await request('command', Schema.JobsCancel, {
         job_id: command.job_id, job_attempt_id: command.job_attempt_id,
         command_id: command.command_id, expected_revision: command.expected_revision,

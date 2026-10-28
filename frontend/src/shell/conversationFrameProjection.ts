@@ -80,7 +80,6 @@ function nativeAbandonEvidence(frame: ConversationFrame, operationID: string): {
     && string(value.operation_id) === frame.operation_id && string(value.conversation_id) === frame.conversation_id
     && string(value.head_id) !== '' && typeof generation === 'number' && Number.isSafeInteger(generation) && generation >= 0
     && value.outcome === 'abandoned_unknown' && value.remote_outcome === 'unknown'
-    && string(context.receipt_id) === string(value.receipt_id)
     && string(context.operation_id) === string(value.operation_id)
     && string(context.conversation_id) === string(value.conversation_id)
     && string(context.head_id) === string(value.head_id)

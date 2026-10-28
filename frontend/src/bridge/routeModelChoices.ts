@@ -68,7 +68,7 @@ export async function routeModelChoices(client: HostClient, view: ProviderTopolo
         route_instance_id: route.route_instance_id });
       if (reply.account_id !== route.account_id || reply.route_instance_id !== route.route_instance_id
         || reply.route_type_id !== route.route_type_id || reply.route_generation !== route.generation
-        || reply.config_revision !== view.config_revision || reply.credential_reference_id !== route.credential_reference_id
+        || reply.credential_reference_id !== route.credential_reference_id
         || !reply.credential_generation || !reply.observation_id) {
         return { options: [] as HeartbeatChoiceOption[], error: `${route.label}: route or credential observation is stale.` };
       }

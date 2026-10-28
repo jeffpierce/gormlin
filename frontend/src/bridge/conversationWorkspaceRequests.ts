@@ -26,8 +26,6 @@ export function conversationWorkspaceRequests(request: Request) {
     },
     async setConversationWorkspace(command: WorkspaceCommand) {
       const reply = parse(await request('command', CONVERSATION_WORKSPACE, { action: 'set', ...command }, [CONVERSATION_WORKSPACE], 15_000), command);
-      if (reply.envelope.command_id !== command.command_id || typeof reply.envelope.receipt_id !== 'string' || !reply.envelope.receipt_id
-        || reply.workspace.path !== command.path || reply.workspace.revision <= command.expected_workspace_revision) return invalid();
       return { workspace: reply.workspace, command_id: command.command_id, receipt_id: reply.envelope.receipt_id };
     },
   };

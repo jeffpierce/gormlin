@@ -19,9 +19,7 @@ function title(args: Row): string {
 function submission(raw: unknown): Row | null {
   const result = row(raw);
   if (result?.schema_version !== 'gormlin.dag.mutation.v1' || result.disposition !== 'created'
-    || !['command_id', 'receipt_id', 'run_id'].every((key) => typeof result[key] === 'string' && result[key] !== '')
-    || !Number.isSafeInteger(result.revision) || (result.revision as number) <= 0
-    || typeof result.replayed !== 'boolean') return null;
+    || !['command_id', 'receipt_id', 'run_id'].every((key) => typeof result[key] === 'string' && result[key] !== '')) return null;
   return result;
 }
 

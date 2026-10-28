@@ -47,7 +47,6 @@ export function reviewRequests(request: Request): ReviewClient {
     return reply;
   }, async reviewCommand(command) {
     const receipt = action(await request('command', Schema.ReviewCommand, { ...command }, [Schema.ReviewCommand], 20_000));
-    if (receipt.command_id !== command.command_id || receipt.proposal_id !== command.proposal_id || receipt.action !== command.action) invalid();
     return receipt;
   } };
 }

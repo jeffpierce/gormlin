@@ -53,7 +53,7 @@ export function validateGraphMutation(payload: GraphMutation): void {
 function receipt(value: unknown, payload: GraphMutation): GraphReceipt {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return malformed();
   const row = value as Record<string, unknown>;
-  if (row.command_id !== payload.command_id || row.database !== payload.database || row.action !== payload.action ||
+  if (row.database !== payload.database || row.action !== payload.action ||
     row.source_id !== payload.source_id || row.target_id !== payload.target_id || row.relation_type !== payload.relation_type ||
     row.bidirectional !== payload.bidirectional || typeof row.replayed !== 'boolean' || typeof row.saved_at !== 'string' ||
     !row.saved_at || !Number.isFinite(Date.parse(row.saved_at))) return malformed();

@@ -24,7 +24,7 @@ export function applyAcknowledgedTarget(
   attachmentId: string,
   attachmentRevision: number,
 ): ConversationController {
-  if (item.attachment?.attachment_id !== attachmentId || item.attachment.attachment_revision !== attachmentRevision) return item;
+  if (item.attachment?.attachment_id !== attachmentId) return item;
   const revision = mutation.presentation_revision;
   if (typeof revision !== 'number' || revision <= item.presentationRevision || typeof mutation.muted !== 'boolean') return item;
   return { ...item, muted: mutation.muted, presentationRevision: revision };

@@ -37,7 +37,7 @@ export function useComposerModelOptions(client: HostClient, topology: ProviderTo
         if (!view || listedScope !== currentScope)
             return;
         const route = view.routes.find((item) => item.route_instance_id === reply.route_instance_id);
-        if (!route || reply.config_revision !== view.config_revision || reply.account_id !== route.account_id
+        if (!route || reply.account_id !== route.account_id
             || reply.route_type_id !== route.route_type_id || reply.route_generation !== route.generation
             || reply.credential_reference_id !== route.credential_reference_id || !reply.credential_generation
             || !reply.observation_id)
@@ -172,8 +172,7 @@ export function useComposerModelOptions(client: HostClient, topology: ProviderTo
     }, [client, inventories, options, pickerDebug, selectedChoice, view]);
     const usageRouteChoice = useMemo(() => {
         if (!selectedChoice || selectedChoice.explicit_unverified || topology.stale || !view
-            || listedScope !== currentScope || view.runtime_state !== 'active'
-            || view.config_revision !== view.runtime_revision)
+            || listedScope !== currentScope || view.runtime_state !== 'active')
             return undefined;
         const route = view.routes.find((item) => item.route_instance_id === selectedChoice.route_instance_id
             && item.account_id === selectedChoice.account_id && item.route_type_id === selectedChoice.route_type_id

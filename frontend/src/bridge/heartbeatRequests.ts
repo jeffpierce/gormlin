@@ -84,8 +84,7 @@ export function heartbeatRequests(request: Request) {
   const mutate = async (action: 'create' | 'update', command: HeartbeatCreate | HeartbeatUpdate) => {
     const r = await call('command', action, { [action]: command });
     const s = schedule(r.schedule);
-    if (r.command_id !== command.command_id || typeof r.replayed !== 'boolean'
-      || s.standing_agent_id !== command.standing_agent_id || s.destination.conversation_id !== command.destination.conversation_id
+    if (s.standing_agent_id !== command.standing_agent_id || s.destination.conversation_id !== command.destination.conversation_id
       || s.enabled !== command.enabled || s.interval_seconds !== command.interval_seconds
       || ('schedule_id' in command && s.schedule_id !== command.schedule_id)) return invalid();
     return s;
@@ -127,8 +126,6 @@ export function heartbeatRequests(request: Request) {
     async heartbeatRelease(command: HeartbeatRelease, schedule_id: string) {
       const r = await call('command', 'release', { release: command });
       const o = occurrence(r.occurrence, schedule_id);
-      if (r.command_id !== command.command_id || typeof r.replayed !== 'boolean' || o.occurrence_id !== command.occurrence_id
-        || o.resolution_revision <= command.expected_resolution_revision) return invalid();
       return o;
     },
   };

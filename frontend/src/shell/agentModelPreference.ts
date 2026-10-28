@@ -30,14 +30,13 @@ export function resolveAgentModelPreference(options: readonly ComposerModelOptio
   preference: AgentModelPreference | null, conversationId: string | null, agentId: string | null,
   inventoryReady: boolean, stale: boolean): AgentPreferenceResolution {
   if (!preference || !conversationId || !agentId || preference.agentId !== agentId || !preference.modelId.trim()) return none;
-  if (!inventoryReady || stale || !view || preference.configRevision !== view.config_revision
-    || view.runtime_state !== 'active' || view.runtime_revision !== view.config_revision) return none;
+  if (!inventoryReady || stale || !view
+    || view.runtime_state !== 'active') return none;
   const candidates = new Map<string, RouteModelChoice>();
   for (const option of options) {
     const choice = option.routeModel;
     if (!choice || option.modelId !== preference.modelId || option.unavailableReason
-      || option.key.startsWith('saved:') || choice.explicit_unverified
-      || choice.configuration_revision !== view.config_revision) continue;
+      || option.key.startsWith('saved:') || choice.explicit_unverified) continue;
     const route = view.routes.find((item) => item.route_instance_id === choice.route_instance_id
       && item.account_id === choice.account_id && item.route_type_id === choice.route_type_id);
     if (!route?.enabled || route.generation !== choice.route_generation

@@ -25,7 +25,7 @@ function observation(value: unknown, resultId: string): ChildResultObservation {
 }
 function navigation(value: unknown, request: ChildResultNavigationRequest): ChildResultNavigation {
   const row = object(value); const child = coordinate(row.child); const parent = coordinate(row.parent); const publication = object(row.publication);
-  if (row.schema_version !== Schema.ChildResultNavigation || id(row.result_id) !== request.result_id || id(row.parent_message_id) !== request.parent_message_id || parent.conversation_id !== request.parent_conversation_id || publication.schema_version !== 'gormlin.work.child-result-publication.v1' || publication.result_id !== request.result_id || publication.result_receipt_id !== row.result_receipt_id) throw new Error('The navigation reply does not match this parent message and child result.');
+  if (row.schema_version !== Schema.ChildResultNavigation || id(row.result_id) !== request.result_id || id(row.parent_message_id) !== request.parent_message_id || parent.conversation_id !== request.parent_conversation_id || publication.schema_version !== 'gormlin.work.child-result-publication.v1' || publication.result_id !== request.result_id) throw new Error('The navigation reply does not match this parent message and child result.');
   id(publication.receipt_id);
   return { schema_version: Schema.ChildResultNavigation, result_id: request.result_id, result_receipt_id: id(row.result_receipt_id),
     child_work_origin_id: id(row.child_work_origin_id), child, parent, parent_message_id: request.parent_message_id,

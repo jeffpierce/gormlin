@@ -46,8 +46,7 @@ const releaseReply = (value: unknown, commandId: string, operationId: string): O
 const nativeReply = (value: unknown, command: OrphanDispatchCoordinate & { readonly command_id: string; readonly observation_id: string; readonly acknowledge_uncertainty: boolean }): NativeOrphanReleaseReply => {
   const row = object(value, 'native orphan abandonment');
   const context = object(row.context, 'native orphan abandonment context');
-  if (text(context.receipt_id, 'context.receipt_id') !== text(row.receipt_id, 'receipt_id')
-    || text(context.operation_id, 'context.operation_id') !== command.operation_id
+  if (text(context.operation_id, 'context.operation_id') !== command.operation_id
     || text(context.conversation_id, 'context.conversation_id') !== command.conversation_id
     || text(context.head_id, 'context.head_id') !== command.expected_head_id
     || integer(context.generation, 'context.generation') !== command.expected_generation
