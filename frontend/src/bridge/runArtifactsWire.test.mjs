@@ -19,7 +19,7 @@ const { readRunArtifactsSnapshot, ARTIFACT_READ_SUPERSEDED } = await import(awai
 const { projectRunArtifacts } = await import(await moduleURL('../control-plane/runArtifactPresentation.ts'));
 const repositoryResultsURL = await moduleURL('./reviewRepositoryResults.ts');
 const { parseReviewRepositoryResults } = await import(repositoryResultsURL);
-const { encodeEntry, decodeEntry, sameCommand } = await import(await moduleURL('../review/reviewJournalCodec.ts', { '../bridge/reviewRepositoryResults': repositoryResultsURL }));
+const { encodeEntry, decodeEntry } = await import(await moduleURL('../review/reviewJournalCodec.ts', { '../bridge/reviewRepositoryResults': repositoryResultsURL }));
 const { reviewRequests } = await import(await moduleURL('./reviewRequests.ts', { './schemaNames': await moduleURL('./schemaNames.ts'), './reviewProposalParser': proposalParserURL, './reviewRepositoryResults': repositoryResultsURL, './reviewWire': reviewWireURL }));
 
 const source = { source_id: 'source-1', source_kind: 'review_proposal', publication_id: 'publication-1' };
@@ -136,8 +136,7 @@ test('typed aggregate keeps equal literal paths qualified and legacy workers sta
 test('exact location survives editor command retention and source-mismatched open receipts fail', () => {
   const command = { command_id: 'command', proposal_id: 'proposal', revision: 1, digest: 'digest', action: 'open_editor', path: 'same.txt', location_id: 'left' };
   const entry = { schema_version: 'gormlin.review.command-retention.v1', run_id: 'run', proposal_id: 'proposal', revision: 1, digest: 'digest', action: 'open_editor', command };
-  assert.deepEqual(decodeEntry(encodeEntry(entry), 'operator').command, command);
-  assert.equal(sameCommand(command, { ...command, location_id: 'right' }), false);
+  assert.deepEqual(decodeEntry(encodeEntry(entry)).command, command);
   const open = { command_id: 'open', run_id: 'run', snapshot_id: 'snapshot', artifact_id: 'file', source_id: 'source-2', action: 'open', version_id: 'retained' };
   const receipt = { command_id: 'open', run_id: 'run', artifact_id: 'file', source_id: 'source-2', effect: 'editor_launched', state: 'launched', path: '/retained/file' };
   assert.equal(parseRunArtifactsOpenReceipt(receipt, open).path, '/retained/file');
@@ -162,7 +161,7 @@ test('one whole-run action retains every exact repository outcome and partial re
   assert.equal(observed.actions[0].commit, undefined);
   assert.deepEqual(observed.recovery.repository_results, vector);
   const entry = { schema_version: 'gormlin.review.command-retention.v1', run_id: 'run', proposal_id: 'proposal', revision: 1, digest: 'aggregate-digest', action: 'approve', command, receipt };
-  assert.deepEqual(decodeEntry(encodeEntry(entry), 'operator').receipt.repository_results, vector);
+  assert.deepEqual(decodeEntry(encodeEntry(entry)).receipt.repository_results, vector);
   for (const state of ['proposed', 'failed', 'uncertain', 'partially_landed']) assert.equal(canApproveReview(parseReviewProposal({ ...proposal, state })), true);
   for (const state of ['landed', 'partially_landed', 'partially_reverted', 'revert_uncertain']) assert.equal(canRevertReview(parseReviewProposal({ ...proposal, state })), true);
   const worker = { ...proposal, origin: undefined, repository_captures: undefined, task_id: 'task', attempt_id: 'attempt', standing_agent_id: 'worker', repository: '/repo', base_commit: 'base', files: [manifestFile], state: 'failed' };
