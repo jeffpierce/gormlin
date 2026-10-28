@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { ReviewOpenTarget } from '../bridge/reviewWire';
 import type { RouteModelChoice } from '../bridge/routeModelChoiceWire';
-import type { SurfaceEndpoint } from '../bridge/conversationWire';
 import type { AlertEvent } from '../bridge/alertsWire';
 import type { ActiveConversationWork } from '../bridge/globalWorkRequests';
 import type { ConversationCatalogEntry } from '../bridge/conversationWire';
@@ -35,12 +34,11 @@ import { TEAMS_UI_RELEASED } from '../shell/releaseFeatures';
 /** One shell-owned controller survives every surface switch. */
 export function useControlPlanePanels(client: HostClient, enabled: boolean, ready: boolean,
   onOpenConversation: (id: string) => Promise<void>, onSelectSurface: (tab: 'board' | 'jobs' | 'teams') => void, activeSurface: string,
-  endpoint?: SurfaceEndpoint,
   selectedRouteModel?: RouteModelChoice | null, onOpenChat?: () => void, policyParkFocusId?: string,
   boardWork?: { readonly operations?: readonly ActiveConversationWork[]; readonly catalog?: readonly ConversationCatalogEntry[] }) {
-  const plane = useControlPlane(client, enabled, endpoint);
-  const runList = useDAGJobsRunListObservation(plane, endpoint ? JSON.stringify([endpoint.principal_id, endpoint.host_id, endpoint.endpoint_id, endpoint.endpoint_generation]) : '');
-  const dismissal = useBoardLaneDismissal(client, endpoint, plane);
+  const plane = useControlPlane(client, enabled && ready);
+  const runList = useDAGJobsRunListObservation(plane);
+  const dismissal = useBoardLaneDismissal(client, plane);
   // The shell owns the command reader and the Jobs/Board inspection controllers
   // so navigation and disclosure switches cannot strand an exact action.
   const taskActions = useDAGTaskActions(client, plane.refresh);
@@ -64,11 +62,9 @@ export function useControlPlanePanels(client: HostClient, enabled: boolean, read
     return true;
   }, [onNavigateToHold, onSelectSurface, plane.selectRun, plane.selectTask]);
   const rulingBanner = useRulingBanner(client, ready, onNavigateToHold);
-  const teamsOwnerKey = endpoint ? JSON.stringify([endpoint.principal_id, endpoint.host_id]) : '';
-  const teamsEndpointKey = endpoint ? JSON.stringify([endpoint.principal_id, endpoint.host_id, endpoint.endpoint_id, endpoint.endpoint_generation]) : '';
   const teamsActive = TEAMS_UI_RELEASED && activeSurface === 'teams';
   const teamsController = useTeamsController(client, enabled && TEAMS_UI_RELEASED, teamsActive);
-  const teamsChannels = useTeamsChannelsController(client, teamsOwnerKey, teamsEndpointKey);
+  const teamsChannels = useTeamsChannelsController(client);
   useEffect(() => { if (TEAMS_UI_RELEASED && teamsActive && enabled && ready) void teamsChannels.refreshAll(); }, [teamsActive, enabled, ready, teamsChannels.refreshAll]);
   const onOpenTeamChannel = useCallback((channelId: string) => { teamsController.onTeamsSelectChannel('team', '', channelId); onSelectSurface('teams'); }, [onSelectSurface, teamsController.onTeamsSelectChannel]);
   const teamsChannelsPage = <TeamsChannelsPage controller={teamsChannels} directory={teamsController.projection?.directory.members ?? []} onOpenTeamChannel={onOpenTeamChannel} onRefreshDirectory={teamsController.refreshDirectory} />;
@@ -81,7 +77,7 @@ export function useControlPlanePanels(client: HostClient, enabled: boolean, read
   const onReviewProposal = (id: string, target?: ReviewOpenTarget) => { review.select(id, target); if (reviewLayout === 'single') setReviewLayout('stacked'); onSelectSurface('board'); };
   const onSelectRetainedReview = (runId: string, proposalId: string) => { review.selectIn(runId, proposalId); plane.selectRun(runId); if (reviewLayout === 'single') setReviewLayout('stacked'); onSelectSurface('board'); };
   const selectedRun = plane.snapshot?.run?.run_id === plane.selectedRunId ? plane.snapshot.run : undefined;
-  const artifactController = useDAGJobsArtifacts(client, { runId: plane.selectedRunId, enabled: enabled && ready, active: enabled && ready && (activeSurface === 'jobs' || activeSurface === 'board'), endpoint, onReviewProposal });
+  const artifactController = useDAGJobsArtifacts(client, { runId: plane.selectedRunId, enabled: enabled && ready, active: enabled && ready && (activeSurface === 'jobs' || activeSurface === 'board'), onReviewProposal });
   const jobReviews = useDAGJobsReviews(client, selectedRun?.run_id, selectedRun?.revision);
   const runEvidence = selectedRun ? <DAGJobsRunEvidence client={client} run={selectedRun} task={selectedRun.tasks.find((item) => item.task_id === plane.selectedTaskId)} artifacts={artifactController} review={jobReviews} onReviewProposal={onReviewProposal} /> : null;
   const status = <ControlPlaneStatus plane={plane} />;

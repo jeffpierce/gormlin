@@ -56,7 +56,7 @@ export function useWorkspacePanels({ host, usage, enabled, activeSurface, onSele
   };
   const adminReadsRuns = activeSurface === 'admin' && adminSection === 'runs' && Boolean(host.ready);
   const panels = useControlPlanePanels(host.client, (enabled || activeSurface === 'chat' || adminReadsRuns) && setup.phase !== 'setup', Boolean(host.ready), onOpenConversation,
-    onSelectSurface, activeSurface, host.ready?.endpoint, host.selectedRouteModel, onOpenChat, policyParkFocusId,
+    onSelectSurface, activeSurface, host.selectedRouteModel, onOpenChat, policyParkFocusId,
     { operations: host.counts?.operations, catalog: host.catalog });
   const onOpenAlertEvent = (event: AlertEvent) => {
     if (event.policy_park_id) {
@@ -73,7 +73,7 @@ export function useWorkspacePanels({ host, usage, enabled, activeSurface, onSele
   // publishes. An exact event opens through the same navigation as the in-app
   // Open control; a settled or replaced target returns its state instead, and the
   // Alerts surface shows that rather than a stale destination.
-  const alertActivation = useAlertActivationRoute(alerts.view, onOpenAlertEvent, announce, host.ready?.endpoint?.principal_id);
+  const alertActivation = useAlertActivationRoute(alerts.view, onOpenAlertEvent, announce);
   const selectedBinding = host.bindings.find((binding) => binding.model_binding_id === host.selectedBindingId);
   const admin = <><AdminView displayControls={displayControls} client={host.client} memoryBank={memoryBank} memorySemantic={memorySemantic} memoryIndex={memoryIndex} memoryGraph={memoryGraph} alerts={alerts} alertActivation={alertActivation} onOpenAlertEvent={onOpenAlertEvent} topology={host.providerTopology} ready={host.activeReady}
     commandJobs={panels.commandJobs} runListObservation={panels.runListObservation} teamsChannels={panels.teamsChannels} selectedRunId={panels.selectedRunId} onSelectRun={panels.onSelectRun}

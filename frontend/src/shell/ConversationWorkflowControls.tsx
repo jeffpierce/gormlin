@@ -140,7 +140,7 @@ export const ConversationWorkflowControls = forwardRef<ConversationWorkflowContr
           </div>)}
         </div>
       )}
-      {dispatches.length > 0 ? <details className="conversationWorkflowControls__retained"><summary>Retained work</summary>{dispatches.map((dispatch) => <p key={dispatch.operation_id} role="status">{dispatch.operation_id.slice(0, 8)} · {dispatch.state}{dispatch.active ? ' · possibly active' : ''}{dispatch.same_endpoint ? '' : ' · other host'}</p>)}</details> : null}
+      {dispatches.length > 0 ? <details className="conversationWorkflowControls__retained"><summary>Retained work</summary>{dispatches.map((dispatch) => <p key={dispatch.operation_id} role="status">{dispatch.operation_id.slice(0, 8)} · {dispatch.state}{dispatch.active ? ' · possibly active' : ''}</p>)}</details> : null}
     </div>}
   </div>;
 });

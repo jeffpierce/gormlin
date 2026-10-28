@@ -8,8 +8,8 @@ import { subscribeProviderModelInvalidation } from '../bridge/providerModelInval
 type InFlight = { readonly source: string; readonly generation: number; readonly promise: Promise<ProviderTopologyPayload> };
 const topologyErrorText = (cause: unknown): string => cause instanceof Error ? cause.message : 'Provider topology could not be read.';
 const chatErrorText = (cause: unknown): string => cause instanceof Error ? cause.message : 'Chat models could not be verified. The earlier catalog is retained.';
-const identityOf = (ready: HostReady | null) => ready?.endpoint === undefined ? null
-  : [ready.endpoint.principal_id, ready.endpoint.endpoint_id, ready.endpoint.endpoint_generation, ready.endpoint.host_id].join(':');
+// The host being ready is the only activation; there is one host per shell.
+const identityOf = (ready: HostReady | null) => ready === null ? null : 'host';
 
 export function useChatModelCatalog(client: HostClient, ready: HostReady | null, setReady: Dispatch<SetStateAction<HostReady | null>>) {
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null), [revision, setRevision] = useState<number | null>(null);

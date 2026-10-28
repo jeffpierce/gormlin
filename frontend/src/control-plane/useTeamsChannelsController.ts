@@ -16,20 +16,21 @@ const message = (cause: unknown): string => teamsErrorMessage(cause, 'The Teams 
 const codeOf = (cause: unknown): string | undefined => cause && typeof cause === 'object' && 'code' in cause && typeof (cause as { code?: unknown }).code === 'string' ? (cause as { code: string }).code : undefined;
 const nameValid = (name: string): boolean => Array.from(name.trim()).length > 0 && Array.from(name.trim()).length <= 256;
 
-/** Catalogue, drafts and exact management commands persist per principal across endpoint reconnects. */
-export function useTeamsChannelsController(client: HostClient, scopeKey: string, observationKey = scopeKey) {
+const scopeKey = 'teams-channels';
+const observationKey = scopeKey;
+
+/** Catalogue, drafts and exact management commands persist for the life of the shell. */
+export function useTeamsChannelsController(client: HostClient) {
   const [scopes, setScopes] = useState<ReadonlyMap<string, ChannelState>>(() => new Map());
   const scopesRef = useRef(scopes); scopesRef.current = scopes;
   const state = scopes.get(scopeKey) ?? empty;
   const generation = useRef(new Map<string, number>()); const allPagesInFlight = useRef(new Set<string>()); const commandInFlight = useRef(new Set<string>());
-  const observationRef = useRef({ scopeKey, observationKey }); observationRef.current = { scopeKey, observationKey };
   const update = useCallback((change: (current: ChannelState) => ChannelState) => {
     setScopes((previous) => { const next = new Map(previous); next.set(scopeKey, change(next.get(scopeKey) ?? empty)); return next; });
-  }, [scopeKey]);
+  }, []);
   const nextGeneration = useCallback((key: string) => { const value = (generation.current.get(key) ?? 0) + 1; generation.current.set(key, value); return value; }, []);
-  const currentRead = useCallback((key: string, value: number) => observationRef.current.observationKey === key && generation.current.get(key) === value, []);
+  const currentRead = useCallback((key: string, value: number) => generation.current.get(key) === value, []);
   const refresh = useCallback(async (afterSequence?: number) => {
-    if (!scopeKey || !observationKey) return;
     const key = observationKey; const requestGeneration = nextGeneration(key);
     update((current) => ({ ...current, loading: true, error: '' }));
     try {
@@ -51,10 +52,10 @@ export function useTeamsChannelsController(client: HostClient, scopeKey: string,
     } catch (cause) {
       if (currentRead(key, requestGeneration)) update((current) => ({ ...current, loading: false, error: message(cause) }));
     }
-  }, [client, currentRead, nextGeneration, observationKey, scopeKey, update]);
+  }, [client, currentRead, nextGeneration, update]);
   const loadMore = useCallback(() => { if (!state.loading && state.hasMore && state.nextAfter !== undefined) void refresh(state.nextAfter); }, [refresh, state.hasMore, state.loading, state.nextAfter]);
   const refreshAll = useCallback(async () => {
-    if (!scopeKey || !observationKey || allPagesInFlight.current.has(observationKey)) return;
+    if (allPagesInFlight.current.has(observationKey)) return;
     const key = observationKey; allPagesInFlight.current.add(key);
     const requestGeneration = nextGeneration(key);
     update((current) => ({ ...current, loading: true, error: '' }));
@@ -76,9 +77,8 @@ export function useTeamsChannelsController(client: HostClient, scopeKey: string,
     } catch (cause) {
       if (currentRead(key, requestGeneration)) update((current) => ({ ...current, loading: false, error: message(cause) }));
     } finally { allPagesInFlight.current.delete(key); }
-  }, [client, currentRead, nextGeneration, observationKey, scopeKey, update]);
+  }, [client, currentRead, nextGeneration, update]);
   const dispatch = useCallback(async (command: TeamsChannelCommand): Promise<TeamsChannelMutation | undefined> => {
-    if (!scopeKey || !observationKey || observationRef.current.scopeKey !== scopeKey) return;
     const key = `${scopeKey}:${command.command_id}`;
     if (commandInFlight.current.has(key)) return;
     commandInFlight.current.add(key);
@@ -89,7 +89,7 @@ export function useTeamsChannelsController(client: HostClient, scopeKey: string,
         const rows = new Map(current.channels.map((item) => [item.channel_id, item])); rows.set(mutation.channel.channel_id, mutation.channel);
         return { ...current, channels: [...rows.values()].sort((a, b) => a.sequence - b.sequence), pending: current.pending.filter((item) => item.command.command_id !== command.command_id), notice: `${mutation.channel.name} ${mutation.disposition}${mutation.replayed ? ' (replayed)' : ''}.`, error: '' };
       });
-      if (observationRef.current.scopeKey === scopeKey) void refresh();
+      void refresh();
       return mutation;
     } catch (cause) {
       const code = codeOf(cause); const failure = message(cause);
@@ -97,7 +97,7 @@ export function useTeamsChannelsController(client: HostClient, scopeKey: string,
         ? current.pending.filter((item) => item.command.command_id !== command.command_id)
         : current.pending.map((item) => item.command.command_id === command.command_id ? { ...item, error: failure } : item) }));
     } finally { commandInFlight.current.delete(key); }
-  }, [client, observationKey, refresh, scopeKey, update]);
+  }, [client, refresh, update]);
   const begin = useCallback((action: TeamsChannelCommand['action'], fields: Omit<TeamsChannelCommand, 'command_id' | 'action'>) => {
     const commandId = globalThis.crypto?.randomUUID?.();
     if (!commandId) { update((current) => ({ ...current, error: 'Teams command identity is unavailable.' })); return; }

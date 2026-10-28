@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { SurfaceEndpoint } from '../bridge/conversationWire';
 import type { ReviewOpenTarget } from '../bridge/reviewWire';
 import type { RunArtifactsOpenCommand, RunArtifactsOpenReceipt } from '../bridge/runArtifactsWire';
 import type { RunReviewCaptureCommand, RunReviewCaptureReply } from '../bridge/runReviewWire';
@@ -17,12 +16,12 @@ interface Observation {
 const empty = (scope: string): Observation => ({ scope, loading: false, error: '', commands: [] });
 
 export function useDAGJobsArtifacts(client: HostClient, options: {
-  readonly runId: string; readonly enabled: boolean; readonly active: boolean; readonly endpoint?: SurfaceEndpoint;
+  readonly runId: string; readonly enabled: boolean; readonly active: boolean;
   readonly onReviewProposal?: (id: string, target?: ReviewOpenTarget) => void;
 }) {
-  const { runId, enabled, active, endpoint, onReviewProposal } = options;
-  const qualified = enabled && Boolean(runId) && endpoint !== undefined;
-  const scope = JSON.stringify([qualified, runId, endpoint?.principal_id, endpoint?.host_id, endpoint?.endpoint_id, endpoint?.endpoint_generation]);
+  const { runId, enabled, active, onReviewProposal } = options;
+  const qualified = enabled && Boolean(runId);
+  const scope = JSON.stringify([qualified, runId]);
   const live = useRef({ scope, active, onReviewProposal, epoch: 0 });
   live.current = { scope, active, onReviewProposal, epoch: live.current.epoch + (live.current.scope !== scope || live.current.active !== active ? 1 : 0) };
   const mounted = useRef(true);
