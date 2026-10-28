@@ -48,7 +48,6 @@ type routeCounter struct {
 	generation             int64
 }
 type savedReservation struct {
-	digest      string
 	reservation Reservation
 }
 

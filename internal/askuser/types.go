@@ -34,7 +34,6 @@ type Request struct {
 }
 
 type Identity struct {
-	PrincipalID    seam.OpaqueID
 	ConversationID seam.OpaqueID
 	OperationID    seam.OpaqueID
 	ToolCallID     string

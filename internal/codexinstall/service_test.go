@@ -69,9 +69,8 @@ func TestServiceObservesControlledInstallAndExecutableDiscovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	owner := seam.NewOpaqueID()
 	service := New(Options{Launcher: jobprocess.NewWithLogger(log),
-		Discovery: providerhost.NewCredentialDiscovery(nil, nil, log), PrincipalID: owner, Logger: log})
+		Discovery: providerhost.NewCredentialDiscovery(nil, nil, log), Logger: log})
 	service.plan = func(seam.OpaqueID) (seam.JobProcessSpec, string, error) {
 		_, env, envErr := installerEnvironment()
 		if envErr != nil {
@@ -138,9 +137,8 @@ func TestServiceRepeatedInstallSharesOperationAndCancelSettles(t *testing.T) {
 	t.Setenv("CODEX_HOME", filepath.Join(t.TempDir(), "must-not-be-inherited"))
 	t.Setenv("OPENAI_API_KEY", "must-not-be-inherited")
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	owner := seam.NewOpaqueID()
 	service := New(Options{Launcher: jobprocess.NewWithLogger(log),
-		Discovery: providerhost.NewCredentialDiscovery(nil, nil, log), PrincipalID: owner, Logger: log})
+		Discovery: providerhost.NewCredentialDiscovery(nil, nil, log), Logger: log})
 	service.plan = func(seam.OpaqueID) (seam.JobProcessSpec, string, error) {
 		_, env, err := installerEnvironment()
 		if err != nil {

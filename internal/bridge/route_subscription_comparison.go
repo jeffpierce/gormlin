@@ -50,7 +50,7 @@ func (r *Router) routeSubscriptionComparison(env Envelope, deps Deps, log *slog.
 			return
 		}
 		r.submitSubscription(env, deps, log, true, func(ctx context.Context) (any, error) {
-			return deps.SubscriptionComparison.RecordCharge(ctx, request, deps.Endpoint.PrincipalID)
+			return deps.SubscriptionComparison.RecordCharge(ctx, request)
 		})
 	case seam.SchemaSubscriptionChargeHistory:
 		if env.Kind != KindQuery {

@@ -48,7 +48,6 @@ func (r *Router) routeAskUser(env Envelope, deps Deps, log *slog.Logger) {
 			return
 		}
 	}
-	principal := deps.Endpoint.PrincipalID
 	lane := seam.LaneDiagnostic
 	if env.SchemaVersion == SchemaAskUserAnswer {
 		lane = seam.LaneCommand
@@ -58,9 +57,9 @@ func (r *Router) routeAskUser(env Envelope, deps Deps, log *slog.Logger) {
 		defer cancel()
 		var reply any
 		if env.SchemaVersion == SchemaAskUserPending {
-			reply = map[string]any{"questions": deps.AskUser.Pending(principal)}
+			reply = map[string]any{"questions": deps.AskUser.Pending()}
 		} else {
-			result, err := deps.AskUser.Answer(principal, answer)
+			result, err := deps.AskUser.Answer(answer)
 			if err != nil {
 				log.Warn("ask_user response refused", "receipt", true, "question_id", answer.QuestionID,
 					"command_id", answer.CommandID, "cause", err.Error())

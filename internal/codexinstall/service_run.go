@@ -208,7 +208,7 @@ func (s *Service) discover(ctx context.Context) discoveryResult {
 	if s.discovery == nil {
 		return discoveryResult{cause: seam.CredentialCauseObservationUnavailable}
 	}
-	snapshot, err := s.discovery.Discover(ctx, seam.CredentialDiscoveryRequest{PrincipalID: s.principal})
+	snapshot, err := s.discovery.Discover(ctx, seam.CredentialDiscoveryRequest{})
 	if err != nil {
 		return discoveryResult{cause: seam.CredentialCauseObservationUnavailable}
 	}

@@ -29,7 +29,7 @@ func TestNativeSecretInputUsesPrivateRPCAndRedactedAcknowledgement(t *testing.T)
 			return seam.ToolResult{}, nil
 		},
 		SecretInput: func(ctx context.Context, callID string, question seam.SecretInputQuestion) (seam.SecretInputAnswer, error) {
-			r, err := service.WaitSecret(ctx, askuser.Identity{PrincipalID: "operator", ConversationID: "conversation", OperationID: "operation", ToolCallID: callID},
+			r, err := service.WaitSecret(ctx, askuser.Identity{ConversationID: "conversation", OperationID: "operation", ToolCallID: callID},
 				askuser.Request{Question: question.Question, Options: []askuser.Option{}, FreeformOnly: true})
 			return seam.SecretInputAnswer{Outcome: r.Outcome, Text: r.Text, Labels: r.Labels}, err
 		},
@@ -39,7 +39,7 @@ func TestNativeSecretInputUsesPrivateRPCAndRedactedAcknowledgement(t *testing.T)
 	go func() {
 		defer close(acknowledged)
 		for ctx.Err() == nil {
-			pending := service.Pending("operator")
+			pending := service.Pending()
 			if len(pending) == 0 {
 				time.Sleep(time.Millisecond)
 				continue
@@ -49,7 +49,7 @@ func TestNativeSecretInputUsesPrivateRPCAndRedactedAcknowledgement(t *testing.T)
 				t.Error("native private/freeform markers missing")
 			}
 			answer := askuser.Answer{QuestionID: q.ID, CommandID: "answer", Outcome: askuser.OutcomeTyped, Text: private}
-			ack, err := service.Answer("operator", answer)
+			ack, err := service.Answer(answer)
 			if err != nil {
 				t.Errorf("answer: %v", err)
 				return
@@ -58,7 +58,7 @@ func TestNativeSecretInputUsesPrivateRPCAndRedactedAcknowledgement(t *testing.T)
 			if strings.Contains(string(encoded), private) || ack.Text != "" {
 				t.Error("bridge acknowledgement exposed private answer")
 			}
-			if replay, err := service.Answer("operator", answer); err != nil || replay.Text != "" {
+			if replay, err := service.Answer(answer); err != nil || replay.Text != "" {
 				t.Error("uncertain acknowledgement retry exposed/changed answer")
 			}
 			return

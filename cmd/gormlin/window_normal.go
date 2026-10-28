@@ -108,7 +108,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	palaceSide := composeWindowPalace(w.registry, palace, palaceIndex, d, w.log)
 	normal.palaceBootstrap = palaceSide.bootstrap
 	globalWork := newGlobalWorkReader(w.store, palaceIndex)
-	localModels := onboardinglocal.New(w.ctx, w.surface.Endpoint.PrincipalID, func(readCtx context.Context) (uint64, string, error) {
+	localModels := onboardinglocal.New(w.ctx, func(readCtx context.Context) (uint64, string, error) {
 		snapshot, readErr := d.configAuthority.Read(readCtx)
 		return snapshot.Revision, snapshot.Config.MemoryEmbeddingOllamaURL, readErr
 	}, w.log)

@@ -61,7 +61,7 @@ func TestEmbeddingSetupRestartsAtCurrentConfigAfterChange(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	manager := New(context.Background(), seam.OpaqueID("fixture-owner"), nil, nil)
+	manager := New(context.Background(), nil, nil)
 	defer manager.Close()
 	manager.installer = &fixtureInstaller{}
 	manager.SetEmbeddingSetupConfig(func(context.Context) (uint64, string, string, error) {
@@ -105,7 +105,7 @@ func TestInstallerDownloadFollowsOfficialRedirectWithoutApplicationSizeCap(t *te
 		_, _ = w.Write([]byte("installer fixture"))
 	}))
 	defer server.Close()
-	manager := New(context.Background(), seam.OpaqueID("fixture-owner"), nil, nil)
+	manager := New(context.Background(), nil, nil)
 	defer manager.Close()
 	path := filepath.Join(t.TempDir(), "installer.bin")
 	if err := downloadFile(context.Background(), manager.downloadClient, server.URL+"/official", path); err != nil {
@@ -160,7 +160,7 @@ func TestEmbeddingSetupPullsConfiguredModelAndVerifiesDigest(t *testing.T) {
 	}))
 	defer server.Close()
 
-	manager := New(context.Background(), seam.OpaqueID("fixture-owner"), nil, nil)
+	manager := New(context.Background(), nil, nil)
 	defer manager.Close()
 	installer := &fixtureInstaller{}
 	manager.installer = installer
@@ -220,7 +220,7 @@ func TestSetupCancelAndCloseTerminateOnlyOwnedServeProcess(t *testing.T) {
 				http.Error(w, "unavailable", http.StatusServiceUnavailable)
 			}))
 			defer server.Close()
-			manager := New(context.Background(), seam.OpaqueID("fixture-owner"), nil, nil)
+			manager := New(context.Background(), nil, nil)
 			manager.SetEmbeddingSetupConfig(func(context.Context) (uint64, string, string, error) {
 				return 1, server.URL, "embed", nil
 			})

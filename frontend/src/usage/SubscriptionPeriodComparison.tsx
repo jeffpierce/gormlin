@@ -61,7 +61,7 @@ function EvidenceHistory({ evidence, selected, onSelect }: {
         <dl>
           <div><dt>Evidence ID</dt><dd><code>{item.evidence_id}</code></dd></div>
           <div><dt>Evidence source</dt><dd>{item.evidence_source}</dd></div>
-          <div><dt>Recorded</dt><dd>{new Date(item.recorded_at).toLocaleString()} · operator <code>{item.recorded_by_principal}</code></dd></div>
+          <div><dt>Recorded</dt><dd>{new Date(item.recorded_at).toLocaleString()}</dd></div>
           <div><dt>Command</dt><dd><code>{item.command_id}</code></dd></div>
           <div><dt>Supersedes</dt><dd>{item.supersedes_evidence_id ? <code>{item.supersedes_evidence_id}</code> : 'original evidence revision'}</dd></div>
         </dl>

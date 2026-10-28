@@ -49,7 +49,7 @@ func TestInstalledSchemaRequestUserInputUsesOperatorControl(t *testing.T) {
 		defer close(answered)
 		settled := 0
 		for ctx.Err() == nil {
-			pending := service.Pending("principal")
+			pending := service.Pending()
 			if len(pending) != 0 {
 				if pending[0].ID == "" {
 					t.Errorf("operator prompt omitted identity")
@@ -71,7 +71,7 @@ func TestInstalledSchemaRequestUserInputUsesOperatorControl(t *testing.T) {
 					}
 					answer = askuser.Answer{QuestionID: pending[0].ID, CommandID: "operator-answer-freeform", Outcome: askuser.OutcomeTyped, Text: "Remember the local workspace"}
 				}
-				_, err := service.Answer("principal", answer)
+				_, err := service.Answer(answer)
 				if err != nil {
 					t.Errorf("answer ask_user: %v", err)
 					return

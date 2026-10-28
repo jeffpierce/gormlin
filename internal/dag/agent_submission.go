@@ -38,19 +38,6 @@ func (s *Store) createParent(ctx context.Context, cmd seam.DAGCreateCommand) (se
 	return attachment, parent, err
 }
 
-// ReplayDAGSubmission used to look a committed submission up by its command
-// receipt. There are no receipts any more: a repeated submission is a new run.
-// The caller is still qualified so a bad actor fails here, at the point of cause.
-func (s *Store) ReplayDAGSubmission(ctx context.Context, _ seam.OpaqueID, source seam.DAGAgentSubmission) (seam.DAGMutation, bool, error) {
-	if !validAgentSubmission(&source) {
-		return seam.DAGMutation{}, false, invalid("agent_caller", "The Jobs system caller is incomplete.")
-	}
-	if _, err := s.conversations.ReadAcceptedToolCaller(ctx, source.Actor); err != nil {
-		return seam.DAGMutation{}, false, err
-	}
-	return seam.DAGMutation{}, false, nil
-}
-
 func validAgentSubmission(agent *seam.DAGAgentSubmission) bool {
 	if agent == nil {
 		return false

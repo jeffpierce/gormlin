@@ -39,7 +39,6 @@ type operation struct {
 type Manager struct {
 	ctx                 context.Context
 	stop                context.CancelFunc
-	owner               seam.OpaqueID
 	readConfig          seam.LocalModelConfig
 	readEmbeddingConfig seam.LocalModelEmbeddingConfig
 	targetReader        seam.LocalModelTargetReader
@@ -56,19 +55,17 @@ type Manager struct {
 	wg                  sync.WaitGroup
 }
 
-func New(parent context.Context, owner seam.OpaqueID, readConfig seam.LocalModelConfig, log *slog.Logger) *Manager {
+func New(parent context.Context, readConfig seam.LocalModelConfig, log *slog.Logger) *Manager {
 	if log == nil {
 		log = slog.Default()
 	}
 	ctx, stop := context.WithCancel(parent)
-	return &Manager{ctx: ctx, stop: stop, owner: owner, readConfig: readConfig, log: log,
+	return &Manager{ctx: ctx, stop: stop, readConfig: readConfig, log: log,
 		client:         &http.Client{Transport: &http.Transport{Proxy: nil}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		downloadClient: &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment}},
 		installer:      newPlatformInstaller(), processLauncher: jobprocess.NewWithLogger(log),
 		ops: make(map[string]*operation), ownedProcesses: make(map[seam.JobProcess]struct{})}
 }
-
-func (m *Manager) Owner() seam.OpaqueID { return m.owner }
 
 func (m *Manager) SetTargetReader(reader seam.LocalModelTargetReader) { m.targetReader = reader }
 
@@ -104,7 +101,7 @@ func (m *Manager) Read(ctx context.Context, operationID, bindingID string) (seam
 	return m.readInventory(ctx, operationID, localTarget{bindingID: bindingID, revision: revision, endpoint: endpoint})
 }
 
-func (m *Manager) StartPull(ctx context.Context, commandID string, expectedRevision uint64, model, bindingID string) (seam.LocalModelSnapshot, error) {
+func (m *Manager) StartPull(ctx context.Context, commandID string, model, bindingID string) (seam.LocalModelSnapshot, error) {
 	if invalidToken(commandID, 128) || invalidToken(model, 256) || (bindingID != "" && invalidToken(bindingID, 256)) {
 		return seam.LocalModelSnapshot{}, &Error{Cause: "invalid_request", Message: "Pull requires a bounded command id and model."}
 	}
@@ -112,7 +109,7 @@ func (m *Manager) StartPull(ctx context.Context, commandID string, expectedRevis
 	if bindingID != "" {
 		pullModel = model
 	}
-	if replay, err, ok := m.replay(ctx, commandID, expectedRevision, model, bindingID); ok {
+	if replay, err, ok := m.replay(ctx, commandID, bindingID); ok {
 		return replay, err
 	}
 	revision, endpoint, targetModel, err := m.target(ctx, bindingID)
@@ -127,10 +124,6 @@ func (m *Manager) StartPull(ctx context.Context, commandID string, expectedRevis
 	}
 	m.mu.Lock()
 	if existing := m.ops[commandID]; existing != nil {
-		if existing.model != model || existing.revision != expectedRevision || existing.bindingID != bindingID {
-			m.mu.Unlock()
-			return seam.LocalModelSnapshot{}, &Error{Cause: "command_conflict", Message: "That command id does not match its retained model and configuration revision."}
-		}
 		m.mu.Unlock()
 		return m.Read(ctx, commandID, bindingID)
 	}
@@ -150,18 +143,14 @@ func (m *Manager) StartPull(ctx context.Context, commandID string, expectedRevis
 	return m.snapshot(revision, endpoint, op), nil
 }
 
-func (m *Manager) replay(ctx context.Context, commandID string, expectedRevision uint64, model, bindingID string) (seam.LocalModelSnapshot, error, bool) {
+func (m *Manager) replay(ctx context.Context, commandID string, bindingID string) (seam.LocalModelSnapshot, error, bool) {
 	m.mu.Lock()
 	existing := m.ops[commandID]
 	if existing == nil {
 		m.mu.Unlock()
 		return seam.LocalModelSnapshot{}, nil, false
 	}
-	match := existing.model == model && existing.revision == expectedRevision && existing.bindingID == bindingID
 	m.mu.Unlock()
-	if !match {
-		return seam.LocalModelSnapshot{}, &Error{Cause: "command_conflict", Message: "That command id does not match its retained model and configuration revision."}, true
-	}
 	snapshot, err := m.Read(ctx, commandID, bindingID)
 	return snapshot, err, true
 }

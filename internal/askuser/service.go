@@ -2,7 +2,6 @@ package askuser
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"sync"
 	"time"
@@ -12,8 +11,6 @@ import (
 
 type record struct {
 	question  Question
-	principal seam.OpaqueID
-	request   string
 	lifetime  context.Context
 	reply     Reply
 	done      chan struct{}
@@ -52,17 +49,10 @@ func (s *Service) wait(ctx context.Context, id Identity, request Request, secret
 	if err := ctx.Err(); err != nil {
 		return Reply{}, err
 	}
-	if id.PrincipalID == "" || id.ConversationID == "" || id.OperationID == "" || id.ToolCallID == "" {
+	if id.ConversationID == "" || id.OperationID == "" || id.ToolCallID == "" {
 		return Reply{}, fmt.Errorf("ERR-ASK-USER-INVALID: accepted tool identity is incomplete")
 	}
 	if err := validateRequest(request); err != nil {
-		return Reply{}, err
-	}
-	canonical, err := json.Marshal(struct {
-		Request
-		Secret bool
-	}{Request: request, Secret: secret})
-	if err != nil {
 		return Reply{}, err
 	}
 	s.mu.Lock()
@@ -73,13 +63,10 @@ func (s *Service) wait(ctx context.Context, id Identity, request Request, secret
 			OperationID: id.OperationID, ToolCallID: id.ToolCallID, Question: request.Question,
 			Options: append([]Option{}, request.Options...), FreeformOnly: request.FreeformOnly, Secret: secret, Multiple: request.Multiple,
 			Suggested: request.SuggestedAnswer, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
-		r = &record{question: q, principal: id.PrincipalID, request: string(canonical), lifetime: ctx, done: make(chan struct{})}
+		r = &record{question: q, lifetime: ctx, done: make(chan struct{})}
 		s.byID[q.ID], s.byCall[key] = r, r
 		s.ordered = append(s.ordered, q.ID)
 		s.pruneSettled()
-	} else if r.principal != id.PrincipalID || r.request != string(canonical) {
-		s.mu.Unlock()
-		return Reply{}, fmt.Errorf("ERR-ASK-USER-CONFLICT: this call already asks a different question")
 	}
 	s.mu.Unlock()
 
@@ -131,13 +118,13 @@ func (s *Service) pruneSettled() {
 	s.ordered = kept
 }
 
-func (s *Service) Pending(principal seam.OpaqueID) []Question {
+func (s *Service) Pending() []Question {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := make([]Question, 0)
 	for _, id := range s.ordered {
 		r := s.byID[id]
-		if r != nil && r.principal == principal && r.reply.Outcome == "" {
+		if r != nil && r.reply.Outcome == "" {
 			question := r.question
 			question.Options = append([]Option{}, question.Options...)
 			out = append(out, question)
@@ -146,11 +133,11 @@ func (s *Service) Pending(principal seam.OpaqueID) []Question {
 	return out
 }
 
-func (s *Service) Answer(principal seam.OpaqueID, answer Answer) (Reply, error) {
+func (s *Service) Answer(answer Answer) (Reply, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r := s.byID[answer.QuestionID]
-	if r == nil || r.principal != principal {
+	if r == nil {
 		return Reply{}, fmt.Errorf("ERR-ASK-USER-MISSING: question is unavailable")
 	}
 	if err := validateAnswer(answer, r.question); err != nil {

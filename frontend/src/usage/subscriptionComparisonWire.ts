@@ -8,7 +8,6 @@ export interface SubscriptionPeriodScope {
 export interface SubscriptionChargeEvidence extends SubscriptionPeriodScope {
   readonly evidence_id: string;
   readonly command_id: string;
-  readonly recorded_by_principal: string;
   readonly supersedes_evidence_id?: string;
   readonly amount: string;
   readonly currency: string;

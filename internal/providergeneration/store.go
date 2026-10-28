@@ -2,9 +2,6 @@ package providergeneration
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"math"
 	"sort"
@@ -29,17 +26,9 @@ func (s *Store) Reserve(ctx context.Context, attemptID string, expected uint64, 
 		}
 		return ordered[i].RouteTypeID < ordered[j].RouteTypeID
 	})
-	digest, err := requestDigest(attemptID, expected, ordered)
-	if err != nil {
-		return Reservation{}, failure(CodeStorage)
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if saved, ok := s.reservations[attemptID]; ok {
-		if saved.digest != digest {
-			s.log.Warn("provider generation reservation conflict", "attempt_id", attemptID, "cause", CodeAttemptConflict)
-			return Reservation{}, failure(CodeAttemptConflict)
-		}
 		return saved.reservation.DeepCopy(), nil
 	}
 	if len(s.reservations) >= MaxReservations {
@@ -65,7 +54,7 @@ func (s *Store) Reserve(ctx context.Context, attemptID string, expected uint64, 
 	for id, counter := range next {
 		s.counters[id] = counter
 	}
-	s.reservations[attemptID] = savedReservation{digest: digest, reservation: reserved.DeepCopy()}
+	s.reservations[attemptID] = savedReservation{reservation: reserved.DeepCopy()}
 	s.log.Info("provider generation reservation made", "attempt_id", reserved.AttemptID, "receipt_id", reserved.ReceiptID, "expected_revision", reserved.ExpectedConfigRevision, "route_count", len(reserved.Routes), "outcome", "reserved")
 	return reserved.DeepCopy(), nil
 }
@@ -109,23 +98,3 @@ func validateRequest(attemptID string, revision uint64, routes []RouteIdentity) 
 	return nil
 }
 
-func requestDigest(attemptID string, revision uint64, routes []RouteIdentity) (string, error) {
-	raw, err := json.Marshal(struct {
-		AttemptID string          `json:"attempt_id"`
-		Revision  uint64          `json:"expected_config_revision"`
-		Routes    []RouteIdentity `json:"routes"`
-	}{attemptID, revision, routes})
-	if err != nil {
-		return "", err
-	}
-	sum := sha256.Sum256(raw)
-	return hex.EncodeToString(sum[:]), nil
-}
-
-func identities(routes []ReservedRoute) []RouteIdentity {
-	out := make([]RouteIdentity, len(routes))
-	for i, route := range routes {
-		out[i] = route.RouteIdentity
-	}
-	return out
-}

@@ -121,11 +121,6 @@ func (a *Authority) commitProvider(ctx context.Context, p *providerPreparation, 
 		return empty, providerruntime.NotCommitted, err
 	}
 	p.handoff = handoff
-	if p.reservation != nil {
-		if err = a.providers.Generations.CheckReservationTx(ctx, *p.reservation); err != nil {
-			return empty, providerruntime.NotCommitted, err
-		}
-	}
 	receipt, err := a.config.ApplyPreparedProviderCommandTx(ctx, p.prepared, handoff)
 	if err != nil {
 		return receipt, providerruntime.NotCommitted, err

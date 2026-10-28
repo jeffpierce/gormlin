@@ -74,9 +74,8 @@ type LocalModelTargetReader func(context.Context, string) (revision uint64, endp
 type OnboardingLocalModels interface {
 	Read(context.Context, string, string) (LocalModelSnapshot, error)
 	ReadSetup(context.Context, string) (LocalModelSnapshot, error)
-	StartPull(context.Context, string, uint64, string, string) (LocalModelSnapshot, error)
+	StartPull(context.Context, string, string, string) (LocalModelSnapshot, error)
 	StartEmbeddingSetup(context.Context, string) (LocalModelSnapshot, error)
 	Cancel(context.Context, string) (LocalModelSnapshot, error)
-	Owner() OpaqueID
 	Close()
 }
