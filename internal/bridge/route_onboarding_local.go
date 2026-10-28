@@ -35,7 +35,7 @@ type localModelCommand struct {
 }
 
 func (r *Router) routeOnboardingLocal(env Envelope, deps Deps, log *slog.Logger) {
-	if deps.OnboardingLocal == nil || deps.Endpoint == nil || deps.Endpoint.EndpointID == "" || deps.Endpoint.PrincipalID == "" || deps.Endpoint.Generation < 1 || deps.OnboardingLocal.Owner() != deps.Endpoint.PrincipalID {
+	if deps.OnboardingLocal == nil || deps.Endpoint == nil || deps.Endpoint.EndpointID == "" || deps.Endpoint.Generation < 1 {
 		r.replyError(env, seam.CodeRouteUnavailable, "Local model onboarding is unavailable for this host endpoint.", log)
 		return
 	}

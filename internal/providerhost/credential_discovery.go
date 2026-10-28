@@ -84,10 +84,6 @@ func (d *CredentialDiscoverer) Discover(ctx context.Context, request seam.Creden
 		return seam.CredentialDiscoverySnapshot{}, machineFactError(seam.CodeRouteUnavailable, "credential_discovery_cancelled",
 			"This credential discovery read stopped before it observed anything. Read the sources again.")
 	}
-	if request.PrincipalID == "" || (d.owner != "" && request.PrincipalID != d.owner) {
-		return seam.CredentialDiscoverySnapshot{}, machineFactError(seam.CodeProtocolUnqualified, "credential_discovery_principal_invalid",
-			"This credential discovery read arrived for a different host endpoint. Read the sources again from the current surface.")
-	}
 	readCtx, cancel := context.WithTimeout(ctx, credentialDiscoveryDeadline)
 	defer cancel()
 	operationID := string(seam.NewOpaqueID())

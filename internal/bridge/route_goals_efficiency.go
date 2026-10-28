@@ -30,10 +30,6 @@ func (r *Router) routeGoalEfficiency(env Envelope, deps Deps, log *slog.Logger) 
 		r.replyError(env, seam.CodeRouteUnavailable, "Goal efficiency comparisons are unavailable on this host.", log)
 		return
 	}
-	if deps.Endpoint.PrincipalID == "" {
-		r.replyError(env, seam.CodeRouteUnavailable, "The host principal is unavailable for goal efficiency.", log)
-		return
-	}
 	lane := seam.LaneDiagnostic
 	if env.Kind == KindCommand {
 		lane = seam.LaneCommand

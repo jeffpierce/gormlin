@@ -28,10 +28,6 @@ func (r *Router) routeGoals(env Envelope, deps Deps, log *slog.Logger) {
 		r.replyError(env, seam.CodeRouteUnavailable, "Persistent goals are unavailable on this host.", log)
 		return
 	}
-	if deps.Endpoint.PrincipalID == "" {
-		r.replyError(env, seam.CodeRouteUnavailable, "The host principal is unavailable for goal access.", log)
-		return
-	}
 	var req struct {
 		ConversationID  seam.OpaqueID              `json:"conversation_id"`
 		StandingAgentID seam.OpaqueID              `json:"standing_agent_id"`

@@ -25,7 +25,7 @@ func init() {
 }
 
 func (r *Router) routeAskUser(env Envelope, deps Deps, log *slog.Logger) {
-	if deps.AskUser == nil || deps.Endpoint == nil || deps.Lanes == nil || deps.Endpoint.PrincipalID == "" {
+	if deps.AskUser == nil || deps.Endpoint == nil || deps.Lanes == nil {
 		r.replyError(env, seam.CodeRouteUnavailable, "Questions are unavailable.", log)
 		return
 	}

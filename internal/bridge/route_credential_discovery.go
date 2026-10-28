@@ -76,8 +76,7 @@ func logDiscoveryReceipt(log *slog.Logger, snapshot seam.CredentialDiscoverySnap
 }
 
 func discoveryEndpointReady(deps Deps) bool {
-	return deps.Lanes != nil && deps.Endpoint != nil && deps.Endpoint.EndpointID != "" &&
-		deps.Endpoint.PrincipalID != "" && deps.Endpoint.Generation >= 1
+	return deps.Lanes != nil && deps.Endpoint != nil
 }
 
 func decodeDiscovery(raw []byte, target any) bool {

@@ -26,7 +26,7 @@ func (r *Router) routeProviderAccountUpdate(env Envelope, deps Deps, log *slog.L
 		r.replyError(env, seam.CodeBridgeUnknownSchema, "Provider account changes require a command.", log)
 		return
 	}
-	if deps.AccountAdmin == nil || deps.Lanes == nil || deps.Endpoint == nil || !validEndpoint(*deps.Endpoint) {
+	if deps.AccountAdmin == nil || deps.Lanes == nil || deps.Endpoint == nil {
 		r.replyError(env, seam.CodeRouteUnavailable, "Provider account changes are unavailable for this host endpoint.", log)
 		return
 	}
@@ -50,10 +50,6 @@ func (r *Router) routeProviderAccountUpdate(env Envelope, deps Deps, log *slog.L
 			}
 			log.Warn("provider account update refused", "code", code, "cause_type", modelAddCause(callErr), "action", request.Action)
 			r.replyTypedError(env, callErr, code, message, log)
-			return
-		}
-		if reply.CommandID != request.CommandID || reply.AccountID != request.AccountID || reply.ReceiptID == "" || reply.ResultingRevision == 0 {
-			r.replyError(env, seam.CodeRouteUnavailable, "The account change returned no confirmed receipt. Refresh to see the current state.", log)
 			return
 		}
 		reply.SchemaVersion = SchemaProviderAccountUpdate

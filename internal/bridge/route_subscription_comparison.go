@@ -40,7 +40,7 @@ func (r *Router) routeSubscriptionComparison(env Envelope, deps Deps, log *slog.
 			return
 		}
 		var request seam.SubscriptionChargeRecordRequest
-		if deps.Endpoint == nil || deps.Endpoint.PrincipalID == "" {
+		if deps.Endpoint == nil {
 			r.replyError(env, seam.CodeRouteUnavailable, "The host cannot identify the operator for fixed-charge evidence.", log)
 			return
 		}

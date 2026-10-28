@@ -12,7 +12,7 @@ func (a *Authority) mergeDeliveredToolRoundHistory(ctx context.Context, history 
 	if byOperation == nil {
 		byOperation = make(map[seam.OpaqueID][]seam.GoalControlEvent, len(operations))
 	}
-	if a.store == nil || cmd.Origin == nil || cmd.Origin.Endpoint.PrincipalID == "" ||
+	if a.store == nil || cmd.Origin == nil ||
 		cmd.Origin.AttachmentCoordinate.ConversationID != cmd.ConversationID {
 		return byOperation
 	}

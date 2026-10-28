@@ -23,7 +23,7 @@ func (r *Router) routeProviderModelRemove(env Envelope, deps Deps, log *slog.Log
 		r.replyError(env, seam.CodeBridgeUnknownSchema, "Provider model removal requires a command.", log)
 		return
 	}
-	if deps.ModelAdmin == nil || deps.Lanes == nil || deps.Endpoint == nil || !validEndpoint(*deps.Endpoint) {
+	if deps.ModelAdmin == nil || deps.Lanes == nil || deps.Endpoint == nil {
 		r.replyError(env, seam.CodeRouteUnavailable, "Provider model removal is unavailable for this host endpoint.", log)
 		return
 	}
@@ -49,10 +49,6 @@ func (r *Router) routeProviderModelRemove(env Envelope, deps Deps, log *slog.Log
 		}
 		if reply.SchemaVersion == "" {
 			reply.SchemaVersion = SchemaProviderModelsRemove
-		}
-		if reply.CommandID != request.CommandID || reply.ModelBindingID != string(request.TargetBinding.ModelBindingID) || reply.ReceiptID == "" || reply.ResultingRevision == 0 {
-			r.replyError(env, seam.CodeRouteUnavailable, "Provider model removal returned no confirmed receipt. Keep the exact command and request for retry/readback.", log)
-			return
 		}
 		kind, payload := Outbound(KindReply, SchemaProviderModelsRemove, env.CorrelationID, reply)
 		r.post(kind, payload, env.CorrelationID)

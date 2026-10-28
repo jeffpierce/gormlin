@@ -20,7 +20,7 @@ func init() {
 
 func (r *Router) routeRunReviewCapture(env Envelope, deps Deps, log *slog.Logger) {
 	capture, ok := deps.Review.(seam.RunReviewCapture)
-	if !ok || deps.Endpoint == nil || !validEndpoint(*deps.Endpoint) || deps.Lanes == nil {
+	if !ok || deps.Endpoint == nil || deps.Lanes == nil {
 		r.replyError(env, seam.CodeRouteUnavailable, "Run review capture authority is unavailable.", log)
 		return
 	}

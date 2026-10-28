@@ -31,9 +31,6 @@ func NewStartupSession(authority *config.Authority, resources *Resources, endpoi
 	if authority == nil {
 		return nil, startupError(seam.CodePolicyUnavailable, "authority_missing", "Startup configuration is unavailable.")
 	}
-	if !validEndpoint(endpoint) {
-		return nil, startupError(seam.CodeConfigInvalid, "endpoint_invalid", "The conversation endpoint is invalid.")
-	}
 	return newStartupSession(authority, resources, endpoint, log), nil
 }
 

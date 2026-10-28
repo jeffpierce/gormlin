@@ -15,7 +15,7 @@ func composeAskUser(registry *tools.Registry) (*askuser.Service, seam.SecretInpu
 	registry.RegisterOperatorWait(toolaskuser.Definition(), toolaskuser.Handler(service))
 	return service, func(ctx context.Context, callID string, question seam.SecretInputQuestion) (seam.SecretInputAnswer, error) {
 		execution := tools.ExecutionContextFrom(ctx)
-		if execution.AcceptedOrigin == nil || execution.AcceptedOrigin.Endpoint.PrincipalID == "" {
+		if execution.AcceptedOrigin == nil {
 			return seam.SecretInputAnswer{}, errors.New("secure input has no accepted operator identity")
 		}
 		options := make([]askuser.Option, len(question.Options))
