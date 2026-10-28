@@ -59,9 +59,9 @@ func legacyProviderDesired(snapshot config.Snapshot, executable string) (provide
 				}
 			} else {
 				switch descriptor.VendorID {
-				case "anthropic":
+				case seam.ProviderVendorAnthropic:
 					settings["base_url"] = "https://api.anthropic.com"
-				case "openai":
+				case seam.ProviderVendorOpenAI:
 					settings["base_url"] = "https://api.openai.com"
 				default:
 					settings["base_url"] = ""
