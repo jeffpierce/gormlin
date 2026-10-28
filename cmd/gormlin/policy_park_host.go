@@ -38,7 +38,7 @@ func (n *windowNormal) composePolicyParks(w *windowStartup, d windowDeps, alertS
 	if !ok {
 		return errors.New("policy park money meter requires the admission usage authority")
 	}
-	rulings, err := policypark.NewController(w.store, d.configAuthority, w.surface.Endpoint.PrincipalID, w.log)
+	rulings, err := policypark.NewController(w.store, d.configAuthority, w.log)
 	if err != nil {
 		return err
 	}
@@ -91,11 +91,6 @@ func (h *policyParkHost) run() {
 	defer ticker.Stop()
 	for {
 		ctx, cancel := context.WithTimeout(h.ctx, 5*time.Second)
-		if err := h.rulings.RecoverPendingRaises(ctx); err != nil && ctx.Err() == nil {
-			h.observeError("raise_recovery", err)
-		} else if err == nil {
-			delete(h.lastCauses, "raise_recovery")
-		}
 		if err := h.restore(ctx); err != nil && ctx.Err() == nil {
 			h.observeError("park_recovery", err)
 		} else if err == nil {
@@ -139,7 +134,7 @@ func (h *policyParkHost) restore(ctx context.Context) error {
 	// The active set is complete here; alerts follow it exactly.
 	h.alerts.sync(active)
 	for id := range h.lastCauses {
-		if id != "raise_recovery" && id != "park_recovery" && !seen[id] {
+		if id != "park_recovery" && !seen[id] {
 			delete(h.lastCauses, id)
 		}
 	}

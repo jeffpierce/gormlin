@@ -6,10 +6,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-const policyRulingDefaultPageSize = 25
-const policyRulingMaxPageSize = 100
-
-// PolicyRulingWork is a ruling with the configuration edit a raise still owes.
+// PolicyRulingWork is a ruling with the configuration edit a raise owes.
 type PolicyRulingWork struct {
 	Command       seam.PolicyParkRulingCommand `json:"command"`
 	Receipt       seam.PolicyParkRulingReceipt `json:"receipt"`
@@ -25,23 +22,9 @@ func rulingLocked(commandID seam.OpaqueID) (*policyRuling, error) {
 	return g, nil
 }
 
-func (s *Store) ReadPolicyParkRuling(_ context.Context, principal, commandID seam.OpaqueID) (seam.PolicyParkRulingReceipt, error) {
-	if s == nil || commandID == "" {
-		return seam.PolicyParkRulingReceipt{}, journalError(seam.CodeProtocolUnqualified, "policy_ruling_read_identity", "A ruling command is required.")
-	}
-	policyHolds.mu.Lock()
-	defer policyHolds.mu.Unlock()
-	g, err := rulingLocked(commandID)
-	if err != nil {
-		return seam.PolicyParkRulingReceipt{}, err
-	}
-	return g.receipt, nil
-}
-
-func (s *Store) ReadPolicyRulingWork(_ context.Context, principal, commandID seam.OpaqueID) (PolicyRulingWork, error) {
-	if s == nil || commandID == "" {
-		return PolicyRulingWork{}, journalError(seam.CodeProtocolUnqualified, "policy_ruling_work_identity", "A ruling command is required.")
-	}
+// ReadPolicyRulingWork returns a ruling and, for a Raise, the settings edit the
+// controller applies through the config authority.
+func (s *Store) ReadPolicyRulingWork(_ context.Context, commandID seam.OpaqueID) (PolicyRulingWork, error) {
 	policyHolds.mu.Lock()
 	defer policyHolds.mu.Unlock()
 	g, err := rulingLocked(commandID)
@@ -49,37 +32,6 @@ func (s *Store) ReadPolicyRulingWork(_ context.Context, principal, commandID sea
 		return PolicyRulingWork{}, err
 	}
 	return policyRulingWork(g), nil
-}
-
-// ReadPendingPolicyRulings lists raises whose configuration edit is not yet
-// observed. A raise superseded by a cancel stays listed until observed.
-func (s *Store) ReadPendingPolicyRulings(_ context.Context, principal, afterCommandID seam.OpaqueID, limit int) ([]PolicyRulingWork, bool, error) {
-	if s == nil {
-		return nil, false, journalError(seam.CodeProtocolUnqualified, "policy_ruling_page_identity", "The policy ruling store is unavailable.")
-	}
-	if limit == 0 {
-		limit = policyRulingDefaultPageSize
-	}
-	if limit < 1 || limit > policyRulingMaxPageSize {
-		return nil, false, journalError(seam.CodeProtocolUnqualified, "policy_ruling_page_limit", "The policy ruling page size is outside its supported range.")
-	}
-	policyHolds.mu.Lock()
-	defer policyHolds.mu.Unlock()
-	items := make([]PolicyRulingWork, 0, limit)
-	hasMore := false
-	for _, id := range policyHolds.sortedRulingIDs() {
-		g := policyHolds.rulings[id]
-		if id <= afterCommandID || g.receipt.Action != seam.PolicyParkRaise ||
-			(g.receipt.State != "pending" && g.receipt.State != "superseded") || g.receipt.ConfigReceipt != nil {
-			continue
-		}
-		if len(items) == limit {
-			hasMore = true
-			break
-		}
-		items = append(items, policyRulingWork(g))
-	}
-	return items, hasMore, nil
 }
 
 func policyRulingWork(g *policyRuling) PolicyRulingWork {

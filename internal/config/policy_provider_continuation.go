@@ -1,68 +1,50 @@
 package config
 
 import (
-	"bytes"
-	"context"
-	"encoding/json"
-	"strconv"
-
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// QualifyPolicyProviderContinuation verifies that a resumed operation still
-// selects the accepted provider identity while using the current credential
-// and route generations. It is read-only and performs no provider I/O.
-func QualifyPolicyProviderContinuation(ctx context.Context, accepted seam.Accepted, actual seam.UsageAttribution, actualConfigRevision seam.ConfigRevision, actualNativeHome seam.NativeHomeAffinity) error {
-	if accepted.State != seam.AcceptanceAccepted || accepted.ProviderSnapshot == nil || !continuationIdentityMatches(accepted, actual) {
-		return continuationProviderError("policy_provider_continuation_acceptance_unqualified", "The resumed request does not match its accepted operation identity.")
+// QualifyPolicyProviderContinuation checks that a held turn resumed on a newly
+// leased provider still charges the account and payer it was accepted with.
+// The turn carries those coordinates in its acceptance. The renewed selection
+// was made from the live configuration, so every other setting edited while
+// the turn was held is simply what it continues under. Each refusal is a
+// resume that would bill someone other than the account the operator accepted
+// the turn on; the operator sees it as the held turn not resuming, with this
+// cause. It reads no configuration and performs no provider I/O.
+func QualifyPolicyProviderContinuation(accepted seam.Accepted, actual seam.UsageAttribution, actualNativeHome seam.NativeHomeAffinity) error {
+	if actual.SelectedBinding.AccountID != accepted.SelectedBinding.AccountID {
+		return continuationProviderError("policy_provider_continuation_account_changed",
+			"Settings now send this held turn to a different account than the one it was accepted on, so it was not resumed.")
 	}
-	if accepted.ConfigRevision.IsZero() || actual.ConfigRevision.IsZero() || !sameConfigRevision(accepted.ConfigRevision, actual.ConfigRevision) {
-		return continuationProviderError("policy_provider_continuation_provenance_mismatch", "The resumed request does not retain its accepted configuration provenance.")
+	expected := accepted.ProviderSnapshot
+	if expected == nil {
+		// The acceptance pinned no credential, so the account is all it carries.
+		return nil
 	}
-	acceptedRevision, ok := numericConfigRevision(accepted.ConfigRevision)
-	if !ok {
-		return continuationProviderError("policy_provider_continuation_accepted_revision_invalid", "The accepted provider configuration revision is unavailable.")
+	if actual.CredentialReferenceID != expected.CredentialReferenceID {
+		return continuationProviderError("policy_provider_continuation_credential_changed",
+			"Settings now sign this held turn in with a different saved credential than the one it was accepted with, so it was not resumed.")
 	}
-	currentRevision, ok := numericConfigRevision(actualConfigRevision)
-	if !ok {
-		return continuationProviderError("policy_provider_continuation_current_revision_invalid", "The current provider configuration revision is unavailable.")
+	auth := ""
+	if actual.EffectiveAuthSource != nil {
+		auth = *actual.EffectiveAuthSource
 	}
-	// Superseded configurations are not kept, so both revisions must be the
-	// live one (see join_needs_config.go).
-	oldSnapshot, err := ReadRevisionTx(ctx, acceptedRevision)
-	if err != nil {
-		return continuationProviderError("policy_provider_continuation_accepted_revision_unavailable", "The accepted provider configuration snapshot is unavailable.")
+	if auth != string(expected.EffectiveAuthClass) {
+		return continuationProviderError("policy_provider_continuation_auth_class_changed",
+			"Settings now sign this held turn in a different way (for example an API key instead of a subscription), so it was not resumed.")
 	}
-	currentSnapshot, err := ReadRevisionTx(ctx, currentRevision)
-	if err != nil {
-		return continuationProviderError("policy_provider_continuation_current_revision_unavailable", "The current provider configuration snapshot is unavailable.")
+	was, now := expected.Metadata, actual.Metadata
+	if was.VendorID != now.VendorID || was.BillingLaneID != now.BillingLaneID || was.IntendedClass != now.IntendedClass ||
+		was.ConfiguredAuthSource != now.ConfiguredAuthSource {
+		return continuationProviderError("policy_provider_continuation_payer_changed",
+			"Settings now bill this held turn to a different provider or billing lane than the one it was accepted on, so it was not resumed.")
 	}
-	if err = qualifyContinuationSelection(oldSnapshot.Config, currentSnapshot.Config, accepted, actual, actualConfigRevision, actualNativeHome); err != nil {
-		return err
+	if actual.SelectedBinding.ExecutionMode == seam.ExecutionModeNativeAgent && expected.NativeHome != actualNativeHome {
+		return continuationProviderError("policy_provider_continuation_native_home_changed",
+			"Settings now run this held turn under a different signed-in account home than the one it was accepted on, so it was not resumed.")
 	}
 	return nil
-}
-
-func continuationIdentityMatches(accepted seam.Accepted, actual seam.UsageAttribution) bool {
-	return accepted.CommandID != "" && accepted.CommandID == actual.CommandID && accepted.OperationID != "" && accepted.OperationID == actual.OperationID &&
-		accepted.TraceID != "" && accepted.TraceID == actual.TraceID && accepted.ConversationID != "" && accepted.ConversationID == actual.ConversationID &&
-		accepted.ConversationHeadID != "" && accepted.ConversationHeadID == actual.HeadID &&
-		accepted.ExpectedConversationGeneration == actual.Generation && accepted.MessageID != "" && accepted.MessageID == actual.MessageID &&
-		accepted.MessageGeneration == actual.MessageGeneration && accepted.StandingAgentID != "" && accepted.StandingAgentID == actual.StandingAgentID &&
-		accepted.Causal.CommandID == accepted.CommandID && accepted.Causal.ConversationID == accepted.ConversationID &&
-		accepted.Causal.ConversationHeadID == accepted.ConversationHeadID && accepted.Causal.MessageID == accepted.MessageID &&
-		accepted.Causal.MessageGeneration == accepted.MessageGeneration
-}
-
-func sameConfigRevision(a, b seam.ConfigRevision) bool {
-	left, leftErr := json.Marshal(a)
-	right, rightErr := json.Marshal(b)
-	return leftErr == nil && rightErr == nil && bytes.Equal(left, right)
-}
-
-func numericConfigRevision(revision seam.ConfigRevision) (uint64, bool) {
-	n, err := strconv.ParseUint(revision.String(), 10, 64)
-	return n, err == nil && n > 0
 }
 
 func continuationProviderError(cause, message string) error {

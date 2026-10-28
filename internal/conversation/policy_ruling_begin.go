@@ -9,7 +9,7 @@ import (
 
 // BeginPolicyParkRuling records the operator's ruling on a held turn in
 // process. send_once and cancel take effect at once; raise stays pending until
-// its configuration edit is observed by CompletePolicyParkRaise.
+// CompletePolicyParkRaise records the result of its settings edit.
 func (s *Store) BeginPolicyParkRuling(_ context.Context, command seam.PolicyParkRulingCommand) (seam.PolicyParkRulingReceipt, error) {
 	var zero seam.PolicyParkRulingReceipt
 	if s == nil || !s.policyParksEnabled {

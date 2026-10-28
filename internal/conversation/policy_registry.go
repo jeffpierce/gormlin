@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"log/slog"
-	"sort"
 	"sync"
 	"time"
 
@@ -65,15 +64,6 @@ func (r *policyRegistry) activeRuling(park seam.OpaqueID) *policyRuling {
 		}
 	}
 	return nil
-}
-
-func (r *policyRegistry) sortedRulingIDs() []seam.OpaqueID {
-	ids := make([]seam.OpaqueID, 0, len(r.rulings))
-	for id := range r.rulings {
-		ids = append(ids, id)
-	}
-	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
-	return ids
 }
 
 func (h *policyHold) touch(state string) {
