@@ -50,7 +50,7 @@ func (r targetResolver) ResolveGoalTargetTx(ctx context.Context, principal, stan
 
 func resolveGoalTarget(ctx context.Context, principal, standing seam.OpaqueID, original seam.ConversationCoordinate,
 	readSuccessor func(context.Context, seam.OpaqueID) (seam.ContextRollover, error), readCoordinate func(context.Context, seam.OpaqueID) (seam.ConversationCoordinate, error)) (seam.GoalTarget, error) {
-	if principal == "" || standing == "" || original.ConversationID == "" || original.StandingAgentID != standing {
+	if standing == "" || original.ConversationID == "" || original.StandingAgentID != standing {
 		return seam.GoalTarget{}, fmt.Errorf("goal target identity is incomplete")
 	}
 	current := original

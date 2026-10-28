@@ -41,8 +41,8 @@ func (r *Runtime) ObserveUsageAttemptChange(ctx context.Context, attempt seam.Op
 }
 
 func (r *Runtime) ObserveGoalAccountingChange(ctx context.Context, principal, goal seam.OpaqueID) error {
-	if r == nil || r.store == nil || principal == "" || goal == "" {
-		return fmt.Errorf("goal accounting observer requires exact principal and goal")
+	if r == nil || r.store == nil || goal == "" {
+		return fmt.Errorf("goal accounting observer requires a goal")
 	}
 	receipts, err := r.store.CompletionAccountingReceiptsForGoal(ctx, principal, goal)
 	if err != nil {

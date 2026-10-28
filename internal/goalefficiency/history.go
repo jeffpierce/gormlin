@@ -13,8 +13,8 @@ func (s *Service) ReadHistory(ctx context.Context, q seam.GoalEfficiencyHistoryQ
 	if err := s.ready(); err != nil {
 		return seam.GoalEfficiencyHistoryReply{}, err
 	}
-	if q.SchemaVersion != seam.SchemaGoalEfficiencyHistory || q.PrincipalID == "" || (q.GoalID == "" && q.StandingAgentID == "") || (q.GoalID != "" && q.StandingAgentID != "") {
-		return seam.GoalEfficiencyHistoryReply{}, fmt.Errorf("exact principal and either goal or standing-agent scope required")
+	if q.SchemaVersion != seam.SchemaGoalEfficiencyHistory || (q.GoalID == "" && q.StandingAgentID == "") || (q.GoalID != "" && q.StandingAgentID != "") {
+		return seam.GoalEfficiencyHistoryReply{}, fmt.Errorf("either goal or standing-agent scope required")
 	}
 	limit := q.Limit
 	if limit == 0 {

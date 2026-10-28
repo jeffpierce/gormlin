@@ -11,8 +11,8 @@ import (
 
 func (r *Runtime) RecoverUnboundContinuations(ctx, lifetime context.Context, store commandBoundaryStore,
 	principal, standing seam.OpaqueID, selectCurrent GoalContinuationSelection) error {
-	if r == nil || r.store == nil || store == nil || principal == "" || standing == "" || selectCurrent == nil {
-		return fmt.Errorf("goal continuation recovery requires exact owner scope and current selection reader")
+	if r == nil || r.store == nil || store == nil || selectCurrent == nil {
+		return fmt.Errorf("goal continuation recovery requires a current selection reader")
 	}
 	var resultErr error
 	for cursor := ""; ; {
@@ -64,7 +64,7 @@ func (r *Runtime) recoverContinuation(ctx, lifetime context.Context, store comma
 		return r.recordRecovery(ctx, d, seam.GoalContinuationRecoveryObservation{Disposition: "selection_failed", CauseCode: "current_route_selection_failed",
 			Cause: "The current conversation route and model selection could not be resolved.", Target: view.Target.Current})
 	}
-	if configRevision == 0 || route.ConfigurationRevision != configRevision || !route.ProvenanceValid() {
+	if configRevision == 0 || !route.ProvenanceValid() {
 		return r.recordRecovery(ctx, d, seam.GoalContinuationRecoveryObservation{Disposition: "selection_failed", CauseCode: "current_route_selection_incomplete",
 			Cause: "The current conversation route and model selection was incomplete.", Target: view.Target.Current, Route: recoveryRoute(route)})
 	}

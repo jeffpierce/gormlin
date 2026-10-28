@@ -12,8 +12,8 @@ func (s *Service) Assess(ctx context.Context, command seam.GoalEfficiencyAssessC
 	if err := s.ready(); err != nil {
 		return seam.GoalEfficiencyAssessment{}, err
 	}
-	if operator.PrincipalID == "" || command.SchemaVersion != seam.SchemaGoalEfficiencyAssess || command.CommandID == "" || command.AcceptanceID == "" || command.RubricID == "" || command.RubricVersion == 0 {
-		return seam.GoalEfficiencyAssessment{}, fmt.Errorf("operator context and exact acceptance and rubric version required")
+	if command.SchemaVersion != seam.SchemaGoalEfficiencyAssess || command.CommandID == "" || command.AcceptanceID == "" || command.RubricID == "" || command.RubricVersion == 0 {
+		return seam.GoalEfficiencyAssessment{}, fmt.Errorf("exact acceptance and rubric version required")
 	}
 	all, err := s.acceptances(ctx, operator.PrincipalID, "", "")
 	if err != nil {

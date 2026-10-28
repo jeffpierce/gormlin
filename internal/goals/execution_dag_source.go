@@ -65,7 +65,7 @@ func (s *Store) captureDAGGoalExecution(request seam.GoalExecutionCapture) (seam
 	if request.ExplicitGoalID != "" {
 		return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: explicit goal does not override a non-selected Jobs caller")
 	}
-	if sel.PrincipalID != request.PrincipalID || sel.StandingAgentID != source.ParentStandingAgentID || sel.ConversationID != source.ParentConversationID ||
+	if sel.StandingAgentID != source.ParentStandingAgentID || sel.ConversationID != source.ParentConversationID ||
 		sel.WorkRole != "primary" && sel.WorkRole != "delegated" {
 		return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: Jobs caller selection differs from its accepted parent coordinates")
 	}

@@ -44,9 +44,6 @@ func (s *Store) readGoalHistory(ctx context.Context, q seam.GoalReadQuery) (repl
 			"returned_records", count, "serialized_bytes", len(raw), "has_next_page", next,
 			"complete", complete, "failed", resultErr != nil, "duration_ms", time.Since(started).Milliseconds())
 	}()
-	if q.PrincipalID == "" {
-		return reply, fmt.Errorf("goals: accepted principal is required for history access")
-	}
 	if q.Projection != "" && q.Projection != seam.GoalReadDetail {
 		return reply, fmt.Errorf("goals: history selection uses the detail projection; omit history for a current read")
 	}

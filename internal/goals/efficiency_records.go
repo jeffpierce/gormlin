@@ -11,8 +11,8 @@ import (
 // in the goal it is about. The efficiency service owns its meaning; the goal
 // file only keeps it with the goal.
 func (s *Store) AppendEfficiencyAcceptance(ctx context.Context, event seam.GoalEfficiencyAcceptanceEvent) error {
-	if event.GoalID == "" || event.AcceptanceID == "" || event.PrincipalID == "" {
-		return fmt.Errorf("goals: efficiency acceptance needs its goal, id and principal")
+	if event.GoalID == "" || event.AcceptanceID == "" {
+		return fmt.Errorf("goals: efficiency acceptance needs its goal and id")
 	}
 	return s.mutate(event.GoalID, func(g *goal) error {
 		g.body.Acceptances = append(g.body.Acceptances, event)

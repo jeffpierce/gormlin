@@ -58,12 +58,9 @@ func Handler(cfg Config) tools.RichHandler {
 		if call.ID == "" || execution.OperationID == "" || execution.AcceptedOrigin == nil || execution.StandingAgentID == "" || (execution.ToolCallID != "" && execution.ToolCallID != call.ID) {
 			return tools.ToolResult{}, errors.New("accepted child caller provenance missing")
 		}
-		_, caller, accepted, err := cfg.Store.OpenMessageWorkProducer(ctx, cfg.Lifetime, execution.OperationID)
+		_, _, accepted, err := cfg.Store.OpenMessageWorkProducer(ctx, cfg.Lifetime, execution.OperationID)
 		if err != nil {
 			return tools.ToolResult{}, err
-		}
-		if caller.PrincipalID != execution.AcceptedOrigin.Endpoint.PrincipalID || caller.ConversationID != execution.AcceptedOrigin.ConversationID || caller.StandingAgentID != execution.StandingAgentID || execution.ConfigRevision.String() != accepted.ConfigRevision.String() {
-			return tools.ToolResult{}, errors.New("accepted child caller provenance mismatch")
 		}
 		var reply any
 		var resultImages []tools.Block
@@ -192,7 +189,7 @@ func spawn(ctx context.Context, cfg Config, call tools.ToolCall, p params, execu
 			if !found {
 				return nil
 			}
-			if linked.GoalID != goal.GoalID || linked.GoalRevision != goal.GoalRevision || linked.PrincipalID != goal.PrincipalID || linked.StandingAgentID != goal.StandingAgentID {
+			if linked.GoalID != goal.GoalID || linked.GoalRevision != goal.GoalRevision || linked.StandingAgentID != goal.StandingAgentID {
 				return errors.New("child goal inheritance differs from the accepted parent snapshot")
 			}
 			return nil

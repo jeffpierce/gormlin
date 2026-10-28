@@ -48,8 +48,8 @@ func (s *Store) CompletionAccountingReceiptsForAttempt(ctx context.Context, atte
 }
 
 func (s *Store) CompletionAccountingReceiptsForGoal(ctx context.Context, principal, goalID seam.OpaqueID) ([]seam.GoalReceipt, error) {
-	if s == nil || s.homes == nil || principal == "" || goalID == "" {
-		return nil, fmt.Errorf("goals: exact principal and goal are required")
+	if s == nil || s.homes == nil || goalID == "" {
+		return nil, fmt.Errorf("goals: goal is required")
 	}
 	g, err := s.load(goalID)
 	if err != nil {
