@@ -9,10 +9,10 @@ const outputs = Array.isArray(built) ? built : [built];
 const chunk = outputs.flatMap((output) => output.output).find((item) => item.type === 'chunk' && item.isEntry);
 const { renderThinkingSummary } = await import('data:text/javascript;base64,' + Buffer.from(chunk.code).toString('base64'));
 
-test('reopened reasoning without displayable summary has an explicit provider state', () => {
+test('reopened reasoning without displayable summary draws no thinking row', () => {
   for (const text of [undefined, '', '  ']) {
     const html = renderThinkingSummary(text);
-    assert.match(html, /No readable thinking text was supplied by the provider\./);
+    assert.equal(html, '');
     assert.doesNotMatch(html, /opaque-continuation-never-display|summary_text/);
   }
 });

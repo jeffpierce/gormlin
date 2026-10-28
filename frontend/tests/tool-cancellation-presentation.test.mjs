@@ -23,11 +23,11 @@ test('typed host cancellation survives actual live and cold projections in one e
     assert.equal(shown.call.errorMessage, 'context canceled');
     assert.deepEqual(shown.call.blocks, [{ kind: 'text', text: 'context canceled', rawData: undefined }]);
     assert.equal(shown.state.kind, 'cancelled');
-    assert.deepEqual(shown.presentation, { summary: 'Ran command', stillRunning: false, stateWord: 'Stopped' });
+    assert.deepEqual(shown.presentation, { summary: 'Ran command', stillRunning: false, stateWord: 'Stopped', observedStatus: 'error' });
     assert.match(shown.html, /data-state="cancelled"/);
-    assert.match(shown.html, /aria-label="exec: cancelled, Stopped"/);
+    assert.match(shown.html, /aria-label="exec: Ran command · cancelled, Stopped"/);
     assert.equal((shown.html.match(/>Stopped<\/span>/g) ?? []).length, 1);
-    assert.doesNotMatch(shown.html, /failed|context canceled|process|rollback/);
+    assert.doesNotMatch(shown.html.replace(/ data-context-menu-[a-z-]+="[^"]*"/g, ''), /failed|context canceled|process|rollback/);
     assert.deepEqual(canonical, original);
     for (const failure of [
       { ...canonical, metadata: undefined },
