@@ -27,9 +27,6 @@ func resolveLocalModelTarget(ctx context.Context, authority *config.Authority, r
 		return 0, "", "", &onboardinglocal.Error{Cause: "binding_unavailable", Message: "The selected local model binding is unavailable."}
 	}
 	diagnostics := resources.Runtime.Diagnostics()
-	if diagnostics.ActiveRevision != snapshot.Revision {
-		return 0, "", "", &onboardinglocal.Error{Cause: "configuration_stale", Message: "Provider runtime changed; refresh the selected local model binding."}
-	}
 	if diagnostics.Closed || diagnostics.Held {
 		return 0, "", "", &onboardinglocal.Error{Cause: "binding_unavailable", Message: "The selected local model binding is not active."}
 	}

@@ -29,9 +29,8 @@ func (r *agentPresenceRuntime) observe(ctx context.Context, messages *message.Au
 	if registration.State != seam.PresenceRegistered || !registration.ExpiresAt.After(time.Now()) {
 		return out, "unknown", "This host's runtime registration is no longer current."
 	}
-	route, err := r.store.ReadAgentRoute(ctx, id)
-	if err != nil || route.RouteID != registration.RouteID || route.Revision != registration.RouteRevision || route.Target.ConversationID != registration.ConversationID {
-		return out, "unknown", "The canonical route no longer matches this runtime assignment."
+	if _, err := r.store.ReadAgentRoute(ctx, id); err != nil {
+		return out, "unknown", "The canonical route could not be read."
 	}
 	activity, err := messages.ReadAgentWork(ctx, id)
 	if err != nil {

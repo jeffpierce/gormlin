@@ -24,8 +24,7 @@ func buildUsageStore(db *homes.Homes, authority *config.Authority, log *slog.Log
 }
 
 // livePolicyConfig reads the configuration a policy decision was admitted
-// under. Only the live revision is kept; a decision for an older revision
-// fails naming both revisions instead of judging it under newer settings.
+// under; it returns the live configuration.
 func livePolicyConfig(authority *config.Authority, log *slog.Logger) func(context.Context, uint64) (config.Snapshot, error) {
 	return func(ctx context.Context, revision uint64) (config.Snapshot, error) {
 		snapshot, err := authority.Read(ctx)
@@ -33,11 +32,6 @@ func livePolicyConfig(authority *config.Authority, log *slog.Logger) func(contex
 			log.Warn("usage policy configuration unreadable", "module", "usage",
 				"configuration_revision", revision, "cause", err.Error())
 			return config.Snapshot{}, fmt.Errorf("usage policy configuration read: %w", err)
-		}
-		if snapshot.Revision != revision {
-			log.Warn("usage policy configuration revision is not live", "module", "usage",
-				"configuration_revision", revision, "live_revision", snapshot.Revision)
-			return config.Snapshot{}, fmt.Errorf("usage policy: configuration revision %d is not the live revision %d (only the live revision is kept)", revision, snapshot.Revision)
 		}
 		return snapshot, nil
 	}

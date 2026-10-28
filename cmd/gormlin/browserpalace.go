@@ -9,12 +9,6 @@ import (
 )
 
 func (b *browserWiring) controlAnswerPalace(ctx context.Context, cmd bridge.BrowserControlEvent, result bridge.BrowserControlResult) bridge.BrowserControlResult {
-	e := b.ownerEndpoint
-	if e.EndpointID == "" || cmd.Endpoint.EndpointID != e.EndpointID || cmd.Endpoint.Generation != e.Generation ||
-		cmd.Endpoint.PrincipalID != e.PrincipalID || cmd.Endpoint.HostID != e.HostID {
-		result.Outcome, result.ErrorCode = "rejected", "answer_endpoint_mismatch"
-		return result
-	}
 	b.mu.Lock()
 	_, closed := b.closedAnswers[cmd.AnswerID]
 	b.mu.Unlock()

@@ -41,7 +41,7 @@ func Handler(service *questions.Service) tools.RichHandler {
 			return tools.ToolResult{}, fmt.Errorf("ERR-ASK-USER-INVALID: trailing question data")
 		}
 		execution := tools.ExecutionContextFrom(ctx)
-		if execution.AcceptedOrigin == nil || execution.AcceptedOrigin.Endpoint.PrincipalID == "" ||
+		if execution.AcceptedOrigin == nil ||
 			execution.OperationID == "" || execution.ToolCallID != call.ID {
 			return tools.ToolResult{}, fmt.Errorf("ERR-ASK-USER-UNAVAILABLE: accepted question identity is unavailable")
 		}

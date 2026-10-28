@@ -115,7 +115,7 @@ func Handler(cfg Config) tools.RichHandler {
 			// A work invocation has no GUI attachment. Its host-stamped accepted
 			// origin and exact operation are the ownership coordinates; the store
 			// validates those against the immutable work origin and active source.
-			if origin.Kind == seam.WriterKindLocalGUI && (origin.AttachmentID == "" || origin.AttachmentRevision <= 0) {
+			if origin.Kind == seam.WriterKindLocalGUI && origin.AttachmentID == "" {
 				return invalid("controlled rollover requires the accepted conversation attachment")
 			}
 			if origin.Kind == seam.WriterKindWork && origin.Work == nil {
@@ -134,9 +134,6 @@ func Handler(cfg Config) tools.RichHandler {
 			pred := predecessor{ConversationID: origin.ConversationID, HeadID: transcript.Conversation.HeadID, Generation: transcript.Conversation.Generation}
 			if err != nil {
 				return failureWithPredecessor("unknown", requestID, &pred, "rollover request did not return a confirmed result; inspect the conversation before retrying", err)
-			}
-			if rollover.CommandID != "" && rollover.CommandID != requestID {
-				return failureWithPredecessor("unknown", requestID, &pred, "host returned a mismatched rollover request ID; inspect the conversation before retrying", nil)
 			}
 			if rollover.Predecessor.ConversationID != "" && (rollover.Predecessor.ConversationID != pred.ConversationID || rollover.Predecessor.HeadID != pred.HeadID || rollover.Predecessor.Generation != pred.Generation) {
 				return failureWithPredecessor("unknown", requestID, &pred, "conversation head changed during rollover request; refresh before retrying", nil)
@@ -203,27 +200,11 @@ func acceptedCaller(ctx context.Context, callID string) (tools.ExecutionContext,
 		return tools.ExecutionContext{}, seam.AcceptedOrigin{}, seam.WriterStamp{}, errors.New("execution provenance missing")
 	}
 	origin := *execution.AcceptedOrigin
-	if origin.ConversationID == "" || origin.Endpoint.EndpointID == "" || origin.Endpoint.HostID == "" ||
-		origin.Endpoint.PrincipalID == "" || origin.Endpoint.Generation <= 0 {
+	if origin.ConversationID == "" {
 		return tools.ExecutionContext{}, seam.AcceptedOrigin{}, seam.WriterStamp{}, errors.New("accepted origin incomplete")
 	}
-	var principal seam.OpaqueID
-	switch origin.Kind {
-	case seam.WriterKindLocalGUI:
-		if origin.Work != nil || origin.AttachmentID == "" || origin.AttachmentRevision <= 0 {
-			return tools.ExecutionContext{}, seam.AcceptedOrigin{}, seam.WriterStamp{}, errors.New("local attachment missing")
-		}
-		principal = origin.Endpoint.PrincipalID
-	case seam.WriterKindWork:
-		if origin.Work == nil || origin.Work.WorkOriginID == "" || origin.Work.Producer.PrincipalID == "" {
-			return tools.ExecutionContext{}, seam.AcceptedOrigin{}, seam.WriterStamp{}, errors.New("work origin missing")
-		}
-		principal = origin.Work.Producer.PrincipalID
-	default:
+	if origin.Kind != seam.WriterKindLocalGUI && origin.Kind != seam.WriterKindWork {
 		return tools.ExecutionContext{}, seam.AcceptedOrigin{}, seam.WriterStamp{}, errors.New("unsupported accepted origin")
-	}
-	if principal != origin.Endpoint.PrincipalID {
-		return tools.ExecutionContext{}, seam.AcceptedOrigin{}, seam.WriterStamp{}, errors.New("origin principal mismatch")
 	}
 	writer, ok := seam.WriterFrom(ctx)
 	if !ok || writer.OperationID != string(execution.OperationID) || writer.Principal != string(execution.StandingAgentID) || writer.Kind != origin.Kind {

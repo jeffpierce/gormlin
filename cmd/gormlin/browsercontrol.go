@@ -64,11 +64,6 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 		result.ErrorCode = "human_does_not_own_input"
 		return result, nil
 	}
-	if cmd.ExpectedOwnerRevision == nil || *cmd.ExpectedOwnerRevision != owner.Revision || cmd.ExpectedOwnerOperationID != "" {
-		result.Outcome = "rejected"
-		result.ErrorCode = "stale_owner"
-		return result, nil
-	}
 	b.mu.Lock()
 	unchanged := b.activeHandle == binding.handle && b.targetID == binding.targetID && b.generation == binding.generation
 	b.mu.Unlock()

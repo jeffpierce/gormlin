@@ -87,9 +87,6 @@ func actorFrom(ctx context.Context, callID string) (seam.LiveControlActor, error
 	default:
 		return seam.LiveControlActor{}, errors.New("worker_recovery requires accepted local-gui or work origin")
 	}
-	if principal == "" {
-		return seam.LiveControlActor{}, errors.New("accepted worker_recovery principal is missing")
-	}
 	return seam.LiveControlActor{PrincipalID: principal, OperationID: execution.OperationID,
 		ToolCallID: execution.ToolCallID, StandingAgentID: execution.StandingAgentID,
 		ConfigRevision: execution.ConfigRevision, Origin: origin}, nil
