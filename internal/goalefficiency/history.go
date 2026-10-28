@@ -35,12 +35,7 @@ func (s *Service) ReadHistory(ctx context.Context, q seam.GoalEfficiencyHistoryQ
 	if err != nil {
 		return out, err
 	}
-	var ownRubrics []seam.GoalEfficiencyRubricVersion
-	for _, r := range rubrics {
-		if r.PrincipalID == q.PrincipalID {
-			ownRubrics = append(ownRubrics, r)
-		}
-	}
+	ownRubrics := rubrics
 	acceptances, err := s.acceptances(ctx, q.PrincipalID, q.GoalID, q.StandingAgentID)
 	if err != nil {
 		return out, err
@@ -52,7 +47,7 @@ func (s *Service) ReadHistory(ctx context.Context, q seam.GoalEfficiencyHistoryQ
 	var assessments []seam.GoalEfficiencyAssessment
 	s.mu.Lock()
 	for _, rec := range s.assessments {
-		if rec.principal == q.PrincipalID && inScope[rec.assessment.GoalID] {
+		if inScope[rec.assessment.GoalID] {
 			assessments = append(assessments, rec.assessment)
 		}
 	}

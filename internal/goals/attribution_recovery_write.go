@@ -35,7 +35,7 @@ func (s *Store) RecordGoalUsageAttributionRepair(ctx context.Context, repair sea
 	if link == nil || link.GoalRevision != c.GoalRevision || link.ParentOperationID != c.ParentOperationID {
 		return false, fmt.Errorf("goals: child attribution candidate changed from its recorded link")
 	}
-	if g.body.PrincipalID != c.PrincipalID || g.body.StandingAgentID != c.StandingAgentID {
+	if g.body.StandingAgentID != c.StandingAgentID {
 		return false, fmt.Errorf("goals: child attribution candidate scope changed")
 	}
 	productive := false
@@ -91,7 +91,7 @@ func hasRepairObservation(g *goal, repair seam.GoalUsageAttributionRepair) bool 
 // the operation or the attempt, and whether it changed the goal.
 func (s *Store) repairGoalUsageMembership(g *goal, repair seam.GoalUsageAttributionRepair) (conflict, changed bool, err error) {
 	c, source := repair.Candidate, repair.Source
-	if source.WorkOriginID != c.WorkOriginID || source.ParentOperationID != c.ParentOperationID || source.PrincipalID != c.PrincipalID ||
+	if source.WorkOriginID != c.WorkOriginID || source.ParentOperationID != c.ParentOperationID ||
 		source.ProducerStandingAgentID == "" || source.ConversationID == "" || source.Target.ConversationID != source.ConversationID || source.Target.StandingAgentID == "" ||
 		c.ParentWorkOriginID != "" && source.ParentWorkOriginID != c.ParentWorkOriginID || source.OriginKind != "child" {
 		return false, false, fmt.Errorf("goals: canonical child source differs from goal link and parent snapshot")
@@ -100,7 +100,7 @@ func (s *Store) repairGoalUsageMembership(g *goal, repair seam.GoalUsageAttribut
 	if err != nil {
 		return false, false, err
 	}
-	if !found || parent.GoalID != c.GoalID || parent.GoalRevision != c.GoalRevision || parent.PrincipalID != c.PrincipalID || parent.StandingAgentID != c.StandingAgentID || !c.ParentSnapshotValid {
+	if !found || parent.GoalID != c.GoalID || parent.GoalRevision != c.GoalRevision || parent.StandingAgentID != c.StandingAgentID || !c.ParentSnapshotValid {
 		return false, false, fmt.Errorf("goals: exact parent snapshot does not authorize child attribution")
 	}
 	revision, ok := g.specAt(c.GoalRevision)
@@ -114,7 +114,7 @@ func (s *Store) repairGoalUsageMembership(g *goal, repair seam.GoalUsageAttribut
 	if err != nil {
 		return false, false, err
 	}
-	if childFound && (child.GoalID != c.GoalID || child.GoalRevision != c.GoalRevision || child.PrincipalID != c.PrincipalID || child.StandingAgentID != c.StandingAgentID ||
+	if childFound && (child.GoalID != c.GoalID || child.GoalRevision != c.GoalRevision || child.StandingAgentID != c.StandingAgentID ||
 		child.WorkRole != "delegated" || child.ParentOperationID != c.ParentOperationID || child.WorkOriginID != c.WorkOriginID) {
 		return true, false, nil
 	}

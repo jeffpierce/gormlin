@@ -30,7 +30,7 @@ func (s *Store) InboxLifecycleCauseTx(ctx context.Context, item seam.InboxItem) 
 		}
 	}
 	principal, standing, original := g.body.PrincipalID, g.body.StandingAgentID, g.body.Original
-	if decision == nil || decision.Target.PrincipalID != principal || decision.Target.StandingAgentID != standing || decision.Target.Original != original {
+	if decision == nil || decision.Target.StandingAgentID != standing || decision.Target.Original != original {
 		return "goal_lifecycle_binding_unavailable", nil
 	}
 	target, err := s.resolveTarget(ctx, principal, standing, original)

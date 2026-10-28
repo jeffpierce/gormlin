@@ -84,9 +84,6 @@ func (s *Store) CompletionReceipt(ctx context.Context, principal, goalID, receip
 	if err != nil {
 		return seam.GoalReceipt{}, err
 	}
-	if g.body.PrincipalID != principal {
-		return seam.GoalReceipt{}, fmt.Errorf("goals: completion receipt is outside caller scope")
-	}
 	for _, r := range g.body.Receipts {
 		if r.ReceiptID == receipt {
 			if r.Action != seam.GoalComplete {

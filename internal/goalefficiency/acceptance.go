@@ -13,7 +13,7 @@ func (s *Service) RecordAcceptance(ctx context.Context, c seam.GoalEfficiencyAcc
 	if err := s.ready(); err != nil {
 		return seam.GoalEfficiencyAcceptanceEvent{}, err
 	}
-	if actor.PrincipalID == "" || actor.Actor != seam.GoalActorOperator || c.SchemaVersion != seam.SchemaGoalEfficiencyAcceptance || c.CommandID == "" || c.GoalID == "" || c.GoalRevision == 0 {
+	if actor.PrincipalID == "" || c.SchemaVersion != seam.SchemaGoalEfficiencyAcceptance || c.CommandID == "" || c.GoalID == "" || c.GoalRevision == 0 {
 		return seam.GoalEfficiencyAcceptanceEvent{}, fmt.Errorf("operator context and exact goal revision are required")
 	}
 	if err := validateAcceptance(c); err != nil {

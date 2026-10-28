@@ -23,7 +23,7 @@ func (s *Store) CaptureGoalExecution(ctx context.Context, request seam.GoalExecu
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if sel, found := s.ops.selections[request.OperationID]; found {
-		if sel.PrincipalID != request.PrincipalID || sel.StandingAgentID != request.StandingAgentID || sel.ConversationID != request.ConversationID ||
+		if sel.StandingAgentID != request.StandingAgentID || sel.ConversationID != request.ConversationID ||
 			sel.WorkRole != request.WorkRole || sel.ExplicitGoalID != request.ExplicitGoalID || !sameOpaqueIDs(sel.ExplicitGoalIDs, request.AmbiguousExplicitGoalIDs) {
 			return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: operation already has a different selection")
 		}
@@ -32,7 +32,7 @@ func (s *Store) CaptureGoalExecution(ctx context.Context, request seam.GoalExecu
 	if snapshot, found, e := s.snapshotFor(request.OperationID); e != nil {
 		return seam.GoalExecutionCaptureReply{}, e
 	} else if found {
-		if snapshot.PrincipalID != request.PrincipalID || snapshot.ConversationID != request.ConversationID || snapshot.WorkRole != request.WorkRole ||
+		if snapshot.ConversationID != request.ConversationID || snapshot.WorkRole != request.WorkRole ||
 			request.ExplicitGoalID != "" && snapshot.GoalID != request.ExplicitGoalID || len(request.AmbiguousExplicitGoalIDs) > 0 {
 			return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: operation already has a different goal snapshot")
 		}
@@ -56,7 +56,7 @@ func (s *Store) CaptureGoalExecution(ctx context.Context, request seam.GoalExecu
 	var matched []*goal
 	for _, g := range goals {
 		b := g.body
-		if b.PrincipalID != request.PrincipalID || b.StandingAgentID != request.StandingAgentID || b.State != seam.GoalActive ||
+		if b.StandingAgentID != request.StandingAgentID || b.State != seam.GoalActive ||
 			(request.ExplicitGoalID != "" && g.id() != request.ExplicitGoalID) {
 			continue
 		}

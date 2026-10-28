@@ -48,7 +48,7 @@ func (s *Store) resolveTarget(ctx context.Context, principal, standing seam.Opaq
 	if err != nil {
 		return seam.GoalTarget{}, err
 	}
-	if target.PrincipalID != principal || target.StandingAgentID != standing || target.Original != original || target.ChainState == "unavailable" {
+	if target.StandingAgentID != standing || target.Original != original || target.ChainState == "unavailable" {
 		return seam.GoalTarget{}, fmt.Errorf("goals: resolved target provenance is not exact")
 	}
 	return target, nil

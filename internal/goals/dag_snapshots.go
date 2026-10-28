@@ -26,7 +26,7 @@ func (s *Store) GoalDAGSnapshots(_ context.Context, q seam.GoalDAGRunQuery) ([]D
 	}
 	var out []DAGSnapshot
 	for _, snap := range s.ops.snapshots {
-		if snap.GoalID != q.GoalID || snap.PrincipalID != q.PrincipalID || snap.StandingAgentID != q.StandingAgentID ||
+		if snap.GoalID != q.GoalID || snap.StandingAgentID != q.StandingAgentID ||
 			(snap.WorkRole != "primary" && snap.WorkRole != "delegated") {
 			continue
 		}

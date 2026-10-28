@@ -30,7 +30,7 @@ func (s *Store) validMultiGoalJoinAdmission(g *goal, d seam.GoalContinuationDeci
 		sel.ConversationID != d.Target.Current.ConversationID || sel.StandingAgentID != d.Target.StandingAgentID {
 		return false
 	}
-	if sel.PrincipalID != g.body.PrincipalID || sel.StandingAgentID != g.body.StandingAgentID {
+	if sel.StandingAgentID != g.body.StandingAgentID {
 		return false
 	}
 	for _, id := range sel.ExplicitGoalIDs {

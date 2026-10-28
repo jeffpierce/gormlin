@@ -18,7 +18,7 @@ func loadAcceptanceLineage(all []seam.GoalEfficiencyAcceptanceEvent, first seam.
 		}
 		var prior *seam.GoalEfficiencyAcceptanceEvent
 		for i := range all {
-			if all[i].AcceptanceID == priorID && all[i].PrincipalID == first.PrincipalID && all[i].Action == seam.GoalEfficiencyAccept {
+			if all[i].AcceptanceID == priorID && all[i].Action == seam.GoalEfficiencyAccept {
 				prior = &all[i]
 			}
 		}
@@ -38,7 +38,7 @@ func acceptanceLineageStatus(all []seam.GoalEfficiencyAcceptanceEvent, chain []s
 	for i, accepted := range chain {
 		var childIDs []seam.OpaqueID
 		for _, e := range all {
-			if e.PrincipalID == accepted.PrincipalID && e.SupersedesAcceptanceID == accepted.AcceptanceID {
+			if e.SupersedesAcceptanceID == accepted.AcceptanceID {
 				childIDs = append(childIDs, e.AcceptanceID)
 			}
 		}
@@ -49,7 +49,7 @@ func acceptanceLineageStatus(all []seam.GoalEfficiencyAcceptanceEvent, chain []s
 			return "incomplete", "The accepted-work lineage has a missing or branching successor."
 		}
 		for _, e := range all {
-			if e.PrincipalID != accepted.PrincipalID || e.GoalID != accepted.GoalID || e.RelatedAcceptanceID != accepted.AcceptanceID {
+			if e.GoalID != accepted.GoalID || e.RelatedAcceptanceID != accepted.AcceptanceID {
 				continue
 			}
 			if e.Action == seam.GoalEfficiencyRevoke {

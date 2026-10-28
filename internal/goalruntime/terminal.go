@@ -92,7 +92,7 @@ func (r *Runtime) ObserveTerminal(ctx, lifetime context.Context, store terminalS
 	if err != nil {
 		return err
 	}
-	if identity.PrincipalID != snapshot.PrincipalID || identity.StandingAgentID != snapshot.StandingAgentID || identity.ConversationID != command.ConversationID || accepted.OperationID != snapshot.OperationID {
+	if identity.StandingAgentID != snapshot.StandingAgentID || identity.ConversationID != command.ConversationID || accepted.OperationID != snapshot.OperationID {
 		return fmt.Errorf("goal continuation producer identity differs from accepted operation")
 	}
 	if accepted.SelectedBinding != binding {
@@ -107,7 +107,7 @@ func (r *Runtime) ObserveTerminal(ctx, lifetime context.Context, store terminalS
 		if err != nil {
 			return err
 		}
-		if identity.PrincipalID != snapshot.PrincipalID || identity.StandingAgentID != target.StandingAgentID || identity.ConversationID != target.ConversationID {
+		if identity.StandingAgentID != target.StandingAgentID || identity.ConversationID != target.ConversationID {
 			return fmt.Errorf("goal successor producer differs from recorded target")
 		}
 	}

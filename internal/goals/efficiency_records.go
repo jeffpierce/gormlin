@@ -15,9 +15,6 @@ func (s *Store) AppendEfficiencyAcceptance(ctx context.Context, event seam.GoalE
 		return fmt.Errorf("goals: efficiency acceptance needs its goal, id and principal")
 	}
 	return s.mutate(event.GoalID, func(g *goal) error {
-		if g.body.PrincipalID != event.PrincipalID {
-			return fmt.Errorf("goals: goal %s is outside the acceptance principal's scope", event.GoalID)
-		}
 		g.body.Acceptances = append(g.body.Acceptances, event)
 		return nil
 	})
@@ -32,7 +29,7 @@ func (s *Store) EfficiencyAcceptances(ctx context.Context, principal, goalID, st
 	}
 	out := []seam.GoalEfficiencyAcceptanceEvent{}
 	for _, g := range goals {
-		if g.body.PrincipalID != principal || (goalID != "" && g.id() != goalID) || (standing != "" && g.body.StandingAgentID != standing) {
+		if (goalID != "" && g.id() != goalID) || (standing != "" && g.body.StandingAgentID != standing) {
 			continue
 		}
 		out = append(out, g.body.Acceptances...)

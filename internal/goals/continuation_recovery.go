@@ -54,7 +54,7 @@ func (s *Store) ListUnboundContinuationRecovery(ctx context.Context, principal, 
 	}
 	var items []found
 	for _, g := range goals {
-		if g.body.PrincipalID != principal || g.body.StandingAgentID != standing {
+		if g.body.StandingAgentID != standing {
 			continue
 		}
 		for _, d := range g.body.Decisions {

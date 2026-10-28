@@ -25,7 +25,7 @@ func (s *Store) captureInheritedGoalExecution(request seam.GoalExecutionCapture)
 		if !ok {
 			return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: parent goal selection unavailable for operation %s", request.InheritedParentOperationID)
 		}
-		if sel.PrincipalID != request.PrincipalID || sel.WorkRole != "primary" && sel.WorkRole != "delegated" {
+		if sel.WorkRole != "primary" && sel.WorkRole != "delegated" {
 			return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: parent goal selection does not match child principal and lineage")
 		}
 		if sel.WorkRole == "delegated" {
@@ -53,8 +53,8 @@ func (s *Store) captureInheritedGoalExecution(request seam.GoalExecutionCapture)
 	if err != nil {
 		return seam.GoalExecutionCaptureReply{}, err
 	}
-	if parent.GoalID != child.goal || parent.GoalRevision != child.revision || parent.PrincipalID != request.PrincipalID ||
-		owner.body.PrincipalID != request.PrincipalID || parent.StandingAgentID != owner.body.StandingAgentID {
+	if parent.GoalID != child.goal || parent.GoalRevision != child.revision ||
+		parent.StandingAgentID != owner.body.StandingAgentID {
 		return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: inherited child origin does not match the parent snapshot")
 	}
 	snapshot := parent

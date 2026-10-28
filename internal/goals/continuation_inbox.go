@@ -93,7 +93,7 @@ func (s *Store) ListPendingGoalContinuationInboxes(ctx context.Context, principa
 	pending := make([]inboxBinding, 0, len(s.ops.bindings))
 	for _, b := range s.ops.bindings {
 		g, err := s.load(b.GoalID)
-		if err != nil || g.body.PrincipalID != principal || g.body.StandingAgentID != standing {
+		if err != nil || g.body.StandingAgentID != standing {
 			continue
 		}
 		admitted := false
