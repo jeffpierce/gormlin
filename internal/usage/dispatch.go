@@ -28,7 +28,6 @@ func (s *Store) MarkDispatched(ctx context.Context, id seam.OpaqueID, at time.Ti
 	if v.FinishedAt != nil {
 		return errors.New("usage dispatch marker after terminal attempt")
 	}
-	defer rollback()
 	if s.dispatchGuard != nil {
 		if err := s.dispatchGuard(ctx, v.Attribution.OperationID); err != nil {
 			return err
@@ -45,9 +44,6 @@ func (s *Store) MarkDispatched(ctx context.Context, id seam.OpaqueID, at time.Ti
 		if err := s.policyAdmission.ObserveDispatch(ctx, v); err != nil {
 			return err
 		}
-	}
-	if err := commit(); err != nil {
-		return err
 	}
 	st.view = v
 	s.attempts.put(st)

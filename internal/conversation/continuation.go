@@ -97,6 +97,7 @@ func (s *Store) BeginProviderAttempt(ctx context.Context, attempt seam.ProviderA
 	}
 	live.attempts[attempt.OperationID] = &liveAttempt{attempt: attempt, head: seam.OpaqueID(head.HeadID), state: "pending", created: time.Now().UTC()}
 	live.mu.Unlock()
+	s.recordRecoveryAttempt(attempt, seam.OpaqueID(head.HeadID))
 	for _, operationID := range superseded {
 		s.log.Info("conversation.provider_attempt.superseded", "module", "conversation", "operation_id", operationID, "superseded_by", attempt.OperationID)
 	}

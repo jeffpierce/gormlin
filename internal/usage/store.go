@@ -57,10 +57,6 @@ func NewStore(l *homes.Homes, log *slog.Logger) *Store {
 	return s
 }
 
-func rollback() {}
-
-func commit() error { return nil }
-
 func (s *Store) BeginAttempt(ctx context.Context, a seam.UsageAttribution) error {
 	return s.beginAttempt(ctx, a, nil)
 }
@@ -78,7 +74,6 @@ func (s *Store) beginAttempt(ctx context.Context, a seam.UsageAttribution, prepa
 	}
 	s.opMu.Lock()
 	defer s.opMu.Unlock()
-	defer rollback()
 	if s.dispatchGuard != nil {
 		if err := s.dispatchGuard(ctx, a.OperationID); err != nil {
 			return err
@@ -142,9 +137,6 @@ func (s *Store) beginAttempt(ctx context.Context, a seam.UsageAttribution, prepa
 		if err := s.retainPolicyPark(ctx, v, *preparation); err != nil {
 			return err
 		}
-	}
-	if err := commit(); err != nil {
-		return err
 	}
 	s.attempts.put(st)
 	if held && preparation != nil {

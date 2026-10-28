@@ -2,155 +2,234 @@ package conversation
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Join stubs owned by the dispatch join agent.
+// Dispatch readers over the in-process dispatch-intent book (journal_book.go).
+// An accepted operation is one intent: active while it runs, then settled with
+// its outcome. Nothing here outlives the process.
 
 func readDispatchFacts(_ context.Context, op seam.OpaqueID) (dispatchFacts, error) {
-	return dispatchFacts{}, joinNeed("dispatch facts of operation "+string(op), "conv-native")
+	in, ok := dispatchIntentFor(string(op))
+	if !ok {
+		return dispatchFacts{}, nil
+	}
+	cmd, err := intentCommand(in)
+	if err != nil {
+		return dispatchFacts{}, err
+	}
+	return dispatchFacts{Found: true, Active: in.Active, State: in.State, ConversationID: seam.OpaqueID(in.ConversationID),
+		ExpectedHeadID: seam.OpaqueID(in.ExpectedHeadID), ExpectedGeneration: int(in.ExpectedGeneration), Command: &cmd}, nil
 }
 
 // runningDispatchOf names the operation currently running in a conversation.
 func runningDispatchOf(_ context.Context, conversation seam.OpaqueID) (seam.OpaqueID, bool, error) {
-	return "", false, joinNeed("the running operation of conversation "+string(conversation), "conv-native")
+	active := activeIntentsFor(string(conversation))
+	if len(active) == 0 {
+		return "", false, nil
+	}
+	return seam.OpaqueID(active[0].OperationID), true, nil
 }
 
-// conversationActivityCounts counts dispatches, operations and unsettled work.
+// conversationActivityCounts counts dispatches, settled operations and
+// unsettled work (running, held or uncertain) of one conversation.
 func conversationActivityCounts(_ context.Context, conversation seam.OpaqueID) (dispatches, operations, unsettled int, err error) {
-	return 0, 0, 0, joinNeed("operation counts of conversation "+string(conversation), "conv-native")
+	for _, in := range intentsWhere(func(in *dispatchIntent) bool { return in.ConversationID == string(conversation) }) {
+		dispatches++
+		if in.Active {
+			unsettled++
+			continue
+		}
+		operations++
+		if unsettledOperationState(in.State) {
+			unsettled++
+		}
+	}
+	return dispatches, operations, unsettled, nil
 }
 
 // settleInactiveWorkOperation settles a work-origin operation the host no
 // longer runs as interrupted.
-func settleInactiveWorkOperation(_ context.Context, s *Store, op string) error {
-	return joinNeed("settling interrupted work operation "+op, "conv-native")
+func settleInactiveWorkOperation(ctx context.Context, s *Store, op string) error {
+	in, ok := dispatchIntentFor(op)
+	if !ok || !in.Active {
+		return nil
+	}
+	if err := settleInterruptedTx(ctx, intentToInterrupted(in), "conversation.journal", "dispatch_not_in_flight",
+		"The prior work operation is no longer active in this host."); err != nil {
+		return err
+	}
+	settleOperationAttempts(seam.OpaqueID(op), string(seam.OutcomeUncertain))
+	s.log.Warn("conversation.dispatch.work_operation_settled", "module", "conversation", "operation_id", op,
+		"prior_state", in.State, "outcome", seam.OutcomeUncertain, "cause_type", "dispatch_not_in_flight")
+	return nil
 }
 
 // activeDispatchFor reports whether a dispatch is in flight for the conversation.
 func activeDispatchFor(_ context.Context, conversationID seam.OpaqueID) (bool, error) {
-	return false, joinNeed("in-flight dispatch lookup for "+string(conversationID), "dispatch leaf")
+	return len(activeIntentsFor(string(conversationID))) > 0, nil
 }
 
 // dispatchStateOf reports an operation's dispatch: whether it is active and the
 // execution mode it was accepted with. found is false when none was admitted.
 func dispatchStateOf(_ context.Context, operationID seam.OpaqueID) (active bool, mode string, found bool, err error) {
-	return false, "", false, joinNeed("dispatch state of "+string(operationID), "dispatch leaf")
-}
-
-// usageAttemptViews returns the usage attempts of an operation (one attempt
-// when attemptID is set) from the usage log.
-func usageAttemptViews(_ context.Context, operationID, attemptID seam.OpaqueID) ([]seam.UsageAttemptView, error) {
-	return nil, joinNeed("usage attempts of "+string(operationID), "usage leaf")
+	in, ok := dispatchIntentFor(string(operationID))
+	if !ok {
+		return false, "", false, nil
+	}
+	return in.Active, string(in.Accepted.SelectedBinding.ExecutionMode), true, nil
 }
 
 // acceptedDispatchOf returns the accepted record of an operation.
-func acceptedDispatchOf(_ context.Context, operationID seam.OpaqueID) (seam.Accepted, error) {
-	return seam.Accepted{}, joinNeed("accepted dispatch of "+string(operationID), "dispatch leaf")
+func acceptedDispatchOf(ctx context.Context, operationID seam.OpaqueID) (seam.Accepted, error) {
+	accepted, _, err := readAcceptedDispatch(ctx, operationID)
+	return accepted, err
 }
 
 // abandonDispatch marks an operation's dispatch abandoned-unknown and inactive.
-func abandonDispatch(_ context.Context, operationID seam.OpaqueID, headID seam.OpaqueID, generation int, _ string) error {
-	return joinNeed("abandon dispatch "+string(operationID), "dispatch leaf")
+// The provider attempt is left for the caller, which transitions it itself.
+func abandonDispatch(_ context.Context, operationID seam.OpaqueID, headID seam.OpaqueID, generation int, reason string) error {
+	return abandonIntentAtHead(operationID, headID, generation, reason, time.Now().UTC())
 }
 
 // joinDispatchIntent: the in-process dispatch record of an operation.
-func joinDispatchIntent(_ context.Context, _ seam.OpaqueID) (dispatchIntentView, bool, error) {
-	return dispatchIntentView{}, false, joinNeeds("an operation's dispatch record")
+func joinDispatchIntent(_ context.Context, op seam.OpaqueID) (dispatchIntentView, bool, error) {
+	in, ok := dispatchIntentFor(string(op))
+	if !ok {
+		return dispatchIntentView{}, false, nil
+	}
+	return dispatchIntentView{ConversationID: in.ConversationID, ExpectedHeadID: in.ExpectedHeadID,
+		ExpectedGeneration: int(in.ExpectedGeneration), State: in.State, Active: in.Active,
+		OriginJSON: in.OriginJSON, AcceptedJSON: in.AcceptedJSON, CommandJSON: in.CommandJSON}, true, nil
 }
 
 // joinCompetingActiveDispatches: active dispatches on a conversation other than one.
-func joinCompetingActiveDispatches(_ context.Context, _, _ seam.OpaqueID) (int, error) {
-	return 0, joinNeeds("competing active dispatches on a conversation")
+func joinCompetingActiveDispatches(_ context.Context, conversation, operation seam.OpaqueID) (int, error) {
+	competing := 0
+	for _, in := range activeIntentsFor(string(conversation)) {
+		if in.OperationID != string(operation) {
+			competing++
+		}
+	}
+	return competing, nil
 }
 
 // joinAbandonDispatch: mark an active dispatch abandoned_unknown at its head.
-func joinAbandonDispatch(_ context.Context, _, _ seam.OpaqueID, _ int, _ time.Time) error {
-	return joinNeeds("abandoning an active dispatch after an owner release")
+func joinAbandonDispatch(_ context.Context, operation, head seam.OpaqueID, generation int, at time.Time) error {
+	return abandonIntentAtHead(operation, head, generation, "orphan_owner_released", at)
 }
 
 // joinEndpointHasAcceptedWork: whether an endpoint incarnation already owns accepted work.
-func joinEndpointHasAcceptedWork(_ context.Context, _ seam.SurfaceEndpoint) (bool, error) {
-	return false, joinNeeds("whether an endpoint has accepted work")
+func joinEndpointHasAcceptedWork(_ context.Context, e seam.SurfaceEndpoint) (bool, error) {
+	owned := intentsWhere(func(in *dispatchIntent) bool {
+		return in.Origin.Endpoint.EndpointID == e.EndpointID && in.Origin.Endpoint.Generation == e.Generation
+	})
+	return len(owned) > 0, nil
 }
 
-// joinNativeAbandonForSource: the latest native abandon action reply for a source operation.
-func joinNativeAbandonForSource(_ context.Context, _ seam.OpaqueID) (raw, receiptID string, found bool, err error) {
-	return "", "", false, joinNeeds("the native abandon action of a source operation")
+// joinNativeAbandonForSource: the native abandon action reply recorded for a
+// source operation (native_orphan_context.go keeps one per operation).
+func joinNativeAbandonForSource(_ context.Context, source seam.OpaqueID) (raw, receiptID string, found bool, err error) {
+	live.mu.Lock()
+	reply, ok := live.abandoned[source]
+	live.mu.Unlock()
+	if !ok {
+		return "", "", false, nil
+	}
+	encoded, err := json.Marshal(reply)
+	if err != nil {
+		return "", "", false, fmt.Errorf("conversation: encode native abandonment of %s: %w", source, err)
+	}
+	return string(encoded), string(reply.ReceiptID), true, nil
 }
 
-// requireNoSiblingDispatch must fail with a conversation-busy error when any
-// other accepted operation is active in the conversation. Needs the in-process
-// dispatch registry.
-func requireNoSiblingDispatch(_ context.Context, conversation, operation seam.OpaqueID) error {
-	return fmt.Errorf("conversation: join needed: in-process dispatch registry cannot yet tell whether another operation owns conversation %s (retiring %s)", conversation, operation)
+// requireNoSiblingDispatch fails with a conversation-busy error when any other
+// accepted operation is active in the conversation.
+func requireNoSiblingDispatch(ctx context.Context, conversation, operation seam.OpaqueID) error {
+	competing, err := joinCompetingActiveDispatches(ctx, conversation, operation)
+	if err != nil {
+		return err
+	}
+	if competing != 0 {
+		return journalError(seam.CodeConversationBusy, "recovery_owned_by_sibling", "Another accepted operation owns this conversation.")
+	}
+	return nil
 }
 
-// removeInboxWorkingTurn must delete the unconsumed tool-round working turn
-// (operation, sequence) that an inbox item prepared. Needs the working-turn
-// owner's in-process store.
+// removeInboxWorkingTurn deletes the unconsumed tool-round working turn
+// (operation, sequence) an inbox item prepared. An absent turn is no change.
 func removeInboxWorkingTurn(_ context.Context, operation seam.OpaqueID, sequence uint64) error {
-	return fmt.Errorf("conversation: join needed: working-turn store cannot yet remove sequence %d of operation %s", sequence, operation)
+	work.mu.Lock()
+	defer work.mu.Unlock()
+	turns := work.turns[operation]
+	for i, t := range turns {
+		if t.turn.Sequence == sequence {
+			work.turns[operation] = append(turns[:i:i], turns[i+1:]...)
+			return nil
+		}
+	}
+	return nil
 }
 
 // joinCommandAdmitted reports whether a command id already belongs to a
-// dispatch, operation or conversation action.
-func joinCommandAdmitted(_ context.Context, _ seam.OpaqueID) (bool, error) {
-	return false, joinMissing("the in-process command-id lookup over dispatches, operations and actions")
+// dispatch (operations are dispatch intents in process) or a conversation action.
+func joinCommandAdmitted(_ context.Context, commandID seam.OpaqueID) (bool, error) {
+	return commandOwnedByDispatchOrAction(commandID), nil
 }
 
 // joinCommandTaken reports whether a plan/stop command id is used by another
-// action (child stops, child results, conversation actions, dispatches).
-func joinCommandTaken(_ context.Context, _ seam.OpaqueID) (bool, error) {
-	return false, joinMissing("the child-stop, dispatch and action command-id lookup")
+// action (child stops, conversation actions, dispatches).
+func joinCommandTaken(_ context.Context, commandID seam.OpaqueID) (bool, error) {
+	return commandOwnedByDispatchOrAction(commandID) || childStopOwnsCommand(commandID), nil
 }
 
 // joinActiveDispatch reports the active dispatch reservation of a conversation.
-func joinActiveDispatch(_ context.Context, _ seam.OpaqueID) (seam.OpaqueID, bool, error) {
-	return "", false, joinMissing("the in-process active-dispatch lookup by conversation")
+func joinActiveDispatch(ctx context.Context, conversation seam.OpaqueID) (seam.OpaqueID, bool, error) {
+	return runningDispatchOf(ctx, conversation)
 }
 
-// joinAdmitDispatch records an accepted dispatch (the former dispatch_intents row).
-func joinAdmitDispatch(_ context.Context, _ seam.SendCommand, _ seam.Accepted, _ seam.AcceptedOrigin, _ seam.SurfaceEndpoint) error {
-	return joinMissing("in-process dispatch admission")
+// joinAdmitDispatch records an accepted dispatch in the intent book. It is the
+// one admission point for GUI sends and work dispatches.
+func joinAdmitDispatch(_ context.Context, cmd seam.SendCommand, accepted seam.Accepted, origin seam.AcceptedOrigin, endpoint seam.SurfaceEndpoint) error {
+	origin.Endpoint = endpoint
+	cmd.Origin = &origin
+	return admitCommandIntent(cmd, accepted)
 }
 
-// joinOperationState returns an operation's state and terminal time.
-func joinOperationState(_ context.Context, _ seam.OpaqueID) (state string, terminalAt *time.Time, known bool, err error) {
-	return "", nil, false, joinMissing("the in-process operation state lookup")
+// joinOperationState returns a settled operation's state and terminal time.
+// A running operation is not yet an operation outcome, so it is not known.
+func joinOperationState(_ context.Context, op seam.OpaqueID) (state string, terminalAt *time.Time, known bool, err error) {
+	in, ok := dispatchIntentFor(string(op))
+	if !ok || in.Active {
+		return "", nil, false, nil
+	}
+	return in.State, in.TerminalAt, true, nil
 }
 
 // joinAcceptedTimes lists accepted dispatch times for a conversation.
-func joinAcceptedTimes(_ context.Context, _ seam.OpaqueID) ([]time.Time, error) {
-	return nil, joinMissing("the accepted-dispatch times for a conversation")
+func joinAcceptedTimes(_ context.Context, conversation seam.OpaqueID) ([]time.Time, error) {
+	var out []time.Time
+	for _, in := range intentsWhere(func(in *dispatchIntent) bool { return in.ConversationID == string(conversation) }) {
+		out = append(out, in.AcceptedAt)
+	}
+	return out, nil
 }
 
 // joinDispatch reads an accepted dispatch by operation id.
-func joinDispatch(_ context.Context, _ seam.OpaqueID) (joinDispatchRecord, bool, error) {
-	return joinDispatchRecord{}, false, joinMissing("the in-process dispatch lookup by operation id")
-}
-
-// joinAssistantOperations maps a user message's generation to the operation that answered it.
-func joinAssistantOperations(_ context.Context, _ string) (map[int64]seam.OpaqueID, error) {
-	return nil, joinMissing("the conversation's assistant operation index")
-}
-
-// joinLiveControlQueue reads a delivered Steer command's queue link.
-func joinLiveControlQueue(_ context.Context, _ seam.OpaqueID) (queueSequence uint64, boundary string, deliveryAttempt seam.OpaqueID, err error) {
-	return 0, "", "", joinMissing("the live-control command queue link")
-}
-
-// joinPendingOperationCandidates lists operations pending/accepted/held/uncertain
-// that have no active dispatch, for the global work count.
-func joinPendingOperationCandidates(_ context.Context) ([]globalWorkCandidate, error) {
-	return nil, joinMissing("the in-process non-dispatch pending operations")
-}
-
-// joinActiveDispatchCandidates lists active dispatches with the executor
-// endpoint each is attributed to, for the global work count.
-func joinActiveDispatchCandidates(_ context.Context) ([]globalWorkCandidate, error) {
-	return nil, joinMissing("the in-process active dispatches with executor endpoints")
+func joinDispatch(_ context.Context, op seam.OpaqueID) (joinDispatchRecord, bool, error) {
+	in, ok := dispatchIntentFor(string(op))
+	if !ok {
+		return joinDispatchRecord{}, false, nil
+	}
+	cmd, err := intentCommand(in)
+	if err != nil {
+		return joinDispatchRecord{}, false, err
+	}
+	origin := in.Origin
+	return joinDispatchRecord{State: in.State, Active: in.Active, EffectStartedAt: in.EffectStartedAt, TerminalAt: in.TerminalAt,
+		Origin: &origin, Endpoint: in.Origin.Endpoint, Command: cmd}, true, nil
 }

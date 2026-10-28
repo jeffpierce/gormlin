@@ -79,6 +79,7 @@ func (s *Store) children() (*childState, error) {
 			continue
 		}
 		st.origins[rec.Admission.WorkOriginID] = rec
+		recordChildWorkOrigin(rec.Admission)
 	}
 	st.loaded = true
 	childLog(s).Info("conversation.child.assignments_loaded", "module", "conversation", "children", len(st.origins))
@@ -185,7 +186,14 @@ func (s *Store) saveChildOrigin(rec childOriginRecord) error {
 	st.mu.Lock()
 	st.origins[adm.WorkOriginID] = rec
 	st.mu.Unlock()
+	recordChildWorkOrigin(adm)
 	return nil
+}
+
+// recordChildWorkOrigin gives live controls the producer authority of an
+// admitted child (DAG workers are children of a dag.run producer).
+func recordChildWorkOrigin(adm seam.ChildAdmission) {
+	RecordWorkOrigin(adm.WorkOriginID, string(adm.Producer.Kind), "child", string(adm.OperationID), adm.Producer)
 }
 
 // settleChildJob moves a child's assignment job to its final state. The job

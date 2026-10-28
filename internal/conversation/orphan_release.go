@@ -69,12 +69,15 @@ func (s *Store) ReleaseOrphan(ctx context.Context, cmd seam.OrphanReleaseCommand
 		delete(orphanMem.releases, cmd.CommandID)
 		orphanMem.mu.Unlock()
 	}
-	if err = joinAbandonDispatch(ctx, cmd.OperationID, cmd.ExpectedHeadID, cmd.ExpectedGeneration, reply.CreatedAt); err != nil {
+	// The release frame goes first: once the dispatch is abandoned the
+	// original-dispatch guard refuses further frames of the operation.
+	if _, err = appendFrameTx(ctx, seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{ConversationID: cmd.ConversationID}, OperationID: cmd.OperationID, SchemaVersion: seam.SchemaOrphanReleased, EventKey: orphanReleaseAction + ":" + string(reply.ReceiptID), Payload: raw, CreatedAt: reply.CreatedAt}); err != nil {
 		forget()
+		s.log.Error("conversation.orphan.release_frame_failed", "module", "conversation", "operation_id", cmd.OperationID, "receipt_id", reply.ReceiptID, "cause", err.Error())
 		return seam.OrphanReleaseReply{}, err
 	}
-	if _, err = appendFrameTx(ctx, seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{ConversationID: cmd.ConversationID}, OperationID: cmd.OperationID, SchemaVersion: seam.SchemaOrphanReleased, EventKey: orphanReleaseAction + ":" + string(reply.ReceiptID), Payload: raw, CreatedAt: reply.CreatedAt}); err != nil {
-		s.log.Error("conversation.orphan.release_frame_failed", "module", "conversation", "operation_id", cmd.OperationID, "receipt_id", reply.ReceiptID, "cause", err.Error())
+	if err = joinAbandonDispatch(ctx, cmd.OperationID, cmd.ExpectedHeadID, cmd.ExpectedGeneration, reply.CreatedAt); err != nil {
+		s.log.Error("conversation.orphan.release_abandon_failed", "module", "conversation", "operation_id", cmd.OperationID, "receipt_id", reply.ReceiptID, "cause", err.Error())
 		return seam.OrphanReleaseReply{}, err
 	}
 	s.log.Info("conversation.orphan.released", "module", "conversation", "command_id", cmd.CommandID, "operation_id", cmd.OperationID, "action_operation_id", reply.ActionOperationID, "receipt_id", reply.ReceiptID, "conversation_id", cmd.ConversationID, "head_id", cmd.ExpectedHeadID, "generation", cmd.ExpectedGeneration, "prior_observation_id", cmd.ObservationID, "fresh_observation_id", observation.ObservationID, "remote_outcome", "unknown", "head_advanced", false)

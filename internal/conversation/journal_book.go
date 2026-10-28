@@ -24,6 +24,10 @@ type dispatchIntent struct {
 	EffectStartedAt, TerminalAt            *time.Time
 	TerminalReason                         string
 	PairCommitted                          bool // a (possibly partial) assistant message was committed for it
+	// Accepted and Origin are the typed acceptance (Origin.Endpoint set) the
+	// JSON fields encode; live controls and readers qualify against them.
+	Accepted seam.Accepted
+	Origin   seam.AcceptedOrigin
 }
 
 type journalBook struct {

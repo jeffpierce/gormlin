@@ -47,6 +47,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		return nil, err
 	}
 	usageStore.SetDispatchGuard(conversation.GuardDispatchEffectTx)
+	w.store.SetUsageAttemptSource(usageStore)
 	usageStore.RequirePolicy()
 	if err := configureUsagePolicyAdmission(w.store, usageStore); err != nil {
 		return nil, err
