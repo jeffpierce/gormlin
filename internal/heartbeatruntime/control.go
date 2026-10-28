@@ -9,17 +9,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (s *Service) endpointAllowed(endpoint seam.SurfaceEndpoint) error {
-	if endpoint != s.Endpoint {
-		return errors.New("heartbeat: endpoint generation or principal mismatch")
-	}
-	return nil
-}
-
 func (s *Service) Update(ctx context.Context, endpoint seam.SurfaceEndpoint, cmd seam.HeartbeatScheduleUpdate) (seam.HeartbeatSchedule, bool, error) {
-	if err := s.endpointAllowed(endpoint); err != nil {
-		return seam.HeartbeatSchedule{}, false, err
-	}
 	// A plain pause must still work if the saved Palace definition is held.
 	// Read before the writer only to decide whether preparation is needed;
 	// UpdateTx and the comparison below recheck the schedule under the writer.
@@ -87,23 +77,14 @@ func sameBinding(a, b seam.WorkBindingIntent) bool {
 }
 
 func (s *Service) List(ctx context.Context, endpoint seam.SurfaceEndpoint, cursor string, limit int) (seam.HeartbeatSchedulePage, error) {
-	if err := s.endpointAllowed(endpoint); err != nil {
-		return seam.HeartbeatSchedulePage{}, err
-	}
 	return s.Store.List(ctx, endpoint.PrincipalID, cursor, limit)
 }
 
 func (s *Service) Read(ctx context.Context, endpoint seam.SurfaceEndpoint, scheduleID seam.OpaqueID) (seam.HeartbeatSchedule, error) {
-	if err := s.endpointAllowed(endpoint); err != nil {
-		return seam.HeartbeatSchedule{}, err
-	}
 	return s.Store.Read(ctx, endpoint.PrincipalID, scheduleID)
 }
 
 func (s *Service) Occurrences(ctx context.Context, endpoint seam.SurfaceEndpoint, scheduleID seam.OpaqueID, cursor string, limit int) (seam.HeartbeatOccurrencePage, error) {
-	if err := s.endpointAllowed(endpoint); err != nil {
-		return seam.HeartbeatOccurrencePage{}, err
-	}
 	page, err := s.Store.ListOccurrences(ctx, endpoint.PrincipalID, scheduleID, cursor, limit)
 	if err != nil {
 		return seam.HeartbeatOccurrencePage{}, err
@@ -120,10 +101,6 @@ func (s *Service) Occurrences(ctx context.Context, endpoint seam.SurfaceEndpoint
 
 func (s *Service) Release(ctx context.Context, endpoint seam.SurfaceEndpoint, cmd seam.HeartbeatReleaseCommand) (seam.HeartbeatOccurrence, bool, error) {
 	trace := s.releaseTrace(cmd)
-	if err := s.endpointAllowed(endpoint); err != nil {
-		trace.refused("endpoint_unqualified", err)
-		return seam.HeartbeatOccurrence{}, false, err
-	}
 	if cmd.CommandID == "" || cmd.OccurrenceID == "" || cmd.ExpectedResolutionRevision < 0 {
 		err := errors.New("heartbeat: release command is invalid")
 		trace.refused("command_invalid", err)

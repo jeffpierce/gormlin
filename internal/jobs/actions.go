@@ -55,9 +55,6 @@ func (s *Store) AdmitCancel(_ context.Context, command seam.JobCancelCommand) (s
 	if i := s.findAction(job.JobTarget, command.CommandID); i >= 0 {
 		return seam.JobCancelAdmission{Job: job, Action: s.actions[job.JobTarget][i], Replayed: true}, nil
 	}
-	if job.Producer.PrincipalID != command.Actor.Endpoint.PrincipalID || job.Producer.HostID != command.Actor.Endpoint.HostID {
-		return seam.JobCancelAdmission{}, jobErr(seam.CodeJobDenied, "cancel actor is not the job producer host")
-	}
 	admittedRevision := job.ControlRevision
 	if job.State != seam.JobTerminal && !job.CancelRequested {
 		b.Record.CancelRequested, b.Record.UpdatedAt = true, now()

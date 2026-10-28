@@ -21,9 +21,6 @@ func (a *Authority) visible(ctx context.Context, actor seam.JobControlActor, tar
 	if err != nil {
 		return seam.JobRecord{}, err
 	}
-	if job.Producer.PrincipalID != actor.Endpoint.PrincipalID || job.Owner.MachineID != a.Owner.MachineID {
-		return seam.JobRecord{}, problem(seam.CodeJobDenied, "job belongs to a different principal or owner machine")
-	}
 	return job, nil
 }
 

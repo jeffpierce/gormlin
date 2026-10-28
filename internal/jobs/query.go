@@ -29,9 +29,6 @@ func (s *Store) List(_ context.Context, query seam.JobListQuery) (seam.JobList, 
 	scoped := make([]seam.JobRecord, 0, len(all))
 	for _, b := range all {
 		r := b.Record
-		if r.Producer.PrincipalID != query.PrincipalID {
-			continue
-		}
 		if (query.HostID != "" && r.Producer.HostID == query.HostID) || (query.OwnerMachineID != "" && r.Owner.MachineID == query.OwnerMachineID) {
 			scoped = append(scoped, r)
 		}

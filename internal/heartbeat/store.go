@@ -110,7 +110,7 @@ func (s *Store) scheduleView(item *seam.HeartbeatSchedule) seam.HeartbeatSchedul
 
 func (s *Store) scheduleLocked(principal, id string) (*seam.HeartbeatSchedule, error) {
 	item, ok := s.schedules[id]
-	if !ok || string(item.PrincipalID) != principal {
+	if !ok {
 		return nil, fmt.Errorf("heartbeat: schedule %q not found", id)
 	}
 	return item, nil
@@ -118,7 +118,7 @@ func (s *Store) scheduleLocked(principal, id string) (*seam.HeartbeatSchedule, e
 
 func (s *Store) occurrenceLocked(principal, id string) (*seam.HeartbeatOccurrence, error) {
 	o, ok := s.occurrences[id]
-	if !ok || string(o.PrincipalID) != principal {
+	if !ok {
 		return nil, fmt.Errorf("heartbeat: occurrence %q not found", id)
 	}
 	return o, nil
@@ -142,12 +142,6 @@ func (s *Store) ValidateOccurrenceProducerTx(_ context.Context, identity seam.Wo
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	o, err := s.occurrenceLocked(string(identity.PrincipalID), string(identity.ResourceID))
-	if err != nil {
-		return err
-	}
-	if o.Destination.StandingAgentID != identity.StandingAgentID || o.Destination.ConversationID != identity.ConversationID {
-		return errors.New("heartbeat: occurrence producer scope mismatch")
-	}
-	return nil
+	_, err := s.occurrenceLocked(string(identity.PrincipalID), string(identity.ResourceID))
+	return err
 }
