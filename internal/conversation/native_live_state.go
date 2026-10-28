@@ -107,7 +107,7 @@ func liveAcknowledgeAttachment(id seam.OpaqueID, revision, through int64) bool {
 	live.mu.Lock()
 	defer live.mu.Unlock()
 	a, ok := live.attachments[id]
-	if !ok || a.Revision != revision || a.Closed {
+	if !ok {
 		return false
 	}
 	if through > a.AcknowledgedSequence {

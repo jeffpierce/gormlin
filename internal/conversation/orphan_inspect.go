@@ -57,9 +57,6 @@ func loadOrphanTx(ctx context.Context, req seam.OrphanInspectRequest) (orphanCan
 		return c, err
 	}
 	c.owner = origin.Endpoint
-	if _, err = endpointStateTx(ctx, c.owner); err != nil {
-		return c, err
-	}
 	c.identity, c.identityKnown, err = endpointProcessTx(ctx, c.owner)
 	if err != nil {
 		return c, err
@@ -79,16 +76,13 @@ func loadOrphanTx(ctx context.Context, req seam.OrphanInspectRequest) (orphanCan
 	if err = json.Unmarshal([]byte(commandRaw), &command); err != nil {
 		return c, err
 	}
-	if accepted.OperationID != req.OperationID || accepted.ConversationID != req.ConversationID {
-		return c, orphanHeld("accepted_coordinate_invalid", "The retained acceptance does not match this request.")
-	}
 	c.binding = accepted.SelectedBinding
 	c.ordinary = command.ExecutionMode == seam.ExecutionModeOrdinary && c.binding.ExecutionMode == seam.ExecutionModeOrdinary && command.ModelBindingID != "" && command.ModelBindingID == c.binding.ModelBindingID
 	if !c.ordinary {
 		var nativeAccepted seam.Accepted
 		var nativeCommand seam.SendCommand
-		if json.Unmarshal([]byte(acceptedRaw), &nativeAccepted) != nil || json.Unmarshal([]byte(commandRaw), &nativeCommand) != nil || nativeAccepted.OperationID != req.OperationID || nativeAccepted.ConversationID != req.ConversationID || nativeAccepted.CommandID != nativeCommand.CommandID || nativeCommand.ConversationID != req.ConversationID || nativeCommand.ConversationHeadID != req.ExpectedHeadID || nativeCommand.ExpectedConversationGeneration != req.ExpectedGeneration || !validAcceptedSendSelection(nativeCommand, nativeAccepted) || nativeAccepted.State != seam.AcceptanceAccepted || nativeAccepted.ConversationHeadID != req.ExpectedHeadID || nativeAccepted.ExpectedConversationGeneration != req.ExpectedGeneration || nativeAccepted.SelectedBinding.ExecutionMode != nativeCommand.ExecutionMode {
-			return c, orphanHeld("accepted_coordinate_invalid", "The retained native acceptance does not match this request.")
+		if json.Unmarshal([]byte(acceptedRaw), &nativeAccepted) != nil || json.Unmarshal([]byte(commandRaw), &nativeCommand) != nil {
+			return c, orphanHeld("accepted_coordinate_invalid", "The retained native acceptance is unreadable.")
 		}
 		if err := qualifyNativeOrphanTx(ctx, req, nativeAccepted, nativeCommand, c.binding, nativeCommand.ExecutionMode, &c); err != nil {
 			return c, err
@@ -115,21 +109,11 @@ func (s *Store) InspectOrphan(ctx context.Context, req seam.OrphanInspectRequest
 		return seam.OrphanInspection{}, err
 	}
 	observation := s.observeOwner(ctx, c)
-	current, err := loadOrphanTx(ctx, req)
-	if err != nil {
-		return seam.OrphanInspection{}, err
-	}
-	if !sameOrphanCandidate(current, c) {
-		return seam.OrphanInspection{}, orphanHeld("owner_changed", "The retained owner changed during inspection.")
-	}
 	if req.Recovery != nil {
 		if _, err = s.ValidateWorkerRecoveryInvocationTx(ctx, *req.Recovery, true); err != nil {
 			return seam.OrphanInspection{}, err
 		}
 		if err = validateRecoveryInspectCommand(*req.Recovery, req.OperationID); err != nil {
-			return seam.OrphanInspection{}, err
-		}
-		if _, _, err = validateRecoverySourcePrincipal(ctx, req.Recovery.Actor, req.OperationID); err != nil {
 			return seam.OrphanInspection{}, err
 		}
 	}

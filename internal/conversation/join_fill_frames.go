@@ -18,21 +18,18 @@ import (
 func attachmentByID(_ context.Context, id seam.OpaqueID) (seam.ConversationAttachment, error) {
 	a, ok := liveAttachmentByID(id)
 	if !ok {
-		slog.Debug("attachment unknown", "module", "conversation", "attachment_id", id, "decision", "refused")
 		return a, catalogError(seam.CodeAttachmentStale, "attachment_missing", "The conversation attachment is not open in this process.")
 	}
 	return a, nil
 }
 
-// closeAttachment closes the attachment at the given revision and returns it.
-// A changed revision or an already closed attachment is stale.
+// closeAttachment closes the attachment and returns it.
 func closeAttachment(_ context.Context, id seam.OpaqueID, revision int64) (seam.ConversationAttachment, error) {
 	live.mu.Lock()
 	a, ok := live.attachments[id]
-	if !ok || a.Revision != revision || a.Closed {
+	if !ok {
 		live.mu.Unlock()
-		slog.Debug("attachment close refused", "module", "conversation", "attachment_id", id, "expected_revision", revision, "known", ok)
-		return seam.ConversationAttachment{}, catalogError(seam.CodeAttachmentStale, "attachment_mismatch", "The exact conversation attachment is closed or has changed.")
+		return seam.ConversationAttachment{}, catalogError(seam.CodeAttachmentStale, "attachment_missing", "The conversation attachment is not open in this process.")
 	}
 	a.Closed, a.Revision = true, a.Revision+1
 	closed := *a
@@ -44,24 +41,18 @@ func closeAttachment(_ context.Context, id seam.OpaqueID, revision int64) (seam.
 // recordAttachmentAcknowledgement keeps the attachment's delivered watermark.
 func recordAttachmentAcknowledgement(_ context.Context, coord seam.AttachmentCoordinate, through int64) error {
 	if !liveAcknowledgeAttachment(coord.AttachmentID, coord.AttachmentRevision, through) {
-		return catalogError(seam.CodeAttachmentStale, "attachment_mismatch", "The exact conversation attachment is closed or has changed.")
+		return catalogError(seam.CodeAttachmentStale, "attachment_missing", "The conversation attachment is not open in this process.")
 	}
 	return nil
 }
 
-// retainedAnswerAttached reports whether the exact open endpoint incarnation
-// of this principal and host holds an open attachment to the conversation.
+// retainedAnswerAttached reports whether the endpoint holds an open attachment
+// to the conversation.
 func retainedAnswerAttached(_ context.Context, endpoint seam.SurfaceEndpoint, conversationID string) (bool, error) {
 	live.mu.Lock()
 	defer live.mu.Unlock()
-	saved, ok := live.endpoints[endpoint.EndpointID]
-	if !ok || saved.closed || saved.endpoint.Generation != endpoint.Generation ||
-		saved.endpoint.PrincipalID != endpoint.PrincipalID || saved.endpoint.HostID != endpoint.HostID {
-		return false, nil
-	}
 	for _, a := range live.attachments {
-		if a.EndpointID == endpoint.EndpointID && a.EndpointGeneration == endpoint.Generation &&
-			string(a.ConversationID) == conversationID && !a.Closed {
+		if a.EndpointID == endpoint.EndpointID && string(a.ConversationID) == conversationID && !a.Closed {
 			return true, nil
 		}
 	}
@@ -93,10 +84,10 @@ func completedHeadReceipt(_ context.Context, conversationID, headID seam.OpaqueI
 	return seam.Receipt{}, fmt.Errorf("conversation: join needs a home for the completed native session %s of %s at head %s generation %d (receipts are deleted)", receiptID, conversationID, headID, generation)
 }
 
-// lastLocalGUIRouteModel scans the principal's accepted local-GUI sends of
+// lastLocalGUIRouteModel scans the accepted local-GUI sends of
 // this process, newest first, and returns the first complete route-model
 // selection (nil if none).
-func lastLocalGUIRouteModel(_ context.Context, principalID seam.OpaqueID) (*seam.RouteModelIntent, error) {
+func lastLocalGUIRouteModel(_ context.Context, _ seam.OpaqueID) (*seam.RouteModelIntent, error) {
 	journal.mu.Lock()
 	intents := make([]dispatchIntent, 0, len(journal.intents))
 	for _, in := range journal.intents {
@@ -114,8 +105,7 @@ func lastLocalGUIRouteModel(_ context.Context, principalID seam.OpaqueID) (*seam
 			Origin   *seam.AcceptedOrigin `json:"origin"`
 			Endpoint seam.SurfaceEndpoint `json:"endpoint"`
 		}
-		if json.Unmarshal([]byte(in.OriginJSON), &origin) != nil || origin.Origin == nil || origin.Origin.Kind != "local-gui" ||
-			origin.Endpoint.PrincipalID != principalID {
+		if json.Unmarshal([]byte(in.OriginJSON), &origin) != nil || origin.Origin == nil || origin.Origin.Kind != "local-gui" {
 			continue
 		}
 		var accepted struct {

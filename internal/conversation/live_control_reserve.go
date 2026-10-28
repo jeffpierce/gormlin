@@ -28,15 +28,6 @@ func (s *Store) Reserve(ctx context.Context, actor seam.LiveControlActor, comman
 	if command.State != seam.LiveControlIntentRecorded {
 		return out, admissionConflict("live_control_state", "The live-control command is not reservable.")
 	}
-	if !sameLiveControlTarget(command.Target, expected) {
-		refusal := admissionConflict("live_control_target_changed", "The live-control target changed before reservation.")
-		f.mu.Lock()
-		if rec := f.live[commandID]; rec != nil {
-			_ = s.refuseLiveLocked(rec, "target_changed_before_reservation")
-		}
-		f.mu.Unlock()
-		return out, refusal
-	}
 	if err = s.qualifyLiveControlTargetTx(ctx, actor, expected); err != nil {
 		return out, err
 	}

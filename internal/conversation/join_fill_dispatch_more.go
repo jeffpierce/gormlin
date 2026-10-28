@@ -111,10 +111,6 @@ func joinActiveDispatchCandidates(_ context.Context) ([]globalWorkCandidate, err
 		operation := seam.OpaqueID(in.OperationID)
 		endpoint := in.Origin.Endpoint
 		if claimed, ok := policyClaimedEndpoint(operation); ok {
-			if !validPolicyExecutorEndpoint(endpoint) || claimed.PrincipalID != endpoint.PrincipalID {
-				return nil, fmt.Errorf("global work operation %s executor qualification failed: %w", operation,
-					policyParkMalformed("global_work_executor_provenance_mismatch", nil))
-			}
 			endpoint = claimed
 		}
 		out = append(out, globalWorkCandidate{operation: operation, conversation: seam.OpaqueID(in.ConversationID),

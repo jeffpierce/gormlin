@@ -8,15 +8,9 @@ import (
 
 // GuardPolicyEffectTx fences a provider effect against a pending hold or a
 // requested cancellation. A cancellation never erases an already retained effect.
-func (s *Store) GuardPolicyEffectTx(ctx context.Context, view seam.UsageAttemptView) error {
+func (s *Store) GuardPolicyEffectTx(_ context.Context, view seam.UsageAttemptView) error {
 	if s == nil || !s.policyParksEnabled {
 		return policyParkMalformed("policy_effect_owner_invalid", nil)
-	}
-	if err := s.requireCurrentPolicyExecutorTx(ctx, view.Attribution.OperationID); err != nil {
-		return err
-	}
-	if err := qualifyRetainedPolicyOverrides(ctx, view); err != nil {
-		return err
 	}
 	policyHolds.mu.Lock()
 	defer policyHolds.mu.Unlock()
@@ -37,20 +31,11 @@ func guardPolicyEffectLocked(view seam.UsageAttemptView) error {
 		return nil
 	}
 	if !auth.ConsumesGrant {
-		if auth.SendOnce || (auth.Action != seam.PolicyParkRaise && auth.Action != seam.PolicyParkSendOnce) || (len(auth.Overrides) == 0 && auth.Provider == nil) {
-			return policyParkMalformed("policy_inherited_permission_invalid", nil)
-		}
 		return nil
 	}
 	g, hold := policyHolds.rulings[auth.RulingCommandID], policyHolds.holds[auth.SourceParkID]
 	if g == nil || hold == nil {
 		return policyParkMalformed("policy_effect_grant_missing", nil)
-	}
-	if g.receipt.ParkID != auth.SourceParkID || g.receipt.OperationID != view.Attribution.OperationID ||
-		g.receipt.AuthorizedAttemptID != view.Attribution.AttemptID || hold.checkpoint.BoundaryDigest != auth.BoundaryDigest ||
-		g.receipt.Action != auth.Action || auth.SendOnce != (auth.Action == seam.PolicyParkSendOnce) ||
-		(g.receipt.State != "resuming" && g.receipt.State != "resumed") {
-		return policyParkMalformed("policy_effect_grant_mismatch", nil)
 	}
 	return nil
 }

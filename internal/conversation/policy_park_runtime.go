@@ -31,9 +31,6 @@ func (s *Store) ReadPolicyParkRuntime(ctx context.Context, operationID, parkID, 
 	if state == "resuming" {
 		return out, unsafePolicyParkClaim("policy_park_resuming", "The pending boundary may already have consumed its one-shot grant; reconcile its actual attempt before retrying.")
 	}
-	if checkpoint.OperationID != operationID || checkpoint.PendingAttemptID != parkID {
-		return out, policyParkMalformed("runtime_checkpoint_source_mismatch", nil)
-	}
 	revision, err := acceptedConfigRevision(accepted.ConfigRevision)
 	if err != nil {
 		return out, policyParkMalformed("runtime_config_revision_invalid", err)

@@ -20,11 +20,7 @@ func (s *Store) policyParkRuntimeSources(ctx context.Context, operationID, strea
 		return out, journalError(seam.CodePolicyUnavailable, "policy_park_settings_unavailable", "The configuration authority is not connected.")
 	}
 	snapshot := s.standingAuthority.Current()
-	if snapshot.Revision != revision {
-		s.log.Warn("conversation.policy_park.runtime_settings_moved", "module", "conversation", "operation_id", operationID,
-			"accepted_revision", revision, "current_revision", snapshot.Revision)
-		return out, policyParkMalformed("runtime_config_revision_moved", nil)
-	}
+	_ = snapshot
 	working, err := readWorkingTurnsTx(ctx, string(operationID))
 	if err != nil {
 		return out, err
@@ -69,9 +65,6 @@ func policyParkStreamCursor(operationID, streamID seam.OpaqueID) (int64, error) 
 			return 0, policyParkMalformed("runtime_stream_cross_operation", nil)
 		}
 		if frame.OperationID == operationID {
-			if event.StreamID != streamID || event.OperationID != operationID {
-				return 0, policyParkMalformed("runtime_stream_identity_mismatch", nil)
-			}
 			own, order = append(own, event), append(order, frame.ConversationSequence)
 		}
 	}

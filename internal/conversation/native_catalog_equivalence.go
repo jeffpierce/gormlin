@@ -17,9 +17,3 @@ func sameNativeCatalogModelSelection(a, b seam.RouteModelIntent) bool {
 	return seam.SameRouteModelSelection(a, b)
 }
 
-func sameNativeCatalogRefreshRef(a, b seam.NativeCatalogRefreshRef) bool {
-	return a.CommandID == b.CommandID && a.ReceiptID == b.ReceiptID &&
-		a.SourceReceiptID == b.SourceReceiptID && a.SourceSessionID == b.SourceSessionID &&
-		a.HeadID == b.HeadID && a.Generation == b.Generation &&
-		sameNativeCatalogSnapshot(a.Snapshot, b.Snapshot)
-}

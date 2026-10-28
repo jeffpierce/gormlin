@@ -42,9 +42,6 @@ var journal = &journalBook{intents: map[string]*dispatchIntent{}}
 func admitDispatchIntent(in dispatchIntent) error {
 	journal.mu.Lock()
 	defer journal.mu.Unlock()
-	if _, dup := journal.intents[in.OperationID]; dup {
-		return journalError(seam.CodeConversationActionConflict, "operation_reused", "This operation identity was already accepted.")
-	}
 	for _, other := range journal.intents {
 		if in.Active && other.Active && other.ConversationID == in.ConversationID {
 			return journalError(seam.CodeConversationBusy, "operation_still_active", "A reply is still running for this conversation.")

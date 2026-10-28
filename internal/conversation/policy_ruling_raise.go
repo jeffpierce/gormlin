@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"strconv"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/config"
@@ -15,11 +14,11 @@ import (
 // group supplies its in-process answer at the join.
 func (s *Store) CompletePolicyParkRaise(ctx context.Context, principal, commandID seam.OpaqueID) (seam.PolicyParkRulingReceipt, error) {
 	var zero seam.PolicyParkRulingReceipt
-	if s == nil || !s.policyParksEnabled || principal == "" || commandID == "" {
+	if s == nil || !s.policyParksEnabled || commandID == "" {
 		return zero, journalError(seam.CodePolicyUnavailable, "policy_ruling_raise_unavailable", "Policy park ruling completion is unavailable.")
 	}
 	policyHolds.mu.Lock()
-	g, err := rulingLocked(principal, commandID)
+	g, err := rulingLocked(commandID)
 	if err != nil {
 		policyHolds.mu.Unlock()
 		return zero, err
@@ -38,14 +37,8 @@ func (s *Store) CompletePolicyParkRaise(ctx context.Context, principal, commandI
 			"config_command_id", work.ConfigCommand.CommandID, "error", err)
 		return zero, err
 	}
-	if actual.CommandID != work.ConfigCommand.CommandID || actual.ReceiptID == "" || (actual.Outcome != "applied" && actual.Outcome != "rejected") {
-		return zero, policyParkMalformed("policy_ruling_config_receipt_invalid", nil)
-	}
 	policyHolds.mu.Lock()
 	defer policyHolds.mu.Unlock()
-	if g.receipt.ConfigReceipt != nil && g.receipt.ConfigReceipt.ReceiptID != actual.ReceiptID {
-		return zero, policyParkMalformed("policy_ruling_config_receipt_conflict", nil)
-	}
 	if g.receipt.State == "pending" {
 		if actual.Outcome == "rejected" {
 			if override != nil {
@@ -79,9 +72,6 @@ func (s *Store) CompletePolicyParkRaise(ctx context.Context, principal, commandI
 // retainPolicyRuleOverride records the edited rule an applied raise consented
 // to. Caller holds policyHolds.mu.
 func retainPolicyRuleOverride(operationID, commandID seam.OpaqueID, receipt seam.ConfigApplyReceipt, override seam.PolicyRuleOverride) error {
-	if receipt.ResultingRevision == nil || override.ConfigCommandID != receipt.CommandID || override.ConfigRevision.String() != strconv.FormatUint(*receipt.ResultingRevision, 10) {
-		return policyParkMalformed("policy_ruling_override_receipt_mismatch", nil)
-	}
 	override.RulingCommandID = commandID
 	if policyOverrideRuleCount(override) != 1 {
 		return policyParkMalformed("policy_ruling_override_shape_invalid", nil)

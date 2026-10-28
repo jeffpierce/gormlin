@@ -81,9 +81,6 @@ func (s *Store) interruptedOwner(ctx context.Context, intent interruptedIntent) 
 	if err := json.Unmarshal([]byte(intent.originJSON), &origin); err != nil {
 		return false, "", "", "", interruptedRetryError{Cause: "origin_invalid", Err: err}
 	}
-	if origin.Endpoint.EndpointID == "" || origin.Endpoint.Generation == 0 {
-		return false, "", "", "", interruptedRetryError{Cause: "owner_identity_missing"}
-	}
 	if s.policyParksEnabled {
 		executor, claimed, claimErr := policyExecutionEndpointTx(ctx, seam.OpaqueID(intent.operationID))
 		if claimErr != nil {

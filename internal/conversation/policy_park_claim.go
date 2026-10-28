@@ -11,15 +11,14 @@ import (
 // process, so there is no dead-owner takeover: the only executor is this one.
 func (s *Store) ClaimPolicyPark(_ context.Context, operationID, parkID seam.OpaqueID) (seam.PolicyParkContinuation, error) {
 	var zero seam.PolicyParkContinuation
-	if s == nil || !s.policyParksEnabled || operationID == "" || parkID == "" || s.currentEndpoint == nil ||
-		s.currentEndpoint.EndpointID == "" || s.currentEndpoint.Generation <= 0 || s.currentEndpoint.PrincipalID == "" {
+	if s == nil || !s.policyParksEnabled || operationID == "" || parkID == "" || s.currentEndpoint == nil {
 		return zero, journalError(seam.CodeProtocolUnqualified, "policy_park_claim_identity", "A policy park and current executor endpoint are required.")
 	}
 	current := *s.currentEndpoint
 	policyHolds.mu.Lock()
 	defer policyHolds.mu.Unlock()
 	h := policyHolds.holds[parkID]
-	if h == nil || h.operation != operationID || h.principal != current.PrincipalID || !policyParkIsActive(h.state) {
+	if h == nil || h.operation != operationID || !policyParkIsActive(h.state) {
 		return zero, policyParkMalformed("policy_park_claim_source_missing", nil)
 	}
 	if h.state == "resuming" {

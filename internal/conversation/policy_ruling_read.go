@@ -16,22 +16,22 @@ type PolicyRulingWork struct {
 	ConfigCommand *seam.ConfigApplyCommand     `json:"config_command,omitempty"`
 }
 
-// rulingLocked finds a ruling of this principal. Caller holds policyHolds.mu.
-func rulingLocked(principal, commandID seam.OpaqueID) (*policyRuling, error) {
+// rulingLocked finds a ruling. Caller holds policyHolds.mu.
+func rulingLocked(commandID seam.OpaqueID) (*policyRuling, error) {
 	g := policyHolds.rulings[commandID]
-	if g == nil || g.owner.PrincipalID != principal {
+	if g == nil {
 		return nil, catalogError(seam.CodeConversationMissing, "policy_ruling_missing", "The policy park ruling is no longer available.")
 	}
 	return g, nil
 }
 
 func (s *Store) ReadPolicyParkRuling(_ context.Context, principal, commandID seam.OpaqueID) (seam.PolicyParkRulingReceipt, error) {
-	if s == nil || principal == "" || commandID == "" {
-		return seam.PolicyParkRulingReceipt{}, journalError(seam.CodeProtocolUnqualified, "policy_ruling_read_identity", "A conversation principal and ruling command are required.")
+	if s == nil || commandID == "" {
+		return seam.PolicyParkRulingReceipt{}, journalError(seam.CodeProtocolUnqualified, "policy_ruling_read_identity", "A ruling command is required.")
 	}
 	policyHolds.mu.Lock()
 	defer policyHolds.mu.Unlock()
-	g, err := rulingLocked(principal, commandID)
+	g, err := rulingLocked(commandID)
 	if err != nil {
 		return seam.PolicyParkRulingReceipt{}, err
 	}
@@ -39,12 +39,12 @@ func (s *Store) ReadPolicyParkRuling(_ context.Context, principal, commandID sea
 }
 
 func (s *Store) ReadPolicyRulingWork(_ context.Context, principal, commandID seam.OpaqueID) (PolicyRulingWork, error) {
-	if s == nil || principal == "" || commandID == "" {
-		return PolicyRulingWork{}, journalError(seam.CodeProtocolUnqualified, "policy_ruling_work_identity", "A conversation principal and ruling command are required.")
+	if s == nil || commandID == "" {
+		return PolicyRulingWork{}, journalError(seam.CodeProtocolUnqualified, "policy_ruling_work_identity", "A ruling command is required.")
 	}
 	policyHolds.mu.Lock()
 	defer policyHolds.mu.Unlock()
-	g, err := rulingLocked(principal, commandID)
+	g, err := rulingLocked(commandID)
 	if err != nil {
 		return PolicyRulingWork{}, err
 	}
@@ -54,8 +54,8 @@ func (s *Store) ReadPolicyRulingWork(_ context.Context, principal, commandID sea
 // ReadPendingPolicyRulings lists raises whose configuration edit is not yet
 // observed. A raise superseded by a cancel stays listed until observed.
 func (s *Store) ReadPendingPolicyRulings(_ context.Context, principal, afterCommandID seam.OpaqueID, limit int) ([]PolicyRulingWork, bool, error) {
-	if s == nil || principal == "" {
-		return nil, false, journalError(seam.CodeProtocolUnqualified, "policy_ruling_page_identity", "A conversation principal is required.")
+	if s == nil {
+		return nil, false, journalError(seam.CodeProtocolUnqualified, "policy_ruling_page_identity", "The policy ruling store is unavailable.")
 	}
 	if limit == 0 {
 		limit = policyRulingDefaultPageSize
@@ -69,7 +69,7 @@ func (s *Store) ReadPendingPolicyRulings(_ context.Context, principal, afterComm
 	hasMore := false
 	for _, id := range policyHolds.sortedRulingIDs() {
 		g := policyHolds.rulings[id]
-		if id <= afterCommandID || g.owner.PrincipalID != principal || g.receipt.Action != seam.PolicyParkRaise ||
+		if id <= afterCommandID || g.receipt.Action != seam.PolicyParkRaise ||
 			(g.receipt.State != "pending" && g.receipt.State != "superseded") || g.receipt.ConfigReceipt != nil {
 			continue
 		}

@@ -46,9 +46,6 @@ func (s *Store) InspectNativeCatalog(ctx context.Context, query seam.NativeCatal
 	if offer.Refresh != nil && offer.Refresh.State == "pending" {
 		offer.PendingStale = qualifyErr != nil || offer.Refresh.HeadID != query.ExpectedHeadID ||
 			offer.Refresh.Generation != query.ExpectedGeneration || !sameNativeCatalogSnapshot(offer.Refresh.Snapshot, snapshot)
-		if qualifyErr == nil && (offer.Refresh.SourceReceiptID != candidate.sourceReceipt || offer.Refresh.SourceSessionID != candidate.sourceSession) {
-			offer.PendingStale = true
-		}
 		if qualifyErr == nil {
 			stored, readErr := loadNativeCatalogRefreshByCommandTx(ctx, offer.Refresh.CommandID)
 			if readErr != nil {
@@ -79,33 +76,12 @@ func (s *Store) LoadNativeCatalogRefresh(ctx context.Context, cmd seam.SendComma
 	if stored.state != "pending" {
 		return nil, nativeCatalogStale("refresh_not_pending", "The prepared native catalog refresh is no longer pending.")
 	}
-	if err := validateAcceptedNativeCatalogSnapshot(accepted, snapshot); err != nil {
-		return nil, err
-	}
 	query := nativeCatalogQueryForCommand(cmd, snapshot)
-	candidate, err := qualifyNativeCatalogTx(ctx, query, snapshot)
-	if err != nil {
-		return nil, err
-	}
-	if err := validateNativeCatalogRefreshRef(stored.ref, candidate, cmd, snapshot); err != nil {
-		return nil, err
-	}
-	if err := validateStoredNativeCatalogRefresh(stored, candidate, cmd); err != nil {
-		return nil, err
-	}
-	if err := validateNativeCatalogRefreshPrincipalTx(ctx, stored, cmd.Origin.Endpoint); err != nil {
+	if _, err := qualifyNativeCatalogTx(ctx, query, snapshot); err != nil {
 		return nil, err
 	}
 	if accepted.NativeCatalogRefresh != nil {
 		ref := *accepted.NativeCatalogRefresh
-		if err := validateNativeCatalogRefreshRef(ref, candidate, cmd, snapshot); err != nil {
-			return nil, err
-		}
-		if ref.CommandID != stored.ref.CommandID || ref.ReceiptID != stored.ref.ReceiptID ||
-			ref.SourceReceiptID != stored.ref.SourceReceiptID || ref.SourceSessionID != stored.ref.SourceSessionID ||
-			!sameNativeCatalogSnapshot(ref.Snapshot, stored.ref.Snapshot) {
-			return nil, nativeCatalogStale("refresh_reference_changed", "The prepared native catalog refresh changed before dispatch.")
-		}
 		return &ref, nil
 	}
 	ref := stored.ref
@@ -138,16 +114,6 @@ func sameNativeCatalogBinding(a, b seam.BindingCoordinate) bool {
 
 func nativeCatalogQueryForCommand(cmd seam.SendCommand, snapshot seam.NativeCatalogSnapshot) seam.NativeCatalogQuery {
 	return seam.NativeCatalogQuery{AttachmentCoordinate: cmd.Origin.AttachmentCoordinate, ExpectedHeadID: cmd.ConversationHeadID, ExpectedGeneration: cmd.ExpectedConversationGeneration, ModelBindingID: snapshot.Binding.ModelBindingID, RouteModel: snapshot.RouteModel.RouteModelIntent}
-}
-
-func validateNativeCatalogRefreshRef(ref seam.NativeCatalogRefreshRef, candidate nativeCatalogCandidate, cmd seam.SendCommand, snapshot seam.NativeCatalogSnapshot) error {
-	if ref.CommandID == "" || ref.ReceiptID == "" || !sameNativeCatalogSnapshot(ref.Snapshot, snapshot) ||
-		ref.SourceReceiptID != candidate.sourceReceipt || ref.SourceSessionID != candidate.sourceSession ||
-		ref.HeadID != cmd.ConversationHeadID || ref.Generation != cmd.ExpectedConversationGeneration ||
-		candidate.attachment.AttachmentID != cmd.Origin.AttachmentID || candidate.attachment.Revision != cmd.Origin.AttachmentRevision {
-		return nativeCatalogStale("refresh_coordinates", "The prepared native catalog refresh no longer matches this send.")
-	}
-	return nil
 }
 
 func latestNativeCatalogRefreshTx(_ context.Context, conversationID seam.OpaqueID) (*seam.NativeCatalogRefreshState, error) {

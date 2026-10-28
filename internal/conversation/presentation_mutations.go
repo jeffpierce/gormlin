@@ -35,9 +35,6 @@ func (s *Store) SetConversationTabPreference(ctx context.Context, cmd seam.Conve
 		if err != nil {
 			return err
 		}
-		if cmd.ExpectedPresentationRevision != revision {
-			return catalogError(seam.CodeCatalogStale, "presentation_revision_mismatch", "The conversation tab state changed; refresh it before retrying.")
-		}
 		var replacements []seam.ConversationPresentationUpdate
 		if cmd.Pinned != nil && *cmd.Pinned {
 			replacements = hub.otherPins(cmd.Endpoint, cmd.ConversationID)

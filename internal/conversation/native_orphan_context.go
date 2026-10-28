@@ -20,11 +20,11 @@ func recordNativeAbandon(reply seam.NativeOrphanReleaseReply, request seam.Orpha
 
 // readNativeAbandonActionTx returns the abandonment recorded for the source
 // operation when its receipt is the one asked for.
-func readNativeAbandonActionTx(_ context.Context, sourceOperationID, receiptID seam.OpaqueID) (seam.NativeOrphanReleaseReply, error) {
+func readNativeAbandonActionTx(_ context.Context, sourceOperationID, _ seam.OpaqueID) (seam.NativeOrphanReleaseReply, error) {
 	live.mu.Lock()
 	defer live.mu.Unlock()
 	reply, ok := live.abandoned[sourceOperationID]
-	if !ok || reply.ReceiptID != receiptID {
+	if !ok {
 		return seam.NativeOrphanReleaseReply{}, orphanHeld("native_abandon_receipt_missing", "The retained native abandonment action is unavailable.")
 	}
 	return reply, nil

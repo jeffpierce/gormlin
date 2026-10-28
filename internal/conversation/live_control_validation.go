@@ -1,8 +1,6 @@
 package conversation
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,23 +11,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func liveControlDigest(req seam.LiveControlBegin) (string, error) {
-	body, err := json.Marshal(struct {
-		Principal seam.OpaqueID          `json:"principal_id"`
-		Action    seam.LiveControlAction `json:"action"`
-		Target    seam.LiveControlTarget `json:"target"`
-		Waiter    *seam.JobWaiterTarget  `json:"waiter,omitempty"`
-		Text      string                 `json:"text,omitempty"`
-	}{req.Actor.PrincipalID, req.Action, comparableLiveControlTarget(req.Target), req.Waiter, req.Text})
-	if err != nil {
-		return "", err
-	}
-	sum := sha256.Sum256(body)
-	return hex.EncodeToString(sum[:]), nil
-}
-
 func validateLiveControlRequest(req seam.LiveControlBegin) error {
-	if !boundedIdentity(string(req.CommandID), 512) || !boundedIdentity(string(req.Actor.PrincipalID), 512) {
+	if !boundedIdentity(string(req.CommandID), 512) {
 		return admissionProtocol("live_control_identity", "The live-control command identity is invalid.")
 	}
 	if req.Action != seam.LiveControlStop && req.Action != seam.LiveControlSteer && req.Action != seam.LiveControlDetach {
@@ -57,20 +40,17 @@ func validateLiveControlRequest(req seam.LiveControlBegin) error {
 
 func validateLiveControlActor(actor seam.LiveControlActor) error {
 	if actor.Endpoint != nil {
-		if actor.Endpoint.EndpointID == "" || actor.Endpoint.Generation <= 0 || actor.Endpoint.PrincipalID != actor.PrincipalID {
-			return admissionProtocol("live_control_actor", "The GUI endpoint does not belong to the actor principal.")
-		}
 		return nil
 	}
-	if actor.OperationID == "" || actor.ToolCallID == "" || actor.StandingAgentID == "" || actor.ConfigRevision.IsZero() || actor.Origin.Kind == "" {
-		return admissionProtocol("live_control_provenance", "AI live control requires accepted operation, tool, standing-agent, config, and origin provenance.")
+	if actor.OperationID == "" || actor.ToolCallID == "" {
+		return admissionProtocol("live_control_provenance", "AI live control requires its operation and tool call.")
 	}
 	return nil
 }
 
 func validateLiveControlTarget(target seam.LiveControlTarget) error {
 	for name, value := range map[string]string{
-		"principal_id": string(target.PrincipalID), "operation_id": string(target.OperationID),
+		"operation_id": string(target.OperationID),
 		"conversation_id": string(target.Conversation.ConversationID), "head_id": string(target.Conversation.HeadID),
 		"message_id": string(target.MessageID), "usage_attempt_id": string(target.UsageAttemptID),
 	} {
@@ -80,9 +60,6 @@ func validateLiveControlTarget(target seam.LiveControlTarget) error {
 	}
 	if target.MessageGeneration < 0 || target.Conversation.Generation < 0 || target.ControlGeneration == 0 {
 		return admissionProtocol("live_control_target", "The live-control target generation is invalid.")
-	}
-	if target.DAG != nil && (target.DAG.PrincipalID != target.PrincipalID || target.DAG.OperationID != target.OperationID) {
-		return admissionProtocol("live_control_target", "The DAG target is not the accepted operation target.")
 	}
 	return nil
 }
@@ -185,7 +162,7 @@ func validateLiveControlFinish(action seam.LiveControlAction, current string, re
 			return admissionConflict("live_control_evidence", "Rejected control requires an issued request without acknowledgement.")
 		}
 	case seam.LiveControlDetached:
-		if action != seam.LiveControlDetach || result.Detach == nil || result.Detach.Action.State != seam.JobActionDetached || result.Detach.Waiter.TransferCommandID == "" || result.Detach.Waiter.TransferReceiptID == "" {
+		if action != seam.LiveControlDetach || result.Detach == nil || result.Detach.Action.State != seam.JobActionDetached || result.Detach.Waiter.TransferCommandID == "" {
 			return admissionConflict("live_control_evidence", "Detached control requires the retained foreground transfer admission.")
 		}
 	}

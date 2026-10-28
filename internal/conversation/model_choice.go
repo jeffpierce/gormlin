@@ -16,10 +16,7 @@ func (s *Store) SetConversationAgentPreferenceReader(reader seam.ConversationAge
 }
 
 func (s *Store) ReadConversationModelDefault(ctx context.Context, endpoint seam.SurfaceEndpoint) (seam.ConversationModelDefault, error) {
-	if err := requireEndpointTx(ctx, endpoint); err != nil {
-		return seam.ConversationModelDefault{}, err
-	}
-	out := seam.ConversationModelDefault{PrincipalID: endpoint.PrincipalID, Source: "none"}
+	out := seam.ConversationModelDefault{Source: "none"}
 	choice, err := s.loadModelDefault()
 	if err != nil {
 		return out, err
@@ -39,16 +36,10 @@ func (s *Store) SetConversationModelDefault(ctx context.Context, cmd seam.SetCon
 	if field := missingRouteModelField(cmd.RouteModel); field != "" {
 		return result, catalogError(seam.CodeConfigInvalid, "model_default_missing_"+field, fmt.Sprintf("The selected model is missing %s.", field))
 	}
-	if cmd.CommandID == "" {
-		return result, catalogError(seam.CodeConversationActionConflict, "command_missing", "A model choice requires a command identity.")
-	}
-	if err = requireEndpointTx(ctx, cmd.Endpoint); err != nil {
-		return result, err
-	}
 	if err = s.saveModelDefault(cmd.RouteModel); err != nil {
 		return result, err
 	}
-	result = seam.ConversationModelDefault{PrincipalID: cmd.Endpoint.PrincipalID, RouteModel: routeModelIntentPointer(cmd.RouteModel), Source: "global_default"}
+	result = seam.ConversationModelDefault{RouteModel: routeModelIntentPointer(cmd.RouteModel), Source: "global_default"}
 	s.logModelChoiceCommand(cmd.CommandID, modelChoiceDefaultAction, cmd.Endpoint, "", cmd.RouteModel, 0, false)
 	return result, nil
 }
@@ -57,13 +48,10 @@ func (s *Store) ReadConversationModelChoice(ctx context.Context, endpoint seam.S
 	if agentPreference == nil {
 		agentPreference = s.readAgentModelPreference(ctx, endpoint, conversationID)
 	}
-	if err := requireEndpointTx(ctx, endpoint); err != nil {
-		return seam.ConversationModelChoice{}, err
-	}
 	if _, err := coordinateTx(ctx, conversationID); err != nil {
 		return seam.ConversationModelChoice{}, err
 	}
-	return readModelChoiceTx(ctx, endpoint.PrincipalID, conversationID, agentPreference, s.log)
+	return readModelChoiceTx(ctx, "", conversationID, agentPreference, s.log)
 }
 
 // readModelChoiceTx resolves the conversation's model by precedence: its own
@@ -108,12 +96,6 @@ func (s *Store) SetConversationModelChoice(ctx context.Context, cmd seam.SetConv
 	}()
 	if field := missingRouteModelField(cmd.RouteModel); field != "" {
 		return result, catalogError(seam.CodeConfigInvalid, "model_choice_missing_"+field, fmt.Sprintf("The selected model is missing %s.", field))
-	}
-	if cmd.CommandID == "" {
-		return result, catalogError(seam.CodeConversationActionConflict, "command_missing", "A model choice requires a command identity.")
-	}
-	if err = requireEndpointTx(ctx, cmd.Endpoint); err != nil {
-		return result, err
 	}
 	attachment, err := validateAttachmentTx(ctx, seam.AttachmentCoordinate{Endpoint: cmd.Endpoint, AttachmentID: cmd.AttachmentID,
 		AttachmentRevision: cmd.ExpectedAttachmentRevision, ConversationID: cmd.ConversationID})

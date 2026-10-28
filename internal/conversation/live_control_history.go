@@ -8,9 +8,6 @@ import (
 )
 
 func (s *Store) History(ctx context.Context, actor seam.LiveControlActor, query seam.LiveControlHistoryQuery) ([]seam.LiveControlReceipt, error) {
-	if !boundedIdentity(string(actor.PrincipalID), 512) {
-		return nil, admissionProtocol("live_control_principal", "The live-control history principal is invalid.")
-	}
 	if !boundedIdentity(string(query.OperationID), 512) || (query.UsageAttemptID != "" && !boundedIdentity(string(query.UsageAttemptID), 512)) {
 		return nil, admissionProtocol("live_control_history_target", "The control history operation is invalid.")
 	}
@@ -26,7 +23,7 @@ func (s *Store) History(ctx context.Context, actor seam.LiveControlActor, query 
 	var commands []seam.LiveControlCommand
 	for _, rec := range f.live {
 		c := rec.cmd
-		if rec.principal != actor.PrincipalID || c.Target.OperationID != query.OperationID ||
+		if c.Target.OperationID != query.OperationID ||
 			(query.UsageAttemptID != "" && c.Target.UsageAttemptID != query.UsageAttemptID) {
 			continue
 		}
@@ -41,7 +38,7 @@ func (s *Store) History(ctx context.Context, actor seam.LiveControlActor, query 
 			result = *c.Result
 		}
 		out = append(out, seam.LiveControlReceipt{OperationID: c.OperationID, TraceID: c.TraceID, ReceiptID: c.ReceiptID, CommandID: c.CommandID,
-			Action: c.Action, State: result.State, Digest: c.Digest, Text: c.Text, Waiter: c.Waiter, Target: c.Target, Result: result,
+			Action: c.Action, State: result.State, Text: c.Text, Waiter: c.Waiter, Target: c.Target, Result: result,
 			CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt, FinishedAt: result.FinishedAt})
 		if len(out) == limit {
 			break
