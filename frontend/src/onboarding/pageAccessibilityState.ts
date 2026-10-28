@@ -72,8 +72,7 @@ export class PageAccessibilityOwner {
     } finally { this.working = false; this.schedule(); }
   }
   private received(pending: Pending, receipt: ConfigApplyReceipt): void {
-    if (receipt.command_id !== pending.command || receipt.expected_revision !== pending.revision) { this.failed('persist', { code: 'config_receipt_identity_mismatch' }); return; }
-    if (receipt.outcome === 'applied' && receipt.resulting_revision === pending.revision! + 1) {
+    if (receipt.outcome === 'applied' && receipt.resulting_revision !== null) {
       this.current = { revision: receipt.resulting_revision, preference: pending.choice };
       this.report({ level: 'info', event: 'onboarding.accessibility_saved', surface: 'onboarding', operation_id: pending.command, fields: { revision: receipt.resulting_revision, preference: pending.choice } });
       this.pending = undefined; this.error = ''; this.delay = 250;

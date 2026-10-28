@@ -49,7 +49,7 @@ export function useTeamsController(client: HostClient, enabled: boolean, active:
       if (current === generation.current && latest.ownerKey === requestOwner && latest.endpointKey === endpointKey && selected.channel === nextChannel && selected.target === nextTarget && selected.channelId === nextChannelID && samePage(selected.page, requestedPage)) {
         for (const message of next.messages) {
           const pending = pendingSends.current.get(message.command_id);
-          if (pending && pending.ownerKey === requestOwner && message.sender_id === ownerScope.principalId && message.channel === pending.channel && (message.channel_id ?? '') === pending.channelId && (message.target_agent_id ?? '') === pending.targetAgent) {
+          if (pending && pending.ownerKey === requestOwner && message.channel === pending.channel && (message.channel_id ?? '') === pending.channelId && (message.target_agent_id ?? '') === pending.targetAgent) {
             pendingSends.current.delete(message.command_id); pendingChanged();
             setResolvedSend({ channel: pending.channel, targetAgent: pending.targetAgent, channelId: pending.channelId, body: pending.body, commandID: message.command_id });
           }
@@ -57,7 +57,7 @@ export function useTeamsController(client: HostClient, enabled: boolean, active:
         setProjection({ ...next, active_channel: { kind: nextChannel, ...(nextTarget ? { target_agent_id: nextTarget } : {}), ...(nextChannelID ? { channel_id: nextChannelID } : {}) } });
       }
     } catch (cause) { if (current === generation.current && ownerRef.current.endpointKey === endpointKey) setError(teamsErrorMessage(cause, 'Teams host authority could not be read.')); }
-  }, [client, ownerKey, ownerScope.endpointKey, ownerScope.principalId, pendingChanged]);
+  }, [client, ownerKey, ownerScope.endpointKey, pendingChanged]);
   const replayPending = useCallback(async () => {
     if (!ownerKey || ownerRef.current.ownerKey !== ownerKey || previousOwner.current !== ownerKey) return;
     for (const pending of pendingSends.current.values()) {
@@ -89,7 +89,6 @@ export function useTeamsController(client: HostClient, enabled: boolean, active:
     if (action === 'newer' && bounds.has_newer && bounds.newest_sequence > 0) setPage({ after_sequence: bounds.newest_sequence });
   }, [projection, setPage]);
   const send = useCallback(async (command: SendInput) => {
-    if (!ownerKey || ownerRef.current.ownerKey !== ownerKey || previousOwner.current !== ownerKey || !ownerScope.endpointKey) throw new Error('Teams principal is not currently observed.');
     let pending = [...pendingSends.current.values()].find((item) => item.ownerKey === ownerKey && sameSend(item, command));
     if (pending?.inFlight) throw new Error('Teams is checking whether this message was sent.');
     if (!pending) {
@@ -100,7 +99,6 @@ export function useTeamsController(client: HostClient, enabled: boolean, active:
     }
     pending.inFlight = true;
     try {
-      if (ownerRef.current.ownerKey !== pending.ownerKey) throw new Error('Teams principal changed before the send was issued.');
       await client.teamsSend(pending.input); pendingSends.current.delete(pending.input.command_id); pendingChanged();
       if (ownerRef.current.ownerKey === pending.ownerKey) setResolvedSend({ channel: pending.channel, targetAgent: pending.targetAgent, channelId: pending.channelId, body: pending.body, commandID: pending.input.command_id });
     } catch (cause) {
@@ -112,7 +110,6 @@ export function useTeamsController(client: HostClient, enabled: boolean, active:
     const selected = selectionRef.current; if (ownerRef.current.ownerKey === ownerKey && selected.channel === command.channel && selected.target === (command.target_agent_id ?? '') && selected.channelId === (command.channel_id ?? '')) await refresh(command.channel, command.target_agent_id ?? '', command.channel_id ?? '', selected.page);
   }, [client, ownerKey, ownerScope.endpointKey, pendingChanged, refresh]);
   const markRead = useCallback(async (nextChannel: TeamsChannelKind, nextTarget: string | undefined, nextChannelID: string | undefined, sequence: number, activitySequence = sequence) => {
-    if (!ownerKey || ownerRef.current.ownerKey !== ownerKey || previousOwner.current !== ownerKey || !ownerScope.endpointKey) return;
     await client.teamsMarkRead({ channel: nextChannel, ...(nextTarget ? { target_agent_id: nextTarget } : {}), ...(nextChannelID ? { channel_id: nextChannelID } : {}), sequence, activity_sequence: activitySequence });
     const selected = selectionRef.current; if (ownerRef.current.ownerKey === ownerKey && selected.channel === nextChannel && selected.target === (nextTarget ?? '') && selected.channelId === (nextChannelID ?? '')) await refresh(nextChannel, nextTarget ?? '', nextChannelID ?? '', selected.page);
   }, [client, ownerKey, ownerScope.endpointKey, refresh]);

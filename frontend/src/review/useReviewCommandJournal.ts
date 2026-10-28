@@ -16,12 +16,11 @@ const note = (stage: string, command: ReviewCommand, runId: string, outcome: str
   recordDiagnosticMetadata(`review.command.${stage}`, { action: command.action, command_id: command.command_id, proposal_id: command.proposal_id, run_id: runId, outcome });
 
 /** Optional per-page/history records. Admission and durable replay belong to the host. */
-export function useReviewCommandJournal(client: HostClient, principal: string | undefined, endpoint?: SurfaceEndpoint) {
+export function useReviewCommandJournal(client: HostClient, principal: string | undefined, _endpoint?: SurfaceEndpoint) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const memory = useRef(createReviewPageHistory());
   const errors = useRef(new Map<string, string>());
-  const endpointKey = endpoint && principal && endpoint.principal_id === principal ? `${endpoint.endpoint_id}:${endpoint.endpoint_generation}:${principal}` : '';
-  const live = useRef({ principal, endpointKey }); live.current = { principal, endpointKey };
+  const live = useRef({ principal }); live.current = { principal };
   const current = loaded?.principal === principal ? loaded : null;
   const entries = current?.entries ?? EMPTY;
   const reload = useCallback((forPrincipal: string) => {
@@ -47,7 +46,7 @@ export function useReviewCommandJournal(client: HostClient, principal: string | 
   const transmit = useCallback((command: ReviewCommand, runId: string) => {
     const captured = live.current.principal ?? '';
     const historyFailed = (cause: unknown) => { errors.current.set(captured, messageOf(cause)); note('history', command, runId, 'optional_storage_unavailable'); reload(captured); };
-    return transmitReviewCommand(client, command, runId, { principal: captured, endpointKey: live.current.endpointKey }, {
+    return transmitReviewCommand(client, command, runId, { principal: captured }, {
       remember: (entry) => {
         memory.current.remember(entry);
         // Publish the exact in-page record before an optional storage write can fail.
@@ -70,8 +69,7 @@ export function useReviewCommandJournal(client: HostClient, principal: string | 
     return transmit(entry.command, entry.run_id);
   }, [transmit]);
   const clear = useCallback(async (entry: ReviewJournalEntry) => {
-    const captured = live.current.principal;
-    if (!captured) throw new Error('No principal is ready, so the saved request was not cleared.');
+    const captured = live.current.principal ?? '';
     memory.current.forget(entry);
     try { removeReviewRecord(entry); errors.current.delete(captured); }
     catch (cause) { errors.current.set(captured, messageOf(cause)); }
@@ -81,8 +79,8 @@ export function useReviewCommandJournal(client: HostClient, principal: string | 
   }, [reload]);
   const find = useCallback((proposalId: string, action: ReviewJournalAction) => entries.filter((entry) => entry.proposal_id === proposalId && entry.action === action), [entries]);
   const pending = useCallback((proposalId: string, action: ReviewJournalAction) => entries.find((entry) => entry.proposal_id === proposalId && entry.action === action && isUnresolved(entry)), [entries]);
-  return useMemo(() => ({ entries, qualified: endpointKey !== '', storageError: current?.error ?? '', find, pending, submit, retry, clear }),
-    [clear, current?.error, endpointKey, entries, find, pending, retry, submit]);
+  return useMemo(() => ({ entries, storageError: current?.error ?? '', find, pending, submit, retry, clear }),
+    [clear, current?.error, entries, find, pending, retry, submit]);
 }
 const EMPTY: readonly ReviewJournalEntry[] = [];
 export type ReviewCommandJournal = ReturnType<typeof useReviewCommandJournal>;

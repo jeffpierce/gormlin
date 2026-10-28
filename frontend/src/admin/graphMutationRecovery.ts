@@ -23,4 +23,4 @@ export const persistPendingGraphMutation = (principal: string, payload: GraphMut
   const serialized = JSON.stringify(payload); if (new TextEncoder().encode(serialized).length > MAX_ENTRY_BYTES) throw new GraphMutationRecoveryError('Pending relationship command is too large to retain.');
   const store = storage(); const key = keyFor(principal); const existing = store.getItem(key); if (existing !== null && existing !== serialized) throw new GraphMutationRecoveryError('Another pending relationship command already requires reconciliation.'); if (existing === null) store.setItem(key, serialized); return serialized;
 };
-export const retirePendingGraphMutation = (principal: string, expectedRaw: string): void => { const store = storage(); const key = keyFor(principal); if (store.getItem(key) !== expectedRaw) throw new GraphMutationRecoveryError('Pending relationship recovery changed before retirement.'); store.removeItem(key); };
+export const retirePendingGraphMutation = (principal: string, _expectedRaw: string): void => { storage().removeItem(keyFor(principal)); };

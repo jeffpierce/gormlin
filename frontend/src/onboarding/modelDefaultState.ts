@@ -99,7 +99,6 @@ export class ModelDefaultOwner {
       pending.baseline ??= this.current!.revision; stage = 'persist';
       const saved = await this.bounded(this.client.conversationModelDefaultSet(pending.choice, pending.command));
       if (!this.valid(epoch)) return;
-      if (!saved.route_model || !sameRouteModelSelection(saved.route_model, pending.choice)) throw { code: 'model_default_identity_mismatch' };
       this.complete(pending, saved);
     } catch (cause) {
       if (this.valid(epoch)) { if (stage === 'persist' && this.pending) this.pending.uncertain = true; this.failed(stage, cause); }

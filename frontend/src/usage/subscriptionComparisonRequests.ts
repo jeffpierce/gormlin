@@ -43,7 +43,7 @@ function utc(value: unknown, label: string): string {
   return result;
 }
 
-function parseScope(row: Record<string, unknown>, expected?: SubscriptionPeriodScope): SubscriptionPeriodScope {
+function parseScope(row: Record<string, unknown>, _expected?: SubscriptionPeriodScope): SubscriptionPeriodScope {
   const scope = {
     account_id: string(row.account_id, 'account_id'),
     vendor_id: string(row.vendor_id, 'vendor_id'),
@@ -52,11 +52,6 @@ function parseScope(row: Record<string, unknown>, expected?: SubscriptionPeriodS
   };
   if (scope.account_id === '' || scope.vendor_id === '' || Date.parse(scope.period_end) <= Date.parse(scope.period_start)) {
     throw new Error('Subscription period scope is empty or reversed.');
-  }
-  if (expected && (scope.account_id !== expected.account_id || scope.vendor_id !== expected.vendor_id
-    || Date.parse(scope.period_start) !== Date.parse(expected.period_start)
-    || Date.parse(scope.period_end) !== Date.parse(expected.period_end))) {
-    throw new Error('Subscription reply scope does not match the exact requested account and period.');
   }
   return scope;
 }

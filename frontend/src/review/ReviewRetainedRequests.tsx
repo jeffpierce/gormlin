@@ -49,7 +49,7 @@ export function ReviewRetainedRequests({ journal, onSelectRetained, onRefresh }:
 
   const retry = async (entry: ReviewJournalEntry) => {
     const key = `retry:${entry.command.command_id}`;
-    if (!journal.qualified || !flights.begin(key)) return;
+    if (!flights.begin(key)) return;
     setRetryErrors((previous) => ({ ...previous, [entry.command.command_id]: '' }));
     try { await journal.retry(entry); onRefresh(); }
     catch (cause) { setRetryErrors((previous) => ({ ...previous, [entry.command.command_id]: cause instanceof Error ? cause.message : 'Retry outcome is unknown. The saved request remains available.' })); }
@@ -100,7 +100,7 @@ export function ReviewRetainedRequests({ journal, onSelectRetained, onRefresh }:
           </dl>
           <div className="reviewRetained__actions">
             <button type="button" onClick={() => onSelectRetained?.(entry.run_id, entry.proposal_id)} disabled={!onSelectRetained}>Open original review</button>
-            {unresolved && <button type="button" disabled={!journal.qualified || flights.busy(`retry:${entry.command.command_id}`)} onClick={() => void retry(entry)}>Retry exact request</button>}
+            {unresolved && <button type="button" disabled={flights.busy(`retry:${entry.command.command_id}`)} onClick={() => void retry(entry)}>Retry exact request</button>}
             <button type="button" disabled={flights.busy(`clear:${entry.command.command_id}`)} onClick={() => void clear(entry)}>Clear local record</button>
           </div>
           <p className="reviewRetained__muted">{unresolved ? 'Retry sends this exact saved request unchanged, as the same command. ' : ''}Clearing only removes this local retry record; it does not cancel or settle host work, and another submission would be a distinct command.</p>

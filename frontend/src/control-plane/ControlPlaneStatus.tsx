@@ -25,7 +25,7 @@ export function ControlPlaneObservationBody({ plane }: { plane: ControlPlane }) 
       <p>{snapshot ? `Observed ${new Date(snapshot.generated_at).toLocaleTimeString()} · Job revision ${snapshot.revision}` : 'No run observation yet.'}</p>
       <button type="button" disabled={plane.loading} onClick={() => { void plane.refresh(); }}>{plane.loading ? 'Refreshing…' : 'Refresh runs'}</button>
       {plane.stopReceipt && <>
-        <p>Stop requested · {plane.stopReceipt.replayed ? 'original receipt recovered' : 'host receipt saved'}</p>
+        <p>Stop requested · host receipt saved</p>
         <p>The run admission fence is saved. Each task still shows its observed outcome.</p>
         <dl><dt>Run</dt><dd>{plane.stopReceipt.run_id}</dd><dt>Command</dt><dd>{plane.stopReceipt.command_id}</dd><dt>Receipt</dt><dd>{plane.stopReceipt.receipt_id}</dd></dl>
       </>}

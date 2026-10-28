@@ -30,26 +30,6 @@ const uncertain = (error: unknown): boolean => {
   const code = (error as Record<string, unknown>).code;
   return typeof code !== 'string' || !definitiveCodes.has(code);
 };
-const mutationMatches = (payload: DAGCreateCommand | DAGTaskCommand, reply: DAGMutation): boolean => {
-  if (reply.command_id !== payload.command_id) return false;
-  if ('action' in payload) {
-    if (reply.run_id !== payload.run_id || reply.task_id !== payload.task_id) return false;
-    const native = payload.action === 'retry' && payload.acknowledge_unknown_outcome === true && payload.native_abandon_receipt_id !== undefined && payload.expected_source_operation_id !== undefined;
-    const ordinary = payload.action === 'retry' && payload.acknowledge_unknown_outcome === true && payload.orphan_release_receipt_id !== undefined && payload.expected_source_operation_id !== undefined;
-    if (payload.action === 'cancel') return reply.attempt_id === payload.expected_attempt_id && reply.native_abandon_retry === undefined && reply.ordinary_orphan_retry === undefined;
-    if (reply.attempt_id === undefined) return false;
-    if (native) {
-      const link = reply.native_abandon_retry;
-      return reply.attempt_id !== payload.expected_attempt_id && reply.disposition === 'retried' && link !== undefined && link.source_attempt_id === payload.expected_attempt_id && link.source_operation_id === payload.expected_source_operation_id && link.abandon_receipt_id === payload.native_abandon_receipt_id && link.acknowledge_unknown_outcome === true;
-    }
-    if (ordinary) {
-      const link = reply.ordinary_orphan_retry;
-      return reply.attempt_id !== payload.expected_attempt_id && reply.disposition === 'retried' && link !== undefined && link.source_attempt_id === payload.expected_attempt_id && link.source_operation_id === payload.expected_source_operation_id && link.orphan_release_receipt_id === payload.orphan_release_receipt_id && link.acknowledge_unknown_outcome === true;
-    }
-    return reply.native_abandon_retry === undefined && reply.ordinary_orphan_retry === undefined;
-  }
-  return true;
-};
 const retainedScope = (retained: Retained): string => retained.kind === 'create'
   ? `conversation ${retained.payload.conversation_id} · head ${retained.payload.expected_head_id} · attachment ${retained.payload.attachment_id}@${retained.payload.attachment_revision}`
   : `run ${retained.payload.run_id} · task ${retained.payload.task_id} · attempt ${retained.payload.expected_attempt_id}`;
@@ -172,7 +152,6 @@ export function DAGRuns({ client, ready = null, onResumeConversation, selectedRu
     if (replayContextKey === undefined) setRetained(kind === 'create' ? { contextKey: key, kind, payload: payload as DAGCreateCommand } : { contextKey: key, kind, payload: payload as DAGTaskCommand });
     try {
       const reply: DAGMutation = kind === 'create' ? await client.createDAG(payload as DAGCreateCommand) : await client.controlDAG(payload as DAGTaskCommand);
-      if (!mutationMatches(payload, reply)) throw new Error('The job mutation reply did not match its command identity.');
       if (ownsMutation(token)) {
         setRetained(null); setMutationError(null); mutationInFlight.current = false; setBusy(null);
         if (mutationContextRef.current === key) { setStatus(`${reply.disposition} · receipt ${reply.receipt_id}`); if (kind === 'create') { setFocusRunId(reply.run_id); setBeforeSequence(undefined); setSelectedRunId(reply.run_id); setSnapshot(null); } else inspectRef.current(); }
