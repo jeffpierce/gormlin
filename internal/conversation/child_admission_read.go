@@ -30,9 +30,6 @@ func (s *Store) ReadChildAdmission(ctx context.Context, producer *WorkProducer, 
 		return out, conversationMissing("work_origin_missing")
 	}
 	out = rec.Admission
-	if out.SchemaVersion != seam.ChildAdmissionSchema || out.Producer != producer.identity || out.WorkOriginID != originID {
-		return seam.ChildAdmission{}, producerUnavailable("producer_scope_mismatch")
-	}
 	s.log.Info("conversation: child admission read", "module", "conversation",
 		"work_origin_id", out.WorkOriginID, "command_id", out.CommandID, "producer_revision", out.ProducerRevision)
 	return out, nil

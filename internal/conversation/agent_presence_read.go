@@ -87,9 +87,6 @@ func (s *Store) ReadAgentPresenceRegistration(ctx context.Context, endpoint seam
 	if err != nil {
 		return view, err
 	}
-	if view.Endpoint != endpoint {
-		return seam.AgentPresenceView{}, catalogError(seam.CodeAttachmentStale, "presence_endpoint_mismatch", "The registration belongs to another host endpoint incarnation.")
-	}
 	return view, nil
 }
 

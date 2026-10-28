@@ -51,8 +51,5 @@ func (s *Store) Load(ctx context.Context, actor seam.LiveControlActor, commandID
 	if err != nil {
 		return seam.LiveControlCommand{}, err
 	}
-	if command.OriginalActor.PrincipalID != actor.PrincipalID {
-		return seam.LiveControlCommand{}, admissionProtocol("live_control_principal", "The live-control command belongs to another principal.")
-	}
 	return command, nil
 }

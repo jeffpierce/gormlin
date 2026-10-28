@@ -32,14 +32,6 @@ func validateDispatchCommitTx(ctx context.Context, req CommitRequest) error {
 	if err := guardOriginalDispatchTx(ctx, req.OperationID); err != nil {
 		return err
 	}
-	journal.mu.Lock()
-	for _, other := range journal.intents {
-		if other.CommandID == req.CommandID && other.OperationID != req.OperationID {
-			journal.mu.Unlock()
-			return journalError(seam.CodeConversationActionConflict, "commit_command_reused", "This commit command identity belongs to another accepted operation.")
-		}
-	}
-	journal.mu.Unlock()
 	for _, active := range activeIntentsFor(req.ConversationID) {
 		if active.OperationID != req.OperationID && active.OperationID != req.RecoverySourceOperationID {
 			return journalError(seam.CodeConversationBusy, "commit_owned_by_sibling", "Another accepted operation owns this conversation.")

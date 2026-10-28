@@ -79,9 +79,6 @@ func (s *Store) RecordDiscordDelivery(ctx context.Context, endpoint seam.Surface
 	if observed.DeliveryID == "" || observed.AttemptID == "" || !validDiscordDeliveryState(observed.Status) {
 		return admissionProtocol("discord_delivery_invalid", "The Discord delivery observation is incomplete.")
 	}
-	if endpoint.EndpointID != observed.EndpointID {
-		return admissionProtocol("discord_endpoint_mismatch", "The delivery observation belongs to a different host endpoint.")
-	}
 	if err := requireEndpointTx(ctx, endpoint); err != nil {
 		return err
 	}

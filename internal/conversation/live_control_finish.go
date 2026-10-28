@@ -22,9 +22,6 @@ func (s *Store) Finish(ctx context.Context, actor seam.LiveControlActor, command
 	if err != nil {
 		return err
 	}
-	if command.OriginalActor.PrincipalID != actor.PrincipalID {
-		return admissionProtocol("live_control_principal", "The live-control command belongs to another principal.")
-	}
 	if zeroLiveControlTarget(result.Target) {
 		result.Target = command.Target
 	}

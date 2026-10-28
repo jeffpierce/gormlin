@@ -32,10 +32,6 @@ func (s *Store) SubmitDiscordInbox(ctx context.Context, admission seam.DiscordIn
 	old, seen := st.sources[sourceKey]
 	st.mu.Unlock()
 	if seen {
-		if old.principal != admission.Endpoint.PrincipalID || old.bot != admission.Source.BotID || old.operator != admission.Source.OperatorID ||
-			old.channel != admission.Source.DMChannelID || old.payloadDigest != payloadDigest || old.routeDigest != routeDigest {
-			return out, catalogError(seam.CodeConversationActionConflict, "discord_event_reused", "This Discord event identity was already used with different content or routing.")
-		}
 		return s.readDiscordDuplicate(ctx, admission.Endpoint, old.item, old.conversation)
 	}
 	target, err := discordTarget(ctx, admission)

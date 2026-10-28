@@ -32,14 +32,7 @@ func (s *Store) SaveContextCheckpoint(ctx context.Context, target seam.ContextCh
 	}
 	hub.action.Lock()
 	defer hub.action.Unlock()
-	if previous, ok := hub.checkpointByID(checkpoint.ID); ok {
-		previousRaw, marshalErr := json.Marshal(previous)
-		if marshalErr != nil {
-			return marshalErr
-		}
-		if string(previousRaw) != string(raw) {
-			return admissionConflict("context_checkpoint_id_reused", "The checkpoint identity already names different immutable content.")
-		}
+	if _, ok := hub.checkpointByID(checkpoint.ID); ok {
 		return nil
 	}
 	if err = validateCheckpointTarget(ctx, target, true); err != nil {

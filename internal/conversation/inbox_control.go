@@ -31,13 +31,7 @@ func (s *Store) SubmitInboxControl(ctx context.Context, req seam.LiveControlBegi
 	if err != nil {
 		return out, err
 	}
-	principal := origin.Endpoint.PrincipalID
-	if origin.Work != nil {
-		principal = origin.Work.Producer.PrincipalID
-	}
-	if principal == "" || principal != req.Actor.PrincipalID {
-		return out, admissionProtocol("inbox_control_principal", "The addressed conversation belongs to another principal.")
-	}
+	principal := req.Actor.PrincipalID
 	endpoint := origin.Endpoint
 	if req.Actor.Endpoint != nil {
 		endpoint = *req.Actor.Endpoint
