@@ -85,7 +85,11 @@ func (s *Store) admitWakeTxWithSource(ctx context.Context, producer *WorkProduce
 	if err != nil {
 		return out, err
 	}
-	RecordWorkOrigin(out.WorkOriginID, producer.identity.Kind, wakeActionDiscriminator, string(out.OperationID), producer.identity)
+	if err = registerWorkOrigin(out.WorkOriginID, producer.identity, cmd.ProducerRevision, dispatchOrigin{kind: wakeActionDiscriminator,
+		operationID: out.OperationID, target: cmd.Destination, binding: cmd.Binding, routeModel: cmd.RouteModel, input: cmd.Input}); err != nil {
+		s.withdrawWake(out.WorkOriginID, "origin_registration_failed")
+		return out, err
+	}
 	frame, err := appendWorkFrameTx(ctx, out.WorkOriginID, seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{ConversationID: cmd.Destination.ConversationID},
 		OperationID: out.OperationID, SchemaVersion: seam.WorkQueuedSchema, EventKey: "work.queued", Payload: eventJSON, CreatedAt: created})
 	if err != nil {

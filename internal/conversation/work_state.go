@@ -30,6 +30,7 @@ type workOriginEntry struct {
 	key      string
 	revision int64
 	origin   dispatchOrigin
+	producer seam.WorkProducerIdentity
 }
 
 type workEnrollEntry struct {
@@ -74,15 +75,6 @@ func newWorkRegistry() *workRegistry {
 		turns:        map[seam.OpaqueID][]storedWorkingTurn{},
 		publications: map[seam.OpaqueID]seam.JobResultPublication{},
 	}
-}
-
-// rememberWorkOrigin registers an admitted child or wake origin for the
-// producer identified by key. Child and wake admission call it when they
-// accept an origin; everything in the work executor reads it back.
-func rememberWorkOrigin(id seam.OpaqueID, key string, producerRevision int64, origin dispatchOrigin) {
-	work.mu.Lock()
-	defer work.mu.Unlock()
-	work.origins[id] = workOriginEntry{key: key, revision: producerRevision, origin: origin}
 }
 
 // workOriginRevision returns the producer revision an origin was admitted at.
