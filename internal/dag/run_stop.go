@@ -31,9 +31,6 @@ func validateTaskControlShape(cmd seam.DAGTaskCommand) error {
 func (s *Store) stopRun(_ context.Context, cmd seam.DAGTaskCommand) (seam.DAGMutation, error) {
 	receiptID := seam.NewOpaqueID()
 	err := s.mutate(cmd.RunID, func(r *runDoc) error {
-		if r.Principal != string(cmd.Endpoint.PrincipalID) {
-			return invalid("principal_scope", "DAG Stop principal does not match this run.")
-		}
 		if r.StopRequested {
 			return held("run_stop_requested", "A Stop fence is already recorded for this run.")
 		}

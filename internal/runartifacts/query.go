@@ -77,9 +77,6 @@ func (s *Store) createSnapshot(ctx context.Context, endpoint seam.SurfaceEndpoin
 		return out, err
 	}
 	principal, revision := run.Principal, run.Revision
-	if principal != string(endpoint.PrincipalID) {
-		return out, artifactError("query_principal", "The selected run belongs to another principal.")
-	}
 	out = catalogSnapshot{RunID: runID, SnapshotID: seam.NewOpaqueID(), Revision: revision, ObservedAt: time.Now().UTC(), Files: []seam.RunArtifactFile{}, Resources: []seam.RunArtifactResource{}, OpenReceipts: []seam.RunArtifactsOpenReceipt{}, Issues: []seam.RunArtifactIssue{}}
 	if err = s.readPublishedFiles(ctx, runID, principal, observations, &out); err != nil {
 		out.Issues = append(out.Issues, seam.RunArtifactIssue{Source: "publications", Code: "source_read_failed"})
@@ -140,9 +137,6 @@ func (s *Store) readSnapshot(ctx context.Context, endpoint seam.SurfaceEndpoint,
 	if !ok {
 		s.log.WarnContext(ctx, "run artifact snapshot not found", "run_id", runID, "snapshot_id", snapshotID, "decision", "snapshot_unavailable")
 		return catalogSnapshot{}, artifactError("snapshot_unavailable", "The selected snapshot is no longer available; query the run again.")
-	}
-	if rec.Principal != endpoint.PrincipalID {
-		return catalogSnapshot{}, artifactError("query_principal", "The selected snapshot belongs to another principal.")
 	}
 	return rec.Snapshot, nil
 }

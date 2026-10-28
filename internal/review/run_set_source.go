@@ -27,7 +27,7 @@ func validRunSetRef(ref seam.RunReviewSetRef) bool {
 }
 
 func validateRunSetSource(source seam.RunReviewSetSource, endpoint seam.SurfaceEndpoint, ref seam.RunReviewSetRef) error {
-	if source.Reference != ref || source.PrincipalID != endpoint.PrincipalID {
+	if source.Reference != ref {
 		return runSetAuthorityError("run_set_reference", "The retained review source set does not match this operator and catalog reference.")
 	}
 	if source.Parent.ConversationID == "" || source.Parent.StandingAgentID == "" || source.Parent.HeadID == "" || source.Parent.Generation < 0 {

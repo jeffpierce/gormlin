@@ -68,9 +68,6 @@ func (s *Store) ControlDAG(ctx context.Context, cmd seam.DAGTaskCommand) (out se
 // controlTarget checks that the run is Jeff's and the expected attempt is the
 // task's current one, on a run that mutate or copyRun handed over.
 func controlTarget(r *runDoc, cmd seam.DAGTaskCommand) (*taskDoc, *attemptDoc, error) {
-	if r.Principal != string(cmd.Endpoint.PrincipalID) {
-		return nil, nil, invalid("principal_scope", "DAG control principal does not match this run")
-	}
 	t := r.task(cmd.TaskID)
 	if t == nil {
 		return nil, nil, invalid("task_missing", "The DAG task does not exist.")

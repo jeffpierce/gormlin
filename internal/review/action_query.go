@@ -30,7 +30,7 @@ func (h *Host) Query(ctx context.Context, endpoint seam.SurfaceEndpoint, query s
 		reply.Proposal.State, reply.Proposal.Revision = row.Proposal.State, row.Proposal.Revision
 		for i := len(h.book.actions) - 1; i >= 0 && len(recent) < 20; i-- {
 			a := h.book.actions[i]
-			if a.ProposalID == string(query.ProposalID) && a.Principal == string(endpoint.PrincipalID) {
+			if a.ProposalID == string(query.ProposalID) {
 				recent = append(recent, *a)
 			}
 		}

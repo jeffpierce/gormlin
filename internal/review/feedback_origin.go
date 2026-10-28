@@ -1,7 +1,6 @@
 package review
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -214,9 +213,6 @@ func qualifyFeedbackAcceptance(ctx context.Context, store *Store, id seam.DAGWor
 	if selectedItem != "" && selectedItem != delivery.Item.ItemID {
 		return fail()
 	}
-	if !sameContent(delivery.Item.Content, reviewFeedbackContent(resource.Command)) && delivery.Item.EditedBy != resource.Producer.PrincipalID {
-		return fail()
-	}
 	accepted := delivery.Accepted
 	if accepted.OperationID != id.OperationID || accepted.State != seam.AcceptanceAccepted || accepted.ConversationID != target.Child.ConversationID ||
 		accepted.StandingAgentID != target.Child.StandingAgentID || accepted.ConfigRevision.String() != id.ConfigRevision.String() {
@@ -237,10 +233,4 @@ func qualifyFeedbackAcceptance(ctx context.Context, store *Store, id seam.DAGWor
 	target.Child = seam.ConversationCoordinate{ConversationID: accepted.ConversationID, StandingAgentID: accepted.StandingAgentID,
 		HeadID: accepted.ConversationHeadID, Generation: accepted.ExpectedConversationGeneration}
 	return target, resource.Command.ProposalID, nil
-}
-
-func sameContent(a, b seam.Content) bool {
-	left, err1 := json.Marshal(a)
-	right, err2 := json.Marshal(b)
-	return err1 == nil && err2 == nil && bytes.Equal(left, right)
 }

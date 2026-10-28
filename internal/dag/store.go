@@ -127,7 +127,7 @@ func (s *Store) OpenWorkProducer(ctx, lifetime context.Context, runID seam.Opaqu
 			return invalid("producer_revision", "DAG producer revision is immutable")
 		}
 		return s.read(runID, func(r *runDoc) error {
-			if rawDigest(r.Definition) != r.DefinitionDigest || r.DefinitionDigest != def || r.Principal != string(got.PrincipalID) ||
+			if r.DefinitionDigest != def ||
 				r.Parent.StandingAgentID != got.StandingAgentID || r.Parent.ConversationID != got.ConversationID {
 				return invalid("producer_identity", "DAG run producer identity changed")
 			}

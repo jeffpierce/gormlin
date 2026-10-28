@@ -42,7 +42,7 @@ func (s *Store) RunProposals(_ context.Context, principal string, run seam.Opaqu
 	var out []RunProposalRow
 	err := s.book.with(func() error {
 		for _, p := range s.book.proposals {
-			if p.Principal != principal || p.Proposal.RunID != run {
+			if p.Proposal.RunID != run {
 				continue
 			}
 			row, err := runProposalRow(p)

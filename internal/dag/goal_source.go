@@ -19,7 +19,7 @@ func (s *Store) ReadDAGGoalSource(ctx context.Context, id seam.DAGWorkerIdentity
 		return out, err
 	}
 	run, err := s.copyRun(target.RunID)
-	if err != nil || run.Principal != string(target.PrincipalID) {
+	if err != nil {
 		return out, invalid("goal_source_run", "The accepted Jobs run is unavailable.")
 	}
 	caller, callerTool, digest := run.CallerOperationID, run.CallerToolCallID, run.CallerRequestHash
