@@ -7,11 +7,15 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"golang.org/x/sys/windows"
 )
 
+// An open asset file denies the directory rename on Windows. The publish
+// retries the denial through every delay, returns the cause, and completes
+// once the file is released. The handle is held for the whole first publish,
+// so the result never depends on scheduling (it ran 120 ms on a timer before
+// and failed under a loaded suite with attempts=1).
 func TestPublishRetriesWhenOpenAssetDeniesRename(t *testing.T) {
 	bundle := realTree()
 	root := t.TempDir()
@@ -32,20 +36,15 @@ func TestPublishRetriesWhenOpenAssetDeniesRename(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	released := make(chan error, 1)
-	go func() {
-		time.Sleep(120 * time.Millisecond)
-		released <- windows.CloseHandle(handle)
-	}()
 	created, attempts, publishErr := publishMaterializedTree(context.Background(), bundle, temp, target, len(bundle))
-	closeErr := <-released
-	if closeErr != nil {
+	if closeErr := windows.CloseHandle(handle); closeErr != nil {
 		t.Fatal(closeErr)
 	}
-	if publishErr != nil || !created {
-		t.Fatalf("rename did not complete after the held file was released: created=%v attempts=%d err=%v", created, attempts, publishErr)
+	if created || !os.IsPermission(publishErr) || attempts != len(renameRetryDelays)+1 {
+		t.Fatalf("held file: created=%v attempts=%d err=%v, want a denial retried %d times", created, attempts, publishErr, len(renameRetryDelays)+1)
 	}
-	if attempts < 2 {
-		t.Fatalf("open source file did not deny the first rename; attempts=%d", attempts)
+	created, attempts, publishErr = publishMaterializedTree(context.Background(), bundle, temp, target, len(bundle))
+	if publishErr != nil || !created {
+		t.Fatalf("released file: created=%v attempts=%d err=%v, want the rename to complete", created, attempts, publishErr)
 	}
 }
