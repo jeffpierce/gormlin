@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -21,7 +22,7 @@ func (s *Store) CaptureRunReview(ctx context.Context, endpoint seam.SurfaceEndpo
 	requestDigest := digest(raw)
 	var found bool
 	if err = s.book.with(func() (e error) {
-		out, found, e = s.book.replayCapture(endpoint.PrincipalID, command, requestDigest)
+		out, found, e = s.book.replayCapture(endpoint.PrincipalID, command)
 		return
 	}); found || err != nil {
 		return out, err
@@ -49,7 +50,7 @@ func (s *Store) CaptureRunReview(ctx context.Context, endpoint seam.SurfaceEndpo
 	}
 	err = s.book.with(func() error {
 		var e error
-		if out, found, e = s.book.replayCapture(endpoint.PrincipalID, command, requestDigest); e != nil || found {
+		if out, found, e = s.book.replayCapture(endpoint.PrincipalID, command); e != nil || found {
 			return e
 		}
 		s.book.addProposal(&proposalRow{Principal: string(endpoint.PrincipalID), RequestDigest: requestDigest, Identity: json.RawMessage("{}"),
@@ -70,15 +71,14 @@ func (s *Store) CaptureRunReview(ctx context.Context, endpoint seam.SurfaceEndpo
 	return out, err
 }
 
-func (b *book) replayCapture(principal seam.OpaqueID, command seam.RunReviewCaptureCommand, requestDigest string) (seam.RunReviewCaptureReply, bool, error) {
+func (b *book) replayCapture(principal seam.OpaqueID, command seam.RunReviewCaptureCommand) (seam.RunReviewCaptureReply, bool, error) {
 	var out seam.RunReviewCaptureReply
 	row := b.capture(string(principal), string(command.CommandID))
 	if row == nil {
 		return out, false, nil
 	}
-	if json.Unmarshal([]byte(row.Receipt), &out) != nil || out.CommandID != command.CommandID || out.Proposal.ID != seam.OpaqueID(row.ProposalID) ||
-		out.Proposal.Origin == nil || out.Proposal.Origin.Kind != "run_review_set" || out.Proposal.Origin.RunReviewSet == nil || out.Proposal.Origin.RunReviewSet.SourceSet != command.SourceSet {
-		return out, true, errors.New("review: invalid retained run capture receipt")
+	if err := json.Unmarshal([]byte(row.Receipt), &out); err != nil {
+		return out, true, fmt.Errorf("review: retained run capture receipt is not decodable: %w", err)
 	}
 	out.Replayed = true
 	return out, true, nil

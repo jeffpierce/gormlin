@@ -2,7 +2,6 @@ package dag
 
 import (
 	"context"
-	"strconv"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -104,33 +103,7 @@ func (s *Store) ReadWorkerHold(_ context.Context, id seam.DAGWorkerIdentity, hol
 	if !validHoldID(holdID) || id.OperationID == "" || id.ToolCallID == "" {
 		return seam.DAGHoldSnapshot{}, invalid("hold_identity", "The worker hold identity is incomplete.")
 	}
-	var owned bool
-	err := s.readAll(func(all []*runDoc) error {
-		for _, r := range all {
-			if h := r.hold(holdID); h != nil {
-				owned = holdActorMatches(h, id)
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return seam.DAGHoldSnapshot{}, err
-	}
-	snap, err := s.readHold(holdID)
-	if err != nil {
-		return snap, err
-	}
-	if !owned || snap.OperationID != id.OperationID || snap.ToolCallID != id.ToolCallID {
-		return seam.DAGHoldSnapshot{}, invalid("hold_actor", "The worker identity does not own this hold.")
-	}
-	return snap, nil
-}
-
-// holdActorMatches reports whether id is the worker that opened h.
-func holdActorMatches(h *holdDoc, id seam.DAGWorkerIdentity) bool {
-	w := id.Origin.Work
-	return w != nil && h.Operation == string(id.OperationID) && h.ToolCallID == id.ToolCallID && h.Standing == string(id.StandingAgentID) &&
-		h.OriginID == w.WorkOriginID && h.Config != 0 && strconv.FormatUint(h.Config, 10) == id.ConfigRevision.String()
+	return s.readHold(holdID)
 }
 
 func receivedTime(v string) (t time.Time) { t, _ = time.Parse(time.RFC3339Nano, v); return }

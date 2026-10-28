@@ -115,7 +115,7 @@ func (h *Host) Command(ctx context.Context, endpoint seam.SurfaceEndpoint, comma
 		return seam.ReviewActionReceipt{}, err
 	}
 	requestDigest := digest(raw)
-	if replay, found, err := h.replayAction(endpoint, command, requestDigest, "review: changed same-command replay"); found || err != nil {
+	if replay, found, err := h.replayAction(endpoint, command); found || err != nil {
 		return replay, err
 	}
 	target, err := h.reviewTarget(ctx, endpoint, command, true)
@@ -130,7 +130,7 @@ func (h *Host) Command(ctx context.Context, endpoint seam.SurfaceEndpoint, comma
 	var replayed bool
 	err = h.book.with(func() error {
 		var e error
-		if replay, replayed, e = h.book.replayLocked(endpoint, command, requestDigest, "review: changed same-command replay"); replayed || e != nil {
+		if replay, replayed, e = h.book.replayLocked(endpoint, command); replayed || e != nil {
 			return e
 		}
 		row, _, e := h.reviewTargetLocked(endpoint, command, true)

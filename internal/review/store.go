@@ -88,7 +88,7 @@ func (s *Store) Publish(ctx context.Context, id seam.DAGWorkerIdentity, workspac
 	requestDigest := digest(raw)
 	var existing Proposal
 	var found bool
-	if err = s.book.with(func() (e error) { existing, found, e = s.book.replay(id, requestDigest); return }); err != nil || found {
+	if err = s.book.with(func() (e error) { existing, found, e = s.book.replay(id); return }); err != nil || found {
 		return existing, err
 	}
 	if _, _, err = s.qualifyPublicationTx(ctx, id, request.FeedbackItemID); err != nil {
@@ -109,7 +109,7 @@ func (s *Store) Publish(ctx context.Context, id seam.DAGWorkerIdentity, workspac
 	var proposal Proposal
 	err = s.book.with(func() error {
 		var e error
-		if existing, found, e = s.book.replay(id, requestDigest); e != nil || found {
+		if existing, found, e = s.book.replay(id); e != nil || found {
 			return e
 		}
 		if supersedes != "" {
@@ -134,7 +134,7 @@ func (s *Store) Publish(ctx context.Context, id seam.DAGWorkerIdentity, workspac
 	return proposal, nil
 }
 
-func (b *book) replay(id seam.DAGWorkerIdentity, requestDigest string) (Proposal, bool, error) {
+func (b *book) replay(id seam.DAGWorkerIdentity) (Proposal, bool, error) {
 	row := b.proposalByCall(string(id.OperationID), id.ToolCallID)
 	if row == nil {
 		return Proposal{}, false, nil

@@ -27,18 +27,6 @@ func (s *Store) ReceiveHoldRuling(_ context.Context, id seam.DAGWorkerIdentity, 
 	if err != nil {
 		return seam.DAGHoldWaitReply{}, false, err
 	}
-	var owned bool
-	_ = s.readAll(func(all []*runDoc) error {
-		for _, r := range all {
-			if h := r.hold(holdID); h != nil {
-				owned = holdActorMatches(h, id)
-			}
-		}
-		return nil
-	})
-	if snap.OperationID != id.OperationID || snap.ToolCallID != id.ToolCallID || !owned {
-		return seam.DAGHoldWaitReply{}, false, invalid("hold_actor", "The worker identity does not own this hold.")
-	}
 	if snap.State == holdReleased && snap.Ruling != nil {
 		return holdReply(snap), true, nil
 	}

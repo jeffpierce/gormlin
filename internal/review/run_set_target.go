@@ -82,17 +82,17 @@ func (s *Store) reviewTargetLocked(endpoint seam.SurfaceEndpoint, command seam.R
 }
 
 // replayAction answers a command whose id was already admitted.
-func (s *Store) replayAction(endpoint seam.SurfaceEndpoint, command seam.ReviewCommand, requestDigest, changed string) (seam.ReviewActionReceipt, bool, error) {
+func (s *Store) replayAction(endpoint seam.SurfaceEndpoint, command seam.ReviewCommand) (seam.ReviewActionReceipt, bool, error) {
 	var reply seam.ReviewActionReceipt
 	var found bool
 	err := s.book.with(func() (e error) {
-		reply, found, e = s.book.replayLocked(endpoint, command, requestDigest, changed)
+		reply, found, e = s.book.replayLocked(endpoint, command)
 		return
 	})
 	return reply, found, err
 }
 
-func (b *book) replayLocked(endpoint seam.SurfaceEndpoint, command seam.ReviewCommand, requestDigest, changed string) (seam.ReviewActionReceipt, bool, error) {
+func (b *book) replayLocked(endpoint seam.SurfaceEndpoint, command seam.ReviewCommand) (seam.ReviewActionReceipt, bool, error) {
 	reply := seam.ReviewActionReceipt{CommandID: command.CommandID, ProposalID: command.ProposalID, Action: command.Action}
 	a := b.actionByCommand(string(endpoint.PrincipalID), string(command.CommandID))
 	if a == nil {

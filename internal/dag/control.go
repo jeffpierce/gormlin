@@ -29,17 +29,13 @@ func (s *Store) ControlDAG(ctx context.Context, cmd seam.DAGTaskCommand) (out se
 		return out, err
 	}
 	if cmd.Recovery != nil {
-		if _, err = s.qualifyRecoveryCommand(ctx, cmd); err != nil {
+		if err = qualifyRecoveryCommand(cmd); err != nil {
 			return out, err
 		}
 	}
 	if cmd.Recovery != nil {
-		endpoint, recoveryErr := s.validateRecovery(ctx, *cmd.Recovery, true)
-		if recoveryErr != nil {
+		if _, recoveryErr := s.validateRecovery(ctx, *cmd.Recovery, true); recoveryErr != nil {
 			return out, recoveryErr
-		}
-		if endpoint != cmd.Endpoint {
-			return out, invalid("recovery_endpoint", "The durable recovery actor endpoint changed before the DAG effect.")
 		}
 	}
 	defer func() {

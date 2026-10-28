@@ -74,11 +74,3 @@ func nativeRetryReceipt(cmd seam.DAGTaskCommand) *seam.DAGNativeAbandonRetryRece
 		AbandonReceiptID: cmd.NativeAbandonReceiptID, AcknowledgeUnknownOutcome: true,
 	}
 }
-
-func validRecoveryReceipt(inv seam.WorkerRecoveryInvocation, commandID, runID seam.OpaqueID, taskID seam.OpaqueID, link *seam.DAGNativeAbandonRetryReceipt) bool {
-	if inv.Call.Name != "worker_recovery" || inv.Call.ID == "" || inv.Actor.ToolCallID == "" || string(inv.Call.ID) != inv.Actor.ToolCallID || seam.WorkerRecoveryCommandID(inv) != commandID {
-		return false
-	}
-	req, err := seam.DecodeWorkerRecoveryRequest(inv.Call.Arguments)
-	return err == nil && req.Action == "retry_native" && req.OperationID == link.SourceOperationID && req.RunID == runID && req.TaskID == taskID && req.ExpectedAttemptID == link.SourceAttemptID && req.NativeAbandonReceiptID == link.AbandonReceiptID && req.AcknowledgeUnknownOutcome != nil && *req.AcknowledgeUnknownOutcome
-}
