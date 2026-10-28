@@ -64,11 +64,6 @@ func (s *Store) QueryConversations(ctx context.Context, query seam.ConversationC
 		return out, err
 	}
 	out.Revision = hub.catalogRevision()
-	if query.Cursor != "" && cursor.Revision != out.Revision {
-		s.log.Info("conversation: catalog page refused", "module", "conversation", "reason", "catalog_revision_changed",
-			"expected_revision", cursor.Revision, "catalog_revision", out.Revision)
-		return out, catalogError(seam.CodeCatalogStale, "catalog_revision_changed", "The catalog changed; refresh from the first page.")
-	}
 	out.StandingRoute, err = routeTx(ctx)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, catalogError(seam.CodeStandingRouteStale, "route_not_initialized", "The standing route has not been initialized.")

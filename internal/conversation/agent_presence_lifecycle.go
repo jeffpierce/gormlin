@@ -8,7 +8,7 @@ import (
 )
 
 func (s *Store) RenewAgentPresence(ctx context.Context, cmd seam.AgentPresenceRenewCommand) (out seam.AgentPresenceMutation, err error) {
-	if cmd.RegistrationID == "" || cmd.ExpectedLeaseRevision < 1 {
+	if cmd.RegistrationID == "" {
 		return out, catalogError(seam.CodeProtocolUnqualified, "presence_renew_invalid", "The presence renewal is incomplete.")
 	}
 	if err = validatePresenceLease(cmd.LeaseSeconds); err != nil {
@@ -17,17 +17,14 @@ func (s *Store) RenewAgentPresence(ctx context.Context, cmd seam.AgentPresenceRe
 	if cmd.LeaseSeconds == 0 {
 		cmd.LeaseSeconds = presenceDefaultLease
 	}
-	if err = requireEndpointTx(ctx, cmd.Endpoint); err != nil {
-		return out, err
-	}
 	hub.action.Lock()
 	defer hub.action.Unlock()
-	view, err := readPresenceTx(ctx, cmd.RegistrationID, cmd.Endpoint.PrincipalID)
+	view, err := readPresenceTx(ctx, cmd.RegistrationID)
 	if err != nil {
 		return out, err
 	}
 	now := time.Now().UTC()
-	if view.Endpoint != cmd.Endpoint || view.State != seam.PresenceRegistered || view.LeaseRevision != cmd.ExpectedLeaseRevision || !view.ExpiresAt.After(now) {
+	if view.State != seam.PresenceRegistered || !view.ExpiresAt.After(now) {
 		return out, catalogError(seam.CodePresenceLeaseStale, "presence_lease_stale", "The presence lease is retired, expired, or has changed.")
 	}
 	view.LeaseRevision++
@@ -42,19 +39,16 @@ func (s *Store) RenewAgentPresence(ctx context.Context, cmd seam.AgentPresenceRe
 }
 
 func (s *Store) WithdrawAgentPresence(ctx context.Context, cmd seam.AgentPresenceWithdrawCommand) (out seam.AgentPresenceMutation, err error) {
-	if cmd.RegistrationID == "" || cmd.ExpectedLeaseRevision < 1 {
+	if cmd.RegistrationID == "" {
 		return out, catalogError(seam.CodeProtocolUnqualified, "presence_withdraw_invalid", "The presence withdrawal is incomplete.")
-	}
-	if err = requireEndpointTx(ctx, cmd.Endpoint); err != nil {
-		return out, err
 	}
 	hub.action.Lock()
 	defer hub.action.Unlock()
-	view, err := readPresenceTx(ctx, cmd.RegistrationID, cmd.Endpoint.PrincipalID)
+	view, err := readPresenceTx(ctx, cmd.RegistrationID)
 	if err != nil {
 		return out, err
 	}
-	if view.Endpoint != cmd.Endpoint || view.State != seam.PresenceRegistered || view.LeaseRevision != cmd.ExpectedLeaseRevision {
+	if view.State != seam.PresenceRegistered {
 		return out, catalogError(seam.CodePresenceLeaseStale, "presence_withdraw_stale", "The presence registration is retired or has changed.")
 	}
 	now := time.Now().UTC()
@@ -70,13 +64,13 @@ func (s *Store) WithdrawAgentPresence(ctx context.Context, cmd seam.AgentPresenc
 }
 
 // readPresenceTx reads one registration. A lease past its expiry, or one whose
-// host endpoint is closed or replaced, reads as expired_unknown.
-func readPresenceTx(ctx context.Context, id, principal seam.OpaqueID) (seam.AgentPresenceView, error) {
+// host endpoint is closed or replaced, reads as expired.
+func readPresenceTx(ctx context.Context, id seam.OpaqueID) (seam.AgentPresenceView, error) {
 	hub.mu.Lock()
 	v, ok := hub.presence[id]
 	hub.mu.Unlock()
-	if !ok || v.PrincipalID != principal {
-		return seam.AgentPresenceView{}, catalogError(seam.CodePresenceRegistration, "presence_missing", "The presence registration does not exist for this principal.")
+	if !ok {
+		return seam.AgentPresenceView{}, catalogError(seam.CodePresenceRegistration, "presence_missing", "The presence registration does not exist.")
 	}
 	return observePresence(ctx, v)
 }
@@ -88,7 +82,7 @@ func observePresence(ctx context.Context, v seam.AgentPresenceView) (seam.AgentP
 		if !asTyped(err, &typed) {
 			return v, err
 		}
-		closed = true // replaced or unknown incarnation
+		closed = true // replaced endpoint
 	}
 	v.ObservedAt = time.Now().UTC()
 	if closed || (v.State == seam.PresenceRegistered && !v.ExpiresAt.After(v.ObservedAt)) {

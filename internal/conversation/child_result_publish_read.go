@@ -39,9 +39,5 @@ func (s *Store) readChildPublicationTx(ctx context.Context, producer *WorkProduc
 	if obs.Source.Kind == childSourceNativeAbandon || obs.Source.Kind == childSourceOrdinaryAbandon {
 		return seam.ChildResultPublication{}, admissionProtocol("local_abandon_capture_only", "Local abandonment is an unknown outcome. It has no parent publication receipt; explicitly retry the task after acknowledging the unknown remote effects.")
 	}
-	if out.SchemaVersion != seam.ChildResultPublicationSchema || out.ResultID != resultID || out.ResultReceiptID != obs.ReceiptID || out.Wake.Producer != producer.identity || out.Wake.ParentWorkOriginID == nil || *out.Wake.ParentWorkOriginID != obs.ChildWorkOriginID ||
-		out.Wake.Source.ConversationID != obs.Parent.ConversationID || out.Wake.Source.StandingAgentID != obs.Parent.StandingAgentID || out.Wake.Destination.StandingAgentID != obs.Parent.StandingAgentID {
-		return seam.ChildResultPublication{}, admissionProtocol("child_publication_parent", "The publication does not belong to this result and parent.")
-	}
 	return out, nil
 }

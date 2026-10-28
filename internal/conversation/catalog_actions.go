@@ -2,9 +2,6 @@ package conversation
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -14,58 +11,6 @@ import (
 // catalogMutation applies one conversation action. The tx is always nil: the
 // catalog has no transaction any more, wave C drops the parameter.
 type catalogMutation func(context.Context, *seam.ConversationMutation) error
-
-// actionDigest hashes an action's intent. Other conversation files still key
-// their own command records on it; the catalog itself no longer does.
-func actionDigest(action string, owner seam.CatalogActionOwner, request any) (string, error) {
-	// Creation targets an explicit route or agent. Catalog/config revisions are
-	// observations made by the UI, not part of that command's intent.
-	switch command := request.(type) {
-	case seam.NewConversationCommand:
-		if action == "new" {
-			command.ExpectedRouteRevision = 0
-			request = command
-		}
-	case seam.NewAgentConversationCommand:
-		if action == "agent-new" {
-			command.ExpectedConfigRevision = 0
-			command.ExpectedDefinitionRevision = 0
-			request = command
-		}
-	case seam.RenameConversationCommand:
-		if action == "rename" {
-			command.ExpectedMetadataRevision = 0
-			request = command
-		}
-	case seam.PromoteConversationCommand:
-		if action == "promote" {
-			command.ExpectedRouteRevision = 0
-			command.ExpectedHeadID = ""
-			command.ExpectedConversationGeneration = 0
-			request = command
-		}
-	}
-	return legacyActionDigest(action, owner, request)
-}
-
-func legacyActionDigest(action string, owner seam.CatalogActionOwner, request any) (string, error) {
-	body, err := json.Marshal(struct {
-		Action   string
-		Endpoint seam.SurfaceEndpoint
-		Request  any
-	}{action, owner.Endpoint, request})
-	if err != nil {
-		return "", err
-	}
-	sum := sha256.Sum256(body)
-	return hex.EncodeToString(sum[:]), nil
-}
-
-// readCatalogReplay is retained for callers; there are no stored receipts to
-// replay, so an action always runs.
-func (s *Store) readCatalogReplay(_ context.Context, _ string, _ seam.CatalogActionOwner, _ any) (seam.ConversationMutation, bool, error) {
-	return seam.ConversationMutation{}, false, nil
-}
 
 // catalogAction runs one conversation action. Actions are serialized so the
 // route/attachment/presentation reads inside apply see no interleaved writer.
@@ -85,9 +30,6 @@ func (s *Store) catalogAction(ctx context.Context, action string, owner seam.Cat
 	}()
 	hub.action.Lock()
 	defer hub.action.Unlock()
-	if err = requireEndpointTx(ctx, owner.Endpoint); err != nil {
-		return result, err
-	}
 	result = seam.ConversationMutation{CommandID: owner.CommandID, OperationID: seam.NewOpaqueID(),
 		TraceID: seam.NewOpaqueID(), ReceiptID: seam.NewOpaqueID(), Action: action, CreatedAt: time.Now().UTC()}
 	result.StandingRoute, _, err = ensureRouteTx(ctx)
@@ -111,30 +53,8 @@ func (s *Store) catalogAction(ctx context.Context, action string, owner seam.Cat
 	return result, nil
 }
 
-func checkRoute(r seam.StandingRoute, id seam.OpaqueID, revision int64) error {
-	if r.RouteID != id || r.Revision != revision {
-		return catalogError(seam.CodeStandingRouteStale, "route_revision_mismatch", "The standing route has changed; refresh it before this action.")
-	}
-	return nil
-}
-
-func checkRouteIdentity(r seam.StandingRoute, id seam.OpaqueID) error {
-	if r.RouteID != id {
-		return catalogError(seam.CodeStandingRouteStale, "route_identity_changed", "The standing route identity changed; select its current route.")
-	}
-	return nil
-}
-
-// selectRouteTx retargets the standing route the action observed. A route that
-// changed since the action read it is refused.
+// selectRouteTx retargets the standing route.
 func selectRouteTx(_ context.Context, r seam.StandingRoute, target seam.OpaqueID) error {
-	current, err := hub.route(r.RouteKey)
-	if err != nil {
-		return err
-	}
-	if current.revision != r.Revision {
-		return catalogError(seam.CodeStandingRouteStale, "route_revision_mismatch", "The standing route changed before this action could commit.")
-	}
-	_, _, err = hub.setRoute(r.RouteKey, target)
+	_, _, err := hub.setRoute(r.RouteKey, target)
 	return err
 }

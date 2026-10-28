@@ -28,8 +28,6 @@ func (s *Store) PrepareChildAdmission(ctx context.Context, input seam.ChildCreat
 		return PreparedChildAdmission{}, err
 	}
 	prepared.agent, prepared.agentErr = s.prepareAgentDefinition(ctx, prepared.cmd.ExpectedConfigRevision, prepared.cmd.ChildStandingAgentID)
-	// Carry a failed preparation through the writer's replay check. Exact
-	// retries may still return their original receipt after Palace disappears.
 	return PreparedChildAdmission{inner: prepared}, nil
 }
 
@@ -86,9 +84,6 @@ func (s *Store) admitChildPreparedTx(ctx context.Context, producer *WorkProducer
 	}
 	if cmd.OriginalAttachment != nil {
 		attachment := cmd.OriginalAttachment
-		if attachment.ConversationID != cmd.Source.ConversationID {
-			return out, attachmentRefusal("attachment_parent_mismatch")
-		}
 		if _, err = validateAttachmentTx(ctx, *attachment); err != nil {
 			return out, err
 		}

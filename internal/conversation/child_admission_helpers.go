@@ -123,9 +123,9 @@ func safeLogID(id seam.OpaqueID) string {
 
 // Child ownership belongs to its conversation, including later inbox
 // operations. It does not disappear when a follow-up has no Work invocation.
-func childConversationTx(_ context.Context, conversation, principal seam.OpaqueID) (bool, error) {
+func childConversationTx(_ context.Context, conversation, _ seam.OpaqueID) (bool, error) {
 	for _, rec := range allLoadedChildOrigins() {
-		if rec.Admission.Child.ConversationID == conversation && rec.Admission.Producer.PrincipalID == principal {
+		if rec.Admission.Child.ConversationID == conversation {
 			return true, nil
 		}
 	}

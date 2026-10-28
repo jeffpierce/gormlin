@@ -52,9 +52,6 @@ func (s *Store) PublishChildResultWithHook(ctx context.Context, producer *WorkPr
 	if obs.Source.Kind == childSourceNativeAbandon || obs.Source.Kind == childSourceOrdinaryAbandon {
 		return out, admissionProtocol("local_abandon_capture_only", "Local abandonment is an unknown outcome. It cannot publish a parent wake; explicitly retry the task after acknowledging the unknown remote effects.")
 	}
-	if cmd.Parent.ConversationID != obs.Parent.ConversationID || cmd.Parent.StandingAgentID != obs.Parent.StandingAgentID {
-		return out, admissionConflict("child_result_parent_mismatch", "The child result belongs to a different parent.")
-	}
 	wakeInput, shaped, err := childResultInput(obs)
 	if err != nil {
 		s.log.Warn("conversation.child.result_delivery_refused", "module", "conversation", "result_id", obs.ResultID, "child_conversation_id", obs.Child.ConversationID, "parent_conversation_id", obs.Parent.ConversationID, "transcript_blocks", shaped.Blocks, "transcript_bytes", shaped.TranscriptBytes, "code", admissionErrorCode(err), "cause_type", admissionErrorCause(err))
@@ -64,7 +61,7 @@ func (s *Store) PublishChildResultWithHook(ctx context.Context, producer *WorkPr
 	childID := obs.ChildWorkOriginID
 	wakeCmd := seam.WakeCreateCommand{CommandID: seam.NewOpaqueID(), ProducerRevision: cmd.ProducerRevision, ParentWorkOriginID: &childID, Source: cmd.Parent, Destination: cmd.Parent, Binding: cmd.Binding, RouteModel: cmd.RouteModel, ExpectedConfigRevision: cmd.ExpectedConfigRevision, Input: wakeInput, OriginalAttachment: cmd.OriginalAttachment,
 		InboxOrigin: "agent", InboxSourceRef: "child result " + string(obs.ResultID)}
-	// This shared helper validates actual producer, principal, current parent CAS,
+	// This shared helper validates actual producer, current parent CAS,
 	// and source provenance, and admits the parent inbox item.
 	wake, err := s.admitChildResultWakeTx(ctx, producer, wakeCmd)
 	if err != nil {

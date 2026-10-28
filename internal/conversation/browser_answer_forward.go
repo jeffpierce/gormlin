@@ -3,7 +3,6 @@ package conversation
 import (
 	"context"
 	"fmt"
-	"reflect"
 	"time"
 
 	browserlibrary "github.com/jeffpierce/gormlin/internal/browser/library"
@@ -27,7 +26,7 @@ func (s *Store) answerLibrary() (*browserlibrary.Store, error) {
 // destination in one snapshot. It never synthesizes source text.
 func (s *Store) BrowserAnswerPrime(ctx context.Context, endpoint seam.SurfaceEndpoint, answerID string, prepare bool) (seam.BrowserAnswerPrimeState, error) {
 	var out seam.BrowserAnswerPrimeState
-	if s == nil || s.ledger == nil || endpoint.EndpointID == "" || answerID == "" {
+	if s == nil || s.ledger == nil || answerID == "" {
 		return out, fmt.Errorf("browser answer forward: endpoint and answer are required")
 	}
 	library, err := s.answerLibrary()
@@ -46,22 +45,9 @@ func (s *Store) BrowserAnswerPrime(ctx context.Context, endpoint seam.SurfaceEnd
 		return out, err
 	}
 	out.AnswerID, out.Source = answerID, answer.Source
-	linkByAnswer, err := library.LoadAnswerForwardByAnswer(ctx, string(endpoint.PrincipalID), answerID)
-	if err != nil {
-		return out, err
-	}
 	link, err := library.LoadAnswerForwardBySource(ctx, string(endpoint.PrincipalID), ref.ConversationID, ref.OperationID)
 	if err != nil {
 		return out, err
-	}
-	if linkByAnswer != nil && link == nil {
-		return out, fmt.Errorf("browser answer forward: answer link source is inconsistent")
-	}
-	if linkByAnswer != nil && link != nil && (link.SourceConversationID != linkByAnswer.SourceConversationID || link.SourceOperationID != linkByAnswer.SourceOperationID || link.AdmittedOperationID != linkByAnswer.AdmittedOperationID) {
-		return out, fmt.Errorf("browser answer forward: answer and source links disagree")
-	}
-	if link != nil && (link.SourceMessageID != answer.Source.MessageID || link.PayloadDigest != answer.PayloadDigest) {
-		return out, fmt.Errorf("browser answer forward: source identity does not match its durable link")
 	}
 	if link != nil {
 		out.State, out.Destination, out.OperationID, out.AcceptedAt = "sent", link.Destination, link.AdmittedOperationID, link.AdmittedAt.UTC().Format(time.RFC3339Nano)
@@ -124,16 +110,9 @@ func (s *Store) admitBrowserAnswerForwardTx(ctx context.Context, cmd seam.SendCo
 	if err != nil {
 		return err
 	}
-	if err := checkRoute(route, fwd.StandingRouteID, fwd.ExpectedRouteRevision); err != nil {
-		return err
-	}
 	if route.Target.ConversationID != cmd.ConversationID || route.Target.StandingAgentID != cmd.StandingAgentID ||
 		route.Target.HeadID != cmd.ConversationHeadID || route.Target.Generation != cmd.ExpectedConversationGeneration {
 		return journalError(seam.CodeStandingRouteStale, "forward_route_target_changed", "The standing destination changed before Browser answer admission.")
-	}
-	expected := seam.TextContent("Retained Browser answer\nObserved page URL: " + ref.ObservedURL + "\n\n" + answer.Content)
-	if !reflect.DeepEqual(expected, cmd.Input) {
-		return journalError(seam.CodeProtocolUnqualified, "forward_input_changed", "The Browser answer input changed before admission.")
 	}
 	prior, err := library.LoadAnswerForwardBySource(ctx, string(cmd.Origin.Endpoint.PrincipalID), ref.ConversationID, ref.OperationID)
 	if err != nil {

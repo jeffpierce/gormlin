@@ -50,9 +50,6 @@ func (s *Store) ReadChildOutcomeSources(ctx context.Context, producer *WorkProdu
 		if err = validateChildResultSource(item.Source); err != nil {
 			return out, err
 		}
-		if item.Key != item.Source.Kind+":"+string(item.Source.ReceiptID) {
-			return out, admissionProtocol("source_page_identity", "The source cursor identity is inconsistent.")
-		}
 	}
 	if err = producer.validFor(s); err != nil {
 		return out, err

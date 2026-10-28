@@ -37,7 +37,7 @@ func readChildStopForIdentityTx(ctx context.Context, identity seam.WorkProducerI
 	if !validProducerIdentity(identity) || !boundedIdentity(string(origin), 512) {
 		return nil, admissionProtocol("child_stop_origin", "The child stop origin identity is invalid.")
 	}
-	evidence, err := childOriginEvidenceForIdentityTx(ctx, identity, origin)
+	_, err := childOriginEvidenceForIdentityTx(ctx, identity, origin)
 	if err != nil {
 		return nil, err
 	}
@@ -53,10 +53,6 @@ func readChildStopForIdentityTx(ctx context.Context, identity seam.WorkProducerI
 	childStates.mu.Unlock()
 	if receipt == nil {
 		return nil, nil
-	}
-	if receipt.SchemaVersion != seam.ChildStopSchema || receipt.Producer != identity || receipt.Command.ChildWorkOriginID != origin ||
-		receipt.Child != evidence.Receipt.Child || receipt.Parent != evidence.Receipt.Destination || receipt.Outcome != seam.OutcomeCancelled {
-		return nil, admissionProtocol("child_stop_association", "The recorded child stop is outside its child scope.")
 	}
 	key, err := producerKey(identity)
 	if err != nil {

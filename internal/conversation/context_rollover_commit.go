@@ -21,9 +21,6 @@ func (s *Store) RetainContextRolloverHandoff(ctx context.Context, in seam.Contex
 	}
 	view := &record.view
 	if view.Phase == "handoff_ready" || view.Phase == "committed" {
-		if view.SessionMemoryRef != in.SessionMemoryRef || view.HandoffMemoryRef != in.HandoffMemoryRef || view.Bootstrap != in.Bootstrap {
-			return seam.ContextRollover{}, catalogError(seam.CodeConversationActionConflict, "context_rollover_handoff_reused", "The rollover already retained different Palace references or bootstrap content.")
-		}
 		return *view, nil
 	}
 	if view.Phase != "started" {

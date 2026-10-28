@@ -107,7 +107,7 @@ func (s *Store) LoadContextCheckpoint(ctx context.Context, target seam.ContextCh
 		if cp.CoveredGeneration == current.Generation && cp.CoveredHeadID != current.HeadID {
 			continue // a head that was never this conversation's
 		}
-		if strings.TrimSpace(cp.Summary) == "" || len(cp.Summary) > maxContextCheckpointSummary || !boundedIdentity(cp.SourceDigest, 512) ||
+		if strings.TrimSpace(cp.Summary) == "" || len(cp.Summary) > maxContextCheckpointSummary ||
 			!boundedIdentity(string(cp.CreatedByOperationID), 512) || cp.CreatedAt.IsZero() {
 			return nil, admissionProtocol("context_checkpoint_integrity", "A context checkpoint does not match its bounds.")
 		}

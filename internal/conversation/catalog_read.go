@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -45,9 +44,6 @@ func standingRouteOf(ctx context.Context, key string) (seam.StandingRoute, error
 	}
 	r = seam.StandingRoute{RouteID: hr.id, RouteKey: string(hr.key), Revision: hr.revision}
 	r.Target, err = coordinateTx(ctx, hr.conversation)
-	if err == nil && r.Target.StandingAgentID != hr.agent {
-		err = fmt.Errorf("conversation: route %s target owner mismatch", r.RouteID)
-	}
 	return r, err
 }
 

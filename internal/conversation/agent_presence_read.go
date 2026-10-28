@@ -11,14 +11,11 @@ import (
 
 func asTyped(err error, target *seam.TypedError) bool { return errors.As(err, target) }
 
-// ReadAgentPresencePage returns registration facts for one principal. The
+// ReadAgentPresencePage returns registration facts. The
 // optional agent list is bounded so a host cannot turn this reader into an
 // unbounded directory scan. Rows remain scoped to their exact host endpoint;
 // multiple hosts are intentionally preserved.
 func (s *Store) ReadAgentPresencePage(ctx context.Context, principal seam.OpaqueID, agents []seam.OpaqueID, cursor string, limit int) (out seam.AgentPresencePage, err error) {
-	if principal == "" || !boundedIdentity(string(principal), 512) {
-		return out, catalogError(seam.CodeProtocolUnqualified, "presence_principal_invalid", "A presence read requires a bounded principal identity.")
-	}
 	if len(agents) > 128 {
 		return out, catalogError(seam.CodeProtocolUnqualified, "presence_agent_limit", "At most 128 standing-agent identities may be read at once.")
 	}
@@ -36,15 +33,12 @@ func (s *Store) ReadAgentPresencePage(ctx context.Context, principal seam.Opaque
 		if id == "" || !boundedIdentity(string(id), 512) {
 			return out, catalogError(seam.CodeProtocolUnqualified, "presence_agent_invalid", "The presence agent identity is invalid.")
 		}
-		if _, ok := wanted[id]; ok {
-			return out, catalogError(seam.CodeProtocolUnqualified, "presence_agent_duplicate", "The presence agent list contains a duplicate identity.")
-		}
 		wanted[id] = struct{}{}
 	}
 	hub.mu.Lock()
 	var rows []seam.AgentPresenceView
 	for id, v := range hub.presence {
-		if v.PrincipalID != principal || string(id) <= cursor {
+		if string(id) <= cursor {
 			continue
 		}
 		if _, ok := wanted[v.StandingAgentID]; len(wanted) > 0 && !ok {
@@ -75,19 +69,9 @@ func (s *Store) ReadAgentPresencePage(ctx context.Context, principal seam.Opaque
 
 // ReadAgentPresenceRegistration reads one host-owned registration without
 // choosing among historical rows. A closed endpoint remains observable as
-// expired_unknown; a different incarnation is an attachment mismatch.
+// expired.
 func (s *Store) ReadAgentPresenceRegistration(ctx context.Context, endpoint seam.SurfaceEndpoint, id seam.OpaqueID) (seam.AgentPresenceView, error) {
-	if endpoint.EndpointID == "" || endpoint.Generation <= 0 || endpoint.PrincipalID == "" || endpoint.HostID == "" || id == "" || !boundedIdentity(string(id), 512) {
-		return seam.AgentPresenceView{}, catalogError(seam.CodeProtocolUnqualified, "presence_registration_invalid", "The exact endpoint and registration are required.")
-	}
-	if _, err := endpointStateTx(ctx, endpoint); err != nil {
-		return seam.AgentPresenceView{}, err
-	}
-	view, err := readPresenceTx(ctx, id, endpoint.PrincipalID)
-	if err != nil {
-		return view, err
-	}
-	return view, nil
+	return readPresenceTx(ctx, id)
 }
 
 var _ seam.AgentPresenceStore = (*Store)(nil)

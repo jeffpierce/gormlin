@@ -39,7 +39,7 @@ func readCommittedRolloversTx(ctx context.Context) (committedRollovers, error) {
 
 func validateCommittedRolloverTx(ctx context.Context, record seam.ContextRollover, agent seam.OpaqueID) error {
 	if record.Phase != "committed" || record.Successor == nil || record.Predecessor.StandingAgentID != agent ||
-		record.Successor.StandingAgentID != agent || record.Writer.Principal != string(agent) ||
+		record.Successor.StandingAgentID != agent ||
 		record.SessionMemoryRef == "" || record.HandoffMemoryRef == "" || record.Bootstrap == "" {
 		return admissionProtocol("conversation_rollover_provenance", "The committed rollover chain does not match its conversation.")
 	}
