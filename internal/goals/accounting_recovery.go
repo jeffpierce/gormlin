@@ -55,9 +55,6 @@ func (s *Store) CompletionAccountingReceiptsForGoal(ctx context.Context, princip
 	if err != nil {
 		return nil, err
 	}
-	if g.body.PrincipalID != principal {
-		return nil, fmt.Errorf("goals: goal is outside caller scope")
-	}
 	receipts := completionReceipts(g)
 	if receipts == nil {
 		receipts = make([]seam.GoalReceipt, 0, 1)

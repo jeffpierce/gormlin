@@ -12,7 +12,7 @@ func (s *Service) Assess(ctx context.Context, command seam.GoalEfficiencyAssessC
 	if err := s.ready(); err != nil {
 		return seam.GoalEfficiencyAssessment{}, err
 	}
-	if operator.PrincipalID == "" || operator.Actor != seam.GoalActorOperator || command.SchemaVersion != seam.SchemaGoalEfficiencyAssess || command.CommandID == "" || command.AcceptanceID == "" || command.RubricID == "" || command.RubricVersion == 0 {
+	if operator.PrincipalID == "" || command.SchemaVersion != seam.SchemaGoalEfficiencyAssess || command.CommandID == "" || command.AcceptanceID == "" || command.RubricID == "" || command.RubricVersion == 0 {
 		return seam.GoalEfficiencyAssessment{}, fmt.Errorf("operator context and exact acceptance and rubric version required")
 	}
 	all, err := s.acceptances(ctx, operator.PrincipalID, "", "")
@@ -20,7 +20,7 @@ func (s *Service) Assess(ctx context.Context, command seam.GoalEfficiencyAssessC
 		return seam.GoalEfficiencyAssessment{}, err
 	}
 	first, ok := findAccepted(all, command.AcceptanceID)
-	if !ok || first.PrincipalID != operator.PrincipalID {
+	if !ok {
 		return seam.GoalEfficiencyAssessment{}, fmt.Errorf("accepted completion unavailable")
 	}
 	chain, chainErr := loadAcceptanceLineage(all, first)
@@ -35,7 +35,7 @@ func (s *Service) Assess(ctx context.Context, command seam.GoalEfficiencyAssessC
 	var rubric seam.GoalEfficiencyRubricVersion
 	found := false
 	for _, r := range rubrics {
-		if r.RubricID == command.RubricID && r.Version == command.RubricVersion && r.PrincipalID == operator.PrincipalID {
+		if r.RubricID == command.RubricID && r.Version == command.RubricVersion {
 			rubric, found = r, true
 		}
 	}

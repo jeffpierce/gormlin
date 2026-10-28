@@ -21,7 +21,7 @@ func (s *Store) ReadGoalSpecRevision(ctx context.Context, principal, goalID seam
 		return seam.GoalSpecRevision{}, err
 	}
 	record, ok := g.specAt(revision)
-	if g.body.PrincipalID != principal || !ok {
+	if !ok {
 		return seam.GoalSpecRevision{}, fmt.Errorf("goals: exact specification revision is unavailable")
 	}
 	raw, err := json.Marshal(record.Spec)

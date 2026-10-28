@@ -58,7 +58,7 @@ func (r *Runtime) ObserveCommandBoundary(ctx, lifetime context.Context, store co
 		if err != nil {
 			return err
 		}
-		if accepted.OperationID != caller.SourceOperationID || identity.PrincipalID != caller.PrincipalID || identity.StandingAgentID != target.StandingAgentID || identity.ConversationID != target.ConversationID {
+		if accepted.OperationID != caller.SourceOperationID || identity.StandingAgentID != target.StandingAgentID || identity.ConversationID != target.ConversationID {
 			return fmt.Errorf("goal command source operation differs from exact target")
 		}
 	} else {
@@ -66,7 +66,7 @@ func (r *Runtime) ObserveCommandBoundary(ctx, lifetime context.Context, store co
 		if err != nil {
 			return err
 		}
-		if identity.PrincipalID != caller.PrincipalID || identity.StandingAgentID != target.StandingAgentID || identity.ConversationID != target.ConversationID {
+		if identity.StandingAgentID != target.StandingAgentID || identity.ConversationID != target.ConversationID {
 			return fmt.Errorf("goal command producer differs from exact target")
 		}
 	}

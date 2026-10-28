@@ -63,7 +63,7 @@ func (s *Store) readGoalHistory(ctx context.Context, q seam.GoalReadQuery) (repl
 		return s.readGoalHistoryCatalog(ctx, q, maxBytes)
 	}
 	g, err := s.load(q.GoalID)
-	if err != nil || g.body.PrincipalID != q.PrincipalID || (q.StandingAgentID != "" && g.body.StandingAgentID != q.StandingAgentID) ||
+	if err != nil || (q.StandingAgentID != "" && g.body.StandingAgentID != q.StandingAgentID) ||
 		(q.ExcludeCompleted && g.body.State == seam.GoalCompleted) {
 		return unavailableGoalHistory(q), nil
 	}

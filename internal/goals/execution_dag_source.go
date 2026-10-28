@@ -2,7 +2,6 @@ package goals
 
 import (
 	"context"
-	"encoding/hex"
 	"fmt"
 	"time"
 
@@ -13,7 +12,7 @@ import (
 // that started its run, when there was one. The caller holds s.mu.
 func (s *Store) captureDAGGoalExecution(request seam.GoalExecutionCapture) (seam.GoalExecutionCaptureReply, error) {
 	source := request.DAGSource
-	if request.WorkRole != "delegated" || source == nil || source.OperationID != request.OperationID || source.PrincipalID != request.PrincipalID ||
+	if request.WorkRole != "delegated" || source == nil || source.OperationID != request.OperationID ||
 		source.WorkOriginID == "" || source.RunID == "" || source.TaskID == "" || source.AttemptID == "" || source.ParentConversationID == "" || source.ParentStandingAgentID == "" ||
 		request.InheritedParentOperationID != "" || request.InheritedWorkOriginID != "" {
 		return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: qualified Jobs source is incomplete or conflicts with delegated capture")
@@ -25,15 +24,14 @@ func (s *Store) captureDAGGoalExecution(request seam.GoalExecutionCapture) (seam
 		if request.ExplicitGoalID != "" {
 			return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: explicit goal does not override a GUI Jobs source without a caller")
 		}
-		if source.CallerToolCallID != "" || source.CallerRequestDigest != "" {
+		if source.CallerToolCallID != "" {
 			return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: GUI Jobs source has caller fields")
 		}
 		s.recordSelection(request, "dag_run_without_agent_caller")
 		s.ops.dagSources[request.OperationID] = *source
 		return seam.GoalExecutionCaptureReply{Reason: "dag_run_without_agent_caller"}, nil
 	}
-	digest, digestErr := hex.DecodeString(source.CallerRequestDigest)
-	if source.CallerToolCallID == "" || digestErr != nil || len(digest) != 32 {
+	if source.CallerToolCallID == "" {
 		return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: accepted Jobs caller tuple is incomplete")
 	}
 	parent, found, err := s.snapshotFor(source.CallerOperationID)
@@ -41,7 +39,7 @@ func (s *Store) captureDAGGoalExecution(request seam.GoalExecutionCapture) (seam
 		return seam.GoalExecutionCaptureReply{}, err
 	}
 	if found {
-		if parent.PrincipalID != request.PrincipalID || parent.ConversationID != source.ParentConversationID {
+		if parent.ConversationID != source.ParentConversationID {
 			return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: Jobs caller snapshot differs from its accepted parent coordinates")
 		}
 		if request.ExplicitGoalID != "" && request.ExplicitGoalID != parent.GoalID {

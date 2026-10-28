@@ -48,7 +48,7 @@ func (s *Store) GoalChildAttributionRecoveryPage(ctx context.Context, cursor str
 			c.ParentWorkOriginID, c.ParentWorkRole = parent.WorkOriginID, parent.WorkRole
 			revision, hasRevision := g.specAt(child.GoalRevision)
 			c.ParentSnapshotValid = parent.GoalID == c.GoalID && parent.GoalRevision == c.GoalRevision && c.GoalRevision > 0 &&
-				parent.PrincipalID == c.PrincipalID && parent.StandingAgentID == c.StandingAgentID &&
+				parent.StandingAgentID == c.StandingAgentID &&
 				(parent.WorkRole == "primary" || parent.WorkRole == "delegated") &&
 				(parent.WorkRole != "delegated" || parent.WorkOriginID != "") && hasRevision && equalGoalSpecJSON(mustJSON(parent.Spec), mustJSON(revision.Spec))
 		}

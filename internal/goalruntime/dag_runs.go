@@ -21,7 +21,7 @@ func (r *Runtime) outstandingDAGRuns(ctx context.Context, goal seam.GoalView, pr
 		return nil, fmt.Errorf("read accepted Goal Jobs runs: %w", err)
 	}
 	for _, run := range runs {
-		if run.GoalID != goal.GoalID || run.PrincipalID != principal || run.GoalOwnerStandingAgentID != goal.Target.StandingAgentID {
+		if run.GoalID != goal.GoalID || run.GoalOwnerStandingAgentID != goal.Target.StandingAgentID {
 			return nil, fmt.Errorf("accepted Goal Jobs run differs from exact Goal owner")
 		}
 	}

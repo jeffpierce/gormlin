@@ -55,7 +55,7 @@ func (s *Service) RecordRubricVersion(ctx context.Context, c seam.GoalEfficiency
 	if err := s.ready(); err != nil {
 		return seam.GoalEfficiencyRubricVersion{}, err
 	}
-	if actor.PrincipalID == "" || actor.Actor != seam.GoalActorOperator {
+	if actor.PrincipalID == "" {
 		return seam.GoalEfficiencyRubricVersion{}, fmt.Errorf("operator context required")
 	}
 	if err := validateRubric(c); err != nil {
@@ -73,7 +73,7 @@ func (s *Service) RecordRubricVersion(ctx context.Context, c seam.GoalEfficiency
 	}
 	var prev uint64
 	for _, r := range settings.Rubrics {
-		if r.RubricID == rubricID && r.PrincipalID == actor.PrincipalID && r.Version > prev {
+		if r.RubricID == rubricID && r.Version > prev {
 			prev = r.Version
 		}
 	}

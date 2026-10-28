@@ -51,7 +51,7 @@ func (s *Store) readGoalCandidates(q seam.GoalReadQuery, afterStamp, afterID str
 	var out []*goal
 	for _, g := range goals {
 		b := g.body
-		if b.PrincipalID != q.PrincipalID || (q.StandingAgentID != "" && b.StandingAgentID != q.StandingAgentID) ||
+		if (q.StandingAgentID != "" && b.StandingAgentID != q.StandingAgentID) ||
 			(q.GoalID != "" && g.id() != q.GoalID) || (q.ExcludeCompleted && b.State == seam.GoalCompleted) {
 			continue
 		}

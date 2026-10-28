@@ -73,7 +73,7 @@ func (r *Runtime) recoverContinuation(ctx, lifetime context.Context, store comma
 		return r.recordRecovery(ctx, d, seam.GoalContinuationRecoveryObservation{Disposition: "admission_failed", CauseCode: "goal_wake_producer_unavailable",
 			Cause: "The existing conversation wake producer could not be opened.", Target: view.Target.Current, Route: recoveryRoute(route)})
 	}
-	if identity.PrincipalID != principal || identity.StandingAgentID != standing || identity.ConversationID != view.Target.Current.ConversationID {
+	if identity.StandingAgentID != standing || identity.ConversationID != view.Target.Current.ConversationID {
 		return r.recordRecovery(ctx, d, seam.GoalContinuationRecoveryObservation{Disposition: "target_unavailable", CauseCode: "producer_target_mismatch",
 			Cause: "The wake producer did not match the exact current goal target.", Target: view.Target.Current, Route: recoveryRoute(route)})
 	}
@@ -94,8 +94,7 @@ func (r *Runtime) recordRecovery(ctx context.Context, decision seam.GoalContinua
 }
 
 func continuationTargetOnCurrentChain(decision seam.GoalContinuationDecision, current seam.GoalTarget, principal, standing seam.OpaqueID) bool {
-	if current.ChainState == "unavailable" || decision.Target.PrincipalID != principal || current.PrincipalID != principal ||
-		decision.Target.StandingAgentID != standing || current.StandingAgentID != standing || decision.Target.Original != current.Original ||
+	if current.ChainState == "unavailable" || decision.Target.StandingAgentID != standing || current.StandingAgentID != standing || decision.Target.Original != current.Original ||
 		decision.Target.Current.StandingAgentID != standing || decision.Target.Current.ConversationID == "" {
 		return false
 	}

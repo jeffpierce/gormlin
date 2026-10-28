@@ -54,9 +54,6 @@ func (s *Store) ApplyGoal(ctx context.Context, command seam.GoalCommand, caller 
 		if g, err = s.load(command.GoalID); err != nil {
 			return seam.GoalReceipt{}, err
 		}
-		if g.body.PrincipalID != caller.PrincipalID {
-			return seam.GoalReceipt{}, fmt.Errorf("goals: goal %s is outside the caller's scope", command.GoalID)
-		}
 		if err = s.applyToExisting(g, command, caller); err != nil {
 			return seam.GoalReceipt{}, err
 		}

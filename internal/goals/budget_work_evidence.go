@@ -30,9 +30,6 @@ func (s *Store) ReadGoalWorkEvidence(ctx context.Context, principal, goalID seam
 	if err != nil {
 		return out, err
 	}
-	if g.body.PrincipalID != principal {
-		return out, fmt.Errorf("goals: work evidence principal mismatch")
-	}
 	out.CreatedAt = g.job.CreatedAt
 	out.Memberships = uint64(len(g.body.Memberships))
 	out.Unallocated = uint64(len(g.body.Unallocated))
@@ -47,9 +44,6 @@ func (s *Store) ReadGoalWorkEvidence(ctx context.Context, principal, goalID seam
 		}
 	}
 	for _, sel := range s.ops.selections {
-		if sel.PrincipalID != principal {
-			continue
-		}
 		if sel.ExplicitGoalID == goalID {
 			out.Selections++
 			continue
