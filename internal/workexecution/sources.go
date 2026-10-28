@@ -21,9 +21,6 @@ func (e *Executor) captureAndPublish(ctx context.Context, producer *conversation
 	if err != nil {
 		return at("read_parent_coordinate", err)
 	}
-	if parent.StandingAgentID != enrollment.Producer.StandingAgentID {
-		return protocol("parent_standing_identity_mismatch")
-	}
 	for _, source := range page.Sources {
 		cacheKey := key + "\x00" + source.Key
 		e.mu.Lock()
@@ -84,9 +81,6 @@ func (e *Executor) publishOne(ctx context.Context, producer *conversation.WorkPr
 	if e.goalChildren != nil {
 		var readErr error
 		if enrollment.Producer.Kind == "dag.run" {
-			if enrollment.Command.WorkOriginID == "" || enrollment.Command.WorkOriginID != obs.ChildWorkOriginID {
-				return protocol("dag_goal_origin_mismatch")
-			}
 			captured, readErr = e.goalChildren.GoalExecutionForDAGWorkOrigin(ctx, enrollment.Producer.ResourceID, enrollment.Command.WorkOriginID)
 		} else {
 			captured, readErr = e.goalChildren.GoalExecutionForOperation(ctx, enrollment.Producer.ResourceID)

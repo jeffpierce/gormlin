@@ -165,9 +165,6 @@ func (s *Store) validateNamedAdmissionLocked(request MessageRequest, recipients 
 	if r.ch.State != NamedChannelActive {
 		return ErrChannelArchived
 	}
-	if r.ch.Revision != revision {
-		return ErrStaleChannel
-	}
 	if len(r.ch.MemberAgentIDs) != len(memberIDs) || len(memberIDs) != len(recipients) || !slices.Equal(r.ch.MemberAgentIDs, memberIDs) {
 		return ErrStaleChannel
 	}

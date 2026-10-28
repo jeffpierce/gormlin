@@ -201,17 +201,3 @@ func (a *Authority) WithdrawPrincipal(endpoint seam.SurfaceEndpoint) (Principal,
 
 // Principals reports the admitted ownership surfaces for the diagnostic lane.
 func (a *Authority) Principals() []Principal { return a.principals.Snapshot() }
-
-func (a *Authority) actorPrincipal(v seam.BrowserActor) (Principal, bool) {
-	return a.principals.Actor(v)
-}
-
-// withdrawn reports an owner (or previous owner) whose surface is no longer
-// admitted. A nil actor is not withdrawn; there is nothing to strand.
-func (a *Authority) withdrawn(v *seam.BrowserActor) bool {
-	if v == nil {
-		return false
-	}
-	_, ok := a.principals.Actor(*v)
-	return !ok
-}

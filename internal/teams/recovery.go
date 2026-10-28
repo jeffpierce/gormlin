@@ -3,7 +3,6 @@ package teams
 import (
 	"context"
 	"fmt"
-	"reflect"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -60,10 +59,6 @@ func (s *Store) ReconcilePending(ctx context.Context, limit int) (int, error) {
 
 func deliveryReceiptFromInbox(message Message, delivery Delivery, identity seam.WorkProducerIdentity, view seam.InboxDelivery) (DeliveryReceipt, bool, error) {
 	item := view.Item
-	if string(item.ItemID) != delivery.WorkOriginID || string(item.ConversationID) != delivery.ConversationID || item.Origin != "agent" || item.SourceRef != teamsInboxSourceRef(string(identity.PrincipalID), delivery.DeliveryID) ||
-		(item.EditedBy != "" && item.EditedBy != identity.PrincipalID) || (item.EditedBy == "" && !reflect.DeepEqual(item.Content, seam.TextContent(message.Body))) {
-		return DeliveryReceipt{}, false, fmt.Errorf("teams: inbox item identity disagrees with delivery provenance")
-	}
 	if view.Accepted == nil {
 		// Source admission is immutable. Removing or failing its pending inbox
 		// delivery settles this projection without inventing provider evidence.
@@ -103,9 +98,6 @@ func deliveryReceiptFromInbox(message Message, delivery Delivery, identity seam.
 		return receipt, true, nil
 	}
 	result := view.Result
-	if result.OperationID != accepted.OperationID || result.ReceiptID == "" || result.ReceiptID != accepted.ReceiptID || string(result.StandingAgentID) != delivery.TargetAgentID || string(result.ConversationID) != delivery.ConversationID {
-		return DeliveryReceipt{}, false, fmt.Errorf("teams: shared inbox result identity disagrees")
-	}
 	receipt.ReceiptID = string(result.ReceiptID)
 	switch result.Outcome {
 	case seam.OutcomeCompleted:

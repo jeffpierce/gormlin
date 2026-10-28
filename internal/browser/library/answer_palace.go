@@ -65,19 +65,10 @@ func (s *Store) PrepareAnswerPalace(_ context.Context, candidate seam.BrowserAns
 	defer m.mu.Unlock()
 	key := palaceKey(candidate.Source.PrincipalID, candidate.AnswerID)
 	if existing := m.palace[key]; existing != nil {
-		if !sameAnswerIdentity(existing.save, candidate) {
-			return seam.BrowserAnswerPalaceSave{}, fmt.Errorf("browser answer palace: answer identity conflict")
-		}
 		if existing.save.State == answerPalaceStateSaved {
 			return existing.save, nil
 		}
 		candidate = existing.save
-	} else {
-		for _, other := range m.palace {
-			if other.save.SourceKey == candidate.SourceKey {
-				return seam.BrowserAnswerPalaceSave{}, fmt.Errorf("browser answer palace: source identity already belongs to answer %q", other.save.AnswerID)
-			}
-		}
 	}
 	candidate.State = answerPalaceStatePending
 	candidate.ErrorCode, candidate.Error, candidate.Receipt = "", "", nil
@@ -103,15 +94,9 @@ func (s *Store) SettleAnswerPalace(_ context.Context, candidate seam.BrowserAnsw
 	if existing == nil {
 		return seam.BrowserAnswerPalaceSave{}, fmt.Errorf("browser answer palace: pending intent is missing")
 	}
-	if !sameAnswerIdentity(existing.save, candidate) || existing.save.Database != candidate.Database {
-		return seam.BrowserAnswerPalaceSave{}, fmt.Errorf("browser answer palace: immutable intent conflict")
-	}
 	if existing.save.State == answerPalaceStateSaved {
 		if candidate.State != answerPalaceStateSaved {
 			return existing.save, nil
-		}
-		if !sameSavedProof(existing.save, candidate) {
-			return seam.BrowserAnswerPalaceSave{}, fmt.Errorf("browser answer palace: conflicting saved Palace receipt")
 		}
 		return candidate, nil
 	}

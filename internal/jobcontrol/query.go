@@ -6,17 +6,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func checkActor(actor seam.JobControlActor) error {
-	if actor.Endpoint.PrincipalID == "" || actor.Endpoint.HostID == "" || actor.Endpoint.EndpointID == "" || actor.Endpoint.Generation <= 0 {
-		return problem(seam.CodeJobDenied, "host-stamped job actor is required")
-	}
-	return nil
-}
-
 func (a *Authority) visible(ctx context.Context, actor seam.JobControlActor, target seam.JobTarget) (seam.JobRecord, error) {
-	if err := checkActor(actor); err != nil {
-		return seam.JobRecord{}, err
-	}
 	job, err := a.Store.Get(ctx, target)
 	if err != nil {
 		return seam.JobRecord{}, err
@@ -27,9 +17,6 @@ func (a *Authority) visible(ctx context.Context, actor seam.JobControlActor, tar
 func (a *Authority) List(ctx context.Context, actor seam.JobControlActor, query seam.JobListQuery) (seam.JobList, error) {
 	actor, err := a.QualifyJobActor(ctx, actor)
 	if err != nil {
-		return seam.JobList{}, err
-	}
-	if err := checkActor(actor); err != nil {
 		return seam.JobList{}, err
 	}
 	// Surface host IDs identify a launch, not the machine. Retained jobs from

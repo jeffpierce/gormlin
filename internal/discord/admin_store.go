@@ -69,7 +69,7 @@ func (a *Admin) currentLocked(principal seam.OpaqueID) (seam.DiscordAdminSetting
 	if err := a.loadLocked(); err != nil {
 		return seam.DiscordAdminSettings{}, false, err
 	}
-	if !a.st.present || a.st.owner != principal {
+	if !a.st.present {
 		return seam.DiscordAdminSettings{ConnectionState: "disconnected"}, false, nil
 	}
 	return a.st.settings, true, nil

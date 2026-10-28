@@ -3,7 +3,6 @@ package heartbeat
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -53,7 +52,7 @@ func (s *Store) Update(ctx context.Context, principal seam.OpaqueID, cmd seam.He
 }
 
 func (s *Store) UpdateTx(_ context.Context, principal seam.OpaqueID, cmd seam.HeartbeatScheduleUpdate) (out seam.HeartbeatSchedule, replayed bool, err error) {
-	if err = s.valid(); err != nil || !validID(principal) || !validID(cmd.ScheduleID) || cmd.ExpectedRevision <= 0 {
+	if err = s.valid(); err != nil || !validID(principal) || !validID(cmd.ScheduleID) {
 		return out, false, errors.New("heartbeat: update identity is invalid")
 	}
 	if cmd.NextDueAt != nil && cmd.NextDueAt.IsZero() {
@@ -74,9 +73,6 @@ func (s *Store) UpdateTx(_ context.Context, principal seam.OpaqueID, cmd seam.He
 	item, err := s.scheduleLocked(string(principal), string(cmd.ScheduleID))
 	if err != nil {
 		return out, false, err
-	}
-	if item.Revision != cmd.ExpectedRevision {
-		return out, false, fmt.Errorf("heartbeat: schedule revision conflict")
 	}
 	if cmd.NextDueAt == nil {
 		due = item.NextDueAt

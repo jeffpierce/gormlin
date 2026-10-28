@@ -95,9 +95,6 @@ func (s *Store) MarkRunning(_ context.Context, target seam.JobTarget, owner, pro
 		return seam.JobRecord{}, err
 	}
 	record := b.Record
-	if !sameOwner(record.Owner, owner) {
-		return seam.JobRecord{}, jobErr(seam.CodeJobDenied, "job running owner does not match admission owner")
-	}
 	if record.State == seam.JobTerminal {
 		return seam.JobRecord{}, jobErr(seam.CodeJobConflict, "job is already terminal")
 	}

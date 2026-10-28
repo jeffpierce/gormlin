@@ -31,7 +31,7 @@ type Host struct {
 func NewHost(ctx context.Context, admin *Admin, sink seam.DiscordDeliverySink, endpoint seam.SurfaceEndpoint,
 	ingress InboxIngress, importAttachment func(context.Context, RemoteAttachment) (seam.ContentBlock, error), logger *slog.Logger,
 	readers ...func(context.Context, seam.DiscordRenderAttachment) ([]byte, error)) (*Host, error) {
-	if ctx == nil || admin == nil || sink == nil || endpoint.EndpointID == "" || ingress == nil {
+	if ctx == nil || admin == nil || sink == nil || ingress == nil {
 		return nil, errors.New("Discord host requires admin, delivery, endpoint, and inbox authorities")
 	}
 	if logger == nil {

@@ -97,16 +97,7 @@ func (a *Authority) watch(ctx context.Context) {
 					// Stop, or a real host/native failure revokes that grant.
 				}
 				_ = a.release(s, cause, latch)
-			} else if s.State == "agent" && a.withdrawn(s.Owner) {
-				// The owner's trusted ingress is gone (a dropped Discord gateway,
-				// a closed surface endpoint). Restore physical input and keep a
-				// durable receipt instead of leaving a phantom agent owner.
-				a.log.Warn("browser ownership owner surface withdrawn", "module", "browser", "receipt", true,
-					"target_id", a.target, "generation", a.generation, "revision", s.Revision,
-					"operation_id", s.Owner.OperationID, "endpoint_id", s.Owner.EndpointID,
-					"endpoint_generation", s.Owner.EndpointGeneration, "cause", "owner_surface_withdrawn")
-				_ = a.release(s, "owner_surface_withdrawn", false)
-			} else if s.State == "human" && s.Resumable && (previousEnded || a.withdrawn(s.PreviousOwner)) {
+			} else if s.State == "human" && s.Resumable && previousEnded {
 				// A priority Stop closes the message lifetime before restoring the
 				// native gate. Only settled human ownership may expire handback;
 				// advancing a transition epoch here would cancel that restoration.

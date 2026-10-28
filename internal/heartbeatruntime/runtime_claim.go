@@ -37,17 +37,6 @@ func (s *Service) tickSchedule(schedule seam.HeartbeatSchedule, now time.Time) {
 	// preparation fails, claim the due occurrence as held with its cause.
 	ctx, cancel = context.WithTimeout(s.Lifetime, 900*time.Millisecond)
 	defer cancel()
-	if err = s.Conversations.ValidateEndpointTx(ctx, s.Endpoint); err != nil {
-		s.logHold(schedule, "endpoint_unavailable", err)
-		return
-	}
-	// A config write between preparation and the claim is a transient race.
-	// Leave the due schedule untouched; the next scheduler tick prepares again.
-	if liveRevision, revisionErr := s.currentRevision(ctx); revisionErr == nil && liveRevision != snapshot.Revision {
-		s.Logger.Info("heartbeat.qualification_retry", "module", "heartbeat", "schedule_id", schedule.ScheduleID,
-			"prepared_config_revision", snapshot.Revision, "current_config_revision", liveRevision)
-		return
-	}
 	qualified, destination, route, cause := s.qualifyDue(ctx, schedule, snapshot.Revision, prepared, prepareErr)
 	claim := seam.HeartbeatScheduleClaim{CommandID: heartbeat.StableClaimCommandID(schedule.ScheduleID, schedule.Revision, schedule.LastDueSequence+1), ScheduleID: schedule.ScheduleID, ExpectedRevision: schedule.Revision, Now: now, CurrentDestination: destination, CurrentBinding: seam.WorkBindingIntent{}, CurrentRouteModel: route, QualifiedConfigRevision: qualified, QualificationCause: cause}
 	result, _, err := s.Store.ClaimDueTx(ctx, schedule.PrincipalID, claim)

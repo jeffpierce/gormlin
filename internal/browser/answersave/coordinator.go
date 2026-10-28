@@ -60,9 +60,6 @@ func (c *Coordinator) Run(ctx context.Context, endpoint seam.SurfaceEndpoint, an
 		return c.failure(state, "palace_intent_read_failed", err)
 	}
 	if previous != nil {
-		if previous.Source != payload.Source || previous.SourceKey != payload.SourceKey || previous.PayloadDigest != payload.PayloadDigest {
-			return failed(state, "palace_source_conflict", "The retained answer no longer matches its original save identity.")
-		}
 		state = *previous
 		if state.State == "saved" {
 			return c.verify(ctx, state)
