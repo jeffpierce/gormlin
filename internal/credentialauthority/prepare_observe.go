@@ -91,6 +91,10 @@ func (a *Authority) prepareActivationOne(ctx context.Context, plan ActivationPla
 	fingerprint := disabledFingerprintValue
 	keyID := disabledFingerprintKeyID
 
+	generationCause := "selected_generation"
+	if selected == nil {
+		selected, generationCause = a.readAtUseRetainedGeneration(plan, state, observed, qualification.ExpectedAuthClass)
+	}
 	matching := !plan.RequalifyCurrent && !plan.forceNewSubject && selected != nil && selected.SourceID == sourceAfter.SourceID &&
 		selected.SourceRevision == sourceAfter.Revision && selected.ReferenceRevision == referenceAfter.Revision &&
 		selected.AuthClass == qualification.ExpectedAuthClass && selected.Outcome == string(seam.CredentialResolved)
@@ -113,7 +117,11 @@ func (a *Authority) prepareActivationOne(ctx context.Context, plan ActivationPla
 		if err != nil {
 			return nil, err
 		}
+		if selected != nil {
+			generationCause = "selected_generation_changed"
+		}
 	}
+	a.logGenerationDecision(plan, sourceAfter, referenceAfter, generation, matching, generationCause)
 	handle, _, _, err := wrapHandle(observed.Handle, plan.Target.ReferenceID, generation, qualification)
 	if err != nil {
 		return nil, prepareFailure(wrongLaneFailure(), "wrong_lane", "")
