@@ -69,9 +69,6 @@ func (a *Authority) prepareProvider(ctx context.Context, cmd ProviderCommand, bo
 	if err != nil {
 		return nil, err
 	}
-	if p.prepared.Replayed() {
-		return p, nil
-	}
 	p.next = change.Snapshot()
 	for id, row := range p.command.Excluded {
 		row.Generation = generations[id]

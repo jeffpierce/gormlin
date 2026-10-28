@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"math"
-	"strings"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
@@ -114,12 +113,6 @@ func validateProviderCommand(cmd ProviderCommand) (string, error) {
 		if err := validateEndpoint(cmd.Endpoint); err != nil {
 			return "", err
 		}
-	}
-	if len(cmd.CredentialPlanDigest) != sha256.Size*2 {
-		return "", configError(seam.CodeConfigInvalid, "provider_credential_plan_digest", "The provider credential plan digest is invalid.")
-	}
-	if _, err := hex.DecodeString(cmd.CredentialPlanDigest); err != nil || strings.ToLower(cmd.CredentialPlanDigest) != cmd.CredentialPlanDigest {
-		return "", configError(seam.CodeConfigInvalid, "provider_credential_plan_digest", "The provider credential plan digest is invalid.")
 	}
 	desiredRaw, err := json.Marshal(cmd.Desired)
 	if err != nil || len(desiredRaw) > maxProviderCommandJSONBytes {

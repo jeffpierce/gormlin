@@ -33,6 +33,9 @@ func validateRevision(revision seam.ConfigRevision) error {
 }
 
 func validateLocator(locator Locator) error {
+	if _, err := SourceClassForLocator(locator.Kind); err != nil {
+		return err
+	}
 	if !bounded(locator.Kind, maxText) || (locator.Path == "" && locator.EnvName == "") || (locator.Path != "" && locator.EnvName != "") {
 		return validationFailure("source_locator_shape")
 	}
@@ -65,7 +68,7 @@ func validateReferenceRequest(request RegisterReferenceRequest) error {
 	if err := validateRevision(request.ConfigRevision); err != nil {
 		return err
 	}
-	if request.ExpectedReferenceRevision < 0 || !bounded(request.ReferenceID, maxText) || !bounded(request.AccountID, maxText) || !bounded(request.SourceID, maxText) {
+	if !bounded(request.ReferenceID, maxText) || !bounded(request.AccountID, maxText) || !bounded(request.SourceID, maxText) {
 		return validationFailure("reference_coordinates")
 	}
 	if len(request.Grants) == 0 {
@@ -99,7 +102,7 @@ func validateInvalidateRequest(request InvalidateRequest) error {
 	if err := validateRevision(request.ConfigRevision); err != nil {
 		return err
 	}
-	if request.ExpectedReferenceRevision <= 0 || !bounded(request.ReferenceID, maxText) {
+	if !bounded(request.ReferenceID, maxText) {
 		return validationFailure("invalidate_coordinates")
 	}
 	if request.Reason != "" && !bounded(request.Reason, maxText) {
@@ -112,7 +115,7 @@ func validateReplaceSourceRequest(request ReplaceSourceRequest) error {
 	if err := validateRevision(request.ConfigRevision); err != nil {
 		return err
 	}
-	if request.ExpectedSourceRevision <= 0 || !bounded(request.SourceID, maxText) || !bounded(request.Kind, maxText) {
+	if !bounded(request.SourceID, maxText) || !bounded(request.Kind, maxText) {
 		return validationFailure("replace_coordinates")
 	}
 	if request.AccountID != "" && !bounded(request.AccountID, maxText) {

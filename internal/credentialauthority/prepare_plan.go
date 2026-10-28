@@ -259,9 +259,7 @@ func (a *Authority) validationFailureReceipt(ctx context.Context, request Resolv
 	}
 	receipt := a.receipt("resolve", "", request.ConfigRevision, a.clock())
 	receipt.ReferenceID, receipt.AccountID, receipt.Outcome, receipt.HoldID = request.ReferenceID, request.AccountID, outcome, holdID
-	if err := a.recordResolution(ctx, receipt); err != nil {
-		return storageFailure("resolution_receipt_commit")
-	}
+	a.recordResolution(ctx, receipt)
 	return original
 }
 
