@@ -201,6 +201,9 @@ func RunToolLoop(ctx context.Context, p ToolLoopParams, initial ToolLoopOutcome)
 			if result.IsError {
 				attrs = append(attrs, "error_code", errorCode)
 			}
+			if retentionErr != nil {
+				attrs = append(attrs, "retention_error", retentionErr.Error())
+			}
 			// This receipt is emitted after the host call has returned and after
 			// the stream retention attempt. Preserve those two facts separately:
 			// a sink failure cannot erase evidence that the tool ran, and a result
