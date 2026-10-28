@@ -2,7 +2,6 @@ package dag
 
 import (
 	"context"
-	"encoding/hex"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -21,7 +20,7 @@ func (s *Store) createParent(ctx context.Context, cmd seam.DAGCreateCommand) (se
 			return attachment, seam.ConversationCoordinate{}, err
 		}
 		if caller.ConversationID != cmd.ConversationID || caller.ConversationHeadID != cmd.ExpectedHeadID ||
-			caller.ExpectedConversationGeneration != cmd.ExpectedGeneration || cmd.Agent.Actor.PrincipalID != cmd.Endpoint.PrincipalID {
+			caller.ExpectedConversationGeneration != cmd.ExpectedGeneration {
 			return attachment, seam.ConversationCoordinate{}, invalid("agent_parent", "The Jobs system parent differs from this accepted agent operation.")
 		}
 		if caller.SelectedRouteModel != nil {
@@ -56,7 +55,5 @@ func validAgentSubmission(agent *seam.DAGAgentSubmission) bool {
 	if agent == nil {
 		return false
 	}
-	digest, err := hex.DecodeString(agent.RequestDigest)
-	return err == nil && len(digest) == 32 && agent.Actor.Endpoint == nil &&
-		agent.Actor.OperationID != "" && agent.Actor.ToolCallID != "" && agent.Actor.PrincipalID != ""
+	return agent.Actor.OperationID != "" && agent.Actor.ToolCallID != ""
 }

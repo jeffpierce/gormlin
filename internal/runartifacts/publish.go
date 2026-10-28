@@ -52,11 +52,6 @@ func (s *Store) PublishRunArtifacts(ctx context.Context, caller seam.RunArtifact
 	if err != nil {
 		return seam.RunArtifactPublication{}, err
 	}
-	if s.endpoints != nil {
-		if err = s.endpoints.ValidateEndpointTx(ctx, qualified.Endpoint); err != nil {
-			return seam.RunArtifactPublication{}, err
-		}
-	}
 	if err = s.requalify(ctx, qualified); err != nil {
 		return seam.RunArtifactPublication{}, err
 	}

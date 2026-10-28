@@ -16,11 +16,6 @@ func submit(ctx context.Context, cfg Config, call tools.ToolCall, p params, acto
 	canonical, _ := json.Marshal(p)
 	sum := sha256.Sum256(canonical)
 	source := seam.DAGAgentSubmission{Actor: actor, RequestDigest: hex.EncodeToString(sum[:])}
-	if replay, ok := cfg.Control.(seam.DAGAgentReplay); ok {
-		if result, found, err := replay.ReplayDAGSubmission(ctx, commandID(actor), source); found || err != nil {
-			return result, err
-		}
-	}
 	snapshot, err := cfg.ReadConfig(ctx)
 	if err != nil {
 		return out, err

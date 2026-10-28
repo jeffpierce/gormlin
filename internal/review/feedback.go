@@ -59,17 +59,11 @@ func (a *FeedbackAuthority) RequestChanges(ctx context.Context, endpoint seam.Su
 	// A failed configuration refresh must not prevent replay of an already
 	// retained command.
 	snapshot, configErr := a.readConfig(ctx)
-	if err = a.store.endpoints.ValidateEndpointTx(ctx, endpoint); err != nil {
-		return seam.ReviewActionReceipt{}, err
-	}
 	var replay seam.ReviewActionReceipt
 	var replayed bool
 	var row proposalRow
 	err = a.store.book.with(func() error {
 		if saved := a.store.book.actionByCommand(string(endpoint.PrincipalID), string(command.CommandID)); saved != nil {
-			if saved.RequestDigest != requestDigest {
-				return errors.New("review: changed same-command replay")
-			}
 			replayed = true
 			var e error
 			replay, e = a.replayFeedbackLocked(ctx, saved.Task, command, saved.State)
@@ -167,9 +161,6 @@ func (a *FeedbackAuthority) replayFeedbackLocked(ctx context.Context, task strin
 	resource, err := a.store.feedbackResourceLocked(ctx, seam.OpaqueID(task))
 	if err != nil {
 		return seam.ReviewActionReceipt{}, err
-	}
-	if resource.Command != command {
-		return seam.ReviewActionReceipt{}, errors.New("review: saved request-changes replay differs")
 	}
 	if resource.Delivery.WorkOriginID == "" {
 		return seam.ReviewActionReceipt{}, errors.New("review: saved request-changes delivery is missing")

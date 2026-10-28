@@ -8,8 +8,8 @@ import (
 )
 
 func validateCreate(cmd seam.DAGCreateCommand) error {
-	if cmd.Agent != nil && (!validAgentSubmission(cmd.Agent) || cmd.AttachmentID != "" || cmd.AttachmentRevision != 0) {
-		return invalid("agent_caller", "The Jobs system submission caller is incomplete or includes a GUI attachment.")
+	if cmd.Agent != nil && !validAgentSubmission(cmd.Agent) {
+		return invalid("agent_caller", "The Jobs system submission caller is incomplete.")
 	}
 	if cmd.ParentRouteModel != nil && !validDAGRouteChoice(cmd.ParentRouteModel) {
 		return invalid("parent_route_model", "DAG parent route-model choice is incomplete")
@@ -18,10 +18,7 @@ func validateCreate(cmd seam.DAGCreateCommand) error {
 		return invalid("parent_selection_ambiguous", "Choose either a legacy parent binding or a route-model coordinate.")
 	}
 	if !boundedDAGText(string(cmd.CommandID), 512) || cmd.CommandID == "" ||
-		!boundedDAGText(string(cmd.Endpoint.EndpointID), 512) || cmd.Endpoint.EndpointID == "" ||
-		!boundedDAGText(string(cmd.Endpoint.PrincipalID), 512) || cmd.Endpoint.PrincipalID == "" ||
-		!boundedDAGText(string(cmd.Endpoint.HostID), 512) || cmd.Endpoint.HostID == "" || cmd.Endpoint.Generation <= 0 ||
-		(cmd.Agent == nil && (!boundedDAGText(string(cmd.AttachmentID), 512) || cmd.AttachmentRevision <= 0)) ||
+		(cmd.Agent == nil && !boundedDAGText(string(cmd.AttachmentID), 512)) ||
 		!boundedDAGText(string(cmd.ConversationID), 512) || cmd.ConversationID == "" ||
 		!boundedDAGText(string(cmd.ExpectedHeadID), 512) || cmd.ExpectedHeadID == "" ||
 		(cmd.ParentRouteModel == nil && (!boundedDAGText(string(cmd.ParentBindingID), 512) || cmd.ParentBindingID == "")) ||

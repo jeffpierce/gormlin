@@ -17,7 +17,7 @@ func (s *Store) validateResource(ctx context.Context, caller seam.RunArtifactCal
 			return artifactError("resource_unavailable", "The exact command output resource is unavailable.")
 		}
 		origin := job.Producer
-		if origin.PrincipalID != caller.PrincipalID || origin.Upstream == nil || origin.Upstream.RunID != caller.RunID {
+		if origin.Upstream == nil || origin.Upstream.RunID != caller.RunID {
 			return artifactError("resource_scope", "The command output resource is outside this accepted run.")
 		}
 		if job.Output == nil {

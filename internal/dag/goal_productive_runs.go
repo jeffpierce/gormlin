@@ -13,7 +13,7 @@ import (
 // caller operation has a selected snapshot for this Goal and recorded target
 // chain. There is intentionally no page limit: omission could continue early.
 func (s *Store) ReadGoalDAGRuns(ctx context.Context, q seam.GoalDAGRunQuery) ([]seam.GoalDAGRunObservation, error) {
-	if s == nil || q.GoalID == "" || q.PrincipalID == "" || q.StandingAgentID == "" || len(q.TargetConversationIDs) == 0 {
+	if s == nil || q.GoalID == "" || q.StandingAgentID == "" || len(q.TargetConversationIDs) == 0 {
 		return nil, invalid("goal_runs_scope", "The exact selected Goal and recorded target chain are required.")
 	}
 	allowed := make(map[string]struct{}, len(q.TargetConversationIDs))
@@ -59,15 +59,14 @@ func (s *Store) ReadGoalDAGRuns(ctx context.Context, q seam.GoalDAGRunQuery) ([]
 				// parent snapshot are the authoritative link back to that Goal.
 				if snap.ParentOperationID == "" || snap.WorkOriginID == "" || snap.LinkedChildOriginID != snap.WorkOriginID ||
 					snap.ParentGoalID != string(q.GoalID) || snap.ParentGoalRevision != snap.GoalRevision ||
-					snap.ParentPrincipalID != string(q.PrincipalID) || snap.ParentStandingAgentID != string(q.StandingAgentID) ||
+					snap.ParentStandingAgentID != string(q.StandingAgentID) ||
 					(snap.ParentWorkRole != "primary" && snap.ParentWorkRole != "delegated") {
 					return nil, invalid("goal_runs_delegated_lineage", "A delegated Jobs caller lacks its exact selected Goal parent and child-origin link.")
 				}
 			default:
 				continue
 			}
-			if r.Principal != string(q.PrincipalID) || string(r.Parent.ConversationID) != snap.ConversationID || r.CallerToolCallID == "" ||
-				!validGoalRequestDigest(r.CallerRequestHash) || r.State == "" || r.Revision < 1 || snap.GoalRevision == 0 {
+			if string(r.Parent.ConversationID) != snap.ConversationID || r.CallerToolCallID == "" || r.State == "" {
 				return nil, invalid("goal_runs_provenance", "A Jobs run for this accepted caller has inconsistent immutable provenance.")
 			}
 			actor, actorErr := s.acceptedDAGCallerActor(ctx, seam.OpaqueID(r.CallerOperationID), r.CallerToolCallID, q.PrincipalID)

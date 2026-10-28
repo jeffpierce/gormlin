@@ -87,9 +87,6 @@ func (h *Host) admitRunRevert(ctx context.Context, endpoint seam.SurfaceEndpoint
 	if err != nil {
 		return seam.ReviewActionReceipt{}, err
 	}
-	if err := h.endpoints.ValidateEndpointTx(ctx, endpoint); err != nil {
-		return seam.ReviewActionReceipt{}, err
-	}
 	reply := seam.ReviewActionReceipt{TaskID: seam.NewOpaqueID(), CommandID: command.CommandID, ProposalID: proposal.ID, Action: "revert", State: "queued", RepositoryResults: receipt.project()}
 	var replay seam.ReviewActionReceipt
 	var replayed bool

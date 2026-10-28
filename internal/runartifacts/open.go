@@ -39,11 +39,6 @@ func (s *Store) OpenRunArtifact(ctx context.Context, endpoint seam.SurfaceEndpoi
 
 func (s *Store) prepareOpen(ctx context.Context, endpoint seam.SurfaceEndpoint, command seam.RunArtifactsOpenCommand, config EditorConfig) (seam.RunArtifactsOpenReceipt, objects.Ref, *seam.RunArtifactAction, error) {
 	receipt := seam.RunArtifactsOpenReceipt{CommandID: command.CommandID, RunID: command.RunID, ArtifactID: command.ArtifactID, SourceID: command.SourceID, LocationID: command.LocationID}
-	if s.endpoints != nil {
-		if err := s.endpoints.ValidateEndpointTx(ctx, endpoint); err != nil {
-			return receipt, objects.Ref{}, nil, err
-		}
-	}
 	snap, ok := s.mem.snapshot(command.SnapshotID, command.RunID)
 	if !ok {
 		s.log.WarnContext(ctx, "run artifact action refused", "run_id", command.RunID, "snapshot_id", command.SnapshotID, "decision", "snapshot_unavailable")

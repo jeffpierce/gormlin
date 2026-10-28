@@ -99,9 +99,6 @@ func (b *book) replayLocked(endpoint seam.SurfaceEndpoint, command seam.ReviewCo
 		return reply, false, nil
 	}
 	reply.TaskID, reply.State, reply.Error = seam.OpaqueID(a.Task), a.State, a.Error
-	if a.RequestDigest != requestDigest {
-		return reply, true, errors.New(changed)
-	}
 	var receipt RunEffectReceipt
 	if err := json.Unmarshal([]byte(a.Receipt), &receipt); err != nil {
 		return reply, true, err

@@ -2,7 +2,6 @@ package dag
 
 import (
 	"context"
-	"encoding/hex"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -28,10 +27,8 @@ func (s *Store) ReadDAGGoalSource(ctx context.Context, id seam.DAGWorkerIdentity
 		if callerTool != "" || digest != "" {
 			return out, invalid("goal_source_caller", "The Jobs caller provenance is incomplete.")
 		}
-	} else if callerTool == "" || len(digest) != 64 {
+	} else if callerTool == "" {
 		return out, invalid("goal_source_caller", "The accepted Jobs caller provenance is incomplete.")
-	} else if _, err = hex.DecodeString(digest); err != nil {
-		return out, invalid("goal_source_caller", "The accepted Jobs caller digest is invalid.")
 	} else {
 		actor, actorErr := s.acceptedDAGCallerActor(ctx, seam.OpaqueID(caller), callerTool, target.PrincipalID)
 		if actorErr != nil {

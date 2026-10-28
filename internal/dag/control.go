@@ -174,9 +174,6 @@ func (s *Store) qualifyRetry(ctx context.Context, p *conversation.WorkProducer, 
 			return err
 		}
 	} else {
-		if unknownRetryFields(cmd) {
-			return invalid("unknown_retry_fields", "Unknown-outcome retry fields require the retained uncertain local-abandon source.")
-		}
 		if err = s.retryInvocationSettled(ctx, observation, invocation); err != nil {
 			return err
 		}

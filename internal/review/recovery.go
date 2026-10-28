@@ -16,9 +16,6 @@ func (h *Host) inspectRecovery(ctx context.Context, endpoint seam.SurfaceEndpoin
 	if proposal.RunSet != nil {
 		return h.inspectRunRecovery(ctx, proposal, false)
 	}
-	if err := h.endpoints.ValidateEndpointReadTx(ctx, endpoint); err != nil {
-		return seam.ReviewReply{}, err
-	}
 	raw, err := h.latestReceipt(string(query.ProposalID), string(endpoint.PrincipalID), "approve")
 	if err != nil {
 		return seam.ReviewReply{}, err
@@ -59,9 +56,6 @@ func (h *Host) reconcile(ctx context.Context, endpoint seam.SurfaceEndpoint, com
 		return seam.ReviewActionReceipt{}, err
 	}
 	requestDigest := digest(raw)
-	if err := h.endpoints.ValidateEndpointTx(ctx, endpoint); err != nil {
-		return seam.ReviewActionReceipt{}, err
-	}
 	reply := seam.ReviewActionReceipt{CommandID: command.CommandID, ProposalID: command.ProposalID, Action: command.Action}
 	var proposal Proposal
 	var receipt LandingReceipt

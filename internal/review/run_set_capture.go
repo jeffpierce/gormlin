@@ -19,9 +19,6 @@ func (s *Store) CaptureRunReview(ctx context.Context, endpoint seam.SurfaceEndpo
 		return out, err
 	}
 	requestDigest := digest(raw)
-	if err = s.endpoints.ValidateEndpointReadTx(ctx, endpoint); err != nil {
-		return out, err
-	}
 	var found bool
 	if err = s.book.with(func() (e error) {
 		out, found, e = s.book.replayCapture(endpoint.PrincipalID, command, requestDigest)
@@ -47,9 +44,6 @@ func (s *Store) CaptureRunReview(ctx context.Context, endpoint seam.SurfaceEndpo
 	origin := &seam.ReviewOrigin{Kind: "run_review_set", RunReviewSet: &seam.RunReviewSetOrigin{Operator: endpoint, Parent: source.Parent, SourceSet: source.Reference, CapturedAt: created}}
 	proposal := Proposal{ID: seam.NewOpaqueID(), RunID: source.Reference.RunID, Origin: origin, RunSet: &captured,
 		Intent: "Review job changes", State: "proposed", Revision: 1, CreatedAt: created}
-	if err = s.validateEndpoint(ctx, endpoint); err != nil {
-		return out, err
-	}
 	if err = s.revalidateRunSet(ctx, endpoint, source); err != nil {
 		return out, err
 	}
@@ -76,19 +70,11 @@ func (s *Store) CaptureRunReview(ctx context.Context, endpoint seam.SurfaceEndpo
 	return out, err
 }
 
-// validateEndpoint re-proves the operator endpoint with the review's verifier.
-func (s *Store) validateEndpoint(ctx context.Context, endpoint seam.SurfaceEndpoint) error {
-	return s.endpoints.ValidateEndpointTx(ctx, endpoint)
-}
-
 func (b *book) replayCapture(principal seam.OpaqueID, command seam.RunReviewCaptureCommand, requestDigest string) (seam.RunReviewCaptureReply, bool, error) {
 	var out seam.RunReviewCaptureReply
 	row := b.capture(string(principal), string(command.CommandID))
 	if row == nil {
 		return out, false, nil
-	}
-	if row.RequestDigest != requestDigest {
-		return out, true, errors.New("review: changed run capture command replay")
 	}
 	if json.Unmarshal([]byte(row.Receipt), &out) != nil || out.CommandID != command.CommandID || out.Proposal.ID != seam.OpaqueID(row.ProposalID) ||
 		out.Proposal.Origin == nil || out.Proposal.Origin.Kind != "run_review_set" || out.Proposal.Origin.RunReviewSet == nil || out.Proposal.Origin.RunReviewSet.SourceSet != command.SourceSet {

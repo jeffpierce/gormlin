@@ -36,35 +36,28 @@ func (s *Store) qualifyNativeRetry(ctx context.Context, run *runDoc, cmd seam.DA
 	if observation.Source.Kind != "native_local_abandon" || observation.Outcome != seam.OutcomeUncertain {
 		return held("retry_source", "Native abandonment retry requires the retained uncertain native source.")
 	}
-	if observation.ChildWorkOriginID != seam.OpaqueID(origin) || observation.Source.ReceiptID != cmd.NativeAbandonReceiptID || observation.Source.OperationID != cmd.ExpectedSourceOperationID {
-		return conflict("native_retry_source", "The native abandonment receipt does not match the selected DAG attempt.")
+	if observation.ChildWorkOriginID != seam.OpaqueID(origin) || observation.Source.OperationID != cmd.ExpectedSourceOperationID {
+		return conflict("native_retry_source", "The native abandonment source does not match the selected DAG attempt.")
 	}
 	if err := s.nativeAbandonRetrySettled(ctx, selected); err != nil {
 		return err
 	}
-	if !retainedUncertain(run, cmd.ExpectedAttemptID, observation, "native_local_abandon", cmd.ExpectedSourceOperationID, cmd.NativeAbandonReceiptID) {
+	if !retainedUncertain(run, cmd.ExpectedAttemptID, observation, "native_local_abandon", cmd.ExpectedSourceOperationID) {
 		return held("native_retry_not_reconciled", "The unknown native result is still being retained in Jobs. Refresh before retrying.")
-	}
-	for _, t := range run.Tasks {
-		for _, a := range t.Attempts {
-			if a.NativeRetry != nil && a.NativeRetry.AbandonReceiptID == cmd.NativeAbandonReceiptID {
-				return conflict("native_retry_used", "This native abandonment receipt already has an explicit retry child.")
-			}
-		}
 	}
 	return nil
 }
 
 // retainedUncertain reports whether the attempt retains exactly this uncertain
-// result with this source kind, operation and receipt.
-func retainedUncertain(run *runDoc, attemptID seam.OpaqueID, obs seam.ChildResultObservation, kind string, operation, receipt seam.OpaqueID) bool {
+// result with this source kind and operation.
+func retainedUncertain(run *runDoc, attemptID seam.OpaqueID, obs seam.ChildResultObservation, kind string, operation seam.OpaqueID) bool {
 	_, a := run.attempt(attemptID)
 	if a == nil {
 		return false
 	}
 	for _, r := range a.Results {
 		if r.ResultID == obs.ResultID && r.ReceiptID == obs.ReceiptID && r.Outcome == string(seam.OutcomeUncertain) &&
-			r.Source.Kind == kind && r.Source.OperationID == operation && r.Source.ReceiptID == receipt {
+			r.Source.Kind == kind && r.Source.OperationID == operation {
 			return true
 		}
 	}

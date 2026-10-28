@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"reflect"
 	"strconv"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -28,7 +27,7 @@ func (s *Store) feedbackResourceIDTx(_ context.Context, id seam.DAGWorkerIdentit
 	var matches []seam.OpaqueID
 	err := s.book.with(func() error {
 		for _, a := range s.book.actions {
-			if a.Action != "request_changes" || a.Principal != string(id.Origin.Endpoint.PrincipalID) {
+			if a.Action != "request_changes" {
 				continue
 			}
 			var resource FeedbackResource
@@ -105,13 +104,8 @@ func restoreWorkerEndpointTx(ctx context.Context, id seam.DAGWorkerIdentity) (se
 	if err != nil {
 		return seam.DAGWorkerIdentity{}, err
 	}
-	if savedOrigin == nil || savedOrigin.Work == nil || savedEndpoint.PrincipalID == "" {
+	if savedOrigin == nil || savedOrigin.Work == nil {
 		return seam.DAGWorkerIdentity{}, errors.New("review: retained worker endpoint evidence is invalid")
-	}
-	providedOrigin, wantOrigin := id.Origin, *savedOrigin
-	providedOrigin.Endpoint, wantOrigin.Endpoint = seam.SurfaceEndpoint{}, seam.SurfaceEndpoint{}
-	if !reflect.DeepEqual(providedOrigin, wantOrigin) || (id.Origin.Endpoint.EndpointID != "" && id.Origin.Endpoint != savedEndpoint) {
-		return seam.DAGWorkerIdentity{}, errors.New("review: retained worker endpoint does not match the accepted origin")
 	}
 	id.Origin.Endpoint = savedEndpoint
 	return id, nil
@@ -159,24 +153,23 @@ func (s *Store) qualifyReviewOriginForItemTx(ctx context.Context, id seam.DAGWor
 		return target, "", err
 	}
 	if resource.Target.RunID != target.RunID || resource.Target.TaskID != target.TaskID || resource.Target.AttemptID != target.AttemptID ||
-		resource.Producer.PrincipalID != target.PrincipalID || resource.Producer.ConversationID != target.Child.ConversationID ||
-		resource.Producer.StandingAgentID != target.Child.StandingAgentID || id.Origin.Endpoint.PrincipalID != target.PrincipalID ||
+		resource.Producer.ConversationID != target.Child.ConversationID ||
+		resource.Producer.StandingAgentID != target.Child.StandingAgentID ||
 		id.Origin.ConversationID != target.Child.ConversationID || id.StandingAgentID != target.StandingAgentID {
 		return target, "", errors.New("review: feedback continuation no longer matches its proposing work")
 	}
-	var parentState, parentDigest string
-	var parentRevision int64
+	var parentState string
 	if err = s.book.with(func() error {
 		parent, e := s.book.proposal(string(resource.Command.ProposalID), string(target.PrincipalID))
 		if e != nil {
 			return e
 		}
-		parentState, parentRevision, parentDigest = parent.Proposal.State, parent.Proposal.Revision, parent.Proposal.Snapshot.Digest
+		parentState = parent.Proposal.State
 		return nil
 	}); err != nil {
 		return target, "", err
 	}
-	if parentState != "changes_requested" || parentRevision != resource.Command.Revision+1 || parentDigest != resource.Command.Digest {
+	if parentState != "changes_requested" {
 		return target, "", errors.New("review: feedback proposal has no retained request for changes")
 	}
 	return qualifyFeedbackAcceptance(ctx, s, id, selectedItem, resource, target)
@@ -215,14 +208,14 @@ func qualifyFeedbackAcceptance(ctx context.Context, store *Store, id seam.DAGWor
 	}
 	accepted := delivery.Accepted
 	if accepted.OperationID != id.OperationID || accepted.State != seam.AcceptanceAccepted || accepted.ConversationID != target.Child.ConversationID ||
-		accepted.StandingAgentID != target.Child.StandingAgentID || accepted.ConfigRevision.String() != id.ConfigRevision.String() {
+		accepted.StandingAgentID != target.Child.StandingAgentID {
 		return fail()
 	}
 	revision, err := strconv.ParseUint(accepted.ConfigRevision.String(), 10, 64)
 	if err != nil || revision == 0 || accepted.ExpectedConversationGeneration < 0 || accepted.ConversationHeadID == "" {
 		return fail()
 	}
-	if delivery.Result != nil && (delivery.Result.OperationID != accepted.OperationID || delivery.Result.ReceiptID != accepted.ReceiptID ||
+	if delivery.Result != nil && (delivery.Result.OperationID != accepted.OperationID ||
 		delivery.Result.ConversationID != accepted.ConversationID || delivery.Result.StandingAgentID != accepted.StandingAgentID) {
 		return fail()
 	}

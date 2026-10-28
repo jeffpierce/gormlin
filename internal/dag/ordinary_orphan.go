@@ -11,10 +11,6 @@ func ordinaryRetryFields(cmd seam.DAGTaskCommand) bool {
 	return cmd.OrphanReleaseReceiptID != ""
 }
 
-func unknownRetryFields(cmd seam.DAGTaskCommand) bool {
-	return cmd.AcknowledgeUnknownOutcome || cmd.NativeAbandonReceiptID != "" || cmd.OrphanReleaseReceiptID != "" || cmd.ExpectedSourceOperationID != ""
-}
-
 func validateOrdinaryRetryShape(cmd seam.DAGTaskCommand) error {
 	if cmd.OrphanReleaseReceiptID != "" && !validHoldID(cmd.OrphanReleaseReceiptID) {
 		return invalid("ordinary_retry_identity", "The ordinary owner-release receipt identity is invalid.")
@@ -35,21 +31,14 @@ func (s *Store) qualifyOrdinaryRetry(ctx context.Context, run *runDoc, cmd seam.
 	if observation.Source.Kind != "ordinary_local_abandon" || observation.Outcome != seam.OutcomeUncertain {
 		return held("retry_source", "Ordinary owner-loss retry requires the retained uncertain ordinary source.")
 	}
-	if observation.ChildWorkOriginID != seam.OpaqueID(origin) || observation.Source.ReceiptID != cmd.OrphanReleaseReceiptID || observation.Source.OperationID != cmd.ExpectedSourceOperationID {
-		return conflict("ordinary_retry_source", "The ordinary owner-release receipt does not match the selected DAG attempt.")
+	if observation.ChildWorkOriginID != seam.OpaqueID(origin) || observation.Source.OperationID != cmd.ExpectedSourceOperationID {
+		return conflict("ordinary_retry_source", "The ordinary owner-release source does not match the selected DAG attempt.")
 	}
 	if err := s.ordinaryRetrySettled(ctx, selected); err != nil {
 		return err
 	}
-	if !retainedUncertain(run, cmd.ExpectedAttemptID, observation, "ordinary_local_abandon", cmd.ExpectedSourceOperationID, cmd.OrphanReleaseReceiptID) {
+	if !retainedUncertain(run, cmd.ExpectedAttemptID, observation, "ordinary_local_abandon", cmd.ExpectedSourceOperationID) {
 		return held("ordinary_retry_not_reconciled", "The unknown ordinary owner-loss result is still being retained in Jobs. Refresh before retrying.")
-	}
-	for _, t := range run.Tasks {
-		for _, a := range t.Attempts {
-			if a.OrdinaryRetry != nil && a.OrdinaryRetry.OrphanReleaseReceiptID == cmd.OrphanReleaseReceiptID {
-				return conflict("ordinary_retry_used", "This ordinary owner-release receipt already has an explicit retry child.")
-			}
-		}
 	}
 	return nil
 }

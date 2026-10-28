@@ -31,7 +31,7 @@ func (s *Store) ResolveRunTranscriptTargets(ctx context.Context, run seam.Opaque
 				continue
 			}
 			ad := a.Admission
-			if ad.WorkOriginID != a.WorkOriginID || ad.ReceiptID != a.ChildReceiptID || ad.Child.ConversationID == "" {
+			if ad.WorkOriginID != a.WorkOriginID || ad.Child.ConversationID == "" {
 				return nil, invalid("artifact_transcript_admission", "The exact retained worker admission is malformed.")
 			}
 			if _, found, err := readDAGInvocation(ctx, s.conversations, ad.Producer, a.WorkOriginID, ""); err != nil || !found {

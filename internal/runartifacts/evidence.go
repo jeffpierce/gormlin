@@ -82,7 +82,7 @@ func (s *Store) requalifyEvidence(ctx context.Context, request seam.RunArtifactE
 		return err
 	}
 	origin := record.Producer
-	if string(origin.PrincipalID) != principal || origin.Upstream == nil || origin.Upstream.RunID != request.RunID {
+	if origin.Upstream == nil || origin.Upstream.RunID != request.RunID {
 		return artifactError("evidence_lineage_changed", "The retained output source no longer matches its run.")
 	}
 	return nil

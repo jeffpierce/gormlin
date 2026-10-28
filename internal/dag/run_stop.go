@@ -20,9 +20,6 @@ func validateRunStopShape(cmd seam.DAGTaskCommand) error {
 }
 
 func validateTaskControlShape(cmd seam.DAGTaskCommand) error {
-	if cmd.ExpectedRunRevision != 0 {
-		return invalid("task_run_revision", "Task cancel and retry do not accept a run revision.")
-	}
 	return nil
 }
 
@@ -45,9 +42,6 @@ func (s *Store) stopRun(_ context.Context, cmd seam.DAGTaskCommand) (seam.DAGMut
 		}
 		if nonterminal == 0 {
 			return held("run_terminal", "The selected DAG run already has only terminal task outcomes.")
-		}
-		if r.Revision != cmd.ExpectedRunRevision {
-			return typed(seam.CodeGenerationStale, seam.PhaseValidation, "run_revision_stale", "The selected DAG run changed; refresh before issuing Stop.")
 		}
 		r.StopRequested = true
 		for _, t := range r.Tasks {

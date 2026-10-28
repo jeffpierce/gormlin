@@ -34,7 +34,7 @@ Submission returns a run receipt. Use `status` with its `run_id` to observe task
 attempts, dependencies and actual results. `cancel` and `retry` require the
 current `task_id` and `expected_attempt_id` returned by status. A retry creates
 a separate attempt after a source-backed failed/cancelled outcome. `stop_run`
-requires the selected run's current revision as `expected_run_revision`.
+takes the selected `run_id`.
 Inspect status after requesting Stop; a request receipt alone is not an
 observed cancellation outcome.
 
