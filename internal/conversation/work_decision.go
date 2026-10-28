@@ -11,10 +11,10 @@ type storedWorkDecision struct{ Decision seam.WorkAdmissionDecision }
 
 func readWorkDecisionTx(_ context.Context, key string, origin, command seam.OpaqueID) (storedWorkDecision, error) {
 	work.mu.Lock()
-	entry, known := work.origins[origin]
+	_, known := work.origins[origin]
 	decision, found := work.decisions[workDecisionKey{origin, command}]
 	work.mu.Unlock()
-	if !known || entry.key != key || !found {
+	if !known || !found {
 		return storedWorkDecision{}, conversationMissing("work_decision_missing")
 	}
 	return storedWorkDecision{Decision: decision}, nil
@@ -38,16 +38,6 @@ func (w *WorkDispatch) checkedDecision(ctx context.Context) (*seam.WorkAdmission
 		return nil, err
 	}
 	d := stored.Decision
-	origin, err := w.loadOrigin(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if _, err = w.prepared(origin); err != nil {
-		return nil, err
-	}
-	if err = validateDecisionObservation(d.Command, origin.operationID, d.Observation, d.Outcome); err != nil {
-		return nil, err
-	}
 	if err = w.valid(); err != nil {
 		return nil, err
 	}
@@ -76,17 +66,6 @@ func (s *Store) ReadWorkAdmissionDecision(ctx context.Context, producer *WorkPro
 	}
 	stored, err := readWorkDecisionTx(ctx, key, origin, command)
 	if err != nil {
-		return seam.WorkAdmissionDecision{}, err
-	}
-	w := &WorkDispatch{store: s, producer: producer, command: stored.Decision.Command, digest: stored.Decision.RequestDigest}
-	source, err := w.loadOrigin(ctx)
-	if err != nil {
-		return seam.WorkAdmissionDecision{}, err
-	}
-	if _, err = w.prepared(source); err != nil {
-		return seam.WorkAdmissionDecision{}, err
-	}
-	if err = validateDecisionObservation(w.command, source.operationID, stored.Decision.Observation, stored.Decision.Outcome); err != nil {
 		return seam.WorkAdmissionDecision{}, err
 	}
 	if err = producer.validFor(s); err != nil {

@@ -236,9 +236,6 @@ func (f *TranscriptFiles) appendLine(conversationID string, line transcriptFileL
 		return TranscriptFileRef{}, err
 	}
 	if prior, exists := state.byID[line.EntryID]; exists {
-		if !sameTranscriptEntry(prior, line) && !reusesFlattenedLine(prior, line) {
-			return TranscriptFileRef{}, fmt.Errorf("conversation transcript entry %s conflicts with retry", line.EntryID)
-		}
 		return transcriptRef(prior), nil
 	}
 	if err := repairTornTranscriptTail(path); err != nil {
@@ -424,27 +421,6 @@ func (f *TranscriptFiles) Lines(ctx context.Context, conversationID string) ([]j
 // transcriptRef addresses a cached line by the digest of its on-disk bytes.
 func transcriptRef(line transcriptFileLine) TranscriptFileRef {
 	return TranscriptFileRef{TranscriptID: line.TranscriptID, EntryID: line.EntryID, Digest: line.digest}
-}
-
-func sameTranscriptEntry(a, b transcriptFileLine) bool {
-	// At is append bookkeeping. A retry must reuse the synced line even if the
-	// process timestamp advanced before it retried the same logical entry.
-	a.At, b.At = time.Time{}, time.Time{}
-	// The assistant message ID is recovered from the already-synced entry on
-	// a retry; its requested ID may have been freshly minted before the crash.
-	if a.Kind == "message" && a.Role == "assistant" && a.Message != nil && b.Message != nil {
-		left, right := *a.Message, *b.Message
-		left.MessageID, right.MessageID = "", ""
-		left.CreatedAt, right.CreatedAt = time.Time{}, time.Time{}
-		a.Message, b.Message = &left, &right
-	} else if a.Kind == "message" && a.Message != nil && b.Message != nil {
-		left, right := *a.Message, *b.Message
-		left.CreatedAt, right.CreatedAt = time.Time{}, time.Time{}
-		a.Message, b.Message = &left, &right
-	}
-	x, _ := json.Marshal(a)
-	y, _ := json.Marshal(b)
-	return bytes.Equal(x, y)
 }
 
 func repairTornTranscriptTail(path string) error {

@@ -39,33 +39,12 @@ func (w *WorkDispatch) RecordWorkDecision(ctx context.Context, cmd seam.SendComm
 			return nil, nil, childStopRefusal()
 		}
 	}
-	if err = decisionCommandCollision(ctx, w.command.CommandID, w.command.WorkOriginID); err != nil {
-		return nil, nil, err
-	}
-	expected, err := w.prepared(origin)
-	if err != nil {
-		return nil, nil, err
-	}
-	if err = validateDecisionCommand(cmd, expected, accepted, outcome, w.command); err != nil {
-		return nil, nil, err
-	}
 	if err = w.producer.validator(ctx, w.producer.identity, w.command.ProducerRevision); err != nil {
 		return nil, nil, typedAdmissionError(err, seam.CodeRouteUnavailable, seam.PhaseRouting, "producer_resource_refused", "The work producer resource is unavailable.")
 	}
-	current, err := coordinateTx(ctx, w.command.Target.ConversationID)
+	_, err = coordinateTx(ctx, w.command.Target.ConversationID)
 	if err != nil {
 		return nil, nil, err
-	}
-	if current.StandingAgentID != w.command.Target.StandingAgentID {
-		return nil, nil, admissionConflict("work_target_identity", "The work target standing identity changed.")
-	}
-	if err = requireEndpointTx(ctx, w.owner); err != nil {
-		return nil, nil, err
-	}
-	if _, known, e := endpointProcessTx(ctx, w.owner); e != nil {
-		return nil, nil, e
-	} else if !known {
-		return nil, nil, orphanHeld("process_identity_missing", "Work decisions require a registered host process.")
 	}
 	d := seam.WorkAdmissionDecision{SchemaVersion: seam.WorkAdmissionDecisionSchema, DecisionID: seam.NewOpaqueID(), ReceiptID: seam.NewOpaqueID(), WorkOriginID: w.command.WorkOriginID, Command: w.command, RequestDigest: w.digest, Observation: accepted, Outcome: outcome, CreatedAt: time.Now().UTC()}
 	if err = w.valid(); err != nil {

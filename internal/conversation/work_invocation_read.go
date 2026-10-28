@@ -34,10 +34,10 @@ func readExactWorkInvocationTx(ctx context.Context, key string, originID, operat
 
 func readInvocationTx(ctx context.Context, key string, originID seam.OpaqueID, latest bool, operation seam.OpaqueID) (out workInvocationStored, err error) {
 	work.mu.Lock()
-	entry, known := work.origins[originID]
+	_, known := work.origins[originID]
 	list := append([]workInvocationStored(nil), work.invocations[originID]...)
 	work.mu.Unlock()
-	if !known || entry.key != key || len(list) == 0 {
+	if !known || len(list) == 0 {
 		return out, conversationMissing("work_invocation_missing")
 	}
 	switch {
@@ -132,8 +132,7 @@ func readAcceptedOperationResultTx(_ context.Context, accepted seam.Accepted, me
 		return nil, admissionProtocol("result_bounds", "The invocation result exceeds its read bound.")
 	}
 	var result seam.Result
-	if frame.SchemaVersion != seam.SchemaResult || json.Unmarshal(payload, &result) != nil || result.SchemaVersion != seam.SchemaResult ||
-		result.OperationID != accepted.OperationID || result.ConversationID != accepted.ConversationID || result.ReceiptID != accepted.ReceiptID || result.MessageID != accepted.MessageID {
+	if frame.SchemaVersion != seam.SchemaResult || json.Unmarshal(payload, &result) != nil || result.SchemaVersion != seam.SchemaResult {
 		return nil, fmt.Errorf("conversation: retained result does not belong to operation %s: %w", accepted.OperationID,
 			admissionProtocol("result_association", "The retained result does not belong to this invocation."))
 	}

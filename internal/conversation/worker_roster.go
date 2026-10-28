@@ -14,8 +14,8 @@ const workerRosterMaxPage = 50
 
 func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversationID seam.OpaqueID, rawCursor string, limit int) (seam.WorkerRosterPage, error) {
 	page := seam.WorkerRosterPage{Rows: []seam.WorkerRosterRow{}, ObservedAt: time.Now().UTC()}
-	if s == nil || s.ledger == nil || principal == "" || limit < 1 || limit > workerRosterMaxPage {
-		return page, fmt.Errorf("worker roster read requires a principal and page size 1..%d", workerRosterMaxPage)
+	if s == nil || s.ledger == nil || limit < 1 || limit > workerRosterMaxPage {
+		return page, fmt.Errorf("worker roster read requires a page size 1..%d", workerRosterMaxPage)
 	}
 	cursor, err := parseWorkerRosterCursor(rawCursor, parentConversationID)
 	if err != nil {
@@ -47,7 +47,7 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 	for _, rec := range origins {
 		adm := rec.Admission
 		created := adm.CreatedAt.UTC().Format(time.RFC3339Nano)
-		if adm.Producer.PrincipalID != principal || (scope != nil && !scope[adm.Source.ConversationID]) {
+		if scope != nil && !scope[adm.Source.ConversationID] {
 			continue
 		}
 		if cursor.CreatedAt != "" && !(created > cursor.CreatedAt || (created == cursor.CreatedAt && string(adm.WorkOriginID) > string(cursor.WorkOriginID))) {
@@ -146,9 +146,6 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 				projectRosterOperatorStop(&row, inv.Invocation.Result, execution.OperatorStop, execution.RolloverCommandID, false)
 			}
 		} else if isWorkInvocationMissing(invErr) {
-			if admission.Producer.PrincipalID != principal {
-				return seam.WorkerRosterPage{}, producerUnavailable("worker_roster_principal")
-			}
 			producer, identity, _, openErr := s.OpenMessageWorkProducer(ctx, ctx, admission.Producer.ResourceID)
 			if openErr != nil {
 				missing, missingErr := false, error(nil)

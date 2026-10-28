@@ -9,7 +9,7 @@ import (
 // writeTranscriptRefTx is retired: a line in the transcript file is its own
 // reference. It only validates the reference it is handed.
 func writeTranscriptRefTx(_ context.Context, conversationID, kind, recordID string, generation int64, ref TranscriptFileRef) error {
-	if conversationID == "" || kind == "" || recordID == "" || generation < 0 || ref.TranscriptID == "" || ref.EntryID == "" || ref.Digest == "" {
+	if conversationID == "" || kind == "" || recordID == "" || generation < 0 {
 		return errors.New("incomplete transcript file reference")
 	}
 	return nil

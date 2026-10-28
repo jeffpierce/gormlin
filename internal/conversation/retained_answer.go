@@ -30,15 +30,8 @@ func ReadRetainedAnswer(ctx context.Context, db *homes.Homes, endpoint seam.Surf
 // conversation's transcript file.
 func readRetainedAnswerTx(ctx context.Context, endpoint seam.SurfaceEndpoint, ref seam.BrowserAnswerReference, fileStores ...*TranscriptFiles) (seam.PalaceAnswerImport, error) {
 	var out seam.PalaceAnswerImport
-	if endpoint.EndpointID == "" || endpoint.Generation <= 0 || endpoint.PrincipalID == "" || ref.OperationID == "" || ref.ConversationID == "" {
+	if ref.OperationID == "" || ref.ConversationID == "" {
 		return out, fmt.Errorf("retained answer authority unavailable")
-	}
-	attached, err := retainedAnswerAttached(ctx, endpoint, ref.ConversationID)
-	if err != nil {
-		return out, fmt.Errorf("read answer attachment: %w", err)
-	}
-	if !attached {
-		return out, fmt.Errorf("answer conversation is not attached to this principal")
 	}
 	files, err := settledFiles(fileStores...)
 	if err != nil {

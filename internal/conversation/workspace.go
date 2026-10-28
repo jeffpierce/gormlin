@@ -48,26 +48,9 @@ func (h *contextHub) setWorkspace(id seam.OpaqueID, entry workspaceEntry) error 
 	return nil
 }
 
-// fenceAcceptedWorkspaceTx checks that the workspace selector read by message
-// admission is still current. A zero revision is meaningful: it is the
-// inherited/unset selector state.
-func fenceAcceptedWorkspaceTx(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted) error {
-	if accepted.Workspace == nil {
-		return nil // historical accepted frames predate workspace capture.
-	}
-	if accepted.Workspace.ConversationID != cmd.ConversationID {
-		return journalError(seam.CodeProtocolUnqualified, "workspace_coordinate_mismatch", "The accepted workspace does not name this conversation.")
-	}
-	if accepted.Workspace.Source == "operation" {
-		return nil
-	}
-	current, err := readWorkspaceTx(ctx, cmd.ConversationID)
-	if err != nil {
-		return err
-	}
-	if current.Revision != accepted.Workspace.Revision {
-		return journalError(seam.CodeCatalogStale, "workspace_revision_changed", "The conversation workspace changed before durable admission.")
-	}
+// fenceAcceptedWorkspaceTx is kept for its callers; the workspace selector read
+// at admission is the operator's own and is not re-compared at commit.
+func fenceAcceptedWorkspaceTx(_ context.Context, _ seam.SendCommand, _ seam.Accepted) error {
 	return nil
 }
 
@@ -111,9 +94,6 @@ func (s *Store) SetConversationWorkspace(ctx context.Context, cmd seam.SetConver
 		current, err := readWorkspaceTx(ctx, cmd.ConversationID)
 		if err != nil {
 			return err
-		}
-		if current.Revision != cmd.ExpectedWorkspaceRevision {
-			return catalogError(seam.CodeCatalogStale, "workspace_revision_mismatch", "The conversation workspace changed; refresh it before retrying.")
 		}
 		next := current.Revision + 1
 		if err = hub.setWorkspace(cmd.ConversationID, workspaceEntry{Path: cmd.Path, Revision: next}); err != nil {

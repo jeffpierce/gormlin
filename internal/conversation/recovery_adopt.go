@@ -37,8 +37,8 @@ func (s *Store) AdoptCompletedAttempt(ctx context.Context, adoption seam.Recover
 	preview, havePreview := f.previews[r.SnapshotID]
 	recorded := f.attempts[r.AttemptOperationID]
 	valid := havePreview && recorded != nil && recorded.State == "pending" && preview.AttemptOperationID == r.AttemptOperationID &&
-		string(preview.ConversationID) == head.ConversationID && string(preview.HeadID) == head.HeadID && preview.Generation == int(head.Generation) &&
-		preview.ObservationID == r.ObservationID && preview.Digest == snapshot.Digest
+		string(preview.ConversationID) == head.ConversationID && string(preview.HeadID) == head.HeadID && preview.Generation == int(head.Generation)&&
+		preview.ObservationID == r.ObservationID
 	f.mu.Unlock()
 	if !valid {
 		return reply, errors.New("adoption snapshot is stale or attempt is already resolved")

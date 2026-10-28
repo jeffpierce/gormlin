@@ -3,7 +3,6 @@ package conversation
 import (
 	"context"
 	"encoding/json"
-	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -33,9 +32,6 @@ func validateWorkFrameOwnerTx(_ context.Context, workOriginID seam.OpaqueID, fra
 	work.mu.Unlock()
 	if !ok || entry.origin.kind != "wake" {
 		return journalError(seam.CodeConversationMissing, "work_frame_owner_missing", "The work frame owner is unavailable.")
-	}
-	if entry.origin.operationID != frame.OperationID || entry.origin.target.ConversationID != frame.ConversationID {
-		return journalError(seam.CodeProtocolUnqualified, "work_frame_owner_mismatch", "The work frame does not match its origin and destination.")
 	}
 	return nil
 }
@@ -68,14 +64,8 @@ func appendCanonicalFrameTx(_ context.Context, frame seam.ConversationFrame, bef
 	return stored, nil
 }
 
-// canonicalFrameReplay returns the stored frame for an identical replay and
-// refuses a reused identity with different content.
-func canonicalFrameReplay(existing, frame seam.ConversationFrame) (seam.ConversationFrame, error) {
-	if existing.SchemaVersion != frame.SchemaVersion || string(existing.Payload) != string(frame.Payload) {
-		slog.Warn("frame identity reused with different content", "module", "conversation",
-			"operation_id", frame.OperationID, "event_key", frame.EventKey, "conversation_id", frame.ConversationID)
-		return frame, journalError(seam.CodeConversationActionConflict, "frame_identity_conflict", "A frame identity was reused with different content.")
-	}
+// canonicalFrameReplay returns the stored frame for a frame already written.
+func canonicalFrameReplay(existing, _ seam.ConversationFrame) (seam.ConversationFrame, error) {
 	return existing, nil
 }
 

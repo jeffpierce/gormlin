@@ -22,8 +22,5 @@ func (s *Store) DerivePendingConversationTitle(ctx context.Context, principal se
 	} else if !found {
 		return false, &NotFoundError{ConversationID: string(expected.ConversationID)}
 	}
-	if root.StandingAgentID != string(expected.StandingAgentID) {
-		return false, catalogError(seam.CodeProtocolUnqualified, "conversation_owner_mismatch", "The title update conversation identity does not match.")
-	}
 	return setPendingInputTitleTx(ctx, expected.ConversationID, input)
 }

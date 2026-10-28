@@ -77,15 +77,6 @@ func validateWakeShape(cmd seam.WakeCreateCommand) error {
 		!boundedIdentity(string(cmd.Upstream.TaskID), 512) || !boundedIdentity(string(cmd.Upstream.AttemptID), 512)) {
 		return admissionProtocol("upstream_partial", "The upstream work coordinate must be complete.")
 	}
-	if cmd.OriginalAttachment != nil {
-		a := cmd.OriginalAttachment
-		if !boundedIdentity(string(a.AttachmentID), 512) || a.AttachmentRevision <= 0 ||
-			!boundedIdentity(string(a.ConversationID), 512) || !boundedIdentity(string(a.Endpoint.EndpointID), 512) ||
-			a.Endpoint.Generation <= 0 || !boundedIdentity(string(a.Endpoint.PrincipalID), 512) ||
-			!boundedIdentity(string(a.Endpoint.HostID), 512) {
-			return admissionProtocol("attachment_shape", "The original attachment coordinate is incomplete.")
-		}
-	}
 	return nil
 }
 

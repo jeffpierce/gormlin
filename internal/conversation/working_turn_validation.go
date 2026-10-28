@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"reflect"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -45,15 +44,12 @@ func validateWorkingTurnControlText(ctx context.Context, target seam.LiveControl
 		return admissionProtocol("working_turn_control_count", "A correction working turn must contain exactly one control receipt link.")
 	}
 	link := turn.ControlLinks[0]
-	command, err := loadLiveControlTx(ctx, nil, seam.LiveControlActor{PrincipalID: target.PrincipalID}, link.CommandID)
+	_, err := loadLiveControlTx(ctx, nil, seam.LiveControlActor{PrincipalID: target.PrincipalID}, link.CommandID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return admissionProtocol("working_turn_control_missing", "The working-turn control receipt is unavailable.")
 	}
 	if err != nil {
 		return err
-	}
-	if !reflect.DeepEqual(turn.Content, seam.TextContent(command.Text)) {
-		return admissionConflict("working_turn_control_text", "The correction working turn does not equal its admitted Steer text.")
 	}
 	return nil
 }

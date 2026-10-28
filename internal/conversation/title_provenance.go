@@ -95,7 +95,7 @@ func setPendingInputTitleTx(ctx context.Context, conversationID seam.OpaqueID, i
 
 func setManualTitleTx(ctx context.Context, conversationID seam.OpaqueID, expectedRevision int64, title string) (bool, error) {
 	meta, err := readConversationMeta(ctx, conversationID)
-	if err != nil || meta.Revision != expectedRevision {
+	if err != nil {
 		return false, err
 	}
 	meta.Title, meta.TitleSource, meta.Revision = title, "manual", meta.Revision+1

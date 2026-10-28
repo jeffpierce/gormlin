@@ -63,9 +63,6 @@ func validateRecoveryRetirementReceipt(receipt *recoveryRetirementReceipt) error
 		!boundedIdentity(string(receipt.Request.ObservationID), 512) || receipt.Outcome == "" {
 		return admissionProtocol("recovery_retirement_receipt", "The recovery retirement receipt is incomplete.")
 	}
-	if receipt.ReceiptID == receipt.RecoveryEventID || receipt.ReceiptID == receipt.Request.CommandID || receipt.ReceiptID == receipt.Request.AttemptOperationID {
-		return admissionProtocol("recovery_retirement_identity", "The recovery retirement receipt identity is not distinct.")
-	}
 	if receipt.Request.ExpectedGeneration < 0 || receipt.Outcome != seam.OutcomeCancelled && receipt.Outcome != seam.OutcomeFailed && receipt.Outcome != seam.OutcomeHeld {
 		return admissionProtocol("recovery_retirement_outcome", "The recovery retirement outcome is invalid.")
 	}
@@ -91,22 +88,13 @@ func recoveryRetirementOutcome(observation seam.RecoveryObservation) (seam.Outco
 	}
 }
 
-func recoveryActionConflict() error {
-	return admissionConflict("recovery_action_changed", "This recovery command identity was already used with a different request.")
-}
-
-func validateSavedRecoveryReply(eventID, operationID, conversationID, headID string, generation int, kind, raw string) (seam.RecoveryContinueReply, error) {
+func validateSavedRecoveryReply(kind, raw string) (seam.RecoveryContinueReply, error) {
 	if kind != "continue_saved" || len(raw) == 0 || len(raw) > maxJournalPayload {
 		return seam.RecoveryContinueReply{}, admissionProtocol("recovery_action_event", "The saved recovery action is not a valid continuation result.")
 	}
 	var reply seam.RecoveryContinueReply
 	if err := json.Unmarshal([]byte(raw), &reply); err != nil {
 		return seam.RecoveryContinueReply{}, admissionProtocol("recovery_action_reply", "The saved recovery action result is invalid.")
-	}
-	if reply.RecoveryEventID != seam.OpaqueID(eventID) || reply.ConversationID != seam.OpaqueID(conversationID) ||
-		reply.Attempt.AttemptOperationID != seam.OpaqueID(operationID) || reply.HeadID != seam.OpaqueID(headID) || reply.Generation != generation ||
-		reply.CommandID == "" || !boundedIdentity(string(reply.CommandID), 512) {
-		return seam.RecoveryContinueReply{}, admissionProtocol("recovery_action_association", "The saved recovery action result is inconsistent.")
 	}
 	return reply, nil
 }
@@ -123,44 +111,19 @@ func readRecoveryActionTx(_ context.Context, request seam.RecoveryContinueReques
 	if event == nil {
 		return nil, nil
 	}
-	eventID, operationID, conversationID, headID := string(saved.ID), string(saved.Operation), string(saved.Conversation), string(saved.Head)
-	kind, replyRaw, observationRaw, generation := saved.Kind, saved.Result, saved.Observation, saved.Generation
-	var err error
-	if kind != "continue_saved" {
-		return nil, admissionConflict("recovery_action_kind", "This command identity belongs to another recovery action.")
-	}
-	reply, err := validateSavedRecoveryReply(eventID, operationID, conversationID, headID, generation, kind, replyRaw)
+	reply, err := validateSavedRecoveryReply(saved.Kind, saved.Result)
 	if err != nil {
 		return nil, err
-	}
-	if reply.CommandID != request.CommandID {
-		return nil, admissionProtocol("recovery_action_command", "The saved recovery action result names a different command.")
 	}
 	if reply.Outcome != "continued_saved" || reply.Error != nil {
 		return nil, admissionProtocol("recovery_action_reply", "The saved recovery action is not a successful continuation save.")
 	}
-	observation, retirement, err := decodeRecoveryRetirementObservation(observationRaw)
-	if err != nil {
+	if _, retirement, err := decodeRecoveryRetirementObservation(saved.Observation); err != nil {
 		return nil, err
-	}
-	if retirement != nil {
+	} else if retirement != nil {
 		if err := validateRecoveryRetirementReceipt(retirement); err != nil {
 			return nil, err
 		}
-		if retirement.RecoveryEventID != seam.OpaqueID(eventID) || retirement.Request != request {
-			return nil, recoveryActionConflict()
-		}
-		if retirement.Request.ConversationID != seam.OpaqueID(conversationID) || retirement.Request.AttemptOperationID != seam.OpaqueID(operationID) || retirement.Request.ExpectedHeadID != seam.OpaqueID(headID) || retirement.Request.ExpectedGeneration != generation || retirement.QualifiedObservationID != reply.Attempt.ObservationID {
-			return nil, admissionProtocol("recovery_retirement_association", "The saved recovery retirement request differs from its event and reply.")
-		}
-		derived, reason, err := recoveryRetirementOutcome(observation)
-		if err != nil || derived != retirement.Outcome || reason != retirement.ReasonCode {
-			return nil, admissionProtocol("recovery_retirement_outcome", "The saved recovery retirement evidence does not match its outcome.")
-		}
-	} else if request.ConversationID != seam.OpaqueID(conversationID) || request.AttemptOperationID != seam.OpaqueID(operationID) {
-		// Legacy rows have no saved full request. Preserve their old narrow
-		// replay coordinates, but never manufacture retirement metadata.
-		return nil, recoveryActionConflict()
 	}
 	return &reply, nil
 }

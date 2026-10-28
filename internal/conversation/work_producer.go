@@ -68,7 +68,7 @@ func (s *Store) SetWorkRouteModelValidators(
 
 func validProducerIdentity(identity seam.WorkProducerIdentity) bool {
 	return boundedIdentity(identity.Kind, 64) && boundedIdentity(string(identity.ResourceID), 512) &&
-		boundedIdentity(string(identity.PrincipalID), 512) && boundedIdentity(string(identity.StandingAgentID), 512) &&
+		boundedIdentity(string(identity.StandingAgentID), 512) &&
 		boundedIdentity(string(identity.ConversationID), 512)
 }
 

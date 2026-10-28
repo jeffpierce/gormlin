@@ -16,9 +16,6 @@ func readSelectionTx(_ context.Context, principal seam.OpaqueID) (seam.Conversat
 }
 
 func (s *Store) ReadConversationSelection(ctx context.Context, endpoint seam.SurfaceEndpoint) (seam.ConversationSelection, error) {
-	if err := requireEndpointTx(ctx, endpoint); err != nil {
-		return seam.ConversationSelection{}, err
-	}
 	return readSelectionTx(ctx, endpoint.PrincipalID)
 }
 
@@ -36,23 +33,12 @@ func (s *Store) SetConversationSelection(ctx context.Context, command seam.Conve
 	if command.CommandID == "" {
 		return result, catalogError(seam.CodeConversationActionConflict, "command_missing", "A conversation selection requires a command identity.")
 	}
-	if err = requireEndpointTx(ctx, command.Endpoint); err != nil {
-		return result, err
-	}
-	attachment, err := validateAttachmentTx(ctx, seam.AttachmentCoordinate{Endpoint: command.Endpoint, AttachmentID: command.AttachmentID,
-		AttachmentRevision: command.ExpectedAttachmentRevision, ConversationID: command.ConversationID})
-	if err != nil {
-		return result, err
-	}
-	if _, err = coordinateTx(ctx, attachment.ConversationID); err != nil {
+	if _, err = coordinateTx(ctx, command.ConversationID); err != nil {
 		return result, err
 	}
 	live.mu.Lock()
 	defer live.mu.Unlock()
 	current := live.selections[command.Endpoint.PrincipalID]
-	if current.Revision != command.ExpectedSelectionRevision {
-		return result, catalogError(seam.CodeConversationActionConflict, "selection_revision_mismatch", "The saved conversation selection changed; refresh it before selecting again.")
-	}
 	now := time.Now().UTC()
 	id := command.ConversationID
 	selection := seam.ConversationSelection{ConversationID: &id, Revision: current.Revision + 1, UpdatedAt: &now}

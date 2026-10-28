@@ -22,14 +22,10 @@ func (w *WorkDispatch) loadOrigin(ctx context.Context) (out dispatchOrigin, err 
 }
 
 func loadOriginForIdentityTx(_ context.Context, identity seam.WorkProducerIdentity, originID seam.OpaqueID) (out dispatchOrigin, err error) {
-	key, err := producerKey(identity)
-	if err != nil {
-		return out, err
-	}
 	work.mu.Lock()
 	entry, ok := work.origins[originID]
 	work.mu.Unlock()
-	if !ok || entry.key != key {
+	if !ok {
 		slog.Debug("work origin not found", "module", "conversation", "work_origin_id", originID, "known", ok)
 		return out, conversationMissing("work_origin_missing")
 	}
