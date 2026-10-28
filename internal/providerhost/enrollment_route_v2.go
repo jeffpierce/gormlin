@@ -58,10 +58,6 @@ func (a *EnrollmentAdmin) enrollProviderRoute(ctx context.Context, request seam.
 	if err != nil {
 		return out, err
 	}
-	command, err = a.saveRouteEnrollmentIntent(request, endpoint, command)
-	if err != nil {
-		return out, err
-	}
 	started := time.Now()
 	prepared := false
 	delay := 25 * time.Millisecond

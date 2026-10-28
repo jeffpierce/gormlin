@@ -98,3 +98,13 @@ func hold(message string) error {
 func bounded(op string, err error) error {
 	return startupWrap(seam.CodeConfigInvalid, "provider_"+strings.ReplaceAll(op, " ", "_")+"_invalid", err)
 }
+
+func routeBindingCount(bindings []providerconfig.Binding, routeID string) int {
+	count := 0
+	for _, binding := range bindings {
+		if binding.RouteID == routeID && binding.Enabled {
+			count++
+		}
+	}
+	return count
+}

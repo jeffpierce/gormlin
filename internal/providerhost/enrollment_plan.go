@@ -5,77 +5,10 @@ import (
 	"encoding/json"
 	"path/filepath"
 
-	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/credentialauthority"
-	"github.com/jeffpierce/gormlin/internal/provideractivation"
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
-
-func (a *EnrollmentAdmin) prepareEnrollmentCommand(ctx context.Context, snapshot config.Snapshot, request seam.ProviderEnrollment, endpoint seam.SurfaceEndpoint) (provideractivation.ProviderCommand, error) {
-	var zero provideractivation.ProviderCommand
-	if snapshot.Config.Providers == nil {
-		return zero, enrollmentError(seam.CodeRouteUnavailable, "enrollment_requires_normalized_graph")
-	}
-	routeInfo, ok := enrollmentRouteForRequest(request)
-	if !ok {
-		return zero, enrollmentError(seam.CodeProtocolUnqualified, "enrollment_route_invalid")
-	}
-	desired := snapshot.Config.Providers.Desired.DeepCopy()
-	if err := checkEnrollmentIDs(ctx, desired, request); err != nil {
-		return zero, err
-	}
-	installation, executable, err := a.enrollmentNativeInstallation(ctx, routeInfo, request)
-	if err != nil {
-		return zero, err
-	}
-	if err := appendEnrollmentEntities(&desired, routeInfo, request, executable, installation); err != nil {
-		return zero, err
-	}
-	prior := snapshot
-	command, err := buildNormalizedCommand(ctx, prior, a.resources.Credentials, "", request.CommandID, "gui", &endpoint)
-	if err != nil {
-		return zero, enrollmentError(seam.CodeRouteUnavailable, "enrollment_historical_plan_unavailable")
-	}
-	command.Config.Desired = desired
-	locator := ""
-	if routeInfo.fileSource {
-		// Use the exact revision already admitted by EnrollProvider. Reading a
-		// later config here would let a source locator drift across the CAS.
-		current := snapshot.Config
-		if routeInfo.native {
-			// One sign-in per Codex account: codex_signin_home.go.
-			locator, _, err = codexSignInLocator(ctx, a.resources.Credentials, snapshot, request.AccountID, a.log)
-			if err != nil {
-				return zero, err
-			}
-		} else {
-			locator = current.ClaudeCredentialsPath
-		}
-	}
-	newPlan, err := enrollmentActivationPlan(desired, routeInfo, request, command.Config.CommandID, locator)
-	if err != nil {
-		return zero, err
-	}
-	command.Credentials = append(command.Credentials, newPlan)
-
-	command.GrantRevisions[request.ModelBindingID] = 1
-	generations := map[string]int{}
-	for id, generation := range snapshot.Config.Providers.RouteGenerations {
-		generations[id] = generation
-	}
-	generations[request.RouteInstanceID] = 1
-	if report := desired.Validate(providerconfig.DefaultRegistry()); !report.Valid() {
-		return zero, enrollmentError(seam.CodeConfigInvalid, "enrollment_candidate_invalid")
-	}
-	if tooManyTopologyRows(desired) {
-		return zero, enrollmentError(seam.CodeConfigInvalid, "enrollment_topology_capacity")
-	}
-	if _, _, err = config.ValidateProviderState(config.ProviderState{Desired: desired, RouteGenerations: generations}, providerconfig.DefaultRegistry()); err != nil {
-		return zero, enrollmentError(seam.CodeConfigInvalid, "enrollment_candidate_invalid")
-	}
-	return command, nil
-}
 
 func appendEnrollmentEntities(desired *providerconfig.Desired, route enrollmentRoute, request seam.ProviderEnrollment, executableArg ...any) error {
 	return appendEnrollmentEntitiesWithBinding(desired, route, request, true, executableArg...)
