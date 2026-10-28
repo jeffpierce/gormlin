@@ -6,10 +6,8 @@ type BrowserActor struct {
 	OperationID        OpaqueID  `json:"operation_id"`
 	ConversationID     OpaqueID  `json:"conversation_id"`
 	StandingAgentID    OpaqueID  `json:"standing_agent_id"`
-	PrincipalID        OpaqueID  `json:"principal_id"`
 	HostID             OpaqueID  `json:"host_id"`
 	EndpointID         OpaqueID  `json:"endpoint_id"`
-	EndpointGeneration int64     `json:"endpoint_generation"`
 	AttachmentID       OpaqueID  `json:"attachment_id"`
 	AttachmentRevision int64     `json:"attachment_revision"`
 	AcceptedAt         time.Time `json:"accepted_at"`

@@ -21,7 +21,7 @@ export function TeamsRuntimeDetails({ runtime }: { readonly runtime?: TeamsRunti
     {registration ? <>
       <p>Assigned agent <code>{registration.standing_agent_id}</code></p>
       <p>Conversation <code>{registration.conversation_id}</code></p>
-      <p>Endpoint <code>{registration.endpoint.endpoint_id}</code> · incarnation {registration.endpoint.endpoint_generation}</p>
+      <p>Endpoint <code>{registration.endpoint.endpoint_id}</code></p>
       <p><StatusIndicator state={stateFor(leaseState(registration.state))} showWord={false} /> Lease {registration.state} · expires {stamp(registration.expires_at)}</p>
       <p>Observed {stamp(registration.observed_at)}</p>
     </> : <p className="teamsSurface__muted">Registration: unknown; no active lease was observed.</p>}

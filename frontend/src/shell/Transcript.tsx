@@ -38,7 +38,6 @@ export type TranscriptRole = 'user' | 'assistant';
 export type TranscriptProvenanceKind = 'human' | 'heartbeat' | 'automated';
 export interface TranscriptProvenance {
   readonly kind: TranscriptProvenanceKind;
-  readonly principal_id?: string;
   readonly producer_kind?: string;
   readonly producer_resource_id?: string;
   readonly work_origin_id?: string;
@@ -98,7 +97,7 @@ export type TranscriptSegment<TToolCall = unknown> =
 
 export interface TranscriptInputItemSegment<TToolCall = unknown> {
   readonly kind: 'input-item'; readonly id: string; readonly itemID: string;
-  readonly origin: string; readonly sourceRef?: string; readonly principalID?: string; readonly editedBy?: string;
+  readonly origin: string; readonly sourceRef?: string; readonly editedBy?: string;
   readonly segments: readonly TranscriptSegment<TToolCall>[];
 }
 
@@ -186,7 +185,7 @@ function TranscriptSegmentView<TToolCall>({
   onOpenLink?: (url: string) => void;
 }) {
   if (segment.kind === 'input-item') {
-    const source = segment.origin === 'operator' ? inputLabel({ kind: 'human', principal_id: segment.principalID })
+    const source = segment.origin === 'operator' ? inputLabel({ kind: 'human' })
       : segment.origin === 'agent' ? 'Worker result' : segment.origin === 'job' ? 'Job result' : 'Automated input';
     const label = `${source}${segment.editedBy ? ' · edited by you' : ''}`;
     return <section className="gormlinTranscript__inputItem" aria-label={label} data-inbox-item={segment.itemID}

@@ -33,8 +33,8 @@ export interface BrowserAnswerReferencePayload {
 
 export interface BrowserActor {
   readonly operation_id: string; readonly conversation_id: string; readonly standing_agent_id: string;
-  readonly principal_id: string; readonly host_id: string; readonly endpoint_id: string;
-  readonly endpoint_generation: number; readonly attachment_id: string; readonly attachment_revision: number;
+  readonly host_id: string; readonly endpoint_id: string;
+  readonly attachment_id: string; readonly attachment_revision: number;
   readonly accepted_at: string;
 }
 

@@ -23,7 +23,6 @@ export function createConversationSelectionWriter(client: ConversationSelectionC
       const current = await read();
       const snapshot = await rememberConversationSelection(client, {
         command_id: commandID, conversation_id: conversationID, attachment_id: attachment.attachment_id,
-        expected_attachment_revision: attachment.attachment_revision,
         expected_selection_revision: current?.revision ?? revision,
       });
       if (snapshot !== null) revision = snapshot.revision;

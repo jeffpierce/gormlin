@@ -49,7 +49,7 @@ func (r *Router) routeConversationWorkspace(env Envelope, deps Deps, log *slog.L
 		if request.Action == "read" {
 			_, err = deps.Conversations.ValidateAttachment(ctx, seam.AttachmentCoordinate{
 				Endpoint: request.Endpoint, AttachmentID: request.AttachmentID,
-				AttachmentRevision: request.ExpectedAttachmentRevision, ConversationID: request.ConversationID,
+				ConversationID: request.ConversationID,
 			})
 			if err == nil {
 				var value seam.ConversationWorkspace

@@ -13,7 +13,7 @@ const payload = { schema_version: 'gormlin.review.run-feedback-input.v1', review
   source_set: { run_id: 'run', snapshot_id: 'snapshot', source_set_id: 'whole-set', catalog_revision: 9, digest: 'set-digest' }, feedback: 'Keep both repository changes together.' };
 const item = { item_id: 'canonical-inbox', conversation_id: 'prime-conversation', origin: 'operator', source_ref: 'review feedback',
   content: { blocks: [{ type: 'text', text: JSON.stringify(payload) }] }, state: 'delivered', boundary: 'tool_round', revision: 1, created_at: '2026-10-18T16:00:00Z',
-  provenance: { kind: 'automated', principal_id: 'operator', producer_kind: 'review.feedback', producer_resource_id: 'review-action-task', work_origin_id: 'canonical-inbox', standing_agent_id: 'prime', conversation_id: 'prime-conversation' } };
+  provenance: { kind: 'automated', producer_kind: 'review.feedback', producer_resource_id: 'review-action-task', work_origin_id: 'canonical-inbox', standing_agent_id: 'prime', conversation_id: 'prime-conversation' } };
 const texts = (rows) => rows.flatMap((row) => row.segments.flatMap((segment) => segment.kind === 'input-item' ? segment.segments.map((part) => part.text) : [segment.text])).filter((text) => text !== undefined);
 
 test('host-qualified aggregate feedback shows its actual text once live, cold and in mixed inbox batches', () => {

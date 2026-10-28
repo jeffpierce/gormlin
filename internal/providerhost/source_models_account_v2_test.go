@@ -51,7 +51,7 @@ func TestMultirouteDiscoveryRequiresExactSelection(t *testing.T) {
 }
 
 func TestSourceModelsAccountRouteWireExcludesDiscoveryForm(t *testing.T) {
-	valid := seam.SourceModelsRequest{PrincipalID: "p1", CommandID: "c1", AccountID: "acct-1", RouteInstanceID: "route-2"}
+	valid := seam.SourceModelsRequest{CommandID: "c1", AccountID: "acct-1", RouteInstanceID: "route-2"}
 	if !valid.ValidForm() {
 		t.Fatal("explicit account route was rejected")
 	}
@@ -59,7 +59,7 @@ func TestSourceModelsAccountRouteWireExcludesDiscoveryForm(t *testing.T) {
 	if valid.ValidForm() {
 		t.Fatal("mixed discovery and account routes were admitted")
 	}
-	valid = seam.SourceModelsRequest{PrincipalID: "p1", CommandID: "c1", SourceID: "discovered:one",
+	valid = seam.SourceModelsRequest{CommandID: "c1", SourceID: "discovered:one",
 		Provider: seam.CredentialSourceProvider("openai"), Kind: seam.CredentialSourceKind("environment"), RouteInstanceID: "route-2"}
 	if valid.ValidForm() {
 		t.Fatal("route ID leaked into discovered-source form")

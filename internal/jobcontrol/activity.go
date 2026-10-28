@@ -24,7 +24,7 @@ func (a *Authority) ReadActiveCommandJobs(ctx context.Context) (seam.CommandJobA
 		job := e.job
 		items = append(items, seam.CommandJobActivity{
 			JobTarget: job.JobTarget, Owner: job.Owner,
-			PrincipalID: job.Producer.PrincipalID, HostID: job.Producer.HostID,
+			HostID:      job.Producer.HostID,
 			OperationID: job.Producer.OperationID, StandingAgentID: job.Producer.StandingAgentID,
 			ConversationID:  job.Producer.ConversationID,
 			ProcessComplete: e.processComplete.Load(), Shutdown: e.shutdown.Load(),

@@ -43,7 +43,7 @@ const moneyDecision = (value: unknown, label: string): PolicyMoneyDecision => {
 };
 const park = (value: unknown, label: string): PolicyParkView => {
   const row = obj(value, label), revision = integer(row.revision, `${label}.revision`);
-  return { park_id: text(row.park_id, `${label}.park_id`), principal_id: text(row.principal_id, `${label}.principal_id`),
+  return { park_id: text(row.park_id, `${label}.park_id`),
     conversation_id: text(row.conversation_id, `${label}.conversation_id`), standing_agent_id: text(row.standing_agent_id, `${label}.standing_agent_id`),
     operation_id: text(row.operation_id, `${label}.operation_id`), attempt_id: text(row.attempt_id, `${label}.attempt_id`),
     state: text(row.state, `${label}.state`), reason: text(row.reason, `${label}.reason`), revision,

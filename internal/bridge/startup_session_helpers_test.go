@@ -111,7 +111,7 @@ func startupNormalDeps(lanes *Lanes, authority *fakeAuthority) Deps {
 	return Deps{
 		Authority: authority, Store: &fakeStore{}, Config: &startupConfigStub{},
 		Conversations: &startupConversationsStub{}, Journal: &startupJournalStub{},
-		Endpoint: &seam.SurfaceEndpoint{EndpointID: "endpoint-1", Generation: 1, PrincipalID: "principal-1", HostID: "host-1"},
+		Endpoint: &seam.SurfaceEndpoint{EndpointID: "endpoint-1", PrincipalID: "principal-1", HostID: "host-1"},
 		Lanes:    lanes,
 	}
 }

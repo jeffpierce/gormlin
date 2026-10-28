@@ -45,7 +45,6 @@ func (r *Router) RouteOnboardingAPIKey(env Envelope, handler seam.OnboardingAPIK
 		r.replyError(env, seam.CodeProtocolUnqualified, "API-key Connect requires a complete selected command.", log)
 		return
 	}
-	request.PrincipalID = endpoint.PrincipalID
 	operation, finish := handler.Track(request.CommandID)
 	ok, rejection := lanes.SubmitRecovery(seam.LaneCommand, env.CorrelationID, func(ctx context.Context) {
 		defer finish()

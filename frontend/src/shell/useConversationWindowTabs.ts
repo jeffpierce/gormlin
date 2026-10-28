@@ -208,7 +208,7 @@ export function useConversationWindowTabs(options: {
     const waiting = new AbortController();
     void waitForHostReady(client, waiting.signal).then(async (value) => {
       if (disposed) return;
-      const endpointKey = `${value.endpoint?.endpoint_id ?? ''}:${value.endpoint?.endpoint_generation ?? 0}`;
+      const endpointKey = value.endpoint?.endpoint_id ?? '';
       if (bootstrappedEndpoint.current === endpointKey) return;
       bootstrappedEndpoint.current = endpointKey;
       readyRef.current = value; setReady(value);
@@ -233,8 +233,7 @@ export function useConversationWindowTabs(options: {
   const closeTab = useCallback(async (id: string) => {
     const attachment = current.current[id]?.attachment;
     if (attachment) {
-      await client.conversationDetach({ attachment_id: attachment.attachment_id,
-        expected_attachment_revision: attachment.attachment_revision });
+      await client.conversationDetach({ attachment_id: attachment.attachment_id });
       mutate(id, (item) => ({ ...item, attachment: null, hydrated: false }));
     }
     const nextOrder = order.current.filter((item) => item !== id);

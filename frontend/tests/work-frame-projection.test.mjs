@@ -17,7 +17,7 @@ const { newController, mergeControllerFrames, hydrateController } = await import
 
 const coordinate = { conversation_id: 'parent', standing_agent_id: 'agent', head_id: 'head', generation: 0 };
 const attachment = { attachment_id: 'view', attachment_revision: 1, endpoint_id: 'endpoint',
-  endpoint_generation: 1, conversation_id: 'parent', acknowledged_sequence: 0, closed: false };
+  conversation_id: 'parent', acknowledged_sequence: 0, closed: false };
 const wake = { frame_id: 'wake-frame', conversation_id: 'parent', conversation_sequence: 1,
   operation_id: 'wake-origin-operation', schema_version: 'gormlin.conversation.work-queued.v1',
   created_at: '2026-09-19T06:00:00Z', payload: { input: { blocks: [{ type: 'text', text: 'queued input' }] } } };

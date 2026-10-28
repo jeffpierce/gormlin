@@ -35,7 +35,6 @@ type PolicyParkCheckpoint struct {
 // their original usage-attempt identity; the checkpoint is a separate host port.
 type PolicyParkView struct {
 	ParkID          OpaqueID               `json:"park_id"`
-	PrincipalID     OpaqueID               `json:"principal_id"`
 	ConversationID  OpaqueID               `json:"conversation_id"`
 	StandingAgentID OpaqueID               `json:"standing_agent_id"`
 	OperationID     OpaqueID               `json:"operation_id"`
@@ -51,7 +50,6 @@ type PolicyParkView struct {
 }
 
 type PolicyParkQuery struct {
-	PrincipalID OpaqueID
 	OperationID OpaqueID
 	After       OpaqueID
 	Limit       int

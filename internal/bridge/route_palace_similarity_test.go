@@ -67,7 +67,7 @@ func (r *recordingSimilarity) SimilarityStats(_ context.Context,
 func similarityDeps(t *testing.T, service seam.PalaceSimilarityService) Deps {
 	t.Helper()
 	return Deps{
-		Endpoint: &seam.SurfaceEndpoint{EndpointID: "endpoint-1", Generation: 1,
+		Endpoint: &seam.SurfaceEndpoint{EndpointID: "endpoint-1",
 			PrincipalID: "principal-1", HostID: "host-1"},
 		Lanes:            NewLanes(DefaultLaneConfig(), nil),
 		PalaceSimilarity: service,

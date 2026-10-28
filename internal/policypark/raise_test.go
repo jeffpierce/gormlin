@@ -53,7 +53,7 @@ func TestRaiseReadiesTheHeldTurnUnderTheRaisedRule(t *testing.T) {
 		t.Fatalf("seeded request limit is not active: %+v", live)
 	}
 
-	endpoint := seam.SurfaceEndpoint{EndpointID: seam.NewOpaqueID(), Generation: 1, PrincipalID: seam.NewOpaqueID(), HostID: seam.NewOpaqueID()}
+	endpoint := seam.SurfaceEndpoint{EndpointID: seam.NewOpaqueID(), PrincipalID: seam.NewOpaqueID(), HostID: seam.NewOpaqueID()}
 	store := conversation.NewStore(h, log)
 	store.EnablePolicyParks()
 	store.SetCurrentEndpoint(endpoint)

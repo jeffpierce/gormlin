@@ -44,7 +44,7 @@ export function useWorkspacePanels({ host, usage, enabled, activeSurface, onSele
  useEffect(() => { if (setup.error) announce('polite', setup.error); }, [setup.error, announce]);
  useEffect(() => { if (setup.accessibility.error) announce('polite', setup.accessibility.error); }, [setup.accessibility.error, announce]);
  useEffect(() => { if (setup.modelDefault.error) announce('polite', setup.modelDefault.error); }, [setup.modelDefault.error, announce]);
-  const alerts = useAlertNotifications(host.client, Boolean(host.ready) && setup.phase !== 'setup', host.ready?.endpoint?.principal_id, announce);
+  const alerts = useAlertNotifications(host.client, Boolean(host.ready) && setup.phase !== 'setup', announce);
   const onOpenAdmin = (section: AdminSection) => {
     setAdminSection(section); onSelectSurface('admin');
     requestAnimationFrame(() => (document.getElementById(`admin-section-${section}`) ?? document.getElementById(`admin-${section}-heading`))?.focus());

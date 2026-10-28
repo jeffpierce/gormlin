@@ -50,7 +50,7 @@ func (b *browserWiring) admitBrowserMutation(ctx context.Context, action string)
 	if o == nil {
 		return nil, fmt.Errorf("browser ownership: accepted origin unavailable")
 	}
-	actor := seam.BrowserActor{OperationID: e.OperationID, ConversationID: o.ConversationID, StandingAgentID: e.StandingAgentID, PrincipalID: o.Endpoint.PrincipalID, HostID: o.Endpoint.HostID,
+	actor := seam.BrowserActor{OperationID: e.OperationID, ConversationID: o.ConversationID, StandingAgentID: e.StandingAgentID, HostID: o.Endpoint.HostID,
 		EndpointID: o.Endpoint.EndpointID, AttachmentID: o.AttachmentID, AttachmentRevision: o.AttachmentRevision, AcceptedAt: e.AcceptedAt}
 	b.mu.Lock()
 	binding := browserTargetBinding{handle: b.activeHandle, targetID: b.targetID, generation: b.generation}

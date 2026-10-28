@@ -97,7 +97,7 @@ function PolicyParkCard({ park, controller, focused, onFocused }: { readonly par
       <button type="button" onClick={() => rule('send_once')} disabled={locked || !canRule(park.state)}>Send once</button>
       <button type="button" onClick={() => rule('cancel')} disabled={locked || !canCancel(park.state)}>Cancel</button>
     </div>
-    <details className="policyParkCard__details"><summary>Ruling details</summary><p>{park.reason}</p><p>Operation {park.operation_id} · attempt {park.attempt_id} · revision {park.revision}</p><p>Park {park.park_id} · principal {park.principal_id} · standing agent {park.standing_agent_id} · conversation {park.conversation_id}</p>
+    <details className="policyParkCard__details"><summary>Ruling details</summary><p>{park.reason}</p><p>Operation {park.operation_id} · attempt {park.attempt_id} · revision {park.revision}</p><p>Park {park.park_id} · standing agent {park.standing_agent_id} · conversation {park.conversation_id}</p>
       {candidates.map((item) => <p key={item.key}>{item.label}: {item.rule.window_start} to {item.rule.window_end}</p>)}
       {retained && <p>Command {controller.retained?.command.command_id} · trace {controller.retained?.command.trace_id}</p>}</details>
   </article>;

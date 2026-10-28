@@ -77,7 +77,7 @@ func (r *recordingBridgeBootstrap) Bootstrap(_ context.Context,
 
 func palaceCitationsDeps(citations seam.PalaceCitationsService) Deps {
 	return Deps{
-		Endpoint: &seam.SurfaceEndpoint{EndpointID: "endpoint-1", Generation: 1,
+		Endpoint: &seam.SurfaceEndpoint{EndpointID: "endpoint-1",
 			PrincipalID: "principal-1", HostID: "host-1"},
 		Lanes:           NewLanes(DefaultLaneConfig(), nil),
 		PalaceCitations: citations,
@@ -86,7 +86,7 @@ func palaceCitationsDeps(citations seam.PalaceCitationsService) Deps {
 
 func palaceBootstrapDeps(bootstrap seam.PalaceBootstrapService) Deps {
 	return Deps{
-		Endpoint: &seam.SurfaceEndpoint{EndpointID: "endpoint-1", Generation: 1,
+		Endpoint: &seam.SurfaceEndpoint{EndpointID: "endpoint-1",
 			PrincipalID: "principal-1", HostID: "host-1"},
 		Lanes:           NewLanes(DefaultLaneConfig(), nil),
 		PalaceBootstrap: bootstrap,

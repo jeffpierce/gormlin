@@ -18,7 +18,7 @@ import (
 )
 
 func accountRequest(accountID string) seam.SourceModelsRequest {
-	return seam.SourceModelsRequest{PrincipalID: "p1", CommandID: "c1", AccountID: accountID}
+	return seam.SourceModelsRequest{CommandID: "c1", AccountID: accountID}
 }
 
 // graph is the smallest desired graph that holds one account on one route.
@@ -237,8 +237,8 @@ func TestOnlyOneFormIsAdmitted(t *testing.T) {
 	mixed.AccountID = "acct-1"
 	for name, request := range map[string]seam.SourceModelsRequest{
 		"mixed":      mixed,
-		"neither":    {PrincipalID: "p1", CommandID: "c1"},
-		"no command": {PrincipalID: "p1", AccountID: "acct-1"},
+		"neither":    {CommandID: "c1"},
+		"no command": {AccountID: "acct-1"},
 	} {
 		if request.ValidForm() {
 			t.Fatalf("%s: ValidForm admitted it", name)

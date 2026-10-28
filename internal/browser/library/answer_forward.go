@@ -10,18 +10,18 @@ import (
 )
 
 type AnswerForwardLink struct {
-	PrincipalID, SourceConversationID, SourceOperationID, SourceMessageID string
-	PayloadDigest, AnswerID                                               string
-	Destination                                                           seam.ConversationCoordinate
-	StandingRouteID                                                       seam.OpaqueID
-	StandingRouteRevision                                                 int64
-	AdmittedOperationID                                                   seam.OpaqueID
-	AdmittedAt                                                            time.Time
+	SourceConversationID, SourceOperationID, SourceMessageID string
+	PayloadDigest, AnswerID                                  string
+	Destination                                              seam.ConversationCoordinate
+	StandingRouteID                                          seam.OpaqueID
+	StandingRouteRevision                                    int64
+	AdmittedOperationID                                      seam.OpaqueID
+	AdmittedAt                                               time.Time
 }
 
 // LoadAnswerForwardByAnswer returns the send already admitted for this answer,
 // or nil when the answer was never sent.
-func (s *Store) LoadAnswerForwardByAnswer(_ context.Context, principal, answerID string) (*AnswerForwardLink, error) {
+func (s *Store) LoadAnswerForwardByAnswer(_ context.Context, answerID string) (*AnswerForwardLink, error) {
 	if answerID == "" {
 		return nil, fmt.Errorf("browser answer forward: answer is required")
 	}
@@ -30,7 +30,7 @@ func (s *Store) LoadAnswerForwardByAnswer(_ context.Context, principal, answerID
 
 // LoadAnswerForwardBySource returns the send already admitted for this source
 // operation, or nil when none was.
-func (s *Store) LoadAnswerForwardBySource(_ context.Context, principal, conversation, operation string) (*AnswerForwardLink, error) {
+func (s *Store) LoadAnswerForwardBySource(_ context.Context, conversation, operation string) (*AnswerForwardLink, error) {
 	if conversation == "" || operation == "" {
 		return nil, fmt.Errorf("browser answer forward: source identity is required")
 	}

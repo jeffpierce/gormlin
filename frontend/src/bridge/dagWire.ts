@@ -132,7 +132,7 @@ export interface DAGRunSnapshot extends DAGRunSummary {
 }
 export interface DAGLogExportCommand { readonly command_id: string; readonly run_id: string; readonly expected_run_revision: number }
 export interface DAGLogExportReceipt {
-  readonly schema_version: string; readonly command_id: string; readonly receipt_id: string; readonly principal_id: string;
+  readonly schema_version: string; readonly command_id: string; readonly receipt_id: string;
   readonly run_id: string; readonly run_revision: number; readonly created_at: string; readonly first_sequence: number;
   readonly last_sequence: number; readonly entry_count: number; readonly pruned_through: number; readonly digest: string;
   readonly size: number; readonly media_type: 'application/json'; readonly uri: string; readonly path: string;

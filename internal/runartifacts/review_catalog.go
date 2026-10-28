@@ -23,7 +23,7 @@ func (s *Store) ValidateRunReviewSetTx(ctx context.Context, endpoint seam.Surfac
 }
 
 func (s *Store) resolveRunReviewSet(ctx context.Context, endpoint seam.SurfaceEndpoint, ref seam.RunReviewSetRef) (seam.RunReviewSetSource, error) {
-	out := seam.RunReviewSetSource{Reference: ref, PrincipalID: endpoint.PrincipalID, Repositories: []seam.RunReviewRepositorySource{}}
+	out := seam.RunReviewSetSource{Reference: ref, Repositories: []seam.RunReviewRepositorySource{}}
 	snap, ok := s.mem.snapshot(ref.SnapshotID, ref.RunID)
 	if !ok {
 		return out, artifactError("review_set_stale", "The exact catalog snapshot is no longer available; query the run again.")

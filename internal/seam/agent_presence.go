@@ -52,7 +52,6 @@ type AgentPresenceWithdrawCommand struct {
 
 type AgentPresenceView struct {
 	RegistrationID  OpaqueID        `json:"registration_id"`
-	PrincipalID     OpaqueID        `json:"principal_id"`
 	StandingAgentID OpaqueID        `json:"standing_agent_id"`
 	RouteID         OpaqueID        `json:"route_id"`
 	RouteRevision   int64           `json:"route_revision"`

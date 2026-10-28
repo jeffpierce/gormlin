@@ -22,18 +22,16 @@ type ConversationModelChoice struct {
 
 type SetConversationModelChoiceCommand struct {
 	CatalogActionOwner
-	AttachmentID               OpaqueID         `json:"attachment_id"`
-	ExpectedAttachmentRevision int64            `json:"expected_attachment_revision"`
-	ConversationID             OpaqueID         `json:"conversation_id"`
-	RouteModel                 RouteModelIntent `json:"route_model"`
+	AttachmentID   OpaqueID         `json:"attachment_id"`
+	ConversationID OpaqueID         `json:"conversation_id"`
+	RouteModel     RouteModelIntent `json:"route_model"`
 }
 
 type SetConversationModelEffortCommand struct {
 	CatalogActionOwner
-	AttachmentID               OpaqueID `json:"attachment_id"`
-	ExpectedAttachmentRevision int64    `json:"expected_attachment_revision"`
-	ConversationID             OpaqueID `json:"conversation_id"`
-	Effort                     string   `json:"effort"`
+	AttachmentID   OpaqueID `json:"attachment_id"`
+	ConversationID OpaqueID `json:"conversation_id"`
+	Effort         string   `json:"effort"`
 }
 
 type ConversationModelChoiceStore interface {

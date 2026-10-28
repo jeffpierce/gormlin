@@ -8,10 +8,9 @@ import (
 // GoalAcceptedWorkQuery asks the conversation authority for durable accepted
 // provider operations across this exact goal target chain since creation.
 type GoalAcceptedWorkQuery struct {
-	GoalID      OpaqueID   `json:"goal_id"`
-	PrincipalID OpaqueID   `json:"principal_id"`
-	Target      GoalTarget `json:"target"`
-	CreatedAt   time.Time  `json:"created_at"`
+	GoalID    OpaqueID   `json:"goal_id"`
+	Target    GoalTarget `json:"target"`
+	CreatedAt time.Time  `json:"created_at"`
 }
 
 // GoalAcceptedWorkHistory is complete only when the exact target chain and all

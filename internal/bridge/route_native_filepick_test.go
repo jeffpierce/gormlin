@@ -29,7 +29,7 @@ func filePickDeps(t *testing.T, handler NativeFilePickHandler) (Deps, *Lanes) {
 	t.Helper()
 	lanes := NewLanes(DefaultLaneConfig(), nil)
 	return Deps{
-		Endpoint:       &seam.SurfaceEndpoint{EndpointID: "endpoint-1", Generation: 1, PrincipalID: "principal-1", HostID: "host-1"},
+		Endpoint:       &seam.SurfaceEndpoint{EndpointID: "endpoint-1", PrincipalID: "principal-1", HostID: "host-1"},
 		Lanes:          lanes,
 		NativeFilePick: handler,
 	}, lanes

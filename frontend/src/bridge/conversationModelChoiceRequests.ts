@@ -19,7 +19,6 @@ export interface ConversationModelChoice {
 }
 
 export interface ConversationModelDefault {
-  readonly principal_id: string;
   readonly route_model: RouteModelChoice | null;
   readonly revision: number;
   readonly source: 'global_default' | 'none';
@@ -27,7 +26,6 @@ export interface ConversationModelDefault {
 
 export interface ConversationModelChoiceScope {
   readonly attachment_id: string;
-  readonly expected_attachment_revision: number;
   readonly conversation_id: string;
 }
 
@@ -67,12 +65,12 @@ function parseDefault(value: unknown): ConversationModelDefault {
   const envelope = object(value);
   const raw = object(envelope.model_default);
   const choice = routeModel(raw.route_model);
-  if (!nonempty(raw.principal_id) || !revision(raw.revision)
+  if (!revision(raw.revision)
     || !['global_default', 'none'].includes(String(raw.source))
     || ((raw.source === 'none') !== (choice === null))) {
     throw new Error('The host returned an incomplete principal model default.');
   }
-  return { principal_id: raw.principal_id, route_model: choice, revision: raw.revision,
+  return { route_model: choice, revision: raw.revision,
     source: raw.source as ConversationModelDefault['source'] };
 }
 

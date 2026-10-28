@@ -8,7 +8,6 @@ export interface ConversationSelectionSetRequest {
   readonly command_id: string;
   readonly conversation_id: string;
   readonly attachment_id: string;
-  readonly expected_attachment_revision: number;
   readonly expected_selection_revision: number;
 }
 

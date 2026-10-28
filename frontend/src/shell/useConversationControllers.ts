@@ -118,7 +118,7 @@ export function useConversationControllers(options: UseConversationControllersOp
     const source = current.current[id];
     if (source?.attachment == null) return;
     const mutation = await client.conversationDuplicate({ attachment_id: source.attachment.attachment_id,
-      expected_attachment_revision: source.attachment.attachment_revision, conversation_id: source.coordinate.conversation_id,
+      conversation_id: source.coordinate.conversation_id,
       expected_head_id: source.coordinate.head_id, expected_conversation_generation: source.coordinate.generation,
       title: branchTitle(source.title) });
     await openMutation(mutation, mutation.conversation.conversation_id === id ? source.title : branchTitle(source.title));
@@ -130,7 +130,7 @@ export function useConversationControllers(options: UseConversationControllersOp
     const { throughGeneration, draft, omitted } = request;
     const title = `Branch of ${source.title.replace(/ · Main$/, '')}`;
     const mutation = await client.conversationBranch({ attachment_id: source.attachment.attachment_id,
-      expected_attachment_revision: source.attachment.attachment_revision, conversation_id: source.coordinate.conversation_id,
+      conversation_id: source.coordinate.conversation_id,
       expected_head_id: source.coordinate.head_id, expected_conversation_generation: source.coordinate.generation,
       through_generation: throughGeneration, title, omitted_parts: omitted ? omitted.images + omitted.other : 0 });
     await openMutation(mutation, title);
@@ -150,7 +150,7 @@ export function useConversationControllers(options: UseConversationControllersOp
       if (source?.attachment == null) throw new Error('Conversation is detached; open it in Chat before changing its stream state.');
       const attachment = source.attachment;
       const value = desired ?? !source[field];
-      const mutation = await client.conversationTabPreference({ attachment_id: attachment.attachment_id, expected_attachment_revision: attachment.attachment_revision, conversation_id: source.coordinate.conversation_id, expected_presentation_revision: source.presentationRevision, [field]: value });
+      const mutation = await client.conversationTabPreference({ attachment_id: attachment.attachment_id, conversation_id: source.coordinate.conversation_id, expected_presentation_revision: source.presentationRevision, [field]: value });
       if (!Number.isSafeInteger(mutation.presentation_revision) || (mutation.presentation_revision ?? 0) <= 0 || typeof mutation.muted !== 'boolean' || mutation.muted !== value) throw new Error('Conversation stream state acknowledgement was incomplete. Refresh the saved state.');
       if (mutation.conversation.conversation_id !== id || !sameAttachment(mutation.attachment ?? null, attachment) || !sameAttachment(current.current[id]?.attachment ?? null, attachment)) throw new Error('Conversation attachment changed. Refresh the saved state.');
       write((items) => ({ ...applyPresentationUpdates(items, mutation.presentation_updates), [id]: applyAcknowledgedTarget(items[id], mutation, attachment.attachment_id, attachment.attachment_revision) }));

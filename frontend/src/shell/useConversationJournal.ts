@@ -89,7 +89,7 @@ export function useConversationJournal(client: HostClient,
     if (!alive.current || !before?.hydrated || a == null) return;
     try {
       const choice = await client.conversationModelChoiceRead({ conversation_id: id,
-        attachment_id: a.attachment_id, expected_attachment_revision: a.attachment_revision });
+        attachment_id: a.attachment_id });
       mutate(id, (item) => sameAttachment(item.attachment, a) && sameModelChoiceObservation(item, before)
         ? observedModelChoice(item, choice) : item);
     } catch (error) {

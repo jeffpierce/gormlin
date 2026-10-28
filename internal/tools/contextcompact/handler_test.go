@@ -27,7 +27,7 @@ func (s transcriptStore) LoadTranscript(context.Context, seam.OpaqueID) (seam.Tr
 
 func acceptedContext(callID string) context.Context {
 	origin := &seam.AcceptedOrigin{Kind: seam.WriterKindLocalGUI, AttachmentCoordinate: seam.AttachmentCoordinate{
-		Endpoint:     seam.SurfaceEndpoint{EndpointID: "endpoint", Generation: 2, PrincipalID: "principal", HostID: "host"},
+		Endpoint:     seam.SurfaceEndpoint{EndpointID: "endpoint", PrincipalID: "principal", HostID: "host"},
 		AttachmentID: "attachment", AttachmentRevision: 3, ConversationID: "conversation"}}
 	writer := seam.WriterStamp{Kind: seam.WriterKindLocalGUI, Principal: "agent", OperationID: "operation", UsageAttemptID: "attempt"}
 	ctx := tools.WithExecutionContext(context.Background(), tools.ExecutionContext{OperationID: "operation", ToolCallID: callID,

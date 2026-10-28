@@ -29,7 +29,7 @@ const page = (overrides = {}) => ({ run_id: 'run', snapshot_id: 'snapshot', cata
 const manifestFile = { path: 'same.txt', disposition: 'added', before_sha256: '', after_sha256: 'after', before_mode: '', after_mode: '100644', binary: false, added: 1, removed: 0, sources: [{ ...source, digest: 'source-digest' }] };
 const setRef = { run_id: 'run', snapshot_id: 'snapshot', source_set_id: 'set', catalog_revision: 4, digest: 'set-digest' };
 const proposal = { proposal_id: 'proposal', run_id: 'run', intent: 'Review this job', state: 'proposed', revision: 1, created_at: '2026-10-18T16:00:00Z', digest: 'aggregate-digest',
-  origin: { kind: 'run_review_set', run_review_set: { operator: { endpoint_id: 'endpoint', endpoint_generation: 1, principal_id: 'operator', host_id: 'host' },
+  origin: { kind: 'run_review_set', run_review_set: { operator: { endpoint_id: 'endpoint', principal_id: 'operator', host_id: 'host' },
     parent: { conversation_id: 'parent', standing_agent_id: 'prime', head_id: 'head', generation: 0 }, source_set: setRef, captured_at: '2026-10-18T16:00:00Z' } },
   repository_captures: ['left', 'right'].map((location) => ({ location_id: location, repository: `/${location}`, base_commit: 'base', digest: `${location}-digest`, files: [manifestFile] })) };
 

@@ -19,7 +19,6 @@ type DAGLogExportReceipt struct {
 	SchemaVersion string    `json:"schema_version"`
 	CommandID     OpaqueID  `json:"command_id"`
 	ReceiptID     OpaqueID  `json:"receipt_id"`
-	PrincipalID   OpaqueID  `json:"principal_id"`
 	RunID         OpaqueID  `json:"run_id"`
 	RunRevision   int64     `json:"run_revision"`
 	CreatedAt     time.Time `json:"created_at"`

@@ -6,7 +6,6 @@ export const CONVERSATION_BRANCH = 'gormlin.conversation.branch.v1';
 export interface BranchConversationRequest {
   readonly command_id?: string;
   readonly attachment_id: string;
-  readonly expected_attachment_revision: number;
   readonly conversation_id: string;
   readonly expected_head_id: string;
   readonly expected_conversation_generation: number;
@@ -50,7 +49,7 @@ export function conversationBranchRequests(request: Request) {
       if (!Number.isSafeInteger(payload.through_generation) || payload.through_generation < 0) throw new Error('Branch point must be a saved message.');
       const reply = await request('command', CONVERSATION_BRANCH, {
         command_id: payload.command_id ?? crypto.randomUUID(), attachment_id: payload.attachment_id,
-        expected_attachment_revision: payload.expected_attachment_revision, conversation_id: payload.conversation_id,
+        conversation_id: payload.conversation_id,
         expected_head_id: payload.expected_head_id, expected_conversation_generation: payload.expected_conversation_generation,
         through_generation: payload.through_generation, ...(payload.title === undefined ? {} : { title: payload.title }),
         ...(payload.omitted_parts ? { omitted_parts: payload.omitted_parts } : {}),

@@ -10,9 +10,9 @@ export function renderPendingBatch(chips: readonly PendingInboxChip[]) {
     const blocks = (value as { blocks: { type: string; text?: string }[] }).blocks;
     return [{ id: 'content', role: 'user', segments: blocks.filter((block) => block.type === 'text')
       .map((block, index) => ({ kind: 'text', id: `text-${index}`, text: block.text ?? '' })) }];
-  }, { kind: 'human', principal_id: 'operator' });
+  }, { kind: 'human' });
   const noop = async () => undefined;
   const control: InboxComposerControl = { chips, busy: false, interrupt: noop, escape: () => false,
     edit: noop, remove: noop, retry: noop, restore: noop, pauseEdit: () => undefined, cancelEdit: () => undefined };
-  return renderToStaticMarkup(<Transcript messages={rows} pendingInbox={control} viewerPrincipalId="operator" renderToolCall={() => null} />);
+  return renderToStaticMarkup(<Transcript messages={rows} pendingInbox={control} renderToolCall={() => null} />);
 }

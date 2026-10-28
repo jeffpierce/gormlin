@@ -2,11 +2,6 @@ import type { TranscriptProvenance, TranscriptInputItemSegment } from './Transcr
 import type { ShellMessage, ShellToolCall } from './transcriptModel';
 import { reviewFeedbackContent } from './reviewFeedbackInput';
 
-const itemPrincipal = (item: Record<string, unknown>): string | undefined => {
-  const provenance = item.provenance as TranscriptProvenance | undefined;
-  return typeof provenance?.principal_id === 'string' ? provenance.principal_id : undefined;
-};
-
 // One accepted batch is one visible input group. Its source-labelled sections
 // retain the existing child-result/text/image segments, with no model rewrite.
 export function inboxInputRows(batch: unknown, fallback: unknown, contentRows: (value: unknown) => ShellMessage[], provenance?: TranscriptProvenance): ShellMessage[] {
@@ -28,7 +23,6 @@ export function inboxInputRows(batch: unknown, fallback: unknown, contentRows: (
     kind: 'input-item', id: `input-source-${item.item_id}`, itemID: item.item_id as string, origin: item.origin as string,
     sourceRef: typeof item.source_ref === 'string' ? item.source_ref : undefined,
     editedBy: typeof item.edited_by === 'string' ? item.edited_by : undefined,
-    principalID: item.origin === 'operator' ? itemPrincipal(item) ?? provenance?.principal_id : undefined,
     segments: contentRows(reviewFeedbackContent(item)).flatMap((row) => row.segments).map((segment, index) => ({ ...segment, id: `inbox-${item.item_id}-${index}` })),
   }));
   return [{ id: `inbox-input-${items[0].item_id}`, role: 'user', accumulatedInput: true, inboxItemIDs: items.map((item) => item.item_id as string), segments }];

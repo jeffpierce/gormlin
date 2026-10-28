@@ -15,10 +15,9 @@ type ConversationSelection struct {
 
 type ConversationSelectionCommand struct {
 	CatalogActionOwner
-	AttachmentID               OpaqueID `json:"attachment_id"`
-	ExpectedAttachmentRevision int64    `json:"expected_attachment_revision"`
-	ConversationID             OpaqueID `json:"conversation_id"`
-	ExpectedSelectionRevision  int64    `json:"expected_selection_revision"`
+	AttachmentID              OpaqueID `json:"attachment_id"`
+	ConversationID            OpaqueID `json:"conversation_id"`
+	ExpectedSelectionRevision int64    `json:"expected_selection_revision"`
 }
 
 type ConversationSelectionMutation struct {

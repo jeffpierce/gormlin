@@ -49,7 +49,7 @@ func (r *recordingRecall) RecallMany(_ context.Context, in seam.PalaceRecallMany
 func recallDeps(t *testing.T, service seam.PalaceRecallService) Deps {
 	t.Helper()
 	return Deps{
-		Endpoint:     &seam.SurfaceEndpoint{EndpointID: "endpoint-1", Generation: 1, PrincipalID: "principal-1", HostID: "host-1"},
+		Endpoint:     &seam.SurfaceEndpoint{EndpointID: "endpoint-1", PrincipalID: "principal-1", HostID: "host-1"},
 		Lanes:        NewLanes(DefaultLaneConfig(), nil),
 		PalaceRecall: service,
 	}

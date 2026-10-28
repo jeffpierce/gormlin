@@ -10,7 +10,6 @@ import (
 type CommandJobActivity struct {
 	JobTarget
 	Owner           HostProcessIdentity
-	PrincipalID     OpaqueID
 	HostID          OpaqueID
 	OperationID     OpaqueID
 	StandingAgentID OpaqueID

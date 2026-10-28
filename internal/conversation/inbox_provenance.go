@@ -29,7 +29,7 @@ func (f *flightMemory) provenanceLocked(itemID seam.OpaqueID) *seam.TranscriptPr
 	if producer.Kind == "heartbeat.occurrence" {
 		kind = seam.TranscriptSourceHeartbeat
 	}
-	return &seam.TranscriptProvenance{Kind: kind, PrincipalID: producer.PrincipalID, ProducerKind: producer.Kind,
+	return &seam.TranscriptProvenance{Kind: kind, ProducerKind: producer.Kind,
 		ProducerResourceID: producer.ResourceID, WorkOriginID: itemID, StandingAgentID: producer.StandingAgentID, ConversationID: producer.ConversationID}
 }
 
@@ -50,6 +50,6 @@ func inboxProvenance(raw string, itemID seam.OpaqueID) *seam.TranscriptProvenanc
 	if source.Kind == "heartbeat.occurrence" {
 		kind = seam.TranscriptSourceHeartbeat
 	}
-	return &seam.TranscriptProvenance{Kind: kind, PrincipalID: source.PrincipalID, ProducerKind: source.Kind,
+	return &seam.TranscriptProvenance{Kind: kind, ProducerKind: source.Kind,
 		ProducerResourceID: source.ResourceID, WorkOriginID: source.OriginID, StandingAgentID: source.StandingAgentID, ConversationID: source.ConversationID}
 }

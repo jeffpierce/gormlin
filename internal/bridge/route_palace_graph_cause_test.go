@@ -39,7 +39,7 @@ func (s *stubPalaceGraph) QueryGraph(_ context.Context, in seam.PalaceGraphQuery
 
 func palaceGraphDeps(graph seam.PalaceGraphService) Deps {
 	return Deps{
-		Endpoint: &seam.SurfaceEndpoint{EndpointID: "endpoint-1", Generation: 1,
+		Endpoint: &seam.SurfaceEndpoint{EndpointID: "endpoint-1",
 			PrincipalID: "principal-1", HostID: "host-1"},
 		Lanes:       NewLanes(DefaultLaneConfig(), nil),
 		PalaceGraph: graph,

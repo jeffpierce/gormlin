@@ -41,7 +41,7 @@ func matches(s seam.BrowserOwnership, action string, revision uint64, operation 
 // exact displaced operation, so it cannot revive a different run.
 func (a *Authority) Control(action string, revision uint64, operation seam.OpaqueID, caller seam.SurfaceEndpoint, onResolved ...func(seam.OpaqueID)) error {
 	a.log.Info("browser ownership control admitted", "module", "browser", "action", action,
-		"endpoint_id", caller.EndpointID, "endpoint_generation", caller.Generation,
+		"endpoint_id", caller.EndpointID,
 		"target_id", a.target, "generation", a.generation, "expected_owner_revision", revision,
 		"expected_owner_operation_id", operation)
 	if action == "take_wheel" || action == "stop_agent" {

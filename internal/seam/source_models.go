@@ -50,7 +50,6 @@ const (
 // Exactly one form per request. AccountID together with any discovery
 // coordinate is refused, and so is a request that names neither.
 type SourceModelsRequest struct {
-	PrincipalID     OpaqueID                 `json:"-"`
 	CommandID       OpaqueID                 `json:"command_id"`
 	Force           bool                     `json:"force,omitempty"`
 	SourceID        string                   `json:"source_id,omitempty"`

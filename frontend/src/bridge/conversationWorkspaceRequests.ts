@@ -2,7 +2,6 @@ export const CONVERSATION_WORKSPACE = 'gormlin.conversation.workspace.v1';
 export interface WorkspaceScope {
   readonly conversation_id: string;
   readonly attachment_id: string;
-  readonly expected_attachment_revision: number;
 }
 export interface ConversationWorkspace { readonly conversation_id: string; readonly revision: number; readonly path: string }
 export interface WorkspaceCommand extends WorkspaceScope {

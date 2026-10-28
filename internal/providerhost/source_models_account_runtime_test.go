@@ -62,7 +62,7 @@ func TestAccountListingUsesExactActiveRuntimeCredential(t *testing.T) {
 			RouteGeneration: 4, ConfigRevision: 7,
 			CredentialReferenceID: string(credential.ref)}, nil
 	}
-	reply, err := command.List(ctx, seam.SourceModelsRequest{PrincipalID: "p1", CommandID: "c1", AccountID: "account-a"})
+	reply, err := command.List(ctx, seam.SourceModelsRequest{CommandID: "c1", AccountID: "account-a"})
 	if err != nil {
 		t.Fatal(err)
 	}

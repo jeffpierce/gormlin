@@ -13,7 +13,7 @@ func TestPalaceDatabaseCreateCommandReachesRealStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deps := Deps{Endpoint: &seam.SurfaceEndpoint{EndpointID: "endpoint-1", Generation: 1, PrincipalID: "principal-1", HostID: "host-1"},
+	deps := Deps{Endpoint: &seam.SurfaceEndpoint{EndpointID: "endpoint-1", PrincipalID: "principal-1", HostID: "host-1"},
 		Lanes: NewLanes(DefaultLaneConfig(), nil), PalaceDatabaseCreator: store}
 	post := sendCommand(t, deps, SchemaPalaceDatabaseCreate,
 		map[string]any{"command_id": "bridge-create-agents", "name": "agents", "description": "Agent sources"})
@@ -33,7 +33,7 @@ func TestPalaceDatabaseCreateCommandReachesRealStore(t *testing.T) {
 }
 
 func TestPalaceDatabaseCreateRefusesUnwiredAndWrongKind(t *testing.T) {
-	deps := Deps{Endpoint: &seam.SurfaceEndpoint{EndpointID: "endpoint-1", Generation: 1, PrincipalID: "principal-1", HostID: "host-1"},
+	deps := Deps{Endpoint: &seam.SurfaceEndpoint{EndpointID: "endpoint-1", PrincipalID: "principal-1", HostID: "host-1"},
 		Lanes: NewLanes(DefaultLaneConfig(), nil)}
 	post := sendCommand(t, deps, SchemaPalaceDatabaseCreate,
 		map[string]any{"command_id": "bridge-create-agents", "name": "agents"})

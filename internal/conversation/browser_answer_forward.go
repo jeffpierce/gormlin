@@ -45,7 +45,7 @@ func (s *Store) BrowserAnswerPrime(ctx context.Context, endpoint seam.SurfaceEnd
 		return out, err
 	}
 	out.AnswerID, out.Source = answerID, answer.Source
-	link, err := library.LoadAnswerForwardBySource(ctx, string(endpoint.PrincipalID), ref.ConversationID, ref.OperationID)
+	link, err := library.LoadAnswerForwardBySource(ctx, ref.ConversationID, ref.OperationID)
 	if err != nil {
 		return out, err
 	}
@@ -114,7 +114,7 @@ func (s *Store) admitBrowserAnswerForwardTx(ctx context.Context, cmd seam.SendCo
 		route.Target.HeadID != cmd.ConversationHeadID || route.Target.Generation != cmd.ExpectedConversationGeneration {
 		return journalError(seam.CodeStandingRouteStale, "forward_route_target_changed", "The standing destination changed before Browser answer admission.")
 	}
-	prior, err := library.LoadAnswerForwardBySource(ctx, string(cmd.Origin.Endpoint.PrincipalID), ref.ConversationID, ref.OperationID)
+	prior, err := library.LoadAnswerForwardBySource(ctx, ref.ConversationID, ref.OperationID)
 	if err != nil {
 		return err
 	}
@@ -122,7 +122,7 @@ func (s *Store) admitBrowserAnswerForwardTx(ctx context.Context, cmd seam.SendCo
 		return journalError(seam.CodeConversationActionConflict, "answer_already_forwarded", "This Browser answer already has an admitted destination message.")
 	}
 	return library.InsertAnswerForward(ctx, browserlibrary.AnswerForwardLink{
-		PrincipalID: string(cmd.Origin.Endpoint.PrincipalID), SourceConversationID: ref.ConversationID, SourceOperationID: ref.OperationID,
+		SourceConversationID: ref.ConversationID, SourceOperationID: ref.OperationID,
 		SourceMessageID: answer.Source.MessageID, PayloadDigest: answer.PayloadDigest, AnswerID: fwd.AnswerID,
 		Destination:     seam.ConversationCoordinate{ConversationID: cmd.ConversationID, StandingAgentID: cmd.StandingAgentID, HeadID: cmd.ConversationHeadID, Generation: cmd.ExpectedConversationGeneration},
 		StandingRouteID: fwd.StandingRouteID, StandingRouteRevision: fwd.ExpectedRouteRevision, AdmittedOperationID: accepted.OperationID, AdmittedAt: accepted.CreatedAt,

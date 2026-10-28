@@ -27,20 +27,19 @@ func ProvenanceOf(origin *AcceptedOrigin) *TranscriptProvenance {
 			WorkOriginID: origin.Work.WorkOriginID, StandingAgentID: p.StandingAgentID, ConversationID: p.ConversationID}
 	}
 	if origin.InboxOperator != nil && !*origin.InboxOperator {
-		return &TranscriptProvenance{Kind: TranscriptSourceAutomated, PrincipalID: origin.Endpoint.PrincipalID}
+		return &TranscriptProvenance{Kind: TranscriptSourceAutomated}
 	}
-	return &TranscriptProvenance{Kind: TranscriptSourceHuman, PrincipalID: origin.Endpoint.PrincipalID}
+	return &TranscriptProvenance{Kind: TranscriptSourceHuman}
 }
 
 // TranscriptProvenance is the sanitized source projection exposed to the
 // transcript surface. Raw origin JSON, endpoint details, and input bodies
 // stay inside the conversation authority.
 type TranscriptProvenance struct {
-	Kind TranscriptSourceKind `json:"kind"`
-	PrincipalID        OpaqueID `json:"principal_id,omitempty"`
-	ProducerKind       string   `json:"producer_kind,omitempty"`
-	ProducerResourceID OpaqueID `json:"producer_resource_id,omitempty"`
-	WorkOriginID       OpaqueID `json:"work_origin_id,omitempty"`
-	StandingAgentID    OpaqueID `json:"standing_agent_id,omitempty"`
-	ConversationID     OpaqueID `json:"conversation_id,omitempty"`
+	Kind               TranscriptSourceKind `json:"kind"`
+	ProducerKind       string               `json:"producer_kind,omitempty"`
+	ProducerResourceID OpaqueID             `json:"producer_resource_id,omitempty"`
+	WorkOriginID       OpaqueID             `json:"work_origin_id,omitempty"`
+	StandingAgentID    OpaqueID             `json:"standing_agent_id,omitempty"`
+	ConversationID     OpaqueID             `json:"conversation_id,omitempty"`
 }
