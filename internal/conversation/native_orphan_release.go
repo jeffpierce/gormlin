@@ -20,11 +20,8 @@ func (s *Store) AbandonNativeOrphan(ctx context.Context, cmd seam.OrphanReleaseC
 				"operation_id", cmd.OperationID, "conversation_id", cmd.ConversationID, "cause", err.Error())
 		}
 	}()
-	if !boundedIdentity(string(cmd.CommandID), 512) {
-		return reply, orphanHeld("command_missing", "A native abandonment command identity is required.")
-	}
 	if cmd.Recovery != nil {
-		if err := validateNativeRecoveryAbandonCommand(ctx, s, cmd); err != nil {
+		if err := validateRecoveryActionArguments(*cmd.Recovery, "abandon_native", cmd.OperationID, cmd.ExpectedHeadID, cmd.ObservationID, cmd.ExpectedGeneration, cmd.AcknowledgeUncertainty); err != nil {
 			return reply, err
 		}
 	}
@@ -40,9 +37,6 @@ func (s *Store) AbandonNativeOrphan(ctx context.Context, cmd seam.OrphanReleaseC
 	}
 	if cmd.Recovery != nil {
 		if _, err = s.ValidateWorkerRecoveryInvocationTx(ctx, *cmd.Recovery, true); err != nil {
-			return reply, err
-		}
-		if _, _, err = validateRecoverySourcePrincipal(ctx, cmd.Recovery.Actor, cmd.OperationID); err != nil {
 			return reply, err
 		}
 	}
@@ -65,28 +59,11 @@ func (s *Store) AbandonNativeOrphan(ctx context.Context, cmd seam.OrphanReleaseC
 		return reply, err
 	}
 	frame := seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{ConversationID: cmd.ConversationID}, OperationID: cmd.OperationID, SchemaVersion: seam.SchemaNativeOrphanAbandoned, EventKey: nativeOrphanAction + ":" + string(base.ReceiptID), Payload: raw, CreatedAt: now}
-	if err = validateNativeOrphanFrameTx(ctx, frame); err != nil {
-		return reply, err
-	}
 	if _, err = appendCanonicalFrameTx(ctx, frame, nil); err != nil {
 		return reply, err
 	}
 	s.log.Info("conversation.native_orphan.abandoned", "module", "conversation", "command_id", cmd.CommandID, "operation_id", cmd.OperationID, "receipt_id", base.ReceiptID, "head_advanced", false, "remote_outcome", "unknown")
 	return reply, nil
-}
-
-func validateNativeRecoveryAbandonCommand(ctx context.Context, s *Store, cmd seam.OrphanReleaseCommand) error {
-	if cmd.CommandID != seam.WorkerRecoveryCommandID(*cmd.Recovery) {
-		return recoveryAuthError("worker_recovery_command_identity", "The abandonment command is not the accepted recovery tool command.")
-	}
-	endpoint, err := s.ValidateWorkerRecoveryInvocation(ctx, *cmd.Recovery, false)
-	if err != nil {
-		return err
-	}
-	if endpoint != cmd.Endpoint {
-		return recoveryAuthError("worker_recovery_attachment_owner", "The recovery command endpoint does not match its saved attachment owner.")
-	}
-	return validateRecoveryActionArguments(*cmd.Recovery, "abandon_native", cmd.OperationID, cmd.ExpectedHeadID, cmd.ObservationID, cmd.ExpectedGeneration, cmd.AcknowledgeUncertainty)
 }
 
 var _ seam.NativeOrphanRecovery = (*Store)(nil)

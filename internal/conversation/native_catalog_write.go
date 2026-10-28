@@ -37,7 +37,7 @@ func (s *Store) prepareNativeCatalogTx(ctx context.Context, cmd seam.NativeCatal
 	if err != nil {
 		return err
 	}
-	if cmd.ExpectedFingerprint == "" || cmd.ExpectedFingerprint != candidate.fingerprint {
+	if cmd.ExpectedFingerprint != candidate.fingerprint {
 		return nativeCatalogStale("fingerprint_changed", "The native catalog changed; inspect it again before preparing refresh.")
 	}
 	ref := seam.NativeCatalogRefreshRef{CommandID: cmd.CommandID, ReceiptID: result.ReceiptID, SourceReceiptID: candidate.sourceReceipt,
@@ -74,14 +74,8 @@ func (s *Store) cancelNativeCatalogTx(ctx context.Context, cmd seam.NativeCatalo
 	if stored.state != "pending" {
 		return nativeCatalogStale("refresh_not_pending", "The pending native catalog refresh is no longer pending.")
 	}
-	if stored.conversationID != cmd.ConversationID {
-		return nativeCatalogStale("refresh_conversation", "The pending native catalog refresh belongs to another conversation.")
-	}
 	attachment, err := validateAttachmentTx(ctx, cmd.AttachmentCoordinate)
 	if err != nil {
-		return err
-	}
-	if err := validateNativeCatalogRefreshPrincipalTx(ctx, stored, cmd.Endpoint); err != nil {
 		return err
 	}
 	if !finishNativeCatalogRefresh(cmd.RefreshCommandID, "cancelled", "") {

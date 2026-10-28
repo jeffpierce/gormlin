@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"reflect"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -23,16 +22,10 @@ func (s *Store) ConfirmNativeContextCompaction(ctx context.Context, target seam.
 	}
 	intent, state := c.intent, c.state
 	live.mu.Unlock()
-	if !sameIntentTarget(intent.Target, target) || !reflect.DeepEqual(intent.Decision, decision) {
-		return nil, admissionConflict("native_compaction_intent_changed", "The confirmed compaction does not match its retained intent.")
-	}
 	if state == seam.NativeCompactionConfirmed {
 		checkpoint, err := loadConfirmedCheckpoint(intent)
 		if err != nil {
 			return nil, err
-		}
-		if !reflect.DeepEqual(checkpoint.Observation, observation) {
-			return nil, admissionConflict("native_compaction_confirmation_changed", "The confirmed observation is immutable and cannot be replaced.")
 		}
 		return checkpoint, nil
 	}
@@ -48,9 +41,6 @@ func (s *Store) ConfirmNativeContextCompaction(ctx context.Context, target seam.
 		return nil, admissionProtocol("native_context_checkpoint_bound", "The native checkpoint exceeds its storage bound.")
 	}
 	if err = validateNativeCompactionTarget(ctx, target, true); err != nil {
-		return nil, err
-	}
-	if err = validateNativeContextCheckpoint(ctx, target, cp, true); err != nil {
 		return nil, err
 	}
 	live.mu.Lock()
@@ -70,9 +60,6 @@ func loadConfirmedCheckpoint(intent seam.NativeContextCompactionIntent) (*seam.N
 	for _, cp := range live.checkpoints {
 		if cp.ID != intent.ReservedCheckpointID {
 			continue
-		}
-		if cp.CreatedByOperationID != intent.Target.OperationID || cp.SourceReceiptID != intent.Decision.SourceReceipt {
-			return nil, admissionProtocol("native_context_checkpoint_integrity", "The confirmed checkpoint does not match its retained intent.")
 		}
 		return &cp, nil
 	}

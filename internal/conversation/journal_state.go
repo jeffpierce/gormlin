@@ -24,9 +24,6 @@ func dispatchStatesTx(ctx context.Context, coord seam.AttachmentCoordinate) ([]s
 		if err := json.Unmarshal([]byte(in.OriginJSON), &origin); err != nil {
 			return nil, fmt.Errorf("dispatch state %s: invalid saved origin", view.OperationID)
 		}
-		if origin.Endpoint.EndpointID == "" || origin.Endpoint.Generation < 1 {
-			return nil, fmt.Errorf("dispatch state %s: saved endpoint coordinate missing", view.OperationID)
-		}
 		// Ownership describes the current execution incarnation; the accepted
 		// origin stays immutable when a claim moves execution elsewhere.
 		owner := origin.Endpoint
@@ -35,12 +32,6 @@ func dispatchStatesTx(ctx context.Context, coord seam.AttachmentCoordinate) ([]s
 			return nil, fmt.Errorf("dispatch state %s: current executor qualification failed: %w", view.OperationID, err)
 		}
 		if hasClaim {
-			if !validPolicyExecutorEndpoint(owner) || claimed.PrincipalID != owner.PrincipalID {
-				return nil, policyParkMalformed("dispatch_state_executor_provenance_mismatch", nil)
-			}
-			if _, err := endpointStateTx(ctx, claimed); err != nil {
-				return nil, err
-			}
 			owner = claimed
 		}
 		view.OwningEndpointID = owner.EndpointID

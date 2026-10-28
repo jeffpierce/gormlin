@@ -22,13 +22,3 @@ func nativeCatalogSelectionValid(query seam.NativeCatalogQuery, snapshot seam.Na
 		snapshot.RouteModel.BindingProjection() == snapshot.Binding
 }
 
-func nativeCatalogSourceMatches(receipt seam.Receipt, snapshot seam.NativeCatalogSnapshot) bool {
-	if snapshot.RouteModel == (seam.RouteModelCoordinate{}) {
-		return receipt.ActualRouteModel == nil
-	}
-	return receipt.ActualRouteModel != nil && receipt.ActualBinding != nil &&
-		receipt.ActualRouteModel.RouteModelIntent.Complete() && receipt.ActualRouteModel.ProvenanceValid() &&
-		receipt.ActualRouteModel.BindingProjection() == *receipt.ActualBinding &&
-		sameNativeCatalogModelSelection(receipt.ActualRouteModel.RouteModelIntent, snapshot.RouteModel.RouteModelIntent) &&
-		sameNativeCatalogBinding(receipt.ActualRouteModel.BindingProjection(), snapshot.Binding)
-}

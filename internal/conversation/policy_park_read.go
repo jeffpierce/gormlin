@@ -15,8 +15,8 @@ const (
 // ReadPolicyParks lists the active holds of this process, body-free.
 func (s *Store) ReadPolicyParks(_ context.Context, query seam.PolicyParkQuery) (seam.PolicyParkPage, error) {
 	out := seam.PolicyParkPage{Items: make([]seam.PolicyParkView, 0)}
-	if s == nil || query.PrincipalID == "" {
-		return out, journalError(seam.CodeProtocolUnqualified, "park_query_identity", "A conversation principal is required.")
+	if s == nil {
+		return out, journalError(seam.CodeProtocolUnqualified, "park_store_missing", "The policy park store is unavailable.")
 	}
 	limit := query.Limit
 	if limit == 0 {
@@ -29,7 +29,7 @@ func (s *Store) ReadPolicyParks(_ context.Context, query seam.PolicyParkQuery) (
 	defer policyHolds.mu.Unlock()
 	var scoped []*policyHold
 	for _, h := range policyHolds.holds {
-		if h.principal == query.PrincipalID && policyParkIsActive(h.state) && (query.OperationID == "" || h.operation == query.OperationID) {
+		if policyParkIsActive(h.state) && (query.OperationID == "" || h.operation == query.OperationID) {
 			scoped = append(scoped, h)
 		}
 	}

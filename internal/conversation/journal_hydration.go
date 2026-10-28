@@ -25,7 +25,7 @@ func (s *Store) HydrateConversation(ctx context.Context, coord seam.AttachmentCo
 	}
 	out.SnapshotSequence = journalLatestSequence(string(coord.ConversationID))
 	preference := s.readAgentModelPreference(ctx, coord.Endpoint, coord.ConversationID)
-	choice, err := readModelChoiceTx(ctx, coord.Endpoint.PrincipalID, coord.ConversationID, preference, s.log)
+	choice, err := readModelChoiceTx(ctx, "", coord.ConversationID, preference, s.log)
 	if err != nil {
 		return out, err
 	}

@@ -15,31 +15,23 @@ func (s *Store) BeginPolicyParkRuling(_ context.Context, command seam.PolicyPark
 	if s == nil || !s.policyParksEnabled {
 		return zero, journalError(seam.CodePolicyUnavailable, "policy_park_ruling_unavailable", "Policy park rulings are unavailable.")
 	}
-	if command.CommandID == "" || command.ParkID == "" || command.Endpoint.PrincipalID == "" {
+	if command.CommandID == "" || command.ParkID == "" {
 		return zero, journalError(seam.CodeProtocolUnqualified, "policy_park_ruling_identity", "The policy park ruling is invalid.")
-	}
-	principal := command.Endpoint.PrincipalID
-	digest, _, err := policyRulingCommandDigest(principal, command)
-	if err != nil {
-		return zero, err
 	}
 	policyHolds.mu.Lock()
 	defer policyHolds.mu.Unlock()
-	if prior := policyHolds.rulings[command.CommandID]; prior != nil && prior.owner.PrincipalID == principal {
-		return prior.receipt, nil
-	}
-	if err = validatePolicyRulingCommand(command); err != nil {
+	if err := validatePolicyRulingCommand(command); err != nil {
 		return zero, err
 	}
 	hold := policyHolds.holds[command.ParkID]
 	if hold == nil {
 		return zero, catalogError(seam.CodeConversationMissing, "policy_park_missing", "The pending policy park is no longer available.")
 	}
-	if hold.principal != principal || !policyParkIsActive(hold.state) {
+	if !policyParkIsActive(hold.state) {
 		return zero, catalogError(seam.CodeConversationActionConflict, "policy_park_inactive", "This policy park is no longer active.")
 	}
 	if command.Action == seam.PolicyParkRaise {
-		if err = validatePolicyRulingRaise(command.Raise, hold.usage); err != nil {
+		if err := validatePolicyRulingRaise(command.Raise, hold.usage); err != nil {
 			return zero, err
 		}
 	}
@@ -60,7 +52,7 @@ func (s *Store) BeginPolicyParkRuling(_ context.Context, command seam.PolicyPark
 		prior.touch("superseded", "cancel_requested")
 	}
 	now := time.Now().UTC()
-	ruling := &policyRuling{command: command, owner: hold.owner, digest: digest, receipt: seam.PolicyParkRulingReceipt{
+	ruling := &policyRuling{command: command, owner: hold.owner, receipt: seam.PolicyParkRulingReceipt{
 		CommandID: command.CommandID, ParkID: command.ParkID, OperationID: hold.operation, Action: command.Action,
 		State: "pending", CreatedAt: now, UpdatedAt: now}}
 	switch command.Action {

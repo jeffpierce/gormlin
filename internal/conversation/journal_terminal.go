@@ -8,18 +8,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// validateTerminalFrameTx checks a terminal frame names its own operation.
-func validateTerminalFrameTx(_ context.Context, frame seam.ConversationFrame) error {
-	var result seam.Result
-	if err := json.Unmarshal(frame.Payload, &result); err != nil {
-		return err
-	}
-	if frame.SchemaVersion != seam.SchemaResult || result.OperationID != frame.OperationID || result.ConversationID != frame.ConversationID {
-		return journalError(seam.CodeProtocolUnqualified, "terminal_frame_mismatch", "Terminal frame identity does not match its operation.")
-	}
-	return nil
-}
-
 func appendCommittedResultTx(ctx context.Context, req CommitRequest, commit CommitResult) error {
 	if len(req.Result) == 0 {
 		return nil

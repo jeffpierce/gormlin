@@ -3,7 +3,6 @@ package conversation
 import (
 	"context"
 	"database/sql"
-	"strconv"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -37,36 +36,16 @@ func (s *Store) consumeNativeCatalogRefreshTx(ctx context.Context, cmd seam.Send
 		return nil
 	}
 	ref := *accepted.NativeCatalogRefresh
-	if err := validateAcceptedNativeCatalogSnapshot(accepted, ref.Snapshot); err != nil {
-		return err
-	}
-	revision, err := strconv.ParseUint(accepted.ConfigRevision.String(), 10, 64)
-	if err != nil || revision == 0 || revision != ref.Snapshot.ConfigRevision {
-		return nativeCatalogStale("refresh_config_changed", "The prepared native catalog refresh configuration changed before dispatch.")
-	}
 	query := nativeCatalogQueryForCommand(cmd, ref.Snapshot)
-	candidate, err := qualifyNativeCatalogTx(ctx, query, ref.Snapshot)
-	if err != nil {
-		return err
-	}
-	if err := validateNativeCatalogRefreshRef(ref, candidate, cmd, ref.Snapshot); err != nil {
+	if _, err := qualifyNativeCatalogTx(ctx, query, ref.Snapshot); err != nil {
 		return err
 	}
 	stored, err := loadNativeCatalogRefreshByCommandTx(ctx, ref.CommandID)
 	if err != nil {
 		return err
 	}
-	if !sameNativeCatalogRefreshRef(stored.ref, ref) {
-		return nativeCatalogStale("refresh_reference_changed", "The prepared refresh no longer matches its accepted reference.")
-	}
 	if stored.state != "pending" {
 		return nativeCatalogStale("refresh_not_pending", "The prepared native catalog refresh is no longer pending.")
-	}
-	if err := validateStoredNativeCatalogRefresh(stored, candidate, cmd); err != nil {
-		return err
-	}
-	if err := validateNativeCatalogRefreshPrincipalTx(ctx, stored, cmd.Origin.Endpoint); err != nil {
-		return err
 	}
 	if !finishNativeCatalogRefresh(ref.CommandID, "consumed", accepted.OperationID) {
 		return nativeCatalogStale("refresh_race", "The prepared native catalog refresh changed before dispatch.")
@@ -113,38 +92,3 @@ func loadNativeCatalogRefreshByConversationTx(_ context.Context, conversationID 
 	return nativeCatalogStoredRefresh{}, sql.ErrNoRows
 }
 
-func validateStoredNativeCatalogRefresh(stored nativeCatalogStoredRefresh, candidate nativeCatalogCandidate, cmd seam.SendCommand) error {
-	if stored.conversationID != cmd.ConversationID || stored.attachmentID != cmd.Origin.AttachmentID ||
-		stored.attachmentRev != cmd.Origin.AttachmentRevision || stored.endpoint.EndpointID != cmd.Origin.Endpoint.EndpointID || stored.endpoint.Generation != cmd.Origin.Endpoint.Generation ||
-		stored.expectedHeadID != cmd.ConversationHeadID || stored.expectedGeneration != cmd.ExpectedConversationGeneration ||
-		stored.fingerprint != candidate.fingerprint {
-		return nativeCatalogStale("refresh_coordinates", "The prepared native catalog refresh no longer matches this send.")
-	}
-	return nil
-}
-
-func validateNativeCatalogRefreshPrincipalTx(_ context.Context, stored nativeCatalogStoredRefresh, endpoint seam.SurfaceEndpoint) error {
-	live.mu.Lock()
-	saved, ok := live.endpoints[stored.endpoint.EndpointID]
-	live.mu.Unlock()
-	if !ok || saved.endpoint.Generation != stored.endpoint.Generation {
-		return catalogError(seam.CodeAttachmentStale, "refresh_endpoint_missing", "The native catalog refresh endpoint no longer exists.")
-	}
-	return nil
-}
-
-func validateAcceptedNativeCatalogSnapshot(accepted seam.Accepted, snapshot seam.NativeCatalogSnapshot) error {
-	if accepted.SelectedBinding != snapshot.Binding || accepted.ProviderSnapshot == nil || accepted.ProviderSnapshot.NativeHome != snapshot.NativeHome ||
-		!sameNativeCatalogAcceptedRoute(accepted.SelectedRouteModel, snapshot.RouteModel) {
-		return nativeCatalogStale("accepted_snapshot_changed", "The accepted native catalog snapshot changed before dispatch.")
-	}
-	return nil
-}
-
-func sameNativeCatalogAcceptedRoute(accepted *seam.RouteModelCoordinate, snapshot seam.RouteModelCoordinate) bool {
-	if accepted == nil {
-		return snapshot == (seam.RouteModelCoordinate{})
-	}
-	return accepted.ProvenanceValid() && snapshot.ProvenanceValid() &&
-		sameNativeCatalogRouteCoordinate(*accepted, snapshot)
-}

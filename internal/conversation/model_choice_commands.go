@@ -17,12 +17,12 @@ func routeModelIntentPointer(choice seam.RouteModelIntent) *seam.RouteModelInten
 }
 
 func (s *Store) logModelChoiceCommand(commandID seam.OpaqueID, action string, endpoint seam.SurfaceEndpoint,
-	conversationID seam.OpaqueID, choice seam.RouteModelIntent, revision int64, replay bool) {
+	conversationID seam.OpaqueID, choice seam.RouteModelIntent, revision int64, _ bool) {
 	s.log.Info("conversation.model_choice.command", "module", "conversation", "command_id", commandID,
-		"action", action, "principal_id", endpoint.PrincipalID, "endpoint_id", endpoint.EndpointID,
+		"action", action, "endpoint_id", endpoint.EndpointID,
 		"conversation_id", conversationID, "account_id", choice.AccountID, "route_instance_id", choice.RouteInstanceID,
 		"billing_lane_id", choice.BillingLaneID, "vendor_model_id", choice.VendorModelID,
-		"revision", revision, "replay", replay)
+		"revision", revision)
 }
 
 func (s *Store) logModelChoiceCommandFailure(commandID seam.OpaqueID, action string, endpoint seam.SurfaceEndpoint,
@@ -38,7 +38,7 @@ func (s *Store) logModelChoiceCommandFailure(commandID seam.OpaqueID, action str
 		}
 	}
 	fields := []any{"module", "conversation", "command_id", commandID, "action", action,
-		"principal_id", endpoint.PrincipalID, "endpoint_id", endpoint.EndpointID,
+		"endpoint_id", endpoint.EndpointID,
 		"conversation_id", conversationID, "account_id", choice.AccountID,
 		"route_instance_id", choice.RouteInstanceID, "billing_lane_id", choice.BillingLaneID,
 		"vendor_model_id", choice.VendorModelID, "code", code, "cause", cause}

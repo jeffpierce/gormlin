@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"reflect"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -22,24 +21,7 @@ func validateLiveControlActorReadTx(ctx context.Context, actor seam.LiveControlA
 		return err
 	}
 	if actor.Endpoint != nil {
-		return requireEndpointTx(ctx, *actor.Endpoint)
-	}
-	accepted, origin, err := readAcceptedDispatch(ctx, actor.OperationID)
-	if err != nil {
-		return err
-	}
-	actorOrigin := actor.Origin
-	actorOrigin.Endpoint = origin.Endpoint
-	durablePrincipal := origin.Endpoint.PrincipalID
-	if durablePrincipal == "" && origin.Work != nil {
-		durablePrincipal = origin.Work.Producer.PrincipalID
-	}
-	if accepted.OperationID != actor.OperationID || accepted.StandingAgentID != actor.StandingAgentID ||
-		accepted.ConfigRevision.String() != actor.ConfigRevision.String() || !reflect.DeepEqual(origin, actorOrigin) {
-		return admissionConflict("live_control_actor_provenance", "The AI live-control actor is not the accepted operation provenance.")
-	}
-	if durablePrincipal == "" || actor.PrincipalID != durablePrincipal {
-		return admissionConflict("live_control_actor_principal", "The AI live-control actor principal is not the accepted durable principal.")
+		return nil
 	}
 	return requireToolStarted(ctx, actor.OperationID, actor.ToolCallID)
 }

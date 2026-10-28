@@ -1,27 +1,6 @@
 package conversation
 
-import (
-	"context"
-
-	"github.com/jeffpierce/gormlin/internal/seam"
-)
-
-func qualifyJobProducerExecutor(ctx context.Context, store *Store, hostID seam.OpaqueID, operationID seam.OpaqueID, original seam.SurfaceEndpoint) error {
-	claimed, exists, err := policyExecutionEndpointTx(ctx, operationID)
-	if err != nil {
-		return err
-	}
-	if !exists || claimed.HostID != hostID {
-		return admissionConflict("job_source_host", "The job producer host differs from accepted provenance without a matching executor claim.")
-	}
-	if err := store.requireCurrentPolicyExecutorTx(ctx, operationID); err != nil {
-		return err
-	}
-	if claimed.PrincipalID != original.PrincipalID {
-		return admissionConflict("job_source_host", "The current executor claim has a different accepted principal.")
-	}
-	return nil
-}
+import "github.com/jeffpierce/gormlin/internal/seam"
 
 func acceptedProviderValidationAttribution(actual seam.UsageAttribution, accepted seam.Accepted) (seam.UsageAttribution, error) {
 	if accepted.ProviderSnapshot == nil || accepted.ProviderSnapshot.CredentialReferenceID == "" || accepted.ProviderSnapshot.CredentialGeneration <= 0 {

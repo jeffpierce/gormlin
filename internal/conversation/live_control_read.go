@@ -38,7 +38,7 @@ func (s *Store) Load(ctx context.Context, actor seam.LiveControlActor, commandID
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if !boundedIdentity(string(actor.PrincipalID), 512) || !boundedIdentity(string(commandID), 512) {
+	if !boundedIdentity(string(commandID), 512) {
 		return seam.LiveControlCommand{}, admissionProtocol("live_control_identity", "The live-control lookup identity is invalid.")
 	}
 	if err := validateLiveControlActorReadTx(ctx, actor); err != nil {

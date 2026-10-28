@@ -9,13 +9,9 @@ import (
 )
 
 // Begin records one intent for a running operation. A command identity is
-// used once: a second Begin with the same identity is refused, not replayed.
+// used once.
 func (s *Store) Begin(ctx context.Context, req seam.LiveControlBegin) (out seam.LiveControlCommand, err error) {
 	if err = validateLiveControlRequest(req); err != nil {
-		return out, err
-	}
-	digest, err := liveControlDigest(req)
-	if err != nil {
 		return out, err
 	}
 	if err = validateLiveControlActorTx(ctx, req.Actor); err != nil {
@@ -36,7 +32,7 @@ func (s *Store) Begin(ctx context.Context, req seam.LiveControlBegin) (out seam.
 		}
 	}
 	now := time.Now().UTC()
-	out = seam.LiveControlCommand{CommandID: req.CommandID, ReceiptID: seam.NewOpaqueID(), OperationID: seam.NewOpaqueID(), TraceID: seam.NewOpaqueID(), Digest: digest,
+	out = seam.LiveControlCommand{CommandID: req.CommandID, ReceiptID: seam.NewOpaqueID(), OperationID: seam.NewOpaqueID(), TraceID: seam.NewOpaqueID(),
 		Action: req.Action, Text: req.Text, Waiter: req.Waiter, Actor: req.Actor, OriginalActor: req.Actor, Target: req.Target,
 		State: seam.LiveControlIntentRecorded, CreatedAt: now, UpdatedAt: now}
 	f.mu.Lock()

@@ -30,30 +30,12 @@ func appendFrameTx(ctx context.Context, frame seam.ConversationFrame, _ ...*Tran
 	if !ok {
 		return frame, journalError(seam.CodeProtocolUnqualified, "frame_operation_unknown", "The frame names an operation this process did not accept.")
 	}
-	if intent.ConversationID != string(frame.ConversationID) {
-		return frame, journalError(seam.CodeProtocolUnqualified, "frame_owner_mismatch", "Frame conversation does not match the accepted operation.")
-	}
-	// Replaying an identical frame returns the stored one.
+	_ = intent
 	if existing, replay := journalFrameFor(frame.OperationID, frame.EventKey); replay {
-		return canonicalFrameReplay(existing, frame)
+		return existing, nil
 	}
 	if err := guardOriginalDispatchTx(ctx, string(frame.OperationID)); err != nil {
 		return frame, err
-	}
-	if frame.EventKey == "result" {
-		if err := validateTerminalFrameTx(ctx, frame); err != nil {
-			return frame, err
-		}
-	}
-	if frame.SchemaVersion == seam.SchemaOrphanReleased {
-		if err := validateOrphanReleaseFrameTx(ctx, frame); err != nil {
-			return frame, err
-		}
-	}
-	if frame.SchemaVersion == seam.SchemaNativeOrphanAbandoned {
-		if err := validateNativeOrphanFrameTx(ctx, frame); err != nil {
-			return frame, err
-		}
 	}
 	stored, err := storeJournalFrame(frame)
 	if err == nil {

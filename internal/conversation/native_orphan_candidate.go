@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"reflect"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -26,12 +25,9 @@ func qualifyNativeOrphanTx(_ context.Context, req seam.OrphanInspectRequest, acc
 	if saved.head != req.ExpectedHeadID || saved.state != "pending" {
 		return orphanHeld("native_attempt_not_pending", "The retained native attempt is no longer pending at this conversation head.")
 	}
-	decision, session, savedCommand, authority := saved.attempt.Decision, saved.attempt.Session, saved.attempt.Command, saved.attempt.Authority
+	decision, session, authority := saved.attempt.Decision, saved.attempt.Session, saved.attempt.Authority
 	if authority.OperationID == "" {
 		return orphanHeld("native_authority_missing", "The retained native attempt has no immutable authority coordinates.")
-	}
-	if savedCommand.CommandID != command.CommandID || savedCommand.ConversationID != command.ConversationID || savedCommand.ConversationHeadID != command.ConversationHeadID || savedCommand.ExpectedConversationGeneration != command.ExpectedConversationGeneration || savedCommand.MessageID != command.MessageID || savedCommand.MessageGeneration != command.MessageGeneration || savedCommand.ModelBindingID != command.ModelBindingID || savedCommand.ExecutionMode != command.ExecutionMode || !sameSendRouteIntent(savedCommand.RouteModel, command.RouteModel) || !sameRouteModelIdentity(authority.RouteModel, accepted.SelectedRouteModel) || authority.OperationID != req.OperationID || authority.TraceID != accepted.TraceID || authority.ReceiptID != accepted.ReceiptID || authority.Binding != binding || authority.Binding.AccountID != authority.NativeHome.AccountID || authority.NativeHome.Validate() != nil || authority.CredentialReferenceID == "" || authority.CredentialGeneration <= 0 || decision.NativeHome != authority.NativeHome || decision.CredentialSource == "" || (session.ProviderSessionID == "" && session.ProviderTurnID != "") {
-		return orphanHeld("native_authority_mismatch", "The retained native authority does not match the accepted attempt.")
 	}
 	*out = func() orphanCandidate {
 		copy := *out
@@ -43,5 +39,3 @@ func qualifyNativeOrphanTx(_ context.Context, req seam.OrphanInspectRequest, acc
 	}()
 	return nil
 }
-
-func sameOrphanCandidate(a, b orphanCandidate) bool { return reflect.DeepEqual(a, b) }

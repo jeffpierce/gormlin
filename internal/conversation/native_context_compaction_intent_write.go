@@ -23,9 +23,6 @@ func (s *Store) BeginNativeContextCompaction(ctx context.Context, intent seam.Na
 	}
 	live.mu.Lock()
 	defer live.mu.Unlock()
-	if _, exists := live.compactions[target.OperationID]; exists {
-		return admissionConflict("native_compaction_operation_reused", "This accepted operation already has a native compaction intent and cannot issue again.")
-	}
 	for _, c := range live.compactions {
 		t := c.intent.Target
 		if isUnresolvedCompaction(c.state) && t.ConversationID == target.ConversationID && t.HeadID == target.HeadID &&
@@ -43,9 +40,6 @@ func (s *Store) BeginNativeContextCompaction(ctx context.Context, intent seam.Na
 func (s *Store) ResolveNativeContextCompaction(ctx context.Context, target seam.ContextCheckpointTarget, state string, cause *seam.UnderlyingCause) error {
 	if s == nil {
 		return errors.New("conversation: native context compaction store is unavailable")
-	}
-	if state != seam.NativeCompactionUnknown && state != seam.NativeCompactionRefused {
-		return admissionProtocol("native_compaction_outcome", "The native compaction outcome is invalid.")
 	}
 	if _, err := boundedCompactionCause(cause); err != nil {
 		return err

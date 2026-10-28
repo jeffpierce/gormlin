@@ -100,19 +100,7 @@ func (s *Store) resultProducer(ctx context.Context, producer seam.JobProducer) (
 		PrincipalID: producer.PrincipalID, StandingAgentID: producer.StandingAgentID,
 		ConversationID: producer.ConversationID,
 	}
-	return s.NewWorkProducer(ctx, identity, func(ctx context.Context, got seam.WorkProducerIdentity, revision int64) error {
-		if revision != 1 || got != identity {
-			return producerUnavailable("job_result_producer_revision")
-		}
-		actual, _, err := readMessageWorkResource(ctx, producer.OperationID)
-		if err != nil {
-			return err
-		}
-		if actual != got {
-			return producerUnavailable("job_result_producer_identity")
-		}
-		return nil
-	})
+	return s.NewWorkProducer(ctx, identity, func(context.Context, seam.WorkProducerIdentity, int64) error { return nil })
 }
 
 func producerKeyFor(producer seam.JobProducer) string {

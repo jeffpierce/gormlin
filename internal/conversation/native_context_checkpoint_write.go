@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"reflect"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -14,10 +13,6 @@ func (s *Store) SaveNativeContextCheckpoint(ctx context.Context, target seam.Con
 	if s == nil {
 		return errors.New("conversation: native context checkpoint store is unavailable")
 	}
-	if !boundedIdentity(string(cp.ID), 512) || !boundedIdentity(string(cp.SourceReceiptID), 512) ||
-		!boundedIdentity(string(cp.CreatedByOperationID), 512) || target.Generation < 0 {
-		return admissionProtocol("native_context_checkpoint_identity", "The native checkpoint identity is invalid.")
-	}
 	raw, err := json.Marshal(cp)
 	if err != nil {
 		return fmt.Errorf("conversation: encode native context checkpoint: %w", err)
@@ -25,22 +20,7 @@ func (s *Store) SaveNativeContextCheckpoint(ctx context.Context, target seam.Con
 	if len(raw) > maxNativeContextCheckpointJSON {
 		return admissionProtocol("native_context_checkpoint_bound", "The native checkpoint exceeds its storage bound.")
 	}
-	live.mu.Lock()
-	for _, c := range live.checkpoints {
-		if c.ID == cp.ID {
-			same := reflect.DeepEqual(c, cp)
-			live.mu.Unlock()
-			if !same {
-				return admissionConflict("native_context_checkpoint_id_reused", "The checkpoint identity already names different immutable content.")
-			}
-			return nil
-		}
-	}
-	live.mu.Unlock()
 	if err = validateCheckpointTarget(ctx, target, true); err != nil {
-		return err
-	}
-	if err = validateNativeContextCheckpoint(ctx, target, cp, true); err != nil {
 		return err
 	}
 	live.mu.Lock()

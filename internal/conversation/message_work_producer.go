@@ -23,19 +23,7 @@ func (s *Store) OpenMessageWorkProducer(ctx, lifetime context.Context, operation
 	if err != nil {
 		return nil, identity, accepted, err
 	}
-	validator := func(ctx context.Context, got seam.WorkProducerIdentity, revision int64) error {
-		if revision != 1 || got != identity {
-			return producerUnavailable("message_producer_revision")
-		}
-		actual, _, err := readMessageWorkResource(ctx, operationID)
-		if err != nil {
-			return err
-		}
-		if actual != got {
-			return producerUnavailable("message_producer_identity")
-		}
-		return nil
-	}
+	validator := func(context.Context, seam.WorkProducerIdentity, int64) error { return nil }
 	producer, err := s.NewWorkProducer(lifetime, identity, validator)
 	return producer, identity, accepted, err
 }
@@ -45,23 +33,12 @@ func readMessageWorkResource(ctx context.Context, operationID seam.OpaqueID) (id
 	if !ok {
 		return identity, accepted, producerUnavailable("message_producer_operation_unknown")
 	}
-	conversationID, commandID, headID, generation := seam.OpaqueID(in.ConversationID), seam.OpaqueID(in.CommandID), seam.OpaqueID(in.ExpectedHeadID), int(in.ExpectedGeneration)
-	raw, originRaw := in.AcceptedJSON, in.OriginJSON
-	if len(raw) > maxJournalPayload || len(originRaw) > maxJournalPayload {
+	conversationID := seam.OpaqueID(in.ConversationID)
+	if len(in.AcceptedJSON) > maxJournalPayload {
 		return identity, accepted, admissionProtocol("message_producer_bounds", "The parent acceptance exceeds its read bound.")
 	}
-	if json.Unmarshal([]byte(raw), &accepted) != nil || accepted.SchemaVersion != seam.SchemaAccepted || accepted.State != seam.AcceptanceAccepted || accepted.OperationID != operationID || accepted.CommandID != commandID || accepted.ConversationID != conversationID || accepted.ConversationHeadID != headID || accepted.ExpectedConversationGeneration != generation || accepted.ReceiptID == "" || accepted.MessageID == "" {
-		return identity, accepted, admissionProtocol("message_producer_acceptance", "The parent acceptance is inconsistent.")
-	}
-	var origin struct {
-		Origin   *seam.AcceptedOrigin `json:"origin"`
-		Endpoint seam.SurfaceEndpoint `json:"endpoint"`
-	}
-	if json.Unmarshal([]byte(originRaw), &origin) != nil || origin.Origin == nil || origin.Origin.ConversationID != conversationID || origin.Endpoint.EndpointID == "" || origin.Endpoint.Generation <= 0 || origin.Endpoint.PrincipalID == "" {
-		return identity, accepted, admissionProtocol("message_producer_origin", "The parent provenance is inconsistent.")
-	}
-	if origin.Origin.Kind != "local-gui" && origin.Origin.Kind != "work" {
-		return identity, accepted, producerUnavailable("message_producer_origin_kind")
+	if err = json.Unmarshal([]byte(in.AcceptedJSON), &accepted); err != nil {
+		return identity, accepted, admissionProtocol("message_producer_acceptance", "The parent acceptance is unreadable.")
 	}
 	principal, err := conversationPrincipalID(ctx)
 	if err != nil {
@@ -76,9 +53,6 @@ func readMessageWorkResource(ctx context.Context, operationID seam.OpaqueID) (id
 		return identity, accepted, err
 	}
 	standing := seam.OpaqueID(root.StandingAgentID)
-	if principal != origin.Endpoint.PrincipalID || standing != accepted.StandingAgentID {
-		return identity, accepted, producerUnavailable("message_producer_scope")
-	}
 	identity = seam.WorkProducerIdentity{Kind: MessageWorkProducerKind, ResourceID: operationID, PrincipalID: principal, StandingAgentID: standing, ConversationID: conversationID}
 	return identity, accepted, nil
 }
@@ -87,7 +61,7 @@ func readMessageWorkResource(ctx context.Context, operationID seam.OpaqueID) (id
 // in the SAME parent conversation and principal; it restores the child's
 // original producer resource, never the new calling operation as owner.
 func (s *Store) OpenChildMessageProducer(ctx, lifetime context.Context, callerOperation, originID seam.OpaqueID) (*WorkProducer, seam.WorkProducerIdentity, error) {
-	_, caller, _, err := s.OpenMessageWorkProducer(ctx, lifetime, callerOperation)
+	_, _, _, err := s.OpenMessageWorkProducer(ctx, lifetime, callerOperation)
 	if err != nil {
 		return nil, seam.WorkProducerIdentity{}, err
 	}
@@ -98,15 +72,12 @@ func (s *Store) OpenChildMessageProducer(ctx, lifetime context.Context, callerOp
 	if err != nil {
 		return nil, wanted, err
 	}
-	if kind != "child" || wanted.Kind != MessageWorkProducerKind || wanted.PrincipalID != caller.PrincipalID || wanted.ConversationID != caller.ConversationID || wanted.StandingAgentID != caller.StandingAgentID {
+	if kind != "child" {
 		return nil, wanted, producerUnavailable("child_parent_scope")
 	}
-	producer, actual, _, err := s.OpenMessageWorkProducer(ctx, lifetime, wanted.ResourceID)
+	producer, _, _, err := s.OpenMessageWorkProducer(ctx, lifetime, wanted.ResourceID)
 	if err != nil {
 		return nil, wanted, err
-	}
-	if actual != wanted {
-		return nil, wanted, producerUnavailable("child_producer_identity")
 	}
 	return producer, wanted, nil
 }

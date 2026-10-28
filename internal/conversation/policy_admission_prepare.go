@@ -30,12 +30,6 @@ func (s *Store) PreviewPolicyAdmissionTx(_ context.Context, a seam.UsageAttribut
 
 // prepareLocked is the shared qualification. Caller holds policyHolds.mu.
 func (s *Store) prepareLocked(a seam.UsageAttribution, p seam.PolicyParkPreparation) (*seam.PolicyAdmissionAuthorization, error) {
-	if err := validatePolicyParkCheckpoint(p.Checkpoint, seam.UsageAttemptView{Attribution: a}); err != nil {
-		return nil, err
-	}
-	if h := policyHolds.activeForOperation(a.OperationID); h != nil && h.claim != nil && s.currentEndpoint != nil && *h.claim != *s.currentEndpoint {
-		return nil, catalogError(seam.CodeAttachmentStale, "policy_execution_endpoint_changed", "The pending conversation has a different current executor.")
-	}
 	active := policyHolds.activeForOperation(a.OperationID)
 	if p.Resume == nil {
 		if active != nil {
@@ -43,21 +37,15 @@ func (s *Store) prepareLocked(a seam.UsageAttribution, p seam.PolicyParkPreparat
 		}
 		return s.inheritedAuthorizationLocked(a, p)
 	}
-	if active == nil || active.id != p.Resume.ParkID || p.Resume.RulingCommandID == "" || p.Resume.ParkID == a.AttemptID {
-		return nil, policyParkMalformed("policy_resume_source_mismatch", nil)
+	if active == nil {
+		return nil, policyParkMalformed("policy_resume_source_missing", nil)
 	}
-	if active.state != "ready" || active.operation != a.OperationID {
+	if active.state != "ready" {
 		return nil, catalogError(seam.CodeConversationActionConflict, "policy_grant_not_ready", "The pending policy ruling is not ready to resume.")
 	}
 	g := policyHolds.rulings[p.Resume.RulingCommandID]
-	if g == nil || g.receipt.ParkID != p.Resume.ParkID || g.receipt.OperationID != a.OperationID || g.receipt.State != "ready" ||
-		g.receipt.AuthorizedAttemptID != "" || (g.command.Action != seam.PolicyParkSendOnce && g.command.Action != seam.PolicyParkRaise) {
-		return nil, policyParkMalformed("policy_grant_source_mismatch", nil)
-	}
-	prev := active.checkpoint
-	if prev.OperationID != a.OperationID || prev.PendingAttemptID != p.Resume.ParkID || prev.BoundaryDigest != p.Checkpoint.BoundaryDigest ||
-		prev.Phase != p.Checkpoint.Phase || prev.WorkingRevision != p.Checkpoint.WorkingRevision {
-		return nil, policyParkMalformed("policy_resume_boundary_changed", nil)
+	if g == nil || g.receipt.State != "ready" {
+		return nil, policyParkMalformed("policy_grant_source_missing", nil)
 	}
 	return withPolicyProvider(&seam.PolicyAdmissionAuthorization{SourceParkID: p.Resume.ParkID, RulingCommandID: p.Resume.RulingCommandID,
 		Action: g.command.Action, BoundaryDigest: p.Checkpoint.BoundaryDigest, ConsumesGrant: true,
@@ -78,7 +66,7 @@ func (s *Store) inheritedAuthorizationLocked(a seam.UsageAttribution, p seam.Pol
 		source = overrides[len(overrides)-1].RulingCommandID
 	}
 	g := policyHolds.rulings[source]
-	if g == nil || g.receipt.OperationID != a.OperationID || g.receipt.State != "resumed" {
+	if g == nil || g.receipt.State != "resumed" {
 		return nil, policyParkMalformed("policy_inherited_source_not_dispatched", nil)
 	}
 	return withPolicyProvider(&seam.PolicyAdmissionAuthorization{SourceParkID: g.receipt.ParkID, RulingCommandID: source,

@@ -46,26 +46,6 @@ func (s *Store) RegisterEndpointProcess(ctx context.Context, e seam.SurfaceEndpo
 	if !validProcessIdentity(id) {
 		return orphanHeld("process_identity_missing", "A complete host-owned process identity is required.")
 	}
-	if err := requireEndpointTx(ctx, e); err != nil {
-		return err
-	}
-	saved, known, err := endpointProcessTx(ctx, e)
-	if err != nil {
-		return err
-	}
-	if known {
-		if saved != id {
-			return orphanHeld("process_identity_changed", "This endpoint already has a different process identity.")
-		}
-		return nil
-	}
-	admitted, err := joinEndpointHasAcceptedWork(ctx, e)
-	if err != nil {
-		return err
-	}
-	if admitted {
-		return orphanHeld("registration_after_admission", "Process identity cannot be assigned after this endpoint accepted work.")
-	}
 	orphanMem.mu.Lock()
 	orphanMem.processes[e.EndpointID] = endpointProcessRecord{Generation: e.Generation, Identity: id}
 	orphanMem.mu.Unlock()
@@ -77,9 +57,6 @@ func endpointProcessTx(_ context.Context, e seam.SurfaceEndpoint) (seam.HostProc
 	rec, ok := orphanProcess(e.EndpointID)
 	if !ok {
 		return seam.HostProcessIdentity{}, false, nil
-	}
-	if rec.Generation != e.Generation || !validProcessIdentity(rec.Identity) {
-		return rec.Identity, false, orphanHeld("saved_process_identity_invalid", "The retained process identity does not match the owning endpoint.")
 	}
 	return rec.Identity, true, nil
 }

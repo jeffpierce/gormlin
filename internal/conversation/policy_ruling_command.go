@@ -1,32 +1,8 @@
 package conversation
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
-
-func policyRulingCommandDigest(principal seam.OpaqueID, command seam.PolicyParkRulingCommand) (string, []byte, error) {
-	canonical := struct {
-		PrincipalID seam.OpaqueID         `json:"principal_id"`
-		CommandID   seam.OpaqueID         `json:"command_id"`
-		ParkID      seam.OpaqueID         `json:"park_id"`
-		Action      seam.PolicyParkAction `json:"action"`
-		Raise       *seam.ConfigPatch     `json:"raise,omitempty"`
-	}{principal, command.CommandID, command.ParkID, command.Action, command.Raise}
-	raw, err := json.Marshal(canonical)
-	if err != nil {
-		return "", nil, err
-	}
-	sum := sha256.Sum256(raw)
-	commandRaw, err := json.Marshal(command)
-	if err != nil {
-		return "", nil, err
-	}
-	return hex.EncodeToString(sum[:]), commandRaw, nil
-}
 
 func validatePolicyRulingCommand(command seam.PolicyParkRulingCommand) error {
 	switch command.Action {

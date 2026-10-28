@@ -126,7 +126,7 @@ func joinAbandonDispatch(_ context.Context, operation, head seam.OpaqueID, gener
 // joinEndpointHasAcceptedWork: whether an endpoint incarnation already owns accepted work.
 func joinEndpointHasAcceptedWork(_ context.Context, e seam.SurfaceEndpoint) (bool, error) {
 	owned := intentsWhere(func(in *dispatchIntent) bool {
-		return in.Origin.Endpoint.EndpointID == e.EndpointID && in.Origin.Endpoint.Generation == e.Generation
+		return in.Origin.Endpoint.EndpointID == e.EndpointID
 	})
 	return len(owned) > 0, nil
 }

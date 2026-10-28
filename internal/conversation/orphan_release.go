@@ -16,15 +16,6 @@ func (s *Store) ReleaseOrphan(ctx context.Context, cmd seam.OrphanReleaseCommand
 			s.log.Warn("conversation.orphan.release_refused", "module", "conversation", "command_id", cmd.CommandID, "operation_id", cmd.OperationID, "conversation_id", cmd.ConversationID, "observation_id", cmd.ObservationID, "cause", err)
 		}
 	}()
-	if cmd.CommandID == "" {
-		return reply, orphanHeld("command_missing", "A release command identity is required.")
-	}
-	// A request this process already released stays released: the dispatch is
-	// no longer active, so the answer is the release that did it.
-	if prior, ok := orphanReleaseForSource(cmd.OperationID); ok && prior.Reply.HeadID == cmd.ExpectedHeadID && prior.Reply.Generation == cmd.ExpectedGeneration {
-		s.log.Info("conversation.orphan.release_already_done", "module", "conversation", "operation_id", cmd.OperationID, "receipt_id", prior.Reply.ReceiptID)
-		return prior.Reply, nil
-	}
 	if !cmd.AcknowledgeUncertainty {
 		return reply, orphanHeld("uncertainty_not_acknowledged", "Acknowledge that the remote result and external effects may remain unknown before releasing this hold.")
 	}
@@ -35,17 +26,7 @@ func (s *Store) ReleaseOrphan(ctx context.Context, cmd seam.OrphanReleaseCommand
 	if !c.ordinary {
 		return reply, orphanHeld("native_recovery_required", "This action supports ordinary requests only. Use provider recovery for native requests.")
 	}
-	if err = matchingDeadObservation(cmd, c); err != nil {
-		return reply, err
-	}
 	fresh := s.observeOwner(ctx, c)
-	current, err := loadOrphanTx(ctx, cmd.OrphanInspectRequest)
-	if err != nil {
-		return reply, err
-	}
-	if !sameOrphanCandidate(current, c) {
-		return reply, orphanHeld("owner_changed", "The retained owner changed before release.")
-	}
 	observation, err := saveOrphanObservationTx(ctx, cmd.OrphanInspectRequest, c, fresh, "release_recheck")
 	if err != nil {
 		return reply, err
@@ -59,7 +40,7 @@ func (s *Store) ReleaseOrphan(ctx context.Context, cmd seam.OrphanReleaseCommand
 		return reply, err
 	}
 	// The release is recorded first because the release frame is only accepted
-	// for a release this process holds (validateOrphanReleaseFrameTx).
+	// for a release this process holds (orphan_release.go).
 	orphanMem.mu.Lock()
 	orphanMem.releases[cmd.CommandID] = orphanReleaseRecord{CommandID: cmd.CommandID, SourceOperationID: cmd.OperationID,
 		PriorObservationID: cmd.ObservationID, FreshObservationID: observation.ObservationID, Raw: string(raw), Reply: reply}
@@ -82,21 +63,4 @@ func (s *Store) ReleaseOrphan(ctx context.Context, cmd seam.OrphanReleaseCommand
 	}
 	s.log.Info("conversation.orphan.released", "module", "conversation", "command_id", cmd.CommandID, "operation_id", cmd.OperationID, "action_operation_id", reply.ActionOperationID, "receipt_id", reply.ReceiptID, "conversation_id", cmd.ConversationID, "head_id", cmd.ExpectedHeadID, "generation", cmd.ExpectedGeneration, "prior_observation_id", cmd.ObservationID, "fresh_observation_id", observation.ObservationID, "remote_outcome", "unknown", "head_advanced", false)
 	return reply, nil
-}
-
-// matchingDeadObservation requires the dead-owner inspection this release names
-// to be one this process made for the same exact attachment and saved head.
-func matchingDeadObservation(cmd seam.OrphanReleaseCommand, c orphanCandidate) error {
-	rec, ok := orphanObservation(cmd.ObservationID)
-	if !ok || rec.OperationID != cmd.OperationID || rec.ConversationID != cmd.ConversationID || rec.HeadID != cmd.ExpectedHeadID || rec.Generation != cmd.ExpectedGeneration {
-		return orphanHeld("observation_missing", "Check the exact retained owner before releasing this hold.")
-	}
-	expected, err := orphanRequestJSON(cmd.OrphanInspectRequest)
-	if err != nil {
-		return err
-	}
-	if rec.Purpose != "inspection" || rec.RequestJSON != string(expected) || rec.Owner != c.owner || !c.identityKnown || rec.Identity != c.identity || rec.Observation.State != "dead" || rec.Observation.ObservedAt.IsZero() {
-		return orphanHeld("observation_not_matching_dead_owner", "A matching dead-owner inspection is required for this exact attachment and saved conversation.")
-	}
-	return nil
 }

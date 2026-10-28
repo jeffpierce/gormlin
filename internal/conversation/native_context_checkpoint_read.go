@@ -11,9 +11,6 @@ func (s *Store) LoadNativeContextCheckpoint(ctx context.Context, target seam.Con
 	if s == nil {
 		return nil, errors.New("conversation: native context checkpoint store is unavailable")
 	}
-	if sourceReceiptID == "" || !boundedIdentity(string(sourceReceiptID), 512) {
-		return nil, admissionProtocol("native_context_checkpoint_source", "The native checkpoint source receipt identity is invalid.")
-	}
 	if err := validateCheckpointTarget(ctx, target, false); err != nil {
 		return nil, err
 	}
@@ -35,9 +32,6 @@ func (s *Store) LoadNativeContextCheckpoint(ctx context.Context, target seam.Con
 	live.mu.Unlock()
 	if found == nil {
 		return nil, nil
-	}
-	if err := validateNativeContextCheckpoint(ctx, target, cp, false); err != nil {
-		return nil, err
 	}
 	return &cp, nil
 }
