@@ -78,11 +78,6 @@ func (s *Store) ReadWindowConversationState(ctx context.Context, endpoint seam.S
 	return readWindowStateTx(ctx, endpoint)
 }
 
-type windowStateReader interface {
-	catalogReader
-	Query(context.Context, string, ...any) (*sql.Rows, error)
-}
-
 func readWindowStateTx(ctx context.Context, endpoint seam.SurfaceEndpoint) (seam.WindowConversationState, error) {
 	if err := requireEndpointTx(ctx, endpoint); err != nil {
 		return seam.WindowConversationState{}, err

@@ -2,15 +2,9 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
-
-type catalogQueryReader interface {
-	catalogReader
-	Query(context.Context, string, ...any) (*sql.Rows, error)
-}
 
 type committedRollovers struct {
 	predecessors map[seam.OpaqueID]seam.ContextRollover

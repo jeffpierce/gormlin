@@ -12,11 +12,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-type nativeCatalogQuerier interface {
-	catalogReader
-	Query(context.Context, string, ...any) (*sql.Rows, error)
-}
-
 type nativeCatalogCandidate struct {
 	conversation  seam.ConversationCoordinate
 	attachment    seam.ConversationAttachment

@@ -3,17 +3,11 @@ package conversation
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
-
-type workingTurnQuerier interface {
-	catalogReader
-	Query(context.Context, string, ...any) (*sql.Rows, error)
-}
 
 // insertWorkingTurnTx records one immutable working turn for an operation.
 // The caller owns accepted-source qualification. Assistant stream coverage is

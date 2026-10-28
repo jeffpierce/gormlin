@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"time"
 
@@ -89,10 +88,6 @@ func targetChainCoordinates(target seam.GoalTarget) ([]seam.ConversationCoordina
 
 func validCoverageCoordinate(coordinate seam.ConversationCoordinate, standing seam.OpaqueID) bool {
 	return coordinate.ConversationID != "" && coordinate.StandingAgentID == standing && coordinate.HeadID != "" && coordinate.Generation >= 0
-}
-
-type goalCoverageReader interface {
-	QueryRow(context.Context, string, ...any) *sql.Row
 }
 
 func validateCoverageCoordinate(ctx context.Context, standing seam.OpaqueID, coordinate seam.ConversationCoordinate) error {
