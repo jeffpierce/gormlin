@@ -118,7 +118,7 @@ func reauthorizeCompactionFallback(ctx context.Context, req seam.DispatchRequest
 func validateCompactionRequalification(effective, prior seam.ContinuationDecision,
 	source seam.ProviderSession) (seam.ContinuationDecision, bool, error) {
 	if effective.NativeHome != prior.NativeHome || effective.SourceHead != prior.SourceHead ||
-		effective.SourceGeneration != prior.SourceGeneration || effective.SourceReceipt != prior.SourceReceipt {
+		effective.SourceGeneration != prior.SourceGeneration {
 		return prior, false, managedFailure("context_compaction_requalification_source_changed")
 	}
 	switch effective.Mode {

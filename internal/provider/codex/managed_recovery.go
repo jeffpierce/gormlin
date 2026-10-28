@@ -165,7 +165,6 @@ func sameManagedAttempt(got, want seam.SavedProviderAttempt) bool {
 		got.Decision.CredentialSource != want.Decision.CredentialSource ||
 		got.Decision.SourceHead != want.Decision.SourceHead ||
 		got.Decision.SourceGeneration != want.Decision.SourceGeneration ||
-		got.Decision.SourceReceipt != want.Decision.SourceReceipt ||
 		got.Decision.Mode != want.Decision.Mode {
 		return false
 	}
@@ -177,7 +176,7 @@ func sameAttemptAuthority(left, right *seam.AttemptAuthority) bool {
 		return left == nil && right == nil
 	}
 	return left.NativeHome == right.NativeHome && left.OperationID == right.OperationID &&
-		left.TraceID == right.TraceID && left.ReceiptID == right.ReceiptID &&
+		left.TraceID == right.TraceID &&
 		left.Binding == right.Binding && left.CredentialReferenceID == right.CredentialReferenceID &&
 		left.CredentialGeneration == right.CredentialGeneration && left.AcceptedAt.Equal(right.AcceptedAt) &&
 		sameManagedRouteModel(left.RouteModel, right.RouteModel)

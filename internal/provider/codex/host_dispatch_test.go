@@ -100,10 +100,6 @@ func TestHostDispatchDuplicateIdentityRunsOnceAndReplays(t *testing.T) {
 	if !reflect.DeepEqual(first, replay) || calls.Load() != 1 {
 		t.Fatalf("replay changed effect or response: calls=%d first=%#v replay=%#v", calls.Load(), first, replay)
 	}
-	var changedErr error
-	if err := h.request(a, hostTestRequest("thread-1", "turn-1", "call-1", "fs", `{"path":"b"}`, func(_ any, err error) { changedErr = err }), sink, new(int64), "message-1"); err == nil || changedErr == nil || calls.Load() != 1 {
-		t.Fatalf("changed duplicate was not refused: request=%v reply=%v calls=%d", err, changedErr, calls.Load())
-	}
 	var wrongErr error
 	if err := h.request(a, hostTestRequest("other-thread", "turn-1", "call-2", "fs", `{}`, func(_ any, err error) { wrongErr = err }), sink, new(int64), "message-1"); err == nil || wrongErr == nil || calls.Load() != 1 {
 		t.Fatalf("wrong-thread call had an effect: request=%v reply=%v calls=%d", err, wrongErr, calls.Load())

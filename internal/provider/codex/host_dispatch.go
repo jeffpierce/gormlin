@@ -15,7 +15,6 @@ const maxHostInFlight = 8
 
 type hostCallState struct {
 	call       seam.ToolCall
-	digest     [32]byte
 	requestKey string
 	replies    []func(*hostCallCompletion, error)
 	response   *hostCallCompletion
