@@ -29,7 +29,7 @@ const reply = (binding = recorded) => ({ attachment, transcript: { ...coordinate
 test('fresh hydration restores exact accepted choice and sequence, including an absent catalog ID', () => {
   const restored = hydrateController(fresh(), reply());
   assert.equal(restored.selectedBindingId, 'native-luna');
-  assert.equal(restored.bindingSelectionInitialized, true);
+  assert.equal(restored.modelChoiceInitialized, true);
   assert.deepEqual(restored.restoredBinding, recorded);
   assert.equal(restored.restoredBindingSequence, 8);
   assert.ok(restoredBindingHold(restored, []));
@@ -38,7 +38,7 @@ test('fresh hydration restores exact accepted choice and sequence, including an 
 
 test('an explicit choice in the latest controller wins over the in-flight hydration', () => {
   for (const selectedBindingId of ['explicit-other', 'anthropic-default']) {
-    const latest = { ...fresh(), selectedBindingId, bindingSelectionInitialized: true };
+    const latest = { ...fresh(), selectedBindingId, modelChoiceInitialized: true };
     const restored = hydrateController(latest, reply());
     assert.equal(restored.selectedBindingId, selectedBindingId);
     assert.equal(restored.restoredBinding, null);
@@ -55,12 +55,14 @@ test('reattachment and subsequent hydration retain initialized choice and draft'
   assert.equal(hydrated.draft, 'retained draft');
 });
 
-test('no-history default initializes once; explicit agent creation also stays explicit', () => {
-  const initialized = hydrateController(fresh(), reply(null));
-  assert.equal(initialized.selectedBindingId, 'anthropic-default');
-  assert.equal(initialized.bindingSelectionInitialized, true);
-  assert.equal(hydrateController(initialized, reply()).selectedBindingId, 'anthropic-default');
-  const explicit = newController(coordinate, attachment, 'Agent', 'agent-default', true);
+test('no-history hydration leaves the choice to the host projection; an explicit choice stays explicit', () => {
+  // The client no longer carries a default binding: with no accepted history and no
+  // host model_choice projection nothing is selected or initialized.
+  const empty = hydrateController(fresh(), reply(null));
+  assert.equal(empty.selectedBindingId, '');
+  assert.equal(empty.modelChoiceInitialized, false);
+  assert.equal(empty.restoredBinding, null);
+  const explicit = { ...fresh(), selectedBindingId: 'agent-default', modelChoiceInitialized: true };
   assert.equal(hydrateController(explicit, reply()).selectedBindingId, 'agent-default');
 });
 
@@ -74,7 +76,7 @@ test('same-ID semantic replacements remain held while route generation may advan
   }
   assert.ok(restoredBindingHold(restored, [{ ...currentBinding, route_instance_id: undefined }]));
   assert.equal(restoredBindingHold(restored, [currentBinding]), null);
-  const explicit = { ...restored, bindingSelectionInitialized: true, restoredBinding: null, restoredBindingSequence: null };
+  const explicit = { ...restored, modelChoiceInitialized: true, restoredBinding: null, restoredBindingSequence: null };
   assert.equal(restoredBindingHold(explicit, [{ ...currentBinding, account_id: 'explicit-new-account' }]), null);
 });
 
