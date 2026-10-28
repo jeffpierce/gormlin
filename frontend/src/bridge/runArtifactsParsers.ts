@@ -97,11 +97,10 @@ export function parseRunArtifactsOpenReceipt(value: unknown, command?: RunArtifa
     ...(row.digest === undefined ? {} : { digest: text(row.digest) }),
     ...(row.path === undefined ? {} : { path: text(row.path) }),
     ...(row.error_code === undefined ? {} : { error_code: text(row.error_code) }) };
-  const replayed = row.replayed === undefined ? undefined : bool(row.replayed);
   if (command && (result.command_id !== command.command_id || result.run_id !== command.run_id || result.artifact_id !== command.artifact_id || result.source_id !== command.source_id || result.location_id !== command.location_id)) invalid();
   if (result.state === 'loaded' && (result.effect !== 'review_diff_loaded' || (command && command.action !== 'diff') || !result.proposal_id || !result.revision || !result.digest || !result.path)) invalid();
   if (result.state === 'launched' && (result.effect !== 'editor_launched' || (command && command.action !== 'open'))) invalid();
   if (result.state === 'failed' && result.effect !== '') invalid();
   if (result.state === 'uncertain' && result.effect !== 'external_effect_unconfirmed') invalid();
-  return { ...result, ...(replayed === undefined ? {} : { replayed }) };
+  return result;
 }

@@ -111,7 +111,6 @@ test('actual Go evidence shapes retain bytes and coverage without inventing comm
     proposal_id: 'proposal', revision: 7, digest: 'exact-review-digest', path: 'same.txt', replayed: true,
     diff: { location_id: 'repo-left', path: 'same.txt', binary: false, added: 1, removed: 0, lines: [] } };
   assert.equal(parseRunArtifactsOpenReceipt(loaded, command).revision, 7);
-  assert.equal(parseRunArtifactsOpenReceipt(loaded, command).replayed, true);
   assert.throws(() => parseRunArtifactsOpenReceipt({ ...loaded, revision: undefined }, command));
   assert.throws(() => parseRunArtifactsOpenReceipt({ ...loaded, location_id: 'repo-right' }, command));
 });

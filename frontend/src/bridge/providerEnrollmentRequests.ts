@@ -73,11 +73,11 @@ export function validEnrollmentSource(x: { readonly route_type_id?: unknown; rea
 
 export function enrollmentReceipt(value: unknown, request: ProviderEnrollment): ProviderEnrollmentReceipt | null {
   const x = object(value);
-  if (!x || !enrollmentText(x.receipt_id) || !Number.isSafeInteger(x.resulting_revision) || Number(x.resulting_revision) < 1
+  if (!x || !Number.isSafeInteger(x.resulting_revision) || Number(x.resulting_revision) < 1
     || !(['command_id', 'account_id', 'route_instance_id', 'model_binding_id', 'credential_reference_id'] as const).every((key) => x[key] === request[key])) return null;
   return { command_id: request.command_id, account_id: request.account_id, route_instance_id: request.route_instance_id,
     model_binding_id: request.model_binding_id, credential_reference_id: request.credential_reference_id,
-    receipt_id: x.receipt_id, resulting_revision: Number(x.resulting_revision) };
+    receipt_id: typeof x.receipt_id === 'string' ? x.receipt_id : '', resulting_revision: Number(x.resulting_revision) };
 }
 
 export function providerEnrollmentRequests(request: Request) {

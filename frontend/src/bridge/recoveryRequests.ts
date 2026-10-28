@@ -40,7 +40,7 @@ export function recoveryRequests(request: Request, adopted?: (reply: RecoveryAdo
         || (value.outcome !== 'adopted_completed' && value.outcome !== 'held') || !object(value.attempt)
         || value.attempt.attempt_operation_id !== payload.attempt_operation_id
         || typeof value.head_id !== 'string' || !Number.isInteger(value.generation)
-        || (value.outcome === 'adopted_completed' && (!value.recovery_operation_id || !value.receipt_id || !value.recovery_event_id))) {
+        || (value.outcome === 'adopted_completed' && (!value.recovery_operation_id ||!value.recovery_event_id))) {
         throw new Error('The recovery save reply is missing the correlated action result.');
       }
       const reply = value as unknown as RecoveryAdoptReply;

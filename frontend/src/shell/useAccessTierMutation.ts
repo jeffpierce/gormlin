@@ -23,13 +23,13 @@ export function useAccessTierMutation(client: HostClient, conversationId: string
     void client.applyConfig({ command_id: commandId, expected_revision: current.config_revision,
       patch: { conversation_permission_tier: { conversation_id: id, ...(tier === null ? {} : { tier }) } } })
       .then((receipt) => {
-        if (receipt.outcome !== 'applied' || receipt.resulting_revision === null) {
+        if (receipt.outcome !== 'applied') {
           throw Object.assign(new Error(receipt.message || 'Gormlin could not save the new access tier.'),
             { code: receipt.error_code ?? 'config_not_applied' });
         }
         void client.uiEvent({ level: 'info', event: 'composer.access_tier.set', surface: 'chat',
           operation_id: receipt.command_id, conversation_id: id, cause: 'composer_access_picker',
-          fields: { decision: 'applied', from: current.tier, to: tier ?? 'default', config_revision: receipt.resulting_revision } }).catch(() => undefined);
+          fields: { decision: 'applied', from: current.tier, to: tier ?? 'default', config_revision: receipt.resulting_revision ?? receipt.observed_revision } }).catch(() => undefined);
       })
       .catch((cause: unknown) => {
         const detail = cause instanceof Error ? cause.message.replace(/^ERR-[A-Z0-9-]+:\s*/, '') : '';

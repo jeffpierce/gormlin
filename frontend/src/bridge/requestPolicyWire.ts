@@ -242,7 +242,6 @@ export interface ConversationPermissionTierPatch { readonly conversation_id: str
 
 export interface ConfigApplyReceipt {
   readonly command_id: string;
-  readonly receipt_id: string;
   readonly expected_revision: number;
   readonly observed_revision: number;
   readonly resulting_revision: number | null;
