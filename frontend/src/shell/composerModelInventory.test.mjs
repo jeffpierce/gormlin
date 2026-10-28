@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { observeComposerModels, successfulModelRefreshIntervalMs } from './composerModelInventory.ts';
+import { readFile } from 'node:fs/promises';
+import ts from 'typescript';
+
+async function moduleURL(path, imports = {}) {
+  const source = await readFile(new URL(path, import.meta.url), 'utf8');
+  let code = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText;
+  for (const [name, url] of Object.entries(imports)) code = code.replaceAll(`'${name}'`, `'${url}'`).replaceAll(`"${name}"`, `"${url}"`);
+  return `data:text/javascript;base64,${Buffer.from(code).toString('base64')}`;
+}
+const { observeComposerModels, successfulModelRefreshIntervalMs } = await import(await moduleURL('./composerModelInventory.ts', { '../bridge/modelInventoryText': await moduleURL('../bridge/modelInventoryText.ts') }));
 
 const route = { account_id: 'account', route_instance_id: 'route', route_type_id: 'provider', generation: 1,
   credential_reference_id: 'credential', enabled: true, availability: 'available' };

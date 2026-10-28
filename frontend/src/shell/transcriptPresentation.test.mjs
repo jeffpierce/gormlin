@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { compactStoppedMessages, representedInboxIDs } from './transcriptPresentation.ts';
-import { inboxInputRows } from './transcriptInboxInput.ts';
+import { readFile } from 'node:fs/promises';
+import ts from 'typescript';
+
+async function moduleURL(path, imports = {}) {
+  const source = await readFile(new URL(path, import.meta.url), 'utf8');
+  let code = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText;
+  for (const [name, url] of Object.entries(imports)) code = code.replaceAll(`'${name}'`, `'${url}'`).replaceAll(`"${name}"`, `"${url}"`);
+  return `data:text/javascript;base64,${Buffer.from(code).toString('base64')}`;
+}
+const { compactStoppedMessages, representedInboxIDs } = await import(await moduleURL('./transcriptPresentation.ts'));
+const { inboxInputRows } = await import(await moduleURL('./transcriptInboxInput.ts', { './reviewFeedbackInput': await moduleURL('./reviewFeedbackInput.ts') }));
 
 const note = '\n\nThis turn was stopped before it finished. The completed work above is kept.';
 const message = (id, operationId, text) => ({ id, role: 'assistant', chronology: { operationId, source: 'baseline' }, segments: [{ kind: 'text', id: `${id}-text`, text }] });

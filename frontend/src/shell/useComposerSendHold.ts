@@ -25,9 +25,7 @@ export function useComposerSendHold(client: HostClient, ready: HostReady | null,
 } {
   const [settings, setSettings] = useState<ComposerRuntimeSettings>({ sendHoldMS: 1500, permissionTier: null, defaultPermissionTier: null, conversationId: null });
   const lastPublished = useRef<PublishedTier>({ conversationId: null, tier: null, revision: null });
-  const endpoint = ready?.endpoint;
-  const identity = endpoint === undefined ? null
-    : [endpoint.host_id, endpoint.principal_id, endpoint.endpoint_id, endpoint.endpoint_generation].join(':');
+  const identity = ready === null ? null : 'host';
   const revision = ready?.config_revision;
 
   useLayoutEffect(() => {

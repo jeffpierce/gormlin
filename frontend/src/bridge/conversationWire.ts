@@ -100,7 +100,7 @@ export interface ConversationHydrationReply {
   readonly snapshot_sequence: number;
   readonly pending_frames: readonly ConversationFrame[];
   readonly legacy_transcript_coverage: boolean;
-  readonly dispatches?: readonly { readonly operation_id: string; readonly command_id: string; readonly state: string; readonly active: boolean; readonly accepted_at: string; readonly effect_started_at: string | null; readonly owning_endpoint_id: string; readonly owning_endpoint_generation: number; readonly same_endpoint: boolean; readonly expected_head_id: string; readonly expected_generation: number }[];
+  readonly dispatches?: readonly { readonly operation_id: string; readonly command_id: string; readonly state: string; readonly active: boolean; readonly accepted_at: string; readonly effect_started_at: string | null; readonly owning_endpoint_id: string; readonly owning_endpoint_generation: number; readonly expected_head_id: string; readonly expected_generation: number }[];
 }
 
 export interface ConversationFramePage {

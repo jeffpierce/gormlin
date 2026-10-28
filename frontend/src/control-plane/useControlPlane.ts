@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { SurfaceEndpoint } from '../bridge/conversationWire';
 import type { DAGMutation, DAGRunStopCommand, DAGSnapshot } from '../bridge/dagWire';
 
 export interface HoldTarget {
@@ -20,10 +19,7 @@ export function controlPlaneError(error: unknown): string {
 
 /** One shell-owned selection and cold snapshot shared by Board, Jobs and Teams.
  * Live worker controls remain separately qualified exact-operation overlays. */
-export function useControlPlane(client: HostClient, enabled: boolean, endpoint?: SurfaceEndpoint) {
-  const scope = endpoint ? JSON.stringify([endpoint.principal_id, endpoint.host_id, endpoint.endpoint_id, endpoint.endpoint_generation]) : '';
-  const scopeRef = useRef(scope);
-  scopeRef.current = scope;
+export function useControlPlane(client: HostClient, enabled: boolean) {
   const [snapshot, setSnapshot] = useState<DAGSnapshot | null>(null);
   const [selectedRunId, setSelectedRunId] = useState('');
   const [selectedTaskId, setSelectedTaskId] = useState('');
@@ -38,7 +34,7 @@ export function useControlPlane(client: HostClient, enabled: boolean, endpoint?:
   const [uncertainStop, setUncertainStop] = useState<DAGRunStopCommand | null>(null);
   const mounted = useRef(false);
   const inFlight = useRef<object | null>(null);
-  const stopInFlight = useRef<{ command: DAGRunStopCommand; principal: string } | null>(null);
+  const stopInFlight = useRef<{ command: DAGRunStopCommand } | null>(null);
   const generation = useRef(0);
   const selection = useRef({ runId: '', before: undefined as number | undefined });
   const holdSelection = useRef(holdQuery);
@@ -55,7 +51,7 @@ export function useControlPlane(client: HostClient, enabled: boolean, endpoint?:
     setSnapshot(null); setSelectedRunId(''); setSelectedTaskId(''); setSelectedHold(null);
     setBeforeSequence(undefined); setHoldQuery(holdSelection.current);
     setError(null); setLoading(false); setStopPending(false); setStopReceipt(null); setStopError(null);
-  }, [scope]);
+  }, []);
   const changeHoldView = useCallback((next: { after?: number; includeSettled: boolean }) => {
     generation.current += 1;
     holdSelection.current = next;
@@ -91,7 +87,7 @@ export function useControlPlane(client: HostClient, enabled: boolean, endpoint?:
   }, []);
 
   const refresh = useCallback(async () => {
-    if (!enabled || !scope || !mounted.current || inFlight.current) return;
+    if (!enabled || !mounted.current || inFlight.current) return;
     const flight = {};
     inFlight.current = flight;
     const token = generation.current;
@@ -102,7 +98,7 @@ export function useControlPlane(client: HostClient, enabled: boolean, endpoint?:
         ...(selected.before === undefined ? {} : { before_sequence: selected.before }),
         ...(holdSelection.current.after === undefined ? {} : { holds_after_sequence: holdSelection.current.after }),
         include_settled_holds: holdSelection.current.includeSettled, limit: 32, hold_limit: 100 });
-      if (!mounted.current || token !== generation.current || scopeRef.current !== scope) return;
+      if (!mounted.current || token !== generation.current) return;
       if (selected.runId && next.run?.run_id !== selected.runId) throw new Error('The host returned a different run; refresh the selected run.');
       setSnapshot(next); setError(null);
       if (!selected.runId && next.runs.length > 0) {
@@ -119,19 +115,19 @@ export function useControlPlane(client: HostClient, enabled: boolean, endpoint?:
               ...(selected.before === undefined ? {} : { before_sequence: selected.before }),
               ...(holdSelection.current.after === undefined ? {} : { holds_after_sequence: holdSelection.current.after }),
               include_settled_holds: holdSelection.current.includeSettled, limit: 32, hold_limit: 100 });
-            if (mounted.current && token === generation.current && scopeRef.current === scope) setSnapshot(withRun);
+            if (mounted.current && token === generation.current) setSnapshot(withRun);
           } catch { /* the next 2s poll retries the now-selected run */ }
         }
       }
     } catch (failure) {
-      if (mounted.current && token === generation.current && scopeRef.current === scope) setError(controlPlaneError(failure));
+      if (mounted.current && token === generation.current) setError(controlPlaneError(failure));
     } finally {
       if (inFlight.current === flight) {
         inFlight.current = null;
-        if (mounted.current && scopeRef.current === scope) setLoading(false);
+        if (mounted.current) setLoading(false);
       }
     }
-  }, [client, enabled, scope]);
+  }, [client, enabled]);
 
   useEffect(() => {
     mounted.current = true;
@@ -143,15 +139,15 @@ export function useControlPlane(client: HostClient, enabled: boolean, endpoint?:
   useEffect(() => { void refresh(); }, [selectedRunId, beforeSequence, holdQuery, refresh]);
 
   const issueStop = useCallback(async (command: DAGRunStopCommand) => {
-    if (!scope || stopInFlight.current) return;
-    const flight = { command, principal: endpoint!.principal_id };
+    if (stopInFlight.current) return;
+    const flight = { command };
     stopInFlight.current = flight; setStopPending(true); setStopError(null);
     try {
       const receipt = await client.stopDAGRun(command);
-      if (!mounted.current || scopeRef.current !== scope) return;
+      if (!mounted.current) return;
       setStopReceipt(receipt); setUncertainStop(null);
     } catch (failure) {
-      if (!mounted.current || scopeRef.current !== scope) return;
+      if (!mounted.current) return;
       setStopError(controlPlaneError(failure));
       const code = typeof failure === 'object' && failure !== null && 'code' in failure ? failure.code : undefined;
       if (!['ERR-DAG-CONFLICT', 'ERR-DAG-INVALID', 'ERR-DAG-HELD', 'ERR-GENERATION-STALE', 'ERR-ATTACHMENT-STALE', 'ERR-CONVERSATION-MISSING'].includes(String(code))) setUncertainStop(command);
@@ -159,10 +155,10 @@ export function useControlPlane(client: HostClient, enabled: boolean, endpoint?:
     } finally {
       if (stopInFlight.current === flight) {
         stopInFlight.current = null;
-        if (mounted.current && scopeRef.current === scope) { setStopPending(false); void refresh(); }
+        if (mounted.current) { setStopPending(false); void refresh(); }
       }
     }
-  }, [client, refresh, scope]);
+  }, [client, refresh]);
   const stopRun = useCallback(() => {
     const run = snapshot?.run;
     if (!enabled || !run || run.run_id !== selection.current.runId || error || uncertainStop || run.stop_requested || ['completed', 'failed', 'cancelled'].includes(run.state)) return;

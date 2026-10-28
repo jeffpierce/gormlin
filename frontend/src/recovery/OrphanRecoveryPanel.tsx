@@ -7,7 +7,7 @@ import { stateFor } from '../state-vocab';
 import './orphanRecovery.css';
 
 export interface RetainedDispatch {
-  readonly operation_id: string; readonly state: string; readonly active: boolean; readonly same_endpoint: boolean;
+  readonly operation_id: string; readonly state: string; readonly active: boolean;
   readonly owning_endpoint_id: string; readonly owning_endpoint_generation: number;
   readonly expected_head_id: string; readonly expected_generation: number;
 }
