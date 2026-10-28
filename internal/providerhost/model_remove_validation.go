@@ -1,10 +1,6 @@
 package providerhost
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -17,16 +13,6 @@ func validRemoveModelRequest(r seam.ProviderModelRemove, endpoint seam.SurfaceEn
 		}
 	}
 	return b.RouteGeneration > 0 && b.ExecutionMode.Valid()
-}
-
-func removeModelRequestDigest(r seam.ProviderModelRemove, principal seam.OpaqueID) string {
-	encoded, _ := json.Marshal(struct {
-		Operation string
-		Request   seam.ProviderModelRemove
-		Principal seam.OpaqueID
-	}{"remove", r, principal})
-	sum := sha256.Sum256(encoded)
-	return hex.EncodeToString(sum[:])
 }
 
 func removeTargetMatches(topology seam.ProviderTopology, r seam.ProviderModelRemove) bool {

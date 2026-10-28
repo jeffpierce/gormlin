@@ -69,7 +69,7 @@ func TestEnrollmentRetainsWrapperAndDiscoveryResolvesItsCurrentExecutable(t *tes
 	authority := config.NewAuthority(config.Config{Providers: &config.ProviderState{Desired: providerconfig.Desired{Routes: []providerconfig.Route{{
 		ID: "route", TypeID: providerconfig.RouteTypeOpenAISubscriptionAppServer, Enabled: true, Settings: settings,
 	}}}}}, slog.Default())
-	discoverer := NewCredentialDiscovery(authority, nil, "", slog.Default())
+	discoverer := NewCredentialDiscovery(authority, nil, slog.Default())
 	row := discoverer.codexRow(context.Background(), "discovery-first-version")
 	if row.Endpoint != first || row.InstallationPath != wrapper || row.State != seam.CredentialSourceFound {
 		t.Fatalf("first discovery row = %+v; want executable %q and locator %q", row, first, wrapper)

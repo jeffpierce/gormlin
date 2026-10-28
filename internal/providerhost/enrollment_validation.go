@@ -1,8 +1,6 @@
 package providerhost
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"net/url"
 	"path/filepath"
@@ -190,15 +188,6 @@ func mustJSON(value any) []byte {
 	return raw
 }
 
-func enrollmentRequestDigest(r seam.ProviderEnrollment, endpoint seam.SurfaceEndpoint) string {
-	raw := mustJSON(struct {
-		Request   seam.ProviderEnrollment
-		Principal seam.OpaqueID
-	}{r, endpoint.PrincipalID})
-	sum := sha256.Sum256(raw)
-	return hex.EncodeToString(sum[:])
-}
-
 func enrollmentError(code seam.Code, cause string) error {
 	message := "Provider connection failed: " + cause + "."
 	switch cause {
@@ -221,4 +210,3 @@ func enrollmentError(code seam.Code, cause string) error {
 		Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction,
 		Message: message, UnderlyingCause: seam.UnderlyingCause{Source: "provider-enrollment", Type: cause, Message: message}}
 }
-

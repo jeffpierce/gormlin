@@ -1,10 +1,6 @@
 package providerhost
 
 import (
-	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -26,57 +22,6 @@ func validModelRequest(r seam.ProviderModelAdd, endpoint seam.SurfaceEndpoint) b
 	}
 	return b.RouteGeneration > 0 && b.ExecutionMode.Valid() &&
 		((r.SelectionSource == "manual" && r.ObservationID == "") || (r.SelectionSource == "discovered" && modelText(r.ObservationID)))
-}
-
-func modelRequestDigest(r seam.ProviderModelAdd, principal seam.OpaqueID) string {
-	encoded, _ := json.Marshal(struct {
-		Operation string
-		Request   seam.ProviderModelAdd
-		Principal seam.OpaqueID
-	}{"add", r, principal})
-	sum := sha256.Sum256(encoded)
-	return hex.EncodeToString(sum[:])
-}
-
-func legacyModelRequestDigest(r seam.ProviderModelAdd, principal seam.OpaqueID) string {
-	encoded, _ := json.Marshal(struct {
-		Request   seam.ProviderModelAdd
-		Principal seam.OpaqueID
-	}{r, principal})
-	sum := sha256.Sum256(encoded)
-	return hex.EncodeToString(sum[:])
-}
-
-func modelBaseMatches(topology seam.ProviderTopology, r seam.ProviderModelAdd) bool {
-	b := r.BaseBinding
-	for _, row := range topology.Bindings {
-		if row.ID == string(b.ModelBindingID) && row.Status == seam.TopologyBindingActivated && row.Enabled &&
-			row.AccountID == string(b.AccountID) && row.RouteID == string(b.RouteInstanceID) && row.RouteTypeID == string(b.RouteTypeID) &&
-			row.RouteGeneration == b.RouteGeneration && row.VendorModelID == b.VendorModelID && row.Mode == b.ExecutionMode &&
-			row.CredentialReferenceID == r.CredentialReferenceID && row.BillingLaneID == r.BillingLaneID {
-			return true
-		}
-	}
-	return false
-}
-
-func (a *ModelAdmin) validateModelSelection(ctx context.Context, r seam.ProviderModelAdd) error {
-	if r.SelectionSource == "manual" {
-		return nil
-	}
-	if a.resources.ModelDiscovery == nil {
-		return modelError(seam.CodeRouteUnavailable, "model_inventory_unavailable")
-	}
-	snapshot, err := a.resources.ModelDiscovery.Read(ctx, r.BaseBinding)
-	if err != nil || !snapshot.Current || snapshot.Stale || snapshot.Refreshing || snapshot.ObservedConfigurationRevision != r.ExpectedRevision || snapshot.LastSuccess == nil || string(snapshot.LastSuccess.ID) != r.ObservationID {
-		return modelError(seam.CodeConfigStale, "model_inventory_changed")
-	}
-	for _, row := range snapshot.LastSuccess.Models {
-		if row.ID == r.VendorModelID {
-			return nil
-		}
-	}
-	return modelError(seam.CodeConfigConflict, "model_not_available_in_inventory")
 }
 
 func modelError(code seam.Code, cause string) error {

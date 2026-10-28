@@ -2,8 +2,6 @@ package providerhost
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"log/slog"
 	"syscall"
@@ -31,8 +29,6 @@ func NewAPIKeyConnector(db *homes.Homes, authority *config.Authority, resources 
 			return out, err
 		}
 		enrollment := seam.ProviderRouteEnrollment{CommandID: request.CommandID, RouteTypeID: route, ExecutionMode: seam.ExecutionModeOrdinary, AccountID: request.AccountID, AccountLabel: request.AccountLabel, AccountPurpose: request.AccountPurpose, BillingLaneID: request.BillingLaneID, BillingLaneLabel: request.BillingLaneLabel, RouteInstanceID: request.RouteInstanceID, RouteLabel: request.RouteLabel, CredentialSourceID: request.CredentialSourceID, CredentialSourceKind: kind, CredentialReferenceID: request.CredentialReferenceID, BaseURL: base}
-		keyHash := sha256.Sum256(secret)
-		intentHash := sha256.Sum256([]byte(seam.OnboardingAPIKeySchema + "/connect/" + routeEnrollmentDigest(enrollment, endpoint) + "/" + hex.EncodeToString(keyHash[:])))
 		inventory := seam.APIKeyInventory{Models: []seam.ProviderModel{}, Cause: "inventory_not_observed"}
 		before := func(op context.Context) error {
 			if resources == nil || resources.ProtectedMaterial == nil {
@@ -75,7 +71,7 @@ func NewAPIKeyConnector(db *homes.Homes, authority *config.Authority, resources 
 			}
 			return nil
 		}
-		receipt, err := admin.enrollProviderRoute(ctx, enrollment, endpoint, hex.EncodeToString(intentHash[:]), before)
+		receipt, err := admin.enrollProviderRoute(ctx, enrollment, endpoint, before)
 		if err != nil {
 			code, cause := enrollmentFailureCategory(err)
 			if errors.Is(err, apiKeyRejected) {

@@ -27,7 +27,6 @@ var accountMessages = map[string]string{
 	"account_key_rejected":               "The provider rejected the new key. Nothing was changed; the account keeps its current key.",
 	"account_not_active_for_conversion":  "Enable this account first: switching it from its environment key to a pasted key happens as part of activating it.",
 	"account_key_store_unavailable":      "Gormlin could not store the new key in its protected store. The account keeps its current key.",
-	"account_receipt_unconfirmed":        "The change may have been saved, but Gormlin could not confirm its receipt. Refresh to see the current state.",
 	"account_readback_unavailable":       "The change was saved, but Gormlin could not read back the current provider settings. Refresh to see them.",
 	"account_key_rollback_failed":        "The new key was stored, but this account's activation did not apply and Gormlin could not put the previous key back, so the stored key no longer matches the active account. Use Replace key again to choose the key this account should use.",
 }

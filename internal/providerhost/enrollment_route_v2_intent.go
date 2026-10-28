@@ -1,9 +1,6 @@
 package providerhost
 
 import (
-	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 
 	"github.com/jeffpierce/gormlin/internal/provideractivation"
@@ -11,27 +8,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func routeEnrollmentDigest(request seam.ProviderRouteEnrollment, endpoint seam.SurfaceEndpoint) string {
-	// The browser/window generation and the configuration revision are not part
-	// of the operator's account-connection intent. Both can change while an
-	// accepted command is being observed or retried.
-	request.ExpectedRevision = 0
-	raw, _ := json.Marshal(struct {
-		Schema    string
-		Request   seam.ProviderRouteEnrollment
-		Principal seam.OpaqueID
-	}{seam.ProviderRouteEnrollmentSchema, request, endpoint.PrincipalID})
-	sum := sha256.Sum256(raw)
-	return hex.EncodeToString(sum[:])
-}
-
-func (a *EnrollmentAdmin) readRouteEnrollmentIntent(_ context.Context, _ seam.ProviderRouteEnrollment, _ seam.SurfaceEndpoint, _ string) (provideractivation.ProviderCommand, bool, error) {
-	return provideractivation.ProviderCommand{}, false, nil
-}
-
 // saveRouteEnrollmentIntent validates the command's shape and returns it; the
 // caller holds it for the life of the request and nothing is stored.
-func (a *EnrollmentAdmin) saveRouteEnrollmentIntent(_ context.Context, request seam.ProviderRouteEnrollment, endpoint seam.SurfaceEndpoint, _ string, command provideractivation.ProviderCommand) (provideractivation.ProviderCommand, error) {
+func (a *EnrollmentAdmin) saveRouteEnrollmentIntent(request seam.ProviderRouteEnrollment, endpoint seam.SurfaceEndpoint, command provideractivation.ProviderCommand) (provideractivation.ProviderCommand, error) {
 	if _, err := json.Marshal(command); err != nil {
 		return provideractivation.ProviderCommand{}, enrollmentError(seam.CodeConfigInvalid, "enrollment_intent_capacity")
 	}
