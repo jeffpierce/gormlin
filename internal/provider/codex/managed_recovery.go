@@ -152,58 +152,25 @@ func (p *managedRecoveryProvider) validCall(attempt seam.SavedProviderAttempt, c
 	return managedCredentialMatchesRequest(credential, p.admission.Binding, p.affinity)
 }
 
+// sameManagedAttempt keeps the exactness a stale call would break: the same
+// accepted head and source generation, and the same account binding and
+// credential generation.
 func sameManagedAttempt(got, want seam.SavedProviderAttempt) bool {
-	if got.OperationID != want.OperationID || got.ConversationID != want.ConversationID ||
-		got.AcceptedHead != want.AcceptedHead || got.State != want.State ||
-		got.LocalOutcome != want.LocalOutcome || !sameProviderSession(got.Session, want.Session) {
-		return false
-	}
-	if !sameAttemptAuthority(got.Authority, want.Authority) {
-		return false
-	}
-	if got.Decision.NativeHome != want.Decision.NativeHome ||
+	if got.AcceptedHead != want.AcceptedHead ||
 		got.Decision.CredentialSource != want.Decision.CredentialSource ||
 		got.Decision.SourceHead != want.Decision.SourceHead ||
-		got.Decision.SourceGeneration != want.Decision.SourceGeneration ||
-		got.Decision.Mode != want.Decision.Mode {
+		got.Decision.SourceGeneration != want.Decision.SourceGeneration {
 		return false
 	}
-	return sameProviderSessionPointer(got.Decision.Session, want.Decision.Session)
+	return sameAttemptAuthority(got.Authority, want.Authority)
 }
 
 func sameAttemptAuthority(left, right *seam.AttemptAuthority) bool {
 	if left == nil || right == nil {
 		return left == nil && right == nil
 	}
-	return left.NativeHome == right.NativeHome && left.OperationID == right.OperationID &&
-		left.TraceID == right.TraceID &&
-		left.Binding == right.Binding && left.CredentialReferenceID == right.CredentialReferenceID &&
-		left.CredentialGeneration == right.CredentialGeneration && left.AcceptedAt.Equal(right.AcceptedAt) &&
-		sameManagedRouteModel(left.RouteModel, right.RouteModel)
-}
-
-func sameManagedRouteModel(left, right *seam.RouteModelCoordinate) bool {
-	if left == nil || right == nil {
-		return left == nil && right == nil
-	}
-	return *left == *right
-}
-
-func sameProviderSessionPointer(left, right *seam.ProviderSession) bool {
-	if left == nil || right == nil {
-		return left == nil && right == nil
-	}
-	return sameProviderSession(*left, *right)
-}
-
-func sameProviderSession(left, right seam.ProviderSession) bool {
-	if left.ProviderSessionID != right.ProviderSessionID || left.ProviderTurnID != right.ProviderTurnID {
-		return false
-	}
-	if left.ProviderGeneration == nil || right.ProviderGeneration == nil {
-		return left.ProviderGeneration == nil && right.ProviderGeneration == nil
-	}
-	return *left.ProviderGeneration == *right.ProviderGeneration
+	return left.Binding == right.Binding && left.CredentialReferenceID == right.CredentialReferenceID &&
+		left.CredentialGeneration == right.CredentialGeneration
 }
 
 func cloneManagedAttempt(in seam.SavedProviderAttempt) seam.SavedProviderAttempt {
