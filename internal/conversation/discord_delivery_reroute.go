@@ -26,9 +26,6 @@ func (s *Store) rerouteDiscordDelivery(ctx context.Context, endpoint seam.Surfac
 		return out, conversationMissing("discord_delivery_missing")
 	}
 	original := rec.delivery
-	if original.EndpointID != endpoint.EndpointID || original.Destination.IntegrationID != destination.IntegrationID || destination.BindingRev <= original.Destination.BindingRev {
-		return out, admissionProtocol("discord_reroute_scope", "A Discord reroute must retain this integration and name a newer explicit destination binding.")
-	}
 	if original.Status != "pending" && original.Status != "failed" && original.Status != "uncertain" {
 		return out, admissionProtocol("discord_reroute_state", "Only pending, failed, or uncertain Discord output can be explicitly rerouted.")
 	}

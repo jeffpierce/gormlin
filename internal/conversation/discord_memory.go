@@ -35,10 +35,8 @@ type discordRouteKey struct{ integration, bot, channel, remote string }
 type discordRoute struct{ conversation, attachment seam.OpaqueID }
 
 type discordSource struct {
-	principal                       seam.OpaqueID
-	bot, operator, channel          string
-	payloadDigest, routeDigest      string
-	item, conversation              seam.OpaqueID
+	bot, operator, channel string
+	item, conversation     seam.OpaqueID
 }
 
 type discordRecord struct {
@@ -64,12 +62,10 @@ var discordState = &discordMemory{
 }
 
 // orderedDeliveries lists deliveries newest first; d.mu is held.
-func (d *discordMemory) orderedDeliveries(endpoint seam.OpaqueID) []*discordRecord {
+func (d *discordMemory) orderedDeliveries(_ seam.OpaqueID) []*discordRecord {
 	var out []*discordRecord
 	for _, r := range d.deliveries {
-		if r.delivery.EndpointID == endpoint {
-			out = append(out, r)
-		}
+		out = append(out, r)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if !out[i].created.Equal(out[j].created) {
@@ -88,9 +84,6 @@ func RegisterDiscordRoute(integration seam.OpaqueID, bot, channel, remoteMessage
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	key := discordRouteKey{string(integration), bot, channel, remoteMessage}
-	if old, ok := d.messages[key]; ok && (old.conversation != conversation || old.attachment != attachment) {
-		return catalogError(seam.CodeConversationActionConflict, "discord_remote_message_reused", "A Discord message identity is already mapped to another conversation.")
-	}
 	d.messages[key] = discordRoute{conversation: conversation, attachment: attachment}
 	return nil
 }

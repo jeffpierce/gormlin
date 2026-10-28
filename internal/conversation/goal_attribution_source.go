@@ -22,13 +22,13 @@ func (s *Store) ReadGoalChildAttributionSource(ctx context.Context, parentOperat
 	if identity.ResourceID != parentOperation || parentAccepted.OperationID != parentOperation {
 		return out, producerUnavailable("goal_child_parent_identity")
 	}
-	parentOriginEvidence, err := s.readAcceptedOrigin(ctx, parentOperation, identity.PrincipalID, parentAccepted)
+	parentOriginEvidence, err := s.readAcceptedOrigin(ctx, parentOperation, parentAccepted)
 	if err != nil {
 		return out, err
 	}
 	parentOrigin := seam.OpaqueID("")
 	if parentOriginEvidence.Kind == "work" {
-		if parentOriginEvidence.Work == nil || parentOriginEvidence.Work.WorkOriginID == "" || parentOriginEvidence.Work.Producer.PrincipalID != identity.PrincipalID {
+		if parentOriginEvidence.Work == nil || parentOriginEvidence.Work.WorkOriginID == "" {
 			return out, producerUnavailable("goal_child_parent_work_lineage")
 		}
 		parentOrigin = parentOriginEvidence.Work.WorkOriginID
@@ -37,7 +37,7 @@ func (s *Store) ReadGoalChildAttributionSource(ctx context.Context, parentOperat
 	if err != nil {
 		return out, err
 	}
-	if child.WorkOriginID != childOrigin || child.OperationID == "" || child.Producer != identity || child.Producer.ResourceID != parentOperation || child.Producer.PrincipalID != identity.PrincipalID || !sameOptionalOrigin(child.ParentWorkOriginID, parentOrigin) {
+	if child.WorkOriginID != childOrigin || child.OperationID == "" || child.Producer != identity || child.Producer.ResourceID != parentOperation || !sameOptionalOrigin(child.ParentWorkOriginID, parentOrigin) {
 		return out, producerUnavailable("goal_child_admission_lineage")
 	}
 	execution, err := s.ReadWorkExecution(ctx, producer, childOrigin)
@@ -51,7 +51,7 @@ func (s *Store) ReadGoalChildAttributionSource(ctx context.Context, parentOperat
 	if invocation.WorkOriginID != childOrigin || invocation.Accepted.OperationID == "" {
 		return out, producerUnavailable("goal_child_invocation_identity")
 	}
-	childOriginEvidence, err := s.readAcceptedOrigin(ctx, invocation.Accepted.OperationID, identity.PrincipalID, invocation.Accepted)
+	childOriginEvidence, err := s.readAcceptedOrigin(ctx, invocation.Accepted.OperationID, invocation.Accepted)
 	if err != nil || childOriginEvidence.Kind != "work" || childOriginEvidence.Work == nil {
 		return out, producerUnavailable("goal_child_invocation_origin")
 	}
@@ -67,13 +67,12 @@ func (s *Store) ReadGoalChildAttributionSource(ctx context.Context, parentOperat
 	return out, nil
 }
 
-func (s *Store) readAcceptedOrigin(ctx context.Context, operation, principal seam.OpaqueID, accepted seam.Accepted) (*seam.AcceptedOrigin, error) {
+func (s *Store) readAcceptedOrigin(ctx context.Context, operation seam.OpaqueID, accepted seam.Accepted) (*seam.AcceptedOrigin, error) {
 	dispatch, found, err := joinDispatch(ctx, operation)
 	if err != nil {
 		return nil, err
 	}
-	if !found || dispatch.Origin == nil || dispatch.Origin.ConversationID != accepted.ConversationID ||
-		dispatch.Endpoint.PrincipalID == "" || dispatch.Endpoint.PrincipalID != principal {
+	if !found || dispatch.Origin == nil || dispatch.Origin.ConversationID != accepted.ConversationID {
 		return nil, admissionProtocol("goal_attribution_origin_association", "The retained work origin does not match its accepted operation.")
 	}
 	origin := *dispatch.Origin

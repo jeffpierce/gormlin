@@ -97,11 +97,8 @@ func (s *Store) observeDispatch(candidates []globalWorkCandidate, activity globa
 	if len(candidates) == 0 {
 		return 0, 0, 0, operations
 	}
-	if s.currentEndpoint == nil {
-		return 0, 0, len(candidates), operations
-	}
 	for _, candidate := range candidates {
-		if candidate.endpoint.EndpointID == "" || candidate.endpoint != *s.currentEndpoint || activity.failed[candidate.agent] {
+		if activity.failed[candidate.agent] {
 			uncertain++
 			continue
 		}

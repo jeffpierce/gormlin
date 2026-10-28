@@ -10,11 +10,11 @@ import (
 
 func (s *Store) ReadGoalAcceptedWork(ctx context.Context, query seam.GoalAcceptedWorkQuery) (seam.GoalAcceptedWorkHistory, error) {
 	out := seam.GoalAcceptedWorkHistory{ObservedAt: time.Now().UTC()}
-	if s == nil || query.GoalID == "" || query.PrincipalID == "" || query.CreatedAt.IsZero() {
+	if s == nil || query.GoalID == "" || query.CreatedAt.IsZero() {
 		return out, fmt.Errorf("conversation: exact goal work scope is required")
 	}
 	target := query.Target
-	if target.PrincipalID != query.PrincipalID || target.StandingAgentID == "" ||
+	if target.StandingAgentID == "" ||
 		(target.ChainState != "original" && target.ChainState != "current" && target.ChainState != "committed_successors") {
 		out.Reason = "goal target chain is incomplete"
 		return out, nil
@@ -24,15 +24,8 @@ func (s *Store) ReadGoalAcceptedWork(ctx context.Context, query seam.GoalAccepte
 		out.Reason = "goal target chain differs from its retained links"
 		return out, nil
 	}
-	principal, err := joinPrincipalID(ctx)
+	err := validateCoverageCoordinate(ctx, target.StandingAgentID, target.Original)
 	if err != nil {
-		return out, err
-	}
-	if principal != query.PrincipalID {
-		out.Reason = "goal principal differs from conversation owner"
-		return out, nil
-	}
-	if err = validateCoverageCoordinate(ctx, target.StandingAgentID, target.Original); err != nil {
 		out.Reason = "goal original coordinate is not retained"
 		return out, nil
 	}

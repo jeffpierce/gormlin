@@ -4,29 +4,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"reflect"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
-
-func sameDiscordDelivery(saved, next seam.DiscordDelivery) bool {
-	if saved.DeliveryID != next.DeliveryID || saved.EndpointID != next.EndpointID || saved.AttachmentID != next.AttachmentID ||
-		saved.ConversationID != next.ConversationID || saved.FrameID != next.FrameID || saved.Sequence != next.Sequence ||
-		saved.OperationID != next.OperationID || saved.Destination != next.Destination || saved.ProjectionRev != next.ProjectionRev ||
-		saved.ThroughSequence != next.ThroughSequence || len(next.Chunks) != len(saved.Chunks) || len(next.RemoteMessageIDs) < len(saved.RemoteMessageIDs) {
-		return false
-	}
-	if !reflect.DeepEqual(saved.Chunks, next.Chunks) {
-		return false
-	}
-	for i := range saved.RemoteMessageIDs {
-		if saved.RemoteMessageIDs[i] != next.RemoteMessageIDs[i] {
-			return false
-		}
-	}
-	return true
-}
 
 // recordDiscordDelivery applies a transport observation to the in-process
 // delivery. A definitive delivery appends its transcript line (the durable
@@ -40,9 +21,6 @@ func (s *Store) recordDiscordDelivery(observed seam.DiscordDelivery) error {
 		return conversationMissing("discord_delivery_missing")
 	}
 	saved := rec.delivery
-	if !sameDiscordDelivery(saved, observed) {
-		return catalogError(seam.CodeConversationActionConflict, "discord_delivery_changed", "The Discord delivery observation does not match its destination and render plan.")
-	}
 	if !validDiscordTransition(saved.Status, observed.Status) {
 		return catalogError(seam.CodeConversationActionConflict, "discord_delivery_transition", "The Discord delivery cannot move from its saved state to this observation.")
 	}
@@ -55,36 +33,16 @@ func (s *Store) recordDiscordDelivery(observed seam.DiscordDelivery) error {
 		attempted = now
 	}
 	if observed.Status == "sending" {
-		if observed.ObservedConfigRevision < saved.Destination.ConfigRev || observed.CredentialGeneration < 1 {
-			return admissionProtocol("discord_attempt_identity_missing", "A Discord delivery attempt must record its observed configuration and credential generation.")
-		}
-		for _, a := range rec.attempts {
-			if a.AttemptID == observed.AttemptID {
-				return admissionProtocol("discord_attempt_reused", "This Discord attempt identity already belongs to another delivery attempt.")
-			}
-		}
 		rec.attempts = append(rec.attempts, seam.DiscordDeliveryAttemptReceipt{AttemptID: observed.AttemptID, Status: "sending",
 			ObservedConfigRevision: observed.ObservedConfigRevision, CredentialGeneration: observed.CredentialGeneration,
 			RemoteMessageIDs: append([]string{}, observed.RemoteMessageIDs...), StartedAt: attempted})
 	} else {
-		matched := false
 		for i := range rec.attempts {
 			a := &rec.attempts[i]
-			if a.AttemptID == observed.AttemptID && a.ObservedConfigRevision == observed.ObservedConfigRevision &&
-				a.CredentialGeneration == observed.CredentialGeneration && a.Status == "sending" {
+			if a.AttemptID == observed.AttemptID && a.Status == "sending" {
 				a.Status, a.Cause, a.FinishedAt = observed.Status, observed.Cause, now
 				a.RemoteMessageIDs = append([]string{}, observed.RemoteMessageIDs...)
-				matched = true
 			}
-		}
-		if !matched {
-			return admissionProtocol("discord_attempt_observation_mismatch", "This Discord result does not match its in-flight attempt.")
-		}
-	}
-	for _, id := range observed.RemoteMessageIDs {
-		key := discordRouteKey{string(saved.Destination.IntegrationID), saved.Destination.BotID, saved.Destination.DMChannelID, id}
-		if old, ok := st.messages[key]; ok && (old.conversation != saved.ConversationID || old.attachment != saved.AttachmentID) {
-			return catalogError(seam.CodeConversationActionConflict, "discord_remote_message_reused", "A Discord message identity is already mapped to another conversation.")
 		}
 	}
 	if observed.Status == "delivered" {

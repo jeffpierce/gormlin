@@ -87,9 +87,6 @@ func (s *Store) PrepareInboxTurn(ctx context.Context, target seam.LiveControlTar
 	if err != nil || len(items) == 0 {
 		return batch, err
 	}
-	if err = s.qualifyLiveControlTargetTx(ctx, seam.LiveControlActor{PrincipalID: target.PrincipalID}, target); err != nil {
-		return batch, err
-	}
 	turn := seam.WorkingTurn{Sequence: revision + 1, Role: seam.WorkingTurnUser, SourceUsageAttemptID: target.UsageAttemptID}
 	for _, item := range items {
 		expanded := seam.InboxContent([]seam.InboxItem{item})

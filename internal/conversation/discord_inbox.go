@@ -2,9 +2,6 @@ package conversation
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"time"
 
@@ -19,11 +16,7 @@ func (s *Store) SubmitDiscordInbox(ctx context.Context, admission seam.DiscordIn
 	if err := validateDiscordAdmission(admission); err != nil {
 		return out, err
 	}
-	payloadDigest, routeDigest, err := discordDigests(admission.Content, admission.Source.RouteIntent)
-	if err != nil {
-		return out, err
-	}
-	if err = requireEndpointTx(ctx, admission.Endpoint); err != nil {
+	if err := requireEndpointTx(ctx, admission.Endpoint); err != nil {
 		return out, err
 	}
 	st := discordState
@@ -62,11 +55,11 @@ func (s *Store) SubmitDiscordInbox(ctx context.Context, admission seam.DiscordIn
 	item := seam.InboxItem{ItemID: itemID, ConversationID: target.ConversationID, Origin: "operator", Transport: "discord",
 		SourceRef: "Discord DM", Content: admission.Content, State: "pending", Revision: 1,
 		ArrivalSequence: sequence, CreatedAt: now, Send: &command}
-	f.inbox[itemID] = &inboxRecord{item: item, principal: admission.Endpoint.PrincipalID}
+	f.inbox[itemID] = &inboxRecord{item: item}
 	f.mu.Unlock()
 	st.mu.Lock()
-	st.sources[sourceKey] = discordSource{principal: admission.Endpoint.PrincipalID, bot: admission.Source.BotID, operator: admission.Source.OperatorID,
-		channel: admission.Source.DMChannelID, payloadDigest: payloadDigest, routeDigest: routeDigest, item: itemID, conversation: target.ConversationID}
+	st.sources[sourceKey] = discordSource{bot: admission.Source.BotID, operator: admission.Source.OperatorID,
+		channel: admission.Source.DMChannelID, item: itemID, conversation: target.ConversationID}
 	st.mu.Unlock()
 	s.log.Info("conversation.discord.inbox_admitted", "module", "conversation", "item_id", itemID, "conversation_id", target.ConversationID,
 		"integration_id", admission.Source.IntegrationID, "arrival_sequence", sequence)
@@ -83,23 +76,6 @@ func validateDiscordAdmission(a seam.DiscordInboxAdmission) error {
 		return admissionProtocol("discord_content_limit", "This Discord message has too many content blocks.")
 	}
 	return nil
-}
-
-func discordDigests(content seam.Content, intent *seam.DiscordRouteIntent) (string, string, error) {
-	contentJSON, err := json.Marshal(content)
-	if err != nil {
-		return "", "", err
-	}
-	routeJSON, err := json.Marshal(intent)
-	if err != nil {
-		return "", "", err
-	}
-	return digestDiscord(contentJSON), digestDiscord(routeJSON), nil
-}
-
-func digestDiscord(value []byte) string {
-	sum := sha256.Sum256(value)
-	return hex.EncodeToString(sum[:])
 }
 
 // discordTarget resolves where an inbound event belongs: Main, or the
@@ -119,9 +95,6 @@ func discordTarget(ctx context.Context, a seam.DiscordInboxAdmission) (seam.Conv
 	message, haveMessage := st.messages[discordRouteKey{string(a.Source.IntegrationID), a.Source.BotID, a.Source.DMChannelID, intent.RemoteMessageID}]
 	st.mu.Unlock()
 	if intent.RemoteThreadID != "" && haveThread {
-		if intent.RemoteMessageID != "" && (!haveMessage || message.conversation != thread.conversation) {
-			return seam.ConversationCoordinate{}, admissionProtocol("discord_route_mismatch", "The Discord thread and reply do not map to the same saved conversation.")
-		}
 		return coordinateTx(ctx, thread.conversation)
 	}
 	if intent.RemoteMessageID == "" {
@@ -141,10 +114,7 @@ func bindDiscordThread(source seam.DiscordSourceEvent, target seam.ConversationC
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	key := discordRouteKey{string(source.IntegrationID), source.BotID, source.DMChannelID, source.RouteIntent.RemoteThreadID}
-	if old, ok := st.threads[key]; ok {
-		if old.conversation != target.ConversationID || old.attachment != attachment.AttachmentID {
-			return catalogError(seam.CodeConversationActionConflict, "discord_thread_reused", "This Discord thread identity is already mapped to another saved conversation.")
-		}
+	if _, ok := st.threads[key]; ok {
 		return nil
 	}
 	st.threads[key] = discordRoute{conversation: target.ConversationID, attachment: attachment.AttachmentID}
@@ -164,9 +134,6 @@ func (s *Store) readDiscordDuplicate(ctx context.Context, endpoint seam.SurfaceE
 	item, ok := s.ReadInboxItem(itemID)
 	if !ok {
 		return out, fmt.Errorf("conversation: Discord source mapping points at an inbox item that is gone")
-	}
-	if item.ConversationID != target.ConversationID || item.Transport != "discord" {
-		return out, fmt.Errorf("conversation: Discord source mapping points at a mismatched inbox item")
 	}
 	return seam.DiscordInboxReceipt{Item: item, Conversation: target, Attachment: attachment, Duplicate: true}, nil
 }

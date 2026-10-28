@@ -18,7 +18,7 @@ func (s *Store) RecoverDiscordDeliveries(ctx context.Context, endpoint seam.Surf
 	defer st.mu.Unlock()
 	now := time.Now().UTC()
 	for _, rec := range st.deliveries {
-		if rec.delivery.EndpointID != endpoint.EndpointID || rec.delivery.Status != "sending" {
+		if rec.delivery.Status != "sending" {
 			continue
 		}
 		for i := range rec.attempts {
