@@ -197,24 +197,7 @@ func resolveProviderResultTx(ctx context.Context, producer *WorkProducer, eviden
 			return admissionProtocol("child_result_report_reference", "The canonical child final-report reference does not resolve to retained content.")
 		}
 	}
-	receipt, err := joinReadReceipt(ctx, result.OperationID, result.ReceiptID)
-	if err != nil {
-		return err
-	}
-	if receipt.ReceiptID != result.ReceiptID {
-		return admissionProtocol("child_result_provider_receipt_id", "The retained provider receipt_id does not match the result receipt_id.")
-	}
-	if receipt.OperationID != result.OperationID {
-		return admissionProtocol("child_result_provider_operation_id", "The retained provider operation_id does not match the result operation_id.")
-	}
-	if receipt.Outcome != result.Outcome {
-		return admissionProtocol("child_result_provider_outcome_mismatch", "The retained provider receipt outcome does not match the result outcome.")
-	}
-	if receipt.Timing.TerminalAt != nil {
-		out.SourceObservedAt = *receipt.Timing.TerminalAt
-	} else {
-		out.SourceObservedAt = receipt.Envelope.CreatedAt
-	}
+	out.SourceObservedAt = result.CreatedAt
 	if out.SourceObservedAt.IsZero() || !validChildOutcome(out.Outcome) {
 		return admissionProtocol("child_result_provider_outcome", "The provider result outcome is incomplete.")
 	}

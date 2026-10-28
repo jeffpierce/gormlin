@@ -34,13 +34,8 @@ func appendFrameTx(ctx context.Context, frame seam.ConversationFrame, _ ...*Tran
 		return frame, journalError(seam.CodeProtocolUnqualified, "frame_owner_mismatch", "Frame conversation does not match the accepted operation.")
 	}
 	// Replaying an identical frame returns the stored one.
-	for _, existing := range journalFramesAfter(string(frame.ConversationID), 0) {
-		if existing.OperationID == frame.OperationID && existing.EventKey == frame.EventKey {
-			if existing.SchemaVersion != frame.SchemaVersion || string(existing.Payload) != string(frame.Payload) {
-				return frame, journalError(seam.CodeConversationActionConflict, "frame_identity_conflict", "A frame identity was reused with different content.")
-			}
-			return existing, nil
-		}
+	if existing, replay := journalFrameFor(frame.OperationID, frame.EventKey); replay {
+		return canonicalFrameReplay(existing, frame)
 	}
 	if err := guardOriginalDispatchTx(ctx, string(frame.OperationID)); err != nil {
 		return frame, err

@@ -8,9 +8,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// The dispatch journal is in process only: an accepted operation, its stream
-// frames and its delivery watermarks live exactly as long as the process. What
-// outlives it is the committed pair and result line in the transcript file.
+// The dispatch journal is in process only: an accepted operation lives exactly
+// as long as the process (its frames are in frame_store.go). What outlives it
+// is the committed pair and result line in the transcript file.
 
 // dispatchIntent is one accepted operation's reservation of its conversation.
 type dispatchIntent struct {
@@ -29,10 +29,9 @@ type dispatchIntent struct {
 type journalBook struct {
 	mu      sync.Mutex
 	intents map[string]*dispatchIntent
-	frames  map[string][]seam.ConversationFrame // by conversation, in sequence order
 }
 
-var journal = &journalBook{intents: map[string]*dispatchIntent{}, frames: map[string][]seam.ConversationFrame{}}
+var journal = &journalBook{intents: map[string]*dispatchIntent{}}
 
 // admitDispatchIntent records an accepted operation. At most one intent per
 // conversation is active and a command id belongs to one operation.
@@ -89,52 +88,4 @@ func updateDispatchIntent(operationID string, fn func(*dispatchIntent)) bool {
 	}
 	fn(in)
 	return true
-}
-
-// storeJournalFrame assigns the next conversation sequence to a frame and keeps
-// it. One frame per (operation, event key).
-func storeJournalFrame(frame seam.ConversationFrame) (seam.ConversationFrame, error) {
-	journal.mu.Lock()
-	defer journal.mu.Unlock()
-	conv := string(frame.ConversationID)
-	var next int64
-	for _, f := range journal.frames[conv] {
-		if f.OperationID == frame.OperationID && f.EventKey == frame.EventKey {
-			return f, journalError(seam.CodeProtocolUnqualified, "frame_duplicate", "The operation already has a frame with this event key.")
-		}
-		if f.ConversationSequence > next {
-			next = f.ConversationSequence
-		}
-	}
-	frame.ConversationSequence = next + 1
-	if frame.FrameID == "" {
-		frame.FrameID = seam.NewOpaqueID()
-	}
-	if frame.CreatedAt.IsZero() {
-		frame.CreatedAt = time.Now().UTC()
-	}
-	journal.frames[conv] = append(journal.frames[conv], frame)
-	return frame, nil
-}
-
-// journalFramesAfter returns a conversation's frames past a sequence.
-func journalFramesAfter(conversationID string, after int64) []seam.ConversationFrame {
-	journal.mu.Lock()
-	defer journal.mu.Unlock()
-	var out []seam.ConversationFrame
-	for _, f := range journal.frames[conversationID] {
-		if f.ConversationSequence > after {
-			out = append(out, f)
-		}
-	}
-	return out
-}
-
-func journalLatestSequence(conversationID string) int64 {
-	journal.mu.Lock()
-	defer journal.mu.Unlock()
-	if fs := journal.frames[conversationID]; len(fs) > 0 {
-		return fs[len(fs)-1].ConversationSequence
-	}
-	return 0
 }

@@ -123,9 +123,7 @@ func readOriginalWorkResultTx(ctx context.Context, stored *workInvocationStored,
 
 // readAcceptedOperationResultTx reads the operation's canonical result frame.
 func readAcceptedOperationResultTx(_ context.Context, accepted seam.Accepted, metadataBytes int, _ ...*TranscriptFiles) (*seam.Result, error) {
-	work.mu.Lock()
-	frame, ok := work.frames[workFrameKey{accepted.OperationID, "result"}]
-	work.mu.Unlock()
+	frame, ok := journalFrameFor(accepted.OperationID, "result")
 	if !ok {
 		return nil, nil
 	}

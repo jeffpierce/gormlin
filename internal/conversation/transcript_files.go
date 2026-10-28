@@ -152,6 +152,7 @@ func (f *TranscriptFiles) state(conversationID string) (*transcriptFileState, st
 		return nil, "", "", err
 	}
 	f.open[conversationID] = state
+	noteDiscordDeliveredLines(conversationID, state)
 	return state, path, transcriptID, nil
 }
 

@@ -71,13 +71,7 @@ type JournalFootprint struct {
 }
 
 func (s *Store) ReadJournalFootprint(context.Context) (JournalFootprint, error) {
-	journal.mu.Lock()
-	defer journal.mu.Unlock()
-	var n int64
-	for _, fs := range journal.frames {
-		n += int64(len(fs))
-	}
-	return JournalFootprint{Frames: n}, nil
+	return JournalFootprint{Frames: frameCount()}, nil
 }
 
 // TranscriptMigrationReceipt and MigrateProfileTranscripts are retired: the
