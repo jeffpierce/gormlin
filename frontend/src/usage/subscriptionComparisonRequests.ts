@@ -63,7 +63,6 @@ function parseEvidence(value: unknown, expected?: SubscriptionPeriodScope): Subs
     ...scope,
     evidence_id: string(row.evidence_id, 'evidence_id'),
     command_id: string(row.command_id, 'command_id'),
-    recorded_by_principal: string(row.recorded_by_principal, 'recorded_by_principal'),
     ...(row.supersedes_evidence_id === undefined ? {} : { supersedes_evidence_id: string(row.supersedes_evidence_id, 'supersedes_evidence_id') }),
     amount: decimal(row.amount, 'amount'),
     currency: currency(row.currency, 'currency'),

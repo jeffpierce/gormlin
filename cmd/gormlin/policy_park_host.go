@@ -38,7 +38,7 @@ func (n *windowNormal) composePolicyParks(w *windowStartup, d windowDeps, alertS
 	if !ok {
 		return errors.New("policy park money meter requires the admission usage authority")
 	}
-	rulings, err := policypark.NewController(w.store, d.configAuthority, w.surface.Endpoint.PrincipalID, w.log)
+	rulings, err := policypark.NewController(w.store, d.configAuthority, w.log)
 	if err != nil {
 		return err
 	}

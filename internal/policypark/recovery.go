@@ -17,7 +17,7 @@ func (c *Controller) RecoverPendingRaises(ctx context.Context) error {
 	seen := make(map[string]struct{})
 	var failures []error
 	for {
-		items, hasMore, err := c.store.ReadPendingPolicyRulings(ctx, c.principal, after, recoveryPageSize)
+		items, hasMore, err := c.store.ReadPendingPolicyRulings(ctx, after, recoveryPageSize)
 		if err != nil {
 			return errors.Join(append(failures, fmt.Errorf("read pending policy ruling page after %s: %w", after, err))...)
 		}

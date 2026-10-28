@@ -14,7 +14,6 @@ import (
 type Options struct {
 	Launcher    seam.JobProcessLauncher
 	Discovery   seam.CredentialDiscovery
-	PrincipalID seam.OpaqueID
 	Logger      *slog.Logger
 }
 
@@ -28,7 +27,6 @@ type Service struct {
 	cancel    context.CancelFunc
 	launcher  seam.JobProcessLauncher
 	discovery seam.CredentialDiscovery
-	principal seam.OpaqueID
 	log       *slog.Logger
 	plan      planner
 	current   *operation
@@ -61,7 +59,7 @@ func New(options Options) *Service {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Service{ctx: ctx, cancel: cancel, launcher: options.Launcher, discovery: options.Discovery,
-		principal: options.PrincipalID, log: options.Logger, plan: defaultPlan}
+		log: options.Logger, plan: defaultPlan}
 }
 
 func (s *Service) Install(ctx context.Context) (seam.CodexInstallObservation, error) {

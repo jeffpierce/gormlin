@@ -16,10 +16,10 @@ import (
 // controller intentionally delegates every state transition to this owner.
 type Store interface {
 	BeginPolicyParkRuling(context.Context, seam.PolicyParkRulingCommand) (seam.PolicyParkRulingReceipt, error)
-	ReadPolicyRulingWork(context.Context, seam.OpaqueID, seam.OpaqueID) (conversation.PolicyRulingWork, error)
-	ReadPolicyParkRuling(context.Context, seam.OpaqueID, seam.OpaqueID) (seam.PolicyParkRulingReceipt, error)
-	CompletePolicyParkRaise(context.Context, seam.OpaqueID, seam.OpaqueID) (seam.PolicyParkRulingReceipt, error)
-	ReadPendingPolicyRulings(context.Context, seam.OpaqueID, seam.OpaqueID, int) ([]conversation.PolicyRulingWork, bool, error)
+	ReadPolicyRulingWork(context.Context, seam.OpaqueID) (conversation.PolicyRulingWork, error)
+	ReadPolicyParkRuling(context.Context, seam.OpaqueID) (seam.PolicyParkRulingReceipt, error)
+	CompletePolicyParkRaise(context.Context, seam.OpaqueID) (seam.PolicyParkRulingReceipt, error)
+	ReadPendingPolicyRulings(context.Context, seam.OpaqueID, int) ([]conversation.PolicyRulingWork, bool, error)
 }
 
 // Controller drives durable Raise intents through the ordinary config
@@ -27,17 +27,16 @@ type Store interface {
 type Controller struct {
 	store     Store
 	config    seam.ConfigControl
-	principal seam.OpaqueID
 	log       *slog.Logger
 }
 
 var _ seam.PolicyParkRulingAuthority = (*Controller)(nil)
 
-func NewController(store Store, control seam.ConfigControl, principal seam.OpaqueID, log *slog.Logger) (*Controller, error) {
-	if nilDependency(store) || nilDependency(control) || principal == "" || log == nil {
-		return nil, errors.New("policy park ruling controller requires store, config control, principal, and logger")
+func NewController(store Store, control seam.ConfigControl, log *slog.Logger) (*Controller, error) {
+	if nilDependency(store) || nilDependency(control) || log == nil {
+		return nil, errors.New("policy park ruling controller requires store, config control, and logger")
 	}
-	return &Controller{store: store, config: control, principal: principal, log: log}, nil
+	return &Controller{store: store, config: control, log: log}, nil
 }
 
 func nilDependency(value any) bool {
@@ -70,7 +69,7 @@ func (c *Controller) RulePolicyPark(ctx context.Context, command seam.PolicyPark
 // failed ApplyConfig call is ambiguous: Complete is still required to discover
 // an authoritative record that may already have committed.
 func (c *Controller) ProcessRaise(ctx context.Context, commandID seam.OpaqueID) (seam.PolicyParkRulingReceipt, error) {
-	work, err := c.store.ReadPolicyRulingWork(ctx, c.principal, commandID)
+	work, err := c.store.ReadPolicyRulingWork(ctx, commandID)
 	if err != nil {
 		return seam.PolicyParkRulingReceipt{}, fmt.Errorf("read policy ruling work %s: %w", commandID, err)
 	}
@@ -81,7 +80,7 @@ func (c *Controller) ProcessRaise(ctx context.Context, commandID seam.OpaqueID) 
 		if work.Receipt.State == "superseded" && work.Receipt.ConfigReceipt == nil {
 			// Cancel may win after the config commit but before its receipt is
 			// linked. Observe that actual effect; never apply a superseded edit.
-			observed, observeErr := c.store.CompletePolicyParkRaise(ctx, c.principal, commandID)
+			observed, observeErr := c.store.CompletePolicyParkRaise(ctx, commandID)
 			if errors.Is(observeErr, sql.ErrNoRows) {
 				return work.Receipt, nil // No edit was issued before Cancel won.
 			}
@@ -94,14 +93,14 @@ func (c *Controller) ProcessRaise(ctx context.Context, commandID seam.OpaqueID) 
 		return work.Receipt, fmt.Errorf("policy ruling %s has incomplete retained config provenance", commandID)
 	}
 	_, applyErr := c.config.ApplyConfig(ctx, configCommand)
-	completed, completeErr := c.store.CompletePolicyParkRaise(ctx, c.principal, commandID)
+	completed, completeErr := c.store.CompletePolicyParkRaise(ctx, commandID)
 	if completeErr == nil {
 		return completed, nil
 	}
 
 	// A commit can succeed while a completion acknowledgement is lost. Prefer
 	// the actual durable ruling when storage now shows that it completed.
-	actual, readErr := c.store.ReadPolicyParkRuling(ctx, c.principal, commandID)
+	actual, readErr := c.store.ReadPolicyParkRuling(ctx, commandID)
 	if readErr == nil && actual.CommandID == commandID && actual.State != "pending" && actual.ConfigReceipt != nil {
 		return actual, nil
 	}

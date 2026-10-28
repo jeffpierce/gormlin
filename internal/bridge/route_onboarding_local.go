@@ -30,7 +30,6 @@ type localModelCommand struct {
 	CommandID        string `json:"command_id,omitempty"`
 	OperationID      string `json:"operation_id,omitempty"`
 	ModelBindingID   string `json:"model_binding_id,omitempty"`
-	ExpectedRevision uint64 `json:"expected_revision,omitempty"`
 	Model            string `json:"model,omitempty"`
 }
 
@@ -53,15 +52,15 @@ func (r *Router) routeOnboardingLocal(env Envelope, deps Deps, log *slog.Logger)
 			return
 		}
 		lane = seam.LaneCommand
-		if command.Action == "pull" && (command.CommandID == "" || command.Model == "" || command.ExpectedRevision == 0) {
-			r.replyError(env, seam.CodeProtocolUnqualified, "Pull requires command_id, expected_revision, and model.", log)
+		if command.Action == "pull" && (command.CommandID == "" || command.Model == "") {
+			r.replyError(env, seam.CodeProtocolUnqualified, "Pull requires command_id and model.", log)
 			return
 		}
 		if command.Action == "cancel" && command.OperationID == "" {
 			r.replyError(env, seam.CodeProtocolUnqualified, "Cancel requires operation_id.", log)
 			return
 		}
-		if command.Action == "install_and_pull_embedding" && (command.CommandID == "" || command.Model != "" || command.ModelBindingID != "" || command.ExpectedRevision != 0) {
+		if command.Action == "install_and_pull_embedding" && (command.CommandID == "" || command.Model != "" || command.ModelBindingID != "") {
 			r.replyError(env, seam.CodeProtocolUnqualified, "Embedding setup accepts command_id only.", log)
 			return
 		}
@@ -85,7 +84,7 @@ func (r *Router) routeOnboardingLocal(env Envelope, deps Deps, log *slog.Logger)
 				snapshot, err = deps.OnboardingLocal.Read(readCtx, query.OperationID, query.ModelBindingID)
 			}
 		} else if command.Action == "pull" {
-			snapshot, err = deps.OnboardingLocal.StartPull(readCtx, command.CommandID, command.ExpectedRevision, command.Model, command.ModelBindingID)
+			snapshot, err = deps.OnboardingLocal.StartPull(readCtx, command.CommandID, command.Model, command.ModelBindingID)
 		} else if command.Action == "install_and_pull_embedding" {
 			snapshot, err = deps.OnboardingLocal.StartEmbeddingSetup(readCtx, command.CommandID)
 		} else {
@@ -122,8 +121,6 @@ func localModelError(err error) (seam.Code, string) {
 			return seam.CodeConfigStale, typed.Message
 		case "invalid_request", "invalid_endpoint":
 			return seam.CodeProtocolUnqualified, typed.Message
-		case "command_conflict":
-			return seam.CodeConfigConflict, typed.Message
 		case "target_mismatch":
 			return seam.CodeConfigConflict, typed.Message
 		}

@@ -23,7 +23,6 @@ func composeAskUser(registry *tools.Registry) (*askuser.Service, seam.SecretInpu
 			options[i] = askuser.Option{Label: option.Label, Description: option.Description}
 		}
 		reply, err := service.WaitSecret(ctx, askuser.Identity{
-			PrincipalID:    execution.AcceptedOrigin.Endpoint.PrincipalID,
 			ConversationID: execution.AcceptedOrigin.ConversationID,
 			OperationID:    execution.OperationID, ToolCallID: callID,
 		}, askuser.Request{Question: question.Question, Options: options, FreeformOnly: len(options) == 0})

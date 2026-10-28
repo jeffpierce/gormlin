@@ -16,11 +16,11 @@ var decimalAmount = regexp.MustCompile(`^(0|[1-9][0-9]*)(\.[0-9]+)?$`)
 var currencyCode = regexp.MustCompile(`^[A-Z]{3}$`)
 
 // RecordCharge appends the operator's charge as a line of the usage log.
-func (s *Store) RecordCharge(ctx context.Context, request seam.SubscriptionChargeRecordRequest, principal seam.OpaqueID) (seam.SubscriptionChargeEvidence, error) {
+func (s *Store) RecordCharge(ctx context.Context, request seam.SubscriptionChargeRecordRequest) (seam.SubscriptionChargeEvidence, error) {
 	if err := s.ready(); err != nil {
 		return seam.SubscriptionChargeEvidence{}, err
 	}
-	if !validScope(request.SubscriptionPeriodScope) || principal == "" || request.CommandID == "" ||
+	if !validScope(request.SubscriptionPeriodScope) || request.CommandID == "" ||
 		len(request.Amount) > 64 || !decimalAmount.MatchString(request.Amount) || !currencyCode.MatchString(request.Currency) ||
 		strings.TrimSpace(request.EvidenceSource) == "" || len(request.EvidenceSource) > 2048 {
 		return seam.SubscriptionChargeEvidence{}, errors.New("subscription comparison: charge evidence is malformed")
@@ -33,7 +33,7 @@ func (s *Store) RecordCharge(ctx context.Context, request seam.SubscriptionCharg
 		return seam.SubscriptionChargeEvidence{}, ErrInvalidRevision
 	}
 	item := seam.SubscriptionChargeEvidence{
-		EvidenceID: seam.NewOpaqueID(), CommandID: request.CommandID, RecordedByPrincipal: principal,
+		EvidenceID: seam.NewOpaqueID(), CommandID: request.CommandID,
 		SupersedesEvidenceID: request.SupersedesEvidenceID, AccountID: request.AccountID, VendorID: request.VendorID,
 		PeriodStart: request.PeriodStart.UTC(), PeriodEnd: request.PeriodEnd.UTC(), Amount: request.Amount,
 		Currency: request.Currency, EvidenceSource: strings.TrimSpace(request.EvidenceSource), RecordedAt: time.Now().UTC(),

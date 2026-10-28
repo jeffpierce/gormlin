@@ -32,13 +32,10 @@ func (s *Store) existingAttempt(ctx context.Context, a seam.UsageAttribution, pr
 		return false, nil
 	}
 	v := st.view
-	if !reflect.DeepEqual(v.Attribution, a) {
-		return true, &AdmissionError{Cause: errors.New("usage attempt identity conflicts with retained attribution"), retained: true}
-	}
 	if preparation != nil && v.Outcome == "held" {
-		replay := *preparation
-		replay.ExistingOnly = true
-		if err := s.retainPolicyPark(ctx, v, replay); err != nil {
+		retained := *preparation
+		retained.ExistingOnly = true
+		if err := s.retainPolicyPark(ctx, v, retained); err != nil {
 			return true, err
 		}
 	}
@@ -54,7 +51,7 @@ func (s *Store) existingAttempt(ctx context.Context, a seam.UsageAttribution, pr
 	if v.PolicyDecision != nil && v.PolicyDecision.Outcome == policyUnavailable {
 		return true, newAdmissionError(typedPolicy(seam.CodePolicyUnavailable, "The request policy decision is retained and provider dispatch is not repeated.", "retained_policy_unavailable"), &v, true)
 	}
-	return true, newAdmissionError(errors.New("usage attempt already exists; idempotency replay retained and provider dispatch refused"), &v, true)
+	return true, newAdmissionError(errors.New("usage attempt already exists; provider dispatch refused"), &v, true)
 }
 
 func revisionNumber(r seam.ConfigRevision) (uint64, error) {

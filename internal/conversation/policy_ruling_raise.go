@@ -12,7 +12,7 @@ import (
 // raise ruling. It never applies configuration itself. The receipt source is
 // config.ReadPolicyRulingReceipt, called without a transaction: the config
 // group supplies its in-process answer at the join.
-func (s *Store) CompletePolicyParkRaise(ctx context.Context, principal, commandID seam.OpaqueID) (seam.PolicyParkRulingReceipt, error) {
+func (s *Store) CompletePolicyParkRaise(ctx context.Context, commandID seam.OpaqueID) (seam.PolicyParkRulingReceipt, error) {
 	var zero seam.PolicyParkRulingReceipt
 	if s == nil || !s.policyParksEnabled || commandID == "" {
 		return zero, journalError(seam.CodePolicyUnavailable, "policy_ruling_raise_unavailable", "Policy park ruling completion is unavailable.")

@@ -46,7 +46,6 @@ func Handler(service *questions.Service) tools.RichHandler {
 			return tools.ToolResult{}, fmt.Errorf("ERR-ASK-USER-UNAVAILABLE: accepted question identity is unavailable")
 		}
 		reply, err := service.Wait(ctx, questions.Identity{
-			PrincipalID:    execution.AcceptedOrigin.Endpoint.PrincipalID,
 			ConversationID: execution.AcceptedOrigin.ConversationID,
 			OperationID:    execution.OperationID, ToolCallID: call.ID,
 		}, request)

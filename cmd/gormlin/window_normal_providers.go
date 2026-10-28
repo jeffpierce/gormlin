@@ -19,7 +19,7 @@ func (w *windowStartup) wireNormalProviderAdmin(d windowDeps, normal *windowNorm
 	normal.deps.CredentialDiscovery = providerhost.NewCredentialDiscovery(d.configAuthority, w.providers, w.log)
 	normal.codexInstall = codexinstall.New(codexinstall.Options{
 		Launcher:  jobprocess.NewWithOptions(w.log, jobprocess.Options{GuardLogPath: filepath.Join(d.cfg.DataRoot, "logs", "jobguard.log.jsonl")}),
-		Discovery: normal.deps.CredentialDiscovery, PrincipalID: w.surface.Endpoint.PrincipalID, Logger: w.log,
+		Discovery: normal.deps.CredentialDiscovery, Logger: w.log,
 	})
 	normal.deps.CodexInstall = normal.codexInstall
 	normal.deps.SourceModels = providerhost.NewSourceModels(w.surface.Endpoint.PrincipalID, onboardingkey.ListProviderModels, nil, w.log,

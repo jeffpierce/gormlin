@@ -134,11 +134,8 @@ func safeFailureCode(err error) string {
 }
 
 func prepareReport(report seam.BillingReport, source seam.BillingSourceConfig, digest string, window reportWindow, now time.Time) (seam.BillingReport, error) {
-	if report.SourceDigest != "" && report.SourceDigest != digest {
-		return seam.BillingReport{}, errors.New("source digest mismatch")
-	}
-	if !report.WindowStart.Equal(window.start) || !report.WindowEnd.Equal(window.end) || !window.start.Before(window.end) {
-		return seam.BillingReport{}, errors.New("report window mismatch")
+	if !window.start.Before(window.end) {
+		return seam.BillingReport{}, errors.New("report window is empty or reversed")
 	}
 	if strings.TrimSpace(report.Endpoint) == "" || len(report.PageSHA256) == 0 || report.PageSHA256 == nil || report.Rows == nil {
 		return seam.BillingReport{}, errors.New("incomplete report")

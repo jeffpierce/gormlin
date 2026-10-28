@@ -86,10 +86,8 @@ const (
 
 // CredentialDiscoveryRequest carries no page input. The page never names an
 // environment variable, file path, or endpoint; the host owns the candidate
-// table. The principal is stamped by the bridge, never by the page.
-type CredentialDiscoveryRequest struct {
-	PrincipalID OpaqueID `json:"-"`
-}
+// table.
+type CredentialDiscoveryRequest struct{}
 
 // DiscoveredCredentialSource is one candidate row. SourceID is stable across
 // reads for the same candidate and is the only handle a later command may name.

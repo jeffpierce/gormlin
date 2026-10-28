@@ -46,9 +46,6 @@ type DAGAgentSubmission struct {
 	RequestDigest string           `json:"request_digest"`
 }
 
-type DAGAgentReplay interface {
-	ReplayDAGSubmission(context.Context, OpaqueID, DAGAgentSubmission) (DAGMutation, bool, error)
-}
 type DAGTaskCommand struct {
 	Recovery                  *WorkerRecoveryInvocation `json:"-"`
 	AcknowledgeUnknownOutcome bool                      `json:"acknowledge_unknown_outcome,omitempty"`

@@ -50,7 +50,6 @@ export interface LocalPullRequest {
   readonly action: 'pull';
   readonly model_binding_id?: string;
   readonly command_id: string;
-  readonly expected_revision: number;
   readonly model: string;
 }
 export interface LocalEmbeddingSetupRequest {

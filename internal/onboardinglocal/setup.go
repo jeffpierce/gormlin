@@ -29,10 +29,6 @@ func (m *Manager) StartEmbeddingSetup(ctx context.Context, commandID string) (se
 	}
 	m.mu.Lock()
 	if existing := m.ops[commandID]; existing != nil {
-		if existing.kind != "embedding_setup" {
-			m.mu.Unlock()
-			return seam.LocalModelSnapshot{}, &Error{Cause: "command_conflict", Message: "That command id belongs to a different local-model operation."}
-		}
 		m.mu.Unlock()
 		return m.setupSnapshot(ctx, commandID, revision, endpoint, model)
 	}

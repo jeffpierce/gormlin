@@ -25,7 +25,7 @@ func rulingLocked(commandID seam.OpaqueID) (*policyRuling, error) {
 	return g, nil
 }
 
-func (s *Store) ReadPolicyParkRuling(_ context.Context, principal, commandID seam.OpaqueID) (seam.PolicyParkRulingReceipt, error) {
+func (s *Store) ReadPolicyParkRuling(_ context.Context, commandID seam.OpaqueID) (seam.PolicyParkRulingReceipt, error) {
 	if s == nil || commandID == "" {
 		return seam.PolicyParkRulingReceipt{}, journalError(seam.CodeProtocolUnqualified, "policy_ruling_read_identity", "A ruling command is required.")
 	}
@@ -38,7 +38,7 @@ func (s *Store) ReadPolicyParkRuling(_ context.Context, principal, commandID sea
 	return g.receipt, nil
 }
 
-func (s *Store) ReadPolicyRulingWork(_ context.Context, principal, commandID seam.OpaqueID) (PolicyRulingWork, error) {
+func (s *Store) ReadPolicyRulingWork(_ context.Context, commandID seam.OpaqueID) (PolicyRulingWork, error) {
 	if s == nil || commandID == "" {
 		return PolicyRulingWork{}, journalError(seam.CodeProtocolUnqualified, "policy_ruling_work_identity", "A ruling command is required.")
 	}
@@ -53,7 +53,7 @@ func (s *Store) ReadPolicyRulingWork(_ context.Context, principal, commandID sea
 
 // ReadPendingPolicyRulings lists raises whose configuration edit is not yet
 // observed. A raise superseded by a cancel stays listed until observed.
-func (s *Store) ReadPendingPolicyRulings(_ context.Context, principal, afterCommandID seam.OpaqueID, limit int) ([]PolicyRulingWork, bool, error) {
+func (s *Store) ReadPendingPolicyRulings(_ context.Context, afterCommandID seam.OpaqueID, limit int) ([]PolicyRulingWork, bool, error) {
 	if s == nil {
 		return nil, false, journalError(seam.CodeProtocolUnqualified, "policy_ruling_page_identity", "The policy ruling store is unavailable.")
 	}

@@ -23,7 +23,6 @@ type SubscriptionPeriodScope struct {
 type SubscriptionChargeEvidence struct {
 	EvidenceID           OpaqueID  `json:"evidence_id"`
 	CommandID            OpaqueID  `json:"command_id"`
-	RecordedByPrincipal  OpaqueID  `json:"recorded_by_principal"`
 	SupersedesEvidenceID OpaqueID  `json:"supersedes_evidence_id,omitempty"`
 	AccountID            OpaqueID  `json:"account_id"`
 	VendorID             string    `json:"vendor_id"`
@@ -96,7 +95,7 @@ type SubscriptionPeriodComparisonReply struct {
 // SubscriptionPeriodComparisonAuthority stores immutable operator-entered
 // charge evidence and compares it with canonical local usage evidence.
 type SubscriptionPeriodComparisonAuthority interface {
-	RecordCharge(context.Context, SubscriptionChargeRecordRequest, OpaqueID) (SubscriptionChargeEvidence, error)
+	RecordCharge(context.Context, SubscriptionChargeRecordRequest) (SubscriptionChargeEvidence, error)
 	ReadChargeHistory(context.Context, SubscriptionChargeHistoryRequest) (SubscriptionChargeHistoryReply, error)
 	ComparePeriod(context.Context, SubscriptionPeriodCompareRequest) (SubscriptionPeriodComparisonReply, error)
 }
