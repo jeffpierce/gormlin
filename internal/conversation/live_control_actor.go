@@ -50,16 +50,14 @@ type catalogRowsReader interface {
 	Query(context.Context, string, ...any) (*sql.Rows, error)
 }
 
-// readAcceptedDispatch returns the in-process acceptance of a running
-// operation. The q parameter is unused (wave C removes it).
+// readAcceptedDispatch returns the acceptance this process recorded for an
+// operation in the dispatch-intent book (journal_book.go).
 func readAcceptedDispatch(_ context.Context, operationID seam.OpaqueID) (seam.Accepted, seam.AcceptedOrigin, error) {
-	factsMu.Lock()
-	defer factsMu.Unlock()
-	f := opFacts[operationID]
-	if f == nil || f.accepted.OperationID != operationID {
+	intent, ok := dispatchIntentFor(string(operationID))
+	if !ok || intent.Accepted.OperationID != operationID {
 		return seam.Accepted{}, seam.AcceptedOrigin{}, admissionProtocol("live_control_operation_missing", "The accepted live-control operation is unavailable.")
 	}
-	accepted, origin := f.accepted, f.origin
+	accepted, origin := intent.Accepted, intent.Origin
 	if accepted.SchemaVersion != seam.SchemaAccepted || accepted.State != seam.AcceptanceAccepted ||
 		accepted.ReceiptID == "" || accepted.MessageID == "" || origin.ConversationID != accepted.ConversationID {
 		return accepted, origin, admissionProtocol("live_control_acceptance", "The recorded live-control acceptance is inconsistent.")

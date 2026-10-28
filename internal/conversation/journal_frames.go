@@ -60,7 +60,11 @@ func appendFrameTx(ctx context.Context, frame seam.ConversationFrame, _ ...*Tran
 			return frame, err
 		}
 	}
-	return storeJournalFrame(frame)
+	stored, err := storeJournalFrame(frame)
+	if err == nil {
+		noteToolStartedFrame(stored)
+	}
+	return stored, err
 }
 
 type frameScanner interface{ Scan(...any) error }

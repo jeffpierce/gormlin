@@ -151,13 +151,15 @@ func matchAcceptedTarget(accepted seam.Accepted, origin seam.AcceptedOrigin, tar
 	return nil
 }
 
+// readTargetUsage reads one provider attempt of an operation from the usage
+// store, the in-process owner of attempt attribution and projection.
 func readTargetUsage(ctx context.Context, attemptID, operationID seam.OpaqueID) (seam.UsageAttribution, seam.UsageAttemptView, error) {
-	factsMu.Lock()
-	defer factsMu.Unlock()
-	if f := opFacts[operationID]; f != nil {
-		if u, ok := f.usage[attemptID]; ok {
-			return u.attribution, u.view, nil
-		}
+	views, err := usageAttemptViews(ctx, operationID, attemptID)
+	if err != nil {
+		return seam.UsageAttribution{}, seam.UsageAttemptView{}, err
+	}
+	if len(views) == 1 {
+		return views[0].Attribution, views[0], nil
 	}
 	return seam.UsageAttribution{}, seam.UsageAttemptView{}, admissionConflict("live_control_usage_missing", "The accepted live-control usage attribution is unavailable.")
 }

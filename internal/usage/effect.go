@@ -18,7 +18,6 @@ func (s *Store) MarkEffect(ctx context.Context, id seam.OpaqueID, e seam.UsageEf
 		return err
 	}
 	v := st.view
-	defer rollback()
 	if s.dispatchGuard != nil {
 		if err := s.dispatchGuard(ctx, v.Attribution.OperationID); err != nil {
 			return refusedBeforeEffect(v, err)
@@ -65,9 +64,6 @@ func (s *Store) MarkEffect(ctx context.Context, id seam.OpaqueID, e seam.UsageEf
 		st.baseline = baseline
 	}
 	st.view = v
-	if err := commit(); err != nil {
-		return err
-	}
 	s.attempts.put(st)
 	s.log.Info("usage: provider effect reserved", "module", "usage", "receipt", true, "operation_id", v.Attribution.OperationID, "trace_id", v.Attribution.TraceID, "attempt_id", id, "native_baseline_known", st.baseline != nil, "provider_completion_proven", false)
 	return nil
@@ -130,7 +126,6 @@ func (s *Store) finish(ctx context.Context, id seam.OpaqueID, result seam.UsageA
 		}
 		return nil
 	}
-	defer rollback()
 	if s.dispatchGuard != nil {
 		if err := s.dispatchGuard(ctx, v.Attribution.OperationID); err != nil {
 			return err
@@ -177,9 +172,6 @@ func (s *Store) finish(ctx context.Context, id seam.OpaqueID, result seam.UsageA
 		v.Coverage = "partial"
 	}
 	st.view = v
-	if err := commit(); err != nil {
-		return err
-	}
 	if !v.NoEffectQualified {
 		cost := s.costOf(ctx, v)
 		if err := s.usageLog.Append(lineFor(st, cost)); err != nil {

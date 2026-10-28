@@ -28,17 +28,10 @@ func (r *liveRecord) addTransition(command seam.LiveControlCommand, from, to, ki
 // Accepted-operation facts a live control must be qualified against. The
 // dispatch owner records them when it accepts an operation and drops them when
 // the operation ends; nothing here outlives the process.
+// The acceptance itself lives in the dispatch-intent book and the attempt
+// attribution in the usage store; only started tool calls are kept here.
 type operationFacts struct {
-	accepted    seam.Accepted
-	origin      seam.AcceptedOrigin
-	tools       map[string]bool
-	usage       map[seam.OpaqueID]usageFacts
-	workOrigins map[seam.OpaqueID]workOriginFacts
-}
-
-type usageFacts struct {
-	attribution seam.UsageAttribution
-	view        seam.UsageAttemptView
+	tools map[string]bool
 }
 
 type workOriginFacts struct {
@@ -55,19 +48,10 @@ var (
 func factsFor(operation seam.OpaqueID) *operationFacts {
 	f := opFacts[operation]
 	if f == nil {
-		f = &operationFacts{tools: map[string]bool{}, usage: map[seam.OpaqueID]usageFacts{}}
+		f = &operationFacts{tools: map[string]bool{}}
 		opFacts[operation] = f
 	}
 	return f
-}
-
-// RecordAcceptedDispatch is called by the dispatch owner when an operation is
-// accepted, so live controls can qualify against the exact acceptance.
-func RecordAcceptedDispatch(accepted seam.Accepted, origin seam.AcceptedOrigin) {
-	factsMu.Lock()
-	defer factsMu.Unlock()
-	f := factsFor(accepted.OperationID)
-	f.accepted, f.origin = accepted, origin
 }
 
 // RecordToolStarted notes that an operation durably started a tool call.
@@ -77,18 +61,11 @@ func RecordToolStarted(operation seam.OpaqueID, toolCallID string) {
 	factsFor(operation).tools[toolCallID] = true
 }
 
-// RecordUsageAttempt notes the attribution and projection of a provider attempt.
-func RecordUsageAttempt(operation seam.OpaqueID, attribution seam.UsageAttribution, view seam.UsageAttemptView) {
-	factsMu.Lock()
-	defer factsMu.Unlock()
-	factsFor(operation).usage[attribution.AttemptID] = usageFacts{attribution: attribution, view: view}
-}
-
 // RecordWorkOrigin notes the producer authority of an accepted work origin.
 func RecordWorkOrigin(originID seam.OpaqueID, producerKind, kind, operationID string, producer seam.WorkProducerIdentity) {
 	factsMu.Lock()
 	defer factsMu.Unlock()
-	workOriginsKnown[originID] =workOriginFacts{producerKind: producerKind, originKind: kind, operationID: operationID, producer: producer}
+	workOriginsKnown[originID] = workOriginFacts{producerKind: producerKind, originKind: kind, operationID: operationID, producer: producer}
 }
 
 // ForgetOperation drops an ended operation's live-control facts.

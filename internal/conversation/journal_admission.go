@@ -87,10 +87,9 @@ func (s *Store) BeginDispatch(ctx context.Context, cmd seam.SendCommand, accepte
 		}
 		return err
 	}
+	// persistDispatchAdmissionTx admits the dispatch intent (joinAdmitDispatch)
+	// before it keeps the accepted frame, so the frame has an owner.
 	if err := s.persistDispatchAdmissionTx(ctx, cmd, accepted, true); err != nil {
-		return err
-	}
-	if err := admitCommandIntent(cmd, accepted); err != nil {
 		return err
 	}
 	s.log.Info("conversation.dispatch.admitted", "module", "conversation", "operation_id", accepted.OperationID, "conversation_id", cmd.ConversationID, "head_id", cmd.ConversationHeadID, "generation", cmd.ExpectedConversationGeneration, "attachment_id", cmd.Origin.AttachmentID, "endpoint_id", cmd.Origin.Endpoint.EndpointID)
@@ -143,11 +142,13 @@ func admitCommandIntent(cmd seam.SendCommand, accepted seam.Accepted) error {
 	if err != nil {
 		return err
 	}
+	origin := *cmd.Origin
+	origin.Endpoint = cmd.Origin.Endpoint
 	return admitDispatchIntent(dispatchIntent{OperationID: string(accepted.OperationID), CommandID: string(cmd.CommandID),
 		ConversationID: string(cmd.ConversationID), ExpectedHeadID: string(cmd.ConversationHeadID),
 		ExpectedGeneration: int64(cmd.ExpectedConversationGeneration), CommandJSON: string(commandJSON),
 		AcceptedJSON: string(acceptedJSON), OriginJSON: string(originJSON), State: "accepted", Active: true,
-		AcceptedAt: time.Now().UTC()})
+		AcceptedAt: time.Now().UTC(), Accepted: accepted, Origin: origin})
 }
 
 // settleDispatchIntentTx ends the operation's reservation with its outcome.
@@ -166,5 +167,6 @@ func settleDispatchIntentTx(ctx context.Context, operationID, outcome string) er
 	if !settled {
 		return nil
 	}
+	settleOperationAttempts(seam.OpaqueID(operationID), outcome)
 	return settlePolicyParksTx(ctx, operationID, outcome)
 }
