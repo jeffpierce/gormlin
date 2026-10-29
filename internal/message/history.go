@@ -60,6 +60,11 @@ func (a *Authority) loadDispatchHistory(ctx context.Context, cmd seam.SendComman
 			"conversation_id", c.ConversationID, "interrupted_calls_closed", repair.Closed,
 			"tool_names", repair.Tools, "reason", "host_exited_before_tool_result")
 	}
-	transcript.Entries = closed
+	marked, stopped := seam.MarkStoppedTurns(closed)
+	if stopped > 0 {
+		log.Info("message: stopped turns marked for replay", "decision_point", "context_assembly",
+			"conversation_id", c.ConversationID, "stopped_turns", stopped)
+	}
+	transcript.Entries = marked
 	return transcript, nil
 }
