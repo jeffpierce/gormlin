@@ -51,8 +51,14 @@ func TestResumeNeverHydratesPaginatedThreadHistory(t *testing.T) {
 	}
 	sawResume := false
 	for i, method := range transport.methods {
-		sawResume = sawResume || method == methodThreadResume
-		if params, ok := transport.params[i].(map[string]any); ok && method == "thread/read" && params["includeTurns"] != false {
+		params, _ := transport.params[i].(map[string]any)
+		if method == methodThreadResume {
+			sawResume = true
+			if params["excludeTurns"] != true {
+				t.Fatalf("thread/resume did not exclude turns: %#v", params)
+			}
+		}
+		if method == "thread/read" && params["includeTurns"] != false {
 			t.Fatalf("thread/read %d asked for turns: %#v (methods %v)", i, params, transport.methods)
 		}
 	}

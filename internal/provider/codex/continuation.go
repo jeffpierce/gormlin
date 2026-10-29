@@ -90,6 +90,11 @@ func (a *Adapter) prepareSession(ctx context.Context, req seam.DispatchRequest, 
 			developerInstructions = params["developerInstructions"].(string)
 			params["threadId"] = session.ProviderSessionID
 			method = methodThreadResume
+			if remote.HistoryMode == "paginated" {
+				// Resume hydrates the full history unless told not to, which Codex
+				// deprecates for paginated threads; their tip is paged instead.
+				params["excludeTurns"] = true
+			}
 		} else {
 			session = nil
 			params, standingState, err = paramsFor(decision.Mode)
