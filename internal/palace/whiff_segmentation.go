@@ -211,7 +211,7 @@ func (s *WhiffSegmenter) Segment(ctx context.Context, prompt string) WhiffSegmen
 		// Debug, not Warn: a whiff runs on EVERY prompt — warning here would
 		// drown the log for a feature whose silence is a correct outcome.
 		slog.Debug("palace: whiff prose segmentation skipped — embed unavailable",
-			"blocks", len(blocks), "err", err)
+			"module", "palace", "blocks", len(blocks), "err", err)
 		out.Degraded = true
 		out.Reason = WhiffReasonDegradedFailClosed
 		return out
@@ -219,7 +219,7 @@ func (s *WhiffSegmenter) Segment(ctx context.Context, prompt string) WhiffSegmen
 	for i, v := range vecs {
 		if len(v) == 0 || len(v) != len(vecs[0]) {
 			slog.Debug("palace: whiff prose segmentation skipped — ragged vectors",
-				"block", i, "dims", len(v), "want_dims", len(vecs[0]))
+				"module", "palace", "block", i, "dims", len(v), "want_dims", len(vecs[0]))
 			out.Degraded = true
 			out.Reason = WhiffReasonDegradedFailClosed
 			return out
