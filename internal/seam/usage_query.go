@@ -33,15 +33,15 @@ type UsageSummaryRequest struct {
 }
 
 type UsageTotals struct {
-	Counters               UsageCounters      `json:"counters"`
-	TokenCoverage          UsageTokenCoverage `json:"token_coverage"`
-	Attempts               int                `json:"attempts"`
-	Calls                  *int               `json:"calls"`
-	UncertainCalls         int                `json:"uncertain_calls"`
-	EffectAttempts         int                `json:"effect_attempts"`
-	CompleteAttempts       int                `json:"complete_attempts"`
-	PartialAttempts        int                `json:"partial_attempts"`
-	UnknownAttempts        int                `json:"unknown_attempts"`
+	Counters         UsageCounters      `json:"counters"`
+	TokenCoverage    UsageTokenCoverage `json:"token_coverage"`
+	Attempts         int                `json:"attempts"`
+	Calls            *int               `json:"calls"`
+	UncertainCalls   int                `json:"uncertain_calls"`
+	EffectAttempts   int                `json:"effect_attempts"`
+	CompleteAttempts int                `json:"complete_attempts"`
+	PartialAttempts  int                `json:"partial_attempts"`
+	UnknownAttempts  int                `json:"unknown_attempts"`
 }
 
 // Token coverage describes the displayed input/output totals independently
