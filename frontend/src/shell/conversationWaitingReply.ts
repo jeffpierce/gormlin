@@ -6,6 +6,8 @@ import type { ComposerModelOption } from './useComposerModelOptions';
 export interface WaitingReply {
   readonly operationId: string;
   readonly modelName: string;
+  /** Set when a policy ceiling parked this operation and Gormlin awaits the operator's ruling. */
+  readonly parkId?: string;
 }
 
 type ObjectValue = Record<string, unknown>;

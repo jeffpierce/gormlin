@@ -58,13 +58,13 @@ export function useWorkspacePanels({ host, usage, enabled, activeSurface, onSele
   const panels = useControlPlanePanels(host.client, (enabled || activeSurface === 'chat' || adminReadsRuns) && setup.phase !== 'setup', Boolean(host.ready), onOpenConversation,
     onSelectSurface, activeSurface, host.selectedRouteModel, onOpenChat, policyParkFocusId,
     { operations: host.counts?.operations, catalog: host.catalog });
+  const onOpenPolicyPark = (parkId: string) => {
+    setPolicyParkFocusId(undefined);
+    requestAnimationFrame(() => setPolicyParkFocusId(parkId));
+    onSelectSurface('board');
+  };
   const onOpenAlertEvent = (event: AlertEvent) => {
-    if (event.policy_park_id) {
-      setPolicyParkFocusId(undefined);
-      requestAnimationFrame(() => setPolicyParkFocusId(event.policy_park_id));
-      onSelectSurface('board');
-      return;
-    }
+    if (event.policy_park_id) { onOpenPolicyPark(event.policy_park_id); return; }
     if (panels.onOpenAlertRun(event)) return;
     onOpenAdmin('alerts');
     requestAnimationFrame(() => { const target = document.getElementById(event.event_kind === 'tokens:ceiling_reached' ? 'alerts-ceilings-heading-table' : 'alert-activity-heading'); target?.focus({ preventScroll: true }); target?.scrollIntoView({ block: 'start' }); });
@@ -91,5 +91,5 @@ export function useWorkspacePanels({ host, usage, enabled, activeSurface, onSele
   // The alert notice moved off the chat stage to the top of the Board; a hold alert would only repeat the holds inbox beneath it.
   const alertBanner = <AlertNotificationBanner notice={panels.rulingBannerState.count > 0 && alerts.notice?.event.event_kind === 'dag:task_holding' ? null : alerts.notice} onOpen={onOpenAlertEvent} onDismiss={alerts.dismiss} />;
   return { ...panels, board: <>{alertBanner}{panels.board}</>, inlineReview: panels.inlineReview?.conversationId === host.activeId ? panels.inlineReview : null,
-	admin, alerts, onOpenAlertEvent, onOpenAdmin, onboarding, onboardingActive: setup.phase === 'setup' };
+	admin, alerts, onOpenAlertEvent, onOpenPolicyPark, onOpenAdmin, onboarding, onboardingActive: setup.phase === 'setup' };
 }

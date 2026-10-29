@@ -137,6 +137,7 @@ export interface TranscriptProps<TToolCall = unknown> {
   /** Branch from a saved answer, or edit and resend a saved message, into a new conversation. */
   readonly onBranch?: (request: TranscriptBranchRequest) => void;
   readonly waitingReply?: WaitingReply | null;
+  readonly onOpenPolicyPark?: (parkId: string) => void;
 }
 
 const ROLE_LABEL: Record<TranscriptRole, string> = {
@@ -231,7 +232,7 @@ function TranscriptSegmentView<TToolCall>({
   );
 }
 
-export function Transcript<TToolCall = unknown>({ messages, renderToolCall, parentConversationId, onOpenChildResult, onOpenLink, localNotices, emptyMessage = 'No messages yet.', assistantLabel = ROLE_LABEL.assistant, live = true, thinkingDefaultOpen = true, pendingInbox, turnRoutes, onBranch, waitingReply }: TranscriptProps<TToolCall>) {
+export function Transcript<TToolCall = unknown>({ messages, renderToolCall, parentConversationId, onOpenChildResult, onOpenLink, localNotices, emptyMessage = 'No messages yet.', assistantLabel = ROLE_LABEL.assistant, live = true, thinkingDefaultOpen = true, pendingInbox, turnRoutes, onBranch, waitingReply, onOpenPolicyPark }: TranscriptProps<TToolCall>) {
   const presentation = compactStoppedMessages(messages);
   const announcedWaits = useRef(new Set<string>());
   const [announcementID, setAnnouncementID] = useState('');
@@ -278,7 +279,7 @@ export function Transcript<TToolCall = unknown>({ messages, renderToolCall, pare
           </article>
         ))}
         {waitingReply && <TranscriptWaitingRow key={waitingReply.operationId} assistantLabel={assistantLabel}
-          modelName={waitingReply.modelName} announce={announceWaiting} />}
+          modelName={waitingReply.modelName} parkId={waitingReply.parkId} onOpenPolicyPark={onOpenPolicyPark} announce={announceWaiting} />}
         {localNotices}
       </div>
     </div>
