@@ -88,7 +88,8 @@ func (s *Store) generateEmbeddings(ctx context.Context, inputs []string) (vector
 		if cause == "embedding_timeout" || cause == "embedding_cancelled" {
 			timeoutScope = "embedding_timeout"
 			if errors.Is(callerContext.Err(), context.Canceled) {
-				timeoutScope = "caller_cancelled"
+				// Stop or shutdown cancelled the caller; nothing failed.
+				timeoutScope, outcome, level = "caller_cancelled", "cancelled", slog.LevelInfo
 			} else if errors.Is(callerContext.Err(), context.DeadlineExceeded) {
 				timeoutScope = "caller_deadline"
 			}

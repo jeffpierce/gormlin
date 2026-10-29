@@ -100,7 +100,7 @@ func (h *Handler) Handle(ctx context.Context, r slog.Record) error {
 	if !state.hasModule {
 		// A missing module is itself a diagnostic defect. Keep the original
 		// record (never drop it), and emit one warning describing the defect.
-		h.warnMissingModule(ctx)
+		h.warnMissingModule(ctx, r.Message)
 	} else if !h.admit(state, r.Level) {
 		return nil
 	}
@@ -146,10 +146,11 @@ func (h *Handler) admit(state filterState, level slog.Level) bool {
 	return selection.all && level >= slog.Level(h.level.Load())
 }
 
-func (h *Handler) warnMissingModule(ctx context.Context) {
+func (h *Handler) warnMissingModule(ctx context.Context, message string) {
 	missingModuleWarning.Do(func() {
 		warning := slog.NewRecord(time.Now(), slog.LevelWarn, missingModuleMessage, 0)
-		warning.AddAttrs(slog.String(AttrModule, ""))
+		// Name the record so the defect can be found without reading code.
+		warning.AddAttrs(slog.String(AttrModule, ""), slog.String("record_message", message))
 		_ = h.forward(ctx, warning)
 	})
 }
