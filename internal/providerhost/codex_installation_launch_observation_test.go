@@ -124,8 +124,9 @@ func TestManagedCodexProcessLaunchTracksUpdateAndRecovery(t *testing.T) {
 		t.Fatalf("coordinator cleanup: %v", err)
 	}
 	rpcData, err := os.ReadFile(filepath.Join(home.Path(), "fixture-rpc-methods.txt"))
-	if err != nil || strings.Count(string(rpcData), "model/list\n") != 1 || strings.Count(string(rpcData), "thread/read\n") != 1 || strings.Contains(string(rpcData), "turn/start\n") {
-		t.Fatalf("actual fixture RPC effects = %q, error=%v; want one model/list, one thread/read, no model turn", rpcData, err)
+	// The fixture thread is legacy, so recovery reads it once without turns and once in full.
+	if err != nil || strings.Count(string(rpcData), "model/list\n") != 1 || strings.Count(string(rpcData), "thread/read\n") != 2 || strings.Contains(string(rpcData), "turn/start\n") {
+		t.Fatalf("actual fixture RPC effects = %q, error=%v; want one model/list, two thread/reads, no model turn", rpcData, err)
 	}
 
 	data, err := os.ReadFile(filepath.Join(home.Path(), ".gormlin-codex-process-history.jsonl"))
