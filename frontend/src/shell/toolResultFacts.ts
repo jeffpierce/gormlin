@@ -288,9 +288,12 @@ export function describeToolFailure(raw: string | undefined): string {
   if (!raw) return 'Gormlin could not complete the request; no cause was returned';
   const structured = row(raw);
   const code = text(structured, 'code', 'reason_code') || raw.match(/\bERR-[A-Z0-9-]+\b/)?.[0] || '';
-  const cause = text(structured, 'message', 'cause', 'error') || raw;
+  // A structured result without a message names its outcome and reason instead
+  // of being shown as raw JSON (an exec stopped by its deadline has only those).
+  const cause = text(structured, 'message', 'cause', 'error') || (structured === null ? raw : '');
   const cleaned = cause.replace(/\bERR-[A-Z0-9-]+\s*:?\s*/g, '').trim();
   if (cleaned !== '' && !/^\{?\s*"?code"?\s*:/.test(cleaned)) return short(cleaned, 120);
+  if (structured !== null && code !== '' && !code.startsWith('ERR-')) return short(`${words(text(structured, 'outcome') || 'failed')}: ${words(code)}`, 120);
   if (code) return errorCauses[code] ?? 'Gormlin reported a technical problem; the cause was not available';
   return 'Gormlin could not complete the request; no readable cause was returned';
 }
