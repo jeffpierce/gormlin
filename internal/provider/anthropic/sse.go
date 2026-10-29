@@ -214,7 +214,11 @@ func newStreamState(ctx context.Context, codec SSECodec, streamID seam.OpaqueID,
 }
 
 func (s *streamState) result() StreamResult {
-	return StreamResult{ProviderSession: s.providerSession, AssistantContent: s.parts.canonical, StopReason: s.stopReason,
+	content := s.parts.canonical
+	if content == nil && s.ctx.Err() == context.Canceled {
+		content = s.parts.stoppedText()
+	}
+	return StreamResult{ProviderSession: s.providerSession, AssistantContent: content, StopReason: s.stopReason,
 		ToolCalls: append([]ToolCall(nil), s.toolCalls...), Usage: s.usage(), TerminalEventType: s.terminalType,
 		ThinkingDropped: s.thinkingDropped}
 }

@@ -85,7 +85,7 @@ func (a *Authority) CancelWithCause(ctx context.Context, targetOperationID seam.
 		children = target.childStopSummary
 		a.mu.Unlock()
 	}
-	log.Info("message: cancel", "decision_point", "cancellation", "decision", "cancel_requested",
+	log.Info("message: cancel", "receipt", true, "decision_point", "cancellation", "decision", "cancel_requested",
 		"target_operation_id", targetOperationID, "outcome", outcome, "cause", cause,
 		"children_owned", children.Owned, "children_stopped", children.Stopped,
 		"children_cancel_requested", children.CancelRequested,

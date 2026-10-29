@@ -199,7 +199,9 @@ func (a *Adapter) dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 	var observeErr error
 	if req.UsageObserver != nil {
 		reason := "complete"
-		if err != nil {
+		if isExpectedStreamCancellation(decodeCtx, err) {
+			reason = "cancelled"
+		} else if err != nil {
 			reason = "stream_error"
 		}
 		observeErr = req.UsageObserver.Observe(context.WithoutCancel(ctx), usageObservation(result.Usage, result.ProviderSession, requestID, reason, time.Now()))

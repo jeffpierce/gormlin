@@ -80,11 +80,6 @@ func conversationInboxRequest(ctx context.Context, env Envelope, deps Deps) (any
 		}
 		return map[string]any{"item": item}, err
 	case SchemaConversationStop:
-		// Principal ownership is checked through the store, without requiring
-		// an old operation-generation snapshot from the composer.
-		if _, err := store.ListInbox(ctx, coord); err != nil {
-			return nil, err
-		}
 		outcome, err := authority.StopConversation(ctx, coord, request.Intent)
 		authority.ResumeInbox(coord)
 		return map[string]any{"outcome": outcome}, err

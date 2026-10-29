@@ -8,7 +8,7 @@ import (
 
 func logStreamDecodeFailure(log *slog.Logger, ctx context.Context, decodeErr, observeErr error) {
 	if isExpectedStreamCancellation(ctx, decodeErr) && observeErr == nil {
-		log.Info("anthropic: stream cancelled", "cause", "context_canceled")
+		log.Info("anthropic: stream cancelled", "receipt", true, "cause", "context_canceled")
 		return
 	}
 	if observeErr != nil {

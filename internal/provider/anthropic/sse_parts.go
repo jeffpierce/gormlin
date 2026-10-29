@@ -176,6 +176,23 @@ func (s *assistantParts) finalize(calls []ToolCall) (*seam.Content, error) {
 	return content, nil
 }
 
+// stoppedText is the canonical content of a reply that Stop cut off: the text
+// the operator already saw, in block order, so the next request replays it as
+// the assistant turn. Unsigned thinking and unfinished tool calls cannot be
+// replayed and are left out.
+func (s *assistantParts) stoppedText() *seam.Content {
+	content := &seam.Content{}
+	for _, p := range s.ordered {
+		if p.kind == "text" && p.text.Len() > 0 {
+			content.Blocks = append(content.Blocks, seam.ContentBlock{Type: seam.ContentBlockText, Text: p.text.String()})
+		}
+	}
+	if len(content.Blocks) == 0 {
+		return nil
+	}
+	return content
+}
+
 func (s *streamState) handleContentBlockStop(data []byte) error {
 	var p struct {
 		Index int `json:"index"`
