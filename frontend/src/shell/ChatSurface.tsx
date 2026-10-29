@@ -31,7 +31,6 @@ import { RecoveryPanel } from '../recovery/RecoveryPanel';
 import { OrphanRecoveryPanel } from '../recovery/OrphanRecoveryPanel';
 import { createUIEventReporter } from '../diagnostic/uiEvent';
 import { useDisplayDefaults, useDisplayDefaultsLoader } from './displayDefaults';
-import { hasActiveConversationWork } from './conversationControllerState';
 import { useTurnRoutes } from './useTurnRoutes';
 import { selectedAccountNotice } from './selectedAccountNotice';
 import { imageOutputNotice } from './imageOutputNotice';
@@ -102,7 +101,7 @@ export function ChatSurface({
   useDisplayDefaultsLoader(host.client, Boolean(host.ready));
   const displayDefaults = useDisplayDefaults();
   const inbox = { ...host.inbox, chips: host.inbox.chips(host.activeId).filter((chip) => chip.item.state !== 'removed'),
-    busy: hasActiveConversationWork(host.active) };
+    busy: host.inbox.busy(host.active) };
   const represented = representedInboxIDs(host.messages);
   const turnRoutes = useTurnRoutes(host.client, conversationId, host.messages);
   const waiting = waitingReplyFor(host.active, host.operations, modelPicker.options);

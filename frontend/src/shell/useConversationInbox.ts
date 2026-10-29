@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { InboxItem } from '../bridge/conversationInboxRequests';
-import { hasActiveConversationWork, scopeOf } from './conversationControllerState';
+import { hasActiveConversationWork, scopeOf, type ConversationController } from './conversationControllerState';
+import { hasComposerBusy } from './composerBusy';
 import type { ConversationJournal } from './useConversationJournal';
 import type { ComposerImage } from './composerTypes';
 import { typedErrorOf } from './transcriptModel';
@@ -46,6 +47,7 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
   const { current, mutate, poll } = journal;
   const held = useRef(new Map<string, Held>());
   const sendAgainIntents = useRef(new Map<string, SendAgainIntent>());
+  const awaiting = useRef(new Set<string>());
   const [, rerender] = useState(0);
   const changed = () => rerender((revision) => revision + 1);
   const refreshing = useRef(new Set<string>());
@@ -57,6 +59,8 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
     try {
       const items = await client.conversationInboxList(scope);
       for (const item of items) observeSendAgainItem(sendAgainIntents.current, item);
+      for (const item of items) if (item.state === 'delivered' && item.operation_id
+        && ['pending', 'preparing'].includes((current.current[id]?.inbox ?? []).find((row) => row.item_id === item.item_id)?.state ?? '')) awaiting.current.add(item.operation_id);
       backoff.current.delete(id);
       const previous = new Map((current.current[id]?.inbox ?? []).map((item) => [item.item_id, item.state]));
       const settled = items.some((item) => ['delivered', 'failed'].includes(item.state)
@@ -111,6 +115,7 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
       const item = await client.conversationInboxSubmit(scope, itemID, local.chip.item.content, mode, route ?? undefined);
       clearAcknowledgementTimers(local);
       observeSendAgainItem(sendAgainIntents.current, item);
+      if (item.state === 'delivered' && item.operation_id) awaiting.current.add(item.operation_id);
       held.current.delete(itemID); changed();
       mutate(id, (latest) => ({ ...latest, inbox: [...latest.inbox.filter((row) => row.item_id !== itemID), item] }));
       announce?.('polite', item.state === 'pending' ? WAITING_FOR_DELIVERY : `Message ${item.state}.`);
@@ -126,9 +131,12 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
     }
   }, [announce, client, current, mutate, poll, refresh]);
 
+  const composerBusy = (controller: ConversationController | null | undefined): boolean => hasComposerBusy(controller,
+    controller !== undefined && controller !== null && [...held.current.values()].some((local) =>
+      local.chip.item.conversation_id === controller.id && local.phase === 'submitting'), awaiting.current);
   const send = useCallback((text: string, interrupt = false, sendAgain?: SendAgainIntent): string | null => {
     const id = sendAgain?.conversationId ?? activeID.current; const controller = id === null ? undefined : current.current[id];
-    const busy = hasActiveConversationWork(controller);
+    const busy = composerBusy(controller);
     if (!id || !controller?.hydrated || (!controller.selectedRouteModel && !busy) || !scopeOf(controller)) {
       announce?.('assertive', 'Wait for the saved conversation and choose a model before sending.'); return null;
     }
@@ -215,7 +223,7 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
     mutate(id, (latest) => ({ ...latest, draft: [latest.draft, text].filter(Boolean).join('\n'), images: [...latest.images, ...restored.filter((image) => !latest.images.some((old) => old.canonical?.uri === image.canonical?.uri))] }));
     announce?.('polite', 'Message restored to the composer. It has not been sent.');
   };
-  return { send, stop, interrupt, escape, edit, remove, restore, pauseEdit, cancelEdit, chips, retry: (chip: PendingInboxChip) => submit(chip.item.conversation_id, chip.item.item_id, 'accumulate') };
+  return { send, busy: composerBusy, stop, interrupt, escape, edit, remove, restore, pauseEdit, cancelEdit, chips, retry: (chip: PendingInboxChip) => submit(chip.item.conversation_id, chip.item.item_id, 'accumulate') };
 }
 
 function restoredInboxImages(item: InboxItem, controller: ConversationJournal['current']['current'][string]): ComposerImage[] {
