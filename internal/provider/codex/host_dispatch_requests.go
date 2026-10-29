@@ -109,7 +109,8 @@ func (h *hostDispatch) reject(cause string) error {
 
 func (h *hostDispatch) interruptTurn(a *Adapter) error {
 	h.cancelPendingMCPIntents(fmt.Errorf("host operation cancelled"))
-	h.log.Warn("codex: dispatch context cancelled, interrupting turn",
+	// Stop or shutdown cancelled the dispatch; interrupting is the requested effect.
+	h.log.Info("codex: dispatch context cancelled, interrupting turn", "receipt", true,
 		"thread_id", h.session.ProviderSessionID, "turn_id", h.session.ProviderTurnID)
 	err := a.requestInterrupt(h.log, h.session)
 	if err != nil {
