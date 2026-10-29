@@ -175,7 +175,7 @@ func (a *Adapter) finishDecode(ctx context.Context, log *slog.Logger, req seam.D
 	if req.UsageObserver != nil {
 		decodeErr = errors.Join(decodeErr, recordUsage(ctx, req.UsageObserver, observation))
 	}
-	if decodeErr != nil {
+	if decodeErr != nil && !errors.Is(decodeErr, context.Canceled) {
 		decoded.AssistantContent = nil
 		logResponseFailure(log, decodeErr)
 	}

@@ -132,6 +132,9 @@ func (d *decoder) run(ctx context.Context, body io.Reader) error {
 	if err == nil && d.out.TerminalEventType != "" && len(d.parts) > 0 {
 		d.out.AssistantContent = &seam.Content{Blocks: append([]seam.ContentBlock(nil), d.parts...)}
 	}
+	if errors.Is(err, context.Canceled) && d.out.AssistantContent == nil {
+		d.out.AssistantContent = d.stoppedText()
+	}
 	d.tally.finishReason, d.tally.serviceTier, d.tally.facts = d.finishReason, d.serviceTier, d.facts
 	return err
 }
@@ -258,4 +261,21 @@ func (d *decoder) finish(reason, message string) error {
 		d.out.StopReason = seam.StopReasonToolUse
 	}
 	return nil
+}
+
+// stoppedText is the canonical content of a reply that Stop cut off: the plain
+// text the operator already saw, in order, so the next request replays it as
+// the assistant turn. Reasoning, tool calls, media and signed parts cannot be
+// replayed from a partial reply and are left out.
+func (d *decoder) stoppedText() *seam.Content {
+	content := &seam.Content{}
+	for _, b := range d.parts {
+		if b.Type == seam.ContentBlockText && b.ProviderPart == nil && b.Text != "" {
+			content.Blocks = append(content.Blocks, b)
+		}
+	}
+	if len(content.Blocks) == 0 {
+		return nil
+	}
+	return content
 }

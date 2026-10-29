@@ -90,6 +90,9 @@ func (a *Adapter) decode(ctx context.Context, body io.Reader, req seam.DispatchR
 	if ctx.Err() != nil {
 		err = ctx.Err()
 		d.out.StopReason = seam.StopReasonCancelled
+		if errors.Is(err, context.Canceled) {
+			d.out.AssistantContent = d.stoppedText()
+		}
 	} else {
 		err = d.finishResponseFailure(err)
 	}
@@ -247,4 +250,21 @@ func (d *decoder) flushText() {
 	}
 	d.pendingText.Reset()
 	d.pendingKind = ""
+}
+
+// stoppedText is the canonical content of a reply that Stop cut off: the text
+// the operator already saw, in order, so the next request replays it as the
+// assistant turn. Reasoning and tool calls are left out.
+func (d *decoder) stoppedText() *seam.Content {
+	d.flushText()
+	content := &seam.Content{}
+	for _, b := range d.assistant.Blocks {
+		if b.Type == seam.ContentBlockText && b.Text != "" {
+			content.Blocks = append(content.Blocks, b)
+		}
+	}
+	if len(content.Blocks) == 0 {
+		return nil
+	}
+	return content
 }
