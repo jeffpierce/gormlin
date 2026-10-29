@@ -25,7 +25,8 @@ export function createReadAdmissionDiagnostics(report: (event: UIEventInput) => 
     timer = undefined;
     for (const [lane, window] of windows) {
       const errors = window.counts.queue_full + window.counts.expired + window.counts.unavailable;
-      report({ level: errors > 0 ? 'warn' : 'info', event: 'bridge.read_admission.summary', surface: 'shell', fields: {
+      // A window without a refusal reports nothing an operator acts on, so it is debug (--debug=ui.events).
+      report({ level: errors > 0 ? 'warn' : 'debug', event: 'bridge.read_admission.summary', surface: 'shell', fields: {
         lane, ...window.counts, high_inflight: window.highInflight, high_waiting: window.highWaiting,
         max_wait_ms: window.maxWait, max_age_ms: window.maxAge, host_state: hostState(),
         last_schema: window.last.schema, last_correlation_id: window.last.correlation_id,
