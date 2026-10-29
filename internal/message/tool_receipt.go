@@ -21,9 +21,11 @@ type toolTerminationMetadata struct {
 }
 
 type execFailureFields struct {
-	ErrorCode string `json:"error_code"`
-	Error     string `json:"error"`
-	ExitCode  *int   `json:"exit_code"`
+	ErrorCode  string `json:"error_code"`
+	Error      string `json:"error"`
+	Outcome    string `json:"outcome"`
+	ReasonCode string `json:"reason_code"`
+	ExitCode   *int   `json:"exit_code"`
 }
 
 // toolReceiptFailure keeps the receipt to a code and an operator-safe cause;
@@ -53,6 +55,10 @@ func toolReceiptFailure(toolName string, result tools.ToolResult) (string, strin
 			if fields.Error != "" {
 				message = fields.Error
 				cause = fields.Error
+			} else if (fields.Outcome == "cancelled" || fields.Outcome == "interrupted_unknown") && fields.ReasonCode != "" {
+				// A stopped or deadline-killed job's exit status is the kill's, not the cause.
+				message = "job " + fields.Outcome + ": " + fields.ReasonCode
+				cause = message
 			} else if fields.ExitCode != nil && *fields.ExitCode != 0 {
 				message = fmt.Sprintf("command exited with status %d", *fields.ExitCode)
 				cause = message
