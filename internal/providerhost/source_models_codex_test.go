@@ -29,7 +29,7 @@ func codexRequest() seam.SourceModelsRequest {
 // listCodexWith runs the whole command with one scripted listing outcome.
 func listCodexWith(t *testing.T, listing CodexModelListing, err error) seam.SourceModelsReply {
 	t.Helper()
-	command := NewSourceModels("p1", nil, nil, quietLogger())
+	command := NewSourceModels(nil, nil, quietLogger())
 	command.codex = func(context.Context, string) (CodexModelListing, error) { return listing, err }
 	reply, replyErr := command.List(context.Background(), codexRequest())
 	if replyErr != nil {
@@ -172,7 +172,7 @@ func TestCodexListingFailuresAreTypedCauses(t *testing.T) {
 }
 
 func TestCodexArmUnwiredIsUnsupportedNotEmpty(t *testing.T) {
-	command := NewSourceModels("p1", nil, nil, quietLogger())
+	command := NewSourceModels(nil, nil, quietLogger())
 	reply, err := command.List(context.Background(), codexRequest())
 	if err != nil {
 		t.Fatalf("List: %v", err)
@@ -183,7 +183,7 @@ func TestCodexArmUnwiredIsUnsupportedNotEmpty(t *testing.T) {
 }
 
 func TestCodexArmRefusesCoordinatesItCannotRederive(t *testing.T) {
-	command := NewSourceModels("p1", nil, nil, quietLogger())
+	command := NewSourceModels(nil, nil, quietLogger())
 	called := false
 	command.codex = func(context.Context, string) (CodexModelListing, error) {
 		called = true

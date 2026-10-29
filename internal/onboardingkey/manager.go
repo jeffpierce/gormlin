@@ -10,7 +10,6 @@ import (
 type Manager struct {
 	ctx     context.Context
 	stop    context.CancelFunc
-	owner   seam.OpaqueID
 	connect seam.APIKeyConnector
 	client  *http.Client
 	mu      sync.Mutex
@@ -18,13 +17,12 @@ type Manager struct {
 	gate    chan struct{}
 }
 
-func New(parent context.Context, owner seam.OpaqueID, connect seam.APIKeyConnector) *Manager {
+func New(parent context.Context, connect seam.APIKeyConnector) *Manager {
 	ctx, stop := context.WithCancel(parent)
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
-	return &Manager{ctx: ctx, stop: stop, owner: owner, connect: connect, client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, gate: make(chan struct{}, 1)}
+	return &Manager{ctx: ctx, stop: stop, connect: connect, client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, gate: make(chan struct{}, 1)}
 }
-func (m *Manager) Owner() seam.OpaqueID { return m.owner }
 func (m *Manager) Connect(ctx context.Context, request seam.APIKeyConnectRequest) (seam.APIKeyConnectReply, error) {
 	if m == nil || ctx == nil || request.CommandID == "" || request.Action != "connect" || !request.Provider.Valid() || request.Secret == "" {
 		return seam.APIKeyConnectReply{}, invalid("request_invalid")

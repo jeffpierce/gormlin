@@ -17,7 +17,7 @@ import (
 
 func pickerManager(t *testing.T, initial string, pick Picker) *Manager {
 	t.Helper()
-	m := New(context.Background(), seam.OpaqueID("operator"), func(context.Context) (uint64, workspace.Root, error) {
+	m := New(context.Background(), func(context.Context) (uint64, workspace.Root, error) {
 		return 7, workspace.Root{Path: initial, Source: workspace.SourceLaunchDir}, nil
 	}, pick, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	t.Cleanup(m.Close)

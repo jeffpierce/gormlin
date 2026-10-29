@@ -120,7 +120,6 @@ type APIKeyConnector struct {
 }
 type OnboardingAPIKey interface {
 	Connect(context.Context, APIKeyConnectRequest) (APIKeyConnectReply, error)
-	Owner() OpaqueID
 	Track(OpaqueID) (context.Context, func())
 	Cancel(context.Context, OpaqueID) (ConnectionCancelReply, error)
 	Close()

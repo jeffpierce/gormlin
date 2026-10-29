@@ -54,7 +54,7 @@ func locator(paths map[seam.CredentialSourceKind]string) Locator {
 
 func newTestSetup(t *testing.T, runner ExecRunner, paths map[seam.CredentialSourceKind]string, launch Launcher) *Setup {
 	t.Helper()
-	return New(runner, "principal-1", quietLogger(),
+	return New(runner, quietLogger(),
 		WithLocator(locator(paths)), WithLauncher(launch), WithWorkdir(t.TempDir()))
 }
 
