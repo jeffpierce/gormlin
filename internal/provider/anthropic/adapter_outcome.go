@@ -48,7 +48,13 @@ func (a *Adapter) sendFailed(ctx context.Context, log *slog.Logger, sent sendRes
 			Evidence: []seam.Evidence{{Source: "anthropic.transport", ProviderStatus: "transport_error:" + kind,
 				RedactionStatus: "body_excluded"}}}, failure
 	}
-	log.Error("anthropic: request send failed", "effect_boundary_reached", effectBoundaryReached, "err", sent.err)
+	if ctx.Err() == context.Canceled {
+		// Stop or shutdown cancelled the send; nothing failed.
+		log.Info("anthropic: request cancelled before a response", "receipt", true,
+			"effect_boundary_reached", effectBoundaryReached, "cause", "context_canceled")
+	} else {
+		log.Error("anthropic: request send failed", "effect_boundary_reached", effectBoundaryReached, "err", sent.err)
+	}
 	if !effectBoundaryReached {
 		started := false
 		return seam.DispatchOutcome{Started: &started}, sent.err
