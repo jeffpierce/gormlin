@@ -21,7 +21,7 @@ func (a *Authority) run(launchCtx context.Context, e *execution, spec seam.JobPr
 	cancel()
 	if err != nil {
 		a.recordError(e, "claim_launch", err)
-		a.noProcess(e, "launch_not_admitted")
+		a.noProcess(e, "launch_not_admitted", err)
 		return
 	}
 	ctx, cancel = durableContext()
@@ -29,7 +29,7 @@ func (a *Authority) run(launchCtx context.Context, e *execution, spec seam.JobPr
 	cancel()
 	if err != nil {
 		a.recordError(e, "open_output", err)
-		a.noProcess(e, "output_unavailable_before_launch")
+		a.noProcess(e, "output_unavailable_before_launch", err)
 		return
 	}
 	p, launchErr := a.Launcher.Start(launchCtx, spec, e.capture.Offer)
@@ -38,7 +38,7 @@ func (a *Authority) run(launchCtx context.Context, e *execution, spec seam.JobPr
 		e.publishReady()
 		a.recordError(e, "create_process", launchErr)
 		a.finishOutput(e, true)
-		a.noProcess(e, "process_not_created")
+		a.noProcess(e, "process_not_created", launchErr)
 		return
 	}
 	ctx, cancel = durableContext()
@@ -100,7 +100,7 @@ func (a *Authority) finishOutput(e *execution, drained bool) {
 	a.recordError(e, "finalize_output", err)
 }
 
-func (a *Authority) noProcess(e *execution, reason string) {
+func (a *Authority) noProcess(e *execution, reason string, cause error) {
 	ctx, cancel := durableContext()
 	job, err := a.Store.Get(ctx, e.job.JobTarget)
 	cancel()
@@ -109,6 +109,9 @@ func (a *Authority) noProcess(e *execution, reason string) {
 		return
 	}
 	settlement := seam.JobSettlement{Outcome: seam.JobFailed, ReasonCode: reason, NoProcessCreated: true}
+	if cause != nil {
+		settlement.Cause = cause.Error()
+	}
 	if job.CancelRequested {
 		settlement.Outcome, settlement.ReasonCode = seam.JobCancelled, "cancelled_before_creation"
 	}

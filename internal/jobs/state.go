@@ -46,6 +46,7 @@ func (s *Store) Settle(_ context.Context, target seam.JobTarget, owner seam.Host
 	}
 	b.Record.State, b.Record.Outcome, b.Record.Exit = seam.JobTerminal, settlement.Outcome, cloneExit(settlement.Exit)
 	b.Record.ReasonCode, b.Record.UpdatedAt = settlement.ReasonCode, now()
+	b.Record.Cause = settlement.Cause
 	b.Record.ControlRevision++
 	result := settleWaiter(&b)
 	if err = s.save(b); err != nil {

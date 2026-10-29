@@ -33,7 +33,10 @@ type JobSettlement struct {
 	Outcome          JobOutcome
 	ReasonCode       string
 	NoProcessCreated bool
-	Exit             *JobProcessExit
+	// Cause is the failure's error text when no process was created; it never
+	// carries environment values or command output.
+	Cause string
+	Exit  *JobProcessExit
 }
 
 // JobRepository owns the lifecycle of command jobs: one file per job
