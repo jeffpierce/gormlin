@@ -89,6 +89,7 @@ type JobRecord struct {
 	Process           *HostProcessIdentity `json:"process,omitempty"`
 	Exit              *JobProcessExit      `json:"exit,omitempty"`
 	ReasonCode        string               `json:"reason_code,omitempty"`
+	Cause             string               `json:"cause,omitempty"`
 	// Output is the capture's coverage, recorded in the job file when the
 	// capture opens, loses bytes or closes. Nil means no capture was opened.
 	Output    *JobOutputCoverage `json:"output,omitempty"`

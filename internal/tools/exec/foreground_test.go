@@ -20,6 +20,7 @@ func TestCompactForegroundTerminalFailureHasOneUsefulProjection(t *testing.T) {
 	statusJob.State = seam.JobTerminal
 	statusJob.Outcome = seam.JobFailed
 	statusJob.ReasonCode = "process_not_created"
+	statusJob.Cause = "create_process: Access is denied."
 	statusJob.UpdatedAt = created.Add(133 * time.Millisecond)
 	result := compactForeground(job, seam.JobForegroundResult{
 		Status: seam.JobStatus{Job: statusJob},
@@ -41,7 +42,7 @@ func TestCompactForegroundTerminalFailureHasOneUsefulProjection(t *testing.T) {
 	for key, want := range map[string]any{
 		"job_id": "job-1", "job_attempt_id": "attempt-1", "status": "terminal",
 		"job_state": "terminal", "waiter_state": "terminal", "outcome": "failed",
-		"reason_code": "process_not_created", "runtime": "pwsh", "cwd": `C:\repo`,
+		"reason_code": "process_not_created", "error": "create_process: Access is denied.", "runtime": "pwsh", "cwd": `C:\repo`,
 		"duration_ms": float64(133), "output_state": "unknown", "truncated": false,
 	} {
 		if wire[key] != want {

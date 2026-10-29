@@ -23,6 +23,7 @@ type ForegroundResult struct {
 	WaiterState           seam.JobWaiterState         `json:"waiter_state"`
 	Outcome               *seam.JobOutcome            `json:"outcome"`
 	ReasonCode            *string                     `json:"reason_code"`
+	Error                 string                      `json:"error,omitempty"`
 	Runtime               string                      `json:"runtime"`
 	CWD                   string                      `json:"cwd"`
 	Stdout                string                      `json:"stdout"`
@@ -150,6 +151,7 @@ func compactForeground(job seam.JobRecord, observation seam.JobForegroundResult)
 		reason := observation.Waiter.FenceReason
 		result.ReasonCode = &reason
 	}
+	result.Error = status.Job.Cause
 	if status.OutputUnavailable {
 		result.OutputState = "unavailable"
 	}
