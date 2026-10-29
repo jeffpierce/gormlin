@@ -16,8 +16,8 @@ import (
 )
 
 // probePwsh checks every PATH candidate and registered PowerShellCore install.
-// It launch-probes each one because a PATH hit can be a zero-byte App Execution
-// Alias that cannot start from our launcher.
+// It launch-probes each one, because existence proves nothing about a start:
+// a Store install's zero-byte App Execution Alias launches, a broken install does not.
 func probePwsh() (path, probeDesc string, ok bool) {
 	locations, registryError := registeredPowerShellLocations()
 	path, probeDesc, ok = choosePwshCandidate(pwshCandidatePaths(os.Getenv("PATH"), locations), launchPwshProbe)
@@ -110,10 +110,6 @@ func choosePwshCandidate(candidates []string, launch func(string) error) (path, 
 		}
 		if info.IsDir() {
 			rejected = append(rejected, candidate+": directory, not an executable")
-			continue
-		}
-		if info.Size() == 0 {
-			rejected = append(rejected, candidate+": zero-byte executable (possible app execution alias)")
 			continue
 		}
 		if err := launch(candidate); err != nil {
