@@ -14,9 +14,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Windows SDK WinBase.h: ProcThreadAttributeJobList=13, input attribute bit.
-const jobListAttribute = 0x0002000d
-
 func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink seam.JobOutputSink) (seam.JobProcess, error) {
 	started := time.Now()
 	if err := ctx.Err(); err != nil {
@@ -47,15 +44,11 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 			windows.CloseHandle(job)
 		}
 	}()
-	attributes, err := windows.NewProcThreadAttributeList(2)
+	attributes, err := windows.NewProcThreadAttributeList(1)
 	if err != nil {
 		return nil, failure("attribute_list", err)
 	}
 	defer attributes.Delete()
-	jobs := []windows.Handle{job}
-	if err = attributes.Update(jobListAttribute, unsafe.Pointer(&jobs[0]), unsafe.Sizeof(job)); err != nil {
-		return nil, failure("creation_containment", err)
-	}
 	handles := []windows.Handle{io.input, io.outWrite, io.errWrite}
 	if err = attributes.Update(windows.PROC_THREAD_ATTRIBUTE_HANDLE_LIST, unsafe.Pointer(&handles[0]), uintptr(len(handles))*unsafe.Sizeof(job)); err != nil {
 		return nil, failure("stdio_handle_list", err)
@@ -69,15 +62,30 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 	if err = ctx.Err(); err != nil {
 		return nil, failure("before_creation", err)
 	}
+	// The child starts suspended and joins the job before its first instruction,
+	// so it cannot run or spawn outside the job. A creation-time job list would
+	// do the same, but CreateProcess refuses it with ERROR_ACCESS_DENIED for an
+	// App Execution Alias such as a Microsoft Store pwsh.
 	var pi windows.ProcessInformation
 	err = windows.CreateProcess(prepared.app, prepared.command, nil, nil, true,
-		windows.CREATE_NO_WINDOW|windows.EXTENDED_STARTUPINFO_PRESENT|windows.CREATE_UNICODE_ENVIRONMENT,
+		windows.CREATE_NO_WINDOW|windows.EXTENDED_STARTUPINFO_PRESENT|windows.CREATE_UNICODE_ENVIRONMENT|windows.CREATE_SUSPENDED,
 		&prepared.env[0], prepared.dir, &si.StartupInfo, &pi)
 	runtime.KeepAlive(prepared)
 	runtime.KeepAlive(handles)
-	runtime.KeepAlive(jobs)
 	if err != nil {
 		return nil, failure("create_process", err)
+	}
+	if err = windows.AssignProcessToJobObject(job, pi.Process); err != nil {
+		windows.TerminateProcess(pi.Process, 1)
+		windows.CloseHandle(pi.Thread)
+		windows.CloseHandle(pi.Process)
+		return nil, failure("creation_containment", err)
+	}
+	if _, err = windows.ResumeThread(pi.Thread); err != nil {
+		// Closing the job on return kills the suspended child.
+		windows.CloseHandle(pi.Thread)
+		windows.CloseHandle(pi.Process)
+		return nil, failure("resume_thread", err)
 	}
 	created = true
 	threadErr := windows.CloseHandle(pi.Thread)
@@ -90,7 +98,7 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 	io.closeChildEnds()
 	p := newProcess(job, pi.Process, id, io, sink, l.log)
 	l.log.Info("job process created", "module", "jobs", "pid", id.PID, "creation_token", id.CreationToken,
-		"containment", "creation_job_list", "kill_on_close", true, "elapsed_ms", time.Since(started).Milliseconds())
+		"containment", "suspended_job_assign", "kill_on_close", true, "elapsed_ms", time.Since(started).Milliseconds())
 	if identityErr != nil {
 		return p, failure("root_identity_after_creation", identityErr)
 	}
