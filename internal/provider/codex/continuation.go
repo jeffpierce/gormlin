@@ -71,8 +71,8 @@ func (a *Adapter) prepareSession(ctx context.Context, req seam.DispatchRequest, 
 		session = &prior
 		stateCopy := standingState
 		session.StandingInstructions = &stateCopy
-		raw, err := a.transport.Do(ctx, "thread/read", map[string]any{"threadId": session.ProviderSessionID, "includeTurns": true})
-		remote := a.inspectTip(ctx, raw)
+		raw, err := a.transport.Do(ctx, "thread/read", map[string]any{"threadId": session.ProviderSessionID, "includeTurns": false})
+		remote := a.inspectTip(ctx, raw, false)
 		if err != nil {
 			remote.Failure = "thread_read_failed"
 		}
@@ -159,7 +159,7 @@ func (a *Adapter) prepareSession(ctx context.Context, req seam.DispatchRequest, 
 		a.log.Info("codex: resume identity differed; started a new thread for canonical import", "reason", decision.Reason, "thread_id", result.Thread.ID)
 	}
 	if session != nil {
-		effective, failure := control.Authorize(ctx, a.inspectTip(ctx, raw))
+		effective, failure := control.Authorize(ctx, a.inspectTip(ctx, raw, true))
 		if failure != nil {
 			return session, failure, nil
 		}

@@ -92,8 +92,8 @@ func withCompactionStandingState(decision seam.ContinuationDecision, state seam.
 func requalifyCompactionTip(ctx context.Context, req seam.DispatchRequest, adapter *Adapter,
 	prior seam.ContinuationDecision, source seam.ProviderSession) (seam.ContinuationDecision, bool, error) {
 	raw, err := adapter.transport.Do(ctx, appserver.MethodThreadRead,
-		map[string]any{"threadId": source.ProviderSessionID, "includeTurns": true})
-	remote := adapter.inspectTip(ctx, raw)
+		map[string]any{"threadId": source.ProviderSessionID, "includeTurns": false})
+	remote := adapter.inspectTip(ctx, raw, false)
 	if err != nil {
 		remote.Failure = "thread_read_failed"
 	}

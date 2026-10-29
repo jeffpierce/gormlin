@@ -14,7 +14,7 @@ func continuationObservationFailure(reason string) *seam.TypedError {
 		UnderlyingCause: seam.UnderlyingCause{Source: "provider.codex.continuation", Type: reason}}
 }
 
-func (a *Adapter) inspectTip(ctx context.Context, raw json.RawMessage) seam.RemoteContinuation {
+func (a *Adapter) inspectTip(ctx context.Context, raw json.RawMessage, turnsIncluded bool) seam.RemoteContinuation {
 	var result threadReadResult
 	if json.Unmarshal(raw, &result) != nil {
 		return seam.RemoteContinuation{Failure: "thread_history_unqualified"}
@@ -41,6 +41,21 @@ func (a *Adapter) inspectTip(ctx context.Context, raw json.RawMessage) seam.Remo
 	if r.HistoryMode != "legacy" {
 		r.Failure = "thread_history_mode_unqualified"
 		return r
+	}
+	// Only a legacy thread needs its turns for the last one. Hydrating a
+	// paginated thread in full is deprecated by Codex and costs every resume a
+	// read of the whole history, so thread/read callers omit turns.
+	if !turnsIncluded {
+		full, err := a.transport.Do(ctx, "thread/read", map[string]any{"threadId": r.ThreadID, "includeTurns": true})
+		if err != nil {
+			r.Failure = "thread_read_failed"
+			return r
+		}
+		result = threadReadResult{}
+		if json.Unmarshal(full, &result) != nil {
+			r.Failure = "thread_history_unqualified"
+			return r
+		}
 	}
 	r.Complete = true
 	if n := len(result.Thread.Turns); n > 0 {

@@ -26,7 +26,7 @@ func (*tipTransport) Close() error                         { return nil }
 func TestPaginatedTipUsesStableNewestPage(t *testing.T) {
 	transport := &tipTransport{page: json.RawMessage(`{"data":[{"id":"newer","status":"inProgress"}],"nextCursor":"older-page"}`)}
 	a := New("binding", transport, nil)
-	r := a.inspectTip(context.Background(), json.RawMessage(`{"thread":{"id":"thread","historyMode":"paginated","status":{"type":"notLoaded"},"turns":[{"id":"old","status":"completed"}]}}`))
+	r := a.inspectTip(context.Background(), json.RawMessage(`{"thread":{"id":"thread","historyMode":"paginated","status":{"type":"notLoaded"},"turns":[{"id":"old","status":"completed"}]}}`), false)
 	if transport.method != "thread/turns/list" || transport.params["threadId"] != "thread" || transport.params["sortDirection"] != "desc" || transport.params["limit"] != 1 || transport.params["itemsView"] != "notLoaded" {
 		t.Fatalf("wrong newest-page query: %s %#v", transport.method, transport.params)
 	}
@@ -35,7 +35,7 @@ func TestPaginatedTipUsesStableNewestPage(t *testing.T) {
 	}
 	for _, raw := range []string{`{}`, `{"data":null}`, `{"data":[]}`, `{"data":[{"id":"x"}]}`} {
 		transport.page = json.RawMessage(raw)
-		r = a.inspectTip(context.Background(), json.RawMessage(`{"thread":{"id":"thread","historyMode":"paginated","status":{"type":"idle"}}}`))
+		r = a.inspectTip(context.Background(), json.RawMessage(`{"thread":{"id":"thread","historyMode":"paginated","status":{"type":"idle"}}}`), false)
 		if r.Complete || r.Failure == "" {
 			t.Fatalf("unqualified page accepted: %s", raw)
 		}

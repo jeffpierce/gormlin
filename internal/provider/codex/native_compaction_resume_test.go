@@ -91,7 +91,8 @@ func TestColdCompactionLoadsAndRequalifiesExactSourceBeforeIssue(t *testing.T) {
 	if err != nil || !ready || effective.Session == nil || authorizations != 2 {
 		t.Fatalf("cold source qualification=(%#v,%v,%v), authorizations=%d", effective, ready, err, authorizations)
 	}
-	want := []string{appserver.MethodThreadResume, appserver.MethodThreadRead, appserver.MethodThreadSettingsUpdate, appserver.MethodThreadRead}
+	// Each legacy tip read is a turnless read naming the history mode, then a full one.
+	want := []string{appserver.MethodThreadResume, appserver.MethodThreadRead, appserver.MethodThreadRead, appserver.MethodThreadSettingsUpdate, appserver.MethodThreadRead, appserver.MethodThreadRead}
 	if len(endpoint.methods) != len(want) {
 		t.Fatalf("cold-load method sequence=%v", endpoint.methods)
 	}

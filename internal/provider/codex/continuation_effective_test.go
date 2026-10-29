@@ -45,8 +45,8 @@ func TestRemoteImportUsesNewThreadAndCanonicalHistory(t *testing.T) {
 		read, resume json.RawMessage
 		wantMethods  []string
 	}{
-		{name: "pre-resume mismatch", read: read, wantMethods: []string{"thread/read", methodThreadStart}},
-		{name: "post-resume mismatch", read: json.RawMessage(`{"thread":{"id":"old-thread","historyMode":"legacy","status":{"type":"idle"},"turns":[{"id":"recorded-turn","status":"completed","completedAt":123}]}}`), resume: resume, wantMethods: []string{"thread/read", methodThreadResume, methodThreadStart}},
+		{name: "pre-resume mismatch", read: read, wantMethods: []string{"thread/read", "thread/read", methodThreadStart}},
+		{name: "post-resume mismatch", read: json.RawMessage(`{"thread":{"id":"old-thread","historyMode":"legacy","status":{"type":"idle"},"turns":[{"id":"recorded-turn","status":"completed","completedAt":123}]}}`), resume: resume, wantMethods: []string{"thread/read", "thread/read", methodThreadResume, methodThreadStart}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			transport := &effectiveContinuationTransport{read: tc.read, resume: tc.resume, started: started}

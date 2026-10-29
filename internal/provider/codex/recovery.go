@@ -55,7 +55,7 @@ func (i *RecoveryInspector) inspectConnected(ctx context.Context, transport Tran
 	// before/after checks; a failed later read cannot retain an earlier verdict.
 	home := o.NativeHome
 	o = seam.RecoveryObservation{NativeHome: home, ThreadID: o.ThreadID, TurnID: o.TurnID, CredentialSource: o.CredentialSource, State: "unknown"}
-	raw, err := transport.Do(ctx, "thread/read", map[string]any{"threadId": o.ThreadID, "includeTurns": true})
+	raw, err := transport.Do(ctx, "thread/read", map[string]any{"threadId": o.ThreadID, "includeTurns": false})
 	if err != nil {
 		o.Reason = "thread_read_failed"
 		return o
@@ -66,7 +66,7 @@ func (i *RecoveryInspector) inspectConnected(ctx context.Context, transport Tran
 		return o
 	}
 	adapter := New("recovery-inspection", transport, i.log)
-	tip := adapter.inspectTip(ctx, raw)
+	tip := adapter.inspectTip(ctx, raw, false)
 	o.HistoryMode, o.ThreadStatus, o.TipTurnID = tip.HistoryMode, tip.ThreadStatus, tip.TurnID
 	o.ReportedTurnStatus, o.CompletedAt = tip.TurnStatus, tip.TurnCompletedAt
 	if !tip.Complete || tip.Failure != "" {

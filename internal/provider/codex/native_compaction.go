@@ -39,8 +39,8 @@ func (a *ManagedAdapter) CompactContext(ctx context.Context, req seam.DispatchRe
 	}
 	defer func() { err = errors.Join(err, process.Close()) }()
 	reader := &Adapter{transport: managedCompactionReader{process: process}}
-	read, readErr := reader.transport.Do(ctx, "thread/read", map[string]any{"threadId": source.ProviderSessionID, "includeTurns": true})
-	remote := reader.inspectTip(ctx, read)
+	read, readErr := reader.transport.Do(ctx, "thread/read", map[string]any{"threadId": source.ProviderSessionID, "includeTurns": false})
+	remote := reader.inspectTip(ctx, read, false)
 	if readErr != nil {
 		remote.Failure = "thread_read_failed"
 	}

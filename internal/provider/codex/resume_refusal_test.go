@@ -90,7 +90,7 @@ func TestDispatchPreservesLocalSettingsRefusal(t *testing.T) {
 	if authorizeCalls != 0 {
 		t.Fatalf("resume uncertainty authorization calls=%d", authorizeCalls)
 	}
-	if len(transport.methods) != 3 || transport.methods[0] != "thread/read" || transport.methods[1] != methodThreadResume || transport.methods[2] != methodThreadSettingsUpdate {
+	if len(transport.methods) != 4 || transport.methods[0] != "thread/read" || transport.methods[1] != "thread/read" || transport.methods[2] != methodThreadResume || transport.methods[3] != methodThreadSettingsUpdate {
 		t.Fatalf("provider methods=%v", transport.methods)
 	}
 }
@@ -117,16 +117,19 @@ func TestResumeLoadsBeforeSettingsAndPreservesClearPayload(t *testing.T) {
 	a := New("binding-1", transport, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	_, _ = a.Dispatch(context.Background(), req, nil)
 
-	if len(transport.methods) < 4 ||
+	// This fake thread is legacy: one read without turns names its history
+	// mode, the second reads its turns, then resume, settings and the turn.
+	if len(transport.methods) < 5 ||
 		transport.methods[0] != "thread/read" ||
-		transport.methods[1] != methodThreadResume ||
-		transport.methods[2] != methodThreadSettingsUpdate ||
-		transport.methods[3] != methodTurnStart {
+		transport.methods[1] != "thread/read" ||
+		transport.methods[2] != methodThreadResume ||
+		transport.methods[3] != methodThreadSettingsUpdate ||
+		transport.methods[4] != methodTurnStart {
 		t.Fatalf("resume/settings/turn order=%v", transport.methods)
 	}
-	settings, ok := transport.params[2].(map[string]any)
+	settings, ok := transport.params[3].(map[string]any)
 	if !ok {
-		t.Fatalf("settings params type=%T", transport.params[2])
+		t.Fatalf("settings params type=%T", transport.params[3])
 	}
 	collaboration, ok := settings["collaborationMode"].(map[string]any)
 	if !ok {
