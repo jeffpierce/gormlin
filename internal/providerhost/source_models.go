@@ -33,7 +33,6 @@ type OllamaModelLister func(ctx context.Context, endpoint, credential string, cl
 
 // SourceModelsCommand is the host side of gormlin.source-models.v1.
 type SourceModelsCommand struct {
-	owner  seam.OpaqueID
 	keyed  KeyedModelLister
 	ollama OllamaModelLister
 	signIn AnthropicSignInLister
@@ -56,14 +55,14 @@ type SourceModelsOption func(*SourceModelsCommand)
 // NewSourceModels builds the listing command. A nil lister is a valid, unwired
 // state: the affected kind is refused with unsupported rather than reported as
 // an empty or unavailable inventory it never observed.
-func NewSourceModels(owner seam.OpaqueID, keyed KeyedModelLister, ollama OllamaModelLister, log *slog.Logger, options ...SourceModelsOption) *SourceModelsCommand {
+func NewSourceModels(keyed KeyedModelLister, ollama OllamaModelLister, log *slog.Logger, options ...SourceModelsOption) *SourceModelsCommand {
 	if log == nil {
 		log = slog.Default()
 	}
 	if ollama == nil {
 		ollama = listOllamaModels
 	}
-	command := &SourceModelsCommand{owner: owner, keyed: keyed, ollama: ollama, log: log,
+	command := &SourceModelsCommand{keyed: keyed, ollama: ollama, log: log,
 		now: time.Now, accountListings: newSourceModelsAccountListingGuard(60 * time.Second)}
 	for _, option := range options {
 		if option != nil {
@@ -71,14 +70,6 @@ func NewSourceModels(owner seam.OpaqueID, keyed KeyedModelLister, ollama OllamaM
 		}
 	}
 	return command
-}
-
-// Owner is the principal this command was composed for.
-func (c *SourceModelsCommand) Owner() seam.OpaqueID {
-	if c == nil {
-		return ""
-	}
-	return c.owner
 }
 
 // List performs one bounded authenticated listing request: no inference, no paid

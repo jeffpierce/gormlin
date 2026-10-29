@@ -55,7 +55,7 @@ func TestCodexAppServerListsModelsOnThisHost(t *testing.T) {
 	// The wire the page actually receives, from the whole command rather than the
 	// arm alone. seam.SourceModelsReply carries ids and display names and nothing
 	// else, so printing it leaks nothing the rows above did not already show.
-	command := NewSourceModels("p1", nil, nil, log, WithCodexAppServer(nil))
+	command := NewSourceModels(nil, nil, log, WithCodexAppServer(nil))
 	reply, err := command.List(ctx, codexRequest())
 	if err != nil {
 		t.Fatalf("SourceModels.List: %v", err)

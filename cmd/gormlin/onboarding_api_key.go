@@ -10,5 +10,5 @@ func (w *windowStartup) composeOnboardingAPIKey(d windowDeps) seam.OnboardingAPI
 	if w.providers == nil || w.providers.Credentials == nil || w.providers.ProtectedMaterial == nil {
 		return nil
 	}
-	return onboardingkey.New(w.ctx, w.surface.Endpoint.PrincipalID, providerhost.NewAPIKeyConnector(d.ledger, d.configAuthority, w.providers, w.surface.Endpoint, w.log))
+	return onboardingkey.New(w.ctx, providerhost.NewAPIKeyConnector(d.ledger, d.configAuthority, w.providers, w.surface.Endpoint, w.log))
 }

@@ -163,7 +163,7 @@ func TestClaudeCodeSignInDirectCommandNeedsOnlyIdentity(t *testing.T) {
 	}
 	var launchedPath string
 	var launchedArgs []string
-	setup := claudecode.New(nil, "principal-1", slog.New(slog.NewTextHandler(io.Discard, nil)),
+	setup := claudecode.New(nil, slog.New(slog.NewTextHandler(io.Discard, nil)),
 		claudecode.WithLocator(func(seam.CredentialSourceKind) (string, bool) {
 			return "/Applications/Claude Code/claude", true
 		}),

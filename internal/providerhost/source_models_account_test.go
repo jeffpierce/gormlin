@@ -43,7 +43,7 @@ func graph(routeTypeID, baseURL string) providerconfig.Desired {
 // accountCommand wires the command to one desired graph, with no real provider.
 func accountCommand(t *testing.T, desired providerconfig.Desired) *SourceModelsCommand {
 	t.Helper()
-	command := NewSourceModels("p1", nil, nil, quietLogger())
+	command := NewSourceModels(nil, nil, quietLogger())
 	command.accounts = func(_ context.Context, accountID string) (SourceModelsAccountRoute, error) {
 		return resolveAccountRoute(desired, map[string]int{"route-1": 3}, 7, accountID)
 	}
@@ -214,7 +214,7 @@ func TestAccountWithMultipleEnabledRoutesIsNotResolvedByGraphOrder(t *testing.T)
 // An account whose graph the host cannot read at all is unsupported, and the
 // discovery form is untouched by it.
 func TestAccountFormUnwiredLeavesTheDiscoveryFormWorking(t *testing.T) {
-	command := NewSourceModels("p1", nil, nil, quietLogger())
+	command := NewSourceModels(nil, nil, quietLogger())
 	command.codex = func(context.Context, string) (CodexModelListing, error) {
 		return catalog(model("gpt-6-astra", true, false)), nil
 	}

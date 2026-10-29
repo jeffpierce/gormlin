@@ -56,7 +56,7 @@ func TestAccountListingUsesExactActiveRuntimeCredential(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	command := NewSourceModels("p1", nil, nil, quietLogger(), WithRuntimeAccountModels(registry))
+	command := NewSourceModels(nil, nil, quietLogger(), WithRuntimeAccountModels(registry))
 	command.accounts = func(context.Context, string) (SourceModelsAccountRoute, error) {
 		return SourceModelsAccountRoute{AccountID: "account-a", RouteInstanceID: "route-a", RouteTypeID: "RT-OPENAI-API-HTTP",
 			RouteGeneration: 4, ConfigRevision: 7,

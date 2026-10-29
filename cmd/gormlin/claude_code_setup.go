@@ -54,7 +54,7 @@ var claudeCodeEnvWhitelist = []string{
 // command line, which is the thing the consent screen's exactness depends on.
 func (w *windowStartup) composeClaudeCodeSetup() *claudecode.Setup {
 	runner := toolsexec.New(toolsexec.Table{}, claudeCodeEnvWhitelist)
-	return claudecode.New(runner, w.surface.Endpoint.PrincipalID, w.log)
+	return claudecode.New(runner, w.log)
 }
 
 // claudeCodeInstallHandler adapts Setup.Install to the bridge callback. The

@@ -10,7 +10,7 @@ import (
 )
 
 func (w *windowStartup) composeWorkspaceChooser(d windowDeps) seam.WorkspaceChooser {
-	return onboardingworkspace.New(w.ctx, w.surface.Endpoint.PrincipalID, func(ctx context.Context) (uint64, workspace.Root, error) {
+	return onboardingworkspace.New(w.ctx, func(ctx context.Context) (uint64, workspace.Root, error) {
 		snapshot, err := d.configAuthority.Read(ctx)
 		if err != nil {
 			return 0, workspace.Root{}, err

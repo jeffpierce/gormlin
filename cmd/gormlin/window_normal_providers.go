@@ -22,7 +22,7 @@ func (w *windowStartup) wireNormalProviderAdmin(d windowDeps, normal *windowNorm
 		Discovery: normal.deps.CredentialDiscovery, Logger: w.log,
 	})
 	normal.deps.CodexInstall = normal.codexInstall
-	normal.deps.SourceModels = providerhost.NewSourceModels(w.surface.Endpoint.PrincipalID, onboardingkey.ListProviderModels, nil, w.log,
+	normal.deps.SourceModels = providerhost.NewSourceModels(onboardingkey.ListProviderModels, nil, w.log,
 		providerhost.WithClaudeSignInFile(d.configAuthority),
 		providerhost.WithCodexAppServer(w.providers),
 		providerhost.WithRuntimeAccountModels(w.providers.Runtime),

@@ -25,7 +25,6 @@ type selection struct {
 type Manager struct {
 	ctx        context.Context
 	stop       context.CancelFunc
-	owner      seam.OpaqueID
 	read       ConfigReader
 	pick       Picker
 	log        *slog.Logger
@@ -36,14 +35,13 @@ type Manager struct {
 	selections map[string]*selection
 }
 
-func New(ctx context.Context, owner seam.OpaqueID, read ConfigReader, pick Picker, log *slog.Logger) *Manager {
+func New(ctx context.Context, read ConfigReader, pick Picker, log *slog.Logger) *Manager {
 	ctx, stop := context.WithCancel(ctx)
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Manager{ctx: ctx, stop: stop, owner: owner, read: read, pick: pick, log: log, selections: make(map[string]*selection)}
+	return &Manager{ctx: ctx, stop: stop, read: read, pick: pick, log: log, selections: make(map[string]*selection)}
 }
-func (m *Manager) Owner() seam.OpaqueID { return m.owner }
 func validID(id string) bool {
 	return id != "" && len(id) <= 128 && strings.IndexFunc(id, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) < 0
 }

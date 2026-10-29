@@ -69,7 +69,6 @@ type Setup struct {
 	exec    ExecRunner
 	launch  Launcher
 	locate  Locator
-	owner   seam.OpaqueID
 	workdir string
 	log     *slog.Logger
 	now     func() time.Time
@@ -115,14 +114,14 @@ func WithClock(now func() time.Time) Option {
 	}
 }
 
-// New composes the setup host. runner is the exec tool; owner is the principal
-// this host was composed for. A nil runner is a valid, unwired state: every
-// command then refuses with dependency-unavailable rather than pretending.
-func New(runner ExecRunner, owner seam.OpaqueID, log *slog.Logger, options ...Option) *Setup {
+// New composes the setup host. runner is the exec tool. A nil runner is a valid,
+// unwired state: every command then refuses with dependency-unavailable rather
+// than pretending.
+func New(runner ExecRunner, log *slog.Logger, options ...Option) *Setup {
 	if log == nil {
 		log = slog.Default()
 	}
-	s := &Setup{exec: runner, owner: owner, log: log, now: time.Now,
+	s := &Setup{exec: runner, log: log, now: time.Now,
 		launch:  LaunchTerminal,
 		workdir: defaultWorkdir(),
 		locate: func(kind seam.CredentialSourceKind) (string, bool) {
@@ -135,15 +134,6 @@ func New(runner ExecRunner, owner seam.OpaqueID, log *slog.Logger, options ...Op
 		}
 	}
 	return s
-}
-
-// Owner is the principal this host was composed for; the bridge stamps the
-// request principal and a mismatch is refused rather than served.
-func (s *Setup) Owner() seam.OpaqueID {
-	if s == nil {
-		return ""
-	}
-	return s.owner
 }
 
 // defaultWorkdir prefers the user's home directory and falls back to the OS temp

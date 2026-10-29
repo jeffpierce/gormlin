@@ -27,6 +27,5 @@ type WorkspaceChooser interface {
 	Read(context.Context, string) (WorkspaceSnapshot, error)
 	Choose(context.Context, string) (WorkspaceSnapshot, error)
 	Cancel(context.Context, string) (WorkspaceSnapshot, error)
-	Owner() OpaqueID
 	Close()
 }
