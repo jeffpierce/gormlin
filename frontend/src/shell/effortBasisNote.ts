@@ -14,6 +14,7 @@ const acceptedBy = (basis: EffortBasis): string => `which every ${basis.pro === 
 
 /** Why nothing is sent for a model that offers no levels, naming the actual cause when Gormlin knows it. */
 export function noEffortReason(modelId: string, basis: EffortBasis | undefined, observed: boolean): string {
+  if (modelId === '' && basis === undefined) return 'No model is chosen yet, so no effort setting is sent.';
   const model = modelId || 'this model';
   switch (basis?.kind) {
     case 'not_reasoning':
