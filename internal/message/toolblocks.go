@@ -87,11 +87,11 @@ func toolResultBlock(result tools.ToolResult) seam.ContentBlock {
 func canonicalRegistryResult(result tools.ToolResult) seam.ToolResult {
 	if result.Canonical != nil {
 		canonical := *result.Canonical
-		canonical.ToolCallID, canonical.IsError = seam.OpaqueID(result.ToolCallID), result.IsError
+		canonical.ToolCallID, canonical.IsError, canonical.EndTurn = seam.OpaqueID(result.ToolCallID), result.IsError, result.EndTurn
 		return canonical
 	}
 	return seam.ToolResult{ToolCallID: seam.OpaqueID(result.ToolCallID),
-		Content: seam.Content{Blocks: resultContentBlocks(result)}, IsError: result.IsError}
+		Content: seam.Content{Blocks: resultContentBlocks(result)}, IsError: result.IsError, EndTurn: result.EndTurn}
 }
 
 // resultContentBlocks converts the registry's rich result blocks

@@ -66,6 +66,9 @@ type ToolResult struct {
 	StructuredContent json.RawMessage        `json:"structured_content,omitempty"`
 	Metadata          json.RawMessage        `json:"metadata,omitempty"`
 	OriginalResult    *ToolResultArtifactRef `json:"original_result,omitempty"`
+	// EndTurn asks the provider route to end the agent turn after this result is
+	// delivered (the plan tool). In-process only; never part of the canonical record.
+	EndTurn bool `json:"-"`
 }
 
 // ToolDefinition is what the host advertises to a provider as one callable

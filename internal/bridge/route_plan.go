@@ -14,16 +14,14 @@ import (
 )
 
 const (
-	SchemaPlanState      = "gormlin.plan.state.v1"
-	SchemaPlanDecide     = "gormlin.plan.decide.v1"
-	SchemaPlanReturnTier = "gormlin.plan.return_tier.v1"
+	SchemaPlanState  = "gormlin.plan.state.v1"
+	SchemaPlanDecide = "gormlin.plan.decide.v1"
 )
 
 func init() {
 	schemaTable[KindQuery][SchemaPlanState] = struct{}{}
 	schemaTable[KindCommand][SchemaPlanDecide] = struct{}{}
-	schemaTable[KindCommand][SchemaPlanReturnTier] = struct{}{}
-	for _, schema := range []string{SchemaPlanState, SchemaPlanDecide, SchemaPlanReturnTier} {
+	for _, schema := range []string{SchemaPlanState, SchemaPlanDecide} {
 		schemaTable[KindReply][schema] = struct{}{}
 	}
 }
@@ -94,18 +92,6 @@ func (r *Router) routePlan(env Envelope, deps Deps, log *slog.Logger) {
 		}
 		run = func(ctx context.Context) (any, error) {
 			return deps.Plan.Decide(ctx, in, planTierSetter{config: deps.Config, deps: deps})
-		}
-	default:
-		var in struct {
-			ConversationID string `json:"conversation_id"`
-			Tier           string `json:"tier"`
-		}
-		if decodeStrict(env.Payload, &in) != nil || in.ConversationID == "" || (in.Tier != "" && !seam.PermissionTier(in.Tier).Valid()) {
-			r.replyError(env, seam.CodeProtocolUnqualified, "Malformed plan return tier.", log)
-			return
-		}
-		run = func(ctx context.Context) (any, error) {
-			return in, deps.Plan.RecordReturnTier(ctx, in.ConversationID, in.Tier)
 		}
 	}
 	ok, rejection := deps.Lanes.Submit(lane, env.CorrelationID, func(ctx context.Context) {

@@ -123,7 +123,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		adapters, resolvers = buildProviderRegistries(d.cfg, w.registry, w.log)
 	}
 	questions, secretInput := composeAskUser(w.registry)
-	planService := composePlan(w.registry, w.log)
+	planService := composePlan(w.registry, d.configAuthority, w.log)
 	cfg := message.Config{
 		PolicyParks:               true,
 		SecretInput:               secretInput,

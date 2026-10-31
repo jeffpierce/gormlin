@@ -1,7 +1,6 @@
 export const PLAN = {
   state: 'gormlin.plan.state.v1',
   decide: 'gormlin.plan.decide.v1',
-  returnTier: 'gormlin.plan.return_tier.v1',
 } as const;
 
 /** Bounds the host enforces; the card applies the same ones before sending. */
@@ -48,5 +47,4 @@ export interface PlanDecided {
 export interface PlanClient {
   planState(conversationId: string): Promise<ConversationPlanState>;
   decidePlan(decision: PlanDecision): Promise<PlanDecided>;
-  recordPlanReturnTier(conversationId: string, tier: string): Promise<void>;
 }

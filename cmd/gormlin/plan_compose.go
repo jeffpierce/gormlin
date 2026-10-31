@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 
+	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/plan"
 	"github.com/jeffpierce/gormlin/internal/provider/codex"
@@ -25,8 +26,9 @@ func (transcriptPlanFacts) Read(ctx context.Context, conversationID, name string
 
 // composePlan registers the plan and todo tools and feeds Codex's native plan
 // updates into the same todo list.
-func composePlan(registry *tools.Registry, log *slog.Logger) *plan.Service {
+func composePlan(registry *tools.Registry, authority *config.Authority, log *slog.Logger) *plan.Service {
 	service := plan.New(transcriptPlanFacts{}, log)
+	watchPlanReturnTier(authority, service, log)
 	toolplan.Register(registry, service)
 	codex.SetTodoObserver(func(ctx context.Context, conversationID string, items []codex.TodoItem) error {
 		todo := make([]plan.TodoItem, len(items))

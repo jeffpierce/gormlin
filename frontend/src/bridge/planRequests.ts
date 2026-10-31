@@ -38,7 +38,5 @@ export function planRequests(request: Request): PlanClient {
       if (settled.tool_call_id !== decision.tool_call_id) throw new Error('The host decision did not match this plan.');
       return { record: settled, message: d.message };
     }),
-    recordPlanReturnTier: (conversationId, tier) => request('command', PLAN.returnTier,
-      { conversation_id: conversationId, tier }, [PLAN.returnTier]).then(() => undefined),
   };
 }

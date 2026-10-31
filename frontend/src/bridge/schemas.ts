@@ -245,7 +245,7 @@ export interface BridgeParseError {
   readonly received: unknown;
 }
 const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
-  ASK_USER.pending, ASK_USER.answer, PLAN.state, PLAN.decide, PLAN.returnTier,
+  ASK_USER.pending, ASK_USER.answer, PLAN.state, PLAN.decide,
   Schema.ReviewQuery,
   Schema.ReviewCommand,
   Schema.MessageAccepted, Schema.MessageStream, Schema.MessageResult, Schema.MessageError,
