@@ -43,7 +43,11 @@ const (
 	ModuleMCPClient      ModuleName = "mcp.client"
 	// Wave-5b: the embedded CEF browser host, DOM bridge, and browser tool
 	// family all log under this one module (w5b-join-browser).
-	ModuleBrowser        ModuleName = "browser"
+	ModuleBrowser ModuleName = "browser"
+	// ModuleBrowserWebMCP is WebMCP: the page polyfill's native channel, the
+	// host registry, consent, calls, audit and the discovery index. Selecting
+	// "browser" enables it too; selecting it alone traces only WebMCP.
+	ModuleBrowserWebMCP  ModuleName = "browser.webmcp"
 	ModuleComputer       ModuleName = "computer"
 	ModuleSingleInstance ModuleName = "singleinstance"
 	// Capability owners whose records were already tagged with these names but
@@ -114,6 +118,7 @@ var registry = []ModuleName{
 	ModuleWebFetch,
 	ModuleMCPClient,
 	ModuleBrowser,
+	ModuleBrowserWebMCP,
 	ModuleComputer,
 	ModuleSingleInstance,
 	ModulePalace,
