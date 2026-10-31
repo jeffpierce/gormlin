@@ -39,7 +39,7 @@ func (b *browserWiring) startWebMCP(ctx context.Context, reg *tools.Registry, ho
 		return fmt.Errorf("browser wiring: webmcp host service: %w", err)
 	}
 	b.webmcp = svc
-	if err := webmcptools.Register(reg, &webmcptools.Family{Host: svc}); err != nil {
+	if err := webmcptools.Register(reg, &webmcptools.Family{Host: svc, AgentsMayAct: b.agentsMayActInBrowser}); err != nil {
 		return fmt.Errorf("browser wiring: %w", err)
 	}
 	host.SetWebMCPSink(svc)
@@ -112,4 +112,12 @@ func (t browserWebMCPTabs) tabLocked(handle cef.Handle) (webmcp.ActiveTab, bool)
 		return webmcp.ActiveTab{}, false
 	}
 	return webmcp.ActiveTab{Handle: int32(handle), TabID: tab.ID, URL: tab.URL, Title: tab.Title}, true
+}
+
+// agentsMayActInBrowser is the browser ownership policy a WebMCP call obeys
+// without taking the input lease: agents may act while an agent holds the
+// browser or agents may acquire it; not while the operator holds it.
+func (b *browserWiring) agentsMayActInBrowser() (bool, string) {
+	s := b.ownership.Snapshot()
+	return s.State == "agent" || s.AutoAcquire, s.Cause
 }

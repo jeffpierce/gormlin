@@ -31,6 +31,10 @@ type Host interface {
 // but simulates no input, so it takes no browser input-ownership lease.
 type Family struct {
 	Host Host
+	// AgentsMayAct reports whether agents may act in the browser now: false
+	// while the operator holds it (Take the wheel, or agents not allowed to
+	// acquire it). It returns the ownership cause for the refusal.
+	AgentsMayAct func() (bool, string)
 }
 
 // Error is the family's own refusal, for what is not a WebMCP failure: a bad
