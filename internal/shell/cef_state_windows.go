@@ -25,6 +25,7 @@ type Shell struct {
 	pageHandler        atomic.Pointer[func(kind string, raw json.RawMessage)]
 	navHandler         atomic.Pointer[func(url string)]
 	pageChannelRetired atomic.Bool
+	tray               *tray
 }
 
 var _ seam.PageChannel = (*Shell)(nil)
