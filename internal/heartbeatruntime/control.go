@@ -41,7 +41,7 @@ func (s *Service) Update(ctx context.Context, endpoint seam.SurfaceEndpoint, cmd
 				qualify = s.qualifyTarget
 			}
 			if e = qualify(ctx, prepared, current.StandingAgentID, current.Destination, current.ExpectedConfigRevision); e != nil {
-				s.Logger.Warn("heartbeat.update_refused", "module", "heartbeat", "schedule_id", cmd.ScheduleID, "cause", e.Error())
+				s.Logger.Info("heartbeat.update_refused", "module", "heartbeat", "receipt", true, "schedule_id", cmd.ScheduleID, "cause", e.Error())
 				return seam.HeartbeatSchedule{}, e
 			}
 		}

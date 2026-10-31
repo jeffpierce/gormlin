@@ -66,7 +66,7 @@ func Handler(cfg Config) tools.RichHandler {
 			err = errors.New(`schedule action must be "list", "create", "update", "pause_all" or "resume_all"`)
 		}
 		if err != nil {
-			log.Warn("schedule tool refused", "action", p.Action, "schedule_id", p.ScheduleID, "agent_id", agent, "cause", err.Error())
+			log.Info("schedule tool refused", "receipt", true, "action", p.Action, "schedule_id", p.ScheduleID, "agent_id", agent, "cause", err.Error())
 			return errorResult(err.Error()), nil
 		}
 		log.Info("schedule tool done", "action", p.Action, "schedule_id", p.ScheduleID, "agent_id", agent)
