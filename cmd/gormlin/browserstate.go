@@ -18,8 +18,7 @@ func (b *browserWiring) routeEvent(ev cef.Event) {
 	if ev.Kind == cef.EventConsole {
 		return
 	}
-	if ev.Kind == cef.EventKeyboard {
-		b.routeKeyboardShortcut(ev)
+	if b.routeChromeEvent(ev) {
 		return
 	}
 	if ev.Kind == cef.EventNativeNavigation {
@@ -187,6 +186,7 @@ func (b *browserWiring) postState() {
 		"bookmarks":      append([]seam.BrowserBookmark(nil), b.bookmarks...),
 		"answers":        append([]seam.BrowserAnswerReference(nil), b.answers...),
 	}
+	b.addChromeState(state)
 	stateError := b.stateError
 	if stateError == "" {
 		if tab := b.activeTabLocked(); tab != nil {

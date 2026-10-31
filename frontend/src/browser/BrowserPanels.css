@@ -1,0 +1,22 @@
+.browser-tab-menu { position: fixed; z-index: 60; display: grid; width: 210px; gap: 2px; padding: 6px; border: 1px solid var(--color-shell-menu-border); border-radius: 6px; background: var(--color-shell-menu); box-shadow: 0 8px 28px rgb(0 0 0 / .35); }
+.browser-tab-menu button, .browser-downloads__panel button, .browser-find button { min-height: 30px; padding: 4px 10px; border: 0; border-radius: 4px; background: transparent; color: var(--color-shell-control-text); text-align: start; font: inherit; cursor: pointer; }
+.browser-tab-menu button:hover:not(:disabled), .browser-tab-menu button:focus-visible, .browser-downloads__panel button:hover:not(:disabled), .browser-find button:hover:not(:disabled) { background: var(--color-shell-menu-selected); }
+.browser-tab-menu button:disabled, .browser-downloads__panel button:disabled, .browser-find button:disabled { color: var(--color-shell-grip); cursor: not-allowed; }
+.browser-downloads { position: relative; flex: 0 0 auto; }
+.browser-downloads .browser-chrome__icon-button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.3; }
+.browser-downloads__badge { position: absolute; top: 2px; right: 2px; min-width: 14px; padding: 0 3px; border-radius: 7px; background: oklch(.62 .18 275); color: white; font-size: .625rem; line-height: 14px; text-align: center; }
+.browser-downloads__panel { position: absolute; z-index: 40; top: 40px; right: 0; display: grid; width: 380px; max-width: calc(100vw - 32px); max-height: 420px; gap: 6px; overflow: auto; padding: 10px; border: 1px solid var(--color-shell-menu-border); border-radius: 8px; background: var(--color-shell-menu); box-shadow: 0 8px 28px rgb(0 0 0 / .35); }
+.browser-downloads__panel header { display: flex; align-items: center; gap: 6px; }
+.browser-downloads__panel header strong { flex: 1 1 auto; padding: 3px 6px; color: var(--color-shell-grip); font-size: 0.625rem; letter-spacing: .12em; }
+.browser-downloads__panel ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.browser-downloads__panel li { display: grid; gap: 3px; padding: 6px 8px; border-radius: 6px; background: var(--color-shell-control); }
+.browser-downloads__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .8125rem; }
+.browser-downloads__status { color: var(--color-shell-grip); font-size: .6875rem; }
+.browser-downloads__panel progress { width: 100%; height: 6px; }
+.browser-downloads__actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.browser-downloads__actions button { background: var(--color-shell-menu-selected); }
+.browser-downloads__empty, .browser-downloads__note { margin: 0; padding: 0 6px; color: var(--color-shell-grip); font-size: .6875rem; line-height: 1.45; }
+.browser-find { position: absolute; z-index: 40; top: 112px; right: 18px; display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--color-shell-menu-border); border-radius: 8px; background: var(--color-shell-menu); box-shadow: 0 8px 28px rgb(0 0 0 / .35); }
+.browser-find input { width: 200px; height: 30px; padding: 0 8px; border: 1px solid var(--color-shell-divider); border-radius: 4px; background: transparent; color: var(--color-shell-control-text); font: inherit; }
+.browser-find__count { min-width: 64px; color: var(--color-shell-grip); font-size: .75rem; text-align: center; }
+@media (forced-colors: active) { .browser-tab-menu, .browser-downloads__panel, .browser-find { border-color: CanvasText; } }

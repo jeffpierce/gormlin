@@ -13,6 +13,7 @@
 
 #include "shim_internal.h"
 #include "shim_download.h"
+#include "shim_find.h"
 #include "shim_views_private.h"
 #include "shim_focus_owner_private.h"
 #if defined(__linux__)
@@ -247,6 +248,7 @@ void shim_client_init(void) {
   g_client->get_load_handler = get_load_handler;
   g_client->get_download_handler = get_download_handler;
   shim_download_install(g_download);
+  shim_find_install(g_client);
   g_client->get_keyboard_handler = shim_get_keyboard_handler;
 #if defined(_WIN32)
   shim_focus_owner_install_client(g_client);

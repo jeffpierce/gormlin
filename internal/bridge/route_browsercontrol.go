@@ -42,6 +42,8 @@ var browserControlActions = map[string]struct{}{
 	BrowserActionSaveAnswerPalace: {}, BrowserActionAnswerPalaceState: {},
 	BrowserActionPrepareAnswerPrime: {}, BrowserActionAnswerPrimeState: {},
 	"take_wheel": {}, "resume_agent": {}, "allow_agent": {}, "stop_agent": {},
+	BrowserActionReloadHard: {}, BrowserActionCloseOtherTabs: {}, BrowserActionFind: {}, BrowserActionStopFind: {},
+	BrowserActionDownloadOpen: {}, BrowserActionDownloadShow: {}, BrowserActionDownloadCancel: {}, BrowserActionDownloadClear: {},
 }
 
 type BrowserControlEvent struct {
@@ -61,6 +63,10 @@ type BrowserControlEvent struct {
 	OperationID              string               `json:"operation_id,omitempty"`
 	ObservedURL              string               `json:"observed_url,omitempty"`
 	AnswerState              string               `json:"answer_state,omitempty"`
+	DownloadID               *uint32              `json:"download_id,omitempty"`
+	Query                    string               `json:"query,omitempty"`
+	Forward                  *bool                `json:"forward,omitempty"`
+	FindNext                 *bool                `json:"find_next,omitempty"`
 	TargetID                 string               `json:"target_id"`
 	Generation               uint64               `json:"generation"`
 }
@@ -100,6 +106,8 @@ type BrowserControlResult struct {
 	AnswerPalace  *seam.BrowserAnswerPalaceSave  `json:"answer_palace,omitempty"`
 	AnswerPrime   *seam.BrowserAnswerPrimeState  `json:"answer_prime,omitempty"`
 	Keyboard      *BrowserKeyboardShortcut       `json:"keyboard_shortcut,omitempty"`
+	Downloads     []BrowserDownload              `json:"downloads,omitempty"`
+	Find          *BrowserFind                   `json:"find,omitempty"`
 	// SourceProgress is absent until the host has observed a qualified page
 	// read by an accepted operation against this exact target/generation.
 	SourceProgress *seam.BrowserSourceProgress `json:"source_progress,omitempty"`
@@ -126,6 +134,18 @@ func (r *Router) routeBrowserControl(env Envelope, deps Deps, log *slog.Logger) 
 	}
 	if (cmd.Action == BrowserActionCloseTab || cmd.Action == BrowserActionSwitchTab || cmd.Action == BrowserActionSetTabPinned || cmd.Action == BrowserActionMoveTab) && cmd.TabID == "" {
 		r.replyError(env, seam.CodeProtocolUnqualified, "browser tab id is required", log)
+		return
+	}
+	if cmd.Action == BrowserActionCloseOtherTabs && cmd.TabID == "" {
+		r.replyError(env, seam.CodeProtocolUnqualified, "browser tab id is required", log)
+		return
+	}
+	if cmd.Action == BrowserActionFind && cmd.Query == "" {
+		r.replyError(env, seam.CodeProtocolUnqualified, "browser find query is required", log)
+		return
+	}
+	if (cmd.Action == BrowserActionDownloadOpen || cmd.Action == BrowserActionDownloadShow || cmd.Action == BrowserActionDownloadCancel) && cmd.DownloadID == nil {
+		r.replyError(env, seam.CodeProtocolUnqualified, "browser download id is required", log)
 		return
 	}
 	if cmd.Action == BrowserActionMoveTab && cmd.ToIndex == nil {

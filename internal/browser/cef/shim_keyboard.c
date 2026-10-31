@@ -27,6 +27,29 @@ static int CEF_CALLBACK on_pre_key_event(cef_keyboard_handler_t* self,
     shim_native_input_observe(trace_handle, NATIVE_INPUT_BROWSER_KEY_PRE);
 #endif
   if (event->type != KEYEVENT_RAWKEYDOWN) return 0;
+#if !defined(__APPLE__)
+  /* Chrome-on-Windows shortcuts without Ctrl: Alt+Left/Right history, F5
+   * reload, and Esc (observed only, the page still receives it). Browser
+   * contexts only, so the shell and its chat composer never lose a key. */
+  if (trace_handle != 0 && shim_slot_get(trace_handle)->context_kind == 1) {
+    int k = event->windows_key_code & 0xffff;
+    int mods = event->modifiers & (EVENTFLAG_SHIFT_DOWN | EVENTFLAG_CONTROL_DOWN |
+                                   EVENTFLAG_ALT_DOWN | EVENTFLAG_COMMAND_DOWN |
+                                   EVENTFLAG_ALTGR_DOWN);
+    int packed = k | ((event->modifiers & 0xffff) << 16);
+    if ((mods == EVENTFLAG_ALT_DOWN && (k == 0x25 || k == 0x27)) ||
+        (k == 0x74 && (mods == 0 || mods == EVENTFLAG_CONTROL_DOWN ||
+                       mods == EVENTFLAG_SHIFT_DOWN))) {
+      if (is_keyboard_shortcut != NULL) *is_keyboard_shortcut = 1;
+      goCefEvent(trace_handle, SHIM_EV_KEYBOARD, NULL, 0, packed);
+      return 1;
+    }
+    if (k == 0x1b && mods == 0) {
+      goCefEvent(trace_handle, SHIM_EV_KEYBOARD, NULL, 0, packed);
+      return 0;
+    }
+  }
+#endif
 #if defined(__APPLE__)
   if (event->windows_key_code == 0x75 &&
       !(event->modifiers & (EVENTFLAG_COMMAND_DOWN | EVENTFLAG_CONTROL_DOWN | EVENTFLAG_ALT_DOWN))) {
@@ -58,6 +81,15 @@ static int CEF_CALLBACK on_pre_key_event(cef_keyboard_handler_t* self,
     if (is_keyboard_shortcut != NULL) *is_keyboard_shortcut = 1;
     int packed = key | ((event->modifiers & 0xffff) << 16);
     goCefEvent(h, SHIM_EV_KEYBOARD, NULL, 0, packed);
+    return 1;
+  }
+  /* Tab, PageUp/PageDown, R: Ctrl and Ctrl+Shift. 1-9, F, D, H, J: Ctrl only. */
+  if (shim_slot_get(h)->context_kind == 1 &&
+      (key == 0x09 || key == 0x21 || key == 0x22 || key == 0x52 ||
+       (!shift && ((key >= 0x31 && key <= 0x39) || key == 0x46 || key == 0x44 ||
+                   key == 0x48 || key == 0x4a)))) {
+    if (is_keyboard_shortcut != NULL) *is_keyboard_shortcut = 1;
+    goCefEvent(h, SHIM_EV_KEYBOARD, NULL, 0, key | ((event->modifiers & 0xffff) << 16));
     return 1;
   }
   if (key != 0x4c && key != 0x54 && key != 0x57) return 0;

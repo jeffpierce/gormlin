@@ -92,6 +92,7 @@ func (b *browserWiring) createTab(ctx context.Context, url string, pinned bool) 
 	b.mu.Lock()
 	b.tabs[handle] = &browserTabState{ID: tabID, Handle: handle, URL: "about:blank", Title: "New tab", Pinned: pinned}
 	b.tabOrder = append(b.tabOrder, handle)
+	b.pinnedFirstLocked()
 	b.activeHandle, b.activeTabID = handle, tabID
 	b.url, b.title, b.loading = "about:blank", "New tab", false
 	b.observation.NativeBrowserID = 0

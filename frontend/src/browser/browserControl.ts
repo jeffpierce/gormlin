@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createTransport, type FlatEnvelope } from '../bridge/transport';
 import { Schema, type BrowserActor, type BrowserAnswerReferencePayload, type BrowserBookmarkPayload, type BrowserHistoryEntryPayload, type BrowserHistoryStatusPayload, type BrowserInputOwnerPayload, type BrowserNavigationReceiptPayload, type BrowserObservationPayload, type BrowserTabPayload } from '../bridge/schemas';
 import type { BrowserControlAction, BrowserControlOptions, BrowserControlReplyPayload } from './browserSchemas';
-import { readBrowserKeyboard } from './browserKeyboardState';
+import { readBrowserKeyboard } from './browserKeyboardState'; import { chromeOptionsWire, readDownloads, readFind, type BrowserDownloadPayload, type BrowserFindPayload } from './browserDownloadsState';
 import { historyRetryError, historyStatusIsFresh, readHistory, readHistoryStatus } from './browserHistoryState';
 import { recordDiagnosticMetadata } from '../diagnostic/metadataRing'; import { readBrowserSourceProgress } from './browserSourceProgress';
 export interface BrowserViewState {
@@ -25,7 +25,7 @@ export interface BrowserViewState {
   readonly history_status: BrowserHistoryStatusPayload | null;
   readonly history_error: string;
   readonly bookmarks: readonly BrowserBookmarkPayload[];
-  readonly answers: readonly BrowserAnswerReferencePayload[]; readonly keyboard_shortcut?: import('../bridge/schemas.browser').BrowserKeyboardShortcutPayload | null; readonly source_progress?: import('../bridge/schemas.browser').BrowserSourceProgressPayload | null;
+  readonly answers: readonly BrowserAnswerReferencePayload[]; readonly downloads?: readonly BrowserDownloadPayload[]; readonly find?: BrowserFindPayload | null; readonly keyboard_shortcut?: import('../bridge/schemas.browser').BrowserKeyboardShortcutPayload | null; readonly source_progress?: import('../bridge/schemas.browser').BrowserSourceProgressPayload | null;
 }
 export interface BrowserControlApi {
   readonly state: BrowserViewState;
@@ -40,7 +40,7 @@ const initialState: BrowserViewState = {
   attached: false, target_id: null, generation: null, loading: false,
   can_go_back: false, can_go_forward: false, observation: null, navigation: null,
   input_owner: unavailableInputOwner,
-  tabs: [], active_tab_id: '', history: [], history_status: null, history_error: '', bookmarks: [], answers: [], keyboard_shortcut: null, source_progress: null,
+  tabs: [], active_tab_id: '', history: [], history_status: null, history_error: '', bookmarks: [], downloads: [], find: null, answers: [], keyboard_shortcut: null, source_progress: null,
 };
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -132,7 +132,7 @@ function readState(value: unknown): BrowserViewState | null {
     observation, navigation,
     input_owner: readInputOwner(value.input_owner) ?? unavailableInputOwner,
     tabs: readTabList(value.tabs), active_tab_id: typeof value.active_tab_id === 'string' ? value.active_tab_id : '',
-    history: readHistory(value.history), history_status: readHistoryStatus(value.history_status), history_error: '', bookmarks: readBookmarks(value.bookmarks), answers: readAnswers(value.answers), keyboard_shortcut: readBrowserKeyboard(value.keyboard_shortcut), source_progress: readBrowserSourceProgress(value.source_progress),
+    history: readHistory(value.history), history_status: readHistoryStatus(value.history_status), history_error: '', bookmarks: readBookmarks(value.bookmarks), answers: readAnswers(value.answers), downloads: readDownloads(value.downloads), find: readFind(value.find), keyboard_shortcut: readBrowserKeyboard(value.keyboard_shortcut), source_progress: readBrowserSourceProgress(value.source_progress),
   };
 }
 function acceptState(previous: BrowserViewState, next: BrowserViewState): BrowserViewState {
@@ -260,7 +260,7 @@ export function useBrowserControl(): BrowserControlApi {
       ...(options?.request_id === undefined ? {} : { request_id: options.request_id }),
       ...(options?.operation_id === undefined ? {} : { operation_id: options.operation_id }),
       ...(options?.observed_url === undefined ? {} : { observed_url: options.observed_url }),
-      ...(options?.answer_state === undefined ? {} : { answer_state: options.answer_state }),
+      ...(options?.answer_state === undefined ? {} : { answer_state: options.answer_state }), ...chromeOptionsWire(options),
       active_tab_id: options?.active_tab_id ?? state.active_tab_id };
     recordDiagnosticMetadata('browser.control.send', {
       kind: 'command', correlation_id, action, target_id, generation,

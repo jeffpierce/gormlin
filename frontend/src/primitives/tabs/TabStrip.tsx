@@ -47,6 +47,7 @@ export function TabStrip({
         return (
           <span key={tab.id} className={`tabs__item${tab.pinned ? ' tabs__item--pinned' : ''}${tab.onClose ? ' tabs__item--closeable' : ''}${dragId === tab.id ? ' tabs__item--dragging' : ''}${overId === tab.id && dragId !== undefined && dragId !== tab.id ? ' tabs__item--drop-target' : ''}`} style={{ width: tabWidth(tab, activeTabId) }}
             draggable={onDropTab !== undefined && !tab.disabled}
+            onContextMenu={tab.onContextMenu === undefined ? undefined : (event) => { event.preventDefault(); tab.onContextMenu?.({ x: event.clientX, y: event.clientY }); }}
             onDragStart={(event) => { setDragId(tab.id); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', tab.id); }}
             onDragOver={(event) => { if (dragId === undefined) return; event.preventDefault(); event.dataTransfer.dropEffect = 'move'; setOverId(tab.id); }}
             onDrop={(event) => { event.preventDefault(); const from = dragId; setDragId(undefined); setOverId(undefined); if (from !== undefined) onDropTab?.(from, tab.id); }}

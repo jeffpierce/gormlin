@@ -19,6 +19,7 @@ func (b *browserWiring) populateLibraryLocked(result *bridge.BrowserControlResul
 	result.History = append([]seam.BrowserHistoryEntry(nil), b.history...)
 	result.Bookmarks = append([]seam.BrowserBookmark(nil), b.bookmarks...)
 	result.Answers = append([]seam.BrowserAnswerReference(nil), b.answers...)
+	b.populateChromeLocked(result)
 }
 func (b *browserWiring) switchTab(ctx context.Context, tabID string) error {
 	b.presentationMu.Lock()
@@ -69,6 +70,7 @@ func (b *browserWiring) switchTab(ctx context.Context, tabID string) error {
 	b.refreshNavFlagsLocked()
 	b.mu.Unlock()
 	b.presentationMu.Unlock()
+	b.stopFindOnTabChange(old)
 	b.postState()
 	b.saveLibrary() // the active tab is part of the saved layout
 	return nil
@@ -178,7 +180,9 @@ func (b *browserWiring) setTabPinned(tabID string, pinned bool) error {
 	for _, tab := range b.tabs {
 		if tab.ID == tabID {
 			tab.Pinned = pinned
+			b.pinnedFirstLocked()
 			b.mu.Unlock()
+			b.log.Info("browser tab pin changed", "module", string(seam.ModuleBrowser), "tab_id", tabID, "pinned", pinned)
 			b.postState()
 			b.saveLibrary()
 			return nil
@@ -217,6 +221,7 @@ func (b *browserWiring) moveTab(tabID string, toIndex int) error {
 	b.tabOrder = append(b.tabOrder, 0)
 	copy(b.tabOrder[toIndex+1:], b.tabOrder[toIndex:])
 	b.tabOrder[toIndex] = handle
+	b.pinnedFirstLocked() // a tab cannot cross the pinned/unpinned boundary
 	b.mu.Unlock()
 	b.log.Info("browser tab moved", "module", string(seam.ModuleBrowser), "tab_id", tabID, "from", from, "to", toIndex)
 	b.postState()

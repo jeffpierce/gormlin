@@ -59,6 +59,8 @@ func (b *browserWiring) issueNavigation(ctx context.Context, action, url string)
 			err = b.adapter.Forward(dispatchCtx)
 		case bridge.BrowserActionReload:
 			err = b.adapter.Reload(dispatchCtx)
+		case bridge.BrowserActionReloadHard:
+			err = b.adapter.ReloadHard(dispatchCtx)
 		case bridge.BrowserActionStop:
 			err = b.adapter.Stop(dispatchCtx)
 		default:

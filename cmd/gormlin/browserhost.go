@@ -67,6 +67,9 @@ func (a *cefBrowserHost) Forward(ctx context.Context) error {
 func (a *cefBrowserHost) Reload(ctx context.Context) error {
 	return a.host.ReloadContext(ctx, a.currentHandle(ctx))
 }
+func (a *cefBrowserHost) ReloadHard(ctx context.Context) error {
+	return a.host.ReloadIgnoreCacheContext(ctx, a.currentHandle(ctx))
+}
 func (a *cefBrowserHost) Stop(ctx context.Context) error {
 	return a.host.StopLoadContext(ctx, a.currentHandle(ctx))
 }
