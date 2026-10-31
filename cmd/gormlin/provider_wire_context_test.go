@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -16,10 +15,9 @@ func TestAnthropicCodecFinalWireReportsExactHostPoliciesWithoutBodies(t *testing
 	log := slog.New(slog.NewJSONHandler(&captured, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	codec := anthropicRequestCodec{maxTokens: 512, logger: log}
 	req := seam.DispatchRequest{
-		Command:                 seam.SendCommand{Envelope: seam.Envelope{OperationID: "goal-operation", TraceID: "goal-trace"}, Input: seam.TextContent("PRIVATE_MESSAGE_SENTINEL")},
-		Binding:                 seam.BindingCoordinate{VendorModelID: "claude-haiku-5-5"},
-		GoalInstructions:        "PRIVATE_GOAL_SENTINEL recorded operator resume",
-		SourceTrustInstructions: provider.InboxSourceTrustInstructions(),
+		Command:          seam.SendCommand{Envelope: seam.Envelope{OperationID: "goal-operation", TraceID: "goal-trace"}, Input: seam.TextContent("PRIVATE_MESSAGE_SENTINEL")},
+		Binding:          seam.BindingCoordinate{VendorModelID: "claude-haiku-5-5"},
+		GoalInstructions: "PRIVATE_GOAL_SENTINEL recorded operator resume",
 	}
 	body, err := codec.EncodeBody(req)
 	if err != nil {
@@ -32,13 +30,13 @@ func TestAnthropicCodecFinalWireReportsExactHostPoliciesWithoutBodies(t *testing
 			receipt = record
 		}
 	}
-	if receipt == nil || receipt["goal_policy_in_system"] != true || receipt["source_policy_in_system"] != true || receipt["host_context_exact_system_block"] != true {
+	if receipt == nil || receipt["goal_policy_in_system"] != true || receipt["host_context_exact_system_block"] != true {
 		t.Fatalf("serialized-system authority observation missing: %+v", receipt)
 	}
 	if receipt["wire_body_sha256"] != wireContextDigest(body) || receipt["goal_policy_sha256"] != wireContextDigest([]byte(req.GoalInstructions)) || receipt["goal_policy_bytes"] != float64(len(req.GoalInstructions)) {
 		t.Fatal("wire receipt does not match exact returned JSON and accepted policy")
 	}
-	for _, secret := range []string{"PRIVATE_MESSAGE_SENTINEL", "PRIVATE_GOAL_SENTINEL", req.SourceTrustInstructions} {
+	for _, secret := range []string{"PRIVATE_MESSAGE_SENTINEL", "PRIVATE_GOAL_SENTINEL"} {
 		if strings.Contains(captured.String(), secret) {
 			t.Fatal("body-free diagnostic emitted content")
 		}

@@ -8,7 +8,7 @@ import (
 )
 
 func TestHostContextInstructionsRequireActualGoalControlEvents(t *testing.T) {
-	base := seam.DispatchRequest{SourceTrustInstructions: InboxSourceTrustInstructions()}
+	base := seam.DispatchRequest{}
 	emptyHistory := base
 	emptyHistory.HostGoalControlHistory = map[seam.OpaqueID][]seam.GoalControlEvent{"old-operation": nil}
 	if got := HostContextInstructions(emptyHistory); strings.Contains(got, "GORMLIN_HOST_CONTROL") {

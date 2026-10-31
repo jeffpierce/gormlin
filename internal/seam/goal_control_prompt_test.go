@@ -6,25 +6,23 @@ import (
 	"testing"
 )
 
-func TestHostGoalControlOutsideSourceBeforeRealToolTail(t *testing.T) {
+func TestHostGoalControlBeforeRealToolTail(t *testing.T) {
 	events := []GoalControlEvent{{Kind: GoalControlResumed, GoalID: "goal", GoalRevision: 3,
 		CommandReceipt: &GoalControlCommandReceipt{Action: GoalResume, Actor: GoalActorOperator}}}
 	content := Content{Blocks: []ContentBlock{
-		{Type: ContentBlockText, Text: "source begin", HostInboxBoundary: 1},
-		{Type: ContentBlockToolResult},
-		{Type: ContentBlockText, Text: "source end", HostInboxBoundary: -1},
+		{Type: ContentBlockText, Text: "inbox text"},
 		{Type: ContentBlockToolUse},
 		{Type: ContentBlockToolResult},
 	}}
 	req := DispatchRequest{Command: SendCommand{Envelope: Envelope{OperationID: "current"}, Input: content},
 		HostGoalControlEvents: events, Keyframe: "host keyframe"}
 	got := req.CurrentPromptInput()
-	if len(got.Blocks) != 7 || !got.Blocks[3].HostGoalControlMetadata ||
-		got.Blocks[3].Text != HostGoalControlPrompt("current", events, false) ||
-		got.Blocks[4].Text != "\n\nhost keyframe" || got.Blocks[5].Type != ContentBlockToolUse {
+	if len(got.Blocks) != 5 || !got.Blocks[1].HostGoalControlMetadata ||
+		got.Blocks[1].Text != HostGoalControlPrompt("current", events, false) ||
+		got.Blocks[2].Text != "\n\nhost keyframe" || got.Blocks[3].Type != ContentBlockToolUse {
 		t.Fatalf("host control was not separate from source and real tail: %#v", got.Blocks)
 	}
-	if len(content.Blocks) != 5 || content.Blocks[3].Type != ContentBlockToolUse {
+	if len(content.Blocks) != 3 || content.Blocks[1].Type != ContentBlockToolUse {
 		t.Fatal("projection changed canonical accepted input")
 	}
 	for range 2 {
@@ -66,7 +64,7 @@ func TestHostGoalControlWorkingRedispatchAndTransientFields(t *testing.T) {
 		t.Fatal("host control fields entered a serialized dispatch request")
 	}
 	var block ContentBlock
-	if err := json.Unmarshal([]byte(`{"type":"text","HostInboxBoundary":1,"HostGoalControlMetadata":true}`), &block); err != nil || block.HostInboxBoundary != 0 || block.HostGoalControlMetadata {
+	if err := json.Unmarshal([]byte(`{"type":"text","HostGoalControlMetadata":true}`), &block); err != nil || block.HostGoalControlMetadata {
 		t.Fatal("page JSON supplied transient host placement authority")
 	}
 }

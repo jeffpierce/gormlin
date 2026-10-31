@@ -5,7 +5,6 @@ import (
 	"errors"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/contextplan"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
@@ -142,14 +141,6 @@ func (a *Authority) reconstructPolicyRequest(ctx context.Context, job *dispatchJ
 	job.keyframe = &harnessKeyframeParts{stamp: req.Keyframe, sent: true,
 		appends: cloneHostPromptAppends(req.HostPromptAppends), relatedGoalContextAppended: state.RelatedGoalContextAppended}
 	appendRelatedGoalPrompt(job, &req)
-	// Rebuild host-owned trust instructions from canonical inbox/source facts.
-	// Pending content is already projected; its safe quoting instructions must
-	// accompany that restored provider view.
-	trustView, err := contextplan.Project(req, nil)
-	if err != nil {
-		return zero, err
-	}
-	req.SourceTrustInstructions = trustView.SourceTrustInstructions
 	if state.Summary == nil {
 		prepared, restoreErr := restorePolicyRequest(state.Pending, req)
 		if restoreErr != nil {

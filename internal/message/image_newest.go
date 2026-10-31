@@ -67,8 +67,7 @@ func lastBatchItemImages(batch []seam.InboxItem) int {
 }
 
 // lastLinkedItemImages counts the images of the last inbox item delivered in
-// a tool-round turn. That item's blocks end the turn, followed only by the
-// closing marker when the item was projected as an untrusted source.
+// a tool-round turn. That item's blocks end the turn.
 func lastLinkedItemImages(turn seam.WorkingTurn) int {
 	var last *seam.WorkingTurnControlLink
 	for i := range turn.ControlLinks {
@@ -82,9 +81,6 @@ func lastLinkedItemImages(turn seam.WorkingTurn) int {
 	}
 	blocks := turn.Content.Blocks
 	end := len(blocks)
-	if end > 0 && blocks[end-1].HostInboxBoundary < 0 {
-		end--
-	}
 	start := end - last.InboxBlockCount
 	if last.InboxBlockCount < 0 || start < 0 {
 		return allImages

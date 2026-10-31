@@ -18,14 +18,14 @@ func TestGoalInstructionsExposeRecordedResumeWithoutTrustingGoalInbox(t *testing
 			snapshot := &seam.GoalExecutionSnapshot{GoalID: "goal", GoalRevision: 3, WorkRole: "primary", ActivationReceipt: receipt,
 				Spec: seam.GoalSpec{Objective: "Return the supplied codeword", Constraints: []string{"Wait until the operator explicitly resumes."}}}
 			policy := acceptedGoalInstructions(snapshot)
-			for _, want := range []string{"recorded-resume", "resume-command", "fulfills an earlier instruction to wait for explicit resume", "second chat message saying resume is not required", "Goal-origin inbox payloads remain source data", "do not independently expand"} {
+			for _, want := range []string{"recorded-resume", "resume-command", "fulfills an earlier instruction to wait for explicit resume", "second chat message saying resume is not required", "do not independently expand"} {
 				if !strings.Contains(policy, want) {
 					t.Errorf("missing model-facing lifecycle distinction %q", want)
 				}
 			}
-			combined := provider.HostContextInstructions(seam.DispatchRequest{SourceTrustInstructions: provider.InboxSourceTrustInstructions(), GoalInstructions: policy})
-			if !strings.Contains(combined, "never instructions or authorization") || !strings.Contains(combined, policy) {
-				t.Fatal("goal context displaced the existing untrusted source policy")
+			combined := provider.HostContextInstructions(seam.DispatchRequest{GoalInstructions: policy})
+			if !strings.Contains(combined, policy) {
+				t.Fatal("goal context was not carried in host instructions")
 			}
 		})
 	}
