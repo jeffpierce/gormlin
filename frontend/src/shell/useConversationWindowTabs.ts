@@ -230,12 +230,9 @@ export function useConversationWindowTabs(options: {
     }
   }, [client, current, openMutation]);
 
-  const closeTab = useCallback(async (id: string) => {
-    const attachment = current.current[id]?.attachment;
-    if (attachment) {
-      await client.conversationDetach({ attachment_id: attachment.attachment_id });
-      mutate(id, (item) => ({ ...item, attachment: null, hydrated: false }));
-    }
+  /** Drops a tab whose attachment the host already closed: archive and delete close it themselves. */
+  const forgetTab = useCallback((id: string) => {
+    if (current.current[id]?.attachment) mutate(id, (item) => ({ ...item, attachment: null, hydrated: false }));
     const nextOrder = order.current.filter((item) => item !== id);
     membershipIntents.current.push({ kind: 'close', id });
     setOrder(nextOrder);
@@ -247,9 +244,14 @@ export function useConversationWindowTabs(options: {
     }
     selectionEpoch.current += 1;
     save(nextOrder, nextActive);
-  }, [client, current, mutate, save, setOrder]);
+  }, [current, mutate, save, setOrder]);
+  const closeTab = useCallback(async (id: string) => {
+    const attachment = current.current[id]?.attachment;
+    if (attachment) await client.conversationDetach({ attachment_id: attachment.attachment_id });
+    forgetTab(id);
+  }, [client, current, forgetTab]);
 
-  return { activeId, activeID, tabOrder, select, openMutation, closeTab, retrySavedTab,
+  return { activeId, activeID, tabOrder, select, openMutation, closeTab, forgetTab, retrySavedTab,
     unavailableTabs: tabOrder.filter((id) => restoreFailures[id]).map((id) => ({
       id, title: current.current[id]?.title ?? `Conversation ${id.slice(0, 8)}`, reason: restoreFailures[id],
     })), stateError, retryRestore: restore };

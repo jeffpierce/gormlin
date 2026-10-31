@@ -11,21 +11,20 @@ export interface ConversationArchiveActions {
 }
 
 /**
- * Archive and delete are host actions on the transcript file. A tab still open
- * for the conversation is closed afterwards (closing a tab alone never
- * archives); a host refusal (reply running, an agent's current conversation)
- * is thrown with its cause and nothing is closed.
+ * Archive and delete are host actions on the transcript file. The host closes
+ * the conversation's attachment and saved tab itself, so the window only drops
+ * its local tab afterwards; asking the host to detach again would be refused as
+ * missing and leave the tab polling a conversation that no longer exists. A host
+ * refusal (reply running, an agent's current conversation) is thrown with its
+ * cause and nothing is dropped.
  */
 export function useConversationArchive(client: HostClient, refresh: () => Promise<unknown>,
-  closeTab: (id: string) => Promise<void>, isOpen: (id: string) => boolean): ConversationArchiveActions {
+  forgetTab: (id: string) => void, isOpen: (id: string) => boolean): ConversationArchiveActions {
   const leave = useCallback(async (id: string, act: (id: string) => Promise<unknown>) => {
     await act(id);
-    if (isOpen(id)) {
-      try { await closeTab(id); }
-      catch (error) { throw new Error(`The conversation left the list, but its tab could not be closed: ${error instanceof Error ? error.message : 'unknown cause'}`); }
-    }
+    if (isOpen(id)) forgetTab(id);
     await refresh();
-  }, [closeTab, isOpen, refresh]);
+  }, [forgetTab, isOpen, refresh]);
   return useMemo(() => ({
     archive: (id) => leave(id, client.conversationArchive),
     remove: (id) => leave(id, client.conversationDelete),

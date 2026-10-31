@@ -68,7 +68,7 @@ export function useConversationControllers(options: UseConversationControllersOp
   journal.selectedConversation.current = activeId;
   useBackgroundTabSignals(client, controllers, activeId, mutate, options.announce);
   const rename = useConversationRename(client, refresh);
-  const archive = useConversationArchive(client, refresh, tabs.closeTab, useCallback((id: string) => current.current[id] !== undefined, [current]));
+  const archive = useConversationArchive(client, refresh, tabs.forgetTab, useCallback((id: string) => current.current[id] !== undefined, [current]));
   const onAcceptedInput = useCallback(() => {
     void refreshRef.current().catch((error) =>
       console.warn('conversation.catalog.refresh.failed', typedErrorOf(error)?.code ?? 'unavailable'));
