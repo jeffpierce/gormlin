@@ -110,6 +110,11 @@ type ProviderTopologyCredential struct {
 	// not_chatgpt | unreadable | shared_sign_in | shared_login | login_changed.
 	SignInNotice      string `json:"sign_in_notice,omitempty"`
 	SignInNoticeCause string `json:"sign_in_notice_cause,omitempty"`
+	// AccessExpiresAt is when a sign-in file's current access token stops
+	// being accepted; ExpiryCause says why it could not be read. Neither is set
+	// for environment or pasted keys, which do not expire.
+	AccessExpiresAt *time.Time `json:"access_expires_at,omitempty"`
+	ExpiryCause     string     `json:"expiry_cause,omitempty"`
 }
 
 type ProviderTopologyRoute struct {

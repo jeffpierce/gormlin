@@ -53,6 +53,9 @@ export interface ProviderTopologyCredential {
   readonly sign_in_login_changed_at?: string;
   /** One sentence naming a payer problem with this sign-in, and its closed cause. */
   readonly sign_in_notice?: string;
+  /** When a sign-in file's current access token stops being accepted (RFC 3339); expiry_cause says why it could not be read. Absent for keys, which do not expire. */
+  readonly access_expires_at?: string;
+  readonly expiry_cause?: string;
   readonly sign_in_notice_cause?: 'not_signed_in' | 'not_chatgpt' | 'unreadable' | 'shared_sign_in' | 'shared_login' | 'login_changed';
 }
 export interface ProviderTopologyRoute {

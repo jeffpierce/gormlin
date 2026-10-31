@@ -35,6 +35,12 @@ func (r *Resources) annotateCredentialSources(ctx context.Context, snapshot conf
 		rows[i].EnvironmentName = summary.EnvName
 		if summary.Class == credentialauthority.SourceClassSignInFile && filepath.IsAbs(summary.Path) {
 			rows[i].SignInLocation = filepath.Dir(summary.Path)
+			if at, err := signInAccessExpiry(summary.Kind, summary.Path); err != nil {
+				rows[i].ExpiryCause = err.Error()
+				r.logExpiry(rows[i].ID, summary.Kind, "unreadable", err)
+			} else {
+				rows[i].AccessExpiresAt = &at
+			}
 			if summary.Kind == credentialauthority.KindCodexVendorObserver {
 				codex = append(codex, codexSignInRow{index: i, path: summary.Path})
 			}
