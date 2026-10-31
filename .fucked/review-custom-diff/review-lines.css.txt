@@ -1,0 +1,19 @@
+.reviewFile__lines { line-height: var(--line-height-code-loose); }
+.reviewLine { display: flex; align-items: stretch; min-width: max-content; color: var(--color-text-secondary); border-inline-start: 3px solid transparent; }
+.reviewLine__old, .reviewLine__new { box-sizing: border-box; flex: 0 0 54px; padding-right: 10px; color: var(--color-text-secondary); text-align: right; user-select: none; }
+.reviewLine__new { padding-right: 12px; }
+.reviewLine__singleRemoved { display: none; }
+.reviewLine__sign { flex: 0 0 16px; color: currentColor; user-select: none; }
+.reviewLine__text { flex: 1; min-width: 0; padding-right: 16px; white-space: pre; }
+.reviewLine--added { color: var(--color-review-add-text); background: var(--color-review-add-background); border-inline-start-color: var(--color-review-add-edge); }
+.reviewLine--removed { color: var(--color-review-remove-text); background: var(--color-review-remove-background); border-inline-start-color: var(--color-review-remove-edge); }
+.reviewLine--added .reviewLine__sign { color: var(--review-add-count); }
+.reviewLine--removed .reviewLine__sign { color: var(--review-remove-count); }
+.reviewLine--hunk { color: var(--color-text-emphasis); }
+.reviewPane--embedded .reviewFile__lines { line-height: var(--line-height-code); }
+  .reviewLine__old { display: none; }
+  .reviewLine__new { flex-basis: 42px; padding-right: 9px; }
+  .reviewLine__singleRemoved { display: inline; }
+  .reviewLine__text { padding-right: 12px; }
+  .reviewLine--added { color: CanvasText; background: Canvas; border-inline-start-color: CanvasText; }
+  .reviewLine--removed { color: CanvasText; background: Canvas; border-inline-start-color: Mark; }

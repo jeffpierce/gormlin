@@ -130,8 +130,8 @@ export function ReviewPane({ model, embedded = false, projection, onSelectRetain
     </div>}
     {error && <p role="alert" className="reviewPane__error">{error}<button onClick={model.refresh}>Retry reading</button></p>}
     {recovering && <ReviewRecoveryPanel key={`${proposal.proposal_id}:${proposal.revision}`} client={model.client} proposal={proposal} runId={proposal.run_id} journal={model.journal} onRefresh={model.refresh} onObservation={aggregate ? (value) => setRecovery({ scope: recoveryScope, value }) : undefined} />}
-    <div className="reviewPane__scroll" ref={scroll} tabIndex={0} aria-label="Continuous unified diff">
-      {manifest.map((file, index) => <ReviewDiffFile key={`${proposal.digest}:${reviewFileKey(file)}`} file={file} diff={diffs.get(reviewFileKey(file))} compact={embedded} index={index} total={manifest.length} scroll={scroll}
+    <div className="reviewPane__scroll" ref={scroll} tabIndex={0} aria-label="Continuous diff of all changed files">
+      {manifest.map((file, index) => <ReviewDiffFile key={`${proposal.digest}:${reviewFileKey(file)}`} file={file} diff={diffs.get(reviewFileKey(file))} compact={embedded} index={index} total={manifest.length}
         elementRef={(element) => { if (element) files.current.set(reviewFileKey(file), element); else files.current.delete(reviewFileKey(file)); }} />)}
     </div>
   </section>;

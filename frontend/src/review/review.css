@@ -48,18 +48,6 @@
 .reviewFile__header strong { overflow: hidden; color: var(--color-text-primary); font-size: var(--font-size-12-5); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .reviewFile__directory { overflow-wrap: anywhere; color: var(--color-text-emphasis); font: var(--font-size-12) var(--font-sans); }
 .reviewFile__position { margin-inline-start: auto; flex: 0 0 auto; color: var(--color-panel-text); font: var(--font-size-12) var(--font-sans); white-space: nowrap; }
-.reviewFile__lines { line-height: var(--line-height-code-loose); }
-.reviewLine { display: flex; align-items: stretch; min-width: max-content; color: var(--color-text-secondary); border-inline-start: 3px solid transparent; }
-.reviewLine__old, .reviewLine__new { box-sizing: border-box; flex: 0 0 54px; padding-right: 10px; color: var(--color-text-secondary); text-align: right; user-select: none; }
-.reviewLine__new { padding-right: 12px; }
-.reviewLine__singleRemoved { display: none; }
-.reviewLine__sign { flex: 0 0 16px; color: currentColor; user-select: none; }
-.reviewLine__text { flex: 1; min-width: 0; padding-right: 16px; white-space: pre; }
-.reviewLine--added { color: var(--color-review-add-text); background: var(--color-review-add-background); border-inline-start-color: var(--color-review-add-edge); }
-.reviewLine--removed { color: var(--color-review-remove-text); background: var(--color-review-remove-background); border-inline-start-color: var(--color-review-remove-edge); }
-.reviewLine--added .reviewLine__sign { color: var(--review-add-count); }
-.reviewLine--removed .reviewLine__sign { color: var(--review-remove-count); }
-.reviewLine--hunk { color: var(--color-text-emphasis); }
 .reviewPane .reviewFile__more { position: relative; display: flex; box-sizing: border-box; width: 100%; height: 44px; min-height: 44px; margin-top: -10px; padding: 10px 12px 0; border: 0; border-radius: 0; color: var(--color-review-more); background: transparent; font: 600 var(--font-size-12) var(--font-sans); }
 .reviewPane .reviewFile__more::before { content: ''; position: absolute; inset: 10px 0 0; border-top: 1px solid var(--color-panel-border); pointer-events: none; }
 .reviewFile__note, .reviewPane__error { margin: 0; padding: var(--space-md) 15px; overflow-wrap: anywhere; font: var(--font-size-12-5)/1.5 var(--font-sans); }
@@ -94,15 +82,10 @@
 .reviewPane--embedded .reviewPane__scroll { max-height: 70dvh; font-size: var(--font-size-11-5); line-height: var(--line-height-code); }
 .reviewPane--embedded .reviewPane__actions button { height: 30px; min-height: 30px; }
 .reviewPane--embedded .reviewPane__fileHeader, .reviewPane--embedded .reviewFile__header { display: none; }
-.reviewPane--embedded .reviewFile__lines { line-height: var(--line-height-code); }
 @media (max-width: 1599px) {
   .reviewPane__header { flex-wrap: wrap; gap: 8px; padding-block: 6px; }
   .reviewPane__intent { flex: 1 1 160px; }
   .reviewPane__actions { margin-inline-start: auto; }
-  .reviewLine__old { display: none; }
-  .reviewLine__new { flex-basis: 42px; padding-right: 9px; }
-  .reviewLine__singleRemoved { display: inline; }
-  .reviewLine__text { padding-right: 12px; }
   .reviewPane--embedded .reviewLine__sign { flex-basis: 14px; }
 }
 @container stage-panel (max-width: 1100px) {
@@ -115,8 +98,6 @@
   .reviewPane button:focus-visible, .reviewPane__scroll:focus-visible { outline: 2px solid Highlight; box-shadow: none; }
   .reviewPane__index button[aria-current='location'] { color: HighlightText; }
   .reviewPane__index button[aria-current='location']::before { border: 2px solid Highlight; background: Highlight; }
-  .reviewLine--added { color: CanvasText; background: Canvas; border-inline-start-color: CanvasText; }
-  .reviewLine--removed { color: CanvasText; background: Canvas; border-inline-start-color: Mark; }
 }
 .reviewPane__helper { flex-basis: 100%; margin: 0; padding: 2px 15px 6px; color: var(--color-text-emphasis); font-size: var(--font-size-11-5); line-height: 1.4; }
 .reviewRetained { flex: 0 1 auto; max-height: 40%; overflow-y: auto; display: grid; gap: var(--space-sm); padding: 10px 15px; overflow-wrap: anywhere; border-block-start: 1px solid var(--color-panel-border); font-size: var(--font-size-12-5); }
@@ -139,4 +120,9 @@
 @media (forced-colors: active) {
   .reviewRetained { border-color: CanvasText; }
   .reviewRetained__item { border-color: CanvasText; background: Canvas; }
+}
+.reviewFile__summary { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.reviewFile__monaco { min-width: 0; overflow: hidden; }
+@media (forced-colors: active) {
+  .reviewFile__monaco { border-block: 1px solid CanvasText; }
 }
