@@ -50,6 +50,9 @@ func (b *browserWiring) restoreSavedTabs(ctx context.Context, host *cef.Host, sa
 		b.mu.Unlock()
 		b.logNativeVisibility(handle, savedTab.ID, "restore.hide", causeRestore, false)
 	}
+	b.mu.Lock()
+	b.pinnedFirstLocked()
+	b.mu.Unlock()
 	if activeID == "" {
 		return nil
 	}

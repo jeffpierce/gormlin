@@ -87,6 +87,7 @@ type browserWiring struct {
 	observation        seam.BrowserObservation
 	lastNavigation     *seam.BrowserNavigationReceipt
 	lastKeyboard       *bridge.BrowserKeyboardShortcut
+	chrome             browserChromeState // downloads and find (browserchrome.go)
 	sourceProgress     *seam.BrowserSourceProgress
 	configRevision     func() seam.ConfigRevision
 	homepage           func() (string, seam.ConfigRevision)

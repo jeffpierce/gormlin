@@ -1,0 +1,171 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/bridge"
+	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
+	"github.com/jeffpierce/gormlin/internal/tools"
+)
+
+const keyboardActionTimeout = 10 * time.Second
+
+// chromeKeyAction maps the Chrome-on-Windows Ctrl chords (Ctrl+Tab, Ctrl+1..9,
+// Ctrl+R, Ctrl+F, Ctrl+D, Ctrl+H, Ctrl+J). The caller has already required
+// the platform's primary modifier alone.
+func chromeKeyAction(key int64, shift bool) (string, string, bool) {
+	switch {
+	case key == 0x09: // Tab
+		if shift {
+			return "Tab", "prev_tab", true
+		}
+		return "Tab", "next_tab", true
+	case key >= 0x31 && key <= 0x39 && !shift:
+		if key == 0x39 {
+			return "9", "select_last_tab", true
+		}
+		return string(rune(key)), fmt.Sprintf("select_tab_%d", key-0x30), true
+	case key == 0x52: // R
+		if shift {
+			return "R", "reload_hard", true
+		}
+		return "R", "reload", true
+	case key == 0x46 && !shift:
+		return "F", "open_find", true
+	case key == 0x44 && !shift:
+		return "D", "bookmark_page", true
+	case key == 0x48 && !shift:
+		return "H", "open_history", true
+	case key == 0x4a && !shift:
+		return "J", "open_downloads", true
+	}
+	return "", "", false
+}
+
+// bareKeyAction maps the shortcuts that carry no Ctrl: Alt+Left/Right, F5 and
+// Esc. They are Windows and Linux Chrome chords; macOS uses Command chords.
+func bareKeyAction(key, modifiers int64) (string, string, bool) {
+	if runtime.GOOS == "darwin" {
+		return "", "", false
+	}
+	mods := modifiers & (cefShiftDown | cefControlDown | cefAltDown | cefCommandDown | cefAltGrDown)
+	switch {
+	case mods == cefAltDown && key == 0x25:
+		return "Alt+Left", "go_back", true
+	case mods == cefAltDown && key == 0x27:
+		return "Alt+Right", "go_forward", true
+	case key == 0x74 && (mods == 0 || mods == cefControlDown || mods == cefShiftDown):
+		if mods == 0 {
+			return "F5", "reload", true
+		}
+		return "F5", "reload_hard", true
+	case key == 0x1b && mods == 0:
+		return "Escape", "stop_loading", true
+	}
+	return "", "", false
+}
+
+// uiOnlyShortcut actions only ask the frontend to show a panel; they touch no
+// page and need no input ownership.
+func uiOnlyShortcut(action string) bool {
+	return action == "open_history" || action == "open_downloads"
+}
+
+func (b *browserWiring) activeTabLoading() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.loading
+}
+
+// runChromeShortcut performs a Chrome shortcut that is not a focus, tab-create,
+// close, move or zoom action. open_find, open_history and open_downloads do
+// nothing here: the published keyboard receipt is what asks the frontend to
+// show the find bar, history trail or downloads panel.
+func (b *browserWiring) runChromeShortcut(ctx context.Context, action, tabID string, ownerRevision uint64, binding browserTargetBinding) error {
+	if uiOnlyShortcut(action) || action == "open_find" {
+		return nil
+	}
+	guarded := withBrowserTarget(cef.WithInputGuard(ctx, b.ownership.HumanGuard(ownerRevision)), binding)
+	switch {
+	case action == "next_tab":
+		return b.switchTabBy(guarded, tabID, 1)
+	case action == "prev_tab":
+		return b.switchTabBy(guarded, tabID, -1)
+	case action == "select_last_tab":
+		return b.switchTabAt(guarded, -1)
+	case strings.HasPrefix(action, "select_tab_"):
+		var n int
+		if _, err := fmt.Sscanf(action, "select_tab_%d", &n); err != nil {
+			return err
+		}
+		return b.switchTabAt(guarded, n-1)
+	case action == "bookmark_page":
+		return b.toggleBookmark()
+	}
+	navAction := map[string]string{
+		"reload": bridge.BrowserActionReload, "reload_hard": bridge.BrowserActionReloadHard,
+		"go_back": bridge.BrowserActionBack, "go_forward": bridge.BrowserActionForward,
+		"stop_loading": bridge.BrowserActionStop,
+	}[action]
+	if navAction == "" {
+		return fmt.Errorf("unknown browser shortcut action %q", action)
+	}
+	r := b.issueNavigation(tools.WithOrigin(guarded, b.toolbarOrigin), navAction, "")
+	if r.Outcome != "issued" {
+		return fmt.Errorf("%s was %s: %s", navAction, r.Outcome, r.ErrorCode)
+	}
+	return nil
+}
+
+// switchTabBy activates the tab delta places from tabID, wrapping at the ends.
+func (b *browserWiring) switchTabBy(ctx context.Context, tabID string, delta int) error {
+	b.mu.Lock()
+	ids := b.tabIDsInOrderLocked()
+	b.mu.Unlock()
+	at := -1
+	for i, id := range ids {
+		if id == tabID {
+			at = i
+		}
+	}
+	if at < 0 {
+		return fmt.Errorf("browser tab not found")
+	}
+	if len(ids) < 2 {
+		return nil
+	}
+	return b.switchTab(ctx, ids[((at+delta)%len(ids)+len(ids))%len(ids)])
+}
+
+// switchTabAt activates the tab at index; a negative index means the last tab.
+// An index past the last tab is refused, as Chrome ignores Ctrl+N beyond the
+// open tabs.
+func (b *browserWiring) switchTabAt(ctx context.Context, index int) error {
+	b.mu.Lock()
+	ids := b.tabIDsInOrderLocked()
+	b.mu.Unlock()
+	if len(ids) == 0 {
+		return fmt.Errorf("no browser tabs")
+	}
+	if index < 0 {
+		index = len(ids) - 1
+	}
+	if index >= len(ids) {
+		return fmt.Errorf("there is no tab %d: %d tabs are open", index+1, len(ids))
+	}
+	return b.switchTab(ctx, ids[index])
+}
+
+func (b *browserWiring) tabIDsInOrderLocked() []string {
+	ids := make([]string, 0, len(b.tabOrder))
+	for _, handle := range b.tabOrder {
+		if tab := b.tabs[handle]; tab != nil {
+			ids = append(ids, tab.ID)
+		}
+	}
+	return ids
+}

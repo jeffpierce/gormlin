@@ -88,6 +88,8 @@ func (k EventKind) String() string {
 		return "open_link_tab"
 	case EventDownload:
 		return "download"
+	case EventFindResult:
+		return "find_result"
 	case EventContextCopyImage:
 		return "context_copy_image"
 	case EventContextSaveImage:
@@ -131,6 +133,7 @@ type Event struct {
 	ContextMenuIndex int
 	ContextMenuCause string
 	Download         DownloadInfo
+	Find             FindInfo
 }
 
 // consoleSep matches shim_handlers.c's packing of source+message into

@@ -22,6 +22,14 @@ func (b *browserWiring) routeEvent(ev cef.Event) {
 		b.routeKeyboardShortcut(ev)
 		return
 	}
+	if ev.Kind == cef.EventDownload {
+		b.observeDownload(ev)
+		return
+	}
+	if ev.Kind == cef.EventFindResult {
+		b.observeFindResult(ev)
+		return
+	}
 	if ev.Kind == cef.EventNativeNavigation {
 		b.observeNativeNavigation(ev)
 		return
@@ -180,6 +188,8 @@ func (b *browserWiring) postState() {
 		"can_go_back": b.canGoBack, "can_go_forward": b.canGoForward,
 		"observation": b.observationLocked(), "navigation": b.lastNavigation,
 		"keyboard_shortcut": b.lastKeyboard,
+		"downloads":         b.chrome.downloadsCopy(),
+		"find":              b.chrome.findCopy(),
 		"source_progress":   b.sourceProgressLocked(),
 		"tabs":              b.tabSnapshotsLocked(), "active_tab_id": b.activeTabID,
 		"history_status": b.historyStatus,

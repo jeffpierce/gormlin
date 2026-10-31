@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"runtime"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
@@ -34,6 +33,9 @@ func keyboardAction(key, modifiers int64) (string, string, bool) {
 		if key == 0x1b {
 			return "Escape", "focus_chatbar", true
 		}
+	}
+	if name, action, ok := bareKeyAction(key, modifiers); ok {
+		return name, action, true
 	}
 	// Lock-state, repeat and left/right flags are metadata, not extra chords.
 	if runtime.GOOS == "darwin" {
@@ -79,9 +81,12 @@ func keyboardAction(key, modifiers int64) (string, string, bool) {
 			return "T", "reopen_closed_tab", true
 		}
 		return "T", "new_tab", true
-	case 0x21, 0x22: // PageUp / PageDown: Ctrl+Shift moves the active tab
+	case 0x21, 0x22: // PageUp / PageDown: Ctrl switches tab, Ctrl+Shift moves it
 		if !shift {
-			return "", "", false
+			if key == 0x21 {
+				return "PageUp", "prev_tab", true
+			}
+			return "PageDown", "next_tab", true
 		}
 		if key == 0x21 {
 			return "PageUp", "move_tab_left", true
@@ -93,7 +98,7 @@ func keyboardAction(key, modifiers int64) (string, string, bool) {
 		}
 		return "W", "close_tab", true
 	default:
-		return "", "", false
+		return chromeKeyAction(key, shift)
 	}
 }
 
@@ -101,6 +106,9 @@ func (b *browserWiring) routeKeyboardShortcut(ev cef.Event) {
 	key, action, ok := keyboardAction(ev.Keyboard.WindowsKeyCode, ev.Keyboard.Modifiers)
 	if !ok {
 		return
+	}
+	if action == "stop_loading" && !b.activeTabLoading() {
+		return // Esc on an idle page is the page's key, not a browser event
 	}
 	receipt := bridge.BrowserKeyboardShortcut{ReceiptID: string(seam.NewOpaqueID()), Key: key, Action: action, Outcome: "rejected"}
 	b.mu.Lock()
@@ -116,12 +124,12 @@ func (b *browserWiring) routeKeyboardShortcut(ev cef.Event) {
 	}
 	owner := b.ownerSnapshot()
 	focusExit := action == "focus_address" || action == "focus_chatbar" || action == "focus_zone_next" || action == "focus_zone_previous"
-	if !focusExit && (b.ownership == nil || owner.State != "human") {
+	if !focusExit && !uiOnlyShortcut(action) && (b.ownership == nil || owner.State != "human") {
 		receipt.ErrorCode = "human_does_not_own_input"
 		b.publishKeyboard(receipt)
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), keyboardActionTimeout)
 	defer cancel()
 	var err error
 	switch action {
@@ -163,6 +171,8 @@ func (b *browserWiring) routeKeyboardShortcut(ev cef.Event) {
 		err = b.moveTabBy(tabID, 1)
 	case "page_zoom_in", "page_zoom_out", "page_zoom_reset":
 		err = b.applyPageZoom(ctx, ev.Handle, action, receipt.ReceiptID)
+	default:
+		err = b.runChromeShortcut(ctx, action, tabID, owner.Revision, binding)
 	}
 	if err != nil {
 		if receipt.ErrorCode == "" {

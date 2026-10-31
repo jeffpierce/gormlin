@@ -1,0 +1,231 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/bridge"
+	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+const (
+	// maxBrowserDownloads bounds the this-run list. A new download is refused
+	// (and logged) when the list is full of unfinished ones.
+	maxBrowserDownloads = 100
+	// downloadProgressPostEvery spaces state posts for unchanged-state progress.
+	downloadProgressPostEvery = 250 * time.Millisecond
+)
+
+// browserChromeState is the browser chrome's in-process state: this run's
+// downloads and the active tab's find result. It ends with the process.
+type browserChromeState struct {
+	downloads    []bridge.BrowserDownload // oldest first
+	lastProgress time.Time
+	find         *bridge.BrowserFind
+}
+
+func (c *browserChromeState) downloadsCopy() []bridge.BrowserDownload {
+	out := make([]bridge.BrowserDownload, len(c.downloads))
+	for i, d := range c.downloads {
+		out[len(c.downloads)-1-i] = d // newest first
+	}
+	return out
+}
+
+func (c *browserChromeState) findCopy() *bridge.BrowserFind {
+	if c.find == nil {
+		return nil
+	}
+	f := *c.find
+	return &f
+}
+
+func (b *browserWiring) populateChromeLocked(result *bridge.BrowserControlResult) {
+	result.Downloads = b.chrome.downloadsCopy()
+	result.Find = b.chrome.findCopy()
+}
+
+func downloadDisplayName(d cef.DownloadInfo) string {
+	if d.Path != "" {
+		return filepath.Base(d.Path)
+	}
+	return d.Name
+}
+
+func downloadUnfinished(state string) bool {
+	return state == "in_progress" || state == "awaiting_save_as"
+}
+
+// observeDownload folds one CEF download event into the this-run list.
+func (b *browserWiring) observeDownload(ev cef.Event) {
+	d := ev.Download
+	b.mu.Lock()
+	if b.tabs[ev.Handle] == nil {
+		b.mu.Unlock()
+		b.log.Debug("browser download from a non-tab handle ignored", "module", string(seam.ModuleBrowser),
+			"handle", ev.Handle, "download_id", d.ID, "state", d.State)
+		return
+	}
+	entry := bridge.BrowserDownload{ID: d.ID, Name: downloadDisplayName(d), Path: d.Path, State: d.State,
+		ReceivedBytes: d.ReceivedBytes, TotalBytes: d.TotalBytes, Cancellable: d.Cancellable, InterruptReason: d.InterruptReason}
+	previousState, known := "", false
+	for i := range b.chrome.downloads {
+		if b.chrome.downloads[i].ID == d.ID {
+			previousState, known = b.chrome.downloads[i].State, true
+			if entry.Name == "" {
+				entry.Name = b.chrome.downloads[i].Name
+			}
+			b.chrome.downloads[i] = entry
+			break
+		}
+	}
+	if !known {
+		if len(b.chrome.downloads) >= maxBrowserDownloads && !b.dropOldestFinishedDownloadLocked() {
+			b.mu.Unlock()
+			b.log.Warn("browser download not listed: list is full of unfinished downloads", "module", string(seam.ModuleBrowser),
+				"download_id", d.ID, "limit", maxBrowserDownloads)
+			return
+		}
+		b.chrome.downloads = append(b.chrome.downloads, entry)
+	}
+	changed := !known || previousState != d.State
+	quiet := !changed && time.Since(b.chrome.lastProgress) < downloadProgressPostEvery
+	if !quiet {
+		b.chrome.lastProgress = time.Now()
+	}
+	b.mu.Unlock()
+	if changed {
+		b.log.Info("browser download state", "module", string(seam.ModuleBrowser), "download_id", d.ID, "tab_handle", ev.Handle,
+			"from", previousState, "to", d.State, "received_bytes", d.ReceivedBytes, "total_bytes", d.TotalBytes,
+			"cancellable", d.Cancellable, "interrupt_reason", d.InterruptReason)
+	}
+	if !quiet {
+		b.postState()
+	}
+}
+
+func (b *browserWiring) dropOldestFinishedDownloadLocked() bool {
+	for i, d := range b.chrome.downloads {
+		if !downloadUnfinished(d.State) {
+			b.chrome.downloads = append(b.chrome.downloads[:i], b.chrome.downloads[i+1:]...)
+			return true
+		}
+	}
+	return false
+}
+
+func (b *browserWiring) downloadByID(id uint32) (bridge.BrowserDownload, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, d := range b.chrome.downloads {
+		if d.ID == id {
+			return d, true
+		}
+	}
+	return bridge.BrowserDownload{}, false
+}
+
+// controlChrome runs the downloads, find and close-others actions. The first
+// result is the error_code the reply carries on failure.
+func (b *browserWiring) controlChrome(ctx context.Context, cmd bridge.BrowserControlEvent) (string, error) {
+	switch cmd.Action {
+	case bridge.BrowserActionCloseOtherTabs:
+		return "tab_close_others_failed", b.closeOtherTabs(ctx, cmd.TabID)
+	case bridge.BrowserActionFind:
+		forward, next := cmd.Forward == nil || *cmd.Forward, cmd.FindNext != nil && *cmd.FindNext
+		return "find_failed", b.findInPage(ctx, cmd.Query, forward, next)
+	case bridge.BrowserActionStopFind:
+		return "find_failed", b.stopFind(ctx)
+	case bridge.BrowserActionDownloadClear:
+		b.clearFinishedDownloads()
+		return "", nil
+	}
+	id := *cmd.DownloadID
+	d, ok := b.downloadByID(id)
+	if !ok {
+		return "download_unknown", fmt.Errorf("download %d is not in this run's list", id)
+	}
+	switch cmd.Action {
+	case bridge.BrowserActionDownloadCancel:
+		if err := b.adapter.host.CancelDownload(id); err != nil {
+			b.log.Warn("browser download cancel refused", "module", string(seam.ModuleBrowser), "download_id", id, "state", d.State, "error", err)
+			return "download_cancel_failed", err
+		}
+		b.log.Info("browser download cancel requested", "module", string(seam.ModuleBrowser), "download_id", id)
+		return "", nil
+	case bridge.BrowserActionDownloadOpen, bridge.BrowserActionDownloadShow:
+		if d.State != "complete" || d.Path == "" {
+			return "download_not_ready", fmt.Errorf("download %d is %s and has no saved file to use", id, d.State)
+		}
+		reveal := cmd.Action == bridge.BrowserActionDownloadShow
+		if err := openDownloadedFile(d.Path, reveal); err != nil {
+			b.log.Warn("browser download file action failed", "module", string(seam.ModuleBrowser), "download_id", id, "reveal", reveal, "error", err)
+			return "download_file_action_failed", err
+		}
+		b.log.Info("browser download file action issued", "module", string(seam.ModuleBrowser), "download_id", id, "reveal", reveal)
+		return "", nil
+	}
+	return "unknown_action", fmt.Errorf("unknown chrome action %q", cmd.Action)
+}
+
+func (b *browserWiring) clearFinishedDownloads() {
+	b.mu.Lock()
+	kept := b.chrome.downloads[:0]
+	for _, d := range b.chrome.downloads {
+		if downloadUnfinished(d.State) {
+			kept = append(kept, d)
+		}
+	}
+	cleared := len(b.chrome.downloads) - len(kept)
+	b.chrome.downloads = kept
+	b.mu.Unlock()
+	b.log.Info("browser downloads list cleared", "module", string(seam.ModuleBrowser), "cleared", cleared, "kept", len(kept))
+	b.postState()
+}
+
+// closeOtherTabs activates keepID, then closes every other tab that is not
+// pinned. Pinned tabs stay. The open tab count bounds the loop.
+func (b *browserWiring) closeOtherTabs(ctx context.Context, keepID string) error {
+	if err := b.switchTab(ctx, keepID); err != nil {
+		return err
+	}
+	b.mu.Lock()
+	var victims []string
+	for _, handle := range b.tabOrder {
+		if tab := b.tabs[handle]; tab != nil && tab.ID != keepID && !tab.Pinned {
+			victims = append(victims, tab.ID)
+		}
+	}
+	b.mu.Unlock()
+	closed := 0
+	for _, id := range victims {
+		if _, err := b.closeTab(ctx, id); err != nil {
+			b.log.Warn("browser close-others stopped", "module", string(seam.ModuleBrowser), "keep_tab_id", keepID,
+				"closed", closed, "of", len(victims), "failed_tab_id", id, "error", err)
+			return err
+		}
+		closed++
+	}
+	b.log.Info("browser close-others done", "module", string(seam.ModuleBrowser), "keep_tab_id", keepID, "closed", closed)
+	return nil
+}
+
+// pinnedFirstLocked keeps pinned tabs ahead of the rest, preserving order
+// within each group. tabOrder is the saved order, so pin position persists.
+func (b *browserWiring) pinnedFirstLocked() {
+	ordered := make([]cef.Handle, 0, len(b.tabOrder))
+	for _, handle := range b.tabOrder {
+		if tab := b.tabs[handle]; tab != nil && tab.Pinned {
+			ordered = append(ordered, handle)
+		}
+	}
+	for _, handle := range b.tabOrder {
+		if tab := b.tabs[handle]; tab == nil || !tab.Pinned {
+			ordered = append(ordered, handle)
+		}
+	}
+	b.tabOrder = ordered
+}

@@ -116,6 +116,14 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 			return result, nil
 		}
 		result.Outcome = "accepted"
+	case bridge.BrowserActionCloseOtherTabs, bridge.BrowserActionFind, bridge.BrowserActionStopFind,
+		bridge.BrowserActionDownloadOpen, bridge.BrowserActionDownloadShow,
+		bridge.BrowserActionDownloadCancel, bridge.BrowserActionDownloadClear:
+		if code, err := b.controlChrome(ctx, cmd); err != nil {
+			result.Outcome, result.ErrorCode, result.Error = "rejected", code, err.Error()
+			return result, nil
+		}
+		result.Outcome = "accepted"
 	case bridge.BrowserActionToggleBookmark:
 		if err := b.toggleBookmark(); err != nil {
 			result.Outcome, result.ErrorCode, result.Error = "rejected", "bookmark_failed", err.Error()
