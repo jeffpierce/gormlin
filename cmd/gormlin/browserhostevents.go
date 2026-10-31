@@ -1,0 +1,33 @@
+package main
+
+import (
+	"github.com/jeffpierce/gormlin/internal/browser/cef"
+	browsertools "github.com/jeffpierce/gormlin/internal/tools/browser"
+)
+
+// netErrAborted is Chromium's ERR_ABORTED: a navigation cancelled by Stop or
+// replaced by a newer one, which leaves the committed page in place.
+const netErrAborted = -3
+
+func hostEventKind(k cef.EventKind) string {
+	switch k {
+	case cef.EventTitle:
+		return browsertools.HostEventTitle
+	case cef.EventAddress:
+		return browsertools.HostEventAddress
+	case cef.EventConsole:
+		return browsertools.HostEventConsole
+	case cef.EventCreated:
+		return browsertools.HostEventCreated
+	case cef.EventBeforeClose:
+		return browsertools.HostEventBeforeClose
+	case cef.EventLoadEnd:
+		return browsertools.HostEventLoadEnd
+	case cef.EventLoadError:
+		return browsertools.HostEventLoadError
+	case cef.EventLoadStart:
+		return browsertools.HostEventLoadStart
+	default:
+		return "UNKNOWN"
+	}
+}

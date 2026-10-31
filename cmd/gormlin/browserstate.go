@@ -105,6 +105,15 @@ func (b *browserWiring) routeEvent(ev cef.Event) {
 	case cef.EventLoadError:
 		b.mu.Lock()
 		tab.LoadError = boundedBrowserCause(ev.LoadError.URL, ev.LoadError.Code)
+		// The error page stands at the failed address, as in Chrome, so a tab
+		// restored to an unreachable site is not saved as about:blank. A
+		// cancelled navigation (ERR_ABORTED) leaves the committed page.
+		if ev.LoadError.Code != netErrAborted && ev.LoadError.URL != "" {
+			tab.URL = ev.LoadError.URL
+			if ev.Handle == b.activeHandle {
+				b.url = ev.LoadError.URL
+			}
+		}
 		b.mu.Unlock()
 		b.postState()
 	case cef.EventTitle:
@@ -117,7 +126,7 @@ func (b *browserWiring) routeEvent(ev cef.Event) {
 		b.mu.Unlock()
 		b.postState()
 	}
-	if ev.Kind == cef.EventAddress || ev.Kind == cef.EventTitle {
+	if ev.Kind == cef.EventAddress || ev.Kind == cef.EventTitle || ev.Kind == cef.EventLoadError {
 		b.saveLibrary()
 	}
 	he := browsertools.HostEvent{Kind: hostEventKind(ev.Kind)}
@@ -133,29 +142,6 @@ func (b *browserWiring) routeEvent(ev cef.Event) {
 	case b.adapter.events <- he:
 	default:
 		b.log.Debug("browser host event dropped (no waiter)", "module", string(seam.ModuleBrowser), "kind", he.Kind)
-	}
-}
-
-func hostEventKind(k cef.EventKind) string {
-	switch k {
-	case cef.EventTitle:
-		return browsertools.HostEventTitle
-	case cef.EventAddress:
-		return browsertools.HostEventAddress
-	case cef.EventConsole:
-		return browsertools.HostEventConsole
-	case cef.EventCreated:
-		return browsertools.HostEventCreated
-	case cef.EventBeforeClose:
-		return browsertools.HostEventBeforeClose
-	case cef.EventLoadEnd:
-		return browsertools.HostEventLoadEnd
-	case cef.EventLoadError:
-		return browsertools.HostEventLoadError
-	case cef.EventLoadStart:
-		return browsertools.HostEventLoadStart
-	default:
-		return "UNKNOWN"
 	}
 }
 
