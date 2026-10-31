@@ -1,7 +1,7 @@
 import type { BrowserActor, BrowserAnswerReferencePayload, BrowserBookmarkPayload, BrowserHistoryEntryPayload, BrowserHistoryStatusPayload, BrowserInputOwnerPayload, BrowserNavigationReceiptPayload, BrowserObservationPayload, BrowserTabPayload } from '../bridge/schemas';
 import type { BrowserAnswerPrimeState } from './browserAnswerPrimeWire';
 
-export type BrowserControlAction = 'navigate' | 'back' | 'forward' | 'reload' | 'stop' | 'home' | 'state' | 'new_tab' | 'close_tab' | 'switch_tab' | 'reopen_closed_tab' | 'set_tab_pinned' | 'move_tab' | 'toggle_bookmark' | 'record_answer_ref' | 'close_answer_ref' | 'save_answer_palace' | 'answer_palace_state' | 'prepare_answer_prime' | 'answer_prime_state' | 'retry_history' | 'take_wheel' | 'resume_agent' | 'allow_agent' | 'stop_agent';
+export type BrowserControlAction = 'navigate' | 'back' | 'forward' | 'reload' | 'stop' | 'home' | 'state' | 'new_tab' | 'close_tab' | 'switch_tab' | 'reopen_closed_tab' | 'set_tab_pinned' | 'move_tab' | 'toggle_bookmark' | 'record_answer_ref' | 'close_answer_ref' | 'save_answer_palace' | 'answer_palace_state' | 'prepare_answer_prime' | 'answer_prime_state' | 'retry_history' | 'take_wheel' | 'resume_agent' | 'allow_agent' | 'stop_agent' | 'reload_hard' | 'close_other_tabs' | 'find' | 'stop_find' | 'download_open' | 'download_show' | 'download_cancel' | 'download_clear';
 
 export type BrowserActorPayload = BrowserActor;
 export type BrowserInputOwner = BrowserInputOwnerPayload;
@@ -18,6 +18,10 @@ export interface BrowserControlOptions {
   readonly operation_id?: string;
   readonly observed_url?: string;
   readonly answer_state?: string;
+  readonly download_id?: number;
+  readonly query?: string;
+  readonly forward?: boolean;
+  readonly find_next?: boolean;
 }
 
 export interface BrowserControlPayload {
@@ -38,6 +42,10 @@ export interface BrowserControlPayload {
   readonly operation_id?: string;
   readonly observed_url?: string;
   readonly answer_state?: string;
+  readonly download_id?: number;
+  readonly query?: string;
+  readonly forward?: boolean;
+  readonly find_next?: boolean;
 }
 
 export type BrowserAnswerPalaceState = 'unsaved' | 'pending' | 'saved' | 'failed' | 'unavailable';

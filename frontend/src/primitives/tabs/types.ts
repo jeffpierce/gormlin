@@ -18,6 +18,8 @@ export interface TabItem {
   width?: number;
   pinned?: boolean;
   onClose?: () => void;
+  /** Right-click or the context-menu key on the tab; the consumer owns the menu. */
+  onContextMenu?: (anchor: { readonly x: number; readonly y: number }) => void;
   panel?: ReactNode;
   disabled?: boolean;
 }
