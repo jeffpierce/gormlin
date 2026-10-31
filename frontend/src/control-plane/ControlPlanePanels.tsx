@@ -29,7 +29,6 @@ import { BoardReviewLayout, ReviewLayoutControl, type ReviewLayout } from '../re
 import { useBoardLaneDismissal } from './useBoardLaneDismissal';
 import { readShellLayout, saveShellLayout } from '../shell/shellLayoutPreferences';
 import { WorkerRoster } from './WorkerRoster';
-import { TEAMS_UI_RELEASED } from '../shell/releaseFeatures';
 
 /** One shell-owned controller survives every surface switch. */
 export function useControlPlanePanels(client: HostClient, enabled: boolean, ready: boolean,
@@ -62,14 +61,14 @@ export function useControlPlanePanels(client: HostClient, enabled: boolean, read
     return true;
   }, [onNavigateToHold, onSelectSurface, plane.selectRun, plane.selectTask]);
   const rulingBanner = useRulingBanner(client, ready, onNavigateToHold);
-  const teamsActive = TEAMS_UI_RELEASED && activeSurface === 'teams';
-  const teamsController = useTeamsController(client, enabled && TEAMS_UI_RELEASED, teamsActive);
+  const teamsActive = activeSurface === 'teams';
+  const teamsController = useTeamsController(client, enabled, teamsActive);
   const teamsChannels = useTeamsChannelsController(client);
-  useEffect(() => { if (TEAMS_UI_RELEASED && teamsActive && enabled && ready) void teamsChannels.refreshAll(); }, [teamsActive, enabled, ready, teamsChannels.refreshAll]);
+  useEffect(() => { if (teamsActive && enabled && ready) void teamsChannels.refreshAll(); }, [teamsActive, enabled, ready, teamsChannels.refreshAll]);
   const onOpenTeamChannel = useCallback((channelId: string) => { teamsController.onTeamsSelectChannel('team', '', channelId); onSelectSurface('teams'); }, [onSelectSurface, teamsController.onTeamsSelectChannel]);
   const teamsChannelsPage = <TeamsChannelsPage controller={teamsChannels} directory={teamsController.projection?.directory.members ?? []} onOpenTeamChannel={onOpenTeamChannel} onRefreshDirectory={teamsController.refreshDirectory} />;
   // Chat stays visible beside a selected stage surface in the expanded layout.
-  const teamsWorkerRoster = TEAMS_UI_RELEASED ? <WorkerRoster client={client} enabled={enabled && teamsActive} onOpenConversation={onOpenConversation} /> : null;
+  const teamsWorkerRoster = <WorkerRoster client={client} enabled={enabled && teamsActive} onOpenConversation={onOpenConversation} />;
   const review = useReview(client, enabled && ready, plane.selectedRunId);
   const [initialLayout] = useState(readShellLayout);
   const [reviewLayout, setReviewLayout] = useState<ReviewLayout>(initialLayout.reviewLayout);
@@ -93,8 +92,8 @@ export function useControlPlanePanels(client: HostClient, enabled: boolean, read
     rulingBanner: <RulingBanner model={rulingBanner} />, rulingBannerState: rulingBanner, onRuleHold: rulingBanner.onRule,
     boardLayoutControl: <ReviewLayoutControl layout={reviewLayout} onChange={setReviewLayout} />,
     board: <>{status}<BoardReviewLayout layout={reviewLayout} review={<ReviewPane model={review} projection={{ agents: plane.snapshot?.agents, tasks: plane.snapshot?.run?.tasks }} onSelectRetained={onSelectRetainedReview} />} board={<div data-board-run-view="" tabIndex={-1} aria-label="Board run view"><BoardSurface active={activeSurface === 'board'} plane={plane} client={client} onOpenConversation={onOpenConversation} onOpenJobs={onOpenJobs} dismissal={dismissal} taskActions={taskActions} observationBody={<ControlPlaneObservationBody plane={plane} />} runEvidence={runEvidence} policyParkFocusId={policyParkFocusId} rulingBannerState={rulingBanner} operations={boardWork?.operations} catalog={boardWork?.catalog} /></div>} /></>,
-    teams: TEAMS_UI_RELEASED ? <>{status}<TeamsSurface observationControls={<>{teamsWorkerRoster}{observationControls}</>} plane={plane} client={client} onOpenConversation={onOpenConversation} onOpenJobs={onOpenJobs} projection={teamsController.projection} teamsError={teamsController.error} onTeamsSelectChannel={teamsController.onTeamsSelectChannel} onTeamsHistory={teamsController.onTeamsHistory} onTeamsSend={teamsController.onTeamsSend} onTeamsMarkRead={teamsController.onTeamsMarkRead} resolvedSend={teamsController.resolvedSend} pendingSendCount={teamsController.pendingCount} selectedRouteModel={selectedRouteModel} onChooseModel={onOpenChat} namedChannels={teamsChannels.activeChannels} /> </> : null,
-    teamsChannels: TEAMS_UI_RELEASED ? teamsChannelsPage : null, onOpenTeamChannel,
+    teams: <>{status}<TeamsSurface observationControls={<>{teamsWorkerRoster}{observationControls}</>} plane={plane} client={client} onOpenConversation={onOpenConversation} onOpenJobs={onOpenJobs} projection={teamsController.projection} teamsError={teamsController.error} onTeamsSelectChannel={teamsController.onTeamsSelectChannel} onTeamsHistory={teamsController.onTeamsHistory} onTeamsSend={teamsController.onTeamsSend} onTeamsMarkRead={teamsController.onTeamsMarkRead} resolvedSend={teamsController.resolvedSend} pendingSendCount={teamsController.pendingCount} selectedRouteModel={selectedRouteModel} onChooseModel={onOpenChat} namedChannels={teamsChannels.activeChannels} /> </>,
+    teamsChannels: teamsChannelsPage, onOpenTeamChannel,
     jobs: <>{status}<DAGJobsSurface active={activeSurface === 'jobs'} artifacts={artifactController} plane={plane} taskActions={taskActions} client={client} onOpenConversation={onOpenConversation} onOpenBoard={onOpenBoard} knownRuns={runList.knownRuns} /></>
   };
 }

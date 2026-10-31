@@ -114,7 +114,7 @@ export function teamsRequests(request: Request): TeamsClient {
     },
     async teamsChannelsManage(command: TeamsChannelCommand): Promise<TeamsChannelMutation> {
       const action = command.action;
-      if (!['create', 'rename', 'archive', 'assign', 'remove'].includes(action)) throw new Error('Malformed Teams channel action.');
+      if (!['create', 'rename', 'archive', 'unarchive', 'assign', 'remove'].includes(action)) throw new Error('Malformed Teams channel action.');
       const payload: ObjectValue = { command_id: text(command.command_id, 'Teams management command id'), action };
       if (action === 'create') {
         if (command.channel_id !== undefined || command.expected_revision !== undefined || command.standing_agent_id !== undefined || command.name === undefined) throw new Error('Malformed Teams create command.');
@@ -127,7 +127,7 @@ export function teamsRequests(request: Request): TeamsClient {
       }
       const value = object(await request('command', Schema.TeamsChannelsManage, payload, [Schema.TeamsChannelsManage], 30_000), 'Teams channel mutation');
       const disposition = value.disposition;
-      if (!['created', 'renamed', 'archived', 'assigned', 'removed', 'unchanged'].includes(String(disposition))) throw new Error('Malformed Teams channel mutation disposition.');
+      if (!['created', 'renamed', 'archived', 'unarchived', 'assigned', 'removed', 'unchanged'].includes(String(disposition))) throw new Error('Malformed Teams channel mutation disposition.');
       const commandId = text(value.command_id, 'Teams mutation command id');
       return { command_id: commandId, channel: namedChannel(value.channel), disposition: disposition as TeamsChannelMutation['disposition'] };
     },

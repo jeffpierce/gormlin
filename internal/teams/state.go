@@ -69,7 +69,7 @@ func (s *Store) loadLocked() error {
 	if err != nil {
 		return fmt.Errorf("teams: list transcripts: %w", err)
 	}
-	s.dests, s.msgs, s.dels = map[destKey]*dest{}, map[string]*msgRec{}, map[string]*msgRec{}
+	s.dests, s.msgs, s.dels, s.replied = map[destKey]*dest{}, map[string]*msgRec{}, map[string]*msgRec{}, map[string]bool{}
 	for _, name := range names {
 		if !strings.HasPrefix(name, "teams-") {
 			continue

@@ -152,3 +152,19 @@
   outline-offset: var(--focus-outline-offset);
   box-shadow: 0 0 0 var(--focus-shadow-spread) var(--color-text-primary);
 }
+
+/* Header buttons share the Events only pill: 28px, 7px radius, raised fill. */
+.teamsSurface__historyMenu > summary,
+.teamsSurface__observation > summary {
+  display: inline-flex; box-sizing: border-box; min-height: 28px; align-items: center; padding: 0 11px; border-radius: 7px;
+  background: oklch(.19 .008 260); color: oklch(.88 .01 260); font: var(--font-size-12-5)/1.2 var(--font-sans);
+  list-style: none; cursor: pointer; position: relative;
+}
+.teamsSurface__historyMenu > summary::-webkit-details-marker,
+.teamsSurface__observation > summary::-webkit-details-marker { display: none; }
+.teamsSurface__historyMenu > summary::after,
+.teamsSurface__observation > summary::after { content: ''; position: absolute; inset: -8px 0; }
+.teamsSurface__historyMenu > summary:focus-visible,
+.teamsSurface__observation > summary:focus-visible { outline: none; }
+.teamsSurface__historyMenu > summary:focus-visible::after,
+.teamsSurface__observation > summary:focus-visible::after { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); }

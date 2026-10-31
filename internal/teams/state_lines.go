@@ -2,6 +2,7 @@ package teams
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -26,6 +27,7 @@ type transcriptLine struct {
 	TargetAgentID   string      `json:"target_agent_id,omitempty"`
 	ChannelID       string      `json:"channel_id,omitempty"`
 	ChannelRevision int64       `json:"channel_revision,omitempty"`
+	OwnerID         string      `json:"owner_id,omitempty"`
 	Body            string      `json:"body,omitempty"`
 	At              time.Time   `json:"at,omitempty"`
 
@@ -50,7 +52,13 @@ func (s *Store) apply(d *dest, l transcriptLine) error {
 	case lineMessage:
 		m := &Message{Sequence: int64(len(d.messages) + 1), MessageID: l.MessageID, CommandID: l.CommandID, SenderID: l.SenderID,
 			Channel: l.Channel, TargetAgentID: l.TargetAgentID, ChannelID: l.ChannelID, ChannelRevision: l.ChannelRevision,
-			Body: l.Body, CreatedAt: l.At, State: DeliveryPending}
+			Body: l.Body, CreatedAt: l.At, State: DeliveryPending, OwnerID: l.OwnerID}
+		if m.OwnerID == "" {
+			m.OwnerID = m.SenderID
+		}
+		if strings.HasPrefix(m.CommandID, replyCommandPrefix) {
+			s.replied[strings.TrimPrefix(m.CommandID, replyCommandPrefix)] = true
+		}
 		d.messages = append(d.messages, m)
 		s.msgs[m.MessageID] = &msgRec{m: m, dest: d}
 		d.activity = append(d.activity, activityRec{seq: int64(len(d.activity) + 1), messageID: m.MessageID, kind: "admitted"})
@@ -103,6 +111,8 @@ func refreshMessageState(rec *msgRec) {
 	}
 	state := DeliveryCompleted
 	switch {
+	case len(rec.ds) == 0 && recordOnly(rec.m):
+		state = DeliveryCompleted
 	case len(rec.ds) == 0:
 		state = DeliveryPending
 	case pending > 0:

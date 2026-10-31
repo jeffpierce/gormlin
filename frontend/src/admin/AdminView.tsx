@@ -26,7 +26,6 @@ import type { MemoryBankController } from './useMemoryBankController';
 import type { MemorySemanticController } from './useMemorySemanticController';
 import type { MemoryIndexController } from './useMemoryIndexController';
 import type { MemoryGraphMutationController } from './useMemoryGraphMutationController';
-import { TEAMS_UI_RELEASED } from '../shell/releaseFeatures';
 
 /** Canonical rail sections plus the two legacy deep links retained for Board. */
 export type AdminSection = 'general' | 'providers' | 'agents' | 'teamsChannels' | 'sessions' | 'memory' | 'tools' | 'integrations' | 'credentials' | 'diagnostics' | 'usage' | 'alerts' | 'runs';
@@ -35,7 +34,7 @@ const sections: readonly { id: AdminSection; label: string }[] = [
   { id: 'general', label: 'General' },
   { id: 'providers', label: 'Providers' },
   { id: 'agents', label: 'Agents' },
-  ...(TEAMS_UI_RELEASED ? [{ id: 'teamsChannels' as const, label: 'Team channels' }] : []),
+  { id: 'teamsChannels', label: 'Team channels' },
   { id: 'sessions', label: 'Sessions' },
   { id: 'memory', label: 'Memory Bank' },
   { id: 'tools', label: 'Tools & Sandbox' },
@@ -83,7 +82,7 @@ export function AdminView({ displayControls, client, memoryBank, memorySemantic,
   const [localSection, setLocalSection] = useState<AdminSection>('general');
   const [query, setQuery] = useState('');
   const requestedSection = section ?? localSection;
-  const activeSection = requestedSection === 'teamsChannels' && !TEAMS_UI_RELEASED ? 'general' : requestedSection;
+  const activeSection = requestedSection;
   const setActiveSection = onSectionChange ?? setLocalSection;
   const providerCount = topology.view?.accounts.length;
   const diagnosticsState = useRecentProblems(client, activeSection === 'diagnostics');

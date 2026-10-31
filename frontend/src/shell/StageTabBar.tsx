@@ -1,7 +1,6 @@
 import type { ReactElement, ReactNode } from 'react';
 import { useEffect, useRef } from 'react';
 import { useRovingTabIndex } from '../primitives/focus';
-import { TEAMS_UI_RELEASED } from './releaseFeatures';
 import '../primitives/target-size/target-size.css';
 import './Stage.css';
 
@@ -46,7 +45,7 @@ export interface StageTabBarProps {
 // Keep Admin in the roving sequence at every width. Removing it from the
 // order while another surface is selected made the permanent destination
 // disappear from keyboard and compact navigation.
-const TAB_ORDER: readonly StageTab[] = ['board', 'browser', 'jobs', ...(TEAMS_UI_RELEASED ? ['teams' as const] : []), 'admin'];
+const TAB_ORDER: readonly StageTab[] = ['board', 'browser', 'jobs', 'teams', 'admin'];
 
 const TAB_LABEL: Record<SurfaceTab, string> = {
   chat: 'Chat',
@@ -135,7 +134,7 @@ export function StageTabBar({
   onNaturalWidth,
   toolbar,
 }: StageTabBarProps): ReactElement {
-  const surfaceOrder: readonly StageTab[] = ['board', 'jobs', 'browser', ...(TEAMS_UI_RELEASED ? ['teams' as const] : []), 'admin'];
+  const surfaceOrder: readonly StageTab[] = ['board', 'jobs', 'browser', 'teams', 'admin'];
   const order: readonly SurfaceTab[] = [...(chatTab === undefined ? [] : ['chat' as const]), ...(variant === 'surface' ? surfaceOrder : TAB_ORDER)];
   const activeTab: SurfaceTab = chatTab?.selected === true ? 'chat' : order.includes(stageTab) ? stageTab : 'board';
   const activeIndex = Math.max(0, order.indexOf(activeTab));

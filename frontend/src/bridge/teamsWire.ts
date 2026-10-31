@@ -110,14 +110,14 @@ export interface TeamsNamedChannel {
 }
 export interface TeamsChannelListQuery { readonly after_sequence?: number; readonly limit?: number; readonly include_archived?: boolean }
 export interface TeamsChannelList { readonly revision: number; readonly channels: readonly TeamsNamedChannel[]; readonly has_more: boolean; readonly next_after_sequence?: number }
-export type TeamsChannelAction = 'create' | 'rename' | 'archive' | 'assign' | 'remove';
+export type TeamsChannelAction = 'create' | 'rename' | 'archive' | 'unarchive' | 'assign' | 'remove';
 export interface TeamsChannelCommand {
   readonly command_id: string; readonly action: TeamsChannelAction; readonly channel_id?: string;
   readonly expected_revision?: number; readonly name?: string; readonly standing_agent_id?: string;
 }
 export interface TeamsChannelMutation {
   readonly command_id: string; readonly channel: TeamsNamedChannel;
-  readonly disposition: 'created' | 'renamed' | 'archived' | 'assigned' | 'removed' | 'unchanged';
+  readonly disposition: 'created' | 'renamed' | 'archived' | 'unarchived' | 'assigned' | 'removed' | 'unchanged';
 }
 export interface TeamsReadQuery { readonly channel: TeamsChannelKind; readonly target_agent_id?: string; readonly channel_id?: string; readonly before_sequence?: number; readonly after_sequence?: number; readonly limit?: number }
 export interface TeamsSendCommand { readonly command_id: string; readonly channel: TeamsChannelKind; readonly target_agent_id?: string; readonly channel_id?: string; readonly body: string; readonly route_model: RouteModelChoice }

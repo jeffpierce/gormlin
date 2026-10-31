@@ -27,34 +27,66 @@ func (s *Store) ReconcilePending(ctx context.Context, limit int) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	changed := 0
+	changed, failed := 0, 0
 	for _, item := range pending {
 		if item.Delivery.WorkOriginID == "" {
-			// Pre-58 rows remain visible as pending; there is no honest work
-			// authority to reconcile them after the migration boundary.
+			// A delivery whose wake belongs to an earlier run has no work
+			// authority to read; it stays visible as it was settled at start.
 			continue
 		}
-		producer, identity, openErr := s.OpenProducer(ctx, ctx, seam.OpaqueID(item.Delivery.DeliveryID))
-		if openErr != nil {
-			return changed, openErr
-		}
-		snapshot, readErr := s.conversations.ReadInboxWake(ctx, producer, seam.OpaqueID(item.Delivery.WorkOriginID))
-		if readErr != nil {
-			return changed, readErr
-		}
-		receipt, ok, qualifyErr := deliveryReceiptFromInbox(item.Message, item.Delivery, identity, snapshot)
-		if qualifyErr != nil {
-			return changed, qualifyErr
-		}
-		if !ok {
+		settled, err := s.reconcileOne(ctx, item)
+		if err != nil {
+			// One delivery that cannot be read must not hide the others; its
+			// cause is in the log and in the diagnostics line.
+			failed++
 			continue
 		}
-		if err := s.Settle(ctx, item.Delivery.DeliveryID, receipt); err != nil {
-			return changed, err
+		if settled {
+			changed++
 		}
-		changed++
+	}
+	if failed == 0 {
+		s.mu.Lock()
+		s.lastError = ""
+		s.mu.Unlock()
 	}
 	return changed, nil
+}
+
+// reconcileOne reads one delivery's inbox wake. A completed reply in a team
+// channel is posted as the agent's post before the delivery is settled, so a
+// failed post is tried again on the next pass.
+func (s *Store) reconcileOne(ctx context.Context, item PendingDelivery) (bool, error) {
+	id := item.Delivery.DeliveryID
+	producer, identity, err := s.OpenProducer(ctx, ctx, seam.OpaqueID(id))
+	if err != nil {
+		s.noteError("open producer", id, err)
+		return false, err
+	}
+	snapshot, err := s.conversations.ReadInboxWake(ctx, producer, seam.OpaqueID(item.Delivery.WorkOriginID))
+	if err != nil {
+		s.noteError("read inbox wake", id, err)
+		return false, err
+	}
+	receipt, ok, err := deliveryReceiptFromInbox(item.Message, item.Delivery, identity, snapshot)
+	if err != nil {
+		s.noteError("qualify inbox wake", id, err)
+		return false, err
+	}
+	if !ok {
+		return false, nil
+	}
+	if receipt.State == DeliveryCompleted && snapshot.Result != nil {
+		if err = s.postReply(item, snapshot.Result.Response); err != nil {
+			s.noteError("post reply", id, err)
+			return false, err
+		}
+	}
+	if err = s.Settle(ctx, id, receipt); err != nil {
+		s.noteError("settle", id, err)
+		return false, err
+	}
+	return true, nil
 }
 
 func deliveryReceiptFromInbox(message Message, delivery Delivery, identity seam.WorkProducerIdentity, view seam.InboxDelivery) (DeliveryReceipt, bool, error) {

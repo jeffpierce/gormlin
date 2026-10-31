@@ -89,7 +89,7 @@ func canonicalChannelCommand(command ChannelCommand) (canonicalCommand, error) {
 		if err := validateChannelName(command.Name); err != nil {
 			return canonicalCommand{}, err
 		}
-	case "archive":
+	case "archive", "unarchive":
 		if command.ChannelID == "" || command.Name != "" || command.StandingAgentID != "" {
 			return canonicalCommand{}, ErrChannelValidation
 		}

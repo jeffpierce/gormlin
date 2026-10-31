@@ -60,7 +60,7 @@ func (s *Store) ManageChannel(ctx context.Context, principalID string, command C
 		if disposition, err = applyChannelCommand(&target.ch, canonical); err != nil {
 			return ChannelMutation{}, err
 		}
-		if disposition == "renamed" {
+		if disposition == "renamed" || disposition == "unarchived" {
 			for _, r := range next {
 				if r != target && r.principal == principalID && r.ch.State == NamedChannelActive && unicodeFoldKey(r.ch.Name) == unicodeFoldKey(target.ch.Name) {
 					return ChannelMutation{}, ErrChannelConflict
@@ -85,7 +85,7 @@ func (s *Store) ManageChannel(ctx context.Context, principalID string, command C
 }
 
 func applyChannelCommand(channel *NamedChannel, command canonicalCommand) (string, error) {
-	if command.Action == "archive" && channel.State == NamedChannelArchived {
+	if command.Action == "archive" && channel.State == NamedChannelArchived || command.Action == "unarchive" && channel.State == NamedChannelActive {
 		return "unchanged", nil
 	}
 	has := slices.Contains(channel.MemberAgentIDs, command.StandingAgentID)
@@ -102,6 +102,9 @@ func applyChannelCommand(channel *NamedChannel, command canonicalCommand) (strin
 	case "archive":
 		channel.State = NamedChannelArchived
 		return "archived", nil
+	case "unarchive":
+		channel.State = NamedChannelActive
+		return "unarchived", nil
 	case "assign":
 		if has {
 			return "unchanged", nil
