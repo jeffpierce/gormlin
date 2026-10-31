@@ -181,12 +181,9 @@ int shim_start(const unsigned short* content_dir, int content_len,
    * oversight. */
   st.no_sandbox = 1;
   st.log_severity = LOGSEVERITY_WARNING;
-  /* No remote debugging endpoint. The fixed in-process compositor/AX reads
-   * use CEF's private observer and do not need a listening protocol port. */
+  /* No remote debugging endpoint: compositor/AX reads use CEF's private observer. */
   st.remote_debugging_port = 0;
-  /* web_fetch runs windowless (offscreen) browsers; CEF requires this to be
-   * enabled at init for any windowless browser to be created later. */
-  st.windowless_rendering_enabled = 1;
+  st.windowless_rendering_enabled = 1; /* web_fetch's offscreen browsers need it at init */
   st.multi_threaded_message_loop = 0; /* D1: single external-pump UI thread */
   st.external_message_pump = 1;       /* paired with on_schedule_message_pump_work */
   /* The global cache path is the persistent content profile. CEF ignores the

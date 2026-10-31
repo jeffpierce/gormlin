@@ -97,4 +97,3 @@ func validateRequest(attemptID string, revision uint64, routes []RouteIdentity) 
 	}
 	return nil
 }
-
