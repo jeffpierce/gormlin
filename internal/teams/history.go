@@ -46,7 +46,7 @@ func (s *Store) ListWithActivity(ctx context.Context, principalID string, channe
 }
 
 func (s *Store) ListDestinationWithActivity(ctx context.Context, principalID string, channel ChannelKind, targetAgentID, channelID string, before, after, limit int64, members []Member) (HistoryPage, []ActivitySummary, error) {
-	if s == nil || s.ledger == nil {
+	if s == nil || s.homes == nil {
 		return HistoryPage{}, nil, fmt.Errorf("teams: store unavailable")
 	}
 	s.mu.Lock()

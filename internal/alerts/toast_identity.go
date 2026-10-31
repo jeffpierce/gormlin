@@ -33,7 +33,7 @@ const (
 const ToastActionContent = "Open in Gormlin"
 
 // ToastTag is the platform notification identity for an event. The OS bounds a
-// tag to 64 characters and event ids are unbounded ledger coordinates, so the
+// tag to 64 characters and event ids are unbounded event coordinates, so the
 // tag is a digest of the event id rather than a truncation of it: a truncation
 // would let two different events collide and replace one another. Receipts log
 // the event id and this tag together so a delivered toast is traceable.

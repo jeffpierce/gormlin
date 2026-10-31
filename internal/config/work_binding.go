@@ -8,14 +8,13 @@ import (
 )
 
 // ValidateWorkBinding qualifies one explicit desired binding against the
-// revision named by the caller, which must be the live revision. The
-// transaction argument is unused.
+// revision named by the caller, which must be the live revision.
 //
 // This is metadata qualification only. It does not resolve credentials,
 // authenticate, activate a route, or contact a provider.
 func (a *Authority) ValidateWorkBinding(_ context.Context, expectedRevision uint64, intent seam.WorkBindingIntent) error {
-	if a == nil || a.ledger == nil {
-		return workBindingMismatch("binding_transaction_owner")
+	if a == nil || a.homes == nil {
+		return workBindingMismatch("binding_authority_unavailable")
 	}
 	if err := a.checkRevision(expectedRevision); err != nil {
 		return err

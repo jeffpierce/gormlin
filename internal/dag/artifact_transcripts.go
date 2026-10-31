@@ -65,7 +65,7 @@ func (s *Store) ResolveRunTranscriptTargets(ctx context.Context, run seam.Opaque
 }
 
 // ValidateRunTranscriptTargetTx rechecks that a target coordinate is still
-// one of the run's qualified transcript targets. The transaction is retired.
+// one of the run's qualified transcript targets.
 func (s *Store) ValidateRunTranscriptTargetTx(ctx context.Context, target seam.RunTranscriptTarget) error {
 	if target.RunID == "" || target.ConversationID == "" {
 		return invalid("artifact_transcript_target", "The exact transcript target is incomplete.")

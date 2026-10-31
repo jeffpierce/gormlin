@@ -14,7 +14,7 @@
 // identity-coordinates.v1.md, operation-envelope.v1.md,
 // provider-account-route-contract.v1.md,
 // provider-credential-reference-ownership.v1.md,
-// operational-ledger-contract.v1.md, browser-host-admission.v1.md}. JSON
+// browser-host-admission.v1.md}. JSON
 // struct tags are the wire contract's field names verbatim; where a contract
 // requires an object but does not freeze its field names, the declaration says
 // so at its definition and marks the names as an F01 proposal rather than

@@ -36,7 +36,7 @@ func TestSecondClaimIsSecondaryAndItsForwardArrives(t *testing.T) {
 	}
 	defer second.Close()
 	if second.Role() != RoleSecondary {
-		t.Fatalf("second claim reported role %q; two primaries would put two hosts on one ledger", second.Role())
+		t.Fatalf("second claim reported role %q; two primaries would put two hosts on one data root", second.Role())
 	}
 
 	const payload = "gormlin://alert/open?event_id=hold%3Ahold-7f3a&event_kind=dag%3Atask_holding&hold_generation=1&hold_id=hold-7f3a"

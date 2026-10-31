@@ -33,8 +33,8 @@ type HarnessPreviousTurn struct {
 // TranscriptEntry is one message identity's durable state.
 //
 // F01 PROPOSAL, not a frozen contract shape: no contract freezes a transcript
-// row. The message/conversation domain owns its tables
-// (operational-ledger-contract.v1.md section 7); this is the read shape F01
+// row. The message/conversation domain owns its files;
+// this is the read shape F01
 // needs to reload a transcript after restart.
 type TranscriptEntry struct {
 	InboxItems             []InboxItem `json:"inbox_items,omitempty"`

@@ -186,7 +186,7 @@ func (o *dispatchObs) terminal() (string, string) {
 	return o.status, o.incompleteReason
 }
 
-// failedTurnUsage logs, at the decision point, what the ledger now holds for
+// failedTurnUsage logs, at the decision point, what the usage log now holds for
 // a Responses turn that did not complete: the provider's counts, or none.
 func (o *dispatchObs) failedTurnUsage(ctx context.Context, u seam.UsageObservation) {
 	if o == nil {

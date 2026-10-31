@@ -64,7 +64,7 @@ func (s *Store) loadLocked() error {
 	if s.loaded {
 		return nil
 	}
-	files := s.ledger.Files
+	files := s.homes.Files
 	names, err := files.List(transcriptDir, ".jsonl")
 	if err != nil {
 		return fmt.Errorf("teams: list transcripts: %w", err)
@@ -124,7 +124,7 @@ func (s *Store) destLocked(key destKey) *dest {
 // appendLocked writes one line to the destination's transcript, then folds it
 // into memory. Nothing changes in memory when the write fails.
 func (s *Store) appendLocked(d *dest, l transcriptLine) error {
-	if err := s.ledger.Files.AppendJSONL(d.file, l); err != nil {
+	if err := s.homes.Files.AppendJSONL(d.file, l); err != nil {
 		return fmt.Errorf("teams: append %s line to %s: %w", l.Kind, d.file, err)
 	}
 	return s.apply(d, l)

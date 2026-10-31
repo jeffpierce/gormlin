@@ -34,7 +34,6 @@ type fileConfig struct {
 	Debug                            *string                `json:"debug"`
 	DebugModules                     *[]string              `json:"debug_modules"`
 	SkillsDirectories                *[]string              `json:"skills.dirs"`
-	LedgerPath                       *string                `json:"ledger_path"`
 	ShellUDF                         *string                `json:"shell_udf"`
 	CodexHome                        *string                `json:"codex_home"`
 	ClaudeCredentialsPath            *string                `json:"claude_credentials_path"`
@@ -96,8 +95,6 @@ func (f *fileConfig) UnmarshalJSON(data []byte) error {
 			target = &f.DebugModules
 		case "skills.dirs", "skillsDirs", "SkillsDirs":
 			target = &f.SkillsDirectories
-		case "ledger_path", "ledgerPath", "LedgerPath":
-			target = &f.LedgerPath
 		case "shell_udf", "shellUDF", "ShellUDF":
 			target = &f.ShellUDF
 		case "codex_home", "codexHome", "CodexHome":
@@ -183,7 +180,6 @@ func SeedWithOptions(flags Flags, options InitialSeedOptions, log *slog.Logger) 
 	from := map[string]string{
 		"DataRoot":                         "default",
 		"DebugModules":                     "default",
-		"LedgerPath":                       "default",
 		"ShellUDF":                         "default",
 		"CodexHome":                        "default",
 		"ClaudeCredentialsPath":            "default",

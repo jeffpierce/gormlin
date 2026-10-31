@@ -16,7 +16,7 @@ func (a *Authority) PrepareProviderCommand(_ context.Context, cmd ProviderComman
 	if err := validateProviderCommand(cmd); err != nil {
 		return nil, err
 	}
-	if a == nil || a.ledger == nil {
+	if a == nil || a.homes == nil {
 		return nil, configError(seam.CodePolicyUnavailable, "homes_missing", "Durable configuration is unavailable.")
 	}
 	return &PreparedProviderCommand{authority: a, command: cmd, candidate: candidate}, nil

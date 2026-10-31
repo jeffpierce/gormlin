@@ -61,7 +61,7 @@ func (s *Service) RecordRubricVersion(ctx context.Context, c seam.GoalEfficiency
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var settings rubricSettings
-	if _, err := s.ledger.Settings.Read(settingsSection, &settings); err != nil {
+	if _, err := s.homes.Settings.Read(settingsSection, &settings); err != nil {
 		return seam.GoalEfficiencyRubricVersion{}, fmt.Errorf("goal efficiency: read rubrics: %w", err)
 	}
 	rubricID := c.RubricID
@@ -76,7 +76,7 @@ func (s *Service) RecordRubricVersion(ctx context.Context, c seam.GoalEfficiency
 	}
 	out := seam.GoalEfficiencyRubricVersion{RubricID: rubricID, Version: prev + 1, PreviousVersion: prev, Name: strings.TrimSpace(c.Name), ComparableScope: strings.TrimSpace(c.ComparableScope), Complexity: strings.TrimSpace(c.Complexity), TokenBaseline: c.TokenBaseline, MoneyBaseline: c.MoneyBaseline, PrincipalID: actor.PrincipalID, Actor: actor.Actor, CreatedAt: now()}
 	settings.Rubrics = append(settings.Rubrics, out)
-	if err := s.ledger.Settings.Write(settingsSection, settings); err != nil {
+	if err := s.homes.Settings.Write(settingsSection, settings); err != nil {
 		return out, fmt.Errorf("goal efficiency: write rubrics: %w", err)
 	}
 	slog.Info("goal efficiency rubric recorded", "module", "goalefficiency", "rubric_id", out.RubricID, "version", out.Version)

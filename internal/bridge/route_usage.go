@@ -9,7 +9,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Usage is a bounded local ledger query. It does not share the command lane
+// Usage is a bounded local usage query. It does not share the command lane
 // or perform provider inspection; the deadline also bounds diagnostic-lane work.
 func (r *Router) routeUsageSummary(env Envelope, deps Deps, log *slog.Logger) {
 	var request seam.UsageSummaryRequest

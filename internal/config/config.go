@@ -26,7 +26,6 @@ type Config struct {
 	ReviewCoAuthorLines []string `json:"review_co_author_lines,omitempty"`
 	// Nil keeps the profile-local default; an explicit empty slice disables roots.
 	SkillsDirectories []string `json:"SkillsDirectories,omitempty"`
-	LedgerPath        string
 	ShellUDF          string
 	CodexHome         string
 	// ClaudeCredentialsPath reimplements the user-home path resolved by the
@@ -178,8 +177,7 @@ func (e *FieldError) Error() string {
 // Defaults returns the clean-room configuration defaults.
 //
 // DataRoot is PROVISIONAL so the clean room never shares a directory with the
-// running old app at ~/.gormlin. The pending P7 row in
-// contracts/catalog/operational-ledger-contract.v1.md remains open.
+// running old app at ~/.gormlin.
 func Defaults() Config {
 	cfg := PathDefaults()
 	cronEnabled := false
@@ -236,17 +234,12 @@ const defaultMemoryEmbeddingTimeout = 120
 // non-empty and differs from the old root's derived default; this comparison is
 // intentional because exported fields can be changed directly by callers.
 func (c Config) WithDataRoot(root string) Config {
-	oldLedgerPath := ledgerPath(c.DataRoot)
 	oldShellUDF := filepath.Join(c.DataRoot, "shell-udf")
 	oldMemoryDir := filepath.Join(c.DataRoot, "memory")
-	ledgerWasExplicit := c.LedgerPath != "" && c.LedgerPath != oldLedgerPath
 	shellUDFWasExplicit := c.ShellUDF != "" && c.ShellUDF != oldShellUDF
 	memoryWasExplicit := c.MemoryDatabaseDirectory != "" && c.MemoryDatabaseDirectory != oldMemoryDir
 
 	c.DataRoot = root
-	if !ledgerWasExplicit {
-		c.LedgerPath = ledgerPath(root)
-	}
 	if !shellUDFWasExplicit {
 		c.ShellUDF = filepath.Join(root, "shell-udf")
 	}
@@ -262,7 +255,7 @@ func (c Config) WithDataRoot(root string) Config {
 // empty for every binding because no config-file override field exists yet
 // (models.go documents the planned keys; first-boot/onboarding will write
 // them later per Jeff's 2026-09-16 ruling), so today's receipts normally read
-// source=ledger. A binding that resolves to no model at all is a boot-time
+// source=catalog. A binding that resolves to no model at all is a boot-time
 // error — never a silently substituted default.
 func (c *Config) ResolveModels(log *slog.Logger) error {
 	if log == nil {
@@ -281,10 +274,6 @@ func (c *Config) ResolveModels(log *slog.Logger) error {
 			"model", resolved.ModelID, "source", string(resolved.Source))
 	}
 	return nil
-}
-
-func ledgerPath(dataRoot string) string {
-	return filepath.Join(dataRoot, "ledger", "gormlin-ledger.db")
 }
 
 func userHomeDir() string {

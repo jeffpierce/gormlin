@@ -32,7 +32,7 @@ type acceptanceHome interface {
 }
 
 type Service struct {
-	ledger   *homes.Homes // kept for ledger.Homes(); wave C replaces it with *homes.Homes
+	homes    *homes.Homes
 	goals    seam.GoalAuthority
 	specs    seam.GoalSpecRevisionReader
 	receipts seam.GoalCompletionReceiptReader
@@ -48,11 +48,11 @@ type assessmentRecord struct {
 }
 
 func New(l *homes.Homes, goals seam.GoalAuthority, specs seam.GoalSpecRevisionReader, receipts seam.GoalCompletionReceiptReader) *Service {
-	return &Service{ledger: l, goals: goals, specs: specs, receipts: receipts}
+	return &Service{homes: l, goals: goals, specs: specs, receipts: receipts}
 }
 
 func (s *Service) ready() error {
-	if s == nil || s.ledger == nil || s.goals == nil || s.specs == nil || s.receipts == nil {
+	if s == nil || s.homes == nil || s.goals == nil || s.specs == nil || s.receipts == nil {
 		return fmt.Errorf("goal efficiency authority unavailable")
 	}
 	return nil
@@ -78,7 +78,7 @@ func (s *Service) acceptances(ctx context.Context, principal, goal, standing sea
 
 func (s *Service) readRubrics() ([]seam.GoalEfficiencyRubricVersion, error) {
 	var v rubricSettings
-	if _, err := s.ledger.Settings.Read(settingsSection, &v); err != nil {
+	if _, err := s.homes.Settings.Read(settingsSection, &v); err != nil {
 		return nil, fmt.Errorf("goal efficiency: read rubrics: %w", err)
 	}
 	return v.Rubrics, nil

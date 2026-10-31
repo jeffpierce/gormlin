@@ -16,7 +16,6 @@ const (
 	ModuleCLI               ModuleName = "cli"
 	ModuleConfig            ModuleName = "config"
 	ModuleDiag              ModuleName = "diag"
-	ModuleLedger            ModuleName = "ledger"
 	ModuleConversation      ModuleName = "conversation"
 	ModuleCredential        ModuleName = "credential"
 	ModuleProviderAnthropic ModuleName = "provider.anthropic"
@@ -91,7 +90,6 @@ var registry = []ModuleName{
 	ModuleCLI,
 	ModuleConfig,
 	ModuleDiag,
-	ModuleLedger,
 	ModuleConversation,
 	ModuleCredential,
 	ModuleProviderAnthropic,

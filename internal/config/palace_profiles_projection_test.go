@@ -8,7 +8,7 @@ import (
 )
 
 func TestPalaceProfileBindingReplacementKeepsOnlyCurrentOwner(t *testing.T) {
-	base := []seam.PalaceProfile{{Name: "ledger-copy"}}
+	base := []seam.PalaceProfile{{Name: "stored-copy"}}
 	first := []seam.PalaceProfile{{Name: "native-one"}}
 	second := []seam.PalaceProfile{{Name: "native-two"}}
 	authority := NewAuthority(Config{PalaceProfiles: base}, nil)
@@ -30,13 +30,13 @@ func TestPalaceProfileBindingReplacementKeepsOnlyCurrentOwner(t *testing.T) {
 		t.Fatalf("old owner release replaced the current projection: %+v", got)
 	}
 	releaseSecond()
-	if got := authority.Current().Config.PalaceProfiles; len(got) != 1 || got[0].Name != "ledger-copy" {
+	if got := authority.Current().Config.PalaceProfiles; len(got) != 1 || got[0].Name != "stored-copy" {
 		t.Fatalf("current owner release did not clear its projection: %+v", got)
 	}
 }
 
 func TestNativeOwnerRebindDoesNotTreatNativeProjectionAsConfigEdit(t *testing.T) {
-	base := []seam.PalaceProfile{{Name: "raw-ledger"}}
+	base := []seam.PalaceProfile{{Name: "raw-stored"}}
 	first := []seam.PalaceProfile{{Name: "native-one"}}
 	second := []seam.PalaceProfile{{Name: "native-two"}}
 	authority := NewAuthority(Config{PalaceProfiles: base}, nil)
@@ -62,7 +62,7 @@ func TestNativeOwnerRebindDoesNotTreatNativeProjectionAsConfigEdit(t *testing.T)
 	defer releaseSecond()
 
 	// An unrelated config revision carries the unchanged raw value. It must not
-	// copy that old ledger projection over owner two's newer native registry.
+	// copy that old stored projection over owner two's newer native registry.
 	if err := authority.applyPalaceProfilesConsumer(Snapshot{Revision: 2, Config: Config{PalaceProfiles: base}}); err != nil {
 		t.Fatal(err)
 	}

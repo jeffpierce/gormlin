@@ -190,7 +190,7 @@ func conversationRequest(ctx context.Context, env Envelope, deps Deps, log *slog
 		if err != nil {
 			return nil, err
 		}
-		// The journal's ledger snapshot supplies the selected route. Effort is
+		// The stored conversation snapshot supplies the selected route. Effort is
 		// inherited from live conversation/Admin preferences, so resolve that
 		// projection through the same authority as the model-choice read route.
 		if h.ModelChoice != nil {

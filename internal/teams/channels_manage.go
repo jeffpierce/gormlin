@@ -15,7 +15,7 @@ import (
 // command is not remembered: sending it again applies it again (an assign or
 // remove that already holds is reported as unchanged).
 func (s *Store) ManageChannel(ctx context.Context, principalID string, command ChannelCommand) (ChannelMutation, error) {
-	if s == nil || s.ledger == nil || principalID == "" {
+	if s == nil || s.homes == nil || principalID == "" {
 		return ChannelMutation{}, fmt.Errorf("teams: channel authority unavailable")
 	}
 	canonical, err := canonicalChannelCommand(command)

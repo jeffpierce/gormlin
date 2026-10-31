@@ -8,12 +8,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Retired ledger migrations. The tables are gone; these stay only so the
-// composition root and old tests still compile until wave C deletes them. They
-// carry no SQL and create nothing.
-const MigrationVersion = 56
-const RouteModelMigrationVersion = 65
-
 func validID(id seam.OpaqueID) bool { return id != "" && len(id) <= maxIdentitySize }
 
 func validCoordinate(c seam.ConversationCoordinate, agent seam.OpaqueID) bool {

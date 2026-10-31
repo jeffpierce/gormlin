@@ -40,7 +40,7 @@ type StoreConfig struct {
 }
 
 type Store struct {
-	ledger           *homes.Homes
+	homes            *homes.Homes
 	conversations    *conversation.Store
 	configuration    *config.Authority
 	lifetime         context.Context
@@ -64,7 +64,7 @@ type CancelWork struct {
 
 func NewStore(c StoreConfig) (*Store, error) {
 	if c.Ledger == nil || c.Conversations == nil || c.Configuration == nil {
-		return nil, errors.New("dag: ledger, conversation store, and configuration are required")
+		return nil, errors.New("dag: homes, conversation store, and configuration are required")
 	}
 	if c.Lifetime == nil {
 		c.Lifetime = context.Background()
@@ -77,7 +77,7 @@ func NewStore(c StoreConfig) (*Store, error) {
 	}
 	c.Conversations.SetWorkBindingValidator(c.Configuration.ValidateWorkBinding)
 	c.Conversations.SetWorkRouteModelValidators(c.Configuration.ValidateWorkRouteModel, c.Configuration.ValidateWorkRouteModelDispatch)
-	return &Store{ledger: c.Ledger, conversations: c.Conversations, configuration: c.Configuration, lifetime: c.Lifetime, log: c.Logger, workerWaiting: c.WorkerWaiting, objects: c.Objects, resolveWorkspace: c.ResolveWorkspace}, nil
+	return &Store{homes: c.Ledger, conversations: c.Conversations, configuration: c.Configuration, lifetime: c.Lifetime, log: c.Logger, workerWaiting: c.WorkerWaiting, objects: c.Objects, resolveWorkspace: c.ResolveWorkspace}, nil
 }
 
 func digest(v any) (string, []byte, error) {

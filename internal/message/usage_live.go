@@ -8,7 +8,7 @@ import (
 )
 
 // ActiveUsage observes this host's admitted operations without touching a
-// provider. Historical ledger rows cannot establish current session liveness.
+// provider. Historical usage rows cannot establish current session liveness.
 func (a *Authority) ActiveUsage(ctx context.Context, filter seam.UsageFilter, selectedID seam.OpaqueID) (seam.UsageLiveProjection, error) {
 	r := seam.UsageLiveProjection{AsOf: time.Now().UTC(), Scope: "current_host"}
 	if err := ctx.Err(); err != nil {

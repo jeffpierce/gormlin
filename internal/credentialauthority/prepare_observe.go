@@ -7,7 +7,7 @@ import (
 )
 
 // PrepareActivation performs source observation and generation
-// prediction without opening a writer transaction or mutating durable state.
+// prediction without mutating durable state.
 func (a *Authority) prepareActivationOne(ctx context.Context, plan ActivationPlan) (prepared *PreparedCredential, err error) {
 	plan = cloneActivationPlan(plan)
 	defer func() {

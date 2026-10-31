@@ -108,7 +108,7 @@ func TestPalaceBackupRefusesWhenUnwired(t *testing.T) {
 // so it asserted only that the ROUTE copies a field, and would have kept passing
 // while backup_errors.go set no CauseType at all, which is precisely the defect the
 // 2f backup refuter found. It now drives a REAL *palacestore.Store: a verify against
-// a set id no ledger row records, which is backupSetNotFoundError. The route is the
+// a set id no stored backup records, which is backupSetNotFoundError. The route is the
 // only thing under test either way; what changed is that the error is the leaf's.
 func TestPalaceBackupCarriesTheLeafsOwnCauseType(t *testing.T) {
 	store, err := palacestore.Open(context.Background(), t.TempDir(), "prime", slog.New(slog.DiscardHandler))

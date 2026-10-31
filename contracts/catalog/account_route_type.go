@@ -1,6 +1,6 @@
 package catalog
 
-// Account and route-type loaders over the other two embedded ledgers. Split
+// Account and route-type loaders over the other two embedded catalogs. Split
 // from embed.go only to keep both files under the 300-line house limit; the
 // embeds themselves live in embed.go.
 
@@ -12,7 +12,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Account is one row of the provider-account ledger. It is a clean-room
+// Account is one row of the provider-account catalog. It is a clean-room
 // account coordinate: no vendor secret, no raw account token, and no
 // credential value (identity-coordinates.v1.md:37).
 type Account struct {
@@ -73,7 +73,7 @@ func (r RouteType) Allows(mode seam.ExecutionMode) bool {
 	return false
 }
 
-type accountLedgerDoc struct {
+type accountCatalogDoc struct {
 	SchemaVersion string       `json:"schema_version"`
 	Accounts      []accountRow `json:"accounts"`
 }
@@ -120,18 +120,18 @@ type routeTypeRow struct {
 	Owner               string   `json:"owner"`
 }
 
-// Accounts returns every account in ledger order.
+// Accounts returns every account in catalog order.
 func Accounts() ([]Account, error) { return loadAccounts() }
 
 var loadAccounts = sync.OnceValues(func() ([]Account, error) {
-	var doc accountLedgerDoc
-	if err := json.Unmarshal(accountLedgerJSON, &doc); err != nil {
-		return nil, fmt.Errorf("catalog: decode provider-account-ledger.v1.json: %w", err)
+	var doc accountCatalogDoc
+	if err := json.Unmarshal(accountCatalogJSON, &doc); err != nil {
+		return nil, fmt.Errorf("catalog: decode provider-account-catalog.v1.json: %w", err)
 	}
 	out := make([]Account, 0, len(doc.Accounts))
 	for _, a := range doc.Accounts {
 		if a.AccountID == "" {
-			return nil, fmt.Errorf("catalog: provider-account-ledger.v1.json has a row with no account_id")
+			return nil, fmt.Errorf("catalog: provider-account-catalog.v1.json has a row with no account_id")
 		}
 		mode := seam.ExecutionMode(a.Mode.Required)
 		if !mode.Valid() {
@@ -169,7 +169,7 @@ func AccountByID(id string) (Account, error) {
 			return a, nil
 		}
 	}
-	return Account{}, fmt.Errorf("catalog: no account %q in provider-account-ledger.v1.json", id)
+	return Account{}, fmt.Errorf("catalog: no account %q in provider-account-catalog.v1.json", id)
 }
 
 // RouteTypes returns every route type in catalog order, including the

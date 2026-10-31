@@ -43,4 +43,3 @@ func (s *Store) effectiveResultID(ctx context.Context, id seam.WorkProducerIdent
 	}
 	return "", nil
 }
-

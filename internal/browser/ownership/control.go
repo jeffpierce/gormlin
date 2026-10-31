@@ -171,7 +171,7 @@ func (a *Authority) release(before seam.BrowserOwnership, cause string, latch bo
 }
 func (a *Authority) finishRelease(before, s seam.BrowserOwnership, cause string, ownsSerial bool) error {
 	// Priority latch persistence may proceed while a cancelled older receipt
-	// unwinds. Epoch cancellation and the ledger writer serialize those commits.
+	// unwinds. Epoch cancellation and the persist lock serialize those commits.
 	receiptErr := a.persist(before, &s, cause+"_requested")
 	if _, err := a.epochContext(s.Revision); err != nil {
 		return err

@@ -40,10 +40,6 @@ func applyFileConfig(cfg *Config, from map[string]string, file fileConfig) error
 	if file.DataRoot != nil {
 		applyDataRoot(cfg, from, *file.DataRoot, "file")
 	}
-	if file.LedgerPath != nil {
-		cfg.LedgerPath = *file.LedgerPath
-		from["LedgerPath"] = "file"
-	}
 	if file.ShellUDF != nil {
 		cfg.ShellUDF = *file.ShellUDF
 		from["ShellUDF"] = "file"
@@ -175,13 +171,9 @@ func applyFileConfig(cfg *Config, from map[string]string, file fileConfig) error
 
 func applyDataRoot(cfg *Config, from map[string]string, root, source string) {
 	oldRoot := cfg.DataRoot
-	ledgerDerived := cfg.LedgerPath == "" || cfg.LedgerPath == derivedLedgerPath(oldRoot)
 	shellDerived := cfg.ShellUDF == "" || cfg.ShellUDF == filepath.Join(oldRoot, "shell-udf")
 	*cfg = cfg.WithDataRoot(root)
 	from["DataRoot"] = source
-	if ledgerDerived {
-		from["LedgerPath"] = source
-	}
 	if shellDerived {
 		from["ShellUDF"] = source
 	}
@@ -192,8 +184,4 @@ func setDebug(cfg *Config, from map[string]string, raw, source string) {
 	// owner of turning this raw selection into diagnostic module names.
 	cfg.DebugModules = []string{raw}
 	from["DebugModules"] = source
-}
-
-func derivedLedgerPath(dataRoot string) string {
-	return filepath.Join(dataRoot, "ledger", "gormlin-ledger.db")
 }

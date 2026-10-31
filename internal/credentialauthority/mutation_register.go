@@ -4,10 +4,9 @@ import (
 	"context"
 )
 
-// RegisterReferenceTx registers a reference and its grants. The transaction
-// argument is retired (always nil from callers).
+// RegisterReferenceTx registers a reference and its grants.
 func (a *Authority) RegisterReferenceTx(ctx context.Context, request RegisterReferenceRequest) (Receipt, error) {
-	if err := a.validateMutationTx(); err != nil {
+	if err := a.validateMutation(); err != nil {
 		return Receipt{}, err
 	}
 	a.writeMu.Lock()

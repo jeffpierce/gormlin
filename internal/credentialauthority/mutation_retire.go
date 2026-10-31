@@ -31,10 +31,9 @@ func (a *Authority) RetireSource(ctx context.Context, request RetireSourceReques
 	return receipt, nil
 }
 
-// RetireSourceTx applies the retirement at once. The transaction argument is
-// retired (always nil from callers).
+// RetireSourceTx applies the retirement at once.
 func (a *Authority) RetireSourceTx(ctx context.Context, request RetireSourceRequest) (Receipt, error) {
-	if err := a.validateMutationTx(); err != nil {
+	if err := a.validateMutation(); err != nil {
 		return Receipt{}, err
 	}
 	a.writeMu.Lock()

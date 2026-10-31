@@ -1,6 +1,5 @@
 {
-  "schema_version": "provider-model-binding-ledger.v1",
-  "ledger_id": "LEDGER-PROVIDER-MODEL-BINDINGS-001",
+  "schema_version": "provider-model-binding-catalog.v1",
   "status": "partial:first-capability",
   "authority_status": "retired 2026-09-24 by Jeff's ruling (gormlin:771); legacy records remain readable for import and in-flight work; see RETIRED.md.",
   "selection_rule": "Historical records remain readable for import and in-flight work; current model choice is made from the account route.",
@@ -75,7 +74,7 @@
       "scope": "All non-selected provider/model combinations",
       "owner": "Q01",
       "status": "pending-full-census",
-      "rule": "Extend this ledger without reusing either selected binding ID for a different route or model."
+      "rule": "Extend this catalog without reusing either selected binding ID for a different route or model."
     }
   ],
   "holds": [

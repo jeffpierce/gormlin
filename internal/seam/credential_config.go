@@ -9,8 +9,8 @@ type CredentialGrant struct {
 	ExpectedCredentialClass string        `json:"expected_credential_class"`
 }
 
-// CredentialConfigValidationRequest is checked inside the shared ledger write
-// transaction. ConfigAuthority is the sole owner of desired account/route intent.
+// CredentialConfigValidationRequest is checked in the same step that
+// writes the configuration. ConfigAuthority is the sole owner of desired account/route intent.
 // Enabled is required for register_reference and absent for other actions.
 type CredentialConfigValidationRequest struct {
 	Action         string

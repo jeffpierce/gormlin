@@ -50,8 +50,8 @@ type SendCommand struct {
 	Origin *AcceptedOrigin `json:"-"`
 
 	// CommandID is unique command identity, never reused after
-	// acknowledgement. The ledger's idempotency scope fences that reuse
-	// (operational-ledger-contract.v1.md section 8).
+	// acknowledgement.
+	//
 	CommandID       OpaqueID `json:"command_id"`
 	StandingAgentID OpaqueID `json:"standing_agent_id"`
 	ConversationID  OpaqueID `json:"conversation_id"`
@@ -112,7 +112,7 @@ type Content struct {
 }
 
 // ContentBlock is one ordered piece of canonical content. This is the only
-// shape the runner, ledger, bridge, and transcript see: provider shaping
+// shape the runner, bridge, and transcript see: provider shaping
 // happens only inside adapters, which translate to/from this block at the
 // boundary (jeff:133).
 type ContentBlock struct {
@@ -132,7 +132,7 @@ type ContentBlock struct {
 	// image block, or provider-neutral structured payload for tool blocks not
 	// yet covered by ToolCall/ToolResult. It is never a raw provider response
 	// body and never enters diagnostics by default. Once Size exceeds the
-	// inline threshold the tools contract names, the ledger persists URI in
+	// inline threshold the tools contract names, the transcript persists URI in
 	// place of Data rather than the bytes themselves; an adapter that needs
 	// base64 does that encoding at the provider edge so this canonical shape
 	// stays provider-neutral.

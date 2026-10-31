@@ -2,7 +2,6 @@ package review
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"strconv"
@@ -10,17 +9,14 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Every *Tx function below keeps its transaction parameter only so the call
-// shape is stable; the ledger is retired and the parameter is ignored.
-
 type reviewOriginQualifier interface {
 	QualifyReviewOriginTx(context.Context, seam.DAGWorkerIdentity) (seam.DAGWorkerTarget, error)
 }
 
-// feedbackResourceIDTx finds the retained request-changes resource whose
+// feedbackResourceID finds the retained request-changes resource whose
 // delivered inbox item this worker identity is executing. The delivery receipt
 // the resource already retains names the shared operation and the work origin.
-func (s *Store) feedbackResourceIDTx(_ context.Context, id seam.DAGWorkerIdentity, selectedItem seam.OpaqueID) (seam.OpaqueID, error) {
+func (s *Store) feedbackResourceID(_ context.Context, id seam.DAGWorkerIdentity, selectedItem seam.OpaqueID) (seam.OpaqueID, error) {
 	if id.Origin.Work != nil && id.Origin.Work.Producer.Kind == "review.feedback" {
 		return id.Origin.Work.Producer.ResourceID, nil
 	}
@@ -46,7 +42,7 @@ func (s *Store) feedbackResourceIDTx(_ context.Context, id seam.DAGWorkerIdentit
 		return "", err
 	}
 	if len(matches) == 0 {
-		return "", sql.ErrNoRows
+		return "", errNotFound
 	}
 	if len(matches) > 1 {
 		return "", errors.New("review: shared inbox operation contains multiple feedback items; supply feedback_item_id")
@@ -54,36 +50,36 @@ func (s *Store) feedbackResourceIDTx(_ context.Context, id seam.DAGWorkerIdentit
 	return matches[0], nil
 }
 
-func (s *Store) isFeedbackOriginTx(ctx context.Context, id seam.DAGWorkerIdentity, selectedItem seam.OpaqueID) (bool, error) {
-	_, err := s.feedbackResourceIDTx(ctx, id, selectedItem)
-	if errors.Is(err, sql.ErrNoRows) {
+func (s *Store) isFeedbackOrigin(ctx context.Context, id seam.DAGWorkerIdentity, selectedItem seam.OpaqueID) (bool, error) {
+	_, err := s.feedbackResourceID(ctx, id, selectedItem)
+	if errors.Is(err, errNotFound) {
 		return false, nil
 	}
 	return err == nil, err
 }
 
-func (s *Store) qualifyPublicationTx(ctx context.Context, id seam.DAGWorkerIdentity, selectedItem seam.OpaqueID) (seam.DAGWorkerTarget, seam.OpaqueID, error) {
+func (s *Store) qualifyPublication(ctx context.Context, id seam.DAGWorkerIdentity, selectedItem seam.OpaqueID) (seam.DAGWorkerTarget, seam.OpaqueID, error) {
 	if selectedItem != "" {
-		return s.qualifyReviewOriginForItemTx(ctx, id, selectedItem)
+		return s.qualifyReviewOriginForItem(ctx, id, selectedItem)
 	}
-	isFeedback, err := s.isFeedbackOriginTx(ctx, id, selectedItem)
+	isFeedback, err := s.isFeedbackOrigin(ctx, id, selectedItem)
 	if err != nil {
 		return seam.DAGWorkerTarget{}, "", err
 	}
 	if isFeedback {
-		return s.qualifyReviewOriginForItemTx(ctx, id, selectedItem)
+		return s.qualifyReviewOriginForItem(ctx, id, selectedItem)
 	}
 	target, err := s.workers.QualifyWorkerTargetTx(ctx, id)
 	return target, "", err
 }
 
-func (s *Store) rootReviewIdentityTx(ctx context.Context, id seam.DAGWorkerIdentity) (seam.DAGWorkerIdentity, error) {
-	resourceID, err := s.feedbackResourceIDTx(ctx, id, "")
+func (s *Store) rootReviewIdentity(ctx context.Context, id seam.DAGWorkerIdentity) (seam.DAGWorkerIdentity, error) {
+	resourceID, err := s.feedbackResourceID(ctx, id, "")
 	if err != nil {
-		if !errors.Is(err, sql.ErrNoRows) {
+		if !errors.Is(err, errNotFound) {
 			return seam.DAGWorkerIdentity{}, err
 		}
-		return restoreWorkerEndpointTx(ctx, id)
+		return restoreWorkerEndpoint(ctx, id)
 	}
 	resource, err := s.readFeedbackResource(ctx, resourceID)
 	if err != nil {
@@ -93,10 +89,10 @@ func (s *Store) rootReviewIdentityTx(ctx context.Context, id seam.DAGWorkerIdent
 	if root.Origin.Kind != "work" || root.Origin.Work == nil || root.Origin.Work.Producer.Kind != "dag.run" {
 		return seam.DAGWorkerIdentity{}, errors.New("review: feedback root is not an accepted DAG origin")
 	}
-	return restoreWorkerEndpointTx(ctx, root)
+	return restoreWorkerEndpoint(ctx, root)
 }
 
-func restoreWorkerEndpointTx(ctx context.Context, id seam.DAGWorkerIdentity) (seam.DAGWorkerIdentity, error) {
+func restoreWorkerEndpoint(ctx context.Context, id seam.DAGWorkerIdentity) (seam.DAGWorkerIdentity, error) {
 	if id.OperationID == "" || id.Origin.Kind != "work" || id.Origin.Work == nil {
 		return seam.DAGWorkerIdentity{}, errors.New("review: retained worker endpoint identity is unavailable")
 	}
@@ -111,11 +107,11 @@ func restoreWorkerEndpointTx(ctx context.Context, id seam.DAGWorkerIdentity) (se
 	return id, nil
 }
 
-func (s *Store) qualifyReviewOriginTx(ctx context.Context, id seam.DAGWorkerIdentity) (seam.DAGWorkerTarget, seam.OpaqueID, error) {
-	return s.qualifyReviewOriginForItemTx(ctx, id, "")
+func (s *Store) qualifyReviewOrigin(ctx context.Context, id seam.DAGWorkerIdentity) (seam.DAGWorkerTarget, seam.OpaqueID, error) {
+	return s.qualifyReviewOriginForItem(ctx, id, "")
 }
 
-func (s *Store) qualifyReviewOriginForItemTx(ctx context.Context, id seam.DAGWorkerIdentity, selectedItem seam.OpaqueID) (seam.DAGWorkerTarget, seam.OpaqueID, error) {
+func (s *Store) qualifyReviewOriginForItem(ctx context.Context, id seam.DAGWorkerIdentity, selectedItem seam.OpaqueID) (seam.DAGWorkerTarget, seam.OpaqueID, error) {
 	var target seam.DAGWorkerTarget
 	if s == nil || s.book == nil {
 		return target, "", errors.New("review: missing origin authority")
@@ -124,10 +120,10 @@ func (s *Store) qualifyReviewOriginForItemTx(ctx context.Context, id seam.DAGWor
 	if !ok {
 		return target, "", errors.New("review: DAG review origin authority is unavailable")
 	}
-	resourceID, err := s.feedbackResourceIDTx(ctx, id, selectedItem)
+	resourceID, err := s.feedbackResourceID(ctx, id, selectedItem)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) && selectedItem == "" {
-			id, err = restoreWorkerEndpointTx(ctx, id)
+		if errors.Is(err, errNotFound) && selectedItem == "" {
+			id, err = restoreWorkerEndpoint(ctx, id)
 			if err != nil {
 				return target, "", err
 			}
@@ -144,7 +140,7 @@ func (s *Store) qualifyReviewOriginForItemTx(ctx context.Context, id seam.DAGWor
 	if root.Origin.Kind != "work" || root.Origin.Work == nil || root.Origin.Work.Producer.Kind != "dag.run" {
 		return target, "", errors.New("review: feedback root is not an accepted DAG origin")
 	}
-	root, err = restoreWorkerEndpointTx(ctx, root)
+	root, err = restoreWorkerEndpoint(ctx, root)
 	if err != nil {
 		return target, "", err
 	}
@@ -182,7 +178,7 @@ func qualifyFeedbackAcceptance(ctx context.Context, store *Store, id seam.DAGWor
 	if store == nil || store.conversations == nil || resource.Delivery.WorkOriginID == "" || id.OperationID == "" {
 		return fail()
 	}
-	if err := verifyCurrentReviewExecutionTx(ctx, id, target); err != nil {
+	if err := verifyCurrentReviewExecution(ctx, id, target); err != nil {
 		return fail()
 	}
 	producer, err := store.conversations.NewWorkProducer(ctx, resource.Producer, func(vctx context.Context, got seam.WorkProducerIdentity, revision int64) error {

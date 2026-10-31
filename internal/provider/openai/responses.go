@@ -168,7 +168,7 @@ func (a *Adapter) responses(ctx context.Context, req seam.DispatchRequest, sink 
 			}
 			response = &final
 			// Keep what OpenAI counted now: a stream error or cancel before EOF
-			// must still hand the ledger these counters. An invalid count is
+			// must still hand the usage log these counters. An invalid count is
 			// logged and marked here; finishResponses refuses it.
 			_ = keepTerminalUsage(ctx, final, &out)
 		case "response.failed", "error":

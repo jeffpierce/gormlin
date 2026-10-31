@@ -21,7 +21,7 @@ package bridge
 //   - THE READ HALF AND THE WRITE HALF ARE ONE DEPS FIELD, unlike crosslink's two.
 //     The contract is explicit that there is one authority here — "The Store
 //     implements the service directly at compile time; no second writer, no
-//     alternate copier, no SQLite mirror of any artifact or receipt" — so splitting
+//     alternate copier" — so splitting
 //     the field would model an authority split that does not exist.
 //   - THIS EDGE VALIDATES SHAPE ONLY: the request bound, unknown fields and
 //     trailing JSON. The per-action field partition, the 1..64 catalogued
@@ -91,7 +91,7 @@ const backupRequestBound = 32 << 10
 
 // The two budgets. A backup or rehearsal copies up to 512 MiB per artifact, decodes
 // every one of them, and a rehearsal reconstructs the set twice, so the command
-// budget is long; both reads are a ledger walk plus (for verify) one set decode. The
+// budget is long; both reads are a walk of the stored backup sets plus (for verify) one set decode. The
 // copy and the decode never run under the Store mutex (the contract's Backup
 // section), so a long backup cannot block chat, mutation, cancellation or
 // diagnostics — the budget bounds the lane slot, not the store.

@@ -10,7 +10,7 @@ import (
 // PreparedProviderChange is an immutable candidate owned by one ConfigAuthority.
 // It does not activate a runtime or prove that a credential was qualified.
 // Only the activation coordinator may compose it with prepared credentials and
-// a runtime candidate, then commit the shared transaction exactly once.
+// a runtime candidate, then publish exactly once.
 type PreparedProviderChange struct {
 	authority *Authority
 	expected  uint64
@@ -36,13 +36,13 @@ func (a *Authority) PrepareProviderChange(ctx context.Context, expected uint64, 
 
 // PrepareProviderChangeFromControl builds a provider candidate atop one
 // already-prepared settings action. The provider activation later writes this
-// combined snapshot and the public configuration receipt in the same transaction.
+// combined snapshot and the public configuration receipt in one step.
 func (a *Authority) PrepareProviderChangeFromControl(ctx context.Context, expected uint64, state ProviderState, requestLimits *[]seam.RequestLimitRule, control *PreparedControlChange) (*PreparedProviderChange, error) {
 	return a.prepareProviderChange(ctx, expected, state, requestLimits, control)
 }
 
 func (a *Authority) prepareProviderChange(ctx context.Context, expected uint64, state ProviderState, requestLimits *[]seam.RequestLimitRule, control *PreparedControlChange) (*PreparedProviderChange, error) {
-	if a == nil || a.ledger == nil {
+	if a == nil || a.homes == nil {
 		return nil, credentialConfigMismatch("provider_homes_required")
 	}
 	prior, err := a.Read(ctx)
@@ -84,10 +84,9 @@ func (a *Authority) prepareProviderChange(ctx context.Context, expected uint64, 
 }
 
 // ApplyPreparedProviderTx saves and publishes a provider candidate. The
-// transaction argument is unused (callers may pass nil). The change is live when
-// this returns, so the caller undoes its own work if a later step fails.
+// change is live when this returns, so the caller undoes its own work if a later step fails.
 func (a *Authority) ApplyPreparedProviderTx(ctx context.Context, candidate *PreparedProviderChange) (uint64, error) {
-	if a == nil || a.ledger == nil || candidate == nil || candidate.authority != a {
+	if a == nil || a.homes == nil || candidate == nil || candidate.authority != a {
 		return 0, credentialConfigMismatch("provider_candidate_owner")
 	}
 	a.writeMu.Lock()

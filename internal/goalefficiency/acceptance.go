@@ -2,8 +2,8 @@ package goalefficiency
 
 import (
 	"context"
-	"log/slog"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/seam"

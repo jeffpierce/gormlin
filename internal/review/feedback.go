@@ -93,14 +93,14 @@ func (a *FeedbackAuthority) RequestChanges(ctx context.Context, endpoint seam.Su
 		proposal.State != "proposed" || identity.OperationID == "" || identity.ToolCallID == "" {
 		return seam.ReviewActionReceipt{}, errors.New("review: request-changes target is stale or no longer proposed")
 	}
-	target, _, err := a.store.qualifyReviewOriginTx(ctx, identity)
+	target, _, err := a.store.qualifyReviewOrigin(ctx, identity)
 	if err != nil {
 		return seam.ReviewActionReceipt{}, err
 	}
 	if target.AttemptID != proposal.AttemptID || target.RunID != proposal.RunID || target.TaskID != proposal.TaskID || target.Child.ConversationID == "" {
 		return seam.ReviewActionReceipt{}, errors.New("review: proposing work no longer matches the retained proposal")
 	}
-	root, err := a.store.rootReviewIdentityTx(ctx, identity)
+	root, err := a.store.rootReviewIdentity(ctx, identity)
 	if err != nil {
 		return seam.ReviewActionReceipt{}, err
 	}
@@ -126,7 +126,7 @@ func (a *FeedbackAuthority) RequestChanges(ctx context.Context, endpoint seam.Su
 	if replayed || err != nil {
 		return replay, err
 	}
-	producer, err := a.openProducerInTx(ctx, task, producerIdentity)
+	producer, err := a.openProducer(ctx, task, producerIdentity)
 	if err != nil {
 		undo()
 		return seam.ReviewActionReceipt{}, err
@@ -167,7 +167,7 @@ func (a *FeedbackAuthority) replayFeedbackLocked(ctx context.Context, task strin
 	return seam.ReviewActionReceipt{TaskID: seam.OpaqueID(task), CommandID: command.CommandID, ProposalID: command.ProposalID, Action: command.Action, State: state, Feedback: &resource.Delivery}, nil
 }
 
-func (a *FeedbackAuthority) openProducerInTx(ctx context.Context, task seam.OpaqueID, identity seam.WorkProducerIdentity) (*conversation.WorkProducer, error) {
+func (a *FeedbackAuthority) openProducer(ctx context.Context, task seam.OpaqueID, identity seam.WorkProducerIdentity) (*conversation.WorkProducer, error) {
 	validator := func(vctx context.Context, got seam.WorkProducerIdentity, revision int64) error {
 		if revision != 1 || got != identity {
 			return errors.New("review: feedback producer identity changed")
@@ -179,7 +179,7 @@ func (a *FeedbackAuthority) openProducerInTx(ctx context.Context, task seam.Opaq
 		if resource.Producer != got || resource.Delivery.WorkOriginID != "" {
 			return errors.New("review: feedback resource unavailable")
 		}
-		target, _, err := a.store.qualifyReviewOriginTx(vctx, resource.Identity)
+		target, _, err := a.store.qualifyReviewOrigin(vctx, resource.Identity)
 		if err != nil {
 			return err
 		}
@@ -224,7 +224,7 @@ func (a *FeedbackAuthority) producerForResource(lifetime context.Context, resour
 		if current.Producer != got || current.Delivery.WorkOriginID == "" {
 			return errors.New("review: feedback resource unavailable")
 		}
-		target, _, err := a.store.qualifyReviewOriginTx(vctx, current.Identity)
+		target, _, err := a.store.qualifyReviewOrigin(vctx, current.Identity)
 		if err != nil {
 			return err
 		}

@@ -11,7 +11,7 @@ import (
 func holdEvent() seam.AlertEvent {
 	return seam.AlertEvent{
 		ID: "hold:hold-7f3a", HoldID: "hold-7f3a", HoldGeneration: 1,
-		EventKind: seam.AlertTaskHolding, Source: "ledger",
+		EventKind: seam.AlertTaskHolding, Source: "usage",
 		RunID: "run-91", TaskID: "task-4", AttemptID: "attempt-12",
 		Reason: "operator_wait", ObservedAt: "2026-09-21T16:06:07Z",
 	}
@@ -46,7 +46,7 @@ func TestToastLaunchArgumentCarriesExactHoldGeneration(t *testing.T) {
 }
 
 func TestToastLaunchArgumentOmitsAbsentCoordinates(t *testing.T) {
-	ceiling := seam.AlertEvent{ID: "policy:decision-5", EventKind: seam.AlertCeilingReached, Source: "ledger"}
+	ceiling := seam.AlertEvent{ID: "policy:decision-5", EventKind: seam.AlertCeilingReached, Source: "usage"}
 	values := parsedIdentity(t, ceiling)
 	for _, field := range []string{"hold_id", "hold_generation", "run_id", "task_id", "attempt_id"} {
 		if _, present := values[field]; present {

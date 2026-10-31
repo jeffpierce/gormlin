@@ -129,7 +129,7 @@ func BootstrapFileInputNeedsApply(current Config, input *seam.ConfigFileInput) b
 }
 
 func isLocationKey(key string) bool {
-	return strings.EqualFold(key, "DataRoot") || strings.EqualFold(key, "LedgerPath")
+	return strings.EqualFold(key, "DataRoot")
 }
 
 func applyOneFileValue(base Config, field seam.ConfigFileValue) (Config, map[string]string, error) {

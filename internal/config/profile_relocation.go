@@ -109,7 +109,7 @@ func rebaseProfileConfig(cfg Config, relocation *ProfileRelocation) (Config, boo
 		return Config{}, false, err
 	}
 	changed := false
-	paths := []*string{&cfg.BootstrapConfigPath, &cfg.DataRoot, &cfg.LedgerPath, &cfg.ShellUDF, &cfg.MemoryDatabaseDirectory}
+	paths := []*string{&cfg.BootstrapConfigPath, &cfg.DataRoot, &cfg.ShellUDF, &cfg.MemoryDatabaseDirectory}
 	for _, path := range paths {
 		updated, didChange, err := relocateOwnedPath(*path, sources, target)
 		if err != nil {

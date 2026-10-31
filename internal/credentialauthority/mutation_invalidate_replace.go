@@ -4,10 +4,9 @@ import (
 	"context"
 )
 
-// InvalidateTx and ReplaceSourceTx apply their mutation at once. The
-// transaction argument is retired (always nil from callers).
+// InvalidateTx and ReplaceSourceTx apply their mutation at once.
 func (a *Authority) InvalidateTx(ctx context.Context, request InvalidateRequest) (Receipt, error) {
-	if err := a.validateMutationTx(); err != nil {
+	if err := a.validateMutation(); err != nil {
 		return Receipt{}, err
 	}
 	a.writeMu.Lock()
@@ -57,7 +56,7 @@ func (a *Authority) invalidate(ctx context.Context, request InvalidateRequest) (
 }
 
 func (a *Authority) ReplaceSourceTx(ctx context.Context, request ReplaceSourceRequest) (Receipt, error) {
-	if err := a.validateMutationTx(); err != nil {
+	if err := a.validateMutation(); err != nil {
 		return Receipt{}, err
 	}
 	a.writeMu.Lock()

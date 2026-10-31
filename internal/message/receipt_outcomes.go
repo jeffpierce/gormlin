@@ -6,7 +6,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func isLedgerBusy(err error) bool {
+func isStoreBusy(err error) bool {
 	var typed seam.TypedError
 	return errors.As(err, &typed) && typed.Code == seam.CodeLedgerBusy
 }

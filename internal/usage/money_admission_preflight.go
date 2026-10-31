@@ -17,8 +17,8 @@ type moneyAdmissionObservation struct {
 	reason        string
 }
 
-// No pricing call runs under a usage transaction. Its immutable captured
-// measurements are requalified in the writer before they can cause a hold.
+// No pricing call runs under the usage lock. Its immutable captured
+// measurements are requalified under the lock before they can cause a hold.
 func (s *Store) preflightMoneyAdmission(ctx context.Context, a seam.UsageAttribution, p *seam.PolicyParkPreparation) (*moneyAdmissionObservation, error) {
 	if !s.requirePolicy {
 		return nil, nil

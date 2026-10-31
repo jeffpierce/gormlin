@@ -1,6 +1,6 @@
 package seam
 
-// DAGWorkerTarget is the transaction-qualified source coordinate for a live
+// DAGWorkerTarget is the qualified source coordinate for a live
 // worker.  It deliberately contains no tool-call identity or process handle:
 // live controls target the accepted work invocation, while operator holds add
 // their own tool-call and parked-owner checks.

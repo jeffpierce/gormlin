@@ -2,7 +2,6 @@ package review
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,7 +12,7 @@ import (
 func (h *Host) admitRunApproval(ctx context.Context, endpoint seam.SurfaceEndpoint, command seam.ReviewCommand, raw []byte, proposal Proposal) (seam.ReviewActionReceipt, error) {
 	receipt := newRunEffects(proposal)
 	prior, err := h.latestReceipt(string(proposal.ID), "", "approve", "reconcile", "repair_index")
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	if err != nil && !errors.Is(err, errNotFound) {
 		return seam.ReviewActionReceipt{}, err
 	}
 	if prior != "" {

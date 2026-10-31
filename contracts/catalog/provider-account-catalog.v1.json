@@ -1,6 +1,5 @@
 {
-  "schema_version": "provider-account-ledger.v1",
-  "ledger_id": "LEDGER-PROVIDER-ACCOUNTS-001",
+  "schema_version": "provider-account-catalog.v1",
   "status": "partial:first-capability",
   "completeness": "selected-first-and-fast-follow-only",
   "authority": {
@@ -11,7 +10,7 @@
   "accounts": [
     {
       "account_id": "ACCT-Q06-ANTHROPIC-001",
-      "account_id_kind": "opaque-clean-room-ledger-id",
+      "account_id_kind": "opaque-clean-room-id",
       "selection_order": "first",
       "operator_label": "Anthropic Max subscription account",
       "vendor_id": "VENDOR-ANTHROPIC",
@@ -72,7 +71,7 @@
     },
     {
       "account_id": "ACCT-Q06-OPENAI-001",
-      "account_id_kind": "opaque-clean-room-ledger-id",
+      "account_id_kind": "opaque-clean-room-id",
       "selection_order": "fast-follow",
       "operator_label": "OpenAI Codex subscription account",
       "vendor_id": "VENDOR-OPENAI",

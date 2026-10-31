@@ -155,7 +155,7 @@ type LiveControlReceipt struct {
 }
 
 // LiveControlStore is the durable MessageAuthority port. Implementations must
-// keep transactions short and must never hold one over provider delivery.
+// keep locks short and must never hold one over provider delivery.
 type LiveControlStore interface {
 	Qualify(context.Context, LiveControlActor, LiveControlTarget) (LiveControlTarget, error)
 	Begin(context.Context, LiveControlBegin) (LiveControlCommand, error)

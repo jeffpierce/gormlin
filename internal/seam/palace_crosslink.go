@@ -22,7 +22,7 @@ package seam
 import "context"
 
 // PalaceCrosslinkMutationService is the one writer of crosslink bytes. The
-// Store implements it; there is no alternate store writer and no SQLite mirror.
+// Store implements it; there is no alternate store writer.
 type PalaceCrosslinkMutationService interface {
 	MutateCrosslink(context.Context, PalaceCrosslinkMutation) (PalaceCrosslinkReceipt, error)
 }

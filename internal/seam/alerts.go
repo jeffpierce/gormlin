@@ -134,7 +134,7 @@ const (
 // Sequence is monotonic per host process and is how a consumer knows whether it
 // has already acted on this activation; the host does not mutate its own state
 // on a read to find out. HoldGeneration is the generation the notification
-// carried and CurrentHoldGeneration is the one the ledger holds now, so a
+// carried and CurrentHoldGeneration is the one the host holds now, so a
 // replacement is visible rather than silently substituted. WindowFocus is the
 // window state actually read back after the focus attempt, never the state that
 // was asked for.

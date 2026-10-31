@@ -20,7 +20,7 @@ import (
 type Store struct {
 	usageLog *usagelog.Log
 	log      *slog.Logger
-	// opMu serializes every mutation, as the ledger's single writer did.
+	// opMu serializes every mutation, so there is one writer.
 	opMu             sync.Mutex
 	attempts         *book
 	budget           *budgetTotals
@@ -45,8 +45,8 @@ func (s *Store) SetDispatchGuard(guard func(context.Context, seam.OpaqueID) erro
 func (s *Store) RequirePolicy() { s.requirePolicy = true }
 
 // NewStore loads the usage log into memory. A missing or unreadable file is
-// logged with its cause and skipped; the store always starts. The ledger
-// parameter is kept only to reach the data root's homes (wave C removes it).
+// logged with its cause and skipped; the store always starts. l
+// supplies the data root's usage log.
 func NewStore(l *homes.Homes, log *slog.Logger) *Store {
 	if log == nil {
 		log = slog.Default()

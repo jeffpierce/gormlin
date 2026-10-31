@@ -13,10 +13,7 @@ package config
 // WHAT IS AND IS NOT EXERCISED HERE. These tests drive the receipt shaping and the
 // three-state composition fact directly, against the same applied message
 // prepareControl sets (configAppliedMessage) rather than a copy of it. They do NOT
-// open a ledger-backed Authority, because opening one in this tree hits the
-// pre-existing "ledger: migration version gap at 13 (max 59)" failure that
-// docs/claude-code-palace-2f-result-2026-09-22.md records across four packages — so
-// the one line this cannot observe is prepareControl's call into
+// open an Authority, so the one line this cannot observe is prepareControl's call into
 // notePalaceToolFaceNextStart. cmd/gormlin/toolface_next_start_test.go covers the
 // other side of the same ruling, the bring-up receipt.
 

@@ -18,9 +18,6 @@ type DiagnosticSnapshot struct {
 	// LastOperation is the most recent operation the host observed, or null
 	// when none has run since start.
 	LastOperation *OperationSummary `json:"last_operation"`
-	// Ledger is the open ledger's identity, or null when the ledger is not
-	// open.
-	Ledger *LedgerIdentity `json:"ledger"`
 	// ConfigRevision is the revision currently live in the configuration
 	// authority.
 	ConfigRevision ConfigRevision `json:"config_revision"`

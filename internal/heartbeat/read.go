@@ -37,8 +37,8 @@ func (s *Store) Read(_ context.Context, principal, id seam.OpaqueID) (seam.Heart
 	return s.scheduleView(item), nil
 }
 
-// ReadScheduleTx and ReadOccurrenceTx keep their transaction parameter for
-// wave C to delete; they read the same in-process state as Read.
+// ReadScheduleTx and ReadOccurrenceTx are the names the conversation join
+// calls; they read the same in-process state as Read.
 func (s *Store) ReadScheduleTx(ctx context.Context, principal, id seam.OpaqueID) (seam.HeartbeatSchedule, error) {
 	return s.Read(ctx, principal, id)
 }

@@ -33,7 +33,7 @@ func TestActivationRoundTripPreservesExactIdentity(t *testing.T) {
 // HoldGenerationSet false is what keeps the resolver from comparing generation 0
 // against a live hold and calling it replaced.
 func TestActivationWithoutHoldReportsNoGeneration(t *testing.T) {
-	ceiling := seam.AlertEvent{ID: "policy:decision-5", EventKind: seam.AlertCeilingReached, Source: "ledger"}
+	ceiling := seam.AlertEvent{ID: "policy:decision-5", EventKind: seam.AlertCeilingReached, Source: "usage"}
 	parsed, err := ParseActivation(ToastLaunchArgument(ceiling))
 	if err != nil {
 		t.Fatalf("parse: %v", err)

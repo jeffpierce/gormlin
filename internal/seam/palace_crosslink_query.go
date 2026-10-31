@@ -35,7 +35,7 @@ import "context"
 
 // PalaceCrosslinkQueryService is the crosslink read half. The Palace-side
 // implementation is internal/palace/crosslink_query.go and its splits; there is
-// no second reader and no SQLite graph mirror.
+// no second reader.
 type PalaceCrosslinkQueryService interface {
 	QueryCrosslinks(context.Context, PalaceCrosslinkQuery) (PalaceCrosslinkPage, error)
 	FollowCrosslinks(context.Context, PalaceCrosslinkFollow) (PalaceCrosslinkFollowPage, error)

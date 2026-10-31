@@ -27,8 +27,8 @@ const (
 // token and due sequence end with the process; the schedules and their
 // cadence (next due time) survive.
 type Store struct {
-	ledger *homes.Homes // only for l.Homes(); wave C replaces it with *homes.Homes
-	log    *slog.Logger
+	homes *homes.Homes
+	log   *slog.Logger
 
 	mu          sync.Mutex
 	loaded      bool
@@ -40,12 +40,12 @@ func NewStore(l *homes.Homes, log *slog.Logger) *Store {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Store{ledger: l, log: log.With("module", "heartbeat"),
+	return &Store{homes: l, log: log.With("module", "heartbeat"),
 		schedules: map[string]*seam.HeartbeatSchedule{}, occurrences: map[string]*seam.HeartbeatOccurrence{}}
 }
 
 func (s *Store) valid() error {
-	if s == nil || s.ledger == nil {
+	if s == nil || s.homes == nil {
 		return errors.New("heartbeat: store is unavailable")
 	}
 	return nil
@@ -62,7 +62,7 @@ func (s *Store) loadLocked() error {
 		return nil
 	}
 	var doc settingsDoc
-	found, err := s.ledger.Settings.Read(settingsSection, &doc)
+	found, err := s.homes.Settings.Read(settingsSection, &doc)
 	if err != nil {
 		return fmt.Errorf("heartbeat: read saved schedules: %w", err)
 	}
@@ -95,7 +95,7 @@ func (s *Store) persistLocked() error {
 		doc.Schedules = append(doc.Schedules, saved)
 	}
 	sort.Slice(doc.Schedules, func(i, j int) bool { return doc.Schedules[i].ScheduleID < doc.Schedules[j].ScheduleID })
-	if err := s.ledger.Settings.Write(settingsSection, doc); err != nil {
+	if err := s.homes.Settings.Write(settingsSection, doc); err != nil {
 		return fmt.Errorf("heartbeat: save schedules: %w", err)
 	}
 	return nil

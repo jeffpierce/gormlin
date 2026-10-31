@@ -74,7 +74,7 @@ func (a *Authority) ResolveStandingAgentBinding(ctx context.Context, revision se
 	}
 	var bindings []seam.BindingCoordinate
 	snapshot := a.Current()
-	if a.ledger != nil {
+	if a.homes != nil {
 		snapshot, err = a.revisionSnapshot(number)
 		if err != nil {
 			return seam.BindingCoordinate{}, err

@@ -28,12 +28,12 @@ func TestSeedPrecedenceAndUnknownFieldSkip(t *testing.T) {
 			wantValue: Defaults().CodexHome,
 		},
 		{
-			name:      "file supplies ledger path",
-			file:      map[string]any{"ledger_path": "file-ledger.db"},
+			name:      "file supplies shell udf",
+			file:      map[string]any{"shell_udf": "file-udf"},
 			flags:     Flags{DataRoot: "use-temp-root"},
-			wantField: "LedgerPath",
+			wantField: "ShellUDF",
 			wantFrom:  "file",
-			wantValue: "file-ledger.db",
+			wantValue: "file-udf",
 		},
 		{
 			name:      "flag overrides file debug",
@@ -52,9 +52,9 @@ func TestSeedPrecedenceAndUnknownFieldSkip(t *testing.T) {
 			if tt.flags.DataRoot == "use-temp-root" {
 				tt.flags.DataRoot = root
 			}
-			if tt.wantField == "LedgerPath" {
-				tt.file["ledger_path"] = filepath.Join(root, "file-ledger.db")
-				tt.wantValue = filepath.Join(root, "file-ledger.db")
+			if tt.wantField == "ShellUDF" {
+				tt.file["shell_udf"] = filepath.Join(root, "file-udf")
+				tt.wantValue = filepath.Join(root, "file-udf")
 			}
 			if tt.file != nil {
 				data, err := json.Marshal(tt.file)

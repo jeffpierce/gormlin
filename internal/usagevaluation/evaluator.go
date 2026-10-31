@@ -49,7 +49,7 @@ func (e *Evaluator) ValueAttempts(ctx context.Context, ids []seam.OpaqueID) (sea
 }
 
 // ValueCapturedAttempts prices the exact normalized views supplied by a
-// caller. It does not re-read usage, preserving the caller's pinned ledger
+// caller. It does not re-read usage, preserving the caller's pinned usage
 // snapshot when comparisons stream across multiple bounded batches.
 func (e *Evaluator) ValueCapturedAttempts(ctx context.Context, views []seam.UsageAttemptView) (seam.UsageValuationReply, error) {
 	ids := make([]seam.OpaqueID, 0, len(views))

@@ -1,7 +1,6 @@
 package review
 
 import (
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -194,8 +193,8 @@ func (b *book) flush() error {
 	return first
 }
 
-// errNoRow keeps the not-found sentinel callers already match on.
-var errNoRow = sql.ErrNoRows
+// errNotFound reports that the requested proposal, run or action is not in the book.
+var errNotFound = errors.New("review: not found")
 
 func (b *book) addProposal(row *proposalRow) {
 	b.seq++

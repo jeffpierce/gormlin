@@ -26,7 +26,7 @@ type ProtocolRegistration struct {
 // RegisterActivationProtocol points the gormlin: protocol at this executable.
 //
 // The command embeds the data root because the activation route is per-root: a
-// forwarded activation must reach the host that owns the ledger the event lives
+// forwarded activation must reach the host that owns the data the event lives
 // in, and the launching process learns which root that is only from here. `%1`
 // is quoted so a path with spaces stays one argument.
 //

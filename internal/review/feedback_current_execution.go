@@ -7,7 +7,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func verifyCurrentReviewExecutionTx(ctx context.Context, id seam.DAGWorkerIdentity, target seam.DAGWorkerTarget) error {
+func verifyCurrentReviewExecution(ctx context.Context, id seam.DAGWorkerIdentity, target seam.DAGWorkerTarget) error {
 	if id.OperationID == "" || id.ToolCallID == "" || id.StandingAgentID != target.StandingAgentID ||
 		id.ConfigRevision.IsZero() ||
 		id.Origin.ConversationID != target.Child.ConversationID {

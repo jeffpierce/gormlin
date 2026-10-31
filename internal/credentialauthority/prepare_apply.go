@@ -7,8 +7,7 @@ import (
 )
 
 // ApplyPreparedTx applies a prepared plan to the in-process state and
-// settings.json. The transaction argument is retired (always nil from callers;
-// it only identifies the batch that applied). It performs no external IO and
+// settings.json. It performs no external IO and
 // logs no success.
 func (a *Authority) ApplyPreparedTx(ctx context.Context, p *PreparedCredential) (receipt Receipt, err error) {
 	defer func() {
@@ -16,7 +15,7 @@ func (a *Authority) ApplyPreparedTx(ctx context.Context, p *PreparedCredential) 
 			a.logRequalificationFailure(p.plan, p.generation, err)
 		}
 	}()
-	if err := a.validateMutationTx(); err != nil {
+	if err := a.validateMutation(); err != nil {
 		return Receipt{}, err
 	}
 	if p == nil {
@@ -49,7 +48,7 @@ func (a *Authority) ApplyPreparedTx(ctx context.Context, p *PreparedCredential) 
 	if p.observed.ExpiresAt != nil && !p.observed.ExpiresAt.After(a.clock()) {
 		return Receipt{}, prepareUnavailable("credential_observation_expired")
 	}
-	if err := a.checkPreparedSubjectTx(ctx, p); err != nil {
+	if err := a.checkPreparedSubject(ctx, p); err != nil {
 		return Receipt{}, err
 	}
 	if p.plan.Enroll != nil {

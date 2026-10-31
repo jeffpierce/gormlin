@@ -48,7 +48,7 @@ func (a *Authority) ApplyConfig(ctx context.Context, cmd seam.ConfigApplyCommand
 		}
 		return receipt, err
 	}
-	if a.ledger == nil {
+	if a.homes == nil {
 		return seam.ConfigApplyReceipt{}, configError(seam.CodePolicyUnavailable, "homes_missing", "Durable configuration is unavailable.")
 	}
 	prepared, resolved, err := a.PrepareCurrentControlChange(ctx, cmd)

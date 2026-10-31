@@ -48,7 +48,7 @@ type GoalControlEvent struct {
 }
 
 // GoalControlEventAuthority reads host-authenticated control provenance from
-// the existing continuation-decision ledger.
+// the existing continuation-decision records.
 type GoalControlEventAuthority interface {
 	GoalControlEventsForInboxItems(context.Context, []OpaqueID) ([]GoalControlEvent, error)
 	GoalControlEventsForOperation(context.Context, OpaqueID) ([]GoalControlEvent, error)

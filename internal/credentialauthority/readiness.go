@@ -6,7 +6,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// ReferenceReadiness is a value-only view of the current ledger resolution.
+// ReferenceReadiness is a value-only view of the current resolution.
 // It never reads a source locator or credential material.
 type ReferenceReadiness struct {
 	Exists            bool

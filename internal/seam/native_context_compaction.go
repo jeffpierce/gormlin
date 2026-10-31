@@ -48,7 +48,7 @@ type NativeContextCompactionRecord struct {
 }
 
 // NativeContextCompactionCallbacks keep provider transport code out of the
-// host ledger. Confirmed saves the checkpoint and resolves the intent atomically.
+// host. Confirmed saves the checkpoint and resolves the intent atomically.
 type NativeContextCompactionCallbacks struct {
 	BeforeIssue func(context.Context, ContinuationDecision) error
 	Refused     func(context.Context, UnderlyingCause) error

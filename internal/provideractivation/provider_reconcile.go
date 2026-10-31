@@ -10,7 +10,7 @@ import (
 )
 
 // ReconcileProviders reads the exact command and complete configuration in one
-// read transaction. It never reruns source observation, resource creation or a
+// read. It never reruns source observation, resource creation or a
 // commit, and cannot adopt another coordinator's pending runtime publication.
 func (a *Authority) ReconcileProviders(ctx context.Context) (config.ProviderCommandReceipt, error) {
 	if err := a.take(ctx); err != nil {

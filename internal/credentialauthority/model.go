@@ -38,52 +38,52 @@ type Locator struct {
 type Grant = seam.CredentialGrant
 
 type EnrollSourceRequest struct {
-	CommandID              string
-	ConfigRevision         seam.ConfigRevision
-	SourceID               string
-	AccountID              string
-	Kind                   string
-	Ownership              SourceOwnership
-	Locator                Locator
+	CommandID      string
+	ConfigRevision seam.ConfigRevision
+	SourceID       string
+	AccountID      string
+	Kind           string
+	Ownership      SourceOwnership
+	Locator        Locator
 }
 
 type RegisterReferenceRequest struct {
-	CommandID                 string
-	ConfigRevision            seam.ConfigRevision
-	ReferenceID               string
-	AccountID                 string
-	SourceID                  string
-	Enabled                   bool
-	Grants                    []Grant
+	CommandID      string
+	ConfigRevision seam.ConfigRevision
+	ReferenceID    string
+	AccountID      string
+	SourceID       string
+	Enabled        bool
+	Grants         []Grant
 }
 
 type ResolveRequest struct {
-	ReferenceID               string
-	AccountID                 string
-	RouteInstanceID           string
-	RouteTypeID               string
-	Mode                      seam.ExecutionMode
-	ExpectedCredentialClass   string
-	ConfigRevision            seam.ConfigRevision
-	ExpectedGeneration        *int64
-	HistoricalGeneration      *int64
+	ReferenceID             string
+	AccountID               string
+	RouteInstanceID         string
+	RouteTypeID             string
+	Mode                    seam.ExecutionMode
+	ExpectedCredentialClass string
+	ConfigRevision          seam.ConfigRevision
+	ExpectedGeneration      *int64
+	HistoricalGeneration    *int64
 }
 
 type InvalidateRequest struct {
-	CommandID                 string
-	ConfigRevision            seam.ConfigRevision
-	ReferenceID               string
-	Reason                    string
+	CommandID      string
+	ConfigRevision seam.ConfigRevision
+	ReferenceID    string
+	Reason         string
 }
 
 type ReplaceSourceRequest struct {
-	CommandID              string
-	ConfigRevision         seam.ConfigRevision
-	SourceID               string
-	AccountID              string
-	Kind                   string
-	Ownership              SourceOwnership
-	Locator                Locator
+	CommandID      string
+	ConfigRevision seam.ConfigRevision
+	SourceID       string
+	AccountID      string
+	Kind           string
+	Ownership      SourceOwnership
+	Locator        Locator
 }
 
 type SourceRecord struct {
@@ -172,6 +172,5 @@ func (r Resolved) MarshalJSON() ([]byte, error) {
 type ConfigValidationRequest = seam.CredentialConfigValidationRequest
 
 // ConfigValidator is injected by the trusted ConfigAuthority join. It runs
-// before a mutation is applied and must be read-only/no-IO. The transaction
-// argument is retired and always nil.
+// before a mutation is applied and must be read-only/no-IO.
 type ConfigValidator func(context.Context, ConfigValidationRequest) error

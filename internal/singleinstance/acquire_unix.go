@@ -11,7 +11,7 @@ import (
 )
 
 // Acquire claims a data root with an exclusive lock file before startup can
-// open its ledger or Palace. The primary binds its local activation socket
+// open its data files or Palace. The primary binds its local activation socket
 // before returning; a secondary owns no descriptor and forwards separately.
 func acquireUnix(dataRoot string, log *slog.Logger) (*Holder, error) {
 	if log == nil {

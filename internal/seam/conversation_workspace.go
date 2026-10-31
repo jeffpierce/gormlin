@@ -24,7 +24,7 @@ type ConversationWorkspaceStore interface {
 }
 
 // ConversationWorkspaceReader is the message admission read seam. It is
-// optional for isolated callers; production composition supplies the ledger
+// optional for isolated callers; production composition supplies the
 // conversation store.
 type ConversationWorkspaceReader interface {
 	ReadConversationWorkspace(context.Context, OpaqueID) (ConversationWorkspace, error)

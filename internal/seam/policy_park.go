@@ -17,7 +17,7 @@ type PolicyParkPreparation struct {
 	Resume     *PolicyParkResume
 	Provider   *PolicyProviderContinuation
 	// ExistingOnly is stamped by usage on an idempotency read. It prevents
-	// creating a missing park after the original admission transaction.
+	// creating a missing park after the original admission.
 	ExistingOnly bool
 }
 
@@ -68,7 +68,7 @@ type PolicyParkReader interface {
 
 // PolicyParkAdmissionWriter is optional on isolated legacy usage stores. The
 // production host supplies preparation to this method for each pending boundary.
-// A reached ceiling and its checkpoint are committed in ONE usage transaction.
+// A reached ceiling and its checkpoint are committed in ONE usage write.
 type PolicyParkAdmissionWriter interface {
 	BeginPreparedAttempt(context.Context, UsageAttribution, PolicyParkPreparation) error
 }

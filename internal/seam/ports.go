@@ -180,7 +180,7 @@ type ClassificationEvidence struct {
 }
 
 // MessageStore is the durable message/conversation port. Implemented by
-// internal/conversation over the internal/ledger handles; consumed by
+// internal/conversation; consumed by
 // internal/message.
 //
 // GENERATION CAS SEMANTICS. The conversation authority owns the head and the
@@ -200,14 +200,14 @@ type MessageStore interface {
 	EnsureStandingMain(ctx context.Context) (Conversation, error)
 
 	// CommitCompleted commits a completed result and its receipt in one
-	// transaction and mints the new head.
+	// write and mints the new head.
 	//
 	// CAS: res.ConversationHeadID and res.ConversationGeneration carry the
 	// PRE-COMMIT head and generation the caller validated at acceptance. The
 	// store compares them against the durable row; on mismatch it commits
 	// nothing and returns a TypedError with CodeCommitConflict. On match it
 	// mints a new head, increments the generation, writes the receipt in the
-	// same transaction, and returns both in Commit. The caller then stamps
+	// same write, and returns both in Commit. The caller then stamps
 	// Commit's values onto the Result it emits, which is why the wire
 	// contract's "committed head for completed" is true only after this
 	// returns.

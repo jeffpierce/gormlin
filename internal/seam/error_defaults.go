@@ -79,7 +79,7 @@ var codeDefaults = []CodeDefault{
 	{Code: CodeAdmissionQueueFull, Status: CodeStatusAmendmentProposal, Phase: PhaseValidation, Retryability: RetrySafeAfterBackoff, Presentation: PresentationTransient,
 		Meaning: "A named admission lane's bounded queue is at capacity."},
 	{Code: CodeLedgerBusy, Status: CodeStatusAmendmentProposal, Phase: PhaseCommit, Retryability: RetryReconcileFirst, Presentation: PresentationOperatorAttention,
-		Meaning: "The operational ledger was busy at receipt-commit time."},
+		Meaning: "A stored write could not complete at receipt-commit time."},
 	{Code: CodeBridgeUnknownSchema, Status: CodeStatusAmendmentProposal, Phase: PhaseValidation, Retryability: RetryNever, Presentation: PresentationPolicyHold,
 		Meaning: "Inbound bridge message schema_version is not registered for its kind."},
 	{Code: CodeContextSummaryFailed, Status: CodeStatusAmendmentProposal, Phase: PhaseValidation, Retryability: RetryReconcileFirst, Presentation: PresentationOperatorAttention,

@@ -14,7 +14,7 @@ type UsageGroup struct {
 	EndedAt   *time.Time    `json:"ended_at"`
 }
 
-// Live is separately captured current-host state, not part of ledger revision.
+// Live is separately captured current-host state, not part of the usage history.
 type UsageLiveProjection struct {
 	AsOf             time.Time             `json:"as_of"`
 	Scope            string                `json:"scope"`

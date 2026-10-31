@@ -10,8 +10,8 @@ import (
 
 const accountPeriodBatchSize = 256
 
-// CaptureAccountPeriod streams canonical account attempts from a single read
-// transaction. It intentionally has no summary API's 10,000-row ceiling.
+// CaptureAccountPeriod streams canonical account attempts from a single pinned
+// snapshot. It intentionally has no summary API's 10,000-row ceiling.
 func (s *Store) CaptureAccountPeriod(ctx context.Context, q seam.UsageAccountPeriodQuery, consume func([]seam.UsageAttemptView) error) (seam.UsageScopeSnapshot, error) {
 	if q.AccountID == "" || q.VendorID == "" || consume == nil || !utc(q.WindowStart) || !utc(q.WindowEnd) || !q.WindowEnd.After(q.WindowStart) {
 		return seam.UsageScopeSnapshot{}, errors.New("usage account-period capture requires exact account, vendor, and nonempty UTC bounds")

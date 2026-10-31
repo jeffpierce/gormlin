@@ -133,7 +133,7 @@ func providerModelsExecute(ctx context.Context, schema string, request providerM
 	var failure *modeldiscovery.Error
 	if errors.As(refreshErr, &failure) && failure.Cause == "persistence_failed" {
 		// A returned terminal result is not necessarily a durable receipt when
-		// persistence failed. Only the matching ledger observation may replace it.
+		// persistence failed. Only the matching stored observation may replace it.
 		if snapshot.LatestAttempt == nil || snapshot.LatestAttempt.ID != reply.Refresh.ID {
 			return reply, refreshErr
 		}

@@ -54,7 +54,7 @@ func (h *Host) executeRunLanding(task string, proposal Proposal) {
 				item.State = "uncertain"
 			}
 		}
-		// A failed ledger write after an effect must leave the durable pre-ref
+		// A failed save after an effect must leave the durable pre-ref
 		// receipt intact; stop instead of overwriting/repeating another effect.
 		settle, stop := context.WithTimeout(context.Background(), 5*time.Second)
 		err := h.saveRunEffects(settle, task, proposal, receipt)

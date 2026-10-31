@@ -10,7 +10,7 @@ import (
 
 // Project the feedback item's actual shared inbox operation without copying
 // provider or response bodies into the review receipt.
-func (a *FeedbackAuthority) observeExecutionTx(ctx context.Context, resource FeedbackResource) (seam.ReviewFeedbackReceipt, error) {
+func (a *FeedbackAuthority) observeExecution(ctx context.Context, resource FeedbackResource) (seam.ReviewFeedbackReceipt, error) {
 	out := resource.Delivery
 	if a == nil || a.conversations == nil || out.WorkOriginID == "" {
 		return out, errors.New("review: feedback inbox observation is unavailable")

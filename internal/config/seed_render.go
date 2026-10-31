@@ -30,7 +30,6 @@ func renderedSources(cfg Config, from map[string]string) []Source {
 		{field: "DataRoot", value: cfg.DataRoot},
 		{field: "DebugModules", value: renderDebug(cfg.DebugModules)},
 		{field: "SkillsDirectories", value: renderSkillsDirectories(cfg)},
-		{field: "LedgerPath", value: cfg.LedgerPath},
 		{field: "ShellUDF", value: cfg.ShellUDF},
 		{field: "CodexHome", value: cfg.CodexHome},
 		{field: "ClaudeCredentialsPath", value: cfg.ClaudeCredentialsPath},

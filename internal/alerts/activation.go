@@ -58,7 +58,7 @@ type Activation struct {
 // Run, task and attempt coordinates are included when the event has them.
 //
 // It carries no credential, no token, no transcript or page body, and no
-// free-form provider message: only durable ledger coordinates.
+// free-form provider message: only durable event coordinates.
 func ToastLaunchArgument(event seam.AlertEvent) string {
 	identity := url.Values{}
 	identity.Set("event_id", event.ID)

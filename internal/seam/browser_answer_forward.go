@@ -1,7 +1,7 @@
 package seam
 
 // BrowserAnswerForward qualifies an ordinary GUI message send. The admission
-// transaction verifies source content and the captured standing route.
+// step verifies source content and the captured standing route.
 type BrowserAnswerForward struct {
 	AnswerID              string   `json:"answer_id"`
 	StandingRouteID       OpaqueID `json:"standing_route_id"`

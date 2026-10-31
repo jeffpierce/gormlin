@@ -15,7 +15,6 @@ type BuildPaths struct {
 	ReleaseDir     string
 	DataRoot       string
 	DataRootSource string
-	LedgerPath     string
 	LogDir         string
 }
 
@@ -70,12 +69,11 @@ func BuildSection(paths BuildPathsReader) SectionReader {
 		identity.CEFDir = rootPaths.ReleaseDir
 		identity.DataRoot = rootPaths.DataRoot
 		identity.DataRootSource = rootPaths.DataRootSource
-		identity.LedgerPath = rootPaths.LedgerPath
 		identity.LogDir = rootPaths.LogDir
 		for key, value := range map[string]string{
 			"cef_dir": identity.CEFDir, "data_root": identity.DataRoot,
-			"data_root_source": identity.DataRootSource, "ledger_path": identity.LedgerPath,
-			"log_dir": identity.LogDir,
+			"data_root_source": identity.DataRootSource,
+			"log_dir":          identity.LogDir,
 		} {
 			if strings.TrimSpace(value) == "" {
 				identity.Unavailable[key] = "Root path source returned no value."
@@ -89,7 +87,7 @@ func BuildSection(paths BuildPathsReader) SectionReader {
 }
 
 func markPathsUnavailable(identity *seam.BuildIdentity, reason string) {
-	for _, key := range []string{"cef_dir", "data_root", "data_root_source", "ledger_path", "log_dir"} {
+	for _, key := range []string{"cef_dir", "data_root", "data_root_source", "log_dir"} {
 		identity.Unavailable[key] = reason
 	}
 }

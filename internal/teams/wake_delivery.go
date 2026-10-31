@@ -63,7 +63,7 @@ func (s *Store) queueWake(ctx context.Context, message Message, delivery Deliver
 }
 
 func (s *Store) OpenProducer(ctx, lifetime context.Context, resourceID seam.OpaqueID) (*conversation.WorkProducer, seam.WorkProducerIdentity, error) {
-	if s == nil || s.ledger == nil || s.conversations == nil || lifetime == nil || resourceID == "" {
+	if s == nil || s.homes == nil || s.conversations == nil || lifetime == nil || resourceID == "" {
 		return nil, seam.WorkProducerIdentity{}, fmt.Errorf("teams: delivery producer authority unavailable")
 	}
 	s.mu.Lock()

@@ -42,7 +42,7 @@ func (c Config) validateBase() error {
 	if !filepath.IsAbs(c.DataRoot) {
 		return &FieldError{Field: "DataRoot", Reason: "must be an absolute path"}
 	}
-	paths := []struct{ name, value string }{{"LedgerPath", c.LedgerPath}, {"ShellUDF", c.ShellUDF}, {"CodexHome", c.CodexHome}, {"ClaudeCredentialsPath", c.ClaudeCredentialsPath}}
+	paths := []struct{ name, value string }{{"ShellUDF", c.ShellUDF}, {"CodexHome", c.CodexHome}, {"ClaudeCredentialsPath", c.ClaudeCredentialsPath}}
 	for _, path := range paths {
 		if !filepath.IsAbs(path.value) {
 			return &FieldError{Field: path.name, Reason: "must be an absolute path"}

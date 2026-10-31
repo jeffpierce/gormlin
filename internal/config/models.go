@@ -13,22 +13,22 @@ const (
 	// ModelSourceConfig means the gormlin config file's operator override
 	// for the binding was set and used.
 	ModelSourceConfig ModelSource = "config"
-	// ModelSourceLedger means catalog.Bindings' operator-selected
-	// vendor_model_id (provider-model-binding-ledger.v1.json) was used
+	// ModelSourceCatalog means catalog.Bindings' operator-selected
+	// vendor_model_id (provider-model-binding-catalog.v1.json) was used
 	// because no config override was set.
-	ModelSourceLedger ModelSource = "ledger"
+	ModelSourceCatalog ModelSource = "catalog"
 )
 
 // ResolvedModel is one binding's resolved vendor model id plus the layer that
 // supplied it, ready for the boot receipt line
-// "binding=… model=… source=config|ledger".
+// "binding=… model=… source=config|catalog".
 type ResolvedModel struct {
 	ModelID string
 	Source  ModelSource
 }
 
 // ModelSelectionError reports that a binding has no model id after checking
-// both the config override and the ledger. It names the binding and the
+// both the config override and the catalog. It names the binding and the
 // config key an operator (or, later, onboarding) can set to resolve it.
 type ModelSelectionError struct {
 	Binding   catalog.SelectionOrder
@@ -37,7 +37,7 @@ type ModelSelectionError struct {
 
 func (e *ModelSelectionError) Error() string {
 	return fmt.Sprintf(
-		"config: no model id for binding %q; set %s, or resolve the ledger's vendor_model_id",
+		"config: no model id for binding %q; set %s, or resolve the catalog's vendor_model_id",
 		e.Binding, e.ConfigKey,
 	)
 }
@@ -52,9 +52,9 @@ func (e *ModelSelectionError) Error() string {
 //     operator may set it by hand in the gormlin config file. See
 //     configKeyFor for the exact key per binding, registered in
 //     contracts/catalog/config-field-catalog.v1.json.
-//  2. the ledger's operator-selected vendor_model_id — whatever
+//  2. the catalog's operator-selected vendor_model_id — whatever
 //     catalog.FirstBinding()/catalog.FastFollowBinding() already return from
-//     contracts/catalog/provider-model-binding-ledger.v1.json. As of commit
+//     contracts/catalog/provider-model-binding-catalog.v1.json. As of commit
 //     6bc0e06 both Q06 bindings carry an explicit, non-null value here
 //     (claude-sonnet-5, gpt-5.6-luna), so this layer is normally sufficient
 //     on its own.
@@ -71,12 +71,12 @@ func ResolveModel(binding catalog.SelectionOrder, operatorOverride string) (Reso
 		return ResolvedModel{ModelID: operatorOverride, Source: ModelSourceConfig}, nil
 	}
 
-	b, err := ledgerBinding(binding)
+	b, err := catalogBinding(binding)
 	if err != nil {
 		return ResolvedModel{}, fmt.Errorf("config: resolve %s binding for model lookup: %w", binding, err)
 	}
 	if b.Coordinate.VendorModelID != "" {
-		return ResolvedModel{ModelID: b.Coordinate.VendorModelID, Source: ModelSourceLedger}, nil
+		return ResolvedModel{ModelID: b.Coordinate.VendorModelID, Source: ModelSourceCatalog}, nil
 	}
 
 	return ResolvedModel{}, &ModelSelectionError{Binding: binding, ConfigKey: key}
@@ -97,9 +97,9 @@ func configKeyFor(binding catalog.SelectionOrder) (string, error) {
 	}
 }
 
-// ledgerBinding looks up the ledger's resolved binding for the given
+// catalogBinding looks up the catalog's resolved binding for the given
 // selection order, using the same lookups Defaults() already calls.
-func ledgerBinding(binding catalog.SelectionOrder) (catalog.ModelBinding, error) {
+func catalogBinding(binding catalog.SelectionOrder) (catalog.ModelBinding, error) {
 	switch binding {
 	case catalog.SelectionFirst:
 		return catalog.FirstBinding()

@@ -8,7 +8,7 @@ func (b *book) proposal(id, principal string) (*proposalRow, error) {
 			return p, nil
 		}
 	}
-	return nil, errNoRow
+	return nil, errNotFound
 }
 
 func (b *book) proposalByCall(operation, call string) *proposalRow {
@@ -35,7 +35,7 @@ func (b *book) actionByTask(task string) (*actionRow, error) {
 			return a, nil
 		}
 	}
-	return nil, errNoRow
+	return nil, errNotFound
 }
 
 // latestAction is the newest action of one of the kinds on a proposal.
@@ -51,7 +51,7 @@ func (b *book) latestAction(proposalID, principal string, kinds ...string) (*act
 			}
 		}
 	}
-	return nil, errNoRow
+	return nil, errNotFound
 }
 
 func (b *book) countActions(proposalID string, states ...string) int {

@@ -45,7 +45,7 @@ func (s *Store) loadChannelsLocked() error {
 		return nil
 	}
 	var doc teamsDoc
-	found, err := s.ledger.Settings.Read(channelsSection, &doc)
+	found, err := s.homes.Settings.Read(channelsSection, &doc)
 	if err != nil {
 		return fmt.Errorf("teams: read saved channels: %w", err)
 	}
@@ -68,7 +68,7 @@ func (s *Store) persistChannelsLocked(recs []*channelRec) error {
 		doc.Channels = append(doc.Channels, savedChannel{ChannelID: r.ch.ChannelID, PrincipalID: r.principal, Sequence: r.ch.Sequence,
 			Name: r.ch.Name, State: r.ch.State, CreatedAt: r.ch.CreatedAt, UpdatedAt: r.ch.UpdatedAt, Members: r.ch.MemberAgentIDs})
 	}
-	if err := s.ledger.Settings.Write(channelsSection, doc); err != nil {
+	if err := s.homes.Settings.Write(channelsSection, doc); err != nil {
 		return fmt.Errorf("teams: save channels: %w", err)
 	}
 	return nil
@@ -106,7 +106,7 @@ func (s *Store) allChannelsLocked(principal string) ([]NamedChannel, error) {
 }
 
 func (s *Store) GetChannel(ctx context.Context, principalID, channelID string) (NamedChannel, error) {
-	if s == nil || s.ledger == nil || principalID == "" || channelID == "" {
+	if s == nil || s.homes == nil || principalID == "" || channelID == "" {
 		return NamedChannel{}, ErrChannelMissing
 	}
 	s.mu.Lock()
@@ -119,7 +119,7 @@ func (s *Store) GetChannel(ctx context.Context, principalID, channelID string) (
 }
 
 func (s *Store) ListChannels(ctx context.Context, principalID string, after int64, limit int, includeArchived bool) (ChannelList, error) {
-	if s == nil || s.ledger == nil || principalID == "" || after < 0 {
+	if s == nil || s.homes == nil || principalID == "" || after < 0 {
 		return ChannelList{}, ErrChannelValidation
 	}
 	if limit == 0 {
