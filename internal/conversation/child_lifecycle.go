@@ -12,17 +12,35 @@ import (
 const ChildJobKind = childJobKind
 
 // JobDropped forgets an archived or deleted child assignment so the worker
-// roster no longer lists it. Live work-origin authority is untouched: a child
-// can only be archived once it has ended.
+// roster no longer lists it. Every in-process copy goes with it: the origin in
+// the work registry and live control, and the child's results, publications,
+// refusals and stop receipt. JobRestored brings back the assignment and its
+// origin; results end with the process anyway.
 func (s *Store) JobDropped(id string) {
 	st, err := s.children()
 	if err != nil {
 		childLog(s).Error("conversation.child.drop_failed", "module", "conversation", "job_id", id, "cause", err.Error())
 		return
 	}
+	origin := seam.OpaqueID(id)
 	st.mu.Lock()
-	delete(st.origins, seam.OpaqueID(id))
+	delete(st.origins, origin)
+	for rid, r := range st.results {
+		if r.ChildWorkOriginID == origin {
+			delete(st.results, rid)
+			delete(st.published, rid)
+		}
+	}
+	kept := st.refusals[:0]
+	for _, r := range st.refusals {
+		if r.ChildWorkOriginID != origin {
+			kept = append(kept, r)
+		}
+	}
+	st.refusals = kept
+	delete(st.stops, origin)
 	st.mu.Unlock()
+	forgetWorkOrigin(origin)
 	childLog(s).Info("conversation.child.assignment_dropped", "module", "conversation", "job_id", id)
 }
 

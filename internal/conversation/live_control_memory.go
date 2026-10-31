@@ -74,3 +74,14 @@ func ForgetOperation(operation seam.OpaqueID) {
 	defer factsMu.Unlock()
 	delete(opFacts, operation)
 }
+
+// forgetWorkOrigin drops an origin from the work registry and from live
+// control, so an archived or deleted child is no longer a known producer.
+func forgetWorkOrigin(originID seam.OpaqueID) {
+	work.mu.Lock()
+	delete(work.origins, originID)
+	work.mu.Unlock()
+	factsMu.Lock()
+	delete(workOriginsKnown, originID)
+	factsMu.Unlock()
+}
