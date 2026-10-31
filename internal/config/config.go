@@ -101,9 +101,6 @@ type Config struct {
 	MemoryEmbeddingTimeout   int      `json:"MemoryEmbeddingTimeout,omitempty"`
 	// Nil marks a legacy snapshot; explicit zero settings remain distinguishable.
 	ContextCompaction *seam.ContextCompactionSettings `json:"ContextCompaction,omitempty"`
-	// CronEnabled is the global heartbeat occurrence master switch. Nil is a
-	// pre-switch snapshot and preserves its prior per-schedule behavior.
-	CronEnabled *bool `json:"CronEnabled,omitempty"`
 	// PalaceToolFaces is the `palace_tool_faces` list: one entry per Palace tool
 	// face, each with its ID, listen address, served families, hook flag and
 	// per-database access table (docs/contracts/palace-face-access.md section 3).
@@ -180,8 +177,6 @@ func (e *FieldError) Error() string {
 // running old app at ~/.gormlin.
 func Defaults() Config {
 	cfg := PathDefaults()
-	cronEnabled := false
-	cfg.CronEnabled = &cronEnabled
 	cfg.BrowserHomepage = defaultBrowserHomepage
 	cfg.BrowserSearchURLPrefix = defaultBrowserSearchURLPrefix
 	cfg.BrowserSidebarWidth = defaultBrowserSidebarWidth

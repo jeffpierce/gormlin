@@ -96,6 +96,7 @@ func OpenAuthorityWithOptions(ctx context.Context, l *homes.Homes, seed Config, 
 		if err != nil {
 			return nil, err
 		}
+		warnObsoleteStoredCronKey(log, raw)
 	}
 	changed := !found
 	var upgraded bool

@@ -25,12 +25,6 @@ func (s *Service) tickSchedule(schedule seam.HeartbeatSchedule, now time.Time) {
 		s.Logger.Warn("heartbeat.master_read_failed", "module", "heartbeat", "schedule_id", schedule.ScheduleID, "cause", err.Error())
 		return
 	}
-	if !snapshot.Config.CronSchedulerEnabled() {
-		cancel()
-		s.noteSchedulerOff(schedule, snapshot.Revision, now)
-		return
-	}
-	s.noteSchedulerOn(schedule, now)
 	prepared, prepareErr := s.Configuration.PrepareStandingAgent(ctx, snapshot.Revision, schedule.StandingAgentID)
 	cancel()
 	// A slow Palace read must not consume the claim's whole budget. Even when

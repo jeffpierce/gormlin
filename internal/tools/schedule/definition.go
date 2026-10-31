@@ -11,7 +11,7 @@ const ToolName = "schedule"
 const inputSchema = `{
   "type":"object",
   "properties":{
-    "action":{"type":"string","enum":["list","create","update"]},
+    "action":{"type":"string","enum":["list","create","update","pause_all","resume_all"]},
     "schedule_id":{"type":"string","minLength":1},
     "interval_seconds":{"type":"integer","minimum":30,"maximum":31536000},
     "cron":{"type":"string","minLength":1},
@@ -29,8 +29,8 @@ func Definition() tools.ToolDefinition {
 			"(a 5-field expression \"minute hour day-of-month month day-of-week\" in the machine's local time zone; fields accept *, numbers, lists a,b, ranges a-b and steps */n; day-of-week is 0-6 with 0 = Sunday; " +
 			"when both day fields are restricted either may match; a local time skipped by a DST change does not fire that day). " +
 			"list returns every schedule with its timing, enabled flag and next_due_at. create takes prompt, exactly one of interval_seconds or cron, and enabled (default false). " +
-			"update takes schedule_id and any of prompt, enabled, and one of interval_seconds or cron (setting one replaces the other). A paused (enabled=false) schedule never fires. " +
-			"Schedules only fire while the operator's cron scheduler master switch is on; list does not show that switch, so tell the operator if a due schedule is not running.",
+			"update takes schedule_id and any of prompt, enabled, and one of interval_seconds or cron (setting one replaces the other). A paused (enabled=false) schedule never fires; its paused_by is \"operator\" (paused individually) or \"pause_all\". " +
+			"pause_all disables every enabled schedule (all agents, not only yours) and returns {changed, schedule_ids}; resume_all re-enables exactly the ones pause_all paused and leaves individually paused ones paused.",
 		InputSchema: json.RawMessage(inputSchema),
 	}
 }

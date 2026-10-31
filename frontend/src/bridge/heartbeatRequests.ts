@@ -1,4 +1,4 @@
-import { HEARTBEAT_CONTROL, type HeartbeatCreate, type HeartbeatUpdate, type HeartbeatPrepared, type HeartbeatSchedule, type HeartbeatOccurrence, type HeartbeatRelease, type HeartbeatExecutionObservation } from './heartbeatWire';
+import { HEARTBEAT_CONTROL, type HeartbeatCreate, type HeartbeatUpdate, type HeartbeatPrepared, type HeartbeatSchedule, type HeartbeatOccurrence, type HeartbeatRelease, type HeartbeatBulkResult, type HeartbeatExecutionObservation } from './heartbeatWire';
 
 type Request = (kind: string, schema: string, payload: Record<string, unknown>, replies: readonly string[], deadlineMs?: number) => Promise<unknown>;
 type ObjectValue = Record<string, unknown>;
@@ -76,6 +76,11 @@ function occurrence(v: unknown, id: string): HeartbeatOccurrence {
   providerProvenance(o);
   return o as unknown as HeartbeatOccurrence;
 }
+function bulk(r: ObjectValue): HeartbeatBulkResult {
+  const result = object(r.result);
+  if (!count(result.changed) || !Array.isArray(result.schedule_ids) || result.schedule_ids.length !== result.changed || !result.schedule_ids.every(text)) return invalid();
+  return result as unknown as HeartbeatBulkResult;
+}
 export function heartbeatRequests(request: Request) {
   const call = async (kind: string, action: string, payload: ObjectValue = {}) => {
     const r = object(await request(kind, HEARTBEAT_CONTROL, { action, ...payload }, [HEARTBEAT_CONTROL]));
@@ -124,6 +129,8 @@ export function heartbeatRequests(request: Request) {
     },
     heartbeatCreate: (command: HeartbeatCreate) => mutate('create', command),
     heartbeatUpdate: (command: HeartbeatUpdate) => mutate('update', command),
+    async heartbeatPauseAll(): Promise<HeartbeatBulkResult> { return bulk(await call('command', 'pause_all')); },
+    async heartbeatResumeAll(): Promise<HeartbeatBulkResult> { return bulk(await call('command', 'resume_all')); },
     async heartbeatRelease(command: HeartbeatRelease, schedule_id: string) {
       const r = await call('command', 'release', { release: command });
       const o = occurrence(r.occurrence, schedule_id);

@@ -58,8 +58,12 @@ func Handler(cfg Config) tools.RichHandler {
 			out, err = create(ctx, cfg, agent, p)
 		case "update":
 			out, err = update(ctx, cfg, p)
+		case "pause_all":
+			out, err = cfg.Control.PauseAll(ctx, cfg.Endpoint)
+		case "resume_all":
+			out, err = cfg.Control.ResumeAll(ctx, cfg.Endpoint)
 		default:
-			err = errors.New(`schedule action must be "list", "create" or "update"`)
+			err = errors.New(`schedule action must be "list", "create", "update", "pause_all" or "resume_all"`)
 		}
 		if err != nil {
 			log.Warn("schedule tool refused", "action", p.Action, "schedule_id", p.ScheduleID, "agent_id", agent, "cause", err.Error())
@@ -75,6 +79,7 @@ type view struct {
 	IntervalSeconds int64         `json:"interval_seconds,omitempty"`
 	Cron            string        `json:"cron,omitempty"`
 	Enabled         bool          `json:"enabled"`
+	PausedBy        string        `json:"paused_by,omitempty"`
 	NextDueAt       time.Time     `json:"next_due_at"`
 	LastHoldReason  string        `json:"last_hold_reason,omitempty"`
 	Prompt          string        `json:"prompt"`
@@ -85,7 +90,7 @@ func viewOf(s seam.HeartbeatSchedule) view {
 	for _, b := range s.Prompt.Blocks {
 		text += b.Text
 	}
-	return view{ScheduleID: s.ScheduleID, IntervalSeconds: s.IntervalSeconds, Cron: s.Cron, Enabled: s.Enabled,
+	return view{ScheduleID: s.ScheduleID, IntervalSeconds: s.IntervalSeconds, Cron: s.Cron, Enabled: s.Enabled, PausedBy: s.PausedBy,
 		NextDueAt: s.NextDueAt.Local(), LastHoldReason: s.LastHoldReason, Prompt: text}
 }
 

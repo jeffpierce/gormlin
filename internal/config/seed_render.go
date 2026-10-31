@@ -44,7 +44,6 @@ func renderedSources(cfg Config, from map[string]string) []Source {
 		{field: "Composer", value: fmt.Sprintf("send_hold_ms=%d", composerSettings(cfg).SendHoldMS)},
 		{field: "ShowThinkingByDefault", value: fmt.Sprintf("%t", !cfg.HideThinkingByDefault)},
 		{field: "BrowserSidebarCollapsedByDefault", value: fmt.Sprintf("%t", cfg.BrowserTrailCollapsedByDefault)},
-		{field: "CronEnabled", value: fmt.Sprintf("%t", cfg.CronSchedulerEnabled())},
 		{field: "Onboarding", value: cfg.Onboarding},
 		{field: "PageAccessibilityPolicy", value: cfg.PageAccessibilityPolicy},
 		{field: "MaxTokens", value: fmt.Sprintf("%d", cfg.MaxTokens)},

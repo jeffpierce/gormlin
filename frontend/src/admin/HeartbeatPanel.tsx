@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { HeartbeatCreate, HeartbeatUpdate, HeartbeatSchedule, HeartbeatOccurrence, HeartbeatRelease } from '../bridge/heartbeatWire';
+import { HeartbeatPauseAll } from './HeartbeatPauseAll';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
 import { canReleaseOccurrence, executionLabel } from './heartbeatExecution';
@@ -8,7 +9,6 @@ import { HeartbeatScheduleHeader, HeartbeatScheduleReadback } from './HeartbeatS
 import { heartbeatSettingsFromSchedule } from './heartbeatScheduleSettings';
 import { HeartbeatTimingFields } from './HeartbeatTimingFields';
 import { timingFromForm, timingKindOf, timingLabel, type TimingKind } from './heartbeatTiming';
-import { HeartbeatSchedulerGate, useCronScheduler } from './HeartbeatSchedulerGate';
 import './heartbeat.css';
 
 type Pending = { readonly action: 'create'; readonly command: HeartbeatCreate } | { readonly action: 'update'; readonly command: HeartbeatUpdate }
@@ -63,8 +63,6 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
   const [readError, setReadError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [editing, setEditing] = useState<HeartbeatSchedule | null>(null);
-  const cron = useCronScheduler(client);
-  const cronOff = cron.enabled === false;
   const live = useRef(true);
   const readGeneration = useRef(0);
   const mutationEpoch = useRef(0);
@@ -155,7 +153,7 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
       mutationInFlight.current = false;
       setReadError(null);
       setSchedules((old) => [...(old ?? []).filter((s) => s.schedule_id !== saved.schedule_id), saved]);
-      setStatus(`${saved.enabled ? 'Enabled' : 'Paused'} heartbeat saved at revision ${saved.revision}. ${!saved.enabled ? 'Already queued or accepted work is unchanged.' : cronOff ? 'It will not run while the cron scheduler is off; turn the scheduler on above.' : 'The host will admit work when it is due and qualified.'}`);
+      setStatus(`${saved.enabled ? 'Enabled' : 'Paused'} heartbeat saved at revision ${saved.revision}. ${!saved.enabled ? 'Already queued or accepted work is unchanged.' : 'The host will admit work when it is due and qualified.'}`);
       if (attempt.action === 'create') { setPrompt(''); setEnabled(false); }
       setEditing(null);
     } catch (e) {
@@ -238,14 +236,14 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
   };
   return <section className="heartbeat" aria-label="Agent heartbeats">
     <HeartbeatScheduleHeader />
-    <HeartbeatSchedulerGate cron={cron} />
+    <HeartbeatPauseAll client={client} version={schedules} onChanged={() => void observe()} />
     {error && <p role="alert" className="heartbeat__error">{error}</p>}
     {readError && <p role="alert" className="heartbeat__error">{readError}</p>}
     {status && <p role="status">{status}</p>}
     <div className="heartbeat__actions"><button type="button" disabled={busy} onClick={() => { setError(null); void observe(); }}>Refresh heartbeats</button></div>
     {schedules === null ? <p>{readError ? 'Refresh to try reading saved heartbeats again.' : 'Reading saved heartbeats…'}</p> : schedules.length === 0 ? <p>No heartbeats configured for this agent.</p> : schedules.map((s) => { const holdReason = activeHoldReason(s, history[s.schedule_id]?.occurrences); return <article key={s.schedule_id} className="heartbeat__schedule">
-      <div className="heartbeat__heading"><StatusIndicator state={holdReason || (s.enabled && cronOff) ? stateFor('holding') : stateFor('unknown')} showWord={false} /><strong>{!s.enabled ? 'Paused' : cronOff ? 'Enabled · not running (cron scheduler off)' : 'Enabled'}</strong><span>{timingLabel(s)}</span></div>
-      <p>{!s.enabled ? 'Saved due time' : cronOff ? (Date.parse(s.next_due_at) <= Date.now() ? 'Due since' : 'Would be due') : 'Next due'}: {when(s.next_due_at)}{s.enabled && cronOff ? ' — runs once after the cron scheduler is turned on' : ''}</p>
+      <div className="heartbeat__heading"><StatusIndicator state={holdReason ? stateFor('holding') : stateFor('unknown')} showWord={false} /><strong>{!s.enabled ? (s.paused_by === 'pause_all' ? 'Paused by Pause all' : 'Paused') : 'Enabled'}</strong><span>{timingLabel(s)}</span></div>
+      <p>{!s.enabled ? 'Saved due time' : 'Next due'}: {when(s.next_due_at)}</p>
       <HeartbeatScheduleReadback schedule={s} />
       <p className="heartbeat__prompt">{s.prompt.blocks.map((b) => b.text ?? '').join('\n')}</p>
       {holdReason && <p className="heartbeat__error">Held: {holdReason.replace(/_/g, ' ')}</p>}

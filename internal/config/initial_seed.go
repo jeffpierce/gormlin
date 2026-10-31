@@ -29,7 +29,6 @@ func PathDefaults() Config {
 		panic(err)
 	}
 	contextCompaction := seam.DefaultContextCompactionSettings()
-	cronEnabled := false
 	return Config{DataRoot: root,
 		ShellUDF: filepath.Join(root, "shell-udf"), CodexHome: filepath.Join(home, ".codex"),
 		ClaudeCredentialsPath:   filepath.Join(home, ".claude", ".credentials.json"),
@@ -40,13 +39,7 @@ func PathDefaults() Config {
 		LoggingRetentionBudgetBytes: defaultLoggingRetentionBudgetBytes,
 		BrowserSearchURLPrefix:      defaultBrowserSearchURLPrefix, BrowserSidebarWidth: defaultBrowserSidebarWidth,
 		MaxTokens: defaultMaxTokens, ThinkingLevel: defaultThinkingLevel, Temperature: defaultTemperature,
-		ContextCompaction: &contextCompaction, CronEnabled: &cronEnabled}
-}
-
-// CronSchedulerEnabled keeps pre-master snapshots running as they did before
-// this field existed. Fresh defaults carry an explicit false pointer.
-func (c Config) CronSchedulerEnabled() bool {
-	return c.CronEnabled == nil || *c.CronEnabled
+		ContextCompaction: &contextCompaction}
 }
 
 func freshEmptyProviderSeed(seed Config) Config {

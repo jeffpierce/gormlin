@@ -56,10 +56,6 @@ func applyPatch(c Config, cmd seam.ConfigApplyCommand) (Config, error) {
 		if general.BrowserSidebarWidth != nil {
 			c.BrowserSidebarWidth = *general.BrowserSidebarWidth
 		}
-		if general.CronEnabled != nil {
-			enabled := *general.CronEnabled
-			c.CronEnabled = &enabled
-		}
 	}
 	// The retired single-face patch is refused by name, never silently applied or
 	// read as a whole list.
