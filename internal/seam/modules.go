@@ -50,6 +50,10 @@ const (
 	ModuleBrowserWebMCP  ModuleName = "browser.webmcp"
 	ModuleComputer       ModuleName = "computer"
 	ModuleSingleInstance ModuleName = "singleinstance"
+	// ModuleTeams is Teams channels, wakes and reply posting; ModuleDiscord is
+	// the operator DM gateway. Both tagged records before they could be selected.
+	ModuleTeams   ModuleName = "teams"
+	ModuleDiscord ModuleName = "discord"
 	// Capability owners whose records were already tagged with these names but
 	// could not be selected: an unregistered name is rejected by --debug and its
 	// Info records were reachable only through --debug=all. A selected module
@@ -121,6 +125,8 @@ var registry = []ModuleName{
 	ModuleBrowserWebMCP,
 	ModuleComputer,
 	ModuleSingleInstance,
+	ModuleTeams,
+	ModuleDiscord,
 	ModulePalace,
 	ModulePalaceRecall,
 	ModulePalaceSimilarity,

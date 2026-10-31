@@ -64,6 +64,7 @@ func (d *teamsDirectory) Snapshot(ctx context.Context) (teams.DirectorySnapshot,
 }
 
 func composeTeamsAuthority(configAuthority *config.Authority, conversations *conversation.Store, l *homes.Homes, inventory *modeldiscovery.Authority, endpoint *seam.SurfaceEndpoint, log *slog.Logger) *teams.Host {
+	log = log.With("module", string(seam.ModuleTeams))
 	directory := &teamsDirectory{config: configAuthority, conversations: conversations}
 	store := teams.NewStore(l, log)
 	store.SetConversationStore(conversations)
