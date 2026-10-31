@@ -114,7 +114,9 @@ func (s *Store) AdmitChannelSnapshot(ctx context.Context, req MessageRequest, re
 			if settleErr := s.Settle(ctx, delivery.DeliveryID, DeliveryReceipt{State: DeliveryFailed, Error: "wake_admission_failed: " + wakeErr.Error()}); settleErr != nil {
 				return Message{}, nil, settleErr
 			}
+			continue
 		}
+		go s.watchDelivery(PendingDelivery{Message: message, Delivery: delivery})
 	}
 	return s.LoadByID(ctx, message.MessageID)
 }
