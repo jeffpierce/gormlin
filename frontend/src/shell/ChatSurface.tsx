@@ -39,6 +39,9 @@ import { retiredModelFailureOperations } from './retiredModelFailure';
 import { waitingReplyFor } from './conversationWaitingReply';
 import { withParkedRuling } from './parkedWaitingReply';
 import { usePolicyParks } from '../control-plane/usePolicyParks';
+import { usePlanSurface } from './usePlanSurface';
+import { PlanSurfaceContext } from './planSurface';
+import { TodoChecklist } from './TodoList';
 
 type Controller = ReturnType<typeof useConversationControllers>;
 type ModelPicker = ReturnType<typeof useComposerModelOptions>;
@@ -95,6 +98,8 @@ export function ChatSurface({
     if (scan.seeded && fresh.length > 0) void modelPicker.load();
     scan.seeded = true;
   }, [conversationId, host.messages, modelPicker.load]);
+  const planSurface = usePlanSurface(host.client, Boolean(host.ready), conversationId, transcriptContentRevision,
+    (host.active?.liveOperations.length ?? 0) > 0, accessTier ?? null, defaultPermissionTier ?? null, (text) => host.send(text, false));
   const chatTabs = host.tabs;
   const focusReporter = useMemo(() => createUIEventReporter((event) => host.client.uiEvent(event)), [host.client]);
   useEffect(() => () => focusReporter.dispose(), [focusReporter]);
@@ -119,6 +124,7 @@ export function ChatSurface({
   });
   return (
     <SurfaceErrorBoundary surface="chat">
+    <PlanSurfaceContext.Provider value={planSurface}>
     <div className="layout__chat-surface" data-focus-zone="chat" data-context-menu-pane={conversationId}>
       {!compact ? <ChatTabStrip
           tabs={chatTabs}
@@ -160,6 +166,8 @@ export function ChatSurface({
           {compact && controlPanels.inlineReview && <div className="layout__inlineReview">{controlPanels.inlineReview.content}</div>}
         </TranscriptViewport>
       </div>
+      {planSurface.error && <TranscriptLocalNotice message={planSurface.error} />}
+      <TodoChecklist items={planSurface.state?.todo ?? []} />
       <Composer
         onSend={(text, interrupt) => host.send(text, interrupt)}
         onStop={() => runConversationAction(host.inbox.stop())}
@@ -188,6 +196,7 @@ export function ChatSurface({
         renderUsageStrip={(settings) => <UsageStrip {...usage.stripProps} composerSettings={settings} onUsageDetail={usage.open} detailButtonRef={usage.triggerRef} />}
       />
     </div>
+    </PlanSurfaceContext.Provider>
     </SurfaceErrorBoundary>
   );
 }

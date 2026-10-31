@@ -20,8 +20,11 @@ export function useAccessTierMutation(client: HostClient, conversationId: string
     if (!id || current === null) return;
     const commandId = crypto.randomUUID();
     setState({ conversationId: id, busy: true, error: null });
-    void client.applyConfig({ command_id: commandId, expected_revision: current.config_revision,
-      patch: { conversation_permission_tier: { conversation_id: id, ...(tier === null ? {} : { tier }) } } })
+    // Leaving for Plan remembers the explicit tier being left, so approving a plan can restore it.
+    const remember = tier === 'plan' && current.tier !== 'plan'
+      ? client.recordPlanReturnTier(id, current.source === 'conversation' ? current.tier : '') : Promise.resolve();
+    void remember.then(() => client.applyConfig({ command_id: commandId, expected_revision: current.config_revision,
+      patch: { conversation_permission_tier: { conversation_id: id, ...(tier === null ? {} : { tier }) } } }))
       .then((receipt) => {
         if (receipt.outcome !== 'applied') {
           throw Object.assign(new Error(receipt.message || 'Gormlin could not save the new access tier.'),
