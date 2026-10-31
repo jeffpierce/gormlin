@@ -9,7 +9,7 @@ import (
 )
 
 // Automatic imports are retried by the startup owner. A user mutation instead
-// keeps all affected routes transactional, even when the caller omitted targets.
+// keeps all affected routes all-or-nothing, even when the caller omitted targets.
 func inferProviderTargets(cmd *ProviderCommand, prior config.Snapshot, automatic bool) {
 	if automatic {
 		cmd.TargetRoutes = nil

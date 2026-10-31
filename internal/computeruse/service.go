@@ -12,14 +12,13 @@ import (
 )
 
 // Service is the sole input authority. Cancellation revokes under mu without
-// waiting for the action slot, the native provider, or a database transaction.
+// waiting for the action slot, the native provider, or a persisted write.
 type Service struct {
 	mu              sync.Mutex
 	slot            chan struct{}
 	state           State
 	backend         Backend
 	indicator       Indicator
-	ledger          *homes.Homes // unused; wave C removes it
 	cleanups        map[string]Request
 	log             *slog.Logger
 	ctx             context.Context
@@ -41,11 +40,11 @@ type revocation struct {
 	humanInputID string
 }
 
-func New(db *homes.Homes, backend Backend, indicator Indicator, log *slog.Logger) (*Service, error) {
+func New(_ *homes.Homes, backend Backend, indicator Indicator, log *slog.Logger) (*Service, error) {
 	if log == nil {
 		log = slog.Default()
 	}
-	s := &Service{backend: backend, indicator: indicator, ledger: db, log: log,
+	s := &Service{backend: backend, indicator: indicator, log: log,
 		slot: make(chan struct{}, 1), revoked: map[string]revocation{}, observations: map[string]Response{},
 		state: State{SchemaVersion: Schema, Supported: NativeAvailable(), Status: "idle", Mode: "automation", UpdatedAt: time.Now().UTC()}}
 	s.slot <- struct{}{}

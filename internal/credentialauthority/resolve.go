@@ -28,8 +28,8 @@ func (a *Authority) Resolve(ctx context.Context, request ResolveRequest) (Resolv
 		ReferenceID: request.ReferenceID, AccountID: request.AccountID,
 		RouteInstanceID: request.RouteInstanceID, RouteTypeID: request.RouteTypeID,
 		Mode: request.Mode, ExpectedCredentialClass: request.ExpectedCredentialClass,
-		ExpectedGeneration:        request.ExpectedGeneration,
-		HistoricalGeneration:      request.HistoricalGeneration,
+		ExpectedGeneration:   request.ExpectedGeneration,
+		HistoricalGeneration: request.HistoricalGeneration,
 	}
 	prepared, err := a.PrepareActivation(ctx, ActivationPlan{ConfigRevision: request.ConfigRevision, Target: target})
 	if err != nil {

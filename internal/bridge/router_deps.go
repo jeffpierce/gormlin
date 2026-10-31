@@ -133,7 +133,7 @@ type Deps struct {
 	// (route_palace_backup.go). It is ONE field for all five actions, unlike
 	// crosslink's two, because the contract states one authority: "The Store
 	// implements the service directly at compile time; no second writer, no
-	// alternate copier, no SQLite mirror of any artifact or receipt"
+	// alternate copier"
 	// (palace-backup.v1.md). Nil is a valid, unwired state and refuses
 	// capability-not-wired, never an empty set list — an operator reading an empty
 	// list as "no backups taken" when the truth is "this host cannot back up" would

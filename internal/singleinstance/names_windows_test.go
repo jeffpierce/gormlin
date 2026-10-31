@@ -6,7 +6,7 @@ import (
 )
 
 // Windows opens one directory under several spellings. Two spellings producing
-// two primaries would put two hosts on one ledger. These spellings require the
+// two primaries would put two hosts on one data root. These spellings require the
 // Windows filepath implementation; Unix treats backslashes as filename bytes.
 func TestRootKeyFoldsEquivalentSpellings(t *testing.T) {
 	want := RootKey(`C:\Users\jeffr\.gormlin-clean`)

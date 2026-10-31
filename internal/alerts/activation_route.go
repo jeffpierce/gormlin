@@ -60,7 +60,7 @@ func (a *Authority) SetWindowFocus(focus WindowFocus) {
 //  2. The activation identity is resolved to an exact target. A hold that has
 //     been ruled, cancelled or replaced by a later generation is reported as
 //     settled or replaced with the generation the notification carried and the
-//     one the ledger holds now. No neighbouring event is ever substituted.
+//     one the host holds now. No neighbouring event is ever substituted.
 //
 // The resolved activation is published on the alerts read projection with a
 // monotonic sequence, which is how the surface knows it has not acted on this

@@ -13,7 +13,7 @@ import (
 )
 
 type Store struct {
-	ledger        *homes.Homes // only for l.Homes(); wave C replaces it with *homes.Homes
+	homes         *homes.Homes
 	conversations *conversation.Store
 	log           *slog.Logger
 
@@ -30,7 +30,7 @@ func NewStore(l *homes.Homes, log *slog.Logger) *Store {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Store{ledger: l, log: log.With("module", "teams"), targets: map[string]*DeliveryTarget{}}
+	return &Store{homes: l, log: log.With("module", "teams"), targets: map[string]*DeliveryTarget{}}
 }
 
 // SetConversationStore installs the common work authority before the Teams
@@ -87,7 +87,7 @@ func validateAdmission(req MessageRequest, recipients []Recipient, channelRevisi
 // that cannot be queued settles that delivery as failed with the cause; it is
 // never retried here.
 func (s *Store) AdmitChannelSnapshot(ctx context.Context, req MessageRequest, recipients []Recipient, channelRevision int64, memberIDs []string) (Message, []Delivery, error) {
-	if s == nil || s.ledger == nil {
+	if s == nil || s.homes == nil {
 		return Message{}, nil, fmt.Errorf("teams: store unavailable")
 	}
 	if err := validateAdmission(req, recipients, channelRevision); err != nil {

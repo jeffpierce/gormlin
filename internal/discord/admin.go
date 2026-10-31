@@ -16,17 +16,17 @@ import (
 const credentialService = "gormlin-discord-bot"
 
 type Admin struct {
-	ledger   *homes.Homes // only for l.Homes(); wave C replaces it with *homes.Homes
-	keyring  keyring.Keyring
-	log      *slog.Logger
-	st       adminState
+	homes   *homes.Homes
+	keyring keyring.Keyring
+	log     *slog.Logger
+	st      adminState
 }
 
 func NewAdmin(l *homes.Homes, logger *slog.Logger) *Admin {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Admin{ledger: l, keyring: keyringAdapter{}, log: logger}
+	return &Admin{homes: l, keyring: keyringAdapter{}, log: logger}
 }
 
 func (a *Admin) ReadDiscordAdmin(ctx context.Context, endpoint seam.SurfaceEndpoint) (seam.DiscordAdminSettings, error) {

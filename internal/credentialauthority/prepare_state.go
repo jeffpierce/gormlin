@@ -188,8 +188,8 @@ func (a *Authority) readActivationState(ctx context.Context, read *credState, pl
 	return preparedObservationState{sourceBefore: sourceBefore, sourceAfter: sourceAfter, sourceBeforeExists: sourceBeforeExists, referenceBefore: referenceBefore, referenceAfter: referenceAfter, referenceBeforeExists: referenceBeforeExists, grantBefore: grantBefore, grantAfter: grantAfter, grantBeforeExists: grantBeforeExists, selected: selected, maxGeneration: maxGeneration}, nil
 }
 
-func readTargetGrant(ctx context.Context, tx *credState, referenceID, route string, mode seam.ExecutionMode) (storedGrant, bool) {
-	grant, err := readGrant(ctx, tx, referenceID, route, string(mode))
+func readTargetGrant(ctx context.Context, state *credState, referenceID, route string, mode seam.ExecutionMode) (storedGrant, bool) {
+	grant, err := readGrant(ctx, state, referenceID, route, string(mode))
 	return grant, err == nil
 }
 

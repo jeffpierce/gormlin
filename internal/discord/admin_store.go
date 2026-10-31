@@ -47,7 +47,7 @@ func (a *Admin) loadLocked() error {
 		return nil
 	}
 	var saved savedSettings
-	found, err := a.ledger.Settings.Read(settingsSection, &saved)
+	found, err := a.homes.Settings.Read(settingsSection, &saved)
 	if err != nil {
 		return fmt.Errorf("discord: read saved settings: %w", err)
 	}
@@ -80,7 +80,7 @@ func (a *Admin) saveLocked(principal seam.OpaqueID, settings seam.DiscordAdminSe
 		OperatorID: settings.OperatorID, DMChannelID: settings.DMChannelID, BotID: settings.BotID,
 		CredentialReference: settings.CredentialReference, CredentialGeneration: settings.CredentialGeneration,
 		BindingRevision: settings.BindingRevision}
-	if err := a.ledger.Settings.Write(settingsSection, saved); err != nil {
+	if err := a.homes.Settings.Write(settingsSection, saved); err != nil {
 		return fmt.Errorf("discord: save settings: %w", err)
 	}
 	a.st.owner, a.st.present, a.st.settings = principal, true, settings

@@ -91,7 +91,7 @@ type ConversationPresentationUpdate struct {
 }
 
 // ConversationCatalogStore owns typed route/catalog/attachment mutations in
-// the operational ledger. Host endpoint parameters are never page authority.
+// the conversation store. Host endpoint parameters are never page authority.
 type ConversationCatalogStore interface {
 	EnsureStandingRoute(context.Context) (StandingRoute, error)
 	QueryConversations(context.Context, ConversationCatalogQuery) (ConversationCatalog, error)

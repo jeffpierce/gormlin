@@ -9,8 +9,8 @@ import (
 
 // activeAuthority is the authority most recently opened in this process. It
 // exists only so the package-level ReadRevisionTx and CheckRevisionTx, which
-// callers in other packages still invoke with a transaction, can reach the live
-// configuration. Wave C removes both functions and this variable.
+// callers in other packages invoke, can reach the live
+// configuration. These functions are exported with the Tx suffix and called from dag, conversation and cmd/gormlin.
 var activeAuthority atomic.Pointer[Authority]
 
 func liveAuthority(cause string) (*Authority, error) {
@@ -22,7 +22,7 @@ func liveAuthority(cause string) (*Authority, error) {
 }
 
 // ReadRevisionTx returns the live configuration when revision is the live
-// revision. The transaction argument is unused: no history is kept.
+// revision. No history is kept.
 func ReadRevisionTx(_ context.Context, revision uint64) (Snapshot, error) {
 	a, err := liveAuthority("revision_authority_unopened")
 	if err != nil {
@@ -72,7 +72,7 @@ func (a *Authority) Read(ctx context.Context) (Snapshot, error) {
 }
 
 func (a *Authority) readWithConsumerErrors(ctx context.Context) (Snapshot, error) {
-	if a.ledger == nil {
+	if a.homes == nil {
 		return a.Current(), nil
 	}
 	snapshot, err := a.activeSnapshot()

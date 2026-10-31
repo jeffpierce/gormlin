@@ -30,7 +30,7 @@ func PathDefaults() Config {
 	}
 	contextCompaction := seam.DefaultContextCompactionSettings()
 	cronEnabled := false
-	return Config{DataRoot: root, LedgerPath: ledgerPath(root),
+	return Config{DataRoot: root,
 		ShellUDF: filepath.Join(root, "shell-udf"), CodexHome: filepath.Join(home, ".codex"),
 		ClaudeCredentialsPath:   filepath.Join(home, ".claude", ".credentials.json"),
 		MemoryDatabaseDirectory: filepath.Join(root, "memory"), MemoryDefaultDatabase: defaultMemoryDatabase,

@@ -8,7 +8,7 @@ import (
 )
 
 // DeliveryReply is projected only from this delivery's committed result
-// frame. It is not copied into the Teams ledger and never follows a latest
+// frame. It is not copied into the Teams state and never follows a latest
 // conversation head.
 type DeliveryReply struct {
 	OperationID    string

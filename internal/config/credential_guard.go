@@ -9,11 +9,11 @@ import (
 )
 
 // ValidateCredentialMutation is the trusted, read-only credential authority
-// port. It reads the live configuration; the transaction argument is unused.
+// port. It reads the live configuration; it takes no other state.
 // This method does no filesystem, provider, key, or other external work.
 func (a *Authority) ValidateCredentialMutation(ctx context.Context, request seam.CredentialConfigValidationRequest) error {
-	if a == nil || a.ledger == nil {
-		return credentialConfigMismatch("credential_transaction_owner")
+	if a == nil || a.homes == nil {
+		return credentialConfigMismatch("credential_authority_unavailable")
 	}
 	revision, err := strconv.ParseUint(request.ConfigRevision.String(), 10, 63)
 	if err != nil || revision == 0 || strconv.FormatUint(revision, 10) != request.ConfigRevision.String() {

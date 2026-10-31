@@ -38,7 +38,7 @@ type WindowConversationStateReceipt struct {
 }
 
 // ConversationWindowStateStore is an optional extension of the conversation
-// ledger authority. The host binds each fresh endpoint to its logical window.
+// store. The host binds each fresh endpoint to its logical window.
 type ConversationWindowStateStore interface {
 	BindPrimaryConversationWindow(context.Context, SurfaceEndpoint) (WindowConversationState, error)
 	ReadWindowConversationState(context.Context, SurfaceEndpoint) (WindowConversationState, error)

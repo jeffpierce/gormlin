@@ -36,7 +36,7 @@ func (s *Store) MoneyPolicySummary(ctx context.Context, q seam.MoneyPolicyQuery)
 }
 
 // captureMoneyPolicy reads one exact admission-window snapshot. The caller
-// closes its read transaction before handing views to the pricing authority.
+// releases its read before handing views to the pricing authority.
 func (s *Store) captureMoneyPolicy(ctx context.Context, q seam.MoneyPolicyQuery, asOf time.Time) (moneyPolicyCapture, error) {
 	started := time.Now()
 	out := moneyPolicyCapture{summary: seam.MoneyPolicySummary{MoneyPolicyQuery: q, AsOf: asOf.UTC(), ValuedSubtotal: "0", Gaps: []seam.MoneyPolicyGap{}, EstimateReferences: []seam.MoneyPolicyEstimateReference{}}}

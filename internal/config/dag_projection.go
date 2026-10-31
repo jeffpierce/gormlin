@@ -7,11 +7,11 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// ReadDAGAgents takes one configuration snapshot, releases the ledger read,
+// ReadDAGAgents takes one configuration snapshot, releases the configuration read,
 // then resolves elected Palace summaries. Review uses this display-only path;
-// DAG QueryDAG can retain its own shared read transaction and hydrate later.
+// DAG QueryDAG hydrates later through HydrateDAGAgents.
 func (a *Authority) ReadDAGAgents(ctx context.Context, ids []seam.OpaqueID) (uint64, []seam.DAGAgentSummary, error) {
-	if a == nil || a.ledger == nil {
+	if a == nil || a.homes == nil {
 		return 0, nil, agentUnavailable("projection_authority_unavailable")
 	}
 	revision, rows, err := a.ReadDAGAgentsTx(ctx, ids)
@@ -52,8 +52,8 @@ func (a *Authority) ReadDAGAgentsTx(ctx context.Context, ids []seam.OpaqueID) (u
 }
 
 // HydrateDAGAgents resolves Palace-backed summary fields after the caller has
-// closed its ledger read transaction. The rows remain tied to the exact config
-// revision ReadDAGAgentsTx observed; lane dismissal metadata is retained.
+// finished its own read. The rows remain tied to the exact config
+// revision ReadDAGAgents observed; lane dismissal metadata is retained.
 func (a *Authority) HydrateDAGAgents(ctx context.Context, revision uint64, agents []seam.DAGAgentSummary) ([]seam.DAGAgentSummary, error) {
 	out := make([]seam.DAGAgentSummary, len(agents))
 	copy(out, agents)

@@ -1,42 +1,17 @@
-// Package catalog embeds the frozen provider ledgers and exposes typed
-// loaders over them. The embedded JSON is the single source of truth: no
-// account, route, generation, vendor model, or execution mode from those files
-// is copied into a Go constant here, so editing a ledger changes the product
-// and nothing has to be kept in sync by hand.
+// Package catalog embeds the frozen provider catalogs (accounts, route types,
+// route instances, model bindings) and exposes typed loaders over them. The
+// embedded JSON is the single source of truth: no account, route, generation,
+// vendor model, or execution mode from those files is copied into a Go
+// constant here, so editing a catalog changes the product.
 //
 // The two Q06 bindings are PMB-Q06-FIRST-ANTHROPIC-001 (first, ordinary) and
 // PMB-Q06-FASTFOLLOW-OPENAI-001 (fast-follow, native_agent). Their vendor
-// models are the operator's ruling of 2026-09-04 19:25, recorded in
-// provider-model-binding-ledger.v1.json vendor_model_selection; this package
-// reads them from that file rather than restating them.
+// models are read from provider-model-binding-catalog.v1.json.
 //
-// CONTRACT CONTRADICTION, reported not reconciled. The binding ledger carries
-// operator-selected vendor models with vendor_model_status
-// "operator-selected", while two sibling documents still describe the models
-// as unselected: identity-coordinates.v1.md:64-67 ("unknown; explicit hold" in
-// the binding table, "The missing models are a named operator hold") and
-// provider-account-route-contract.v1.md:62 and :90 ("Exact vendor model is not
-// selected"). The ledger JSON is newer (commit 1d2eba5) and is the file the
-// F01 brief names as the single source for these loaders, so this package
-// follows it. Aligning the two prose documents is an F01 join item; this
-// package edits no contract.
-//
-// UPDATE (commit 6bc0e06): HOLD-MODEL-SELECTION-001 is now resolved directly
-// in provider-model-binding-ledger.v1.json. Both Q06 bindings carry an
-// explicit, non-null vendor_model_id (claude-sonnet-5 for
-// PMB-Q06-FIRST-ANTHROPIC-001, gpt-5.6-luna for PMB-Q06-FASTFOLLOW-OPENAI-001)
-// and the ledger's own holds[] entry records
-// status "resolved-model-named; route-support-evidence-pending". This package
-// reads that JSON at load time, so Bindings()/FirstBinding()/FastFollowBinding()
-// already return those values with ModelSelectionHold false; no code change
-// was needed for the resolution, only this comment update.
-//
-// The hold-handling code below is retained for any FUTURE binding the ledger
-// adds with a null vendor_model_id: it loads with ModelSelectionHold set,
-// never with a substituted default (provider-model-binding-ledger.v1.json
-// selection_rule; wire-contract.v1.md:51). internal/config/models.go layers a
-// separate, config-file-writable operator override on top of whatever this
-// package returns; see that file for the full precedence.
+// A binding whose vendor_model_id is null loads with ModelSelectionHold set,
+// never with a substituted default. internal/config/models.go layers a
+// config-file-writable operator override on top of whatever this package
+// returns.
 package catalog
 
 import (
@@ -48,14 +23,14 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-//go:embed provider-model-binding-ledger.v1.json
-var modelBindingLedgerJSON []byte
+//go:embed provider-model-binding-catalog.v1.json
+var modelBindingCatalogJSON []byte
 
-//go:embed provider-account-ledger.v1.json
-var accountLedgerJSON []byte
+//go:embed provider-account-catalog.v1.json
+var accountCatalogJSON []byte
 
-//go:embed provider-route-instance-ledger.v1.json
-var routeInstanceLedgerJSON []byte
+//go:embed provider-route-instance-catalog.v1.json
+var routeInstanceCatalogJSON []byte
 
 //go:embed provider-route-type-catalog.v1.json
 var routeTypeCatalogJSON []byte
@@ -73,7 +48,7 @@ const (
 	SelectionFastFollow SelectionOrder = "fast-follow"
 )
 
-// ModelBinding is one resolved row of the provider-model-binding ledger,
+// ModelBinding is one resolved row of the provider-model-binding catalog,
 // joined with its route instance for route_generation.
 type ModelBinding struct {
 	// Coordinate is the exact dispatch coordinate, ready to place in a
@@ -81,15 +56,15 @@ type ModelBinding struct {
 	Coordinate seam.BindingCoordinate
 	// SelectionOrder is "first" or "fast-follow".
 	SelectionOrder SelectionOrder
-	// ModelSelectionHold is true when the ledger's vendor_model_id is null.
+	// ModelSelectionHold is true when the catalog's vendor_model_id is null.
 	// Coordinate.VendorModelID is then empty and the command must return
 	// ERR-MODEL-SELECTION-HOLD before transport; it must NOT fall back to a
 	// configured or first-available model.
 	ModelSelectionHold bool
-	// VendorModelStatus is the ledger's own status for the model choice, e.g.
+	// VendorModelStatus is the catalog's own status for the model choice, e.g.
 	// "operator-selected".
 	VendorModelStatus string
-	// Status is the ledger's row status, e.g.
+	// Status is the catalog's row status, e.g.
 	// "selected-binding-model-resolved" or "selected-binding-auth-hold". A
 	// non-resolved status is an open hold owned elsewhere, not permission to
 	// dispatch anyway.
@@ -98,7 +73,7 @@ type ModelBinding struct {
 	Owner string
 }
 
-// RouteInstance is one row of the provider-route-instance ledger.
+// RouteInstance is one row of the provider-route-instance catalog.
 type RouteInstance struct {
 	RouteInstanceID string
 	// RouteGeneration is the generation coordinate receipts record. It
@@ -112,9 +87,8 @@ type RouteInstance struct {
 	Holds           []string
 }
 
-type modelBindingLedgerDoc struct {
+type modelBindingCatalogDoc struct {
 	SchemaVersion string            `json:"schema_version"`
-	LedgerID      string            `json:"ledger_id"`
 	Bindings      []modelBindingRow `json:"bindings"`
 }
 
@@ -133,7 +107,7 @@ type modelBindingRow struct {
 	Owner             string  `json:"owner"`
 }
 
-type routeInstanceLedgerDoc struct {
+type routeInstanceCatalogDoc struct {
 	SchemaVersion  string             `json:"schema_version"`
 	RouteInstances []routeInstanceRow `json:"route_instances"`
 }
@@ -149,18 +123,18 @@ type routeInstanceRow struct {
 	Holds           []string `json:"holds"`
 }
 
-// RouteInstances returns every route instance in ledger order.
+// RouteInstances returns every route instance in catalog order.
 func RouteInstances() ([]RouteInstance, error) { return loadRouteInstances() }
 
 var loadRouteInstances = sync.OnceValues(func() ([]RouteInstance, error) {
-	var doc routeInstanceLedgerDoc
-	if err := json.Unmarshal(routeInstanceLedgerJSON, &doc); err != nil {
-		return nil, fmt.Errorf("catalog: decode provider-route-instance-ledger.v1.json: %w", err)
+	var doc routeInstanceCatalogDoc
+	if err := json.Unmarshal(routeInstanceCatalogJSON, &doc); err != nil {
+		return nil, fmt.Errorf("catalog: decode provider-route-instance-catalog.v1.json: %w", err)
 	}
 	out := make([]RouteInstance, 0, len(doc.RouteInstances))
 	for _, r := range doc.RouteInstances {
 		if r.RouteInstanceID == "" {
-			return nil, fmt.Errorf("catalog: provider-route-instance-ledger.v1.json has a row with no route_instance_id")
+			return nil, fmt.Errorf("catalog: provider-route-instance-catalog.v1.json has a row with no route_instance_id")
 		}
 		if r.RouteGeneration < 1 {
 			return nil, fmt.Errorf("catalog: route instance %s has route_generation %d; generations start at 1", r.RouteInstanceID, r.RouteGeneration)
@@ -190,17 +164,17 @@ func RouteInstanceByID(id string) (RouteInstance, error) {
 			return r, nil
 		}
 	}
-	return RouteInstance{}, fmt.Errorf("catalog: no route instance %q in provider-route-instance-ledger.v1.json", id)
+	return RouteInstance{}, fmt.Errorf("catalog: no route instance %q in provider-route-instance-catalog.v1.json", id)
 }
 
-// Bindings returns every model binding in ledger order, each joined with its
+// Bindings returns every model binding in catalog order, each joined with its
 // route instance.
 func Bindings() ([]ModelBinding, error) { return loadBindings() }
 
 var loadBindings = sync.OnceValues(func() ([]ModelBinding, error) {
-	var doc modelBindingLedgerDoc
-	if err := json.Unmarshal(modelBindingLedgerJSON, &doc); err != nil {
-		return nil, fmt.Errorf("catalog: decode provider-model-binding-ledger.v1.json: %w", err)
+	var doc modelBindingCatalogDoc
+	if err := json.Unmarshal(modelBindingCatalogJSON, &doc); err != nil {
+		return nil, fmt.Errorf("catalog: decode provider-model-binding-catalog.v1.json: %w", err)
 	}
 	instances, err := RouteInstances()
 	if err != nil {
@@ -215,9 +189,9 @@ var loadBindings = sync.OnceValues(func() ([]ModelBinding, error) {
 	for _, row := range doc.Bindings {
 		inst, ok := byID[row.RouteInstanceID]
 		if !ok {
-			return nil, fmt.Errorf("catalog: binding %s names route instance %q, which is not in provider-route-instance-ledger.v1.json", row.ModelBindingID, row.RouteInstanceID)
+			return nil, fmt.Errorf("catalog: binding %s names route instance %q, which is not in provider-route-instance-catalog.v1.json", row.ModelBindingID, row.RouteInstanceID)
 		}
-		// The two ledgers cross-reference each other. A disagreement is
+		// The two catalogs cross-reference each other. A disagreement is
 		// ERR-BINDING-AMBIGUOUS territory and must never be silently resolved
 		// in favor of one file.
 		if inst.RouteTypeID != row.RouteTypeID {
@@ -252,7 +226,7 @@ var loadBindings = sync.OnceValues(func() ([]ModelBinding, error) {
 		// default. VendorModelID stays empty so no caller can mistake a
 		// placeholder for a model. As of commit 6bc0e06 neither Q06 binding
 		// hits this branch (both have an explicit vendor_model_id), but the
-		// check remains live for any future binding the ledger adds unresolved.
+		// check remains live for any future binding the catalog adds unresolved.
 		if row.VendorModelID == nil || *row.VendorModelID == "" {
 			b.ModelSelectionHold = true
 		} else {
@@ -275,11 +249,11 @@ func Binding(modelBindingID string) (ModelBinding, error) {
 			return b, nil
 		}
 	}
-	return ModelBinding{}, fmt.Errorf("catalog: no model binding %q in provider-model-binding-ledger.v1.json", modelBindingID)
+	return ModelBinding{}, fmt.Errorf("catalog: no model binding %q in provider-model-binding-catalog.v1.json", modelBindingID)
 }
 
 // FirstBinding returns the binding the operator selected first. It is looked
-// up by selection_order rather than by a hardcoded ID so the ledger stays the
+// up by selection_order rather than by a hardcoded ID so the catalog stays the
 // only place the selection is recorded.
 func FirstBinding() (ModelBinding, error) { return bindingBySelection(SelectionFirst) }
 

@@ -68,7 +68,7 @@ func (s *Store) RunProposal(_ context.Context, proposal seam.OpaqueID, principal
 			return err
 		}
 		if p.Proposal.RunID != run {
-			return errNoRow
+			return errNotFound
 		}
 		out, err = runProposalRow(p)
 		return err

@@ -16,7 +16,7 @@ func init() {
 }
 
 // routeTurnRoutes answers which account/payer and model answered each named
-// turn. It is a bounded local ledger read on the diagnostic lane.
+// turn. It is a bounded local read on the diagnostic lane.
 func (r *Router) routeTurnRoutes(env Envelope, deps Deps, log *slog.Logger) {
 	var request seam.TurnRouteQuery
 	decoder := json.NewDecoder(bytes.NewReader(env.Payload))

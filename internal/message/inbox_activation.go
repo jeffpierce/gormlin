@@ -15,7 +15,7 @@ func (a *Authority) ResumePendingInbox(ctx context.Context, endpoint seam.Surfac
 	if !ok {
 		return errors.New("conversation inbox activation store unavailable")
 	}
-	// A failed legacy transaction remains intact. It must not prevent already
+	// A failed legacy-inbox adoption leaves the rest intact. It must not prevent already
 	// admitted inbox input in independent conversations from being activated.
 	adoptionErr := store.AdoptLegacyInbox(ctx, endpoint)
 	owners, err := store.ListPendingInboxOwners(ctx, endpoint)

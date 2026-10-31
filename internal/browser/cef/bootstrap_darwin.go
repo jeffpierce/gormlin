@@ -24,7 +24,7 @@ import (
 var ErrEngineMissing = errors.New("cef: engine missing or unusable under release directory")
 
 // Bootstrap wraps shim_bootstrap and MUST be called as the very first
-// statement of main(), before config, ledger, or window construction. The
+// statement of main(), before config or window construction. The
 // separately packaged Gormlin Helper process re-executes this Go entrypoint;
 // its CEF process work must finish before any ordinary Gormlin startup.
 //

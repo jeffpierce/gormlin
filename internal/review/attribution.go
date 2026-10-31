@@ -25,8 +25,7 @@ func (s *Store) UseAgentNames(reader AgentNameReader) *Store {
 	return s
 }
 
-// attribute fills task titles while the proposal read transaction is open.
-// Agent names are resolved after it closes so Palace never runs under it.
+// attribute fills task titles for the proposal views.
 func (s *Store) attribute(ctx context.Context, views []*seam.ReviewProposal) {
 	if s == nil || len(views) == 0 {
 		return

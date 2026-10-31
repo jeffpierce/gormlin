@@ -4,8 +4,7 @@ import "context"
 
 // PalaceBackupService is the Palace backup, verify, restore and rehearsal
 // surface (contracts/catalog/palace-backup.v1.md). The Store implements this
-// directly at compile time: no second writer, no alternate copier, no SQLite
-// mirror. No quarry file is a port of this file; the quarry has no receipt,
+// directly at compile time: no second writer, no alternate copier. No quarry file is a port of this file; the quarry has no receipt,
 // no command identity and no idempotent replay for backup at all.
 //
 // Backup is per command (ruling 19): one call over the named databases

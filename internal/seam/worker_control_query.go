@@ -3,7 +3,7 @@ package seam
 import "context"
 
 // WorkerControlInspection distinguishes a child admission identity from an
-// accepted provider operation. RetainedActive is a ledger fact, not liveness.
+// accepted provider operation. RetainedActive is a stored fact, not liveness.
 // Target is present only for the exact requested accepted operation while its
 // host control registration can currently be qualified.
 type WorkerControlInspection struct {

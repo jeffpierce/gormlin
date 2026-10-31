@@ -9,7 +9,7 @@ import (
 )
 
 // PalaceProfilesProjection reads the native Palace registry for the existing
-// configuration view. The SQL field remains an edit/import projection.
+// configuration view. The stored field remains an edit/import projection.
 type PalaceProfilesProjection func(context.Context) ([]seam.PalaceProfile, uint64, error)
 
 // PalaceProfilesWriter applies an explicit configuration edit to the current
@@ -98,7 +98,7 @@ func (a *Authority) projectPalaceProfiles(ctx context.Context, snapshot *Snapsho
 
 // The configuration consumer detects edits against the last config value it
 // observed, not against the native catalog. That prevents an unrelated edit
-// from copying an older ledger projection over a newer native registry.
+// from copying an older stored projection over a newer native registry.
 func (a *Authority) applyPalaceProfilesConsumer(snapshot Snapshot) error {
 	a.palaceProfilesBindingMu.Lock()
 	defer a.palaceProfilesBindingMu.Unlock()

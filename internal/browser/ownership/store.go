@@ -20,17 +20,17 @@ type persistedSettings struct {
 	EligibleAfter string `json:"eligibleAfter,omitempty"`
 }
 
-type Store struct{ ledger *homes.Homes }
+type Store struct{ homes *homes.Homes }
 
-func NewStore(l *homes.Homes) *Store { return &Store{ledger: l} }
+func NewStore(l *homes.Homes) *Store { return &Store{homes: l} }
 
 // Settings returns the stored switch; an absent section means auto-acquire on.
 func (s *Store) Settings(_ context.Context) (bool, time.Time, error) {
-	if s == nil || s.ledger == nil {
+	if s == nil || s.homes == nil {
 		return false, time.Time{}, fmt.Errorf("browser ownership: store unavailable")
 	}
 	cur := persistedSettings{AutoAcquire: true}
-	found, err := s.ledger.Settings.Read(settingsSection, &cur)
+	found, err := s.homes.Settings.Read(settingsSection, &cur)
 	if err != nil {
 		return false, time.Time{}, fmt.Errorf("browser ownership: read settings: %w", err)
 	}
@@ -49,7 +49,7 @@ func (s *Store) Record(_ context.Context, r seam.BrowserOwnershipReceipt, auto b
 	if r.ReceiptID == "" || r.OperationID == "" || r.TargetID == "" || r.Generation == 0 || r.CreatedAt.IsZero() {
 		return fmt.Errorf("browser ownership: invalid receipt")
 	}
-	if s == nil || s.ledger == nil {
+	if s == nil || s.homes == nil {
 		return fmt.Errorf("browser ownership: store unavailable")
 	}
 	if !updateSettings {
@@ -59,7 +59,7 @@ func (s *Store) Record(_ context.Context, r seam.BrowserOwnershipReceipt, auto b
 	if !after.IsZero() {
 		cur.EligibleAfter = after.Format(time.RFC3339Nano)
 	}
-	if err := s.ledger.Settings.Write(settingsSection, cur); err != nil {
+	if err := s.homes.Settings.Write(settingsSection, cur); err != nil {
 		return fmt.Errorf("browser ownership: write settings: %w", err)
 	}
 	slog.Default().Info("browser ownership switch written", "module", "browser", "operation_id", r.OperationID,

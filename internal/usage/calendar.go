@@ -72,7 +72,7 @@ func resolveCalendar(q seam.UsageSummaryRequest, now time.Time, local *time.Loca
 		return w, errors.New("usage window must be positive and at most 31 days")
 	}
 	if !time.Unix(0, w.start.UnixNano()).Equal(w.start) || !time.Unix(0, w.end.UnixNano()).Equal(w.end) {
-		return w, errors.New("usage window outside ledger timestamp range")
+		return w, errors.New("usage window outside usage timestamp range")
 	}
 	return w, nil
 }

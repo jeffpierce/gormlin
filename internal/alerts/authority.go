@@ -24,7 +24,7 @@ type Authority struct {
 	// focus is the shell's window-state path, supplied by composition.
 	focus WindowFocus
 	// activation retains the most recent resolved OS activation. It lives for
-	// the host process, not in the ledger: an activation is a live operator
+	// the host process, not on disk: an activation is a live operator
 	// gesture, and a restart has nothing to replay.
 	activation activationState
 }

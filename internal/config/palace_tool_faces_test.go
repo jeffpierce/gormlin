@@ -4,7 +4,7 @@ package config
 // validation, its whole-list apply and ruling 70's note, per
 // docs/contracts/palace-face-access.md section 3. The migration rules are in
 // palace_tool_faces_migrate_test.go; the persisted round trip through a real
-// ledger is in palace_tool_faces_store_test.go.
+// settings.json is in palace_tool_faces_store_test.go.
 
 import (
 	"strings"

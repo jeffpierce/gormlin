@@ -3,7 +3,7 @@
 //
 // A Windows toast action with activationType="protocol" launches a NEW process
 // with the activation URI in argv. Without this package that second process
-// would open a second window against the same ledger, and the operator's click
+// would open a second window against the same data root, and the operator's click
 // would reach nothing. contracts/catalog/single-instance.v1.md is the contract.
 //
 // Identity is derived from the data root, never from the executable path or a
@@ -45,7 +45,7 @@ var ErrUnsupported = errors.New("singleinstance: forwarding is unsupported on th
 var ErrForwardRefused = errors.New("singleinstance: the running host did not acknowledge the activation")
 
 // maxPayloadBytes bounds one forwarded message. An activation identity is a
-// bounded ledger-coordinate string (alerts-ceilings.v1.md), so anything larger
+// bounded event-coordinate string (alerts-ceilings.v1.md), so anything larger
 // is rejected at the edge rather than read into the host.
 const maxPayloadBytes = 4096
 

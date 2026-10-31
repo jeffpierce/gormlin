@@ -3,7 +3,6 @@ package config
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -17,12 +16,6 @@ import (
 
 // settingsSection is the section of settings.json this package owns.
 const settingsSection = "config"
-
-// configReader is kept only so the exported ReadRevisionTx signature does not
-// change under callers that still hold a query handle (wave C removes it).
-type configReader interface {
-	QueryRow(context.Context, string, ...any) *sql.Row
-}
 
 func configError(code seam.Code, cause, message string) error {
 	return seam.TypedError{Code: code, Phase: seam.PhaseValidation, Retryability: seam.RetryReconcileFirst,
@@ -59,7 +52,6 @@ func OpenAuthority(ctx context.Context, l *homes.Homes, seed Config, log *slog.L
 }
 
 // OpenAuthorityWithOptions chooses the first provider graph when it seeds.
-// l is only the carrier of the data root's homes while packages move off it.
 func OpenAuthorityWithOptions(ctx context.Context, l *homes.Homes, seed Config, options InitialSeedOptions, log *slog.Logger) (*Authority, error) {
 	if l == nil {
 		return nil, configError(seam.CodePolicyUnavailable, "homes_missing", "Durable configuration is unavailable.")
@@ -123,7 +115,7 @@ func OpenAuthorityWithOptions(ctx context.Context, l *homes.Homes, seed Config, 
 	// A changed watched file or path is input to the live file layer, not a
 	// reason to refuse the saved authority at startup.
 	a := NewAuthority(snapshot.Config, log)
-	a.ledger, a.revision = l, snapshot.Revision
+	a.homes, a.revision = l, snapshot.Revision
 	if changed {
 		a.writeMu.Lock()
 		err = a.persistLocked(snapshot.Config)
@@ -170,16 +162,15 @@ func (a *Authority) persistLocked(cfg Config) error {
 	if err != nil {
 		return configError(seam.CodeConfigInvalid, "provider_state_persistence_hold", "Provider state uses a route descriptor that is not registered for durable configuration.")
 	}
-	if err := a.ledger.Settings.Write(settingsSection, stored); err != nil {
+	if err := a.homes.Settings.Write(settingsSection, stored); err != nil {
 		a.log.Error("configuration persist failed", "module", "config", "revision", a.revision, "cause", err.Error())
 		return err
 	}
 	return nil
 }
 
-// publishLocked saves next and makes it the live configuration. It replaces the
-// ledger commit: either the file write succeeds and the in-process state moves
-// to it, or nothing changes. The caller holds writeMu.
+// publishLocked saves next and makes it the live configuration: either the
+// file write succeeds and the in-process state moves to it, or nothing changes. The caller holds writeMu.
 func (a *Authority) publishLocked(next Snapshot, source string) error {
 	if err := a.persistLocked(next.Config); err != nil {
 		return err

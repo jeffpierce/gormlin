@@ -32,29 +32,21 @@ const (
 	CodeCommitConflict         Code = "ERR-COMMIT-CONFLICT"
 )
 
-// F01 AMENDMENT PROPOSALS for wire-contract.v1.md's stable code table.
+// Stable codes the wire-contract table does not define. They are marked
+// CodeStatusAmendmentProposal so no consumer mistakes them for frozen contract
+// codes.
 //
-// Both gaps are named by the Q06 witness plan, which states them rather than
-// filling them: census/Q06/first-capability-witness-plan.v1.md:208-211 (no
-// admission-queue-full code exists, "and this plan does not invent one") and
-// :300-311 (no ledger-busy-at-commit code exists), summarized at :344-345 as
-// "No typed wire-contract error code for ledger-busy-at-commit or
-// admission-queue-full is defined in the contracts read for this plan".
-//
-// F01 needs both codes to type the failures its own witnesses induce: the
-// bounded admission queue at its bound (browser-host-admission.v1.md:130-136,
-// rejection code queue_full) and a receipt commit that loses to a held writer
-// transaction (operational-ledger-contract.v1.md section 6). The wave-2
-// bridge join adds a third gap of the same kind: an inbound page message
-// whose schema_version is not registered for its kind (internal/bridge
-// envelope.go) had no stable code either. They are declared
-// here with the classifications the F01 brief specifies, marked
-// CodeStatusAmendmentProposal so no consumer can mistake them for frozen
-// contract codes, and carried into the F01 join as a proposed amendment.
+//   - CodeAdmissionQueueFull: the bounded admission queue is at its bound
+//     (browser-host-admission.v1.md:130-136, rejection code queue_full).
+//   - CodeLedgerBusy: a stored write (receipt commit, account lookup) could not
+//     complete. The name is kept because internal/providerhost, outside this
+//     purge, still refers to it.
+//   - CodeBridgeUnknownSchema: an inbound page message whose schema_version is
+//     not registered for its kind (internal/bridge envelope.go).
 const (
 	// CodeAdmissionQueueFull: phase validation, safe_after_backoff, transient.
 	CodeAdmissionQueueFull Code = "ERR-ADMISSION-QUEUE-FULL"
-	// CodeLedgerBusy: phase commit, reconcile_first, operator_attention.
+	// CodeLedgerBusy: a stored write failed; phase commit, reconcile_first, operator_attention.
 	CodeLedgerBusy Code = "ERR-LEDGER-BUSY"
 	// CodeContextSummaryFailed: a bounded context summary could not be produced.
 	CodeContextSummaryFailed Code = "ERR-CONTEXT-SUMMARY-FAILED"

@@ -9,7 +9,7 @@ import (
 // identity any more: a repeated command is a new message. It reports "not
 // found" so Authority.Send always admits.
 func (s *Store) LoadByCommandID(ctx context.Context, commandID string) (Message, []Delivery, bool, error) {
-	if s == nil || s.ledger == nil {
+	if s == nil || s.homes == nil {
 		return Message{}, nil, false, fmt.Errorf("teams: store unavailable")
 	}
 	return Message{}, nil, false, nil

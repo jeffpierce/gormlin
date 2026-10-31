@@ -10,7 +10,7 @@ import (
 
 // QualifyWorkerTargetTx reads the exact DAG target for an already accepted
 // work invocation. It never checks parked-tool liveness or authorizes the
-// actor. The transaction parameter is retired and ignored.
+// actor.
 func (s *Store) QualifyWorkerTargetTx(ctx context.Context, id seam.DAGWorkerIdentity) (seam.DAGWorkerTarget, error) {
 	if s == nil {
 		return seam.DAGWorkerTarget{}, invalid("worker_store", "The DAG store is missing.")

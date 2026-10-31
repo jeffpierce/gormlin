@@ -2,11 +2,11 @@ package seam
 
 import "encoding/json"
 
-// jeff:133 — ONE canonical internal message shape used by runner, ledger,
+// jeff:133 — ONE canonical internal message shape used by runner,
 // bridge, transcript and the tool loop; provider shaping happens ONLY inside
 // adapters. Everything in this file is that canonical tool-call shape.
 // ContentBlock.Parts (a tool_use or tool_result block carrying a *ToolCall or
-// *ToolResult) is the only shape the runner, ledger, bridge, and transcript
+// *ToolResult) is the only shape the runner, bridge, and transcript
 // ever see; a provider adapter translates to/from its own wire format at the
 // boundary and never leaks a provider-native tool payload past this package.
 

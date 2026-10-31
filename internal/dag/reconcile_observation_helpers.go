@@ -8,7 +8,7 @@ import (
 
 // resultReason and sourceRank are the shared source projection policy used by
 // reconciliation and effective-attempt selection. Keeping them together makes
-// the precedence fence explicit and keeps the transaction coordinator small.
+// the precedence fence explicit and keeps the reconcile coordinator small.
 func resultReason(o seam.ChildResultObservation) string {
 	reason := string(o.Outcome)
 	if o.Error != nil && o.Error.UnderlyingCause.Type != "" {

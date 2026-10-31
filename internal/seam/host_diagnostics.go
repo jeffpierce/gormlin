@@ -17,8 +17,7 @@ const (
 	DiagnosticsComponents HostDiagnosticsSection = "components"
 	DiagnosticsHostTasks  HostDiagnosticsSection = "host_tasks"
 	DiagnosticsToolFaces  HostDiagnosticsSection = "tool_faces"
-	// DiagnosticsStorage is the ledger footprint, journal compaction and
-	// verified backups; DiagnosticsConfigFile is the outcome of the latest
+	// DiagnosticsStorage is the store footprint and backups; DiagnosticsConfigFile is the outcome of the latest
 	// watched gormlin.json edit.
 	DiagnosticsStorage    HostDiagnosticsSection = "storage"
 	DiagnosticsConfigFile HostDiagnosticsSection = "config_file"
@@ -100,7 +99,6 @@ type BuildIdentity struct {
 	CEFDir          string            `json:"cef_dir"`
 	DataRoot        string            `json:"data_root"`
 	DataRootSource  string            `json:"data_root_source"`
-	LedgerPath      string            `json:"ledger_path"`
 	LogDir          string            `json:"log_dir"`
 	Unavailable     map[string]string `json:"unavailable,omitempty"`
 }

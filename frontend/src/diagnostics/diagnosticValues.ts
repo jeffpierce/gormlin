@@ -4,7 +4,7 @@ export const buildFields = [
   ['Version', 'version'], ['Commit', 'commit'], ['Build time', 'build_time'], ['Go', 'go_version'],
   ['CEF build', 'cef_build'], ['Chromium', 'chromium_version'], ['Operating system', 'os'], ['Architecture', 'arch'],
   ['OS version', 'os_version'], ['Executable', 'executable'], ['CEF directory', 'cef_dir'],
-  ['Data root', 'data_root'], ['Data root source', 'data_root_source'], ['Ledger', 'ledger_path'], ['Logs', 'log_dir'],
+  ['Data root', 'data_root'], ['Data root source', 'data_root_source'], ['Logs', 'log_dir'],
 ] as const;
 
 export function record(value: unknown): Readonly<Record<string, unknown>> | null {

@@ -9,14 +9,13 @@ import (
 
 // ApplyPreparedProviderCommandTx saves and publishes the prepared provider
 // configuration and returns the receipt for the caller's runtime handoff. The
-// transaction argument is unused (callers may pass nil). The receipt is built
-// for the caller and is not stored. The change is live when this returns, so
+// receipt is built for the caller and is not stored. The change is live when this returns, so
 // the caller undoes its own runtime work if a later step fails.
 func (a *Authority) ApplyPreparedProviderCommandTx(ctx context.Context, p *PreparedProviderCommand, handoff ProviderCommandHandoff) (ProviderCommandReceipt, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if a == nil || a.ledger == nil || p == nil {
+	if a == nil || a.homes == nil || p == nil {
 		return ProviderCommandReceipt{}, configError(seam.CodeConfigInvalid, "provider_command_missing", "The provider command or configuration is missing.")
 	}
 	if p.candidate == nil {
@@ -49,8 +48,8 @@ func (a *Authority) ApplyPreparedProviderCommandTx(ctx context.Context, p *Prepa
 	receipt := ProviderCommandReceipt{
 		CommandID: p.command.CommandID, AttemptID: handoff.AttemptID, ReceiptID: seam.NewOpaqueID(),
 		ReservationReceiptID: handoff.ReservationReceiptID,
-		Source: p.command.Source,
-		Endpoint: cloneEndpoint(p.command.Endpoint), ExpectedRevision: p.command.ExpectedRevision,
+		Source:               p.command.Source,
+		Endpoint:             cloneEndpoint(p.command.Endpoint), ExpectedRevision: p.command.ExpectedRevision,
 		PriorRevision: p.command.ExpectedRevision, ResultingRevision: next.Revision,
 		PriorRoutes: append([]ProviderRouteKey(nil), handoff.PriorRoutes...),
 		NewRoutes:   append([]ProviderRouteKey(nil), handoff.NewRoutes...),

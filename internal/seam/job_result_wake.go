@@ -54,7 +54,7 @@ type JobResultDelivery struct {
 // Publication is unique by ResultID in the SAME writer as genuine wake
 // admission. Replaying after an uncertain reply returns that existing wake,
 // even if the parent head later moved; no changing retry command is minted.
-// The publisher re-reads the job-owned source through its transaction reader.
+// The publisher re-reads the job-owned source through its reader.
 type JobResultPublisher interface {
 	// currentConfigRevision is the revision that authorizes this newly-created
 	// wake. The result/source keeps its original accepted revision separately.

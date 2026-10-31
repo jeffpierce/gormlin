@@ -29,7 +29,7 @@ package config
 // authority GENERATES rather than holds.
 //
 // Authority-owned value fields the seed already had: data_root, debug,
-// debug_modules, ledger_path, shell_udf, codex_home, claude_credentials_path,
+// debug_modules, shell_udf, codex_home, claude_credentials_path,
 // browser_homepage, logging_level, session_mode, max_tokens, thinking_level,
 // temperature, editor_executable, editor_arguments, memory_database_directory,
 // memory_default_database, memory_embedding_ollama_url, memory_embedding_model,

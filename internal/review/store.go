@@ -82,14 +82,14 @@ func (s *Store) Publish(ctx context.Context, id seam.DAGWorkerIdentity, workspac
 	if err := s.book.with(func() (e error) { existing, found, e = s.book.replay(id); return }); err != nil || found {
 		return existing, err
 	}
-	if _, _, err := s.qualifyPublicationTx(ctx, id, request.FeedbackItemID); err != nil {
+	if _, _, err := s.qualifyPublication(ctx, id, request.FeedbackItemID); err != nil {
 		return Proposal{}, err
 	}
 	snapshot, err := Capture(ctx, workspace, request.Paths)
 	if err != nil {
 		return Proposal{}, err
 	}
-	target, supersedes, err := s.qualifyPublicationTx(ctx, id, request.FeedbackItemID)
+	target, supersedes, err := s.qualifyPublication(ctx, id, request.FeedbackItemID)
 	if err != nil {
 		return Proposal{}, err
 	}

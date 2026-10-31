@@ -127,6 +127,6 @@ func (a *Authority) requirePreparedBatch(b *PreparedActivationBatch) error {
 
 // Compatibility port: selected credential state is checked by the owner below;
 // retired subject pin rows are never read or written as qualification.
-func (a *Authority) checkPreparedSubjectTx(_ context.Context, _ *PreparedCredential) error {
+func (a *Authority) checkPreparedSubject(_ context.Context, _ *PreparedCredential) error {
 	return nil
 }

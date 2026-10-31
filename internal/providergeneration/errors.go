@@ -1,7 +1,7 @@
 package providergeneration
 
 const (
-	CodeLedgerRequired      = "ERR-PROVIDER-GENERATION-LEDGER"
+	CodeStoreRequired       = "ERR-PROVIDER-GENERATION-STORE-REQUIRED"
 	CodeAttemptInvalid      = "ERR-PROVIDER-GENERATION-ATTEMPT"
 	CodeRevisionInvalid     = "ERR-PROVIDER-GENERATION-REVISION"
 	CodeRoutesInvalid       = "ERR-PROVIDER-GENERATION-ROUTES"
@@ -11,7 +11,6 @@ const (
 	CodeStorage             = "ERR-PROVIDER-GENERATION-STORAGE"
 	CodeUncertain           = "ERR-PROVIDER-GENERATION-UNCERTAIN"
 	CodeOverflow            = "ERR-PROVIDER-GENERATION-OVERFLOW"
-	CodeTransaction         = "ERR-PROVIDER-GENERATION-TRANSACTION"
 )
 
 type Error struct{ Code string }

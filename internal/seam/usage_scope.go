@@ -14,7 +14,7 @@ type UsageAccountPeriodQuery struct {
 	WindowEnd   time.Time `json:"window_end"`
 }
 
-// UsageScopeSnapshot identifies the single ledger read snapshot consumed by a
+// UsageScopeSnapshot identifies the single usage read snapshot consumed by a
 // streaming account-period comparison. Attempts counts only exact vendor rows.
 type UsageScopeSnapshot struct {
 	AccountID                 OpaqueID  `json:"account_id"`
@@ -29,7 +29,7 @@ type UsageScopeSnapshot struct {
 }
 
 // UsageScopeSnapshotReader streams canonical projections from one stable
-// usage-ledger snapshot. The callback receives bounded batches; it must not
+// usage snapshot. The callback receives bounded batches; it must not
 // retain the full period in memory.
 type UsageScopeSnapshotReader interface {
 	CaptureAccountPeriod(context.Context, UsageAccountPeriodQuery, func([]UsageAttemptView) error) (UsageScopeSnapshot, error)

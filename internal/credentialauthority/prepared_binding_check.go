@@ -9,7 +9,7 @@ import (
 // post-Apply state. A prepared reference may authorize sibling
 // routes, so the requested route's grant is queried independently.
 func (a *Authority) CheckPreparedBindingTx(ctx context.Context, p *PreparedCredential, target ResolveTarget) error {
-	if err := a.validateMutationTx(); err != nil {
+	if err := a.validateMutation(); err != nil {
 		return err
 	}
 	if p == nil {
@@ -37,7 +37,7 @@ func (a *Authority) CheckPreparedBindingTx(ctx context.Context, p *PreparedCrede
 	if p.generation <= 0 || p.resolverRevision <= 0 {
 		return conflictFailure("prepared_identity")
 	}
-	if err := a.checkPreparedSubjectTx(ctx, p); err != nil {
+	if err := a.checkPreparedSubject(ctx, p); err != nil {
 		return err
 	}
 	if err := validatePreparedTarget(target, p); err != nil {

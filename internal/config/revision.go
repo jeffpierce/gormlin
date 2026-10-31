@@ -46,12 +46,12 @@ type subscriber struct {
 // complete apply, including synchronous notifications, ahead of the next
 // apply so subscribers observe revisions in order.
 type Authority struct {
-	mu     sync.RWMutex
-	ledger *homes.Homes
+	mu    sync.RWMutex
+	homes *homes.Homes
 
 	applyMu sync.Mutex
 	// writeMu serializes publication of a new configuration (durable.go
-	// publish). It replaces the ledger writer that used to order commits.
+	// publish). It orders commits.
 	writeMu  sync.Mutex
 	config   Config
 	revision uint64
@@ -117,7 +117,7 @@ func (a *Authority) Current() Snapshot {
 // after the receipt has been logged. A subscriber panic is isolated and
 // recorded rather than returned to the caller.
 func (a *Authority) ApplyDebugModules(mods []string) (Snapshot, error) {
-	if a.ledger != nil {
+	if a.homes != nil {
 		ctx := context.Background()
 		snap, err := a.Read(ctx)
 		if err != nil {

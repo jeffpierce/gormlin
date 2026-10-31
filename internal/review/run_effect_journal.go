@@ -77,7 +77,7 @@ func (h *Host) readRunEffectTask(_ context.Context, task string, proposal Propos
 			return e
 		}
 		if a.ProposalID != string(proposal.ID) {
-			return errNoRow
+			return errNotFound
 		}
 		raw = a.Receipt
 		return nil

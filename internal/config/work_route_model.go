@@ -11,7 +11,7 @@ import (
 // graph against the live configuration. A retained coordinate is historical provenance;
 // a future dispatch resolves its stable selection against current runtime state.
 func (a *Authority) ValidateWorkRouteModel(_ context.Context, revision uint64, choice seam.RouteModelCoordinate) error {
-	if a == nil || a.ledger == nil ||
+	if a == nil || a.homes == nil ||
 		!choice.ProvenanceValid() {
 		return workRouteModelMismatch("work_route_model_shape")
 	}

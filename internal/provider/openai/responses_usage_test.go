@@ -11,7 +11,7 @@ import (
 )
 
 // A turn Gormlin rejects after OpenAI produced (and counted) it must still hand
-// the ledger the provider's final counters: cost, money limits and the
+// the usage log the provider's final counters: cost, money limits and the
 // context meter read them from this observation.
 func TestRejectedResponsesTurnKeepsProviderFinalUsage(t *testing.T) {
 	binding := seam.BindingCoordinate{ModelBindingID: "binding", AccountID: "account", RouteInstanceID: "route",

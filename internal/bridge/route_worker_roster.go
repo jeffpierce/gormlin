@@ -144,14 +144,6 @@ func workerRosterReadFailureAttrs(env Envelope, principal, parentConversationID 
 		return append(attrs, "code", pointer.Code, "cause_source", pointer.UnderlyingCause.Source,
 			"cause_type", pointer.UnderlyingCause.Type, "cause", boundedRosterCause(pointer.UnderlyingCause.Message))
 	}
-	var dbErr interface {
-		error
-		Code() int
-	}
-	if errors.As(err, &dbErr) && fmt.Sprintf("%T", dbErr) == "*sqlite.Error" {
-		return append(attrs, "cause_type", "sqlite_error", "cause_code", dbErr.Code(),
-			"cause", safeRosterErrorText(dbErr.Error()))
-	}
 	var syntax *json.SyntaxError
 	if errors.As(err, &syntax) {
 		return append(attrs, "cause_type", "json_syntax_error", "json_offset", syntax.Offset)

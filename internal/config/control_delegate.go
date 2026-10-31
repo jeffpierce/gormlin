@@ -8,13 +8,13 @@ import (
 
 // ControlDelegate is installed by trusted host composition before admitting
 // commands. It owns coordinated runtime publication while this authority retains
-// command validation, snapshot and transaction ownership.
+// command validation, snapshot and publication ownership.
 type ControlDelegate func(context.Context, seam.ConfigApplyCommand) (seam.ConfigApplyReceipt, error)
 
 // SetControlDelegate installs the sole coordinator once. It cannot be swapped or
 // cleared during live operation. Legacy authorities retain their existing path.
 func (a *Authority) SetControlDelegate(delegate ControlDelegate) error {
-	if a == nil || a.ledger == nil || delegate == nil {
+	if a == nil || a.homes == nil || delegate == nil {
 		return credentialConfigMismatch("control_delegate_invalid")
 	}
 	a.mu.Lock()
@@ -30,8 +30,8 @@ func (a *Authority) SetControlDelegate(delegate ControlDelegate) error {
 // and runtime publication is complete. Consumer acknowledgements are observations,
 // never authority to undo or substitute a committed configuration revision.
 func (a *Authority) ObserveControlCommit(ctx context.Context, r seam.ConfigApplyReceipt) (seam.ConfigApplyReceipt, error) {
-	if a == nil || a.ledger == nil {
-		return seam.ConfigApplyReceipt{}, credentialConfigMismatch("control_ledger_required")
+	if a == nil || a.homes == nil {
+		return seam.ConfigApplyReceipt{}, credentialConfigMismatch("control_authority_unavailable")
 	}
 	// The outcome is the caller's own receipt from ApplyPreparedControlTx: no
 	// receipt is stored anywhere to check it against. An applied outcome must

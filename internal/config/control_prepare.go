@@ -41,7 +41,7 @@ func (p *PreparedControlChange) Receipt() seam.ConfigApplyReceipt {
 // PrepareControlChange performs only validation against the live configuration,
 // with no notifications or runtime publication.
 func (a *Authority) PrepareControlChange(ctx context.Context, cmd seam.ConfigApplyCommand) (*PreparedControlChange, error) {
-	if a == nil || a.ledger == nil {
+	if a == nil || a.homes == nil {
 		return nil, configError(seam.CodePolicyUnavailable, "homes_missing", "Durable configuration is unavailable.")
 	}
 	return a.prepareControl(ctx, cloneControlCommand(cmd))
@@ -109,8 +109,7 @@ func (a *Authority) prepareControl(_ context.Context, cmd seam.ConfigApplyComman
 }
 
 // ApplyPreparedControlTx re-prepares the command against the live configuration
-// and, if it still applies, saves and publishes it. The transaction argument is
-// unused (callers may pass nil); the change is live when this returns, so a
+// and, if it still applies, saves and publishes it. The change is live when this returns, so a
 // caller composing it with other work must undo that work on its own failure.
 // No consumer delivery or success logging occurs here.
 func (a *Authority) ApplyPreparedControlTx(ctx context.Context, p *PreparedControlChange) (seam.ConfigApplyReceipt, error) {
@@ -124,7 +123,7 @@ func (a *Authority) ApplyPreparedControlSnapshotTx(ctx context.Context, p *Prepa
 }
 
 func (a *Authority) applyPreparedControl(ctx context.Context, p *PreparedControlChange, final *Snapshot) (seam.ConfigApplyReceipt, error) {
-	if a == nil || a.ledger == nil || p == nil || p.authority != a {
+	if a == nil || a.homes == nil || p == nil || p.authority != a {
 		return seam.ConfigApplyReceipt{}, credentialConfigMismatch("control_candidate_owner")
 	}
 	a.writeMu.Lock()

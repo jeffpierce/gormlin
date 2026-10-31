@@ -23,7 +23,7 @@ func (a *Authority) BootstrapProviders(ctx context.Context, input ProviderComman
 
 // RecoverProviders publishes automatic source recovery against the current
 // runtime revision. Unavailable routes do not roll back healthy enrollment;
-// user ApplyProviders mutations retain their transactional target semantics.
+// user ApplyProviders mutations are all-or-nothing across their targets.
 func (a *Authority) RecoverProviders(ctx context.Context, input ProviderCommand) (config.ProviderCommandReceipt, error) {
 	return a.applyProviders(ctx, input, false, true)
 }
@@ -38,7 +38,7 @@ func (a *Authority) applyProviders(ctx context.Context, input ProviderCommand, b
 
 // applyProvidersHeld runs a provider activation while the caller already owns
 // the authority gate. Config file provider changes use it to join their public
-// settings action to the same provider publication transaction.
+// settings action to the same provider publication.
 func (a *Authority) applyProvidersHeld(ctx context.Context, input ProviderCommand, bootstrap, automatic bool) (config.ProviderCommandReceipt, error) {
 	if a.providers == nil {
 		return config.ProviderCommandReceipt{}, failure("providers_not_installed")

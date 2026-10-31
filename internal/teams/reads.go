@@ -9,7 +9,7 @@ import (
 // from the destination transcript. No read line means nothing acknowledged.
 func (s *Store) ReadSequence(ctx context.Context, principalID string, channel ChannelKind, targetAgentID string, channelIDs ...string) (int64, error) {
 	channelID := firstChannelID(channelIDs)
-	if s == nil || s.ledger == nil {
+	if s == nil || s.homes == nil {
 		return 0, fmt.Errorf("teams: store unavailable")
 	}
 	if principalID == "" || validateCoordinates(channel, targetAgentID, channelID, 0, 0, 100) != nil {

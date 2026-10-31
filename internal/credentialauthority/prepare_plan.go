@@ -27,7 +27,7 @@ type ResolveTarget struct {
 }
 
 // ActivationPlan composes read-only credential observation with optional
-// source/reference mutations for one outer configuration transaction.
+// source/reference mutations for one outer configuration change.
 type ActivationPlan struct {
 	ConfigRevision seam.ConfigRevision
 	Enroll         *EnrollSourceRequest
@@ -126,7 +126,7 @@ func (p *preparedCredential) failState() error {
 }
 
 // PreparedCredential is the opaque observation used by the activation join.
-// Its BindingView is provisional until the caller's outer transaction commits.
+// Its BindingView is provisional until the caller's outer configuration change is applied.
 type PreparedCredential = preparedCredential
 
 func (p *preparedCredential) BindingView() (PreparedBindingView, error) {

@@ -1,6 +1,5 @@
 {
-  "schema_version": "provider-route-instance-ledger.v1",
-  "ledger_id": "LEDGER-PROVIDER-ROUTE-INSTANCES-001",
+  "schema_version": "provider-route-instance-catalog.v1",
   "status": "partial:first-capability",
   "route_instances": [
     {

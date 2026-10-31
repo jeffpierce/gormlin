@@ -21,7 +21,7 @@ func validPolicyQuery(q seam.RequestPolicyQuery) error {
 	return nil
 }
 
-// PolicySummary reads occupancy and policy evidence in one bounded ledger
+// PolicySummary reads occupancy and policy evidence in one bounded
 // snapshot.
 func (s *Store) PolicySummary(ctx context.Context, q seam.RequestPolicyQuery) (seam.RequestPolicySummary, error) {
 	now := time.Now().UTC()

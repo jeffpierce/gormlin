@@ -18,9 +18,6 @@ func TestDefaultsDerivePathsAndLoadBindings(t *testing.T) {
 	if cfg.DataRoot != root {
 		t.Fatalf("DataRoot = %q, want platform data root %q", cfg.DataRoot, root)
 	}
-	if got, want := cfg.LedgerPath, filepath.Join(cfg.DataRoot, "ledger", "gormlin-ledger.db"); got != want {
-		t.Fatalf("LedgerPath = %q, want %q", got, want)
-	}
 	if got, want := cfg.ShellUDF, filepath.Join(cfg.DataRoot, "shell-udf"); got != want {
 		t.Fatalf("ShellUDF = %q, want %q", got, want)
 	}
@@ -48,19 +45,12 @@ func TestWithDataRootRederivesUnsetPathsAndPreservesExplicitPaths(t *testing.T) 
 	if got.DataRoot == cfg.DataRoot {
 		t.Fatalf("DataRoot did not change: %q", got.DataRoot)
 	}
-	if want := filepath.Join(got.DataRoot, "ledger", "gormlin-ledger.db"); got.LedgerPath != want {
-		t.Fatalf("LedgerPath = %q, want %q", got.LedgerPath, want)
-	}
 	if want := filepath.Join(got.DataRoot, "shell-udf"); got.ShellUDF != want {
 		t.Fatalf("ShellUDF = %q, want %q", got.ShellUDF, want)
 	}
 
-	cfg.LedgerPath = filepath.Join(t.TempDir(), "custom-ledger.db")
 	cfg.ShellUDF = filepath.Join(t.TempDir(), "custom-udf")
 	got = cfg.WithDataRoot(filepath.Join(t.TempDir(), "another-clean"))
-	if got.LedgerPath != cfg.LedgerPath {
-		t.Fatalf("explicit LedgerPath = %q, want %q", got.LedgerPath, cfg.LedgerPath)
-	}
 	if got.ShellUDF != cfg.ShellUDF {
 		t.Fatalf("explicit ShellUDF = %q, want %q", got.ShellUDF, cfg.ShellUDF)
 	}
@@ -80,21 +70,19 @@ func TestValidateNamesInvalidField(t *testing.T) {
 			field: "DataRoot",
 		},
 		{
-			name: "relative ledger path",
+			name: "relative shell udf",
 			cfg: Config{
 				DataRoot:              validRoot,
-				LedgerPath:            "ledger.db",
-				ShellUDF:              filepath.Join(validRoot, "shell-udf"),
+				ShellUDF:              "shell-udf",
 				CodexHome:             filepath.Join(validHome, ".codex"),
 				ClaudeCredentialsPath: filepath.Join(validHome, ".claude", ".credentials.json"),
 			},
-			field: "LedgerPath",
+			field: "ShellUDF",
 		},
 		{
 			name: "empty debug module",
 			cfg: Config{
 				DataRoot:              validRoot,
-				LedgerPath:            filepath.Join(validRoot, "ledger", "gormlin-ledger.db"),
 				ShellUDF:              filepath.Join(validRoot, "shell-udf"),
 				CodexHome:             filepath.Join(validHome, ".codex"),
 				ClaudeCredentialsPath: filepath.Join(validHome, ".claude", ".credentials.json"),

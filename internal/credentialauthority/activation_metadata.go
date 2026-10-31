@@ -32,7 +32,7 @@ type ActivationMetadataResult struct {
 }
 
 // ReadActivationMetadataEach reads the in-process state without source
-// I/O. Per-target failures remain local; transaction failure is reported for
+// I/O. Per-target failures remain local; a store failure is reported for
 // each target so the caller can publish an honest per-route observation.
 func (a *Authority) ReadActivationMetadataEach(ctx context.Context, targets []ResolveTarget) []ActivationMetadataResult {
 	result := make([]ActivationMetadataResult, len(targets))

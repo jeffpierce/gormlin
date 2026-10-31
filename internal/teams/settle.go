@@ -61,7 +61,7 @@ func (s *Store) Settle(ctx context.Context, deliveryID string, receipt DeliveryR
 // observation. It includes uncertain ones for readback, but reconciliation
 // never turns that into an automatic provider retry.
 func (s *Store) Pending(ctx context.Context, limit int) ([]PendingDelivery, error) {
-	if s == nil || s.ledger == nil {
+	if s == nil || s.homes == nil {
 		return nil, fmt.Errorf("teams: store unavailable")
 	}
 	if limit < 1 || limit > 100 {

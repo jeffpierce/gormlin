@@ -44,7 +44,7 @@ func (h *Host) Query(ctx context.Context, endpoint seam.SurfaceEndpoint, query s
 			if err != nil {
 				return reply, err
 			}
-			observed, err := h.feedback.observeExecutionTx(ctx, resource)
+			observed, err := h.feedback.observeExecution(ctx, resource)
 			if err != nil {
 				return reply, err
 			}

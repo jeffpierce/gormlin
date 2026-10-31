@@ -7,7 +7,7 @@ import (
 )
 
 // AcceptedOrigin is host-stamped provenance; decoded page input is never
-// trusted to populate it. Journal admission validates the attachment in SQL.
+// trusted to populate it. Journal admission validates the attachment.
 type AcceptedOrigin struct {
 	AttachmentCoordinate
 	Kind          string `json:"kind"`
@@ -54,7 +54,7 @@ type ConversationHydration struct {
 }
 
 // DispatchJournal is the durable admission and delivery owner. Terminal
-// release is composed by MessageStore's receipt transaction, never by a timer.
+// release is composed by MessageStore's receipt commit, never by a timer.
 type DispatchJournal interface {
 	BeginDispatch(context.Context, SendCommand, Accepted) error
 	MarkDispatchStarted(context.Context, OpaqueID) error

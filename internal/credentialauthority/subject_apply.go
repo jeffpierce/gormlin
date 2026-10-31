@@ -5,7 +5,7 @@ import (
 )
 
 func (a *Authority) ApplySubjectPinsTx(ctx context.Context, b *PreparedActivationBatch) error {
-	if err := a.validateMutationTx(); err != nil {
+	if err := a.validateMutation(); err != nil {
 		return err
 	}
 	if err := b.validateOwner(a); err != nil {

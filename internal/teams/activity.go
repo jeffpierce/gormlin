@@ -80,7 +80,7 @@ type MarkReadResult struct{ Sequence, ActivitySequence int64 }
 // appends the new position to the destination transcript.
 func (s *Store) MarkReadBound(ctx context.Context, principalID string, channel ChannelKind, target string, sequence, activitySequence int64, channelIDs ...string) (MarkReadResult, error) {
 	channelID := firstChannelID(channelIDs)
-	if s == nil || s.ledger == nil || principalID == "" || validateCoordinates(channel, target, channelID, 0, 0, 100) != nil || sequence < 0 || activitySequence < 0 {
+	if s == nil || s.homes == nil || principalID == "" || validateCoordinates(channel, target, channelID, 0, 0, 100) != nil || sequence < 0 || activitySequence < 0 {
 		return MarkReadResult{}, fmt.Errorf("teams: invalid read coordinate")
 	}
 	s.mu.Lock()

@@ -20,7 +20,7 @@ func (a *Authority) RecoverPending(ctx context.Context, limit int) (int, error) 
 // ReconcilePending reads actual conversation work and only then updates the
 // Teams projection. It never calls a provider or retries an uncertain effect.
 func (s *Store) ReconcilePending(ctx context.Context, limit int) (int, error) {
-	if s == nil || s.ledger == nil || s.conversations == nil {
+	if s == nil || s.homes == nil || s.conversations == nil {
 		return 0, fmt.Errorf("teams: reconciliation authority unavailable")
 	}
 	pending, err := s.Pending(ctx, limit)

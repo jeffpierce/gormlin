@@ -16,7 +16,7 @@ import (
 // Config is the host-owned authority set used by the scheduler. No provider
 // client or page supplied URL belongs here.
 type Config struct {
-	Ledger        *homes.Homes // retained for the composition root; wave C removes it
+	Ledger        *homes.Homes // exported name used by cmd/gormlin composition
 	Store         *heartbeat.Store
 	Conversations *conversation.Store
 	Activity      seam.AgentActivityReader

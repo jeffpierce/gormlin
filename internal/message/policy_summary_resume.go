@@ -179,7 +179,7 @@ func validateCompletedSummaryAttempts(cursor policySummaryCursor, usageIDs []sea
 		return errors.New("message: retained context summary attempt cursor is inconsistent")
 	}
 	if !orderedSummaryIDsPresent(cursor.CompletedAttemptIDs, usageIDs) || !orderedSummaryIDsPresent(cursor.CompletedAttemptIDs, job.usageAttemptIDs) {
-		return errors.New("message: completed context summary attempts do not match the operation ledger")
+		return errors.New("message: completed context summary attempts do not match the stored operation")
 	}
 	return nil
 }

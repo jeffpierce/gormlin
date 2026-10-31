@@ -38,13 +38,13 @@ import (
 var ErrEngineMissing = errors.New("cef: engine missing or unusable under release directory")
 
 // Bootstrap wraps shim_bootstrap and MUST be called as the very first
-// statement of main(), before any flag parsing, config load, ledger open,
+// statement of main(), before any flag parsing, config load, data open,
 // or shell/window construction (D4). The reason is not cosmetic: CEF's
 // renderer, GPU, and utility subprocesses are this same gormlin.exe
 // re-executed with a --type= switch, and shim_bootstrap's job (via
 // cef_execute_process) is to detect that case, run the subprocess to
 // completion, and return its exit code before ANYTHING else in this
-// process has touched shared state (config files, the SQLite ledger, or a
+// process has touched shared state (config files, data files, or a
 // second top-level window) that a short-lived subprocess must never see or
 // mutate.
 //

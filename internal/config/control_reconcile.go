@@ -12,7 +12,7 @@ import (
 // consumers or publish a runtime. Nothing is stored about a command, so a
 // change that is not live is simply not found.
 func (a *Authority) ObservePreparedControl(_ context.Context, p *PreparedControlChange) (Snapshot, seam.ConfigApplyReceipt, bool, error) {
-	if a == nil || a.ledger == nil || p == nil || p.authority != a {
+	if a == nil || a.homes == nil || p == nil || p.authority != a {
 		return Snapshot{}, seam.ConfigApplyReceipt{}, false, credentialConfigMismatch("control_candidate_owner")
 	}
 	snapshot, err := a.activeSnapshot()

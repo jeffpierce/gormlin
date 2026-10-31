@@ -12,7 +12,7 @@ import (
 // that snapshot is the prepared candidate (its resulting revision is live), in
 // which case the receipt the apply built is returned.
 func (a *Authority) ObservePreparedProviderCommand(_ context.Context, p *PreparedProviderCommand) (Snapshot, ProviderCommandReceipt, bool, error) {
-	if a == nil || a.ledger == nil || p == nil || p.authority != a {
+	if a == nil || a.homes == nil || p == nil || p.authority != a {
 		return Snapshot{}, ProviderCommandReceipt{}, false, configError(seam.CodeConfigInvalid, "provider_observation_owner", "The provider command observation belongs to a different configuration authority.")
 	}
 	snapshot, err := a.activeSnapshot()
@@ -34,7 +34,7 @@ func (a *Authority) ObservePreparedProviderCommand(_ context.Context, p *Prepare
 // consumers observe the live configuration. The receipt is the caller's own
 // from ApplyPreparedProviderCommandTx; nothing stores it to check against.
 func (a *Authority) ObserveProviderCommit(ctx context.Context, receipt ProviderCommandReceipt) error {
-	if a == nil || a.ledger == nil {
+	if a == nil || a.homes == nil {
 		return configError(seam.CodePolicyUnavailable, "homes_missing", "Durable configuration is unavailable.")
 	}
 	if ctx == nil {

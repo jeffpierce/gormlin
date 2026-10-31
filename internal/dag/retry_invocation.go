@@ -8,7 +8,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// observation has already been requalified by effectiveAttemptTx through the
+// observation has already been requalified by effectiveAttempt through the
 // actual opaque producer. Its source is historical evidence; retry must also
 // prove that source still belongs to the latest accepted chain invocation.
 func retrySelectedInvocation(ctx context.Context, store *conversation.Store, origin seam.OpaqueID, observation seam.ChildResultObservation) (*conversation.QualifiedWorkInvocation, error) {

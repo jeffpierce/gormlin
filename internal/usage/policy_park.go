@@ -8,7 +8,7 @@ import (
 )
 
 // SetPolicyParkWriter is installed once, before the store is published. The
-// conversation owner writes inside the existing admission transaction.
+// conversation owner writes inside the existing admission.
 func (s *Store) SetPolicyParkWriter(writer func(context.Context, seam.UsageAttemptView, seam.PolicyParkPreparation) error) {
 	s.policyParkWriter = writer
 }

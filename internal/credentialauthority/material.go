@@ -20,8 +20,10 @@ func (e *LegacyMaterialError) Error() string {
 	return "legacy provider material could not be recovered"
 }
 
-// ProtectedMaterialStore is the sole owner of provider API-key material. The
-// settings row contains only a DPAPI blob and non-secret coordinates.
+// ProtectedMaterialStore is the sole owner of provider API-key material. It
+// stores the material as-is, in plaintext, in settings.json next to the
+// non-secret coordinates; no OS credential service or encryption is involved
+// (see material_platform.go).
 type ProtectedMaterialStore struct{ db *homes.Homes }
 
 func NewProtectedMaterialStore(db *homes.Homes) *ProtectedMaterialStore {

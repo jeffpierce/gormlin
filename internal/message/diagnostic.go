@@ -27,7 +27,6 @@ func (a *Authority) Diagnostic(ctx context.Context) (seam.DiagnosticSnapshot, er
 			seam.LaneDiagnostic: {Lane: seam.LaneDiagnostic, Bound: 0, Depth: 0},
 		},
 		LastOperation:  last,
-		Ledger:         nil, // MessageStore hides the ledger; F01's message authority never opens it directly.
 		ConfigRevision: a.configRevision,
 		// EnabledDebugModules and CredentialResolvers are not this
 		// authority's state: the CLI/config leaf owns debug selection, and a

@@ -10,7 +10,7 @@ import (
 
 func (s *Store) Reserve(ctx context.Context, attemptID string, expected uint64, routes []RouteIdentity) (Reservation, error) {
 	if s == nil {
-		return Reservation{}, failure(CodeLedgerRequired)
+		return Reservation{}, failure(CodeStoreRequired)
 	}
 	if err := validateRequest(attemptID, expected, routes); err != nil {
 		s.log.Warn("provider generation reservation rejected", "attempt_id", attemptID, "cause", err.Error())
@@ -61,7 +61,7 @@ func (s *Store) Reserve(ctx context.Context, attemptID string, expected uint64, 
 
 func (s *Store) Read(ctx context.Context, attemptID string) (Reservation, bool, error) {
 	if s == nil {
-		return Reservation{}, false, failure(CodeLedgerRequired)
+		return Reservation{}, false, failure(CodeStoreRequired)
 	}
 	if len(attemptID) == 0 || len(attemptID) > MaxIDBytes {
 		return Reservation{}, false, failure(CodeAttemptInvalid)
