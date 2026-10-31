@@ -6,6 +6,8 @@ import { stateFor } from '../state-vocab';
 import { canReleaseOccurrence, executionLabel } from './heartbeatExecution';
 import { HeartbeatScheduleHeader, HeartbeatScheduleReadback } from './HeartbeatScheduleReadback';
 import { heartbeatSettingsFromSchedule } from './heartbeatScheduleSettings';
+import { HeartbeatTimingFields } from './HeartbeatTimingFields';
+import { timingFromForm, timingKindOf, timingLabel, type TimingKind } from './heartbeatTiming';
 import { HeartbeatSchedulerGate, useCronScheduler } from './HeartbeatSchedulerGate';
 import './heartbeat.css';
 
@@ -26,8 +28,8 @@ const retryRequest = async <T,>(request: () => Promise<T>, onUnconfirmed?: () =>
     }
   }
 };
-const createIntentKey = (agentID: string, seconds: number, prompt: string, enabled: boolean): string =>
-  JSON.stringify([agentID, seconds, prompt, enabled]);
+const createIntentKey = (agentID: string, timing: object, prompt: string, enabled: boolean): string =>
+  JSON.stringify([agentID, timing, prompt, enabled]);
 const when = (v: string) => new Date(v).toLocaleString();
 const causeText = (cause: string | undefined): string => cause && cause !== 'failed' ? cause.replace(/_/g, ' ') : '';
 const occurrenceLabel = (o: HeartbeatOccurrence): string => {
@@ -52,6 +54,8 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
   const [schedules, setSchedules] = useState<readonly HeartbeatSchedule[] | null>(null);
   const [history, setHistory] = useState<Record<string, { occurrences: readonly HeartbeatOccurrence[]; hasMore: boolean }>>({});
   const [interval, setInterval] = useState('30');
+  const [timingKind, setTimingKind] = useState<TimingKind>('interval');
+  const [cronExpr, setCronExpr] = useState('');
   const [prompt, setPrompt] = useState('');
   const [enabled, setEnabled] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -169,12 +173,11 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
     const ownerClient = client;
     const ownerAgent = agentID;
     const current = () => viewMatches(ownerClient, ownerAgent);
-    const seconds = Number(interval) * 60;
-    if (!Number.isSafeInteger(seconds) || seconds < 30 || seconds > 31536000 || !prompt.trim()) {
-      setError('Enter an interval from 0.5 to 525600 minutes and instructions for this heartbeat.'); return;
-    }
+    const timing = timingFromForm(timingKind, interval, cronExpr);
+    if (typeof timing === 'string') { setError(timing); return; }
+    if (!prompt.trim()) { setError('Enter instructions for this heartbeat.'); return; }
     const unresolved = uncertainCreate.current;
-    const intentKey = createIntentKey(ownerAgent, seconds, prompt, enabled);
+    const intentKey = createIntentKey(ownerAgent, timing, prompt, enabled);
     if (!editing && unresolved && unresolved.client === ownerClient && unresolved.agentID === ownerAgent) {
       if (unresolved.intentKey !== intentKey) {
         await submit({ action: 'create', command: unresolved.command }, unresolved.intentKey);
@@ -194,8 +197,8 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
       const provenance = editing?.route_model ? { route_model: editing.route_model } : editing?.binding ? { binding: editing.binding } : {};
       const command: HeartbeatCreate = { ...provenance, command_id: crypto.randomUUID(), standing_agent_id: ownerAgent,
         destination: prepared.destination, expected_config_revision: prepared.config_revision,
-        interval_seconds: seconds, prompt: { blocks: [{ type: 'text', text: prompt }] }, enabled,
-        first_due_at: new Date(Date.now() + seconds * 1000).toISOString() };
+        ...timing, prompt: { blocks: [{ type: 'text', text: prompt }] }, enabled,
+        first_due_at: new Date(Date.now() + ('interval_seconds' in timing ? timing.interval_seconds * 1000 : 0)).toISOString() };
       if (editing) {
         const { first_due_at: _, ...update } = command;
         await submit({ action: 'update', command: { ...update, schedule_id: editing.schedule_id, expected_revision: editing.revision } });
@@ -207,7 +210,7 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
     void submit({ action: 'update', command: { ...heartbeatSettingsFromSchedule(s), command_id: crypto.randomUUID(), schedule_id: s.schedule_id,
       expected_revision: s.revision, enabled: false } });
   };
-  const edit = (s: HeartbeatSchedule) => { readGeneration.current += 1; setEditing(s); setPrompt(s.prompt.blocks.map((b) => b.text ?? '').join('\n')); setInterval(String(s.interval_seconds / 60)); setEnabled(s.enabled); setStatus('Editing this heartbeat. Its saved route fields remain historical provenance; each occurrence enters the fixed conversation inbox and uses the current conversation selection on its next turn.'); };
+  const edit = (s: HeartbeatSchedule) => { readGeneration.current += 1; setEditing(s); setPrompt(s.prompt.blocks.map((b) => b.text ?? '').join('\n')); setTimingKind(timingKindOf(s)); setCronExpr(s.cron ?? ''); setInterval(String((s.interval_seconds ?? 1800) / 60)); setEnabled(s.enabled); setStatus('Editing this heartbeat. Its saved route fields remain historical provenance; each occurrence enters the fixed conversation inbox and uses the current conversation selection on its next turn.'); };
   const release = (s: HeartbeatSchedule, o: HeartbeatOccurrence) => void submit({ action: 'release', scheduleID: s.schedule_id,
     command: { command_id: crypto.randomUUID(), occurrence_id: o.occurrence_id, expected_resolution_revision: o.resolution_revision } });
   const readHistory = async (s: HeartbeatSchedule) => {
@@ -241,7 +244,7 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
     {status && <p role="status">{status}</p>}
     <div className="heartbeat__actions"><button type="button" disabled={busy} onClick={() => { setError(null); void observe(); }}>Refresh heartbeats</button></div>
     {schedules === null ? <p>{readError ? 'Refresh to try reading saved heartbeats again.' : 'Reading saved heartbeats…'}</p> : schedules.length === 0 ? <p>No heartbeats configured for this agent.</p> : schedules.map((s) => { const holdReason = activeHoldReason(s, history[s.schedule_id]?.occurrences); return <article key={s.schedule_id} className="heartbeat__schedule">
-      <div className="heartbeat__heading"><StatusIndicator state={holdReason || (s.enabled && cronOff) ? stateFor('holding') : stateFor('unknown')} showWord={false} /><strong>{!s.enabled ? 'Paused' : cronOff ? 'Enabled · not running (cron scheduler off)' : 'Enabled'}</strong><span>Every {s.interval_seconds / 60} minutes</span></div>
+      <div className="heartbeat__heading"><StatusIndicator state={holdReason || (s.enabled && cronOff) ? stateFor('holding') : stateFor('unknown')} showWord={false} /><strong>{!s.enabled ? 'Paused' : cronOff ? 'Enabled · not running (cron scheduler off)' : 'Enabled'}</strong><span>{timingLabel(s)}</span></div>
       <p>{!s.enabled ? 'Saved due time' : cronOff ? (Date.parse(s.next_due_at) <= Date.now() ? 'Due since' : 'Would be due') : 'Next due'}: {when(s.next_due_at)}{s.enabled && cronOff ? ' — runs once after the cron scheduler is turned on' : ''}</p>
       <HeartbeatScheduleReadback schedule={s} />
       <p className="heartbeat__prompt">{s.prompt.blocks.map((b) => b.text ?? '').join('\n')}</p>
@@ -256,7 +259,7 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
       <h4>{editing ? 'Edit heartbeat' : 'New heartbeat'}</h4>
       {editing && <button type="button" disabled={busy} onClick={() => { setEditing(null); setPrompt(''); setEnabled(false); }}>Cancel edit</button>}
       <p className="heartbeat__help">The scheduled prompt is queued into this agent’s fixed conversation. The next shared inbox turn uses that conversation’s current selection.</p>
-      <label>Interval in minutes<input type="number" min="0.5" max="525600" step="0.5" value={interval} disabled={busy} onChange={(e) => setInterval(e.target.value)} /></label>
+      <HeartbeatTimingFields kind={timingKind} interval={interval} cron={cronExpr} disabled={busy} onKind={setTimingKind} onInterval={setInterval} onCron={setCronExpr} />
       <label>Instructions<textarea rows={3} maxLength={60000} value={prompt} disabled={busy} onChange={(e) => setPrompt(e.target.value)} placeholder="What should this agent check or work on?" /></label>
       <label className="heartbeat__check"><input type="checkbox" checked={enabled} disabled={busy} onChange={(e) => setEnabled(e.target.checked)} />Enable recurring work when saved</label>
       <button type="submit" disabled={busy || !prompt.trim()}>{editing ? 'Save heartbeat changes' : 'Save heartbeat'}</button>

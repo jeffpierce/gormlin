@@ -90,8 +90,16 @@ func (s *Store) ClaimDueTx(_ context.Context, principal seam.OpaqueID, cmd seam.
 		o.State = seam.HeartbeatOccurrenceHeld
 		o.HoldReason = hold
 	}
+	timing, err := NewTiming(schedule.IntervalSeconds, schedule.Cron)
+	if err != nil {
+		return out, err
+	}
+	nextDue, err := timing.Advance(schedule.NextDueAt, cmd.Now)
+	if err != nil {
+		return out, fmt.Errorf("heartbeat: schedule %q next run: %w", schedule.ScheduleID, err)
+	}
 	previous := *schedule
-	schedule.NextDueAt = dueAdvance(schedule.NextDueAt, cmd.Now.UTC(), schedule.IntervalSeconds)
+	schedule.NextDueAt = nextDue.UTC()
 	schedule.LastDueSequence, schedule.LastOccurrenceID, schedule.LastHoldReason, schedule.UpdatedAt = o.DueSequence, o.OccurrenceID, o.HoldReason, now
 	if err = s.persistLocked(); err != nil {
 		*schedule = previous
@@ -99,6 +107,6 @@ func (s *Store) ClaimDueTx(_ context.Context, principal seam.OpaqueID, cmd seam.
 	}
 	stored := o
 	s.occurrences[string(o.OccurrenceID)] = &stored
-	s.log.Info("heartbeat.occurrence_claimed", "schedule_id", schedule.ScheduleID, "occurrence_id", o.OccurrenceID, "due_sequence", o.DueSequence, "state", string(o.State), "hold_reason", o.HoldReason, "next_due_at", schedule.NextDueAt)
+	s.log.Info("heartbeat.occurrence_claimed", "schedule_id", schedule.ScheduleID, "occurrence_id", o.OccurrenceID, "due_sequence", o.DueSequence, "state", string(o.State), "hold_reason", o.HoldReason, "next_due_at", schedule.NextDueAt, "cron", schedule.Cron, "interval_seconds", schedule.IntervalSeconds, "zone", time.Local.String())
 	return seam.HeartbeatClaimResult{Claimed: true, Occurrence: &o}, nil
 }

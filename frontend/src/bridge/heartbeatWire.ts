@@ -16,7 +16,7 @@ export interface HeartbeatPrepared {
 export type HeartbeatSettings = {
   readonly binding?: HeartbeatBinding; readonly route_model?: HeartbeatRouteModel;
   readonly standing_agent_id: string; readonly destination: ConversationCoordinate;
-  readonly expected_config_revision: number; readonly interval_seconds: number;
+  readonly expected_config_revision: number; readonly interval_seconds?: number; readonly cron?: string;
   readonly prompt: { readonly blocks: readonly { readonly type: string; readonly text?: string }[] };
   readonly enabled: boolean;
 }

@@ -37,7 +37,8 @@ type HeartbeatSchedule struct {
 	Binding                WorkBindingIntent      `json:"binding"`
 	RouteModel             *RouteModelCoordinate  `json:"route_model,omitempty"`
 	ExpectedConfigRevision uint64                 `json:"expected_config_revision"`
-	IntervalSeconds        int64                  `json:"interval_seconds"`
+	IntervalSeconds        int64                  `json:"interval_seconds,omitempty"` // exactly one of IntervalSeconds or Cron
+	Cron                   string                 `json:"cron,omitempty"`
 	Prompt                 Content                `json:"prompt"`
 	Enabled                bool                   `json:"enabled"`
 	NextDueAt              time.Time              `json:"next_due_at"`
@@ -57,7 +58,8 @@ type HeartbeatScheduleCreate struct {
 	Binding                WorkBindingIntent      `json:"binding"`
 	RouteModel             *RouteModelCoordinate  `json:"route_model,omitempty"`
 	ExpectedConfigRevision uint64                 `json:"expected_config_revision"`
-	IntervalSeconds        int64                  `json:"interval_seconds"`
+	IntervalSeconds        int64                  `json:"interval_seconds,omitempty"` // exactly one of IntervalSeconds or Cron
+	Cron                   string                 `json:"cron,omitempty"`
 	Prompt                 Content                `json:"prompt"`
 	Enabled                bool                   `json:"enabled"`
 	FirstDueAt             time.Time              `json:"first_due_at"`
@@ -72,7 +74,8 @@ type HeartbeatScheduleUpdate struct {
 	Binding                WorkBindingIntent      `json:"binding"`
 	RouteModel             *RouteModelCoordinate  `json:"route_model,omitempty"`
 	ExpectedConfigRevision uint64                 `json:"expected_config_revision"`
-	IntervalSeconds        int64                  `json:"interval_seconds"`
+	IntervalSeconds        int64                  `json:"interval_seconds,omitempty"` // exactly one of IntervalSeconds or Cron
+	Cron                   string                 `json:"cron,omitempty"`
 	Prompt                 Content                `json:"prompt"`
 	Enabled                bool                   `json:"enabled"`
 	NextDueAt              *time.Time             `json:"next_due_at,omitempty"`

@@ -63,6 +63,7 @@ var actionClassTable = map[ActionKey]ActionClassName{
 	{"goals", "read"}: ActionRead, {"goals", "create"}: ActionExternal, {"goals", "revise"}: ActionExternal,
 	{"goals", "progress"}: ActionExternal, {"goals", "block"}: ActionExternal, {"goals", "complete"}: ActionExternal,
 	{"goals", "pause"}: ActionExternal, {"goals", "stop"}: ActionExternal, {"goals", "resume"}: ActionExternal,
+	{"schedule", "list"}: ActionRead, {"schedule", "create"}: ActionExternal, {"schedule", "update"}: ActionExternal,
 	{"standing_agent", "list"}: ActionRead, {"standing_agent", "get"}: ActionRead,
 	{"standing_agent", "save"}:  ActionExternal,
 	{"worker_control", "query"}: ActionRead, {"worker_control", "read"}: ActionRead,

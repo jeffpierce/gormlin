@@ -46,7 +46,7 @@ func (r *Router) routeHeartbeat(env Envelope, deps Deps, log *slog.Logger) {
 					"schedule_id", saved.ScheduleID, "schedule_revision", saved.Revision,
 					"standing_agent_id", saved.StandingAgentID, "conversation_id", saved.Destination.ConversationID,
 					"config_revision", saved.ExpectedConfigRevision, "enabled", saved.Enabled,
-					"interval_seconds", saved.IntervalSeconds, "next_due_at", saved.NextDueAt, "saved_provider_provenance", provenance)
+					"interval_seconds", saved.IntervalSeconds, "cron", saved.Cron, "next_due_at", saved.NextDueAt, "saved_provider_provenance", provenance)
 			}
 		}
 		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, body)
