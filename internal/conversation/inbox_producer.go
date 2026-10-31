@@ -9,7 +9,7 @@ import (
 )
 
 // insertWakeInbox queues the inbox item of an admitted wake. f.mu is held.
-func (s *Store) insertWakeInbox(ctx context.Context, f *flightMemory, producer seam.WorkProducerIdentity, cmd seam.WakeCreateCommand, wake seam.WakeAdmission) error {
+func (s *Store) insertWakeInbox(f *flightMemory, producer seam.WorkProducerIdentity, cmd seam.WakeCreateCommand, wake seam.WakeAdmission, coordinate seam.ConversationCoordinate) error {
 	origin, source := cmd.InboxOrigin, cmd.InboxSourceRef
 	if origin == "" {
 		origin = "wake"
@@ -21,10 +21,6 @@ func (s *Store) insertWakeInbox(ctx context.Context, f *flightMemory, producer s
 	}
 	if source == "" {
 		source = fmt.Sprintf("%s %s", producer.Kind, producer.ResourceID)
-	}
-	coordinate, err := readCoordinate(ctx, wake.Destination.ConversationID)
-	if err != nil {
-		return err
 	}
 	send := seam.SendCommand{Envelope: seam.Envelope{SchemaVersion: seam.SchemaSendCommand}, CommandID: wake.CommandID,
 		StandingAgentID: coordinate.StandingAgentID, ConversationID: coordinate.ConversationID, ConversationHeadID: coordinate.HeadID,

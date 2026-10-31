@@ -66,8 +66,14 @@ func (s *Store) admitWakeWithSource(ctx context.Context, producer *WorkProducer,
 	if err != nil || len(eventJSON) > maxJournalPayload {
 		return out, admissionProtocol("event_bounds", "The queued wake event exceeds the bounded durable size limit.")
 	}
+	// The transcript read takes f.mu itself (readRecoveryGrant), so it runs
+	// before the lock: under it, every wake admission deadlocked the host.
+	coordinate, err := readCoordinate(ctx, out.Destination.ConversationID)
+	if err != nil {
+		return out, err
+	}
 	f.mu.Lock()
-	err = s.insertWakeInbox(ctx, f, producer.identity, cmd, out)
+	err = s.insertWakeInbox(f, producer.identity, cmd, out, coordinate)
 	if err == nil {
 		f.wakes[out.WorkOriginID] = &wakeRecord{admission: out, command: cmd}
 	}
