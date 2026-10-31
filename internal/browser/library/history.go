@@ -14,12 +14,13 @@ import (
 )
 
 const (
-	// historyCacheCap bounds the id-to-memory cache; reaching it empties the
-	// cache, and later saves find their memories by Palace search instead.
-	historyCacheCap = 5000
 	// saveBatchBound bounds one SaveHistory call to the newest entries; older
 	// ones were offered by earlier calls in the session.
 	saveBatchBound = 20000
+	// historyCacheCap bounds the id-to-memory cache. It holds a full save batch
+	// plus one loaded page, so a batch never empties the cache mid-loop;
+	// reaching it empties the cache and later saves search the Palace instead.
+	historyCacheCap = saveBatchBound + pageSize
 )
 
 type historyRecord struct {

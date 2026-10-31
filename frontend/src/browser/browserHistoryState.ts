@@ -22,6 +22,7 @@ export function readHistoryStatus(value: unknown): BrowserHistoryStatusPayload |
   return { revision: value.revision, loading: value.loading,
     read_error: value.read_error as BrowserHistoryStatusPayload['read_error'],
     write_error: value.write_error as BrowserHistoryStatusPayload['write_error'],
+    truncated: value.truncated === true,
     last_loaded_at: value.last_loaded_at as string | null, receipt_id: value.receipt_id };
 }
 
@@ -32,6 +33,7 @@ export function historyStatusIsFresh(previous: BrowserHistoryStatusPayload | nul
 export function historyFailureText(status: BrowserHistoryStatusPayload | null, localError = ''): string {
   const messages: string[] = [];
   if (status?.read_error === 'history_read_failed') messages.push('A history lookup failed — these results may be incomplete');
+  if (status?.truncated === true) messages.push('Only the newest history page is shown; older history is stored but not listed');
   if (status?.write_error === 'history_write_failed') messages.push('New history could not be saved.');
   if (localError === 'history_retry_busy') messages.push('History is being saved. Retry in a moment.');
   else if (localError === 'history_retry_failed' && messages.length === 0) messages.push('History retry failed. Try again.');

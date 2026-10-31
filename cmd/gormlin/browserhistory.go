@@ -21,6 +21,7 @@ func initialHistoryStatus(saved browserlibrary.Snapshot, hasStore bool) seam.Bro
 	} else {
 		now := time.Now().UTC()
 		status.LastLoadedAt = &now
+		status.Truncated = saved.HistoryTruncated
 	}
 	return status
 }
@@ -82,13 +83,14 @@ func (b *browserWiring) controlHistory(ctx context.Context, cmd bridge.BrowserCo
 	b.historyStatus.ReceiptID = string(seam.NewOpaqueID())
 	b.mu.Unlock()
 	b.postState()
-	entries, _, readErr := b.libraryStore.LoadHistory(ctx)
+	entries, truncated, readErr := b.libraryStore.LoadHistory(ctx)
 	b.mu.Lock()
 	if readErr == nil {
 		now := time.Now().UTC()
 		b.history = mergeBrowserHistory(entries, b.history)
 		b.historyStatus.LastLoadedAt = &now
 		b.historyStatus.ReadError = ""
+		b.historyStatus.Truncated = truncated
 	} else {
 		b.historyStatus.ReadError = "history_read_failed"
 	}
