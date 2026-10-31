@@ -33,6 +33,10 @@ func (b *browserWiring) Start(ctx context.Context, reg *tools.Registry, dataRoot
 			return fmt.Errorf("browser wiring: load browser library: %w", loadErr)
 		}
 		saved = loaded
+		if saved.BookmarksTruncated || saved.HistoryTruncated {
+			b.log.Warn("browser library list truncated", "module", string(seam.ModuleBrowser), "receipt", true,
+				"bookmarks_truncated", saved.BookmarksTruncated, "history_truncated", saved.HistoryTruncated)
+		}
 	} else {
 		saved.HistoryReadError = fmt.Errorf("browser history store unavailable")
 	}

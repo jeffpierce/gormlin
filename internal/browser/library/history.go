@@ -5,51 +5,90 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
+	"log/slog"
 	"sort"
+	"sync"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// fill replays history.jsonl once; later lines for an id replace earlier ones.
-func (s *Store) fill() error {
-	if s.hist.loaded {
-		return nil
-	}
-	byID := map[string]seam.BrowserHistoryEntry{}
-	err := s.homes.Files.ReadJSONL(historyFile, func(line []byte) error {
-		var r historyRecord
-		if err := json.Unmarshal(line, &r); err != nil {
-			return historyError("read.row", err)
-		}
-		if r.ID == "" || r.URL == "" || r.ObservedAt.IsZero() {
-			return historyError("read.row", fmt.Errorf("line has no observed identity"))
-		}
-		byID[r.ID] = seam.BrowserHistoryEntry{ID: r.ID, URL: r.URL, Title: r.Title, ObservedAt: r.ObservedAt}
-		return nil
-	})
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		var he *HistoryError
-		if errors.As(err, &he) {
-			return err
-		}
-		return historyError("read.query", err)
-	}
-	s.hist.byID, s.hist.loaded = byID, true
-	return nil
+const (
+	// saveBatchBound bounds one SaveHistory call to the newest entries; older
+	// ones were offered by earlier calls in the session.
+	saveBatchBound = 20000
+	// historyCacheCap bounds the id-to-memory cache. It holds a full save batch
+	// plus one loaded page, so a batch never empties the cache mid-loop;
+	// reaching it empties the cache and later saves search the Palace instead.
+	historyCacheCap = saveBatchBound + pageSize
+)
+
+type historyRecord struct {
+	ID         string    `json:"id"`
+	URL        string    `json:"url"`
+	Title      string    `json:"title"`
+	ObservedAt time.Time `json:"observed_at"`
 }
 
-func (s *Store) LoadHistory(_ context.Context) ([]seam.BrowserHistoryEntry, error) {
+type historyRef struct {
+	memoryID int64
+	entry    seam.BrowserHistoryEntry
+}
+
+// historyCache maps an entry id to the Palace memory that holds it.
+type historyCache struct {
+	mu   sync.Mutex
+	byID map[string]historyRef
+}
+
+func (c *historyCache) put(memoryID int64, e seam.BrowserHistoryEntry) {
+	if len(c.byID) >= historyCacheCap {
+		slog.Default().Warn("browser history cache bound reached, emptied", "module", "browser", "cap", historyCacheCap)
+		c.byID = nil
+	}
+	if c.byID == nil {
+		c.byID = map[string]historyRef{}
+	}
+	c.byID[e.ID] = historyRef{memoryID: memoryID, entry: e}
+}
+
+func decodeHistory(m seam.PalaceMemory) (seam.BrowserHistoryEntry, error) {
+	var r historyRecord
+	if err := json.Unmarshal([]byte(m.Content), &r); err != nil {
+		return seam.BrowserHistoryEntry{}, historyError("read.row", err)
+	}
+	if r.ID == "" || r.URL == "" || r.ObservedAt.IsZero() {
+		return seam.BrowserHistoryEntry{}, historyError("read.row", fmt.Errorf("memory %d has no observed identity", m.ID))
+	}
+	return seam.BrowserHistoryEntry{ID: r.ID, URL: r.URL, Title: r.Title, ObservedAt: r.ObservedAt}, nil
+}
+
+// LoadHistory returns the newest page of history, oldest first, and whether the
+// history database holds more than the page.
+func (s *Store) LoadHistory(ctx context.Context) ([]seam.BrowserHistoryEntry, bool, error) {
 	if err := s.usable("browser history"); err != nil {
-		return nil, err
+		return nil, false, err
+	}
+	p, err := s.palace(ctx)
+	if err != nil {
+		return nil, false, historyError("read.query", err)
 	}
 	s.hist.mu.Lock()
 	defer s.hist.mu.Unlock()
-	if err := s.fill(); err != nil {
-		return nil, err
+	rows, truncated, err := recentPage(ctx, p, historyDB)
+	if err != nil {
+		return nil, false, historyError("read.query", err)
 	}
-	out := make([]seam.BrowserHistoryEntry, 0, len(s.hist.byID))
-	for _, e := range s.hist.byID {
+	out := make([]seam.BrowserHistoryEntry, 0, len(rows))
+	for _, m := range rows {
+		if m.MemoryType != historyType {
+			continue
+		}
+		e, err := decodeHistory(m)
+		if err != nil {
+			return nil, false, err
+		}
+		s.hist.put(m.ID, e)
 		out = append(out, e)
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -58,37 +97,104 @@ func (s *Store) LoadHistory(_ context.Context) ([]seam.BrowserHistoryEntry, erro
 		}
 		return out[i].ID < out[j].ID
 	})
-	return out, nil
+	return out, truncated, nil
 }
 
-// SaveHistory never deletes entries absent from a caller's snapshot. It appends
-// a line only for a new entry or a changed title; an id seen again with a
-// different url or time is an identity conflict.
-func (s *Store) SaveHistory(_ context.Context, entries []seam.BrowserHistoryEntry) error {
+// findHistory searches the history database for the memory holding id.
+func findHistory(ctx context.Context, p Palace, id string) (historyRef, bool, error) {
+	page, err := p.QueryMemories(ctx, seam.PalaceMemoryQuery{Database: historyDB, Text: id, Archive: "all", Limit: 5})
+	if err != nil {
+		return historyRef{}, false, historyError("read.query", err)
+	}
+	for _, sum := range page.Memories {
+		if sum.MemoryType != historyType {
+			continue
+		}
+		m, err := p.ReadMemory(ctx, historyDB, sum.ID)
+		if err != nil {
+			return historyRef{}, false, historyError("read.query", err)
+		}
+		e, err := decodeHistory(m)
+		if err != nil {
+			return historyRef{}, false, err
+		}
+		if e.ID == id {
+			return historyRef{memoryID: m.ID, entry: e}, true, nil
+		}
+	}
+	return historyRef{}, false, nil
+}
+
+func historyMemory(memoryID int64, e seam.BrowserHistoryEntry) (seam.PalaceMemory, error) {
+	content, err := json.Marshal(historyRecord{ID: e.ID, URL: e.URL, Title: e.Title, ObservedAt: e.ObservedAt.UTC()})
+	if err != nil {
+		return seam.PalaceMemory{}, err
+	}
+	subject := e.Title
+	if subject == "" {
+		subject = clipBytes(e.URL, maxTitleBytes)
+	}
+	return seam.PalaceMemory{ID: memoryID, MemoryType: historyType, Subject: subject, Content: string(content),
+		Keywords: []string{"history"}, Tags: []string{"history"}}, nil
+}
+
+// SaveHistory never deletes entries absent from a caller's snapshot. It writes
+// a memory only for a new entry or a changed title; an id seen again with a
+// different url or time is an identity conflict. Every entry is attempted and
+// the failures are returned together.
+func (s *Store) SaveHistory(ctx context.Context, entries []seam.BrowserHistoryEntry) error {
 	if err := s.usable("browser history"); err != nil {
 		return err
 	}
+	p, err := s.palace(ctx)
+	if err != nil {
+		return historyError("write.row", err)
+	}
+	ctx = writerCtx(ctx)
+	if len(entries) > saveBatchBound {
+		slog.Default().Warn("browser history save batch bound reached", "module", "browser",
+			"offered", len(entries), "bound", saveBatchBound)
+		entries = entries[len(entries)-saveBatchBound:]
+	}
 	s.hist.mu.Lock()
 	defer s.hist.mu.Unlock()
-	if err := s.fill(); err != nil {
-		return err
-	}
+	var errs []error
 	for _, e := range entries {
+		e.Title = clipBytes(e.Title, maxTitleBytes)
 		if e.ID == "" || e.URL == "" || e.ObservedAt.IsZero() {
-			return fmt.Errorf("browser history: invalid observed identity")
-		}
-		prior, ok := s.hist.byID[e.ID]
-		if ok && (prior.URL != e.URL || !prior.ObservedAt.Equal(e.ObservedAt)) {
-			return fmt.Errorf("browser history: observed identity conflict")
-		}
-		if ok && prior.Title == e.Title {
+			errs = append(errs, fmt.Errorf("browser history: invalid observed identity"))
 			continue
 		}
-		rec := historyRecord{ID: e.ID, URL: e.URL, Title: e.Title, ObservedAt: e.ObservedAt.UTC()}
-		if err := s.homes.Files.AppendJSONL(historyFile, rec); err != nil {
-			return historyError("write.row", err)
+		ref, ok := s.hist.byID[e.ID]
+		if !ok {
+			var ferr error
+			if ref, ok, ferr = findHistory(ctx, p, e.ID); ferr != nil {
+				errs = append(errs, ferr)
+				continue
+			}
 		}
-		s.hist.byID[e.ID] = e
+		var id int64
+		if ok {
+			if ref.entry.URL != e.URL || !ref.entry.ObservedAt.Equal(e.ObservedAt) {
+				errs = append(errs, fmt.Errorf("browser history: observed identity conflict"))
+				continue
+			}
+			if ref.entry.Title == e.Title {
+				s.hist.put(ref.memoryID, ref.entry)
+				continue
+			}
+			id = ref.memoryID
+		}
+		mem, err := historyMemory(id, e)
+		if err == nil {
+			mem, err = p.Set(ctx, historyDB, mem)
+		}
+		if err != nil {
+			errs = append(errs, historyError("write.row", err))
+			continue
+		}
+		s.hist.put(mem.ID, e)
+		slog.Default().Debug("browser history entry saved", "module", "browser", "history_id", e.ID, "memory_id", mem.ID, "updated", ok)
 	}
-	return nil
+	return errors.Join(errs...)
 }

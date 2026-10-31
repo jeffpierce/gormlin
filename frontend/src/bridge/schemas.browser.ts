@@ -18,7 +18,7 @@ export type BrowserHistoryReadError = '' | 'history_read_failed';
 export type BrowserHistoryWriteError = '' | 'history_write_failed';
 export interface BrowserHistoryStatusPayload {
   readonly revision: number; readonly loading: boolean;
-  readonly read_error: BrowserHistoryReadError; readonly write_error: BrowserHistoryWriteError;
+  readonly read_error: BrowserHistoryReadError; readonly write_error: BrowserHistoryWriteError; readonly truncated?: boolean;
   readonly last_loaded_at: string | null; readonly receipt_id: string;
 }
 

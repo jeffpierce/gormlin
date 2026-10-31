@@ -12,7 +12,7 @@ import (
 
 // startNormalBrowser keeps the browser setup at its original composition point.
 func (w *windowStartup) startNormalBrowser(d windowDeps, browser *browserWiring, authority *message.Authority, palace *palacestore.Store) {
-	browser.configureOwnership(d.ledger, w.surface.Endpoint, authority.Cancel)
+	browser.configureOwnership(d.ledger, palace, w.surface.Endpoint, authority.Cancel)
 	browser.SetFocusAddress(w.sh.FocusAddress)
 	// One browser library per process: the browser session, the Palace save
 	// and conversation's answer forward all read the same in-process memory.

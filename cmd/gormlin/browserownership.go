@@ -14,9 +14,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
-func (b *browserWiring) configureOwnership(db *homes.Homes, endpoint seam.SurfaceEndpoint, cancel func(context.Context, seam.OpaqueID) (seam.CancelOutcome, error)) {
+func (b *browserWiring) configureOwnership(db *homes.Homes, pal browserlibrary.Palace, endpoint seam.SurfaceEndpoint, cancel func(context.Context, seam.OpaqueID) (seam.CancelOutcome, error)) {
 	b.ownerStore = ownership.NewStore(db)
-	b.libraryStore = browserlibrary.NewStore(db)
+	b.libraryStore = browserlibrary.NewStore(db, pal)
 	b.ownerEndpoint = endpoint
 	b.cancelOperation = cancel
 }

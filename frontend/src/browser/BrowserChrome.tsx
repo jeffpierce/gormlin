@@ -154,7 +154,7 @@ export function BrowserChrome({ state, draft, onDraftChange, onEditingChange, on
   const selectedSuggestion = suggestionIndex >= 0 ? suggestions[suggestionIndex] : undefined;
   const selectedTarget = selectedSuggestion?.kind === 'ask' ? askTargets.find((target) => target.conversationId === selectedSuggestion.value) : undefined;
   const toolbarLabel = answerResting ? 'Answer' : selectedSuggestion?.kind === 'ask' ? (selectedTarget ? 'Ask ' + selectedTarget.label : 'Ask') : selectedSuggestion?.kind === 'search' ? 'Search' : selectedSuggestion?.kind === 'command' ? 'Command' : intentLabel(mode);
-  const historyNotice = Boolean(state.history_status?.read_error || state.history_status?.write_error || state.history_status?.loading || state.history_error || busyActions.has('retry_history'));
+  const historyNotice = Boolean(state.history_status?.read_error || state.history_status?.write_error || state.history_status?.truncated || state.history_status?.loading || state.history_error || busyActions.has('retry_history'));
   const suggestionOpen = editing && ((typed !== '' || mode === 'command') && suggestions.length > 0 || historyNotice);
   useEffect(() => {
     if (!retryFocus.current || busyActions.has('retry_history')) return;
