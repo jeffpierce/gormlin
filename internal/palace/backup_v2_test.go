@@ -130,26 +130,12 @@ func TestLegacySnapshotOnlyBackupRemainsVerifiable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot, err := decodeSnapshotBytes(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
 	setID := "legacy-snapshot-set"
 	setDir := store.backupSetDir(setID)
 	if err := os.MkdirAll(setDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(setDir, "main.gob"), raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	rawFiles := map[string][]byte{"main": raw}
-	snaps := map[string]*snapshotData{"main": snapshot}
-	byteDigest, structureDigest, counts := setLevelDigests(rawFiles, snaps)
-	writer := store.writerStamp(ctx, "backup-v1-fixture")
-	receipt := backupReceipt{CommandID: "legacy-command", Action: "backup", SetID: setID,
-		Databases: []backupDatabaseResult{{Database: "main"}}, Artifacts: []backupArtifactRecord{{Database: "main", FileName: "main.gob", Bytes: int64(len(raw))}},
-		ByteDigest: byteDigest, StructureDigest: structureDigest, Counts: counts, VerifyOK: true, SavedAt: backupNow()}
-	if err := store.backupRecordSave(receipt, writer); err != nil {
 		t.Fatal(err)
 	}
 	verified, err := store.VerifyBackup(ctx, seam.PalaceBackupVerifyQuery{SetID: setID})
@@ -161,8 +147,7 @@ func TestLegacySnapshotOnlyBackupRemainsVerifiable(t *testing.T) {
 func TestBackupV2ManifestRejectsOversizedArtifactBeforeRead(t *testing.T) {
 	item := backupV2Artifact{Database: "main", FileName: "main.gob", Bytes: backupMaxArtifactBytes + 1,
 		SHA256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}
-	receipt := []backupArtifactRecord{{Database: item.Database, FileName: item.FileName, Bytes: item.Bytes, SHA256: item.SHA256}}
-	if equalBackupV2Artifacts(receipt, []backupV2Artifact{item}) {
+	if validBackupV2Artifacts([]backupV2Artifact{item}) {
 		t.Fatal("manifest admitted an artifact over the 512 MiB bound")
 	}
 }

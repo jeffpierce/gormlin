@@ -48,12 +48,12 @@ func (m *MaintenanceService) backupCoverage(database, receiptID string, generati
 	if receiptID == "" {
 		return "absent"
 	}
-	stored, ok, err := m.store.backupRecordByCommand(receiptID)
+	stored, ok, err := m.store.backupSetByCommand(receiptID)
 	if err != nil {
 		return "unreadable"
 	}
 	if !ok {
-		if stored, ok, err = m.store.backupRecordBySetID(receiptID); err != nil || !ok {
+		if stored, ok, err = m.store.backupSetBySetID(receiptID); err != nil || !ok {
 			return "unknown"
 		}
 	}
@@ -64,7 +64,7 @@ func (m *MaintenanceService) backupCoverage(database, receiptID string, generati
 		if covered.Database != database {
 			continue
 		}
-		if covered.GenerationDigest != generation.Digest || covered.GenerationSequence < generation.Sequence {
+		if covered.GenerationDigest != generation.Digest {
 			return "stale"
 		}
 		return "ok"

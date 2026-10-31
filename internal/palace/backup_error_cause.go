@@ -38,7 +38,7 @@ var backupRefusalByCause = map[string]seam.RefusalCause{
 	"backup_protocol_unqualified": seam.RefusalMalformedRequest,
 
 	// dependency-unavailable: "A required host dependency could not be reached."
-	// The artifact, the set record and the named database — see the file header for why
+	// The artifact, the set directory and the named database — see the file header for why
 	// these are not internal-error.
 	"backup_artifact_unreadable":  seam.RefusalDependencyUnavailable,
 	"backup_artifact_undecodable": seam.RefusalDependencyUnavailable,

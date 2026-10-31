@@ -26,7 +26,7 @@ func backupReceiptToWire(receipt backupReceipt) seam.PalaceBackupReceipt {
 	databases := make([]seam.PalaceBackupDatabaseResult, 0, len(receipt.Databases))
 	for _, db := range receipt.Databases {
 		databases = append(databases, seam.PalaceBackupDatabaseResult{Database: db.Database,
-			GenerationSequence: db.GenerationSequence, GenerationDigest: db.GenerationDigest, GraphRevision: db.GraphRevision,
+			GenerationDigest: db.GenerationDigest, GraphRevision: db.GraphRevision,
 			LineageID: db.LineageID, SnapshotSequence: db.SnapshotSequence, AppliedSequence: db.AppliedSequence,
 			WALBaseSequence: db.WALBaseSequence, WALHighestSequence: db.WALHighestSequence})
 	}
@@ -56,5 +56,5 @@ func backupSummaryToWire(receipt backupReceipt) seam.PalaceBackupSetSummary {
 	return seam.PalaceBackupSetSummary{FormatVersion: receipt.FormatVersion, ManifestDigest: receipt.ManifestDigest,
 		SetID: receipt.SetID, CommandID: receipt.CommandID, Databases: databases,
 		Artifacts: artifacts, ByteDigest: receipt.ByteDigest, StructureDigest: receipt.StructureDigest,
-		LastVerifyOK: receipt.VerifyOK, LastVerifyAt: receipt.SavedAt, SavedAt: receipt.SavedAt}
+		LastVerifyOK: receipt.VerifyOK, LastVerifyAt: backupNow(), SavedAt: receipt.SavedAt}
 }

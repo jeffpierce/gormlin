@@ -42,7 +42,7 @@ type recordingPalaceBackup struct {
 func (r *recordingPalaceBackup) receipt(action string) seam.PalaceBackupReceipt {
 	return seam.PalaceBackupReceipt{CommandID: "bk-1", Action: action,
 		SetID:     "20260922T041500.000000000Z-7c1de440",
-		Databases: []seam.PalaceBackupDatabaseResult{{Database: "prime", GenerationSequence: 7, GenerationDigest: "3f9a1c2b", GraphRevision: 2}},
+		Databases: []seam.PalaceBackupDatabaseResult{{Database: "prime", GenerationDigest: "3f9a1c2b", GraphRevision: 2}},
 		Artifacts: []seam.PalaceBackupArtifact{{Database: "prime", FileName: "prime.gob", Bytes: 184320},
 			{FileName: "_gormlin-meta.gob", Bytes: 1458}},
 		ByteDigest: "3f9a1c2b", StructureDigest: "91e4d0aa",

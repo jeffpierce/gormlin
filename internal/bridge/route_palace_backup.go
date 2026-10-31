@@ -66,8 +66,8 @@ const (
 	// actions backup, restore and rehearse in its own `action` field. It is
 	// registered for KindCommand and deliberately not for KindQuery.
 	SchemaPalaceBackupMutate = "gormlin.palace.backup.mutate.v1"
-	// SchemaPalaceBackupList reports each recorded set; it never implies a fresh
-	// verification.
+	// SchemaPalaceBackupList reports each set directory, read and verified as
+	// it is listed.
 	SchemaPalaceBackupList = "gormlin.palace.backup.list.v1"
 	// SchemaPalaceBackupVerify re-runs the decode and digest comparison against an
 	// existing set and writes nothing to either path.

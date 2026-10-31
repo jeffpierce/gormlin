@@ -4,19 +4,15 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 )
 
-func readVerifiedV2Set(setDir string, receipt backupReceipt) (backupV2Manifest, map[string]journalArtifactSet, map[string]*snapshotData, map[string][]byte, error) {
+func readVerifiedV2Set(setDir string) (backupV2Manifest, map[string]journalArtifactSet, map[string]*snapshotData, map[string][]byte, error) {
 	manifestRaw, err := os.ReadFile(filepath.Join(setDir, backupV2ManifestName))
 	if err != nil {
 		return backupV2Manifest{}, nil, nil, nil, backupUnreadableError("the Palace backup manifest is unreadable")
 	}
-	if backupV2Digest(manifestRaw) != receipt.ManifestDigest {
-		return backupV2Manifest{}, nil, nil, nil, backupUndecodableError()
-	}
 	manifest, err := decodeBackupV2Manifest(manifestRaw)
-	if err != nil || !equalBackupV2Artifacts(receipt.Artifacts, manifest.Artifacts) {
+	if err != nil || !validBackupV2Artifacts(manifest.Artifacts) {
 		return backupV2Manifest{}, nil, nil, nil, backupUndecodableError()
 	}
 	entries, err := os.ReadDir(setDir)
@@ -98,7 +94,7 @@ func readVerifiedV2Set(setDir string, receipt backupReceipt) (backupV2Manifest, 
 		sets[row.Database] = journalArtifactSet{Database: row.Database, SnapshotRaw: snapshotRaw, WALRaw: walRaw, Snapshot: snap, Meta: meta}
 		snapshots[row.Database] = snap
 	}
-	if len(sets) != len(manifest.Databases) || !manifestNamesMatch(receipt.Databases, manifest.Databases, sets) {
+	if len(sets) != len(manifest.Databases) {
 		return backupV2Manifest{}, nil, nil, nil, backupIdentityError()
 	}
 	return manifest, sets, snapshots, raws, nil
@@ -111,23 +107,4 @@ func walRawExists(artifacts []backupV2Artifact, database string) bool {
 		}
 	}
 	return false
-}
-
-func manifestNamesMatch(receipts []backupDatabaseResult, rows []backupV2DatabaseJournal, sets map[string]journalArtifactSet) bool {
-	if len(receipts) != len(rows) {
-		return false
-	}
-	receiptRows := append([]backupDatabaseResult(nil), receipts...)
-	sort.Slice(receiptRows, func(i, j int) bool { return receiptRows[i].Database < receiptRows[j].Database })
-	sort.Slice(rows, func(i, j int) bool { return rows[i].Database < rows[j].Database })
-	for i, row := range rows {
-		r := receiptRows[i]
-		meta := sets[row.Database].Meta
-		if r.Database != row.Database || r.LineageID != meta.LineageID || r.SnapshotSequence != meta.SnapshotSequence ||
-			r.AppliedSequence != meta.WALHighestSequence || r.WALBaseSequence != meta.WALBaseSequence ||
-			r.WALHighestSequence != meta.WALHighestSequence || r.GenerationDigest != journalGenerationDigest(sets[row.Database].SnapshotRaw, sets[row.Database].WALRaw) {
-			return false
-		}
-	}
-	return true
 }

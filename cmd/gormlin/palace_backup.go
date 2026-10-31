@@ -37,8 +37,8 @@ package main
 // `_gormlin-backup.gob` beside the store's own files versus a separate backup
 // directory — is an ADR-0002 storage-shape question. The default until ruled is the
 // sibling `backups/` directory, and it is implemented behind ONE function inside the
-// backup leaf (internal/palace/backup_record.go's backupSetDir, which the set
-// records sit beside), so the later ruling changes that one function and
+// backup leaf (internal/palace/backup_types.go's backupSetDir; each set's own
+// directory is its only record), so the later ruling changes that one function and
 // nothing out here. This file therefore passes no path, names no directory and
 // carries no default of its own: a composition root that named the directory would
 // be a second place the ruling has to land. The receipt below reports the two rules
@@ -86,7 +86,7 @@ func composePalaceBackup(palace *palacestore.Store, log *slog.Logger) palaceBack
 		"tool_family", toolspalacebackup.FamilyName,
 		"actions", "backup,restore,rehearse,list,verify",
 		"restore_mode", "rehearsal-only", "set_scope", "per-command", "prune", "never",
-		"set_records", "backups/<set_id>.json")
+		"set_dirs", "backups/<set_id>/")
 	return out
 }
 
