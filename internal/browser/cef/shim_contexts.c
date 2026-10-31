@@ -68,6 +68,7 @@ static int create_browser(void* parent_hwnd, int x, int y, int w, int h,
   cef_browser_settings_t bs;
   cef_string_t u;
   cef_client_t* client;
+  cef_dictionary_value_t* extra;
   cef_browser_t* browser;
   shim_creation_begin();
   if (context == NULL) return shim_creation_fail("browser_context_unavailable");
@@ -76,6 +77,8 @@ static int create_browser(void* parent_hwnd, int x, int y, int w, int h,
   handle = shim_table_alloc();
   if (handle == 0) return 0;
   shim_slot_get(handle)->context_kind = kind;
+  extra = shim_webmcp_extra_or_fail(kind, handle);
+  if (extra == NULL) return 0;
   shim_client_init();
   memset(&wi, 0, sizeof(wi));
   wi.size = sizeof(wi);
@@ -96,7 +99,7 @@ static int create_browser(void* parent_hwnd, int x, int y, int w, int h,
   int previous_pending = g_pending_handle;
   g_pending_handle = handle;
   browser = p_cef_browser_host_create_browser_sync(
-      &wi, client, &u, &bs, NULL, context);
+      &wi, client, &u, &bs, extra, context);
   g_pending_handle = previous_pending;
   if (browser == NULL) {
     shim_table_free(handle);
