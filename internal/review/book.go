@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -57,14 +58,14 @@ type runFile struct {
 	Captures  []*captureRow  `json:"captures,omitempty"`
 }
 
-// book is the review package's whole state: loaded once from the active runs'
-// review sidecars and then mutated only under mu, with every touched run
+// book is the review package's whole state: the active runs' review sidecars,
+// kept in step by sync and mutated only under mu, with every touched run
 // rewritten before the mutating call returns.
 type book struct {
 	mu        sync.Mutex
 	jobs      *jobfiles.Store
 	log       *slog.Logger
-	loaded    bool
+	runs      map[string]struct{}
 	seq       int64
 	proposals []*proposalRow
 	actions   []*actionRow
@@ -73,17 +74,16 @@ type book struct {
 }
 
 func newBook(jobs *jobfiles.Store, log *slog.Logger) *book {
-	return &book{jobs: jobs, log: log, dirty: map[string]struct{}{}}
+	return &book{jobs: jobs, log: log, dirty: map[string]struct{}{}, runs: map[string]struct{}{}}
 }
 
-// with runs fn with the book locked and loaded; any run fn marked dirty is
-// written before with returns, and a failed write is returned to the caller.
-// Only active runs load, once: a run archived before that load is not in
-// memory, and the book does not reread a run that is unarchived later.
+// with runs fn with the book locked and in step with the active folder; any
+// run fn marked dirty is written before with returns, and a failed write is
+// returned to the caller.
 func (b *book) with(fn func() error) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if err := b.load(); err != nil {
+	if err := b.sync(); err != nil {
 		return err
 	}
 	err := fn()
@@ -93,36 +93,72 @@ func (b *book) with(fn func() error) error {
 	return err
 }
 
-func (b *book) load() error {
-	if b.loaded {
-		return nil
-	}
-	runs, err := b.jobs.ListSidecars(jobfiles.ReviewExt)
+// sync brings memory in step with jobs/*.review: a run whose sidecar appeared
+// (unarchived) is loaded, and a run whose sidecar left the active folder
+// (archived or deleted) is evicted, so a later mutation never rewrites or
+// resurrects it. One directory listing per call.
+func (b *book) sync() error {
+	listed, err := b.jobs.ListSidecars(jobfiles.ReviewExt)
 	if err != nil {
 		return err
 	}
-	for _, run := range runs {
-		var file runFile
-		if err := b.jobs.ReadSidecar(run, jobfiles.ReviewExt, &file); err != nil {
-			return fmt.Errorf("review: run %s review file is unreadable: %w", run, err)
-		}
-		for _, row := range file.Proposals {
-			if err := row.Proposal.verifyOrigin(); err != nil {
-				return fmt.Errorf("review: run %s holds an invalid proposal: %w", run, err)
-			}
-			b.proposals = append(b.proposals, row)
-			if row.Seq > b.seq {
-				b.seq = row.Seq
-			}
-		}
-		b.actions = append(b.actions, file.Actions...)
-		b.captures = append(b.captures, file.Captures...)
+	onDisk := make(map[string]struct{}, len(listed))
+	for _, run := range listed {
+		onDisk[run] = struct{}{}
 	}
-	sort.SliceStable(b.proposals, func(i, j int) bool { return b.proposals[i].Seq < b.proposals[j].Seq })
-	sort.SliceStable(b.actions, func(i, j int) bool { return b.actions[i].CreatedAt.Before(b.actions[j].CreatedAt) })
-	b.loaded = true
-	b.log.Debug("review runs loaded", "module", "review", "runs", len(runs), "proposals", len(b.proposals), "actions", len(b.actions))
+	for run := range b.runs {
+		if _, ok := onDisk[run]; !ok {
+			b.evict(run)
+		}
+	}
+	loaded := 0
+	for _, run := range listed {
+		if _, ok := b.runs[run]; ok {
+			continue
+		}
+		if err := b.loadRun(run); err != nil {
+			return err
+		}
+		loaded++
+	}
+	if loaded > 0 {
+		sort.SliceStable(b.proposals, func(i, j int) bool { return b.proposals[i].Seq < b.proposals[j].Seq })
+		sort.SliceStable(b.actions, func(i, j int) bool { return b.actions[i].CreatedAt.Before(b.actions[j].CreatedAt) })
+		b.log.Debug("review runs loaded", "module", "review", "loaded", loaded, "proposals", len(b.proposals), "actions", len(b.actions))
+	}
 	return nil
+}
+
+func (b *book) loadRun(run string) error {
+	var file runFile
+	if err := b.jobs.ReadSidecar(run, jobfiles.ReviewExt, &file); err != nil {
+		return fmt.Errorf("review: run %s review file is unreadable: %w", run, err)
+	}
+	for _, row := range file.Proposals {
+		if err := row.Proposal.verifyOrigin(); err != nil {
+			return fmt.Errorf("review: run %s holds an invalid proposal: %w", run, err)
+		}
+	}
+	for _, row := range file.Proposals {
+		b.proposals = append(b.proposals, row)
+		if row.Seq > b.seq {
+			b.seq = row.Seq
+		}
+	}
+	b.actions = append(b.actions, file.Actions...)
+	b.captures = append(b.captures, file.Captures...)
+	b.runs[run] = struct{}{}
+	return nil
+}
+
+// evict drops a run's rows from memory once its sidecar left the active folder.
+func (b *book) evict(run string) {
+	b.proposals = slices.DeleteFunc(b.proposals, func(p *proposalRow) bool { return string(p.Proposal.RunID) == run })
+	b.actions = slices.DeleteFunc(b.actions, func(a *actionRow) bool { return a.RunID == run })
+	b.captures = slices.DeleteFunc(b.captures, func(c *captureRow) bool { return c.RunID == run })
+	delete(b.runs, run)
+	delete(b.dirty, run)
+	b.log.Debug("review run left the active folder", "module", "review", "run_id", run)
 }
 
 func (b *book) flush() error {
@@ -152,6 +188,7 @@ func (b *book) flush() error {
 			continue
 		}
 		delete(b.dirty, run)
+		b.runs[run] = struct{}{}
 		b.log.Debug("review run sidecar written", "module", "review", "run_id", run, "proposals", len(file.Proposals), "actions", len(file.Actions))
 	}
 	return first
