@@ -1,0 +1,19 @@
+.webmcpSiteTools { position: relative; flex: 0 0 auto; }
+.webmcpSiteTools__button { min-height: 30px; padding: 2px 8px; border: 0; border-radius: 4px; background: transparent; color: var(--color-shell-control-text); font: inherit; font-size: .75rem; white-space: nowrap; cursor: pointer; }
+.webmcpSiteTools__button:hover, .webmcpSiteTools__button[aria-expanded='true'] { background: var(--color-shell-menu-selected); }
+.webmcpSiteTools__panel { position: absolute; z-index: 40; top: 40px; right: 0; display: grid; width: 380px; max-width: calc(100vw - 32px); max-height: 420px; gap: 6px; overflow: auto; padding: 10px; border: 1px solid var(--color-shell-menu-border); border-radius: 8px; background: var(--color-shell-menu); color: var(--color-shell-control-text); box-shadow: 0 8px 28px rgb(0 0 0 / .35); }
+.webmcpSiteTools__panel header { display: flex; align-items: center; gap: 6px; }
+.webmcpSiteTools__panel h2 { flex: 1 1 auto; margin: 0; padding: 3px 6px; color: var(--color-shell-grip); font-size: .625rem; font-weight: 600; letter-spacing: .12em; }
+.webmcpSiteTools__panel h3 { margin: 4px 6px 0; color: var(--color-shell-grip); font-size: .6875rem; font-weight: 600; }
+.webmcpSiteTools__panel button { min-height: 30px; padding: 4px 10px; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.webmcpSiteTools__panel button:hover:not(:disabled), .webmcpSiteTools__panel button:focus-visible { background: var(--color-shell-menu-selected); }
+.webmcpSiteTools__panel button:disabled { color: var(--color-shell-grip); cursor: not-allowed; }
+.webmcpSiteTools__panel code { font-family: var(--font-mono, ui-monospace, monospace); overflow-wrap: anywhere; }
+.webmcpSiteTools__origin { margin: 0; padding: 0 6px; }
+.webmcpSiteTools__reason { margin: 0; padding: 0 6px; color: var(--color-shell-grip); font-size: .75rem; line-height: 1.45; }
+.webmcpSiteTools__tools, .webmcpSiteTools__grants { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.webmcpSiteTools__tools li { display: grid; gap: 2px; padding: 6px 8px; border-radius: 6px; background: var(--color-shell-control); }
+.webmcpSiteTools__grants li { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 2px 8px; border-radius: 6px; background: var(--color-shell-control); }
+.webmcpSiteTools__meta { color: var(--color-shell-grip); font-size: .6875rem; }
+.webmcpSiteTools .webmcpChips { margin: 0; }
+@media (forced-colors: active) { .webmcpSiteTools__panel { border-color: CanvasText; } }
