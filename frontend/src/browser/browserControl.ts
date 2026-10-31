@@ -255,6 +255,7 @@ export function useBrowserControl(): BrowserControlApi {
     ...(action === 'navigate' || action === 'new_tab' ? { url: url ?? '' } : {}),
       ...(options?.tab_id === undefined ? {} : { tab_id: options.tab_id }),
       ...(options?.pinned === undefined ? {} : { pinned: options.pinned }),
+      ...(options?.to_index === undefined ? {} : { to_index: options.to_index }),
       ...(options?.answer_id === undefined ? {} : { answer_id: options.answer_id }),
       ...(options?.conversation_id === undefined ? {} : { conversation_id: options.conversation_id }),
       ...(options?.request_id === undefined ? {} : { request_id: options.request_id }),

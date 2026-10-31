@@ -79,6 +79,14 @@ func keyboardAction(key, modifiers int64) (string, string, bool) {
 			return "T", "reopen_closed_tab", true
 		}
 		return "T", "new_tab", true
+	case 0x21, 0x22: // PageUp / PageDown: Ctrl+Shift moves the active tab
+		if !shift {
+			return "", "", false
+		}
+		if key == 0x21 {
+			return "PageUp", "move_tab_left", true
+		}
+		return "PageDown", "move_tab_right", true
 	case 0x57:
 		if shift {
 			return "", "", false
@@ -149,6 +157,10 @@ func (b *browserWiring) routeKeyboardShortcut(ev cef.Event) {
 		}
 	case "reopen_closed_tab":
 		err = b.reopenClosedTab(ctx)
+	case "move_tab_left":
+		err = b.moveTabBy(tabID, -1)
+	case "move_tab_right":
+		err = b.moveTabBy(tabID, 1)
 	case "page_zoom_in", "page_zoom_out", "page_zoom_reset":
 		err = b.applyPageZoom(ctx, ev.Handle, action, receipt.ReceiptID)
 	}

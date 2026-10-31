@@ -29,6 +29,8 @@ export interface TabsProps {
   activeTabId?: TabId;
   defaultActiveTabId?: TabId;
   onActiveTabChange?: (tabId: TabId) => void;
+  /** When set, tabs can be dragged (or moved with Ctrl+Shift+Arrow) to a new position in `tabs`. */
+  onReorder?: (tabId: TabId, toIndex: number) => void;
   activationMode?: TabsActivationMode;
   nativePageOverlay?: boolean;
   ariaLabel?: string;
