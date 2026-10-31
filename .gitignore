@@ -63,9 +63,9 @@ packages/
 !/contracts/catalog/
 /contracts/catalog/*
 !/contracts/catalog/*.go
-!/contracts/catalog/provider-model-binding-ledger.v1.json
-!/contracts/catalog/provider-account-ledger.v1.json
-!/contracts/catalog/provider-route-instance-ledger.v1.json
+!/contracts/catalog/provider-model-binding-catalog.v1.json
+!/contracts/catalog/provider-account-catalog.v1.json
+!/contracts/catalog/provider-route-instance-catalog.v1.json
 !/contracts/catalog/provider-route-type-catalog.v1.json
 !/contracts/catalog/openai-effort-capabilities.v1.json
 /tools/design-preview/
