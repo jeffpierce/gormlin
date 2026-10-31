@@ -22,6 +22,7 @@ const (
 	BrowserActionSwitchTab          = "switch_tab"
 	BrowserActionReopenClosedTab    = "reopen_closed_tab"
 	BrowserActionSetTabPinned       = "set_tab_pinned"
+	BrowserActionMoveTab            = "move_tab"
 	BrowserActionToggleBookmark     = "toggle_bookmark"
 	BrowserActionRecordAnswer       = "record_answer_ref"
 	BrowserActionCloseAnswer        = "close_answer_ref"
@@ -36,7 +37,7 @@ var browserControlActions = map[string]struct{}{
 	BrowserActionNavigate: {}, BrowserActionHome: {}, BrowserActionBack: {}, BrowserActionForward: {},
 	BrowserActionReload: {}, BrowserActionStop: {}, BrowserActionState: {},
 	BrowserActionNewTab: {}, BrowserActionCloseTab: {}, BrowserActionSwitchTab: {},
-	BrowserActionReopenClosedTab: {}, BrowserActionSetTabPinned: {}, BrowserActionToggleBookmark: {},
+	BrowserActionReopenClosedTab: {}, BrowserActionSetTabPinned: {}, BrowserActionMoveTab: {}, BrowserActionToggleBookmark: {},
 	BrowserActionRecordAnswer: {}, BrowserActionCloseAnswer: {}, BrowserActionRetryHistory: {},
 	BrowserActionSaveAnswerPalace: {}, BrowserActionAnswerPalaceState: {},
 	BrowserActionPrepareAnswerPrime: {}, BrowserActionAnswerPrimeState: {},
@@ -52,6 +53,7 @@ type BrowserControlEvent struct {
 	URL                      string               `json:"url,omitempty"`
 	TabID                    string               `json:"tab_id,omitempty"`
 	Pinned                   *bool                `json:"pinned,omitempty"`
+	ToIndex                  *int                 `json:"to_index,omitempty"`
 	ActiveTabID              string               `json:"active_tab_id,omitempty"`
 	AnswerID                 string               `json:"answer_id,omitempty"`
 	ConversationID           string               `json:"conversation_id,omitempty"`
@@ -122,8 +124,12 @@ func (r *Router) routeBrowserControl(env Envelope, deps Deps, log *slog.Logger) 
 		r.replyError(env, seam.CodeProtocolUnqualified, "browser navigate url is required", log)
 		return
 	}
-	if (cmd.Action == BrowserActionCloseTab || cmd.Action == BrowserActionSwitchTab || cmd.Action == BrowserActionSetTabPinned) && cmd.TabID == "" {
+	if (cmd.Action == BrowserActionCloseTab || cmd.Action == BrowserActionSwitchTab || cmd.Action == BrowserActionSetTabPinned || cmd.Action == BrowserActionMoveTab) && cmd.TabID == "" {
 		r.replyError(env, seam.CodeProtocolUnqualified, "browser tab id is required", log)
+		return
+	}
+	if cmd.Action == BrowserActionMoveTab && cmd.ToIndex == nil {
+		r.replyError(env, seam.CodeProtocolUnqualified, "browser tab destination index is required", log)
 		return
 	}
 	if cmd.Action == BrowserActionSetTabPinned && cmd.Pinned == nil {

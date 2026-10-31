@@ -14,6 +14,7 @@ export function Tabs({
   activeTabId,
   defaultActiveTabId,
   onActiveTabChange,
+  onReorder,
   activationMode = 'automatic',
   nativePageOverlay = false,
   ariaLabel = 'Conversation tabs',
@@ -159,6 +160,15 @@ export function Tabs({
     event: ReactKeyboardEvent<HTMLButtonElement>,
     tabId: TabId,
   ) => {
+    if (onReorder !== undefined && event.ctrlKey && event.shiftKey) {
+      const step = event.key === 'ArrowLeft' || event.key === 'PageUp' ? -1 : event.key === 'ArrowRight' || event.key === 'PageDown' ? 1 : 0;
+      const at = tabs.findIndex((tab) => tab.id === tabId);
+      if (step !== 0 && at >= 0) {
+        event.preventDefault();
+        if (at + step >= 0 && at + step < tabs.length) { focusAfterRender.current = tabId; onReorder(tabId, at + step); }
+        return;
+      }
+    }
     const closing = event.key === 'Delete' ? enabledTabs.find((tab) => tab.id === tabId && tab.onClose) : undefined;
     if (closing) { event.preventDefault(); closing.onClose?.(); const next = enabledTabs.find((tab) => tab.id !== tabId); if (next) focusTab(next.id); return; }
     const moves: Record<string, 'next' | 'previous' | 'first' | 'last'> = {
@@ -235,6 +245,7 @@ export function Tabs({
             onActivate={activateTab}
             onFocus={setFocusedTabId}
             onKeyDown={onTabKeyDown}
+            onDropTab={onReorder === undefined ? undefined : (dragId, targetId) => { const to = tabs.findIndex((tab) => tab.id === targetId); if (to >= 0 && dragId !== targetId) onReorder(dragId, to); }}
           />
         </div>
         {hiddenTabs.length > 0 ? (

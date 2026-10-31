@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type {
   KeyboardEvent as ReactKeyboardEvent,
   MutableRefObject,
@@ -18,6 +19,8 @@ export interface TabStripProps {
     event: ReactKeyboardEvent<HTMLButtonElement>,
     tabId: TabId,
   ) => void;
+  /** Present when the strip is reorderable: dragId was dropped on targetId. */
+  onDropTab?: (dragId: TabId, targetId: TabId) => void;
 }
 
 export function TabStrip({
@@ -29,7 +32,10 @@ export function TabStrip({
   onActivate,
   onFocus,
   onKeyDown,
+  onDropTab,
 }: TabStripProps): ReactElement {
+  const [dragId, setDragId] = useState<TabId | undefined>(undefined);
+  const [overId, setOverId] = useState<TabId | undefined>(undefined);
   return (
     <div className="tabs__viewport">
       {tabs.map((tab) => {
@@ -39,7 +45,12 @@ export function TabStrip({
         const tabStateSlot = tabSlot(tab);
 
         return (
-          <span key={tab.id} className={`tabs__item${tab.pinned ? ' tabs__item--pinned' : ''}${tab.onClose ? ' tabs__item--closeable' : ''}`} style={{ width: tabWidth(tab, activeTabId) }}>
+          <span key={tab.id} className={`tabs__item${tab.pinned ? ' tabs__item--pinned' : ''}${tab.onClose ? ' tabs__item--closeable' : ''}${dragId === tab.id ? ' tabs__item--dragging' : ''}${overId === tab.id && dragId !== undefined && dragId !== tab.id ? ' tabs__item--drop-target' : ''}`} style={{ width: tabWidth(tab, activeTabId) }}
+            draggable={onDropTab !== undefined && !tab.disabled}
+            onDragStart={(event) => { setDragId(tab.id); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', tab.id); }}
+            onDragOver={(event) => { if (dragId === undefined) return; event.preventDefault(); event.dataTransfer.dropEffect = 'move'; setOverId(tab.id); }}
+            onDrop={(event) => { event.preventDefault(); const from = dragId; setDragId(undefined); setOverId(undefined); if (from !== undefined) onDropTab?.(from, tab.id); }}
+            onDragEnd={() => { setDragId(undefined); setOverId(undefined); }}>
           <button
             ref={(element) => {
               if (element === null) tabRefs.current.delete(tab.id);

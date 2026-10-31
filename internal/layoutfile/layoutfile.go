@@ -1,0 +1,127 @@
+// Package layoutfile owns window-layout.json: the window geometry (written by
+// internal/shell) and the open browser tabs (written by internal/browser/library)
+// share this one file. Every change is a read-modify-write under one
+// per-path lock, so neither writer can erase the other's fields, and the file
+// is replaced whole through internal/filestore.
+package layoutfile
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"sync"
+
+	"github.com/jeffpierce/gormlin/internal/filestore"
+)
+
+const (
+	Version = 1
+	// MaxTabs bounds the saved tab list; a write or read over it is an error.
+	MaxTabs = 200
+)
+
+// Tab is one saved browser tab, in strip order.
+type Tab struct {
+	ID     string `json:"id"`
+	URL    string `json:"url"`
+	Title  string `json:"title"`
+	Pinned bool   `json:"pinned,omitempty"`
+}
+
+// Layout is the whole file. Width/Height of zero mean no geometry was saved yet.
+type Layout struct {
+	Version     int    `json:"version"`
+	X           int32  `json:"x"`
+	Y           int32  `json:"y"`
+	Width       int32  `json:"width"`
+	Height      int32  `json:"height"`
+	Maximized   bool   `json:"maximized"`
+	Tabs        []Tab  `json:"tabs,omitempty"`
+	ActiveTabID string `json:"active_tab_id,omitempty"`
+}
+
+// File is the single accessor for one layout path.
+type File struct {
+	mu    sync.Mutex
+	store *filestore.Store
+	name  string
+	path  string
+}
+
+var (
+	registryMu sync.Mutex
+	registry   = map[string]*File{}
+)
+
+// Open returns the shared File for an absolute path; every caller for the same
+// path gets the same lock.
+func Open(path string) (*File, error) {
+	clean := filepath.Clean(path)
+	registryMu.Lock()
+	defer registryMu.Unlock()
+	if f, ok := registry[clean]; ok {
+		return f, nil
+	}
+	store, err := filestore.New(filepath.Dir(clean), slog.Default())
+	if err != nil {
+		return nil, fmt.Errorf("layout file %q: %w", path, err)
+	}
+	f := &File{store: store, name: filepath.Base(clean), path: clean}
+	registry[clean] = f
+	return f, nil
+}
+
+// Read returns the saved layout; found is false when no file exists yet.
+func (f *File) Read() (l Layout, found bool, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.readLocked()
+}
+
+func (f *File) readLocked() (Layout, bool, error) {
+	var l Layout
+	err := f.store.ReadJSON(f.name, &l)
+	if errors.Is(err, os.ErrNotExist) {
+		return Layout{Version: Version}, false, nil
+	}
+	if err != nil {
+		return Layout{}, false, err
+	}
+	if err := l.validate(); err != nil {
+		return Layout{}, false, fmt.Errorf("%s: %w", f.path, err)
+	}
+	return l, true, nil
+}
+
+// Update applies fn to the current layout and replaces the file whole.
+func (f *File) Update(fn func(*Layout)) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	l, _, err := f.readLocked()
+	if err != nil {
+		return err
+	}
+	fn(&l)
+	l.Version = Version
+	if err := l.validate(); err != nil {
+		return fmt.Errorf("%s: %w", f.path, err)
+	}
+	return f.store.WriteJSON(f.name, l)
+}
+
+func (l Layout) validate() error {
+	if l.Version != Version {
+		return fmt.Errorf("unsupported layout version %d", l.Version)
+	}
+	if len(l.Tabs) > MaxTabs {
+		return fmt.Errorf("%d saved tabs is over the %d-tab bound", len(l.Tabs), MaxTabs)
+	}
+	for i, t := range l.Tabs {
+		if t.ID == "" || t.URL == "" {
+			return fmt.Errorf("saved tab %d has no id or url", i)
+		}
+	}
+	return nil
+}

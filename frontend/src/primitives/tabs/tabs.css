@@ -289,3 +289,6 @@
     box-shadow: none;
   }
 }
+
+.tabs__item--dragging { opacity: 0.5; }
+.tabs__item--drop-target { box-shadow: inset 2px 0 0 var(--tabs-focus); }

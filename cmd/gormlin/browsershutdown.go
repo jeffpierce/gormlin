@@ -1,6 +1,9 @@
 package main
 
-import "context"
+import (
+	"context"
+	"errors"
+)
 
 // Shutdown fences tab reconciliation before the CEF close callbacks begin.
 // Native BeforeClose events during process teardown must not rewrite the
@@ -12,5 +15,9 @@ func (b *browserWiring) Shutdown(ctx context.Context) error {
 	if b.stopFanout != nil {
 		b.stopFanout()
 	}
-	return b.sh.ShutdownCEFChild(ctx)
+	var flushErr error
+	if b.libraryStore != nil {
+		flushErr = b.libraryStore.FlushTabs()
+	}
+	return errors.Join(flushErr, b.sh.ShutdownCEFChild(ctx))
 }

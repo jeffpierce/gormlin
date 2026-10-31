@@ -70,6 +70,7 @@ func (b *browserWiring) switchTab(ctx context.Context, tabID string) error {
 	b.mu.Unlock()
 	b.presentationMu.Unlock()
 	b.postState()
+	b.saveLibrary() // the active tab is part of the saved layout
 	return nil
 }
 
@@ -185,6 +186,62 @@ func (b *browserWiring) setTabPinned(tabID string, pinned bool) error {
 	}
 	b.mu.Unlock()
 	return fmt.Errorf("browser tab not found")
+}
+
+// moveTab puts the tab at toIndex in the strip order; tabOrder is the one
+// authority and the saved layout follows it.
+func (b *browserWiring) moveTab(tabID string, toIndex int) error {
+	b.mu.Lock()
+	from := -1
+	for i, handle := range b.tabOrder {
+		if tab := b.tabs[handle]; tab != nil && tab.ID == tabID {
+			from = i
+			break
+		}
+	}
+	if from < 0 {
+		b.mu.Unlock()
+		return fmt.Errorf("browser tab not found")
+	}
+	if toIndex < 0 || toIndex >= len(b.tabOrder) {
+		n := len(b.tabOrder)
+		b.mu.Unlock()
+		return fmt.Errorf("tab position %d is outside the %d open tabs", toIndex, n)
+	}
+	if from == toIndex {
+		b.mu.Unlock()
+		return nil
+	}
+	handle := b.tabOrder[from]
+	b.tabOrder = append(b.tabOrder[:from], b.tabOrder[from+1:]...)
+	b.tabOrder = append(b.tabOrder, 0)
+	copy(b.tabOrder[toIndex+1:], b.tabOrder[toIndex:])
+	b.tabOrder[toIndex] = handle
+	b.mu.Unlock()
+	b.log.Info("browser tab moved", "module", string(seam.ModuleBrowser), "tab_id", tabID, "from", from, "to", toIndex)
+	b.postState()
+	b.saveLibrary()
+	return nil
+}
+
+// moveTabBy moves a tab one place left (-1) or right (+1), never past the ends.
+func (b *browserWiring) moveTabBy(tabID string, delta int) error {
+	b.mu.Lock()
+	at := -1
+	for i, handle := range b.tabOrder {
+		if tab := b.tabs[handle]; tab != nil && tab.ID == tabID {
+			at = i
+		}
+	}
+	n := len(b.tabOrder)
+	b.mu.Unlock()
+	if at < 0 {
+		return fmt.Errorf("browser tab not found")
+	}
+	if at+delta < 0 || at+delta >= n {
+		return nil
+	}
+	return b.moveTab(tabID, at+delta)
 }
 func (b *browserWiring) reopenClosedTab(ctx context.Context) error {
 	b.mu.Lock()

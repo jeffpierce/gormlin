@@ -8,10 +8,10 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"sync"
 
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
+	"github.com/jeffpierce/gormlin/internal/layoutfile"
 )
 
 const windowLayoutVersion = 1
@@ -48,6 +48,9 @@ func restoreWindowLayout(path string, fallback Bounds) (windowLayoutState, bool,
 	if err := json.Unmarshal(raw, &saved); err != nil {
 		return state, false, fmt.Errorf("decode saved window layout: %w", err)
 	}
+	if saved.Width == 0 && saved.Height == 0 {
+		return state, false, nil // the file holds only browser tabs so far
+	}
 	if saved.Version != windowLayoutVersion || saved.Width < 320 || saved.Height < 240 {
 		return state, false, fmt.Errorf("saved window layout has unsupported version or invalid dimensions")
 	}
@@ -79,29 +82,14 @@ func (w *windowLayoutWriter) saveLocked() error {
 	if w.path == "" {
 		return nil
 	}
-	if err := os.MkdirAll(filepath.Dir(w.path), 0o700); err != nil {
-		return err
-	}
-	raw, err := json.Marshal(w.state)
+	file, err := layoutfile.Open(w.path)
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(w.path), ".window-layout-*.tmp")
-	if err != nil {
-		return err
-	}
-	name := tmp.Name()
-	defer os.Remove(name)
-	if _, err = tmp.Write(append(raw, '\n')); err == nil {
-		err = tmp.Sync()
-	}
-	if closeErr := tmp.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return err
-	}
-	return os.Rename(name, w.path)
+	st := w.state
+	return file.Update(func(l *layoutfile.Layout) {
+		l.X, l.Y, l.Width, l.Height, l.Maximized = st.X, st.Y, st.Width, st.Height, st.Maximized
+	})
 }
 
 func newWindowLayoutWriter(path string, state windowLayoutState) *windowLayoutWriter {

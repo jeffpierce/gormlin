@@ -110,6 +110,12 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 			return result, nil
 		}
 		result.Outcome = "accepted"
+	case bridge.BrowserActionMoveTab:
+		if err := b.moveTab(cmd.TabID, *cmd.ToIndex); err != nil {
+			result.Outcome, result.ErrorCode, result.Error = "rejected", "tab_move_failed", err.Error()
+			return result, nil
+		}
+		result.Outcome = "accepted"
 	case bridge.BrowserActionToggleBookmark:
 		if err := b.toggleBookmark(); err != nil {
 			result.Outcome, result.ErrorCode, result.Error = "rejected", "bookmark_failed", err.Error()

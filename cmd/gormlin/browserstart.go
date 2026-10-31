@@ -141,6 +141,7 @@ func (b *browserWiring) Start(ctx context.Context, reg *tools.Registry, dataRoot
 			"navigation_url", shell.RedactNavigationURL(navigationURL), "restored", len(saved.Tabs) > 0)
 	}
 
+	b.libraryStore.BeginTabPersistence() // saved tabs are restored; the layout may now follow the live list
 	b.mu.Lock()
 	b.attached = true
 	stageVisible := b.stageVisible
