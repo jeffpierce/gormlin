@@ -6,6 +6,7 @@ import type { ActiveConversationWork } from '../bridge/globalWorkRequests';
 import type { HeartbeatOccurrence, HeartbeatSchedule } from '../bridge/heartbeatWire';
 import type { JobRecord } from '../bridge/jobsWire';
 import type { WorkerRosterRow } from '../bridge/workerRosterWire';
+import { useArchivedJobs } from './useArchivedJobs';
 import { conversationRows, dagRunRow, heartbeatRow, jobRow, rosterRow, splitRows, type BoardRow } from './boardWork';
 
 const POLL_MS = 3000;
@@ -33,6 +34,8 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [stopErrors, setStopErrors] = useState<Readonly<Record<string, string>>>({});
+  const [fileBusy, setFileBusy] = useState<ReadonlySet<string>>(new Set());
+  const [fileErrors, setFileErrors] = useState<Readonly<Record<string, string>>>({});
   const tick = useRef(0);
   const note = useCallback((source: string, message: string) => setErrors((current) => {
     if ((current[source] ?? '') === message) return current;
@@ -73,6 +76,8 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
     return [...conversationRows(operations, catalog, claimed), ...roster.map(rosterRow), ...runs.map(dagRunRow), ...jobs.map(jobRow), ...beatRows];
   }, [operations, catalog, roster, runs, jobs, beats]);
 
+  const archived = useArchivedJobs(client, useCallback(() => { void read(); refreshRuns(); }, [read, refreshRuns]));
+
   const stop = useCallback(async (row: BoardRow) => {
     const request = row.stop;
     if (request.kind === 'none') return;
@@ -91,5 +96,21 @@ export function useBoardWork({ client, active, operations, catalog, runs, refres
     }
   }, [client, read, refreshRuns]);
 
-  return { ...splitRows(rows), errors, busy, stopErrors, stop };
+  /** Archive or delete the job file behind a Recent row, then refresh every list that showed it. */
+  const fileAction = useCallback(async (row: BoardRow, verb: 'Archive' | 'Delete') => {
+    if (!row.jobId) return;
+    setFileBusy((current) => new Set(current).add(row.key));
+    setFileErrors((current) => { const next = { ...current }; delete next[row.key]; return next; });
+    try {
+      if (verb === 'Archive') await client.jobsArchive(row.jobId); else await client.jobsDelete(row.jobId);
+      await read(); refreshRuns(); archived.changed();
+    } catch (cause) {
+      setFileErrors((current) => ({ ...current, [row.key]: `${verb} failed: ${messageOf(cause, 'the host gave no reason')}` }));
+    } finally {
+      setFileBusy((current) => { const next = new Set(current); next.delete(row.key); return next; });
+    }
+  }, [client, read, refreshRuns, archived]);
+
+  return { ...splitRows(rows), errors, busy, stopErrors, stop, fileBusy, fileErrors, archived,
+    archive: (row: BoardRow) => fileAction(row, 'Archive'), remove: (row: BoardRow) => fileAction(row, 'Delete') };
 }

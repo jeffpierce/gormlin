@@ -31,6 +31,8 @@ export interface BoardRow {
   readonly conversationId?: string;
   readonly noTabReason: string;
   readonly runId?: string;
+  /** The job file this row is backed by; absent for rows with none (conversations, heartbeats, DAG workers). */
+  readonly jobId?: string;
   readonly stop: BoardStop;
 }
 
@@ -71,7 +73,7 @@ const canStopChild = (row: WorkerRosterRow) => row.state === 'admitted' || Boole
 export function rosterRow(row: WorkerRosterRow): BoardRow {
   const dag = row.upstream !== undefined;
   const stoppable = canStopChild(row) && row.state !== 'cancelling';
-  return { key: `child:${row.work_origin_id}`, live: isActiveRoster(row), kind: dag ? 'dag-worker' : 'child', name: row.title || row.standing_agent_id,
+  return { key: `child:${row.work_origin_id}`, live: isActiveRoster(row), kind: dag ? 'dag-worker' : 'child', ...(dag ? {} : { jobId: row.work_origin_id }), name: row.title || row.standing_agent_id,
     ...opState(row.state), task: row.error?.message || row.title || row.standing_agent_id, startedAt: row.accepted_at ?? row.created_at, endedAt: row.finished_at,
     conversationId: row.current_target?.conversation_id ?? row.conversation_id, noTabReason: '',
     ...(row.upstream ? { runId: row.upstream.run_id } : {}),
@@ -84,7 +86,7 @@ export function dagRunRow(run: DAGRunSummary): BoardRow {
   const live = ['running', 'held', 'pending', 'ready'].includes(run.state);
   const p = run.progress;
   const base: Shown = run.state === 'held' ? plain(stateFor('holding')) : run.state === 'ready' || run.state === 'pending' ? plain(stateFor('pending')) : opState(run.state);
-  return { key: `run:${run.run_id}`, live, kind: 'dag-run', name: run.title || run.run_id, runId: run.run_id,
+  return { key: `run:${run.run_id}`, live, kind: 'dag-run', name: run.title || run.run_id, runId: run.run_id, jobId: run.run_id,
     ...(run.stop_requested ? word(stateFor('cancelled'), 'stopping') : base),
     task: p ? `${p.completed}/${p.total} tasks done${p.active ? `, ${p.active} active` : ''}${p.held ? `, ${p.held} held` : ''}` : 'Open the run for its tasks',
     ...(p && p.total > 0 ? { progress: { done: p.completed, total: p.total } } : {}), startedAt: run.created_at,
@@ -100,7 +102,7 @@ export function jobRow(job: JobRecord): BoardRow {
     : job.outcome === 'succeeded' ? plain(stateFor('completed')) : job.outcome === 'failed' ? plain(stateFor('failed')) : job.outcome === 'cancelled' ? plain(stateFor('cancelled')) : word(stateFor('unknown'), 'interrupted');
   const producerConversation = job.producer?.conversation_id;
   const conversationId = typeof producerConversation === 'string' && producerConversation !== '' ? producerConversation : undefined;
-  return { key: `job:${job.job_id}/${job.job_attempt_id}`, live, kind: 'command', name: (job.command?.command || job.command?.executable || 'command').split(/[\\/]/).pop() || 'command',
+  return { key: `job:${job.job_id}/${job.job_attempt_id}`, live, kind: 'command', jobId: job.job_id, name: (job.command?.command || job.command?.executable || 'command').split(/[\\/]/).pop() || 'command',
     ...(job.cancel_requested && live ? word(stateFor('cancelled'), 'stopping') : shown), task: commandText(job), startedAt: job.created_at, endedAt: live ? undefined : job.updated_at,
     conversationId, noTabReason: 'The host did not report which conversation started this job.',
     stop: live && !job.cancel_requested ? { kind: 'command', job } : { kind: 'none', reason: live ? 'Stop already requested.' : 'This job has finished.' } };

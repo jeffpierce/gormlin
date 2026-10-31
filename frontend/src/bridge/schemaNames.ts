@@ -67,6 +67,7 @@ export const Schema = {
   ImageImport: 'gormlin.image.import.v1',
   JobsList: 'gormlin.jobs.list.v1', JobsStatus: 'gormlin.jobs.status.v1',
   JobsOutput: 'gormlin.jobs.output.v1', JobsCancel: 'gormlin.jobs.cancel.v1',
+  JobsArchive: 'gormlin.jobs.archive.v1', JobsUnarchive: 'gormlin.jobs.unarchive.v1', JobsDelete: 'gormlin.jobs.delete.v1', JobsArchived: 'gormlin.jobs.archived.v1',
   TeamsRead: 'gormlin.teams.read.v1', TeamsSend: 'gormlin.teams.send.v1', TeamsMarkRead: 'gormlin.teams.mark-read.v1', TeamsRecover: 'gormlin.teams.recover.v1',
   TeamsChannelsList: 'gormlin.teams.channels.list.v1', TeamsChannelsManage: 'gormlin.teams.channels.manage.v1',
   AlertsRead: 'gormlin.alerts.read.v1', AlertsApply: 'gormlin.alerts.apply.v1',

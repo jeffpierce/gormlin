@@ -251,7 +251,7 @@ const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
   Schema.ComputerUse,
   Schema.RecoveryPreview, Schema.RecoveryAdopt,
   Schema.RecoveryStop,
-  Schema.JobsList, Schema.JobsStatus, Schema.JobsOutput, Schema.JobsCancel,
+  Schema.JobsList, Schema.JobsStatus, Schema.JobsOutput, Schema.JobsCancel, Schema.JobsArchive, Schema.JobsUnarchive, Schema.JobsDelete, Schema.JobsArchived,
   Schema.UsageSummary,
   Schema.BillingReport,
   PROVIDER_TOPOLOGY_SCHEMA,

@@ -18,6 +18,7 @@ import { heartbeatRequests } from './heartbeatRequests';
 import { hostDiagnosticsRequests } from './hostDiagnosticsRequests';
 import { imageImportRequests } from './imageImportRequests';
 import { jobsRequests } from './jobsRequests';
+import { jobFilesRequests } from './jobFilesRequests';
 import { liveControlRequests } from './liveControlRequests';
 import { mcpClientRequests } from './mcpClientRequests';
 import { nativeCatalogRequests } from './nativeCatalogRequests';
@@ -85,6 +86,7 @@ export function composeClientRequests(request: ClientRequest, subscribeEvents: (
     ...orphanRecoveryRequests(request),
     ...imageImportRequests(request),
     ...jobsRequests(request),
+    ...jobFilesRequests(request),
     ...teamsRequests(request),
     ...heartbeatRequests(request),
     ...providerAdminRequests(request),
