@@ -40,7 +40,7 @@ export function StorageDiagnosticsPanel({ reply }: { readonly reply: HostDiagnos
     ]} />
     {storage?.journal_error !== undefined && <p className="diagnostics__error">Journal count unavailable: {observedText(storage.journal_error)}</p>}
     {homes.length === 0 ? <p>No homes reported.</p> : <ul>{homes.map((row) => <li key={String(row.name)}>
-      <strong>{observedText(row.name)}</strong> · <code>{observedText(row.path)}</code> · {homeState(row)}
+      <strong>{observedText(row.name)}</strong> Â· <code>{observedText(row.path)}</code> Â· {homeState(row)}
     </li>)}</ul>}
     <h3>Settings file (gormlin.json)</h3>
     <p>{observedText(config?.message)}</p>
