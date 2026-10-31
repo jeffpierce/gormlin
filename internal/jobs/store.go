@@ -46,7 +46,7 @@ type Store struct {
 var _ seam.JobRepository = (*Store)(nil)
 
 // NewStore binds the command-job lifecycle to the homes of l: job files under
-// jobs/ through the jobs home. The ledger itself is not used.
+// jobs/ through the jobs home.
 func NewStore(l *homes.Homes, log *slog.Logger) *Store {
 	if l == nil {
 		return newStore(nil, nil, log)

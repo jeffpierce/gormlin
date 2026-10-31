@@ -29,8 +29,7 @@ func Definition() tools.ToolDefinition {
 	}
 }
 
-// Handler reads the in-process recorder (Default). The ledger parameter is
-// unused and stays only until its callers drop it.
+// Handler reads the in-process recorder (Default).
 func Handler() tools.RichHandler {
 	return func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
 		var req request

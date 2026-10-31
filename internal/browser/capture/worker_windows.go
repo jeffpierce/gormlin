@@ -11,7 +11,7 @@ import (
 )
 
 // WorkerMain handles only the exact private worker argv. The caller must exit
-// immediately when handled, before starting CEF, shell, ledger or provider work.
+// immediately when handled, before starting CEF, shell or provider work.
 func WorkerMain(args []string, stdin io.Reader, stdout, stderr io.Writer) (handled bool, exitCode int) {
 	if len(args) == 0 || args[0] != workerArg {
 		return false, 0

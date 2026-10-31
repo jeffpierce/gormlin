@@ -109,7 +109,7 @@ func NewStore(db *homes.Homes, objectStore objects.Store,
 	if log == nil {
 		log = slog.Default()
 	}
-	// The ledger is not used: command jobs are read from the job files of its homes.
+	// Command jobs are read from the job files of its homes.
 	s := &Store{mem: newMemory(), sources: unavailableSources{}, objects: objectStore, callers: callers, editor: editor, log: log.With("module", "jobs", "component", "run_artifacts")}
 	if db != nil {
 		jobStore := jobs.NewStore(db, log)
