@@ -113,6 +113,11 @@ func OpenAuthorityWithOptions(ctx context.Context, l *homes.Homes, seed Config, 
 		}
 		changed = changed || relocated
 	}
+	if found {
+		var rebased bool
+		snapshot.Config, rebased = followOpenedRoot(snapshot.Config, seed, log)
+		changed = changed || rebased
+	}
 	// A changed watched file or path is input to the live file layer, not a
 	// reason to refuse the saved authority at startup.
 	a := NewAuthority(snapshot.Config, log)
