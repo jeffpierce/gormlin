@@ -23,6 +23,7 @@ type Store struct {
 	// opMu serializes every mutation, as the ledger's single writer did.
 	opMu             sync.Mutex
 	attempts         *book
+	budget           *budgetTotals
 	requirePolicy    bool
 	dispatchGuard    func(context.Context, seam.OpaqueID) error
 	attemptObserver  seam.UsageAttemptChangeObserver
@@ -53,6 +54,7 @@ func NewStore(l *homes.Homes, log *slog.Logger) *Store {
 	usageLog := l.Usage
 	s := &Store{usageLog: usageLog, log: log, attempts: newBook()}
 	lines := s.attempts.replay(usageLog)
+	s.seedBudget()
 	log.Info("usage: log loaded", "module", "usage", "path", "usage", "requests", lines)
 	return s
 }

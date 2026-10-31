@@ -43,6 +43,7 @@ import { runReviewRequests } from './runReviewRequests';
 import { sourceModelsRequests } from './sourceModelsRequests';
 import { teamsRequests } from './teamsRequests';
 import { usageRequests } from '../usage/usageRequests';
+import { usageHistoryRequests } from '../usage/usageHistoryRequests';
 import { subscriptionComparisonRequests } from '../usage/subscriptionComparisonRequests';
 import { billingReportRequests } from '../usage/billingReportRequests';
 import { workerRosterRequests } from './workerRosterRequests';
@@ -75,6 +76,7 @@ export function composeClientRequests(request: ClientRequest, subscribeEvents: (
     ...palaceRequests(request),
     ...recovery,
     ...usageRequests(request),
+    ...usageHistoryRequests(request),
     ...billingReportRequests(request),
     ...subscriptionComparisonRequests(request),
     ...pricingRequests(request),

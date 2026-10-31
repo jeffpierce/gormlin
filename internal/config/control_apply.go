@@ -184,6 +184,9 @@ func applyPatch(c Config, cmd seam.ConfigApplyCommand) (Config, error) {
 	if general := cmd.Patch.General; general != nil && general.MaxTokens != nil {
 		c.MaxTokens = *general.MaxTokens
 	}
+	if general := cmd.Patch.General; general != nil && general.SessionBudgetTokens != nil {
+		c.SessionBudgetTokens = *general.SessionBudgetTokens
+	}
 	if general := cmd.Patch.General; general != nil && general.ThinkingLevel != nil {
 		c.ThinkingLevel = *general.ThinkingLevel
 	}

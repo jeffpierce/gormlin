@@ -97,6 +97,9 @@ func (c Config) validateBase() error {
 	if c.MaxTokens < 1 || c.MaxTokens > 1_000_000 {
 		return &FieldError{Field: "MaxTokens", Reason: "must be a whole number from 1 to 1000000"}
 	}
+	if c.SessionBudgetTokens < 0 || c.SessionBudgetTokens > 1_000_000_000_000 {
+		return &FieldError{Field: "SessionBudgetTokens", Reason: "must be 0 (off) or a whole number of tokens up to 1000000000000"}
+	}
 	if err := validateComposer(c); err != nil {
 		return err
 	}

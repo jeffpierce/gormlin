@@ -119,6 +119,7 @@ export interface GeneralSettings {
  readonly onboarding: OnboardingPreference;
  readonly page_accessibility_policy: PageAccessibilityPolicy;
   readonly max_tokens: number;
+  readonly session_budget_tokens: number;
   readonly thinking_level: string;
   readonly temperature: number;
   readonly editor_executable: string;
@@ -148,6 +149,7 @@ export interface GeneralPatch {
  readonly onboarding?: OnboardingPreference;
  readonly page_accessibility_policy?: PageAccessibilityPolicy;
   readonly max_tokens?: number;
+  readonly session_budget_tokens?: number;
   readonly thinking_level?: string;
   readonly temperature?: number;
   readonly editor_executable?: string;

@@ -24,6 +24,7 @@ import type { HostBinding } from './hostBindingWire';
 import type { ExpectedBinding } from './expectedBindingWire';
 import type { UsageSummaryReply as UsageSummaryPayload } from '../usage/usageWire';
 import type { BillingReportPage } from '../usage/billingWire';
+import type { UsageHistoryReply as UsageHistoryPayload } from '../usage/usageHistoryWire';
 import type { DAGHoldMutation } from './dagWire';
 import type { LiveControlReply } from './liveControlWire';
 import { PALACE_SEMANTIC_EMBED, PALACE_SEMANTIC_SEARCH } from './palaceSemanticWire';
@@ -222,6 +223,7 @@ export interface MessageCancelReply { readonly kind: 'reply'; readonly schema_ve
 export interface ShellZoomReplyEnvelope { readonly kind: 'reply'; readonly schema_version: typeof Schema.ShellZoom; readonly correlation_id: CorrelationId; readonly payload: ShellZoomReply }
 export interface BridgeErrorReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.BridgeError; readonly correlation_id: CorrelationId; readonly payload: BridgeErrorPayload }
 export interface UsageSummaryReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.UsageSummary; readonly correlation_id: CorrelationId; readonly payload: UsageSummaryPayload }
+export interface UsageHistoryReplyEnvelope { readonly kind: 'reply'; readonly schema_version: typeof Schema.UsageHistory; readonly correlation_id: CorrelationId; readonly payload: UsageHistoryPayload }
 export interface BillingReportPageReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.BillingReport; readonly correlation_id: CorrelationId; readonly payload: BillingReportPage }
 export interface ProviderTopologyReply { readonly kind: 'reply'; readonly schema_version: typeof PROVIDER_TOPOLOGY_SCHEMA; readonly correlation_id: CorrelationId; readonly payload: ProviderTopologyPayload }
 export interface NativeCatalogReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.NativeCatalog; readonly correlation_id: CorrelationId; readonly payload: NativeCatalogOffer }
@@ -233,7 +235,7 @@ export interface DAGHoldMutationReply { readonly kind: 'reply'; readonly schema_
 export interface WorkerControlReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.LiveControlQuery | typeof Schema.LiveControlCommand | typeof Schema.LiveControlRead | typeof Schema.LiveControlHistory; readonly correlation_id: CorrelationId; readonly payload: LiveControlReply }
 export type InboundEnvelope =
   | MessageAcceptedEvent | MessageStreamEvent | MessageResultEvent | MessageErrorEvent | HostReadyEvent | StartupStatusEvent | ProviderEnrollmentEnvelope
-  | HostDiagnosticsReplyEnvelope | TranscriptLoadReply | MessageCancelReply | ShellZoomReplyEnvelope | BridgeErrorReply | BrowserStateEvent | UsageSummaryReply | BillingReportPageReply | ProviderTopologyReply | NativeCatalogReply | NativeRefreshReply | DAGSnapshotReply | DAGMutationReply | DAGLogExportReply | DAGHoldMutationReply | WorkerControlReply;
+  | HostDiagnosticsReplyEnvelope | TranscriptLoadReply | MessageCancelReply | ShellZoomReplyEnvelope | BridgeErrorReply | BrowserStateEvent | UsageSummaryReply | UsageHistoryReplyEnvelope | BillingReportPageReply | ProviderTopologyReply | NativeCatalogReply | NativeRefreshReply | DAGSnapshotReply | DAGMutationReply | DAGLogExportReply | DAGHoldMutationReply | WorkerControlReply;
 // Checks the envelope shape and known schema; payload fields need their own validators.
 export interface BridgeParseError {
   readonly ok: false;
@@ -253,6 +255,7 @@ const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
   Schema.RecoveryStop,
   Schema.JobsList, Schema.JobsStatus, Schema.JobsOutput, Schema.JobsCancel, Schema.JobsArchive, Schema.JobsUnarchive, Schema.JobsDelete, Schema.JobsArchived,
   Schema.UsageSummary,
+  Schema.UsageHistory,
   Schema.BillingReport,
   PROVIDER_TOPOLOGY_SCHEMA,
   MODEL_READ, MODEL_REFRESH, PROVIDER_ENROLL, ONBOARDING_API_KEY, ONBOARDING_LOCAL, ONBOARDING_WORKSPACE, CONVERSATION_WORKSPACE, CONVERSATION_SELECTION, AGENT_ROUTE, HEARTBEAT_CONTROL,

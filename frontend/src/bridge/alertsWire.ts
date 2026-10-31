@@ -1,6 +1,6 @@
 import type { RequestTarget, RequestLimitRule, RequestPolicySummary, TimeLimitRule, TimePolicySummary, MoneyLimitRule, MoneyPolicySummary } from './requestPolicyWire';
 
-export type AlertEventKind = 'dag:task_holding' | 'tokens:ceiling_reached' | 'dag:task_failed' | 'dag:completed' | 'dag:parked' | 'roster:frame' | 'tokens:summary';
+export type AlertEventKind = 'dag:task_holding' | 'tokens:ceiling_reached' | 'dag:task_failed' | 'dag:completed' | 'dag:parked' | 'roster:frame' | 'tokens:summary' | 'tokens:budget';
 export type AlertChannel = 'in_app' | 'badge' | 'os_toast' | 'discord';
 export interface AlertPreference { readonly event_kind: AlertEventKind; readonly channel: AlertChannel; readonly enabled: boolean }
 export interface AlertChannelCapability { readonly channel: AlertChannel; readonly supported: boolean; readonly reason: string; readonly degraded?: boolean }

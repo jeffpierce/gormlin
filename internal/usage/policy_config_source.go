@@ -15,6 +15,7 @@ import (
 // before the store is shared.
 func (s *Store) SetPolicyConfigSource(read func(ctx context.Context, revision uint64) (config.Snapshot, error)) {
 	s.policyConfig = read
+	s.seedAnnounced(context.Background())
 }
 
 // policyConfigAt reads the accepted configuration for a revision. It fails

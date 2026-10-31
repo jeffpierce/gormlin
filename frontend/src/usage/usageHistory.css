@@ -1,0 +1,26 @@
+.usageHistory__controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 8px; }
+.usageHistory__controls > div { display: flex; gap: 6px; }
+.usageHistory__controls [aria-pressed='true'] { border-color: var(--color-info); color: var(--color-info-text); }
+.usageHistory__controls label { color: var(--color-text-secondary); font-size: var(--font-size-12-5); }
+.usageHistory__legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 10px 0 0; padding: 0; list-style: none; color: var(--color-text-secondary); font-size: var(--font-size-12-5); }
+.usageHistory__legend li { display: inline-flex; align-items: center; gap: 6px; }
+.usageHistory__figure { margin: 12px 0 0; padding: 10px 12px 6px; border: 1px solid var(--color-border-subtle); border-radius: 10px; background: var(--color-usage-card); }
+.usageHistory__figure figcaption { color: var(--color-text-emphasis); font-size: var(--font-size-12); font-weight: 600; letter-spacing: .04em; }
+.usageHistory__svg { display: block; width: 100%; height: auto; max-height: 280px; }
+.usageHistory__grid { stroke: var(--color-usage-row-border); stroke-width: 1; }
+.usageHistory__tick { fill: var(--color-text-secondary); font: 11px var(--font-mono); }
+.usageHistory__input { fill: var(--color-info); }
+.usageHistory__output { fill: var(--color-warning); }
+.usageHistory__costLine { stroke: var(--color-success); stroke-width: 2; stroke-linejoin: round; }
+.usageHistory__costDot { fill: var(--color-success); }
+.usageHistory__hit { fill: transparent; }
+.usageHistory__day:hover .usageHistory__hit { fill: var(--color-usage-track); opacity: .5; }
+.usageHistory__data { margin-top: 10px; font-size: var(--font-size-12); color: var(--color-text-secondary); }
+.usageHistory__data summary { min-height: 44px; align-content: center; cursor: pointer; }
+.usageHistory__srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.usageHistory__meter { display: inline-block; width: 64px; height: 6px; vertical-align: middle; border-radius: 3px; background: var(--color-usage-track); overflow: hidden; }
+.usageHistory__meter > span { display: block; height: 100%; background: var(--color-info); }
+.usageHistory__budgetRow--warn .usageHistory__meter > span { background: var(--color-warning); }
+.usageHistory__budgetRow--over .usageHistory__meter > span { background: var(--color-danger, var(--color-warning)); }
+.usageHistory__budgetRow--over td:last-child, .usageHistory__budgetRow--warn td:last-child { font-weight: 600; }
+.usageHistory__budgetTable, .usageHistory__dataTable { min-width: 0; table-layout: auto; }

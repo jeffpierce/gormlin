@@ -14,7 +14,7 @@ const parseBadge = (value: unknown): AlertBadge | undefined => {
   return { waiting_count: count, observed: r.observed, ceiling_stopped: r.ceiling_stopped,
     ...(r.reason === undefined ? {} : { reason: text(r.reason, 'badge.reason') }) };
 };
-const kinds: readonly AlertEventKind[] = ['dag:task_holding', 'tokens:ceiling_reached', 'dag:task_failed', 'dag:completed', 'dag:parked', 'roster:frame', 'tokens:summary'];
+const kinds: readonly AlertEventKind[] = ['dag:task_holding', 'tokens:ceiling_reached', 'dag:task_failed', 'dag:completed', 'dag:parked', 'roster:frame', 'tokens:summary', 'tokens:budget'];
 const channelNames: readonly AlertChannel[] = ['in_app', 'badge', 'os_toast', 'discord'];
 const choice = <T extends string>(value: unknown, choices: readonly T[], label: string): T => {
   if (typeof value !== 'string' || !choices.includes(value as T)) throw new Error(`Malformed ${label}.`);

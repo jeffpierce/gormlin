@@ -62,6 +62,7 @@ type Deps struct {
 	HostDiagnostics            seam.HostDiagnostics
 	Store                      seam.MessageStore
 	Usage                      seam.UsageReader
+	UsageHistory               seam.UsageHistoryReader
 	Valuation                  seam.UsageValuator
 	Pricing                    seam.PricingAuthority
 	Billing                    seam.BillingReader

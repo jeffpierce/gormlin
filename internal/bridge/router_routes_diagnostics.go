@@ -15,6 +15,8 @@ func (r *Router) routeForDiagnostics(schema string) routeHandler {
 		return r.routeComputerUse
 	case SchemaUsageSummary:
 		return r.routeUsageSummary
+	case seam.SchemaUsageHistory:
+		return r.routeUsageHistory
 	case seam.SchemaConversationTurnRoutes:
 		return r.routeTurnRoutes
 	case seam.SchemaBillingReport:

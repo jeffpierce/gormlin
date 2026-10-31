@@ -6,10 +6,12 @@ import { UsageDashboard } from './UsageDashboard';
 import { SubscriptionPeriodComparison, type SubscriptionAccountChoice } from './SubscriptionPeriodComparison';
 import type { SubscriptionComparisonClient } from './subscriptionComparisonWire';
 import type { BillingReportPageClient } from './billingWire';
+import type { UsageHistoryClient } from './usageHistoryWire';
+import { UsageHistoryPanel } from './UsageHistoryPanel';
 import './usage.css';
 
 export interface UsageDiagnosticModalProps {
-  readonly client: UsageSummaryClient & SubscriptionComparisonClient & BillingReportPageClient;
+  readonly client: UsageSummaryClient & SubscriptionComparisonClient & BillingReportPageClient & UsageHistoryClient;
   readonly open: boolean;
   readonly onClose: () => void;
   readonly returnFocusRef: RefObject<HTMLElement | null>;
@@ -132,7 +134,7 @@ export function UsageDiagnosticModal({ client, open, onClose, returnFocusRef, qu
       {scopeNotice !== null ? <p className="usageDiagnostic__stale" role="status">{scopeNotice}</p> : null}
       {shown === null && shownError === null ? <p role="status">Loading usage details…</p> : null}
       {shownError !== null ? <p className="usageDiagnostic__error" role="alert">Usage query failed: {shownError}</p> : null}
-      {shown !== null && !shown.error ? <><UsageDashboard reply={shown} selectedDateLabel={selectedLabel} billingReportClient={client} /><SubscriptionPeriodComparison client={client} accounts={comparisonAccounts} /><details className="usageDiagnostic__query"><summary>Scope: {selectedLabel} · {pageQuery.calendar_timezone ?? 'local'}{pageQuery.filter.account_id ? ` · account ${pageQuery.filter.account_id}` : ' · all accounts'}</summary><QueryControls query={pageQuery} reply={shown} ambientReply={ambientReply} onChange={onScopeChange} /><p className="usageDiagnostic__notice">The composer shows Today in host local time. These controls change only the detail scope.</p></details>{nextPage !== undefined ? <button type="button" className="usageDiagnostic__button" onClick={loadNext} disabled={busy}>Load next evidence page</button> : null}</> : null}
+      {shown !== null && !shown.error ? <><UsageDashboard reply={shown} selectedDateLabel={selectedLabel} billingReportClient={client} /><UsageHistoryPanel client={client} refreshKey={shown.as_of} /><SubscriptionPeriodComparison client={client} accounts={comparisonAccounts} /><details className="usageDiagnostic__query"><summary>Scope: {selectedLabel} · {pageQuery.calendar_timezone ?? 'local'}{pageQuery.filter.account_id ? ` · account ${pageQuery.filter.account_id}` : ' · all accounts'}</summary><QueryControls query={pageQuery} reply={shown} ambientReply={ambientReply} onChange={onScopeChange} /><p className="usageDiagnostic__notice">The composer shows Today in host local time. These controls change only the detail scope.</p></details>{nextPage !== undefined ? <button type="button" className="usageDiagnostic__button" onClick={loadNext} disabled={busy}>Load next evidence page</button> : null}</> : null}
     </div>
   </Modal>;
 }

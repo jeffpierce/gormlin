@@ -17,9 +17,12 @@ const (
 	AlertDAGParked      AlertEventKind = "dag:parked"
 	AlertRosterFrame    AlertEventKind = "roster:frame"
 	AlertTokenSpike     AlertEventKind = "tokens:summary"
+	// AlertSessionBudget warns that a conversation used 80% or 100% of the
+	// session token budget. It never holds or stops a turn.
+	AlertSessionBudget AlertEventKind = "tokens:budget"
 )
 
-var AlertEventKinds = []AlertEventKind{AlertTaskHolding, AlertCeilingReached, AlertTaskFailed, AlertDAGComplete, AlertDAGParked, AlertRosterFrame, AlertTokenSpike}
+var AlertEventKinds = []AlertEventKind{AlertTaskHolding, AlertCeilingReached, AlertTaskFailed, AlertDAGComplete, AlertDAGParked, AlertRosterFrame, AlertTokenSpike, AlertSessionBudget}
 
 type AlertChannel string
 
