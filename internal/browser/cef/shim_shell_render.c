@@ -80,6 +80,9 @@ void shim_shell_render_created(cef_browser_t* browser, cef_frame_t* frame,
   unsigned short frame_id[READ_FRAME_CAP];
   int frame_len = 0, injected = 0;
   static const unsigned short* bootstrap = SHIM_UTF16_LITERAL("(()=>{const listeners=[];const send=window.__gormlinNativePost;delete window.__gormlinNativePost;const channel=Object.freeze({postMessage:send,addEventListener:(type,fn)=>{if(type==='message'&&typeof fn==='function'&&listeners.length<128)listeners.push(fn)}});Object.defineProperty(window,'gormlinHost',{value:channel});Object.defineProperty(window,'__gormlinDeliver',{value:(data)=>{const event={data};for(const fn of listeners.slice())try{fn(event)}catch(e){console.error(e)}}});})();");
+  /* Only the shell browser (extra_info kind) gets window.gormlinHost; page
+   * frames never see the shell bootstrap. */
+  if (shim_webmcp_browser_kind(browser) != WEBMCP_KIND_SHELL) goto done;
   if (!shell_frame(frame) || context == NULL ||
       !render_get_actual(browser, frame, &actual, &slot, frame_id,
                          &frame_len) || slot == NULL) goto done;

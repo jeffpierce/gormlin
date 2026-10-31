@@ -108,7 +108,6 @@ static void CEF_CALLBACK window_destroyed(cef_window_delegate_t* self,
   }
 }
 
-
 static int create_view(int kind, int x, int y, int w, int h,
                        const unsigned short* url, int url_len) {
   cef_request_context_t* context = shim_context_for_kind(kind);
@@ -116,6 +115,7 @@ static int create_view(int kind, int x, int y, int w, int h,
   cef_overlay_controller_t* overlay;
   cef_browser_settings_t settings;
   cef_string_t target;
+  cef_dictionary_value_t* extra;
   cef_rect_t bounds = {x, y, w, h};
   cef_client_t* client;
   shim_browser_view_delegate_t* delegate;
@@ -126,6 +126,8 @@ static int create_view(int kind, int x, int y, int w, int h,
   handle = shim_table_alloc();
   if (handle == 0) return 0;
   shim_slot_get(handle)->context_kind = kind;
+  extra = shim_webmcp_extra_or_fail(kind, handle);
+  if (extra == NULL) return 0;
   shim_client_init();
   client = shim_client();
   /* CEF validates the public ABI size; the handle stays private. */
@@ -144,7 +146,7 @@ static int create_view(int kind, int x, int y, int w, int h,
   shim_set_str(&target, url, url_len);
   client->base.add_ref(&client->base);
   context->base.base.add_ref(&context->base.base);
-  view = p_cef_browser_view_create(client, &target, &settings, NULL,
+  view = p_cef_browser_view_create(client, &target, &settings, extra,
                                    context, &delegate->api);
   if (view == NULL) {
     shim_table_free(handle);

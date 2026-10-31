@@ -32,8 +32,6 @@ cef_shared_process_message_builder_t* (*p_cef_shared_message_builder_create)(
     const cef_string_t*, size_t) = NULL;
 fp_string_userfree_free_t p_cef_string_userfree_utf16_free = NULL;
 fp_process_message_create_t p_cef_process_message_create = NULL;
-fp_display_nearest_point_t p_cef_display_get_nearest_point = NULL;
-fp_display_primary_t p_cef_display_get_primary = NULL;
 cef_app_t* g_app = NULL;
 
 
@@ -53,6 +51,8 @@ void shim_set_str(cef_string_t* out, const unsigned short* s, int n) {
 }
 
 /* --- bootstrap / initialize --- */
+
+void shim_core_load_optional(HMODULE m);
 
 static int load_cef(const unsigned short* dir, int dir_len) {
   WCHAR dirw[1024];
@@ -107,10 +107,7 @@ static int load_cef(const unsigned short* dir, int dir_len) {
       GetProcAddress(m, "cef_string_userfree_utf16_free");
   p_cef_process_message_create = (fp_process_message_create_t)(void*)
       GetProcAddress(m, "cef_process_message_create");
-  p_cef_display_get_nearest_point = (fp_display_nearest_point_t)(void*)
-      GetProcAddress(m, "cef_display_get_nearest_point");
-  p_cef_display_get_primary = (fp_display_primary_t)(void*)
-      GetProcAddress(m, "cef_display_get_primary");
+  shim_core_load_optional(m);
   if (!p_cef_api_hash || !p_cef_execute_process || !p_cef_initialize || !p_cef_shutdown ||
       !p_cef_do_message_loop_work || !p_cef_browser_host_create_browser_sync ||
       !p_cef_request_context_create_context ||

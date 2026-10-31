@@ -1,0 +1,169 @@
+package webmcp
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+const (
+	indexDebounce   = 5 * time.Second
+	indexWriteLimit = 10 * time.Second
+	indexRefresh    = 24 * time.Hour
+	maxIndexQueue   = 32
+	maxIndexMarks   = 256
+)
+
+type pendingSite struct {
+	origin string
+	path   string
+	tools  []toolRec
+	digest string
+	due    time.Time
+}
+
+type siteMark struct {
+	digest string
+	wrote  time.Time
+}
+
+// indexWriter keeps the Palace discovery index current: one writer goroutine,
+// a queue of at most 32 origins, a 5 s debounce, a 10 s limit per write and a
+// refresh when the last write is a day old.
+type indexWriter struct {
+	s       *Service
+	mu      sync.Mutex
+	pending map[string]*pendingSite
+	order   []string
+	marks   map[string]siteMark
+	ids     map[string]int64
+	wake    chan struct{}
+	dbMu    sync.Mutex
+	dbReady bool
+}
+
+func newIndexWriter(s *Service) *indexWriter {
+	return &indexWriter{s: s, pending: map[string]*pendingSite{}, marks: map[string]siteMark{},
+		ids: map[string]int64{}, wake: make(chan struct{}, 1)}
+}
+
+// toolSetDigest identifies a merged tool set by its tools' digests.
+func toolSetDigest(recs []toolRec) string {
+	digests := make([]string, len(recs))
+	for i, rec := range recs {
+		digests[i] = rec.digest
+	}
+	sort.Strings(digests)
+	sum := sha256.Sum256([]byte(strings.Join(digests, "\n")))
+	return hex.EncodeToString(sum[:])
+}
+
+// note queues the origin when its tool set changed or its last write is a day
+// old. It never blocks the inbound worker.
+func (w *indexWriter) note(origin, path string, recs []toolRec) {
+	if origin == "" || len(recs) == 0 {
+		return
+	}
+	if len(origin) > maxIndexOrigin {
+		w.s.log.Warn("webmcp.discovery.dropped", "origin_bytes", len(origin), "cause", "origin_too_long_for_index")
+		return
+	}
+	digest := toolSetDigest(recs)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if p := w.pending[origin]; p != nil {
+		p.path, p.tools, p.digest = path, recs, digest
+		return
+	}
+	if mark, ok := w.marks[origin]; ok && mark.digest == digest && time.Since(mark.wrote) < indexRefresh {
+		return
+	}
+	if len(w.order) >= maxIndexQueue {
+		oldest := w.order[0]
+		w.order = w.order[1:]
+		delete(w.pending, oldest)
+		w.s.log.Warn("webmcp.discovery.dropped", "origin", oldest, "cause", "queue_full", "bound", maxIndexQueue)
+	}
+	w.pending[origin] = &pendingSite{origin: origin, path: path, tools: recs, digest: digest, due: time.Now().Add(indexDebounce)}
+	w.order = append(w.order, origin)
+	w.s.log.Debug("webmcp.discovery.queued", "origin", origin, "tools", len(recs), "queue_depth", len(w.order))
+	select {
+	case w.wake <- struct{}{}:
+	default:
+	}
+}
+
+// takeDue pops the oldest queued origin whose debounce has passed, or reports
+// how long until the first one is due.
+func (w *indexWriter) takeDue() (site *pendingSite, wait time.Duration, any bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if len(w.order) == 0 {
+		return nil, 0, false
+	}
+	first := w.pending[w.order[0]]
+	if d := time.Until(first.due); d > 0 {
+		return nil, d, true
+	}
+	w.order = w.order[1:]
+	delete(w.pending, first.origin)
+	return first, 0, true
+}
+
+func (w *indexWriter) run(ctx context.Context) {
+	for {
+		site, wait, any := w.takeDue()
+		if site != nil {
+			w.write(ctx, site)
+			continue
+		}
+		var timer <-chan time.Time
+		var t *time.Timer
+		if any {
+			t = time.NewTimer(wait)
+			timer = t.C
+		}
+		select {
+		case <-ctx.Done():
+			if t != nil {
+				t.Stop()
+			}
+			return
+		case <-w.wake:
+		case <-timer:
+		}
+		if t != nil {
+			t.Stop()
+		}
+	}
+}
+
+// write merges one origin into its Palace memory.
+func (w *indexWriter) write(parent context.Context, site *pendingSite) {
+	s := w.s
+	started := time.Now()
+	ctx, cancel := context.WithTimeout(seam.WithWriter(parent, seam.WriterStamp{Kind: seam.WriterKindWebMCPDiscovery}), indexWriteLimit)
+	defer cancel()
+	id, bytes, command, werr := w.merge(ctx, site)
+	if werr != nil {
+		s.log.Warn("webmcp.discovery.failed", "origin", site.origin, "cause", werr.Cause, "detail", werr.Detail, "write_ms", time.Since(started).Milliseconds())
+		return
+	}
+	w.mu.Lock()
+	if _, known := w.marks[site.origin]; !known && len(w.marks) >= maxIndexMarks {
+		for origin := range w.marks { // forget one; its next snapshot writes again
+			delete(w.marks, origin)
+			break
+		}
+	}
+	w.marks[site.origin] = siteMark{digest: site.digest, wrote: time.Now()}
+	w.mu.Unlock()
+	s.log.Info("webmcp.discovery.written", "receipt", true, "origin", site.origin, "memory_id", id, "tools", len(site.tools),
+		"bytes", bytes, "command_id", command, "write_ms", time.Since(started).Milliseconds())
+}

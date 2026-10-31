@@ -1,0 +1,19 @@
+.webmcpConsent { width: min(680px, calc(100vw - 32px)); }
+.webmcpConsent__intro, .webmcpConsent__queued, .webmcpConsent__note, .webmcpConsent__timer { margin: 0 0 var(--space-md); color: var(--color-text-secondary); font-size: var(--font-size-14); line-height: 1.5; }
+.webmcpConsent__queued { color: var(--color-text-emphasis); }
+.webmcpConsent__facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-xs) var(--space-lg); margin: 0 0 var(--space-md); }
+.webmcpConsent__facts dt { color: var(--color-text-secondary); }
+.webmcpConsent__facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.webmcpConsent code { font-family: var(--font-mono, ui-monospace, monospace); }
+.webmcpConsent__warn { margin: 0 0 var(--space-md); padding: var(--space-md); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); color: var(--color-text-emphasis); }
+.webmcpConsent h3 { margin: 0 0 var(--space-sm); color: var(--color-text-emphasis); font-size: var(--font-size-14); font-weight: 600; }
+.webmcpConsent__input pre { max-height: 200px; margin: 0; overflow: auto; padding: var(--space-md); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-sunken); color: var(--color-text-primary); font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--font-size-14); white-space: pre-wrap; overflow-wrap: anywhere; }
+.webmcpConsent__site { margin: var(--space-md) 0; padding: var(--space-md); border: 1px dashed var(--color-border-default); border-radius: var(--radius-control); }
+.webmcpConsent__site p { margin: 0 0 var(--space-xs); overflow-wrap: anywhere; line-height: 1.5; }
+.webmcpConsent__error { color: var(--color-error-text); line-height: 1.5; }
+.webmcpConsent__actions { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-md); margin-top: var(--space-lg); padding-top: var(--space-md); background: var(--color-surface-overlay); }
+.webmcpConsent__actions button { min-height: 56px; padding: var(--space-md) var(--space-lg); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); background: var(--color-surface-raised); color: var(--color-text-primary); font: inherit; cursor: pointer; overflow-wrap: anywhere; }
+.webmcpConsent__actions .webmcpConsent__primary { background: var(--color-action-primary-background); color: var(--color-action-primary-text); border-color: var(--color-action-primary-background); }
+.webmcpConsent__actions .webmcpConsent__deny { border-color: var(--color-error); color: var(--color-error-text); }
+.webmcpConsent__actions button:disabled { cursor: not-allowed; opacity: .6; }
+.webmcpConsent__denyNote { color: var(--color-text-secondary); font-size: var(--font-size-14); }

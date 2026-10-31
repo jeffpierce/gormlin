@@ -30,6 +30,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/shell"
 	"github.com/jeffpierce/gormlin/internal/tools"
+	"github.com/jeffpierce/gormlin/internal/webmcp"
 )
 
 type browserTargetBindingKey struct{}
@@ -63,8 +64,10 @@ type browserWiring struct {
 	log             *slog.Logger
 
 	// Set once between construction and Start; read-only afterwards.
-	router  *bridge.Router
-	adapter *cefBrowserHost
+	router       *bridge.Router
+	adapter      *cefBrowserHost
+	webmcpConfig webmcp.Config   // durable homes, set before Start (window_normal_browser.go)
+	webmcp       *webmcp.Service // built in Start before any reader runs (browser_webmcp.go)
 
 	stopFanout         context.CancelFunc
 	observationChanged chan struct{}
@@ -146,6 +149,9 @@ func (b *browserWiring) fanout(ctx context.Context, host *cef.Host) {
 			}
 			if shellHandle, hasShell := b.sh.CEFShellHandle(); hasShell && ev.Handle == shellHandle {
 				continue
+			}
+			if ev.Kind == cef.EventRenderGone {
+				b.webmcp.RendererGone(int32(ev.Handle))
 			}
 			b.routeEvent(ev)
 		}

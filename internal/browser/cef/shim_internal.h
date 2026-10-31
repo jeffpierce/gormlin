@@ -289,4 +289,6 @@ int shim_home_scheme_registration_failed(void);
  * to. */
 void shim_set_str(cef_string_t* out, const unsigned short* s, int n);
 
+#include "shim_webmcp.h"
+
 #endif /* CEF_SHIM_INTERNAL_H */

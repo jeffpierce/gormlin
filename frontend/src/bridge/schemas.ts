@@ -12,6 +12,7 @@ export type { OperationId, TraceId, CommandId, ConversationId, HeadId, ModelBind
 import { Schema } from './schemaNames';
 import type { HostDiagnosticsReply, HostDiagnosticsRequest } from './hostDiagnosticsWire';
 import { ASK_USER } from './askUserWire';
+import { WEBMCP } from './webmcpWire';
 import { PLAN } from './planWire';
 import { PROVIDER_TOPOLOGY_SCHEMA, type ProviderTopologyPayload } from './providerAdminWire';
 import { ONBOARDING_API_KEY } from './onboardingAPIKeyWire';
@@ -246,6 +247,7 @@ export interface BridgeParseError {
 }
 const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
   ASK_USER.pending, ASK_USER.answer, PLAN.state, PLAN.decide,
+  WEBMCP.state, WEBMCP.consentAnswer, WEBMCP.interactionAnswer, WEBMCP.grantForget,
   Schema.ReviewQuery,
   Schema.ReviewCommand,
   Schema.MessageAccepted, Schema.MessageStream, Schema.MessageResult, Schema.MessageError,

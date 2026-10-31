@@ -24,5 +24,8 @@ func goCefReadLifecycle(phase C.int, browserID C.int, frame *C.ushort, frameLen 
 			"phase", int(phase), "browser_id", int(browserID),
 			"frame_id", decodeUTF16(frame, frameLen), "renderer_id", decodeUTF16(renderer, rendererLen),
 			"context_id", decodeUTF16(contextID, contextLen))
+		if phase == 2 {
+			webmcpContextReleased(browserID, frame, frameLen, renderer, rendererLen, contextID, contextLen)
+		}
 	}
 }

@@ -26,6 +26,9 @@ int shim_mac_content_create(int x, int y, int w, int h,
   int handle = shim_table_alloc();
   if (!handle) return 0;
   shim_slot_get(handle)->context_kind = 1;
+  shim_client_init();
+  cef_dictionary_value_t* extra = shim_webmcp_extra_or_fail(WEBMCP_KIND_PAGE, handle);
+  if (!extra) return 0;
   shim_mac_content_t* r = shim_mac_content_reserve(handle);
   if (!r) { shim_table_free(handle); return 0; }
   r->x = x; r->y = y; r->width = w; r->height = h;
@@ -52,7 +55,7 @@ int shim_mac_content_create(int x, int y, int w, int h,
   int previous_pending = g_pending_handle;
   g_pending_handle = handle;
   cef_browser_t* browser = p_cef_browser_host_create_browser_sync(
-      &wi, client, &target, &settings, NULL, context);
+      &wi, client, &target, &settings, extra, context);
   g_pending_handle = previous_pending;
   if (!browser) {
     shim_table_free(handle);

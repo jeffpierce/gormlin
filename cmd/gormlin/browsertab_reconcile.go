@@ -82,6 +82,7 @@ func (b *browserWiring) reconcileClosedTabLocked(handle cef.Handle, source strin
 	b.log.Info("browser tab native close reconciled", "module", string(seam.ModuleBrowser), "receipt", true,
 		"source", source, "tab_id", closed.ID, "native_handle", handle,
 		"was_active", wasActive, "next_tab_id", nextTabID, "remaining_tabs", remainingTabs)
+	b.webmcpTabClosed(handle)
 	if !wasActive || next == nil {
 		return true, nil
 	}

@@ -191,6 +191,9 @@ static void render_context_created_impl(
   context->base.add_ref(&context->base);
   render_send_lifecycle(frame, 1, bid, frame_id, frame_len, context_id,
                         g_contexts[slot].context_len);
+  shim_webmcp_render_created(browser, frame, context,
+                             g_contexts[slot].context_id,
+                             g_contexts[slot].context_len);
   shim_shell_render_created(browser, frame, context);
 }
 
@@ -199,6 +202,7 @@ static void render_context_released_impl(
     cef_frame_t* frame, cef_v8context_t* context) {
   int bid = render_browser_id(browser), i;
   (void)self;
+  shim_webmcp_render_released(browser, context);
   for (i = 0; i < READ_CONTEXT_SLOTS; i++) {
     read_context_slot_t* slot = &g_contexts[i];
     if (!slot->used || slot->browser_id != bid ||
@@ -257,6 +261,8 @@ void shim_read_render_init(void) {
   g_render_handler->on_context_created = render_context_created;
   g_render_handler->on_context_released = render_context_released;
   g_render_handler->on_process_message_received = shim_read_render_message;
+  g_render_handler->on_browser_created = shim_webmcp_on_browser_created;
+  g_render_handler->on_browser_destroyed = shim_webmcp_on_browser_destroyed;
 }
 
 cef_render_process_handler_t* CEF_CALLBACK shim_read_get_render_process_handler(

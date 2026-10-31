@@ -1,0 +1,2 @@
+.webmcpChips { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 var(--space-md, 8px); padding: 0; list-style: none; }
+.webmcpChips__chip { padding: 1px 8px; border: 1px solid currentColor; border-radius: 10px; font-size: .75rem; opacity: .85; }
