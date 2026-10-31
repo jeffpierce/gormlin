@@ -2,6 +2,7 @@ package discord
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -27,6 +28,8 @@ func (h *Host) deliverOne() {
 		return
 	}
 	delivery := deliveries[0]
+	h.log.Debug("discord delivery selected", "module", "discord", "delivery_id", delivery.DeliveryID,
+		"conversation_id", delivery.ConversationID, "chunks", len(delivery.Chunks), "status", delivery.Status)
 	if !sameRemoteDestination(delivery.Destination, destination) {
 		h.log.Warn("discord delivery retained for its pinned destination", "module", "discord", "delivery_id", delivery.DeliveryID,
 			"pinned_binding_revision", delivery.Destination.BindingRev, "active_binding_revision", destination.BindingRev)
@@ -56,9 +59,14 @@ func (h *Host) deliverOne() {
 			"status", result.Status, "error_type", "result_receipt", "error", err.Error())
 		return
 	}
-	h.log.Info("discord delivery observed", "module", "discord", "delivery_id", delivery.DeliveryID,
+	level := slog.LevelInfo
+	if result.Status != "delivered" {
+		level = slog.LevelWarn
+	}
+	h.log.Log(h.ctx, level, "discord delivery observed", "module", "discord", "delivery_id", delivery.DeliveryID,
 		"conversation_id", delivery.ConversationID, "sequence", delivery.Sequence, "status", result.Status,
-		"remote_message_count", len(result.RemoteMessageIDs), "credential_generation", settings.CredentialGeneration)
+		"channel_id", delivery.Destination.DMChannelID, "remote_message_ids", result.RemoteMessageIDs,
+		"cause", result.Cause, "credential_generation", settings.CredentialGeneration)
 }
 
 func sameRemoteDestination(a, b seam.DiscordDestination) bool {

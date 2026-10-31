@@ -26,6 +26,13 @@ type Host struct {
 	settings         seam.DiscordAdminSettings
 	dest             seam.DiscordDestination
 	ready            bool
+	failedRevision   uint64 // config revision whose connect failed; not retried until settings change
+	failedGeneration int64
+	lastConfigCause  string
+	reconnectWait    time.Duration // the last wait after a lost connection; zero once READY
+	retryAt          time.Time
+	retryRevision    uint64
+	retryGeneration  int64
 }
 
 func NewHost(ctx context.Context, admin *Admin, sink seam.DiscordDeliverySink, endpoint seam.SurfaceEndpoint,
@@ -74,30 +81,47 @@ func (h *Host) run() {
 func (h *Host) reconcile() {
 	settings, token, err := h.admin.ReadRuntimeConfig(h.ctx, h.endpoint)
 	if err != nil {
-		h.observeFailure(settings, err)
+		if cause := err.Error(); cause != h.lastConfigCause {
+			h.lastConfigCause = cause
+			h.log.Warn("discord runtime config unreadable", "module", "discord", "config_revision", settings.Revision, "cause", cause)
+			h.observeFailure(settings, err)
+		}
 		return
 	}
+	h.lastConfigCause = ""
 	if !settings.Enabled {
-		_ = h.stopGateway()
+		if h.stopGateway() == nil {
+			h.log.Debug("discord disabled; gateway stopped if running", "module", "discord", "config_revision", settings.Revision)
+		}
 		return
 	}
 	h.mu.Lock()
 	unchanged := h.gateway != nil && h.settings.Revision == settings.Revision &&
 		h.settings.CredentialGeneration == settings.CredentialGeneration
+	failedSame := h.failedRevision == settings.Revision && h.failedGeneration == settings.CredentialGeneration
 	h.mu.Unlock()
-	if unchanged {
+	if unchanged || failedSame {
 		return
 	}
+	if h.waitingToReconnect(settings) {
+		return
+	}
+	h.log.Debug("discord config read; starting gateway", "module", "discord", "integration_id", settings.IntegrationID,
+		"config_revision", settings.Revision, "binding_revision", settings.BindingRevision,
+		"credential_generation", settings.CredentialGeneration, "operator_id", settings.OperatorID, "dm_channel_id", settings.DMChannelID)
 	_ = h.stopGateway()
 	destination := seam.DiscordDestination{IntegrationID: settings.IntegrationID, BotID: settings.BotID,
 		OperatorID: settings.OperatorID, DMChannelID: settings.DMChannelID,
 		BindingRev: settings.BindingRevision, ConfigRev: int64(settings.Revision)}
-	gateway, err := NewGateway(GatewayConfig{BotToken: token, Endpoint: h.endpoint, Destination: destination,
+	var gateway *Gateway
+	gateway, err = NewGateway(GatewayConfig{BotToken: token, Endpoint: h.endpoint, Destination: destination,
 		Ingress: h.ingress, IsCurrent: func(ctx context.Context, d seam.DiscordDestination) bool {
 			return h.admin.IsCurrentBinding(ctx, h.endpoint, d)
 		}, ImportAttachment: h.importAttachment, OnReady: func(d seam.DiscordDestination) { h.observeReady(settings, d) },
-		OnError: func(cause error) { h.observeFailure(settings, cause) }})
+		OnError: func(cause error) { h.observeFailure(settings, cause) },
+		OnLost:  func(cause error) { h.connectionLost(settings, gateway, cause) }})
 	if err != nil {
+		h.markFailed(settings)
 		h.observeFailure(settings, err)
 		return
 	}
@@ -111,8 +135,20 @@ func (h *Host) reconcile() {
 		}
 		h.mu.Unlock()
 		_ = gateway.Close()
+		h.markFailed(settings)
 		h.observeFailure(settings, err)
 	}
+}
+
+// markFailed stops reconnect attempts for this exact configuration. A bad
+// token or intent would otherwise re-identify every two seconds and exhaust
+// Discord's daily identify limit; saving the settings again retries.
+func (h *Host) markFailed(settings seam.DiscordAdminSettings) {
+	h.mu.Lock()
+	h.failedRevision, h.failedGeneration = settings.Revision, settings.CredentialGeneration
+	h.mu.Unlock()
+	h.log.Warn("discord connect failed; will not retry until settings are saved again", "module", "discord",
+		"config_revision", settings.Revision, "credential_generation", settings.CredentialGeneration)
 }
 
 func (h *Host) stopGateway() error {
@@ -132,7 +168,7 @@ func (h *Host) observeReady(settings seam.DiscordAdminSettings, destination seam
 		h.mu.Unlock()
 		return
 	}
-	h.dest, h.ready = destination, true
+	h.dest, h.ready, h.reconnectWait = destination, true, 0
 	h.mu.Unlock()
 	err := h.admin.RecordConnectionObservation(h.ctx, h.endpoint, settings.Revision, destination.BindingRev,
 		destination.BotID, "connected", "")

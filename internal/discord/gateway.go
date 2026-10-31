@@ -2,7 +2,6 @@ package discord
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -26,6 +25,7 @@ type GatewayConfig struct {
 	Ingress          InboxIngress
 	OnReady          func(seam.DiscordDestination)
 	OnError          func(error)
+	OnLost           func(error) // the socket closed after a successful open
 	IsCurrent        func(context.Context, seam.DiscordDestination) bool
 	ImportAttachment func(context.Context, RemoteAttachment) (seam.ContentBlock, error)
 }
@@ -66,7 +66,16 @@ func NewGateway(config GatewayConfig) (*Gateway, error) {
 	if err != nil {
 		return nil, fmt.Errorf("create Discord gateway session: %w", err)
 	}
-	session.Identify.Intents = discordgo.IntentDirectMessages | discordgo.IntentMessageContent
+	// Direct messages only. Discord delivers message content for DMs with the
+	// bot without the privileged MESSAGE_CONTENT intent, so requesting it would
+	// only add a developer-portal toggle whose absence closes the gateway (4014).
+	session.Identify.Intents = discordgo.IntentDirectMessages
+	// discordgo's reconnect loop retries forever with no limit and re-identifies
+	// each time; the host owns reconnection (see onDisconnect).
+	session.ShouldReconnectOnError = false
+	session.LogLevel = discordgo.LogInformational
+	slog.Debug("discord gateway created", "module", "discord", "integration_id", config.Destination.IntegrationID,
+		"intents", int(session.Identify.Intents), "binding_revision", config.Destination.BindingRev, "config_revision", config.Destination.ConfigRev)
 	return &Gateway{session: session, config: config}, nil
 }
 
@@ -83,18 +92,21 @@ func (g *Gateway) Open(ctx context.Context) error {
 	}
 	g.ctx, g.cancel = context.WithCancel(ctx)
 	g.ready = false
-	g.remove = g.session.AddHandler(g.onReady)
+	removeReady := g.session.AddHandler(g.onReady)
 	removeMessage := g.session.AddHandler(g.onMessage)
-	removeReady := g.remove
-	g.remove = func() { removeMessage(); removeReady() }
+	removeLinks := g.addLinkLogging()
+	g.remove = func() { removeMessage(); removeReady(); removeLinks() }
+	slog.Debug("discord gateway connecting", "module", "discord", "integration_id", g.config.Destination.IntegrationID)
 	if err := g.session.Open(); err != nil {
 		g.remove()
 		g.remove = nil
 		g.cancel()
 		g.cancel = nil
+		slog.Warn("discord gateway open failed", "module", "discord", "integration_id", g.config.Destination.IntegrationID, "cause", err.Error())
 		return fmt.Errorf("open Discord gateway: %w", err)
 	}
 	g.opened = true
+	slog.Debug("discord gateway socket open; waiting for READY", "module", "discord", "integration_id", g.config.Destination.IntegrationID)
 	return nil
 }
 
@@ -141,8 +153,17 @@ func (g *Gateway) onReady(session *discordgo.Session, event *discordgo.Ready) {
 	// An empty BotID is allowed only for initial setup. READY supplies the
 	// authenticated identity; subsequent sessions must match this pinned value.
 	g.config.Destination.BotID = event.User.ID
-	g.ready = true
 	destination := g.config.Destination
+	g.mu.Unlock()
+	slog.Debug("discord READY", "module", "discord", "integration_id", destination.IntegrationID, "bot_id", event.User.ID)
+	if err := verifyOperatorDM(session, destination); err != nil {
+		g.stopAfterIdentityFailure()
+		g.fail(err)
+		_ = session.Close()
+		return
+	}
+	g.mu.Lock()
+	g.ready = true
 	g.mu.Unlock()
 	if g.config.OnReady != nil {
 		g.config.OnReady(destination)
@@ -170,22 +191,22 @@ func (g *Gateway) onMessage(session *discordgo.Session, event *discordgo.Message
 	d := g.config.Destination
 	ctx := g.ctx
 	g.mu.Unlock()
+	slog.Debug("discord message received", "module", "discord", "message_id", m.ID, "channel_id", m.ChannelID,
+		"author_id", m.Author.ID, "guild_id", m.GuildID, "bot_author", m.Author.Bot, "gateway_ready", ready,
+		"attachments", len(m.Attachments), "has_text", m.Content != "")
 	if !ready {
+		slog.Debug("discord message ignored", "module", "discord", "message_id", m.ID, "reason", "gateway not ready")
 		return
 	}
 	if m.GuildID != "" || m.ChannelID != d.DMChannelID || m.Author.ID != d.OperatorID ||
 		m.Author.Bot || m.Author.ID == d.BotID {
+		slog.Debug("discord message ignored", "module", "discord", "message_id", m.ID, "reason", "not the bound operator DM",
+			"configured_channel_id", d.DMChannelID, "configured_operator_id", d.OperatorID)
 		return
 	}
-	// The cached recipient identity is part of the binding. Unknown, group, or
-	// differently bound channel state is rejected instead of treated as a DM.
-	channel, err := session.State.Channel(m.ChannelID)
-	if err != nil || channel.Type != discordgo.ChannelTypeDM || channel.GuildID != "" ||
-		len(channel.Recipients) != 1 || channel.Recipients[0] == nil || channel.Recipients[0].ID != d.OperatorID {
-		g.fail(errors.New("configured Discord DM recipient could not be verified"))
-		return
-	}
+	// The DM channel was verified against the operator at READY (verifyOperatorDM).
 	if g.config.IsCurrent != nil && !g.config.IsCurrent(ctx, d) {
+		slog.Warn("discord message dropped: binding changed", "module", "discord", "message_id", m.ID)
 		g.fail(errors.New("Discord integration binding changed before inbound admission"))
 		return
 	}
@@ -195,22 +216,10 @@ func (g *Gateway) onMessage(session *discordgo.Session, event *discordgo.Message
 	}
 	var importedBytes int64
 	for _, attachment := range m.Attachments {
-		remote := RemoteAttachment{ID: attachment.ID, URL: attachment.URL, Filename: attachment.Filename,
-			ContentType: attachment.ContentType, Size: int64(attachment.Size)}
-		if g.config.ImportAttachment != nil && len(blocks) < 33 && importedBytes+remote.Size <= 32<<20 {
-			block, importErr := g.config.ImportAttachment(ctx, remote)
-			if importErr == nil {
-				blocks = append(blocks, block)
-				importedBytes += remote.Size
-				continue
-			}
-		}
-		outcome := AttachmentOutcome{AttachmentID: attachment.ID, Filename: attachment.Filename,
-			Status: "unavailable", Cause: "attachment was not imported by the configured host artifact store"}
-		data, _ := json.Marshal(outcome)
-		blocks = append(blocks, seam.ContentBlock{Type: seam.ContentBlockResource, Data: data, Filename: attachment.Filename, Size: int64(attachment.Size)})
+		blocks = append(blocks, g.attachmentBlock(ctx, m.ID, attachment, len(blocks), &importedBytes))
 	}
 	if len(blocks) == 0 {
+		slog.Debug("discord message ignored", "module", "discord", "message_id", m.ID, "reason", "no text or attachments")
 		return
 	}
 	var routeIntent *seam.DiscordRouteIntent
@@ -241,7 +250,13 @@ func (g *Gateway) onMessage(session *discordgo.Session, event *discordgo.Message
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if err := g.config.Ingress(ctx, admission); err != nil {
+	err := g.config.Ingress(ctx, admission)
+	if err == nil {
+		slog.Info("discord message admitted", "module", "discord", "message_id", m.ID, "channel_id", m.ChannelID,
+			"reply_to_message_id", routeMessageID(routeIntent), "blocks", len(blocks))
+	}
+	if err != nil {
+		slog.Warn("discord inbox ingress refused", "module", "discord", "message_id", m.ID, "cause", err.Error())
 		// Do not expose the callback's arbitrary error text; it may contain
 		// message bodies, tokens, or other remote payload. Keep only its type.
 		g.fail(fmt.Errorf("Discord inbox ingress failed (%T)", err))
