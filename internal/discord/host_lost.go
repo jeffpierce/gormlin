@@ -1,0 +1,53 @@
+package discord
+
+import (
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+const (
+	firstReconnectWait = 30 * time.Second
+	maxReconnectWait   = 10 * time.Minute
+)
+
+// connectionLost handles a gateway socket that closed after opening. A close
+// code that retrying cannot fix (bad token, disallowed intents) stops retries
+// until the settings are saved again; anything else retries with a doubling
+// wait bounded by maxReconnectWait, so identify calls stay well inside
+// Discord's daily limit.
+func (h *Host) connectionLost(settings seam.DiscordAdminSettings, lost *Gateway, cause error) {
+	h.mu.Lock()
+	if h.gateway != lost {
+		h.mu.Unlock()
+		return
+	}
+	h.mu.Unlock()
+	_ = h.stopGateway()
+	h.observeFailure(settings, cause)
+	if IsFatalGatewayClose(cause) {
+		h.markFailed(settings)
+		return
+	}
+	h.mu.Lock()
+	wait := h.reconnectWait * 2
+	if wait == 0 {
+		wait = firstReconnectWait
+	}
+	if wait > maxReconnectWait {
+		wait = maxReconnectWait
+	}
+	h.reconnectWait = wait
+	h.retryAt, h.retryRevision, h.retryGeneration = time.Now().Add(wait), settings.Revision, settings.CredentialGeneration
+	h.mu.Unlock()
+	h.log.Warn("discord will reconnect", "module", "discord", "config_revision", settings.Revision,
+		"retry_in", wait.String(), "cause", cause.Error())
+}
+
+// waitingToReconnect reports whether a lost connection of exactly these
+// settings is still inside its wait.
+func (h *Host) waitingToReconnect(settings seam.DiscordAdminSettings) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.retryRevision == settings.Revision && h.retryGeneration == settings.CredentialGeneration && time.Now().Before(h.retryAt)
+}

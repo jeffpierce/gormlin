@@ -2,7 +2,6 @@ package discord
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -26,6 +25,7 @@ type GatewayConfig struct {
 	Ingress          InboxIngress
 	OnReady          func(seam.DiscordDestination)
 	OnError          func(error)
+	OnLost           func(error) // the socket closed after a successful open
 	IsCurrent        func(context.Context, seam.DiscordDestination) bool
 	ImportAttachment func(context.Context, RemoteAttachment) (seam.ContentBlock, error)
 }
@@ -70,6 +70,10 @@ func NewGateway(config GatewayConfig) (*Gateway, error) {
 	// bot without the privileged MESSAGE_CONTENT intent, so requesting it would
 	// only add a developer-portal toggle whose absence closes the gateway (4014).
 	session.Identify.Intents = discordgo.IntentDirectMessages
+	// discordgo's reconnect loop retries forever with no limit and re-identifies
+	// each time; the host owns reconnection (see onDisconnect).
+	session.ShouldReconnectOnError = false
+	session.LogLevel = discordgo.LogInformational
 	slog.Debug("discord gateway created", "module", "discord", "integration_id", config.Destination.IntegrationID,
 		"intents", int(session.Identify.Intents), "binding_revision", config.Destination.BindingRev, "config_revision", config.Destination.ConfigRev)
 	return &Gateway{session: session, config: config}, nil
@@ -212,20 +216,7 @@ func (g *Gateway) onMessage(session *discordgo.Session, event *discordgo.Message
 	}
 	var importedBytes int64
 	for _, attachment := range m.Attachments {
-		remote := RemoteAttachment{ID: attachment.ID, URL: attachment.URL, Filename: attachment.Filename,
-			ContentType: attachment.ContentType, Size: int64(attachment.Size)}
-		if g.config.ImportAttachment != nil && len(blocks) < 33 && importedBytes+remote.Size <= 32<<20 {
-			block, importErr := g.config.ImportAttachment(ctx, remote)
-			if importErr == nil {
-				blocks = append(blocks, block)
-				importedBytes += remote.Size
-				continue
-			}
-		}
-		outcome := AttachmentOutcome{AttachmentID: attachment.ID, Filename: attachment.Filename,
-			Status: "unavailable", Cause: "attachment was not imported by the configured host artifact store"}
-		data, _ := json.Marshal(outcome)
-		blocks = append(blocks, seam.ContentBlock{Type: seam.ContentBlockResource, Data: data, Filename: attachment.Filename, Size: int64(attachment.Size)})
+		blocks = append(blocks, g.attachmentBlock(ctx, m.ID, attachment, len(blocks), &importedBytes))
 	}
 	if len(blocks) == 0 {
 		slog.Debug("discord message ignored", "module", "discord", "message_id", m.ID, "reason", "no text or attachments")

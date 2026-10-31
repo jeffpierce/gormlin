@@ -32,13 +32,15 @@ func (f *TranscriptFiles) RebuildDiscordRoutes() (files, lines, routes int, err 
 	if err != nil {
 		return 0, 0, 0, fmt.Errorf("conversation: list transcripts for Discord route rebuild: %w", err)
 	}
+	failed := 0
 	for _, entry := range entries {
 		name := entry.Name()
 		if entry.IsDir() || !strings.HasPrefix(name, "gen-") || !strings.HasSuffix(name, ".jsonl") {
 			continue
 		}
 		if files >= maxDiscordRebuildFiles {
-			return files, lines, routes, fmt.Errorf("conversation: Discord route rebuild reached its %d transcript file bound", maxDiscordRebuildFiles)
+			slog.Warn("discord route rebuild stopped at its transcript file bound", "module", "discord", "bound_files", maxDiscordRebuildFiles)
+			break
 		}
 		raw, decodeErr := hex.DecodeString(strings.TrimSuffix(strings.TrimPrefix(name, "gen-"), ".jsonl"))
 		if decodeErr != nil {
@@ -48,12 +50,36 @@ func (f *TranscriptFiles) RebuildDiscordRoutes() (files, lines, routes int, err 
 		l, r, scanErr := scanDiscordDelivered(filepath.Join(f.root, name), seam.OpaqueID(raw))
 		lines, routes = lines+l, routes+r
 		if scanErr != nil {
-			return files, lines, routes, scanErr
+			// One bad transcript must not stop the window from starting; its
+			// routes are missing until the conversation is reopened.
+			failed++
+			slog.Error("discord route rebuild failed for a transcript", "module", "discord",
+				"conversation_id", seam.OpaqueID(raw), "cause", scanErr.Error())
 		}
 	}
 	slog.Info("discord routes rebuilt from transcripts", "module", "discord", "files_scanned", files,
-		"delivered_lines", lines, "routes", routes)
+		"delivered_lines", lines, "routes", routes, "failed_files", failed)
 	return files, lines, routes, nil
+}
+
+// readBoundedLine returns the next line without its newline. A line longer
+// than the bound is consumed to its end without being held in memory and is
+// reported as oversize, so the bound limits allocation.
+func readBoundedLine(reader *bufio.Reader) (line []byte, oversize bool, err error) {
+	for {
+		chunk, readErr := reader.ReadSlice('\n')
+		if !oversize {
+			if len(line)+len(chunk) > maxDiscordRebuildLine {
+				oversize, line = true, nil
+			} else {
+				line = append(line, chunk...)
+			}
+		}
+		if errors.Is(readErr, bufio.ErrBufferFull) {
+			continue
+		}
+		return line, oversize, readErr
+	}
 }
 
 func scanDiscordDelivered(path string, conversation seam.OpaqueID) (lines, routes int, err error) {
@@ -64,15 +90,17 @@ func scanDiscordDelivered(path string, conversation seam.OpaqueID) (lines, route
 	defer file.Close()
 	reader := bufio.NewReaderSize(file, 1<<16)
 	for {
-		raw, readErr := reader.ReadBytes('\n')
-		if len(raw) > maxDiscordRebuildLine {
-			return lines, routes, fmt.Errorf("conversation: transcript line of %s exceeds the Discord route rebuild bound", conversation)
-		}
-		if bytes.Contains(raw, discordDeliveredMarker) && bytes.HasSuffix(raw, []byte{'\n'}) {
+		raw, oversize, readErr := readBoundedLine(reader)
+		if oversize {
+			slog.Warn("discord rebuild skipped an oversize transcript line", "module", "discord",
+				"conversation_id", conversation, "bound_bytes", maxDiscordRebuildLine)
+		} else if bytes.Contains(raw, discordDeliveredMarker) && bytes.HasSuffix(raw, []byte{'\n'}) {
 			var tl transcriptFileLine
 			var dl discordDeliveredLine
-			if json.Unmarshal(raw, &tl) != nil || json.Unmarshal(tl.Value, &dl) != nil {
-				slog.Warn("discord delivered line unreadable at rebuild", "module", "discord", "conversation_id", conversation)
+			if jsonErr := json.Unmarshal(raw, &tl); jsonErr != nil {
+				slog.Warn("discord delivered line unreadable at rebuild", "module", "discord", "conversation_id", conversation, "cause", jsonErr.Error())
+			} else if jsonErr = json.Unmarshal(tl.Value, &dl); jsonErr != nil {
+				slog.Warn("discord delivered line unreadable at rebuild", "module", "discord", "conversation_id", conversation, "cause", jsonErr.Error())
 			} else {
 				lines++
 				for _, id := range dl.RemoteMessageIDs {

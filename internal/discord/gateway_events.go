@@ -43,9 +43,7 @@ func (g *Gateway) addLinkLogging() func() {
 		g.session.AddHandler(func(*discordgo.Session, *discordgo.Connect) {
 			slog.Debug("discord gateway connected", "module", "discord", "integration_id", id)
 		}),
-		g.session.AddHandler(func(*discordgo.Session, *discordgo.Disconnect) {
-			slog.Warn("discord gateway disconnected; discordgo will try to reconnect", "module", "discord", "integration_id", id)
-		}),
+		g.session.AddHandler(func(*discordgo.Session, *discordgo.Disconnect) { g.onDisconnect() }),
 		g.session.AddHandler(func(*discordgo.Session, *discordgo.Resumed) {
 			slog.Debug("discord gateway resumed", "module", "discord", "integration_id", id)
 		}),

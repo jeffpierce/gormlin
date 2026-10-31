@@ -29,6 +29,10 @@ type Host struct {
 	failedRevision   uint64 // config revision whose connect failed; not retried until settings change
 	failedGeneration int64
 	lastConfigCause  string
+	reconnectWait    time.Duration // the last wait after a lost connection; zero once READY
+	retryAt          time.Time
+	retryRevision    uint64
+	retryGeneration  int64
 }
 
 func NewHost(ctx context.Context, admin *Admin, sink seam.DiscordDeliverySink, endpoint seam.SurfaceEndpoint,
@@ -99,6 +103,9 @@ func (h *Host) reconcile() {
 	if unchanged || failedSame {
 		return
 	}
+	if h.waitingToReconnect(settings) {
+		return
+	}
 	h.log.Debug("discord config read; starting gateway", "module", "discord", "integration_id", settings.IntegrationID,
 		"config_revision", settings.Revision, "binding_revision", settings.BindingRevision,
 		"credential_generation", settings.CredentialGeneration, "operator_id", settings.OperatorID, "dm_channel_id", settings.DMChannelID)
@@ -106,11 +113,13 @@ func (h *Host) reconcile() {
 	destination := seam.DiscordDestination{IntegrationID: settings.IntegrationID, BotID: settings.BotID,
 		OperatorID: settings.OperatorID, DMChannelID: settings.DMChannelID,
 		BindingRev: settings.BindingRevision, ConfigRev: int64(settings.Revision)}
-	gateway, err := NewGateway(GatewayConfig{BotToken: token, Endpoint: h.endpoint, Destination: destination,
+	var gateway *Gateway
+	gateway, err = NewGateway(GatewayConfig{BotToken: token, Endpoint: h.endpoint, Destination: destination,
 		Ingress: h.ingress, IsCurrent: func(ctx context.Context, d seam.DiscordDestination) bool {
 			return h.admin.IsCurrentBinding(ctx, h.endpoint, d)
 		}, ImportAttachment: h.importAttachment, OnReady: func(d seam.DiscordDestination) { h.observeReady(settings, d) },
-		OnError: func(cause error) { h.observeFailure(settings, cause) }})
+		OnError: func(cause error) { h.observeFailure(settings, cause) },
+		OnLost:  func(cause error) { h.connectionLost(settings, gateway, cause) }})
 	if err != nil {
 		h.markFailed(settings)
 		h.observeFailure(settings, err)
@@ -159,7 +168,7 @@ func (h *Host) observeReady(settings seam.DiscordAdminSettings, destination seam
 		h.mu.Unlock()
 		return
 	}
-	h.dest, h.ready = destination, true
+	h.dest, h.ready, h.reconnectWait = destination, true, 0
 	h.mu.Unlock()
 	err := h.admin.RecordConnectionObservation(h.ctx, h.endpoint, settings.Revision, destination.BindingRev,
 		destination.BotID, "connected", "")
