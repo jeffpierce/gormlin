@@ -11,15 +11,18 @@ import (
 
 const ToolName = "jobs"
 
-func Register(reg *tools.Registry, policy tools.Policy, service seam.CommandJobs) {
-	reg.RegisterRich(Definition(), Handler(policy, service))
+func Register(reg *tools.Registry, policy tools.Policy, service seam.CommandJobs, files FileLifecycle) {
+	reg.RegisterRich(Definition(), Handler(policy, service, files))
 }
 
-func Handler(policy tools.Policy, service seam.CommandJobs) tools.RichHandler {
+func Handler(policy tools.Policy, service seam.CommandJobs, files FileLifecycle) tools.RichHandler {
 	return func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
 		p, err := decode(call.Arguments)
 		if err != nil {
 			return tools.ToolResult{}, err
+		}
+		if isFileAction(p.Action) {
+			return fileAction(ctx, files, p)
 		}
 		_, actor, origin, err := Caller(ctx, call)
 		if err != nil {

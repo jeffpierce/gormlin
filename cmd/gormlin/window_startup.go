@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/jeffpierce/gormlin/internal/joblifecycle"
 	"log/slog"
 	"sync"
 
@@ -24,6 +25,7 @@ type windowStartup struct {
 	startup          *providerhost.StartupSession
 	providers        *providerhost.Resources
 	jobs             *jobcontrol.Authority
+	jobFiles         *joblifecycle.Service
 	registry         *tools.Registry
 	store            *conversation.Store
 	surface          conversationSurface

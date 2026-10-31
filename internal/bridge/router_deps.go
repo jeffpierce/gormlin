@@ -31,6 +31,7 @@ type Deps struct {
 	DAGLogs                    seam.DAGLogExporter
 	DAGHolds                   seam.DAGHoldControl
 	Jobs                       seam.CommandJobs
+	JobFiles                   JobFileLifecycle // archive, unarchive, delete of job files (route_job_files.go)
 	ImageImport                ImageImportHandler
 	Config                     seam.ConfigControl
 	RequestTargets             seam.RequestTargetsReader

@@ -207,6 +207,9 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	if err != nil {
 		return nil, err
 	}
+	if err := registerDAGJobs(w.jobFiles, dagStore); err != nil {
+		return nil, err
+	}
 	goalHost.SetGoalDAGRunReader(dagStore)
 	dagStore.SetGoalSnapshotReader(goalAuthority)
 	authority.SetDAGGoalSourceReader(dagStore)
@@ -244,7 +247,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		MCPGateway:   normal.mcpClients.manager,
 		LiveControls: authority, HostDiagnostics: d.diagnostics,
 		DAGHolds: normal.dag, DAG: normal.dag, DAGLogs: normal.dag,
-		Jobs: w.jobs, ImageImport: imports.Handle, Config: d.configAuthority,
+		Jobs: w.jobs, JobFiles: w.jobFiles, ImageImport: imports.Handle, Config: d.configAuthority,
 		ProviderAdmin: providerhost.NewAdminReader(d.configAuthority, w.providers, w.log),
 		Policy:        usageStore, Orphans: w.store, Authority: authority, Usage: usageStore,
 		Store: w.store, Conversations: w.store, ConversationPreferences: preferences, Journal: w.store, Endpoint: &w.surface.Endpoint,

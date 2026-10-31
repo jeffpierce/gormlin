@@ -44,15 +44,22 @@ func decode(raw json.RawMessage) (params, error) {
 		allowed["job_id"], allowed["job_attempt_id"], allowed["cursor"], allowed["max_bytes"] = true, true, true, true
 	case "cancel":
 		allowed["job_id"], allowed["job_attempt_id"] = true, true
+	case "archive", "unarchive", "delete":
+		allowed["job_id"] = true
+	case "archived":
 	default:
-		return p, invalid("jobs action must be list, status, output or cancel")
+		return p, invalid("jobs action must be list, status, output, cancel, archive, unarchive, delete or archived")
 	}
 	for name, raw := range fields {
 		if !allowed[name] || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 			return p, invalid("jobs argument is not valid for this action")
 		}
 	}
-	if p.Action != "list" && (p.JobID == "" || p.JobAttemptID == "") {
+	if isFileAction(p.Action) {
+		if p.Action != "archived" && p.JobID == "" {
+			return p, invalid("job_id is required")
+		}
+	} else if p.Action != "list" && (p.JobID == "" || p.JobAttemptID == "") {
 		return p, invalid("both job_id and job_attempt_id are required")
 	}
 	if p.Limit != nil && (*p.Limit < 1 || *p.Limit > 100) {
