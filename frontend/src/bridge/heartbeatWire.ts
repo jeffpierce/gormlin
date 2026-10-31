@@ -20,11 +20,15 @@ export type HeartbeatSettings = {
   readonly prompt: { readonly blocks: readonly { readonly type: string; readonly text?: string }[] };
   readonly enabled: boolean;
 }
+/** Why a disabled schedule is disabled; Resume all re-enables only 'pause_all' ones. */
+export type HeartbeatPausedBy = 'operator' | 'pause_all';
+export interface HeartbeatBulkResult { readonly changed: number; readonly schedule_ids: readonly string[] }
 export type HeartbeatSchedule = Omit<HeartbeatSettings, 'route_model' | 'binding'> & {
   readonly binding?: HeartbeatBinding; readonly route_model?: HeartbeatRouteModel;
   readonly schema_version: string; readonly schedule_id: string; readonly revision: number;
   readonly next_due_at: string; readonly last_due_sequence: number; readonly last_hold_reason?: string;
   readonly last_occurrence_id?: string; readonly last_wake_origin_id?: string;
+  readonly paused_by?: HeartbeatPausedBy;
 };
 export type HeartbeatExecutionState = 'enrolled' | 'queued' | 'running' | 'operator_wait' | 'cancelling' | 'completed' | 'failed' | 'cancelled' | 'held' | 'uncertain' | 'stopped' | 'removed' | 'delivery_failed' | 'unknown';
 export interface HeartbeatExecutionObservation {

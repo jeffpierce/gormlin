@@ -91,6 +91,10 @@ func (s *Store) Update(_ context.Context, principal seam.OpaqueID, cmd seam.Hear
 		}
 	}
 	previous := *item
+	item.PausedBy = ""
+	if !cmd.Enabled {
+		item.PausedBy = seam.HeartbeatPausedByOperator
+	}
 	item.Revision++
 	item.StandingAgentID, item.Destination, item.Binding, item.RouteModel = cmd.StandingAgentID, cmd.Destination, cmd.Binding, cmd.RouteModel
 	item.ExpectedConfigRevision, item.IntervalSeconds, item.Cron, item.Prompt, item.Enabled = cmd.ExpectedConfigRevision, cmd.IntervalSeconds, cmd.Cron, cmd.Prompt, cmd.Enabled

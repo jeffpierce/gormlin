@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { HeartbeatCreate, HeartbeatUpdate, HeartbeatSchedule, HeartbeatOccurrence, HeartbeatRelease } from '../bridge/heartbeatWire';
+import { HeartbeatPauseAll } from './HeartbeatPauseAll';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
 import { canReleaseOccurrence, executionLabel } from './heartbeatExecution';
@@ -235,12 +236,13 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
   };
   return <section className="heartbeat" aria-label="Agent heartbeats">
     <HeartbeatScheduleHeader />
+    <HeartbeatPauseAll client={client} version={schedules} onChanged={() => void observe()} />
     {error && <p role="alert" className="heartbeat__error">{error}</p>}
     {readError && <p role="alert" className="heartbeat__error">{readError}</p>}
     {status && <p role="status">{status}</p>}
     <div className="heartbeat__actions"><button type="button" disabled={busy} onClick={() => { setError(null); void observe(); }}>Refresh heartbeats</button></div>
     {schedules === null ? <p>{readError ? 'Refresh to try reading saved heartbeats again.' : 'Reading saved heartbeats…'}</p> : schedules.length === 0 ? <p>No heartbeats configured for this agent.</p> : schedules.map((s) => { const holdReason = activeHoldReason(s, history[s.schedule_id]?.occurrences); return <article key={s.schedule_id} className="heartbeat__schedule">
-      <div className="heartbeat__heading"><StatusIndicator state={holdReason ? stateFor('holding') : stateFor('unknown')} showWord={false} /><strong>{!s.enabled ? 'Paused' : 'Enabled'}</strong><span>{timingLabel(s)}</span></div>
+      <div className="heartbeat__heading"><StatusIndicator state={holdReason ? stateFor('holding') : stateFor('unknown')} showWord={false} /><strong>{!s.enabled ? (s.paused_by === 'pause_all' ? 'Paused by Pause all' : 'Paused') : 'Enabled'}</strong><span>{timingLabel(s)}</span></div>
       <p>{!s.enabled ? 'Saved due time' : 'Next due'}: {when(s.next_due_at)}</p>
       <HeartbeatScheduleReadback schedule={s} />
       <p className="heartbeat__prompt">{s.prompt.blocks.map((b) => b.text ?? '').join('\n')}</p>

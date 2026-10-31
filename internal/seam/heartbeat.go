@@ -41,14 +41,31 @@ type HeartbeatSchedule struct {
 	Cron                   string                 `json:"cron,omitempty"`
 	Prompt                 Content                `json:"prompt"`
 	Enabled                bool                   `json:"enabled"`
-	NextDueAt              time.Time              `json:"next_due_at"`
-	LastDueSequence        int64                  `json:"last_due_sequence"`
-	LastOccurrenceID       OpaqueID               `json:"last_occurrence_id,omitempty"`
-	LastWakeOriginID       OpaqueID               `json:"last_wake_origin_id,omitempty"`
-	LastEnrollmentSequence int64                  `json:"last_enrollment_sequence,omitempty"`
-	LastHoldReason         string                 `json:"last_hold_reason,omitempty"`
-	CreatedAt              time.Time              `json:"created_at"`
-	UpdatedAt              time.Time              `json:"updated_at"`
+	// PausedBy says why a disabled schedule is disabled: HeartbeatPausedByOperator
+	// (an individual pause) or HeartbeatPausedByPauseAll. Resume all re-enables
+	// exactly the pause_all ones. Empty when enabled (and on older saved pauses,
+	// which Resume all leaves alone).
+	PausedBy               string    `json:"paused_by,omitempty"`
+	NextDueAt              time.Time `json:"next_due_at"`
+	LastDueSequence        int64     `json:"last_due_sequence"`
+	LastOccurrenceID       OpaqueID  `json:"last_occurrence_id,omitempty"`
+	LastWakeOriginID       OpaqueID  `json:"last_wake_origin_id,omitempty"`
+	LastEnrollmentSequence int64     `json:"last_enrollment_sequence,omitempty"`
+	LastHoldReason         string    `json:"last_hold_reason,omitempty"`
+	CreatedAt              time.Time `json:"created_at"`
+	UpdatedAt              time.Time `json:"updated_at"`
+}
+
+const (
+	HeartbeatPausedByOperator = "operator"
+	HeartbeatPausedByPauseAll = "pause_all"
+)
+
+// HeartbeatBulkResult is the reply of pause_all / resume_all: how many
+// schedules changed, and which.
+type HeartbeatBulkResult struct {
+	Changed     int        `json:"changed"`
+	ScheduleIDs []OpaqueID `json:"schedule_ids"`
 }
 
 type HeartbeatScheduleCreate struct {

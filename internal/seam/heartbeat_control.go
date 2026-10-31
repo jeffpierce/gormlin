@@ -26,5 +26,9 @@ type HeartbeatControl interface {
 	Update(context.Context, SurfaceEndpoint, HeartbeatScheduleUpdate) (HeartbeatSchedule, error)
 	List(context.Context, SurfaceEndpoint, string, int) (HeartbeatSchedulePage, error)
 	Occurrences(context.Context, SurfaceEndpoint, OpaqueID, string, int) (HeartbeatOccurrencePage, error)
+	// PauseAll disables every enabled schedule and marks it paused_by=pause_all;
+	// ResumeAll re-enables exactly those. Both are bounded by the saved schedule set.
+	PauseAll(context.Context, SurfaceEndpoint) (HeartbeatBulkResult, error)
+	ResumeAll(context.Context, SurfaceEndpoint) (HeartbeatBulkResult, error)
 	Release(context.Context, SurfaceEndpoint, HeartbeatReleaseCommand) (HeartbeatOccurrence, error)
 }

@@ -89,6 +89,16 @@ func heartbeatRequest(ctx context.Context, env Envelope, deps Deps) (any, error)
 		}
 		return body, err
 	}
+	if request.Action == "pause_all" || request.Action == "resume_all" {
+		var result seam.HeartbeatBulkResult
+		if request.Action == "pause_all" {
+			result, err = deps.Heartbeats.PauseAll(ctx, endpoint)
+		} else {
+			result, err = deps.Heartbeats.ResumeAll(ctx, endpoint)
+		}
+		body["result"] = result
+		return body, err
+	}
 	var schedule seam.HeartbeatSchedule
 	if request.Action == "release" && request.Release != nil && request.Create == nil && request.Update == nil {
 		var occurrence seam.HeartbeatOccurrence
