@@ -55,6 +55,8 @@ var actionClassTable = map[ActionKey]ActionClassName{
 	{"jobs", "list"}:     ActionRead, {"jobs", "status"}: ActionRead, {"jobs", "output"}: ActionRead,
 	{"jobs", "cancel"}:  ActionExternal,
 	{"jobs", "archive"}: ActionExternal, {"jobs", "unarchive"}: ActionExternal, {"jobs", "delete"}: ActionExternal, {"jobs", "archived"}: ActionRead,
+	{"conversations", "list"}: ActionRead, {"conversations", "archived"}: ActionRead, {"conversations", "archive"}: ActionExternal,
+	{"conversations", "unarchive"}: ActionExternal, {"conversations", "delete"}: ActionExternal, {"teams", "post"}: ActionExternal,
 	{"mcp", "status"}: ActionRead, {"mcp", "list_tools"}: ActionRead, {"mcp", "read_result"}: ActionRead,
 	{"mcp", "enable"}: ActionExternal, {"mcp", "disable"}: ActionExternal,
 	{"mcp", "reconnect"}: ActionExternal, {"mcp", "call"}: ActionExternal,
@@ -66,6 +68,7 @@ var actionClassTable = map[ActionKey]ActionClassName{
 	{"goals", "progress"}: ActionExternal, {"goals", "block"}: ActionExternal, {"goals", "complete"}: ActionExternal,
 	{"goals", "pause"}: ActionExternal, {"goals", "stop"}: ActionExternal, {"goals", "resume"}: ActionExternal,
 	{"schedule", "list"}: ActionRead, {"schedule", "create"}: ActionExternal, {"schedule", "update"}: ActionExternal,
+	{"schedule", "pause_all"}: ActionExternal, {"schedule", "resume_all"}: ActionExternal,
 	{"standing_agent", "list"}: ActionRead, {"standing_agent", "get"}: ActionRead,
 	{"standing_agent", "save"}:  ActionExternal,
 	{"worker_control", "query"}: ActionRead, {"worker_control", "read"}: ActionRead,
@@ -137,7 +140,7 @@ func definitionActionPairs(def ToolDefinition) []ActionKey {
 
 var implicitToolActions = map[string]string{
 	"clock": "now", "exec": "run", "web_search": "search", "web_fetch": "fetch", "ask_user": "ask",
-	"plan": "propose", "todo": "update",
+	"plan": "propose", "todo": "update", "teams": "post",
 	"harness_screenshot": "capture", "dag_hold": "hold",
 }
 
