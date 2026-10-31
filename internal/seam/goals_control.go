@@ -33,7 +33,7 @@ type GoalControlDelivery struct {
 }
 
 // GoalControlEvent joins a saved goal decision to the exact inbox batch that
-// admitted one operation. Goal-origin text remains untrusted content.
+// admitted one operation.
 type GoalControlEvent struct {
 	Kind                GoalControlEventKind       `json:"kind"`
 	GoalID              OpaqueID                   `json:"goal_id"`

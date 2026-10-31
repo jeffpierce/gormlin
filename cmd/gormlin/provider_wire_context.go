@@ -25,7 +25,6 @@ type anthropicWireContext struct {
 	SystemBlocks         int
 	SystemTextBytes      int
 	GoalPolicyInSystem   bool
-	SourcePolicyInSystem bool
 	RelatedGoalsInSystem bool
 	HostExactSystemBlock bool
 	BlockFingerprints    []systemBlockFingerprint
@@ -229,7 +228,6 @@ func inspectAnthropicWireContext(req seam.DispatchRequest, body []byte) anthropi
 		}
 		facts.SystemTextBytes += len(block.Text)
 		facts.GoalPolicyInSystem = facts.GoalPolicyInSystem || req.GoalInstructions != "" && strings.Contains(block.Text, req.GoalInstructions)
-		facts.SourcePolicyInSystem = facts.SourcePolicyInSystem || req.SourceTrustInstructions != "" && strings.Contains(block.Text, req.SourceTrustInstructions)
 		facts.RelatedGoalsInSystem = facts.RelatedGoalsInSystem || related != "" && strings.Contains(block.Text, related)
 		facts.HostExactSystemBlock = facts.HostExactSystemBlock || host != "" && block.Text == host
 		if len(facts.BlockFingerprints) < 32 {

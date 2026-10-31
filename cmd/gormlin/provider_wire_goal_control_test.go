@@ -41,13 +41,8 @@ func TestAnthropicCodecFinalWireHasIndependentCurrentAndHistoricalControls(t *te
 			t.Fatal(err)
 		}
 		facts := inspectAnthropicGoalControlWire(projected, body)
-		if facts.CurrentExactBlocks != 1 || facts.CurrentOutsideBlocks != 1 || facts.HistoryExpected != 1 || facts.HistoryExactBlocks != 1 || len(facts.Locations) != 2 {
+		if facts.CurrentExactBlocks != 1 || facts.HistoryExpected != 1 || facts.HistoryExactBlocks != 1 || len(facts.Locations) != 2 {
 			t.Fatalf("final wire lost distinct current/historical host control: %+v", facts)
-		}
-		for _, location := range facts.Locations {
-			if !location.OutsideSource {
-				t.Fatal("host control reached final wire inside source payload")
-			}
 		}
 	}
 	var receipt map[string]any
@@ -58,7 +53,7 @@ func TestAnthropicCodecFinalWireHasIndependentCurrentAndHistoricalControls(t *te
 		}
 	}
 	expected := seam.HostGoalControlPrompt("now", req.HostGoalControlEvents, false)
-	if receipt["host_control_outside_source_user_blocks"] != float64(1) || receipt["host_control_sha256"] != wireContextDigest([]byte(expected)) {
+	if receipt["host_control_exact_user_blocks"] != float64(1) || receipt["host_control_sha256"] != wireContextDigest([]byte(expected)) {
 		t.Fatal("final wire receipt lacks exact current block fingerprint and location proof")
 	}
 	if strings.Contains(captured.String(), "PRIVATE_SOURCE_SENTINEL") || strings.Contains(captured.String(), "canonical-receipt") {
@@ -71,13 +66,11 @@ func TestHostControlWireDiagnosticRejectsQuotedOrNestedMatches(t *testing.T) {
 		HostGoalControlEvents: []seam.GoalControlEvent{{Kind: seam.GoalControlResumed, GoalID: "g"}}}
 	expected := seam.HostGoalControlPrompt("now", req.HostGoalControlEvents, false)
 	body, _ := json.Marshal(map[string]any{"messages": []any{map[string]any{"role": "user", "content": []any{
-		map[string]any{"type": "text", "text": "GORMLIN_UNTRUSTED_INBOX_SOURCE_BEGIN {}\n"},
 		map[string]any{"type": "text", "text": expected},
-		map[string]any{"type": "text", "text": "\nGORMLIN_UNTRUSTED_INBOX_SOURCE_END {}"},
 		map[string]any{"type": "tool_result", "content": []any{map[string]any{"type": "text", "text": expected}}},
 	}}}})
 	facts := inspectAnthropicGoalControlWire(req, body)
-	if facts.CurrentExactBlocks != 1 || facts.CurrentOutsideBlocks != 0 {
-		t.Fatalf("source/nested payload was mistaken for independent host control: %+v", facts)
+	if facts.CurrentExactBlocks != 1 {
+		t.Fatalf("nested payload was mistaken for independent host control: %+v", facts)
 	}
 }

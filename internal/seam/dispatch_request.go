@@ -42,9 +42,6 @@ type DispatchRequest struct {
 	// without mutation; no frontend-provided history is accepted.
 	// WorkingTurns preserves role/order across ordinary tool and correction requests.
 	WorkingTurns *WorkingTurnSequence
-	// SourceTrustInstructions is host-authored provider policy for retained
-	// non-operator inbox material. It is filled only on detached provider views.
-	SourceTrustInstructions string `json:"-"`
 	// GoalInstructions is host-authored from the immutable accepted goal
 	// snapshot. Inbox text and tool JSON cannot supply or replace it.
 	GoalInstructions string `json:"-"`

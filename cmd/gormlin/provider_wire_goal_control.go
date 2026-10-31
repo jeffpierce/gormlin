@@ -2,28 +2,25 @@ package main
 
 import (
 	"encoding/json"
-	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 type hostControlWireLocation struct {
-	Message       int    `json:"message"`
-	Block         int    `json:"block"`
-	Scope         string `json:"scope"`
-	OutsideSource bool   `json:"outside_source"`
+	Message int    `json:"message"`
+	Block   int    `json:"block"`
+	Scope   string `json:"scope"`
 }
 
 type hostControlWireFacts struct {
-	CurrentExactBlocks   int
-	CurrentOutsideBlocks int
-	HistoryExpected      int
-	HistoryExactBlocks   int
-	Locations            []hostControlWireLocation
+	CurrentExactBlocks int
+	HistoryExpected    int
+	HistoryExactBlocks int
+	Locations          []hostControlWireLocation
 }
 
 // Observe exact separately rendered text blocks in the returned wire JSON.
-// Quoted strings, nested tool results, and matching source payloads are not
+// Quoted strings and nested tool results are not
 // evidence that host lifecycle metadata reached an independent user block.
 func inspectAnthropicGoalControlWire(req seam.DispatchRequest, body []byte) hostControlWireFacts {
 	var facts hostControlWireFacts
@@ -51,17 +48,10 @@ func inspectAnthropicGoalControlWire(req seam.DispatchRequest, body []byte) host
 	if json.Unmarshal(body, &wire) != nil {
 		return facts
 	}
-	depth := 0
 	for mi, message := range wire.Messages {
 		for bi, block := range message.Content {
 			if block.Type != "text" {
 				continue
-			}
-			if strings.HasPrefix(block.Text, "GORMLIN_UNTRUSTED_INBOX_SOURCE_BEGIN ") {
-				depth++
-			}
-			if strings.HasPrefix(block.Text, "\nGORMLIN_UNTRUSTED_INBOX_SOURCE_END ") {
-				depth--
 			}
 			if message.Role != "user" {
 				continue
@@ -69,9 +59,6 @@ func inspectAnthropicGoalControlWire(req seam.DispatchRequest, body []byte) host
 			scope := ""
 			if current != "" && block.Text == current {
 				facts.CurrentExactBlocks++
-				if depth == 0 {
-					facts.CurrentOutsideBlocks++
-				}
 				scope = "current_operation"
 			} else if history[block.Text] {
 				facts.HistoryExactBlocks++
@@ -79,7 +66,7 @@ func inspectAnthropicGoalControlWire(req seam.DispatchRequest, body []byte) host
 			}
 			if scope != "" && len(facts.Locations) < 32 {
 				facts.Locations = append(facts.Locations, hostControlWireLocation{
-					Message: mi, Block: bi, Scope: scope, OutsideSource: depth == 0})
+					Message: mi, Block: bi, Scope: scope})
 			}
 		}
 	}

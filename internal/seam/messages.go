@@ -124,7 +124,6 @@ type ContentBlock struct {
 	// unavailable; consumers must not infer it from text or ordering.
 	ProviderPhase           string             `json:"provider_phase,omitempty"`
 	HostPromptMetadata      bool               `json:"-"` // Transient host note; cache prefixes end before it.
-	HostInboxBoundary       int8               `json:"-"` // Host-only source boundary: +1 begin, -1 end.
 	HostGoalControlMetadata bool               `json:"-"` // Detached lifecycle projection, never saved content.
 	ProviderPart            *ProviderPartState `json:"provider_part,omitempty"`
 	Text                    string             `json:"text,omitempty"`

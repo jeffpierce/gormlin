@@ -48,13 +48,11 @@ func WithHostGoalControl(content Content, operationID OpaqueID, events []GoalCon
 	return Content{Blocks: blocks}
 }
 
-// hostPromptTail skips typed tool blocks inside host-quoted source regions.
-// Those blocks are source payload, not the current operation's real tool tail.
+// hostPromptTail returns the index of the first typed tool block, which starts
+// the current operation's tool tail, or len(blocks) when there is none.
 func hostPromptTail(blocks []ContentBlock) int {
-	depth := 0
 	for i, block := range blocks {
-		depth += int(block.HostInboxBoundary)
-		if depth == 0 && (block.Type == ContentBlockToolUse || block.Type == ContentBlockToolResult) {
+		if block.Type == ContentBlockToolUse || block.Type == ContentBlockToolResult {
 			return i
 		}
 	}

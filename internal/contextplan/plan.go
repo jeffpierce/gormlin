@@ -33,13 +33,7 @@ type Plan struct {
 // Project applies an already-created checkpoint to a detached provider view.
 func Project(req seam.DispatchRequest, cp *seam.ContextCheckpoint) (seam.DispatchRequest, error) {
 	out := projectChildContent(req)
-	if out.SourceTrustInstructions == "" {
-		var err error
-		out, err = projectInboxTrust(out)
-		if err != nil {
-			return seam.DispatchRequest{}, err
-		}
-	}
+	out = labelInboxItems(out)
 	if cp == nil {
 		return projectGoalControlHistory(out), nil
 	}

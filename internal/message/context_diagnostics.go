@@ -10,14 +10,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-type inboxSpanCounts struct{ trusted, nonoperator, unknown int }
-
 func (a *Authority) logPreparedContext(job *dispatchJob, source, prepared seam.DispatchRequest, checkpoint *seam.ContextCheckpoint, stage string) {
 	if a.log == nil || job == nil || job.op == nil {
 		return
 	}
-	current, history := preparedInboxSpanCounts(source)
-	policy := []byte(prepared.SourceTrustInstructions)
 	goalPolicy := []byte(prepared.GoalInstructions)
 	checkpointID := seam.OpaqueID("")
 	coveredGeneration := 0
@@ -28,12 +24,10 @@ func (a *Authority) logPreparedContext(job *dispatchJob, source, prepared seam.D
 	if prepared.Continuation != nil {
 		nativeCheckpointID = prepared.Continuation.Decision.NativeContextCheckpointID
 	}
-	if checkpoint == nil && nativeCheckpointID == "" && len(policy) == 0 && len(goalPolicy) == 0 &&
-		current.trusted+current.nonoperator+current.unknown+history.trusted+history.nonoperator+history.unknown == 0 {
+	if checkpoint == nil && nativeCheckpointID == "" && len(goalPolicy) == 0 {
 		return
 	}
 	inputBytes, inputDigest := preparedContextDigest(prepared)
-	policyDigest := sha256.Sum256(policy)
 	goalDigest := sha256.Sum256(goalPolicy)
 	goalID, goalRevision := seam.OpaqueID(""), uint64(0)
 	if job.op.goalExecution != nil {
@@ -45,60 +39,10 @@ func (a *Authority) logPreparedContext(job *dispatchJob, source, prepared seam.D
 		"projection_scope", "host_prepared_view_before_provider_codec",
 		"host_checkpoint_id", checkpointID, "covered_generation", coveredGeneration,
 		"native_checkpoint_id", nativeCheckpointID,
-		"source_policy_present", len(policy) > 0, "source_policy_bytes", len(policy),
-		"source_policy_sha256", hex.EncodeToString(policyDigest[:]),
 		"goal_id", goalID, "goal_revision", goalRevision,
 		"goal_policy_present", len(goalPolicy) > 0, "goal_policy_bytes", len(goalPolicy),
 		"goal_policy_sha256", hex.EncodeToString(goalDigest[:]),
-		"current_trusted_source_spans", current.trusted,
-		"current_nonoperator_source_spans", current.nonoperator,
-		"current_unknown_source_spans", current.unknown,
-		"history_trusted_source_spans", history.trusted,
-		"history_nonoperator_source_spans", history.nonoperator,
-		"history_unknown_source_spans", history.unknown,
 		"projected_context_bytes", inputBytes, "projected_context_sha256", inputDigest)
-}
-
-func preparedInboxSpanCounts(req seam.DispatchRequest) (inboxSpanCounts, inboxSpanCounts) {
-	var current, history inboxSpanCounts
-	currentSeen, historySeen := map[seam.OpaqueID]bool{}, map[seam.OpaqueID]bool{}
-	add := func(counts *inboxSpanCounts, seen map[seam.OpaqueID]bool, id seam.OpaqueID, origin string, editedBy seam.OpaqueID) {
-		if id == "" || seen[id] {
-			return
-		}
-		seen[id] = true
-		switch {
-		case origin == "operator" || editedBy != "":
-			counts.trusted++
-		case origin != "":
-			counts.nonoperator++
-		default:
-			counts.unknown++
-		}
-	}
-	for _, item := range req.Command.InboxBatch {
-		add(&current, currentSeen, item.ItemID, item.Origin, item.EditedBy)
-	}
-	if req.WorkingTurns != nil {
-		for _, turn := range req.WorkingTurns.Turns {
-			for _, link := range turn.ControlLinks {
-				add(&current, currentSeen, link.InboxItemID, link.InboxOrigin, link.InboxEditedBy)
-			}
-		}
-	}
-	for _, entry := range req.History.Entries {
-		for _, item := range entry.InboxItems {
-			add(&history, historySeen, item.ItemID, item.Origin, item.EditedBy)
-		}
-		if entry.WorkingTurns != nil {
-			for _, turn := range entry.WorkingTurns.Turns {
-				for _, link := range turn.ControlLinks {
-					add(&history, historySeen, link.InboxItemID, link.InboxOrigin, link.InboxEditedBy)
-				}
-			}
-		}
-	}
-	return current, history
 }
 
 type providerContextEntry struct {
