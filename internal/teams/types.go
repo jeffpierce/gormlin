@@ -113,6 +113,11 @@ type MessageRequest struct {
 	ChannelID     string
 	Body          string
 	RouteModel    *seam.RouteModelIntent
+	// OwnerID is the operator principal that owns the channel. Empty means
+	// the sender is that principal. An agent's post names it here.
+	OwnerID string
+	// WakeText is what each recipient's wake carries. Empty means the body.
+	WakeText string
 }
 
 type Message struct {
@@ -127,6 +132,9 @@ type Message struct {
 	Body            string
 	CreatedAt       time.Time
 	State           DeliveryState
+	// OwnerID is the operator principal whose channel this was posted in; it
+	// equals SenderID for the operator's own posts.
+	OwnerID string
 }
 
 type HistoryPage struct {
@@ -219,4 +227,7 @@ var (
 	ErrChannelConflict   = errors.New("teams: channel name or command identity conflicts")
 	ErrStaleChannel      = errors.New("teams: channel revision is stale")
 	ErrChannelValidation = errors.New("teams: invalid channel command")
+	ErrNotMember         = errors.New("teams: agent is not a member of this channel")
+	ErrNoChainRoute      = errors.New("teams: no operator post has chosen a model for this channel in this run, so an agent post cannot wake anyone yet")
+	ErrChainLimit        = errors.New("teams: the agent-to-agent limit for this channel is reached")
 )

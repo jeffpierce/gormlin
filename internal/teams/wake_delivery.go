@@ -24,7 +24,10 @@ func teamsInboxSourceRef(senderID, deliveryID string) string {
 // queueWake puts one delivery into the target conversation's inbox and records
 // the work origin on the in-process delivery. It runs outside the store lock:
 // the producer's validator reads the store.
-func (s *Store) queueWake(ctx context.Context, message Message, delivery Delivery) error {
+func (s *Store) queueWake(ctx context.Context, message Message, delivery Delivery, wakeText string) error {
+	if wakeText == "" {
+		wakeText = message.Body
+	}
 	if s.conversations == nil {
 		return fmt.Errorf("teams: conversation work authority unavailable")
 	}
@@ -37,12 +40,12 @@ func (s *Store) queueWake(ctx context.Context, message Message, delivery Deliver
 		return fmt.Errorf("teams: delivery provider selection is unavailable or ambiguous")
 	}
 	target := deliveryCoordinate(*delivery.Target)
-	identity := seam.WorkProducerIdentity{Kind: teamsDeliveryProducerKind, ResourceID: seam.OpaqueID(delivery.DeliveryID), PrincipalID: seam.OpaqueID(message.SenderID), StandingAgentID: target.StandingAgentID, ConversationID: target.ConversationID}
+	identity := seam.WorkProducerIdentity{Kind: teamsDeliveryProducerKind, ResourceID: seam.OpaqueID(delivery.DeliveryID), PrincipalID: seam.OpaqueID(message.OwnerID), StandingAgentID: target.StandingAgentID, ConversationID: target.ConversationID}
 	producer, err := s.conversations.NewWorkProducer(ctx, identity, s.deliveryValidator(identity))
 	if err != nil {
 		return err
 	}
-	command := seam.WakeCreateCommand{CommandID: seam.OpaqueID(delivery.DeliveryID), ProducerRevision: teamsDeliveryRevision, Source: target, Destination: target, Binding: binding, RouteModel: route, ExpectedConfigRevision: delivery.Target.ExpectedConfigRevision, Input: seam.TextContent(message.Body), InboxOrigin: "agent", InboxSourceRef: teamsInboxSourceRef(message.SenderID, delivery.DeliveryID)}
+	command := seam.WakeCreateCommand{CommandID: seam.OpaqueID(delivery.DeliveryID), ProducerRevision: teamsDeliveryRevision, Source: target, Destination: target, Binding: binding, RouteModel: route, ExpectedConfigRevision: delivery.Target.ExpectedConfigRevision, Input: seam.TextContent(wakeText), InboxOrigin: "agent", InboxSourceRef: teamsInboxSourceRef(message.SenderID, delivery.DeliveryID)}
 	wake, err := s.conversations.AdmitInboxWake(ctx, producer, command)
 	if err != nil {
 		return err
@@ -72,7 +75,7 @@ func (s *Store) OpenProducer(ctx, lifetime context.Context, resourceID seam.Opaq
 		s.mu.Unlock()
 		return nil, seam.WorkProducerIdentity{}, fmt.Errorf("teams: delivery %q is not known to this process", resourceID)
 	}
-	sender, target := rec.m.SenderID, s.targets[string(resourceID)]
+	sender, target := rec.m.OwnerID, s.targets[string(resourceID)]
 	var targetAgent, conversationID string
 	for _, item := range rec.ds {
 		if item.DeliveryID == string(resourceID) {
@@ -96,7 +99,7 @@ func (s *Store) deliveryValidator(identity seam.WorkProducerIdentity) conversati
 			s.mu.Unlock()
 			return fmt.Errorf("teams: delivery resource is missing")
 		}
-		sender, target := rec.m.SenderID, s.targets[string(identity.ResourceID)]
+		sender, target := rec.m.OwnerID, s.targets[string(identity.ResourceID)]
 		var targetAgent, conversationID string
 		for _, item := range rec.ds {
 			if item.DeliveryID == string(identity.ResourceID) {

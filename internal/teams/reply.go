@@ -25,17 +25,22 @@ func (s *Store) attachDeliveryReplies(ctx context.Context, deliveries []Delivery
 		if (deliveries[i].State != DeliveryCompleted && deliveries[i].State != DeliveryFailed) || deliveries[i].WorkOriginID == "" || deliveries[i].OperationID == "" || deliveries[i].ReceiptID == "" {
 			continue
 		}
+		// A reply that cannot be read leaves that delivery without one; the
+		// message and the other deliveries still show.
 		producer, identity, err := s.OpenProducer(ctx, ctx, seam.OpaqueID(deliveries[i].DeliveryID))
 		if err != nil {
-			return err
+			s.noteError("open producer for reply", deliveries[i].DeliveryID, err)
+			continue
 		}
 		snapshot, err := s.conversations.ReadInboxWake(ctx, producer, seam.OpaqueID(deliveries[i].WorkOriginID))
 		if err != nil {
-			return err
+			s.noteError("read reply", deliveries[i].DeliveryID, err)
+			continue
 		}
 		result, err := qualifiedDeliveryResult(deliveries[i], identity, snapshot)
 		if err != nil {
-			return err
+			s.noteError("qualify reply", deliveries[i].DeliveryID, err)
+			continue
 		}
 		if result == nil {
 			continue

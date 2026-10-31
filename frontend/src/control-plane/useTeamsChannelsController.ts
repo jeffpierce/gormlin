@@ -115,6 +115,7 @@ export function useTeamsChannelsController(client: HostClient) {
     begin('rename', { channel_id: channel.channel_id, expected_revision: channel.revision, name });
   }, [begin, state.renameDrafts, update]);
   const archive = useCallback((channel: TeamsNamedChannel) => begin('archive', { channel_id: channel.channel_id, expected_revision: channel.revision }), [begin]);
+  const unarchive = useCallback((channel: TeamsNamedChannel) => begin('unarchive', { channel_id: channel.channel_id, expected_revision: channel.revision }), [begin]);
   const assign = useCallback((channel: TeamsNamedChannel, standingAgentId: string) => {
     if (!channel.member_agent_ids.includes(standingAgentId)) begin('assign', { channel_id: channel.channel_id, expected_revision: channel.revision, standing_agent_id: standingAgentId });
   }, [begin]);
@@ -126,7 +127,7 @@ export function useTeamsChannelsController(client: HostClient) {
   const setRenameDraft = useCallback((id: string, value: string) => update((current) => ({ ...current, renameDrafts: { ...current.renameDrafts, [id]: value } })), [update]);
   const setMemberDraft = useCallback((id: string, value: string) => update((current) => ({ ...current, memberDrafts: { ...current.memberDrafts, [id]: value } })), [update]);
   const setSelectedChannelId = useCallback((value: string) => update((current) => ({ ...current, selectedChannelId: value })), [update]);
-  return { ...state, activeChannels: state.channels.filter((item) => item.state === 'active'), archivedChannels: state.channels.filter((item) => item.state === 'archived'), refresh, refreshAll, loadMore, create, rename, archive, assign, remove, retry, setCreateName, setRenameDraft, setMemberDraft, setSelectedChannelId };
+  return { ...state, activeChannels: state.channels.filter((item) => item.state === 'active'), archivedChannels: state.channels.filter((item) => item.state === 'archived'), refresh, refreshAll, loadMore, create, rename, archive, unarchive, assign, remove, retry, setCreateName, setRenameDraft, setMemberDraft, setSelectedChannelId };
 }
 
 export type TeamsChannelsController = ReturnType<typeof useTeamsChannelsController>;

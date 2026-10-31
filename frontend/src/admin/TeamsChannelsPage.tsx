@@ -63,6 +63,7 @@ export function TeamsChannelsPage({ controller, directory, onOpenTeamChannel, on
       <ul className="teamsChannelsPage__list">{archivedChannels.map((channel) => <li key={channel.channel_id}>
         <div className="teamsChannelsPage__identity"><strong>{channel.name}</strong><span title={channel.channel_id}>{channel.channel_id}</span><span>Channel revision {channel.revision} · {channel.member_agent_ids.length} assigned {channel.member_agent_ids.length === 1 ? 'agent' : 'agents'}</span></div>
         <button type="button" onClick={() => { controller.setSelectedChannelId(channel.channel_id); onOpenTeamChannel(channel.channel_id); }}>Open history</button>
+        <button type="button" onClick={() => controller.unarchive(channel)}>Unarchive</button>
       </li>)}</ul>
     </section>
     {controller.hasMore && <button type="button" disabled={loading} onClick={controller.loadMore}>{loading ? 'Loading…' : 'Load more channels'}</button>}

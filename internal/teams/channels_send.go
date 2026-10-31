@@ -33,6 +33,8 @@ func (a *Authority) sendNamed(ctx context.Context, req MessageRequest) (SendRepl
 	}
 
 	recipients := recipientsForAssigned(channel.MemberAgentIDs, directory.Members, qualified)
+	req.WakeText = wakeText(channel.Name, "The operator", req.Body)
+	a.store.startChain(channel.ChannelID, *req.RouteModel)
 	message, deliveries, err := a.store.AdmitChannelSnapshot(
 		ctx, req, recipients, channel.Revision, channel.MemberAgentIDs,
 	)

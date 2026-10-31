@@ -158,14 +158,20 @@ func (s *Store) validateNamedAdmissionLocked(request MessageRequest, recipients 
 	if request.SenderID == "" || request.ChannelID == "" || revision < 1 {
 		return ErrChannelMissing
 	}
-	r, err := s.channelLocked(request.SenderID, request.ChannelID)
+	owner := request.OwnerID
+	if owner == "" {
+		owner = request.SenderID
+	}
+	r, err := s.channelLocked(owner, request.ChannelID)
 	if err != nil {
 		return err
 	}
 	if r.ch.State != NamedChannelActive {
 		return ErrChannelArchived
 	}
-	if len(r.ch.MemberAgentIDs) != len(memberIDs) || len(memberIDs) != len(recipients) || !slices.Equal(r.ch.MemberAgentIDs, memberIDs) {
+	// An agent's post goes to every member but the poster.
+	expected := slices.DeleteFunc(append([]string{}, r.ch.MemberAgentIDs...), func(id string) bool { return id == request.SenderID })
+	if len(expected) != len(memberIDs) || len(memberIDs) != len(recipients) || !slices.Equal(expected, memberIDs) {
 		return ErrStaleChannel
 	}
 	for i, id := range memberIDs {

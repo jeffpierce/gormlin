@@ -24,13 +24,17 @@ type Store struct {
 	dels     map[string]*msgRec // by delivery id
 	channels channelState
 	targets  map[string]*DeliveryTarget // delivery id -> captured target, this process only
+	replied  map[string]bool            // delivery ids whose reply is already a post in the channel
+	chains   map[string]*chain          // channel id -> agent-post chain since the operator's last post, this process only
+
+	lastError string // most recent reconcile failure; shown in diagnostics
 }
 
 func NewStore(l *homes.Homes, log *slog.Logger) *Store {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Store{homes: l, log: log.With("module", "teams"), targets: map[string]*DeliveryTarget{}}
+	return &Store{homes: l, log: log.With("module", "teams"), targets: map[string]*DeliveryTarget{}, replied: map[string]bool{}, chains: map[string]*chain{}}
 }
 
 // SetConversationStore installs the common work authority before the Teams
@@ -95,19 +99,24 @@ func (s *Store) AdmitChannelSnapshot(ctx context.Context, req MessageRequest, re
 	}
 	now := time.Now().UTC()
 	message := Message{MessageID: string(seam.NewOpaqueID()), CommandID: req.CommandID, SenderID: req.SenderID,
-		Channel: req.Channel, TargetAgentID: req.TargetAgentID, Body: req.Body, CreatedAt: now, State: DeliveryPending}
+		Channel: req.Channel, TargetAgentID: req.TargetAgentID, Body: req.Body, CreatedAt: now, State: DeliveryPending, OwnerID: req.OwnerID}
+	if message.OwnerID == "" {
+		message.OwnerID = req.SenderID
+	}
 	pending, err := s.admitLocked(&message, req, recipients, channelRevision, memberIDs, now)
 	if err != nil {
 		s.log.Warn("teams.admit_refused", "channel", req.Channel, "channel_id", req.ChannelID, "cause", err.Error())
 		return Message{}, nil, err
 	}
 	for _, delivery := range pending {
-		if wakeErr := s.queueWake(ctx, message, delivery); wakeErr != nil {
+		if wakeErr := s.queueWake(ctx, message, delivery, req.WakeText); wakeErr != nil {
 			s.log.Warn("teams.wake_failed", "message_id", message.MessageID, "delivery_id", delivery.DeliveryID, "cause", wakeErr.Error())
 			if settleErr := s.Settle(ctx, delivery.DeliveryID, DeliveryReceipt{State: DeliveryFailed, Error: "wake_admission_failed: " + wakeErr.Error()}); settleErr != nil {
 				return Message{}, nil, settleErr
 			}
+			continue
 		}
+		go s.watchDelivery(PendingDelivery{Message: message, Delivery: delivery})
 	}
 	return s.LoadByID(ctx, message.MessageID)
 }
@@ -128,7 +137,7 @@ func (s *Store) admitLocked(message *Message, req MessageRequest, recipients []R
 	}
 	d := s.destLocked(admissionKey(req))
 	if err := s.appendLocked(d, transcriptLine{Kind: lineMessage, MessageID: message.MessageID, CommandID: req.CommandID, SenderID: req.SenderID,
-		Channel: req.Channel, TargetAgentID: req.TargetAgentID, ChannelID: message.ChannelID, ChannelRevision: message.ChannelRevision, Body: req.Body, At: now}); err != nil {
+		Channel: req.Channel, TargetAgentID: req.TargetAgentID, ChannelID: message.ChannelID, ChannelRevision: message.ChannelRevision, OwnerID: message.OwnerID, Body: req.Body, At: now}); err != nil {
 		return nil, err
 	}
 	var pending []Delivery
@@ -202,7 +211,7 @@ func (s *Store) Diagnostics(ctx context.Context) (Diagnostics, error) {
 	if err := s.loadLocked(); err != nil {
 		return Diagnostics{}, err
 	}
-	d := Diagnostics{ObservedAt: time.Now().UTC(), MessagesAdmitted: int64(len(s.msgs))}
+	d := Diagnostics{ObservedAt: time.Now().UTC(), MessagesAdmitted: int64(len(s.msgs)), LastError: s.lastError}
 	for _, rec := range s.msgs {
 		for _, item := range rec.ds {
 			switch item.State {
