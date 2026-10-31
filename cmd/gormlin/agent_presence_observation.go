@@ -8,53 +8,40 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// observe reports an agent's status from this host's message runtime, the one
+// place its accepted work lives. A presence registration rides along as detail
+// and never decides status: a non-standing agent such as Prime has none and
+// still runs every turn it is given.
 func (r *agentPresenceRuntime) observe(ctx context.Context, messages *message.Authority, id seam.OpaqueID) (*seam.AgentRuntimeObservation, string, string) {
 	out := &seam.AgentRuntimeObservation{Scope: "this_host", ObservedAt: time.Now().UTC()}
 	r.mu.RLock()
 	known, found := r.published[id]
-	closing := r.closing
 	r.mu.RUnlock()
-	if closing {
-		return out, "unknown", "This host is shutting down."
-	}
-	if !found {
-		return out, "unknown", "No current runtime assignment is observed on this host."
-	}
-	registration, err := r.store.ReadAgentPresenceRegistration(ctx, known.RegistrationID)
-	if err != nil {
-		r.failure("presence_read", id, err)
-		return out, "unknown", "This host's runtime registration could not be read."
-	}
-	out.Registration = &registration
-	if registration.State != seam.PresenceRegistered || !registration.ExpiresAt.After(time.Now()) {
-		return out, "unknown", "This host's runtime registration is no longer current."
-	}
-	if _, err := r.store.ReadAgentRoute(ctx, id); err != nil {
-		return out, "unknown", "The canonical route could not be read."
+	if found {
+		registration, err := r.store.ReadAgentPresenceRegistration(ctx, known.RegistrationID)
+		if err != nil {
+			r.failure("presence_read", id, err)
+		} else {
+			out.Registration = &registration
+		}
 	}
 	activity, err := messages.ReadAgentWork(ctx, id)
 	if err != nil {
 		r.failure("activity_read", id, err)
-		return out, "unknown", "Accepted work on this host could not be observed."
+		return out, "unavailable", "Accepted work could not be read: " + err.Error()
 	}
 	out.Activity = &activity
 	out.ObservedAt = activity.ObservedAt
 	if !activity.Available || activity.Closing {
-		return out, "unknown", "This host's message runtime is unavailable."
+		return out, "unavailable", "This host's message runtime is closing."
 	}
 	if len(activity.Operations) == 0 {
-		if activity.Truncated {
-			return out, "unknown", "The activity observation is incomplete."
-		}
-		return out, "available", "Registered on this host; no active accepted work is observed for this agent."
+		return out, "available", "No accepted work is running for this agent."
 	}
 	for _, op := range activity.Operations {
 		if op.State != seam.ActiveWorkOperatorWait {
-			return out, "working", "This host has active accepted work for this agent; operation details identify its conversation."
+			return out, "working", "This agent has accepted work running; operation details identify its conversation."
 		}
 	}
-	if activity.Truncated {
-		return out, "working", "This host has accepted work; the bounded observation is incomplete."
-	}
-	return out, "held", "This host's accepted work for this agent is waiting for operator action."
+	return out, "held", "This agent's accepted work is waiting for operator action."
 }

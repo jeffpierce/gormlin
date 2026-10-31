@@ -27,7 +27,6 @@ type agentPresenceRuntime struct {
 	reported      map[seam.OpaqueID]string                   // loop-owned
 	mu            sync.RWMutex
 	published     map[seam.OpaqueID]seam.AgentPresenceView
-	closing       bool
 }
 
 type agentPresenceAssignment struct {
@@ -62,9 +61,6 @@ func (r *agentPresenceRuntime) loop(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
-			r.mu.Lock()
-			r.closing = true
-			r.mu.Unlock()
 			closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			for id, a := range r.assignments {

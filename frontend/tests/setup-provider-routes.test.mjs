@@ -49,10 +49,10 @@ test('the dropdown is Jeff 12:43\'s route list, in his order', () => {
   }
 });
 
-test('Claude subscription: a classified OAuth source continues without claiming verified health', async () => {
+test('Claude subscription: a found sign-in record continues', async () => {
   const screen = await screenFor('claude-subscription', [signIn('found'), exe('node-executable', 'Node.js', 'found', 'C:\\node.exe')]);
   assert.equal(screen.line, 'Claude sign-in found');
-  assert.equal(screen.state.kind, 'unknown');
+  assert.equal(screen.state.kind, 'healthy');
   assert.deepEqual([...screen.controls], ['continue']);
   assert.equal(screen.pasteKey, false);
   assert.equal(screen.source.kind, 'claude-signin-file');
@@ -80,7 +80,7 @@ test('Claude subscription: the chain offers only the step the host observed the 
   const unchecked = await screenFor('claude-subscription', [signIn('absent'), node,
     exe('npm-executable', 'npm', 'found', 'C:\\npm.cmd'),
     { ...exe('claude-executable', 'Claude Code CLI', 'not-checked'), cause_type: 'observation-unavailable' }]);
-  assert.equal(unchecked.state.kind, 'unknown');
+  assert.equal(unchecked.state.kind, 'failed');
   assert.equal(unchecked.cause, 'Could not observe');
   assert.deepEqual([...unchecked.controls], ['check-again']);
   const unreadable = await screenFor('claude-subscription', [
@@ -89,7 +89,7 @@ test('Claude subscription: the chain offers only the step the host observed the 
     exe('claude-executable', 'Claude Code CLI', 'found', 'C:\\claude.cmd'),
   ]);
   assert.equal(unreadable.line, 'Claude sign-in');
-  assert.equal(unreadable.state.kind, 'unknown');
+  assert.equal(unreadable.state.kind, 'failed');
   assert.equal(unreadable.cause, 'Could not observe');
   assert.deepEqual([...unreadable.controls], ['check-again']);
 });

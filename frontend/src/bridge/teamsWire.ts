@@ -3,7 +3,7 @@ import type { RouteModelChoice } from './routeModelChoiceWire';
 
 export type TeamsChannelKind = 'broadcast' | 'agent' | 'team';
 export type TeamsDeliveryState = 'pending' | 'accepted' | 'completed' | 'failed' | 'uncertain';
-export type TeamsMemberStatus = 'available' | 'working' | 'held' | 'needs_attention' | 'unknown';
+export type TeamsMemberStatus = 'available' | 'working' | 'held' | 'needs_attention' | 'unavailable';
 export type TeamsActiveWorkState = 'queued' | 'running' | 'operator_wait' | 'cancelling';
 
 export interface TeamsRuntimeRegistration {

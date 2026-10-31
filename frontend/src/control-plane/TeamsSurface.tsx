@@ -24,12 +24,10 @@ export interface TeamsSurfaceProps {
   namedChannels?: readonly TeamsNamedChannel[];
 }
 
-// Contract (teams-collaboration.v1.md "Destinations and identity"): status must come
-// from an explicit host observation, or the surface reports the member unavailable —
-// so an undeclared/missing status renders "Unavailable", not the generic "Unknown"
-// that an explicitly host-reported 'unknown' status still earns.
-const memberState = (member: TeamsMember) => member.status === 'needs_attention' ? 'failed' : member.status === 'working' ? 'running' : member.status === 'held' ? 'holding' : member.status === 'available' ? 'healthy' : member.status === 'unknown' ? 'unknown' : 'unavailable';
-const memberLabel = (member: TeamsMember): string => member.status === 'needs_attention' ? 'Needs attention' : member.status === 'working' ? 'Working' : member.status === 'held' ? 'Held' : member.status === 'available' ? 'Available' : member.status === 'unknown' ? 'Unknown' : 'Unavailable';
+// Status comes from the host's observation of the agent's accepted work; a member
+// without one, or one the host reports 'unavailable', renders "Unavailable" with its reason.
+const memberState = (member: TeamsMember) => member.status === 'needs_attention' ? 'failed' : member.status === 'working' ? 'running' : member.status === 'held' ? 'holding' : member.status === 'available' ? 'healthy' : 'unavailable';
+const memberLabel = (member: TeamsMember): string => member.status === 'needs_attention' ? 'Needs attention' : member.status === 'working' ? 'Working' : member.status === 'held' ? 'Held' : member.status === 'available' ? 'Available' : 'Unavailable';
 const bodyBytes = (value: string): number => (typeof TextEncoder === 'undefined' ? value.length : new TextEncoder().encode(value).length);
 const TEAMS_BODY_BYTE_LIMIT = 8192;
 

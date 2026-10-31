@@ -76,9 +76,8 @@ const observedCause = (source: DiscoveredCredentialSource | undefined): { cause?
  */
 function claudeSubscriptionScreen(route: ProviderRoute, sources: readonly DiscoveredCredentialSource[]): RouteScreen {
   const signIn = routeSource(route, sources);
-  // Discovery found a readable OAuth-shaped record. It does not verify current
-  // authentication, CLI auth mode, entitlement, or the provider's billing lane.
-  if (signIn) return row(stateFor('unknown'), route.found, ['continue'], { source: signIn });
+  // Discovery found a readable sign-in record; Gormlin reads it at each use.
+  if (signIn) return row(stateFor('healthy'), route.found, ['continue'], { source: signIn });
   const observation = routeObservation(route, sources);
   const missing = route.missing;
   const cli = prerequisiteRow(sources, 'claude-executable');
@@ -102,16 +101,16 @@ function claudeSubscriptionScreen(route: ProviderRoute, sources: readonly Discov
 /** Codex is an executable the host searches for; when it found none, the person can point at one through the OS picker. */
 function codexScreen(route: ProviderRoute, sources: readonly DiscoveredCredentialSource[]): RouteScreen {
   const found = routeSource(route, sources);
-  if (found) return row(stateFor('unknown'), route.found, ['continue'], { source: found });
+  if (found) return row(stateFor('healthy'), route.found, ['continue'], { source: found });
   const observation = routeObservation(route, sources);
-  return row(observation ? sourceIndicatorState(observation.state) : stateFor('unknown'), route.missing,
+  return row(observation ? sourceIndicatorState(observation.state) : stateFor('empty'), route.missing,
     observation?.state === 'absent' ? ['install', 'choose-file', 'check-again'] : ['choose-file', 'check-again'], { ...observedCause(observation), ...(route.link ? { link: route.link } : {}) });
 }
 
 /** A key route: the host looks for a key it can already resolve, and only asks for one when it found none. */
 function keyScreen(route: ProviderRoute, sources: readonly DiscoveredCredentialSource[]): RouteScreen {
   const found = routeSource(route, sources);
-  if (found) return row(stateFor('unknown'), route.found, ['continue'], { source: found, alternativePaste: true });
+  if (found) return row(stateFor('healthy'), route.found, ['continue'], { source: found, alternativePaste: true });
   const observation = routeObservation(route, sources);
   return row(observation ? sourceIndicatorState(observation.state) : stateFor('empty'), route.missing,
     ['verify-key', 'check-again'], { pasteKey: true, ...observedCause(observation) });
@@ -120,9 +119,9 @@ function keyScreen(route: ProviderRoute, sources: readonly DiscoveredCredentialS
 /** A local server the host either reached or did not. Nothing is installed for it and no address is asked for. */
 function localScreen(route: ProviderRoute, sources: readonly DiscoveredCredentialSource[]): RouteScreen {
   const found = routeSource(route, sources);
-  if (found) return row(stateFor(route.id === 'ollama-local' ? 'healthy' : 'unknown'), route.found, ['continue'], { source: found });
+  if (found) return row(stateFor('healthy'), route.found, ['continue'], { source: found });
   const observation = routeObservation(route, sources);
-  return row(observation ? sourceIndicatorState(observation.state) : stateFor('unknown'), route.missing,
+  return row(observation ? sourceIndicatorState(observation.state) : stateFor('empty'), route.missing,
     ['check-again'], { ...observedCause(observation), ...(route.link ? { link: route.link } : {}) });
 }
 

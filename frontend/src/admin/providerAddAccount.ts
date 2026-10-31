@@ -168,11 +168,11 @@ export function sourceModelsRequest(source: DiscoveredCredentialSource): SourceM
 /** One glyph+word per discovered row. Never a paragraph. */
 export function sourceIndicatorState(state: CredentialSourceState): PresentationState {
     if (state === 'found')
-        return stateFor('unknown');
+        return stateFor('healthy');
     if (state === 'unreachable')
         return stateFor('unavailable');
     if (state === 'not-checked')
-        return stateFor('unknown');
+        return stateFor('failed');
     return stateFor('empty');
 }
 const DISCOVERY_CAUSE: Readonly<Record<CredentialDiscoveryCause, string>> = {

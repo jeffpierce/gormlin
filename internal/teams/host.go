@@ -123,11 +123,11 @@ func (h *Host) projection(ctx context.Context, principalID seam.OpaqueID, channe
 }
 
 func (h *Host) projectMember(ctx context.Context, member Member) seam.TeamsMember {
-	projected := seam.TeamsMember{StandingAgentID: member.StandingAgentID, DisplayName: member.DisplayName, DefinitionRevision: member.DefinitionRevision, Enabled: member.Enabled, Role: member.Role, Status: "unknown", StatusReason: member.Unavailable, TargetAvailable: member.Target != nil && member.Target.Valid(), Unavailable: member.Unavailable, ObservedAt: member.ObservedAt}
+	projected := seam.TeamsMember{StandingAgentID: member.StandingAgentID, DisplayName: member.DisplayName, DefinitionRevision: member.DefinitionRevision, Enabled: member.Enabled, Role: member.Role, Status: "unavailable", StatusReason: member.Unavailable, TargetAvailable: member.Target != nil && member.Target.Valid(), Unavailable: member.Unavailable, ObservedAt: member.ObservedAt}
 	if h.runtimeReader != nil {
 		projected.Runtime, projected.Status, projected.StatusReason = h.runtimeReader(ctx, seam.OpaqueID(member.StandingAgentID))
 		if !member.Enabled || !projected.TargetAvailable {
-			projected.Status = "unknown"
+			projected.Status = "unavailable"
 			projected.StatusReason = member.Unavailable
 			if !member.Enabled {
 				projected.StatusReason = "This agent is disabled."

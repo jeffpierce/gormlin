@@ -119,7 +119,7 @@ test('a prerequisite the host could not observe keeps its own cause and is never
   const markup = await form({ routeId: 'claude-subscription', sources: [signIn('absent'), node, npm('found'),
     { ...cli('not-checked'), cause_type: 'observation-unavailable' }] });
   assert.ok(markup.includes('Could not observe'), markup);
-  assert.ok(markup.includes('setup__row--unknown'), markup);
+  assert.ok(markup.includes('setup__row--failed'), markup);
   assert.deepEqual(buttonsIn(markup), ['Check again', 'Connect', 'Cancel']);
 });
 
