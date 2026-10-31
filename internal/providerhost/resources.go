@@ -85,7 +85,7 @@ func Open(ctx context.Context, options Options) (*Resources, error) {
 	}
 	codexLogins := openHostCodexLoginRecords(ctx, options.Config, log)
 	credentials, err := credentialauthority.New(credentialauthority.Options{
-		Ledger: options.Homes, Logger: log, FingerprintKey: options.FingerprintKey,
+		Homes: options.Homes, Logger: log, FingerprintKey: options.FingerprintKey,
 		ConfigValidator: options.Config.ValidateCredentialMutation,
 		Adapters: []credentialauthority.SourceAdapter{
 			&credentialsource.AnthropicObserver{Logger: log},
@@ -128,7 +128,7 @@ func Open(ctx context.Context, options Options) (*Resources, error) {
 		return nil, err
 	}
 	activation, err := provideractivation.New(provideractivation.Options{
-		Config: options.Config, Ledger: options.Homes, Runtime: runtime, Logger: log,
+		Config: options.Config, Homes: options.Homes, Runtime: runtime, Logger: log,
 		Providers: &provideractivation.ProviderOptions{
 			Credentials: credentials, Generations: gens, Factory: factory.Build,
 			PlanConfig: func(ctx context.Context, snapshot config.Snapshot, command seam.ConfigApplyCommand) (provideractivation.ProviderCommand, error) {

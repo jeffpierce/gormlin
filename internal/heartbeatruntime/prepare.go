@@ -9,7 +9,7 @@ import (
 
 func (s *Service) Prepare(ctx context.Context, endpoint seam.SurfaceEndpoint, agent seam.OpaqueID) (Prepared, error) {
 	var out Prepared
-	if s == nil || s.Ledger == nil || s.Configuration == nil || s.Conversations == nil || endpoint.PrincipalID == "" || agent == "" {
+	if s == nil || s.Homes == nil || s.Configuration == nil || s.Conversations == nil || endpoint.PrincipalID == "" || agent == "" {
 		return out, errors.New("heartbeat: preparation authority is unavailable")
 	}
 	snapshot, err := s.Configuration.Read(ctx)

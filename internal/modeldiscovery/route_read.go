@@ -14,7 +14,7 @@ func (a *Authority) readRoute(ctx context.Context, revision uint64, route RouteC
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if a == nil || a.db == nil || a.runtime == nil {
+	if a == nil || a.homes == nil || a.runtime == nil {
 		return out, &Error{Cause: "authority_unavailable"}
 	}
 	if revision == 0 || !validRoute(route) {
