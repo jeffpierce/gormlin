@@ -1,0 +1,82 @@
+package conversation
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+)
+
+// Fact names the plan and todo features write into a conversation's own
+// transcript file. Each is a last-wins fact family: a plan proposal and its
+// decision, the tier to return to when a plan is approved, and the todo list.
+const (
+	FactPlan       = "plan"
+	FactPlanReturn = "plan_return"
+	FactTodo       = "todo"
+)
+
+func operatorFactName(name string) error {
+	switch name {
+	case FactPlan, FactPlanReturn, FactTodo:
+		return nil
+	}
+	return fmt.Errorf("transcript fact %q is not one of plan, plan_return or todo", name)
+}
+
+// AppendOperatorFact appends one plan/todo fact line to the conversation's
+// transcript. It is durable when it returns.
+func AppendOperatorFact(ctx context.Context, conversationID, name string, value any) error {
+	if err := operatorFactName(name); err != nil {
+		return err
+	}
+	files, err := settledFiles()
+	if err != nil {
+		return err
+	}
+	return files.AppendFact(ctx, conversationID, name, value)
+}
+
+// ReadOperatorFacts returns at most limit of the newest lines of one plan/todo
+// fact, oldest first. more reports that older lines exist beyond the limit.
+func ReadOperatorFacts(ctx context.Context, conversationID, name string, limit int) (lines []json.RawMessage, more bool, err error) {
+	if err := operatorFactName(name); err != nil {
+		return nil, false, err
+	}
+	if limit < 1 {
+		return nil, false, fmt.Errorf("transcript fact read limit must be at least 1, got %d", limit)
+	}
+	files, err := settledFiles()
+	if err != nil {
+		return nil, false, err
+	}
+	return files.factLines(ctx, conversationID, name, limit)
+}
+
+func (f *TranscriptFiles) factLines(ctx context.Context, conversationID, name string, limit int) ([]json.RawMessage, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	state, _, _, err := f.state(conversationID)
+	if err != nil {
+		return nil, false, err
+	}
+	var out []json.RawMessage
+	more := false
+	for i := len(state.ordered) - 1; i >= 0; i-- {
+		line := state.ordered[i]
+		if line.Kind != factKinds || line.Fact != name {
+			continue
+		}
+		if len(out) == limit {
+			more = true
+			break
+		}
+		out = append(out, append(json.RawMessage(nil), line.Value...))
+	}
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out, more, nil
+}

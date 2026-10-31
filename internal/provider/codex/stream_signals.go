@@ -20,8 +20,6 @@ type turnSignals struct {
 	lastRetry  *codexTurnError
 	retries    int
 	retry      statusCard
-	plan       statusCard
-	planText   string
 	compaction statusCard
 	reasoning  reasoningTracker
 	output     map[string]*outputTail
@@ -47,6 +45,8 @@ type turnEmitter struct {
 	binding seam.BindingCoordinate
 	// codexVersion is the answering app-server's version token, or "".
 	codexVersion string
+	// conversationID names the conversation Codex's plan updates belong to.
+	conversationID string
 }
 
 func (e turnEmitter) record(status string) {
@@ -157,11 +157,11 @@ func (e turnEmitter) observeReroute(params json.RawMessage) error {
 		"Codex moved this turn from "+from+" to "+to+" (reason: "+reason+"). The rest of the answer comes from "+to+".")
 }
 
-// observePlan shows Codex's own to-do list as a live card that updates.
+// observePlan hands Codex's own to-do list to the conversation todo list, the
+// one list the operator sees. A list the bounds refuse is logged and dropped.
 func (e turnEmitter) observePlan(params json.RawMessage) error {
 	var wire struct {
-		Explanation *string `json:"explanation"`
-		Plan        []struct {
+		Plan []struct {
 			Step   string `json:"step"`
 			Status string `json:"status"`
 		} `json:"plan"`
@@ -170,24 +170,28 @@ func (e turnEmitter) observePlan(params json.RawMessage) error {
 		e.log.Warn("codex: plan update unqualified", e.coordinates()...)
 		return nil
 	}
-	lines, done := make([]string, 0, len(wire.Plan)), 0
+	items := make([]TodoItem, 0, len(wire.Plan))
 	for _, step := range wire.Plan {
-		mark := "[ ]"
+		status := "pending"
 		switch step.Status {
 		case "completed":
-			mark, done = "[x]", done+1
+			status = "done"
 		case "inProgress":
-			mark = "[>]"
+			status = "in_progress"
 		}
-		lines = append(lines, mark+" "+providerSentence(step.Step))
+		items = append(items, TodoItem{Text: providerSentence(step.Step), Status: status})
 	}
-	e.log.Info("codex: plan updated", e.coordinates("steps", len(wire.Plan), "completed_steps", done)...)
-	if err := e.a.openStatusCard(e.sink, e.seq, e.messageID, &e.signals.plan, statusCardID("codex-plan"),
-		"Codex plan", map[string]any{"steps": len(wire.Plan)}); err != nil {
-		return err
+	observer := todoObserver
+	if observer == nil || e.conversationID == "" {
+		e.log.Warn("codex: plan update has no todo list to feed", e.coordinates("steps", len(items), "has_observer", observer != nil)...)
+		return nil
 	}
-	e.signals.planText = strings.Join(lines, "\n")
-	return e.a.noteStatusCard(e.sink, e.seq, e.messageID, &e.signals.plan, e.signals.planText)
+	if err := observer(e.ctx, e.conversationID, items); err != nil {
+		e.log.Warn("codex: plan update not applied to the todo list", e.coordinates("steps", len(items), "cause", err.Error())...)
+		return nil
+	}
+	e.log.Info("codex: plan updated", e.coordinates("steps", len(items))...)
+	return nil
 }
 
 // settle closes live cards before the terminal event so none is left running.
@@ -202,9 +206,6 @@ func (e turnEmitter) settle(status string) error {
 		if err := e.a.closeStatusCard(e.sink, e.seq, e.messageID, &e.signals.compaction, "Turn ended before Codex reported its compaction result."); err != nil {
 			return err
 		}
-	}
-	if e.signals.plan.open {
-		return e.a.closeStatusCard(e.sink, e.seq, e.messageID, &e.signals.plan, e.signals.planText)
 	}
 	return nil
 }
