@@ -242,6 +242,8 @@ static int read_client_message_impl(cef_client_t* self, cef_browser_t* browser,
   cef_list_value_t* list;
   int handle;
   (void)self;
+  if (shim_webmcp_browser_message(browser, frame, source_process, message))
+    return 1;
   if (shim_shell_browser_message(browser, frame, source_process, message))
     return 1;
   if (shim_context_menu_browser_message(browser, frame, source_process, message))

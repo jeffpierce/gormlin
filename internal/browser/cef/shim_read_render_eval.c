@@ -24,6 +24,7 @@ static int render_message_impl(cef_render_process_handler_t* self,
   cef_v8exception_t* exception = NULL;
   cef_string_t code, empty;
   (void)self;
+  if (shim_webmcp_render_message(browser, frame, source, message)) return 1;
   if (shim_shell_render_message(browser, frame, source, message)) return 1;
   if (shim_context_menu_render_message(browser, frame, source, message)) return 1;
   if (source != PID_BROWSER || !shim_read_name_is(message,

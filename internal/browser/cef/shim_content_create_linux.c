@@ -24,6 +24,7 @@ int shim_linux_create_content(int x, int y, int w, int h,
   cef_browser_settings_t browser_settings;
   cef_string_t target;
   cef_client_t* client;
+  cef_dictionary_value_t* extra;
   cef_browser_t* browser;
   shim_slot_t* slot;
   int handle;
@@ -52,6 +53,8 @@ int shim_linux_create_content(int x, int y, int w, int h,
   state->x = x; state->y = y; state->width = w; state->height = h;
   state->visible = 0; state->geometry_revision = 1;
   shim_client_init();
+  extra = shim_webmcp_extra_or_fail(1, handle);
+  if (extra == NULL) return 0;
   memset(&window_info, 0, sizeof(window_info));
   window_info.size = sizeof(window_info);
   window_info.parent_window = (cef_window_handle_t)parent;
@@ -66,7 +69,7 @@ int shim_linux_create_content(int x, int y, int w, int h,
   int previous_pending = g_pending_handle;
   g_pending_handle = handle;
   browser = p_cef_browser_host_create_browser_sync(
-      &window_info, client, &target, &browser_settings, NULL, context);
+      &window_info, client, &target, &browser_settings, extra, context);
   g_pending_handle = previous_pending;
   if (!browser) {
     shim_table_free(handle);
