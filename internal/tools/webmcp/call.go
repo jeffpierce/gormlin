@@ -40,7 +40,7 @@ func (f *Family) call(ctx context.Context, call tools.ToolCall, args arguments) 
 	ctx = tools.WithExecutionContext(ctx, execution)
 	if ok, cause := f.AgentsMayAct(); !ok {
 		return tools.ToolResult{}, &Error{Code: CodeDenied, Action: "call",
-			Message: "the operator holds the browser (" + cause + "); a site tool runs only after they choose Watch it work"}
+			Message: "the operator holds the browser (" + cause + "); a site tool runs only after they choose Allow agent"}
 	}
 
 	prepared, err := f.Host.Prepare(ctx, webmcp.CallRequest{
