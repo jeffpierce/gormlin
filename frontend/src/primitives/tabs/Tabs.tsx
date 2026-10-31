@@ -31,9 +31,7 @@ export function Tabs({
   const idPrefix = `gormlin-tabs-${domSafePart(generatedId)}`;
   const enabledTabs = tabs.filter((tab) => !tab.disabled);
   const firstEnabledId = firstEnabledTab(tabs)?.id;
-  const [uncontrolledActiveTabId, setUncontrolledActiveTabId] = useState<
-    TabId | undefined
-  >(() => {
+  const [uncontrolledActiveTabId, setUncontrolledActiveTabId] = useState<TabId | undefined>(() => {
     const requested = defaultActiveTabId ?? firstEnabledId;
     return enabledTabs.some((tab) => tab.id === requested)
       ? requested
@@ -156,10 +154,7 @@ export function Tabs({
     [activationMode, activateTab, enabledTabs, focusTab],
   );
 
-  const onTabKeyDown = (
-    event: ReactKeyboardEvent<HTMLButtonElement>,
-    tabId: TabId,
-  ) => {
+  const onTabKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, tabId: TabId) => {
     if (onReorder !== undefined && event.ctrlKey && event.shiftKey) {
       const step = event.key === 'ArrowLeft' || event.key === 'PageUp' ? -1 : event.key === 'ArrowRight' || event.key === 'PageDown' ? 1 : 0;
       const at = tabs.findIndex((tab) => tab.id === tabId);

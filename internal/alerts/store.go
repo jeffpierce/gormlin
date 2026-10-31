@@ -17,7 +17,7 @@ import (
 // by their owners; nothing here survives an exit except preferences.
 type Store struct {
 	homes *homes.Homes
-	log    *slog.Logger
+	log   *slog.Logger
 
 	mu         sync.Mutex
 	revision   uint64

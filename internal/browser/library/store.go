@@ -22,7 +22,7 @@ type Snapshot struct {
 	HistoryReadError error
 	// The Palace holds more bookmarks or history than the declared page.
 	BookmarksTruncated, HistoryTruncated bool
-	ClosedAnswers    []string
+	ClosedAnswers                        []string
 }
 
 // Store keeps the browser library. Bookmarks and history are Palace memories

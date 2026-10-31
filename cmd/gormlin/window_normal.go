@@ -18,15 +18,11 @@ import (
 	"github.com/jeffpierce/gormlin/internal/providerhost"
 	"github.com/jeffpierce/gormlin/internal/requesttargets"
 	"github.com/jeffpierce/gormlin/internal/seam"
-	toolschild "github.com/jeffpierce/gormlin/internal/tools/child"
-	toolsconversations "github.com/jeffpierce/gormlin/internal/tools/conversations"
 	toolgoals "github.com/jeffpierce/gormlin/internal/tools/goals"
 	toolsmcpgateway "github.com/jeffpierce/gormlin/internal/tools/mcpgateway"
 	toolspalacememory "github.com/jeffpierce/gormlin/internal/tools/palacememory"
 	toolspalacesemantic "github.com/jeffpierce/gormlin/internal/tools/palacesemantic"
-	toolsprovidermodels "github.com/jeffpierce/gormlin/internal/tools/providermodels"
 	toolsschedule "github.com/jeffpierce/gormlin/internal/tools/schedule"
-	toolsstandingagent "github.com/jeffpierce/gormlin/internal/tools/standingagent"
 	toolsworkercontrol "github.com/jeffpierce/gormlin/internal/tools/workercontrol"
 	"github.com/jeffpierce/gormlin/internal/usagevaluation"
 	"github.com/jeffpierce/gormlin/internal/workexecution"
@@ -202,11 +198,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	w.registry.RegisterRich(toolschild.Definition(), toolschild.Handler(toolschild.Config{Lifetime: w.ctx, Store: w.store, Messages: authority, ReadConfig: d.configAuthority.Read,
-		QualifyRouteModel: routeModelChoiceReader(d.configAuthority, w.providers.ModelDiscovery), GoalLinker: goalHost}))
-	w.registry.RegisterRich(toolsprovidermodels.Definition(), providerModelsToolHandler(w.ctx, w.store, d.configAuthority, teamsInventory, w.log))
-	w.registry.RegisterRich(toolsstandingagent.Definition(), toolsstandingagent.Handler(toolsstandingagent.Config{Lifetime: w.ctx, Agents: palace}))
-	w.registry.RegisterRich(toolsconversations.Definition(), toolsconversations.Handler(toolsconversations.Config{Lifetime: w.ctx, Catalog: w.store, Archive: w.store}))
+	w.registerConversationTools(d, authority, goalHost, teamsInventory, palace)
 	dagStore, producerFactory, err := w.composeDAGStore(d, authority.IsOperatorWaiting, authority.ResolveWorkspaceSelection)
 	if err != nil {
 		return nil, err

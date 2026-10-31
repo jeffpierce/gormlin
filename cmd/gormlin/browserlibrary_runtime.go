@@ -97,8 +97,8 @@ func (b *browserWiring) saveLibrary() error {
 	b.mu.Lock()
 	snapshot := browserlibrary.Snapshot{
 		Tabs: b.tabSnapshotsLocked(), ActiveID: b.activeTabID,
-		History:   append([]seam.BrowserHistoryEntry(nil), b.history...),
-		Answers:   append([]seam.BrowserAnswerReference(nil), b.answers...),
+		History: append([]seam.BrowserHistoryEntry(nil), b.history...),
+		Answers: append([]seam.BrowserAnswerReference(nil), b.answers...),
 	}
 	for _, tab := range b.closedTabs {
 		snapshot.Closed = append(snapshot.Closed, seam.BrowserTab{ID: tab.ID, URL: tab.URL, Title: tab.Title, Loading: tab.Loading, Pinned: tab.Pinned})
