@@ -18,16 +18,7 @@ func (b *browserWiring) routeEvent(ev cef.Event) {
 	if ev.Kind == cef.EventConsole {
 		return
 	}
-	if ev.Kind == cef.EventKeyboard {
-		b.routeKeyboardShortcut(ev)
-		return
-	}
-	if ev.Kind == cef.EventDownload {
-		b.observeDownload(ev)
-		return
-	}
-	if ev.Kind == cef.EventFindResult {
-		b.observeFindResult(ev)
+	if b.routeChromeEvent(ev) {
 		return
 	}
 	if ev.Kind == cef.EventNativeNavigation {
@@ -188,8 +179,6 @@ func (b *browserWiring) postState() {
 		"can_go_back": b.canGoBack, "can_go_forward": b.canGoForward,
 		"observation": b.observationLocked(), "navigation": b.lastNavigation,
 		"keyboard_shortcut": b.lastKeyboard,
-		"downloads":         b.chrome.downloadsCopy(),
-		"find":              b.chrome.findCopy(),
 		"source_progress":   b.sourceProgressLocked(),
 		"tabs":              b.tabSnapshotsLocked(), "active_tab_id": b.activeTabID,
 		"history_status": b.historyStatus,
@@ -197,6 +186,7 @@ func (b *browserWiring) postState() {
 		"bookmarks":      append([]seam.BrowserBookmark(nil), b.bookmarks...),
 		"answers":        append([]seam.BrowserAnswerReference(nil), b.answers...),
 	}
+	b.addChromeState(state)
 	stateError := b.stateError
 	if stateError == "" {
 		if tab := b.activeTabLocked(); tab != nil {
