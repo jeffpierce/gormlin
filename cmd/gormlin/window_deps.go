@@ -23,7 +23,7 @@ type windowDeps struct {
 	cfg             config.Config
 	rev             config.Snapshot
 	gate            Gate // cef-gate result; boot rejects a windowed launch when the engine is missing
-	ledger          *homes.Homes
+	homes           *homes.Homes
 	usage           *usage.Store // the process's one usage store (usagecomposition.go)
 	store           *conversation.Store
 	standing        seam.Conversation

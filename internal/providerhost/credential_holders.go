@@ -17,8 +17,8 @@ type sourceHolder struct {
 }
 
 // currentSourceHolders lists the sources a credential reference in the saved
-// graph still points to. A removed account's source row stays in the ledger
-// (retired, for its receipts and generations), so the ledger alone can never
+// graph still points to. A removed account's source stays stored (retired,
+// for its receipts and generations), so the stored sources alone can never
 // say who holds a source: only the graph can. Every duplicate-payer check and
 // sign-in home choice reads holders through this.
 func currentSourceHolders(snapshot config.Snapshot) map[string]sourceHolder {

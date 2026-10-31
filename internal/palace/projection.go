@@ -158,7 +158,7 @@ type View interface {
 // projections (citation reference resolution, crosslink reconciliation,
 // multi-database recall). Every member's Generation was current at the one
 // instant the set was acquired.
-// A ViewSet is not a cross-database transaction. It asserts only that each
+// A ViewSet is not a cross-database atomic write. It asserts only that each
 // named Generation was current at acquisition, and a cross-database conclusion
 // must carry the full set of Generations it was computed from. Databases are
 // always explicitly named by the caller: nothing here enumerates the catalog

@@ -66,7 +66,7 @@ func (s *journalCompactionState) record(pass conversation.StreamCompactionPass, 
 
 // startJournalCompaction keeps the stream-delta journal bounded for the life
 // of the host. The returned stop is idempotent and waits for an in-flight
-// operation transaction, so it must run before the ledger closes.
+// operation, so it must run before the homes close.
 func startJournalCompaction(ctx context.Context, store *conversation.Store, log *slog.Logger) func() {
 	runCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
@@ -94,16 +94,16 @@ func startJournalCompaction(ctx context.Context, store *conversation.Store, log 
 			case err != nil:
 				// Degradation: the journal keeps growing until a later pass
 				// succeeds. Nothing already compacted is affected.
-				log.Warn("ledger journal compaction failed", "module", "conversation", "receipt", true,
+				log.Warn("journal compaction failed", "module", "conversation", "receipt", true,
 					"error_type", fmt.Sprintf("%T", err), "cause", err.Error(),
 					"operations", pass.Operations, "frames_removed", pass.Frames, "retry_in", next.String())
 			case pass.Operations > 0 || pass.DetachedDeliveries > 0:
-				log.Info("ledger journal compaction receipt", "module", "conversation", "receipt", true,
+				log.Info("journal compaction receipt", "module", "conversation", "receipt", true,
 					"operations", pass.Operations, "frames_removed", pass.Frames, "payload_bytes_removed", pass.PayloadBytes,
 					"deliveries_removed", pass.Deliveries, "detached_deliveries_removed", pass.DetachedDeliveries,
 					"held_for_discord", pass.HeldForDiscord, "remaining", pass.Remaining, "duration_ms", pass.Duration.Milliseconds())
 			default:
-				log.Debug("ledger journal compaction idle", "module", "conversation", "held_for_discord", pass.HeldForDiscord,
+				log.Debug("journal compaction idle", "module", "conversation", "held_for_discord", pass.HeldForDiscord,
 					"duration_ms", pass.Duration.Milliseconds())
 			}
 			timer.Reset(next)

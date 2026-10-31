@@ -58,7 +58,7 @@ func watchToolFaceConfig(authority *config.Authority, set *toolface.FaceSet,
 }
 
 // toolFaceRebinder is the consumer function. It is separate from the subscription
-// so a test can drive snapshots through it directly, without a ledger.
+// so a test can drive snapshots through it directly.
 //
 // The closure owns `applied`, and only this callback writes it. config.Authority
 // dispatches consumers serially from one goroutine (internal/config/consumers.go),

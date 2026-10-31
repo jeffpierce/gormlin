@@ -23,12 +23,12 @@ const (
 // per step. The diag receipt is written before the file sink closes so the
 // rotating log carries the chain — including how many stderr lines the
 // bounded stderr sink had to drop; the stderr sink survives to the end and
-// is flushed within stderrFlushTimeout. A ledger or file-sink close error is
+// is flushed within stderrFlushTimeout. A homes or file-sink close error is
 // a failure exit, not a shrug; a stderr flush timeout is not, because the
 // only thing it proves is that nobody is reading stderr any more.
-func shutdown(log *slog.Logger, l *homes.Homes, fileSink *diag.FileSinkSlot, stderrSink *diag.AsyncSink, afterLedgerClose ...func()) int {
+func shutdown(log *slog.Logger, l *homes.Homes, fileSink *diag.FileSinkSlot, stderrSink *diag.AsyncSink, afterHomesClose ...func()) int {
 	code := exitOK
-	for _, closeOwner := range afterLedgerClose {
+	for _, closeOwner := range afterHomesClose {
 		closeOwner()
 	}
 	log.Info("shutdown receipt", "module", "cli", "receipt", true, "stage", "shutdown-diag",
@@ -51,7 +51,7 @@ func shutdown(log *slog.Logger, l *homes.Homes, fileSink *diag.FileSinkSlot, std
 // was already constructed in reverse order, and returns the failure code.
 // The ambiguous window stage is left to the window lifecycle owner, which can
 // distinguish a creation failure from an ordinary failure after a surface ran.
-func failBoot(log *slog.Logger, stage string, err error, l *homes.Homes, fileSink *diag.FileSinkSlot, stderrSink *diag.AsyncSink, flags cliFlags, afterLedgerClose ...func()) int {
+func failBoot(log *slog.Logger, stage string, err error, l *homes.Homes, fileSink *diag.FileSinkSlot, stderrSink *diag.AsyncSink, flags cliFlags, afterHomesClose ...func()) int {
 	code := exitFailure
 	if bootCancellationOnly(err) && platformBootContext().Err() != nil {
 		code = exitOK
@@ -61,7 +61,7 @@ func failBoot(log *slog.Logger, stage string, err error, l *homes.Homes, fileSin
 		log.Error("boot failed", "module", "cli", "receipt", true, "stage", stage,
 			"error_type", fmt.Sprintf("%T", err), "error", err.Error())
 	}
-	for _, closeOwner := range afterLedgerClose {
+	for _, closeOwner := range afterHomesClose {
 		closeOwner()
 	}
 	if code != exitOK && !flags.noWindow && !flags.dumpTranscript && stage != "window" && stage != "headless" && platformBootContext().Err() == nil {

@@ -37,7 +37,7 @@ type memoryReceiptEvictionOutcome struct {
 
 // evictMemoryReceipts bounds the MemoryReceipts family inside rows, in place,
 // and reports what it did. rows is the caller's own clone, so this runs
-// inside the same transaction as the write that may have overflowed the
+// inside the same clone-flush write as the write that may have overflowed the
 // family; there is no separate sweep and no eviction on a read path.
 // currentKey is the receipt KEY (receiptKeyFor) of the command in progress,
 // not its bare command id: rows is keyed by (principal, command_id).

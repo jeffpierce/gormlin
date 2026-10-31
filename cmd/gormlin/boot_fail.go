@@ -71,10 +71,8 @@ func alertStage(stage string) string {
 		return "Starting diagnostics"
 	case "config-seed":
 		return "Loading configuration"
-	case "ledger-open":
-		return "Opening the ledger"
-	case "ledger-migrate":
-		return "Upgrading the ledger"
+	case "homes-open":
+		return "Opening the data folders"
 	case "config-authority":
 		return "Loading settings"
 	case "standing-main":

@@ -10,7 +10,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/singleinstance"
 )
 
-// Claim the target before opening its logs, ledger or Palace. Diagnostic-only
+// Claim the target before opening its logs, homes or Palace. Diagnostic-only
 // boots deliberately have no window ownership. Profile adoption's read-only
 // source inspection and atomic copy precede this target claim.
 func claimWindowInstance(ctx context.Context, flags cliFlags, root string, log *slog.Logger) (*singleinstance.Holder, bool, error) {

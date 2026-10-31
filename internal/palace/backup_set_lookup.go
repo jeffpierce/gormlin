@@ -5,8 +5,8 @@ package palace
 // palace_backup family must authorize restore, verify and list against the
 // databases a recorded set actually names BEFORE it calls the service, and the
 // request only carries a set_id or an optional database filter. These two
-// methods answer from the ledger and nothing else: no set directory is opened,
-// no artifact is decoded, no receipt is written.
+// methods answer from the set records and nothing else: no set directory is
+// opened, no artifact is decoded, nothing is written.
 //
 // W-native; no quarry provenance.
 
@@ -17,15 +17,15 @@ import (
 
 // BackupSetDatabases returns the database names the recorded set names, sorted.
 // An unknown set is the same typed refusal restore and verify give, so the
-// family can return it unchanged without calling either; an unreadable ledger
+// family can return it unchanged without calling either; an unreadable record
 // is the same ERR-ROUTE-UNAVAILABLE the backup leaf reports.
 func (s *Store) BackupSetDatabases(_ context.Context, setID string) ([]string, error) {
 	if err := requireSetID(setID); err != nil {
 		return nil, err
 	}
-	receipt, found, err := s.backupLedgerBySetID(setID)
+	receipt, found, err := s.backupRecordBySetID(setID)
 	if err != nil {
-		return nil, backupUnreadableError("the Palace backup ledger is unreadable")
+		return nil, backupUnreadableError("the Palace backup records are unreadable")
 	}
 	if !found {
 		return nil, backupSetNotFoundError(setID)
@@ -39,9 +39,9 @@ func (s *Store) BackupSetDatabases(_ context.Context, setID string) ([]string, e
 // recorded set. The result is sorted and de-duplicated, and includes the filter
 // itself when one is given.
 func (s *Store) BackupListDatabases(_ context.Context, database string) ([]string, error) {
-	all, err := s.backupLedgerAll()
+	all, err := s.backupRecordAll()
 	if err != nil {
-		return nil, backupUnreadableError("the Palace backup ledger is unreadable")
+		return nil, backupUnreadableError("the Palace backup records are unreadable")
 	}
 	seen := map[string]struct{}{}
 	if database != "" {

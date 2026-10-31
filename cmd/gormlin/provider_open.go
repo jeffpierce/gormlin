@@ -53,7 +53,7 @@ func openHostProviderResources(ctx context.Context, authority *config.Authority,
 		maxTokens = anthropicMaxTokens
 	}
 	resources, err := providerhost.Open(ctx, providerhost.Options{
-		Ledger: db, Config: authority, FingerprintKey: key,
+		Homes: db, Config: authority, FingerprintKey: key,
 		RequestCodec: anthropicRequestCodec{maxTokens: maxTokens, definitions: definitions, logger: log},
 		StreamCodec:  provanthropic.NewSSECodec(log), CodexExecutable: binary,
 		ManagedHomeRoot:   filepath.Join(snapshot.Config.DataRoot, "providers", "native-homes"),

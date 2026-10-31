@@ -1,5 +1,5 @@
 // RunCEFGateOrExit MUST be the first statement in main. Nothing — no flag
-// parsing, configuration, ledger, shell, logging setup, or signal context — may
+// parsing, configuration, homes, shell, logging setup, or signal context — may
 // run before it. CEF renderer, GPU, and utility subprocesses re-execute this
 // same gormlin.exe, so CEF must see the original argv before the host consumes
 // or changes anything.
@@ -90,7 +90,7 @@ func RunCEFGateOrExit() (Gate, error) {
 	if handled, code := computerUseWorkerMain(os.Args[1:], os.Stdout, os.Stderr); handled {
 		os.Exit(code)
 	}
-	// Explicit capture-only process mode: no CEF/config/ledger/shell startup.
+	// Explicit capture-only process mode: no CEF/config/homes/shell startup.
 	// All normal host and CEF child arguments continue through the usual gate.
 	if handled, code := capture.WorkerMain(os.Args[1:], os.Stdin, os.Stdout, os.Stderr); handled {
 		os.Exit(code)

@@ -10,7 +10,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/homes"
 )
 
-// This explicit helper mode runs before CEF, config, profiles and the ledger.
+// This explicit helper mode runs before CEF, config, profiles and the homes.
 // It is the same packaged executable, contained by the host's process owner.
 func computerUseWorkerMain(args []string, stdout, stderr io.Writer) (bool, int) {
 	if len(args) == 0 || args[0] != "--computer-use-worker" {

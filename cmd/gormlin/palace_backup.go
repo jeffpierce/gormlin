@@ -20,7 +20,7 @@ package main
 // definitions are internal/seam/palace_backup.go (wire types and
 // PalaceBackupService) and internal/palace/backup.go with its leaf files. The Store
 // implements the service directly at compile time; no second writer, no alternate
-// copier, no SQLite mirror of any artifact or receipt." So this file's whole job is
+// copier." So this file's whole job is
 // to HOLD the Store as that interface and hand it to the two consumers the contract
 // names. A composition root that built something here would be the second writer the
 // contract forbids.
@@ -37,8 +37,8 @@ package main
 // `_gormlin-backup.gob` beside the store's own files versus a separate backup
 // directory — is an ADR-0002 storage-shape question. The default until ruled is the
 // sibling `backups/` directory, and it is implemented behind ONE function inside the
-// backup leaf (internal/palace/backup_ledger.go's backupLedgerPath, which
-// backupSetDir sits beside), so the later ruling changes that one function and
+// backup leaf (internal/palace/backup_record.go's backupSetDir, which the set
+// records sit beside), so the later ruling changes that one function and
 // nothing out here. This file therefore passes no path, names no directory and
 // carries no default of its own: a composition root that named the directory would
 // be a second place the ruling has to land. The receipt below reports the two rules
@@ -86,7 +86,7 @@ func composePalaceBackup(palace *palacestore.Store, log *slog.Logger) palaceBack
 		"tool_family", toolspalacebackup.FamilyName,
 		"actions", "backup,restore,rehearse,list,verify",
 		"restore_mode", "rehearsal-only", "set_scope", "per-command", "prune", "never",
-		"ledger_shape", "pending-ruling-16-default-sibling-backups-dir")
+		"set_records", "backups/<set_id>.json")
 	return out
 }
 

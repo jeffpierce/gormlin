@@ -50,13 +50,8 @@ func NewAPIKeyConnector(db *homes.Homes, authority *config.Authority, resources 
 				}
 				var errno syscall.Errno
 				errors.As(err, &errno)
-				sqliteCode := 0
-				var driver interface{ Code() int }
-				if errors.As(err, &driver) {
-					sqliteCode = driver.Code()
-				}
 				admin.log.Warn("api key material effect failed", "module", "providerhost", "command_id", request.CommandID,
-					"cause", cause, "errno", int(errno), "storage_code", sqliteCode)
+					"cause", cause, "errno", int(errno))
 				return &apiKeyMaterialFailure{apiKeyRefusal(code, cause, seam.RefusalCredentialUnavailable), err}
 			}
 			if list != nil {

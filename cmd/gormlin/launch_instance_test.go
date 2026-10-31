@@ -42,7 +42,7 @@ func TestSecondaryBootAcknowledgesLaunchBeforeOpeningTargetProfile(t *testing.T)
 			case <-time.After(time.Second):
 				t.Fatal("secondary claimed success without delivery to primary")
 			}
-			for _, name := range []string{"ledger", "logs", "palace"} {
+			for _, name := range []string{"jobs", "logs", "palace"} {
 				if _, err := os.Stat(filepath.Join(root, name)); !os.IsNotExist(err) {
 					t.Fatalf("secondary touched target %s: %v", name, err)
 				}

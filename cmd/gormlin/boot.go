@@ -25,7 +25,7 @@ const (
 )
 
 // boot runs the startup route in order, emitting a receipt=true line after
-// every stage: diag sinks -> config seed -> ledger open -> ledger migrate ->
+// every stage: diag sinks -> config seed -> homes open ->
 // standing main -> window (wave 2, runWindow: assets, message authority,
 // lanes, shell, bridge, host.ready) -> run -> orderly reverse shutdown.
 // --dump-transcript and --no-window take the headless path instead, where
@@ -52,7 +52,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 
 	// Stage: diag sinks. The rotating file lives under the LAUNCH root (flag
 	// or default). config.Seed resolves gormlin.json from the same root; a
-	// data_root set inside that file re-roots the ledger but not this launch
+	// data_root set inside that file re-roots the data folders but not this launch
 	// log, which is a wave-1 limitation worth one comment, not a second sink.
 	profile, err := prepareBootProfile(ctx, flags, early)
 	if err != nil {
@@ -88,7 +88,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	log := slog.New(handler).With("session_id", sessionID)
 	diagnostics := diaghost.New(ring, sessionID, logPath)
 	publishLoggingState(fileSink, diagnostics, 0, diag.DefaultLogRetentionBudgetBytes)
-	// internal/ledger's Migrate and transcript logging use slog.Default.
+	// Transcript logging uses slog.Default.
 	slog.SetDefault(log)
 	installProcessObserver(log)
 	log.Info("boot receipt", "module", "cli", "receipt", true, "stage", "diag-sinks",
@@ -163,7 +163,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	if err != nil {
 		return failBoot(log, "transcript-authority", err, l, fileSink, stderrSink, flags)
 	}
-	// The journal compactor must stop before the ledger closes; every later
+	// The journal compactor must stop before the homes close; every later
 	// exit path calls stopConfig first, so it rides on that stop.
 	stopJournal, stopConfigOnly := startJournalCompaction(ctx, transcripts, log), stopConfig
 	stopConfig = func() { stopJournal(); stopConfigOnly() }
@@ -223,7 +223,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 
 	// Stage: window (wave 2). runWindow owns assets-materialize, the message
 	// authority, bridge lanes, shell start, bridge attach, host.ready, the
-	// run wait, and its own reverse teardown; boot.go keeps ledger and diag
+	// run wait, and its own reverse teardown; boot.go keeps homes and diag
 	// teardown. The standing coordinate converts to the seam shape exactly
 	// the way conversation.Store.EnsureStandingMain does (store.go:96-105).
 	snapshot := authority.Current()
@@ -239,7 +239,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 		cfg:             snapshot.Config,
 		rev:             snapshot,
 		gate:            gate,
-		ledger:          l,
+		homes:           l,
 		usage:           usageStore,
 		store:           transcripts,
 		standing: seam.Conversation{

@@ -6,7 +6,7 @@
 // failing boot. It then parses the operational-mode
 // flags, seeds the configuration authority from them (resolving each
 // binding's dispatch model with a boot receipt naming binding/model/source —
-// internal/config ResolveModels), opens the ledger, and runs the window
+// internal/config ResolveModels), opens the homes, and runs the window
 // route (window.go): materialize the embedded frontend, construct the
 // message authority — as of wave 4 with the REAL provider registries
 // (providers.go): the Anthropic subscription-messages adapter composed with
@@ -38,11 +38,11 @@
 // send streams a real provider reply into the transcript.
 //
 // The default data root is Windows %LOCALAPPDATA%\Gormlin or ~/.gormlin on
-// macOS/Linux. Before logs or the ledger open, a standard launch copies the
+// macOS/Linux. Before logs or the homes open, a standard launch copies the
 // legacy run-script profile if present and preserves its source. An explicit
 // --adopt-profile-from selects that source for any launch root; an initialized
 // destination is preserved. Copy lineage lets interrupted path relocation
-// finish automatically against the verified copied ledger.
+// finish automatically against the verified copied data root.
 //
 // `--no-window` boots the headless stages instead. `--dump-transcript`
 // prints the standing main and exits. There is no synthetic DiagnosticView

@@ -48,12 +48,12 @@ func (m *MaintenanceService) backupCoverage(database, receiptID string, generati
 	if receiptID == "" {
 		return "absent"
 	}
-	stored, ok, err := m.store.backupLedgerFindCommand(receiptID)
+	stored, ok, err := m.store.backupRecordByCommand(receiptID)
 	if err != nil {
 		return "unreadable"
 	}
 	if !ok {
-		if stored, ok, err = m.store.backupLedgerBySetID(receiptID); err != nil || !ok {
+		if stored, ok, err = m.store.backupRecordBySetID(receiptID); err != nil || !ok {
 			return "unknown"
 		}
 	}

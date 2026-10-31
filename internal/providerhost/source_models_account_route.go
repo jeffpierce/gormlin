@@ -93,7 +93,7 @@ func WithEnrolledAccounts(authority *config.Authority) SourceModelsOption {
 }
 
 // resolveAccountRoute is the whole decision, expressed over the desired graph
-// alone so it is exercisable at value level with no ledger and no provider.
+// alone so it is exercisable at value level with no stored data and no provider.
 func resolveAccountRoute(desired providerconfig.Desired, generations map[string]int, configRevision uint64, accountID string) (SourceModelsAccountRoute, error) {
 	return resolveAccountRouteSelected(desired, generations, configRevision, accountID, "")
 }

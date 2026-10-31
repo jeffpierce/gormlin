@@ -17,11 +17,11 @@ func (w *windowStartup) composeReview(ctx context.Context, d windowDeps, workers
 	if err != nil {
 		return nil, nil, err
 	}
-	storeAuthority := review.NewStore(d.ledger, workers, w.log)
+	storeAuthority := review.NewStore(d.homes, workers, w.log)
 	storeAuthority.SetConversationStore(w.store)
 	storeAuthority.SetTaskTitleReader(workers)
 	store := storeAuthority.UseAgentNames(d.configAuthority)
-	artifacts := runartifacts.NewStore(d.ledger, *w.objects, workers, func() runartifacts.EditorConfig {
+	artifacts := runartifacts.NewStore(d.homes, *w.objects, workers, func() runartifacts.EditorConfig {
 		snapshot := d.configAuthority.Current()
 		return runartifacts.EditorConfig{Executable: snapshot.Config.EditorExecutable, Arguments: snapshot.Config.EditorArguments, Revision: uint64(snapshot.Revision)}
 	}, w.log)

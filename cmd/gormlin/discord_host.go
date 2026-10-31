@@ -11,7 +11,7 @@ import (
 
 func composeDiscordHost(ctx context.Context, w *windowStartup, d windowDeps, ingress discord.InboxIngress,
 	logger *slog.Logger) (*discord.Admin, *discord.Host, error) {
-	admin := discord.NewAdmin(d.ledger, logger)
+	admin := discord.NewAdmin(d.homes, logger)
 	var artifactStore objects.Store
 	if w.objects != nil {
 		artifactStore = *w.objects

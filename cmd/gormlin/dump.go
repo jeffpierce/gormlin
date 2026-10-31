@@ -43,7 +43,7 @@ type dumpRedaction struct {
 }
 
 // dumpTranscript reads the standing main through conversation.LoadTranscript
-// and prints it as indented JSON on stdout, making the ledger contents
+// and prints it as indented JSON on stdout, making the transcript contents
 // observable without a GUI.
 func dumpTranscript(ctx context.Context, stdout io.Writer, l *homes.Homes, conversationID string) error {
 	t, err := conversation.LoadTranscript(ctx, l, conversationID)

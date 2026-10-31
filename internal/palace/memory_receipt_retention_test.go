@@ -5,7 +5,7 @@ package palace
 // MemoryReceipts family: the bound, the floor, eviction order and the
 // never-evict-current-command rule at the algorithm level, plus one
 // end-to-end pass through the real Store to prove MutateMemory actually
-// wires evictMemoryReceipts into its one clone-flush transaction and
+// wires evictMemoryReceipts into its one clone-flush write and
 // persists the result across a reopen.
 
 import (

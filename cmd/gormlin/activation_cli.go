@@ -46,7 +46,7 @@ func launchRootFor(dataRoot string) string {
 // normally and delivers the activation to itself.
 //
 // Nothing about a window happens on this path. A second window against one
-// ledger is exactly what the single-instance rule exists to prevent.
+// data root is exactly what the single-instance rule exists to prevent.
 func forwardActivation(uri, dataRoot string, stdout, stderr io.Writer) (code int, handled bool) {
 	// Warn level: the stdout receipt below is this process's report. Info-level
 	// pipe chatter would compete with it, while a real cause still surfaces.
@@ -72,7 +72,7 @@ func forwardActivation(uri, dataRoot string, stdout, stderr io.Writer) (code int
 	}
 }
 
-// openActivationRoute attaches the pre-ledger claim to the activation consumer
+// openActivationRoute attaches the pre-boot claim to the activation consumer
 // and registers the gormlin: protocol.
 //
 // Protocol registration failure is reported without undoing profile ownership.

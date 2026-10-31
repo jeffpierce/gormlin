@@ -16,7 +16,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Imports register lifecycle/output migrations before boot opens the ledger.
+// Recovery reads the jobs home, which boot opens before this runs.
 // Recovery runs before any tool admission and never relaunches saved intents.
 func buildCommandJobs(ctx context.Context, l *homes.Homes, dataRoot string, log *slog.Logger) (*jobcontrol.Authority, error) {
 	owner, err := hostprocess.Current(ctx)
@@ -52,15 +52,15 @@ func closeCommandJobs(authority *jobcontrol.Authority, log *slog.Logger) {
 	err := authority.Close(ctx)
 	cancel()
 	if err != nil {
-		log.Warn("command jobs shutdown still draining; keeping ledger open", "module", "jobs", "receipt", true)
-		// The shell is already stopped. Retain the ledger until owned process
-		// callbacks and output writers finish, rather than abandoning DB writers.
+		log.Warn("command jobs shutdown still draining; keeping homes open", "module", "jobs", "receipt", true)
+		// The shell is already stopped. Retain the homes until owned process
+		// callbacks and output writers finish, rather than abandoning job file writers.
 		_ = authority.Close(context.Background())
 	}
 	log.Info("command jobs shutdown complete", "module", "jobs", "receipt", true)
 }
 
-// Both authorities share the operational ledger; job SQL remains job-owned.
+// Both authorities share the jobs home.
 func commandJobResults(authority *jobcontrol.Authority, conversations *conversation.Store) (seam.JobResultOutbox, seam.JobResultPublisher, error) {
 	store, ok := authority.Store.(*jobs.Store)
 	if !ok {

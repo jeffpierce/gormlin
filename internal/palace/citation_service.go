@@ -168,7 +168,7 @@ func (s *citationServiceImpl) drift(ctx context.Context, scope []string) (seam.P
 		r.Drift = drifts
 	})
 	// The memory generations and crosslink revision come from separate owners;
-	// this reports both observed stamps without claiming a cross-store transaction.
+	// this reports both observed stamps without claiming a cross-store atomic write.
 	reply.CrosslinkRevision = crosslinkRevision
 	return reply, nil
 }

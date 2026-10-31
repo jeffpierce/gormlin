@@ -26,7 +26,7 @@ type cefTLSPrior struct {
 	Present bool
 }
 
-// Retry only the exact static TLS failure, before config/ledger/window boot.
+// Retry only the exact static TLS failure, before config/homes/window boot.
 // Reserving CEF's ELF TLS at process startup keeps its real module pathname
 // intact: Chromium locates early ICU data relative to that module.
 func bootstrapCEF(releaseDir string) (rc int, err error) {

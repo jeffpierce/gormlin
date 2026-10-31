@@ -37,7 +37,7 @@ package main
 // with no prune, so a process-lived instance would grow without bound for the
 // lifetime of the host. The window palace-tool-face.v1.md actually names — "a
 // 20-minute per-session habituation window keyed session plus database plus
-// memory id" — is the face's own sessionHabituation ledger
+// memory id" — is the face's own sessionHabituation record
 // (internal/toolface/whiff_render.go), which is bounded by live sessions,
 // opportunistically pruned and lost on restart by design. Leaving the pipeline's
 // stage nil gives within-prompt suppression only, which is what the pipeline
