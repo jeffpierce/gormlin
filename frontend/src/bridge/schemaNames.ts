@@ -20,6 +20,7 @@ export const Schema = {
   RecoveryPreview: 'gormlin.message.recovery.preview.v1', RecoveryAdopt: 'gormlin.message.recovery.adopt.v1',
   RecoveryStop: 'gormlin.message.recovery.stop.v1',
   UsageSummary: 'gormlin.usage.summary.v1',
+  UsageHistory: 'gormlin.usage.history.v1',
   BillingReport: 'gormlin.billing.report.v1',
   PricingStatus: 'gormlin.pricing.status.v1', PricingRead: 'gormlin.pricing.read.v1',
   PricingRefresh: 'gormlin.pricing.refresh.v1', PricingRecalculate: 'gormlin.pricing.recalculate.v1',

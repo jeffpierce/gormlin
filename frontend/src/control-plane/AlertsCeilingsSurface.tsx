@@ -21,6 +21,7 @@ const EVENTS: readonly { kind: AlertEventKind; label: string }[] = [
   { kind: 'dag:parked', label: 'A job parked with a verdict' },
   { kind: 'roster:frame', label: 'A watched agent’s frame reports an error' },
   { kind: 'tokens:summary', label: 'Cache writes spiked without a rise in calls' },
+  { kind: 'tokens:budget', label: 'A conversation reached 80% or 100% of its token budget' },
 ];
 const CHANNELS: readonly { key: AlertChannel; label: string }[] = [
   { key: 'in_app', label: 'In-app' }, { key: 'badge', label: 'Badge' }, { key: 'os_toast', label: 'OS toast' }, { key: 'discord', label: 'Discord' },

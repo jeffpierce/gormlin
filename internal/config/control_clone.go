@@ -163,6 +163,10 @@ func cloneControlCommand(cmd seam.ConfigApplyCommand) seam.ConfigApplyCommand {
 			maxTokens := *v.MaxTokens
 			v.MaxTokens = &maxTokens
 		}
+		if v.SessionBudgetTokens != nil {
+			budget := *v.SessionBudgetTokens
+			v.SessionBudgetTokens = &budget
+		}
 		if v.ThinkingLevel != nil {
 			level := *v.ThinkingLevel
 			v.ThinkingLevel = &level

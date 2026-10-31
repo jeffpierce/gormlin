@@ -3,6 +3,7 @@ import type { UseShellStateResult } from './useShellState';
 import type { UsageSummaryClient } from '../usage/usageRequests';
 import type { SubscriptionComparisonClient } from '../usage/subscriptionComparisonWire';
 import type { BillingReportPageClient } from '../usage/billingWire';
+import type { UsageHistoryClient } from '../usage/usageHistoryWire';
 import type { UsageSummaryReply, UsageSummaryRequest } from '../usage/usageWire';
 import type { UsageDiagnosticModalProps } from '../usage/UsageDiagnosticModal';
 import type { RouteModelChoice } from '../bridge/routeModelChoiceWire';
@@ -28,7 +29,7 @@ function todayQuery(selectedBindingId?: string, conversationId?: string, routeMo
 
 export interface UsageDialogOptions {
   readonly shell: UseShellStateResult;
-  readonly client?: UsageSummaryClient & SubscriptionComparisonClient & BillingReportPageClient;
+  readonly client?: UsageSummaryClient & SubscriptionComparisonClient & BillingReportPageClient & UsageHistoryClient;
   readonly policyClient?: Pick<RequestPolicyClient, 'readConfig'>;
   readonly selectedBindingId?: string;
   readonly selectedRouteModel?: RouteModelChoice;

@@ -79,6 +79,9 @@ type Config struct {
 	PageAccessibilityPolicy string `json:"page_accessibility_policy,omitempty"`
 	// MaxTokens is read by the message authority for each newly admitted turn.
 	MaxTokens int64 `json:"MaxTokens,omitempty"`
+	// SessionBudgetTokens is the per-conversation token budget (input plus
+	// output) that raises warnings at 80% and 100%; 0 is off.
+	SessionBudgetTokens int64 `json:"SessionBudgetTokens,omitempty"`
 	// ThinkingLevel is read by the message authority for each newly admitted turn.
 	ThinkingLevel string `json:"ThinkingLevel,omitempty"`
 	// Temperature is a shared model default. Each provider route decides

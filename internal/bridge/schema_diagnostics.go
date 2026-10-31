@@ -14,6 +14,8 @@ const (
 
 func registerDiagnosticSchemas(table map[Kind]map[string]struct{}) {
 	table[KindQuery][SchemaUsageSummary] = struct{}{}
+	table[KindQuery][seam.SchemaUsageHistory] = struct{}{}
+	table[KindReply][seam.SchemaUsageHistory] = struct{}{}
 	table[KindQuery][seam.SchemaBillingReport] = struct{}{}
 	table[KindQuery][SchemaHostDiagnostics] = struct{}{}
 	table[KindCommand][SchemaUIEvent] = struct{}{}

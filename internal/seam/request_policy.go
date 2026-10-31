@@ -61,6 +61,7 @@ type GeneralSettings struct {
 	Onboarding                       string                    `json:"onboarding"`
 	PageAccessibilityPolicy          string                    `json:"page_accessibility_policy"`
 	MaxTokens                        int64                     `json:"max_tokens"`
+	SessionBudgetTokens              int64                     `json:"session_budget_tokens"`
 	ThinkingLevel                    string                    `json:"thinking_level"`
 	Temperature                      float64                   `json:"temperature"`
 	EditorExecutable                 string                    `json:"editor_executable"`
@@ -100,6 +101,7 @@ type GeneralPatch struct {
 	Onboarding                       *string                    `json:"onboarding,omitempty"`
 	PageAccessibilityPolicy          *string                    `json:"page_accessibility_policy,omitempty"`
 	MaxTokens                        *int64                     `json:"max_tokens,omitempty"`
+	SessionBudgetTokens              *int64                     `json:"session_budget_tokens,omitempty"`
 	ThinkingLevel                    *string                    `json:"thinking_level,omitempty"`
 	Temperature                      *float64                   `json:"temperature,omitempty"`
 	EditorExecutable                 *string                    `json:"editor_executable,omitempty"`

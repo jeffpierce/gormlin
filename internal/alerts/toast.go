@@ -113,7 +113,7 @@ func (d *ToastDelivery) deliver(ctx context.Context) {
 		return
 	}
 	for _, event := range events {
-		if event.EventKind != seam.AlertTaskHolding && event.EventKind != seam.AlertCeilingReached {
+		if event.EventKind != seam.AlertTaskHolding && event.EventKind != seam.AlertCeilingReached && event.EventKind != seam.AlertSessionBudget {
 			continue
 		}
 		state, found, stateErr := d.store.DeliveryState(ctx, event.ID, seam.AlertOSToast)
@@ -172,6 +172,9 @@ func (d *ToastDelivery) deliver(ctx context.Context) {
 func toastText(event seam.AlertEvent) (string, string) {
 	if event.EventKind == seam.AlertTaskHolding {
 		return "Gormlin needs a ruling", "A task is parked on a hold. Open Gormlin to review the saved evidence."
+	}
+	if event.EventKind == seam.AlertSessionBudget {
+		return "Session token budget warning", event.Reason
 	}
 	return "Provider ceiling reached", "A provider lane reached its configured request ceiling. New dispatch is held."
 }
