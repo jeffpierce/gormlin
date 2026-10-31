@@ -90,6 +90,9 @@ func StartCEFWindow(ctx context.Context, opts Options) (*Shell, error) {
 	attachMu.Unlock()
 	s.logReceipt("shell.cef.views.created", "shell_handle", shellHandle,
 		"native_window", fmt.Sprintf("0x%X", hwnd), "visible", state.Visible)
+	if err := s.startTray(); err != nil {
+		slog.Warn("shell tray icon unavailable", "module", "shell", "cause", err)
+	}
 	go s.watchCEFWindow(host)
 	return s, nil
 }
@@ -98,6 +101,7 @@ func StartCEFWindow(ctx context.Context, opts Options) (*Shell, error) {
 // Shell.Done after operator close or explicit host shutdown.
 func (s *Shell) watchCEFWindow(host *cef.Host) {
 	<-host.WindowClosed()
+	s.stopTray()
 	s.RetireCEFPageChannel()
 	waitWindowLayoutObserver(s.layoutDone)
 	s.logReceipt("shell.cef.views.closed", "source", "cef_window_delegate")

@@ -1,0 +1,175 @@
+//go:build windows
+
+package shell
+
+import (
+	"fmt"
+	"log/slog"
+	"runtime"
+	"sync/atomic"
+	"time"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// The notification-area icon lives on its own locked OS thread with a hidden
+// window; CEF keeps the main window's message pump. The icon is the
+// application icon resource (id 1) linked into gormlin.exe.
+
+const (
+	trayIconID       = 1
+	trayClassName    = "GormlinTrayWindow"
+	trayStartTimeout = 5 * time.Second
+	trayStopTimeout  = 2 * time.Second
+)
+
+type tray struct {
+	shell          *Shell
+	hwnd           windows.HWND
+	icon           windows.Handle
+	tip            atomic.Pointer[string]
+	source         atomic.Pointer[TrayStatusSource]
+	stop           chan struct{}
+	done           chan struct{}
+	taskbarCreated uint32
+}
+
+var activeTray atomic.Pointer[tray]
+
+// startTray adds the notification icon. Called once, when the main window exists.
+func (s *Shell) startTray() error {
+	t := &tray{shell: s, stop: make(chan struct{}), done: make(chan struct{})}
+	if !activeTray.CompareAndSwap(nil, t) {
+		return fmt.Errorf("shell: tray icon already started")
+	}
+	ready := make(chan error, 1)
+	go t.run(ready)
+	select {
+	case err := <-ready:
+		if err != nil {
+			activeTray.Store(nil)
+			return err
+		}
+	case <-time.After(trayStartTimeout):
+		return fmt.Errorf("shell: tray icon thread did not start within %s", trayStartTimeout)
+	}
+	s.tray = t
+	go pollTrayStatus(t.stop, func() TrayStatusSource {
+		if p := t.source.Load(); p != nil {
+			return *p
+		}
+		return nil
+	}, t.publish)
+	return nil
+}
+
+// SetTrayStatusSource names where the tooltip and menu status line read from.
+func (s *Shell) SetTrayStatusSource(src TrayStatusSource) {
+	if s == nil || s.tray == nil || src == nil {
+		return
+	}
+	s.tray.source.Store(&src)
+}
+
+// stopTray removes the icon and waits (bounded) for the tray thread.
+func (s *Shell) stopTray() {
+	t := s.tray
+	if t == nil {
+		return
+	}
+	close(t.stop)
+	if err := postMessage(t.hwnd, wmTrayStop); err != nil {
+		slog.Warn("shell.tray.stop_post_failed", seam.LogKeyModule, string(seam.ModuleShell), "cause", err)
+	}
+	select {
+	case <-t.done:
+	case <-time.After(trayStopTimeout):
+		slog.Warn("shell.tray.stop_timeout", seam.LogKeyModule, string(seam.ModuleShell), "waited", trayStopTimeout.String())
+	}
+	activeTray.Store(nil)
+}
+
+func (t *tray) publish(text string) {
+	t.tip.Store(&text)
+	if err := postMessage(t.hwnd, wmTrayRefresh); err != nil {
+		slog.Warn("shell.tray.refresh_post_failed", seam.LogKeyModule, string(seam.ModuleShell), "cause", err)
+	}
+}
+
+func (t *tray) currentTip() string {
+	if p := t.tip.Load(); p != nil {
+		return *p
+	}
+	return "Gormlin"
+}
+
+func (t *tray) data() *notifyIconData {
+	d := &notifyIconData{size: uint32(unsafe.Sizeof(notifyIconData{})), hwnd: t.hwnd, id: trayIconID,
+		flags: nifMessage | nifIcon | nifTip, callbackMessage: wmTrayEvent, icon: t.icon}
+	tip := windows.StringToUTF16(t.currentTip())
+	if len(tip) > trayTipLimit {
+		tip = append(tip[:trayTipLimit], 0)
+	}
+	copy(d.tip[:], tip)
+	return d
+}
+
+func (t *tray) run(ready chan<- error) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	defer close(t.done)
+	if err := t.create(); err != nil {
+		ready <- err
+		return
+	}
+	slog.Info("shell.tray.added", seam.LogKeyModule, string(seam.ModuleShell), "receipt", true,
+		"tray_window", fmt.Sprintf("0x%X", uintptr(t.hwnd)))
+	ready <- nil
+	var m winMsg
+	for {
+		r, _, _ := procGetMessage.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
+		if int32(r) <= 0 {
+			break
+		}
+		procDispatchMessage.Call(uintptr(unsafe.Pointer(&m)))
+	}
+	slog.Info("shell.tray.removed", seam.LogKeyModule, string(seam.ModuleShell), "receipt", true)
+}
+
+func (t *tray) create() error {
+	module, _, err := procGetModuleHandle.Call(0)
+	if module == 0 {
+		return fmt.Errorf("shell: tray module handle: %w", err)
+	}
+	instance := windows.Handle(module)
+	cx, _, _ := procGetSystemMetrics.Call(smCxSmIcon)
+	cy, _, _ := procGetSystemMetrics.Call(smCySmIcon)
+	icon, _, err := procLoadImage.Call(uintptr(instance), uintptr(trayIconID), imageIcon, cx, cy, lrShared)
+	if icon == 0 {
+		return fmt.Errorf("shell: tray application icon resource unavailable: %w", err)
+	}
+	t.icon = windows.Handle(icon)
+	name, _ := windows.UTF16PtrFromString(trayClassName)
+	class := wndClassEx{size: uint32(unsafe.Sizeof(wndClassEx{})), wndProc: windows.NewCallback(trayWndProc),
+		instance: instance, className: name}
+	if r, _, err := procRegisterClassEx.Call(uintptr(unsafe.Pointer(&class))); r == 0 && err != windows.ERROR_CLASS_ALREADY_EXISTS {
+		return fmt.Errorf("shell: tray window class: %w", err)
+	}
+	hwnd, _, err := procCreateWindowEx.Call(0, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(name)),
+		0, 0, 0, 0, 0, 0, 0, uintptr(instance), 0)
+	if hwnd == 0 {
+		return fmt.Errorf("shell: tray window: %w", err)
+	}
+	t.hwnd = windows.HWND(hwnd)
+	msg, _ := windows.UTF16PtrFromString("TaskbarCreated")
+	r, _, _ := procRegisterWindowMessage.Call(uintptr(unsafe.Pointer(msg)))
+	t.taskbarCreated = uint32(r)
+	if err := notifyIcon(nimAdd, t.data()); err != nil {
+		procDestroyWindow.Call(hwnd)
+		return fmt.Errorf("shell: add notification icon: %w", err)
+	}
+	return nil
+}
