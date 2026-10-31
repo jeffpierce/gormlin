@@ -204,6 +204,7 @@ export function Layout() {
           onNew={() => runConversationAction(host.create())}
           onPromote={() => runConversationAction(host.promote())}
           onRepository={repository.open}
+          archive={host.archive}
           dispatches={host.active?.dispatches}
         />}
         onSearch={() => conversationPickerRef.current?.openSearch()}

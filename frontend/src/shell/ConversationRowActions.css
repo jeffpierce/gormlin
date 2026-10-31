@@ -1,0 +1,9 @@
+.conversationRowActions__button, .conversationRowActions__danger { flex: 0 0 auto; font-size: var(--font-size-12); cursor: pointer; }
+.conversationRowActions__danger { color: var(--color-text-primary); font-weight: 600; }
+.conversationRowActions__confirm { display: inline-flex; align-items: center; gap: var(--space-xs); font-size: var(--font-size-12); color: var(--color-text-secondary); }
+.conversationRowActions__button:focus-visible, .conversationRowActions__danger:focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); }
+.archivedConversations { display: flex; flex-direction: column; gap: var(--space-xs); }
+.archivedConversations__toggle { align-self: flex-start; font-size: var(--font-size-12); cursor: pointer; }
+.archivedConversations__row { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; padding: 0 9px; }
+.archivedConversations__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.archivedConversations__meta { color: var(--color-text-secondary); font-size: var(--font-size-12); }

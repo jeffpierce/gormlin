@@ -1,0 +1,100 @@
+package conversation
+
+import (
+	"fmt"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// droppedState counts what leaving the catalog removed from this process.
+type droppedState struct{ tabs, attachments, frames int }
+
+// agentsRoutedTo lists the standing agents whose current conversation is id.
+func (h *contextHub) agentsRoutedTo(id seam.OpaqueID) ([]string, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if err := h.loadRoutesLocked(); err != nil {
+		return nil, err
+	}
+	var agents []string
+	for key, r := range h.routes {
+		if r.conversation == id {
+			agents = append(agents, key)
+		}
+	}
+	return agents, nil
+}
+
+// dropConversationState removes the conversation from the saved window tabs,
+// the open attachments, the tab presentation and the frame book. forever also
+// removes its saved workspace. The catalog itself is the transcript folder.
+func dropConversationState(id seam.OpaqueID, forever bool) (droppedState, error) {
+	var out droppedState
+	live.mu.Lock()
+	for _, a := range live.attachments {
+		if a.ConversationID == id && !a.Closed {
+			a.Closed, a.Revision = true, a.Revision+1
+			out.attachments++
+		}
+	}
+	live.mu.Unlock()
+
+	frameStore.mu.Lock()
+	out.frames = len(frameStore.byID[string(id)])
+	for _, frame := range frameStore.byID[string(id)] {
+		delete(frameStore.byKey, workFrameKey{frame.OperationID, frame.EventKey})
+	}
+	delete(frameStore.byID, string(id))
+	frameStore.mu.Unlock()
+
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	for key := range hub.presentation {
+		if key.convo == id {
+			delete(hub.presentation, key)
+		}
+	}
+	hub.catalogRev++
+	entry, found, err := hub.windowLocked()
+	if err != nil {
+		return out, err
+	}
+	if found {
+		tabs := make([]string, 0, len(entry.Tabs))
+		for _, tab := range entry.Tabs {
+			if tab != string(id) {
+				tabs = append(tabs, tab)
+			}
+		}
+		clearActive := entry.Active != nil && *entry.Active == string(id)
+		if removed := len(entry.Tabs) - len(tabs); removed > 0 || clearActive {
+			out.tabs = removed
+			// The revision stays: the window that still shows the tab closes it and
+			// saves against the revision it holds.
+			entry.Tabs = tabs
+			if clearActive {
+				entry.Active = nil
+			}
+			if err = hub.writeWindowLocked(entry); err != nil {
+				return out, err
+			}
+		}
+	}
+	if forever {
+		hs, homeErr := hub.homes()
+		if homeErr != nil {
+			return out, homeErr
+		}
+		saved := map[string]workspaceEntry{}
+		if _, err = hs.Settings.Read(sectionWorkspaces, &saved); err != nil {
+			return out, fmt.Errorf("conversation: read workspaces: %w", err)
+		}
+		if _, ok := saved[string(id)]; ok {
+			delete(saved, string(id))
+			if err = hs.Settings.Write(sectionWorkspaces, saved); err != nil {
+				return out, fmt.Errorf("conversation: persist workspaces after deleting %s: %w", id, err)
+			}
+		}
+	}
+	return out, nil
+}

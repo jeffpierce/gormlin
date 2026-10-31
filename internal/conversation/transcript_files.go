@@ -88,6 +88,9 @@ type TranscriptFiles struct {
 	root string
 	mu   sync.Mutex
 	open map[string]*transcriptFileState
+	// quiet marks the read-only view of transcripts/archive/: loading it
+	// registers no Discord routes.
+	quiet bool
 }
 
 // NewTranscriptFiles binds the transcript authority to an explicit absolute
@@ -147,6 +150,8 @@ func (f *TranscriptFiles) state(conversationID string) (*transcriptFileState, st
 		return nil, "", "", err
 	}
 	f.open[conversationID] = state
-	noteDiscordDeliveredLines(conversationID, state)
+	if !f.quiet {
+		noteDiscordDeliveredLines(conversationID, state)
+	}
 	return state, path, transcriptID, nil
 }
