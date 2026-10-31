@@ -21,8 +21,8 @@ func (s *Service) Prepare(_ context.Context, req CallRequest) (Prepared, error) 
 	}
 	s.mu.Lock()
 	e, found := s.entryFor(tab.Handle)
-	if !found {
-		cause := s.absentCause(tab.URL)
+	if !found || e.state == seam.WebMCPRegistryNone {
+		_, _, cause := s.noneView(tab.URL, e)
 		s.mu.Unlock()
 		return Prepared{}, fail(seam.CodeWebMCPUnavailable, cause, "")
 	}

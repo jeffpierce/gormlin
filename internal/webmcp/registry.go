@@ -81,6 +81,19 @@ func (s *Service) entryFor(handle int32) (*entry, bool) {
 	return e, ok
 }
 
+// noneView describes a tab with no live document to report: no entry, or an
+// entry in state none. A cleared entry still names the document that was
+// released, so origin and URL come from the tab owner's current URL; the cause
+// is the entry's unless that URL's scheme can never carry the polyfill.
+func (s *Service) noneView(tabURL string, e *entry) (origin, url, cause string) {
+	origin, _ = originOf(tabURL)
+	cause = s.absentCause(tabURL)
+	if e != nil && cause != seam.WebMCPCauseSchemeUnsupported {
+		cause = e.unavailableCause()
+	}
+	return origin, s.redactURL(tabURL), cause
+}
+
 // absentCause says why a tab with this URL has no entry at all.
 func (s *Service) absentCause(tabURL string) string {
 	if cause := schemeCause(tabURL); cause == seam.WebMCPCauseSchemeUnsupported {

@@ -44,10 +44,9 @@ func (s *Service) State(_ context.Context) (seam.WebMCPState, error) {
 func (s *Service) activeLocked(tab ActiveTab) (*seam.WebMCPActiveTab, []toolRec) {
 	view := &seam.WebMCPActiveTab{TabID: tab.TabID, Tools: []seam.WebMCPSiteTool{}, Grants: []seam.WebMCPGrantView{}}
 	e, found := s.entryFor(tab.Handle)
-	if !found {
-		view.Origin, _ = originOf(tab.URL)
-		view.URL = s.redactURL(tab.URL)
-		view.RegistryState, view.Cause = seam.WebMCPRegistryNone, s.absentCause(tab.URL)
+	if !found || e.state == seam.WebMCPRegistryNone {
+		view.RegistryState = seam.WebMCPRegistryNone
+		view.Origin, view.URL, view.Cause = s.noneView(tab.URL, e)
 		return view, nil
 	}
 	view.Origin, view.URL = e.origin, s.redactURL(e.frameURL)

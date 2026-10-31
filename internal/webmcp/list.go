@@ -47,10 +47,9 @@ func (s *Service) List(_ context.Context) (ListResult, error) {
 	s.mu.Lock()
 	e, found := s.entryFor(tab.Handle)
 	var recs []toolRec
-	if !found {
-		out.Origin, _ = originOf(tab.URL)
-		out.URL = s.redactURL(tab.URL)
-		out.RegistryState, out.Cause = seam.WebMCPRegistryNone, s.absentCause(tab.URL)
+	if !found || e.state == seam.WebMCPRegistryNone {
+		out.RegistryState = seam.WebMCPRegistryNone
+		out.Origin, out.URL, out.Cause = s.noneView(tab.URL, e)
 	} else {
 		ctx := e.context
 		out.Origin, out.URL, out.ExecutionContext = e.origin, s.redactURL(e.frameURL), &ctx
