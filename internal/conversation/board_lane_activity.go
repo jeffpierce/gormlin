@@ -26,8 +26,7 @@ type boardConversationActivity struct {
 }
 
 // ReadBoardLaneActivityTx verifies the exact conversations retained by one
-// selected lane. The caller already owns the read transaction and has checked
-// the DAG run scope.
+// selected lane. The caller has checked the DAG run scope.
 func (s *Store) ReadBoardLaneActivityTx(ctx context.Context, coordinates []seam.ConversationCoordinate) (BoardLaneActivity, error) {
 	if len(coordinates) > 257 {
 		return BoardLaneActivity{}, fmt.Errorf("conversation: board lane conversation bound exceeded")
@@ -44,7 +43,7 @@ func (s *Store) ReadBoardLaneActivityTx(ctx context.Context, coordinates []seam.
 			continue
 		}
 		seen[coordinate.ConversationID] = struct{}{}
-		head, err := coordinateTx(ctx, coordinate.ConversationID)
+		head, err := readCoordinate(ctx, coordinate.ConversationID)
 		if err != nil {
 			return BoardLaneActivity{}, err
 		}

@@ -16,7 +16,7 @@ func (s *Store) OpenGoalCommandWorkProducer(ctx, lifetime context.Context, princ
 	if target.ConversationID == "" || target.StandingAgentID == "" || commandID == "" || !boundedIdentity(string(commandID), 512) {
 		return nil, identity, producerUnavailable("goal_command_producer_identity")
 	}
-	current, err := coordinateTx(ctx, target.ConversationID)
+	current, err := readCoordinate(ctx, target.ConversationID)
 	if err != nil {
 		return nil, identity, err
 	}
@@ -29,7 +29,7 @@ func (s *Store) OpenGoalCommandWorkProducer(ctx, lifetime context.Context, princ
 		if revision != 1 || got != identity {
 			return producerUnavailable("goal_command_producer_revision")
 		}
-		current, err := coordinateTx(ctx, identity.ConversationID)
+		current, err := readCoordinate(ctx, identity.ConversationID)
 		if err != nil {
 			return err
 		}

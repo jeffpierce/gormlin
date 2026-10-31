@@ -18,7 +18,7 @@ func (s *Store) QualifyJobProducer(ctx context.Context, input seam.JobProducer) 
 	if s == nil {
 		return seam.JobProducer{}, out, admissionProtocol("job_source_store", "The job source catalog is unavailable.")
 	}
-	qualified, parent, err := s.qualifyJobProducerTx(ctx, input)
+	qualified, parent, err := s.qualifyJobProducer(ctx, input)
 	if err != nil {
 		s.log.Debug("conversation.job_source.producer_refused", "module", "conversation", "operation_id", input.OperationID, "code", admissionErrorCode(err), "cause_type", admissionErrorCause(err))
 		return seam.JobProducer{}, out, err
@@ -26,7 +26,7 @@ func (s *Store) QualifyJobProducer(ctx context.Context, input seam.JobProducer) 
 	return qualified, parent, nil
 }
 
-func (s *Store) qualifyJobProducerTx(ctx context.Context, input seam.JobProducer) (seam.JobProducer, seam.JobParent, error) {
+func (s *Store) qualifyJobProducer(ctx context.Context, input seam.JobProducer) (seam.JobProducer, seam.JobParent, error) {
 	var parent seam.JobParent
 	if input.OperationID == "" || input.UsageAttemptID == "" || input.ToolCallID == "" ||
 		input.StandingAgentID == "" || input.Origin == nil {
@@ -44,7 +44,7 @@ func (s *Store) qualifyJobProducerTx(ctx context.Context, input seam.JobProducer
 	if origin.Work != nil {
 		// This tool belongs to its exact accepted invocation, which may be a
 		// committed successor. The immutable original remains a separate read.
-		invocation, err := ReadQualifiedWorkInvocationTx(ctx, origin.Work.Producer, origin.Work.WorkOriginID, accepted.OperationID)
+		invocation, err := readQualifiedWorkInvocation(ctx, origin.Work.WorkOriginID, accepted.OperationID)
 		if err != nil {
 			return seam.JobProducer{}, parent, err
 		}
@@ -111,10 +111,10 @@ func (s *Store) QualifyJobActor(ctx context.Context, input seam.JobControlActor)
 	if s == nil {
 		return seam.JobControlActor{}, admissionProtocol("job_actor_store", "The job actor catalog is unavailable.")
 	}
-	return s.qualifyJobActorTx(ctx, input)
+	return s.qualifyJobActor(ctx, input)
 }
 
-func (s *Store) qualifyJobActorTx(ctx context.Context, input seam.JobControlActor) (seam.JobControlActor, error) {
+func (s *Store) qualifyJobActor(ctx context.Context, input seam.JobControlActor) (seam.JobControlActor, error) {
 	if input.OperationID == "" {
 		return input, nil
 	}

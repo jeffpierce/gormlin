@@ -9,9 +9,9 @@ import (
 // wakeRecord is one admitted wake in process. The wake's delivery state is
 // its inbox item's state; there is no second queue.
 type wakeRecord struct {
-	admission   seam.WakeAdmission
-	command     seam.WakeCreateCommand
-	stop        *seam.WakeStopReceipt
+	admission seam.WakeAdmission
+	command   seam.WakeCreateCommand
+	stop      *seam.WakeStopReceipt
 }
 
 func (s *Store) AdmitWake(ctx context.Context, producer *WorkProducer, input seam.WakeCreateCommand, hooks ...WakeAdmissionCommitHook) (out seam.WakeAdmission, err error) {
@@ -28,7 +28,7 @@ func (s *Store) AdmitWake(ctx context.Context, producer *WorkProducer, input sea
 		return out, admissionProtocol("wake_commit_hook_count", "Wake admission accepts at most one host commit hook.")
 	}
 	if input.InboxOrigin == "goal" && (len(hooks) != 1 || hooks[0] == nil) {
-		return out, admissionProtocol("goal_inbox_binding", "Goal continuation requires its same-transaction goal binding.")
+		return out, admissionProtocol("goal_inbox_binding", "Goal continuation requires its goal binding.")
 	}
 	cmd, err := canonicalizeWakeCommand(input)
 	if err != nil {
@@ -37,7 +37,7 @@ func (s *Store) AdmitWake(ctx context.Context, producer *WorkProducer, input sea
 	if err = producer.lifetime.Err(); err != nil {
 		return out, producerUnavailable("producer_capability_ended")
 	}
-	out, err = s.admitWakeTx(ctx, producer, cmd)
+	out, err = s.admitWake(ctx, producer, cmd)
 	if err != nil {
 		return out, err
 	}
@@ -83,7 +83,7 @@ func validateProducerWake(ctx context.Context, identity seam.WorkProducerIdentit
 }
 
 func validateProducerWakeSource(ctx context.Context, identity seam.WorkProducerIdentity, cmd seam.WakeCreateCommand) error {
-	current, err := coordinateTx(ctx, identity.ConversationID)
+	current, err := readCoordinate(ctx, identity.ConversationID)
 	if err != nil {
 		return err
 	}

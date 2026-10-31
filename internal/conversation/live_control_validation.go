@@ -50,7 +50,7 @@ func validateLiveControlActor(actor seam.LiveControlActor) error {
 
 func validateLiveControlTarget(target seam.LiveControlTarget) error {
 	for name, value := range map[string]string{
-		"operation_id": string(target.OperationID),
+		"operation_id":    string(target.OperationID),
 		"conversation_id": string(target.Conversation.ConversationID), "head_id": string(target.Conversation.HeadID),
 		"message_id": string(target.MessageID), "usage_attempt_id": string(target.UsageAttemptID),
 	} {

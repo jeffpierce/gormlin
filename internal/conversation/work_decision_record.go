@@ -31,7 +31,7 @@ func (w *WorkDispatch) RecordWorkDecision(ctx context.Context, cmd seam.SendComm
 		return nil, saved, e
 	}
 	if origin.kind == "child" {
-		stop, stopErr := readChildStopTx(ctx, w.producer, w.command.WorkOriginID)
+		stop, stopErr := readChildStop(ctx, w.producer, w.command.WorkOriginID)
 		if stopErr != nil {
 			return nil, nil, stopErr
 		}
@@ -42,7 +42,7 @@ func (w *WorkDispatch) RecordWorkDecision(ctx context.Context, cmd seam.SendComm
 	if err = w.producer.validator(ctx, w.producer.identity, w.command.ProducerRevision); err != nil {
 		return nil, nil, typedAdmissionError(err, seam.CodeRouteUnavailable, seam.PhaseRouting, "producer_resource_refused", "The work producer resource is unavailable.")
 	}
-	_, err = coordinateTx(ctx, w.command.Target.ConversationID)
+	_, err = readCoordinate(ctx, w.command.Target.ConversationID)
 	if err != nil {
 		return nil, nil, err
 	}

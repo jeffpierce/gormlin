@@ -6,14 +6,14 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Qualify is the public short-transaction authority read used by live
+// Qualify is the public authority read used by live
 // controls. Actor authorization and target qualification are separate: the
 // actor operation is never substituted for target.OperationID.
 func (s *Store) Qualify(ctx context.Context, actor seam.LiveControlActor, target seam.LiveControlTarget) (seam.LiveControlTarget, error) {
 	if s == nil {
 		return seam.LiveControlTarget{}, admissionProtocol("live_control_store", "The live-control catalog is unavailable.")
 	}
-	if err := validateLiveControlActorTx(ctx, actor); err != nil {
+	if err := authorizeLiveControlActor(ctx, actor); err != nil {
 		return seam.LiveControlTarget{}, err
 	}
 	dag, err := s.qualifyLiveControlTarget(ctx, target)
@@ -48,10 +48,10 @@ func (s *Store) qualifyLiveControlTarget(ctx context.Context, target seam.LiveCo
 			"work_origin_id", safeLogID(target.Origin.Work.WorkOriginID), "producer_kind", kind, "origin_kind", originKind,
 			"requires_dag_worker", requiresDAGWorker)
 		if requiresDAGWorker {
-			if s.qualifyWorkerTargetTx == nil {
+			if s.qualifyWorkerTarget == nil {
 				return nil, admissionProtocol("live_control_dag_qualifier", "The DAG target qualifier is unavailable.")
 			}
-			qualified, err := s.qualifyWorkerTargetTx(ctx, seam.DAGWorkerIdentity{
+			qualified, err := s.qualifyWorkerTarget(ctx, seam.DAGWorkerIdentity{
 				OperationID: target.OperationID, StandingAgentID: target.Conversation.StandingAgentID,
 				ConfigRevision: target.ConfigRevision, Origin: durableOrigin,
 			})

@@ -14,7 +14,7 @@ func (s *Store) CapturePendingInboxInterrupt(ctx context.Context, coord seam.Att
 	if s == nil || coord.ConversationID == "" || target == "" {
 		return result, producerUnavailable("inbox_interrupt_scope")
 	}
-	if _, err := coordinateTx(ctx, coord.ConversationID); err != nil {
+	if _, err := readCoordinate(ctx, coord.ConversationID); err != nil {
 		return result, err
 	}
 	f := s.flight()

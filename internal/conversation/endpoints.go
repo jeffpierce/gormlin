@@ -13,7 +13,7 @@ func (s *Store) OpenEndpoint(_ context.Context, hostID seam.OpaqueID) (seam.Surf
 	if hostID == "" {
 		return e, catalogError(seam.CodeAttachmentStale, "host_missing", "A host-owned endpoint identity is required.")
 	}
-	if s.ledger != nil {
+	if s.homes != nil {
 		if _, err := s.loadModelDefault(); err != nil {
 			return e, err
 		}
@@ -31,8 +31,8 @@ func (s *Store) OpenEndpoint(_ context.Context, hostID seam.OpaqueID) (seam.Surf
 	return e, nil
 }
 
-// endpointStateTx reports whether the endpoint is closed.
-func endpointStateTx(_ context.Context, e seam.SurfaceEndpoint) (bool, error) {
+// endpointState reports whether the endpoint is closed.
+func endpointState(_ context.Context, e seam.SurfaceEndpoint) (bool, error) {
 	live.mu.Lock()
 	defer live.mu.Unlock()
 	saved, ok := live.endpoints[e.EndpointID]
@@ -41,7 +41,7 @@ func endpointStateTx(_ context.Context, e seam.SurfaceEndpoint) (bool, error) {
 
 // CloseEndpoint closes the endpoint and every open attachment it owns.
 func (s *Store) CloseEndpoint(ctx context.Context, endpoint seam.SurfaceEndpoint) error {
-	closed, err := endpointStateTx(ctx, endpoint)
+	closed, err := endpointState(ctx, endpoint)
 	if err != nil {
 		return err
 	}

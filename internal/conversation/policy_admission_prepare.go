@@ -7,8 +7,8 @@ import (
 )
 
 // PreparePolicyAdmissionTx qualifies consent without consuming it. Usage calls
-// FinalizePolicyAdmissionTx only after recording the actual new attempt. The
-// transaction argument is unused: holds and rulings are in-process.
+// FinalizePolicyAdmissionTx only after recording the actual new attempt. Holds
+// and rulings are in-process.
 func (s *Store) PreparePolicyAdmissionTx(_ context.Context, a seam.UsageAttribution, p seam.PolicyParkPreparation) (*seam.PolicyAdmissionAuthorization, error) {
 	if s == nil || !s.policyParksEnabled {
 		return nil, policyParkMalformed("policy_admission_owner_invalid", nil)

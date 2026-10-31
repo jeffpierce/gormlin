@@ -125,7 +125,7 @@ func validateCoverageTip(ctx context.Context, target seam.GoalTarget) error {
 		if err != nil || !found {
 			return fmt.Errorf("conversation: retained goal target link is unavailable")
 		}
-		rollover, readErr := readContextRolloverTx(ctx, command)
+		rollover, readErr := readContextRollover(ctx, command)
 		if readErr != nil || rollover.CommandID != link.RolloverCommandID || rollover.Phase != "committed" || rollover.Successor == nil ||
 			rollover.Predecessor != link.Predecessor || *rollover.Successor != link.Successor || !rollover.UpdatedAt.Equal(link.CommittedAt) {
 			return fmt.Errorf("conversation: goal target rollover differs from retained link")

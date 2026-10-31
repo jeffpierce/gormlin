@@ -58,7 +58,7 @@ func (s *Store) RecoverInbox(ctx context.Context, conversationID seam.OpaqueID, 
 		// Current and adopted input share the same handoff evidence. In
 		// particular, native compaction can have been issued before a normal
 		// usage attempt was created or bound to this item.
-		handoff, err := dispatchHandoffTx(ctx, r.operation, r.attempt)
+		handoff, err := readDispatchHandoff(ctx, r.operation, r.attempt)
 		if err != nil {
 			return err
 		}

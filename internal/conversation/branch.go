@@ -10,8 +10,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// maxBranchGenerations bounds one copy so a branch stays one short writer
-// transaction; longer histories are refused with a named cause.
+// maxBranchGenerations bounds one copy; longer histories are refused with a
+// named cause.
 const maxBranchGenerations = 5000
 
 type branchPair struct {
@@ -52,10 +52,10 @@ func (s *Store) BranchConversation(ctx context.Context, cmd seam.BranchConversat
 	var route branchRoute
 	receipt := &seam.ConversationBranchReceipt{CopiedExchanges: len(pairs), CopiedBytes: copiedHistoryBytes(pairs), OmittedParts: cmd.OmittedParts}
 	result, err := s.catalogAction(ctx, "branch", cmd.CatalogActionOwner, cmd, func(ctx context.Context, r *seam.ConversationMutation) error {
-		if _, err := validateAttachmentTx(ctx, cmd.AttachmentID); err != nil {
+		if _, err := validateAttachment(ctx, cmd.AttachmentID); err != nil {
 			return err
 		}
-		origin, err := coordinateTx(ctx, cmd.ConversationID)
+		origin, err := readCoordinate(ctx, cmd.ConversationID)
 		if err != nil {
 			return err
 		}
@@ -74,44 +74,44 @@ func (s *Store) BranchConversation(ctx context.Context, cmd seam.BranchConversat
 			}
 			title = "Branch of " + facts.Title
 		}
-		root, err := parentRootTx(ctx, cmd.ConversationID)
+		root, err := parentRoot(ctx, cmd.ConversationID)
 		if err != nil {
 			return err
 		}
-		branch, err := createRootTx(ctx, origin.StandingAgentID, title)
+		branch, err := createRoot(ctx, origin.StandingAgentID, title)
 		if err != nil {
 			return err
 		}
 		if err = setConversationLineage(ctx, branch.ConversationID, root, cmd.ConversationID, branchHead); err != nil {
 			return err
 		}
-		if err := copyBranchHistoryTx(ctx, s.transcriptFiles, string(branch.ConversationID), pairs); err != nil {
+		if err := copyBranchHistory(ctx, s.transcriptFiles, string(branch.ConversationID), pairs); err != nil {
 			return err
 		}
-		attachment, err := openAttachmentTx(ctx, cmd.Endpoint, branch.ConversationID)
+		attachment, err := openAttachment(ctx, cmd.Endpoint, branch.ConversationID)
 		if err != nil {
 			return err
 		}
-		workspace, err := copyWorkspaceTx(ctx, cmd.ConversationID, branch.ConversationID)
+		workspace, err := copyWorkspace(ctx, cmd.ConversationID, branch.ConversationID)
 		if err != nil {
 			return err
 		}
-		if route, err = branchModelChoiceTx(ctx, cmd.ConversationID, branch.ConversationID); err != nil {
+		if route, err = branchModelChoice(ctx, cmd.ConversationID, branch.ConversationID); err != nil {
 			return err
 		}
 		receipt.ModelChoiceSource = route.source
 		if route.choice != nil {
 			receipt.VendorModelID = route.choice.VendorModelID
 		}
-		if receipt.SourceCheckpointGeneration, err = sourceCheckpointGenerationTx(ctx, cmd.ConversationID, cmd.ThroughGeneration); err != nil {
+		if receipt.SourceCheckpointGeneration, err = sourceCheckpointGeneration(ctx, cmd.ConversationID, cmd.ThroughGeneration); err != nil {
 			return err
 		}
 		r.Branch = receipt
-		if r.Conversation, err = coordinateTx(ctx, branch.ConversationID); err != nil {
+		if r.Conversation, err = readCoordinate(ctx, branch.ConversationID); err != nil {
 			return err
 		}
 		r.Attachment, r.Workspace = &attachment, workspace
-		return bumpCatalogRevisionTx(ctx)
+		return bumpCatalogRevision(ctx)
 	})
 	if err != nil {
 		return result, err

@@ -37,7 +37,7 @@ func (h *contextHub) checkpointsOf(conversationID seam.OpaqueID, maxGeneration i
 // checkpoint claims. Past heads are known by generation only: a generation
 // older than the current head is accepted as named.
 func validateCheckpointTarget(ctx context.Context, target seam.ContextCheckpointTarget, requireLatest bool) error {
-	current, err := coordinateTx(ctx, target.ConversationID)
+	current, err := readCoordinate(ctx, target.ConversationID)
 	var typed seam.TypedError
 	if errors.As(err, &typed) && typed.Code == seam.CodeConversationMissing {
 		return conversationMissing("context_checkpoint_head_missing")
@@ -67,7 +67,7 @@ func validateCheckpointTarget(ctx context.Context, target seam.ContextCheckpoint
 		facts.ExpectedHeadID != target.HeadID || facts.ExpectedGeneration != target.Generation {
 		return admissionConflict("context_checkpoint_dispatch", "The checkpoint target is not the exact accepted dispatch head.")
 	}
-	turns, err := readWorkingTurnsTx(ctx, string(target.OperationID))
+	turns, err := readWorkingTurns(ctx, string(target.OperationID))
 	if err != nil {
 		return err
 	}
@@ -89,7 +89,7 @@ func validateCheckpointTarget(ctx context.Context, target seam.ContextCheckpoint
 // ancestor coordinate of target and whose working source remains attributable
 // to the exact operation that produced it.
 func (s *Store) LoadContextCheckpoint(ctx context.Context, target seam.ContextCheckpointTarget) (*seam.ContextCheckpoint, error) {
-	if s == nil || s.ledger == nil {
+	if s == nil || s.homes == nil {
 		return nil, errors.New("conversation: context checkpoint store is unavailable")
 	}
 	if !boundedIdentity(string(target.ConversationID), 512) || !boundedIdentity(string(target.HeadID), 512) ||
@@ -99,7 +99,7 @@ func (s *Store) LoadContextCheckpoint(ctx context.Context, target seam.ContextCh
 	if err := validateCheckpointTarget(ctx, target, false); err != nil {
 		return nil, err
 	}
-	current, err := coordinateTx(ctx, target.ConversationID)
+	current, err := readCoordinate(ctx, target.ConversationID)
 	if err != nil {
 		return nil, err
 	}

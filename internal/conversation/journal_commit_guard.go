@@ -8,10 +8,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// guardOriginalDispatchTx prevents a late original-host write from creating
+// guardOriginalDispatch prevents a late original-host write from creating
 // competing terminal evidence after recovery already resolved the attempt.
 // An operation with no in-process intent is admissible.
-func guardOriginalDispatchTx(_ context.Context, operationID string) error {
+func guardOriginalDispatch(_ context.Context, operationID string) error {
 	in, ok := dispatchIntentFor(operationID)
 	if !ok {
 		return nil
@@ -25,11 +25,11 @@ func guardOriginalDispatchTx(_ context.Context, operationID string) error {
 // GuardDispatchEffectTx is injected into the usage owner to fence new provider
 // attempts/effects without a package cycle.
 func GuardDispatchEffectTx(ctx context.Context, operationID seam.OpaqueID) error {
-	return guardOriginalDispatchTx(ctx, string(operationID))
+	return guardOriginalDispatch(ctx, string(operationID))
 }
 
-func validateDispatchCommitTx(ctx context.Context, req CommitRequest) error {
-	if err := guardOriginalDispatchTx(ctx, req.OperationID); err != nil {
+func validateDispatchCommit(ctx context.Context, req CommitRequest) error {
+	if err := guardOriginalDispatch(ctx, req.OperationID); err != nil {
 		return err
 	}
 	for _, active := range activeIntentsFor(req.ConversationID) {

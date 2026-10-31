@@ -59,7 +59,7 @@ func (s *Store) AbandonNativeOrphan(ctx context.Context, cmd seam.OrphanReleaseC
 		return reply, err
 	}
 	frame := seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{ConversationID: cmd.ConversationID}, OperationID: cmd.OperationID, SchemaVersion: seam.SchemaNativeOrphanAbandoned, EventKey: nativeOrphanAction + ":" + string(base.ReceiptID), Payload: raw, CreatedAt: now}
-	if _, err = appendCanonicalFrameTx(ctx, frame, nil); err != nil {
+	if _, err = appendCanonicalFrame(ctx, frame, nil); err != nil {
 		return reply, err
 	}
 	s.log.Info("conversation.native_orphan.abandoned", "module", "conversation", "command_id", cmd.CommandID, "operation_id", cmd.OperationID, "receipt_id", base.ReceiptID, "head_advanced", false, "remote_outcome", "unknown")

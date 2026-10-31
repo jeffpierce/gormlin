@@ -7,10 +7,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// MigrationVersion is kept only until wave C removes the ledger; the
-// conversation package no longer owns any migration.
-const MigrationVersion = 2
-
 // StandingAgentID is the stable identity of the standing main agent.
 const StandingAgentID = "agent:prime:main"
 

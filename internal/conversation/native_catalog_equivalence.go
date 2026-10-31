@@ -16,4 +16,3 @@ func sameNativeCatalogRouteCoordinate(a, b seam.RouteModelCoordinate) bool {
 func sameNativeCatalogModelSelection(a, b seam.RouteModelIntent) bool {
 	return seam.SameRouteModelSelection(a, b)
 }
-

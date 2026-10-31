@@ -9,7 +9,7 @@ import (
 // reconcileRolloverSource settles the rollover's source operation when it is
 // still marked active but the host no longer runs it.
 func (s *Store) reconcileRolloverSource(ctx context.Context, commandID seam.OpaqueID) error {
-	view, err := readContextRolloverTx(ctx, commandID)
+	view, err := readContextRollover(ctx, commandID)
 	if err != nil {
 		return nil // no intent: the commit reports it
 	}

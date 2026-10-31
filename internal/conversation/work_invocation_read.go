@@ -17,22 +17,22 @@ type workInvocationStored struct {
 	CommandJSON, AcceptedJSON, OriginJSON, OperationID string
 }
 
-func readWorkInvocationTx(ctx context.Context, originID seam.OpaqueID) (out workInvocationStored, err error) {
-	return readInvocationTx(ctx, originID, false, "")
+func readWorkInvocation(ctx context.Context, originID seam.OpaqueID) (out workInvocationStored, err error) {
+	return readInvocation(ctx, originID, false, "")
 }
 
-func readLatestWorkInvocationTx(ctx context.Context, originID seam.OpaqueID, _ ...*TranscriptFiles) (out workInvocationStored, err error) {
-	return readInvocationTx(ctx, originID, true, "")
+func readLatestWorkInvocation(ctx context.Context, originID seam.OpaqueID, _ ...*TranscriptFiles) (out workInvocationStored, err error) {
+	return readInvocation(ctx, originID, true, "")
 }
 
-func readExactWorkInvocationTx(ctx context.Context, originID, operation seam.OpaqueID, _ ...*TranscriptFiles) (out workInvocationStored, err error) {
+func readExactWorkInvocation(ctx context.Context, originID, operation seam.OpaqueID, _ ...*TranscriptFiles) (out workInvocationStored, err error) {
 	if operation == "" {
 		return out, admissionProtocol("invocation_operation", "An exact work operation is required.")
 	}
-	return readInvocationTx(ctx, originID, false, operation)
+	return readInvocation(ctx, originID, false, operation)
 }
 
-func readInvocationTx(ctx context.Context, originID seam.OpaqueID, latest bool, operation seam.OpaqueID) (out workInvocationStored, err error) {
+func readInvocation(ctx context.Context, originID seam.OpaqueID, latest bool, operation seam.OpaqueID) (out workInvocationStored, err error) {
 	work.mu.Lock()
 	_, known := work.origins[originID]
 	list := append([]workInvocationStored(nil), work.invocations[originID]...)
@@ -85,12 +85,12 @@ func (s *Store) ReadWorkInvocation(ctx context.Context, producer *WorkProducer, 
 	if !boundedIdentity(string(originID), 512) {
 		return out, admissionProtocol("origin_id_shape", "The work origin identity is invalid.")
 	}
-	stored, err := readWorkInvocationTx(ctx, originID)
+	stored, err := readWorkInvocation(ctx, originID)
 	if err != nil {
 		return out, err
 	}
 	out = stored.Invocation
-	err = readOriginalWorkResultTx(ctx, &stored, s.transcriptFiles)
+	err = readOriginalWorkResult(ctx, &stored, s.transcriptFiles)
 	if err != nil {
 		return out, err
 	}
@@ -108,8 +108,8 @@ func (s *Store) ReadWorkInvocation(ctx context.Context, producer *WorkProducer, 
 	return out, nil
 }
 
-func readOriginalWorkResultTx(ctx context.Context, stored *workInvocationStored, _ ...*TranscriptFiles) error {
-	result, err := readAcceptedOperationResultTx(ctx, stored.Invocation.Accepted,
+func readOriginalWorkResult(ctx context.Context, stored *workInvocationStored, _ ...*TranscriptFiles) error {
+	result, err := readAcceptedOperationResult(ctx, stored.Invocation.Accepted,
 		len(stored.CommandJSON)+len(stored.AcceptedJSON)+len(stored.OriginJSON))
 	if err == nil {
 		stored.Invocation.Result = result
@@ -117,8 +117,8 @@ func readOriginalWorkResultTx(ctx context.Context, stored *workInvocationStored,
 	return err
 }
 
-// readAcceptedOperationResultTx reads the operation's canonical result frame.
-func readAcceptedOperationResultTx(_ context.Context, accepted seam.Accepted, metadataBytes int, _ ...*TranscriptFiles) (*seam.Result, error) {
+// readAcceptedOperationResult reads the operation's canonical result frame.
+func readAcceptedOperationResult(_ context.Context, accepted seam.Accepted, metadataBytes int, _ ...*TranscriptFiles) (*seam.Result, error) {
 	frame, ok := journalFrameFor(accepted.OperationID, "result")
 	if !ok {
 		return nil, nil

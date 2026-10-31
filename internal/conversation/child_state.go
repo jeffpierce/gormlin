@@ -52,7 +52,7 @@ func childLog(s *Store) *slog.Logger {
 // children returns the store's child state, reading its assignment jobs on
 // first use. A job file that cannot be read is an error at the point of cause.
 func (s *Store) children() (*childState, error) {
-	if s == nil || s.ledger == nil {
+	if s == nil || s.homes == nil {
 		return nil, admissionProtocol("child_state_unavailable", "The child assignment store is not available.")
 	}
 	childStates.mu.Lock()
@@ -68,7 +68,7 @@ func (s *Store) children() (*childState, error) {
 	if st.loaded {
 		return st, nil
 	}
-	jobs, err := s.ledger.Jobs.List(childJobKind)
+	jobs, err := s.homes.Jobs.List(childJobKind)
 	if err != nil {
 		return nil, fmt.Errorf("conversation: reading child assignment jobs: %w", err)
 	}
@@ -88,7 +88,7 @@ func (s *Store) children() (*childState, error) {
 }
 
 // LoadChildOrigins reads the child assignment jobs at boot so lookups that
-// cannot reach a Store (childConversationTx, spawnedChildConversationIDsTx)
+// cannot reach a Store (childConversation, spawnedChildConversationIDs)
 // already know the children of earlier runs.
 func (s *Store) LoadChildOrigins() error {
 	_, err := s.children()
@@ -181,7 +181,7 @@ func (s *Store) saveChildOrigin(rec childOriginRecord) error {
 	job := jobfiles.Job{ID: string(adm.WorkOriginID), Kind: childJobKind, Title: rec.Command.Title, State: jobfiles.StateRunning,
 		Owner:     jobfiles.Owner{ConversationID: string(adm.Source.ConversationID), StandingAgentID: string(adm.Child.StandingAgentID)},
 		CreatedAt: adm.CreatedAt, Body: body}
-	if err := s.ledger.Jobs.Write(job); err != nil {
+	if err := s.homes.Jobs.Write(job); err != nil {
 		return fmt.Errorf("conversation: writing child assignment job %s: %w", job.ID, err)
 	}
 	registerChildWorkOrigin(rec)
@@ -201,7 +201,7 @@ func recordChildWorkOrigin(adm seam.ChildAdmission) {
 // settleChildJob moves a child's assignment job to its final state. The job
 // stays readable after the child ends.
 func (s *Store) settleChildJob(origin seam.OpaqueID, state, cause string) {
-	jobs := s.ledger.Jobs
+	jobs := s.homes.Jobs
 	job, err := jobs.Read(string(origin))
 	if err != nil {
 		childLog(s).Error("conversation.child.job_settle_failed", "module", "conversation", "job_id", origin, "state", state, "cause", err.Error())

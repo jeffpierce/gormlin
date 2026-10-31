@@ -24,7 +24,7 @@ func (s *Store) BeginContextRollover(ctx context.Context, in seam.ContextRollove
 	}
 	hub.action.Lock()
 	defer hub.action.Unlock()
-	if existing, err := readContextRolloverTx(ctx, in.CommandID); err == nil {
+	if existing, err := readContextRollover(ctx, in.CommandID); err == nil {
 		return existing, nil
 	}
 	var predecessor seam.ConversationCoordinate
@@ -37,16 +37,16 @@ func (s *Store) BeginContextRollover(ctx context.Context, in seam.ContextRollove
 		if origin.Work == nil || accepted.OperationID != in.SourceOperationID || accepted.ConversationID == "" {
 			return seam.ContextRollover{}, catalogError(seam.CodeConversationActionConflict, "context_rollover_work_source", "An attachment-free rollover requires an accepted work-origin operation.")
 		}
-		predecessor, err = coordinateTx(ctx, accepted.ConversationID)
+		predecessor, err = readCoordinate(ctx, accepted.ConversationID)
 		if err == nil && (accepted.StandingAgentID != predecessor.StandingAgentID || accepted.ConversationHeadID != in.ExpectedHeadID || accepted.ExpectedConversationGeneration != in.ExpectedGeneration) {
 			err = catalogError(seam.CodeConversationActionConflict, "context_rollover_work_source", "The accepted work operation does not name this predecessor head.")
 		}
 		in.Attachment.ConversationID = accepted.ConversationID
 	} else {
 		var attachment seam.ConversationAttachment
-		attachment, err = validateAttachmentTx(ctx, in.Attachment.AttachmentID)
+		attachment, err = validateAttachment(ctx, in.Attachment.AttachmentID)
 		if err == nil {
-			predecessor, err = coordinateTx(ctx, attachment.ConversationID)
+			predecessor, err = readCoordinate(ctx, attachment.ConversationID)
 		}
 	}
 	if err != nil {

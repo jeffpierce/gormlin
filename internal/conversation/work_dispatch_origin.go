@@ -18,10 +18,10 @@ type dispatchOrigin struct {
 }
 
 func (w *WorkDispatch) loadOrigin(ctx context.Context) (out dispatchOrigin, err error) {
-	return loadOriginForIdentityTx(ctx, w.producer.identity, w.command.WorkOriginID)
+	return loadOriginForIdentity(ctx, w.producer.identity, w.command.WorkOriginID)
 }
 
-func loadOriginForIdentityTx(_ context.Context, identity seam.WorkProducerIdentity, originID seam.OpaqueID) (out dispatchOrigin, err error) {
+func loadOriginForIdentity(_ context.Context, identity seam.WorkProducerIdentity, originID seam.OpaqueID) (out dispatchOrigin, err error) {
 	work.mu.Lock()
 	entry, ok := work.origins[originID]
 	work.mu.Unlock()
@@ -38,9 +38,9 @@ func (w *WorkDispatch) replay(ctx context.Context) (*seam.Accepted, error) {
 		err    error
 	)
 	if w.command.Sequence > 1 {
-		stored, err = readLatestWorkInvocationTx(ctx, w.command.WorkOriginID, w.store.transcriptFiles)
+		stored, err = readLatestWorkInvocation(ctx, w.command.WorkOriginID, w.store.transcriptFiles)
 	} else {
-		stored, err = readWorkInvocationTx(ctx, w.command.WorkOriginID)
+		stored, err = readWorkInvocation(ctx, w.command.WorkOriginID)
 	}
 	if err != nil {
 		var typed seam.TypedError

@@ -14,7 +14,7 @@ func (s *Store) Begin(ctx context.Context, req seam.LiveControlBegin) (out seam.
 	if err = validateLiveControlRequest(req); err != nil {
 		return out, err
 	}
-	if err = validateLiveControlActorTx(ctx, req.Actor); err != nil {
+	if err = authorizeLiveControlActor(ctx, req.Actor); err != nil {
 		return seam.LiveControlCommand{}, err
 	}
 	f := s.flight()

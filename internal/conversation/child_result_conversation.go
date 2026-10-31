@@ -8,15 +8,15 @@ import (
 
 // A later child conversation turn has its own accepted operation and result.
 // It is a supplemental source, never a second invocation for the work origin.
-func resolveConversationResultTx(ctx context.Context, producer *WorkProducer, evidence childOriginEvidence, out *seam.ChildResultObservation) error {
-	registered, err := registeredWorkInvocationTx(ctx, out.Source.OperationID)
+func resolveConversationResult(ctx context.Context, producer *WorkProducer, evidence childOriginEvidence, out *seam.ChildResultObservation) error {
+	registered, err := registeredWorkInvocation(ctx, out.Source.OperationID)
 	if err != nil {
 		return err
 	}
 	if registered {
 		return admissionProtocol("child_conversation_registered_invocation", "A registered work invocation must use its provider result source.")
 	}
-	original, err := readWorkInvocationTx(ctx, out.ChildWorkOriginID)
+	original, err := readWorkInvocation(ctx, out.ChildWorkOriginID)
 	if err != nil {
 		return err
 	}
@@ -28,10 +28,10 @@ func resolveConversationResultTx(ctx context.Context, producer *WorkProducer, ev
 	if err != nil {
 		return err
 	}
-	if err = qualifyConversationResultAnchorTx(ctx, producer.identity, out.ChildWorkOriginID, accepted, producer.store.transcriptFiles); err != nil {
+	if err = qualifyConversationResultAnchor(ctx, out.ChildWorkOriginID, accepted); err != nil {
 		return err
 	}
-	result, err := readAcceptedOperationResultTx(ctx, accepted, 0, producer.store.transcriptFiles)
+	result, err := readAcceptedOperationResult(ctx, accepted, 0, producer.store.transcriptFiles)
 	if err != nil {
 		return err
 	}

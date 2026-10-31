@@ -40,7 +40,7 @@ func (s *Store) SetWindowConversationState(ctx context.Context, endpoint seam.Su
 	if err != nil {
 		return seam.WindowConversationStateReceipt{}, err
 	}
-	state, err := readWindowStateTx(ctx, endpoint)
+	state, err := readWindowState(ctx, endpoint)
 	if err != nil {
 		return seam.WindowConversationStateReceipt{}, err
 	}

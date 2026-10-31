@@ -2,25 +2,22 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// catalogReader is the read handle other conversation files still pass around
-// (wave C removes it). The catalog reads below ignore it: their state is the
-// in-process hub and the conversation transcripts.
+// catalogError builds a typed catalog refusal.
 func catalogError(code seam.Code, reason, message string) error {
 	return seam.TypedError{Code: code, Phase: seam.PhaseValidation, Retryability: seam.RetryReconcileFirst,
 		Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone, Presentation: seam.PresentationUserAction,
 		Message: message, UnderlyingCause: seam.UnderlyingCause{Source: "internal/conversation", Type: reason}}
 }
 
-// coordinateTx reads a conversation's owner and current head from its transcript.
-func coordinateTx(ctx context.Context, id seam.OpaqueID) (seam.ConversationCoordinate, error) {
+// readCoordinate reads a conversation's owner and current head from its transcript.
+func readCoordinate(ctx context.Context, id seam.OpaqueID) (seam.ConversationCoordinate, error) {
 	var c seam.ConversationCoordinate
-	l := hub.boundLedger()
+	l := hub.boundHomes()
 	if l == nil {
 		return c, errors.New("conversation: catalog is not bound to a data root")
 	}
@@ -43,30 +40,30 @@ func standingRouteOf(ctx context.Context, key string) (seam.StandingRoute, error
 		return r, err
 	}
 	r = seam.StandingRoute{RouteID: hr.id, RouteKey: string(hr.key), Revision: hr.revision}
-	r.Target, err = coordinateTx(ctx, hr.conversation)
+	r.Target, err = readCoordinate(ctx, hr.conversation)
 	return r, err
 }
 
-// routeTx reads the prime standing route; sql.ErrNoRows means none was set.
-func routeTx(ctx context.Context) (seam.StandingRoute, error) {
+// readStandingRoute reads the prime standing route; errNotFound means none was set.
+func readStandingRoute(ctx context.Context) (seam.StandingRoute, error) {
 	return standingRouteOf(ctx, StandingAgentID)
 }
 
-func catalogRevisionTx(context.Context) (int64, error) {
+func readCatalogRevision(context.Context) (int64, error) {
 	return hub.catalogRevision(), nil
 }
 
-// agentMainTx reports whether conversationID is the addressed agent's route target.
-func agentMainTx(_ context.Context, agentID, conversationID seam.OpaqueID) (bool, error) {
+// agentMain reports whether conversationID is the addressed agent's route target.
+func agentMain(_ context.Context, agentID, conversationID seam.OpaqueID) (bool, error) {
 	hr, err := hub.route(string(agentID))
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, errNotFound) {
 		return false, nil
 	}
 	return err == nil && hr.conversation == conversationID, err
 }
 
-// bumpCatalogRevisionTx advances the in-process catalog revision.
-func bumpCatalogRevisionTx(_ context.Context) error {
+// bumpCatalogRevision advances the in-process catalog revision.
+func bumpCatalogRevision(_ context.Context) error {
 	hub.bumpCatalog()
 	return nil
 }

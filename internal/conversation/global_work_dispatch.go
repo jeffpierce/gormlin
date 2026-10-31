@@ -85,7 +85,7 @@ func (s *Store) readGlobalWorkCandidates(ctx context.Context) ([]globalWorkCandi
 			continue
 		}
 		if len(out) >= maxGlobalWorkCandidates {
-			return nil, fmt.Errorf("global work compatibility read exceeded bound %d", maxGlobalWorkCandidates)
+			return nil, fmt.Errorf("global work candidate read exceeded bound %d", maxGlobalWorkCandidates)
 		}
 		out = append(out, candidate)
 	}
@@ -135,7 +135,7 @@ func (s *Store) observeDispatch(candidates []globalWorkCandidate, activity globa
 
 // readIndependentDAGHolds counts held DAG runs from their job files.
 func (s *Store) readIndependentDAGHolds(_ context.Context) (int, error) {
-	jobs, err := s.ledger.Jobs.List("dag")
+	jobs, err := s.homes.Jobs.List("dag")
 	if err != nil {
 		return 0, fmt.Errorf("global work dag-job read: %w", err)
 	}

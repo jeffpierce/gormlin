@@ -8,7 +8,7 @@ import (
 )
 
 func validateProducerParent(ctx context.Context, identity seam.WorkProducerIdentity, cmd seam.ChildCreateCommand) error {
-	current, err := coordinateTx(ctx, identity.ConversationID)
+	current, err := readCoordinate(ctx, identity.ConversationID)
 	if err != nil {
 		return err
 	}
@@ -45,7 +45,7 @@ func validateParentOrigin(_ context.Context, id *seam.OpaqueID, parent seam.Conv
 	return conversationMissing("parent_work_origin_missing")
 }
 
-func parentRootTx(ctx context.Context, id seam.OpaqueID) (seam.OpaqueID, error) {
+func parentRoot(ctx context.Context, id seam.OpaqueID) (seam.OpaqueID, error) {
 	return joinConversationRoot(ctx, id)
 }
 
@@ -123,7 +123,7 @@ func safeLogID(id seam.OpaqueID) string {
 
 // Child ownership belongs to its conversation, including later inbox
 // operations. It does not disappear when a follow-up has no Work invocation.
-func childConversationTx(_ context.Context, conversation seam.OpaqueID) (bool, error) {
+func childConversation(_ context.Context, conversation seam.OpaqueID) (bool, error) {
 	for _, rec := range allLoadedChildOrigins() {
 		if rec.Admission.Child.ConversationID == conversation {
 			return true, nil

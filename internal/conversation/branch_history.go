@@ -8,13 +8,13 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// copyBranchHistoryTx writes the copied pairs into the new conversation with
+// copyBranchHistory writes the copied pairs into the new conversation with
 // fresh message and head identities, one head per copied generation. As for
 // a committed turn, bodies go to the conversation's transcript file and the
-// ledger keeps only references; without transcript files the body stays in
-// the message row. The copies carry no operation, receipt or admission time:
+// transcript file holds the body. The copies carry no operation, receipt or
+// admission time:
 // those belong to the source turn that produced them.
-func copyBranchHistoryTx(ctx context.Context, files *TranscriptFiles, conversationID string, pairs []branchPair) error {
+func copyBranchHistory(ctx context.Context, files *TranscriptFiles, conversationID string, pairs []branchPair) error {
 	if len(pairs) == 0 {
 		return nil
 	}

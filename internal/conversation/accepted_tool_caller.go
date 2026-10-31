@@ -21,7 +21,7 @@ func (s *Store) readAcceptedToolCaller(ctx context.Context, actor seam.LiveContr
 	if actor.Endpoint != nil || actor.OperationID == "" {
 		return seam.Accepted{}, admissionProtocol("accepted_tool_actor", "An accepted agent operation is required.")
 	}
-	if err := validateLiveControlActorReadTx(ctx, actor); err != nil {
+	if err := validateLiveControlActorRead(ctx, actor); err != nil {
 		return seam.Accepted{}, err
 	}
 	accepted, _, err := readAcceptedDispatch(ctx, actor.OperationID)

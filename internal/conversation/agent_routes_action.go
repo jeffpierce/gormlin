@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"time"
 
@@ -33,24 +32,24 @@ func (s *Store) SelectAgentRoute(ctx context.Context, cmd seam.SelectAgentRouteC
 	}
 	hub.action.Lock()
 	defer hub.action.Unlock()
-	snapshot, err := activeConfigTx(ctx)
+	snapshot, err := activeConfig(ctx)
 	if err != nil {
 		return result, err
 	}
 	if s.standingAuthority != nil && snapshot.Revision != preparedRevision {
 		return result, catalogError(seam.CodeConfigStale, "agent_config_changed", "Agent configuration changed before route selection. Refresh and try again.")
 	}
-	definition, err := s.configResolveEnabledAgentTx(ctx, snapshot.Revision, cmd.StandingAgentID, preparedAgent)
+	definition, err := s.configResolveEnabledAgent(ctx, snapshot.Revision, cmd.StandingAgentID, preparedAgent)
 	if err != nil {
 		return result, err
 	}
 	if definition == nil || !definition.Enabled {
 		return result, catalogError(seam.CodeAgentDisabled, "agent_disabled", "This standing-agent is disabled or unconfigured.")
 	}
-	if _, routeErr := agentRouteTx(ctx, cmd.StandingAgentID); routeErr != nil && !errors.Is(routeErr, sql.ErrNoRows) {
+	if _, routeErr := agentRoute(ctx, cmd.StandingAgentID); routeErr != nil && !errors.Is(routeErr, errNotFound) {
 		return result, routeErr
 	}
-	target, err := coordinateTx(ctx, cmd.ConversationID)
+	target, err := readCoordinate(ctx, cmd.ConversationID)
 	if err != nil {
 		return result, err
 	}
@@ -68,8 +67,8 @@ func (s *Store) SelectAgentRoute(ctx context.Context, cmd seam.SelectAgentRouteC
 	return result, nil
 }
 
-func (s *Store) configResolveEnabledAgentTx(ctx context.Context, revision uint64, id seam.OpaqueID, prepared *config.PreparedStandingAgent) (*seam.StandingAgentDefinition, error) {
-	definition, err := s.verifyAgentDefinitionTx(ctx, revision, id, prepared)
+func (s *Store) configResolveEnabledAgent(ctx context.Context, revision uint64, id seam.OpaqueID, prepared *config.PreparedStandingAgent) (*seam.StandingAgentDefinition, error) {
+	definition, err := s.verifyAgentDefinition(ctx, revision, id, prepared)
 	if err != nil {
 		return nil, err
 	}

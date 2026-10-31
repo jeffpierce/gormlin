@@ -26,7 +26,7 @@ func (s *Store) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam.Inb
 	}
 	// The conversation is the admission authority. A moving head,
 	// active operation, or attached UI revision does not invalidate a correction.
-	coord, err := coordinateTx(ctx, cmd.ConversationID)
+	coord, err := readCoordinate(ctx, cmd.ConversationID)
 	if err != nil {
 		return seam.InboxItem{}, err
 	}

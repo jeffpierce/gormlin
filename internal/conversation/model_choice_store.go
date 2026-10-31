@@ -63,10 +63,10 @@ type modelDefaultSetting struct {
 }
 
 // loadModelDefault reads settings.json's model_default section and caches it
-// for the Tx-style readers that have no Store.
+// for readers that have no Store.
 func (s *Store) loadModelDefault() (*seam.RouteModelIntent, error) {
 	var setting modelDefaultSetting
-	if _, err := s.ledger.Settings.Read(modelDefaultSection, &setting); err != nil {
+	if _, err := s.homes.Settings.Read(modelDefaultSection, &setting); err != nil {
 		return nil, err
 	}
 	modelDefaultMu.Lock()
@@ -79,7 +79,7 @@ func (s *Store) loadModelDefault() (*seam.RouteModelIntent, error) {
 }
 
 func (s *Store) saveModelDefault(choice seam.RouteModelIntent) error {
-	if err := s.ledger.Settings.Write(modelDefaultSection, modelDefaultSetting{RouteModel: routeModelIntentPointer(choice)}); err != nil {
+	if err := s.homes.Settings.Write(modelDefaultSection, modelDefaultSetting{RouteModel: routeModelIntentPointer(choice)}); err != nil {
 		return err
 	}
 	modelDefaultMu.Lock()

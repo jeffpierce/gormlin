@@ -28,7 +28,7 @@ func (s *Store) SubmitDiscordInbox(ctx context.Context, admission seam.DiscordIn
 	if err != nil {
 		return out, err
 	}
-	attachment, err := openAttachmentTx(ctx, admission.Endpoint, target.ConversationID)
+	attachment, err := openAttachment(ctx, admission.Endpoint, target.ConversationID)
 	if err != nil {
 		return out, err
 	}
@@ -80,7 +80,7 @@ func validateDiscordAdmission(a seam.DiscordInboxAdmission) error {
 func discordTarget(ctx context.Context, a seam.DiscordInboxAdmission) (seam.ConversationCoordinate, error) {
 	intent := a.Source.RouteIntent
 	if intent == nil || (intent.RemoteMessageID == "" && intent.RemoteThreadID == "") {
-		main, err := routeTx(ctx)
+		main, err := readStandingRoute(ctx)
 		return main.Target, err
 	}
 	if err := registerLoadedDiscordRoutes(); err != nil {
@@ -92,7 +92,7 @@ func discordTarget(ctx context.Context, a seam.DiscordInboxAdmission) (seam.Conv
 	message, haveMessage := st.messages[discordRouteKey{string(a.Source.IntegrationID), a.Source.BotID, a.Source.DMChannelID, intent.RemoteMessageID}]
 	st.mu.Unlock()
 	if intent.RemoteThreadID != "" && haveThread {
-		return coordinateTx(ctx, thread.conversation)
+		return readCoordinate(ctx, thread.conversation)
 	}
 	if intent.RemoteMessageID == "" {
 		if intent.RemoteThreadID != "" {
@@ -103,7 +103,7 @@ func discordTarget(ctx context.Context, a seam.DiscordInboxAdmission) (seam.Conv
 	if !haveMessage {
 		return seam.ConversationCoordinate{}, admissionProtocol("discord_route_unknown", "The referenced Discord message is not mapped to a saved Gormlin conversation.")
 	}
-	return coordinateTx(ctx, message.conversation)
+	return readCoordinate(ctx, message.conversation)
 }
 
 func bindDiscordThread(source seam.DiscordSourceEvent, target seam.ConversationCoordinate, attachment seam.ConversationAttachment) error {
@@ -120,11 +120,11 @@ func bindDiscordThread(source seam.DiscordSourceEvent, target seam.ConversationC
 
 func (s *Store) readDiscordDuplicate(ctx context.Context, endpoint seam.SurfaceEndpoint, itemID, conversationID seam.OpaqueID) (seam.DiscordInboxReceipt, error) {
 	var out seam.DiscordInboxReceipt
-	target, err := coordinateTx(ctx, conversationID)
+	target, err := readCoordinate(ctx, conversationID)
 	if err != nil {
 		return out, err
 	}
-	attachment, err := openAttachmentTx(ctx, endpoint, target.ConversationID)
+	attachment, err := openAttachment(ctx, endpoint, target.ConversationID)
 	if err != nil {
 		return out, err
 	}

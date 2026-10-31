@@ -17,7 +17,7 @@ func (s *Store) archiveFiles() (*TranscriptFiles, error) { return settledFiles(s
 
 // conversationKind says what an operator would call the conversation.
 func conversationKind(ctx context.Context, f conversationFacts) string {
-	if spawned, err := spawnedChildConversationIDsTx(ctx); err == nil {
+	if spawned, err := spawnedChildConversationIDs(ctx); err == nil {
 		if _, ok := spawned[f.ConversationID]; ok {
 			return "child"
 		}

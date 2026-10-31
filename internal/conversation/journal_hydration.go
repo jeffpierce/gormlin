@@ -11,11 +11,11 @@ import (
 func (s *Store) HydrateConversation(ctx context.Context, coord seam.AttachmentCoordinate) (seam.ConversationHydration, error) {
 	var out seam.ConversationHydration
 	var err error
-	out.Attachment, err = validateAttachmentTx(ctx, coord.AttachmentID)
+	out.Attachment, err = validateAttachment(ctx, coord.AttachmentID)
 	if err != nil {
 		return out, err
 	}
-	transcript, err := loadTranscriptTx(ctx, string(coord.ConversationID), s.transcriptFiles)
+	transcript, err := loadTranscript(ctx, string(coord.ConversationID), s.transcriptFiles)
 	if err != nil {
 		return out, err
 	}
@@ -25,20 +25,20 @@ func (s *Store) HydrateConversation(ctx context.Context, coord seam.AttachmentCo
 	}
 	out.SnapshotSequence = journalLatestSequence(string(coord.ConversationID))
 	preference := s.readAgentModelPreference(ctx, coord.Endpoint, coord.ConversationID)
-	choice, err := readModelChoiceTx(ctx, "", coord.ConversationID, preference, s.log)
+	choice, err := readModelChoice(ctx, "", coord.ConversationID, preference, s.log)
 	if err != nil {
 		return out, err
 	}
 	out.ModelChoice = &choice
 	// Bound hydration explicitly; no silent truncation of an unfinished run.
-	out.PendingFrames, err = readFramesTx(ctx, coord.ConversationID, 0, 10000, true)
+	out.PendingFrames, err = readFrames(ctx, coord.ConversationID, 0, 10000, true)
 	if err != nil {
 		return out, err
 	}
 	if err := hydrateResultFramesFromReader(ctx, s.transcriptFiles, out.PendingFrames); err != nil {
 		return out, err
 	}
-	out.Dispatches, err = dispatchStatesTx(ctx, coord)
+	out.Dispatches, err = dispatchStates(ctx, coord)
 	if err != nil {
 		return out, err
 	}

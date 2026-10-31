@@ -23,7 +23,7 @@ func (s *Store) ReadChildOutcomeSources(ctx context.Context, producer *WorkProdu
 	if limit < 1 || limit > 100 {
 		return out, admissionProtocol("source_page_limit", "The child source page limit is invalid.")
 	}
-	if _, err = s.childOriginEvidenceTx(ctx, producer, origin); err != nil {
+	if _, err = s.readChildOriginEvidence(ctx, producer, origin); err != nil {
 		return out, err
 	}
 	// The sources other owners retain (provider result, decision, recovery,
@@ -83,5 +83,5 @@ func (s *Store) ReadConversationCoordinate(ctx context.Context, id seam.OpaqueID
 	if !boundedIdentity(string(id), 512) {
 		return seam.ConversationCoordinate{}, admissionProtocol("coordinate_identity", "The conversation identity is invalid.")
 	}
-	return coordinateTx(ctx, id)
+	return readCoordinate(ctx, id)
 }

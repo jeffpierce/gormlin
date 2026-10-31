@@ -71,7 +71,7 @@ func (s *Store) ReadAgentPresencePage(ctx context.Context, agents []seam.OpaqueI
 // choosing among historical rows. A closed endpoint remains observable as
 // expired.
 func (s *Store) ReadAgentPresenceRegistration(ctx context.Context, id seam.OpaqueID) (seam.AgentPresenceView, error) {
-	return readPresenceTx(ctx, id)
+	return readPresence(ctx, id)
 }
 
 var _ seam.AgentPresenceStore = (*Store)(nil)

@@ -20,10 +20,10 @@ func recordOperationAcceptedAt(operationID, at string) {
 	}
 }
 
-// operationAcceptedAtTx returns the original admission timestamp recorded by
+// operationAcceptedAt returns the original admission timestamp recorded by
 // recordOperationAcceptedAt. An operation whose admission this process never
 // saw (for example one recovered from a transcript) takes the terminal write time.
-func operationAcceptedAtTx(_ context.Context, operationID, terminalAt string) (string, error) {
+func operationAcceptedAt(_ context.Context, operationID, terminalAt string) (string, error) {
 	acceptedAtMu.Lock()
 	defer acceptedAtMu.Unlock()
 	if at, ok := acceptedAt[operationID]; ok {

@@ -43,10 +43,10 @@ type rolloverBootstrap struct {
 // the process; only the standing routes, workspaces and saved window tabs are
 // mirrored to settings.json. The package-level instance is bound by NewStore.
 type contextHub struct {
-	mu     sync.Mutex
-	action sync.Mutex // one catalog action at a time
-	ledger *homes.Homes
-	log    *slog.Logger
+	mu        sync.Mutex
+	action    sync.Mutex // one catalog action at a time
+	dataHomes *homes.Homes
+	log       *slog.Logger
 
 	authority *config.Authority
 
@@ -72,15 +72,15 @@ type endpointKey struct {
 
 var hub = &contextHub{}
 
-// bind attaches the hub to a ledger (for its homes). A different ledger is a
+// bind attaches the hub to the data root homes. Different homes are a
 // different data root: the in-process state starts over.
 func (h *contextHub) bind(l *homes.Homes, log *slog.Logger) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.ledger == l && h.routes != nil {
+	if h.dataHomes == l && h.routes != nil {
 		return
 	}
-	h.ledger, h.log = l, log
+	h.dataHomes, h.log = l, log
 	h.catalogRev = 1
 	h.routes, h.routesLoaded = map[string]*hubRoute{}, false
 	h.presentation = map[presentationKey]presentationState{}
@@ -97,10 +97,10 @@ func (h *contextHub) bind(l *homes.Homes, log *slog.Logger) {
 	h.log.Info("conversation: context hub bound", "module", "conversation", "catalog_revision", h.catalogRev)
 }
 
-// homes returns the data root's homes. ledger.Homes panics until UseHomes ran;
+// homes returns the data root homes. The homes constructor panics until UseHomes ran;
 // that boot-order mistake is reported as the error it is.
 func (h *contextHub) homes() (hs *homes.Homes, err error) {
-	if h.ledger == nil {
+	if h.dataHomes == nil {
 		return nil, fmt.Errorf("conversation: context hub is not bound to a data root (NewStore was not called)")
 	}
 	defer func() {
@@ -108,7 +108,7 @@ func (h *contextHub) homes() (hs *homes.Homes, err error) {
 			hs, err = nil, fmt.Errorf("conversation: data root homes unavailable: %v", r)
 		}
 	}()
-	return h.ledger, nil
+	return h.dataHomes, nil
 }
 
 func (h *contextHub) bumpCatalog() int64 {
@@ -124,10 +124,10 @@ func (h *contextHub) catalogRevision() int64 {
 	return h.catalogRev
 }
 
-func (h *contextHub) boundLedger() *homes.Homes {
+func (h *contextHub) boundHomes() *homes.Homes {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.ledger
+	return h.dataHomes
 }
 
 func (h *contextHub) setAuthority(a *config.Authority) {

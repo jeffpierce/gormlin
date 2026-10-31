@@ -56,7 +56,7 @@ func (s *Store) ReadPendingWakes(ctx context.Context, standingAgentID, conversat
 	if limit < 1 || limit > maxPendingWakeLimit {
 		return out, admissionProtocol("pending_wake_limit", "Pending wake page size must be between 1 and 100.")
 	}
-	target, err := coordinateTx(ctx, conversationID)
+	target, err := readCoordinate(ctx, conversationID)
 	if err != nil {
 		return out, err
 	}

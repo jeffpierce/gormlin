@@ -22,7 +22,7 @@ func (s *Store) EnqueueDiscordFrames(ctx context.Context, endpoint seam.SurfaceE
 	if pending := readDiscordPending(endpoint, destination); pending != nil {
 		return append(out, *pending), nil
 	}
-	main, err := routeTx(ctx)
+	main, err := readStandingRoute(ctx)
 	if err != nil {
 		return out, err
 	}

@@ -17,9 +17,9 @@ func (s *Store) RefreshNativeCatalog(ctx context.Context, cmd seam.NativeCatalog
 	return s.catalogAction(ctx, nativeCatalogAction, owner, cmd, func(ctx context.Context, result *seam.ConversationMutation) error {
 		switch cmd.Action {
 		case "prepare":
-			return s.prepareNativeCatalogTx(ctx, cmd, snapshot, result)
+			return s.prepareNativeCatalog(ctx, cmd, snapshot, result)
 		case "cancel":
-			return s.cancelNativeCatalogTx(ctx, cmd, result)
+			return s.cancelNativeCatalog(ctx, cmd, result)
 		default:
 			return catalogError(seam.CodeProtocolUnqualified, "native_refresh_action", "The native catalog refresh action is invalid.")
 		}
@@ -32,8 +32,8 @@ func (s *Store) LoadNativeCatalogAction(_ context.Context, _ seam.NativeCatalogC
 	return nil, nil
 }
 
-func (s *Store) prepareNativeCatalogTx(ctx context.Context, cmd seam.NativeCatalogCommand, snapshot seam.NativeCatalogSnapshot, result *seam.ConversationMutation) error {
-	candidate, err := qualifyNativeCatalogTx(ctx, cmd.NativeCatalogQuery, snapshot)
+func (s *Store) prepareNativeCatalog(ctx context.Context, cmd seam.NativeCatalogCommand, snapshot seam.NativeCatalogSnapshot, result *seam.ConversationMutation) error {
+	candidate, err := qualifyNativeCatalog(ctx, cmd.NativeCatalogQuery, snapshot)
 	if err != nil {
 		return err
 	}
@@ -63,25 +63,25 @@ func (s *Store) prepareNativeCatalogTx(ctx context.Context, cmd seam.NativeCatal
 	return nil
 }
 
-func (s *Store) cancelNativeCatalogTx(ctx context.Context, cmd seam.NativeCatalogCommand, result *seam.ConversationMutation) error {
+func (s *Store) cancelNativeCatalog(ctx context.Context, cmd seam.NativeCatalogCommand, result *seam.ConversationMutation) error {
 	if cmd.RefreshCommandID == "" {
 		return nativeCatalogStale("refresh_command_missing", "The pending native catalog refresh command is required.")
 	}
-	stored, err := loadNativeCatalogRefreshByCommandTx(ctx, cmd.RefreshCommandID)
+	stored, err := loadNativeCatalogRefreshByCommand(ctx, cmd.RefreshCommandID)
 	if err != nil {
 		return nativeCatalogStale("refresh_missing", "The pending native catalog refresh no longer exists.")
 	}
 	if stored.state != "pending" {
 		return nativeCatalogStale("refresh_not_pending", "The pending native catalog refresh is no longer pending.")
 	}
-	attachment, err := validateAttachmentTx(ctx, cmd.AttachmentCoordinate.AttachmentID)
+	attachment, err := validateAttachment(ctx, cmd.AttachmentCoordinate.AttachmentID)
 	if err != nil {
 		return err
 	}
 	if !finishNativeCatalogRefresh(cmd.RefreshCommandID, "cancelled", "") {
 		return nativeCatalogStale("refresh_race", "The pending native catalog refresh changed before cancellation.")
 	}
-	conversation, err := coordinateTx(ctx, cmd.ConversationID)
+	conversation, err := readCoordinate(ctx, cmd.ConversationID)
 	if err != nil {
 		return err
 	}

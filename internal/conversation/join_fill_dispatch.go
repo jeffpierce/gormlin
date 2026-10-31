@@ -59,7 +59,7 @@ func settleInactiveWorkOperation(ctx context.Context, s *Store, op string) error
 	if !ok || !in.Active {
 		return nil
 	}
-	if err := settleInterruptedTx(ctx, intentToInterrupted(in), "conversation.journal", "dispatch_not_in_flight",
+	if err := settleInterrupted(ctx, intentToInterrupted(in), "conversation.journal", "dispatch_not_in_flight",
 		"The prior work operation is no longer active in this host."); err != nil {
 		return err
 	}

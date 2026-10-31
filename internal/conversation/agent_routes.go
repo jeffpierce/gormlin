@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"sort"
@@ -13,8 +12,8 @@ import (
 
 const agentRouteAction = "agent-route-select"
 
-// agentRouteTx reads one standing agent's route; sql.ErrNoRows means none was set.
-func agentRouteTx(ctx context.Context, id seam.OpaqueID) (seam.StandingRoute, error) {
+// agentRoute reads one standing agent's route; errNotFound means none was set.
+func agentRoute(ctx context.Context, id seam.OpaqueID) (seam.StandingRoute, error) {
 	if id == "" || !boundedIdentity(string(id), 512) {
 		return seam.StandingRoute{}, catalogError(seam.CodeAgentUnavailable, "agent_route_identity_invalid", "The standing-agent route identity is invalid.")
 	}
@@ -25,8 +24,8 @@ func agentRouteTx(ctx context.Context, id seam.OpaqueID) (seam.StandingRoute, er
 // ReadAgentRoute resolves one exact route and its current head. It never
 // consults Main, GUI selection, recency or provider state.
 func (s *Store) ReadAgentRoute(ctx context.Context, id seam.OpaqueID) (seam.StandingRoute, error) {
-	route, err := agentRouteTx(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) {
+	route, err := agentRoute(ctx, id)
+	if errors.Is(err, errNotFound) {
 		return seam.StandingRoute{}, catalogError(seam.CodeAgentUnavailable, "agent_route_missing", "The standing-agent has no canonical conversation route.")
 	}
 	return route, err
@@ -50,8 +49,8 @@ func (s *Store) ReadAgentRoutes(ctx context.Context, ids []seam.OpaqueID) (int64
 			return 0, nil, nil, catalogError(seam.CodeProtocolUnqualified, "agent_route_duplicate", "The standing-agent route list contains a duplicate identity.")
 		}
 		seen[id] = struct{}{}
-		route, routeErr := agentRouteTx(ctx, id)
-		if errors.Is(routeErr, sql.ErrNoRows) {
+		route, routeErr := agentRoute(ctx, id)
+		if errors.Is(routeErr, errNotFound) {
 			unavailable[id] = "agent_route_missing"
 			continue
 		}
@@ -88,7 +87,7 @@ func agentRouteFailureReason(err error, fallback string) string {
 func (s *Store) EnsureConfiguredAgentRoutes(ctx context.Context) (out seam.AgentRouteEnsureReport, err error) {
 	hub.action.Lock()
 	defer hub.action.Unlock()
-	snapshot, err := activeConfigTx(ctx)
+	snapshot, err := activeConfig(ctx)
 	if err != nil {
 		return out, err
 	}
@@ -112,7 +111,7 @@ func (s *Store) EnsureConfiguredAgentRoutes(ctx context.Context) (out seam.Agent
 			refuse(id, agentRouteFailureReason(prepareFailures[rawID], "agent_definition_read_failed"))
 			continue
 		}
-		definition, resolveErr := s.verifyAgentDefinitionTx(ctx, snapshot.Revision, id, preparedAgents[rawID])
+		definition, resolveErr := s.verifyAgentDefinition(ctx, snapshot.Revision, id, preparedAgents[rawID])
 		if resolveErr != nil {
 			if err := ctx.Err(); err != nil {
 				return out, err
@@ -133,18 +132,18 @@ func (s *Store) EnsureConfiguredAgentRoutes(ctx context.Context) (out seam.Agent
 				"standing_agent_id", id, "config_revision", snapshot.Revision, "cause", "agent_not_standing")
 			continue
 		}
-		_, routeErr := agentRouteTx(ctx, id)
+		_, routeErr := agentRoute(ctx, id)
 		if routeErr == nil {
 			continue
 		}
-		if !errors.Is(routeErr, sql.ErrNoRows) {
+		if !errors.Is(routeErr, errNotFound) {
 			if err := ctx.Err(); err != nil {
 				return out, err
 			}
 			refuse(id, agentRouteFailureReason(routeErr, "agent_route_read_failed"))
 			continue
 		}
-		candidates, candidateErr := rootCandidatesTx(ctx, id)
+		candidates, candidateErr := rootCandidates(ctx, id)
 		if candidateErr != nil {
 			if err := ctx.Err(); err != nil {
 				return out, err
@@ -156,7 +155,7 @@ func (s *Store) EnsureConfiguredAgentRoutes(ctx context.Context) (out seam.Agent
 		case 0:
 			refuse(id, "no_canonical_root")
 		case 1:
-			coordinate, coordinateErr := coordinateTx(ctx, candidates[0])
+			coordinate, coordinateErr := readCoordinate(ctx, candidates[0])
 			if coordinateErr != nil {
 				if err := ctx.Err(); err != nil {
 					return out, err
@@ -177,16 +176,16 @@ func (s *Store) EnsureConfiguredAgentRoutes(ctx context.Context) (out seam.Agent
 	return out, nil
 }
 
-// ensureAgentRouteForConversationTx gives a non-prime agent its first route.
-func ensureAgentRouteForConversationTx(ctx context.Context, coordinate seam.ConversationCoordinate) error {
+// ensureAgentRouteForConversation gives a non-prime agent its first route.
+func ensureAgentRouteForConversation(ctx context.Context, coordinate seam.ConversationCoordinate) error {
 	if coordinate.StandingAgentID == "" || coordinate.StandingAgentID == seam.OpaqueID(StandingAgentID) {
 		return nil
 	}
-	_, err := agentRouteTx(ctx, coordinate.StandingAgentID)
+	_, err := agentRoute(ctx, coordinate.StandingAgentID)
 	if err == nil {
 		return nil
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
+	if !errors.Is(err, errNotFound) {
 		return err
 	}
 	_, _, err = hub.setRoute(string(coordinate.StandingAgentID), coordinate.ConversationID)

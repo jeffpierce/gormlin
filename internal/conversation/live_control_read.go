@@ -2,28 +2,25 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// loadLiveControlTx returns a copy of one in-process command, sql.ErrNoRows
-// when it is unknown. The q parameter is unused (wave C removes it).
-func loadLiveControlTx(_ context.Context, _ interface {
-	QueryRow(context.Context, string, ...any) *sql.Row
-}, actor seam.LiveControlActor, commandID seam.OpaqueID) (seam.LiveControlCommand, error) {
+// loadLiveControl returns a copy of one in-process command, errNotFound
+// when it is unknown.
+func loadLiveControl(actor seam.LiveControlActor, commandID seam.OpaqueID) (seam.LiveControlCommand, error) {
 	f := processFlight
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.loadLiveLocked(actor, commandID)
 }
 
-// loadLiveLocked is loadLiveControlTx with f.mu held.
+// loadLiveLocked is loadLiveControl with f.mu held.
 func (f *flightMemory) loadLiveLocked(actor seam.LiveControlActor, commandID seam.OpaqueID) (seam.LiveControlCommand, error) {
 	rec, ok := f.live[commandID]
 	if !ok {
-		return seam.LiveControlCommand{}, sql.ErrNoRows
+		return seam.LiveControlCommand{}, errNotFound
 	}
 	out := rec.cmd
 	out.Actor = actor
@@ -41,11 +38,11 @@ func (s *Store) Load(ctx context.Context, actor seam.LiveControlActor, commandID
 	if !boundedIdentity(string(commandID), 512) {
 		return seam.LiveControlCommand{}, admissionProtocol("live_control_identity", "The live-control lookup identity is invalid.")
 	}
-	if err := validateLiveControlActorReadTx(ctx, actor); err != nil {
+	if err := validateLiveControlActorRead(ctx, actor); err != nil {
 		return seam.LiveControlCommand{}, err
 	}
-	command, err := loadLiveControlTx(ctx, nil, actor, commandID)
-	if errors.Is(err, sql.ErrNoRows) {
+	command, err := loadLiveControl(actor, commandID)
+	if errors.Is(err, errNotFound) {
 		return seam.LiveControlCommand{}, admissionProtocol("live_control_missing", "The live-control command was not found.")
 	}
 	if err != nil {

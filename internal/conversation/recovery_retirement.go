@@ -99,7 +99,7 @@ func validateSavedRecoveryReply(kind, raw string) (seam.RecoveryContinueReply, e
 	return reply, nil
 }
 
-func readRecoveryActionTx(_ context.Context, request seam.RecoveryContinueRequest) (*seam.RecoveryContinueReply, error) {
+func readRecoveryAction(_ context.Context, request seam.RecoveryContinueRequest) (*seam.RecoveryContinueReply, error) {
 	f := processFlight
 	f.mu.Lock()
 	event := f.eventByCommand(request.CommandID)

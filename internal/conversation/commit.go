@@ -14,7 +14,7 @@ import (
 )
 
 // CommitRequest is the complete input to one head-advancing conversation commit.
-// ExpectedGeneration is the generation read by the caller; commitPairTx
+// ExpectedGeneration is the generation read by the caller; commitPairCore
 // compares it with the transcript's head before writing.
 type CommitRequest struct {
 	Outcome                   string
@@ -81,7 +81,7 @@ func commitPair(ctx context.Context, l *homes.Homes, log *slog.Logger, req Commi
 	if l == nil {
 		return CommitResult{}, errors.New("conversation: commit has no data root homes")
 	}
-	result, err := commitPairTx(ctx, req)
+	result, err := commitPairCore(ctx, req)
 	if err != nil {
 		return result, err
 	}

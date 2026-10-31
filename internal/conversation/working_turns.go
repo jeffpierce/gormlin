@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 
@@ -12,8 +11,7 @@ import (
 const maxWorkingTurnsPerAppend = 64
 
 // AppendWorkingTurns appends immutable, contiguous host-owned context. The
-// accepted operation and usage/source coordinates are requalified in this same
-// short transaction; no append can dispatch or cold-resume work.
+// accepted operation and usage/source coordinates are requalified before it is appended; no append can dispatch or cold-resume work.
 func (s *Store) AppendWorkingTurns(ctx context.Context, append seam.WorkingTurnAppend) (uint64, error) {
 	if err := validateLiveControlTarget(append.Target); err != nil {
 		return 0, err
@@ -36,7 +34,7 @@ func (s *Store) AppendWorkingTurns(ctx context.Context, append seam.WorkingTurnA
 		if turn.Sequence != want || turn.Sequence == 0 {
 			return 0, admissionConflict("working_turn_sequence", "Working turns must use the next contiguous positive sequence.")
 		}
-		if err := validateWorkingTurnTx(ctx, append.Target, turn); err != nil {
+		if err := validateWorkingTurn(ctx, append.Target, turn); err != nil {
 			return 0, err
 		}
 		if _, _, _, marshalErr := workingTurnPayload(turn); marshalErr != nil {
@@ -53,7 +51,7 @@ func (s *Store) AppendWorkingTurns(ctx context.Context, append seam.WorkingTurnA
 		if turn.Sequence <= uint64(current) {
 			continue
 		}
-		if err := insertWorkingTurnTx(ctx, append.Target.OperationID, turn); err != nil {
+		if err := insertWorkingTurn(ctx, append.Target.OperationID, turn); err != nil {
 			return 0, err
 		}
 	}
@@ -62,7 +60,7 @@ func (s *Store) AppendWorkingTurns(ctx context.Context, append seam.WorkingTurnA
 	return append.ExpectedRevision + uint64(len(append.Turns)), nil
 }
 
-func validateWorkingTurnTx(ctx context.Context, target seam.LiveControlTarget, turn seam.WorkingTurn) error {
+func validateWorkingTurn(ctx context.Context, target seam.LiveControlTarget, turn seam.WorkingTurn) error {
 	if turn.Role != seam.WorkingTurnUser && turn.Role != seam.WorkingTurnAssistant {
 		return admissionProtocol("working_turn_role", "The working-turn role is invalid.")
 	}
@@ -110,8 +108,8 @@ func verifyWorkingUsage(ctx context.Context, target seam.LiveControlTarget, atte
 }
 
 func verifyWorkingControl(ctx context.Context, target seam.LiveControlTarget, link seam.WorkingTurnControlLink) error {
-	command, err := loadLiveControlTx(ctx, nil, seam.LiveControlActor{PrincipalID: target.PrincipalID}, link.CommandID)
-	if errors.Is(err, sql.ErrNoRows) {
+	command, err := loadLiveControl(seam.LiveControlActor{PrincipalID: target.PrincipalID}, link.CommandID)
+	if errors.Is(err, errNotFound) {
 		return admissionProtocol("working_turn_control_missing", "The working-turn control receipt is unavailable.")
 	}
 	if err != nil {
@@ -129,7 +127,7 @@ func verifyWorkingControl(ctx context.Context, target seam.LiveControlTarget, li
 	return verifyFreshDeliveryUsage(ctx, target, link.DeliveryUsageAttemptID)
 }
 
-func readWorkingTurnsTx(ctx context.Context, operationID string) (*seam.WorkingTurnSequence, error) {
+func readWorkingTurns(ctx context.Context, operationID string) (*seam.WorkingTurnSequence, error) {
 	work.mu.Lock()
 	saved := append([]storedWorkingTurn(nil), work.turns[seam.OpaqueID(operationID)]...)
 	work.mu.Unlock()
@@ -143,7 +141,7 @@ func readWorkingTurnsTx(ctx context.Context, operationID string) (*seam.WorkingT
 			return nil, fmt.Errorf("conversation: working-turn sequence %d is not contiguous; expected %d", turn.Sequence, index+1)
 		}
 		links := append([]seam.WorkingTurnControlLink(nil), turn.ControlLinks...)
-		if err := hydrateInboxLinksTx(ctx, links); err != nil {
+		if err := hydrateInboxLinks(ctx, links); err != nil {
 			return nil, err
 		}
 		turn.ControlLinks = links
@@ -161,14 +159,14 @@ func readWorkingTurnsTx(ctx context.Context, operationID string) (*seam.WorkingT
 	return out, nil
 }
 
-func attachWorkingTurnsTx(ctx context.Context, conversationID string, messages []Message) error {
+func attachWorkingTurns(ctx context.Context, conversationID string, messages []Message) error {
 	operations, err := joinAssistantOperations(ctx, conversationID)
 	if err != nil {
 		return err
 	}
 	byGeneration := make(map[int64]*seam.WorkingTurnSequence)
 	for generation, operationID := range operations {
-		sequence, readErr := readWorkingTurnsTx(ctx, string(operationID))
+		sequence, readErr := readWorkingTurns(ctx, string(operationID))
 		if readErr != nil {
 			return readErr
 		}

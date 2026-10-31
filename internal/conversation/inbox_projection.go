@@ -6,9 +6,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// hydrateInboxLinksTx adds the current delivery state of each linked inbox item.
-// The tx parameter is unused (wave C removes it).
-func hydrateInboxLinksTx(_ context.Context, links []seam.WorkingTurnControlLink) error {
+// hydrateInboxLinks adds the current delivery state of each linked inbox item.
+func hydrateInboxLinks(_ context.Context, links []seam.WorkingTurnControlLink) error {
 	f := processFlight
 	f.mu.Lock()
 	defer f.mu.Unlock()

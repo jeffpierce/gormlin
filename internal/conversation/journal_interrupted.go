@@ -52,7 +52,7 @@ func (s *Store) healActiveDispatch(ctx context.Context, operationID string) (boo
 		return true, nil
 	}
 	intent := intentToInterrupted(in)
-	parked, err := s.retainedPolicyParkTx(ctx, seam.OpaqueID(intent.operationID))
+	parked, err := s.retainedPolicyPark(ctx, seam.OpaqueID(intent.operationID))
 	if err != nil {
 		return false, err
 	}
@@ -66,7 +66,7 @@ func (s *Store) healActiveDispatch(ctx context.Context, operationID string) (boo
 	if !settle {
 		return false, nil
 	}
-	if err := settleInterruptedTx(ctx, intent, source, causeType, causeMessage, s.transcriptFiles); err != nil {
+	if err := settleInterrupted(ctx, intent, source, causeType, causeMessage, s.transcriptFiles); err != nil {
 		return false, interruptedRetryError{Cause: "settlement_write_failed", Err: err}
 	}
 	s.log.Warn("conversation.dispatch.interrupted_settled", "module", "conversation", "operation_id", intent.operationID,
@@ -108,10 +108,10 @@ func (s *Store) interruptedOwner(ctx context.Context, intent interruptedIntent) 
 	return true, "conversation.journal", "dispatch_not_in_flight", "The prior operation is no longer active in this host.", nil
 }
 
-// settleInterruptedTx ends an operation whose owner is gone. Streaming lived
+// settleInterrupted ends an operation whose owner is gone. Streaming lived
 // in memory, so nothing of the unfinished turn is committed: the transcript
 // keeps only committed pairs, and the operation is closed as uncertain.
-func settleInterruptedTx(_ context.Context, intent interruptedIntent, source, causeType, causeMessage string, _ ...*TranscriptFiles) error {
+func settleInterrupted(_ context.Context, intent interruptedIntent, source, causeType, causeMessage string, _ ...*TranscriptFiles) error {
 	in, ok := dispatchIntentFor(intent.operationID)
 	if !ok {
 		return errors.New("interrupted operation " + intent.operationID + " has no in-process intent")

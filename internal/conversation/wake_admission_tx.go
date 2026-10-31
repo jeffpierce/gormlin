@@ -8,15 +8,14 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// admitWakeTx shares wake admission with parent publication.
-func (s *Store) admitWakeTx(ctx context.Context, producer *WorkProducer, cmd seam.WakeCreateCommand) (out seam.WakeAdmission, err error) {
-	return s.admitWakeTxWithSource(ctx, producer, cmd, false)
+// admitWake shares wake admission with parent publication.
+func (s *Store) admitWake(ctx context.Context, producer *WorkProducer, cmd seam.WakeCreateCommand) (out seam.WakeAdmission, err error) {
+	return s.admitWakeWithSource(ctx, producer, cmd, false)
 }
 
-// admitWakeTxWithSource permits an original-parent source and a proven
+// admitWakeWithSource permits an original-parent source and a proven
 // controlled-rollover destination only for the child-result publication owner.
-// The tx parameter is unused (wave C removes it).
-func (s *Store) admitWakeTxWithSource(ctx context.Context, producer *WorkProducer, cmd seam.WakeCreateCommand, rolloverSuccessor bool) (out seam.WakeAdmission, err error) {
+func (s *Store) admitWakeWithSource(ctx context.Context, producer *WorkProducer, cmd seam.WakeCreateCommand, rolloverSuccessor bool) (out seam.WakeAdmission, err error) {
 	if err = producer.validFor(s); err != nil {
 		return out, err
 	}
@@ -78,7 +77,7 @@ func (s *Store) admitWakeTxWithSource(ctx context.Context, producer *WorkProduce
 	}
 	registerWorkOrigin(out.WorkOriginID, producer.identity, cmd.ProducerRevision, dispatchOrigin{kind: wakeActionDiscriminator,
 		operationID: out.OperationID, target: cmd.Destination, binding: cmd.Binding, routeModel: cmd.RouteModel, input: cmd.Input})
-	frame, err := appendWorkFrameTx(ctx, out.WorkOriginID, seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{ConversationID: cmd.Destination.ConversationID},
+	frame, err := appendWorkFrame(ctx, out.WorkOriginID, seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{ConversationID: cmd.Destination.ConversationID},
 		OperationID: out.OperationID, SchemaVersion: seam.WorkQueuedSchema, EventKey: "work.queued", Payload: eventJSON, CreatedAt: created})
 	if err != nil {
 		s.withdrawWake(out.WorkOriginID, "queued_frame_failed")

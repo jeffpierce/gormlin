@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -12,7 +11,7 @@ const maxJournalPayload = seam.MaxJournalPayload
 // AppendFrame keeps one stream frame of an in-process operation. Frames are
 // in memory only; the committed result is the line in the transcript file.
 func (s *Store) AppendFrame(ctx context.Context, frame seam.ConversationFrame) (seam.ConversationFrame, error) {
-	out, err := appendFrameTx(ctx, frame, s.transcriptFiles)
+	out, err := appendFrame(ctx, frame, s.transcriptFiles)
 	if err != nil {
 		return out, err
 	}
@@ -22,7 +21,7 @@ func (s *Store) AppendFrame(ctx context.Context, frame seam.ConversationFrame) (
 	return out, nil
 }
 
-func appendFrameTx(ctx context.Context, frame seam.ConversationFrame, _ ...*TranscriptFiles) (seam.ConversationFrame, error) {
+func appendFrame(ctx context.Context, frame seam.ConversationFrame, _ ...*TranscriptFiles) (seam.ConversationFrame, error) {
 	if err := validateCanonicalFrame(frame); err != nil {
 		return frame, err
 	}
@@ -34,7 +33,7 @@ func appendFrameTx(ctx context.Context, frame seam.ConversationFrame, _ ...*Tran
 	if existing, replay := journalFrameFor(frame.OperationID, frame.EventKey); replay {
 		return existing, nil
 	}
-	if err := guardOriginalDispatchTx(ctx, string(frame.OperationID)); err != nil {
+	if err := guardOriginalDispatch(ctx, string(frame.OperationID)); err != nil {
 		return frame, err
 	}
 	stored, err := storeJournalFrame(frame)
@@ -44,26 +43,19 @@ func appendFrameTx(ctx context.Context, frame seam.ConversationFrame, _ ...*Tran
 	return stored, err
 }
 
-type frameScanner interface{ Scan(...any) error }
-
-func scanFrame(row frameScanner) (seam.ConversationFrame, error) {
-	var frame seam.ConversationFrame
-	return frame, fmt.Errorf("frames are in process only and are not scanned from rows")
-}
-
-func readFramesTx(ctx context.Context, conversationID seam.OpaqueID, after int64, limit int, pending bool) ([]seam.ConversationFrame, error) {
-	frames, _, hasMore, err := readFramesPageTx(ctx, conversationID, after, limit, pending)
+func readFrames(ctx context.Context, conversationID seam.OpaqueID, after int64, limit int, pending bool) ([]seam.ConversationFrame, error) {
+	frames, _, hasMore, err := readFramesPage(ctx, conversationID, after, limit, pending)
 	if err == nil && hasMore {
 		return nil, journalError(seam.CodeProtocolUnqualified, "hydration_frame_limit", "Pending frame history exceeds the hydration limit; paginated recovery is required.")
 	}
 	return frames, err
 }
 
-// readFramesPageTx pages the conversation's in-process frames. Pending frames
+// readFramesPage pages the conversation's in-process frames. Pending frames
 // exclude operations whose pair is already in the transcript: a committed
 // pair keeps only its terminal evidence, so replaying stream frames cannot
 // project a second user/assistant pair over the transcript.
-func readFramesPageTx(_ context.Context, conversationID seam.OpaqueID, after int64, limit int, pending bool) ([]seam.ConversationFrame, int64, bool, error) {
+func readFramesPage(_ context.Context, conversationID seam.OpaqueID, after int64, limit int, pending bool) ([]seam.ConversationFrame, int64, bool, error) {
 	all := journalFramesAfter(string(conversationID), after)
 	var frames []seam.ConversationFrame
 	for _, f := range all {
@@ -104,12 +96,12 @@ func (s *Store) ReadFrames(ctx context.Context, coord seam.AttachmentCoordinate,
 	if after < 0 || limit < 1 || limit > 100 {
 		return out, journalError(seam.CodeProtocolUnqualified, "frame_page_bounds", "Frame page limit must be 1..100 and sequence must be nonnegative.")
 	}
-	attachment, err := validateAttachmentTx(ctx, coord.AttachmentID)
+	attachment, err := validateAttachment(ctx, coord.AttachmentID)
 	if err != nil {
 		return out, err
 	}
 	out.Attachment = attachment
-	frames, through, hasMore, err := readFramesPageTx(ctx, coord.ConversationID, after, limit, false)
+	frames, through, hasMore, err := readFramesPage(ctx, coord.ConversationID, after, limit, false)
 	if err != nil {
 		return out, err
 	}
@@ -127,7 +119,7 @@ func (s *Store) AcknowledgeFrames(ctx context.Context, coord seam.AttachmentCoor
 	if through < 0 {
 		return journalError(seam.CodeProtocolUnqualified, "invalid_ack", "Acknowledgement sequence must be nonnegative.")
 	}
-	attachment, err := validateAttachmentTx(ctx, coord.AttachmentID)
+	attachment, err := validateAttachment(ctx, coord.AttachmentID)
 	if err != nil {
 		return err
 	}

@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"time"
 
@@ -29,8 +28,8 @@ func validatePresenceLease(seconds int64) error {
 }
 
 func presenceRouteSnapshot(ctx context.Context, cmd seam.AgentPresenceRegisterCommand) error {
-	current, err := agentRouteTx(ctx, cmd.StandingAgentID)
-	if errors.Is(err, sql.ErrNoRows) {
+	current, err := agentRoute(ctx, cmd.StandingAgentID)
+	if errors.Is(err, errNotFound) {
 		return catalogError(seam.CodeAgentUnavailable, "presence_route_missing", "The standing-agent has no canonical route.")
 	}
 	if err != nil {
@@ -64,14 +63,14 @@ func (s *Store) RegisterAgentPresence(ctx context.Context, cmd seam.AgentPresenc
 	if hub.activePresenceCount(cmd.Endpoint, now) >= 128 {
 		return out, catalogError(seam.CodeProtocolUnqualified, "presence_assignment_limit", "This host endpoint already has the maximum 128 active agent assignments.")
 	}
-	snapshot, err := activeConfigTx(ctx)
+	snapshot, err := activeConfig(ctx)
 	if err != nil {
 		return out, err
 	}
 	if s.standingAuthority != nil && snapshot.Revision != preparedRevision {
 		return out, catalogError(seam.CodeConfigStale, "agent_config_changed", "Agent configuration changed before presence registration. Refresh and try again.")
 	}
-	if _, err = s.configResolveEnabledAgentTx(ctx, snapshot.Revision, cmd.StandingAgentID, preparedAgent); err != nil {
+	if _, err = s.configResolveEnabledAgent(ctx, snapshot.Revision, cmd.StandingAgentID, preparedAgent); err != nil {
 		return out, err
 	}
 	if err = presenceRouteSnapshot(ctx, cmd); err != nil {

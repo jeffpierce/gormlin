@@ -134,7 +134,7 @@ func (s *Store) admitChild(ctx context.Context, producer *WorkProducer, input se
 				"producer_revision", input.ProducerRevision, "code", admissionErrorCode(err), "cause_type", admissionErrorCause(err), "outcome", "refused")
 		}
 	}()
-	if producer == nil || s == nil || s.ledger == nil {
+	if producer == nil || s == nil || s.homes == nil {
 		return out, producerUnavailable("producer_capability_invalid")
 	}
 	if err = producer.validFor(s); err != nil {
@@ -148,7 +148,7 @@ func (s *Store) admitChild(ctx context.Context, producer *WorkProducer, input se
 		return out, err
 	}
 	prepared := preparedSelection.inner
-	out, err = s.admitChildPreparedTx(ctx, producer, prepared, parentBinding, parentRouteModel)
+	out, err = s.admitChildPrepared(ctx, producer, prepared, parentBinding, parentRouteModel)
 	if err != nil {
 		return out, err
 	}

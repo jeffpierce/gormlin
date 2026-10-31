@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"sort"
 
@@ -31,11 +30,10 @@ func (s *Store) LoadRecoveryAttempts(_ context.Context, conversationID, attemptI
 }
 
 func (s *Store) LoadRecoveryAction(ctx context.Context, request seam.RecoveryContinueRequest) (*seam.RecoveryContinueReply, error) {
-	return readRecoveryActionTx(ctx, request)
+	return readRecoveryAction(ctx, request)
 }
 
 // readRecoveryGrant returns the pending native-recovery grant of a conversation.
-// The tx parameter is unused (wave C removes it).
 func readRecoveryGrant(_ context.Context, conversationID string) (*seam.RecoveryGrant, error) {
 	f := processFlight
 	f.mu.Lock()
@@ -46,7 +44,7 @@ func readRecoveryGrant(_ context.Context, conversationID string) (*seam.Recovery
 	}
 	event := f.eventByID(g.EventID)
 	if event == nil || event.Kind != "continue_saved" || string(event.Head) != string(g.HeadID) {
-		return nil, fmt.Errorf("recovery grant observation unavailable: %w", sql.ErrNoRows)
+		return nil, fmt.Errorf("recovery grant observation unavailable: %w", errNotFound)
 	}
 	observation, _, err := decodeRecoveryRetirementObservation(event.Observation)
 	if err != nil {

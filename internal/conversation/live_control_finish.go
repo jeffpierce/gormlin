@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"time"
@@ -15,7 +14,7 @@ func (s *Store) Finish(ctx context.Context, actor seam.LiveControlActor, command
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	command, err := f.loadLiveLocked(actor, commandID)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, errNotFound) {
 		return admissionProtocol("live_control_missing", "The live-control command was not found.")
 	}
 	if err != nil {
@@ -134,4 +133,3 @@ func mergeLiveControlResult(old, next seam.LiveControlResult) (seam.LiveControlR
 	}
 	return out, nil
 }
-

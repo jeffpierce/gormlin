@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"time"
 
@@ -47,7 +46,7 @@ func (h *contextHub) writeWindowLocked(entry windowEntry) error {
 }
 
 func (s *Store) BindPrimaryConversationWindow(ctx context.Context, endpoint seam.SurfaceEndpoint) (seam.WindowConversationState, error) {
-	selection, err := readSelectionTx(ctx, endpoint.PrincipalID)
+	selection, err := readSelection(ctx, endpoint.PrincipalID)
 	if err != nil {
 		return seam.WindowConversationState{}, err
 	}
@@ -69,10 +68,10 @@ func (s *Store) BindPrimaryConversationWindow(ctx context.Context, endpoint seam
 }
 
 func (s *Store) ReadWindowConversationState(ctx context.Context, endpoint seam.SurfaceEndpoint) (seam.WindowConversationState, error) {
-	return readWindowStateTx(ctx, endpoint)
+	return readWindowState(ctx, endpoint)
 }
 
-func readWindowStateTx(ctx context.Context, endpoint seam.SurfaceEndpoint) (seam.WindowConversationState, error) {
+func readWindowState(ctx context.Context, endpoint seam.SurfaceEndpoint) (seam.WindowConversationState, error) {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
 	entry, found, err := hub.windowLocked()
@@ -80,7 +79,7 @@ func readWindowStateTx(ctx context.Context, endpoint seam.SurfaceEndpoint) (seam
 		return seam.WindowConversationState{}, err
 	}
 	if !found {
-		return seam.WindowConversationState{}, fmt.Errorf("conversation: the primary window has no saved state: %w", sql.ErrNoRows)
+		return seam.WindowConversationState{}, fmt.Errorf("conversation: the primary window has no saved state: %w", errNotFound)
 	}
 	state := seam.WindowConversationState{WindowID: seam.OpaqueID(entry.WindowID), Revision: entry.Revision,
 		Initialized: entry.Initialized, UpdatedAt: entry.UpdatedAt, Tabs: make([]seam.WindowConversationTab, 0, len(entry.Tabs))}

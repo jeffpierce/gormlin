@@ -26,7 +26,7 @@ func (s *Store) answerLibrary() (*browserlibrary.Store, error) {
 // destination in one snapshot. It never synthesizes source text.
 func (s *Store) BrowserAnswerPrime(ctx context.Context, endpoint seam.SurfaceEndpoint, answerID string, prepare bool) (seam.BrowserAnswerPrimeState, error) {
 	var out seam.BrowserAnswerPrimeState
-	if s == nil || s.ledger == nil || answerID == "" {
+	if s == nil || s.homes == nil || answerID == "" {
 		return out, fmt.Errorf("browser answer forward: endpoint and answer are required")
 	}
 	library, err := s.answerLibrary()
@@ -40,7 +40,7 @@ func (s *Store) BrowserAnswerPrime(ctx context.Context, endpoint seam.SurfaceEnd
 	if ref == nil {
 		return out, catalogError(seam.CodeConversationMissing, "answer_missing", "The Browser answer is closed or unavailable.")
 	}
-	answer, err := readRetainedAnswerTx(ctx, endpoint, *ref, s.transcriptFiles)
+	answer, err := readRetainedAnswer(ctx, endpoint, *ref, s.transcriptFiles)
 	if err != nil {
 		return out, err
 	}
@@ -51,11 +51,11 @@ func (s *Store) BrowserAnswerPrime(ctx context.Context, endpoint seam.SurfaceEnd
 	}
 	if link != nil {
 		out.State, out.Destination, out.OperationID, out.AcceptedAt = "sent", link.Destination, link.AdmittedOperationID, link.AdmittedAt.UTC().Format(time.RFC3339Nano)
-		out.OperationState, err = forwardOperationStateTx(ctx, *link)
+		out.OperationState, err = forwardOperationState(ctx, *link)
 		return out, err
 	}
 	out.State = "not_sent"
-	route, err := routeTx(ctx)
+	route, err := readStandingRoute(ctx)
 	if err != nil {
 		return out, err
 	}
@@ -71,7 +71,7 @@ func (s *Store) BrowserAnswerPrime(ctx context.Context, endpoint seam.SurfaceEnd
 	return out, nil
 }
 
-func forwardOperationStateTx(ctx context.Context, link browserlibrary.AnswerForwardLink) (string, error) {
+func forwardOperationState(ctx context.Context, link browserlibrary.AnswerForwardLink) (string, error) {
 	facts, err := readDispatchFacts(ctx, link.AdmittedOperationID)
 	if err != nil {
 		return "", err
@@ -83,7 +83,7 @@ func forwardOperationStateTx(ctx context.Context, link browserlibrary.AnswerForw
 	return facts.State, nil
 }
 
-func (s *Store) admitBrowserAnswerForwardTx(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted) error {
+func (s *Store) admitBrowserAnswerForward(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted) error {
 	fwd := cmd.BrowserAnswerForward
 	if fwd == nil {
 		return nil
@@ -102,11 +102,11 @@ func (s *Store) admitBrowserAnswerForwardTx(ctx context.Context, cmd seam.SendCo
 	if ref == nil {
 		return catalogError(seam.CodeConversationMissing, "answer_missing", "The Browser answer is closed or unavailable.")
 	}
-	answer, err := readRetainedAnswerTx(ctx, cmd.Origin.Endpoint, *ref, s.transcriptFiles)
+	answer, err := readRetainedAnswer(ctx, cmd.Origin.Endpoint, *ref, s.transcriptFiles)
 	if err != nil {
 		return err
 	}
-	route, err := routeTx(ctx)
+	route, err := readStandingRoute(ctx)
 	if err != nil {
 		return err
 	}

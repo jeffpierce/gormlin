@@ -6,7 +6,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (s *Store) validateWorkSelectionTx(ctx context.Context, revision uint64, binding seam.WorkBindingIntent, route *seam.RouteModelCoordinate) error {
+func (s *Store) validateWorkSelection(ctx context.Context, revision uint64, binding seam.WorkBindingIntent, route *seam.RouteModelCoordinate) error {
 	if route == nil {
 		if s.workBindingValidator == nil {
 			return configAdmissionError("binding_validator_missing", "The work binding authority is not configured.")
@@ -19,7 +19,7 @@ func (s *Store) validateWorkSelectionTx(ctx context.Context, revision uint64, bi
 	return s.workRouteModelValidator(ctx, revision, *route)
 }
 
-func (s *Store) validateWorkDispatchSelectionTx(ctx context.Context, revision uint64, binding seam.WorkBindingIntent, route *seam.RouteModelCoordinate, accepted seam.Accepted) error {
+func (s *Store) validateWorkDispatchSelection(ctx context.Context, revision uint64, binding seam.WorkBindingIntent, route *seam.RouteModelCoordinate, accepted seam.Accepted) error {
 	if route == nil {
 		if s.workDispatchValidator == nil {
 			return configAdmissionError("dispatch_validator_missing", "Work dispatch qualification is unavailable.")

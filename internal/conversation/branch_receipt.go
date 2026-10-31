@@ -14,14 +14,14 @@ type branchRoute struct {
 	choice *seam.RouteModelIntent
 }
 
-// branchModelChoiceTx keeps a branch on the route the turns it continues
+// branchModelChoice keeps a branch on the route the turns it continues
 // used. The source's saved choice is copied when it has one. Without one,
 // the source shows the route of its newest accepted turn (the shell restores
 // it from that frame); the branch has no frames, so that route becomes the
 // branch's saved choice instead of a silent fall back to the principal-wide
 // default, which could change the model, account or payer.
-func branchModelChoiceTx(ctx context.Context, source, branch seam.OpaqueID) (branchRoute, error) {
-	copied, err := copyModelChoiceTx(ctx, source, branch)
+func branchModelChoice(ctx context.Context, source, branch seam.OpaqueID) (branchRoute, error) {
+	copied, err := copyModelChoice(ctx, source, branch)
 	if err != nil {
 		return branchRoute{}, err
 	}
@@ -35,20 +35,20 @@ func branchModelChoiceTx(ctx context.Context, source, branch seam.OpaqueID) (bra
 		}
 		return branchRoute{source: "saved"}, nil
 	}
-	choice, err := newestAcceptedRouteModelTx(ctx, source)
+	choice, err := newestAcceptedRouteModel(ctx, source)
 	if err != nil || choice == nil {
 		return branchRoute{source: "none"}, err
 	}
-	if _, err := saveModelChoiceTx(ctx, branch, *choice, ""); err != nil {
+	if _, err := saveModelChoice(ctx, branch, *choice, ""); err != nil {
 		return branchRoute{}, err
 	}
 	return branchRoute{source: "last_accepted", choice: choice}, nil
 }
 
-// newestAcceptedRouteModelTx reads the route-model of the conversation's
+// newestAcceptedRouteModel reads the route-model of the conversation's
 // newest accepted turn that recorded a complete selection. Accepted frames are
 // in process, so only this process's turns are visible.
-func newestAcceptedRouteModelTx(_ context.Context, conversationID seam.OpaqueID) (*seam.RouteModelIntent, error) {
+func newestAcceptedRouteModel(_ context.Context, conversationID seam.OpaqueID) (*seam.RouteModelIntent, error) {
 	frames := journalFramesAfter(string(conversationID), 0)
 	for i := len(frames) - 1; i >= 0; i-- {
 		f := frames[i]
@@ -70,10 +70,10 @@ func newestAcceptedRouteModelTx(_ context.Context, conversationID seam.OpaqueID)
 	return nil, nil
 }
 
-// sourceCheckpointGenerationTx names the newest context checkpoint of the
+// sourceCheckpointGeneration names the newest context checkpoint of the
 // source at or before the branch point. Checkpoints belong to the checkpoint
 // owner; see join_needs_conv_transcript.go.
-func sourceCheckpointGenerationTx(ctx context.Context, source seam.OpaqueID, through int) (int, error) {
+func sourceCheckpointGeneration(ctx context.Context, source seam.OpaqueID, through int) (int, error) {
 	return newestCheckpointGeneration(ctx, source, through)
 }
 

@@ -9,7 +9,7 @@ import (
 
 func (s *Store) ReadChildResultCaptureRefusals(ctx context.Context, request seam.ChildResultCaptureRefusalRequest) (seam.ChildResultCaptureRefusalPage, error) {
 	var out seam.ChildResultCaptureRefusalPage
-	if s == nil || s.ledger == nil ||
+	if s == nil || s.homes == nil ||
 		!boundedIdentity(string(request.ParentConversationID), 512) || request.AfterSequence < 0 || request.Limit < 0 || request.Limit > 100 {
 		return out, admissionProtocol("capture_refusal_read_request", "The child capture refusal request is incomplete or outside its bounds.")
 	}

@@ -9,9 +9,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Shared transaction-local commit retains normal command/generation guards.
-// Its caller owns the final commit and any atomic recovery bookkeeping.
-func commitPairTx(ctx context.Context, req CommitRequest) (CommitResult, error) {
+// Shared commit body: it keeps the normal command/generation guards. Its caller
+// owns the recovery bookkeeping around it.
+func commitPairCore(ctx context.Context, req CommitRequest) (CommitResult, error) {
 	var result CommitResult
 	if req.Outcome == "" {
 		req.Outcome = "completed"
@@ -21,7 +21,7 @@ func commitPairTx(ctx context.Context, req CommitRequest) (CommitResult, error) 
 		return result, err
 	}
 	req.TranscriptFiles = files
-	if err := validateDispatchCommitTx(ctx, req); err != nil {
+	if err := validateDispatchCommit(ctx, req); err != nil {
 		return result, err
 	}
 	old, err := transcriptHead(ctx, files, req.ConversationID)
@@ -86,7 +86,7 @@ func commitPairTx(ctx context.Context, req CommitRequest) (CommitResult, error) 
 	}
 	// The turn is committed when its result line is written; the native
 	// session it left (if any) and then the head fact follow it.
-	if err := appendCommittedResultTx(ctx, req, result); err != nil {
+	if err := appendCommittedResult(ctx, req, result); err != nil {
 		return result, err
 	}
 	if err := appendNativeSession(ctx, files, req.ConversationID, native); err != nil {
@@ -96,16 +96,16 @@ func commitPairTx(ctx context.Context, req CommitRequest) (CommitResult, error) 
 		return result, fmt.Errorf("conversation: write head: %w", err)
 	}
 	updateDispatchIntent(req.OperationID, func(d *dispatchIntent) { d.PairCommitted = true })
-	if err := settleDispatchIntentTx(ctx, req.OperationID, req.Outcome); err != nil {
+	if err := settleDispatchIntent(ctx, req.OperationID, req.Outcome); err != nil {
 		return result, err
 	}
 	return result, nil
 }
 
-// commitCompletedTx keeps the recovery-adoption path tied to the completed
-// outcome while the transaction body is shared with automatic partial
+// commitCompleted keeps the recovery-adoption path tied to the completed
+// outcome while the commit body is shared with automatic partial
 // settlement.
-func commitCompletedTx(ctx context.Context, req CommitRequest) (CommitResult, error) {
+func commitCompleted(ctx context.Context, req CommitRequest) (CommitResult, error) {
 	req.Outcome = "completed"
-	return commitPairTx(ctx, req)
+	return commitPairCore(ctx, req)
 }

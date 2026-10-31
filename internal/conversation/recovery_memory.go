@@ -8,7 +8,7 @@ import (
 
 // Recovery is about operations of this process whose provider attempt was
 // interrupted. Attempts, inspections and grants live only as long as the
-// process; nothing here is a durable table.
+// process; nothing here is durable.
 
 type recoveryEvent struct {
 	ID, Operation, Conversation, Head seam.OpaqueID

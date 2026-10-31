@@ -8,9 +8,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// WorkProducerValidator proves the producer's real durable resource while the
-// admission transaction owns the ledger writer. It must not perform I/O other
-// than reads through tx.
+// WorkProducerValidator proves the producer.s real resource during admission.
+// It must not perform I/O other than reads.
 type WorkProducerValidator func(context.Context, seam.WorkProducerIdentity, int64) error
 
 // WorkProducer is an opaque, host-owned capability. Its fields intentionally

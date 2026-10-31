@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -64,8 +63,8 @@ func (s *Store) QueryConversations(ctx context.Context, query seam.ConversationC
 		return out, err
 	}
 	out.Revision = hub.catalogRevision()
-	out.StandingRoute, err = routeTx(ctx)
-	if errors.Is(err, sql.ErrNoRows) {
+	out.StandingRoute, err = readStandingRoute(ctx)
+	if errors.Is(err, errNotFound) {
 		return out, catalogError(seam.CodeStandingRouteStale, "route_not_initialized", "The standing route has not been initialized.")
 	}
 	if err != nil {
@@ -89,7 +88,7 @@ func (s *Store) QueryConversations(ctx context.Context, query seam.ConversationC
 			return out, catalogError(seam.CodeCatalogStale, "cursor_anchor_missing", "The catalog cursor no longer names an exact row; refresh the catalog.")
 		}
 	}
-	spawned, err := spawnedChildConversationIDsTx(ctx)
+	spawned, err := spawnedChildConversationIDs(ctx)
 	if err != nil {
 		return out, err
 	}
@@ -113,7 +112,7 @@ func (s *Store) QueryConversations(ctx context.Context, query seam.ConversationC
 			ParentConversationID: f.Parent, BranchHeadID: f.BranchHead, CreatedAt: f.CreatedAt}
 		entry.IsCurrentMain = entry.ConversationID == out.StandingRoute.Target.ConversationID
 		_, entry.SpawnedChild = spawned[entry.ConversationID]
-		entry.IsCurrentAgentMain, err = agentMainTx(ctx, entry.StandingAgentID, entry.ConversationID)
+		entry.IsCurrentAgentMain, err = agentMain(ctx, entry.StandingAgentID, entry.ConversationID)
 		if err != nil {
 			return out, err
 		}
