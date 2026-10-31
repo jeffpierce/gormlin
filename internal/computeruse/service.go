@@ -7,7 +7,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/homes"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -40,7 +39,7 @@ type revocation struct {
 	humanInputID string
 }
 
-func New(_ *homes.Homes, backend Backend, indicator Indicator, log *slog.Logger) (*Service, error) {
+func New(backend Backend, indicator Indicator, log *slog.Logger) (*Service, error) {
 	if log == nil {
 		log = slog.Default()
 	}

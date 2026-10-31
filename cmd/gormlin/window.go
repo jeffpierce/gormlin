@@ -54,7 +54,7 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 		return "", preSurfaceFailure("window-tools", err)
 	}
 	registry.RegisterRich(actionlog.Definition(), actionlog.Handler())
-	computer, err := newComputerUse(d.homes, d.cfg.DataRoot, log)
+	computer, err := newComputerUse(d.cfg.DataRoot, log)
 	if err != nil {
 		return "", preSurfaceFailure("window-computer-use", err)
 	}
