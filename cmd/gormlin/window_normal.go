@@ -54,7 +54,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	}
 	w.store.SetConversationAgentPreferenceReader(preferences)
 	targets := requesttargets.New(d.configAuthority, topology, inventory)
-	alertsAuthority, toastDelivery := composeAlerts(d.ledger, d.configAuthority, usageStore, targets, w.sh.HWND(), w.sh.TaskbarReady(), w.sh.TaskbarReadyError, w.log)
+	alertsAuthority, toastDelivery := composeAlerts(d.homes, d.configAuthority, usageStore, targets, w.sh.HWND(), w.sh.TaskbarReady(), w.sh.TaskbarReadyError, w.log)
 	normal.alerts = toastDelivery
 	usageStore.SetBudgetObserver(sessionBudgetAlerts(toastDelivery.store, w.log))
 	// The toast activation route reaches its exact event only now that the authority exists; the relay releases
@@ -70,7 +70,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		return nil, err
 	}
 	ensureStandingAgentEntries(ctx, palace, w.log)
-	goalAuthority := goalstore.NewStore(d.ledger, goalruntime.NewTargetResolver(w.store), w.log)
+	goalAuthority := goalstore.NewStore(d.homes, goalruntime.NewTargetResolver(w.store), w.log)
 	w.store.SetInboxSourcePolicy(goalAuthority.InboxLifecycleCauseTx)
 	goalHost := goalruntime.New(goalAuthority, nil)
 	goalHost.SetUsageReader(usageStore)
@@ -80,11 +80,11 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	if w.providers != nil {
 		pricingInventory = w.providers.ModelDiscovery
 	}
-	prices := newPricingHost(w.ctx, d.ledger, pricingInventory, w.log)
+	prices := newPricingHost(w.ctx, pricingInventory, w.log)
 	valuator := usagevaluation.New(usageStore, prices, usagevaluation.DefaultComparisonTier)
 	usageStore.SetMoneyPolicyValuator(valuator.ValueCapturedAttempts)
 	goalHost.SetValuator(valuator)
-	economics := composeGoalEconomics(d.ledger, usageStore, prices, goalHost, goalAuthority)
+	economics := composeGoalEconomics(d.homes, usageStore, prices, goalHost, goalAuthority)
 	normal.pricing = prices
 	goalUsage := newGoalUsageObserver(w.ctx, goalHost, w.surface.Endpoint.PrincipalID, w.log)
 	normal.goalUsage = goalUsage
@@ -178,8 +178,8 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	if w.providers != nil {
 		teamsInventory = w.providers.ModelDiscovery
 	}
-	teamsHost := composeTeamsAuthority(d.configAuthority, w.store, d.ledger, teamsInventory, &w.surface.Endpoint, w.log)
-	*normal = windowNormal{pricing: prices, billing: newWindowBillingHost(w.ctx, d.ledger, d.configAuthority, w.log), goalUsage: goalUsage, authority: authority, teams: teamsHost, alerts: toastDelivery, palace: palace, palaceIndex: palaceIndex, localModels: localModels, imports: imports, browser: browser, goals: goalHost}
+	teamsHost := composeTeamsAuthority(d.configAuthority, w.store, d.homes, teamsInventory, &w.surface.Endpoint, w.log)
+	*normal = windowNormal{pricing: prices, billing: newWindowBillingHost(w.ctx, d.homes, d.configAuthority, w.log), goalUsage: goalUsage, authority: authority, teams: teamsHost, alerts: toastDelivery, palace: palace, palaceIndex: palaceIndex, localModels: localModels, imports: imports, browser: browser, goals: goalHost}
 	selectGoalRoute := goalContinuationSelection(d.configAuthority, goalInventory, w.store, w.surface.Endpoint)
 	normal.recoverGoals = func(ctx context.Context) error {
 		return goalHost.RecoverUnboundContinuations(ctx, w.ctx, w.store, w.surface.Endpoint.PrincipalID, d.standing.StandingAgentID, selectGoalRoute)

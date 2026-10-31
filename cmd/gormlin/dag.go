@@ -8,7 +8,7 @@ import (
 )
 
 func (w *windowStartup) composeDAGStore(d windowDeps, workerWaiting func(seam.OpaqueID, string) bool, resolveWorkspace dag.WorkspaceResolver) (*dag.Store, func(context.Context, context.Context, seam.WorkProducerIdentity) (*conversation.WorkProducer, error), error) {
-	store, err := dag.NewStore(dag.StoreConfig{Ledger: d.ledger, Conversations: w.store, Configuration: d.configAuthority, Lifetime: w.ctx, Logger: w.log, WorkerWaiting: workerWaiting, Objects: w.objects, ResolveWorkspace: resolveWorkspace})
+	store, err := dag.NewStore(dag.StoreConfig{Ledger: d.homes, Conversations: w.store, Configuration: d.configAuthority, Lifetime: w.ctx, Logger: w.log, WorkerWaiting: workerWaiting, Objects: w.objects, ResolveWorkspace: resolveWorkspace})
 	if err != nil {
 		return nil, nil, err
 	}

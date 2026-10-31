@@ -10,7 +10,7 @@
 //	list              read on every database a list call would disclose
 //
 // restore, verify and list carry a set_id or an optional database filter, not
-// database names, so the set's databases come from a read-only ledger lookup
+// database names, so the set's databases come from a read-only set-record lookup
 // (internal/palace/backup_set_lookup.go). Each list summary names ALL of its
 // set's databases, so a list filtered by database X discloses the co-members
 // of every set that names X, and an unfiltered list discloses every recorded
@@ -25,7 +25,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// SetLookup is the read-only ledger lookup *palace.Store provides. It is kept
+// SetLookup is the read-only set-record lookup *palace.Store provides. It is kept
 // as its own interface, asserted on the service, so seam.PalaceBackupService
 // is not widened.
 type SetLookup interface {

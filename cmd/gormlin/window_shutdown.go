@@ -27,7 +27,7 @@ func (w *windowStartup) shutdown() error {
 	w.workers.Wait()
 	w.reposts.Wait()
 	// A cancellation-aware finalizer retains its owners until it has returned.
-	// Never close its ledger/runtime out from under a partially built authority.
+	// Never close its homes/runtime out from under a partially built authority.
 	w.finalizeMu.Lock()
 	defer w.finalizeMu.Unlock()
 	w.startup.Close()

@@ -110,7 +110,7 @@ func missingReceiptKeys(before, after map[string]memoryMutationReceipt) []string
 
 // memoryReceiptRetention records what contracts/catalog/command-receipt-retention.v1.md's
 // bound and floor did to the MemoryReceipts family inside the same
-// clone-flush transaction that wrote the receipt: at most 256 receipts,
+// clone-flush write that wrote the receipt: at most 256 receipts,
 // nothing inside the 24-hour floor evicted, ascending SavedAt then ascending
 // command id, the command in progress never eligible. A family driven past
 // its bound entirely within the floor keeps every receipt and reports the

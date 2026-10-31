@@ -164,7 +164,7 @@ func (r *agentPresenceRuntime) reconcile(lifetime context.Context) {
 		if !samePresenceRoute(a.route, route) {
 			continue
 		}
-		// A registration may expire while the process or ledger is stalled.
+		// A registration may expire while the process is stalled.
 		// Register a new identity; never renew a dead lease into existence.
 		if a.command == "" && a.registration != nil && !a.registration.ExpiresAt.After(time.Now()) {
 			a.registration, a.command, a.action = nil, "", ""

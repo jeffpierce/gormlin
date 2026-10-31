@@ -22,8 +22,7 @@ const (
 // ensureStandingAgentEntries gives the default agent its Palace entries (Jeff,
 // 2026-10-27: "It takes a soul entry, a role entry, and agent_instructions
 // entry"): when it has no agent_def it writes a soul, a role and an
-// agent_instructions entry plus the agent_def that names them. Nothing is
-// carried over from the deleted ledger. A failure is logged and never stops
+// agent_instructions entry plus the agent_def that names them. A failure is logged and never stops
 // boot.
 func ensureStandingAgentEntries(ctx context.Context, palace *palacestore.Store, log *slog.Logger) {
 	if palace == nil {

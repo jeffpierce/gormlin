@@ -152,7 +152,7 @@ func TestFaceCompositionCarriesCitationsAndBootstrapToTheFamilyDeps(t *testing.T
 // profiles, where naming one is an explicit refusal — so substituting it for a read that
 // failed would tell an operator their configured profile does not exist.
 func TestProfileReaderReportsAFailedReadRatherThanAnEmptyList(t *testing.T) {
-	// A nil authority is the only failing reader constructible without a ledger here; the
+	// A nil authority is the only failing reader constructible without the homes here; the
 	// closure dereferences it, so the guard under test is composePalaceBootstrap's
 	// decision NOT to wire a reader at all when there is no authority. That decision is
 	// what this asserts, from the outside: no authority means no profile source, which

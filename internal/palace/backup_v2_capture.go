@@ -42,7 +42,7 @@ func (s *Store) captureBackupV2(ctx context.Context, in seam.PalaceBackupMutatio
 		Databases: backupV2DatabaseResults(manifest, byDatabase, snapshots), Artifacts: backupV2ArtifactRecords(manifest),
 		ByteDigest: byteDigest, StructureDigest: structureDigest, Counts: counts, VerifyOK: true, SavedAt: now.Format(time.RFC3339Nano)}
 	if record {
-		if err := s.backupLedgerRecord(receipt, writer); err != nil {
+		if err := s.backupRecordSave(receipt, writer); err != nil {
 			return backupReceipt{}, backupConflictError("the Palace backup receipt could not be persisted")
 		}
 	}
@@ -73,7 +73,7 @@ func (s *Store) rehearseV2(ctx context.Context, in seam.PalaceBackupMutation, wr
 	receipt.FirstDiffMemoryID = second.firstDiffMemoryID
 	receipt.FirstDiffEdge = second.firstDiffEdge
 	receipt.SavedAt = backupNow()
-	if err := s.backupLedgerRecord(receipt, writer); err != nil {
+	if err := s.backupRecordSave(receipt, writer); err != nil {
 		return seam.PalaceBackupReceipt{}, backupConflictError("the Palace rehearsal receipt could not be persisted")
 	}
 	s.backupDiagnostic("info", "palace_rehearse", receipt, ternary(receipt.VerifyOK, "ok", "mismatch"), receipt.VerifyCause)

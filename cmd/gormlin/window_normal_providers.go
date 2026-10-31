@@ -35,11 +35,11 @@ func (w *windowStartup) wireNormalProviderAdmin(d windowDeps, normal *windowNorm
 	normal.deps.ClaudeCodeSignIn = claudeCodeSignInHandler(claudeSetup)
 	// Historical accepted binding commands retain exact-command replay. New
 	// binding creation is refused by ModelAdmin before any intent is saved.
-	normal.deps.ModelAdmin = providerhost.NewModelAdmin(d.ledger, d.configAuthority, w.providers, w.log)
-	accountAdmin := providerhost.NewAccountAdmin(d.ledger, d.configAuthority, w.providers, w.log)
+	normal.deps.ModelAdmin = providerhost.NewModelAdmin(d.homes, d.configAuthority, w.providers, w.log)
+	accountAdmin := providerhost.NewAccountAdmin(d.homes, d.configAuthority, w.providers, w.log)
 	normal.deps.AccountAdmin = accountAdmin
 	normal.deps.AccountSignIn = accountAdmin.(seam.ProviderAccountSignInLauncher)
-	enrollmentAdmin := providerhost.NewProviderRouteEnrollmentAdmin(d.ledger, d.configAuthority, w.providers, w.log)
+	enrollmentAdmin := providerhost.NewProviderRouteEnrollmentAdmin(d.homes, d.configAuthority, w.providers, w.log)
 	normal.deps.RouteEnrollmentAdmin = enrollmentAdmin
 	normal.deps.EnrollmentAdmin = enrollmentAdmin.(seam.ProviderEnrollmentAdmin)
 }

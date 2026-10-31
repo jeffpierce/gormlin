@@ -40,12 +40,12 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 	log.Info("window receipt", "module", "cli", "receipt", true, "stage", "assets-materialize",
 		"folder", folder, "hash", hash, "build_version", assets.BuildVersion)
 
-	commandJobs, err := buildCommandJobs(ctx, d.ledger, d.cfg.DataRoot, log)
+	commandJobs, err := buildCommandJobs(ctx, d.homes, d.cfg.DataRoot, log)
 	if err != nil {
 		return "", preSurfaceFailure("window-jobs", err)
 	}
 	defer timedTeardown(log, "command-jobs", func() { closeCommandJobs(commandJobs, log) })
-	jobFiles, err := newJobLifecycle(d.ledger, commandJobs, log)
+	jobFiles, err := newJobLifecycle(d.homes, commandJobs, log)
 	if err != nil {
 		return "", preSurfaceFailure("window-jobs", err)
 	}
@@ -54,7 +54,7 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 		return "", preSurfaceFailure("window-tools", err)
 	}
 	registry.RegisterRich(actionlog.Definition(), actionlog.Handler())
-	computer, err := newComputerUse(d.ledger, d.cfg.DataRoot, log)
+	computer, err := newComputerUse(d.homes, d.cfg.DataRoot, log)
 	if err != nil {
 		return "", preSurfaceFailure("window-computer-use", err)
 	}

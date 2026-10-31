@@ -67,7 +67,7 @@ func newActivationRelay(ctx context.Context, log *slog.Logger) *activationRelay 
 
 // Deliver routes one activation URI. Before the alerts authority exists the URI
 // is held; after it exists the resolution runs on its own goroutine so a slow
-// ledger read never stalls the pipe listener that handed it over.
+// data-folder read never stalls the pipe listener that handed it over.
 func (r *activationRelay) Deliver(uri string) {
 	if r == nil {
 		return

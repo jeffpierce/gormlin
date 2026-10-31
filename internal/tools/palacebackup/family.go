@@ -73,7 +73,7 @@ const maxArguments = 64 << 10
 // The three deadlines. A backup copies up to 512 MiB per artifact and then
 // verifies by reload; a restore or rehearsal additionally installs and re-decodes
 // every artifact, and a rehearsal does that twice; a list or verify reads the
-// ledger and (for verify) decodes one set. They exist so a wedged copy cannot hold
+// set records and (for verify) decodes one set. They exist so a wedged copy cannot hold
 // a tool call open forever, not to express a performance expectation.
 const (
 	mutateBudget   = 15 * time.Minute

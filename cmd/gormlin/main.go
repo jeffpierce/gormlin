@@ -44,9 +44,6 @@ type cliFlags struct {
 	toolFaceFamilies string
 	toolFaceLabel    string
 	toolFaceHook     bool
-	// Ledger maintenance modes (ledger_maintenance.go): list or restore the
-	// verified backups beside the ledger, then exit. The last one lets one
-	// start upgrade the schema without a safety copy (WARN receipt).
 	// debugModules is the validated ParseDebugFlag result for the boot path.
 	debugModules []string
 	// activationURI is a gormlin: notification activation this process must
@@ -59,7 +56,7 @@ func main() {
 	// D4 subprocess gate: MUST be the first statement of main. CEF
 	// renderer/gpu/utility children are this same gormlin.exe re-executed,
 	// and RunCEFGateOrExit ends them with their own exit code before flags,
-	// config, ledger, or shell touch anything. gateErr is non-fatal
+	// config, homes, or shell touch anything. gateErr is non-fatal
 	// (missing engine degrades; boot logs the receipt after diag-sinks).
 	gate, gateErr := RunCEFGateOrExit()
 	os.Exit(runOnPlatform(os.Args[1:], os.Stdout, os.Stderr, gate, gateErr))
@@ -166,7 +163,7 @@ func run(args []string, stdout, stderr io.Writer, gate Gate, gateErr error) int 
 
 	// A gormlin: URI in argv is an OS notification activation (activation.go).
 	// It is handled before boot so the forwarding process never materializes a
-	// window, a ledger, or a second host for one data root.
+	// window, the homes, or a second host for one data root.
 	if uri, present := activationArgument(fs.Args()); present {
 		if code, handled := forwardActivation(uri, flags.dataRoot, stdout, stderr); handled {
 			return code
@@ -191,7 +188,7 @@ func registryNames() []string {
 func printUsage(fs *flag.FlagSet) {
 	out := fs.Output()
 	fmt.Fprintln(out, "usage: gormlin [flags]")
-	fmt.Fprintln(out, "  boots the host: diagnostics, configuration, ledger, standing conversation,")
+	fmt.Fprintln(out, "  boots the host: diagnostics, configuration, homes, standing conversation,")
 	fmt.Fprintln(out, "  then the shell window (unless --no-window or --dump-transcript).")
 	fmt.Fprintln(out, "  exit codes: 0 ok, 1 boot failure (typed cause on stderr), 2 usage.")
 	fs.PrintDefaults()

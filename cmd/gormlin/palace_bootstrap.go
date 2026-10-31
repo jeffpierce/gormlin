@@ -20,7 +20,7 @@ package main
 // configuration authority remains the existing edit/reference surface: startup
 // migrates its saved list once when an older native catalog has no registry, and
 // later config edits project into the native catalog through its ordered consumer.
-// Bootstrap reads the Store on each call and never asks the SQL ledger.
+// Bootstrap reads the Store on each call.
 
 import (
 	"context"

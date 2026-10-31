@@ -8,7 +8,7 @@ package palace
 // index and graph receipt maps beside it", and
 // contracts/catalog/command-receipt-retention.v1.md is the retention rule
 // maintenance_receipt_retention.go implements for that one family. The repair
-// command writes a receipt in its own clone-flush transaction
+// command writes a receipt in its own clone-flush write
 // (maintenance_repair_gates.go); nothing reads a receipt back to replay it.
 
 import (

@@ -12,12 +12,12 @@ import (
 
 // startNormalBrowser keeps the browser setup at its original composition point.
 func (w *windowStartup) startNormalBrowser(d windowDeps, browser *browserWiring, authority *message.Authority, palace *palacestore.Store) {
-	browser.configureOwnership(d.ledger, palace, w.surface.Endpoint, authority.Cancel)
+	browser.configureOwnership(d.homes, palace, w.surface.Endpoint, authority.Cancel)
 	browser.SetFocusAddress(w.sh.FocusAddress)
 	// One browser library per process: the browser session, the Palace save
 	// and conversation's answer forward all read the same in-process memory.
 	w.store.SetBrowserLibrary(browser.libraryStore)
-	browser.answerPalace = answersave.New(d.ledger, browser.libraryStore, palace, w.log)
+	browser.answerPalace = answersave.New(d.homes, browser.libraryStore, palace, w.log)
 	browser.answerPrime = w.store.BrowserAnswerPrime
 	browser.answerValidator = func(ctx context.Context, endpoint seam.SurfaceEndpoint, ref seam.BrowserAnswerReference) error {
 		return validateBrowserAnswerReference(ctx, w.store, endpoint, ref)

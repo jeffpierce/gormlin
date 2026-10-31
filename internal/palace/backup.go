@@ -4,14 +4,11 @@ package palace
 // commands gormlin.palace.backup.mutate.v1 (backup, restore, rehearse) and
 // the queries gormlin.palace.backup.list.v1 and .verify.v1
 // (contracts/catalog/palace-backup.v1.md). The Store is the only writer;
-// there is no second copier and no SQLite mirror. W-native, not ported: the
-// quarry has no receipt, no command identity and no idempotent replay for
-// backup at all (see backup_structure.go for this subsystem's one named
-// exception to "no file here is a port").
+// there is no second copier. W-native, not ported (see backup_structure.go for
+// this subsystem's one named exception to "no file here is a port").
 
 import (
 	"context"
-	"sort"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -19,15 +16,12 @@ import (
 var _ seam.PalaceBackupService = (*Store)(nil)
 
 // Backup copies the named databases' current durable bytes plus the catalog
-// into one new set, verifies each by reload, and records one receipt.
+// into one new set, verifies each by reload, and records the set.
 func (s *Store) Backup(ctx context.Context, in seam.PalaceBackupMutation) (seam.PalaceBackupReceipt, error) {
 	in.Action = "backup"
 	in.CommandID = backupCommandID(in.CommandID)
 	writer := s.writerStamp(ctx, "Backup")
 	if err := validBackupMutation(in); err != nil {
-		return seam.PalaceBackupReceipt{}, err
-	}
-	if err := s.backupCommandFree(in.CommandID, writer); err != nil {
 		return seam.PalaceBackupReceipt{}, err
 	}
 	databases, err := normalizedDatabases(in.Databases)
@@ -42,16 +36,12 @@ func (s *Store) Backup(ctx context.Context, in seam.PalaceBackupMutation) (seam.
 func (s *Store) Restore(ctx context.Context, in seam.PalaceBackupMutation) (seam.PalaceBackupReceipt, error) {
 	in.Action = "restore"
 	in.CommandID = backupCommandID(in.CommandID)
-	writer := s.writerStamp(ctx, "Restore")
 	if err := validBackupMutation(in); err != nil {
 		return seam.PalaceBackupReceipt{}, err
 	}
-	if err := s.backupCommandFree(in.CommandID, writer); err != nil {
-		return seam.PalaceBackupReceipt{}, err
-	}
-	source, found, err := s.backupLedgerBySetID(in.SetID)
+	source, found, err := s.backupRecordBySetID(in.SetID)
 	if err != nil {
-		return seam.PalaceBackupReceipt{}, backupUnreadableError("the Palace backup ledger is unreadable")
+		return seam.PalaceBackupReceipt{}, backupUnreadableError("the Palace backup records are unreadable")
 	}
 	if !found {
 		return seam.PalaceBackupReceipt{}, backupSetNotFoundError(in.SetID)
@@ -65,9 +55,6 @@ func (s *Store) Restore(ctx context.Context, in seam.PalaceBackupMutation) (seam
 		Databases: source.Databases, Artifacts: source.Artifacts, ByteDigest: result.byteDigest, StructureDigest: result.structureDigest,
 		Counts: result.counts, VerifyOK: result.ok, VerifyCause: result.cause, MismatchKeys: result.mismatchKeys,
 		FirstDiffMemoryID: result.firstDiffMemoryID, FirstDiffEdge: result.firstDiffEdge, TargetPath: in.TargetDir, SavedAt: backupNow()}
-	if err := s.backupLedgerRecord(receipt, writer); err != nil {
-		return seam.PalaceBackupReceipt{}, backupConflictError("the Palace restore receipt could not be persisted")
-	}
 	s.backupDiagnostic("info", "palace_restore", receipt, ternary(result.ok, "ok", "mismatch"), result.cause)
 	return backupReceiptToWire(receipt), nil
 }
@@ -82,9 +69,6 @@ func (s *Store) Rehearse(ctx context.Context, in seam.PalaceBackupMutation) (sea
 	if err := validBackupMutation(in); err != nil {
 		return seam.PalaceBackupReceipt{}, err
 	}
-	if err := s.backupCommandFree(in.CommandID, writer); err != nil {
-		return seam.PalaceBackupReceipt{}, err
-	}
 	databases, err := normalizedDatabases(in.Databases)
 	if err != nil {
 		return seam.PalaceBackupReceipt{}, err
@@ -95,11 +79,10 @@ func (s *Store) Rehearse(ctx context.Context, in seam.PalaceBackupMutation) (sea
 // ListBackups reports every recorded set; it never implies a fresh
 // verification.
 func (s *Store) ListBackups(_ context.Context, in seam.PalaceBackupListQuery) (seam.PalaceBackupListResult, error) {
-	all, err := s.backupLedgerAll()
+	all, err := s.backupRecordAll()
 	if err != nil {
-		return seam.PalaceBackupListResult{}, backupUnreadableError("the Palace backup ledger is unreadable")
+		return seam.PalaceBackupListResult{}, backupUnreadableError("the Palace backup records are unreadable")
 	}
-	sort.Slice(all, func(i, j int) bool { return all[i].SavedAt > all[j].SavedAt })
 	out := make([]seam.PalaceBackupSetSummary, 0, len(all))
 	for _, receipt := range all {
 		if in.Database != "" && !receiptNamesDatabase(receipt, in.Database) {
@@ -116,9 +99,9 @@ func (s *Store) VerifyBackup(_ context.Context, in seam.PalaceBackupVerifyQuery)
 	if err := requireSetID(in.SetID); err != nil {
 		return seam.PalaceBackupVerifyResult{}, err
 	}
-	receipt, found, err := s.backupLedgerBySetID(in.SetID)
+	receipt, found, err := s.backupRecordBySetID(in.SetID)
 	if err != nil {
-		return seam.PalaceBackupVerifyResult{}, backupUnreadableError("the Palace backup ledger is unreadable")
+		return seam.PalaceBackupVerifyResult{}, backupUnreadableError("the Palace backup records are unreadable")
 	}
 	if !found {
 		return seam.PalaceBackupVerifyResult{}, backupSetNotFoundError(in.SetID)

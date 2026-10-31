@@ -89,7 +89,7 @@ func (a *AccountAdmin) retireRemovedSource(ctx context.Context, request seam.Pro
 		last = err
 	}
 	// The graph no longer references the source, so duplicate checks already
-	// ignore it; only the ledger row stays marked enabled.
+	// ignore it; only the stored source stays marked enabled.
 	a.log.Warn("removed account credential source could not be retired", "module", "credential", "receipt", true, "command_id", request.CommandID,
 		"account_id", request.AccountID, "source_id", item.sourceID, "cause", boundedCause(last))
 }

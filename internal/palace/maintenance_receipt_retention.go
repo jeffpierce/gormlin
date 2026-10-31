@@ -24,7 +24,7 @@ type maintenanceEvictionOutcome struct {
 
 // evictMaintenanceFamily bounds one family inside rows, in place, and reports
 // what it did. rows is the caller's copy-on-write map, so this runs inside the
-// same transaction as the write that overflowed the family; there is no sweep
+// same clone-flush write as the write that overflowed the family; there is no sweep
 // and no eviction on a read path. Work is bounded by the family population.
 // currentKey is the receipt KEY (receiptKeyFor) of the command in progress,
 // not its bare command id: rows is keyed by (principal, command_id).

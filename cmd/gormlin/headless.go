@@ -157,7 +157,7 @@ func runHeadless(ctx context.Context, flags cliFlags, stdout io.Writer, db *home
 // configuration edit reaches the headless store exactly as it reaches the
 // windowed one, and one path cannot drift into reading a stale embedding profile
 // the other rejects. Dump-transcript does not open it: that path reads the
-// ledger's transcript and touches no Palace byte.
+// transcript and touches no Palace byte.
 //
 // The face is started by runHeadless from what this call returns, through the
 // one shared startToolFace; nothing about the face is constructed here.

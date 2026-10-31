@@ -7,7 +7,6 @@ package palace
 // A field belonging to another action is refused, not ignored.
 
 import (
-	"errors"
 	"sort"
 	"unicode/utf8"
 
@@ -95,11 +94,8 @@ func requireSetID(id string) error {
 	return nil
 }
 
-var errBackupPersistFailed = errors.New("palace: backup receipt could not be persisted")
-
-// backupCommandID keeps the caller's id for the receipt or mints one: the id
-// only names the receipt in the ledger and the log, so no caller has to invent
-// it.
+// backupCommandID keeps the caller's id or mints one: the id names the set's
+// record for the repair gate and the log, so no caller has to invent it.
 func backupCommandID(id string) string {
 	if id == "" {
 		return "backup-" + string(seam.NewOpaqueID())

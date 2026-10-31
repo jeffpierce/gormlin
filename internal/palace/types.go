@@ -1,5 +1,5 @@
 // Package palace owns the private local memory store. It intentionally does
-// not import the operational ledger or expose its snapshot types elsewhere.
+// not import the operational store or expose its snapshot types elsewhere.
 package palace
 
 import (
@@ -163,10 +163,10 @@ type snapshotData struct {
 
 type graphMutationReceipt struct {
 	CommandID, Database, Action, RelationType string
-	SourceID, TargetID, Added, Removed                       int64
-	Bidirectional                                            bool
-	GraphRevision                                            uint64
-	SavedAt                                                  string
+	SourceID, TargetID, Added, Removed        int64
+	Bidirectional                             bool
+	GraphRevision                             uint64
+	SavedAt                                   string
 	// Writer is recorded provenance (who wrote the entry) and the receipt's key
 	// encoding. Nothing refuses or branches on it.
 	Writer *seam.WriterStamp
@@ -194,7 +194,7 @@ type instructionSnapshot struct {
 // stores the resulting private record so a replay remains exact after reopen.
 type memoryMutationReceipt struct {
 	CommandID, Database, Action, SavedAt string
-	Memory                                              Memory
+	Memory                               Memory
 	// Writer is the stamp of the command (the saver or the deleter). nil marks
 	// a receipt stored before writer tracking.
 	Writer *seam.WriterStamp
@@ -219,7 +219,7 @@ type catalogSnapshot struct {
 	//
 	// CrossReceipts is the fifth thing the "Crosslink state" section's three
 	// named fields imply rather than list: the command receipts that make a
-	// replay exact after reopen must be flushed in the same transaction as the
+	// replay exact after reopen must be flushed in the same clone-flush write as the
 	// rows and the revision, and a crosslink write may not touch a per-database
 	// snapshot, so they are additive on this file too. The family is bounded by
 	// contracts/catalog/command-receipt-retention.v1.md.

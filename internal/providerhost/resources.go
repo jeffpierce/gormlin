@@ -23,7 +23,7 @@ import (
 )
 
 type Options struct {
-	Ledger            *homes.Homes
+	Homes             *homes.Homes
 	Config            *config.Authority
 	FingerprintKey    credentialauthority.FingerprintKeyProvider
 	RequestCodec      anthropic.RequestCodec
@@ -69,7 +69,7 @@ func Open(ctx context.Context, options Options) (*Resources, error) {
 	if ctx == nil || ctx.Err() != nil {
 		return nil, resourceError("context_invalid")
 	}
-	if options.Ledger == nil || options.Config == nil || options.FingerprintKey == nil ||
+	if options.Homes == nil || options.Config == nil || options.FingerprintKey == nil ||
 		options.RequestCodec == nil || options.StreamCodec == nil || options.Usage == nil {
 		return nil, resourceError("explicit_dependencies_required")
 	}
@@ -77,7 +77,7 @@ func Open(ctx context.Context, options Options) (*Resources, error) {
 	if log == nil {
 		log = slog.Default()
 	}
-	protectedMaterial := credentialauthority.NewProtectedMaterialStore(options.Ledger)
+	protectedMaterial := credentialauthority.NewProtectedMaterialStore(options.Homes)
 	readEnvironment := options.NativeEnvironment
 	if readEnvironment == nil {
 		base := append([]string(nil), options.BaseEnv...)
@@ -85,7 +85,7 @@ func Open(ctx context.Context, options Options) (*Resources, error) {
 	}
 	codexLogins := openHostCodexLoginRecords(ctx, options.Config, log)
 	credentials, err := credentialauthority.New(credentialauthority.Options{
-		Ledger: options.Ledger, Logger: log, FingerprintKey: options.FingerprintKey,
+		Ledger: options.Homes, Logger: log, FingerprintKey: options.FingerprintKey,
 		ConfigValidator: options.Config.ValidateCredentialMutation,
 		Adapters: []credentialauthority.SourceAdapter{
 			&credentialsource.AnthropicObserver{Logger: log},
@@ -128,7 +128,7 @@ func Open(ctx context.Context, options Options) (*Resources, error) {
 		return nil, err
 	}
 	activation, err := provideractivation.New(provideractivation.Options{
-		Config: options.Config, Ledger: options.Ledger, Runtime: runtime, Logger: log,
+		Config: options.Config, Ledger: options.Homes, Runtime: runtime, Logger: log,
 		Providers: &provideractivation.ProviderOptions{
 			Credentials: credentials, Generations: gens, Factory: factory.Build,
 			PlanConfig: func(ctx context.Context, snapshot config.Snapshot, command seam.ConfigApplyCommand) (provideractivation.ProviderCommand, error) {
@@ -145,7 +145,7 @@ func Open(ctx context.Context, options Options) (*Resources, error) {
 	resources := &Resources{
 		Credentials: credentials, ProtectedMaterial: protectedMaterial, Runtime: runtime, Activation: activation,
 		ManagedRecovery: native, native: native, Usage: options.Usage, log: log,
-		ModelDiscovery: modeldiscovery.New(options.Ledger, runtime, log),
+		ModelDiscovery: modeldiscovery.New(options.Homes, runtime, log),
 		operations:     newResourceOperations(ctx),
 		codexLogins:    codexLogins,
 	}
