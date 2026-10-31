@@ -58,6 +58,9 @@ func (b *browserWiring) admitBrowserMutation(ctx context.Context, action string)
 	if binding.handle == 0 {
 		return nil, fmt.Errorf("browser target unavailable")
 	}
+	if err := b.admitWebMCPInteraction(binding.handle, action, e.OperationID, e.ToolCallID); err != nil {
+		return nil, err
+	}
 	guard, err := b.ownership.Acquire(ctx, actor, e.OperationDone)
 	b.log.Info("browser ownership admission", "module", "browser", "receipt", true, "operation_id", e.OperationID, "tool_call_id", e.ToolCallID, "action", action, "admitted", err == nil)
 	if err != nil {

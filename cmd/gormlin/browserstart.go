@@ -106,6 +106,10 @@ func (b *browserWiring) Start(ctx context.Context, reg *tools.Registry, dataRoot
 	if err := b.ensureRendererViewport(ctx, handle); err != nil {
 		b.log.Warn("browser initial renderer viewport unavailable", "module", "browser", "cause", err, "retry", "stage_or_mutation")
 	}
+	// WebMCP comes up before any family is registered or any page loads.
+	if err := b.startWebMCP(ctx, reg, host); err != nil {
+		return err
+	}
 	origin := tools.Origin{Kind: "local-gui", ID: standingID}
 	reg.RegisterRich(browsertools.FamilyDefinition(), func(callCtx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
 		return family.Dispatch(tools.WithOriginFallback(callCtx, origin), call)
