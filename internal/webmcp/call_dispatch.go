@@ -10,7 +10,7 @@ import (
 
 const cancelPostTimeout = 5 * time.Second
 
-// dispatch posts the call, waits for its end and writes the settled audit line.
+// dispatch posts the call, waits for its end and builds the call's audit block.
 func (s *Service) dispatch(ctx context.Context, c *call, consent consentResult, started time.Time) (CallResult, error) {
 	p := c.prepared
 	s.setPhase(c, phaseExecuting)
@@ -31,23 +31,20 @@ func (s *Service) dispatch(ctx context.Context, c *call, consent consentResult, 
 		s.closeOpenInteraction(c, w)
 	}
 
-	st := settlement{interactions: w.stats, elapsed: time.Since(started)}
-	out := CallResult{Tool: cleanName(p.tool.tool.Name, maxAuditTool), Origin: p.origin, AuditID: c.auditID,
-		Consent:      ConsentSummary{Decision: consent.decision, Source: consent.source},
-		Interactions: CallSummaryInteractions{Count: w.stats.Count, Declined: w.stats.Declined}, ElapsedMS: st.elapsed.Milliseconds()}
+	ia := w.stats
+	var out CallResult
+	var pageErrName string
+	resultBytes := 0
+	audit := seam.WebMCPError{}
 	if werr == nil && res.result.Error != nil {
-		if mapped := pageErrorFailure(res.result.Error); mapped != nil {
-			werr = mapped
-		}
+		werr = pageErrorFailure(res.result.Error) // the polyfill's own failures are host failures
 	}
 	switch {
 	case werr != nil:
-		st.outcome, st.err = outcomeOf(werr.Code), werr
 	case res.result.Error != nil:
 		out.Outcome, out.PageError = seam.WebMCPOutcomePageError, res.result.Error
-		st.outcome = seam.WebMCPOutcomePageError
-		st.err = fail(seam.CodeWebMCPPageError, seam.WebMCPCausePageError, "")
-		st.pageErrorName = cleanName(res.result.Error.Name, seam.WebMCPMaxErrorNameUnits)
+		audit = seam.WebMCPError{Code: seam.CodeWebMCPPageError, Cause: seam.WebMCPCausePageError}
+		pageErrName = cleanName(res.result.Error.Name, seam.WebMCPMaxErrorNameUnits)
 	default:
 		out.Outcome, out.Declarative, out.Document = seam.WebMCPOutcomeOK, res.result.Declarative, res.document
 		if res.result.Declarative == seam.WebMCPDeclarativeAwaitingSubmit {
@@ -56,27 +53,32 @@ func (s *Service) dispatch(ctx context.Context, c *call, consent consentResult, 
 		if res.document == nil {
 			out.Value = res.result.Value
 		}
-		st.outcome = out.Outcome
-		st.resultBytes, st.resultSHA = len(res.result.Value), sha256Hex(res.result.Value)
+		resultBytes = len(res.result.Value)
 		if res.document != nil {
-			st.resultBytes, st.resultSHA = len(res.document.JSONLD), sha256Hex(res.document.JSONLD)
+			resultBytes = len(res.document.JSONLD)
 		}
 	}
-	s.auditSettled(c, consent, st)
-	s.log.Info("webmcp.call.settled", "receipt", true, "operation_id", c.caller.OperationID, "call_id", c.id,
-		"outcome", string(st.outcome), "cause", causeOf(st.err), "elapsed_ms", st.elapsed.Milliseconds(),
-		"result_bytes", st.resultBytes, "page_error_name", st.pageErrorName)
 	if werr != nil {
-		return CallResult{}, werr
+		f := failure(c, &consent, werr, ia, started)
+		s.logSettled(c, f.Audit, resultBytes, "")
+		return CallResult{}, f
 	}
+	var auditErr *seam.WebMCPError
+	if audit.Code != "" {
+		auditErr = &audit
+	}
+	out.Audit = auditFor(c, &consent, out.Outcome, auditErr, ia, started)
+	s.logSettled(c, out.Audit, resultBytes, pageErrName)
 	return out, nil
 }
 
-func causeOf(werr *seam.WebMCPError) string {
-	if werr == nil {
-		return ""
-	}
-	return werr.Cause
+// logSettled is the receipt for how a dispatched call ended.
+func (s *Service) logSettled(c *call, a Audit, resultBytes int, pageErrName string) {
+	s.log.Info("webmcp.call.settled", "receipt", true, "operation_id", c.caller.OperationID, "call_id", c.id,
+		"origin", a.Origin, "tool", a.Tool, "outcome", string(a.Outcome), "code", string(a.Code), "cause", a.Cause,
+		"consent_decision", string(a.Consent.Decision), "consent_source", string(a.Consent.Source),
+		"elapsed_ms", a.ElapsedMS, "result_bytes", resultBytes,
+		"interactions", a.Interactions.Count, "declined", a.Interactions.Declined, "page_error_name", pageErrName)
 }
 
 // post sends one host-to-page body to target. Post failures map to the codes

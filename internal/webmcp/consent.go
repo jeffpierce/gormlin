@@ -16,10 +16,6 @@ type consentResult struct {
 	waitMS    int64
 }
 
-func (r consentResult) audit() *seam.WebMCPAuditConsent {
-	return &seam.WebMCPAuditConsent{Decision: r.decision, Source: r.source, ConsentID: r.consentID, WaitMS: r.waitMS}
-}
-
 // pendingConsent is one open prompt. Its mutex orders an operator answer
 // against the deadline and the end of the operation: whichever settles first
 // wins and the other sees settled.

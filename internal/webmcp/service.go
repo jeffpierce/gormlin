@@ -23,7 +23,6 @@ type Config struct {
 	Pages    seam.WebMCPPagePort
 	Tabs     Tabs
 	Settings Settings
-	Usage    Usage
 	Palace   Palace
 	// RedactURL is shell.RedactNavigationURL: the only form of a page URL that
 	// is shown to the operator or the agent, logged or audited.
@@ -71,8 +70,6 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 		return nil, errors.New("webmcp: tabs are required")
 	case cfg.Settings == nil:
 		return nil, errors.New("webmcp: settings are required")
-	case cfg.Usage == nil:
-		return nil, errors.New("webmcp: usage log is required")
 	case cfg.Palace == nil:
 		return nil, errors.New("webmcp: palace is required")
 	case cfg.RedactURL == nil:

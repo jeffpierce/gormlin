@@ -143,11 +143,8 @@ func (s *Service) writeConsentGrant(pc *pendingConsent, a seam.WebMCPConsentAnsw
 	if werr := s.writeGrant(pc.view.Origin, pc.view.Tool.Name, rec); werr != nil {
 		return false, werr
 	}
-	line := s.auditBase(pc.call)
-	line.AuditID, line.Phase = seam.NewOpaqueID(), seam.WebMCPAuditGrantChanged
-	line.Grant = &seam.WebMCPAuditGrant{Change: change, Digest: pc.view.Tool.Digest}
-	line.Consent = &seam.WebMCPAuditConsent{Decision: a.Decision, Source: seam.WebMCPConsentOperator, ConsentID: pc.view.ConsentID,
-		WaitMS: time.Since(pc.view.CreatedAt).Milliseconds()}
-	s.appendAudit(line)
+	s.log.Info("webmcp.grant.changed", "receipt", true, "operation_id", pc.view.OperationID, "consent_id", pc.view.ConsentID,
+		"origin", pc.view.Origin, "tool", cleanName(pc.view.Tool.Name, maxAuditTool), "change", change, "digest", pc.view.Tool.Digest,
+		"decision", string(a.Decision), "wait_ms", time.Since(pc.view.CreatedAt).Milliseconds())
 	return true, nil
 }

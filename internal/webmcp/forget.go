@@ -51,15 +51,11 @@ func (s *Service) ForgetGrant(_ context.Context, req seam.WebMCPGrantForget) (se
 	if overridden[req.Origin] {
 		outcome = seam.WebMCPForgetOverridden
 	}
-	if removed {
-		s.appendAudit(seam.WebMCPAudit{AuditID: seam.NewOpaqueID(), Phase: seam.WebMCPAuditGrantChanged, Origin: req.Origin,
-			Tool: cleanName(req.Tool, maxAuditTool), Grant: &seam.WebMCPAuditGrant{Change: seam.WebMCPGrantChangeForget, CommandID: req.CommandID}})
-	}
 	reply := seam.WebMCPGrantForgetReply{Origin: req.Origin, Tool: req.Tool, CommandID: req.CommandID, Outcome: outcome}
 	s.mu.Lock()
 	s.recordLocked(req.CommandID, answerForget, target, reply)
 	s.mu.Unlock()
 	s.log.Info("webmcp.grant.forgotten", "receipt", true, "origin", req.Origin, "command_id", req.CommandID,
-		"outcome", outcome, "settings_changed", removed)
+		"tool", cleanName(req.Tool, maxAuditTool), "outcome", outcome, "settings_changed", removed)
 	return reply, nil
 }

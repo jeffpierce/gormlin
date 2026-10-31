@@ -3,7 +3,7 @@ package main
 // browser_webmcp.go -- the WebMCP join: the host service (internal/webmcp)
 // composed onto the Browser. The cef host is its page port and sink, the
 // browser wiring is its tab owner and its mutation admission, and the data
-// root's settings.json, usage log and the Palace are its durable homes.
+// root's settings.json and the Palace are its durable homes.
 //
 // ORDER: startWebMCP runs inside Start after the ownership authority exists and
 // before any tool family is registered, any saved tab is restored or the
@@ -39,7 +39,7 @@ func (b *browserWiring) startWebMCP(ctx context.Context, reg *tools.Registry, ho
 		return fmt.Errorf("browser wiring: webmcp host service: %w", err)
 	}
 	b.webmcp = svc
-	if err := webmcptools.Register(reg, &webmcptools.Family{Host: svc, AdmitMutation: b.admitBrowserMutation}); err != nil {
+	if err := webmcptools.Register(reg, &webmcptools.Family{Host: svc}); err != nil {
 		return fmt.Errorf("browser wiring: %w", err)
 	}
 	host.SetWebMCPSink(svc)

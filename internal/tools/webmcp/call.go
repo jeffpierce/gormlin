@@ -2,29 +2,35 @@ package webmcp
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 	"github.com/jeffpierce/gormlin/internal/webmcp"
 )
 
-// admitAction is the name the ownership admission logs for a WebMCP call.
-const admitAction = "webmcp_call"
-
-// pageErrorResult is a page's own failure: the code, and the page's error name
-// and message, framed as untrusted text.
+// pageErrorResult is a page's own failure: the code and the page's error name
+// and message, framed as untrusted text. The host-authored audit block is
+// printed outside the frame.
 type pageErrorResult struct {
-	Code      seam.Code             `json:"code"`
-	Tool      string                `json:"tool"`
-	Origin    string                `json:"origin"`
-	Error     seam.WebMCPPageError  `json:"error"`
-	Consent   webmcp.ConsentSummary `json:"consent"`
-	AuditID   seam.OpaqueID         `json:"audit_id"`
-	ElapsedMS int64                 `json:"elapsed_ms"`
+	Code  seam.Code            `json:"code"`
+	Error seam.WebMCPPageError `json:"error"`
 }
 
-// call validates the call, takes the browser ownership admission, runs the tool
-// on the page and frames what comes back.
+// hostFailure is a host-authored refusal. It holds no page text.
+type hostFailure struct {
+	Code   seam.Code `json:"code"`
+	Cause  string    `json:"cause"`
+	Detail string    `json:"detail,omitempty"`
+}
+
+// call validates the call, runs the tool on the page and frames what comes
+// back. A WebMCP call invokes a page JavaScript function and simulates no
+// input, so it does not take the browser input-ownership lease: the operator's
+// own input stays enabled (they answer the page's requestUserInteraction and
+// press the submit button of a form it filled). The host service still binds
+// the active tab and document context and allows one call per tab.
 func (f *Family) call(ctx context.Context, call tools.ToolCall, args arguments) (tools.ToolResult, error) {
 	execution := tools.ExecutionContextFrom(ctx)
 	if execution.AcceptedOrigin == nil || execution.OperationID == "" {
@@ -41,22 +47,44 @@ func (f *Family) call(ctx context.Context, call tools.ToolCall, args arguments) 
 	if err != nil {
 		return tools.ToolResult{}, err
 	}
-	ctx, err = f.AdmitMutation(ctx, admitAction)
-	if err != nil {
-		return tools.ToolResult{}, &Error{Code: CodeDenied, Action: "call", Message: err.Error(), Cause: err}
-	}
 	ctx, stop := operationContext(ctx, execution.OperationDone)
 	defer stop()
 
 	res, err := f.Host.Execute(ctx, prepared)
+	var failed *webmcp.CallFailure
+	if errors.As(err, &failed) {
+		return frameCall(ctx, failed.Audit, hostFailure{Code: failed.Err.Code, Cause: failed.Err.Cause, Detail: failed.Err.Detail}, true, false)
+	}
 	if err != nil {
 		return tools.ToolResult{}, err
 	}
 	if res.PageError != nil {
-		return frameResult(ctx, "webmcp.call", pageErrorResult{Code: seam.CodeWebMCPPageError, Tool: res.Tool, Origin: res.Origin,
-			Error: *res.PageError, Consent: res.Consent, AuditID: res.AuditID, ElapsedMS: res.ElapsedMS}, true)
+		return frameCall(ctx, res.Audit, pageErrorResult{Code: seam.CodeWebMCPPageError, Error: *res.PageError}, true, true)
 	}
-	return frameResult(ctx, "webmcp.call", res, false)
+	return frameCall(ctx, res.Audit, res, false, true)
+}
+
+// frameCall prints the host-authored audit block, then the body. Only a body
+// that holds page text (a result or a page error) goes inside the untrusted
+// frame; a host failure is host-authored and is printed plainly.
+func frameCall(ctx context.Context, audit webmcp.Audit, body any, isError, pageText bool) (tools.ToolResult, error) {
+	raw, err := json.Marshal(audit)
+	if err != nil {
+		return tools.ToolResult{}, err
+	}
+	auditText := "webmcp host audit (host-authored): " + string(raw)
+	var res tools.ToolResult
+	if pageText {
+		res, err = frameResult(ctx, "webmcp.call", body, isError)
+	} else {
+		res, err = plainResult(body, isError)
+	}
+	if err != nil {
+		return tools.ToolResult{}, err
+	}
+	res.Content = auditText + "\n" + res.Content
+	res.Blocks = append([]tools.Block{{Type: tools.BlockTypeText, Text: auditText}}, res.Blocks...)
+	return res, nil
 }
 
 // operationContext ends the call's context when the agent operation ends, so a

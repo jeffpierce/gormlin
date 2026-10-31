@@ -29,8 +29,6 @@ const (
 	// settings_read_failed (the call is refused, not prompted),
 	// settings_write_failed, grants_full
 	CodeWebMCPGrantsUnavailable Code = "ERR-WEBMCP-GRANTS-UNAVAILABLE"
-	// usage_append_failed
-	CodeWebMCPAuditUnavailable Code = "ERR-WEBMCP-AUDIT-UNAVAILABLE"
 	// execute_deadline, navigation_response_deadline (the page is sent cancel)
 	CodeWebMCPTimeout Code = "ERR-WEBMCP-TIMEOUT"
 	// context_released, tab_closed, renderer_gone,
@@ -87,8 +85,6 @@ const (
 	WebMCPCauseSettingsRead  = "settings_read_failed"
 	WebMCPCauseSettingsWrite = "settings_write_failed"
 	WebMCPCauseGrantsFull    = "grants_full"
-
-	WebMCPCauseUsageAppend = "usage_append_failed"
 
 	WebMCPCauseExecuteDeadline    = WebMCPCancelDeadline
 	WebMCPCauseNavigationDeadline = WebMCPCancelNavigation

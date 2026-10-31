@@ -8,19 +8,18 @@ import (
 )
 
 // Execute runs a prepared call: it reserves the tab's one call slot, settles
-// consent, writes the dispatched audit line, posts the call to the page and
-// waits for the result. A host-authored failure is a *seam.WebMCPError; a page
+// consent, posts the call to the page and
+// waits for the result. A host-authored failure is a *CallFailure (it unwraps to the *seam.WebMCPError); a page
 // that threw is a CallResult with Outcome page_error.
 func (s *Service) Execute(ctx context.Context, p Prepared) (CallResult, error) {
 	started := time.Now()
 	c := &call{
-		id: "wmc-" + string(seam.NewOpaqueID()), handle: p.handle, caller: p.caller, prepared: p, auditID: seam.NewOpaqueID(),
+		id: "wmc-" + string(seam.NewOpaqueID()), handle: p.handle, caller: p.caller, prepared: p,
 		context: p.context, phase: phaseAdmitted,
 		events: make(chan callEvent, maxCallEvents), term: make(chan *seam.WebMCPError, 1),
 	}
 	if werr := s.admit(c); werr != nil {
-		s.refuse(c, nil, werr, started)
-		return CallResult{}, werr
+		return CallResult{}, s.refuse(c, nil, werr, started)
 	}
 	defer s.release(c)
 	s.mu.Lock()
@@ -35,21 +34,16 @@ func (s *Service) Execute(ctx context.Context, p Prepared) (CallResult, error) {
 		werr = s.checkLive(c)
 	}
 	if werr != nil {
-		s.refuse(c, &consent, werr, started)
-		return CallResult{}, werr
-	}
-	if werr := s.auditDispatched(c, consent); werr != nil {
-		s.log.Warn("webmcp.call.refused", "call_id", c.id, "cause", werr.Cause)
-		return CallResult{}, werr
+		return CallResult{}, s.refuse(c, &consent, werr, started)
 	}
 	return s.dispatch(ctx, c, consent, started)
 }
 
-// refuse logs a call that never dispatched and writes its refused audit line.
-func (s *Service) refuse(c *call, consent *consentResult, werr *seam.WebMCPError, started time.Time) {
+// refuse logs a call that never dispatched and returns it with its audit block.
+func (s *Service) refuse(c *call, consent *consentResult, werr *seam.WebMCPError, started time.Time) *CallFailure {
 	s.log.Info("webmcp.call.refused", "receipt", true, "operation_id", c.caller.OperationID, "call_id", c.id,
 		"code", string(werr.Code), "cause", werr.Cause, "elapsed_ms", time.Since(started).Milliseconds())
-	s.auditRefused(c, consent, werr, started)
+	return failure(c, consent, werr, interactionStats{}, started)
 }
 
 // admit reserves the tab's call slot after checking the context is still the

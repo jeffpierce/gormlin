@@ -81,7 +81,6 @@ type call struct {
 	handle   int32
 	caller   Caller
 	prepared Prepared
-	auditID  seam.OpaqueID
 
 	// Guarded by Service.mu.
 	context seam.BrowserReadContext // the target of the next host-to-page body

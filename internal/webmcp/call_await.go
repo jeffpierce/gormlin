@@ -17,7 +17,7 @@ type waitState struct {
 	open      *openInteraction
 	openedAt  time.Time
 	asked     int // interactions opened so far on this call
-	stats     seam.WebMCPAuditInteractions
+	stats     interactionStats
 	nextURL   string // the document that answers a navigating call
 }
 

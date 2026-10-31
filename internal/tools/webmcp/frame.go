@@ -36,3 +36,16 @@ func frameResult(ctx context.Context, source string, value any, isError bool) (t
 		IsError: isError,
 	}, nil
 }
+
+// plainResult renders a host-authored body (no page text) as JSON.
+func plainResult(value any, isError bool) (tools.ToolResult, error) {
+	text, err := tools.MarshalResult(value)
+	if err != nil {
+		return tools.ToolResult{}, err
+	}
+	return tools.ToolResult{
+		Content: text,
+		Blocks:  []tools.Block{{Type: tools.BlockTypeJSON, Text: text, Data: []byte(text)}},
+		IsError: isError,
+	}, nil
+}

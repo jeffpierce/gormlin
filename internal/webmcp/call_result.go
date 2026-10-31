@@ -2,7 +2,6 @@ package webmcp
 
 import (
 	"encoding/json"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -20,9 +19,10 @@ type DocumentResponse struct {
 	JSONLD    json.RawMessage `json:"json_ld,omitempty"`
 }
 
-// ConsentSummary is how the call's consent was decided.
+// ConsentSummary is how the call's consent was decided. Decision is absent when
+// nobody decided (consent timeout or interruption, or no consent was asked).
 type ConsentSummary struct {
-	Decision seam.WebMCPConsentDecision `json:"decision"`
+	Decision seam.WebMCPConsentDecision `json:"decision,omitempty"`
 	Source   seam.WebMCPConsentSource   `json:"source"`
 }
 
@@ -34,30 +34,15 @@ type CallSummaryInteractions struct {
 
 // CallResult is a call that reached the page and came back: its value, or the
 // page's own error (Outcome page_error). Host-authored failures are returned as
-// *seam.WebMCPError instead.
+// *CallFailure instead. Audit is the host-authored block; it is not part of the
+// page-text JSON (the family prints it outside the untrusted frame).
 type CallResult struct {
-	Tool         string                        `json:"tool"`
-	Origin       string                        `json:"origin"`
-	Outcome      seam.WebMCPOutcome            `json:"outcome"`
-	Declarative  seam.WebMCPDeclarativeOutcome `json:"declarative,omitempty"`
-	Value        json.RawMessage               `json:"result,omitempty"`
-	PageError    *seam.WebMCPPageError         `json:"-"`
-	Document     *DocumentResponse             `json:"response_document,omitempty"`
-	Consent      ConsentSummary                `json:"consent"`
-	Interactions CallSummaryInteractions       `json:"interactions"`
-	AuditID      seam.OpaqueID                 `json:"audit_id"`
-	ElapsedMS    int64                         `json:"elapsed_ms"`
-}
-
-// settlement is the audit view of how a dispatched call ended.
-type settlement struct {
-	outcome       seam.WebMCPOutcome
-	err           *seam.WebMCPError
-	resultBytes   int
-	resultSHA     string
-	pageErrorName string
-	interactions  seam.WebMCPAuditInteractions
-	elapsed       time.Duration
+	Outcome     seam.WebMCPOutcome            `json:"outcome"`
+	Declarative seam.WebMCPDeclarativeOutcome `json:"declarative,omitempty"`
+	Value       json.RawMessage               `json:"result,omitempty"`
+	PageError   *seam.WebMCPPageError         `json:"-"`
+	Document    *DocumentResponse             `json:"response_document,omitempty"`
+	Audit       Audit                         `json:"-"`
 }
 
 // pageErrorFailure maps the polyfill's own failures to their host codes; any

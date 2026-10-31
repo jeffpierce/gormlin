@@ -15,7 +15,7 @@ import (
 // startNormalBrowser keeps the browser setup at its original composition point.
 func (w *windowStartup) startNormalBrowser(d windowDeps, browser *browserWiring, authority *message.Authority, palace *palacestore.Store) {
 	browser.configureOwnership(d.homes, palace, w.surface.Endpoint, authority.Cancel)
-	browser.webmcpConfig = webmcp.Config{Settings: d.homes.Settings, Usage: d.homes.Usage, Palace: palace,
+	browser.webmcpConfig = webmcp.Config{Settings: d.homes.Settings, Palace: palace,
 		RedactURL: shell.RedactNavigationURL, Log: w.log}
 	browser.SetFocusAddress(w.sh.FocusAddress)
 	// One browser library per process: the browser session, the Palace save

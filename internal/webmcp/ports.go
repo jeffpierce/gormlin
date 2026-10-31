@@ -2,7 +2,6 @@ package webmcp
 
 import (
 	"github.com/jeffpierce/gormlin/internal/seam"
-	"github.com/jeffpierce/gormlin/internal/usagelog"
 )
 
 // ActiveTab is the Browser's tab as the tab owner reports it. URL and Title are
@@ -30,11 +29,6 @@ type Settings interface {
 	ReadStored(section string, v any) (bool, error)
 	ReadOverride(section string, v any) (bool, error)
 	Write(section string, v any) error
-}
-
-// Usage is the usage home's append-only log (*usagelog.Log).
-type Usage interface {
-	Append(usagelog.Line) error
 }
 
 // Palace is the Palace owner's memory and catalog faces.
