@@ -68,4 +68,3 @@ func (s *Store) badge(preferences []seam.AlertPreference, events []seam.AlertEve
 	}
 	return out
 }
-

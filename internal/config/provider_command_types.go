@@ -15,12 +15,12 @@ const (
 )
 
 type ProviderCommand struct {
-	CommandID            seam.OpaqueID            `json:"command_id"`
-	ExpectedRevision     uint64                   `json:"expected_revision"`
-	Source               string                   `json:"source"`
-	Endpoint             *seam.SurfaceEndpoint    `json:"endpoint"`
-	Desired              providerconfig.Desired   `json:"desired"`
-	RequestLimits        *[]seam.RequestLimitRule `json:"request_limits,omitempty"`
+	CommandID        seam.OpaqueID            `json:"command_id"`
+	ExpectedRevision uint64                   `json:"expected_revision"`
+	Source           string                   `json:"source"`
+	Endpoint         *seam.SurfaceEndpoint    `json:"endpoint"`
+	Desired          providerconfig.Desired   `json:"desired"`
+	RequestLimits    *[]seam.RequestLimitRule `json:"request_limits,omitempty"`
 }
 
 type ProviderRouteKey struct {

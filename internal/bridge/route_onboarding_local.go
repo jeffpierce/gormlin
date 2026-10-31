@@ -26,11 +26,11 @@ type localModelQuery struct {
 }
 
 type localModelCommand struct {
-	Action           string `json:"action"`
-	CommandID        string `json:"command_id,omitempty"`
-	OperationID      string `json:"operation_id,omitempty"`
-	ModelBindingID   string `json:"model_binding_id,omitempty"`
-	Model            string `json:"model,omitempty"`
+	Action         string `json:"action"`
+	CommandID      string `json:"command_id,omitempty"`
+	OperationID    string `json:"operation_id,omitempty"`
+	ModelBindingID string `json:"model_binding_id,omitempty"`
+	Model          string `json:"model,omitempty"`
 }
 
 func (r *Router) routeOnboardingLocal(env Envelope, deps Deps, log *slog.Logger) {

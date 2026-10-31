@@ -120,22 +120,22 @@ func (e *CrossDBEdge) clone() *CrossDBEdge {
 // number. ExistingID and ExistingCreatedAt are set only for the already-present
 // outcome, which applies nothing and advances no revision.
 type crosslinkMutationReceipt struct {
-	CommandID, Family string
-	Action            string
-	SourceDB                         string
-	SourceID                         int64
-	TargetDB                         string
-	TargetID                         int64
-	RelationType                     string
-	Class                            EdgeClass
-	Bidirectional                    bool
-	Added, Removed                   int64
-	StoredStrength                   float64
-	StrengthClamped                  bool
-	CrosslinkRevision                uint64
-	SavedAt, ExistingCreatedAt       string
-	ExistingID                       int64
-	AlreadyPresent                   bool
+	CommandID, Family          string
+	Action                     string
+	SourceDB                   string
+	SourceID                   int64
+	TargetDB                   string
+	TargetID                   int64
+	RelationType               string
+	Class                      EdgeClass
+	Bidirectional              bool
+	Added, Removed             int64
+	StoredStrength             float64
+	StrengthClamped            bool
+	CrosslinkRevision          uint64
+	SavedAt, ExistingCreatedAt string
+	ExistingID                 int64
+	AlreadyPresent             bool
 	// Writer is recorded provenance (who wrote the entry) and the receipt's key
 	// encoding. Nothing refuses or branches on it.
 	Writer *seam.WriterStamp
@@ -157,7 +157,7 @@ func (s *Store) crosslinkReceiptWire(in crosslinkMutationReceipt) seam.PalaceCro
 		Added: int(in.Added), Removed: int(in.Removed),
 		CrosslinkRevision: in.CrosslinkRevision, SavedAt: in.SavedAt,
 		AlreadyPresent: in.AlreadyPresent,
-		ExistingID: in.ExistingID, ExistingCreatedAt: in.ExistingCreatedAt,
+		ExistingID:     in.ExistingID, ExistingCreatedAt: in.ExistingCreatedAt,
 		WrittenBy: s.writtenBy(in.Writer),
 	}
 	if in.StrengthClamped {

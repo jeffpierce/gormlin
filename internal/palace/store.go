@@ -18,19 +18,19 @@ import (
 )
 
 type Store struct {
-	mu                     sync.RWMutex
-	dir, defaultDB         string
-	catalog                map[string]*DatabaseMeta
-	palaceProfiles         []seam.PalaceProfile
-	palaceProfileRevision  uint64
-	palaceProfilesReady    bool
-	engines                map[string]*snapshotData
-	journalUncertain       map[string]bool
-	embedding              EmbeddingConfig
-	embeddingReader        func(context.Context) (EmbeddingConfig, error)
-	embeddingGate          chan struct{}
-	autoIndex              *IndexService
-	log                    *slog.Logger
+	mu                    sync.RWMutex
+	dir, defaultDB        string
+	catalog               map[string]*DatabaseMeta
+	palaceProfiles        []seam.PalaceProfile
+	palaceProfileRevision uint64
+	palaceProfilesReady   bool
+	engines               map[string]*snapshotData
+	journalUncertain      map[string]bool
+	embedding             EmbeddingConfig
+	embeddingReader       func(context.Context) (EmbeddingConfig, error)
+	embeddingGate         chan struct{}
+	autoIndex             *IndexService
+	log                   *slog.Logger
 	// generations is in-memory ordering state for published projections;
 	// durable receipts live in the snapshot instead.
 	generations map[string]Generation
@@ -122,8 +122,8 @@ func (s *Store) saveCatalogLocked() error {
 	crossEdges, nextCrossID, crosslinkRevision, crossReceipts := s.crosslinkStateLocked().crosslinkCatalogFields()
 	err = gob.NewEncoder(f).Encode(catalogSnapshot{Databases: s.catalog, DefaultDatabase: s.defaultDB,
 		PalaceProfilesInitialized: s.palaceProfilesReady, PalaceProfileRevision: s.palaceProfileRevision,
-		PalaceProfiles:         seam.ClonePalaceProfiles(s.palaceProfiles),
-		CrossEdges:             crossEdges, NextCrossID: nextCrossID, CrosslinkRevision: crosslinkRevision,
+		PalaceProfiles: seam.ClonePalaceProfiles(s.palaceProfiles),
+		CrossEdges:     crossEdges, NextCrossID: nextCrossID, CrosslinkRevision: crosslinkRevision,
 		CrossReceipts: crossReceipts})
 	if err == nil {
 		err = f.Sync()

@@ -36,22 +36,22 @@ type indexIssue struct {
 
 type indexRun struct {
 	RunID, CommandID, Database, Archive, Mode string
-	State                                                    string
-	Revision                                                 uint64
-	Attempt                                                  int
-	Profile                                                  seam.PalaceEmbeddingProfile
-	Config                                                   EmbeddingConfig
-	CreatedAt, UpdatedAt                                     string
-	Total, Pending, Succeeded, Failed, Stale                 int
-	CurrentMemoryID                                          int64
-	LastError                                                string
-	Targets                                                  map[int64]indexTarget
-	Issues                                                   map[int64]indexIssue
+	State                                     string
+	Revision                                  uint64
+	Attempt                                   int
+	Profile                                   seam.PalaceEmbeddingProfile
+	Config                                    EmbeddingConfig
+	CreatedAt, UpdatedAt                      string
+	Total, Pending, Succeeded, Failed, Stale  int
+	CurrentMemoryID                           int64
+	LastError                                 string
+	Targets                                   map[int64]indexTarget
+	Issues                                    map[int64]indexIssue
 }
 
 type indexCommandReceipt struct {
 	CommandID, Database, RunID, Action string
-	SavedAt                                           string
+	SavedAt                            string
 	// Writer is recorded provenance (who wrote the entry) and the receipt's key
 	// encoding. Nothing refuses or branches on it.
 	Writer *seam.WriterStamp

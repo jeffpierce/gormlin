@@ -160,4 +160,3 @@ func TestProjectionViewSetIsAllOrNothing(t *testing.T) {
 		t.Fatal("a released set still handed out a member")
 	}
 }
-

@@ -12,9 +12,9 @@ import (
 )
 
 type Options struct {
-	Launcher    seam.JobProcessLauncher
-	Discovery   seam.CredentialDiscovery
-	Logger      *slog.Logger
+	Launcher  seam.JobProcessLauncher
+	Discovery seam.CredentialDiscovery
+	Logger    *slog.Logger
 }
 
 type planner func(seam.OpaqueID) (seam.JobProcessSpec, string, error)

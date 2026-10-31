@@ -10,13 +10,13 @@ import (
 )
 
 type record struct {
-	question  Question
-	lifetime  context.Context
-	reply     Reply
-	done      chan struct{}
-	private   Reply
-	digest    [32]byte
-	consumed  bool
+	question Question
+	lifetime context.Context
+	reply    Reply
+	done     chan struct{}
+	private  Reply
+	digest   [32]byte
+	consumed bool
 }
 
 // Service owns live, host-stamped questions. The operator-wait runtime owns
