@@ -59,7 +59,7 @@ func (a *Authority) ApplyConfig(ctx context.Context, cmd seam.ConfigApplyCommand
 		a.log.Info("configuration action rebased on current settings", "module", "config", "command_id", cmd.CommandID,
 			"submitted_revision", cmd.ExpectedRevision, "current_revision", resolved.ExpectedRevision)
 	}
-	receipt, err := a.ApplyPreparedControlTx(ctx, prepared)
+	receipt, err := a.ApplyPreparedControl(ctx, prepared)
 	if err != nil {
 		return receipt, err
 	}

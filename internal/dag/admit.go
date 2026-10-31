@@ -30,7 +30,7 @@ func (s *Store) admitTask(ctx context.Context, producer *conversation.WorkProduc
 	if err != nil {
 		return seam.DAGAttemptSnapshot{}, err
 	}
-	child, err := s.conversations.AdmitExecutableSelectionPreparedChildTx(ctx, producer, prepared, plan.ParentBinding, plan.ParentRouteModel)
+	child, err := s.conversations.AdmitExecutableSelectionPreparedChild(ctx, producer, prepared, plan.ParentBinding, plan.ParentRouteModel)
 	if err != nil {
 		return seam.DAGAttemptSnapshot{}, err
 	}

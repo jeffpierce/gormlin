@@ -8,10 +8,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// InheritChildWorkspaceTx seeds only a fresh producer-owned child's existing
+// InheritChildWorkspace seeds only a fresh producer-owned child's existing
 // selector. It never copies the parent's selector or reads General/boot again.
 // Filesystem availability remains normal message admission's observation.
-func (s *Store) InheritChildWorkspaceTx(ctx context.Context, producer *WorkProducer, originID seam.OpaqueID, frozen seam.AcceptedWorkspace) error {
+func (s *Store) InheritChildWorkspace(ctx context.Context, producer *WorkProducer, originID seam.OpaqueID, frozen seam.AcceptedWorkspace) error {
 	if s == nil || s.homes == nil {
 		return admissionProtocol("workspace_store", "Workspace inheritance requires the conversation store.")
 	}

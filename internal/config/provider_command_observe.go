@@ -32,7 +32,7 @@ func (a *Authority) ObservePreparedProviderCommand(_ context.Context, p *Prepare
 
 // ObserveProviderCommit logs the applied provider handoff and lets the
 // consumers observe the live configuration. The receipt is the caller's own
-// from ApplyPreparedProviderCommandTx; nothing stores it to check against.
+// from ApplyPreparedProviderCommand; nothing stores it to check against.
 func (a *Authority) ObserveProviderCommit(ctx context.Context, receipt ProviderCommandReceipt) error {
 	if a == nil || a.homes == nil {
 		return configError(seam.CodePolicyUnavailable, "homes_missing", "Durable configuration is unavailable.")

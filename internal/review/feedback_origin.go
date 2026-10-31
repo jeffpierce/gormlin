@@ -10,7 +10,7 @@ import (
 )
 
 type reviewOriginQualifier interface {
-	QualifyReviewOriginTx(context.Context, seam.DAGWorkerIdentity) (seam.DAGWorkerTarget, error)
+	QualifyReviewOrigin(context.Context, seam.DAGWorkerIdentity) (seam.DAGWorkerTarget, error)
 }
 
 // feedbackResourceID finds the retained request-changes resource whose
@@ -69,7 +69,7 @@ func (s *Store) qualifyPublication(ctx context.Context, id seam.DAGWorkerIdentit
 	if isFeedback {
 		return s.qualifyReviewOriginForItem(ctx, id, selectedItem)
 	}
-	target, err := s.workers.QualifyWorkerTargetTx(ctx, id)
+	target, err := s.workers.QualifyWorkerTarget(ctx, id)
 	return target, "", err
 }
 
@@ -127,7 +127,7 @@ func (s *Store) qualifyReviewOriginForItem(ctx context.Context, id seam.DAGWorke
 			if err != nil {
 				return target, "", err
 			}
-			target, err = qualifier.QualifyReviewOriginTx(ctx, id)
+			target, err = qualifier.QualifyReviewOrigin(ctx, id)
 			return target, "", err
 		}
 		return target, "", err
@@ -144,7 +144,7 @@ func (s *Store) qualifyReviewOriginForItem(ctx context.Context, id seam.DAGWorke
 	if err != nil {
 		return target, "", err
 	}
-	target, err = qualifier.QualifyReviewOriginTx(ctx, root)
+	target, err = qualifier.QualifyReviewOrigin(ctx, root)
 	if err != nil {
 		return target, "", err
 	}
@@ -190,7 +190,7 @@ func qualifyFeedbackAcceptance(ctx context.Context, store *Store, id seam.DAGWor
 	if err != nil {
 		return target, "", err
 	}
-	delivery, err := store.conversations.ReadInboxWakeWriteTx(ctx, producer, resource.Delivery.WorkOriginID)
+	delivery, err := store.conversations.ReadInboxWakeWrite(ctx, producer, resource.Delivery.WorkOriginID)
 	if err != nil {
 		return target, "", err
 	}

@@ -6,10 +6,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// ValidateRunArtifactCallerTx repeats the caller and workspace qualification in
+// ValidateRunArtifactCaller repeats the caller and workspace qualification in
 // the publication writer. It does not reinterpret the run's seed workspace as
 // the accepted operation's workspace.
-func (s *Store) ValidateRunArtifactCallerTx(ctx context.Context, input seam.RunArtifactCaller) error {
+func (s *Store) ValidateRunArtifactCaller(ctx context.Context, input seam.RunArtifactCaller) error {
 	if s == nil {
 		return invalid("artifact_writer", "The accepted artifact writer is unavailable.")
 	}
@@ -25,7 +25,7 @@ func (s *Store) ValidateRunArtifactCallerTx(ctx context.Context, input seam.RunA
 	}
 	if input.Origin.Kind == "work" && input.Origin.Work != nil {
 		worker := seam.DAGWorkerIdentity{OperationID: input.OperationID, ToolCallID: input.ToolCallID, StandingAgentID: input.StandingAgentID, ConfigRevision: input.ConfigRevision, Origin: input.Origin}
-		target, targetErr := s.QualifyWorkerTargetTx(ctx, worker)
+		target, targetErr := s.QualifyWorkerTarget(ctx, worker)
 		if targetErr != nil {
 			return targetErr
 		}
@@ -52,7 +52,7 @@ func (s *Store) requireParentLineage(ctx context.Context, run *runDoc, accepted 
 	if accepted.StandingAgentID != run.Parent.StandingAgentID || accepted.ConversationID == "" {
 		return invalid("artifact_parent_lineage", "The accepted Prime operation is outside the run's parent lineage.")
 	}
-	lineage, err := s.conversations.ReadInboxLineageWriteTx(ctx, run.Parent)
+	lineage, err := s.conversations.ReadInboxLineageWrite(ctx, run.Parent)
 	if err != nil {
 		return err
 	}

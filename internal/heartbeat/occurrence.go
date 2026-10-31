@@ -8,7 +8,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (s *Store) AttachOccurrenceTx(_ context.Context, principal, occurrenceID, wakeOriginID seam.OpaqueID) (out seam.HeartbeatOccurrence, err error) {
+func (s *Store) AttachOccurrence(_ context.Context, principal, occurrenceID, wakeOriginID seam.OpaqueID) (out seam.HeartbeatOccurrence, err error) {
 	if err = s.valid(); err != nil {
 		return out, err
 	}
@@ -46,7 +46,7 @@ func validResolution(r seam.HeartbeatResolution) bool {
 	return false
 }
 
-func (s *Store) ResolveOccurrenceTx(_ context.Context, principal seam.OpaqueID, cmd seam.HeartbeatOccurrenceResolution) (out seam.HeartbeatOccurrence, err error) {
+func (s *Store) ResolveOccurrence(_ context.Context, principal seam.OpaqueID, cmd seam.HeartbeatOccurrenceResolution) (out seam.HeartbeatOccurrence, err error) {
 	if err = s.valid(); err != nil {
 		return out, err
 	}

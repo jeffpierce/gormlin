@@ -6,10 +6,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// ApplyPreparedTx applies a prepared plan to the in-process state and
+// ApplyPrepared applies a prepared plan to the in-process state and
 // settings.json. It performs no external IO and
 // logs no success.
-func (a *Authority) ApplyPreparedTx(ctx context.Context, p *PreparedCredential) (receipt Receipt, err error) {
+func (a *Authority) ApplyPrepared(ctx context.Context, p *PreparedCredential) (receipt Receipt, err error) {
 	defer func() {
 		if err != nil && p != nil {
 			a.logRequalificationFailure(p.plan, p.generation, err)

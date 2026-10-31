@@ -142,8 +142,8 @@ func (s *Store) ReadInboxWakeTx(ctx context.Context, producer *WorkProducer, ori
 	return readInboxWake(ctx, producer, origin, s.transcriptFiles)
 }
 
-// ReadInboxWakeWriteTx observes retained delivery for a caller that held a writer.
-func (s *Store) ReadInboxWakeWriteTx(ctx context.Context, producer *WorkProducer, origin seam.OpaqueID) (seam.InboxDelivery, error) {
+// ReadInboxWakeWrite observes retained delivery for a caller that held a writer.
+func (s *Store) ReadInboxWakeWrite(ctx context.Context, producer *WorkProducer, origin seam.OpaqueID) (seam.InboxDelivery, error) {
 	if s == nil {
 		return seam.InboxDelivery{}, admissionProtocol("store_unavailable", "The inbox store is unavailable.")
 	}

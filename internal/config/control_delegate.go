@@ -33,7 +33,7 @@ func (a *Authority) ObserveControlCommit(ctx context.Context, r seam.ConfigApply
 	if a == nil || a.homes == nil {
 		return seam.ConfigApplyReceipt{}, credentialConfigMismatch("control_authority_unavailable")
 	}
-	// The outcome is the caller's own receipt from ApplyPreparedControlTx: no
+	// The outcome is the caller's own receipt from ApplyPreparedControl: no
 	// receipt is stored anywhere to check it against. An applied outcome must
 	// name the live revision or a later one.
 	if r.Outcome == "applied" {

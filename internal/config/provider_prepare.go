@@ -83,9 +83,9 @@ func (a *Authority) prepareProviderChange(ctx context.Context, expected uint64, 
 	return &PreparedProviderChange{authority: a, expected: expected, next: cloneSnapshot(snapshot), control: control}, nil
 }
 
-// ApplyPreparedProviderTx saves and publishes a provider candidate. The
+// ApplyPreparedProvider saves and publishes a provider candidate. The
 // change is live when this returns, so the caller undoes its own work if a later step fails.
-func (a *Authority) ApplyPreparedProviderTx(ctx context.Context, candidate *PreparedProviderChange) (uint64, error) {
+func (a *Authority) ApplyPreparedProvider(ctx context.Context, candidate *PreparedProviderChange) (uint64, error) {
 	if a == nil || a.homes == nil || candidate == nil || candidate.authority != a {
 		return 0, credentialConfigMismatch("provider_candidate_owner")
 	}

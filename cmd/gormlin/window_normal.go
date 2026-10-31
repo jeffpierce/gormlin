@@ -71,7 +71,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	}
 	ensureStandingAgentEntries(ctx, palace, w.log)
 	goalAuthority := goalstore.NewStore(d.homes, goalruntime.NewTargetResolver(w.store), w.log)
-	w.store.SetInboxSourcePolicy(goalAuthority.InboxLifecycleCauseTx)
+	w.store.SetInboxSourcePolicy(goalAuthority.InboxLifecycleCause)
 	goalHost := goalruntime.New(goalAuthority, nil)
 	goalHost.SetUsageReader(usageStore)
 	goalHost.SetGoalChildAttributionSourceReader(w.store)
@@ -210,7 +210,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	goalHost.SetGoalDAGRunReader(dagStore)
 	dagStore.SetGoalSnapshotReader(goalAuthority)
 	authority.SetDAGGoalSourceReader(dagStore)
-	w.store.SetDAGWorkerTargetQualifier(dagStore.QualifyWorkerTargetTx)
+	w.store.SetDAGWorkerTargetQualifier(dagStore.QualifyWorkerTarget)
 	normal.review, normal.runArtifacts, err = w.composeReview(ctx, d, dagStore)
 	if err != nil {
 		return nil, err

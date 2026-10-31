@@ -22,9 +22,9 @@ func guardOriginalDispatch(_ context.Context, operationID string) error {
 	return nil
 }
 
-// GuardDispatchEffectTx is injected into the usage owner to fence new provider
+// GuardDispatchEffect is injected into the usage owner to fence new provider
 // attempts/effects without a package cycle.
-func GuardDispatchEffectTx(ctx context.Context, operationID seam.OpaqueID) error {
+func GuardDispatchEffect(ctx context.Context, operationID seam.OpaqueID) error {
 	return guardOriginalDispatch(ctx, string(operationID))
 }
 

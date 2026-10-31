@@ -8,7 +8,7 @@ import (
 )
 
 // activeAuthority is the authority most recently opened in this process. It
-// exists only so the package-level ReadRevisionTx and CheckRevisionTx, which
+// exists only so the package-level ReadRevisionTx and CheckRevision, which
 // callers in other packages invoke, can reach the live
 // configuration. These functions are exported with the Tx suffix and called from dag, conversation and cmd/gormlin.
 var activeAuthority atomic.Pointer[Authority]
@@ -37,8 +37,8 @@ func (a *Authority) ReadRevision(_ context.Context, revision uint64) (Snapshot, 
 	return a.revisionSnapshot(revision)
 }
 
-// CheckRevisionTx fails with a stale-settings error unless revision is live.
-func CheckRevisionTx(_ context.Context, revision uint64) error {
+// CheckRevision fails with a stale-settings error unless revision is live.
+func CheckRevision(_ context.Context, revision uint64) error {
 	a, err := liveAuthority("revision_authority_unopened")
 	if err != nil {
 		return err

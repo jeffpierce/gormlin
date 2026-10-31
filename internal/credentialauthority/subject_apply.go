@@ -4,7 +4,7 @@ import (
 	"context"
 )
 
-func (a *Authority) ApplySubjectPinsTx(ctx context.Context, b *PreparedActivationBatch) error {
+func (a *Authority) ApplySubjectPins(ctx context.Context, b *PreparedActivationBatch) error {
 	if err := a.validateMutation(); err != nil {
 		return err
 	}
@@ -33,13 +33,13 @@ func (a *Authority) ApplySubjectPinsTx(ctx context.Context, b *PreparedActivatio
 
 const timeRFC3339Nano = "2006-01-02T15:04:05.999999999Z07:00"
 
-func (a *Authority) ApplyPreparedBatchTx(ctx context.Context, b *PreparedActivationBatch) ([]Receipt, error) {
-	if err := a.ApplySubjectPinsTx(ctx, b); err != nil {
+func (a *Authority) ApplyPreparedBatch(ctx context.Context, b *PreparedActivationBatch) ([]Receipt, error) {
+	if err := a.ApplySubjectPins(ctx, b); err != nil {
 		return nil, err
 	}
 	receipts := make([]Receipt, 0, len(b.credentials))
 	for _, p := range b.credentials {
-		r, err := a.ApplyPreparedTx(ctx, p)
+		r, err := a.ApplyPrepared(ctx, p)
 		if err != nil {
 			return nil, err
 		}

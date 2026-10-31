@@ -121,11 +121,11 @@ func (a *Authority) commitProvider(ctx context.Context, p *providerPreparation, 
 		return empty, providerruntime.NotCommitted, err
 	}
 	p.handoff = handoff
-	receipt, err := a.config.ApplyPreparedProviderCommandTx(ctx, p.prepared, handoff)
+	receipt, err := a.config.ApplyPreparedProviderCommand(ctx, p.prepared, handoff)
 	if err != nil {
 		return receipt, providerruntime.NotCommitted, err
 	}
-	if _, err = a.providers.Credentials.ApplyPreparedBatchTx(ctx, p.credentialBatch); err != nil {
+	if _, err = a.providers.Credentials.ApplyPreparedBatch(ctx, p.credentialBatch); err != nil {
 		return receipt, providerruntime.NotCommitted, err
 	}
 	if err = a.checkProviderGrants(ctx, p); err != nil {

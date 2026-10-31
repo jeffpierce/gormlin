@@ -15,13 +15,13 @@ func occurrenceIdentity(o seam.HeartbeatOccurrence) seam.WorkProducerIdentity {
 func (s *Service) occurrenceProducer(lifetime context.Context, o seam.HeartbeatOccurrence) (*conversation.WorkProducer, error) {
 	identity := occurrenceIdentity(o)
 	return s.Conversations.NewWorkProducer(lifetime, identity, func(ctx context.Context, got seam.WorkProducerIdentity, revision int64) error {
-		return s.Store.ValidateOccurrenceProducerTx(ctx, got, revision)
+		return s.Store.ValidateOccurrenceProducer(ctx, got, revision)
 	})
 }
 
 // OpenProducer reopens an attached occurrence for the executor. A pending
 // occurrence is deliberately not exposed here; the scheduler uses the
-// private same-writer producer path before AttachOccurrenceTx commits.
+// private same-writer producer path before AttachOccurrence commits.
 func (s *Service) OpenProducer(ctx, lifetime context.Context, resourceID seam.OpaqueID) (*conversation.WorkProducer, seam.WorkProducerIdentity, error) {
 	if s == nil || s.Store == nil || s.Conversations == nil || resourceID == "" {
 		return nil, seam.WorkProducerIdentity{}, errors.New("heartbeat: producer authority is unavailable")

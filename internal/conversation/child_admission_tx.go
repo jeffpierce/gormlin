@@ -158,7 +158,7 @@ func (s *Store) admitChildPrepared(ctx context.Context, producer *WorkProducer, 
 	return out, nil
 }
 
-func (s *Store) AdmitExecutableSelectionPreparedChildTx(ctx context.Context, producer *WorkProducer, prepared PreparedChildAdmission, parentBinding *seam.WorkBindingIntent, parentRouteModel *seam.RouteModelCoordinate) (seam.ChildAdmission, error) {
+func (s *Store) AdmitExecutableSelectionPreparedChild(ctx context.Context, producer *WorkProducer, prepared PreparedChildAdmission, parentBinding *seam.WorkBindingIntent, parentRouteModel *seam.RouteModelCoordinate) (seam.ChildAdmission, error) {
 	if (parentBinding == nil) == (parentRouteModel == nil) {
 		return seam.ChildAdmission{}, admissionProtocol("parent_selection", "Exactly one parent result selection is required.")
 	}

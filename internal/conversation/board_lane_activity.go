@@ -25,9 +25,9 @@ type boardConversationActivity struct {
 	unsettled              int
 }
 
-// ReadBoardLaneActivityTx verifies the exact conversations retained by one
+// ReadBoardLaneActivity verifies the exact conversations retained by one
 // selected lane. The caller has checked the DAG run scope.
-func (s *Store) ReadBoardLaneActivityTx(ctx context.Context, coordinates []seam.ConversationCoordinate) (BoardLaneActivity, error) {
+func (s *Store) ReadBoardLaneActivity(ctx context.Context, coordinates []seam.ConversationCoordinate) (BoardLaneActivity, error) {
 	if len(coordinates) > 257 {
 		return BoardLaneActivity{}, fmt.Errorf("conversation: board lane conversation bound exceeded")
 	}

@@ -69,7 +69,7 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 	}
 	store.EnablePolicyParks()
 	store.SetStandingAgentAuthority(d.configAuthority)
-	store.SetConfigRevisionCheck(config.CheckRevisionTx)
+	store.SetConfigRevisionCheck(config.CheckRevision)
 	store.SetWorkBindingValidator(d.configAuthority.ValidateWorkBinding)
 	store.SetWorkDispatchValidator(d.configAuthority.ValidateWorkDispatch)
 	store.SetWorkRouteModelValidators(d.configAuthority.ValidateWorkRouteModel, d.configAuthority.ValidateWorkRouteModelDispatch)

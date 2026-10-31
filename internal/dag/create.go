@@ -76,7 +76,7 @@ func (s *Store) createDAGCurrent(ctx context.Context, cmd seam.DAGCreateCommand)
 	stage = "agent_preparation"
 	agents := s.prepareCreateAgents(ctx, cmd)
 	stage = "validate_endpoint"
-	if err = config.CheckRevisionTx(ctx, cmd.ExpectedConfigRevision); err != nil {
+	if err = config.CheckRevision(ctx, cmd.ExpectedConfigRevision); err != nil {
 		return out, err
 	}
 	stage = "parent_attachment"
@@ -113,7 +113,7 @@ func (s *Store) createDAGCurrent(ctx context.Context, cmd seam.DAGCreateCommand)
 		if prepared.err != nil {
 			return out, prepared.err
 		}
-		definition, resolveErr := s.configuration.VerifyPreparedStandingAgentTx(ctx, prepared.value)
+		definition, resolveErr := s.configuration.VerifyPreparedStandingAgent(ctx, prepared.value)
 		if resolveErr != nil {
 			return out, resolveErr
 		}

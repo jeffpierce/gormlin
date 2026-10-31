@@ -108,17 +108,17 @@ func (a *Authority) prepareControl(_ context.Context, cmd seam.ConfigApplyComman
 	return p, nil
 }
 
-// ApplyPreparedControlTx re-prepares the command against the live configuration
+// ApplyPreparedControl re-prepares the command against the live configuration
 // and, if it still applies, saves and publishes it. The change is live when this returns, so a
 // caller composing it with other work must undo that work on its own failure.
 // No consumer delivery or success logging occurs here.
-func (a *Authority) ApplyPreparedControlTx(ctx context.Context, p *PreparedControlChange) (seam.ConfigApplyReceipt, error) {
+func (a *Authority) ApplyPreparedControl(ctx context.Context, p *PreparedControlChange) (seam.ConfigApplyReceipt, error) {
 	return a.applyPreparedControl(ctx, p, nil)
 }
 
-// ApplyPreparedControlSnapshotTx applies a settings action with a provider
+// ApplyPreparedControlSnapshot applies a settings action with a provider
 // coordinator's final candidate snapshot as the one resulting revision.
-func (a *Authority) ApplyPreparedControlSnapshotTx(ctx context.Context, p *PreparedControlChange, final Snapshot) (seam.ConfigApplyReceipt, error) {
+func (a *Authority) ApplyPreparedControlSnapshot(ctx context.Context, p *PreparedControlChange, final Snapshot) (seam.ConfigApplyReceipt, error) {
 	return a.applyPreparedControl(ctx, p, &final)
 }
 

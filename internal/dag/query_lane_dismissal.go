@@ -60,7 +60,7 @@ func (s *Store) laneDismissal(ctx context.Context, principal seam.OpaqueID, run 
 		}
 		return parts[i].attemptID < parts[j].attemptID
 	})
-	activity, err := s.conversations.ReadBoardLaneActivityTx(ctx, coordinates)
+	activity, err := s.conversations.ReadBoardLaneActivity(ctx, coordinates)
 	if err != nil {
 		return nil, err
 	}

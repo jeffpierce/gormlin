@@ -24,9 +24,9 @@ func (a *Authority) PrepareStandingAgent(ctx context.Context, revision uint64, i
 	return &PreparedStandingAgent{authority: a, value: seam.CloneStandingAgentDefinition(definition)}, nil
 }
 
-// VerifyPreparedStandingAgentTx hands back the prepared agent. There is no
+// VerifyPreparedStandingAgent hands back the prepared agent. There is no
 // pinned revision, digest or election left to re-check (Jeff, 2026-10-27).
-func (a *Authority) VerifyPreparedStandingAgentTx(_ context.Context, p *PreparedStandingAgent) (*seam.StandingAgentDefinition, error) {
+func (a *Authority) VerifyPreparedStandingAgent(_ context.Context, p *PreparedStandingAgent) (*seam.StandingAgentDefinition, error) {
 	if a == nil || p == nil || p.authority != a {
 		return nil, agentUnavailable("prepared_definition_owner_invalid")
 	}

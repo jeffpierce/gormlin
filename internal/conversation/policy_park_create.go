@@ -8,9 +8,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// CreatePolicyParkTx registers the message-owned continuation of a held turn in
+// CreatePolicyPark registers the message-owned continuation of a held turn in
 // process. Holds are never persisted.
-func (s *Store) CreatePolicyParkTx(_ context.Context, view seam.UsageAttemptView, preparation seam.PolicyParkPreparation) error {
+func (s *Store) CreatePolicyPark(_ context.Context, view seam.UsageAttemptView, preparation seam.PolicyParkPreparation) error {
 	policyHolds.mu.Lock()
 	defer policyHolds.mu.Unlock()
 	return s.createPolicyParkLocked(view, preparation)

@@ -13,9 +13,9 @@ func (s *Store) ResolveRunReviewSet(ctx context.Context, endpoint seam.SurfaceEn
 	return s.resolveRunReviewSet(ctx, endpoint, ref)
 }
 
-// ValidateRunReviewSetTx resolves the same set for a writer; the transaction
+// ValidateRunReviewSet resolves the same set for a writer; the transaction
 // is not used.
-func (s *Store) ValidateRunReviewSetTx(ctx context.Context, endpoint seam.SurfaceEndpoint, ref seam.RunReviewSetRef) (seam.RunReviewSetSource, error) {
+func (s *Store) ValidateRunReviewSet(ctx context.Context, endpoint seam.SurfaceEndpoint, ref seam.RunReviewSetRef) (seam.RunReviewSetSource, error) {
 	if s == nil || s.mem == nil {
 		return seam.RunReviewSetSource{}, artifactError("review_set_transaction", "The run review set writer is unavailable.")
 	}

@@ -51,7 +51,7 @@ func (a *Authority) ApplyConfig(ctx context.Context, cmd seam.ConfigApplyCommand
 	commitEntered := false
 	state, activationErr := a.runtime.Activate(ctx, cmd.ExpectedRevision, candidate, func(ctx context.Context, proposal providerruntime.ActivationProposal) (providerruntime.CommitState, error) {
 		commitEntered = true
-		receipt, err = a.config.ApplyPreparedControlTx(ctx, prepared)
+		receipt, err = a.config.ApplyPreparedControl(ctx, prepared)
 		if err != nil {
 			return providerruntime.NotCommitted, err
 		}
@@ -104,7 +104,7 @@ func (a *Authority) applyProviderConfig(ctx context.Context, prepared *config.Pr
 }
 
 func (a *Authority) commitReceiptOnly(ctx context.Context, p *config.PreparedControlChange) (seam.ConfigApplyReceipt, error) {
-	receipt, err := a.config.ApplyPreparedControlTx(ctx, p)
+	receipt, err := a.config.ApplyPreparedControl(ctx, p)
 	if err != nil {
 		return receipt, err
 	}

@@ -58,7 +58,7 @@ func (a *FeedbackAuthority) requestRunChanges(ctx context.Context, endpoint seam
 		return seam.ReviewActionReceipt{}, errors.New("review: run feedback has no aggregate source")
 	}
 	source := proposal.RunSet.Source
-	destination, err := a.conversations.ResolveInboxDestinationTx(ctx, source.Parent)
+	destination, err := a.conversations.ResolveInboxDestination(ctx, source.Parent)
 	if err != nil {
 		return seam.ReviewActionReceipt{}, err
 	}
@@ -76,7 +76,7 @@ func (a *FeedbackAuthority) requestRunChanges(ctx context.Context, endpoint seam
 		undo()
 		return seam.ReviewActionReceipt{}, err
 	}
-	wake, err := a.conversations.AdmitInboxWakeTx(ctx, producer, seam.WakeCreateCommand{CommandID: command.CommandID, ProducerRevision: 1,
+	wake, err := a.conversations.AdmitInboxWake(ctx, producer, seam.WakeCreateCommand{CommandID: command.CommandID, ProducerRevision: 1,
 		InboxOrigin: "operator", InboxSourceRef: "review feedback", Source: destination, Destination: destination,
 		Binding: source.Binding, RouteModel: source.RouteModel, ExpectedConfigRevision: configRevision, Input: runFeedbackContent(resource)})
 	if err != nil {

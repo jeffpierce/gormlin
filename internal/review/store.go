@@ -15,7 +15,7 @@ import (
 )
 
 type WorkerQualifier interface {
-	QualifyWorkerTargetTx(context.Context, seam.DAGWorkerIdentity) (seam.DAGWorkerTarget, error)
+	QualifyWorkerTarget(context.Context, seam.DAGWorkerIdentity) (seam.DAGWorkerTarget, error)
 }
 type Store struct {
 	book          *book

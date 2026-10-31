@@ -5,10 +5,10 @@ import (
 	"time"
 )
 
-// CheckPreparedBindingTx verifies one candidate route against the exact
+// CheckPreparedBinding verifies one candidate route against the exact
 // post-Apply state. A prepared reference may authorize sibling
 // routes, so the requested route's grant is queried independently.
-func (a *Authority) CheckPreparedBindingTx(ctx context.Context, p *PreparedCredential, target ResolveTarget) error {
+func (a *Authority) CheckPreparedBinding(ctx context.Context, p *PreparedCredential, target ResolveTarget) error {
 	if err := a.validateMutation(); err != nil {
 		return err
 	}

@@ -12,7 +12,7 @@ func configureUsageActivity(store *conversation.Store, usageStore *usage.Store, 
 	store.SetAgentActivityReader(authority)
 	store.SetDispatchActivityReader(authority)
 	usageStore.SetTimeActivityQualifier(authority)
-	usageStore.SetPolicyParkWriter(store.CreatePolicyParkTx)
+	usageStore.SetPolicyParkWriter(store.CreatePolicyPark)
 }
 
 // configureWindowUsage installs, once per process, the conversation-owned
@@ -23,16 +23,16 @@ func configureWindowUsage(store *conversation.Store, usageStore *usage.Store) er
 	if usageStore == nil {
 		return errors.New("boot usage store is not initialized")
 	}
-	usageStore.SetDispatchGuard(conversation.GuardDispatchEffectTx)
+	usageStore.SetDispatchGuard(conversation.GuardDispatchEffect)
 	usageStore.RequirePolicy()
 	return configureUsagePolicyAdmission(store, usageStore)
 }
 
 func configureUsagePolicyAdmission(store *conversation.Store, usageStore *usage.Store) error {
-	usageStore.SetPolicyParkWriter(store.CreatePolicyParkTx)
+	usageStore.SetPolicyParkWriter(store.CreatePolicyPark)
 	return usageStore.SetPolicyAdmissionAuthority(usage.PolicyAdmissionAuthority{
-		Preview: store.PreviewPolicyAdmissionTx,
-		Prepare: store.PreparePolicyAdmissionTx, Finalize: store.FinalizePolicyAdmissionTx,
-		GuardEffect: store.GuardPolicyEffectTx, ObserveDispatch: store.ObservePolicyDispatchTx,
+		Preview: store.PreviewPolicyAdmission,
+		Prepare: store.PreparePolicyAdmission, Finalize: store.FinalizePolicyAdmission,
+		GuardEffect: store.GuardPolicyEffect, ObserveDispatch: store.ObservePolicyDispatch,
 	})
 }

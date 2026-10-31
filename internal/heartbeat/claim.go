@@ -54,7 +54,7 @@ func (s *Store) occurrenceOpen(principal, schedule string) bool {
 	return latest.Resolution != seam.HeartbeatResolutionCompleted && latest.Resolution != seam.HeartbeatResolutionOperatorReleased
 }
 
-func (s *Store) ClaimDueTx(_ context.Context, principal seam.OpaqueID, cmd seam.HeartbeatScheduleClaim) (out seam.HeartbeatClaimResult, err error) {
+func (s *Store) ClaimDue(_ context.Context, principal seam.OpaqueID, cmd seam.HeartbeatScheduleClaim) (out seam.HeartbeatClaimResult, err error) {
 	if err = s.valid(); err != nil {
 		return out, err
 	}

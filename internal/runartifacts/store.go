@@ -61,12 +61,12 @@ type TranscriptReader interface {
 }
 
 type RunArtifactCallerRequalifier interface {
-	ValidateRunArtifactCallerTx(context.Context, seam.RunArtifactCaller) error
+	ValidateRunArtifactCaller(context.Context, seam.RunArtifactCaller) error
 }
 
 type TranscriptTargetResolver interface {
 	ResolveRunTranscriptTargets(context.Context, seam.OpaqueID) ([]seam.RunTranscriptTarget, error)
-	ValidateRunTranscriptTargetTx(context.Context, seam.RunTranscriptTarget) error
+	ValidateRunTranscriptTarget(context.Context, seam.RunTranscriptTarget) error
 }
 
 type AgentNameReader interface {

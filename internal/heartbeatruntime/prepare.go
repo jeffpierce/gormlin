@@ -21,7 +21,7 @@ func (s *Service) Prepare(ctx context.Context, endpoint seam.SurfaceEndpoint, ag
 		return out, err
 	}
 	revision := snapshot.Revision
-	definition, err := s.Configuration.VerifyPreparedStandingAgentTx(ctx, prepared)
+	definition, err := s.Configuration.VerifyPreparedStandingAgent(ctx, prepared)
 	if err != nil {
 		return out, err
 	}
@@ -66,7 +66,7 @@ func (s *Service) PrepareExisting(ctx context.Context, endpoint seam.SurfaceEndp
 		return out, errors.New("heartbeat: saved conversation agent changed")
 	}
 	revision := snapshot.Revision
-	definition, err := s.Configuration.VerifyPreparedStandingAgentTx(ctx, prepared)
+	definition, err := s.Configuration.VerifyPreparedStandingAgent(ctx, prepared)
 	if err != nil || (definition != nil && !definition.Enabled) {
 		if err == nil {
 			err = errors.New("heartbeat: standing agent is disabled")

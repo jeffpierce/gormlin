@@ -6,9 +6,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// AdmitInboxWakeTx joins immutable source provenance and common inbox admission.
+// AdmitInboxWake joins immutable source provenance and common inbox admission.
 // It performs no provider work.
-func (s *Store) AdmitInboxWakeTx(ctx context.Context, producer *WorkProducer, input seam.WakeCreateCommand) (seam.WakeAdmission, error) {
+func (s *Store) AdmitInboxWake(ctx context.Context, producer *WorkProducer, input seam.WakeCreateCommand) (seam.WakeAdmission, error) {
 	var wake seam.WakeAdmission
 	if s == nil {
 		return wake, admissionProtocol("store_unavailable", "The wake admission store is unavailable.")

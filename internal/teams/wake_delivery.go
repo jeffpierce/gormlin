@@ -43,7 +43,7 @@ func (s *Store) queueWake(ctx context.Context, message Message, delivery Deliver
 		return err
 	}
 	command := seam.WakeCreateCommand{CommandID: seam.OpaqueID(delivery.DeliveryID), ProducerRevision: teamsDeliveryRevision, Source: target, Destination: target, Binding: binding, RouteModel: route, ExpectedConfigRevision: delivery.Target.ExpectedConfigRevision, Input: seam.TextContent(message.Body), InboxOrigin: "agent", InboxSourceRef: teamsInboxSourceRef(message.SenderID, delivery.DeliveryID)}
-	wake, err := s.conversations.AdmitInboxWakeTx(ctx, producer, command)
+	wake, err := s.conversations.AdmitInboxWake(ctx, producer, command)
 	if err != nil {
 		return err
 	}

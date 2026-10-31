@@ -133,7 +133,7 @@ func (a *FeedbackAuthority) RequestChanges(ctx context.Context, endpoint seam.Su
 	}
 	input := seam.WakeCreateCommand{CommandID: command.CommandID, ProducerRevision: 1, InboxOrigin: "operator", InboxSourceRef: "review feedback", ParentWorkOriginID: &target.WorkOriginID, Source: current, Destination: current, Binding: binding, RouteModel: routeModel, ExpectedConfigRevision: snapshot.Revision,
 		Input: reviewFeedbackContent(command)}
-	wake, err := a.conversations.AdmitInboxWakeTx(ctx, producer, input)
+	wake, err := a.conversations.AdmitInboxWake(ctx, producer, input)
 	if err != nil {
 		undo()
 		return seam.ReviewActionReceipt{}, fmt.Errorf("review: admit feedback wake: %w", err)

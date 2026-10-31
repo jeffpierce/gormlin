@@ -65,5 +65,5 @@ func (s *Store) inheritTaskWorkspace(ctx context.Context, producer *conversation
 			"work_origin_id", originID, "cause", "accepted_workspace_path_not_recorded")
 		return nil
 	}
-	return s.conversations.InheritChildWorkspaceTx(ctx, producer, originID, value.Selection)
+	return s.conversations.InheritChildWorkspace(ctx, producer, originID, value.Selection)
 }

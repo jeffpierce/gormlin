@@ -134,10 +134,10 @@ func copyOccurrence(o *seam.HeartbeatOccurrence) seam.HeartbeatOccurrence {
 	return out
 }
 
-// ValidateOccurrenceProducerTx proves the in-process occurrence resource. It
+// ValidateOccurrenceProducer proves the in-process occurrence resource. It
 // intentionally does not inspect schedule.enabled: pausing a schedule cannot
 // revoke a wake that was already admitted.
-func (s *Store) ValidateOccurrenceProducerTx(_ context.Context, identity seam.WorkProducerIdentity, revision int64) error {
+func (s *Store) ValidateOccurrenceProducer(_ context.Context, identity seam.WorkProducerIdentity, revision int64) error {
 	if err := s.valid(); err != nil {
 		return err
 	}

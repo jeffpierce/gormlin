@@ -7,9 +7,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// ResolveInboxDestinationTx is a host read.
+// ResolveInboxDestination is a host read.
 // It grants no producer permission and never resolves a standing Main route.
-func (s *Store) ResolveInboxDestinationTx(ctx context.Context, parent seam.ConversationCoordinate) (seam.ConversationCoordinate, error) {
+func (s *Store) ResolveInboxDestination(ctx context.Context, parent seam.ConversationCoordinate) (seam.ConversationCoordinate, error) {
 	if s == nil {
 		return seam.ConversationCoordinate{}, admissionProtocol("store_unavailable", "The inbox writer does not belong to this store.")
 	}
@@ -27,17 +27,17 @@ func (s *Store) ResolveInboxDestinationRead(ctx context.Context, parent seam.Con
 	return destination, err
 }
 
-// ReadInboxLineageReadTx returns the complete qualified conversation identity
+// ReadInboxLineageRead returns the complete qualified conversation identity
 // set for retained exports. Stable identity order is not message-history order.
-func (s *Store) ReadInboxLineageReadTx(ctx context.Context, parent seam.ConversationCoordinate) ([]seam.ConversationCoordinate, error) {
+func (s *Store) ReadInboxLineageRead(ctx context.Context, parent seam.ConversationCoordinate) ([]seam.ConversationCoordinate, error) {
 	if s == nil {
 		return nil, admissionProtocol("store_unavailable", "The inbox lineage read does not belong to this store.")
 	}
 	return inboxLineage(ctx, parent)
 }
 
-// ReadInboxLineageWriteTx requalifies the same retained identity set and performs no effect.
-func (s *Store) ReadInboxLineageWriteTx(ctx context.Context, parent seam.ConversationCoordinate) ([]seam.ConversationCoordinate, error) {
+// ReadInboxLineageWrite requalifies the same retained identity set and performs no effect.
+func (s *Store) ReadInboxLineageWrite(ctx context.Context, parent seam.ConversationCoordinate) ([]seam.ConversationCoordinate, error) {
 	if s == nil {
 		return nil, admissionProtocol("store_unavailable", "The inbox lineage writer does not belong to this store.")
 	}

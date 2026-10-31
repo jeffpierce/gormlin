@@ -22,7 +22,7 @@ func (s *Service) qualifyDue(ctx context.Context, schedule seam.HeartbeatSchedul
 	if prepareErr != nil {
 		return revision, destination, route, "agent_unavailable"
 	}
-	definition, err := s.Configuration.VerifyPreparedStandingAgentTx(ctx, prepared)
+	definition, err := s.Configuration.VerifyPreparedStandingAgent(ctx, prepared)
 	if err != nil || (definition != nil && !definition.Enabled) {
 		return revision, destination, route, "agent_unavailable"
 	}

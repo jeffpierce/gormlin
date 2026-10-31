@@ -58,7 +58,7 @@ func (s *Service) qualifyTarget(ctx context.Context, prepared *config.PreparedSt
 	}
 	// Saved schedule route coordinates are retained as provenance only. The
 	// inbox turn resolves the current conversation choice when it is dispatched.
-	definition, err := s.Configuration.VerifyPreparedStandingAgentTx(ctx, prepared)
+	definition, err := s.Configuration.VerifyPreparedStandingAgent(ctx, prepared)
 	if err != nil {
 		return err
 	}

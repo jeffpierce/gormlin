@@ -17,7 +17,7 @@ func (s *Store) ResolveRunTranscriptTargets(ctx context.Context, run seam.Opaque
 	if err != nil {
 		return nil, err
 	}
-	lineage, err := s.conversations.ReadInboxLineageReadTx(ctx, doc.Parent)
+	lineage, err := s.conversations.ReadInboxLineageRead(ctx, doc.Parent)
 	if err != nil {
 		return nil, err
 	}
@@ -64,9 +64,9 @@ func (s *Store) ResolveRunTranscriptTargets(ctx context.Context, run seam.Opaque
 	return out, nil
 }
 
-// ValidateRunTranscriptTargetTx rechecks that a target coordinate is still
+// ValidateRunTranscriptTarget rechecks that a target coordinate is still
 // one of the run's qualified transcript targets.
-func (s *Store) ValidateRunTranscriptTargetTx(ctx context.Context, target seam.RunTranscriptTarget) error {
+func (s *Store) ValidateRunTranscriptTarget(ctx context.Context, target seam.RunTranscriptTarget) error {
 	if target.RunID == "" || target.ConversationID == "" {
 		return invalid("artifact_transcript_target", "The exact transcript target is incomplete.")
 	}

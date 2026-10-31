@@ -56,7 +56,7 @@ func (a *Authority) checkProviderGrants(ctx context.Context, p *providerPreparat
 		}
 		generation := identity.Generation
 		target := credentialauthority.ResolveTarget{ReferenceID: route.CredentialID, SourceID: identity.Target.SourceID, AccountID: string(c.AccountID), RouteInstanceID: string(c.RouteInstanceID), RouteTypeID: string(c.RouteTypeID), Mode: c.ExecutionMode, ExpectedCredentialClass: descriptor.CredentialClass, ExpectedSourceRevision: identity.SourceRevision, ExpectedReferenceRevision: identity.ReferenceRevision, ExpectedGrantRevision: p.command.GrantRevisions[string(c.ModelBindingID)], ExpectedGeneration: &generation}
-		if err = a.providers.Credentials.CheckPreparedBindingTx(ctx, prepared, target); err != nil {
+		if err = a.providers.Credentials.CheckPreparedBinding(ctx, prepared, target); err != nil {
 			return err
 		}
 	}
@@ -87,7 +87,7 @@ func (a *Authority) checkProviderGrants(ctx context.Context, p *providerPreparat
 		generation := identity.Generation
 		for _, mode := range route.Modes {
 			target := credentialauthority.ResolveTarget{ReferenceID: route.CredentialID, SourceID: identity.Target.SourceID, AccountID: route.AccountID, RouteInstanceID: route.ID, RouteTypeID: route.TypeID, Mode: mode, ExpectedCredentialClass: descriptor.CredentialClass, ExpectedSourceRevision: identity.SourceRevision, ExpectedReferenceRevision: identity.ReferenceRevision, ExpectedGrantRevision: grantRevisions[mode], ExpectedGeneration: &generation}
-			if err := a.providers.Credentials.CheckPreparedBindingTx(ctx, prepared, target); err != nil {
+			if err := a.providers.Credentials.CheckPreparedBinding(ctx, prepared, target); err != nil {
 				return err
 			}
 		}

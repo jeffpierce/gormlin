@@ -76,7 +76,7 @@ func (p *JobResultPublisher) PublishJobResult(ctx context.Context, resultID seam
 	if err != nil {
 		return out, err
 	}
-	wakeAdmission, err := p.store.AdmitInboxWakeTx(ctx, producer, wake)
+	wakeAdmission, err := p.store.AdmitInboxWake(ctx, producer, wake)
 	if err != nil {
 		return out, err
 	}

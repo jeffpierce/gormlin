@@ -6,9 +6,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// GuardPolicyEffectTx fences a provider effect against a pending hold or a
+// GuardPolicyEffect fences a provider effect against a pending hold or a
 // requested cancellation. A cancellation never erases an already retained effect.
-func (s *Store) GuardPolicyEffectTx(_ context.Context, view seam.UsageAttemptView) error {
+func (s *Store) GuardPolicyEffect(_ context.Context, view seam.UsageAttemptView) error {
 	if s == nil || !s.policyParksEnabled {
 		return policyParkMalformed("policy_effect_owner_invalid", nil)
 	}
@@ -40,10 +40,10 @@ func guardPolicyEffectLocked(view seam.UsageAttemptView) error {
 	return nil
 }
 
-// ObservePolicyDispatchTx is coupled to usage's real dispatch marker. Grant
+// ObservePolicyDispatch is coupled to usage's real dispatch marker. Grant
 // admission alone remains resuming; it cannot manufacture a dispatched outcome.
-func (s *Store) ObservePolicyDispatchTx(ctx context.Context, view seam.UsageAttemptView) error {
-	if err := s.GuardPolicyEffectTx(ctx, view); err != nil {
+func (s *Store) ObservePolicyDispatch(ctx context.Context, view seam.UsageAttemptView) error {
+	if err := s.GuardPolicyEffect(ctx, view); err != nil {
 		return err
 	}
 	auth := view.PolicyAuthorization
