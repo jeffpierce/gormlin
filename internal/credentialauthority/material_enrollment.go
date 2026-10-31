@@ -26,7 +26,7 @@ func (s *ProtectedMaterialStore) PutAPIKeyForEnrollment(_ context.Context, sourc
 	}
 	row, found, err := s.materialRead(sourceID)
 	if err != nil {
-		return &MaterialEnrollmentError{Cause: "api_key_material_storage_unavailable", err: err}
+		return &MaterialEnrollmentError{Cause: "api_key_material_settings_unreadable", err: err}
 	}
 	if found {
 		defer zeroMaterial(row.Blob)
@@ -67,7 +67,7 @@ func (s *ProtectedMaterialStore) PutAPIKeyForEnrollment(_ context.Context, sourc
 		return append(rows, materialRow{SourceID: sourceID, AccountID: accountID, ProviderID: providerID, RouteTypeID: routeTypeID, Blob: append([]byte(nil), protected...)}), nil
 	})
 	if err != nil {
-		return &MaterialEnrollmentError{Cause: "api_key_material_insert_failed", err: err}
+		return &MaterialEnrollmentError{Cause: "api_key_material_settings_write_failed", err: err}
 	}
 	return nil
 }

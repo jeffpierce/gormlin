@@ -22,8 +22,8 @@ import (
 	toolspalace "github.com/jeffpierce/gormlin/internal/tools/palace"
 )
 
-// Route type ids from the embedded route-instance ledger
-// (contracts/catalog/provider-route-instance-ledger.v1.json).
+// Route type ids from the embedded route-instance catalog
+// (contracts/catalog/provider-route-instance-catalog.v1.json).
 const (
 	routeTypeAnthropicMessages = "RT-ANTHROPIC-SUBSCRIPTION-MESSAGES"
 	routeTypeCodexAppServer    = "RT-OPENAI-SUBSCRIPTION-APPSERVER"

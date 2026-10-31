@@ -1,6 +1,6 @@
 # Development plans, decisions and history are local-only, preserved on disk.
 # Contract prose, design catalogs, design tooling and agent notes are local-only (Jeff, 2026-10-22).
-# The contracts/catalog Go package and the five ledgers it embeds stay tracked: the product consumes them.
+# The contracts/catalog Go package and the five catalogs it embeds stay tracked: the product consumes them.
 docs/planning/
 internal/assets/dist/
 !internal/assets/dist/PLACEHOLDER.txt
