@@ -1,5 +1,5 @@
 // Package objects stores immutable bytes by their SHA-256 digest. Metadata and
-// logical references belong to callers' ledgers, never to files in this store.
+// logical references belong to the callers' own records, never to files in this store.
 package objects
 
 import (

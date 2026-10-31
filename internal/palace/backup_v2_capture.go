@@ -10,15 +10,16 @@ import (
 )
 
 func (s *Store) backupV2(ctx context.Context, in seam.PalaceBackupMutation, writer seam.WriterStamp, databases []string) (seam.PalaceBackupReceipt, error) {
-	receipt, err := s.captureBackupV2(ctx, in, writer, databases, true)
+	receipt, err := s.captureBackupV2(ctx, in, databases)
 	if err != nil {
 		return seam.PalaceBackupReceipt{}, err
 	}
+	s.writerDecision("backup_"+receipt.Action, "", receipt.CommandID, writer)
 	s.backupDiagnostic("info", "palace_backup", receipt, "ok", "")
 	return backupReceiptToWire(receipt), nil
 }
 
-func (s *Store) captureBackupV2(ctx context.Context, in seam.PalaceBackupMutation, writer seam.WriterStamp, databases []string, record bool) (backupReceipt, error) {
+func (s *Store) captureBackupV2(ctx context.Context, in seam.PalaceBackupMutation, databases []string) (backupReceipt, error) {
 	sets, catalog, err := s.backupCaptureJournaled(ctx, databases)
 	if err != nil {
 		return backupReceipt{}, backupUnavailableError(err)
@@ -32,7 +33,7 @@ func (s *Store) captureBackupV2(ctx context.Context, in seam.PalaceBackupMutatio
 	if err := os.Mkdir(setDir, 0o755); err != nil {
 		return backupReceipt{}, backupConflictError("the Palace backup set already exists or could not be created")
 	}
-	manifest, byDatabase, snapshots, rawFiles, manifestDigest, structureDigest, counts, err := manifestFromSets(sets, catalog, setDir)
+	manifest, byDatabase, snapshots, rawFiles, manifestDigest, structureDigest, counts, err := manifestFromSets(in.CommandID, sets, catalog, setDir)
 	if err != nil {
 		return backupReceipt{}, err
 	}
@@ -41,11 +42,6 @@ func (s *Store) captureBackupV2(ctx context.Context, in seam.PalaceBackupMutatio
 		FormatVersion: backupV2FormatVersion, ManifestDigest: manifestDigest,
 		Databases: backupV2DatabaseResults(manifest, byDatabase, snapshots), Artifacts: backupV2ArtifactRecords(manifest),
 		ByteDigest: byteDigest, StructureDigest: structureDigest, Counts: counts, VerifyOK: true, SavedAt: now.Format(time.RFC3339Nano)}
-	if record {
-		if err := s.backupRecordSave(receipt, writer); err != nil {
-			return backupReceipt{}, backupConflictError("the Palace backup receipt could not be persisted")
-		}
-	}
 	return receipt, nil
 }
 
@@ -53,9 +49,8 @@ func (s *Store) rehearseV2(ctx context.Context, in seam.PalaceBackupMutation, wr
 	if err := prepareEmptyTargetDir(s.dir, in.TargetDir); err != nil {
 		return seam.PalaceBackupReceipt{}, err
 	}
-	// Capture exact files before reconstructing twice; publish the command
-	// receipt only after the rehearsal outcome itself is known.
-	receipt, err := s.captureBackupV2(ctx, in, writer, databases, false)
+	// Capture exact files before reconstructing twice.
+	receipt, err := s.captureBackupV2(ctx, in, databases)
 	if err != nil {
 		return seam.PalaceBackupReceipt{}, err
 	}
@@ -73,9 +68,7 @@ func (s *Store) rehearseV2(ctx context.Context, in seam.PalaceBackupMutation, wr
 	receipt.FirstDiffMemoryID = second.firstDiffMemoryID
 	receipt.FirstDiffEdge = second.firstDiffEdge
 	receipt.SavedAt = backupNow()
-	if err := s.backupRecordSave(receipt, writer); err != nil {
-		return seam.PalaceBackupReceipt{}, backupConflictError("the Palace rehearsal receipt could not be persisted")
-	}
+	s.writerDecision("backup_"+receipt.Action, "", receipt.CommandID, writer)
 	s.backupDiagnostic("info", "palace_rehearse", receipt, ternary(receipt.VerifyOK, "ok", "mismatch"), receipt.VerifyCause)
 	return backupReceiptToWire(receipt), nil
 }

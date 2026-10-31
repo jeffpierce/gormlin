@@ -133,7 +133,7 @@ func (h HookOptions) bodyBound() int64 {
 // hook_payload.go, split out for the 300-line bound.
 
 // HookHandler serves POST /hook. It owns no durable bytes: its only state
-// is the process-local session habituation ledger (whiff_render.go's
+// is the process-local session habituation table (whiff_render.go's
 // sessionHabituation), bounded by live sessions and lost on restart by
 // design. The server owner mounts ServeHTTP at "/hook" on the shared
 // listener; see this leaf's requests for that wiring.

@@ -16,6 +16,7 @@ const backupV2MaxManifestBytes = 4 << 20
 
 type backupV2Manifest struct {
 	FormatVersion int                       `json:"format_version"`
+	CommandID     string                    `json:"command_id,omitempty"`
 	Artifacts     []backupV2Artifact        `json:"artifacts"`
 	Databases     []backupV2DatabaseJournal `json:"databases"`
 }
@@ -94,6 +95,8 @@ func backupV2ArtifactRecords(manifest backupV2Manifest) []backupArtifactRecord {
 	return out
 }
 
+// backupV2DatabaseResults states each manifest database's identity; the
+// generation digest and graph revision are read off the artifacts themselves.
 func backupV2DatabaseResults(manifest backupV2Manifest, sets map[string]journalArtifactSet, snapshots map[string]*snapshotData) []backupDatabaseResult {
 	rows := append([]backupV2DatabaseJournal(nil), manifest.Databases...)
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Database < rows[j].Database })
@@ -104,8 +107,8 @@ func backupV2DatabaseResults(manifest backupV2Manifest, sets map[string]journalA
 		if !ok || snap == nil {
 			continue
 		}
-		out = append(out, backupDatabaseResult{Database: row.Database, GenerationSequence: set.Generation.Sequence,
-			GenerationDigest: set.Generation.Digest, GraphRevision: set.Generation.GraphRevision,
+		out = append(out, backupDatabaseResult{Database: row.Database,
+			GenerationDigest: journalGenerationDigest(set.SnapshotRaw, set.WALRaw), GraphRevision: snap.GraphRevision,
 			LineageID: row.LineageID, SnapshotSequence: row.SnapshotSequence, AppliedSequence: row.AppliedSequence,
 			WALBaseSequence: row.WALBaseSequence, WALHighestSequence: row.WALHighestSequence})
 	}
@@ -119,13 +122,11 @@ func validateBackupV2ArtifactName(database, fileName string) bool {
 	return validName(database) && (fileName == database+".gob" || fileName == database+".gob.wal")
 }
 
-func equalBackupV2Artifacts(receipt []backupArtifactRecord, manifest []backupV2Artifact) bool {
-	if len(receipt) != len(manifest) {
-		return false
-	}
-	for i, row := range manifest {
-		if !validateBackupV2ArtifactName(row.Database, row.FileName) || row.Bytes < 0 || row.Bytes > backupMaxArtifactBytes || len(row.SHA256) != 64 ||
-			receipt[i].Database != row.Database || receipt[i].FileName != row.FileName || receipt[i].Bytes != row.Bytes || receipt[i].SHA256 != row.SHA256 {
+// validBackupV2Artifacts reports whether every manifest artifact row names an
+// allowed file, within the size bound, with a full sha256.
+func validBackupV2Artifacts(artifacts []backupV2Artifact) bool {
+	for _, row := range artifacts {
+		if !validateBackupV2ArtifactName(row.Database, row.FileName) || row.Bytes < 0 || row.Bytes > backupMaxArtifactBytes || len(row.SHA256) != 64 {
 			return false
 		}
 	}
@@ -138,8 +139,8 @@ func manifestDatabase(meta journalArtifactMeta) backupV2DatabaseJournal {
 		WALBaseSequence: meta.WALBaseSequence, WALHighestSequence: meta.WALHighestSequence}
 }
 
-func manifestFromSets(sets []journalArtifactSet, catalogRaw []byte, dir string) (backupV2Manifest, map[string]journalArtifactSet, map[string]*snapshotData, map[string][]byte, string, string, backupCounts, error) {
-	manifest := backupV2Manifest{FormatVersion: backupV2FormatVersion}
+func manifestFromSets(commandID string, sets []journalArtifactSet, catalogRaw []byte, dir string) (backupV2Manifest, map[string]journalArtifactSet, map[string]*snapshotData, map[string][]byte, string, string, backupCounts, error) {
+	manifest := backupV2Manifest{FormatVersion: backupV2FormatVersion, CommandID: commandID}
 	byDatabase := make(map[string]journalArtifactSet, len(sets))
 	snapshots := make(map[string]*snapshotData, len(sets))
 	rawFiles := make(map[string][]byte, len(sets)*2+1)

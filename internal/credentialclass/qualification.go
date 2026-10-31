@@ -1,5 +1,5 @@
 // Package credentialclass owns the static qualification of descriptor credential
-// classes. It has no ledger registration or credential/source side effects.
+// classes. It has no registration or credential/source side effects.
 package credentialclass
 
 import "github.com/jeffpierce/gormlin/internal/seam"

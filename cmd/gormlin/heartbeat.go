@@ -11,7 +11,7 @@ import (
 
 func (w *windowStartup) composeHeartbeats(ctx context.Context, d windowDeps, activity seam.AgentActivityReader) (*heartbeatruntime.Service, error) {
 	return heartbeatruntime.New(ctx, heartbeatruntime.Config{
-		Ledger: d.homes, Store: heartbeat.NewStore(d.homes, w.log), Conversations: w.store,
+		Homes: d.homes, Store: heartbeat.NewStore(d.homes, w.log), Conversations: w.store,
 		Configuration: d.configAuthority, Endpoint: w.surface.Endpoint, Lifetime: w.ctx, Logger: w.log,
 		Activity: activity,
 	})

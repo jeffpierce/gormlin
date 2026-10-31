@@ -110,7 +110,7 @@ func (s *Store) dependencyContent(ctx context.Context, producer *conversation.Wo
 		if t == nil {
 			return seam.Content{}, invalid("dependency_task", "A dependency task does not exist.")
 		}
-		obs, err := s.conversations.ReadChildResultTx(ctx, producer, dep.ResultID)
+		obs, err := s.conversations.ReadChildResult(ctx, producer, dep.ResultID)
 		if err != nil {
 			return seam.Content{}, err
 		}

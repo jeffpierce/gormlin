@@ -82,7 +82,7 @@ type restoreResult struct {
 	firstDiffEdge               *PalaceBackupEdgeTripleLocal
 }
 
-// restoreSetInto reconstructs one recorded set into targetDir and compares
+// restoreSetInto reconstructs one set into targetDir and compares
 // the installed artifacts against the source set with the same two digests
 // and count set the backup itself computed. Every named database must
 // already be catalogued (ruling 18: there is no flag that creates one); the
@@ -102,7 +102,7 @@ func (s *Store) restoreSetInto(receipt backupReceipt, targetDir string) (restore
 
 	sourceDir := s.backupSetDir(receipt.SetID)
 	if receipt.FormatVersion == backupV2FormatVersion {
-		return restoreV2SetInto(sourceDir, s.dir, receipt, targetDir, databases)
+		return restoreV2SetInto(sourceDir, s.dir, targetDir, databases)
 	}
 	sourceSnaps, sourceRaws, err := readSetArtifacts(sourceDir, databases)
 	if err != nil {

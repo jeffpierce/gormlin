@@ -38,16 +38,15 @@ const (
 //
 //   - CodeAdmissionQueueFull: the bounded admission queue is at its bound
 //     (browser-host-admission.v1.md:130-136, rejection code queue_full).
-//   - CodeLedgerBusy: a stored write (receipt commit, account lookup) could not
-//     complete. The name is kept because internal/providerhost, outside this
-//     purge, still refers to it.
+//   - CodeDispatchJournalFailed: the dispatch journal could not record the
+//     admission or the dispatch-started marker (a transcript line did not write).
 //   - CodeBridgeUnknownSchema: an inbound page message whose schema_version is
 //     not registered for its kind (internal/bridge envelope.go).
 const (
 	// CodeAdmissionQueueFull: phase validation, safe_after_backoff, transient.
 	CodeAdmissionQueueFull Code = "ERR-ADMISSION-QUEUE-FULL"
-	// CodeLedgerBusy: a stored write failed; phase commit, reconcile_first, operator_attention.
-	CodeLedgerBusy Code = "ERR-LEDGER-BUSY"
+	// CodeDispatchJournalFailed: a journal write failed; phase commit, reconcile_first, operator_attention.
+	CodeDispatchJournalFailed Code = "ERR-DISPATCH-JOURNAL-FAILED"
 	// CodeContextSummaryFailed: a bounded context summary could not be produced.
 	CodeContextSummaryFailed Code = "ERR-CONTEXT-SUMMARY-FAILED"
 	// CodeBridgeUnknownSchema: phase validation, never, policy_hold.

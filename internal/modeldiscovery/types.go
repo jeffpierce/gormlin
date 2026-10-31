@@ -59,7 +59,7 @@ type Error struct{ Cause string }
 func (e *Error) Error() string { return "model discovery: " + e.Cause }
 
 type Authority struct {
-	db      *homes.Homes // unused; wave C removes it
+	homes   *homes.Homes
 	runtime *providerruntime.Registry
 	log     *slog.Logger
 	mu      sync.Mutex
@@ -77,11 +77,11 @@ type flight struct {
 }
 
 // New does not migrate, acquire a lease, or perform network work. Composition
-// must create one Authority for its runtime/ledger.
-func New(db *homes.Homes, runtime *providerruntime.Registry, log *slog.Logger) *Authority {
+// must create one Authority for its runtime.
+func New(h *homes.Homes, runtime *providerruntime.Registry, log *slog.Logger) *Authority {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Authority{db: db, runtime: runtime, log: log, flights: make(map[seam.OpaqueID]flight),
+	return &Authority{homes: h, runtime: runtime, log: log, flights: make(map[seam.OpaqueID]flight),
 		carried: make(map[seam.OpaqueID]carryReceipt)}
 }

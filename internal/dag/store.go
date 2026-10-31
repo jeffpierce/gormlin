@@ -29,7 +29,7 @@ const (
 )
 
 type StoreConfig struct {
-	Ledger           *homes.Homes
+	Homes           *homes.Homes
 	Conversations    *conversation.Store
 	Configuration    *config.Authority
 	Lifetime         context.Context
@@ -63,7 +63,7 @@ type CancelWork struct {
 }
 
 func NewStore(c StoreConfig) (*Store, error) {
-	if c.Ledger == nil || c.Conversations == nil || c.Configuration == nil {
+	if c.Homes == nil || c.Conversations == nil || c.Configuration == nil {
 		return nil, errors.New("dag: homes, conversation store, and configuration are required")
 	}
 	if c.Lifetime == nil {
@@ -77,7 +77,7 @@ func NewStore(c StoreConfig) (*Store, error) {
 	}
 	c.Conversations.SetWorkBindingValidator(c.Configuration.ValidateWorkBinding)
 	c.Conversations.SetWorkRouteModelValidators(c.Configuration.ValidateWorkRouteModel, c.Configuration.ValidateWorkRouteModelDispatch)
-	return &Store{homes: c.Ledger, conversations: c.Conversations, configuration: c.Configuration, lifetime: c.Lifetime, log: c.Logger, workerWaiting: c.WorkerWaiting, objects: c.Objects, resolveWorkspace: c.ResolveWorkspace}, nil
+	return &Store{homes: c.Homes, conversations: c.Conversations, configuration: c.Configuration, lifetime: c.Lifetime, log: c.Logger, workerWaiting: c.WorkerWaiting, objects: c.Objects, resolveWorkspace: c.ResolveWorkspace}, nil
 }
 
 func digest(v any) (string, []byte, error) {
@@ -114,7 +114,7 @@ func (s *Store) OpenWorkProducer(ctx, lifetime context.Context, runID seam.Opaqu
 	}); err != nil {
 		return nil, id, err
 	}
-	live, err := s.conversations.ReadConversationCoordinateTx(ctx, seam.OpaqueID(conv))
+	live, err := s.conversations.ReadConversationCoordinate(ctx, seam.OpaqueID(conv))
 	if err != nil {
 		return nil, id, err
 	}

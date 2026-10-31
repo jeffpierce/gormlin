@@ -40,7 +40,7 @@ func codexSignInLocator(ctx context.Context, credentials *credentialauthority.Au
 	}
 	summaries, err := credentials.ReadSourceSummaries(ctx)
 	if err != nil {
-		return "", "", enrollmentError(seam.CodeLedgerBusy, "enrollment_source_lookup_unavailable")
+		return "", "", enrollmentError(seam.CodeCredentialUnavailable, "enrollment_source_lookup_unavailable")
 	}
 	// Only an account the saved graph still holds takes the CLI home: once the
 	// first Codex account is removed, the next one reads the CLI home again.

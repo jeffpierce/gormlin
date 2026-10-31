@@ -74,7 +74,7 @@ function ComparisonResult({ result }: { readonly result: SubscriptionPeriodCompa
   return <section className="subscriptionCompare__result" aria-label="Subscription period comparison">
     <h4>Observed usage and known fixed charge</h4>
     <p>
-      Local ledger scan {result.local_usage_scan_complete ? 'completed' : 'incomplete'} at {new Date(result.usage_captured_at).toLocaleString()} (usage revision {result.usage_revision}).
+      Local usage scan {result.local_usage_scan_complete ? 'completed' : 'incomplete'} at {new Date(result.usage_captured_at).toLocaleString()} (usage revision {result.usage_revision}).
       {' '}{result.local_observation_limitation}
     </p>
     <p>{result.observed_attempts.toLocaleString()} matching local attempt(s): {result.complete_attempts} complete, {result.partial_attempts} partial, {result.unknown_attempts} unknown.</p>

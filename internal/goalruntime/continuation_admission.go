@@ -20,7 +20,7 @@ func (r *Runtime) admitContinuation(ctx context.Context, store terminalStore, pr
 		wake.ParentWorkOriginID = &origin
 	}
 	return store.AdmitWake(ctx, producer, wake, func(bindCtx context.Context, admitted seam.WakeAdmission) error {
-		return r.store.BindGoalContinuationInboxTx(bindCtx, seam.GoalContinuationInboxBinding{GoalID: goalID,
+		return r.store.BindGoalContinuationInbox(bindCtx, seam.GoalContinuationInboxBinding{GoalID: goalID,
 			DecisionID: decision.DecisionID, InboxItemID: admitted.WorkOriginID})
 	})
 }

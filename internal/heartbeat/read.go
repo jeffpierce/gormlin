@@ -37,7 +37,7 @@ func (s *Store) Read(_ context.Context, principal, id seam.OpaqueID) (seam.Heart
 	return s.scheduleView(item), nil
 }
 
-// ReadSchedule and ReadOccurrenceTx are the names the conversation join
+// ReadSchedule and ReadOccurrence are the names the conversation join
 // calls; they read the same in-process state as Read.
 func (s *Store) ReadSchedule(ctx context.Context, principal, id seam.OpaqueID) (seam.HeartbeatSchedule, error) {
 	return s.Read(ctx, principal, id)
@@ -92,10 +92,6 @@ func (s *Store) ReadOccurrence(_ context.Context, principal, id seam.OpaqueID) (
 		return seam.HeartbeatOccurrence{}, err
 	}
 	return copyOccurrence(o), nil
-}
-
-func (s *Store) ReadOccurrenceTx(ctx context.Context, principal, id seam.OpaqueID) (seam.HeartbeatOccurrence, error) {
-	return s.ReadOccurrence(ctx, principal, id)
 }
 
 func (s *Store) ListOccurrences(_ context.Context, principal, scheduleID seam.OpaqueID, cursor string, limit int) (out seam.HeartbeatOccurrencePage, err error) {

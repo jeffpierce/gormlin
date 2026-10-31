@@ -7,7 +7,6 @@ import (
 	"os"
 
 	"github.com/jeffpierce/gormlin/internal/computeruse"
-	"github.com/jeffpierce/gormlin/internal/homes"
 )
 
 // This explicit helper mode runs before CEF, config, profiles and the homes.
@@ -27,13 +26,13 @@ func computerUseWorkerMain(args []string, stdout, stderr io.Writer) (bool, int) 
 	return true, exitOK
 }
 
-func newComputerUse(db *homes.Homes, dataRoot string, log *slog.Logger) (*computeruse.Service, error) {
+func newComputerUse(dataRoot string, log *slog.Logger) (*computeruse.Service, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return nil, err
 	}
 	backend := computeruse.NewWorkerBackend(exe, dataRoot, log)
-	service, err := computeruse.New(db, backend, computeruse.NewIndicator(), log)
+	service, err := computeruse.New(backend, computeruse.NewIndicator(), log)
 	if err != nil {
 		_ = backend.Close()
 	}

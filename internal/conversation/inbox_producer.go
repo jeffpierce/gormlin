@@ -130,25 +130,3 @@ func readInboxWake(ctx context.Context, producer *WorkProducer, origin seam.Opaq
 	out.Result, err = readAcceptedOperationResult(ctx, accepted, 0, fileStores...)
 	return out, err
 }
-
-// ReadInboxWakeTx keeps a source projection and its batch delivery in one view.
-func (s *Store) ReadInboxWakeTx(ctx context.Context, producer *WorkProducer, origin seam.OpaqueID) (seam.InboxDelivery, error) {
-	if s == nil {
-		return seam.InboxDelivery{}, admissionProtocol("store_unavailable", "The inbox store is unavailable.")
-	}
-	if err := producer.validFor(s); err != nil {
-		return seam.InboxDelivery{}, err
-	}
-	return readInboxWake(ctx, producer, origin, s.transcriptFiles)
-}
-
-// ReadInboxWakeWrite observes retained delivery for a caller that held a writer.
-func (s *Store) ReadInboxWakeWrite(ctx context.Context, producer *WorkProducer, origin seam.OpaqueID) (seam.InboxDelivery, error) {
-	if s == nil {
-		return seam.InboxDelivery{}, admissionProtocol("store_unavailable", "The inbox store is unavailable.")
-	}
-	if err := producer.validFor(s); err != nil {
-		return seam.InboxDelivery{}, err
-	}
-	return readInboxWake(ctx, producer, origin, s.transcriptFiles)
-}

@@ -66,7 +66,7 @@ func (s *Store) qualifyJobProducer(ctx context.Context, input seam.JobProducer) 
 	if err != nil || revision == 0 {
 		return seam.JobProducer{}, parent, admissionProtocol("job_source_config_revision", "The accepted configuration revision is invalid.")
 	}
-	snapshot, err := config.ReadRevisionTx(ctx, revision)
+	snapshot, err := config.ReadActiveRevision(ctx, revision)
 	if err != nil {
 		return seam.JobProducer{}, parent, err
 	}

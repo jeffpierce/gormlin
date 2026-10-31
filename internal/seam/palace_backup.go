@@ -21,9 +21,9 @@ type PalaceBackupService interface {
 	Backup(ctx context.Context, in PalaceBackupMutation) (PalaceBackupReceipt, error)
 	Restore(ctx context.Context, in PalaceBackupMutation) (PalaceBackupReceipt, error)
 	Rehearse(ctx context.Context, in PalaceBackupMutation) (PalaceBackupReceipt, error)
-	// ListBackups (gormlin.palace.backup.list.v1) reports each recorded set's
-	// identity, named databases, artifacts, digests and last verify outcome.
-	// It never implies a fresh verification.
+	// ListBackups (gormlin.palace.backup.list.v1) reports each set directory's
+	// identity, named databases, artifacts, digests and verify outcome, read
+	// from the set itself as it is listed.
 	ListBackups(ctx context.Context, in PalaceBackupListQuery) (PalaceBackupListResult, error)
 	// VerifyBackup (gormlin.palace.backup.verify.v1) re-runs the decode and
 	// digest comparison against an existing set and writes nothing to either
@@ -66,7 +66,6 @@ type PalaceBackupArtifact struct {
 // the set: the stamped Generation it was copied at.
 type PalaceBackupDatabaseResult struct {
 	Database           string `json:"database"`
-	GenerationSequence uint64 `json:"generation_sequence"`
 	GenerationDigest   string `json:"generation_digest"`
 	GraphRevision      uint64 `json:"graph_revision"`
 	LineageID          string `json:"lineage_id,omitempty"`
@@ -131,14 +130,14 @@ type PalaceBackupReceipt struct {
 }
 
 // PalaceBackupListQuery optionally narrows a list to sets that name one
-// database; empty lists every recorded set.
+// database; empty lists every set directory.
 type PalaceBackupListQuery struct {
 	Database string `json:"database,omitempty"`
 }
 
-// PalaceBackupSetSummary is one row of a list reply. It never implies a
-// fresh verification; LastVerifyAt/LastVerifyOK are whatever the most recent
-// backup or verify command last observed.
+// PalaceBackupSetSummary is one row of a list reply, read from the set's own
+// directory. LastVerifyOK/LastVerifyAt are the outcome and time of reading
+// and verifying the set for this reply.
 type PalaceBackupSetSummary struct {
 	FormatVersion   int                    `json:"format_version,omitempty"`
 	ManifestDigest  string                 `json:"manifest_digest,omitempty"`

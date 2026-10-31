@@ -190,7 +190,7 @@ func qualifyFeedbackAcceptance(ctx context.Context, store *Store, id seam.DAGWor
 	if err != nil {
 		return target, "", err
 	}
-	delivery, err := store.conversations.ReadInboxWakeWrite(ctx, producer, resource.Delivery.WorkOriginID)
+	delivery, err := store.conversations.ReadInboxWake(ctx, producer, resource.Delivery.WorkOriginID)
 	if err != nil {
 		return target, "", err
 	}

@@ -13,7 +13,7 @@ import (
 // Historical successful scopes remain useful mapping provenance after a newer
 // inventory observation, configuration edit, or temporarily unavailable route.
 func (a *Authority) ExactPricingIdentities(ctx context.Context, vendor string) ([]seam.PricingModelIdentity, error) {
-	if a == nil || a.db == nil {
+	if a == nil || a.homes == nil {
 		return nil, &Error{Cause: "authority_unavailable"}
 	}
 	pricingVendor, supported := seam.PricingSourceVendorID(vendor)

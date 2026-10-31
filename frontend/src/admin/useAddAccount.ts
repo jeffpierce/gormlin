@@ -201,7 +201,7 @@ export function useAddAccount(client: HostClient, active: boolean, revision: num
                         }
                         const row = cause && typeof cause === 'object' ? cause as Record<string, unknown> : {};
                         if (cancelWanted.current || typeof row.code === 'string' && row.code.startsWith('ERR-')
-                            && !['ERR-LEDGER-BUSY', 'ERR-HOST-STARTING', 'ERR-ROUTE-UNAVAILABLE'].includes(row.code))
+                            && !['ERR-HOST-STARTING', 'ERR-ROUTE-UNAVAILABLE'].includes(row.code))
                             throw cause;
                         fail(enrollmentFailureLine(cause));
                         await new Promise<void>(resolve => {

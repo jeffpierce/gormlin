@@ -9,7 +9,7 @@ import (
 
 // WorkerPolicy permits only publication from the host-stamped work origin.
 // It does not authorize filesystem writes or approvals. The Store additionally
-// qualifies the exact live DAG attempt in the ledger transaction.
+// qualifies the exact live DAG attempt.
 type WorkerPolicy struct{ Log *slog.Logger }
 
 func (p WorkerPolicy) Decide(ctx context.Context, origin tools.Origin, family, action string, resource tools.Resource) tools.Decision {

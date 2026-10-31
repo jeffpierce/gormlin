@@ -47,7 +47,7 @@ func (a *AccountAdmin) LaunchAccountSignIn(ctx context.Context, request seam.Pro
 	}
 	summaries, err := sourceSummariesByID(ctx, a.resources.Credentials)
 	if err != nil {
-		return out, accountError(seam.CodeLedgerBusy, "account_source_lookup_unavailable")
+		return out, accountError(seam.CodeCredentialUnavailable, "account_source_lookup_unavailable")
 	}
 	source, ok := summaries[sourceID]
 	if !ok || source.Class != credentialauthority.SourceClassSignInFile || !filepath.IsAbs(source.Path) {

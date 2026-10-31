@@ -23,7 +23,7 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 	if cfg.Lifetime == nil {
 		cfg.Lifetime = ctx
 	}
-	if cfg.Ledger == nil || cfg.Store == nil || cfg.Conversations == nil || cfg.Configuration == nil || cfg.Endpoint.PrincipalID == "" {
+	if cfg.Homes == nil || cfg.Store == nil || cfg.Conversations == nil || cfg.Configuration == nil || cfg.Endpoint.PrincipalID == "" {
 		return nil, errors.New("heartbeat: runtime dependencies are incomplete")
 	}
 	if cfg.Logger == nil {

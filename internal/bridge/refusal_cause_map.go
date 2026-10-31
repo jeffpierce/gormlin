@@ -22,11 +22,11 @@ var refusalByCode = map[seam.Code]seam.RefusalCause{
 	seam.CodeBridgeUnknownSchema: seam.RefusalUnknownSchema,
 
 	// Admission and capacity.
-	seam.CodeAdmissionQueueFull: seam.RefusalQueueFull,
-	seam.CodeJobCapacity:        seam.RefusalQueueFull,
-	seam.CodeRequestLimit:       seam.RefusalQueueFull,
-	seam.CodeLedgerBusy:         seam.RefusalBusy,
-	seam.CodeConversationBusy:   seam.RefusalBusy,
+	seam.CodeAdmissionQueueFull:    seam.RefusalQueueFull,
+	seam.CodeJobCapacity:           seam.RefusalQueueFull,
+	seam.CodeRequestLimit:          seam.RefusalQueueFull,
+	seam.CodeDispatchJournalFailed: seam.RefusalDependencyUnavailable,
+	seam.CodeConversationBusy:      seam.RefusalBusy,
 
 	// Identity and ordering. A stale caller generation and a lost commit race
 	// are distinct refusals and stay distinct here.

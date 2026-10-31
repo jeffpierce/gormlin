@@ -27,7 +27,7 @@ func (a *Authority) CheckPreparedBinding(ctx context.Context, p *PreparedCredent
 		case preparedDiscarded:
 			return unavailableFailure("prepared_discarded")
 		case preparedUnknown:
-			return conflictFailure("prepared_commit_unknown")
+			return conflictFailure("prepared_settings_write_unconfirmed")
 		case preparedCommitted:
 			return conflictFailure("prepared_already_committed")
 		default:

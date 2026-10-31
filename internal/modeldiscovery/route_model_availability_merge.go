@@ -8,7 +8,7 @@ import (
 
 func (a *Authority) preserveUnavailableModelMarks(_ context.Context, revision uint64, route RouteCoordinate,
 	credentialGeneration int64, models *[]seam.ProviderModel) error {
-	if a == nil || a.db == nil || models == nil || credentialGeneration < 1 {
+	if a == nil || a.homes == nil || models == nil || credentialGeneration < 1 {
 		return &Error{Cause: "model_availability_merge_invalid"}
 	}
 	states := make(map[string]string)

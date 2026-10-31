@@ -12,14 +12,6 @@ import (
 const workerRecoveryToolName = "worker_recovery"
 
 func (s *Store) ValidateWorkerRecoveryInvocation(ctx context.Context, inv seam.WorkerRecoveryInvocation, requireLive bool) (seam.SurfaceEndpoint, error) {
-	return validateWorkerRecoveryInvocationRead(ctx, inv, requireLive)
-}
-
-func (s *Store) ValidateWorkerRecoveryInvocationTx(ctx context.Context, inv seam.WorkerRecoveryInvocation, requireLive bool) (seam.SurfaceEndpoint, error) {
-	return validateWorkerRecoveryInvocationRead(ctx, inv, requireLive)
-}
-
-func validateWorkerRecoveryInvocationRead(ctx context.Context, inv seam.WorkerRecoveryInvocation, requireLive bool) (seam.SurfaceEndpoint, error) {
 	if inv.Call.Name != workerRecoveryToolName || inv.Call.ID == "" || inv.Actor.ToolCallID != string(inv.Call.ID) {
 		return seam.SurfaceEndpoint{}, recoveryAuthError("worker_recovery_call", "The durable worker recovery tool call is not the accepted call.")
 	}

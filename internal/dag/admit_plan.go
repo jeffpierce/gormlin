@@ -35,7 +35,7 @@ func (s *Store) planTaskAdmission(ctx context.Context, producer *conversation.Wo
 	if run.StopRequested {
 		return plan, held("run_stop_requested", "The DAG run has a durable Stop fence; no new attempt may be admitted.")
 	}
-	current, err := s.conversations.ReadConversationCoordinateTx(ctx, run.Parent.ConversationID)
+	current, err := s.conversations.ReadConversationCoordinate(ctx, run.Parent.ConversationID)
 	if err != nil {
 		return plan, err
 	}

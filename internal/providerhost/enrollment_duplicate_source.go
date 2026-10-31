@@ -39,7 +39,7 @@ func (a *EnrollmentAdmin) refuseDuplicateSource(ctx context.Context, snapshot co
 	if err != nil {
 		a.log.Warn("provider enrollment duplicate-source check unavailable", "module", "config", "command_id", request.CommandID,
 			"account_id", request.AccountID, "cause", "source_summary_unavailable")
-		return enrollmentError(seam.CodeLedgerBusy, "enrollment_source_lookup_unavailable")
+		return enrollmentError(seam.CodeCredentialUnavailable, "enrollment_source_lookup_unavailable")
 	}
 	holders := currentSourceHolders(snapshot)
 	for _, existing := range heldSummaries(summaries, holders) {

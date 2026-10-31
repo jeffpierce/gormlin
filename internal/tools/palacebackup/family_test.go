@@ -100,8 +100,8 @@ func fullReceipt() seam.PalaceBackupReceipt {
 		CommandID: "bk-1", Action: "backup",
 		SetID: "20260922T041500.000000000Z-7c1de440",
 		Databases: []seam.PalaceBackupDatabaseResult{
-			{Database: "prime", GenerationSequence: 7, GenerationDigest: "3f9a1c2b", GraphRevision: 2},
-			{Database: "work", GenerationSequence: 3, GenerationDigest: "aa02bb13", GraphRevision: 1}},
+			{Database: "prime", GenerationDigest: "3f9a1c2b", GraphRevision: 2},
+			{Database: "work", GenerationDigest: "aa02bb13", GraphRevision: 1}},
 		Artifacts: []seam.PalaceBackupArtifact{
 			{Database: "prime", FileName: "prime.gob", Bytes: 184320},
 			{Database: "work", FileName: "work.gob", Bytes: 4096},
@@ -150,7 +150,7 @@ func TestBackupReachesTheServiceAndReturnsItsReceiptVerbatim(t *testing.T) {
 		t.Fatalf("a digest changed in the rendering: byte=%q structure=%q",
 			receipt.ByteDigest, receipt.StructureDigest)
 	}
-	if len(receipt.Databases) != 2 || receipt.Databases[0].GenerationSequence != 7 ||
+	if len(receipt.Databases) != 2 || receipt.Databases[0].GraphRevision != 2 ||
 		receipt.Databases[1].GenerationDigest != "aa02bb13" {
 		t.Fatalf("the per-database stamps changed in the rendering: %+v", receipt.Databases)
 	}

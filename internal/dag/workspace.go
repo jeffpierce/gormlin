@@ -27,7 +27,7 @@ func (s *Store) prepareGUIWorkspace(ctx context.Context, cmd seam.DAGCreateComma
 
 func (s *Store) createWorkspace(ctx context.Context, cmd seam.DAGCreateCommand, prepared *seam.DAGRunWorkspace) (*seam.DAGRunWorkspace, error) {
 	if cmd.Agent != nil {
-		caller, err := s.conversations.ReadAcceptedToolCallerTx(ctx, cmd.Agent.Actor)
+		caller, err := s.conversations.ReadAcceptedToolCaller(ctx, cmd.Agent.Actor)
 		if err != nil || caller.Workspace == nil {
 			return nil, err
 		}

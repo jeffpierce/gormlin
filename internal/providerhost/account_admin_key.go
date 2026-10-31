@@ -101,7 +101,7 @@ func (a *AccountAdmin) planReplaceKey(ctx context.Context, snapshot config.Snaps
 	}
 	summaries, err := sourceSummariesByID(ctx, a.resources.Credentials)
 	if err != nil {
-		return plan, accountError(seam.CodeLedgerBusy, "account_source_lookup_unavailable")
+		return plan, accountError(seam.CodeCredentialUnavailable, "account_source_lookup_unavailable")
 	}
 	current, ok := summaries[ref.SourceID]
 	if !ok {

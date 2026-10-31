@@ -16,7 +16,7 @@ import (
 // Config is the host-owned authority set used by the scheduler. No provider
 // client or page supplied URL belongs here.
 type Config struct {
-	Ledger        *homes.Homes // exported name used by cmd/gormlin composition
+	Homes        *homes.Homes
 	Store         *heartbeat.Store
 	Conversations *conversation.Store
 	Activity      seam.AgentActivityReader
@@ -49,7 +49,7 @@ func (s *Service) qualifyTarget(ctx context.Context, prepared *config.PreparedSt
 	if destination.StandingAgentID != agent {
 		return errors.New("heartbeat: destination agent does not match schedule agent")
 	}
-	current, err := s.Conversations.ReadConversationCoordinateTx(ctx, destination.ConversationID)
+	current, err := s.Conversations.ReadConversationCoordinate(ctx, destination.ConversationID)
 	if err != nil {
 		return err
 	}

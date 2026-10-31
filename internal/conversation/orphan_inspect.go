@@ -110,7 +110,7 @@ func (s *Store) InspectOrphan(ctx context.Context, req seam.OrphanInspectRequest
 	}
 	observation := s.observeOwner(ctx, c)
 	if req.Recovery != nil {
-		if _, err = s.ValidateWorkerRecoveryInvocationTx(ctx, *req.Recovery, true); err != nil {
+		if _, err = s.ValidateWorkerRecoveryInvocation(ctx, *req.Recovery, true); err != nil {
 			return seam.OrphanInspection{}, err
 		}
 		if err = validateRecoveryInspectCommand(*req.Recovery, req.OperationID); err != nil {

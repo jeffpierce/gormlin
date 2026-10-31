@@ -12,7 +12,7 @@ func (s *Service) qualifyDue(ctx context.Context, schedule seam.HeartbeatSchedul
 	if err != nil {
 		return 0, schedule.Destination, nil, "configuration_unavailable"
 	}
-	destination, err := s.Conversations.ReadConversationCoordinateTx(ctx, schedule.Destination.ConversationID)
+	destination, err := s.Conversations.ReadConversationCoordinate(ctx, schedule.Destination.ConversationID)
 	if err != nil || destination.StandingAgentID != schedule.StandingAgentID {
 		return revision, schedule.Destination, nil, "destination_unavailable"
 	}

@@ -10,14 +10,6 @@ import (
 // tool.started evidence as live controls. A GUI attachment is not authority for
 // an already accepted agent call, including a work-origin caller.
 func (s *Store) ReadAcceptedToolCaller(ctx context.Context, actor seam.LiveControlActor) (seam.Accepted, error) {
-	return s.readAcceptedToolCaller(ctx, actor)
-}
-
-func (s *Store) ReadAcceptedToolCallerTx(ctx context.Context, actor seam.LiveControlActor) (seam.Accepted, error) {
-	return s.readAcceptedToolCaller(ctx, actor)
-}
-
-func (s *Store) readAcceptedToolCaller(ctx context.Context, actor seam.LiveControlActor) (seam.Accepted, error) {
 	if actor.Endpoint != nil || actor.OperationID == "" {
 		return seam.Accepted{}, admissionProtocol("accepted_tool_actor", "An accepted agent operation is required.")
 	}

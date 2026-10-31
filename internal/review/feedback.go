@@ -111,7 +111,7 @@ func (a *FeedbackAuthority) RequestChanges(ctx context.Context, endpoint seam.Su
 	if (binding.ModelBindingID == "") == (routeModel == nil) {
 		return seam.ReviewActionReceipt{}, errors.New("review: proposing model selection is unavailable")
 	}
-	current, err := a.conversations.ReadConversationCoordinateTx(ctx, target.Child.ConversationID)
+	current, err := a.conversations.ReadConversationCoordinate(ctx, target.Child.ConversationID)
 	if err != nil {
 		return seam.ReviewActionReceipt{}, err
 	}

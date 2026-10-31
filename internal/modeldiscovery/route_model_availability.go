@@ -32,7 +32,7 @@ func (a *Authority) recordModelAvailability(ctx context.Context, operationID sea
 		CredentialReference: coordinate.CredentialReference}
 	valid := state == "unavailable" && status == 404 && cause == "model_retired" ||
 		state == "accepted" && status == 200 && cause == "send_completed"
-	if a == nil || a.db == nil || !valid || !validRoute(route) || operationID == "" ||
+	if a == nil || a.homes == nil || !valid || !validRoute(route) || operationID == "" ||
 		coordinate.ConfigurationRevision == 0 || coordinate.CredentialGeneration < 1 ||
 		!boundedText(coordinate.VendorModelID, 256, true) {
 		return &Error{Cause: "invalid_model_availability_observation"}

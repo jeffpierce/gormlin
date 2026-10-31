@@ -65,7 +65,7 @@ func (s *Store) qualifyWorkerOrigin(ctx context.Context, id seam.DAGWorkerIdenti
 	if task.Current != attempt.ID {
 		return out, invalid("worker_attempt_terminal", "The current DAG worker attempt is no longer active.")
 	}
-	qualified, err := s.conversations.ReadQualifiedWorkInvocation(ctx, w.Producer, w.WorkOriginID, id.OperationID)
+	qualified, err := s.conversations.ReadQualifiedWorkInvocation(ctx, w.WorkOriginID, id.OperationID)
 	if err != nil {
 		return out, err
 	}
@@ -108,7 +108,7 @@ func (s *Store) qualifyWorkerOrigin(ctx context.Context, id seam.DAGWorkerIdenti
 
 // Existing private entry point delegates to the conversation chain authority.
 func validateWorkerContinuationChain(ctx context.Context, store *conversationstore.Store, producer seam.WorkProducerIdentity, origin seam.OpaqueID, through int64, operation string, current seam.WorkDispatchCommand) error {
-	qualified, err := store.ReadQualifiedWorkInvocation(ctx, producer, origin, seam.OpaqueID(operation))
+	qualified, err := store.ReadQualifiedWorkInvocation(ctx, origin, seam.OpaqueID(operation))
 	if err != nil {
 		return err
 	}

@@ -24,8 +24,8 @@ func (f *flightMemory) ownedWake(producer *WorkProducer, origin seam.OpaqueID) (
 	return w, nil
 }
 
-// StopWakeTx withdraws a still-pending wake. A wake whose delivery began is reported as already admitted.
-func (s *Store) StopWakeTx(ctx context.Context, producer *WorkProducer, command seam.WakeStopCommand) (out seam.WakeStopReply, err error) {
+// StopWake withdraws a still-pending wake. A wake whose delivery began is reported as already admitted.
+func (s *Store) StopWake(ctx context.Context, producer *WorkProducer, command seam.WakeStopCommand) (out seam.WakeStopReply, err error) {
 	if s == nil {
 		return out, admissionProtocol("store_unavailable", "The wake stop store is unavailable.")
 	}
@@ -68,14 +68,6 @@ func (s *Store) StopWakeTx(ctx context.Context, producer *WorkProducer, command 
 	w.stop = &receipt
 	s.log.Info("conversation.wake.stopped", "module", "conversation", "work_origin_id", command.WakeWorkOriginID, "from_state", item.State, "stop_id", receipt.StopID)
 	return seam.WakeStopReply{Disposition: "stopped", Stop: &receipt}, nil
-}
-
-// StopWake is a standalone operator withdrawal.
-func (s *Store) StopWake(ctx context.Context, producer *WorkProducer, command seam.WakeStopCommand) (out seam.WakeStopReply, err error) {
-	if err = producer.validFor(s); err != nil {
-		return out, err
-	}
-	return s.StopWakeTx(ctx, producer, command)
 }
 
 func (s *Store) ReadWakeStop(_ context.Context, producer *WorkProducer, origin seam.OpaqueID) (*seam.WakeStopReceipt, error) {

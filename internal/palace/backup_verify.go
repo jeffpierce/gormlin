@@ -11,10 +11,10 @@ package palace
 //     unsigned-edge-class compatibility decode), and fails loudly the moment
 //     any artifact will not decode or its identity disagrees with its file
 //     name — never a partial, half-decoded set presented as complete.
-//   - verifySetAgainstReceipt re-runs that decode against an existing set
-//     later (the `verify` query) and compares the freshly computed set-level
-//     digests and counts to what the original receipt recorded. It writes to
-//     neither path, so a corrupt artifact is caught without ever being
+//   - the set itself is the authority (backup_set_facts.go): the `verify`
+//     query reads the set directory and reports the set-level digests and
+//     counts it computes, or the cause the set could not be read whole. It
+//     writes nothing, so a corrupt artifact is caught without ever being
 //     copied again.
 
 import (
@@ -64,56 +64,4 @@ func setLevelDigests(raws map[string][]byte, snaps map[string]*snapshotData) (by
 	byteDigest = setStructureDigest(raws)
 	structureDigest = setStructureDigest(renders)
 	return byteDigest, structureDigest, counts
-}
-
-// verifySetAgainstReceipt re-runs verification against a recorded set and
-// compares the fresh result to what the receipt already recorded. It never
-// writes to either path.
-func (s *Store) verifySetAgainstReceipt(receipt backupReceipt) (ok bool, cause string, mismatchKeys []string, byteDigest, structureDigest string, counts backupCounts, err error) {
-	setDir := s.backupSetDir(receipt.SetID)
-	if receipt.FormatVersion == backupV2FormatVersion {
-		_, _, snaps, raws, readErr := readVerifiedV2Set(setDir, receipt)
-		if readErr != nil {
-			return false, causeOf(readErr), nil, "", "", backupCounts{}, nil
-		}
-		byteDigest, structureDigest, counts = setLevelDigests(raws, snaps)
-		mismatchKeys = compareCounts(receipt.Counts, counts)
-		if byteDigest != receipt.ByteDigest {
-			mismatchKeys = append(mismatchKeys, "byte_digest")
-		}
-		if structureDigest != receipt.StructureDigest {
-			mismatchKeys = append(mismatchKeys, "structure_digest")
-		}
-		if len(mismatchKeys) != 0 {
-			return false, "backup_set_mismatch", mismatchKeys, byteDigest, structureDigest, counts, nil
-		}
-		return true, "", nil, byteDigest, structureDigest, counts, nil
-	}
-	databases := make([]string, 0, len(receipt.Databases))
-	for _, db := range receipt.Databases {
-		databases = append(databases, db.Database)
-	}
-	snaps, raws, decodeErr := readSetArtifacts(setDir, databases)
-	if decodeErr != nil {
-		return false, causeOf(decodeErr), nil, "", "", backupCounts{}, nil
-	}
-	byteDigest, structureDigest, counts = setLevelDigests(raws, snaps)
-	mismatchKeys = compareCounts(receipt.Counts, counts)
-	if byteDigest != receipt.ByteDigest {
-		mismatchKeys = append(mismatchKeys, "byte_digest")
-	}
-	if structureDigest != receipt.StructureDigest {
-		mismatchKeys = append(mismatchKeys, "structure_digest")
-	}
-	if byteDigest == receipt.ByteDigest && structureDigest != receipt.StructureDigest {
-		// A matching byte digest with a mismatched structure digest is
-		// impossible under a deterministic decoder — palace-backup.v1.md's
-		// "What verification compares" — and is reported as a decoder
-		// defect rather than a bad artifact.
-		return false, "backup_decode_inconsistent", mismatchKeys, byteDigest, structureDigest, counts, nil
-	}
-	if len(mismatchKeys) > 0 {
-		return false, "backup_set_mismatch", mismatchKeys, byteDigest, structureDigest, counts, nil
-	}
-	return true, "", nil, byteDigest, structureDigest, counts, nil
 }

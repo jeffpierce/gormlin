@@ -55,9 +55,9 @@ func (a *Authority) ResolveStandingAgent(ctx context.Context, _ seam.ConfigRevis
 	return definition, nil
 }
 
-// ResolveStandingAgentTx serves stores composed without the configuration
+// ResolveStandingAgentWithoutAuthority serves stores composed without the configuration
 // authority (older tests): only the default agent exists there, undefined.
-func ResolveStandingAgentTx(_ context.Context, _ uint64, id seam.OpaqueID) (*seam.StandingAgentDefinition, error) {
+func ResolveStandingAgentWithoutAuthority(_ context.Context, _ uint64, id seam.OpaqueID) (*seam.StandingAgentDefinition, error) {
 	if id == seam.StandingAgentID {
 		return nil, nil
 	}

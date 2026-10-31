@@ -149,7 +149,12 @@ func (s *Store) backupOneDatabase(ctx context.Context, database, setDir, expecte
 }
 
 func backupSetID(now time.Time, commandID string) string {
-	stamp := now.UTC().Format("20060102T150405.000000000Z")
+	return now.UTC().Format(backupSetStampLayout) + "-" + backupCommandHash(commandID)
+}
+
+// backupCommandHash is the part of a set id that names the command it was made
+// under.
+func backupCommandHash(commandID string) string {
 	sum := sha256.Sum256([]byte(commandID))
-	return stamp + "-" + hex.EncodeToString(sum[:4])
+	return hex.EncodeToString(sum[:4])
 }

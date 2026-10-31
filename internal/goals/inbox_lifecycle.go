@@ -7,8 +7,7 @@ import (
 )
 
 // InboxLifecycleCause reports whether an exact, host-bound goal wake is still
-// eligible for delivery. Conversation owns changing the pending inbox row. The
-// transaction argument is retained only for callers that still pass one.
+// eligible for delivery. Conversation owns changing the pending inbox row.
 func (s *Store) InboxLifecycleCause(ctx context.Context, item seam.InboxItem) (string, error) {
 	if item.Origin != "goal" || item.EditedBy != "" {
 		return "", nil

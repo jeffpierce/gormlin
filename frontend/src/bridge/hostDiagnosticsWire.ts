@@ -47,7 +47,7 @@ export interface HostDiagnosticsReply {
   readonly components?: Readonly<Record<string, unknown>>;
   readonly host_tasks?: Readonly<Record<string, unknown>>;
   readonly tool_faces?: { readonly composed: boolean; readonly faces: readonly PalaceFaceState[] } | DiagnosticSectionError;
-  /** Ledger footprint, journal compaction and verified backups. */
+  /** The data root, each home's path and state on disk, and the in-process journal frame count. */
   readonly storage?: Readonly<Record<string, unknown>>;
   /** Outcome of the latest watched gormlin.json edit. */
   readonly config_file?: Readonly<Record<string, unknown>>;

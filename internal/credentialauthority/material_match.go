@@ -27,7 +27,7 @@ func (s *ProtectedMaterialStore) MatchingAPIKeySources(_ context.Context, provid
 	}
 	stored, err := s.materialList(providerID, routeTypeID, maxMaterialScan)
 	if err != nil {
-		return nil, 0, &MaterialEnrollmentError{Cause: "api_key_material_storage_unavailable", err: err}
+		return nil, 0, &MaterialEnrollmentError{Cause: "api_key_material_settings_unreadable", err: err}
 	}
 	rows := stored
 	matches := []MaterialMatch{}

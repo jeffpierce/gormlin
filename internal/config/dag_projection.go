@@ -14,7 +14,7 @@ func (a *Authority) ReadDAGAgents(ctx context.Context, ids []seam.OpaqueID) (uin
 	if a == nil || a.homes == nil {
 		return 0, nil, agentUnavailable("projection_authority_unavailable")
 	}
-	revision, rows, err := a.ReadDAGAgentsTx(ctx, ids)
+	revision, rows, err := a.SnapshotDAGAgents(ctx, ids)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -22,9 +22,9 @@ func (a *Authority) ReadDAGAgents(ctx context.Context, ids []seam.OpaqueID) (uin
 	return revision, rows, err
 }
 
-// ReadDAGAgentsTx shares the caller's cold snapshot without delivering config
+// SnapshotDAGAgents shares the caller's cold snapshot without delivering config
 // subscribers or exposing instructions, credentials, or binding secrets.
-func (a *Authority) ReadDAGAgentsTx(ctx context.Context, ids []seam.OpaqueID) (uint64, []seam.DAGAgentSummary, error) {
+func (a *Authority) SnapshotDAGAgents(ctx context.Context, ids []seam.OpaqueID) (uint64, []seam.DAGAgentSummary, error) {
 	if a == nil || len(ids) > 33 {
 		return 0, nil, agentUnavailable("projection_owner_or_bound")
 	}

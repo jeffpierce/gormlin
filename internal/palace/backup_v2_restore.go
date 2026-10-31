@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 )
 
-func restoreV2SetInto(sourceDir, storeDir string, receipt backupReceipt, targetDir string, databases []string) (restoreResult, error) {
-	_, _, sourceSnaps, sourceRaws, err := readVerifiedV2Set(sourceDir, receipt)
+func restoreV2SetInto(sourceDir, storeDir, targetDir string, databases []string) (restoreResult, error) {
+	_, _, sourceSnaps, sourceRaws, err := readVerifiedV2Set(sourceDir)
 	if err != nil {
 		return restoreResult{}, err
 	}
@@ -28,7 +28,7 @@ func restoreV2SetInto(sourceDir, storeDir string, receipt backupReceipt, targetD
 	if err := syncStoreDir(targetDir); err != nil {
 		return restoreResult{}, backupConflictError("the restored Palace backup set could not be synchronized")
 	}
-	_, _, restoredSnaps, restoredRaws, err := readVerifiedV2Set(targetDir, receipt)
+	_, _, restoredSnaps, restoredRaws, err := readVerifiedV2Set(targetDir)
 	if err != nil {
 		return restoreResult{}, err
 	}

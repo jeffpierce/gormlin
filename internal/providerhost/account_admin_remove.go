@@ -29,7 +29,7 @@ func (a *AccountAdmin) removedSourceEffects(ctx context.Context, before config.S
 	}
 	summaries, err := a.resources.Credentials.ReadSourceSummaries(ctx)
 	if err != nil {
-		return nil, accountError(seam.CodeLedgerBusy, "account_source_lookup_unavailable")
+		return nil, accountError(seam.CodeCredentialUnavailable, "account_source_lookup_unavailable")
 	}
 	byID := make(map[string]credentialauthority.SourceSummary, len(summaries))
 	for _, summary := range summaries {

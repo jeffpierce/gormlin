@@ -15,7 +15,7 @@ func (a *Authority) Refresh(ctx context.Context, expectedRevision uint64, expect
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if a == nil || a.db == nil || a.runtime == nil {
+	if a == nil || a.homes == nil || a.runtime == nil {
 		return Observation{}, &Error{Cause: "authority_unavailable"}
 	}
 	if expectedRevision == 0 || !validBinding(expectedBinding) {

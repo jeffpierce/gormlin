@@ -159,15 +159,10 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	reportPreviousSession(log, observedPath, bootStarted, sessionID, instance.Primary())
 	defer stopConfig()
 	usageStore := buildUsageStore(l, authority, log)
-	transcripts, err := openBootTranscriptStore(ctx, l, authority.Current().Config, profile, log)
+	transcripts, err := openBootTranscriptStore(l, authority.Current().Config, profile, log)
 	if err != nil {
 		return failBoot(log, "transcript-authority", err, l, fileSink, stderrSink, flags)
 	}
-	// The journal compactor must stop before the homes close; every later
-	// exit path calls stopConfig first, so it rides on that stop.
-	stopJournal, stopConfigOnly := startJournalCompaction(ctx, transcripts, log), stopConfig
-	stopConfig = func() { stopJournal(); stopConfigOnly() }
-
 	// Stage: standing main. EnsureStandingMain logs created|found with ids.
 	st, err := conversation.EnsureStandingMain(ctx, l, log)
 	if err != nil {
@@ -179,7 +174,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 	if err := registerBootDiagnostics(diagnostics, sessionID, bootStarted, cfg, sources, gate, l, logsDir); err != nil {
 		return failBoot(log, "diagnostic-wiring", err, l, fileSink, stderrSink, flags)
 	}
-	if err := registerDurabilityDiagnostics(diagnostics, l, transcripts); err != nil {
+	if err := registerDurabilityDiagnostics(diagnostics, l, transcripts, authority); err != nil {
 		return failBoot(log, "diagnostic-wiring", err, l, fileSink, stderrSink, flags)
 	}
 	lateEnvironment := make(chan struct{}, 1)

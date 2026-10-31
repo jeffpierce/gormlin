@@ -16,7 +16,7 @@ import (
 
 type Options struct {
 	Config    *config.Authority
-	Ledger    *homes.Homes
+	Homes    *homes.Homes
 	Runtime   *providerruntime.Registry
 	Logger    *slog.Logger
 	Providers *ProviderOptions
@@ -41,7 +41,7 @@ type pendingControl struct {
 }
 
 func New(options Options) (*Authority, error) {
-	if options.Config == nil || options.Ledger == nil || options.Runtime == nil {
+	if options.Config == nil || options.Homes == nil || options.Runtime == nil {
 		return nil, failure("activation_dependencies_missing")
 	}
 	if options.Logger == nil {

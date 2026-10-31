@@ -99,7 +99,7 @@ func (e *Executor) publishOne(ctx context.Context, producer *conversation.WorkPr
 			state = "failed"
 		}
 		hook = func(hookCtx context.Context) error {
-			return e.goalChildren.RecordGoalChildOriginOutcomeTx(hookCtx, captured.Snapshot.GoalID, obs.ChildWorkOriginID, state, obs.SourceObservedAt)
+			return e.goalChildren.RecordGoalChildOriginOutcomeUnnotified(hookCtx, captured.Snapshot.GoalID, obs.ChildWorkOriginID, state, obs.SourceObservedAt)
 		}
 	}
 	if _, err := e.store.PublishChildResultWithHook(ctx, producer, cmd, hook); err != nil {

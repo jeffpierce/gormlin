@@ -11,7 +11,7 @@ import (
 )
 
 type Options struct {
-	Ledger          *homes.Homes
+	Homes          *homes.Homes
 	Logger          *slog.Logger
 	Adapters        []SourceAdapter
 	Clock           func() time.Time
@@ -34,7 +34,7 @@ type Authority struct {
 }
 
 func New(options Options) (*Authority, error) {
-	if options.Ledger == nil || options.ConfigValidator == nil {
+	if options.Homes == nil || options.ConfigValidator == nil {
 		return nil, validationFailure("authority_dependencies_missing")
 	}
 	logger := options.Logger
@@ -42,7 +42,7 @@ func New(options Options) (*Authority, error) {
 		logger = slog.Default()
 	}
 	log := logger.With(seam.LogKeyModule, string(seam.ModuleCredential))
-	state, err := loadState(options.Ledger.Settings, log)
+	state, err := loadState(options.Homes.Settings, log)
 	if err != nil {
 		return nil, err
 	}

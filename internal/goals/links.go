@@ -188,10 +188,9 @@ func (s *Store) linkChild(goalID seam.OpaqueID, revision uint64, parent, origin 
 	return s.save(g)
 }
 
-// LinkGoalChildOriginTx binds an admitted child work origin to the exact parent
-// provider operation snapshot. The transaction argument is retained only for
-// callers that still pass one.
-func (s *Store) LinkGoalChildOriginTx(ctx context.Context, parentOperationID, origin seam.OpaqueID) (seam.GoalExecutionSnapshot, bool, error) {
+// LinkGoalChildOriginToParentOperation binds an admitted child work origin to the exact parent
+// provider operation snapshot.
+func (s *Store) LinkGoalChildOriginToParentOperation(ctx context.Context, parentOperationID, origin seam.OpaqueID) (seam.GoalExecutionSnapshot, bool, error) {
 	if parentOperationID == "" || origin == "" {
 		return seam.GoalExecutionSnapshot{}, false, fmt.Errorf("goals: exact parent operation and child origin required")
 	}
@@ -220,13 +219,8 @@ func (s *Store) linkChildToParent(parentOperationID, origin seam.OpaqueID) (seam
 	return parent, true, nil
 }
 
+// RecordGoalChildOriginOutcome records exact terminal child evidence.
 func (s *Store) RecordGoalChildOriginOutcome(ctx context.Context, goalID, origin seam.OpaqueID, state string, observed time.Time) error {
-	return s.RecordGoalChildOriginOutcomeTx(ctx, goalID, origin, state, observed)
-}
-
-// RecordGoalChildOriginOutcomeTx records exact terminal child evidence. The
-// transaction argument is retained only for callers that still pass one.
-func (s *Store) RecordGoalChildOriginOutcomeTx(ctx context.Context, goalID, origin seam.OpaqueID, state string, observed time.Time) error {
 	if goalID == "" || origin == "" || (state != "completed" && state != "failed" && state != "canceled" && state != "settled") {
 		return fmt.Errorf("goals: exact child origin and observed terminal state required")
 	}

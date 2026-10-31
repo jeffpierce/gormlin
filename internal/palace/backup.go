@@ -39,9 +39,9 @@ func (s *Store) Restore(ctx context.Context, in seam.PalaceBackupMutation) (seam
 	if err := validBackupMutation(in); err != nil {
 		return seam.PalaceBackupReceipt{}, err
 	}
-	source, found, err := s.backupRecordBySetID(in.SetID)
+	source, found, err := s.backupSetBySetID(in.SetID)
 	if err != nil {
-		return seam.PalaceBackupReceipt{}, backupUnreadableError("the Palace backup records are unreadable")
+		return seam.PalaceBackupReceipt{}, backupUnreadableError("the Palace backup set is unreadable")
 	}
 	if !found {
 		return seam.PalaceBackupReceipt{}, backupSetNotFoundError(in.SetID)
@@ -76,12 +76,12 @@ func (s *Store) Rehearse(ctx context.Context, in seam.PalaceBackupMutation) (sea
 	return s.rehearseV2(ctx, in, writer, databases)
 }
 
-// ListBackups reports every recorded set; it never implies a fresh
-// verification.
+// ListBackups reports every set directory under backups/. Each set is read
+// and verified as it is listed, so LastVerifyOK is the outcome of that read.
 func (s *Store) ListBackups(_ context.Context, in seam.PalaceBackupListQuery) (seam.PalaceBackupListResult, error) {
-	all, err := s.backupRecordAll()
+	all, err := s.backupSetAll()
 	if err != nil {
-		return seam.PalaceBackupListResult{}, backupUnreadableError("the Palace backup records are unreadable")
+		return seam.PalaceBackupListResult{}, backupUnreadableError("the Palace backup sets are unreadable")
 	}
 	out := make([]seam.PalaceBackupSetSummary, 0, len(all))
 	for _, receipt := range all {
@@ -93,30 +93,27 @@ func (s *Store) ListBackups(_ context.Context, in seam.PalaceBackupListQuery) (s
 	return seam.PalaceBackupListResult{Sets: out}, nil
 }
 
-// VerifyBackup re-runs decode and digest comparison against a recorded set
-// and writes nothing to either path.
+// VerifyBackup reads a set's directory, decodes every artifact against the
+// manifest and reports the digests it computes; it writes nothing.
 func (s *Store) VerifyBackup(_ context.Context, in seam.PalaceBackupVerifyQuery) (seam.PalaceBackupVerifyResult, error) {
 	if err := requireSetID(in.SetID); err != nil {
 		return seam.PalaceBackupVerifyResult{}, err
 	}
-	receipt, found, err := s.backupRecordBySetID(in.SetID)
+	receipt, found, err := s.backupSetBySetID(in.SetID)
 	if err != nil {
-		return seam.PalaceBackupVerifyResult{}, backupUnreadableError("the Palace backup records are unreadable")
+		return seam.PalaceBackupVerifyResult{}, backupUnreadableError("the Palace backup set is unreadable")
 	}
 	if !found {
 		return seam.PalaceBackupVerifyResult{}, backupSetNotFoundError(in.SetID)
 	}
-	ok, cause, mismatchKeys, byteDigest, structureDigest, counts, err := s.verifySetAgainstReceipt(receipt)
-	if err != nil {
-		return seam.PalaceBackupVerifyResult{}, err
-	}
+	ok, cause := receipt.VerifyOK, receipt.VerifyCause
 	databases := make([]string, 0, len(receipt.Databases))
 	for _, db := range receipt.Databases {
 		databases = append(databases, db.Database)
 	}
 	s.backupDiagnostic("info", "palace_backup_verify", receipt, ternary(ok, "ok", "refused"), cause)
-	return seam.PalaceBackupVerifyResult{SetID: receipt.SetID, Databases: databases, ByteDigest: byteDigest,
-		StructureDigest: structureDigest, Counts: countsToWire(counts), OK: ok, Cause: cause, MismatchKeys: mismatchKeys,
+	return seam.PalaceBackupVerifyResult{SetID: receipt.SetID, Databases: databases, ByteDigest: receipt.ByteDigest,
+		StructureDigest: receipt.StructureDigest, Counts: countsToWire(receipt.Counts), OK: ok, Cause: cause,
 		VerifiedAt: backupNow()}, nil
 }
 

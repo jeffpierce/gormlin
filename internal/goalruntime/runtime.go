@@ -277,11 +277,8 @@ func (r *Runtime) RecordGoalChildOriginOutcome(ctx context.Context, goal, origin
 func (r *Runtime) RecordGoalCancellation(ctx context.Context, o seam.GoalCancellationObservation) error {
 	return r.store.RecordGoalCancellation(ctx, o)
 }
-func (r *Runtime) LinkGoalChildOriginTx(ctx context.Context, parent, origin seam.OpaqueID) (seam.GoalExecutionSnapshot, bool, error) {
-	return r.store.LinkGoalChildOriginTx(ctx, parent, origin)
-}
-func (r *Runtime) BindGoalContinuationInboxTx(ctx context.Context, b seam.GoalContinuationInboxBinding) error {
-	return r.store.BindGoalContinuationInboxTx(ctx, b)
+func (r *Runtime) LinkGoalChildOriginToParentOperation(ctx context.Context, parent, origin seam.OpaqueID) (seam.GoalExecutionSnapshot, bool, error) {
+	return r.store.LinkGoalChildOriginToParentOperation(ctx, parent, origin)
 }
 
 var _ seam.GoalAuthority = (*Runtime)(nil)
