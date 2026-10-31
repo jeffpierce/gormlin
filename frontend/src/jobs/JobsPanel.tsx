@@ -89,8 +89,13 @@ export function useJobsPanel(client: HostClient | undefined): ReactElement {
   const refreshDetail = useCallback(async (target: JobTarget, generation: number): Promise<void> => {
     if (client === undefined || detailBusyRef.current || !isCurrent(target, generation)) return; detailBusyRef.current = true; setBusy(true);
     try { const nextStatus = await client.jobsStatus({ job_id: target.job_id, job_attempt_id: target.job_attempt_id }); if (!isCurrent(target, generation)) return; setStatus(nextStatus); setDetailError(null); if (!nextStatus.output_unavailable) await fetchOutput(target, generation, false); }
-    catch (cause: unknown) { if (isCurrent(target, generation)) setDetailError(messageOf(cause)); } finally { detailBusyRef.current = false; if (mountedRef.current) setBusy(false); }
-  }, [client, fetchOutput, isCurrent]);
+    catch (cause: unknown) {
+      if (!isCurrent(target, generation)) return;
+      // An archived or deleted job leaves the active jobs home; polling its status would repeat the refusal every 2 s.
+      if (typeof cause === 'object' && cause !== null && 'code' in cause && cause.code === 'ERR-JOB-MISSING') { generationRef.current += 1; selectedRef.current = null; setSelected(null); setStatus(null); resetOutput(); setDetailError(null); setNotice('The selected job was archived or deleted.'); return; }
+      setDetailError(messageOf(cause));
+    } finally { detailBusyRef.current = false; if (mountedRef.current) setBusy(false); }
+  }, [client, fetchOutput, isCurrent, resetOutput]);
   const loadOutput = useCallback(async (reset: boolean): Promise<void> => {
     const target = selectedRef.current; const generation = generationRef.current; if (target === null || client === undefined || detailBusyRef.current) return; detailBusyRef.current = true; setBusy(true);
     try { await fetchOutput(target, generation, reset); if (isCurrent(target, generation)) setDetailError(null); } catch (cause: unknown) { if (isCurrent(target, generation)) setDetailError(messageOf(cause)); } finally { detailBusyRef.current = false; if (mountedRef.current) setBusy(false); }
