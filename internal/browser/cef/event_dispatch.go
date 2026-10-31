@@ -13,6 +13,10 @@ import (
 // consumer is not keeping up), and tracks live handles / resolves Close()
 // waiters on CREATED / BeforeClose.
 func (h *Host) dispatchEvent(ev Event) {
+	if ev.Kind >= EventFetchLoadEnd && ev.Kind <= EventFetchClosed {
+		h.deliverFetchEvent(ev)
+		return
+	}
 	if ev.Kind == EventLoadStart || ev.Kind == EventBeforeClose ||
 		(ev.Kind == EventNativeNavigation && ev.Native != nil && ev.Native.Phase == NativeBeforeBrowse) {
 		h.clearAttachmentIntents(ev.Handle)

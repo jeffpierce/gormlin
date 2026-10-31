@@ -74,6 +74,8 @@ func humanAction(a action) string {
 		}
 	case "web_search":
 		verb = "Search web"
+	case "web_fetch":
+		verb = "Fetch page"
 	case "recent_actions":
 		verb = "Read recent actions"
 	case "clock":

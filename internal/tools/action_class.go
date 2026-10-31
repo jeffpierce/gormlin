@@ -42,7 +42,7 @@ var actionClassTable = map[ActionKey]ActionClassName{
 	{"computer_use", "click"}: ActionExternal, {"computer_use", "double_click"}: ActionExternal,
 	{"computer_use", "right_click"}: ActionExternal, {"computer_use", "drag"}: ActionExternal,
 	{"computer_use", "type_text"}: ActionExternal, {"computer_use", "key"}: ActionExternal,
-	{"web_search", "search"}: ActionRead, {"introspect", "thinking"}: ActionRead, {"introspect", "logs"}: ActionRead,
+	{"web_search", "search"}: ActionRead, {"web_fetch", "fetch"}: ActionRead, {"introspect", "thinking"}: ActionRead, {"introspect", "logs"}: ActionRead,
 	{"provider_models", "list"}: ActionRead, {"clock", "now"}: ActionRead,
 	{"skill", "list"}: ActionRead, {"skill", "load"}: ActionRead,
 	{"ask_user", "ask"}: ActionRead, {"harness_screenshot", "capture"}: ActionRead,
@@ -134,7 +134,7 @@ func definitionActionPairs(def ToolDefinition) []ActionKey {
 }
 
 var implicitToolActions = map[string]string{
-	"clock": "now", "exec": "run", "web_search": "search", "ask_user": "ask",
+	"clock": "now", "exec": "run", "web_search": "search", "web_fetch": "fetch", "ask_user": "ask",
 	"harness_screenshot": "capture", "dag_hold": "hold",
 }
 

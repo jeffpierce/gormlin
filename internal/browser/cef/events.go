@@ -56,6 +56,17 @@ const (
 	EventContextClipboardResult  EventKind = 20
 )
 
+// Events of a web_fetch windowless browser (fetch_browser.go). They are
+// delivered to that session only and never reach Host.Events().
+const (
+	EventFetchLoadEnd    EventKind = 30
+	EventFetchLoadError  EventKind = 31
+	EventFetchDownload   EventKind = 32
+	EventFetchPopup      EventKind = 33
+	EventFetchRenderGone EventKind = 34
+	EventFetchClosed     EventKind = 35
+)
+
 func (k EventKind) String() string {
 	switch k {
 	case EventTitle:
@@ -131,6 +142,7 @@ type Event struct {
 	ContextMenuIndex int
 	ContextMenuCause string
 	Download         DownloadInfo
+	FetchAux         int // HTTP status, net error code or termination status
 }
 
 // consoleSep matches shim_handlers.c's packing of source+message into
@@ -173,6 +185,8 @@ func decodeEvent(handle Handle, kind int, str string, aux int64) Event {
 		if ev.Kind == EventCreated {
 			ev.NativeBrowserID = aux
 		}
+	case EventFetchLoadEnd, EventFetchLoadError, EventFetchRenderGone:
+		ev.FetchAux = int(aux)
 	case EventNativeNavigation:
 	case EventKeyboard:
 		ev.Keyboard = KeyboardShortcutInfo{WindowsKeyCode: aux & 0xffff, Modifiers: (aux >> 16) & 0xffff}
