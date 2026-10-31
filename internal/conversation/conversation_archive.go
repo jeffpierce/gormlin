@@ -79,7 +79,7 @@ func (s *Store) ArchiveConversation(ctx context.Context, cmd seam.ConversationAr
 		return s.refuseArchive("archive", cmd, err)
 	}
 	dropped, err := dropConversationState(cmd.ConversationID, false)
-	s.logArchive("archived", cmd, rep, "tabs_removed", dropped.tabs, "attachments_closed", dropped.attachments, "frames_dropped", dropped.frames)
+	s.logArchive("archived", cmd, rep, "tabs_removed", dropped.tabs, "attachments_closed", dropped.attachments, "frames_dropped", dropped.frames, "memory_dropped", dropped.memory)
 	if err != nil {
 		return s.refuseArchive("archive", cmd, fmt.Errorf("archived, but the saved tabs could not be updated: %w", err))
 	}
@@ -141,7 +141,7 @@ func (s *Store) DeleteConversation(ctx context.Context, cmd seam.ConversationArc
 		return s.refuseArchive("delete", cmd, err)
 	}
 	dropped, err := dropConversationState(cmd.ConversationID, true)
-	s.logArchive("deleted", cmd, rep, "was_archived", archived, "tabs_removed", dropped.tabs, "frames_dropped", dropped.frames)
+	s.logArchive("deleted", cmd, rep, "was_archived", archived, "tabs_removed", dropped.tabs, "frames_dropped", dropped.frames, "memory_dropped", dropped.memory)
 	if err != nil {
 		return s.refuseArchive("delete", cmd, fmt.Errorf("deleted, but the saved tabs could not be updated: %w", err))
 	}

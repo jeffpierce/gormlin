@@ -7,7 +7,7 @@ import (
 )
 
 // droppedState counts what leaving the catalog removed from this process.
-type droppedState struct{ tabs, attachments, frames int }
+type droppedState struct{ tabs, attachments, frames, memory int }
 
 // agentsRoutedTo lists the standing agents whose current conversation is id.
 func (h *contextHub) agentsRoutedTo(id seam.OpaqueID) ([]string, error) {
@@ -46,6 +46,8 @@ func dropConversationState(id seam.OpaqueID, forever bool) (droppedState, error)
 	}
 	delete(frameStore.byID, string(id))
 	frameStore.mu.Unlock()
+
+	out.memory = dropDiscordMemory(id) + dropFlightMemory(id)
 
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
