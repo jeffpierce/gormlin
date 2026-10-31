@@ -81,7 +81,7 @@ func NewStore(l *homes.Homes, log *slog.Logger) *Store {
 
 // EnableTranscriptFiles opens the append-only JSONL transcripts in absRoot
 // (<data root>/transcripts) as this Store's message bodies.
-func (s *Store) EnableTranscriptFiles(ctx context.Context, absRoot string) error {
+func (s *Store) EnableTranscriptFiles(absRoot string) error {
 	if s == nil || s.homes == nil {
 		return errors.New("conversation transcript files require open homes")
 	}
