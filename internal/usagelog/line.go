@@ -16,6 +16,7 @@ const (
 	KindRequest = "request" // one provider request
 	KindCharge  = "charge"  // a subscription charge the operator recorded
 	KindBilling = "billing" // a provider billing report Gormlin fetched
+	KindWebMCP  = "webmcp"  // one WebMCP audit line (consent, call or grant change)
 )
 
 // Line is one line of a month file. Request fields sit at the top level of a
@@ -27,6 +28,7 @@ type Line struct {
 	*Request
 	Charge  *seam.SubscriptionChargeEvidence `json:"charge,omitempty"`
 	Billing *seam.BillingReport              `json:"billing,omitempty"`
+	WebMCP  *seam.WebMCPAudit                `json:"webmcp,omitempty"`
 }
 
 // Request is one provider request: who asked, through which account and

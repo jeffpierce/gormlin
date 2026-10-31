@@ -59,6 +59,8 @@ func admissionResource(family, action string, args map[string]any, roots []strin
 			return Resource{Kind: "target", Primary: "selector"}
 		}
 		return Resource{Kind: "url", Primary: stringValue(args, "url")}
+	case "webmcp":
+		return Resource{Kind: "webmcp", Primary: stringValue(args, "tool")}
 	case "mcp":
 		return Resource{Kind: "mcp", Primary: stringValue(args, "tool"), Secondary: firstNonEmpty(stringValue(args, "server"), stringValue(args, "server_name"))}
 	case "child":
