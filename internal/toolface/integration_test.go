@@ -134,9 +134,6 @@ func TestIntegration_ExposedFamilyOverHTTP(t *testing.T) {
 		got.CommandID != "cmd-1" || got.Memory.Content != "reachable over MCP" {
 		t.Errorf("mutation reached the service altered: %+v", got)
 	}
-	if string(saved.Meta) == "" {
-		t.Error("result is not marked untrusted data")
-	}
 
 	// query: read back through the same face.
 	queried := call(3, `{"name":"palace_memory","arguments":{"action":"query","database":"witness","text":"witness"}}`)

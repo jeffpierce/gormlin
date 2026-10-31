@@ -118,7 +118,7 @@ func Definition() tools.ToolDefinition {
 			"freshness is stamped (default: answer from the built Generation and name it) or current (rebuild to the current Generation first, or refuse). " +
 			"A neighborhood is MACHINE-DERIVED EVIDENCE with zero authority: nobody asserted it, nothing is written, it is not a graph edge, and a duplicate ruling is the maintenance family's to record through its own command. Scores are SIMILARITY, never calibrated confidence or relevance. " +
 			"An empty record list is a successful no-answer for a source that has a vector and no admitted neighbor; an absent, unreadable or catalog-mismatched database refuses with projection_unavailable and is NEVER reported as an empty neighborhood. " +
-			"cohort_memories, cohort_archived, other_cohorts and unknown_provenance are the index-coverage projection's counts, so an empty compatible cohort reads as an incomplete index rather than as proof that nothing is similar. Results are bounded untrusted summaries, never memory bodies, keywords or vector components.",
+			"cohort_memories, cohort_archived, other_cohorts and unknown_provenance are the index-coverage projection's counts, so an empty compatible cohort reads as an incomplete index rather than as proof that nothing is similar. Results are bounded summaries, never memory bodies, keywords or vector components.",
 		InputSchema: []byte(schema),
 	}
 }
@@ -167,7 +167,7 @@ func Handler(service seam.PalaceSimilarityService) tools.RichHandler {
 			if callErr != nil {
 				return tools.ToolResult{}, serviceError(callErr)
 			}
-			return boundedJSON(neighborsResult{Neighbors: reply, UntrustedData: true})
+			return boundedJSON(neighborsResult{Neighbors: reply})
 		case actionStats:
 			p, decodeErr := decodeStats(call.Arguments)
 			if decodeErr != nil {
@@ -188,7 +188,7 @@ func Handler(service seam.PalaceSimilarityService) tools.RichHandler {
 			if callErr != nil {
 				return tools.ToolResult{}, serviceError(callErr)
 			}
-			return boundedJSON(statsResult{Stats: reply, UntrustedData: true})
+			return boundedJSON(statsResult{Stats: reply})
 		default:
 			return tools.ToolResult{}, invalid("action must be neighbors or stats")
 		}
@@ -200,13 +200,11 @@ func Handler(service seam.PalaceSimilarityService) tools.RichHandler {
 // built is a successful read of that state, not a transport failure, and it is
 // returned as such.
 type neighborsResult struct {
-	Neighbors     seam.PalaceSimilarityNeighborsReply `json:"neighbors"`
-	UntrustedData bool                                `json:"untrusted_data"`
+	Neighbors seam.PalaceSimilarityNeighborsReply `json:"neighbors"`
 }
 
 type statsResult struct {
-	Stats         seam.PalaceSimilarityStatsReply `json:"stats"`
-	UntrustedData bool                            `json:"untrusted_data"`
+	Stats seam.PalaceSimilarityStatsReply `json:"stats"`
 }
 
 func boundedJSON(value any) (tools.ToolResult, error) {

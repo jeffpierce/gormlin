@@ -12,7 +12,7 @@ package seam
 // wildcard, no catalog enumeration. Strict action-specific decoding, bounded
 // payloads and rejected unknown/trailing fields are the transport edge's job
 // (internal/bridge); this file names the shape only. Tool output is a bounded typed
-// summary marked untrusted_data: never memory bodies, vectors or credential
+// summary: never memory bodies, vectors or credential
 // material — which is why the empty-subject finding carries a bounded rune-safe
 // PREVIEW and never the content.
 

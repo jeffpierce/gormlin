@@ -79,8 +79,7 @@ func (s *crosslinkService) FollowCrosslinks(ctx context.Context, in seam.PalaceC
 		CrosslinkRevision: build.revision, Generations: crosslinkGenerationsWire(generations),
 		Freshness: string(FreshnessStamped), Rows: wire, Total: len(matched),
 		Offset: in.Offset, Limit: limit,
-		ObservedAt: time.Now().UTC().Format(time.RFC3339Nano), UntrustedData: true,
-	}, nil
+		ObservedAt: time.Now().UTC().Format(time.RFC3339Nano)}, nil
 }
 
 // crosslinkFollowScope validates the explicit ViewSet scope. It is sorted so two

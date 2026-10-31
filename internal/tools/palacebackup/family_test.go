@@ -139,9 +139,6 @@ func TestBackupReachesTheServiceAndReturnsItsReceiptVerbatim(t *testing.T) {
 	if err := json.Unmarshal([]byte(result.Content), &out); err != nil {
 		t.Fatalf("unmarshal rendered result: %v; content = %s", err, result.Content)
 	}
-	if !out.UntrustedData {
-		t.Error("the rendered result is not marked untrusted_data")
-	}
 	receipt := out.Receipt
 	if receipt.SetID != "20260922T041500.000000000Z-7c1de440" {
 		t.Fatalf("the set identity changed in the rendering: %+v", receipt)

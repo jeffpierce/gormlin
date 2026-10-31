@@ -76,9 +76,6 @@ func TestCrosslinkQueryPagesInOrderAndResolvesNothing(t *testing.T) {
 	if page.CrosslinkRevision != 2 {
 		t.Fatalf("crosslink revision = %d, want 2", page.CrosslinkRevision)
 	}
-	if !page.UntrustedData {
-		t.Fatal("a crosslink page must be marked untrusted_data")
-	}
 	// Order: source database, source id, target database, target id, relation.
 	// prime->attic sorts before prime->vault on target database.
 	if page.Rows[0].Target.Database != "attic" || page.Rows[1].Target.Database != "vault" {

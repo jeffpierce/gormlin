@@ -46,8 +46,8 @@ func TestPalaceMemoryDatabasesServesTheCatalogAndItsDefault(t *testing.T) {
 	if wire.Databases[1].Description != "disposable" || wire.Databases[1].CreatedAt == "" {
 		t.Errorf("catalog entry lost its metadata: %+v", wire.Databases[1])
 	}
-	if wire.DefaultDatabase != "prime" || !wire.UntrustedData {
-		t.Errorf("default/untrusted marking = %+v", wire)
+	if wire.DefaultDatabase != "prime" {
+		t.Errorf("default database = %+v", wire)
 	}
 }
 

@@ -38,7 +38,7 @@ func (r *recordingGraphContext) GraphContext(_ context.Context,
 		Mode: "summary", Depth: 2, SeedIDs: in.SeedIDs, NodeCap: 31,
 		Nodes:      []seam.PalaceGraphContextNode{{MemoryID: 4, Node: in.Database + "/memory/4", Summary: "s4"}},
 		TotalEdges: 5, Truncated: true, OmittedNodes: 0, OmittedNodesLowerBound: true,
-		ObservedAt: "2026-09-22T00:00:00Z", UntrustedData: true}, nil
+		ObservedAt: "2026-09-22T00:00:00Z"}, nil
 }
 
 func (r *recordingGraphContext) ExpandGraph(_ context.Context,
@@ -54,7 +54,7 @@ func (r *recordingGraphContext) ExpandGraph(_ context.Context,
 			Intent: "current", Walkable: false, ReasonCode: "exclusionary_relation",
 			Reason: "current intent refuses an exclusionary relation"}},
 		VisitedNodes: 1, LiftRefused: 2,
-		ObservedAt: "2026-09-22T00:00:00Z", UntrustedData: true}, nil
+		ObservedAt: "2026-09-22T00:00:00Z"}, nil
 }
 
 func TestGraphContextRouteReachesTheServiceAndKeepsItsExactAnswers(t *testing.T) {

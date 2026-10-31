@@ -42,7 +42,7 @@ func (e *Error) Unwrap() error { return e.Cause }
 func Definition() tools.ToolDefinition {
 	return tools.ToolDefinition{
 		Name:        FamilyName,
-		Description: "Explicit native Palace vector index maintenance plus one read action. All actions require action. Standing-agent calls may omit database to use the captured personal Palace database; outside an agent call, name it. status accepts ONLY optional run_id and issue_offset; omit archive, mode, command_id and expected_attempt. start requires a new command_id, with optional archive and mode. stop/resume require command_id, exact run_id and expected_attempt from status; omit archive, mode and issue_offset. coverage reads how much of one database is embedded and under which cohort, with optional freshness (current or stamped, default stamped) and sample_limit (0..100, default 0); it starts no run, embeds nothing and accepts no run field. coverage never reports zero to mean unreadable: an unreadable database is refused. Retry an uncertain command with its unchanged command_id and payload. Runs retain captured memory revisions, profile, progress and issues. completed_errors is not a complete index. Results are bounded untrusted summaries, never memory bodies or vectors.",
+		Description: "Explicit native Palace vector index maintenance plus one read action. All actions require action. Standing-agent calls may omit database to use the captured personal Palace database; outside an agent call, name it. status accepts ONLY optional run_id and issue_offset; omit archive, mode, command_id and expected_attempt. start requires a new command_id, with optional archive and mode. stop/resume require command_id, exact run_id and expected_attempt from status; omit archive, mode and issue_offset. coverage reads how much of one database is embedded and under which cohort, with optional freshness (current or stamped, default stamped) and sample_limit (0..100, default 0); it starts no run, embeds nothing and accepts no run field. coverage never reports zero to mean unreadable: an unreadable database is refused. Retry an uncertain command with its unchanged command_id and payload. Runs retain captured memory revisions, profile, progress and issues. completed_errors is not a complete index. Results are bounded summaries, never memory bodies or vectors.",
 		InputSchema: []byte(schema),
 	}
 }
@@ -85,19 +85,19 @@ func Handler(service seam.PalaceIndexService, coverage seam.PalaceIndexCoverageS
 			if callErr != nil {
 				return tools.ToolResult{}, serviceError(callErr)
 			}
-			result = runResult{Run: run, UntrustedData: true}
+			result = runResult{Run: run}
 		case "status":
 			status, callErr := service.ReadIndex(workCtx, p.query())
 			if callErr != nil {
 				return tools.ToolResult{}, serviceError(callErr)
 			}
-			result = statusResult{Status: status, UntrustedData: true}
+			result = statusResult{Status: status}
 		case "stop", "resume":
 			run, callErr := service.ControlIndex(workCtx, p.control())
 			if callErr != nil {
 				return tools.ToolResult{}, serviceError(callErr)
 			}
-			result = runResult{Run: run, UntrustedData: true}
+			result = runResult{Run: run}
 		case "coverage":
 			if coverage == nil {
 				return tools.ToolResult{}, &Error{Code: seam.CodeRouteUnavailable,
@@ -107,7 +107,7 @@ func Handler(service seam.PalaceIndexService, coverage seam.PalaceIndexCoverageS
 			if callErr != nil {
 				return tools.ToolResult{}, serviceError(callErr)
 			}
-			result = coverageResult{Coverage: reply, UntrustedData: true}
+			result = coverageResult{Coverage: reply}
 		default:
 			return tools.ToolResult{}, invalid("action must be start, status, stop, resume, or coverage")
 		}
@@ -116,21 +116,18 @@ func Handler(service seam.PalaceIndexService, coverage seam.PalaceIndexCoverageS
 }
 
 type runResult struct {
-	Run           seam.PalaceIndexRun `json:"run"`
-	UntrustedData bool                `json:"untrusted_data"`
+	Run seam.PalaceIndexRun `json:"run"`
 }
 
 type statusResult struct {
-	Status        seam.PalaceIndexStatus `json:"status"`
-	UntrustedData bool                   `json:"untrusted_data"`
+	Status seam.PalaceIndexStatus `json:"status"`
 }
 
 // coverageResult carries the seam reply verbatim: no count is recomputed, renamed
 // or summarised here, because a divergent count anywhere is a defect in the reader
 // (palace-index-coverage.v1.md, Consumers).
 type coverageResult struct {
-	Coverage      seam.PalaceIndexCoverageReply `json:"coverage"`
-	UntrustedData bool                          `json:"untrusted_data"`
+	Coverage seam.PalaceIndexCoverageReply `json:"coverage"`
 }
 
 func boundedJSON(value any) (tools.ToolResult, error) {

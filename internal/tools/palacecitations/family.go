@@ -127,7 +127,7 @@ func Definition() tools.ToolDefinition {
 			"drift returns the desired-versus-stored reconciliation per database plus one cross-database entry, with applied ALWAYS false: this projection reports the diff and never writes an edge. " +
 			"limit is 1..100 and 0 means the default of 50; visible_total is the complete visible count beside the returned page, so a short page is never read as the whole set. " +
 			"EVERY POSTING CARRIES A resolved FLAG AND EVERY REPLY CARRIES ITS EXACT SCOPE AND GENERATIONS. A well-formed reference to an absent id is a DANGLING posting, kept and marked, so a read reports who cites a ref without asserting the ref exists; a reference to a catalogued database outside this call's scope is counted out_of_scope rather than dangling, because resolving it would mean reading a database the caller did not name. quarantined is the typed value not-observed in v1, never a zero that would assert a clean audit nobody ran. " +
-			"An absent, unreadable or catalog-mismatched snapshot refuses with projection_unavailable and is NEVER reported as an empty posting set: an empty success and an unavailable projection are opposite facts. Results are bounded untrusted summaries; memory subjects, bodies and keywords are never returned by these actions.",
+			"An absent, unreadable or catalog-mismatched snapshot refuses with projection_unavailable and is NEVER reported as an empty posting set: an empty success and an unavailable projection are opposite facts. Results are bounded summaries; memory subjects, bodies and keywords are never returned by these actions.",
 		InputSchema: []byte(schema),
 	}
 }
@@ -169,18 +169,14 @@ func Handler(service seam.PalaceCitationsService) tools.RichHandler {
 		if callErr != nil {
 			return tools.ToolResult{}, serviceError(callErr)
 		}
-		return boundedJSON(citationsResult{Citations: reply, UntrustedData: true})
+		return boundedJSON(citationsResult{Citations: reply})
 	}
 }
 
 // citationsResult carries the seam reply verbatim (rule 2 in the package
-// header). The reply's own UntrustedData field already marks the payload; the
-// wrapper repeats the mark at the tool envelope because that is the level a
-// tool-calling model reads, and the two can never disagree because neither is
-// computed from the other.
+// header).
 type citationsResult struct {
-	Citations     seam.PalaceCitationsReply `json:"citations"`
-	UntrustedData bool                      `json:"untrusted_data"`
+	Citations seam.PalaceCitationsReply `json:"citations"`
 }
 
 func boundedJSON(value any) (tools.ToolResult, error) {

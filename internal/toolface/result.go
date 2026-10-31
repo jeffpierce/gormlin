@@ -9,9 +9,9 @@
 // deterministic gormlin:// URI, the no-HTML-escaping rule and the clamp note
 // are all preserved. The wire types came from the quarry's parent internal/mcp
 // package, which W does not have, so they are declared here.
-// divergences: the contract's "Every result this face returns is marked
-// untrusted data" is applied as an `_meta` member on every tools/call result
-// (untrusted()); the quarry had no such marking. W's tools.ToolResult has no
+// divergences: results carry no trust marking (Jeff's ruling: Gormlin's own
+// tool results are platform content from a single-operator agent platform, not
+// distrusted). W's tools.ToolResult has no
 // StructuredContent field, so the quarry's separate structuredContent envelope
 // member is not carried — named here rather than silently absent, and it
 // returns the moment W's ToolResult grows one. W's Block has no Name/Title/
@@ -56,18 +56,6 @@ type ToolsCallResult struct {
 	Content []ContentBlock  `json:"content"`
 	IsError bool            `json:"isError,omitempty"`
 	Meta    json.RawMessage `json:"_meta,omitempty"`
-}
-
-// untrustedMeta marks every result this face returns as untrusted data
-// (palace-tool-face.v1.md). A memory body does not become an instruction
-// channel by arriving through this face, and the marking travels with the
-// result rather than being mixed into its text, so no content byte is mangled
-// to carry it.
-const untrustedMeta = `{"gormlin.untrusted_data":true}`
-
-func (s *Server) untrusted(result ToolsCallResult) ToolsCallResult {
-	result.Meta = json.RawMessage(untrustedMeta)
-	return result
 }
 
 func textBlock(text string) ContentBlock {

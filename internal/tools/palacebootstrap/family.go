@@ -130,7 +130,7 @@ func Definition() tools.ToolDefinition {
 			"session_limit, project_limit, recent_limit and context_limit are each 0..25 (defaults 3, 6, 6, 3); an explicit 0 is a valid request for no entries from that arm, and asking for more than 25 refuses rather than truncating silently. " +
 			"THERE IS NO SEARCH HERE. Bootstrap has no recall arm and no query: recall is a separate palace_recall call with its own text, its own generations and its own gate reason. There is no mailbox arm in v1. " +
 			"Every resolved role is echoed back as the denominator of what was read, each arm carries the generation (database, digest, sequence) it was read at, and roles are read at SEPARATE INSTANTS — a bootstrap answer is not a cross-database snapshot. A named role whose database is absent or unreadable is reported as an omitted arm with a per-role notice and complete=false, NEVER as an empty arm: this tool never concludes 'first session', 'no project memory' or 'nothing waiting' from a source it failed to read. " +
-			"It writes nothing: no memory, no edge, no receipt, no access counter, no LastAccessed bump. Output is bounded untrusted data carrying its exact database and generation provenance.",
+			"It writes nothing: no memory, no edge, no receipt, no access counter, no LastAccessed bump. Output is bounded data carrying its exact database and generation provenance.",
 		InputSchema: []byte(schema),
 	}
 }
@@ -170,7 +170,7 @@ func Handler(service seam.PalaceBootstrapService) tools.RichHandler {
 		}
 		if !palacescope.BootstrapRequestHasRoute(request.request()) {
 			missing := seam.WithMissingPalaceBootstrapRoles(seam.PalaceBootstrapResponse{Complete: false})
-			return boundedJSON(bootstrapResult{Bootstrap: missing, UntrustedData: true})
+			return boundedJSON(bootstrapResult{Bootstrap: missing})
 		}
 		// Authorize on the resolved role databases (read on all six) before any
 		// is read; the service then runs the pinned routing that was authorized.
@@ -185,7 +185,7 @@ func Handler(service seam.PalaceBootstrapService) tools.RichHandler {
 		if callErr != nil {
 			return tools.ToolResult{}, serviceError(callErr)
 		}
-		return boundedJSON(bootstrapResult{Bootstrap: seam.WithMissingPalaceBootstrapRoles(response), UntrustedData: true})
+		return boundedJSON(bootstrapResult{Bootstrap: seam.WithMissingPalaceBootstrapRoles(response)})
 	}
 }
 
@@ -193,8 +193,7 @@ func Handler(service seam.PalaceBootstrapService) tools.RichHandler {
 // header). complete, the echoed scope, the per-role statuses and every arm are
 // the service's own values; nothing here recomputes one from another.
 type bootstrapResult struct {
-	Bootstrap     seam.PalaceBootstrapResponse `json:"bootstrap"`
-	UntrustedData bool                         `json:"untrusted_data"`
+	Bootstrap seam.PalaceBootstrapResponse `json:"bootstrap"`
 }
 
 func boundedJSON(value any) (tools.ToolResult, error) {

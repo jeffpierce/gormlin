@@ -136,9 +136,6 @@ func TestGraphContextReportsCapAndLowerBoundLabel(t *testing.T) {
 	if reply.TotalEdges != 4 || len(reply.Edges) != 4 {
 		t.Fatalf("total edges = %d with %d rendered, want 4 and 4", reply.TotalEdges, len(reply.Edges))
 	}
-	if !reply.UntrustedData {
-		t.Fatal("a graph context reply must be marked untrusted_data")
-	}
 
 	deep, err := f.service.GraphContext(f.ctx, seam.PalaceGraphContextQuery{
 		Database: "main", SeedIDs: []int64{seed}, Depth: 2})

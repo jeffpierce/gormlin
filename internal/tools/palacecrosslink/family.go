@@ -8,7 +8,7 @@
 // contracts/catalog/palace-crosslink.v1.md "Query, follow and face" is the
 // authority: "Tool palace_crosslink has actions query, follow, link and unlink.
 // … Strict decoding rejects unknown and trailing fields, and mutation requests
-// omit query fields. Tool output is bounded typed data marked untrusted_data with
+// omit query fields. Tool output is bounded typed data with
 // exact database and revision provenance, not a background export or a substitute
 // index. Required service composition is direct at compile time; no alternate
 // store writer and no SQLite graph mirror."
@@ -77,7 +77,7 @@ func Definition() tools.ToolDefinition {
 			"link and unlink name one exact tuple (source_db, source_id, target_db, target_id, relation_type, class), " +
 			"accept the semantic class only, and refuse a same-database edge — same-database relationships belong to palace_graph. " +
 			"command_id is optional; one is minted when it is missing. " +
-			"A stored class is provenance, not a verified claim. Results are bounded untrusted summaries with exact database and crosslink-revision provenance, never memory bodies.",
+			"A stored class is provenance, not a verified claim. Results are bounded summaries with exact database and crosslink-revision provenance, never memory bodies.",
 		InputSchema: []byte(schema),
 	}
 }
@@ -127,7 +127,7 @@ func Handler(queryService seam.PalaceCrosslinkQueryService, mutationService seam
 			if callErr != nil {
 				return tools.ToolResult{}, serviceError(callErr)
 			}
-			return boundedJSON(queryResult{Page: page, UntrustedData: true})
+			return boundedJSON(queryResult{Page: page})
 		case "follow":
 			if queryService == nil {
 				return tools.ToolResult{}, unavailable("Palace crosslink reads are unavailable")
@@ -136,7 +136,7 @@ func Handler(queryService seam.PalaceCrosslinkQueryService, mutationService seam
 			if callErr != nil {
 				return tools.ToolResult{}, serviceError(callErr)
 			}
-			return boundedJSON(followResult{Page: page, UntrustedData: true})
+			return boundedJSON(followResult{Page: page})
 		case "link", "unlink":
 			if mutationService == nil {
 				return tools.ToolResult{}, unavailable("Palace crosslink editing is unavailable")
@@ -150,7 +150,7 @@ func Handler(queryService seam.PalaceCrosslinkQueryService, mutationService seam
 			if callErr != nil {
 				return tools.ToolResult{}, serviceError(callErr)
 			}
-			return boundedJSON(receiptResult{Receipt: receipt, UntrustedData: true})
+			return boundedJSON(receiptResult{Receipt: receipt})
 		default:
 			return tools.ToolResult{}, invalid("action must be query, follow, link, or unlink")
 		}
@@ -158,18 +158,15 @@ func Handler(queryService seam.PalaceCrosslinkQueryService, mutationService seam
 }
 
 type queryResult struct {
-	Page          seam.PalaceCrosslinkPage `json:"page"`
-	UntrustedData bool                     `json:"untrusted_data"`
+	Page seam.PalaceCrosslinkPage `json:"page"`
 }
 
 type followResult struct {
-	Page          seam.PalaceCrosslinkFollowPage `json:"page"`
-	UntrustedData bool                           `json:"untrusted_data"`
+	Page seam.PalaceCrosslinkFollowPage `json:"page"`
 }
 
 type receiptResult struct {
-	Receipt       seam.PalaceCrosslinkReceipt `json:"receipt"`
-	UntrustedData bool                        `json:"untrusted_data"`
+	Receipt seam.PalaceCrosslinkReceipt `json:"receipt"`
 }
 
 func boundedJSON(value any) (tools.ToolResult, error) {

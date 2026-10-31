@@ -104,7 +104,6 @@ type PalaceGraphContextReply struct {
 	OmittedNodes           int    `json:"omitted_nodes"`
 	OmittedNodesLowerBound bool   `json:"omitted_nodes_lower_bound"`
 	ObservedAt             string `json:"observed_at"`
-	UntrustedData          bool   `json:"untrusted_data"`
 }
 
 // PalaceGraphExpandQuery is gormlin.palace.graph.expand.v1's request. Intent is
@@ -193,7 +192,6 @@ type PalaceGraphExpandReply struct {
 	// LiftRefused counts stored rows the type seam refused to lift (a zero
 	// creation time, a non-finite or negative strength, an unliftable
 	// endpoint). They are reported, never silently skipped.
-	LiftRefused   int    `json:"lift_refused"`
-	ObservedAt    string `json:"observed_at"`
-	UntrustedData bool   `json:"untrusted_data"`
+	LiftRefused int    `json:"lift_refused"`
+	ObservedAt  string `json:"observed_at"`
 }

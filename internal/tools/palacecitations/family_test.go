@@ -99,7 +99,6 @@ func TestForwardReachesTheServiceAndReturnsItsReplyVerbatim(t *testing.T) {
 			{Database: "prime", Sequence: 41, Digest: "3f9a1c7b"},
 			{Database: "handoff", Sequence: 9, Digest: "b21d04ee"},
 		},
-		UntrustedData: true,
 	}}
 	result, err := callCitations(t, service,
 		`{"action":"forward","databases":["prime","handoff"],"database":"prime","memory_id":164,"limit":2}`)
@@ -133,9 +132,6 @@ func TestForwardReachesTheServiceAndReturnsItsReplyVerbatim(t *testing.T) {
 	}
 	if len(out.Citations.Generations) != 2 || out.Citations.Generations[0].Digest != "3f9a1c7b" {
 		t.Fatalf("generations came back as %+v", out.Citations.Generations)
-	}
-	if !out.UntrustedData || !out.Citations.UntrustedData {
-		t.Fatal("citation postings are derived from memory text and must be marked untrusted")
 	}
 }
 

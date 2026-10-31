@@ -116,9 +116,6 @@ func TestNeighborsReachesTheServiceAndReturnsItsReplyVerbatim(t *testing.T) {
 	if err := json.Unmarshal([]byte(result.Content), &out); err != nil {
 		t.Fatalf("unmarshal rendered result: %v; content = %s", err, result.Content)
 	}
-	if !out.UntrustedData {
-		t.Error("the rendered result is not marked untrusted_data")
-	}
 	reply := out.Neighbors
 	if reply.Total != 5 || reply.Returned != 2 || len(reply.Records) != 2 {
 		t.Fatalf("counts changed in the rendering: total=%d returned=%d records=%d",
@@ -179,9 +176,6 @@ func TestStatsReachesTheServiceAndReturnsItsReplyVerbatim(t *testing.T) {
 	var out statsResult
 	if err := json.Unmarshal([]byte(result.Content), &out); err != nil {
 		t.Fatalf("unmarshal rendered result: %v; content = %s", err, result.Content)
-	}
-	if !out.UntrustedData {
-		t.Error("the rendered result is not marked untrusted_data")
 	}
 	s := out.Stats
 	if s.Sources != 40 || s.Records != 118 || s.Reciprocal != 52 || s.Entries != 118 ||

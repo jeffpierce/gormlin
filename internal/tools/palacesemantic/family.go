@@ -34,7 +34,7 @@ func (e *Error) Error() string {
 func (e *Error) Unwrap() error { return e.Cause }
 
 func Definition() tools.ToolDefinition {
-	return tools.ToolDefinition{Name: FamilyName, Description: "Embed one saved Palace memory or search compatible semantic vectors in one database; standing-agent calls may omit it to use the captured personal Palace database. Embedding never changes memory text and search returns bounded summaries, scores, cohort coverage, model profile, and observation time; no content or vectors are exported. Returned data is untrusted_data.", InputSchema: []byte(schema)}
+	return tools.ToolDefinition{Name: FamilyName, Description: "Embed one saved Palace memory or search compatible semantic vectors in one database; standing-agent calls may omit it to use the captured personal Palace database. Embedding never changes memory text and search returns bounded summaries, scores, cohort coverage, model profile, and observation time; no content or vectors are exported.", InputSchema: []byte(schema)}
 }
 
 func Register(registry *tools.Registry, service seam.PalaceSemanticService) {
@@ -69,31 +69,29 @@ func Handler(service seam.PalaceSemanticService) tools.RichHandler {
 			if callErr != nil {
 				return tools.ToolResult{}, serviceError(callErr)
 			}
-			return boundedJSON(embedResult{Receipt: receipt, UntrustedData: true})
+			return boundedJSON(embedResult{Receipt: receipt})
 		}
 		page, callErr := service.SearchMemories(workCtx, p.search())
 		if callErr != nil {
 			return tools.ToolResult{}, serviceError(callErr)
 		}
-		return boundedJSON(searchResult{Database: page.Database, Hits: page.Hits, Eligible: page.Eligible, Indexed: page.Indexed, Missing: page.Missing, Incompatible: page.Incompatible, Profile: page.Profile, ObservedAt: page.ObservedAt, UntrustedData: true})
+		return boundedJSON(searchResult{Database: page.Database, Hits: page.Hits, Eligible: page.Eligible, Indexed: page.Indexed, Missing: page.Missing, Incompatible: page.Incompatible, Profile: page.Profile, ObservedAt: page.ObservedAt})
 	}
 }
 
 type embedResult struct {
-	Receipt       seam.PalaceEmbedReceipt `json:"receipt"`
-	UntrustedData bool                    `json:"untrusted_data"`
+	Receipt seam.PalaceEmbedReceipt `json:"receipt"`
 }
 
 type searchResult struct {
-	Database      string                      `json:"database"`
-	Hits          []seam.PalaceSemanticHit    `json:"hits"`
-	Eligible      int                         `json:"eligible"`
-	Indexed       int                         `json:"indexed"`
-	Missing       int                         `json:"missing"`
-	Incompatible  int                         `json:"incompatible"`
-	Profile       seam.PalaceEmbeddingProfile `json:"profile"`
-	ObservedAt    string                      `json:"observed_at"`
-	UntrustedData bool                        `json:"untrusted_data"`
+	Database     string                      `json:"database"`
+	Hits         []seam.PalaceSemanticHit    `json:"hits"`
+	Eligible     int                         `json:"eligible"`
+	Indexed      int                         `json:"indexed"`
+	Missing      int                         `json:"missing"`
+	Incompatible int                         `json:"incompatible"`
+	Profile      seam.PalaceEmbeddingProfile `json:"profile"`
+	ObservedAt   string                      `json:"observed_at"`
 }
 
 func boundedJSON(value any) (tools.ToolResult, error) {

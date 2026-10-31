@@ -71,8 +71,8 @@ func TestCitationProjectionResolvesDanglingAndOutOfScope(t *testing.T) {
 	if len(stats.Generations) != 2 {
 		t.Fatalf("generations = %+v, want one per scoped database", stats.Generations)
 	}
-	if !stats.UntrustedData || stats.Freshness != "stamped" {
-		t.Fatalf("stats reply = %+v, want untrusted_data and stamped freshness", stats)
+	if stats.Freshness != "stamped" {
+		t.Fatalf("stats reply = %+v, want stamped freshness", stats)
 	}
 	want := seam.PalaceCitationsStats{
 		Sources: 4, Targets: 4, Postings: 5, CrossDB: 4,

@@ -9,8 +9,8 @@ import "context"
 // "Wire shape". PalaceSimilarityService is query-only: there is no command
 // schema, because the projection writes nothing. No View, ViewSet or
 // Generation crosses this port (internal/palace never leaves internal/palace);
-// every reply is a copied, bounded, typed summary the tool marks
-// untrusted_data. Scores are labeled similarity, never confidence or
+// every reply is a copied, bounded, typed summary.
+// Scores are labeled similarity, never confidence or
 // relevance.
 
 // PalaceSimilarityService is implemented by the similarity leaf's W-native

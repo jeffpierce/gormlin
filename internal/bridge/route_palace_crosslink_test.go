@@ -37,7 +37,7 @@ func (r *recordingCrosslink) QueryCrosslinks(_ context.Context,
 		Rows: []seam.PalaceCrosslinkRow{{ID: 1, RelationType: "relates_to", Class: 1, ClassName: "semantic",
 			Source: seam.PalaceCrosslinkEndpoint{Database: in.Database, MemoryID: in.MemoryID,
 				Node: in.Database + "/memory/1", Resolved: true}}},
-		ObservedAt: "2026-09-22T00:00:00Z", UntrustedData: true}, nil
+		ObservedAt: "2026-09-22T00:00:00Z"}, nil
 }
 
 func (r *recordingCrosslink) FollowCrosslinks(_ context.Context,
@@ -49,7 +49,7 @@ func (r *recordingCrosslink) FollowCrosslinks(_ context.Context,
 		Rows: []seam.PalaceCrosslinkRow{{ID: 1, RelationType: "relates_to",
 			Target: seam.PalaceCrosslinkEndpoint{Database: "vault", MemoryID: 9,
 				Node: "vault/memory/9", Resolved: false, OutOfScope: true}}},
-		ObservedAt: "2026-09-22T00:00:00Z", UntrustedData: true}, nil
+		ObservedAt: "2026-09-22T00:00:00Z"}, nil
 }
 
 type recordingCrosslinkWriter struct {

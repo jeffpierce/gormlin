@@ -93,8 +93,7 @@ func (svc *GraphContextService) GraphContext(ctx context.Context, in seam.Palace
 		// lower-bound label is added, and only where the stage documents one.
 		TotalEdges: built.TotalEdges, Truncated: built.Truncated,
 		OmittedNodes: built.OmittedNodes, OmittedNodesLowerBound: depth != 1,
-		ObservedAt: time.Now().UTC().Format(time.RFC3339Nano), UntrustedData: true,
-	}
+		ObservedAt: time.Now().UTC().Format(time.RFC3339Nano)}
 	return reply, nil
 }
 
@@ -176,8 +175,7 @@ func (svc *GraphContextService) ExpandGraph(ctx context.Context, in seam.PalaceG
 		CapHits:      graphExpandCapHitsWire(result.Walk.CapHits),
 		Decisions:    graphExpandDecisionsWire(result.Decisions),
 		VisitedNodes: result.Walk.VisitedNodes, LiftRefused: result.LiftRefused,
-		ObservedAt: time.Now().UTC().Format(time.RFC3339Nano), UntrustedData: true,
-	}, nil
+		ObservedAt: time.Now().UTC().Format(time.RFC3339Nano)}, nil
 }
 
 // graphExpandPathsWire renders each walked path with its receipt verdict. A path

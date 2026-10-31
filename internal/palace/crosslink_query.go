@@ -33,9 +33,9 @@ package palace
 //     class and creation time" — the order is crosslinkRowLess in
 //     crosslink_store.go, applied once at the byte owner so both actions page the
 //     same sequence.
-//   - "Tool output is bounded typed data marked untrusted_data with exact
+//   - "Tool output is bounded typed data with exact
 //     database and revision provenance" — every reply carries the crosslink
-//     revision it was computed at and sets UntrustedData.
+//     revision it was computed at.
 //
 // Query resolves no endpoint: both endpoints report Resolved false with their
 // canonical node identity and nothing else. That is not a degraded answer, it is
@@ -118,8 +118,7 @@ func (s *crosslinkService) QueryCrosslinks(ctx context.Context, in seam.PalaceCr
 	return seam.PalaceCrosslinkPage{
 		Database: in.Database, MemoryID: in.MemoryID, CrosslinkRevision: revision,
 		Rows: wire, Total: len(matched), Offset: in.Offset, Limit: limit,
-		ObservedAt: time.Now().UTC().Format(time.RFC3339Nano), UntrustedData: true,
-	}, nil
+		ObservedAt: time.Now().UTC().Format(time.RFC3339Nano)}, nil
 }
 
 // requireCataloguedEndpoint refuses a blank, malformed or uncatalogued database

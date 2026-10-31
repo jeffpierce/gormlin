@@ -52,8 +52,7 @@ func (s *stubGraphContext) GraphContext(_ context.Context,
 		Nodes:      []seam.PalaceGraphContextNode{{MemoryID: 4, Node: in.Database + "/memory/4", Summary: "s4"}},
 		Edges:      []seam.PalaceGraphContextEdge{{Source: 4, Target: 9, RelationType: "relates_to", Strength: 0.5}},
 		TotalEdges: 3, Truncated: true, OmittedNodes: 0, OmittedNodesLowerBound: true,
-		ObservedAt: "2026-09-22T00:00:00Z", UntrustedData: true,
-	}, nil
+		ObservedAt: "2026-09-22T00:00:00Z"}, nil
 }
 
 func (s *stubGraphContext) ExpandGraph(_ context.Context,
@@ -72,8 +71,7 @@ func (s *stubGraphContext) ExpandGraph(_ context.Context,
 			ReasonCode: "exclusionary_relation", Reason: "current intent refuses an exclusionary relation"}},
 		CapHits:      []seam.PalaceGraphExpandCapHit{{Kind: "fanout", At: in.Database + "/memory/4", Depth: 1, Candidates: 6, Taken: 0}},
 		VisitedNodes: 1, LiftRefused: 2,
-		ObservedAt: "2026-09-22T00:00:00Z", UntrustedData: true,
-	}, nil
+		ObservedAt: "2026-09-22T00:00:00Z"}, nil
 }
 
 type stubGraphQuery struct{ hits int }
@@ -126,7 +124,7 @@ func TestContextActionCarriesTheRequestAndReturnsTheReplyVerbatim(t *testing.T) 
 	// The completeness answers and the provenance, copied and not recomputed.
 	for _, want := range []string{
 		`"node_cap":32`, `"truncated":true`, `"omitted_nodes_lower_bound":true`,
-		`"total_edges":3`, `"untrusted_data":true`,
+		`"total_edges":3`,
 		`"provenance":{"database":"fixture","sequence":7,"digest":"digest-abc","graph_revision":12,"observed_at":"2026-09-22T00:00:00Z"}`,
 	} {
 		if !strings.Contains(result.Content, want) {
@@ -172,7 +170,7 @@ func TestExpandActionCarriesBothCapsIncludingZeroAndReturnsDecisions(t *testing.
 	for _, want := range []string{
 		`"reason_code":"exclusionary_relation"`, `"walkable":false`,
 		`"kind":"fanout"`, `"candidates":6`, `"taken":0`, `"lift_refused":2`,
-		`"untrusted_data":true`, `"graph_revision":12`,
+		`"graph_revision":12`,
 	} {
 		if !strings.Contains(result.Content, want) {
 			t.Errorf("result is missing %s:\n%s", want, result.Content)

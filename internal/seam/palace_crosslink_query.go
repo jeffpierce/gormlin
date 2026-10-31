@@ -137,7 +137,6 @@ type PalaceCrosslinkPage struct {
 	Offset            int                  `json:"offset"`
 	Limit             int                  `json:"limit"`
 	ObservedAt        string               `json:"observed_at"`
-	UntrustedData     bool                 `json:"untrusted_data"`
 }
 
 // PalaceCrosslinkFollowPage is gormlin.palace.crosslink.follow.v1's reply. It
@@ -157,5 +156,4 @@ type PalaceCrosslinkFollowPage struct {
 	Offset            int                         `json:"offset"`
 	Limit             int                         `json:"limit"`
 	ObservedAt        string                      `json:"observed_at"`
-	UntrustedData     bool                        `json:"untrusted_data"`
 }
