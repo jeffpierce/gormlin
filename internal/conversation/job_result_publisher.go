@@ -8,24 +8,24 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// JobResultReadTx is implemented by jobs.Store. It reads the source result
-// and immutable JobProducer through the caller's existing writer.
-type JobResultReadTx func(context.Context, seam.OpaqueID) (seam.JobResultOutboxRecord, seam.JobProducer, error)
+// JobResultRead is implemented by jobs.Store. It reads the source result
+// and immutable JobProducer for the publisher.
+type JobResultRead func(context.Context, seam.OpaqueID) (seam.JobResultOutboxRecord, seam.JobProducer, error)
 
 // JobResultPublisher is the conversation-owned publication authority.
 type JobResultPublisher struct {
 	store  *Store
-	readTx JobResultReadTx
+	reader JobResultRead
 }
 
 var _ seam.JobResultPublisher = (*JobResultPublisher)(nil)
 
-func NewJobResultPublisher(store *Store, readTx JobResultReadTx) *JobResultPublisher {
-	return &JobResultPublisher{store: store, readTx: readTx}
+func NewJobResultPublisher(store *Store, reader JobResultRead) *JobResultPublisher {
+	return &JobResultPublisher{store: store, reader: reader}
 }
 
 func (p *JobResultPublisher) PublishJobResult(ctx context.Context, resultID seam.OpaqueID, currentRevision uint64) (out seam.JobResultPublication, err error) {
-	if p == nil || p.store == nil || p.readTx == nil || resultID == "" {
+	if p == nil || p.store == nil || p.reader == nil || resultID == "" {
 		return out, admissionProtocol("job_result_publisher", "The job result publication authority is unavailable.")
 	}
 	jobPublishMu.Lock()
@@ -40,21 +40,21 @@ func (p *JobResultPublisher) PublishJobResult(ctx context.Context, resultID seam
 	if currentRevision == 0 {
 		return out, admissionProtocol("job_result_revision", "The current configuration revision is unavailable.")
 	}
-	record, inputProducer, err := p.readTx(ctx, resultID)
+	record, inputProducer, err := p.reader(ctx, resultID)
 	if err != nil {
 		return out, err
 	}
 	if record.ResultID != resultID || (record.State != seam.JobResultPending && record.State != seam.JobResultHeld) {
 		return out, admissionConflict("job_result_state", "The job result is not publishable.")
 	}
-	qualified, parent, err := p.store.qualifyJobProducerTx(ctx, inputProducer)
+	qualified, parent, err := p.store.qualifyJobProducer(ctx, inputProducer)
 	if err != nil {
 		return out, err
 	}
 	if err := validateJobResultSource(record.Result, qualified, parent); err != nil {
 		return out, err
 	}
-	current, err := coordinateTx(ctx, parent.Conversation.ConversationID)
+	current, err := readCoordinate(ctx, parent.Conversation.ConversationID)
 	if err != nil {
 		return out, err
 	}

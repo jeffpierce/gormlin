@@ -7,16 +7,16 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// readSelectionTx returns the GUI's saved selection for the principal. It lives
+// readSelection returns the GUI's saved selection for the principal. It lives
 // in this process only; the revision is an in-memory compare-and-set counter.
-func readSelectionTx(_ context.Context, principal seam.OpaqueID) (seam.ConversationSelection, error) {
+func readSelection(_ context.Context, principal seam.OpaqueID) (seam.ConversationSelection, error) {
 	live.mu.Lock()
 	defer live.mu.Unlock()
 	return live.selections[principal], nil
 }
 
 func (s *Store) ReadConversationSelection(ctx context.Context, endpoint seam.SurfaceEndpoint) (seam.ConversationSelection, error) {
-	return readSelectionTx(ctx, endpoint.PrincipalID)
+	return readSelection(ctx, endpoint.PrincipalID)
 }
 
 func (s *Store) SetConversationSelection(ctx context.Context, command seam.ConversationSelectionCommand) (result seam.ConversationSelectionMutation, err error) {
@@ -33,7 +33,7 @@ func (s *Store) SetConversationSelection(ctx context.Context, command seam.Conve
 	if command.CommandID == "" {
 		return result, catalogError(seam.CodeConversationActionConflict, "command_missing", "A conversation selection requires a command identity.")
 	}
-	if _, err = coordinateTx(ctx, command.ConversationID); err != nil {
+	if _, err = readCoordinate(ctx, command.ConversationID); err != nil {
 		return result, err
 	}
 	live.mu.Lock()

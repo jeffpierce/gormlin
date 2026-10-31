@@ -7,20 +7,20 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// appendWorkFrameTx appends the one work-owned journal event admitted by the
+// appendWorkFrame appends the one work-owned journal event admitted by the
 // wake contract. The origin and the frame are checked together, so a caller
 // cannot redirect a queued event to another conversation or operation.
-func appendWorkFrameTx(ctx context.Context, workOriginID seam.OpaqueID, frame seam.ConversationFrame) (seam.ConversationFrame, error) {
-	if err := validateWorkFrameOwnerTx(ctx, workOriginID, frame); err != nil {
+func appendWorkFrame(ctx context.Context, workOriginID seam.OpaqueID, frame seam.ConversationFrame) (seam.ConversationFrame, error) {
+	if err := validateWorkFrameOwner(ctx, workOriginID, frame); err != nil {
 		return frame, err
 	}
 	if frame.SchemaVersion != seam.WorkQueuedSchema || frame.EventKey != "work.queued" {
 		return frame, journalError(seam.CodeProtocolUnqualified, "work_frame_schema", "Only the canonical work.queued frame is admitted for a work origin.")
 	}
-	return appendCanonicalFrameTx(ctx, frame, nil)
+	return appendCanonicalFrame(ctx, frame, nil)
 }
 
-func validateWorkFrameOwnerTx(_ context.Context, workOriginID seam.OpaqueID, frame seam.ConversationFrame) error {
+func validateWorkFrameOwner(_ context.Context, workOriginID seam.OpaqueID, frame seam.ConversationFrame) error {
 	if err := validateCanonicalFrame(frame); err != nil {
 		return err
 	}
@@ -36,13 +36,13 @@ func validateWorkFrameOwnerTx(_ context.Context, workOriginID seam.OpaqueID, fra
 	return nil
 }
 
-// appendCanonicalFrameTx owns the shared bounded in-process frame write after
+// appendCanonicalFrame owns the shared bounded in-process frame write after
 // the caller has authenticated its operation owner and any domain-specific
 // guards. It checks for the replay first, before allocating a sequence or ID.
 // beforeInsert runs only for a new frame. Frames live in the one frame store
 // (frame_store.go); the durable transcript is written by the transcript owner.
 // Attached surfaces read new frames by sequence past their watermark.
-func appendCanonicalFrameTx(_ context.Context, frame seam.ConversationFrame, beforeInsert func() error, _ ...*TranscriptFiles) (seam.ConversationFrame, error) {
+func appendCanonicalFrame(_ context.Context, frame seam.ConversationFrame, beforeInsert func() error, _ ...*TranscriptFiles) (seam.ConversationFrame, error) {
 	if err := validateCanonicalFrame(frame); err != nil {
 		return frame, err
 	}

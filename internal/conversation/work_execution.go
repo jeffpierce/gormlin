@@ -13,7 +13,7 @@ func (s *Store) EnrollWorkExecution(ctx context.Context, p *WorkProducer, c seam
 	}
 	workAdmitMu.Lock()
 	defer workAdmitMu.Unlock()
-	out, err = s.enrollWorkExecutionTx(ctx, p, c)
+	out, err = s.enrollWorkExecution(ctx, p, c)
 	if err != nil {
 		s.log.Warn("conversation.work.execution_enroll_refused", "module", "conversation", "work_origin_id", c.WorkOriginID, "code", admissionErrorCode(err), "cause_type", admissionErrorCause(err))
 		return out, err
@@ -25,14 +25,9 @@ func (s *Store) EnrollWorkExecution(ctx context.Context, p *WorkProducer, c seam
 	return out, nil
 }
 
+// ReadWorkExecution reads one execution snapshot: enrollment, plan, decision,
+// invocation and result observations.
 func (s *Store) ReadWorkExecution(ctx context.Context, p *WorkProducer, origin seam.OpaqueID) (out seam.WorkExecutionSnapshot, err error) {
-	return s.ReadWorkExecutionTx(ctx, p, origin)
-}
-
-// ReadWorkExecutionTx reads one execution snapshot: enrollment, plan,
-// decision, invocation and result observations. The transaction parameter is
-// retained for callers that still pass one; the state is in process.
-func (s *Store) ReadWorkExecutionTx(ctx context.Context, p *WorkProducer, origin seam.OpaqueID) (out seam.WorkExecutionSnapshot, err error) {
 	if s == nil {
 		return out, producerUnavailable("execution_store_missing")
 	}
@@ -44,16 +39,16 @@ func (s *Store) ReadWorkExecutionTx(ctx context.Context, p *WorkProducer, origin
 		return out, err
 	}
 	if out.Enrollment.OriginKind == "child" {
-		out.Stop, err = readChildStopTx(ctx, p, origin)
+		out.Stop, err = readChildStop(ctx, p, origin)
 		if err != nil {
 			return out, err
 		}
-		out.OperatorStop, err = readWorkOperatorStopTx(ctx, p, origin)
+		out.OperatorStop, err = readWorkOperatorStop(ctx, p, origin)
 		if err != nil {
 			return out, err
 		}
 	}
-	out.CurrentTarget, err = coordinateTx(ctx, out.Enrollment.Target.ConversationID)
+	out.CurrentTarget, err = readCoordinate(ctx, out.Enrollment.Target.ConversationID)
 	if err != nil {
 		return out, err
 	}
@@ -61,8 +56,8 @@ func (s *Store) ReadWorkExecutionTx(ctx context.Context, p *WorkProducer, origin
 	if err != nil {
 		return out, err
 	}
-	if inv, e := readLatestWorkInvocationTx(ctx, origin); e == nil {
-		if err = readOriginalWorkResultTx(ctx, &inv); err != nil {
+	if inv, e := readLatestWorkInvocation(ctx, origin); e == nil {
+		if err = readOriginalWorkResult(ctx, &inv); err != nil {
 			return out, err
 		}
 		out.Invocation = &inv.Invocation
@@ -100,7 +95,7 @@ func (s *Store) applyExecutionRollover(ctx context.Context, out *seam.WorkExecut
 	if err != nil || !found {
 		return err
 	}
-	rollover, err := readContextRolloverTx(ctx, command)
+	rollover, err := readContextRollover(ctx, command)
 	if err != nil {
 		return err
 	}
@@ -112,7 +107,7 @@ func (s *Store) applyExecutionRollover(ctx context.Context, out *seam.WorkExecut
 		if rollover.Successor == nil || rollover.Successor.ConversationID == "" || rollover.Successor.StandingAgentID != out.Enrollment.Target.StandingAgentID {
 			return admissionProtocol("work_rollover_successor", "The committed work successor is invalid.")
 		}
-		successor, e := coordinateTx(ctx, rollover.Successor.ConversationID)
+		successor, e := readCoordinate(ctx, rollover.Successor.ConversationID)
 		if e != nil {
 			return e
 		}

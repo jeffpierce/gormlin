@@ -29,7 +29,6 @@ func (f *TranscriptFiles) appendLine(conversationID string, line transcriptFileL
 	if err != nil {
 		return TranscriptFileRef{}, fmt.Errorf("encode conversation transcript entry: %w", err)
 	}
-	line.digest = lineDigest(data)
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return TranscriptFileRef{}, fmt.Errorf("open conversation transcript for append: %w", err)
@@ -50,9 +49,9 @@ func (f *TranscriptFiles) appendLine(conversationID string, line transcriptFileL
 	return transcriptRef(line), nil
 }
 
-// transcriptRef addresses a cached line by the digest of its on-disk bytes.
+// transcriptRef addresses a cached line.
 func transcriptRef(line transcriptFileLine) TranscriptFileRef {
-	return TranscriptFileRef{TranscriptID: line.TranscriptID, EntryID: line.EntryID, Digest: line.digest}
+	return TranscriptFileRef{TranscriptID: line.TranscriptID, EntryID: line.EntryID}
 }
 func repairTornTranscriptTail(path string) error {
 	file, err := os.OpenFile(path, os.O_RDWR, 0o600)

@@ -8,8 +8,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// catalogMutation applies one conversation action. The tx is always nil: the
-// catalog has no transaction any more, wave C drops the parameter.
+// catalogMutation applies one conversation action.
 type catalogMutation func(context.Context, *seam.ConversationMutation) error
 
 // catalogAction runs one conversation action. Actions are serialized so the
@@ -32,14 +31,14 @@ func (s *Store) catalogAction(ctx context.Context, action string, owner seam.Cat
 	defer hub.action.Unlock()
 	result = seam.ConversationMutation{CommandID: owner.CommandID, OperationID: seam.NewOpaqueID(),
 		TraceID: seam.NewOpaqueID(), ReceiptID: seam.NewOpaqueID(), Action: action, CreatedAt: time.Now().UTC()}
-	result.StandingRoute, _, err = ensureRouteTx(ctx)
+	result.StandingRoute, _, err = ensureRoute(ctx)
 	if err != nil {
 		return result, err
 	}
 	if err = apply(ctx, &result); err != nil {
 		return result, err
 	}
-	if result.StandingRoute, err = routeTx(ctx); err != nil {
+	if result.StandingRoute, err = readStandingRoute(ctx); err != nil {
 		return result, err
 	}
 	result.CatalogRevision = hub.catalogRevision()
@@ -53,8 +52,8 @@ func (s *Store) catalogAction(ctx context.Context, action string, owner seam.Cat
 	return result, nil
 }
 
-// selectRouteTx retargets the standing route.
-func selectRouteTx(_ context.Context, r seam.StandingRoute, target seam.OpaqueID) error {
+// selectRoute retargets the standing route.
+func selectRoute(_ context.Context, r seam.StandingRoute, target seam.OpaqueID) error {
 	_, _, err := hub.setRoute(r.RouteKey, target)
 	return err
 }

@@ -37,7 +37,7 @@ func (s *Store) AdoptCompletedAttempt(ctx context.Context, adoption seam.Recover
 	preview, havePreview := f.previews[r.SnapshotID]
 	recorded := f.attempts[r.AttemptOperationID]
 	valid := havePreview && recorded != nil && recorded.State == "pending" && preview.AttemptOperationID == r.AttemptOperationID &&
-		string(preview.ConversationID) == head.ConversationID && string(preview.HeadID) == head.HeadID && preview.Generation == int(head.Generation)&&
+		string(preview.ConversationID) == head.ConversationID && string(preview.HeadID) == head.HeadID && preview.Generation == int(head.Generation) &&
 		preview.ObservationID == r.ObservationID
 	f.mu.Unlock()
 	if !valid {
@@ -55,7 +55,7 @@ func (s *Store) AdoptCompletedAttempt(ctx context.Context, adoption seam.Recover
 	if err != nil {
 		return reply, err
 	}
-	committed, err := commitCompletedTx(ctx, CommitRequest{ConversationID: head.ConversationID,
+	committed, err := commitCompleted(ctx, CommitRequest{ConversationID: head.ConversationID,
 		RecoverySourceOperationID: string(r.AttemptOperationID),
 		OperationID:               string(adoption.Receipt.OperationID), CommandID: string(r.CommandID), ExpectedGeneration: head.Generation,
 		UserMessage:      Message{MessageID: string(attempt.Command.MessageID), Content: userJSON},
@@ -67,7 +67,7 @@ func (s *Store) AdoptCompletedAttempt(ctx context.Context, adoption seam.Recover
 	if err = s.SetProviderAttemptState(r.AttemptOperationID, "recovered_completed"); err != nil {
 		return reply, err
 	}
-	if err := settleDispatchIntentTx(ctx, string(r.AttemptOperationID), "recovered_completed"); err != nil {
+	if err := settleDispatchIntent(ctx, string(r.AttemptOperationID), "recovered_completed"); err != nil {
 		return reply, err
 	}
 	reply.RecoveryEventID, reply.RecoveryOperationID, reply.ReceiptID = adoption.EventID, adoption.Receipt.OperationID, adoption.Receipt.ReceiptID

@@ -54,7 +54,7 @@ func (f *TranscriptFiles) AppendMessage(ctx context.Context, message Message, ge
 }
 
 // AppendResult stores a complete terminal result as a JSONL body entry. The
-// caller records only its exact reference in the SQL workflow projection.
+// caller keeps the returned reference.
 func (f *TranscriptFiles) AppendResult(ctx context.Context, conversationID, operationID string, generation int64,
 	inputDigest string, result json.RawMessage, sentKeyframe *string, appends []seam.HostPromptAppend) (TranscriptFileRef, error) {
 	if err := ctx.Err(); err != nil {
@@ -70,7 +70,7 @@ func (f *TranscriptFiles) AppendResult(ctx context.Context, conversationID, oper
 	return f.appendLine(conversationID, line)
 }
 
-// ReadEntry returns the transcript line an SQL-side reference names.
+// ReadEntry returns the transcript line a reference names.
 func (f *TranscriptFiles) ReadEntry(ctx context.Context, conversationID string, ref TranscriptFileRef) (json.RawMessage, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

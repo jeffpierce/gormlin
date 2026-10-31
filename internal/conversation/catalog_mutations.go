@@ -19,21 +19,21 @@ func (s *Store) NewConversation(ctx context.Context, cmd seam.NewConversationCom
 			title = "New conversation"
 			source = "pending"
 		}
-		c, err := createRootWithTitleSourceTx(ctx, r.StandingRoute.Target.StandingAgentID, title, source)
+		c, err := createRootWithTitleSource(ctx, r.StandingRoute.Target.StandingAgentID, title, source)
 		if err != nil {
 			return err
 		}
 		// The route revision was read under this writer. A UI catalog snapshot
 		// is never a prerequisite for creating a new conversation.
-		if err = selectRouteTx(ctx, r.StandingRoute, c.ConversationID); err != nil {
+		if err = selectRoute(ctx, r.StandingRoute, c.ConversationID); err != nil {
 			return err
 		}
-		a, err := openAttachmentTx(ctx, cmd.Endpoint, c.ConversationID)
+		a, err := openAttachment(ctx, cmd.Endpoint, c.ConversationID)
 		if err != nil {
 			return err
 		}
 		r.Conversation, r.Attachment = c, &a
-		pinned, muted, revision, err := presentationTx(ctx, cmd.Endpoint, c.ConversationID)
+		pinned, muted, revision, err := readPresentation(ctx, cmd.Endpoint, c.ConversationID)
 		if err != nil {
 			return err
 		}
@@ -44,16 +44,16 @@ func (s *Store) NewConversation(ctx context.Context, cmd seam.NewConversationCom
 
 func (s *Store) ResumeConversation(ctx context.Context, cmd seam.ResumeConversationCommand) (seam.ConversationMutation, error) {
 	return s.catalogAction(ctx, "resume", cmd.CatalogActionOwner, cmd, func(ctx context.Context, r *seam.ConversationMutation) error {
-		c, err := coordinateTx(ctx, cmd.ConversationID)
+		c, err := readCoordinate(ctx, cmd.ConversationID)
 		if err != nil {
 			return err
 		}
-		a, err := openAttachmentTx(ctx, cmd.Endpoint, c.ConversationID)
+		a, err := openAttachment(ctx, cmd.Endpoint, c.ConversationID)
 		if err != nil {
 			return err
 		}
 		r.Conversation, r.Attachment = c, &a
-		pinned, muted, revision, err := presentationTx(ctx, cmd.Endpoint, c.ConversationID)
+		pinned, muted, revision, err := readPresentation(ctx, cmd.Endpoint, c.ConversationID)
 		if err != nil {
 			return err
 		}
@@ -64,7 +64,7 @@ func (s *Store) ResumeConversation(ctx context.Context, cmd seam.ResumeConversat
 
 func (s *Store) PromoteConversation(ctx context.Context, cmd seam.PromoteConversationCommand) (seam.ConversationMutation, error) {
 	return s.catalogAction(ctx, "promote", cmd.CatalogActionOwner, cmd, func(ctx context.Context, r *seam.ConversationMutation) error {
-		c, err := coordinateTx(ctx, cmd.ConversationID)
+		c, err := readCoordinate(ctx, cmd.ConversationID)
 		if err != nil {
 			return err
 		}
@@ -75,7 +75,7 @@ func (s *Store) PromoteConversation(ctx context.Context, cmd seam.PromoteConvers
 		if c.ConversationID == r.StandingRoute.Target.ConversationID {
 			return nil
 		}
-		return selectRouteTx(ctx, r.StandingRoute, c.ConversationID)
+		return selectRoute(ctx, r.StandingRoute, c.ConversationID)
 	})
 }
 
@@ -85,11 +85,11 @@ func (s *Store) DetachConversation(ctx context.Context, cmd seam.DetachConversat
 		if err != nil {
 			return err
 		}
-		a, err = validateAttachmentTx(ctx, cmd.AttachmentID)
+		a, err = validateAttachment(ctx, cmd.AttachmentID)
 		if err != nil {
 			return err
 		}
-		r.Conversation, err = coordinateTx(ctx, a.ConversationID)
+		r.Conversation, err = readCoordinate(ctx, a.ConversationID)
 		if err != nil {
 			return err
 		}

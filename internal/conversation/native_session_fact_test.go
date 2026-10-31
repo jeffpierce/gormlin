@@ -36,7 +36,7 @@ func TestCompletedNativeTurnLeavesItsSessionAtItsHead(t *testing.T) {
 		result, _ := json.Marshal(seam.Result{Envelope: seam.Envelope{OperationID: op}, ConversationID: seam.OpaqueID(id),
 			StandingAgentID: "agent:prime:main", Outcome: seam.OutcomeCompleted, ReceiptID: "receipt-" + op, ActualBinding: &binding})
 		content, _ := encodeContent(&seam.Content{Blocks: []seam.ContentBlock{{Type: seam.ContentBlockText, Text: "hi"}}})
-		got, err := commitPairTx(ctx, CommitRequest{ConversationID: id, OperationID: string(op), CommandID: string(seam.NewOpaqueID()),
+		got, err := commitPairCore(ctx, CommitRequest{ConversationID: id, OperationID: string(op), CommandID: string(seam.NewOpaqueID()),
 			ExpectedGeneration: generation, UserMessage: Message{MessageID: string(seam.NewOpaqueID()), Content: content},
 			AssistantMessage: Message{MessageID: string(seam.NewOpaqueID()), Content: content},
 			Receipt:          receipt, Result: result, ReceiptID: "receipt-" + string(op), TranscriptFiles: files})

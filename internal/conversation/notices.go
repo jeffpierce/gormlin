@@ -9,7 +9,7 @@ import (
 )
 
 // Conversation notices are presentation evidence for the running process only
-// (wave B): they end with it. Repeated occurrences of one condition share a
+// : they end with it. Repeated occurrences of one condition share a
 // notice while keeping their own event identity.
 type noticeBook struct {
 	mu       sync.Mutex

@@ -53,7 +53,7 @@ func (s *Store) RegisterEndpointProcess(ctx context.Context, e seam.SurfaceEndpo
 	return nil
 }
 
-func endpointProcessTx(_ context.Context, e seam.SurfaceEndpoint) (seam.HostProcessIdentity, bool, error) {
+func endpointProcess(_ context.Context, e seam.SurfaceEndpoint) (seam.HostProcessIdentity, bool, error) {
 	rec, ok := orphanProcess(e.EndpointID)
 	if !ok {
 		return seam.HostProcessIdentity{}, false, nil

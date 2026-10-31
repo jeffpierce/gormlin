@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -25,22 +24,22 @@ type nativeCatalogStoredRefresh struct {
 
 type liveRefresh = nativeCatalogStoredRefresh
 
-func (s *Store) consumeNativeCatalogRefreshTx(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted) error {
+func (s *Store) consumeNativeCatalogRefresh(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted) error {
 	if cmd.Origin == nil || cmd.Origin.Kind != "local-gui" {
 		return nil
 	}
 	if accepted.NativeCatalogRefresh == nil {
-		if _, err := loadNativeCatalogRefreshByConversationTx(ctx, cmd.ConversationID); err == nil {
+		if _, err := loadNativeCatalogRefreshByConversation(ctx, cmd.ConversationID); err == nil {
 			return nativeCatalogStale("refresh_reference_missing", "A prepared native catalog refresh must be explicitly attached to this send.")
 		}
 		return nil
 	}
 	ref := *accepted.NativeCatalogRefresh
 	query := nativeCatalogQueryForCommand(cmd, ref.Snapshot)
-	if _, err := qualifyNativeCatalogTx(ctx, query, ref.Snapshot); err != nil {
+	if _, err := qualifyNativeCatalog(ctx, query, ref.Snapshot); err != nil {
 		return err
 	}
-	stored, err := loadNativeCatalogRefreshByCommandTx(ctx, ref.CommandID)
+	stored, err := loadNativeCatalogRefreshByCommand(ctx, ref.CommandID)
 	if err != nil {
 		return err
 	}
@@ -68,8 +67,8 @@ func finishNativeCatalogRefresh(commandID seam.OpaqueID, state string, operation
 	return false
 }
 
-// loadNativeCatalogRefreshByCommandTx returns sql.ErrNoRows when none exists.
-func loadNativeCatalogRefreshByCommandTx(_ context.Context, commandID seam.OpaqueID) (nativeCatalogStoredRefresh, error) {
+// loadNativeCatalogRefreshByCommand returns errNotFound when none exists.
+func loadNativeCatalogRefreshByCommand(_ context.Context, commandID seam.OpaqueID) (nativeCatalogStoredRefresh, error) {
 	live.mu.Lock()
 	defer live.mu.Unlock()
 	for _, r := range live.refreshes {
@@ -77,11 +76,11 @@ func loadNativeCatalogRefreshByCommandTx(_ context.Context, commandID seam.Opaqu
 			return *r, nil
 		}
 	}
-	return nativeCatalogStoredRefresh{}, sql.ErrNoRows
+	return nativeCatalogStoredRefresh{}, errNotFound
 }
 
-// loadNativeCatalogRefreshByConversationTx returns the newest pending refresh.
-func loadNativeCatalogRefreshByConversationTx(_ context.Context, conversationID seam.OpaqueID) (nativeCatalogStoredRefresh, error) {
+// loadNativeCatalogRefreshByConversation returns the newest pending refresh.
+func loadNativeCatalogRefreshByConversation(_ context.Context, conversationID seam.OpaqueID) (nativeCatalogStoredRefresh, error) {
 	live.mu.Lock()
 	defer live.mu.Unlock()
 	for i := len(live.refreshes) - 1; i >= 0; i-- {
@@ -89,6 +88,5 @@ func loadNativeCatalogRefreshByConversationTx(_ context.Context, conversationID 
 			return *r, nil
 		}
 	}
-	return nativeCatalogStoredRefresh{}, sql.ErrNoRows
+	return nativeCatalogStoredRefresh{}, errNotFound
 }
-

@@ -8,9 +8,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// readChildResultTx returns a captured result of this process for the producer
-// that owns it. The query reader is unused: results are held in memory.
-func readChildResultTx(_ context.Context, producer *WorkProducer, resultID seam.OpaqueID) (seam.ChildResultObservation, error) {
+// readChildResult returns a captured result of this process for the producer
+// that owns it. Results are held in memory.
+func readChildResult(_ context.Context, producer *WorkProducer, resultID seam.OpaqueID) (seam.ChildResultObservation, error) {
 	var out seam.ChildResultObservation
 	if producer == nil {
 		return out, producerUnavailable("producer_capability_invalid")
@@ -41,7 +41,7 @@ func (s *Store) ReadChildResult(ctx context.Context, producer *WorkProducer, res
 	if err := producer.validFor(s); err != nil {
 		return seam.ChildResultObservation{}, err
 	}
-	out, err := readChildResultTx(ctx, producer, resultID)
+	out, err := readChildResult(ctx, producer, resultID)
 	if err == nil {
 		s.log.Info("conversation.child.result_read", "module", "conversation", "result_id", out.ResultID, "receipt_id", out.ReceiptID, "child_origin_id", out.ChildWorkOriginID, "source_receipt_id", out.Source.ReceiptID, "outcome", out.Outcome)
 	}

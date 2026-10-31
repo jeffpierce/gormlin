@@ -27,7 +27,7 @@ func (s *Store) ReleaseOrphan(ctx context.Context, cmd seam.OrphanReleaseCommand
 		return reply, orphanHeld("native_recovery_required", "This action supports ordinary requests only. Use provider recovery for native requests.")
 	}
 	fresh := s.observeOwner(ctx, c)
-	observation, err := saveOrphanObservationTx(ctx, cmd.OrphanInspectRequest, c, fresh, "release_recheck")
+	observation, err := saveOrphanObservation(ctx, cmd.OrphanInspectRequest, c, fresh, "release_recheck")
 	if err != nil {
 		return reply, err
 	}
@@ -52,7 +52,7 @@ func (s *Store) ReleaseOrphan(ctx context.Context, cmd seam.OrphanReleaseCommand
 	}
 	// The release frame goes first: once the dispatch is abandoned the
 	// original-dispatch guard refuses further frames of the operation.
-	if _, err = appendFrameTx(ctx, seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{ConversationID: cmd.ConversationID}, OperationID: cmd.OperationID, SchemaVersion: seam.SchemaOrphanReleased, EventKey: orphanReleaseAction + ":" + string(reply.ReceiptID), Payload: raw, CreatedAt: reply.CreatedAt}); err != nil {
+	if _, err = appendFrame(ctx, seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{ConversationID: cmd.ConversationID}, OperationID: cmd.OperationID, SchemaVersion: seam.SchemaOrphanReleased, EventKey: orphanReleaseAction + ":" + string(reply.ReceiptID), Payload: raw, CreatedAt: reply.CreatedAt}); err != nil {
 		forget()
 		s.log.Error("conversation.orphan.release_frame_failed", "module", "conversation", "operation_id", cmd.OperationID, "receipt_id", reply.ReceiptID, "cause", err.Error())
 		return seam.OrphanReleaseReply{}, err

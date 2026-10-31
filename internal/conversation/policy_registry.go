@@ -8,7 +8,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Policy holds of a running turn live only in this process (wave B): a hold
+// Policy holds of a running turn live only in this process: a hold
 // is gone at exit because the turn it paused is gone too. Nothing here is
 // persisted; ids are opaque and unique so one process-wide registry serves
 // every Store.

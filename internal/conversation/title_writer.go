@@ -22,5 +22,5 @@ func (s *Store) DerivePendingConversationTitle(ctx context.Context, principal se
 	} else if !found {
 		return false, &NotFoundError{ConversationID: string(expected.ConversationID)}
 	}
-	return setPendingInputTitleTx(ctx, expected.ConversationID, input)
+	return setPendingInputTitle(ctx, expected.ConversationID, input)
 }

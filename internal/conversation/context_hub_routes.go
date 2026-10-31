@@ -1,7 +1,6 @@
 package conversation
 
 import (
-	"database/sql"
 	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -30,7 +29,7 @@ func (h *contextHub) loadRoutesLocked() error {
 	return nil
 }
 
-// route returns the route for key, or sql.ErrNoRows when none was set.
+// route returns the route for key, or errNotFound when none was set.
 func (h *contextHub) route(key string) (hubRoute, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -39,7 +38,7 @@ func (h *contextHub) route(key string) (hubRoute, error) {
 	}
 	r, ok := h.routes[key]
 	if !ok {
-		return hubRoute{}, sql.ErrNoRows
+		return hubRoute{}, errNotFound
 	}
 	return *r, nil
 }

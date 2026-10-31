@@ -9,11 +9,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Transcript is the durable reply returned for one conversation.
-//
-// StandingAgentID was added by the w1 join: seam.Conversation requires the
-// owning standing agent, the conversations table stores it, and the original
-// leaf simply did not surface it.
+// Transcript is the reply returned for one conversation.
 type Transcript struct {
 	ConversationID  string                     `json:"conversation_id"`
 	StandingAgentID string                     `json:"standing_agent_id"`
@@ -46,12 +42,12 @@ func LoadTranscript(ctx context.Context, l *homes.Homes, conversationID string) 
 }
 
 func loadTranscriptWithFiles(ctx context.Context, conversationID string, files *TranscriptFiles) (Transcript, error) {
-	return loadTranscriptTx(ctx, conversationID, files)
+	return loadTranscript(ctx, conversationID, files)
 }
 
-// loadTranscriptTx builds the transcript from files (or, when files is nil,
-// from the default transcript folder). The reader argument is unused.
-func loadTranscriptTx(ctx context.Context, conversationID string, fileSets ...*TranscriptFiles) (Transcript, error) {
+// loadTranscript builds the transcript from files (or, when files is nil,
+// from the default transcript folder).
+func loadTranscript(ctx context.Context, conversationID string, fileSets ...*TranscriptFiles) (Transcript, error) {
 	files, err := settledFiles(fileSets...)
 	if err != nil {
 		return Transcript{}, err

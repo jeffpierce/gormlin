@@ -14,7 +14,7 @@ func validateWorkContinuationScope(ctx context.Context, cmd seam.WorkDispatchCom
 	if err := requireNoWorkOperatorStop(ctx, cmd.WorkOriginID); err != nil {
 		return err
 	}
-	rollover, err := readContextRolloverTx(ctx, cmd.RolloverCommandID)
+	rollover, err := readContextRollover(ctx, cmd.RolloverCommandID)
 	if err != nil {
 		return err
 	}
@@ -39,7 +39,7 @@ func validateWorkContinuationScope(ctx context.Context, cmd seam.WorkDispatchCom
 	return nil
 }
 
-func (s *Store) validateWorkContinuationTx(ctx context.Context, cmd seam.WorkDispatchCommand, originalOperation seam.OpaqueID) error {
+func (s *Store) validateWorkContinuation(ctx context.Context, cmd seam.WorkDispatchCommand, originalOperation seam.OpaqueID) error {
 	if err := validateWorkContinuationScope(ctx, cmd); err != nil {
 		return err
 	}
@@ -55,7 +55,7 @@ func (s *Store) validateWorkContinuationTx(ctx context.Context, cmd seam.WorkDis
 	if latest.OperationID != string(cmd.PreviousOperationID) || (latest.OperationID == string(originalOperation) && cmd.Sequence != 2) {
 		return admissionConflict("work_continuation_predecessor", "The successor does not follow the latest accepted invocation.")
 	}
-	items, sourceChanged, err := s.pendingInboxTx(ctx, cmd.Target.ConversationID, false)
+	items, sourceChanged, err := s.pendingInbox(ctx, cmd.Target.ConversationID, false)
 	if err != nil {
 		return err
 	}

@@ -42,7 +42,7 @@ type nativeSessionFact struct {
 
 // completedNativeSession is the native session a completed commit leaves at
 // head, or nil when the turn is not a completed native-agent turn that
-// reported a provider session. commitPairTx calls it before the result line
+// reported a provider session. commitPairCore calls it before the result line
 // is written, so a receipt that does not decode refuses the commit (the head
 // does not advance) at its cause.
 func completedNativeSession(req CommitRequest, head Head) (*nativeSessionFact, error) {

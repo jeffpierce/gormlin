@@ -8,7 +8,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func appendCommittedResultTx(ctx context.Context, req CommitRequest, commit CommitResult) error {
+func appendCommittedResult(ctx context.Context, req CommitRequest, commit CommitResult) error {
 	if len(req.Result) == 0 {
 		return nil
 	}
@@ -18,13 +18,13 @@ func appendCommittedResultTx(ctx context.Context, req CommitRequest, commit Comm
 	}
 	result.ConversationHeadID = seam.OpaqueID(commit.NewHead.HeadID)
 	result.ConversationGeneration = int(commit.NewHead.Generation)
-	return appendTerminalResultWithFilesTx(ctx, result, req.TranscriptFiles, digestID(string(req.Result)), req.SentKeyframe, req.HostPromptAppends)
+	return appendTerminalResultWithFiles(ctx, result, req.TranscriptFiles, digestID(string(req.Result)), req.SentKeyframe, req.HostPromptAppends)
 }
 
-// appendTerminalResultWithFilesTx writes the terminal result as a line in the
+// appendTerminalResultWithFiles writes the terminal result as a line in the
 // conversation's transcript (the turn is committed when that line is written)
 // and keeps the result frame for attached surfaces in the in-process journal.
-func appendTerminalResultWithFilesTx(ctx context.Context, result seam.Result, files *TranscriptFiles, inputDigest string, keyframe *string, appends []seam.HostPromptAppend) error {
+func appendTerminalResultWithFiles(ctx context.Context, result seam.Result, files *TranscriptFiles, inputDigest string, keyframe *string, appends []seam.HostPromptAppend) error {
 	files, err := settledFiles(files)
 	if err != nil {
 		return err
@@ -39,12 +39,12 @@ func appendTerminalResultWithFilesTx(ctx context.Context, result seam.Result, fi
 	if _, err := files.AppendResult(ctx, string(result.ConversationID), string(result.OperationID), int64(result.ConversationGeneration), inputDigest, fullPayload, keyframe, appends); err != nil {
 		return fmt.Errorf("append canonical terminal result body: %w", err)
 	}
-	return appendTerminalResultTx(ctx, result, files)
+	return appendTerminalResult(ctx, result, files)
 }
 
-// appendTerminalResultTx keeps the result frame of an in-process operation.
+// appendTerminalResult keeps the result frame of an in-process operation.
 // An operation with no intent has no attached surface to deliver to.
-func appendTerminalResultTx(ctx context.Context, result seam.Result, fileManagers ...*TranscriptFiles) error {
+func appendTerminalResult(ctx context.Context, result seam.Result, fileManagers ...*TranscriptFiles) error {
 	if _, ok := dispatchIntentFor(string(result.OperationID)); !ok {
 		return nil
 	}
@@ -53,18 +53,14 @@ func appendTerminalResultTx(ctx context.Context, result seam.Result, fileManager
 	if err != nil {
 		return err
 	}
-	_, err = appendFrameTx(ctx, seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{ConversationID: result.ConversationID},
+	_, err = appendFrame(ctx, seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{ConversationID: result.ConversationID},
 		OperationID: result.OperationID, SchemaVersion: seam.SchemaResult, EventKey: "result", Payload: payload, CreatedAt: result.CreatedAt}, fileManagers...)
 	return err
 }
 
 // RecordTerminal composes non-completed result delivery with its outcome.
 func (s *Store) RecordTerminal(ctx context.Context, rec seam.Receipt, result seam.Result) error {
-	receiptJSON, err := json.Marshal(rec)
-	if err != nil {
-		return err
-	}
-	return recordReceiptWithResult(ctx, s.ledger, s.log, string(rec.OperationID), string(rec.ReceiptID), string(rec.Outcome), receiptJSON, string(rec.Outcome),
+	return recordNonCompleted(ctx, s.homes, s.log, string(rec.OperationID), string(rec.ReceiptID), string(rec.Outcome),
 		RecordReceiptCoordinates{ConversationID: string(rec.Causal.ConversationID), CommandID: string(rec.CommandID), MessageID: string(rec.Causal.MessageID)},
-		revisionValue(rec.ConfigRevision), &result, s.transcriptFiles)
+		&result, s.transcriptFiles)
 }

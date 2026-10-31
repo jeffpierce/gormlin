@@ -33,7 +33,6 @@ func loadTranscriptFile(path, conversationID, transcriptID string) (*transcriptF
 			if err := json.Unmarshal(body, &line); err != nil {
 				return nil, fmt.Errorf("decode conversation transcript %q line %d: %w", transcriptID, lineNumber, err)
 			}
-			line.digest = lineDigest(body)
 			if err := validateTranscriptLine(line, conversationID, transcriptID); err != nil {
 				return nil, fmt.Errorf("validate conversation transcript %q line %d: %w", transcriptID, lineNumber, err)
 			}

@@ -7,10 +7,10 @@ import (
 )
 
 func (s *Store) ReadConversationEffortOverride(ctx context.Context, endpoint seam.SurfaceEndpoint, id seam.OpaqueID) (string, error) {
-	if _, err := coordinateTx(ctx, id); err != nil {
+	if _, err := readCoordinate(ctx, id); err != nil {
 		return "", err
 	}
-	return conversationEffortOverrideTx(ctx, id)
+	return conversationEffortOverride(ctx, id)
 }
 
 // SetConversationModelEffort updates the effort tier on the conversation's
@@ -22,10 +22,10 @@ func (s *Store) SetConversationModelEffort(ctx context.Context, cmd seam.SetConv
 	if cmd.CommandID == "" {
 		return result, catalogError(seam.CodeConversationActionConflict, "command_missing", "A model choice requires a command identity.")
 	}
-	if _, err = validateAttachmentTx(ctx, cmd.AttachmentID); err != nil {
+	if _, err = validateAttachment(ctx, cmd.AttachmentID); err != nil {
 		return result, err
 	}
-	if _, err = coordinateTx(ctx, cmd.ConversationID); err != nil {
+	if _, err = readCoordinate(ctx, cmd.ConversationID); err != nil {
 		return result, err
 	}
 	prior, _, err := loadConversationChoice(ctx, cmd.ConversationID)

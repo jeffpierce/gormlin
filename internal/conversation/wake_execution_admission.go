@@ -7,11 +7,11 @@ import (
 )
 
 // AdmitInboxWakeTx joins immutable source provenance and common inbox admission.
-// It performs no provider work. The tx parameter is unused (wave C removes it).
+// It performs no provider work.
 func (s *Store) AdmitInboxWakeTx(ctx context.Context, producer *WorkProducer, input seam.WakeCreateCommand) (seam.WakeAdmission, error) {
 	var wake seam.WakeAdmission
 	if s == nil {
-		return wake, admissionProtocol("transaction_owner", "The wake admission store is unavailable.")
+		return wake, admissionProtocol("store_unavailable", "The wake admission store is unavailable.")
 	}
 	if err := producer.validFor(s); err != nil {
 		return wake, err
@@ -20,5 +20,5 @@ func (s *Store) AdmitInboxWakeTx(ctx context.Context, producer *WorkProducer, in
 	if err != nil {
 		return wake, err
 	}
-	return s.admitWakeTx(ctx, producer, cmd)
+	return s.admitWake(ctx, producer, cmd)
 }

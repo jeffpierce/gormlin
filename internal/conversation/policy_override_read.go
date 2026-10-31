@@ -7,4 +7,3 @@ import "github.com/jeffpierce/gormlin/internal/seam"
 func policyOverridesLocked(operationID seam.OpaqueID) []seam.PolicyRuleOverride {
 	return append([]seam.PolicyRuleOverride(nil), policyHolds.overrides[operationID]...)
 }
-

@@ -22,7 +22,7 @@ func (s *Store) insertWakeInbox(ctx context.Context, f *flightMemory, producer s
 	if source == "" {
 		source = fmt.Sprintf("%s %s", producer.Kind, producer.ResourceID)
 	}
-	coordinate, err := coordinateTx(ctx, wake.Destination.ConversationID)
+	coordinate, err := readCoordinate(ctx, wake.Destination.ConversationID)
 	if err != nil {
 		return err
 	}
@@ -64,7 +64,7 @@ func (s *Store) ListPendingInboxOwners(ctx context.Context, endpoint seam.Surfac
 	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
 	owners := make([]seam.AttachmentCoordinate, 0, len(ids))
 	for _, id := range ids {
-		a, e := openAttachmentTx(ctx, endpoint, id)
+		a, e := openAttachment(ctx, endpoint, id)
 		if e != nil {
 			return nil, e
 		}
@@ -77,10 +77,10 @@ func (s *Store) ReadInboxWake(ctx context.Context, producer *WorkProducer, origi
 	if err := producer.validFor(s); err != nil {
 		return seam.InboxDelivery{}, err
 	}
-	return readInboxWakeTx(ctx, producer, origin, s.transcriptFiles)
+	return readInboxWake(ctx, producer, origin, s.transcriptFiles)
 }
 
-func readInboxWakeTx(ctx context.Context, producer *WorkProducer, origin seam.OpaqueID, fileStores ...*TranscriptFiles) (out seam.InboxDelivery, err error) {
+func readInboxWake(ctx context.Context, producer *WorkProducer, origin seam.OpaqueID, fileStores ...*TranscriptFiles) (out seam.InboxDelivery, err error) {
 	if producer == nil || producer.store == nil {
 		return out, producerUnavailable("producer_capability_invalid")
 	}
@@ -104,7 +104,7 @@ func readInboxWakeTx(ctx context.Context, producer *WorkProducer, origin seam.Op
 	out.Item = rec.item
 	f.mu.Unlock()
 	if out.Item.ConversationID != view.target.ConversationID {
-		_, chain, resolveErr := inboxDestinationTx(ctx, view.target)
+		_, chain, resolveErr := inboxDestination(ctx, view.target)
 		if resolveErr != nil {
 			return out, resolveErr
 		}
@@ -127,29 +127,28 @@ func readInboxWakeTx(ctx context.Context, producer *WorkProducer, origin seam.Op
 		return out, admissionProtocol("inbox_accepted_association", "The inbox operation acceptance does not match its item.")
 	}
 	out.Accepted = &accepted
-	out.Result, err = readAcceptedOperationResultTx(ctx, accepted, 0, fileStores...)
+	out.Result, err = readAcceptedOperationResult(ctx, accepted, 0, fileStores...)
 	return out, err
 }
 
 // ReadInboxWakeTx keeps a source projection and its batch delivery in one view.
-// The transaction parameter is unused (wave C removes it).
 func (s *Store) ReadInboxWakeTx(ctx context.Context, producer *WorkProducer, origin seam.OpaqueID) (seam.InboxDelivery, error) {
 	if s == nil {
-		return seam.InboxDelivery{}, admissionProtocol("transaction_owner", "The inbox store is unavailable.")
+		return seam.InboxDelivery{}, admissionProtocol("store_unavailable", "The inbox store is unavailable.")
 	}
 	if err := producer.validFor(s); err != nil {
 		return seam.InboxDelivery{}, err
 	}
-	return readInboxWakeTx(ctx, producer, origin, s.transcriptFiles)
+	return readInboxWake(ctx, producer, origin, s.transcriptFiles)
 }
 
 // ReadInboxWakeWriteTx observes retained delivery for a caller that held a writer.
 func (s *Store) ReadInboxWakeWriteTx(ctx context.Context, producer *WorkProducer, origin seam.OpaqueID) (seam.InboxDelivery, error) {
 	if s == nil {
-		return seam.InboxDelivery{}, admissionProtocol("transaction_owner", "The inbox store is unavailable.")
+		return seam.InboxDelivery{}, admissionProtocol("store_unavailable", "The inbox store is unavailable.")
 	}
 	if err := producer.validFor(s); err != nil {
 		return seam.InboxDelivery{}, err
 	}
-	return readInboxWakeTx(ctx, producer, origin, s.transcriptFiles)
+	return readInboxWake(ctx, producer, origin, s.transcriptFiles)
 }

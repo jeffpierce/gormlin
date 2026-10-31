@@ -11,13 +11,13 @@ import (
 // substituted for its later accepted provider invocation.
 func (s *Store) InspectWorkerOperation(ctx context.Context, actor seam.LiveControlActor, operation seam.OpaqueID) (seam.WorkerControlInspection, error) {
 	out := seam.WorkerControlInspection{RequestedOperationID: operation}
-	if s == nil || s.ledger == nil {
+	if s == nil || s.homes == nil {
 		return out, admissionProtocol("worker_query_store_unavailable", "Retained worker inspection is unavailable. This query issued no control action.")
 	}
 	if !boundedIdentity(string(operation), 512) {
 		return out, admissionProtocol("worker_query_operation", "Query requires an exact bounded operation ID.")
 	}
-	if err := validateLiveControlActorReadTx(ctx, actor); err != nil {
+	if err := validateLiveControlActorRead(ctx, actor); err != nil {
 		return out, err
 	}
 	accepted, origin, err := readAcceptedDispatch(ctx, operation)
@@ -26,7 +26,7 @@ func (s *Store) InspectWorkerOperation(ctx context.Context, actor seam.LiveContr
 		if origin.Work != nil {
 			out.WorkOriginID, out.OriginOperationID = origin.Work.WorkOriginID, origin.Work.OriginOperationID
 		}
-		return inspectAcceptedWorkerTx(ctx, out, accepted, s.transcriptFiles)
+		return inspectAcceptedWorker(ctx, out, accepted, s.transcriptFiles)
 	}
 	if admissionErrorCause(err) != "live_control_operation_missing" {
 		return out, err
@@ -43,7 +43,7 @@ func (s *Store) InspectWorkerOperation(ctx context.Context, actor seam.LiveContr
 	child := rec.Admission
 	out.WorkOriginID = child.WorkOriginID
 	out.IdentityKind, out.OriginOperationID, out.Conversation = "child_origin", operation, child.Child
-	invocation, err := readWorkInvocationTx(ctx, child.WorkOriginID)
+	invocation, err := readWorkInvocation(ctx, child.WorkOriginID)
 	if isWorkInvocationMissing(err) {
 		out.State, out.Reason = "admitted_no_provider_invocation", "child_admission_is_not_provider_acceptance"
 		return out, nil
@@ -51,10 +51,10 @@ func (s *Store) InspectWorkerOperation(ctx context.Context, actor seam.LiveContr
 	if err != nil {
 		return out, err
 	}
-	return inspectAcceptedWorkerTx(ctx, out, invocation.Invocation.Accepted, s.transcriptFiles)
+	return inspectAcceptedWorker(ctx, out, invocation.Invocation.Accepted, s.transcriptFiles)
 }
 
-func inspectAcceptedWorkerTx(ctx context.Context, out seam.WorkerControlInspection, accepted seam.Accepted, fileStores ...*TranscriptFiles) (seam.WorkerControlInspection, error) {
+func inspectAcceptedWorker(ctx context.Context, out seam.WorkerControlInspection, accepted seam.Accepted, fileStores ...*TranscriptFiles) (seam.WorkerControlInspection, error) {
 	out.AcceptedOperationID, out.AcceptedCommandID, out.AcceptedReceiptID = accepted.OperationID, accepted.CommandID, accepted.ReceiptID
 	out.Conversation = seam.ConversationCoordinate{ConversationID: accepted.ConversationID, StandingAgentID: accepted.StandingAgentID,
 		HeadID: accepted.ConversationHeadID, Generation: accepted.ExpectedConversationGeneration}
@@ -69,7 +69,7 @@ func inspectAcceptedWorkerTx(ctx context.Context, out seam.WorkerControlInspecti
 	out.RetainedActive = dispatch.Active
 	// Reuse the validated result/receipt association without returning transcript
 	// bodies or manufacturing a result from the mutable dispatch state.
-	result, err := readAcceptedOperationResultTx(ctx, accepted, 0, fileStores...)
+	result, err := readAcceptedOperationResult(ctx, accepted, 0, fileStores...)
 	if err != nil {
 		return out, err
 	}

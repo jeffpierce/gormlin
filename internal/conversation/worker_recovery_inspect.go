@@ -52,21 +52,21 @@ func (s *Store) InspectNativeWorkerRecovery(ctx context.Context, inv seam.Worker
 			if accepted.ConversationHeadID == "" || accepted.ExpectedConversationGeneration < 0 || origin.ConversationID != accepted.ConversationID {
 				return recoveryAuthError("worker_recovery_target", "The native inspection target does not match its accepted source.")
 			}
-			coord, err := coordinateTx(ctx, accepted.ConversationID)
+			coord, err := readCoordinate(ctx, accepted.ConversationID)
 			if err != nil {
 				return err
 			}
 			if coord.HeadID != accepted.ConversationHeadID || coord.Generation != accepted.ExpectedConversationGeneration {
 				return recoveryAuthError("worker_recovery_head", "The native inspection target head changed.")
 			}
-			a, err := openAttachmentTx(ctx, actorEndpoint, coord.ConversationID)
+			a, err := openAttachment(ctx, actorEndpoint, coord.ConversationID)
 			if err != nil {
 				return err
 			}
 			req := seam.OrphanInspectRequest{Recovery: &inv,
 				AttachmentCoordinate: seam.AttachmentCoordinate{Endpoint: actorEndpoint, AttachmentID: a.AttachmentID, AttachmentRevision: a.Revision, ConversationID: coord.ConversationID},
 				OperationID:          r.OperationID, ExpectedHeadID: accepted.ConversationHeadID, ExpectedGeneration: accepted.ExpectedConversationGeneration}
-			candidate, err := loadOrphanTx(ctx, req)
+			candidate, err := loadOrphan(ctx, req)
 			if err != nil {
 				return err
 			}
@@ -104,6 +104,6 @@ func readNativeAbandonForSource(ctx context.Context, source, head seam.OpaqueID,
 	if json.Unmarshal([]byte(raw), &saved) != nil || saved.Context.HeadID != head || saved.Context.Generation != generation {
 		return seam.NativeOrphanReleaseReply{}, false, recoveryAuthError("worker_recovery_abandonment_mismatch", "The retained abandonment does not match the requested source head.")
 	}
-	validated, err := readNativeAbandonActionTx(ctx, source, seam.OpaqueID(receipt))
+	validated, err := readNativeAbandonAction(ctx, source, seam.OpaqueID(receipt))
 	return validated, true, err
 }

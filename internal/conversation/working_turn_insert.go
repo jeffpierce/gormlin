@@ -9,12 +9,12 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// insertWorkingTurnTx records one immutable working turn for an operation.
+// insertWorkingTurn records one immutable working turn for an operation.
 // The caller owns accepted-source qualification. Assistant stream coverage is
 // captured once, only when inserting its immutable turn: the newest stream
 // frame already appended for the operation. User/tool-result/steering turns
 // do not advance assistant text coverage.
-func insertWorkingTurnTx(_ context.Context, operation seam.OpaqueID, turn seam.WorkingTurn) error {
+func insertWorkingTurn(_ context.Context, operation seam.OpaqueID, turn seam.WorkingTurn) error {
 	var cutoff int64 = -1
 	if turn.Role == seam.WorkingTurnAssistant {
 		cutoff = operationStreamHead(operation)

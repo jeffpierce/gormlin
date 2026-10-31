@@ -8,10 +8,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// dispatchStatesTx reports the conversation's active in-process operations.
+// dispatchStates reports the conversation's active in-process operations.
 // At most one may be active; two is an invalid journal, named explicitly
 // instead of silently choosing an owner.
-func dispatchStatesTx(ctx context.Context, coord seam.AttachmentCoordinate) ([]seam.DispatchStateView, error) {
+func dispatchStates(ctx context.Context, coord seam.AttachmentCoordinate) ([]seam.DispatchStateView, error) {
 	active := activeIntentsFor(string(coord.ConversationID))
 	views := make([]seam.DispatchStateView, 0, len(active))
 	for _, in := range active {

@@ -21,14 +21,14 @@ func (s *Store) NewAgentConversation(ctx context.Context, cmd seam.NewAgentConve
 			return seam.ConversationMutation{}, prepareErr
 		}
 		result, err := s.catalogAction(ctx, "agent-new", cmd.CatalogActionOwner, cmd, func(ctx context.Context, r *seam.ConversationMutation) error {
-			snapshot, err := activeConfigTx(ctx)
+			snapshot, err := activeConfig(ctx)
 			if err != nil {
 				return err
 			}
 			if s.standingAuthority != nil && snapshot.Revision != revision {
 				return errAgentConfigChangedDuringCreate
 			}
-			definition, err := s.verifyAgentDefinitionTx(ctx, snapshot.Revision, cmd.StandingAgentID, prepared)
+			definition, err := s.verifyAgentDefinition(ctx, snapshot.Revision, cmd.StandingAgentID, prepared)
 			if err != nil {
 				return err
 			}
@@ -50,18 +50,18 @@ func (s *Store) NewAgentConversation(ctx context.Context, cmd seam.NewAgentConve
 				title = definition.DisplayName
 				source = "pending"
 			}
-			coordinate, err := createRootWithTitleSourceTx(ctx, cmd.StandingAgentID, title, source)
+			coordinate, err := createRootWithTitleSource(ctx, cmd.StandingAgentID, title, source)
 			if err != nil {
 				return err
 			}
-			if err := ensureAgentRouteForConversationTx(ctx, coordinate); err != nil {
+			if err := ensureAgentRouteForConversation(ctx, coordinate); err != nil {
 				return err
 			}
-			attachment, err := openAttachmentTx(ctx, cmd.Endpoint, coordinate.ConversationID)
+			attachment, err := openAttachment(ctx, cmd.Endpoint, coordinate.ConversationID)
 			if err != nil {
 				return err
 			}
-			if err := bumpCatalogRevisionTx(ctx); err != nil {
+			if err := bumpCatalogRevision(ctx); err != nil {
 				return err
 			}
 			r.Conversation, r.Attachment = coordinate, &attachment
@@ -79,7 +79,7 @@ func (s *Store) NewAgentConversation(ctx context.Context, cmd seam.NewAgentConve
 // Child admission shares the writer and exact configuration revision already
 // used for its binding validation. Unconfigured historical identities survive.
 func (s *Store) validateChildDefinition(ctx context.Context, revision uint64, id seam.OpaqueID, prepared *config.PreparedStandingAgent) error {
-	definition, err := s.verifyAgentDefinitionTx(ctx, revision, id, prepared)
+	definition, err := s.verifyAgentDefinition(ctx, revision, id, prepared)
 	if err != nil {
 		return err
 	}

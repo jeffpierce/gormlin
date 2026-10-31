@@ -6,14 +6,14 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// resolveNativeAbandonChildTx projects the original immutable local action.
+// resolveNativeAbandonChild projects the original immutable local action.
 // It never interprets abandonment as provider termination or successful work.
-func resolveNativeAbandonChildTx(ctx context.Context, producer *WorkProducer, evidence childOriginEvidence, out *seam.ChildResultObservation) error {
-	stored, err := readChildSourceInvocationTx(ctx, producer, evidence, out.Source)
+func resolveNativeAbandonChild(ctx context.Context, producer *WorkProducer, evidence childOriginEvidence, out *seam.ChildResultObservation) error {
+	stored, err := readChildSourceInvocation(ctx, producer, evidence, out.Source)
 	if err != nil {
 		return err
 	}
-	record, err := readNativeAbandonActionTx(ctx, out.Source.OperationID, out.Source.ReceiptID)
+	record, err := readNativeAbandonAction(ctx, out.Source.OperationID, out.Source.ReceiptID)
 	if err != nil {
 		return err
 	}

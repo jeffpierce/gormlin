@@ -6,20 +6,10 @@ import (
 	"fmt"
 )
 
-// writeTranscriptRefTx is retired: a line in the transcript file is its own
-// reference. It only validates the reference it is handed.
-func writeTranscriptRefTx(_ context.Context, conversationID, kind, recordID string, generation int64, ref TranscriptFileRef) error {
-	if conversationID == "" || kind == "" || recordID == "" || generation < 0 {
-		return errors.New("incomplete transcript file reference")
-	}
-	return nil
-}
-
 // readTranscriptRef finds the line of a message (record_kind "message", by
 // message id) or terminal result (record_kind "result", by operation id) in
-// the conversation's transcript file. The reader argument is unused: the file
-// is the index.
-func readTranscriptRef(_ context.Context, _ any, conversationID, kind, recordID string) (TranscriptFileRef, error) {
+// the conversation's transcript file. The file is the index.
+func readTranscriptRef(_ context.Context, conversationID, kind, recordID string) (TranscriptFileRef, error) {
 	files := defaultTranscriptFiles()
 	if files == nil {
 		return TranscriptFileRef{}, errors.New("read transcript file reference: transcript files are not open")
@@ -39,9 +29,4 @@ func readTranscriptRef(_ context.Context, _ any, conversationID, kind, recordID 
 		}
 	}
 	return TranscriptFileRef{}, fmt.Errorf("read transcript file reference: no %s line %q in conversation %s", kind, recordID, conversationID)
-}
-
-// requireFileRefManagerWhenReferenced is retired with the reference table.
-func requireFileRefManagerWhenReferenced(_ context.Context, _ any, _, _, _ string, _ *TranscriptFiles) error {
-	return nil
 }

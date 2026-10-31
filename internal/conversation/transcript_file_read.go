@@ -14,7 +14,7 @@ func hydrateTranscriptMessagesFromFiles(ctx context.Context, files *TranscriptFi
 func hydrateTranscriptMessagesFromReader(ctx context.Context, files *TranscriptFiles, transcript *Transcript) error {
 	for i := range transcript.Messages {
 		message := &transcript.Messages[i]
-		ref, err := readTranscriptRef(ctx, nil, message.ConversationID, "message", message.MessageID)
+		ref, err := readTranscriptRef(ctx, message.ConversationID, "message", message.MessageID)
 		if err != nil {
 			return fmt.Errorf("load canonical transcript reference for message %s: %w", message.MessageID, err)
 		}
@@ -50,7 +50,7 @@ func hydrateResultFramesFromReader(ctx context.Context, files *TranscriptFiles, 
 		if frame.EventKey != "result" {
 			continue
 		}
-		ref, err := readTranscriptRef(ctx, nil, string(frame.ConversationID), "result", string(frame.OperationID))
+		ref, err := readTranscriptRef(ctx, string(frame.ConversationID), "result", string(frame.OperationID))
 		if err != nil {
 			return fmt.Errorf("load canonical result reference %s: %w", frame.OperationID, err)
 		}

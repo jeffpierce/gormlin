@@ -10,53 +10,53 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// The transcript folder is <data root>/transcripts. A ledger carries its data
+// The transcript folder is <data root>/transcripts. The homes carry their data
 // root through Homes(); the files opened for it are cached here so every
 // caller of one data root shares one in-process view of each transcript.
 var transcriptFileRegistry = struct {
 	sync.RWMutex
-	byLedger map[*homes.Homes]*TranscriptFiles
-	last     *TranscriptFiles
-}{byLedger: make(map[*homes.Homes]*TranscriptFiles)}
+	byHomes map[*homes.Homes]*TranscriptFiles
+	last    *TranscriptFiles
+}{byHomes: make(map[*homes.Homes]*TranscriptFiles)}
 
 func registerTranscriptFiles(l *homes.Homes, files *TranscriptFiles) error {
 	if l == nil || files == nil {
-		return errors.New("conversation transcript file registration requires a ledger and files")
+		return errors.New("conversation transcript file registration requires homes and files")
 	}
 	transcriptFileRegistry.Lock()
 	defer transcriptFileRegistry.Unlock()
-	if prior := transcriptFileRegistry.byLedger[l]; prior != nil && prior.root != files.root {
-		return errors.New("conversation transcript files already use another root for this ledger")
+	if prior := transcriptFileRegistry.byHomes[l]; prior != nil && prior.root != files.root {
+		return errors.New("conversation transcript files already use another root for these homes")
 	}
-	transcriptFileRegistry.byLedger[l] = files
+	transcriptFileRegistry.byHomes[l] = files
 	transcriptFileRegistry.last = files
 	return nil
 }
 
 // defaultTranscriptFiles is the most recently opened transcript folder, for
-// functions that are reached without a ledger or a Store in hand.
+// functions that are reached without homes or a Store in hand.
 func defaultTranscriptFiles() *TranscriptFiles {
 	transcriptFileRegistry.RLock()
 	defer transcriptFileRegistry.RUnlock()
 	return transcriptFileRegistry.last
 }
 
-func transcriptFilesForLedger(l *homes.Homes) *TranscriptFiles {
+func transcriptFilesForHomes(l *homes.Homes) *TranscriptFiles {
 	if l == nil {
 		return nil
 	}
 	transcriptFileRegistry.RLock()
 	defer transcriptFileRegistry.RUnlock()
-	return transcriptFileRegistry.byLedger[l]
+	return transcriptFileRegistry.byHomes[l]
 }
 
-// transcriptFilesForAuthority returns the transcripts of the ledger's data
+// transcriptFilesForAuthority returns the transcripts of the homes data
 // root, opening <root>/transcripts the first time.
 func transcriptFilesForAuthority(_ context.Context, l *homes.Homes) (*TranscriptFiles, bool, error) {
 	if l == nil {
-		return nil, false, errors.New("transcript authority requires an open ledger")
+		return nil, false, errors.New("transcript authority requires open homes")
 	}
-	if files := transcriptFilesForLedger(l); files != nil {
+	if files := transcriptFilesForHomes(l); files != nil {
 		return files, true, nil
 	}
 	dir, err := l.Files.Path("transcripts")

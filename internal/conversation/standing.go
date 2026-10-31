@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -39,10 +38,10 @@ func EnsureStandingMain(ctx context.Context, l *homes.Homes, log *slog.Logger) (
 var standingMu sync.Mutex
 
 func (s *Store) EnsureStandingRoute(ctx context.Context) (seam.StandingRoute, error) {
-	if s.ledger == nil {
-		return seam.StandingRoute{}, errors.New("conversation: nil ledger")
+	if s.homes == nil {
+		return seam.StandingRoute{}, errors.New("conversation: nil homes")
 	}
-	r, initialized, err := ensureRouteTx(ctx)
+	r, initialized, err := ensureRoute(ctx)
 	if err != nil {
 		s.log.Error("conversation: standing route initialization failed", "module", "conversation", "cause", err.Error())
 		return r, err
@@ -54,32 +53,32 @@ func (s *Store) EnsureStandingRoute(ctx context.Context) (seam.StandingRoute, er
 	return r, nil
 }
 
-// ensureRouteTx resolves the Main route from the context hub's standing routes
-// (settings.json "standing_routes", the one route store routeTx also reads),
+// ensureRoute resolves the Main route from the context hub's standing routes
+// (settings.json "standing_routes", the one route store readStandingRoute also reads),
 // creating the root conversation the first time.
-func ensureRouteTx(ctx context.Context) (seam.StandingRoute, bool, error) {
+func ensureRoute(ctx context.Context) (seam.StandingRoute, bool, error) {
 	standingMu.Lock()
 	defer standingMu.Unlock()
 	if existing, err := hub.route(StandingAgentID); err == nil {
-		r, routeErr := routeTx(ctx)
+		r, routeErr := readStandingRoute(ctx)
 		if routeErr != nil {
 			return seam.StandingRoute{}, false, fmt.Errorf("conversation: standing route %s names a missing conversation %s: %w", existing.id, existing.conversation, routeErr)
 		}
 		return r, false, nil
-	} else if !errors.Is(err, sql.ErrNoRows) {
+	} else if !errors.Is(err, errNotFound) {
 		return seam.StandingRoute{}, false, err
 	}
-	root, err := createRootWithTitleSourceTx(ctx, seam.OpaqueID(StandingAgentID), "Main", "pending")
+	root, err := createRootWithTitleSource(ctx, seam.OpaqueID(StandingAgentID), "Main", "pending")
 	if err != nil {
 		return seam.StandingRoute{}, false, err
 	}
 	if _, _, err = hub.setRoute(StandingAgentID, root.ConversationID); err != nil {
 		return seam.StandingRoute{}, false, err
 	}
-	r, err := routeTx(ctx)
+	r, err := readStandingRoute(ctx)
 	return r, true, err
 }
 
-func createRootTx(ctx context.Context, agent seam.OpaqueID, title string) (seam.ConversationCoordinate, error) {
-	return createRootWithTitleSourceTx(ctx, agent, title, "preserved")
+func createRoot(ctx context.Context, agent seam.OpaqueID, title string) (seam.ConversationCoordinate, error) {
+	return createRootWithTitleSource(ctx, agent, title, "preserved")
 }

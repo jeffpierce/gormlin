@@ -10,18 +10,18 @@ import (
 // this process made. It never trusts a transcript payload as an authority source.
 func (s *Store) ReadChildResultNavigation(ctx context.Context, request seam.ChildResultNavigationRequest) (seam.ChildResultNavigation, error) {
 	var out seam.ChildResultNavigation
-	if s == nil || s.ledger == nil || !boundedIdentity(string(request.ResultID), 512) || !boundedIdentity(string(request.ParentConversationID), 512) || !boundedIdentity(string(request.ParentMessageID), 512) {
+	if s == nil || s.homes == nil || !boundedIdentity(string(request.ResultID), 512) || !boundedIdentity(string(request.ParentConversationID), 512) || !boundedIdentity(string(request.ParentMessageID), 512) {
 		return out, admissionProtocol("child_navigation_identity", "The child result navigation identity is invalid.")
 	}
 	producer, err := s.navigationProducer(request.ResultID)
 	if err != nil {
 		return out, err
 	}
-	obs, err := readChildResultTx(ctx, producer, request.ResultID)
+	obs, err := readChildResult(ctx, producer, request.ResultID)
 	if err != nil {
 		return out, err
 	}
-	publication, err := s.readChildPublicationTx(ctx, producer, request.ResultID)
+	publication, err := s.readChildPublication(ctx, producer, request.ResultID)
 	if err != nil {
 		return out, err
 	}
@@ -37,18 +37,18 @@ func (s *Store) ReadChildResultNavigation(ctx context.Context, request seam.Chil
 
 func (s *Store) ReadChildResultObservation(ctx context.Context, request seam.ChildResultObservationRequest) (seam.ChildResultObservation, error) {
 	var out seam.ChildResultObservation
-	if s == nil || s.ledger == nil || !boundedIdentity(string(request.ResultID), 512) {
+	if s == nil || s.homes == nil || !boundedIdentity(string(request.ResultID), 512) {
 		return out, admissionProtocol("child_observation_identity", "The child result observation identity is invalid.")
 	}
 	producer, err := s.navigationProducer(request.ResultID)
 	if err != nil {
 		return out, err
 	}
-	return readChildResultTx(ctx, producer, request.ResultID)
+	return readChildResult(ctx, producer, request.ResultID)
 }
 
 func (s *Store) parentWakeMessageID(ctx context.Context, producer *WorkProducer, origin seam.OpaqueID) (seam.OpaqueID, error) {
-	delivery, err := readInboxWakeTx(ctx, producer, origin, producer.store.transcriptFiles)
+	delivery, err := readInboxWake(ctx, producer, origin, producer.store.transcriptFiles)
 	if err != nil {
 		return "", err
 	}

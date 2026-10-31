@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -23,13 +22,13 @@ type rolloverRecord struct {
 	start seam.ContextRolloverStart
 }
 
-// readContextRolloverTx returns a copy of one rollover; sql.ErrNoRows when none.
-func readContextRolloverTx(_ context.Context, id seam.OpaqueID) (seam.ContextRollover, error) {
+// readContextRollover returns a copy of one rollover; errNotFound when none.
+func readContextRollover(_ context.Context, id seam.OpaqueID) (seam.ContextRollover, error) {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
 	record, ok := hub.rollovers[id]
 	if !ok {
-		return seam.ContextRollover{}, sql.ErrNoRows
+		return seam.ContextRollover{}, errNotFound
 	}
 	return record.view, nil
 }
@@ -41,7 +40,7 @@ func (s *Store) ReadContextPredecessor(ctx context.Context, successorID seam.Opa
 	if !ok {
 		return seam.ContextRollover{}, nil
 	}
-	return readContextRolloverTx(ctx, boot.command)
+	return readContextRollover(ctx, boot.command)
 }
 
 func (s *Store) ReadContextSuccessor(ctx context.Context, predecessorID seam.OpaqueID) (seam.ContextRollover, error) {

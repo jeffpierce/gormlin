@@ -6,10 +6,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// readOrdinaryOrphanReleaseActionTx returns the ordinary owner release this
+// readOrdinaryOrphanReleaseAction returns the ordinary owner release this
 // process recorded for a source operation. It never asks the provider; the
 // remote result stays unknown.
-func readOrdinaryOrphanReleaseActionTx(_ context.Context, sourceOperationID, _ seam.OpaqueID) (seam.OrphanReleaseReply, error) {
+func readOrdinaryOrphanReleaseAction(_ context.Context, sourceOperationID, _ seam.OpaqueID) (seam.OrphanReleaseReply, error) {
 	rec, ok := orphanReleaseForSource(sourceOperationID)
 	if !ok {
 		return seam.OrphanReleaseReply{}, orphanHeld("ordinary_release_missing", "No ordinary owner release for this operation was recorded by this run.")
@@ -17,8 +17,8 @@ func readOrdinaryOrphanReleaseActionTx(_ context.Context, sourceOperationID, _ s
 	return rec.Reply, nil
 }
 
-func resolveOrdinaryOrphanReleaseChildTx(ctx context.Context, producer *WorkProducer, evidence childOriginEvidence, out *seam.ChildResultObservation) error {
-	stored, err := readChildSourceInvocationTx(ctx, producer, evidence, out.Source)
+func resolveOrdinaryOrphanReleaseChild(ctx context.Context, producer *WorkProducer, evidence childOriginEvidence, out *seam.ChildResultObservation) error {
+	stored, err := readChildSourceInvocation(ctx, producer, evidence, out.Source)
 	if err != nil {
 		return err
 	}
@@ -26,7 +26,7 @@ func resolveOrdinaryOrphanReleaseChildTx(ctx context.Context, producer *WorkProd
 	if accepted.SelectedBinding.ExecutionMode != seam.ExecutionModeOrdinary || stored.Invocation.Result != nil {
 		return admissionProtocol("child_result_ordinary_abandon_operation", "The ordinary local abandonment does not belong to this exact pending child invocation.")
 	}
-	release, err := readOrdinaryOrphanReleaseActionTx(ctx, out.Source.OperationID, out.Source.ReceiptID)
+	release, err := readOrdinaryOrphanReleaseAction(ctx, out.Source.OperationID, out.Source.ReceiptID)
 	if err != nil {
 		return err
 	}

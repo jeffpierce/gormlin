@@ -7,14 +7,14 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func readWorkOperatorStopTx(ctx context.Context, p *WorkProducer, origin seam.OpaqueID) (*seam.WorkOperatorStopReceipt, error) {
-	return readWorkOperatorStopForIdentityTx(ctx, p.identity, origin)
+func readWorkOperatorStop(ctx context.Context, p *WorkProducer, origin seam.OpaqueID) (*seam.WorkOperatorStopReceipt, error) {
+	return readWorkOperatorStopForIdentity(ctx, p.identity, origin)
 }
 
-// readWorkOperatorStopForIdentityTx returns the operator stop recorded for an
+// readWorkOperatorStopForIdentity returns the operator stop recorded for an
 // origin in this process, if any. A stop whose child has since been invoked
 // again is refused rather than shown against the wrong run.
-func readWorkOperatorStopForIdentityTx(ctx context.Context, identity seam.WorkProducerIdentity, origin seam.OpaqueID, _ ...*TranscriptFiles) (*seam.WorkOperatorStopReceipt, error) {
+func readWorkOperatorStopForIdentity(ctx context.Context, identity seam.WorkProducerIdentity, origin seam.OpaqueID, _ ...*TranscriptFiles) (*seam.WorkOperatorStopReceipt, error) {
 	work.mu.Lock()
 	entry, ok := work.stops[origin]
 	work.mu.Unlock()
@@ -22,7 +22,7 @@ func readWorkOperatorStopForIdentityTx(ctx context.Context, identity seam.WorkPr
 		return nil, nil
 	}
 	receipt := entry.receipt
-	latest, err := readLatestWorkInvocationTx(ctx, origin)
+	latest, err := readLatestWorkInvocation(ctx, origin)
 	if err != nil {
 		return nil, err
 	}
@@ -57,27 +57,27 @@ func (s *Store) recordWorkOperatorStop(ctx context.Context, p *WorkProducer, ori
 	}
 	workAdmitMu.Lock()
 	defer workAdmitMu.Unlock()
-	if saved, readErr := readWorkOperatorStopTx(ctx, p, origin); readErr != nil {
+	if saved, readErr := readWorkOperatorStop(ctx, p, origin); readErr != nil {
 		return zero, invocation, readErr
 	} else if saved != nil {
-		latest, e := readLatestWorkInvocationTx(ctx, origin)
+		latest, e := readLatestWorkInvocation(ctx, origin)
 		if e != nil {
 			return zero, invocation, e
 		}
-		if err := readOriginalWorkResultTx(ctx, &latest); err != nil {
+		if err := readOriginalWorkResult(ctx, &latest); err != nil {
 			return zero, invocation, err
 		}
 		return *saved, latest.Invocation, nil
 	}
-	evidence, err := s.childOriginEvidenceTx(ctx, p, origin)
+	evidence, err := s.readChildOriginEvidence(ctx, p, origin)
 	if err != nil {
 		return zero, invocation, err
 	}
-	latest, err := readLatestWorkInvocationTx(ctx, origin)
+	latest, err := readLatestWorkInvocation(ctx, origin)
 	if err != nil {
 		return zero, invocation, err
 	}
-	if err = readOriginalWorkResultTx(ctx, &latest); err != nil {
+	if err = readOriginalWorkResult(ctx, &latest); err != nil {
 		return zero, invocation, err
 	}
 	if latest.Invocation.Result != nil {
@@ -91,7 +91,7 @@ func (s *Store) recordWorkOperatorStop(ctx context.Context, p *WorkProducer, ori
 		if !found {
 			return zero, latest.Invocation, nil
 		}
-		rollover, rerr := readContextRolloverTx(ctx, command)
+		rollover, rerr := readContextRollover(ctx, command)
 		if rerr != nil {
 			return zero, invocation, rerr
 		}

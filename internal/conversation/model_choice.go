@@ -48,16 +48,16 @@ func (s *Store) ReadConversationModelChoice(ctx context.Context, endpoint seam.S
 	if agentPreference == nil {
 		agentPreference = s.readAgentModelPreference(ctx, endpoint, conversationID)
 	}
-	if _, err := coordinateTx(ctx, conversationID); err != nil {
+	if _, err := readCoordinate(ctx, conversationID); err != nil {
 		return seam.ConversationModelChoice{}, err
 	}
-	return readModelChoiceTx(ctx, "", conversationID, agentPreference, s.log)
+	return readModelChoice(ctx, "", conversationID, agentPreference, s.log)
 }
 
-// readModelChoiceTx resolves the conversation's model by precedence: its own
+// readModelChoice resolves the conversation's model by precedence: its own
 // saved fact line, the agent preference, the settings default, then the route
 // last used from this GUI.
-func readModelChoiceTx(ctx context.Context, principalID, conversationID seam.OpaqueID, agentPreference *seam.RouteModelIntent, log *slog.Logger) (seam.ConversationModelChoice, error) {
+func readModelChoice(ctx context.Context, principalID, conversationID seam.OpaqueID, agentPreference *seam.RouteModelIntent, log *slog.Logger) (seam.ConversationModelChoice, error) {
 	out := seam.ConversationModelChoice{ConversationID: conversationID, Source: "none"}
 	saved, found, err := loadConversationChoice(ctx, conversationID)
 	if err != nil {
@@ -78,7 +78,7 @@ func readModelChoiceTx(ctx context.Context, principalID, conversationID seam.Opa
 		out.RouteModel, out.Source = choice, "global_default"
 		return out, nil
 	}
-	choice, err := lastUsedRouteModelTx(ctx, principalID, log)
+	choice, err := lastUsedRouteModel(ctx, principalID, log)
 	if err != nil {
 		return out, err
 	}
@@ -97,14 +97,14 @@ func (s *Store) SetConversationModelChoice(ctx context.Context, cmd seam.SetConv
 	if field := missingRouteModelField(cmd.RouteModel); field != "" {
 		return result, catalogError(seam.CodeConfigInvalid, "model_choice_missing_"+field, fmt.Sprintf("The selected model is missing %s.", field))
 	}
-	attachment, err := validateAttachmentTx(ctx, cmd.AttachmentID)
+	attachment, err := validateAttachment(ctx, cmd.AttachmentID)
 	if err != nil {
 		return result, err
 	}
-	if _, err = coordinateTx(ctx, attachment.ConversationID); err != nil {
+	if _, err = readCoordinate(ctx, attachment.ConversationID); err != nil {
 		return result, err
 	}
-	revision, effort, err := saveRouteModelChoiceTx(ctx, cmd.ConversationID, cmd.RouteModel)
+	revision, effort, err := saveRouteModelChoice(ctx, cmd.ConversationID, cmd.RouteModel)
 	if err != nil {
 		return result, err
 	}
@@ -135,9 +135,9 @@ func missingRouteModelField(choice seam.RouteModelIntent) string {
 	}
 }
 
-// saveModelChoiceTx writes the conversation's model-choice fact line and returns
+// saveModelChoice writes the conversation's model-choice fact line and returns
 // its in-memory revision (a compare counter, not a durable one).
-func saveModelChoiceTx(ctx context.Context, conversationID seam.OpaqueID, choice seam.RouteModelIntent, effort string) (int64, error) {
+func saveModelChoice(ctx context.Context, conversationID seam.OpaqueID, choice seam.RouteModelIntent, effort string) (int64, error) {
 	prior, _, err := loadConversationChoice(ctx, conversationID)
 	if err != nil {
 		return 0, err
@@ -146,19 +146,19 @@ func saveModelChoiceTx(ctx context.Context, conversationID seam.OpaqueID, choice
 	return next.revision, storeConversationChoice(ctx, conversationID, next)
 }
 
-// conversationEffortOverrideTx reads the independent Chat effort override.
+// conversationEffortOverride reads the independent Chat effort override.
 // Route-memory writes use it so remembering an admitted model cannot silently
 // reset the effort tier.
-func conversationEffortOverrideTx(ctx context.Context, conversationID seam.OpaqueID) (string, error) {
+func conversationEffortOverride(ctx context.Context, conversationID seam.OpaqueID) (string, error) {
 	saved, _, err := loadConversationChoice(ctx, conversationID)
 	return saved.effort, err
 }
 
-func saveRouteModelChoiceTx(ctx context.Context, conversationID seam.OpaqueID, choice seam.RouteModelIntent) (int64, string, error) {
-	effort, err := conversationEffortOverrideTx(ctx, conversationID)
+func saveRouteModelChoice(ctx context.Context, conversationID seam.OpaqueID, choice seam.RouteModelIntent) (int64, string, error) {
+	effort, err := conversationEffortOverride(ctx, conversationID)
 	if err != nil {
 		return 0, "", err
 	}
-	revision, err := saveModelChoiceTx(ctx, conversationID, choice, effort)
+	revision, err := saveModelChoice(ctx, conversationID, choice, effort)
 	return revision, effort, err
 }

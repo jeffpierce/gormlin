@@ -6,17 +6,17 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// validateLiveControlActorTx is the current actor authorization witness. It
+// authorizeLiveControlActor is the current actor authorization witness. It
 // deliberately does not qualify the target: a principal may control a
 // different accepted operation than the one which supplied the actor proof.
-func validateLiveControlActorTx(ctx context.Context, actor seam.LiveControlActor) error {
+func authorizeLiveControlActor(ctx context.Context, actor seam.LiveControlActor) error {
 	if err := validateLiveControlActor(actor); err != nil {
 		return err
 	}
-	return validateLiveControlActorReadTx(ctx, actor)
+	return validateLiveControlActorRead(ctx, actor)
 }
 
-func validateLiveControlActorReadTx(ctx context.Context, actor seam.LiveControlActor) error {
+func validateLiveControlActorRead(ctx context.Context, actor seam.LiveControlActor) error {
 	if err := validateLiveControlActor(actor); err != nil {
 		return err
 	}

@@ -26,7 +26,7 @@ func processPrincipal() (seam.OpaqueID, error) {
 	if known != "" {
 		return known, nil
 	}
-	h := hub.boundLedger()
+	h := hub.boundHomes()
 	if h == nil || h.Settings == nil {
 		return "", errors.New("conversation: the principal is read from the data root's settings.json, which is not open")
 	}

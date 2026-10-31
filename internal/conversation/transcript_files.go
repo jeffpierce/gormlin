@@ -17,12 +17,11 @@ import (
 
 const transcriptFileVersion = 1
 
-// TranscriptFileRef is an SQL-side address into one append-only JSONL file.
+// TranscriptFileRef is an address of one append-only JSONL file.
 // Content is never copied into this reference.
 type TranscriptFileRef struct {
 	TranscriptID string `json:"transcript_id"`
 	EntryID      string `json:"entry_id"`
-	Digest       string `json:"digest"`
 }
 
 // TranscriptFileMessage mirrors the persisted transcript fields that Message
@@ -64,15 +63,6 @@ type transcriptFileLine struct {
 	HostPromptAppends      []seam.HostPromptAppend `json:"host_prompt_appends,omitempty"`
 	Fact                   string                  `json:"fact,omitempty"`
 	Value                  json.RawMessage         `json:"value,omitempty"`
-	// digest is the SHA-256 of the line's bytes on disk, recorded in the SQL
-	// reference row. Reads never compare it: the JSONL line is the transcript.
-	digest string
-}
-
-// lineDigest is the SQL-side digest of one JSONL line, without its newline.
-func lineDigest(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
 }
 
 type transcriptFileState struct {

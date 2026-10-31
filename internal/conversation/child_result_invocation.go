@@ -8,13 +8,13 @@ import (
 
 // Child keeps its immutable admission coordinate. The source invocation can
 // execute on a recorded successor; its accepted Target qualifies that source.
-func readChildSourceInvocationTx(ctx context.Context, producer *WorkProducer, evidence childOriginEvidence, source seam.ChildResultSource) (workInvocationStored, error) {
+func readChildSourceInvocation(ctx context.Context, producer *WorkProducer, evidence childOriginEvidence, source seam.ChildResultSource) (workInvocationStored, error) {
 	origin := evidence.Receipt.WorkOriginID
-	stored, err := readExactWorkInvocationTx(ctx, origin, source.OperationID, producer.store.transcriptFiles)
+	stored, err := readExactWorkInvocation(ctx, origin, source.OperationID, producer.store.transcriptFiles)
 	if err != nil {
 		return stored, err
 	}
-	first, err := readWorkInvocationTx(ctx, origin)
+	first, err := readWorkInvocation(ctx, origin)
 	if err != nil {
 		return stored, err
 	}

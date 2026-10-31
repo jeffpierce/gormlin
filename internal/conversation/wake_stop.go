@@ -24,11 +24,10 @@ func (f *flightMemory) ownedWake(producer *WorkProducer, origin seam.OpaqueID) (
 	return w, nil
 }
 
-// StopWakeTx withdraws a still-pending wake. The tx parameter is unused (wave
-// C removes it). A wake whose delivery began is reported as already admitted.
+// StopWakeTx withdraws a still-pending wake. A wake whose delivery began is reported as already admitted.
 func (s *Store) StopWakeTx(ctx context.Context, producer *WorkProducer, command seam.WakeStopCommand) (out seam.WakeStopReply, err error) {
 	if s == nil {
-		return out, admissionProtocol("transaction_owner", "The wake stop store is unavailable.")
+		return out, admissionProtocol("store_unavailable", "The wake stop store is unavailable.")
 	}
 	if err = producer.validFor(s); err != nil {
 		return out, err

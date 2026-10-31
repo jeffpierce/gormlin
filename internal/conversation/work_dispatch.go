@@ -8,7 +8,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-
 // WorkDispatch is immutable after construction. Returned commands do not share
 // maps or input with the capability's authority.
 type WorkDispatch struct {
@@ -82,7 +81,7 @@ func (w *WorkDispatch) Prepare(ctx context.Context) (seam.SendCommand, *seam.Acc
 		return seam.SendCommand{}, prior, err
 	}
 	if origin.kind == "child" {
-		stop, stopErr := readChildStopTx(ctx, w.producer, w.command.WorkOriginID)
+		stop, stopErr := readChildStop(ctx, w.producer, w.command.WorkOriginID)
 		if stopErr != nil {
 			return seam.SendCommand{}, nil, stopErr
 		}
@@ -139,7 +138,7 @@ func (w *WorkDispatch) BeginWorkDispatch(ctx context.Context, cmd seam.SendComma
 	if prior, e := w.replay(ctx); e != nil || prior != nil {
 		return prior, e
 	}
-	stop, stopErr := readChildStopTx(ctx, w.producer, w.command.WorkOriginID)
+	stop, stopErr := readChildStop(ctx, w.producer, w.command.WorkOriginID)
 	if stopErr != nil {
 		return nil, stopErr
 	}
@@ -149,24 +148,24 @@ func (w *WorkDispatch) BeginWorkDispatch(ctx context.Context, cmd seam.SendComma
 	if err = w.producer.validator(ctx, w.producer.identity, w.command.ProducerRevision); err != nil {
 		return nil, typedAdmissionError(err, seam.CodeRouteUnavailable, seam.PhaseRouting, "producer_resource_refused", "The work producer resource is unavailable.")
 	}
-	if err = w.store.validateWorkDispatchSelectionTx(ctx, w.command.ExpectedConfigRevision, origin.binding, origin.routeModel, accepted); err != nil {
+	if err = w.store.validateWorkDispatchSelection(ctx, w.command.ExpectedConfigRevision, origin.binding, origin.routeModel, accepted); err != nil {
 		return nil, err
 	}
 	if w.command.Sequence > 1 {
-		if err = w.store.validateWorkContinuationTx(ctx, w.command, origin.operationID); err != nil {
+		if err = w.store.validateWorkContinuation(ctx, w.command, origin.operationID); err != nil {
 			if errors.Is(err, errInboxLifecycleChanged) {
 				return nil, journalError(seam.CodeGenerationStale, "inbox_batch_changed", "Pending inputs changed; the host will gather the complete batch.")
 			}
 			return nil, err
 		}
-		if err = w.store.claimInboxStartTx(ctx, cmd, accepted.OperationID); err != nil {
+		if err = w.store.claimInboxStart(ctx, cmd, accepted.OperationID); err != nil {
 			if errors.Is(err, errInboxLifecycleChanged) {
 				return nil, journalError(seam.CodeGenerationStale, "inbox_batch_changed", "Pending inputs changed; the host will gather the complete batch.")
 			}
 			return nil, err
 		}
 	}
-	if err = w.store.persistDispatchAdmissionTx(ctx, cmd, accepted, false); err != nil {
+	if err = w.store.persistDispatchAdmission(ctx, cmd, accepted, false); err != nil {
 		return nil, err
 	}
 	sequence := uint64(1)

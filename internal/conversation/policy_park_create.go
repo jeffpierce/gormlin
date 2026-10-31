@@ -9,7 +9,7 @@ import (
 )
 
 // CreatePolicyParkTx registers the message-owned continuation of a held turn in
-// process. The transaction argument is unused: holds are never persisted.
+// process. Holds are never persisted.
 func (s *Store) CreatePolicyParkTx(_ context.Context, view seam.UsageAttemptView, preparation seam.PolicyParkPreparation) error {
 	policyHolds.mu.Lock()
 	defer policyHolds.mu.Unlock()

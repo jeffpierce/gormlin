@@ -23,8 +23,7 @@ func (f *TranscriptFiles) FindResult(ctx context.Context, conversationID, operat
 	return append(json.RawMessage(nil), line.Result...), line.InputDigest, true, nil
 }
 
-// Lines returns a stable ordered view for migration receipts and standalone
-// inspection. It never joins through SQL.
+// Lines returns a stable ordered view for standalone inspection.
 func (f *TranscriptFiles) Lines(ctx context.Context, conversationID string) ([]json.RawMessage, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

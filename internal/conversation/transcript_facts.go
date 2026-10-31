@@ -15,9 +15,9 @@ import (
 // lines in its transcript file. The last line for a fact name wins; the
 // in-process view is rebuilt from the file when the transcript is first read.
 const (
-	factRoot  = "root"  // ConversationRoot
-	factMeta  = "meta"  // ConversationMeta: title, title source and revision, lineage
-	factHead  = "head"  // Head
+	factRoot  = "root" // ConversationRoot
+	factMeta  = "meta" // ConversationMeta: title, title source and revision, lineage
+	factHead  = "head" // Head
 	factKinds = "fact"
 )
 
@@ -29,12 +29,12 @@ type ConversationRoot struct {
 
 // ConversationMeta is the title and lineage of a conversation.
 type ConversationMeta struct {
-	Title          string `json:"title"`
-	TitleSource    string `json:"title_source"`
-	Revision       int64  `json:"revision"`
-	RootID         string `json:"root_conversation_id,omitempty"`
-	ParentID       string `json:"parent_conversation_id,omitempty"`
-	BranchHeadID   string `json:"branch_head_id,omitempty"`
+	Title        string `json:"title"`
+	TitleSource  string `json:"title_source"`
+	Revision     int64  `json:"revision"`
+	RootID       string `json:"root_conversation_id,omitempty"`
+	ParentID     string `json:"parent_conversation_id,omitempty"`
+	BranchHeadID string `json:"branch_head_id,omitempty"`
 }
 
 // AppendFact appends one conversation fact line. It is durable when it returns.
@@ -130,7 +130,7 @@ func transcriptHead(ctx context.Context, files *TranscriptFiles, conversationID 
 }
 
 // settledFileSet is the transcript files used by functions that no longer
-// receive a ledger; the Store registers its files when it opens them.
+// receive homes; the Store registers its files when it opens them.
 func settledFiles(files ...*TranscriptFiles) (*TranscriptFiles, error) {
 	for _, f := range files {
 		if f != nil {
@@ -140,5 +140,5 @@ func settledFiles(files ...*TranscriptFiles) (*TranscriptFiles, error) {
 	if f := defaultTranscriptFiles(); f != nil {
 		return f, nil
 	}
-	return nil, errors.New("conversation transcript files are not open: call EnableTranscriptFiles or ledger.UseHomes first")
+	return nil, errors.New("conversation transcript files are not open: call EnableTranscriptFiles or homes.UseHomes first")
 }

@@ -57,7 +57,7 @@ func (s *Store) BeginDispatch(ctx context.Context, cmd seam.SendCommand, accepte
 				logged[key] = true
 				cause := ""
 				if retry.Err != nil {
-					cause = retry.Err.Error() // local ledger/file error text; no transcript bodies
+					cause = retry.Err.Error() // local file error text; no transcript bodies
 				}
 				s.log.Warn("conversation.dispatch.interrupted_observation_pending", "module", "conversation", "operation_id", operationID,
 					"conversation_id", cmd.ConversationID, "cause_type", retry.Cause, "cause", cause, "attempt", attempt,
@@ -81,15 +81,15 @@ func (s *Store) BeginDispatch(ctx context.Context, cmd seam.SendCommand, accepte
 			return journalError(seam.CodeConversationBusy, "operation_still_active", "A reply is still running for this conversation.")
 		}
 	}
-	if err := s.claimInboxStartTx(ctx, cmd, accepted.OperationID); err != nil {
+	if err := s.claimInboxStart(ctx, cmd, accepted.OperationID); err != nil {
 		if errors.Is(err, errInboxLifecycleChanged) {
 			return journalError(seam.CodeGenerationStale, "inbox_batch_changed", "Pending inputs changed; the host will gather the complete batch.")
 		}
 		return err
 	}
-	// persistDispatchAdmissionTx admits the dispatch intent (joinAdmitDispatch)
+	// persistDispatchAdmission admits the dispatch intent (joinAdmitDispatch)
 	// before it keeps the accepted frame, so the frame has an owner.
-	if err := s.persistDispatchAdmissionTx(ctx, cmd, accepted, true); err != nil {
+	if err := s.persistDispatchAdmission(ctx, cmd, accepted, true); err != nil {
 		return err
 	}
 	s.log.Info("conversation.dispatch.admitted", "module", "conversation", "operation_id", accepted.OperationID, "conversation_id", cmd.ConversationID, "head_id", cmd.ConversationHeadID, "generation", cmd.ExpectedConversationGeneration, "attachment_id", cmd.Origin.AttachmentID, "endpoint_id", cmd.Origin.Endpoint.EndpointID)
@@ -151,10 +151,10 @@ func admitCommandIntent(cmd seam.SendCommand, accepted seam.Accepted) error {
 		AcceptedAt: time.Now().UTC(), Accepted: accepted, Origin: origin})
 }
 
-// settleDispatchIntentTx ends the operation's reservation with its outcome.
+// settleDispatchIntent ends the operation's reservation with its outcome.
 // A late result from the original host must not undo an explicit recovery
 // action, so recovered and abandoned states are left as they are.
-func settleDispatchIntentTx(ctx context.Context, operationID, outcome string) error {
+func settleDispatchIntent(ctx context.Context, operationID, outcome string) error {
 	now := time.Now().UTC()
 	settled := false
 	updateDispatchIntent(operationID, func(d *dispatchIntent) {
@@ -168,5 +168,5 @@ func settleDispatchIntentTx(ctx context.Context, operationID, outcome string) er
 		return nil
 	}
 	settleOperationAttempts(seam.OpaqueID(operationID), outcome)
-	return settlePolicyParksTx(ctx, operationID, outcome)
+	return settlePolicyParks(ctx, operationID, outcome)
 }

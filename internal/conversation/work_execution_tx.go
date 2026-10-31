@@ -8,9 +8,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// enrollWorkExecutionTx persists enrollment on a caller-owned writer. The
+// enrollWorkExecution persists enrollment on a caller-owned writer. The
 // child admission join uses this to close the origin/enrollment crash gap.
-func (s *Store) enrollWorkExecutionTx(ctx context.Context, producer *WorkProducer, command seam.WorkExecutionEnroll) (seam.WorkExecutionEnrollment, error) {
+func (s *Store) enrollWorkExecution(ctx context.Context, producer *WorkProducer, command seam.WorkExecutionEnroll) (seam.WorkExecutionEnrollment, error) {
 	var out seam.WorkExecutionEnrollment
 	if producer == nil {
 		return out, producerUnavailable("producer_capability_invalid")
@@ -54,16 +54,16 @@ func (s *Store) enrollWorkExecutionTx(ctx context.Context, producer *WorkProduce
 	if err = producer.validator(ctx, producer.identity, command.ProducerRevision); err != nil {
 		return out, err
 	}
-	if err = s.validateWorkSelectionTx(ctx, command.ExpectedConfigRevision, origin.binding, origin.routeModel); err != nil {
+	if err = s.validateWorkSelection(ctx, command.ExpectedConfigRevision, origin.binding, origin.routeModel); err != nil {
 		return out, err
 	}
 	if command.ParentBinding != nil {
-		if err = s.validateWorkSelectionTx(ctx, command.ExpectedConfigRevision, *command.ParentBinding, nil); err != nil {
+		if err = s.validateWorkSelection(ctx, command.ExpectedConfigRevision, *command.ParentBinding, nil); err != nil {
 			return out, err
 		}
 	}
 	if command.ParentRouteModel != nil {
-		if err = s.validateWorkSelectionTx(ctx, command.ExpectedConfigRevision, seam.WorkBindingIntent{}, command.ParentRouteModel); err != nil {
+		if err = s.validateWorkSelection(ctx, command.ExpectedConfigRevision, seam.WorkBindingIntent{}, command.ParentRouteModel); err != nil {
 			return out, err
 		}
 	}

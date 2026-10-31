@@ -48,13 +48,13 @@ func (h *contextHub) setWorkspace(id seam.OpaqueID, entry workspaceEntry) error 
 	return nil
 }
 
-func readWorkspaceTx(_ context.Context, id seam.OpaqueID) (seam.ConversationWorkspace, error) {
+func readWorkspace(_ context.Context, id seam.OpaqueID) (seam.ConversationWorkspace, error) {
 	entry, err := hub.workspaceOf(id)
 	return seam.ConversationWorkspace{ConversationID: id, Revision: entry.Revision, Path: entry.Path}, err
 }
 
 func (s *Store) ReadConversationWorkspace(ctx context.Context, id seam.OpaqueID) (seam.ConversationWorkspace, error) {
-	return readWorkspaceTx(ctx, id)
+	return readWorkspace(ctx, id)
 }
 
 func validateWorkspacePath(path string) error {
@@ -77,15 +77,15 @@ func (s *Store) SetConversationWorkspace(ctx context.Context, cmd seam.SetConver
 		}
 	}
 	return s.catalogAction(ctx, "workspace-set", cmd.CatalogActionOwner, cmd, func(ctx context.Context, r *seam.ConversationMutation) error {
-		a, err := validateAttachmentTx(ctx, cmd.AttachmentID)
+		a, err := validateAttachment(ctx, cmd.AttachmentID)
 		if err != nil {
 			return err
 		}
-		c, err := coordinateTx(ctx, cmd.ConversationID)
+		c, err := readCoordinate(ctx, cmd.ConversationID)
 		if err != nil {
 			return err
 		}
-		current, err := readWorkspaceTx(ctx, cmd.ConversationID)
+		current, err := readWorkspace(ctx, cmd.ConversationID)
 		if err != nil {
 			return err
 		}
@@ -95,12 +95,12 @@ func (s *Store) SetConversationWorkspace(ctx context.Context, cmd seam.SetConver
 		}
 		r.Conversation, r.Attachment = c, &a
 		r.Workspace = &seam.ConversationWorkspace{ConversationID: cmd.ConversationID, Revision: next, Path: cmd.Path}
-		return bumpCatalogRevisionTx(ctx)
+		return bumpCatalogRevision(ctx)
 	})
 }
 
-func copyWorkspaceTx(ctx context.Context, source, destination seam.OpaqueID) (*seam.ConversationWorkspace, error) {
-	value, err := readWorkspaceTx(ctx, source)
+func copyWorkspace(ctx context.Context, source, destination seam.OpaqueID) (*seam.ConversationWorkspace, error) {
+	value, err := readWorkspace(ctx, source)
 	if err != nil || value.Path == "" {
 		return nil, err
 	}

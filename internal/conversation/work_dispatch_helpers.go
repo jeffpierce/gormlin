@@ -8,9 +8,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// persistDispatchAdmissionTx is shared by both ingress paths. The caller owns
+// persistDispatchAdmission is shared by both ingress paths. The caller owns
 // the writer and adds its ingress-specific authority before this common fence.
-func (s *Store) persistDispatchAdmissionTx(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted, requireGUI bool) error {
+func (s *Store) persistDispatchAdmission(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted, requireGUI bool) error {
 	if cmd.Origin == nil || cmd.CommandID == "" || accepted.OperationID == "" {
 		return journalError(seam.CodeAttachmentStale, "missing_origin", "A live conversation attachment is required.")
 	}
@@ -40,7 +40,7 @@ func (s *Store) persistDispatchAdmissionTx(ctx context.Context, cmd seam.SendCom
 			return err
 		}
 	}
-	head, err := coordinateTx(ctx, cmd.ConversationID)
+	head, err := readCoordinate(ctx, cmd.ConversationID)
 	if err != nil {
 		return err
 	}
@@ -58,33 +58,33 @@ func (s *Store) persistDispatchAdmissionTx(ctx context.Context, cmd seam.SendCom
 		return journalError(seam.CodeConversationBusy, "durable_conversation_reserved", "A reply is still being settled for this conversation.")
 	}
 	if requireGUI {
-		if err := s.consumeNativeCatalogRefreshTx(ctx, cmd, accepted); err != nil {
+		if err := s.consumeNativeCatalogRefresh(ctx, cmd, accepted); err != nil {
 			return err
 		}
 	}
-	if err := s.admitBrowserAnswerForwardTx(ctx, cmd, accepted); err != nil {
+	if err := s.admitBrowserAnswerForward(ctx, cmd, accepted); err != nil {
 		return err
 	}
 	if err := joinAdmitDispatch(ctx, cmd, accepted, *cmd.Origin, cmd.Origin.Endpoint); err != nil {
 		return err
 	}
-	_, err = appendFrameTx(ctx, seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{ConversationID: cmd.ConversationID},
+	_, err = appendFrame(ctx, seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{ConversationID: cmd.ConversationID},
 		OperationID: accepted.OperationID, SchemaVersion: seam.SchemaAccepted, EventKey: "accepted", Payload: acceptedJSON, CreatedAt: accepted.CreatedAt})
 	if err != nil {
 		return err
 	}
-	changedTitle, err := setPendingInputTitleTx(ctx, cmd.ConversationID, dispatchTitleInput(cmd))
+	changedTitle, err := setPendingInputTitle(ctx, cmd.ConversationID, dispatchTitleInput(cmd))
 	if err != nil {
 		return err
 	}
 	if changedTitle {
-		if err = bumpCatalogRevisionTx(ctx); err != nil {
+		if err = bumpCatalogRevision(ctx); err != nil {
 			return err
 		}
 	}
 	if accepted.SelectedRouteModel != nil {
 		if requireGUI {
-			revision, _, err := saveRouteModelChoiceTx(ctx, cmd.ConversationID, accepted.SelectedRouteModel.RouteModelIntent)
+			revision, _, err := saveRouteModelChoice(ctx, cmd.ConversationID, accepted.SelectedRouteModel.RouteModelIntent)
 			if err != nil {
 				return err
 			}
@@ -92,14 +92,14 @@ func (s *Store) persistDispatchAdmissionTx(ctx context.Context, cmd seam.SendCom
 				"conversation_id", cmd.ConversationID, "account_id", accepted.SelectedRouteModel.AccountID,
 				"route_instance_id", accepted.SelectedRouteModel.RouteInstanceID,
 				"vendor_model_id", accepted.SelectedRouteModel.VendorModelID, "revision", revision, "prior_revision", revision-1)
-		} else if err := s.seedAcceptedWorkRouteModelChoiceTx(ctx, cmd, accepted); err != nil {
+		} else if err := s.seedAcceptedWorkRouteModelChoice(ctx, cmd, accepted); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (s *Store) seedAcceptedWorkRouteModelChoiceTx(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted) error {
+func (s *Store) seedAcceptedWorkRouteModelChoice(ctx context.Context, cmd seam.SendCommand, accepted seam.Accepted) error {
 	if cmd.Origin == nil || cmd.Origin.Work == nil || accepted.SelectedRouteModel == nil {
 		return nil
 	}
@@ -112,7 +112,7 @@ func (s *Store) seedAcceptedWorkRouteModelChoiceTx(ctx context.Context, cmd seam
 	} else if found && saved.SelectionComplete() {
 		return nil
 	}
-	revision, _, err := saveRouteModelChoiceTx(ctx, cmd.ConversationID, choice)
+	revision, _, err := saveRouteModelChoice(ctx, cmd.ConversationID, choice)
 	if err != nil {
 		return err
 	}

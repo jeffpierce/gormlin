@@ -6,9 +6,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// openAttachmentTx returns the conversation's open attachment to the conversation or
+// openAttachment returns the conversation's open attachment to the conversation or
 // creates one. Attachments live only in this process.
-func openAttachmentTx(_ context.Context, endpoint seam.SurfaceEndpoint, conversationID seam.OpaqueID) (seam.ConversationAttachment, error) {
+func openAttachment(_ context.Context, endpoint seam.SurfaceEndpoint, conversationID seam.OpaqueID) (seam.ConversationAttachment, error) {
 	live.mu.Lock()
 	defer live.mu.Unlock()
 	for _, a := range live.attachments {
@@ -22,8 +22,8 @@ func openAttachmentTx(_ context.Context, endpoint seam.SurfaceEndpoint, conversa
 	return *a, nil
 }
 
-// validateAttachmentTx looks up the live attachment by id.
-func validateAttachmentTx(_ context.Context, attachmentID seam.OpaqueID) (seam.ConversationAttachment, error) {
+// validateAttachment looks up the live attachment by id.
+func validateAttachment(_ context.Context, attachmentID seam.OpaqueID) (seam.ConversationAttachment, error) {
 	a, ok := liveAttachmentByID(attachmentID)
 	if !ok {
 		return a, catalogError(seam.CodeAttachmentStale, "attachment_missing", "The conversation attachment no longer exists in this process.")
@@ -32,7 +32,7 @@ func validateAttachmentTx(_ context.Context, attachmentID seam.OpaqueID) (seam.C
 }
 
 func (s *Store) ValidateAttachment(ctx context.Context, coordinate seam.AttachmentCoordinate) (seam.ConversationAttachment, error) {
-	a, err := validateAttachmentTx(ctx, coordinate.AttachmentID)
+	a, err := validateAttachment(ctx, coordinate.AttachmentID)
 	if err != nil {
 		s.log.Warn("conversation: attachment missing", "module", "conversation", "attachment_id", coordinate.AttachmentID,
 			"conversation_id", coordinate.ConversationID, "cause_type", "attachment_validation")

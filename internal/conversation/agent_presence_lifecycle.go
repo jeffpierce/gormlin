@@ -19,7 +19,7 @@ func (s *Store) RenewAgentPresence(ctx context.Context, cmd seam.AgentPresenceRe
 	}
 	hub.action.Lock()
 	defer hub.action.Unlock()
-	view, err := readPresenceTx(ctx, cmd.RegistrationID)
+	view, err := readPresence(ctx, cmd.RegistrationID)
 	if err != nil {
 		return out, err
 	}
@@ -44,7 +44,7 @@ func (s *Store) WithdrawAgentPresence(ctx context.Context, cmd seam.AgentPresenc
 	}
 	hub.action.Lock()
 	defer hub.action.Unlock()
-	view, err := readPresenceTx(ctx, cmd.RegistrationID)
+	view, err := readPresence(ctx, cmd.RegistrationID)
 	if err != nil {
 		return out, err
 	}
@@ -63,9 +63,9 @@ func (s *Store) WithdrawAgentPresence(ctx context.Context, cmd seam.AgentPresenc
 	return out, nil
 }
 
-// readPresenceTx reads one registration. A lease past its expiry, or one whose
+// readPresence reads one registration. A lease past its expiry, or one whose
 // host endpoint is closed or replaced, reads as expired.
-func readPresenceTx(ctx context.Context, id seam.OpaqueID) (seam.AgentPresenceView, error) {
+func readPresence(ctx context.Context, id seam.OpaqueID) (seam.AgentPresenceView, error) {
 	hub.mu.Lock()
 	v, ok := hub.presence[id]
 	hub.mu.Unlock()
@@ -76,7 +76,7 @@ func readPresenceTx(ctx context.Context, id seam.OpaqueID) (seam.AgentPresenceVi
 }
 
 func observePresence(ctx context.Context, v seam.AgentPresenceView) (seam.AgentPresenceView, error) {
-	closed, err := endpointStateTx(ctx, v.Endpoint)
+	closed, err := endpointState(ctx, v.Endpoint)
 	var typed seam.TypedError
 	if err != nil {
 		if !asTyped(err, &typed) {

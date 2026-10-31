@@ -13,11 +13,11 @@ import (
 // leave an unowned preparing batch or replay a pending paid operation.
 var errInboxLifecycleChanged = errors.New("conversation: pending goal input was cancelled by lifecycle policy")
 
-func (s *Store) claimInboxStartTx(ctx context.Context, cmd seam.SendCommand, operationID seam.OpaqueID) error {
+func (s *Store) claimInboxStart(ctx context.Context, cmd seam.SendCommand, operationID seam.OpaqueID) error {
 	if len(cmd.InboxItems) == 0 {
 		return nil
 	}
-	all, sourceChanged, err := s.pendingInboxTx(ctx, cmd.ConversationID, false)
+	all, sourceChanged, err := s.pendingInbox(ctx, cmd.ConversationID, false)
 	if err != nil {
 		return err
 	}

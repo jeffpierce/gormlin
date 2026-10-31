@@ -12,7 +12,7 @@ import (
 
 // Narrow exported reads of the in-process work registry, child state and
 // dispatch journal for the DAG and review owners. Each answers one question
-// those owners used to ask a ledger table.
+// for those owners.
 
 // WorkChildResultIDs returns the ids of the child results a producer's work
 // origin has captured, ascending by result sequence.
@@ -96,7 +96,7 @@ func (s *Store) AcceptedDispatchEvidence(_ context.Context, op seam.OpaqueID) (s
 		return seam.Accepted{}, nil, seam.SurfaceEndpoint{}, fmt.Errorf("conversation: accepted record of %s is unreadable: %w", op, err)
 	}
 	var origin struct {
-		Origin   *seam.AcceptedOrigin  `json:"origin"`
+		Origin   *seam.AcceptedOrigin `json:"origin"`
 		Endpoint seam.SurfaceEndpoint `json:"endpoint"`
 	}
 	if err := json.Unmarshal([]byte(intent.OriginJSON), &origin); err != nil {
@@ -149,7 +149,7 @@ func (s *Store) OperationToolStarted(op seam.OpaqueID, toolCallID string) bool {
 // ConversationCoordinateCurrent reports whether a conversation still has
 // exactly this head, generation and standing agent.
 func (s *Store) ConversationCoordinateCurrent(ctx context.Context, want seam.ConversationCoordinate) (bool, error) {
-	got, err := coordinateTx(ctx, want.ConversationID)
+	got, err := readCoordinate(ctx, want.ConversationID)
 	var typed seam.TypedError
 	if errors.As(err, &typed) && typed.Code == seam.CodeConversationMissing {
 		return false, nil

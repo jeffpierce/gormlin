@@ -20,7 +20,7 @@ func (s *Store) AbandonNativeWorkerRecovery(ctx context.Context, inv seam.Worker
 		return reply, err
 	}
 	base := seam.OrphanReleaseReply{OperationID: r.OperationID, ConversationID: accepted.ConversationID, HeadID: r.ExpectedHeadID, Generation: *r.ExpectedGeneration}
-	request, err := readNativeAbandonRequestTx(ctx, string(r.ObservationID), base)
+	request, err := readNativeAbandonRequest(ctx, string(r.ObservationID), base)
 	if err != nil {
 		return reply, err
 	}

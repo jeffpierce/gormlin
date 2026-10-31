@@ -6,8 +6,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func resolveChildStopTx(ctx context.Context, producer *WorkProducer, out *seam.ChildResultObservation) error {
-	stop, err := readChildStopTx(ctx, producer, out.ChildWorkOriginID)
+func resolveChildStop(ctx context.Context, producer *WorkProducer, out *seam.ChildResultObservation) error {
+	stop, err := readChildStop(ctx, producer, out.ChildWorkOriginID)
 	if err != nil {
 		return err
 	}
@@ -18,8 +18,8 @@ func resolveChildStopTx(ctx context.Context, producer *WorkProducer, out *seam.C
 	return nil
 }
 
-func resolveOperatorWorkStopTx(ctx context.Context, producer *WorkProducer, out *seam.ChildResultObservation) error {
-	stop, err := readWorkOperatorStopTx(ctx, producer, out.ChildWorkOriginID)
+func resolveOperatorWorkStop(ctx context.Context, producer *WorkProducer, out *seam.ChildResultObservation) error {
+	stop, err := readWorkOperatorStop(ctx, producer, out.ChildWorkOriginID)
 	if err != nil {
 		return err
 	}

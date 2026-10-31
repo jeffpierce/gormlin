@@ -16,7 +16,7 @@ func (s *Store) prepareAgentDefinition(ctx context.Context, revision uint64, id 
 	return s.standingAuthority.PrepareStandingAgent(ctx, revision, id)
 }
 
-func (s *Store) verifyAgentDefinitionTx(ctx context.Context, revision uint64, id seam.OpaqueID, prepared *config.PreparedStandingAgent) (*seam.StandingAgentDefinition, error) {
+func (s *Store) verifyAgentDefinition(ctx context.Context, revision uint64, id seam.OpaqueID, prepared *config.PreparedStandingAgent) (*seam.StandingAgentDefinition, error) {
 	if s.standingAuthority == nil {
 		return config.ResolveStandingAgentTx(ctx, revision, id)
 	}
@@ -38,9 +38,9 @@ func (s *Store) prepareCurrentAgentDefinition(ctx context.Context, id seam.Opaqu
 	return snapshot.Revision, prepared, err
 }
 
-// activeConfigTx reads the active configuration through the installed
+// activeConfig reads the active configuration through the installed
 // authority. Without one there is no configuration to read.
-func activeConfigTx(ctx context.Context) (config.Snapshot, error) {
+func activeConfig(ctx context.Context) (config.Snapshot, error) {
 	authority := hub.standingAuthority()
 	if authority == nil {
 		return config.Snapshot{}, errors.New("conversation: no configuration authority is installed (SetStandingAgentAuthority was not called)")
@@ -48,8 +48,8 @@ func activeConfigTx(ctx context.Context) (config.Snapshot, error) {
 	return authority.Read(ctx)
 }
 
-// rootCandidatesTx lists an agent's lineage-free roots from the transcripts.
-func rootCandidatesTx(ctx context.Context, id seam.OpaqueID) ([]seam.OpaqueID, error) {
+// rootCandidates lists an agent's lineage-free roots from the transcripts.
+func rootCandidates(ctx context.Context, id seam.OpaqueID) ([]seam.OpaqueID, error) {
 	all, err := listConversationFacts(ctx)
 	if err != nil {
 		return nil, err

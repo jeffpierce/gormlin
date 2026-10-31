@@ -99,4 +99,3 @@ func parentOriginValueWake(cmd seam.WakeCreateCommand) seam.OpaqueID {
 	}
 	return *cmd.ParentWorkOriginID
 }
-

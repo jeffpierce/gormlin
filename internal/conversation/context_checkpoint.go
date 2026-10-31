@@ -17,7 +17,7 @@ const maxContextCheckpointSummary = 256 << 10
 // Checkpoints end with the process: after a restart the prompt is rebuilt
 // from the transcript.
 func (s *Store) SaveContextCheckpoint(ctx context.Context, target seam.ContextCheckpointTarget, checkpoint seam.ContextCheckpoint) error {
-	if s == nil || s.ledger == nil {
+	if s == nil || s.homes == nil {
 		return errors.New("conversation: context checkpoint store is unavailable")
 	}
 	if err := validateContextCheckpoint(target, checkpoint); err != nil {

@@ -21,4 +21,3 @@ func nativeCatalogSelectionValid(query seam.NativeCatalogQuery, snapshot seam.Na
 		snapshot.RouteModel.ProvenanceValid() &&
 		snapshot.RouteModel.BindingProjection() == snapshot.Binding
 }
-

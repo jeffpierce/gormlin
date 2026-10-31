@@ -36,9 +36,8 @@ func validateChildResultCaptureCommand(cmd seam.ChildResultCaptureCommand) error
 	return nil
 }
 
-// checkChildResultCommandCollision used to refuse a command id that any
-// ledger table already held. Command ids are no longer remembered, so there is
-// nothing to collide with.
+// checkChildResultCommandCollision accepts every command id: command ids are not remembered, so
+// there is nothing to collide with.
 func checkChildResultCommandCollision(_ context.Context, _ seam.OpaqueID) error {
 	return nil
 }
@@ -92,7 +91,7 @@ func (s *Store) captureChildResult(ctx context.Context, producer *WorkProducer, 
 	if err = producer.validator(ctx, producer.identity, command.ProducerRevision); err != nil {
 		return empty, typedAdmissionError(err, seam.CodeRouteUnavailable, seam.PhaseRouting, "producer_resource_refused", "The child result producer is unavailable.")
 	}
-	obs, err := resolveChildOutcomeTx(ctx, producer, command.ChildWorkOriginID, command.Source)
+	obs, err := resolveChildOutcome(ctx, producer, command.ChildWorkOriginID, command.Source)
 	if err != nil {
 		return empty, err
 	}

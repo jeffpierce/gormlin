@@ -7,7 +7,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func workerRosterProducerResourceMissingTx(ctx context.Context, principal seam.OpaqueID, admission seam.ChildAdmission) (bool, error) {
+func workerRosterProducerResourceMissing(ctx context.Context, principal seam.OpaqueID, admission seam.ChildAdmission) (bool, error) {
 	var found bool
 	for _, rec := range allLoadedChildOrigins() {
 		if rec.Admission.WorkOriginID != admission.WorkOriginID {
@@ -27,14 +27,14 @@ func workerRosterProducerResourceMissingTx(ctx context.Context, principal seam.O
 
 // Retain qualified enrollment, stop, and rollover facts without a live parent.
 func readWorkerRosterMissingParentFacts(ctx context.Context, s *Store, admission seam.ChildAdmission, inv *workInvocationStored, row *seam.WorkerRosterRow) (*seam.WorkOperatorStopReceipt, error) {
-	childStop, err := readChildStopForIdentityTx(ctx, admission.Producer, admission.WorkOriginID)
+	childStop, err := readChildStopForIdentity(ctx, admission.Producer, admission.WorkOriginID)
 	if err != nil {
 		return nil, err
 	}
 	if childStop != nil {
 		return nil, admissionProtocol("child_stop_invocation_present", "A stopped child already has an accepted invocation.")
 	}
-	operatorStop, err := readWorkOperatorStopForIdentityTx(ctx, admission.Producer, admission.WorkOriginID, s.transcriptFiles)
+	operatorStop, err := readWorkOperatorStopForIdentity(ctx, admission.Producer, admission.WorkOriginID, s.transcriptFiles)
 	if err != nil {
 		return nil, err
 	}
@@ -45,7 +45,7 @@ func readWorkerRosterMissingParentFacts(ctx context.Context, s *Store, admission
 	if err != nil {
 		return nil, err
 	}
-	target, err := coordinateTx(ctx, enrollment.Target.ConversationID)
+	target, err := readCoordinate(ctx, enrollment.Target.ConversationID)
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +67,7 @@ func readWorkerRosterMissingParentFacts(ctx context.Context, s *Store, admission
 			if json.Unmarshal([]byte(successorJSON), &committed) != nil || committed.ConversationID == "" || committed.StandingAgentID != enrollment.Target.StandingAgentID {
 				return nil, admissionProtocol("work_rollover_successor", "The committed work successor is invalid.")
 			}
-			successor, err := coordinateTx(ctx, committed.ConversationID)
+			successor, err := readCoordinate(ctx, committed.ConversationID)
 			if err != nil {
 				return nil, err
 			}

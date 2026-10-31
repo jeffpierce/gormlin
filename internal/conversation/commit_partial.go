@@ -55,7 +55,7 @@ func (s *Store) CommitPartial(ctx context.Context, res seam.Result, rec seam.Rec
 	if err != nil {
 		return seam.Commit{}, err
 	}
-	committed, err := CommitPartial(ctx, s.ledger, s.log, CommitRequest{
+	committed, err := CommitPartial(ctx, s.homes, s.log, CommitRequest{
 		Outcome: string(res.Outcome), ConversationID: string(res.ConversationID),
 		OperationID: string(res.OperationID), CommandID: string(rec.CommandID),
 		ExpectedGeneration: int64(res.ConversationGeneration),

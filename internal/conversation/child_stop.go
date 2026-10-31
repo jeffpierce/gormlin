@@ -53,7 +53,7 @@ func (s *Store) StopUnadmittedChild(ctx context.Context, producer *WorkProducer,
 		return out, err
 	}
 	// One stop per child: a second request answers with the first.
-	saved, err := readChildStopTx(ctx, producer, command.ChildWorkOriginID)
+	saved, err := readChildStop(ctx, producer, command.ChildWorkOriginID)
 	if err != nil {
 		return out, err
 	}
@@ -62,11 +62,11 @@ func (s *Store) StopUnadmittedChild(ctx context.Context, producer *WorkProducer,
 		s.log.Info("conversation.child.stop_existing", "module", "conversation", "child_work_origin_id", command.ChildWorkOriginID, "stop_id", saved.StopID, "operation_id", saved.OperationID, "receipt_id", saved.ReceiptID)
 		return out, nil
 	}
-	evidence, err := s.childOriginEvidenceTx(ctx, producer, command.ChildWorkOriginID)
+	evidence, err := s.readChildOriginEvidence(ctx, producer, command.ChildWorkOriginID)
 	if err != nil {
 		return out, err
 	}
-	invocation, invocationErr := readWorkInvocationTx(ctx, command.ChildWorkOriginID)
+	invocation, invocationErr := readWorkInvocation(ctx, command.ChildWorkOriginID)
 	if invocationErr == nil {
 		if err = qualifyChildStopProducer(ctx, producer, command.ProducerRevision); err != nil {
 			return out, err

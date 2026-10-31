@@ -15,13 +15,12 @@ type recoveryRetirementAttempt struct {
 	AuthorityJSON string
 }
 
-func readRetirementAttemptTx(ctx context.Context, request seam.RecoveryContinueRequest) (recoveryRetirementAttempt, error) {
-	return readRetirementAttemptStateTx(ctx, request, "pending")
+func readRetirementAttempt(ctx context.Context, request seam.RecoveryContinueRequest) (recoveryRetirementAttempt, error) {
+	return readRetirementAttemptState(ctx, request, "pending")
 }
 
-// readRetirementAttemptStateTx reads the in-process provider attempt. The q
-// parameter is unused (wave C removes it).
-func readRetirementAttemptStateTx(_ context.Context, request seam.RecoveryContinueRequest, expectedState string) (recoveryRetirementAttempt, error) {
+// readRetirementAttemptState reads the in-process provider attempt.
+func readRetirementAttemptState(_ context.Context, request seam.RecoveryContinueRequest, expectedState string) (recoveryRetirementAttempt, error) {
 	var out recoveryRetirementAttempt
 	f := processFlight
 	f.mu.Lock()
@@ -57,7 +56,7 @@ func readRetirementAttemptStateTx(_ context.Context, request seam.RecoveryContin
 	return out, nil
 }
 
-func readRecoveryInspectionTx(_ context.Context, eventID, operationID, conversationID, headID string, generation int) (seam.RecoveryObservation, time.Time, error) {
+func readRecoveryInspection(_ context.Context, eventID, operationID, conversationID, headID string, generation int) (seam.RecoveryObservation, time.Time, error) {
 	f := processFlight
 	f.mu.Lock()
 	event := f.eventByID(seam.OpaqueID(eventID))
@@ -89,14 +88,14 @@ func validateRecoveryRetirementEvidence(ctx context.Context, request seam.Recove
 	none := func(err error) (recoveryRetirementAttempt, seam.RecoveryObservation, time.Time, error) {
 		return recoveryRetirementAttempt{}, seam.RecoveryObservation{}, time.Time{}, err
 	}
-	attempt, err := readRetirementAttemptTx(ctx, request)
+	attempt, err := readRetirementAttempt(ctx, request)
 	if err != nil {
 		return none(err)
 	}
 	if view.ObservationID == "" || view.AttemptOperationID != request.AttemptOperationID || !view.Qualified || view.Binding == nil || *view.Binding != attempt.Attempt.Authority.Binding || !reflect.DeepEqual(view.ProviderSession, attempt.Attempt.Session) || view.RemoteState != supplied.State || view.RemoteTipTurnID != supplied.TipTurnID || view.ObservedAt.IsZero() {
 		return none(admissionProtocol("recovery_retirement_view", "The fresh recovery inspection does not match the recorded provider authority."))
 	}
-	fresh, freshAt, err := readRecoveryInspectionTx(ctx, string(view.ObservationID), string(request.AttemptOperationID), string(request.ConversationID), string(request.ExpectedHeadID), request.ExpectedGeneration)
+	fresh, freshAt, err := readRecoveryInspection(ctx, string(view.ObservationID), string(request.AttemptOperationID), string(request.ConversationID), string(request.ExpectedHeadID), request.ExpectedGeneration)
 	if err != nil {
 		return none(err)
 	}

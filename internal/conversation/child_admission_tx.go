@@ -38,19 +38,19 @@ func prepareChildAdmission(input seam.ChildCreateCommand) (canonicalChildAdmissi
 	return canonicalChildAdmission{cmd: cmd, acceptedJSON: acceptedJSON}, nil
 }
 
-func (s *Store) admitChildTx(ctx context.Context, producer *WorkProducer, input seam.ChildCreateCommand, parentBinding *seam.WorkBindingIntent) (seam.ChildAdmission, error) {
-	if s == nil || s.ledger == nil {
+func (s *Store) admitChildCore(ctx context.Context, producer *WorkProducer, input seam.ChildCreateCommand, parentBinding *seam.WorkBindingIntent) (seam.ChildAdmission, error) {
+	if s == nil || s.homes == nil {
 		return seam.ChildAdmission{}, admissionProtocol("store_unavailable", "The conversation store is unavailable.")
 	}
 	prepared, err := prepareChildAdmission(input)
 	if err != nil {
 		return seam.ChildAdmission{}, err
 	}
-	return s.admitChildPreparedTx(ctx, producer, prepared, parentBinding, nil)
+	return s.admitChildPrepared(ctx, producer, prepared, parentBinding, nil)
 }
 
-func (s *Store) admitChildPreparedTx(ctx context.Context, producer *WorkProducer, prepared canonicalChildAdmission, parentBinding *seam.WorkBindingIntent, parentRouteModel *seam.RouteModelCoordinate) (out seam.ChildAdmission, err error) {
-	if s == nil || s.ledger == nil {
+func (s *Store) admitChildPrepared(ctx context.Context, producer *WorkProducer, prepared canonicalChildAdmission, parentBinding *seam.WorkBindingIntent, parentRouteModel *seam.RouteModelCoordinate) (out seam.ChildAdmission, err error) {
+	if s == nil || s.homes == nil {
 		return out, admissionProtocol("store_unavailable", "The conversation store is unavailable.")
 	}
 	if err = producer.validFor(s); err != nil {
@@ -83,11 +83,11 @@ func (s *Store) admitChildPreparedTx(ctx context.Context, producer *WorkProducer
 	}
 	if cmd.OriginalAttachment != nil {
 		attachment := cmd.OriginalAttachment
-		if _, err = validateAttachmentTx(ctx, attachment.AttachmentID); err != nil {
+		if _, err = validateAttachment(ctx, attachment.AttachmentID); err != nil {
 			return out, err
 		}
 	}
-	if err = s.validateWorkSelectionTx(ctx, cmd.ExpectedConfigRevision, cmd.Binding, cmd.RouteModel); err != nil {
+	if err = s.validateWorkSelection(ctx, cmd.ExpectedConfigRevision, cmd.Binding, cmd.RouteModel); err != nil {
 		return out, typedAdmissionError(err, seam.CodeConfigInvalid, seam.PhaseValidation, "selection_refused", "The requested work route and model are not available.")
 	}
 	if err = producer.lifetime.Err(); err != nil {
@@ -99,7 +99,7 @@ func (s *Store) admitChildPreparedTx(ctx context.Context, producer *WorkProducer
 	if err = s.validateChildDefinition(ctx, cmd.ExpectedConfigRevision, cmd.ChildStandingAgentID, prepared.agent); err != nil {
 		return out, err
 	}
-	rootID, err := parentRootTx(ctx, cmd.Source.ConversationID)
+	rootID, err := parentRoot(ctx, cmd.Source.ConversationID)
 	if err != nil {
 		return out, err
 	}
@@ -109,12 +109,12 @@ func (s *Store) admitChildPreparedTx(ctx context.Context, producer *WorkProducer
 		title = "New conversation"
 		source = "pending"
 	}
-	child, err := createRootWithTitleSourceTx(ctx, cmd.ChildStandingAgentID, title, source)
+	child, err := createRootWithTitleSource(ctx, cmd.ChildStandingAgentID, title, source)
 	if err != nil {
 		return out, err
 	}
 	if source == "pending" {
-		if _, err = setPendingInputTitleTx(ctx, child.ConversationID, cmd.Input); err != nil {
+		if _, err = setPendingInputTitle(ctx, child.ConversationID, cmd.Input); err != nil {
 			return out, err
 		}
 	}
@@ -123,7 +123,7 @@ func (s *Store) admitChildPreparedTx(ctx context.Context, producer *WorkProducer
 	}
 	var childAttachment *seam.ConversationAttachment
 	if cmd.OriginalAttachment != nil {
-		a, openErr := openAttachmentTx(ctx, cmd.OriginalAttachment.Endpoint, child.ConversationID)
+		a, openErr := openAttachment(ctx, cmd.OriginalAttachment.Endpoint, child.ConversationID)
 		if openErr != nil {
 			return out, openErr
 		}
@@ -144,13 +144,13 @@ func (s *Store) admitChildPreparedTx(ctx context.Context, producer *WorkProducer
 		return out, err
 	}
 	if parentBinding != nil {
-		if _, err = s.enrollWorkExecutionTx(ctx, producer, seam.WorkExecutionEnroll{WorkOriginID: out.WorkOriginID, ProducerRevision: cmd.ProducerRevision, ExpectedConfigRevision: cmd.ExpectedConfigRevision, ParentBinding: parentBinding}); err != nil {
+		if _, err = s.enrollWorkExecution(ctx, producer, seam.WorkExecutionEnroll{WorkOriginID: out.WorkOriginID, ProducerRevision: cmd.ProducerRevision, ExpectedConfigRevision: cmd.ExpectedConfigRevision, ParentBinding: parentBinding}); err != nil {
 			s.settleChildJob(out.WorkOriginID, "failed", "execution enrollment refused: "+err.Error())
 			return out, err
 		}
 	}
 	if parentRouteModel != nil {
-		if _, err = s.enrollWorkExecutionTx(ctx, producer, seam.WorkExecutionEnroll{WorkOriginID: out.WorkOriginID, ProducerRevision: cmd.ProducerRevision, ExpectedConfigRevision: cmd.ExpectedConfigRevision, ParentRouteModel: parentRouteModel}); err != nil {
+		if _, err = s.enrollWorkExecution(ctx, producer, seam.WorkExecutionEnroll{WorkOriginID: out.WorkOriginID, ProducerRevision: cmd.ProducerRevision, ExpectedConfigRevision: cmd.ExpectedConfigRevision, ParentRouteModel: parentRouteModel}); err != nil {
 			s.settleChildJob(out.WorkOriginID, "failed", "execution enrollment refused: "+err.Error())
 			return out, err
 		}
@@ -162,47 +162,46 @@ func (s *Store) AdmitExecutableSelectionPreparedChildTx(ctx context.Context, pro
 	if (parentBinding == nil) == (parentRouteModel == nil) {
 		return seam.ChildAdmission{}, admissionProtocol("parent_selection", "Exactly one parent result selection is required.")
 	}
-	return s.admitChildPreparedTx(ctx, producer, prepared.inner, parentBinding, parentRouteModel)
+	return s.admitChildPrepared(ctx, producer, prepared.inner, parentBinding, parentRouteModel)
 }
 
-// AdmitExecutableRouteModelChildTx is the binding-free counterpart used by
+// AdmitExecutableRouteModelChild is the binding-free counterpart used by
 // DAG route/model choices. The parent-result target is preserved separately
 // from the child route, since a child may execute through another account.
-func (s *Store) AdmitExecutableRouteModelChildTx(ctx context.Context, producer *WorkProducer, input seam.ChildCreateCommand, parent seam.RouteModelCoordinate) (seam.ChildAdmission, error) {
+func (s *Store) AdmitExecutableRouteModelChild(ctx context.Context, producer *WorkProducer, input seam.ChildCreateCommand, parent seam.RouteModelCoordinate) (seam.ChildAdmission, error) {
 	if input.RouteModel == nil || !validWorkRouteSelection(parent.RouteModelIntent) || !parent.ProvenanceValid() {
 		return seam.ChildAdmission{}, admissionProtocol("route_model_parent", "Child dispatch and parent result choices must both be explicit.")
 	}
-	if s == nil || s.ledger == nil {
+	if s == nil || s.homes == nil {
 		return seam.ChildAdmission{}, admissionProtocol("store_unavailable", "The conversation store is unavailable.")
 	}
 	prepared, err := prepareChildAdmission(input)
 	if err != nil {
 		return seam.ChildAdmission{}, err
 	}
-	return s.admitChildPreparedTx(ctx, producer, prepared, nil, &parent)
+	return s.admitChildPrepared(ctx, producer, prepared, nil, &parent)
 }
 
-// AdmitExecutableChildTx joins child admission and enrollment to a caller-owned writer.
-// It never opens, commits, or rolls back a transaction.
-func (s *Store) AdmitExecutableChildTx(ctx context.Context, producer *WorkProducer, input seam.ChildCreateCommand, parentBinding seam.WorkBindingIntent) (seam.ChildAdmission, error) {
-	if s == nil || s.ledger == nil {
+// AdmitExecutableChildCore joins child admission and enrollment to the store.
+func (s *Store) AdmitExecutableChildCore(ctx context.Context, producer *WorkProducer, input seam.ChildCreateCommand, parentBinding seam.WorkBindingIntent) (seam.ChildAdmission, error) {
+	if s == nil || s.homes == nil {
 		return seam.ChildAdmission{}, admissionProtocol("store_unavailable", "The conversation store is unavailable.")
 	}
-	return s.admitChildTx(ctx, producer, input, &parentBinding)
+	return s.admitChildCore(ctx, producer, input, &parentBinding)
 }
 
-// AdmitExecutableSelectionChildTx admits any explicit child selection and joins its
+// AdmitExecutableSelectionChildCore admits any explicit child selection and joins its
 // execution enrollment to either a legacy binding or a route/model parent target.
-func (s *Store) AdmitExecutableSelectionChildTx(ctx context.Context, producer *WorkProducer, input seam.ChildCreateCommand, parentBinding *seam.WorkBindingIntent, parentRouteModel *seam.RouteModelCoordinate) (seam.ChildAdmission, error) {
+func (s *Store) AdmitExecutableSelectionChildCore(ctx context.Context, producer *WorkProducer, input seam.ChildCreateCommand, parentBinding *seam.WorkBindingIntent, parentRouteModel *seam.RouteModelCoordinate) (seam.ChildAdmission, error) {
 	if (parentBinding == nil) == (parentRouteModel == nil) {
 		return seam.ChildAdmission{}, admissionProtocol("parent_selection", "Exactly one parent result selection is required.")
 	}
-	if s == nil || s.ledger == nil {
+	if s == nil || s.homes == nil {
 		return seam.ChildAdmission{}, admissionProtocol("store_unavailable", "The conversation store is unavailable.")
 	}
 	prepared, err := prepareChildAdmission(input)
 	if err != nil {
 		return seam.ChildAdmission{}, err
 	}
-	return s.admitChildPreparedTx(ctx, producer, prepared, parentBinding, parentRouteModel)
+	return s.admitChildPrepared(ctx, producer, prepared, parentBinding, parentRouteModel)
 }

@@ -6,7 +6,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func qualifyNativeCatalogTx(ctx context.Context, query seam.NativeCatalogQuery, snapshot seam.NativeCatalogSnapshot) (nativeCatalogCandidate, error) {
+func qualifyNativeCatalog(ctx context.Context, query seam.NativeCatalogQuery, snapshot seam.NativeCatalogSnapshot) (nativeCatalogCandidate, error) {
 	var candidate nativeCatalogCandidate
 	if query.ExpectedHeadID == "" || query.ExpectedGeneration < 0 ||
 		!nativeCatalogSelectionValid(query, snapshot) || snapshot.Tools.Count < 0 {
@@ -15,11 +15,11 @@ func qualifyNativeCatalogTx(ctx context.Context, query seam.NativeCatalogQuery, 
 	if err := snapshot.NativeHome.Validate(); err != nil {
 		return candidate, nativeCatalogUnavailable("native_home_invalid", "The native host home is unavailable.")
 	}
-	attachment, err := validateAttachmentTx(ctx, query.AttachmentCoordinate.AttachmentID)
+	attachment, err := validateAttachment(ctx, query.AttachmentCoordinate.AttachmentID)
 	if err != nil {
 		return candidate, err
 	}
-	coordinate, err := coordinateTx(ctx, query.ConversationID)
+	coordinate, err := readCoordinate(ctx, query.ConversationID)
 	if err != nil {
 		return candidate, err
 	}

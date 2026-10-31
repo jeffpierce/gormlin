@@ -23,12 +23,12 @@ func ReadRetainedAnswer(ctx context.Context, db *homes.Homes, endpoint seam.Surf
 	if err != nil {
 		return seam.PalaceAnswerImport{}, err
 	}
-	return readRetainedAnswerTx(ctx, endpoint, ref, files)
+	return readRetainedAnswer(ctx, endpoint, ref, files)
 }
 
-// readRetainedAnswerTx reads the completed assistant message from the
+// readRetainedAnswer reads the completed assistant message from the
 // conversation's transcript file.
-func readRetainedAnswerTx(ctx context.Context, endpoint seam.SurfaceEndpoint, ref seam.BrowserAnswerReference, fileStores ...*TranscriptFiles) (seam.PalaceAnswerImport, error) {
+func readRetainedAnswer(ctx context.Context, endpoint seam.SurfaceEndpoint, ref seam.BrowserAnswerReference, fileStores ...*TranscriptFiles) (seam.PalaceAnswerImport, error) {
 	var out seam.PalaceAnswerImport
 	if ref.OperationID == "" || ref.ConversationID == "" {
 		return out, fmt.Errorf("retained answer authority unavailable")

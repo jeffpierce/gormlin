@@ -21,7 +21,7 @@ func (s *Store) policyParkRuntimeSources(ctx context.Context, operationID, strea
 	}
 	snapshot := s.standingAuthority.Current()
 	_ = snapshot
-	working, err := readWorkingTurnsTx(ctx, string(operationID))
+	working, err := readWorkingTurns(ctx, string(operationID))
 	if err != nil {
 		return out, err
 	}

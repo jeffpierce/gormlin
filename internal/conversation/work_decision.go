@@ -9,7 +9,7 @@ import (
 
 type storedWorkDecision struct{ Decision seam.WorkAdmissionDecision }
 
-func readWorkDecisionTx(_ context.Context, origin, command seam.OpaqueID) (storedWorkDecision, error) {
+func readWorkDecision(_ context.Context, origin, command seam.OpaqueID) (storedWorkDecision, error) {
 	work.mu.Lock()
 	_, known := work.origins[origin]
 	decision, found := work.decisions[workDecisionKey{origin, command}]
@@ -26,7 +26,7 @@ func isWorkDecisionMissing(err error) bool {
 }
 
 func (w *WorkDispatch) checkedDecision(ctx context.Context) (*seam.WorkAdmissionDecision, error) {
-	stored, err := readWorkDecisionTx(ctx, w.command.WorkOriginID, w.command.CommandID)
+	stored, err := readWorkDecision(ctx, w.command.WorkOriginID, w.command.CommandID)
 	if err != nil {
 		if isWorkDecisionMissing(err) {
 			return nil, nil
@@ -56,7 +56,7 @@ func (s *Store) ReadWorkAdmissionDecision(ctx context.Context, producer *WorkPro
 	if !boundedIdentity(string(origin), 512) || !boundedIdentity(string(command), 512) {
 		return seam.WorkAdmissionDecision{}, admissionProtocol("decision_identity", "The decision coordinates are invalid.")
 	}
-	stored, err := readWorkDecisionTx(ctx, origin, command)
+	stored, err := readWorkDecision(ctx, origin, command)
 	if err != nil {
 		return seam.WorkAdmissionDecision{}, err
 	}

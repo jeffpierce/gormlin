@@ -11,14 +11,14 @@ type committedRollovers struct {
 	successors   map[seam.OpaqueID]seam.ContextRollover
 }
 
-func readCommittedRolloversTx(ctx context.Context) (committedRollovers, error) {
+func readCommittedRollovers(ctx context.Context) (committedRollovers, error) {
 	out := committedRollovers{predecessors: map[seam.OpaqueID]seam.ContextRollover{}, successors: map[seam.OpaqueID]seam.ContextRollover{}}
 	commands, err := joinCommittedRolloverCommands(ctx)
 	if err != nil {
 		return committedRollovers{}, err
 	}
 	for _, command := range commands {
-		record, readErr := readContextRolloverTx(ctx, command)
+		record, readErr := readContextRollover(ctx, command)
 		if readErr != nil {
 			return committedRollovers{}, readErr
 		}
@@ -37,7 +37,7 @@ func readCommittedRolloversTx(ctx context.Context) (committedRollovers, error) {
 	return out, nil
 }
 
-func validateCommittedRolloverTx(ctx context.Context, record seam.ContextRollover, agent seam.OpaqueID) error {
+func validateCommittedRollover(ctx context.Context, record seam.ContextRollover, agent seam.OpaqueID) error {
 	if record.Phase != "committed" || record.Successor == nil || record.Predecessor.StandingAgentID != agent ||
 		record.Successor.StandingAgentID != agent ||
 		record.SessionMemoryRef == "" || record.HandoffMemoryRef == "" || record.Bootstrap == "" {
@@ -53,10 +53,10 @@ func validateCommittedRolloverTx(ctx context.Context, record seam.ContextRollove
 	return nil
 }
 
-// spawnedChildConversationIDsTx follows only immutable child origins and their
+// spawnedChildConversationIDs follows only immutable child origins and their
 // committed context-rollover successors. Parent metadata alone is not proof:
 // user-created forks also carry parent coordinates.
-func spawnedChildConversationIDsTx(ctx context.Context) (map[seam.OpaqueID]struct{}, error) {
+func spawnedChildConversationIDs(ctx context.Context) (map[seam.OpaqueID]struct{}, error) {
 	type seed struct{ conversation, agent string }
 	seeds := make([]seed, 0)
 	for _, rec := range allLoadedChildOrigins() {
@@ -66,7 +66,7 @@ func spawnedChildConversationIDsTx(ctx context.Context) (map[seam.OpaqueID]struc
 	if len(seeds) == 0 {
 		return out, nil
 	}
-	rollovers, err := readCommittedRolloversTx(ctx)
+	rollovers, err := readCommittedRollovers(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -78,7 +78,7 @@ func spawnedChildConversationIDsTx(ctx context.Context) (map[seam.OpaqueID]struc
 			if !exists {
 				break
 			}
-			if err = validateCommittedRolloverTx(ctx, record, agent); err != nil {
+			if err = validateCommittedRollover(ctx, record, agent); err != nil {
 				return nil, err
 			}
 			current = record.Successor.ConversationID
@@ -91,18 +91,18 @@ func spawnedChildConversationIDsTx(ctx context.Context) (map[seam.OpaqueID]struc
 	return out, nil
 }
 
-// recordedConversationPredecessorsTx walks committed rollover records back
-// from the exact active conversation. The rollover table and matching bootstrap
+// recordedConversationPredecessors walks committed rollover records back
+// from the exact active conversation. The rollover records and matching bootstrap
 // remain the sole authority for this view's compaction ancestry.
-func recordedConversationPredecessorsTx(ctx context.Context, active seam.OpaqueID) ([]seam.OpaqueID, error) {
+func recordedConversationPredecessors(ctx context.Context, active seam.OpaqueID) ([]seam.OpaqueID, error) {
 	if active == "" {
 		return nil, nil
 	}
-	agent, err := conversationStandingAgentTx(ctx, active)
+	agent, err := conversationStandingAgent(ctx, active)
 	if err != nil {
 		return nil, err
 	}
-	rollovers, err := readCommittedRolloversTx(ctx)
+	rollovers, err := readCommittedRollovers(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +114,7 @@ func recordedConversationPredecessorsTx(ctx context.Context, active seam.OpaqueI
 		if !exists {
 			return chain, nil
 		}
-		if err = validateCommittedRolloverTx(ctx, record, agent); err != nil {
+		if err = validateCommittedRollover(ctx, record, agent); err != nil {
 			return nil, err
 		}
 		current = record.Predecessor.ConversationID
@@ -130,6 +130,6 @@ func recordedConversationPredecessorsTx(ctx context.Context, active seam.OpaqueI
 	return chain, nil
 }
 
-func conversationStandingAgentTx(ctx context.Context, id seam.OpaqueID) (seam.OpaqueID, error) {
+func conversationStandingAgent(ctx context.Context, id seam.OpaqueID) (seam.OpaqueID, error) {
 	return joinConversationStandingAgent(ctx, id)
 }
