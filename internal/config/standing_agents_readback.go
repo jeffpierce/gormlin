@@ -7,9 +7,11 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// readStandingAgents lists every agent from its Palace entries. One agent
-// whose entries can't be read is a refusal; the others still list.
-func (a *Authority) readStandingAgents(ctx context.Context, _ Snapshot) ([]seam.StandingAgentDefinition, []seam.StandingAgentRefusal, error) {
+// ListStandingAgents lists every agent from its Palace entries. One agent
+// whose entries can't be read is a refusal; the others still list. This is the
+// only enumeration of agents: Admin, Teams, route init and removal guards all
+// call it.
+func (a *Authority) ListStandingAgents(ctx context.Context) ([]seam.StandingAgentDefinition, []seam.StandingAgentRefusal, error) {
 	entries := a.standingAgentEntries()
 	if entries == nil {
 		return []seam.StandingAgentDefinition{}, []seam.StandingAgentRefusal{}, nil

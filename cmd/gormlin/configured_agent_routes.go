@@ -25,17 +25,6 @@ type configuredAgentRoutes struct {
 	omittedRoutes   int
 }
 
-func configuredAgentFailureReason(err error) string {
-	var typed seam.TypedError
-	if errors.As(err, &typed) {
-		if typed.UnderlyingCause.Type != "" {
-			return fmt.Sprintf("%s:%s", typed.Code, typed.UnderlyingCause.Type)
-		}
-		return string(typed.Code)
-	}
-	return "agent_definition_read_failed"
-}
-
 func readConfiguredAgentRoutes(ctx context.Context, configuration *config.Authority, store *conversation.Store, includeDisabled bool) (configuredAgentRoutes, error) {
 	if configuration == nil || store == nil {
 		return configuredAgentRoutes{}, fmt.Errorf("configured agent route authority unavailable")
@@ -44,30 +33,14 @@ func readConfiguredAgentRoutes(ctx context.Context, configuration *config.Author
 	if err != nil {
 		return configuredAgentRoutes{}, err
 	}
-	ids := make([]seam.OpaqueID, 0, len(snapshot.Config.StandingAgentRevisions))
-	for id := range snapshot.Config.StandingAgentRevisions {
-		ids = append(ids, seam.OpaqueID(id))
+	definitions, listed, err := configuration.ListStandingAgents(ctx)
+	if err != nil {
+		return configuredAgentRoutes{}, err
 	}
-	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
-	definitions := make([]seam.StandingAgentDefinition, 0, len(ids))
-	refusals := make(map[seam.OpaqueID]string)
-	for _, id := range ids {
-		definition, resolveErr := configuration.ResolveStandingAgent(ctx, seam.ConfigRevisionInt(int64(snapshot.Revision)), id)
-		if resolveErr != nil {
-			if err := ctx.Err(); err != nil {
-				return configuredAgentRoutes{}, err
-			}
-			refusals[id] = configuredAgentFailureReason(resolveErr)
-			continue
-		}
-		if definition != nil {
-			definitions = append(definitions, *definition)
-		} else {
-			refusals[id] = "definition_unavailable"
-		}
+	refusals := make(map[seam.OpaqueID]string, len(listed))
+	for _, refusal := range listed {
+		refusals[refusal.StandingAgentID] = string(refusal.Code)
 	}
-	// A nil definition is a legacy identity with no elected definition. Neither
-	// Teams membership nor host presence may manufacture a configured agent.
 	sort.Slice(definitions, func(i, j int) bool { return definitions[i].StandingAgentID < definitions[j].StandingAgentID })
 	resolvedIDs := make([]seam.OpaqueID, 0, len(definitions))
 	for _, definition := range definitions {

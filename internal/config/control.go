@@ -11,7 +11,7 @@ func (a *Authority) ReadConfig(ctx context.Context) (seam.ConfigView, error) {
 	if err != nil {
 		return seam.ConfigView{}, err
 	}
-	agents, refusals, err := a.readStandingAgents(ctx, snapshot)
+	agents, refusals, err := a.ListStandingAgents(ctx)
 	if err != nil {
 		return seam.ConfigView{}, err
 	}
