@@ -70,7 +70,11 @@ func (s *Store) loadLocked() error {
 	for _, saved := range doc.Schedules {
 		saved := saved
 		saved.SchemaVersion, saved.Revision = seam.HeartbeatScheduleSchema, 1
-		if err := validateScheduleInput(saved.StandingAgentID, saved.Destination, saved.Binding, saved.RouteModel, saved.ExpectedConfigRevision, saved.IntervalSeconds, saved.Prompt, saved.NextDueAt); err != nil {
+		timing, err := NewTiming(saved.IntervalSeconds, saved.Cron)
+		if err == nil {
+			err = validateScheduleInput(saved.StandingAgentID, saved.Destination, saved.Binding, saved.RouteModel, saved.ExpectedConfigRevision, timing, saved.Prompt, saved.NextDueAt)
+		}
+		if err != nil {
 			return fmt.Errorf("heartbeat: saved schedule %q: %w", saved.ScheduleID, err)
 		}
 		loaded[string(saved.ScheduleID)] = &saved

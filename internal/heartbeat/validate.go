@@ -43,8 +43,8 @@ func validSelection(binding seam.WorkBindingIntent, choice *seam.RouteModelCoord
 	return binding == (seam.WorkBindingIntent{}) && validRouteModel(choice)
 }
 
-func validateScheduleInput(agent seam.OpaqueID, destination seam.ConversationCoordinate, binding seam.WorkBindingIntent, route *seam.RouteModelCoordinate, revision uint64, interval int64, prompt seam.Content, due time.Time) error {
-	if !validID(agent) || !validCoordinate(destination, agent) || !validSelection(binding, route) || revision == 0 || interval < 30 || interval > 365*24*60*60 || due.IsZero() {
+func validateScheduleInput(agent seam.OpaqueID, destination seam.ConversationCoordinate, binding seam.WorkBindingIntent, route *seam.RouteModelCoordinate, revision uint64, timing Timing, prompt seam.Content, due time.Time) error {
+	if !validID(agent) || !validCoordinate(destination, agent) || !validSelection(binding, route) || revision == 0 || (timing == Timing{}) || due.IsZero() {
 		return errors.New("heartbeat: schedule coordinates are invalid")
 	}
 	raw, err := json.Marshal(prompt)

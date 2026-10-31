@@ -58,7 +58,8 @@ function schedule(v: unknown): HeartbeatSchedule {
   const s = object(v);
   if (s.schema_version !== 'gormlin.heartbeat.schedule.v1' || !text(s.schedule_id) || !text(s.standing_agent_id)
     || !count(s.revision) || s.revision === 0 || !count(s.expected_config_revision) || s.expected_config_revision === 0
-    || !count(s.interval_seconds) || s.interval_seconds < 30 || !count(s.last_due_sequence)
+    || (s.cron === undefined) === (s.interval_seconds === undefined)
+    || (s.cron !== undefined ? typeof s.cron !== 'string' || s.cron === '' : !count(s.interval_seconds) || (s.interval_seconds as number) < 30) || !count(s.last_due_sequence)
     || !date(s.next_due_at) || typeof s.enabled !== 'boolean') return invalid();
   coordinate(s.destination, s.standing_agent_id);
   providerProvenance(s);
@@ -85,7 +86,7 @@ export function heartbeatRequests(request: Request) {
     const r = await call('command', action, { [action]: command });
     const s = schedule(r.schedule);
     if (s.standing_agent_id !== command.standing_agent_id || s.destination.conversation_id !== command.destination.conversation_id
-      || s.enabled !== command.enabled || s.interval_seconds !== command.interval_seconds
+      || s.enabled !== command.enabled || s.interval_seconds !== command.interval_seconds || s.cron !== command.cron
       || ('schedule_id' in command && s.schedule_id !== command.schedule_id)) return invalid();
     return s;
   };

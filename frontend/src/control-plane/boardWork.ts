@@ -111,7 +111,7 @@ export function heartbeatRow(schedule: HeartbeatSchedule, occurrence: HeartbeatO
   if (!execution) return undefined;
   const live = ACTIVE_OP.includes(execution.state);
   return { key: `hb:${occurrence.occurrence_id}`, live, kind: 'heartbeat', name: `Heartbeat ${schedule.standing_agent_id.split(':')[1] || schedule.standing_agent_id}`,
-    ...opState(execution.state), task: execution.reason || `every ${Math.round(schedule.interval_seconds / 60)} min`, startedAt: occurrence.due_at,
+    ...opState(execution.state), task: execution.reason || schedule.cron ? `cron ${schedule.cron}` : `every ${Math.round((schedule.interval_seconds ?? 0) / 60)} min`, startedAt: occurrence.due_at,
     endedAt: live ? undefined : execution.observed_at, conversationId: schedule.destination.conversation_id, noTabReason: '',
     stop: live && execution.operation_id && execution.state !== 'cancelling' ? { kind: 'conversation', operationId: execution.operation_id } : { kind: 'none', reason: 'This heartbeat run is not stoppable now.' } };
 }

@@ -24,6 +24,7 @@ import (
 	toolspalacememory "github.com/jeffpierce/gormlin/internal/tools/palacememory"
 	toolspalacesemantic "github.com/jeffpierce/gormlin/internal/tools/palacesemantic"
 	toolsprovidermodels "github.com/jeffpierce/gormlin/internal/tools/providermodels"
+	toolsschedule "github.com/jeffpierce/gormlin/internal/tools/schedule"
 	toolsstandingagent "github.com/jeffpierce/gormlin/internal/tools/standingagent"
 	toolsworkercontrol "github.com/jeffpierce/gormlin/internal/tools/workercontrol"
 	"github.com/jeffpierce/gormlin/internal/usagevaluation"
@@ -222,6 +223,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		return nil, err
 	}
 	producerFactory = withHeartbeatProducer(producerFactory, normal.heartbeats)
+	w.registry.RegisterRich(toolsschedule.Definition(), toolsschedule.Handler(toolsschedule.Config{Lifetime: w.ctx, Control: normal.heartbeats, Endpoint: normal.heartbeats.Endpoint, Log: w.log}))
 	normal.dag, err = dagcontrol.New(w.ctx, dagcontrol.Config{Store: dagStore, Conversations: w.store, Messages: authority, Logger: w.log, RefreshRunEvidence: normal.runArtifacts.RefreshRunEvidence})
 	if err != nil {
 		return nil, err

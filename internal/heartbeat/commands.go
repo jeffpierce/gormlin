@@ -19,7 +19,21 @@ func (s *Store) CreateTx(_ context.Context, principal seam.OpaqueID, cmd seam.He
 	if err = s.valid(); err != nil || !validID(principal) {
 		return out, errors.New("heartbeat: create identity is invalid")
 	}
-	if err = validateScheduleInput(cmd.StandingAgentID, cmd.Destination, cmd.Binding, cmd.RouteModel, cmd.ExpectedConfigRevision, cmd.IntervalSeconds, cmd.Prompt, cmd.FirstDueAt); err != nil {
+	timing, err := NewTiming(cmd.IntervalSeconds, cmd.Cron)
+	if err != nil {
+		return out, err
+	}
+	now := time.Now().UTC()
+	due := cmd.FirstDueAt.UTC()
+	if timing.IsCron() {
+		// A cron schedule is first due at its next fire time; the caller's
+		// first_due_at does not apply.
+		if due, err = timing.First(now); err != nil {
+			return out, err
+		}
+		due = due.UTC()
+	}
+	if err = validateScheduleInput(cmd.StandingAgentID, cmd.Destination, cmd.Binding, cmd.RouteModel, cmd.ExpectedConfigRevision, timing, cmd.Prompt, due); err != nil {
 		return out, err
 	}
 	s.mu.Lock()
@@ -36,14 +50,13 @@ func (s *Store) CreateTx(_ context.Context, principal seam.OpaqueID, cmd seam.He
 	if count >= maxSchedules {
 		return out, errors.New("heartbeat: schedule limit reached")
 	}
-	now := time.Now().UTC()
-	item := &seam.HeartbeatSchedule{SchemaVersion: seam.HeartbeatScheduleSchema, ScheduleID: seam.NewOpaqueID(), PrincipalID: principal, Revision: 1, StandingAgentID: cmd.StandingAgentID, Destination: cmd.Destination, Binding: cmd.Binding, RouteModel: cmd.RouteModel, ExpectedConfigRevision: cmd.ExpectedConfigRevision, IntervalSeconds: cmd.IntervalSeconds, Prompt: cmd.Prompt, Enabled: cmd.Enabled, NextDueAt: cmd.FirstDueAt.UTC(), CreatedAt: now, UpdatedAt: now}
+	item := &seam.HeartbeatSchedule{SchemaVersion: seam.HeartbeatScheduleSchema, ScheduleID: seam.NewOpaqueID(), PrincipalID: principal, Revision: 1, StandingAgentID: cmd.StandingAgentID, Destination: cmd.Destination, Binding: cmd.Binding, RouteModel: cmd.RouteModel, ExpectedConfigRevision: cmd.ExpectedConfigRevision, IntervalSeconds: cmd.IntervalSeconds, Cron: cmd.Cron, Prompt: cmd.Prompt, Enabled: cmd.Enabled, NextDueAt: due, CreatedAt: now, UpdatedAt: now}
 	s.schedules[string(item.ScheduleID)] = item
 	if err = s.persistLocked(); err != nil {
 		delete(s.schedules, string(item.ScheduleID))
 		return out, err
 	}
-	s.log.Info("heartbeat.schedule_created", "schedule_id", item.ScheduleID, "agent_id", item.StandingAgentID, "interval_seconds", item.IntervalSeconds, "enabled", item.Enabled, "command_id", cmd.CommandID)
+	s.log.Info("heartbeat.schedule_created", "schedule_id", item.ScheduleID, "agent_id", item.StandingAgentID, "interval_seconds", item.IntervalSeconds, "cron", item.Cron, "next_due_at", item.NextDueAt, "zone", time.Local.String(), "enabled", item.Enabled, "cron", item.Cron, "interval_seconds", item.IntervalSeconds, "next_due_at", item.NextDueAt, "zone", time.Local.String(), "command_id", cmd.CommandID)
 	return *item, nil
 }
 
@@ -58,11 +71,15 @@ func (s *Store) UpdateTx(_ context.Context, principal seam.OpaqueID, cmd seam.He
 	if cmd.NextDueAt != nil && cmd.NextDueAt.IsZero() {
 		return out, errors.New("heartbeat: next due time is invalid")
 	}
+	timing, err := NewTiming(cmd.IntervalSeconds, cmd.Cron)
+	if err != nil {
+		return out, err
+	}
 	due := time.Now().UTC()
 	if cmd.NextDueAt != nil {
 		due = cmd.NextDueAt.UTC()
 	}
-	if err = validateScheduleInput(cmd.StandingAgentID, cmd.Destination, cmd.Binding, cmd.RouteModel, cmd.ExpectedConfigRevision, cmd.IntervalSeconds, cmd.Prompt, due); err != nil {
+	if err = validateScheduleInput(cmd.StandingAgentID, cmd.Destination, cmd.Binding, cmd.RouteModel, cmd.ExpectedConfigRevision, timing, cmd.Prompt, due); err != nil {
 		return out, err
 	}
 	s.mu.Lock()
@@ -76,16 +93,23 @@ func (s *Store) UpdateTx(_ context.Context, principal seam.OpaqueID, cmd seam.He
 	}
 	if cmd.NextDueAt == nil {
 		due = item.NextDueAt
+		if item.IntervalSeconds != cmd.IntervalSeconds || item.Cron != cmd.Cron {
+			// The timing changed: the old due time no longer means anything.
+			if due, err = timing.First(time.Now()); err != nil {
+				return out, err
+			}
+			due = due.UTC()
+		}
 	}
 	previous := *item
 	item.Revision++
 	item.StandingAgentID, item.Destination, item.Binding, item.RouteModel = cmd.StandingAgentID, cmd.Destination, cmd.Binding, cmd.RouteModel
-	item.ExpectedConfigRevision, item.IntervalSeconds, item.Prompt, item.Enabled = cmd.ExpectedConfigRevision, cmd.IntervalSeconds, cmd.Prompt, cmd.Enabled
+	item.ExpectedConfigRevision, item.IntervalSeconds, item.Cron, item.Prompt, item.Enabled = cmd.ExpectedConfigRevision, cmd.IntervalSeconds, cmd.Cron, cmd.Prompt, cmd.Enabled
 	item.NextDueAt, item.UpdatedAt = due, time.Now().UTC()
 	if err = s.persistLocked(); err != nil {
 		*item = previous
 		return out, err
 	}
-	s.log.Info("heartbeat.schedule_updated", "schedule_id", item.ScheduleID, "revision", item.Revision, "enabled", item.Enabled, "command_id", cmd.CommandID)
+	s.log.Info("heartbeat.schedule_updated", "schedule_id", item.ScheduleID, "revision", item.Revision, "enabled", item.Enabled, "cron", item.Cron, "interval_seconds", item.IntervalSeconds, "next_due_at", item.NextDueAt, "zone", time.Local.String(), "command_id", cmd.CommandID)
 	return *item, nil
 }
