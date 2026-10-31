@@ -94,12 +94,22 @@ func (s *Store) EnsureConfiguredAgentRoutes(ctx context.Context) (out seam.Agent
 	out.ConfigRevision = snapshot.Revision
 	preparedAgents := make(map[string]*config.PreparedStandingAgent)
 	prepareFailures := make(map[string]error)
-	ids := make([]string, 0, len(snapshot.Config.StandingAgentRevisions))
-	for id := range snapshot.Config.StandingAgentRevisions {
-		if id != StandingAgentID {
+	listed, listRefusals, listErr := hub.standingAuthority().ListStandingAgents(ctx)
+	if listErr != nil {
+		return out, listErr
+	}
+	ids := make([]string, 0, len(listed)+len(listRefusals))
+	add := func(raw seam.OpaqueID) {
+		if id := string(raw); id != StandingAgentID {
 			ids = append(ids, id)
-			preparedAgents[id], prepareFailures[id] = s.prepareAgentDefinition(ctx, snapshot.Revision, seam.OpaqueID(id))
+			preparedAgents[id], prepareFailures[id] = s.prepareAgentDefinition(ctx, snapshot.Revision, raw)
 		}
+	}
+	for _, definition := range listed {
+		add(definition.StandingAgentID)
+	}
+	for _, refusal := range listRefusals {
+		add(refusal.StandingAgentID)
 	}
 	sort.Strings(ids)
 	refuse := func(id seam.OpaqueID, cause string) {

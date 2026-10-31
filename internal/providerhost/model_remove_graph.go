@@ -22,12 +22,12 @@ func (a *ModelAdmin) refuseReferencedRemoval(ctx context.Context, snapshot confi
 			}
 		}
 	}
-	for agentID := range snapshot.Config.StandingAgentRevisions {
-		definition, err := a.config.ResolveStandingAgent(ctx, seam.ConfigRevisionInt(int64(snapshot.Revision)), seam.OpaqueID(agentID))
-		if err != nil {
-			return modelError(seam.CodeRouteUnavailable, "standing_agent_default_unavailable")
-		}
-		if definition != nil && definition.DefaultModelBindingID == id {
+	agents, refusals, err := a.config.ListStandingAgents(ctx)
+	if err != nil || len(refusals) > 0 {
+		return modelError(seam.CodeRouteUnavailable, "standing_agent_default_unavailable")
+	}
+	for _, definition := range agents {
+		if definition.DefaultModelBindingID == id {
 			return modelError(seam.CodeConfigConflict, "model_binding_is_standing_agent_default")
 		}
 	}

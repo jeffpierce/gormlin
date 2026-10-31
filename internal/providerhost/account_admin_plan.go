@@ -108,14 +108,14 @@ func (a *AccountAdmin) refuseStandingAgentDefault(ctx context.Context, snapshot 
 	if len(bindings) == 0 {
 		return nil
 	}
-	for agentID := range snapshot.Config.StandingAgentRevisions {
-		definition, err := a.config.ResolveStandingAgent(ctx, seam.ConfigRevisionInt(int64(snapshot.Revision)), seam.OpaqueID(agentID))
-		if err != nil {
-			return accountError(seam.CodeRouteUnavailable, "standing_agent_default_unavailable")
-		}
-		if definition != nil && bindings[string(definition.DefaultModelBindingID)] {
+	agents, refusals, err := a.config.ListStandingAgents(ctx)
+	if err != nil || len(refusals) > 0 {
+		return accountError(seam.CodeRouteUnavailable, "standing_agent_default_unavailable")
+	}
+	for _, definition := range agents {
+		if bindings[string(definition.DefaultModelBindingID)] {
 			a.log.Warn("provider account removal refused: standing agent default", "module", "config", "account_id", accountID,
-				"standing_agent_id", agentID, "model_binding_id", definition.DefaultModelBindingID)
+				"standing_agent_id", definition.StandingAgentID, "model_binding_id", definition.DefaultModelBindingID)
 			return accountError(seam.CodeConfigConflict, "account_is_standing_agent_default")
 		}
 	}
