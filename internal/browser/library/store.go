@@ -20,11 +20,13 @@ type Snapshot struct {
 	Answers   []seam.BrowserAnswerReference
 	// HistoryReadError does not invalidate the independently loaded session.
 	HistoryReadError error
+	// The Palace holds more bookmarks or history than the declared page.
+	BookmarksTruncated, HistoryTruncated bool
 	ClosedAnswers    []string
 }
 
-// Store keeps the browser library. Bookmarks and history are durable plain
-// files (see files.go); the session (tabs, answer references, close fences,
+// Store keeps the browser library. Bookmarks and history are Palace memories
+// in the "bookmarks" and "history" databases; the session (tabs, answer references, close fences,
 // Palace-save intents, forward links) is in-process and ends with the process.
 // A running Gormlin constructs exactly one Store (cmd/gormlin browser
 // ownership) and hands that instance to every reader: a second Store would
@@ -33,6 +35,7 @@ type Store struct {
 	homes *homes.Homes
 	mem   *memory
 	hist  historyCache
+	pal   *palaceLink
 }
 
 type memory struct {
@@ -46,9 +49,9 @@ type memory struct {
 	forwards []AnswerForwardLink
 }
 
-func NewStore(l *homes.Homes) *Store {
+func NewStore(l *homes.Homes, p Palace) *Store {
 	m := &memory{closes: map[string]struct{}{}, palace: map[string]*answerPalaceRow{}}
-	return &Store{homes: l, mem: m}
+	return &Store{homes: l, mem: m, pal: &palaceLink{p: p}}
 }
 
 func (s *Store) usable(what string) error {
@@ -58,7 +61,7 @@ func (s *Store) usable(what string) error {
 	return nil
 }
 
-func (s *Store) Load(_ context.Context) (Snapshot, error) {
+func (s *Store) Load(ctx context.Context) (Snapshot, error) {
 	if err := s.usable("browser library"); err != nil {
 		return Snapshot{}, err
 	}
@@ -73,22 +76,21 @@ func (s *Store) Load(_ context.Context) (Snapshot, error) {
 	}
 	s.mem.mu.Unlock()
 	sort.Strings(out.ClosedAnswers)
-	history, err := s.LoadHistory(context.Background())
+	history, historyTruncated, err := s.LoadHistory(ctx)
 	if err != nil {
 		out.HistoryReadError = err
 	} else {
-		out.History = history
+		out.History, out.HistoryTruncated = history, historyTruncated
 	}
-	marks, err := s.loadBookmarks()
+	marks, marksTruncated, err := s.loadBookmarks(ctx)
 	if err != nil {
 		return Snapshot{}, err
 	}
-	out.Bookmarks = marks
+	out.Bookmarks, out.BookmarksTruncated = marks, marksTruncated
 	return out, nil
 }
 
-// SaveSession keeps tabs and answer references in process, writes bookmarks to
-// their file, and applies the monotonic answer close fence. History is saved
+// SaveSession keeps tabs and answer references in process and applies the monotonic answer close fence. History is saved
 // separately by SaveHistory.
 func (s *Store) SaveSession(_ context.Context, snapshot Snapshot) error {
 	if err := s.usable("browser library"); err != nil {
@@ -104,11 +106,6 @@ func (s *Store) SaveSession(_ context.Context, snapshot Snapshot) error {
 			return fmt.Errorf("browser library: closed tab %d has no id", order)
 		}
 	}
-	for _, mark := range snapshot.Bookmarks {
-		if mark.ID == "" || mark.URL == "" || mark.CreatedAt.IsZero() {
-			return fmt.Errorf("browser library: invalid bookmark")
-		}
-	}
 	for _, id := range snapshot.ClosedAnswers {
 		if id == "" {
 			return fmt.Errorf("browser library: empty answer close id")
@@ -118,9 +115,6 @@ func (s *Store) SaveSession(_ context.Context, snapshot Snapshot) error {
 		if a.ID == "" || a.TabID == "" || a.ConversationID == "" || a.RequestID == "" || a.OperationID == "" || a.ObservedURL == "" || a.State == "" || a.CreatedAt.IsZero() || a.UpdatedAt.IsZero() {
 			return fmt.Errorf("browser library: invalid answer reference")
 		}
-	}
-	if err := s.saveBookmarks(snapshot.Bookmarks); err != nil {
-		return err
 	}
 	m := s.mem
 	m.mu.Lock()
@@ -137,6 +131,6 @@ func (s *Store) SaveSession(_ context.Context, snapshot Snapshot) error {
 			m.answers = append(m.answers, a)
 		}
 	}
-	slog.Default().Debug("browser library session saved", "module", "browser", "tabs", len(m.tabs), "answers", len(m.answers), "bookmarks", len(snapshot.Bookmarks))
+	slog.Default().Debug("browser library session saved", "module", "browser", "tabs", len(m.tabs), "answers", len(m.answers))
 	return nil
 }

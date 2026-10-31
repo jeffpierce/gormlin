@@ -1,0 +1,123 @@
+package library
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"sort"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+type bookmarkRecord struct {
+	ID        string    `json:"id"`
+	URL       string    `json:"url"`
+	Title     string    `json:"title"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+func decodeBookmark(m seam.PalaceMemory) (bookmarkRecord, error) {
+	var r bookmarkRecord
+	if err := json.Unmarshal([]byte(m.Content), &r); err != nil {
+		return r, fmt.Errorf("browser library: bookmark memory %d unreadable: %w", m.ID, err)
+	}
+	if r.ID == "" || r.URL == "" || r.CreatedAt.IsZero() {
+		return r, fmt.Errorf("browser library: bookmark memory %d has no identity", m.ID)
+	}
+	return r, nil
+}
+
+// loadBookmarks returns one page of bookmarks, oldest first, and whether the
+// bookmarks database holds more than the page.
+func (s *Store) loadBookmarks(ctx context.Context) ([]seam.BrowserBookmark, bool, error) {
+	p, err := s.palace(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	rows, truncated, err := recentPage(ctx, p, bookmarksDB)
+	if err != nil {
+		return nil, false, fmt.Errorf("browser library: read bookmarks: %w", err)
+	}
+	out := make([]seam.BrowserBookmark, 0, len(rows))
+	for _, m := range rows {
+		if m.MemoryType != bookmarkType {
+			continue
+		}
+		r, err := decodeBookmark(m)
+		if err != nil {
+			return nil, false, err
+		}
+		out = append(out, seam.BrowserBookmark{ID: r.ID, URL: r.URL, Title: r.Title, CreatedAt: r.CreatedAt})
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if !out[i].CreatedAt.Equal(out[j].CreatedAt) {
+			return out[i].CreatedAt.Before(out[j].CreatedAt)
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out, truncated, nil
+}
+
+// ToggleBookmark removes the bookmark for url when one exists, else creates it.
+// It searches the whole bookmarks database, not the loaded page, so a
+// bookmark outside the page is still found rather than duplicated.
+func (s *Store) ToggleBookmark(ctx context.Context, url, title string) (mark seam.BrowserBookmark, added bool, err error) {
+	if err := s.usable("browser bookmarks"); err != nil {
+		return mark, false, err
+	}
+	if url == "" || len(url) > maxLookupURLBytes {
+		return mark, false, fmt.Errorf("browser bookmarks: address is empty or longer than %d bytes", maxLookupURLBytes)
+	}
+	p, err := s.palace(ctx)
+	if err != nil {
+		return mark, false, err
+	}
+	ctx = writerCtx(ctx)
+	page, err := p.QueryMemories(ctx, seam.PalaceMemoryQuery{Database: bookmarksDB, Text: url, Archive: "all", Limit: pageSize})
+	if err != nil {
+		return mark, false, fmt.Errorf("browser bookmarks: look up address: %w", err)
+	}
+	for _, sum := range page.Memories {
+		if sum.MemoryType != bookmarkType {
+			continue
+		}
+		m, err := p.ReadMemory(ctx, bookmarksDB, sum.ID)
+		if err != nil {
+			return mark, false, fmt.Errorf("browser bookmarks: read memory %d: %w", sum.ID, err)
+		}
+		r, err := decodeBookmark(m)
+		if err != nil {
+			return mark, false, err
+		}
+		if r.URL != url {
+			continue
+		}
+		if err := p.Delete(ctx, bookmarksDB, m.ID); err != nil {
+			return mark, false, fmt.Errorf("browser bookmarks: remove memory %d: %w", m.ID, err)
+		}
+		slog.Default().Info("browser bookmark removed", "module", "browser", "bookmark_id", r.ID, "memory_id", m.ID)
+		return seam.BrowserBookmark{ID: r.ID, URL: r.URL, Title: r.Title, CreatedAt: r.CreatedAt}, false, nil
+	}
+	if page.Total > len(page.Memories) {
+		return mark, false, fmt.Errorf("browser bookmarks: lookup matched %d memories, more than the %d searched", page.Total, pageSize)
+	}
+	title = clipBytes(title, maxTitleBytes)
+	rec := bookmarkRecord{ID: string(seam.NewOpaqueID()), URL: url, Title: title, CreatedAt: time.Now().UTC()}
+	content, err := json.Marshal(rec)
+	if err != nil {
+		return mark, false, err
+	}
+	subject := title
+	if subject == "" {
+		subject = url
+	}
+	saved, err := p.Set(ctx, bookmarksDB, seam.PalaceMemory{MemoryType: bookmarkType, Subject: subject, Content: string(content),
+		Keywords: []string{"bookmark"}, Tags: []string{"bookmark"}})
+	if err != nil {
+		return mark, false, fmt.Errorf("browser bookmarks: save: %w", err)
+	}
+	slog.Default().Info("browser bookmark added", "module", "browser", "bookmark_id", rec.ID, "memory_id", saved.ID)
+	return seam.BrowserBookmark{ID: rec.ID, URL: rec.URL, Title: rec.Title, CreatedAt: rec.CreatedAt}, true, nil
+}

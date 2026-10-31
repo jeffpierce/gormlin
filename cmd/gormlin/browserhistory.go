@@ -82,7 +82,7 @@ func (b *browserWiring) controlHistory(ctx context.Context, cmd bridge.BrowserCo
 	b.historyStatus.ReceiptID = string(seam.NewOpaqueID())
 	b.mu.Unlock()
 	b.postState()
-	entries, readErr := b.libraryStore.LoadHistory(ctx)
+	entries, _, readErr := b.libraryStore.LoadHistory(ctx)
 	b.mu.Lock()
 	if readErr == nil {
 		now := time.Now().UTC()

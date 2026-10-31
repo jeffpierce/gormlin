@@ -137,25 +137,39 @@ func (b *browserWiring) closeTab(ctx context.Context, tabID string) (*seam.Brows
 	return nil, nil
 }
 func (b *browserWiring) toggleBookmark() error {
+	if b.libraryStore == nil {
+		return fmt.Errorf("browser library store unavailable")
+	}
 	b.mu.Lock()
 	tab := b.activeTabLocked()
 	if tab == nil || tab.URL == "" || tab.URL == "about:blank" {
 		b.mu.Unlock()
 		return fmt.Errorf("no bookmarkable observed page")
 	}
-	for i, mark := range b.bookmarks {
-		if mark.URL == tab.URL {
-			b.bookmarks = append(b.bookmarks[:i], b.bookmarks[i+1:]...)
-			b.mu.Unlock()
-			b.postState()
-			b.saveLibrary()
-			return nil
+	url, title := tab.URL, tab.Title
+	b.mu.Unlock()
+	// The Palace write is the toggle; b.bookmarks only mirrors its result.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	mark, added, err := b.libraryStore.ToggleBookmark(ctx, url, title)
+	if err != nil {
+		b.log.Warn("browser bookmark toggle failed", "module", string(seam.ModuleBrowser), "receipt", true, "error", err.Error())
+		return err
+	}
+	b.mu.Lock()
+	kept := b.bookmarks[:0]
+	for _, m := range b.bookmarks {
+		if m.URL != mark.URL {
+			kept = append(kept, m)
 		}
 	}
-	b.bookmarks = append(b.bookmarks, seam.BrowserBookmark{ID: string(seam.NewOpaqueID()), URL: tab.URL, Title: tab.Title, CreatedAt: time.Now().UTC()})
+	b.bookmarks = kept
+	if added {
+		b.bookmarks = append(b.bookmarks, mark)
+	}
 	b.mu.Unlock()
+	b.log.Info("browser bookmark toggled", "module", string(seam.ModuleBrowser), "receipt", true, "bookmark_id", mark.ID, "added", added)
 	b.postState()
-	b.saveLibrary()
 	return nil
 }
 func (b *browserWiring) setTabPinned(tabID string, pinned bool) error {
