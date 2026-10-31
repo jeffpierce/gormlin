@@ -191,10 +191,11 @@ func (s *Service) ListArchived() (ArchivedPage, error) {
 }
 
 func (s *Service) done(action string, job jobfiles.Job, by string) {
-	s.log.Info("job lifecycle action", "module", "jobs", "action", action, "job_id", job.ID, "kind", job.Kind, "title", job.Title, "by", by)
+	s.log.Info("job lifecycle action", "module", "jobs", "receipt", true, "action", action, "job_id", job.ID, "kind", job.Kind, "title", job.Title, "by", by)
 }
 
 func (s *Service) fail(action, id, by string, err error) error {
-	s.log.Warn("job lifecycle action refused", "module", "jobs", "action", action, "job_id", id, "by", by, "cause", err.Error())
+	// The refusal is returned to the caller, who shows it; it is not a host fault, so it does not count as a warning.
+	s.log.Info("job lifecycle action refused", "module", "jobs", "receipt", true, "action", action, "job_id", id, "by", by, "cause", err.Error())
 	return err
 }

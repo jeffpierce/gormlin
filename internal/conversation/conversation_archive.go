@@ -48,12 +48,13 @@ func refuseBusyOrStanding(ctx context.Context, id seam.OpaqueID, action string) 
 }
 
 func (s *Store) logArchive(past string, cmd seam.ConversationArchiveCommand, rep seam.ConversationArchiveReply, extra ...any) {
-	s.log.Info("conversation: "+past, append([]any{"module", "conversation", "conversation_id", cmd.ConversationID,
-		"kind", rep.Kind, "title", rep.Title, "by", cmd.By, "catalog_revision", hub.catalogRevision()}, extra...)...)
+	s.log.Info("conversation: "+past, append([]any{"module", "conversation", "receipt", true, "conversation_id", cmd.ConversationID,
+		"kind", rep.Kind, "by", cmd.By, "catalog_revision", hub.catalogRevision()}, extra...)...)
 }
 
 func (s *Store) refuseArchive(action string, cmd seam.ConversationArchiveCommand, err error) (seam.ConversationArchiveReply, error) {
-	s.log.Warn("conversation: "+action+" refused", "module", "conversation", "conversation_id", cmd.ConversationID,
+	// The refusal is returned to the caller, who shows it; it is not a host fault.
+	s.log.Info("conversation: "+action+" refused", "module", "conversation", "receipt", true, "conversation_id", cmd.ConversationID,
 		"by", cmd.By, "cause", err.Error())
 	return seam.ConversationArchiveReply{}, err
 }
