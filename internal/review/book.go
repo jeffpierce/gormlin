@@ -10,14 +10,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/filestore"
+	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// reviewFolder holds one file per run: the run's review changesets (proposal,
-// state, revert fields, run-effect journal, run-set captures). The folder is
-// review-owned and deliberately not "jobs/", which the job listing scans.
-const reviewFolder = "review"
+// Each DAG run keeps its review changesets (proposal, state, revert fields,
+// run-effect journal, run-set captures) in jobs/<run_id>.review, a sidecar of
+// the run's job file, so archiving or deleting the run carries them along.
 
 type proposalRow struct {
 	Seq         int64           `json:"seq"`
@@ -58,12 +57,12 @@ type runFile struct {
 	Captures  []*captureRow  `json:"captures,omitempty"`
 }
 
-// book is the review package's whole state: loaded once from the per-run files
-// and then mutated only under mu, with every touched run rewritten before the
-// mutating call returns.
+// book is the review package's whole state: loaded once from the active runs'
+// review sidecars and then mutated only under mu, with every touched run
+// rewritten before the mutating call returns.
 type book struct {
 	mu        sync.Mutex
-	files     *filestore.Store
+	jobs      *jobfiles.Store
 	log       *slog.Logger
 	loaded    bool
 	seq       int64
@@ -73,12 +72,14 @@ type book struct {
 	dirty     map[string]struct{}
 }
 
-func newBook(files *filestore.Store, log *slog.Logger) *book {
-	return &book{files: files, log: log, dirty: map[string]struct{}{}}
+func newBook(jobs *jobfiles.Store, log *slog.Logger) *book {
+	return &book{jobs: jobs, log: log, dirty: map[string]struct{}{}}
 }
 
 // with runs fn with the book locked and loaded; any run fn marked dirty is
 // written before with returns, and a failed write is returned to the caller.
+// Only active runs load, once: a run archived before that load is not in
+// memory, and the book does not reread a run that is unarchived later.
 func (b *book) with(fn func() error) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -96,18 +97,18 @@ func (b *book) load() error {
 	if b.loaded {
 		return nil
 	}
-	names, err := b.files.List(reviewFolder, ".json")
+	runs, err := b.jobs.ListSidecars(jobfiles.ReviewExt)
 	if err != nil {
 		return err
 	}
-	for _, name := range names {
+	for _, run := range runs {
 		var file runFile
-		if err := b.files.ReadJSON(reviewFolder+"/"+name, &file); err != nil {
-			return fmt.Errorf("review: run file %s is unreadable: %w", name, err)
+		if err := b.jobs.ReadSidecar(run, jobfiles.ReviewExt, &file); err != nil {
+			return fmt.Errorf("review: run %s review file is unreadable: %w", run, err)
 		}
 		for _, row := range file.Proposals {
 			if err := row.Proposal.verifyOrigin(); err != nil {
-				return fmt.Errorf("review: run file %s holds an invalid proposal: %w", name, err)
+				return fmt.Errorf("review: run %s holds an invalid proposal: %w", run, err)
 			}
 			b.proposals = append(b.proposals, row)
 			if row.Seq > b.seq {
@@ -120,7 +121,7 @@ func (b *book) load() error {
 	sort.SliceStable(b.proposals, func(i, j int) bool { return b.proposals[i].Seq < b.proposals[j].Seq })
 	sort.SliceStable(b.actions, func(i, j int) bool { return b.actions[i].CreatedAt.Before(b.actions[j].CreatedAt) })
 	b.loaded = true
-	b.log.Debug("review runs loaded", "module", "review", "files", len(names), "proposals", len(b.proposals), "actions", len(b.actions))
+	b.log.Debug("review runs loaded", "module", "review", "runs", len(runs), "proposals", len(b.proposals), "actions", len(b.actions))
 	return nil
 }
 
@@ -143,15 +144,15 @@ func (b *book) flush() error {
 				file.Captures = append(file.Captures, c)
 			}
 		}
-		if err := b.files.WriteJSON(reviewFolder+"/"+run+".json", file); err != nil {
-			b.log.Error("review run file write failed", "module", "review", "run_id", run, "cause", err.Error())
+		if err := b.jobs.WriteSidecar(run, jobfiles.ReviewExt, file); err != nil {
+			b.log.Error("review run sidecar write failed", "module", "review", "run_id", run, "cause", err.Error())
 			if first == nil {
 				first = fmt.Errorf("review: retain run %s: %w", run, err)
 			}
 			continue
 		}
 		delete(b.dirty, run)
-		b.log.Debug("review run file written", "module", "review", "run_id", run, "proposals", len(file.Proposals), "actions", len(file.Actions))
+		b.log.Debug("review run sidecar written", "module", "review", "run_id", run, "proposals", len(file.Proposals), "actions", len(file.Actions))
 	}
 	return first
 }

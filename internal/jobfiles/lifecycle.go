@@ -23,9 +23,9 @@ func (s *Store) LogPath(id string) (string, error) {
 		return "", err
 	}
 	if _, err := s.readArchived(id); err == nil {
-		return ArchiveFolder + "/" + id + ".log", nil
+		return ArchiveFolder + "/" + id + LogExt, nil
 	}
-	return Folder + "/" + id + ".log", nil
+	return Folder + "/" + id + LogExt, nil
 }
 
 func (s *Store) readArchived(id string) (Job, error) {
@@ -47,7 +47,7 @@ func refuseLive(job Job, action string) error {
 	return nil
 }
 
-// Archive moves the job's file and log into jobs/archive/.
+// Archive moves the job's file and every sidecar into jobs/archive/.
 func (s *Store) Archive(id string) error {
 	job, err := s.Read(id)
 	if err != nil {
@@ -81,15 +81,19 @@ func (s *Store) Unarchive(id string) error {
 	return nil
 }
 
-// move renames <from>/<id>.json and its log, if any, to the other folder.
+// move renames <from>/<id>.json and each sidecar that exists to the other
+// folder. The job file moves first, so a failed move leaves no sidecar behind
+// a job that is still active.
 func (s *Store) move(id, from, to string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.files.Move(from+"/"+id+".json", to+"/"+id+".json"); err != nil {
 		return fmt.Errorf("move job %s: %w", id, err)
 	}
-	if err := s.files.Move(from+"/"+id+".log", to+"/"+id+".log"); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("move job %s log: %w", id, err)
+	for _, ext := range Sidecars {
+		if err := s.files.Move(from+"/"+id+ext, to+"/"+id+ext); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("move job %s %s: %w", id, ext, err)
+		}
 	}
 	if s.active != nil && from == Folder {
 		delete(s.active, id)
@@ -97,8 +101,9 @@ func (s *Store) move(id, from, to string) error {
 	return nil
 }
 
-// Delete removes a job's file and log, active or archived. It is always an
-// operator or agent action (by names who); nothing deletes jobs on its own.
+// Delete removes a job's file and every sidecar, active or archived. It is
+// always an operator or agent action (by names who); nothing deletes jobs on
+// its own.
 func (s *Store) Delete(id, by string) error {
 	job, err := s.Read(id)
 	folder := Folder
@@ -117,8 +122,10 @@ func (s *Store) Delete(id, by string) error {
 	if err := s.files.Remove(folder + "/" + id + ".json"); err != nil {
 		return err
 	}
-	if err := s.files.Remove(folder + "/" + id + ".log"); err != nil {
-		return err
+	for _, ext := range Sidecars {
+		if err := s.files.Remove(folder + "/" + id + ext); err != nil {
+			return err
+		}
 	}
 	if s.active != nil {
 		delete(s.active, id)

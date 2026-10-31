@@ -41,7 +41,7 @@ func NewStore(db *homes.Homes, workers WorkerQualifier, log *slog.Logger) *Store
 	}
 	s := &Store{workers: workers, log: log}
 	if db != nil {
-		s.book = newBook(db.Files, log)
+		s.book = newBook(db.Jobs, log)
 	}
 	return s
 }
