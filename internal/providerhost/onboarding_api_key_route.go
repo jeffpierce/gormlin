@@ -44,15 +44,11 @@ func NewAPIKeyConnector(db *homes.Homes, authority *config.Authority, resources 
 				if errors.As(err, &material) {
 					cause = material.Cause
 				}
-				code := seam.CodeCredentialUnavailable
-				if cause == "api_key_material_storage_unavailable" || cause == "api_key_material_insert_failed" || cause == "api_key_material_commit_unknown" {
-					code = seam.CodeLedgerBusy
-				}
 				var errno syscall.Errno
 				errors.As(err, &errno)
 				admin.log.Warn("api key material effect failed", "module", "providerhost", "command_id", request.CommandID,
 					"cause", cause, "errno", int(errno))
-				return &apiKeyMaterialFailure{apiKeyRefusal(code, cause, seam.RefusalCredentialUnavailable), err}
+				return &apiKeyMaterialFailure{apiKeyRefusal(seam.CodeCredentialUnavailable, cause, seam.RefusalCredentialUnavailable), err}
 			}
 			if list != nil {
 				var err error

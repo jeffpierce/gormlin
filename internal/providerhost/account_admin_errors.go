@@ -44,7 +44,7 @@ func accountErrorMessage(code seam.Code, cause, message string) error {
 	switch code {
 	case seam.CodeProtocolUnqualified:
 		refusal = seam.RefusalMalformedRequest
-	case seam.CodeRouteUnavailable, seam.CodeLedgerBusy:
+	case seam.CodeRouteUnavailable:
 		refusal = seam.RefusalDependencyUnavailable
 	case seam.CodeCancelled:
 		refusal = seam.RefusalCancelled

@@ -123,31 +123,25 @@ func (a *Authority) recordNonCompleted(job *dispatchJob, actualBinding *seam.Bin
 		partial := retainedPartial(job.partialContent, job.partialToolCalls, typedErr)
 		result.Response = &partial
 		result.PartialCommitted = true
-		for attempt := 0; attempt < 4; attempt++ {
-			commit, err := a.store.CommitPartial(context.Background(), result, receipt, cmd.Input)
-			if err == nil {
-				result.ConversationHeadID = commit.HeadID
-				result.ConversationGeneration = commit.Generation
-				log.Info("message: partial committed", "decision_point", "commit", "outcome", wireOutcome,
-					"head_generation", commit.Generation, "partial_committed", true, "receipt", true)
-				a.emitResultAndError(job, result, &typedErr, log)
-				a.finalize(job, wireOutcome, typedErr.Code)
-				return
-			}
-			log.Warn("message: partial commit failed", "decision_point", "commit", "attempt", attempt+1,
-				"cause_type", typedCauseType(err), "partial_committed", false)
-			if attempt == 3 || !isStoreBusy(err) {
-				result.PartialCommitted = false
-				result.ConversationHeadID = cmd.ConversationHeadID
-				result.ConversationGeneration = cmd.ExpectedConversationGeneration
-				typedErr.UnderlyingCause.CauseChain = append(typedErr.UnderlyingCause.CauseChain, "partial_commit_failed: "+typedCauseType(err))
-				typedErr.Message += " Partial work could not be saved locally."
-				result.Error = &typedErr
-				receipt.Error = &typedErr
-				break
-			}
-			time.Sleep(time.Duration(1<<attempt) * 25 * time.Millisecond)
+		commit, err := a.store.CommitPartial(context.Background(), result, receipt, cmd.Input)
+		if err == nil {
+			result.ConversationHeadID = commit.HeadID
+			result.ConversationGeneration = commit.Generation
+			log.Info("message: partial committed", "decision_point", "commit", "outcome", wireOutcome,
+				"head_generation", commit.Generation, "partial_committed", true, "receipt", true)
+			a.emitResultAndError(job, result, &typedErr, log)
+			a.finalize(job, wireOutcome, typedErr.Code)
+			return
 		}
+		log.Warn("message: partial commit failed", "decision_point", "commit",
+			"cause_type", typedCauseType(err), "partial_committed", false)
+		result.PartialCommitted = false
+		result.ConversationHeadID = cmd.ConversationHeadID
+		result.ConversationGeneration = cmd.ExpectedConversationGeneration
+		typedErr.UnderlyingCause.CauseChain = append(typedErr.UnderlyingCause.CauseChain, "partial_commit_failed: "+typedCauseType(err))
+		typedErr.Message += " Partial work could not be saved locally."
+		result.Error = &typedErr
+		receipt.Error = &typedErr
 	}
 
 	if err := a.recordTerminal(receipt, result); err != nil {

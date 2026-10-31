@@ -23,7 +23,7 @@ func typedErrorFromJournal(err error) seam.TypedError {
 	if errors.As(err, &pointer) && pointer != nil {
 		return *pointer
 	}
-	return seam.TypedError{Code: seam.CodeLedgerBusy, Phase: seam.PhaseCommit,
+	return seam.TypedError{Code: seam.CodeDispatchJournalFailed, Phase: seam.PhaseCommit,
 		Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever,
 		Resumption: seam.ResumptionReconcileBeforeRetry, Presentation: seam.PresentationOperatorAttention,
 		Message: "dispatch journal admission failed", UnderlyingCause: seam.UnderlyingCause{

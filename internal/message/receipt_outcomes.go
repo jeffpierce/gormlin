@@ -6,11 +6,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func isStoreBusy(err error) bool {
-	var typed seam.TypedError
-	return errors.As(err, &typed) && typed.Code == seam.CodeLedgerBusy
-}
-
 func typedCauseType(err error) string {
 	var typed seam.TypedError
 	if errors.As(err, &typed) {

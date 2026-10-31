@@ -19,7 +19,7 @@ const unknownOutcome = (value: unknown) => {
     if (typeof nested.type === 'string' && /commit_unknown|unconfirmed|readback_unavailable|reconcile/.test(nested.type))
         return true;
     return !(typeof error.code === 'string' && error.code.startsWith('ERR-')
-        && !['ERR-LEDGER-BUSY', 'ERR-HOST-STARTING', 'ERR-ROUTE-UNAVAILABLE'].includes(error.code));
+        && !['ERR-HOST-STARTING', 'ERR-ROUTE-UNAVAILABLE'].includes(error.code));
 };
 /** Exact Connect intent and pasted secret live only in this mounted setup session. */
 export function useOnboardingAPIKeys(connect: APIKeyConnector | undefined, freshSetup = false, cancelConnection?: CancelConnection) {
