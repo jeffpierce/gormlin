@@ -83,3 +83,14 @@ var refusalByCode = map[seam.Code]seam.RefusalCause{
 func refusalForCode(code seam.Code) seam.RefusalCause {
 	return refusalByCode[code].Wire()
 }
+
+// stateRefusals are the causes a correct host returns to a well-formed request
+// because of the current state: busy, stale, conflicting, missing, held by
+// policy, refused by the far side, cancelled or closing. replyErrorCause logs
+// them as receipts rather than warnings; a warning means a host or page fault.
+var stateRefusals = map[seam.RefusalCause]bool{
+	seam.RefusalBusy: true, seam.RefusalQueueFull: true, seam.RefusalHostClosed: true,
+	seam.RefusalGenerationStale: true, seam.RefusalRevisionConflict: true, seam.RefusalTargetNotFound: true,
+	seam.RefusalCredentialUnavailable: true, seam.RefusalAuthRejected: true, seam.RefusalPolicyHold: true,
+	seam.RefusalProviderUnavailable: true, seam.RefusalRateLimited: true, seam.RefusalCancelled: true,
+}

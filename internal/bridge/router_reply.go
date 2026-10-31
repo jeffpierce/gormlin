@@ -33,12 +33,19 @@ func (r *Router) replyTypedError(env Envelope, err error, fallback seam.Code, ms
 
 // replyErrorCause is the single shaping point for a bridge error reply. cause is
 // a classification only: seam drops anything unregistered, and the log carries
-// the same value so a refusal is diagnosable without reading the page.
+// the same value so a refusal is diagnosable without reading the page. A
+// refusal the host gives a well-formed request in the current state is an Info
+// receipt; every other cause, unclassified included, is a fault and a warning.
 func (r *Router) replyErrorCause(env Envelope, code seam.Code, msg string, cause seam.RefusalCause, log *slog.Logger) {
 	wire := cause.Wire()
-	log.Warn("bridge: reply error", "module", string(seam.ModuleBridge), "schema", SchemaBridgeError,
+	attrs := []any{"module", string(seam.ModuleBridge), "schema", SchemaBridgeError,
 		"code", string(code), "cause_type", string(wire), "correlation_id", env.CorrelationID,
-		"kind_seen", string(env.Kind), "schema_version_seen", env.SchemaVersion)
+		"kind_seen", string(env.Kind), "schema_version_seen", env.SchemaVersion}
+	if stateRefusals[wire] {
+		log.Info("bridge: reply refusal", append(attrs, "receipt", true)...)
+	} else {
+		log.Warn("bridge: reply error", attrs...)
+	}
 	kind, payload := ErrorReplyCause(env.CorrelationID, code, msg, wire, env)
 	r.post(kind, payload, env.CorrelationID)
 }
