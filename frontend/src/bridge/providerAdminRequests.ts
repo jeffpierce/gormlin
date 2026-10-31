@@ -52,7 +52,7 @@ const parseSignIn = (x: JsonObject) => {
     ...(state === undefined ? {} : { sign_in_state: state }),
     ...optionalField(x, 'sign_in_login', optionalText), ...optionalField(x, 'sign_in_login_since', optionalText),
     ...optionalField(x, 'sign_in_previous_login', optionalText), ...optionalField(x, 'sign_in_login_changed_at', optionalText),
-    ...optionalField(x, 'sign_in_notice', optionalText), ...(cause === undefined ? {} : { sign_in_notice_cause: cause }),
+    ...optionalField(x, 'sign_in_notice', optionalText), ...optionalField(x, 'access_expires_at', optionalText), ...optionalField(x, 'expiry_cause', optionalText), ...(cause === undefined ? {} : { sign_in_notice_cause: cause }),
   };
 };
 

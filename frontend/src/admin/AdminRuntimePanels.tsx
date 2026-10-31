@@ -16,6 +16,8 @@ import { PalaceToolFacesSettings } from './PalaceToolFacesSettings';
 import { PalaceProfilesSettings } from './PalaceProfilesSettings';
 import { MCPServersSettings } from './MCPServersSettings';
 import { DiscordAdminPanel } from './DiscordAdminPanel';
+import { useSessionTokens, sessionTokenText } from './useSessionTokens';
+import { credentialExpiryText } from './credentialExpiry';
 import { useAddAccount } from './useAddAccount';
 import { adminErrorText } from './adminErrorText';
 import './providerAccounts.css';
@@ -86,12 +88,13 @@ export function SessionsAdminPanel({ ready, conversationId, onResumeConversation
     finally { setCatalogBusy(false); }
   }, [client]);
   useEffect(() => { void loadCatalog(); }, [loadCatalog]);
+  const sessionTokens = useSessionTokens(client);
   const agents = config?.standing_agents.filter((agent) => agent.enabled) ?? [];
   const selectedEntry = catalog?.conversations.find((entry) => entry.conversation_id === conversationId);
   const selectedOwner = selectedEntry === undefined
     ? (conversationId ? 'Not observed in the current catalog page' : 'No GUI selection observed')
     : `${selectedEntry.standing_agent_id} · ${selectedEntry.title || 'Untitled conversation'}`;
-  return <section className="adminView__section" aria-labelledby="admin-sessions-heading"><header className="adminView__pageHeader"><h1 id="admin-sessions-heading">Sessions</h1><p>GUI selection, canonical per-agent routes, and session startup policy from the live host authority.</p></header>{error && <Notice>{error}</Notice>}<div className="adminRuntime__card"><dl><dt>Startup mode</dt><dd>{config?.general.session_mode || 'Unavailable'}</dd><dt>Attached standing agent</dt><dd>{ready?.standing.standing_agent_id || 'Unavailable'}</dd><dt>GUI-selected conversation</dt><dd><code>{conversationId || 'Unavailable'}</code></dd><dt>Selected conversation owner</dt><dd>{selectedOwner}</dd><dt>Attached conversation</dt><dd><code>{ready?.standing.conversation_id || 'Unavailable'}</code></dd><dt>Enabled agents</dt><dd>{config ? agents.length : 'Unavailable'}</dd><dt>Catalog revision</dt><dd>{catalog?.catalog_revision ?? 'Unavailable'}</dd></dl>{conversationId && onResumeConversation && <button type="button" onClick={() => void onResumeConversation(conversationId)}>Open selected conversation</button>}</div><div className="adminRuntime__card"><div className="adminRuntime__cardHeader"><h2>Conversation catalog</h2><button type="button" onClick={() => void loadCatalog()} disabled={catalogBusy}>{catalogBusy ? 'Refreshing…' : 'Refresh catalog'}</button></div>{catalogError && <Notice>{catalogError}</Notice>}{!catalog && !catalogError && <Notice>Reading durable conversation catalog…</Notice>}{catalog && catalog.conversations.length === 0 ? <Notice>No durable conversations are recorded.</Notice> : catalog && <ul className="adminRuntime__list">{catalog.conversations.map((entry) => <li key={entry.conversation_id}><strong>{entry.title || 'Untitled conversation'}</strong><span><code>{entry.conversation_id}</code> · generation {entry.generation}</span><span>{entry.is_current_agent_main ? `Canonical Main · ${entry.standing_agent_id}` : `Agent ${entry.standing_agent_id} · not canonical Main`}{entry.conversation_id === conversationId ? ' · GUI selected' : ''}</span>{onResumeConversation && <button type="button" onClick={() => void onResumeConversation(entry.conversation_id)}>Resume</button>}</li>)}</ul>}</div><Notice>Durable catalog entries are available from the conversation authority. Per-session provider activity gauges are not part of that contract; Usage remains the live aggregate authority.</Notice></section>;
+  return <section className="adminView__section" aria-labelledby="admin-sessions-heading"><header className="adminView__pageHeader"><h1 id="admin-sessions-heading">Sessions</h1><p>GUI selection, canonical per-agent routes, and session startup policy from the live host authority.</p></header>{error && <Notice>{error}</Notice>}<div className="adminRuntime__card"><dl><dt>Startup mode</dt><dd>{config?.general.session_mode || 'Unavailable'}</dd><dt>Attached standing agent</dt><dd>{ready?.standing.standing_agent_id || 'Unavailable'}</dd><dt>GUI-selected conversation</dt><dd><code>{conversationId || 'Unavailable'}</code></dd><dt>Selected conversation owner</dt><dd>{selectedOwner}</dd><dt>Attached conversation</dt><dd><code>{ready?.standing.conversation_id || 'Unavailable'}</code></dd><dt>Enabled agents</dt><dd>{config ? agents.length : 'Unavailable'}</dd><dt>Catalog revision</dt><dd>{catalog?.catalog_revision ?? 'Unavailable'}</dd></dl>{conversationId && onResumeConversation && <button type="button" onClick={() => void onResumeConversation(conversationId)}>Open selected conversation</button>}</div><div className="adminRuntime__card"><div className="adminRuntime__cardHeader"><h2>Conversation catalog</h2><button type="button" onClick={() => { void loadCatalog(); void sessionTokens.reload(); }} disabled={catalogBusy}>{catalogBusy ? 'Refreshing…' : 'Refresh catalog'}</button></div>{catalogError && <Notice>{catalogError}</Notice>}{sessionTokens.error && <Notice>{sessionTokens.error}</Notice>}{!catalog && !catalogError && <Notice>Reading durable conversation catalog…</Notice>}{catalog && catalog.conversations.length === 0 ? <Notice>No durable conversations are recorded.</Notice> : catalog && <ul className="adminRuntime__list">{catalog.conversations.map((entry) => <li key={entry.conversation_id}><strong>{entry.title || 'Untitled conversation'}</strong><span><code>{entry.conversation_id}</code> · generation {entry.generation}</span><span>{entry.is_current_agent_main ? `Canonical Main · ${entry.standing_agent_id}` : `Agent ${entry.standing_agent_id} · not canonical Main`}{entry.conversation_id === conversationId ? ' · GUI selected' : ''}</span><span>{sessionTokenText(sessionTokens.tokens, entry.conversation_id)}</span>{onResumeConversation && <button type="button" onClick={() => void onResumeConversation(entry.conversation_id)}>Resume</button>}</li>)}</ul>}</div><Notice>Durable catalog entries are available from the conversation authority. Token figures come from the usage authority; Usage remains the live aggregate view.</Notice></section>;
 }
 
 export function IntegrationsAdminPanel({ client, topology, ready }: RuntimePanelProps) {
@@ -135,6 +138,7 @@ function credentialRow(credential: ProviderTopologyCredential, view: ProviderTop
     provider: vendor?.label || providerName(route?.route_type_id ?? ''),
     label: account?.label ?? credential.credential_reference_id,
     kind: routeKind(route?.route_type_id ?? ''),
+    ...(credentialExpiryText(credential) ? { expiresAt: credentialExpiryText(credential) } : {}),
     ...(unavailable ? {cause:unavailable.unavailable_message??unavailable.unavailable_cause} : {}),
   };
 }
@@ -171,7 +175,7 @@ export function CredentialsAdminPanel({ client, topology }: RuntimePanelProps) {
           <strong>{row.provider}</strong>
           <span>{row.label}{row.kind ? ` · ${row.kind}` : ''}</span>
           {row.cause && <span className="providerAccounts__cause">{row.cause}</span>}
-          {row.expiresAt && <span>Expires {row.expiresAt}</span>}
+          {row.expiresAt && <span>{row.expiresAt}</span>}
         </li>)}
       </ul>}
     </>}
