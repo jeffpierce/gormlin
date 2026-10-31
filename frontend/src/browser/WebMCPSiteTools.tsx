@@ -33,6 +33,8 @@ export function WebMCPSiteTools(): ReactElement | null {
   if (!view) return null;
   const close = (): void => { setOpen(false); setMessage(null); button.current?.focus(); };
   const tab = view.state?.active ?? null;
+  // A tab with nothing to report (for example a data: URL) has no site tools to show, so the button is not drawn.
+  if (tab?.registry_state === 'none') return null;
   const unavailable = view.error !== null && view.state === null;
   const label = unavailable ? 'Site tools: host unavailable' : `Site tools (${tab?.tools.length ?? 0})`;
 
