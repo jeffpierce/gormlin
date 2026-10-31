@@ -38,7 +38,12 @@ func parseTarget(raw json.RawMessage) (target, error) {
 	}
 	u, err := url.Parse(text)
 	if err != nil {
-		return target{}, fmt.Errorf("url is not valid: %w", err)
+		// url.Error embeds the whole raw URL; carry only its reason.
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err
+		}
+		return target{}, fmt.Errorf("url is not valid: %v", err)
 	}
 	scheme := strings.ToLower(u.Scheme)
 	if scheme != "http" && scheme != "https" {

@@ -37,33 +37,38 @@ func (g *gate) acquire(ctx context.Context) (release func(), waited time.Duratio
 	}
 	depth = g.waiting
 	g.waiting++
-	slot := begin
-	if g.next.After(slot) {
-		slot = g.next
-	}
-	g.next = slot.Add(startInterval)
 	g.mu.Unlock()
 	leave := func() {
 		g.mu.Lock()
 		g.waiting--
 		g.mu.Unlock()
 	}
+	// Take a running slot first, then reserve the start time, so a burst of
+	// waiters released together cannot start inside the same interval.
+	select {
+	case g.running <- struct{}{}:
+	case <-ctx.Done():
+		leave()
+		return nil, time.Since(begin), depth, ctx.Err()
+	}
+	g.mu.Lock()
+	slot := time.Now()
+	if g.next.After(slot) {
+		slot = g.next
+	}
+	g.next = slot.Add(startInterval)
+	g.mu.Unlock()
 	if wait := time.Until(slot); wait > 0 {
 		timer := time.NewTimer(wait)
 		select {
 		case <-timer.C:
 		case <-ctx.Done():
 			timer.Stop()
+			<-g.running
 			leave()
 			return nil, time.Since(begin), depth, ctx.Err()
 		}
 	}
-	select {
-	case g.running <- struct{}{}:
-		leave()
-		return func() { <-g.running }, time.Since(begin), depth, nil
-	case <-ctx.Done():
-		leave()
-		return nil, time.Since(begin), depth, ctx.Err()
-	}
+	leave()
+	return func() { <-g.running }, time.Since(begin), depth, nil
 }
