@@ -118,9 +118,6 @@ func TestAuditReachesTheServiceAndReturnsItsReplyVerbatim(t *testing.T) {
 	if err := json.Unmarshal([]byte(result.Content), &out); err != nil {
 		t.Fatalf("unmarshal rendered result: %v; content = %s", err, result.Content)
 	}
-	if !out.UntrustedData {
-		t.Error("the result is not marked untrusted_data")
-	}
 	if out.Audit.Generation.Sequence != 9 || out.Audit.Generation.Digest != "feed1234" ||
 		out.Audit.MissingVector != 7 || out.Audit.Embedded != 113 ||
 		out.Audit.Authority.Excluded != 1 || out.Audit.Authority.Collapse != "ok" ||

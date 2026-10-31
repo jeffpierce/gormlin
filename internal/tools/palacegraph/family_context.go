@@ -35,15 +35,13 @@ type contextProvenance struct {
 }
 
 type contextResult struct {
-	Context       seam.PalaceGraphContextReply `json:"context"`
-	Provenance    contextProvenance            `json:"provenance"`
-	UntrustedData bool                         `json:"untrusted_data"`
+	Context    seam.PalaceGraphContextReply `json:"context"`
+	Provenance contextProvenance            `json:"provenance"`
 }
 
 type expandResult struct {
-	Expansion     seam.PalaceGraphExpandReply `json:"expansion"`
-	Provenance    contextProvenance           `json:"provenance"`
-	UntrustedData bool                        `json:"untrusted_data"`
+	Expansion  seam.PalaceGraphExpandReply `json:"expansion"`
+	Provenance contextProvenance           `json:"provenance"`
 }
 
 // contextAction answers `context`. A nil service refuses with
@@ -71,7 +69,7 @@ func contextAction(ctx context.Context, service seam.PalaceGraphContextService, 
 		return tools.ToolResult{}, serviceError(callErr)
 	}
 	return boundedJSON(contextResult{Context: reply,
-		Provenance: contextProvenanceOf(reply.Generation, reply.ObservedAt), UntrustedData: true})
+		Provenance: contextProvenanceOf(reply.Generation, reply.ObservedAt)})
 }
 
 // expandAction answers `expand`. The two caps are the caller's explicit numbers
@@ -99,7 +97,7 @@ func expandAction(ctx context.Context, service seam.PalaceGraphContextService, a
 		return tools.ToolResult{}, serviceError(callErr)
 	}
 	return boundedJSON(expandResult{Expansion: reply,
-		Provenance: contextProvenanceOf(reply.Generation, reply.ObservedAt), UntrustedData: true})
+		Provenance: contextProvenanceOf(reply.Generation, reply.ObservedAt)})
 }
 
 func contextProvenanceOf(generation seam.PalaceGraphGeneration, observedAt string) contextProvenance {

@@ -96,8 +96,7 @@ type PalaceCitationsDrift struct {
 // (owned elsewhere, later) needs to know which database each Missing/Extra
 // posting belongs to. Every reply carries its exact scope and the Generation
 // of each database it was computed from, so a scoped answer is never read as
-// a palace-wide one, and marks its payload untrusted_data because postings
-// are derived from memory text.
+// a palace-wide one.
 type PalaceCitationsReply struct {
 	Action       string                      `json:"action"`
 	Forward      []PalaceCitationsPosting    `json:"forward,omitempty"`
@@ -112,5 +111,4 @@ type PalaceCitationsReply struct {
 	// rows were read. It is a separately observed stamp, not an atomic join with
 	// the per-database Generations.
 	CrosslinkRevision *uint64 `json:"crosslink_revision,omitempty"`
-	UntrustedData     bool    `json:"untrusted_data"`
 }

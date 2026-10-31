@@ -48,9 +48,7 @@ type CatalogService interface {
 }
 
 // databasesResult is the catalog as served: the catalogued names with their
-// description and creation time, the configured default, and the count. Marked
-// untrusted data like every other result from this family, because a database
-// description is operator/agent-authored text.
+// description and creation time, the configured default, and the count.
 type databasesResult struct {
 	Databases                  []seam.PalaceDatabase `json:"databases"`
 	DefaultDatabase            string                `json:"default_database"`
@@ -59,7 +57,6 @@ type databasesResult struct {
 	EffectiveDatabaseAvailable bool                  `json:"effective_database_available"`
 	Total                      int                   `json:"total"`
 	Provenance                 provenance            `json:"provenance"`
-	UntrustedData              bool                  `json:"untrusted_data"`
 }
 
 // listDatabases answers the catalog read. An unreadable catalog is
@@ -102,5 +99,5 @@ func listDatabases(ctx context.Context, service seam.PalaceMemoryService) (tools
 	entries = visible
 	return boundedJSON(databasesResult{Databases: entries, DefaultDatabase: defaultDatabase,
 		EffectiveDatabase: effective, EffectiveDatabaseSource: source, EffectiveDatabaseAvailable: available,
-		Total: len(entries), Provenance: provenance{Database: effective}, UntrustedData: true})
+		Total: len(entries), Provenance: provenance{Database: effective}})
 }

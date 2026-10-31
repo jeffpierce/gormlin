@@ -4,9 +4,7 @@
 // wire types are this package's own, since W has no internal/mcp; Start now
 // returns a Listening carrying the address it bound, so its call sites read
 // `.Stop` rather than a bare stop func.
-// divergences: the result-key rows gain `_meta`, because
-// palace-tool-face.v1.md requires every result this face returns to be marked
-// untrusted data and the quarry had no such marking. The assertion that
+// The assertion that
 // matters to the ported test — no `resultType` key, on any of the three
 // response shapes — is kept exactly.
 package toolface
@@ -171,9 +169,7 @@ func TestUnknownMethod_StaysHTTP200_Ticket80Deferral(t *testing.T) {
 
 // TestHTTP_ResultKeys guards the live-wire claim the quarry's ticket #80 made:
 // the server must emit no `resultType` key on any of its three response
-// shapes. The key sets carry `_meta` because this face marks every result it
-// returns as untrusted data (palace-tool-face.v1.md); the quarry's rows were
-// ["tools"], ["content"] and ["content","isError"].
+// shapes.
 func TestHTTP_ResultKeys(t *testing.T) {
 	failing := fakeFamily{
 		name: "config_reload",
@@ -190,8 +186,8 @@ func TestHTTP_ResultKeys(t *testing.T) {
 		wantKeys []string
 	}{
 		{"tools/list", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, []string{"tools"}},
-		{"tools/call ok", `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"notify","arguments":{"msg":"hi"}}}`, []string{"_meta", "content"}},
-		{"tools/call error", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"config_reload","arguments":{}}}`, []string{"_meta", "content", "isError"}},
+		{"tools/call ok", `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"notify","arguments":{"msg":"hi"}}}`, []string{"content"}},
+		{"tools/call error", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"config_reload","arguments":{}}}`, []string{"content", "isError"}},
 	}
 	if len(cases) != 3 {
 		t.Fatalf("denominator drift: %d responses checked, want 3", len(cases))

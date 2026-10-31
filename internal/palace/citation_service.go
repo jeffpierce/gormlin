@@ -174,7 +174,7 @@ func (s *citationServiceImpl) drift(ctx context.Context, scope []string) (seam.P
 }
 
 func (s *citationServiceImpl) reply(action string, scope []string, generations []Generation, fill func(*seam.PalaceCitationsReply)) seam.PalaceCitationsReply {
-	r := seam.PalaceCitationsReply{Action: action, Scope: append([]string(nil), scope...), Freshness: string(FreshnessStamped), UntrustedData: true}
+	r := seam.PalaceCitationsReply{Action: action, Scope: append([]string(nil), scope...), Freshness: string(FreshnessStamped)}
 	r.Generations = make([]seam.PalaceCitationsGeneration, 0, len(generations))
 	for _, g := range generations {
 		r.Generations = append(r.Generations, seam.PalaceCitationsGeneration{Database: g.Database, Sequence: g.Sequence, Digest: g.Digest})

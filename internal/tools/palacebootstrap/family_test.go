@@ -136,9 +136,6 @@ func TestExplicitScopeReachesTheServiceAndReturnsItsResponseVerbatim(t *testing.
 		out.Bootstrap.Roles[0].Provenance.Sequence != 9 {
 		t.Fatalf("per-role provenance came back as %+v", out.Bootstrap.Roles)
 	}
-	if !out.UntrustedData {
-		t.Fatal("an orientation carries memory-derived text and must be marked untrusted")
-	}
 }
 
 func TestNoArgumentUsesOnlyExplicitIdentityPersonalRole(t *testing.T) {

@@ -16,7 +16,7 @@
 // `palace_backup` has the same five actions and the same shapes. Strict
 // action-specific JSON decoding; unknown or trailing fields and fields belonging
 // to another action are rejected, not ignored. Tool output is bounded receipt data
-// marked `untrusted_data` with exact database and command provenance, and never
+// with exact database and command provenance, and never
 // carries memory content." Its "Consumers" paragraph lists this tool by name.
 //
 // THREE RULES DECIDE EVERYTHING IN THIS PACKAGE.
@@ -120,7 +120,7 @@ func Definition() tools.ToolDefinition {
 			"restore takes set_id and an absolute target_dir outside the store root that is empty or nonexistent. RESTORE IS REHEARSAL-ONLY in v1: it reconstructs a verified set into that directory and NEVER writes over a live database's bytes. A restore target database must already be catalogued; there is no flag that creates one. " +
 			"list takes an optional database and reports each recorded set's id, databases, artifacts, digests and last verify outcome — it NEVER implies a fresh verification. verify takes set_id and re-runs the decode and digest comparison against that set, writing nothing to either path; its result is an observation at read time, not a standing guarantee. " +
 			"A verify that FAILS is a successful read of a bad receipt: ok is false with a cause and mismatch keys, because a backup taken and not trustworthy is more dangerous than one that failed outright. " +
-			"A verified backup receipt is what the palace_maintenance repair gate names, so record the receipt's command_id or set_id. command_id is optional; one is minted when it is missing. v1 never deletes or prunes a set. Results are bounded untrusted receipt summaries: database names, counts, digests and paths only, never memory content or vectors.",
+			"A verified backup receipt is what the palace_maintenance repair gate names, so record the receipt's command_id or set_id. command_id is optional; one is minted when it is missing. v1 never deletes or prunes a set. Results are bounded receipt summaries: database names, counts, digests and paths only, never memory content or vectors.",
 		InputSchema: []byte(schema),
 	}
 }
@@ -167,7 +167,7 @@ func Handler(service seam.PalaceBackupService) tools.RichHandler {
 			if callErr != nil {
 				return tools.ToolResult{}, serviceError(callErr)
 			}
-			return boundedJSON(listResult{List: result, UntrustedData: true})
+			return boundedJSON(listResult{List: result})
 		case actionVerify:
 			p, decodeErr := decodeVerify(call.Arguments)
 			if decodeErr != nil {
@@ -188,7 +188,7 @@ func Handler(service seam.PalaceBackupService) tools.RichHandler {
 			if callErr != nil {
 				return tools.ToolResult{}, serviceError(callErr)
 			}
-			return boundedJSON(verifyResult{Verify: result, UntrustedData: true})
+			return boundedJSON(verifyResult{Verify: result})
 		default:
 			return tools.ToolResult{}, invalid("action must be backup, restore, rehearse, list or verify")
 		}
@@ -233,24 +233,21 @@ func runMutation(ctx context.Context, service seam.PalaceBackupService, action s
 	if callErr != nil {
 		return tools.ToolResult{}, serviceError(callErr)
 	}
-	return boundedJSON(receiptResult{Receipt: receipt, UntrustedData: true})
+	return boundedJSON(receiptResult{Receipt: receipt})
 }
 
 // The four result shapes carry the seam reply verbatim (rule 2 in the package
 // header).
 type receiptResult struct {
-	Receipt       seam.PalaceBackupReceipt `json:"receipt"`
-	UntrustedData bool                     `json:"untrusted_data"`
+	Receipt seam.PalaceBackupReceipt `json:"receipt"`
 }
 
 type listResult struct {
-	List          seam.PalaceBackupListResult `json:"list"`
-	UntrustedData bool                        `json:"untrusted_data"`
+	List seam.PalaceBackupListResult `json:"list"`
 }
 
 type verifyResult struct {
-	Verify        seam.PalaceBackupVerifyResult `json:"verify"`
-	UntrustedData bool                          `json:"untrusted_data"`
+	Verify seam.PalaceBackupVerifyResult `json:"verify"`
 }
 
 func boundedJSON(value any) (tools.ToolResult, error) {

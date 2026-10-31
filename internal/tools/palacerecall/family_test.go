@@ -112,9 +112,6 @@ func TestSingleReachesTheServiceAndReturnsItsPageVerbatim(t *testing.T) {
 		t.Fatalf("request reached the service altered: %+v", got)
 	}
 	out := decodeRecallResult(t, result)
-	if !out.UntrustedData {
-		t.Error("the result is not marked untrusted_data")
-	}
 	if out.Page.Count != 1 || out.Page.SearchMethod != "hybrid" ||
 		out.Page.GateReasonCode != "passed_dense_floor" || out.Page.ScopeWarning != "within this call only" {
 		t.Fatalf("the page was not carried verbatim: %+v", out.Page)

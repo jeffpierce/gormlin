@@ -26,8 +26,8 @@
 // audit and repair on the same services, shapes and native receipt. Strict
 // action-specific decoding, bounded payloads, unknown and trailing fields
 // rejected, every database explicitly named and catalogued, no implicit default
-// target and no catalog enumeration. Tool output is a bounded typed summary
-// marked untrusted_data: never memory bodies, vectors or credential material."
+// target and no catalog enumeration. Tool output is a bounded typed summary:
+// never memory bodies, vectors or credential material."
 // Its "Consumers" list names "the palace_maintenance tool with the same
 // authority".
 //
@@ -132,7 +132,7 @@ func Definition() tools.ToolDefinition {
 			"audit is a READ that writes nothing and bumps no AccessCount: it returns totals, empty-subject rows with a bounded content preview, the missing-vector count and per-cohort vector stats (read from the index-coverage projection, not counted again), dangling intra-database edges, unclassified relation labels, and the authority findings (excluded count, supersession fork heads, duplicate-collapse outcome, contradiction bundles, write forks) for one named Generation. An empty finding set is success and is NOT the same as an unavailable database. " +
 			"repair requires command_id, repair_action (repair_subjects fills an absent Subject mechanically and never overwrites one; prune_edges is REPORT-ONLY in v1), and BOTH gate booleans dry_run and confirm explicitly — neither has a default, because a missing gate must never be read as permission to write. " +
 			"A write happens only when all four gates agree: dry_run false, confirm true, preview_digest matching a preview this Store computed, and backup_receipt_id naming a backup receipt this Store holds that verified ok and covers this database. Any disagreement returns a preview naming the gate that held, and writes nothing. " +
-			"A failed-verification backup receipt refuses exactly as a missing one does. Retry an uncertain repair with its unchanged command_id and payload to read the same receipt back. Results are bounded untrusted summaries, never memory bodies, vectors or credential material.",
+			"A failed-verification backup receipt refuses exactly as a missing one does. Retry an uncertain repair with its unchanged command_id and payload to read the same receipt back. Results are bounded summaries, never memory bodies, vectors or credential material.",
 		InputSchema: []byte(schema),
 	}
 }
@@ -181,7 +181,7 @@ func Handler(service seam.PalaceMaintenanceService) tools.RichHandler {
 			if callErr != nil {
 				return tools.ToolResult{}, serviceError(callErr)
 			}
-			return boundedJSON(auditResult{Audit: audit, UntrustedData: true})
+			return boundedJSON(auditResult{Audit: audit})
 		case actionRepair:
 			p, decodeErr := decodeRepair(call.Arguments)
 			if decodeErr != nil {
@@ -207,7 +207,7 @@ func Handler(service seam.PalaceMaintenanceService) tools.RichHandler {
 			if callErr != nil {
 				return tools.ToolResult{}, serviceError(callErr)
 			}
-			return boundedJSON(repairResult{Receipt: receipt, UntrustedData: true})
+			return boundedJSON(repairResult{Receipt: receipt})
 		default:
 			return tools.ToolResult{}, invalid("action must be audit or repair")
 		}
@@ -221,13 +221,11 @@ func Handler(service seam.PalaceMaintenanceService) tools.RichHandler {
 // receipt: the contract's "Any disagreement is a preview naming the gate that
 // held" is an answer, not a transport failure.
 type auditResult struct {
-	Audit         seam.PalaceMaintenanceAudit `json:"audit"`
-	UntrustedData bool                        `json:"untrusted_data"`
+	Audit seam.PalaceMaintenanceAudit `json:"audit"`
 }
 
 type repairResult struct {
-	Receipt       seam.PalaceMaintenanceRepairReceipt `json:"receipt"`
-	UntrustedData bool                                `json:"untrusted_data"`
+	Receipt seam.PalaceMaintenanceRepairReceipt `json:"receipt"`
 }
 
 func boundedJSON(value any) (tools.ToolResult, error) {

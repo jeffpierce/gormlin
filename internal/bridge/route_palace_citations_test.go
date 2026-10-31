@@ -51,8 +51,7 @@ func (r *recordingBridgeCitations) QueryCitations(_ context.Context,
 		return seam.PalaceCitationsReply{}, r.failWith
 	}
 	return seam.PalaceCitationsReply{Action: in.Action, Scope: in.Databases,
-		Freshness: "stamped", VisibleTotal: 4, UntrustedData: true,
-		Generations: []seam.PalaceCitationsGeneration{{Database: "prime", Sequence: 41, Digest: "3f9a1c7b"}},
+		Freshness: "stamped", VisibleTotal: 4, Generations: []seam.PalaceCitationsGeneration{{Database: "prime", Sequence: 41, Digest: "3f9a1c7b"}},
 	}, nil
 }
 
@@ -117,7 +116,7 @@ func TestCitationsQueryReachesTheProjectionForEveryAction(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s: reply type = %T, want seam.PalaceCitationsReply", action, replyInner(t, post))
 		}
-		if reply.Action != action || reply.VisibleTotal != 4 || !reply.UntrustedData {
+		if reply.Action != action || reply.VisibleTotal != 4 {
 			t.Fatalf("%s: reply came back as %+v", action, reply)
 		}
 	}

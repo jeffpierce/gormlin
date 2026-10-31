@@ -58,9 +58,8 @@ func TestCoverageCarriesTheQueryAndReturnsTheReplyVerbatim(t *testing.T) {
 		t.Fatalf("query not carried through: %+v", stub.seen)
 	}
 	body := result.Content
-	// The counts travel verbatim and the result is marked untrusted, per the
-	// contract's "bounded typed summary marked untrusted_data".
-	for _, want := range []string{`"memories":41`, `"embedded":29`, `"missing":8`, `"untrusted_data":true`} {
+	// The counts travel verbatim.
+	for _, want := range []string{`"memories":41`, `"embedded":29`, `"missing":8`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("result is missing %s: %s", want, body)
 		}

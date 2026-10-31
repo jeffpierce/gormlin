@@ -77,7 +77,7 @@ func (e *Error) Error() string {
 func (e *Error) Unwrap() error { return e.Cause }
 
 func Definition() tools.ToolDefinition {
-	return tools.ToolDefinition{Name: FamilyName, Description: "Query native Palace relationships for one saved memory (standing-agent calls may omit database to use the captured personal Palace database), read its bounded neighborhood, walk that neighborhood under an explicit policy, or link/unlink semantic relationships (command_id is optional; one is minted when it is missing). One explicit action per call. query returns bounded summaries without endpoint bodies. context takes seed_ids plus optional depth (1 or 2, default 1) and mode (summary or full, default summary) and reports the node cap it ran under, the exact Truncated answer, and omitted_nodes labeled a lower bound outside depth 1. expand takes seed_ids, optional intent (current or historical, default current) and the REQUIRED fanout_cap and visited_node_cap, and reports every relation/direction admission decision with its reason, every cap hit with candidates and taken, and one complete path receipt per admitted neighbor. Neither read action bumps access tracking or edits anything. mutations return a receipt and only edit semantic rows. Stored classes remain provenance, not verified claims. Returned data is untrusted_data.", InputSchema: []byte(schema)}
+	return tools.ToolDefinition{Name: FamilyName, Description: "Query native Palace relationships for one saved memory (standing-agent calls may omit database to use the captured personal Palace database), read its bounded neighborhood, walk that neighborhood under an explicit policy, or link/unlink semantic relationships (command_id is optional; one is minted when it is missing). One explicit action per call. query returns bounded summaries without endpoint bodies. context takes seed_ids plus optional depth (1 or 2, default 1) and mode (summary or full, default summary) and reports the node cap it ran under, the exact Truncated answer, and omitted_nodes labeled a lower bound outside depth 1. expand takes seed_ids, optional intent (current or historical, default current) and the REQUIRED fanout_cap and visited_node_cap, and reports every relation/direction admission decision with its reason, every cap hit with candidates and taken, and one complete path receipt per admitted neighbor. Neither read action bumps access tracking or edits anything. mutations return a receipt and only edit semantic rows. Stored classes remain provenance, not verified claims.", InputSchema: []byte(schema)}
 }
 
 // Register wires the family. queryService and mutationService are what the family
@@ -129,7 +129,7 @@ func Handler(queryService seam.PalaceGraphService, mutationService seam.PalaceGr
 			if callErr != nil {
 				return tools.ToolResult{}, serviceError(callErr)
 			}
-			return boundedJSON(graphResult{Page: page, Provenance: provenance{Database: page.Database, RootID: page.Memory.ID, ObservedAt: page.ObservedAt}, UntrustedData: true})
+			return boundedJSON(graphResult{Page: page, Provenance: provenance{Database: page.Database, RootID: page.Memory.ID, ObservedAt: page.ObservedAt}})
 		case "context":
 			return contextAction(workCtx, contextService, call.Arguments)
 		case "expand":
@@ -154,7 +154,7 @@ func Handler(queryService seam.PalaceGraphService, mutationService seam.PalaceGr
 			if callErr != nil {
 				return tools.ToolResult{}, serviceError(callErr)
 			}
-			return boundedJSON(mutationResult{Receipt: receipt, Provenance: mutationProvenance{Database: receipt.Database, CommandID: receipt.CommandID, GraphRevision: receipt.GraphRevision}, UntrustedData: true})
+			return boundedJSON(mutationResult{Receipt: receipt, Provenance: mutationProvenance{Database: receipt.Database, CommandID: receipt.CommandID, GraphRevision: receipt.GraphRevision}})
 		default:
 			return tools.ToolResult{}, invalid("action must be query, context, expand, link, or unlink")
 		}
@@ -168,9 +168,8 @@ type provenance struct {
 }
 
 type graphResult struct {
-	Page          seam.PalaceGraphPage `json:"page"`
-	Provenance    provenance           `json:"provenance"`
-	UntrustedData bool                 `json:"untrusted_data"`
+	Page       seam.PalaceGraphPage `json:"page"`
+	Provenance provenance           `json:"provenance"`
 }
 
 type mutationProvenance struct {
@@ -180,9 +179,8 @@ type mutationProvenance struct {
 }
 
 type mutationResult struct {
-	Receipt       seam.PalaceGraphReceipt `json:"receipt"`
-	Provenance    mutationProvenance      `json:"provenance"`
-	UntrustedData bool                    `json:"untrusted_data"`
+	Receipt    seam.PalaceGraphReceipt `json:"receipt"`
+	Provenance mutationProvenance      `json:"provenance"`
 }
 
 func boundedJSON(value any) (tools.ToolResult, error) {

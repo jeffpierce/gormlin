@@ -109,12 +109,12 @@ func (s *Server) handleToolsCall(ctx context.Context, id json.RawMessage, rawPar
 	if !decision.Allow {
 		log.Info("tools/call refused by policy", "receipt", true,
 			"decision", "denied", "code", decision.Code, "cause", decision.Reason)
-		return resultResponse(id, s.untrusted(ToolsCallResult{
+		return resultResponse(id, ToolsCallResult{
 			IsError: true,
 			Content: []ContentBlock{textBlock(fmt.Sprintf(
 				"%s: tool face %q refused %q: %s. Edit this face's palace.tool_face families to change it.",
 				decision.Code, s.opts.Label, params.Name, decision.Reason))},
-		}))
+		})
 	}
 
 	// The face's own identity, exactly. WithOrigin, not WithOriginFallback: a
@@ -148,13 +148,13 @@ func (s *Server) handleToolsCall(ctx context.Context, id json.RawMessage, rawPar
 	if execErr != nil {
 		log.Warn("tools/call failed", "decision", "allowed", "outcome", "error",
 			"duration_ms", duration.Milliseconds(), "cause", execErr.Error())
-		return resultResponse(id, s.untrusted(ToolsCallResult{
+		return resultResponse(id, ToolsCallResult{
 			IsError: true,
 			Content: []ContentBlock{textBlock(execErr.Error())},
-		}))
+		})
 	}
 
-	mapped := s.untrusted(s.toolResultCallResult(definition.Name, result))
+	mapped := s.toolResultCallResult(definition.Name, result)
 	log.Debug("tools/call served", "decision", "allowed",
 		"outcome", outcomeWord(mapped.IsError), "duration_ms", duration.Milliseconds(),
 		"result_bytes", len(result.Content), "blocks", len(mapped.Content))
@@ -168,10 +168,10 @@ func (s *Server) refuseUnavailablePermissionTier(id json.RawMessage, log *slog.L
 		"cause", cause.Error())
 	message := fmt.Sprintf("%s: tool face %q could not read Gormlin's permission mode, so %s %s was not run.",
 		codeToolTierUnavailable, s.opts.Label, family, action)
-	return resultResponse(id, s.untrusted(ToolsCallResult{
+	return resultResponse(id, ToolsCallResult{
 		IsError: true,
 		Content: []ContentBlock{textBlock(message)},
-	}))
+	})
 }
 
 // checkGateAsked is the detection half of the fail-closed rule. An

@@ -9,7 +9,6 @@ import (
 )
 
 type contextEnvelope struct {
-	UntrustedData   bool                          `json:"untrusted_data"`
 	ConfigRevision  seam.ConfigRevision           `json:"-"`
 	Database        string                        `json:"database,omitempty"`
 	BootstrapStatus string                        `json:"-"`

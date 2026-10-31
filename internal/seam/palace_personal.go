@@ -48,7 +48,7 @@ type PalaceTurnContextRequest struct {
 }
 
 type PalaceTurnContext struct {
-	// Text is bounded, labeled untrusted source data with observed provenance.
+	// Text is bounded source data with observed provenance.
 	Text             string
 	BootstrapRead    bool
 	WhiffCount       int

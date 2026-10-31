@@ -57,9 +57,6 @@ func TestToolsCall_ArgumentsAndFaceIdentity(t *testing.T) {
 	if len(result.Content) != 1 || result.Content[0].Type != "text" || *result.Content[0].Text != `{"ok":true}` {
 		t.Errorf("text result not mapped to a text block: %+v", result.Content)
 	}
-	if string(result.Meta) == "" {
-		t.Error("result is not marked untrusted data")
-	}
 }
 
 // TestToolsCall_ErrorTaxonomy: an unknown tool and bad arguments are PROTOCOL

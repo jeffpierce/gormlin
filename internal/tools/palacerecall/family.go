@@ -119,7 +119,7 @@ func Definition() tools.ToolDefinition {
 			"An empty results list with a gate_reason_code is a successful no-answer, NOT an error: rejected_all_arms_weak means nothing cleared a relevance floor and rejected_ambiguous means the lexical and dense arms disagreed completely. " +
 			"A degradation block means an arm could not run (no query embedding, or an empty compatible cohort) and the page was built from the arms that did; it is not proof that no relevant memory exists. " +
 			"candidate_evidence names, per candidate, which arm cleared the gate and which fields the lexical arm matched. " +
-			"Scores and ranks are within-call rank-fusion artifacts, never calibrated relevance and never comparable across calls. Results are bounded untrusted summaries with every Generation read, never memory bodies or vectors.",
+			"Scores and ranks are within-call rank-fusion artifacts, never calibrated relevance and never comparable across calls. Results are bounded summaries with every Generation read, never memory bodies or vectors.",
 		InputSchema: []byte(schema),
 	}
 }
@@ -199,11 +199,10 @@ func Handler(service seam.PalaceRecallService) tools.RichHandler {
 type recallResult struct {
 	Page              seam.PalaceRecallPage `json:"page"`
 	CandidateEvidence []candidateEvidence   `json:"candidate_evidence"`
-	UntrustedData     bool                  `json:"untrusted_data"`
 }
 
 func pageResult(page seam.PalaceRecallPage) recallResult {
-	return recallResult{Page: page, CandidateEvidence: candidateEvidenceOf(page), UntrustedData: true}
+	return recallResult{Page: page, CandidateEvidence: candidateEvidenceOf(page)}
 }
 
 func boundedJSON(value any) (tools.ToolResult, error) {

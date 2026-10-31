@@ -64,7 +64,6 @@ func (s *Service) PreparePalaceTurnContext(ctx context.Context, req seam.PalaceT
 	}
 	out := seam.PalaceTurnContext{}
 	var data contextEnvelope
-	data.UntrustedData = true
 	data.ConfigRevision = req.ConfigRevision
 	var failed degradedStages
 	route, routeErr := palacescope.ResolveWorkspaceBootstrap(ctx, req.WorkspaceRoot, s.bootstrap, seam.PalaceBootstrapRequest{}, req.Database)
