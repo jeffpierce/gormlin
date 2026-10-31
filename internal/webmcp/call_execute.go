@@ -1,0 +1,118 @@
+package webmcp
+
+import (
+	"context"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// Execute runs a prepared call: it reserves the tab's one call slot, settles
+// consent, writes the dispatched audit line, posts the call to the page and
+// waits for the result. A host-authored failure is a *seam.WebMCPError; a page
+// that threw is a CallResult with Outcome page_error.
+func (s *Service) Execute(ctx context.Context, p Prepared) (CallResult, error) {
+	started := time.Now()
+	c := &call{
+		id: "wmc-" + string(seam.NewOpaqueID()), handle: p.handle, caller: p.caller, prepared: p, auditID: seam.NewOpaqueID(),
+		context: p.context, phase: phaseAdmitted,
+		events: make(chan callEvent, maxCallEvents), term: make(chan *seam.WebMCPError, 1),
+	}
+	if werr := s.admit(c); werr != nil {
+		s.refuse(c, nil, werr, started)
+		return CallResult{}, werr
+	}
+	defer s.release(c)
+	s.mu.Lock()
+	pending := len(s.calls)
+	s.mu.Unlock()
+	s.log.Info("webmcp.call.admitted", "receipt", true, "operation_id", c.caller.OperationID, "tool_call_id", c.caller.ToolCallID,
+		"call_id", c.id, "handle", c.handle, "context_id", p.context.ContextID, "origin", p.origin,
+		"tool_digest", p.tool.digest, "kind", string(p.tool.tool.Kind), "input_bytes", len(p.input), "pending_calls", pending)
+
+	consent, werr := s.decideConsent(ctx, c)
+	if werr == nil {
+		werr = s.checkLive(c)
+	}
+	if werr != nil {
+		s.refuse(c, &consent, werr, started)
+		return CallResult{}, werr
+	}
+	if werr := s.auditDispatched(c, consent); werr != nil {
+		s.log.Warn("webmcp.call.refused", "call_id", c.id, "cause", werr.Cause)
+		return CallResult{}, werr
+	}
+	return s.dispatch(ctx, c, consent, started)
+}
+
+// refuse logs a call that never dispatched and writes its refused audit line.
+func (s *Service) refuse(c *call, consent *consentResult, werr *seam.WebMCPError, started time.Time) {
+	s.log.Info("webmcp.call.refused", "receipt", true, "operation_id", c.caller.OperationID, "call_id", c.id,
+		"code", string(werr.Code), "cause", werr.Cause, "elapsed_ms", time.Since(started).Milliseconds())
+	s.auditRefused(c, consent, werr, started)
+}
+
+// admit reserves the tab's call slot after checking the context is still the
+// one the call was prepared against.
+func (s *Service) admit(c *call) *seam.WebMCPError {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if werr := s.liveLocked(c); werr != nil {
+		return werr
+	}
+	if s.byTab[c.handle] != nil {
+		return fail(seam.CodeWebMCPBusy, seam.WebMCPCauseCallInFlight, "")
+	}
+	if len(s.calls) >= maxCallsHost {
+		return fail(seam.CodeWebMCPBusy, seam.WebMCPCauseCallsFull, "")
+	}
+	s.calls[c.id], s.byTab[c.handle] = c, c
+	return nil
+}
+
+// checkLive re-checks the call's context and tool after consent, which can
+// have waited two minutes.
+func (s *Service) checkLive(c *call) *seam.WebMCPError {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.liveLocked(c)
+}
+
+func (s *Service) liveLocked(c *call) *seam.WebMCPError {
+	p := c.prepared
+	e := s.entries[c.handle]
+	if e == nil || e.context != p.context {
+		return fail(seam.CodeWebMCPStaleContext, seam.WebMCPCauseContextReplaced, "")
+	}
+	if cause := e.unavailableCause(); cause != "" {
+		return fail(seam.CodeWebMCPUnavailable, cause, "")
+	}
+	rec := e.find(p.tool.tool.Name)
+	if rec == nil {
+		return fail(seam.CodeWebMCPUnknownTool, seam.WebMCPCauseNotRegistered, "the tool is no longer registered")
+	}
+	if rec.digest != p.tool.digest {
+		return fail(seam.CodeWebMCPStaleContext, seam.WebMCPCauseContextReplaced, "the page changed the tool")
+	}
+	return nil
+}
+
+// release frees the call's slot and any interaction it left open.
+func (s *Service) release(c *call) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.calls, c.id)
+	if s.byTab[c.handle] == c {
+		delete(s.byTab, c.handle)
+	}
+	if c.open != nil {
+		delete(s.opens, c.open.view.InteractionID)
+		c.open = nil
+	}
+}
+
+func (s *Service) setPhase(c *call, phase callPhase) {
+	s.mu.Lock()
+	c.phase = phase
+	s.mu.Unlock()
+}

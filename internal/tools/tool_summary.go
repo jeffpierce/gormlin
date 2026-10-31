@@ -88,6 +88,8 @@ func familySummary(name string, args map[string]any) (string, string) {
 		return summarizeExec(args)
 	case "browser":
 		return summarizeBrowser(args)
+	case "webmcp":
+		return stringValue(args, "action"), stringValue(args, "tool")
 	case "palace":
 		return summarizePalace(args)
 	case "mcp":
