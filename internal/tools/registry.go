@@ -32,6 +32,9 @@ type ToolResult struct {
 	Content    string  `json:"content"`
 	Blocks     []Block `json:"blocks,omitempty"`
 	IsError    bool    `json:"is_error"`
+	// EndTurn asks the tool loop to stop after this call and not run the
+	// provider again: the operator's next message continues the conversation.
+	EndTurn bool `json:"-"`
 	// Canonical is an optional already-typed result from a rich gateway. The
 	// message join adopts this one canonical shape without flattening media.
 	Canonical *seam.ToolResult `json:"-"`

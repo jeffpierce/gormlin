@@ -16,6 +16,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/askuser"
 	"github.com/jeffpierce/gormlin/internal/computeruse"
+	"github.com/jeffpierce/gormlin/internal/plan"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -23,6 +24,7 @@ import (
 // after Attach returns; Router does not mutate any of them.
 type Deps struct {
 	AskUser                    *askuser.Service
+	Plan                       *plan.Service
 	ComputerUse                *computeruse.Service
 	MCPGateway                 seam.MCPGateway
 	CodexInstall               seam.CodexInstaller

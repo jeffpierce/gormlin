@@ -220,15 +220,18 @@ func RunToolLoop(ctx context.Context, p ToolLoopParams, initial ToolLoopOutcome)
 			}
 
 			parts = append(parts, toolCallBlock(call), toolResultBlock(result))
+			if result.EndTurn && !result.IsError {
+				parts = appendNotRun(parts, outcome.ToolCalls[callIndex+1:], "Not run because an earlier tool call in this turn ended the turn.")
+				log.InfoContext(ctx, "message: tool call ended the turn", "module", string(seam.ModuleMessage), seam.LogKeyOperationID, string(p.OperationID),
+					"tool_call_id", call.ID, "tool", call.Name, "skipped_calls", len(outcome.ToolCalls)-callIndex-1)
+				outcome.LoopStopped, loopStopped = true, true
+				break
+			}
 			repeats, stopLoop := failures.observe(call, result)
 			if stopLoop {
 				notice := repeatedToolFailureNotice(call.Name, repeats)
 				parts = append(parts, seam.ContentBlock{Type: seam.ContentBlockText, Text: notice})
-				for _, pending := range outcome.ToolCalls[callIndex+1:] {
-					parts = append(parts, toolCallBlock(pending), toolResultBlock(tools.ToolResult{
-						ToolCallID: pending.ID, Content: "Not run because the repeated failing tool call loop was stopped.", IsError: true,
-					}))
-				}
+				parts = appendNotRun(parts, outcome.ToolCalls[callIndex+1:], "Not run because the repeated failing tool call loop was stopped.")
 				diag.Receipt(log).InfoContext(ctx, "message: repeated failing tool call stopped",
 					"module", string(seam.ModuleMessage), seam.LogKeyOperationID, string(p.OperationID), "decision_point", "tool_round",
 					"decision", "stop_redispatch", "cause", "identical_tool_failure_repeated",

@@ -12,6 +12,7 @@ export type { OperationId, TraceId, CommandId, ConversationId, HeadId, ModelBind
 import { Schema } from './schemaNames';
 import type { HostDiagnosticsReply, HostDiagnosticsRequest } from './hostDiagnosticsWire';
 import { ASK_USER } from './askUserWire';
+import { PLAN } from './planWire';
 import { PROVIDER_TOPOLOGY_SCHEMA, type ProviderTopologyPayload } from './providerAdminWire';
 import { ONBOARDING_API_KEY } from './onboardingAPIKeyWire';
 import { ONBOARDING_LOCAL } from './onboardingLocalWire';
@@ -244,7 +245,7 @@ export interface BridgeParseError {
   readonly received: unknown;
 }
 const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
-  ASK_USER.pending, ASK_USER.answer,
+  ASK_USER.pending, ASK_USER.answer, PLAN.state, PLAN.decide,
   Schema.ReviewQuery,
   Schema.ReviewCommand,
   Schema.MessageAccepted, Schema.MessageStream, Schema.MessageResult, Schema.MessageError,

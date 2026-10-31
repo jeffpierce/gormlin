@@ -1,5 +1,6 @@
 import { HEARTBEAT_CONTROL } from './heartbeatWire';
 import { ASK_USER } from './askUserWire';
+import { PLAN } from './planWire';
 import { RUN_ARTIFACTS_QUERY } from './runArtifactsWire';
 import { Schema } from './schemas';
 
@@ -37,7 +38,7 @@ export function isPollingRead(kind: string, schema: string, payload: Record<stri
   // default read must join foreground admission rather than wait for it to idle.
   if (schema === Schema.ConversationModelChoice) return payload.action === 'read';
   if (schema === Schema.ConversationFrames || schema === 'gormlin.conversation.notice.list.v1') return true;
-  if (schema === RUN_ARTIFACTS_QUERY || schema === ASK_USER.pending || schema === Schema.GlobalWork || schema === Schema.DAGQuery || schema === Schema.AlertsRead || schema === Schema.TeamsRead || schema === Schema.ContextStatus) return true;
+  if (schema === RUN_ARTIFACTS_QUERY || schema === ASK_USER.pending || schema === PLAN.state || schema === Schema.GlobalWork || schema === Schema.DAGQuery || schema === Schema.AlertsRead || schema === Schema.TeamsRead || schema === Schema.ContextStatus) return true;
   if (schema !== HEARTBEAT_CONTROL || typeof payload.action !== 'string') return false;
   return ['prepare_existing', 'prepare', 'list', 'occurrences'].includes(payload.action);
 }

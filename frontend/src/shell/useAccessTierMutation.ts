@@ -20,6 +20,7 @@ export function useAccessTierMutation(client: HostClient, conversationId: string
     if (!id || current === null) return;
     const commandId = crypto.randomUUID();
     setState({ conversationId: id, busy: true, error: null });
+    // The host remembers the tier a conversation leaves for Plan, whichever path changed it.
     void client.applyConfig({ command_id: commandId, expected_revision: current.config_revision,
       patch: { conversation_permission_tier: { conversation_id: id, ...(tier === null ? {} : { tier }) } } })
       .then((receipt) => {

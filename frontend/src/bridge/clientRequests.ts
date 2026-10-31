@@ -1,4 +1,5 @@
 import { askUserRequests } from './askUserRequests';
+import { planRequests } from './planRequests';
 import { alertsRequests } from './alertsRequests';
 import { goalsRequests } from './goalsRequests';
 import { discordRequests } from './discordRequests';
@@ -57,6 +58,7 @@ export type ClientRequest = (kind: string, schema: string, payload: Record<strin
 export function composeClientRequests(request: ClientRequest, subscribeEvents: (fn: EventListener) => () => void, recovery: RecoveryClient) {
   return {
     ...askUserRequests(request),
+    ...planRequests(request),
     ...hostDiagnosticsRequests(request),
     ...uiEventRequests(request),
     ...clipboardRequests(request),

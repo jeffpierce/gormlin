@@ -18,7 +18,8 @@ func (a *Adapter) awaitTurn(ctx context.Context, log *slog.Logger, sink seam.Str
 	reports := newAssistantReportTracker()
 	signals := newTurnSignals()
 	turn := turnEmitter{a: a, log: log, session: session, sink: sink, seq: &seq, messageID: messageID, evidence: &evidence, signals: signals,
-		ctx: ctx, media: req.ModelMedia, binding: req.Binding, codexVersion: codexVersionOf(a.transport)}
+		ctx: ctx, media: req.ModelMedia, binding: req.Binding, codexVersion: codexVersionOf(a.transport),
+		conversationID: string(req.Command.ConversationID)}
 	operatorCtx, cancelOperator := context.WithCancel(ctx)
 	defer cancelOperator()
 	defer func() {

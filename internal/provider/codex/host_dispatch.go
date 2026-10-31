@@ -250,6 +250,15 @@ func (h *hostDispatch) complete(a *Adapter, done hostCallDone, sink seam.StreamS
 		respond(completion, nil)
 	}
 	c.replies = nil
+	if done.result.EndTurn && !done.result.IsError {
+		// The plan tool ends the turn. Codex runs its own tool loop, so ask it
+		// to interrupt the turn now that the tool reply has been delivered.
+		h.log.Info("codex: host tool ended the turn, interrupting", "receipt", true, "thread_id", h.session.ProviderSessionID,
+			"turn_id", h.session.ProviderTurnID, "call_id", done.id, "tool", c.call.Name)
+		if err := a.requestInterrupt(h.log, h.session); err != nil {
+			h.log.Warn("codex: turn/interrupt after turn-ending tool failed", "call_id", done.id, "tool", c.call.Name, "err", err)
+		}
+	}
 	return nil
 }
 

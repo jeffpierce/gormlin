@@ -123,6 +123,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		adapters, resolvers = buildProviderRegistries(d.cfg, w.registry, w.log)
 	}
 	questions, secretInput := composeAskUser(w.registry)
+	planService := composePlan(w.registry, d.configAuthority, w.log)
 	cfg := message.Config{
 		PolicyParks:               true,
 		SecretInput:               secretInput,
@@ -278,7 +279,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	if err := normal.composeDiscord(w, d); err != nil {
 		return nil, fmt.Errorf("compose Discord operator transport: %w", err)
 	}
-	normal.deps.AskUser = questions
+	normal.deps.AskUser, normal.deps.Plan = questions, planService
 	palaceSide.applyDeps(&normal.deps, palace, normal.palaceIndex) // every Palace member of Deps, in one place (window_normal_palace.go)
 	w.wireNormalProviderAdmin(d, normal)
 	logPalaceWiringReceipt(palaceSide, &normal.deps, w.log) // reads the routes it reports on, so it must follow the Deps literal

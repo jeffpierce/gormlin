@@ -1,0 +1,94 @@
+import { useId, useState } from 'react';
+import { PLAN_MAX_CHARS, PLAN_MAX_REASON_CHARS, type PlanRecord } from '../bridge/planWire';
+import { useSurroundingPlan, type PlanSurface } from './planSurface';
+import { TranscriptMarkdown } from './TranscriptMarkdown';
+import './PlanCard.css';
+
+type Mode = 'view' | 'edit' | 'reject';
+const messageOf = (cause: unknown): string => cause instanceof Error ? cause.message.replace(/^ERR-[A-Z0-9-]+:\s*/, '') : 'The host could not be reached.';
+const length = (text: string): number => Array.from(text).length;
+
+const STATE_WORD: Record<PlanRecord['state'], string> = {
+  proposed: 'Waiting for your decision', approved: 'Approved', rejected: 'Rejected', superseded: 'Replaced by a newer plan',
+};
+
+function Decided({ record }: { readonly record: PlanRecord }) {
+  return <>
+    <p className="planCard__state" role="status">{STATE_WORD[record.state]}{record.edited_plan ? ' (edited)' : ''}</p>
+    {record.state === 'rejected' && record.reason ? <p className="planCard__reason"><strong>Reason:</strong> {record.reason}</p> : null}
+  </>;
+}
+
+/** The plan the agent proposed, with the operator's decision. The text and the
+ * decision come from transcript lines, so the card reads the same after a restart. */
+export function PlanCard({ toolCallId, planText }: { readonly toolCallId: string; readonly planText: string }) {
+  const surface = useSurroundingPlan();
+  const record = surface?.state?.plans.find((plan) => plan.tool_call_id === toolCallId);
+  const shown = record?.edited_plan ?? record?.plan ?? planText;
+  const open = record?.state === 'proposed';
+  const [mode, setMode] = useState<Mode>('view');
+  const [draft, setDraft] = useState('');
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [unsent, setUnsent] = useState<string | null>(null);
+  const editId = useId(); const reasonId = useId(); const errorId = useId();
+
+  const settle = async (decision: 'approve' | 'reject', surfaceNow: PlanSurface, extra: { editedPlan?: string; reason?: string }) => {
+    setBusy(true); setError(null);
+    try {
+      const decided = await surfaceNow.decide({ toolCallId, decision, ...extra });
+      setMode('view');
+      if (surfaceNow.send(decided.message) === null) setUnsent(decided.message);
+    } catch (cause) { setError(messageOf(cause)); }
+    finally { setBusy(false); }
+  };
+  const retrySend = (surfaceNow: PlanSurface) => {
+    if (unsent !== null && surfaceNow.send(unsent) !== null) setUnsent(null);
+  };
+
+  const editedTooLong = length(draft) > PLAN_MAX_CHARS;
+  const reasonTooLong = length(reason) > PLAN_MAX_REASON_CHARS;
+  return <section className="planCard" role="group" aria-label={`Plan${record ? `: ${STATE_WORD[record.state]}` : ''}`} data-state={record?.state ?? 'unknown'}>
+    <h3 className="planCard__title">Plan</h3>
+    {mode === 'edit'
+      ? <div className="planCard__field">
+        <label htmlFor={editId}>Edit the plan, then approve it</label>
+        <textarea id={editId} value={draft} rows={14} onChange={(event) => setDraft(event.target.value)} aria-describedby={error ? errorId : undefined} />
+        <span className="planCard__count" aria-live="polite">{length(draft)} of {PLAN_MAX_CHARS} characters</span>
+      </div>
+      : <div className="planCard__text"><TranscriptMarkdown text={shown} /></div>}
+    {record && !open ? <Decided record={record} /> : null}
+    {!record && surface ? <p className="planCard__state" role="status">This plan has no saved decision state yet.</p> : null}
+    {surface?.approveBlocked && open ? <p className="planCard__note">{surface.approveBlocked}</p> : null}
+    {mode === 'reject' && <div className="planCard__field">
+      <label htmlFor={reasonId}>Why are you rejecting this plan? The agent will read it.</label>
+      <textarea id={reasonId} value={reason} rows={3} onChange={(event) => setReason(event.target.value)} aria-describedby={error ? errorId : undefined} />
+      <span className="planCard__count" aria-live="polite">{length(reason)} of {PLAN_MAX_REASON_CHARS} characters</span>
+    </div>}
+    {error ? <p className="planCard__error" id={errorId} role="alert">{error}</p> : null}
+    {unsent !== null && surface ? <div className="planCard__actions">
+      <p className="planCard__error" role="alert">The decision is saved, but the message to the agent was not sent.</p>
+      <button type="button" className="target-size" onClick={() => retrySend(surface)}>Send the decision to the agent</button>
+    </div> : null}
+    {open && surface ? <div className="planCard__actions">
+      {mode === 'view' && <>
+        <button type="button" className="planCard__primary target-size" disabled={busy || surface.approveBlocked !== null}
+          onClick={() => void settle('approve', surface, {})}>Approve</button>
+        <button type="button" className="target-size" disabled={busy || surface.approveBlocked !== null}
+          onClick={() => { setDraft(shown); setMode('edit'); }}>Edit then approve</button>
+        <button type="button" className="target-size" disabled={busy} onClick={() => { setReason(''); setMode('reject'); }}>Reject with a reason</button>
+      </>}
+      {mode === 'edit' && <>
+        <button type="button" className="planCard__primary target-size" disabled={busy || draft.trim() === '' || editedTooLong}
+          onClick={() => void settle('approve', surface, { editedPlan: draft })}>Approve edited plan</button>
+        <button type="button" className="target-size" disabled={busy} onClick={() => setMode('view')}>Cancel edit</button>
+      </>}
+      {mode === 'reject' && <>
+        <button type="button" className="planCard__primary target-size" disabled={busy || reason.trim() === '' || reasonTooLong}
+          onClick={() => void settle('reject', surface, { reason })}>Send rejection</button>
+        <button type="button" className="target-size" disabled={busy} onClick={() => setMode('view')}>Cancel</button>
+      </>}
+    </div> : null}
+  </section>;
+}
