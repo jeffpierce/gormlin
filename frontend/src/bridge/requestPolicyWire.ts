@@ -131,7 +131,6 @@ export interface GeneralSettings {
   readonly memory_embedding_keep_alive: string;
   readonly memory_embedding_timeout: number;
   readonly context_compaction: ContextCompactionSettings;
-  readonly cron_enabled: boolean;
 }
 
 export interface GeneralPatch {
@@ -161,7 +160,6 @@ export interface GeneralPatch {
   readonly memory_embedding_keep_alive?: string;
   readonly memory_embedding_timeout?: number;
   readonly context_compaction?: ContextCompactionSettings;
-  readonly cron_enabled?: boolean;
 }
 
 export interface ConfigView {

@@ -229,10 +229,6 @@ func cloneConfig(c Config) Config {
 		policy := *c.ContextCompaction
 		c.ContextCompaction = &policy
 	}
-	if c.CronEnabled != nil {
-		enabled := *c.CronEnabled
-		c.CronEnabled = &enabled
-	}
 	c.PalaceToolFaces = ClonePalaceToolFaces(c.PalaceToolFaces)
 	// PalaceSimilarity is four scalars and needs no clone; PalaceProfiles holds a
 	// slice per profile and does. Noted explicitly beside the copy so a future

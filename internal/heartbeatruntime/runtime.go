@@ -10,10 +10,9 @@ import (
 
 type Service struct {
 	Config
-	schedulerOff schedulerOffNotes
-	cancel       context.CancelFunc
-	done         chan struct{}
-	once         sync.Once
+	cancel context.CancelFunc
+	done   chan struct{}
+	once   sync.Once
 }
 
 func New(ctx context.Context, cfg Config) (*Service, error) {

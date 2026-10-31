@@ -62,7 +62,6 @@ type fileConfig struct {
 	Composer                         *seam.ComposerSettings `json:"composer"`
 	ShowThinkingByDefault            *bool                  `json:"show_thinking_by_default"`
 	BrowserSidebarCollapsedByDefault *bool                  `json:"browser_sidebar_collapsed_by_default"`
-	CronEnabled                      *bool                  `json:"cron_enabled"`
 	// authorityFileFields carries authority-owned keys this schema was missing.
 	// seed_authority_fields.go holds the audit that says why each belongs here.
 	// It is embedded rather than listed here so
@@ -147,8 +146,6 @@ func (f *fileConfig) UnmarshalJSON(data []byte) error {
 			target = &f.ShowThinkingByDefault
 		case "browser_sidebar_collapsed_by_default", "browserSidebarCollapsedByDefault", "BrowserSidebarCollapsedByDefault":
 			target = &f.BrowserSidebarCollapsedByDefault
-		case "cron_enabled", "cronEnabled", "CronEnabled":
-			target = &f.CronEnabled
 		case "browser_search_url_prefix", "browserSearchURLPrefix", "BrowserSearchURLPrefix":
 			target = &f.BrowserSearchURLPrefix
 		case "browser_sidebar_width", "browserSidebarWidth", "BrowserSidebarWidth":
@@ -207,7 +204,6 @@ func SeedWithOptions(flags Flags, options InitialSeedOptions, log *slog.Logger) 
 		"Composer":                         "default",
 		"ShowThinkingByDefault":            "default",
 		"BrowserSidebarCollapsedByDefault": "default",
-		"CronEnabled":                      "default",
 		"PalaceToolFaces":                  "default",
 		"PalaceSimilarity":                 "default",
 		"PalaceProfiles":                   "default",
@@ -233,6 +229,10 @@ func SeedWithOptions(flags Flags, options InitialSeedOptions, log *slog.Logger) 
 		log = slog.Default()
 	}
 	for _, issue := range file.issues {
+		if isObsoleteCronKey(issue) {
+			warnObsoleteCronKey(log, "gormlin.json", issue)
+			continue
+		}
 		log.Warn("bootstrap configuration key skipped", "module", "config", "field", issue, "cause", "invalid_or_unknown_file_key")
 	}
 	if present {

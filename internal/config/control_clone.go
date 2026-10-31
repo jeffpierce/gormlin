@@ -119,10 +119,6 @@ func cloneControlCommand(cmd seam.ConfigApplyCommand) seam.ConfigApplyCommand {
 			policy := *v.ContextCompaction
 			v.ContextCompaction = &policy
 		}
-		if v.CronEnabled != nil {
-			enabled := *v.CronEnabled
-			v.CronEnabled = &enabled
-		}
 		if v.WorkspaceRoot != nil {
 			value := *v.WorkspaceRoot
 			v.WorkspaceRoot = &value

@@ -33,10 +33,6 @@ func applyFileConfig(cfg *Config, from map[string]string, file fileConfig) error
 		cfg.BrowserTrailCollapsedByDefault = *file.BrowserSidebarCollapsedByDefault
 		from["BrowserSidebarCollapsedByDefault"] = "file"
 	}
-	if file.CronEnabled != nil {
-		cfg.CronEnabled = file.CronEnabled
-		from["CronEnabled"] = "file"
-	}
 	if file.DataRoot != nil {
 		applyDataRoot(cfg, from, *file.DataRoot, "file")
 	}

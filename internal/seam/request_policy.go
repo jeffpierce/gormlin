@@ -73,7 +73,6 @@ type GeneralSettings struct {
 	MemoryEmbeddingKeepAlive         string                    `json:"memory_embedding_keep_alive"`
 	MemoryEmbeddingTimeout           int                       `json:"memory_embedding_timeout"`
 	ContextCompaction                ContextCompactionSettings `json:"context_compaction"`
-	CronEnabled                      bool                      `json:"cron_enabled"`
 	// FullInputWindowAccounts is projected read-only from the provider graph:
 	// the accounts whose operator opted into a model's full documented input
 	// window past its long-context price tier (Admin > Providers). It rides
@@ -113,7 +112,6 @@ type GeneralPatch struct {
 	MemoryEmbeddingKeepAlive         *string                    `json:"memory_embedding_keep_alive,omitempty"`
 	MemoryEmbeddingTimeout           *int                       `json:"memory_embedding_timeout,omitempty"`
 	ContextCompaction                *ContextCompactionSettings `json:"context_compaction,omitempty"`
-	CronEnabled                      *bool                      `json:"cron_enabled,omitempty"`
 }
 
 // ConfigAccount is one enrolled account's presentation identity, as the
