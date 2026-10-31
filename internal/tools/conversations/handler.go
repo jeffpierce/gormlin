@@ -1,0 +1,97 @@
+package conversations
+
+import (
+	"context"
+	"encoding/json"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/tools"
+)
+
+// listBound is the most active conversations the list action returns.
+const listBound = 100
+
+type Config struct {
+	Lifetime context.Context
+	Catalog  seam.ConversationCatalogStore
+	Archive  seam.ConversationArchiveStore
+}
+
+type request struct {
+	Action         string        `json:"action"`
+	ConversationID seam.OpaqueID `json:"conversation_id"`
+}
+
+type listRow struct {
+	ConversationID  seam.OpaqueID `json:"conversation_id"`
+	StandingAgentID seam.OpaqueID `json:"standing_agent_id"`
+	Title           string        `json:"title"`
+	IsAgentMain     bool          `json:"is_current_agent_main"`
+	SpawnedChild    bool          `json:"spawned_child"`
+}
+
+type listReply struct {
+	Conversations []listRow `json:"conversations"`
+	More          bool      `json:"more"`
+}
+
+// Handler lists, archives, unarchives and deletes conversations. The agent's
+// own id is recorded as the one who asked.
+func Handler(cfg Config) tools.RichHandler {
+	return func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
+		if cfg.Lifetime == nil || cfg.Lifetime.Err() != nil || cfg.Catalog == nil || cfg.Archive == nil {
+			return errorResult("Conversation management is unavailable."), nil
+		}
+		var p request
+		if err := json.Unmarshal(call.Arguments, &p); err != nil {
+			return errorResult(`conversations takes {"action": list|archived|archive|unarchive|delete, "conversation_id": "..."}.`), nil
+		}
+		switch p.Action {
+		case "list":
+			page, err := cfg.Catalog.QueryConversations(ctx, seam.ConversationCatalogQuery{Limit: listBound})
+			if err != nil {
+				return errorResult("Conversations could not be listed: " + err.Error()), nil
+			}
+			reply := listReply{Conversations: make([]listRow, 0, len(page.Conversations)), More: page.NextCursor != nil}
+			for _, c := range page.Conversations {
+				reply.Conversations = append(reply.Conversations, listRow{ConversationID: c.ConversationID,
+					StandingAgentID: c.StandingAgentID, Title: c.Title, IsAgentMain: c.IsCurrentAgentMain, SpawnedChild: c.SpawnedChild})
+			}
+			return tools.JSONResult(reply)
+		case "archived":
+			list, err := cfg.Archive.ListArchivedConversations(ctx)
+			if err != nil {
+				return errorResult("Archived conversations could not be listed: " + err.Error()), nil
+			}
+			return tools.JSONResult(list)
+		case "archive", "unarchive", "delete":
+			if p.ConversationID == "" {
+				return errorResult(p.Action + " needs a conversation_id."), nil
+			}
+			cmd := seam.ConversationArchiveCommand{ConversationID: p.ConversationID, By: string(tools.ExecutionContextFrom(ctx).StandingAgentID)}
+			var (
+				reply seam.ConversationArchiveReply
+				err   error
+			)
+			switch p.Action {
+			case "archive":
+				reply, err = cfg.Archive.ArchiveConversation(ctx, cmd)
+			case "unarchive":
+				reply, err = cfg.Archive.UnarchiveConversation(ctx, cmd)
+			default:
+				reply, err = cfg.Archive.DeleteConversation(ctx, cmd)
+			}
+			if err != nil {
+				return errorResult(err.Error()), nil
+			}
+			return tools.JSONResult(reply)
+		}
+		return errorResult("conversations action must be list, archived, archive, unarchive or delete."), nil
+	}
+}
+
+func errorResult(message string) tools.ToolResult {
+	result := tools.TextResult(message)
+	result.IsError = true
+	return result
+}

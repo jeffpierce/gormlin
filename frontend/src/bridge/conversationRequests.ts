@@ -3,6 +3,7 @@ import { conversationContinuityRequests } from './conversationContinuityRequests
 import { conversationInboxRequests } from './conversationInboxRequests';
 import { conversationNoticeRequests } from './conversationNoticeRequests';
 import { conversationBranchRequests } from './conversationBranchRequests';
+import { conversationArchiveRequests } from './conversationArchiveRequests';
 import type {
   ConversationAckRequest,
   ConversationAckReply,
@@ -57,7 +58,7 @@ function conversationFramePage(value: unknown, conversationId: string, after: nu
     through_sequence: row.through_sequence as number, has_more: row.has_more };
 }
 
-export interface ConversationRequestClient extends ReturnType<typeof conversationContinuityRequests>, ReturnType<typeof conversationInboxRequests>, ReturnType<typeof conversationNoticeRequests>, ReturnType<typeof conversationBranchRequests> {
+export interface ConversationRequestClient extends ReturnType<typeof conversationContinuityRequests>, ReturnType<typeof conversationInboxRequests>, ReturnType<typeof conversationNoticeRequests>, ReturnType<typeof conversationBranchRequests>, ReturnType<typeof conversationArchiveRequests> {
   readonly agentConversationNew: (payload: NewAgentConversationRequest) => Promise<ConversationMutationReply>;
   readonly conversationCatalog: (payload: ConversationCatalogRequest) => Promise<ConversationCatalogReply>;
   readonly conversationNew: (payload: NewConversationRequest) => Promise<ConversationMutationReply>;
@@ -78,6 +79,7 @@ export function conversationRequests(request: Request): ConversationRequestClien
     ...conversationInboxRequests(request),
     ...conversationNoticeRequests(request),
     ...conversationBranchRequests(request),
+    ...conversationArchiveRequests(request),
     agentConversationNew: (payload) => command(request, Schema.AgentConversationNew, { ...payload, command_id: commandId(payload.command_id) }) as Promise<unknown> as Promise<ConversationMutationReply>,
     conversationCatalog: (payload) => query(request, Schema.ConversationCatalog, {
       limit: Math.max(1, Math.min(100, payload.limit ?? 100)), ...(payload.cursor === undefined ? {} : { cursor: payload.cursor }),

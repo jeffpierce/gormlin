@@ -5,6 +5,9 @@ import './ConversationWorkflowControls.css';
 import { useRovingTabIndex } from '../primitives/focus';
 import { recordDiagnosticMetadata } from '../diagnostic/metadataRing';
 import { typedErrorOf } from './transcriptModel';
+import type { ConversationArchiveActions } from './useConversationArchive';
+import { ConversationRowActions } from './ConversationRowActions';
+import { ArchivedConversations } from './ArchivedConversations';
 
 export interface ConversationWorkflowControlsProps {
   readonly catalog: readonly ConversationCatalogEntry[]; readonly activeId: string | null;
@@ -13,10 +16,12 @@ export interface ConversationWorkflowControlsProps {
   readonly dispatches?: readonly RetainedDispatch[];
   readonly compact?: boolean;
   readonly onRepository?: (conversationId: string) => void;
+  /** Archive, delete and the archived list. */
+  readonly archive?: ConversationArchiveActions;
 }
 export interface ConversationWorkflowControlsHandle { readonly openSearch: () => void; }
 
-export const ConversationWorkflowControls = forwardRef<ConversationWorkflowControlsHandle, ConversationWorkflowControlsProps>(function ConversationWorkflowControls({ catalog, activeId, onResume, onNew, onPromote, onRename, onRepository, dispatches = [], compact = false }, ref) {
+export const ConversationWorkflowControls = forwardRef<ConversationWorkflowControlsHandle, ConversationWorkflowControlsProps>(function ConversationWorkflowControls({ catalog, activeId, onResume, onNew, onPromote, onRename, onRepository, archive, dispatches = [], compact = false }, ref) {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [edit, setEdit] = useState<{ id: string; revision: number; draft: string } | null>(null);
@@ -136,10 +141,14 @@ export const ConversationWorkflowControls = forwardRef<ConversationWorkflowContr
                 <span className="conversationWorkflowControls__rowMeta">{entry.is_current_agent_main ? 'Main' : `gen ${entry.generation}`}</span>
               </button>
               <button type="button" className="conversationWorkflowControls__renameButton target-size" aria-label={`Rename ${entry.title || `Conversation ${entry.conversation_id.slice(0, 8)}`}`} onClick={() => startRename(entry)}>Rename</button>
+              {archive && <ConversationRowActions title={entry.title || `Conversation ${entry.conversation_id.slice(0, 8)}`} onFailed={setRenameError}
+                onArchive={async () => { setRenameError(null); await archive.archive(entry.conversation_id); }}
+                onDelete={async () => { setRenameError(null); await archive.remove(entry.conversation_id); }} />}
             </>}
           </div>)}
         </div>
       )}
+      {archive && <ArchivedConversations actions={archive} onFailed={setRenameError} />}
       {dispatches.length > 0 ? <details className="conversationWorkflowControls__retained"><summary>Retained work</summary>{dispatches.map((dispatch) => <p key={dispatch.operation_id} role="status">{dispatch.operation_id.slice(0, 8)} · {dispatch.state}{dispatch.active ? ' · possibly active' : ''}</p>)}</details> : null}
     </div>}
   </div>;

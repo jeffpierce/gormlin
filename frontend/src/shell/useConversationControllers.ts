@@ -15,6 +15,7 @@ import { useGlobalWorkObservation } from './useGlobalWorkObservation';
 import { applyAcknowledgedTarget, applyPresentationUpdates } from './conversationPresentation';
 import { useConversationModelChoiceMutations } from './useConversationModelChoiceMutations';
 import { useConversationRename } from './useConversationRename';
+import { useConversationArchive } from './useConversationArchive';
 import { activeReadyFor, tabsFor } from './conversationViewProjection';
 import { useConversationWindowTabs } from './useConversationWindowTabs';
 import { useBackgroundTabSignals } from './useBackgroundTabSignals';
@@ -67,6 +68,7 @@ export function useConversationControllers(options: UseConversationControllersOp
   journal.selectedConversation.current = activeId;
   useBackgroundTabSignals(client, controllers, activeId, mutate, options.announce);
   const rename = useConversationRename(client, refresh);
+  const archive = useConversationArchive(client, refresh, tabs.closeTab, useCallback((id: string) => current.current[id] !== undefined, [current]));
   const onAcceptedInput = useCallback(() => {
     void refreshRef.current().catch((error) =>
       console.warn('conversation.catalog.refresh.failed', typedErrorOf(error)?.code ?? 'unavailable'));
@@ -202,7 +204,7 @@ export function useConversationControllers(options: UseConversationControllersOp
     active, activeId, select, setDraft, send: inbox.send, inbox, sendBrowserAsk: operations.sendBrowserAsk, sendPreparedBrowserAnswer,
     reconcileBrowserAnswerPrime: operations.reconcileBrowserAnswerPrime, cancel: operations.cancel,
     create, createForAgent, resume, promote, detach: tabs.closeTab, closeTab: tabs.closeTab,
-    duplicate, branch, dismissBranchNotice, rename, unavailableTabs: tabs.unavailableTabs, windowStateError: tabs.stateError,
+    duplicate, branch, dismissBranchNotice, rename, archive, unavailableTabs: tabs.unavailableTabs, windowStateError: tabs.stateError,
     retryWindowState: tabs.retryRestore, retrySavedTab: tabs.retrySavedTab,
     mute: (id = activeID.current ?? '') => setTabPreference(id, 'muted'), refresh, hostState: client.hostState(),
     conversationCount: catalog.length || Object.keys(controllers).length,

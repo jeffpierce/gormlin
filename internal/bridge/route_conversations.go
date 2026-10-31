@@ -37,7 +37,7 @@ func init() {
 }
 
 func isConversationSchema(schema string) bool {
-	if isInboxSchema(schema) || schema == SchemaConversationBranch {
+	if isInboxSchema(schema) || schema == SchemaConversationBranch || isConversationArchiveSchema(schema) {
 		return true
 	}
 	switch schema {
@@ -76,6 +76,9 @@ func (r *Router) routeConversation(env Envelope, deps Deps, log *slog.Logger) {
 func conversationRequest(ctx context.Context, env Envelope, deps Deps, log *slog.Logger) (any, error) {
 	if isInboxSchema(env.SchemaVersion) {
 		return conversationInboxRequest(ctx, env, deps)
+	}
+	if isConversationArchiveSchema(env.SchemaVersion) {
+		return conversationArchiveRequest(ctx, env, deps, log)
 	}
 	if env.SchemaVersion == SchemaConversationBranch {
 		return conversationBranchRequest(ctx, env, deps)
