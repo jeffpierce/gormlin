@@ -27,13 +27,14 @@ type BudgetCrossing struct {
 }
 
 // budgetTotals is each conversation's input plus output tokens over every
-// request line in the usage log. It is rebuilt from the log at start, so a
-// crossing is a pure function of the totals and the budget: a restart cannot
-// re-warn, because a warning is only raised by the request that crosses.
+// request line in the usage log. It is rebuilt from the log at start; which
+// thresholds have warned is derived from these totals and the live budget
+// (see announcedState), so neither a restart nor a budget change misleads.
 type budgetTotals struct {
 	mu        sync.Mutex
 	tokens    map[seam.OpaqueID]int64
 	observer  func(BudgetCrossing)
+	announced announcedState
 	overBound bool
 }
 
@@ -88,7 +89,7 @@ func (s *Store) SetBudgetObserver(observe func(BudgetCrossing)) {
 // budget that cannot be read is logged and the request proceeds.
 func (s *Store) budgetFinished(ctx context.Context, v seam.UsageAttemptView) {
 	conversation := v.Attribution.ConversationID
-	before, after, ok := s.budget.add(conversation, lineTokens(v.Counters))
+	_, after, ok := s.budget.add(conversation, lineTokens(v.Counters))
 	if !ok {
 		s.log.Warn("usage: session total not kept", "module", "usage", "conversation_id", conversation,
 			"bound", maxBudgetConversations, "decision", "not_counted")
@@ -100,20 +101,17 @@ func (s *Store) budgetFinished(ctx context.Context, v seam.UsageAttemptView) {
 			"decision", "no_warning_checked", "cause", err.Error())
 		return
 	}
-	if budget == 0 {
+	crossed := s.budget.newlyCrossed(conversation, after, budget)
+	if len(crossed) == 0 {
 		return
 	}
 	s.budget.mu.Lock()
 	observe := s.budget.observer
 	s.budget.mu.Unlock()
-	for _, percent := range budgetThresholds {
-		limit := budget * int64(percent) / 100
-		if before >= limit || after < limit {
-			continue
-		}
+	for _, percent := range crossed {
 		s.log.Info("usage: session budget threshold crossed", "module", "usage", "receipt", true,
 			"operation_id", v.Attribution.OperationID, "conversation_id", conversation, "percent", percent,
-			"tokens_before", before, "tokens_after", after, "budget", budget, "observer_installed", observe != nil)
+			"tokens_after", after, "budget", budget, "observer_installed", observe != nil)
 		if observe != nil {
 			observe(BudgetCrossing{Conversation: conversation, Percent: percent, Tokens: after, Budget: budget, At: time.Now().UTC()})
 		}
