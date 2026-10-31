@@ -35,7 +35,7 @@ func (s *Service) Prepare(ctx context.Context, endpoint seam.SurfaceEndpoint, ag
 	if err != nil {
 		return out, err
 	}
-	coordinate, err := s.Conversations.ReadConversationCoordinateTx(ctx, route.Target.ConversationID)
+	coordinate, err := s.Conversations.ReadConversationCoordinate(ctx, route.Target.ConversationID)
 	if err != nil {
 		return out, err
 	}
@@ -58,7 +58,7 @@ func (s *Service) PrepareExisting(ctx context.Context, endpoint seam.SurfaceEndp
 	if err != nil {
 		return out, err
 	}
-	current, err := s.Conversations.ReadConversationCoordinateTx(ctx, schedule.Destination.ConversationID)
+	current, err := s.Conversations.ReadConversationCoordinate(ctx, schedule.Destination.ConversationID)
 	if err != nil {
 		return out, err
 	}

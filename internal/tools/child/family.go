@@ -23,7 +23,7 @@ type Config struct {
 	ReadConfig        func(context.Context) (config.Snapshot, error)
 	QualifyRouteModel func(context.Context, seam.ConfigRevision, seam.RouteModelIntent) (seam.RouteModelCoordinate, seam.UsageBindingMetadata, *seam.TypedError)
 	GoalLinker        interface {
-		LinkGoalChildOriginTx(context.Context, seam.OpaqueID, seam.OpaqueID) (seam.GoalExecutionSnapshot, bool, error)
+		LinkGoalChildOriginToParentOperation(context.Context, seam.OpaqueID, seam.OpaqueID) (seam.GoalExecutionSnapshot, bool, error)
 	}
 }
 type params struct {
@@ -170,7 +170,7 @@ func spawn(ctx context.Context, cfg Config, call tools.ToolCall, p params, execu
 	var hooks []conversation.ChildAdmissionCommitHook
 	if goal := execution.GoalExecution; goal != nil && cfg.GoalLinker != nil {
 		hooks = append(hooks, func(linkCtx context.Context, child seam.ChildAdmission) error {
-			linked, found, linkErr := cfg.GoalLinker.LinkGoalChildOriginTx(linkCtx, goal.OperationID, child.WorkOriginID)
+			linked, found, linkErr := cfg.GoalLinker.LinkGoalChildOriginToParentOperation(linkCtx, goal.OperationID, child.WorkOriginID)
 			if linkErr != nil {
 				return linkErr
 			}

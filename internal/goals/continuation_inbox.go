@@ -9,15 +9,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (s *Store) BindGoalContinuationInbox(ctx context.Context, binding seam.GoalContinuationInboxBinding) error {
-	return s.BindGoalContinuationInboxTx(ctx, binding)
-}
-
-// BindGoalContinuationInboxTx records which inbox item carries a continuation
-// decision. The transaction argument is retained only for callers that still
-// pass one. The item index lives in process memory with the inbox itself; the
+// BindGoalContinuationInbox records which inbox item carries a continuation
+// decision. The item index lives in process memory with the inbox itself; the
 // decision keeps its own copy of the binding as history.
-func (s *Store) BindGoalContinuationInboxTx(ctx context.Context, binding seam.GoalContinuationInboxBinding) error {
+func (s *Store) BindGoalContinuationInbox(ctx context.Context, binding seam.GoalContinuationInboxBinding) error {
 	if binding.GoalID == "" || binding.DecisionID == "" || binding.InboxItemID == "" {
 		return fmt.Errorf("goals: exact goal continuation and inbox item are required")
 	}

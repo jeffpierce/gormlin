@@ -4,14 +4,19 @@ import (
 	"context"
 )
 
-// InvalidateTx and ReplaceSourceTx apply their mutation at once.
-func (a *Authority) InvalidateTx(ctx context.Context, request InvalidateRequest) (Receipt, error) {
+// Invalidate applies its mutation at once.
+func (a *Authority) Invalidate(ctx context.Context, request InvalidateRequest) (Receipt, error) {
 	if err := a.validateMutation(); err != nil {
 		return Receipt{}, err
 	}
 	a.writeMu.Lock()
 	defer a.writeMu.Unlock()
-	return a.invalidate(ctx, request)
+	receipt, err := a.invalidate(ctx, request)
+	if err != nil {
+		return Receipt{}, err
+	}
+	a.logReceipt(receipt)
+	return receipt, nil
 }
 
 func (a *Authority) invalidate(ctx context.Context, request InvalidateRequest) (Receipt, error) {
@@ -55,13 +60,19 @@ func (a *Authority) invalidate(ctx context.Context, request InvalidateRequest) (
 	return receipt, nil
 }
 
-func (a *Authority) ReplaceSourceTx(ctx context.Context, request ReplaceSourceRequest) (Receipt, error) {
+// ReplaceSource applies its mutation at once.
+func (a *Authority) ReplaceSource(ctx context.Context, request ReplaceSourceRequest) (Receipt, error) {
 	if err := a.validateMutation(); err != nil {
 		return Receipt{}, err
 	}
 	a.writeMu.Lock()
 	defer a.writeMu.Unlock()
-	return a.replaceSource(ctx, request)
+	receipt, err := a.replaceSource(ctx, request)
+	if err != nil {
+		return Receipt{}, err
+	}
+	a.logReceipt(receipt)
+	return receipt, nil
 }
 
 func (a *Authority) replaceSource(ctx context.Context, request ReplaceSourceRequest) (Receipt, error) {

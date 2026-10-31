@@ -12,7 +12,7 @@ import (
 func (s *Service) Update(ctx context.Context, endpoint seam.SurfaceEndpoint, cmd seam.HeartbeatScheduleUpdate) (seam.HeartbeatSchedule, error) {
 	// A plain pause must still work if the saved Palace definition is held.
 	// Read before the writer only to decide whether preparation is needed;
-	// UpdateTx and the comparison below recheck the schedule under the writer.
+	// Update and the comparison below recheck the schedule under the writer.
 	before, err := s.Store.Read(ctx, endpoint.PrincipalID, cmd.ScheduleID)
 	if err != nil {
 		return seam.HeartbeatSchedule{}, err
@@ -45,7 +45,7 @@ func (s *Service) Update(ctx context.Context, endpoint seam.SurfaceEndpoint, cmd
 				return seam.HeartbeatSchedule{}, e
 			}
 		}
-		return s.Store.UpdateTx(ctx, endpoint.PrincipalID, current)
+		return s.Store.Update(ctx, endpoint.PrincipalID, current)
 	}
 }
 
@@ -94,7 +94,7 @@ func (s *Service) Release(ctx context.Context, endpoint seam.SurfaceEndpoint, cm
 		trace.refused("command_invalid", err)
 		return seam.HeartbeatOccurrence{}, err
 	}
-	// Read shared inbox delivery once before opening the writer. StopWakeTx
+	// Read shared inbox delivery once before opening the writer. StopWake
 	// rechecks and removes only this pending wake item under the same writer.
 	o, err := s.Store.ReadOccurrence(ctx, endpoint.PrincipalID, cmd.OccurrenceID)
 	if err != nil {
@@ -129,7 +129,7 @@ func (s *Service) Release(ctx context.Context, endpoint seam.SurfaceEndpoint, cm
 			return o, err
 		}
 	}
-	o, err = s.Store.ReadOccurrenceTx(ctx, endpoint.PrincipalID, cmd.OccurrenceID)
+	o, err = s.Store.ReadOccurrence(ctx, endpoint.PrincipalID, cmd.OccurrenceID)
 	if err != nil {
 		trace.refused("occurrence_recheck_failed", err)
 		return o, err
@@ -159,7 +159,7 @@ func (s *Service) Release(ctx context.Context, endpoint seam.SurfaceEndpoint, cm
 		return resolved, nil
 	}
 	if o.WakeOriginID != "" {
-		stop, stopErr := s.Conversations.StopWakeTx(ctx, producer, seam.WakeStopCommand{CommandID: cmd.CommandID, WakeWorkOriginID: o.WakeOriginID, ProducerRevision: 1})
+		stop, stopErr := s.Conversations.StopWake(ctx, producer, seam.WakeStopCommand{CommandID: cmd.CommandID, WakeWorkOriginID: o.WakeOriginID, ProducerRevision: 1})
 		if stopErr != nil {
 			trace.refused("wake_stop_rejected", stopErr)
 			return o, stopErr

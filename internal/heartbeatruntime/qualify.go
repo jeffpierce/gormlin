@@ -49,7 +49,7 @@ func (s *Service) qualifyTarget(ctx context.Context, prepared *config.PreparedSt
 	if destination.StandingAgentID != agent {
 		return errors.New("heartbeat: destination agent does not match schedule agent")
 	}
-	current, err := s.Conversations.ReadConversationCoordinateTx(ctx, destination.ConversationID)
+	current, err := s.Conversations.ReadConversationCoordinate(ctx, destination.ConversationID)
 	if err != nil {
 		return err
 	}

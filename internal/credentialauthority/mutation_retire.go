@@ -23,7 +23,7 @@ type RetireSourceRequest struct {
 // source as held. The records stay in settings.json, disabled. Retiring an
 // already retired source is a no-op receipt with outcome "already_retired".
 func (a *Authority) RetireSource(ctx context.Context, request RetireSourceRequest) (Receipt, error) {
-	receipt, err := a.RetireSourceTx(ctx, request)
+	receipt, err := a.retireSource(ctx, request)
 	if err != nil {
 		return Receipt{}, err
 	}
@@ -31,8 +31,7 @@ func (a *Authority) RetireSource(ctx context.Context, request RetireSourceReques
 	return receipt, nil
 }
 
-// RetireSourceTx applies the retirement at once.
-func (a *Authority) RetireSourceTx(ctx context.Context, request RetireSourceRequest) (Receipt, error) {
+func (a *Authority) retireSource(ctx context.Context, request RetireSourceRequest) (Receipt, error) {
 	if err := a.validateMutation(); err != nil {
 		return Receipt{}, err
 	}

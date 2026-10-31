@@ -36,7 +36,7 @@ func (s *Store) AbandonNativeOrphan(ctx context.Context, cmd seam.OrphanReleaseC
 		return reply, orphanHeld("native_candidate_invalid", "The retained request is not a qualified native abandonment candidate.")
 	}
 	if cmd.Recovery != nil {
-		if _, err = s.ValidateWorkerRecoveryInvocationTx(ctx, *cmd.Recovery, true); err != nil {
+		if _, err = s.ValidateWorkerRecoveryInvocation(ctx, *cmd.Recovery, true); err != nil {
 			return reply, err
 		}
 	}

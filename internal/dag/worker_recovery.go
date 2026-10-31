@@ -8,7 +8,6 @@ import (
 
 type workerRecoveryAuthority interface {
 	ValidateWorkerRecoveryInvocation(context.Context, seam.WorkerRecoveryInvocation, bool) (seam.SurfaceEndpoint, error)
-	ValidateWorkerRecoveryInvocationTx(context.Context, seam.WorkerRecoveryInvocation, bool) (seam.SurfaceEndpoint, error)
 }
 
 // qualifyRecoveryCommand rejects a recovery invocation that is not a native
@@ -36,5 +35,5 @@ func (s *Store) validateRecovery(ctx context.Context, inv seam.WorkerRecoveryInv
 	if !ok {
 		return seam.SurfaceEndpoint{}, invalid("recovery_authority", "The conversation recovery authority is unavailable.")
 	}
-	return authority.ValidateWorkerRecoveryInvocationTx(ctx, inv, requireLive)
+	return authority.ValidateWorkerRecoveryInvocation(ctx, inv, requireLive)
 }

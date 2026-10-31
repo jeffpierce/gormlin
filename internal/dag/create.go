@@ -89,7 +89,7 @@ func (s *Store) createDAGCurrent(ctx context.Context, cmd seam.DAGCreateCommand)
 		return out, err
 	}
 	stage = "binding_validation"
-	snap, err := config.ReadRevisionTx(ctx, cmd.ExpectedConfigRevision)
+	snap, err := config.ReadActiveRevision(ctx, cmd.ExpectedConfigRevision)
 	if err != nil {
 		return out, err
 	}

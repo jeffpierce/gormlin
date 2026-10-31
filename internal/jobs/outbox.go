@@ -114,9 +114,3 @@ func completePublication(publication *seam.JobResultPublication) bool {
 		wake.ReceiptID != "" && wake.ProducerRevision > 0 && wake.WakeSequence > 0 &&
 		wake.Frame.FrameID != ""
 }
-
-// ReadJobResultTx reads the pending result and its producer for the
-// publisher. The transaction is not used: the outbox is in-process.
-func (s *Store) ReadJobResultTx(ctx context.Context, resultID seam.OpaqueID) (seam.JobResultOutboxRecord, seam.JobProducer, error) {
-	return s.ReadJobResultSource(ctx, resultID)
-}

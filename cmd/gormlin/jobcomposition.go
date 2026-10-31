@@ -66,5 +66,5 @@ func commandJobResults(authority *jobcontrol.Authority, conversations *conversat
 	if !ok {
 		return nil, nil, fmt.Errorf("command jobs: result store is unavailable")
 	}
-	return store, conversation.NewJobResultPublisher(conversations, store.ReadJobResultTx), nil
+	return store, conversation.NewJobResultPublisher(conversations, store.ReadJobResultSource), nil
 }

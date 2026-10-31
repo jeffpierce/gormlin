@@ -18,7 +18,7 @@ func (s *Store) prepareAgentDefinition(ctx context.Context, revision uint64, id 
 
 func (s *Store) verifyAgentDefinition(ctx context.Context, revision uint64, id seam.OpaqueID, prepared *config.PreparedStandingAgent) (*seam.StandingAgentDefinition, error) {
 	if s.standingAuthority == nil {
-		return config.ResolveStandingAgentTx(ctx, revision, id)
+		return config.ResolveStandingAgentWithoutAuthority(ctx, revision, id)
 	}
 	if prepared == nil {
 		return nil, catalogError(seam.CodeAgentUnavailable, "agent_definition_not_prepared", "The standing-agent definition was not prepared before admission.")

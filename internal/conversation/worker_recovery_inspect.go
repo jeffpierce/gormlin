@@ -42,7 +42,7 @@ func (s *Store) InspectNativeWorkerRecovery(ctx context.Context, inv seam.Worker
 	mutation, err := s.catalogAction(ctx, nativeRecoveryAttachmentAction,
 		seam.CatalogActionOwner{CommandID: workerRecoveryAttachmentCommandID(inv), Endpoint: actorEndpoint}, request,
 		func(ctx context.Context, out *seam.ConversationMutation) error {
-			if _, err := s.ValidateWorkerRecoveryInvocationTx(ctx, inv, true); err != nil {
+			if _, err := s.ValidateWorkerRecoveryInvocation(ctx, inv, true); err != nil {
 				return err
 			}
 			accepted, origin, err := readAcceptedDispatch(ctx, r.OperationID)

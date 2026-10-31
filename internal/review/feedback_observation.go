@@ -19,7 +19,7 @@ func (a *FeedbackAuthority) observeExecution(ctx context.Context, resource Feedb
 	if err != nil {
 		return out, err
 	}
-	delivery, err := a.conversations.ReadInboxWakeTx(ctx, producer, out.WorkOriginID)
+	delivery, err := a.conversations.ReadInboxWake(ctx, producer, out.WorkOriginID)
 	if err != nil {
 		return out, err
 	}

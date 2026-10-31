@@ -19,7 +19,7 @@ func (s *Store) ValidateRunArtifactCaller(ctx context.Context, input seam.RunArt
 	}
 	actor := seam.LiveControlActor{PrincipalID: input.PrincipalID, OperationID: input.OperationID, ToolCallID: input.ToolCallID,
 		StandingAgentID: input.StandingAgentID, ConfigRevision: input.ConfigRevision, Origin: input.Origin}
-	accepted, err := s.conversations.ReadAcceptedToolCallerTx(ctx, actor)
+	accepted, err := s.conversations.ReadAcceptedToolCaller(ctx, actor)
 	if err != nil {
 		return err
 	}

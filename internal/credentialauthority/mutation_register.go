@@ -4,14 +4,19 @@ import (
 	"context"
 )
 
-// RegisterReferenceTx registers a reference and its grants.
-func (a *Authority) RegisterReferenceTx(ctx context.Context, request RegisterReferenceRequest) (Receipt, error) {
+// RegisterReference registers a reference and its grants.
+func (a *Authority) RegisterReference(ctx context.Context, request RegisterReferenceRequest) (Receipt, error) {
 	if err := a.validateMutation(); err != nil {
 		return Receipt{}, err
 	}
 	a.writeMu.Lock()
 	defer a.writeMu.Unlock()
-	return a.registerReference(ctx, request)
+	receipt, err := a.registerReference(ctx, request)
+	if err != nil {
+		return Receipt{}, err
+	}
+	a.logReceipt(receipt)
+	return receipt, nil
 }
 
 func (a *Authority) registerReference(ctx context.Context, request RegisterReferenceRequest) (Receipt, error) {

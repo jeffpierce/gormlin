@@ -76,7 +76,7 @@ func (s *Store) QueryDAG(ctx context.Context, q seam.DAGQuery) (out seam.DAGSnap
 			ids = append(ids, task.Spec.StandingAgentID)
 		}
 	}
-	out.ConfigurationRevision, out.Agents, err = s.configuration.ReadDAGAgentsTx(ctx, ids)
+	out.ConfigurationRevision, out.Agents, err = s.configuration.SnapshotDAGAgents(ctx, ids)
 	if err != nil {
 		return seam.DAGSnapshot{}, err
 	}

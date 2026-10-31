@@ -4,14 +4,19 @@ import (
 	"context"
 )
 
-// EnrollSourceTx enrolls a source. The change is applied and written to settings.json at once.
-func (a *Authority) EnrollSourceTx(ctx context.Context, request EnrollSourceRequest) (Receipt, error) {
+// EnrollSource enrolls a source. The change is applied and written to settings.json at once.
+func (a *Authority) EnrollSource(ctx context.Context, request EnrollSourceRequest) (Receipt, error) {
 	if err := a.validateMutation(); err != nil {
 		return Receipt{}, err
 	}
 	a.writeMu.Lock()
 	defer a.writeMu.Unlock()
-	return a.enrollSource(ctx, request)
+	receipt, err := a.enrollSource(ctx, request)
+	if err != nil {
+		return Receipt{}, err
+	}
+	a.logReceipt(receipt)
+	return receipt, nil
 }
 
 func (a *Authority) enrollSource(ctx context.Context, request EnrollSourceRequest) (Receipt, error) {

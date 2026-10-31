@@ -114,7 +114,7 @@ func (s *Store) OpenWorkProducer(ctx, lifetime context.Context, runID seam.Opaqu
 	}); err != nil {
 		return nil, id, err
 	}
-	live, err := s.conversations.ReadConversationCoordinateTx(ctx, seam.OpaqueID(conv))
+	live, err := s.conversations.ReadConversationCoordinate(ctx, seam.OpaqueID(conv))
 	if err != nil {
 		return nil, id, err
 	}

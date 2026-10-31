@@ -11,8 +11,8 @@ func (r *Runtime) GoalExecutionForDAGWorkOrigin(ctx context.Context, runID, orig
 	return r.store.GoalExecutionForDAGWorkOrigin(ctx, runID, origin)
 }
 
-func (r *Runtime) RecordGoalChildOriginOutcomeTx(ctx context.Context, goal, origin seam.OpaqueID, state string, at time.Time) error {
-	return r.store.RecordGoalChildOriginOutcomeTx(ctx, goal, origin, state, at)
+func (r *Runtime) RecordGoalChildOriginOutcomeUnnotified(ctx context.Context, goal, origin seam.OpaqueID, state string, at time.Time) error {
+	return r.store.RecordGoalChildOriginOutcome(ctx, goal, origin, state, at)
 }
 
 func (r *Runtime) NotifyGoalAccountingChange(ctx context.Context, goal seam.OpaqueID) {
