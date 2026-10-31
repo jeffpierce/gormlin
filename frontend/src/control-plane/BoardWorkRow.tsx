@@ -8,6 +8,10 @@ export interface BoardWorkRowProps {
   readonly recent?: boolean;
   readonly busy: boolean;
   readonly stopError?: string;
+  readonly fileBusy?: boolean;
+  readonly fileError?: string;
+  readonly onArchive?: (row: BoardRow) => void;
+  readonly onDelete?: (row: BoardRow) => void;
   readonly selected: boolean;
   readonly onOpenConversation: (id: string) => Promise<void>;
   readonly onStop: (row: BoardRow) => void;
@@ -15,7 +19,8 @@ export interface BoardWorkRowProps {
 }
 
 /** One 44px Board row: glyph, name, state word, current task, progress, elapsed, and the 148px action cell. */
-export function BoardWorkRow({ row, now, recent = false, busy, stopError, selected, onOpenConversation, onStop, onSelectRun }: BoardWorkRowProps) {
+export function BoardWorkRow({ row, now, recent = false, busy, stopError, fileBusy = false, fileError, onArchive, onDelete, selected, onOpenConversation, onStop, onSelectRun }: BoardWorkRowProps) {
+  const [confirming, setConfirming] = useState(false);
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState('');
   const stateText = row.note ? `${row.state.word}: ${row.note}` : row.state.word;
@@ -52,7 +57,15 @@ export function BoardWorkRow({ row, now, recent = false, busy, stopError, select
           title={stopReason || undefined} aria-label={stopReason ? `Stop unavailable for ${row.name}: ${stopReason}` : `Stop ${row.name}`}>{busy ? 'Stoppingâ€¦' : 'Stop'}</button>}
       </div>
     </div>
-    {(openError || stopError) && <p className="boardSurface__error" role="alert">{openError || stopError}</p>}
+    {recent && row.jobId && onArchive && onDelete && <div className="boardWork__fileActions">
+      {confirming
+        ? <><span>Delete {row.name} and its log for good?</span>
+          <button type="button" className="boardWork__danger" disabled={fileBusy} onClick={() => { setConfirming(false); onDelete(row); }} aria-label={`Confirm delete ${row.name}`}>Delete for good</button>
+          <button type="button" onClick={() => setConfirming(false)}>Keep</button></>
+        : <><button type="button" disabled={fileBusy} onClick={() => onArchive(row)} aria-label={`Archive ${row.name}`}>{fileBusy ? 'Working…' : 'Archive'}</button>
+          <button type="button" disabled={fileBusy} onClick={() => setConfirming(true)} aria-label={`Delete ${row.name}`}>Delete</button></>}
+    </div>}
+    {(openError || stopError || fileError) && <p className="boardSurface__error" role="alert">{openError || stopError || fileError}</p>}
     {!recent && stopReason && <p className="boardWork__reason">Stop unavailable: {stopReason}</p>}
   </li>;
 }

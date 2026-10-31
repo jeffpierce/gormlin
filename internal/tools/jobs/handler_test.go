@@ -96,7 +96,7 @@ func TestBackgroundAdmissionAndJobsControlWire(t *testing.T) {
 		t.Fatal("environment entered durable intent")
 	}
 
-	handler := jobtools.Handler(policy, service)
+	handler := jobtools.Handler(policy, service, nil)
 	cancel := tools.ToolCall{ID: "cancel-call", Arguments: json.RawMessage(`{"action":"cancel","job_id":"job","job_attempt_id":"attempt"}`)}
 	for i := 0; i < 2; i++ {
 		if _, err = handler(ctx, cancel); err != nil {

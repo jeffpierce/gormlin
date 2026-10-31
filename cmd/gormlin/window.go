@@ -45,7 +45,11 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 		return "", preSurfaceFailure("window-jobs", err)
 	}
 	defer timedTeardown(log, "command-jobs", func() { closeCommandJobs(commandJobs, log) })
-	registry, artifactsDir, workspaceRoot, err := buildToolRegistry(ctx, d.cfg, string(d.standing.ConversationID), commandJobs, d.configAuthority, log)
+	jobFiles, err := newJobLifecycle(d.ledger, commandJobs, log)
+	if err != nil {
+		return "", preSurfaceFailure("window-jobs", err)
+	}
+	registry, artifactsDir, workspaceRoot, err := buildToolRegistry(ctx, d.cfg, string(d.standing.ConversationID), commandJobs, jobFiles, d.configAuthority, log)
 	if err != nil {
 		return "", preSurfaceFailure("window-tools", err)
 	}
@@ -59,6 +63,9 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 	store := d.store
 	if store == nil {
 		return "", preSurfaceFailure("window-conversation", errors.New("boot transcript authority is not initialized"))
+	}
+	if err := registerChildJobs(jobFiles, store); err != nil {
+		return "", preSurfaceFailure("window-jobs", err)
 	}
 	store.EnablePolicyParks()
 	store.SetStandingAgentAuthority(d.configAuthority)
@@ -130,7 +137,7 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 		"initial_url", shell.RedactNavigationURL(initialURL))
 	registerHarnessScreenshot(registry, host, shellHandle, objects, log)
 	w := &windowStartup{ctx: ctx, cancel: cancel, d: d, startup: startup, computer: computer,
-		jobs: commandJobs, registry: registry, store: store,
+		jobs: commandJobs, jobFiles: jobFiles, registry: registry, store: store,
 		surface: surface, objects: objects, lanes: lanes, sh: sh, log: log}
 	go w.watchShellChannelRetirement(host)
 	defer timedTeardown(log, "provider-host", func() { err = errors.Join(err, closeHostProviders(w.providers, log)) },

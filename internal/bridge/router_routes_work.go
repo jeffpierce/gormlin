@@ -12,6 +12,8 @@ func (r *Router) routeForWork(schema string) routeHandler {
 		return r.routeDAG
 	case SchemaJobsList, SchemaJobsStatus, SchemaJobsOutput, SchemaJobsCancel:
 		return r.routeJobs
+	case SchemaJobsArchive, SchemaJobsUnarchive, SchemaJobsDelete, SchemaJobsArchived:
+		return r.routeJobFiles
 	case SchemaOrphanInspect, SchemaOrphanRelease, SchemaNativeOrphanAbandon:
 		return r.routeOrphan
 	case SchemaGlobalWork:
