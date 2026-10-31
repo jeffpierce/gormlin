@@ -50,7 +50,14 @@ func (s *Service) onResult(msg seam.WebMCPPageMessage) error {
 		return errLateResult
 	}
 	document := body.Declarative == seam.WebMCPDeclarativeDocument
-	if (c.phase == phaseDocument) != document || (c.phase != phaseExecuting && c.phase != phaseDocument) {
+	// The next document answers with a document value, or with a plain error
+	// result (it carries no declarative field) when its ld+json cannot be read.
+	switch {
+	case c.phase == phaseDocument && !document && body.OK:
+		return errCallPhase
+	case c.phase == phaseExecuting && document:
+		return errCallPhase
+	case c.phase != phaseExecuting && c.phase != phaseDocument:
 		return errCallPhase
 	}
 	s.deliverLocked(c, callEvent{kind: evResult, result: body})

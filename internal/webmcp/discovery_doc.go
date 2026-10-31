@@ -151,15 +151,10 @@ func parseFramed(content string) (*siteDoc, error) {
 
 // siteMemory builds the Palace memory of a site document.
 func siteMemory(doc *siteDoc, content string) seam.PalaceMemory {
-	keywords := make([]string, 0, len(doc.Tools))
-	for _, t := range doc.Tools {
-		k, _ := clipBytes(cleanName(t.Name, 128), 128)
-		keywords = append(keywords, k)
-	}
 	tag := "webmcp-origin:" + doc.Origin
 	if len(tag) > 240 {
 		tag = "webmcp-origin-sha256:" + sha256Hex([]byte(doc.Origin))[7:23]
 	}
 	return seam.PalaceMemory{MemoryType: indexMemoryType, Subject: indexSubject + doc.Origin, Content: content,
-		Keywords: keywords, Tags: []string{"webmcp", tag}}
+		Tags: []string{"webmcp", tag}}
 }

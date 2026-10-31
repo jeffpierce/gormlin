@@ -15,7 +15,7 @@ const (
 	CodeWebMCPUnknownTool Code = "ERR-WEBMCP-UNKNOWN-TOOL"
 	// expected_context_mismatch, context_replaced
 	CodeWebMCPStaleContext Code = "ERR-WEBMCP-STALE-CONTEXT"
-	// not_object, too_large, missing_required:<names>, type_mismatch:<name>,
+	// not_object, too_large, missing_required:<count>, type_mismatch:<name>,
 	// argument_invalid:<field>
 	CodeWebMCPInputInvalid Code = "ERR-WEBMCP-INPUT-INVALID"
 	// call_in_flight_on_tab, calls_full, consents_full

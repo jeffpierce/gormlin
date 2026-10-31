@@ -5,12 +5,9 @@ import (
 	"encoding/json"
 	"math"
 	"strconv"
-	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
-
-const maxNamedInCause = 8
 
 // checkInput is the host's light check of the agent's input against the tool's
 // schema: a JSON object of at most 64 KiB, the top-level required properties
@@ -41,17 +38,17 @@ func checkInput(input json.RawMessage, schemaRaw json.RawMessage) (json.RawMessa
 		// own schema bug; it constrains nothing the host can check.
 		schema.Required, schema.Properties = nil, nil
 	}
-	var missing []string
+	// The required names are the page's own text and the cause reaches the
+	// agent unframed, so it carries only how many are missing; the framed
+	// tool listing names them.
+	missing := 0
 	for _, name := range schema.Required {
 		if _, ok := fields[name]; !ok {
-			missing = append(missing, cleanName(name, seam.WebMCPMaxCauseUnits))
+			missing++
 		}
 	}
-	if len(missing) > 0 {
-		if len(missing) > maxNamedInCause {
-			missing = missing[:maxNamedInCause]
-		}
-		return nil, fail(seam.CodeWebMCPInputInvalid, seam.WebMCPCauseMissingRequired+strings.Join(missing, ","), "")
+	if missing > 0 {
+		return nil, fail(seam.CodeWebMCPInputInvalid, seam.WebMCPCauseMissingRequired+strconv.Itoa(missing), "")
 	}
 	for name, value := range fields {
 		prop, ok := schema.Properties[name]

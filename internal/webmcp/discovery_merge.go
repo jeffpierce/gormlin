@@ -45,9 +45,7 @@ func (w *indexWriter) findMemory(ctx context.Context, origin string) (int64, err
 		}
 		for _, m := range res.Memories {
 			if m.Subject == subject && m.MemoryType == indexMemoryType {
-				w.mu.Lock()
-				w.ids[origin] = m.ID
-				w.mu.Unlock()
+				w.cacheID(origin, m.ID)
 				return m.ID, nil
 			}
 		}
@@ -103,8 +101,20 @@ func (w *indexWriter) merge(ctx context.Context, site *pendingSite) (id int64, b
 	if err != nil {
 		return 0, 0, "", fail(seam.CodeWebMCPIndexUnavailable, seam.WebMCPCausePalaceUnavailable, "the Palace refused the site write: "+err.Error())
 	}
-	w.mu.Lock()
-	w.ids[site.origin] = receipt.Memory.ID
-	w.mu.Unlock()
+	w.cacheID(site.origin, receipt.Memory.ID)
 	return receipt.Memory.ID, len(content), command, nil
+}
+
+// cacheID remembers an origin's memory id, at most maxIndexMarks origins; past
+// that one is forgotten and found again by its subject on its next write.
+func (w *indexWriter) cacheID(origin string, id int64) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if _, known := w.ids[origin]; !known && len(w.ids) >= maxIndexMarks {
+		for old := range w.ids {
+			delete(w.ids, old)
+			break
+		}
+	}
+	w.ids[origin] = id
 }

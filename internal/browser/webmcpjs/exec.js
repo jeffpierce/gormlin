@@ -99,7 +99,16 @@ function onInteraction(m) {
   const call = calls.get(m.call_id);
   const id = m.interaction_id;
   const entry = call && validId(id) ? call.interactions.get(id) : undefined;
-  if (!entry || entry.state !== 'asked') return;
+  if (!entry) return;
+  // The host posts 'open' and later 'declined' for the same interaction, so a
+  // decline must also reach an entry whose callback is already running.
+  if (entry.state === 'open' && m.decision === 'declined') {
+    entry.state = 'closed';
+    call.interactions.delete(id);
+    entry.reject(domError('NotAllowedError', typeof m.cause === 'string' ? m.cause : 'declined'));
+    return;
+  }
+  if (entry.state !== 'asked') return;
   if (m.decision !== 'open') {
     entry.state = 'closed';
     call.interactions.delete(id);
