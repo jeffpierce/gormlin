@@ -13,6 +13,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/shell"
 	"github.com/jeffpierce/gormlin/internal/tools"
 	browsertools "github.com/jeffpierce/gormlin/internal/tools/browser"
+	"github.com/jeffpierce/gormlin/internal/tools/webfetch"
 )
 
 func (b *browserWiring) Start(ctx context.Context, reg *tools.Registry, dataRoot, standingID, homepage string) error {
@@ -108,6 +109,12 @@ func (b *browserWiring) Start(ctx context.Context, reg *tools.Registry, dataRoot
 	origin := tools.Origin{Kind: "local-gui", ID: standingID}
 	reg.RegisterRich(browsertools.FamilyDefinition(), func(callCtx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
 		return family.Dispatch(tools.WithOriginFallback(callCtx, origin), call)
+	})
+	// web_fetch loads pages in its own windowless browser on this same CEF host
+	// (isolated in-memory profile); it registers wherever the browser engine does.
+	fetchHandler := webfetch.Handler(cefFetchOpener{host: host, log: b.log})
+	reg.RegisterRich(webfetch.Definition(), func(callCtx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
+		return fetchHandler(tools.WithOriginFallback(callCtx, origin), call)
 	})
 
 	fanoutCtx, cancel := context.WithCancel(ctx)

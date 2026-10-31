@@ -94,6 +94,8 @@ func familySummary(name string, args map[string]any) (string, string) {
 		return summarizeMCP(args)
 	case "web_search":
 		return "search", quoteArgument(stringValue(args, "query"))
+	case "web_fetch":
+		return "fetch", quoteArgument(stringValue(args, "url"))
 	default:
 		return stringValue(args, "action"), ""
 	}

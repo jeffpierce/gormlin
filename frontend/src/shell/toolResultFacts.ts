@@ -36,6 +36,7 @@ function actionFor(name: string, args: Row | null, request: Row | null, rawResul
   const action = text(request, 'action');
   if (name === 'exec') return 'Ran command';
   if (name === 'web_search') return 'Searched the web';
+  if (name === 'web_fetch') return 'Fetched a page';
   if (name === 'recent_actions') return 'Reviewed recent actions';
   if (name === 'clock') return 'Checked the time';
   if (name === 'computer_use' || name === 'harness_screenshot') return 'Used the computer';
@@ -73,7 +74,7 @@ function target(args: Row | null, name: string): string {
   const fields: Record<string, string[]> = {
     fs: ['path', 'directory', 'source', 'pattern'], exec: ['command', 'script', 'cmd'], browser: ['url', 'selector'],
     child: ['title', 'standing_agent_id'], standing_agent: ['standing_agent_id'],
-    skill: ['name'], provider_models: ['vendor_model_id'], web_search: ['query'],
+    skill: ['name'], provider_models: ['vendor_model_id'], web_search: ['query'], web_fetch: ['url'],
     mcp: ['server', 'tool', 'server_name'], palace: ['database', 'subject', 'query'], palace_memory: ['database'],
     palace_recall: ['database', 'query'], palace_crosslink: ['database', 'query'], palace_citations: ['database', 'query'],
     review: ['title', 'intent'], dag_hold: ['question'], context_compact: ['scope'],
