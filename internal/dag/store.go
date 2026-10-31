@@ -29,7 +29,7 @@ const (
 )
 
 type StoreConfig struct {
-	Homes           *homes.Homes
+	Homes            *homes.Homes
 	Conversations    *conversation.Store
 	Configuration    *config.Authority
 	Lifetime         context.Context

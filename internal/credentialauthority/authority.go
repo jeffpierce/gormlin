@@ -11,7 +11,7 @@ import (
 )
 
 type Options struct {
-	Homes          *homes.Homes
+	Homes           *homes.Homes
 	Logger          *slog.Logger
 	Adapters        []SourceAdapter
 	Clock           func() time.Time

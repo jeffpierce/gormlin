@@ -16,7 +16,7 @@ import (
 
 type Options struct {
 	Config    *config.Authority
-	Homes    *homes.Homes
+	Homes     *homes.Homes
 	Runtime   *providerruntime.Registry
 	Logger    *slog.Logger
 	Providers *ProviderOptions

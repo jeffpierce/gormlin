@@ -16,7 +16,7 @@ import (
 // Config is the host-owned authority set used by the scheduler. No provider
 // client or page supplied URL belongs here.
 type Config struct {
-	Homes        *homes.Homes
+	Homes         *homes.Homes
 	Store         *heartbeat.Store
 	Conversations *conversation.Store
 	Activity      seam.AgentActivityReader
