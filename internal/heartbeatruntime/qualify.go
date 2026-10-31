@@ -49,12 +49,14 @@ func (s *Service) qualifyTarget(ctx context.Context, prepared *config.PreparedSt
 	if destination.StandingAgentID != agent {
 		return errors.New("heartbeat: destination agent does not match schedule agent")
 	}
+	// A schedule targets a conversation, not one head of it: every turn moves
+	// the head, so the conversation only has to exist and belong to the agent.
 	current, err := s.Conversations.ReadConversationCoordinate(ctx, destination.ConversationID)
 	if err != nil {
 		return err
 	}
-	if !sameCoordinate(current, destination) {
-		return errors.New("heartbeat: destination head is stale")
+	if current.StandingAgentID != agent {
+		return errors.New("heartbeat: destination conversation belongs to another agent")
 	}
 	// Saved schedule route coordinates are retained as provenance only. The
 	// inbox turn resolves the current conversation choice when it is dispatched.
