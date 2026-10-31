@@ -1,0 +1,99 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Modal } from '../primitives/modal/Modal';
+import { AnnotationChips } from '../browser/WebMCPChips';
+import { useWebMCP } from '../browser/useWebMCPState';
+import { webmcpFailure, type WebMCPConsentAnswer, type WebMCPDecision, type WebMCPPendingConsent } from '../bridge/webmcpWire';
+import './WebMCPConsentDialog.css';
+
+const clock = (ms: number): string => {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+};
+
+/**
+ * A page's tool wants to run for the agent. Host-authored facts come first; everything the
+ * site wrote sits in its own labelled block. Escape and the backdrop never choose an option:
+ * only the three buttons answer, and an unanswered prompt expires on the host.
+ */
+export function WebMCPConsentDialog() {
+  const view = useWebMCP();
+  const consents = view?.state?.consents ?? [];
+  const active: WebMCPPendingConsent | undefined = consents[0];
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [retained, setRetained] = useState<WebMCPConsentAnswer | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const intro = useRef<HTMLParagraphElement>(null);
+  const consentId = active?.consent_id;
+
+  useEffect(() => { setRetained(null); setError(null); setBusy(false); }, [consentId]);
+  useEffect(() => {
+    if (consentId === undefined) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [consentId]);
+
+  const send = useCallback(async (answer: WebMCPConsentAnswer) => {
+    if (!view || busy) return;
+    setBusy(true); setRetained(answer); setError(null);
+    try {
+      await view.client.answerWebMCPConsent(answer);
+      setRetained(null);
+    } catch (cause) {
+      const failure = webmcpFailure(cause);
+      // A closed prompt cannot be retried; the refresh below drops it.
+      if (failure.cause === 'consent_closed') setRetained(null);
+      setError(failure.text);
+    } finally {
+      setBusy(false);
+      await view.refresh();
+    }
+  }, [busy, view]);
+  const choose = (decision: WebMCPDecision) => {
+    if (!active || retained) return;
+    void send({ consent_id: active.consent_id, command_id: crypto.randomUUID(), decision });
+  };
+
+  if (!active) return null;
+  const { tool } = active;
+  const remaining = new Date(active.expires_at).getTime() - now;
+  const origin = active.origin || '(no origin)';
+  return <Modal open onClose={() => undefined} hideCloseButton title="Allow this site tool to run?" initialFocusRef={intro} className="webmcpConsent">
+    <p ref={intro} tabIndex={-1} className="webmcpConsent__intro">
+      An agent wants to use a tool offered by a website in your browser. Nothing runs until you choose.
+    </p>
+    {consents.length > 1 && <p className="webmcpConsent__queued">Request 1 of {consents.length}</p>}
+    <dl className="webmcpConsent__facts">
+      <dt>Site</dt><dd><code>{origin}</code></dd>
+      <dt>Tool</dt><dd><code>{tool.name}</code> ({tool.kind})</dd>
+      <dt>Tab</dt><dd><code>{active.tab_id}</code></dd>
+      <dt>Conversation</dt><dd><code>{active.conversation_id}</code></dd>
+    </dl>
+    <AnnotationChips annotations={tool.annotations} />
+    {tool.annotations.consequential && <p className="webmcpConsent__note">The site calls this tool consequential, so you are asked every time.</p>}
+    {active.changed_fields.length > 0 && <p className="webmcpConsent__warn" role="note">
+      This tool changed since you allowed it: {active.changed_fields.join(', ')}.</p>}
+    <section className="webmcpConsent__input" aria-label="What the agent will send">
+      <h3>What the agent will send ({active.input_bytes} bytes)</h3>
+      <pre tabIndex={0}>{active.input_preview}</pre>
+      {active.input_preview_clipped && <p className="webmcpConsent__note">Shortened here; the tool receives the whole input.</p>}
+    </section>
+    <section className="webmcpConsent__site" aria-label="Written by the site">
+      <h3>Written by the site</h3>
+      {tool.title && <p><strong>Title</strong> {tool.title}</p>}
+      <p><strong>Description</strong> {tool.description}{tool.description_clipped ? ' (shortened)' : ''}</p>
+      {active.page_title && <p><strong>Page</strong> {active.page_title}</p>}
+    </section>
+    <p className="webmcpConsent__timer">Expires in {clock(remaining)}. If you do not answer, the call fails and nothing is remembered.</p>
+    {error && <p className="webmcpConsent__error" role="alert">{error}</p>}
+    <div className="webmcpConsent__actions">
+      {retained ? <button type="button" className="webmcpConsent__primary" disabled={busy} onClick={() => void send(retained)}>Retry same answer</button> : <>
+        <button type="button" className="webmcpConsent__primary" disabled={busy} onClick={() => choose('allow_once')}>Allow once</button>
+        {active.always_offered && <button type="button" disabled={busy} onClick={() => choose('allow_always')}>Always allow on {origin}</button>}
+        <button type="button" className="webmcpConsent__deny" disabled={busy} onClick={() => choose('deny')} aria-describedby="webmcp-deny-note">Deny</button>
+        <span id="webmcp-deny-note" className="webmcpConsent__denyNote">Deny is remembered for this site and tool.</span>
+      </>}
+    </div>
+  </Modal>;
+}

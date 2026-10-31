@@ -1,5 +1,8 @@
 import { useLayoutToolCalls } from './useLayoutToolCalls';
 import { AskUserDialog } from './AskUserDialog';
+import { WebMCPConsentDialog } from './WebMCPConsentDialog';
+import { WebMCPInteractionNotice } from './WebMCPInteractionNotice';
+import { WebMCPContext, useWebMCPState } from '../browser/useWebMCPState';
 import { useTranscriptLinks } from './useTranscriptLinks';
 import { transcriptRevision } from './layoutTranscriptPresentation';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -55,6 +58,7 @@ export function Layout() {
   const browser = useBrowserControl();
   const host = useConversationControllers({ announce, browser: browser.state });
   useShellZoom(host.client, host.ready, announce);
+  const webmcp = useWebMCPState(host.client, Boolean(host.ready));
   const modelPicker = useComposerModelOptions(host.client, host.providerTopology, host.providerTopology.refresh, host.selectedRouteModel, host.selectRouteModel, host.activeId, host.active?.coordinate.standing_agent_id ?? null, false);
   const effectiveRouteChoice = host.selectedRouteModel;
   // Usage may use newer evidence for the same exact semantic choice; this
@@ -172,6 +176,7 @@ export function Layout() {
       {controlPanels.admin}
     </Stage>
   ); return (
+    <WebMCPContext.Provider value={webmcp}>
     <div
       className="layout"
       data-shell-mode={responsive.mode}
@@ -186,10 +191,12 @@ export function Layout() {
       />
       <Announcer key="announcer" />
       <AskUserDialog client={host.client} enabled={Boolean(host.ready)} />
+      <WebMCPConsentDialog />
       {usage.modalProps ? <UsageDiagnosticModal {...usage.modalProps} density={density} contextTools={contextPanel} /> : null}
       {repository.dialog}
       <Titlebar key="titlebar" />
       <RendererRecoveryNotice client={host.client} />
+      <WebMCPInteractionNotice onShowBrowser={() => openStage('browser')} />
       <TopBar
         conversationCount={host.conversationCount}
         liveCluster={<LiveCluster counts={host.counts} onOpenBoard={() => openStage('board')} onOpenDiagnostics={() => controlPanels.onOpenAdmin('diagnostics')}
@@ -224,6 +231,7 @@ export function Layout() {
         )}
       </div>
     </div>
+    </WebMCPContext.Provider>
   );
 }
 export default Layout;
