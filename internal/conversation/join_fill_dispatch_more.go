@@ -55,42 +55,6 @@ func usageAttemptViews(ctx context.Context, operationID, attemptID seam.OpaqueID
 	return out, nil
 }
 
-// joinAssistantOperations maps a committed pair's generation to the operation
-// that answered it, from the conversation's transcript lines.
-func joinAssistantOperations(ctx context.Context, conversationID string) (map[int64]seam.OpaqueID, error) {
-	files := defaultTranscriptFiles()
-	if files == nil {
-		return nil, fmt.Errorf("conversation: assistant operations of %s: transcript files are not open", conversationID)
-	}
-	messages, err := files.Messages(ctx, conversationID)
-	if err != nil {
-		return nil, err
-	}
-	out := map[int64]seam.OpaqueID{}
-	for _, m := range messages {
-		if m.Role == "assistant" && m.OperationID != "" {
-			out[m.Generation] = seam.OpaqueID(m.OperationID)
-		}
-	}
-	return out, nil
-}
-
-// joinLiveControlQueue reads a delivered Steer command's queue link.
-func joinLiveControlQueue(_ context.Context, commandID seam.OpaqueID) (queueSequence uint64, boundary string, deliveryAttempt seam.OpaqueID, err error) {
-	f := processFlight
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	rec := f.live[commandID]
-	if rec == nil {
-		return 0, "", "", admissionProtocol("working_turn_control_missing", "The working-turn control command is unavailable.")
-	}
-	if rec.cmd.Result == nil || rec.cmd.Result.SteerDelivery == nil {
-		return 0, "", "", admissionProtocol("working_turn_control_link", "The working-turn control command has no recorded steer delivery.")
-	}
-	d := rec.cmd.Result.SteerDelivery
-	return d.QueueSequence, d.Boundary, d.DeliveryUsageAttemptID, nil
-}
-
 // joinPendingOperationCandidates lists settled operations whose outcome is
 // still unsettled work (held/uncertain), for the global work count.
 func joinPendingOperationCandidates(_ context.Context) ([]globalWorkCandidate, error) {

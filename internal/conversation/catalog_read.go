@@ -49,10 +49,6 @@ func readStandingRoute(ctx context.Context) (seam.StandingRoute, error) {
 	return standingRouteOf(ctx, StandingAgentID)
 }
 
-func readCatalogRevision(context.Context) (int64, error) {
-	return hub.catalogRevision(), nil
-}
-
 // agentMain reports whether conversationID is the addressed agent's route target.
 func agentMain(_ context.Context, agentID, conversationID seam.OpaqueID) (bool, error) {
 	hr, err := hub.route(string(agentID))

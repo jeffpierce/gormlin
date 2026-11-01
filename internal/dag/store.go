@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"sync"
@@ -21,7 +20,6 @@ const (
 	producerKind     = "dag.run"
 	producerRevision = int64(1)
 	maxTasks         = 32
-	maxEdges         = 256
 	maxAttempts      = 8
 	maxLogs          = 1000
 	maxRecentLogs    = 100
@@ -80,14 +78,6 @@ func NewStore(c StoreConfig) (*Store, error) {
 	return &Store{homes: c.Homes, conversations: c.Conversations, configuration: c.Configuration, lifetime: c.Lifetime, log: c.Logger, workerWaiting: c.WorkerWaiting, objects: c.Objects, resolveWorkspace: c.ResolveWorkspace}, nil
 }
 
-func digest(v any) (string, []byte, error) {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return "", nil, err
-	}
-	s := sha256.Sum256(b)
-	return hex.EncodeToString(s[:]), b, nil
-}
 func rawDigest(b []byte) string { sum := sha256.Sum256(b); return hex.EncodeToString(sum[:]) }
 func now() string               { return time.Now().UTC().Format(time.RFC3339Nano) }
 

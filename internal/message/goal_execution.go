@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -167,12 +166,3 @@ func goalHumanSource(job *dispatchJob, latest seam.OpaqueID) seam.OpaqueID {
 	}
 	return ""
 }
-
-func goalRole(snapshot *seam.GoalExecutionSnapshot) string {
-	if snapshot == nil || snapshot.WorkRole == "" {
-		return "primary"
-	}
-	return snapshot.WorkRole
-}
-
-func goalObservedAt() time.Time { return time.Now().UTC() }

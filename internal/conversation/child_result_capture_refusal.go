@@ -102,12 +102,3 @@ func (s *Store) captureRefused(origin seam.OpaqueID, source seam.ChildResultSour
 	}
 	return false
 }
-
-func validCaptureRefusal(refusal seam.ChildResultCaptureRefusal) bool {
-	if refusal.RefusalID == "" || refusal.CommandID == "" || refusal.Sequence <= 0 || refusal.ChildWorkOriginID == "" ||
-		refusal.ParentConversationID == "" || refusal.Parent.ConversationID != refusal.ParentConversationID || refusal.Decision != "refused_terminal" || refusal.CauseType == "" || refusal.Cause == "" ||
-		len(refusal.CauseType) > 256 || len(refusal.Cause) > 512 || refusal.Code != seam.CodeProtocolUnqualified || refusal.CreatedAt.IsZero() {
-		return false
-	}
-	return validateChildResultSource(refusal.Source) == nil
-}

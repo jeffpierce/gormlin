@@ -46,11 +46,6 @@ func (s *Store) joinOtherActiveDispatch(_ context.Context, conversationID, opera
 	return s.conversations.OtherActiveDispatch(conversationID, operation), nil
 }
 
-// joinAcceptedDispatch: the accepted envelope, origin and endpoint of an operation.
-func (s *Store) joinAcceptedDispatch(ctx context.Context, operation seam.OpaqueID) (seam.Accepted, *seam.AcceptedOrigin, seam.SurfaceEndpoint, error) {
-	return s.conversations.AcceptedDispatchEvidence(ctx, operation)
-}
-
 // joinInvocationOperations: the operation ids of every accepted invocation of a
 // work origin, first invocation then continuations in sequence order.
 func (s *Store) joinInvocationOperations(_ context.Context, origin seam.OpaqueID) ([]seam.OpaqueID, error) {

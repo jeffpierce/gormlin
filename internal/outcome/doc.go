@@ -3,7 +3,7 @@
 // across every provider (wire-contract.v1.md:21 and :173,
 // operation-envelope.v1.md:75-77). It turns raw transport and provider
 // evidence into one typed seam.TypedError, using the contract defaults in
-// seam.AllCodeDefaults and resolving the rows the contract leaves open — the
+// seam.DefaultsFor and resolving the rows the contract leaves open — the
 // unassigned phases, and ERR-PROVIDER-REJECTED's "depends on cause; preserve
 // status" — from the actual cause rather than from a guess. A provider adapter
 // may attach evidence that changes a classification only through this package,

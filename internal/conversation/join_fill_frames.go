@@ -45,19 +45,6 @@ func recordAttachmentAcknowledgement(_ context.Context, coord seam.AttachmentCoo
 	return nil
 }
 
-// retainedAnswerAttached reports whether the endpoint holds an open attachment
-// to the conversation.
-func retainedAnswerAttached(_ context.Context, endpoint seam.SurfaceEndpoint, conversationID string) (bool, error) {
-	live.mu.Lock()
-	defer live.mu.Unlock()
-	for _, a := range live.attachments {
-		if a.EndpointID == endpoint.EndpointID && string(a.ConversationID) == conversationID && !a.Closed {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
 // completedHeadReceiptAt reads the native session the completed native turn
 // that committed headID left: the last native_session fact line of the
 // conversation, when it names that head (native_session_fact.go). found is
@@ -151,24 +138,4 @@ func readDiscordFrames(ctx context.Context, conversation seam.OpaqueID, after in
 		return nil, err
 	}
 	return list, nil
-}
-
-// workingTurnFrameCoverage reports, for an operation, the newest stream-frame
-// sequence captured by its assistant working turns and how many assistant
-// turns carry no coverage.
-func workingTurnFrameCoverage(operation seam.OpaqueID) (maxSequence int64, uncovered int) {
-	work.mu.Lock()
-	defer work.mu.Unlock()
-	maxSequence = -1
-	for _, item := range work.turns[operation] {
-		if item.turn.Role != seam.WorkingTurnAssistant {
-			continue
-		}
-		if item.frameCutoff < 0 {
-			uncovered++
-		} else if item.frameCutoff > maxSequence {
-			maxSequence = item.frameCutoff
-		}
-	}
-	return maxSequence, uncovered
 }

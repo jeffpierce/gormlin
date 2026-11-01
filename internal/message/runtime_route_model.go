@@ -134,10 +134,3 @@ func routeModelObservationID(choice *seam.RouteModelCoordinate) seam.OpaqueID {
 	}
 	return choice.ObservationID
 }
-
-func routeModelIfDispatched(choice *seam.RouteModelCoordinate, actual *seam.BindingCoordinate) *seam.RouteModelCoordinate {
-	if actual == nil {
-		return nil
-	}
-	return seam.CloneRouteModelCoordinate(choice)
-}

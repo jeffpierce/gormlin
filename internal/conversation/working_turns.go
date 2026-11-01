@@ -158,26 +158,3 @@ func readWorkingTurns(ctx context.Context, operationID string) (*seam.WorkingTur
 	out.Revision = uint64(len(saved))
 	return out, nil
 }
-
-func attachWorkingTurns(ctx context.Context, conversationID string, messages []Message) error {
-	operations, err := joinAssistantOperations(ctx, conversationID)
-	if err != nil {
-		return err
-	}
-	byGeneration := make(map[int64]*seam.WorkingTurnSequence)
-	for generation, operationID := range operations {
-		sequence, readErr := readWorkingTurns(ctx, string(operationID))
-		if readErr != nil {
-			return readErr
-		}
-		if sequence != nil {
-			byGeneration[generation] = sequence
-		}
-	}
-	for i := range messages {
-		if messages[i].Role == "user" {
-			messages[i].WorkingTurns = byGeneration[messages[i].Generation]
-		}
-	}
-	return nil
-}

@@ -106,11 +106,6 @@ func nativeCatalogFingerprint(query seam.NativeCatalogQuery, snapshot seam.Nativ
 	return hex.EncodeToString(sum[:]), nil
 }
 
-func sameNativeCatalogBinding(a, b seam.BindingCoordinate) bool {
-	return a.ModelBindingID == b.ModelBindingID && a.AccountID == b.AccountID && a.RouteInstanceID == b.RouteInstanceID &&
-		a.RouteTypeID == b.RouteTypeID && a.VendorModelID == b.VendorModelID && a.ExecutionMode == b.ExecutionMode
-}
-
 func nativeCatalogQueryForCommand(cmd seam.SendCommand, snapshot seam.NativeCatalogSnapshot) seam.NativeCatalogQuery {
 	return seam.NativeCatalogQuery{AttachmentCoordinate: cmd.Origin.AttachmentCoordinate, ExpectedHeadID: cmd.ConversationHeadID, ExpectedGeneration: cmd.ExpectedConversationGeneration, ModelBindingID: snapshot.Binding.ModelBindingID, RouteModel: snapshot.RouteModel.RouteModelIntent}
 }

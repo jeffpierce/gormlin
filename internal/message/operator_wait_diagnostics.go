@@ -20,13 +20,6 @@ func elapsedSince(started time.Time) time.Duration {
 	return time.Since(started)
 }
 
-func (a *Authority) operatorWaitDuration(op *opState) time.Duration {
-	a.mu.Lock()
-	started := op.operatorWaitStarted
-	a.mu.Unlock()
-	return elapsedSince(started)
-}
-
 func (a *Authority) operatorWaitEvent(op *opState, event, callID, queuedBehind string, waited time.Duration, parked int) {
 	if op == nil {
 		return

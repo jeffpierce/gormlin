@@ -98,10 +98,3 @@ func (c RefusalCause) Wire() RefusalCause {
 	}
 	return RefusalUnclassified
 }
-
-// AllRefusalCauses returns the closed vocabulary in contract order.
-func AllRefusalCauses() []RefusalCause {
-	out := make([]RefusalCause, len(refusalCauses))
-	copy(out, refusalCauses)
-	return out
-}

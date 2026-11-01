@@ -56,13 +56,6 @@ func orphanProcess(endpoint seam.OpaqueID) (endpointProcessRecord, bool) {
 	return rec, ok
 }
 
-func orphanObservation(id seam.OpaqueID) (orphanObservationRecord, bool) {
-	orphanMem.mu.Lock()
-	defer orphanMem.mu.Unlock()
-	rec, ok := orphanMem.observations[id]
-	return rec, ok
-}
-
 func orphanReleaseForSource(op seam.OpaqueID) (orphanReleaseRecord, bool) {
 	orphanMem.mu.Lock()
 	defer orphanMem.mu.Unlock()
@@ -72,11 +65,4 @@ func orphanReleaseForSource(op seam.OpaqueID) (orphanReleaseRecord, bool) {
 		}
 	}
 	return orphanReleaseRecord{}, false
-}
-
-func orphanReleaseByCommand(cmd seam.OpaqueID) (orphanReleaseRecord, bool) {
-	orphanMem.mu.Lock()
-	defer orphanMem.mu.Unlock()
-	rec, ok := orphanMem.releases[cmd]
-	return rec, ok
 }

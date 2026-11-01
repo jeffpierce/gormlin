@@ -10,14 +10,6 @@ func policyParkIsActive(state string) bool {
 	return state == "parked" || state == "ready" || state == "resuming" || state == "cancel_requested"
 }
 
-func validPolicyParkState(state string) bool {
-	switch state {
-	case "parked", "ready", "resuming", "resumed", "cancel_requested", "cancelled", "superseded", "settled":
-		return true
-	}
-	return false
-}
-
 // EnablePolicyParks is installed by the production host before any admission.
 func (s *Store) EnablePolicyParks() { s.policyParksEnabled = true }
 

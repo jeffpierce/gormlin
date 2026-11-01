@@ -80,25 +80,3 @@ func (s *Store) RetireProviderAttempt(ctx context.Context, request seam.Recovery
 		"remote_state", observation.State, "outcome", retirement.Outcome)
 	return reply, nil
 }
-
-// consumeRecoveryGrant marks the pending grant named by a continuation receipt
-// as used by this operation.
-func consumeRecoveryGrant(_ context.Context, operationID string, receiptJSON json.RawMessage) error {
-	var receipt seam.Receipt
-	if err := json.Unmarshal(receiptJSON, &receipt); err != nil {
-		return err
-	}
-	if receipt.Continuation == nil || receipt.Continuation.RecoveryEventID == "" {
-		return nil
-	}
-	f := processFlight
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	for _, g := range f.grants {
-		if g.EventID == receipt.Continuation.RecoveryEventID && g.state == "pending" {
-			g.state, g.consumedBy = "consumed", operationID
-			return nil
-		}
-	}
-	return errors.New("native recovery grant changed before commit")
-}

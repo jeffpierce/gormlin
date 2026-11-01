@@ -102,26 +102,3 @@ func DefaultsFor(code Code) (CodeDefault, bool) {
 	d, ok := codeIndex[code]
 	return d, ok
 }
-
-// AllCodeDefaults returns every row, stable codes first, in contract order.
-func AllCodeDefaults() []CodeDefault {
-	out := make([]CodeDefault, len(codeDefaults))
-	copy(out, codeDefaults)
-	return out
-}
-
-// StableCodes returns the seventeen codes frozen by wire-contract.v1.md.
-func StableCodes() []Code { return codesWithStatus(CodeStatusStable) }
-
-// AmendmentProposalCodes returns the codes F01 proposes as an amendment.
-func AmendmentProposalCodes() []Code { return codesWithStatus(CodeStatusAmendmentProposal) }
-
-func codesWithStatus(s CodeStatus) []Code {
-	out := make([]Code, 0, len(codeDefaults))
-	for _, d := range codeDefaults {
-		if d.Status == s {
-			out = append(out, d.Code)
-		}
-	}
-	return out
-}

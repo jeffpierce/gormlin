@@ -4,7 +4,6 @@ import (
 	"context"
 	"strconv"
 
-	conversationstore "github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -104,24 +103,4 @@ func (s *Store) qualifyWorkerOrigin(ctx context.Context, id seam.DAGWorkerIdenti
 		ConfigRevision: acceptedRevision, Child: seam.ConversationCoordinate{ConversationID: accepted.ConversationID,
 			StandingAgentID: accepted.StandingAgentID, HeadID: accepted.ConversationHeadID, Generation: accepted.ExpectedConversationGeneration},
 	}, nil
-}
-
-// Existing private entry point delegates to the conversation chain authority.
-func validateWorkerContinuationChain(ctx context.Context, store *conversationstore.Store, producer seam.WorkProducerIdentity, origin seam.OpaqueID, through int64, operation string, current seam.WorkDispatchCommand) error {
-	qualified, err := store.ReadQualifiedWorkInvocation(ctx, origin, seam.OpaqueID(operation))
-	if err != nil {
-		return err
-	}
-	inv := qualified.Invocation
-	if int64(inv.Sequence) != through || inv.Command.WorkOriginID != current.WorkOriginID || inv.Command.CommandID != current.CommandID || inv.Command.Target != current.Target {
-		return invalid("worker_continuation_operation", "The accepted work command differs from its recorded continuation.")
-	}
-	return nil
-}
-
-func sameWorkerOrigin(a, b seam.AcceptedOrigin) bool {
-	if a.Kind != b.Kind || a.AttachmentID != b.AttachmentID || a.ConversationID != b.ConversationID || a.Work == nil || b.Work == nil {
-		return false
-	}
-	return a.Work.WorkOriginID == b.Work.WorkOriginID && a.Work.OriginOperationID == b.Work.OriginOperationID && a.Work.InvocationID == b.Work.InvocationID && a.Work.Producer == b.Work.Producer
 }

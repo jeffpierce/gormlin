@@ -26,11 +26,6 @@ const (
 	LaneDiagnostic AdmissionLane = "diagnostic"
 )
 
-// AdmissionLanes returns the three lanes in contract order.
-func AdmissionLanes() []AdmissionLane {
-	return []AdmissionLane{LaneCommand, LaneCancel, LaneDiagnostic}
-}
-
 // Valid reports whether l is one of the three contract lanes.
 func (l AdmissionLane) Valid() bool {
 	switch l {

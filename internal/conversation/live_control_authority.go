@@ -64,11 +64,6 @@ func (s *Store) qualifyLiveControlTarget(ctx context.Context, target seam.LiveCo
 	return dag, nil
 }
 
-func readWorkProducerKind(ctx context.Context, originID, originOperation seam.OpaqueID, producer seam.WorkProducerIdentity) (string, error) {
-	kind, _, err := readWorkProducerAuthority(ctx, originID, originOperation, producer)
-	return kind, err
-}
-
 func readWorkProducerAuthority(ctx context.Context, originID, originOperation seam.OpaqueID, producer seam.WorkProducerIdentity) (string, string, error) {
 	factsMu.Lock()
 	known, ok := workOriginsKnown[originID]

@@ -79,15 +79,3 @@ func minInt(left, right int) int {
 func cloneStageOcclusions(rects []cef.OcclusionRect) []cef.OcclusionRect {
 	return append([]cef.OcclusionRect(nil), rects...)
 }
-
-func sameStageOcclusions(left, right []cef.OcclusionRect) bool {
-	if len(left) != len(right) {
-		return false
-	}
-	for i := range left {
-		if left[i] != right[i] {
-			return false
-		}
-	}
-	return true
-}

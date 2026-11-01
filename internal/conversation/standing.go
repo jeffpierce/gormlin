@@ -5,27 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
 	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/homes"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
-
-// StandingConflictError applies only to ambiguous legacy initialization:
-// multiple conversations without an authoritative standing-route pointer.
-type StandingConflictError struct {
-	StandingAgentID string
-	ConversationIDs []string
-}
-
-func (e *StandingConflictError) Error() string {
-	if e == nil {
-		return "conversation: standing-route initialization conflict"
-	}
-	return fmt.Sprintf("conversation: legacy standing agent %q has %d candidate conversations and no route: %s", e.StandingAgentID, len(e.ConversationIDs), strings.Join(e.ConversationIDs, ", "))
-}
 
 // EnsureStandingMain preserves the old port while resolving the current route.
 // Explicit New/Promote may change its target; repeated resolution never does.

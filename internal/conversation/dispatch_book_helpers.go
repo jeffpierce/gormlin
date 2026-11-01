@@ -104,27 +104,6 @@ func commandOwnedByDispatchOrAction(commandID seam.OpaqueID) bool {
 	return false
 }
 
-// childStopOwnsCommand reports whether any store's child stop used the id.
-func childStopOwnsCommand(commandID seam.OpaqueID) bool {
-	childStates.mu.Lock()
-	states := make([]*childState, 0, len(childStates.byStore))
-	for _, st := range childStates.byStore {
-		states = append(states, st)
-	}
-	childStates.mu.Unlock()
-	for _, st := range states {
-		st.mu.Lock()
-		for _, stop := range st.stops {
-			if stop.Command.CommandID == commandID {
-				st.mu.Unlock()
-				return true
-			}
-		}
-		st.mu.Unlock()
-	}
-	return false
-}
-
 // settleOperationAttempts ends an operation's provider attempt in both the
 // native continuation book and the recovery book, and drops its live-control
 // tool facts. Only a still-pending attempt moves.
