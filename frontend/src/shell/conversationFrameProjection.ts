@@ -45,7 +45,11 @@ function frameChronology(frames: readonly ConversationFrame[], operationID: stri
   const stamped = accepted?.created_at !== '' ? accepted : frames.find((frame) => frame.created_at !== '');
   const acceptedPayload = accepted === undefined ? {} : payload(accepted);
   const causal = object(acceptedPayload.causal);
-  const generationValue = acceptedPayload.expected_conversation_generation ?? causal.conversation_generation;
+  // A turn restored from its transcript result line has no accepted frame; the
+  // result still names the generation it was accepted at.
+  const result = frames.find((frame) => frame.schema_version === 'gormlin.message.result.v1');
+  const generationValue = acceptedPayload.expected_conversation_generation ?? causal.conversation_generation
+    ?? (result === undefined ? undefined : payload(result).conversation_generation);
   const generation = typeof generationValue === 'number' && Number.isFinite(generationValue) ? generationValue : undefined;
   return { groupId: `retained:${operationID}`, operationId: operationID, createdAt: stamped?.created_at ?? '', generation,
     sequence: accepted?.conversation_sequence ?? frames[0]?.conversation_sequence, source: 'retained', hostMessageId: typeof acceptedPayload.message_id === 'string' ? acceptedPayload.message_id : undefined,
