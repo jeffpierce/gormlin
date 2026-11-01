@@ -129,15 +129,15 @@ func (s *Store) RefreshRunEvidence(ctx context.Context, runID seam.OpaqueID) err
 		return fmt.Errorf("run artifacts: invalid evidence refresh target")
 	}
 	if err := s.CaptureRunTranscripts(ctx, runID); err != nil {
-		s.log.WarnContext(ctx, "run transcript evidence refresh incomplete", "run_id", runID, "cause_type", fmt.Sprintf("%T", err))
+		s.log.WarnContext(ctx, "run transcript evidence refresh incomplete", append([]any{"run_id", runID}, errorAttrs(err)...)...)
 	}
 	jobs, err := s.jobs.JobsForRun(ctx, runID)
 	if err != nil {
 		return err
 	}
 	for _, job := range jobs {
-		if _, err = s.CaptureRunArtifactEvidence(ctx, seam.RunArtifactEvidenceCapture{RunID: runID, ResourceID: job.JobID, AttemptID: job.JobAttemptID}); err != nil && !strings.Contains(err.Error(), "not fully closed and drained") {
-			s.log.WarnContext(ctx, "run output evidence refresh incomplete", "run_id", runID, "resource_id", job.JobID, "attempt_id", job.JobAttemptID, "cause_type", fmt.Sprintf("%T", err))
+		if _, err = s.CaptureRunArtifactEvidence(ctx, seam.RunArtifactEvidenceCapture{RunID: runID, ResourceID: job.JobID, AttemptID: job.JobAttemptID}); err != nil && !isArtifactCause(err, "evidence_incomplete") {
+			s.log.WarnContext(ctx, "run output evidence refresh incomplete", append([]any{"run_id", runID, "resource_id", job.JobID, "attempt_id", job.JobAttemptID}, errorAttrs(err)...)...)
 		}
 	}
 	return nil
