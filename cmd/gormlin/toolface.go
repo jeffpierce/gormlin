@@ -204,7 +204,7 @@ func facePermissionTierReader(authority *config.Authority) toolface.PermissionTi
 			return seam.ResolvedPermissionTier{}, err
 		}
 		return seam.ResolvePermissionTier("", "", view.General.DefaultPermissionTier,
-			seam.ConfigRevisionInt(int64(view.Revision))), nil
+			seam.ConfigRevisionInt(int64(view.Revision)))
 	}
 }
 

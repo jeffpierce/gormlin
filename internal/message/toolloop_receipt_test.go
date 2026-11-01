@@ -54,7 +54,7 @@ func TestToolCompletionReceiptSurvivesDefaultFilterAndSeparatesRetention(t *test
 			op := &opState{operationID: "operation-tool", traceID: "trace-tool", commandID: "command-tool"}
 			wrapped := newSequencedSink(down, seam.ConfigRevisionInt(1), op,
 				seam.SendCommand{CommandID: op.commandID, MessageID: "message-tool"}, "stream-tool")
-			_, _, err := RunToolLoop(context.Background(), ToolLoopParams{OperationID: op.operationID,
+			_, _, err := RunToolLoop(fullTierCtx(), ToolLoopParams{OperationID: op.operationID,
 				MessageID: "message-tool", Sink: wrapped, Registry: registry, Log: log,
 				Redispatch: func(context.Context, []seam.ContentBlock) (ToolLoopOutcome, error) {
 					if failRetention {

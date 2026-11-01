@@ -29,10 +29,12 @@ package toolface
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -106,6 +108,9 @@ type HookOptions struct {
 	Habituation time.Duration
 	// BodyBoundBytes overrides HookBodyBoundBytes. 0 = default.
 	BodyBoundBytes int64
+	// TranscriptRoots are the directories a transcript_path may sit under.
+	// Nil means DefaultTranscriptRoots.
+	TranscriptRoots []string
 }
 
 func (h HookOptions) minPromptLen() int {
@@ -182,7 +187,31 @@ func (h *HookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var blocks []string
 
 	// Keyframe: best-effort, never fatal.
-	kf, kfErr := ParseTranscriptKeyframe(payload.TranscriptPath)
+	transcript := ""
+	if payload.TranscriptPath != "" {
+		roots := h.Opts.TranscriptRoots
+		if roots == nil {
+			var rootsErr error
+			if roots, rootsErr = DefaultTranscriptRoots(); rootsErr != nil {
+				slog.WarnContext(ctx, "hook: transcript roots unavailable", "module", "palace.toolface.hook", "err", rootsErr)
+				http.Error(w, rootsErr.Error(), http.StatusInternalServerError)
+				return
+			}
+		}
+		resolved, pathErr := ValidateTranscriptPath(payload.TranscriptPath, roots)
+		switch {
+		case errors.Is(pathErr, os.ErrNotExist):
+			// No transcript yet: the keyframe renders without one.
+		case pathErr != nil:
+			slog.WarnContext(ctx, "hook: transcript_path refused", "module", "palace.toolface.hook",
+				"session", payload.SessionID, "cause", pathErr.Error())
+			http.Error(w, pathErr.Error(), http.StatusBadRequest)
+			return
+		default:
+			transcript = resolved
+		}
+	}
+	kf, kfErr := ParseTranscriptKeyframe(transcript)
 	if kfErr != nil {
 		slog.DebugContext(ctx, "hook: keyframe parse failed", "module", "palace.toolface.hook", "err", kfErr)
 	}

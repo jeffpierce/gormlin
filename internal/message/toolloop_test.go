@@ -21,12 +21,19 @@ func newTestSink() (*fakeSink, *sequencedSink) {
 	return fs, wrapped
 }
 
+// fullTierCtx carries the resolved tier a real dispatch freezes; a context
+// without one is refused by the tool gate.
+func fullTierCtx() context.Context {
+	return tools.WithExecutionContext(context.Background(), tools.ExecutionContext{
+		PermissionTier: seam.ResolvedPermissionTier{Tier: seam.PermissionTierFull, Source: seam.PermissionTierSourceAdminDefault}})
+}
+
 func TestRunToolLoopNoToolUseIsNoOp(t *testing.T) {
 	_, wrapped := newTestSink()
 	reg := tools.NewRegistry()
 
 	initial := ToolLoopOutcome{StopReason: StopReasonEndTurn}
-	out, parts, err := RunToolLoop(context.Background(), ToolLoopParams{Sink: wrapped, Registry: reg}, initial)
+	out, parts, err := RunToolLoop(fullTierCtx(), ToolLoopParams{Sink: wrapped, Registry: reg}, initial)
 	if err != nil {
 		t.Fatalf("RunToolLoop returned err %v, want nil", err)
 	}
@@ -60,7 +67,7 @@ func TestRunToolLoopOneRoundTripAppendsPartsAndRedispatches(t *testing.T) {
 		ToolCalls:  []tools.ToolCall{{ID: "call-1", Name: tools.ClockToolName}},
 	}
 
-	out, parts, err := RunToolLoop(context.Background(), p, initial)
+	out, parts, err := RunToolLoop(fullTierCtx(), p, initial)
 	if err != nil {
 		t.Fatalf("RunToolLoop returned err %v", err)
 	}
@@ -108,7 +115,7 @@ func TestRunToolLoopUnregisteredToolIsErrorResultNotDropped(t *testing.T) {
 		ToolCalls:  []tools.ToolCall{{ID: "call-1", Name: "does-not-exist"}},
 	}
 
-	_, parts, err := RunToolLoop(context.Background(), p, initial)
+	_, parts, err := RunToolLoop(fullTierCtx(), p, initial)
 	if err != nil {
 		t.Fatalf("RunToolLoop returned err %v, want nil -- an unregistered tool is a result, not a dropped call", err)
 	}
@@ -152,7 +159,7 @@ func TestRunToolLoopHasNoIterationCap(t *testing.T) {
 		ToolCalls:  []tools.ToolCall{{ID: "call-1", Name: tools.ClockToolName}},
 	}
 
-	final, parts, err := RunToolLoop(context.Background(), p, initial)
+	final, parts, err := RunToolLoop(fullTierCtx(), p, initial)
 	if err != nil {
 		t.Fatalf("RunToolLoop returned err %v after %d rounds, want nil (no iteration cap)", err, calls)
 	}
@@ -229,7 +236,7 @@ func TestRunToolLoopHandlerErrorBecomesErrorResult(t *testing.T) {
 		ToolCalls:  []tools.ToolCall{{ID: "call-1", Name: "boom"}},
 	}
 
-	_, parts, err := RunToolLoop(context.Background(), p, initial)
+	_, parts, err := RunToolLoop(fullTierCtx(), p, initial)
 	if err != nil {
 		t.Fatalf("RunToolLoop returned err %v, want nil", err)
 	}
@@ -267,7 +274,7 @@ func TestRunToolLoopPerCallTimeout(t *testing.T) {
 		ToolCalls:  []tools.ToolCall{{ID: "call-1", Name: "slow"}},
 	}
 
-	_, parts, err := RunToolLoop(context.Background(), p, initial)
+	_, parts, err := RunToolLoop(fullTierCtx(), p, initial)
 	if err != nil {
 		t.Fatalf("RunToolLoop returned err %v, want nil -- a timed-out call is an error result, not a dropped call", err)
 	}

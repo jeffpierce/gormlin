@@ -45,7 +45,7 @@ func applyBrowserGeneral(c Config, patch seam.GeneralPatch) (Config, error) {
 }
 
 func generalSettings(c Config) seam.GeneralSettings {
-	return seam.GeneralSettings{DefaultPermissionTier: effectiveDefaultPermissionTier(c.DefaultPermissionTier),
+	return seam.GeneralSettings{DefaultPermissionTier: c.DefaultPermissionTier,
 		ConversationPermissionTiers:      seam.ClonePermissionTierMap(c.ConversationPermissionTiers),
 		ShowThinkingByDefault:            !c.HideThinkingByDefault,
 		BrowserSidebarCollapsedByDefault: c.BrowserTrailCollapsedByDefault,

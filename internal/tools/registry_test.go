@@ -8,7 +8,7 @@ import (
 
 func TestRegistryRunUnregistered(t *testing.T) {
 	r := NewRegistry()
-	got, err := r.Run(context.Background(), ToolCall{ID: "1", Name: "nope"})
+	got, err := r.Run(fullTierContext(context.Background()), ToolCall{ID: "1", Name: "nope"})
 	if err != nil {
 		t.Fatalf("Run returned err %v, want nil (unregistered is a result, not a dropped call)", err)
 	}
@@ -29,7 +29,7 @@ func TestRegistryRunSuccess(t *testing.T) {
 		return "ok:" + call.Name, nil
 	})
 
-	got, err := r.Run(context.Background(), ToolCall{ID: "2", Name: "echo"})
+	got, err := r.Run(fullTierContext(context.Background()), ToolCall{ID: "2", Name: "echo"})
 	if err != nil {
 		t.Fatalf("Run returned err %v", err)
 	}
@@ -50,7 +50,7 @@ func TestRegistryRunRich(t *testing.T) {
 		return JSONResult(map[string]string{"status": "ok"})
 	})
 
-	got, err := r.Run(context.Background(), ToolCall{ID: "rich-call", Name: "rich"})
+	got, err := r.Run(fullTierContext(context.Background()), ToolCall{ID: "rich-call", Name: "rich"})
 	if err != nil {
 		t.Fatalf("Run returned err %v", err)
 	}
@@ -69,7 +69,7 @@ func TestRegistryRunHandlerError(t *testing.T) {
 		return "", wantErr
 	})
 
-	got, err := r.Run(context.Background(), ToolCall{ID: "3", Name: "fails"})
+	got, err := r.Run(fullTierContext(context.Background()), ToolCall{ID: "3", Name: "fails"})
 	if err != nil {
 		t.Fatalf("Run returned err %v, want nil -- a handler failure is a result, never a dropped call", err)
 	}
@@ -98,7 +98,7 @@ func TestRegistryRegisterReplacesInPlace(t *testing.T) {
 		t.Fatalf("defs[1].Name = %q, want %q", defs[1].Name, "b")
 	}
 
-	got, _ := r.Run(context.Background(), ToolCall{Name: "a"})
+	got, _ := r.Run(fullTierContext(context.Background()), ToolCall{Name: "a"})
 	if got.Content != "3" {
 		t.Fatalf("Run(a) content = %q, want %q (second registration's handler)", got.Content, "3")
 	}

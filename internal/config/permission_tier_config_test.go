@@ -21,7 +21,7 @@ func TestPermissionTierConfigCommandAndWatchedFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resolved := seam.ResolvePermissionTier(updated.ConversationPermissionTiers["conversation"], "", updated.DefaultPermissionTier, seam.ConfigRevisionInt(4))
+	resolved, _ := seam.ResolvePermissionTier(updated.ConversationPermissionTiers["conversation"], "", updated.DefaultPermissionTier, seam.ConfigRevisionInt(4))
 	if resolved.Tier != seam.PermissionTierProject || resolved.Source != seam.PermissionTierSourceConversation {
 		t.Fatalf("resolved conversation tier=%+v", resolved)
 	}

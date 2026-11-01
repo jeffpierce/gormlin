@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -68,8 +69,11 @@ func configRequest(ctx context.Context, env Envelope, deps Deps) (any, error) {
 		}
 		// Keep this input tuple identical to the tier frozen in message.Authority.send.
 		conversationTier := view.General.ConversationPermissionTiers[string(query.ConversationID)]
-		resolved := seam.ResolvePermissionTier(conversationTier, "", view.General.DefaultPermissionTier,
+		resolved, err := seam.ResolvePermissionTier(conversationTier, "", view.General.DefaultPermissionTier,
 			seam.ConfigRevisionInt(int64(view.Revision)))
+		if err != nil {
+			return nil, fmt.Errorf("composer permission tier: %w", err)
+		}
 		view.ComposerPermissionTier = &resolved
 		return view, nil
 	case SchemaConfigApply:

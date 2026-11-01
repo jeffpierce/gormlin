@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/jeffpierce/gormlin/internal/provider/codex/appserver"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -193,7 +194,13 @@ func (a *Adapter) routeServerRequest(ctx context.Context, log *slog.Logger, req 
 	if msg.Answered {
 		return a.observeServerRequest(log, evidence, msg)
 	}
-	if msg.Method == "item/tool/requestUserInput" && msg.Reply != nil {
+	if msg.Reply != nil && msg.Method == appserver.ReqMCPElicitation {
+		msg.Decision = answerElicitation(ctx, log, req, msg)
+		msg.Answered = true
+	} else if msg.Reply != nil && appserver.IsDeferredServerRequest(msg.Method) && msg.Method != appserver.ReqToolRequestUserInput {
+		msg.Decision = answerNativeApproval(log, req, msg)
+		msg.Answered = true
+	} else if msg.Method == "item/tool/requestUserInput" && msg.Reply != nil {
 		if reason := userInputSupportReason(msg.Params, req.HostTools); reason != "" {
 			msg.Decision = "capability_error_" + reason
 			msg.Answered = true

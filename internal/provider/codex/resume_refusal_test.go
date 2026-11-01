@@ -70,7 +70,7 @@ func TestDispatchPreservesLocalSettingsRefusal(t *testing.T) {
 			return nil
 		},
 	}
-	req := seam.DispatchRequest{
+	req := seam.DispatchRequest{PermissionTier: testFullTier,
 		Command:      seam.SendCommand{Input: seam.TextContent("hello")},
 		Continuation: control,
 		Credential:   localRefusalCredential{},
@@ -108,7 +108,7 @@ func TestResumeLoadsBeforeSettingsAndPreservesClearPayload(t *testing.T) {
 		BeforeTurn:  func(context.Context, seam.ContinuationDecision, seam.ProviderSession) error { return nil },
 		ObserveTurn: func(context.Context, seam.ProviderSession) error { return errors.New("stop after turn identity") },
 	}
-	req := seam.DispatchRequest{
+	req := seam.DispatchRequest{PermissionTier: testFullTier,
 		Command:      seam.SendCommand{Input: seam.TextContent("hello")},
 		Continuation: control,
 		Credential:   localRefusalCredential{},

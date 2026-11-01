@@ -97,21 +97,17 @@ func (l *Launcher) open(ctx context.Context, home *managedhome.Home, admission A
 	}, ClientName: "gormlin-managed", ClientVersion: l.version, SharedParticipants: shared, Capabilities: &appserver.Capabilities{ExperimentalAPI: true}, OnNotification: func(method string, params json.RawMessage) { p.enqueue(method, params, false) }, OnToolCall: func(params json.RawMessage, reply func(any, error)) bool {
 		return p.enqueueToolCall(params, reply)
 	}, OnServerRequest: func(method string, params json.RawMessage) (any, error) {
-		result, decision, known := appserver.YOLOAnswer(method, params)
-		if known {
-			p.enqueueRequest(method, params, true, true, decision, nil)
-		} else {
-			p.enqueueRequest(method, params, true, true, "unsupported_error", nil)
-		}
-		p.log.Info("Codex app-server request answered", "module", "provider.codex.managed",
-			"method", method, "decision", decision, "known", known)
-		if !known {
-			return nil, failure("server_request_unsupported")
-		}
-		return result, nil
+		// Nothing is auto-answered: approvals and elicitations are deferred to the
+		// adapter below, which holds the conversation tier. Reaching here means
+		// the method is unknown or could not be queued, so it is refused.
+		p.enqueueRequest(method, params, true, true, "refused_unsupported_or_unqueued", nil)
+		p.log.Warn("Codex app-server request refused", "module", "provider.codex.managed",
+			"method", method, "deferred_method", appserver.IsDeferredServerRequest(method),
+			"cause_type", "server_request_unsupported_or_unqueued")
+		return nil, failure("server_request_unsupported")
 	}, OnDeferredServerRequest: func(method string, params json.RawMessage, reply func(any, error)) bool {
-		return method == appserver.ReqToolRequestUserInput &&
-			p.enqueueRequest(method, params, true, false, "pending_operator_input", reply)
+		return appserver.IsDeferredServerRequest(method) &&
+			p.enqueueRequest(method, params, true, false, "pending_adapter_decision", reply)
 	}})
 	if err != nil {
 		p.closed.Store(true)

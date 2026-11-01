@@ -21,7 +21,7 @@ func TestStopReturnsWhileHandlerIgnoresContext(t *testing.T) {
 		close(finished)
 		return TextResult("late success"), nil
 	})
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(fullTierContext(context.Background()))
 	type ran struct {
 		result ToolResult
 		err    error
@@ -58,7 +58,7 @@ func TestFinishedResultStillWinsOverStop(t *testing.T) {
 	registry.RegisterRich(ToolDefinition{Name: "quick"}, func(context.Context, ToolCall) (ToolResult, error) {
 		return TextResult("done"), nil
 	})
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(fullTierContext(context.Background()))
 	defer cancel()
 	result, err := registry.Run(ctx, ToolCall{ID: "call-2", Name: "quick"})
 	if err != nil || result.IsError || result.Content != "done" {

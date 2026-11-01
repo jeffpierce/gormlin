@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/jeffpierce/gormlin/internal/provider"
-	"github.com/jeffpierce/gormlin/internal/provider/codex/appserver"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"time"
 )
@@ -36,6 +35,10 @@ func (a *Adapter) prepareSession(ctx context.Context, req seam.DispatchRequest, 
 	if err != nil {
 		return nil, nil, err
 	}
+	policy, err := threadPolicyFor(req.PermissionTier, req.WorkspaceRoot)
+	if err != nil {
+		return nil, nil, err
+	}
 	definitionInstructions := ""
 	if req.AgentDefinition != nil {
 		definitionInstructions = req.AgentDefinition.EffectiveInstructions()
@@ -51,7 +54,7 @@ func (a *Adapter) prepareSession(ctx context.Context, req seam.DispatchRequest, 
 			instructions += "\n\n" + host
 		}
 		params := map[string]any{"model": req.Binding.VendorModelID, "developerInstructions": instructions,
-			"approvalPolicy": appserver.ApprovalNever, "sandbox": appserver.SandboxDangerFull}
+			"approvalPolicy": policy.approval, "sandbox": policy.sandbox}
 		if req.WorkspaceRoot != "" {
 			params["cwd"] = req.WorkspaceRoot
 		}

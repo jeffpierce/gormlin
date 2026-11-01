@@ -25,7 +25,7 @@ func TestAcceptedProviderDefaultIsOmittedFromTurnStart(t *testing.T) {
 			return seam.ContinuationDecision{}, &seam.TypedError{Code: seam.CodeUnsafeRetry}
 		},
 	}
-	req := seam.DispatchRequest{Command: seam.SendCommand{Input: seam.TextContent("hello")},
+	req := seam.DispatchRequest{PermissionTier: testFullTier, Command: seam.SendCommand{Input: seam.TextContent("hello")},
 		Continuation: control, Credential: localRefusalCredential{},
 		Binding:         seam.BindingCoordinate{VendorModelID: "gpt-6"},
 		RequestSettings: settings, ReasoningEffort: settings.Effort}

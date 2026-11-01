@@ -57,6 +57,10 @@ func qualifyColdCompactionSession(ctx context.Context, req seam.DispatchRequest,
 }
 
 func compactionResumeParams(req seam.DispatchRequest, decision seam.ContinuationDecision) (map[string]any, string, seam.NativeStandingInstructionState, error) {
+	policy, err := threadPolicyFor(req.PermissionTier, req.WorkspaceRoot)
+	if err != nil {
+		return nil, "", seam.NativeStandingInstructionState{}, err
+	}
 	definition := ""
 	if req.AgentDefinition != nil {
 		definition = req.AgentDefinition.EffectiveInstructions()
@@ -72,7 +76,7 @@ func compactionResumeParams(req seam.DispatchRequest, decision seam.Continuation
 	// installed app-server. Resuming preserves stored declarations; req.HostTools
 	// remains available for per-dispatch authorization and execution.
 	params := map[string]any{"model": req.Binding.VendorModelID,
-		"developerInstructions": instructions, "approvalPolicy": appserver.ApprovalNever, "sandbox": appserver.SandboxDangerFull}
+		"developerInstructions": instructions, "approvalPolicy": policy.approval, "sandbox": policy.sandbox}
 	if req.WorkspaceRoot != "" {
 		params["cwd"] = req.WorkspaceRoot
 	}

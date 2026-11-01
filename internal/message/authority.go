@@ -251,11 +251,13 @@ func New(cfg Config) *Authority {
 		cmdWake:                  make(chan struct{}, 1),
 		stopCh:                   make(chan struct{}),
 		configRevision:           cfg.ConfigRevision,
-		generalSettings:          seam.GeneralSettings{MaxTokens: cfg.MaxTokens, ThinkingLevel: cfg.ReasoningEffort, Temperature: temperature},
-		onTerminal:               cfg.OnTerminal,
-		log:                      logger,
-		inFlight:                 make(map[seam.OpaqueID]*opState),
-		counts:                   make(map[seam.Outcome]int),
+		// Static settings (no config reader wired) seed the Access default
+		// explicitly, as config.Defaults does; production always wires a reader.
+		generalSettings: seam.GeneralSettings{DefaultPermissionTier: seam.PermissionTierFull, MaxTokens: cfg.MaxTokens, ThinkingLevel: cfg.ReasoningEffort, Temperature: temperature},
+		onTerminal:      cfg.OnTerminal,
+		log:             logger,
+		inFlight:        make(map[seam.OpaqueID]*opState),
+		counts:          make(map[seam.Outcome]int),
 	}
 	a.workerWG.Add(1)
 	go a.dispatchLoop()
