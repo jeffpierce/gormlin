@@ -33,7 +33,7 @@ func validateNativeRetryShape(cmd seam.DAGTaskCommand) error {
 }
 
 func (s *Store) qualifyNativeRetry(ctx context.Context, run *runDoc, cmd seam.DAGTaskCommand, origin string, observation seam.ChildResultObservation, selected *conversation.QualifiedWorkInvocation) error {
-	if observation.Source.Kind != "native_local_abandon" || observation.Outcome != seam.OutcomeUncertain {
+	if observation.Source.Kind != "native_local_abandon" || observation.Outcome != seam.OutcomeInterrupted {
 		return held("retry_source", "Native abandonment retry requires the retained uncertain native source.")
 	}
 	if observation.ChildWorkOriginID != seam.OpaqueID(origin) || observation.Source.OperationID != cmd.ExpectedSourceOperationID {
@@ -56,7 +56,7 @@ func retainedUncertain(run *runDoc, attemptID seam.OpaqueID, obs seam.ChildResul
 		return false
 	}
 	for _, r := range a.Results {
-		if r.ResultID == obs.ResultID && r.ReceiptID == obs.ReceiptID && r.Outcome == string(seam.OutcomeUncertain) &&
+		if r.ResultID == obs.ResultID && r.ReceiptID == obs.ReceiptID && r.Outcome == string(seam.OutcomeInterrupted) &&
 			r.Source.Kind == kind && r.Source.OperationID == operation {
 			return true
 		}

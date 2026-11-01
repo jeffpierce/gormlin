@@ -202,7 +202,7 @@ func rosterOutcome(outcome seam.Outcome) seam.WorkerRosterState {
 		return seam.WorkerRosterCancelled
 	case seam.OutcomeHeld:
 		return seam.WorkerRosterHeld
-	case seam.OutcomeUncertain:
+	case seam.OutcomeInterrupted:
 		return seam.WorkerRosterUncertain
 	default:
 		return seam.WorkerRosterUnknown

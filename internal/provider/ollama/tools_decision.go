@@ -10,8 +10,8 @@ import (
 type toolsDecision int
 
 const (
-	// toolsUnknown: show failed or reported no capabilities; send tools as before.
-	toolsUnknown toolsDecision = iota
+	// toolsUnreported: show failed or reported no capabilities; send tools as before.
+	toolsUnreported toolsDecision = iota
 	toolsAdvertised
 	// toolsNotAdvertised: capabilities were reported and "tools" is absent.
 	toolsNotAdvertised
@@ -20,7 +20,7 @@ const (
 func toolsDecisionFor(capabilities []string) toolsDecision {
 	switch {
 	case capabilities == nil:
-		return toolsUnknown
+		return toolsUnreported
 	case hasCapability(capabilities, "tools"):
 		return toolsAdvertised
 	default:
@@ -71,8 +71,8 @@ func (p *toolPlan) logAttrs() []any {
 		decision = "withheld_window_too_small"
 	case p.emulated:
 		decision = "text_protocol"
-	case p.decision == toolsUnknown:
-		decision = "sent_capability_unknown"
+	case p.decision == toolsUnreported:
+		decision = "sent_capability_unreported"
 	}
 	attrs := []any{"tools_decision", decision, "tool_definition_count", p.count,
 		"tool_overhead_tokens", p.catalogTokens, "tools_window_tokens", p.windowTokens, "tools_window_source", p.windowSource}

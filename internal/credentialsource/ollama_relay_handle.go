@@ -23,7 +23,7 @@ func (h *ollamaRelayCredentialHandle) ReferenceID() seam.CredentialReferenceID {
 func (h *ollamaRelayCredentialHandle) Generation() int64                       { return 0 }
 func (h *ollamaRelayCredentialHandle) AuthClass() seam.AuthClass {
 	if h == nil {
-		return seam.AuthClassUnknown
+		return ""
 	}
 	return seam.AuthClassDelegatedAccount
 }

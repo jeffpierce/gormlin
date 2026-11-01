@@ -79,7 +79,7 @@ func (r *Registry) PrepareRoutes(revision uint64, bindings []PreparedBinding, ro
 		return nil, runtimeError("ERR-RUNTIME-CLOSED", "registry is closed")
 	}
 	if r.pending != nil {
-		return nil, runtimeError("ERR-RUNTIME-UNCERTAIN", "publication is awaiting reconciliation")
+		return nil, runtimeError("ERR-RUNTIME-RECONCILING", "publication is awaiting reconciliation")
 	}
 	candidateResources := make(map[ResourceKey]*resourceState, len(needed))
 	for key := range needed {
@@ -152,7 +152,7 @@ func (r *Registry) Abort(ctx context.Context, candidate *Candidate) error {
 	case candidateConsumed:
 		r.mu.Unlock()
 		return runtimeError("ERR-RUNTIME-CANDIDATE-CONSUMED", "candidate was already activated")
-	case candidateUncertain, candidateActivating:
+	case candidatePending, candidateActivating:
 		r.mu.Unlock()
 		return runtimeError("ERR-RUNTIME-CANDIDATE-HELD", "candidate is part of an unresolved publication")
 	}

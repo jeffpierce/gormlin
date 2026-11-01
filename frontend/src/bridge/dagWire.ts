@@ -88,7 +88,7 @@ export interface DAGResultSource {
   readonly kind: string; readonly operation_id: string; readonly receipt_id: string;
   readonly decision_command_id?: string; readonly recovery_event_id?: string;
 }
-export type DAGOutcome = 'completed' | 'failed' | 'cancelled' | 'held' | 'uncertain';
+export type DAGOutcome = 'completed' | 'failed' | 'cancelled' | 'held' | 'interrupted';
 export interface DAGResultRef { readonly result_id: string; readonly receipt_id: string; readonly sequence: number; readonly source: DAGResultSource; readonly outcome: DAGOutcome }
 export interface DAGDependencyRef { readonly task_id: string; readonly attempt_id: string; readonly result_id: string; readonly receipt_id: string }
 export interface DAGNativeAbandonRetryReceipt {

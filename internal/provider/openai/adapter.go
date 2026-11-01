@@ -125,7 +125,7 @@ func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 		failure := parseStreamFailure("openai.http", "http_error", raw)
 		category, parameter := rejectionCategory(bytes.NewReader(raw))
-		if category != "unknown" {
+		if reportedField(category) != "" {
 			out.Evidence[0].ProviderErrorCode = category
 		}
 		a.log.Warn("openai request rejected", "status", resp.StatusCode, "request_id", requestID,
@@ -138,7 +138,7 @@ func (a *Adapter) Dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 		if emitErr == nil {
 			out.TerminalEventType = seam.StreamMessageFailed
 		}
-		httpErr := &HTTPError{Code: resp.StatusCode, ProviderCode: category, Param: parameter, Message: failure.Message}
+		httpErr := &HTTPError{Code: resp.StatusCode, ProviderCode: reportedField(category), Param: reportedField(parameter), Message: failure.Message}
 		if category == "rate_limit_exceeded" || category == "insufficient_quota" || category == contextLengthExceeded {
 			typed := failure.typedFor(req)
 			typed.UnderlyingCause.ProviderStatus = strconv.Itoa(resp.StatusCode)

@@ -19,7 +19,7 @@ type BusyAction = 'inspect' | 'prepare' | 'cancel';
 type RetainedCommand = { readonly contextKey: string; readonly command: NativeCatalogCommand };
 
 function terminalKey(operations: readonly ComposerOperation[]): string {
-  return operations.filter((operation) => ['completed', 'failed', 'cancelled', 'held', 'uncertain'].includes(operation.state))
+  return operations.filter((operation) => ['completed', 'failed', 'cancelled', 'held', 'interrupted'].includes(operation.state))
     .map((operation) => `${operation.requestId}:${operation.operationId ?? ''}:${operation.state}`).sort().join('|');
 }
 function shortId(value: string | undefined): string { return value === undefined ? 'unavailable' : value.length > 16 ? `${value.slice(0, 8)}…${value.slice(-4)}` : value; }

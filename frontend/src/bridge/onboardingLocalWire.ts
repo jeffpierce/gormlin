@@ -22,10 +22,10 @@ export interface LocalModelOperation {
 }
 export interface LocalModelSetupState {
   readonly platform: 'darwin' | 'windows' | 'linux' | 'unsupported';
-  readonly endpoint_scope: 'local' | 'external' | 'unknown';
-  readonly install_state: 'installed' | 'missing' | 'unknown' | 'not_applicable' | 'unsupported';
-  readonly daemon_state: 'reachable' | 'unreachable' | 'unknown';
-  readonly embedding_state: 'present' | 'missing' | 'unknown';
+  readonly endpoint_scope: 'local' | 'external' | 'invalid';
+  readonly install_state: 'installed' | 'missing' | 'incomplete' | 'unavailable' | 'not_applicable' | 'unsupported';
+  readonly daemon_state: 'reachable' | 'unreachable' | 'pending';
+  readonly embedding_state: 'present' | 'missing' | 'pending' | 'unavailable';
   readonly configured_model: string;
   readonly digest?: string;
   readonly cause?: string;

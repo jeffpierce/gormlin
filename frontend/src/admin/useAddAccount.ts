@@ -274,7 +274,7 @@ export function useAddAccount(client: HostClient, active: boolean, revision: num
                 : keyProvider !== undefined ? await apiKeys.cancel(keyProvider) : null;
             if (reply && lifetime.current === epoch) {
                 setConnectError(connectionCancelLine(reply));
-                setConnectErrorState(stateFor('unknown'));
+                setConnectErrorState(stateFor('cancelled'));
             }
         }
         catch (cause) {

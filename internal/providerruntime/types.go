@@ -170,9 +170,9 @@ func (l *Lease) Release(ctx context.Context) error {
 type CommitState string
 
 const (
-	Committed    CommitState = "committed"
-	NotCommitted CommitState = "not_committed"
-	Unknown      CommitState = "unknown"
+	Committed     CommitState = "committed"
+	NotCommitted  CommitState = "not_committed"
+	CommitPending CommitState = "pending"
 )
 
 type CommitFunc func(context.Context, ActivationProposal) (CommitState, error)
@@ -205,7 +205,7 @@ type Registry struct {
 	resources         map[ResourceKey]*resourceState
 	routeFences       map[seam.OpaqueID]int
 	candidates        map[*Candidate]struct{}
-	pending           *uncertainActivation
+	pending           *pendingActivation
 	closed            bool
 	retirePending     []*resourceState
 	retireWake        chan struct{}
@@ -231,7 +231,7 @@ type resourceState struct {
 	retireError          string
 }
 
-type uncertainActivation struct {
+type pendingActivation struct {
 	priorRevision uint64
 	candidate     *Candidate
 }
@@ -250,7 +250,7 @@ type candidateState string
 const (
 	candidatePrepared   candidateState = "prepared"
 	candidateActivating candidateState = "activating"
-	candidateUncertain  candidateState = "uncertain"
+	candidatePending    candidateState = "pending"
 	candidateConsumed   candidateState = "consumed"
 	candidateAborted    candidateState = "aborted"
 )

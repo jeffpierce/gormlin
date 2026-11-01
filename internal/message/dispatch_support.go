@@ -28,7 +28,7 @@ func classifyTerminal(terminalType seam.StreamEventType, dispatchErr error, ctxE
 		// terminal frame is expected from the rejected request.
 		return seam.OutcomeFailed, seam.PhaseProvider
 	case terminalType == seam.StreamEventType(""):
-		return seam.OutcomeUncertain, seam.PhaseStream
+		return seam.OutcomeInterrupted, seam.PhaseStream
 	default:
 		return seam.OutcomeFailed, seam.PhaseTransport
 	}

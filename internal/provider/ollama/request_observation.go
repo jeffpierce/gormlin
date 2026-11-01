@@ -112,7 +112,11 @@ func safeWireRole(role string) (string, bool) {
 	case "system", "user", "assistant", "tool":
 		return role, true
 	default:
-		return "unknown", false
+		// Outside the closed set: the wire value itself, bounded.
+		if len(role) > 64 {
+			role = role[:64]
+		}
+		return role, false
 	}
 }
 

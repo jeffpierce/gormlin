@@ -16,7 +16,7 @@ const frame = (id, sequence, schema, payload, op = operation) => ({ frame_id: id
   created_at: '2026-10-17T00:00:00Z', payload });
 const accepted = frame('accepted', 1, 'accepted', { state: 'accepted', command_id: 'send', input: text('original request') });
 const stream = frame('partial', 2, 'stream', { event_type: 'content.delta', delta: { text: 'saved assistant work' } });
-const uncertainty = 'The provider outcome is uncertain. The work above is kept and the request will not be replayed.';
+const uncertainty = 'The provider stopped before its final result was received. The work above is kept and the request will not be replayed.';
 const image = { type: 'image', uri: `gormlin-objects://sha256/aa/aa/${'a'.repeat(64)}`, media_type: 'image/png', filename: 'saved.png', size: 12 };
 const working = { turns: [
   { sequence: 0, role: 'user', content: text('original request') },
@@ -30,12 +30,12 @@ const working = { turns: [
 ] };
 const failure = { code: 'ERR-STREAM-TERMINAL-LOST', message: 'This reply ended before a final result.',
   underlying_cause: { source: 'conversation.restart', type: 'owner_lost', message: 'The owning process exited.' } };
-const result = frame('settlement', 3, 'result', { operation_id: operation, receipt_id: 'crash-receipt', outcome: 'uncertain',
+const result = frame('settlement', 3, 'result', { operation_id: operation, receipt_id: 'crash-receipt', outcome: 'interrupted',
   partial_committed: true, conversation_head_id: 'partial-head', conversation_generation: 4,
   response: text('flat fallback should not replace working turns'), working_turns: working, error: failure });
 const controller = () => newController(coordinate, attachment, 'Parent');
 const snapshot = (pending_frames) => ({ attachment, transcript: { ...coordinate, head_id: 'partial-head', generation: 4,
-  messages: [{ MessageID: 'saved-message', OperationID: operation, ConversationGeneration: 4, Outcome: 'uncertain',
+  messages: [{ MessageID: 'saved-message', OperationID: operation, ConversationGeneration: 4, Outcome: 'interrupted',
     Input: text('original request'), Response: text('flat fallback should not replace working turns'), WorkingTurns: working }] },
   snapshot_sequence: pending_frames.at(-1).conversation_sequence, pending_frames, dispatches: [] });
 
@@ -55,7 +55,7 @@ function checkRetained(controller) {
   const terminal = tools.filter((tool) => tool.kind === 'typed-error' || tool.kind === 'outcome');
   assert.equal(terminal.length, 1);
   assert.equal(terminal[0].kind, 'outcome');
-  assert.equal(terminal[0].outcome, 'uncertain');
+  assert.equal(terminal[0].outcome, 'interrupted');
   assert.equal(terminal[0].error.code, failure.code);
   assert.equal(terminal[0].error.cause.type, 'owner_lost');
   assert.equal(terminal[0].error.references.receiptId, 'crash-receipt');

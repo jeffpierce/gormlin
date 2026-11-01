@@ -60,11 +60,11 @@ func (a *Authority) ApplyConfig(ctx context.Context, cmd seam.ConfigApplyCommand
 		}
 		return providerruntime.Committed, nil
 	})
-	if state == providerruntime.Unknown && !commitEntered {
+	if state == providerruntime.CommitPending && !commitEntered {
 		_ = a.runtime.Abort(context.Background(), candidate)
 		return receipt, activationErr
 	}
-	if state == providerruntime.Unknown {
+	if state == providerruntime.CommitPending {
 		a.pending = &pendingControl{prepared: prepared, expected: cmd.ExpectedRevision, next: next}
 		a.log.Error("provider settings commit uncertain", "module", "config", "component", "provider-activation", "command_id", cmd.CommandID, "expected_revision", cmd.ExpectedRevision, "proposed_revision", next.Revision)
 		return receipt, activationErr

@@ -126,7 +126,7 @@ func (s *Service) Release(ctx context.Context, endpoint seam.SurfaceEndpoint, cm
 			return o, readErr
 		}
 		actual = view.Result
-		if actual != nil && actual.Outcome == seam.OutcomeUncertain {
+		if actual != nil && actual.Outcome == seam.OutcomeInterrupted {
 			err = errors.New("heartbeat: uncertain invocation requires recovery")
 			trace.refused("uncertain_requires_recovery", err)
 			return o, err

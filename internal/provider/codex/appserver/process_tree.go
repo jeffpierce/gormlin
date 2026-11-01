@@ -61,7 +61,7 @@ func processTreeCause(err error) string {
 	if errors.As(err, &uncertain) && uncertain != nil && uncertain.cause != "" {
 		return uncertain.cause
 	}
-	return "unknown"
+	return "cause_not_reported"
 }
 
 func logProcessTreeDecision(pid int, phase, state, cause string) {

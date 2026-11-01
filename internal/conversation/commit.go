@@ -99,7 +99,7 @@ func readHead(ctx context.Context, conversationID string) (Head, error) {
 
 func terminalOperationState(state string) bool {
 	switch state {
-	case "completed", "failed", "cancelled", "held", "uncertain":
+	case "completed", "failed", "cancelled", "held", "interrupted":
 		return true
 	default:
 		return false

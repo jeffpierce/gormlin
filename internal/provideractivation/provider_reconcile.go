@@ -42,7 +42,7 @@ func (a *Authority) reconcileProvider(ctx context.Context) (config.ProviderComma
 		return receipt, err
 	}
 	state, err := a.runtime.Reconcile(ctx, runtimeRevision)
-	if err != nil || state == providerruntime.Unknown {
+	if err != nil || state == providerruntime.CommitPending {
 		return receipt, err
 	}
 	if (state == providerruntime.Committed) != proposed {

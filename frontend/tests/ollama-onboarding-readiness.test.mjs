@@ -11,7 +11,7 @@ const { ollamaSetupAction, ollamaSetupContinueLabel, ollamaSetupReady, renderOll
   await import('data:text/javascript;base64,' + Buffer.from(chunk.code).toString('base64'));
 
 const state = (overrides = {}) => ({ platform: 'linux', endpoint_scope: 'local', install_state: 'missing', daemon_state: 'unreachable',
-  embedding_state: 'unknown', configured_model: 'qwen3-embedding:0.6b', install_available: true,
+  embedding_state: 'pending', configured_model: 'qwen3-embedding:0.6b', install_available: true,
   install_effects: ['Install only for this user.'], ...overrides });
 const controller = (setupState, operation) => ({ reply: { setup_state: setupState, ...(operation ? { operation } : {}) },
   reading: false, error: '', version: 1, start() {}, cancel() {} });

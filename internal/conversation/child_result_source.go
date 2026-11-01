@@ -174,7 +174,7 @@ func resolveProviderResult(ctx context.Context, producer *WorkProducer, evidence
 
 func validChildOutcome(outcome seam.Outcome) bool {
 	switch outcome {
-	case seam.OutcomeCompleted, seam.OutcomeFailed, seam.OutcomeCancelled, seam.OutcomeHeld, seam.OutcomeUncertain:
+	case seam.OutcomeCompleted, seam.OutcomeFailed, seam.OutcomeCancelled, seam.OutcomeHeld, seam.OutcomeInterrupted:
 		return true
 	default:
 		return false

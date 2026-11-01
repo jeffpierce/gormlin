@@ -72,7 +72,7 @@ func classifyRejection(e *HTTPError, model string) rejection {
 		r.causeType, r.presentation = "request_too_large", seam.PresentationUserAction
 		r.sentence = "This request is larger than Gemini accepts (" + label + "). Remove large attachments or compact the conversation, then send again."
 	case e.Code >= 500:
-		r.retry, r.presentation = seam.RetryUnknown, seam.PresentationTransient
+		r.retry, r.presentation = seam.RetryCauseDependent, seam.PresentationTransient
 		r.causeType = "server_error"
 		r.sentence = "Gemini reported a server error (" + label + "). The request did not complete; send again shortly."
 		if e.GoogleStatus == "UNAVAILABLE" || e.Code == 503 {
@@ -92,7 +92,7 @@ func classifyRejection(e *HTTPError, model string) rejection {
 }
 
 func quotaRejection(e *HTTPError, model, label string) rejection {
-	r := rejection{code: seam.CodeProviderRejected, retry: seam.RetryUnknown, presentation: seam.PresentationOperatorAttention, causeType: "resource_exhausted"}
+	r := rejection{code: seam.CodeProviderRejected, retry: seam.RetryCauseDependent, presentation: seam.PresentationOperatorAttention, causeType: "resource_exhausted"}
 	tier := ""
 	if e.freeTier() {
 		tier = " on the free tier"

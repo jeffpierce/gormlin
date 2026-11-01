@@ -23,7 +23,7 @@ func NewRecoveryInspector(factory func() Transport, log *slog.Logger) *RecoveryI
 }
 
 func (i *RecoveryInspector) Inspect(ctx context.Context, a seam.SavedProviderAttempt, credential seam.CredentialHandle) seam.RecoveryObservation {
-	o := seam.RecoveryObservation{ThreadID: a.Session.ProviderSessionID, TurnID: a.Session.ProviderTurnID, State: "unknown"}
+	o := seam.RecoveryObservation{ThreadID: a.Session.ProviderSessionID, TurnID: a.Session.ProviderTurnID, State: "unavailable"}
 	if isCapturedProtocolCredential(credential) {
 		o.Reason = capturedTransportRequired
 		return o
@@ -54,7 +54,7 @@ func (i *RecoveryInspector) inspectConnected(ctx context.Context, transport Tran
 	// Each read must earn its own qualification. Callers re-use the target for
 	// before/after checks; a failed later read cannot retain an earlier verdict.
 	home := o.NativeHome
-	o = seam.RecoveryObservation{NativeHome: home, ThreadID: o.ThreadID, TurnID: o.TurnID, CredentialSource: o.CredentialSource, State: "unknown"}
+	o = seam.RecoveryObservation{NativeHome: home, ThreadID: o.ThreadID, TurnID: o.TurnID, CredentialSource: o.CredentialSource, State: "unavailable"}
 	raw, err := transport.Do(ctx, "thread/read", map[string]any{"threadId": o.ThreadID, "includeTurns": false})
 	if err != nil {
 		o.Reason = "thread_read_failed"

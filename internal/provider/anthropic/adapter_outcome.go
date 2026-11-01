@@ -68,8 +68,8 @@ func (a *Adapter) sendFailed(ctx context.Context, log *slog.Logger, sent sendRes
 func httpFailed(ctx context.Context, log *slog.Logger, req seam.DispatchRequest, sent sendResult) (seam.DispatchOutcome, error) {
 	ev, perr := sent.ev, sent.perr
 	status := 0
-	errorType, fields, toolPath := "unparsed", "unknown", "unknown"
-	toolName, toolSchemaCause := "unknown", "tool_definition_rejected"
+	errorType, fields, toolPath := "unparsed", "unparsed", "absent"
+	toolName, toolSchemaCause := "absent", "tool_definition_rejected"
 	if providerErr, ok := perr.(*providerError); ok {
 		status = providerErr.status
 		errorType, fields = providerErr.diagnosticShape()

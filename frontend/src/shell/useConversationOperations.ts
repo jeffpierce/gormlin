@@ -93,7 +93,7 @@ export function useConversationOperations(client: HostClient, journal: Conversat
       }
     }).catch((error) => {
       mutate(id, (latest) => mergeControllerFrames({ ...latest, localOperations: latest.localOperations.map((op) =>
-        op.requestId === requestID ? { ...op, state: 'uncertain' } : op) }, []));
+        op.requestId === requestID ? { ...op, state: 'interrupted' } : op) }, []));
       const typed = typedErrorOf(error);
       notice(id, typed?.code ?? 'send-unconfirmed', typed?.message ?? 'Acceptance was not confirmed. Check saved frames before resending.');
       void poll(id);
@@ -165,7 +165,7 @@ export function useConversationOperations(client: HostClient, journal: Conversat
       return accepted;
     } catch (error) {
       mutate(id, (latest) => mergeControllerFrames({ ...latest, localOperations: latest.localOperations.map((op) =>
-        op.requestId === requestID && op.operationId === null ? { ...op, state: 'uncertain' } : op) }, []));
+        op.requestId === requestID && op.operationId === null ? { ...op, state: 'interrupted' } : op) }, []));
       const typed = typedErrorOf(error);
       notice(id, typed?.code ?? 'send-unconfirmed', typed?.message ?? 'Answer forwarding was not confirmed. Check saved frames before retrying.');
       void poll(id);
@@ -198,10 +198,10 @@ export function useConversationOperations(client: HostClient, journal: Conversat
     const item = current.current[request.conversationID];
     const local = item?.localOperations.find((operation) => operation.requestId === request.requestID);
     if (item === undefined || local === undefined || (local.operationId !== null && local.operationId !== state.operation_id)) return;
-    const terminal = ['completed', 'failed', 'cancelled', 'held', 'uncertain', 'rejected'].includes(state.operation_state ?? '');
+    const terminal = ['completed', 'failed', 'cancelled', 'held', 'interrupted', 'rejected'].includes(state.operation_state ?? '');
     const operationState = state.operation_state === 'rejected' ? 'failed'
       : ['pending', 'requested', 'queued', 'accepted', 'started', 'running'].includes(state.operation_state ?? '') ? 'pending'
-        : terminal ? state.operation_state as 'completed' | 'failed' | 'cancelled' | 'held' | 'uncertain' : 'uncertain';
+        : terminal ? state.operation_state as 'completed' | 'failed' | 'cancelled' | 'held' | 'interrupted' : 'pending';
     owners.current.set(state.operation_id, { conversationID: request.conversationID,
       scope: scopeForOperation(current.current[request.conversationID] ?? item, state.operation_id) });
     mutate(request.conversationID, (latest) => mergeControllerFrames({ ...latest,

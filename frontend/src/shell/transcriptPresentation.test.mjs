@@ -39,7 +39,7 @@ test('a stop before output stays in its original chronology', () => {
 
 test('a later unresolved outcome is not relabeled as stopped', () => {
   const later = outcome('later-outcome', 'same-op');
-  later.segments[0].toolCall.outcome = 'uncertain';
+  later.segments[0].toolCall.outcome = 'interrupted';
   const saved = [message('partial', 'same-op', `Saved work.${note}`), outcome('cancelled', 'same-op'), later];
   const shown = compactStoppedMessages(saved);
   assert.deepEqual(shown.messages, saved);

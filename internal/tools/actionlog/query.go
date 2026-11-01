@@ -140,7 +140,7 @@ func project(frames []frame, states map[string]string, f frame) (action, seam.St
 		state = "running"
 	}
 	entry := action{StartSequence: f.seq, OperationID: f.op, StartedAt: f.created.Format(time.RFC3339Nano),
-		TurnState: state, ResultState: "unknown"}
+		TurnState: state, ResultState: "no_completion_retained"}
 	start := f.event
 	entry.Observation = "tool_started"
 	if start.ToolEvent == nil {

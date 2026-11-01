@@ -44,7 +44,7 @@ func (i *RecoveryInspector) StopRetained(
 	o := seam.RecoveryObservation{
 		ThreadID: attempt.Session.ProviderSessionID,
 		TurnID:   attempt.Session.ProviderTurnID,
-		State:    "unknown",
+		State:    "unavailable",
 	}
 	log := i.log
 	if log == nil {

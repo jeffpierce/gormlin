@@ -63,9 +63,9 @@ func settleInactiveWorkOperation(ctx context.Context, s *Store, op string) error
 		"The prior work operation is no longer active in this host."); err != nil {
 		return err
 	}
-	settleOperationAttempts(seam.OpaqueID(op), string(seam.OutcomeUncertain))
+	settleOperationAttempts(seam.OpaqueID(op), string(seam.OutcomeInterrupted))
 	s.log.Warn("conversation.dispatch.work_operation_settled", "module", "conversation", "operation_id", op,
-		"prior_state", in.State, "outcome", seam.OutcomeUncertain, "cause_type", "dispatch_not_in_flight")
+		"prior_state", in.State, "outcome", seam.OutcomeInterrupted, "cause_type", "dispatch_not_in_flight")
 	return nil
 }
 

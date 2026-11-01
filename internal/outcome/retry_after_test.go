@@ -17,7 +17,7 @@ func TestUnknownHTTP429Classification(t *testing.T) {
 				Phase: seam.PhaseProvider, Outcome: seam.OutcomeFailed,
 				Evidence: []seam.Evidence{{Source: source, ProviderStatus: "429", ProviderRequestID: "req-429", RetryAfterMS: &delay}},
 			})
-			if got.Code != seam.CodeProviderRejected || got.Retryability != seam.RetryUnknown {
+			if got.Code != seam.CodeProviderRejected || got.Retryability != seam.RetryCauseDependent {
 				t.Fatalf("unknown 429 classification = %+v", got)
 			}
 			if got.UnderlyingCause.ProviderStatus != "429" || got.UnderlyingCause.ProviderRequestID != "req-429" ||
@@ -73,9 +73,9 @@ func TestAnthropic429CauseSurvivesWireAndClassification(t *testing.T) {
 	}{
 		{"spend cap", "enforced_spend_limit_reached", nil, seam.CodeProviderRejected, seam.RetryExplicitPolicyOnly, "monthly API spend limit"},
 		{"temporary", "rate_limit_error", ptrInt64(2000), seam.CodeRateLimited, seam.RetrySafeAfterBackoff, "limited this request"},
-		{"unknown", "", nil, seam.CodeProviderRejected, seam.RetryUnknown, "cannot confirm"},
-		{"contradictory spend", "enforced_spend_limit_reached", ptrInt64(2000), seam.CodeProviderRejected, seam.RetryUnknown, "cannot confirm"},
-		{"missing rate hint", "rate_limit_error", nil, seam.CodeProviderRejected, seam.RetryUnknown, "cannot confirm"},
+		{"unknown", "", nil, seam.CodeProviderRejected, seam.RetryCauseDependent, "cannot confirm"},
+		{"contradictory spend", "enforced_spend_limit_reached", ptrInt64(2000), seam.CodeProviderRejected, seam.RetryCauseDependent, "cannot confirm"},
+		{"missing rate hint", "rate_limit_error", nil, seam.CodeProviderRejected, seam.RetryCauseDependent, "cannot confirm"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			raw, err := json.Marshal(seam.Evidence{Source: "anthropic.messages", ProviderStatus: "429", ProviderErrorCode: tc.category, RetryAfterMS: tc.retryAfter})
@@ -109,7 +109,7 @@ func TestHTTP503RemainsProviderRejection(t *testing.T) {
 				Phase: seam.PhaseProvider, Outcome: seam.OutcomeFailed,
 				Evidence: []seam.Evidence{{Source: source, ProviderStatus: "503", RetryAfterMS: &delay}},
 			})
-			if got.Code != seam.CodeProviderRejected || got.Retryability != seam.RetryUnknown {
+			if got.Code != seam.CodeProviderRejected || got.Retryability != seam.RetryCauseDependent {
 				t.Fatalf("503 was treated as safe rate-limit retry: %+v", got)
 			}
 			if got.UnderlyingCause.ProviderStatus != "503" || got.UnderlyingCause.RetryAfterMS == nil || *got.UnderlyingCause.RetryAfterMS != delay {

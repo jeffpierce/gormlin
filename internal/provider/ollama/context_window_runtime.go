@@ -120,7 +120,7 @@ func withContextWindow(facts map[string]int64, window contextWindowPlan) map[str
 	if window.decisionSource == ollamaDefaultWindowSource {
 		facts[ModelOllamaDefaultWindowFact] = 1
 	}
-	if window.decisionSource == "trained_context_cap_unknown" {
+	if window.decisionSource == "trained_context_cap_unreported" {
 		facts[ModelMemoryCapKnownFact] = 0
 	} else if window.capKnown {
 		facts[ModelMemoryCapKnownFact] = 1

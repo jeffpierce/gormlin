@@ -22,7 +22,7 @@ func (r *Registry) Activate(ctx context.Context, expectedRevision uint64, candid
 	}
 	if r.pending != nil {
 		r.mu.Unlock()
-		return Unknown, runtimeError("ERR-RUNTIME-UNCERTAIN", "publication is awaiting reconciliation")
+		return CommitPending, runtimeError("ERR-RUNTIME-RECONCILING", "publication is awaiting reconciliation")
 	}
 	if candidate == nil || candidate.registry != r || candidate.state != candidatePrepared {
 		r.mu.Unlock()
@@ -51,10 +51,10 @@ func (r *Registry) Activate(ctx context.Context, expectedRevision uint64, candid
 		return NotCommitted, runtimeError("ERR-RUNTIME-COMMIT-MISSING", "activation commit callback is required")
 	}
 	state, commitErr := callCommit(ctx, commit, proposal)
-	if state != Committed && state != NotCommitted && state != Unknown {
-		state = Unknown
+	if state != Committed && state != NotCommitted && state != CommitPending {
+		state = CommitPending
 		if commitErr == nil {
-			commitErr = runtimeError("ERR-RUNTIME-COMMIT-UNKNOWN", "commit callback returned an invalid state")
+			commitErr = runtimeError("ERR-RUNTIME-COMMIT-PENDING", "commit callback returned an invalid state")
 		}
 	}
 
@@ -76,21 +76,21 @@ func (r *Registry) Activate(ctx context.Context, expectedRevision uint64, candid
 		r.log.Warn("provider runtime activation not committed", "module", "config", "component", "route-runtime", "revision", candidate.revision, "receipt_id", proposal.ReceiptID)
 		return state, commitErr
 	default:
-		candidate.state = candidateUncertain
-		r.pending = &uncertainActivation{priorRevision: r.activeRevision, candidate: candidate}
+		candidate.state = candidatePending
+		r.pending = &pendingActivation{priorRevision: r.activeRevision, candidate: candidate}
 		r.mu.Unlock()
 		if commitErr == nil {
-			commitErr = runtimeError("ERR-RUNTIME-COMMIT-UNKNOWN", "activation commit outcome is unknown")
+			commitErr = runtimeError("ERR-RUNTIME-COMMIT-PENDING", "activation commit outcome is pending reconciliation")
 		}
-		r.log.Error("provider runtime activation uncertain", "module", "config", "component", "route-runtime", "revision", candidate.revision, "receipt_id", proposal.ReceiptID, "cause_type", commitCauseType(commitErr))
-		return Unknown, commitErr
+		r.log.Error("provider runtime activation pending reconciliation", "module", "config", "component", "route-runtime", "revision", candidate.revision, "receipt_id", proposal.ReceiptID, "cause_type", commitCauseType(commitErr))
+		return CommitPending, commitErr
 	}
 }
 
 func (r *Registry) Reconcile(ctx context.Context, observedDurableRevision uint64) (CommitState, error) {
 	ctx = contextOrBackground(ctx)
 	if err := r.takeGate(ctx); err != nil {
-		return Unknown, err
+		return CommitPending, err
 	}
 	defer r.releaseGate()
 	r.mu.Lock()
@@ -102,7 +102,7 @@ func (r *Registry) Reconcile(ctx context.Context, observedDurableRevision uint64
 	candidate := pending.candidate
 	if observedDurableRevision != pending.priorRevision && observedDurableRevision != candidate.revision {
 		r.mu.Unlock()
-		return Unknown, runtimeError("ERR-RUNTIME-RECONCILE-REVISION", "observed revision matches neither pending side")
+		return CommitPending, runtimeError("ERR-RUNTIME-RECONCILE-REVISION", "observed revision matches neither pending side")
 	}
 	if observedDurableRevision == pending.priorRevision {
 		retire := r.abortLocked(candidate)
@@ -198,7 +198,7 @@ func (e *commitPanic) Error() string { return "activation commit callback panick
 func callCommit(ctx context.Context, commit CommitFunc, proposal ActivationProposal) (state CommitState, err error) {
 	defer func() {
 		if value := recover(); value != nil {
-			state = Unknown
+			state = CommitPending
 			err = &commitPanic{panicType: fmt.Sprintf("%T", value)}
 		}
 	}()

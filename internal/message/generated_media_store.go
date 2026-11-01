@@ -73,7 +73,7 @@ func (s *generatedMediaStore) StoreGeneratedImage(ctx context.Context, img seam.
 	ref, err := s.writer.Put(ctx, img.Data, mediaType)
 	if err != nil {
 		var objectErr *objects.Error
-		code := "unknown"
+		code := "unclassified"
 		if errors.As(err, &objectErr) {
 			code = objectErr.Code
 		}
@@ -155,7 +155,7 @@ func boundedCode(code string) string {
 		return '_'
 	}, strings.TrimSpace(code))
 	if code == "" {
-		return "unknown"
+		return "unreported"
 	}
 	return boundedText(code, 64)
 }

@@ -56,5 +56,5 @@ func threadStartRejectionReason(message string) string {
 			return match.cause
 		}
 	}
-	return "unknown"
+	return "unclassified"
 }

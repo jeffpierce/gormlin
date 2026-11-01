@@ -18,14 +18,14 @@ type assistantReportItem struct {
 }
 
 type assistantReportTracker struct {
-	items         map[string]*assistantReportItem
-	finalIDs      []string
-	assistantSeen bool
-	completedSeen bool
-	phaseUnknown  bool
-	finalSeen     bool
-	finalBroken   bool
-	failureReason string
+	items             map[string]*assistantReportItem
+	finalIDs          []string
+	assistantSeen     bool
+	completedSeen     bool
+	phaseUnrecognized bool
+	finalSeen         bool
+	finalBroken       bool
+	failureReason     string
 }
 
 type completedAssistantMessage struct {
@@ -81,7 +81,7 @@ func (t *assistantReportTracker) complete(raw json.RawMessage) (*completedAssist
 		(observedPhase == "commentary" || observedPhase == "partial_answer" || observedPhase == "final_answer") {
 		phase = observedPhase
 	} else {
-		t.phaseUnknown = true
+		t.phaseUnrecognized = true
 	}
 	message := &completedAssistantMessage{id: id, text: text, phase: phase, streamed: state.sawDelta}
 	state.phaseFinal = phase == "final_answer"
@@ -119,7 +119,7 @@ func (t *assistantReportTracker) decision() (*seam.AssistantReportReference, str
 	if t.finalSeen {
 		return nil, "final_answer_incomplete"
 	}
-	if t.phaseUnknown {
+	if t.phaseUnrecognized {
 		return nil, "phase_unavailable"
 	}
 	if t.assistantSeen && !t.completedSeen {

@@ -65,7 +65,7 @@ func (a *Authority) CheckPreparedBatchRead(ctx context.Context, b *PreparedActiv
 	if closed {
 		return unavailableFailure("authority_closed")
 	}
-	if b.state != SubjectUnknown && b.state != SubjectApplied && b.state != SubjectQualified {
+	if b.state != SubjectPending && b.state != SubjectApplied && b.state != SubjectQualified {
 		return conflictFailure("subject_batch_read_state")
 	}
 

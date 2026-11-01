@@ -7,7 +7,7 @@ function outcomeValue(segment: TranscriptSegment): string | undefined {
   const call = segment.toolCall as { kind?: string; outcome?: string };
   return call.kind === 'outcome' ? call.outcome : undefined;
 }
-const stoppedOutcome = (segment: TranscriptSegment): boolean => ['cancelled', 'interrupted'].includes(outcomeValue(segment) ?? '');
+const stoppedOutcome = (segment: TranscriptSegment): boolean => ['cancelled'].includes(outcomeValue(segment) ?? '');
 
 /** Omit only the exact host suffix corroborated by the same operation's typed
  * failed outcome. Assistant prose, user quotes and canonical records stay intact. */
@@ -53,7 +53,7 @@ export function compactStoppedMessages<T>(messages: readonly TranscriptMessage<T
     const outcome = outcomeValue(segment);
     if (outcome !== undefined && message.chronology?.operationId) latestOutcomes.set(message.chronology.operationId, outcome);
   }
-  const stoppedOperations = new Set([...latestOutcomes].filter(([, outcome]) => ['cancelled', 'interrupted'].includes(outcome)).map(([id]) => id));
+  const stoppedOperations = new Set([...latestOutcomes].filter(([, outcome]) => ['cancelled'].includes(outcome)).map(([id]) => id));
   const stoppedMessageIDs = new Set<string>();
   const output: TranscriptMessage<T>[] = [];
   for (const message of visibleMessages) {

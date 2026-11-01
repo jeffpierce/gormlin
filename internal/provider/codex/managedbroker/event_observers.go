@@ -26,7 +26,8 @@ func mcpStartupDetails(params []byte) []any {
 	switch state {
 	case "starting", "ready", "failed", "cancelled":
 	default:
-		state = "unknown"
+		// Outside the known set: carry the reported value, bounded.
+		state = rawStartupState(state)
 	}
 	reason := "none"
 	if status.FailureReason != nil {
@@ -127,4 +128,22 @@ func (b *broker) deliverThreadWarningLocked(event managedprocess.Event, ids even
 		copyEvent.Release()
 		b.record(owner, "thread_warning_dropped", "participant_queue_full")
 	}
+}
+
+// rawStartupState carries a provider-reported value verbatim when it is token-shaped
+// (at most 64 bytes of identifier characters); an absent value reads
+// "unreported" and a free-text one "non_token_value", so no message body is logged.
+func rawStartupState(v string) string {
+	if v == "" {
+		return "unreported"
+	}
+	if len(v) > 64 {
+		return "non_token_value"
+	}
+	for _, r := range v {
+		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && !strings.ContainsRune("_-.[]", r) {
+			return "non_token_value"
+		}
+	}
+	return v
 }

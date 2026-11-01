@@ -32,7 +32,7 @@ func (a *Authority) reconcileControl(ctx context.Context) (seam.ConfigApplyRecei
 		return receipt, failure("activation_revision_unrelated")
 	}
 	state, err := a.runtime.Reconcile(ctx, saved.Revision)
-	if err != nil || state == providerruntime.Unknown {
+	if err != nil || state == providerruntime.CommitPending {
 		return receipt, err
 	}
 	a.pending = nil

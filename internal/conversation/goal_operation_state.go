@@ -28,7 +28,7 @@ func (s *Store) ReadGoalOperationState(ctx context.Context, principal, operation
 
 func terminalOutcome(state string) bool {
 	switch seam.Outcome(state) {
-	case seam.OutcomeCompleted, seam.OutcomeFailed, seam.OutcomeCancelled, seam.OutcomeHeld, seam.OutcomeUncertain:
+	case seam.OutcomeCompleted, seam.OutcomeFailed, seam.OutcomeCancelled, seam.OutcomeHeld, seam.OutcomeInterrupted:
 		return true
 	default:
 		return false

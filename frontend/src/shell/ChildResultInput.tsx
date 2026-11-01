@@ -5,7 +5,7 @@ import { stateFor } from '../state-vocab';
 
 const INPUT_SCHEMA = 'gormlin.work.child-result-input.v1';
 const OBSERVATION_SCHEMA = 'gormlin.work.child-result.v1';
-const OUTCOMES = ['completed', 'failed', 'cancelled', 'held', 'uncertain'] as const;
+const OUTCOMES = ['completed', 'failed', 'cancelled', 'held', 'interrupted'] as const;
 const SOURCE_KINDS = ['admission_decision', 'provider_result', 'conversation_result', 'recovered_completion', 'recovery_retirement', 'unadmitted_stop', 'native_local_abandon', 'ordinary_local_abandon'] as const;
 type ChildOutcome = (typeof OUTCOMES)[number];
 
@@ -66,7 +66,7 @@ function parseInput(raw: string): ChildResultInputValue | null {
        hasField(observation, 'decision_id') || hasField(observation, 'response') ||
        hasField(observation, 'error') || hasField(observation, 'hold') ||
        hasField(observation.source, 'decision_command_id') || hasField(observation.source, 'recovery_event_id'))) return null;
-  if ((observation.source.kind === 'native_local_abandon' || observation.source.kind === 'ordinary_local_abandon') && (observation.outcome !== 'uncertain' ||
+  if ((observation.source.kind === 'native_local_abandon' || observation.source.kind === 'ordinary_local_abandon') && (observation.outcome !== 'interrupted' ||
       !nonempty(observation.invocation_id) || observation.original_operation_id !== observation.source.operation_id)) return null;
   return { schema_version: INPUT_SCHEMA, observation: observation as unknown as ChildResultObservation };
 }

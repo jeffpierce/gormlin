@@ -35,7 +35,7 @@ func (p *preparedCredential) Identity() (PreparedCredentialIdentity, error) {
 	if !p.subjectQualified {
 		return PreparedCredentialIdentity{}, subjectHold("subject group is not qualified")
 	}
-	if p.state == preparedDiscarded || p.state == preparedUnknown {
+	if p.state == preparedDiscarded || p.state == preparedPending {
 		return PreparedCredentialIdentity{}, p.failState()
 	}
 	target := cloneResolveTarget(p.plan.Target)

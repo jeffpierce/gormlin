@@ -211,7 +211,7 @@ func (o *dispatchObs) failedTurnUsage(ctx context.Context, u seam.UsageObservati
 
 func counterAttr(name string, value *int64) slog.Attr {
 	if value == nil {
-		return slog.String(name, "unknown")
+		return slog.String(name, "not_reported")
 	}
 	return slog.Int64(name, *value)
 }

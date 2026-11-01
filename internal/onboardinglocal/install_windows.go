@@ -19,7 +19,7 @@ func (windowsInstaller) observe(_ context.Context, _ *Manager, _ *operation) ins
 		effects: []string{"Download the official signed Ollama installer.", "Install Ollama in your Windows user account without administrator privileges.", "Start Ollama for this user and pull the configured embedding model."}}
 	local := os.Getenv("LOCALAPPDATA")
 	if local == "" {
-		obs.state, obs.available, obs.cause = "unknown", false, "install_location_unavailable"
+		obs.state, obs.available, obs.cause = "unavailable", false, "install_location_unavailable"
 		return obs
 	}
 	obs.appPath = existingExecutable(filepath.Join(local, "Programs", "Ollama", "ollama.exe"), filepath.Join(local, "Ollama", "ollama.exe"))

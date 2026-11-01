@@ -70,14 +70,14 @@ func redactValue(value any) any {
 
 func redactedArguments(raw []byte, budget int) any {
 	if len(raw) == 0 {
-		return "unknown (not retained)"
+		return "not retained"
 	}
 	if len(raw) > budget {
 		return "omitted (arguments exceed detail limit)"
 	}
 	var value any
 	if json.Unmarshal(raw, &value) != nil {
-		return "unknown (malformed retained arguments)"
+		return "malformed retained arguments"
 	}
 	return redactValue(value)
 }
@@ -100,7 +100,7 @@ func summarize(value any, budget int) string {
 	} else {
 		encoded, err := json.Marshal(value)
 		if err != nil {
-			return "unknown"
+			return "unserializable"
 		}
 		raw = string(encoded)
 	}
@@ -159,7 +159,7 @@ func redactedContent(content seam.Content, budget int) ([]contentPreview, bool) 
 func summaryContent(content seam.Content) string {
 	blocks, _ := redactedContent(content, 160)
 	if len(blocks) == 0 {
-		return "unknown (empty retained result)"
+		return "empty retained result"
 	}
 	if blocks[0].Type == seam.ContentBlockImage {
 		return "[image result]"

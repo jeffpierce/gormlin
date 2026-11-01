@@ -146,7 +146,7 @@ func (m *Manager) inspectTarget(ctx context.Context, endpoint, model string) (*s
 	state := m.setupMetadata(endpoint, model, 0, obs, "")
 	models, err := m.tagsAt(ctx, endpoint)
 	if err != nil {
-		state.DaemonState, state.EmbeddingState, state.Cause = "unreachable", "unknown", "endpoint_unavailable"
+		state.DaemonState, state.EmbeddingState, state.Cause = "unreachable", "unavailable", "endpoint_unavailable"
 		return state, nil, err
 	}
 	state.DaemonState = "reachable"

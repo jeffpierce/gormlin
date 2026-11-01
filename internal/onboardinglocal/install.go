@@ -179,7 +179,7 @@ func setupEndpoint(endpoint string) (*url.URL, string, error) {
 	parsed, err := url.Parse(endpoint)
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" ||
 		parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" || parsed.Opaque != "" {
-		return nil, "unknown", &Error{Cause: "invalid_endpoint", Message: "The configured Ollama endpoint is invalid."}
+		return nil, "invalid", &Error{Cause: "invalid_endpoint", Message: "The configured Ollama endpoint is invalid."}
 	}
 	host := strings.ToLower(parsed.Hostname())
 	address := net.ParseIP(host)

@@ -139,7 +139,6 @@ const (
 	AuthClassAPIKey            AuthClass = "api-key"
 	AuthClassLocalPolicy       AuthClass = "local-policy"
 	AuthClassDelegatedAccount  AuthClass = "delegated-account"
-	AuthClassUnknown           AuthClass = "unknown"
 )
 
 // CredentialOutcome is a resolver outcome (provider-credential-reference-ownership.v1.md:50).

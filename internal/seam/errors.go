@@ -80,7 +80,7 @@ const (
 	RetrySafeAfterBackoff   Retryability = "safe_after_backoff"
 	RetryExplicitPolicyOnly Retryability = "explicit_policy_only"
 	RetryReconcileFirst     Retryability = "reconcile_first"
-	RetryUnknown            Retryability = "unknown"
+	RetryCauseDependent     Retryability = "cause_dependent"
 )
 
 // FallbackDisposition is the fallback enum (wire-contract.v1.md:143). F01

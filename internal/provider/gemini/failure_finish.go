@@ -69,11 +69,11 @@ func finishSentence(kind, token, model string) (string, seam.Retryability) {
 		return "Model '" + model + "' replied with an image or other media, which Gormlin's chat cannot display." + partialKept + " Choose a text chat model for this conversation.", seam.RetryExplicitPolicyOnly
 	case "unreadable_response":
 		if token == "thought_signature_invalid" {
-			return "Gemini returned a part with a thought signature Gormlin could not safely keep. The reply was stopped instead of dropping that signature. See the \"gemini dispatch ended\" receipt for the part kind and signature size; send again.", seam.RetryUnknown
+			return "Gemini returned a part with a thought signature Gormlin could not safely keep. The reply was stopped instead of dropping that signature. See the \"gemini dispatch ended\" receipt for the part kind and signature size; send again.", seam.RetryCauseDependent
 		}
-		return "Gemini returned a reply Gormlin cannot read (reason " + token + ")." + partialKept + " The exact cause is in the log line \"gemini dispatch ended\"; send again.", seam.RetryUnknown
+		return "Gemini returned a reply Gormlin cannot read (reason " + token + ")." + partialKept + " The exact cause is in the log line \"gemini dispatch ended\"; send again.", seam.RetryCauseDependent
 	default:
-		return "Gemini stopped this reply without completing it (" + label + ")." + partialKept + " Google's stated reason, if any, is under Cause detail. Send again.", seam.RetryUnknown
+		return "Gemini stopped this reply without completing it (" + label + ")." + partialKept + " Google's stated reason, if any, is under Cause detail. Send again.", seam.RetryCauseDependent
 	}
 }
 

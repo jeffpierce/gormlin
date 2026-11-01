@@ -9,6 +9,6 @@ export function operationStateLabel(state: ComposerOperation['state']): string {
     case 'cancelled': return 'cancelled';
     case 'failed': return 'failed';
     case 'held': return 'held';
-    case 'uncertain': return 'uncertain';
+    case 'interrupted': return 'interrupted';
   }
 }

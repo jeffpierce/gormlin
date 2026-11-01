@@ -28,7 +28,7 @@ func validateOrdinaryRetryShape(cmd seam.DAGTaskCommand) error {
 }
 
 func (s *Store) qualifyOrdinaryRetry(ctx context.Context, run *runDoc, cmd seam.DAGTaskCommand, origin string, observation seam.ChildResultObservation, selected *conversation.QualifiedWorkInvocation) error {
-	if observation.Source.Kind != "ordinary_local_abandon" || observation.Outcome != seam.OutcomeUncertain {
+	if observation.Source.Kind != "ordinary_local_abandon" || observation.Outcome != seam.OutcomeInterrupted {
 		return held("retry_source", "Ordinary owner-loss retry requires the retained uncertain ordinary source.")
 	}
 	if observation.ChildWorkOriginID != seam.OpaqueID(origin) || observation.Source.OperationID != cmd.ExpectedSourceOperationID {

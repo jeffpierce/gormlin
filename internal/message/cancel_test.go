@@ -121,7 +121,7 @@ func TestAdapterTerminalLost(t *testing.T) {
 	waitTerminal(t, done)
 
 	_, _, results, errs := sink.snapshot()
-	if len(results) != 1 || results[0].Outcome != seam.OutcomeUncertain {
+	if len(results) != 1 || results[0].Outcome != seam.OutcomeInterrupted {
 		t.Fatalf("results = %+v, want one uncertain", results)
 	}
 	if results[0].ActualBinding == nil || results[0].ActualBinding.ModelBindingID != testBindingID {
@@ -134,7 +134,7 @@ func TestAdapterTerminalLost(t *testing.T) {
 		t.Fatalf("partial receipts = %d, want 1", len(store.partialReceipts))
 	}
 	rec := store.partialReceipts[0]
-	if rec.Outcome != seam.OutcomeUncertain || rec.ActualBinding == nil {
+	if rec.Outcome != seam.OutcomeInterrupted || rec.ActualBinding == nil {
 		t.Fatalf("receipt = %+v, want uncertain with actual_binding set", rec)
 	}
 	if len(store.completedReceipts) != 0 || len(store.partialResults) != 1 || !store.partialResults[0].PartialCommitted {

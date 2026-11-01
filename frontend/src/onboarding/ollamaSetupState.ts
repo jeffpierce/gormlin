@@ -49,9 +49,9 @@ export class OllamaSetupOwner {
     const state = reply.setup_state;
     this.report({ level: reply.operation?.status === 'failed' ? 'warn' : 'info', event: 'ollama.setup_observed', surface: 'shell',
       operation_id: reply.operation?.operation_id, cause: reply.operation_error ? setupCause({ code: reply.operation_error }) : (reply.operation?.cause || state?.cause) ? setupCause({ code: reply.operation?.cause || state?.cause }) : undefined,
-      fields: { revision: reply.config_revision, install: state?.install_state ?? 'unknown', daemon: state?.daemon_state ?? 'unknown', embedding: state?.embedding_state ?? 'unknown', stage: reply.operation?.stage ?? '', status: reply.operation?.status ?? '' } });
+      fields: { revision: reply.config_revision, install: state?.install_state ?? 'absent', daemon: state?.daemon_state ?? 'absent', embedding: state?.embedding_state ?? 'absent', stage: reply.operation?.stage ?? '', status: reply.operation?.status ?? '' } });
     this.publish();
-    if (ollamaSetupRunning(reply) || state?.daemon_state !== 'reachable' && ollamaSetupAction(state) === undefined || state?.embedding_state === 'unknown') this.schedule();
+    if (ollamaSetupRunning(reply) || state?.daemon_state !== 'reachable' && ollamaSetupAction(state) === undefined || state?.embedding_state === 'pending' || state?.embedding_state === 'unavailable') this.schedule();
   }
   private failed(value: unknown): void {
     const cause = setupCause(value); this.error = `Ollama setup could not be confirmed (${cause}). Reading again automatically.`;

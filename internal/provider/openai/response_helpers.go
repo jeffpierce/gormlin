@@ -55,24 +55,14 @@ func rejectionCategory(body io.Reader) (string, string) {
 		} `json:"error"`
 	}
 	if json.NewDecoder(io.LimitReader(body, 64<<10)).Decode(&wire) != nil {
-		return "unknown", "unknown"
+		return "unparsed", "unparsed"
 	}
 	category := wire.Error.Code
 	if category == "" {
 		category = wire.Error.Type
 	}
-	switch category {
-	case "invalid_request_error", "unsupported_parameter", "invalid_value", "model_not_found", "insufficient_quota", "rate_limit_exceeded", contextLengthExceeded:
-	default:
-		category = "unknown"
-	}
-	parameter := wire.Error.Param
-	switch parameter {
-	case "model", "messages", "input", "tools", "temperature", "reasoning_effort", "reasoning", "stream_options", "max_completion_tokens", "max_output_tokens":
-	default:
-		parameter = "unknown"
-	}
-	return category, parameter
+	// A code or parameter outside the known set is carried verbatim, bounded.
+	return boundedRejectionField(category), boundedRejectionField(wire.Error.Param)
 }
 
 // HTTPError retains bounded provider rejection fields. Provider messages are
@@ -86,10 +76,10 @@ type HTTPError struct {
 
 func (e *HTTPError) Error() string {
 	value := fmt.Sprintf("openai: HTTP %d", e.Code)
-	if e.ProviderCode != "unknown" && e.ProviderCode != "" {
+	if e.ProviderCode != "" {
 		value += " " + e.ProviderCode
 	}
-	if e.Param != "unknown" && e.Param != "" {
+	if e.Param != "" {
 		value += " param=" + e.Param
 	}
 	if e.Message != "" {
@@ -99,3 +89,30 @@ func (e *HTTPError) Error() string {
 }
 
 func (e *HTTPError) Status() int { return e.Code }
+
+// boundedRejectionField carries a provider-reported value verbatim when it is token-shaped
+// (at most 64 bytes of identifier characters); an absent value reads
+// "unreported" and a free-text one "non_token_value", so no message body is logged.
+func boundedRejectionField(v string) string {
+	if v == "" {
+		return "unreported"
+	}
+	if len(v) > 64 {
+		return "non_token_value"
+	}
+	for _, r := range v {
+		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && !strings.ContainsRune("_-.[]", r) {
+			return "non_token_value"
+		}
+	}
+	return v
+}
+
+// reportedField is the field as the provider reported it; the "unreported"
+// and "unparsed" placeholders of the log vocabulary read as empty.
+func reportedField(v string) string {
+	if v == "unreported" || v == "unparsed" || v == "non_token_value" {
+		return ""
+	}
+	return v
+}

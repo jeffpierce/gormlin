@@ -38,10 +38,10 @@ func (darwinInstaller) observe(ctx context.Context, m *Manager, op *operation) i
 						obs.cause = "minimum_os_unavailable"
 					}
 				} else {
-					obs.state, obs.available, obs.cause = "unknown", false, "install_incomplete"
+					obs.state, obs.available, obs.cause = "incomplete", false, "install_incomplete"
 				}
 			} else {
-				obs.state, obs.available, obs.cause = "unknown", false, "install_incomplete"
+				obs.state, obs.available, obs.cause = "incomplete", false, "install_incomplete"
 			}
 			break
 		}

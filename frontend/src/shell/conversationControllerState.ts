@@ -186,7 +186,7 @@ export function mergeControllerFrames(item: ConversationController, incoming: re
     // Global work is the host's qualified current-activity proof. Durable
     // dispatch rows alone are unresolved history and cannot make Stop live.
     state: op.state !== 'pending' ? op.state : liveByOperation.get(op.operationId)?.state === 'operator_wait'
-      ? 'held' : liveByOperation.has(op.operationId) ? 'pending' : 'uncertain',
+      ? 'held' : liveByOperation.has(op.operationId) ? 'pending' : 'interrupted',
   }));
   const settled = new Set(projected.operations.filter((op) => op.state !== 'pending').map((op) => op.operationId));
   return { ...item, frameLog, throughSequence: through, localOperations,

@@ -29,7 +29,7 @@ func imageInputFactName(req seam.DispatchRequest) string {
 	accepts, known := imageInputFact(req)
 	switch {
 	case !known:
-		return "unknown"
+		return "unreported"
 	case accepts:
 		return "text,image"
 	}

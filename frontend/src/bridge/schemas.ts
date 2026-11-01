@@ -94,7 +94,7 @@ export interface TypedErrorWire {
   readonly code: ErrorCode;
   readonly phase: '' | 'validation' | 'routing' | 'credential' | 'transport' | 'provider'
     | 'stream' | 'commit' | 'cancellation' | 'reconciliation';
-  readonly retryability: 'never' | 'safe_after_backoff' | 'explicit_policy_only' | 'reconcile_first' | 'unknown';
+  readonly retryability: 'never' | 'safe_after_backoff' | 'explicit_policy_only' | 'reconcile_first' | 'cause_dependent';
   readonly fallback: 'never' | 'explicit_policy_only' | 'not_applicable';
   readonly resumption: 'none' | 'resume_existing' | 'reconcile_before_retry' | 'manual';
   readonly presentation: '' | 'user_action' | 'transient' | 'policy_hold' | 'operator_attention' | 'internal_diagnostic';
@@ -150,7 +150,7 @@ export interface MessageResultPayload {
   readonly schema_version: typeof Schema.MessageResult; readonly operation_id: OperationId;
   readonly trace_id: TraceId; readonly causal: OpaqueCausal; readonly standing_agent_id: string;
   readonly conversation_id: ConversationId; readonly message_id: string; readonly message_generation: number;
-  readonly outcome: 'completed' | 'failed' | 'cancelled' | 'held' | 'uncertain'; readonly response: unknown | null;
+  readonly outcome: 'completed' | 'failed' | 'cancelled' | 'held' | 'interrupted'; readonly response: unknown | null;
   readonly partial_committed?: boolean;
   readonly conversation_head_id: HeadId; readonly conversation_generation: number;
   readonly actual_binding: ActualBinding | null; readonly stream_id: string | null;

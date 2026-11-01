@@ -14,6 +14,6 @@ func currentSessionID(ctx context.Context) (uint32, error) {
 	}
 	return 0, unsupportedManagedHome
 }
-func probeNamedJob(string) (jobState, error)                { return jobUnknown, unsupportedManagedHome }
-func probeLeaseJob(leaseMarker) (jobState, error)           { return jobUnknown, unsupportedManagedHome }
+func probeNamedJob(string) (jobState, error)                { return jobUnsupported, unsupportedManagedHome }
+func probeLeaseJob(leaseMarker) (jobState, error)           { return jobUnsupported, unsupportedManagedHome }
 func terminateOrphanJob(context.Context, leaseMarker) error { return unsupportedManagedHome }

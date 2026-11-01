@@ -169,7 +169,7 @@ func midStreamFailure(errorType string) *seam.TypedError {
 			"Anthropic rate-limited this reply partway (rate_limit_error). Wait a moment, then send again. Any partial reply above is incomplete.")
 		return &failure
 	}
-	failure := anthropicFailure(seam.CodeProviderRejected, seam.RetryUnknown, seam.PresentationTransient, "stream_error_event", errorType,
+	failure := anthropicFailure(seam.CodeProviderRejected, seam.RetryCauseDependent, seam.PresentationTransient, "stream_error_event", errorType,
 		"Anthropic ended this reply with an error ("+errorType+"). Any partial reply above is incomplete. Send again; if it repeats, the anthropic.sse.receipt log line has the error type.")
 	return &failure
 }

@@ -214,7 +214,7 @@ func (a *Adapter) dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 	}
 	if result.StopReason != "" && stopReasonFromWire(result.StopReason) == seam.StopReasonEndTurn &&
 		result.StopReason != "end_turn" && result.StopReason != "stop_sequence" {
-		log.Warn("anthropic: unrecognized stop_reason treated as end_turn", "decision", "unknown_stop_reason_end_turn",
+		log.Warn("anthropic: unrecognized stop_reason treated as end_turn", "decision", "unrecognized_stop_reason_end_turn",
 			"stop_reason", boundedToken(result.StopReason))
 	}
 

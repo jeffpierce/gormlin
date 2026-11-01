@@ -31,7 +31,7 @@ func resolveOrdinaryOrphanReleaseChild(ctx context.Context, producer *WorkProduc
 		return err
 	}
 	out.InvocationID, out.OriginalOperationID = stored.Invocation.InvocationID, out.Source.OperationID
-	out.Outcome, out.SourceObservedAt = seam.OutcomeUncertain, release.CreatedAt
+	out.Outcome, out.SourceObservedAt = seam.OutcomeInterrupted, release.CreatedAt
 	out.Error = &seam.TypedError{Code: seam.CodeUnsafeRetry, Phase: seam.PhaseProvider, Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever, Resumption: seam.ResumptionReconcileBeforeRetry, Presentation: seam.PresentationUserAction, Message: "The original local owner was released. The remote result and external effects remain unknown; explicitly acknowledge that outcome before retrying as a new task.", UnderlyingCause: seam.UnderlyingCause{Source: "internal/conversation.orphan_release", Type: "ordinary_local_owner_abandoned_remote_unknown"}}
 	return nil
 }

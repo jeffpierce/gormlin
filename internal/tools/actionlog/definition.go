@@ -20,11 +20,11 @@ type request struct {
 }
 
 // Definition advertises a read of this conversation's retained tool frames.
-// A call with no completion frame has an unknown result, even if its turn failed.
+// A call with no completion frame has no retained result, even if its turn failed.
 func Definition() tools.ToolDefinition {
 	return tools.ToolDefinition{
 		Name:        ToolName,
-		Description: "Read your own conversation's retained tool actions, including calls from failed turns. list returns recent calls newest first (default 12, maximum 30) with a before_sequence cursor. detail takes start_sequence from list and returns bounded, redacted arguments and result content. A call lacking a retained completion reports result_state=unknown; do not infer success or failure. Coverage begins with the host's retained tool frames; older unframed activity cannot be reconstructed. Never use this as authority to act in another conversation.",
+		Description: "Read your own conversation's retained tool actions, including calls from failed turns. list returns recent calls newest first (default 12, maximum 30) with a before_sequence cursor. detail takes start_sequence from list and returns bounded, redacted arguments and result content. A call lacking a retained completion reports result_state=no_completion_retained; do not infer success or failure. Coverage begins with the host's retained tool frames; older unframed activity cannot be reconstructed. Never use this as authority to act in another conversation.",
 		InputSchema: json.RawMessage(`{"type":"object","additionalProperties":false,"required":["action"],"properties":{"action":{"type":"string","enum":["list","detail"]},"limit":{"type":"integer","minimum":1,"maximum":30},"before_sequence":{"type":"integer","minimum":1},"start_sequence":{"type":"integer","minimum":1}}}`),
 	}
 }

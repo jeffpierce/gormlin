@@ -48,7 +48,7 @@ func (a *Adapter) httpFailure(ctx context.Context, log *slog.Logger, req seam.Di
 func (a *Adapter) sendFailure(log *slog.Logger, out seam.DispatchOutcome, sendErr error) (seam.DispatchOutcome, error) {
 	kind := dialFailureKind(sendErr)
 	retryStatus := provider.TransportFailureStatus(sendErr)
-	written := "unknown"
+	written := "unobserved"
 	if kind != "" {
 		written = "no"
 	}

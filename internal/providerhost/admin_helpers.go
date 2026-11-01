@@ -71,10 +71,8 @@ func topologyResources(rows []providerruntime.ResourceDiagnostic) []seam.Provide
 	out := make([]seam.ProviderTopologyResource, 0, len(rows))
 	for _, row := range rows {
 		status := row.Status
-		switch status {
-		case "active", "retiring", "retired", "retirement_failed":
-		default:
-			status = "unknown"
+		if len(status) > 64 {
+			status = status[:64]
 		}
 		out = append(out, seam.ProviderTopologyResource{RouteID: row.RouteInstanceID, Generation: row.Generation,
 			CredentialGeneration: row.CredentialGeneration, Status: status, Active: row.Active,
