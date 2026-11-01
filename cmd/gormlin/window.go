@@ -136,7 +136,7 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 		"renderer", "cef", "shell_handle", shellHandle, "content_folder", folder,
 		"initial_url", shell.RedactNavigationURL(initialURL))
 	registerHarnessScreenshot(registry, host, shellHandle, objects, log)
-	w := &windowStartup{ctx: ctx, cancel: cancel, d: d, startup: startup, computer: computer,
+	w := &windowStartup{publishedCh: make(chan struct{}), ctx: ctx, cancel: cancel, d: d, startup: startup, computer: computer,
 		jobs: commandJobs, jobFiles: jobFiles, registry: registry, store: store,
 		surface: surface, objects: objects, lanes: lanes, sh: sh, log: log}
 	go w.watchShellChannelRetirement(host)

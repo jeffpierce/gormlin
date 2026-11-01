@@ -40,6 +40,8 @@ type windowStartup struct {
 	normal           *windowNormal
 	pendingClipboard map[string]string
 	published        bool
+	publishedCh      chan struct{} // closed once, when the normal host is published
+	publishOnce      sync.Once
 	closing          bool
 	workers          sync.WaitGroup
 	reposts          sync.WaitGroup
@@ -101,6 +103,7 @@ func (w *windowStartup) finalize(ctx context.Context) error {
 	w.mu.Lock()
 	w.published = true
 	w.mu.Unlock()
+	w.publishOnce.Do(func() { close(w.publishedCh) })
 	w.finalized = true
 	w.log.Info("window receipt", "module", "cli", "receipt", true, "stage", "host-ready",
 		"config_revision", snapshot.Revision, "bindings", len(normal.ready.Bindings),

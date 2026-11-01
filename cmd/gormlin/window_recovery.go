@@ -17,16 +17,25 @@ func (w *windowStartup) startRecoveryObservers() {
 		defer w.workers.Done()
 		// Turns the last stop cut off are settled once, without re-dispatching
 		// them; a failed settlement is retried each second while normal
-		// controls stay live.
+		// controls stay live. Once settled, goal continuations this process
+		// recorded but could not bind are recovered one time, when the normal
+		// host is published (the first moment the current selection can be read).
 		for w.ctx.Err() == nil {
-			if err := w.store.SettleInterruptedDispatches(w.ctx); err != nil && w.ctx.Err() == nil {
+			err := w.store.SettleInterruptedDispatches(w.ctx)
+			if err == nil {
+				break
+			}
+			if w.ctx.Err() == nil {
 				w.log.Warn("interrupted chat settlement retry", "module", "conversation", "cause_type", "interrupted_settlement_failed")
-			} else if err == nil {
-				w.recoverGoalContinuations()
 			}
 			if !waitStartupRetry(w.ctx, time.Second) {
 				return
 			}
+		}
+		select {
+		case <-w.ctx.Done():
+		case <-w.publishedCh:
+			w.recoverGoalContinuations()
 		}
 	}()
 }

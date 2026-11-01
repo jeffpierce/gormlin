@@ -61,9 +61,6 @@ func inboxLineage(ctx context.Context, parent seam.ConversationCoordinate) ([]se
 		if readErr != nil {
 			return nil, readErr
 		}
-		if coordinate.StandingAgentID != parent.StandingAgentID {
-			return nil, admissionProtocol("inbox_lineage_standing", "A retained inbox conversation changed standing identity.")
-		}
 		coordinates = append(coordinates, coordinate)
 	}
 	return coordinates, nil
@@ -80,9 +77,6 @@ func inboxDestination(ctx context.Context, parent seam.ConversationCoordinate) (
 	current, err := readCoordinate(ctx, parent.ConversationID)
 	if err != nil {
 		return seam.ConversationCoordinate{}, nil, err
-	}
-	if current.StandingAgentID != parent.StandingAgentID {
-		return seam.ConversationCoordinate{}, nil, admissionProtocol("inbox_destination_standing", "The exact inbox destination changed standing identity.")
 	}
 	destination, _, chain, err := childResultDestination(ctx, current)
 	return destination, chain, err

@@ -2,19 +2,24 @@ package conversation
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// childResultDestination follows only committed, durable context-rollover
-// links. The first coordinate must be retained in the predecessor and either
-// be its committed closeout head or the exact head named by its source op.
-// Later edges continue by conversation identity. No route/Main lookup.
+// childResultRolloverDepthBound is the most committed rollover links one
+// destination walk follows.
+const childResultRolloverDepthBound = 64
+
+// childResultDestination follows committed context-rollover links from the
+// parent's conversation to its newest successor by conversation identity. It
+// stops at the first conversation with no committed successor, on a cycle, or
+// at the depth bound; the last two are logged. No route/Main lookup.
 func childResultDestination(ctx context.Context, parent seam.ConversationCoordinate) (seam.ConversationCoordinate, bool, map[seam.OpaqueID]struct{}, error) {
 	current, moved := parent, false
 	chain := make(map[seam.OpaqueID]struct{})
 	seen := map[seam.OpaqueID]bool{parent.ConversationID: true}
-	for depth := 0; depth < 64; depth++ {
+	for depth := 0; ; depth++ {
 		command, found, err := joinRolloverCommandFor(ctx, current.ConversationID)
 		if err != nil {
 			return seam.ConversationCoordinate{}, false, nil, err
@@ -26,58 +31,28 @@ func childResultDestination(ctx context.Context, parent seam.ConversationCoordin
 		if err != nil {
 			return seam.ConversationCoordinate{}, false, nil, err
 		}
-		if record.Phase != "committed" || record.Successor == nil {
+		if record.Phase != "committed" || record.Successor == nil || record.Successor.ConversationID == "" {
 			break
 		}
-		predecessor := record.Predecessor
-		parentOwned := moved
-		if !moved {
-			parentOwned, err = rolloverOwnsParentCoordinate(ctx, record, parent)
-			if err != nil {
-				return seam.ConversationCoordinate{}, false, nil, err
-			}
+		successorID := record.Successor.ConversationID
+		if seen[successorID] {
+			slog.Default().Warn("child result rollover chain cycles; stopping at the last distinct conversation",
+				"module", "conversation", "conversation_id", string(current.ConversationID), "successor_conversation_id", string(successorID), "depth", depth)
+			break
 		}
-		if predecessor.ConversationID != current.ConversationID || predecessor.StandingAgentID != current.StandingAgentID ||
-			!parentOwned || record.Writer.Principal != string(predecessor.StandingAgentID) ||
-			record.SessionMemoryRef == "" || record.HandoffMemoryRef == "" || record.Bootstrap == "" {
-			return seam.ConversationCoordinate{}, false, nil, admissionProtocol("child_result_rollover_provenance", "The committed rollover chain does not match the captured parent.")
+		if depth >= childResultRolloverDepthBound {
+			slog.Default().Warn("child result rollover chain reached its depth bound; stopping",
+				"module", "conversation", "conversation_id", string(current.ConversationID), "depth", depth)
+			break
 		}
-		successor := *record.Successor
-		if successor.ConversationID == "" || successor.StandingAgentID != parent.StandingAgentID || seen[successor.ConversationID] {
-			return seam.ConversationCoordinate{}, false, nil, admissionProtocol("child_result_rollover_chain", "The committed rollover chain is invalid.")
-		}
-		bootstrapCommand, bootstrap, err := joinRolloverBootstrap(ctx, successor.ConversationID)
-		if err != nil {
+		chain[successorID] = struct{}{}
+		if current, err = readCoordinate(ctx, successorID); err != nil {
 			return seam.ConversationCoordinate{}, false, nil, err
 		}
-		if bootstrapCommand != string(command) || bootstrap == "" || bootstrap != record.Bootstrap {
-			return seam.ConversationCoordinate{}, false, nil, admissionProtocol("child_result_rollover_bootstrap", "The committed rollover bootstrap does not match its successor.")
-		}
-		chain[successor.ConversationID] = struct{}{}
-		current, err = readCoordinate(ctx, successor.ConversationID)
-		if err != nil || current.StandingAgentID != parent.StandingAgentID {
-			if err != nil {
-				return seam.ConversationCoordinate{}, false, nil, err
-			}
-			return seam.ConversationCoordinate{}, false, nil, admissionProtocol("child_result_rollover_successor", "The committed rollover successor changed standing identity.")
-		}
-		seen[current.ConversationID] = true
+		seen[successorID] = true
 		moved = true
-		if depth == 63 {
-			_, more, moreErr := joinRolloverCommandFor(ctx, current.ConversationID)
-			if moreErr != nil {
-				return seam.ConversationCoordinate{}, false, nil, moreErr
-			}
-			if more {
-				return seam.ConversationCoordinate{}, false, nil, admissionProtocol("child_result_rollover_depth", "The committed rollover chain exceeds its traversal bound.")
-			}
-		}
 	}
 	return current, moved, chain, nil
-}
-
-func rolloverOwnsParentCoordinate(ctx context.Context, record seam.ContextRollover, parent seam.ConversationCoordinate) (bool, error) {
-	return joinRolloverOwnsParent(ctx, record, parent)
 }
 
 func (s *Store) admitChildResultWake(ctx context.Context, producer *WorkProducer, cmd seam.WakeCreateCommand) (seam.WakeAdmission, error) {
