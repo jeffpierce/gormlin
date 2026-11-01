@@ -2,9 +2,7 @@ package dag
 
 import (
 	"context"
-	"fmt"
 
-	"github.com/jeffpierce/gormlin/internal/goals"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -50,54 +48,4 @@ func (s *Store) joinOtherActiveDispatch(_ context.Context, conversationID, opera
 // work origin, first invocation then continuations in sequence order.
 func (s *Store) joinInvocationOperations(_ context.Context, origin seam.OpaqueID) ([]seam.OpaqueID, error) {
 	return s.conversations.WorkInvocationOperations(origin), nil
-}
-
-// goalSnapshot is the selected Goal snapshot of an accepted caller operation.
-type goalSnapshot struct {
-	OperationID, ConversationID, GoalID, WorkRole, ParentOperationID, WorkOriginID string
-	GoalRevision                                                                   uint64
-	StandingAgentID, PrincipalID                                                   string
-	ParentGoalID, ParentPrincipalID, ParentStandingAgentID, ParentWorkRole         string
-	ParentGoalRevision                                                             uint64
-	LinkedChildOriginID                                                            string
-}
-
-// GoalSnapshotReader is the goal owner's in-process operation snapshots.
-type GoalSnapshotReader interface {
-	GoalDAGSnapshots(context.Context, seam.GoalDAGRunQuery) ([]goals.DAGSnapshot, error)
-}
-
-// SetGoalSnapshotReader connects the goal owner at composition.
-func (s *Store) SetGoalSnapshotReader(r GoalSnapshotReader) {
-	s.mu.Lock()
-	s.goalSnapshots = r
-	s.mu.Unlock()
-}
-
-// joinGoalSnapshots: Goal operation snapshots selected for a goal owner, with
-// the goal's child-origin link and the parent operation's snapshot.
-func (s *Store) joinGoalSnapshots(ctx context.Context, q seam.GoalDAGRunQuery) ([]goalSnapshot, error) {
-	s.mu.Lock()
-	reader := s.goalSnapshots
-	s.mu.Unlock()
-	if reader == nil {
-		return nil, fmt.Errorf("dag: goal operation snapshots are not connected (SetGoalSnapshotReader)")
-	}
-	items, err := reader.GoalDAGSnapshots(ctx, q)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]goalSnapshot, 0, len(items))
-	for _, item := range items {
-		g := item.Snapshot
-		snap := goalSnapshot{OperationID: string(g.OperationID), ConversationID: string(g.ConversationID), GoalID: string(g.GoalID),
-			WorkRole: g.WorkRole, ParentOperationID: string(g.ParentOperationID), WorkOriginID: string(g.WorkOriginID), GoalRevision: g.GoalRevision,
-			StandingAgentID: string(g.StandingAgentID), PrincipalID: string(g.PrincipalID), LinkedChildOriginID: string(item.LinkedChildOriginID)}
-		if p := item.Parent; p != nil {
-			snap.ParentGoalID, snap.ParentPrincipalID, snap.ParentStandingAgentID = string(p.GoalID), string(p.PrincipalID), string(p.StandingAgentID)
-			snap.ParentWorkRole, snap.ParentGoalRevision = p.WorkRole, p.GoalRevision
-		}
-		out = append(out, snap)
-	}
-	return out, nil
 }

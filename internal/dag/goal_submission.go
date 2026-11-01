@@ -1,0 +1,49 @@
+package dag
+
+import (
+	"context"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// GoalExecutionReader is the goal owner's answer for one live operation: the
+// goal it was admitted under, if any.
+type GoalExecutionReader interface {
+	GoalExecutionForOperation(context.Context, seam.OpaqueID) (seam.GoalExecutionCaptureReply, error)
+}
+
+// SetGoalExecutionReader connects the goal owner at composition.
+func (s *Store) SetGoalExecutionReader(r GoalExecutionReader) {
+	s.mu.Lock()
+	s.goalExecutions = r
+	s.mu.Unlock()
+}
+
+// recordRunGoal stamps the goal an agent-submitted run belongs to onto the run
+// itself, while the submitting operation's goal snapshot is still live. The
+// snapshot is process memory and no durable fact joins an operation to a goal
+// (a delegated caller's operation has no durable work-origin record), so the
+// run file is the one durable home of this association.
+func (s *Store) recordRunGoal(ctx context.Context, run *runDoc) error {
+	s.mu.Lock()
+	reader := s.goalExecutions
+	s.mu.Unlock()
+	if reader == nil {
+		return invalid("goal_attribution", "The goal owner is not connected, so this run cannot be attributed to a goal.")
+	}
+	reply, err := reader.GoalExecutionForOperation(ctx, seam.OpaqueID(run.CallerOperationID))
+	if err != nil {
+		return err
+	}
+	if !reply.Selected {
+		return nil
+	}
+	snap := reply.Snapshot
+	if snap.WorkRole == "delegated" && (snap.ParentOperationID == "" || snap.WorkOriginID == "") {
+		return invalid("goal_runs_delegated_lineage", "A delegated Jobs caller lacks its exact goal parent and child-origin link.")
+	}
+	run.GoalID, run.GoalRevision = snap.GoalID, snap.GoalRevision
+	s.log.Info("DAG run attributed to goal", "module", "dag", "run_id", run.RunID, "goal_id", run.GoalID,
+		"goal_revision", run.GoalRevision, "work_role", snap.WorkRole, "caller_operation_id", run.CallerOperationID)
+	return nil
+}

@@ -7,79 +7,35 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// ReadGoalDAGRuns observes every canonical Jobs submission whose immutable
-// caller operation has a selected snapshot for this Goal and recorded target
-// chain. There is intentionally no page limit: omission could continue early.
+// ReadGoalDAGRuns observes every unfinished Jobs run whose file records this
+// Goal (stamped at submission, see recordRunGoal). There is intentionally no
+// page limit: omission could continue early.
 func (s *Store) ReadGoalDAGRuns(ctx context.Context, q seam.GoalDAGRunQuery) ([]seam.GoalDAGRunObservation, error) {
-	if s == nil || q.GoalID == "" || q.StandingAgentID == "" || len(q.TargetConversationIDs) == 0 {
-		return nil, invalid("goal_runs_scope", "The exact selected Goal and recorded target chain are required.")
-	}
-	allowed := make(map[string]struct{}, len(q.TargetConversationIDs))
-	for _, id := range q.TargetConversationIDs {
-		if id == "" {
-			return nil, invalid("goal_runs_scope", "The recorded Goal target chain contains an empty conversation.")
-		}
-		allowed[string(id)] = struct{}{}
-	}
-	snapshots, err := s.joinGoalSnapshots(ctx, q)
-	if err != nil {
-		return nil, err
-	}
-	var runs []*runDoc
-	if err = s.readAll(func(all []*runDoc) error {
-		for _, r := range all {
-			if r.CallerOperationID != "" {
-				c, err := cloneRun(r)
-				if err != nil {
-					return err
-				}
-				runs = append(runs, c)
-			}
-		}
-		return nil
-	}); err != nil {
-		return nil, err
+	if s == nil || q.GoalID == "" || q.StandingAgentID == "" {
+		return nil, invalid("goal_runs_scope", "The exact selected Goal is required.")
 	}
 	var out []seam.GoalDAGRunObservation
-	for _, r := range runs {
-		for _, snap := range snapshots {
-			if snap.OperationID != r.CallerOperationID {
+	err := s.readAll(func(all []*runDoc) error {
+		for _, r := range all {
+			if r.GoalID != q.GoalID || terminalGoalDAGRun(r.State) {
 				continue
-			}
-			switch snap.WorkRole {
-			case "primary":
-				if _, inChain := allowed[snap.ConversationID]; !inChain {
-					continue
-				}
-			case "delegated":
-				// A delegated caller's own conversation is outside the Goal owner's
-				// primary target chain. Its exact child-origin link and selected
-				// parent snapshot are the authoritative link back to that Goal.
-				if snap.ParentOperationID == "" || snap.WorkOriginID == "" || snap.LinkedChildOriginID != snap.WorkOriginID ||
-					snap.ParentGoalID != string(q.GoalID) || snap.ParentGoalRevision != snap.GoalRevision ||
-					snap.ParentStandingAgentID != string(q.StandingAgentID) ||
-					(snap.ParentWorkRole != "primary" && snap.ParentWorkRole != "delegated") {
-					return nil, invalid("goal_runs_delegated_lineage", "A delegated Jobs caller lacks its exact selected Goal parent and child-origin link.")
-				}
-			default:
-				continue
-			}
-			if string(r.Parent.ConversationID) != snap.ConversationID || r.CallerToolCallID == "" || r.State == "" {
-				return nil, invalid("goal_runs_provenance", "A Jobs run for this accepted caller has inconsistent immutable provenance.")
 			}
 			stamp, parseErr := time.Parse(time.RFC3339Nano, r.CreatedAt)
 			if parseErr != nil {
-				return nil, invalid("goal_runs_created_at", "A Jobs run for this accepted caller has an invalid creation time.")
-			}
-			if terminalGoalDAGRun(r.State) {
-				continue
+				return invalid("goal_runs_created_at", "A Jobs run for this Goal has an invalid creation time.")
 			}
 			out = append(out, seam.GoalDAGRunObservation{RunID: r.RunID, CallerOperationID: seam.OpaqueID(r.CallerOperationID),
 				CallerToolCallID: seam.OpaqueID(r.CallerToolCallID), PrincipalID: seam.OpaqueID(r.Principal),
-				ParentConversationID: r.Parent.ConversationID, CallerStandingAgentID: seam.OpaqueID(snap.StandingAgentID), GoalOwnerStandingAgentID: q.StandingAgentID,
-				State: r.State, Revision: r.Revision, CreatedAt: stamp.UTC(), GoalID: q.GoalID, GoalRevision: snap.GoalRevision})
+				ParentConversationID: r.Parent.ConversationID, CallerStandingAgentID: r.Parent.StandingAgentID,
+				GoalOwnerStandingAgentID: q.StandingAgentID, State: r.State, Revision: r.Revision,
+				CreatedAt: stamp.UTC(), GoalID: r.GoalID, GoalRevision: r.GoalRevision})
 		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
+	s.log.Debug("goal DAG runs read", "module", "dag", "goal_id", q.GoalID, "outstanding", len(out))
 	return out, nil
 }
 
