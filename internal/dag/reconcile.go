@@ -239,7 +239,7 @@ func refreshRunState(r *runDoc) bool {
 			readyRunning++
 		case t.State == "pending" && t.Current != "":
 			pendingAttempt++
-		case t.State == "pending" || t.State == "held" || t.State == "uncertain":
+		case t.State == "pending" || t.State == "held" || t.State == string(seam.OutcomeInterrupted):
 			blocked++
 		}
 	}

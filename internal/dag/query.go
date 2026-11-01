@@ -122,7 +122,7 @@ func summarize(r *runDoc) seam.DAGRunSummary {
 			} else {
 				counts.Pending++
 			}
-		case string(seam.OutcomeUncertain):
+		case string(seam.OutcomeInterrupted):
 			counts.Interrupted++
 		}
 	}
