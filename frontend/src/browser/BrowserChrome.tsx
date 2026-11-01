@@ -2,7 +2,7 @@ import { type FocusEvent, type FormEvent, type ReactElement, useEffect, useId, u
 import type { BrowserControlAction, BrowserControlOptions } from './browserSchemas';
 import type { BrowserViewState } from './browserControl';
 import type { BrowserAskTarget, BrowserAnswerState } from './useBrowserAnswer';
-import { BrowserOneFieldSuggestions, intentLabel, navigateURL, nextIntent, searchURL, type BrowserIntent, type BrowserOneFieldSuggestion } from './BrowserOneField';
+import { ADDRESS_SCHEME, BrowserOneFieldSuggestions, intentLabel, navigateURL, nextIntent, searchURL, type BrowserIntent, type BrowserOneFieldSuggestion } from './BrowserOneField';
 import { BrowserTrail } from './BrowserTrail';
 import { BrowserAnswerPage } from './BrowserAnswerPage';
 import { BrowserCommandMenu } from './BrowserCommandMenu';
@@ -76,7 +76,7 @@ export function BrowserChrome({ state, draft, onDraftChange, onEditingChange, on
   const observedURL = answerSelected ? answer.observedURL : state.url;
   const activeTarget = askTargets.find((target) => target.conversationId === (answerSelected ? answer.conversationId : askTargetId));
   const defaultAskTarget = activeTarget ?? (!answerSelected && askTargets.length === 1 ? askTargets[0] : undefined);
-  const addressLike = !/^[@/>]/.test(typed) && (/^(?:https?|about|gormlin):/i.test(typed) || (typed.includes('.') && !/\s/.test(typed)));
+  const addressLike = !/^[@/>]/.test(typed) && (ADDRESS_SCHEME.test(typed) || (typed.includes('.') && !/\s/.test(typed)));
   const inferredMode: BrowserIntent = addressLike ? 'page' : typed.startsWith('>') ? 'command' : typed.startsWith('@') ? 'ask'
     : defaultAskTarget !== undefined && /^(why|what|how|when|where|who|explain|summari[sz]e|compare|can|should)\b|\?$/.test(typed.toLowerCase()) ? 'ask' : 'page';
   const mode = typed.startsWith('>') ? 'command' : typed.startsWith('@') ? 'ask' : typed.startsWith('/') ? 'page' : modeOverride ?? inferredMode;

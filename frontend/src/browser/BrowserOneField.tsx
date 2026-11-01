@@ -33,9 +33,12 @@ export function searchURL(value: string, prefix: string | null): string | null {
 	return prefix ? `${prefix}${encodeURIComponent(value.trim())}` : null;
 }
 
+/** The schemes an address can name directly; anything else typed is a host or a search. */
+export const ADDRESS_SCHEME = /^(?:https?|about|gormlin|chrome|chrome-extension):/i;
+
 export function navigateURL(value: string, prefix: string | null): string | null {
   const trimmed = value.trim();
-  if (/^(?:https?|about|gormlin):/i.test(trimmed)) return trimmed;
+  if (ADDRESS_SCHEME.test(trimmed)) return trimmed;
   if (trimmed.includes('.') && !/\s/.test(trimmed)) return `https://${trimmed}`;
 	return searchURL(trimmed, prefix);
 }
