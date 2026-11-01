@@ -58,15 +58,6 @@ func (ref NodeRef) String() string {
 	return ref.Namespace + nodeRefSeparator + ref.Kind + nodeRefSeparator + ref.StableID
 }
 
-// ParseNodeRef parses the canonical String representation of a NodeRef.
-func ParseNodeRef(value string) (NodeRef, error) {
-	parts := strings.Split(value, nodeRefSeparator)
-	if len(parts) != 3 {
-		return NodeRef{}, fmt.Errorf("invalid node ref %q: want namespace/kind/stableID", value)
-	}
-	return NewNodeRef(parts[0], parts[1], parts[2])
-}
-
 type nodeRefJSON struct {
 	Namespace string `json:"namespace"`
 	Kind      string `json:"kind"`

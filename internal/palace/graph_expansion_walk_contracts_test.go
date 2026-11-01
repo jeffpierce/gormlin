@@ -27,6 +27,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -229,7 +230,11 @@ func TestGraph_ExpansionCarriesCompletePathReceipt(t *testing.T) {
 	// "refused incomplete receipt" the contract's witness names, asserted directly
 	// because the walk itself cannot produce one.
 	walked := reply.Paths[0]
-	seedRef, err := ParseNodeRef(walked.Seed)
+	seedParts := strings.Split(walked.Seed, "/")
+	if len(seedParts) != 3 {
+		t.Fatalf("walk seed %q is not namespace/kind/stableID", walked.Seed)
+	}
+	seedRef, err := NewNodeRef(seedParts[0], seedParts[1], seedParts[2])
 	if err != nil {
 		t.Fatal(err)
 	}

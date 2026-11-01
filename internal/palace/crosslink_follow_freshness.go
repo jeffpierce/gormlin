@@ -71,11 +71,6 @@ func (p *crosslinkFollowProjection) freshView(ctx context.Context, view crosslin
 	return true, nil
 }
 
-// fresh is kept as a state-inspection helper for projection diagnostics/tests.
-func (p *crosslinkFollowProjection) fresh(ctx context.Context, scope []string) (bool, error) {
-	return p.freshView(ctx, p.snapshot(), scope)
-}
-
 // crosslinkFootprintBytes is this projection's own rough accounting of what it
 // holds, never a snapshot measurement.
 func crosslinkFootprintBytes(rows []CrossDBEdge, endpoints map[crosslinkEndpointKey]crosslinkEndpointFact) int {

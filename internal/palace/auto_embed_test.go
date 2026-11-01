@@ -125,7 +125,7 @@ func TestBackupStructureAccountsForPendingAutomaticEmbedding(t *testing.T) {
 	plain.Name = "main"
 	queued := cloneSnapshot(plain)
 	queued.AutoEmbeds[7] = autoEmbedJob{UpdatedAt: "2026-09-23T00:00:00Z", CommandID: "auto-7", State: "queued"}
-	if structureDigestOf("main", plain) == structureDigestOf("main", queued) {
+	if setStructureDigest(map[string][]byte{"main": canonicalRenderDatabase("main", plain)}) == setStructureDigest(map[string][]byte{"main": canonicalRenderDatabase("main", queued)}) {
 		t.Fatal("backup structure omitted the durable embedding queue")
 	}
 	if keys := compareCounts(countSnapshot(plain), countSnapshot(queued)); len(keys) != 1 || keys[0] != "auto_embeds" {

@@ -164,7 +164,7 @@ func TestCrosslinkSetProjectionStampsEveryGenerationAndRevision(t *testing.T) {
 		Class: int(EdgeClassSemantic)}); err != nil {
 		t.Fatalf("unlink: %v", err)
 	}
-	fresh, err := projection.fresh(ctx, scope)
+	fresh, err := projection.freshView(ctx, projection.snapshot(), scope)
 	if err != nil {
 		t.Fatal(err)
 	}

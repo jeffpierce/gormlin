@@ -28,11 +28,11 @@ func validSemanticEdge() SemanticEdge {
 	}
 }
 
-func TestNewSemanticEdgeValidationRejects(t *testing.T) {
+func TestSemanticEdgeValidationRejects(t *testing.T) {
 	validUntil := time.Date(2026, 8, 14, 17, 1, 0, 0, time.UTC)
 	valid := validSemanticEdge()
-	if _, err := NewSemanticEdge(valid); err != nil {
-		t.Fatalf("NewSemanticEdge rejected valid edge: %v", err)
+	if err := valid.Validate(); err != nil {
+		t.Fatalf("Validate rejected valid edge: %v", err)
 	}
 	cases := []struct {
 		name string
@@ -55,8 +55,8 @@ func TestNewSemanticEdgeValidationRejects(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			edge := valid
 			tc.edit(&edge)
-			if _, err := NewSemanticEdge(edge); err == nil {
-				t.Fatalf("NewSemanticEdge accepted invalid edge: %+v", edge)
+			if err := edge.Validate(); err == nil {
+				t.Fatalf("Validate accepted invalid edge: %+v", edge)
 			}
 		})
 	}

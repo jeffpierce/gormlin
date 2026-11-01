@@ -159,13 +159,6 @@ func LegacyRowFromEdge(database string, edge Edge) LegacyGraphRow {
 	}
 }
 
-// ClassifyStoredEdgeClass decides the class of one same-database persisted edge. A
-// nil ambiguity means the row has a class; a non-nil ambiguity is preserved for
-// the operator quarantine rather than reduced to a count.
-func ClassifyStoredEdgeClass(database string, edge Edge) (EdgeClass, *AmbiguousLegacyRow) {
-	return ClassifyLegacyRowClass(LegacyRowFromEdge(database, edge))
-}
-
 // ClassifyLegacyRowClass is the one classifier every legacy-row reader calls. Its
 // order is CreatedBy first, then the frozen relation table — see this file's
 // header for why that order cannot be swapped.
@@ -175,12 +168,6 @@ func ClassifyLegacyRowClass(row LegacyGraphRow) (EdgeClass, *AmbiguousLegacyRow)
 		return EdgeClassUnclassified, ambiguity
 	}
 	return class, nil
-}
-
-// ClassifyLegacyRowActor is the classifier plus the Provenance.Actor a typed lift
-// should stamp, for the one caller that needs both without classifying twice.
-func ClassifyLegacyRowActor(row LegacyGraphRow) (EdgeClass, string, *AmbiguousLegacyRow) {
-	return legacyRowClass(row)
 }
 
 // legacyRowClass decides the storage class and the provenance actor, or reports

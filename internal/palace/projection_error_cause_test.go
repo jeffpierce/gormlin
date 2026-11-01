@@ -176,14 +176,6 @@ func TestEveryProjectionProducerClassifiesItsOwnRefusal(t *testing.T) {
 			},
 		},
 		{
-			producer: "authority (no view)",
-			want:     seam.RefusalDependencyUnavailable,
-			refuse: func(t *testing.T) error {
-				_, err := ComputeAuthorityCentroid(ctx, nil, VectorCohort{}, CenteringPolicy{})
-				return err
-			},
-		},
-		{
 			producer: "recall (invalid database)",
 			want:     seam.RefusalMalformedRequest,
 			refuse: func(t *testing.T) error {

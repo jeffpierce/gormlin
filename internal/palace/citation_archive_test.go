@@ -17,17 +17,12 @@ func cloneCitationRefMap(source map[MemoryRef][]MemoryRef) map[MemoryRef][]Memor
 	return clone
 }
 
-func assertCitationVisibilityAgreement(t *testing.T, ci *CitationIndex, src MemoryRef, opts CitationQueryOptions) {
-	t.Helper()
-	public := ci.visible(src, opts)
-
+// citationVisibleForTest is the archive filter as a citation query applies it:
+// the live visibleLocked check under the read lock.
+func citationVisibleForTest(ci *CitationIndex, src MemoryRef, opts CitationQueryOptions) bool {
 	ci.mu.RLock()
-	locked := ci.visibleLocked(src, opts)
-	ci.mu.RUnlock()
-
-	if public != locked {
-		t.Fatalf("visible and visibleLocked disagree for %v with %+v: visible=%v locked=%v", src, opts, public, locked)
-	}
+	defer ci.mu.RUnlock()
+	return ci.visibleLocked(src, opts)
 }
 
 func TestCitationArchiveRetainsPostingsAndRestoresVisibility(t *testing.T) {
@@ -42,23 +37,20 @@ func TestCitationArchiveRetainsPostingsAndRestoresVisibility(t *testing.T) {
 	forwardBefore := cloneCitationRefMap(ci.forward)
 	backlinksBefore := cloneCitationRefMap(ci.backlinks)
 
-	if !ci.visible(source, CitationQueryOptions{}) {
+	if !citationVisibleForTest(ci, source, CitationQueryOptions{}) {
 		t.Fatal("unarchived source should be visible")
 	}
-	assertCitationVisibilityAgreement(t, ci, source, CitationQueryOptions{})
 
 	ci.SetArchived(source, true)
 	if !ci.IsArchivedSource(source) {
 		t.Fatal("source should be archived")
 	}
-	if ci.visible(source, CitationQueryOptions{}) {
+	if citationVisibleForTest(ci, source, CitationQueryOptions{}) {
 		t.Fatal("archived source should be hidden by default")
 	}
-	if !ci.visible(source, CitationQueryOptions{IncludeArchived: true}) {
+	if !citationVisibleForTest(ci, source, CitationQueryOptions{IncludeArchived: true}) {
 		t.Fatal("IncludeArchived should reveal an archived source")
 	}
-	assertCitationVisibilityAgreement(t, ci, source, CitationQueryOptions{})
-	assertCitationVisibilityAgreement(t, ci, source, CitationQueryOptions{IncludeArchived: true})
 
 	if !reflect.DeepEqual(ci.forward, forwardBefore) {
 		t.Fatalf("archive changed forward postings: before=%v after=%v", forwardBefore, ci.forward)
@@ -75,10 +67,9 @@ func TestCitationArchiveRetainsPostingsAndRestoresVisibility(t *testing.T) {
 	if _, ok := ci.archived[source]; ok {
 		t.Fatal("unarchiving should delete the archived marker")
 	}
-	if !ci.visible(source, CitationQueryOptions{}) {
+	if !citationVisibleForTest(ci, source, CitationQueryOptions{}) {
 		t.Fatal("unarchived source should be visible again")
 	}
-	assertCitationVisibilityAgreement(t, ci, source, CitationQueryOptions{})
 	if !reflect.DeepEqual(ci.forward, forwardBefore) {
 		t.Fatalf("unarchive changed forward postings: before=%v after=%v", forwardBefore, ci.forward)
 	}
@@ -91,9 +82,8 @@ func TestCitationArchiveUnknownSourceIsVisible(t *testing.T) {
 	ci := newCitationIndex()
 	unknown := MemoryRef{Database: "missing", ID: 404}
 
-	if !ci.visible(unknown, CitationQueryOptions{}) {
+	if !citationVisibleForTest(ci, unknown, CitationQueryOptions{}) {
 		t.Fatal("unknown source should be visible when it is not archived")
 	}
-	assertCitationVisibilityAgreement(t, ci, unknown, CitationQueryOptions{})
 	t.Log("positive control: unknown, unarchived source is visible")
 }

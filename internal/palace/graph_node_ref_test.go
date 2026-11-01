@@ -19,19 +19,16 @@ func TestNodeRefStringRoundTrip(t *testing.T) {
 		t.Fatalf("NodeRef.String() = %q, want %q", got, wantString)
 	}
 
-	parsed, err := ParseNodeRef(wantString)
+	again, err := NewNodeRef("palace", "memory", "gormlin:301")
 	if err != nil {
-		t.Fatalf("ParseNodeRef failed: %v", err)
+		t.Fatalf("NewNodeRef failed: %v", err)
 	}
-	if parsed != ref {
-		t.Fatalf("ParseNodeRef(%q) = %+v, want %+v", wantString, parsed, ref)
-	}
-	if parsed.String() != wantString {
-		t.Fatalf("parsed NodeRef.String() = %q, want %q", parsed.String(), wantString)
+	if again != ref {
+		t.Fatalf("equal parts gave %+v, want %+v", again, ref)
 	}
 
 	refs := map[NodeRef]string{ref: "present"}
-	if got := refs[parsed]; got != "present" {
+	if got := refs[again]; got != "present" {
 		t.Fatalf("equal NodeRef was not usable as a map key: got %q", got)
 	}
 }
@@ -58,12 +55,6 @@ func TestNodeRefValidationRejectsEmptyAndReservedParts(t *testing.T) {
 				t.Fatal("NewNodeRef accepted an invalid part")
 			}
 		})
-	}
-
-	for _, value := range []string{"", "palace/memory", "palace/memory/gormlin:301/extra", "palace//gormlin:301"} {
-		if _, err := ParseNodeRef(value); err == nil {
-			t.Errorf("ParseNodeRef(%q) accepted an invalid string", value)
-		}
 	}
 }
 

@@ -64,14 +64,6 @@ type ClassedSemanticEdge struct {
 	Class EdgeClass `json:"class"`
 }
 
-// NewSemanticEdge validates edge and returns a validated edge value.
-func NewSemanticEdge(edge SemanticEdge) (*SemanticEdge, error) {
-	if err := edge.Validate(); err != nil {
-		return nil, err
-	}
-	return &edge, nil
-}
-
 // Validate enforces the invariants required for an authored semantic edge.
 func (e SemanticEdge) Validate() error {
 	if err := validateSemanticNodeRef(e.From, "from"); err != nil {

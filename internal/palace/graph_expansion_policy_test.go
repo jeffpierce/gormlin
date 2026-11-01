@@ -56,7 +56,7 @@ func TestGraphExpansionPolicyFirstSetUsesRegistryClassification(t *testing.T) {
 
 func TestGraphExpansionPolicyHistoricalIntentAdmitsBothDirections(t *testing.T) {
 	policy := NewGraphExpansionPolicy(AuthorityIntentHistorical)
-	for _, relation := range ActiveRelationTypes() {
+	for _, relation := range []string{RelationSupersedes, RelationAmends, RelationContradicts, RelationDuplicateOf, RelationRelatesTo} {
 		for _, direction := range []EdgeDirection{EdgeDirectionOutgoing, EdgeDirectionIncoming} {
 			decision := policy.Decide(relation, direction)
 			if !decision.Walkable {

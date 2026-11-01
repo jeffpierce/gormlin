@@ -73,13 +73,6 @@ func NewWhiffHabituationStage(promptShape ...string) *WhiffHabituationStage {
 	return s
 }
 
-// NewHabituationStage is the short constructor name used by package-local
-// pipeline assembly. It has the same semantics as
-// NewWhiffHabituationStage.
-func NewHabituationStage(promptShape ...string) *WhiffHabituationStage {
-	return NewWhiffHabituationStage(promptShape...)
-}
-
 var _ WhiffStage = (*WhiffHabituationStage)(nil)
 
 func (s *WhiffHabituationStage) Name() string { return "habituation" }
