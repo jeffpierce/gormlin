@@ -68,7 +68,7 @@ func TestSeedPrecedenceAndUnknownFieldSkip(t *testing.T) {
 
 			var logs bytes.Buffer
 			logger := slog.New(slog.NewTextHandler(&logs, nil))
-			cfg, sources, err := Seed(tt.flags, logger)
+			cfg, sources, err := SeedWithOptions(tt.flags, InitialSeedOptions{}, logger)
 			if err != nil {
 				t.Fatalf("Seed() error = %v", err)
 			}
@@ -95,7 +95,7 @@ func TestSeedPrecedenceAndUnknownFieldSkip(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if _, _, err := Seed(Flags{DataRoot: root}, nil); err != nil {
+		if _, _, err := SeedWithOptions(Flags{DataRoot: root}, InitialSeedOptions{}, nil); err != nil {
 			t.Fatalf("Seed() error = %v, want tolerant skip", err)
 		}
 	})

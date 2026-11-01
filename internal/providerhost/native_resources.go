@@ -59,10 +59,6 @@ func (o *nativeResourceOwner) NativeExecutable() string {
 	return ""
 }
 
-func (o *nativeResourceOwner) ensure(ctx context.Context, executable string) (*nativeResourceBundle, error) {
-	return o.ensureInstallation(ctx, providerconfig.CodexInstallationForPath(executable))
-}
-
 func (o *nativeResourceOwner) ensureInstallation(ctx context.Context, installation providerconfig.NativeInstallation) (*nativeResourceBundle, error) {
 	if o == nil || ctx == nil || ctx.Err() != nil {
 		return nil, nativeResourceFailure("native_resources_unavailable")
@@ -205,13 +201,6 @@ func (o *nativeResourceOwner) refusal(executable, cause string) error {
 		o.log.Warn("native resources refused", "module", "providerhost", "receipt", true, "executable", executable, "cause_type", cause)
 	}
 	return nativeResourceFailure(cause)
-}
-
-func bundleExecutable(bundle *nativeResourceBundle) string {
-	if bundle == nil {
-		return ""
-	}
-	return bundle.executable
 }
 
 func nativeResourceFailure(cause string) error {

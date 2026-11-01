@@ -53,7 +53,7 @@ func TestBillingSourcesDecodeThroughStartupAndWatchedFile(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "gormlin.json"), raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	seeded, sources, err := Seed(Flags{DataRoot: root}, slog.New(slog.DiscardHandler))
+	seeded, sources, err := SeedWithOptions(Flags{DataRoot: root}, InitialSeedOptions{}, slog.New(slog.DiscardHandler))
 	if err != nil || len(seeded.BillingSources) != 1 || seeded.BillingSources[0].WorkspaceIDs[0] != "workspace-1" {
 		t.Fatalf("startup did not apply billing sources: %+v, %v", seeded.BillingSources, err)
 	}
@@ -64,7 +64,8 @@ func TestBillingSourcesDecodeThroughStartupAndWatchedFile(t *testing.T) {
 	if from["BillingSources"] != "file" {
 		t.Fatalf("startup source for BillingSources = %q, want file", from["BillingSources"])
 	}
-	input, issues, err := ReadBootstrapFile(root)
+	input, report, err := ReadBootstrapFileReport(root)
+	issues := report.Keys
 	if err != nil || len(issues) != 0 {
 		t.Fatalf("watched-file reader rejected billing sources: issues=%v err=%v", issues, err)
 	}

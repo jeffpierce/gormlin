@@ -185,16 +185,4 @@ func (a *Authority) logModelAvailability(observation RouteObservation, applied b
 	a.log.Log(context.Background(), slog.LevelInfo, "route model availability observation", attrs...)
 }
 
-func validModelAvailabilityObservation(observation *RouteObservation) bool {
-	if observation == nil || observation.ModelAvailability == nil {
-		return false
-	}
-	mark := observation.ModelAvailability
-	validState := mark.State == "unavailable" && mark.HTTPStatus == 404 && mark.Cause == "model_retired" ||
-		mark.State == "accepted" && mark.HTTPStatus == 200 && mark.Cause == "send_completed"
-	return observation.Outcome == Unavailable && observation.FinishedAt != nil &&
-		observation.Cause == "model_availability_observed" && observation.CredentialGeneration > 0 &&
-		boundedText(string(mark.OperationID), 256, true) && boundedText(mark.ModelID, 256, true) && validState
-}
-
 func ptrTime(value time.Time) *time.Time { return &value }

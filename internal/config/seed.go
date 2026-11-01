@@ -165,13 +165,7 @@ func (f *fileConfig) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// Seed constructs the initial configuration snapshot. It never creates the
-// data root or its configuration file; a missing file is the default layer.
-func Seed(flags Flags, log *slog.Logger) (Config, []Source, error) {
-	return SeedWithOptions(flags, InitialSeedOptions{}, log)
-}
-
-// SeedWithOptions may defer legacy model resolution; only OpenAuthority decides first seed.
+// SeedWithOptions may defer legacy model resolution; only OpenAuthorityWithOptions decides first seed.
 func SeedWithOptions(flags Flags, options InitialSeedOptions, log *slog.Logger) (Config, []Source, error) {
 	cfg := PathDefaults()
 	from := map[string]string{

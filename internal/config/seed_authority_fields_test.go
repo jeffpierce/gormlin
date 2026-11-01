@@ -78,7 +78,7 @@ func writeBootFile(t *testing.T, contents map[string]any) string {
 // value" would pass a boots-without-error check while being a silent ignore.
 func TestSeedAcceptsEveryAuthorityFieldItOwns(t *testing.T) {
 	root := writeBootFile(t, authorityBootFile())
-	cfg, sources, err := Seed(Flags{DataRoot: root}, slog.New(slog.DiscardHandler))
+	cfg, sources, err := SeedWithOptions(Flags{DataRoot: root}, InitialSeedOptions{}, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatalf("a boot file naming the authority's own fields failed the seed: %v", err)
 	}
@@ -132,7 +132,7 @@ func TestSeedAcceptsEveryAuthorityFieldItOwns(t *testing.T) {
 // Unknown fields are skipped without refusing valid siblings or boot.
 func TestSeedSkipsAKeyThatIsNotAField(t *testing.T) {
 	root := writeBootFile(t, map[string]any{"palace_tool_faces": map[string]any{"enabled": true}})
-	if _, _, err := Seed(Flags{DataRoot: root}, slog.New(slog.DiscardHandler)); err != nil {
+	if _, _, err := SeedWithOptions(Flags{DataRoot: root}, InitialSeedOptions{}, slog.New(slog.DiscardHandler)); err != nil {
 		t.Fatalf("an unknown key prevented boot: %v", err)
 	}
 }
@@ -150,7 +150,7 @@ func TestSeedSkipsInvalidAuthorityFieldByName(t *testing.T) {
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			root := writeBootFile(t, row.file)
-			cfg, _, err := Seed(Flags{DataRoot: root}, slog.New(slog.DiscardHandler))
+			cfg, _, err := SeedWithOptions(Flags{DataRoot: root}, InitialSeedOptions{}, slog.New(slog.DiscardHandler))
 			if err != nil {
 				t.Fatalf("invalid %s prevented boot: %v", row.field, err)
 			}
@@ -165,7 +165,7 @@ func TestSeedSkipsInvalidAuthorityFieldByName(t *testing.T) {
 // case above an observation of the file rather than of the defaults.
 func TestSeedDefaultsThePalaceFieldsWhenTheFileOmitsThem(t *testing.T) {
 	root := writeBootFile(t, map[string]any{"logging_level": "warn"})
-	cfg, _, err := Seed(Flags{DataRoot: root}, slog.New(slog.DiscardHandler))
+	cfg, _, err := SeedWithOptions(Flags{DataRoot: root}, InitialSeedOptions{}, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

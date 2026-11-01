@@ -20,7 +20,6 @@ const (
 	HoldCodexRefreshOwner     = "HOLD-CREDENTIAL-CODEX-REFRESH-OWNER-001"
 	HoldHistoricalGeneration  = "HOLD-CREDENTIAL-HISTORICAL-GENERATION-001"
 	HoldChildMutationFence    = "HOLD-CREDENTIAL-CHILD-MUTATION-FENCE-001"
-	HoldAuthorityCapacity     = "HOLD-CREDENTIAL-AUTHORITY-CAPACITY-001"
 	HoldConfigAuthority       = "HOLD-CREDENTIAL-CONFIG-AUTHORITY-001"
 )
 
@@ -150,10 +149,6 @@ func authRejectedFailure() error {
 
 func conflictFailure(kind string) error {
 	return newError(seam.CodeCommitConflict, seam.PhaseCommit, "credential authority revision changed; reconcile before retry", kind)
-}
-
-func capacityFailure(kind string) error {
-	return holdError(HoldAuthorityCapacity, "remove or archive retained history through the owning authority before retrying", fmt.Sprintf("credential authority %s capacity is full", kind))
 }
 
 func storageFailure(kind string) error {

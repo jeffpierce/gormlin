@@ -76,36 +76,6 @@ func providerProjection(c Config) (ProviderState, ProviderProjection, error) {
 	return compileProviderState(input.Desired, input.RouteGenerations, providerconfig.DefaultRegistry())
 }
 
-func normalizeProviderState(c Config) (Config, error) {
-	if c.Providers == nil {
-		return c, nil
-	}
-	state, projection, err := providerProjection(c)
-	if err != nil {
-		return Config{}, err
-	}
-	c.Providers = &state
-	c.Bindings = append([]catalog.ModelBinding(nil), projection.Bindings...)
-	return c, nil
-}
-
-// NormalizeProviderState validates and rebuilds the generated legacy binding
-// projection for a configuration carrying Providers. Legacy configurations
-// are returned through unchanged clone semantics.
-func NormalizeProviderState(c Config, registry providerconfig.Registry) (Config, error) {
-	if c.Providers == nil {
-		return cloneConfig(c), nil
-	}
-	state, bindings, err := ValidateProviderState(c.Providers.DeepCopy(), registry)
-	if err != nil {
-		return Config{}, err
-	}
-	c = cloneConfig(c)
-	c.Providers = &state
-	c.Bindings = bindings
-	return c, nil
-}
-
 func configForStorage(c Config) (Config, error) {
 	c = cloneConfig(c)
 	if c.Providers != nil {

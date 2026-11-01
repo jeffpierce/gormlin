@@ -20,20 +20,6 @@ type Snapshot struct {
 	Source string
 }
 
-// ImmutableFieldError reports an attempt to live-apply a field that is not
-// mutable in this first configuration authority.
-type ImmutableFieldError struct {
-	Field string
-}
-
-// Error implements error.
-func (e *ImmutableFieldError) Error() string {
-	if e == nil {
-		return "configuration field is immutable"
-	}
-	return fmt.Sprintf("configuration field %q is immutable", e.Field)
-}
-
 type subscriber struct {
 	id    uint64
 	fn    func(Snapshot)

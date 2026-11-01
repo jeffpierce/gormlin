@@ -48,7 +48,7 @@ func open(t *testing.T, ctx context.Context, root string, seed config.Config, lo
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := config.OpenAuthority(ctx, h, seed, log)
+	a, err := config.OpenAuthorityWithOptions(ctx, h, seed, config.InitialSeedOptions{}, log)
 	if err != nil {
 		t.Fatal(err)
 	}

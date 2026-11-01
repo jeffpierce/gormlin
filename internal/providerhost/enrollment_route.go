@@ -149,20 +149,6 @@ func enrollmentRouteForRequest(r seam.ProviderEnrollment) (enrollmentRoute, bool
 	return route, true
 }
 
-// enrollmentSourceSelection names how a request's source policy was chosen, so a
-// log can explain the selection at its decision point without anyone reading this
-// file. It returns a closed vocabulary and never any credential value.
-func enrollmentSourceSelection(r seam.ProviderEnrollment) string {
-	switch {
-	case r.CredentialSourceKind != "":
-		return "named-source-kind"
-	case r.EnvironmentName != "":
-		return "named-environment-variable"
-	default:
-		return "route-default"
-	}
-}
-
 // enrollmentFixedOrigin is the exact endpoint admitted for a route, shared by
 // every source policy on that route. Naming an environment variable never
 // widens or moves a route's origin.

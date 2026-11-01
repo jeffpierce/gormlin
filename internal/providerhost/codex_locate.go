@@ -137,15 +137,6 @@ func logCodexSearch(log *slog.Logger, operationID string, result codexSearch) co
 	return result
 }
 
-// ResolveCodexExecutablePath is the seam the native file picker's host handler
-// uses: it turns one absolute path an operator pointed at into the exact path
-// enrollment would pin, so Details shows the pinned value and not a wrapper.
-// It resolves and validates; it enrolls nothing and launches nothing.
-func ResolveCodexExecutablePath(path string) (string, bool) {
-	resolved, _, ok := ResolveCodexInstallationPath(path)
-	return resolved, ok
-}
-
 // ResolveCodexInstallationPath returns both the current executable and the
 // original host-observed locator, preserving wrappers and .app bundles through
 // enrollment. The latter is safe to persist only after resolver validation.
@@ -171,25 +162,6 @@ func codexAppBundleExecutable(path string) (string, bool) {
 		return "", false
 	}
 	return executable, true
-}
-
-// pinnableCodexPath is the single definition of "this path may be pinned": an
-// absolute, syntactically valid, existing regular non-symlink file, with any
-// wrapper resolved to the executable behind it.
-func pinnableCodexPath(path string) (string, bool) {
-	trimmed := strings.TrimSpace(path)
-	if trimmed == "" || !filepath.IsAbs(trimmed) {
-		return "", false
-	}
-	clean := filepath.Clean(trimmed)
-	if !validExecutable(clean) {
-		return "", false
-	}
-	resolved, _ := resolveCodexCandidate(clean)
-	if resolved == "" || !validExecutable(resolved) || !regularFile(resolved) {
-		return "", false
-	}
-	return resolved, true
 }
 
 // regularFile is presence only: an existing regular file that is not a symlink.

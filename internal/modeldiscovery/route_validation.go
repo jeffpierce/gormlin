@@ -23,10 +23,3 @@ func routeScopeKey(route RouteCoordinate, revision uint64) string {
 	sum := sha256.Sum256(encoded)
 	return hex.EncodeToString(sum[:])
 }
-
-func validStoredRouteScope(observation *RouteObservation, route RouteCoordinate, scopeKey, observationScopeKey string,
-	scopeRevision int64, readRevision uint64) bool {
-	return observation != nil && scopeRevision > 0 && uint64(scopeRevision) <= readRevision &&
-		observation.Route == route && observation.ConfigurationRevision == uint64(scopeRevision) &&
-		routeScopeKey(observation.Route, observation.ConfigurationRevision) == scopeKey && observationScopeKey == scopeKey
-}

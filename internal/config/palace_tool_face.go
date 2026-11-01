@@ -102,13 +102,6 @@ func validatePalaceToolFace(face seam.FaceConfig) error {
 	return nil
 }
 
-// ClonePalaceToolFaceValue is clonePalaceToolFace for callers outside this
-// package: cmd/gormlin's rebind consumer keeps the face it last applied and must
-// not hold a slice or access map the next snapshot's clone could share.
-func ClonePalaceToolFaceValue(face seam.FaceConfig) seam.FaceConfig {
-	return clonePalaceToolFace(face)
-}
-
 // clonePalaceToolFace detaches the Families slice and the Access table. Every
 // snapshot path goes through it, because a stored configuration value a consumer
 // can reorder or rewrite in place is a value two readers can disagree about.

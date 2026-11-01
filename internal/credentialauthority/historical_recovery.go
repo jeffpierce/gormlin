@@ -2,7 +2,6 @@ package credentialauthority
 
 import (
 	"context"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -135,29 +134,6 @@ func sameReference(left, right storedReference) bool {
 		left.SourceID == right.SourceID && left.Enabled == right.Enabled &&
 		left.Revision == right.Revision && left.ResolverRevision == right.ResolverRevision &&
 		sameGenerationPointer(left.Generation, right.Generation) && left.State == right.State
-}
-
-func sameGeneration(left, right generationRow) bool {
-	return left.Generation == right.Generation && left.SourceID == right.SourceID &&
-		left.SourceRevision == right.SourceRevision && left.ReferenceRevision == right.ReferenceRevision &&
-		left.ConfigRevision == right.ConfigRevision && left.FingerprintKeyID == right.FingerprintKeyID &&
-		left.Fingerprint == right.Fingerprint && left.ResolverRevision == right.ResolverRevision &&
-		left.AuthClass == right.AuthClass && left.Outcome == right.Outcome &&
-		sameExpiry(left.ExpiresAt, right.ExpiresAt) && left.PinID == right.PinID && left.PinRevision == right.PinRevision
-}
-
-func sameSubjectPin(left, right storedSubjectPin) bool {
-	return left.PinID == right.PinID && left.AccountID == right.AccountID &&
-		left.Namespace == right.Namespace && left.Subject.Equal(right.Subject) &&
-		left.PinRevision == right.PinRevision && left.ConfigRevision == right.ConfigRevision &&
-		left.CommandID == right.CommandID
-}
-
-func sameExpiry(left, right *time.Time) bool {
-	if left == nil || right == nil {
-		return left == nil && right == nil
-	}
-	return left.Equal(*right)
 }
 
 func historicalHold(kind string) error {

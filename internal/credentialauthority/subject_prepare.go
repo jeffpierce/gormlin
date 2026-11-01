@@ -113,18 +113,6 @@ func (a *Authority) prepareActivationBatch(ctx context.Context, batch Activation
 	return result, excluded, nil
 }
 
-func (a *Authority) requirePreparedBatch(b *PreparedActivationBatch) error {
-	if err := b.validateOwner(a); err != nil {
-		return err
-	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.state != SubjectQualified {
-		return conflictFailure("subject_batch_state")
-	}
-	return nil
-}
-
 // Compatibility port: selected credential state is checked by the owner below;
 // retired subject pin rows are never read or written as qualification.
 func (a *Authority) checkPreparedSubject(_ context.Context, _ *PreparedCredential) error {

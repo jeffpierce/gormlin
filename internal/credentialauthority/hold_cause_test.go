@@ -56,16 +56,3 @@ func TestPrepareHoldCarriesTypedCause(t *testing.T) {
 		})
 	}
 }
-
-// TestHoldErrorDefaultsToBoundedCause keeps the mutation/ownership/capacity hold
-// sites, which still use the three-argument holdError, on a typed cause rather
-// than back on the untyped constant.
-func TestHoldErrorDefaultsToBoundedCause(t *testing.T) {
-	var typed seam.TypedError
-	if !errors.As(capacityFailure("sources"), &typed) {
-		t.Fatal("capacity hold does not carry a seam.TypedError")
-	}
-	if typed.UnderlyingCause.Type != HoldCauseCredentialHold {
-		t.Errorf("UnderlyingCause.Type = %q, want %q", typed.UnderlyingCause.Type, HoldCauseCredentialHold)
-	}
-}

@@ -48,15 +48,6 @@ func (a *ModelAdmin) RemoveModelBinding(ctx context.Context, request seam.Provid
 	return out, nil
 }
 
-func topologyHasBinding(topology seam.ProviderTopology, id seam.OpaqueID) bool {
-	for _, binding := range topology.Bindings {
-		if binding.ID == string(id) {
-			return true
-		}
-	}
-	return false
-}
-
 func (a *ModelAdmin) prepareRemoveModelCommand(ctx context.Context, request seam.ProviderModelRemove, endpoint seam.SurfaceEndpoint) (provideractivation.ProviderCommand, error) {
 	var zero provideractivation.ProviderCommand
 	topology, err := NewAdminReader(a.config, a.resources).ReadProviderTopology(ctx)

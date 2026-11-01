@@ -11,13 +11,3 @@ func enabledBindingCount(bindings []providerconfig.Binding, routeID string) int 
 	}
 	return count
 }
-
-func countEnabledUnboundRoutes(desired providerconfig.Desired) int {
-	count := 0
-	for _, route := range desired.Routes {
-		if route.Enabled && route.BillingLaneID != "" && enabledBindingCount(desired.Bindings, route.ID) == 0 {
-			count++
-		}
-	}
-	return count
-}

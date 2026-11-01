@@ -73,18 +73,6 @@ func activeRouteModes(desired providerconfig.Desired, generations map[string]int
 	return out, nil
 }
 
-func isCodexRoute(r providerconfig.Route) bool {
-	return r.TypeID == providerconfig.RouteTypeOpenAISubscriptionAppServer
-}
-
-// Validate only the explicit target path. Each route's factory owns its own
-// executable settings; another account may select another executable or fail.
-func validateCodexExecutables(_ providerconfig.Desired, requested string) error {
-	if requested != "" && !validExecutable(requested) {
-		return startupError(seam.CodeConfigInvalid, "codex_executable_invalid", "The selected executable path is invalid.")
-	}
-	return nil
-}
 func validExecutable(p string) bool {
 	return filepath.IsAbs(p) && p != "" && !strings.ContainsAny(p, "\r\n\x00")
 }

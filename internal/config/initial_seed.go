@@ -48,16 +48,3 @@ func freshEmptyProviderSeed(seed Config) Config {
 	seed.Bindings = nil
 	return seed
 }
-
-// IsFreshEmptyProviderConfiguration qualifies key initialization, not enrollment.
-// The origin persists after enrollment; the complete empty graph check does not.
-func IsFreshEmptyProviderConfiguration(c Config) bool {
-	if c.ProviderOrigin != FreshEmptyProviderOrigin || c.Providers == nil {
-		return false
-	}
-	d := c.Providers.Desired
-	return d.SchemaVersion == providerconfig.SchemaVersion && len(d.Vendors) == 0 &&
-		len(d.Accounts) == 0 && len(d.BillingLanes) == 0 && len(d.Credentials) == 0 &&
-		len(d.Routes) == 0 && len(d.Bindings) == 0 && len(d.DisplayOrder) == 0 &&
-		len(d.Fallbacks) == 0 && d.Defaults.Conversation == nil && len(c.Providers.RouteGenerations) == 0
-}

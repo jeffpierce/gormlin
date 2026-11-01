@@ -21,7 +21,6 @@ package providerhost
 
 import (
 	"bufio"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -52,24 +51,6 @@ func recordedCodexCandidate() (string, string) {
 		return value, "config:" + cfg
 	}
 	return "", ""
-}
-
-// locateRecordedCodex runs the recorded tier ahead of the directory walk. It
-// counts as one candidate when a recorded path exists, and logs it with the
-// same fields as a walked candidate plus its source.
-func locateRecordedCodex(log *slog.Logger, operationID string) (string, bool) {
-	candidate, source := recordedCodexCandidate()
-	if candidate == "" {
-		return "", false
-	}
-	resolved, ok := pinnableCodexPath(candidate)
-	reason := codexResolvedExecutable
-	if !ok {
-		reason = codexUnresolvedFile
-	}
-	log.Debug("codex location candidate", "module", "providerhost", "operation_id", operationID,
-		"candidate", candidate, "resolved", resolved, "pinnable", ok, "reason", string(reason), "source", source)
-	return resolved, true
 }
 
 // codexCLIPathFromConfig extracts CODEX_CLI_PATH from a codex config.toml by

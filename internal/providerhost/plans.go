@@ -16,9 +16,6 @@ const providerHostCommandSource = "cli"
 type BootstrapOptions struct{ CodexExecutable string }
 type processRouteSettings = providerconfig.ProcessSettings
 
-func buildProviderCommand(ctx context.Context, snapshot config.Snapshot, options BootstrapOptions, credentials *credentialauthority.Authority) (provideractivation.ProviderCommand, error) {
-	return buildProviderCommandWithIdentity(ctx, snapshot, options, credentials, seam.NewOpaqueID(), providerHostCommandSource, nil)
-}
 func buildProviderCommandWithIdentity(ctx context.Context, snapshot config.Snapshot, options BootstrapOptions, credentials *credentialauthority.Authority, commandID seam.OpaqueID, source string, endpoint *seam.SurfaceEndpoint) (provideractivation.ProviderCommand, error) {
 	if err := contextErr(ctx); err != nil {
 		return provideractivation.ProviderCommand{}, err
