@@ -33,7 +33,7 @@ func (s *ProtectedMaterialStore) PutAPIKeyForEnrollment(_ context.Context, sourc
 		if row.AccountID != accountID || row.ProviderID != providerID || row.RouteTypeID != routeTypeID {
 			return &MaterialEnrollmentError{Cause: "api_key_material_identity_mismatch"}
 		}
-		payload, readErr := unprotectProviderMaterial(row.Blob)
+		payload, _, readErr := unprotectProviderMaterial(row.Blob)
 		if readErr != nil {
 			return &MaterialEnrollmentError{Cause: "api_key_material_unreadable", err: readErr}
 		}
@@ -53,7 +53,7 @@ func (s *ProtectedMaterialStore) PutAPIKeyForEnrollment(_ context.Context, sourc
 		return &MaterialEnrollmentError{Cause: "api_key_material_encoding_failed", err: err}
 	}
 	defer zeroMaterial(payload)
-	protected, err := protectProviderMaterial(payload)
+	protected, _, err := protectProviderMaterial(sourceID, payload)
 	if err != nil {
 		return &MaterialEnrollmentError{Cause: "api_key_material_protection_failed", err: err}
 	}

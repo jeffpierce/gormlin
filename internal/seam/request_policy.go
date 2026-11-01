@@ -168,7 +168,12 @@ type ConfigView struct {
 	DebugModuleRegistry   []string                  `json:"debug_module_registry"`
 	StandingAgents        []StandingAgentDefinition `json:"standing_agents"`
 	StandingAgentRefusals []StandingAgentRefusal    `json:"standing_agent_refusals,omitempty"`
-	General               GeneralSettings           `json:"general"`
+	// CredentialStore names the platform store protecting provider keys and MCP
+	// secrets; CredentialNotices lists the secrets it could not protect, each
+	// with its cause (Admin shows them; they are never a hold).
+	CredentialStore   string          `json:"credential_store,omitempty"`
+	CredentialNotices []string        `json:"credential_notices,omitempty"`
+	General           GeneralSettings `json:"general"`
 	// ComposerPermissionTier is the gormlin.config.read.v1 projection resolved for its conversation_id.
 	ComposerPermissionTier *ResolvedPermissionTier `json:"composer_permission_tier,omitempty"`
 }
