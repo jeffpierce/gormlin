@@ -81,9 +81,6 @@ func validatePalaceToolFace(face seam.FaceConfig) error {
 	if err := seam.ValidateFaceBind(face); err != nil {
 		return fmt.Errorf("listen address: %w", err)
 	}
-	if face.Enabled && strings.TrimSpace(face.Role) == "" {
-		return fmt.Errorf("an enabled face needs a role: the standing agent whose tools it serves")
-	}
 	if strings.ContainsAny(face.Role, "\r\n\x00") || len(face.Role) > 128 {
 		return fmt.Errorf("role must be one standing agent id")
 	}

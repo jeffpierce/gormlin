@@ -70,10 +70,6 @@ func TestPalaceToolFaceNeedsAllowRemoteOffLoopback(t *testing.T) {
 	if err := validatePalaceToolFace(loopback); err != nil {
 		t.Errorf("an explicit loopback address was refused: %v", err)
 	}
-	loopback.Enabled = true
-	if err := validatePalaceToolFace(loopback); err == nil {
-		t.Error("an enabled face with no role was accepted")
-	}
 }
 func TestPalaceToolFaceRefusesAMalformedSelection(t *testing.T) {
 	rows := []struct {
