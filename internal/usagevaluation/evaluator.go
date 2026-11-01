@@ -115,7 +115,7 @@ func (e *Evaluator) valueOne(ctx context.Context, view seam.UsageAttemptView, pr
 			RouteTypeID: b.RouteTypeID, RouteGeneration: b.RouteGeneration, ExecutionMode: b.ExecutionMode,
 			BillingLaneID: request.BillingLaneID, VendorID: request.VendorID, VendorModelID: request.VendorModelID,
 			ServiceTier: request.ServiceTier, ServiceTierBasis: request.ServiceTierBasis, Kind: request.Kind,
-			Amount: &amount, Currency: &currency, Coverage: rc.Coverage, MissingCategories: []string{},
+			Amount: &amount, Currency: &currency, Coverage: rc.Coverage, Components: []seam.PricingComponent{}, MissingCategories: []string{},
 			CalculationVersion: "recorded", CalculatedAt: rc.At, RateSource: "recorded_usage_line"}
 		return item, nil
 	}
