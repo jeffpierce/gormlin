@@ -2,6 +2,7 @@ package runartifacts
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 
@@ -30,6 +31,21 @@ func (unavailableSources) LatestReviewAction(context.Context, seam.OpaqueID, ...
 }
 func (unavailableSources) LogExports(context.Context, string, seam.OpaqueID) ([]LogExportRow, error) {
 	return nil, errRunSourcesMissing
+}
+
+func (unavailableSources) AppendPublication(context.Context, seam.OpaqueID, json.RawMessage) error {
+	return errRunSourcesMissing
+}
+func (unavailableSources) Publications(context.Context, seam.OpaqueID) ([]json.RawMessage, error) {
+	return nil, errRunSourcesMissing
+}
+
+func (o OwnedRunSources) AppendPublication(ctx context.Context, run seam.OpaqueID, record json.RawMessage) error {
+	return o.Runs.AppendRunPublication(ctx, run, record)
+}
+
+func (o OwnedRunSources) Publications(ctx context.Context, run seam.OpaqueID) ([]json.RawMessage, error) {
+	return o.Runs.RunPublications(ctx, run)
 }
 
 // OwnedRunSources reads a run from its owners: the DAG run job

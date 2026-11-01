@@ -2,6 +2,7 @@ package runartifacts
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -71,7 +72,13 @@ func (s *Store) PublishRunArtifacts(ctx context.Context, caller seam.RunArtifact
 			Repository: item.repository, Path: item.path, Commit: item.commit, CommitScope: item.commitScope, Mode: item.mode,
 			Exists: item.exists, Digest: item.ref.Digest, Media: item.ref.MediaType, Size: item.ref.Size, Created: now})
 	}
-	s.mem.addPublication(record)
+	raw, err := json.Marshal(record)
+	if err == nil {
+		err = s.sources.AppendPublication(ctx, qualified.RunID, raw)
+	}
+	if err != nil {
+		return seam.RunArtifactPublication{}, err
+	}
 	s.log.InfoContext(ctx, "run artifacts published", "run_id", qualified.RunID, "publication_id", publication, "operation_id", qualified.OperationID, "task_id", qualified.TaskID, "attempt_id", qualified.AttemptID, "files", len(versions), "resources", len(request.Resources))
 	return seam.RunArtifactPublication{RunID: qualified.RunID, PublicationID: publication, Files: len(versions), Resources: len(request.Resources)}, nil
 }

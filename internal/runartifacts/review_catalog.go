@@ -132,7 +132,10 @@ func (s *Store) reviewSourceDigest(ctx context.Context, principal string, run se
 		}
 		return "", artifactError("review_source_missing", "The exact retained proposal file source is unavailable.")
 	}
-	version, ok := s.mem.version(seam.OpaqueID(principal), run, source.SourceID)
+	version, ok, err := s.publishedVersion(ctx, run, source.SourceID)
+	if err != nil {
+		return "", err
+	}
 	if !ok {
 		return "", errUnretained
 	}

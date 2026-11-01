@@ -2,6 +2,7 @@ package runartifacts
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -18,6 +19,10 @@ type RunSources interface {
 	// with a receipt and one of the named actions; ok is false when none.
 	LatestReviewAction(ctx context.Context, proposal seam.OpaqueID, actions ...string) (ReviewActionRow, bool, error)
 	LogExports(ctx context.Context, principal string, run seam.OpaqueID) ([]LogExportRow, error)
+	// AppendPublication keeps one publication record in the run's job body;
+	// Publications returns the kept records, oldest first.
+	AppendPublication(ctx context.Context, run seam.OpaqueID, record json.RawMessage) error
+	Publications(ctx context.Context, run seam.OpaqueID) ([]json.RawMessage, error)
 }
 
 type RunInfo struct {

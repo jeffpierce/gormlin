@@ -10,8 +10,12 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (s *Store) readPublishedFiles(_ context.Context, run seam.OpaqueID, principal string, observations map[string]pathObservation, out *catalogSnapshot) error {
-	for _, item := range s.mem.publishedVersions(seam.OpaqueID(principal), run) {
+func (s *Store) readPublishedFiles(ctx context.Context, run seam.OpaqueID, principal string, observations map[string]pathObservation, out *catalogSnapshot) error {
+	published, err := s.publishedVersions(ctx, run)
+	if err != nil {
+		return err
+	}
+	for _, item := range published {
 		v := item.Version
 		version, pub, location, intent, repo, path, commit, commitScope := string(v.ID), string(item.Publication), v.LocationID, v.Intent, v.Repository, v.Path, v.Commit, v.CommitScope
 		created, task, attempt := v.Created.UTC().Format(time.RFC3339Nano), string(item.Task), string(item.Attempt)

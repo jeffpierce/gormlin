@@ -116,7 +116,11 @@ func interruptedReceipt(receipt seam.RunArtifactsOpenReceipt) seam.RunArtifactsO
 }
 
 func (s *Store) sourceObject(ctx context.Context, principal, runID, snapshotID seam.OpaqueID, action *seam.RunArtifactAction) (objects.Ref, error) {
-	if v, ok := s.mem.version(principal, runID, action.VersionID); ok {
+	v, ok, versionErr := s.publishedVersion(ctx, runID, action.VersionID)
+	if versionErr != nil {
+		return objects.Ref{}, versionErr
+	}
+	if ok {
 		return objects.Ref{Digest: v.Digest, MediaType: v.Media, Size: v.Size}, nil
 	}
 	if action.ProposalID != "" {

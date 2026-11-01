@@ -37,6 +37,7 @@ type runDoc struct {
 	Logs               []logDoc                    `json:"logs,omitempty"`
 	NextLog            int64                       `json:"next_log"`
 	Proposals          []json.RawMessage           `json:"change_proposals,omitempty"`
+	Publications       []json.RawMessage           `json:"run_publications,omitempty"`
 }
 
 type edgeDoc struct {

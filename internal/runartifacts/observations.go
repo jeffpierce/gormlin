@@ -24,7 +24,11 @@ func (s *Store) observeRunPaths(ctx context.Context, endpoint seam.SurfaceEndpoi
 	}
 	owner := run_.Principal
 	paths := map[string]pathIdentity{}
-	for _, v := range s.mem.publishedPaths(seam.OpaqueID(owner), run) {
+	published, err := s.publishedPaths(ctx, run)
+	if err != nil {
+		return nil, err
+	}
+	for _, v := range published {
 		paths[canonicalLocationID(v.Repository, "workspace", v.Path)+"\x00"+v.Path] = pathIdentity{v.Repository, v.Path}
 	}
 	proposals, err := s.sources.ReviewProposals(ctx, owner, run)
