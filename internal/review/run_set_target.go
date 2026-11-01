@@ -62,7 +62,7 @@ func (s *Store) reviewTargetLocked(endpoint seam.SurfaceEndpoint, command seam.R
 		return nil, Proposal{}, err
 	}
 	proposal, state := row.Proposal, row.Proposal.State
-	allowed := state == "proposed" || (retry && proposal.RunSet != nil && (state == "partially_landed" || state == "failed" || state == "uncertain"))
+	allowed := state == "proposed" || (retry && proposal.RunSet != nil && (state == "partially_landed" || state == "failed" || state == "interrupted"))
 	if proposal.Revision != command.Revision || proposal.reviewDigest() != command.Digest || !allowed {
 		return nil, proposal, errors.New("review: target is stale or no longer proposed")
 	}

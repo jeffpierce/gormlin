@@ -51,7 +51,7 @@ func (h *Host) executeRunLanding(task string, proposal Proposal) {
 		if effectErr != nil {
 			item.State, item.Reason = "failed", effectErr.Error()
 			if recorded {
-				item.State = "uncertain"
+				item.State = "interrupted"
 			}
 		}
 		// A failed save after an effect must leave the durable pre-ref

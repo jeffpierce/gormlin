@@ -26,7 +26,7 @@ export interface ReviewJournalEntry {
 }
 
 export const REVIEW_JOURNAL_ACTIONS: readonly ReviewJournalAction[] = ['approve', 'request_changes', 'open_editor', 'revert', 'reconcile', 'repair_index', 'reconcile_revert', 'repair_revert'];
-const RECEIPT_STATES = ['queued', 'running', 'ref_pending', 'completed', 'partial', 'failed', 'uncertain', 'launching', 'launched', 'reconciling', 'repairing_index', 'repairing_revert', 'reconciled'];
+const RECEIPT_STATES = ['queued', 'running', 'ref_pending', 'completed', 'partial', 'failed', 'interrupted', 'launching', 'launched', 'reconciling', 'repairing_index', 'repairing_revert', 'reconciled'];
 const FEEDBACK_STAGES = ['queued', 'planned', 'admission', 'dispatch', 'result'];
 const encoder = new TextEncoder();
 
@@ -99,5 +99,5 @@ export function encodeEntry(entry: ReviewJournalEntry): string {
     revision: command.revision, digest: command.digest, action: command.action, command, ...(entry.receipt === undefined ? {} : { receipt: entry.receipt }) });
 }
 
-/** A verified receipt settles the local retry record unless the host itself reported uncertainty. */
-export const isUnresolved = (entry: ReviewJournalEntry): boolean => entry.receipt === undefined || entry.receipt.state === 'uncertain';
+/** A verified receipt settles the local retry record unless the host itself reported an interrupted outcome. */
+export const isUnresolved = (entry: ReviewJournalEntry): boolean => entry.receipt === undefined || entry.receipt.state === 'interrupted';

@@ -39,7 +39,7 @@ func NewHostWithCoAuthors(ctx context.Context, store *Store, editor EditorReader
 	lifetime, cancel := context.WithCancel(ctx)
 	h := &Host{Store: store, ctx: lifetime, cancel: cancel, wake: make(chan struct{}, 1), editor: editor, feedback: feedback, coAuthors: coAuthors}
 	// An effect that was running when the last host stopped has no retained
-	// outcome: its proposal becomes uncertain and says so.
+	// outcome: its proposal becomes interrupted and says so.
 	err := store.book.with(func() error {
 		moved := map[string]bool{}
 		for _, a := range store.book.actions {
@@ -51,9 +51,9 @@ func NewHostWithCoAuthors(ctx context.Context, store *Store, editor EditorReader
 			if e != nil {
 				return e
 			}
-			next := "uncertain"
-			if row.Proposal.State == "reverting" || row.Proposal.State == "revert_uncertain" {
-				next = "revert_uncertain"
+			next := "interrupted"
+			if row.Proposal.State == "reverting" || row.Proposal.State == "revert_interrupted" {
+				next = "revert_interrupted"
 			}
 			store.book.move(row, next)
 			store.log.Warn("review effect interrupted by host stop", "module", "review", "proposal_id", a.ProposalID, "task_id", a.Task, "action_state", a.State, "state", next)
@@ -61,7 +61,7 @@ func NewHostWithCoAuthors(ctx context.Context, store *Store, editor EditorReader
 		for _, a := range store.book.actions {
 			switch a.State {
 			case "running", "ref_pending", "launching", "reconciling", "repairing_index", "repairing_revert":
-				store.book.setAction(a, "uncertain", "", "Host stopped before the effect outcome was retained; inspect its exact receipt before another effect.")
+				store.book.setAction(a, "interrupted", "", "Host stopped before the effect outcome was retained; inspect its exact receipt before another effect.")
 			}
 		}
 		return nil
@@ -230,7 +230,7 @@ func (h *Host) execute(task string, proposal Proposal) {
 	if landingErr != nil {
 		state, proposalState, cause = "failed", "failed", landingErr.Error()
 		if receipt.Commit != "" {
-			state, proposalState = "uncertain", "uncertain"
+			state, proposalState = "interrupted", "interrupted"
 		}
 	}
 	// Retain the result even if window shutdown cancelled the Git operation.

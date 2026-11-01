@@ -11,7 +11,7 @@ export function ReviewRevertButton({ proposal, runId, journal, onRefresh }: { re
     if (disabled || flight.current) return;
     flight.current = true; setBusy(true); setError('');
     try { await journal.submit({ action: 'revert', proposal }, runId); onRefresh(); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : 'Revert outcome is unknown. Retry preserves this command identity.'); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'No revert response was received. Retry preserves this command identity.'); }
     finally { flight.current = false; setBusy(false); }
   };
   return <>

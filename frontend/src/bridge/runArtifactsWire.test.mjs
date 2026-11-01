@@ -142,7 +142,7 @@ test('exact location survives editor command retention and source-mismatched ope
   assert.equal(parseRunArtifactsOpenReceipt(receipt, open).path, '/retained/file');
   assert.throws(() => parseRunArtifactsOpenReceipt({ ...receipt, source_id: 'source-1' }, open));
   assert.throws(() => parseRunArtifactsOpenReceipt({ ...receipt, effect: 'notification' }, open));
-  assert.equal(parseRunArtifactsOpenReceipt({ ...receipt, effect: 'external_effect_unconfirmed', state: 'uncertain' }, open).state, 'uncertain');
+  assert.equal(parseRunArtifactsOpenReceipt({ ...receipt, effect: 'external_effect_unconfirmed', state: 'interrupted' }, open).state, 'interrupted');
   assert.equal(parseRunArtifactsOpenReceipt({ ...receipt, effect: '', state: 'failed', error_code: 'editor_unavailable' }, open).error_code, 'editor_unavailable');
 });
 
@@ -162,11 +162,11 @@ test('one whole-run action retains every exact repository outcome and partial re
   assert.deepEqual(observed.recovery.repository_results, vector);
   const entry = { schema_version: 'gormlin.review.command-retention.v1', run_id: 'run', proposal_id: 'proposal', revision: 1, digest: 'aggregate-digest', action: 'approve', command, receipt };
   assert.deepEqual(decodeEntry(encodeEntry(entry)).receipt.repository_results, vector);
-  for (const state of ['proposed', 'failed', 'uncertain', 'partially_landed']) assert.equal(canApproveReview(parseReviewProposal({ ...proposal, state })), true);
-  for (const state of ['landed', 'partially_landed', 'partially_reverted', 'revert_uncertain']) assert.equal(canRevertReview(parseReviewProposal({ ...proposal, state })), true);
+  for (const state of ['proposed', 'failed', 'interrupted', 'partially_landed']) assert.equal(canApproveReview(parseReviewProposal({ ...proposal, state })), true);
+  for (const state of ['landed', 'partially_landed', 'partially_reverted', 'revert_interrupted']) assert.equal(canRevertReview(parseReviewProposal({ ...proposal, state })), true);
   const worker = { ...proposal, origin: undefined, repository_captures: undefined, task_id: 'task', attempt_id: 'attempt', standing_agent_id: 'worker', repository: '/repo', base_commit: 'base', files: [manifestFile], state: 'failed' };
   assert.equal(canApproveReview(parseReviewProposal(worker)), false);
-  assert.equal(canRevertReview(parseReviewProposal({ ...worker, state: 'uncertain' })), false);
+  assert.equal(canRevertReview(parseReviewProposal({ ...worker, state: 'interrupted' })), false);
   assert.throws(() => parseReviewRepositoryResults([vector[0], vector[0]]));
   assert.throws(() => parseReviewRepositoryResults([{ ...vector[0], index_applied: 'yes' }]));
   const mismatched = reviewRequests(async () => ({ proposal, actions: [{ ...receipt, repository_results: [{ ...vector[0], snapshot_digest: 'another-capture' }, vector[1]] }], has_more: false }));

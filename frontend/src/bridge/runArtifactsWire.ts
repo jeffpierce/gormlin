@@ -41,7 +41,7 @@ export interface RunArtifactsOpenCommand {
 }
 export interface RunArtifactsOpenReceipt {
   readonly command_id: string; readonly run_id: string; readonly artifact_id: string; readonly source_id: string;
-  readonly location_id?: string; readonly effect: '' | 'editor_launched' | 'review_diff_loaded' | 'external_effect_unconfirmed'; readonly state: 'launched' | 'loaded' | 'failed' | 'uncertain';
+  readonly location_id?: string; readonly effect: '' | 'editor_launched' | 'review_diff_loaded' | 'external_effect_unconfirmed'; readonly state: 'launched' | 'loaded' | 'failed' | 'interrupted';
   readonly proposal_id?: string; readonly revision?: number; readonly digest?: string;
   readonly path?: string; readonly error_code?: string;
 }

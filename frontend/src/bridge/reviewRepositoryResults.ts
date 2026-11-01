@@ -3,7 +3,7 @@ import type { ReviewRepositoryResult } from './reviewWire';
 const invalid = (): never => { throw new Error('The host returned invalid repository review outcomes.'); };
 const text = (value: unknown): string => typeof value === 'string' && value.length > 0 ? value : invalid();
 const optional = (row: Record<string, unknown>, key: string): Record<string, string> => row[key] === undefined ? {} : { [key]: text(row[key]) };
-const states: readonly ReviewRepositoryResult['state'][] = ['pending', 'running', 'ref_pending', 'completed', 'failed', 'uncertain', 'not_applied', 'landed', 'index_repair_available', 'unresolved', 'reverted', 'revert_repair_available'];
+const states: readonly ReviewRepositoryResult['state'][] = ['pending', 'running', 'ref_pending', 'completed', 'failed', 'interrupted', 'not_applied', 'landed', 'index_repair_available', 'unresolved', 'reverted', 'revert_repair_available'];
 const fields = ['location_id', 'repository', 'snapshot_digest', 'state', 'commit', 'ref', 'index_applied', 'working_applied', 'original_commit', 'observed_head', 'reason'];
 
 /** One wire decoder is shared by host observations and the retained receipt codec. */

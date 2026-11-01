@@ -2,8 +2,8 @@ import { isRunSetReview, type ReviewFile, type ReviewOpenTarget, type ReviewProp
 
 export interface ReviewManifestFile extends ReviewFile { readonly location_id?: string; readonly repository: string }
 export const reviewFileKey = (file: { readonly location_id?: string; readonly path: string }): string => file.location_id === undefined ? file.path : JSON.stringify([file.location_id, file.path]);
-export const canApproveReview = (proposal: ReviewProposal): boolean => isRunSetReview(proposal) ? ['proposed', 'failed', 'uncertain', 'partially_landed'].includes(proposal.state) : proposal.state === 'proposed';
-export const canRevertReview = (proposal: ReviewProposal): boolean => isRunSetReview(proposal) ? ['landed', 'partially_landed', 'partially_reverted', 'revert_uncertain'].includes(proposal.state) : proposal.state === 'landed';
+export const canApproveReview = (proposal: ReviewProposal): boolean => isRunSetReview(proposal) ? ['proposed', 'failed', 'interrupted', 'partially_landed'].includes(proposal.state) : proposal.state === 'proposed';
+export const canRevertReview = (proposal: ReviewProposal): boolean => isRunSetReview(proposal) ? ['landed', 'partially_landed', 'partially_reverted', 'revert_interrupted'].includes(proposal.state) : proposal.state === 'landed';
 
 /** Walk actual capture order without merging repositories or changing literal paths. */
 export function reviewManifest(proposal: ReviewProposal): readonly ReviewManifestFile[] {

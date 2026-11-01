@@ -92,7 +92,7 @@ func (h *Host) retainRevertBeforeRef(task string, proposal Proposal, receipt Rev
 func (h *Host) settleRevert(task string, proposal Proposal, receipt RevertReceipt, effectErr error) {
 	state, proposalState, cause := "completed", "reverted", ""
 	if effectErr != nil {
-		state, proposalState, cause = "uncertain", "revert_uncertain", effectErr.Error()
+		state, proposalState, cause = "interrupted", "revert_interrupted", effectErr.Error()
 	}
 	raw, marshalErr := json.Marshal(receipt)
 	err := h.book.with(func() error {
