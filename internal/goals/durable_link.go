@@ -1,0 +1,72 @@
+package goals
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// linkedParentSnapshot rebuilds from the goal file the snapshot that a child
+// link names as its parent operation: the goal, the revision the link was made
+// at, that revision's spec, and the owner scope are all in jobs/<goal>.json.
+// The in-process snapshot (opmem.go) is only the faster copy of this. The work
+// role and parent work origin of the parent operation are not in the goal
+// file, so they stay empty here rather than being guessed.
+func linkedParentSnapshot(g *goal, c childRecord) (seam.GoalExecutionSnapshot, bool) {
+	rev, ok := g.specAt(c.GoalRevision)
+	if !ok || c.ParentOperationID == "" {
+		return seam.GoalExecutionSnapshot{}, false
+	}
+	return seam.GoalExecutionSnapshot{OperationID: c.ParentOperationID, GoalID: g.id(), GoalRevision: c.GoalRevision,
+		PrincipalID: g.body.PrincipalID, StandingAgentID: g.body.StandingAgentID, Spec: rev.Spec, CapturedAt: c.LinkedAt}, true
+}
+
+// parentSnapshotOf returns the live snapshot of a child link's parent
+// operation, or the one the goal file's link makes exact.
+func (s *Store) parentSnapshotOf(g *goal, c childRecord) (snap seam.GoalExecutionSnapshot, rebuilt, ok bool, err error) {
+	snap, found, err := s.snapshotFor(c.ParentOperationID)
+	if err != nil || found {
+		return snap, false, found, err
+	}
+	snap, ok = linkedParentSnapshot(g, c)
+	return snap, true, ok, nil
+}
+
+// GoalExecutionForChildOrigin resolves the goal a child work origin is linked
+// to from the goal file's durable link, for children whose parent operation
+// ended with an earlier process. Only a child still outstanding resolves, so a
+// replay never rewrites a settled outcome. parentResource, when set, must be
+// the link's parent operation.
+func (s *Store) GoalExecutionForChildOrigin(_ context.Context, parentResource, origin seam.OpaqueID) (seam.GoalExecutionCaptureReply, error) {
+	if origin == "" {
+		return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: exact child work origin required")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.childOriginExecutionLocked(parentResource, origin)
+}
+
+// childOriginExecutionLocked is GoalExecutionForChildOrigin with s.mu held.
+func (s *Store) childOriginExecutionLocked(parentResource, origin seam.OpaqueID) (seam.GoalExecutionCaptureReply, error) {
+	goals, err := s.all()
+	if err != nil {
+		return seam.GoalExecutionCaptureReply{}, err
+	}
+	g, idx := findChild(goals, origin)
+	if g == nil {
+		return seam.GoalExecutionCaptureReply{}, nil
+	}
+	c := g.body.Children[idx]
+	if c.State != "outstanding" || parentResource != "" && c.ParentOperationID != parentResource {
+		return seam.GoalExecutionCaptureReply{}, nil
+	}
+	snap, ok := linkedParentSnapshot(g, c)
+	if !ok {
+		return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: child work origin %s link has no exact goal revision", origin)
+	}
+	snap.WorkRole, snap.WorkOriginID = "delegated", origin
+	s.logEvent("goal child origin resolved from the goal file link", "goal_id", g.id(), "goal_revision", c.GoalRevision,
+		"work_origin_id", origin, "parent_operation_id", c.ParentOperationID)
+	return seam.GoalExecutionCaptureReply{Selected: true, Snapshot: snap}, nil
+}

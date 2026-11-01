@@ -182,12 +182,26 @@ func joinAdmitDispatch(_ context.Context, cmd seam.SendCommand, accepted seam.Ac
 
 // joinOperationState returns a settled operation's state and terminal time.
 // A running operation is not yet an operation outcome, so it is not known.
-func joinOperationState(_ context.Context, op seam.OpaqueID) (state string, terminalAt *time.Time, known bool, err error) {
+//
+// An operation this process never admitted ended with an earlier process; its
+// outcome is the result line in the transcript files, which are read for it.
+func joinOperationState(ctx context.Context, op seam.OpaqueID) (state string, terminalAt *time.Time, known bool, err error) {
 	in, ok := dispatchIntentFor(string(op))
-	if !ok || in.Active {
+	if ok {
+		if in.Active {
+			return "", nil, false, nil
+		}
+		return in.State, in.TerminalAt, true, nil
+	}
+	files := defaultTranscriptFiles()
+	if files == nil {
 		return "", nil, false, nil
 	}
-	return in.State, in.TerminalAt, true, nil
+	outcome, at, found, err := files.FindOperationOutcome(ctx, string(op))
+	if err != nil || !found {
+		return "", nil, false, err
+	}
+	return outcome, &at, true, nil
 }
 
 // joinAcceptedTimes lists accepted dispatch times for a conversation.

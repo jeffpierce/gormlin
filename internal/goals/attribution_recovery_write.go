@@ -96,7 +96,13 @@ func (s *Store) repairGoalUsageMembership(g *goal, repair seam.GoalUsageAttribut
 		c.ParentWorkOriginID != "" && source.ParentWorkOriginID != c.ParentWorkOriginID || source.OriginKind != "child" {
 		return false, false, fmt.Errorf("goals: canonical child source differs from goal link and parent snapshot")
 	}
-	parent, found, err := s.snapshotFor(c.ParentOperationID)
+	var link childRecord
+	for _, l := range g.body.Children {
+		if l.WorkOriginID == c.WorkOriginID {
+			link = l
+		}
+	}
+	parent, _, found, err := s.parentSnapshotOf(g, link)
 	if err != nil {
 		return false, false, err
 	}

@@ -266,9 +266,11 @@ func (s *Store) RecordGoalCancellation(ctx context.Context, observation seam.Goa
 				return fmt.Errorf("goals: cancellation observation already has a terminal result")
 			}
 			*old = observation
+			settleReceiptCancellations(g)
 			return nil
 		}
 		g.body.Cancellations = append(g.body.Cancellations, observation)
+		settleReceiptCancellations(g)
 		return nil
 	})
 }

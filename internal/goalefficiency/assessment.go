@@ -72,9 +72,13 @@ func (s *Service) Assess(ctx context.Context, command seam.GoalEfficiencyAssessC
 	} else if currentState, currentReason := acceptanceLineageStatus(latest, currentChain); currentState != "complete" {
 		markMetricsIncomplete(&out, currentReason)
 	}
-	s.mu.Lock()
-	s.assessments = append(s.assessments, assessmentRecord{principal: operator.PrincipalID, assessment: out})
-	s.mu.Unlock()
+	home, err := s.home()
+	if err != nil {
+		return out, err
+	}
+	if err := home.AppendEfficiencyAssessment(ctx, out); err != nil {
+		return out, fmt.Errorf("goal efficiency: keep assessment in its goal file: %w", err)
+	}
 	slog.Info("goal efficiency assessed", "module", "goalefficiency", "assessment_id", out.AssessmentID, "goal_id", out.GoalID,
 		"acceptance_id", out.AcceptanceID, "rubric_id", out.RubricID, "rubric_version", out.RubricVersion, "eligibility", out.Eligibility)
 	return out, nil

@@ -44,14 +44,20 @@ func (s *Service) ReadHistory(ctx context.Context, q seam.GoalEfficiencyHistoryQ
 	for _, a := range acceptances {
 		inScope[a.GoalID] = true
 	}
+	home, err := s.home()
+	if err != nil {
+		return out, err
+	}
+	stored, err := home.EfficiencyAssessments(ctx, q.GoalID, q.StandingAgentID)
+	if err != nil {
+		return out, err
+	}
 	var assessments []seam.GoalEfficiencyAssessment
-	s.mu.Lock()
-	for _, rec := range s.assessments {
-		if inScope[rec.assessment.GoalID] {
-			assessments = append(assessments, rec.assessment)
+	for _, a := range stored {
+		if inScope[a.GoalID] {
+			assessments = append(assessments, a)
 		}
 	}
-	s.mu.Unlock()
 	more := false
 	var pageMore bool
 	out.Rubrics, pageMore = newestPage(ownRubrics, limit, offset)

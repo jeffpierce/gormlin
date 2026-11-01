@@ -84,6 +84,11 @@ func (e *Executor) publishOne(ctx context.Context, producer *conversation.WorkPr
 			captured, readErr = e.goalChildren.GoalExecutionForDAGWorkOrigin(ctx, enrollment.Producer.ResourceID, enrollment.Command.WorkOriginID)
 		} else {
 			captured, readErr = e.goalChildren.GoalExecutionForOperation(ctx, enrollment.Producer.ResourceID)
+			if readErr == nil && !captured.Selected {
+				// The parent operation may belong to an earlier process; the
+				// goal file's link to this child origin is the durable record.
+				captured, readErr = e.goalChildren.GoalExecutionForChildOrigin(ctx, enrollment.Producer.ResourceID, enrollment.Command.WorkOriginID)
+			}
 		}
 		if readErr != nil {
 			return at("read_goal_child_snapshot", readErr)

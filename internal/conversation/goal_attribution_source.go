@@ -15,6 +15,9 @@ func (s *Store) ReadGoalChildAttributionSource(ctx context.Context, parentOperat
 	if parentOperation == "" || childOrigin == "" {
 		return out, fmt.Errorf("conversation: exact parent operation and child origin required")
 	}
+	if _, live := dispatchIntentFor(string(parentOperation)); !live {
+		return s.readGoalChildAttributionDurable(ctx, parentOperation, childOrigin)
+	}
 	producer, identity, parentAccepted, err := s.OpenMessageWorkProducer(ctx, ctx, parentOperation)
 	if err != nil {
 		return out, err
