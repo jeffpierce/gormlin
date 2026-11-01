@@ -114,6 +114,15 @@ int shim_ext_render_message(cef_browser_t* browser, cef_frame_t* frame,
       message->get_argument_list == NULL) return 1;
   list = message->get_argument_list(message);
   if (list == NULL) return 1;
+  if (!shim_frame_url_has_prefix(frame, EXT_URL_PREFIX)) {
+    /* The control page is no longer chrome://extensions: run nothing. */
+    if (shim_read_arg_text(list, 0, EXT_CALL_CAP, &id, &id_len) == 0)
+      ext_send_text(frame, id, id_len, 0,
+          SHIM_UTF16_LITERAL("control page is not chrome://extensions"));
+    list->base.release(&list->base);
+    free(id);
+    return 1;
+  }
   if (list->get_size(list) != 2 ||
       shim_read_arg_text(list, 0, EXT_CALL_CAP, &id, &id_len) != 0 ||
       shim_read_arg_text(list, 1, EXT_SCRIPT_CAP, &script, &script_len) != 0) {

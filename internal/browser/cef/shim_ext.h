@@ -26,6 +26,7 @@ int shim_ext_browser_message(cef_browser_t* browser, cef_frame_t* frame,
     cef_process_id_t source, cef_process_message_t* message);
 void shim_ext_load_end(cef_browser_t* browser, cef_frame_t* frame, int handle);
 void shim_ext_dialog_install(cef_client_t* client);
+int shim_ext_is_control(int handle);
 
 /* shim_ext_render.c (renderer process): returns 1 when handled */
 int shim_ext_render_message(cef_browser_t* browser, cef_frame_t* frame,

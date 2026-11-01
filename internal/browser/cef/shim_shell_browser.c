@@ -55,8 +55,11 @@ static int same_main_frame(cef_browser_t* browser, cef_frame_t* frame) {
 static int live_shell(int handle, cef_browser_t* browser,
                       cef_frame_t* frame) {
   return handle == g_bound && shim_table_get(handle) != NULL &&
-         same_main_frame(browser, frame);
+         same_main_frame(browser, frame) &&
+         shim_frame_url_has_prefix(frame, SHELL_URL_PREFIX);
 }
+
+int shim_shell_is_bound(int handle) { return handle != 0 && handle == g_bound; }
 
 static int token_same(const unsigned short* renderer, int renderer_len,
                       const unsigned short* context, int context_len) {

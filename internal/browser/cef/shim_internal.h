@@ -120,6 +120,14 @@ extern void goCefShellActivated(int handle);
 extern void goCefShellRejected(int handle, int reason);
 extern void goCefShellRetired(int handle, int reason);
 int shim_shell_bind(int handle);
+int shim_shell_is_bound(int handle);
+extern void goCefNavigationRefused(int handle, int kind, const unsigned short* url, int url_len);
+extern void goCefExtMismatch(int handle, int where);
+#define SHELL_URL_PREFIX "gormlin://shell/"
+#define EXT_URL_PREFIX "chrome://extensions"
+int shim_utf16_has_prefix(const unsigned short* s, int len, const char* prefix);
+int shim_frame_url_has_prefix(cef_frame_t* frame, const char* prefix);
+unsigned long long shim_now_ms(void);
 void shim_shell_retire(int handle, int reason);
 void shim_shell_navigation(int handle);
 int shim_shell_post(int handle, const unsigned short* body, int len);

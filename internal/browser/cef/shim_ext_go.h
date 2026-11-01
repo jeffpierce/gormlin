@@ -10,7 +10,11 @@ int shim_ext_bind(int handle);
 
 /* Sends a script to the bound browser's main-frame page context. The result
  * comes back through goCefExtResult under call_id. 0 accepted, 1 the browser is
- * not bound or has no main frame, 2 the request is out of bounds. */
+ * not bound or has no main frame, 2 the request is out of bounds, 3 the main
+ * frame is no longer chrome://extensions. */
+/* Forgets the bound browser (and any armed folder) when it is handle. */
+void shim_ext_unbind(int handle);
+
 int shim_ext_run(const unsigned short* call_id, int call_len,
                  const unsigned short* script, int script_len);
 
