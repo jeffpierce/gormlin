@@ -101,7 +101,7 @@ export function WorkerRoster({ client, enabled, onOpenConversation, parentConver
   const waitingCount = model.rows.filter((row) => workerRosterWaitText(row.provider_wait, routeName)).length;
   const countLabel = model.loaded ? `${activeCount} active shown${waitingCount ? ` · ${waitingCount} waiting on provider` : ''}` : model.error ? 'Status unavailable' : 'Checking…';
   const rosterLabel = model.loaded ? `${title}, ${activeCount} active among ${model.rows.length} shown` : `${title}, ${countLabel}`;
-  const canStop = (row: WorkerRosterRow) => row.state === 'admitted' || Boolean(!row.finished_at && row.operation_id && ['unknown','queued','running','operator_wait','cancelling'].includes(row.state));
+  const canStop = (row: WorkerRosterRow) => row.state === 'admitted' || Boolean(!row.finished_at && row.operation_id && ['unavailable','queued','running','operator_wait','cancelling'].includes(row.state));
   const saveRename = async () => {
     if (!edit || !onRename) return;
     const title = edit.title.trim();

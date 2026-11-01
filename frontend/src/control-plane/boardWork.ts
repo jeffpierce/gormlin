@@ -68,7 +68,7 @@ export function conversationRows(ops: readonly ActiveConversationWork[], catalog
   });
 }
 
-const canStopChild = (row: WorkerRosterRow) => row.state === 'admitted' || Boolean(!row.finished_at && row.operation_id && ['unknown', 'queued', 'running', 'operator_wait', 'cancelling'].includes(row.state));
+const canStopChild = (row: WorkerRosterRow) => row.state === 'admitted' || Boolean(!row.finished_at && row.operation_id && ['unavailable', 'queued', 'running', 'operator_wait', 'cancelling'].includes(row.state));
 
 export function rosterRow(row: WorkerRosterRow): BoardRow {
   const dag = row.upstream !== undefined;

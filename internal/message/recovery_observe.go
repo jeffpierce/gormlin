@@ -115,7 +115,7 @@ func (a *Authority) observeAbandonedNative(ctx context.Context, c seam.Conversat
 	if err := store.SaveRecoveryObservation(ctx, c, attempt.OperationID, observation, view); err != nil {
 		return observation, view, err
 	}
-	a.log.Info("message: native local-abandon recovery inspected", "module", "message", "operation_id", attempt.OperationID, "observation_id", view.ObservationID, "provider_inspection", false, "remote_outcome", "unknown")
+	a.log.Info("message: native local-abandon recovery inspected", "module", "message", "operation_id", attempt.OperationID, "observation_id", view.ObservationID, "provider_inspection", false, "remote_outcome", "unobserved")
 	return observation, view, nil
 }
 

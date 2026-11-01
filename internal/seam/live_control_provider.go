@@ -24,7 +24,8 @@ const (
 	ProviderLiveRunning       ProviderLivePhase = "live"
 	ProviderLiveStopping      ProviderLivePhase = "stopping"
 	ProviderLiveTerminal      ProviderLivePhase = "terminal"
-	ProviderLiveUncertain     ProviderLivePhase = "uncertain"
+	ProviderLiveFailed        ProviderLivePhase = "failed"
+	ProviderLiveUnavailable   ProviderLivePhase = "unavailable"
 )
 
 // Snapshot returns a deep immutable copy and performs no I/O. Revision advances

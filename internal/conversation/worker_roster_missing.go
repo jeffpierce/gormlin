@@ -88,7 +88,7 @@ func readWorkerRosterMissingParentFacts(ctx context.Context, s *Store, admission
 }
 
 func observeRosterActivity(ctx context.Context, s *Store, row *seam.WorkerRosterRow) {
-	if row.State != seam.WorkerRosterUnknown || s.activityReader == nil {
+	if row.State != seam.WorkerRosterUnavailable || s.activityReader == nil {
 		return
 	}
 	snap, err := s.activityReader.ReadAgentWork(ctx, row.StandingAgentID)

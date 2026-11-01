@@ -11,7 +11,7 @@ import (
 type GlobalWorkCounts struct {
 	Running      int       `json:"running"`
 	Holds        int       `json:"holds"`
-	Uncertain    int       `json:"uncertain"`
+	Unobserved   int       `json:"unobserved"`
 	AsOf         time.Time `json:"as_of"`
 	Scope        string    `json:"scope"`
 	Completeness string    `json:"completeness"`

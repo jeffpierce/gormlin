@@ -22,8 +22,8 @@ func (s *Store) readCommandJobActivity(ctx context.Context) seam.CommandJobActiv
 }
 
 // observeCommandJobs counts running command jobs from their job files. A
-// running file with no matching live process is uncertain, never running.
-func (s *Store) observeCommandJobs(_ context.Context, activity seam.CommandJobActivitySnapshot) (running, holds, uncertain int, err error) {
+// running file with no matching live process is unobserved, never running.
+func (s *Store) observeCommandJobs(_ context.Context, activity seam.CommandJobActivitySnapshot) (running, holds, unobserved int, err error) {
 	jobs, err := s.homes.Jobs.List("command")
 	if err != nil {
 		return 0, 0, 0, fmt.Errorf("global work command-job read: %w", err)
@@ -50,14 +50,14 @@ func (s *Store) observeCommandJobs(_ context.Context, activity seam.CommandJobAc
 			}
 		}
 		if !activity.Available || activity.Closing || activity.Truncated || live == nil {
-			uncertain++
+			unobserved++
 			continue
 		}
 		if live.ProcessComplete || live.Shutdown {
-			uncertain++
+			unobserved++
 		} else {
 			running++
 		}
 	}
-	return running, holds, uncertain, nil
+	return running, holds, unobserved, nil
 }

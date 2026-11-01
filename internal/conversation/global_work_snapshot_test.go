@@ -43,11 +43,11 @@ func TestGlobalWorkCandidatesDriveOneActivityReadPerAgent(t *testing.T) {
 	}}
 	store := &Store{activityReader: probe, currentEndpoint: &endpoint}
 	activity := store.readGlobalWorkActivity(context.Background(), globalWorkAgentIDs(candidates))
-	running, holds, uncertain, observed := store.observeDispatch(candidates, activity)
+	running, holds, unobserved, observed := store.observeDispatch(candidates, activity)
 	if !reflect.DeepEqual(probe.calls, []seam.OpaqueID{"a", "b", "missing"}) {
 		t.Fatalf("activity calls = %v, want one ordered read per candidate agent", probe.calls)
 	}
-	if running != 2 || holds != 1 || uncertain != 1 || len(observed) != 3 {
-		t.Fatalf("running=%d holds=%d uncertain=%d observed=%d, want 2/1/1/3", running, holds, uncertain, len(observed))
+	if running != 2 || holds != 1 || unobserved != 1 || len(observed) != 3 {
+		t.Fatalf("running=%d holds=%d unobserved=%d observed=%d, want 2/1/1/3", running, holds, unobserved, len(observed))
 	}
 }

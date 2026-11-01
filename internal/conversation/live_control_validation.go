@@ -103,7 +103,7 @@ func liveControlStateRank(state string) int {
 		return 4
 	case seam.LiveControlDelivered, seam.LiveControlAcknowledged, seam.LiveControlRejected, seam.LiveControlDetached:
 		return 5
-	case seam.LiveControlTerminal, seam.LiveControlRefused, seam.LiveControlUncertain:
+	case seam.LiveControlTerminal, seam.LiveControlRefused, seam.LiveControlInterrupted:
 		return 6
 	default:
 		return 0
@@ -185,16 +185,16 @@ func liveControlTransitionAllowed(action seam.LiveControlAction, current, next s
 	case seam.LiveControlQueued:
 		return next == seam.LiveControlEffectReserved || next == seam.LiveControlRefused
 	case seam.LiveControlEffectReserved:
-		return next == seam.LiveControlDelivered || next == seam.LiveControlIssued || next == seam.LiveControlRejected || next == seam.LiveControlAcknowledged || next == seam.LiveControlTerminal || next == seam.LiveControlUncertain || next == seam.LiveControlRefused || next == seam.LiveControlDetached && action == seam.LiveControlDetach
+		return next == seam.LiveControlDelivered || next == seam.LiveControlIssued || next == seam.LiveControlRejected || next == seam.LiveControlAcknowledged || next == seam.LiveControlTerminal || next == seam.LiveControlInterrupted || next == seam.LiveControlRefused || next == seam.LiveControlDetached && action == seam.LiveControlDetach
 	case seam.LiveControlDelivered:
-		return next == seam.LiveControlDelivered || next == seam.LiveControlTerminal || next == seam.LiveControlUncertain
+		return next == seam.LiveControlDelivered || next == seam.LiveControlTerminal || next == seam.LiveControlInterrupted
 	case seam.LiveControlIssued:
-		return next == seam.LiveControlRejected || next == seam.LiveControlAcknowledged || next == seam.LiveControlTerminal || next == seam.LiveControlUncertain
+		return next == seam.LiveControlRejected || next == seam.LiveControlAcknowledged || next == seam.LiveControlTerminal || next == seam.LiveControlInterrupted
 	case seam.LiveControlRejected:
 		return next == seam.LiveControlTerminal
 	case seam.LiveControlAcknowledged:
-		return next == seam.LiveControlTerminal || next == seam.LiveControlUncertain
-	case seam.LiveControlUncertain:
+		return next == seam.LiveControlTerminal || next == seam.LiveControlInterrupted
+	case seam.LiveControlInterrupted:
 		return next == seam.LiveControlTerminal || next == seam.LiveControlDetached && action == seam.LiveControlDetach || next == seam.LiveControlRefused && action == seam.LiveControlDetach
 	default:
 		return false

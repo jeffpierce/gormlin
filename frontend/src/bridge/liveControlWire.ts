@@ -1,6 +1,6 @@
 export type LiveControlAction = 'stop' | 'steer' | 'detach';
 export type LiveProviderState = Readonly<{
-  participant_id: string; revision: number; phase: '' | 'pending_thread' | 'pending_turn' | 'live' | 'stopping' | 'terminal' | 'uncertain';
+  participant_id: string; revision: number; phase: '' | 'pending_thread' | 'pending_turn' | 'live' | 'stopping' | 'terminal' | 'failed' | 'unavailable';
   can_steer: boolean; can_interrupt: boolean; reason: string;
   provider_session: Readonly<Record<string, unknown>>;
 }>;

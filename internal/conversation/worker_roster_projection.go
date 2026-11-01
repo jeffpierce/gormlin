@@ -35,7 +35,7 @@ func projectRosterOperatorStop(row *seam.WorkerRosterRow, result *seam.Result, s
 		return
 	}
 	row.Reason = "operator_stop_requested"
-	if row.State != seam.WorkerRosterUnknown {
+	if row.State != seam.WorkerRosterUnavailable {
 		row.State = seam.WorkerRosterCancelling
 	}
 }

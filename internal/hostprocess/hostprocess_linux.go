@@ -58,18 +58,18 @@ func ValidCreationToken(token string) bool {
 }
 
 func Observe(ctx context.Context, id seam.HostProcessIdentity) seam.HostProcessObservation {
-	observed := seam.HostProcessObservation{State: "unknown", ObservedAt: time.Now().UTC()}
+	observed := seam.HostProcessObservation{State: "failed", ObservedAt: time.Now().UTC()}
 	if err := contextError(ctx); err != nil {
-		observed.Reason = "context_canceled"
+		observed.State, observed.Reason = "interrupted", "context_canceled"
 		return observed
 	}
 	if id.MachineID == "" || id.PID == 0 || id.CreationToken == "" {
-		observed.Reason = "identity_missing"
+		observed.State, observed.Reason = "unavailable", "identity_missing"
 		return observed
 	}
 	machine, err := machineFingerprint()
 	if contextError(ctx) != nil {
-		observed.Reason = "context_canceled"
+		observed.State, observed.Reason = "interrupted", "context_canceled"
 		return observed
 	}
 	if err != nil {
@@ -77,7 +77,7 @@ func Observe(ctx context.Context, id seam.HostProcessIdentity) seam.HostProcessO
 		return observed
 	}
 	if machine != id.MachineID {
-		observed.Reason = "foreign_machine"
+		observed.State, observed.Reason = "unavailable", "foreign_machine"
 		return observed
 	}
 	bootID, _, ok := parseCreationToken(id.CreationToken)
@@ -87,7 +87,7 @@ func Observe(ctx context.Context, id seam.HostProcessIdentity) seam.HostProcessO
 	}
 	currentBoot, err := readBootID()
 	if contextError(ctx) != nil {
-		observed.Reason = "context_canceled"
+		observed.State, observed.Reason = "interrupted", "context_canceled"
 		return observed
 	}
 	if err != nil {
@@ -100,15 +100,15 @@ func Observe(ctx context.Context, id seam.HostProcessIdentity) seam.HostProcessO
 	}
 	actual, present, err := processCreation(int(id.PID))
 	if contextError(ctx) != nil {
-		observed.Reason = "context_canceled"
+		observed.State, observed.Reason = "interrupted", "context_canceled"
 		return observed
 	}
 	if err != nil {
-		observed.Reason = "process_query_unknown"
+		observed.Reason = "process_query_failed"
 		return observed
 	}
 	if contextError(ctx) != nil {
-		observed.Reason = "context_canceled"
+		observed.State, observed.Reason = "interrupted", "context_canceled"
 		return observed
 	}
 	if !present {

@@ -120,7 +120,7 @@ function statusFact(rows: Row[]): string {
       queued: 'was queued', accepted: 'was accepted', admitted: 'was admitted', running: 'is running',
       starting: 'is starting', in_progress: 'is in progress', not_found: 'was not found', replay: 'recovered the saved result',
       terminal: 'reached a terminal state', interrupted_unknown: 'was interrupted; outcome is unknown',
-      released_uncertain: 'was released locally; remote outcome is unknown', requested: 'was requested',
+      released_unobserved: 'was released locally; remote outcome is unobserved', requested: 'was requested',
     };
     if (values[state]) return values[state];
   }
@@ -219,7 +219,7 @@ function specificResult(name: string, action: string, rows: Row[], rawArguments?
     const phase = text(rows[0] ?? null, 'action'); const reply = rows.find((item) => item.reply !== undefined);
     const inspection = rows.find((item) => item.observation_id !== undefined && item.remote_outcome !== undefined);
     if (reply && phase === 'inspect_native' && inspection) return `Native worker inspected; provider outcome ${words(text(inspection, 'remote_outcome'))}`;
-    if (reply && phase === 'abandon_native') return `Local recovery released; provider outcome ${words(text(rows.find((item) => item.remote_outcome !== undefined) ?? null, 'remote_outcome') || 'remains unknown')}`;
+    if (reply && phase === 'abandon_native') return `Local recovery released; provider outcome ${words(text(rows.find((item) => item.remote_outcome !== undefined) ?? null, 'remote_outcome') || 'was not reported')}`;
     if (reply && phase === 'retry_native') return 'Native worker retry was admitted; completion is not yet known';
     const state = statusFact(rows); if (state) return state;
   }

@@ -26,7 +26,7 @@ const (
 	LiveControlTerminal       = "terminal"
 	LiveControlDetached       = "detached"
 	LiveControlRefused        = "refused_no_effect"
-	LiveControlUncertain      = "uncertain"
+	LiveControlInterrupted    = "interrupted"
 	LiveControlRejected       = "rejected"
 )
 

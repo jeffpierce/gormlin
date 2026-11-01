@@ -42,7 +42,7 @@ func (r composedGlobalWorkReader) GlobalWorkCounts(ctx context.Context) (seam.Gl
 		case "queued", "running", "stopping":
 			counts.Running++
 		case "unknown":
-			counts.Uncertain++
+			counts.Unobserved++
 		}
 	}
 	return counts, nil

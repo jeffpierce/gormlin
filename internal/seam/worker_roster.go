@@ -9,9 +9,9 @@ const WorkerRosterSchema = "gormlin.worker.roster.read.v1"
 
 type WorkerRosterState string
 
-// Held and uncertain are terminal states, distinct from unknown live status.
+// Held and interrupted are terminal states, distinct from unavailable live status.
 const (
-	WorkerRosterUnknown      WorkerRosterState = "unknown"
+	WorkerRosterUnavailable  WorkerRosterState = "unavailable"
 	WorkerRosterAdmitted     WorkerRosterState = "admitted"
 	WorkerRosterQueued       WorkerRosterState = "queued"
 	WorkerRosterRunning      WorkerRosterState = "running"
@@ -21,7 +21,7 @@ const (
 	WorkerRosterFailed       WorkerRosterState = "failed"
 	WorkerRosterCancelled    WorkerRosterState = "cancelled"
 	WorkerRosterHeld         WorkerRosterState = "held"
-	WorkerRosterUncertain    WorkerRosterState = "uncertain"
+	WorkerRosterInterrupted  WorkerRosterState = "interrupted"
 )
 
 type WorkerRosterRow struct {

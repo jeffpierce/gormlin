@@ -11,7 +11,7 @@ export interface LiveClusterCounts {
  * the host's diagnostics could not be read. */
 export interface HostProblemCounts { readonly errors: number; readonly warnings: number }
 
-interface LiveClusterDisplayCounts extends LiveClusterCounts { readonly uncertain?: number; readonly as_of?: string; readonly scope?: string; readonly completeness?: string; }
+interface LiveClusterDisplayCounts extends LiveClusterCounts { readonly unobserved?: number; readonly as_of?: string; readonly scope?: string; readonly completeness?: string; }
 export interface LiveClusterProps {
   readonly counts?: LiveClusterDisplayCounts;
   readonly problems?: HostProblemCounts | null;
@@ -37,7 +37,7 @@ function ClusterChip({ count, state, className, word = state.word, onOpen }: Chi
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
 /** Errors first; warnings (logged degradations) show when nothing failed. */
-function unknownProblemsLabel(error?: string | null) {
+function problemsUnreadLabel(error?: string | null) {
   const cause = error?.trim().replace(/[.\s]+$/, '');
   return cause ? `Host problem count unavailable: ${cause}. Open Diagnostics.` : 'Host problem count not read yet. Open Diagnostics.';
 }
@@ -47,11 +47,11 @@ function ProblemChip({ problems, error, onOpen }: { readonly problems?: HostProb
   const errors = problems?.errors ?? 0;
   const warnings = problems?.warnings ?? 0;
   const [state, className, count, word] = !known
-    ? [stateFor('unknown'), 'gormlinLiveCluster__chip--unknown', undefined, 'errors'] as const
+    ? [error ? stateFor('failed') : stateFor('loading'), 'gormlinLiveCluster__chip--neutral', undefined, 'errors'] as const
     : errors > 0 ? [stateFor('failed'), 'gormlinLiveCluster__chip--failed', errors, plural(errors, 'error', 'errors')] as const
       : warnings > 0 ? [stateFor('temporarily-degraded'), 'gormlinLiveCluster__chip--holding', warnings, plural(warnings, 'warning', 'warnings')] as const
-        : [stateFor('healthy'), 'gormlinLiveCluster__chip--unknown', 0, 'errors'] as const;
-  const label = !known ? unknownProblemsLabel(error)
+        : [stateFor('healthy'), 'gormlinLiveCluster__chip--neutral', 0, 'errors'] as const;
+  const label = !known ? problemsUnreadLabel(error)
     : `${errors} ${plural(errors, 'host error', 'host errors')} and ${warnings} ${plural(warnings, 'warning', 'warnings')} not yet seen. Open Diagnostics.`;
   const body = <>
     <StatusIndicator state={state} inheritColor showWord={false} />
@@ -65,7 +65,7 @@ function ProblemChip({ problems, error, onOpen }: { readonly problems?: HostProb
 
 export function LiveCluster({ counts, problems, problemsError, onOpenDiagnostics, onOpenBoard }: LiveClusterProps) {
   return (
-    <div className="gormlinLiveCluster" role="group" aria-label={counts?.scope === 'host-active-work' ? `Host work items observed, as of ${counts.as_of ?? 'unknown'}` : 'Host work counts unavailable'}>
+    <div className="gormlinLiveCluster" role="group" aria-label={counts?.scope === 'host-active-work' ? `Host work items observed, as of ${counts.as_of ?? 'not reported'}` : 'Host work counts unavailable'}>
       <ClusterChip count={counts?.running} state={stateFor('running')} word="running" className="gormlinLiveCluster__chip--running" onOpen={onOpenBoard} />
       <ClusterChip count={counts?.holds} state={stateFor('holding')} word={counts?.holds === 1 ? 'hold' : 'holds'} className="gormlinLiveCluster__chip--holding" onOpen={onOpenBoard} />
       <ProblemChip problems={problems} error={problemsError} onOpen={onOpenDiagnostics} />

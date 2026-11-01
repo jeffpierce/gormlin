@@ -74,7 +74,7 @@ func (a *Authority) applyLiveControl(ctx context.Context, v *liveInvocation, han
 	case result.Issued && result.Reason == "steer_rejected":
 		result.State = seam.LiveControlRejected
 	case result.Issued:
-		result.State = seam.LiveControlUncertain
+		result.State = seam.LiveControlInterrupted
 	case err != nil:
 		result.State, result.NoEffect = seam.LiveControlRefused, true
 		if !reserved {
@@ -83,7 +83,7 @@ func (a *Authority) applyLiveControl(ctx context.Context, v *liveInvocation, han
 			result.Reason = "control_changed_before_issue"
 		}
 	default:
-		result.State = seam.LiveControlUncertain
+		result.State = seam.LiveControlInterrupted
 	}
 	return result
 }
