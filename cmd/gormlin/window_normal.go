@@ -228,7 +228,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		return nil, err
 	}
 	w.registerJobsSystemTools(d, normal)
-	jobResults, jobPublisher, err := commandJobResults(w.jobs, w.store)
+	jobResults, jobPublisher, err := commandJobResults(ctx, w.jobs, w.store)
 	if err != nil {
 		return nil, err
 	}

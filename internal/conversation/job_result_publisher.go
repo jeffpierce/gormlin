@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/jobs"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -70,7 +71,7 @@ func (p *JobResultPublisher) PublishJobResult(ctx context.Context, resultID seam
 		ParentWorkOriginID: parent.ParentWorkOriginID,
 		Source:             current, Destination: current,
 		Binding: parent.Binding, RouteModel: parent.RouteModel, ExpectedConfigRevision: currentRevision, Input: input,
-		InboxOrigin: "job", InboxSourceRef: "job " + string(record.Result.Source.JobID),
+		InboxOrigin: "job", InboxSourceRef: jobs.JobResultSourceRef(record.Result.Source.JobID),
 	}
 	producer, err := p.store.resultProducer(ctx, qualified)
 	if err != nil {

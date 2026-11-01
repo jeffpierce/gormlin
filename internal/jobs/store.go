@@ -14,7 +14,6 @@ import (
 	"log/slog"
 	"sort"
 	"sync"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/filestore"
 	"github.com/jeffpierce/gormlin/internal/homes"
@@ -29,9 +28,6 @@ const Kind = "command"
 type body struct {
 	Record seam.JobRecord  `json:"record"`
 	Waiter *seam.JobWaiter `json:"waiter,omitempty"`
-	// ResultDeliveredAt is set when the detached job's result was enrolled in
-	// the parent's inbox; the restart rebuild of the outbox skips such jobs.
-	ResultDeliveredAt time.Time `json:"result_delivered_at,omitzero"`
 }
 
 // Store serializes every read-modify-write of a command job file under mu.
