@@ -69,7 +69,7 @@ func (s *Store) qualifyPublication(ctx context.Context, id seam.DAGWorkerIdentit
 	if isFeedback {
 		return s.qualifyReviewOriginForItem(ctx, id, selectedItem)
 	}
-	target, err := s.workers.QualifyWorkerTarget(ctx, id)
+	target, err := s.qualifyDAGOrigin(ctx, id, false)
 	return target, "", err
 }
 
@@ -97,6 +97,11 @@ func restoreWorkerEndpoint(ctx context.Context, id seam.DAGWorkerIdentity) (seam
 		return seam.DAGWorkerIdentity{}, errors.New("review: retained worker endpoint identity is unavailable")
 	}
 	_, savedOrigin, savedEndpoint, err := joinDispatchEvidence(ctx, id.OperationID)
+	if isProcessMiss(err) {
+		// The endpoint is process memory; the DAG record qualifies the identity
+		// without it once the accepting process is gone.
+		return id, nil
+	}
 	if err != nil {
 		return seam.DAGWorkerIdentity{}, err
 	}
@@ -116,10 +121,6 @@ func (s *Store) qualifyReviewOriginForItem(ctx context.Context, id seam.DAGWorke
 	if s == nil || s.book == nil {
 		return target, "", errors.New("review: missing origin authority")
 	}
-	qualifier, ok := s.workers.(reviewOriginQualifier)
-	if !ok {
-		return target, "", errors.New("review: DAG review origin authority is unavailable")
-	}
 	resourceID, err := s.feedbackResourceID(ctx, id, selectedItem)
 	if err != nil {
 		if errors.Is(err, errNotFound) && selectedItem == "" {
@@ -127,7 +128,7 @@ func (s *Store) qualifyReviewOriginForItem(ctx context.Context, id seam.DAGWorke
 			if err != nil {
 				return target, "", err
 			}
-			target, err = qualifier.QualifyReviewOrigin(ctx, id)
+			target, err = s.qualifyDAGOrigin(ctx, id, true)
 			return target, "", err
 		}
 		return target, "", err
@@ -144,7 +145,7 @@ func (s *Store) qualifyReviewOriginForItem(ctx context.Context, id seam.DAGWorke
 	if err != nil {
 		return target, "", err
 	}
-	target, err = qualifier.QualifyReviewOrigin(ctx, root)
+	target, err = s.qualifyDAGOrigin(ctx, root, true)
 	if err != nil {
 		return target, "", err
 	}
@@ -167,6 +168,12 @@ func (s *Store) qualifyReviewOriginForItem(ctx context.Context, id seam.DAGWorke
 	}
 	if parentState != "changes_requested" {
 		return target, "", errors.New("review: feedback proposal has no retained request for changes")
+	}
+	if !s.operationLive(ctx, id.OperationID) {
+		// The feedback turn's acceptance and inbox item were process memory. The
+		// retained resource and the DAG record above already prove this proposal's
+		// lineage; the live acceptance proof applies only to a turn in flight.
+		return target, resource.Command.ProposalID, nil
 	}
 	return qualifyFeedbackAcceptance(ctx, s, id, selectedItem, resource, target)
 }
