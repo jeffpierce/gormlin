@@ -39,7 +39,7 @@ const occurrenceLabel = (o: HeartbeatOccurrence): string => {
     case 'operator_released': return 'Released by operator';
     case 'failed': return cause ? `Failed — ${cause}` : 'Failed';
     case 'cancelled': return cause ? `Cancelled — ${cause}` : 'Cancelled';
-    case 'uncertain': return cause ? `Outcome uncertain — ${cause}` : 'Outcome uncertain';
+    case 'interrupted': return cause ? `Interrupted — ${cause}` : 'Interrupted';
     case 'held': return cause ? `Held — ${cause}` : 'Held';
     default: return executionLabel(o) ?? (o.state === 'enrolled' ? 'Awaiting execution observation' : o.state === 'pending' ? 'Pending admission' : 'Held');
   }
@@ -242,7 +242,7 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
     {status && <p role="status">{status}</p>}
     <div className="heartbeat__actions"><button type="button" disabled={busy} onClick={() => { setError(null); void observe(); }}>Refresh heartbeats</button></div>
     {schedules === null ? <p>{readError ? 'Refresh to try reading saved heartbeats again.' : 'Reading saved heartbeats…'}</p> : schedules.length === 0 ? <p>No heartbeats configured for this agent.</p> : schedules.map((s) => { const holdReason = activeHoldReason(s, history[s.schedule_id]?.occurrences); return <article key={s.schedule_id} className="heartbeat__schedule">
-      <div className="heartbeat__heading"><StatusIndicator state={holdReason ? stateFor('holding') : stateFor('unknown')} showWord={false} /><strong>{!s.enabled ? (s.paused_by === 'pause_all' ? 'Paused by Pause all' : 'Paused') : 'Enabled'}</strong><span>{timingLabel(s)}</span></div>
+      <div className="heartbeat__heading"><StatusIndicator state={holdReason ? stateFor('holding') : s.enabled ? stateFor('healthy') : stateFor('unavailable')} showWord={false} /><strong>{!s.enabled ? (s.paused_by === 'pause_all' ? 'Paused by Pause all' : 'Paused') : 'Enabled'}</strong><span>{timingLabel(s)}</span></div>
       <p>{!s.enabled ? 'Saved due time' : 'Next due'}: {when(s.next_due_at)}</p>
       <HeartbeatScheduleReadback schedule={s} />
       <p className="heartbeat__prompt">{s.prompt.blocks.map((b) => b.text ?? '').join('\n')}</p>

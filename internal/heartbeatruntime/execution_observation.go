@@ -25,7 +25,7 @@ func terminalExecution(outcome seam.Outcome) (string, bool) {
 	case seam.OutcomeHeld:
 		return "held", true
 	case seam.OutcomeUncertain:
-		return "uncertain", true
+		return "interrupted", true
 	default:
 		return "", false
 	}
@@ -48,8 +48,20 @@ func exactActivity(snapshot seam.AgentActivitySnapshot, accepted seam.Accepted, 
 	return seam.ActiveWorkItem{}, false
 }
 
-func (s *Service) unknownExecution(occurrence seam.HeartbeatOccurrence, now time.Time, reason string, accepted *seam.Accepted) *seam.HeartbeatExecutionObservation {
-	out := executionObservation("unknown", reason, now)
+// boundedRaw carries a provider/wire value outside the closed set verbatim,
+// bounded to 64 bytes, so the reason names what was actually observed.
+func boundedRaw(value string) string {
+	if len(value) > 64 {
+		return value[:64]
+	}
+	return value
+}
+
+// unobservedExecution reports why the execution could not be observed: the
+// source was absent ("unavailable"), only partly visible ("partial"), or the
+// read or its value failed ("observation_failed"). The reason names the cause.
+func (s *Service) unobservedExecution(occurrence seam.HeartbeatOccurrence, state string, now time.Time, reason string, accepted *seam.Accepted) *seam.HeartbeatExecutionObservation {
+	out := executionObservation(state, reason, now)
 	if accepted != nil {
 		out.OperationID = accepted.OperationID
 	}
@@ -69,7 +81,7 @@ func (s *Service) observeOccurrenceExecution(ctx context.Context, occurrence sea
 	}
 	producer, err := s.occurrenceProducer(s.Lifetime, occurrence)
 	if err != nil {
-		return s.unknownExecution(occurrence, now, "producer_unavailable", nil)
+		return s.unobservedExecution(occurrence, "unavailable", now, "producer_unavailable", nil)
 	}
 	var activity seam.AgentActivitySnapshot
 	activityErr := errors.New("heartbeat: activity unavailable")
@@ -78,7 +90,7 @@ func (s *Service) observeOccurrenceExecution(ctx context.Context, occurrence sea
 	}
 	view, executionErr := s.Conversations.ReadInboxWake(ctx, producer, occurrence.WakeOriginID)
 	if executionErr != nil {
-		return s.unknownExecution(occurrence, now, "execution_read_failed", nil)
+		return s.unobservedExecution(occurrence, "observation_failed", now, "execution_read_failed", nil)
 	}
 	accepted := view.Accepted
 	if result := view.Result; result != nil {
@@ -87,21 +99,21 @@ func (s *Service) observeOccurrenceExecution(ctx context.Context, occurrence sea
 			out.OperationID, out.ReceiptID = result.OperationID, result.ReceiptID
 			return out
 		}
-		return s.unknownExecution(occurrence, now, "invalid_result_outcome", accepted)
+		return s.unobservedExecution(occurrence, "observation_failed", now, "result_outcome_"+boundedRaw(string(result.Outcome)), accepted)
 	}
 	if accepted != nil {
 		if accepted.State != seam.AcceptanceAccepted {
-			return s.unknownExecution(occurrence, now, "inbox_acceptance_not_accepted", accepted)
+			return s.unobservedExecution(occurrence, "unavailable", now, "inbox_acceptance_"+boundedRaw(string(accepted.State)), accepted)
 		}
 		if activityErr != nil || !activity.Available || activity.Closing {
-			return s.unknownExecution(occurrence, now, "activity_unavailable", accepted)
+			return s.unobservedExecution(occurrence, "unavailable", now, "activity_unavailable", accepted)
 		}
 		item, found := exactActivity(activity, *accepted, occurrence.Destination)
 		if !found {
 			if activity.Truncated {
-				return s.unknownExecution(occurrence, now, "activity_truncated", accepted)
+				return s.unobservedExecution(occurrence, "partial", now, "activity_truncated", accepted)
 			}
-			return s.unknownExecution(occurrence, now, "activity_missing", accepted)
+			return s.unobservedExecution(occurrence, "unavailable", now, "activity_missing", accepted)
 		}
 		switch item.State {
 		case seam.ActiveWorkQueued, seam.ActiveWorkRunning, seam.ActiveWorkOperatorWait, seam.ActiveWorkCancelling:
@@ -109,7 +121,7 @@ func (s *Service) observeOccurrenceExecution(ctx context.Context, occurrence sea
 			out.OperationID = accepted.OperationID
 			return out
 		default:
-			return s.unknownExecution(occurrence, now, "activity_state_invalid", accepted)
+			return s.unobservedExecution(occurrence, "observation_failed", now, "activity_state_"+boundedRaw(string(item.State)), accepted)
 		}
 	}
 	// These are delivery observations, not operation outcomes. Keep the
@@ -129,10 +141,10 @@ func (s *Service) observeOccurrenceExecution(ctx context.Context, occurrence sea
 		out.OperationID, out.ReceiptID = stop.OperationID, stop.ReceiptID
 		return out
 	} else if stopErr != nil {
-		return s.unknownExecution(occurrence, now, "wake_stop_read_failed", nil)
+		return s.unobservedExecution(occurrence, "observation_failed", now, "wake_stop_read_failed", nil)
 	}
 	if view.Item.State == "pending" {
 		return executionObservation("enrolled", "awaiting_inbox_batch", now)
 	}
-	return s.unknownExecution(occurrence, now, "inbox_not_accepted", nil)
+	return s.unobservedExecution(occurrence, "unavailable", now, "inbox_item_"+boundedRaw(view.Item.State), nil)
 }

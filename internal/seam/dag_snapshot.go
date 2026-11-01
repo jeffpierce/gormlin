@@ -92,14 +92,14 @@ type DAGSnapshot struct {
 
 // Counts describe observed task states, not estimated effort or tool steps.
 type DAGTaskCounts struct {
-	Total     int `json:"total"`
-	Completed int `json:"completed"`
-	Active    int `json:"active"`
-	Held      int `json:"held"`
-	Failed    int `json:"failed"`
-	Cancelled int `json:"cancelled"`
-	Pending   int `json:"pending"`
-	Unknown   int `json:"unknown"`
+	Total       int `json:"total"`
+	Completed   int `json:"completed"`
+	Active      int `json:"active"`
+	Held        int `json:"held"`
+	Failed      int `json:"failed"`
+	Cancelled   int `json:"cancelled"`
+	Pending     int `json:"pending"`
+	Interrupted int `json:"interrupted"`
 }
 
 // Definition metadata is current at ConfigurationRevision, not historical intent.

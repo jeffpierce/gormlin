@@ -43,7 +43,7 @@ func (a *Authority) executeCancel(admission seam.JobCancelAdmission) {
 			a.finishActions(current)
 			return
 		}
-		a.action(job, action.Receipt.CommandID, seam.JobActionUncertain, "owned_process_unavailable")
+		a.action(job, action.Receipt.CommandID, seam.JobActionUnavailable, "owned_process_unavailable")
 		return
 	}
 	e.launchCancel() // Stops creation only if native creation has not happened.
@@ -117,7 +117,7 @@ func (a *Authority) finishActions(job seam.JobRecord) {
 		a.recordError(&execution{job: job}, "read_pending_actions", err)
 		return
 	}
-	state, reason := seam.JobActionUncertain, "job_outcome_uncertain"
+	state, reason := seam.JobActionInterrupted, "job_outcome_interrupted"
 	if job.Outcome == seam.JobCancelled {
 		state, reason = seam.JobActionStopped, "job_cancelled_group_stopped"
 		if job.Process == nil {

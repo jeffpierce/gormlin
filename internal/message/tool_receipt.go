@@ -55,7 +55,7 @@ func toolReceiptFailure(toolName string, result tools.ToolResult) (string, strin
 			if fields.Error != "" {
 				message = fields.Error
 				cause = fields.Error
-			} else if (fields.Outcome == "cancelled" || fields.Outcome == "interrupted_unknown") && fields.ReasonCode != "" {
+			} else if (fields.Outcome == "cancelled" || fields.Outcome == "interrupted") && fields.ReasonCode != "" {
 				// A stopped or deadline-killed job's exit status is the kill's, not the cause.
 				message = "job " + fields.Outcome + ": " + fields.ReasonCode
 				cause = message

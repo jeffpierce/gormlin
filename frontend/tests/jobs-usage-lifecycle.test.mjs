@@ -33,7 +33,7 @@ test('selected running Jobs attempt refreshes to settled usage without a task re
   assert.deepEqual(h.requests[0].query, { filter: { conversation_id: scope.conversationId }, window_start: scope.since,
     window_end: '2026-10-18T10:39:40.326Z', limit: 25 });
   h.requests[0].resolve(reply()); await flush();
-  assert.equal(jobsUsageCoverageState(h.latest()), 'unknown');
+  assert.equal(jobsUsageCoverageState(h.latest()), 'no-data');
   await h.advance(5000); assert.equal(h.requests.length, 2);
   h.reader.update({ ...scope, active: false, lifecycle: scope.lifecycle.replace('running', 'completed:ffe13cd66745641b93cf9784ed2aeec9') });
   assert.equal(h.requests.length, 2, 'terminal invalidation waits behind the outstanding active read');
@@ -57,7 +57,7 @@ test('terminal follow-through catches late usage, then stops even if a final obs
     if (index < 3) await h.advance(5000);
   }
   assert.equal(h.requests.length, 4); assert.equal(h.timers.size, 0);
-  assert.equal(jobsUsageCoverageState(h.latest()), 'unknown');
+  assert.equal(jobsUsageCoverageState(h.latest()), 'no-data');
   h.reader.dispose();
   const late = harness(); late.reader.update({ ...scope, active: false, lifecycle: 'completed' });
   late.requests[0].resolve(reply(1, 1)); await flush(); await late.advance(5000);

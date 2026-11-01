@@ -26,16 +26,23 @@ func (e *OrphanError) OrphanRecoveryReason() string {
 	return e.Reason
 }
 
-func safeReason(reason string) string {
-	if reason == "" {
-		return "unknown"
+// identityReason names why the root identity could not be established: the
+// observer's reason when it gave one, else the raw observed state. Characters
+// outside [a-z0-9_] are replaced and the value is bounded to 64 bytes.
+func identityReason(o seam.HostProcessObservation) string {
+	value := o.Reason
+	if value == "" {
+		value = o.State
 	}
-	for _, char := range reason {
+	out := make([]byte, 0, len(value))
+	for i := 0; i < len(value) && i < 64; i++ {
+		char := value[i]
 		if (char < 'a' || char > 'z') && (char < '0' || char > '9') && char != '_' {
-			return "unknown"
+			char = '_'
 		}
+		out = append(out, char)
 	}
-	return reason
+	return string(out)
 }
 
 func validProcessIdentity(id seam.HostProcessIdentity) bool {

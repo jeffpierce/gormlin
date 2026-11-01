@@ -14,9 +14,9 @@ export function DAGJobsTally({ progress }: DAGJobsTallyProps) {
     ['failed', progress?.failed, stateFor('failed')],
     ['pending', progress?.pending, stateFor('pending')],
     ...(progress && (progress.cancelled !== 0 || progress.cancelled === undefined) ? [['cancelled', progress.cancelled, stateFor('cancelled')] as const] : []),
-    ...(progress && (progress.unknown !== 0 || progress.unknown === undefined) ? [['unknown', progress.unknown, stateFor('unknown')] as const] : []),
+    ...(progress && (progress.interrupted !== 0 || progress.interrupted === undefined) ? [['interrupted', progress.interrupted, stateFor('failed')] as const] : []),
   ];
-  const completeCounts = `Task counts: running ${count(progress?.active)}, completed ${count(progress?.completed)}, holding ${count(progress?.held)}, failed ${count(progress?.failed)}, pending ${count(progress?.pending)}, cancelled ${count(progress?.cancelled)}, unknown ${count(progress?.unknown)}.`;
+  const completeCounts = `Task counts: running ${count(progress?.active)}, completed ${count(progress?.completed)}, holding ${count(progress?.held)}, failed ${count(progress?.failed)}, pending ${count(progress?.pending)}, cancelled ${count(progress?.cancelled)}, interrupted ${count(progress?.interrupted)}.`;
   return <div className="dagJobs__tally" role="group" aria-label={completeCounts}>
     {items.map(([label, value, state]) => <span className="dagJobs__tallyItem" key={label}><StatusIndicator state={state} showWord={false} />{count(value)} {label}</span>)}
   </div>;

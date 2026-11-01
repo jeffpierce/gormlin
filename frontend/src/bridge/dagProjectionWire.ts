@@ -12,8 +12,8 @@ export function parseTaskCounts(value: unknown): DAGTaskCounts {
   const x = record(value, 'DAG task counts');
   const out = { total: count(x.total, 'total'), completed: count(x.completed, 'completed'),
     active: count(x.active, 'active'), held: count(x.held, 'held'), failed: count(x.failed, 'failed'),
-    cancelled: count(x.cancelled, 'cancelled'), pending: count(x.pending, 'pending'), unknown: count(x.unknown, 'unknown') };
-  if (out.completed + out.active + out.held + out.failed + out.cancelled + out.pending + out.unknown !== out.total) {
+    cancelled: count(x.cancelled, 'cancelled'), pending: count(x.pending, 'pending'), interrupted: count(x.interrupted, 'interrupted') };
+  if (out.completed + out.active + out.held + out.failed + out.cancelled + out.pending + out.interrupted !== out.total) {
     throw new Error('Malformed DAG task counts: categories do not match the total.');
   }
   return out;

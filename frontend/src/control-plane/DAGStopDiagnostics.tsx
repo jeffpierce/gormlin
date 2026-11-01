@@ -4,8 +4,8 @@ import type { DAGMutation, DAGRunSnapshot, DAGRunStopCommand, DAGRunSummary } fr
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
 
-type RequestState = 'idle' | 'captured' | 'pending' | 'accepted' | 'refused' | 'uncertain';
-type FailureInfo = { readonly code: string; readonly message: string; readonly uncertain: boolean };
+type RequestState = 'idle' | 'captured' | 'pending' | 'accepted' | 'refused' | 'unanswered';
+type FailureInfo = { readonly code: string; readonly message: string; readonly unanswered: boolean };
 
 /** Same run-state vocabulary mapping DAGRuns.tsx uses; kept local since this
  * panel reads DAGRunSnapshot.state independently of the DAGRuns query. */
@@ -15,7 +15,7 @@ function runStateIndicator(value: DAGRunSnapshot['state']) {
   if (value === 'failed') return stateFor('failed');
   if (value === 'cancelled') return stateFor('cancelled');
   if (value === 'held') return stateFor('holding');
-  if (value === 'uncertain') return stateFor('unknown');
+  if (value === 'uncertain') return stateFor('failed');
   return stateFor('pending');
 }
 
@@ -27,9 +27,9 @@ const terminalStates = new Set(['completed', 'failed', 'cancelled']);
 
 function failureInfo(error: unknown): FailureInfo {
   const value = typeof error === 'object' && error !== null ? error as { code?: unknown; message?: unknown } : {};
-  const code = typeof value.code === 'string' && value.code ? value.code : 'UNKNOWN';
+  const code = typeof value.code === 'string' && value.code ? value.code : '';
   const message = typeof value.message === 'string' && value.message ? value.message : 'The host did not return a typed Stop result.';
-  return { code, message, uncertain: !definitiveCodes.has(code) };
+  return { code, message, unanswered: !definitiveCodes.has(code) };
 }
 
 function runLabel(run: DAGRunSummary): string {
@@ -97,7 +97,7 @@ export function DAGStopDiagnostics({ client }: DAGStopDiagnosticsProps) {
   }, [open, refresh]);
 
   const currentCaptureReason = captureReason(currentRun, selectedRunID, loading, loadError);
-  const requestLocked = requestState === 'pending' || requestState === 'uncertain';
+  const requestLocked = requestState === 'pending' || requestState === 'unanswered';
   const captureDisabled = loading || requestLocked || currentCaptureReason !== null;
   const capture = useCallback(() => {
     if (captureDisabled) return;
@@ -117,8 +117,8 @@ export function DAGStopDiagnostics({ client }: DAGStopDiagnosticsProps) {
       setReceipt(next); setReplayCommand(command); setRequestState('accepted');
     } catch (error: unknown) {
       const info = failureInfo(error); setRequestError(info);
-      setRequestState(info.uncertain ? 'uncertain' : 'refused');
-      setReplayCommand(info.uncertain ? command : null);
+      setRequestState(info.unanswered ? 'unanswered' : 'refused');
+      setReplayCommand(info.unanswered ? command : null);
     } finally {
       void refresh(false);
     }
@@ -151,14 +151,14 @@ export function DAGStopDiagnostics({ client }: DAGStopDiagnosticsProps) {
         <button type="button" onClick={capture} disabled={captureDisabled}>{captured ? 'Replace captured request' : 'Capture observed Stop request'}</button>
         {currentCaptureReason && !loading && <p role="status">{currentCaptureReason}</p>}
         {captureError && <p role="alert">{captureError}</p>}
-        {captured && <dl><dt>Frozen command</dt><dd><code>{captured.command_id}</code></dd><dt>Frozen run</dt><dd><code>{captured.run_id}</code></dd><dt>Frozen revision</dt><dd>{captured.expected_run_revision}</dd><dt>Captured</dt><dd>{capturedAt ? new Date(capturedAt).toLocaleString() : 'unknown'}</dd></dl>}
+        {captured && <dl><dt>Frozen command</dt><dd><code>{captured.command_id}</code></dd><dt>Frozen run</dt><dd><code>{captured.run_id}</code></dd><dt>Frozen revision</dt><dd>{captured.expected_run_revision}</dd><dt>Captured</dt><dd>{capturedAt ? new Date(capturedAt).toLocaleString() : 'not captured'}</dd></dl>}
         {captured && currentRun && captured.run_id === currentRun.run_id && captured.expected_run_revision !== currentRun.revision && <p role="status">The current observation is revision {currentRun.revision}; the captured request remains revision {captured.expected_run_revision}.</p>}
       </div>
       {captured && <div className="dagStopDiagnostics__request">
         <button type="button" onClick={requestStop} disabled={requestState !== 'captured'}>Request Stop at captured revision</button>
         {replayCommand && <button type="button" onClick={replayStop} disabled={requestState === 'pending'}>Check original Stop command</button>}
-        <p>Request state: <strong>{requestState}</strong>{requestState === 'uncertain' ? ' · effect and reply are unknown; replay the exact command.' : ''}</p>
-        {requestError && <p role="alert">Stop {requestState === 'uncertain' ? 'reply is uncertain' : 'was refused'}: <code>{requestError.code}</code> {requestError.message}</p>}
+        <p>Request state: <strong>{requestState}</strong>{requestState === 'unanswered' ? ' · effect and reply were not observed; replay the exact command.' : ''}</p>
+        {requestError && <p role="alert">Stop {requestState === 'unanswered' ? 'received no reply' : 'was refused'}: {requestError.code && <code>{requestError.code}</code>} {requestError.message}</p>}
         {receipt && <dl><dt>Disposition</dt><dd>{receipt.disposition}</dd><dt>Receipt</dt><dd><code>{receipt.receipt_id}</code></dd><dt>Catalog revision</dt><dd>{receipt.revision}</dd></dl>}
       </div>}
     </div>}

@@ -89,19 +89,22 @@ func boundedError(err error) string {
 		return ""
 	}
 	stage := errorStage(err)
+	if stage != "" {
+		stage = "stage=" + stage + " "
+	}
 	var typed seam.TypedError
 	if errors.As(err, &typed) {
 		cause := typed.UnderlyingCause.Type
 		if cause == "" {
 			cause = typed.UnderlyingCause.Source
 		}
-		return trim(fmt.Sprintf("stage=%s code=%s cause=%s", stage, typed.Code, cause), 256)
+		return trim(fmt.Sprintf("%scode=%s cause=%s", stage, typed.Code, cause), 256)
 	}
 	var coded interface{ Code() int }
 	if errors.As(err, &coded) {
-		return trim(fmt.Sprintf("stage=%s type=%T code=%d", stage, coded, coded.Code()), 256)
+		return trim(fmt.Sprintf("%stype=%T code=%d", stage, coded, coded.Code()), 256)
 	}
-	return trim(fmt.Sprintf("stage=%s type=%T", stage, innermostError(err)), 256)
+	return trim(fmt.Sprintf("%stype=%T", stage, innermostError(err)), 256)
 }
 
 func innermostError(err error) error {
@@ -141,13 +144,6 @@ func protocol(cause string) error {
 		Retryability: seam.RetryNever, Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone,
 		Presentation:    seam.PresentationPolicyHold,
 		UnderlyingCause: seam.UnderlyingCause{Source: "internal/workexecution", Type: cause}}
-}
-
-func boundedTyped(err *seam.TypedError) string {
-	if err == nil {
-		return "unknown"
-	}
-	return trim(fmt.Sprintf("%s:%s", err.Code, err.UnderlyingCause.Type), 256)
 }
 
 func trim(value string, limit int) string {

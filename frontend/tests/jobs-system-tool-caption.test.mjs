@@ -52,7 +52,7 @@ test('background exec jobs retain their separate action and result decoding', ()
 // already carried these fields; no effective-result/read-table wire is needed.
 const statusResult = { schema_version: 'gormlin.dag.snapshot.v1', revision: 75,
   run: { run_id: 'd66b2807b01b14cf62d668f96fa44abc', title: 'GOAL91_JOBS', state: 'completed', revision: 5,
-    progress: { total: 1, completed: 1, active: 0, held: 0, failed: 0, cancelled: 0, pending: 0, unknown: 0 },
+    progress: { total: 1, completed: 1, active: 0, held: 0, failed: 0, cancelled: 0, pending: 0, interrupted: 0 },
     tasks: [{ task_id: '55a4a4b40851d7e826d0f35b6070c68d', state: 'completed', spec: { key: 'root', title: 'GOAL91 root' } }] },
   runs: [], has_more: false };
 const statusCall = { ...call, toolCallId: 'toolu_01DdJ2jQn4P4K6oaxASjtmjB',

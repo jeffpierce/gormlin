@@ -86,10 +86,11 @@ export function createJobsUsageReader(client: UsageSummaryClient, publish: (read
   };
 }
 
-export function jobsUsageCoverageState({ reply, error }: JobsUsageReading): 'unknown' | 'unavailable' | 'stale' | 'applied' {
+export function jobsUsageCoverageState({ reply, error, loading }: JobsUsageReading): 'loading' | 'no-data' | 'unavailable' | 'stale' | 'applied' {
   if (error) return reply ? 'stale' : 'unavailable';
-  if (!reply || reply.totals.attempts === 0) return 'unknown';
-  if (reply.totals.unknown_attempts > 0) return 'unknown';
+  if (!reply) return loading ? 'loading' : 'no-data';
+  if (reply.totals.attempts === 0) return 'no-data';
+  if (reply.totals.unknown_attempts > 0) return 'stale';
   if (reply.totals.partial_attempts > 0) return 'stale';
   return 'applied';
 }

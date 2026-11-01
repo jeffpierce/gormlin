@@ -17,16 +17,16 @@ export const runTerminal = new Set(['complete', 'completed', 'failed', 'canceled
 
 export const indicator = (state: string): PresentationState => {
   if (state === 'held') return stateFor('holding');
-  if (state === 'uncertain') return stateFor('unknown');
+  if (state === 'uncertain') return stateFor('failed');
   if (state === 'ready') return stateFor('pending');
   if (state === 'planning' || state === 'awaiting_approval') return stateFor('pending');
   if (state === 'pending' || state === 'running' || state === 'completed' || state === 'failed' || state === 'cancelled') return stateFor(state);
-  return stateFor('unknown');
+  return stateFor('unavailable');
 };
 
 export const runStateLabel = (state: string): string => {
   const label = ({ pending: 'Pending', planning: 'Planning', awaiting_approval: 'Awaiting approval', running: 'Running', complete: 'Complete', completed: 'Complete', failed: 'Failed', canceled: 'Canceled', cancelled: 'Canceled' } as Record<string, string>)[state];
-  return label ?? (state || 'Unknown');
+  return label ?? (state || 'No state');
 };
 
 export const count = (value: number | undefined): string => (value === undefined ? '—' : String(value));

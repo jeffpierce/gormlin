@@ -78,12 +78,12 @@ func validOutcome(o seam.JobOutcome) bool {
 
 func validActionState(s seam.JobActionState) bool {
 	return s == seam.JobActionAdmitted || s == seam.JobActionRequested || s == seam.JobActionStopped ||
-		s == seam.JobActionCompleted || s == seam.JobActionFailed || s == seam.JobActionUncertain ||
+		s == seam.JobActionCompleted || s == seam.JobActionFailed || s == seam.JobActionInterrupted || s == seam.JobActionUnavailable ||
 		s == seam.JobActionDetached || s == seam.JobActionCompletedBeforeDetach
 }
 
 func actionFinal(s seam.JobActionState) bool {
-	return s == seam.JobActionStopped || s == seam.JobActionCompleted || s == seam.JobActionFailed || s == seam.JobActionUncertain || s == seam.JobActionDetached || s == seam.JobActionCompletedBeforeDetach
+	return s == seam.JobActionStopped || s == seam.JobActionCompleted || s == seam.JobActionFailed || s == seam.JobActionInterrupted || s == seam.JobActionUnavailable || s == seam.JobActionDetached || s == seam.JobActionCompletedBeforeDetach
 }
 
 func actionTransition(from, to seam.JobActionState) bool {
