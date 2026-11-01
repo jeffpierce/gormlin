@@ -133,6 +133,9 @@ func (s *Shell) AttachCEFShell(ctx context.Context, log *slog.Logger, shellURL s
 		"content_handle", contentHandle, "native_window", fmt.Sprintf("0x%x", nativeHandle),
 		"pending_shell_url", RedactNavigationURL(shellURL))
 	go s.watchCEFWindow(host)
+	if err := s.startTray(); err != nil {
+		log.Warn("shell menu-bar item unavailable", "module", "shell", "cause", err)
+	}
 	return host, shellHandle, nil
 }
 
