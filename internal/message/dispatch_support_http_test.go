@@ -18,7 +18,7 @@ func TestObservedHTTPRejectionDoesNotBecomeLostStream(t *testing.T) {
 		t.Fatalf("observed HTTP 400: %s/%s", outcome, phase)
 	}
 	outcome, phase = classifyTerminal("", errors.New("stream ended without a terminal"), nil)
-	if outcome != seam.OutcomeUncertain || phase != seam.PhaseStream {
+	if outcome != seam.OutcomeInterrupted || phase != seam.PhaseStream {
 		t.Fatalf("unframed stream: %s/%s", outcome, phase)
 	}
 }
@@ -43,7 +43,7 @@ func TestAdapterPreflightNoEffectIsFailedNotLostStream(t *testing.T) {
 		t.Fatalf("typed local credential failure became ambiguous: %+v", preserved)
 	}
 	result, phase = classifyDispatchTerminal(out, errors.New("effect uncertain"), nil, true)
-	if result != seam.OutcomeUncertain || phase != seam.PhaseStream {
+	if result != seam.OutcomeInterrupted || phase != seam.PhaseStream {
 		t.Fatalf("possible effect lost uncertainty: %s/%s", result, phase)
 	}
 }

@@ -17,7 +17,7 @@ function coordinate(value: unknown): DAGConversationCoordinate {
 }
 function observation(value: unknown, resultId: string): ChildResultObservation {
   const row = object(value); const source = object(row.source);
-  if (row.schema_version !== 'gormlin.work.child-result.v1' || id(row.result_id) !== resultId || !['completed', 'failed', 'cancelled', 'held', 'uncertain'].includes(String(row.outcome))) throw new Error('The child-result reply does not match the requested result.');
+  if (row.schema_version !== 'gormlin.work.child-result.v1' || id(row.result_id) !== resultId || !['completed', 'failed', 'cancelled', 'held', 'interrupted'].includes(String(row.outcome))) throw new Error('The child-result reply does not match the requested result.');
   return { ...row, schema_version: 'gormlin.work.child-result.v1', result_id: resultId,
     receipt_id: id(row.receipt_id), child_work_origin_id: id(row.child_work_origin_id), child: coordinate(row.child), parent: coordinate(row.parent),
     source: { ...source, kind: id(source.kind), operation_id: id(source.operation_id), receipt_id: id(source.receipt_id) },

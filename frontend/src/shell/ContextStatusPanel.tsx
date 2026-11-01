@@ -92,7 +92,7 @@ export function useContextStatusPanel({ client, conversation, onSendIntent, onOp
     }
     if (item?.state === 'delivered' && item.operation_id) {
       const operation = conversation.operations.find((candidate) => candidate.operationId === item.operation_id);
-      if (operation && ['completed', 'cancelled', 'failed', 'held', 'uncertain'].includes(operation.state)) {
+      if (operation && ['completed', 'cancelled', 'failed', 'held', 'interrupted'].includes(operation.state)) {
         updateAction(conversation.id, { actionNote: 'The context request finished. Saved context status above refreshes automatically; any failure remains in this conversation.', pendingAction: null });
       }
     }

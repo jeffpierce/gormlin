@@ -106,7 +106,7 @@ func (a *Adapter) planContextWindow(ctx context.Context, log *slog.Logger, req s
 		case estimate.known:
 			plan.decisionSource, plan.decisionCause = "trained_context", estimate.cause
 		default:
-			plan.decisionSource, plan.decisionCause = "trained_context_cap_unknown", estimate.cause
+			plan.decisionSource, plan.decisionCause = "trained_context_cap_unreported", estimate.cause
 		}
 		if plan.configured > 0 && plan.trained > 0 && plan.configured > plan.trained {
 			plan.decisionSource, plan.decisionCause = "trained_context_operator_ceiling", "configured_window_exceeds_model_trained_context"

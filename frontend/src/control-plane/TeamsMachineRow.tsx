@@ -2,14 +2,14 @@ import type { DAGLogEntry, DAGOutcome, DAGRunSnapshot, DAGTaskSnapshot } from '.
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { stateFor, type StateKind } from '../state-vocab';
 
-const canonicalOutcomes: readonly DAGOutcome[] = ['completed', 'failed', 'cancelled', 'held', 'uncertain'];
+const canonicalOutcomes: readonly DAGOutcome[] = ['completed', 'failed', 'cancelled', 'held', 'interrupted'];
 const isOutcome = (value: string | undefined): value is DAGOutcome => canonicalOutcomes.some((outcome) => outcome === value);
 interface Presentation { readonly verb: string; readonly state: StateKind }
 const outcomePresentation = (outcome: DAGOutcome): Presentation => outcome === 'completed' ? { verb: 'complete', state: 'completed' }
   : outcome === 'failed' ? { verb: 'failed', state: 'failed' }
     : outcome === 'cancelled' ? { verb: 'canceled', state: 'cancelled' }
       : outcome === 'held' ? { verb: 'held', state: 'holding' }
-        : { verb: 'uncertain', state: 'unknown' };
+        : { verb: 'interrupted', state: 'failed' };
 const neutral = (verb: string): Presentation => ({ verb, state: 'unknown' });
 const presentationFor = (log: DAGLogEntry): Presentation => {
   switch (log.event) {

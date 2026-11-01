@@ -66,8 +66,8 @@ function historicalFailure(row: ShellMessage): ShellMessage {
 }
 function terminalState(value: unknown): ComposerOperationState {
   switch (value) {
-    case 'completed': case 'cancelled': case 'failed': case 'held': case 'uncertain': return value;
-    default: return 'uncertain';
+    case 'completed': case 'cancelled': case 'failed': case 'held': case 'interrupted': return value;
+    default: return 'failed';
   }
 }
 
@@ -106,8 +106,8 @@ function operationRows(frames: readonly ConversationFrame[], activeHostOperation
   const chronology = frameChronology(frames, id);
   const result = resultFrame === undefined ? null : payload(resultFrame);
   const computerUse = observedComputerCalls !== undefined || hasComputerUseWork(result?.response, result?.working_turns);
-  const state = orphanReleasedFrame !== undefined || nativeAbandonedFrame !== undefined ? 'uncertain'
-    : result === null ? (errorFrame === undefined ? 'pending' : 'uncertain') : terminalState(result.outcome);
+  const state = orphanReleasedFrame !== undefined || nativeAbandonedFrame !== undefined ? 'interrupted'
+    : result === null ? (errorFrame === undefined ? 'pending' : 'failed') : terminalState(result.outcome);
   const headID = string(result?.conversation_head_id); const generation = result?.conversation_generation;
   const committedHead = result !== null && (state === 'completed' || result.partial_committed === true)
     && headID !== '' && typeof generation === 'number' ? { head_id: headID, generation } : null;
@@ -225,11 +225,11 @@ function operationRows(frames: readonly ConversationFrame[], activeHostOperation
     const native = nativeEvidence.payload;
     const localOutcome = string(native.outcome);
     const remoteOutcome = string(native.remote_outcome);
-    rows.push(...stableRows([outcomeRow('uncertain', `Local request abandoned (${localOutcome}); remote outcome remains ${remoteOutcome}. The original request was not sent again.`)], `frame-${id}-native-orphan-abandon`, chronology));
+    rows.push(...stableRows([outcomeRow('interrupted', `Local request abandoned (${localOutcome}); remote outcome remains ${remoteOutcome}. The original request was not sent again.`)], `frame-${id}-native-orphan-abandon`, chronology));
   } else if (nativeAbandonedFrame !== undefined) {
-    rows.push(...stableRows([outcomeRow('uncertain', 'Native abandonment evidence is retained but its identity or outcome could not be validated. Local disposition and resend status remain unknown.')], `frame-${id}-native-orphan-unrecognized`, chronology));
+    rows.push(...stableRows([outcomeRow('interrupted', 'Native abandonment evidence is retained but its identity or outcome could not be validated. Local disposition and resend status remain unknown.')], `frame-${id}-native-orphan-unrecognized`, chronology));
   } else if (orphanReleasedFrame !== undefined) {
-    rows.push(...stableRows([outcomeRow('uncertain', 'Hold released; remote outcome remains unknown. Original request was not sent again.')], `frame-${id}-orphan-release`, chronology));
+    rows.push(...stableRows([outcomeRow('interrupted', 'Hold released; remote outcome remains unknown. Original request was not sent again.')], `frame-${id}-orphan-release`, chronology));
   } else if (state === 'held') {
     const errorDetail = error === null ? '' : ` (${error.code}${error.message === '' ? '' : `: ${error.message}`})`;
     const detail = error?.code === 'ERR-REQUEST-LIMIT'

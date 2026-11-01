@@ -13,7 +13,7 @@ const text = (value: unknown, label: string): string => { if (typeof value !== '
 const integer = (value: unknown, label: string): number => { if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new Error(`Malformed ${label}.`); return value; };
 const channel = (value: unknown): TeamsChannelKind => value === 'broadcast' || value === 'agent' || value === 'team' ? value : (() => { throw new Error('Malformed Teams channel.'); })();
 const state = (value: unknown): TeamsDelivery['state'] => value === 'pending' || value === 'accepted' || value === 'completed' || value === 'failed' || value === 'uncertain' ? value : (() => { throw new Error('Malformed Teams delivery state.'); })();
-const executionOutcome = (value: unknown): TeamsDelivery['execution_outcome'] => value === 'completed' || value === 'failed' || value === 'cancelled' || value === 'held' || value === 'uncertain' ? value : (() => { throw new Error('Malformed Teams execution outcome.'); })();
+const executionOutcome = (value: unknown): TeamsDelivery['execution_outcome'] => value === 'completed' || value === 'failed' || value === 'cancelled' || value === 'held' || value === 'interrupted' ? value : (() => { throw new Error('Malformed Teams execution outcome.'); })();
 const date = (value: unknown, label: string): string => { const result = text(value, label); if (Number.isNaN(Date.parse(result))) throw new Error(`Malformed ${label}.`); return result; };
 const optionalText = (value: unknown): string | undefined => value == null ? undefined : text(value, 'Teams optional text');
 const revision = (value: unknown, label: string): string | number => typeof value === 'string' && value.length > 0 ? value : integer(value, label);

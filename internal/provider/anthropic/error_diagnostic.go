@@ -46,9 +46,9 @@ func (e *providerError) diagnosticShape() (string, string) {
 		} `json:"error"`
 	}
 	if json.Unmarshal(e.bodyPrefix, &body) != nil {
-		return "unparsed", "unknown"
+		return "unparsed", "unparsed"
 	}
-	kind := "unknown"
+	kind := boundedRaw(body.Error.Type)
 	switch body.Error.Type {
 	case "invalid_request_error", "authentication_error", "permission_error", "not_found_error", "rate_limit_error", "api_error", "overloaded_error",
 		"billing_error", "request_too_large":
@@ -82,12 +82,12 @@ func (e *providerError) diagnosticToolPath() string {
 		} `json:"error"`
 	}
 	if json.Unmarshal(e.bodyPrefix, &body) != nil {
-		return "unknown"
+		return "absent"
 	}
 	if path := toolErrorPath.FindString(body.Error.Message); path != "" {
 		return path
 	}
-	return "unknown"
+	return "absent"
 }
 
 // diagnosticToolFailure joins an allowlisted provider field path to the tool
@@ -97,7 +97,7 @@ func (e *providerError) diagnosticToolFailure(requestBody []byte) (string, strin
 	path := e.diagnosticToolPath()
 	match := toolErrorIndex.FindStringSubmatch(path)
 	if len(match) != 3 {
-		return path, "unknown", "tool_definition_rejected"
+		return path, "absent", "tool_definition_rejected"
 	}
 	index := match[1]
 	if index == "" {
@@ -108,7 +108,7 @@ func (e *providerError) diagnosticToolFailure(requestBody []byte) (string, strin
 			Name string `json:"name"`
 		} `json:"tools"`
 	}
-	name := "unknown"
+	name := "unresolved"
 	if json.Unmarshal(requestBody, &request) == nil {
 		if n, err := strconv.Atoi(index); err == nil && n >= 0 && n < len(request.Tools) {
 			candidate := request.Tools[n].Name
@@ -138,3 +138,21 @@ func (e *providerError) diagnosticToolFailure(requestBody []byte) (string, strin
 var diagnosticToolNamePattern = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
 
 func validDiagnosticToolName(name string) bool { return diagnosticToolNamePattern.MatchString(name) }
+
+// boundedRaw carries a provider-reported value verbatim when it is token-shaped
+// (at most 64 bytes of identifier characters); an absent value reads
+// "unreported" and a free-text one "non_token_value", so no message body is logged.
+func boundedRaw(v string) string {
+	if v == "" {
+		return "unreported"
+	}
+	if len(v) > 64 {
+		return "non_token_value"
+	}
+	for _, r := range v {
+		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && !strings.ContainsRune("_-.[]", r) {
+			return "non_token_value"
+		}
+	}
+	return v
+}

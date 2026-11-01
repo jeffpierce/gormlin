@@ -88,8 +88,8 @@ func (a *Authority) applyProvidersHeld(ctx context.Context, input ProviderComman
 		receipt, commitState, err = a.commitProvider(commitCtx, p, proposal)
 		return commitState, err
 	})
-	if state == providerruntime.Unknown && entered {
-		p.credentialBatch.MarkCommitUnknown()
+	if state == providerruntime.CommitPending && entered {
+		p.credentialBatch.MarkCommitPending()
 		a.pendingProvider = &pendingProvider{preparation: p}
 		a.log.Error("provider replacement commit uncertain", "module", "config", "component", "provider-activation", "command_id", cmd.Config.CommandID, "attempt_id", p.attempt, "prior_revision", p.prior.Revision, "proposed_revision", p.next.Revision)
 		return receipt, activationErr

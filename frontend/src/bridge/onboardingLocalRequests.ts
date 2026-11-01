@@ -28,10 +28,10 @@ function parse(value: unknown): LocalModelsReply {
   if (x.setup_state !== undefined) {
     const state = object(x.setup_state);
     const platforms = ['darwin', 'windows', 'linux', 'unsupported'];
-    const scopes = ['local', 'external', 'unknown'];
-    const installs = ['installed', 'missing', 'unknown', 'not_applicable', 'unsupported'];
-    const daemons = ['reachable', 'unreachable', 'unknown'];
-    const embeddings = ['present', 'missing', 'unknown'];
+    const scopes = ['local', 'external', 'invalid'];
+    const installs = ['installed', 'missing', 'incomplete', 'unavailable', 'not_applicable', 'unsupported'];
+    const daemons = ['reachable', 'unreachable', 'pending'];
+    const embeddings = ['present', 'missing', 'pending', 'unavailable'];
     if (!platforms.includes(String(state.platform)) || !scopes.includes(String(state.endpoint_scope))
       || !installs.includes(String(state.install_state)) || !daemons.includes(String(state.daemon_state))
       || !embeddings.includes(String(state.embedding_state)) || typeof state.install_available !== 'boolean'

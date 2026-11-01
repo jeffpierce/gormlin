@@ -29,7 +29,7 @@ func wireOutcomeFor(code seam.Code) seam.Outcome {
 	case seam.CodeCancelled:
 		return seam.OutcomeCancelled
 	case seam.CodeStreamTerminalLost, seam.CodeUnsafeRetry:
-		return seam.OutcomeUncertain
+		return seam.OutcomeInterrupted
 	default:
 		return seam.OutcomeFailed
 	}

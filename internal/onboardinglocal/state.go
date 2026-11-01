@@ -69,7 +69,7 @@ func (m *Manager) interrupted(op *operation) { m.cancelled(op) }
 
 func cause(err error) string {
 	if err == nil {
-		return "unknown"
+		return "none"
 	}
 	if strings.Contains(err.Error(), "status") {
 		return "endpoint_rejected"

@@ -121,7 +121,7 @@ func settleInterrupted(_ context.Context, intent interruptedIntent, source, caus
 	}
 	now := time.Now().UTC()
 	updateDispatchIntent(intent.operationID, func(d *dispatchIntent) {
-		d.Active, d.State, d.TerminalAt, d.TerminalReason = false, string(seam.OutcomeUncertain), &now, fmt.Sprintf("%s/%s", source, causeType)
+		d.Active, d.State, d.TerminalAt, d.TerminalReason = false, string(seam.OutcomeInterrupted), &now, fmt.Sprintf("%s/%s", source, causeType)
 	})
 	_ = causeMessage
 	return nil

@@ -192,18 +192,18 @@ func RunToolLoop(ctx context.Context, p ToolLoopParams, initial ToolLoopOutcome)
 			if result.IsError {
 				decision = "failed"
 			}
-			operationID, toolCallID := string(p.OperationID), call.ID
-			if operationID == "" {
-				operationID = "unknown"
+			attrs := []any{"module", string(seam.ModuleMessage)}
+			// An absent identifier is omitted, never replaced by a placeholder.
+			if p.OperationID != "" {
+				attrs = append(attrs, seam.LogKeyOperationID, string(p.OperationID))
 			}
-			if toolCallID == "" {
-				toolCallID = "unknown"
+			if call.ID != "" {
+				attrs = append(attrs, "tool_call_id", call.ID)
 			}
-			attrs := []any{"module", string(seam.ModuleMessage), seam.LogKeyOperationID, operationID,
-				"tool_call_id", toolCallID, "tool", call.Name, "action", receiptAction(call.Name, summary.Action),
+			attrs = append(attrs, "tool", call.Name, "action", receiptAction(call.Name, summary.Action),
 				"decision", decision, "cause", cause, "usage_attempt_id", string(outcome.UsageAttemptID),
 				"iteration", iteration, "duration_ms", duration.Milliseconds(), "is_error", result.IsError,
-				"tool_execution_completed", true, "tool_completed_retained", retentionErr == nil}
+				"tool_execution_completed", true, "tool_completed_retained", retentionErr == nil)
 			if result.IsError {
 				attrs = append(attrs, "error_code", errorCode)
 			}

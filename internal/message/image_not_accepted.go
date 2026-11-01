@@ -69,10 +69,10 @@ func placeholderModel(model string) string {
 }
 
 // inputModalities names the retained modality fact for logs: the reported
-// list, or "unknown" when the inventory reported none.
+// list, or "not_reported" when the inventory reported none.
 func inputModalities(route *seam.RouteModelCoordinate) string {
 	if route == nil || route.Capabilities == nil || len(route.Capabilities.InputModalities) == 0 {
-		return "unknown"
+		return "not_reported"
 	}
 	return strings.Join(route.Capabilities.InputModalities, ",")
 }

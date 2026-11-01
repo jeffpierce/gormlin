@@ -19,7 +19,7 @@ func resolveNativeAbandonChild(ctx context.Context, producer *WorkProducer, evid
 	}
 	action := record
 	out.InvocationID, out.OriginalOperationID = stored.Invocation.InvocationID, out.Source.OperationID
-	out.Outcome, out.SourceObservedAt = seam.OutcomeUncertain, action.CreatedAt
+	out.Outcome, out.SourceObservedAt = seam.OutcomeInterrupted, action.CreatedAt
 	out.Error = &seam.TypedError{Code: seam.CodeUnsafeRetry, Phase: seam.PhaseProvider,
 		Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever,
 		Resumption: seam.ResumptionReconcileBeforeRetry, Presentation: seam.PresentationUserAction,

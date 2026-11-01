@@ -244,7 +244,7 @@ func (p *managedRecoveryProvider) Inspect(ctx context.Context, attempt seam.Save
 func (p *managedRecoveryProvider) initialObservation() seam.RecoveryObservation {
 	return seam.RecoveryObservation{
 		NativeHome: p.affinity, ThreadID: p.attempt.Session.ProviderSessionID,
-		TurnID: p.attempt.Session.ProviderTurnID, State: "unknown",
+		TurnID: p.attempt.Session.ProviderTurnID, State: "unavailable",
 		CredentialSource: p.attempt.Decision.CredentialSource,
 	}
 }

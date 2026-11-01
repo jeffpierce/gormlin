@@ -19,7 +19,7 @@ func TestRetainedInterruptedContentDistinguishesStoppedTool(t *testing.T) {
 	if !strings.Contains(got, "Gormlin stopped while exec was running; the command's result is unknown and it was not run again.") {
 		t.Fatalf("missing interrupted command notice: %q", got)
 	}
-	if strings.Contains(got, "provider outcome is uncertain") {
+	if strings.Contains(got, "provider stopped before its final result was received") {
 		t.Fatalf("tool interruption was labeled as a provider outcome: %q", got)
 	}
 }
@@ -28,7 +28,7 @@ func TestRetainedInterruptedContentKeepsProviderUncertaintyWithoutOpenTool(t *te
 	failure := TypedError{Code: CodeStreamTerminalLost,
 		UnderlyingCause: UnderlyingCause{Type: "host_stopped_during_turn"}}
 	content := RetainedInterruptedContent(nil, nil, failure)
-	if len(content.Blocks) != 1 || !strings.Contains(content.Blocks[0].Text, "The provider outcome is uncertain.") {
+	if len(content.Blocks) != 1 || !strings.Contains(content.Blocks[0].Text, "The provider stopped before its final result was received.") {
 		t.Fatalf("provider interruption notice = %+v", content.Blocks)
 	}
 }

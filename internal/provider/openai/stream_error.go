@@ -103,7 +103,7 @@ func (f streamFailure) typed() seam.TypedError {
 		typ = f.Type
 	}
 	return seam.TypedError{Code: code, Phase: seam.PhaseProvider,
-		Retryability: seam.RetryUnknown, Fallback: seam.FallbackNever,
+		Retryability: seam.RetryCauseDependent, Fallback: seam.FallbackNever,
 		Resumption: seam.ResumptionManual, Presentation: seam.PresentationTransient,
 		Message: message, UnderlyingCause: seam.UnderlyingCause{Source: f.Source, Type: typ, Message: f.Message}}
 }

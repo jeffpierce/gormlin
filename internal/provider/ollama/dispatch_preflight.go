@@ -18,7 +18,7 @@ import (
 // it, so the chat request would not either). Incomplete inventory and show
 // metadata remain advisory and are logged at WARN with their cause.
 func (a *Adapter) qualifyDispatch(ctx context.Context, log *slog.Logger, c seam.CredentialHandle) (dispatchFacts, error) {
-	facts := dispatchFacts{tools: toolsUnknown}
+	facts := dispatchFacts{tools: toolsUnreported}
 	if a.relay {
 		if err := a.cloudEnabled(ctx, c); err != nil {
 			return facts, err

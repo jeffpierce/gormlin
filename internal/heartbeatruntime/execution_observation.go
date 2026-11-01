@@ -24,7 +24,7 @@ func terminalExecution(outcome seam.Outcome) (string, bool) {
 		return "cancelled", true
 	case seam.OutcomeHeld:
 		return "held", true
-	case seam.OutcomeUncertain:
+	case seam.OutcomeInterrupted:
 		return "uncertain", true
 	default:
 		return "", false

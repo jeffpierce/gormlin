@@ -18,11 +18,11 @@ const (
 type Outcome string
 
 const (
-	OutcomeCompleted Outcome = "completed"
-	OutcomeFailed    Outcome = "failed"
-	OutcomeCancelled Outcome = "cancelled"
-	OutcomeHeld      Outcome = "held"
-	OutcomeUncertain Outcome = "uncertain"
+	OutcomeCompleted   Outcome = "completed"
+	OutcomeFailed      Outcome = "failed"
+	OutcomeCancelled   Outcome = "cancelled"
+	OutcomeHeld        Outcome = "held"
+	OutcomeInterrupted Outcome = "interrupted"
 )
 
 // AcceptanceState is the acceptance event's state enum

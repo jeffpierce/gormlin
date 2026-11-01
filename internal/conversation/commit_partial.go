@@ -15,8 +15,8 @@ import (
 // assistant content, terminal result/receipt, provider-attempt settlement,
 // and the advanced conversation head.
 func CommitPartial(ctx context.Context, l *homes.Homes, log *slog.Logger, req CommitRequest) (CommitResult, error) {
-	if req.Outcome != string(seam.OutcomeFailed) && req.Outcome != string(seam.OutcomeCancelled) && req.Outcome != string(seam.OutcomeUncertain) {
-		return CommitResult{}, errors.New("conversation: partial commit requires failed, cancelled, or uncertain outcome")
+	if req.Outcome != string(seam.OutcomeFailed) && req.Outcome != string(seam.OutcomeCancelled) && req.Outcome != string(seam.OutcomeInterrupted) {
+		return CommitResult{}, errors.New("conversation: partial commit requires failed, cancelled, or interrupted outcome")
 	}
 	return commitPair(ctx, l, log, req)
 }
@@ -27,8 +27,8 @@ func attemptState(outcome string) string {
 		return "completed"
 	case string(seam.OutcomeCancelled):
 		return "settled_cancelled"
-	case string(seam.OutcomeUncertain):
-		return "settled_uncertain"
+	case string(seam.OutcomeInterrupted):
+		return "settled_interrupted"
 	default:
 		return "settled_failed"
 	}

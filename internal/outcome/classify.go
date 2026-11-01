@@ -24,7 +24,7 @@ func Classify(_ context.Context, ev seam.ClassificationEvidence) seam.TypedError
 		// child could not be started): the stream never began, so this is
 		// route-unavailable, not a lost terminal.
 		code = seam.CodeRouteUnavailable
-	case ev.Phase == seam.PhaseStream, ev.Outcome == seam.OutcomeUncertain:
+	case ev.Phase == seam.PhaseStream, ev.Outcome == seam.OutcomeInterrupted:
 		code = seam.CodeStreamTerminalLost
 	case ev.Phase == seam.PhaseProvider && ObservedTemporaryRateLimit(ev.Evidence):
 		code = seam.CodeRateLimited

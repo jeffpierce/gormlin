@@ -61,7 +61,7 @@ const (
 	preparedApplied
 	preparedCommitted
 	preparedDiscarded
-	preparedUnknown
+	preparedPending
 )
 
 type preparationFailure struct {
@@ -115,7 +115,7 @@ func (p *preparedCredential) failState() error {
 	switch p.state {
 	case preparedDiscarded:
 		return unavailableFailure("prepared_discarded")
-	case preparedUnknown:
+	case preparedPending:
 		return conflictFailure("prepared_settings_write_unconfirmed")
 	case preparedCommitted:
 		return conflictFailure("prepared_already_committed")
@@ -135,7 +135,7 @@ func (p *preparedCredential) BindingView() (PreparedBindingView, error) {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.state == preparedDiscarded || p.state == preparedUnknown {
+	if p.state == preparedDiscarded || p.state == preparedPending {
 		return PreparedBindingView{}, p.failState()
 	}
 	if !p.subjectQualified {

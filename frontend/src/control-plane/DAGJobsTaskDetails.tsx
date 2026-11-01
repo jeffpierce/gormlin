@@ -17,7 +17,7 @@ const indicator = (state: string) => {
   return stateFor('unknown');
 };
 const isLocalAbandonment = (attempt: DAGAttemptSnapshot | undefined) => attempt?.state === 'uncertain'
-  ? attempt.results.find((result) => (result.source.kind === 'native_local_abandon' || result.source.kind === 'ordinary_local_abandon') && result.outcome === 'uncertain' && result.source.operation_id === attempt.operation_id)
+  ? attempt.results.find((result) => (result.source.kind === 'native_local_abandon' || result.source.kind === 'ordinary_local_abandon') && result.outcome === 'interrupted' && result.source.operation_id === attempt.operation_id)
   : undefined;
 export function DAGJobsTaskDetails({ client, run, task, stopRequested, hasHold, taskActions, stale, onOpenConversation, onOpenBoard, onSelectTask }: {
   readonly client: HostClient; readonly run: DAGRunSnapshot; readonly task: DAGTaskSnapshot; readonly stopRequested: boolean;

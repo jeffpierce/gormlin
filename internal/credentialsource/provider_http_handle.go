@@ -26,7 +26,7 @@ func (h *providerHTTPHandle) ReferenceID() seam.CredentialReferenceID { return "
 func (h *providerHTTPHandle) Generation() int64                       { return 0 }
 func (h *providerHTTPHandle) AuthClass() seam.AuthClass {
 	if h == nil {
-		return seam.AuthClassUnknown
+		return ""
 	}
 	return h.authClass
 }
@@ -56,7 +56,7 @@ func (h *providerHTTPHandle) Apply(request *http.Request) error {
 		current.envName, current.token = "", key
 		return current.Apply(request)
 	}
-	if h == nil || request == nil || request.URL == nil || h.authClass == seam.AuthClassUnknown {
+	if h == nil || request == nil || request.URL == nil || h.authClass == "" {
 		return providerHTTPFailure("credential_handle_unavailable")
 	}
 	switch h.provider {

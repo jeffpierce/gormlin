@@ -54,7 +54,7 @@ func (s *Store) EmbedMemory(ctx context.Context, in seam.PalaceEmbedRequest) (se
 		return seam.PalaceEmbedReceipt{}, err
 	}
 	if !validEmbeddingVector(vector) || profile.InputScheme != embeddingInputScheme || profile.Model == "" || profile.ModelDigest == "" || profile.Dimensions != len(vector) {
-		return seam.PalaceEmbedReceipt{}, semanticError(seam.CodeProviderRejected, seam.PhaseProvider, seam.RetryUnknown, "The embedding provider returned an unusable result.", "invalid_embedding_result")
+		return seam.PalaceEmbedReceipt{}, semanticError(seam.CodeProviderRejected, seam.PhaseProvider, seam.RetryCauseDependent, "The embedding provider returned an unusable result.", "invalid_embedding_result")
 	}
 	if err := memoryContext(ctx); err != nil {
 		return seam.PalaceEmbedReceipt{}, err

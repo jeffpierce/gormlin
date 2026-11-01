@@ -136,7 +136,7 @@ func deliveryReceiptFromInbox(message Message, delivery Delivery, identity seam.
 		receipt.State = DeliveryCompleted
 	case seam.OutcomeFailed, seam.OutcomeCancelled:
 		receipt.State = DeliveryFailed
-	case seam.OutcomeHeld, seam.OutcomeUncertain:
+	case seam.OutcomeHeld, seam.OutcomeInterrupted:
 		receipt.State = DeliveryUncertain
 	default:
 		receipt.State = DeliveryUncertain

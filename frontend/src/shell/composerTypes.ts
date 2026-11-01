@@ -12,7 +12,7 @@ export type ComposerOperationState =
   | 'cancelled'
   | 'failed'
   | 'held'
-  | 'uncertain';
+  | 'interrupted';
 
 /** A send's UI state. operationId is null until the host accepts the request. */
 export interface ComposerOperation {

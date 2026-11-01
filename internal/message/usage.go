@@ -270,7 +270,7 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 	if observer.failure != nil {
 		reason = "usage_capture_failed"
 		err = errors.Join(err, observer.failure)
-		state = seam.OutcomeUncertain
+		state = seam.OutcomeInterrupted
 	}
 	capture, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()

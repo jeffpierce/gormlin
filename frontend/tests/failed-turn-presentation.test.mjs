@@ -61,7 +61,7 @@ test('confirmed failed turn has one compact truthful error and retains exact det
   const unmatched = { ...terminal, segments: terminal.segments.map((segment) => ({ ...segment, toolCall: { ...segment.toolCall,
     error: { ...segment.toolCall.error, references: { operationId: 'another-operation' } } } })) };
   assert.equal(compactStoppedMessages([actual, unmatched]).messages.length, 2);
-  assert.equal(toolCallStatus({ kind: 'live-tool-call', status: 'unknown' }).kind, 'unknown');
+  assert.equal(toolCallStatus({ kind: 'live-tool-call', status: 'unknown' }).kind, 'no-data');
   const stopped = { ...terminal, segments: terminal.segments.map((segment) => ({ ...segment, toolCall: { kind: 'outcome', outcome: 'cancelled' } })) };
   assert.equal(compactStoppedMessages([stopped]).stoppedMessageIDs.size, 1);
 });

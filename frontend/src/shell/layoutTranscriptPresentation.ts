@@ -10,16 +10,17 @@ export function toolCallStatus(toolCall: ShellToolCall, observedStatus?: 'runnin
       case 'running': return stateFor('running');
       case 'done': return stateFor('completed');
       case 'error': return stateFor('failed');
-      case 'unknown': return stateFor('unknown');
+      case 'unknown': return stateFor('no-data');
     }
-    return stateFor('unknown');
+    return stateFor('no-data');
   }
   switch (toolCall.outcome) {
     case 'completed': return stateFor('completed');
     case 'failed': return stateFor('failed');
     case 'held': return stateFor('holding');
     case 'cancelled': return stateFor('cancelled');
-    default: return stateFor('unknown');
+    case 'interrupted': return stateFor('failed');
+    default: return stateFor('no-data');
   }
 }
 export function transcriptRevision(messages: readonly ShellMessage[]): string {

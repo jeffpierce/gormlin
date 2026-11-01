@@ -99,7 +99,7 @@ const (
 	SubjectQualified SubjectApplyState = "qualified"
 	SubjectApplied   SubjectApplyState = "applied"
 	SubjectCommitted SubjectApplyState = "committed"
-	SubjectUnknown   SubjectApplyState = "unknown"
+	SubjectPending   SubjectApplyState = "pending"
 	SubjectDiscarded SubjectApplyState = "discarded"
 )
 
@@ -149,7 +149,7 @@ func (b *PreparedActivationBatch) Credentials() []*PreparedCredential {
 	defer b.mu.Unlock()
 	return append([]*PreparedCredential(nil), b.credentials...)
 }
-func (b *PreparedActivationBatch) MarkCommitUnknown() {
+func (b *PreparedActivationBatch) MarkCommitPending() {
 	if b == nil {
 		return
 	}
@@ -158,12 +158,12 @@ func (b *PreparedActivationBatch) MarkCommitUnknown() {
 	if b.state == SubjectCommitted || b.state == SubjectDiscarded {
 		return
 	}
-	b.state = SubjectUnknown
+	b.state = SubjectPending
 	b.readbackAuthorized = false
 	b.readbackCommitted = false
 	for _, p := range b.credentials {
 		p.mu.Lock()
-		p.state = preparedUnknown
+		p.state = preparedPending
 		p.mu.Unlock()
 	}
 }
@@ -173,13 +173,13 @@ func (b *PreparedActivationBatch) MarkCommitted() error {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.state != SubjectApplied && b.state != SubjectUnknown {
+	if b.state != SubjectApplied && b.state != SubjectPending {
 		return conflictFailure("subject_batch_state")
 	}
-	if b.state == SubjectUnknown && !b.readbackAuthorized {
+	if b.state == SubjectPending && !b.readbackAuthorized {
 		return conflictFailure("subject_commit_readback_required")
 	}
-	if b.state == SubjectUnknown && !b.readbackCommitted {
+	if b.state == SubjectPending && !b.readbackCommitted {
 		return conflictFailure("subject_commit_readback_not_committed")
 	}
 	b.state = SubjectCommitted
@@ -200,7 +200,7 @@ func (b *PreparedActivationBatch) Discard() {
 	if b.state == SubjectCommitted || b.state == SubjectDiscarded {
 		return
 	}
-	if b.state == SubjectUnknown && (!b.readbackAuthorized || b.readbackCommitted) {
+	if b.state == SubjectPending && (!b.readbackAuthorized || b.readbackCommitted) {
 		return
 	}
 	b.state = SubjectDiscarded

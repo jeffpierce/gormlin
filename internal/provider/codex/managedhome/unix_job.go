@@ -27,14 +27,14 @@ func probeLeaseJob(marker leaseMarker) (jobState, error) {
 	}
 	alive, err := procgroup.Alive(marker.PID)
 	if err != nil {
-		return jobUnknown, err
+		return jobFailed, err
 	}
 	if !alive {
 		return jobEmpty, nil
 	}
 	creation, present, err := hostprocess.CreationToken(marker.PID)
 	if err != nil {
-		return jobUnknown, err
+		return jobFailed, err
 	}
 	if present && creation != marker.CreationToken {
 		// The old group has disappeared and this PGID belongs to another child.

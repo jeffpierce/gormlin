@@ -29,7 +29,7 @@ func (r *Registry) PrepareRevision(ctx context.Context, expectedRevision, newRev
 	}
 	if r.pending != nil {
 		r.mu.Unlock()
-		return nil, runtimeError("ERR-RUNTIME-UNCERTAIN", "provider runtime has an unresolved activation")
+		return nil, runtimeError("ERR-RUNTIME-RECONCILING", "provider runtime has an unresolved activation")
 	}
 	if expectedRevision == 0 || r.activeRevision != expectedRevision {
 		r.mu.Unlock()

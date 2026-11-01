@@ -69,7 +69,7 @@ func TestRecoveryInspectionSeparatesLiveOwnerFromUnownedPendingAttempt(t *testin
 	if len(store.observations) != 1 || store.observations[0] != "unowned" {
 		t.Fatalf("live turn generated false durable recovery evidence: %+v", store.observations)
 	}
-	if reply.Attempts[0].RemoteState != "unknown" {
+	if reply.Attempts[0].RemoteState != "unavailable" {
 		t.Fatalf("unknown remote outcome was hidden: %+v", reply.Attempts[0])
 	}
 	request.AttemptOperationID = "live"
@@ -101,7 +101,7 @@ func TestRecoveryInspectionRetainsUnsettledAttemptAfterOwnerDisappears(t *testin
 	a.inFlight["lost-owner"] = &opState{operationID: "lost-owner", conversationID: request.ConversationID, journalAdmitted: true}
 	store.afterRead = func() { delete(a.inFlight, "lost-owner") }
 	reply, err := a.InspectRecovery(context.Background(), request)
-	if err != nil || len(reply.Attempts) != 1 || len(store.observations) != 1 || reply.Attempts[0].RemoteState != "unknown" {
+	if err != nil || len(reply.Attempts) != 1 || len(store.observations) != 1 || reply.Attempts[0].RemoteState != "unavailable" {
 		t.Fatalf("genuinely unresolved attempt disappeared: %+v observations=%+v err=%v", reply, store.observations, err)
 	}
 }

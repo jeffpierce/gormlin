@@ -10,7 +10,7 @@ import (
 func (i *RecoveryInspector) ReadCompleted(ctx context.Context, attempt seam.SavedProviderAttempt, credential seam.CredentialHandle) seam.RecoveredProviderResponse {
 	out := seam.RecoveredProviderResponse{Unsupported: []string{}}
 	o := seam.RecoveryObservation{
-		ThreadID: attempt.Session.ProviderSessionID, TurnID: attempt.Session.ProviderTurnID, State: "unknown",
+		ThreadID: attempt.Session.ProviderSessionID, TurnID: attempt.Session.ProviderTurnID, State: "unavailable",
 	}
 	out.Observation = o
 	if isCapturedProtocolCredential(credential) {

@@ -18,7 +18,7 @@ func (r *Registry) Acquire(ctx context.Context, expectedRevision uint64, binding
 		return nil, runtimeError("ERR-RUNTIME-CLOSED", "registry is closed")
 	}
 	if r.pending != nil {
-		return nil, runtimeError("ERR-RUNTIME-UNCERTAIN", "publication is awaiting reconciliation")
+		return nil, runtimeError("ERR-RUNTIME-RECONCILING", "publication is awaiting reconciliation")
 	}
 	if expectedRevision != r.activeRevision || expectedRevision == 0 {
 		return nil, runtimeError("ERR-RUNTIME-REVISION-STALE", "requested revision is not active")
@@ -74,7 +74,7 @@ func (r *Registry) acquireActiveRoute(ctx context.Context, expectedRevision uint
 		return nil, runtimeError("ERR-RUNTIME-CLOSED", "registry is closed")
 	}
 	if r.pending != nil {
-		return nil, runtimeError("ERR-RUNTIME-UNCERTAIN", "publication is awaiting reconciliation")
+		return nil, runtimeError("ERR-RUNTIME-RECONCILING", "publication is awaiting reconciliation")
 	}
 	if expectedRevision == 0 || expectedRevision != r.activeRevision {
 		return nil, runtimeError("ERR-RUNTIME-REVISION-STALE", "requested revision is not active")

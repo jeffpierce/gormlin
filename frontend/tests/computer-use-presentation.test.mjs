@@ -98,7 +98,7 @@ test('operator Stop keeps progress retained but exposes only qualified terminal 
 });
 
 test('partial or explicit unavailable results never guess a report and keep real terminal failures', () => {
-  for (const [outcome, reference] of [['uncertain', ordinaryReference], ['failed', ordinaryReference], ['cancelled', ordinaryReference], ['completed', { kind: 'unavailable' }]]) {
+  for (const [outcome, reference] of [['interrupted', ordinaryReference], ['failed', ordinaryReference], ['cancelled', ordinaryReference], ['completed', { kind: 'unavailable' }]]) {
     const { frames, add } = makeFrames(); const terminal = finalResult(outcome, reference);
     if (reference === undefined) delete terminal.final_assistant_report;
     add('result', terminal);

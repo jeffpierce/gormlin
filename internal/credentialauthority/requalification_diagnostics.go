@@ -41,7 +41,7 @@ func (a *Authority) logRequalificationFailure(plan ActivationPlan, generation in
 	if a == nil || a.log == nil {
 		return
 	}
-	cause, code, holdID := "unknown", "", ""
+	cause, code, holdID := "none", "", ""
 	var typed seam.TypedError
 	if errors.As(err, &typed) {
 		cause, code = safeLogID(typed.UnderlyingCause.Type), string(typed.Code)

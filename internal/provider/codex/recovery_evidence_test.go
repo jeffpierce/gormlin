@@ -37,7 +37,7 @@ func TestRecoveryRequiresExplicitTerminalMetadata(t *testing.T) {
 		name, raw, state string
 		qualified        bool
 	}{
-		{"live_false_interrupted", `{"data":[{"id":"turn","status":"interrupted","startedAt":1789716361,"completedAt":null,"durationMs":null}]}`, "unknown", false},
+		{"live_false_interrupted", `{"data":[{"id":"turn","status":"interrupted","startedAt":1789716361,"completedAt":null,"durationMs":null}]}`, "unavailable", false},
 		{"same_turn_after_owner_cancel", `{"data":[{"id":"turn","status":"interrupted","startedAt":1789716361,"completedAt":1789716503,"durationMs":141407}]}`, "interrupted", true},
 		{"durable_completed", `{"data":[{"id":"turn","status":"completed","startedAt":1789715813,"completedAt":1789716009,"durationMs":196879}]}`, "completed", true},
 	} {
@@ -55,7 +55,7 @@ func TestRecoveryRequiresExplicitTerminalMetadata(t *testing.T) {
 	}
 	transport.failRead = true
 	observed := inspector.inspectConnected(context.Background(), transport, target)
-	if observed.Qualified || observed.CompletedAt != nil || observed.State != "unknown" {
+	if observed.Qualified || observed.CompletedAt != nil || observed.State != "unavailable" {
 		t.Fatalf("failed recheck retained earlier terminal qualification: %+v", observed)
 	}
 }

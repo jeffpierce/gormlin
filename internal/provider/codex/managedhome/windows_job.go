@@ -41,24 +41,24 @@ func currentSessionID(ctx context.Context) (uint32, error) {
 func probeNamedJob(name string) (state jobState, err error) {
 	ptr, err := windows.UTF16PtrFromString(name)
 	if err != nil {
-		return jobUnknown, err
+		return jobFailed, err
 	}
 	raw, _, callErr := openJobObjectW.Call(uintptr(jobObjectQuery), 0, uintptr(unsafe.Pointer(ptr)))
 	if raw == 0 {
 		if errors.Is(callErr, windows.ERROR_FILE_NOT_FOUND) {
 			return jobAbsent, nil
 		}
-		return jobUnknown, callErr
+		return jobFailed, callErr
 	}
 	h := windows.Handle(raw)
 	defer func() {
 		if closeErr := windows.CloseHandle(h); closeErr != nil && err == nil {
-			state, err = jobUnknown, closeErr
+			state, err = jobFailed, closeErr
 		}
 	}()
 	var info jobAccounting
 	if err := windows.QueryInformationJobObject(h, windows.JobObjectBasicAccountingInformation, uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)), nil); err != nil {
-		return jobUnknown, err
+		return jobFailed, err
 	}
 	if info.ActiveProcesses == 0 {
 		return jobEmpty, nil

@@ -26,7 +26,7 @@ func presentedResult(text string, value any) (tools.ToolResult, error) {
 func humanTime(raw string) string {
 	when, err := time.Parse(time.RFC3339Nano, raw)
 	if err != nil {
-		return "time unknown"
+		return "time not retained"
 	}
 	return when.Local().Format("3:04 PM")
 }
@@ -102,9 +102,9 @@ func humanState(a action) string {
 		return "failed"
 	default:
 		if a.Observation == "provider_requested_only" {
-			return "result unknown; execution not observed"
+			return "no completion retained; execution not observed"
 		}
-		return "result unknown"
+		return "no completion retained"
 	}
 }
 
@@ -200,8 +200,8 @@ func formatDetail(e detailEntry) string {
 	if e.ResultTruncated {
 		b.WriteString("Further result detail was omitted at the 8 KiB limit.\n")
 	}
-	if e.ResultState == "unknown" {
-		b.WriteString("No completion was retained; the result is unknown.\n")
+	if e.ResultState == "no_completion_retained" {
+		b.WriteString("No completion was retained; no result was observed.\n")
 	}
 	return strings.TrimSpace(b.String())
 }

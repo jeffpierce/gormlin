@@ -25,7 +25,7 @@ func (r TranscriptReader) Read(ctx context.Context, id, _ seam.OpaqueID) ([]Turn
 	}
 	turns := make([]Turn, 0, len(transcript.Entries))
 	for _, entry := range transcript.Entries {
-		interrupted := entry.PartialCommitted || entry.Outcome == seam.OutcomeFailed || entry.Outcome == seam.OutcomeCancelled || entry.Outcome == seam.OutcomeUncertain
+		interrupted := entry.PartialCommitted || entry.Outcome == seam.OutcomeFailed || entry.Outcome == seam.OutcomeCancelled || entry.Outcome == seam.OutcomeInterrupted
 		if entry.WorkingTurns != nil {
 			turns = append(turns, fromWorkingSequence(entry.WorkingTurns, string(entry.OperationID), interrupted)...)
 			continue

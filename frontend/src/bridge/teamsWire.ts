@@ -66,7 +66,7 @@ export interface TeamsChannelSummary {
 }
 
 export interface TeamsDelivery {
-  readonly execution_outcome?: 'completed' | 'failed' | 'cancelled' | 'held' | 'uncertain';
+  readonly execution_outcome?: 'completed' | 'failed' | 'cancelled' | 'held' | 'interrupted';
   readonly delivery_id: string;
   readonly message_id: string;
   readonly target_agent_id: string;

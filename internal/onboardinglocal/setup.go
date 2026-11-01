@@ -102,7 +102,7 @@ func (m *Manager) setupSnapshot(ctx context.Context, operationID string, revisio
 	m.mu.Unlock()
 	models, err := m.tagsAt(ctx, endpoint)
 	if err != nil {
-		state.DaemonState, state.EmbeddingState = "unreachable", "unknown"
+		state.DaemonState, state.EmbeddingState = "unreachable", "unavailable"
 		if state.Cause == "" || state.Cause == "observation_pending" {
 			state.Cause = "endpoint_unavailable"
 		}
@@ -123,7 +123,7 @@ func (m *Manager) setupSnapshot(ctx context.Context, operationID string, revisio
 func (m *Manager) setupMetadata(endpoint, model string, revision uint64, obs installObservation, cause string) *seam.LocalModelSetupState {
 	_, scope, endpointErr := setupEndpoint(endpoint)
 	if endpointErr != nil {
-		scope, cause = "unknown", "invalid_endpoint"
+		scope, cause = "invalid", "invalid_endpoint"
 	}
 	if obs.cause != "" {
 		cause = obs.cause
@@ -132,7 +132,7 @@ func (m *Manager) setupMetadata(endpoint, model string, revision uint64, obs ins
 		obs.state, obs.available, cause = "not_applicable", false, ""
 	}
 	return &seam.LocalModelSetupState{Platform: obs.platform, EndpointScope: scope, InstallState: obs.state,
-		DaemonState: "unknown", EmbeddingState: "unknown", ConfiguredModel: model, Cause: cause,
+		DaemonState: "pending", EmbeddingState: "pending", ConfiguredModel: model, Cause: cause,
 		MinimumOS: obs.minimumOS, AppPath: obs.appPath, InstallAvailable: scope == "local" && obs.available,
 		InstallEffects: append([]string(nil), obs.effects...)}
 }

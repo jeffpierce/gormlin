@@ -65,12 +65,12 @@ func RetainedInterruptedContent(blocks []ContentBlock, calls []ToolCall, failure
 		if failure.UnderlyingCause.Type == "host_stopped_during_turn" && len(interruptedTools) > 0 {
 			note = interruptedToolNotice(interruptedTools)
 		} else {
-			note = "The provider outcome is uncertain. The work above is kept and the request will not be replayed."
+			note = "The provider stopped before its final result was received. The work above is kept and the request will not be replayed."
 		}
 	default:
 		cause := failure.UnderlyingCause.Type
 		if cause == "" {
-			cause = "unknown"
+			cause = "cause_not_reported"
 		}
 		switch {
 		case refused:

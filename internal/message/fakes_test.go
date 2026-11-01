@@ -119,7 +119,7 @@ func (fakeClassifier) Classify(ctx context.Context, ev seam.ClassificationEviden
 			Message:         "operation cancelled",
 			UnderlyingCause: seam.UnderlyingCause{Source: "fakeClassifier", Type: "cancelled"},
 		}
-	case seam.OutcomeUncertain:
+	case seam.OutcomeInterrupted:
 		return seam.TypedError{
 			Code: seam.CodeStreamTerminalLost, Phase: seam.PhaseStream, Retryability: seam.RetryReconcileFirst,
 			Fallback: seam.FallbackNever, Resumption: seam.ResumptionReconcileBeforeRetry, Presentation: seam.PresentationOperatorAttention,
@@ -128,7 +128,7 @@ func (fakeClassifier) Classify(ctx context.Context, ev seam.ClassificationEviden
 		}
 	default:
 		return seam.TypedError{
-			Code: seam.CodeProviderRejected, Phase: seam.PhaseProvider, Retryability: seam.RetryUnknown,
+			Code: seam.CodeProviderRejected, Phase: seam.PhaseProvider, Retryability: seam.RetryCauseDependent,
 			Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone, Presentation: seam.PresentationUnspecified,
 			Message:         "provider rejected",
 			UnderlyingCause: seam.UnderlyingCause{Source: "fakeClassifier", Type: "provider_rejected"},

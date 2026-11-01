@@ -23,7 +23,7 @@ func reconcileLease(ctx context.Context, h *Home, marker leaseMarker) error {
 	if marker.PID > 0 {
 		gone, err := processGone(marker.PID)
 		if err != nil || !gone {
-			h.manager.logV2("reconcile_retry", h, marker, "unknown", "legacy_process_not_gone")
+			h.manager.logV2("reconcile_retry", h, marker, "not_probed", "legacy_process_not_gone")
 			return resourceRetry("legacy_process_not_gone", err)
 		}
 	}
@@ -40,19 +40,19 @@ func reconcileV2(ctx context.Context, h *Home, marker leaseMarker) error {
 		return resourceRetry("owner_identity_unavailable", err)
 	}
 	if owner.MachineID != marker.Host.MachineID {
-		h.manager.logV2("reconcile_retry", h, marker, "unknown", "owner_machine_unknown")
-		return resourceRetry("owner_machine_unknown", nil)
+		h.manager.logV2("reconcile_retry", h, marker, "not_probed", "owner_machine_mismatch")
+		return resourceRetry("owner_machine_mismatch", nil)
 	}
 	sessionID, sessionErr := currentSessionID(ctx)
 	if sessionErr != nil || sessionID != marker.SessionID {
 		// A changed Windows session is not owner-liveness evidence. Read the
 		// exact owner incarnation even after reboot/session drift.
-		h.manager.logV2("reconcile_session_observed", h, marker, "unknown", "owner_session_changed")
+		h.manager.logV2("reconcile_session_observed", h, marker, "not_probed", "owner_session_changed")
 	}
 	observation := hostprocess.Observe(ctx, marker.Host)
-	h.manager.logV2Observed("reconcile_owner_observed", h, marker, "unknown", "owner_observed", observation, seam.HostProcessObservation{})
+	h.manager.logV2Observed("reconcile_owner_observed", h, marker, "not_probed", "owner_observed", observation, seam.HostProcessObservation{})
 	if marker.Host != owner && observation.State != "dead" {
-		h.manager.logV2Observed("reconcile_retry", h, marker, "unknown", "owner_not_dead", observation, seam.HostProcessObservation{})
+		h.manager.logV2Observed("reconcile_retry", h, marker, "not_probed", "owner_not_dead", observation, seam.HostProcessObservation{})
 		return resourceRetry("owner_not_dead", sessionErr)
 	}
 	// The same-process owner reached this point only after its OS lock was
@@ -71,9 +71,9 @@ func cleanupLeaseResource(ctx context.Context, h *Home, marker leaseMarker) (job
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	state, err := probeLeaseJob(marker)
-	if err != nil || state == jobUnknown {
-		logCleanupCause(h, marker, state, "job_probe_unknown", err, 0)
-		return state, resourceRetry("job_probe_unknown", err)
+	if err != nil {
+		logCleanupCause(h, marker, state, "job_probe_failed", err, 0)
+		return state, resourceRetry("job_probe_failed", err)
 	}
 	if state == jobActive {
 		started := time.Now()

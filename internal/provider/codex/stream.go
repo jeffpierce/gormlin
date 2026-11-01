@@ -64,7 +64,7 @@ func (a *Adapter) awaitTurn(ctx context.Context, log *slog.Logger, sink seam.Str
 				return a.protocolFailure(session, sink, &seq, messageID, "host_tool_completion_failed", err)
 			}
 		case <-terminalWait:
-			log.Warn("codex: interrupt terminal wait expired", "receipt", true, "thread_id", session.ProviderSessionID, "turn_id", session.ProviderTurnID, "terminal_proven", false, "result", "uncertain")
+			log.Warn("codex: interrupt terminal wait expired", "receipt", true, "thread_id", session.ProviderSessionID, "turn_id", session.ProviderTurnID, "terminal_proven", false, "result", "terminal_wait_expired")
 			return seam.DispatchOutcome{ProviderSession: session, Usage: signals.usage, Evidence: evidence}, fmt.Errorf("codex: interrupt terminal was not observed")
 		case <-cancelCh:
 			cancelCh = nil

@@ -29,7 +29,7 @@ func newResponsesText() *responsesText {
 }
 
 func responseTextPartKey(itemID string, contentIndex *int) string {
-	index := "unknown"
+	index := "unindexed"
 	if contentIndex != nil {
 		index = fmt.Sprint(*contentIndex)
 	}

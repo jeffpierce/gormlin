@@ -15,5 +15,5 @@ func accountLabelKind(account providerconfig.Account, desired providerconfig.Des
 			return "subscription"
 		}
 	}
-	return "unknown"
+	return "no_matching_route"
 }

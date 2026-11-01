@@ -54,7 +54,7 @@ func heartbeatResolution(outcome seam.Outcome) (seam.HeartbeatResolution, bool) 
 		return seam.HeartbeatResolutionCancelled, true
 	case seam.OutcomeHeld:
 		return seam.HeartbeatResolutionHeld, true
-	case seam.OutcomeUncertain:
+	case seam.OutcomeInterrupted:
 		return seam.HeartbeatResolutionUncertain, true
 	default:
 		return "", false

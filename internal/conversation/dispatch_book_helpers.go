@@ -49,10 +49,10 @@ func intentCommand(in dispatchIntent) (seam.SendCommand, error) {
 }
 
 // unsettledOperationState names settled-intent states that still count as
-// unsettled work (a held or uncertain outcome needs attention).
+// unsettled work (a held or interrupted outcome needs attention).
 func unsettledOperationState(state string) bool {
 	switch state {
-	case "pending", "accepted", "cancelling", "held", "uncertain":
+	case "pending", "accepted", "cancelling", "held", "interrupted":
 		return true
 	}
 	return false

@@ -24,7 +24,7 @@ type contextMemoryEstimate struct {
 
 func estimateContextMemoryWindow(trained int64, modelSize uint64, profile kvCacheProfile, physical uint64, memoryErr error) contextMemoryEstimate {
 	e := contextMemoryEstimate{trainedContext: trained, modelSizeBytes: modelSize, physicalBytes: physical,
-		source: "trained_context_cap_unknown"}
+		source: "trained_context_cap_unreported"}
 	switch {
 	case trained <= 0:
 		e.cause = "trained_context_unavailable"
@@ -74,7 +74,7 @@ func estimateContextMemoryWindow(trained int64, modelSize uint64, profile kvCach
 
 func safeMemoryError(err error) string {
 	if err == nil {
-		return "unknown"
+		return "not_reported"
 	}
 	// OS-provided diagnostics are bounded and do not contain model or user data.
 	return boundedError(errors.New(err.Error()))

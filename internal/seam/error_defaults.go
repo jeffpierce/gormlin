@@ -61,7 +61,7 @@ var codeDefaults = []CodeDefault{
 	// "depends on cause; preserve status" (wire-contract.v1.md:165): the
 	// contract fixes no default, so none is invented. The classifier must
 	// resolve both fields from the preserved provider status.
-	{Code: CodeProviderRejected, Status: CodeStatusStable, Retryability: RetryUnknown, Presentation: PresentationUnspecified, DependsOnCause: true,
+	{Code: CodeProviderRejected, Status: CodeStatusStable, Retryability: RetryCauseDependent, Presentation: PresentationUnspecified, DependsOnCause: true,
 		Meaning: "Provider returned a non-auth failure."},
 	{Code: CodeRateLimited, Status: CodeStatusStable, Retryability: RetrySafeAfterBackoff, Presentation: PresentationTransient,
 		Meaning: "Provider rate limit."},
