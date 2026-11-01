@@ -10,6 +10,8 @@ func (r *Router) routeForBrowser(schema string) routeHandler {
 		return r.routeShellZoom
 	case SchemaBrowserControl:
 		return r.routeBrowserControl
+	case SchemaBrowserExtensions:
+		return r.routeBrowserExtensions
 	case SchemaClipboardResult:
 		return r.routeClipboardResult
 	}

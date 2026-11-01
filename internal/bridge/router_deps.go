@@ -198,4 +198,11 @@ type Deps struct {
 	ShellFocusObservation ShellFocusObservationHandler
 	// ShellFocusDebugEnabled avoids native readback when shell debug is not selected.
 	ShellFocusDebugEnabled func() bool
+	// BrowserExtensions consumes gormlin.browser.extensions.v1
+	// (route_browser_extensions.go) and is subscribed once at Attach so every
+	// change Chrome reports reaches the page. Nil refuses capability-not-wired.
+	BrowserExtensions seam.BrowserExtensionAuthority
+	// BrowserExtensionFolderPick opens the native folder chooser for the
+	// extensions panel's pick_folder action.
+	BrowserExtensionFolderPick BrowserExtensionFolderPickHandler
 }
