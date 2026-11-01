@@ -23,9 +23,15 @@ func (s *Store) catalogAction(ctx context.Context, action string, owner seam.Cat
 		if errors.As(err, &typed) {
 			code = typed.Code
 		}
-		s.log.Warn("conversation: action refused", "module", "conversation", "action", action,
-			"command_id", owner.CommandID, "endpoint_id", owner.Endpoint.EndpointID,
-			"code", code, "cause", typed.UnderlyingCause.Type)
+		attrs := []any{"module", "conversation", "action", action, "command_id", owner.CommandID,
+			"endpoint_id", owner.Endpoint.EndpointID, "code", code, "cause", typed.UnderlyingCause.Type}
+		// A missing, busy or stale conversation is the answer to the request; a
+		// malformed request or an untyped failure is a fault worth a warning.
+		if code == seam.CodeProtocolUnqualified {
+			s.log.Warn("conversation: action refused", attrs...)
+		} else {
+			s.log.Info("conversation: action refused", append(attrs, "receipt", true)...)
+		}
 	}()
 	hub.action.Lock()
 	defer hub.action.Unlock()

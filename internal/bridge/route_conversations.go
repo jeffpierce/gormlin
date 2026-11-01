@@ -61,7 +61,6 @@ func (r *Router) routeConversation(env Envelope, deps Deps, log *slog.Logger) {
 		defer cancel()
 		body, err := conversationRequest(ctx, env, deps, log)
 		if err != nil {
-			log.Warn("conversation request rejected", "schema", env.SchemaVersion, "code", typedCode(err, seam.CodeRouteUnavailable))
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, err.Error(), log)
 			return
 		}

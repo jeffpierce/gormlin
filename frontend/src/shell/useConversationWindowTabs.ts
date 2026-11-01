@@ -134,6 +134,7 @@ export function useConversationWindowTabs(options: {
       return next;
     });
     setRestoreFailures({});
+    const missing: string[] = [];
     for (const id of ids) {
       if (!alive.current || !readyRef.current) return;
       if (!order.current.includes(id) || current.current[id]?.attachment != null) continue;
@@ -143,9 +144,20 @@ export function useConversationWindowTabs(options: {
         await openMutation(mutation, title, false);
         setRestoreFailures((currentFailures) => { const next = { ...currentFailures }; delete next[id]; return next; });
       } catch (error) {
+        // A saved tab whose conversation is gone names nothing: drop it from
+        // the saved window instead of reopening it with an error every boot.
+        if (typedErrorOf(error)?.code === 'ERR-CONVERSATION-MISSING') { missing.push(id); continue; }
         setRestoreFailures((currentFailures) => ({ ...currentFailures,
           [id]: typedErrorOf(error)?.message ?? (error instanceof Error ? error.message : 'Conversation could not be reopened.') }));
       }
+    }
+    if (missing.length > 0) {
+      const kept = order.current.filter((id) => !missing.includes(id));
+      missing.forEach((id) => membershipIntents.current.push({ kind: 'close', id }));
+      write((items) => { const next = { ...items }; missing.forEach((id) => { delete next[id]; }); return next; });
+      setOrder(kept);
+      if (desiredActive.current !== null && missing.includes(desiredActive.current)) desiredActive.current = null;
+      save(kept, desiredActive.current);
     }
     const active = desiredActive.current;
     if (epoch === selectionEpoch.current && active && current.current[active]?.attachment) {
