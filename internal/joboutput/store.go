@@ -110,6 +110,11 @@ func (s *Store) seedQuota(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	extraBytes, extraChunks, err := s.unclosedReservations(ctx)
+	if err != nil {
+		return err
+	}
+	bytes, chunks = bytes+extraBytes, chunks+extraChunks
 	s.globalBytes, s.globalChunks, s.quotaSeeded = bytes, chunks, true
 	s.log.Info("job output global quota seeded", "reserved_bytes", bytes, "reserved_chunks", chunks,
 		"bytes_bound", seam.JobOutputTotalBytes, "chunks_bound", seam.JobOutputTotalChunks)
@@ -175,24 +180,11 @@ func (s *Store) Abandon(ctx context.Context, target seam.JobTarget) (seam.JobOut
 	if row.closed {
 		return row.coverage(), nil
 	}
-	var lines, retained, through int64
-	err = s.files.ReadJSONL(logPath(target), func(raw []byte) error {
-		var line logLine
-		if err := decodeLine(raw, &line); err != nil {
-			return err
-		}
-		lines++
-		retained += line.End - line.Start
-		if line.End > through {
-			through = line.End
-		}
-		return nil
-	})
+	lines, err := s.fromLog(target, &row)
 	if err != nil {
 		return seam.JobOutputCoverage{}, err
 	}
-	row.durableThrough, row.retainedBytes = max(row.durableThrough, through), retained
-	row.reservedBytes, row.reservedChunks = max(row.reservedBytes, retained), max(row.reservedChunks, lines)
+	retained := row.retainedBytes
 	row.closed, row.unobservedTail, row.drainComplete = true, true, false
 	row.addReason(lossUnobservedTail)
 	if err = s.rec.RecordOutput(ctx, target, row.coverage()); err != nil {

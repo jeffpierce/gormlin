@@ -83,6 +83,9 @@ func (s *Store) inspect(ctx context.Context, target seam.JobTarget) (seam.JobOut
 	}
 	row := rowFromCoverage(*record.Output)
 	if !row.closed {
+		if _, err := s.fromLog(target, &row); err != nil {
+			return seam.JobOutputCoverage{}, err
+		}
 		row.unobservedTail = true
 		row.addReason(lossUnobservedTail)
 	}

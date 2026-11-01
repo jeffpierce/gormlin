@@ -40,6 +40,10 @@ func buildCommandJobs(ctx context.Context, l *homes.Homes, dataRoot string, log 
 		closeCommandJobs(authority, log)
 		return nil, fmt.Errorf("command jobs: recovery: %w", err)
 	}
+	if _, err := store.RebuildOutbox(); err != nil {
+		closeCommandJobs(authority, log)
+		return nil, fmt.Errorf("command jobs: outbox rebuild: %w", err)
+	}
 	log.Info("command jobs ready", "module", "jobs", "receipt", true,
 		"owner_pid", owner.PID, "owner_creation_token", owner.CreationToken,
 		"recovery_inspected", recovery.Inspected, "recovery_interrupted", recovery.Interrupted,
