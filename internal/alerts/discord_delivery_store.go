@@ -37,16 +37,12 @@ func (s *Store) PrimeChannelDelivery(ctx context.Context, channel seam.AlertChan
 	primed := 0
 	for _, event := range events {
 		key := deliveryKey(event.ID, channel)
-		if _, ok := s.deliveries[key]; ok {
+		if _, ok := s.deliveries[key]; ok || (channel == seam.AlertOSToast && !toastSends(event.EventKind)) {
 			continue
 		}
 		// No line for this event on this channel: it existed before this
-		// startup and was never notified, so that is written down.
-		writeErr := s.appendDeliveryLine(deliveryLine{EventID: event.ID, EventKind: event.EventKind, Channel: channel,
-			State: "skipped_startup", Cause: "The event existed before this startup and had no delivery on this channel.", At: time.Now().UTC()})
-		if writeErr != nil {
-			continue
-		}
+		// startup and was never notified. That follows from the log at every
+		// start, so it is a view and not a line.
 		s.deliveries[key] = &deliveryState{State: "skipped_startup", Created: now}
 		primed++
 		if channel == seam.AlertDiscord {

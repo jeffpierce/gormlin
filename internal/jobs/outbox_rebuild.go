@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"errors"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -41,6 +42,12 @@ func (s *Store) RebuildOutbox(ctx context.Context, committed ResultCommitted) (i
 		}
 		parent := w.Parent.Conversation.ConversationID
 		done, err := committed(ctx, parent, JobResultSourceRef(r.JobTarget.JobID))
+		var typed seam.TypedError
+		if errors.As(err, &typed) && typed.Code == seam.CodeConversationMissing {
+			s.log.Info("job result not queued: parent conversation was deleted", "receipt", true,
+				"job_id", r.JobTarget.JobID, "conversation_id", parent)
+			continue
+		}
 		if err != nil {
 			unreadable++
 			s.log.Warn("job result not queued: parent transcript unreadable", "job_id", r.JobTarget.JobID,

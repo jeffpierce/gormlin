@@ -2,6 +2,7 @@ package workexecution
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/conversation"
@@ -13,7 +14,7 @@ import (
 const maxRestartDeliveries = 200
 
 type restartCounts struct {
-	delivered, republished, interrupted, noDelivery, failed, deferred int
+	delivered, republished, interrupted, noDelivery, selectionAbsent, parentDeleted, failed, deferred int
 }
 
 // deliverRestartedChildren runs once, when the executor starts. A child that
@@ -43,12 +44,23 @@ func (e *Executor) deliverRestartedChildren(ctx context.Context) {
 			n.noDelivery++
 			continue
 		}
+		// A child admitted before its job kept the parent's result selection
+		// cannot be published without choosing a payer; its job already shows
+		// it interrupted, and the receipt counts it.
+		if c.Delivery == nil {
+			n.selectionAbsent++
+			continue
+		}
 		if attempts >= maxRestartDeliveries {
 			n.deferred++
 			continue
 		}
 		attempts++
 		if err := e.deliverRestarted(ctx, c, snapshot.Revision); err != nil {
+			if conversationMissing(err) {
+				n.parentDeleted++
+				continue
+			}
 			n.failed++
 			e.log.Warn("restarted child not delivered to its parent", "work_origin_id", safeID(c.Admission.WorkOriginID), "case", c.Case,
 				"result_id", safeID(c.ResultID), "job_state", c.JobState, "parent_conversation_id", safeID(c.Admission.Producer.ConversationID), "cause", boundedError(err))
@@ -64,15 +76,17 @@ func (e *Executor) deliverRestartedChildren(ctx context.Context) {
 		e.log.Warn("restart delivery bound reached", "bound", maxRestartDeliveries, "deferred", n.deferred)
 	}
 	e.log.Info("restarted children reconciled", "receipt", true, "children_checked", len(cases), "already_delivered", n.delivered,
-		"republished", n.republished, "interrupted_delivered", n.interrupted, "no_delivery", n.noDelivery, "failed", n.failed, "deferred", n.deferred)
+		"republished", n.republished, "interrupted_delivered", n.interrupted, "no_delivery", n.noDelivery,
+		"parent_selection_absent", n.selectionAbsent, "parent_deleted", n.parentDeleted, "failed", n.failed, "deferred", n.deferred)
 }
 
 func (e *Executor) deliverRestarted(ctx context.Context, c conversation.ChildRestartCase, revision uint64) error {
 	if c.Err != nil {
 		return at("read_parent_transcript", c.Err)
 	}
-	if c.Delivery == nil {
-		return protocol("restart_parent_selection_not_retained")
+	parent, err := e.store.ReadConversationCoordinate(ctx, c.Admission.Producer.ConversationID)
+	if err != nil {
+		return at("read_parent_coordinate", err)
 	}
 	producer, err := e.openRestartProducer(ctx, c.Admission.Producer)
 	if err != nil {
@@ -89,10 +103,6 @@ func (e *Executor) deliverRestarted(ctx context.Context, c conversation.ChildRes
 	} else if obs, err = e.store.ReadChildResult(ctx, producer, c.ResultID); err != nil {
 		return at("read_child_result", err)
 	}
-	parent, err := e.store.ReadConversationCoordinate(ctx, c.Admission.Producer.ConversationID)
-	if err != nil {
-		return at("read_parent_coordinate", err)
-	}
 	enrollment := seam.WorkExecutionEnrollment{Command: *c.Delivery, Producer: c.Admission.Producer, OriginKind: "child", Target: c.Admission.Child}
 	return e.publishOne(ctx, producer, enrollment, revision, parent, fmt.Sprintf("restart\x00%s", obs.ResultID), obs)
 }
@@ -108,4 +118,11 @@ func (e *Executor) openRestartProducer(ctx context.Context, identity seam.WorkPr
 		return nil, protocol("producer_kind_unknown")
 	}
 	return e.openProducer(ctx, e.ctx, identity)
+}
+
+// conversationMissing reports whether err carries the parent conversation's
+// deletion, which leaves the child's result no conversation to land in.
+func conversationMissing(err error) bool {
+	var typed seam.TypedError
+	return errors.As(err, &typed) && typed.Code == seam.CodeConversationMissing
 }

@@ -68,11 +68,7 @@ func commandJobResults(ctx context.Context, authority *jobcontrol.Authority, con
 	if !ok {
 		return nil, nil, fmt.Errorf("command jobs: result store is unavailable")
 	}
-	committed := func(ctx context.Context, id seam.OpaqueID, ref string) (bool, error) {
-		wake, err := conversations.ReadTranscriptWake(ctx, id, ref)
-		return wake != nil, err
-	}
-	if _, err := store.RebuildOutbox(ctx, committed); err != nil {
+	if _, err := store.RebuildOutbox(ctx, conversations.HoldsInboxSource); err != nil {
 		return nil, nil, fmt.Errorf("command jobs: outbox rebuild: %w", err)
 	}
 	return store, conversation.NewJobResultPublisher(conversations, store.ReadJobResultSource), nil

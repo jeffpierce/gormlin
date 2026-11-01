@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 
@@ -91,19 +92,15 @@ func (s *Store) ClassifyChildrenAtRestart(ctx context.Context) ([]ChildRestartCa
 // parentHoldsChildResult reads the parent's transcript for the committed inbox
 // item the result's publication would have carried.
 func (s *Store) parentHoldsChildResult(ctx context.Context, adm seam.ChildAdmission, result seam.OpaqueID) (string, error) {
-	parent, err := readCoordinate(ctx, adm.Producer.ConversationID)
+	held, err := s.HoldsInboxSource(ctx, adm.Producer.ConversationID, restartSourceRefPrefix+string(result))
+	var typed seam.TypedError
+	if errors.As(err, &typed) && typed.Code == seam.CodeConversationMissing {
+		return RestartNoDelivery, nil
+	}
 	if err != nil {
 		return RestartUnreadable, err
 	}
-	destination, _, _, err := childResultDestination(ctx, parent)
-	if err != nil {
-		return RestartUnreadable, err
-	}
-	wake, err := s.ReadTranscriptWake(ctx, destination.ConversationID, restartSourceRefPrefix+string(result))
-	if err != nil {
-		return RestartUnreadable, err
-	}
-	if wake != nil {
+	if held {
 		return RestartDelivered, nil
 	}
 	return RestartRepublish, nil
@@ -136,7 +133,7 @@ func resolveRestartInterrupted(_ context.Context, producer *WorkProducer, out *s
 	out.Error = &seam.TypedError{Code: seam.CodeUnsafeRetry, Phase: seam.PhaseProvider,
 		Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever,
 		Resumption: seam.ResumptionReconcileBeforeRetry, Presentation: seam.PresentationUserAction,
-		Message:         "Gormlin stopped before this child finished and did not resume it. " + job.Cause + " Its external effects are unknown; start it again as a new task if the work is still wanted.",
+		Message:         "Gormlin stopped before this child finished and did not resume it. " + job.Cause + " Anything it did before the stop stays done; start it again as a new task if the work is still wanted.",
 		UnderlyingCause: seam.UnderlyingCause{Source: "internal/conversation.child_restart", Type: "gormlin_restarted_child_unfinished"}}
 	return nil
 }
