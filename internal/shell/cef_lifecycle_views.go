@@ -46,6 +46,7 @@ func (s *Shell) ShutdownCEFChild(ctx context.Context) error {
 		ctx = context.Background()
 	}
 	s.RetireCEFPageChannel()
+	s.stopTray()
 	s.shutdownMu.Lock()
 	defer s.shutdownMu.Unlock()
 	s.mu.RLock()
