@@ -154,6 +154,7 @@ node "$snapshot/tools/cef/pin.mjs" verify-sdk "$cef_platform" "$cef_snapshot"
 node - "$snapshot/tools/cef/pin.json" "$cef_platform" "$package/runtime-manifest.json" <<'NODE'
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const [pinPath, platform, output] = process.argv.slice(2);
 const pin = JSON.parse(fs.readFileSync(pinPath, 'utf8'));
 const p = pin.platforms[platform];
@@ -167,7 +168,7 @@ const manifest = {
   archiveSha256: p.checksums.sha256,
   qualification: pin.qualification.status,
   notices: [
-    { path: 'LICENSE.txt', sha256: fs.createHash('sha256').update(fs.readFileSync(path.join(path.dirname(output), 'LICENSE.txt'))).digest('hex') },
+    { path: 'LICENSE.txt', sha256: crypto.createHash('sha256').update(fs.readFileSync(path.join(path.dirname(output), 'LICENSE.txt'))).digest('hex') },
     { path: 'licenses/cef/LICENSE.txt', sha256: p.notices.license.sha256 },
     { path: 'licenses/cef/CREDITS.html', sha256: p.notices.credits.sha256 }
   ]
