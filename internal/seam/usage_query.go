@@ -96,6 +96,18 @@ type UsageAttemptView struct {
 	TimePolicyDecision  *TimePolicyDecision           `json:"time_policy_decision,omitempty"`
 	MoneyPolicyDecision *MoneyPolicyDecision          `json:"money_policy_decision,omitempty"`
 	PolicyAuthorization *PolicyAdmissionAuthorization `json:"policy_authorization,omitempty"`
+	// RecordedCost is the cost the usage line carried when the request
+	// finished. Only a view rebuilt from a usage line has one; valuation
+	// returns it instead of re-pricing the request at today's rates.
+	RecordedCost *UsageRecordedCost `json:"recorded_cost,omitempty"`
+}
+
+// UsageRecordedCost is the estimated money a finished request was valued at.
+type UsageRecordedCost struct {
+	Amount   string    `json:"amount"`
+	Currency string    `json:"currency"`
+	Coverage string    `json:"coverage"`
+	At       time.Time `json:"at"`
 }
 
 type UsageSummaryReply struct {
