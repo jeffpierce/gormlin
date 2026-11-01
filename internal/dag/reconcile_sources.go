@@ -71,6 +71,10 @@ func (s *Store) qualifiesSource(ctx context.Context, id seam.WorkProducerIdentit
 	case "provider_result", "recovered_completion", "recovery_retirement", "native_local_abandon", "ordinary_local_abandon", "operator_work_stop":
 		_, found, err := readDAGInvocation(ctx, s.conversations, id, origin, obs.Source.OperationID)
 		return found, err
+	case "restart_interrupted":
+		// The child's assignment job is the retained fact; the invocations of
+		// the run that ended are gone with it.
+		return true, nil
 	case "unadmitted_stop":
 		has, err := s.joinOriginHasInvocation(ctx, origin)
 		return !has, err
@@ -82,6 +86,9 @@ func (s *Store) qualifiesSource(ctx context.Context, id seam.WorkProducerIdentit
 }
 
 func (s *Store) effectiveSource(ctx context.Context, id seam.WorkProducerIdentity, origin seam.OpaqueID, obs seam.ChildResultObservation) (bool, error) {
+	if obs.Source.Kind == "restart_interrupted" {
+		return true, nil
+	}
 	if obs.Source.Kind != "admission_decision" {
 		latest, found, err := readDAGInvocation(ctx, s.conversations, id, origin, "")
 		if err != nil {

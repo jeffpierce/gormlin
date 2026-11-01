@@ -133,6 +133,9 @@ func (e *Executor) Close() {
 
 func (e *Executor) loop() {
 	defer close(e.done)
+	e.reconcileMu.Lock()
+	e.deliverRestartedChildren(e.ctx)
+	e.reconcileMu.Unlock()
 	for {
 		select {
 		case <-e.ctx.Done():

@@ -140,17 +140,24 @@ func (s *Store) admitChildPrepared(ctx context.Context, producer *WorkProducer, 
 	if err = json.Unmarshal(acceptedJSON, &accepted); err != nil {
 		return out, admissionProtocol("command_encoding", "The accepted child command could not be read back.")
 	}
-	if err = s.saveChildOrigin(childOriginRecord{Admission: out, Command: accepted}); err != nil {
-		return out, err
-	}
+	var enroll []seam.WorkExecutionEnroll
 	if parentBinding != nil {
-		if _, err = s.enrollWorkExecution(ctx, producer, seam.WorkExecutionEnroll{WorkOriginID: out.WorkOriginID, ProducerRevision: cmd.ProducerRevision, ExpectedConfigRevision: cmd.ExpectedConfigRevision, ParentBinding: parentBinding}); err != nil {
-			s.settleChildJob(out.WorkOriginID, "failed", "execution enrollment refused: "+err.Error())
-			return out, err
-		}
+		enroll = append(enroll, seam.WorkExecutionEnroll{WorkOriginID: out.WorkOriginID, ProducerRevision: cmd.ProducerRevision, ExpectedConfigRevision: cmd.ExpectedConfigRevision, ParentBinding: parentBinding})
 	}
 	if parentRouteModel != nil {
-		if _, err = s.enrollWorkExecution(ctx, producer, seam.WorkExecutionEnroll{WorkOriginID: out.WorkOriginID, ProducerRevision: cmd.ProducerRevision, ExpectedConfigRevision: cmd.ExpectedConfigRevision, ParentRouteModel: parentRouteModel}); err != nil {
+		enroll = append(enroll, seam.WorkExecutionEnroll{WorkOriginID: out.WorkOriginID, ProducerRevision: cmd.ProducerRevision, ExpectedConfigRevision: cmd.ExpectedConfigRevision, ParentRouteModel: parentRouteModel})
+	}
+	record := childOriginRecord{Admission: out, Command: accepted}
+	if len(enroll) > 0 {
+		// The parent selection is kept with the assignment so a child that ends
+		// with the host can still be delivered to its parent after a restart.
+		record.Delivery = &enroll[0]
+	}
+	if err = s.saveChildOrigin(record); err != nil {
+		return out, err
+	}
+	for _, command := range enroll {
+		if _, err = s.enrollWorkExecution(ctx, producer, command); err != nil {
 			s.settleChildJob(out.WorkOriginID, "failed", "execution enrollment refused: "+err.Error())
 			return out, err
 		}

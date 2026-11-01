@@ -36,7 +36,7 @@ func sourceRank(observation seam.ChildResultObservation) int {
 		return 3
 	case "recovery_retirement":
 		return 4
-	case "unadmitted_stop", "operator_work_stop":
+	case "unadmitted_stop", "operator_work_stop", "restart_interrupted":
 		return 2
 	case "admission_decision":
 		return 1
