@@ -179,6 +179,8 @@ func makePolicyParkPreparation(job *dispatchJob, attemptID seam.OpaqueID, state 
 	boundary := sha256.Sum256(pendingRaw)
 	out.Checkpoint = seam.PolicyParkCheckpoint{SchemaVersion: seam.PolicyParkCheckpointSchema,
 		OperationID: job.op.operationID, PendingAttemptID: attemptID, Phase: phase,
-		WorkingRevision: revision, BoundaryDigest: hex.EncodeToString(boundary[:]), State: raw}
+		WorkingRevision: revision, BoundaryDigest: hex.EncodeToString(boundary[:]), State: raw,
+		BeforeProviderRequest: phase == "dispatch" && revision == 0 && !state.PossibleProviderEffect && state.LastActual == nil &&
+			len(state.ResponseParts) == 0 && len(state.Stream.Accumulated) == 0 && state.Stream.NextSequence == 0}
 	return out, nil
 }

@@ -14,7 +14,7 @@ func policyParkIsActive(state string) bool {
 func (s *Store) EnablePolicyParks() { s.policyParksEnabled = true }
 
 // retainedPolicyPark reports whether an active hold keeps this operation's
-// turn alive. Holds are in-process.
+// turn alive. Boot rebuilds holds from their transcript facts before the sweep.
 func (s *Store) retainedPolicyPark(_ context.Context, operationID seam.OpaqueID) (bool, error) {
 	if !s.policyParksEnabled {
 		return false, nil

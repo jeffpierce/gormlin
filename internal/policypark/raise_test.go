@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -55,6 +56,9 @@ func TestRaiseReadiesTheHeldTurnUnderTheRaisedRule(t *testing.T) {
 
 	endpoint := seam.SurfaceEndpoint{EndpointID: seam.NewOpaqueID(), PrincipalID: seam.NewOpaqueID(), HostID: seam.NewOpaqueID()}
 	store := conversation.NewStore(h, log)
+	if err = store.EnableTranscriptFiles(filepath.Join(t.TempDir(), "transcripts")); err != nil {
+		t.Fatal(err)
+	}
 	store.EnablePolicyParks()
 	store.SetCurrentEndpoint(endpoint)
 	store.SetStandingAgentAuthority(authority)

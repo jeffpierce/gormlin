@@ -8,10 +8,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Policy holds of a running turn live only in this process: a hold
-// is gone at exit because the turn it paused is gone too. Nothing here is
-// persisted; ids are opaque and unique so one process-wide registry serves
-// every Store.
+// Policy holds are kept in this registry while a process runs and are durable
+// as "policy_hold" transcript facts (policy_hold_facts.go); boot rebuilds the
+// registry from them. Ids are opaque and unique so one process-wide registry
+// serves every Store.
 type policyHold struct {
 	id, principal, conversation, operation seam.OpaqueID
 	state, outcome, reason                 string
@@ -24,6 +24,7 @@ type policyHold struct {
 	claim                                  *seam.SurfaceEndpoint
 	command                                *seam.SendCommand
 	accepted                               *seam.Accepted
+	store                                  *Store
 }
 
 type policyRuling struct {
@@ -31,6 +32,7 @@ type policyRuling struct {
 	receipt seam.PolicyParkRulingReceipt
 	owner   policyParkOwner
 	digest  string
+	store   *Store
 }
 
 type policyRegistry struct {
@@ -69,12 +71,18 @@ func (r *policyRegistry) activeRuling(park seam.OpaqueID) *policyRuling {
 func (h *policyHold) touch(state string) {
 	h.state, h.updated = state, time.Now().UTC()
 	h.revision++
+	if !policyParkIsActive(state) {
+		h.persistSettled()
+	}
 }
 
 func (g *policyRuling) touch(state, cause string) {
 	g.receipt.State, g.receipt.UpdatedAt = state, time.Now().UTC()
 	if cause != "" {
 		g.receipt.Cause = cause
+	}
+	if g.store != nil {
+		g.persistLogged()
 	}
 }
 

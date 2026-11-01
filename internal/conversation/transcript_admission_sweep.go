@@ -67,7 +67,10 @@ func (f *TranscriptFiles) SettleUnfinishedAdmissions(ctx context.Context, inProc
 	return settled, failed, nil
 }
 
-func fileHasAdmission(path string) (bool, error) {
+func fileHasAdmission(path string) (bool, error) { return fileContains(path, admissionMarker) }
+
+// fileContains reports whether any transcript line holds the marker bytes.
+func fileContains(path string, marker []byte) (bool, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return false, err
@@ -76,7 +79,7 @@ func fileHasAdmission(path string) (bool, error) {
 	reader := bufio.NewReaderSize(file, 1<<16)
 	for {
 		line, oversize, readErr := readBoundedLine(reader)
-		if !oversize && bytes.Contains(line, admissionMarker) {
+		if !oversize && bytes.Contains(line, marker) {
 			return true, nil
 		}
 		if readErr != nil {
@@ -102,7 +105,7 @@ func (f *TranscriptFiles) settleConversationAdmissions(ctx context.Context, conv
 		if closed[op] || committed[op] || inProcess(op) {
 			continue
 		}
-		payload, err := interruptedResultPayload(conversationID, adm)
+		payload, err := interruptedResultPayload(conversationID, adm, interruptedStop{})
 		if err != nil {
 			return settled, err
 		}
@@ -114,7 +117,12 @@ func (f *TranscriptFiles) settleConversationAdmissions(ctx context.Context, conv
 	return settled, nil
 }
 
-func interruptedResultPayload(conversationID string, adm AdmissionLine) (json.RawMessage, error) {
+func interruptedResultPayload(conversationID string, adm AdmissionLine, stop interruptedStop) (json.RawMessage, error) {
+	cause := seam.UnderlyingCause{Source: "conversation.restart", Type: "host_stopped_during_turn",
+		Message: "Gormlin stopped while this reply was in progress."}
+	if stop.Type != "" {
+		cause = seam.UnderlyingCause{Source: "conversation.restart", Type: stop.Type, Message: stop.Message}
+	}
 	var accepted seam.Accepted
 	if err := json.Unmarshal(adm.Accepted, &accepted); err != nil {
 		return nil, fmt.Errorf("decode admission payload of operation %s: %w", adm.OperationID, err)
@@ -129,7 +137,6 @@ func interruptedResultPayload(conversationID string, adm AdmissionLine) (json.Ra
 		Error: &seam.TypedError{Code: seam.CodeStreamTerminalLost, Phase: seam.PhaseReconciliation,
 			Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever, Resumption: seam.ResumptionReconcileBeforeRetry,
 			Presentation: seam.PresentationUserAction, Message: "Gormlin stopped during this turn.",
-			UnderlyingCause: seam.UnderlyingCause{Source: "conversation.restart", Type: "host_stopped_during_turn",
-				Message: "Gormlin stopped while this reply was in progress."}},
+			UnderlyingCause: cause},
 	})
 }
