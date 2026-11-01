@@ -29,15 +29,7 @@ type ManagedAdapter struct {
 	log        *slog.Logger
 }
 
-func NewManaged(binding seam.BindingCoordinate, home *managedhome.Home, launcher *managedprocess.Launcher, admission managedprocess.Admission, log *slog.Logger) (*ManagedAdapter, error) {
-	broker, err := managedbroker.New(launcher, log)
-	if err != nil {
-		return nil, err
-	}
-	return NewManagedWithBroker(binding, home, broker, admission, log)
-}
-
-// NewManagedWithBroker is the shared product composition; NewManaged is isolated.
+// NewManagedWithBroker is the shared product composition.
 func NewManagedWithBroker(binding seam.BindingCoordinate, home *managedhome.Home, broker *managedbroker.Coordinator, admission managedprocess.Admission, log *slog.Logger) (*ManagedAdapter, error) {
 	return newManagedWithBroker(binding, home, broker, admission, log, false)
 }

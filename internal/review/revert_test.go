@@ -50,7 +50,7 @@ func TestInverseCommitPreservesOtherWorkAndRecoversFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	proposal := Proposal{ID: "inverse-fixture", Intent: "Exact change", Snapshot: snapshot}
-	landed, err := Land(ctx, proposal, func(LandingReceipt) error { return nil })
+	landed, err := LandWithCoAuthors(ctx, proposal, nil, func(LandingReceipt) error { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,10 +80,10 @@ func TestInverseCommitPreservesOtherWorkAndRecoversFiles(t *testing.T) {
 	receipt := RevertReceipt{Snapshot: inverse, OriginalCommit: landed.Commit, LandingReceipt: LandingReceipt{Ref: landed.Ref}}
 	inverseChange := inverseProposal(proposal, receipt)
 	check := func(ctx context.Context) error { return checkInverseCurrent(ctx, inverse) }
-	if _, err := landWithCheck(ctx, inverseChange, check, func(LandingReceipt) error { return errors.New("receipt unavailable") }); err == nil || git("rev-parse", "HEAD") != parent {
+	if _, err := landWithCheckAttributed(ctx, inverseChange, check, nil, func(LandingReceipt) error { return errors.New("receipt unavailable") }); err == nil || git("rev-parse", "HEAD") != parent {
 		t.Fatal("inverse branch moved without receipt")
 	}
-	retained, err := landWithCheck(ctx, inverseChange, check, func(LandingReceipt) error { return nil })
+	retained, err := landWithCheckAttributed(ctx, inverseChange, check, nil, func(LandingReceipt) error { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -15,15 +15,11 @@ type LandingReceipt struct {
 	IndexApplied bool   `json:"index_applied"`
 }
 
-// Land commits only retained approved bytes through a private Git index. The
-// real index lock protects unrelated staged entries; update-ref compares the
-// exact retained base. Worktree files are never rewritten. Record must durably
-// retain the commit/ref before the first ref effect, enabling reconciliation.
-func Land(ctx context.Context, proposal Proposal, record func(LandingReceipt) error) (receipt LandingReceipt, err error) {
-	return LandWithCoAuthors(ctx, proposal, nil, record)
-}
-
-// LandWithCoAuthors uses only complete operator-configured Git trailer lines.
+// LandWithCoAuthors commits only retained approved bytes through a private Git
+// index. The real index lock protects unrelated staged entries; update-ref
+// compares the exact retained base. Worktree files are never rewritten. Record
+// must durably retain the commit/ref before the first ref effect, enabling
+// reconciliation. Co-author trailers are only complete operator-configured lines.
 func LandWithCoAuthors(ctx context.Context, proposal Proposal, coAuthors []string, record func(LandingReceipt) error) (receipt LandingReceipt, err error) {
 	if err = proposal.verifyOrigin(); err != nil {
 		return receipt, err
@@ -32,10 +28,6 @@ func LandWithCoAuthors(ctx context.Context, proposal Proposal, coAuthors []strin
 		return receipt, err
 	}
 	return landWithCheckAttributed(ctx, proposal, proposal.Snapshot.CheckCurrent, coAuthors, record)
-}
-
-func landWithCheck(ctx context.Context, proposal Proposal, check func(context.Context) error, record func(LandingReceipt) error) (LandingReceipt, error) {
-	return landWithCheckAttributed(ctx, proposal, check, nil, record)
 }
 
 func landWithCheckAttributed(ctx context.Context, proposal Proposal, check func(context.Context) error, coAuthors []string, record func(LandingReceipt) error) (receipt LandingReceipt, err error) {

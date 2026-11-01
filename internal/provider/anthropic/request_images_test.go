@@ -11,7 +11,7 @@ import (
 const testImageData = `{"encoding":"base64","data":"aGVsbG8="}`
 
 func TestBuildAPIRequestPreservesOrderedImageBlocks(t *testing.T) {
-	body, err := BuildAPIRequestFromContent("claude-test", 128, seam.Content{Blocks: []seam.ContentBlock{
+	body, err := testBuildAPIRequestFromContent("claude-test", 128, seam.Content{Blocks: []seam.ContentBlock{
 		{Type: seam.ContentBlockText, Text: "before"},
 		{Type: seam.ContentBlockImage, MediaType: "image/png", Data: json.RawMessage(testImageData)},
 		{Type: seam.ContentBlockText, Text: "after"},
@@ -51,7 +51,7 @@ func TestBuildAPIRequestPreservesOrderedImageBlocks(t *testing.T) {
 }
 
 func TestBuildAPIRequestPreservesNestedToolResultImageOrder(t *testing.T) {
-	body, err := BuildAPIRequestFromContent("claude-test", 128, seam.Content{Blocks: []seam.ContentBlock{{
+	body, err := testBuildAPIRequestFromContent("claude-test", 128, seam.Content{Blocks: []seam.ContentBlock{{
 		Type: seam.ContentBlockToolResult,
 		ToolResult: &seam.ToolResult{ToolCallID: "call-1", Content: seam.Content{Blocks: []seam.ContentBlock{
 			{Type: seam.ContentBlockText, Text: "before"},
@@ -100,13 +100,13 @@ func TestBuildAPIRequestRejectsUnhydratedOrInvalidImages(t *testing.T) {
 		{Type: seam.ContentBlockImage, MediaType: "image/png", Data: json.RawMessage(`{"encoding":"base64","data":"%%%"}`)},
 	}
 	for i, block := range cases {
-		_, err := BuildAPIRequestFromContent("claude-test", 128, seam.Content{Blocks: []seam.ContentBlock{block}}, nil, nil, false)
+		_, err := testBuildAPIRequestFromContent("claude-test", 128, seam.Content{Blocks: []seam.ContentBlock{block}}, nil, nil, false)
 		if err == nil {
 			t.Errorf("case %d accepted invalid image", i)
 		}
 	}
 	tooLarge := `{"encoding":"base64","data":"` + strings.Repeat("A", ((maxAnthropicImageBytes+3)/3)*4) + `"}`
-	_, err := BuildAPIRequestFromContent("claude-test", 128, seam.Content{Blocks: []seam.ContentBlock{{
+	_, err := testBuildAPIRequestFromContent("claude-test", 128, seam.Content{Blocks: []seam.ContentBlock{{
 		Type: seam.ContentBlockImage, MediaType: "image/webp", Data: json.RawMessage(tooLarge),
 	}}}, nil, nil, false)
 	if err == nil {

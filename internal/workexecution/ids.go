@@ -117,28 +117,6 @@ func innermostError(err error) error {
 	}
 }
 
-func isMissing(err error) bool {
-	if err == nil {
-		return false
-	}
-	var typed seam.TypedError
-	if errors.As(err, &typed) {
-		return typed.Code == seam.CodeConversationMissing
-	}
-	return false
-}
-
-func isExecutionEnrollmentMissing(err error) bool {
-	if err == nil {
-		return false
-	}
-	var typed seam.TypedError
-	if errors.As(err, &typed) {
-		return typed.Code == seam.CodeConversationMissing && typed.UnderlyingCause.Type == "execution_enrollment_missing"
-	}
-	return false
-}
-
 func protocol(cause string) error {
 	return seam.TypedError{Code: seam.CodeProtocolUnqualified, Phase: seam.PhaseValidation,
 		Retryability: seam.RetryNever, Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone,

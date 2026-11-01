@@ -56,12 +56,6 @@ type requestBuilder struct {
 	textTools bool
 }
 
-func (a *Adapter) encode(req seam.DispatchRequest) ([]byte, error) {
-	plan := &requestPlan{temperature: decideTemperature(req, dispatchFacts{})}
-	raw, _, err := a.encodeWithPlan(req, false, plan, nil)
-	return raw, err
-}
-
 // encodeWithPlan reports the foreign reasoning it omitted through reasoning
 // (nil when the caller does not log the dispatch).
 func (a *Adapter) encodeWithPlan(req seam.DispatchRequest, observe bool, plan *requestPlan, reasoning *foreignReasoning) ([]byte, *requestObservation, error) {

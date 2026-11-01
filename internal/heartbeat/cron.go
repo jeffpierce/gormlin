@@ -24,8 +24,6 @@ type Cron struct {
 	dowStar bool // day-of-week field began with '*'
 }
 
-func (c *Cron) String() string { return c.expr }
-
 type cronField struct {
 	name     string
 	min, max int

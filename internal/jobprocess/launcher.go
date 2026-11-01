@@ -17,8 +17,6 @@ type Launcher struct {
 
 type Options struct{ GuardLogPath string }
 
-func New() *Launcher { return NewWithLogger(slog.Default()) }
-
 func NewWithLogger(log *slog.Logger) *Launcher {
 	return NewWithOptions(log, Options{})
 }

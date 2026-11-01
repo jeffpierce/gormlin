@@ -68,7 +68,7 @@ func TestThinkingSignatureAndOrderedToolTurnRoundTrip(t *testing.T) {
 	if len(sink.events) == 0 || sink.events[0].EventType != seam.StreamReasoningDelta {
 		t.Fatal("summary was not streamed for display")
 	}
-	request, err := BuildAPIRequest(RequestInput{Model: binding.VendorModelID, Binding: binding, Capabilities: adaptiveCapabilities(true), Effort: "high", MaxTokens: 4096,
+	request, err := testBuildAPIRequest(RequestInput{Model: binding.VendorModelID, Binding: binding, Capabilities: adaptiveCapabilities(true), Effort: "high", MaxTokens: 4096,
 		EnablePromptCache: true, Messages: []Turn{{Role: "assistant", Content: *result.AssistantContent},
 			{Role: "user", Content: seam.Content{Blocks: []seam.ContentBlock{{Type: seam.ContentBlockToolResult,
 				ToolResult: &seam.ToolResult{ToolCallID: "tool-1", Content: seam.TextContent("done")}}}}}}})
@@ -115,13 +115,13 @@ func TestThinkingRejectsMissingSignatureAndWrongRoute(t *testing.T) {
 	part := seam.ContentBlock{Type: seam.ContentBlockReasoning, Text: "summary", ProviderPart: &seam.ProviderPartState{Format: seam.AnthropicThinkingSignatureV1, Binding: binding, Signature: "sig"}}
 	other := binding
 	other.AccountID = "other"
-	if _, err := BuildAPIRequest(RequestInput{Model: binding.VendorModelID, Binding: other, MaxTokens: 128, Messages: []Turn{{Role: "assistant", Content: seam.Content{Blocks: []seam.ContentBlock{part}}}}}); err == nil {
+	if _, err := testBuildAPIRequest(RequestInput{Model: binding.VendorModelID, Binding: other, MaxTokens: 128, Messages: []Turn{{Role: "assistant", Content: seam.Content{Blocks: []seam.ContentBlock{part}}}}}); err == nil {
 		t.Fatal("cross-account thinking replay accepted")
 	}
-	if _, err := BuildAPIRequest(RequestInput{Model: binding.VendorModelID, Binding: binding, MaxTokens: 128, Messages: []Turn{{Role: "assistant", Content: seam.Content{Blocks: []seam.ContentBlock{{Type: seam.ContentBlockReasoning, Text: "unsigned"}}}}}}); err == nil {
+	if _, err := testBuildAPIRequest(RequestInput{Model: binding.VendorModelID, Binding: binding, MaxTokens: 128, Messages: []Turn{{Role: "assistant", Content: seam.Content{Blocks: []seam.ContentBlock{{Type: seam.ContentBlockReasoning, Text: "unsigned"}}}}}}); err == nil {
 		t.Fatal("unsigned summary replayed as text")
 	}
-	if _, err := BuildAPIRequest(RequestInput{Model: binding.VendorModelID, Binding: binding, MaxTokens: 128, Messages: []Turn{{Role: "user", Content: seam.Content{Blocks: []seam.ContentBlock{part}}}}}); err == nil {
+	if _, err := testBuildAPIRequest(RequestInput{Model: binding.VendorModelID, Binding: binding, MaxTokens: 128, Messages: []Turn{{Role: "user", Content: seam.Content{Blocks: []seam.ContentBlock{part}}}}}); err == nil {
 		t.Fatal("signed thinking accepted outside assistant role")
 	}
 }
@@ -129,7 +129,7 @@ func TestThinkingRejectsMissingSignatureAndWrongRoute(t *testing.T) {
 func TestAcceptedAgentThinkingTypeUsesSupportedWireWithoutChangingEffort(t *testing.T) {
 	binding := thinkingBinding()
 	temperature := 1.0
-	wire, err := BuildAPIRequest(RequestInput{Model: binding.VendorModelID, Binding: binding,
+	wire, err := testBuildAPIRequest(RequestInput{Model: binding.VendorModelID, Binding: binding,
 		Capabilities: adaptiveCapabilities(true), Effort: "medium", MaxTokens: 1024, Temperature: &temperature,
 		RequestSettings: &seam.ModelRequestSettings{RequestedEffort: "medium", Effort: "medium", EffortMode: seam.ModelEffortExplicit,
 			MaxTokens: 1024, Temperature: &temperature, Thinking: "adaptive"},
@@ -157,7 +157,7 @@ func TestExplicitEffortIsPreservedEvenWhenItMatchesVendorDefault(t *testing.T) {
 	temperature := 1.0
 	binding := thinkingBinding()
 	binding.VendorModelID = "future-model-9"
-	raw, err := BuildAPIRequest(RequestInput{Model: binding.VendorModelID, Binding: binding, Capabilities: adaptiveCapabilities(true),
+	raw, err := testBuildAPIRequest(RequestInput{Model: binding.VendorModelID, Binding: binding, Capabilities: adaptiveCapabilities(true),
 		Effort: "medium", Temperature: &temperature, MaxTokens: 1024,
 		Messages: []Turn{{Role: "user", Content: seam.TextContent("hello")}}})
 	if err != nil {
@@ -183,7 +183,7 @@ func TestHaiku55AndSonnet55EncodeDocumentedEfforts(t *testing.T) {
 		binding.VendorModelID = model
 		for _, effort := range []string{"low", "medium", "high", "xhigh", "max"} {
 			t.Run(model+"/"+effort, func(t *testing.T) {
-				raw, err := BuildAPIRequest(RequestInput{Model: model, Binding: binding, Capabilities: adaptiveCapabilities(true), Effort: effort,
+				raw, err := testBuildAPIRequest(RequestInput{Model: model, Binding: binding, Capabilities: adaptiveCapabilities(true), Effort: effort,
 					Temperature: &temperature, MaxTokens: 1024,
 					Messages: []Turn{{Role: "user", Content: seam.TextContent("hello")}}})
 				if err != nil {
@@ -207,7 +207,7 @@ func TestHaiku55AndSonnet55EncodeDocumentedEfforts(t *testing.T) {
 			})
 		}
 		t.Run(model+"/provider-default", func(t *testing.T) {
-			raw, err := BuildAPIRequest(RequestInput{Model: model, Binding: binding, Capabilities: adaptiveCapabilities(true), Temperature: &temperature,
+			raw, err := testBuildAPIRequest(RequestInput{Model: model, Binding: binding, Capabilities: adaptiveCapabilities(true), Temperature: &temperature,
 				MaxTokens: 1024, Messages: []Turn{{Role: "user", Content: seam.TextContent("hello")}}})
 			if err != nil {
 				t.Fatal(err)
@@ -241,7 +241,7 @@ func TestUnknownOrFalseAdaptiveObservationDoesNotInventThinkingButKeepsEffort(t 
 			// temperature at all (request_sampling.go), whatever its capabilities.
 			binding.VendorModelID = "claude-haiku-4-5-20251001"
 			temperature := 0.7
-			raw, err := BuildAPIRequest(RequestInput{Model: binding.VendorModelID, Binding: binding,
+			raw, err := testBuildAPIRequest(RequestInput{Model: binding.VendorModelID, Binding: binding,
 				Capabilities: caps, Effort: "future_effort", Temperature: &temperature, MaxTokens: 128,
 				Messages: []Turn{{Role: "user", Content: seam.TextContent("hello")}}})
 			if err != nil {
@@ -265,7 +265,7 @@ func TestUnknownOrFalseAdaptiveObservationDoesNotInventThinkingButKeepsEffort(t 
 func TestProviderDefaultEffortIsNeverEncoded(t *testing.T) {
 	binding := thinkingBinding()
 	binding.VendorModelID = "future-model"
-	raw, err := BuildAPIRequest(RequestInput{Model: binding.VendorModelID, Binding: binding, Effort: seam.ProviderDefaultEffort,
+	raw, err := testBuildAPIRequest(RequestInput{Model: binding.VendorModelID, Binding: binding, Effort: seam.ProviderDefaultEffort,
 		MaxTokens: 128, Messages: []Turn{{Role: "user", Content: seam.TextContent("hello")}}})
 	if err != nil {
 		t.Fatal(err)

@@ -166,13 +166,6 @@ func (s *Store) captureFile(ctx context.Context, root string, input seam.RunArti
 	return item, nil
 }
 
-func boolInt(value bool) int {
-	if value {
-		return 1
-	}
-	return 0
-}
-
 func canonicalLocationID(repository, intent, path string) string {
 	if intent == "outside" {
 		return digest([]byte("outside\x00" + filepath.Clean(path)))

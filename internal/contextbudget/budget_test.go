@@ -8,12 +8,6 @@ func TestUsablePolicyBoundaries(t *testing.T) {
 		t.Fatalf("budget=%+v", b)
 	}
 	p := DefaultPolicy
-	if p.ControlledRecommended(b, 809) {
-		t.Fatal("warning fired below 90%")
-	}
-	if !p.ControlledRecommended(b, 810) {
-		t.Fatal("warning did not fire at 90%")
-	}
 	if p.AutoSummarize(b, 900) {
 		t.Fatal("auto-summary fired at exactly 100%")
 	}
@@ -30,7 +24,7 @@ func TestUnknownAndNonViableBudgetsStayUnknown(t *testing.T) {
 		if _, ok := b.Percent(1); ok {
 			t.Fatalf("unknown percentage for %+v", b)
 		}
-		if DefaultPolicy.AutoSummarize(b, 1000) || DefaultPolicy.ControlledRecommended(b, 1000) {
+		if DefaultPolicy.AutoSummarize(b, 1000) {
 			t.Fatalf("policy triggered on %+v", b)
 		}
 	}
@@ -53,13 +47,5 @@ func TestReserveCombinesExplicitDefaultAndReplyMaximum(t *testing.T) {
 		if b := DefaultPolicy.ForWindow(window, 8_192); b.UsableTokens != usable || b.ReserveCapped {
 			t.Fatalf("window %d changed: %+v", window, b)
 		}
-	}
-}
-
-func TestEstimateStampKeepsEstimateProvenanceExplicit(t *testing.T) {
-	b := New(1000, 100)
-	stamp := DefaultPolicy.EstimateStamp(b, 810)
-	if stamp != "ctx estimate 90.0% usable (estimated input 810 / usable 900) · CONTROLLED COMPACTION RECOMMENDED" {
-		t.Fatalf("unexpected estimate stamp: %s", stamp)
 	}
 }

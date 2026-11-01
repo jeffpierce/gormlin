@@ -59,14 +59,6 @@ func thinkingTypeSupport(capabilities *seam.ModelCapabilities, kind string) *boo
 func isTrue(value *bool) bool  { return value != nil && *value }
 func isFalse(value *bool) bool { return value != nil && !*value }
 
-func supportsAdaptiveThinking(capabilities *seam.ModelCapabilities) bool {
-	return isTrue(thinkingTypeSupport(capabilities, "adaptive"))
-}
-
-func adaptiveThinkingExplicitlyUnsupported(capabilities *seam.ModelCapabilities) bool {
-	return isFalse(thinkingTypeSupport(capabilities, "adaptive"))
-}
-
 // decideThinking applies the thinking preference to this exact model. Default
 // (no preference): adaptive where the route reports it, budget thinking where
 // the route reports only {type: enabled} (Haiku 4.5, Sonnet 4.5, Opus 4.5),

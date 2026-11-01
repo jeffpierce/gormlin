@@ -31,7 +31,7 @@ func cacheTestInput() RequestInput {
 
 func decodeCacheTestRequest(t *testing.T, input RequestInput) apiRequest {
 	t.Helper()
-	raw, err := BuildAPIRequest(input)
+	raw, err := testBuildAPIRequest(input)
 	if err != nil {
 		t.Fatalf("build request: %v", err)
 	}

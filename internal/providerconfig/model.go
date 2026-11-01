@@ -6,14 +6,11 @@ package providerconfig
 
 import (
 	"encoding/json"
-	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 const SchemaVersion = 1
-
-const maxDesiredBytes = 1024 * 1024
 
 const (
 	BillingSubscription = "subscription"
@@ -136,24 +133,6 @@ type FallbackStep struct {
 	ID            string    `json:"step_id"`
 	Target        Selection `json:"target"`
 	SpendPolicyID string    `json:"spend_policy_id"`
-}
-
-// Decode parses a desired snapshot with unknown top-level and nested fields
-// rejected. Route settings remain raw until Validate applies their registered
-// descriptor schema; this keeps descriptor registration extensible without
-// weakening the outer JSON boundary.
-func Decode(raw []byte) (Desired, error) {
-	if len(raw) == 0 {
-		return Desired{}, fmt.Errorf("provider configuration is empty")
-	}
-	if len(raw) > maxDesiredBytes {
-		return Desired{}, fmt.Errorf("provider configuration exceeds %d bytes", maxDesiredBytes)
-	}
-	var desired Desired
-	if err := strictDecode(raw, &desired); err != nil {
-		return Desired{}, fmt.Errorf("provider configuration: %w", err)
-	}
-	return desired, nil
 }
 
 // DeepCopy returns an independent desired snapshot. Settings and every nested

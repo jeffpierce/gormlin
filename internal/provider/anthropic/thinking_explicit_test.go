@@ -26,7 +26,7 @@ func TestExplicitAdaptiveThinkingMatchesSubscriptionAndAPIObservations(t *testin
 		t.Run(name, func(t *testing.T) {
 			binding := thinkingBinding()
 			binding.RouteTypeID = seam.OpaqueID(test.routeType)
-			raw, err := BuildAPIRequest(RequestInput{Model: binding.VendorModelID, Binding: binding, Capabilities: test.capability,
+			raw, err := testBuildAPIRequest(RequestInput{Model: binding.VendorModelID, Binding: binding, Capabilities: test.capability,
 				RequestSettings: &seam.ModelRequestSettings{Thinking: "adaptive", EffortMode: seam.ModelEffortProviderDefault},
 				MaxTokens:       128, Messages: []Turn{{Role: "user", Content: seam.TextContent("hello")}}})
 			if err != nil {

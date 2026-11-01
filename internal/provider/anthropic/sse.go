@@ -40,12 +40,6 @@ func NewSSECodec(log *slog.Logger) *SSECodec {
 	return &SSECodec{log: log}
 }
 
-func NewSSECodecWithBase(base seam.StreamEvent, log *slog.Logger) *SSECodec {
-	codec := NewSSECodec(log)
-	codec.base = base
-	return codec
-}
-
 // Decode implements the adapter's StreamCodec edge; SSE error means failed, not HTTP-200 completion.
 func (c SSECodec) Decode(ctx context.Context, body io.Reader, streamID seam.OpaqueID, sink seam.StreamSink) (StreamResult, error) {
 	if ctx == nil {
@@ -130,10 +124,6 @@ func (c SSECodec) Decode(ctx context.Context, body io.Reader, streamID seam.Opaq
 	err := &StreamTerminalError{}
 	state.log.ErrorContext(ctx, "anthropic.sse.terminal_lost", "error_type", fmt.Sprintf("%T", err))
 	return state.result(), err
-}
-
-func DecodeSSE(ctx context.Context, body io.Reader, streamID seam.OpaqueID, sink seam.StreamSink) (StreamResult, error) {
-	return NewSSECodec(nil).Decode(ctx, body, streamID, sink)
 }
 
 type sseFrame struct {

@@ -19,10 +19,6 @@ func usesResponsesAPI(model string) bool {
 	return false
 }
 
-func encodeResponsesRequest(chatRaw []byte) ([]byte, error) {
-	return encodeResponsesRequestWith(chatRaw, nil)
-}
-
 // encodeResponsesRequestWith adds OpenAI-hosted tools (image_generation.go)
 // after Gormlin's function tools.
 func encodeResponsesRequestWith(chatRaw []byte, hosted []map[string]any) ([]byte, error) {

@@ -15,8 +15,6 @@ func event(req seam.DispatchRequest, seq int64, kind seam.StreamEventType, delta
 	return seam.StreamEvent{StreamID: req.StreamID, Sequence: seq, EventType: kind, MessageID: req.Command.MessageID, Delta: delta, Terminal: terminal}
 }
 
-func ptrContent(value seam.Content) *seam.Content { return &value }
-
 func decodeBounded(body io.Reader, target any) error {
 	return decodeBoundedSize(body, target, 8<<20)
 }

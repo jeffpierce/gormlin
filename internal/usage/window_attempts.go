@@ -3,7 +3,6 @@ package usage
 import (
 	"context"
 	"errors"
-	"strconv"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -32,10 +31,6 @@ func (s *Store) AttemptsInWindow(ctx context.Context, filter seam.UsageFilter, s
 		return nil, errors.New("usage window exceeds 10000 attempts; narrow filters/window")
 	}
 	return views(states), ctx.Err()
-}
-
-func jsonNumber(value int64) string {
-	return strconv.FormatInt(value, 10)
 }
 
 var _ seam.UsageWindowAttemptReader = (*Store)(nil)

@@ -2,7 +2,6 @@ package goalefficiency
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"sync"
 	"time"
@@ -82,11 +81,6 @@ func (s *Service) readRubrics() ([]seam.GoalEfficiencyRubricVersion, error) {
 		return nil, fmt.Errorf("goal efficiency: read rubrics: %w", err)
 	}
 	return v.Rubrics, nil
-}
-
-func marshal(value any) (string, error) {
-	data, err := json.Marshal(value)
-	return string(data), err
 }
 
 func now() time.Time { return time.Now().UTC() }
