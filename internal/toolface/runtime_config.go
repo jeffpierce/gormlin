@@ -28,6 +28,9 @@ type RuntimeConfig struct {
 	// Deps carries each mountable family's backing service. A family whose
 	// service is nil is reported unavailable, never mounted.
 	Deps FamilyDeps
+	// RoleTools resolves the admitted tools of Face.Role on every list and
+	// call. Required: a face with no resolver is refused at bind.
+	RoleTools RoleToolsFunc
 	// Hook is mounted at POST /hook when Face.HookEnabled. HookFactory builds
 	// one when Hook is nil, so a live edit that turns the hook on has a handler
 	// to mount. Neither set with HookEnabled true is reported as an unavailable

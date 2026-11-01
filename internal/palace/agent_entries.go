@@ -134,7 +134,15 @@ func agentFromEntries(view View, def Memory) (*seam.StandingAgentDefinition, err
 			return nil, agentEntryError("agent_entry_archived", fmt.Sprintf("agent_def #%d for %s names %s entry #%d, which is archived.", def.ID, id, layer.key, *layer.entry))
 		}
 		*layer.into = entry.ID
-		parts = append(parts, layer.label+":\n"+entry.Content)
+		text := entry.Content
+		if layer.key == "role" {
+			list, prose, err := standingagent.ParseRoleTools(entry.Content)
+			if err != nil {
+				return nil, agentEntryError("role_tools_unreadable", fmt.Sprintf("agents entry #%d (role for %s) has a tool list that can't be read: %v", entry.ID, id, err))
+			}
+			agent.Tools, text = toolsPtr(list), prose
+		}
+		parts = append(parts, layer.label+":\n"+text)
 	}
 	agent.Instructions = strings.Join(parts, "\n\n")
 	return agent, nil
@@ -168,4 +176,11 @@ func (s *Store) AgentDefEntries(ctx context.Context, id seam.OpaqueID) ([]Memory
 	}
 	defer view.Release()
 	return agentDefsFor(ctx, view, string(id)), nil
+}
+
+func toolsPtr(list []string) *[]string {
+	if list == nil {
+		return nil
+	}
+	return &list
 }

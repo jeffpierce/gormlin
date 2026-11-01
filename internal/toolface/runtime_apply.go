@@ -28,9 +28,9 @@ import (
 // structureKey is every field of a face that changes the LISTENER (as opposed to
 // its access table). Two faces with the same key need no rebind.
 func structureKey(face seam.FaceConfig) string {
-	return fmt.Sprintf("id=%s|enabled=%t|label=%s|listen=%s|hook=%t|families=%s",
+	return fmt.Sprintf("id=%s|enabled=%t|label=%s|listen=%s|hook=%t|families=%s|role=%s|remote=%t",
 		face.ID, face.Enabled, face.Label, face.ListenAddress(), face.HookEnabled,
-		strings.Join(face.Families, ","))
+		strings.Join(face.Families, ","), face.Role, face.AllowRemote)
 }
 
 // Apply reconciles the running face with one desired configuration. It is the
@@ -151,7 +151,7 @@ func (r *Runtime) rebindLocked(face seam.FaceConfig, revision uint64, source str
 	// Validate before stopping anything: a refused address must not cost the
 	// operator the face they already had.
 	if face.Enabled {
-		if err := seam.ValidateFaceListen(face.ListenAddress()); err != nil {
+		if err := seam.ValidateFaceBind(face); err != nil {
 			r.faceLog().Error("tool face rebind refused; previous listener still serving", "receipt", true,
 				"requested", face.ListenAddress(), "serving", previous.Address, "cause", err.Error(),
 				"active_access", accessSummary(r.cfg.Face.Access), "config_revision", revision)
@@ -172,6 +172,8 @@ func (r *Runtime) rebindLocked(face seam.FaceConfig, revision uint64, source str
 		Label:           face.Identity(),
 		Access:          latestAccess.Clone(),
 		Listen:          face.ListenAddress(),
+		Role:            face.Role,
+		AllowRemote:     face.AllowRemote,
 		Families:        face.Families,
 		HookEnabled:     face.HookEnabled,
 		ConfigRevision:  revision,

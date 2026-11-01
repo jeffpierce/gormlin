@@ -22,7 +22,7 @@ import (
 func gateServer(access seam.PalaceFaceAccess, log *slog.Logger, families ...fakeFamily) *Server {
 	return New(Options{Label: "codex-label", FaceID: "codex", Access: access, ConfigRevision: 7,
 		Registry: faceRegistry(families...), Policy: NewPolicy(seam.FaceConfig{Label: "codex-label"}, faceNames(families...)),
-		ReadPermissionTier: fullPermissionTierReader(), Families: faceNames(families...), Log: log})
+		ReadPermissionTier: fullPermissionTierReader(), RoleTools: testRoleTools, Families: faceNames(families...), Log: log})
 }
 
 func TestGate_RefusalNamesFaceDatabaseAndTheFix(t *testing.T) {

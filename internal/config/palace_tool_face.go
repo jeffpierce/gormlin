@@ -78,8 +78,14 @@ const palaceToolFaceMaxLabel = 128
 // later one-field "enabled: true" edit would bind is the half-checked state this
 // refuses to persist.
 func validatePalaceToolFace(face seam.FaceConfig) error {
-	if err := seam.ValidateFaceListen(face.ListenAddress()); err != nil {
+	if err := seam.ValidateFaceBind(face); err != nil {
 		return fmt.Errorf("listen address: %w", err)
+	}
+	if face.Enabled && strings.TrimSpace(face.Role) == "" {
+		return fmt.Errorf("an enabled face needs a role: the standing agent whose tools it serves")
+	}
+	if strings.ContainsAny(face.Role, "\r\n\x00") || len(face.Role) > 128 {
+		return fmt.Errorf("role must be one standing agent id")
 	}
 	if strings.ContainsAny(face.Label, "\r\n\x00") || len(face.Label) > palaceToolFaceMaxLabel {
 		return fmt.Errorf("label must be one short literal label")
@@ -126,6 +132,7 @@ func clonePalaceToolFace(face seam.FaceConfig) seam.FaceConfig {
 func PalaceToolFaceChanged(before, after seam.FaceConfig) bool {
 	if before.Enabled != after.Enabled || before.HookEnabled != after.HookEnabled ||
 		before.Label != after.Label || before.Listen != after.Listen ||
+		before.Role != after.Role || before.AllowRemote != after.AllowRemote ||
 		len(before.Families) != len(after.Families) {
 		return true
 	}

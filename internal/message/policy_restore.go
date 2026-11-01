@@ -43,7 +43,9 @@ func (a *Authority) RestorePolicyPark(ctx context.Context, operationID, parkID s
 	if err != nil {
 		return err
 	}
-	job.hostDefinitions = copiedHostDefinitions(a.toolRegistry)
+	if err = a.admitRestoredRole(ctx, job); err != nil {
+		return err
+	}
 	if a.journal == nil {
 		return errors.New("message: restored policy operation requires its durable journal")
 	}

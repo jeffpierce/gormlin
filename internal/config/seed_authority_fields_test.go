@@ -38,7 +38,7 @@ func authorityBootFile() map[string]any {
 	window := time.Date(2026, 9, 22, 0, 0, 0, 0, time.UTC)
 	return map[string]any{
 		"logging_level":     "debug",
-		"palace_tool_face":  map[string]any{"enabled": true, "label": "seeded", "listen": "127.0.0.1:0", "families": []string{"palace_memory"}, "hook_enabled": true},
+		"palace_tool_face":  map[string]any{"enabled": true, "label": "seeded", "role": "agent:prime:main", "listen": "127.0.0.1:0", "families": []string{"palace_memory"}, "hook_enabled": true},
 		"palace_similarity": map[string]any{"threshold": 0.8, "top_k": 5, "margin": 0.02, "require_reciprocal": true},
 		"palace_profiles": []map[string]any{
 			{"name": "rpg", "databases": []string{"rpg_project", "rpg_sessions"}, "standing": true},

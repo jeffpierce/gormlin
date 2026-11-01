@@ -46,6 +46,9 @@ func (s *Store) Set(ctx context.Context, database string, input seam.PalaceMemor
 		}
 	}
 	memory.UpdatedAt, memory.UpdatedBy = now, stampPtr(writer)
+	if err := s.guardAgentsWrite(writer, database, engine.Memories[memory.ID], memory); err != nil {
+		return seam.PalaceMemory{}, err
+	}
 	candidate.Memories[memory.ID] = &memory
 	if err := s.appendMemoryJournalLocked(database, engine, candidate, journalFrame{Action: "save", Memory: memory}); err != nil {
 		return seam.PalaceMemory{}, err

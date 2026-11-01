@@ -35,7 +35,7 @@ func TestFaceSetOneFaceFailingToBindDoesNotStopItsSiblings(t *testing.T) {
 	bad := accessFace("bad", seam.PalaceFaceAccess{})
 	bad.Listen = taken.Addr().String()
 
-	set, err := StartSet(SetConfig{Deps: FamilyDeps{Memory: memory}, ReadPermissionTier: fullPermissionTierReader(), Name: "gormlin-palace", Version: "test"},
+	set, err := StartSet(SetConfig{Deps: FamilyDeps{Memory: memory}, ReadPermissionTier: fullPermissionTierReader(), RoleTools: testRoleTools, Name: "gormlin-palace", Version: "test"},
 		[]seam.FaceConfig{bad, good}, 5, "test")
 	defer set.Close()
 	if err == nil || !strings.Contains(err.Error(), `"bad"`) {
@@ -60,7 +60,7 @@ func TestFaceSetAddAndRemoveStartAndStopOnlyThatFace(t *testing.T) {
 	memory := &stampingMemory{}
 	a := accessFace("a", seam.PalaceFaceAccess{})
 	b := accessFace("b", seam.PalaceFaceAccess{Default: seam.PalaceAccessWrite})
-	set, err := StartSet(SetConfig{Deps: FamilyDeps{Memory: memory}, ReadPermissionTier: fullPermissionTierReader()}, []seam.FaceConfig{a}, 1, "test")
+	set, err := StartSet(SetConfig{Deps: FamilyDeps{Memory: memory}, ReadPermissionTier: fullPermissionTierReader(), RoleTools: testRoleTools}, []seam.FaceConfig{a}, 1, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestFaceSetRefusesAnEntryWithNoIdOrADuplicateId(t *testing.T) {
 	good := accessFace("one", seam.PalaceFaceAccess{})
 	noID := accessFace("", seam.PalaceFaceAccess{})
 	dupe := accessFace("one", seam.PalaceFaceAccess{})
-	set, err := StartSet(SetConfig{Deps: FamilyDeps{Memory: &stampingMemory{}}, ReadPermissionTier: fullPermissionTierReader()},
+	set, err := StartSet(SetConfig{Deps: FamilyDeps{Memory: &stampingMemory{}}, ReadPermissionTier: fullPermissionTierReader(), RoleTools: testRoleTools},
 		[]seam.FaceConfig{good, noID, dupe}, 1, "test")
 	defer set.Close()
 	if err == nil {

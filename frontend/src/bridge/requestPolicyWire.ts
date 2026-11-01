@@ -203,12 +203,14 @@ export interface PalaceFaceAccess { readonly default?: PalaceAccessLevel; readon
 export interface PalaceToolFaceConfig {
   readonly id: string; readonly enabled: boolean; readonly label: string; readonly listen: string;
   readonly families: readonly string[]; readonly hook_enabled: boolean; readonly access: PalaceFaceAccess;
+  readonly role?: string; readonly allow_remote?: boolean;
 }
 export interface PalaceFaceState {
   readonly configured: boolean; readonly serving: boolean; readonly id?: string; readonly label: string;
   readonly listen: string; readonly address?: string; readonly previous_address?: string;
   readonly families: readonly string[]; readonly unavailable?: readonly string[]; readonly hook_enabled: boolean;
   readonly access?: PalaceFaceAccess; readonly config_revision: number; readonly cause?: string; readonly source?: string;
+  readonly role?: string; readonly allow_remote?: boolean;
 }
 
 export interface ExecRuntimeObservation {

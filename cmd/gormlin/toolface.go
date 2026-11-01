@@ -170,6 +170,7 @@ func startToolFace(c faceComposition, log *slog.Logger) *toolface.FaceSet {
 	set, err := toolface.StartSet(toolface.SetConfig{
 		Deps:               c.familyDeps(),
 		ReadPermissionTier: c.readPermissionTier,
+		RoleTools:          faceRoleTools(c.palace),
 		HookFactory:        hookFactory,
 		Name:               "gormlin-palace",
 		Version:            version,

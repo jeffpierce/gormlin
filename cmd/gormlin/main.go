@@ -44,6 +44,10 @@ type cliFlags struct {
 	toolFaceFamilies string
 	toolFaceLabel    string
 	toolFaceHook     bool
+	// toolFaceRole is the standing agent whose tools the flag face serves; it
+	// has no default. toolFaceRemote lets the flag face bind off loopback.
+	toolFaceRole   string
+	toolFaceRemote bool
 	// debugModules is the validated ParseDebugFlag result for the boot path.
 	debugModules []string
 	// activationURI is a gormlin: notification activation this process must

@@ -198,6 +198,7 @@ const parseConfig = (value: unknown): ConfigView => {
     return { id: text(face.id, `${label}.id`), enabled: face.enabled === true, label: text(face.label, `${label}.label`),
       listen: text(face.listen, `${label}.listen`), families: face.families.map((family, familyIndex) => text(family, `${label}.families[${familyIndex}]`)),
       hook_enabled: face.hook_enabled === true,
+      ...(typeof face.role === 'string' && face.role !== '' ? { role: face.role } : {}), ...(face.allow_remote === true ? { allow_remote: true } : {}),
       access: { ...(rawDefault === undefined || rawDefault === '' ? {} : { default: level(rawDefault, `${label}.access.default`) }),
         databases: Object.fromEntries(Object.entries(databases).map(([name, value]) => [name, level(value, `${label}.access.databases.${name}`)])) } };
   });

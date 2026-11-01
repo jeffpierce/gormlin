@@ -106,7 +106,7 @@ func (s *Server) HandleMessage(ctx context.Context, body []byte) *rpcResponse {
 	case "ping":
 		return resultResponse(req.ID, map[string]any{})
 	case "tools/list":
-		return s.handleToolsList(req.ID)
+		return s.handleToolsList(ctx, req.ID)
 	case "tools/call":
 		return s.handleToolsCall(ctx, req.ID, req.Params)
 	default:

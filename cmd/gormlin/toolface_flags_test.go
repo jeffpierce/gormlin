@@ -20,7 +20,7 @@ import (
 // beside it would parse, validate and then bind nothing — which is what the
 // combination did before this ruling.
 func TestDumpTranscriptRejectsToolFace(t *testing.T) {
-	err := validateToolFaceFlags(cliFlags{dumpTranscript: true, toolFace: "127.0.0.1:0"})
+	err := validateToolFaceFlags(cliFlags{dumpTranscript: true, toolFace: "127.0.0.1:0", toolFaceRole: "agent:prime:main"})
 	if err == nil {
 		t.Fatal("--dump-transcript with --tool-face validated; ruling 59 requires an explicit refusal")
 	}
@@ -39,7 +39,7 @@ func TestDumpTranscriptRejectsToolFace(t *testing.T) {
 	if err := validateToolFaceFlags(cliFlags{dumpTranscript: true}); err != nil {
 		t.Errorf("--dump-transcript alone = %v, want accepted", err)
 	}
-	if err := validateToolFaceFlags(cliFlags{toolFace: "127.0.0.1:0"}); err != nil {
+	if err := validateToolFaceFlags(cliFlags{toolFace: "127.0.0.1:0", toolFaceRole: "agent:prime:main"}); err != nil {
 		t.Errorf("--tool-face alone = %v, want accepted", err)
 	}
 }
@@ -49,7 +49,7 @@ func TestDumpTranscriptRejectsToolFace(t *testing.T) {
 // proven not to have reordered them: an unregistered family name is rejected
 // with the valid set, and the face's companion flags require the face itself.
 func TestToolFaceFlagRefusalsStandUnchanged(t *testing.T) {
-	err := validateToolFaceFlags(cliFlags{toolFace: "127.0.0.1:0", toolFaceFamilies: "palace_nonesuch"})
+	err := validateToolFaceFlags(cliFlags{toolFace: "127.0.0.1:0", toolFaceRole: "agent:prime:main", toolFaceFamilies: "palace_nonesuch"})
 	if err == nil || !strings.Contains(err.Error(), "palace_nonesuch") {
 		t.Fatalf("unknown family = %v, want a refusal naming the value and the valid set", err)
 	}
@@ -59,10 +59,16 @@ func TestToolFaceFlagRefusalsStandUnchanged(t *testing.T) {
 	}
 	// Interface selection belongs to the operator. Syntax errors still fail
 	// before any listener can be opened.
-	if err := validateToolFaceFlags(cliFlags{toolFace: "not-a-host-port"}); err == nil {
+	if err := validateToolFaceFlags(cliFlags{toolFace: "not-a-host-port", toolFaceRole: "agent:prime:main"}); err == nil {
 		t.Fatal("a malformed face address validated; it must be refused before anything binds")
 	}
-	if err := validateToolFaceFlags(cliFlags{toolFace: "0.0.0.0:9999"}); err != nil {
-		t.Fatalf("operator-selected interface was refused: %v", err)
+	if err := validateToolFaceFlags(cliFlags{toolFace: "0.0.0.0:9999", toolFaceRole: "agent:prime:main"}); err == nil {
+		t.Fatal("a non-loopback face address validated without --tool-face-allow-remote")
+	}
+	if err := validateToolFaceFlags(cliFlags{toolFace: "0.0.0.0:9999", toolFaceRole: "agent:prime:main", toolFaceRemote: true}); err != nil {
+		t.Fatalf("operator-selected interface was refused with --tool-face-allow-remote: %v", err)
+	}
+	if err := validateToolFaceFlags(cliFlags{toolFace: "127.0.0.1:0"}); err == nil {
+		t.Fatal("--tool-face without --tool-face-role validated; the face has no default role")
 	}
 }

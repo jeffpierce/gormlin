@@ -37,6 +37,9 @@ type StandingAgentDefinition struct {
 	Thinking              *string   `json:"thinking,omitempty"`
 	ThinkingLevel         *string   `json:"thinkingLevel,omitempty"`
 	Effort                *string   `json:"effort,omitempty"`
+	// Tools is the role entry's tool list (internal/standingagent
+	// ParseRoleTools). nil means the role has no list and grants every tool.
+	Tools *[]string `json:"tools,omitempty"`
 }
 
 // AcceptedAgentDefinition carries identity evidence, never instruction bodies:

@@ -103,6 +103,16 @@ type Options struct {
 	// hook enables no family.
 	Hook http.Handler
 
+	// Role is the standing agent whose role this face serves, and RoleTools
+	// resolves that role's admitted tools against Registry on every list and
+	// call (so an edit by Prime takes effect at once). RoleTools nil serves
+	// the whole Registry; the Runtime, which is the production constructor,
+	// never builds a face without both.
+	Role      string
+	RoleTools RoleToolsFunc
+	// AllowRemote lets Start bind a non-loopback address (FaceConfig.AllowRemote).
+	AllowRemote bool
+
 	// MaxBodyBytes overrides MaxToolsBodyBytes for the tools path. Zero
 	// means the referenced memory-operator allowance.
 	MaxBodyBytes int64
@@ -142,6 +152,10 @@ type Server struct {
 	// pointer once at its start (access_gate.go), so a SetAccess is visible to
 	// the next call and never splits one call across two tables.
 	access atomic.Pointer[accessSnapshot]
+
+	// bound is the literal address the listener got; the gate requires every
+	// request's Host to equal it (listener_gate.go).
+	bound atomic.Pointer[string]
 }
 
 // New returns a Server for one face.

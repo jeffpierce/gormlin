@@ -3,7 +3,6 @@ package mcpclient
 import (
 	"context"
 	"encoding/json"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -19,8 +18,12 @@ func TestCatalogUsesRawPublicListRequestAgainstOwnedToolFace(t *testing.T) {
 		InputSchema: json.RawMessage(`{"type":"object","x-large-integer":9007199254740993}`),
 	}, func(context.Context, tools.ToolCall) (string, error) { return "unused", nil })
 	face := toolface.New(toolface.Options{Name: "owned-fixture", Version: "test", Registry: registry})
-	server := httptest.NewServer(face.HTTPHandler())
-	defer server.Close()
+	listening, err := face.Start("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listening.Stop()
+	server := struct{ URL string }{URL: "http://" + listening.Address}
 
 	manager := NewManager(context.Background(), nil)
 	defer manager.Close()

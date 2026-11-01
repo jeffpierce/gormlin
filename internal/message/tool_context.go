@@ -59,7 +59,7 @@ func dispatchToolContextOn(parent context.Context, a *Authority, job *dispatchJo
 		LatestHumanInput: latestHumanInput, Writer: writer, PersonalPalaceDatabase: personalDatabase,
 		ExplicitPersonalPalaceDatabase: explicitPersonalDatabase, WorkspaceRoot: job.op.workspaceRoot,
 		GoalExecution: job.op.goalExecution, HumanSourceMessageID: goalHumanSource(job, latestHumanInput()),
-		GoalAuthority: a.goalCommands(), ConversationTarget: seam.ConversationCoordinate{ConversationID: cmd.ConversationID,
+		GoalAuthority: a.goalCommands(), Admitted: job.admitted, ConversationTarget: seam.ConversationCoordinate{ConversationID: cmd.ConversationID,
 			StandingAgentID: cmd.StandingAgentID, HeadID: cmd.ConversationHeadID, Generation: cmd.ExpectedConversationGeneration}})
 	ctx = seam.WithWriter(ctx, writer)
 	a.logWith(job.op.operationID, job.op.traceID).Debug("message: palace writer stamp built", "module", "message",

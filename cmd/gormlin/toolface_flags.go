@@ -29,6 +29,10 @@ func registerToolFaceFlags(fs *flag.FlagSet, flags *cliFlags) {
 		"operator-supplied label identifying this face on every dispatch and in every refusal (default: the configured listen address)")
 	fs.BoolVar(&flags.toolFaceHook, "tool-face-hook", false,
 		"serve the UserPromptSubmit hook endpoint on the face (POST /hook); enabling the hook exposes no tool family")
+	fs.StringVar(&flags.toolFaceRole, "tool-face-role", "",
+		"standing agent whose role the face serves (e.g. agent:prime:main); the face lists and runs only that role's tools. Required with --tool-face")
+	fs.BoolVar(&flags.toolFaceRemote, "tool-face-allow-remote", false,
+		"allow --tool-face to bind a non-loopback address; without it only a loopback IP literal such as 127.0.0.1 is accepted")
 }
 
 // validateToolFaceFlags rejects an unusable selection at the command line, the
@@ -36,8 +40,8 @@ func registerToolFaceFlags(fs *flag.FlagSet, flags *cliFlags) {
 // the valid set, and a malformed listen address is refused before anything binds.
 func validateToolFaceFlags(flags cliFlags) error {
 	if flags.toolFace == "" {
-		if flags.toolFaceFamilies != "" || flags.toolFaceLabel != "" || flags.toolFaceHook {
-			return fmt.Errorf("--tool-face-families, --tool-face-label and --tool-face-hook require --tool-face=<host:port>")
+		if flags.toolFaceFamilies != "" || flags.toolFaceLabel != "" || flags.toolFaceHook || flags.toolFaceRole != "" || flags.toolFaceRemote {
+			return fmt.Errorf("--tool-face-families, --tool-face-label, --tool-face-hook, --tool-face-role and --tool-face-allow-remote require --tool-face=<host:port>")
 		}
 		return nil
 	}
@@ -51,7 +55,10 @@ func validateToolFaceFlags(flags cliFlags) error {
 	if flags.dumpTranscript {
 		return fmt.Errorf("--tool-face cannot be combined with --dump-transcript: the transcript dump exits without opening a Palace store, so the face would never bind")
 	}
-	if err := seam.ValidateFaceListen(flags.toolFace); err != nil {
+	if flags.toolFaceRole == "" {
+		return fmt.Errorf("--tool-face needs --tool-face-role=<standing agent id>: the face serves one role's tools and has no default role")
+	}
+	if err := seam.ValidateFaceBind(seam.FaceConfig{Label: flags.toolFaceLabel, Listen: flags.toolFace, AllowRemote: flags.toolFaceRemote}); err != nil {
 		return err
 	}
 	known := make(map[string]bool, len(toolface.KnownFamilies()))
@@ -126,6 +133,8 @@ func toolFaceSelection(flags cliFlags, stored []seam.FaceConfig) ([]seam.FaceCon
 			Listen:      flags.toolFace,
 			Families:    parseFaceFamilies(flags.toolFaceFamilies),
 			HookEnabled: flags.toolFaceHook,
+			Role:        flags.toolFaceRole,
+			AllowRemote: flags.toolFaceRemote,
 		}}, "launch-flag"
 	}
 	enabled := false

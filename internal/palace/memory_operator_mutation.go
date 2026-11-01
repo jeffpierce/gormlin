@@ -46,6 +46,9 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 	} else {
 		result, err = deleteMemoryCandidate(candidate, in.Memory.ID, in.ExpectedUpdatedAt)
 	}
+	if err == nil && in.Action == "save" {
+		err = s.guardAgentsWrite(writer, in.Database, engine.Memories[result.ID], result)
+	}
 	if err != nil {
 		var stale seam.TypedError
 		if errors.As(err, &stale) {

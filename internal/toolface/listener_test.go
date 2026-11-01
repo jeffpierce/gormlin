@@ -15,7 +15,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"sort"
 	"strings"
 	"testing"
@@ -30,7 +29,7 @@ var errFakeToolFailure = errors.New("this tool always fails")
 // TestHTTP_FullClientFlow walks the exact sequence a real client performs:
 // initialize -> notifications/initialized -> tools/list -> tools/call.
 func TestHTTP_FullClientFlow(t *testing.T) {
-	ts := httptest.NewServer(testServer().HTTPHandler())
+	ts := serve(testServer())
 	defer ts.Close()
 
 	resp := post(t, ts, `{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"claude-code","version":"2.0"}}}`, nil)
@@ -86,7 +85,7 @@ func TestHTTP_FullClientFlow(t *testing.T) {
 // TestHTTP_TransportRules covers method gating, batching refusal, and Origin
 // handling without an Origin-based access gate.
 func TestHTTP_TransportRules(t *testing.T) {
-	ts := httptest.NewServer(testServer().HTTPHandler())
+	ts := serve(testServer())
 	defer ts.Close()
 
 	for _, method := range []string{http.MethodGet, http.MethodDelete} {
@@ -110,19 +109,40 @@ func TestHTTP_TransportRules(t *testing.T) {
 	}
 	resp.Body.Close()
 
-	// Origin does not change whether an otherwise valid request is served.
-	resp = post(t, ts, `{"jsonrpc":"2.0","id":1,"method":"ping"}`, map[string]string{"Origin": "https://evil.example.com"})
-	if resp.StatusCode != http.StatusOK {
-		t.Errorf("cross-site origin: status %d, want 200", resp.StatusCode)
+	// A request carrying any Origin is a web page, not a local client: refused.
+	for _, origin := range []string{"https://evil.example.com", "http://localhost:9190", "null"} {
+		resp = post(t, ts, `{"jsonrpc":"2.0","id":1,"method":"ping"}`, map[string]string{"Origin": origin})
+		if resp.StatusCode != http.StatusForbidden {
+			t.Errorf("origin %q: status %d, want 403", origin, resp.StatusCode)
+		}
+		resp.Body.Close()
 	}
-	resp.Body.Close()
 
-	resp = post(t, ts, `{"jsonrpc":"2.0","id":1,"method":"ping"}`, map[string]string{"Origin": "http://localhost:9190"})
-	if resp.StatusCode != http.StatusOK {
-		t.Errorf("localhost origin: status %d, want 200", resp.StatusCode)
+	// A name other than the bound literal address is DNS rebinding: refused.
+	resp = post(t, ts, `{"jsonrpc":"2.0","id":1,"method":"ping"}`, nil)
+	req, _ := http.NewRequest(http.MethodPost, ts.URL, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`))
+	req.Host = "rebind.example.com"
+	req.Header.Set("Content-Type", "application/json")
+	if rebound, err := ts.Client().Do(req); err != nil {
+		t.Fatal(err)
+	} else {
+		if rebound.StatusCode != http.StatusForbidden {
+			t.Errorf("foreign Host: status %d, want 403", rebound.StatusCode)
+		}
+		rebound.Body.Close()
 	}
-	resp.Body.Close()
 
+	// A POST that is not JSON would skip the CORS preflight: refused.
+	plain, _ := http.NewRequest(http.MethodPost, ts.URL, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`))
+	plain.Header.Set("Content-Type", "text/plain")
+	if textResp, err := ts.Client().Do(plain); err != nil {
+		t.Fatal(err)
+	} else {
+		if textResp.StatusCode != http.StatusUnsupportedMediaType {
+			t.Errorf("text/plain POST: status %d, want 415", textResp.StatusCode)
+		}
+		textResp.Body.Close()
+	}
 	// An Origin-less CLI call succeeds too.
 	resp = post(t, ts, `{"jsonrpc":"2.0","id":1,"method":"ping"}`, nil)
 	if resp.StatusCode != http.StatusOK {
@@ -142,7 +162,7 @@ func TestHTTP_TransportRules(t *testing.T) {
 // which is the hardening this face defers. Delete this test in the same change
 // that does both, not before.
 func TestUnknownMethod_StaysHTTP200_Ticket80Deferral(t *testing.T) {
-	ts := httptest.NewServer(testServer().HTTPHandler())
+	ts := serve(testServer())
 	defer ts.Close()
 
 	for _, method := range []string{"resources/list", "server/discover"} {
@@ -177,7 +197,7 @@ func TestHTTP_ResultKeys(t *testing.T) {
 			return tools.ToolResult{}, errFakeToolFailure
 		},
 	}
-	ts := httptest.NewServer(newTestServer(notifyFamily, failing).HTTPHandler())
+	ts := serve(newTestServer(notifyFamily, failing))
 	defer ts.Close()
 
 	cases := []struct {

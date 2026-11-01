@@ -29,6 +29,7 @@ func headlessFaceFlags() cliFlags {
 		toolFaceFamilies: "palace_memory",
 		toolFaceLabel:    "headless-witness",
 		toolFaceHook:     true,
+		toolFaceRole:     "agent:prime:main",
 	}
 }
 

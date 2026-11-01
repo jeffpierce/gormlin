@@ -29,13 +29,14 @@ func witnessRuntimeConfig(listen string) RuntimeConfig {
 			Label:    "runtime-face",
 			Listen:   listen,
 			Families: []string{palacememory.FamilyName},
+			Role:     testRole,
 		},
 		ConfigRevision:     41,
 		Source:             "test",
-		ReadPermissionTier: fullPermissionTierReader(),
-		Deps:               FamilyDeps{Memory: &recordingMemory{}},
-		Name:               "gormlin-palace",
-		Version:            "test",
+		ReadPermissionTier: fullPermissionTierReader(), RoleTools: testRoleTools,
+		Deps:    FamilyDeps{Memory: &recordingMemory{}},
+		Name:    "gormlin-palace",
+		Version: "test",
 	}
 }
 
@@ -107,7 +108,7 @@ func TestRuntime_RebindReportsBothAddressesAndStopsTheOldListener(t *testing.T) 
 	}
 
 	next := runtime.State()
-	face := seam.FaceConfig{ID: "runtime", Enabled: true, Label: "runtime-face", Listen: seam.DefaultFaceListen, Families: next.Families}
+	face := seam.FaceConfig{ID: "runtime", Enabled: true, Label: "runtime-face", Listen: seam.DefaultFaceListen, Families: next.Families, Role: testRole}
 	if err := runtime.Rebind(face, 42, "live-edit"); err != nil {
 		t.Fatalf("rebind: %v", err)
 	}
@@ -147,7 +148,7 @@ func TestRuntime_FailedRebindLeavesThePreviousListenerServing(t *testing.T) {
 
 	// A refused address never costs the operator the face they already had, and
 	// the failure is reported rather than a new address being claimed.
-	refused := seam.FaceConfig{ID: "runtime", Enabled: true, Label: "runtime-face", Listen: "not-a-host-port", Families: runtime.State().Families}
+	refused := seam.FaceConfig{ID: "runtime", Enabled: true, Label: "runtime-face", Listen: "not-a-host-port", Families: runtime.State().Families, Role: testRole}
 	if err := runtime.Rebind(refused, 43, "live-edit"); err == nil {
 		t.Fatal("a malformed rebind must fail")
 	}

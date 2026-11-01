@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
 // dispatchJob is exactly what the worker needs to run one accepted operation.
@@ -32,6 +33,7 @@ type dispatchJob struct {
 	policyRestore           *policyCheckpointState
 	keyframe                *harnessKeyframeParts
 	hostDefinitions         []seam.ToolDefinition
+	admitted                *tools.AdmittedTools      // the role's tool set; nil admits all
 	hostToolPolicy          seam.HostToolWindowPolicy // the adapter's, when it withholds tools a window cannot hold
 	skills                  *seam.SkillCatalog
 	nativeRefresh           *seam.NativeCatalogRefreshRef
