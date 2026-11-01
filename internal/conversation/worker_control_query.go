@@ -36,6 +36,13 @@ func (s *Store) InspectWorkerOperation(ctx context.Context, actor seam.LiveContr
 		return out, err
 	}
 	if !found {
+		if obs, ok, resErr := s.childResultByInvocationOperation(operation); resErr != nil {
+			return out, resErr
+		} else if ok {
+			s.log.Info("conversation.worker_query.answered_from_child_result", "module", "conversation", "operation_id", operation, "child_origin_id", obs.ChildWorkOriginID, "outcome", obs.Outcome)
+			out.OriginOperationID = operation
+			return inspectFromChildResult(out, obs), nil
+		}
 		return out, seam.TypedError{Code: "ERR-WORKER-CONTROL-TARGET-MISSING", Phase: seam.PhaseValidation,
 			Message:         "No accepted operation or child admission with that ID is retained. Use child status to obtain the actual invocation operation ID.",
 			UnderlyingCause: seam.UnderlyingCause{Source: "conversation.worker_query", Type: "operation_not_found"}}
@@ -45,6 +52,16 @@ func (s *Store) InspectWorkerOperation(ctx context.Context, actor seam.LiveContr
 	out.IdentityKind, out.OriginOperationID, out.Conversation = "child_origin", operation, child.Child
 	invocation, err := readWorkInvocation(ctx, child.WorkOriginID)
 	if isWorkInvocationMissing(err) {
+		results, resErr := s.childResultsOf(child.WorkOriginID)
+		if resErr != nil {
+			return out, resErr
+		}
+		if len(results) > 0 {
+			s.log.Info("conversation.worker_query.answered_from_child_result", "module", "conversation", "operation_id", operation, "child_origin_id", child.WorkOriginID, "outcome", results[len(results)-1].Outcome)
+			answered := inspectFromChildResult(out, results[len(results)-1])
+			answered.IdentityKind = "child_origin"
+			return answered, nil
+		}
 		out.State, out.Reason = "admitted_no_provider_invocation", "child_admission_is_not_provider_acceptance"
 		return out, nil
 	}

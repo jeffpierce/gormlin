@@ -112,6 +112,13 @@ func (s *Store) captureChildResult(ctx context.Context, producer *WorkProducer, 
 	obs.CreatedAt = time.Now().UTC()
 	st.results[obs.ResultID] = obs
 	st.mu.Unlock()
+	if err = s.recordChildResultDurable(obs); err != nil {
+		s.log.Error("conversation.child.result_record_failed", "module", "conversation", "result_id", obs.ResultID, "child_origin_id", obs.ChildWorkOriginID, "cause", err.Error())
+		st.mu.Lock()
+		delete(st.results, obs.ResultID)
+		st.mu.Unlock()
+		return empty, err
+	}
 	s.settleChildJob(obs.ChildWorkOriginID, jobStateForOutcome(obs.Outcome), "")
 	s.log.Info("conversation.child.result_captured", "module", "conversation", "command_id", command.CommandID, "result_id", obs.ResultID, "receipt_id", obs.ReceiptID, "result_sequence", obs.ResultSequence, "child_origin_id", obs.ChildWorkOriginID, "source_kind", obs.Source.Kind, "source_operation_id", obs.Source.OperationID, "source_receipt_id", obs.Source.ReceiptID, "outcome", obs.Outcome)
 	return obs, nil

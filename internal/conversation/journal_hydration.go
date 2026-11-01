@@ -35,6 +35,11 @@ func (s *Store) HydrateConversation(ctx context.Context, coord seam.AttachmentCo
 	if err != nil {
 		return out, err
 	}
+	unpaired, err := unpairedResultFrames(ctx, s.transcriptFiles, coord.ConversationID, out.PendingFrames)
+	if err != nil {
+		return out, err
+	}
+	out.PendingFrames = append(unpaired, out.PendingFrames...)
 	if err := hydrateResultFramesFromReader(ctx, s.transcriptFiles, out.PendingFrames); err != nil {
 		return out, err
 	}

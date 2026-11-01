@@ -87,9 +87,20 @@ func (s *Store) CommitContextRollover(ctx context.Context, commandID seam.Opaque
 		copyRolloverPresentation(start.Attachment, successor.ConversationID)
 	}
 	s.MovePendingInbox(current.ConversationID, successor.ConversationID)
+	committed := view
+	committed.Phase, committed.Successor, committed.Predecessor, committed.UpdatedAt = "committed", &successor, current, time.Now().UTC()
+	files, err := settledFiles(s.transcriptFiles)
+	if err != nil {
+		return seam.ContextRollover{}, err
+	}
+	if err = files.AppendFact(ctx, string(successor.ConversationID), factRollover, rolloverFact{View: committed, Start: start}); err != nil {
+		s.log.Error("conversation.context_rollover.fact_failed", "module", "conversation", "command_id", commandID,
+			"successor_conversation_id", successor.ConversationID, "cause", err.Error())
+		return seam.ContextRollover{}, err
+	}
 	hub.mu.Lock()
-	record.view.Phase, record.view.Successor, record.view.Predecessor, record.view.UpdatedAt = "committed", &successor, current, time.Now().UTC()
-	view = record.view
+	record.view = committed
+	view = committed
 	hub.bootstraps[successor.ConversationID] = rolloverBootstrap{command: commandID, content: view.Bootstrap}
 	hub.catalogRev++
 	hub.mu.Unlock()
