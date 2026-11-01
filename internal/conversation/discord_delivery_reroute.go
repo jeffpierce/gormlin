@@ -43,7 +43,24 @@ func (s *Store) rerouteDiscordDelivery(ctx context.Context, endpoint seam.Surfac
 		return out, admissionProtocol("discord_reroute_cursor_ahead", "The replacement Discord destination already has newer conversation output, so this earlier message cannot be inserted in order.")
 	}
 	now := time.Now().UTC()
-	rec.delivery.Status, rec.delivery.Cause, rec.delivery.UpdatedAt = "rerouted", "explicit operator reroute", now
+	out = original
+	out.DeliveryID = seam.NewOpaqueID()
+	out.Destination = destination
+	out.Status = "pending"
+	out.AttemptID, out.AttemptedAt, out.Cause = "", time.Time{}, ""
+	out.RemoteMessageIDs = []string{}
+	out.Chunks = append([]seam.DiscordRenderChunk(nil), original.Chunks...)
+	for i := range out.Chunks {
+		out.Chunks[i].Nonce = discordChunkNonce(out.DeliveryID, i)
+	}
+	out.CreatedAt, out.UpdatedAt = now, now
+	out.ThroughSequence = oldCursor.through
+	// The reroute is durable before it takes effect; a failed write leaves the
+	// old row exactly as it was.
+	if err := appendDiscordRerouteLine(deliveryID, out, rec.final); err != nil {
+		return seam.DiscordDelivery{}, err
+	}
+	rec.delivery.Status, rec.delivery.Cause, rec.delivery.UpdatedAt = "rerouted", rerouteCause, now
 	for k, c := range st.cursors {
 		if k.endpoint == original.EndpointID && k.integration == destination.IntegrationID && c.active {
 			c.active = false
@@ -60,17 +77,6 @@ func (s *Store) rerouteDiscordDelivery(ctx context.Context, endpoint seam.Surfac
 	} else {
 		st.cursors[newKey] = &discordCursor{attachment: original.AttachmentID, start: oldCursor.through, through: oldCursor.through, active: true}
 	}
-	out = original
-	out.DeliveryID = seam.NewOpaqueID()
-	out.Destination = destination
-	out.Status = "pending"
-	out.AttemptID, out.AttemptedAt, out.Cause = "", time.Time{}, ""
-	out.RemoteMessageIDs = []string{}
-	out.Chunks = append([]seam.DiscordRenderChunk(nil), original.Chunks...)
-	for i := range out.Chunks {
-		out.Chunks[i].Nonce = discordChunkNonce(out.DeliveryID, i)
-	}
-	out.CreatedAt, out.UpdatedAt = now, now
 	st.deliveries[out.DeliveryID] = &discordRecord{delivery: out, created: now, final: rec.final}
 	s.log.Info("conversation.discord.delivery_rerouted", "module", "conversation", "from_delivery_id", deliveryID, "delivery_id", out.DeliveryID,
 		"command_id", commandID, "binding_revision", destination.BindingRev)

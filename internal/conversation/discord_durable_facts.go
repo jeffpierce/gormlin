@@ -81,6 +81,15 @@ func applyDiscordFact(conversation seam.OpaqueID, fact string, at time.Time, val
 		if status == "sending" {
 			noteRebuiltSending(al)
 		}
+	case factDiscordRerouted:
+		var rl discordRerouteLine
+		if err := json.Unmarshal(value, &rl); err != nil {
+			slog.Warn("discord reroute line unreadable", "module", "discord", "conversation_id", conversation, "cause", err.Error())
+			return out, nil
+		}
+		if restoreDiscordReroute(conversation, at, rl) {
+			out.history++
+		}
 	case factDiscordThreadBound:
 		var tl discordThreadLine
 		if err := json.Unmarshal(value, &tl); err != nil {
