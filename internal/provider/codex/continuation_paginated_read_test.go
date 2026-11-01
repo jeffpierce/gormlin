@@ -42,7 +42,7 @@ func TestResumeNeverHydratesPaginatedThreadHistory(t *testing.T) {
 		}
 		return control.Decision, nil
 	}
-	req := seam.DispatchRequest{Continuation: control, Binding: seam.BindingCoordinate{VendorModelID: "model"}}
+	req := seam.DispatchRequest{PermissionTier: testFullTier, Continuation: control, Binding: seam.BindingCoordinate{VendorModelID: "model"}}
 	hostMCP := &hostMCPOperation{host: newHostDispatch(context.Background(), req, nil, hostTestLogger()), log: hostTestLogger()}
 	defer hostMCP.host.close()
 	defer hostMCP.release()

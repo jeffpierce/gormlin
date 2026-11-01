@@ -22,7 +22,7 @@ func TestAcceptedModelFactsAndSettingsAreDetached(t *testing.T) {
 		BillingLaneID: "payer", VendorModelID: "future-unreleased-model", ExecutionMode: seam.ExecutionModeOrdinary,
 		ObservationID: "observation"}, ObservationAt: time.Now().UTC(), ObservationProvenance: seam.RouteModelObservationRetained,
 		Capabilities: &seam.ModelCapabilities{Effort: &seam.ModelEffortCapability{Levels: map[string]seam.ModelCapabilitySupport{"future-effort": {Supported: &supported}}}, Thinking: &seam.ModelThinkingCapability{Types: map[string]seam.ModelCapabilitySupport{"adaptive": {Supported: &supported}}}}}
-	settings := seam.GeneralSettings{ThinkingLevel: "future-effort", MaxTokens: 4096, Temperature: 0.7}
+	settings := seam.GeneralSettings{DefaultPermissionTier: seam.PermissionTierFull, ThinkingLevel: "future-effort", MaxTokens: 4096, Temperature: 0.7}
 	entered, resume := make(chan struct{}), make(chan struct{})
 	adapter := &fakeAdapter{behavior: func(_ context.Context, req seam.DispatchRequest, sink seam.StreamSink) (seam.DispatchOutcome, error) {
 		close(entered)

@@ -6,13 +6,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func effectiveDefaultPermissionTier(tier seam.PermissionTier) seam.PermissionTier {
-	if tier.Valid() {
-		return tier
-	}
-	return seam.PermissionTierFull
-}
-
 func validatePermissionTiers(c Config) error {
 	if !c.DefaultPermissionTier.Valid() {
 		return &FieldError{Field: "DefaultPermissionTier", Reason: "must be plan, project, or full"}

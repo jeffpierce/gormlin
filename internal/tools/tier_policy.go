@@ -25,11 +25,12 @@ type TierPolicy struct {
 
 func (p TierPolicy) Decide(ctx context.Context, origin Origin, family, action string, resource Resource) Decision {
 	resolved := origin.PermissionTier
-	if !resolved.Tier.Valid() {
-		resolved = seam.ResolvedPermissionTier{Tier: seam.PermissionTierFull,
-			Source: seam.PermissionTierSourceFallback, ConfigRevision: origin.PermissionTier.ConfigRevision}
-	}
 	class := ActionClass(family, action)
+	if !resolved.Tier.Valid() {
+		decision := Decision{Reason: missingTierReason(resolved.Tier), Code: CodeToolTierDenied}
+		logToolTierDecision(ctx, origin, resolved, family, action, class, resource, decision)
+		return decision
+	}
 	// Full admits every class, so the read-only lookup (a config revision read)
 	// runs only where its answer can change the decision.
 	if resolved.Tier != seam.PermissionTierFull && family == "mcp" && action == "call" && p.MCPServerReadOnly != nil &&
@@ -42,6 +43,14 @@ func (p TierPolicy) Decide(ctx context.Context, origin Origin, family, action st
 	}
 	logToolTierDecision(ctx, origin, resolved, family, action, class, resource, decision)
 	return decision
+}
+
+// missingTierReason names the execution-context field a tool call lacked.
+func missingTierReason(tier seam.PermissionTier) string {
+	if tier == "" {
+		return "execution context field PermissionTier.Tier is missing; the tool call is refused"
+	}
+	return "execution context field PermissionTier.Tier is invalid (" + string(tier) + "); the tool call is refused"
 }
 
 func tierDecision(tier seam.PermissionTier, origin Origin, family, action string, class ActionClassName, resource Resource) Decision {

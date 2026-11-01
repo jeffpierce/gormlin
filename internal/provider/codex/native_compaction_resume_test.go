@@ -45,7 +45,7 @@ func TestColdCompactionResumeFailureSelectsImportWithoutCompact(t *testing.T) {
 	importDecision := prior
 	importDecision.Mode, importDecision.Session = seam.ContinuationImport, nil
 	authorized := false
-	req := seam.DispatchRequest{Continuation: &seam.ContinuationControl{Decision: prior,
+	req := seam.DispatchRequest{PermissionTier: testFullTier, Continuation: &seam.ContinuationControl{Decision: prior,
 		Authorize: func(_ context.Context, remote seam.RemoteContinuation) (seam.ContinuationDecision, *seam.TypedError) {
 			if remote.Failure != "thread_resume_failed" {
 				t.Fatalf("resume refusal was not sent to classifier: %#v", remote)
@@ -76,7 +76,7 @@ func TestColdCompactionLoadsAndRequalifiesExactSourceBeforeIssue(t *testing.T) {
 	var authorizations int
 	tools := &seam.HostToolControl{Definitions: []seam.ToolDefinition{{Name: "accepted_tool", Description: "accepted",
 		InputSchema: json.RawMessage(`{"type":"object"}`)}}}
-	req := seam.DispatchRequest{Binding: seam.BindingCoordinate{VendorModelID: "model"}, HostTools: tools, Continuation: &seam.ContinuationControl{
+	req := seam.DispatchRequest{PermissionTier: testFullTier, Binding: seam.BindingCoordinate{VendorModelID: "model"}, HostTools: tools, Continuation: &seam.ContinuationControl{
 		Decision: decision,
 		Authorize: func(_ context.Context, remote seam.RemoteContinuation) (seam.ContinuationDecision, *seam.TypedError) {
 			authorizations++

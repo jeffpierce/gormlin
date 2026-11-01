@@ -1,5 +1,10 @@
 package seam
 
+import (
+	"errors"
+	"fmt"
+)
+
 // PermissionTier is the host-enforced permission level frozen for one turn.
 // It describes Gormlin's tool gate, not operating-system isolation.
 type PermissionTier string
@@ -26,7 +31,6 @@ const (
 	PermissionTierSourceConversation  PermissionTierSource = "conversation"
 	PermissionTierSourceStandingAgent PermissionTierSource = "standing_agent"
 	PermissionTierSourceAdminDefault  PermissionTierSource = "admin_default"
-	PermissionTierSourceFallback      PermissionTierSource = "fallback"
 )
 
 // ResolvedPermissionTier is immutable acceptance evidence. ConfigRevision is
@@ -39,8 +43,9 @@ type ResolvedPermissionTier struct {
 
 // ResolvePermissionTier applies the shared source order. Empty agent and
 // conversation selections mean no override; validated config supplies the
-// Admin default, with full retained for legacy or absent snapshots.
-func ResolvePermissionTier(conversation, standingAgent, adminDefault PermissionTier, revision ConfigRevision) ResolvedPermissionTier {
+// Admin default, which Defaults seeds explicitly. An absent or invalid winner
+// is an error naming the field: there is no fallback tier.
+func ResolvePermissionTier(conversation, standingAgent, adminDefault PermissionTier, revision ConfigRevision) (ResolvedPermissionTier, error) {
 	for _, candidate := range []struct {
 		tier   PermissionTier
 		source PermissionTierSource
@@ -49,11 +54,15 @@ func ResolvePermissionTier(conversation, standingAgent, adminDefault PermissionT
 		{standingAgent, PermissionTierSourceStandingAgent},
 		{adminDefault, PermissionTierSourceAdminDefault},
 	} {
-		if candidate.tier != "" {
-			return ResolvedPermissionTier{Tier: candidate.tier, Source: candidate.source, ConfigRevision: revision}
+		if candidate.tier == "" {
+			continue
 		}
+		if !candidate.tier.Valid() {
+			return ResolvedPermissionTier{}, fmt.Errorf("permission tier %q from %s is invalid: must be plan, project, or full", candidate.tier, candidate.source)
+		}
+		return ResolvedPermissionTier{Tier: candidate.tier, Source: candidate.source, ConfigRevision: revision}, nil
 	}
-	return ResolvedPermissionTier{Tier: PermissionTierFull, Source: PermissionTierSourceFallback, ConfigRevision: revision}
+	return ResolvedPermissionTier{}, errors.New("no permission tier resolved: default_permission_tier is empty in the configuration snapshot")
 }
 
 // ClonePermissionTierMap detaches mutable tier selection maps at config seams.

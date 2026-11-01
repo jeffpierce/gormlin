@@ -58,7 +58,7 @@ func TestManagedTurnStartRejectionIsNamed(t *testing.T) {
 		BeforeTurn:  func(context.Context, seam.ContinuationDecision, seam.ProviderSession) error { return nil },
 		ObserveTurn: func(context.Context, seam.ProviderSession) error { return nil },
 	}
-	req := seam.DispatchRequest{Command: seam.SendCommand{Input: seam.TextContent("hello")}, Continuation: control,
+	req := seam.DispatchRequest{PermissionTier: testFullTier, Command: seam.SendCommand{Input: seam.TextContent("hello")}, Continuation: control,
 		Credential: capturedTestCredential{}, Binding: seam.BindingCoordinate{VendorModelID: "model-1"}}
 	adapter := New("binding-1", transport, log)
 	out, err := adapter.dispatch(context.Background(), req, nil, transport, true)

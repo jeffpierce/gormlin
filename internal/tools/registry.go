@@ -195,7 +195,7 @@ func (r *Registry) Run(ctx context.Context, call ToolCall) (result ToolResult, e
 		if !decision.Allow {
 			resolved := origin.PermissionTier
 			if !resolved.Tier.Valid() {
-				resolved.Tier = seam.PermissionTierFull
+				return errorToolResult(call.ID, CodeToolTierDenied+": "+decision.Reason), nil
 			}
 			class := ActionClass(family, action)
 			return errorToolResult(call.ID, CodeToolTierDenied+": "+tierRefusalSentence(origin, resolved, family, action, class, decision.Reason)), nil

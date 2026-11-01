@@ -75,7 +75,7 @@ func TestToolsCallReadsPermissionModeForEveryCall(t *testing.T) {
 	reads, saves := 0, 0
 	reader := func(context.Context) (seam.ResolvedPermissionTier, error) {
 		reads++
-		return seam.ResolvePermissionTier("", "", mode, seam.ConfigRevisionInt(int64(reads))), nil
+		return seam.ResolvePermissionTier("", "", mode, seam.ConfigRevisionInt(int64(reads)))
 	}
 	handler := func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
 		var args struct {

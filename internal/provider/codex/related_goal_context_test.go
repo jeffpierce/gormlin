@@ -9,7 +9,7 @@ import (
 )
 
 func TestRelatedGoalReferenceSurvivesNativeColdResumeDeveloperProjection(t *testing.T) {
-	req := seam.DispatchRequest{Continuation: &seam.ContinuationControl{},
+	req := seam.DispatchRequest{PermissionTier: testFullTier, Continuation: &seam.ContinuationControl{},
 		RelatedGoalContext: []seam.GoalReferenceContext{{GoalID: "paused", Revision: 3, State: seam.GoalPaused,
 			Spec: seam.GoalSpec{Objective: "saved goal context"}}}}
 	params, instructions, _, err := compactionResumeParams(req, seam.ContinuationDecision{Mode: seam.ContinuationResume})

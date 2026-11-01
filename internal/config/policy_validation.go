@@ -31,9 +31,6 @@ func validateSnapshot(c Config) (Config, error) {
 	if c.LoggingRetentionBudgetBytes == 0 {
 		c.LoggingRetentionBudgetBytes = defaultLoggingRetentionBudgetBytes
 	}
-	if c.DefaultPermissionTier == "" {
-		c.DefaultPermissionTier = seam.PermissionTierFull
-	}
 	if err := validatePermissionTiers(c); err != nil {
 		return Config{}, err
 	}

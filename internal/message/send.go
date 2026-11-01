@@ -135,6 +135,11 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 			}
 		}
 	}
+	permissionTier, tierErr := seam.ResolvePermissionTier(settings.ConversationPermissionTiers[string(cmd.ConversationID)], "", settings.DefaultPermissionTier, revision)
+	if tierErr != nil && typedErr == nil {
+		typed := permissionTierFailure(tierErr)
+		typedErr = &typed
+	}
 	workspaceSelection, workspaceErr := admittedWorkspace(ctx, settings, a.workspaceRoot, a.workspaceReader, cmd.ConversationID)
 	settings.WorkspaceRoot = workspaceSelection.Path
 	if workspaceErr != nil && typedErr == nil {
@@ -166,7 +171,6 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 	cmd.Envelope = env
 	cmd.SchemaVersion = seam.SchemaSendCommand
 	receiptID := seam.NewOpaqueID()
-	permissionTier := seam.ResolvePermissionTier(settings.ConversationPermissionTiers[string(cmd.ConversationID)], "", settings.DefaultPermissionTier, revision)
 	op := &opState{configRevision: revision, permissionTier: permissionTier, workspaceRoot: settings.WorkspaceRoot, workspaceSource: workspaceSelection.Source, workspaceRevision: workspaceSelection.Revision, standingAgentID: cmd.StandingAgentID, conversationID: cmd.ConversationID, operationID: operationID, traceID: traceID, commandID: cmd.CommandID, binding: binding, routeModel: routeModel, generalSettings: settings, acceptedAt: now}
 	op.usageMetadata = provider.metadata
 	sink = &firstEventLogSink{down: sink, log: log, op: op}

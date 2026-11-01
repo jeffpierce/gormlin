@@ -117,7 +117,7 @@ func TestGeneratedImageWitnessOpenAIHostedToolThroughHost(t *testing.T) {
 	conversationID, headID := seam.NewOpaqueID(), seam.NewOpaqueID()
 	messages := newFakeStore()
 	messages.seed(seam.Conversation{ConversationID: conversationID, HeadID: headID, Generation: 1, StandingAgentID: seam.StandingAgentID})
-	general := seam.GeneralSettings{ImageGenerationAccounts: []seam.OpaqueID{binding.AccountID}}
+	general := seam.GeneralSettings{DefaultPermissionTier: seam.PermissionTierFull, ImageGenerationAccounts: []seam.OpaqueID{binding.AccountID}}
 	done := make(chan seam.OpaqueID, 1)
 	authority := New(Config{
 		Adapters:  map[seam.OpaqueID]seam.ProviderAdapter{witnessOpenAIBinding: adapter},

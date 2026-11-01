@@ -61,7 +61,7 @@ func TestRemoteImportUsesNewThreadAndCanonicalHistory(t *testing.T) {
 				}
 				return seam.ContinuationDecision{Mode: seam.ContinuationImport, Reason: "remote_tip_mismatch_import"}, nil
 			}
-			req := seam.DispatchRequest{Continuation: control, Binding: seam.BindingCoordinate{VendorModelID: "model"},
+			req := seam.DispatchRequest{PermissionTier: testFullTier, Continuation: control, Binding: seam.BindingCoordinate{VendorModelID: "model"},
 				HostTools: &seam.HostToolControl{Definitions: []seam.ToolDefinition{{Name: "accepted_tool", Description: "accepted", InputSchema: json.RawMessage(`{"type":"object"}`)},
 					{Name: "computer_use", Description: "accepted desktop authority", InputSchema: json.RawMessage(`{"type":"object"}`)}},
 					Execute: func(context.Context, seam.ToolCall) (seam.ToolResult, error) { return seam.ToolResult{}, nil }}}

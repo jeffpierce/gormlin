@@ -14,12 +14,12 @@ func TestRegistryTypedCancellationPreservesErrorAndQualifiesOnlyInvocation(t *te
 			cause := fmt.Errorf("observed wait: %w", context.Canceled)
 			r := NewRegistry()
 			r.RegisterRich(ToolDefinition{Name: "exec"}, func(context.Context, ToolCall) (ToolResult, error) { return ToolResult{}, cause })
-			ctx := context.Background()
+			ctx := fullTierContext(context.Background())
 			if stage == "legacy" {
 				r.Register(ToolDefinition{Name: "exec"}, func(context.Context, ToolCall) (string, error) { return "", cause })
 			}
 			if stage == "admission" || stage == "completion" {
-				ctx = WithExecutionContext(ctx, ExecutionContext{EnterTool: func(context.Context, string, bool) (func(context.Context) error, error) {
+				ctx = WithExecutionContext(ctx, ExecutionContext{PermissionTier: testFullTier, EnterTool: func(context.Context, string, bool) (func(context.Context) error, error) {
 					if stage == "admission" {
 						return nil, cause
 					}

@@ -70,6 +70,19 @@ const (
 	ReqChatgptTokensRefresh = "account/chatgptAuthTokens/refresh"
 )
 
+// IsDeferredServerRequest reports whether the adapter, not the transport,
+// decides the answer: operator input, native approvals and MCP elicitation all
+// depend on the conversation's permission tier or on the operator.
+func IsDeferredServerRequest(method string) bool {
+	switch method {
+	case ReqToolRequestUserInput, ReqMCPElicitation, ReqCommandExecApproval, ReqFileChangeApproval,
+		ReqExecCommandApproval, ReqApplyPatchApproval, ReqPermissionsApproval:
+		return true
+	default:
+		return false
+	}
+}
+
 type request struct {
 	ID     int64  `json:"id"`
 	Method string `json:"method"`
@@ -161,7 +174,7 @@ func (c *Conn) answer(env envelope) {
 		c.answerToolCall(env)
 		return
 	}
-	if env.Method == ReqToolRequestUserInput && c.opts.OnDeferredServerRequest != nil {
+	if IsDeferredServerRequest(env.Method) && c.opts.OnDeferredServerRequest != nil {
 		var replied atomic.Bool
 		reply := func(result any, err error) {
 			if !replied.CompareAndSwap(false, true) {

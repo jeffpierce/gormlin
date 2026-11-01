@@ -147,9 +147,9 @@ func TestRouteModelSendResolvesCurrentCredentialWithoutChangingSelection(t *test
 		ReadAdmissionConfig: func(context.Context) (seam.ConfigRevision, seam.GeneralSettings, error) {
 			configReads++
 			if configReads == 1 {
-				return seam.ConfigRevisionInt(1), seam.GeneralSettings{}, nil
+				return seam.ConfigRevisionInt(1), seam.GeneralSettings{DefaultPermissionTier: seam.PermissionTierFull}, nil
 			}
-			return seam.ConfigRevisionInt(2), seam.GeneralSettings{}, nil
+			return seam.ConfigRevisionInt(2), seam.GeneralSettings{DefaultPermissionTier: seam.PermissionTierFull}, nil
 		},
 		ReadRouteModelChoice: func(_ context.Context, revision seam.ConfigRevision, expected seam.RouteModelIntent) (seam.RouteModelCoordinate, seam.UsageBindingMetadata, *seam.TypedError) {
 			if revision.String() != "1" || expected != selected {
