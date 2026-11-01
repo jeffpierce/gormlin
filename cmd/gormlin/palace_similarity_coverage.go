@@ -5,7 +5,7 @@ package main
 // Same header as that file; this is its "THE COVERAGE FIELDS" section in full.
 //
 // palace-similarity.v1.md, Wire shape: "The cohort-coverage fields —
-// cohort_memories, cohort_archived, other_cohorts and unknown_provenance — are
+// cohort_memories, cohort_archived, other_cohorts and unrecorded_provenance — are
 // palace-index-coverage.v1.md's counts, read from that projection and reported here
 // rather than counted a second time, so Admin cannot show two different coverage
 // numbers for one snapshot."
@@ -75,7 +75,7 @@ func (s *similarityCoverageReader) SimilarityNeighbors(ctx context.Context,
 	// again a straight read of the coverage projection's own number, with no second
 	// count and no substitution.
 	reply.CohortArchived = coverage.EmbeddedArchived
-	reply.UnknownProvenance = coverage.LegacyUnknown
+	reply.UnrecordedProvenance = coverage.LegacyUnrecorded
 	reply.OtherCohorts = similarityOtherCohorts(coverage.OtherCohorts)
 	return reply, nil
 }

@@ -8,7 +8,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// RecoverPending reconciles pending/accepted/uncertain rows against the real
+// RecoverPending reconciles pending/accepted/interrupted/held rows against the real
 // conversation invocation. It never retries a provider effect.
 func (a *Authority) RecoverPending(ctx context.Context, limit int) (int, error) {
 	if a == nil || a.store == nil {
@@ -18,7 +18,7 @@ func (a *Authority) RecoverPending(ctx context.Context, limit int) (int, error) 
 }
 
 // ReconcilePending reads actual conversation work and only then updates the
-// Teams projection. It never calls a provider or retries an uncertain effect.
+// Teams projection. It never calls a provider or retries an interrupted effect.
 func (s *Store) ReconcilePending(ctx context.Context, limit int) (int, error) {
 	if s == nil || s.homes == nil || s.conversations == nil {
 		return 0, fmt.Errorf("teams: reconciliation authority unavailable")
@@ -114,7 +114,7 @@ func deliveryReceiptFromInbox(message Message, delivery Delivery, identity seam.
 	if accepted.State == seam.AcceptanceRejected || accepted.State == seam.AcceptanceHeld {
 		receipt.State = DeliveryFailed
 		if accepted.State == seam.AcceptanceHeld {
-			receipt.State = DeliveryUncertain
+			receipt.State = DeliveryHeld
 		}
 		if accepted.Error != nil && accepted.Error.Code != "" {
 			receipt.Error = string(accepted.Error.Code)
@@ -136,10 +136,16 @@ func deliveryReceiptFromInbox(message Message, delivery Delivery, identity seam.
 		receipt.State = DeliveryCompleted
 	case seam.OutcomeFailed, seam.OutcomeCancelled:
 		receipt.State = DeliveryFailed
-	case seam.OutcomeHeld, seam.OutcomeInterrupted:
-		receipt.State = DeliveryUncertain
+	case seam.OutcomeHeld:
+		receipt.State = DeliveryHeld
+	case seam.OutcomeInterrupted:
+		receipt.State = DeliveryInterrupted
 	default:
-		receipt.State = DeliveryUncertain
+		raw := string(result.Outcome)
+		if len(raw) > 64 {
+			raw = raw[:64]
+		}
+		receipt.State, receipt.Error = DeliveryFailed, "unrecognized_outcome:"+raw
 	}
 	if result.Error != nil && result.Error.Code != "" {
 		receipt.Error = string(result.Error.Code)

@@ -94,7 +94,7 @@ func TestNeighborsReachesTheServiceAndReturnsItsReplyVerbatim(t *testing.T) {
 		OtherCohorts: []seam.PalaceSimilarityOtherCohort{
 			{Model: "mxbai", InputScheme: "subject+content", ModelDigest: "sha256:bb22",
 				Dimensions: 1024, Memories: 9, Archived: 1}},
-		UnknownProvenance: 6,
+		UnrecordedProvenance: 6,
 	}}
 	result, err := callSimilarity(t, service,
 		`{"action":"neighbors","database":"prime","memory_id":7,"limit":2,`+
@@ -140,9 +140,9 @@ func TestNeighborsReachesTheServiceAndReturnsItsReplyVerbatim(t *testing.T) {
 	// The four cohort-coverage fields, which are the index-coverage projection's
 	// counts. A leaf that dropped or recomputed one of them is how Admin comes to show
 	// two different coverage numbers for one snapshot.
-	if reply.CohortMemories != 113 || reply.CohortArchived != 4 || reply.UnknownProvenance != 6 {
+	if reply.CohortMemories != 113 || reply.CohortArchived != 4 || reply.UnrecordedProvenance != 6 {
 		t.Fatalf("the cohort-coverage counts changed in the rendering: memories=%d archived=%d unknown=%d",
-			reply.CohortMemories, reply.CohortArchived, reply.UnknownProvenance)
+			reply.CohortMemories, reply.CohortArchived, reply.UnrecordedProvenance)
 	}
 	if len(reply.OtherCohorts) != 1 || reply.OtherCohorts[0].Memories != 9 ||
 		reply.OtherCohorts[0].Dimensions != 1024 {

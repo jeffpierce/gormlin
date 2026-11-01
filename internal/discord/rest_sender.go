@@ -103,7 +103,7 @@ func (s DiscordRESTSender) Send(ctx context.Context, delivery seam.DiscordDelive
 		}
 		var message discordgo.Message
 		if err = json.Unmarshal(response, &message); err != nil || message.ID == "" {
-			result.Status = "uncertain"
+			result.Status = "interrupted"
 			result.Cause = "Discord create response did not include a usable message ID"
 			return result
 		}
@@ -195,15 +195,15 @@ func classifyDiscordRESTError(result DiscordRESTResult, err error) DiscordRESTRe
 			result.Status = "failed"
 			result.Cause = fmt.Sprintf("Discord rejected the request with HTTP %d", code)
 		case code >= 500:
-			result.Status = "uncertain"
-			result.Cause = fmt.Sprintf("Discord returned HTTP %d; remote effect is unknown", code)
+			result.Status = "interrupted"
+			result.Cause = fmt.Sprintf("Discord returned HTTP %d; the result of the request was not observed", code)
 		default:
-			result.Status = "uncertain"
-			result.Cause = "Discord REST response was not a success; remote effect is unknown"
+			result.Status = "interrupted"
+			result.Cause = "Discord REST response was not a success; the request was cut off before Discord's result was observed"
 		}
 		return result
 	}
-	result.Status = "uncertain"
-	result.Cause = "Discord REST transport outcome is unknown"
+	result.Status = "interrupted"
+	result.Cause = "Discord REST transport ended before a result was observed"
 	return result
 }

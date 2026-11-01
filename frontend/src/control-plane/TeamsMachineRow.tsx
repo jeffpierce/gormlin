@@ -10,7 +10,7 @@ const outcomePresentation = (outcome: DAGOutcome): Presentation => outcome === '
     : outcome === 'cancelled' ? { verb: 'canceled', state: 'cancelled' }
       : outcome === 'held' ? { verb: 'held', state: 'holding' }
         : { verb: 'interrupted', state: 'failed' };
-const neutral = (verb: string): Presentation => ({ verb, state: 'unknown' });
+const neutral = (verb: string): Presentation => ({ verb, state: 'pending' });
 const presentationFor = (log: DAGLogEntry): Presentation => {
   switch (log.event) {
     case 'run_created': return { verb: 'created', state: 'pending' };

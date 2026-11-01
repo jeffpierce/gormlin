@@ -99,7 +99,7 @@ func (s *Store) loadLocked() error {
 	for _, rec := range s.msgs {
 		for _, item := range rec.ds {
 			if item.State == DeliveryPending || item.State == DeliveryAccepted {
-				item.State, item.Error = DeliveryUncertain, "interrupted: the process ended before this delivery settled"
+				item.State, item.Error = DeliveryInterrupted, "interrupted: the process ended before this delivery settled"
 				interrupted++
 			}
 		}

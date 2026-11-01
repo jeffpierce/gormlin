@@ -31,7 +31,7 @@ func (p *IndexCoverage) reply(database string, st *indexCoverageState, sampleLim
 		State:          string(st.state),
 		Memories:       st.counts.Memories, Archived: st.counts.Archived, Foundational: st.counts.Foundational,
 		Embedded: st.counts.Embedded, Missing: st.counts.Missing,
-		LegacyUnknown: st.counts.LegacyUnknown, NonFinite: st.counts.NonFinite,
+		LegacyUnrecorded: st.counts.LegacyUnrecorded, NonFinite: st.counts.NonFinite,
 		EmbeddedArchived: st.counts.EmbeddedArchived,
 	}
 	if !st.builtAt.IsZero() {
@@ -50,7 +50,7 @@ func (p *IndexCoverage) reply(database string, st *indexCoverageState, sampleLim
 	}
 	if sampleLimit > 0 {
 		out.MissingSample, out.MissingSampleComplete = capIDs(st.missingSample, sampleLimit), st.counts.Missing
-		out.LegacyUnknownSample, out.LegacyUnknownSampleComplete = capIDs(st.legacySample, sampleLimit), st.counts.LegacyUnknown
+		out.LegacyUnrecordedSample, out.LegacyUnrecordedSampleComplete = capIDs(st.legacySample, sampleLimit), st.counts.LegacyUnrecorded
 	}
 	return out
 }
@@ -85,7 +85,7 @@ func (p *IndexCoverage) diagnosticRebuild(database string, gen Generation, cohor
 		"state", string(previous) + "->" + string(next),
 		"memories", counts.Memories, "embedded", counts.Embedded,
 		"embedded_archived", counts.EmbeddedArchived, "missing", counts.Missing,
-		"other_cohorts", entries, "legacy_unknown", counts.LegacyUnknown, "non_finite", counts.NonFinite,
+		"other_cohorts", entries, "legacy_unrecorded", counts.LegacyUnrecorded, "non_finite", counts.NonFinite,
 		"entries", entries, "approx_bytes", int64(entries)*8 + 128,
 		"duration_ms", time.Since(started).Milliseconds(), "outcome", outcome}
 	if cause != "" {

@@ -86,7 +86,7 @@ func (s *Store) RerouteDiscordDelivery(ctx context.Context, endpoint seam.Surfac
 
 func validDiscordDeliveryState(state string) bool {
 	switch state {
-	case "pending", "sending", "delivered", "failed", "uncertain":
+	case "pending", "sending", "delivered", "failed", "interrupted":
 		return true
 	default:
 		return false

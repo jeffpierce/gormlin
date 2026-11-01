@@ -42,7 +42,7 @@ function discordReceiptLabel(state: NonNullable<AlertEvent['discord_delivery']>[
     case 'sending': return 'Discord delivery is in progress';
     case 'delivered': return 'Delivered to Discord';
     case 'failed': return 'Discord rejected delivery';
-    case 'uncertain': return 'Discord delivery outcome is uncertain';
+    case 'interrupted': return 'Discord delivery was interrupted before its result was observed';
     case 'skipped_startup': return 'Retained before Discord delivery started';
     case 'skipped_disabled': return 'Discord delivery was disabled for this event';
   }

@@ -49,7 +49,7 @@ package main
 //
 // When nothing is persisted for the configured model the cohort is still model-only
 // and the projection's documented incomplete-pin behaviour applies unchanged: every
-// stored vector falls to an other cohort or to legacy_unknown and NONE silently to
+// stored vector falls to an other cohort or to legacy_unrecorded and NONE silently to
 // `embedded`, because an incomplete cohort could never legitimately match one
 // (index_coverage.go, computeIndexCoverage). Both receipts below report
 // `pinned_cohort_complete` and `pinned_cohort_source`, so an operator reads whether

@@ -25,7 +25,7 @@ func indexCoverageFixture() *snapshotData {
 		3: {ID: 3}, // no vector at all: missing
 		4: {ID: 4, Vector: []float32{1, 1, 1, 1},
 			EmbedModel: "other-model", EmbedModelVersion: "scheme-v1", EmbedModelDigest: "digestB"}, // an other cohort
-		5: {ID: 5, Vector: []float32{2, 2}, EmbedModel: "legacy-model"}, // digest-less: legacy_unknown
+		5: {ID: 5, Vector: []float32{2, 2}, EmbedModel: "legacy-model"}, // digest-less: legacy_unrecorded
 		6: {ID: 6, Vector: []float32{float32(math.NaN())}},              // stored but not finite
 	}}
 }
@@ -53,7 +53,7 @@ func TestIndexCoverageRebuildCounts(t *testing.T) {
 	if st.counts.Memories != 6 || st.counts.Archived != 1 || st.counts.Foundational != 1 {
 		t.Fatalf("population counts = %+v", st.counts)
 	}
-	if st.counts.Embedded != 2 || st.counts.Missing != 1 || st.counts.NonFinite != 1 || st.counts.LegacyUnknown != 1 {
+	if st.counts.Embedded != 2 || st.counts.Missing != 1 || st.counts.NonFinite != 1 || st.counts.LegacyUnrecorded != 1 {
 		t.Fatalf("cohort counts = %+v", st.counts)
 	}
 	if len(st.counts.OtherCohorts) != 1 || st.counts.OtherCohorts[0].Memories != 1 || st.counts.OtherCohorts[0].Cohort.ModelDigest != "digestB" {

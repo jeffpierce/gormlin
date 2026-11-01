@@ -53,7 +53,7 @@ export function MemoryRelationships({ client, memory, busy, mutation }: Props) {
         {page.edges.length === 0 ? <p>{page.total === 0 ? 'No stored relationships in this direction.' : 'No relationships on this page. Refresh to return to the first page.'}</p> :
           <ul>{page.edges.map((item, index) => <li key={`${page.offset + index}`}>
             <div className="memoryRelationships__edge">{endpoint(item.source)}<span aria-label="points to">→</span>{endpoint(item.target)}</div>
-            <p>{item.relation_type || '(no relation label)'} · {item.class === 'unknown' ? `Unknown class ${item.class_value}` : item.class} · Strength {item.strength}
+            <p>{item.relation_type || '(no relation label)'} · {item.class.startsWith('class_') ? `Class ${item.class_value} (not in the registered set)` : item.class} · Strength {item.strength}
               {creationMetadata(item.bidirectional, item.source.id, item.target.id)}</p>
           </li>)}</ul>}
         <div className="memoryRelationships__controls"><button type="button" onClick={() => void load(direction, Math.max(0, page.offset - page.limit)).catch(() => undefined)} disabled={busy || loading || page.offset === 0}>Previous relationships</button>

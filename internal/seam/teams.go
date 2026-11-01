@@ -113,11 +113,11 @@ type TeamsDeliveryReply struct {
 }
 
 type TeamsDiagnostics struct {
-	ObservedAt          time.Time `json:"observed_at"`
-	MessagesAdmitted    int64     `json:"messages_admitted"`
-	PendingDeliveries   int64     `json:"pending_deliveries"`
-	UncertainDeliveries int64     `json:"uncertain_deliveries"`
-	LastError           string    `json:"last_error,omitempty"`
+	ObservedAt            time.Time `json:"observed_at"`
+	MessagesAdmitted      int64     `json:"messages_admitted"`
+	PendingDeliveries     int64     `json:"pending_deliveries"`
+	InterruptedDeliveries int64     `json:"interrupted_deliveries"`
+	LastError             string    `json:"last_error,omitempty"`
 }
 
 type TeamsHistoryPage struct {

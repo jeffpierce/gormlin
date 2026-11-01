@@ -83,22 +83,26 @@ func (s *IndexService) ReadIndexActivity(ctx context.Context) (seam.PalaceIndexA
 				out.Runs = append(out.Runs, seam.PalaceIndexActivity{Database: handle.database, RunID: handle.runID, State: indexStateQueued, Observed: now})
 				continue
 			}
-			out.Runs = append(out.Runs, seam.PalaceIndexActivity{Database: handle.database, RunID: handle.runID, State: "unknown", Observed: now})
+			state := "unavailable" // no native run record is loaded for this handle
+			if closing {
+				state = indexStateInterrupted
+			}
+			out.Runs = append(out.Runs, seam.PalaceIndexActivity{Database: handle.database, RunID: handle.runID, State: state, Observed: now})
 			continue
 		}
 		if run.Database != handle.database || run.RunID != handle.runID {
-			out.Runs = append(out.Runs, seam.PalaceIndexActivity{Database: handle.database, RunID: handle.runID, State: "unknown", Observed: now})
+			out.Runs = append(out.Runs, seam.PalaceIndexActivity{Database: handle.database, RunID: handle.runID, State: "unavailable", Observed: now})
 			continue
 		}
 		if !stateIsLive(run.State) {
 			continue // terminal native state wins a lingering handle
 		}
 		if closing || (handle.attempt > 0 && handle.attempt != run.Attempt) {
-			out.Runs = append(out.Runs, seam.PalaceIndexActivity{Database: handle.database, RunID: handle.runID, Attempt: run.Attempt, State: "unknown", Observed: now})
+			out.Runs = append(out.Runs, seam.PalaceIndexActivity{Database: handle.database, RunID: handle.runID, Attempt: run.Attempt, State: indexStateInterrupted, Observed: now})
 			continue
 		}
 		if _, failedRun := failed[key]; failedRun {
-			out.Runs = append(out.Runs, seam.PalaceIndexActivity{Database: handle.database, RunID: handle.runID, Attempt: run.Attempt, State: "unknown", Observed: now})
+			out.Runs = append(out.Runs, seam.PalaceIndexActivity{Database: handle.database, RunID: handle.runID, Attempt: run.Attempt, State: "failed", Observed: now})
 			continue
 		}
 		out.Runs = append(out.Runs, seam.PalaceIndexActivity{Database: handle.database, RunID: handle.runID, Attempt: run.Attempt, State: run.State, Observed: now})
@@ -127,7 +131,7 @@ func (s *IndexService) ReadIndexActivity(ctx context.Context) (seam.PalaceIndexA
 		}
 		seen[key] = struct{}{}
 		if stateIsLive(run.State) {
-			out.Runs = append(out.Runs, seam.PalaceIndexActivity{Database: parts[0], RunID: parts[1], Attempt: run.Attempt, State: "unknown", Observed: now})
+			out.Runs = append(out.Runs, seam.PalaceIndexActivity{Database: parts[0], RunID: parts[1], Attempt: run.Attempt, State: "failed", Observed: now})
 		}
 	}
 	if len(out.Runs) > maxIndexActivityRuns {

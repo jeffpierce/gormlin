@@ -64,8 +64,8 @@ func TestLiftStoredEdgeClampsStrengthAboveOne(t *testing.T) {
 	if lifted.Provenance.Source != ProvenanceSourceMigration {
 		t.Errorf("Provenance.Source = %q, want migration for a non-palace.* creator", lifted.Provenance.Source)
 	}
-	if lifted.Provenance.Actor != liftUnknownActor {
-		t.Errorf("Provenance.Actor = %q, want %q for an empty CreatedBy", lifted.Provenance.Actor, liftUnknownActor)
+	if lifted.Provenance.Actor != liftNoCreatorActor {
+		t.Errorf("Provenance.Actor = %q, want %q for an empty CreatedBy", lifted.Provenance.Actor, liftNoCreatorActor)
 	}
 }
 

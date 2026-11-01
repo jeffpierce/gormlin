@@ -29,11 +29,14 @@ func (k ChannelKind) Valid() bool {
 type DeliveryState string
 
 const (
-	DeliveryPending   DeliveryState = "pending"
-	DeliveryAccepted  DeliveryState = "accepted"
-	DeliveryCompleted DeliveryState = "completed"
-	DeliveryFailed    DeliveryState = "failed"
-	DeliveryUncertain DeliveryState = "uncertain"
+	DeliveryPending     DeliveryState = "pending"
+	DeliveryAccepted    DeliveryState = "accepted"
+	DeliveryCompleted   DeliveryState = "completed"
+	DeliveryFailed      DeliveryState = "failed"
+	DeliveryInterrupted DeliveryState = "interrupted"
+	DeliveryHeld        DeliveryState = "held"
+	// DeliveryPartial is a message state only: some deliveries completed and some failed.
+	DeliveryPartial DeliveryState = "partial"
 )
 
 type Member struct {
@@ -204,11 +207,11 @@ type Snapshot struct {
 }
 
 type Diagnostics struct {
-	ObservedAt          time.Time
-	MessagesAdmitted    int64
-	PendingDeliveries   int64
-	UncertainDeliveries int64
-	LastError           string
+	ObservedAt            time.Time
+	MessagesAdmitted      int64
+	PendingDeliveries     int64
+	InterruptedDeliveries int64
+	LastError             string
 }
 
 var (

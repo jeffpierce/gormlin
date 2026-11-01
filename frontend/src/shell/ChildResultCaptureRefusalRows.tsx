@@ -47,9 +47,9 @@ export function ChildResultCaptureRefusalRows({ client, parentConversationId }: 
 
 function CaptureRefusalRow({ refusal }: { readonly refusal: ChildResultCaptureRefusal }) {
   const [expanded, setExpanded] = useState(false);
-  const state = stateFor('unknown');
+  const state = stateFor('failed');
   const summary = `The child result could not be captured. ${refusal.cause}`;
-  return <TranscriptRow kind="worker" stateKind="unknown" glyph={<StatusIndicator state={state} showWord={false} />}
+  return <TranscriptRow kind="worker" stateKind="failed" glyph={<StatusIndicator state={state} showWord={false} />}
     name="subagent" summary={summary} stateWord="Not captured" stateColor={state.textColorToken}
     ariaLabel={`Worker result, capture refused: ${refusal.cause}`} expanded={expanded} onToggle={() => setExpanded((value) => !value)}>
     <div className="gormlinTranscript__workerReply">

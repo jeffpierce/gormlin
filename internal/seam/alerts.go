@@ -98,7 +98,7 @@ type AlertCeiling struct {
 }
 
 // Each currency keeps its own exact rule and measurement; a lane may have more
-// than one without making any of those measurements uncertain.
+// than one without leaving any of those measurements unobserved.
 type AlertMoneyCeiling struct {
 	Rule    MoneyLimitRule      `json:"rule"`
 	Summary *MoneyPolicySummary `json:"summary,omitempty"`
@@ -107,7 +107,7 @@ type AlertMoneyCeiling struct {
 
 // AlertBadgeObservation is the current operator-facing badge state. Waiting
 // is actionable open holds; running work and retained history never inflate it.
-// When Observed is false, consumers must present the badge as unknown rather
+// When Observed is false, consumers must present the badge as not observed rather
 // than treating the numeric fields as authoritative zeroes.
 type AlertBadgeObservation struct {
 	WaitingCount   int64  `json:"waiting_count"`

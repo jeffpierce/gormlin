@@ -248,7 +248,7 @@ func badgeIcon(observation seam.AlertBadgeObservation) (uintptr, *uint16, error)
 	if observation.Observed && !observation.CeilingStopped && observation.WaitingCount == 0 {
 		return 0, nil, nil
 	}
-	label, description, background, foreground := "?", "Gormlin badge status unknown", amberBackground, amberForeground
+	label, description, background, foreground := "?", "Gormlin badge status not observed", amberBackground, amberForeground
 	if observation.Observed {
 		if observation.CeilingStopped {
 			label, description, background, foreground = "!", "Gormlin request ceiling stopped dispatch", redBackground, redForeground

@@ -112,7 +112,7 @@ export function DiscordAdminPanel({ client }: { readonly client: HostClient }) {
     <section aria-labelledby="discord-delivery-heading" className="adminRuntime__section">
       <div className="adminRuntime__cardHeader"><h3 id="discord-delivery-heading">Delivery history</h3>
         <button type="button" onClick={() => void refreshHistory()} disabled={historyBusy}>{historyBusy ? 'Refreshing…' : 'Refresh history'}</button></div>
-      <p className="adminRuntime__help">Pending, uncertain, failed, delivered, and rerouted projections retain their exact bot, user, and DM destination. Reroute creates a new intent for the currently authenticated destination; it never edits the old one. An uncertain result can already exist remotely.</p>
+      <p className="adminRuntime__help">Pending, interrupted, failed, delivered, and rerouted projections retain their exact bot, user, and DM destination. Reroute creates a new intent for the currently authenticated destination; it never edits the old one. An interrupted result can already exist remotely.</p>
       {historyError && <p role="alert" className="adminRuntime__notice">{historyError}</p>}
       {!history && !historyError && <p role="status" className="adminRuntime__notice">Reading retained delivery history…</p>}
       {history && history.items.length === 0 && <p className="adminRuntime__help">No Discord delivery receipts are recorded.</p>}
@@ -124,7 +124,7 @@ export function DiscordAdminPanel({ client }: { readonly client: HostClient }) {
           <dt>Projection</dt><dd>{delivery.chunks.length} retained chunks{delivery.chunks.some((chunk) => chunk.attachments.length > 0) && <ul>{delivery.chunks.flatMap((chunk) => chunk.attachments).map((file, index) => <li key={`${file.filename}-${index}`}>{file.filename || 'Attachment'} · {file.media_type || 'media type unknown'} · {file.size} bytes</li>)}</ul>}</dd>
           <dt>Cause</dt><dd>{delivery.cause || 'No failure cause recorded'}</dd>
           <dt>Attempts</dt><dd>{attempts.length === 0 ? 'None recorded' : attempts.map((attempt) => `${attempt.status} (${attempt.started_at}; config ${attempt.observed_config_revision}, credential ${attempt.credential_generation})${attempt.remote_message_ids.length ? `; messages ${attempt.remote_message_ids.join(', ')}` : ''}${attempt.cause ? `; ${attempt.cause}` : ''}`).join(' · ')}</dd></dl>
-        {(delivery.status === 'pending' || delivery.status === 'uncertain' || delivery.status === 'failed') && <button type="button" disabled={busy || !settings?.configured || settings.connection_state !== 'connected'} onClick={() => void reroute(delivery.delivery_id)}>
+        {(delivery.status === 'pending' || delivery.status === 'interrupted' || delivery.status === 'failed') && <button type="button" disabled={busy || !settings?.configured || settings.connection_state !== 'connected'} onClick={() => void reroute(delivery.delivery_id)}>
           Reroute exact retained output
         </button>}
       </details>)}

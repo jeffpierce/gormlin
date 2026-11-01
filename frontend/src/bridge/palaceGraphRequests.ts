@@ -18,7 +18,7 @@ const memory = (value: unknown): GraphMemory => { const row = object(value); ret
 const edge = (value: unknown): GraphEdge => {
   const row = object(value); const classValue = finite(row.class_value); if (!Number.isSafeInteger(classValue)) return fail();
   const className = string(row.class); const names: Record<number, string> = { 0: 'unclassified', 1: 'semantic', 2: 'citation', 3: 'similarity', 4: 'suggestion' };
-  if (className !== (names[classValue] ?? 'unknown')) return fail();
+  if (className !== (names[classValue] ?? `class_${classValue}`)) return fail();
   return { source: memory(row.source), target: memory(row.target), relation_type: string(row.relation_type), class: className, class_value: classValue, strength: finite(row.strength), created_at: string(row.created_at), bidirectional: bool(row.bidirectional) };
 };
 export function palaceGraphRequests(request: Request): PalaceGraphClient {

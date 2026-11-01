@@ -53,7 +53,7 @@ func (s *Store) openDelivery(id string) (PendingDelivery, bool) {
 		return PendingDelivery{}, false
 	}
 	for _, d := range rec.ds {
-		if d.DeliveryID == id && (d.State == DeliveryPending || d.State == DeliveryAccepted || d.State == DeliveryUncertain) {
+		if d.DeliveryID == id && (d.State == DeliveryPending || d.State == DeliveryAccepted || d.State == DeliveryInterrupted || d.State == DeliveryHeld) {
 			copied := *d
 			copied.Target = s.targets[id]
 			return PendingDelivery{Message: *rec.m, Delivery: copied}, true

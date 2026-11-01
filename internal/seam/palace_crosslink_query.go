@@ -104,8 +104,8 @@ type PalaceCrosslinkEndpoint struct {
 // recoverable from the row without re-reading storage.
 //
 // Class carries both the stored number and its name because the enum stays OPEN
-// at the storage boundary: an unknown or zero stored class is reported with its
-// value and the name "unknown"/"unclassified", never parsed into a semantic
+// at the storage boundary: an unregistered or zero stored class is reported with its
+// value and the name "class_<n>"/"unclassified", never parsed into a semantic
 // claim.
 type PalaceCrosslinkRow struct {
 	ID             int64                   `json:"id"`

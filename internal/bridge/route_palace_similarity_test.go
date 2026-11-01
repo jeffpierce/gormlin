@@ -49,7 +49,7 @@ func (r *recordingSimilarity) SimilarityNeighbors(_ context.Context,
 		Policy:         seam.PalaceSimilarityPolicy{Threshold: 0.6, TopK: 10},
 		ConfigRevision: 41, State: "ready",
 		Records: []seam.PalaceSimilarityRecord{{TargetID: 8, Score: 0.94, Rank: 1, Reciprocal: true}},
-		Total:   3, Returned: 1, CohortMemories: 113, CohortArchived: 4, UnknownProvenance: 6,
+		Total:   3, Returned: 1, CohortMemories: 113, CohortArchived: 4, UnrecordedProvenance: 6,
 	}, nil
 }
 
@@ -135,7 +135,7 @@ func TestPalaceSimilarityNeighborsReachesTheServiceWithEveryFilter(t *testing.T)
 		reply.ConfigRevision != 41 || reply.State != "ready" {
 		t.Fatalf("the provenance stamp changed at the boundary: %+v", reply)
 	}
-	if reply.CohortMemories != 113 || reply.CohortArchived != 4 || reply.UnknownProvenance != 6 {
+	if reply.CohortMemories != 113 || reply.CohortArchived != 4 || reply.UnrecordedProvenance != 6 {
 		t.Fatalf("the cohort-coverage counts changed at the boundary: %+v", reply)
 	}
 }

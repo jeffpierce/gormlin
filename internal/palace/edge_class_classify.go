@@ -224,7 +224,7 @@ func legacyRowClass(row LegacyGraphRow) (EdgeClass, string, *AmbiguousLegacyRow)
 
 	actor := row.CreatedBy
 	if actor == "" {
-		actor = liftUnknownActor
+		actor = liftNoCreatorActor
 	}
 	return EdgeClassSemantic, actor, nil
 }

@@ -235,17 +235,17 @@ func TestLegacyCatalogFixtureAdoptsWithClassifyOnRead(t *testing.T) {
 	}
 	// ids 4 and 14 kept a recognized stored class; 7 and 9 were classified on
 	// read; 11 and 12 were refused; 13 is outside the table.
-	if report.StoredClass != 2 || report.ClassifiedOnRead != 2 || report.Quarantined != 2 || report.UnknownClass != 1 {
+	if report.StoredClass != 2 || report.ClassifiedOnRead != 2 || report.Quarantined != 2 || report.OpenClass != 1 {
 		t.Errorf("stored/classified/quarantined/unknown = %d/%d/%d/%d, want 2/2/2/1",
-			report.StoredClass, report.ClassifiedOnRead, report.Quarantined, report.UnknownClass)
+			report.StoredClass, report.ClassifiedOnRead, report.Quarantined, report.OpenClass)
 	}
 	// Ruling 13's class-3 row: adopted AS similarity, never re-derived. The
 	// counted name is what a receipt shows, so the count is what is asserted.
 	if report.ByClass["similarity"] < 1 {
 		t.Errorf("by_class = %v, want at least one similarity row (the class-3 row)", report.ByClass)
 	}
-	if report.ByClass["unknown"] != 1 {
-		t.Errorf("by_class = %v, want the class-42 row counted as unknown", report.ByClass)
+	if report.ByClass["class_42"] != 1 {
+		t.Errorf("by_class = %v, want the class-42 row counted as class_42", report.ByClass)
 	}
 	// The handle is lifted past the largest stored id (14), not left at the
 	// stored counter (13), so no two rows can share a provenance handle.

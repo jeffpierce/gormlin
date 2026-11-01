@@ -19,7 +19,7 @@ func projectTimeCeiling(ctx context.Context, policy seam.RequestPolicyReader, ru
 			return nil, nil, "The saved elapsed-time window is unqualified."
 		}
 		// Known future or past windows do not make this current projection
-		// uncertain, even when a retained row carries an obsolete inactive reason.
+		// unobserved, even when a retained row carries an obsolete inactive reason.
 		if asOf.Before(rule.WindowStart) || !asOf.Before(rule.WindowEnd) {
 			continue
 		}

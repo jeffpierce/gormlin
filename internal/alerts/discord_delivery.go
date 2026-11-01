@@ -151,8 +151,12 @@ func (d *DiscordDelivery) deliverEvent(ctx context.Context, event seam.AlertEven
 		return
 	}
 	result, remoteID, cause, retryAfter := d.sender.SendAlert(ctx, pinned, event)
-	if result != "delivered" && result != "pending" && result != "failed" && result != "uncertain" {
-		result, cause = "uncertain", "Discord sender returned an unrecognized outcome."
+	if result != "delivered" && result != "pending" && result != "failed" && result != "interrupted" {
+		raw := result
+		if len(raw) > 64 {
+			raw = raw[:64]
+		}
+		result, cause = "interrupted", "Discord sender returned an outcome outside the delivery set: "+raw
 	}
 	if err = d.store.FinishDiscordNotificationAttempt(ctx, event.ID, attemptID, result, remoteID, cause, retryAfter); err != nil {
 		d.log.Error("alerts Discord result receipt could not be saved", "module", "alerts", "event_id", event.ID, "error", err.Error())
@@ -165,7 +169,7 @@ func (d *DiscordDelivery) notePending(ctx context.Context, eventID, cause string
 }
 
 func terminalAlertState(state string) bool {
-	return state == "delivered" || state == "failed" || state == "uncertain" || state == "skipped_startup" || state == "skipped_disabled"
+	return state == "delivered" || state == "failed" || state == "interrupted" || state == "skipped_startup" || state == "skipped_disabled"
 }
 
 func validAlertDestination(d seam.DiscordDestination) bool {

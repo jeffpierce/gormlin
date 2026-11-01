@@ -144,17 +144,17 @@ func TestEdgeClassUnclassifiedIsARealValue(t *testing.T) {
 }
 
 // TestEdgeClassUnregisteredValueStaysVisible pins the open-enum rule: a
-// numeric class outside the frozen five reports "unknown" for String and
+// numeric class outside the frozen five reports "class_99" for String and
 // MarshalJSON (never an error, since it must remain visible in a read),
 // but never parses back in from that label (never a decodable write).
 func TestEdgeClassUnregisteredValueStaysVisible(t *testing.T) {
 	unregistered := EdgeClass(99)
-	if got := unregistered.String(); got != "unknown" {
-		t.Fatalf("unregistered.String() = %q, want %q", got, "unknown")
+	if got := unregistered.String(); got != "class_99" {
+		t.Fatalf("unregistered.String() = %q, want %q", got, "class_99")
 	}
 	data, err := json.Marshal(unregistered)
-	if err != nil || string(data) != `"unknown"` {
-		t.Fatalf("json.Marshal(unregistered class) = %s, %v, want \"unknown\", nil", data, err)
+	if err != nil || string(data) != `"class_99"` {
+		t.Fatalf("json.Marshal(unregistered class) = %s, %v, want \"class_99\", nil", data, err)
 	}
 	if unregistered.IsDerived() || unregistered.IsWritableClaim() {
 		t.Fatal("an unregistered class must never be derived or a writable claim")

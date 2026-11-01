@@ -2,7 +2,7 @@ import type { Schema } from './schemaNames';
 import type { RouteModelChoice } from './routeModelChoiceWire';
 
 export type TeamsChannelKind = 'broadcast' | 'agent' | 'team';
-export type TeamsDeliveryState = 'pending' | 'accepted' | 'completed' | 'failed' | 'uncertain';
+export type TeamsDeliveryState = 'pending' | 'accepted' | 'completed' | 'failed' | 'interrupted' | 'held' | 'partial';
 export type TeamsMemberStatus = 'available' | 'working' | 'held' | 'needs_attention' | 'unavailable';
 export type TeamsActiveWorkState = 'queued' | 'running' | 'operator_wait' | 'cancelling';
 
@@ -98,7 +98,7 @@ export interface TeamsProjection {
   readonly history: TeamsHistory;
   readonly channels: readonly TeamsChannelSummary[];
   readonly read_sequence: number;
-  readonly diagnostics: { readonly observed_at: string; readonly messages_admitted: number; readonly pending_deliveries: number; readonly uncertain_deliveries: number; readonly last_error?: string };
+  readonly diagnostics: { readonly observed_at: string; readonly messages_admitted: number; readonly pending_deliveries: number; readonly interrupted_deliveries: number; readonly last_error?: string };
   readonly active_channel?: { readonly kind: TeamsChannelKind; readonly target_agent_id?: string; readonly channel_id?: string };
   readonly active_team_channel?: TeamsNamedChannel;
   readonly channel_members?: readonly TeamsMember[];

@@ -215,10 +215,10 @@ func (s *Store) Diagnostics(ctx context.Context) (Diagnostics, error) {
 	for _, rec := range s.msgs {
 		for _, item := range rec.ds {
 			switch item.State {
-			case DeliveryPending, DeliveryAccepted:
+			case DeliveryPending, DeliveryAccepted, DeliveryHeld:
 				d.PendingDeliveries++
-			case DeliveryUncertain:
-				d.UncertainDeliveries++
+			case DeliveryInterrupted:
+				d.InterruptedDeliveries++
 			}
 		}
 	}
