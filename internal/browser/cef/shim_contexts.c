@@ -82,7 +82,9 @@ static int create_browser(void* parent_hwnd, int x, int y, int w, int h,
   shim_client_init();
   memset(&wi, 0, sizeof(wi));
   wi.size = sizeof(wi);
-  wi.runtime_style = CEF_RUNTIME_STYLE_ALLOY;
+  /* Page browsers run in Chrome style, which is what lets extensions run; the
+   * shell stays Alloy. */
+  wi.runtime_style = kind == 1 ? CEF_RUNTIME_STYLE_CHROME : CEF_RUNTIME_STYLE_ALLOY;
   wi.style = WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS | WS_TABSTOP;
   wi.parent_window = (cef_window_handle_t)parent_hwnd;
   wi.bounds.x = x;

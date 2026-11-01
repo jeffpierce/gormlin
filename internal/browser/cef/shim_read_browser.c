@@ -246,6 +246,8 @@ static int read_client_message_impl(cef_client_t* self, cef_browser_t* browser,
     return 1;
   if (shim_shell_browser_message(browser, frame, source_process, message))
     return 1;
+  if (shim_ext_browser_message(browser, frame, source_process, message))
+    return 1;
   if (shim_context_menu_browser_message(browser, frame, source_process, message))
     return 1;
   if (source_process != PID_RENDERER || browser == NULL || message == NULL ||
