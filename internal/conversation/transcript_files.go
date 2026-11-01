@@ -90,6 +90,8 @@ type TranscriptFiles struct {
 	// quiet marks the read-only view of transcripts/archive/: loading it
 	// registers no Discord routes.
 	quiet bool
+	// boot collects the restart passes' timings for the one boot receipt.
+	boot bootPassTimes
 }
 
 // NewTranscriptFiles binds the transcript authority to an explicit absolute

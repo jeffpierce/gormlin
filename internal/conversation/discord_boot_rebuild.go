@@ -1,35 +1,26 @@
 package conversation
 
 import (
-	"bufio"
-	"bytes"
 	"encoding/hex"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-const (
-	maxDiscordRebuildFiles = 20000
-	maxDiscordRebuildLine  = 64 << 20
-)
+const maxDiscordRebuildFiles = 20000
 
-var discordFactMarker = []byte(`"fact":"` + discordFactPrefix)
-
-// RebuildDiscordRoutes scans every transcript file for Discord fact lines and
+// RebuildDiscordRoutes reads the Discord fact lines of every transcript and
 // restores them: each remote message id against its conversation (so a reply
 // to an older bot message routes correctly after a restart without loading
 // every conversation), each bound thread, each admitted event and each
 // delivered reply in the delivery history. It returns the files scanned, fact
 // lines read and routes made.
 func (f *TranscriptFiles) RebuildDiscordRoutes() (files, lines, routes int, err error) {
+	started := time.Now()
 	entries, err := os.ReadDir(f.root)
 	if err != nil {
 		return 0, 0, 0, fmt.Errorf("conversation: list transcripts for Discord route rebuild: %w", err)
@@ -50,7 +41,7 @@ func (f *TranscriptFiles) RebuildDiscordRoutes() (files, lines, routes int, err 
 			continue
 		}
 		files++
-		l, r, scanErr := scanDiscordFacts(filepath.Join(f.root, name), seam.OpaqueID(raw))
+		l, r, scanErr := f.scanDiscordFacts(seam.OpaqueID(raw))
 		lines, routes = lines+l, routes+r.routes
 		total.add(r)
 		if scanErr != nil {
@@ -61,62 +52,31 @@ func (f *TranscriptFiles) RebuildDiscordRoutes() (files, lines, routes int, err 
 				"conversation_id", seam.OpaqueID(raw), "cause", scanErr.Error())
 		}
 	}
-	slog.Info("discord books rebuilt from transcripts", "module", "discord", "files_scanned", files,
+	slog.Info("discord books rebuilt from transcripts", "module", "discord", "receipt", true, "files_scanned", files,
 		"fact_lines", lines, "routes", routes, "history_rows", total.history, "threads", total.threads,
-		"events", total.events, "failed_files", failed)
+		"events", total.events, "failed_files", failed, "took_ms", time.Since(started).Milliseconds())
 	return files, lines, routes, nil
 }
 
-// readBoundedLine returns the next line without its newline. A line longer
-// than the bound is consumed to its end without being held in memory and is
-// reported as oversize, so the bound limits allocation.
-func readBoundedLine(reader *bufio.Reader) (line []byte, oversize bool, err error) {
-	for {
-		chunk, readErr := reader.ReadSlice('\n')
-		if !oversize {
-			if len(line)+len(chunk) > maxDiscordRebuildLine {
-				oversize, line = true, nil
-			} else {
-				line = append(line, chunk...)
-			}
+// scanDiscordFacts applies the Discord fact lines of one conversation's cached
+// transcript, so the file is parsed once however many restart passes ask.
+func (f *TranscriptFiles) scanDiscordFacts(conversation seam.OpaqueID) (lines int, rebuilt discordRebuilt, err error) {
+	var found []transcriptFileLine
+	if _, err = f.hasLine(string(conversation), func(l transcriptFileLine) bool {
+		if l.Kind == factKinds && isDiscordFact(l.Fact) {
+			found = append(found, l)
 		}
-		if errors.Is(readErr, bufio.ErrBufferFull) {
-			continue
-		}
-		return line, oversize, readErr
+		return false
+	}); err != nil {
+		return 0, rebuilt, fmt.Errorf("conversation: read transcript for Discord route rebuild: %w", err)
 	}
-}
-
-func scanDiscordFacts(path string, conversation seam.OpaqueID) (lines int, rebuilt discordRebuilt, err error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return 0, rebuilt, fmt.Errorf("conversation: open transcript for Discord route rebuild: %w", err)
-	}
-	defer file.Close()
-	reader := bufio.NewReaderSize(file, 1<<16)
-	for {
-		raw, oversize, readErr := readBoundedLine(reader)
-		if oversize {
-			slog.Warn("discord rebuild skipped an oversize transcript line", "module", "discord",
-				"conversation_id", conversation, "bound_bytes", maxDiscordRebuildLine)
-		} else if bytes.Contains(raw, discordFactMarker) && bytes.HasSuffix(raw, []byte{'\n'}) {
-			var tl transcriptFileLine
-			if jsonErr := json.Unmarshal(raw, &tl); jsonErr != nil {
-				slog.Warn("discord fact line unreadable at rebuild", "module", "discord", "conversation_id", conversation, "cause", jsonErr.Error())
-			} else if tl.Kind == factKinds && isDiscordFact(tl.Fact) {
-				lines++
-				done, applyErr := applyDiscordFact(conversation, tl.Fact, tl.At, tl.Value)
-				rebuilt.add(done)
-				if applyErr != nil {
-					return lines, rebuilt, applyErr
-				}
-			}
-		}
-		if readErr != nil {
-			if errors.Is(readErr, io.EOF) {
-				return lines, rebuilt, nil
-			}
-			return lines, rebuilt, fmt.Errorf("conversation: read transcript for Discord route rebuild: %w", readErr)
+	for _, tl := range found {
+		lines++
+		done, applyErr := applyDiscordFact(conversation, tl.Fact, tl.At, tl.Value)
+		rebuilt.add(done)
+		if applyErr != nil {
+			return lines, rebuilt, applyErr
 		}
 	}
+	return lines, rebuilt, nil
 }

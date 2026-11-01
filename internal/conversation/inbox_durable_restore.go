@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -20,8 +20,6 @@ const (
 	// maxInboxRestoreItems bounds the items one boot puts back in the inbox.
 	maxInboxRestoreItems = 10000
 )
-
-var inboxQueueMarker = []byte(`"fact":"` + factInboxQueue + `"`)
 
 // UnclaimedInboxItems reads every transcript that holds inbox_queue lines and
 // returns, in original order, the queued items that were neither settled nor
@@ -48,7 +46,7 @@ func (f *TranscriptFiles) UnclaimedInboxItems(ctx context.Context) (out []seam.I
 			continue
 		}
 		scanned++
-		has, scanErr := fileContains(filepath.Join(f.root, name), inboxQueueMarker)
+		has, scanErr := f.hasFact(string(raw), factInboxQueue)
 		if scanErr == nil && has {
 			var items []seam.InboxItem
 			items, scanErr = f.unclaimedInConversation(ctx, string(raw))
@@ -143,10 +141,12 @@ func (s *Store) RestoreDurableInbox(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	started := time.Now()
 	items, scanned, failed, err := files.UnclaimedInboxItems(ctx)
 	if err != nil {
 		return err
 	}
+	files.notePass("inbox", started, scanned)
 	if len(items) > maxInboxRestoreItems {
 		s.log.Warn("conversation.inbox.restore_bound", "module", "conversation", "bound_items", maxInboxRestoreItems, "found_items", len(items))
 		items = items[:maxInboxRestoreItems]
