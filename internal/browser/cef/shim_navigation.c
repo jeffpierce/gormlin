@@ -86,6 +86,16 @@ static int on_before_browse(cef_request_handler_t* self, cef_browser_t* browser,
   if (!trunc_url && url_len > 0 &&
       shim_try_start_owned_attachment_download(handle, browser, url, url_len))
     return 1; /* Cancel the frame navigation; the shell context remains live. */
+  if (handle != 0 && shim_shell_is_bound(handle) &&
+      !shim_utf16_has_prefix(url, url_len, SHELL_URL_PREFIX)) {
+    goCefNavigationRefused(handle, 1, url, url_len);
+    return 1;
+  }
+  if (handle != 0 && shim_ext_is_control(handle) &&
+      !shim_utf16_has_prefix(url, url_len, EXT_URL_PREFIX)) {
+    goCefNavigationRefused(handle, 2, url, url_len);
+    return 1;
+  }
   shim_shell_navigation(handle); /* retire the prior renderer generation */
   if (request->get_identifier != NULL) request_id = request->get_identifier(request);
   if (request->get_transition_type != NULL)

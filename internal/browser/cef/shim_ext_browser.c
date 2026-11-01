@@ -12,7 +12,7 @@ extern void goCefExtResult(int handle, const unsigned short* call_id,
                            int call_len, int ok, const unsigned short* payload,
                            int payload_len);
 extern void goCefExtLoaded(int handle);
-extern void goCefExtDialog(int handle, int mode, int supplied);
+extern void goCefExtDialog(int handle, int mode, int supplied, int expired);
 
 fp_string_list_alloc_t p_cef_string_list_alloc = NULL;
 fp_string_list_append_t p_cef_string_list_append = NULL;
@@ -21,13 +21,25 @@ fp_string_list_free_t p_cef_string_list_free = NULL;
 static int g_ext_handle = 0;
 static unsigned short g_folder[EXT_FOLDER_CAP];
 static int g_folder_len = 0;
+static unsigned long long g_folder_armed_ms = 0;
 static cef_dialog_handler_t* g_dialog = NULL;
+
+#define EXT_ARM_TTL_MS 30000ull
 
 int shim_ext_bind(int handle) {
   if (shim_table_get(handle) == NULL) return 1;
   g_ext_handle = handle;
   return 0;
 }
+
+void shim_ext_unbind(int handle) {
+  if (handle == g_ext_handle) {
+    g_ext_handle = 0;
+    g_folder_len = 0;
+  }
+}
+
+int shim_ext_is_control(int handle) { return handle != 0 && handle == g_ext_handle; }
 
 int shim_ext_run(const unsigned short* call_id, int call_len,
                  const unsigned short* script, int script_len) {
@@ -41,6 +53,10 @@ int shim_ext_run(const unsigned short* call_id, int call_len,
     return 2;
   frame = browser->get_main_frame != NULL ? browser->get_main_frame(browser) : NULL;
   if (frame == NULL) return 1;
+  if (!shim_frame_url_has_prefix(frame, EXT_URL_PREFIX)) {
+    frame->base.release(&frame->base);
+    return 3;
+  }
   message = shim_read_message("gormlin.ext.run.v1", 2);
   list = message != NULL && message->get_argument_list != NULL
              ? message->get_argument_list(message) : NULL;
@@ -70,6 +86,10 @@ int shim_ext_browser_message(cef_browser_t* browser, cef_frame_t* frame,
   if (source != PID_RENDERER || handle == 0 || handle != g_ext_handle ||
       frame == NULL || !frame->is_main(frame) ||
       message->get_argument_list == NULL) return 1;
+  if (!shim_frame_url_has_prefix(frame, EXT_URL_PREFIX)) {
+    goCefExtMismatch(handle, 1);
+    return 1;
+  }
   list = message->get_argument_list(message);
   if (list == NULL) return 1;
   good = list->get_size(list) == 3 && shim_read_arg_int(list, 1, &ok) &&
@@ -106,13 +126,14 @@ int shim_ext_dialog_arm(const unsigned short* folder, int folder_len) {
       p_cef_string_list_free == NULL) return 3;
   memcpy(g_folder, folder, (size_t)folder_len * sizeof(unsigned short));
   g_folder_len = folder_len;
+  g_folder_armed_ms = shim_now_ms();
   return 0;
 }
 
 void shim_ext_dialog_disarm(void) { g_folder_len = 0; }
 
-/* Returns 1 (custom answer) only for the bound browser while a folder is
- * armed; every other dialog gets Chrome's default chooser. */
+/* Returns 1 (custom answer) only for the bound browser, an open-folder
+ * dialog and a folder armed within the last 30 seconds; every other dialog gets Chrome's default chooser. */
 static int CEF_CALLBACK on_file_dialog(cef_dialog_handler_t* self,
     cef_browser_t* browser, cef_file_dialog_mode_t mode,
     const cef_string_t* title, const cef_string_t* default_file_path,
@@ -121,10 +142,12 @@ static int CEF_CALLBACK on_file_dialog(cef_dialog_handler_t* self,
   int handle = browser != NULL && browser->get_identifier != NULL
                    ? shim_table_find_by_browser_id(browser->get_identifier(browser)) : 0;
   int answered = 0;
+  int expired = g_folder_len > 0 && shim_now_ms() - g_folder_armed_ms > EXT_ARM_TTL_MS;
   (void)self; (void)title; (void)default_file_path; (void)accept_filters;
   (void)accept_extensions; (void)accept_descriptions;
+  if (expired) g_folder_len = 0;
   if (handle != 0 && handle == g_ext_handle && g_folder_len > 0 &&
-      callback != NULL && callback->cont != NULL) {
+      mode == FILE_DIALOG_OPEN_FOLDER && callback != NULL && callback->cont != NULL) {
     cef_string_t path;
     cef_string_list_t list = p_cef_string_list_alloc();
     if (list != NULL) {
@@ -136,7 +159,7 @@ static int CEF_CALLBACK on_file_dialog(cef_dialog_handler_t* self,
       answered = 1;
     }
   }
-  if (handle != 0 && handle == g_ext_handle) goCefExtDialog(handle, (int)mode, answered);
+  if (handle != 0 && handle == g_ext_handle) goCefExtDialog(handle, (int)mode, answered, expired);
   if (callback != NULL) callback->base.release(&callback->base);
   if (browser != NULL) browser->base.release(&browser->base);
   return answered;

@@ -84,6 +84,7 @@ void shim_shell_render_created(cef_browser_t* browser, cef_frame_t* frame,
    * frames never see the shell bootstrap. */
   if (shim_webmcp_browser_kind(browser) != WEBMCP_KIND_SHELL) goto done;
   if (!shell_frame(frame) || context == NULL ||
+      !shim_frame_url_has_prefix(frame, SHELL_URL_PREFIX) ||
       !render_get_actual(browser, frame, &actual, &slot, frame_id,
                          &frame_len) || slot == NULL) goto done;
   if (!context->enter(context)) goto done;

@@ -80,8 +80,9 @@ func (h *Host) BindShellChannel(handle Handle,
 }
 
 // PostShellMessage sends the exact JSON transport string to the current shell
-// main frame. Native code checks binding, context, URL and generation again at
-// send time; this refuses a stale or navigated-away shell.
+// main frame. Native code checks binding, context, a gormlin://shell/ frame URL
+// and generation again at send time; this refuses a stale or navigated-away
+// shell.
 func (h *Host) PostShellMessage(handle Handle, message string) error {
 	if h == nil || !utf8.ValidString(message) || len(message) > 128<<20 {
 		return fmt.Errorf("cef: invalid or oversized shell message")

@@ -162,6 +162,7 @@ func (h *Host) extCreate(ctx context.Context) (Handle, error) {
 	fail := func(cause error) (Handle, error) {
 		closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
+		h.extUnbind(handle)
 		if err := h.Close(closeCtx, handle); err != nil {
 			h.log.Warn("cef.extensions.control.close_failed", "module", moduleBrowser,
 				"handle", handle, "error", err)
@@ -203,28 +204,6 @@ func (h *Host) extCreate(ctx context.Context) (Handle, error) {
 	return handle, nil
 }
 
-// extDrop forgets the control browser and closes it; the next operation makes
-// a new one.
-func (h *Host) extDrop(handle Handle, cause string) {
-	x := extControl
-	x.mu.Lock()
-	if x.handle == handle {
-		x.handle = 0
-	}
-	delete(x.loaded, handle)
-	x.mu.Unlock()
-	h.log.Warn("cef.extensions.control.dropped", "module", moduleBrowser,
-		"handle", handle, "cause", cause)
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if err := h.Close(ctx, handle); err != nil {
-			h.log.Warn("cef.extensions.control.close_failed", "module", moduleBrowser,
-				"handle", handle, "error", err)
-		}
-	}()
-}
-
 func (h *Host) extRun(ctx context.Context, handle Handle, body string) (string, error) {
 	x := extControl
 	x.mu.Lock()
@@ -258,6 +237,9 @@ func (h *Host) extRun(ctx context.Context, handle Handle, body string) (string, 
 	case 1:
 		h.extDrop(handle, "run_unavailable")
 		return "", errors.New("the Chrome extension page is gone; try the operation again")
+	case 3:
+		h.extDrop(handle, "control_page_navigated_away")
+		return "", errors.New("the Chrome extension page navigated away; try the operation again")
 	default:
 		return "", errors.New("the extension script is empty or too large to send to Chrome")
 	}
