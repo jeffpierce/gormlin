@@ -13,7 +13,7 @@ import (
 	"log/slog"
 	"sync"
 
-	"github.com/jeffpierce/gormlin/contracts"
+	"github.com/jeffpierce/gormlin/contracts/catalog"
 	"github.com/jeffpierce/gormlin/internal/askuser"
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/mcpcatalog"
@@ -26,7 +26,7 @@ import (
 // mcpReviewTable loads the reviewed-descriptor contract once. A malformed
 // contract is a startup fault, never an empty table.
 var mcpReviewTable = sync.OnceValues(func() (*mcpcatalog.Review, error) {
-	return mcpcatalog.LoadReview(contracts.MCPRemoteReviewed)
+	return mcpcatalog.LoadReview(catalog.MCPRemoteReviewed)
 })
 
 // mcpToolRisk is the registry's classification of a remote MCP call: the
