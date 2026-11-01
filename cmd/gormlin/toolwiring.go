@@ -122,7 +122,7 @@ func buildToolRegistry(ctx context.Context, cfg config.Config, standingID string
 	resultMapper := mcpresult.Mapper{Objects: objects.Store{Root: filepath.Join(cfg.DataRoot, "objects")}}
 	execHandler := toolsexec.HandlerWithJobs(policy, table, nil, jobs, resultMapper)
 	if authority != nil {
-		execHandler = toolsexec.HandlerWithRuntimeResolver(policy, runtimeCache.resolve, nil, jobs, resultMapper)
+		execHandler = toolsexec.HandlerWithRuntimeResolver(policy, runtimeCache.resolve, nil, execContainerMode(authority, log), jobs, resultMapper)
 	}
 	reg.RegisterRich(toolsexec.Definition(), stamp(execHandler))
 	reg.RegisterRich(toolsjobs.Definition(), stamp(toolsjobs.Handler(policy, jobs, jobFiles)))

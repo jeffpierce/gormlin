@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/jeffpierce/gormlin/internal/sandbox/container"
 	"log/slog"
 	"path/filepath"
 
@@ -30,7 +31,7 @@ func buildCommandJobs(ctx context.Context, l *homes.Homes, dataRoot string, log 
 	store := jobs.NewStore(l, log)
 	authority, err := jobcontrol.New(jobcontrol.Options{
 		Store: store, OutputStore: joboutput.NewStore(l, *objects, store, log),
-		Launcher: jobprocess.NewWithOptions(log, jobprocess.Options{GuardLogPath: filepath.Join(dataRoot, "logs", "jobguard.log.jsonl")}), Owner: owner, Observe: hostprocess.Observe, KillOrphan: jobprocess.KillOrphan, Logger: log,
+		Launcher: &container.Launcher{Inner: jobprocess.NewWithOptions(log, jobprocess.Options{GuardLogPath: filepath.Join(dataRoot, "logs", "jobguard.log.jsonl")}), Manager: sharedContainerManager(log)}, Owner: owner, Observe: hostprocess.Observe, KillOrphan: jobprocess.KillOrphan, Logger: log,
 	})
 	if err != nil {
 		return nil, err

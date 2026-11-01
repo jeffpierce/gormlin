@@ -23,8 +23,10 @@ func HandlerWithJobs(policy tools.Policy, table Table, envWhitelist []string, se
 
 // HandlerWithRuntimeResolver resolves the runtime table from the live
 // configuration on every call.
-func HandlerWithRuntimeResolver(policy tools.Policy, resolve RuntimeTableResolver, envWhitelist []string, service seam.CommandJobs, retainers ...TextResultRetainer) tools.RichHandler {
-	return handlerWithTool(policy, NewWithRuntimeResolver(resolve, envWhitelist), service, firstRetainer(retainers))
+//
+// containers is the sandbox mode switch; nil runs every agent on the host.
+func HandlerWithRuntimeResolver(policy tools.Policy, resolve RuntimeTableResolver, envWhitelist []string, containers *ContainerMode, service seam.CommandJobs, retainers ...TextResultRetainer) tools.RichHandler {
+	return handlerWithTool(policy, NewWithRuntimeResolver(resolve, envWhitelist).WithContainerMode(containers), service, firstRetainer(retainers))
 }
 
 func firstRetainer(retainers []TextResultRetainer) TextResultRetainer {

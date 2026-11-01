@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/jeffpierce/gormlin/internal/sandbox/container"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 	"github.com/jeffpierce/gormlin/internal/workspace"
@@ -21,6 +22,9 @@ type Prepared struct {
 	RequestedRuntime string
 	Runtime          string
 	CWD              string
+	// Container is set when the calling agent runs in a container sandbox;
+	// Spec then starts the container runtime CLI.
+	Container *container.Launch
 }
 
 // Prepare resolves workspace, runtime, direct-vs-shell argv, and the
@@ -45,6 +49,13 @@ func (t *Tool) Prepare(ctx context.Context, p Params) (Prepared, error) {
 	}
 	if cwd == "" {
 		return Prepared{}, fmt.Errorf("exec: no workdir supplied and no workspace root resolvable")
+	}
+
+	// Sandbox mode switch: a container agent never reaches the host runtime table.
+	if hostEnv, _ := sandboxEnvWithNames(); t.containers != nil {
+		if prepared, ok, err := t.prepareContainer(ctx, p, root, cwd, hostEnv); ok {
+			return prepared, err
+		}
 	}
 
 	requestedRuntime := p.Runtime
