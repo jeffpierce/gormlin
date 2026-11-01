@@ -1,0 +1,41 @@
+package conversation
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+)
+
+// TerminalResultLine is one terminal "result" line of a transcript file.
+type TerminalResultLine struct {
+	EntryID     string
+	OperationID string
+	Result      json.RawMessage
+	At          time.Time
+}
+
+// TerminalResults returns the terminal result lines of a conversation, oldest
+// first, and the operation ids of its committed messages.
+func (f *TranscriptFiles) TerminalResults(ctx context.Context, conversationID string) ([]TerminalResultLine, map[string]bool, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	state, _, _, err := f.state(conversationID)
+	if err != nil {
+		return nil, nil, err
+	}
+	var results []TerminalResultLine
+	committed := map[string]bool{}
+	for _, line := range state.ordered {
+		switch {
+		case line.Kind == "result":
+			results = append(results, TerminalResultLine{EntryID: line.EntryID, OperationID: line.OperationID,
+				Result: append(json.RawMessage(nil), line.Result...), At: line.At})
+		case line.Kind == "message" && line.Message != nil && line.Message.OperationID != "":
+			committed[line.Message.OperationID] = true
+		}
+	}
+	return results, committed, nil
+}

@@ -21,11 +21,16 @@ const childJobKind = "child"
 type childOriginRecord struct {
 	Admission seam.ChildAdmission   `json:"admission"`
 	Command   canonicalChildCommand `json:"command"`
+	// Results and Publications are the child's captured results and their
+	// parent publications, kept in the job file; children() refills the
+	// in-process books from them.
+	Results      []seam.ChildResultObservation `json:"results,omitempty"`
+	Publications []seam.ChildResultPublication `json:"publications,omitempty"`
 }
 
-// childState is a Store's in-process child bookkeeping. Only the assignment is
-// ever written to disk (jobs/<origin>.json); results, publications, refusals
-// and stops end with the process.
+// childState is a Store's in-process child bookkeeping. The assignment, its
+// captured results and their publications are written to jobs/<origin>.json
+// and rebuilt from it at boot; refusals and stops end with the process.
 type childState struct {
 	mu        sync.Mutex
 	loaded    bool
@@ -72,18 +77,23 @@ func (s *Store) children() (*childState, error) {
 	if err != nil {
 		return nil, fmt.Errorf("conversation: reading child assignment jobs: %w", err)
 	}
+	nResults, nPublications := 0, 0
 	for _, job := range jobs {
 		var rec childOriginRecord
 		if err := json.Unmarshal(job.Body, &rec); err != nil || rec.Admission.WorkOriginID == "" {
 			childLog(s).Error("conversation.child.job_unreadable", "module", "conversation", "job_id", job.ID, "state", job.State)
 			continue
 		}
+		results, publications := st.adoptChildRecords(&rec)
+		nResults += results
+		nPublications += publications
 		registerChildWorkOrigin(rec)
 		st.origins[rec.Admission.WorkOriginID] = rec
 		recordChildWorkOrigin(rec.Admission)
 	}
 	st.loaded = true
-	childLog(s).Info("conversation.child.assignments_loaded", "module", "conversation", "children", len(st.origins))
+	childLog(s).Info("conversation.child.assignments_loaded", "module", "conversation", "children", len(st.origins),
+		"results_rebuilt", nResults, "publications_rebuilt", nPublications)
 	return st, nil
 }
 
@@ -201,6 +211,8 @@ func recordChildWorkOrigin(adm seam.ChildAdmission) {
 // settleChildJob moves a child's assignment job to its final state. The job
 // stays readable after the child ends.
 func (s *Store) settleChildJob(origin seam.OpaqueID, state, cause string) {
+	childJobMu.Lock()
+	defer childJobMu.Unlock()
 	jobs := s.homes.Jobs
 	job, err := jobs.Read(string(origin))
 	if err != nil {

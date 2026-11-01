@@ -79,6 +79,10 @@ func (s *Store) PublishChildResultWithHook(ctx context.Context, producer *WorkPr
 	st.mu.Lock()
 	st.published[obs.ResultID] = out
 	st.mu.Unlock()
+	if err = s.recordChildPublicationDurable(obs.ChildWorkOriginID, out); err != nil {
+		s.log.Error("conversation.child.publication_record_failed", "module", "conversation", "result_id", obs.ResultID, "child_origin_id", obs.ChildWorkOriginID, "cause", err.Error())
+		return out, err
+	}
 	if hook != nil {
 		if err = hook(ctx); err != nil {
 			return out, err

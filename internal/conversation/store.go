@@ -96,7 +96,7 @@ func (s *Store) EnableTranscriptFiles(absRoot string) error {
 		return err
 	}
 	s.transcriptFiles = files
-	return nil
+	return s.rebuildCommittedRollovers(context.Background(), files)
 }
 
 // Compile-time proof that the adapter satisfies the seam port.
