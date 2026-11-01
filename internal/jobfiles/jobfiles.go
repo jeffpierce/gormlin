@@ -181,7 +181,9 @@ func (s *Store) MarkInterrupted() (int, error) {
 	}
 	n := 0
 	for _, job := range jobs {
-		if job.State != StateRunning && job.State != StateHeld {
+		// A command job's envelope state is derived from its record by the
+		// jobs store and its recovery pass settles it; it is not rewritten here.
+		if job.Kind == "command" || (job.State != StateRunning && job.State != StateHeld) {
 			continue
 		}
 		job.Cause = strings.TrimSpace("Gormlin stopped while this job was " + job.State + ". " + job.Cause)
