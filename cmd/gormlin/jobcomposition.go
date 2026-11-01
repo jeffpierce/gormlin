@@ -40,10 +40,6 @@ func buildCommandJobs(ctx context.Context, l *homes.Homes, dataRoot string, log 
 		closeCommandJobs(authority, log)
 		return nil, fmt.Errorf("command jobs: recovery: %w", err)
 	}
-	if _, err := store.RebuildOutbox(); err != nil {
-		closeCommandJobs(authority, log)
-		return nil, fmt.Errorf("command jobs: outbox rebuild: %w", err)
-	}
 	log.Info("command jobs ready", "module", "jobs", "receipt", true,
 		"owner_pid", owner.PID, "owner_creation_token", owner.CreationToken,
 		"recovery_inspected", recovery.Inspected, "recovery_interrupted", recovery.Interrupted,
@@ -65,10 +61,19 @@ func closeCommandJobs(authority *jobcontrol.Authority, log *slog.Logger) {
 }
 
 // Both authorities share the jobs home.
-func commandJobResults(authority *jobcontrol.Authority, conversations *conversation.Store) (seam.JobResultOutbox, seam.JobResultPublisher, error) {
+// The outbox is rebuilt here, not at recovery, because the parents'
+// transcripts it consults belong to the conversation store.
+func commandJobResults(ctx context.Context, authority *jobcontrol.Authority, conversations *conversation.Store) (seam.JobResultOutbox, seam.JobResultPublisher, error) {
 	store, ok := authority.Store.(*jobs.Store)
 	if !ok {
 		return nil, nil, fmt.Errorf("command jobs: result store is unavailable")
+	}
+	committed := func(ctx context.Context, id seam.OpaqueID, ref string) (bool, error) {
+		wake, err := conversations.ReadTranscriptWake(ctx, id, ref)
+		return wake != nil, err
+	}
+	if _, err := store.RebuildOutbox(ctx, committed); err != nil {
+		return nil, nil, fmt.Errorf("command jobs: outbox rebuild: %w", err)
 	}
 	return store, conversation.NewJobResultPublisher(conversations, store.ReadJobResultSource), nil
 }

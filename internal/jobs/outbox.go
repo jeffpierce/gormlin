@@ -12,8 +12,9 @@ import (
 var _ seam.JobResultOutbox = (*Store)(nil)
 
 // The outbox holds the pending result of each detached job. It is in-process
-// and rebuilt at start (RebuildOutbox) from the job files: a terminal job with
-// a transferred waiter and no result_delivered_at is still owed to its parent.
+// and rebuilt at start (RebuildOutbox) from the job files and the parents'
+// transcripts: a terminal job with a transferred waiter whose parent
+// transcript has no committed inbox item for it is still owed to its parent.
 
 func (s *Store) outboxRecord(id seam.OpaqueID) (seam.JobResultOutboxRecord, error) {
 	r, ok := s.outbox[id]
@@ -96,16 +97,6 @@ func (s *Store) RecordJobResultDelivery(_ context.Context, resultID seam.OpaqueI
 	}
 	if r.State == seam.JobResultEnrolled && delivery.State != seam.JobResultEnrolled {
 		return seam.JobResultOutboxRecord{}, jobErr(seam.CodeJobConflict, "enrolled job result cannot return to held")
-	}
-	if delivery.State == seam.JobResultEnrolled {
-		b, err := s.load(r.Result.Source)
-		if err != nil {
-			return seam.JobResultOutboxRecord{}, err
-		}
-		b.ResultDeliveredAt = now()
-		if err := s.save(b); err != nil {
-			return seam.JobResultOutboxRecord{}, err
-		}
 	}
 	r.State, r.ReasonCode, r.Publication, r.UpdatedAt = delivery.State, delivery.ReasonCode, delivery.Publication, now()
 	s.log.Info("job result delivery recorded", "result_id", resultID, "job_id", r.Result.Source.JobID,
