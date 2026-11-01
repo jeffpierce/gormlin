@@ -39,10 +39,10 @@ const indicatorFor = (value: string) => {
   if (value === 'failed') return stateFor('failed');
   if (value === 'cancelled') return stateFor('cancelled');
   if (value === 'held') return stateFor('holding');
-  if (value === 'uncertain') return stateFor('failed');
+  if (value === 'interrupted') return stateFor('interrupted');
   return stateFor('pending');
 };
-const localAbandonResult = (attempt: DAGTaskSnapshot['attempts'][number] | undefined) => attempt?.state === 'uncertain' && attempt.operation_id !== undefined
+const localAbandonResult = (attempt: DAGTaskSnapshot['attempts'][number] | undefined) => attempt?.state === 'interrupted' && attempt.operation_id !== undefined
   ? attempt.results.find((result) => (result.source.kind === 'native_local_abandon' || result.source.kind === 'ordinary_local_abandon') && result.outcome === 'interrupted' && result.source.operation_id === attempt.operation_id)
   : undefined;
 const bytes = (value: string): number => typeof TextEncoder === 'undefined' ? value.length : new TextEncoder().encode(value).length;

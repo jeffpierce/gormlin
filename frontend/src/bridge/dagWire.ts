@@ -1,7 +1,7 @@
 import type { RouteModelChoice } from './routeModelChoiceWire';
 import type { StandingAgentRefusal } from './requestPolicyWire';
 
-export type DAGTaskState = 'pending' | 'ready' | 'running' | 'completed' | 'failed' | 'cancelled' | 'held' | 'uncertain';
+export type DAGTaskState = 'pending' | 'ready' | 'running' | 'completed' | 'failed' | 'cancelled' | 'held' | 'interrupted';
 export type DAGTaskAction = 'cancel' | 'retry';
 
 export interface DAGTaskSpec {

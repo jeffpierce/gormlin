@@ -17,7 +17,7 @@ function presentationState(value: string): PresentationState {
   if (['cancelled', 'canceled'].includes(normalized)) return stateFor('cancelled');
   if (normalized === 'unavailable') return stateFor('unavailable');
   if (normalized === 'loading') return stateFor('loading');
-  if (['interrupted', 'uncertain'].includes(normalized)) return stateFor('failed');
+  if (normalized === 'interrupted') return stateFor('interrupted');
   return stateFor('no-data');
 }
 function palaceStatusText(state: string, error: string, database: string, memoryId?: number): string {

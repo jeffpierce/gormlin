@@ -52,13 +52,13 @@ interface BoardAgentLaneProps {
   readonly dismissal: BoardLaneDismissalController;
 }
 
-const taskPriority = (task: DAGTaskSnapshot): number => ({ running: 0, held: 1, ready: 2, pending: 3, uncertain: 4, failed: 5, completed: 6, cancelled: 7 }[task.state] ?? 8);
+const taskPriority = (task: DAGTaskSnapshot): number => ({ running: 0, held: 1, ready: 2, pending: 3, interrupted: 4, failed: 5, completed: 6, cancelled: 7 }[task.state] ?? 8);
 const laneState = (tasks: readonly DAGTaskSnapshot[]) => {
   if (tasks.length === 0) return stateFor('empty');
   if (tasks.some((task) => task.state === 'running')) return stateFor('running');
   if (tasks.some((task) => task.state === 'held')) return stateFor('holding');
   if (tasks.some((task) => task.state === 'failed')) return stateFor('failed');
-  if (tasks.some((task) => task.state === 'uncertain')) return stateFor('failed');
+  if (tasks.some((task) => task.state === 'interrupted')) return stateFor('interrupted');
   if (tasks.some((task) => task.state === 'pending' || task.state === 'ready')) return stateFor('pending');
   if (tasks.every((task) => task.state === 'cancelled')) return stateFor('cancelled');
   return stateFor('completed');

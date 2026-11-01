@@ -15,7 +15,7 @@ function runStateIndicator(value: DAGRunSnapshot['state']) {
   if (value === 'failed') return stateFor('failed');
   if (value === 'cancelled') return stateFor('cancelled');
   if (value === 'held') return stateFor('holding');
-  if (value === 'uncertain') return stateFor('failed');
+  if (value === 'interrupted') return stateFor('interrupted');
   return stateFor('pending');
 }
 

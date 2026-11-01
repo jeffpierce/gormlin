@@ -11,12 +11,12 @@ import type { DAGTaskActions } from './useDAGTaskActions';
 const terminalStates = new Set(['completed', 'failed', 'cancelled']);
 const indicator = (state: string) => {
   if (state === 'held') return stateFor('holding');
-  if (state === 'uncertain') return stateFor('failed');
+  if (state === 'interrupted') return stateFor('interrupted');
   if (state === 'ready') return stateFor('pending');
   if (state === 'pending' || state === 'running' || state === 'completed' || state === 'failed' || state === 'cancelled') return stateFor(state);
   return stateFor('unavailable');
 };
-const isLocalAbandonment = (attempt: DAGAttemptSnapshot | undefined) => attempt?.state === 'uncertain'
+const isLocalAbandonment = (attempt: DAGAttemptSnapshot | undefined) => attempt?.state === 'interrupted'
   ? attempt.results.find((result) => (result.source.kind === 'native_local_abandon' || result.source.kind === 'ordinary_local_abandon') && result.outcome === 'interrupted' && result.source.operation_id === attempt.operation_id)
   : undefined;
 export function DAGJobsTaskDetails({ client, run, task, stopRequested, hasHold, taskActions, stale, onOpenConversation, onOpenBoard, onSelectTask }: {

@@ -52,7 +52,7 @@ export function opState(state: string): Shown {
     case 'failed': case 'delivery_failed': return plain(stateFor('failed'));
     case 'cancelled': case 'stopped': return plain(stateFor('cancelled'));
     case 'held': return plain(stateFor('holding'));
-    case 'interrupted': case 'uncertain': return word(stateFor('failed'), 'interrupted');
+    case 'interrupted': return plain(stateFor('interrupted'));
     default: return word(stateFor('unavailable'), state);
   }
 }

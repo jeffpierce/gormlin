@@ -17,7 +17,7 @@ export const runTerminal = new Set(['complete', 'completed', 'failed', 'canceled
 
 export const indicator = (state: string): PresentationState => {
   if (state === 'held') return stateFor('holding');
-  if (state === 'uncertain') return stateFor('failed');
+  if (state === 'interrupted') return stateFor('interrupted');
   if (state === 'ready') return stateFor('pending');
   if (state === 'planning' || state === 'awaiting_approval') return stateFor('pending');
   if (state === 'pending' || state === 'running' || state === 'completed' || state === 'failed' || state === 'cancelled') return stateFor(state);
