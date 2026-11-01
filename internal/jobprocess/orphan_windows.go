@@ -26,6 +26,6 @@ func KillOrphan(ctx context.Context, id seam.HostProcessIdentity) (bool, error) 
 	case "alive":
 		return false, &OrphanError{Reason: "root_alive_after_owner_exit"}
 	default:
-		return false, &OrphanError{Reason: "root_identity_" + safeReason(observation.Reason)}
+		return false, &OrphanError{Reason: "root_identity_" + identityReason(observation)}
 	}
 }

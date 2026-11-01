@@ -43,7 +43,7 @@ func (a *Authority) Recover(ctx context.Context) (RecoveryResult, error) {
 		if a.lookup(job.JobTarget) != nil {
 			continue
 		}
-		observation := seam.HostProcessObservation{State: "unknown", Reason: "observer_unavailable"}
+		observation := seam.HostProcessObservation{State: "unavailable", Reason: "observer_unavailable"}
 		if a.Observe != nil {
 			observation = a.Observe(ctx, job.Owner)
 		}

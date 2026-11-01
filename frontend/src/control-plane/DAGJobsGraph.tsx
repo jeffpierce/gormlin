@@ -15,13 +15,13 @@ const fittedZoom = (viewport: { readonly width: number; readonly height: number 
 };
 const indicator = (state: string) => {
   if (state === 'held') return stateFor('holding');
-  if (state === 'uncertain') return stateFor('unknown');
+  if (state === 'uncertain') return stateFor('failed');
   if (state === 'ready') return stateFor('pending');
   if (state === 'pending' || state === 'running' || state === 'completed' || state === 'failed' || state === 'cancelled') return stateFor(state);
-  return stateFor('unknown');
+  return stateFor('unavailable');
 };
 const taskVisual = (state: string) => state === 'held' ? 'holding' : state === 'ready' ? 'pending' : state;
-const taskLabel = (state: string) => ({ pending: 'Pending', ready: 'Pending', running: 'Running', held: 'Holding', completed: 'Completed', failed: 'Failed', cancelled: 'Cancelled', uncertain: 'Unknown' } as Record<string, string>)[state] ?? state;
+const taskLabel = (state: string) => ({ pending: 'Pending', ready: 'Pending', running: 'Running', held: 'Holding', completed: 'Completed', failed: 'Failed', cancelled: 'Cancelled', uncertain: 'Interrupted' } as Record<string, string>)[state] ?? state;
 type Point = { readonly x: number; readonly y: number };
 type Layout = { readonly nodes: readonly { readonly task: DAGTaskSnapshot; readonly point: Point }[]; readonly edges: readonly { readonly from: Point; readonly to: Point; readonly state: string }[]; readonly width: number; readonly height: number };
 
@@ -50,7 +50,7 @@ function makeLayout(run: DAGRunSnapshot): Layout {
   const nodes = run.tasks.map((task) => ({ task, point: positions.get(task.spec.key) ?? { x: PADDING, y: PADDING } }));
   const edges = run.tasks.flatMap((task) => task.spec.depends_on.flatMap((key) => {
     const from = positions.get(key); const to = positions.get(task.spec.key);
-    return from && to ? [{ state: byKey.get(key)?.state ?? 'uncertain', from: { x: from.x + NODE_WIDTH, y: from.y + NODE_HEIGHT / 2 }, to: { x: to.x, y: to.y + NODE_HEIGHT / 2 } }] : [];
+    return from && to ? [{ state: byKey.get(key)?.state ?? 'pending', from: { x: from.x + NODE_WIDTH, y: from.y + NODE_HEIGHT / 2 }, to: { x: to.x, y: to.y + NODE_HEIGHT / 2 } }] : [];
   }));
   return { nodes, edges, width: Math.max(NODE_WIDTH + PADDING * 2, columns.size * (NODE_WIDTH + COLUMN_GAP) - COLUMN_GAP + PADDING * 2), height: Math.max(NODE_HEIGHT + PADDING * 2, maxRows * (NODE_HEIGHT + ROW_GAP) - ROW_GAP + PADDING * 2) };
 }

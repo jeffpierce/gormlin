@@ -7,7 +7,7 @@ const object = (v: unknown): ObjectValue => v !== null && typeof v === 'object' 
 const text = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 const count = (v: unknown): v is number => Number.isSafeInteger(v) && Number(v) >= 0;
 const date = (v: unknown) => typeof v === 'string' && Number.isFinite(Date.parse(v));
-const executionStates = new Set(['enrolled', 'queued', 'running', 'operator_wait', 'cancelling', 'completed', 'failed', 'cancelled', 'held', 'uncertain', 'stopped', 'removed', 'delivery_failed', 'unknown']);
+const executionStates = new Set(['enrolled', 'queued', 'running', 'operator_wait', 'cancelling', 'completed', 'failed', 'cancelled', 'held', 'interrupted', 'stopped', 'removed', 'delivery_failed', 'unavailable', 'partial', 'observation_failed']);
 const activeExecutionStates = new Set(['queued', 'running', 'operator_wait', 'cancelling']);
 const identity = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 512;
 function execution(v: unknown, occurrenceState: string): HeartbeatExecutionObservation | undefined {
@@ -18,7 +18,7 @@ function execution(v: unknown, occurrenceState: string): HeartbeatExecutionObser
   for (const key of ['operation_id', 'invocation_id', 'receipt_id']) if (e[key] !== undefined && !identity(e[key])) return invalid();
   if (['removed', 'delivery_failed'].includes(e.state) && ['operation_id', 'invocation_id', 'receipt_id'].some((key) => e[key] !== undefined)) return invalid();
   if (activeExecutionStates.has(e.state) && (!identity(e.operation_id) || !identity(e.invocation_id))) return invalid();
-  if (['completed', 'failed', 'cancelled', 'uncertain', 'stopped'].includes(e.state) && !identity(e.receipt_id)) return invalid();
+  if (['completed', 'failed', 'cancelled', 'interrupted', 'stopped'].includes(e.state) && !identity(e.receipt_id)) return invalid();
   if (e.state === 'held' && occurrenceState !== 'held' && !identity(e.receipt_id)) return invalid();
   return e as unknown as HeartbeatExecutionObservation;
 }

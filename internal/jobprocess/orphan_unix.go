@@ -23,11 +23,9 @@ func KillOrphan(ctx context.Context, id seam.HostProcessIdentity) (bool, error) 
 	switch observation.State {
 	case "dead":
 		return false, nil
-	case "unknown":
-		return false, &OrphanError{Reason: "root_identity_" + safeReason(observation.Reason)}
 	case "alive":
 	default:
-		return false, &OrphanError{Reason: "root_identity_invalid_state"}
+		return false, &OrphanError{Reason: "root_identity_" + identityReason(observation)}
 	}
 	if err := contextCause(ctx); err != nil {
 		return false, err
@@ -40,7 +38,7 @@ func KillOrphan(ctx context.Context, id seam.HostProcessIdentity) (bool, error) 
 		return false, nil
 	}
 	if observation.State != "alive" {
-		return false, &OrphanError{Reason: "root_identity_" + safeReason(observation.Reason)}
+		return false, &OrphanError{Reason: "root_identity_" + identityReason(observation)}
 	}
 	groupAlive, err := procgroup.Alive(int(id.PID))
 	if err != nil {
@@ -54,7 +52,7 @@ func KillOrphan(ctx context.Context, id seam.HostProcessIdentity) (bool, error) 
 		return false, nil
 	}
 	if observation.State != "alive" {
-		return false, &OrphanError{Reason: "root_identity_" + safeReason(observation.Reason)}
+		return false, &OrphanError{Reason: "root_identity_" + identityReason(observation)}
 	}
 	if err := contextCause(ctx); err != nil {
 		return false, err

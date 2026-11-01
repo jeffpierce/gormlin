@@ -119,7 +119,7 @@ function statusFact(rows: Row[]): string {
       failed: 'failed', error: 'failed', cancelled: 'cancelled', canceled: 'cancelled',
       queued: 'was queued', accepted: 'was accepted', admitted: 'was admitted', running: 'is running',
       starting: 'is starting', in_progress: 'is in progress', not_found: 'was not found', replay: 'recovered the saved result',
-      terminal: 'reached a terminal state', interrupted_unknown: 'was interrupted; outcome is unknown',
+      terminal: 'reached a terminal state', interrupted: 'was interrupted before its outcome was observed',
       released_unobserved: 'was released locally; remote outcome is unobserved', requested: 'was requested',
     };
     if (values[state]) return values[state];

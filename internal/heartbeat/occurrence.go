@@ -40,7 +40,7 @@ func (s *Store) AttachOccurrence(_ context.Context, principal, occurrenceID, wak
 
 func validResolution(r seam.HeartbeatResolution) bool {
 	switch r {
-	case seam.HeartbeatResolutionCompleted, seam.HeartbeatResolutionHeld, seam.HeartbeatResolutionFailed, seam.HeartbeatResolutionCancelled, seam.HeartbeatResolutionUncertain, seam.HeartbeatResolutionOperatorReleased:
+	case seam.HeartbeatResolutionCompleted, seam.HeartbeatResolutionHeld, seam.HeartbeatResolutionFailed, seam.HeartbeatResolutionCancelled, seam.HeartbeatResolutionInterrupted, seam.HeartbeatResolutionOperatorReleased:
 		return true
 	}
 	return false
@@ -62,7 +62,7 @@ func (s *Store) ResolveOccurrence(_ context.Context, principal seam.OpaqueID, cm
 	if err != nil {
 		return out, err
 	}
-	if cmd.Resolution == seam.HeartbeatResolutionCompleted && (o.WakeOriginID == "" || (o.State != seam.HeartbeatOccurrenceEnrolled && o.Resolution != seam.HeartbeatResolutionFailed && o.Resolution != seam.HeartbeatResolutionCancelled && o.Resolution != seam.HeartbeatResolutionUncertain)) {
+	if cmd.Resolution == seam.HeartbeatResolutionCompleted && (o.WakeOriginID == "" || (o.State != seam.HeartbeatOccurrenceEnrolled && o.Resolution != seam.HeartbeatResolutionFailed && o.Resolution != seam.HeartbeatResolutionCancelled && o.Resolution != seam.HeartbeatResolutionInterrupted)) {
 		return copyOccurrence(o), errors.New("heartbeat: completion requires an enrolled wake origin")
 	}
 	if cmd.Resolution == seam.HeartbeatResolutionOperatorReleased && o.State != seam.HeartbeatOccurrenceHeld && !(o.State == seam.HeartbeatOccurrenceEnrolled && (cmd.HoldReason == "wake_stopped" || cmd.HoldReason == "operator_terminal_release")) {

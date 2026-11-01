@@ -30,7 +30,7 @@ export type HeartbeatSchedule = Omit<HeartbeatSettings, 'route_model' | 'binding
   readonly last_occurrence_id?: string; readonly last_wake_origin_id?: string;
   readonly paused_by?: HeartbeatPausedBy;
 };
-export type HeartbeatExecutionState = 'enrolled' | 'queued' | 'running' | 'operator_wait' | 'cancelling' | 'completed' | 'failed' | 'cancelled' | 'held' | 'uncertain' | 'stopped' | 'removed' | 'delivery_failed' | 'unknown';
+export type HeartbeatExecutionState = 'enrolled' | 'queued' | 'running' | 'operator_wait' | 'cancelling' | 'completed' | 'failed' | 'cancelled' | 'held' | 'interrupted' | 'stopped' | 'removed' | 'delivery_failed' | 'unavailable' | 'partial' | 'observation_failed';
 export interface HeartbeatExecutionObservation {
   readonly state: HeartbeatExecutionState; readonly scope: 'this_host'; readonly observed_at: string;
   readonly reason?: string; readonly operation_id?: string; readonly invocation_id?: string; readonly receipt_id?: string;

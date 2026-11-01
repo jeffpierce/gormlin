@@ -40,7 +40,7 @@ export interface DAGRunStopCommand {
 export interface DAGTaskCounts {
   readonly total: number; readonly completed: number; readonly active: number;
   readonly held: number; readonly failed: number; readonly cancelled: number;
-  readonly pending: number; readonly unknown: number;
+  readonly pending: number; readonly interrupted: number;
 }
 export interface DAGAgentSummary {
   readonly dismissal?: DAGLaneDismissal;

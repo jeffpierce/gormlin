@@ -17,5 +17,5 @@ func KillOrphan(ctx context.Context, id seam.HostProcessIdentity) (bool, error) 
 	if observation.State == "dead" {
 		return false, nil
 	}
-	return false, &OrphanError{Reason: "root_identity_" + safeReason(observation.Reason)}
+	return false, &OrphanError{Reason: "root_identity_" + identityReason(observation)}
 }

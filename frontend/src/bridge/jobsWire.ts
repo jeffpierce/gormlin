@@ -1,5 +1,5 @@
 export type JobState = 'accepted' | 'starting' | 'running' | 'terminal';
-export type JobOutcome = 'succeeded' | 'failed' | 'cancelled' | 'interrupted_unknown' | string;
+export type JobOutcome = 'succeeded' | 'failed' | 'cancelled' | 'interrupted' | string;
 
 export interface JobTarget {
   readonly job_id: string;

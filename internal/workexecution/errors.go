@@ -24,5 +24,5 @@ func errorStage(err error) string {
 	if errors.As(err, &staged) {
 		return staged.stage
 	}
-	return "unknown"
+	return ""
 }

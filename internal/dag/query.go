@@ -122,8 +122,8 @@ func summarize(r *runDoc) seam.DAGRunSummary {
 			} else {
 				counts.Pending++
 			}
-		default:
-			counts.Unknown++
+		case string(seam.OutcomeUncertain):
+			counts.Interrupted++
 		}
 	}
 	sum.Progress = &counts

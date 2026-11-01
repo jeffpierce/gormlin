@@ -23,7 +23,7 @@ const (
 	JobSucceeded   JobOutcome = "succeeded"
 	JobFailed      JobOutcome = "failed"
 	JobCancelled   JobOutcome = "cancelled"
-	JobInterrupted JobOutcome = "interrupted_unknown"
+	JobInterrupted JobOutcome = "interrupted"
 )
 
 type JobTarget struct {
@@ -137,7 +137,10 @@ const (
 	JobActionStopped   JobActionState = "observed_stopped"
 	JobActionCompleted JobActionState = "completed_before_cancel"
 	JobActionFailed    JobActionState = "failed"
-	JobActionUncertain JobActionState = "uncertain"
+	// JobActionInterrupted: the job ended interrupted, so the cancel effect was not observed.
+	JobActionInterrupted JobActionState = "interrupted"
+	// JobActionUnavailable: no owned execution exists in this host to act on.
+	JobActionUnavailable JobActionState = "unavailable"
 )
 
 type JobAction struct {

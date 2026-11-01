@@ -20,7 +20,7 @@ const (
 	HeartbeatResolutionHeld             HeartbeatResolution = "held"
 	HeartbeatResolutionFailed           HeartbeatResolution = "failed"
 	HeartbeatResolutionCancelled        HeartbeatResolution = "cancelled"
-	HeartbeatResolutionUncertain        HeartbeatResolution = "uncertain"
+	HeartbeatResolutionInterrupted      HeartbeatResolution = "interrupted"
 	HeartbeatResolutionOperatorReleased HeartbeatResolution = "operator_released"
 )
 
