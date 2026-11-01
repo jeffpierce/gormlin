@@ -25,14 +25,31 @@ func makeTransport(ctx context.Context, cfg seam.MCPServerConfig, observer *rawO
 		if log == nil {
 			log = slog.Default()
 		}
-		resolved, err := exec.LookPath(cfg.Command)
-		if err != nil {
-			return nil, "", nil, nil, errors.New("executable_not_found")
+		childEnv, withheld, explicitTargets, explicitSources := resolvedEnvironment(cfg.Environment, cfg.EnvironmentFrom)
+		var resolved string
+		var command *procspawn.Cmd
+		var stopContainer func()
+		if launch, ok, err := containerLaunch(ctx, cfg, childEnv); err != nil {
+			return nil, "", nil, nil, err
+		} else if ok {
+			resolved = launch.Spec.Executable
+			command = procspawn.Command(resolved, launch.Spec.Args...)
+			stopContainer = func() {
+				if err := launch.Kill(context.Background()); err != nil {
+					log.Warn("mcp client container kill failed", "module", "mcp.client", "server", cfg.Name, "cause", err.Error())
+				}
+			}
+			defer launch.Release()
+		} else {
+			path, err := exec.LookPath(cfg.Command)
+			if err != nil {
+				return nil, "", nil, nil, errors.New("executable_not_found")
+			}
+			resolved = path
+			command = procspawn.Command(resolved, cfg.Arguments...)
 		}
-		command := procspawn.Command(resolved, cfg.Arguments...)
 		command.Stderr = &stderrTail{}
 		command.Dir = cfg.WorkingDirectory
-		childEnv, withheld, explicitTargets, explicitSources := resolvedEnvironment(cfg.Environment, cfg.EnvironmentFrom)
 		log.InfoContext(ctx, "mcp client stdio child environment credentials withheld",
 			"module", "mcp.client", "operation_id", operationID, "server", cfg.Name,
 			"generation", generation, "config_revision", revision,
@@ -42,7 +59,7 @@ func makeTransport(ctx context.Context, cfg seam.MCPServerConfig, observer *rawO
 			"explicit_source_names", explicitSources, "receipt", true)
 		command.Env = childEnv
 		hideConsole(command)
-		return &observedTransport{inner: &commandTransport{command: command}, observer: observer}, resolved, command, nil, nil
+		return &observedTransport{inner: &commandTransport{command: command, stopContainer: stopContainer}, observer: observer}, resolved, command, nil, nil
 	case "streamable-http", "sse":
 		parsed, err := url.Parse(cfg.URL)
 		if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {

@@ -34,6 +34,7 @@ func newExternalMCPClients(parent context.Context, authority *config.Authority, 
 	if log == nil {
 		log = slog.Default()
 	}
+	mcpclient.SetStdioContainer(mcpContainerMode(authority, log))
 	ctx, cancel := context.WithCancel(parent)
 	owner := &externalMCPClients{manager: mcpclient.NewManager(ctx, log), log: log,
 		ctx: ctx, cancel: cancel, wake: make(chan struct{}, 1), done: make(chan struct{})}

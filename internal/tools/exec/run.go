@@ -62,6 +62,7 @@ type Tool struct {
 	runtimes     Table
 	resolveTable RuntimeTableResolver
 	envWhitelist []string
+	containers   *ContainerMode
 }
 
 // RuntimeTableResolver returns the runtime table for the live configuration:
@@ -80,6 +81,12 @@ func New(table Table, envWhitelist []string) *Tool {
 // the resolver on every call, so operator config edits apply to the next call.
 func NewWithRuntimeResolver(resolve RuntimeTableResolver, envWhitelist []string) *Tool {
 	return &Tool{resolveTable: resolve, envWhitelist: envWhitelist}
+}
+
+// WithContainerMode returns the tool with the container sandbox switch set.
+func (t *Tool) WithContainerMode(mode *ContainerMode) *Tool {
+	t.containers = mode
+	return t
 }
 
 func (t *Tool) tableFor(ctx context.Context) (Table, error) {
@@ -145,6 +152,20 @@ func (t *Tool) runPrepared(ctx context.Context, p Params, prepared Prepared) (Re
 	cmd.Dir = prepared.Spec.Workdir
 	cmd.Env = prepared.Spec.Env
 	configureProcessTree(cmd)
+	if launch := prepared.Container; launch != nil {
+		// Killing the runtime CLI does not stop the container; kill it first.
+		defer launch.Release()
+		hostCancel := cmd.Cancel
+		cmd.Cancel = func() error {
+			if err := launch.Kill(context.Background()); err != nil {
+				slog.WarnContext(ctx, "sandbox.container.kill failed", "module", "tools.exec", "cause", err.Error())
+			}
+			if hostCancel != nil {
+				return hostCancel()
+			}
+			return cmd.Process.Kill()
+		}
+	}
 
 	var stdout, stderr strings.Builder
 	cmd.Stdout = &stdout
