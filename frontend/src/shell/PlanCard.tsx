@@ -49,7 +49,7 @@ export function PlanCard({ toolCallId, planText }: { readonly toolCallId: string
 
   const editedTooLong = length(draft) > PLAN_MAX_CHARS;
   const reasonTooLong = length(reason) > PLAN_MAX_REASON_CHARS;
-  return <section className="planCard" role="group" aria-label={`Plan${record ? `: ${STATE_WORD[record.state]}` : ''}`} data-state={record?.state ?? 'unknown'}>
+  return <section className="planCard" role="group" aria-label={`Plan${record ? `: ${STATE_WORD[record.state]}` : ''}`} data-state={record?.state ?? 'none'}>
     <h3 className="planCard__title">Plan</h3>
     {mode === 'edit'
       ? <div className="planCard__field">

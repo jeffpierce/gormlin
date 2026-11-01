@@ -248,7 +248,7 @@ export function SplitView({
       data-split-layout={layout}
       data-split-order={chatOnRight ? 'chat-right' : 'chat-left'}
       data-chat-collapsed={chatCollapsed ? 'true' : 'false'}
-      data-split-viable={viability === null ? 'unknown' : String(viability.isViable)}
+      data-split-viable={viability === null ? 'unmeasured' : String(viability.isViable)}
       data-split-viability-width={viabilityWidth}
     >
       <section className="split-view__pane split-view__pane--chat" aria-label={chatLabel}>

@@ -61,7 +61,7 @@ export function PlanCreditDisplay({ projection, className = '', context = 'accou
     <div className="planCredit__line">
       <strong>{planLabel[projection.plan]} plan</strong>
       <span>{spendText}{resetText}</span>
-      {warning && <strong className="planCredit__warning">{overage === undefined ? `Warning · ${planCreditMoneyText(projection.estimated_spend)} estimated of ${planCreditMoneyText(projection.credit_amount)} · ${warningPercent ?? 'unknown'}%` : 'Warning'}</strong>}
+      {warning && <strong className="planCredit__warning">{overage === undefined ? `Warning · ${planCreditMoneyText(projection.estimated_spend)} estimated of ${planCreditMoneyText(projection.credit_amount)} · ${warningPercent ?? 'not reported'}%` : 'Warning'}</strong>}
     </div>
     {overage !== undefined && <p className="planCredit__overage">Over plan credit by ${overage} · billed at the same rates</p>}
     {progress && <Progress className="planCredit__progress"

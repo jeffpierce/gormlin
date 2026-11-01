@@ -1,4 +1,4 @@
-type WriteStatus = 'running' | 'done' | 'error' | 'unknown';
+type WriteStatus = 'running' | 'done' | 'error' | 'unobserved';
 
 export function describeFileWriteAction(path: string, rawResult: string | undefined, status: WriteStatus, written: boolean): string {
   const target = path === '' ? '' : ` ${path}`;

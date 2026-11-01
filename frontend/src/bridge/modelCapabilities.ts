@@ -30,16 +30,16 @@ export interface ModelCapabilities {
 /**
  * Whether the selected model takes images, from the same retained fact the host's image gate reads on
  * every route (message/images.go adapterSupportsImageInput): a reported list with "image" accepts, a
- * reported list without it does not, no list is unknown (the route's adapter decides when you send).
+ * reported list without it does not, no list is not reported (the route's adapter decides when you send).
  */
-export type ImageInputSupport = 'accepted' | 'not_accepted' | 'unknown';
+export type ImageInputSupport = 'accepted' | 'not_accepted' | 'not_reported';
 export function imageInputSupport(capabilities: ModelCapabilities | undefined): ImageInputSupport {
   const modalities = capabilities?.input_modalities;
-  if (!modalities?.length) return 'unknown';
+  if (!modalities?.length) return 'not_reported';
   return modalities.includes('image') ? 'accepted' : 'not_accepted';
 }
 export const imageInputLabel: Readonly<Record<ImageInputSupport, string>> = {
-  accepted: 'Accepts images', not_accepted: 'Text only, no images', unknown: 'Image input unknown',
+  accepted: 'Accepts images', not_accepted: 'Text only, no images', not_reported: 'Image input not reported',
 };
 
 type Row = Record<string, unknown>;

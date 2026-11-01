@@ -32,7 +32,7 @@ export function describeMcpResult(action: string, rawArguments: unknown, rawResu
     const returned = result.returned_count; const total = result.tool_count; const omitted = result.omitted_count;
     if (typeof returned === 'number' && typeof total === 'number') return `${label(returned, 'tool')} shown of ${total}${typeof omitted === 'number' && omitted ? ` · ${omitted} oversized descriptors omitted` : ''}${result.truncated === true ? ' · more catalog pages available' : ''}${suffix}`;
   }
-  if (action === 'read_result' && typeof result.returned_bytes === 'number') return `Read ${label(result.returned_bytes, 'byte')}${result.complete === true ? ' · complete' : ` · more bytes at offset ${typeof result.next_offset === 'number' ? result.next_offset : 'unknown'}`}`;
+  if (action === 'read_result' && typeof result.returned_bytes === 'number') return `Read ${label(result.returned_bytes, 'byte')}${result.complete === true ? ' · complete' : ` · more bytes at offset ${typeof result.next_offset === 'number' ? result.next_offset : 'not reported'}`}`;
   if (action === 'call') {
     const remoteError = result.isError === true || result.is_error === true || hostMeta?.is_error === true;
     if (remoteError) {
@@ -46,7 +46,7 @@ export function describeMcpResult(action: string, rawArguments: unknown, rawResu
       : Array.isArray(result.blocks) ? result.blocks.map(row).filter((x): x is Row => x !== null) : [];
     if (Array.isArray(result.content) || Array.isArray(result.blocks)) {
       const kinds = new Map<string, number>();
-      for (const block of content) { const kind = typeof block.type === 'string' ? block.type : 'unknown'; kinds.set(kind, (kinds.get(kind) ?? 0) + 1); }
+      for (const block of content) { const kind = typeof block.type === 'string' ? block.type : 'not_reported'; kinds.set(kind, (kinds.get(kind) ?? 0) + 1); }
       const detail = [...kinds].map(([kind, count]) => label(count, `${kind} block`)).join(', ');
       const count = typeof hostMeta?.content_block_count === 'number' ? hostMeta.content_block_count : content.length;
       return `Remote tool returned ${label(count, 'content block')}${detail ? ` · ${detail}` : ''}${suffix}`;

@@ -59,7 +59,7 @@ export function describeJobsStatusResult(args: Row, rawResult: string): string {
     return Array.isArray(result.runs) ? `${result.runs.length} ${result.runs.length === 1 ? 'job' : 'jobs'} returned` : 'Job status returned';
   }
   const states: Record<string, string> = { pending: 'Pending', running: 'Running', held: 'Holding',
-    completed: 'Completed', failed: 'Failed', cancelled: 'Cancelled', uncertain: 'Uncertain' };
+    completed: 'Completed', failed: 'Failed', cancelled: 'Cancelled', interrupted: 'Interrupted' };
   const state = typeof run.state === 'string' ? states[run.state] : undefined;
   return [state || 'Job status returned', count(run)].filter(Boolean).join(' · ');
 }

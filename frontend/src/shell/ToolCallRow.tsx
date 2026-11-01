@@ -61,7 +61,7 @@ export function ToolCallRow({
   const hasOutputBlocks = (blocks?.length ?? 0) > 0;
   const outputFallback = detail || (status.word.toLowerCase() === 'running'
     ? 'The tool is still running; no output yet.'
-    : status.word.toLowerCase() === 'unknown' ? 'No output was observed.' : 'The tool returned no output.');
+    : status.word.toLowerCase() === 'no data' ? 'No output was observed.' : 'The tool returned no output.');
   const metadataPreview = hostMetadataPreview(resultMetadata);
   const visibleStateWord = stateWord !== undefined && !summary.toLowerCase().includes(stateWord.toLowerCase()) ? stateWord : undefined;
   // The status icon is aria-hidden, so the accessible name carries the status word unless the

@@ -90,7 +90,7 @@ export function imageInputNotes(input: ComposerImageInput | undefined): { attach
   return input.support === 'not_accepted'
     ? { attach: `${model} does not accept images`,
       attached: `${model} does not accept images, so Gormlin won't send this image to it. Remove the image to send the text, or choose a model marked “Accepts images”.` }
-    : { attach: `Image support for ${model} is unknown`,
+    : { attach: `Image support for ${model} was not reported`,
       attached: `Gormlin does not know whether ${model} accepts images. If it can't take them, you'll be told why when you send, and can remove the image.` };
 }
 

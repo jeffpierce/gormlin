@@ -60,9 +60,9 @@ function resultBodySummary(call: LiveCall): string {
 }
 
 function observedStatus(call: LiveCall): LiveCall['status'] {
-  if (call.status !== 'unknown') return call.status;
+  if (call.status !== 'unobserved') return call.status;
   if (!call.result?.trim() && !call.errorMessage?.trim() && (call.blocks?.length ?? 0) === 0
-    && call.structuredContent === undefined && call.originalResult === undefined) return 'unknown';
+    && call.structuredContent === undefined && call.originalResult === undefined) return 'unobserved';
   const metadata = typeof call.resultMetadata === 'object' && call.resultMetadata !== null
     ? call.resultMetadata as Record<string, unknown> : null;
   return call.errorMessage?.trim() || metadata?.is_error === true ? 'error' : 'done';
@@ -85,7 +85,7 @@ export function toolResultPresentation(call: LiveCall): { summary: string; still
   }
   if (isHostCancelledTool(call)) return { summary: action, stillRunning: false, stateWord: 'Stopped', observedStatus: call.status };
   if (status === 'running') return { summary: `${action} · running`, stillRunning: false, observedStatus: status };
-  if (status === 'unknown') return { summary: `${action} · result not observed`, stillRunning: false, observedStatus: status };
+  if (status === 'unobserved') return { summary: `${action} · result not observed`, stillRunning: false, observedStatus: status };
   if (status === 'error') {
     const meta = typeof call.resultMetadata === 'object' && call.resultMetadata !== null ? call.resultMetadata as Record<string, unknown> : null;
     // MCP failures keep their canonical body in errorMessage (result is

@@ -68,7 +68,7 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
   const mutationEpoch = useRef(0);
   const mutationInFlight = useRef(false);
   const mutationView = useRef<{ readonly client: HostClient; readonly agentID: string } | null>(null);
-  const uncertainCreate = useRef<{ readonly client: HostClient; readonly agentID: string; readonly intentKey: string; readonly command: HeartbeatCreate } | null>(null);
+  const unansweredCreate = useRef<{ readonly client: HostClient; readonly agentID: string; readonly intentKey: string; readonly command: HeartbeatCreate } | null>(null);
   const observationInFlight = useRef(false);
   const queuedHistory = useRef<string | null>(null);
   const historyRef = useRef(history);
@@ -145,11 +145,11 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
       }
       const saved = attempt.action === 'create'
         ? await retryRequest(() => ownerClient.heartbeatCreate(attempt.command), () => {
-            if (intentKey) uncertainCreate.current = { client: ownerClient, agentID: ownerAgent, intentKey, command: attempt.command };
+            if (intentKey) unansweredCreate.current = { client: ownerClient, agentID: ownerAgent, intentKey, command: attempt.command };
           })
         : await retryRequest(() => ownerClient.heartbeatUpdate(attempt.command));
       if (!current()) return;
-      if (attempt.action === 'create' && uncertainCreate.current?.command.command_id === attempt.command.command_id) uncertainCreate.current = null;
+      if (attempt.action === 'create' && unansweredCreate.current?.command.command_id === attempt.command.command_id) unansweredCreate.current = null;
       mutationInFlight.current = false;
       setReadError(null);
       setSchedules((old) => [...(old ?? []).filter((s) => s.schedule_id !== saved.schedule_id), saved]);
@@ -159,7 +159,7 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
     } catch (e) {
       if (live.current) {
         if (current()) {
-          if (attempt.action === 'create' && uncertainCreate.current?.command.command_id === attempt.command.command_id)
+          if (attempt.action === 'create' && unansweredCreate.current?.command.command_id === attempt.command.command_id)
             setError(`${message(e)} The save may have completed. Gormlin will reuse this request if you press Save again with the same draft; an edited draft waits until this outcome is known.`);
           else if (definitiveRejection(e)) setError(message(e));
           else setError(`${message(e)} Gormlin retried automatically but could not confirm the outcome. The saved heartbeat list is refreshing.`);
@@ -174,12 +174,12 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
     const timing = timingFromForm(timingKind, interval, cronExpr);
     if (typeof timing === 'string') { setError(timing); return; }
     if (!prompt.trim()) { setError('Enter instructions for this heartbeat.'); return; }
-    const unresolved = uncertainCreate.current;
+    const unresolved = unansweredCreate.current;
     const intentKey = createIntentKey(ownerAgent, timing, prompt, enabled);
     if (!editing && unresolved && unresolved.client === ownerClient && unresolved.agentID === ownerAgent) {
       if (unresolved.intentKey !== intentKey) {
         await submit({ action: 'create', command: unresolved.command }, unresolved.intentKey);
-        if (uncertainCreate.current?.command.command_id !== unresolved.command.command_id)
+        if (unansweredCreate.current?.command.command_id !== unresolved.command.command_id)
           setStatus('The earlier heartbeat save is confirmed. Review it in the list, then press Save again if you still want this different draft.');
         else setError('The earlier heartbeat save remains unconfirmed. This edited draft has not been submitted.');
         return;

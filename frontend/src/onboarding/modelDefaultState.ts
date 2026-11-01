@@ -4,7 +4,7 @@ import { sameRouteModelSelection, type RouteModelChoice } from '../bridge/routeM
 import type { UIEventInput } from '../bridge/uiEventWire';
 import { setupCause } from './setupDiagnostics';
 
-interface Pending { choice: RouteModelChoice; command: string; baseline?: number; uncertain?: boolean }
+interface Pending { choice: RouteModelChoice; command: string; baseline?: number; unanswered?: boolean }
 export interface ModelDefaultState { readonly loaded: boolean; readonly current?: ConversationModelDefault; readonly persisting: boolean; readonly error: string }
 const MAX_ATTEMPTS = 12;
 const CALL_DEADLINE_MS = 20_000;
@@ -84,12 +84,12 @@ export class ModelDefaultOwner {
       fields: { attempt: this.attempts + 1, max_attempts: MAX_ATTEMPTS, revision: this.current?.revision ?? null } });
     try {
       stage = 'read';
-      if (!this.current || this.refresh || this.pending?.uncertain) {
+      if (!this.current || this.refresh || this.pending?.unanswered) {
         const observed = await this.bounded(this.client.conversationModelDefaultRead()); if (!this.valid(epoch)) return;
         this.current = observed; this.refresh = false; if (!this.pending) this.error = ''; this.publish();
         const pending = this.pending;
-        if (pending?.uncertain && observed.route_model && sameRouteModelSelection(observed.route_model, pending.choice)) { this.complete(pending, observed); return; }
-        if (pending?.uncertain && pending.baseline !== undefined && observed.revision > pending.baseline) {
+        if (pending?.unanswered && observed.route_model && sameRouteModelSelection(observed.route_model, pending.choice)) { this.complete(pending, observed); return; }
+        if (pending?.unanswered && pending.baseline !== undefined && observed.revision > pending.baseline) {
           this.pending = undefined; this.queued = undefined; this.error = 'The current starting model changed in another edit. That choice has been preserved.';
           this.report({ level: 'info', event: 'onboarding.model_changed', surface: 'onboarding', operation_id: pending.command, fields: { revision: observed.revision } });
           this.publish(); return;
@@ -101,7 +101,7 @@ export class ModelDefaultOwner {
       if (!this.valid(epoch)) return;
       this.complete(pending, saved);
     } catch (cause) {
-      if (this.valid(epoch)) { if (stage === 'persist' && this.pending) this.pending.uncertain = true; this.failed(stage, cause); }
+      if (this.valid(epoch)) { if (stage === 'persist' && this.pending) this.pending.unanswered = true; this.failed(stage, cause); }
     } finally { if (epoch === this.epoch) this.working = false; this.schedule(); }
   }
 }

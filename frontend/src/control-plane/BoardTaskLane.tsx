@@ -110,7 +110,7 @@ export function BoardAgentLane({ agent, tasks, parentConversationId, client, sel
     : laneDismissal.reason === 'work_unsettled' ? 'Dismiss unavailable while work is unsettled.' : undefined;
   const dismissBusy = dismissal.dismissing(agent.standing_agent_id);
   const stopScopeMatches = taskActions.scope?.run_id === runId && taskActions.scope?.task_id === task?.task_id;
-  const stopBusy = taskActions.pending || taskActions.uncertain;
+  const stopBusy = taskActions.pending || taskActions.unanswered;
   const canStop = Boolean(task && attempt) && attempt !== undefined && cancelableAttemptStates.has(attempt.state) && !attempt.cancel_requested && !runStopRequested;
   const stopRequested = attempt?.cancel_requested === true;
   const stopLabel = stopScopeMatches && taskActions.pending ? 'Stopping…' : stopRequested ? 'Stop requested' : 'Stop';
@@ -146,7 +146,7 @@ export function BoardAgentLane({ agent, tasks, parentConversationId, client, sel
     </div>
     {dismissDisabledReason && <p className="boardLane__dismissReason boardSurface__muted">{dismissDisabledReason}</p>}
     {error && <p className="boardSurface__error" role="alert">{error}</p>}
-    {stopScopeMatches && taskActions.error && <p className="boardSurface__error" role="alert">Stop: {taskActions.error} {taskActions.uncertain ? 'Check the original command from Jobs before retrying.' : ''}</p>}
+    {stopScopeMatches && taskActions.error && <p className="boardSurface__error" role="alert">Stop: {taskActions.error} {taskActions.unanswered ? 'Check the original command from Jobs before retrying.' : ''}</p>}
     <details className="boardLane__details"><summary>{tasks.length ? `${tasks.length} task${tasks.length === 1 ? '' : 's'} in this lane` : 'No task assigned in this run'}</summary>
       {tasks.length > 0 && <ul>{tasks.map((item) => <li key={item.task_id}>
         <button type="button" onClick={() => onInspect(item.task_id)} aria-current={item.task_id === selectedTaskId ? 'true' : undefined}>{taskTitle(item)}</button>

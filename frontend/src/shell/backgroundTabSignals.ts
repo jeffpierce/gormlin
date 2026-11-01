@@ -14,7 +14,7 @@ export function operationStates(item: ConversationController): Map<string, Compo
 /** A transition observed after the tab's baseline. A turn that started and
  * settled between two polls appears for the first time already settled; it
  * still happened while the tab was in the background. Cancelled and
- * unproven ("uncertain") states are not outcomes to announce. */
+ * interrupted states are not outcomes to announce. */
 export function signalFor(previous: ComposerOperationState | undefined, next: ComposerOperationState): TabSignal | null {
   if (previous === next) return null;
   switch (next) {

@@ -1,7 +1,7 @@
 import type { ShellMessage, ShellToolCall } from './transcriptModel';
 import { stateFor } from '../state-vocab';
 import { isHostCancelledTool } from './toolCancellationFacts';
-export function toolCallStatus(toolCall: ShellToolCall, observedStatus?: 'running' | 'done' | 'error' | 'unknown') {
+export function toolCallStatus(toolCall: ShellToolCall, observedStatus?: 'running' | 'done' | 'error' | 'unobserved') {
   // A host NOTICE-* row reports a degraded-but-working condition, not a failure.
   if (toolCall.kind === 'typed-error') return stateFor(toolCall.code.startsWith('NOTICE-') ? 'temporarily-degraded' : 'failed');
   if (toolCall.kind === 'live-tool-call') {
@@ -10,7 +10,7 @@ export function toolCallStatus(toolCall: ShellToolCall, observedStatus?: 'runnin
       case 'running': return stateFor('running');
       case 'done': return stateFor('completed');
       case 'error': return stateFor('failed');
-      case 'unknown': return stateFor('no-data');
+      case 'unobserved': return stateFor('no-data');
     }
     return stateFor('no-data');
   }

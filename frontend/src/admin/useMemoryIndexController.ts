@@ -93,7 +93,7 @@ export function useMemoryIndexController(client: HostClient | null, memory: Memo
 
   const applyFailure = useCallback((cause: unknown) => {
     if (isDefinitive(cause)) { pendingRef.current = null; setPending(null); }
-    setError(message(cause, 'Index operation outcome is uncertain. Retry with the same command.'));
+    setError(message(cause, 'Index operation outcome was not confirmed. Retry with the same command.'));
   }, []);
 
   const execute = useCallback((payload: PalaceIndexStart | PalaceIndexControl, retrying = false) => {

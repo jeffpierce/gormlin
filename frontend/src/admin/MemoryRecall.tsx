@@ -38,7 +38,7 @@ const GATE_STATE: Readonly<Record<string, StateKind>> = {
   rejected_empty: 'empty',
 };
 
-const gateState = (reason: PalaceRecallGateReason): StateKind => GATE_STATE[reason] ?? 'unknown';
+const gateState = (reason: PalaceRecallGateReason): StateKind => GATE_STATE[reason] ?? 'no-data';
 const gateWords: Readonly<Record<string, string>> = {
   passed_exact_anchor: 'matched an exact anchor',
   passed_dense_floor: 'cleared the dense floor',
@@ -108,7 +108,7 @@ export function MemoryRecall({ client, memory, busy }: Props) {
     {error && <p className="memoryBank__notice memoryBank__notice--error" role="alert">{error}</p>}
     {page && <p className="memoryBank__semanticCoverage" role="status">
       <StatusIndicator state={stateFor(gateState(page.gate_reason_code))} />
-      <span> Query “{applied}” observed at {displayMemoryDate(page.observed_at)}: {page.count} {page.count === 1 ? 'result' : 'results'} by {page.search_method || 'unknown'} search — {gateExplanation(page.gate_reason_code)}.</span>
+      <span> Query “{applied}” observed at {displayMemoryDate(page.observed_at)}: {page.count} {page.count === 1 ? 'result' : 'results'} by {page.search_method || 'unreported'} search — {gateExplanation(page.gate_reason_code)}.</span>
     </p>}
     {page && <p className="memoryBank__semanticCoverage">Generation {generationStamp(page) || 'unreported'} · authority intent {page.authority_intent || 'unreported'} · {page.scope_warning}</p>}
     {page?.degradation && <p className="memoryBank__notice memoryBank__notice--status" role="status">

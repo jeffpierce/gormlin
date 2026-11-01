@@ -14,7 +14,7 @@ export function DebugModulesPanel({ client, active }: { readonly client: HostCli
     if (!config || !dirty) return; setBusy(true); setError(''); setMessage('');
     try { const receipt = await client.applyConfig({ expected_revision: config.revision, patch: { debug_modules: draft } });
       const next = await client.readConfig(); setConfig(next); setDraft([...next.debug_modules]);
-      setMessage(receipt.consumer_errors.length ? `Saved at revision ${receipt.resulting_revision ?? 'unknown'}; consumers reported: ${receipt.consumer_errors.join('; ')}` : `Saved at revision ${receipt.resulting_revision ?? 'unknown'}.`);
+      setMessage(receipt.consumer_errors.length ? `Saved at revision ${receipt.resulting_revision ?? 'not reported'}; consumers reported: ${receipt.consumer_errors.join('; ')}` : `Saved at revision ${receipt.resulting_revision ?? 'unknown'}.`);
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Debug configuration could not be saved.'); }
     finally { setBusy(false); }
   };

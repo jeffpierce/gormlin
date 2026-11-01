@@ -94,7 +94,7 @@ export const ConversationWorkflowControls = forwardRef<ConversationWorkflowContr
       recordDiagnosticMetadata('conversation-picker.pointer', {
         event: event.type,
         inside_picker: insidePicker,
-        target_tag: target?.tagName.toLowerCase() ?? 'unknown',
+        target_tag: target?.tagName.toLowerCase() ?? 'not_reported',
         target_id: target?.id.slice(0, 80) ?? '',
         target_class: className.slice(0, 120),
         client_x: event.clientX,

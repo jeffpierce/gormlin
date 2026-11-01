@@ -13,8 +13,8 @@ export type MeasuredDurationFact = Readonly<{
   expectedMs?: number;
 }>;
 
-export type UnknownProgressFact = Readonly<{
-  kind: 'unknown';
+export type IndeterminateProgressFact = Readonly<{
+  kind: 'indeterminate';
 }>;
 
 /**
@@ -24,7 +24,7 @@ export type UnknownProgressFact = Readonly<{
 export type ProgressFact =
   | MeasuredProgressFact
   | MeasuredDurationFact
-  | UnknownProgressFact;
+  | IndeterminateProgressFact;
 
 export type ProgressProps = Readonly<{
   fact: ProgressFact;
@@ -41,7 +41,7 @@ type RenderModel =
       text: string;
     }>
   | Readonly<{
-      state: 'unknown';
+      state: 'indeterminate';
       text: string;
     }>;
 
@@ -104,7 +104,7 @@ export function validateProgressFact(fact: ProgressFact): void {
         assertPositiveFinite(fact.expectedMs, 'Measured duration expectedMs');
       }
       return;
-    case 'unknown':
+    case 'indeterminate':
       return;
     default:
       throw new TypeError('Unsupported progress fact kind.');
@@ -140,8 +140,8 @@ function buildRenderModel(fact: ProgressFact): RenderModel {
     case 'measured-duration': {
       if (fact.expectedMs === undefined) {
         return {
-          state: 'unknown',
-          text: `unknown — ${formatMilliseconds(fact.elapsedMs)} elapsed`,
+          state: 'indeterminate',
+          text: `indeterminate — ${formatMilliseconds(fact.elapsedMs)} elapsed`,
         };
       }
 
@@ -154,10 +154,10 @@ function buildRenderModel(fact: ProgressFact): RenderModel {
         text: `${formatNumber(percent)}% duration — ${formatMilliseconds(fact.elapsedMs)} of ${formatMilliseconds(fact.expectedMs)}`,
       };
     }
-    case 'unknown':
+    case 'indeterminate':
       return {
-        state: 'unknown',
-        text: 'unknown',
+        state: 'indeterminate',
+        text: 'indeterminate',
       };
   }
 }

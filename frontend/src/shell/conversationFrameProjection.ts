@@ -213,7 +213,7 @@ function operationRows(frames: readonly ConversationFrame[], activeHostOperation
       const running = partial[index].segments.some((segment) => segment.kind === 'tool-call'
         && segment.toolCall.kind === 'live-tool-call' && segment.toolCall.status === 'running');
       if (running) partial[index] = withLiveToolCallOutcome(partial[index], toolID, {
-        status: 'unknown', note: turnEnded
+        status: 'unobserved', note: turnEnded
           ? 'Tool incomplete: no tool result was observed before the enclosing turn ended.'
           : 'Saved tool start; current tool state has not been confirmed by this host.',
       });
@@ -229,7 +229,7 @@ function operationRows(frames: readonly ConversationFrame[], activeHostOperation
   } else if (nativeAbandonedFrame !== undefined) {
     rows.push(...stableRows([outcomeRow('interrupted', 'Native abandonment evidence is retained but its identity or outcome could not be validated. Local disposition and resend status remain unknown.')], `frame-${id}-native-orphan-unrecognized`, chronology));
   } else if (orphanReleasedFrame !== undefined) {
-    rows.push(...stableRows([outcomeRow('interrupted', 'Hold released; remote outcome remains unknown. Original request was not sent again.')], `frame-${id}-orphan-release`, chronology));
+    rows.push(...stableRows([outcomeRow('interrupted', 'Hold released; remote outcome remains unobserved. Original request was not sent again.')], `frame-${id}-orphan-release`, chronology));
   } else if (state === 'held') {
     const errorDetail = error === null ? '' : ` (${error.code}${error.message === '' ? '' : `: ${error.message}`})`;
     const detail = error?.code === 'ERR-REQUEST-LIMIT'

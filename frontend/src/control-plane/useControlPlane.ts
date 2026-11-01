@@ -31,7 +31,7 @@ export function useControlPlane(client: HostClient, enabled: boolean) {
   const [stopPending, setStopPending] = useState(false);
   const [stopReceipt, setStopReceipt] = useState<DAGMutation | null>(null);
   const [stopError, setStopError] = useState<string | null>(null);
-  const [uncertainStop, setUncertainStop] = useState<DAGRunStopCommand | null>(null);
+  const [unansweredStop, setUnansweredStop] = useState<DAGRunStopCommand | null>(null);
   const mounted = useRef(false);
   const inFlight = useRef<object | null>(null);
   const stopInFlight = useRef<{ command: DAGRunStopCommand } | null>(null);
@@ -44,7 +44,7 @@ export function useControlPlane(client: HostClient, enabled: boolean) {
     const interruptedStop = stopInFlight.current;
     stopInFlight.current = null;
     if (interruptedStop) {
-      setUncertainStop(interruptedStop.command);
+      setUnansweredStop(interruptedStop.command);
     }
     selection.current = { runId: '', before: undefined };
     holdSelection.current = { includeSettled: false };
@@ -64,7 +64,7 @@ export function useControlPlane(client: HostClient, enabled: boolean) {
     setHoldQuery(holdSelection.current);
     selection.current = { ...selection.current, runId: id };
     setSelectedRunId(id); setSelectedTaskId(''); setSelectedHold(null); setSnapshot(null); setError(null);
-    // An uncertain command stays recoverable even if the operator browses away.
+    // An unanswered command stays recoverable even if the operator browses away.
     setStopReceipt(null); setStopError(null);
   }, []);
   const changePage = useCallback((before?: number) => {
@@ -145,13 +145,13 @@ export function useControlPlane(client: HostClient, enabled: boolean) {
     try {
       const receipt = await client.stopDAGRun(command);
       if (!mounted.current) return;
-      setStopReceipt(receipt); setUncertainStop(null);
+      setStopReceipt(receipt); setUnansweredStop(null);
     } catch (failure) {
       if (!mounted.current) return;
       setStopError(controlPlaneError(failure));
       const code = typeof failure === 'object' && failure !== null && 'code' in failure ? failure.code : undefined;
-      if (!['ERR-DAG-CONFLICT', 'ERR-DAG-INVALID', 'ERR-DAG-HELD', 'ERR-GENERATION-STALE', 'ERR-ATTACHMENT-STALE', 'ERR-CONVERSATION-MISSING'].includes(String(code))) setUncertainStop(command);
-      else setUncertainStop(null);
+      if (!['ERR-DAG-CONFLICT', 'ERR-DAG-INVALID', 'ERR-DAG-HELD', 'ERR-GENERATION-STALE', 'ERR-ATTACHMENT-STALE', 'ERR-CONVERSATION-MISSING'].includes(String(code))) setUnansweredStop(command);
+      else setUnansweredStop(null);
     } finally {
       if (stopInFlight.current === flight) {
         stopInFlight.current = null;
@@ -161,14 +161,14 @@ export function useControlPlane(client: HostClient, enabled: boolean) {
   }, [client, refresh]);
   const stopRun = useCallback(() => {
     const run = snapshot?.run;
-    if (!enabled || !run || run.run_id !== selection.current.runId || error || uncertainStop || run.stop_requested || ['completed', 'failed', 'cancelled'].includes(run.state)) return;
+    if (!enabled || !run || run.run_id !== selection.current.runId || error || unansweredStop || run.stop_requested || ['completed', 'failed', 'cancelled'].includes(run.state)) return;
     void issueStop({ command_id: crypto.randomUUID(), action: 'stop_run', run_id: run.run_id, expected_run_revision: run.revision });
-  }, [enabled, snapshot, error, uncertainStop, issueStop]);
+  }, [enabled, snapshot, error, unansweredStop, issueStop]);
 
   return { snapshot, selectedRunId, selectedTaskId, selectedHold, selectRun, selectTask,
     selectHold,
     beforeSequence, changePage, loading, error, refresh, stopRun, stopPending, stopReceipt,
-    stopError, uncertainStop, recoverStop: () => { if (uncertainStop) void issueStop(uncertainStop); },
+    stopError, unansweredStop, recoverStop: () => { if (unansweredStop) void issueStop(unansweredStop); },
     holdView: { ...holdQuery, onChange: changeHoldView } };
 }
 

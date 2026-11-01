@@ -23,7 +23,7 @@ function compactFailedMessages<T>(messages: readonly TranscriptMessage<T>[]): re
     suffixes.delete(operation);
     if (call.outcome !== 'failed' || !call.error?.code || call.error.references?.operationId !== operation) continue;
     // Every host note seam.RetainedInterruptedContent writes for a failed turn.
-    const base = `\n\nThis turn ended with ${call.error.code} (${call.error.cause?.type || 'unknown'})`;
+    const base = `\n\nThis turn ended with ${call.error.code} (${call.error.cause?.type || 'not reported'})`;
     suffixes.set(operation, [`${base}. The completed work above is kept.`, `${base} before any reply arrived.`,
       `${base}. The refused partial reply was discarded.`,
       `${base}. The refused partial reply was discarded. The completed work above is kept.`]);

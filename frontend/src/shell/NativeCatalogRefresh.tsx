@@ -36,7 +36,7 @@ function errorCode(error: unknown): string | undefined {
   if (typeof error === 'object' && error !== null && !Array.isArray(error) && typeof (error as Record<string, unknown>).code === 'string') return (error as Record<string, string>).code;
   return undefined;
 }
-function isUncertain(error: unknown): boolean {
+function isUnanswered(error: unknown): boolean {
   const code = errorCode(error);
   return code === undefined || !code.startsWith('ERR-');
 }
@@ -111,7 +111,7 @@ export function NativeCatalogRefresh({ client, ready, selectedBinding, selectedR
         if (owns(key, token)) setOffer(next);
       } catch { if (owns(key, token)) setError('The action was accepted, but current native refresh status could not be read. Check status.'); }
     } catch (cause: unknown) {
-      if (owns(key, token)) { if (!isUncertain(cause)) setRetained(null); setError(safeError(cause)); }
+      if (owns(key, token)) { if (!isUnanswered(cause)) setRetained(null); setError(safeError(cause)); }
     } finally { if (owns(key, token)) setBusy(null); }
   }, [client, contextKey, owns, query]);
 

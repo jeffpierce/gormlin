@@ -35,7 +35,7 @@ const blocksOf = (value: unknown): readonly unknown[] => {
   return Array.isArray(blocks) ? blocks : [];
 };
 
-function durableToolRow(id: string, name: string, args: unknown, status: 'done' | 'error' | 'unknown', result?: string, errorMessage?: string, durationMs?: number, blocks?: readonly ToolResultBlock[], note?: string, action?: string, target?: string): ShellMessage {
+function durableToolRow(id: string, name: string, args: unknown, status: 'done' | 'error' | 'unobserved', result?: string, errorMessage?: string, durationMs?: number, blocks?: readonly ToolResultBlock[], note?: string, action?: string, target?: string): ShellMessage {
   const rowId = mintRowId('tool');
   return { id: rowId, role: 'assistant', segments: [{ kind: 'tool-call', id: `${rowId}-tc`, toolCall: { kind: 'live-tool-call', toolCallId: id, name, arguments: args,
     ...(action === undefined ? {} : { action }), ...(target === undefined ? {} : { target }), status, result, errorMessage, durationMs, blocks, note } }] };
@@ -95,7 +95,7 @@ function responseMessage(value: unknown, operationID?: string): ShellMessage | n
       if (id === '') continue;
       const nameValue = field(call!, 'name', 'Name'); const name = typeof nameValue === 'string' && nameValue !== '' ? nameValue : 'unknown tool';
       if (isComputerUseTool(name)) { hiddenToolIDs.add(id); continue; }
-      const row = durableToolRow(id, name, field(call!, 'arguments', 'Arguments'), 'unknown', undefined, undefined, undefined, undefined, 'No observed tool result.', stringField(field(call!, 'action', 'Action')), stringField(field(call!, 'target', 'Target')));
+      const row = durableToolRow(id, name, field(call!, 'arguments', 'Arguments'), 'unobserved', undefined, undefined, undefined, undefined, 'No observed tool result.', stringField(field(call!, 'action', 'Action')), stringField(field(call!, 'target', 'Target')));
       const segment = row.segments[0]; if (segment?.kind === 'tool-call') toolSegments.set(id, segment.id);
       message = appendTool(message, row); continue;
     }
