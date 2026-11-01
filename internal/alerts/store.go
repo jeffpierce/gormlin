@@ -11,10 +11,11 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Store holds alert preferences (settings.json, section "alerts") and, in
-// process only, the alert list, the preference revision seen by the page, and
-// the delivery state of this run. Events are rebuilt from jobs and recorded
-// by their owners; nothing here survives an exit except preferences.
+// Store holds alert preferences (settings.json, section "alerts"), the alert
+// list, the preference revision seen by the page, and the delivery state per
+// event and channel. Events are rebuilt from jobs and the usage log, or
+// recorded by their owners in process; delivery state is a view of the alert
+// delivery home (alerts/<YYYY-MM>.jsonl).
 type Store struct {
 	homes *homes.Homes
 	log   *slog.Logger
@@ -26,6 +27,9 @@ type Store struct {
 	discord    map[string]*discordPin
 	attempts   map[string]*discordAttempt
 	derived    func(context.Context) []seam.AlertEvent
+	// loadOnce folds the alert delivery home (alerts/<YYYY-MM>.jsonl) into
+	// deliveries and discord at the first prime.
+	loadOnce sync.Once
 }
 
 func NewStore(l *homes.Homes, log *slog.Logger) *Store {

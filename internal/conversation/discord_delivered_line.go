@@ -46,18 +46,22 @@ func appendDiscordDeliveredLine(delivery seam.DiscordDelivery, remoteMessageIDs 
 	if err != nil {
 		return fmt.Errorf("conversation: record delivered Discord reply %s: %w", delivery.DeliveryID, err)
 	}
-	line := discordDeliveredLine{DeliveryID: delivery.DeliveryID, OperationID: delivery.OperationID, AttachmentID: delivery.AttachmentID,
-		IntegrationID: delivery.Destination.IntegrationID, BotID: delivery.Destination.BotID, DMChannelID: delivery.Destination.DMChannelID,
-		RemoteMessageIDs: append([]string{}, remoteMessageIDs...), EndpointID: delivery.EndpointID, FrameID: delivery.FrameID,
-		AttemptID: delivery.AttemptID, OperatorID: delivery.Destination.OperatorID, Sequence: delivery.Sequence,
-		ProjectionRev: delivery.ProjectionRev, ThroughSequence: delivery.ThroughSequence,
-		BindingRev: delivery.Destination.BindingRev, ConfigRev: delivery.Destination.ConfigRev}
+	line := newDiscordDeliveredLine(delivery, remoteMessageIDs)
 	if err := files.AppendFact(context.Background(), string(delivery.ConversationID), factDiscordDelivered, line); err != nil {
 		return fmt.Errorf("conversation: record delivered Discord reply %s: %w", delivery.DeliveryID, err)
 	}
 	slog.Debug("discord delivered line appended", "module", "conversation", "delivery_id", delivery.DeliveryID,
 		"conversation_id", delivery.ConversationID, "remote_message_count", len(remoteMessageIDs))
 	return nil
+}
+
+func newDiscordDeliveredLine(delivery seam.DiscordDelivery, remoteMessageIDs []string) discordDeliveredLine {
+	return discordDeliveredLine{DeliveryID: delivery.DeliveryID, OperationID: delivery.OperationID, AttachmentID: delivery.AttachmentID,
+		IntegrationID: delivery.Destination.IntegrationID, BotID: delivery.Destination.BotID, DMChannelID: delivery.Destination.DMChannelID,
+		RemoteMessageIDs: append([]string{}, remoteMessageIDs...), EndpointID: delivery.EndpointID, FrameID: delivery.FrameID,
+		AttemptID: delivery.AttemptID, OperatorID: delivery.Destination.OperatorID, Sequence: delivery.Sequence,
+		ProjectionRev: delivery.ProjectionRev, ThroughSequence: delivery.ThroughSequence,
+		BindingRev: delivery.Destination.BindingRev, ConfigRev: delivery.Destination.ConfigRev}
 }
 
 // Discord facts found while a transcript file loads wait here: the load runs

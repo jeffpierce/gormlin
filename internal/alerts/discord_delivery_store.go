@@ -26,6 +26,7 @@ type discordAttempt struct {
 }
 
 func (s *Store) PrimeChannelDelivery(ctx context.Context, channel seam.AlertChannel) error {
+	s.loadDeliveryLog()
 	events, err := s.events()
 	if err != nil {
 		return err
@@ -36,10 +37,18 @@ func (s *Store) PrimeChannelDelivery(ctx context.Context, channel seam.AlertChan
 	primed := 0
 	for _, event := range events {
 		key := deliveryKey(event.ID, channel)
-		if _, ok := s.deliveries[key]; !ok {
-			s.deliveries[key] = &deliveryState{State: "skipped_startup", Created: now}
-			primed++
+		if _, ok := s.deliveries[key]; ok {
+			continue
 		}
+		// No line for this event on this channel: it existed before this
+		// startup and was never notified, so that is written down.
+		writeErr := s.appendDeliveryLine(deliveryLine{EventID: event.ID, EventKind: event.EventKind, Channel: channel,
+			State: "skipped_startup", Cause: "The event existed before this startup and had no delivery on this channel.", At: time.Now().UTC()})
+		if writeErr != nil {
+			continue
+		}
+		s.deliveries[key] = &deliveryState{State: "skipped_startup", Created: now}
+		primed++
 		if channel == seam.AlertDiscord {
 			if _, ok := s.discord[event.ID]; !ok {
 				s.discord[event.ID] = &discordPin{State: "skipped_startup", UpdatedAt: now}
@@ -50,8 +59,9 @@ func (s *Store) PrimeChannelDelivery(ctx context.Context, channel seam.AlertChan
 	return nil
 }
 
-// RecoverDiscordNotificationAttempts has nothing to recover: sends in flight
-// are in process and end with it, so no unresolved state survives a restart.
+// RecoverDiscordNotificationAttempts has nothing left to do: the delivery log
+// load already turned every notice still pending when the last process ended
+// into an interrupted one.
 func (s *Store) RecoverDiscordNotificationAttempts(ctx context.Context) error { return nil }
 
 func (s *Store) PinDiscordNotification(ctx context.Context, eventID string, destination seam.DiscordDestination) (seam.DiscordDestination, error) {
@@ -123,7 +133,7 @@ func (s *Store) NoteDiscordNotification(ctx context.Context, eventID, cause stri
 	return nil
 }
 
-func (s *Store) FinishDiscordNotificationAttempt(ctx context.Context, eventID string, attemptID seam.OpaqueID, state, remoteID, cause string, retryAfter time.Duration) error {
+func (s *Store) FinishDiscordNotificationAttempt(ctx context.Context, eventID string, kind seam.AlertEventKind, attemptID seam.OpaqueID, state, remoteID, cause string, retryAfter time.Duration) error {
 	if state != "delivered" && state != "failed" && state != "interrupted" && state != "pending" {
 		return fmt.Errorf("alerts: invalid Discord notification result %q", state)
 	}
@@ -144,16 +154,15 @@ func (s *Store) FinishDiscordNotificationAttempt(ctx context.Context, eventID st
 			pin.NextAttempt = time.Now().UTC().Add(retryAfter)
 		}
 	}
-	base := state
-	if state == "interrupted" {
-		base = "failed"
-	}
 	if d, ok := s.deliveries[deliveryKey(eventID, seam.AlertDiscord)]; ok {
-		d.State, d.LastError = base, cause
+		d.State, d.LastError = state, cause
 		d.Delivered = ""
 		if state == "delivered" {
 			d.Delivered = now
 		}
+	}
+	if err := s.appendDeliveryLine(deliveryLine{EventID: eventID, EventKind: kind, Channel: seam.AlertDiscord, State: state, RemoteID: remoteID, Cause: cause, At: time.Now().UTC()}); err != nil {
+		return err
 	}
 	s.log.Info("alerts discord attempt finished", "module", "alerts", "event_id", eventID, "attempt_id", attemptID, "state", state, "retry_after", retryAfter, "cause", cause)
 	return nil

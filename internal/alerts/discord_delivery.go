@@ -106,31 +106,31 @@ func (d *DiscordDelivery) deliverEvent(ctx context.Context, event seam.AlertEven
 		return
 	}
 	if !enabled {
-		_ = d.store.RecordDelivery(ctx, event.ID, seam.AlertDiscord, "skipped_disabled", "")
+		_ = d.store.RecordDelivery(ctx, event, seam.AlertDiscord, "skipped_disabled", "")
 		_ = d.store.MarkDiscordNotification(ctx, event.ID, seam.DiscordDestination{}, "skipped_disabled", "")
 		return
 	}
 	if !found {
-		if err = d.store.RecordDelivery(ctx, event.ID, seam.AlertDiscord, "pending", ""); err != nil {
+		if err = d.store.RecordDelivery(ctx, event, seam.AlertDiscord, "pending", ""); err != nil {
 			return
 		}
 	}
 	destination, configured, ready, credentialGeneration, err := d.sender.AlertDestination(ctx)
 	if err != nil {
-		d.notePending(ctx, event.ID, err.Error())
+		d.notePending(ctx, event, err.Error())
 		return
 	}
 	if !configured || !validAlertDestination(destination) {
 		if found && state == "pending" {
 			return
 		}
-		_ = d.store.RecordDelivery(ctx, event.ID, seam.AlertDiscord, "skipped_disabled", "")
+		_ = d.store.RecordDelivery(ctx, event, seam.AlertDiscord, "skipped_disabled", "")
 		_ = d.store.MarkDiscordNotification(ctx, event.ID, seam.DiscordDestination{}, "skipped_disabled", "Discord integration is not enabled with a complete destination.")
 		return
 	}
 	pinned, err := d.store.PinDiscordNotification(ctx, event.ID, destination)
 	if err != nil {
-		d.notePending(ctx, event.ID, err.Error())
+		d.notePending(ctx, event, err.Error())
 		return
 	}
 	if !sameAlertDestination(pinned, destination) {
@@ -138,11 +138,11 @@ func (d *DiscordDelivery) deliverEvent(ctx context.Context, event seam.AlertEven
 		return
 	}
 	if pinned.BotID == "" {
-		d.notePending(ctx, event.ID, "Authenticated Discord bot identity has not been observed for this pinned configuration.")
+		d.notePending(ctx, event, "Authenticated Discord bot identity has not been observed for this pinned configuration.")
 		return
 	}
 	if !ready {
-		d.notePending(ctx, event.ID, "The pinned Discord destination is waiting for its authenticated Gateway session.")
+		d.notePending(ctx, event, "The pinned Discord destination is waiting for its authenticated Gateway session.")
 		return
 	}
 	attemptID := seam.NewOpaqueID()
@@ -158,14 +158,14 @@ func (d *DiscordDelivery) deliverEvent(ctx context.Context, event seam.AlertEven
 		}
 		result, cause = "interrupted", "Discord sender returned an outcome outside the delivery set: "+raw
 	}
-	if err = d.store.FinishDiscordNotificationAttempt(ctx, event.ID, attemptID, result, remoteID, cause, retryAfter); err != nil {
+	if err = d.store.FinishDiscordNotificationAttempt(ctx, event.ID, event.EventKind, attemptID, result, remoteID, cause, retryAfter); err != nil {
 		d.log.Error("alerts Discord result receipt could not be saved", "module", "alerts", "event_id", event.ID, "error", err.Error())
 	}
 }
 
-func (d *DiscordDelivery) notePending(ctx context.Context, eventID, cause string) {
-	_ = d.store.RecordDelivery(ctx, eventID, seam.AlertDiscord, "pending", cause)
-	_ = d.store.NoteDiscordNotification(ctx, eventID, cause)
+func (d *DiscordDelivery) notePending(ctx context.Context, event seam.AlertEvent, cause string) {
+	_ = d.store.RecordDelivery(ctx, event, seam.AlertDiscord, "pending", cause)
+	_ = d.store.NoteDiscordNotification(ctx, event.ID, cause)
 }
 
 func terminalAlertState(state string) bool {
