@@ -26,6 +26,17 @@ func (s *Store) ReadChildResultNavigation(ctx context.Context, request seam.Chil
 		return out, err
 	}
 	parentMessage, parentErr := s.parentWakeMessageID(ctx, producer, publication.Wake.WorkOriginID)
+	if parentErr != nil && s.transcriptFiles != nil {
+		// The in-process wake ends with the host; the parent transcript's
+		// committed user message keeps the inbox item it was sent with.
+		id, found, readErr := s.transcriptFiles.committedInboxMessageID(ctx, string(publication.Wake.Destination.ConversationID), publication.Wake.WorkOriginID)
+		if readErr != nil {
+			return out, readErr
+		}
+		if found {
+			parentMessage, parentErr = id, nil
+		}
+	}
 	if parentErr != nil {
 		return out, parentErr
 	}

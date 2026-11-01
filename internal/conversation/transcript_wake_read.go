@@ -92,3 +92,29 @@ func (f *TranscriptFiles) committedInboxItem(ctx context.Context, conversationID
 	}
 	return seam.InboxItem{}, false, nil
 }
+
+// committedInboxMessageID is the id of the committed user message that was
+// sent with the inbox item, the durable answer to "which parent message did
+// this wake land in" once the in-process inbox record has ended.
+func (f *TranscriptFiles) committedInboxMessageID(ctx context.Context, conversationID string, itemID seam.OpaqueID) (seam.OpaqueID, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return "", false, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	state, _, _, err := f.state(conversationID)
+	if err != nil {
+		return "", false, err
+	}
+	for _, line := range state.ordered {
+		if line.Kind != "message" || line.Message == nil || line.Role != "user" {
+			continue
+		}
+		for _, item := range line.Message.InboxItems {
+			if item.ItemID == itemID {
+				return seam.OpaqueID(line.Message.MessageID), true, nil
+			}
+		}
+	}
+	return "", false, nil
+}
