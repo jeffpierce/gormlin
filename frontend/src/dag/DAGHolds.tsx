@@ -16,7 +16,7 @@ const errorText = (error: unknown): string => {
   if (typeof error === 'object' && error !== null) { const x = error as Record<string, unknown>; if (typeof x.code === 'string' && typeof x.message === 'string') return `${x.code}: ${x.message}`; if (typeof x.message === 'string') return x.message; }
   return 'The job hold host reply was unavailable.';
 };
-const isUncertain = (error: unknown): boolean => {
+const isUnanswered = (error: unknown): boolean => {
   if (typeof error !== 'object' || error === null || Array.isArray(error)) return true;
   const code = (error as Record<string, unknown>).code;
   return typeof code !== 'string' || !definitiveCodes.has(code);
@@ -144,7 +144,7 @@ export function DAGHolds({ client, runId, projection, onRefreshProjection, proje
       refresh = true;
     } catch (cause) {
       refresh = true;
-      if (mounted.current && mutationToken.current === token) { if (!isUncertain(cause)) setRetained(null); setMutationError(errorText(cause)); }
+      if (mounted.current && mutationToken.current === token) { if (!isUnanswered(cause)) setRetained(null); setMutationError(errorText(cause)); }
     } finally { mutationInFlight.current = false; if (mounted.current && mutationToken.current === token) { setBusy(false); if (refresh) queueMicrotask(() => inspectRef.current()); } }
   }, [client, retained]);
   const command = useCallback((hold: DAGHoldSnapshot, action: DAGHoldAction): DAGHoldRulingCommand | null => {

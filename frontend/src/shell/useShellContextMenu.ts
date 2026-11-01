@@ -224,14 +224,14 @@ export function useShellContextMenu(client: HostClient, options: ShellContextMen
         fields: { token: command.token, index: command.index, has_focus: document.hasFocus(),
           visibility: document.visibilityState } }).catch(() => undefined);
       if (target === null) {
-        const label = typeof event.payload.item_label === 'string' ? event.payload.item_label : 'unknown';
+        const label = typeof event.payload.item_label === 'string' ? event.payload.item_label : 'not reported';
         void releaseUnperformedClipboard(client, command, label, 'stale_command_target');
         report(client, command, label, false, 'stale_command_target');
         return;
       }
       const label = target.labels[command.index];
       if (label === undefined) {
-        const reportedLabel = typeof event.payload.item_label === 'string' ? event.payload.item_label : 'unknown';
+        const reportedLabel = typeof event.payload.item_label === 'string' ? event.payload.item_label : 'not reported';
         void releaseUnperformedClipboard(client, command, reportedLabel, 'menu_item_index_unavailable');
         report(client, command, reportedLabel, false, 'menu_item_index_unavailable');
         return;

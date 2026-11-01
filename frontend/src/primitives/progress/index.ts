@@ -8,5 +8,5 @@ export type {
   MeasuredProgressFact,
   ProgressFact,
   ProgressProps,
-  UnknownProgressFact,
+  IndeterminateProgressFact,
 } from './Progress';

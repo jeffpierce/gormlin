@@ -16,7 +16,7 @@ function readRecovery(): Recovery | null {
   const params = new URLSearchParams(window.location.search);
   if (params.get('recovered') !== 'renderer') return null;
   const count = Number(params.get('count') ?? 1);
-  return { status: params.get('status') ?? 'unknown', count: Number.isSafeInteger(count) && count > 0 ? count : 1,
+  return { status: params.get('status') ?? 'not_reported', count: Number.isSafeInteger(count) && count > 0 ? count : 1,
     id: (params.get('recovery_id') ?? '').slice(0, 64) };
 }
 

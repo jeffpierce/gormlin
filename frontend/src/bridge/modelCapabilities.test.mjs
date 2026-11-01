@@ -7,9 +7,9 @@ test('input modalities give the composer accepted, not accepted, or unknown imag
   const support = (capabilities) => imageInputSupport(parseModelFactFields({ capabilities }).capabilities);
   assert.equal(support({ input_modalities: ['text', 'image'] }), 'accepted');
   assert.equal(support({ input_modalities: ['text'] }), 'not_accepted');
-  assert.equal(support({ effort: { supported: true } }), 'unknown');
-  assert.equal(support({ input_modalities: 'image' }), 'unknown');
-  assert.equal(support(undefined), 'unknown');
+  assert.equal(support({ effort: { supported: true } }), 'not_reported');
+  assert.equal(support({ input_modalities: 'image' }), 'not_reported');
+  assert.equal(support(undefined), 'not_reported');
 });
 
 test('only advertised, supported levels are offered; no default entries; saved/Admin tokens are not injected', () => {

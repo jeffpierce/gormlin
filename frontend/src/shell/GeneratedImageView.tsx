@@ -13,7 +13,7 @@ export function GeneratedImageView({ block, info }: {
   readonly block: Extract<ToolResultBlock, { kind: 'image' }>; readonly info: GeneratedImageInfo;
 }) {
   if (info.failure || block.uri === '') {
-    const failure = info.failure ?? { code: 'unknown', message: 'The image was not generated.' };
+    const failure = info.failure ?? { code: 'not_reported', message: 'The image was not generated.' };
     return <div className="generatedImage__failure" role="note">
       <StatusIndicator state={stateFor('failed')} />
       <span>Image generation failed: {failure.message} <code>{failure.code}</code></span>

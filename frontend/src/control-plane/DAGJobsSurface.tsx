@@ -35,7 +35,7 @@ export function DAGJobsSurface({ plane, client, taskActions, artifacts, onOpenCo
   const snapshot = plane.snapshot;
   const run = snapshot?.run;
   const task = run?.tasks.find((item) => item.task_id === plane.selectedTaskId);
-  const stopDisabled = plane.stopPending || plane.uncertainStop !== null || plane.error !== null || !run || run.stop_requested !== false || terminal.has(run?.state ?? '');
+  const stopDisabled = plane.stopPending || plane.unansweredStop !== null || plane.error !== null || !run || run.stop_requested !== false || terminal.has(run?.state ?? '');
   return <section className="dagJobs" aria-label="Jobs" ref={root}>
     <div className="dagJobs__body">
       <DAGJobsRunList plane={plane} filter={filter} onFilter={setFilter} knownRuns={knownRuns} />

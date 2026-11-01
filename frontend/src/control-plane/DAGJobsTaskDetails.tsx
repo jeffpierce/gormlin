@@ -33,7 +33,7 @@ export function DAGJobsTaskDetails({ client, run, task, stopRequested, hasHold, 
   const localSourceReceipt = abandonment?.source.receipt_id ?? '';
   useEffect(() => { setAcknowledged(false); }, [localSourceAttempt, localSourceOperation, localSourceReceipt]);
   const actionMatches = taskActions.scope === null || (taskActions.scope.run_id === run.run_id && taskActions.scope.task_id === task.task_id);
-  const busy = taskActions.pending || taskActions.uncertain;
+  const busy = taskActions.pending || taskActions.unanswered;
   // A held attempt is cancelled through its hold ruling (Rule on it), not this
   // button too: two affordances for the same cancel_requested effect (see
   // dag-worker-hold.v1.md) is confusing, not extra safety.
@@ -60,11 +60,11 @@ export function DAGJobsTaskDetails({ client, run, task, stopRequested, hasHold, 
       {localRetry && <button type="button" disabled={busy || stale || !acknowledged || stopRequested} onClick={() => { runControl('retry', true); }}>Retry as new task</button>}
       {hasHold && <button type="button" onClick={() => { onSelectTask(task.task_id); onOpenBoard(); }}>Rule on it</button>}
     </div>
-    {actionMatches && taskActions.error && <p className="dagJobs__error" role="alert">{taskActions.error} {taskActions.uncertain ? 'The original command is retained; check it before retrying.' : ''}</p>}
+    {actionMatches && taskActions.error && <p className="dagJobs__error" role="alert">{taskActions.error} {taskActions.unanswered ? 'The original command is retained; check it before retrying.' : ''}</p>}
     {actionMatches && taskActions.pending && <p className="dagJobs__status" role="status">Task control request sent; waiting for the saved reply.</p>}
     {!actionMatches && busy && <p className="dagJobs__status" role="status">A control request for task {taskActions.scope?.task_id} in run {taskActions.scope?.run_id} is still unresolved. Its original command is retained.</p>}
-    {!actionMatches && taskActions.uncertain && <button type="button" disabled={stale} onClick={() => { void taskActions.recover(); }}>Check that original task control command</button>}
-    {actionMatches && taskActions.uncertain && <button type="button" disabled={stale} onClick={() => { void taskActions.recover(); }}>Check original task control command</button>}
+    {!actionMatches && taskActions.unanswered && <button type="button" disabled={stale} onClick={() => { void taskActions.recover(); }}>Check that original task control command</button>}
+    {actionMatches && taskActions.unanswered && <button type="button" disabled={stale} onClick={() => { void taskActions.recover(); }}>Check original task control command</button>}
     {taskActions.receipt && taskActions.receipt.run_id === run.run_id && taskActions.receipt.task_id === task.task_id && <details><summary>Saved task control receipt</summary><dl className="dagJobs__facts"><dt>Command</dt><dd>{taskActions.receipt.command_id}</dd><dt>Receipt</dt><dd>{taskActions.receipt.receipt_id}</dd><dt>Disposition</dt><dd>{taskActions.receipt.disposition}</dd></dl></details>}
     {current?.operation_id && <WorkerControlsDisclosure client={client} operationId={current.operation_id} terminal={terminalStates.has(current.state) || abandonment !== undefined} />}
     {current?.child.conversation_id && <DAGJobsCostCoverage client={client} attempt={current} />}

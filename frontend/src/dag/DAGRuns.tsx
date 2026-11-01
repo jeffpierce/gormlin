@@ -25,7 +25,7 @@ const errorText = (error: unknown): string => {
   return 'The Jobs system host reply was unavailable.';
 };
 const definitiveCodes = new Set(['ERR-DAG-CONFLICT', 'ERR-DAG-INVALID', 'ERR-DAG-HELD', 'ERR-GENERATION-STALE', 'ERR-ATTACHMENT-STALE', 'ERR-CONVERSATION-MISSING', 'ERR-CONVERSATION-ACTION-CONFLICT', 'ERR-CONVERSATION-BUSY', 'ERR-BINDING-MISSING', 'ERR-BINDING-AMBIGUOUS', 'ERR-MODEL-SELECTION-HOLD', 'ERR-ADMISSION-QUEUE-FULL', 'ERR-COMMIT-CONFLICT', 'ERR-CONFIG-STALE', 'ERR-CONFIG-INVALID', 'ERR-AGENT-DISABLED', 'ERR-AGENT-UNAVAILABLE']);
-const uncertain = (error: unknown): boolean => {
+const unanswered = (error: unknown): boolean => {
   if (typeof error !== 'object' || error === null || Array.isArray(error)) return true;
   const code = (error as Record<string, unknown>).code;
   return typeof code !== 'string' || !definitiveCodes.has(code);
@@ -157,7 +157,7 @@ export function DAGRuns({ client, ready = null, onResumeConversation, selectedRu
         if (mutationContextRef.current === key) { setStatus(`${reply.disposition} · receipt ${reply.receipt_id}`); if (kind === 'create') { setFocusRunId(reply.run_id); setBeforeSequence(undefined); setSelectedRunId(reply.run_id); setSnapshot(null); } else inspectRef.current(); }
       }
     } catch (cause) {
-      if (ownsMutation(token)) { const unresolved = uncertain(cause); if (!unresolved) setRetained(null); setMutationError(errorText(cause)); }
+      if (ownsMutation(token)) { const unresolved = unanswered(cause); if (!unresolved) setRetained(null); setMutationError(errorText(cause)); }
     } finally { mutationInFlight.current = false; if (ownsMutation(token)) setBusy(null); if (choiceRefreshRequested.current && expanded) { choiceRefreshRequested.current = false; window.setTimeout(() => { void loadChoices(); }, 0); } }
   }, [client, expanded, loadChoices, mutationKey, ownsMutation, retained]);
   const submit = useCallback(() => {

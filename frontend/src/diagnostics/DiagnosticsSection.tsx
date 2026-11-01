@@ -14,13 +14,13 @@ function RecentProblemsPanel({ reply, error }: { readonly reply: HostDiagnostics
     {!recent && !error && <p role="status">Reading host diagnostics…</p>}
     {recent && entries.length === 0 && <p>No retained entries match this view.</p>}
     {entries.map((item, index) => <DiagnosticRow key={`${item.previous_session ? 'previous' : 'current'}-${item.seq ?? item.time}-${index}`} entry={item} />)}
-    {recent && <footer className="diagnostics__provenance">{recent.rolled_off > 0 && <span>{recent.rolled_off} older entries rolled off.</span>}<span>Full log path: <code>{recent.log_path || '—'}</code></span><span>Session: <code>{reply?.session_id || 'unknown'}</code></span></footer>}
+    {recent && <footer className="diagnostics__provenance">{recent.rolled_off > 0 && <span>{recent.rolled_off} older entries rolled off.</span>}<span>Full log path: <code>{recent.log_path || '—'}</code></span><span>Session: <code>{reply?.session_id || 'not reported'}</code></span></footer>}
   </section>;
 }
 function DiagnosticRow({ entry }: { readonly entry: DiagnosticEntry }) {
   const level = entry.level.toLocaleUpperCase();
   return <article className={`diagnostics__row${entry.previous_session ? ' diagnostics__row--previous' : ''}`}>
-    <div className="diagnostics__rowTop"><span className={`diagnostics__level diagnostics__level--${level.toLowerCase()}`}><span aria-hidden="true">{level === 'ERROR' ? '●' : '▲'}</span> {level}</span><time dateTime={entry.time}>{new Date(entry.time).toLocaleString()}</time><span className="diagnostics__module">{entry.module || 'unknown module'}</span>{entry.previous_session && <span className="diagnostics__previous">Previous session</span>}</div>
+    <div className="diagnostics__rowTop"><span className={`diagnostics__level diagnostics__level--${level.toLowerCase()}`}><span aria-hidden="true">{level === 'ERROR' ? '●' : '▲'}</span> {level}</span><time dateTime={entry.time}>{new Date(entry.time).toLocaleString()}</time><span className="diagnostics__module">{entry.module || 'module not reported'}</span>{entry.previous_session && <span className="diagnostics__previous">Previous session</span>}</div>
     <p>{entry.message}</p>
     {(entry.error_type || entry.cause) && <p className="diagnostics__cause">{entry.error_type}{entry.error_type && entry.cause ? ': ' : ''}{entry.cause}</p>}
     {entry.operation_id && <div className="diagnostics__operation">Operation <code>{entry.operation_id}</code> <CopyDiagnosticButton text={entry.operation_id} label="Copy" description={`Copy operation ID ${entry.operation_id}`} /></div>}
@@ -29,7 +29,7 @@ function DiagnosticRow({ entry }: { readonly entry: DiagnosticEntry }) {
 }
 export function DiagnosticsSection({ reply, error, unseen, client, active }: { readonly reply: HostDiagnosticsReply | null; readonly error: string | null; readonly unseen: number; readonly client: import('../bridge/client').HostClient; readonly active: boolean }) {
   return <section className="adminView__section diagnostics" aria-labelledby="admin-diagnostics-heading">
-    <header className="adminView__pageHeader"><h1 id="admin-diagnostics-heading">Diagnostics</h1><p>Recent host observations and build identity. A missing value stays unknown.</p></header>
+    <header className="adminView__pageHeader"><h1 id="admin-diagnostics-heading">Diagnostics</h1><p>Recent host observations and build identity. A missing value is shown as not reported.</p></header>
     <div className="diagnostics__mounts">
       <RecentProblemsPanel reply={reply} error={error} />
       <BuildIdentityPanel reply={reply} error={error} />

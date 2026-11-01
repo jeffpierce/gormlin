@@ -13,7 +13,7 @@ export interface RecoveryPanelProps {
   readonly onAdopted?: () => Promise<void>;
 }
 function shortId(value: string | undefined): string {
-  return value === undefined ? 'unknown attempt' : value.length > 12 ? `${value.slice(0, 8)}…${value.slice(-3)}` : value;
+  return value === undefined ? 'attempt not reported' : value.length > 12 ? `${value.slice(0, 8)}…${value.slice(-3)}` : value;
 }
 function actionAvailable(attempt: RecoveryAttemptView, action: RecoveryAttemptView['available_actions'][number]): boolean {
   return Array.isArray(attempt.available_actions) && attempt.available_actions.includes(action);

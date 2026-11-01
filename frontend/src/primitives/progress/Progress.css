@@ -29,7 +29,7 @@
   background: var(--progress-fill);
 }
 
-.progress__track--unknown {
+.progress__track--indeterminate {
   background-color: var(--progress-track);
   background-image: repeating-linear-gradient(
     135deg,
@@ -55,7 +55,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .progress__track--unknown {
+  .progress__track--indeterminate {
     animation: none;
   }
 }
@@ -71,7 +71,7 @@
     border-inline-end: 2px solid Canvas;
   }
 
-  .progress__track--unknown {
+  .progress__track--indeterminate {
     background-color: Canvas;
     background-image: repeating-linear-gradient(
       135deg,

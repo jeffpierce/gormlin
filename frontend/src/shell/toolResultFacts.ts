@@ -32,7 +32,7 @@ function requestFor(name: string, args: Row | null): Row | null {
   return name === 'palace' ? row(args?.request) : args;
 }
 
-function actionFor(name: string, args: Row | null, request: Row | null, rawResult?: string, status: 'running' | 'done' | 'error' | 'unknown' = 'unknown'): string {
+function actionFor(name: string, args: Row | null, request: Row | null, rawResult?: string, status: 'running' | 'done' | 'error' | 'unobserved' = 'unobserved'): string {
   const action = text(request, 'action');
   if (name === 'exec') return 'Ran command';
   if (name === 'web_search') return 'Searched the web';
@@ -205,7 +205,7 @@ function specificResult(name: string, action: string, rows: Row[], rawArguments?
     const command = rows.find((item) => item.state !== undefined && item.action !== undefined);
     if (inspection) {
       const state = text(inspection, 'state'); const reason = text(inspection, 'reason');
-      return `Worker state: ${state || 'unknown'}${inspection.live === true ? ', currently live' : inspection.live === false ? ', not currently live' : ''}${reason ? ` · ${short(reason, 65)}` : ''}`;
+      return `Worker state: ${state || 'not reported'}${inspection.live === true ? ', currently live' : inspection.live === false ? ', not currently live' : ''}${reason ? ` · ${short(reason, 65)}` : ''}`;
     }
     if (command) {
       const result = row(command.result); const issued = result?.issued === true; const terminal = result?.terminal_observed === true;
@@ -248,7 +248,7 @@ function specificResult(name: string, action: string, rows: Row[], rawArguments?
   if (count !== null) return `${count} ${count === 1 ? 'item' : 'items'} returned`;
   return '';
 }
-export function describeToolAction(name: string, rawArguments: unknown, rawResult?: string, status: 'running' | 'done' | 'error' | 'unknown' = 'unknown'): string {
+export function describeToolAction(name: string, rawArguments: unknown, rawResult?: string, status: 'running' | 'done' | 'error' | 'unobserved' = 'unobserved'): string {
   if (name === 'ask_user') return describeAskUserAction(rawResult);
   if (name === 'browser') return describeBrowserAction(rawArguments, rawResult);
   if (name === 'dag') { const action = describeJobsSystemAction(rawArguments, rawResult); if (action) return action; }

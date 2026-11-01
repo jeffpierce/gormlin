@@ -92,7 +92,7 @@ export function useStageRect(): UseStageRectResult {
       if (lastPostedRef.current === signature) lastPostedRef.current = '';
       recordDiagnosticMetadata('browser.stage-rect.send-failed', {
         visible: payload.visible, mounted: node !== null, reason,
-        error_code: error !== null && typeof error === 'object' && 'code' in error && typeof error.code === 'string' ? error.code : 'unknown',
+        error_code: error !== null && typeof error === 'object' && 'code' in error && typeof error.code === 'string' ? error.code : 'not_reported',
       });
     });
   }, [client]);

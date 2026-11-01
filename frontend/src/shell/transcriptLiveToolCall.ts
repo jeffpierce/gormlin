@@ -44,12 +44,12 @@ export function mergeLiveToolCallStart(rows: ShellMessage[], indexes: ReadonlyMa
   return true;
 }
 
-/** A completed event supplies the exact observed result, error, or unknown state. */
+/** A completed event supplies the exact observed result, error, or unobserved state. */
 export function withLiveToolCallOutcome(
   message: ShellMessage,
   toolCallId: string,
   patch: {
-    status: 'done' | 'error' | 'unknown';
+    status: 'done' | 'error' | 'unobserved';
     result?: string;
     errorMessage?: string;
     durationMs?: number;

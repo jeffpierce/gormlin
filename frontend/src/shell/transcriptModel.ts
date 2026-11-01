@@ -18,7 +18,7 @@ export type { ToolResultArtifactRef, ToolResultBlock } from './transcriptToolRes
  * live-tool-call row carries one tool invocation as it is actually observed
  * arriving over the stream — tool.started mints it at 'running', tool.progress
  * updates `note` in place, tool.completed flips `status` to 'done' | 'error'
- * and a lost/terminal stream marks it 'unknown' without claiming remote failure.
+ * and a lost/terminal stream marks it 'unobserved' without claiming remote failure.
  * with whatever the event actually carried (never an invented result). */
 export type ShellToolCall =
   | { readonly kind: 'typed-error'; readonly code: string; readonly message: string; readonly causeType?: string; readonly cause?: TypedFailureCause; readonly references?: TypedFailureReferences; readonly historical?: boolean; readonly occurrences?: ConversationNotice['occurrences'] }
@@ -31,7 +31,7 @@ export type ShellToolCall =
       readonly action?: string;
       readonly target?: string;
       readonly statusCard?: boolean;
-      readonly status: 'running' | 'done' | 'error' | 'unknown';
+      readonly status: 'running' | 'done' | 'error' | 'unobserved';
       readonly note?: string;
       readonly result?: string;
       readonly errorMessage?: string;

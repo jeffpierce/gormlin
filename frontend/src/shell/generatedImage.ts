@@ -29,11 +29,11 @@ export function generatedImageInfo(value: unknown): GeneratedImageInfo | undefin
   if (row === null) return undefined;
   const failure = objectValue(row.failure ?? row.Failure);
   return {
-    tool: text(row.tool ?? row.Tool, 64) ?? 'unknown', model: text(row.model ?? row.Model, 128) ?? '',
+    tool: text(row.tool ?? row.Tool, 64) ?? 'not_reported', model: text(row.model ?? row.Model, 128) ?? '',
     generator: text(row.generator ?? row.Generator, 128), accountId: text(row.account_id ?? row.AccountID, 256),
     revisedPrompt: text(row.revised_prompt ?? row.RevisedPrompt), size: text(row.size ?? row.Size, 32),
     quality: text(row.quality ?? row.Quality, 32), width: count(row.width ?? row.Width), height: count(row.height ?? row.Height),
-    failure: failure === null ? undefined : { code: text(failure.code ?? failure.Code, 64) ?? 'unknown', message: text(failure.message ?? failure.Message, 400) ?? 'The image was not generated.' },
+    failure: failure === null ? undefined : { code: text(failure.code ?? failure.Code, 64) ?? 'not_reported', message: text(failure.message ?? failure.Message, 400) ?? 'The image was not generated.' },
   };
 }
 

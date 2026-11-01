@@ -50,7 +50,7 @@ export function composerPickerEvents(options: readonly ComposerModelOption[], vi
       options_shown_top: top.length, top_ids: topIds.text, top_omitted: topIds.omitted,
       options_in_more: rows.length - top.length, sort_basis: sortBasis(rows),
       image_input_accepted: images('accepted'), image_input_not_accepted: images('not_accepted'),
-      image_input_unknown: images('unknown') } });
+      image_input_not_reported: images('not_reported') } });
   }
   const real = options.find((option) => selected && option.routeModel && !option.key.startsWith('saved:')
     && sameRouteModelSelection(option.routeModel, selected));

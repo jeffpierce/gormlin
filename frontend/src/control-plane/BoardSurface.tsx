@@ -51,7 +51,7 @@ export function BoardSurface({ active, plane, client, onOpenConversation, onOpen
   const assigned = new Set(run?.tasks.map((task) => task.spec.standing_agent_id));
   const unboundTasks = run?.tasks.filter((task) => !agents.some((agent) => agent.standing_agent_id === task.spec.standing_agent_id)) ?? [];
   const stopDisabled = !run || Boolean(plane.error) || ['completed', 'failed', 'cancelled'].includes(run.state)
-    || run.stop_requested !== false || plane.stopPending || Boolean(plane.uncertainStop);
+    || run.stop_requested !== false || plane.stopPending || Boolean(plane.unansweredStop);
   const completion = progress && progress.total > 0 ? Math.round((progress.completed / progress.total) * 100) : undefined;
   const tally: readonly (readonly [string, number, string])[] = progress ? ([
     ['Active', progress.active, 'running'], ['Held', progress.held, 'holding'],

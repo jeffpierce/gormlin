@@ -22,7 +22,7 @@ const message = (cause: unknown): string => {
   return 'The policy park host reply was unavailable.';
 };
 const definitiveCodes = new Set(['ERR-PROTOCOL-UNQUALIFIED', 'ERR-CONVERSATION-ACTION-CONFLICT', 'ERR-CONVERSATION-BUSY', 'ERR-CONFIG-STALE', 'ERR-CONFIG-INVALID', 'ERR-CONFIG-COMMAND-CONFLICT', 'ERR-REQUEST-LIMIT', 'ERR-TIME-LIMIT']);
-const uncertain = (cause: unknown): boolean => {
+const unanswered = (cause: unknown): boolean => {
   if (typeof cause !== 'object' || cause === null || Array.isArray(cause)) return true;
   const code = (cause as Record<string, unknown>).code;
   return typeof code !== 'string' || !definitiveCodes.has(code);
@@ -64,7 +64,7 @@ export function usePolicyParks(client: HostClient, active: boolean): PolicyParkC
       if (!mounted.current) return;
       setRetained(null); setMutationError(null);
     } catch (cause) {
-      if (mounted.current) { if (!uncertain(cause)) setRetained(null); setMutationError(message(cause)); }
+      if (mounted.current) { if (!unanswered(cause)) setRetained(null); setMutationError(message(cause)); }
     } finally {
       mutating.current = false;
       if (mounted.current) {

@@ -116,7 +116,7 @@ export function useBrowserAnswerPrime(options: Options) {
   }, [run, selected?.answerId, selected?.conversationId, selected?.operationId, selected?.state, completed, options.browser.state.target_id, options.browser.state.generation]);
   const selectedView = selected && views.get(selected.answerId);
   useEffect(() => {
-    if (!selected || selectedView?.status !== 'sent' || !['accepted', 'started', 'uncertain'].includes(selectedView.operationState)) return;
+    if (!selected || selectedView?.status !== 'sent' || !['accepted', 'started', 'interrupted'].includes(selectedView.operationState)) return;
     const timer = window.setInterval(() => {
       const tab = latest.current.tabs.find((item) => item.answerId === latest.current.activeAnswerId);
       if (tab) run(tab, false);

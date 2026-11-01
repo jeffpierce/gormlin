@@ -3,12 +3,12 @@ import './controlPlane.css';
 import './controlPlaneObservation.css';
 
 export function ControlPlaneStatus({ plane }: { plane: ControlPlane }) {
-  if (!plane.error && !plane.stopError && !plane.uncertainStop) return null;
+  if (!plane.error && !plane.stopError && !plane.unansweredStop) return null;
   return <div className="controlPlaneStatus">
     {plane.error && <><p role="alert">Run view is stale: {plane.error} Fresh controls are unavailable until a successful refresh.</p><button type="button" disabled={plane.loading} onClick={() => { void plane.refresh(); }}>{plane.loading ? 'Refreshing…' : 'Refresh runs'}</button></>}
     {plane.stopError && <p role="alert">Stop: {plane.stopError}</p>}
-    {plane.uncertainStop && <div role="status">
-      <p>The Stop reply is unknown for run <code>{plane.uncertainStop.run_id}</code>. Check the original command before trying another Stop.</p>
+    {plane.unansweredStop && <div role="status">
+      <p>The Stop reply was not received for run <code>{plane.unansweredStop.run_id}</code>. Check the original command before trying another Stop.</p>
       <button disabled={plane.stopPending} onClick={plane.recoverStop}>Check original Stop command</button>
     </div>}
   </div>;

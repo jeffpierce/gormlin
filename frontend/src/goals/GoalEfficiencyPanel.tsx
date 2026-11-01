@@ -224,7 +224,7 @@ export function GoalEfficiencyPanel({ client, goal, scope, onClose }: Props) {
             <option key={item.acceptance_id} value={item.acceptance_id}>{item.summary ?? item.acceptance_id} · {item.goal_id} · r{item.goal_revision}</option>)}
         </select>
       </label>
-      {selectedPrior && <p>Accepting this completion will link and include the full prior workload: goal {selectedPrior.goal_id}, revision {selectedPrior.goal_revision}, spec {selectedPrior.spec_digest}, receipt {selectedPrior.completion_receipt_id ?? 'unknown'}.</p>}
+      {selectedPrior && <p>Accepting this completion will link and include the full prior workload: goal {selectedPrior.goal_id}, revision {selectedPrior.goal_revision}, spec {selectedPrior.spec_digest}, receipt {selectedPrior.completion_receipt_id ?? 'none'}.</p>}
       <button type="button" className="goals__button" disabled={!completed || !acceptScope.trim() || !acceptComplexity.trim() || !summary.trim() || !refs(acceptEvidence).length} onClick={accept}>Accept this completion</button>
     </fieldset>
     <fieldset disabled={busy} className="goals__efficiency-form">

@@ -25,7 +25,7 @@ function exactScope(accountKey: string, start: string, end: string) {
   };
 }
 
-function numberText(value: number | null): string { return value === null ? 'unknown' : value.toLocaleString(); }
+function numberText(value: number | null): string { return value === null ? 'not reported' : value.toLocaleString(); }
 
 function utcTimestamp(value: string): string {
   const timestamp = new Date(value);
@@ -77,7 +77,7 @@ function ComparisonResult({ result }: { readonly result: SubscriptionPeriodCompa
       Local usage scan {result.local_usage_scan_complete ? 'completed' : 'incomplete'} at {new Date(result.usage_captured_at).toLocaleString()} (usage revision {result.usage_revision}).
       {' '}{result.local_observation_limitation}
     </p>
-    <p>{result.observed_attempts.toLocaleString()} matching local attempt(s): {result.complete_attempts} complete, {result.partial_attempts} partial, {result.unknown_attempts} unknown.</p>
+    <p>{result.observed_attempts.toLocaleString()} matching local attempt(s): {result.complete_attempts} complete, {result.partial_attempts} partial, {result.unknown_attempts} not reported.</p>
     {result.mismatched_vendor_attempts > 0 && <p>Excluded {result.mismatched_vendor_attempts} account row(s) whose recorded vendor did not match the selected provider.</p>}
     {result.mismatched_account_attempts > 0 && <p>Excluded {result.mismatched_account_attempts} row(s) whose retained selected account disagreed with the exact requested account.</p>}
     <dl>
@@ -94,7 +94,7 @@ function ComparisonResult({ result }: { readonly result: SubscriptionPeriodCompa
           <strong>{item.known_subtotal} {item.currency}</strong> known subtotal · {item.priced_attempts} attempt(s) priced in part or full.
           <p>Counterfactual tier: {item.service_tier || 'unspecified'} ({item.service_tier_basis || 'basis unavailable'}).</p>
           <p>Exact retained pricing snapshot(s): {item.pricing_snapshot_ids.map((id) => <code key={id}>{id} </code>)}</p>
-          <p>{item.complete_amount_attempts} complete amounts · {item.partial_amount_attempts} partial amounts · {item.unknown_amount_attempts} unknown amounts.</p>
+          <p>{item.complete_amount_attempts} complete amounts · {item.partial_amount_attempts} partial amounts · {item.unknown_amount_attempts} amounts not reported.</p>
         </li>
       ))}</ul>}
     <h5>Actual fixed subscription charge</h5>

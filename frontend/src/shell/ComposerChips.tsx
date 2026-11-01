@@ -72,7 +72,7 @@ export function EffortChipSelect({ level, effective, source, options, disabled, 
   const effectiveOption = options.find((option) => option.value === effective);
   const disabledReason = options.length === 1 ? options[0].disabledReason : undefined;
   const disabledLabel = disabledReason ? effortLabel(options[0]) : undefined;
-  const effectiveLabel = effectiveOption ? effortLabel(effectiveOption) : effective === null || effective === '' ? 'unknown' : effortLevelLabel(effective);
+  const effectiveLabel = effectiveOption ? effortLabel(effectiveOption) : effective === null || effective === '' ? 'not reported' : effortLevelLabel(effective);
   const kindLabel = options[0]?.value === NO_EFFORT_VALUE ? 'Effort' : 'Thinking';
   const note = (effectiveOption ?? options[0])?.note;
   const noteText = note ? ` ${note}` : '';
