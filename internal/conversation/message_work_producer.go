@@ -31,7 +31,7 @@ func (s *Store) OpenMessageWorkProducer(ctx, lifetime context.Context, operation
 func readMessageWorkResource(ctx context.Context, operationID seam.OpaqueID) (identity seam.WorkProducerIdentity, accepted seam.Accepted, err error) {
 	in, ok := dispatchIntentFor(string(operationID))
 	if !ok {
-		return identity, accepted, producerUnavailable("message_producer_operation_unknown")
+		return identity, accepted, producerUnavailable("message_operation_not_in_process")
 	}
 	conversationID := seam.OpaqueID(in.ConversationID)
 	if len(in.AcceptedJSON) > maxJournalPayload {

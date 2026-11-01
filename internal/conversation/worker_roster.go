@@ -92,10 +92,7 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 			}
 			producer, identity, _, openErr := s.OpenMessageWorkProducer(ctx, ctx, admission.Producer.ResourceID)
 			if openErr != nil {
-				missing, missingErr := false, error(nil)
-				if errors.Is(openErr, errNotFound) {
-					missing, missingErr = workerRosterProducerResourceMissing(ctx, principal, admission)
-				}
+				missing, missingErr := workerRosterProducerResourceMissing(ctx, principal, admission)
 				if missingErr != nil {
 					return seam.WorkerRosterPage{}, missingErr
 				}
@@ -108,11 +105,9 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 				}
 				if inv.Invocation.Result != nil {
 					projectRosterTerminal(&row, inv.Invocation.Result, inv.Invocation.TerminalAt)
-				} else {
-					row.State = seam.WorkerRosterUnknown
-					row.Reason = "no_live_observation"
+				} else if err := s.projectRosterJob(&row); err != nil {
+					return seam.WorkerRosterPage{}, err
 				}
-				observeRosterActivity(ctx, s, &row)
 				projectRosterOperatorStop(&row, inv.Invocation.Result, operatorStop, row.RolloverCommandID, true)
 				page.Rows = append(page.Rows, row)
 				continue
@@ -143,10 +138,7 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 		} else if isWorkInvocationMissing(invErr) {
 			producer, identity, _, openErr := s.OpenMessageWorkProducer(ctx, ctx, admission.Producer.ResourceID)
 			if openErr != nil {
-				missing, missingErr := false, error(nil)
-				if errors.Is(openErr, errNotFound) {
-					missing, missingErr = workerRosterProducerResourceMissing(ctx, principal, admission)
-				}
+				missing, missingErr := workerRosterProducerResourceMissing(ctx, principal, admission)
 				if missingErr != nil {
 					return seam.WorkerRosterPage{}, missingErr
 				}
@@ -159,9 +151,8 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 				}
 				if stop != nil {
 					projectRosterPreAdmissionStop(&row, stop)
-				} else {
-					row.State = seam.WorkerRosterUnknown
-					row.Reason = "producer_resource_missing"
+				} else if err := s.projectRosterJob(&row); err != nil {
+					return seam.WorkerRosterPage{}, err
 				}
 				page.Rows = append(page.Rows, row)
 				continue
