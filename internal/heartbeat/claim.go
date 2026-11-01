@@ -101,6 +101,7 @@ func (s *Store) ClaimDue(_ context.Context, principal seam.OpaqueID, cmd seam.He
 	previous := *schedule
 	schedule.NextDueAt = nextDue.UTC()
 	schedule.LastDueSequence, schedule.LastOccurrenceID, schedule.LastHoldReason, schedule.UpdatedAt = o.DueSequence, o.OccurrenceID, o.HoldReason, now
+	schedule.LastWakeOriginID, schedule.LastEnrollmentSequence, schedule.LastResolution = "", 0, ""
 	if err = s.persistLocked(); err != nil {
 		*schedule = previous
 		return out, err
