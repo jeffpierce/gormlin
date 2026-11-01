@@ -72,6 +72,7 @@ func materializeFS(ctx context.Context, fsys fs.FS, dataRoot string, log *slog.L
 			return "", "", fmt.Errorf("assets: existing content-addressed folder does not match bundle: %w", verifyErr)
 		}
 		logReceipt(ctx, logWith, fileCount, totalBytes, hashHex, absFolder, false, start)
+		pruneOtherBundles(ctx, logWith, uiRoot, hashHex[:12])
 		return absFolder, hashHex, nil
 	} else if !errors.Is(statErr, fs.ErrNotExist) {
 		logWith.ErrorContext(ctx, "assets.materialize",
@@ -114,6 +115,7 @@ func materializeFS(ctx context.Context, fsys fs.FS, dataRoot string, log *slog.L
 	}
 
 	logReceipt(ctx, logWith, fileCount, totalBytes, hashHex, absFolder, created, start)
+	pruneOtherBundles(ctx, logWith, uiRoot, hashHex[:12])
 	return absFolder, hashHex, nil
 }
 
