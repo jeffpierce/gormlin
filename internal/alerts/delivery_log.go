@@ -1,0 +1,145 @@
+package alerts
+
+import (
+	"encoding/json"
+	"strings"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// The alert delivery home: alerts/<YYYY-MM>.jsonl under the data root, append
+// only, one line per delivery attempt outcome (written like usage/<YYYY-MM>.jsonl).
+// The delivery state of an event on a channel is the last line for the pair;
+// the maps in Store are views built from these lines.
+const (
+	deliveryLogDir = "alerts"
+	// maxDeliveryLogMonths and maxDeliveryLogLines bound the boot replay.
+	maxDeliveryLogMonths = 24
+	maxDeliveryLogLines  = 200000
+)
+
+type deliveryLine struct {
+	EventID   string              `json:"event_id"`
+	EventKind seam.AlertEventKind `json:"event_kind"`
+	Channel   seam.AlertChannel   `json:"channel"`
+	State     string              `json:"state"`
+	RemoteID  string              `json:"remote_id,omitempty"`
+	Cause     string              `json:"cause,omitempty"`
+	At        time.Time           `json:"at"`
+}
+
+func deliveryLogPath(at time.Time) string {
+	return deliveryLogDir + "/" + at.UTC().Format("2006-01") + ".jsonl"
+}
+
+// appendDeliveryLine makes one outcome durable. The caller holds s.mu, which
+// serializes the writes of this file.
+func (s *Store) appendDeliveryLine(line deliveryLine) error {
+	path := deliveryLogPath(line.At)
+	if err := s.homes.Files.AppendJSONL(path, line); err != nil {
+		s.log.Error("alerts delivery line not written", "module", "alerts", "path", path, "event_id", line.EventID,
+			"channel", line.Channel, "state", line.State, "decision", "not_written", "cause", err.Error())
+		return err
+	}
+	s.log.Info("alerts delivery line written", "module", "alerts", "receipt", true, "path", path, "event_id", line.EventID,
+		"event_kind", line.EventKind, "channel", line.Channel, "state", line.State, "remote_id_present", line.RemoteID != "", "cause", line.Cause)
+	return nil
+}
+
+// loadDeliveryLog folds every line into the delivery views, once per process,
+// oldest first. A Discord event still pending in the log lost its retry with
+// the process that ended, so it becomes interrupted, and that is written.
+func (s *Store) loadDeliveryLog() {
+	s.loadOnce.Do(func() {
+		names, err := s.homes.Files.List(deliveryLogDir, ".jsonl")
+		if err != nil {
+			s.log.Error("alerts delivery log unreadable", "module", "alerts", "path", deliveryLogDir, "decision", "skipped", "cause", err.Error())
+			return
+		}
+		if len(names) > maxDeliveryLogMonths {
+			s.log.Warn("alerts delivery log: older month files not loaded", "module", "alerts", "files", len(names),
+				"loaded", maxDeliveryLogMonths, "bound", maxDeliveryLogMonths)
+			names = names[len(names)-maxDeliveryLogMonths:]
+		}
+		kinds := map[string]seam.AlertEventKind{}
+		total, bad := 0, 0
+		for _, name := range names {
+			if !strings.HasSuffix(name, ".jsonl") || total >= maxDeliveryLogLines {
+				continue
+			}
+			path := deliveryLogDir + "/" + name
+			err := s.homes.Files.ReadJSONL(path, func(raw []byte) error {
+				if total >= maxDeliveryLogLines {
+					return nil
+				}
+				var line deliveryLine
+				if err := json.Unmarshal(raw, &line); err != nil || line.EventID == "" {
+					bad++
+					s.log.Warn("alerts delivery line unreadable", "module", "alerts", "path", path, "decision", "skipped")
+					return nil
+				}
+				total++
+				kinds[deliveryKey(line.EventID, line.Channel)] = line.EventKind
+				s.foldDeliveryLine(line)
+				return nil
+			})
+			if err != nil {
+				s.log.Error("alerts delivery month unreadable", "module", "alerts", "path", path, "decision", "stopped_file", "cause", err.Error())
+			}
+		}
+		if total >= maxDeliveryLogLines {
+			s.log.Warn("alerts delivery log: line bound reached", "module", "alerts", "bound", maxDeliveryLogLines)
+		}
+		interrupted := s.interruptPendingDiscord(kinds)
+		s.log.Info("alerts delivery log loaded", "module", "alerts", "receipt", true, "files", len(names), "lines", total,
+			"unreadable", bad, "pending_interrupted", interrupted)
+	})
+}
+
+func (s *Store) foldDeliveryLine(line deliveryLine) {
+	at := line.At.UTC().Format(time.RFC3339Nano)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := deliveryKey(line.EventID, line.Channel)
+	d, ok := s.deliveries[key]
+	if !ok {
+		d = &deliveryState{Created: at}
+		s.deliveries[key] = d
+	}
+	d.State, d.LastError, d.Delivered = line.State, line.Cause, ""
+	if line.State == "failed" || line.State == "interrupted" {
+		d.Attempts++
+	}
+	if line.State == "delivered" {
+		d.Delivered = at
+	}
+	if line.Channel == seam.AlertDiscord {
+		s.discord[line.EventID] = &discordPin{State: line.State, RemoteID: line.RemoteID, LastError: line.Cause, UpdatedAt: at}
+	}
+}
+
+func (s *Store) interruptPendingDiscord(kinds map[string]seam.AlertEventKind) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for key, d := range s.deliveries {
+		eventID, channel, _ := strings.Cut(key, "\x00")
+		if channel != string(seam.AlertDiscord) || d.State != "pending" {
+			continue
+		}
+		cause := "The Discord notification was still pending when Gormlin stopped and was not retried after the restart."
+		if d.LastError != "" {
+			cause = d.LastError + " (pending when Gormlin stopped; not retried after the restart)"
+		}
+		now := time.Now().UTC()
+		_ = s.appendDeliveryLine(deliveryLine{EventID: eventID, EventKind: kinds[key], Channel: seam.AlertDiscord, State: "interrupted", Cause: cause, At: now})
+		d.State, d.LastError = "interrupted", cause
+		d.Attempts++
+		if pin, ok := s.discord[eventID]; ok {
+			pin.State, pin.LastError, pin.UpdatedAt = "interrupted", cause, now.Format(time.RFC3339Nano)
+		}
+		n++
+	}
+	return n
+}

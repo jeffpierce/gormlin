@@ -52,6 +52,13 @@ func (s *Store) recordDiscordDelivery(observed seam.DiscordDelivery) error {
 			return err
 		}
 	}
+	if observed.Status == "failed" || observed.Status == "interrupted" || observed.Status == "pending" {
+		// A failed or held attempt is a durable fact too, so the history shows
+		// it after a restart.
+		if err := appendDiscordAttemptLine(saved, observed.AttemptID, observed.Status, observed.Cause); err != nil {
+			return err
+		}
+	}
 	for _, id := range observed.RemoteMessageIDs {
 		st.messages[discordRouteKey{string(saved.Destination.IntegrationID), saved.Destination.BotID, saved.Destination.DMChannelID, id}] =
 			discordRoute{conversation: saved.ConversationID, attachment: saved.AttachmentID}

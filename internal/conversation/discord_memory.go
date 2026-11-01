@@ -46,6 +46,9 @@ type discordRecord struct {
 	delivery seam.DiscordDelivery
 	attempts []seam.DiscordDeliveryAttemptReceipt
 	created  time.Time
+	// rebuilt marks a row restored from the transcript at start; its rendered
+	// chunks are not kept.
+	rebuilt bool
 }
 
 type discordMemory struct {

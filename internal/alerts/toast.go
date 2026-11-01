@@ -136,13 +136,13 @@ func (d *ToastDelivery) deliver(ctx context.Context) {
 			continue
 		}
 		if !enabled {
-			_ = d.store.RecordDelivery(ctx, event.ID, seam.AlertOSToast, "skipped_disabled", "")
+			_ = d.store.RecordDelivery(ctx, event, seam.AlertOSToast, "skipped_disabled", "")
 			continue
 		}
 		if up, reason := d.sinkState(); !up {
 			// Recorded so the event is not toasted late, after the operator
 			// re-enables notifications; the cause travels with the record.
-			_ = d.store.RecordDelivery(ctx, event.ID, seam.AlertOSToast, "skipped_disabled", reason)
+			_ = d.store.RecordDelivery(ctx, event, seam.AlertOSToast, "skipped_disabled", reason)
 			d.log.Warn("alerts toast not delivered", "module", "alerts", "receipt", true,
 				"event_id", event.ID, "event_kind", event.EventKind, "hold_id", event.HoldID,
 				"operation_id", event.OperationID, "error_type", "native_sink_unavailable", "reason", reason)
@@ -152,7 +152,7 @@ func (d *ToastDelivery) deliver(ctx context.Context) {
 		notice := ToastNotice{Title: title, Body: body, Event: event}
 		sendErr := d.sender.Send(ctx, notice)
 		if sendErr != nil {
-			_ = d.store.RecordDelivery(ctx, event.ID, seam.AlertOSToast, "failed", sendErr.Error())
+			_ = d.store.RecordDelivery(ctx, event, seam.AlertOSToast, "failed", sendErr.Error())
 			d.log.Warn("alerts toast failed", "event_id", event.ID, "event_kind", event.EventKind,
 				"toast_tag", ToastTag(event.ID), "error_type", "native_sink", "error", sendErr.Error())
 			continue
@@ -164,7 +164,7 @@ func (d *ToastDelivery) deliver(ctx context.Context) {
 			"hold_generation", event.HoldGeneration, "toast_tag", ToastTag(event.ID),
 			"toast_group", ToastGroup, "activation_identity_bytes", len(ToastLaunchArgument(event)),
 			"activation_receiver", toastActivationReceiver(d.sender))
-		if recordErr := d.store.RecordDelivery(ctx, event.ID, seam.AlertOSToast, "delivered", ""); recordErr != nil {
+		if recordErr := d.store.RecordDelivery(ctx, event, seam.AlertOSToast, "delivered", ""); recordErr != nil {
 			d.log.Warn("alerts toast receipt failed", "event_id", event.ID, "error", recordErr.Error())
 		}
 	}

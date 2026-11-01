@@ -65,7 +65,17 @@ func applyDiscordFact(conversation seam.OpaqueID, fact string, at time.Time, val
 			}
 			out.routes++
 		}
-		if seedDiscordHistory(conversation, at, dl) {
+		if restoreDiscordHistory(conversation, at, dl, "delivered", "") {
+			out.history++
+		}
+	case factDiscordDeliveryAttempt:
+		var al discordAttemptLine
+		if err := json.Unmarshal(value, &al); err != nil {
+			slog.Warn("discord delivery attempt line unreadable", "module", "discord", "conversation_id", conversation, "cause", err.Error())
+			return out, nil
+		}
+		status, cause := restoredAttemptState(al)
+		if restoreDiscordHistory(conversation, at, al.discordDeliveredLine, status, cause) {
 			out.history++
 		}
 	case factDiscordThreadBound:
@@ -98,30 +108,6 @@ func applyDiscordFact(conversation seam.OpaqueID, fact string, at time.Time, val
 		st.mu.Unlock()
 	}
 	return out, nil
-}
-
-// seedDiscordHistory lists a delivered reply in the delivery history from its
-// transcript line. Failed and held attempts leave no line, so only delivered
-// rows come back; the rendered chunks are not kept, so a seeded row has none.
-func seedDiscordHistory(conversation seam.OpaqueID, at time.Time, dl discordDeliveredLine) bool {
-	if dl.DeliveryID == "" {
-		return false
-	}
-	st := discordState
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	if _, ok := st.deliveries[dl.DeliveryID]; ok {
-		return false
-	}
-	delivery := seam.DiscordDelivery{DeliveryID: dl.DeliveryID, EndpointID: dl.EndpointID, AttachmentID: dl.AttachmentID, ConversationID: conversation,
-		FrameID: dl.FrameID, Sequence: dl.Sequence, OperationID: dl.OperationID,
-		Destination: seam.DiscordDestination{IntegrationID: dl.IntegrationID, BotID: dl.BotID, OperatorID: dl.OperatorID, DMChannelID: dl.DMChannelID,
-			BindingRev: dl.BindingRev, ConfigRev: dl.ConfigRev},
-		ProjectionRev: dl.ProjectionRev, ThroughSequence: dl.ThroughSequence, Chunks: []seam.DiscordRenderChunk{},
-		RemoteMessageIDs: append([]string{}, dl.RemoteMessageIDs...), Status: "delivered", AttemptID: dl.AttemptID,
-		AttemptedAt: at, CreatedAt: at, UpdatedAt: at}
-	st.deliveries[dl.DeliveryID] = &discordRecord{delivery: delivery, attempts: []seam.DiscordDeliveryAttemptReceipt{}, created: at}
-	return true
 }
 
 func appendDiscordFactLine(conversation seam.OpaqueID, fact string, value any) error {
