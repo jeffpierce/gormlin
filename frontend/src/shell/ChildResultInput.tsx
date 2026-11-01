@@ -76,7 +76,7 @@ function statusFor(outcome: ChildOutcome) {
   if (outcome === 'failed') return stateFor('failed');
   if (outcome === 'cancelled') return stateFor('cancelled');
   if (outcome === 'held') return stateFor('holding');
-  return stateFor('failed');
+  return stateFor('interrupted');
 }
 
 function responseText(value: unknown): string | null {
@@ -130,7 +130,7 @@ function WorkerResultRow({ observation, onOpen, parentConversationId, parentMess
   readonly parentMessageId?: string;
 }) {
   const status = statusFor(observation.outcome);
-  const word: string = observation.outcome === 'uncertain' ? 'interrupted' : status.word;
+  const word: string = status.word;
   const hasReply = observation.response !== undefined && responseText(observation.response) !== null;
   const [expanded, setExpanded] = useState(hasReply);
   const summary = observedSummary(observation);

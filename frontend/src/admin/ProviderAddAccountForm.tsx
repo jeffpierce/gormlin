@@ -39,7 +39,7 @@ export function ProviderAddAccountForm({ account, onDone }: { readonly account: 
   const panelOpen = setup.panel !== 'none' || account.codexInstall.panelOpen;
   const guidance = account.keyGuidance ? providerKeyGuidance[account.keyGuidance] : undefined;
   const keyProvider = account.apiKeyProvider;
-  const keyStatus = keyProvider === undefined ? 'unknown' : account.apiKeys.status(keyProvider);
+  const keyStatus = keyProvider === undefined ? 'idle' : account.apiKeys.status(keyProvider);
   // Connect owns the pasted-key enrollment in one action.
   const rowControls = screen.controls.filter((control) => control !== 'continue' && control !== 'verify-key');
 
@@ -101,7 +101,8 @@ export function ProviderAddAccountForm({ account, onDone }: { readonly account: 
         disabled={account.connecting || keyStatus === 'connecting'}
         value={account.apiKeys.value(keyProvider)} onChange={(event) => account.apiKeys.setValue(keyProvider, event.target.value)} />
       <span role="status"><StatusIndicator state={stateFor(keyStatus === 'connected' ? 'healthy'
-        : keyStatus === 'failed' ? 'failed' : keyStatus === 'connecting' ? 'loading' : 'unknown')} /></span>
+        : keyStatus === 'failed' ? 'failed' : keyStatus === 'connecting' || keyStatus === 'confirming' ? 'loading'
+        : keyStatus === 'interrupted' ? 'interrupted' : 'empty')} /></span>
     </div>}
 
     {account.connectHold && <p className="providerAccounts__cause" role="status">

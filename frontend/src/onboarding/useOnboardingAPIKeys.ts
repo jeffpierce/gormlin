@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { OnboardingAPIKeyReply, OnboardingAPIKeyRequest, APIKeyProvider } from '../bridge/onboardingAPIKeyWire';
 import { connectionCancelLine, type ProviderConnectionCancelReply } from '../bridge/providerConnectionCancel';
 export type APIKeyMetadata = Omit<OnboardingAPIKeyRequest, 'secret'>;
-export type APIKeyStatus = 'unknown' | 'connecting' | 'connected' | 'uncertain' | 'failed';
+export type APIKeyStatus = 'idle' | 'connecting' | 'connected' | 'confirming' | 'interrupted' | 'failed';
 export type APIKeyConnector = (request: OnboardingAPIKeyRequest) => Promise<OnboardingAPIKeyReply>;
 type CancelConnection = (commandID: string) => Promise<ProviderConnectionCancelReply>;
 type KeyRecord = {
@@ -122,14 +122,14 @@ export function useOnboardingAPIKeys(connect: APIKeyConnector | undefined, fresh
                         publish({
                             ...recordsRef.current, [provider]: {
                                 request,
-                                status: cancelled.current.has(provider) ? 'uncertain' : 'failed', error: messageOf(cause)
+                                status: cancelled.current.has(provider) ? 'interrupted' : 'failed', error: messageOf(cause)
                             }
                         });
                         throw cause;
                     }
                     publish({
                         ...recordsRef.current, [provider]: {
-                            request, status: 'uncertain', error: messageOf(cause)
+                            request, status: 'confirming', error: messageOf(cause)
                         }
                     });
                     await new Promise<void>(resolve => {
@@ -169,7 +169,7 @@ export function useOnboardingAPIKeys(connect: APIKeyConnector | undefined, fresh
     }, [cancelConnection, publish, wake]);
     return {
         value: (provider: APIKeyProvider) => values[provider] ?? '', setValue,
-        status: (provider: APIKeyProvider) => records[provider]?.status ?? 'unknown',
+        status: (provider: APIKeyProvider) => records[provider]?.status ?? 'idle',
         reply: (provider: APIKeyProvider) => records[provider]?.reply,
         request: (provider: APIKeyProvider) => records[provider]?.request,
         error: (provider: APIKeyProvider) => records[provider]?.error, connect: connectKey, cancel: cancelKey

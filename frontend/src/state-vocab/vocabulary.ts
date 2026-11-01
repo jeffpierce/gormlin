@@ -33,7 +33,7 @@ export const SECTION_9_6_KINDS = [
   'unavailable',
   'reconnecting',
   'creating',
-  'unknown',
+  'interrupted',
   'zero-usage-progress',
 ] as const satisfies readonly Section96StateKind[];
 
@@ -93,7 +93,7 @@ export const STATE_VOCABULARY = {
   unavailable: { kind: 'unavailable', shapeGlyphId: 'x-disc', ...ERROR, word: 'unavailable' },
   reconnecting: { kind: 'reconnecting', shapeGlyphId: 'bullseye', ...ACTIVITY, word: 'reconnecting' },
   creating: { kind: 'creating', shapeGlyphId: 'bullseye', ...ACTIVITY, word: 'creating' },
-  unknown: { kind: 'unknown', shapeGlyphId: 'hollow-circle', ...NEUTRAL, word: 'unknown' },
+  interrupted: { kind: 'interrupted', shapeGlyphId: 'warning-triangle', ...WARNING, word: 'interrupted' },
   'zero-usage-progress': {
     kind: 'zero-usage-progress',
     shapeGlyphId: 'hollow-circle',
@@ -132,11 +132,11 @@ export type TemporarilyDegradedState = StateOf<'temporarily-degraded'>;
 export type UnavailableState = StateOf<'unavailable'>;
 export type ReconnectingState = StateOf<'reconnecting'>;
 export type CreatingState = StateOf<'creating'>;
-export type UnknownState = StateOf<'unknown'>;
+export type InterruptedState = StateOf<'interrupted'>;
 export type ZeroUsageProgressState = StateOf<'zero-usage-progress'>;
 export type HealthyState = StateOf<'healthy'>;
 
-/** No named packet state was left undefined; unknown facts use the unknown state. */
+/** No named packet state was left undefined; each state names what was observed. */
 export const PENDING_VOCABULARY_ENTRIES = [] as const;
 
 /**

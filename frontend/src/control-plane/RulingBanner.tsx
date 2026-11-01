@@ -10,7 +10,7 @@ export function RulingBanner({ model }: { readonly model: RulingBannerState }) {
     model.stale ? 'observation is stale' : undefined,
   ].filter(Boolean).join(' · ');
   return <div className="layout__holds-banner" role="status">
-    <StatusIndicator state={stateFor(model.stale ? 'unknown' : 'holding')} showWord={false} />
+    <StatusIndicator state={stateFor(model.stale ? 'stale' : 'holding')} showWord={false} />
     <span className="layout__holds-text">{model.observed ? `${model.stale ? 'Last observed: ' : ''}${count} waiting` : 'Rulings have not been observed'}{detail ? ` · ${detail}` : ''}{model.error ? ` · ${model.error}` : ''}</span>
     <button type="button" onClick={model.onRule} disabled={model.stale || model.count === 0}>Rule on it</button>
   </div>;

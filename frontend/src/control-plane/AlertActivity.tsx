@@ -53,7 +53,7 @@ export function AlertActivity({ view, loading = false, stale = false, error = nu
     return <section className="alertsCeilings__block alertActivity" aria-labelledby="alert-activity-heading"><div className="alertsCeilings__sectionTitle"><span>02</span><h2 id="alert-activity-heading" tabIndex={-1}>Operator notifications</h2></div><p className="alertActivity__state"><StatusIndicator state={stateFor('loading')} /> Reading retained notifications…</p></section>;
   }
   if (!view) {
-    return <section className="alertsCeilings__block alertActivity" aria-labelledby="alert-activity-heading"><div className="alertsCeilings__sectionTitle"><span>02</span><h2 id="alert-activity-heading" tabIndex={-1}>Operator notifications</h2></div><p className="alertActivity__state"><StatusIndicator state={stateFor(error ? 'failed' : 'unknown')} /> {error ?? 'No alert snapshot has been observed.'}</p></section>;
+    return <section className="alertsCeilings__block alertActivity" aria-labelledby="alert-activity-heading"><div className="alertsCeilings__sectionTitle"><span>02</span><h2 id="alert-activity-heading" tabIndex={-1}>Operator notifications</h2></div><p className="alertActivity__state"><StatusIndicator state={stateFor(error ? 'failed' : 'no-data')} /> {error ?? 'No alert snapshot has been observed.'}</p></section>;
   }
   const events = inAppEvents(view);
   return (

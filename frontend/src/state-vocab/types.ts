@@ -20,7 +20,7 @@ export type Section96StateKind =
   | 'unavailable'
   | 'reconnecting'
   | 'creating'
-  | 'unknown'
+  | 'interrupted'
   | 'zero-usage-progress';
 
 export type StateKind =
@@ -50,7 +50,7 @@ export type ActionableBoundaryWord =
   | 'unavailable'
   | 'reconnecting'
   | 'creating'
-  | 'unknown'
+  | 'interrupted'
   | 'zero usage/progress'
   | 'healthy';
 

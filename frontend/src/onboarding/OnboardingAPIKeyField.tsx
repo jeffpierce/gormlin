@@ -16,16 +16,17 @@ interface Props {
 /** Connect in the parent connects the pasted key and route in one action. */
 export function OnboardingAPIKeyField({ provider, label, placeholder, controller, disabled, describedBy }: Props) {
   const value = controller?.value(provider) ?? '';
-  const status = controller?.status(provider) ?? 'unknown';
+  const status = controller?.status(provider) ?? 'idle';
   const busy = status === 'connecting';
   const error = controller?.error(provider);
   const wording = error ?? (busy ? 'Connecting provider…'
     : value ? 'Ready to connect'
       : status === 'connected' ? 'Provider connected'
-        : status === 'uncertain' ? 'Connection outcome is being observed'
+        : status === 'confirming' ? 'Connection outcome is being observed'
+        : status === 'interrupted' ? 'Connection was interrupted before its outcome was observed'
           : 'Paste a key, then Connect provider');
-  const state = error ? 'failed' : busy ? 'loading'
-    : status === 'connected' ? 'healthy' : 'unknown';
+  const state = status === 'interrupted' ? 'interrupted' : error ? 'failed' : busy || status === 'confirming' ? 'loading'
+    : status === 'connected' ? 'healthy' : value ? 'pending' : 'empty';
   const guidance = providerKeyGuidance[provider];
   const fieldId = 'setup-' + provider + '-connection';
   return <div className="onboarding__keyField">

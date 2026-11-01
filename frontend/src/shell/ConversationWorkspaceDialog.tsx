@@ -15,7 +15,7 @@ export function ConversationWorkspaceDialog({ client, principal, target, open, o
   const control = useConversationWorkspace(client, principal, target.scope);
   const chooseRef = useRef<HTMLButtonElement>(null);
   const canChange = control.loaded && control.selection && !control.intent && !control.busy;
-  const status = control.error ? 'holding' : control.busy || control.choosing ? 'loading' : control.saved ? 'applied' : 'unknown';
+  const status = control.error ? 'holding' : control.busy || control.choosing ? 'loading' : control.saved || control.selection ? 'applied' : 'no-data';
   const note = control.error || (control.choosing ? 'Choose a repository in the native folder picker.'
     : control.picker?.selection?.cause === 'repository_not_confirmed' ? 'The chosen folder could not be confirmed as a Git working tree.'
     : control.picker?.selection?.cause === 'workspace_path_not_absolute' ? 'The chosen folder path is not absolute.'

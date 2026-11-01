@@ -25,7 +25,7 @@ export type ConversationPhase =
   | 'denied'
   | 'reconnecting'
   | 'creating'
-  | 'unknown';
+  | 'interrupted';
 
 export interface ConversationFacts extends MeasurementFacts {
   readonly phase: ConversationPhase;
@@ -42,7 +42,7 @@ export interface JobDagFacts extends MeasurementFacts {
 
 export interface JobDagPresentation {
   readonly state: PresentationState;
-  /** Unknown means no measured progress was supplied; it is never a zero value. */
+  /** No data means no measured progress was supplied; it is never a zero value. */
   readonly progressState: PresentationState;
 }
 
@@ -54,7 +54,7 @@ export function jobDagProgressState(
   status: TaskStatusKind,
   progress: MeasuredProgress | undefined,
 ): PresentationState {
-  return progress === undefined ? stateFor('unknown') : stateFor(status, { progress });
+  return progress === undefined ? stateFor('no-data') : stateFor(status, { progress });
 }
 
 export function adaptJobDag(facts: JobDagFacts): JobDagPresentation {
@@ -71,10 +71,9 @@ export type ProviderRoutePhase =
   | 'hot-applied'
   | 'denied'
   | 'failed'
-  | 'unavailable'
-  | 'unknown';
+  | 'unavailable';
 
-export type ProviderRouteEvidence = 'unknown' | 'zero-usage-progress';
+export type ProviderRouteEvidence = 'no-data' | 'zero-usage-progress';
 
 export interface ProviderRouteFacts extends MeasurementFacts {
   readonly phase: ProviderRoutePhase;
@@ -95,7 +94,7 @@ export function providerRouteEvidenceState(
 ): PresentationState {
   return evidence === 'zero-usage-progress'
     ? stateFor('zero-usage-progress')
-    : stateFor('unknown');
+    : stateFor('no-data');
 }
 
 export function adaptProviderRoute(facts: ProviderRouteFacts): ProviderRoutePresentation {
@@ -108,8 +107,7 @@ export function adaptProviderRoute(facts: ProviderRouteFacts): ProviderRoutePres
 export type ComponentHealthPhase =
   | 'healthy'
   | 'temporarily-degraded'
-  | 'unavailable'
-  | 'unknown';
+  | 'unavailable';
 
 export interface ComponentHealthFacts extends MeasurementFacts {
   readonly phase: ComponentHealthPhase;
@@ -117,11 +115,6 @@ export interface ComponentHealthFacts extends MeasurementFacts {
 
 export function componentHealthState(facts: ComponentHealthFacts): PresentationState {
   return stateFor(facts.phase, measuredFields(facts));
-}
-
-/** Generic fallback for a caller with no classified state evidence. */
-export function unknownState(): StateOf<'unknown'> {
-  return stateFor('unknown');
 }
 
 /** Keeps adapter inputs honest without deriving a state from a mere color. */

@@ -1,7 +1,7 @@
 import type { BrowserNavigationReceiptSummary } from './transcriptModel';
 
 export interface BrowserNavigationPresentation {
-  readonly status: 'failed' | 'unknown';
+  readonly status: 'failed' | 'interrupted' | 'accepted';
   readonly detail: string;
   readonly stateWord: string;
 }
@@ -11,7 +11,7 @@ export function browserNavigationPresentation(receipt: BrowserNavigationReceiptS
     return { status: 'failed', detail: 'Navigation request rejected.', stateWord: 'failed' };
   }
   if (receipt.outcome === 'effect_interrupted') {
-    return { status: 'unknown', detail: 'Navigation effect was interrupted; page completion is unconfirmed.', stateWord: 'unknown' };
+    return { status: 'interrupted', detail: 'Navigation effect was interrupted; page completion is unconfirmed.', stateWord: 'interrupted' };
   }
-  return { status: 'unknown', detail: 'Sent · page load not confirmed.', stateWord: 'unknown' };
+  return { status: 'accepted', detail: 'Sent · page load not confirmed.', stateWord: 'accepted' };
 }
