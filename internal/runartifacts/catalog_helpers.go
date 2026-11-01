@@ -43,12 +43,6 @@ func decodeCursor(cursor string) (int, error) {
 	return value, nil
 }
 func intPtr(v int) *int { return &v }
-func nullableInt(v *int) any {
-	if v == nil {
-		return nil
-	}
-	return *v
-}
 func countGroup(files []seam.RunArtifactFile, group seam.RunArtifactGroup) int {
 	n := 0
 	for _, f := range files {
@@ -57,12 +51,6 @@ func countGroup(files []seam.RunArtifactFile, group seam.RunArtifactGroup) int {
 		}
 	}
 	return n
-}
-func sourceSetState(id seam.OpaqueID) string {
-	if id == "" {
-		return "empty"
-	}
-	return "available"
 }
 func sourceSetDigest(files []seam.RunArtifactFile) string {
 	items := make([]any, 0)

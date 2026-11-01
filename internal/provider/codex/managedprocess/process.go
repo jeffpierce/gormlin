@@ -240,21 +240,6 @@ func (p *Process) enqueueToolCall(params json.RawMessage, reply func(any, error)
 	return p.enqueueEvent(event, len(params), appserver.ReqToolCall)
 }
 
-func (p *Process) reserveEventBytes(size int) *eventRef {
-	p.eventMu.Lock()
-	if size < 0 || p.eventBytes+size > maxQueuedEventBytes {
-		p.eventMu.Unlock()
-		return nil
-	}
-	p.eventBytes += size
-	p.eventMu.Unlock()
-	return newEventRef(func() {
-		p.eventMu.Lock()
-		p.eventBytes -= size
-		p.eventMu.Unlock()
-	})
-}
-
 func (p *Process) overflow(reason, method string, payloadBytes int) {
 	p.failOnce.Do(func() {
 		p.eventMu.Lock()

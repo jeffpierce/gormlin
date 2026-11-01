@@ -58,17 +58,6 @@ type ThreadStartParams struct {
 	Config                map[string]any `json:"config,omitempty"`
 }
 
-type ThreadResumeParams struct {
-	ThreadID              string         `json:"threadId"`
-	Model                 *string        `json:"model,omitempty"`
-	Cwd                   *string        `json:"cwd,omitempty"`
-	ApprovalPolicy        *string        `json:"approvalPolicy,omitempty"`
-	Sandbox               *string        `json:"sandbox,omitempty"`
-	BaseInstructions      *string        `json:"baseInstructions,omitempty"`
-	DeveloperInstructions *string        `json:"developerInstructions,omitempty"`
-	Config                map[string]any `json:"config,omitempty"`
-}
-
 // Thread is the subset needed by the provider. Status is raw because the
 // vendor's status union has grown independently of this transport.
 type Thread struct {
@@ -100,10 +89,6 @@ type UserInput struct {
 }
 
 func TextInput(s string) []UserInput { return []UserInput{{Type: "text", Text: s}} }
-
-func LocalImageInput(path string) UserInput {
-	return UserInput{Type: "localImage", Path: path}
-}
 
 // ImageInputURL carries provider-prepared image data. The host adapter uses a
 // verified object-store data URL; it never supplies a filesystem or remote URL.

@@ -30,16 +30,11 @@ type contextMessage struct {
 	entry      int
 }
 
-// buildContextInputs projects one immutable transcript snapshot plus current
-// input. Verified images travel as app-server image inputs after a slot map.
-func buildContextInputs(history seam.Transcript, current seam.Content, importHistory bool) ([]appserver.UserInput, error) {
-	inputs, _, err := buildBoundedContextInputs(context.Background(), history, current, importHistory, newImportBudget(0, ""), appserver.MaxRequestParamsBytes)
-	return inputs, err
-}
-
-// buildBoundedContextInputs is the dispatch path: an import is bounded to the
-// model window, and images are shrunk until the request fits the transport
-// frame. A request that still cannot fit is a named local refusal.
+// buildBoundedContextInputs projects one immutable transcript snapshot plus
+// current input and is the dispatch path: verified images travel as app-server
+// image inputs after a slot map, an import is bounded to the model window, and
+// images are shrunk until the request fits the transport frame. A request that
+// still cannot fit is a named local refusal.
 func buildBoundedContextInputs(ctx context.Context, history seam.Transcript, current seam.Content, importHistory bool, budget importBudget,
 	frameBytes int) ([]appserver.UserInput, contextImportReport, error) {
 	var report contextImportReport
@@ -73,18 +68,6 @@ func buildBoundedContextInputs(ctx context.Context, history seam.Transcript, cur
 	}
 	inputs := appserver.TextInput(text)
 	return append(inputs, images...), report, nil
-}
-
-// buildContextInput remains a text-only helper for callers and older tests.
-func buildContextInput(history seam.Transcript, current seam.Content, importHistory bool) (string, error) {
-	inputs, err := buildContextInputs(history, current, importHistory)
-	if err != nil {
-		return "", err
-	}
-	if len(inputs) != 1 || inputs[0].Type != "text" {
-		return "", fmt.Errorf("codex context: native image inputs require typed app-server input")
-	}
-	return inputs[0].Text, nil
 }
 
 func buildContextPacket(history seam.Transcript, current seam.Content, importHistory bool) (*contextPacket, string, error) {

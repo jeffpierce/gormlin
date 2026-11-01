@@ -16,7 +16,7 @@ func TestUnboundRouteModelReusesSameRouteSignedThinking(t *testing.T) {
 	selected.ModelBindingID = ""
 	block := seam.ContentBlock{Type: seam.ContentBlockReasoning, Text: "summary",
 		ProviderPart: &seam.ProviderPartState{Format: seam.AnthropicThinkingSignatureV1, Binding: legacy, Signature: "signed-opaque"}}
-	wire, err := BuildAPIRequest(RequestInput{Model: selected.VendorModelID, Binding: selected, MaxTokens: 512,
+	wire, err := testBuildAPIRequest(RequestInput{Model: selected.VendorModelID, Binding: selected, MaxTokens: 512,
 		Messages: []Turn{{Role: "assistant", Content: seam.Content{Blocks: []seam.ContentBlock{block,
 			{Type: seam.ContentBlockText, Text: "visible answer"}}}}}})
 	if err != nil {
@@ -63,7 +63,7 @@ func TestTranscriptProjectionOmitsCrossModelOpaqueThinking(t *testing.T) {
 	if stats.Omitted != 1 || stats.ForeignTarget != 1 {
 		t.Fatalf("projection stats = %+v, want one foreign part omitted", stats)
 	}
-	wire, err := BuildAPIRequest(RequestInput{Model: selected.VendorModelID, Binding: selected, MaxTokens: 512, Messages: turns})
+	wire, err := testBuildAPIRequest(RequestInput{Model: selected.VendorModelID, Binding: selected, MaxTokens: 512, Messages: turns})
 	if err != nil {
 		t.Fatal(err)
 	}

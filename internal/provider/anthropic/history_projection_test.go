@@ -33,7 +33,7 @@ func TestTranscriptProjectionPreservesReadableAndValidHistory(t *testing.T) {
 	if len(turns[0].Content.Blocks) != 5 || turns[0].Content.Blocks[0].ProviderPart == nil {
 		t.Fatal("projection mutated durable transcript input")
 	}
-	wire, err := BuildAPIRequest(RequestInput{Model: selected.VendorModelID, Binding: selected, MaxTokens: 512, Messages: projected})
+	wire, err := testBuildAPIRequest(RequestInput{Model: selected.VendorModelID, Binding: selected, MaxTokens: 512, Messages: projected})
 	if err != nil {
 		t.Fatalf("projected transcript failed provider translation: %v", err)
 	}
@@ -57,7 +57,7 @@ func TestProjectTranscriptHistoryDropsUnsupportedProviderParts(t *testing.T) {
 	if stats.Omitted != 1 || stats.Unsupported != 1 || len(projected) != 0 {
 		t.Fatalf("unsupported provider part projection = turns %d stats %+v", len(projected), stats)
 	}
-	if _, err := BuildAPIRequest(RequestInput{Model: selected.VendorModelID, Binding: selected, MaxTokens: 64,
+	if _, err := testBuildAPIRequest(RequestInput{Model: selected.VendorModelID, Binding: selected, MaxTokens: 64,
 		Messages: []Turn{{Role: "assistant", Content: seam.Content{Blocks: []seam.ContentBlock{block}}}}}); err == nil {
 		t.Fatal("direct request builder stopped rejecting unsupported provider parts")
 	}

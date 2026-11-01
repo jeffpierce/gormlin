@@ -73,14 +73,6 @@ func usageView(value *usageWire) (*seam.Usage, error) {
 	return &seam.Usage{Source: "openai.chat.completions", Confidence: "provider_reported", Facts: raw}, nil
 }
 
-func observeUsage(ctx context.Context, observer seam.UsageObserver, usage *seam.Usage, requestID string, complete bool) error {
-	return observeUsageReason(ctx, observer, usage, requestID, complete, "")
-}
-
-func observeUsageReason(ctx context.Context, observer seam.UsageObserver, usage *seam.Usage, requestID string, complete bool, reasonOverride string) error {
-	return observeUsageSource(ctx, observer, usage, requestID, complete, reasonOverride, "openai.chat.completions")
-}
-
 func observeUsageSource(ctx context.Context, observer seam.UsageObserver, usage *seam.Usage, requestID string, complete bool, reasonOverride, source string) error {
 	if observer == nil {
 		return nil

@@ -122,10 +122,6 @@ func (h *hostDispatch) execute(call seam.ToolCall, requestCtx context.Context) {
 	done.cause = observedHostCallCauseWithRequest(done, h.ctx, requestCtx, ctx, hostDeadline)
 }
 
-func hostCallCause(dispatchCtx, callCtx context.Context, hostDeadline bool) string {
-	return hostCallCauseWithRequest(dispatchCtx, nil, callCtx, hostDeadline)
-}
-
 func hostCallCauseWithRequest(dispatchCtx, requestCtx, callCtx context.Context, hostDeadline bool) string {
 	if dispatchCtx.Err() != nil {
 		if errors.Is(dispatchCtx.Err(), context.DeadlineExceeded) {

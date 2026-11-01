@@ -76,24 +76,6 @@ func TestFrameSizedEventStaysBudgetedAcrossQueueClone(t *testing.T) {
 	}
 }
 
-func TestOutstandingPayloadBudgetIsBounded(t *testing.T) {
-	p := &Process{}
-	ref := p.reserveEventBytes(maxQueuedEventBytes)
-	if ref == nil {
-		t.Fatal("could not reserve the configured payload budget")
-	}
-	if p.reserveEventBytes(1) != nil {
-		t.Fatal("outstanding event payload budget was exceeded")
-	}
-	(&Event{ref: ref}).Release()
-	p.eventMu.Lock()
-	queued := p.eventBytes
-	p.eventMu.Unlock()
-	if queued != 0 {
-		t.Fatalf("released payload budget remained charged: %d", queued)
-	}
-}
-
 func TestFailedOpenQueueDrainReleasesPayloadReservations(t *testing.T) {
 	p := &Process{events: make(chan Event, 2), failed: make(chan struct{}), log: slog.Default()}
 	if !p.enqueueRequest("item/started", json.RawMessage(`{"id":"bounded"}`), false, false, "", nil) {

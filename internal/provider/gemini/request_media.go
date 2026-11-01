@@ -63,8 +63,6 @@ type wireBlob struct {
 // closed refusal code; detail is Gormlin-authored (types, sizes).
 type mediaRefusal struct{ reason, detail string }
 
-func (r *mediaRefusal) Error() string { return r.reason + ": " + r.detail }
-
 // inlineBlob turns a block the host hydrated for this dispatch into a Gemini
 // blob. Only the transient dispatch copy carries bytes; canonical content keeps
 // its object reference.

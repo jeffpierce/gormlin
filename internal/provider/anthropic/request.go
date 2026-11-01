@@ -89,20 +89,15 @@ type apiTool struct {
 	CacheControl *cacheControl   `json:"cache_control,omitempty"`
 }
 
-// BuildAPIRequest translates canonical turns into the JSON body sent to
-// POST /v1/messages.  The six request coordinates remain fields of one body;
-// system blocks and tools are never folded into messages.
+// BuildAPIRequestReport translates canonical turns into the JSON body sent to
+// POST /v1/messages, with the decisions the codec logs: what happened to
+// temperature, max_tokens and thinking for this exact model. The six request
+// coordinates remain fields of one body; system blocks and tools are never
+// folded into messages.
 //
 // Ported seams: gormlin-app/internal/provider/anthropic/request/
 // build_api_request.go and build_system_blocks.go.  The source request shape
 // is retained here while the input side is the clean-room seam.
-func BuildAPIRequest(input RequestInput) ([]byte, error) {
-	raw, _, err := BuildAPIRequestReport(input)
-	return raw, err
-}
-
-// BuildAPIRequestReport is BuildAPIRequest plus the decisions the codec logs:
-// what happened to temperature, max_tokens and thinking for this exact model.
 func BuildAPIRequestReport(input RequestInput) ([]byte, BuildReport, error) {
 	body, report, err := buildAPIRequest(input)
 	if err != nil {
@@ -116,12 +111,6 @@ func BuildAPIRequestReport(input RequestInput) ([]byte, BuildReport, error) {
 		return nil, report, refuseDetail("request_size_exceeded", fmt.Sprintf("encoded body is %d bytes; the limit is 32000000", len(raw)))
 	}
 	return raw, report, err
-}
-
-// MarshalAPIRequest is an explicit alias for callers that want the operation
-// name to describe the returned wire bytes.
-func MarshalAPIRequest(input RequestInput) ([]byte, error) {
-	return BuildAPIRequest(input)
 }
 
 func buildAPIRequest(input RequestInput) (apiRequest, BuildReport, error) {
@@ -157,16 +146,6 @@ func buildAPIRequest(input RequestInput) (apiRequest, BuildReport, error) {
 		Model: input.Model, MaxTokens: report.MaxTokens.Sent, Temperature: report.Temperature.Sent, Messages: messages,
 		System: system, Tools: tools, Stream: input.Stream, Thinking: thinking, OutputConfig: outputConfig,
 	}, report, nil
-}
-
-// BuildAPIRequestFromContent covers the single-turn caller while retaining the
-// same canonical-to-provider path as a multi-turn request.
-func BuildAPIRequestFromContent(model string, maxTokens int, content seam.Content, system any, tools any, stream bool) ([]byte, error) {
-	return BuildAPIRequest(RequestInput{
-		Model: model, MaxTokens: maxTokens,
-		Messages: []Turn{{Role: "user", Content: content}},
-		System:   system, Tools: tools, Stream: stream,
-	})
 }
 
 // TurnsFromCanonical splits ONE canonical content value into ordered provider

@@ -89,10 +89,6 @@ func policyCauseType(err error) string {
 	}
 	return name
 }
-func (s *Store) policyDecision(ctx context.Context, a seam.UsageAttribution) (seam.RequestPolicyDecision, bool, string, error) {
-	return s.policyDecisionWithAuthorization(ctx, a, nil)
-}
-
 func (s *Store) policyDecisionWithAuthorization(ctx context.Context, a seam.UsageAttribution, auth *seam.PolicyAdmissionAuthorization) (seam.RequestPolicyDecision, bool, string, error) {
 	now := a.AdmittedAt.UTC()
 	d := seam.RequestPolicyDecision{DecisionID: seam.NewOpaqueID(), AttemptID: a.AttemptID, ConfigRevision: a.ConfigRevision, Outcome: policyUnguarded, CreatedAt: now}

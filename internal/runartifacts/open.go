@@ -115,8 +115,6 @@ func interruptedReceipt(receipt seam.RunArtifactsOpenReceipt) seam.RunArtifactsO
 	return receipt
 }
 
-func nowText() string { return time.Now().UTC().Format(time.RFC3339Nano) }
-
 func (s *Store) sourceObject(ctx context.Context, principal, runID, snapshotID seam.OpaqueID, action *seam.RunArtifactAction) (objects.Ref, error) {
 	if v, ok := s.mem.version(principal, runID, action.VersionID); ok {
 		return objects.Ref{Digest: v.Digest, MediaType: v.Media, Size: v.Size}, nil

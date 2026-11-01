@@ -47,12 +47,6 @@ type wireUsageMetadata struct {
 	ServiceTier string `json:"serviceTier,omitempty"`
 }
 
-func decode(ctx context.Context, body io.Reader, req seam.DispatchRequest, sink seam.StreamSink, binding seam.BindingCoordinate) (seam.DispatchOutcome, map[string]int64, string, error) {
-	d := newDecoder(req, sink, binding, "")
-	err := d.run(ctx, body)
-	return d.out, d.facts, d.lastID, err
-}
-
 func (d *decoder) run(ctx context.Context, body io.Reader) error {
 	d.ctx = ctx
 	if err := d.emit(seam.StreamMessageStarted, nil, nil, nil); err != nil {

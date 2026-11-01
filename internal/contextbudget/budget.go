@@ -4,10 +4,8 @@
 package contextbudget
 
 import (
-	"fmt"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"math"
-	"strconv"
 )
 
 // DefaultPolicy implements the current operator defaults. Reserve defaults
@@ -119,12 +117,6 @@ func (b Budget) Percent(usedTokens int64) (float64, bool) {
 	return 100 * float64(usedTokens) / float64(b.UsableTokens), true
 }
 
-// ControlledRecommended is true at or above the warning threshold.
-func (p Policy) ControlledRecommended(b Budget, usedTokens int64) bool {
-	percent, ok := b.Percent(usedTokens)
-	return ok && p.Valid() && percent >= p.WarnAt*100
-}
-
 // AutoSummarize is true only after input exceeds usable space.
 func (p Policy) AutoSummarize(b Budget, usedTokens int64) bool {
 	percent, ok := b.Percent(usedTokens)
@@ -134,35 +126,4 @@ func (p Policy) AutoSummarize(b Budget, usedTokens int64) bool {
 // Valid reports whether thresholds form a usable policy.
 func (p Policy) Valid() bool {
 	return p.WarnAt >= 0 && p.WarnAt <= p.HardAt && p.HardAt > 0
-}
-
-// Stamp formats a provider-observed occupancy. Unobserved or non-viable values
-// never become a fabricated percentage, and a real over-100% fill is retained.
-func (p Policy) Stamp(b Budget, usedTokens *int64) string {
-	if usedTokens == nil {
-		return "ctx not observed (no provider-observed input count)"
-	}
-	percent, ok := b.Percent(*usedTokens)
-	if !ok {
-		return "ctx used " + strconv.FormatInt(*usedTokens, 10) + " (no viable usable budget for this window)"
-	}
-	base := fmt.Sprintf("ctx %.1f%% usable (used %d / usable %d)", percent, *usedTokens, b.UsableTokens)
-	if p.ControlledRecommended(b, *usedTokens) {
-		return base + " · CONTROLLED COMPACTION RECOMMENDED"
-	}
-	return base
-}
-
-// EstimateStamp labels a caller's estimate as an estimate, keeping it distinct
-// from Stamp's caller-qualified provider-observed use in keyframes.
-func (p Policy) EstimateStamp(b Budget, estimatedTokens int64) string {
-	if !b.Viable || estimatedTokens < 0 {
-		return "ctx estimate unavailable (no viable usable budget or a negative estimate)"
-	}
-	percent, _ := b.Percent(estimatedTokens)
-	stamp := fmt.Sprintf("ctx estimate %.1f%% usable (estimated input %d / usable %d)", percent, estimatedTokens, b.UsableTokens)
-	if p.ControlledRecommended(b, estimatedTokens) {
-		stamp += " · CONTROLLED COMPACTION RECOMMENDED"
-	}
-	return stamp
 }

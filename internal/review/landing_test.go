@@ -53,12 +53,12 @@ func TestLandingRetainsOnlyApprovedFilesAndUnrelatedIndex(t *testing.T) {
 	}
 	proposal := Proposal{ID: "isolated-approval", Intent: "Retain the approved change", Snapshot: snapshot}
 	before := git("rev-parse", "HEAD")
-	_, err = Land(ctx, proposal, func(LandingReceipt) error { return errors.New("durable receipt unavailable") })
+	_, err = LandWithCoAuthors(ctx, proposal, nil, func(LandingReceipt) error { return errors.New("durable receipt unavailable") })
 	if err == nil || git("rev-parse", "HEAD") != before {
 		t.Fatal("landing advanced without the durable pre-effect receipt")
 	}
 	var retained LandingReceipt
-	receipt, err := Land(ctx, proposal, func(value LandingReceipt) error {
+	receipt, err := LandWithCoAuthors(ctx, proposal, nil, func(value LandingReceipt) error {
 		if git("rev-parse", "HEAD") != before {
 			t.Fatal("ref effect preceded receipt")
 		}
@@ -115,7 +115,7 @@ func TestLandingRetainsOnlyApprovedFilesAndUnrelatedIndex(t *testing.T) {
 	if git("diff", "--cached", "--binary", "--", "other.txt") != staged || git("diff", "HEAD", "--", "chosen.txt") != "" {
 		t.Fatal("recovery changed unrelated staged work or approved files")
 	}
-	if _, err = Land(ctx, proposal, func(LandingReceipt) error { return nil }); err == nil {
+	if _, err = LandWithCoAuthors(ctx, proposal, nil, func(LandingReceipt) error { return nil }); err == nil {
 		t.Fatal("stale approved base was landed twice")
 	}
 }

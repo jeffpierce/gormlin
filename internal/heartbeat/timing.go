@@ -43,14 +43,6 @@ func NewTiming(intervalSeconds int64, cron string) (Timing, error) {
 
 func (t Timing) IsCron() bool { return t.cron != nil }
 
-// Wire returns the (interval_seconds, cron) pair; exactly one is set.
-func (t Timing) Wire() (int64, string) {
-	if t.cron != nil {
-		return 0, t.cron.String()
-	}
-	return int64(t.interval / time.Second), ""
-}
-
 // First is the first due time for a schedule created or retimed at now.
 func (t Timing) First(now time.Time) (time.Time, error) {
 	if t.cron != nil {

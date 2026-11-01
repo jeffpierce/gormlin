@@ -91,11 +91,6 @@ type systemPart struct {
 	bytes int
 }
 
-func encodeRequest(req seam.DispatchRequest, fallback func() []seam.ToolDefinition) ([]byte, error) {
-	raw, _, err := buildRequest(req, fallback)
-	return raw, err
-}
-
 func buildRequest(req seam.DispatchRequest, fallback func() []seam.ToolDefinition) ([]byte, *requestPlan, error) {
 	plan := &requestPlan{contentsByRole: map[string]int{}}
 	b := requestBuilder{calls: map[seam.OpaqueID]seam.ToolCall{}, binding: req.Binding, plan: plan}

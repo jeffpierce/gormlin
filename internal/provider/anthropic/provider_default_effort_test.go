@@ -14,7 +14,7 @@ func TestAcceptedProviderDefaultIsOmittedFromMessagesWire(t *testing.T) {
 		t.Fatal(err)
 	}
 	binding := thinkingBinding()
-	raw, err := BuildAPIRequest(RequestInput{Model: binding.VendorModelID, Binding: binding,
+	raw, err := testBuildAPIRequest(RequestInput{Model: binding.VendorModelID, Binding: binding,
 		RequestSettings: settings, Effort: settings.Effort, MaxTokens: int(settings.MaxTokens),
 		Messages: []Turn{{Role: "user", Content: seam.TextContent("hello")}}})
 	if err != nil {

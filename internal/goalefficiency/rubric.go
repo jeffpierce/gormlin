@@ -2,7 +2,6 @@ package goalefficiency
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"math/big"
@@ -82,5 +81,3 @@ func (s *Service) RecordRubricVersion(ctx context.Context, c seam.GoalEfficiency
 	slog.Info("goal efficiency rubric recorded", "module", "goalefficiency", "rubric_id", out.RubricID, "version", out.Version)
 	return out, nil
 }
-
-func unmarshal(data string, out any) error { return json.Unmarshal([]byte(data), out) }

@@ -24,14 +24,6 @@ type Host struct {
 	coAuthors  func() []string
 }
 
-func NewHost(ctx context.Context, store *Store, editor EditorReader, feedback ...*FeedbackAuthority) (*Host, error) {
-	var authority *FeedbackAuthority
-	if len(feedback) > 0 {
-		authority = feedback[0]
-	}
-	return NewHostWithCoAuthors(ctx, store, editor, authority, nil)
-}
-
 func NewHostWithCoAuthors(ctx context.Context, store *Store, editor EditorReader, feedback *FeedbackAuthority, coAuthors func() []string) (*Host, error) {
 	if store == nil || store.book == nil {
 		return nil, errors.New("review: host needs a store with retained run files")
