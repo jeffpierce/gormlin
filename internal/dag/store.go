@@ -46,9 +46,9 @@ type Store struct {
 	workerWaiting    func(seam.OpaqueID, string) bool
 	objects          *objects.Store
 	resolveWorkspace WorkspaceResolver
-	mu               sync.Mutex // guards reg and goalSnapshots
+	mu               sync.Mutex // guards reg and goalExecutions
 	reg              registry
-	goalSnapshots    GoalSnapshotReader
+	goalExecutions   GoalExecutionReader
 	admit            sync.Mutex // one child admission at a time
 }
 

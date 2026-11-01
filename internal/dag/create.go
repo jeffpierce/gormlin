@@ -143,6 +143,10 @@ func (s *Store) createDAGCurrent(ctx context.Context, cmd seam.DAGCreateCommand)
 		Definition: definitionJSON, Title: cmd.Definition.Title, State: "pending", Revision: 1, CreatedAt: now(), Workspace: runWorkspace}
 	if cmd.Agent != nil {
 		run.CallerOperationID, run.CallerToolCallID = string(cmd.Agent.Actor.OperationID), cmd.Agent.Actor.ToolCallID
+		stage = "goal_attribution"
+		if err = s.recordRunGoal(ctx, run); err != nil {
+			return out, err
+		}
 	}
 	ids := make(map[string]seam.OpaqueID, len(cmd.Definition.Tasks))
 	for _, spec := range cmd.Definition.Tasks {

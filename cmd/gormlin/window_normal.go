@@ -208,7 +208,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		return nil, err
 	}
 	goalHost.SetGoalDAGRunReader(dagStore)
-	dagStore.SetGoalSnapshotReader(goalAuthority)
+	dagStore.SetGoalExecutionReader(goalAuthority)
 	authority.SetDAGGoalSourceReader(dagStore)
 	w.store.SetDAGWorkerTargetQualifier(dagStore.QualifyWorkerTarget)
 	normal.review, normal.runArtifacts, err = w.composeReview(ctx, d, dagStore)
