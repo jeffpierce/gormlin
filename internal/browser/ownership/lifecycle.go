@@ -57,7 +57,7 @@ func (a *Authority) fail(s seam.BrowserOwnership, cause error) error {
 	s.AutoAcquire = false
 	s.Resumable = false
 	s.Cause = "native_or_receipt_failure"
-	s.EffectUncertain = true
+	s.EffectUnobserved = true
 	if !a.publishIf(s, before.Revision) {
 		return revoked()
 	}

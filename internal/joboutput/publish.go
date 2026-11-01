@@ -76,12 +76,12 @@ func (c *capture) finishCapture(persistenceFailed bool) (seam.JobOutputCoverage,
 		row.addReason(reason)
 	}
 	row.closed, row.drainComplete = true, c.finishDrain
-	row.unknownTail = row.unknownTail || !c.finishDrain || persistenceFailed
+	row.unobservedTail = row.unobservedTail || !c.finishDrain || persistenceFailed
 	if persistenceFailed {
 		row.addReason(lossPublication)
 	}
-	if row.unknownTail {
-		row.addReason(lossUnknownTail)
+	if row.unobservedTail {
+		row.addReason(lossUnobservedTail)
 	}
 	coverage := row.coverage()
 	c.mu.Unlock()

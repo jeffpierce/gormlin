@@ -121,7 +121,7 @@ func (c anthropicRequestCodec) EncodeBodyWithAdjustments(req seam.DispatchReques
 		if capabilities.Thinking != nil {
 			adaptiveDecision = "adaptive_type_missing"
 			if entry, ok := capabilities.Thinking.Types["adaptive"]; ok {
-				adaptiveDecision = "adaptive_support_unknown"
+				adaptiveDecision = "adaptive_support_unreported"
 				if entry.Supported != nil {
 					adaptiveDecision = "reported_unsupported"
 					if *entry.Supported {

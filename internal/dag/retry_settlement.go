@@ -43,7 +43,7 @@ func (s *Store) nativeAbandonRetrySettled(ctx context.Context, selected *convers
 		return held("native_retry_missing", "The abandoned native dispatch or provider attempt is unavailable.")
 	}
 	i := selected.Invocation
-	if i.Active || i.State != "abandoned_unknown" {
+	if i.Active || i.State != "abandoned_unobserved" {
 		return held("native_retry_active", "The selected native dispatch is not durably abandoned with unknown outcome.")
 	}
 	receipt, err := s.joinOperationHasReceipt(ctx, i.Accepted.OperationID)

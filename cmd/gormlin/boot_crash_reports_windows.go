@@ -32,7 +32,7 @@ const crashReportQueryTimeout = 3 * time.Second
 // off the boot path.
 func reportPreviousCrashReports(log *slog.Logger, since time.Time, mainPID int) {
 	if since.IsZero() {
-		log.Info("crash report scan skipped", "module", "cli", "receipt", true, "reason", "previous_boot_time_unknown")
+		log.Info("crash report scan skipped", "module", "cli", "receipt", true, "reason", "previous_boot_time_unavailable")
 		return
 	}
 	exe, err := os.Executable()

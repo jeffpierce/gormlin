@@ -98,7 +98,7 @@ func runForeground(ctx context.Context, service seam.CommandJobs, policyService 
 			result.Truncated = preview.Truncated || outputWasTruncated(stdout) || outputWasTruncated(stderr)
 			result.OutputLossSpans = preview.LossSpans
 			result.OutputLossReasons = append([]string(nil), preview.Page.Coverage.LossReasons...)
-			result.OutputTailUnobserved = preview.Page.Coverage.UnknownTail || !preview.Page.Coverage.Closed || !preview.Page.Coverage.DrainComplete
+			result.OutputTailUnobserved = preview.Page.Coverage.UnobservedTail || !preview.Page.Coverage.Closed || !preview.Page.Coverage.DrainComplete
 			stdoutLimited := outputWasTruncated(stdout) || preview.StdoutLimited
 			stderrLimited := outputWasTruncated(stderr) || preview.StderrLimited
 			jobsOutputAvailable := preview.Truncated || preview.Page.Coverage.DroppedBytes > 0 || len(preview.LossSpans) > 0 || result.OutputTailUnobserved ||
@@ -165,7 +165,7 @@ func foregroundOutputState(jobState seam.JobState, coverage *seam.JobOutputCover
 	if coverage != nil && (coverage.DroppedBytes > 0 || len(preview.LossSpans) > 0) {
 		return "lost"
 	}
-	if coverage == nil || !coverage.Closed || !coverage.DrainComplete || coverage.UnknownTail {
+	if coverage == nil || !coverage.Closed || !coverage.DrainComplete || coverage.UnobservedTail {
 		return "partial"
 	}
 	if preview.Truncated {

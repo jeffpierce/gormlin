@@ -34,7 +34,7 @@ export interface BrowserControlApi {
 }
 const unavailableInputOwner: BrowserInputOwnerPayload = {
   revision: 0, state: 'unavailable', auto_acquire: false, owner: null, previous_owner: null,
-  resumable: false, expires_at: null, cause: 'Browser ownership has not been observed.', receipt_id: '', effect_uncertain: false,
+  resumable: false, expires_at: null, cause: 'Browser ownership has not been observed.', receipt_id: '', effect_unobserved: false,
 };
 const initialState: BrowserViewState = {
   attached: false, target_id: null, generation: null, loading: false,
@@ -62,7 +62,7 @@ function readActor(value: unknown): BrowserActor | null {
 function readInputOwner(value: unknown): BrowserInputOwnerPayload | null {
   if (!isRecord(value) || !integer(value.revision) || !['human', 'agent', 'transition', 'unavailable'].includes(value.state as string)
     || typeof value.auto_acquire !== 'boolean' || typeof value.resumable !== 'boolean' || typeof value.cause !== 'string'
-    || typeof value.receipt_id !== 'string' || typeof value.effect_uncertain !== 'boolean'
+    || typeof value.receipt_id !== 'string' || typeof value.effect_unobserved !== 'boolean'
     || (value.expires_at !== null && typeof value.expires_at !== 'string')) return null;
   const owner = value.owner === null ? null : readActor(value.owner);
   const previous_owner = value.previous_owner === null ? null : readActor(value.previous_owner);
@@ -70,7 +70,7 @@ function readInputOwner(value: unknown): BrowserInputOwnerPayload | null {
   return {
     revision: value.revision, state: value.state as BrowserInputOwnerPayload['state'], auto_acquire: value.auto_acquire,
     owner, previous_owner, resumable: value.resumable, expires_at: value.expires_at as string | null,
-    cause: value.cause, receipt_id: value.receipt_id, changed_at: typeof value.changed_at === 'string' ? value.changed_at : undefined, effect_uncertain: value.effect_uncertain,
+    cause: value.cause, receipt_id: value.receipt_id, changed_at: typeof value.changed_at === 'string' ? value.changed_at : undefined, effect_unobserved: value.effect_unobserved,
   };
 }
 function readObservation(value: unknown): BrowserObservationPayload | null {

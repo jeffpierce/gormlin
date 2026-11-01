@@ -37,7 +37,7 @@ func (s *Store) CaptureRunArtifactEvidence(ctx context.Context, request seam.Run
 		return out, artifactError("evidence_incomplete", "The command has no output capture.")
 	}
 	coverage := *record.Output
-	if !coverage.Closed || !coverage.DrainComplete || coverage.UnknownTail {
+	if !coverage.Closed || !coverage.DrainComplete || coverage.UnobservedTail {
 		return out, artifactError("evidence_incomplete", "Command output is not fully closed and drained; its actual retained coverage remains available as a resource.")
 	}
 	if old, exported := s.mem.export(seam.OpaqueID(principal), request.RunID, "job_output", request.ResourceID, request.AttemptID); exported {
@@ -48,7 +48,7 @@ func (s *Store) CaptureRunArtifactEvidence(ctx context.Context, request seam.Run
 		return out, err
 	}
 	if record.Exit == nil || !record.Exit.RootExited || !record.Exit.GroupEmpty || !record.Exit.OutputDrainComplete || record.Exit.RootExitCode == nil {
-		return out, artifactError("evidence_exit_unknown", "The job has no observed terminal exit; output remains retained but is not exported as a completed run file.")
+		return out, artifactError("evidence_exit_unobserved", "The job has no observed terminal exit; output remains retained but is not exported as a completed run file.")
 	}
 	body, err := json.Marshal(outputExport{Schema: "gormlin.run_artifacts.job-output.v1", Target: coverage.JobTarget, Coverage: coverage, Parts: parts})
 	if err != nil {

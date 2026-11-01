@@ -41,7 +41,7 @@ func recoveryHeadMatches(c seam.Conversation, head seam.OpaqueID, generation int
 // the UI cannot silently substitute a different provider or account.
 func (a *Authority) observeRecovery(ctx context.Context, c seam.Conversation, attempt seam.SavedProviderAttempt, store seam.RecoveryStore) (seam.RecoveryObservation, seam.RecoveryAttemptView, error) {
 	observation := seam.RecoveryObservation{ThreadID: attempt.Session.ProviderSessionID, TurnID: attempt.Session.ProviderTurnID, State: "unavailable", Reason: "saved_affinity_unavailable"}
-	if attempt.State == "abandoned_unknown" && savedManagedAttempt(attempt) {
+	if attempt.State == "abandoned_unobserved" && savedManagedAttempt(attempt) {
 		return a.observeAbandonedNative(ctx, c, attempt, observation, store)
 	}
 	var handle seam.CredentialHandle
@@ -101,7 +101,7 @@ func (a *Authority) observeRecovery(ctx context.Context, c seam.Conversation, at
 }
 
 func (a *Authority) observeAbandonedNative(ctx context.Context, c seam.Conversation, attempt seam.SavedProviderAttempt, observation seam.RecoveryObservation, store seam.RecoveryStore) (seam.RecoveryObservation, seam.RecoveryAttemptView, error) {
-	const reason = "native_local_owner_abandoned_remote_unknown"
+	const reason = "native_local_owner_abandoned_remote_unobserved"
 	observation.Reason = reason
 	view := seam.RecoveryAttemptView{AttemptOperationID: attempt.OperationID, AttemptCommandID: commandID(attempt), ProviderSession: attempt.Session, LocalOutcome: attempt.State, RemoteState: "unavailable", Qualified: false, ReasonCode: reason, Message: "The local native owner was abandoned. Remote state and external effects remain unknown; provider inspection and recovery are unavailable.", AvailableActions: []string{}}
 	if attempt.Authority != nil {

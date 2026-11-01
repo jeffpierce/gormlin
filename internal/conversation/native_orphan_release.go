@@ -47,10 +47,10 @@ func (s *Store) AbandonNativeOrphan(ctx context.Context, cmd seam.OrphanReleaseC
 	now := time.Now().UTC()
 	base := seam.OrphanReleaseReply{CommandID: cmd.CommandID, ReceiptID: seam.NewOpaqueID(), ActionOperationID: seam.NewOpaqueID(), OperationID: cmd.OperationID, ConversationID: cmd.ConversationID, HeadID: cmd.ExpectedHeadID, Generation: cmd.ExpectedGeneration, Outcome: "abandoned_unobserved", RemoteOutcome: "unobserved", CreatedAt: now, Message: "The local native owner is abandoned. The remote result and external effects remain unknown; the next explicit native message starts a fresh context from committed history."}
 	reply = seam.NativeOrphanReleaseReply{Recovery: cmd.Recovery, OrphanReleaseReply: base, Context: seam.NativeAbandonContext{ReceiptID: base.ReceiptID, OperationID: base.OperationID, ConversationID: base.ConversationID, HeadID: base.HeadID, Generation: base.Generation, Authority: *c.authority, CredentialSource: c.decision.CredentialSource}}
-	if err = abandonDispatch(ctx, cmd.OperationID, cmd.ExpectedHeadID, cmd.ExpectedGeneration, "native_local_owner_abandoned_remote_unknown"); err != nil {
+	if err = abandonDispatch(ctx, cmd.OperationID, cmd.ExpectedHeadID, cmd.ExpectedGeneration, "native_local_owner_abandoned_remote_unobserved"); err != nil {
 		return reply, err
 	}
-	if !transitionProviderAttempt(cmd.OperationID, "abandoned_unknown") {
+	if !transitionProviderAttempt(cmd.OperationID, "abandoned_unobserved") {
 		return reply, orphanHeld("native_attempt_changed", "The native provider attempt changed before local abandonment.")
 	}
 	recordNativeAbandon(reply, cmd.OrphanInspectRequest)

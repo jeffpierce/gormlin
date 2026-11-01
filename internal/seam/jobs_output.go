@@ -19,7 +19,7 @@ const (
 // JobOutputCoverage describes the common stdout/stderr observed-byte address
 // space. DurableThrough covers both saved bytes and explicitly retained gaps.
 // ObservedThrough can be ahead only for a live capture; it is volatile evidence.
-// A recovered incomplete capture exposes UnknownTail, never guessed zero loss.
+// A recovered incomplete capture exposes UnobservedTail, never guessed zero loss.
 type JobOutputCoverage struct {
 	JobTarget
 	DurableThrough  int64    `json:"durable_through"`
@@ -30,7 +30,7 @@ type JobOutputCoverage struct {
 	ReservedChunks  int64    `json:"reserved_chunks"`
 	Closed          bool     `json:"closed"`
 	DrainComplete   bool     `json:"drain_complete"`
-	UnknownTail     bool     `json:"unknown_tail"`
+	UnobservedTail     bool     `json:"unobserved_tail"`
 	LossReasons     []string `json:"loss_reasons"`
 }
 

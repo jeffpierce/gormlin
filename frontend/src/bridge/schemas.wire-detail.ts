@@ -65,7 +65,7 @@ export interface TranscriptLoadReplyPayload {
 }
 export interface MessageCancelReplyPayload {
   readonly target_operation_id: string;
-  readonly outcome: 'cancelled_before_start' | 'completed_before_cancel' | 'effect_uncertain';
+  readonly outcome: 'cancelled_before_start' | 'completed_before_cancel' | 'effect_unobserved';
 }
 export interface BridgeErrorPayload {
   readonly code: ErrorCode; readonly message: string; readonly correlation_id: CorrelationId;

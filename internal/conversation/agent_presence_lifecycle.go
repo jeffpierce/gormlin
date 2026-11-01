@@ -86,7 +86,7 @@ func observePresence(ctx context.Context, v seam.AgentPresenceView) (seam.AgentP
 	}
 	v.ObservedAt = time.Now().UTC()
 	if closed || (v.State == seam.PresenceRegistered && !v.ExpiresAt.After(v.ObservedAt)) {
-		v.State = seam.PresenceExpiredUnknown
+		v.State = seam.PresenceExpiredUnobserved
 	}
 	return v, nil
 }

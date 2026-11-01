@@ -13,7 +13,7 @@ const (
 	lossGlobalQuota = "global_quota"
 	lossPublication = "publication_failed"
 	lossInvalid     = "invalid_source"
-	lossUnknownTail = "unknown_tail"
+	lossUnobservedTail = "unobserved_tail"
 )
 
 type outputChunk struct {
@@ -147,8 +147,8 @@ func (c *capture) coverage() seam.JobOutputCoverage {
 	row := c.row
 	row.lossReasons = append([]string{}, row.lossReasons...)
 	if !row.closed {
-		row.unknownTail = true
-		row.addReason(lossUnknownTail)
+		row.unobservedTail = true
+		row.addReason(lossUnobservedTail)
 	}
 	coverage := row.coverage()
 	if !c.closed {

@@ -58,7 +58,7 @@ func (s *Store) StopWake(ctx context.Context, producer *WorkProducer, command se
 		return out, conversationMissing("wake_pending_missing")
 	}
 	item := r.item
-	if (item.State != "pending" && item.State != "failed" && item.State != "removed") || item.OperationID != "" || item.Cause == "provider_handoff_uncertain" {
+	if (item.State != "pending" && item.State != "failed" && item.State != "removed") || item.OperationID != "" || item.Cause == "provider_handoff_unconfirmed" {
 		s.log.Info("conversation.wake.stop_refused", "module", "conversation", "work_origin_id", command.WakeWorkOriginID, "state", item.State, "reason", "already_admitted")
 		return seam.WakeStopReply{Disposition: "already_admitted"}, nil
 	}

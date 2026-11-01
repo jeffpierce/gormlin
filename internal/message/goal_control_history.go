@@ -36,7 +36,7 @@ func (a *Authority) mergeDeliveredToolRoundHistory(ctx context.Context, history 
 		if !wanted[item.OperationID] || item.ConversationID != cmd.ConversationID || item.Boundary != "tool_round" {
 			continue
 		}
-		if item.State == "delivered" || (item.State == "failed" && item.Cause == "provider_handoff_uncertain") {
+		if item.State == "delivered" || (item.State == "failed" && item.Cause == "provider_handoff_unconfirmed") {
 			byItem[item.ItemID] = item
 			toolRoundIDs = append(toolRoundIDs, item.ItemID)
 		}
@@ -51,7 +51,7 @@ func (a *Authority) mergeDeliveredToolRoundHistory(ctx context.Context, history 
 			"tool_round_items", len(toolRoundIDs))
 		return byOperation
 	}
-	added, attached, uncertain := 0, 0, 0
+	added, attached, unconfirmed := 0, 0, 0
 	seenOperations := make(map[seam.OpaqueID]bool, len(history.Entries))
 	for _, entry := range history.Entries {
 		operation := entry.OperationID
@@ -80,8 +80,8 @@ func (a *Authority) mergeDeliveredToolRoundHistory(ctx context.Context, history 
 				added++
 			}
 			attached++
-			if delivery.State == "delivery_uncertain" {
-				uncertain++
+			if delivery.State == "delivery_unconfirmed" {
+				unconfirmed++
 			}
 		}
 	}
@@ -89,7 +89,7 @@ func (a *Authority) mergeDeliveredToolRoundHistory(ctx context.Context, history 
 		a.logWith(cmd.OperationID, cmd.TraceID).Info("message: goal control history reconstructed",
 			"decision_point", "goal_control_history", "source", "delivered_tool_round_inbox",
 			"operation_count", len(operations), "candidate_item_count", len(toolRoundIDs),
-			"event_count", added, "attached_count", attached, "uncertain_count", uncertain)
+			"event_count", added, "attached_count", attached, "unconfirmed_count", unconfirmed)
 	}
 	return byOperation
 }
@@ -107,8 +107,8 @@ func matchingDeliveredToolRoundItems(event seam.GoalControlEvent, operation seam
 
 func summarizeGoalControlDelivery(items []seam.InboxItem) *seam.GoalControlDelivery {
 	for _, item := range items {
-		if item.State == "failed" && item.Cause == "provider_handoff_uncertain" {
-			return &seam.GoalControlDelivery{State: "delivery_uncertain", Cause: item.Cause}
+		if item.State == "failed" && item.Cause == "provider_handoff_unconfirmed" {
+			return &seam.GoalControlDelivery{State: "delivery_unconfirmed", Cause: item.Cause}
 		}
 	}
 	return &seam.GoalControlDelivery{State: "delivered"}

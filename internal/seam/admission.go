@@ -106,13 +106,13 @@ type Rejection struct {
 // A cancel CAN promise removal of work that has not started, no new dependent
 // effects after acknowledgement, and a terminal typed event for the target. It
 // CANNOT promise stopping an engine effect already in flight or synchronous
-// confirmation. An uncertain terminal state is reported as uncertain, never
+// confirmation. An unobserved effect is reported as effect_unobserved, never
 // resolved by assumption.
 type CancelOutcome string
 
 const (
 	CancelledBeforeStart  CancelOutcome = "cancelled_before_start"
 	CompletedBeforeCancel CancelOutcome = "completed_before_cancel"
-	CancelEffectUncertain CancelOutcome = "effect_uncertain"
+	CancelEffectUnobserved CancelOutcome = "effect_unobserved"
 	CancelNotFound        CancelOutcome = "not_found"
 )

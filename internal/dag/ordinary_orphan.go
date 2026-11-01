@@ -56,7 +56,7 @@ func (s *Store) ordinaryRetrySettled(ctx context.Context, selected *conversation
 	}
 	i := selected.Invocation
 	operation, conversationID := i.Accepted.OperationID, i.Accepted.ConversationID
-	if i.Active || i.State != "abandoned_unknown" {
+	if i.Active || i.State != "abandoned_unobserved" {
 		return held("ordinary_retry_active", "The selected ordinary dispatch is not durably abandoned with unknown outcome.")
 	}
 	competing, err := s.joinOtherActiveDispatch(ctx, conversationID, operation)

@@ -43,7 +43,7 @@ func (s *Store) ValidateWorkerRecoveryInvocation(ctx context.Context, inv seam.W
 			return seam.SurfaceEndpoint{}, recoveryAuthError("worker_recovery_operation_missing", "The accepted worker recovery operation is unavailable.")
 		}
 		active, state := dispatch.Active, dispatch.State
-		if !active || state == "completed" || state == "cancelled" || state == "failed" || state == "abandoned_unknown" {
+		if !active || state == "completed" || state == "cancelled" || state == "failed" || state == "abandoned_unobserved" {
 			return seam.SurfaceEndpoint{}, recoveryAuthError("worker_recovery_operation_inactive", "The accepted worker recovery operation is no longer active.")
 		}
 	}

@@ -78,7 +78,7 @@ func cancelTurnChildInvocation(ctx context.Context, cfg Config, operationID seam
 	switch outcome {
 	case seam.CancelledBeforeStart:
 		return message.ChildStopStopped, nil
-	case seam.CancelEffectUncertain:
+	case seam.CancelEffectUnobserved:
 		return message.ChildStopCancelRequested, nil
 	case seam.CompletedBeforeCancel, seam.CancelNotFound:
 		return message.ChildStopAlreadyTerminal, nil

@@ -151,7 +151,7 @@ func (s *Store) finishOneInbox(ctx context.Context, f *flightMemory, id, operati
 		f.mu.Unlock()
 		return false, seam.InboxItem{}, nil
 	}
-	dropTurn := (state == "pending" || (state == "failed" && cause != "provider_handoff_uncertain")) && r.item.State == "preparing" && r.item.Boundary == "tool_round"
+	dropTurn := (state == "pending" || (state == "failed" && cause != "provider_handoff_unconfirmed")) && r.item.State == "preparing" && r.item.Boundary == "tool_round"
 	sequence := r.item.Sequence
 	f.mu.Unlock()
 	if dropTurn {

@@ -16,7 +16,7 @@ func guardOriginalDispatch(_ context.Context, operationID string) error {
 	if !ok {
 		return nil
 	}
-	if in.State == "recovered_completed" || in.State == "abandoned_terminal" || in.State == "abandoned_unknown" {
+	if in.State == "recovered_completed" || in.State == "abandoned_terminal" || in.State == "abandoned_unobserved" {
 		return journalError(seam.CodeConversationActionConflict, "dispatch_already_reconciled", "The original dispatch was already reconciled; a late original-host write cannot create competing terminal evidence.")
 	}
 	return nil

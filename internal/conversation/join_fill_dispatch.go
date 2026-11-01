@@ -118,7 +118,7 @@ func joinCompetingActiveDispatches(_ context.Context, conversation, operation se
 	return competing, nil
 }
 
-// joinAbandonDispatch: mark an active dispatch abandoned_unknown at its head.
+// joinAbandonDispatch: mark an active dispatch abandoned_unobserved at its head.
 func joinAbandonDispatch(_ context.Context, operation, head seam.OpaqueID, generation int, at time.Time) error {
 	return abandonIntentAtHead(operation, head, generation, "orphan_owner_released", at)
 }

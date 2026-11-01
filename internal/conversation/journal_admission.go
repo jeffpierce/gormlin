@@ -159,7 +159,7 @@ func settleDispatchIntent(ctx context.Context, operationID, outcome string) erro
 	settled := false
 	updateDispatchIntent(operationID, func(d *dispatchIntent) {
 		switch d.State {
-		case "recovered_completed", "abandoned_terminal", "abandoned_unknown":
+		case "recovered_completed", "abandoned_terminal", "abandoned_unobserved":
 			return
 		}
 		d.Active, d.State, d.TerminalAt, settled = false, outcome, &now, true

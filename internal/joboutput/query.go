@@ -18,7 +18,7 @@ type captureRow struct {
 	reservedChunks int64
 	closed         bool
 	drainComplete  bool
-	unknownTail    bool
+	unobservedTail    bool
 	lossReasons    []string
 }
 
@@ -32,7 +32,7 @@ func rowFromCoverage(c seam.JobOutputCoverage) captureRow {
 	return captureRow{
 		target: c.JobTarget, durableThrough: c.DurableThrough, retainedBytes: c.RetainedBytes,
 		droppedBytes: c.DroppedBytes, reservedBytes: c.ReservedBytes, reservedChunks: c.ReservedChunks,
-		closed: c.Closed, drainComplete: c.DrainComplete, unknownTail: c.UnknownTail,
+		closed: c.Closed, drainComplete: c.DrainComplete, unobservedTail: c.UnobservedTail,
 		lossReasons: append([]string{}, c.LossReasons...),
 	}
 }
@@ -56,7 +56,7 @@ func (r captureRow) coverage() seam.JobOutputCoverage {
 	return seam.JobOutputCoverage{
 		JobTarget: r.target, DurableThrough: r.durableThrough, RetainedBytes: r.retainedBytes,
 		DroppedBytes: r.droppedBytes, ReservedBytes: r.reservedBytes, ReservedChunks: r.reservedChunks,
-		Closed: r.closed, DrainComplete: r.drainComplete, UnknownTail: r.unknownTail,
+		Closed: r.closed, DrainComplete: r.drainComplete, UnobservedTail: r.unobservedTail,
 		LossReasons: lossReasons,
 	}
 }
@@ -69,7 +69,7 @@ func decodeLine(raw []byte, line *logLine) error {
 }
 
 // inspect is the live capture's view while it runs, else the coverage in the
-// job file. A capture that never closed has an unknown tail.
+// job file. A capture that never closed has an unobserved tail.
 func (s *Store) inspect(ctx context.Context, target seam.JobTarget) (seam.JobOutputCoverage, error) {
 	if c := s.liveCapture(target); c != nil {
 		return c.coverage(), nil
@@ -83,8 +83,8 @@ func (s *Store) inspect(ctx context.Context, target seam.JobTarget) (seam.JobOut
 	}
 	row := rowFromCoverage(*record.Output)
 	if !row.closed {
-		row.unknownTail = true
-		row.addReason(lossUnknownTail)
+		row.unobservedTail = true
+		row.addReason(lossUnobservedTail)
 	}
 	return row.coverage(), nil
 }
@@ -192,7 +192,7 @@ func (s *Store) Read(ctx context.Context, query seam.JobOutputQuery) (seam.JobOu
 		position = row.durableThrough
 	}
 	page.NextCursor = position
-	// UnknownTail is coverage uncertainty, not a promise of another readable
+	// UnobservedTail is a coverage gap, not a promise of another readable
 	// committed page. Consumers can refresh a live job independently of paging.
 	page.HasMore = page.NextCursor < row.durableThrough
 	return page, nil

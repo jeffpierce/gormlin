@@ -24,7 +24,7 @@ const maxBootCrashReports = 3
 // (Renderer)-…") and are not matched, so the main pid is not needed here.
 func reportPreviousCrashReports(log *slog.Logger, since time.Time, _ int) {
 	if since.IsZero() {
-		log.Info("crash report scan skipped", "module", "cli", "receipt", true, "reason", "previous_boot_time_unknown")
+		log.Info("crash report scan skipped", "module", "cli", "receipt", true, "reason", "previous_boot_time_unavailable")
 		return
 	}
 	home, err := os.UserHomeDir()

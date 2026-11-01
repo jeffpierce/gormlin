@@ -37,7 +37,7 @@ func (s *Store) ComparePeriod(ctx context.Context, request seam.SubscriptionPeri
 			case "partial":
 				out.PartialAttempts++
 			default:
-				out.UnknownAttempts++
+				out.UnreportedAttempts++
 			}
 			if view.Attribution.Metadata.IntendedClass == "subscription" && !view.NoEffectQualified {
 				out.APIEquivalentAttempts++
@@ -50,13 +50,13 @@ func (s *Store) ComparePeriod(ctx context.Context, request seam.SubscriptionPeri
 		for _, item := range valued.Attempts {
 			if item.State != seam.UsageValuationEstimated || item.Estimate == nil || item.Estimate.Kind != seam.PricingAPIEquivalent {
 				if isSubscriptionView(views, item.AttemptID) {
-					out.APIEquivalentUnknown++
+					out.APIEquivalentUnpriced++
 				}
 				continue
 			}
 			estimate := item.Estimate
 			if estimate.Currency == nil {
-				out.APIEquivalentUnknown++
+				out.APIEquivalentUnpriced++
 				continue
 			}
 			key := apiGroupKey{currency: *estimate.Currency, tier: estimate.ServiceTier, basis: estimate.ServiceTierBasis}
@@ -73,8 +73,8 @@ func (s *Store) ComparePeriod(ctx context.Context, request seam.SubscriptionPeri
 				known = estimate.Amount
 			}
 			if known == nil {
-				total.unknown++
-				out.APIEquivalentUnknown++
+				total.unpriced++
+				out.APIEquivalentUnpriced++
 				continue
 			}
 			if !decimalAmount.MatchString(*known) {
@@ -109,7 +109,7 @@ func (s *Store) ComparePeriod(ctx context.Context, request seam.SubscriptionPeri
 		out.APIEquivalentByCurrency = append(out.APIEquivalentByCurrency, seam.SubscriptionAPICurrencyValue{
 			Currency: key.currency, ServiceTier: key.tier, ServiceTierBasis: key.basis,
 			PricingSnapshotIDs: snapshotIDs, KnownSubtotal: value.String(), PricedAttempts: value.priced,
-			CompleteAmountAttempts: value.complete, PartialAmountAttempts: value.partial, UnknownAmountAttempts: value.unknown,
+			CompleteAmountAttempts: value.complete, PartialAmountAttempts: value.partial, UnpricedAmountAttempts: value.unpriced,
 		})
 	}
 	sort.Slice(out.APIEquivalentByCurrency, func(i, j int) bool {
@@ -202,7 +202,7 @@ func (t *usageCounterTotals) finish() seam.UsageCounters {
 type currencyTotal struct {
 	sum                                big.Rat
 	scale                              int
-	priced, complete, partial, unknown int64
+	priced, complete, partial, unpriced int64
 	snapshotIDs                        map[seam.OpaqueID]struct{}
 }
 

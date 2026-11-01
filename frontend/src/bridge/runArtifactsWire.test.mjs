@@ -94,7 +94,7 @@ test('actual Go evidence shapes retain bytes and coverage without inventing comm
     location_id: `location-${index}`, path: `C:/private/digest-${index}/retained-${index}.json`, display_path: `retained-${index}.json`, state: 'retained', version_id: `version-${index}`,
     sources: [{ source_id: `source-${index}`, source_kind: kind }], action: { kind: 'open', source_id: `source-${index}`, version_id: `version-${index}` } }));
   const coverage = { job_id: 'job', job_attempt_id: 'job-attempt', durable_through: 32, retained_bytes: 24, dropped_bytes: 8, reserved_bytes: 7, reserved_chunks: 1,
-    closed: false, drain_complete: false, unknown_tail: true, loss_reasons: ['retention_limit'] };
+    closed: false, drain_complete: false, unobserved_tail: true, loss_reasons: ['retention_limit'] };
   const parsed = parseRunArtifactsReply(page({ files: retained, resources: [{ resource_id: 'job', kind: 'job_output', label: 'Command output', coverage, sources: [{ source_id: 'job', source_kind: 'job_output', attempt_id: 'job-attempt' }] }] }), { run_id: 'run' });
   const displayed = projectRunArtifacts({ ...parsed, pages: 1 }).model.groups.find((group) => group.kind === 'evidence');
   assert.equal(displayed.rows.length, 3);
