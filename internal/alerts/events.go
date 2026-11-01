@@ -27,6 +27,15 @@ func (s *Store) Record(event seam.AlertEvent) {
 	s.log.Info("alerts event recorded", "module", "alerts", "event_id", event.ID, "event_kind", event.EventKind, "policy_park", event.PolicyParkID)
 }
 
+// SetDerivedEvents installs a source of events that its owner derives from its
+// own durable record on every read (the usage log's session-budget crossings),
+// so they are the same after a restart. Install it before the deliveries start.
+func (s *Store) SetDerivedEvents(source func(context.Context) []seam.AlertEvent) {
+	s.mu.Lock()
+	s.derived = source
+	s.mu.Unlock()
+}
+
 // Retire removes a recorded event once its situation is settled.
 func (s *Store) Retire(eventID string) {
 	s.mu.Lock()
@@ -53,6 +62,14 @@ func (s *Store) events() ([]seam.AlertEvent, error) {
 	byID := map[string]seam.AlertEvent{}
 	for _, e := range derived {
 		byID[e.ID] = e
+	}
+	s.mu.Lock()
+	source := s.derived
+	s.mu.Unlock()
+	if source != nil {
+		for _, e := range source(context.Background()) {
+			byID[e.ID] = e
+		}
 	}
 	s.mu.Lock()
 	for id, e := range s.recorded {

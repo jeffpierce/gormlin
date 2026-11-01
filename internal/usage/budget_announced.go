@@ -37,8 +37,9 @@ func (s *Store) seedAnnounced(ctx context.Context) {
 		}
 		s.budget.announced[conversation] = flags
 	}
+	crossings := s.seedCrossings(budget)
 	s.log.Info("usage: session thresholds seeded from log", "module", "usage", "budget", budget,
-		"conversations", len(s.budget.announced), "decision", "already_crossed_not_rewarned")
+		"conversations", len(s.budget.announced), "crossings_rebuilt", crossings, "decision", "already_crossed_not_rewarned")
 }
 
 // newlyCrossed returns the thresholds the conversation's total is now past and

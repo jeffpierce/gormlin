@@ -1,8 +1,8 @@
 package main
 
 import (
+	"context"
 	"fmt"
-	"log/slog"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/alerts"
@@ -10,19 +10,34 @@ import (
 	"github.com/jeffpierce/gormlin/internal/usage"
 )
 
-// sessionBudgetAlerts turns a usage threshold crossing into one alert event in
-// the alerts store, which the in-app list and the toast delivery both read.
-// The event id names the conversation and threshold, so a threshold is
-// recorded once per conversation per process; the usage store only reports a
-// crossing from the request that crosses it, so a restart does not repeat it.
-func sessionBudgetAlerts(store *alerts.Store, log *slog.Logger) func(usage.BudgetCrossing) {
-	return func(c usage.BudgetCrossing) {
-		id := fmt.Sprintf("session-budget:%s:%d", c.Conversation, c.Percent)
-		reason := fmt.Sprintf("This conversation has used %d%% of its %d-token session budget (%d tokens). Turns are not held.",
-			c.Percent, c.Budget, c.Tokens)
-		store.Record(seam.AlertEvent{ID: id, EventKind: seam.AlertSessionBudget, Source: "usage",
-			ConversationID: string(c.Conversation), Reason: reason, ObservedAt: c.At.Format(time.RFC3339Nano)})
-		log.Info("session budget alert recorded", "module", "alerts", "event_id", id,
-			"conversation_id", c.Conversation, "percent", c.Percent, "tokens", c.Tokens, "budget", c.Budget)
+// sessionBudgetSource is what lists session-budget crossings: the usage store,
+// which derives them from the usage log's totals and the live budget.
+type sessionBudgetSource interface {
+	SessionBudgetCrossings(context.Context) []usage.BudgetCrossing
+}
+
+// sessionBudgetAlerts makes each threshold a conversation is past one alert
+// event in the in-app list and for the toast delivery. Nothing is recorded: the
+// events are derived from the usage log on every read, so they are the same
+// after a restart. The event id names the conversation and threshold.
+func sessionBudgetAlerts(source sessionBudgetSource) func(context.Context) []seam.AlertEvent {
+	return func(ctx context.Context) []seam.AlertEvent {
+		crossings := source.SessionBudgetCrossings(ctx)
+		out := make([]seam.AlertEvent, 0, len(crossings))
+		for _, c := range crossings {
+			reason := fmt.Sprintf("This conversation has used %d%% of its %d-token session budget (%d tokens). Turns are not held.",
+				c.Percent, c.Budget, c.Tokens)
+			out = append(out, seam.AlertEvent{ID: fmt.Sprintf("session-budget:%s:%d", c.Conversation, c.Percent), EventKind: seam.AlertSessionBudget,
+				Source: "usage", ConversationID: string(c.Conversation), Reason: reason, ObservedAt: c.At.Format(time.RFC3339Nano)})
+		}
+		return out
+	}
+}
+
+// installSessionBudgetAlerts wires the derived events when the policy reader is
+// the usage store.
+func installSessionBudgetAlerts(store *alerts.Store, policy any) {
+	if source, ok := policy.(sessionBudgetSource); ok {
+		store.SetDerivedEvents(sessionBudgetAlerts(source))
 	}
 }

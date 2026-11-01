@@ -24,6 +24,7 @@ func composeAlerts(l *homes.Homes, cfg *config.Authority, policy seam.RequestPol
 		authority.SetMoneyPolicyReader(money)
 	}
 	authority.SetRequestTargets(targets)
+	installSessionBudgetAlerts(store, policy)
 	sender := alerts.NewNativeToastSender(log)
 	authority.SetToastSender(sender)
 	badge := alerts.NewTaskbarBadgeSender(hwnd, taskbarReady, taskbarReadyError, log)
