@@ -29,7 +29,7 @@ func (r *Router) routeHeartbeat(env Envelope, deps Deps, log *slog.Logger) {
 		defer cancel()
 		body, err := heartbeatRequest(ctx, env, deps)
 		if err != nil {
-			log.Warn("heartbeat control refused", "module", "heartbeat", "correlation_id", env.CorrelationID, "cause", err.Error())
+			logRefusalContext(log, "heartbeat control refused", err, seam.CodeRouteUnavailable, "module", "heartbeat", "correlation_id", env.CorrelationID, "cause", err.Error())
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, err.Error(), log)
 			return
 		}

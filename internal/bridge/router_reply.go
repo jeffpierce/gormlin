@@ -110,3 +110,18 @@ func (r *Router) post(kind string, payload any, corr string) {
 			"correlation_id", corr, "kind", kind, "error", err.Error())
 	}
 }
+
+// logRefusalContext logs a route's own context for a refusal at the same
+// classification replyErrorCause uses: a receipt when the host refused a
+// well-formed request because of the current state, a warning for a fault.
+func logRefusalContext(log *slog.Logger, msg string, err error, fallback seam.Code, attrs ...any) {
+	cause := typedRefusal(err)
+	if cause == seam.RefusalUnclassified {
+		cause = refusalForCode(typedCode(err, fallback))
+	}
+	if stateRefusals[cause] {
+		log.Info(msg, append(attrs, "receipt", true)...)
+		return
+	}
+	log.Warn(msg, attrs...)
+}

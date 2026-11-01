@@ -51,7 +51,7 @@ func (r *Router) routeJobFiles(env Envelope, deps Deps, log *slog.Logger) {
 		start := time.Now()
 		body, err := jobFilesRequest(env, deps.JobFiles, log)
 		if err != nil {
-			log.Warn("bridge: job file request refused", "module", "bridge", "schema", env.SchemaVersion, "correlation_id", env.CorrelationID, "cause", err.Error())
+			logRefusalContext(log, "bridge: job file request refused", err, seam.CodeJobInvalid, "module", "bridge", "schema", env.SchemaVersion, "correlation_id", env.CorrelationID, "cause", err.Error())
 			r.replyTypedError(env, err, seam.CodeJobInvalid, err.Error(), log)
 			return
 		}

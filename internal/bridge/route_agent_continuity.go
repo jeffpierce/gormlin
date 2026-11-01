@@ -46,7 +46,7 @@ func (r *Router) routeAgentContinuity(env Envelope, deps Deps, log *slog.Logger)
 		defer cancel()
 		body, err := continuityRequest(ctx, env, deps)
 		if err != nil {
-			log.Warn("conversation continuity refused", "schema", env.SchemaVersion, "code", typedCode(err, seam.CodeRouteUnavailable))
+			logRefusalContext(log, "conversation continuity refused", err, seam.CodeRouteUnavailable, "schema", env.SchemaVersion, "code", typedCode(err, seam.CodeRouteUnavailable))
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, err.Error(), log)
 			return
 		}

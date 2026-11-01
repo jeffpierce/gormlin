@@ -54,7 +54,7 @@ func (r *Router) routeDAG(env Envelope, deps Deps, log *slog.Logger) {
 			if errors.As(err, &typed) && typed.Message != "" {
 				msg = typed.Message
 			}
-			log.Warn("DAG request refused", "schema", env.SchemaVersion, "code", typedCode(err, seam.CodeRouteUnavailable))
+			logRefusalContext(log, "DAG request refused", err, seam.CodeRouteUnavailable, "schema", env.SchemaVersion, "code", typedCode(err, seam.CodeRouteUnavailable))
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, msg, log)
 			return
 		}

@@ -38,7 +38,7 @@ func (r *Router) routeOrphan(env Envelope, deps Deps, log *slog.Logger) {
 		defer cancel()
 		body, err := orphanRequest(ctx, env, deps)
 		if err != nil {
-			log.Warn("conversation owner recovery refused", "schema", env.SchemaVersion, "code", typedCode(err, seam.CodeOrphanHeld))
+			logRefusalContext(log, "conversation owner recovery refused", err, seam.CodeOrphanHeld, "schema", env.SchemaVersion, "code", typedCode(err, seam.CodeOrphanHeld))
 			r.replyTypedError(env, err, seam.CodeOrphanHeld, err.Error(), log)
 			return
 		}

@@ -65,7 +65,7 @@ func (r *Router) routePalace(env Envelope, deps Deps, log *slog.Logger) {
 			err = seam.TypedError{Code: seam.CodeRouteUnavailable, Message: "Unknown Memory Bank query."}
 		}
 		if err != nil {
-			log.Warn("bridge: Memory Bank refused", "schema", env.SchemaVersion, "code", typedCode(err, seam.CodeRouteUnavailable), "cause", err.Error())
+			logRefusalContext(log, "bridge: Memory Bank refused", err, seam.CodeRouteUnavailable, "schema", env.SchemaVersion, "code", typedCode(err, seam.CodeRouteUnavailable), "cause", err.Error())
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, err.Error(), log)
 			return
 		}

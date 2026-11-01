@@ -40,7 +40,7 @@ func (r *Router) routeConfig(env Envelope, deps Deps, log *slog.Logger) {
 		defer cancel()
 		body, err := configRequest(ctx, env, deps)
 		if err != nil {
-			log.Warn("config request rejected", "schema", env.SchemaVersion, "code", typedCode(err, seam.CodeConfigInvalid), "cause", err.Error())
+			logRefusalContext(log, "config request rejected", err, seam.CodeConfigInvalid, "schema", env.SchemaVersion, "code", typedCode(err, seam.CodeConfigInvalid), "cause", err.Error())
 			r.replyTypedError(env, err, seam.CodeConfigInvalid, err.Error(), log)
 			return
 		}

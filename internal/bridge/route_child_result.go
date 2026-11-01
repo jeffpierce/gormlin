@@ -70,7 +70,6 @@ func (r *Router) routeChildResult(env Envelope, deps Deps, log *slog.Logger) {
 			if errors.As(err, &typed) && typed.Message != "" {
 				message = typed.Message
 			}
-			log.Warn("child result read refused", "module", "bridge", "schema", env.SchemaVersion, "correlation_id", env.CorrelationID, "code", typedCode(err, seam.CodeRouteUnavailable))
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, message, log)
 			return
 		}
