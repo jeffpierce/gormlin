@@ -72,7 +72,7 @@ func (h *Host) reconcile(ctx context.Context, endpoint seam.SurfaceEndpoint, com
 		if runSet = proposal.RunSet != nil; runSet {
 			return nil
 		}
-		if proposal.Revision != command.Revision || proposal.reviewDigest() != command.Digest || (proposal.State != "uncertain" && proposal.State != "failed") {
+		if proposal.Revision != command.Revision || proposal.reviewDigest() != command.Digest || (proposal.State != "interrupted" && proposal.State != "failed") {
 			return errors.New("review: recovery target changed or no longer needs recovery")
 		}
 		if h.book.countActions(string(command.ProposalID), "reconciling", "repairing_index") != 0 {
@@ -103,10 +103,10 @@ func (h *Host) reconcile(ctx context.Context, endpoint seam.SurfaceEndpoint, com
 	if effectErr == nil && command.Action == "repair_index" {
 		observation, effectErr = RepairLandingIndex(ctx, proposal, receipt)
 	}
-	next := "uncertain"
+	next := "interrupted"
 	reply.State = "reconciled"
 	if effectErr != nil {
-		reply.State, reply.Error = "uncertain", effectErr.Error()
+		reply.State, reply.Error = "interrupted", effectErr.Error()
 	} else {
 		switch observation.State {
 		case "landed":
@@ -114,7 +114,7 @@ func (h *Host) reconcile(ctx context.Context, endpoint seam.SurfaceEndpoint, com
 		case "not_applied":
 			next = "proposed"
 		default:
-			reply.State, reply.Error = "uncertain", observation.Reason
+			reply.State, reply.Error = "interrupted", observation.Reason
 		}
 	}
 	reply.Commit = receipt.Commit

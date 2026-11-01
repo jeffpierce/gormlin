@@ -10,12 +10,12 @@ import (
 )
 
 func (h *Host) admitRunRevert(ctx context.Context, endpoint seam.SurfaceEndpoint, command seam.ReviewCommand, proposal Proposal) (seam.ReviewActionReceipt, error) {
-	allowed := proposal.State == "landed" || proposal.State == "partially_landed" || proposal.State == "partially_reverted" || proposal.State == "revert_uncertain"
+	allowed := proposal.State == "landed" || proposal.State == "partially_landed" || proposal.State == "partially_reverted" || proposal.State == "revert_interrupted"
 	if !allowed || proposal.Revision != command.Revision || proposal.reviewDigest() != command.Digest || command.LocationID != "" {
 		return seam.ReviewActionReceipt{}, errors.New("review: explicit inverse requires the exact current whole-run effect")
 	}
 	action := "approve"
-	resuming := proposal.State == "partially_reverted" || proposal.State == "revert_uncertain"
+	resuming := proposal.State == "partially_reverted" || proposal.State == "revert_interrupted"
 	if resuming {
 		action = "revert"
 	}
@@ -51,7 +51,7 @@ func (h *Host) admitRunRevert(ctx context.Context, endpoint seam.SurfaceEndpoint
 		if resuming && item.State != "not_applied" {
 			observation, err := ObserveLanding(ctx, runRepositoryProposal(proposal, i), item.Landing)
 			if err != nil {
-				item.State, item.Reason = "uncertain", err.Error()
+				item.State, item.Reason = "interrupted", err.Error()
 				continue
 			}
 			if observation.State == "landed" {
@@ -59,12 +59,12 @@ func (h *Host) admitRunRevert(ctx context.Context, endpoint seam.SurfaceEndpoint
 			} else if observation.State == "not_applied" {
 				item.State = "not_applied"
 			} else {
-				item.State, item.Reason = "uncertain", observation.Reason
+				item.State, item.Reason = "interrupted", observation.Reason
 			}
 		}
 		if item.State != "completed" {
 			if item.State != "not_applied" {
-				item.State, item.Reason = "uncertain", "Original landing unresolved; no inverse attempted: "+item.Reason
+				item.State, item.Reason = "interrupted", "Original landing unresolved; no inverse attempted: "+item.Reason
 			}
 			continue
 		}

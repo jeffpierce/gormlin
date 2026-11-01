@@ -236,7 +236,7 @@ export function useReview(client: HostClient, enabled: boolean, runId: string) {
     if (!canApprove || proposal === null || !flights.begin(approveKey)) return;
     patch(view, selected, (previous) => ({ ...previous, error: '' }));
     try { await journal.submit({ action: 'approve', proposal }, runId); if (isCurrent(view, selected)) refresh(); }
-    catch (cause) { patch(view, selected, (previous) => ({ ...previous, error: messageOf(cause, 'Approval outcome is unknown. Retry the exact request in Details.') })); }
+    catch (cause) { patch(view, selected, (previous) => ({ ...previous, error: messageOf(cause, 'No approval response was received. Retry the exact request in Details.') })); }
     finally { flights.end(approveKey); }
   };
   /** New editor launch for an exact path. It never stands in for a saved launch of another path. */
@@ -244,7 +244,7 @@ export function useReview(client: HostClient, enabled: boolean, runId: string) {
     if (!canOpenEditor || proposal === null || !flights.begin(editorKey)) return;
     patch(view, selected, (previous) => ({ ...previous, error: '' }));
     try { const receipt = await journal.submit({ action: 'open_editor', proposal, path, ...(locationId === undefined ? {} : { location_id: locationId }) }, runId); patch(view, selected, (previous) => ({ ...previous, actions: [receipt, ...previous.actions].slice(0, 20) })); }
-    catch (cause) { patch(view, selected, (previous) => ({ ...previous, error: messageOf(cause, 'Editor launch outcome is unknown. Retry the exact request in Details.') })); }
+    catch (cause) { patch(view, selected, (previous) => ({ ...previous, error: messageOf(cause, 'No editor launch response was received. Retry the exact request in Details.') })); }
     finally { flights.end(editorKey); }
   };
 

@@ -94,7 +94,7 @@ func (h *Host) openEditor(ctx context.Context, endpoint seam.SurfaceEndpoint, co
 	if err != nil {
 		reply.State, reply.Error = "failed", err.Error()
 		if pid > 0 {
-			reply.State = "uncertain"
+			reply.State = "interrupted"
 		}
 	}
 	result, _ := json.Marshal(map[string]any{"editor_pid": pid, "path": path, "executable": config.Executable})

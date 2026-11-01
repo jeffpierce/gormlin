@@ -10,7 +10,7 @@ export interface ReviewFile {
 interface ReviewProposalBase {
   readonly supersedes_proposal_id?: string;
   readonly proposal_id: string; readonly run_id: string; readonly intent: string;
-  readonly state: 'proposed' | 'changes_requested' | 'approved' | 'landing' | 'landed' | 'partially_landed' | 'failed' | 'uncertain' | 'revert_queued' | 'reverting' | 'reverted' | 'partially_reverted' | 'revert_uncertain';
+  readonly state: 'proposed' | 'changes_requested' | 'approved' | 'landing' | 'landed' | 'partially_landed' | 'failed' | 'interrupted' | 'revert_queued' | 'reverting' | 'reverted' | 'partially_reverted' | 'revert_interrupted';
   readonly revision: number; readonly created_at: string; readonly digest: string;
 }
 export interface WorkerReviewProposal extends ReviewProposalBase {
@@ -77,7 +77,7 @@ export interface ReviewRecovery {
 }
 export interface ReviewRepositoryResult {
   readonly location_id: string; readonly repository: string; readonly snapshot_digest: string;
-  readonly state: 'pending' | 'running' | 'ref_pending' | 'completed' | 'failed' | 'uncertain' | 'not_applied' | 'landed' | 'index_repair_available' | 'unresolved' | 'reverted' | 'revert_repair_available';
+  readonly state: 'pending' | 'running' | 'ref_pending' | 'completed' | 'failed' | 'interrupted' | 'not_applied' | 'landed' | 'index_repair_available' | 'unresolved' | 'reverted' | 'revert_repair_available';
   readonly commit?: string; readonly ref?: string; readonly index_applied: boolean; readonly working_applied: boolean;
   readonly original_commit?: string; readonly observed_head?: string; readonly reason?: string;
 }

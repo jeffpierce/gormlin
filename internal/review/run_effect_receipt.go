@@ -46,7 +46,7 @@ func (r RunEffectReceipt) verify(proposal Proposal) error {
 			return errors.New("review: repository effect has a different location, repository, or snapshot")
 		}
 		switch item.State {
-		case "pending", "running", "ref_pending", "completed", "failed", "uncertain", "not_applied":
+		case "pending", "running", "ref_pending", "completed", "failed", "interrupted", "not_applied":
 		default:
 			return errors.New("review: unknown repository effect state")
 		}
@@ -96,7 +96,7 @@ func runEffectState(receipt RunEffectReceipt, reverting bool) (action, proposal 
 				skipped++
 			}
 		}
-		if item.State == "uncertain" || item.State == "ref_pending" || item.State == "pending" || item.State == "running" {
+		if item.State == "interrupted" || item.State == "ref_pending" || item.State == "pending" || item.State == "running" {
 			unresolved = true
 		}
 	}
@@ -123,7 +123,7 @@ func runEffectState(receipt RunEffectReceipt, reverting bool) (action, proposal 
 	}
 	if reverting {
 		if unresolved {
-			return "uncertain", "revert_uncertain"
+			return "interrupted", "revert_interrupted"
 		}
 		if skipped > 0 {
 			return "failed", "partially_landed"
@@ -131,7 +131,7 @@ func runEffectState(receipt RunEffectReceipt, reverting bool) (action, proposal 
 		return "failed", "landed"
 	}
 	if unresolved {
-		return "uncertain", "uncertain"
+		return "interrupted", "interrupted"
 	}
 	return "failed", "failed"
 }

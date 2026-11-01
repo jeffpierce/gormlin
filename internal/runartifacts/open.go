@@ -110,8 +110,8 @@ func (s *Store) launchEditor(ctx context.Context, action *seam.RunArtifactAction
 	return receipt, nil
 }
 
-func uncertainReceipt(receipt seam.RunArtifactsOpenReceipt) seam.RunArtifactsOpenReceipt {
-	receipt.State, receipt.Effect, receipt.ErrorCode = "uncertain", "external_effect_unconfirmed", "action_outcome_uncertain"
+func interruptedReceipt(receipt seam.RunArtifactsOpenReceipt) seam.RunArtifactsOpenReceipt {
+	receipt.State, receipt.Effect, receipt.ErrorCode = "interrupted", "external_effect_unconfirmed", "action_outcome_interrupted"
 	return receipt
 }
 

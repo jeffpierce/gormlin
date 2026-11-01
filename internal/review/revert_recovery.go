@@ -64,7 +64,7 @@ func (h *Host) reconcileRevert(ctx context.Context, endpoint seam.SurfaceEndpoin
 		if proposal.RunSet != nil {
 			return nil
 		}
-		if proposal.State != "revert_uncertain" || proposal.Revision != command.Revision || proposal.reviewDigest() != command.Digest {
+		if proposal.State != "revert_interrupted" || proposal.Revision != command.Revision || proposal.reviewDigest() != command.Digest {
 			return errors.New("review: revert recovery target changed")
 		}
 		if h.book.countActions(string(command.ProposalID), "repairing_revert") != 0 {
@@ -95,10 +95,10 @@ func (h *Host) reconcileRevert(ctx context.Context, endpoint seam.SurfaceEndpoin
 	if effectErr == nil && command.Action == "repair_revert" {
 		observation, effectErr = FinishRevert(ctx, proposal, receipt)
 	}
-	next := "revert_uncertain"
+	next := "revert_interrupted"
 	reply.State, reply.Commit = "reconciled", receipt.Commit
 	if effectErr != nil {
-		reply.State, reply.Error = "uncertain", effectErr.Error()
+		reply.State, reply.Error = "interrupted", effectErr.Error()
 	} else {
 		switch observation.State {
 		case "not_applied":
@@ -106,7 +106,7 @@ func (h *Host) reconcileRevert(ctx context.Context, endpoint seam.SurfaceEndpoin
 		case "reverted":
 			next = "reverted"
 		default:
-			reply.State, reply.Error = "uncertain", observation.Reason
+			reply.State, reply.Error = "interrupted", observation.Reason
 		}
 	}
 	observed, _ := json.Marshal(observation)
@@ -119,7 +119,7 @@ func (h *Host) reconcileRevert(ctx context.Context, endpoint seam.SurfaceEndpoin
 		if e != nil {
 			return e
 		}
-		if row.Proposal.State != "revert_uncertain" || row.Proposal.Revision != command.Revision {
+		if row.Proposal.State != "revert_interrupted" || row.Proposal.Revision != command.Revision {
 			return errors.New("review: proposal changed during revert recovery")
 		}
 		h.book.setAction(a, reply.State, string(observed), reply.Error)

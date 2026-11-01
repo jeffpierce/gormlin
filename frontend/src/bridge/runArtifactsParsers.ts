@@ -90,7 +90,7 @@ export function parseRunArtifactsReply(value: unknown, query: RunArtifactsQuery)
 export function parseRunArtifactsOpenReceipt(value: unknown, command?: RunArtifactsOpenCommand): RunArtifactsOpenReceipt {
   const row = object(value);
   const result: RunArtifactsOpenReceipt = { command_id: text(row.command_id), run_id: text(row.run_id),
-    artifact_id: text(row.artifact_id), source_id: text(row.source_id), effect: choice(row.effect, ['', 'editor_launched', 'review_diff_loaded', 'external_effect_unconfirmed']), state: choice(row.state, ['launched', 'loaded', 'failed', 'uncertain']),
+    artifact_id: text(row.artifact_id), source_id: text(row.source_id), effect: choice(row.effect, ['', 'editor_launched', 'review_diff_loaded', 'external_effect_unconfirmed']), state: choice(row.state, ['launched', 'loaded', 'failed', 'interrupted']),
     ...(row.location_id === undefined ? {} : { location_id: text(row.location_id) }),
     ...(row.proposal_id === undefined ? {} : { proposal_id: text(row.proposal_id) }),
     ...(row.revision === undefined ? {} : { revision: count(row.revision) }),
@@ -101,6 +101,6 @@ export function parseRunArtifactsOpenReceipt(value: unknown, command?: RunArtifa
   if (result.state === 'loaded' && (result.effect !== 'review_diff_loaded' || (command && command.action !== 'diff') || !result.proposal_id || !result.revision || !result.digest || !result.path)) invalid();
   if (result.state === 'launched' && (result.effect !== 'editor_launched' || (command && command.action !== 'open'))) invalid();
   if (result.state === 'failed' && result.effect !== '') invalid();
-  if (result.state === 'uncertain' && result.effect !== 'external_effect_unconfirmed') invalid();
+  if (result.state === 'interrupted' && result.effect !== 'external_effect_unconfirmed') invalid();
   return result;
 }

@@ -15,7 +15,7 @@ func (h *Host) saveRunEffects(ctx context.Context, task string, proposal Proposa
 	if err != nil {
 		return err
 	}
-	runStates := []string{"landing", "reverting", "uncertain", "failed", "partially_landed", "revert_uncertain", "partially_reverted"}
+	runStates := []string{"landing", "reverting", "interrupted", "failed", "partially_landed", "revert_interrupted", "partially_reverted"}
 	actionStates := []string{"running", "ref_pending", "reconciling", "repairing_index", "repairing_revert"}
 	return h.book.with(func() error {
 		a, e := h.book.actionByTask(task)

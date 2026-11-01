@@ -8,7 +8,7 @@ import (
 
 func observeRunEffects(ctx context.Context, proposal Proposal, receipt *RunEffectReceipt, reverting, repair bool) seam.ReviewRecovery {
 	out := seam.ReviewRecovery{State: "unresolved", Reason: "Each repository has its own retained effect and observation."}
-	allDone, allAbsent, repairable, unknown := true, true, false, false
+	allDone, allAbsent, repairable, unresolved := true, true, false, false
 	for i := range receipt.Repositories {
 		item := &receipt.Repositories[i]
 		view := RunEffectReceipt{Repositories: []RunRepositoryEffect{*item}}.project()[0]
@@ -25,7 +25,7 @@ func observeRunEffects(ctx context.Context, proposal Proposal, receipt *RunEffec
 				view.Reason = "No landed repository effect was selected for this explicit inverse."
 			} else {
 				view.State, allDone, allAbsent = "unresolved", false, false
-				unknown = true
+				unresolved = true
 			}
 		} else {
 			part := runRepositoryProposal(proposal, i)
@@ -46,7 +46,7 @@ func observeRunEffects(ctx context.Context, proposal Proposal, receipt *RunEffec
 				observed.State, observed.Reason = "unresolved", err.Error()
 			}
 			view.State, view.Reason, view.ObservedHead = observed.State, observed.Reason, observed.ObservedHead
-			item.State, item.Reason = "uncertain", observed.Reason
+			item.State, item.Reason = "interrupted", observed.Reason
 			switch observed.State {
 			case "landed", "reverted":
 				item.State, item.Reason = "completed", ""
@@ -60,7 +60,7 @@ func observeRunEffects(ctx context.Context, proposal Proposal, receipt *RunEffec
 			default:
 				allDone = false
 				if observed.State == "unresolved" {
-					unknown = true
+					unresolved = true
 				}
 				if observed.State == "index_repair_available" || observed.State == "revert_repair_available" {
 					repairable = true
@@ -90,7 +90,7 @@ func observeRunEffects(ctx context.Context, proposal Proposal, receipt *RunEffec
 		if reverting {
 			out.State = "revert_repair_available"
 		}
-	} else if !unknown {
+	} else if !unresolved {
 		out.State = "partially_landed"
 		if reverting {
 			out.State = "partially_reverted"

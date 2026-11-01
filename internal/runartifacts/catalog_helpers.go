@@ -22,7 +22,7 @@ func jsonUnmarshalBounded(raw string, target any) error {
 func (s *Store) readOpenReceipts(_ context.Context, run seam.OpaqueID, principal string, out *catalogSnapshot) error {
 	for _, receipt := range s.mem.opensFor(seam.OpaqueID(principal), run) {
 		if receipt.State == "launching" {
-			receipt = uncertainReceipt(receipt)
+			receipt = interruptedReceipt(receipt)
 		}
 		out.OpenReceipts = append(out.OpenReceipts, receipt)
 	}

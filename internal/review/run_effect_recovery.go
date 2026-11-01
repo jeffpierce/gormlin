@@ -33,9 +33,9 @@ func (h *Host) reconcileRunEffects(ctx context.Context, endpoint seam.SurfaceEnd
 			return e
 		}
 		state := row.Proposal.State
-		allowed := state == "failed" || state == "uncertain" || state == "partially_landed"
+		allowed := state == "failed" || state == "interrupted" || state == "partially_landed"
 		if reverting {
-			allowed = state == "revert_uncertain" || state == "partially_reverted"
+			allowed = state == "revert_interrupted" || state == "partially_reverted"
 		}
 		if !allowed || row.Proposal.Revision != command.Revision || proposal.reviewDigest() != command.Digest || command.LocationID != "" {
 			return errors.New("review: whole-run recovery target changed")

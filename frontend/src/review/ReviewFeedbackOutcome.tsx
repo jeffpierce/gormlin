@@ -12,8 +12,8 @@ export function ReviewFeedbackOutcome({ feedback, replacement, onSelect }: {
   const state = replacement || complete ? 'completed' : observed === 'failed' ? 'failed'
     : observed === 'cancelled' ? 'cancelled' : observed === 'held' ? 'holding'
       : observed === 'started' || observed === 'accepted' ? 'running'
-        : feedback && !feedback.provider_operation_id ? 'pending' : 'unknown';
-  const label = replacement ? 'A revised change is available.' : feedback?.execution_stage === 'admission' ? `Feedback was not admitted to the provider: ${observed || 'outcome unknown'}.` : complete ? 'Feedback turn completed; no revised proposal has been observed yet.'
+        : feedback ? (feedback.provider_operation_id ? 'running' : 'pending') : 'no-data';
+  const label = replacement ? 'A revised change is available.' : feedback?.execution_stage === 'admission' ? `Feedback was not admitted to the provider: ${observed || 'no execution state reported'}.` : complete ? 'Feedback turn completed; no revised proposal has been observed yet.'
     : observed === 'failed' ? 'Feedback turn failed.' : observed === 'cancelled' ? 'Feedback turn was cancelled.'
       : observed === 'held' ? 'Feedback turn is held.' : feedback?.provider_operation_id ? `Feedback turn: ${observed || 'outcome not yet observed'}`
         : feedback ? 'Feedback queued for the proposing conversation.' : 'Changes requested; delivery details are not in this observation.';

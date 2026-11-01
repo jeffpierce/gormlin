@@ -56,7 +56,7 @@ function action(value: unknown): ReviewActionReceipt {
   return { task_id: text(row.task_id), command_id: text(row.command_id), proposal_id: text(row.proposal_id), action: text(row.action),
     ...(row.repository_results === undefined ? {} : { repository_results: parseReviewRepositoryResults(row.repository_results) }),
     ...(row.feedback === undefined ? {} : { feedback: feedback(row.feedback) }),
-    state: choice(row.state, ['queued', 'running', 'ref_pending', 'completed', 'partial', 'failed', 'uncertain', 'launching', 'launched', 'reconciling', 'repairing_index', 'reconciled', 'repairing_revert']),
+    state: choice(row.state, ['queued', 'running', 'ref_pending', 'completed', 'partial', 'failed', 'interrupted', 'launching', 'launched', 'reconciling', 'repairing_index', 'reconciled', 'repairing_revert']),
     ...(row.commit === undefined ? {} : { commit: text(row.commit) }), ...(row.error === undefined ? {} : { error: text(row.error) }) };
 }
 function feedback(value: unknown): NonNullable<ReviewActionReceipt['feedback']> {

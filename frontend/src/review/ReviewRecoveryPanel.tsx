@@ -16,13 +16,13 @@ const ACTION_LABEL: Record<RecoveryAction, string> = {
 
 const resultLabel = (state: string) => ({
   pending: 'pending', running: 'running', ref_pending: 'waiting for ref', completed: 'landed',
-  failed: 'failed', uncertain: 'uncertain', not_applied: 'not applied', landed: 'landed',
+  failed: 'failed', interrupted: 'interrupted', not_applied: 'not applied', landed: 'landed',
   index_repair_available: 'index repair available', unresolved: 'unresolved', reverted: 'reverted',
   revert_repair_available: 'revert repair available',
 }[state] ?? state);
-const resultState = (state: string): 'completed' | 'failed' | 'running' | 'unknown' => state === 'landed' || state === 'completed' || state === 'reverted'
+const resultState = (state: string): 'completed' | 'failed' | 'running' | 'holding' => state === 'landed' || state === 'completed' || state === 'reverted'
   ? 'completed' : state === 'failed' ? 'failed' : state === 'running' || state === 'pending' || state === 'ref_pending'
-    ? 'running' : 'unknown';
+    ? 'running' : state === 'interrupted' ? 'failed' : 'holding';
 const repositoryName = (repository: string) => repository.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || repository;
 
 export function ReviewRecoveryPanel({ client, proposal, runId, journal, onRefresh, onObservation }: { readonly client: HostClient; readonly proposal: ReviewProposal; readonly runId: string; readonly journal: ReviewCommandJournal; readonly onRefresh: () => void; readonly onObservation?: (value: ReviewRecovery) => void }) {
@@ -30,7 +30,7 @@ export function ReviewRecoveryPanel({ client, proposal, runId, journal, onRefres
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const flight = useRef(false);
-  const reverting = proposal.state === 'revert_uncertain' || proposal.state === 'partially_reverted';
+  const reverting = proposal.state === 'revert_interrupted' || proposal.state === 'partially_reverted';
   // Captures the exact identity a read was issued for, so a late reply from a proposal the
   // component no longer shows (or after unmount) is dropped instead of publishing stale state.
   // Compared by value, not by reference: the ref is refreshed every render regardless of
@@ -64,16 +64,16 @@ export function ReviewRecoveryPanel({ client, proposal, runId, journal, onRefres
     const pending = pendingFor(action);
     if (!pending || flight.current) return;
     flight.current = true; setBusy(true); setError('');
-    try { const receipt = await journal.retry(pending); if (receipt.state === 'uncertain') setError(receipt.error || 'The outcome remains uncertain.'); onRefresh(); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : 'Recovery outcome is unknown. Retry keeps the same command identity.'); }
+    try { const receipt = await journal.retry(pending); if (receipt.state === 'interrupted') setError(receipt.error || 'The outcome was interrupted.'); onRefresh(); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'No recovery response was received. Retry keeps the same command identity.'); }
     finally { flight.current = false; setBusy(false); }
   };
   /** A current human action always has its own command; exact old retries stay explicit. */
   const act = async (action: RecoveryAction) => {
     if (flight.current) return;
     flight.current = true; setBusy(true); setError('');
-    try { const receipt = await journal.submit({ action, proposal }, runId); if (receipt.state === 'uncertain') setError(receipt.error || 'The outcome remains uncertain.'); onRefresh(); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : 'Recovery outcome is unknown. Retry keeps the same command identity.'); }
+    try { const receipt = await journal.submit({ action, proposal }, runId); if (receipt.state === 'interrupted') setError(receipt.error || 'The outcome was interrupted.'); onRefresh(); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'No recovery response was received. Retry keeps the same command identity.'); }
     finally { flight.current = false; setBusy(false); }
   };
   const controlsDisabled = busy;
@@ -87,7 +87,7 @@ export function ReviewRecoveryPanel({ client, proposal, runId, journal, onRefres
       ? <span role="status" title={repositoryStatus} aria-label={repositoryStatus}>{visibleRepositoryStatus}</span>
       : observation
         ? <><span role="status">{resultLabel(observation.state)}</span><span aria-hidden="true"><StatusIndicator state={stateFor(resultState(observation.state))} showWord={false} /></span></>
-        : <><StatusIndicator state={stateFor('unknown')} /><strong>{reverting ? 'Resolve the revert outcome' : 'Resolve the landing outcome'}</strong></>}
+        : <><StatusIndicator state={stateFor('holding')} /><strong>{reverting ? 'Resolve the revert outcome' : 'Resolve the landing outcome'}</strong></>}
       <button disabled={controlsDisabled} onClick={() => void inspect()}>Inspect current state</button>
     </div>
     {observation && <>

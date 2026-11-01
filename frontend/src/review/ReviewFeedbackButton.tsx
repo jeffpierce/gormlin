@@ -19,7 +19,7 @@ const limit = 64 * 1024;
 const bytes = (value: string): number => new TextEncoder().encode(value).byteLength;
 const messageOf = (cause: unknown): string => {
   if (typeof cause === 'object' && cause !== null && 'message' in cause) return String(cause.message);
-  return 'Request changes outcome is unknown. Retry preserves this command identity.';
+  return 'No response to Request changes was received. Retry preserves this command identity.';
 };
 const isReviewValidationRefusal = (cause: unknown): cause is BridgeFailure =>
   typeof cause === 'object' && cause !== null && 'code' in cause && (cause as BridgeFailure).code === 'ERR-REVIEW-INVALID';
@@ -31,14 +31,14 @@ const feedbackState = (receipt: ReviewActionReceipt) => {
   if (observed === 'held') return 'holding' as const;
   if (observed === 'started' || observed === 'accepted') return 'running' as const;
   if ((receipt.state === 'queued' && !receipt.feedback?.provider_operation_id) || (receipt.feedback && !receipt.feedback.provider_operation_id)) return 'pending' as const;
-  return 'unknown' as const;
+  return 'running' as const;
 };
 const feedbackLabel = (receipt: ReviewActionReceipt): string => {
   const observed = receipt.feedback?.execution_state;
-  if (receipt.feedback?.execution_stage === 'admission') return `Feedback was not admitted to the provider: ${observed || 'outcome unknown'}.`;
+  if (receipt.feedback?.execution_stage === 'admission') return `Feedback was not admitted to the provider: ${observed || 'no execution state reported'}.`;
   if (observed === 'completed' || observed === 'recovered_completed') return 'Feedback turn completed; no revised proposal has been observed yet.';
   if (receipt.state === 'queued' && !observed && !receipt.feedback?.provider_operation_id) return 'Feedback queued';
-  return observed ? `Feedback turn: ${observed}` : `Feedback outcome observed: ${receipt.state || 'unknown'}`;
+  return observed ? `Feedback turn: ${observed}` : `Feedback outcome observed: ${receipt.state || 'no state reported'}`;
 };
 
 export function ReviewFeedbackButton({ proposal, runId, journal, stale, onRefresh }: ReviewFeedbackButtonProps) {

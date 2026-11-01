@@ -64,7 +64,7 @@ func (h *Host) executeRunRevert(task string, proposal Proposal) {
 		if effectErr != nil {
 			item.State, item.Reason = "failed", effectErr.Error()
 			if recorded {
-				item.State = "uncertain"
+				item.State = "interrupted"
 			}
 		}
 		settle, stop := context.WithTimeout(context.Background(), 5*time.Second)

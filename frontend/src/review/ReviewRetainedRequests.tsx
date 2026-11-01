@@ -14,7 +14,8 @@ const ACTION_LABEL: Record<ReviewJournalAction, string> = {
 function receiptState(entry: ReviewJournalEntry): PresentationState {
   const state = entry.receipt?.state;
   if (state === undefined) return stateFor('pending');
-  if (state === 'uncertain' || state === 'partial') return stateFor('unknown');
+  if (state === 'interrupted') return stateFor('failed');
+  if (state === 'partial') return stateFor('holding');
   if (state === 'failed') return stateFor('failed');
   if (state === 'completed' || state === 'launched' || state === 'reconciled') return stateFor('completed');
   if (state === 'queued' || state === 'ref_pending') return stateFor('pending');
@@ -24,7 +25,7 @@ function receiptLabel(entry: ReviewJournalEntry): string {
   const receipt = entry.receipt;
   if (!receipt) return 'Saved request — outcome not observed';
   if (receipt.state === 'partial') return ['revert', 'reconcile_revert', 'repair_revert'].includes(receipt.action) ? 'Change partially reverted' : 'Change partially landed';
-  if (receipt.state === 'uncertain') return 'Host reported an uncertain outcome';
+  if (receipt.state === 'interrupted') return 'Host reported an interrupted outcome';
   if (receipt.state === 'queued') return 'Queued by the host';
   return `Host reported: ${receipt.state}`;
 }
@@ -52,7 +53,7 @@ export function ReviewRetainedRequests({ journal, onSelectRetained, onRefresh }:
     if (!flights.begin(key)) return;
     setRetryErrors((previous) => ({ ...previous, [entry.command.command_id]: '' }));
     try { await journal.retry(entry); onRefresh(); }
-    catch (cause) { setRetryErrors((previous) => ({ ...previous, [entry.command.command_id]: cause instanceof Error ? cause.message : 'Retry outcome is unknown. The saved request remains available.' })); }
+    catch (cause) { setRetryErrors((previous) => ({ ...previous, [entry.command.command_id]: cause instanceof Error ? cause.message : 'No retry response was received. The saved request remains available.' })); }
     finally { flights.end(key); }
   };
   const clear = async (entry: ReviewJournalEntry) => {
