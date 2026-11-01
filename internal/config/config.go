@@ -59,9 +59,12 @@ type Config struct {
 	// BrowserHomepage is consumed by the embedded CEF Browser tab at window
 	// startup and by each Home action from the live snapshot. The app shell
 	// keeps its own fixed document URL.
-	BrowserHomepage        string `json:"BrowserHomepage,omitempty"`
-	BrowserSearchURLPrefix string `json:"BrowserSearchURLPrefix,omitempty"`
-	BrowserSidebarWidth    int    `json:"BrowserSidebarWidth,omitempty"`
+	// Security is the operator's security position (permissions, sandboxes,
+	// egress), edited in Admin and applied live.
+	Security               seam.SecurityConfig `json:"Security,omitzero"`
+	BrowserHomepage        string              `json:"BrowserHomepage,omitempty"`
+	BrowserSearchURLPrefix string              `json:"BrowserSearchURLPrefix,omitempty"`
+	BrowserSidebarWidth    int                 `json:"BrowserSidebarWidth,omitempty"`
 	// LoggingLevel is consumed by diag.Handler's live level filter. Format and
 	// file path are live sink-generation settings consumed by the host.
 	LoggingLevel                string `json:"LoggingLevel,omitempty"`
