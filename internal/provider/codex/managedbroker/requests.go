@@ -81,7 +81,7 @@ func (p *Participant) Do(ctx context.Context, method string, params, out any) er
 	} else if mutation && err != nil && !definitiveRefusal(err) {
 		p.ambiguous = true
 		b.fences[p.thread] = true
-		p.failLocked(failure("mutation_reply_uncertain"))
+		p.failLocked(failure("mutation_reply_unconfirmed"))
 	}
 	if err == nil && method == appserver.MethodThreadResume {
 		var reply appserver.ThreadResult
@@ -220,7 +220,7 @@ func (p *Participant) completeStartLocked(method string, raw json.RawMessage, re
 		// A bounded RPC rejection is not authentication failure. But a possibly
 		// issued start still owns its provisional slot until identity is reconciled.
 		if method == appserver.MethodThreadStart && p.thread == "" {
-			b.failLocked(failure("thread_start_identity_uncertain"))
+			b.failLocked(failure("thread_start_identity_unconfirmed"))
 		} else if method == appserver.MethodThreadStart {
 			b.pendingThread = nil
 			b.flushEarlyLocked()
@@ -230,7 +230,7 @@ func (p *Participant) completeStartLocked(method string, raw json.RawMessage, re
 			if !p.ambiguous {
 				delete(b.pendingTurns, p.thread)
 			}
-			p.failLocked(failure("turn_start_identity_uncertain"))
+			p.failLocked(failure("turn_start_identity_unconfirmed"))
 			if p.thread != "" {
 				b.fences[p.thread] = true
 			}

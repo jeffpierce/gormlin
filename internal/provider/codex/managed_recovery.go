@@ -257,7 +257,7 @@ func (p *managedRecoveryProvider) inspect(ctx context.Context, transport Transpo
 func cleanupObservation(observation *seam.RecoveryObservation, err error) {
 	if err != nil {
 		observation.Qualified = false
-		observation.Reason = "cleanup_uncertain"
+		observation.Reason = "cleanup_unconfirmed"
 	}
 }
 

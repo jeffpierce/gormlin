@@ -34,7 +34,7 @@ export interface ProviderTopologyBillingLane {
   readonly billing_lane_id: string; readonly label: string; readonly intended_class: string;
 }
 /** Where a credential is read from, never the credential itself. */
-export type ProviderCredentialSourceClass = 'environment' | 'pasted_key' | 'sign_in_file' | 'local_endpoint' | 'unknown';
+export type ProviderCredentialSourceClass = 'environment' | 'pasted_key' | 'sign_in_file' | 'local_endpoint';
 export interface ProviderTopologyCredential {
   readonly credential_reference_id: string; readonly account_id: string;
   readonly source_id: string; readonly enabled: boolean;

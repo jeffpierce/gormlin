@@ -32,7 +32,7 @@ func ClassifyFailure(err error) SafeFailureDetails {
 		}
 		switch value := current.(type) {
 		case *CleanupUncertainError:
-			details.Cause = "process_cleanup_uncertain"
+			details.Cause = "process_cleanup_unconfirmed"
 			appendSafeCause(&details, seen, "cleanup:"+value.cause)
 		case *processTreeError:
 			details.Cause = "process_tree_failure"

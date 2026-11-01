@@ -140,7 +140,7 @@ func (a *Adapter) dispatch(ctx context.Context, req seam.DispatchRequest, sink s
 		if e := transport.Close(); e != nil {
 			causeType := "transport_close_failed"
 			if managed {
-				causeType = "managed_cleanup_or_output_uncertain"
+				causeType = "managed_cleanup_or_output_unconfirmed"
 			}
 			log.Warn("codex: transport close failed", "cause_type", causeType)
 			if managed {

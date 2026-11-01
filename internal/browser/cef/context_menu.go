@@ -100,7 +100,7 @@ func goCefContextMenuCommand(handle C.int, command C.int, contextKind C.int,
 	if h == nil {
 		return
 	}
-	name := "unknown"
+	name := "command_" + strconv.Itoa(int(command))
 	switch int(command) {
 	case 26504:
 		name = "gormlin_home"

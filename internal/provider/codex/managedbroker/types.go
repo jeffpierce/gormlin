@@ -128,7 +128,7 @@ func (b *broker) record(p *Participant, state, cause string, extra ...any) {
 		attrs = append(attrs, "participant_id", p.id, "operation_id", p.spec.OperationID, "trace_id", p.spec.TraceID, "thread_id", p.thread, "turn_id", p.turn)
 	}
 	attrs = append(attrs, extra...)
-	if cause == "ownership_uncertain" || state == "failed" || state == "broker_failed" || state == "startup_failed" || state == "semantic_event_rejected" || state == "process_warning" || (cause != "none" && settleState(state)) {
+	if cause == "ownership_unconfirmed" || state == "failed" || state == "broker_failed" || state == "startup_failed" || state == "semantic_event_rejected" || state == "process_warning" || (cause != "none" && settleState(state)) {
 		b.owner.log.Warn("managed Codex broker state", attrs...)
 	} else {
 		b.owner.log.Info("managed Codex broker state", attrs...)

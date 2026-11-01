@@ -118,7 +118,7 @@ func (b *workerBackend) Execute(ctx context.Context, req Request) (Response, err
 	}
 	if startErr != nil {
 		exit, cleanupErr := finishWorkerProcess(process, true)
-		return Response{Cause: "worker_start_uncertain", EffectPossible: mayHaveEffect(req.Action), CleanupUnconfirmed: !exit.GroupEmpty}, errors.Join(startErr, cleanupErr)
+		return Response{Cause: "worker_start_unconfirmed", EffectPossible: mayHaveEffect(req.Action), CleanupUnconfirmed: !exit.GroupEmpty}, errors.Join(startErr, cleanupErr)
 	}
 	if err := callCtx.Err(); err != nil {
 		exit, cleanupErr := finishWorkerProcess(process, true)

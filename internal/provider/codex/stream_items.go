@@ -102,8 +102,8 @@ func (e turnEmitter) completeNativeItem(native *nativeToolTracker, reports *assi
 		}
 	}
 	if projection.durationInvalid {
-		logNativeObservation(e.log, e.session, msg.Method, "invalid_duration", projection.id, projection.kind, *e.seq, nil, projection.exitCode, "duration_unknown")
-		e.record("native_tool_duration_unknown")
+		logNativeObservation(e.log, e.session, msg.Method, "invalid_duration", projection.id, projection.kind, *e.seq, nil, projection.exitCode, "duration_unobserved")
+		e.record("native_tool_duration_unobserved")
 	}
 	if projection.exitContradiction {
 		logNativeObservation(e.log, e.session, msg.Method, "status_exit_contradiction", projection.id, projection.kind, *e.seq, projection.durationMS, projection.exitCode, "error_result")

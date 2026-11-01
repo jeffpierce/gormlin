@@ -16,7 +16,7 @@ const messageOf = (error: unknown) => error instanceof Error ? error.message : '
 const unknownOutcome = (value: unknown) => {
     const error = value && typeof value === 'object' ? value as Record<string, unknown> : {};
     const nested = error.underlying_cause && typeof error.underlying_cause === 'object' ? error.underlying_cause as Record<string, unknown> : {};
-    if (typeof nested.type === 'string' && /commit_unknown|unconfirmed|readback_unavailable|reconcile/.test(nested.type))
+    if (typeof nested.type === 'string' && /commit_pending|unconfirmed|readback_unavailable|reconcile/.test(nested.type))
         return true;
     return !(typeof error.code === 'string' && error.code.startsWith('ERR-')
         && !['ERR-HOST-STARTING', 'ERR-ROUTE-UNAVAILABLE'].includes(error.code));

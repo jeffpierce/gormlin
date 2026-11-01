@@ -85,8 +85,8 @@ type ProviderTopologyCredential struct {
 	SourceID  string `json:"source_id"`
 	Enabled   bool   `json:"enabled"`
 	// SourceClass says where the credential is read from, without the
-	// credential: environment | pasted_key | sign_in_file | local_endpoint |
-	// unknown. Empty when the stored account could not be read.
+	// credential: environment | pasted_key | sign_in_file | local_endpoint.
+	// Empty when the stored account could not be read.
 	SourceClass string `json:"source_class,omitempty"`
 	// SourceKind is the registered source kind id (no material).
 	SourceKind string `json:"source_kind,omitempty"`

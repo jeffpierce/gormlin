@@ -96,7 +96,7 @@ func (p *Participant) Apply(ctx context.Context, command seam.ProviderLiveComman
 			result.Reason = "terminal_observed_without_interrupt_ack"
 		}
 		if err != nil {
-			result.Reason = "interrupt_uncertain"
+			result.Reason = "interrupt_unconfirmed"
 		}
 		return result, err
 	}

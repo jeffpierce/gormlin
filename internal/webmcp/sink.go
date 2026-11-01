@@ -36,7 +36,7 @@ func (s *Service) admitLocked(msg seam.WebMCPPageMessage) string {
 		}
 	case seam.WebMCPMsgHello, seam.WebMCPMsgRejected:
 	default:
-		return "type_unknown"
+		return "type_unsupported"
 	}
 	if len(s.queue) >= maxQueue || s.perTab[msg.Handle] >= maxQueuePerTab {
 		s.degradeLocked(msg.Handle, msg.Context, "queue_full")

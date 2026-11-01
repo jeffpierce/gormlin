@@ -115,7 +115,7 @@ func logStartupReadback(log *slog.Logger, expected, actual, runtime uint64) {
 }
 func isUnknownProvider(err error) bool {
 	switch startupCause(err) {
-	case "provider_commit_unknown", "provider_replacement_commit_uncertain", "err_runtime_commit_unknown", "err_runtime_uncertain":
+	case "err_runtime_commit_pending", "err_runtime_reconciling":
 		return true
 	}
 	return false

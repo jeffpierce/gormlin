@@ -104,7 +104,7 @@ func waitRecoveryTerminal(ctx context.Context, transport Transport, expected sea
 	for {
 		select {
 		case <-ctx.Done():
-			return "", "terminal_notification_uncertain"
+			return "", "terminal_notification_unconfirmed"
 		case msg, open := <-transport.Notifications():
 			if !open {
 				return "", "terminal_notification_channel_closed"

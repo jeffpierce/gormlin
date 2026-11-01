@@ -141,7 +141,7 @@ func (p *Process) Close() error {
 		treeExited := p.closeErr == nil
 		if p.closeErr != nil {
 			_ = p.lease.Abandon()
-			p.closeErr = failure("process_cleanup_uncertain")
+			p.closeErr = failure("process_cleanup_unconfirmed")
 		} else if err := p.lease.Release(); err != nil {
 			_ = p.lease.Abandon()
 			p.closeErr = failure("home_release_failed")
