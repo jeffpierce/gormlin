@@ -11,6 +11,7 @@ type TerminalResultLine struct {
 	EntryID     string
 	OperationID string
 	Result      json.RawMessage
+	Accepted    json.RawMessage
 	At          time.Time
 }
 
@@ -32,7 +33,7 @@ func (f *TranscriptFiles) TerminalResults(ctx context.Context, conversationID st
 		switch {
 		case line.Kind == "result":
 			results = append(results, TerminalResultLine{EntryID: line.EntryID, OperationID: line.OperationID,
-				Result: append(json.RawMessage(nil), line.Result...), At: line.At})
+				Result: append(json.RawMessage(nil), line.Result...), Accepted: append(json.RawMessage(nil), line.Accepted...), At: line.At})
 		case line.Kind == "message" && line.Message != nil && line.Message.OperationID != "":
 			committed[line.Message.OperationID] = true
 		}

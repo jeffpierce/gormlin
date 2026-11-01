@@ -39,6 +39,9 @@ func unpairedResultFrames(ctx context.Context, files *TranscriptFiles, conversat
 		if err != nil {
 			return nil, err
 		}
+		if accepted, ok := acceptedFrameFromResultLine(line, conversationID); ok {
+			out = append(out, accepted)
+		}
 		out = append(out, seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{FrameID: seam.OpaqueID(line.EntryID), ConversationID: conversationID},
 			OperationID: seam.OpaqueID(line.OperationID), SchemaVersion: seam.SchemaResult, EventKey: "result", Payload: payload, CreatedAt: line.At})
 	}

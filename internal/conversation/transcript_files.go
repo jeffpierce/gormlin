@@ -61,8 +61,13 @@ type transcriptFileLine struct {
 	InputDigest            string                  `json:"input_digest,omitempty"`
 	SentKeyframe           *string                 `json:"sent_keyframe,omitempty"`
 	HostPromptAppends      []seam.HostPromptAppend `json:"host_prompt_appends,omitempty"`
-	Fact                   string                  `json:"fact,omitempty"`
-	Value                  json.RawMessage         `json:"value,omitempty"`
+	// Accepted is the accepted-operation payload (operator input, inbox items,
+	// provenance) of a result line whose turn committed no user message. It is
+	// the only durable copy of that input; committed turns keep it on their
+	// message lines.
+	Accepted json.RawMessage `json:"accepted,omitempty"`
+	Fact     string          `json:"fact,omitempty"`
+	Value    json.RawMessage `json:"value,omitempty"`
 }
 
 type transcriptFileState struct {
