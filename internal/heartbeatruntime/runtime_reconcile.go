@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/heartbeat"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -16,6 +17,9 @@ func (s *Service) reconcile(schedule seam.HeartbeatSchedule) bool {
 	ctx, cancel := context.WithTimeout(s.Lifetime, 700*time.Millisecond)
 	defer cancel()
 	o, err := s.Store.ReadOccurrence(ctx, schedule.PrincipalID, schedule.LastOccurrenceID)
+	if err == nil && o.Resolution == seam.HeartbeatResolutionInterrupted && o.HoldReason == heartbeat.RestartHoldReason {
+		return s.reconcileFromTranscript(ctx, schedule, o)
+	}
 	if err != nil || o.WakeOriginID == "" || o.Resolution == seam.HeartbeatResolutionCompleted || o.Resolution == seam.HeartbeatResolutionOperatorReleased {
 		return false
 	}
@@ -64,4 +68,31 @@ func heartbeatResolution(outcome seam.Outcome) (seam.HeartbeatResolution, bool) 
 func resolutionCommandID(o seam.HeartbeatOccurrence, receipt seam.OpaqueID) seam.OpaqueID {
 	sum := sha256.Sum256([]byte(fmt.Sprintf("heartbeat.resolve\x00%s\x00%s\x00%d", o.OccurrenceID, receipt, o.ResolutionRevision)))
 	return seam.OpaqueID(hex.EncodeToString(sum[:16]))
+}
+
+// reconcileFromTranscript settles an occurrence that an earlier process left
+// unresolved. Its wake was queued in that process's inbox, so the destination
+// conversation's transcript is the record: if its turn committed a result, the
+// occurrence takes that outcome; otherwise it stays held as interrupted until
+// the operator releases it. Nothing is re-run.
+func (s *Service) reconcileFromTranscript(ctx context.Context, schedule seam.HeartbeatSchedule, o seam.HeartbeatOccurrence) bool {
+	wake, err := s.Conversations.ReadTranscriptWake(ctx, o.Destination.ConversationID, heartbeatInboxSourceRef(o))
+	if err != nil {
+		s.Logger.Warn("heartbeat.transcript_read_failed", "module", "heartbeat", "occurrence_id", o.OccurrenceID, "cause", err.Error())
+		return false
+	}
+	if wake == nil || wake.Result == nil || wake.Result.ReceiptID == "" {
+		return false
+	}
+	resolution, ok := heartbeatResolution(wake.Result.Outcome)
+	if !ok || resolution == seam.HeartbeatResolutionInterrupted {
+		return false
+	}
+	cmd := seam.HeartbeatOccurrenceResolution{CommandID: resolutionCommandID(o, wake.Result.ReceiptID), OccurrenceID: o.OccurrenceID, ExpectedResolutionRevision: o.ResolutionRevision, Resolution: resolution, ReferenceID: wake.Result.ReceiptID, HoldReason: terminalCause(wake.Result)}
+	if _, err = s.Store.ResolveOccurrence(ctx, o.PrincipalID, cmd); err != nil {
+		s.Logger.Warn("heartbeat.resolve_failed", "module", "heartbeat", "occurrence_id", o.OccurrenceID, "cause", err.Error())
+		return false
+	}
+	s.Logger.Info("heartbeat.occurrence_resolved_from_transcript", "module", "heartbeat", "schedule_id", schedule.ScheduleID, "occurrence_id", o.OccurrenceID, "operation_id", wake.OperationID, "receipt_id", wake.Result.ReceiptID, "resolution", resolution)
+	return true
 }

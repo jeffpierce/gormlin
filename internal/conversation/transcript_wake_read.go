@@ -1,0 +1,94 @@
+package conversation
+
+import (
+	"context"
+	"encoding/json"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// TranscriptWake is what a conversation's transcript file says about one
+// inbox wake, found by the source reference its inbox item carried. It is read
+// from the committed user message (which keeps the inbox items it was sent
+// with) and the result line of the same operation, so it is the same after a
+// restart as before one. Result is nil when the operation has no result line.
+type TranscriptWake struct {
+	WorkOriginID seam.OpaqueID
+	OperationID  seam.OpaqueID
+	Result       *seam.Result
+}
+
+// ReadTranscriptWake returns the wake whose inbox item carried sourceRef, or
+// nil when the transcript holds no such item.
+func (s *Store) ReadTranscriptWake(ctx context.Context, conversationID seam.OpaqueID, sourceRef string) (*TranscriptWake, error) {
+	if s == nil || s.transcriptFiles == nil || conversationID == "" || sourceRef == "" {
+		return nil, nil
+	}
+	return s.transcriptFiles.wakeBySourceRef(ctx, string(conversationID), sourceRef)
+}
+
+func (f *TranscriptFiles) wakeBySourceRef(ctx context.Context, conversationID, sourceRef string) (*TranscriptWake, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	state, _, _, err := f.state(conversationID)
+	if err != nil {
+		return nil, err
+	}
+	var wake *TranscriptWake
+	for _, line := range state.ordered {
+		if line.Kind != "message" || line.Message == nil || line.Role != "user" {
+			continue
+		}
+		for _, item := range line.Message.InboxItems {
+			if item.SourceRef != sourceRef {
+				continue
+			}
+			operation := item.OperationID
+			if operation == "" {
+				operation = seam.OpaqueID(line.Message.OperationID)
+			}
+			wake = &TranscriptWake{WorkOriginID: item.ItemID, OperationID: operation}
+		}
+	}
+	if wake == nil || wake.OperationID == "" {
+		return wake, nil
+	}
+	for _, line := range state.ordered {
+		if line.Kind != "result" || line.OperationID != string(wake.OperationID) {
+			continue
+		}
+		var result seam.Result
+		if json.Unmarshal(line.Result, &result) == nil {
+			wake.Result = &result
+		}
+	}
+	return wake, nil
+}
+
+// committedInboxItem returns the inbox item a committed user message of the
+// conversation was sent with.
+func (f *TranscriptFiles) committedInboxItem(ctx context.Context, conversationID string, itemID seam.OpaqueID) (seam.InboxItem, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return seam.InboxItem{}, false, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	state, _, _, err := f.state(conversationID)
+	if err != nil {
+		return seam.InboxItem{}, false, err
+	}
+	for _, line := range state.ordered {
+		if line.Kind != "message" || line.Message == nil {
+			continue
+		}
+		for _, item := range line.Message.InboxItems {
+			if item.ItemID == itemID {
+				return item, true, nil
+			}
+		}
+	}
+	return seam.InboxItem{}, false, nil
+}

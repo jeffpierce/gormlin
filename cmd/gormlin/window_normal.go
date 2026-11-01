@@ -56,7 +56,6 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	targets := requesttargets.New(d.configAuthority, topology, inventory)
 	alertsAuthority, toastDelivery := composeAlerts(d.homes, d.configAuthority, usageStore, targets, w.sh.HWND(), w.sh.TaskbarReady(), w.sh.TaskbarReadyError, w.log)
 	normal.alerts = toastDelivery
-	usageStore.SetBudgetObserver(sessionBudgetAlerts(toastDelivery.store, w.log))
 	// The toast activation route reaches its exact event only now that the authority exists; the relay releases
 	// anything it held since boot. Restore is the shell's own window-state path: it activates and displays the
 	// HWND, and reports the state Windows read back afterward.

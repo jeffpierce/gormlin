@@ -35,10 +35,15 @@ type budgetTotals struct {
 	tokens    map[seam.OpaqueID]int64
 	observer  func(BudgetCrossing)
 	announced announcedState
+	// crossings is where each announced threshold was passed; it is rebuilt
+	// from the log at start (see seedCrossings).
+	crossings map[crossingKey]crossingRecord
 	overBound bool
 }
 
-func newBudgetTotals() *budgetTotals { return &budgetTotals{tokens: map[seam.OpaqueID]int64{}} }
+func newBudgetTotals() *budgetTotals {
+	return &budgetTotals{tokens: map[seam.OpaqueID]int64{}, crossings: map[crossingKey]crossingRecord{}}
+}
 
 func lineTokens(c seam.UsageCounters) int64 {
 	var n int64
@@ -105,15 +110,19 @@ func (s *Store) budgetFinished(ctx context.Context, v seam.UsageAttemptView) {
 	if len(crossed) == 0 {
 		return
 	}
+	now := time.Now().UTC()
 	s.budget.mu.Lock()
 	observe := s.budget.observer
+	for _, percent := range crossed {
+		s.budget.crossings[crossingKey{conversation, percent}] = crossingRecord{at: now, tokens: after, budget: budget}
+	}
 	s.budget.mu.Unlock()
 	for _, percent := range crossed {
 		s.log.Info("usage: session budget threshold crossed", "module", "usage", "receipt", true,
 			"operation_id", v.Attribution.OperationID, "conversation_id", conversation, "percent", percent,
 			"tokens_after", after, "budget", budget, "observer_installed", observe != nil)
 		if observe != nil {
-			observe(BudgetCrossing{Conversation: conversation, Percent: percent, Tokens: after, Budget: budget, At: time.Now().UTC()})
+			observe(BudgetCrossing{Conversation: conversation, Percent: percent, Tokens: after, Budget: budget, At: now})
 		}
 	}
 }

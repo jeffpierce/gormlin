@@ -185,7 +185,7 @@ func (s *Store) LoadByID(ctx context.Context, messageID string) (Message, []Deli
 		deliveries = append(deliveries, copied)
 	}
 	s.mu.Unlock()
-	if err := s.attachDeliveryReplies(ctx, deliveries); err != nil {
+	if err := s.attachDeliveryReplies(ctx, message, deliveries); err != nil {
 		return message, nil, err
 	}
 	return message, deliveries, nil

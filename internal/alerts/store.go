@@ -25,6 +25,7 @@ type Store struct {
 	deliveries map[string]*deliveryState
 	discord    map[string]*discordPin
 	attempts   map[string]*discordAttempt
+	derived    func(context.Context) []seam.AlertEvent
 }
 
 func NewStore(l *homes.Homes, log *slog.Logger) *Store {

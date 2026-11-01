@@ -52,8 +52,12 @@ type HeartbeatSchedule struct {
 	LastWakeOriginID       OpaqueID  `json:"last_wake_origin_id,omitempty"`
 	LastEnrollmentSequence int64     `json:"last_enrollment_sequence,omitempty"`
 	LastHoldReason         string    `json:"last_hold_reason,omitempty"`
-	CreatedAt              time.Time `json:"created_at"`
-	UpdatedAt              time.Time `json:"updated_at"`
+	// LastResolution is how the last occurrence was resolved; empty while it is
+	// unresolved. It is saved with the schedule so that the last occurrence can
+	// be told apart after a restart.
+	LastResolution HeartbeatResolution `json:"last_resolution,omitempty"`
+	CreatedAt      time.Time           `json:"created_at"`
+	UpdatedAt      time.Time           `json:"updated_at"`
 }
 
 const (

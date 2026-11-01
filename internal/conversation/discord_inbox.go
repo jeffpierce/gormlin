@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -22,7 +23,18 @@ func (s *Store) SubmitDiscordInbox(ctx context.Context, admission seam.DiscordIn
 	old, seen := st.sources[sourceKey]
 	st.mu.Unlock()
 	if seen {
-		return s.readDiscordDuplicate(ctx, admission.Endpoint, old.item, old.conversation)
+		receipt, dupErr := s.readDiscordDuplicate(ctx, admission.Endpoint, old)
+		if !errors.Is(dupErr, errDiscordItemLost) {
+			return receipt, dupErr
+		}
+		// The earlier process admitted this event but exited before the
+		// message was committed, so nothing of it remains. The redelivery is
+		// the only copy; it is admitted as a new item.
+		s.log.Info("conversation.discord.event_readmitted", "module", "conversation", "event_id", admission.Source.EventID,
+			"integration_id", admission.Source.IntegrationID, "lost_item_id", old.item, "conversation_id", old.conversation)
+		st.mu.Lock()
+		delete(st.sources, sourceKey)
+		st.mu.Unlock()
 	}
 	target, err := discordTarget(ctx, admission)
 	if err != nil {
@@ -48,6 +60,11 @@ func (s *Store) SubmitDiscordInbox(ctx context.Context, admission seam.DiscordIn
 		ConversationHeadID: target.HeadID, ExpectedConversationGeneration: int(target.Generation),
 		MessageID: seam.NewOpaqueID(), MessageGeneration: seam.FirstMessageGeneration,
 		Input: admission.Content, Stream: true, Origin: &seam.AcceptedOrigin{AttachmentCoordinate: coord, Kind: "local-gui", Transport: "discord"}}
+	// The event is recorded in the conversation's transcript before its item
+	// is queued, so a failed write queues nothing.
+	if err = appendDiscordEventAdmitted(target.ConversationID, admission.Source, itemID); err != nil {
+		return out, err
+	}
 	f := s.flight()
 	f.mu.Lock()
 	sequence := f.nextInboxSequence()
@@ -109,6 +126,8 @@ func discordTarget(ctx context.Context, a seam.DiscordInboxAdmission) (seam.Conv
 	return readCoordinate(ctx, message.conversation)
 }
 
+// bindDiscordThread maps the event's thread to its conversation, recording the
+// binding in the conversation's transcript first. A mapped thread is left as is.
 func bindDiscordThread(source seam.DiscordSourceEvent, target seam.ConversationCoordinate, attachment seam.ConversationAttachment) error {
 	st := discordState
 	st.mu.Lock()
@@ -117,13 +136,20 @@ func bindDiscordThread(source seam.DiscordSourceEvent, target seam.ConversationC
 	if _, ok := st.threads[key]; ok {
 		return nil
 	}
+	if err := appendDiscordThreadBound(target.ConversationID, source, attachment.AttachmentID); err != nil {
+		return err
+	}
 	st.threads[key] = discordRoute{conversation: target.ConversationID, attachment: attachment.AttachmentID}
 	return nil
 }
 
-func (s *Store) readDiscordDuplicate(ctx context.Context, endpoint seam.SurfaceEndpoint, itemID, conversationID seam.OpaqueID) (seam.DiscordInboxReceipt, error) {
+// errDiscordItemLost marks a rebuilt event whose inbox item is nowhere: not in
+// the inbox and not in a committed message of the conversation.
+var errDiscordItemLost = errors.New("conversation: Discord source mapping points at an inbox item that no longer exists")
+
+func (s *Store) readDiscordDuplicate(ctx context.Context, endpoint seam.SurfaceEndpoint, source discordSource) (seam.DiscordInboxReceipt, error) {
 	var out seam.DiscordInboxReceipt
-	target, err := readCoordinate(ctx, conversationID)
+	target, err := readCoordinate(ctx, source.conversation)
 	if err != nil {
 		return out, err
 	}
@@ -131,7 +157,17 @@ func (s *Store) readDiscordDuplicate(ctx context.Context, endpoint seam.SurfaceE
 	if err != nil {
 		return out, err
 	}
-	item, ok := s.ReadInboxItem(itemID)
+	item, ok := s.ReadInboxItem(source.item)
+	if !ok && source.rebuilt && s.transcriptFiles != nil {
+		// The item was committed by an earlier process; its message keeps it.
+		var lookupErr error
+		if item, ok, lookupErr = s.transcriptFiles.committedInboxItem(ctx, string(source.conversation), source.item); lookupErr != nil {
+			return out, lookupErr
+		}
+	}
+	if !ok && source.rebuilt {
+		return out, errDiscordItemLost
+	}
 	if !ok {
 		return out, fmt.Errorf("conversation: Discord source mapping points at an inbox item that is gone")
 	}

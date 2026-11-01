@@ -22,10 +22,11 @@ const (
 	settingsSection = "heartbeat"
 )
 
-// Store keeps heartbeat schedules in settings.json (section "heartbeat") and
-// occurrences in process memory. Occurrences, resolution history, the revision
-// token and due sequence end with the process; the schedules and their
-// cadence (next due time) survive.
+// Store keeps heartbeat schedules in settings.json (section "heartbeat"),
+// including their last occurrence (id, due sequence, wake origin, hold reason,
+// resolution). Occurrences are in process memory; the last one of each schedule
+// is rebuilt from that saved record at load. Older occurrences, the resolution
+// history and the revision token end with the process.
 type Store struct {
 	homes *homes.Homes
 	log   *slog.Logger
@@ -80,18 +81,27 @@ func (s *Store) loadLocked() error {
 		loaded[string(saved.ScheduleID)] = &saved
 	}
 	s.schedules, s.loaded = loaded, true
-	s.log.Info("heartbeat.schedules_loaded", "found", found, "schedules", len(s.schedules))
+	rebuilt, interrupted := 0, 0
+	for _, item := range s.schedules {
+		if ok, unrun := s.rebuildLast(item); ok {
+			rebuilt++
+			if unrun {
+				interrupted++
+			}
+		}
+	}
+	s.log.Info("heartbeat.schedules_loaded", "found", found, "schedules", len(s.schedules),
+		"occurrences_rebuilt", rebuilt, "interrupted_by_restart", interrupted)
 	return nil
 }
 
-// persistLocked writes the schedule definitions and cadence. Per-process fields
-// (revision token, due sequence, last occurrence) are not saved.
+// persistLocked writes the schedule definitions, cadence and last-occurrence
+// record. Only the revision token is per-process and not saved.
 func (s *Store) persistLocked() error {
 	doc := settingsDoc{Schedules: make([]seam.HeartbeatSchedule, 0, len(s.schedules))}
 	for _, item := range s.schedules {
 		saved := *item
-		saved.Revision, saved.LastDueSequence = 0, 0
-		saved.LastOccurrenceID, saved.LastWakeOriginID, saved.LastEnrollmentSequence, saved.LastHoldReason = "", "", 0, ""
+		saved.Revision = 0
 		doc.Schedules = append(doc.Schedules, saved)
 	}
 	sort.Slice(doc.Schedules, func(i, j int) bool { return doc.Schedules[i].ScheduleID < doc.Schedules[j].ScheduleID })

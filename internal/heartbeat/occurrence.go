@@ -31,8 +31,14 @@ func (s *Store) AttachOccurrence(_ context.Context, principal, occurrenceID, wak
 		return copyOccurrence(o), errors.New("heartbeat: held occurrence requires explicit resolution")
 	}
 	o.State, o.WakeOriginID, o.EnrollmentSequence, o.UpdatedAt = seam.HeartbeatOccurrenceEnrolled, wakeOriginID, 0, time.Now().UTC()
-	if schedule, ok := s.schedules[string(o.ScheduleID)]; ok {
+	if schedule, ok := s.schedules[string(o.ScheduleID)]; ok && schedule.LastOccurrenceID == o.OccurrenceID {
+		previous := *schedule
 		schedule.LastWakeOriginID, schedule.LastEnrollmentSequence, schedule.UpdatedAt = wakeOriginID, 0, o.UpdatedAt
+		if err = s.persistLocked(); err != nil {
+			*schedule = previous
+			o.State, o.WakeOriginID, o.EnrollmentSequence = seam.HeartbeatOccurrencePending, "", 0
+			return copyOccurrence(o), err
+		}
 	}
 	s.log.Info("heartbeat.occurrence_enrolled", "schedule_id", o.ScheduleID, "occurrence_id", o.OccurrenceID, "work_origin_id", wakeOriginID)
 	return copyOccurrence(o), nil
@@ -82,11 +88,16 @@ func (s *Store) ResolveOccurrence(_ context.Context, principal seam.OpaqueID, cm
 		o.ResolutionHistory = o.ResolutionHistory[len(o.ResolutionHistory)-maxHistory:]
 	}
 	o.State, o.Resolution, o.ResolutionRevision, o.ResolutionReferenceID, o.HoldReason, o.UpdatedAt = state, cmd.Resolution, next, cmd.ReferenceID, hold, now
-	if schedule, ok := s.schedules[string(o.ScheduleID)]; ok {
+	if schedule, ok := s.schedules[string(o.ScheduleID)]; ok && schedule.LastOccurrenceID == o.OccurrenceID {
 		schedule.UpdatedAt = now
-		schedule.LastHoldReason = ""
+		schedule.LastHoldReason, schedule.LastResolution = "", cmd.Resolution
 		if cmd.Resolution != seam.HeartbeatResolutionCompleted && cmd.Resolution != seam.HeartbeatResolutionOperatorReleased {
 			schedule.LastHoldReason = hold
+		}
+		if persistErr := s.persistLocked(); persistErr != nil {
+			// The resolution holds in this process; the saved record is behind
+			// and the next write catches it up.
+			s.log.Warn("heartbeat.last_resolution_not_saved", "schedule_id", o.ScheduleID, "occurrence_id", o.OccurrenceID, "cause", persistErr.Error())
 		}
 	}
 	s.log.Info("heartbeat.occurrence_resolved", "schedule_id", o.ScheduleID, "occurrence_id", o.OccurrenceID, "resolution", string(cmd.Resolution), "resolution_revision", next, "cause", hold, "command_id", cmd.CommandID)

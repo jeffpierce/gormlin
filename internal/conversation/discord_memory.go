@@ -8,10 +8,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Discord delivery state is in process: cursors, stream projections and the
-// delivery attempts of a running host. What is durable is the delivered reply,
-// a transcript line carrying the remote message id; reply routing is rebuilt
-// from those lines (see join_needs_conv_inbox_discord.go).
+// Discord cursors, stream projections and live delivery attempts are in process;
+// the routing books (reply routes, bound threads, admitted events) and the delivered
+// history are rebuilt from fact lines of the conversation transcripts (see
+// discord_durable_facts.go).
 
 type discordCursorKey struct {
 	endpoint, integration, conversation seam.OpaqueID
@@ -37,6 +37,9 @@ type discordRoute struct{ conversation, attachment seam.OpaqueID }
 type discordSource struct {
 	bot, operator, channel string
 	item, conversation     seam.OpaqueID
+	// rebuilt marks a source restored from the transcript at start: its inbox
+	// item belongs to an earlier process and may be gone.
+	rebuilt bool
 }
 
 type discordRecord struct {

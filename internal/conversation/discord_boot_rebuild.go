@@ -21,18 +21,21 @@ const (
 	maxDiscordRebuildLine  = 64 << 20
 )
 
-var discordDeliveredMarker = []byte(`"fact":"` + factDiscordDelivered + `"`)
+var discordFactMarker = []byte(`"fact":"` + discordFactPrefix)
 
-// RebuildDiscordRoutes scans every transcript file for delivered-reply lines
-// and registers each remote message id against its conversation, so a Discord
-// reply to an older bot message routes correctly after a restart without
-// loading every conversation. It returns the files scanned and routes made.
+// RebuildDiscordRoutes scans every transcript file for Discord fact lines and
+// restores them: each remote message id against its conversation (so a reply
+// to an older bot message routes correctly after a restart without loading
+// every conversation), each bound thread, each admitted event and each
+// delivered reply in the delivery history. It returns the files scanned, fact
+// lines read and routes made.
 func (f *TranscriptFiles) RebuildDiscordRoutes() (files, lines, routes int, err error) {
 	entries, err := os.ReadDir(f.root)
 	if err != nil {
 		return 0, 0, 0, fmt.Errorf("conversation: list transcripts for Discord route rebuild: %w", err)
 	}
 	failed := 0
+	var total discordRebuilt
 	for _, entry := range entries {
 		name := entry.Name()
 		if entry.IsDir() || !strings.HasPrefix(name, "gen-") || !strings.HasSuffix(name, ".jsonl") {
@@ -47,8 +50,9 @@ func (f *TranscriptFiles) RebuildDiscordRoutes() (files, lines, routes int, err 
 			continue
 		}
 		files++
-		l, r, scanErr := scanDiscordDelivered(filepath.Join(f.root, name), seam.OpaqueID(raw))
-		lines, routes = lines+l, routes+r
+		l, r, scanErr := scanDiscordFacts(filepath.Join(f.root, name), seam.OpaqueID(raw))
+		lines, routes = lines+l, routes+r.routes
+		total.add(r)
 		if scanErr != nil {
 			// One bad transcript must not stop the window from starting; its
 			// routes are missing until the conversation is reopened.
@@ -57,8 +61,9 @@ func (f *TranscriptFiles) RebuildDiscordRoutes() (files, lines, routes int, err 
 				"conversation_id", seam.OpaqueID(raw), "cause", scanErr.Error())
 		}
 	}
-	slog.Info("discord routes rebuilt from transcripts", "module", "discord", "files_scanned", files,
-		"delivered_lines", lines, "routes", routes, "failed_files", failed)
+	slog.Info("discord books rebuilt from transcripts", "module", "discord", "files_scanned", files,
+		"fact_lines", lines, "routes", routes, "history_rows", total.history, "threads", total.threads,
+		"events", total.events, "failed_files", failed)
 	return files, lines, routes, nil
 }
 
@@ -82,10 +87,10 @@ func readBoundedLine(reader *bufio.Reader) (line []byte, oversize bool, err erro
 	}
 }
 
-func scanDiscordDelivered(path string, conversation seam.OpaqueID) (lines, routes int, err error) {
+func scanDiscordFacts(path string, conversation seam.OpaqueID) (lines int, rebuilt discordRebuilt, err error) {
 	file, err := os.Open(path)
 	if err != nil {
-		return 0, 0, fmt.Errorf("conversation: open transcript for Discord route rebuild: %w", err)
+		return 0, rebuilt, fmt.Errorf("conversation: open transcript for Discord route rebuild: %w", err)
 	}
 	defer file.Close()
 	reader := bufio.NewReaderSize(file, 1<<16)
@@ -94,28 +99,24 @@ func scanDiscordDelivered(path string, conversation seam.OpaqueID) (lines, route
 		if oversize {
 			slog.Warn("discord rebuild skipped an oversize transcript line", "module", "discord",
 				"conversation_id", conversation, "bound_bytes", maxDiscordRebuildLine)
-		} else if bytes.Contains(raw, discordDeliveredMarker) && bytes.HasSuffix(raw, []byte{'\n'}) {
+		} else if bytes.Contains(raw, discordFactMarker) && bytes.HasSuffix(raw, []byte{'\n'}) {
 			var tl transcriptFileLine
-			var dl discordDeliveredLine
 			if jsonErr := json.Unmarshal(raw, &tl); jsonErr != nil {
-				slog.Warn("discord delivered line unreadable at rebuild", "module", "discord", "conversation_id", conversation, "cause", jsonErr.Error())
-			} else if jsonErr = json.Unmarshal(tl.Value, &dl); jsonErr != nil {
-				slog.Warn("discord delivered line unreadable at rebuild", "module", "discord", "conversation_id", conversation, "cause", jsonErr.Error())
-			} else {
+				slog.Warn("discord fact line unreadable at rebuild", "module", "discord", "conversation_id", conversation, "cause", jsonErr.Error())
+			} else if tl.Kind == factKinds && isDiscordFact(tl.Fact) {
 				lines++
-				for _, id := range dl.RemoteMessageIDs {
-					if regErr := RegisterDiscordRoute(dl.IntegrationID, dl.BotID, dl.DMChannelID, id, conversation, dl.AttachmentID); regErr != nil {
-						return lines, routes, regErr
-					}
-					routes++
+				done, applyErr := applyDiscordFact(conversation, tl.Fact, tl.At, tl.Value)
+				rebuilt.add(done)
+				if applyErr != nil {
+					return lines, rebuilt, applyErr
 				}
 			}
 		}
 		if readErr != nil {
 			if errors.Is(readErr, io.EOF) {
-				return lines, routes, nil
+				return lines, rebuilt, nil
 			}
-			return lines, routes, fmt.Errorf("conversation: read transcript for Discord route rebuild: %w", readErr)
+			return lines, rebuilt, fmt.Errorf("conversation: read transcript for Discord route rebuild: %w", readErr)
 		}
 	}
 }

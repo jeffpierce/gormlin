@@ -6,13 +6,15 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // factDiscordDelivered is the transcript line of a delivered Discord reply. It
 // carries the remote message ids, so a reply to one of them routes back to
-// this conversation after a restart.
+// this conversation after a restart, and the identity the delivery history
+// shows for it.
 const factDiscordDelivered = "discord_delivered"
 
 type discordDeliveredLine struct {
@@ -23,6 +25,17 @@ type discordDeliveredLine struct {
 	BotID            string        `json:"bot_id"`
 	DMChannelID      string        `json:"dm_channel_id"`
 	RemoteMessageIDs []string      `json:"remote_message_ids"`
+	// What the delivery history shows of this delivery after a restart. Lines
+	// written before these fields existed carry none of them.
+	EndpointID      seam.OpaqueID `json:"endpoint_id,omitempty"`
+	FrameID         seam.OpaqueID `json:"frame_id,omitempty"`
+	AttemptID       seam.OpaqueID `json:"attempt_id,omitempty"`
+	OperatorID      string        `json:"operator_id,omitempty"`
+	Sequence        int64         `json:"sequence,omitempty"`
+	ProjectionRev   int64         `json:"projection_revision,omitempty"`
+	ThroughSequence int64         `json:"through_sequence,omitempty"`
+	BindingRev      int64         `json:"binding_revision,omitempty"`
+	ConfigRev       int64         `json:"config_revision,omitempty"`
 }
 
 // appendDiscordDeliveredLine appends the transcript line that records a
@@ -35,7 +48,10 @@ func appendDiscordDeliveredLine(delivery seam.DiscordDelivery, remoteMessageIDs 
 	}
 	line := discordDeliveredLine{DeliveryID: delivery.DeliveryID, OperationID: delivery.OperationID, AttachmentID: delivery.AttachmentID,
 		IntegrationID: delivery.Destination.IntegrationID, BotID: delivery.Destination.BotID, DMChannelID: delivery.Destination.DMChannelID,
-		RemoteMessageIDs: append([]string{}, remoteMessageIDs...)}
+		RemoteMessageIDs: append([]string{}, remoteMessageIDs...), EndpointID: delivery.EndpointID, FrameID: delivery.FrameID,
+		AttemptID: delivery.AttemptID, OperatorID: delivery.Destination.OperatorID, Sequence: delivery.Sequence,
+		ProjectionRev: delivery.ProjectionRev, ThroughSequence: delivery.ThroughSequence,
+		BindingRev: delivery.Destination.BindingRev, ConfigRev: delivery.Destination.ConfigRev}
 	if err := files.AppendFact(context.Background(), string(delivery.ConversationID), factDiscordDelivered, line); err != nil {
 		return fmt.Errorf("conversation: record delivered Discord reply %s: %w", delivery.DeliveryID, err)
 	}
@@ -44,64 +60,56 @@ func appendDiscordDeliveredLine(delivery seam.DiscordDelivery, remoteMessageIDs 
 	return nil
 }
 
-// Routes found while a transcript file loads wait here: the load runs under
-// the transcript lock, and the delivered-line append runs under the Discord
-// lock, so registration happens later, before a reply target is resolved.
-var discordLoadedRoutes struct {
+// Discord facts found while a transcript file loads wait here: the load runs
+// under the transcript lock, and the delivered-line append runs under the
+// Discord lock, so they are applied later, before a reply target is resolved.
+var discordLoadedFacts struct {
 	mu      sync.Mutex
-	pending []discordLoadedRoute
+	pending []discordLoadedFact
 }
 
-type discordLoadedRoute struct {
+type discordLoadedFact struct {
 	conversation seam.OpaqueID
-	line         discordDeliveredLine
+	fact         string
+	at           time.Time
+	value        json.RawMessage
 }
 
-// noteDiscordDeliveredLines queues the delivered-reply lines of a freshly
-// loaded transcript for route registration. The caller holds the transcript
-// lock; this takes only the queue's own lock.
+// noteDiscordDeliveredLines queues the Discord fact lines (delivered replies,
+// bound threads, admitted events) of a freshly loaded transcript. The caller
+// holds the transcript lock; this takes only the queue's own lock.
 func noteDiscordDeliveredLines(conversationID string, state *transcriptFileState) {
-	var found []discordLoadedRoute
+	var found []discordLoadedFact
 	for _, l := range state.ordered {
-		if l.Kind != factKinds || l.Fact != factDiscordDelivered {
-			continue
+		if l.Kind == factKinds && isDiscordFact(l.Fact) {
+			found = append(found, discordLoadedFact{conversation: seam.OpaqueID(conversationID), fact: l.Fact, at: l.At, value: l.Value})
 		}
-		var line discordDeliveredLine
-		if err := json.Unmarshal(l.Value, &line); err != nil {
-			slog.Warn("discord delivered line unreadable", "module", "conversation", "conversation_id", conversationID,
-				"entry_id", l.EntryID, "cause", err.Error())
-			continue
-		}
-		found = append(found, discordLoadedRoute{conversation: seam.OpaqueID(conversationID), line: line})
 	}
 	if len(found) == 0 {
 		return
 	}
-	discordLoadedRoutes.mu.Lock()
-	discordLoadedRoutes.pending = append(discordLoadedRoutes.pending, found...)
-	discordLoadedRoutes.mu.Unlock()
+	discordLoadedFacts.mu.Lock()
+	discordLoadedFacts.pending = append(discordLoadedFacts.pending, found...)
+	discordLoadedFacts.mu.Unlock()
 }
 
-// registerLoadedDiscordRoutes maps every queued delivered reply's remote
-// message ids to its conversation. The caller must not hold the Discord lock.
+// registerLoadedDiscordRoutes applies every queued Discord fact: reply routes,
+// thread bindings, event sources and delivery history. The caller must not
+// hold the Discord lock.
 func registerLoadedDiscordRoutes() error {
-	discordLoadedRoutes.mu.Lock()
-	pending := discordLoadedRoutes.pending
-	discordLoadedRoutes.pending = nil
-	discordLoadedRoutes.mu.Unlock()
+	discordLoadedFacts.mu.Lock()
+	pending := discordLoadedFacts.pending
+	discordLoadedFacts.pending = nil
+	discordLoadedFacts.mu.Unlock()
 	for i, r := range pending {
-		for _, id := range r.line.RemoteMessageIDs {
-			if err := RegisterDiscordRoute(r.line.IntegrationID, r.line.BotID, r.line.DMChannelID, id, r.conversation, r.line.AttachmentID); err != nil {
-				slog.Warn("discord route rebuild refused", "module", "conversation", "conversation_id", r.conversation,
-					"delivery_id", r.line.DeliveryID, "cause", err.Error())
-				discordLoadedRoutes.mu.Lock()
-				discordLoadedRoutes.pending = append(pending[i+1:], discordLoadedRoutes.pending...)
-				discordLoadedRoutes.mu.Unlock()
-				return err
-			}
+		if _, err := applyDiscordFact(r.conversation, r.fact, r.at, r.value); err != nil {
+			slog.Warn("discord fact rebuild refused", "module", "conversation", "conversation_id", r.conversation,
+				"fact", r.fact, "cause", err.Error())
+			discordLoadedFacts.mu.Lock()
+			discordLoadedFacts.pending = append(pending[i+1:], discordLoadedFacts.pending...)
+			discordLoadedFacts.mu.Unlock()
+			return err
 		}
-		slog.Debug("discord route rebuilt", "module", "conversation", "conversation_id", r.conversation,
-			"delivery_id", r.line.DeliveryID, "remote_message_count", len(r.line.RemoteMessageIDs))
 	}
 	return nil
 }
