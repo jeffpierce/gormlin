@@ -68,6 +68,17 @@ func (s *Store) persistDispatchAdmission(ctx context.Context, cmd seam.SendComma
 	if err := joinAdmitDispatch(ctx, cmd, accepted, *cmd.Origin, cmd.Origin.Endpoint); err != nil {
 		return err
 	}
+	// The admission line keeps the operator's input durable from this moment,
+	// so a process death mid-turn cannot lose it.
+	files, err := settledFiles(s.transcriptFiles)
+	if err != nil {
+		return err
+	}
+	if _, err = files.AppendAdmission(ctx, string(cmd.ConversationID), string(accepted.OperationID), int64(cmd.ExpectedConversationGeneration), acceptedJSON); err != nil {
+		return err
+	}
+	s.log.Debug("conversation.turn_admission.persisted", "module", "conversation", "operation_id", accepted.OperationID,
+		"conversation_id", cmd.ConversationID, "generation", cmd.ExpectedConversationGeneration, "accepted_bytes", len(acceptedJSON))
 	_, err = appendFrame(ctx, seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{ConversationID: cmd.ConversationID},
 		OperationID: accepted.OperationID, SchemaVersion: seam.SchemaAccepted, EventKey: "accepted", Payload: acceptedJSON, CreatedAt: accepted.CreatedAt})
 	if err != nil {

@@ -3,9 +3,31 @@ package conversation
 import "context"
 
 // SettleInterruptedDispatches is the boot-time chat sweep. Operations live in
-// process only, so a restart leaves none active and there is nothing to
-// settle; a running job is shown interrupted by the jobs home instead.
+// process only, so a restart leaves none active; a turn whose admission line
+// has no result line and no committed message was cut off by the previous
+// process and is closed with an interrupted result line. The sweep runs once
+// per process: the recovery observer calls it repeatedly, and a turn admitted
+// by this process after boot must not be mistaken for an earlier one.
 func (s *Store) SettleInterruptedDispatches(ctx context.Context) error {
-	s.log.Debug("conversation.dispatch.boot_sweep", "module", "conversation", "active_intents_from_previous_process", 0)
-	return ctx.Err()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if s.admissionSweepDone.Load() {
+		return nil
+	}
+	files, err := settledFiles(s.transcriptFiles)
+	if err != nil {
+		return err
+	}
+	settled, failed, err := files.SettleUnfinishedAdmissions(ctx, func(operationID string) bool {
+		_, ok := dispatchIntentFor(operationID)
+		return ok
+	})
+	if err != nil {
+		return err
+	}
+	s.admissionSweepDone.Store(true)
+	s.log.Info("conversation receipt", "module", "conversation", "receipt", true, "stage", "interrupted-turns-settled",
+		"settled", settled, "failed_transcripts", failed, "outcome", "interrupted")
+	return nil
 }

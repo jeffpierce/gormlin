@@ -6,25 +6,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// uncommittedTurnInput returns the accepted payload (operator input, inbox
-// items, provenance) of an operation whose result commits no user message, so
-// the result line can carry the only durable copy. A completed turn or one
-// that committed a partial pair keeps its input on its message line, and an
-// operation with no in-process intent has no input to keep.
-func uncommittedTurnInput(result seam.Result) json.RawMessage {
-	if result.Outcome == seam.OutcomeCompleted || result.PartialCommitted {
-		return nil
-	}
-	in, ok := dispatchIntentFor(string(result.OperationID))
-	if !ok || in.AcceptedJSON == "" {
-		return nil
-	}
-	return json.RawMessage(in.AcceptedJSON)
-}
-
-// acceptedFrameFromResultLine restores the accepted frame of a turn from its
-// result line, so a reopened conversation shows the words the operator sent.
-func acceptedFrameFromResultLine(line TerminalResultLine, conversationID seam.OpaqueID) (seam.ConversationFrame, bool) {
+// acceptedFrameFromAdmission restores the accepted frame of a turn from its
+// admission line, so a reopened conversation shows the words the operator
+// sent. A result line with no admission line has no input to show.
+func acceptedFrameFromAdmission(line AdmissionLine, conversationID seam.OpaqueID) (seam.ConversationFrame, bool) {
 	if len(line.Accepted) == 0 {
 		return seam.ConversationFrame{}, false
 	}

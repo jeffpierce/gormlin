@@ -17,7 +17,7 @@ func unpairedResultFrames(ctx context.Context, files *TranscriptFiles, conversat
 	if files == nil {
 		return nil, nil
 	}
-	results, committed, err := files.TerminalResults(ctx, string(conversationID))
+	results, committed, admissions, err := files.TerminalResults(ctx, string(conversationID))
 	if err != nil {
 		return nil, err
 	}
@@ -39,7 +39,7 @@ func unpairedResultFrames(ctx context.Context, files *TranscriptFiles, conversat
 		if err != nil {
 			return nil, err
 		}
-		if accepted, ok := acceptedFrameFromResultLine(line, conversationID); ok {
+		if accepted, ok := acceptedFrameFromAdmission(admissions[line.OperationID], conversationID); ok {
 			out = append(out, accepted)
 		}
 		out = append(out, seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{FrameID: seam.OpaqueID(line.EntryID), ConversationID: conversationID},

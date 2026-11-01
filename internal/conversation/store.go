@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"strconv"
 	"sync"
+	"sync/atomic"
 
 	browserlibrary "github.com/jeffpierce/gormlin/internal/browser/library"
 	"github.com/jeffpierce/gormlin/internal/config"
@@ -42,6 +43,7 @@ type Store struct {
 	globalWorkDiagnostic            string
 	transcriptFiles                 *TranscriptFiles
 	browserLibrary                  *browserlibrary.Store
+	admissionSweepDone              atomic.Bool
 }
 
 // SetStandingAgentAuthority is installed before the production store is

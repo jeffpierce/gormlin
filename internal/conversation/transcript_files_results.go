@@ -11,32 +11,36 @@ type TerminalResultLine struct {
 	EntryID     string
 	OperationID string
 	Result      json.RawMessage
-	Accepted    json.RawMessage
 	At          time.Time
 }
 
 // TerminalResults returns the terminal result lines of a conversation, oldest
-// first, and the operation ids of its committed messages.
-func (f *TranscriptFiles) TerminalResults(ctx context.Context, conversationID string) ([]TerminalResultLine, map[string]bool, error) {
+// first, the operation ids of its committed messages, and its admission lines
+// by operation id.
+func (f *TranscriptFiles) TerminalResults(ctx context.Context, conversationID string) ([]TerminalResultLine, map[string]bool, map[string]AdmissionLine, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	state, _, _, err := f.state(conversationID)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	var results []TerminalResultLine
 	committed := map[string]bool{}
+	admissions := map[string]AdmissionLine{}
 	for _, line := range state.ordered {
 		switch {
 		case line.Kind == "result":
 			results = append(results, TerminalResultLine{EntryID: line.EntryID, OperationID: line.OperationID,
-				Result: append(json.RawMessage(nil), line.Result...), Accepted: append(json.RawMessage(nil), line.Accepted...), At: line.At})
+				Result: append(json.RawMessage(nil), line.Result...), At: line.At})
+		case line.Kind == "admission":
+			admissions[line.OperationID] = AdmissionLine{EntryID: line.EntryID, OperationID: line.OperationID,
+				Generation: line.ConversationGeneration, Accepted: append(json.RawMessage(nil), line.Accepted...), At: line.At}
 		case line.Kind == "message" && line.Message != nil && line.Message.OperationID != "":
 			committed[line.Message.OperationID] = true
 		}
 	}
-	return results, committed, nil
+	return results, committed, admissions, nil
 }

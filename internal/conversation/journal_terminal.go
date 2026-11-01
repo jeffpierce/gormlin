@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log/slog"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -37,13 +36,8 @@ func appendTerminalResultWithFiles(ctx context.Context, result seam.Result, file
 	if inputDigest == "" {
 		inputDigest = digestID(string(fullPayload))
 	}
-	accepted := uncommittedTurnInput(result)
-	if _, err := files.AppendResult(ctx, string(result.ConversationID), string(result.OperationID), int64(result.ConversationGeneration), inputDigest, fullPayload, keyframe, appends, accepted); err != nil {
+	if _, err := files.AppendResult(ctx, string(result.ConversationID), string(result.OperationID), int64(result.ConversationGeneration), inputDigest, fullPayload, keyframe, appends); err != nil {
 		return fmt.Errorf("append canonical terminal result body: %w", err)
-	}
-	if len(accepted) > 0 {
-		slog.Debug("conversation.turn_input.persisted", "module", "conversation", "operation_id", result.OperationID,
-			"conversation_id", result.ConversationID, "outcome", result.Outcome, "accepted_bytes", len(accepted))
 	}
 	return appendTerminalResult(ctx, result, files)
 }
