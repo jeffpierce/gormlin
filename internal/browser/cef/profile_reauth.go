@@ -1,0 +1,23 @@
+//go:build windows || darwin || linux
+
+package cef
+
+/*
+#include "shim.h"
+extern int shim_profile_reauth_status(char* cause, int cause_len);
+*/
+import "C"
+
+// profileReauth reports whether Chrome accepted the preference that asks the OS
+// (Windows Hello, Touch ID) to re-authenticate before filling a saved password,
+// with the reason when it did not. Chrome registers it on Windows and macOS only.
+func profileReauth() (string, string) {
+	var cause [160]C.char
+	switch C.shim_profile_reauth_status(&cause[0], C.int(len(cause))) {
+	case 1:
+		return "required_before_fill", ""
+	case 2:
+		return "unsupported", C.GoString(&cause[0])
+	}
+	return "not_applied", "content request context did not finish initializing"
+}

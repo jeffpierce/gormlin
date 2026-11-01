@@ -222,6 +222,11 @@ unsigned int shim_context_readiness_state(void);
 cef_request_context_t* shim_context_create_ready(
     const cef_request_context_settings_t* settings, int kind);
 
+/* shim_profile_prefs.c: content-profile password preferences. */
+extern cef_value_t* (*p_cef_value_create)(void);
+void shim_profile_prefs_apply(cef_request_context_t* context);
+int shim_profile_reauth_status(char* cause, int cause_len); /* 0 none, 1 set, 2 rejected */
+
 extern cef_app_t* g_app;
 
 /* Slot pointers are lifetime-scoped; do not retain one across a retiring callback. */

@@ -1,13 +1,16 @@
 package credentialauthority
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"log/slog"
 	"runtime"
 
 	"github.com/jeffpierce/gormlin/internal/homes"
+	"github.com/jeffpierce/gormlin/internal/secretstore"
 )
 
 const maxProtectedMaterial = 128 * 1024
@@ -20,10 +23,11 @@ func (e *LegacyMaterialError) Error() string {
 	return "legacy provider material could not be recovered"
 }
 
-// ProtectedMaterialStore is the sole owner of provider API-key material. It
-// stores the material as-is, in plaintext, in settings.json next to the
-// non-secret coordinates; no OS credential service or encryption is involved
-// (see material_platform.go).
+// ProtectedMaterialStore is the sole owner of provider API-key material.
+// settings.json holds the non-secret coordinates and the protected form of the
+// key: DPAPI ciphertext on Windows, a keychain reference on macOS/Linux. When
+// no store is available the row stays plaintext and Admin shows why
+// (material_platform.go, internal/secretstore).
 type ProtectedMaterialStore struct{ db *homes.Homes }
 
 func NewProtectedMaterialStore(db *homes.Homes) *ProtectedMaterialStore {
@@ -39,23 +43,37 @@ func (s *ProtectedMaterialStore) PutAPIKey(_ context.Context, sourceID, accountI
 		return err
 	}
 	defer zeroMaterial(payload)
-	protected, err := protectProviderMaterial(payload)
+	protected, _, err := protectProviderMaterial(sourceID, payload)
 	if err != nil {
 		return err
 	}
 	defer zeroMaterial(protected)
-	return s.materialMutate("put", func(rows []materialRow) ([]materialRow, error) {
+	var replaced []byte
+	err = s.materialMutate("put", func(rows []materialRow) ([]materialRow, error) {
 		for i := range rows {
 			if rows[i].SourceID == sourceID {
 				if rows[i].AccountID != accountID || rows[i].ProviderID != providerID || rows[i].RouteTypeID != routeTypeID {
 					return nil, errors.New("provider material identity mismatch")
 				}
+				replaced = rows[i].Blob
 				rows[i].Blob = append([]byte(nil), protected...)
 				return rows, nil
 			}
 		}
 		return append(rows, materialRow{SourceID: sourceID, AccountID: accountID, ProviderID: providerID, RouteTypeID: routeTypeID, Blob: append([]byte(nil), protected...)}), nil
 	})
+	if err == nil && replaced != nil && !bytes.Equal(replaced, protected) {
+		releaseReplaced(sourceID, replaced)
+	}
+	return err
+}
+
+// releaseReplaced drops the keychain item a replaced or deleted row pointed
+// at. The row is already gone, so a failure is logged, not returned.
+func releaseReplaced(sourceID string, blob []byte) {
+	if err := releaseProviderMaterial(blob); err != nil {
+		slog.Default().Warn("provider material keychain item not removed", "module", "credential", "source_id", sourceID, "cause", err.Error())
+	}
 }
 
 func (s *ProtectedMaterialStore) ReadAPIKey(ctx context.Context, sourceID, accountID, providerID, routeTypeID string) ([]byte, error) {
@@ -78,10 +96,11 @@ func (s *ProtectedMaterialStore) readAPIKey(ctx context.Context, sourceID, accou
 		zeroMaterial(protected)
 		return nil, errors.New("protected provider material identity mismatch")
 	}
-	payload, err := unprotectProviderMaterial(protected)
+	payload, wasProtected, err := unprotectProviderMaterial(protected)
 	if err != nil {
+		slog.Default().Error("provider material could not be opened", "module", "credential", "source_id", sourceID, "account_id", accountID, "store", secretstore.Method(), "cause", err.Error())
 		zeroMaterial(protected)
-		return nil, errors.New("protected provider material unavailable")
+		return nil, fmt.Errorf("protected provider material unavailable: %w", err)
 	}
 	defer zeroMaterial(payload)
 	key, err := decodeMaterial(payload, sourceID, accountID, providerID, routeTypeID)
@@ -100,7 +119,8 @@ func (s *ProtectedMaterialStore) readAPIKey(ctx context.Context, sourceID, accou
 			zeroMaterial(protected)
 			return nil, &LegacyMaterialError{Cause: "legacy_blob_unauthentic"}
 		}
-		if replaceErr := s.replaceLegacyMaterial(ctx, sourceID, protected, legacy); replaceErr != nil {
+		wasProtected = true // the legacy blob is rewritten below, protected
+		if replaceErr := s.rewriteMaterial(ctx, sourceID, protected, legacy, "legacy"); replaceErr != nil {
 			zeroMaterial(protected)
 			zeroMaterial(key)
 			if retry == 0 && errors.Is(replaceErr, errLegacyMaterialChanged) {
@@ -109,6 +129,13 @@ func (s *ProtectedMaterialStore) readAPIKey(ctx context.Context, sourceID, accou
 			return nil, replaceErr
 		}
 		slog.Default().Info("legacy provider material recovered", "module", "credential", "source_id", sourceID, "account_id", accountID, "platform", runtime.GOOS, "rewritten", true)
+	}
+	if !wasProtected {
+		if upErr := s.rewriteMaterial(ctx, sourceID, protected, payload, "plaintext"); upErr != nil && !errors.Is(upErr, errLegacyMaterialChanged) {
+			zeroMaterial(protected)
+			zeroMaterial(key)
+			return nil, upErr
+		}
 	}
 	zeroMaterial(protected)
 	return key, nil
@@ -124,17 +151,51 @@ func legacyMaterialCause(err error) string {
 	return "legacy_material_unavailable"
 }
 
-func (s *ProtectedMaterialStore) replaceLegacyMaterial(_ context.Context, sourceID string, oldBlob, payload []byte) error {
-	return s.materialMutate("legacy-replace", func(rows []materialRow) ([]materialRow, error) {
-		return replaceBlobIf(rows, sourceID, oldBlob, payload)
+// rewriteMaterial protects payload and swaps it in for oldBlob, only while the
+// row still holds oldBlob. from names what the old row was ("legacy" or
+// "plaintext") for the receipt.
+func (s *ProtectedMaterialStore) rewriteMaterial(_ context.Context, sourceID string, oldBlob, payload []byte, from string) error {
+	blob, sealed, err := protectProviderMaterial(sourceID, payload)
+	if err != nil {
+		return err
+	}
+	defer zeroMaterial(blob)
+	if !sealed && from == "plaintext" {
+		return nil // already plaintext and the store is still unavailable; the notice stands
+	}
+	err = s.materialMutate("rewrite-"+from, func(rows []materialRow) ([]materialRow, error) {
+		return replaceBlobIf(rows, sourceID, oldBlob, blob)
 	})
+	if err != nil {
+		if sealed && errors.Is(err, errLegacyMaterialChanged) {
+			releaseReplaced(sourceID, blob)
+		}
+		return err
+	}
+	if sealed {
+		slog.Default().Info("provider material protected in place", "module", "credential", "receipt", true, "source_id", sourceID, "from", from, "store", secretstore.Method())
+	}
+	return nil
 }
 
 func (s *ProtectedMaterialStore) DeleteAPIKey(_ context.Context, sourceID string) error {
 	if s == nil || s.db == nil || sourceID == "" {
 		return errors.New("protected provider material coordinates are invalid")
 	}
-	return s.materialMutate("delete", func(rows []materialRow) ([]materialRow, error) { return withoutSource(rows, sourceID), nil })
+	var removed []byte
+	err := s.materialMutate("delete", func(rows []materialRow) ([]materialRow, error) {
+		for _, row := range rows {
+			if row.SourceID == sourceID {
+				removed = row.Blob
+			}
+		}
+		return withoutSource(rows, sourceID), nil
+	})
+	if err == nil && removed != nil {
+		releaseReplaced(sourceID, removed)
+		secretstore.ClearNotice(materialSubject(sourceID))
+	}
+	return err
 }
 
 func encodeMaterial(sourceID, accountID, providerID, routeTypeID string, key []byte) ([]byte, error) {

@@ -1,6 +1,7 @@
 package palace
 
 import (
+	"net/url"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -94,5 +95,18 @@ func cloneEdges(edges []*Edge) []*Edge {
 
 func browserImportMemory(in seam.PalaceAnswerImport, id int64, now time.Time) Memory {
 	return Memory{ID: id, MemoryType: "browser_answer", Subject: in.Subject,
-		Content: in.Content, Private: true, CreatedAt: now, UpdatedAt: now}
+		Content: in.Content, Private: true, CreatedAt: now, UpdatedAt: now,
+		SourceType: "web", SourceContext: webProvenance(in.ObservedURL)}
+}
+
+// webProvenance names the page a web-derived memory came from: scheme, host
+// and path. Credentials, the query and the fragment are dropped because they
+// can carry tokens; the memory is not framed untrusted, only attributed.
+func webProvenance(observed string) string {
+	u, err := url.Parse(observed)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	u.User, u.RawQuery, u.Fragment, u.RawFragment, u.ForceQuery = nil, "", "", "", false
+	return u.String()
 }

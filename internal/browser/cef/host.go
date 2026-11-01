@@ -204,6 +204,11 @@ func (h *Host) run(ready chan<- error) {
 	logf := utf16Units(h.opts.LogPath)
 	// Context setup emits synchronous request-context receipts through the
 	// active host callback, before Start can return to its caller.
+	profileStore, storeErr := PrepareProfileStore()
+	if storeErr != nil {
+		ready <- storeErr
+		return
+	}
 	setActiveHost(h)
 	rc := int(C.shim_start(u16ptr(cache), C.int(len(cache)),
 		u16ptr(root), C.int(len(root)), u16ptr(shell), C.int(len(shell)),
@@ -224,6 +229,7 @@ func (h *Host) run(ready chan<- error) {
 		"root_cache_path", filepath.Dir(h.opts.CachePath),
 		"log_file", h.opts.LogPath,
 		"remote_debugging_port", 0,
+		"profile_store", profileStore.Store,
 		"process_switches", processSwitches())
 
 	ready <- nil

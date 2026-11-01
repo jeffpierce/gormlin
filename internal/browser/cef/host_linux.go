@@ -117,6 +117,13 @@ func Start(ctx context.Context, opts Options) (*Host, error) {
 		loop.host = h
 		h.threadID = uint64(C.shim_thread_id())
 		setActiveHost(h)
+		profileStore, storeErr := PrepareProfileStore()
+		if storeErr != nil {
+			clearActiveHost(h)
+			loop.host = nil
+			ready <- storeErr
+			return
+		}
 		cache := utf16Units(opts.CachePath)
 		root := utf16Units(filepath.Dir(opts.CachePath))
 		shell := utf16Units(opts.ShellCachePath)
@@ -139,7 +146,8 @@ func Start(ctx context.Context, opts Options) (*Host, error) {
 		h.log.Info("cef.host.start", "module", moduleBrowser, "receipt", true,
 			"thread_id", h.threadID, "content_cache_path", opts.CachePath,
 			"shell_cache_path", opts.ShellCachePath,
-			"remote_debugging_port", 0, "window_owner", "cef_views")
+			"remote_debugging_port", 0, "window_owner", "cef_views",
+			"profile_store", profileStore.Store, "profile_store_cause", profileStore.Cause)
 		ready <- nil
 	})
 	if err != nil {

@@ -33,7 +33,7 @@ func (s *ProtectedMaterialStore) MatchingAPIKeySources(_ context.Context, provid
 	matches := []MaterialMatch{}
 	unreadable := 0
 	for _, row := range rows {
-		payload, err := unprotectProviderMaterial(row.Blob)
+		payload, _, err := unprotectProviderMaterial(row.Blob)
 		zeroMaterial(row.Blob)
 		if err != nil {
 			unreadable++

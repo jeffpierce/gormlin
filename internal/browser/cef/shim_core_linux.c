@@ -130,6 +130,7 @@ static int load_cef(const unsigned short* dir, int len) {
   LOAD_OPTIONAL(cef_display_get_nearest_point, fp_display_nearest_point_t);
   LOAD_OPTIONAL(cef_display_get_primary, fp_display_primary_t);
   LOAD_OPTIONAL(cef_dictionary_value_create, cef_dictionary_value_t* (*)(void));
+  LOAD_OPTIONAL(cef_value_create, cef_value_t* (*)(void));
   if (!p_cef_api_hash || !p_cef_execute_process || !p_cef_initialize || !p_cef_shutdown ||
       !p_cef_do_message_loop_work || !p_cef_register_scheme_handler_factory ||
       !p_cef_request_context_create_context || !p_cef_window_create_top_level ||

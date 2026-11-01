@@ -69,6 +69,7 @@ func OpenAuthorityWithOptions(ctx context.Context, l *homes.Homes, seed Config, 
 		return nil, err
 	}
 	snapshot := Snapshot{Revision: 1}
+	changed := false
 	migratedFace, state := "", "loaded"
 	if !found {
 		if options.FreshEmptyProviders && digest == "absent" {
@@ -80,13 +81,15 @@ func OpenAuthorityWithOptions(ctx context.Context, l *homes.Homes, seed Config, 
 		}
 		state = "seeded"
 	} else {
-		snapshot.Config, migratedFace, err = decodeStoredConfig(raw)
+		var envUpgrade bool
+		snapshot.Config, migratedFace, envUpgrade, err = decodeStoredConfig(raw)
 		if err != nil {
 			return nil, err
 		}
 		warnObsoleteStoredCronKey(log, raw)
+		changed = envUpgrade
 	}
-	changed := !found
+	changed = changed || !found
 	var upgraded bool
 	snapshot, upgraded, err = upgradeNativeInstallations(snapshot)
 	if err != nil {
@@ -134,20 +137,21 @@ func OpenAuthorityWithOptions(ctx context.Context, l *homes.Homes, seed Config, 
 // decodeStoredConfig reads one saved config section and migrates its face
 // selection to the list (palace_tool_faces_migrate.go). The second result is
 // the ID a legacy stored `palace_tool_face` became, or "" when nothing migrated.
-func decodeStoredConfig(raw []byte) (Config, string, error) {
+func decodeStoredConfig(raw []byte) (Config, string, bool, error) {
 	var cfg Config
 	if err := json.Unmarshal(raw, &cfg); err != nil {
-		return Config{}, "", configError(seam.CodePolicyUnavailable, "snapshot_invalid", "The saved configuration cannot be read.")
+		return Config{}, "", false, configError(seam.CodePolicyUnavailable, "snapshot_invalid", "The saved configuration cannot be read.")
 	}
+	envUpgrade := openMCPEnvironment(cfg.MCPServers)
 	migratedFace, err := migrateStoredPalaceToolFaces(raw, &cfg)
 	if err != nil {
-		return Config{}, "", configError(seam.CodePolicyUnavailable, "snapshot_invalid", "The saved configuration cannot be read.")
+		return Config{}, "", false, configError(seam.CodePolicyUnavailable, "snapshot_invalid", "The saved configuration cannot be read.")
 	}
 	cfg, err = validateSnapshot(cfg)
 	if err != nil {
-		return Config{}, "", err
+		return Config{}, "", false, err
 	}
-	return cfg, migratedFace, nil
+	return cfg, migratedFace, envUpgrade, nil
 }
 
 // persistLocked writes cfg to settings.json. The caller holds writeMu.
@@ -156,6 +160,7 @@ func (a *Authority) persistLocked(cfg Config) error {
 	if err != nil {
 		return configError(seam.CodeConfigInvalid, "provider_state_persistence_hold", "Provider state uses a route descriptor that is not registered for durable configuration.")
 	}
+	sealMCPEnvironment(stored.MCPServers)
 	if err := a.homes.Settings.Write(settingsSection, stored); err != nil {
 		a.log.Error("configuration persist failed", "module", "config", "revision", a.revision, "cause", err.Error())
 		return err

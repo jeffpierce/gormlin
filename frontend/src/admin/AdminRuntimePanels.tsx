@@ -161,9 +161,13 @@ export function CredentialsAdminPanel({ client, topology }: RuntimePanelProps) {
   const rows = view ? view.credentials.map((credential) => credentialRow(credential, view, current)) : [];
   const taken = view?.accounts.map((account) => account.label) ?? [];
   const revision = view?.config_revision ?? 0;
+  const { config } = useConfig(client);
+  const notices = config?.credential_notices ?? [];
 
   return <section className="adminView__section" aria-labelledby="admin-credentials-heading">
     <header className="adminView__pageHeader"><h1 id="admin-credentials-heading">Credentials</h1><p>Credential references observed in the provider authority, and the same add-account path Providers uses.</p></header>
+    {config?.credential_store && notices.length === 0 && <p className="adminRuntime__notice">Provider keys and MCP secrets are protected by {config.credential_store}.</p>}
+    {notices.map((notice) => <p key={notice} className="adminRuntime__notice" role="alert">{notice}</p>)}
     {!view ? <Notice>{topology.error || 'Credential metadata has not been observed yet.'}</Notice> : <>
       <div className="adminRuntime__cardHeader">
         {!adding && <button type="button" onClick={() => setAdding(true)}>Add credential</button>}

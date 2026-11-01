@@ -181,6 +181,8 @@ export interface ConfigView {
   readonly debug_module_registry: readonly string[];
   readonly standing_agents: readonly StandingAgentDefinition[];
   readonly standing_agent_refusals?: readonly StandingAgentRefusal[];
+  readonly credential_store?: string;
+  readonly credential_notices?: readonly string[];
   readonly general: GeneralSettings;
   readonly accounts: readonly ConfigAccount[];
   readonly security: SecurityConfig;
