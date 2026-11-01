@@ -51,6 +51,10 @@ const (
 	RefusalPolicyHold            RefusalCause = "policy-hold"
 	RefusalProviderUnavailable   RefusalCause = "provider-unavailable"
 	RefusalRateLimited           RefusalCause = "rate-limited"
+	// RefusalContentRefused: the host or the far side read what the operator
+	// supplied and refused it for what it contains (a folder that is not an
+	// extension, a manifest Chrome rejects).
+	RefusalContentRefused RefusalCause = "content-refused"
 
 	// Lifetime of this operation.
 	RefusalCancelled        RefusalCause = "cancelled"
@@ -69,7 +73,7 @@ var refusalCauses = []RefusalCause{
 	RefusalDependencyUnavailable, RefusalBusy, RefusalQueueFull,
 	RefusalGenerationStale, RefusalRevisionConflict, RefusalTargetNotFound,
 	RefusalCredentialUnavailable, RefusalAuthRejected, RefusalPolicyHold,
-	RefusalProviderUnavailable, RefusalRateLimited,
+	RefusalProviderUnavailable, RefusalRateLimited, RefusalContentRefused,
 	RefusalCancelled, RefusalDeadlineExceeded,
 	RefusalObservationUnavailable, RefusalInternalError,
 }

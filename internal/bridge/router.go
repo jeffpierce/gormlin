@@ -24,10 +24,7 @@ func Attach(ch seam.PageChannel, deps Deps) *Router {
 		log = slog.Default()
 	}
 	r := &Router{ch: ch, log: log}
-	if deps.BrowserExtensions != nil {
-		// Host-lifetime subscription: the router lives as long as its page channel.
-		deps.BrowserExtensions.SubscribeExtensions(r.pushBrowserExtensions)
-	}
+	r.subscribeBrowserExtensions(deps)
 	ch.OnPageMessage(func(kind string, raw json.RawMessage) {
 		r.handle(kind, raw, deps)
 	})

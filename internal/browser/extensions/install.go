@@ -33,7 +33,7 @@ func (a *Authority) InstallExtensionFolder(ctx context.Context, folder string) (
 	defer a.installs.Unlock()
 	folder = filepath.Clean(folder)
 	if info, err := os.Stat(filepath.Join(folder, "manifest.json")); err != nil || !info.Mode().IsRegular() {
-		return seam.BrowserExtension{}, errors.New("This folder is not an extension: it has no manifest.json.")
+		return seam.BrowserExtension{}, refused("This folder is not an extension: it has no manifest.json.")
 	}
 	m := a.readManifest(folder)
 	dest, err := a.copyFolder(folder, slug(m.Name, filepath.Base(folder)))
@@ -63,14 +63,14 @@ func (a *Authority) loadCopy(ctx context.Context, dest string) (seam.BrowserExte
 	if err != nil {
 		return seam.BrowserExtension{}, err
 	}
-	var refused *struct {
+	var answer *struct {
 		Error string `json:"error"`
 	}
-	if err := json.Unmarshal([]byte(raw), &refused); err != nil {
+	if err := json.Unmarshal([]byte(raw), &answer); err != nil {
 		return seam.BrowserExtension{}, fmt.Errorf("Chrome's answer to the load could not be read: %w", err)
 	}
-	if refused != nil && refused.Error != "" {
-		return seam.BrowserExtension{}, errors.New(refused.Error)
+	if answer != nil && answer.Error != "" {
+		return seam.BrowserExtension{}, refused(answer.Error)
 	}
 	entries, err := a.entries(ctx)
 	if err != nil {
@@ -110,17 +110,17 @@ func (a *Authority) copyFolder(src, name string) (string, error) {
 			return os.MkdirAll(target, 0o700)
 		}
 		if !d.Type().IsRegular() {
-			return fmt.Errorf("%s is not a plain file or folder, so it cannot be copied", rel)
+			return refused(fmt.Sprintf("%s is not a plain file or folder, so it cannot be copied.", rel))
 		}
 		info, err := d.Info()
 		if err != nil {
 			return err
 		}
 		if files++; files > maxCopyFiles {
-			return fmt.Errorf("this folder has more than %d files, too many for an extension", maxCopyFiles)
+			return refused(fmt.Sprintf("This folder has more than %d files, too many for an extension.", maxCopyFiles))
 		}
 		if bytes += info.Size(); bytes > maxCopyBytes {
-			return fmt.Errorf("this folder is larger than %d MiB, too large for an extension", maxCopyBytes>>20)
+			return refused(fmt.Sprintf("This folder is larger than %d MiB, too large for an extension.", maxCopyBytes>>20))
 		}
 		return copyFile(path, target)
 	})

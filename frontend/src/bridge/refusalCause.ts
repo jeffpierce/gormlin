@@ -35,6 +35,7 @@ export type RefusalCause =
   | 'policy-hold'
   | 'provider-unavailable'
   | 'rate-limited'
+  | 'content-refused'
   // Lifetime of this operation.
   | 'cancelled'
   | 'deadline-exceeded'
@@ -47,7 +48,7 @@ export const REFUSAL_CAUSES: readonly RefusalCause[] = [
   'malformed-request', 'request-too-large', 'unknown-schema', 'unknown-action', 'missing-coordinates',
   'capability-not-wired', 'startup-incomplete', 'host-closed', 'dependency-unavailable', 'busy', 'queue-full',
   'generation-stale', 'revision-conflict', 'target-not-found',
-  'credential-unavailable', 'auth-rejected', 'policy-hold', 'provider-unavailable', 'rate-limited',
+  'credential-unavailable', 'auth-rejected', 'policy-hold', 'provider-unavailable', 'rate-limited', 'content-refused',
   'cancelled', 'deadline-exceeded',
   'observation-unavailable', 'internal-error',
 ];
@@ -91,6 +92,7 @@ const REFUSAL_PRESENTATION: Readonly<Record<RefusalCause, RefusalPresentation>> 
   'policy-hold': { state: stateFor('gated'), word: 'Policy hold' },
   'provider-unavailable': { state: stateFor('unavailable'), word: 'Provider unavailable' },
   'rate-limited': { state: stateFor('holding'), word: 'Rate limited' },
+  'content-refused': { state: stateFor('denied'), word: 'Refused' },
   cancelled: { state: stateFor('cancelled'), word: 'Cancelled' },
   'deadline-exceeded': { state: stateFor('failed'), word: 'Timed out' },
   'observation-unavailable': { state: stateFor('unavailable'), word: 'Not observed' },

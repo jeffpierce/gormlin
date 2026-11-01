@@ -8,6 +8,14 @@ type browserExtensionsEvent struct {
 	Extensions []seam.BrowserExtension `json:"extensions"`
 }
 
+// subscribeBrowserExtensions makes the host-lifetime push subscription. It runs
+// once per router, when its normal deps are set (Publish, or Attach in tests).
+func (r *Router) subscribeBrowserExtensions(deps Deps) {
+	if deps.BrowserExtensions != nil {
+		deps.BrowserExtensions.SubscribeExtensions(r.pushBrowserExtensions)
+	}
+}
+
 // pushBrowserExtensions sends the full list to the page as an event. Chrome
 // reports changes from any source (the panel, chrome://extensions, a crash), so
 // the page replaces its list with each push instead of patching it.

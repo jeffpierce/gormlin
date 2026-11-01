@@ -92,5 +92,6 @@ var stateRefusals = map[seam.RefusalCause]bool{
 	seam.RefusalBusy: true, seam.RefusalQueueFull: true, seam.RefusalHostClosed: true,
 	seam.RefusalGenerationStale: true, seam.RefusalRevisionConflict: true, seam.RefusalTargetNotFound: true,
 	seam.RefusalCredentialUnavailable: true, seam.RefusalAuthRejected: true, seam.RefusalPolicyHold: true,
-	seam.RefusalProviderUnavailable: true, seam.RefusalRateLimited: true, seam.RefusalCancelled: true,
+	seam.RefusalProviderUnavailable: true, seam.RefusalRateLimited: true, seam.RefusalContentRefused: true,
+	seam.RefusalCancelled: true,
 }

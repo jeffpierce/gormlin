@@ -76,6 +76,7 @@ func (s *StartupSession) Publish(normal Deps) (*Router, error) {
 	s.normal, s.normalSet, s.draining = normal, true, true
 	count := len(s.queued)
 	s.mu.Unlock()
+	s.router.subscribeBrowserExtensions(normal)
 	s.log.Info("startup requests released", "module", string(seam.ModuleBridge), "receipt", true, "queue_depth", count)
 	go s.drain()
 	return s.router, nil

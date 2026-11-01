@@ -275,6 +275,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		OnboardingLocal:        normal.localModels,
 		OnboardingWorkspace:    normal.workspaceChooser,
 	}
+	w.composeBrowserExtensions(d, browser, &normal.deps)
 	if err := normal.composeDiscord(w, d); err != nil {
 		return nil, fmt.Errorf("compose Discord operator transport: %w", err)
 	}

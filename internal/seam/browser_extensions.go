@@ -41,3 +41,8 @@ type BrowserExtensionAuthority interface {
 	// Chrome reports, from any source, until cancel is called.
 	SubscribeExtensions(notify func([]BrowserExtension)) (cancel func())
 }
+
+// CodeBrowserExtensionRefused is an extension operation refused for what the
+// operator supplied: a folder that is not an extension, one too large to copy,
+// or a manifest Chrome rejects.
+const CodeBrowserExtensionRefused Code = "ERR-BROWSER-EXTENSION-REFUSED"
