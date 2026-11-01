@@ -61,10 +61,10 @@ func (s *Store) rerouteDiscordDelivery(ctx context.Context, endpoint seam.Surfac
 	out.RemoteMessageIDs = []string{}
 	out.Chunks = append([]seam.DiscordRenderChunk(nil), original.Chunks...)
 	for i := range out.Chunks {
-		out.Chunks[i].Nonce = discordNonce(out.DeliveryID, i)
+		out.Chunks[i].Nonce = discordChunkNonce(out.DeliveryID, i)
 	}
 	out.CreatedAt, out.UpdatedAt = now, now
-	st.deliveries[out.DeliveryID] = &discordRecord{delivery: out, created: now}
+	st.deliveries[out.DeliveryID] = &discordRecord{delivery: out, created: now, final: rec.final}
 	s.log.Info("conversation.discord.delivery_rerouted", "module", "conversation", "from_delivery_id", deliveryID, "delivery_id", out.DeliveryID,
 		"command_id", commandID, "binding_revision", destination.BindingRev)
 	return out, nil

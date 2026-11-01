@@ -78,6 +78,9 @@ func applyDiscordFact(conversation seam.OpaqueID, fact string, at time.Time, val
 		if restoreDiscordHistory(conversation, at, al.discordDeliveredLine, status, cause) {
 			out.history++
 		}
+		if status == "sending" {
+			noteRebuiltSending(al)
+		}
 	case factDiscordThreadBound:
 		var tl discordThreadLine
 		if err := json.Unmarshal(value, &tl); err != nil {

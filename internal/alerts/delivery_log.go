@@ -25,8 +25,11 @@ type deliveryLine struct {
 	Channel   seam.AlertChannel   `json:"channel"`
 	State     string              `json:"state"`
 	RemoteID  string              `json:"remote_id,omitempty"`
-	Cause     string              `json:"cause,omitempty"`
-	At        time.Time           `json:"at"`
+	// Destination is the exact destination a sending line pins: what a restart
+	// needs to re-send the notice with its nonce.
+	Destination *seam.DiscordDestination `json:"destination,omitempty"`
+	Cause       string                   `json:"cause,omitempty"`
+	At          time.Time                `json:"at"`
 }
 
 func deliveryLogPath(at time.Time) string {
@@ -49,7 +52,9 @@ func (s *Store) appendDeliveryLine(line deliveryLine) error {
 
 // loadDeliveryLog folds every line into the delivery views, once per process,
 // oldest first. A Discord event still pending in the log lost its retry with
-// the process that ended, so it becomes interrupted, and that is written.
+// the process that ended, so it becomes interrupted, and that is written. One
+// whose last line is sending had its create in flight when the process ended:
+// it is held for a re-send with the same nonce (see discord_resend.go).
 func (s *Store) loadDeliveryLog() {
 	s.loadOnce.Do(func() {
 		names, err := s.homes.Files.List(deliveryLogDir, ".jsonl")
@@ -92,8 +97,9 @@ func (s *Store) loadDeliveryLog() {
 			s.log.Warn("alerts delivery log: line bound reached", "module", "alerts", "bound", maxDeliveryLogLines)
 		}
 		interrupted := s.interruptPendingDiscord(kinds)
+		resend := s.holdSendingDiscordForResend()
 		s.log.Info("alerts delivery log loaded", "module", "alerts", "receipt", true, "files", len(names), "lines", total,
-			"unreadable", bad, "pending_interrupted", interrupted)
+			"unreadable", bad, "pending_interrupted", interrupted, "sending_to_resend", resend)
 	})
 }
 
@@ -115,7 +121,11 @@ func (s *Store) foldDeliveryLine(line deliveryLine) {
 		d.Delivered = at
 	}
 	if line.Channel == seam.AlertDiscord {
-		s.discord[line.EventID] = &discordPin{State: line.State, RemoteID: line.RemoteID, LastError: line.Cause, UpdatedAt: at}
+		pin := &discordPin{State: line.State, RemoteID: line.RemoteID, LastError: line.Cause, UpdatedAt: at}
+		if line.State == "sending" && line.Destination != nil {
+			pin.Destination = *line.Destination
+		}
+		s.discord[line.EventID] = pin
 	}
 }
 

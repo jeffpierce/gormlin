@@ -2,8 +2,6 @@ package discord
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"time"
@@ -52,7 +50,7 @@ func (h *Host) SendAlert(ctx context.Context, destination seam.DiscordDestinatio
 	if len([]rune(content)) > 1900 {
 		content = string([]rune(content)[:1900])
 	}
-	nonce := notificationNonce(destination.IntegrationID, event.ID)
+	nonce := alerts.NotificationNonce(destination.IntegrationID, event.ID)
 	body := map[string]any{"content": content, "nonce": nonce, "enforce_nonce": true,
 		"allowed_mentions": map[string]any{"parse": []string{}}}
 	endpoint := discordgo.EndpointChannelMessages(destination.DMChannelID)
@@ -75,11 +73,6 @@ func (h *Host) SendAlert(ctx context.Context, destination seam.DiscordDestinatio
 func sameAlertDestination(a, b seam.DiscordDestination) bool {
 	return a.IntegrationID == b.IntegrationID && a.BotID == b.BotID && a.OperatorID == b.OperatorID &&
 		a.DMChannelID == b.DMChannelID && a.BindingRev == b.BindingRev && a.ConfigRev == b.ConfigRev
-}
-
-func notificationNonce(integration seam.OpaqueID, eventID string) string {
-	digest := sha256.Sum256([]byte(string(integration) + "\x00" + eventID))
-	return hex.EncodeToString(digest[:12])
 }
 
 func alertText(kind seam.AlertEventKind) (string, string) {
