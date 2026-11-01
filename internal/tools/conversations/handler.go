@@ -3,6 +3,7 @@ package conversations
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -26,6 +27,7 @@ type listRow struct {
 	ConversationID  seam.OpaqueID `json:"conversation_id"`
 	StandingAgentID seam.OpaqueID `json:"standing_agent_id"`
 	Title           string        `json:"title"`
+	CreatedAt       time.Time     `json:"created_at"`
 	IsAgentMain     bool          `json:"is_current_agent_main"`
 	SpawnedChild    bool          `json:"spawned_child"`
 }
@@ -55,7 +57,7 @@ func Handler(cfg Config) tools.RichHandler {
 			reply := listReply{Conversations: make([]listRow, 0, len(page.Conversations)), More: page.NextCursor != nil}
 			for _, c := range page.Conversations {
 				reply.Conversations = append(reply.Conversations, listRow{ConversationID: c.ConversationID,
-					StandingAgentID: c.StandingAgentID, Title: c.Title, IsAgentMain: c.IsCurrentAgentMain, SpawnedChild: c.SpawnedChild})
+					StandingAgentID: c.StandingAgentID, Title: c.Title, CreatedAt: c.CreatedAt, IsAgentMain: c.IsCurrentAgentMain, SpawnedChild: c.SpawnedChild})
 			}
 			return tools.JSONResult(reply)
 		case "archived":

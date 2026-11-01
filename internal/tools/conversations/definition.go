@@ -21,7 +21,7 @@ const inputSchema = `{
 func Definition() tools.ToolDefinition {
 	return tools.ToolDefinition{
 		Name: ToolName,
-		Description: "The operator's saved conversations. list returns the active ones (conversation_id, title, standing agent, whether it is that agent's current Main). " +
+		Description: "The operator's saved conversations. list returns the active ones (conversation_id, title, created_at, standing agent, whether it is that agent's current Main). " +
 			"archived returns the ones moved into transcripts/archive/. archive and unarchive (conversation_id) move a transcript out of or back into the active list. " +
 			"delete (conversation_id) removes the transcript file for good, active or archived; it cannot be undone, so do it only when the operator asked. " +
 			"A conversation with a reply running, or that is a standing agent's current conversation, cannot be archived or deleted: the error says why. Nothing is archived or deleted automatically.",
