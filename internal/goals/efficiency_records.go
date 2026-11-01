@@ -3,6 +3,7 @@ package goals
 import (
 	"context"
 	"fmt"
+	"sort"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -18,6 +19,35 @@ func (s *Store) AppendEfficiencyAcceptance(ctx context.Context, event seam.GoalE
 		g.body.Acceptances = append(g.body.Acceptances, event)
 		return nil
 	})
+}
+
+// AppendEfficiencyAssessment keeps a computed assessment in the goal it is about.
+func (s *Store) AppendEfficiencyAssessment(ctx context.Context, assessment seam.GoalEfficiencyAssessment) error {
+	if assessment.GoalID == "" || assessment.AssessmentID == "" {
+		return fmt.Errorf("goals: efficiency assessment needs its goal and id")
+	}
+	return s.mutate(assessment.GoalID, func(g *goal) error {
+		g.body.Assessments = append(g.body.Assessments, assessment)
+		return nil
+	})
+}
+
+// EfficiencyAssessments returns the stored assessments of the goals in scope,
+// oldest first.
+func (s *Store) EfficiencyAssessments(ctx context.Context, goalID, standing seam.OpaqueID) ([]seam.GoalEfficiencyAssessment, error) {
+	goals, err := s.all()
+	if err != nil {
+		return nil, err
+	}
+	out := []seam.GoalEfficiencyAssessment{}
+	for _, g := range goals {
+		if (goalID != "" && g.id() != goalID) || (standing != "" && g.body.StandingAgentID != standing) {
+			continue
+		}
+		out = append(out, g.body.Assessments...)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
+	return out, nil
 }
 
 // EfficiencyAcceptances returns the principal's acceptance events, oldest

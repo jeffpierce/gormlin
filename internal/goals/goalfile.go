@@ -39,6 +39,9 @@ type goalBody struct {
 	Repairs       []seam.GoalUsageAttributionRepair  `json:"repairs,omitempty"`
 	// Acceptances are the operator's efficiency acceptance events for this goal.
 	Acceptances []seam.GoalEfficiencyAcceptanceEvent `json:"efficiency_acceptances,omitempty"`
+	// Assessments are the efficiency assessments computed for this goal, kept
+	// as produced so a later history read returns the same id, time and numbers.
+	Assessments []seam.GoalEfficiencyAssessment `json:"efficiency_assessments,omitempty"`
 }
 
 type specRecord struct {

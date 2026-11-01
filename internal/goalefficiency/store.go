@@ -15,8 +15,7 @@ const timeFormat = time.RFC3339Nano
 
 // settingsSection is the settings.json section this package owns: the
 // operator's rubric versions. Acceptances are kept in the goal files they are
-// about; assessments are numbers computed from the usage log and goal files,
-// so they live only in memory and are recomputed on demand.
+// about, and so are the assessments computed for them.
 const settingsSection = "goal_efficiency"
 
 type rubricSettings struct {
@@ -28,6 +27,8 @@ type rubricSettings struct {
 type acceptanceHome interface {
 	AppendEfficiencyAcceptance(context.Context, seam.GoalEfficiencyAcceptanceEvent) error
 	EfficiencyAcceptances(ctx context.Context, principal, goal, standing seam.OpaqueID) ([]seam.GoalEfficiencyAcceptanceEvent, error)
+	AppendEfficiencyAssessment(context.Context, seam.GoalEfficiencyAssessment) error
+	EfficiencyAssessments(ctx context.Context, goal, standing seam.OpaqueID) ([]seam.GoalEfficiencyAssessment, error)
 }
 
 type Service struct {
@@ -36,14 +37,7 @@ type Service struct {
 	specs    seam.GoalSpecRevisionReader
 	receipts seam.GoalCompletionReceiptReader
 
-	mu          sync.Mutex
-	assessments []assessmentRecord
-}
-
-// assessmentRecord is a computed assessment with the principal it belongs to.
-type assessmentRecord struct {
-	principal  seam.OpaqueID
-	assessment seam.GoalEfficiencyAssessment
+	mu sync.Mutex
 }
 
 func New(l *homes.Homes, goals seam.GoalAuthority, specs seam.GoalSpecRevisionReader, receipts seam.GoalCompletionReceiptReader) *Service {
