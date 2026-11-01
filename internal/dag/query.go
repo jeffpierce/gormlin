@@ -134,9 +134,6 @@ func summarize(r *runDoc) seam.DAGRunSummary {
 func (s *Store) snapshotRun(ctx context.Context, r *runDoc) (seam.DAGRunSnapshot, error) {
 	out := seam.DAGRunSnapshot{DAGRunSummary: summarize(r), DefinitionDigest: r.DefinitionDigest, Workspace: r.Workspace,
 		ParentBinding: r.ParentBinding.Binding, ParentRouteModel: r.ParentBinding.RouteModel}
-	if rawDigest(r.Definition) != r.DefinitionDigest {
-		return out, invalid("definition_digest", "DAG run definition digest is invalid")
-	}
 	out.Tasks = []seam.DAGTaskSnapshot{}
 	for _, t := range r.Tasks {
 		snap := seam.DAGTaskSnapshot{TaskID: t.ID, Spec: t.Spec, State: t.State, Reason: t.Reason, CurrentAttemptID: t.Current, Attempts: []seam.DAGAttemptSnapshot{}}

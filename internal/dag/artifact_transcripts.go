@@ -34,11 +34,17 @@ func (s *Store) ResolveRunTranscriptTargets(ctx context.Context, run seam.Opaque
 			if ad.WorkOriginID != a.WorkOriginID || ad.Child.ConversationID == "" {
 				return nil, invalid("artifact_transcript_admission", "The exact retained worker admission is malformed.")
 			}
-			if _, found, err := readDAGInvocation(ctx, s.conversations, ad.Producer, a.WorkOriginID, ""); err != nil || !found {
-				if err != nil {
-					return nil, err
-				}
-				return nil, invalid("artifact_transcript_chain", "The retained worker invocation chain does not match its Jobs attempt.")
+			_, found, err := readDAGInvocation(ctx, s.conversations, ad.Producer, a.WorkOriginID, "")
+			if err != nil {
+				return nil, err
+			}
+			if !found {
+				// Invocation chains live in the host process; a worker of an
+				// earlier run is exported from the child conversation its
+				// admission names.
+				out = append(out, seam.RunTranscriptTarget{RunID: run, TaskID: t.ID, AttemptID: a.ID, WorkOriginID: a.WorkOriginID,
+					ConversationID: ad.Child.ConversationID, StandingAgentID: ad.Child.StandingAgentID})
+				continue
 			}
 			operations, err := s.joinInvocationOperations(ctx, a.WorkOriginID)
 			if err != nil {

@@ -96,9 +96,6 @@ func (s *Store) OpenWorkProducer(ctx, lifetime context.Context, runID seam.Opaqu
 	var id seam.WorkProducerIdentity
 	var principal, agent, conv, def string
 	if err := s.read(runID, func(r *runDoc) error {
-		if rawDigest(r.Definition) != r.DefinitionDigest {
-			return invalid("definition_digest", "DAG run definition digest is invalid")
-		}
 		principal, agent, conv, def = r.Principal, string(r.Parent.StandingAgentID), string(r.Parent.ConversationID), r.DefinitionDigest
 		return nil
 	}); err != nil {
