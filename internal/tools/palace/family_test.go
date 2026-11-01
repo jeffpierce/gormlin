@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 	"github.com/jeffpierce/gormlin/internal/tools/palacegraph"
 	"github.com/jeffpierce/gormlin/internal/tools/palacememory"
@@ -27,7 +28,7 @@ func TestPalaceProjectionDispatchesOnceAndPreservesLegacyReplay(t *testing.T) {
 		t.Fatalf("model catalog should advertise one Palace family: %+v", modelCatalog)
 	}
 	var enters, completions int
-	ctx := tools.WithExecutionContext(context.Background(), tools.ExecutionContext{
+	ctx := tools.WithExecutionContext(context.Background(), tools.ExecutionContext{PermissionTier: seam.ResolvedPermissionTier{Tier: seam.PermissionTierFull},
 		EnterTool: func(context.Context, string, bool) (func(context.Context) error, error) {
 			enters++
 			return func(context.Context) error { completions++; return nil }, nil
@@ -46,7 +47,7 @@ func TestPalaceProjectionDispatchesOnceAndPreservesLegacyReplay(t *testing.T) {
 	}
 	// A retained tool call still names its original family. It is executable
 	// through the same registry; the new provider catalog is a projection only.
-	legacy, err := registry.Run(context.Background(), tools.ToolCall{ID: "historical-call",
+	legacy, err := registry.Run(tools.WithExecutionContext(context.Background(), tools.ExecutionContext{PermissionTier: seam.ResolvedPermissionTier{Tier: seam.PermissionTierFull}}), tools.ToolCall{ID: "historical-call",
 		Name: palacememory.FamilyName, Arguments: json.RawMessage(`{"action":"databases"}`)})
 	if err != nil || legacy.IsError || legacy.Content != "memory result" || seen.ID != "historical-call" {
 		t.Fatalf("retained legacy call = %+v, %v; handler saw %+v", legacy, err, seen)
@@ -72,7 +73,7 @@ func TestPalaceProjectionRejectsUnknownAreaAndKeepsFamilySchema(t *testing.T) {
 		!strings.Contains(definition.Description, "memory: ") {
 		t.Fatalf("projection dropped area guidance: %s %s", definition.InputSchema, definition.Description)
 	}
-	result, err := registry.Run(context.Background(), tools.ToolCall{ID: "bad", Name: FamilyName,
+	result, err := registry.Run(tools.WithExecutionContext(context.Background(), tools.ExecutionContext{PermissionTier: seam.ResolvedPermissionTier{Tier: seam.PermissionTierFull}}), tools.ToolCall{ID: "bad", Name: FamilyName,
 		Arguments: json.RawMessage(`{"area":"missing","request":{"action":"databases"}}`)})
 	if err != nil || !result.IsError || !strings.Contains(result.Content, "ERR-TOOL-UNKNOWN") {
 		t.Fatalf("unknown area result = %+v, %v", result, err)
