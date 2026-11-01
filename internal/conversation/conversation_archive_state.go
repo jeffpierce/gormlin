@@ -51,11 +51,6 @@ func dropConversationState(id seam.OpaqueID, forever bool) (droppedState, error)
 
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
-	for key := range hub.presentation {
-		if key.convo == id {
-			delete(hub.presentation, key)
-		}
-	}
 	hub.catalogRev++
 	entry, found, err := hub.windowLocked()
 	if err != nil {
@@ -69,7 +64,9 @@ func dropConversationState(id seam.OpaqueID, forever bool) (droppedState, error)
 			}
 		}
 		clearActive := entry.Active != nil && *entry.Active == string(id)
-		if removed := len(entry.Tabs) - len(tabs); removed > 0 || clearActive {
+		_, hadPrefs := entry.Prefs[string(id)]
+		delete(entry.Prefs, string(id))
+		if removed := len(entry.Tabs) - len(tabs); removed > 0 || clearActive || hadPrefs {
 			out.tabs = removed
 			// The revision stays: the window that still shows the tab closes it and
 			// saves against the revision it holds.

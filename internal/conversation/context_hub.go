@@ -17,16 +17,6 @@ const (
 	sectionWindow         = "conversation_window"     // primary window's saved tabs
 )
 
-type presentationKey struct {
-	endpoint seam.OpaqueID
-	convo    seam.OpaqueID
-}
-
-type presentationState struct {
-	revision      int64
-	pinned, muted bool
-}
-
 type hubRoute struct {
 	id, key, agent, conversation seam.OpaqueID
 	revision                     int64
@@ -54,7 +44,6 @@ type contextHub struct {
 	routes       map[string]*hubRoute
 	routesLoaded bool
 
-	presentation    map[presentationKey]presentationState
 	windowEndpoints map[endpointKey]struct{}
 	workspaceRev    map[seam.OpaqueID]int64
 
@@ -83,7 +72,6 @@ func (h *contextHub) bind(l *homes.Homes, log *slog.Logger) {
 	h.dataHomes, h.log = l, log
 	h.catalogRev = 1
 	h.routes, h.routesLoaded = map[string]*hubRoute{}, false
-	h.presentation = map[presentationKey]presentationState{}
 	h.windowEndpoints = map[endpointKey]struct{}{}
 	h.workspaceRev = map[seam.OpaqueID]int64{}
 	h.presence = map[seam.OpaqueID]seam.AgentPresenceView{}
