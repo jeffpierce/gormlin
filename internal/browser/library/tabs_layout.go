@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/layoutfile"
-	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // layoutWriteInterval bounds the write rate of the saved tab list.
@@ -36,17 +35,13 @@ func newTabPersister(dataRoot string) (*tabPersister, error) {
 	return &tabPersister{file: file}, nil
 }
 
-// loadSavedTabs reads the tabs saved by an earlier run.
-func (p *tabPersister) loadSavedTabs() ([]seam.BrowserTab, string, error) {
+// loadSaved reads the browser session saved by an earlier run.
+func (p *tabPersister) loadSaved() (savedSession, error) {
 	l, _, err := p.file.Read()
 	if err != nil {
-		return nil, "", fmt.Errorf("read saved browser tabs: %w", err)
+		return savedSession{}, fmt.Errorf("read saved browser tabs: %w", err)
 	}
-	tabs := make([]seam.BrowserTab, 0, len(l.Tabs))
-	for _, t := range l.Tabs {
-		tabs = append(tabs, seam.BrowserTab{ID: t.ID, URL: t.URL, Title: t.Title, Pinned: t.Pinned})
-	}
-	return tabs, l.ActiveTabID, nil
+	return sessionFromLayout(l), nil
 }
 
 // BeginTabPersistence turns on writing. Startup calls it after the saved tabs
@@ -63,13 +58,9 @@ func (s *Store) BeginTabPersistence() {
 
 // queueTabs records the latest tab list and writes it now, or when the rate
 // bound allows.
-func (p *tabPersister) queueTabs(tabs []seam.BrowserTab, activeID string) {
+func (p *tabPersister) queueTabs(l layoutfile.Layout) {
 	if p == nil {
 		return
-	}
-	l := layoutfile.Layout{ActiveTabID: activeID}
-	for _, t := range tabs {
-		l.Tabs = append(l.Tabs, layoutfile.Tab{ID: t.ID, URL: t.URL, Title: t.Title, Pinned: t.Pinned})
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -117,11 +108,13 @@ func (p *tabPersister) writeLocked(why string) error {
 	p.last = time.Now()
 	err := p.file.Update(func(cur *layoutfile.Layout) {
 		cur.Tabs, cur.ActiveTabID = l.Tabs, l.ActiveTabID
+		cur.ClosedTabs, cur.Answers, cur.ClosedAnswers = l.ClosedTabs, l.Answers, l.ClosedAnswers
 	})
 	if err != nil {
 		slog.Default().Warn("browser tabs layout save failed", "module", "browser", "why", why, "tabs", len(l.Tabs), "cause", err)
 		return err
 	}
-	slog.Default().Debug("browser tabs layout saved", "module", "browser", "why", why, "tabs", len(l.Tabs), "active", l.ActiveTabID)
+	slog.Default().Debug("browser tabs layout saved", "module", "browser", "why", why, "tabs", len(l.Tabs), "active", l.ActiveTabID,
+		"closed_tabs", len(l.ClosedTabs), "answers", len(l.Answers), "closed_answers", len(l.ClosedAnswers))
 	return nil
 }

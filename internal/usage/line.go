@@ -30,6 +30,8 @@ func lineFor(st attemptState, cost *usagelog.Cost) usagelog.Line {
 		CredentialRef: a.CredentialReferenceID, CredentialGeneration: a.CredentialGeneration,
 		CredentialSource: a.CredentialSource, NativeMode: a.NativeContextMode,
 		ThreadBaseline: st.baseline, ThreadTotal: st.cumulative, Observation: v.LastObservation,
+		ModelWindow: a.ModelWindow, ReplyMaxTokens: a.ReplyMaxTokens, ContextWindowTokens: a.ContextWindowTokens,
+		FullInputWindow: a.FullInputWindow, ContextCompaction: a.ContextCompaction,
 	}
 	if route := a.SelectedRouteModel; route != nil {
 		intent := route.RouteModelIntent
@@ -56,6 +58,8 @@ func stateFromLine(line usagelog.Line) attemptState {
 			BillingLaneID: r.Lane, IntendedClass: r.Class},
 		CredentialReferenceID: r.CredentialRef, CredentialGeneration: r.CredentialGeneration,
 		CredentialSource: r.CredentialSource, NativeContextMode: r.NativeMode, AdmittedAt: r.Admitted,
+		ModelWindow: r.ModelWindow, ReplyMaxTokens: r.ReplyMaxTokens, ContextWindowTokens: r.ContextWindowTokens,
+		FullInputWindow: r.FullInputWindow, ContextCompaction: r.ContextCompaction,
 	}
 	a.RequestedBinding = a.SelectedBinding
 	if r.RouteModel != nil {
@@ -74,6 +78,9 @@ func stateFromLine(line usagelog.Line) attemptState {
 		observed := o.ObservedAt
 		v.LastObservedAt = &observed
 		v.EvidenceCount = 1
+	}
+	if c := r.Cost; c != nil {
+		v.RecordedCost = &seam.UsageRecordedCost{Amount: c.Amount, Currency: c.Currency, Coverage: c.Coverage, At: line.At}
 	}
 	return attemptState{view: v, baseline: r.ThreadBaseline, cumulative: r.ThreadTotal}
 }

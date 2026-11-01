@@ -51,8 +51,16 @@ type Request struct {
 	// RouteModel is the exact route/model selection when the request was
 	// admitted against one; policy scope and context fallbacks match on it.
 	RouteModel *seam.RouteModelIntent `json:"route_model,omitempty"`
-	Lane       string                 `json:"lane"`
-	Class      string                 `json:"class"`
+	// ModelWindow, ReplyMaxTokens, ContextWindowTokens, FullInputWindow and
+	// ContextCompaction are what the request was admitted against; the
+	// context meter reads them back for the request's own window and reserve.
+	ModelWindow         *seam.UsageModelWindow          `json:"model_window,omitempty"`
+	ReplyMaxTokens      int64                           `json:"reply_max_tokens,omitempty"`
+	ContextWindowTokens *int64                          `json:"context_window_tokens,omitempty"`
+	FullInputWindow     bool                            `json:"full_input_window,omitempty"`
+	ContextCompaction   *seam.ContextCompactionSettings `json:"context_compaction,omitempty"`
+	Lane                string                          `json:"lane"`
+	Class               string                          `json:"class"`
 
 	Outcome  string `json:"outcome"`
 	Coverage string `json:"coverage"`

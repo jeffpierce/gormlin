@@ -106,6 +106,19 @@ func (e *Evaluator) valueOne(ctx context.Context, view seam.UsageAttemptView, pr
 	}
 	request.MeasurementFingerprint = fingerprint
 	item.MeasurementFingerprint, item.Kind = fingerprint, request.Kind
+	if rc := view.RecordedCost; rc != nil {
+		b := view.Attribution.SelectedBinding
+		amount, currency := rc.Amount, rc.Currency
+		item.State = seam.UsageValuationEstimated
+		item.Estimate = &seam.PricingEstimate{EstimateID: "recorded:" + request.AttemptID, AttemptID: request.AttemptID,
+			MeasurementFingerprint: fingerprint, AccountID: b.AccountID, RouteInstanceID: b.RouteInstanceID,
+			RouteTypeID: b.RouteTypeID, RouteGeneration: b.RouteGeneration, ExecutionMode: b.ExecutionMode,
+			BillingLaneID: request.BillingLaneID, VendorID: request.VendorID, VendorModelID: request.VendorModelID,
+			ServiceTier: request.ServiceTier, ServiceTierBasis: request.ServiceTierBasis, Kind: request.Kind,
+			Amount: &amount, Currency: &currency, Coverage: rc.Coverage, MissingCategories: []string{},
+			CalculationVersion: "recorded", CalculatedAt: rc.At, RateSource: "recorded_usage_line"}
+		return item, nil
+	}
 	if old, ok := prior[estimateKey{request.AttemptID, fingerprint, request.Kind}]; ok {
 		if old.SnapshotID == "" {
 			status, statusErr := e.pricing.Status(ctx)
