@@ -12,7 +12,7 @@ enum {
   SHIM_EV_FETCH_CLOSED = 35      /* browser destroyed; handle invalid */
 };
 
-/* Windowless, in-memory-context browser for web_fetch (Windows). Returns the
+/* Windowless, in-memory-context browser for web_fetch. Returns the
  * handle, or 0 with shim_creation_error() naming the cause. */
 int shim_create_fetch_browser(const unsigned short* url, int url_len);
 void shim_close_fetch_browser(int handle);

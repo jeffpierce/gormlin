@@ -169,6 +169,7 @@ int shim_start(const unsigned short* content, int content_len,
   settings.no_sandbox = 1;
   settings.log_severity = LOGSEVERITY_WARNING;
   settings.remote_debugging_port = 0;
+  settings.windowless_rendering_enabled = 1; /* web_fetch's offscreen browsers need it at init */
   settings.external_message_pump = 1;
   settings.multi_threaded_message_loop = 0;
   /* The global cache path is the persistent content profile. CEF ignores the

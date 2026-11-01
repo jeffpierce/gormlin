@@ -1,4 +1,4 @@
-//go:build windows
+//go:build windows || darwin || linux
 
 #include "shim_internal.h"
 #include "shim_slot_state.h"
