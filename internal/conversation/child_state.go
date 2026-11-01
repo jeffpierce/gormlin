@@ -21,6 +21,9 @@ const childJobKind = "child"
 type childOriginRecord struct {
 	Admission seam.ChildAdmission   `json:"admission"`
 	Command   canonicalChildCommand `json:"command"`
+	// Delivery is the parent result selection the work executor enrolled the
+	// child with; a child that ends with the host is delivered with it.
+	Delivery *seam.WorkExecutionEnroll `json:"delivery,omitempty"`
 	// Results and Publications are the child's captured results and their
 	// parent publications, kept in the job file; children() refills the
 	// in-process books from them.
@@ -90,12 +93,6 @@ func (s *Store) children() (*childState, error) {
 		registerChildWorkOrigin(rec)
 		st.origins[rec.Admission.WorkOriginID] = rec
 		recordChildWorkOrigin(rec.Admission)
-		if job.State != jobfiles.StateDone && job.State != jobfiles.StateFailed && job.State != jobfiles.StateCancelled {
-			// Work enrollment and the dispatch journal are process memory, so the
-			// executor does not drive this child again; say so where it is learned.
-			childLog(s).Warn("conversation.child.unfinished_at_boot", "module", "conversation", "work_origin_id", rec.Admission.WorkOriginID,
-				"job_state", job.State, "cause", job.Cause, "conversation_id", rec.Admission.Child.ConversationID)
-		}
 	}
 	st.loaded = true
 	childLog(s).Info("conversation.child.assignments_loaded", "module", "conversation", "children", len(st.origins),
@@ -225,7 +222,10 @@ func (s *Store) settleChildJob(origin seam.OpaqueID, state, cause string) {
 		childLog(s).Error("conversation.child.job_settle_failed", "module", "conversation", "job_id", origin, "state", state, "cause", err.Error())
 		return
 	}
-	job.State, job.Cause = state, cause
+	if cause != "" || job.State != state {
+		job.Cause = cause
+	}
+	job.State = state
 	if err := jobs.Write(job); err != nil {
 		childLog(s).Error("conversation.child.job_settle_failed", "module", "conversation", "job_id", origin, "state", state, "cause", err.Error())
 		return
@@ -241,6 +241,8 @@ func jobStateForOutcome(o seam.Outcome) string {
 		return jobfiles.StateCancelled
 	case seam.OutcomeHeld:
 		return jobfiles.StateHeld
+	case seam.OutcomeInterrupted:
+		return jobfiles.StateInterrupted
 	default:
 		return jobfiles.StateFailed
 	}

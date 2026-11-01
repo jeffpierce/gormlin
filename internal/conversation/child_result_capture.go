@@ -22,7 +22,7 @@ func validateChildResultCaptureCommand(cmd seam.ChildResultCaptureCommand) error
 		if cmd.Source.DecisionCommandID == "" || cmd.Source.RecoveryEventID != "" {
 			return admissionProtocol("capture_source", "The admission decision source coordinates are invalid.")
 		}
-	case "provider_result", "conversation_result", "unadmitted_stop", "operator_work_stop", "native_local_abandon", "ordinary_local_abandon":
+	case "provider_result", "conversation_result", "unadmitted_stop", "operator_work_stop", "native_local_abandon", "ordinary_local_abandon", childSourceRestart:
 		if cmd.Source.DecisionCommandID != "" || cmd.Source.RecoveryEventID != "" {
 			return admissionProtocol("capture_source", "The provider result source coordinates are invalid.")
 		}

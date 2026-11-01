@@ -50,7 +50,7 @@ func childOriginEvidenceForIdentity(_ context.Context, identity seam.WorkProduce
 }
 
 func validateChildResultSource(source seam.ChildResultSource) error {
-	if source.Kind != childSourceAdmission && source.Kind != childSourceProvider && source.Kind != childSourceConversation && source.Kind != childSourceRecovery && source.Kind != childSourceRetire && source.Kind != childSourceStop && source.Kind != childSourceOperatorStop && source.Kind != childSourceNativeAbandon && source.Kind != childSourceOrdinaryAbandon {
+	if source.Kind != childSourceAdmission && source.Kind != childSourceProvider && source.Kind != childSourceConversation && source.Kind != childSourceRecovery && source.Kind != childSourceRetire && source.Kind != childSourceStop && source.Kind != childSourceOperatorStop && source.Kind != childSourceNativeAbandon && source.Kind != childSourceOrdinaryAbandon && source.Kind != childSourceRestart {
 		return admissionProtocol("child_result_source_kind", "The child result source kind is unsupported.")
 	}
 	if !boundedIdentity(string(source.OperationID), 512) || !boundedIdentity(string(source.ReceiptID), 512) {
@@ -61,7 +61,7 @@ func validateChildResultSource(source seam.ChildResultSource) error {
 		if !boundedIdentity(string(source.DecisionCommandID), 512) || source.RecoveryEventID != "" {
 			return admissionProtocol("child_result_source_coordinates", "The admission decision source coordinates are invalid.")
 		}
-	case childSourceProvider, childSourceConversation, childSourceStop, childSourceOperatorStop, childSourceNativeAbandon, childSourceOrdinaryAbandon:
+	case childSourceProvider, childSourceConversation, childSourceStop, childSourceOperatorStop, childSourceNativeAbandon, childSourceOrdinaryAbandon, childSourceRestart:
 		if source.DecisionCommandID != "" || source.RecoveryEventID != "" {
 			return admissionProtocol("child_result_source_coordinates", "The provider result source has extra coordinates.")
 		}
@@ -114,6 +114,8 @@ func resolveChildOutcome(ctx context.Context, producer *WorkProducer, originID s
 		err = resolveChildStop(ctx, producer, &out)
 	case childSourceOperatorStop:
 		err = resolveOperatorWorkStop(ctx, producer, &out)
+	case childSourceRestart:
+		err = resolveRestartInterrupted(ctx, producer, &out)
 	}
 	if err != nil {
 		return seam.ChildResultObservation{}, err
