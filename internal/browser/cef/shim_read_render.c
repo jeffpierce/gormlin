@@ -146,6 +146,21 @@ void render_send_result(cef_frame_t* frame, const unsigned short* op,
   frame->send_process_message(frame, PID_BROWSER, message);
 }
 
+/* The page is the frame's main world. Chrome-style extensions run content
+   scripts in isolated worlds that also report a created context; tracking one
+   as the page replaced the real page context (WebMCP saw 1 tool instead of 2
+   and dropped the page's tool list as context_not_live). */
+static int render_is_main_world(cef_frame_t* frame, cef_v8context_t* context) {
+  cef_v8context_t* main;
+  int same;
+  if (frame->get_v8_context == NULL) return 0;
+  main = frame->get_v8_context(frame);
+  if (main == NULL) return 0;
+  same = render_context_same(context, main);
+  main->base.release(&main->base);
+  return same;
+}
+
 static void render_context_created_impl(
     cef_render_process_handler_t* self, cef_browser_t* browser,
     cef_frame_t* frame, cef_v8context_t* context) {
@@ -153,7 +168,7 @@ static void render_context_created_impl(
   int bid, frame_len, i, slot = -1;
   (void)self;
   if (frame == NULL || frame->is_main == NULL || !frame->is_main(frame) ||
-      context == NULL) return;
+      context == NULL || !render_is_main_world(frame, context)) return;
   render_renderer_id();
   if (g_renderer_len == 0) return;
   bid = render_browser_id(browser);
