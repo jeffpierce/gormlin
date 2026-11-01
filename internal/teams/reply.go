@@ -20,8 +20,12 @@ type DeliveryReply struct {
 	Response       *seam.Content
 }
 
-func (s *Store) attachDeliveryReplies(ctx context.Context, deliveries []Delivery) error {
+func (s *Store) attachDeliveryReplies(ctx context.Context, message Message, deliveries []Delivery) error {
 	for i := range deliveries {
+		if (deliveries[i].State == DeliveryCompleted || deliveries[i].State == DeliveryFailed) && deliveries[i].WorkOriginID == "" {
+			s.attachTranscriptReply(ctx, message, &deliveries[i])
+			continue
+		}
 		if (deliveries[i].State != DeliveryCompleted && deliveries[i].State != DeliveryFailed) || deliveries[i].WorkOriginID == "" || deliveries[i].OperationID == "" || deliveries[i].ReceiptID == "" {
 			continue
 		}
@@ -45,12 +49,16 @@ func (s *Store) attachDeliveryReplies(ctx context.Context, deliveries []Delivery
 		if result == nil {
 			continue
 		}
-		deliveries[i].ExecutionOutcome = result.Outcome
-		if result.Outcome == seam.OutcomeCompleted && result.Response != nil {
-			deliveries[i].Reply = &DeliveryReply{OperationID: deliveries[i].OperationID, ReceiptID: deliveries[i].ReceiptID, ConversationID: deliveries[i].ConversationID, HeadID: string(result.ConversationHeadID), Generation: result.ConversationGeneration, ObservedAt: result.CreatedAt, Response: result.Response}
-		}
+		setDeliveryReply(&deliveries[i], result)
 	}
 	return nil
+}
+
+func setDeliveryReply(delivery *Delivery, result *seam.Result) {
+	delivery.ExecutionOutcome = result.Outcome
+	if result.Outcome == seam.OutcomeCompleted && result.Response != nil {
+		delivery.Reply = &DeliveryReply{OperationID: delivery.OperationID, ReceiptID: delivery.ReceiptID, ConversationID: delivery.ConversationID, HeadID: string(result.ConversationHeadID), Generation: result.ConversationGeneration, ObservedAt: result.CreatedAt, Response: result.Response}
+	}
 }
 
 func qualifiedDeliveryResult(delivery Delivery, identity seam.WorkProducerIdentity, snapshot seam.InboxDelivery) (*seam.Result, error) {

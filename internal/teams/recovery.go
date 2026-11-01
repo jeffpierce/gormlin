@@ -29,12 +29,13 @@ func (s *Store) ReconcilePending(ctx context.Context, limit int) (int, error) {
 	}
 	changed, failed := 0, 0
 	for _, item := range pending {
+		reconcile := s.reconcileOne
 		if item.Delivery.WorkOriginID == "" {
-			// A delivery whose wake belongs to an earlier run has no work
-			// authority to read; it stays visible as it was settled at start.
-			continue
+			// A delivery whose wake belongs to an earlier run has no live work
+			// to read; its conversation transcript is the record of what ran.
+			reconcile = s.reconcileDurable
 		}
-		settled, err := s.reconcileOne(ctx, item)
+		settled, err := reconcile(ctx, item)
 		if err != nil {
 			// One delivery that cannot be read must not hide the others; its
 			// cause is in the log and in the diagnostics line.
@@ -129,7 +130,12 @@ func deliveryReceiptFromInbox(message Message, delivery Delivery, identity seam.
 	if view.Result == nil {
 		return receipt, true, nil
 	}
-	result := view.Result
+	return receiptFromResult(receipt, view.Result), true, nil
+}
+
+// receiptFromResult maps a committed result onto the delivery outcome. The
+// live inbox read and the transcript read of an earlier run agree through it.
+func receiptFromResult(receipt DeliveryReceipt, result *seam.Result) DeliveryReceipt {
 	receipt.ReceiptID = string(result.ReceiptID)
 	switch result.Outcome {
 	case seam.OutcomeCompleted:
@@ -150,5 +156,5 @@ func deliveryReceiptFromInbox(message Message, delivery Delivery, identity seam.
 	if result.Error != nil && result.Error.Code != "" {
 		receipt.Error = string(result.Error.Code)
 	}
-	return receipt, true, nil
+	return receipt
 }
