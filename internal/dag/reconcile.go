@@ -115,6 +115,21 @@ func (s *Store) applyObserved(r *runDoc, o observed) bool {
 		}
 		return changed
 	}
+	if n := len(a.Results); n > 0 && len(o.observations) == 0 && !o.invoked {
+		// In-process results end with the host. When this process has seen
+		// nothing of the attempt and it has not been invoked again, its own
+		// retained results record how it ended, so a run from an earlier
+		// process keeps its outcome instead of being re-derived as pending.
+		state := a.Results[n-1].Outcome
+		if state != a.State || (current && state != t.State) {
+			a.State = state
+			if current {
+				t.State = state
+			}
+			changed = true
+		}
+		return changed
+	}
 	if !current {
 		return changed
 	}
