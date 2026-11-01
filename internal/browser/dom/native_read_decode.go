@@ -31,9 +31,14 @@ func decodeNativePage(raw string) (PageRead, error) {
 	if envelope.Viewport != nil && !envelope.Viewport.valid() {
 		return PageRead{}, &NativeReadError{Code: "result_type", cause: errors.New("non-finite page viewport measurement")}
 	}
+	// A readyState outside loading/interactive/complete is carried verbatim
+	// (bounded); an empty one means the page reported nothing.
 	ready := envelope.DocumentReadyState
-	if ready != "loading" && ready != "interactive" && ready != "complete" {
-		ready = "unknown"
+	if len(ready) > 64 {
+		ready = ready[:64]
+	}
+	if ready == "" {
+		ready = "unavailable"
 	}
 	return PageRead{URL: envelope.URL, Title: envelope.Title, DocumentReadyState: ready,
 		Text: envelope.Text, Viewport: envelope.Viewport, Elements: envelope.Elements, Truncated: envelope.Truncated,

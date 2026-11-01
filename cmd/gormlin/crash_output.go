@@ -159,7 +159,7 @@ func readCrashHead(path string, limit int64) ([]byte, error) {
 
 func shortID(id string) string {
 	if id == "" {
-		return "unknown"
+		return "unavailable"
 	}
 	if len(id) > 8 {
 		return id[:8]

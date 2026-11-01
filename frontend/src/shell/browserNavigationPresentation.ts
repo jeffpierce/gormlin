@@ -10,8 +10,8 @@ export function browserNavigationPresentation(receipt: BrowserNavigationReceiptS
   if (receipt.outcome === 'rejected') {
     return { status: 'failed', detail: 'Navigation request rejected.', stateWord: 'failed' };
   }
-  if (receipt.outcome === 'effect_uncertain') {
-    return { status: 'unknown', detail: 'Navigation effect is uncertain; page completion is unconfirmed.', stateWord: 'unknown' };
+  if (receipt.outcome === 'effect_interrupted') {
+    return { status: 'unknown', detail: 'Navigation effect was interrupted; page completion is unconfirmed.', stateWord: 'unknown' };
   }
   return { status: 'unknown', detail: 'Sent · page load not confirmed.', stateWord: 'unknown' };
 }

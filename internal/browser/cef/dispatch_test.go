@@ -60,7 +60,7 @@ func TestDispatchQueuedCancellationNeverExecutes(t *testing.T) {
 	}
 }
 
-func TestDispatchStartedCancellationIsUncertainAndActualReplyWins(t *testing.T) {
+func TestDispatchStartedCancellationIsInterruptedAndActualReplyWins(t *testing.T) {
 	h := dispatchTestHost()
 	defer h.closeDispatch()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -72,7 +72,7 @@ func TestDispatchStartedCancellationIsUncertainAndActualReplyWins(t *testing.T) 
 	go func() { h.executeRequest(r); close(settled) }()
 	<-entered
 	cancel()
-	assertDispatchError(t, dispatchReply(t, reply), "effect_uncertain", true, context.Canceled)
+	assertDispatchError(t, dispatchReply(t, reply), "effect_interrupted", true, context.Canceled)
 	close(release)
 	<-settled
 	// Cancellation never overwrites the actual eventual callback receipt.
@@ -100,7 +100,7 @@ func TestDispatchPanicSettlesAndNextRequestRuns(t *testing.T) {
 	defer h.closeDispatch()
 	panicRequest := &doRequest{ctx: context.Background(), fn: func() error { panic("synthetic panic body must not enter logs") }, reply: make(chan error, 1), queuedAt: time.Now()}
 	h.executeRequest(panicRequest)
-	assertDispatchError(t, dispatchReply(t, panicRequest.reply), "effect_uncertain", true, nil)
+	assertDispatchError(t, dispatchReply(t, panicRequest.reply), "effect_interrupted", true, nil)
 	ran := false
 	next := &doRequest{ctx: context.Background(), fn: func() error { ran = true; return nil }, reply: make(chan error, 1), queuedAt: time.Now()}
 	h.executeRequest(next)

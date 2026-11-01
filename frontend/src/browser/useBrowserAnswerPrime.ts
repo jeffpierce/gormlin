@@ -5,7 +5,7 @@ import type { BrowserAnswerPrimePreparation, BrowserAnswerPrimeState } from './b
 import type { BrowserAnswerTab } from './browserAnswerModel';
 import { readBrowserAnswerPrime } from './browserPrimeState';
 
-export type BrowserAnswerPrimeStatus = 'unknown' | 'not_sent' | 'ready' | 'preparing' | 'sending' | 'sent' | 'failed' | 'uncertain' | 'unavailable';
+export type BrowserAnswerPrimeStatus = 'loading' | 'not_sent' | 'ready' | 'preparing' | 'sending' | 'sent' | 'failed' | 'interrupted' | 'unavailable';
 export interface BrowserAnswerPrimeViewState {
   readonly status: BrowserAnswerPrimeStatus;
   readonly error: string;
@@ -23,7 +23,7 @@ interface Options {
   readonly onPrimeObserved?: (state: BrowserAnswerPrimeState) => void | Promise<void>;
 }
 type Capture = { readonly tab: BrowserAnswerTab; readonly target: string; readonly generation: number; readonly epoch: number };
-const empty: BrowserAnswerPrimeViewState = { status: 'unknown', error: '', busy: false, destination: null, operationId: '', operationState: '', preparation: null };
+const empty: BrowserAnswerPrimeViewState = { status: 'loading', error: '', busy: false, destination: null, operationId: '', operationState: '', preparation: null };
 const complete = (tab: BrowserAnswerTab): boolean => ['completed', 'succeeded', 'success'].includes(tab.state.trim().toLowerCase()) && tab.text.trim() !== '' && tab.operationId !== '';
 function causeText(cause: unknown, fallback: string): string {
   if (cause && typeof cause === 'object' && 'message' in cause && typeof cause.message === 'string') return cause.message;
@@ -98,11 +98,11 @@ export function useBrowserAnswerPrime(options: Options) {
         const observed = await observe(capture, false);
         if (observed.state !== 'sent') throw new Error('The host accepted the send, but its durable link is not observed yet. Recheck send status.');
       } catch (cause) {
-        if (current(capture)) update(tab.answerId, { status: sendInvoked || !send && (priorStatus === 'uncertain' || priorStatus === 'sent') ? 'uncertain' : 'failed', error: causeText(cause, 'Prime send status could not be confirmed.') });
+        if (current(capture)) update(tab.answerId, { status: sendInvoked || !send && (priorStatus === 'interrupted' || priorStatus === 'sent') ? 'interrupted' : 'failed', error: causeText(cause, 'Prime send status could not be confirmed.') });
       } finally {
         actions.current.delete(tab.answerId);
         const stillSameAnswer = latest.current.tabs.some((item) => item.answerId === tab.answerId && item.operationId === tab.operationId && item.conversationId === tab.conversationId);
-        if (!current(capture) && stillSameAnswer) update(tab.answerId, { busy: false, status: sendInvoked ? 'uncertain' : 'unknown', error: 'The Browser target changed. Recheck this answer’s send status.' });
+        if (!current(capture) && stillSameAnswer) update(tab.answerId, { busy: false, status: sendInvoked ? 'interrupted' : 'loading', error: 'The Browser target changed. Recheck this answer’s send status.' });
         else update(tab.answerId, { busy: false });
       }
     });
@@ -125,7 +125,7 @@ export function useBrowserAnswerPrime(options: Options) {
   }, [run, selected?.answerId, selectedView?.status, selectedView?.operationState]);
   const selectedTab = useCallback(() => latest.current.tabs.find((tab) => tab.answerId === latest.current.activeAnswerId), []);
   const sendSelected = useCallback((): void => { const tab = selectedTab(); if (tab) run(tab, true); }, [run, selectedTab]);
-  const retrySelected = useCallback((): void => { const tab = selectedTab(); if (tab) run(tab, viewsRef.current.get(tab.answerId)?.status !== 'uncertain'); }, [run, selectedTab]);
+  const retrySelected = useCallback((): void => { const tab = selectedTab(); if (tab) run(tab, viewsRef.current.get(tab.answerId)?.status !== 'interrupted'); }, [run, selectedTab]);
   const openSelected = useCallback((): void => {
     const tab = selectedTab(); const view = tab && viewsRef.current.get(tab.answerId);
     if (!tab || view?.status !== 'sent' || !view.destination) return;

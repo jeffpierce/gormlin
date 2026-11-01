@@ -147,14 +147,14 @@ func endedBy(value string) string {
 
 func evidenceStamp(t time.Time) string {
 	if t.IsZero() {
-		return "unknown"
+		return "unavailable"
 	}
 	return t.UTC().Format(time.RFC3339Nano)
 }
 
 func pidText(pid int) string {
 	if pid <= 0 {
-		return "unknown"
+		return "unavailable"
 	}
 	return strconv.Itoa(pid)
 }

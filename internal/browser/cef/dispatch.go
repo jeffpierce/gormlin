@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// DispatchError distinguishes refusal before the callback from uncertainty
+// DispatchError distinguishes refusal before the callback from an interrupted effect
 // after it started. Cause preserves errors.Is compatibility with context and
 // the pre-existing ErrHostBusy/ErrHostClosed sentinels.
 type DispatchError struct {
@@ -172,7 +172,7 @@ func (h *Host) interruptRequest(r *doRequest, cause error) error {
 		// its buffered reply; no native work can be running for this request.
 		return <-r.reply
 	}
-	err := &DispatchError{Code: "effect_uncertain", EffectStarted: true, Cause: cause}
+	err := &DispatchError{Code: "effect_interrupted", EffectStarted: true, Cause: cause}
 	h.log.Warn("cef.dispatch.cancelled", "module", moduleBrowser, "dispatch_id", r.id, "outcome", err.Code, "effect_started", true, "elapsed_ms", time.Since(r.queuedAt).Milliseconds(), "depth", len(h.cmdCh))
 	return err
 }
@@ -203,7 +203,7 @@ func (h *Host) executeRequest(r *doRequest) {
 	}
 	h.dispatchMu.Unlock()
 	// Check at execution as well as admission. If cancellation races this
-	// boundary after the claim, the caller may honestly report uncertainty.
+	// boundary after the claim, the caller may honestly report the interrupted effect.
 	if err := r.ctx.Err(); err != nil {
 		h.completeRequest(r, beforeStartError(err), false)
 		return
@@ -224,7 +224,7 @@ func invokeDispatch(fn func() error) (err error) {
 	defer func() {
 		if !returned {
 			recover()
-			err = &DispatchError{Code: "effect_uncertain", EffectStarted: true, Cause: errors.New("cef dispatch callback panicked")}
+			err = &DispatchError{Code: "effect_interrupted", EffectStarted: true, Cause: errors.New("cef dispatch callback panicked")}
 		}
 	}()
 	err = fn()

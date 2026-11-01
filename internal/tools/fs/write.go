@@ -189,8 +189,5 @@ func readBackReason(err error, omitted bool) string {
 	if err != nil {
 		return "read_back_failed"
 	}
-	if omitted {
-		return "too_large_or_grew"
-	}
-	return "unknown"
+	return "too_large_or_grew"
 }

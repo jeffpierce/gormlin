@@ -73,7 +73,7 @@ export function describeBrowserResult(action: string, result: Row | null): strin
     return 'Screenshot result is missing its saved image details';
   }
   const outcome = text(result, 'outcome');
-  if (outcome === 'effect_uncertain') return 'Command started; its page effect was not observed';
+  if (outcome === 'effect_interrupted') return 'Command started; its page effect was not observed';
   if (outcome === 'rejected') return text(result, 'error') || 'Browser request was rejected';
   // A scroll result leads with its plain observed outcome (moved, no effect, unconfirmed).
   if (action === 'scroll' && text(result, 'message')) return text(result, 'message');

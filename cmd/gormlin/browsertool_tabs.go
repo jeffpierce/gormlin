@@ -14,8 +14,8 @@ func (b *browserWiring) newToolTab(ctx context.Context, url string) browsertools
 	r := browsertools.TabCreationReceipt{
 		OperationID: seam.NewOpaqueID(), ParentOperationID: execution.OperationID,
 		ToolCallID: execution.ToolCallID, ConfigRevision: execution.ConfigRevision,
-		Action: "new_tab", RequestedURL: url, Outcome: "effect_uncertain",
-		Completion: "not_confirmed", Association: "unknown",
+		Action: "new_tab", RequestedURL: url, Outcome: "effect_interrupted",
+		Completion: "not_confirmed", Association: "not_correlated",
 	}
 	tabID, err := b.createTab(ctx, url, false)
 	b.mu.Lock()

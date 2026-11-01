@@ -12,8 +12,8 @@ func shellFocusObservation(sh *shell.Shell) bridge.ShellFocusObservationHandler 
 	return func(ctx context.Context, dom bridge.ShellFocusDOMObservation) (bridge.ShellFocusNativeObservation, error) {
 		snapshot, err := sh.ReadFocusSnapshot(ctx)
 		if err != nil {
-			return bridge.ShellFocusNativeObservation{Readback: "failed", Foreground: "unknown",
-				FocusedWindow: "unknown", ContentFocused: "unknown", ShellViewFocused: "unknown"}, err
+			return bridge.ShellFocusNativeObservation{Readback: "failed", Foreground: "failed",
+				FocusedWindow: "failed", ContentFocused: "failed", ShellViewFocused: "failed"}, err
 		}
 		if dom.DocumentFocus && dom.ActiveElement == "composer" {
 			sh.ArmCEFIngressTrace(ctx, dom.ObservationID, snapshot)

@@ -45,7 +45,7 @@ func readShellFocusDOMObservation(event seam.UIEvent) (ShellFocusDOMObservation,
 	if observation.Point, ok = f["point"].(string); !ok || !oneOf(observation.Point, "focus-settled", "pointerdown-settled", "pointerup-settled") {
 		return ShellFocusDOMObservation{}, fmt.Errorf("point")
 	}
-	if observation.PointerType, ok = f["pointer_type"].(string); !ok || !oneOf(observation.PointerType, "none", "mouse", "pen", "touch", "unknown") {
+	if observation.PointerType, ok = f["pointer_type"].(string); !ok || observation.PointerType == "" || len(observation.PointerType) > 64 {
 		return ShellFocusDOMObservation{}, fmt.Errorf("pointer_type")
 	}
 	if observation.ActiveElement, ok = f["active_element_category"].(string); !ok || !oneOf(observation.ActiveElement, "composer", "other") {

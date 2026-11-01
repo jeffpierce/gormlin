@@ -25,7 +25,7 @@ func (b *browserWiring) issueNavigation(ctx context.Context, action, url string)
 		OriginKind: origin.Kind, OriginID: origin.ID, Action: action, RequestedURL: url,
 		TargetID: b.targetID, Generation: b.generation,
 		ExpectedDocumentRevision: b.observation.DocumentRevision,
-		Outcome:                  "rejected", Completion: "not_confirmed", Association: "unknown",
+		Outcome:                  "rejected", Completion: "not_confirmed", Association: "not_correlated",
 		IssuedAt: time.Now().UTC(),
 	}
 	attached := b.attached && b.adapter != nil
@@ -74,10 +74,10 @@ func (b *browserWiring) issueNavigation(ctx context.Context, action, url string)
 			if errors.As(err, &dispatchErr) {
 				r.ErrorCode, r.EffectStarted = dispatchErr.Code, dispatchErr.EffectStarted
 				if r.EffectStarted {
-					r.Outcome = "effect_uncertain"
+					r.Outcome = "effect_interrupted"
 				}
 			} else {
-				r.ErrorCode, r.Outcome, r.EffectStarted = "native_dispatch_failed", "effect_uncertain", true
+				r.ErrorCode, r.Outcome, r.EffectStarted = "native_dispatch_failed", "effect_interrupted", true
 			}
 		}
 	}
@@ -113,7 +113,7 @@ func (b *browserWiring) observationLocked() seam.BrowserObservation {
 
 // A bounded observation wait preserves usable sequential tool actions without
 // inventing command correlation. A newer document can belong to another actor;
-// the receipt continues to report unknown association even when this wakes.
+// the receipt continues to report not_correlated association even when this wakes.
 func (b *browserWiring) waitForBrowserObservation(ctx context.Context, priorDocument uint64) string {
 	waitCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()

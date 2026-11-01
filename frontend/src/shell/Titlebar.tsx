@@ -20,7 +20,7 @@ import './Titlebar.css';
 import raccoon from '../assets/raccoon.svg';
 
 type WindowControlAction = 'read-state' | 'minimize' | 'maximize' | 'restore' | 'close';
-type ObservedState = 'unknown' | 'normal' | 'minimized' | 'maximized' | 'closed';
+type ObservedState = 'pending' | 'normal' | 'minimized' | 'maximized' | 'closed' | 'hidden' | 'failed' | 'unavailable' | 'unsupported';
 
 function correlationId(): string {
   return typeof globalThis.crypto?.randomUUID === 'function'
@@ -29,7 +29,7 @@ function correlationId(): string {
 }
 
 function normalizeObserved(value: unknown): ObservedState | null {
-  return value === 'unknown' || value === 'normal' || value === 'minimized' || value === 'maximized' || value === 'closed'
+  return value === 'normal' || value === 'minimized' || value === 'maximized' || value === 'closed' || value === 'hidden' || value === 'failed' || value === 'unavailable' || value === 'unsupported'
     ? value
     : null;
 }
@@ -56,7 +56,7 @@ function RestoreGlyph() {
 export function Titlebar({ firstRun = false }: { readonly firstRun?: boolean }) {
   const transport = useMemo(() => createTransport(), []);
   const isMac = typeof navigator !== 'undefined' && navigator.platform.startsWith('Mac');
-  const [state, setState] = useState<ObservedState>('unknown');
+  const [state, setState] = useState<ObservedState>('pending');
   const pendingRef = useRef<Set<string>>(new Set());
 
   useEffect(() => transport.subscribe((env) => {

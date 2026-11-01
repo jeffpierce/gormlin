@@ -45,8 +45,8 @@ func (s *Shell) readCEFViewsWindowState() (WindowState, error) {
 	}
 	value, err := host.WindowState()
 	if err != nil {
-		return WindowStateUnknown, &WindowStateError{Operation: "read_state",
-			Observed: WindowStateUnknown, Cause: err}
+		return WindowStateFailed, &WindowStateError{Operation: "read_state",
+			Observed: WindowStateFailed, Cause: err}
 	}
 	observed := cefViewsState(value)
 	logWindowStateReceipt(s, "read_state", observed, nil)
@@ -59,7 +59,7 @@ func (s *Shell) cefViewsWindowAction(action string, wanted WindowState) error {
 		return s.cefViewsActionError(action, WindowStateClosed, err)
 	}
 	if err := host.WindowAction(action); err != nil {
-		return s.cefViewsActionError(action, WindowStateUnknown, err)
+		return s.cefViewsActionError(action, WindowStateFailed, err)
 	}
 	if action == "close" {
 		select {
@@ -68,7 +68,7 @@ func (s *Shell) cefViewsWindowAction(action string, wanted WindowState) error {
 			logWindowStateReceipt(s, action, WindowStateClosed, nil)
 			return nil
 		case <-time.After(2 * time.Second):
-			return s.cefViewsActionError(action, WindowStateUnknown,
+			return s.cefViewsActionError(action, WindowStateFailed,
 				fmt.Errorf("CEF did not report window destruction"))
 		}
 	}
@@ -76,7 +76,7 @@ func (s *Shell) cefViewsWindowAction(action string, wanted WindowState) error {
 	for {
 		value, readErr := host.WindowState()
 		if readErr != nil {
-			return s.cefViewsActionError(action, WindowStateUnknown, readErr)
+			return s.cefViewsActionError(action, WindowStateFailed, readErr)
 		}
 		observed := cefViewsState(value)
 		if observed == wanted {

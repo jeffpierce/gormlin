@@ -57,7 +57,7 @@ func (s *Shell) FocusCEFShell(ctx context.Context) error {
 	}
 	match := snapshot.Foreground == "true" && snapshot.ContentFocused != "true" &&
 		(snapshot.FocusedWindow == "top_level" || snapshot.FocusedWindow == "shell_view" || snapshot.FocusedWindow == "shell_descendant_unclassified") &&
-		(snapshot.ShellViewFocused == "unknown" || snapshot.ShellViewFocused == "true")
+		(snapshot.ShellViewFocused == "unavailable" || snapshot.ShellViewFocused == "true")
 	s.logReceipt("shell.cef.focus", "shell_handle", a.shellHandle,
 		"cef_window_hwnd", snapshot.CEFWindowHWND, "shell_browser_hwnd", snapshot.ShellBrowserHWND,
 		"content_hwnd", snapshot.ContentHWND, "focused_hwnd", snapshot.FocusedHWND,
@@ -103,7 +103,7 @@ func (s *Shell) readFocusSnapshot(ctx context.Context, a *cefAttachment) (FocusS
 		return FocusSnapshot{}, fmt.Errorf("shell: CEF shell focus readback failed: %w", callErr)
 	}
 	content := uintptr(s.cefChildHWND.Load())
-	contentFocused := "unknown"
+	contentFocused := "unavailable"
 	if content != 0 {
 		contentFocused = "false"
 		underContent, _, _ := procIsChild.Call(content, info.Focus)
@@ -112,7 +112,7 @@ func (s *Shell) readFocusSnapshot(ctx context.Context, a *cefAttachment) (FocusS
 		}
 	}
 	shellBrowser, shellErr := a.host.WindowHandle(a.shellHandle)
-	shellViewFocused := "unknown"
+	shellViewFocused := "unavailable"
 	if shellErr == nil && shellBrowser != 0 && shellBrowser != uintptr(s.hwnd) {
 		shellViewFocused = "false"
 		underShell, _, _ := procIsChild.Call(shellBrowser, info.Focus)
@@ -123,7 +123,7 @@ func (s *Shell) readFocusSnapshot(ctx context.Context, a *cefAttachment) (FocusS
 	foreground, _, _ := procGetForegroundWindow.Call()
 	focusClass := "other"
 	if info.Focus == 0 {
-		focusClass = "unknown"
+		focusClass = "none"
 	} else if contentFocused == "true" {
 		focusClass = "content"
 	} else if shellViewFocused == "true" {
@@ -134,7 +134,6 @@ func (s *Shell) readFocusSnapshot(ctx context.Context, a *cefAttachment) (FocusS
 		insideWindow, _, _ := procIsChild.Call(uintptr(s.hwnd), info.Focus)
 		if insideWindow != 0 {
 			focusClass = "shell_descendant_unclassified"
-			contentFocused = "unknown"
 		}
 	}
 	return FocusSnapshot{Readback: "observed", Foreground: boolText(foreground == uintptr(s.hwnd)),

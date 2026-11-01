@@ -23,7 +23,7 @@ func (s linuxCEFChildScan) LogValue() slog.Value {
 		slog.Int("zombies", s.Zombies),
 		slog.Int("zygotes", s.Zygotes),
 		slog.Int("other_live", s.OtherLive),
-		slog.Int("unknown", s.Unknown),
+		slog.Int("unidentified", s.Unidentified),
 		slog.Bool("truncated", s.Truncated),
 		slog.Attr{Key: "targets", Value: slog.GroupValue(targets...)},
 	)

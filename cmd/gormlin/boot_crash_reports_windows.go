@@ -112,11 +112,11 @@ func scanWindowsErrorReports(log *slog.Logger, exe string, since time.Time, main
 }
 
 // werProcessRole classifies a WER event's ProcessId ("0x997c") against the
-// previous session's main pid. "unknown" when that session recorded no pid
+// previous session's main pid. "unavailable" when that session recorded no pid
 // (a log written before the diag-sinks receipt carried it).
 func werProcessRole(processID string, mainPID int) string {
 	if mainPID <= 0 {
-		return "unknown"
+		return "unavailable"
 	}
 	pid, err := strconv.ParseInt(processID, 0, 64)
 	if err == nil && pid == int64(mainPID) {

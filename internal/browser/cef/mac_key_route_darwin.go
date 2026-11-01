@@ -29,7 +29,7 @@ func goCefMacKeyMonitorInstalled(reason, generation, replaced C.int) {
 	if h := getActiveHost(); h != nil && h.log != nil {
 		log = h.log
 	}
-	name := "unknown"
+	name := rawCode("monitor_reason", int(reason))
 	if r := int(reason); r > 0 && r < len(macKeyMonitorReasons) {
 		name = macKeyMonitorReasons[r]
 	}
@@ -63,7 +63,7 @@ func goCefMacKeyRoute(stage, key, modifiers, handled, quit C.int) {
 	if quit == 0 && !moduleDebugEnabled(log, moduleBrowser) {
 		return
 	}
-	name := "unknown"
+	name := rawCode("stage", int(stage))
 	if s := int(stage); s > 0 && s < len(macKeyRouteStages) && macKeyRouteStages[s] != "" {
 		name = macKeyRouteStages[s]
 	}

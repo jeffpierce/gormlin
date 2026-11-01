@@ -14,11 +14,14 @@ import (
 type WindowState string
 
 const (
-	WindowStateUnknown   WindowState = "unknown"
-	WindowStateNormal    WindowState = "normal"
-	WindowStateMinimized WindowState = "minimized"
-	WindowStateMaximized WindowState = "maximized"
-	WindowStateClosed    WindowState = "closed"
+	WindowStateUnavailable WindowState = "unavailable"
+	WindowStateFailed      WindowState = "failed"
+	WindowStateUnsupported WindowState = "unsupported"
+	WindowStateHidden      WindowState = "hidden"
+	WindowStateNormal      WindowState = "normal"
+	WindowStateMinimized   WindowState = "minimized"
+	WindowStateMaximized   WindowState = "maximized"
+	WindowStateClosed      WindowState = "closed"
 )
 
 type WindowStateError struct {
@@ -50,7 +53,7 @@ func (s *Shell) ReadState() (WindowState, error) {
 			default:
 			}
 		}
-		return WindowStateUnknown, &WindowStateError{Operation: "read_state", Observed: WindowStateUnknown,
+		return WindowStateUnavailable, &WindowStateError{Operation: "read_state", Observed: WindowStateUnavailable,
 			Cause: errors.New("CEF shell window is not attached")}
 	}
 	select {
@@ -65,7 +68,7 @@ func (s *Shell) ReadState() (WindowState, error) {
 			return WindowStateClosed, s.Err()
 		default:
 		}
-		return WindowStateUnknown, &WindowStateError{Operation: "read_state", Observed: WindowStateUnknown, Cause: err}
+		return WindowStateFailed, &WindowStateError{Operation: "read_state", Observed: WindowStateFailed, Cause: err}
 	}
 	return mapCEFWindowState(state), nil
 }
@@ -81,18 +84,18 @@ func mapCEFWindowState(state cef.WindowState) WindowState {
 	case state.Visible:
 		return WindowStateNormal
 	default:
-		return WindowStateUnknown
+		return WindowStateHidden
 	}
 }
 
 func (s *Shell) windowAction(action string, wanted WindowState) error {
 	host, _, ok := s.cefShell()
 	if !ok {
-		return &WindowStateError{Operation: action, Observed: WindowStateUnknown,
+		return &WindowStateError{Operation: action, Observed: WindowStateUnavailable,
 			Cause: errors.New("CEF shell window is not attached")}
 	}
 	if err := host.WindowAction(action); err != nil {
-		return &WindowStateError{Operation: action, Observed: WindowStateUnknown, Cause: err}
+		return &WindowStateError{Operation: action, Observed: WindowStateFailed, Cause: err}
 	}
 	observed, err := s.ReadState()
 	if err != nil || observed != wanted {
@@ -112,11 +115,11 @@ func (s *Shell) Restore() error  { return s.windowAction("restore", WindowStateN
 func (s *Shell) Close() error {
 	host, _, ok := s.cefShell()
 	if !ok {
-		return &WindowStateError{Operation: "close", Observed: WindowStateUnknown,
+		return &WindowStateError{Operation: "close", Observed: WindowStateUnavailable,
 			Cause: errors.New("CEF shell window is not attached")}
 	}
 	if err := host.WindowAction("close"); err != nil {
-		return &WindowStateError{Operation: "close", Observed: WindowStateUnknown, Cause: err}
+		return &WindowStateError{Operation: "close", Observed: WindowStateFailed, Cause: err}
 	}
 	timer := time.NewTimer(3 * time.Second)
 	defer timer.Stop()
@@ -141,7 +144,7 @@ func (s *Shell) Close() error {
 // CEF's frameless drag region handles the real pointer gesture. A synthetic
 // begin-move request has no CEF operation and must not claim an effect.
 func (s *Shell) BeginMove() error {
-	return &WindowStateError{Operation: "begin_move", Observed: WindowStateUnknown,
+	return &WindowStateError{Operation: "begin_move", Observed: WindowStateUnsupported,
 		Cause: cef.ErrWindowActionUnavailable}
 }
 
@@ -184,6 +187,6 @@ func (s *Shell) ReadFocusSnapshot(ctx context.Context) (FocusSnapshot, error) {
 	if err := ctx.Err(); err != nil {
 		return FocusSnapshot{}, err
 	}
-	return FocusSnapshot{Readback: "unsupported", Foreground: "unknown", FocusedWindow: "unknown",
-		ContentFocused: "unknown", ShellViewFocused: "unknown"}, nil
+	return FocusSnapshot{Readback: "unsupported", Foreground: "unsupported", FocusedWindow: "unsupported",
+		ContentFocused: "unsupported", ShellViewFocused: "unsupported"}, nil
 }

@@ -49,7 +49,7 @@ export type ShellToolCall =
 export interface BrowserNavigationReceiptSummary {
   readonly operationId: string;
   readonly action: 'navigate' | 'back' | 'forward' | 'reload' | 'stop';
-  readonly outcome: 'issued' | 'effect_uncertain' | 'rejected';
+  readonly outcome: 'issued' | 'effect_interrupted' | 'rejected';
 }
 
 export type ShellMessage = TranscriptMessage<ShellToolCall> & { readonly notice?: ConversationNotice };
@@ -99,8 +99,8 @@ export function browserNavigationReceipt(value: unknown): BrowserNavigationRecei
     const action = row.action; const outcome = row.outcome;
     const observed = isObject(row.observed_state);
     if (operationId === '' || !['navigate', 'back', 'forward', 'reload', 'stop'].includes(action as string)
-      || !['issued', 'effect_uncertain', 'rejected'].includes(outcome as string)
-      || row.completion !== 'not_confirmed' || row.association !== 'unknown' || !observed) continue;
+      || !['issued', 'effect_interrupted', 'rejected'].includes(outcome as string)
+      || row.completion !== 'not_confirmed' || row.association !== 'not_correlated' || !observed) continue;
     return { operationId, action: action as BrowserNavigationReceiptSummary['action'], outcome: outcome as BrowserNavigationReceiptSummary['outcome'] };
   }
   return undefined;

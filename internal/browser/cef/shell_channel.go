@@ -182,7 +182,7 @@ func shellRejection(reason int) string {
 	case 6:
 		return "inbound_queue_full"
 	default:
-		return "unknown"
+		return rawCode("shell_rejection", reason)
 	}
 }
 

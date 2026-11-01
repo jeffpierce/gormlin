@@ -45,7 +45,7 @@ type RenderGoneInfo struct {
 
 // StatusName maps cef_termination_status_t to CEF's own enumerator name, so a
 // receipt reads as the engine's cause rather than a bare integer. Unknown
-// values are reported as unknown rather than guessed at.
+// values carry the raw integer rather than being guessed at.
 func (i RenderGoneInfo) StatusName() string {
 	switch i.Status {
 	case 0:
@@ -61,7 +61,7 @@ func (i RenderGoneInfo) StatusName() string {
 	case 5:
 		return "integrity_failure"
 	default:
-		return "unknown"
+		return rawCode("termination_status", int(i.Status))
 	}
 }
 

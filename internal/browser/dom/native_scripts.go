@@ -18,7 +18,7 @@ try {
   var result={
     url:clip(String(location.href||""),4096),
     title:clip(String(document.title||""),512),
-    document_ready_state:(function(){try{var value=String(document.readyState||"");return value==="loading"||value==="interactive"||value==="complete"?value:"unknown";}catch(_){return "unknown";}})(),
+    document_ready_state:(function(){try{var value=String(document.readyState||"");return value==="loading"||value==="interactive"||value==="complete"?value:(value===""?"unavailable":value.slice(0,64));}catch(_){return "unavailable";}})(),
     text:text,elements:elements,viewport:readViewport(),
     truncated:state.truncated,truncation_reasons:state.reasons,
     limits:{max_nodes:5000,max_elements:256,max_text_chars:20000,visited_nodes:state.visited,returned_elements:state.returned,root_candidate_scan_limited:state.rootScanLimited}

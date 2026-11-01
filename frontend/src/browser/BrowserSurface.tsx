@@ -57,8 +57,8 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
   const navigationBusy = busyActions.has('navigate') || busyActions.has('home') || busyActions.has('back') || busyActions.has('forward') || busyActions.has('reload') || busyActions.has('stop');
   const ownerBusy = (action: BrowserControlAction) => busyActions.has(action);
   const requestNotice = state.navigation === null || state.navigation.outcome === 'issued' ? ''
-    : state.navigation.outcome === 'effect_uncertain'
-      ? `${state.navigation.action === 'stop' ? 'Stop' : 'Navigation'} effect is uncertain.`
+    : state.navigation.outcome === 'effect_interrupted'
+      ? `${state.navigation.action === 'stop' ? 'Stop' : 'Navigation'} effect was interrupted before its result was observed.`
       : `${state.navigation.action === 'stop' ? 'Stop' : 'Navigation'} request rejected.`;
   const statusText = error || (answerSelected ? '' : state.error || requestNotice || (state.loading ? 'Loading…' : (unavailable ? (state.reason ?? 'Browser host unavailable') : '')));
   const ownerLabel = owner.state === 'human' ? 'Human controls input'

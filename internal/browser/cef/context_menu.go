@@ -52,7 +52,7 @@ func goCefContextMenu(handle C.int, contextKind C.int, decision C.int,
 			"handle", int(handle))
 		return
 	}
-	kindName := "unknown"
+	kindName := rawCode("context_kind", int(contextKind))
 	switch int(contextKind) {
 	case 1:
 		kindName = "browser"
