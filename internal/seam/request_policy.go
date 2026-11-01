@@ -170,6 +170,10 @@ type ConfigView struct {
 	StandingAgents        []StandingAgentDefinition `json:"standing_agents"`
 	StandingAgentRefusals []StandingAgentRefusal    `json:"standing_agent_refusals,omitempty"`
 	General               GeneralSettings           `json:"general"`
+	// Security is the operator's permission rules, per-agent sandboxes and
+	// per-agent egress (security_config.go). An empty table is omitted on the
+	// wire and read as empty.
+	Security SecurityConfig `json:"security"`
 	// ComposerPermissionTier is the gormlin.config.read.v1 projection resolved for its conversation_id.
 	ComposerPermissionTier *ResolvedPermissionTier `json:"composer_permission_tier,omitempty"`
 }
@@ -235,6 +239,10 @@ type ConfigPatch struct {
 	// ConversationPermissionTier changes one conversation's selection or
 	// clears it when Tier is omitted.
 	ConversationPermissionTier *ConversationPermissionTierEdit `json:"conversation_permission_tier,omitempty"`
+	// Security replaces the whole security section: rules, sandboxes and egress
+	// are edited as one validated value, so a patch cannot leave an agent with a
+	// container sandbox and no image. Nil leaves it unchanged.
+	Security *SecurityConfig `json:"security,omitempty"`
 }
 
 type ConfigApplyCommand struct {

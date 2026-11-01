@@ -34,10 +34,13 @@ func (a *Authority) ReadConfig(ctx context.Context) (seam.ConfigView, error) {
 	}
 	return seam.ConfigView{ExecRuntimes: cloneExecRuntimes(snapshot.Config.Tools.ExecRuntimes), ExecRuntimeState: state,
 		Composer: composerSettings(snapshot.Config), Revision: snapshot.Revision, Rules: append([]seam.RequestLimitRule{}, snapshot.Config.RequestLimits...), TimeRules: append([]seam.TimeLimitRule{}, snapshot.Config.TimeLimits...), MoneyRules: append([]seam.MoneyLimitRule{}, snapshot.Config.MoneyLimits...), Accounts: projectAccounts(snapshot.Config), DebugModules: append([]string{}, snapshot.Config.DebugModules...), SkillsDirectories: EffectiveSkillDirectories(snapshot.Config), PalaceToolFaces: faces, PalaceProfiles: seam.ClonePalaceProfiles(snapshot.Config.PalaceProfiles), MCPServers: projectMCPServerViews(snapshot.Config.MCPServers), BillingSources: cloneBillingSources(snapshot.Config.BillingSources), ReviewCoAuthorLines: append([]string{}, snapshot.Config.ReviewCoAuthorLines...), ComputerUseHolders: append([]string{}, snapshot.Config.ComputerUseHolders...), DebugModuleRegistry: debugRegistry, StandingAgents: agents, StandingAgentRefusals: refusals,
-		General: generalSettings(snapshot.Config)}, nil
+		General: generalSettings(snapshot.Config), Security: cloneSecurity(snapshot.Config.Security)}, nil
 }
 
 func (a *Authority) ApplyConfig(ctx context.Context, cmd seam.ConfigApplyCommand) (seam.ConfigApplyReceipt, error) {
+	if err := a.guardSecurityEdit(ctx, cmd); err != nil {
+		return seam.ConfigApplyReceipt{}, err
+	}
 	a.mu.RLock()
 	delegate := a.controlDelegate
 	a.mu.RUnlock()
@@ -64,6 +67,7 @@ func (a *Authority) ApplyConfig(ctx context.Context, cmd seam.ConfigApplyCommand
 		return receipt, err
 	}
 	a.logControlCommit(receipt)
+	a.logSecurityApplied(cmd, receipt)
 	a.logPlanCreditSet(cmd, receipt)
 	// Once per applied edit, after the commit: the prepared view of the list.
 	if next, ok := prepared.Snapshot(); ok {

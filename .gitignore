@@ -60,6 +60,9 @@ packages/
 # Local-only design documents and working notes (Jeff, 2026-10-22: "make sure
 # the design documents and notes are not checked in"). Kept on disk, never committed.
 /contracts/*
+# Runtime contracts Go code embeds (not design notes): tracked like the catalogs.
+!/contracts/embed.go
+!/contracts/mcp-remote-reviewed.json
 !/contracts/catalog/
 /contracts/catalog/*
 !/contracts/catalog/*.go

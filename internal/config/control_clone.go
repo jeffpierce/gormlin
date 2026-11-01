@@ -27,6 +27,10 @@ func cloneControlCommand(cmd seam.ConfigApplyCommand) seam.ConfigApplyCommand {
 		cmd.Patch.ExecRuntimes = &values
 	}
 	cmd.Patch.Composer = cloneComposer(cmd.Patch.Composer)
+	if cmd.Patch.Security != nil {
+		v := cloneSecurity(*cmd.Patch.Security)
+		cmd.Patch.Security = &v
+	}
 	if cmd.Patch.RequestLimit != nil {
 		v := *cmd.Patch.RequestLimit
 		cmd.Patch.RequestLimit = &v

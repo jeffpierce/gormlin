@@ -52,6 +52,7 @@ type Authority struct {
 	consumerDone                chan struct{}
 	closeOnce                   sync.Once
 	controlDelegate             ControlDelegate
+	securityGuard               SecurityEditGuard
 	palaceProfilesBindingMu     sync.Mutex
 	palaceProfilesProjection    PalaceProfilesProjection
 	palaceProfilesWriter        PalaceProfilesWriter
@@ -217,6 +218,7 @@ func cloneConfig(c Config) Config {
 		c.ContextCompaction = &policy
 	}
 	c.PalaceToolFaces = ClonePalaceToolFaces(c.PalaceToolFaces)
+	c.Security = cloneSecurity(c.Security)
 	// PalaceSimilarity is four scalars and needs no clone; PalaceProfiles holds a
 	// slice per profile and does. Noted explicitly beside the copy so a future
 	// knob with a slice in it is not mistaken for shared mutable configuration.

@@ -72,6 +72,10 @@ type Registry struct {
 	defs   []ToolDefinition
 	byName map[string]registeredHandler
 	policy Policy
+	// permission and mcpRisk are the operator's permission authority and the
+	// reviewed-MCP lookup (permission.go); nil permission means no operator rules.
+	permission PermissionAuthority
+	mcpRisk    MCPRisk
 }
 
 // NewRegistry returns an empty Registry ready for Register calls.
@@ -199,6 +203,9 @@ func (r *Registry) Run(ctx context.Context, call ToolCall) (result ToolResult, e
 			}
 			class := ActionClass(family, action)
 			return errorToolResult(call.ID, CodeToolTierDenied+": "+tierRefusalSentence(origin, resolved, family, action, class, decision.Reason)), nil
+		}
+		if refused := r.admitPermission(ctx, call, execution, origin, family, action, args, resource); refused != nil {
+			return *refused, nil
 		}
 		ctx = withTierAdmission(ctx, call.ID, family, action)
 	}

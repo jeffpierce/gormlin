@@ -1,0 +1,28 @@
+{
+  "contract": "mcp-remote-reviewed.v1",
+  "note": "Reviewed remote MCP tools. A row's subject is the exact wire name, never a display alias. A remote tool with no row here is unreviewed and asks the operator before each call. read = no side effect; write = changes remote state and can be undone; destructive = removes or archives and asks before each call.",
+  "tools": [
+    {"server": "ticketron", "tool": "board_info", "subject": "mcp.remote.ticketron.board_info", "risk": "read"},
+    {"server": "ticketron", "tool": "board_health", "subject": "mcp.remote.ticketron.board_health", "risk": "read"},
+    {"server": "ticketron", "tool": "board_project_list", "subject": "mcp.remote.ticketron.board_project_list", "risk": "read"},
+    {"server": "ticketron", "tool": "board_project_create", "subject": "mcp.remote.ticketron.board_project_create", "risk": "write"},
+    {"server": "ticketron", "tool": "board_column_list", "subject": "mcp.remote.ticketron.board_column_list", "risk": "read"},
+    {"server": "ticketron", "tool": "board_column_add", "subject": "mcp.remote.ticketron.board_column_add", "risk": "write"},
+    {"server": "ticketron", "tool": "board_add", "subject": "mcp.remote.ticketron.board_add", "risk": "write"},
+    {"server": "ticketron", "tool": "board_get", "subject": "mcp.remote.ticketron.board_get", "risk": "read"},
+    {"server": "ticketron", "tool": "board_list", "subject": "mcp.remote.ticketron.board_list", "risk": "read"},
+    {"server": "ticketron", "tool": "board_search", "subject": "mcp.remote.ticketron.board_search", "risk": "read"},
+    {"server": "ticketron", "tool": "board_update", "subject": "mcp.remote.ticketron.board_update", "risk": "write"},
+    {"server": "ticketron", "tool": "board_move", "subject": "mcp.remote.ticketron.board_move", "risk": "write"},
+    {"server": "ticketron", "tool": "board_note", "subject": "mcp.remote.ticketron.board_note", "risk": "write"},
+    {"server": "ticketron", "tool": "board_link_add", "subject": "mcp.remote.ticketron.board_link_add", "risk": "write"},
+    {"server": "ticketron", "tool": "board_link_remove", "subject": "mcp.remote.ticketron.board_link_remove", "risk": "destructive"},
+    {"server": "ticketron", "tool": "board_archive", "subject": "mcp.remote.ticketron.board_archive", "risk": "destructive"},
+    {"server": "ticketron", "tool": "board_activity", "subject": "mcp.remote.ticketron.board_activity", "risk": "read"},
+    {"server": "ticketron", "tool": "board_backup", "subject": "mcp.remote.ticketron.board_backup", "risk": "write"},
+    {"server": "ticketron", "tool": "board_tag_add", "subject": "mcp.remote.ticketron.board_tag_add", "risk": "write"},
+    {"server": "ticketron", "tool": "board_tag_remove", "subject": "mcp.remote.ticketron.board_tag_remove", "risk": "destructive"},
+    {"server": "ticketron", "tool": "board_sticker_add", "subject": "mcp.remote.ticketron.board_sticker_add", "risk": "write"},
+    {"server": "ticketron", "tool": "board_sticker_remove", "subject": "mcp.remote.ticketron.board_sticker_remove", "risk": "destructive"}
+  ]
+}

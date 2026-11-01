@@ -24,6 +24,9 @@ type TierPolicy struct {
 	// ComputerUseHolders returns the live configured holder list. computer_use
 	// is refused for every agent outside it, at every tier.
 	ComputerUseHolders func() []string
+	// MCPToolRead reports a remote tool whose reviewed descriptor row says read
+	// (contracts/mcp-remote-reviewed.json); such a call counts as a read action.
+	MCPToolRead func(server, tool string) bool
 }
 
 func (p TierPolicy) Decide(ctx context.Context, origin Origin, family, action string, resource Resource) Decision {
@@ -36,9 +39,11 @@ func (p TierPolicy) Decide(ctx context.Context, origin Origin, family, action st
 	}
 	// Full admits every class, so the read-only lookup (a config revision read)
 	// runs only where its answer can change the decision.
-	if resolved.Tier != seam.PermissionTierFull && family == "mcp" && action == "call" && p.MCPServerReadOnly != nil &&
-		p.MCPServerReadOnly(ctx, resolved.ConfigRevision, resource.Secondary) {
-		class = ActionRead
+	if resolved.Tier != seam.PermissionTierFull && family == "mcp" && action == "call" {
+		if p.MCPServerReadOnly != nil && p.MCPServerReadOnly(ctx, resolved.ConfigRevision, resource.Secondary) ||
+			p.MCPToolRead != nil && p.MCPToolRead(resource.Secondary, resource.Primary) {
+			class = ActionRead
+		}
 	}
 	decision, holderOK := Decision{}, true
 	if family == ComputerUseFamily {
