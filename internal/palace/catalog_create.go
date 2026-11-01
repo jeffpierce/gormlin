@@ -55,8 +55,10 @@ func (s *Store) databaseCreateLog(commandID, name, outcome, cause string) {
 	}
 	args := []any{"module", "palace", "operation", "database_create", "command_id", commandID,
 		"database", name, "outcome", outcome, "cause", cause}
-	if outcome == "applied" {
-		s.log.Info("palace database creation", args...)
+	// An existing database or a malformed request is the caller's answer, not
+	// a host fault: a receipt. Only a failed catalog write warns.
+	if outcome != "unavailable" {
+		s.log.Info("palace database creation", append(args, "receipt", true)...)
 	} else {
 		s.log.Warn("palace database creation", args...)
 	}

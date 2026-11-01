@@ -30,7 +30,7 @@ func conversationKind(ctx context.Context, f conversationFacts) string {
 
 // refuseBusyOrStanding names the failures the operator would see: a turn is
 // running in the conversation, or an agent's current conversation is it.
-func refuseBusyOrStanding(ctx context.Context, id seam.OpaqueID, action string) error {
+func (s *Store) refuseBusyOrStanding(ctx context.Context, id seam.OpaqueID, action string) error {
 	if active, _ := activeDispatchFor(ctx, id); active {
 		return catalogError(seam.CodeConversationBusy, "turn_running",
 			fmt.Sprintf("A reply is running in this conversation, so it cannot be %s. Stop it first.", action))
@@ -40,6 +40,11 @@ func refuseBusyOrStanding(ctx context.Context, id seam.OpaqueID, action string) 
 		return err
 	}
 	if len(agents) > 0 {
+		for i, agent := range agents {
+			if agents[i], err = s.agentDisplayName(ctx, seam.OpaqueID(agent)); err != nil {
+				return err
+			}
+		}
 		names := strings.Join(agents, ", ")
 		return catalogError(seam.CodeConversationBusy, "standing_agent_current",
 			fmt.Sprintf("This is the current conversation of %s, so it cannot be %s. Start a new conversation for %s first.", names, action, names))
@@ -72,7 +77,7 @@ func (s *Store) ArchiveConversation(ctx context.Context, cmd seam.ConversationAr
 	if err != nil {
 		return s.refuseArchive("archive", cmd, err)
 	}
-	if err = refuseBusyOrStanding(ctx, cmd.ConversationID, "archived"); err != nil {
+	if err = s.refuseBusyOrStanding(ctx, cmd.ConversationID, "archived"); err != nil {
 		return s.refuseArchive("archive", cmd, err)
 	}
 	rep := seam.ConversationArchiveReply{ConversationID: cmd.ConversationID, Action: "archive", Title: facts.Title, Kind: conversationKind(ctx, facts)}
@@ -133,7 +138,7 @@ func (s *Store) DeleteConversation(ctx context.Context, cmd seam.ConversationArc
 		}
 	}
 	if !archived {
-		if err = refuseBusyOrStanding(ctx, cmd.ConversationID, "deleted"); err != nil {
+		if err = s.refuseBusyOrStanding(ctx, cmd.ConversationID, "deleted"); err != nil {
 			return s.refuseArchive("delete", cmd, err)
 		}
 	}

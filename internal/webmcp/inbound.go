@@ -86,7 +86,9 @@ func (s *Service) process(msg seam.WebMCPPageMessage) {
 	case seam.WebMCPMsgInteraction:
 		err = s.onInteraction(msg)
 	}
-	if err != nil {
+	if errors.Is(err, errLateResult) {
+		s.log.Info("webmcp.inbound.dropped", "receipt", true, "handle", msg.Handle, "context_id", msg.Context.ContextID, "type", msg.Type, "bytes", len(msg.Body), "cause", err.Error())
+	} else if err != nil {
 		s.log.Warn("webmcp.inbound.dropped", "handle", msg.Handle, "context_id", msg.Context.ContextID, "type", msg.Type, "bytes", len(msg.Body), "cause", err.Error())
 	}
 }

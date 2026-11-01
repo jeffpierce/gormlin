@@ -63,3 +63,20 @@ func rootCandidates(ctx context.Context, id seam.OpaqueID) ([]seam.OpaqueID, err
 	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
 	return ids, nil
 }
+
+// agentDisplayName is the name the operator gave a standing agent, read from
+// its current definition, for text that names the agent to the operator.
+func (s *Store) agentDisplayName(ctx context.Context, id seam.OpaqueID) (string, error) {
+	revision, prepared, err := s.prepareCurrentAgentDefinition(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	definition, err := s.verifyAgentDefinition(ctx, revision, id, prepared)
+	if err != nil {
+		return "", err
+	}
+	if definition == nil || definition.DisplayName == "" {
+		return string(id), nil
+	}
+	return definition.DisplayName, nil
+}

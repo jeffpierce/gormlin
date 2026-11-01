@@ -10,6 +10,11 @@ func (s *Service) PageMessage(msg seam.WebMCPPageMessage) {
 	s.mu.Lock()
 	cause := s.admitLocked(msg)
 	s.mu.Unlock()
+	if cause == "late_result" {
+		// The call already ended (timeout, stop, navigation); its answer is moot.
+		s.log.Info("webmcp.inbound.dropped", "receipt", true, "handle", msg.Handle, "type", msg.Type, "cause", cause)
+		return
+	}
 	if cause != "" {
 		s.log.Warn("webmcp.inbound.dropped", "handle", msg.Handle, "type", msg.Type, "cause", cause)
 		return
