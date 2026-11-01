@@ -53,7 +53,7 @@ func TestRolloverAndFailedTurnComeBackFromTranscriptFiles(t *testing.T) {
 	op2 := seam.NewOpaqueID()
 	raw2, _ := json.Marshal(seam.Result{Envelope: seam.Envelope{OperationID: op2}, ConversationID: seam.OpaqueID(predecessor), Outcome: seam.OutcomeFailed})
 	accepted := json.RawMessage(`{"state":"accepted","input":{"blocks":[{"type":"text","text":"hello again"}]}}`)
-	if _, err = files.AppendAdmission(ctx, predecessor, string(op2), 2, accepted); err != nil {
+	if _, err = files.AppendAdmission(ctx, predecessor, string(op2), 2, accepted, seam.AcceptedOrigin{Kind: "local-gui"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = files.AppendResult(ctx, predecessor, string(op2), 2, "digest2", raw2, nil, nil); err != nil {

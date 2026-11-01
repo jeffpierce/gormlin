@@ -38,6 +38,11 @@ func (f *TranscriptFiles) TerminalResults(ctx context.Context, conversationID st
 		case line.Kind == "admission":
 			admissions[line.OperationID] = AdmissionLine{EntryID: line.EntryID, OperationID: line.OperationID,
 				Generation: line.ConversationGeneration, Accepted: append(json.RawMessage(nil), line.Accepted...), At: line.At}
+			if line.Origin != nil {
+				admission := admissions[line.OperationID]
+				admission.Origin = *line.Origin
+				admissions[line.OperationID] = admission
+			}
 		case line.Kind == "message" && line.Message != nil && line.Message.OperationID != "":
 			committed[line.Message.OperationID] = true
 		}

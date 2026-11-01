@@ -10,9 +10,10 @@ import (
 )
 
 // restoredHoldCommand rebuilds the held turn's command from its admission
-// line. The checkpoint carries the provider-facing request; the command is
-// what the restored worker needs to identify and journal the turn.
-func restoredHoldCommand(a seam.Accepted, endpoint seam.SurfaceEndpoint) (seam.SendCommand, error) {
+// line, with the origin the line recorded; only the process-local endpoint is
+// this process's. The checkpoint carries the provider-facing request; the
+// command is what the restored worker needs to identify and journal the turn.
+func restoredHoldCommand(a seam.Accepted, origin seam.AcceptedOrigin, endpoint seam.SurfaceEndpoint) (seam.SendCommand, error) {
 	if a.Input == nil {
 		return seam.SendCommand{}, fmt.Errorf("conversation: admission of operation %s retains no input", a.OperationID)
 	}
@@ -20,11 +21,11 @@ func restoredHoldCommand(a seam.Accepted, endpoint seam.SurfaceEndpoint) (seam.S
 	for _, item := range a.InboxItems {
 		items = append(items, item.ItemID)
 	}
+	origin.Endpoint = endpoint
 	env := a.Envelope
 	env.SchemaVersion, env.Delivery = seam.SchemaSendCommand, nil
 	return seam.SendCommand{Envelope: env, InboxItems: items, InboxBatch: a.InboxItems,
-		Origin: &seam.AcceptedOrigin{Kind: "local-gui", AttachmentCoordinate: seam.AttachmentCoordinate{
-			Endpoint: endpoint, ConversationID: a.ConversationID}},
+		Origin:    &origin,
 		CommandID: a.CommandID, StandingAgentID: a.StandingAgentID, ConversationID: a.ConversationID,
 		ConversationHeadID: a.ConversationHeadID, ExpectedConversationGeneration: a.ExpectedConversationGeneration,
 		MessageID: a.MessageID, MessageGeneration: a.MessageGeneration, ModelBindingID: a.SelectedBinding.ModelBindingID,
@@ -56,7 +57,7 @@ func (s *Store) installHold(ctx context.Context, files *TranscriptFiles, convers
 			return err
 		}
 	}
-	command, err := restoredHoldCommand(accepted, endpoint)
+	command, err := restoredHoldCommand(accepted, adm.Origin, endpoint)
 	if err != nil {
 		return err
 	}

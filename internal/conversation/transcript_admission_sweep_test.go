@@ -23,7 +23,7 @@ func TestSweepSettlesCutOffTurnOnce(t *testing.T) {
 		return raw
 	}
 	for _, op := range []seam.OpaqueID{cut, done} {
-		if _, err = files.AppendAdmission(ctx, conv, string(op), 1, acceptedFor(op)); err != nil {
+		if _, err = files.AppendAdmission(ctx, conv, string(op), 1, acceptedFor(op), seam.AcceptedOrigin{Kind: "local-gui"}); err != nil {
 			t.Fatal(err)
 		}
 	}

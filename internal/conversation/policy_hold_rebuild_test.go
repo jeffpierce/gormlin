@@ -47,7 +47,7 @@ func admitHeldTurn(t *testing.T, store *Store, before bool) (conversation, opera
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = store.transcriptFiles.AppendAdmission(ctx, string(conversation), string(operation), 1, raw); err != nil {
+	if _, err = store.transcriptFiles.AppendAdmission(ctx, string(conversation), string(operation), 1, raw, seam.AcceptedOrigin{Kind: "local-gui"}); err != nil {
 		t.Fatal(err)
 	}
 	view := seam.UsageAttemptView{Outcome: "held", Reason: "request_limit", Attribution: seam.UsageAttribution{

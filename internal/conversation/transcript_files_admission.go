@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // AdmissionLine is one "admission" line of a transcript file: the accepted
@@ -15,6 +17,7 @@ type AdmissionLine struct {
 	OperationID string
 	Generation  int64
 	Accepted    json.RawMessage
+	Origin      seam.AcceptedOrigin
 	At          time.Time
 }
 
@@ -25,7 +28,7 @@ func admissionEntryID(conversationID, operationID string) string {
 // AppendAdmission durably records the accepted payload of an operation at
 // admission, before any effect starts, so the operator's input survives a
 // process death mid-turn. Admission lines never join provider history.
-func (f *TranscriptFiles) AppendAdmission(ctx context.Context, conversationID, operationID string, generation int64, accepted json.RawMessage) (TranscriptFileRef, error) {
+func (f *TranscriptFiles) AppendAdmission(ctx context.Context, conversationID, operationID string, generation int64, accepted json.RawMessage, origin seam.AcceptedOrigin) (TranscriptFileRef, error) {
 	if err := ctx.Err(); err != nil {
 		return TranscriptFileRef{}, err
 	}
@@ -34,5 +37,5 @@ func (f *TranscriptFiles) AppendAdmission(ctx context.Context, conversationID, o
 	}
 	return f.appendLine(conversationID, transcriptFileLine{EntryID: admissionEntryID(conversationID, operationID), Kind: "admission",
 		ConversationGeneration: generation, OperationID: operationID, At: time.Now().UTC(),
-		Accepted: append(json.RawMessage(nil), accepted...)})
+		Accepted: append(json.RawMessage(nil), accepted...), Origin: &origin})
 }

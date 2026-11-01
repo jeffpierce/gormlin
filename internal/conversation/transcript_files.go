@@ -66,8 +66,12 @@ type transcriptFileLine struct {
 	// It is the only durable copy of the input of a turn that commits no user
 	// message; a committed turn also keeps its input on its message line.
 	Accepted json.RawMessage `json:"accepted,omitempty"`
-	Fact     string          `json:"fact,omitempty"`
-	Value    json.RawMessage `json:"value,omitempty"`
+	// Origin is the admitted command's origin on an "admission" line (its
+	// process-local endpoint is not written), so a turn restored after a
+	// restart keeps the origin it was sent from.
+	Origin *seam.AcceptedOrigin `json:"origin,omitempty"`
+	Fact   string               `json:"fact,omitempty"`
+	Value  json.RawMessage      `json:"value,omitempty"`
 }
 
 type transcriptFileState struct {
