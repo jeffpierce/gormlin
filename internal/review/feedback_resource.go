@@ -72,6 +72,11 @@ func (s *Store) feedbackResourceLocked(ctx context.Context, resourceID seam.Opaq
 		return FeedbackResource{}, errors.New("review: feedback delivery receipt is incomplete")
 	}
 	binding, routeModel, err := joinWorkOriginSelection(ctx, out.Target.WorkOriginID)
+	if isProcessMiss(err) {
+		// The origin is process memory (a wake origin is not rebuilt at boot);
+		// the receipt retained binding and route model are the record.
+		return out, nil
+	}
 	if err != nil {
 		return FeedbackResource{}, err
 	}

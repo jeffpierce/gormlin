@@ -81,6 +81,12 @@ func (s *Store) children() (*childState, error) {
 		registerChildWorkOrigin(rec)
 		st.origins[rec.Admission.WorkOriginID] = rec
 		recordChildWorkOrigin(rec.Admission)
+		if job.State != jobfiles.StateDone && job.State != jobfiles.StateFailed && job.State != jobfiles.StateCancelled {
+			// Work enrollment and the dispatch journal are process memory, so the
+			// executor does not drive this child again; say so where it is learned.
+			childLog(s).Warn("conversation.child.unfinished_at_boot", "module", "conversation", "work_origin_id", rec.Admission.WorkOriginID,
+				"job_state", job.State, "cause", job.Cause, "conversation_id", rec.Admission.Child.ConversationID)
+		}
 	}
 	st.loaded = true
 	childLog(s).Info("conversation.child.assignments_loaded", "module", "conversation", "children", len(st.origins))

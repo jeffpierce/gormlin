@@ -20,6 +20,16 @@ func (a *FeedbackAuthority) observeExecution(ctx context.Context, resource Feedb
 		return out, err
 	}
 	delivery, err := a.conversations.ReadInboxWake(ctx, producer, out.WorkOriginID)
+	var typed seam.TypedError
+	if errors.As(err, &typed) && typed.Code == seam.CodeConversationMissing {
+		// The wake origin and inbox item are process memory; after a restart the
+		// retained delivery receipt in the review home is all that is known.
+		out.ExecutionStage, out.ExecutionState = "delivery", "unobserved"
+		out.ExecutionCode = typed.UnderlyingCause.Type
+		out.ExecutionDetail = "Gormlin restarted since this feedback was delivered; the live inbox is not retained, so only the delivery receipt is shown."
+		a.logRestartDegrade(resource, typed.UnderlyingCause.Type)
+		return out, nil
+	}
 	if err != nil {
 		return out, err
 	}
@@ -57,6 +67,11 @@ func (a *FeedbackAuthority) observeExecution(ctx context.Context, resource Feedb
 		}
 	}
 	return out, nil
+}
+
+func (a *FeedbackAuthority) logRestartDegrade(resource FeedbackResource, cause string) {
+	a.store.log.Debug("review feedback execution not observable in this process", "module", "review",
+		"task", resource.Producer.ResourceID, "work_origin", resource.Delivery.WorkOriginID, "cause", cause)
 }
 
 func qualifyFeedbackInboxItem(resource FeedbackResource, delivery seam.InboxDelivery) error {
