@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -24,6 +25,9 @@ func TestResumedHeldTurnKeepsItsAccountAcrossASettingsChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := NewStore(h, log)
+	if err = store.EnableTranscriptFiles(filepath.Join(t.TempDir(), "transcripts")); err != nil {
+		t.Fatal(err)
+	}
 	store.EnablePolicyParks()
 	store.SetCurrentEndpoint(seam.SurfaceEndpoint{EndpointID: seam.NewOpaqueID(), PrincipalID: seam.NewOpaqueID(), HostID: seam.NewOpaqueID()})
 	operation, park := seam.NewOpaqueID(), seam.NewOpaqueID()

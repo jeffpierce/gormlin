@@ -48,22 +48,33 @@ func (s *Store) BeginPolicyParkRuling(_ context.Context, command seam.PolicyPark
 	if command.Action == seam.PolicyParkCancel && hold.state == "cancel_requested" {
 		return zero, catalogError(seam.CodeConversationBusy, "policy_park_cancel_pending", "Cancellation is already pending for this policy park.")
 	}
-	if prior != nil {
-		prior.touch("superseded", "cancel_requested")
-	}
 	now := time.Now().UTC()
-	ruling := &policyRuling{command: command, owner: hold.owner, receipt: seam.PolicyParkRulingReceipt{
+	ruling := &policyRuling{command: command, owner: hold.owner, store: s, receipt: seam.PolicyParkRulingReceipt{
 		CommandID: command.CommandID, ParkID: command.ParkID, OperationID: hold.operation, Action: command.Action,
 		State: "pending", CreatedAt: now, UpdatedAt: now}}
 	switch command.Action {
 	case seam.PolicyParkSendOnce:
 		ruling.receipt.State = "ready"
-		hold.touch("ready")
 	case seam.PolicyParkCancel:
 		ruling.receipt.State = "cancel_requested"
-		hold.touch("cancel_requested")
 	case seam.PolicyParkRaise:
 		ruling.receipt.ConfigCommandID = seam.NewOpaqueID()
+	}
+	// The ruling is durable before it changes anything a worker can observe.
+	if err := ruling.persist(); err != nil {
+		s.log.Error("conversation.policy_hold.fact_write_failed", "module", "conversation", "fact", holdFactRuling,
+			"park_id", command.ParkID, "command_id", command.CommandID, "operation_id", hold.operation,
+			"conversation_id", hold.conversation, "cause", err.Error())
+		return zero, journalError(seam.CodeProtocolUnqualified, "policy_ruling_not_durable", "The policy park ruling could not be recorded on its conversation.")
+	}
+	if prior != nil {
+		prior.touch("superseded", "cancel_requested")
+	}
+	switch command.Action {
+	case seam.PolicyParkSendOnce:
+		hold.touch("ready")
+	case seam.PolicyParkCancel:
+		hold.touch("cancel_requested")
 	}
 	policyHolds.rulings[command.CommandID] = ruling
 	s.log.Info("conversation.policy_park.ruling_recorded", "module", "conversation", "command_id", command.CommandID,

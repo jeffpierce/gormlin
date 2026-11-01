@@ -29,6 +29,11 @@ type PolicyParkCheckpoint struct {
 	WorkingRevision  uint64          `json:"working_revision"`
 	BoundaryDigest   string          `json:"boundary_digest"`
 	State            json.RawMessage `json:"state"`
+	// BeforeProviderRequest is true when no provider request of this operation
+	// was ever sent: nothing was streamed, no response part exists and no
+	// earlier attempt dispatched. Only such a hold can be resumed by a later
+	// process, from its admission line.
+	BeforeProviderRequest bool `json:"before_provider_request"`
 }
 
 // PolicyParkView is the body-free Board observation. Policy decisions retain
