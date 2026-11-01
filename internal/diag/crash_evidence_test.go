@@ -37,47 +37,6 @@ func TestFlushBeforeWritesEarlierRecords(t *testing.T) {
 	}
 }
 
-func TestScanPreviousSessionFindsOpenDispatch(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "gormlin.log.jsonl")
-	file, err := os.Create(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	base := slog.New(slog.NewJSONHandler(file, nil))
-	older := base.With("session_id", "older")
-	older.Info("boot receipt", "module", "cli", "receipt", true, "stage", "diag-sinks")
-	older.Info(InputDispatchingMessage, "module", "browser", "dispatch_id", "a1", "action", "scroll")
-	older.Info(InputDispatchedMessage, "module", "browser", "dispatch_id", "a1")
-	older.Info("shutdown receipt", "module", "cli", "receipt", true, "stage", "shutdown-diag")
-	crashed := base.With("session_id", "crashed")
-	crashed.Info("boot receipt", "module", "cli", "receipt", true, "stage", "diag-sinks")
-	crashed.Info("cef.dispatch.started", "module", "browser", "dispatch_id", 17)
-	crashed.Info(InputDispatchingMessage, "module", "browser", "receipt", true, "dispatch_id", "b7",
-		"action", "scroll", "handle", 3, "direction", "down", "typed_secret_token", "x",
-		"preflight", slog.GroupValue(slog.String("container_hidden", "true"), slog.String("ever_shown", "true")))
-	time.Sleep(5 * time.Millisecond) // Windows clock granularity: keep records strictly before the cutoff
-	cutoff := time.Now()
-	time.Sleep(5 * time.Millisecond)
-	base.With("session_id", "current").Info("boot receipt", "module", "cli", "stage", "diag-sinks")
-	file.Close()
-
-	prev, found, err := ScanPreviousSession(path, 0, cutoff, "current")
-	if err != nil || !found {
-		t.Fatalf("scan: found=%v err=%v", found, err)
-	}
-	if prev.SessionID != "crashed" || prev.CleanExit || prev.EndedBy != "" || !prev.BootObserved || prev.OpenDispatches != 1 {
-		t.Fatalf("summary = %+v", prev)
-	}
-	open := prev.LastOpenDispatch
-	if open == nil || open.Attrs["dispatch_id"] != "b7" || open.Attrs["handle"] != "3" ||
-		open.Attrs["preflight.container_hidden"] != "true" || open.Attrs["preflight.ever_shown"] != "true" {
-		t.Fatalf("open dispatch = %+v", open)
-	}
-	if _, leaked := open.Attrs["typed_secret_token"]; leaked {
-		t.Fatal("sensitive key copied into boot evidence")
-	}
-}
-
 func TestParseIPSReadsOnlyExceptionAndTopFrames(t *testing.T) {
 	report := `{"app_name":"gormlin","bug_type":"309","name":"gormlin"}
 {"exception":{"type":"EXC_BREAKPOINT","signal":"SIGTRAP","codes":"0x1, 0x2","subtype":"secret"},

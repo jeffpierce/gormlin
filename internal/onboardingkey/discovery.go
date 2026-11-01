@@ -73,12 +73,6 @@ func ListProviderModelsWithCredential(ctx context.Context, client *http.Client, 
 	return discoverModelsWithAuthReceipt(ctx, client, provider, baseURL, credential.Apply)
 }
 
-// DecodeAnthropicModels is the exported Anthropic inventory decoder, reused by
-// the claude-signin-file source-models listing (providerhost) so the /v1/models
-// body shape has exactly one owner. No behavior change: decodeAnthropic stays
-// the only implementation.
-func DecodeAnthropicModels(raw []byte) ([]seam.ProviderModel, error) { return decodeAnthropic(raw) }
-
 func discoverModels(ctx context.Context, client *http.Client, provider seam.APIKeyProvider, key string) ([]seam.ProviderModel, error) {
 	origin, ok := providerOrigins[provider]
 	if !ok {

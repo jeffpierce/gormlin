@@ -117,17 +117,6 @@ type Family struct {
 	Policy           tools.Policy
 }
 
-// Register installs the rich browser handler on the host registry, mirroring
-// the fs family's Register (internal/tools/fs/family.go).
-func Register(registry *tools.Registry, family *Family) {
-	if registry == nil || family == nil {
-		return
-	}
-	registry.RegisterRich(FamilyDefinition(), func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
-		return family.Dispatch(ctx, call)
-	})
-}
-
 // Dispatch decodes one family call after Registry.Run has made the shared tier
 // decision, then delegates to the action functions in actions.go.
 func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
@@ -215,15 +204,6 @@ func knownAction(action string) bool {
 		return true
 	default:
 		return false
-	}
-}
-
-func resourceFor(action string, params map[string]any) tools.Resource {
-	switch action {
-	case "click_selector", "type_into_selector", "measure_contrast":
-		return tools.Resource{Kind: "path", Primary: stringParam(params, "selector")}
-	default:
-		return tools.Resource{Kind: "url", Primary: stringParam(params, "url")}
 	}
 }
 

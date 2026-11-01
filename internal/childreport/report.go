@@ -11,16 +11,6 @@ import (
 
 const MaxReportBytes = 32 << 10
 
-// FinalAssistantText extracts the last assistant turn when the durable working
-// turn journal exists. Flat response content remains the compatibility fallback.
-func FinalAssistantText(response *seam.Content, turns *seam.WorkingTurnSequence) (string, bool) {
-	content, fromTurns := FinalAssistantContent(response, turns, "")
-	if content == nil {
-		return "", fromTurns
-	}
-	return textBlocks(*content), fromTurns
-}
-
 // FinalAssistantContent extracts the final assistant turn after its last tool
 // boundary, preserving image object references beside text. Raw bytes and
 // provider continuation data are discarded.

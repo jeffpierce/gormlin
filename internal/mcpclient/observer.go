@@ -26,7 +26,6 @@ func (o *rawObserver) requiresAuth() bool { o.mu.Lock(); defer o.mu.Unlock(); re
 func newRawObserver() *rawObserver {
 	return &rawObserver{requestTokens: map[string]string{}, results: map[string]json.RawMessage{}}
 }
-func (o *rawObserver) invalidate() { o.mu.Lock(); o.invalidated = true; o.mu.Unlock() }
 func (o *rawObserver) take(token string) (json.RawMessage, bool) {
 	o.mu.Lock()
 	defer o.mu.Unlock()

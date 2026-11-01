@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -69,12 +68,4 @@ func refused(message string) error {
 		Retryability: seam.RetryNever, Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone,
 		Presentation: seam.PresentationUserAction, Message: message,
 		UnderlyingCause: seam.UnderlyingCause{Source: "internal/tools/runartifacts", Type: "publication_request"}}
-}
-
-func Register(registry *tools.Registry, publisher Publisher) error {
-	if registry == nil {
-		return errors.New("runartifacts: tool registry is unavailable")
-	}
-	registry.RegisterRich(Definition(), Handler(publisher))
-	return nil
 }

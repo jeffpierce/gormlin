@@ -31,10 +31,6 @@ func terminalExecution(outcome seam.Outcome) (string, bool) {
 	}
 }
 
-func sameHeartbeatIdentity(a, b seam.ConversationCoordinate) bool {
-	return a.StandingAgentID == b.StandingAgentID && a.ConversationID == b.ConversationID
-}
-
 func exactActivity(snapshot seam.AgentActivitySnapshot, accepted seam.Accepted, target seam.ConversationCoordinate) (seam.ActiveWorkItem, bool) {
 	operationID := accepted.OperationID
 	if operationID == "" || accepted.StandingAgentID != target.StandingAgentID || accepted.ConversationID != target.ConversationID || snapshot.StandingAgentID != target.StandingAgentID || snapshot.ConversationID != target.ConversationID {

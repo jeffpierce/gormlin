@@ -273,15 +273,6 @@ func (s *Store) RecordGoalCancellation(ctx context.Context, observation seam.Goa
 	})
 }
 
-func appendUniqueID(items []seam.OpaqueID, id seam.OpaqueID) []seam.OpaqueID {
-	for _, item := range items {
-		if item == id {
-			return items
-		}
-	}
-	return append(items, id)
-}
-
 var _ seam.GoalContinuationAuthority = (*Store)(nil)
 var _ seam.GoalUsageMembershipWriter = (*Store)(nil)
 var _ seam.GoalCancellationObserver = (*Store)(nil)

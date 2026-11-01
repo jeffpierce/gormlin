@@ -134,28 +134,6 @@ func pickError(op string, cause seam.RefusalCause, err error) *PickError {
 	return &PickError{Op: op, Cause: cause, Err: err}
 }
 
-// CauseOf is what a bridge handler calls to classify any error from this
-// package. An unclassified error reports internal-error rather than silence, so
-// a surface always has one word for the refusal.
-func CauseOf(err error) seam.RefusalCause {
-	if err == nil {
-		return seam.RefusalUnclassified
-	}
-	var typed *PickError
-	if errors.As(err, &typed) {
-		if cause := typed.RefusalCause(); cause != seam.RefusalUnclassified {
-			return cause
-		}
-	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return seam.RefusalDeadlineExceeded
-	}
-	if errors.Is(err, context.Canceled) {
-		return seam.RefusalCancelled
-	}
-	return seam.RefusalInternalError
-}
-
 // contextCause maps an already expired context onto the closed vocabulary before
 // any dialog is created.
 func contextCause(ctx context.Context) error {

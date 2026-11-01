@@ -11,10 +11,6 @@ import (
 
 const ToolName = "jobs"
 
-func Register(reg *tools.Registry, policy tools.Policy, service seam.CommandJobs, files FileLifecycle) {
-	reg.RegisterRich(Definition(), Handler(policy, service, files))
-}
-
 func Handler(policy tools.Policy, service seam.CommandJobs, files FileLifecycle) tools.RichHandler {
 	return func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
 		p, err := decode(call.Arguments)

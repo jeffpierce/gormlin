@@ -88,17 +88,6 @@ const fsSchema = `{
   }
 }`
 
-// Register installs the rich fs handler on the host registry (tools-result's
-// RegisterRich, registry.go:81).
-func Register(registry *tools.Registry, policy tools.Policy) {
-	if registry == nil {
-		return
-	}
-	registry.RegisterRich(FamilyDefinition(), func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
-		return Dispatch(ctx, policy, call.Arguments)
-	})
-}
-
 // Dispatch decodes one family call after Registry.Run has made the shared
 // tier decision, then delegates to the sibling action functions.
 func Dispatch(ctx context.Context, _ tools.Policy, raw json.RawMessage) (tools.ToolResult, error) {
@@ -155,17 +144,6 @@ func knownAction(action string) bool {
 	default:
 		return false
 	}
-}
-
-func resourceFor(action string, params map[string]any) tools.Resource {
-	resource := tools.Resource{Kind: "path", Primary: stringParam(params, "path")}
-	if action == "move" {
-		resource.Primary = stringParam(params, "source")
-		resource.Secondary = stringParam(params, "destination")
-	} else if resource.Primary == "" {
-		resource.Primary = stringParam(params, "directory")
-	}
-	return resource
 }
 
 func stringParam(params map[string]any, key string) string {

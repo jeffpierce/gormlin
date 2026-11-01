@@ -16,16 +16,6 @@ const (
 	answerPalaceStateUnavailable = "unavailable"
 )
 
-type answerPalaceError struct {
-	Stage string
-	Cause error
-}
-
-func (e *answerPalaceError) Error() string {
-	return fmt.Sprintf("browser answer palace %s: %v", e.Stage, e.Cause)
-}
-func (e *answerPalaceError) Unwrap() error { return e.Cause }
-
 type answerPalaceRow struct {
 	save seam.BrowserAnswerPalaceSave
 }

@@ -8,17 +8,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func TestFinalAssistantTurnAndUTF8Bound(t *testing.T) {
-	turns := &seam.WorkingTurnSequence{Turns: []seam.WorkingTurn{
-		{Role: seam.WorkingTurnAssistant, Content: seam.Content{Blocks: []seam.ContentBlock{{Type: seam.ContentBlockText, Text: "old"}}}},
-		{Role: seam.WorkingTurnUser, Content: seam.TextContent("next")},
-		{Role: seam.WorkingTurnAssistant, Content: seam.Content{Blocks: []seam.ContentBlock{{Type: seam.ContentBlockReasoning, Text: "hidden"}, {Type: seam.ContentBlockText, Text: "final"}}}},
-	}}
-	fallback := seam.TextContent("fallback")
-	got, fromTurns := FinalAssistantText(&fallback, turns)
-	if !fromTurns || got != "final" {
-		t.Fatalf("got %q fromTurns=%v", got, fromTurns)
-	}
+func TestBoundUTF8CutsOnRuneBoundary(t *testing.T) {
 	got, cut := BoundUTF8("ab🙂z", 4)
 	if !cut || got != "ab" {
 		t.Fatalf("invalid UTF-8 cut: %q truncated=%v", got, cut)

@@ -3,7 +3,6 @@
 package shell
 
 import (
-	"context"
 	"encoding/json"
 	"log/slog"
 	"sync/atomic"
@@ -29,10 +28,6 @@ type Shell struct {
 }
 
 var _ seam.PageChannel = (*Shell)(nil)
-
-func Start(ctx context.Context, opts Options) (*Shell, error) {
-	return StartCEFWindow(ctx, opts)
-}
 
 func (s *Shell) logReceipt(message string, args ...any) {
 	fields := make([]any, 0, len(args)+4)
