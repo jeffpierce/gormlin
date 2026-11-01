@@ -55,16 +55,6 @@ func backupUnavailableError(_ error) error {
 		"The named Palace database is unavailable.", "backup_artifact_unreadable")
 }
 
-func backupGenerationExpectedError() error {
-	return backupError(seam.CodeGenerationStale, seam.PhaseCommit, seam.RetryReconcileFirst,
-		"The expected Palace generation no longer matches the current one.", "backup_generation_moved")
-}
-
-func backupGenerationMovedError() error {
-	return backupError(seam.CodeGenerationStale, seam.PhaseCommit, seam.RetryReconcileFirst,
-		"The Palace database moved under the backup read; retries exhausted.", "backup_generation_moved")
-}
-
 func backupUncatalogedError(database string) error {
 	return backupError(seam.CodeProtocolUnqualified, seam.PhaseValidation, seam.RetryNever,
 		fmt.Sprintf("Palace database %q is not catalogued; restore never creates one.", database), "backup_database_not_catalogued")

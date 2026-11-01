@@ -161,18 +161,6 @@ func (s *Store) acquireViewLocked(database string) (*storeView, error) {
 	return newStoreView(database, s.generationLocked(database, journalGenerationDigest(raw, wal), snap.GraphRevision), snap, s.log), nil
 }
 
-func (s *Store) decodePublishedLocked(database string, raw []byte) (*snapshotData, error) {
-	snap, err := decodeSnapshotBytes(raw)
-	if err != nil {
-		return nil, err
-	}
-	if snap.Name != "" && snap.Name != database {
-		return nil, errors.New("Palace snapshot identity does not match its catalog name")
-	}
-	ensureSnapshotMaps(snap)
-	return snap, nil
-}
-
 func (s *Store) readPublishedArtifactsLocked(database string) ([]byte, []byte, error) {
 	snapshot, err := s.readPublishedBytesLocked(database)
 	if err != nil {

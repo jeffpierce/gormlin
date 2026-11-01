@@ -50,8 +50,8 @@ func TestRehearsalStructureDigestStableAcrossTwoReconstructions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	digest1 := structureDigestOf("main", run1)
-	digest2 := structureDigestOf("main", run2)
+	digest1 := setStructureDigest(map[string][]byte{"main": canonicalRenderDatabase("main", run1)})
+	digest2 := setStructureDigest(map[string][]byte{"main": canonicalRenderDatabase("main", run2)})
 	if digest1 != digest2 {
 		t.Fatalf("two independent rehearsal reconstructions over one unchanged Generation produced different structure digests: %s vs %s", digest1, digest2)
 	}

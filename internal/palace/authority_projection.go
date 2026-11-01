@@ -235,17 +235,6 @@ func (p *AuthorityProjection) markUnavailable(database string, generation Genera
 	p.built[database] = &authorityBuilt{generation: generation, state: ProjectionUnavailable, builtAt: time.Now().UTC()}
 }
 
-// markStale downgrades a Ready state after the caller has compared the built
-// stamp against CurrentGeneration — the seam's pull-based freshness check,
-// performed at most once per served read and never in a loop.
-func (p *AuthorityProjection) markStale(database string) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if built := p.built[database]; built != nil && built.state == ProjectionReady {
-		built.state = ProjectionStale
-	}
-}
-
 // read serves one database's built state. ok is false when it was never built.
 func (p *AuthorityProjection) read(database string) (authorityBuilt, bool) {
 	p.mu.Lock()

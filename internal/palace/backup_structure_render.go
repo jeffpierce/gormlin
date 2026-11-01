@@ -7,7 +7,6 @@ package palace
 // provenance header both files share.
 
 import (
-	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
 	"math"
@@ -47,11 +46,6 @@ func canonicalRenderDatabase(database string, snap *snapshotData) []byte {
 	buf = appendField(buf, "next_id", fmt.Sprintf("%d", snap.NextID))
 	buf = appendField(buf, "graph_revision", fmt.Sprintf("%d", snap.GraphRevision))
 	return buf
-}
-
-func structureDigestOf(database string, snap *snapshotData) string {
-	sum := sha256.Sum256(canonicalRenderDatabase(database, snap))
-	return hexEncode(sum[:])
 }
 
 func appendMemory(buf []byte, m *Memory) []byte {

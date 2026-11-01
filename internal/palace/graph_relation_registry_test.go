@@ -4,7 +4,6 @@
 package palace
 
 import (
-	"reflect"
 	"strings"
 	"testing"
 )
@@ -62,9 +61,6 @@ func TestRelationTypeRegistryGatedRows(t *testing.T) {
 		RelationPartOf,
 	}
 
-	if got := GatedRelationTypes(); !reflect.DeepEqual(got, want) {
-		t.Fatalf("GatedRelationTypes() = %v, want %v", got, want)
-	}
 	for _, relation := range want {
 		definition, err := LookupRelationType(relation)
 		if err != nil {
@@ -82,25 +78,6 @@ func TestRelationTypeRegistryGatedRows(t *testing.T) {
 		if definition.Inverse == "" {
 			t.Errorf("%q has no inverse presentation name", relation)
 		}
-	}
-}
-
-func TestRelationTypeRegistryActiveEnumerationIsStable(t *testing.T) {
-	want := []string{
-		RelationSupersedes,
-		RelationAmends,
-		RelationContradicts,
-		RelationDuplicateOf,
-		RelationRelatesTo,
-	}
-
-	first := ActiveRelationTypes()
-	if !reflect.DeepEqual(first, want) {
-		t.Fatalf("ActiveRelationTypes() = %v, want %v", first, want)
-	}
-	first[0] = "changed"
-	if second := ActiveRelationTypes(); !reflect.DeepEqual(second, want) {
-		t.Fatalf("ActiveRelationTypes() after caller mutation = %v, want %v", second, want)
 	}
 }
 

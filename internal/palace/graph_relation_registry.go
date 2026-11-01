@@ -162,25 +162,3 @@ func LookupRelationType(relationType string) (RelationTypeDefinition, error) {
 	}
 	return RelationTypeDefinition{}, fmt.Errorf("unknown relation type %q", relationType)
 }
-
-// ActiveRelationTypes returns active relation names in the registry's stable
-// order. The returned slice is independent of the registry.
-func ActiveRelationTypes() []string {
-	return relationTypesWithStatus(RelationStatusActive)
-}
-
-// GatedRelationTypes returns inactive relation names in the registry's stable
-// order. Inactive rows are recognized but must not be used for writes.
-func GatedRelationTypes() []string {
-	return relationTypesWithStatus(RelationStatusInactive)
-}
-
-func relationTypesWithStatus(status RelationStatus) []string {
-	types := make([]string, 0, len(relationTypeRegistry))
-	for _, definition := range relationTypeRegistry {
-		if definition.Status == status {
-			types = append(types, definition.Type)
-		}
-	}
-	return types
-}

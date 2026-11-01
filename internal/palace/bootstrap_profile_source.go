@@ -21,57 +21,8 @@ package palace
 // refusal; no role is derived from its Databases list or its profile name.
 
 import (
-	"context"
-
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
-
-// PalaceProfileReader supplies the stored `palace.profiles` list and the exact
-// configuration revision it was read at. cmd/gormlin passes a closure over the one
-// configuration authority; a test passes a fixed list. It is a function rather than
-// an interface for the same reason SimilarityPolicyReader is: one method, one
-// caller, and no package boundary to cross.
-type PalaceProfileReader func(ctx context.Context) ([]seam.PalaceProfile, uint64, error)
-
-// ConfigProfileSource is the ProfileSource over the configuration authority's
-// stored value. A nil reader behaves exactly as a nil ProfileSource does
-// (bootstrap.go's contract: "a configured install with zero profiles"), so a host
-// that has not wired one is not a special case anywhere downstream.
-type ConfigProfileSource struct {
-	read PalaceProfileReader
-}
-
-var _ ProfileSource = (*ConfigProfileSource)(nil)
-
-// NewConfigProfileSource returns a ProfileSource over read.
-func NewConfigProfileSource(read PalaceProfileReader) *ConfigProfileSource {
-	return &ConfigProfileSource{read: read}
-}
-
-// PalaceProfiles reports the registry and the revision it was captured at.
-//
-// Every configured profile appears in the registry with its exact name and
-// revision. A Roles pointer maps its six whole database names directly; a
-// profile without Roles keeps an empty route and the explicit unresolved refusal.
-func (s *ConfigProfileSource) PalaceProfiles(ctx context.Context) (ProfileRegistry, uint64, error) {
-	if s == nil || s.read == nil {
-		return nil, 0, nil
-	}
-	profiles, revision, err := s.read(ctx)
-	if err != nil {
-		return nil, 0, err
-	}
-	registry := make(ProfileRegistry, len(profiles))
-	for _, profile := range profiles {
-		route := ScopeProfile{}
-		if profile.Roles != nil {
-			route = ScopeProfile{Personal: profile.Roles.Personal, Shared: profile.Roles.Shared, About: profile.Roles.About,
-				Project: profile.Roles.Project, Sessions: profile.Roles.Sessions, Handoff: profile.Roles.Handoff, RolesConfigured: true}
-		}
-		registry[profile.Name] = route
-	}
-	return registry, revision, nil
-}
 
 // ProfileRoleRoutingUnresolved is the refusal a caller receives for a profile that
 // exists and whose per-role routing the stored shape does not carry. It is a

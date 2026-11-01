@@ -59,13 +59,6 @@ func stampPtr(stamp seam.WriterStamp) *seam.WriterStamp {
 	return &copyStamp
 }
 
-func clonePtrStamp(stamp *seam.WriterStamp) *seam.WriterStamp {
-	if stamp == nil {
-		return nil
-	}
-	return stampPtr(*stamp)
-}
-
 // receiptPrincipal is the principal half of a receipt key. A context-free
 // route has no principal, so its kind stands in ("kind:memory-bank-gui"); that
 // keeps two routes with one command_id apart without inventing an identity.

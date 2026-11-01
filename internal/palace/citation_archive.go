@@ -35,14 +35,6 @@ func (ci *CitationIndex) IsArchivedSource(src MemoryRef) bool {
 	return ci.archived[src]
 }
 
-// visible applies the archive filter for citation queries.
-func (ci *CitationIndex) visible(src MemoryRef, opts CitationQueryOptions) bool {
-	ci.mu.RLock()
-	defer ci.mu.RUnlock()
-
-	return ci.visibleLocked(src, opts)
-}
-
 // visibleLocked is visible for callers that already hold ci.mu.RLock, used
 // while walking postings under that read lock.
 func (ci *CitationIndex) visibleLocked(src MemoryRef, opts CitationQueryOptions) bool {

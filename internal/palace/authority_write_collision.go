@@ -55,21 +55,6 @@ type SemanticWriteResult struct {
 	Receipts            []AuthorityReceipt    `json:"receipts"`
 }
 
-// IsAlreadyClaimed reports the idempotent duplicate outcome without requiring
-// callers to compare the status string directly.
-func (r SemanticWriteResult) IsAlreadyClaimed() bool {
-	return r.Status == SemanticWriteStatusAlreadyClaimed || r.AlreadyClaimed
-}
-
-// NewWriteForkNotice and NewWriteForkReceipt are the two constructors the graph
-// write path (palace-graph-mutation.v1.md) and the maintenance audit both build
-// a write-fork report through, so the one vocabulary above has one producer
-// shape rather than two hand-assembled literals. source is the node whose
-// outgoing exclusionary claims fork; branches are every active branch.
-func NewWriteForkNotice(source NodeRef) SemanticWriteNotice {
-	return SemanticWriteNotice{Kind: SemanticWriteNoticeForkCreated, Source: source}
-}
-
 // NewWriteForkReceipt explains one fork condition. Its Nodes are the branch
 // targets in canonical order and its Edges are the authored claims, detached.
 func NewWriteForkReceipt(source NodeRef, branches []ClassedSemanticEdge) AuthorityReceipt {

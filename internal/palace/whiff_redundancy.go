@@ -147,15 +147,6 @@ func (s *ContextRedundancyStage) Evaluate(c *WhiffCandidate) WhiffDecision {
 	return decision
 }
 
-// EvaluateWithContext is the explicit per-turn form for a reused stage.
-func (s *ContextRedundancyStage) EvaluateWithContext(context string, c *WhiffCandidate) WhiffDecision {
-	if s == nil {
-		return (&ContextRedundancyStage{}).Evaluate(c)
-	}
-	s.SetContext(context)
-	return s.Evaluate(c)
-}
-
 func (s *ContextRedundancyStage) snapshot() (string, []string, [][]float32, Embedder) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

@@ -32,11 +32,9 @@ package main
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"testing"
 
-	palacestore "github.com/jeffpierce/gormlin/internal/palace"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 	toolspalacebootstrap "github.com/jeffpierce/gormlin/internal/tools/palacebootstrap"
@@ -165,57 +163,5 @@ func TestProfileReaderReportsAFailedReadRatherThanAnEmptyList(t *testing.T) {
 	}
 	if wiring.profilesWired {
 		t.Fatal("a host with no Palace store reported a wired native profile catalog")
-	}
-}
-
-// TRAP 3, second half: the profile source READS PER CALL. composePalaceBootstrap hands
-// internal/palace a reader function rather than a captured list, so this drives the
-// same ConfigProfileSource the composition builds, over a counting reader, and asserts
-// that a second call sees a changed registry at a changed revision. A captured list
-// would pass the first assertion and fail the second — which is exactly the quarry's
-// behaviour ("Adding or renaming a profile requires a gormlin restart") reappearing one
-// layer below where anyone would look for it.
-func TestProfileSourceReadsThePalaceProfilesRegistryPerCall(t *testing.T) {
-	reads := 0
-	profiles := []seam.PalaceProfile{{Name: "rpg", Databases: []string{"rpg_project"}}}
-	revision := uint64(41)
-	var reader palacestore.PalaceProfileReader = func(context.Context) ([]seam.PalaceProfile, uint64, error) {
-		reads++
-		return profiles, revision, nil
-	}
-	source := palacestore.NewConfigProfileSource(reader)
-
-	registry, gotRevision, err := source.PalaceProfiles(context.Background())
-	if err != nil {
-		t.Fatalf("first read: %v", err)
-	}
-	if reads != 1 || gotRevision != 41 || len(registry.Names()) != 1 {
-		t.Fatalf("first read: reads=%d revision=%d names=%v", reads, gotRevision, registry.Names())
-	}
-
-	// A live edit between calls: a new profile at a new revision.
-	profiles = append(profiles, seam.PalaceProfile{Name: "gormlin", Databases: []string{"prime"}})
-	revision = 42
-	registry, gotRevision, err = source.PalaceProfiles(context.Background())
-	if err != nil {
-		t.Fatalf("second read: %v", err)
-	}
-	if reads != 2 {
-		t.Fatalf("the registry was read %d time(s); it must be read per call", reads)
-	}
-	if gotRevision != 42 || len(registry.Names()) != 2 {
-		t.Fatalf("second read: revision=%d names=%v, want revision 42 and both profiles",
-			gotRevision, registry.Names())
-	}
-
-	// And a FAILED read stays a failure rather than becoming an empty list, because an
-	// empty list is a real state (an install that declares no profiles) whose consequence
-	// is a hard refusal for a named profile.
-	failing := palacestore.NewConfigProfileSource(
-		func(context.Context) ([]seam.PalaceProfile, uint64, error) {
-			return nil, 0, errors.New("authority unavailable")
-		})
-	if _, _, err := failing.PalaceProfiles(context.Background()); err == nil {
-		t.Fatal("a failed registry read reported success; the operator would be told their profile does not exist")
 	}
 }

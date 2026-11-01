@@ -30,14 +30,6 @@ type AuthorityExclusionProjection struct {
 	excluded map[NodeRef]struct{}
 }
 
-// NewAuthorityExclusionProjection builds a projection from authored semantic
-// claims. The input slice is not retained.
-func NewAuthorityExclusionProjection(edges []SemanticEdge) *AuthorityExclusionProjection {
-	projection := &AuthorityExclusionProjection{}
-	projection.Rebuild(edges)
-	return projection
-}
-
 // NewAuthorityExclusionProjectionFromClassed builds a projection from graph
 // rows that carry an explicit storage class. Only EdgeClassSemantic rows are
 // considered; citation, similarity, and suggestion rows are not authority
@@ -46,23 +38,6 @@ func NewAuthorityExclusionProjectionFromClassed(edges []ClassedSemanticEdge) *Au
 	projection := &AuthorityExclusionProjection{}
 	projection.RebuildClassed(edges)
 	return projection
-}
-
-// Rebuild replaces the complete projection from the supplied semantic-edge
-// snapshot. Rebuilding from scratch is intentional: a retracted claim is
-// then removed automatically, so no stale derived archive can remain.
-func (p *AuthorityExclusionProjection) Rebuild(edges []SemanticEdge) {
-	if p == nil {
-		return
-	}
-
-	excluded := make(map[NodeRef]struct{}, len(edges))
-	for _, edge := range edges {
-		if authorityExclusionClaimActive(edge) {
-			excluded[edge.To] = struct{}{}
-		}
-	}
-	p.replaceExcluded(excluded)
 }
 
 // RebuildClassed is the class-aware form of Rebuild. It prevents a row from
@@ -114,38 +89,6 @@ func (p *AuthorityExclusionProjection) ExcludedNodes() []NodeRef {
 	p.mu.RUnlock()
 	sort.Slice(nodes, func(i, j int) bool { return nodes[i].String() < nodes[j].String() })
 	return nodes
-}
-
-// AuthorityExclusionStatus keeps manual archive state separate from derived
-// authority exclusion. ManualArchived is the persisted Memory.IsArchived
-// value; DerivedExcluded comes only from the typed-graph projection.
-type AuthorityExclusionStatus struct {
-	ManualArchived  bool `json:"manual_archived"`
-	DerivedExcluded bool `json:"derived_excluded"`
-}
-
-// Status combines this projection with the caller's existing manual archive
-// bit without writing either value back to a Memory.
-func (p *AuthorityExclusionProjection) Status(target NodeRef, manualArchived bool) AuthorityExclusionStatus {
-	return AuthorityExclusionStatus{
-		ManualArchived:  manualArchived,
-		DerivedExcluded: p.IsExcluded(target),
-	}
-}
-
-// ExcludedFromSearch applies the archive/exclusion precedence for the search
-// candidate pool. Derived exclusion wins: IncludeArchived can reveal a
-// manually archived memory, but it never overrides an active authority claim.
-// Direct access by ID remains the caller's normal Memory/Engine operation.
-func (s AuthorityExclusionStatus) ExcludedFromSearch(includeArchived bool) bool {
-	return s.DerivedExcluded || (s.ManualArchived && !includeArchived)
-}
-
-// IsSearchCandidate reports whether a memory represented by target may enter
-// the search candidate pool under the chosen archive option. It leaves the
-// underlying memory untouched.
-func (p *AuthorityExclusionProjection) IsSearchCandidate(target NodeRef, manualArchived, includeArchived bool) bool {
-	return !p.Status(target, manualArchived).ExcludedFromSearch(includeArchived)
 }
 
 func authorityExclusionClaimActive(edge SemanticEdge) bool {

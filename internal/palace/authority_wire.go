@@ -106,65 +106,6 @@ func authorityConflictsWire(bundles []ContradictionBundle) []seam.PalaceAuthorit
 	return out
 }
 
-// authorityLineageWire renders a whole walk. It is only ever called under the
-// historical intent, where reaching superseded state is the point of the query.
-func authorityLineageWire(walk LineageWalk) seam.PalaceAuthorityLineage {
-	return seam.PalaceAuthorityLineage{
-		Origin:       authorityNodeWire(walk.Origin),
-		Predecessors: authorityBranchesWire(walk.Predecessors),
-		Successors:   authorityBranchesWire(walk.Successors),
-	}
-}
-
-func authorityBranchesWire(branches []LineageBranch) []seam.PalaceAuthorityLineageBranch {
-	out := make([]seam.PalaceAuthorityLineageBranch, 0, len(branches))
-	for _, branch := range branches {
-		hops := make([]seam.PalaceAuthorityLineageHop, 0, len(branch.Hops))
-		for _, hop := range branch.Hops {
-			hops = append(hops, seam.PalaceAuthorityLineageHop{
-				From:      authorityNodeWire(hop.From),
-				To:        authorityNodeWire(hop.To),
-				Direction: string(hop.Direction),
-				Claim:     authorityClaimWire(hop.Edge),
-				Receipt:   authorityReceiptWire(hop.Receipt),
-			})
-		}
-		out = append(out, seam.PalaceAuthorityLineageBranch{Nodes: authorityNodesWire(branch.Nodes), Hops: hops})
-	}
-	return out
-}
-
-// ResultAuthorityWire renders one per-result conclusion for the seam's opaque
-// per-item bundle and for the Admin surface. It is exported because the recall
-// owner's page assembly and the maintenance audit both need exactly this, and a
-// second private copy in either of them would be a second shape.
-func ResultAuthorityWire(authority ResultAuthority) seam.PalaceResultAuthority {
-	out := seam.PalaceResultAuthority{
-		Intent:     string(authority.Intent),
-		Heads:      authorityNodesWire(authority.Heads),
-		Amendments: authorityNodesWire(authority.Amendments),
-		Conflicts:  authorityConflictsWire(authority.Conflicts),
-		Receipts:   authorityReceiptsWire(authority.Receipts),
-	}
-	if len(authority.Heads) == 0 {
-		out.Heads = nil
-	}
-	if len(authority.Amendments) == 0 {
-		out.Amendments = nil
-	}
-	if len(authority.Conflicts) == 0 {
-		out.Conflicts = nil
-	}
-	if len(authority.Receipts) == 0 {
-		out.Receipts = nil
-	}
-	if authority.Lineage != nil {
-		lineage := authorityLineageWire(*authority.Lineage)
-		out.Lineage = &lineage
-	}
-	return out
-}
-
 // authorityTimeWire renders an instant for the wire. A zero time renders empty
 // rather than as year 1, so "no timestamp" stays distinguishable from a real one.
 func authorityTimeWire(at time.Time) string {
