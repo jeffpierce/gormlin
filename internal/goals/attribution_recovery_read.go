@@ -42,9 +42,16 @@ func (s *Store) GoalChildAttributionRecoveryPage(ctx context.Context, cursor str
 		g, child := item.g, item.c
 		c := seam.GoalChildAttributionCandidate{GoalID: g.id(), GoalRevision: child.GoalRevision, PrincipalID: g.body.PrincipalID,
 			StandingAgentID: g.body.StandingAgentID, WorkOriginID: child.WorkOriginID, ParentOperationID: child.ParentOperationID}
-		parent, found := s.ops.snapshots[child.ParentOperationID]
+		// The parent operation may have run in an earlier process; its
+		// snapshot is then rebuilt from the goal file's link (durable_link.go).
+		parent, rebuilt, found, err := s.parentSnapshotOf(g, child)
+		if err != nil {
+			return out, err
+		}
 		c.ParentSnapshotFound = found
-		if found {
+		if found && rebuilt {
+			c.ParentSnapshotValid = true
+		} else if found {
 			c.ParentWorkOriginID, c.ParentWorkRole = parent.WorkOriginID, parent.WorkRole
 			revision, hasRevision := g.specAt(child.GoalRevision)
 			c.ParentSnapshotValid = parent.GoalID == c.GoalID && parent.GoalRevision == c.GoalRevision && c.GoalRevision > 0 &&

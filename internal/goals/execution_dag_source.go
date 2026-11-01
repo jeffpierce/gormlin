@@ -96,10 +96,12 @@ func (s *Store) GoalExecutionForDAGWorkOrigin(ctx context.Context, runID, origin
 		return seam.GoalExecutionCaptureReply{}, nil
 	}
 	var best seam.GoalExecutionSnapshot
+	sawSource := false
 	for op, src := range s.ops.dagSources {
 		if src.RunID != runID || src.WorkOriginID != origin || src.CallerOperationID != child.parent {
 			continue
 		}
+		sawSource = true
 		snap, found, err := s.snapshotFor(op)
 		if err != nil {
 			return seam.GoalExecutionCaptureReply{}, err
@@ -112,6 +114,14 @@ func (s *Store) GoalExecutionForDAGWorkOrigin(ctx context.Context, runID, origin
 		}
 	}
 	if best.OperationID == "" {
+		if !sawSource {
+			// No worker snapshot in this process: the run was submitted before
+			// a restart. The goal file's link to the origin is the durable record.
+			reply, err := s.childOriginExecutionLocked("", origin)
+			if err != nil || reply.Selected {
+				return reply, err
+			}
+		}
 		return seam.GoalExecutionCaptureReply{}, fmt.Errorf("goals: linked DAG work origin has no selected worker snapshot")
 	}
 	return seam.GoalExecutionCaptureReply{Selected: true, Snapshot: best}, nil

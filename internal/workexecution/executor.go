@@ -36,6 +36,7 @@ type Config struct {
 	GoalChildren interface {
 		GoalExecutionForOperation(context.Context, seam.OpaqueID) (seam.GoalExecutionCaptureReply, error)
 		GoalExecutionForDAGWorkOrigin(context.Context, seam.OpaqueID, seam.OpaqueID) (seam.GoalExecutionCaptureReply, error)
+		GoalExecutionForChildOrigin(context.Context, seam.OpaqueID, seam.OpaqueID) (seam.GoalExecutionCaptureReply, error)
 		RecordGoalChildOriginOutcomeUnnotified(context.Context, seam.OpaqueID, seam.OpaqueID, string, time.Time) error
 		NotifyGoalAccountingChange(context.Context, seam.OpaqueID)
 	}
@@ -56,6 +57,7 @@ type Executor struct {
 	goalChildren interface {
 		GoalExecutionForOperation(context.Context, seam.OpaqueID) (seam.GoalExecutionCaptureReply, error)
 		GoalExecutionForDAGWorkOrigin(context.Context, seam.OpaqueID, seam.OpaqueID) (seam.GoalExecutionCaptureReply, error)
+		GoalExecutionForChildOrigin(context.Context, seam.OpaqueID, seam.OpaqueID) (seam.GoalExecutionCaptureReply, error)
 		RecordGoalChildOriginOutcomeUnnotified(context.Context, seam.OpaqueID, seam.OpaqueID, string, time.Time) error
 		NotifyGoalAccountingChange(context.Context, seam.OpaqueID)
 	}
