@@ -280,6 +280,9 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		return nil, fmt.Errorf("compose Discord operator transport: %w", err)
 	}
 	normal.deps.AskUser, normal.deps.Plan, normal.deps.WebMCP = questions, planService, browser.webmcpOperator()
+	if err := w.wireNormalPermissions(d, normal, questions); err != nil {
+		return nil, err
+	}
 	palaceSide.applyDeps(&normal.deps, palace, normal.palaceIndex) // every Palace member of Deps, in one place (window_normal_palace.go)
 	w.wireNormalProviderAdmin(d, normal)
 	logPalaceWiringReceipt(palaceSide, &normal.deps, w.log) // reads the routes it reports on, so it must follow the Deps literal

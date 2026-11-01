@@ -155,6 +155,9 @@ func (c Config) validateBase() error {
 	if err := validateBrowserGeneral(c); err != nil {
 		return err
 	}
+	if err := validateSecurity(c.Security); err != nil {
+		return &FieldError{Field: "Security", Reason: err.Error()}
+	}
 	return nil
 }
 

@@ -16,6 +16,7 @@ import (
 	"strconv"
 
 	"github.com/jeffpierce/gormlin/internal/config"
+	"github.com/jeffpierce/gormlin/internal/mcpcatalog"
 	"github.com/jeffpierce/gormlin/internal/mcpresult"
 	"github.com/jeffpierce/gormlin/internal/objects"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -89,7 +90,14 @@ func buildToolRegistry(ctx context.Context, cfg config.Config, standingID string
 	// RunToolLoop's dispatch context (dispatch.go, context.Background-derived)
 	// knows nothing about provenance or the workspace — the composition
 	// root supplies both, exactly once, uniformly for every family.
-	policy := tools.TierPolicy{MCPServerReadOnly: func(readCtx context.Context, revision seam.ConfigRevision, server string) bool {
+	review, err := mcpReviewTable()
+	if err != nil {
+		return nil, "", workspace.Root{}, fmt.Errorf("tools: %w", err)
+	}
+	policy := tools.TierPolicy{MCPToolRead: func(server, tool string) bool {
+		row, ok := review.Lookup(server, tool)
+		return ok && row.Risk == mcpcatalog.RiskRead
+	}, MCPServerReadOnly: func(readCtx context.Context, revision seam.ConfigRevision, server string) bool {
 		if authority == nil || server == "" {
 			return false
 		}

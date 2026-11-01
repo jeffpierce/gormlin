@@ -21,6 +21,9 @@ const subagentTierPending = "subagents cannot be held to this tier yet, so this 
 // configured server flag at decision time so live config edits take effect.
 type TierPolicy struct {
 	MCPServerReadOnly func(context.Context, seam.ConfigRevision, string) bool
+	// MCPToolRead reports a remote tool whose reviewed descriptor row says read
+	// (contracts/mcp-remote-reviewed.json); such a call counts as a read action.
+	MCPToolRead func(server, tool string) bool
 }
 
 func (p TierPolicy) Decide(ctx context.Context, origin Origin, family, action string, resource Resource) Decision {
@@ -32,9 +35,11 @@ func (p TierPolicy) Decide(ctx context.Context, origin Origin, family, action st
 	class := ActionClass(family, action)
 	// Full admits every class, so the read-only lookup (a config revision read)
 	// runs only where its answer can change the decision.
-	if resolved.Tier != seam.PermissionTierFull && family == "mcp" && action == "call" && p.MCPServerReadOnly != nil &&
-		p.MCPServerReadOnly(ctx, resolved.ConfigRevision, resource.Secondary) {
-		class = ActionRead
+	if resolved.Tier != seam.PermissionTierFull && family == "mcp" && action == "call" {
+		if p.MCPServerReadOnly != nil && p.MCPServerReadOnly(ctx, resolved.ConfigRevision, resource.Secondary) ||
+			p.MCPToolRead != nil && p.MCPToolRead(resource.Secondary, resource.Primary) {
+			class = ActionRead
+		}
 	}
 	decision := tierDecision(resolved.Tier, origin, family, action, class, resource)
 	if !decision.Allow {

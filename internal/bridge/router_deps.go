@@ -24,6 +24,7 @@ import (
 // after Attach returns; Router does not mutate any of them.
 type Deps struct {
 	AskUser                    *askuser.Service
+	Permissions                PermissionGrants
 	WebMCP                     seam.WebMCPOperator
 	Plan                       *plan.Service
 	ComputerUse                *computeruse.Service

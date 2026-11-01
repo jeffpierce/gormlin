@@ -61,5 +61,8 @@ func configPatchCount(p seam.ConfigPatch) int {
 	if p.ConversationPermissionTier != nil {
 		count++
 	}
+	if p.Security != nil {
+		count++
+	}
 	return count
 }

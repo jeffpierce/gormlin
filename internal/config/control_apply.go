@@ -252,5 +252,11 @@ func applyPatch(c Config, cmd seam.ConfigApplyCommand) (Config, error) {
 		}
 		c = updated
 	}
+	if security := cmd.Patch.Security; security != nil {
+		if err := validateSecurity(*security); err != nil {
+			return Config{}, invalidPolicy(err.Error())
+		}
+		c.Security = cloneSecurity(*security)
+	}
 	return validateSnapshot(c)
 }
