@@ -64,7 +64,7 @@ export interface BrowserAnswerPalacePayload {
 
 export interface BrowserControlReplyPayload {
   readonly action: BrowserControlAction;
-  readonly outcome: 'issued' | 'accepted' | 'effect_uncertain' | 'rejected' | 'observed';
+  readonly outcome: 'issued' | 'accepted' | 'effect_interrupted' | 'rejected' | 'observed';
   readonly error_code?: string;
   readonly attached: boolean;
   readonly target_id: string;

@@ -115,7 +115,7 @@ func focusStateName(state int32) string {
 	case 1:
 		return "focused"
 	default:
-		return "unknown"
+		return rawCode("focus_state", int(state))
 	}
 }
 
@@ -169,7 +169,7 @@ func contextKindName(kind int32) string {
 	case 2:
 		return "shell"
 	default:
-		return "unknown"
+		return rawCode("context_kind", int(kind))
 	}
 }
 
@@ -196,7 +196,7 @@ func focusPhaseName(phase int32) string {
 	case 10:
 		return "content_native_mouse_entry"
 	default:
-		return "unknown"
+		return rawCode("focus_phase", int(phase))
 	}
 }
 
@@ -210,7 +210,7 @@ func focusSourceName(phase, detail int32) string {
 	case 1:
 		return "system"
 	default:
-		return "unknown"
+		return rawCode("focus_source", int(detail))
 	}
 }
 

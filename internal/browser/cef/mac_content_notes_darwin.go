@@ -55,11 +55,11 @@ func goCefMacContentNote(kind, handle, browserID C.int, revision C.ulonglong, ca
 		log = h.log
 	}
 	k := int(kind)
-	message, site := "cef.mac.content.note_unknown", "unknown"
+	message, site := "cef.mac.content.note_unrecognized", rawCode("note_kind", k)
 	if k > 0 && k < len(macContentNoteMessages) {
 		message, site = macContentNoteMessages[k], macContentNoteSites[k]
 	}
-	text := "unknown"
+	text := "unavailable"
 	if cause != nil {
 		text = C.GoString(cause)
 	}

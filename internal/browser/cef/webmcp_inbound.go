@@ -122,7 +122,7 @@ func goCefWebMCPDropped(browserID C.int, cause C.int, typ *C.ushort, typLen C.in
 	}
 	name, ok := names[int(cause)]
 	if !ok {
-		name = "unknown"
+		name = rawCode("drop_cause", int(cause))
 	}
 	webmcpLog().Warn("webmcp.inbound.dropped", "module", webmcpModule, "browser_id", int64(browserID),
 		"cause", name, "type", webmcpSafeToken(decodeUTF16(typ, typLen)))

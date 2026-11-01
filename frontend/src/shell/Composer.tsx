@@ -178,8 +178,8 @@ export function Composer({
             disabled={noHost}
             rows={1}
             onFocus={(event) => { inputProbe.current = { keySeen: false, changeSeen: false }; recordDiagnosticMetadata('composer.focus', { active: document.activeElement === textareaRef.current }); observeFocus('focus-settled', 'none', event.isTrusted); }}
-            onPointerDown={(event) => { const type = event.pointerType === 'mouse' || event.pointerType === 'pen' || event.pointerType === 'touch' ? event.pointerType : 'unknown'; observeFocus('pointerdown-settled', type, event.isTrusted); }}
-            onPointerUp={(event) => { const type = event.pointerType === 'mouse' || event.pointerType === 'pen' || event.pointerType === 'touch' ? event.pointerType : 'unknown'; observeFocus('pointerup-settled', type, event.isTrusted); }}
+            onPointerDown={(event) => { const type = event.pointerType.slice(0, 64) || 'none'; observeFocus('pointerdown-settled', type, event.isTrusted); }}
+            onPointerUp={(event) => { const type = event.pointerType.slice(0, 64) || 'none'; observeFocus('pointerup-settled', type, event.isTrusted); }}
             onBlur={() => recordDiagnosticMetadata('composer.blur', { key_seen: inputProbe.current.keySeen, change_seen: inputProbe.current.changeSeen })}
             onChange={(event) => {
               if (!inputProbe.current.changeSeen) { inputProbe.current.changeSeen = true; recordDiagnosticMetadata('composer.change.received', { focused: document.activeElement === event.currentTarget }); }

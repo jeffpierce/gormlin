@@ -25,7 +25,6 @@ const (
 	WheelLocationMismatch   = "wheel_event_location_mismatch"
 	WheelDisabledOnPlatform = "wheel_disabled_on_platform"
 	WheelTabHidden          = "tab_hidden"
-	WheelStatusUnknown      = "wheel_status_unknown"
 )
 
 var wheelStatusCodes = map[int]string{
@@ -82,7 +81,7 @@ func (h *Host) dispatchMouseWheel(handle Handle, x, y, dx, dy int32, trace *inpu
 	elapsed := time.Since(started)
 	mechanism, ok := wheelMechanisms[int(report.mechanism)]
 	if !ok {
-		mechanism = fmt.Sprintf("unknown_%d", int(report.mechanism))
+		mechanism = fmt.Sprintf("mechanism_%d", int(report.mechanism))
 	}
 	detail := "none"
 	if report.detail != nil {
@@ -113,7 +112,7 @@ func (h *Host) dispatchMouseWheel(handle Handle, x, y, dx, dy int32, trace *inpu
 	}
 	code, ok := wheelStatusCodes[status]
 	if !ok {
-		code = WheelStatusUnknown
+		code = fmt.Sprintf("wheel_status_%d", status)
 	}
 	attrs = append(attrs, "receipt", true, "decision", "refused", "error_code", code,
 		"cause", detail, "effect_started", false)

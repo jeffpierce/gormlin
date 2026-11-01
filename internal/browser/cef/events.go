@@ -114,7 +114,7 @@ func (k EventKind) String() string {
 	case EventShellContextMenuNotice:
 		return "shell_context_menu_notice"
 	default:
-		return "unknown"
+		return rawCode("event_kind", int(k))
 	}
 }
 

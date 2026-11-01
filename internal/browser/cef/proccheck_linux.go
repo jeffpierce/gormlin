@@ -29,13 +29,13 @@ type linuxCEFChildTarget struct {
 }
 
 type linuxCEFChildScan struct {
-	Live      int                   `json:"live"`
-	Zombies   int                   `json:"zombies"`
-	Zygotes   int                   `json:"zygotes"`
-	OtherLive int                   `json:"other_live"`
-	Unknown   int                   `json:"unknown"`
-	Targets   []linuxCEFChildTarget `json:"targets"`
-	Truncated bool                  `json:"truncated"`
+	Live         int                   `json:"live"`
+	Zombies      int                   `json:"zombies"`
+	Zygotes      int                   `json:"zygotes"`
+	OtherLive    int                   `json:"other_live"`
+	Unidentified int                   `json:"unidentified"`
+	Targets      []linuxCEFChildTarget `json:"targets"`
+	Truncated    bool                  `json:"truncated"`
 }
 
 type linuxCEFChildCheck struct {
@@ -45,7 +45,7 @@ type linuxCEFChildCheck struct {
 }
 
 func waitForCEFChildProcesses(ctx context.Context, parentPID uint32) (linuxCEFChildCheck, error) {
-	check := linuxCEFChildCheck{Status: "unknown"}
+	check := linuxCEFChildCheck{Status: "pending"}
 	settle, cancel := context.WithTimeout(ctx, linuxCEFChildSettleWindow)
 	defer cancel()
 	first := true
@@ -57,6 +57,7 @@ func waitForCEFChildProcesses(ctx context.Context, parentPID uint32) (linuxCEFCh
 		}
 		check.Final = scan
 		if err != nil {
+			check.Status = "failed"
 			return check, err
 		}
 		if scan.Live == 0 {
@@ -130,8 +131,8 @@ func scanCEFChildProcesses(parentPID uint32) (linuxCEFChildScan, error) {
 					return scan, fmt.Errorf("cef: child pid %d process generation changed during executable inspection", pid)
 				}
 				if after.state == "Z" || after.state == "X" {
-					scan.Unknown++
-					appendLinuxChildTarget(&scan, linuxCEFChildTarget{PID: uint32(pid), StartTick: after.startTick, State: after.state, Role: "zombie_image_unknown"})
+					scan.Unidentified++
+					appendLinuxChildTarget(&scan, linuxCEFChildTarget{PID: uint32(pid), StartTick: after.startTick, State: after.state, Role: "zombie_image_unreadable"})
 					return scan, fmt.Errorf("cef: child pid %d is a zombie but its executable identity is unavailable", pid)
 				}
 			}
@@ -231,15 +232,15 @@ func readLinuxProcessStat(pid uint32) (linuxProcessStat, error) {
 func readLinuxCEFChildRole(pid uint32) (string, error) {
 	file, err := os.Open(filepath.Join("/proc", strconv.FormatUint(uint64(pid), 10), "cmdline"))
 	if err != nil {
-		return "unknown", err
+		return "unavailable", err
 	}
 	defer file.Close()
 	args, err := io.ReadAll(io.LimitReader(file, linuxCEFChildArgLimit+1))
 	if err != nil {
-		return "unknown", err
+		return "unavailable", err
 	}
 	if len(args) > linuxCEFChildArgLimit {
-		return "unknown", fmt.Errorf("process arguments exceed role-inspection bound")
+		return "unavailable", fmt.Errorf("process arguments exceed role-inspection bound")
 	}
 	role := "other"
 	found := false
@@ -248,7 +249,7 @@ func readLinuxCEFChildRole(pid uint32) (string, error) {
 			continue
 		}
 		if found {
-			return "unknown", fmt.Errorf("duplicate process type")
+			return "unavailable", fmt.Errorf("duplicate process type")
 		}
 		found = true
 		switch strings.TrimPrefix(arg, "--type=") {

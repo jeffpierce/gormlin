@@ -70,7 +70,7 @@ export interface ComposerProps {
 export interface ComposerFocusObservation {
   readonly observation_id: string;
   readonly point: 'focus-settled' | 'pointerdown-settled' | 'pointerup-settled';
-  readonly pointer_type: 'none' | 'mouse' | 'pen' | 'touch' | 'unknown';
+  readonly pointer_type: string; // 'none' for focus without a pointer, else the event's own pointerType (bounded to 64 bytes)
   readonly document_has_focus: boolean;
   readonly active_element_category: 'composer' | 'other';
   readonly event_trusted: true;

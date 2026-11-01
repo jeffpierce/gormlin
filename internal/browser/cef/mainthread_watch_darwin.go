@@ -170,7 +170,7 @@ func mainCommandName(fn func() error) string {
 	}
 	f := runtime.FuncForPC(reflect.ValueOf(fn).Pointer())
 	if f == nil {
-		return "unknown"
+		return "unavailable"
 	}
 	name := f.Name()
 	if slash := strings.LastIndex(name, "/"); slash >= 0 {

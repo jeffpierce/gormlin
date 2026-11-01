@@ -121,7 +121,7 @@ func (b *browserWiring) closeTab(ctx context.Context, tabID string) (*seam.Brows
 	if err := host.Close(ctx, target.Handle); err != nil {
 		b.presentationMu.Unlock()
 		b.log.Warn("browser tab close failed", "module", string(seam.ModuleBrowser), "receipt", true,
-			"tab_id", target.ID, "native_handle", target.Handle, "effect", "unknown_until_before_close", "error", err)
+			"tab_id", target.ID, "native_handle", target.Handle, "effect", "close_not_observed", "error", err)
 		return nil, err
 	}
 	// Host.Close has observed BeforeClose, but fan-out may not have reached it.

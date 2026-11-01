@@ -52,7 +52,7 @@ func downloadState(state int64) string {
 	case 4:
 		return "interrupted"
 	default:
-		return "unknown"
+		return rawCode("download_state", int(state))
 	}
 }
 

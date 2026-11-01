@@ -155,8 +155,8 @@ func (b *browserWiring) routeKeyboardShortcut(ev cef.Event) {
 			switch navigation.Outcome {
 			case "issued":
 				receipt.Outcome = "forwarded"
-			case "effect_uncertain":
-				receipt.Outcome = "effect_uncertain"
+			case "effect_interrupted":
+				receipt.Outcome = "effect_interrupted"
 			default:
 				receipt.Outcome = "rejected"
 			}

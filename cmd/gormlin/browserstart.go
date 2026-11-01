@@ -194,6 +194,6 @@ func (b *browserWiring) readHostSnapshot() browsertools.ReadHostSnapshot {
 		TargetID: targetID, ControllerGeneration: generation, ObservedAt: time.Now().UTC(),
 		BrowserObservation: observation, Ownership: ownership,
 		Presentation:   &presentation,
-		DOMAssociation: "unknown", Consistency: "separately_observed_non_atomic_host_state",
+		DOMAssociation: "not_correlated", Consistency: "separately_observed_non_atomic_host_state",
 	}
 }

@@ -118,7 +118,7 @@ func TestUIEventShellFocusObservationIsFixedTrustedAndDebugSelected(t *testing.T
 		ShellFocusObservation: func(_ context.Context, input ShellFocusDOMObservation) (ShellFocusNativeObservation, error) {
 			observed = &input
 			return ShellFocusNativeObservation{Readback: "observed", Foreground: "true", FocusedWindow: "top_level",
-				ContentFocused: "false", ShellViewFocused: "unknown"}, nil
+				ContentFocused: "false", ShellViewFocused: "unavailable"}, nil
 		}}
 	Attach(page, deps)
 	fields := map[string]any{"observation_id": "focus-receipt-1", "point": "pointerup-settled",

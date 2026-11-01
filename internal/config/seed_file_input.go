@@ -102,8 +102,14 @@ func canonicalFileKey(name string) string {
 }
 
 func safeFieldName(name string) string {
-	if name == "" || len(name) > 64 || strings.ContainsAny(name, "\r\n\x00") {
-		return "unknown"
+	if name == "" {
+		return "empty_field_name"
+	}
+	if strings.ContainsAny(name, "\r\n\x00") {
+		return "field_name_with_control_characters"
+	}
+	if len(name) > 64 {
+		return strings.ToValidUTF8(name[:64], "")
 	}
 	return name
 }

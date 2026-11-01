@@ -47,12 +47,12 @@ export interface BrowserInputOwnerPayload {
   readonly receipt_id: string; readonly changed_at?: string; readonly effect_uncertain: boolean;
 }
 
-export type BrowserNavigationOutcome = 'issued' | 'effect_uncertain' | 'rejected';
+export type BrowserNavigationOutcome = 'issued' | 'effect_interrupted' | 'rejected';
 
 export interface BrowserNavigationReceiptPayload {
   readonly operation_id: string; readonly action: string; readonly outcome: BrowserNavigationOutcome;
   readonly error_code?: string; readonly effect_started: boolean; readonly completion: 'not_confirmed';
-  readonly association: 'unknown'; readonly observed_state: BrowserObservationPayload;
+  readonly association: 'not_correlated'; readonly observed_state: BrowserObservationPayload;
 }
 
 /**

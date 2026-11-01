@@ -91,15 +91,15 @@ function readObservation(value: unknown): BrowserObservationPayload | null {
 }
 function readNavigation(value: unknown): BrowserNavigationReceiptPayload | null {
   if (!isRecord(value) || typeof value.operation_id !== 'string' || typeof value.action !== 'string'
-    || !['issued', 'effect_uncertain', 'rejected'].includes(value.outcome as string)
+    || !['issued', 'effect_interrupted', 'rejected'].includes(value.outcome as string)
     || typeof value.effect_started !== 'boolean' || value.completion !== 'not_confirmed'
-    || value.association !== 'unknown') return null;
+    || value.association !== 'not_correlated') return null;
   const observed_state = readObservation(value.observed_state);
   if (observed_state === null) return null;
   return { operation_id: value.operation_id, action: value.action,
     outcome: value.outcome as BrowserNavigationReceiptPayload['outcome'],
     error_code: typeof value.error_code === 'string' ? value.error_code : undefined,
-    effect_started: value.effect_started, completion: 'not_confirmed', association: 'unknown', observed_state };
+    effect_started: value.effect_started, completion: 'not_confirmed', association: 'not_correlated', observed_state };
 }
 function readTabList(value: unknown): BrowserTabPayload[] {
   if (!Array.isArray(value)) return [];

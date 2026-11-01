@@ -5,7 +5,7 @@ import { readAnswerPalace } from './browserPalaceState';
 import type { BrowserAnswerTab } from './browserAnswerModel';
 
 export interface BrowserAnswerPalaceViewState {
-  readonly state: PalaceStatus | 'unknown';
+  readonly state: PalaceStatus | 'loading';
   readonly receipt?: BrowserAnswerPalaceReceipt;
   readonly error: string;
   readonly busy: boolean;
@@ -104,7 +104,7 @@ export function useBrowserAnswerPalace({ activeAnswerId, tabs, browser, ensureRe
     void save(tab);
   }, [save]);
   const palaceFor = useCallback((answerId: string): BrowserAnswerPalaceViewState => ({
-    state: errors.has(answerId) ? 'failed' : results.get(answerId)?.state ?? 'unknown', receipt: errors.has(answerId) ? undefined : results.get(answerId)?.receipt,
+    state: errors.has(answerId) ? 'failed' : results.get(answerId)?.state ?? 'loading', receipt: errors.has(answerId) ? undefined : results.get(answerId)?.receipt,
     error: errors.get(answerId) || results.get(answerId)?.error || '', busy: busy.has(answerId),
   }), [busy, errors, results]);
   return { palaceFor, saveSelected };

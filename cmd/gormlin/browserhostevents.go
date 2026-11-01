@@ -1,6 +1,8 @@
 package main
 
 import (
+	"strconv"
+
 	"github.com/jeffpierce/gormlin/internal/browser/cef"
 	browsertools "github.com/jeffpierce/gormlin/internal/tools/browser"
 )
@@ -28,6 +30,6 @@ func hostEventKind(k cef.EventKind) string {
 	case cef.EventLoadStart:
 		return browsertools.HostEventLoadStart
 	default:
-		return "UNKNOWN"
+		return "EVENT_" + strconv.Itoa(int(k))
 	}
 }

@@ -264,7 +264,7 @@ func (h *Host) Shutdown(ctx context.Context) error {
 
 	count, err := waitForCEFChildProcesses(ctx, uint32(os.Getpid()))
 	if err != nil {
-		h.log.Warn("cef.shutdown.process_check_failed", "module", moduleBrowser, "receipt", true, "orphan_children", "unknown", "observed_children", count, "error", err)
+		h.log.Warn("cef.shutdown.process_check_failed", "module", moduleBrowser, "receipt", true, "orphan_children", "failed", "observed_children", count, "error", err)
 	} else if count != 0 {
 		h.log.Warn("cef.shutdown.process_check", "module", moduleBrowser, "receipt", true, "orphan_children", count)
 	} else {

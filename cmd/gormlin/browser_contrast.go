@@ -68,7 +68,7 @@ func (d cefDOM) MeasureContrast(ctx context.Context, selector string, expected *
 	}
 	result := dom.ContrastRead{Context: nativeContext, URL: snap.URL, Title: snap.Title,
 		ObservedAt: time.Now().UTC().Format(time.RFC3339Nano), Selector: selector,
-		Status: "unknown", Foreground: snap.Foreground, TabID: scope.tabID,
+		Status: "partial", Foreground: snap.Foreground, TabID: scope.tabID,
 		TargetID: scope.targetID, Generation: scope.generation,
 		Revision: settledScope.revision, StartRevision: scope.revision,
 		DocumentRevision: scope.documentRevision}

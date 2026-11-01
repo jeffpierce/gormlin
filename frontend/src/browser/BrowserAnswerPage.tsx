@@ -16,7 +16,9 @@ function presentationState(value: string): PresentationState {
   if (['failed', 'error'].includes(normalized)) return stateFor('failed');
   if (['cancelled', 'canceled'].includes(normalized)) return stateFor('cancelled');
   if (normalized === 'unavailable') return stateFor('unavailable');
-  return stateFor('unknown');
+  if (normalized === 'loading') return stateFor('loading');
+  if (['interrupted', 'uncertain'].includes(normalized)) return stateFor('failed');
+  return stateFor('no-data');
 }
 function palaceStatusText(state: string, error: string, database: string, memoryId?: number): string {
   if (error !== '') return error;
@@ -24,7 +26,7 @@ function palaceStatusText(state: string, error: string, database: string, memory
   if (state === 'pending') return 'Palace save is pending. Retry to reconcile.';
   if (state === 'failed') return 'Palace save failed. Retry is available.';
   if (state === 'unavailable') return 'Palace saving is unavailable.';
-  if (state === 'unknown') return 'Palace save status has not been observed yet.';
+  if (state === 'loading') return 'Reading palace save status…';
   return 'Not saved to palace.';
 }
 function primeStatusText(status: string, error: string, operationId: string, operationState: string, destination: string): string {
@@ -32,9 +34,9 @@ function primeStatusText(status: string, error: string, operationId: string, ope
   if (status === 'sent') return `Admitted to conversation ${destination}. Operation ${operationId}: ${operationState || 'outcome not observed'}.`;
   if (status === 'preparing') return 'Preparing the exact retained answer for prime…';
   if (status === 'sending') return 'Sending to prime’s chat…';
-  if (status === 'uncertain') return 'Send acceptance is uncertain. Recheck before trying again.';
+  if (status === 'interrupted') return 'Send was interrupted before its acceptance was observed. Recheck before trying again.';
   if (status === 'ready' || status === 'not_sent') return 'Not sent to prime’s chat.';
-  if (status === 'unknown') return 'Send status has not been observed yet.';
+  if (status === 'loading') return 'Reading send status…';
   return 'Prime send is unavailable.';
 }
 function timeLabel(value: string): string {
@@ -67,8 +69,8 @@ export function BrowserAnswerPage({ answer, onFollowUp, followUpDisabled, onOpen
   const saveToPalace = (): void => { if (!palaceDisabled) answer.onSaveToPalace(); };
   const primeSent = answer.prime.status === 'sent';
   const primeDisabled = !completed || !hasText || answer.prime.busy || primeSent || answer.prime.status === 'unavailable';
-  const primeLabel = primeSent ? "Sent to prime’s chat" : answer.prime.busy ? (answer.prime.status === 'preparing' ? 'Preparing send…' : answer.prime.status === 'sending' ? 'Sending to prime’s chat…' : 'Checking send…') : answer.prime.status === 'uncertain' ? 'Recheck send' : answer.prime.status === 'failed' ? 'Retry send to prime’s chat' : 'Send to prime’s chat';
-  const sendToPrime = (): void => { if (!primeDisabled) (answer.prime.status === 'uncertain' ? answer.onRetryPrime : answer.onSendToPrime)(); };
+  const primeLabel = primeSent ? "Sent to prime’s chat" : answer.prime.busy ? (answer.prime.status === 'preparing' ? 'Preparing send…' : answer.prime.status === 'sending' ? 'Sending to prime’s chat…' : 'Checking send…') : answer.prime.status === 'interrupted' ? 'Recheck send' : answer.prime.status === 'failed' ? 'Retry send to prime’s chat' : 'Send to prime’s chat';
+  const sendToPrime = (): void => { if (!primeDisabled) (answer.prime.status === 'interrupted' ? answer.onRetryPrime : answer.onSendToPrime)(); };
   return <article className="browser-answer-page" aria-label="Generated answer"
     data-context-menu-message-id={answer.answerId} data-context-menu-markdown={answer.text}
     data-context-menu-failed="false">
@@ -86,7 +88,7 @@ export function BrowserAnswerPage({ answer, onFollowUp, followUpDisabled, onOpen
       </div>
       {sources.length > 0 && <section className="browser-answer-page__sources" aria-labelledby="browser-answer-sources"><div className="browser-answer-page__sources-heading"><span id="browser-answer-sources">SOURCES</span><span aria-hidden="true" /></div><ol>{sources.map((link, index) => <li key={link.href}><span>{index + 1}</span><span className="browser-answer-page__source-title">{link.label}</span><small>{hostLabel(link.href)}</small>{sourceOpen(link.href, index + 1, link.label, onOpenLink)}</li>)}</ol></section>}
       <div className="browser-answer-page__actions"><button type="button" className="browser-answer-page__action-primary" aria-disabled={primeDisabled || undefined} onClick={sendToPrime} title={!completed ? 'Send is available after the answer completes.' : undefined}><span>{primeLabel}</span></button>{primeSent && <button type="button" className="browser-answer-page__action-secondary" onClick={answer.onOpenPrime}><span>Open prime’s chat</span></button>}<button type="button" className="browser-answer-page__action-secondary" aria-disabled={palaceDisabled || undefined} onClick={saveToPalace} title={!completed ? 'Save is available after the answer completes.' : palaceUnavailable ? 'Palace saving is unavailable.' : undefined}><span>{palaceLabel}</span></button><button type="button" className="browser-answer-page__action-secondary" onClick={() => { if (!followUpDisabled) onFollowUp(); }} aria-disabled={followUpDisabled || undefined} title={followUpDisabled ? "Follow-up unavailable until browser input and the exact answer conversation are available" : undefined}><span>Ask a follow-up</span></button><button type="button" className="browser-answer-page__action-secondary" onClick={back}><span>Back to page</span></button>{answer.retryLabel !== '' && <button type="button" className="browser-answer-page__action-secondary" onClick={answer.onRetry}><span>{answer.retryLabel}</span></button>}</div>
-      <div className="browser-answer-page__prime-status" role="status" aria-live="polite"><StatusIndicator state={stateFor(answer.prime.status === 'unknown' || answer.prime.status === 'uncertain' ? 'unknown' : answer.prime.status === 'sent' ? 'accepted' : answer.prime.status === 'failed' ? 'failed' : answer.prime.status === 'unavailable' ? 'unavailable' : answer.prime.status === 'preparing' || answer.prime.status === 'sending' ? 'pending' : 'empty')} /><span>{primeStatusText(answer.prime.status, answer.prime.error, answer.prime.operationId, answer.prime.operationState, answer.prime.destination?.conversation_id ?? '')}</span></div>
+      <div className="browser-answer-page__prime-status" role="status" aria-live="polite"><StatusIndicator state={stateFor(answer.prime.status === 'loading' ? 'loading' : answer.prime.status === 'interrupted' ? 'failed' : answer.prime.status === 'sent' ? 'accepted' : answer.prime.status === 'failed' ? 'failed' : answer.prime.status === 'unavailable' ? 'unavailable' : answer.prime.status === 'preparing' || answer.prime.status === 'sending' ? 'pending' : 'empty')} /><span>{primeStatusText(answer.prime.status, answer.prime.error, answer.prime.operationId, answer.prime.operationState, answer.prime.destination?.conversation_id ?? '')}</span></div>
       <div className="browser-answer-page__palace-status" role="status" aria-live="polite"><StatusIndicator state={stateFor(answer.palace.state === 'unsaved' ? 'empty' : answer.palace.state)} /><span>{palaceStatusText(answer.palace.state, answer.palace.error, answer.palace.receipt?.database ?? '', answer.palace.receipt?.memory_id)}</span></div>
     </div>
   </article>;

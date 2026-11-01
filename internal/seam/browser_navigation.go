@@ -22,7 +22,7 @@ type BrowserObservation struct {
 }
 
 // BrowserNavigationReceipt settles only native command dispatch. CEF 126 does
-// not supply a host-command token in load callbacks; association stays unknown.
+// not supply a host-command token in load callbacks; association stays not_correlated.
 type BrowserNavigationReceipt struct {
 	OperationID              OpaqueID           `json:"operation_id"`
 	ParentOperationID        OpaqueID           `json:"parent_operation_id,omitempty"`

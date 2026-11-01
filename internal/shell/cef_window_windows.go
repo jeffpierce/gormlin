@@ -13,11 +13,13 @@ import (
 type WindowState string
 
 const (
-	WindowStateUnknown   WindowState = "unknown"
-	WindowStateNormal    WindowState = "normal"
-	WindowStateMinimized WindowState = "minimized"
-	WindowStateMaximized WindowState = "maximized"
-	WindowStateClosed    WindowState = "closed"
+	WindowStateUnavailable WindowState = "unavailable"
+	WindowStateFailed      WindowState = "failed"
+	WindowStateUnsupported WindowState = "unsupported"
+	WindowStateNormal      WindowState = "normal"
+	WindowStateMinimized   WindowState = "minimized"
+	WindowStateMaximized   WindowState = "maximized"
+	WindowStateClosed      WindowState = "closed"
 )
 
 type WindowStateError struct {
@@ -52,14 +54,14 @@ func (s *Shell) Close() error    { return s.cefViewsWindowAction("close", Window
 
 func (s *Shell) ReadState() (WindowState, error) {
 	if s == nil {
-		return WindowStateUnknown, &WindowStateError{Operation: "read_state", Observed: WindowStateUnknown, Cause: errWindowStateGone}
+		return WindowStateUnavailable, &WindowStateError{Operation: "read_state", Observed: WindowStateUnavailable, Cause: errWindowStateGone}
 	}
 	return s.readCEFViewsWindowState()
 }
 
 // CEF Views owns document drag regions; there is no second Win32 move host.
 func (s *Shell) BeginMove() error {
-	return &WindowStateError{Operation: "begin_move", Observed: WindowStateUnknown,
+	return &WindowStateError{Operation: "begin_move", Observed: WindowStateUnsupported,
 		Cause: fmt.Errorf("CEF Views uses document draggable regions")}
 }
 

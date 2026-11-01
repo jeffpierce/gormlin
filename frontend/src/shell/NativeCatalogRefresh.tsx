@@ -134,7 +134,7 @@ export function NativeCatalogRefresh({ client, ready, selectedBinding, selectedR
   if (query === null) return null;
   const refresh = currentOffer?.refresh;
   const state = error !== null ? stateFor('failed') : busy !== null ? stateFor('loading')
-    : currentOffer === null ? stateFor('unknown')
+    : currentOffer === null ? stateFor('no-data')
       : currentOffer.pending_stale === true ? stateFor('stale')
       : refresh?.state === 'pending' ? stateFor('pending') : refresh?.state === 'consumed' ? stateFor('accepted')
         : refresh?.state === 'cancelled' || refresh?.state === 'superseded' ? stateFor('cancelled')

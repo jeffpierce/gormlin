@@ -46,9 +46,9 @@ type darwinCEFChildCheck struct {
 }
 
 // waitForCEFChildProcesses observes direct helper children after CEF shutdown.
-// A failed ps read is unknown, never silently counted as zero.
+// A failed ps read is status "failed", never silently counted as zero.
 func waitForCEFChildProcesses(ctx context.Context, parentPID uint32) (darwinCEFChildCheck, error) {
-	check := darwinCEFChildCheck{Status: "unknown"}
+	check := darwinCEFChildCheck{Status: "pending"}
 	settle, cancel := context.WithTimeout(ctx, darwinCEFChildSettleWindow)
 	defer cancel()
 	started := time.Now()
@@ -63,6 +63,7 @@ func waitForCEFChildProcesses(ctx context.Context, parentPID uint32) (darwinCEFC
 		check.Final = scan
 		check.SettleMS = time.Since(started).Milliseconds()
 		if err != nil {
+			check.Status = "failed"
 			return check, err
 		}
 		if scan.Live == 0 {

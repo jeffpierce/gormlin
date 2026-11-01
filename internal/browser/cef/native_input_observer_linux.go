@@ -62,7 +62,7 @@ func goCefNativeInputObserved(handle C.int, contextKind C.int, phase C.int) {
 			break
 		}
 	}
-	contextName := "unknown"
+	contextName := rawCode("context_kind", int(contextKind))
 	switch int(contextKind) {
 	case 1:
 		contextName = "content"

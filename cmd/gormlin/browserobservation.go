@@ -130,7 +130,7 @@ func (b *browserWiring) observeNativeNavigation(ev cef.Event) {
 		"native_request_id", strconv.FormatUint(n.RequestID, 10),
 		"request_status", n.Status, "native_http_status", n.HTTPStatus,
 		"http_status_observed", n.HTTPStatus > 0,
-		"truncated", n.Truncated, "association", "unknown")
+		"truncated", n.Truncated, "association", "not_correlated")
 	b.postState()
 }
 

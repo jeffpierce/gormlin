@@ -134,7 +134,7 @@ func issueSummary(issues []config.FileIssue, limit int) string {
 
 func revisionText(revision *uint64) string {
 	if revision == nil {
-		return "unknown"
+		return "unavailable"
 	}
 	return fmt.Sprint(*revision)
 }

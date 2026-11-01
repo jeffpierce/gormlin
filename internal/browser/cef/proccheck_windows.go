@@ -26,7 +26,7 @@ const (
 // countCEFChildProcesses observes direct children of pid whose full executable
 // identity matches this process. It does not terminate, signal, or otherwise
 // modify any process. Query failures are returned so callers can report the
-// result as unknown rather than silently treating it as zero.
+// result as failed rather than silently treating it as zero.
 func countCEFChildProcesses(ctx context.Context, pid uint32) (int, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err

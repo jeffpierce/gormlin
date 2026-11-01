@@ -89,7 +89,7 @@ func nativePhase(v C.int) NativeNavigationPhase {
 	case C.SHIM_NAV_ADDRESS_CHANGE:
 		return NativeAddressChange
 	default:
-		return "unknown"
+		return NativeNavigationPhase(rawCode("native_phase", int(v)))
 	}
 }
 
