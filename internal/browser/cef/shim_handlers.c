@@ -168,6 +168,7 @@ static void CEF_CALLBACK on_load_end(cef_load_handler_t* self,
   if (frame == NULL || !frame->is_main(frame)) return;
   int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
   if (h != 0) shim_emit_event(h, SHIM_EV_LOADEND, NULL, httpStatusCode);
+  if (h != 0) shim_ext_load_end(browser, frame, h);
 }
 
 static void CEF_CALLBACK on_load_start(cef_load_handler_t* self,
@@ -256,6 +257,7 @@ void shim_client_init(void) {
   shim_views_install_drag_handler(g_client);
   shim_context_menu_install(g_client);
   shim_shell_permission_install(g_client);
+  shim_ext_dialog_install(g_client);
 #if defined(__APPLE__)
   shim_mac_content_focus_install(g_client);
 #endif
