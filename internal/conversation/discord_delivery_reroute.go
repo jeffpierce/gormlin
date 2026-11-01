@@ -28,6 +28,13 @@ func (s *Store) rerouteDiscordDelivery(ctx context.Context, endpoint seam.Surfac
 	}
 	oldKey := discordCursorKey{original.EndpointID, original.Destination.IntegrationID, original.ConversationID, original.Destination.BindingRev}
 	oldCursor := st.cursors[oldKey]
+	if oldCursor == nil && rec.resumed && rec.final {
+		// A reply held at boot is a finished one, so the sequence its line
+		// recorded is exactly where the replacement destination continues.
+		oldCursor = &discordCursor{attachment: original.AttachmentID, start: original.ThroughSequence, through: original.ThroughSequence}
+		s.log.Info("conversation.discord.reroute_cursor_from_transcript", "module", "conversation", "delivery_id", deliveryID,
+			"conversation_id", original.ConversationID, "through_sequence", original.ThroughSequence, "binding_revision", original.Destination.BindingRev)
+	}
 	if oldCursor == nil {
 		return out, admissionProtocol("discord_reroute_cursor_missing", "The original Discord delivery cursor is unavailable, so the output cannot be safely rerouted.")
 	}

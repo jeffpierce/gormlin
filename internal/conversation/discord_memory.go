@@ -54,6 +54,10 @@ type discordRecord struct {
 	// of a rebuilt row's last sending line.
 	final  bool
 	nonces []string
+	// resumed marks a row rebuilt at boot and then held for a re-send: it
+	// has no in-process cursor, but its transcript line names the sequence its
+	// finished reply ends at, which is where a reroute continues from.
+	resumed bool
 }
 
 type discordMemory struct {

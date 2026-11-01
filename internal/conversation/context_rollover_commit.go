@@ -71,6 +71,7 @@ func (s *Store) CommitContextRollover(ctx context.Context, commandID seam.Opaque
 				if _, err = completeRolloverSuccessor(ctx, files, fact); err != nil {
 					return seam.ContextRollover{}, err
 				}
+				s.finishRolloverLive(start, view.Predecessor.ConversationID, view.Successor.ConversationID)
 			}
 		}
 		return view, nil
@@ -115,16 +116,26 @@ func (s *Store) CommitContextRollover(ctx context.Context, commandID seam.Opaque
 			"successor_conversation_id", successor.ConversationID, "cause", err.Error())
 		return seam.ContextRollover{}, err
 	}
-	if start.Attachment.AttachmentID != "" {
-		copyRolloverPresentation(start.Attachment, successor.ConversationID)
-	}
-	s.MovePendingInbox(current.ConversationID, successor.ConversationID)
+	s.finishRolloverLive(start, current.ConversationID, successor.ConversationID)
 	hub.mu.Lock()
 	hub.catalogRev++ // the successor is a listed conversation only now
 	hub.mu.Unlock()
 	s.log.Info("conversation.context_rollover.committed", "module", "conversation", "command_id", commandID,
 		"predecessor_conversation_id", current.ConversationID, "successor_conversation_id", successor.ConversationID, "source_operation_id", start.SourceOperationID)
 	return view, nil
+}
+
+// finishRolloverLive does the two successor steps that exist only in this
+// process: the tab's pin and mute, and the move of still-pending inbox items.
+// Neither has a durable copy to rebuild (presentation is per endpoint of this
+// process, and a pending item is re-derived by its producer, which follows the
+// committed rollover chain), so a retried commit runs them again. Both are
+// idempotent.
+func (s *Store) finishRolloverLive(start seam.ContextRolloverStart, predecessor, successor seam.OpaqueID) {
+	if start.Attachment.AttachmentID != "" && hub.presentationOf(start.Attachment.Endpoint, successor).revision == 0 {
+		copyRolloverPresentation(start.Attachment, successor)
+	}
+	s.MovePendingInbox(predecessor, successor)
 }
 
 func rolloverHeadFence(ctx context.Context, start seam.ContextRolloverStart, current seam.ConversationCoordinate) error {
