@@ -21,6 +21,7 @@ static void CEF_CALLBACK request_context_initialized(
       (context_readiness_handler_t*)self;
   unsigned int bit = ready_bit(handler->kind);
   if (bit == 0) return;
+  if (request_context != NULL && handler->kind == 1) shim_profile_prefs_apply(request_context);
   __atomic_fetch_or(&g_context_readiness,
                     request_context != NULL ? bit : bit << 2,
                     __ATOMIC_RELEASE);

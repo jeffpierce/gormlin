@@ -160,10 +160,26 @@ printf 'Bundle build: %s (%s), identity %s\n' \
     "$(plutil -extract CFBundleVersion raw "$contents/Info.plist")" \
     "$(plutil -extract GormlinBuildIdentity raw "$contents/Info.plist")"
 
-# Ad-hoc sign nested code from the inside out so macOS seals the completed
-# bundle resources. This is a local developer build, not a Developer ID build.
+# Sign nested code from the inside out so macOS seals the completed bundle
+# resources. GORMLIN_MACOS_SIGN_IDENTITY names a Developer ID Application
+# identity (for example "Developer ID Application: Name (TEAMID)"). A stable
+# identity keeps the Keychain item that protects the browser profile readable
+# across rebuilds, so Chromium prompts once and the real Keychain is used. With
+# no identity the build is ad-hoc signed: the Keychain grants do not survive a
+# rebuild, so run such a build with --browser-mock-keychain (the cef.host.start
+# receipt reports it).
+sign_identity=${GORMLIN_MACOS_SIGN_IDENTITY:-}
+if [ -n "$sign_identity" ]; then
+    printf 'Signing with identity: %s\n' "$sign_identity"
+else
+    printf 'GORMLIN_MACOS_SIGN_IDENTITY is not set: ad-hoc signing; run this build with --browser-mock-keychain\n'
+fi
 sign_code() {
-    codesign --force --sign - --timestamp=none "$1"
+    if [ -n "$sign_identity" ]; then
+        codesign --force --sign "$sign_identity" --timestamp "$1"
+    else
+        codesign --force --sign - --timestamp=none "$1"
+    fi
 }
 cef_framework="$contents/Frameworks/Chromium Embedded Framework.framework"
 # Sign whatever dylibs the pinned CEF framework ships. The set changes across

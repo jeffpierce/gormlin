@@ -20,6 +20,8 @@ void shim_core_load_optional(HMODULE m) {
       GetProcAddress(m, "cef_display_get_primary");
   p_cef_dictionary_value_create = (cef_dictionary_value_t* (*)(void))(void*)
       GetProcAddress(m, "cef_dictionary_value_create");
+  p_cef_value_create = (cef_value_t* (*)(void))(void*)
+      GetProcAddress(m, "cef_value_create");
   p_cef_string_list_alloc = (fp_string_list_alloc_t)(void*)
       GetProcAddress(m, "cef_string_list_alloc");
   p_cef_string_list_append = (fp_string_list_append_t)(void*)

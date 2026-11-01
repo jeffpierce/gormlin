@@ -53,8 +53,10 @@ func (h *Host) waitRequestContexts(parent context.Context) error {
 			return fmt.Errorf("cef: request-context initialization callback reported a nil context: ready_mask=0x%02x", state)
 		}
 		if state&requestContextReadyMask == requestContextReadyMask {
+			reauth, reauthCause := profileReauth()
 			h.log.Info("cef.request_contexts.ready", "module", moduleBrowser,
 				"receipt", true, "content_ready", true, "shell_ready", true,
+				"password_reauth", reauth, "password_reauth_cause", reauthCause,
 				"wait_ms", time.Since(started).Milliseconds())
 			return nil
 		}
