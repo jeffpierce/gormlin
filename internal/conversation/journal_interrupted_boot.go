@@ -1,6 +1,9 @@
 package conversation
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // SettleInterruptedDispatches is the boot-time chat sweep. Operations live in
 // process only, so a restart leaves none active, except those an open policy
@@ -24,6 +27,7 @@ func (s *Store) SettleInterruptedDispatches(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	started := time.Now()
 	err = s.rebuildPolicyHolds(ctx, files)
 	if err != nil {
 		return err
@@ -38,6 +42,7 @@ func (s *Store) SettleInterruptedDispatches(ctx context.Context) error {
 		return err
 	}
 	s.admissionSweepDone.Store(true)
+	files.notePass("interrupted_turns", started, 0)
 	s.log.Info("conversation receipt", "module", "conversation", "receipt", true, "stage", "interrupted-turns-settled",
 		"settled", settled, "failed_transcripts", failed, "outcome", "interrupted")
 	return nil

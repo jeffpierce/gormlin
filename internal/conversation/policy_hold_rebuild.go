@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"sort"
 	"time"
 
@@ -18,8 +17,6 @@ const (
 	maxHoldRebuildFiles       = 20000
 	maxHoldFactsPerConversion = 20000
 )
-
-var policyHoldMarker = []byte(`"fact":"` + factPolicyHold + `"`)
 
 type interruptedStop struct{ Type, Message string }
 
@@ -54,12 +51,7 @@ func (s *Store) rebuildPolicyHolds(ctx context.Context, files *TranscriptFiles) 
 		if err = ctx.Err(); err != nil {
 			return err
 		}
-		path, _, pathErr := files.path(id)
-		if pathErr != nil {
-			failed = errors.Join(failed, pathErr)
-			continue
-		}
-		has, scanErr := fileContains(filepath.Clean(path), policyHoldMarker)
+		has, scanErr := files.hasFact(id, factPolicyHold)
 		if scanErr == nil && has {
 			scanErr = s.rebuildConversationHolds(ctx, files, id)
 		}

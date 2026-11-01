@@ -1,10 +1,9 @@
 package conversation
 
 import (
-	"bytes"
 	"context"
-	"os"
 	"sort"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -30,18 +29,19 @@ type rolloverFact struct {
 // rebuildCommittedRollovers refills the context hub's rollover books from the
 // rollover facts of the transcripts in files, logging one receipt line.
 func (s *Store) rebuildCommittedRollovers(ctx context.Context, files *TranscriptFiles) error {
+	started := time.Now()
 	ids, err := files.ConversationIDs(ctx)
 	if err != nil {
 		return err
 	}
+	defer func() { files.notePass("rollovers", started, len(ids)) }()
 	var facts []rolloverFact
 	for _, id := range ids {
-		path, _, pathErr := files.path(id)
-		if pathErr != nil {
-			continue
+		has, hasErr := files.hasFact(id, factRollover)
+		if hasErr != nil {
+			return hasErr
 		}
-		raw, readErr := os.ReadFile(path)
-		if readErr != nil || !bytes.Contains(raw, []byte(`"fact":"`+factRollover+`"`)) {
+		if !has {
 			continue
 		}
 		var fact rolloverFact

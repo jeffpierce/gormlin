@@ -1,17 +1,12 @@
 package conversation
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -20,8 +15,6 @@ import (
 
 // maxAdmissionSweepFiles bounds the transcript files one boot sweep reads.
 const maxAdmissionSweepFiles = 20000
-
-var admissionMarker = []byte(`"kind":"admission"`)
 
 // SettleUnfinishedAdmissions closes every operation that has an admission line
 // but no result line and no committed user message: the process stopped during
@@ -52,7 +45,7 @@ func (f *TranscriptFiles) SettleUnfinishedAdmissions(ctx context.Context, inProc
 			continue
 		}
 		scanned++
-		hasAdmission, scanErr := fileHasAdmission(filepath.Join(f.root, name))
+		hasAdmission, scanErr := f.hasLine(string(raw), func(l transcriptFileLine) bool { return l.Kind == "admission" })
 		if scanErr == nil && hasAdmission {
 			var n int
 			n, scanErr = f.settleConversationAdmissions(ctx, string(raw), inProcess)
@@ -65,30 +58,6 @@ func (f *TranscriptFiles) SettleUnfinishedAdmissions(ctx context.Context, inProc
 		}
 	}
 	return settled, failed, nil
-}
-
-func fileHasAdmission(path string) (bool, error) { return fileContains(path, admissionMarker) }
-
-// fileContains reports whether any transcript line holds the marker bytes.
-func fileContains(path string, marker []byte) (bool, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return false, err
-	}
-	defer file.Close()
-	reader := bufio.NewReaderSize(file, 1<<16)
-	for {
-		line, oversize, readErr := readBoundedLine(reader)
-		if !oversize && bytes.Contains(line, marker) {
-			return true, nil
-		}
-		if readErr != nil {
-			if errors.Is(readErr, io.EOF) {
-				return false, nil
-			}
-			return false, readErr
-		}
-	}
 }
 
 func (f *TranscriptFiles) settleConversationAdmissions(ctx context.Context, conversationID string, inProcess func(string) bool) (int, error) {
