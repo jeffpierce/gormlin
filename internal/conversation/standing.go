@@ -59,12 +59,19 @@ func (s *Store) EnsureStandingRoute(ctx context.Context) (seam.StandingRoute, er
 func ensureRoute(ctx context.Context) (seam.StandingRoute, bool, error) {
 	standingMu.Lock()
 	defer standingMu.Unlock()
+	var gone seam.OpaqueID
 	if existing, err := hub.route(StandingAgentID); err == nil {
 		r, routeErr := readStandingRoute(ctx)
-		if routeErr != nil {
-			return seam.StandingRoute{}, false, fmt.Errorf("conversation: standing route %s names a missing conversation %s: %w", existing.id, existing.conversation, routeErr)
+		if routeErr == nil {
+			return r, false, nil
 		}
-		return r, false, nil
+		var typed seam.TypedError
+		if !errors.As(routeErr, &typed) || typed.Code != seam.CodeConversationMissing {
+			return seam.StandingRoute{}, false, fmt.Errorf("conversation: standing route %s: %w", existing.id, routeErr)
+		}
+		// The routed transcript is not in this data root, so the route names
+		// nothing: Main starts over exactly as on a first boot, and says so.
+		gone = existing.conversation
 	} else if !errors.Is(err, errNotFound) {
 		return seam.StandingRoute{}, false, err
 	}
@@ -74,6 +81,10 @@ func ensureRoute(ctx context.Context) (seam.StandingRoute, bool, error) {
 	}
 	if _, _, err = hub.setRoute(StandingAgentID, root.ConversationID); err != nil {
 		return seam.StandingRoute{}, false, err
+	}
+	if gone != "" {
+		slog.Default().Info("conversation: standing route target missing; new Main started", "module", "conversation", "receipt", true,
+			"standing_agent_id", StandingAgentID, "missing_conversation_id", gone, "conversation_id", root.ConversationID)
 	}
 	r, err := readStandingRoute(ctx)
 	return r, true, err
