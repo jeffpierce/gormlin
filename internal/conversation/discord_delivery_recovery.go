@@ -73,10 +73,11 @@ func (s *Store) recoverSendingDelivery(ctx context.Context, files *TranscriptFil
 			}
 		}
 		rec.delivery.Chunks, rec.delivery.Status, rec.delivery.Cause, rec.delivery.UpdatedAt = chunks, "pending", resend, now
-		rec.rebuilt = false
+		rec.rebuilt, rec.resumed = false, true
 		st.mu.Unlock()
 		s.log.Info("conversation.discord.delivery_resend_held", "module", "conversation", "receipt", true, "delivery_id", id,
-			"conversation_id", delivery.ConversationID, "operation_id", delivery.OperationID, "chunk_count", len(chunks))
+			"conversation_id", delivery.ConversationID, "operation_id", delivery.OperationID, "chunk_count", len(chunks),
+			"integration_id", delivery.Destination.IntegrationID, "binding_revision", delivery.Destination.BindingRev)
 		return
 	}
 	if err := appendDiscordAttemptLine(delivery, delivery.AttemptID, "interrupted", cause); err != nil {
