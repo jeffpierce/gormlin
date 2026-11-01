@@ -57,6 +57,22 @@ func (s *Store) CommitContextRollover(ctx context.Context, commandID seam.Opaque
 		return seam.ContextRollover{}, catalogError(seam.CodeConversationMissing, "context_rollover_intent_missing", "The rollover intent is unavailable.")
 	}
 	if view.Phase == "committed" {
+		// A retry after a commit whose successor facts did not all land
+		// finishes that successor; a finished one is untouched.
+		if view.Successor != nil {
+			files, err := settledFiles(s.transcriptFiles)
+			if err != nil {
+				return seam.ContextRollover{}, err
+			}
+			var fact rolloverFact
+			if found, err := files.ReadFact(ctx, string(view.Successor.ConversationID), factRollover, &fact); err != nil {
+				return seam.ContextRollover{}, err
+			} else if found && fact.Title != "" {
+				if _, err = completeRolloverSuccessor(ctx, files, fact); err != nil {
+					return seam.ContextRollover{}, err
+				}
+			}
+		}
 		return view, nil
 	}
 	if view.Phase != "handoff_ready" {
@@ -73,27 +89,17 @@ func (s *Store) CommitContextRollover(ctx context.Context, commandID seam.Opaque
 	if err != nil {
 		return seam.ContextRollover{}, err
 	}
-	successor, err := createRootWithTitleSource(ctx, current.StandingAgentID, facts.Title+" (continued)", facts.TitleSource)
-	if err != nil {
-		return seam.ContextRollover{}, err
-	}
-	if err = copyRolloverWorkspace(ctx, current.ConversationID, successor.ConversationID); err != nil {
-		return seam.ContextRollover{}, err
-	}
-	if _, err = copyModelChoice(ctx, current.ConversationID, successor.ConversationID); err != nil {
-		return seam.ContextRollover{}, err
-	}
-	if start.Attachment.AttachmentID != "" {
-		copyRolloverPresentation(start.Attachment, successor.ConversationID)
-	}
-	s.MovePendingInbox(current.ConversationID, successor.ConversationID)
-	committed := view
-	committed.Phase, committed.Successor, committed.Predecessor, committed.UpdatedAt = "committed", &successor, current, time.Now().UTC()
 	files, err := settledFiles(s.transcriptFiles)
 	if err != nil {
 		return seam.ContextRollover{}, err
 	}
-	if err = files.AppendFact(ctx, string(successor.ConversationID), factRollover, rolloverFact{View: committed, Start: start}); err != nil {
+	// The rollover fact is the first line of the successor's file: the
+	// successor, its model choice and its workspace exist only after it.
+	successor := seam.ConversationCoordinate{ConversationID: seam.NewOpaqueID(), StandingAgentID: current.StandingAgentID, HeadID: seam.NewOpaqueID()}
+	committed := view
+	committed.Phase, committed.Successor, committed.Predecessor, committed.UpdatedAt = "committed", &successor, current, time.Now().UTC()
+	fact := rolloverFact{View: committed, Start: start, Title: facts.Title + " (continued)", TitleSource: facts.TitleSource}
+	if err = files.AppendFact(ctx, string(successor.ConversationID), factRollover, fact); err != nil {
 		s.log.Error("conversation.context_rollover.fact_failed", "module", "conversation", "command_id", commandID,
 			"successor_conversation_id", successor.ConversationID, "cause", err.Error())
 		return seam.ContextRollover{}, err
@@ -103,6 +109,18 @@ func (s *Store) CommitContextRollover(ctx context.Context, commandID seam.Opaque
 	view = committed
 	hub.bootstraps[successor.ConversationID] = rolloverBootstrap{command: commandID, content: view.Bootstrap}
 	hub.catalogRev++
+	hub.mu.Unlock()
+	if _, err = completeRolloverSuccessor(ctx, files, fact); err != nil {
+		s.log.Error("conversation.context_rollover.successor_incomplete", "module", "conversation", "command_id", commandID,
+			"successor_conversation_id", successor.ConversationID, "cause", err.Error())
+		return seam.ContextRollover{}, err
+	}
+	if start.Attachment.AttachmentID != "" {
+		copyRolloverPresentation(start.Attachment, successor.ConversationID)
+	}
+	s.MovePendingInbox(current.ConversationID, successor.ConversationID)
+	hub.mu.Lock()
+	hub.catalogRev++ // the successor is a listed conversation only now
 	hub.mu.Unlock()
 	s.log.Info("conversation.context_rollover.committed", "module", "conversation", "command_id", commandID,
 		"predecessor_conversation_id", current.ConversationID, "successor_conversation_id", successor.ConversationID, "source_operation_id", start.SourceOperationID)

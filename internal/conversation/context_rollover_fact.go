@@ -11,7 +11,9 @@ import (
 
 // factRollover is written on a committed rollover's successor transcript. It
 // is the one durable copy of the predecessor-to-successor link, the bootstrap
-// the successor was seeded with and the Palace references. Rollovers that
+// the successor was seeded with and the Palace references. It is the first
+// line of the successor's file: nothing of the successor exists on disk before
+// the rollover is a transcript fact. Rollovers that
 // have not committed end with the process; a committed one is rebuilt from
 // this fact at boot.
 const factRollover = "rollover"
@@ -19,6 +21,10 @@ const factRollover = "rollover"
 type rolloverFact struct {
 	View  seam.ContextRollover      `json:"view"`
 	Start seam.ContextRolloverStart `json:"start"`
+	// Title and TitleSource are the successor's meta, so boot can finish a
+	// successor whose own facts did not land after this fact.
+	Title       string `json:"title,omitempty"`
+	TitleSource string `json:"title_source,omitempty"`
 }
 
 // rebuildCommittedRollovers refills the context hub's rollover books from the
@@ -44,6 +50,7 @@ func (s *Store) rebuildCommittedRollovers(ctx context.Context, files *Transcript
 			return factErr
 		}
 		if found && fact.View.Phase == "committed" && fact.View.Successor != nil {
+			s.settleRolloverSuccessor(ctx, files, fact)
 			facts = append(facts, fact)
 		}
 	}
