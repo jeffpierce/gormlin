@@ -9,7 +9,7 @@ import { TeamsMachineRow } from './TeamsMachineRow';
 import { TeamsReply, TeamsReplyDetails } from './TeamsReply';
 
 const deliveryState = (state: string): StateKind => state === 'accepted' ? 'accepted' : state === 'completed' ? 'completed' : state === 'failed' ? 'failed' : state === 'pending' ? 'pending' : state === 'held' ? 'holding' : 'failed';
-const deliveryExecutionState = (delivery: TeamsDelivery): StateKind => delivery.error === 'inbox_removed' ? 'cancelled' : delivery.execution_outcome === 'completed' ? 'completed' : delivery.execution_outcome === 'failed' ? 'failed' : delivery.execution_outcome === 'cancelled' ? 'cancelled' : delivery.execution_outcome === 'held' ? 'holding' : delivery.execution_outcome === 'interrupted' ? 'failed' : deliveryState(delivery.state);
+const deliveryExecutionState = (delivery: TeamsDelivery): StateKind => delivery.error === 'inbox_removed' ? 'cancelled' : delivery.execution_outcome === 'completed' ? 'completed' : delivery.execution_outcome === 'failed' ? 'failed' : delivery.execution_outcome === 'cancelled' ? 'cancelled' : delivery.execution_outcome === 'held' ? 'holding' : delivery.execution_outcome === 'interrupted' ? 'interrupted' : deliveryState(delivery.state);
 const deliveryExecutionLabel = (delivery: TeamsDelivery): string => {
   if (delivery.error === 'inbox_removed') return 'Removed before delivery';
   if (delivery.state === 'failed' && !delivery.operation_id) return `Delivery failed${delivery.error ? ` — ${delivery.error.replace(/_/g, ' ')}` : ''}`;

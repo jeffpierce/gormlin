@@ -20,9 +20,9 @@ const resultLabel = (state: string) => ({
   index_repair_available: 'index repair available', unresolved: 'unresolved', reverted: 'reverted',
   revert_repair_available: 'revert repair available',
 }[state] ?? state);
-const resultState = (state: string): 'completed' | 'failed' | 'running' | 'holding' => state === 'landed' || state === 'completed' || state === 'reverted'
+const resultState = (state: string): 'completed' | 'failed' | 'running' | 'holding' | 'interrupted' => state === 'landed' || state === 'completed' || state === 'reverted'
   ? 'completed' : state === 'failed' ? 'failed' : state === 'running' || state === 'pending' || state === 'ref_pending'
-    ? 'running' : state === 'interrupted' ? 'failed' : 'holding';
+    ? 'running' : state === 'interrupted' ? 'interrupted' : 'holding';
 const repositoryName = (repository: string) => repository.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || repository;
 
 export function ReviewRecoveryPanel({ client, proposal, runId, journal, onRefresh, onObservation }: { readonly client: HostClient; readonly proposal: ReviewProposal; readonly runId: string; readonly journal: ReviewCommandJournal; readonly onRefresh: () => void; readonly onObservation?: (value: ReviewRecovery) => void }) {

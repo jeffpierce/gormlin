@@ -14,7 +14,7 @@ const ACTION_LABEL: Record<ReviewJournalAction, string> = {
 function receiptState(entry: ReviewJournalEntry): PresentationState {
   const state = entry.receipt?.state;
   if (state === undefined) return stateFor('pending');
-  if (state === 'interrupted') return stateFor('failed');
+  if (state === 'interrupted') return stateFor('interrupted');
   if (state === 'partial') return stateFor('holding');
   if (state === 'failed') return stateFor('failed');
   if (state === 'completed' || state === 'launched' || state === 'reconciled') return stateFor('completed');

@@ -18,7 +18,7 @@ const messageOf = (error: unknown): string => {
 };
 function statusState(job: JobRecord): PresentationState {
   if (job.state === 'running') return stateFor('running'); if (job.state === 'accepted') return stateFor('accepted'); if (job.state === 'starting') return stateFor('creating');
-  if (job.outcome === 'succeeded') return stateFor('completed'); if (job.outcome === 'cancelled') return stateFor('cancelled'); if (job.outcome === 'failed') return stateFor('failed'); return job.outcome === 'interrupted' ? stateFor('failed') : stateFor('unavailable');
+  if (job.outcome === 'succeeded') return stateFor('completed'); if (job.outcome === 'cancelled') return stateFor('cancelled'); if (job.outcome === 'failed') return stateFor('failed'); return job.outcome === 'interrupted' ? stateFor('interrupted') : stateFor('unavailable');
 }
 function commandLabel(job: JobRecord): string { return job.command?.command || job.command?.executable || 'Command details unavailable'; }
 function decodeBase64(value: string): Uint8Array { const binary = atob(value); const bytes = new Uint8Array(binary.length); for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index); return bytes; }
