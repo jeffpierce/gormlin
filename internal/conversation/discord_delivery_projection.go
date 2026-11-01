@@ -153,19 +153,7 @@ func saveDiscordProjection(endpoint seam.SurfaceEndpoint, d seam.DiscordDestinat
 func createDiscordDelivery(endpoint seam.SurfaceEndpoint, d seam.DiscordDestination, conversationID seam.OpaqueID, p discordProjection) (seam.DiscordDelivery, error) {
 	p.Revision++
 	deliveryID := seam.NewOpaqueID()
-	content := p.Content
-	if p.Finished && content == "" {
-		content = "The message completed without a text response."
-	}
-	chunks := discordChunks(content, deliveryID)
-	for _, attachment := range p.Attachments {
-		label := attachment.Filename
-		if label == "" {
-			label = "file"
-		}
-		ordinal := len(chunks)
-		chunks = append(chunks, seam.DiscordRenderChunk{Ordinal: ordinal, Nonce: discordChunkNonce(deliveryID, ordinal), Content: "Attachment: " + label, Attachments: []seam.DiscordRenderAttachment{attachment}})
-	}
+	chunks := renderDiscordChunks(p.Content, p.Attachments, p.Finished, deliveryID)
 	now := time.Now().UTC()
 	delivery := seam.DiscordDelivery{DeliveryID: deliveryID, EndpointID: endpoint.EndpointID, AttachmentID: p.AttachmentID,
 		ConversationID: conversationID, FrameID: p.Frame.FrameID, Sequence: p.Frame.ConversationSequence,
@@ -176,10 +164,29 @@ func createDiscordDelivery(endpoint seam.SurfaceEndpoint, d seam.DiscordDestinat
 	}
 	st := discordState
 	st.mu.Lock()
-	st.deliveries[deliveryID] = &discordRecord{delivery: delivery, created: now}
+	st.deliveries[deliveryID] = &discordRecord{delivery: delivery, created: now, final: p.Finished}
 	st.mu.Unlock()
 	saveDiscordProjection(endpoint, d, conversationID, p)
 	return delivery, nil
+}
+
+// renderDiscordChunks is the one render of a reply into Discord messages: the
+// first delivery of a reply and the re-send after a restart (discord_resend.go)
+// both come through it, so the same reply gives the same chunks.
+func renderDiscordChunks(content string, attachments []seam.DiscordRenderAttachment, finished bool, deliveryID seam.OpaqueID) []seam.DiscordRenderChunk {
+	if finished && content == "" {
+		content = "The message completed without a text response."
+	}
+	chunks := discordChunks(content, deliveryID)
+	for _, attachment := range attachments {
+		label := attachment.Filename
+		if label == "" {
+			label = "file"
+		}
+		ordinal := len(chunks)
+		chunks = append(chunks, seam.DiscordRenderChunk{Ordinal: ordinal, Nonce: discordChunkNonce(deliveryID, ordinal), Content: "Attachment: " + label, Attachments: []seam.DiscordRenderAttachment{attachment}})
+	}
+	return chunks
 }
 
 func discordChunks(content string, deliveryID seam.OpaqueID) []seam.DiscordRenderChunk {

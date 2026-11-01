@@ -18,6 +18,12 @@ type discordAttemptLine struct {
 	discordDeliveredLine
 	State string `json:"state"`
 	Cause string `json:"cause,omitempty"`
+	// ChunkNonces and Final are set on a sending line: the nonces the creates
+	// go out with, and whether the delivery is the finished reply (which the
+	// transcript's result can render again). RemoteMessageIDs on that line are
+	// the messages the delivery edits in place.
+	ChunkNonces []string `json:"chunk_nonces,omitempty"`
+	Final       bool     `json:"final,omitempty"`
 }
 
 // appendDiscordAttemptLine makes a non-delivered attempt durable. It is
@@ -34,6 +40,27 @@ func appendDiscordAttemptLine(delivery seam.DiscordDelivery, attemptID seam.Opaq
 	}
 	slog.Info("discord delivery attempt line appended", "module", "conversation", "receipt", true, "delivery_id", delivery.DeliveryID,
 		"attempt_id", attemptID, "conversation_id", delivery.ConversationID, "state", state)
+	return nil
+}
+
+// appendDiscordSendingLine makes the start of a send durable before its first
+// REST create: the identity, the nonces and the messages it edits, never a
+// body.
+func appendDiscordSendingLine(delivery seam.DiscordDelivery, attemptID seam.OpaqueID, final bool) error {
+	files, err := settledFiles()
+	if err != nil {
+		return fmt.Errorf("conversation: record sending Discord attempt %s: %w", delivery.DeliveryID, err)
+	}
+	delivery.AttemptID = attemptID
+	line := discordAttemptLine{discordDeliveredLine: newDiscordDeliveredLine(delivery, delivery.RemoteMessageIDs), State: "sending", Final: final}
+	for _, chunk := range delivery.Chunks {
+		line.ChunkNonces = append(line.ChunkNonces, chunk.Nonce)
+	}
+	if err := files.AppendFact(context.Background(), string(delivery.ConversationID), factDiscordDeliveryAttempt, line); err != nil {
+		return fmt.Errorf("conversation: record sending Discord attempt %s: %w", delivery.DeliveryID, err)
+	}
+	slog.Info("discord delivery attempt line appended", "module", "conversation", "receipt", true, "delivery_id", delivery.DeliveryID,
+		"attempt_id", attemptID, "conversation_id", delivery.ConversationID, "state", "sending", "chunks", len(delivery.Chunks))
 	return nil
 }
 
@@ -71,7 +98,9 @@ func restoreDiscordHistory(conversation seam.OpaqueID, at time.Time, dl discordD
 	}
 	if ok {
 		for _, a := range rec.attempts {
-			if a.AttemptID == receipt.AttemptID && a.Status == receipt.Status {
+			// A sending line is applied once per attempt: after a restart
+			// settles the attempt, the same line read again must not reopen it.
+			if a.AttemptID == receipt.AttemptID && (a.Status == receipt.Status || receipt.Status == "sending") {
 				return false
 			}
 		}

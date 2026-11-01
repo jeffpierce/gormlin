@@ -18,6 +18,9 @@ type discordPin struct {
 	LastError   string
 	NextAttempt time.Time
 	UpdatedAt   string
+	// Resend marks a notice whose create was in flight when the last process
+	// ended: it is sent again with its nonce.
+	Resend bool
 }
 
 type discordAttempt struct {
@@ -57,7 +60,8 @@ func (s *Store) PrimeChannelDelivery(ctx context.Context, channel seam.AlertChan
 
 // RecoverDiscordNotificationAttempts has nothing left to do: the delivery log
 // load already turned every notice still pending when the last process ended
-// into an interrupted one.
+// into an interrupted one, and held every notice whose create was in flight for
+// a re-send (discord_resend.go).
 func (s *Store) RecoverDiscordNotificationAttempts(ctx context.Context) error { return nil }
 
 func (s *Store) PinDiscordNotification(ctx context.Context, eventID string, destination seam.DiscordDestination) (seam.DiscordDestination, error) {
@@ -67,6 +71,9 @@ func (s *Store) PinDiscordNotification(ctx context.Context, eventID string, dest
 	if !ok {
 		s.discord[eventID] = &discordPin{Destination: destination, State: "pending", UpdatedAt: nowText()}
 		return destination, nil
+	}
+	if pin.Resend && sameAlertChannel(pin.Destination, destination) {
+		pin.Destination, pin.UpdatedAt = destination, nowText()
 	}
 	if pin.State == "pending" && pin.Destination.BotID == "" && destination.BotID != "" && sameAlertDestination(pin.Destination, destination) {
 		pin.Destination.BotID = destination.BotID
@@ -92,18 +99,24 @@ func (s *Store) MarkDiscordNotification(ctx context.Context, eventID string, des
 	return nil
 }
 
-func (s *Store) BeginDiscordNotificationAttempt(ctx context.Context, eventID string, destination seam.DiscordDestination, attemptID seam.OpaqueID, credentialGeneration int64) error {
+func (s *Store) BeginDiscordNotificationAttempt(ctx context.Context, eventID string, kind seam.AlertEventKind, destination seam.DiscordDestination, attemptID seam.OpaqueID, credentialGeneration int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	pin, ok := s.discord[eventID]
 	if !ok || pin.State != "pending" || pin.Destination != destination {
 		return errors.New("alerts: Discord notification destination is no longer the retained pending destination")
 	}
+	// The sending line is durable before the create leaves, so a restart can
+	// say whether the create was in flight.
+	if err := s.appendDeliveryLine(deliveryLine{EventID: eventID, EventKind: kind, Channel: seam.AlertDiscord, State: "sending",
+		Destination: &destination, At: time.Now().UTC()}); err != nil {
+		return err
+	}
 	now := nowText()
-	pin.State, pin.LastError, pin.UpdatedAt = "sending", "", now
+	pin.State, pin.LastError, pin.UpdatedAt, pin.Resend = "sending", "", now, false
 	s.attempts[eventID+"\x00"+string(attemptID)] = &discordAttempt{EventID: eventID, State: "sending", Started: now}
 	if d, ok := s.deliveries[deliveryKey(eventID, seam.AlertDiscord)]; ok {
-		d.State, d.LastError = "pending", ""
+		d.State, d.LastError = "sending", ""
 		d.Attempts++
 	}
 	s.log.Info("alerts discord attempt begun", "module", "alerts", "event_id", eventID, "attempt_id", attemptID, "config_revision", destination.ConfigRev, "credential_generation", credentialGeneration)

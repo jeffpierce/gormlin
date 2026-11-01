@@ -1,9 +1,6 @@
 package conversation
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"fmt"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -33,6 +30,11 @@ func (s *Store) recordDiscordDelivery(observed seam.DiscordDelivery) error {
 		attempted = now
 	}
 	if observed.Status == "sending" {
+		// The sending line is durable before the first create leaves, so a stop
+		// in the middle of it is a known in-flight delivery after a restart.
+		if err := appendDiscordSendingLine(saved, observed.AttemptID, rec.final); err != nil {
+			return err
+		}
 		rec.attempts = append(rec.attempts, seam.DiscordDeliveryAttemptReceipt{AttemptID: observed.AttemptID, Status: "sending",
 			ObservedConfigRevision: observed.ObservedConfigRevision, CredentialGeneration: observed.CredentialGeneration,
 			RemoteMessageIDs: append([]string{}, observed.RemoteMessageIDs...), StartedAt: attempted})
@@ -106,9 +108,4 @@ func hasEmptyDiscordID(ids []string) bool {
 		}
 	}
 	return false
-}
-
-func discordNonce(id seam.OpaqueID, ordinal int) string {
-	sum := sha256.Sum256([]byte(fmt.Sprintf("%s:%d", string(id), ordinal)))
-	return hex.EncodeToString(sum[:12])
 }

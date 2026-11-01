@@ -49,6 +49,11 @@ type discordRecord struct {
 	// rebuilt marks a row restored from the transcript at start; its rendered
 	// chunks are not kept.
 	rebuilt bool
+	// final is set when the delivery carried the finished reply, which the
+	// transcript's result line can render again. nonces are the chunk nonces
+	// of a rebuilt row's last sending line.
+	final  bool
+	nonces []string
 }
 
 type discordMemory struct {

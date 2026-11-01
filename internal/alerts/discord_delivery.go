@@ -97,7 +97,7 @@ func (d *DiscordDelivery) deliverEvent(ctx context.Context, event seam.AlertEven
 	if err != nil || (found && terminalAlertState(state)) {
 		return
 	}
-	if found && state == "pending" && !d.store.DiscordNotificationCanAttempt(ctx, event.ID) {
+	if found && (state == "pending" || state == "sending") && !d.store.DiscordNotificationCanAttempt(ctx, event.ID) {
 		return
 	}
 	enabled, err := d.store.PreferenceEnabled(ctx, event.EventKind, seam.AlertDiscord)
@@ -134,6 +134,9 @@ func (d *DiscordDelivery) deliverEvent(ctx context.Context, event seam.AlertEven
 		return
 	}
 	if !sameAlertDestination(pinned, destination) {
+		if d.store.SettleDiscordResend(ctx, event.ID, event.EventKind) {
+			return
+		}
 		d.log.Warn("alerts Discord destination changed; retained receipt was not redirected", "module", "alerts", "event_id", event.ID)
 		return
 	}
@@ -146,7 +149,7 @@ func (d *DiscordDelivery) deliverEvent(ctx context.Context, event seam.AlertEven
 		return
 	}
 	attemptID := seam.NewOpaqueID()
-	if err = d.store.BeginDiscordNotificationAttempt(ctx, event.ID, pinned, attemptID, credentialGeneration); err != nil {
+	if err = d.store.BeginDiscordNotificationAttempt(ctx, event.ID, event.EventKind, pinned, attemptID, credentialGeneration); err != nil {
 		d.log.Warn("alerts Discord attempt receipt could not be saved", "module", "alerts", "event_id", event.ID, "error", err.Error())
 		return
 	}
@@ -164,7 +167,11 @@ func (d *DiscordDelivery) deliverEvent(ctx context.Context, event seam.AlertEven
 }
 
 func (d *DiscordDelivery) notePending(ctx context.Context, event seam.AlertEvent, cause string) {
-	_ = d.store.RecordDelivery(ctx, event, seam.AlertDiscord, "pending", cause)
+	// A held re-send writes no pending line: its last line stays sending, so a
+	// stop before the re-send is still known to have had a create in flight.
+	if !d.store.DiscordNotificationIsResend(ctx, event.ID) {
+		_ = d.store.RecordDelivery(ctx, event, seam.AlertDiscord, "pending", cause)
+	}
 	_ = d.store.NoteDiscordNotification(ctx, event.ID, cause)
 }
 
