@@ -142,20 +142,8 @@ func lastConversationFact(ctx context.Context, conversationID, name string, v an
 	return files.ReadFact(ctx, conversationID, name, v)
 }
 
-// activeConfigRevision is the configuration revision the running product holds.
-func activeConfigRevision(context.Context) (uint64, error) {
-	authority := hub.standingAuthority()
-	if authority == nil {
-		return 0, errors.New("conversation: no configuration authority is installed (SetStandingAgentAuthority was not called)")
-	}
-	return authority.Current().Revision, nil
-}
-
 // conversationPrincipalID: the single principal of this installation.
 func conversationPrincipalID(context.Context) (seam.OpaqueID, error) { return processPrincipal() }
-
-// joinPrincipalID is the single conversation principal.
-func joinPrincipalID(context.Context) (seam.OpaqueID, error) { return processPrincipal() }
 
 // joinStandingAgentExists: nil when the standing agent is defined in the Palace.
 func joinStandingAgentExists(ctx context.Context, id seam.OpaqueID) error {

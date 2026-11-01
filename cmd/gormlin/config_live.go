@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"strings"
 	"sync"
 	"time"
 
@@ -93,27 +92,6 @@ func openLiveConfig(ctx context.Context, db *homes.Homes, seed config.Config, fl
 		})
 	}
 	return authority, start, stop, nil
-}
-
-func applyLaunchConfig(ctx context.Context, authority *config.Authority, seed config.Config, flags cliFlags) error {
-	if flags.debugSet {
-		mods := append([]string{}, seed.DebugModules...)
-		receipt, err := authority.ApplyConfig(ctx, seam.ConfigApplyCommand{
-			CommandID: seam.NewOpaqueID(), ExpectedRevision: authority.Current().Revision,
-			Source: "cli", Patch: seam.ConfigPatch{DebugModules: &mods},
-		})
-		if err != nil {
-			return err
-		}
-		if receipt.Outcome != "applied" {
-			return fmt.Errorf("CLI debug configuration: %s", receipt.Message)
-		}
-		if len(receipt.ConsumerErrors) != 0 {
-			return fmt.Errorf("CLI debug consumer did not apply the saved selection: %s", strings.Join(receipt.ConsumerErrors, "; "))
-		}
-	}
-
-	return nil
 }
 
 func startConfigRefresh(ctx context.Context, authority *config.Authority, log *slog.Logger) func() {

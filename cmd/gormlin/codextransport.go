@@ -195,5 +195,5 @@ func (t *codexTransport) translateNotification(method string, params json.RawMes
 	return provcodex.NormalizeNotification(method, params)
 }
 
-// translateTokenUsage and the small wire helpers live in codexwire.go
+// The small wire helpers live in codexwire.go
 // (wave-4 join: split for the 300-line house limit).

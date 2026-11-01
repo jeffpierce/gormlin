@@ -1,0 +1,6 @@
+package conversation
+
+import (
+	"sync"
+)
+

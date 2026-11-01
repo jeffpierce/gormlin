@@ -49,13 +49,6 @@ func parentRoot(ctx context.Context, id seam.OpaqueID) (seam.OpaqueID, error) {
 	return joinConversationRoot(ctx, id)
 }
 
-func nullableOpaque(id *seam.OpaqueID) any {
-	if id == nil {
-		return nil
-	}
-	return string(*id)
-}
-
 func admissionProtocol(reason, message string) error {
 	return seam.TypedError{Code: seam.CodeProtocolUnqualified, Phase: seam.PhaseValidation,
 		Retryability: seam.RetryNever, Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone,
@@ -88,13 +81,6 @@ func configAdmissionError(reason, message string) error {
 	return seam.TypedError{Code: seam.CodeConfigInvalid, Phase: seam.PhaseValidation,
 		Retryability: seam.RetryNever, Fallback: seam.FallbackNever, Resumption: seam.ResumptionNone,
 		Presentation: seam.PresentationUserAction, Message: message,
-		UnderlyingCause: seam.UnderlyingCause{Source: "internal/conversation", Type: reason}}
-}
-
-func attachmentRefusal(reason string) error {
-	return seam.TypedError{Code: seam.CodeAttachmentStale, Phase: seam.PhaseValidation,
-		Retryability: seam.RetryReconcileFirst, Fallback: seam.FallbackNever, Resumption: seam.ResumptionReconcileBeforeRetry,
-		Presentation: seam.PresentationUserAction, Message: "The exact invoking attachment is unavailable.",
 		UnderlyingCause: seam.UnderlyingCause{Source: "internal/conversation", Type: reason}}
 }
 

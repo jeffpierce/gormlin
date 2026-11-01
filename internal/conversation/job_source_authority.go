@@ -142,14 +142,6 @@ func validateJobResultSource(result seam.JobTerminalResult, producer seam.JobPro
 	return nil
 }
 
-func decodeJobResultRecord(raw string) (seam.JobResultOutboxRecord, error) {
-	var out seam.JobResultOutboxRecord
-	if len(raw) > maxJournalPayload || json.Unmarshal([]byte(raw), &out) != nil {
-		return out, admissionProtocol("job_result_publication", "The saved job result publication is invalid.")
-	}
-	return out, nil
-}
-
 func jobResultInput(result seam.JobTerminalResult) (seam.Content, error) {
 	raw, err := json.Marshal(struct {
 		SchemaVersion string                 `json:"schema_version"`

@@ -7,40 +7,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func hydrateTranscriptMessagesFromFiles(ctx context.Context, files *TranscriptFiles, transcript *Transcript) error {
-	return hydrateTranscriptMessagesFromReader(ctx, files, transcript)
-}
-
-func hydrateTranscriptMessagesFromReader(ctx context.Context, files *TranscriptFiles, transcript *Transcript) error {
-	for i := range transcript.Messages {
-		message := &transcript.Messages[i]
-		ref, err := readTranscriptRef(ctx, message.ConversationID, "message", message.MessageID)
-		if err != nil {
-			return fmt.Errorf("load canonical transcript reference for message %s: %w", message.MessageID, err)
-		}
-		stored, err := files.ReadMessage(ctx, message.ConversationID, ref)
-		if err != nil {
-			return fmt.Errorf("load canonical transcript message %s: %w", message.MessageID, err)
-		}
-		if stored.Generation != message.Generation || stored.Role != message.Role || stored.MessageID != message.MessageID {
-			return fmt.Errorf("canonical transcript coordinates disagree for message %s", message.MessageID)
-		}
-		// Outcome and admission time are operational journal projections.
-		stored.Outcome, stored.AcceptedAt = message.Outcome, message.AcceptedAt
-		if len(stored.InboxItems) == 0 {
-			stored.InboxItems = message.InboxItems
-		}
-		if stored.Provenance == nil {
-			stored.Provenance = message.Provenance
-		}
-		if stored.AgentDefinition == nil {
-			stored.AgentDefinition = message.AgentDefinition
-		}
-		*message = stored
-	}
-	return nil
-}
-
 func hydrateResultFramesFromReader(ctx context.Context, files *TranscriptFiles, frames []seam.ConversationFrame) error {
 	if files == nil {
 		return nil

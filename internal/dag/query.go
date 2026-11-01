@@ -214,17 +214,6 @@ func (s *Store) ScanRuns(ctx context.Context, afterSequence int64, limit int) ([
 	return out, more, err
 }
 
-func parseDAGTime(raw string) (time.Time, error) {
-	if raw == "" {
-		return time.Time{}, invalid("timestamp_missing", "DAG state timestamp is missing")
-	}
-	t, err := time.Parse(time.RFC3339Nano, raw)
-	if err != nil {
-		return time.Time{}, invalid("timestamp_invalid", "DAG state timestamp is invalid")
-	}
-	return t, nil
-}
-
 // runProducer is the producer identity every child origin of the run carries.
 func runProducer(r *seam.DAGRunSnapshot, principal string) seam.WorkProducerIdentity {
 	return seam.WorkProducerIdentity{Kind: producerKind, ResourceID: r.RunID, PrincipalID: seam.OpaqueID(principal), StandingAgentID: r.Parent.StandingAgentID, ConversationID: r.Parent.ConversationID}

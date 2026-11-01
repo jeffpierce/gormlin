@@ -84,12 +84,6 @@ func dispatchStateOf(_ context.Context, operationID seam.OpaqueID) (active bool,
 	return in.Active, string(in.Accepted.SelectedBinding.ExecutionMode), true, nil
 }
 
-// acceptedDispatchOf returns the accepted record of an operation.
-func acceptedDispatchOf(ctx context.Context, operationID seam.OpaqueID) (seam.Accepted, error) {
-	accepted, _, err := readAcceptedDispatch(ctx, operationID)
-	return accepted, err
-}
-
 // abandonDispatch marks an operation's dispatch abandoned-unknown and inactive.
 // The provider attempt is left for the caller, which transitions it itself.
 func abandonDispatch(_ context.Context, operationID seam.OpaqueID, headID seam.OpaqueID, generation int, reason string) error {
@@ -121,14 +115,6 @@ func joinCompetingActiveDispatches(_ context.Context, conversation, operation se
 // joinAbandonDispatch: mark an active dispatch abandoned_unobserved at its head.
 func joinAbandonDispatch(_ context.Context, operation, head seam.OpaqueID, generation int, at time.Time) error {
 	return abandonIntentAtHead(operation, head, generation, "orphan_owner_released", at)
-}
-
-// joinEndpointHasAcceptedWork: whether an endpoint incarnation already owns accepted work.
-func joinEndpointHasAcceptedWork(_ context.Context, e seam.SurfaceEndpoint) (bool, error) {
-	owned := intentsWhere(func(in *dispatchIntent) bool {
-		return in.Origin.Endpoint.EndpointID == e.EndpointID
-	})
-	return len(owned) > 0, nil
 }
 
 // joinNativeAbandonForSource: the native abandon action reply recorded for a

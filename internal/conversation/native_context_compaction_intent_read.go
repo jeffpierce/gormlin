@@ -37,11 +37,6 @@ func validateNativeCompactionTarget(ctx context.Context, target seam.ContextChec
 	return validateCheckpointTarget(ctx, target, false)
 }
 
-func sameIntentTarget(a, b seam.ContextCheckpointTarget) bool {
-	return a.ConversationID == b.ConversationID && a.HeadID == b.HeadID && a.Generation == b.Generation &&
-		a.OperationID == b.OperationID && a.WorkingRevision == b.WorkingRevision
-}
-
 func boundedCompactionCause(cause *seam.UnderlyingCause) (string, error) {
 	if cause == nil || validateCompactionCause(cause) != nil {
 		return "", admissionProtocol("native_compaction_cause", "The native compaction outcome cause is invalid.")

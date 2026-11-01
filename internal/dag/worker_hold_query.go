@@ -2,7 +2,6 @@ package dag
 
 import (
 	"context"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -105,5 +104,3 @@ func (s *Store) ReadWorkerHold(_ context.Context, id seam.DAGWorkerIdentity, hol
 	}
 	return s.readHold(holdID)
 }
-
-func receivedTime(v string) (t time.Time) { t, _ = time.Parse(time.RFC3339Nano, v); return }

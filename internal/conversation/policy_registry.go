@@ -78,8 +78,6 @@ func (g *policyRuling) touch(state, cause string) {
 	}
 }
 
-func rfc3339Now() string { return time.Now().UTC().Format(time.RFC3339Nano) }
-
 // slogPolicy logs a policy decision point from code that has no Store logger.
 func slogPolicy(msg string, args ...any) {
 	slog.Info(msg, append([]any{"module", "conversation"}, args...)...)
