@@ -30,7 +30,8 @@ func (s *Store) RecoverDiscordDeliveries(ctx context.Context, endpoint seam.Surf
 	st.mu.Lock()
 	var sending []seam.OpaqueID
 	for id, rec := range st.deliveries {
-		if rec.delivery.Status == "sending" {
+		// A pending rebuilt row is a reroute written before the restart.
+		if rec.delivery.Status == "sending" || (rec.delivery.Status == "pending" && rec.rebuilt) {
 			sending = append(sending, id)
 		}
 	}
@@ -52,20 +53,24 @@ func (s *Store) recoverSendingDelivery(ctx context.Context, files *TranscriptFil
 	st.mu.Unlock()
 	var chunks []seam.DiscordRenderChunk
 	cause := ""
+	what := "Gormlin stopped during the Discord request"
+	if delivery.Status == "pending" {
+		what = "Gormlin restarted before the rerouted Discord reply was sent"
+	}
 	switch {
 	case overBound:
-		cause = fmt.Sprintf("Gormlin stopped during the Discord request; more than %d deliveries were in flight, so this one was not sent again.", maxDiscordBootResends)
+		cause = fmt.Sprintf("%s; more than %d deliveries were in flight, so this one was not sent again.", what, maxDiscordBootResends)
 	case !final:
-		cause = "Gormlin stopped during the Discord request; it carried a partial reply that cannot be rendered again, so it was not sent again."
+		cause = what + "; it carried a partial reply that cannot be rendered again, so it was not sent again."
 	default:
 		var err error
 		if chunks, err = renderCommittedChunks(ctx, files, delivery, nonces); err != nil {
-			cause = "Gormlin stopped during the Discord request and the committed reply could not be rendered again: " + err.Error()
+			cause = what + " and the committed reply could not be rendered again: " + err.Error()
 		}
 	}
 	now := time.Now().UTC()
 	if cause == "" {
-		resend := "Gormlin stopped during the Discord request; it is sent again with the same nonces."
+		resend := what + "; it is sent again with the same nonces."
 		st.mu.Lock()
 		for i := range rec.attempts {
 			if rec.attempts[i].Status == "sending" {
