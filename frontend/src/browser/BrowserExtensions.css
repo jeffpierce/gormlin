@@ -1,0 +1,22 @@
+.browser-extensions { position: relative; flex: 0 0 auto; }
+.browser-extensions .browser-chrome__icon-button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.3; }
+.browser-extensions__panel { position: absolute; z-index: 40; top: 40px; right: 0; display: grid; width: 420px; max-width: calc(100vw - 32px); max-height: 460px; gap: 6px; overflow: auto; padding: 10px; border: 1px solid var(--color-shell-menu-border); border-radius: 8px; background: var(--color-shell-menu); box-shadow: 0 8px 28px rgb(0 0 0 / .35); }
+.browser-extensions__panel header { display: flex; align-items: center; gap: 6px; }
+.browser-extensions__panel header strong { flex: 1 1 auto; padding: 3px 6px; color: var(--color-shell-grip); font-size: 0.625rem; letter-spacing: .12em; }
+.browser-extensions__panel button { min-height: 30px; padding: 4px 10px; border: 0; border-radius: 4px; background: transparent; color: var(--color-shell-control-text); font: inherit; cursor: pointer; }
+.browser-extensions__panel button:hover:not(:disabled), .browser-extensions__panel button:focus-visible { background: var(--color-shell-menu-selected); }
+.browser-extensions__panel button:disabled { color: var(--color-shell-grip); cursor: not-allowed; }
+.browser-extensions__panel ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.browser-extensions__panel li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto auto; align-items: center; gap: 4px 8px; padding: 6px 8px; border-radius: 6px; background: var(--color-shell-control); }
+.browser-extensions__icon { display: grid; width: 28px; height: 28px; place-items: center; }
+.browser-extensions__icon img, .browser-extensions__icon svg { width: 24px; height: 24px; }
+.browser-extensions__icon svg { fill: none; stroke: currentColor; stroke-linejoin: round; stroke-width: 1.2; color: var(--color-shell-grip); }
+.browser-extensions__identity { display: grid; min-width: 0; }
+.browser-extensions__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .8125rem; }
+.browser-extensions__version { color: var(--color-shell-grip); font-size: .6875rem; }
+.browser-extensions__error { grid-column: 1 / -1; margin: 0; padding: 0 6px; color: var(--color-shell-control-text); font-size: .75rem; line-height: 1.45; overflow-wrap: anywhere; }
+.browser-extensions__actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.browser-extensions__actions button { background: var(--color-shell-menu-selected); }
+.browser-extensions__confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: .75rem; }
+.browser-extensions__empty { margin: 0; padding: 0 6px; color: var(--color-shell-grip); font-size: .75rem; line-height: 1.45; }
+@media (forced-colors: active) { .browser-extensions__panel { border-color: CanvasText; } }
