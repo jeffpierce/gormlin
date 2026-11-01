@@ -89,7 +89,7 @@ export function browserNavigationReceipt(value: unknown): BrowserNavigationRecei
       // The native browser receipt is canonicalized as a text block in the
       // durable tool_result content, even though the provider-side result
       // block may have been JSON. This remains bounded to tool-result block
-      // content and still requires the complete typed receipt shape below.
+      // content; a receipt is its operation id, action and outcome.
       if (isObject(block) && (block.type === 'json' || block.type === 'text')) candidates.push(block.text);
     }
   }
@@ -97,10 +97,8 @@ export function browserNavigationReceipt(value: unknown): BrowserNavigationRecei
     const row = receiptCandidate(candidate); if (row === null) continue;
     const operationId = typeof row.operation_id === 'string' ? row.operation_id : '';
     const action = row.action; const outcome = row.outcome;
-    const observed = isObject(row.observed_state);
     if (operationId === '' || !['navigate', 'back', 'forward', 'reload', 'stop'].includes(action as string)
-      || !['issued', 'effect_interrupted', 'rejected'].includes(outcome as string)
-      || row.completion !== 'not_confirmed' || row.association !== 'not_correlated' || !observed) continue;
+      || !['issued', 'effect_interrupted', 'rejected'].includes(outcome as string)) continue;
     return { operationId, action: action as BrowserNavigationReceiptSummary['action'], outcome: outcome as BrowserNavigationReceiptSummary['outcome'] };
   }
   return undefined;
