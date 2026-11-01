@@ -56,7 +56,7 @@ func (f *TranscriptFiles) AppendMessage(ctx context.Context, message Message, ge
 // AppendResult stores a complete terminal result as a JSONL body entry. The
 // caller keeps the returned reference.
 func (f *TranscriptFiles) AppendResult(ctx context.Context, conversationID, operationID string, generation int64,
-	inputDigest string, result json.RawMessage, sentKeyframe *string, appends []seam.HostPromptAppend, accepted json.RawMessage) (TranscriptFileRef, error) {
+	inputDigest string, result json.RawMessage, sentKeyframe *string, appends []seam.HostPromptAppend) (TranscriptFileRef, error) {
 	if err := ctx.Err(); err != nil {
 		return TranscriptFileRef{}, err
 	}
@@ -66,7 +66,7 @@ func (f *TranscriptFiles) AppendResult(ctx context.Context, conversationID, oper
 	line := transcriptFileLine{EntryID: resultEntryID(conversationID, operationID, generation), Kind: "result",
 		ConversationGeneration: generation, OperationID: operationID, InputDigest: inputDigest,
 		At: time.Now().UTC(), Result: append(json.RawMessage(nil), result...), SentKeyframe: sentKeyframe,
-		HostPromptAppends: append([]seam.HostPromptAppend(nil), appends...), Accepted: append(json.RawMessage(nil), accepted...)}
+		HostPromptAppends: append([]seam.HostPromptAppend(nil), appends...)}
 	return f.appendLine(conversationID, line)
 }
 

@@ -1,0 +1,38 @@
+package conversation
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"time"
+)
+
+// AdmissionLine is one "admission" line of a transcript file: the accepted
+// payload (operator input, inbox items, provenance) of an operation, written
+// when the turn was admitted.
+type AdmissionLine struct {
+	EntryID     string
+	OperationID string
+	Generation  int64
+	Accepted    json.RawMessage
+	At          time.Time
+}
+
+func admissionEntryID(conversationID, operationID string) string {
+	return digestID(conversationID + "\x00admission\x00" + operationID)
+}
+
+// AppendAdmission durably records the accepted payload of an operation at
+// admission, before any effect starts, so the operator's input survives a
+// process death mid-turn. Admission lines never join provider history.
+func (f *TranscriptFiles) AppendAdmission(ctx context.Context, conversationID, operationID string, generation int64, accepted json.RawMessage) (TranscriptFileRef, error) {
+	if err := ctx.Err(); err != nil {
+		return TranscriptFileRef{}, err
+	}
+	if operationID == "" || len(accepted) == 0 {
+		return TranscriptFileRef{}, errors.New("conversation transcript admission identity is incomplete")
+	}
+	return f.appendLine(conversationID, transcriptFileLine{EntryID: admissionEntryID(conversationID, operationID), Kind: "admission",
+		ConversationGeneration: generation, OperationID: operationID, At: time.Now().UTC(),
+		Accepted: append(json.RawMessage(nil), accepted...)})
+}
