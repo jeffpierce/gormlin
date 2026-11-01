@@ -13,17 +13,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
 )
 
-// newCodexTokenRefresh returns the read-at-use callback installed on the
-// selected Codex observer. It creates a separate managed-auth child, never
-// injecting the external token into that child's environment.
-func newCodexTokenRefresh(binary string, baseEnv []string) func(context.Context, string, string) error {
-	base := append([]string(nil), baseEnv...)
-	refresh := newCodexExecutableRefresh(func() ([]string, error) { return append([]string(nil), base...), nil })
-	return func(ctx context.Context, home, previousAccountID string) error {
-		return refresh(ctx, binary, home, previousAccountID)
-	}
-}
-
 func newCodexExecutableRefresh(environment func() ([]string, error)) func(context.Context, string, string, string) error {
 	return func(ctx context.Context, binary, home, previousAccountID string) error {
 		if ctx == nil || ctx.Err() != nil || !filepath.IsAbs(binary) ||

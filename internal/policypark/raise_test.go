@@ -45,7 +45,7 @@ func TestRaiseReadiesTheHeldTurnUnderTheRaisedRule(t *testing.T) {
 		Scope: seam.RequestLimitScope{AccountID: "account", RouteInstanceID: "route", VendorModelID: "claude-opus-5-5",
 			ExecutionMode: seam.ExecutionModeOrdinary, BillingLaneID: "payer", IntendedClass: descriptor.IntendedBillingClass}}
 	seed.RequestLimits = []seam.RequestLimitRule{held}
-	authority, err := config.OpenAuthority(ctx, h, seed, log)
+	authority, err := config.OpenAuthorityWithOptions(ctx, h, seed, config.InitialSeedOptions{}, log)
 	if err != nil {
 		t.Fatal(err)
 	}

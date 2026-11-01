@@ -1,8 +1,6 @@
 package providerhost
 
 import (
-	"errors"
-	"github.com/jeffpierce/gormlin/internal/providerconfig"
 	"sort"
 
 	"github.com/jeffpierce/gormlin/internal/providerruntime"
@@ -92,20 +90,4 @@ func sortTopology(out seam.ProviderTopology) {
 		return out.RuntimeBindings[i].ModelBindingID < out.RuntimeBindings[j].ModelBindingID
 	})
 	sort.Slice(out.Holds, func(i, j int) bool { return out.Holds[i].TargetID < out.Holds[j].TargetID })
-}
-
-// Retained compatibility name for older mutation callers. Topology has no row
-// capacity refusal; actual caller cancellation/memory owns this observation.
-func tooManyTopologyRows(_ providerconfig.Desired) bool { return false }
-
-func metadataHoldCause(err error) string {
-	var value seam.TypedError
-	if errors.As(err, &value) {
-		return sanitizeCause(value.UnderlyingCause.Type)
-	}
-	var pointer *seam.TypedError
-	if errors.As(err, &pointer) && pointer != nil {
-		return sanitizeCause(pointer.UnderlyingCause.Type)
-	}
-	return startupCause(err)
 }

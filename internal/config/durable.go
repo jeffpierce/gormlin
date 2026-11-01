@@ -23,12 +23,6 @@ func configError(code seam.Code, cause, message string) error {
 		Message: message, UnderlyingCause: seam.UnderlyingCause{Source: "config", Type: cause}}
 }
 
-// BootstrapFileDigest records absence separately from a present empty file.
-// No file contents or credentials are returned or logged.
-func BootstrapFileDigest(dataRoot string) (string, error) {
-	return bootstrapPathDigest(filepath.Join(dataRoot, "gormlin.json"))
-}
-
 func bootstrapPathDigest(path string) (string, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -43,12 +37,6 @@ func bootstrapPathDigest(path string) (string, error) {
 func digestBytes(data []byte) string {
 	h := sha256.Sum256(data)
 	return "sha256:" + hex.EncodeToString(h[:])
-}
-
-// OpenAuthority opens the saved configuration from settings.json or seeds it
-// exactly once. It never migrates or opens a database.
-func OpenAuthority(ctx context.Context, l *homes.Homes, seed Config, log *slog.Logger) (*Authority, error) {
-	return OpenAuthorityWithOptions(ctx, l, seed, InitialSeedOptions{}, log)
 }
 
 // OpenAuthorityWithOptions chooses the first provider graph when it seeds.

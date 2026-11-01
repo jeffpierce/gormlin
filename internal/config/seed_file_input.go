@@ -9,15 +9,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// ReadBootstrapFile is shared by boot seeding and the live file watcher.
-func ReadBootstrapFile(dataRoot string) (seam.ConfigFileInput, []string, error) {
-	file, _, err := readFileConfig(dataRoot)
-	if err != nil {
-		return seam.ConfigFileInput{}, nil, err
-	}
-	return seam.ConfigFileInput{Digest: file.inputDigest, Fields: cloneFileValues(file.inputFields)}, append([]string(nil), file.issues...), nil
-}
-
 func decodeFileConfig(data []byte) fileConfig {
 	file := fileConfig{keyDigests: map[string]string{}}
 	var values map[string]json.RawMessage

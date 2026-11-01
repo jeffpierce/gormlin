@@ -217,17 +217,8 @@ func (b *PreparedActivationBatch) Discard() {
 		p.mu.Unlock()
 	}
 }
-func (b *PreparedActivationBatch) qualified() bool { return b != nil && b.state == SubjectQualified }
 func subjectKey(account string, namespace SubjectNamespace) string {
 	return account + "\x00" + string(namespace)
-}
-func (b *PreparedActivationBatch) pinFor(account string, namespace SubjectNamespace) *subjectPin {
-	for i := range b.pins {
-		if b.pins[i].Intent.AccountID == account && b.pins[i].Intent.Namespace == namespace {
-			return &b.pins[i]
-		}
-	}
-	return nil
 }
 func (b *PreparedActivationBatch) validateOwner(a *Authority) error {
 	if b == nil || b.authority != a {

@@ -35,8 +35,8 @@ type FileReport struct {
 // described by shape only, never by the decoder's text.
 var sensitiveFileKeys = map[string]bool{"providers": true, "mcpServers": true, "billingSources": true, "providerOrigin": true}
 
-// ReadBootstrapFileReport reads gormlin.json once and returns the same input
-// ReadBootstrapFile would, plus an explanation of everything it skipped, so
+// ReadBootstrapFileReport reads gormlin.json once and returns the input
+// the watched-file reader applies, plus an explanation of everything it skipped, so
 // the explanation always describes exactly the bytes being applied.
 func ReadBootstrapFileReport(dataRoot string) (seam.ConfigFileInput, FileReport, error) {
 	path := filepath.Join(dataRoot, "gormlin.json")

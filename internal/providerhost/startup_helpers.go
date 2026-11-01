@@ -93,10 +93,6 @@ func contextErr(ctx context.Context) error {
 	}
 	return ctx.Err()
 }
-func validEndpoint(e seam.SurfaceEndpoint) bool {
-	return boundedID(e.EndpointID) && boundedID(e.HostID) && boundedID(e.PrincipalID)
-}
-func boundedID(id seam.OpaqueID) bool { return len(string(id)) > 0 && len(string(id)) <= 256 }
 
 func verifyPublished(ctx context.Context, authority *config.Authority, runtime *providerruntime.Registry, initial config.Snapshot, receipt config.ProviderCommandReceipt) (config.Snapshot, error) {
 	final, err := authority.Read(ctx)

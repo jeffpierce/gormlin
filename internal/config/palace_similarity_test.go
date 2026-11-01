@@ -113,22 +113,3 @@ func TestValidateSnapshotUpgradesAZeroSimilarityPolicyAndKeepsAnExplicitOne(t *t
 		t.Fatalf("an explicit policy was overwritten: %+v", kept.PalaceSimilarity)
 	}
 }
-
-// An unchanged policy is not an edit: a refresh that read one as a change would cost the
-// operator a whole-corpus rebuild once per refresh.
-func TestPalaceSimilarityChangedComparesEveryKnob(t *testing.T) {
-	base := DefaultPalaceSimilarity()
-	if PalaceSimilarityChanged(base, DefaultPalaceSimilarity()) {
-		t.Error("an identical policy read as an edit")
-	}
-	for _, edited := range []seam.PalaceSimilarityPolicy{
-		{Threshold: 0.61, TopK: base.TopK},
-		{Threshold: base.Threshold, TopK: base.TopK + 1},
-		{Threshold: base.Threshold, TopK: base.TopK, Margin: 0.01},
-		{Threshold: base.Threshold, TopK: base.TopK, RequireReciprocal: true},
-	} {
-		if !PalaceSimilarityChanged(base, edited) {
-			t.Errorf("%+v read as unchanged against the default", edited)
-		}
-	}
-}

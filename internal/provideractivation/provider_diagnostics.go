@@ -44,9 +44,6 @@ func boundedDiagnosticID(value string) string {
 	return value
 }
 
-// Preserve dependency identity and cause; operator text is chosen at exclusion.
-func routePreparationFailure(err error) error { return err }
-
 func diagnosticErrno(err error) int {
 	var errno syscall.Errno
 	_ = errors.As(err, &errno)

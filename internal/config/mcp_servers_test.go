@@ -113,7 +113,7 @@ func TestMCPServersDecodeThroughStartupAndWatchedFileInput(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "gormlin.json"), raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	seeded, sources, err := Seed(Flags{DataRoot: root}, slog.New(slog.DiscardHandler))
+	seeded, sources, err := SeedWithOptions(Flags{DataRoot: root}, InitialSeedOptions{}, slog.New(slog.DiscardHandler))
 	if err != nil || len(seeded.MCPServers) != len(servers) {
 		t.Fatalf("startup did not apply MCP servers: count=%d err=%v", len(seeded.MCPServers), err)
 	}
@@ -125,7 +125,8 @@ func TestMCPServersDecodeThroughStartupAndWatchedFileInput(t *testing.T) {
 		t.Fatalf("startup source for MCP servers = %q, want file", from["MCPServers"])
 	}
 
-	input, issues, err := ReadBootstrapFile(root)
+	input, report, err := ReadBootstrapFileReport(root)
+	issues := report.Keys
 	if err != nil || len(issues) != 0 {
 		t.Fatalf("watched-file reader rejected MCP server field: issues=%v err=%v", issues, err)
 	}
@@ -147,7 +148,8 @@ func TestSameDigestMCPFileKeyCatchesUpFromExistingPerKeyLayer(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "gormlin.json"), raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	input, issues, err := ReadBootstrapFile(root)
+	input, report, err := ReadBootstrapFileReport(root)
+	issues := report.Keys
 	if err != nil || len(issues) != 0 {
 		t.Fatalf("current reader rejected fixture: issues=%v err=%v", issues, err)
 	}

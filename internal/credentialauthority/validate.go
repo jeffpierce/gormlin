@@ -127,31 +127,6 @@ func validateReplaceSourceRequest(request ReplaceSourceRequest) error {
 	return validateLocator(request.Locator)
 }
 
-func validateResolveRequest(request ResolveRequest, qualifications map[string]CredentialQualification) error {
-	if err := validateRevision(request.ConfigRevision); err != nil {
-		return err
-	}
-	if !bounded(request.ReferenceID, maxText) || !bounded(request.AccountID, maxText) || !bounded(request.RouteInstanceID, maxText) || !bounded(request.RouteTypeID, maxText) || !bounded(request.ExpectedCredentialClass, maxText) {
-		return validationFailure("resolve_coordinates")
-	}
-	if err := validateGrant(Grant{RouteInstanceID: request.RouteInstanceID, RouteTypeID: request.RouteTypeID, Mode: request.Mode, ExpectedCredentialClass: request.ExpectedCredentialClass}); err != nil {
-		return err
-	}
-	if _, ok := qualifications[request.ExpectedCredentialClass]; !ok {
-		return holdError("HOLD-CREDENTIAL-CHILD-MUTATION-FENCE-001", "qualify the requested credential class with the route descriptor", "credential class qualification is absent")
-	}
-	if request.ExpectedGeneration != nil && *request.ExpectedGeneration <= 0 {
-		return validationFailure("resolve_generation")
-	}
-	if request.HistoricalGeneration != nil && *request.HistoricalGeneration <= 0 {
-		return validationFailure("resolve_historical_generation")
-	}
-	if request.ExpectedGeneration != nil && request.HistoricalGeneration != nil && *request.ExpectedGeneration != *request.HistoricalGeneration {
-		return validationFailure("resolve_generation_alias")
-	}
-	return nil
-}
-
 func marshalLocator(locator Locator) (string, error) {
 	if err := validateLocator(locator); err != nil {
 		return "", err

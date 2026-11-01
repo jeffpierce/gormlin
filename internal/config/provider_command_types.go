@@ -94,13 +94,6 @@ func cloneProviderCommand(c ProviderCommand) ProviderCommand {
 	}
 	return c
 }
-func cloneHandoff(h ProviderCommandHandoff) ProviderCommandHandoff {
-	h.PriorRoutes = append([]ProviderRouteKey(nil), h.PriorRoutes...)
-	h.NewRoutes = append([]ProviderRouteKey(nil), h.NewRoutes...)
-	h.Credentials = append([]ProviderCredentialCoordinate(nil), h.Credentials...)
-	h.Unavailable = append([]providerruntime.RouteUnavailable(nil), h.Unavailable...)
-	return h
-}
 func cloneProviderReceipt(r ProviderCommandReceipt) ProviderCommandReceipt {
 	r.PriorRoutes = append([]ProviderRouteKey(nil), r.PriorRoutes...)
 	r.NewRoutes = append([]ProviderRouteKey(nil), r.NewRoutes...)

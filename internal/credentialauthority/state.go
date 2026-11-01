@@ -230,12 +230,6 @@ func (s *credState) sources() []SourceRecord {
 	return out
 }
 
-func (s *credState) hasAny() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return len(s.d.sources) > 0 || len(s.d.refs) > 0
-}
-
 // enabledSourceAt names the account of an enabled source of this kind that
 // already reads this exact locator.
 func (s *credState) enabledSourceAt(kind string, locator Locator) (string, bool) {

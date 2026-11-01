@@ -22,8 +22,6 @@ func copyBinding(b PreparedBinding) PreparedBinding {
 	return out
 }
 
-func copyKeys(in []ResourceKey) []ResourceKey { return append([]ResourceKey(nil), in...) }
-
 func routeSnapshotOf(s *resourceState) RouteSnapshot {
 	out := RouteSnapshot{Key: s.key, AccountID: s.accountID, RouteType: s.routeTypeID,
 		CredentialReference: s.credentialReference, CredentialGeneration: s.credentialGeneration}

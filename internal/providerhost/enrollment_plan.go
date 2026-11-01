@@ -10,10 +10,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func appendEnrollmentEntities(desired *providerconfig.Desired, route enrollmentRoute, request seam.ProviderEnrollment, executableArg ...any) error {
-	return appendEnrollmentEntitiesWithBinding(desired, route, request, true, executableArg...)
-}
-
 func appendRouteEnrollmentEntities(desired *providerconfig.Desired, route enrollmentRoute, request seam.ProviderEnrollment, executableArg ...any) error {
 	return appendEnrollmentEntitiesWithBinding(desired, route, request, false, executableArg...)
 }

@@ -34,20 +34,6 @@ func deriveNativeHome(route providerconfig.Route, bindings []seam.BindingCoordin
 	return affinity, nil
 }
 
-func deriveNativeHomeForBinding(binding seam.BindingCoordinate, view credentialauthority.PreparedBindingView) (seam.NativeHomeAffinity, error) {
-	if _, ok := view.Credential.(seam.CodexProtocolCredential); !ok {
-		return seam.NativeHomeAffinity{}, nil
-	}
-	if binding.RouteTypeID != codexAppServerRouteTypeID || binding.ExecutionMode != seam.ExecutionModeNativeAgent || view.ExpectedAuthClass != seam.AuthClassSubscriptionOAuth || view.Credential.AuthClass() != seam.AuthClassSubscriptionOAuth {
-		return seam.NativeHomeAffinity{}, failure("prepared_native_home_route_invalid")
-	}
-	affinity, err := seam.NewCodexAccountHomeAffinity(binding.AccountID)
-	if err != nil {
-		return seam.NativeHomeAffinity{}, failure("prepared_native_home_account_invalid")
-	}
-	return affinity, nil
-}
-
 func adapterNativeHomeMatches(adapter seam.ProviderAdapter, expected seam.NativeHomeAffinity) (matched bool) {
 	defer func() {
 		if recover() != nil {

@@ -97,10 +97,6 @@ func resourceKey(b seam.BindingCoordinate) ResourceKey {
 	return ResourceKey{RouteInstanceID: b.RouteInstanceID, Generation: b.RouteGeneration}
 }
 
-func sameKey(a, b ResourceKey) bool {
-	return a.RouteInstanceID == b.RouteInstanceID && a.Generation == b.Generation
-}
-
 func sortedKeys(m map[ResourceKey]*resourceState) []ResourceKey {
 	out := make([]ResourceKey, 0, len(m))
 	for k := range m {

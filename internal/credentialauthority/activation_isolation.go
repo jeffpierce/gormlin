@@ -33,12 +33,3 @@ func excludedActivationPlan(plan ActivationPlan, err error, stage string) Exclud
 	}
 	return out
 }
-
-func excludedAccount(plans []ExcludedPlan, account string) bool {
-	for _, plan := range plans {
-		if plan.AccountID == account {
-			return true
-		}
-	}
-	return false
-}

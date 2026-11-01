@@ -118,17 +118,6 @@ func (h *anthropicObserverHandle) logUse(cause AnthropicSignInCause, readCause s
 	h.logger.Debug("Claude sign-in resolved for this request", args...)
 }
 
-// anthropicUseFailure maps a use-time observation onto the two bounded causes the
-// credential authority carries across the handle seam
-// (credentialauthority.CauseCredentialAbsent / CauseCredentialRejected). A
-// missing, unreadable or recordless sign-in source is absent; an expired token is rejected,
-// because the credential exists and the vendor would not accept it - the same
-// distinction providerhost/source_models_anthropic_file.go already draws for the
-// model listing. Only this provider's routes see it; nothing else is held.
-func anthropicUseFailure(cause AnthropicSignInCause) error {
-	return anthropicUseFailureWithReadCause(cause, "")
-}
-
 func anthropicUseFailureWithReadCause(cause AnthropicSignInCause, readCause string) error {
 	if cause == AnthropicSignInCancelled {
 		// Registry classification for ERR-CANCELLED (internal/seam/errors.go

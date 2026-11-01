@@ -8,50 +8,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func TestEnrollmentRouteAliasesCanonicalizeBeforePlan(t *testing.T) {
-	cases := []struct {
-		alias, canonical, baseURL, environment string
-		local                                  bool
-	}{
-		{"gemini.api.generate-content", providerconfig.RouteTypeGeminiAPIGenerateContent, "https://generativelanguage.googleapis.com", "GEMINI_API_KEY", false},
-		{"ollama.local.proxy", providerconfig.RouteTypeOllamaLocalProxy, "http://127.0.0.1:11435", "", true},
-		{"ollama.subscription.cloud-http", providerconfig.RouteTypeOllamaSubscriptionCloudHTTP, "https://ollama.com", "OLLAMA_API_KEY", false},
-	}
-	for i, tc := range cases {
-		req := seam.ProviderEnrollment{CommandID: seam.OpaqueID("cmd" + string(rune('a'+i))), ExpectedRevision: 1,
-			RouteTypeID: tc.alias, AccountID: "account" + string(rune('a'+i)), AccountLabel: "Account", AccountPurpose: "testing",
-			BillingLaneID: "lane" + string(rune('a'+i)), BillingLaneLabel: "Lane", RouteInstanceID: "route" + string(rune('a'+i)), RouteLabel: "Route",
-			CredentialSourceID: "source" + string(rune('a'+i)), CredentialReferenceID: "reference" + string(rune('a'+i)), BaseURL: tc.baseURL,
-			EnvironmentName: tc.environment, LocalOnly: tc.local, ModelBindingID: "binding" + string(rune('a'+i)), VendorModelID: "model", BindingLabel: "Binding"}
-		if err := ValidateProviderEnrollment(req); err != nil {
-			t.Fatalf("%s validation: %v", tc.alias, err)
-		}
-		canonicalRequest := req
-		canonicalRequest.RouteTypeID = tc.canonical
-		if err := ValidateProviderEnrollment(canonicalRequest); err != nil {
-			t.Fatalf("%s canonical validation: %v", tc.canonical, err)
-		}
-		route, ok := enrollmentRouteForRequest(req)
-		if !ok || route.descriptor.ID != tc.canonical {
-			t.Fatalf("%s did not resolve to %s", tc.alias, tc.canonical)
-		}
-		desired := providerconfig.Desired{SchemaVersion: providerconfig.SchemaVersion}
-		if err := appendEnrollmentEntities(&desired, route, req); err != nil {
-			t.Fatalf("%s append: %v", tc.alias, err)
-		}
-		if got := desired.Routes[0].TypeID; got != tc.canonical {
-			t.Fatalf("%s route type %q, want %q", tc.alias, got, tc.canonical)
-		}
-		plan, err := enrollmentActivationPlan(desired, route, req, req.CommandID)
-		if err != nil {
-			t.Fatalf("%s plan: %v", tc.alias, err)
-		}
-		if got := string(plan.Target.RouteTypeID); got != tc.canonical || plan.Register.Grants[0].RouteTypeID != tc.canonical {
-			t.Fatalf("%s plan route type was not canonicalized", tc.alias)
-		}
-	}
-}
-
 // enrollmentPolicyCase states the exact source policy each route must select
 // for an empty and for a named environment variable. An empty kind means the
 // request is refused outright rather than resolved to some other source.

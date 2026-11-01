@@ -2,11 +2,9 @@ package credentialsource
 
 import (
 	"bytes"
-	"errors"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/credentialauthority"
-	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 func signInSource() credentialauthority.SourceRecord {
@@ -59,33 +57,5 @@ func TestSignInIdentityIgnoresSourceRevision(t *testing.T) {
 	bumped.Revision = base.Revision + 1
 	if !bytes.Equal(anthropicSourceIdentityInput(base), anthropicSourceIdentityInput(bumped)) {
 		t.Fatal("a source revision bump changed the credential identity")
-	}
-}
-
-// Ruling B: the two bounded at-use causes cross the handle seam so that exactly
-// this provider's routes report them.
-func TestSignInUseFailureCauses(t *testing.T) {
-	cases := map[AnthropicSignInCause]string{
-		AnthropicSignInUnavailable: credentialauthority.CauseCredentialAbsent,
-		AnthropicSignInNoRecord:    credentialauthority.CauseCredentialAbsent,
-		AnthropicSignInPathUnfit:   credentialauthority.CauseCredentialAbsent,
-		AnthropicSignInExpired:     credentialauthority.CauseCredentialRejected,
-	}
-	for cause, want := range cases {
-		var typed seam.TypedError
-		if !errors.As(anthropicUseFailure(cause), &typed) {
-			t.Fatalf("%s produced no typed error", cause)
-		}
-		if typed.UnderlyingCause.Type != want {
-			t.Fatalf("%s reported %q, want %q", cause, typed.UnderlyingCause.Type, want)
-		}
-		if typed.Code != seam.CodeCredentialUnavailable && typed.Code != seam.CodeAuthRejected {
-			t.Fatalf("%s reported an unexpected code %q", cause, typed.Code)
-		}
-	}
-	var cancelled seam.TypedError
-	if !errors.As(anthropicUseFailure(AnthropicSignInCancelled), &cancelled) ||
-		cancelled.Code != seam.CodeCancelled {
-		t.Fatal("cancellation borrowed a credential cause instead of reporting cancellation")
 	}
 }

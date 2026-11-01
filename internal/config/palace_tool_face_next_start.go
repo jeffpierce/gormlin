@@ -97,20 +97,6 @@ func (a *Authority) ApplyNoteForPalaceToolFaceEnable() string {
 	return ""
 }
 
-// notePalaceToolFaceNextStart appends the ruled sentence to an APPLIED receipt's
-// message for ONE face's transition. It never changes the outcome, the revision or
-// the error code: the edit really was applied and really is durable, and this is
-// the part of its effect that is deferred.
-func (a *Authority) notePalaceToolFaceNextStart(receipt *seam.ConfigApplyReceipt, before, after seam.FaceConfig) {
-	if receipt == nil || receipt.Outcome != "applied" {
-		return
-	}
-	if !a.palaceToolFaceEnableIsNextStart(before, after) {
-		return
-	}
-	appendPalaceToolFaceNote(receipt)
-}
-
 // notePalaceToolFacesNextStart is ruling 70 for the whole list. It appends the
 // sentence ONCE to an applied receipt when the edit enables at least one face that
 // was absent or disabled before it, matched by ID. Faces the edit only keeps,

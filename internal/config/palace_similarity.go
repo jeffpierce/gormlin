@@ -99,11 +99,3 @@ func applyPalaceSimilarityPatch(c Config, policy seam.PalaceSimilarityPolicy) (C
 	c.PalaceSimilarity = policy
 	return c, nil
 }
-
-// PalaceSimilarityChanged reports whether two selections differ in any knob the
-// projection acts on. cmd/gormlin uses it to tell a real live edit from the
-// unchanged snapshot a configuration refresh delivers, so an unchanged read
-// never costs an operator a whole-corpus rebuild.
-func PalaceSimilarityChanged(before, after seam.PalaceSimilarityPolicy) bool {
-	return before != after
-}

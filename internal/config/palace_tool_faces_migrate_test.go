@@ -54,7 +54,7 @@ func hasFileIssue(issues []fileInputIssue, field, cause string) bool {
 // listen address is kept, which is the part an operator's running face depends on.
 func TestLegacyPalaceToolFaceMigratesToOneEntryKeepingListen(t *testing.T) {
 	root := writeBootFile(t, map[string]any{"palace_tool_face": legacyFace()})
-	cfg, _, err := Seed(Flags{DataRoot: root}, slog.New(slog.DiscardHandler))
+	cfg, _, err := SeedWithOptions(Flags{DataRoot: root}, InitialSeedOptions{}, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestBootFileListSeedsTheList(t *testing.T) {
 		{"id": "prime", "enabled": false, "label": "prime", "listen": "127.0.0.1:52220",
 			"families": []string{"palace_memory"}},
 	}})
-	cfg, _, err := Seed(Flags{DataRoot: root}, slog.New(slog.DiscardHandler))
+	cfg, _, err := SeedWithOptions(Flags{DataRoot: root}, InitialSeedOptions{}, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatalf("a boot file naming the list failed the seed: %v", err)
 	}

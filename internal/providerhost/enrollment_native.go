@@ -64,14 +64,6 @@ func (a *EnrollmentAdmin) enrollmentNativeInstallation(ctx context.Context, rout
 	return selection, resolved.Path, nil
 }
 
-// enrollmentNativeExecutable remains as a narrow compatibility helper for
-// existing in-package callers. New route writes use the locator plus resolved
-// executable returned by enrollmentNativeInstallation.
-func (a *EnrollmentAdmin) enrollmentNativeExecutable(route enrollmentRoute, request seam.ProviderEnrollment) (string, error) {
-	_, executable, err := a.enrollmentNativeInstallation(context.Background(), route, request)
-	return executable, err
-}
-
 func (a *EnrollmentAdmin) nativeEnrollmentRefusal(request seam.ProviderEnrollment, cause, provenance string, candidates int) error {
 	a.log.Warn("native enrollment installation refused", "module", "providerhost", "receipt", true,
 		"command_id", request.CommandID, "route_instance_id", request.RouteInstanceID,

@@ -67,15 +67,6 @@ func (a *Authority) ValidateWorkRouteModelDispatch(ctx context.Context, revision
 	return nil
 }
 
-func sameAcceptedRouteModelCoordinate(accepted *seam.RouteModelCoordinate, choice seam.RouteModelCoordinate) bool {
-	if accepted == nil || !accepted.ProvenanceValid() || !choice.ProvenanceValid() {
-		return false
-	}
-	acceptedIntent, choiceIntent := accepted.RouteModelIntent, choice.RouteModelIntent
-	acceptedIntent.ObservationID, choiceIntent.ObservationID = "", ""
-	return acceptedIntent == choiceIntent
-}
-
 func workRouteModelMismatch(cause string) error {
 	return configError(seam.CodeConfigInvalid, cause, "The requested work route and model do not match the exact saved provider configuration.")
 }
