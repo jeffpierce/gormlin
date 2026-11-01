@@ -98,25 +98,25 @@ type PalaceSimilarityRecord struct {
 }
 
 // PalaceSimilarityNeighborsReply is gormlin.palace.similarity.neighbors.v1's
-// reply. CohortMemories, CohortArchived, OtherCohorts and UnknownProvenance
+// reply. CohortMemories, CohortArchived, OtherCohorts and UnrecordedProvenance
 // are the index-coverage projection's counts and are zero-valued in this
 // leaf's v1 service until that projection lands (see the port brief's
 // request to its owner) — never fabricated, only not yet wired.
 type PalaceSimilarityNeighborsReply struct {
-	Database          string                        `json:"database"`
-	Generation        PalaceSimilarityGeneration    `json:"generation"`
-	Cohort            PalaceSimilarityCohort        `json:"cohort"`
-	Policy            PalaceSimilarityPolicy        `json:"policy"`
-	ConfigRevision    uint64                        `json:"config_revision"`
-	State             string                        `json:"state"`
-	BuiltAt           string                        `json:"built_at"`
-	Records           []PalaceSimilarityRecord      `json:"records"`
-	Total             int                           `json:"total"`
-	Returned          int                           `json:"returned"`
-	CohortMemories    int                           `json:"cohort_memories"`
-	CohortArchived    int                           `json:"cohort_archived"`
-	OtherCohorts      []PalaceSimilarityOtherCohort `json:"other_cohorts"`
-	UnknownProvenance int                           `json:"unknown_provenance"`
+	Database             string                        `json:"database"`
+	Generation           PalaceSimilarityGeneration    `json:"generation"`
+	Cohort               PalaceSimilarityCohort        `json:"cohort"`
+	Policy               PalaceSimilarityPolicy        `json:"policy"`
+	ConfigRevision       uint64                        `json:"config_revision"`
+	State                string                        `json:"state"`
+	BuiltAt              string                        `json:"built_at"`
+	Records              []PalaceSimilarityRecord      `json:"records"`
+	Total                int                           `json:"total"`
+	Returned             int                           `json:"returned"`
+	CohortMemories       int                           `json:"cohort_memories"`
+	CohortArchived       int                           `json:"cohort_archived"`
+	OtherCohorts         []PalaceSimilarityOtherCohort `json:"other_cohorts"`
+	UnrecordedProvenance int                           `json:"unrecorded_provenance"`
 }
 
 // PalaceSimilarityStatsReply is gormlin.palace.similarity.stats.v1's reply.

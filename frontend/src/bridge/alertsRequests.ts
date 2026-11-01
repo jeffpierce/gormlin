@@ -25,7 +25,7 @@ const optionalText = (value: unknown, label: string): string | undefined => valu
 const parseDiscordReceipt = (value: unknown): AlertDeliveryReceipt | undefined => {
   if (value === undefined) return undefined;
   const r = obj(value, 'event.discord_delivery');
-  const state = choice(r.state, ['pending', 'sending', 'delivered', 'failed', 'uncertain', 'skipped_startup', 'skipped_disabled'] as const, 'Discord delivery state');
+  const state = choice(r.state, ['pending', 'sending', 'delivered', 'failed', 'interrupted', 'skipped_startup', 'skipped_disabled'] as const, 'Discord delivery state');
   return { state, observed_at: optionalText(r.observed_at, 'Discord delivery time'), reason: optionalText(r.reason, 'Discord delivery reason') };
 };
 const parseEvent = (value: unknown): AlertEvent => {

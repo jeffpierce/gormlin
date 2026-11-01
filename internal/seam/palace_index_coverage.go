@@ -64,13 +64,13 @@ type PalaceIndexCoverageReply struct {
 	State          string                        `json:"state"`
 	BuiltAt        string                        `json:"built_at"`
 
-	Memories      int `json:"memories"`
-	Archived      int `json:"archived"`
-	Foundational  int `json:"foundational"`
-	Embedded      int `json:"embedded"`
-	Missing       int `json:"missing"`
-	LegacyUnknown int `json:"legacy_unknown"`
-	NonFinite     int `json:"non_finite"`
+	Memories         int `json:"memories"`
+	Archived         int `json:"archived"`
+	Foundational     int `json:"foundational"`
+	Embedded         int `json:"embedded"`
+	Missing          int `json:"missing"`
+	LegacyUnrecorded int `json:"legacy_unrecorded"`
+	NonFinite        int `json:"non_finite"`
 	// EmbeddedArchived is the archived subset OF THE PINNED COHORT: of the
 	// `embedded` count, how many rows are archived. Archived above is
 	// snapshot-wide and answers a different question, which is why both are
@@ -85,10 +85,10 @@ type PalaceIndexCoverageReply struct {
 	CoveragePercent *float64                         `json:"coverage_percent,omitempty"`
 	OtherCohorts    []PalaceIndexCoverageOtherCohort `json:"other_cohorts"`
 
-	MissingSample               []int64 `json:"missing_sample,omitempty"`
-	MissingSampleComplete       int     `json:"missing_sample_complete,omitempty"`
-	LegacyUnknownSample         []int64 `json:"legacy_unknown_sample,omitempty"`
-	LegacyUnknownSampleComplete int     `json:"legacy_unknown_sample_complete,omitempty"`
+	MissingSample                  []int64 `json:"missing_sample,omitempty"`
+	MissingSampleComplete          int     `json:"missing_sample_complete,omitempty"`
+	LegacyUnrecordedSample         []int64 `json:"legacy_unrecorded_sample,omitempty"`
+	LegacyUnrecordedSampleComplete int     `json:"legacy_unrecorded_sample_complete,omitempty"`
 }
 
 // PalaceIndexCoverageService is the one read action:

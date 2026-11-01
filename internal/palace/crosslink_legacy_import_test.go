@@ -122,8 +122,8 @@ func TestLegacyCrosslinkImportClassifiesOnReadAndQuarantines(t *testing.T) {
 	if report.Quarantined != 2 || len(report.Quarantine) != 2 {
 		t.Fatalf("quarantined = %d with %d rows, want 2 and 2", report.Quarantined, len(report.Quarantine))
 	}
-	if report.UnknownClass != 1 {
-		t.Fatalf("unknown-class rows = %d, want 1", report.UnknownClass)
+	if report.OpenClass != 1 {
+		t.Fatalf("unknown-class rows = %d, want 1", report.OpenClass)
 	}
 	if report.ByReason[LegacyAmbiguousUnregisteredRelation] != 1 ||
 		report.ByReason[LegacyAmbiguousCreatorRelationConflict] != 1 {

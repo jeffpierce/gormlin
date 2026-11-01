@@ -19,9 +19,9 @@ import (
 // rather than something inferred per row.
 const legacyNodeKind = "memory"
 
-// liftUnknownActor is the Provenance.Actor used when a stored row records no
-// creator at all. It is a marker, not a guess at who wrote the row.
-const liftUnknownActor = "unknown"
+// liftNoCreatorActor is the Provenance.Actor used when a stored row records no
+// creator at all: the lift itself is the only actor observed, not a guess at who wrote the row.
+const liftNoCreatorActor = "legacy_lift"
 
 // LiftedEdge pairs the typed claim with the exact stored strength the type
 // seam clamped away, so a caller that must preserve it on a hop or in a
@@ -79,7 +79,7 @@ func LiftStoredEdge(database string, edge Edge) (LiftedEdge, error) {
 		source = ProvenanceSourceOperator
 	}
 	if actor == "" {
-		actor = liftUnknownActor
+		actor = liftNoCreatorActor
 	}
 
 	semantic := SemanticEdge{

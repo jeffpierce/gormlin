@@ -42,7 +42,7 @@ type transcriptLine struct {
 }
 
 func terminal(state DeliveryState) bool {
-	return state == DeliveryCompleted || state == DeliveryFailed || state == DeliveryUncertain
+	return state == DeliveryCompleted || state == DeliveryFailed || state == DeliveryInterrupted || state == DeliveryHeld
 }
 
 // apply folds one line into memory. Both a live append and the replay of a
@@ -98,13 +98,15 @@ func (s *Store) apply(d *dest, l transcriptLine) error {
 
 // refreshMessageState derives a message's state from its deliveries.
 func refreshMessageState(rec *msgRec) {
-	var pending, uncertain, failed int
+	var pending, interrupted, held, failed int
 	for _, item := range rec.ds {
 		switch item.State {
 		case DeliveryPending, DeliveryAccepted:
 			pending++
-		case DeliveryUncertain:
-			uncertain++
+		case DeliveryInterrupted:
+			interrupted++
+		case DeliveryHeld:
+			held++
 		case DeliveryFailed:
 			failed++
 		}
@@ -117,12 +119,14 @@ func refreshMessageState(rec *msgRec) {
 		state = DeliveryPending
 	case pending > 0:
 		state = DeliveryPending
-	case uncertain > 0:
-		state = DeliveryUncertain
+	case interrupted > 0:
+		state = DeliveryInterrupted
+	case held > 0:
+		state = DeliveryHeld
 	case failed == len(rec.ds):
 		state = DeliveryFailed
 	case failed > 0:
-		state = DeliveryUncertain
+		state = DeliveryPartial
 	}
 	rec.m.State = state
 }

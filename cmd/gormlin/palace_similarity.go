@@ -11,7 +11,7 @@ package main
 // internal/tools/palacesimilarity + composition root): build the 2 bridge routes,
 // the palace_similarity tool family, wire FamilyDeps.Similarity; thread an
 // IndexCoverage read into cohort_memories/cohort_archived/other_cohorts/
-// unknown_provenance (hardcoded 0 today); wire SimilarityPolicyReader/
+// unrecorded_provenance (hardcoded 0 today); wire SimilarityPolicyReader/
 // SimilarityCohortReader from the config authority." Before this file,
 // NewSimilarityService and NewSimilarityProjection had zero callers outside
 // internal/palace: the algorithm was ported and tested and nothing could reach it.

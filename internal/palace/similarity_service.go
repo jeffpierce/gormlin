@@ -14,7 +14,7 @@ package palace
 //
 // DIVERGENCE (recorded for the port manifest owner and Jeff): the wire
 // reply's cohort-coverage fields — cohort_memories, cohort_archived,
-// other_cohorts, unknown_provenance — are palace-index-coverage.v1.md's
+// other_cohorts, unrecorded_provenance — are palace-index-coverage.v1.md's
 // counts, meant to be read from that projection rather than counted here a
 // second time (palace-similarity.v1.md, "Wire shape"). That projection has
 // not landed yet (it is phase-2a work named as a gap in the seam rulings), so

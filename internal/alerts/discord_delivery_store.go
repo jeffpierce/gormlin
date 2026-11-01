@@ -124,7 +124,7 @@ func (s *Store) NoteDiscordNotification(ctx context.Context, eventID, cause stri
 }
 
 func (s *Store) FinishDiscordNotificationAttempt(ctx context.Context, eventID string, attemptID seam.OpaqueID, state, remoteID, cause string, retryAfter time.Duration) error {
-	if state != "delivered" && state != "failed" && state != "uncertain" && state != "pending" {
+	if state != "delivered" && state != "failed" && state != "interrupted" && state != "pending" {
 		return fmt.Errorf("alerts: invalid Discord notification result %q", state)
 	}
 	now := nowText()
@@ -145,7 +145,7 @@ func (s *Store) FinishDiscordNotificationAttempt(ctx context.Context, eventID st
 		}
 	}
 	base := state
-	if state == "uncertain" {
+	if state == "interrupted" {
 		base = "failed"
 	}
 	if d, ok := s.deliveries[deliveryKey(eventID, seam.AlertDiscord)]; ok {

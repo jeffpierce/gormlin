@@ -11,7 +11,7 @@ import (
 // A terminal outcome is appended to the destination transcript as a delivery
 // line; "accepted" is in-process only.
 func (s *Store) Settle(ctx context.Context, deliveryID string, receipt DeliveryReceipt) error {
-	if receipt.State != DeliveryAccepted && receipt.State != DeliveryCompleted && receipt.State != DeliveryFailed && receipt.State != DeliveryUncertain {
+	if receipt.State != DeliveryAccepted && receipt.State != DeliveryCompleted && receipt.State != DeliveryFailed && receipt.State != DeliveryInterrupted && receipt.State != DeliveryHeld {
 		return fmt.Errorf("teams: invalid delivery receipt state %q", receipt.State)
 	}
 	s.mu.Lock()
@@ -58,7 +58,7 @@ func (s *Store) Settle(ctx context.Context, deliveryID string, receipt DeliveryR
 }
 
 // Pending returns deliveries whose in-process work may have a newer inbox
-// observation. It includes uncertain ones for readback, but reconciliation
+// observation. It includes interrupted ones for readback, but reconciliation
 // never turns that into an automatic provider retry.
 func (s *Store) Pending(ctx context.Context, limit int) ([]PendingDelivery, error) {
 	if s == nil || s.homes == nil {
@@ -75,7 +75,7 @@ func (s *Store) Pending(ctx context.Context, limit int) ([]PendingDelivery, erro
 	var out []PendingDelivery
 	for _, rec := range s.msgs {
 		for _, item := range rec.ds {
-			if item.State == DeliveryPending || item.State == DeliveryAccepted || item.State == DeliveryUncertain {
+			if item.State == DeliveryPending || item.State == DeliveryAccepted || item.State == DeliveryInterrupted || item.State == DeliveryHeld {
 				copied := *item
 				copied.Target = s.targets[item.DeliveryID]
 				out = append(out, PendingDelivery{Message: *rec.m, Delivery: copied})

@@ -118,7 +118,7 @@ func Definition() tools.ToolDefinition {
 			"freshness is stamped (default: answer from the built Generation and name it) or current (rebuild to the current Generation first, or refuse). " +
 			"A neighborhood is MACHINE-DERIVED EVIDENCE with zero authority: nobody asserted it, nothing is written, it is not a graph edge, and a duplicate ruling is the maintenance family's to record through its own command. Scores are SIMILARITY, never calibrated confidence or relevance. " +
 			"An empty record list is a successful no-answer for a source that has a vector and no admitted neighbor; an absent, unreadable or catalog-mismatched database refuses with projection_unavailable and is NEVER reported as an empty neighborhood. " +
-			"cohort_memories, cohort_archived, other_cohorts and unknown_provenance are the index-coverage projection's counts, so an empty compatible cohort reads as an incomplete index rather than as proof that nothing is similar. Results are bounded summaries, never memory bodies, keywords or vector components.",
+			"cohort_memories, cohort_archived, other_cohorts and unrecorded_provenance are the index-coverage projection's counts, so an empty compatible cohort reads as an incomplete index rather than as proof that nothing is similar. Results are bounded summaries, never memory bodies, keywords or vector components.",
 		InputSchema: []byte(schema),
 	}
 }

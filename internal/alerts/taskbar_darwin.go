@@ -19,7 +19,7 @@ const (
 
 // dockBadgeSender shows the waiting state on Gormlin's Dock icon with the same
 // labels as the Windows taskbar overlay: nothing when idle, the waiting count,
-// "!" when a ceiling stopped dispatch, "?" when the state is unknown.
+// "!" when a ceiling stopped dispatch, "?" when the state was not observed.
 type dockBadgeSender struct {
 	closed atomic.Bool
 }

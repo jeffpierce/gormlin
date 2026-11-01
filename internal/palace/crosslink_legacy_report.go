@@ -31,10 +31,10 @@ type CrosslinkImportReport struct {
 	// The four class outcomes, which together equal Adopted. StoredClass is a row
 	// that arrived with a recognized class (1-4) and kept it. ClassifiedOnRead is
 	// a class-0 row the classifier could class. Quarantined is a class-0 row it
-	// refused, still at class 0. UnknownClass is a stored number outside the
+	// refused, still at class 0. OpenClass is a stored number outside the
 	// table: the enum stays open at storage, so the value stays visible and is
 	// never parsed into a semantic claim.
-	StoredClass, ClassifiedOnRead, Quarantined, UnknownClass int
+	StoredClass, ClassifiedOnRead, Quarantined, OpenClass int
 	// NextCrossID is the first assignable provenance handle after adoption and
 	// Revision the crosslink revision the file carried (0 for a legacy file,
 	// which has no such field).
@@ -109,11 +109,11 @@ func crosslinkImportDiagnostic(log *slog.Logger, report CrosslinkImportReport, s
 		"databases", report.Databases, "rows", report.Total, "adopted", report.Adopted,
 		"skipped_nil", report.Skipped, "stored_class", report.StoredClass,
 		"classified_on_read", report.ClassifiedOnRead, "quarantined", report.Quarantined,
-		"unknown_class", report.UnknownClass, "next_cross_id", report.NextCrossID,
+		"open_class", report.OpenClass, "next_cross_id", report.NextCrossID,
 		"crosslink_revision", report.Revision, "by_class", report.ByClass,
 		"by_reason", report.ByReason, "migration_file", false,
 		"duration_ms", time.Since(started).Milliseconds()}
-	if report.Quarantined > 0 || report.UnknownClass > 0 {
+	if report.Quarantined > 0 || report.OpenClass > 0 {
 		log.Warn("palace crosslink legacy import", args...)
 		return
 	}

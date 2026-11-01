@@ -29,7 +29,7 @@ func (h *Host) ManageChannel(ctx context.Context, endpoint seam.SurfaceEndpoint,
 	})
 	if err != nil {
 		// Only these domain refusals are known to precede a commit. Storage,
-		// timeout and uncertain commit outcomes retain the exact pending command.
+		// timeout and interrupted commit outcomes retain the exact pending command.
 		if errors.Is(err, ErrChannelValidation) || errors.Is(err, ErrChannelConflict) ||
 			errors.Is(err, ErrChannelMissing) || errors.Is(err, ErrChannelArchived) || errors.Is(err, ErrCommandConflict) {
 			return seam.TeamsChannelMutation{}, preAdmission(err)

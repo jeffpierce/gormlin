@@ -6,7 +6,7 @@ package palace
 //
 // It answers over the seam's View only (projection.go): one EachVector pass
 // over the pinned cohort for embedded, one EachMemory pass over the same
-// View for memories, archived, foundational, missing, legacy_unknown and
+// View for memories, archived, foundational, missing, legacy_unrecorded and
 // non_finite. It owns no bytes, has no mutation path, bumps no access
 // counter, and never re-embeds or repairs. Rebuild is whole-view and
 // deterministic; Stamp reports BuiltUnder{Cohort, ConfigRevision} so a
@@ -47,7 +47,7 @@ const indexCoverageSampleCap = 100
 type indexCoverageCounts struct {
 	Memories, Archived, Foundational int
 	Embedded, Missing                int
-	LegacyUnknown, NonFinite         int
+	LegacyUnrecorded, NonFinite      int
 	// EmbeddedArchived is the archived subset OF THE PINNED COHORT, counted in
 	// the same EachVector pass Embedded is, from the archived flag ruling 5 put
 	// on that pass. Archived above is snapshot-wide and answers a different

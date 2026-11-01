@@ -8,7 +8,7 @@ import (
 )
 
 // RecoverDiscordDeliveries converts an interrupted in-flight REST attempt to
-// an explicit uncertain result. A message is never blindly recreated.
+// an explicit interrupted result. A message is never blindly recreated.
 func (s *Store) RecoverDiscordDeliveries(ctx context.Context, endpoint seam.SurfaceEndpoint) error {
 	files, err := settledFiles(s.transcriptFiles)
 	if err != nil {
@@ -27,11 +27,11 @@ func (s *Store) RecoverDiscordDeliveries(ctx context.Context, endpoint seam.Surf
 		}
 		for i := range rec.attempts {
 			if rec.attempts[i].Status == "sending" {
-				rec.attempts[i].Status, rec.attempts[i].Cause, rec.attempts[i].FinishedAt = "uncertain", "host stopped during Discord request", now
+				rec.attempts[i].Status, rec.attempts[i].Cause, rec.attempts[i].FinishedAt = "interrupted", "host stopped during Discord request", now
 			}
 		}
-		rec.delivery.Status, rec.delivery.Cause, rec.delivery.UpdatedAt = "uncertain", "host stopped during Discord request", now
-		s.log.Info("conversation.discord.delivery_uncertain", "module", "conversation", "delivery_id", rec.delivery.DeliveryID, "cause", rec.delivery.Cause)
+		rec.delivery.Status, rec.delivery.Cause, rec.delivery.UpdatedAt = "interrupted", "host stopped during Discord request", now
+		s.log.Info("conversation.discord.delivery_interrupted", "module", "conversation", "delivery_id", rec.delivery.DeliveryID, "cause", rec.delivery.Cause)
 	}
 	return nil
 }

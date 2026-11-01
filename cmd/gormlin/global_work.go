@@ -41,7 +41,7 @@ func (r composedGlobalWorkReader) GlobalWorkCounts(ctx context.Context) (seam.Gl
 		switch run.State {
 		case "queued", "running", "stopping":
 			counts.Running++
-		case "unknown":
+		case "interrupted", "failed", "unavailable":
 			counts.Uncertain++
 		}
 	}

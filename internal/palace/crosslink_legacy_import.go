@@ -151,7 +151,7 @@ func classifyCrossRowOnRead(row *CrossDBEdge, report *CrosslinkImportReport) {
 		// A stored number outside the table. The enum is open at storage
 		// (palace-graph-query.v1.md), so the value stays exactly as stored and
 		// visible; it is not a refusal and not a claim.
-		report.UnknownClass++
+		report.OpenClass++
 	}
 }
 

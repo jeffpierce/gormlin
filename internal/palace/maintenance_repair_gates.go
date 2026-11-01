@@ -43,7 +43,7 @@ func (m *MaintenanceService) repairGate(in seam.PalaceMaintenanceRepairRequest, 
 // whose verify outcome is ok and whose set has the exact same Generation digest
 // and is no older than the preview's sequence. Sequence alone is not identity
 // across Store reopen. The cause it returns IS the log line's verify field:
-// absent, unknown, failed, uncovered or stale.
+// absent, unreadable, not_found, failed, uncovered or stale.
 func (m *MaintenanceService) backupCoverage(database, receiptID string, generation Generation, writer seam.WriterStamp) string {
 	if receiptID == "" {
 		return "absent"
@@ -54,7 +54,7 @@ func (m *MaintenanceService) backupCoverage(database, receiptID string, generati
 	}
 	if !ok {
 		if stored, ok, err = m.store.backupSetBySetID(receiptID); err != nil || !ok {
-			return "unknown"
+			return "not_found"
 		}
 	}
 	if !stored.VerifyOK {

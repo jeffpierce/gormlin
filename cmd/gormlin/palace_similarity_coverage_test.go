@@ -34,7 +34,7 @@ func TestCoverageReaderFillsTheFourCohortFieldsFromTheProjection(t *testing.T) {
 	// falsifiable rather than a rename.
 	coverage := &stubCoverageService{reply: seam.PalaceIndexCoverageReply{
 		Database: "prime", Memories: 130, Archived: 4, EmbeddedArchived: 2,
-		Embedded: 113, LegacyUnknown: 6,
+		Embedded: 113, LegacyUnrecorded: 6,
 		OtherCohorts: []seam.PalaceIndexCoverageOtherCohort{{
 			PalaceIndexCoverageCohort: seam.PalaceIndexCoverageCohort{Model: "mxbai",
 				InputScheme: "subject+content", ModelDigest: "sha256:bb22", Dimensions: 1024},
@@ -54,8 +54,8 @@ func TestCoverageReaderFillsTheFourCohortFieldsFromTheProjection(t *testing.T) {
 		t.Errorf("cohort_archived = %d, want coverage's cohort-scoped EmbeddedArchived 2 "+
 			"(not its snapshot-wide Archived 4)", reply.CohortArchived)
 	}
-	if reply.UnknownProvenance != 6 {
-		t.Errorf("unknown_provenance = %d, want coverage's LegacyUnknown 6", reply.UnknownProvenance)
+	if reply.UnrecordedProvenance != 6 {
+		t.Errorf("unrecorded_provenance = %d, want coverage's LegacyUnrecorded 6", reply.UnrecordedProvenance)
 	}
 	if len(reply.OtherCohorts) != 1 || reply.OtherCohorts[0].Model != "mxbai" ||
 		reply.OtherCohorts[0].ModelDigest != "sha256:bb22" || reply.OtherCohorts[0].Dimensions != 1024 ||

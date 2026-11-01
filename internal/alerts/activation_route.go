@@ -126,7 +126,7 @@ func (a *Authority) focusWindow() (string, error) {
 	}
 	observed, err := a.focus()
 	if observed == "" {
-		observed = "unknown"
+		observed = "unsupported"
 	}
 	return observed, err
 }

@@ -17,7 +17,7 @@ package palace
 //     that knows "in the pinned cohort" and "archived" at once, which is why a
 //     cohort-scoped archived count has to be taken here or not at all.
 //   - EachMemory over the WHOLE VIEW counts memories, archived, foundational,
-//     missing, legacy_unknown, non_finite and the other cohorts' populations.
+//     missing, legacy_unrecorded, non_finite and the other cohorts' populations.
 //
 // A row already counted by the pinned pass is skipped by the second, so the two
 // never double-count one memory.
@@ -29,7 +29,7 @@ import (
 
 // computeIndexCoverage is the one rebuild pass. cohort with an incomplete
 // field is treated as "no pinned cohort configured yet": every valid vector
-// then falls to legacy_unknown or an other cohort, never silently to
+// then falls to legacy_unrecorded or an other cohort, never silently to
 // embedded, because an incomplete cohort could never legitimately match one.
 func computeIndexCoverage(ctx context.Context, view View, cohort VectorCohort) (indexCoverageCounts, []int64, []int64, error) {
 	pinned := cohortComplete(cohort)
@@ -75,7 +75,7 @@ func computeIndexCoverage(ctx context.Context, view View, cohort VectorCohort) (
 				return true // already counted by the EachVector pass above
 			}
 			if mc.ModelDigest == "" {
-				counts.LegacyUnknown++
+				counts.LegacyUnrecorded++
 				if len(legacySample) < indexCoverageSampleCap {
 					legacySample = append(legacySample, memory.ID)
 				}

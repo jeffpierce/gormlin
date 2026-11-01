@@ -64,7 +64,7 @@ func (h *Host) SendAlert(ctx context.Context, destination seam.DiscordDestinatio
 	}
 	var message discordgo.Message
 	if err = json.Unmarshal(response, &message); err != nil || message.ID == "" {
-		return "uncertain", "", "Discord accepted the request without a usable notification message ID.", 0
+		return "interrupted", "", "Discord accepted the request without a usable notification message ID.", 0
 	}
 	h.log.Info("Discord alert delivered", "module", "alerts", "receipt", true, "event_id", event.ID,
 		"event_kind", event.EventKind, "integration_id", destination.IntegrationID,

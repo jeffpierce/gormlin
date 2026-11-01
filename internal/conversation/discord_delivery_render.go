@@ -18,7 +18,7 @@ func discordText(content *seam.Content) string {
 			// gets its reason instead of a silently missing image.
 			failure := block.Generated.Failure
 			if failure == nil {
-				failure = &seam.GeneratedMediaFailure{Code: "unknown", Message: "The image was not generated."}
+				failure = &seam.GeneratedMediaFailure{Code: "not_generated", Message: "The image was not generated."}
 			}
 			fmt.Fprintf(&out, "[Image generation failed: %s (%s)]", failure.Message, failure.Code)
 		} else if block.Type == seam.ContentBlockResource && block.URI == "" {

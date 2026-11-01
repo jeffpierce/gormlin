@@ -15,7 +15,7 @@ package palace
 // machinery has no seam-side counterpart (palace-similarity.v1.md, "State
 // ownership"). SimilarityStats drops StaleVectors/UnknownModel/Phantom: those
 // become the cohort-coverage fields (cohort_memories, cohort_archived,
-// other_cohorts, unknown_provenance), read from the index-coverage projection
+// other_cohorts, unrecorded_provenance), read from the index-coverage projection
 // per the wire shape rather than counted here a second time.
 
 // SimilarityRecord is one derived neighbor of a source memory. Target is the
@@ -65,7 +65,7 @@ type SimilarityQueryOptions struct {
 
 // SimilarityStats are exact counts over one database's built projection
 // state. Cohort coverage (cohort_memories, cohort_archived, other_cohorts,
-// unknown_provenance) is a separate wire concern, sourced from the
+// unrecorded_provenance) is a separate wire concern, sourced from the
 // index-coverage projection.
 type SimilarityStats struct {
 	Sources    int

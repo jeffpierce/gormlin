@@ -84,8 +84,8 @@ func validDiscordTransition(old, next string) bool {
 	case "pending", "failed":
 		return next == "sending"
 	case "sending":
-		return next == "pending" || next == "delivered" || next == "failed" || next == "uncertain"
-	case "uncertain":
+		return next == "pending" || next == "delivered" || next == "failed" || next == "interrupted"
+	case "interrupted":
 		return next == "delivered" || next == "failed"
 	default:
 		return false

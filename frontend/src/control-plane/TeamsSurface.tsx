@@ -91,7 +91,7 @@ export function TeamsSurface({ plane, client, onOpenConversation, onOpenJobs, pr
     catch (error) { if (selectionRef.current.channel === sentChannel && selectionRef.current.target === sentTarget && selectionRef.current.channelId === (sentChannel === 'team' ? teamChannelId : '')) setSendError(teamsErrorMessage(error, 'The host rejected this message.')); } finally { sendingRef.current = false; setSending(false); }
   };
   // Contract's "Explicit recovery may retry only pending/accepted rows and
-  // must leave uncertain rows visible for an operator decision" — teamsRecover
+  // must leave interrupted rows visible for an operator decision" — teamsRecover
   // is bridge-exposed (client.teamsRecover) but had no UI call site.
   const recover = async () => {
     if (recovering) return; setRecovering(true); setRecoverStatus('');

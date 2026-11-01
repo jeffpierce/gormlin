@@ -3,6 +3,7 @@ package palace
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"reflect"
 	"sort"
@@ -219,7 +220,7 @@ func (s *Store) graphEdgeWire(engine *snapshotData, edge *Edge) (seam.PalaceGrap
 }
 
 // graphClassName names a stored class from the one declared table in types.go
-// — ruling 35. An unregistered value is reported as unknown, never silently
+// — ruling 35. An unregistered value is reported as "class_<n>" with its stored number, never silently
 // presented as one of the five.
 func graphClassName(class EdgeClass) string {
 	switch class {
@@ -234,7 +235,7 @@ func graphClassName(class EdgeClass) string {
 	case EdgeClassSuggestion:
 		return "suggestion"
 	default:
-		return "unknown"
+		return fmt.Sprintf("class_%d", int(class))
 	}
 }
 

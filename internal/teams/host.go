@@ -82,7 +82,7 @@ func (h *Host) Recover(ctx context.Context, endpoint seam.SurfaceEndpoint, comma
 	if err != nil {
 		return seam.TeamsRecoverReply{}, err
 	}
-	return seam.TeamsRecoverReply{Settled: settled, Diagnostics: seam.TeamsDiagnostics{ObservedAt: diagnostics.ObservedAt, MessagesAdmitted: diagnostics.MessagesAdmitted, PendingDeliveries: diagnostics.PendingDeliveries, UncertainDeliveries: diagnostics.UncertainDeliveries, LastError: diagnostics.LastError}}, nil
+	return seam.TeamsRecoverReply{Settled: settled, Diagnostics: seam.TeamsDiagnostics{ObservedAt: diagnostics.ObservedAt, MessagesAdmitted: diagnostics.MessagesAdmitted, PendingDeliveries: diagnostics.PendingDeliveries, InterruptedDeliveries: diagnostics.InterruptedDeliveries, LastError: diagnostics.LastError}}, nil
 }
 
 func (h *Host) projection(ctx context.Context, principalID seam.OpaqueID, channel ChannelKind, target string, snapshot Snapshot) (seam.TeamsProjection, error) {
@@ -118,7 +118,7 @@ func (h *Host) projection(ctx context.Context, principalID seam.OpaqueID, channe
 		out.Channels = append(out.Channels, seam.TeamsActivitySummary{Channel: seam.TeamsChannelKind(activity.Channel), TargetAgentID: activity.TargetAgentID, ChannelID: activity.ChannelID, UnreadCount: activity.UnreadCount, ReadActivitySequence: activity.ReadActivitySequence, LatestActivitySequence: activity.LatestActivitySequence})
 	}
 	out.History = seam.TeamsHistoryPage{OldestSequence: snapshot.History.OldestSequence, NewestSequence: snapshot.History.NewestSequence, HasOlder: snapshot.History.HasOlder, HasNewer: snapshot.History.HasNewer}
-	out.Diagnostics = seam.TeamsDiagnostics{ObservedAt: diagnostics.ObservedAt, MessagesAdmitted: diagnostics.MessagesAdmitted, PendingDeliveries: diagnostics.PendingDeliveries, UncertainDeliveries: diagnostics.UncertainDeliveries, LastError: diagnostics.LastError}
+	out.Diagnostics = seam.TeamsDiagnostics{ObservedAt: diagnostics.ObservedAt, MessagesAdmitted: diagnostics.MessagesAdmitted, PendingDeliveries: diagnostics.PendingDeliveries, InterruptedDeliveries: diagnostics.InterruptedDeliveries, LastError: diagnostics.LastError}
 	return out, nil
 }
 

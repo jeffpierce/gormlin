@@ -76,7 +76,7 @@ function statusFor(outcome: ChildOutcome) {
   if (outcome === 'failed') return stateFor('failed');
   if (outcome === 'cancelled') return stateFor('cancelled');
   if (outcome === 'held') return stateFor('holding');
-  return stateFor('unknown');
+  return stateFor('failed');
 }
 
 function responseText(value: unknown): string | null {
@@ -130,14 +130,15 @@ function WorkerResultRow({ observation, onOpen, parentConversationId, parentMess
   readonly parentMessageId?: string;
 }) {
   const status = statusFor(observation.outcome);
+  const word: string = observation.outcome === 'uncertain' ? 'interrupted' : status.word;
   const hasReply = observation.response !== undefined && responseText(observation.response) !== null;
   const [expanded, setExpanded] = useState(hasReply);
   const summary = observedSummary(observation);
   const markdown = observation.response === undefined ? summary : responseText(observation.response) ?? summary;
   return <TranscriptRow kind="worker" stateKind={status.kind} contextMenuMessageId={observation.result_id}
     contextMenuMarkdown={markdown} contextMenuFailed={false} glyph={<StatusIndicator state={status} showWord={false} />}
-    name="subagent" summary={expanded ? '' : summary} stateWord={status.word} stateColor={status.textColorToken}
-    ariaLabel={`Worker result, ${status.word}${expanded ? '' : `: ${summary}`}`} expanded={expanded} onToggle={() => setExpanded((open) => !open)}>
+    name="subagent" summary={expanded ? '' : summary} stateWord={word} stateColor={status.textColorToken}
+    ariaLabel={`Worker result, ${word}${expanded ? '' : `: ${summary}`}`} expanded={expanded} onToggle={() => setExpanded((open) => !open)}>
     <div className="gormlinTranscript__workerReply" data-context-menu-message-content="">{observedDetail(observation)}</div>
     {onOpen && parentConversationId && parentMessageId ? <button type="button" className="toolCallRow__action" onClick={() => onOpen({ resultId: observation.result_id, parentConversationId, parentMessageId })}>Open child conversation</button> : null}
     <details className="toolCallRow__resultDetails"><summary className="toolCallRow__resultDetailsSummary">Technical details</summary>

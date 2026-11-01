@@ -35,7 +35,7 @@ func (a *Authority) currentCeilingBadge(ctx context.Context, view seam.ConfigVie
 	}
 	badge.CeilingStopped = hit
 	// A proven hit is sufficient for the aggregate OR even if another lane is
-	// unavailable. Unknown matters only when no lane established a hit.
+	// unavailable. Unobserved matters only when no lane established a hit.
 	if !hit && unknown {
 		badge.Observed = false
 		if reason == "" {

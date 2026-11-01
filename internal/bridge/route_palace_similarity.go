@@ -172,7 +172,7 @@ func logPalaceSimilarityRead(log *slog.Logger, schema string, body any) {
 			"cohort_model", reply.Cohort.Model, "cohort_dimensions", reply.Cohort.Dimensions,
 			"config_revision", reply.ConfigRevision, "total", reply.Total, "returned", reply.Returned,
 			"cohort_memories", reply.CohortMemories, "other_cohorts", len(reply.OtherCohorts),
-			"unknown_provenance", reply.UnknownProvenance)
+			"unrecorded_provenance", reply.UnrecordedProvenance)
 	case seam.PalaceSimilarityStatsReply:
 		log.Info("bridge: Palace similarity stats completed", "schema", schema,
 			"database", reply.Database, "state", reply.State,

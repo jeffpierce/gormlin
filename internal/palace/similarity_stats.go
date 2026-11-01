@@ -5,7 +5,7 @@ package palace
 // contracts/catalog/palace-port-manifest.v1.md §6. similarity_staleness.go
 // does not port: StaleVectors and its
 // VectorProvenance-keyed partition are subsumed by the projection seam's
-// View.VectorCohorts (ruling 4/5) — the zero cohort is unknown_provenance,
+// View.VectorCohorts (ruling 4/5) — the zero cohort is unrecorded_provenance,
 // any other cohort is other_cohort, both counted with no memory walk — which
 // is the wire shape's cohort-coverage half, read from the index-coverage
 // projection rather than computed here (palace-similarity.v1.md, "Identity").

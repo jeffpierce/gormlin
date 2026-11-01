@@ -4,7 +4,7 @@ import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
 import { TeamsAvatar } from './TeamsAvatar';
 
-const replyState = (delivery: TeamsDelivery) => delivery.execution_outcome === 'cancelled' ? 'cancelled' : delivery.execution_outcome === 'failed' ? 'failed' : delivery.execution_outcome === 'held' ? 'holding' : delivery.execution_outcome === 'uncertain' ? 'unknown' : 'completed';
+const replyState = (delivery: TeamsDelivery) => delivery.execution_outcome === 'cancelled' ? 'cancelled' : delivery.execution_outcome === 'failed' ? 'failed' : delivery.execution_outcome === 'held' ? 'holding' : delivery.execution_outcome === 'uncertain' ? 'failed' : 'completed';
 
 interface ReplyProps { readonly delivery: TeamsDelivery; readonly agentName: string }
 const retainedTime = (value: string): string | null => {
