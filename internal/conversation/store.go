@@ -164,13 +164,17 @@ func (s *Store) CommitCompleted(ctx context.Context, res seam.Result, rec seam.R
 	if err != nil {
 		return seam.Commit{}, err
 	}
+	inboxItems, err := acceptedInboxItems(res.OperationID)
+	if err != nil {
+		return seam.Commit{}, err
+	}
 
 	result, err := CommitCompleted(ctx, s.homes, s.log, CommitRequest{
 		ConversationID:     string(res.ConversationID),
 		OperationID:        string(res.OperationID),
 		CommandID:          string(rec.CommandID),
 		ExpectedGeneration: int64(res.ConversationGeneration),
-		UserMessage:        Message{MessageID: string(res.MessageID), Content: userContent, WorkingTurns: res.WorkingTurns},
+		UserMessage:        Message{MessageID: string(res.MessageID), Content: userContent, InboxItems: inboxItems, WorkingTurns: res.WorkingTurns},
 		AssistantMessage: Message{MessageID: string(seam.NewOpaqueID()), Content: assistantContent,
 			Outcome: res.Outcome, WorkingTurns: res.WorkingTurns, FinalAssistantReport: res.FinalAssistantReport,
 			SentKeyframe: res.SentKeyframe, HostPromptAppends: res.HostPromptAppends},

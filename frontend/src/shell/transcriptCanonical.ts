@@ -1,5 +1,4 @@
 import {
-  appendTextDelta,
   appendProviderTextDelta,
   appendThinkingDelta,
   assistantTextRow,
@@ -135,7 +134,11 @@ export function contentRows(value: unknown): ShellMessage[] {
   for (const raw of blocks) {
     const block = objectValue(raw); if (block === null) continue;
     const type = field(block, 'type', 'Type');
-    if ((type === 'text' || type === 'reasoning') && typeof field(block, 'text', 'Text') === 'string') message = appendTextDelta(message, field(block, 'text', 'Text') as string);
+    // Each stored text block stays its own segment: a provenance line and the
+    // item it labels (a child-result observation) render separately, so the
+    // item can still be drawn as itself.
+    if ((type === 'text' || type === 'reasoning') && typeof field(block, 'text', 'Text') === 'string')
+      message = { ...message, segments: [...message.segments, { kind: 'text', id: mintRowId('text'), text: field(block, 'text', 'Text') as string }] };
     if (type === 'image' && typeof field(block, 'uri', 'URI') === 'string' && typeof field(block, 'media_type', 'MediaType') === 'string') {
       const uri = field(block, 'uri', 'URI') as string; const filename = field(block, 'filename', 'Filename'); const size = field(block, 'size', 'Size');
       if (uri !== '' && typeof filename === 'string') message = { ...message, segments: [...message.segments, { kind: 'image', id: mintRowId('image'), block: { kind: 'image', uri, mediaType: field(block, 'media_type', 'MediaType') as string, filename, size: typeof size === 'number' ? size : null } }] };
