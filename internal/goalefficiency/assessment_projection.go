@@ -14,7 +14,7 @@ func terminalSnapshots(all []seam.GoalAccountingSnapshot, a seam.GoalEfficiencyA
 		}
 	}
 	if len(byID) == 0 {
-		return nil, "unknown", "No retained completion accounting snapshot matches the accepted receipt and revision."
+		return nil, "unavailable", "No retained completion accounting snapshot matches the accepted receipt and revision."
 	}
 	children := map[seam.OpaqueID]int{}
 	for _, s := range byID {
@@ -31,18 +31,18 @@ func terminalSnapshots(all []seam.GoalAccountingSnapshot, a seam.GoalEfficiencyA
 		}
 	}
 	if len(terminals) != 1 {
-		return nil, "unknown", "Accounting snapshot lineage is branched or cyclic."
+		return nil, "unavailable", "Accounting snapshot lineage is branched or cyclic."
 	}
 	terminal := terminals[0]
 	seen := map[seam.OpaqueID]bool{}
 	for terminal.PreviousSnapshotID != "" {
 		if seen[terminal.SnapshotID] {
-			return nil, "unknown", "Accounting snapshot lineage contains a cycle."
+			return nil, "unavailable", "Accounting snapshot lineage contains a cycle."
 		}
 		seen[terminal.SnapshotID] = true
 		prior, ok := byID[terminal.PreviousSnapshotID]
 		if !ok {
-			return nil, "unknown", "Accounting snapshot lineage has a missing predecessor."
+			return nil, "unavailable", "Accounting snapshot lineage has a missing predecessor."
 		}
 		terminal = prior
 	}
@@ -56,7 +56,7 @@ func terminalSnapshots(all []seam.GoalAccountingSnapshot, a seam.GoalEfficiencyA
 		cur = byID[cur.PreviousSnapshotID]
 	}
 	if len(chain) != len(byID) {
-		return chain, "unknown", "Accounting snapshot lineage contains a disconnected cycle or branch."
+		return chain, "unavailable", "Accounting snapshot lineage contains a disconnected cycle or branch."
 	}
 	if terminals[0].State != "settled" {
 		return chain, "incomplete", "The latest completion accounting snapshot is provisional."
@@ -66,12 +66,10 @@ func terminalSnapshots(all []seam.GoalAccountingSnapshot, a seam.GoalEfficiencyA
 
 func stateForEvidence(state string) string {
 	if state == "complete" {
-		return "unknown"
+		// Complete evidence is judged by the metric calculation that follows.
+		return "eligible"
 	}
-	if state == "incomplete" || state == "unknown" {
-		return state
-	}
-	return "unknown"
+	return state
 }
 
 func counter(c seam.UsageCounters, metric string) *int64 {
@@ -129,8 +127,8 @@ func overall(t, m seam.GoalEfficiencyMetricResult, hasT, hasM bool) (string, str
 		}
 	}
 	for _, s := range states {
-		if s == "unknown" {
-			return "unknown", "At least one configured metric lacks complete evidence."
+		if s == "unavailable" {
+			return "unavailable", "At least one configured metric lacks complete evidence."
 		}
 	}
 	for _, s := range states {

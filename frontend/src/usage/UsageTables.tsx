@@ -11,9 +11,9 @@ const laneColor: Record<string, string> = { local: 'var(--color-usage-local)', s
 
 /** Provider groups may span buckets; show configured class only when every bucket agrees. */
 const configuredClass = (group: UsageGroup): string => {
-  if (group.buckets.length === 0) return 'unknown';
+  if (group.buckets.length === 0) return 'not reported';
   const values = group.buckets.map((bucket) => bucket.intended_class.trim());
-  if (values.some((value) => value === '')) return 'unknown';
+  if (values.some((value) => value === '')) return 'not reported';
   return new Set(values).size === 1 ? values[0] : 'mixed';
 };
 
@@ -48,7 +48,7 @@ export function UsageTable({ kind, groups, totalTokens, cost, planCredits, planC
             const provider = group.id.toLowerCase() === 'ollama' || group.id.toLowerCase() === 'vendor-ollama'
               || group.buckets.some((bucket) => bucket.vendor_id.toLowerCase() === 'ollama' || bucket.vendor_id.toLowerCase() === 'vendor-ollama');
             const name = kind === 'provider' && provider ? 'Ollama'
-              : kind === 'agent' && group.id === '' ? '(direct)' : (group.id || 'Unknown');
+              : kind === 'agent' && group.id === '' ? '(direct)' : (group.id || 'Unattributed');
             const lane = configuredClass(group);
             const identity = kind === 'session' && name.length > 8 ? <span className="usageDashboard__sessionId" tabIndex={0} title={name} aria-label={`Session ${name}`}>{`${name.slice(0, 8)}…`}</span> : name;
             const accountCredits = provider && planCredits ? Array.from(new Set(group.buckets.map((bucket) => bucket.account_id)))
@@ -68,13 +68,13 @@ export function UsageTable({ kind, groups, totalTokens, cost, planCredits, planC
                 </> : kind === 'agent' ? <>
                   <td><div className="usageDashboard__inlineShare">
                     <span className="usageDashboard__share" aria-hidden="true"><span style={{ width: `${share ?? 0}%` }} /></span>
-                    <span>{share === null ? 'unknown' : `${share.toFixed(1)}%`}</span>
+                    <span>{share === null ? 'not reported' : `${share.toFixed(1)}%`}</span>
                   </div></td><td><Count value={counters.total_tokens} lowerBound={tokenLowerBound(group.totals, 'total')} /></td>
                 </> : <>
                   <td aria-label={group.started_at === null ? 'Session start unavailable' : `Session started ${group.started_at}`}>{dateText(group.started_at)}</td><td aria-label={group.ended_at === null ? 'Session end unavailable' : `Session ended ${group.ended_at}`}>{dateText(group.ended_at)}</td>
                   <td><Count value={counters.total_tokens} lowerBound={tokenLowerBound(group.totals, 'total')} /></td>
                 </>}
-                <td aria-label={group.totals.calls === null ? `Provider call count unavailable; ${group.totals.uncertain_calls} dispatches remain uncertain` : `${group.totals.calls} provider calls${group.totals.uncertain_calls ? `; ${group.totals.uncertain_calls} dispatches remain uncertain` : ''}`}>{group.totals.calls === null ? '—' : group.totals.calls}</td>
+                <td aria-label={group.totals.calls === null ? `Provider call count unavailable; ${group.totals.unmarked_calls} reserved dispatches have no dispatch marker` : `${group.totals.calls} provider calls${group.totals.unmarked_calls ? `; ${group.totals.unmarked_calls} reserved dispatches have no dispatch marker` : ''}`}>{group.totals.calls === null ? '—' : group.totals.calls}</td>
                 <td><UsageGroupCost dimension={kind} id={group.id} source={cost} /></td>
               </tr>;
           })}</tbody>

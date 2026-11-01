@@ -20,29 +20,29 @@ func normalizeBudgetObservations(selected []seam.GoalBudget, supplied []seam.Goa
 	for _, budget := range selected {
 		observation, ok := byID[budget.BudgetID]
 		if !ok {
-			observation = seam.GoalBudgetObservation{BudgetID: budget.BudgetID, Basis: budget.Basis, State: "unknown", Unit: budget.Unit, Coverage: "unknown", ObservedAt: at, Reason: "selected budget evidence was not supplied"}
+			observation = seam.GoalBudgetObservation{BudgetID: budget.BudgetID, Basis: budget.Basis, State: "unavailable", Unit: budget.Unit, Coverage: "unavailable", ObservedAt: at, Reason: "selected budget evidence was not supplied"}
 		}
-		if observation.State != "unknown" && observation.State != "within_limit" && observation.State != "exhausted" {
+		if observation.State != "unavailable" && observation.State != "within_limit" && observation.State != "exhausted" {
 			return nil, fmt.Errorf("goals: invalid budget observation state")
 		}
 		if observation.Unit != budget.Unit {
-			observation.State = "unknown"
-			observation.Coverage = "unknown"
+			observation.State = "unavailable"
+			observation.Coverage = "unavailable"
 			observation.Reason = "observed unit does not match selected budget"
 		}
 		if budget.Kind == seam.GoalBudgetSpend && observation.Basis != budget.Basis {
-			observation.State = "unknown"
-			observation.Coverage = "unknown"
+			observation.State = "unavailable"
+			observation.Coverage = "unavailable"
 			observation.Reason = "observed cost basis does not match selected budget"
 		}
-		if observation.State != "unknown" {
+		if observation.State != "unavailable" {
 			value, ok := new(big.Rat).SetString(valueOrEmpty(observation.ObservedValue))
 			if !ok || value.Sign() < 0 || observation.Coverage != "complete" || (budget.Kind != seam.GoalBudgetSpend && value.Denom().Cmp(big.NewInt(1)) != 0) {
-				observation.State = "unknown"
-				observation.Coverage = "unknown"
+				observation.State = "unavailable"
+				observation.Coverage = "partial"
 				observation.Reason = "measurement does not cover the selected budget basis"
 			} else if limit, ok := new(big.Rat).SetString(budget.Limit); !ok {
-				observation.State = "unknown"
+				observation.State = "unavailable"
 			} else if value.Cmp(limit) >= 0 {
 				observation.State = "exhausted"
 			} else {
@@ -72,12 +72,12 @@ func evaluateBudgets(selected []seam.GoalBudget, observed []seam.GoalBudgetObser
 	for _, b := range observed {
 		byID[b.BudgetID] = b
 	}
-	unknown := ""
+	unmeasured := ""
 	for _, budget := range selected {
 		observation, ok := byID[budget.BudgetID]
-		if !ok || observation.State == "unknown" || observation.ObservedValue == nil || observation.Coverage != "complete" {
-			if unknown == "" {
-				unknown = string(budget.BudgetID)
+		if !ok || observation.State == "unavailable" || observation.ObservedValue == nil || observation.Coverage != "complete" {
+			if unmeasured == "" {
+				unmeasured = string(budget.BudgetID)
 			}
 			continue
 		}
@@ -85,16 +85,16 @@ func evaluateBudgets(selected []seam.GoalBudget, observed []seam.GoalBudgetObser
 			return "", true
 		}
 		if observation.State != "within_limit" || observation.Unit != budget.Unit {
-			if unknown == "" {
-				unknown = string(budget.BudgetID)
+			if unmeasured == "" {
+				unmeasured = string(budget.BudgetID)
 			}
 			continue
 		}
 		limit, ok1 := new(big.Rat).SetString(budget.Limit)
 		value, ok2 := new(big.Rat).SetString(*observation.ObservedValue)
 		if !ok1 || !ok2 {
-			if unknown == "" {
-				unknown = string(budget.BudgetID)
+			if unmeasured == "" {
+				unmeasured = string(budget.BudgetID)
 			}
 			continue
 		}
@@ -102,7 +102,7 @@ func evaluateBudgets(selected []seam.GoalBudget, observed []seam.GoalBudgetObser
 			return "", true
 		}
 	}
-	return unknown, false
+	return unmeasured, false
 }
 func cloneBudgetObservations(in []seam.GoalBudgetObservation) []seam.GoalBudgetObservation {
 	// Keep a known-empty collection distinct from unavailable evidence. The
@@ -125,8 +125,8 @@ func projectMissingContinuationBudgets(item *seam.GoalContinuationDecision, sele
 	item.BudgetObservations = make([]seam.GoalBudgetObservation, 0, len(selected))
 	for _, budget := range selected {
 		item.BudgetObservations = append(item.BudgetObservations, seam.GoalBudgetObservation{
-			BudgetID: budget.BudgetID, Basis: budget.Basis, State: "unknown", Unit: budget.Unit,
-			Coverage: "unknown", ObservedAt: item.RecordedAt,
+			BudgetID: budget.BudgetID, Basis: budget.Basis, State: "unavailable", Unit: budget.Unit,
+			Coverage: "unavailable", ObservedAt: item.RecordedAt,
 			Reason: "historical budget evidence was not retained",
 		})
 	}

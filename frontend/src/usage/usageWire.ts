@@ -109,11 +109,11 @@ export interface UsageTotals {
   readonly token_coverage?: { readonly input_gap_attempts: number; readonly output_gap_attempts: number; readonly pending_attempts: number };
   readonly attempts: number;
   readonly calls: number | null;
-  readonly uncertain_calls: number;
+  readonly unmarked_calls: number;
   readonly effect_attempts: number;
   readonly complete_attempts: number;
   readonly partial_attempts: number;
-  readonly unknown_attempts: number;
+  readonly unobserved_attempts: number;
 }
 
 export interface UsageBucket {
@@ -230,7 +230,7 @@ export interface ContextWindowMeasurement {
   /** Discriminates provider-native context facts from route inventory joins. */
   readonly measurement_source?: 'route_inventory' | 'native_provider' | 'conversation_estimate';
   /** 'estimated': input tokens come from an earlier request on a different model. */
-  readonly status: 'observed' | 'estimated' | 'unknown';
+  readonly status: 'observed' | 'estimated' | 'pending' | 'failed' | 'unavailable';
   readonly reason: string;
   readonly conversation_id?: string;
   readonly input_tokens: number | null;

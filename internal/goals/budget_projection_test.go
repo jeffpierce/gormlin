@@ -22,7 +22,7 @@ func TestContinuationProjectionDistinguishesEmptyFromUnavailableBudgets(t *testi
 
 	projectMissingContinuationBudgets(&decision, []seam.GoalBudget{{BudgetID: "budget-1", Kind: seam.GoalBudgetTokens, Limit: "10", Unit: "tokens"}})
 	decision.BudgetObservations = cloneBudgetObservations(decision.BudgetObservations)
-	if len(decision.BudgetObservations) != 1 || decision.BudgetObservations[0].State != "unknown" || decision.BudgetObservations[0].ObservedValue != nil {
+	if len(decision.BudgetObservations) != 1 || decision.BudgetObservations[0].State != "unavailable" || decision.BudgetObservations[0].ObservedValue != nil {
 		t.Fatalf("missing historical evidence was presented as measured: %+v", decision.BudgetObservations)
 	}
 }

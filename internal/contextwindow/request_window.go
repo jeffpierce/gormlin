@@ -14,7 +14,7 @@ type requestWindowEvidence struct {
 	trained      int64
 	memoryCap    int64
 	memoryCapped bool
-	capUnknown   bool
+	capUnreported   bool
 	// ollamaDefault: Gormlin could not size the window and left num_ctx to
 	// Ollama; the reported window is whatever the daemon ran.
 	ollamaDefault bool
@@ -56,7 +56,7 @@ func requestWindowFacts(o *seam.UsageObservation) requestWindowEvidence {
 		evidence.memoryCap = *facts.ModelMemoryCapWindow
 	}
 	evidence.memoryCapped = facts.ModelMemoryCapped != nil && *facts.ModelMemoryCapped == 1
-	evidence.capUnknown = facts.ModelMemoryCapKnown != nil && *facts.ModelMemoryCapKnown == 0
+	evidence.capUnreported = facts.ModelMemoryCapKnown != nil && *facts.ModelMemoryCapKnown == 0
 	evidence.ollamaDefault = facts.ModelOllamaDefault != nil && *facts.ModelOllamaDefault == 1
 	return evidence
 }
@@ -69,8 +69,8 @@ func applyRequestWindowEvidence(window contextbudget.Window, evidence requestWin
 	if evidence.memoryCapped && evidence.window == window.Tokens && evidence.trained > window.Tokens {
 		window.Reason = ollamaMemoryCapReason
 		window.ModelLimit = evidence.trained
-	} else if evidence.capUnknown && evidence.window == window.Tokens && evidence.trained > 0 {
-		window.Reason = "ollama_kv_cache_cap_unknown"
+	} else if evidence.capUnreported && evidence.window == window.Tokens && evidence.trained > 0 {
+		window.Reason = "ollama_kv_cache_cap_unreported"
 		window.ModelLimit = evidence.trained
 	} else if evidence.ollamaDefault && evidence.window == window.Tokens {
 		window.Reason = "ollama_default_window"

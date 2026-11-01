@@ -17,21 +17,21 @@ func collectLineageEvidence(ctx context.Context, goals seam.GoalAuthority, specs
 	for _, accepted := range chain {
 		_, err := specs.ReadGoalSpecRevision(ctx, accepted.PrincipalID, accepted.GoalID, accepted.GoalRevision)
 		if err != nil {
-			return allSnapshots, attempts, "unknown", "An exact linked specification fingerprint is unavailable."
+			return allSnapshots, attempts, "unavailable", "An exact linked specification fingerprint is unavailable."
 		}
 		_, err = receipts.CompletionReceipt(ctx, accepted.PrincipalID, accepted.GoalID, accepted.CompletionReceiptID)
 		if err != nil {
-			return allSnapshots, attempts, "unknown", "An exact linked completion receipt is unavailable."
+			return allSnapshots, attempts, "unavailable", "An exact linked completion receipt is unavailable."
 		}
 		page, err := goals.ReadGoal(ctx, seam.GoalReadQuery{GoalID: accepted.GoalID, PrincipalID: accepted.PrincipalID, Limit: 1})
 		if err != nil || len(page.Goals) != 1 {
-			return allSnapshots, attempts, "unknown", "A linked goal accounting projection is unavailable."
+			return allSnapshots, attempts, "unavailable", "A linked goal accounting projection is unavailable."
 		}
 		snapshots, snapshotState, snapshotReason := terminalSnapshots(page.Goals[0].CompletionAccounting, accepted)
 		if snapshotState != "complete" {
-			if snapshotState == "unknown" {
-				state = "unknown"
-			} else if state != "unknown" {
+			if snapshotState == "unavailable" {
+				state = "unavailable"
+			} else if state != "unavailable" {
 				state = "incomplete"
 			}
 			reason = snapshotReason
@@ -49,10 +49,10 @@ func collectLineageEvidence(ctx context.Context, goals seam.GoalAuthority, specs
 	}
 	unique, conflict := deduplicateAttempts(attempts)
 	if conflict {
-		return allSnapshots, unique, "unknown", "One canonical attempt ID has conflicting retained evidence."
+		return allSnapshots, unique, "unavailable", "One canonical attempt ID has conflicting retained evidence."
 	}
 	if len(unique) == 0 && state == "complete" {
-		return allSnapshots, unique, "unknown", "No attributed attempts provide a measurable workload."
+		return allSnapshots, unique, "unavailable", "No attributed attempts provide a measurable workload."
 	}
 	return allSnapshots, unique, state, reason
 }
@@ -112,7 +112,7 @@ func tokenAttemptResult(b *seam.GoalEfficiencyTokenBaseline, attempts []seam.Goa
 			continue
 		}
 		if value == nil {
-			out.State, out.Coverage, out.Reason = "unknown", "unknown", "A linked attempt lacks the configured token counter."
+			out.State, out.Coverage, out.Reason = "unavailable", "unavailable", "A linked attempt lacks the configured token counter."
 			return out
 		}
 		total += *value
@@ -142,19 +142,19 @@ func moneyAttemptResult(b *seam.GoalEfficiencyMoneyBaseline, attempts []seam.Goa
 		}
 		amount, found, valid := attemptMoney(attempt, b)
 		if !valid {
-			out.State, out.Coverage, out.Reason = "unknown", "unknown", "A linked attempt has incomplete or ambiguous monetary evidence."
+			out.State, out.Coverage, out.Reason = "unavailable", "unavailable", "A linked attempt has incomplete or ambiguous monetary evidence."
 			return out
 		}
 		if !found && attempt.NoEffectQualified {
 			continue
 		}
 		if !found {
-			out.State, out.Coverage, out.Reason = "unknown", "unknown", "A linked attempt lacks the configured monetary measure."
+			out.State, out.Coverage, out.Reason = "unavailable", "unavailable", "A linked attempt lacks the configured monetary measure."
 			return out
 		}
 		value, ok := new(big.Rat).SetString(amount)
 		if !ok {
-			out.State, out.Coverage, out.Reason = "unknown", "unknown", "A linked monetary amount is invalid."
+			out.State, out.Coverage, out.Reason = "unavailable", "unavailable", "A linked monetary amount is invalid."
 			return out
 		}
 		sum.Add(&sum, value)

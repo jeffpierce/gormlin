@@ -46,7 +46,7 @@ function priceTier(row: Row): Pick<ContextWindowMeasurement, 'window_capped' | '
 export function parseContextWindowMeasurement(value: unknown): ContextWindowMeasurement {
   const row = record(value);
   const status = string(row.status, 'status');
-  if (status !== 'observed' && status !== 'estimated' && status !== 'unknown') throw new Error('Malformed usage context_window.status.');
+  if (status !== 'observed' && status !== 'estimated' && status !== 'pending' && status !== 'failed' && status !== 'unavailable') throw new Error('Malformed usage context_window.status.');
   const measurementSource = row.measurement_source === undefined ? undefined : string(row.measurement_source, 'measurement_source');
   if (measurementSource !== undefined && measurementSource !== 'route_inventory' && measurementSource !== 'native_provider' && measurementSource !== 'conversation_estimate') throw new Error('Malformed usage context_window.measurement_source.');
   const budgetSource = row.budget_source === undefined ? undefined : string(row.budget_source, 'budget_source');
@@ -70,7 +70,7 @@ export function parseContextWindowMeasurement(value: unknown): ContextWindowMeas
   if (status === 'estimated' && measurementSource !== 'conversation_estimate') throw new Error('Estimated context window is missing its estimate source.');
   // Input above the window is a real over-full reading, not malformed data.
   if ((status === 'observed' || status === 'estimated') && (input === null || windowTokens === null || windowTokens <= 0)) throw new Error('Malformed observed context window.');
-  if (status === 'unknown' && (input !== null || windowTokens !== null)) throw new Error('Unknown context must not carry a measurement.');
+  if (status !== 'observed' && status !== 'estimated' && (input !== null || windowTokens !== null)) throw new Error('An unmeasured context reading must not carry a measurement.');
   const windowSource = optionalString(row, 'window_source');
   if (windowSource !== undefined && !windowSources.includes(windowSource as ContextWindowSource)) throw new Error('Malformed usage context_window.window_source.');
   const windowSourceReason = optionalString(row, 'window_source_reason');

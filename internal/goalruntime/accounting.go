@@ -14,9 +14,9 @@ import (
 )
 
 func (r *Runtime) accountingView(ctx context.Context, view seam.GoalView, at time.Time) *seam.GoalAccountingView {
-	out := &seam.GoalAccountingView{ObservedAt: at, GoalRevision: view.Revision, Coverage: "unknown", Reason: "canonical usage authority is not composed",
+	out := &seam.GoalAccountingView{ObservedAt: at, GoalRevision: view.Revision, Coverage: "unavailable", Reason: "canonical usage authority is not composed",
 		Attempts: []seam.GoalAttemptAccounting{}, RoleTotals: []seam.GoalRoleAccounting{}, Breakdowns: []seam.GoalIdentityAccounting{}, Spend: []seam.GoalSpendAccounting{},
-		UnallocatedAttemptIDs: append([]seam.OpaqueID{}, view.UnallocatedUsageAttemptIDs...), Efficiency: seam.GoalEfficiencyAccounting{State: "unknown", Reason: "acceptance and complete comparable workload evidence are not composed"}}
+		UnallocatedAttemptIDs: append([]seam.OpaqueID{}, view.UnallocatedUsageAttemptIDs...), Efficiency: seam.GoalEfficiencyAccounting{State: "unavailable", Reason: "acceptance and complete comparable workload evidence are not composed"}}
 	seconds := strconv.FormatInt(int64(at.Sub(view.CreatedAt).Seconds()), 10)
 	out.ElapsedSeconds = &seconds
 	ids := membershipIDs(view.UsageMemberships)
@@ -47,13 +47,13 @@ func (r *Runtime) accountingView(ctx context.Context, view seam.GoalView, at tim
 func makeAccounting(view seam.GoalView, attempts []seam.UsageAttemptView, values seam.UsageValuationReply, at time.Time) *seam.GoalAccountingView {
 	out := &seam.GoalAccountingView{ObservedAt: at, GoalRevision: view.Revision, Coverage: "complete", Attempts: []seam.GoalAttemptAccounting{},
 		RoleTotals: []seam.GoalRoleAccounting{}, Breakdowns: []seam.GoalIdentityAccounting{}, Spend: []seam.GoalSpendAccounting{}, UnallocatedAttemptIDs: append([]seam.OpaqueID{}, view.UnallocatedUsageAttemptIDs...),
-		Efficiency: seam.GoalEfficiencyAccounting{State: "unknown", Reason: "acceptance and complete comparable workload evidence are not composed"}}
+		Efficiency: seam.GoalEfficiencyAccounting{State: "unavailable", Reason: "acceptance and complete comparable workload evidence are not composed"}}
 	seconds := strconv.FormatInt(int64(at.Sub(view.CreatedAt).Seconds()), 10)
 	out.ElapsedSeconds = &seconds
 	if len(view.UsageMemberships) == 0 && len(view.UnallocatedUsageAttemptIDs) == 0 {
-		out.Coverage = "unknown"
+		out.Coverage = "unavailable"
 		out.Reason = "goal has no attributed usage attempts"
-		out.RoleTotals = []seam.GoalRoleAccounting{{WorkRole: "primary", Coverage: "unknown"}, {WorkRole: "delegated", Coverage: "unknown"}}
+		out.RoleTotals = []seam.GoalRoleAccounting{{WorkRole: "primary", Coverage: "unavailable"}, {WorkRole: "delegated", Coverage: "unavailable"}}
 		out.Spend = spendSummaries(out.Attempts, false)
 		return out
 	}
@@ -80,7 +80,7 @@ func makeAccounting(view seam.GoalView, attempts []seam.UsageAttemptView, values
 		attempt, ok := byAttempt[membership.AttemptID]
 		if !ok {
 			complete = false
-			out.Attempts = append(out.Attempts, seam.GoalAttemptAccounting{Membership: membership, Coverage: "unknown", Valuations: []seam.UsageAttemptValuation{}})
+			out.Attempts = append(out.Attempts, seam.GoalAttemptAccounting{Membership: membership, Coverage: "unavailable", Valuations: []seam.UsageAttemptValuation{}})
 			continue
 		}
 		counters := attempt.Counters
@@ -206,7 +206,7 @@ func sumField(rows []seam.UsageCounters, get func(seam.UsageCounters) *int64) *i
 
 func counterCoverage(rows []seam.UsageCounters) string {
 	if len(rows) == 0 {
-		return "unknown"
+		return "unavailable"
 	}
 	for _, row := range rows {
 		if row.TotalTokens == nil {

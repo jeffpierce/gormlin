@@ -29,7 +29,7 @@ func ollamaRatePeriod(request seam.PricingEstimateRequest, snapshot *seam.Pricin
 		return "peak", ""
 	}
 	if request.AttemptedAt == nil {
-		return "", "attempt_time_unknown_for_rate_period"
+		return "", "attempt_time_unobserved_for_rate_period"
 	}
 	if ollamaIsOffPeak(window, *request.AttemptedAt) {
 		return "off_peak", ""

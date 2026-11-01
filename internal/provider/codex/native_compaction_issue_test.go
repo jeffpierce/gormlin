@@ -15,7 +15,7 @@ func TestNativeCompactionIntentMustPersistBeforeRPC(t *testing.T) {
 	callbacks := &seam.NativeContextCompactionCallbacks{
 		BeforeIssue: func(context.Context, seam.ContinuationDecision) error { return failure },
 		Refused:     func(context.Context, seam.UnderlyingCause) error { outcome = "refused"; return nil },
-		Unknown:     func(context.Context, seam.UnderlyingCause) error { outcome = "unknown"; return nil },
+		Interrupted: func(context.Context, seam.UnderlyingCause) error { outcome = "interrupted"; return nil },
 	}
 	err := issueNativeCompaction(context.Background(), callbacks, seam.ContinuationDecision{Mode: seam.ContinuationResume}, func() error {
 		sent = true
@@ -26,21 +26,21 @@ func TestNativeCompactionIntentMustPersistBeforeRPC(t *testing.T) {
 	}
 }
 
-func TestNativeCompactionDistinguishesDefinitiveRefusalFromUnknown(t *testing.T) {
+func TestNativeCompactionDistinguishesDefinitiveRefusalFromInterrupted(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		err   error
 		state string
 	}{
 		{name: "definitive refusal", err: &appserver.CapturedAuthError{Cause: "request_rejected", Code: -32601}, state: "refused_no_effect"},
-		{name: "transport uncertainty", err: errors.New("connection lost"), state: "unknown"},
+		{name: "transport uncertainty", err: errors.New("connection lost"), state: "interrupted"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			state := ""
 			callbacks := &seam.NativeContextCompactionCallbacks{
 				BeforeIssue: func(context.Context, seam.ContinuationDecision) error { return nil },
 				Refused:     func(context.Context, seam.UnderlyingCause) error { state = seam.NativeCompactionRefused; return nil },
-				Unknown:     func(context.Context, seam.UnderlyingCause) error { state = seam.NativeCompactionUnknown; return nil },
+				Interrupted: func(context.Context, seam.UnderlyingCause) error { state = seam.NativeCompactionInterrupted; return nil },
 			}
 			if err := issueNativeCompaction(context.Background(), callbacks, seam.ContinuationDecision{Mode: seam.ContinuationResume}, func() error { return tc.err }); err == nil {
 				t.Fatal("RPC failure was hidden")

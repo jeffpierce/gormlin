@@ -42,7 +42,7 @@ type Policy struct {
 }
 
 // Budget is derived from an exact raw model input window and an explicit
-// reserve. A zero value is unknown and is not a viable budget.
+// reserve. A zero value carries no window and is not a viable budget.
 type Budget struct {
 	InputWindowTokens  int64
 	ReplyReserveTokens int64
@@ -136,15 +136,15 @@ func (p Policy) Valid() bool {
 	return p.WarnAt >= 0 && p.WarnAt <= p.HardAt && p.HardAt > 0
 }
 
-// Stamp formats a provider-observed occupancy. Unknown or non-viable values
+// Stamp formats a provider-observed occupancy. Unobserved or non-viable values
 // never become a fabricated percentage, and a real over-100% fill is retained.
 func (p Policy) Stamp(b Budget, usedTokens *int64) string {
 	if usedTokens == nil {
-		return "ctx unknown (used unknown / usable unknown)"
+		return "ctx not observed (no provider-observed input count)"
 	}
 	percent, ok := b.Percent(*usedTokens)
 	if !ok {
-		return "ctx unknown (used " + strconv.FormatInt(*usedTokens, 10) + " / usable unknown)"
+		return "ctx used " + strconv.FormatInt(*usedTokens, 10) + " (no viable usable budget for this window)"
 	}
 	base := fmt.Sprintf("ctx %.1f%% usable (used %d / usable %d)", percent, *usedTokens, b.UsableTokens)
 	if p.ControlledRecommended(b, *usedTokens) {
@@ -157,7 +157,7 @@ func (p Policy) Stamp(b Budget, usedTokens *int64) string {
 // from Stamp's caller-qualified provider-observed use in keyframes.
 func (p Policy) EstimateStamp(b Budget, estimatedTokens int64) string {
 	if !b.Viable || estimatedTokens < 0 {
-		return "ctx estimate unknown (usable unknown)"
+		return "ctx estimate unavailable (no viable usable budget or a negative estimate)"
 	}
 	percent, _ := b.Percent(estimatedTokens)
 	stamp := fmt.Sprintf("ctx estimate %.1f%% usable (estimated input %d / usable %d)", percent, estimatedTokens, b.UsableTokens)

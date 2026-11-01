@@ -58,7 +58,7 @@ function acceptance(value: unknown): EfficiencyAcceptance {
 
 function metric(value: unknown): EfficiencyAssessment['token'] {
   const row = object(value, 'efficiency metric');
-  const states = ['eligible', 'incomplete', 'unknown', 'incomparable', 'unconfigured'];
+  const states = ['eligible', 'incomplete', 'unavailable', 'incomparable', 'unconfigured'];
   if (typeof row.state !== 'string' || !states.includes(row.state)) throw new Error('Malformed efficiency state.');
   const nullableText = (field: string): string | null | undefined => {
     if (row[field] === undefined) return undefined;
@@ -80,7 +80,7 @@ function metric(value: unknown): EfficiencyAssessment['token'] {
 
 function assessment(value: unknown): EfficiencyAssessment {
   const row = object(value, 'efficiency assessment');
-  const states = ['eligible', 'incomplete', 'unknown', 'incomparable', 'unconfigured'];
+  const states = ['eligible', 'incomplete', 'unavailable', 'incomparable', 'unconfigured'];
   if (typeof row.eligibility !== 'string' || !states.includes(row.eligibility)) throw new Error('Malformed assessment eligibility.');
   return {
     assessment_id: text(row.assessment_id, 'assessment id'), command_id: text(row.command_id, 'command id'), acceptance_id: text(row.acceptance_id, 'acceptance id'),

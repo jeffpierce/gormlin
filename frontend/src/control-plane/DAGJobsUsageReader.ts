@@ -89,8 +89,7 @@ export function createJobsUsageReader(client: UsageSummaryClient, publish: (read
 export function jobsUsageCoverageState({ reply, error, loading }: JobsUsageReading): 'loading' | 'no-data' | 'unavailable' | 'stale' | 'applied' {
   if (error) return reply ? 'stale' : 'unavailable';
   if (!reply) return loading ? 'loading' : 'no-data';
-  if (reply.totals.attempts === 0) return 'no-data';
-  if (reply.totals.unknown_attempts > 0) return 'stale';
+  if (reply.totals.attempts === 0 || reply.totals.unobserved_attempts > 0) return 'no-data';
   if (reply.totals.partial_attempts > 0) return 'stale';
   return 'applied';
 }

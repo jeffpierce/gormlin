@@ -10,13 +10,13 @@ export function tokenLowerBound(totals: Pick<UsageTotals, 'token_coverage'>, cou
 }
 
 export function tokenCount(value: number | null, lowerBound = false): string {
-  if (value === null) return 'unknown';
+  if (value === null) return 'not reported';
   const count = value >= 1_000_000 ? `${(value / 1_000_000).toFixed(1)}M`
     : value >= 1_000 ? `${(value / 1_000).toFixed(1)}k` : String(value);
   return `${lowerBound ? '≥' : ''}${count}`;
 }
 
 export function tokenCountLabel(value: number | null, lowerBound = false): string {
-  if (value === null) return 'unknown';
+  if (value === null) return 'not reported';
   return `${lowerBound ? 'at least ' : ''}${value.toLocaleString()}`;
 }

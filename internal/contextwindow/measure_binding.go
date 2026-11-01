@@ -9,7 +9,7 @@ import (
 
 // bindingInventoryLimit reads a legacy model binding's provider-reported
 // limit. A zero limit carries the reason it is unavailable; the caller falls
-// through the shared resolution order instead of reporting unknown context.
+// through the shared resolution order instead of reporting an unmeasured context.
 func bindingInventoryLimit(ctx context.Context, inventory Inventory, binding seam.BindingCoordinate,
 	a seam.UsageAttribution) (int64, seam.OpaqueID, string) {
 	if inventory == nil {

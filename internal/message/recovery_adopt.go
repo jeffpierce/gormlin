@@ -97,7 +97,7 @@ func (a *Authority) adoptionReceipt(request seam.RecoveryAdoptRequest, attempt s
 				RouteInstanceID: &binding.RouteInstanceID, RouteGeneration: &binding.RouteGeneration, EmittedBy: string(seam.ModuleMessage)}},
 		ReceiptID: seam.NewOpaqueID(), CommandID: request.CommandID, Outcome: seam.OutcomeCompleted, IntendedBinding: binding, ActualBinding: &binding, IntendedRouteModel: attempt.Authority.RouteModel, ActualRouteModel: attempt.Authority.RouteModel, RouteGeneration: &binding.RouteGeneration,
 		CredentialReferenceID: &reference, CredentialGeneration: &credentialGeneration, ProviderSession: &attempt.Session,
-		Billing: unknownBilling(), Fallback: seam.Fallback{Decision: string(seam.FallbackNotApplicable)},
+		Billing: unobservedBilling(), Fallback: seam.Fallback{Decision: string(seam.FallbackNotApplicable)},
 		Resumption: seam.Resumption{Status: "adopt_completed", Decision: "adopt_completed", SourceGeneration: &request.ExpectedGeneration},
 		Continuation: &seam.ContinuationDecision{NativeHome: attempt.Authority.NativeHome, Mode: "adopt_completed", Reason: "recovered_completed_attempt", SourceHead: request.ExpectedHeadID, SourceGeneration: request.ExpectedGeneration,
 			SourceReceipt: attempt.Decision.SourceReceipt, CredentialSource: attempt.Decision.CredentialSource, Session: &attempt.Session, RecoveryEventID: attempt.Decision.RecoveryEventID},

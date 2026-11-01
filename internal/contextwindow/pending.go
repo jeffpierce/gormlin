@@ -10,20 +10,19 @@ import (
 // exact source coordinates visible until this request supplies usable usage.
 func retainPendingMeasurement(ctx context.Context, reader seam.UsageContextReader, inventory Inventory,
 	target Target, latest *seam.UsageAttemptView) seam.ContextWindowMeasurement {
-	unknown := Unknown(target.ConversationID, "request_in_progress")
+	inFlight := Pending(target.ConversationID, "request_in_progress")
 	history, ok := reader.(seam.UsagePriorContextReader)
 	if !ok {
-		return unknown
+		return inFlight
 	}
 	cursor := latest.Attribution
 	for ctx.Err() == nil {
 		previous, err := history.PreviousCompletedContextAttempt(ctx, cursor)
 		if err != nil {
-			unknown.Reason = "prior_context_read_failed"
-			return unknown
+			return Failed(target.ConversationID, "prior_context_read_failed")
 		}
 		if previous == nil {
-			return unknown
+			return inFlight
 		}
 		prior := previous.Attribution
 		// Defend against a malformed optional reader returning another chat or
@@ -32,8 +31,7 @@ func retainPendingMeasurement(ctx context.Context, reader seam.UsageContextReade
 		if prior.ConversationID != cursor.ConversationID || prior.AttemptID == "" ||
 			prior.AttemptID == cursor.AttemptID || prior.AdmittedAt.After(cursor.AdmittedAt) ||
 			(prior.AdmittedAt.Equal(cursor.AdmittedAt) && prior.AttemptID >= cursor.AttemptID) || previous.FinishedAt == nil {
-			unknown.Reason = "prior_context_scope_mismatch"
-			return unknown
+			return Unavailable(target.ConversationID, "prior_context_scope_mismatch")
 		}
 		measurement := measureAttempt(ctx, reader, inventory, target, previous)
 		if measurement.Status == "observed" {
@@ -44,5 +42,5 @@ func retainPendingMeasurement(ctx context.Context, reader seam.UsageContextReade
 		}
 		cursor = prior
 	}
-	return unknown
+	return inFlight
 }

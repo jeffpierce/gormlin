@@ -10,11 +10,11 @@ import (
 // input included): OpenAI's pricing page defines "Short context: ≤272K input
 // tokens. Long context: >272K input tokens."
 const (
-	bandShort    = "short_context"
-	bandLong     = "long_context"
-	bandUnbanded = "unbanded"
-	bandUnknown  = "unknown"
-	bandBasis    = "request_input_tokens"
+	bandShort           = "short_context"
+	bandLong            = "long_context"
+	bandUnbanded        = "unbanded"
+	bandInputUnobserved = "input_unobserved"
+	bandBasis           = "request_input_tokens"
 	// bandUnresolved marks a rate row whose band could not be joined or
 	// whose published sources disagree; bandNoThreshold is a request whose
 	// banded rows carry no published threshold.
@@ -52,7 +52,7 @@ func bandFor(request seam.PricingEstimateRequest, snapshot *seam.PricingSnapshot
 			continue
 		}
 		if request.Counters.InputTokens == nil {
-			return requestBand{name: bandUnknown}
+			return requestBand{name: bandInputUnobserved}
 		}
 		total := *request.Counters.InputTokens
 		if rate.ContextMaxExclusive != nil && total >= *rate.ContextMaxExclusive {
@@ -90,7 +90,7 @@ func documentedBand(request seam.PricingEstimateRequest) requestBand {
 		return requestBand{name: bandUnbanded}
 	}
 	if request.Counters.InputTokens == nil {
-		return requestBand{name: bandUnknown, documentedOnly: true}
+		return requestBand{name: bandInputUnobserved, documentedOnly: true}
 	}
 	tier := limit.PriceTierInputTokens
 	band := requestBand{name: bandShort, threshold: &tier, documentedOnly: true}

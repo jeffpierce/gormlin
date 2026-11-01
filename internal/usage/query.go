@@ -133,9 +133,9 @@ func accumulate(t *seam.UsageTotals, v seam.UsageAttemptView) error {
 	t.Attempts++
 	accumulateTokenCoverage(&t.TokenCoverage, v)
 	if v.EffectAt != nil && v.DispatchedAt == nil {
-		t.UncertainCalls++
+		t.UnmarkedCalls++
 		t.Calls = nil
-	} else if t.UncertainCalls == 0 {
+	} else if t.UnmarkedCalls == 0 {
 		if t.Calls == nil {
 			calls := 0
 			t.Calls = &calls
@@ -153,12 +153,12 @@ func accumulate(t *seam.UsageTotals, v seam.UsageAttemptView) error {
 	case "partial":
 		t.PartialAttempts++
 	default:
-		t.UnknownAttempts++
+		t.UnobservedAttempts++
 	}
 	return addCounters(&t.Counters, v.Counters)
 }
 func bucketFor(v seam.UsageAttemptView) seam.UsageBucket {
 	a := v.Attribution
 	b := a.SelectedBinding
-	return seam.UsageBucket{VendorID: a.Metadata.VendorID, AccountID: b.AccountID, AccountLabel: a.Metadata.AccountLabel, RouteInstanceID: b.RouteInstanceID, RouteGeneration: b.RouteGeneration, RouteTypeID: b.RouteTypeID, ModelBindingID: b.ModelBindingID, VendorModelID: b.VendorModelID, BillingLaneID: a.Metadata.BillingLaneID, IntendedClass: a.Metadata.IntendedClass, BillingEvidenceClass: "unknown"}
+	return seam.UsageBucket{VendorID: a.Metadata.VendorID, AccountID: b.AccountID, AccountLabel: a.Metadata.AccountLabel, RouteInstanceID: b.RouteInstanceID, RouteGeneration: b.RouteGeneration, RouteTypeID: b.RouteTypeID, ModelBindingID: b.ModelBindingID, VendorModelID: b.VendorModelID, BillingLaneID: a.Metadata.BillingLaneID, IntendedClass: a.Metadata.IntendedClass, BillingEvidenceClass: "unavailable"}
 }

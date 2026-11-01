@@ -1,6 +1,6 @@
 import type { ContextWindowMeasurement } from './usageWire';
 
-const unknownReasons: Readonly<Record<string, string>> = {
+const unmeasuredReasons: Readonly<Record<string, string>> = {
   conversation_not_selected: 'No conversation is selected.',
   no_request_observed: 'No provider request has completed in this conversation yet.',
   request_in_progress: 'The latest provider request is still running.',
@@ -50,7 +50,7 @@ function budgetText(measurement: ContextWindowMeasurement): string {
 const unreportedReasons = new Set(['model_input_limit_unavailable', 'native_turn_window_unavailable']);
 const windowCauses: Readonly<Record<string, string>> = {
   ollama_kv_cache_memory_cap: 'the full trained context would exceed this machine’s KV-cache memory allowance',
-  ollama_kv_cache_cap_unknown: 'Gormlin could not estimate this machine’s KV-cache memory allowance from the model facts',
+  ollama_kv_cache_cap_unreported: 'Gormlin could not estimate this machine’s KV-cache memory allowance from the model facts',
   ollama_default_window: 'Gormlin could not size this model’s window safely, so Ollama’s own default is in use',
   operator_configured_override: 'you set this window in the operator configuration',
   model_input_limit_unavailable: 'this model’s real limit isn’t reported',
@@ -97,7 +97,7 @@ function windowOriginText(measurement: ContextWindowMeasurement): string {
       if (reason === 'ollama_kv_cache_memory_cap' && measurement.window_tokens !== null && measurement.window_model_limit_tokens !== undefined) {
         return `Running at ${measurement.window_tokens.toLocaleString()} of ${measurement.window_model_limit_tokens.toLocaleString()}: the KV cache for the full window would not fit in this machine’s memory.`;
       }
-      if (reason === 'ollama_kv_cache_cap_unknown' && measurement.window_tokens !== null) {
+      if (reason === 'ollama_kv_cache_cap_unreported' && measurement.window_tokens !== null) {
         return `Running at the trained ${measurement.window_tokens.toLocaleString()}-token context; Gormlin could not estimate the KV-cache memory cap from the available model facts.`;
       }
       if (reason === 'ollama_default_window' && measurement.window_tokens !== null) {
@@ -128,13 +128,13 @@ export function contextWindowNotice(measurement: ContextWindowMeasurement): { re
     return { key: `ollama-default-window:${measurement.window_tokens}`,
       text: `${model} is running at Ollama’s own default of ${measurement.window_tokens.toLocaleString()} tokens: Gormlin could not size its window safely. Set a Context window in Admin to choose one.` };
   }
-  if (measurement.window_source_reason === 'ollama_kv_cache_cap_unknown' && measurement.window_tokens !== null) {
-    return { key: 'ollama-kv-cache-unknown',
+  if (measurement.window_source_reason === 'ollama_kv_cache_cap_unreported' && measurement.window_tokens !== null) {
+    return { key: 'ollama-kv-cache-unreported',
       text: `${model} is using its trained ${measurement.window_tokens.toLocaleString()}-token context. Gormlin could not estimate the KV-cache memory cap because model facts were unavailable.` };
   }
   if (measurement.window_source === 'gormlin_default') {
     const reason = measurement.window_source_reason ?? 'model_input_limit_unavailable';
-    const tokens = measurement.window_tokens?.toLocaleString() ?? 'unknown';
+    const tokens = measurement.window_tokens?.toLocaleString() ?? 'not reported';
     return { key: `default:${reason}`, text: unreportedReasons.has(reason)
       ? `${model}’s context limit isn’t reported; compacting at Gormlin’s default (${tokens} tokens).`
       : `${model}: ${windowCause(measurement)}; compacting at Gormlin’s default (${tokens} tokens) meanwhile.` };
@@ -164,13 +164,13 @@ function usableText(measurement: ContextWindowMeasurement): string {
   if (measurement.usable_tokens === null) return 'usable context budget unavailable';
   const capped = measurement.budget_reason === 'reserve_capped_at_half_window'
     ? ' (capped at half this window so automatic compaction keeps room to work)' : '';
-  return `${measurement.usable_tokens.toLocaleString()} usable tokens after a ${measurement.reserve_tokens?.toLocaleString() ?? 'unknown'} token reserve${capped}`;
+  return `${measurement.usable_tokens.toLocaleString()} usable tokens after a ${measurement.reserve_tokens?.toLocaleString() ?? 'not reported'} token reserve${capped}`;
 }
 
 export function contextMeasurementText(measurement: ContextWindowMeasurement, options: { readonly nativeAgent?: boolean } = {}): string {
   const source = windowSourceText(measurement);
   const text = measurementText(measurement);
-  if (measurement.status === 'unknown') {
+  if (measurement.status !== 'observed' && measurement.status !== 'estimated') {
     // Ordinary routes compact on Gormlin's own estimate of the prepared request
     // until the provider reports usage (message.context_preparation_decision
     // logs measurement_source=local_estimate).
@@ -209,5 +209,5 @@ function measurementText(measurement: ContextWindowMeasurement): string {
     const usable = usableText(measurement);
     return `${pending}${source}${provenance}${windowEvidence}Last observed request: ${measurement.input_tokens.toLocaleString()} input tokens; ${windowLabel(measurement)} ${measurement.window_tokens.toLocaleString()} tokens; ${budget ? `${budget} ` : ''}${usable}${measurement.model_id ? ` for ${measurement.model_id}` : ''}${measurement.observed_at ? ` at ${measurement.observed_at}` : ''}.`;
   }
-  return `Context unknown: ${unknownReasons[measurement.reason] ?? `The host recorded ${measurement.reason.replace(/_/g, ' ')}.`}${budget ? ` ${budget}` : ''}`;
+  return `Context ${measurement.status}: ${unmeasuredReasons[measurement.reason] ?? `The host recorded ${measurement.reason.replace(/_/g, ' ')}.`}${budget ? ` ${budget}` : ''}`;
 }

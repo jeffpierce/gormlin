@@ -116,7 +116,7 @@ func TestNativePressureUnknownOrDifferentSourceDoesNotRequestCompaction(t *testi
 		name string
 		edit func(*seam.ContextWindowMeasurement)
 	}{
-		{"unknown usage", func(m *seam.ContextWindowMeasurement) { m.Status = "unknown" }},
+		{"unknown usage", func(m *seam.ContextWindowMeasurement) { m.Status = "unavailable" }},
 		{"other conversation", func(m *seam.ContextWindowMeasurement) { m.ConversationID = "other" }},
 		{"other model", func(m *seam.ContextWindowMeasurement) { m.ModelID = "other" }},
 		{"other thread", func(m *seam.ContextWindowMeasurement) { m.ProviderSessionID = "other" }},

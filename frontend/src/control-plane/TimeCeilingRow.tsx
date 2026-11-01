@@ -16,13 +16,13 @@ const percent = (ceiling: AlertCeiling): number | undefined => {
 
 export function TimeCeilingRow({ ceiling }: { readonly ceiling: AlertCeiling }) {
   const rule = ceiling.time_rule, summary = ceiling.time_summary, value = percent(ceiling), target = ceiling.target;
-  const used = summary ? `${summary.complete ? '' : 'at least '}${duration(summary.elapsed_milliseconds)}` : 'unknown';
+  const used = summary ? `${summary.complete ? '' : 'at least '}${duration(summary.elapsed_milliseconds)}` : 'no elapsed-time summary';
   const reached = value !== undefined && value >= 100;
-  const state = value === undefined || (summary !== undefined && !summary.complete && !reached) ? 'unknown' : reached ? 'failed' : value! >= 80 ? 'holding' : 'healthy';
-  const limit = rule ? rule.enabled ? duration(rule.limit_milliseconds) : 'disabled' : 'unknown';
+  const state = value === undefined || (summary !== undefined && !summary.complete && !reached) ? 'no-data' : reached ? 'failed' : value! >= 80 ? 'holding' : 'healthy';
+  const limit = rule ? rule.enabled ? duration(rule.limit_milliseconds) : 'disabled' : 'no rule';
   const reason = ceiling.time_reason || (summary && !summary.complete ? 'Coverage is incomplete; elapsed time is a lower bound.' : 'Elapsed time for this window.');
   return <div className="alertsCeilings__ceilingRow" role="row">
-    <span className="alertsCeilings__lane" role="rowheader"><StatusIndicator className="alertsCeilings__laneMark" state={stateFor(state)} showWord={false} /><span><strong>{target.label || target.model}</strong><small>{target.account_label} · {target.scope.intended_class || 'billing class unknown'} · Elapsed time · {target.execution_mode}</small></span></span>
+    <span className="alertsCeilings__lane" role="rowheader"><StatusIndicator className="alertsCeilings__laneMark" state={stateFor(state)} showWord={false} /><span><strong>{target.label || target.model}</strong><small>{target.account_label} · {target.scope.intended_class || 'billing class not reported'} · Elapsed time · {target.execution_mode}</small></span></span>
     <span className="alertsCeilings__unit" role="cell">elapsed time / UTC window</span>
     <span className="alertsCeilings__limitCell" role="cell"><span className="alertsCeilings__limit">{limit}</span></span>
     <span className="alertsCeilings__used" role="cell">{value === undefined ? <span className="alertsCeilings__unknownValue">{used}</span> : <><span className="alertsCeilings__track" role="progressbar" aria-label={`Elapsed-time ceiling for ${target.label || target.model}`} aria-valuetext={`${used} of ${duration(rule!.limit_milliseconds)}${summary!.complete ? '' : ', coverage incomplete'}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value}><span style={{ width: `${value}%` }} /></span><span>{used}</span></>}</span>

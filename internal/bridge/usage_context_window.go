@@ -12,7 +12,7 @@ import (
 func contextWindow(ctx context.Context, deps Deps, req seam.UsageSummaryRequest, live seam.UsageLiveProjection) seam.ContextWindowMeasurement {
 	if req.SelectedRouteModel == nil && req.SelectedBindingID != "" &&
 		(live.SelectedBinding == nil || live.SelectedBinding.ModelBindingID != req.SelectedBindingID) {
-		return contextwindow.Unknown(req.ContextConversationID, "selected_binding_mismatch")
+		return contextwindow.Unavailable(req.ContextConversationID, "selected_binding_mismatch")
 	}
 	reader, _ := deps.Usage.(seam.UsageContextReader)
 	target := contextwindow.Target{

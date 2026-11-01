@@ -16,7 +16,7 @@ func makeContextWindowReader(store *usage.Store, inventory *modeldiscovery.Autho
 	return func(ctx context.Context, conversationID seam.OpaqueID, binding seam.BindingCoordinate,
 		routeModel *seam.RouteModelCoordinate) seam.ContextWindowMeasurement {
 		if store == nil || inventory == nil {
-			return contextwindow.Unknown(conversationID, "context_authority_unavailable")
+			return contextwindow.Unavailable(conversationID, "context_authority_unavailable")
 		}
 		target := contextwindow.Target{ConversationID: conversationID, Binding: &binding}
 		if routeModel != nil {

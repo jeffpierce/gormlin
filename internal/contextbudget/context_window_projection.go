@@ -3,7 +3,7 @@ package contextbudget
 import "github.com/jeffpierce/gormlin/internal/seam"
 
 // ApplyContextBudget projects detached settings over an actual provider-window
-// measurement. It never changes provider evidence or turns unknown usage into
+// measurement. It never changes provider evidence or turns missing usage into
 // an observation.
 func ApplyContextBudget(m seam.ContextWindowMeasurement, snapshot seam.ContextBudgetSnapshot) seam.ContextWindowMeasurement {
 	m.BudgetSource = snapshot.Source
@@ -49,9 +49,9 @@ func ApplyContextBudget(m seam.ContextWindowMeasurement, snapshot seam.ContextBu
 	// A long-context price-tier cap follows the account opt-in in force too.
 	ReapplyPriceTier(&m, snapshot.RequestSettings.FullInputWindow)
 	if m.WindowTokens == nil || *m.WindowTokens <= 0 {
-		// A window always resolves now; an unknown measurement lacks usage.
+		// A window always resolves now; an unmeasured reading lacks usage.
 		m.BudgetReason = "provider_window_unavailable"
-		if m.Status == "unknown" {
+		if !m.HasUsage() {
 			m.BudgetReason = "usage_unavailable"
 		}
 		return m

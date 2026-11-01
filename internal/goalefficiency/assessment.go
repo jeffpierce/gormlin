@@ -26,7 +26,7 @@ func (s *Service) Assess(ctx context.Context, command seam.GoalEfficiencyAssessC
 	chain, chainErr := loadAcceptanceLineage(all, first)
 	lineageState, lineageReason := acceptanceLineageStatus(all, chain)
 	if chainErr != nil {
-		lineageState, lineageReason = "unknown", "Linked acceptance history is unavailable or cyclic."
+		lineageState, lineageReason = "unavailable", "Linked acceptance history is unavailable or cyclic."
 	}
 	rubrics, err := s.readRubrics()
 	if err != nil {
@@ -93,8 +93,8 @@ func sameLineage(left, right []seam.GoalEfficiencyAcceptanceEvent) bool {
 }
 
 func mergeEvidenceState(a, aReason, b, bReason string) (string, string) {
-	if a == "unknown" || b == "unknown" {
-		return "unknown", firstReason(aReason, bReason)
+	if a == "unavailable" || b == "unavailable" {
+		return "unavailable", firstReason(aReason, bReason)
 	}
 	if a == "incomplete" || b == "incomplete" {
 		return "incomplete", firstReason(aReason, bReason)

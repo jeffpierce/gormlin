@@ -164,7 +164,7 @@ func TestControlledErrorPreservesTypedCauseWithoutRawErrorText(t *testing.T) {
 	call := tools.ToolCall{ID: "call-e", Name: ToolName, Arguments: json.RawMessage(`{"action":"controlled","session_summary":"s","handoff":"h","scope":{"sessions":"sessions-db","handoff":"handoff-db"}}`)}
 	result, err := Handler(config)(acceptedContext(call.ID), call)
 	if err != nil || !result.IsError || !strings.Contains(result.Content, "ERR-COMMIT-CONFLICT") || !strings.Contains(result.Content, "head_changed") ||
-		!strings.Contains(result.Content, `"phase":"unknown"`) || !strings.Contains(result.Content, "conversation head changed") {
+		!strings.Contains(result.Content, `"phase":"failed"`) || !strings.Contains(result.Content, "conversation head changed") {
 		t.Fatalf("typed cause was lost, leaked, or misrepresented: result=%+v err=%v", result, err)
 	}
 }

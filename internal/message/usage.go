@@ -36,7 +36,7 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 			return
 		}
 		cause := typedCauseType(returnedErr)
-		if cause == "unknown" && returned.Failure != nil {
+		if !isTypedError(returnedErr) && returned.Failure != nil {
 			cause = typedCauseType(*returned.Failure)
 		}
 		if ctx.Err() == context.Canceled {
@@ -287,12 +287,12 @@ func (a *Authority) dispatchWithUsage(ctx context.Context, job *dispatchJob, ada
 }
 
 func (a *Authority) receiptBilling(job *dispatchJob) seam.Billing {
-	b := unknownBilling()
+	b := unobservedBilling()
 	if m := job.provider.metadata; job.provider.hasMetadata {
 		b.BillingLaneID = m.BillingLaneID
 		b.IntendedClass = m.IntendedClass
 		b.IntendedLane = m.IntendedClass
-		b.EvidenceKind = "unknown"
+		b.EvidenceKind = "intended_lane_only"
 	}
 	return b
 }

@@ -1,4 +1,4 @@
-export type EfficiencyState = 'eligible' | 'incomplete' | 'unknown' | 'incomparable' | 'unconfigured';
+export type EfficiencyState = 'eligible' | 'incomplete' | 'unavailable' | 'incomparable' | 'unconfigured';
 
 export interface EfficiencyBaselineToken { readonly metric: string; readonly value: string; readonly evidence_refs: readonly string[] }
 export interface EfficiencyBaselineMoney { readonly kind: string; readonly currency: string; readonly value: string; readonly evidence_refs: readonly string[] }

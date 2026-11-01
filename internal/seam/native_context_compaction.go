@@ -24,10 +24,10 @@ type NativeContextCompactionResult struct {
 }
 
 const (
-	NativeCompactionPending   = "pending"
-	NativeCompactionUnknown   = "unknown"
-	NativeCompactionRefused   = "refused_no_effect"
-	NativeCompactionConfirmed = "confirmed"
+	NativeCompactionPending     = "pending"
+	NativeCompactionInterrupted = "interrupted"
+	NativeCompactionRefused     = "refused_no_effect"
+	NativeCompactionConfirmed   = "confirmed"
 )
 
 // NativeContextCompactionIntent is immutable accepted-source evidence. Its
@@ -52,7 +52,7 @@ type NativeContextCompactionRecord struct {
 type NativeContextCompactionCallbacks struct {
 	BeforeIssue func(context.Context, ContinuationDecision) error
 	Refused     func(context.Context, UnderlyingCause) error
-	Unknown     func(context.Context, UnderlyingCause) error
+	Interrupted func(context.Context, UnderlyingCause) error
 	Confirmed   func(context.Context, ContinuationDecision, NativeContextCompactionObservation) error
 }
 

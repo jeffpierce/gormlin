@@ -66,11 +66,11 @@ type GoalContinuationObservation struct {
 }
 
 const (
-	GoalBoundaryContinueReady = "continuation_ready"
-	GoalBoundaryJoinInbox     = "join_existing_inbox"
-	GoalBoundaryAwaitChildren = "await_children"
-	GoalBoundaryNotActive     = "not_active"
-	GoalBoundaryUnknown       = "unknown_coverage"
+	GoalBoundaryContinueReady       = "continuation_ready"
+	GoalBoundaryJoinInbox           = "join_existing_inbox"
+	GoalBoundaryAwaitChildren       = "await_children"
+	GoalBoundaryNotActive           = "not_active"
+	GoalBoundaryCoverageUnavailable = "coverage_unavailable"
 )
 
 type GoalContinuationDecision struct {

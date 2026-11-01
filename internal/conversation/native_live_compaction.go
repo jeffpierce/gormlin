@@ -28,5 +28,5 @@ func compactionStateOf(operationID seam.OpaqueID) string {
 }
 
 func isUnresolvedCompaction(state string) bool {
-	return state == seam.NativeCompactionPending || state == seam.NativeCompactionUnknown
+	return state == seam.NativeCompactionPending || state == seam.NativeCompactionInterrupted
 }

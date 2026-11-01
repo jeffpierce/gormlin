@@ -12,7 +12,7 @@ import type { BillingReportPageClient } from './billingWire';
 import { hasOllamaEstimate, OLLAMA_RATE_PROVENANCE } from './usageOllamaProvenance';
 
 const empty = '—';
-const numberText = (value: number | null): string => value === null ? 'unknown' : value.toLocaleString();
+const numberText = (value: number | null): string => value === null ? 'not reported' : value.toLocaleString();
 const compactText = tokenCount;
 const shortId = (value: string): string => value.length > 8 ? `${value.slice(0, 8)}…` : value;
 const text = (value: string | null | undefined): string => value === null || value === undefined || value === '' ? empty : value;
@@ -24,7 +24,7 @@ const utcText = (value: string): string => {
   const date = new Date(value); return Number.isNaN(date.valueOf()) ? value : date.toISOString();
 };
 const countersLabel = (value: UsageCounters): string => `input ${numberText(value.input_tokens)}, output ${numberText(value.output_tokens)}, cache read ${numberText(value.cache_read_tokens)}, cache write ${numberText(value.cache_write_tokens)}, reasoning ${numberText(value.reasoning_tokens)}, total ${numberText(value.total_tokens)}`;
-const totalsLabel = (value: UsageTotals): string => `${value.attempts} attempts · ${value.complete_attempts} complete · ${value.partial_attempts} partial · ${value.unknown_attempts} unknown`;
+const totalsLabel = (value: UsageTotals): string => `${value.attempts} attempts · ${value.complete_attempts} complete · ${value.partial_attempts} partial · ${value.unobserved_attempts} unobserved`;
 
 function tokenCoverageText(value: UsageTotals): string {
   const coverage = value.token_coverage;
@@ -65,10 +65,10 @@ function GroupEvidence({ label, groups }: { readonly label: string; readonly gro
   const groupName = (group: { id: string; buckets: readonly UsageBucket[] }): string => {
     const ollama = group.id.toLowerCase() === 'ollama' || group.id.toLowerCase() === 'vendor-ollama'
       || group.buckets.some((bucket) => bucket.vendor_id.toLowerCase() === 'ollama' || bucket.vendor_id.toLowerCase() === 'vendor-ollama');
-    return label === 'Providers' && ollama ? 'Ollama' : group.id || (label === 'Agents' ? '(direct)' : 'Unknown');
+    return label === 'Providers' && ollama ? 'Ollama' : group.id || (label === 'Agents' ? '(direct)' : 'Unattributed');
   };
   return <section className="usageDashboard__groupEvidence" aria-label={`${label} attribution evidence`}><h4>{label}</h4>
-    {groups.length === 0 ? <p className="usageDashboard__empty">No {label.toLowerCase()} groups in this scope.</p> : groups.map((group) => <div key={`${label}:${group.id}`}><h5>{groupName(group)}</h5><p>{group.totals.attempts} attempts · {group.totals.uncertain_calls} uncertain dispatches · grouped billing total unavailable</p>{group.buckets.map((bucket, index) => <BucketDetails key={`${group.id}:${bucket.model_binding_id}:${index}`} bucket={bucket} />)}</div>)}
+    {groups.length === 0 ? <p className="usageDashboard__empty">No {label.toLowerCase()} groups in this scope.</p> : groups.map((group) => <div key={`${label}:${group.id}`}><h5>{groupName(group)}</h5><p>{group.totals.attempts} attempts · {group.totals.unmarked_calls} unmarked dispatches · grouped billing total unavailable</p>{group.buckets.map((bucket, index) => <BucketDetails key={`${group.id}:${bucket.model_binding_id}:${index}`} bucket={bucket} />)}</div>)}
   </section>;
 }
 
@@ -110,7 +110,7 @@ export function UsageDashboard({ reply, selectedDateLabel, billingReportClient }
       windowValuation={reply.window_valuation} windowValuationReason={reply.window_valuation_reason}
       shownAttemptCount={reply.attempts.length} hasMorePages={reply.next_cursor !== ''} />
     <details className="usageDashboard__scope"><summary>Observation and accounting details</summary><div><span>{selectedDateLabel}</span><span>Resolved {reply.calendar_date || 'explicit UTC range'} · {reply.calendar_timezone || 'UTC'}</span><span>Host timezone {text(reply.timezone)}</span><span>As of {dateText(reply.as_of)}</span><span>Projection revision {reply.revision}</span><details><summary>Exact UTC bounds</summary><code>{utcText(reply.window_start)} → {utcText(reply.window_end)}</code></details></div><CounterList totals={totals} /><p>{totalsLabel(totals)} · {numberText(reply.live.active_operations)} active operations on this host</p><p className="usageDashboard__explanation">{tokenCoverageText(totals)} Cache tokens are included in input, and reasoning tokens in output, so neither is added twice.</p><GroupEvidence label="Providers" groups={reply.providers} /><GroupEvidence label="Agents" groups={reply.agents} /><GroupEvidence label="Sessions" groups={reply.sessions} /><BillingEvidence billing={reply.billing} client={billingReportClient} /></details>
-    <details className="usageDashboard__section"><summary>Selected binding</summary><dl className="usageDashboard__where"><div><dt>Configured lane</dt><dd>{text(liveMetadata?.billing_lane_id)} · intended {text(liveMetadata?.intended_class)}</dd></div><div><dt>Observed billing</dt><dd>unknown unless the host supplies billing evidence</dd></div><div><dt>Selected binding</dt><dd>{reply.live.selected_binding ? <code>{reply.live.selected_binding.model_binding_id}</code> : 'unknown'}</dd></div></dl></details>
+    <details className="usageDashboard__section"><summary>Selected binding</summary><dl className="usageDashboard__where"><div><dt>Configured lane</dt><dd>{text(liveMetadata?.billing_lane_id)} · intended {text(liveMetadata?.intended_class)}</dd></div><div><dt>Observed billing</dt><dd>unavailable unless the host supplies billing evidence</dd></div><div><dt>Selected binding</dt><dd>{reply.live.selected_binding ? <code>{reply.live.selected_binding.model_binding_id}</code> : 'unknown'}</dd></div></dl></details>
     <details className="usageDashboard__evidence"><summary>Evidence and attempts</summary><Attempts attempts={reply.attempts} /></details>
     {reply.next_cursor !== '' ? <p className="usageDashboard__muted">More evidence is available on the next page.</p> : null}
   </div>;

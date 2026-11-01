@@ -108,9 +108,9 @@ export function todayStripTooltipText(options: TodayStripTooltipOptions): string
   if (priced > 0) {
     parts.push(`Spend is shown as ${shownCost ?? 'an estimated amount'}. It is an estimate for ${priced} priced API requests${unpriced > 0 ? `; ${unpriced} requests had no available price` : ''}, not a confirmed billed amount. Local or subscription usage may have no cost evidence.`);
   } else if (shownCost) {
-    parts.push(`Spend is shown as ${shownCost}. No supported API price is available for today's usage, so this is not a confirmed billed amount and unknown does not mean free or $0.00.`);
+    parts.push(`Spend is shown as ${shownCost}. No supported API price is available for today's usage, so this is not a confirmed billed amount and unpriced does not mean free or $0.00.`);
   } else {
-    parts.push('Spend is unknown, not a confirmed billed amount. No supported API price is available for today\'s usage, so unknown does not mean free or $0.00.');
+    parts.push('Spend is unpriced, not a confirmed billed amount. No supported API price is available for today\'s usage, so unpriced does not mean free or $0.00.');
   }
 
   if (options.stale) {
