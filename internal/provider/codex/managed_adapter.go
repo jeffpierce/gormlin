@@ -229,7 +229,7 @@ func managedUnsafeFailure() *seam.TypedError {
 		Resumption: seam.ResumptionReconcileBeforeRetry, Presentation: seam.PresentationOperatorAttention,
 		Message: "The managed Codex turn may have reached the provider, and its saved output may be partial. Gormlin will not replay it automatically; a new message can continue from the saved conversation.",
 		UnderlyingCause: seam.UnderlyingCause{
-			Source: "provider.codex.managed-dispatch", Type: "cleanup_or_output_uncertain",
+			Source: "provider.codex.managed-dispatch", Type: "cleanup_or_output_unconfirmed",
 		},
 	}
 }

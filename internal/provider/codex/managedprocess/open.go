@@ -118,7 +118,7 @@ func (l *Launcher) open(ctx context.Context, home *managedhome.Home, admission A
 		if appserver.IsCleanupUncertain(err) {
 			cleanupUncertain = true
 			_ = lease.Abandon()
-			return nil, failure("process_cleanup_uncertain")
+			return nil, failure("process_cleanup_unconfirmed")
 		}
 		if lease.Release() != nil {
 			cleanupUncertain = true
@@ -134,7 +134,7 @@ func (l *Launcher) open(ctx context.Context, home *managedhome.Home, admission A
 		if conn.Close() != nil {
 			cleanupUncertain = true
 			_ = lease.Abandon()
-			return nil, failure("process_cleanup_uncertain")
+			return nil, failure("process_cleanup_unconfirmed")
 		}
 		if lease.Release() != nil {
 			cleanupUncertain = true

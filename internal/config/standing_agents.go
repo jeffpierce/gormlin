@@ -50,7 +50,7 @@ func (a *Authority) ResolveStandingAgent(ctx context.Context, _ seam.ConfigRevis
 		return nil, err
 	}
 	if definition == nil && id != seam.StandingAgentID {
-		return nil, agentUnavailable("identity_unknown")
+		return nil, agentUnavailable("identity_unavailable")
 	}
 	return definition, nil
 }
@@ -97,7 +97,7 @@ func (a *Authority) ResolveStandingAgentBinding(ctx context.Context, revision se
 		found = &value
 	}
 	if found == nil {
-		return seam.BindingCoordinate{}, agentUnavailable("binding_unknown")
+		return seam.BindingCoordinate{}, agentUnavailable("binding_unavailable")
 	}
 	return *found, nil
 }

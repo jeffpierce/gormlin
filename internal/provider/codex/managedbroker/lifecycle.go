@@ -47,7 +47,7 @@ func (c *Coordinator) Retire(ctx context.Context, routeID seam.OpaqueID, generat
 		c.mu.Unlock()
 		select {
 		case <-ctx.Done():
-			return failure("retirement_cleanup_uncertain")
+			return failure("retirement_cleanup_unconfirmed")
 		case <-changed:
 		}
 		c.mu.Lock()
@@ -96,7 +96,7 @@ func (c *Coordinator) Close(ctx context.Context) error {
 		c.mu.Unlock()
 		select {
 		case <-ctx.Done():
-			return failure("shutdown_cleanup_uncertain")
+			return failure("shutdown_cleanup_unconfirmed")
 		case <-changed:
 		}
 		c.mu.Lock()

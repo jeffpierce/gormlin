@@ -148,7 +148,7 @@ func (p *Participant) reconcile() error {
 	}
 	if p.thread == "" || p.turn == "" {
 		c.mu.Unlock()
-		return failure("native_effect_identity_uncertain")
+		return failure("native_effect_identity_unconfirmed")
 	}
 	if b.closing {
 		done := b.done

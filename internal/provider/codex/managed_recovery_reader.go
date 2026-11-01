@@ -69,10 +69,10 @@ func (p *managedRecoveryProvider) ReadCompleted(ctx context.Context, attempt sea
 	}
 	defer func() {
 		cleanupObservation(&out.Observation, transport.Close())
-		if out.Observation.Reason == "cleanup_uncertain" {
+		if out.Observation.Reason == "cleanup_unconfirmed" {
 			out.Complete = false
 			out.Response = nil
-			out.Reason = "cleanup_uncertain"
+			out.Reason = "cleanup_unconfirmed"
 		}
 	}()
 	out = readCompletedConnected(ctx, &RecoveryInspector{log: p.log}, transport, out.Observation)

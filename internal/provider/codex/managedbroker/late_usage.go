@@ -194,7 +194,7 @@ func (b *broker) drainLateUsage(final bool) {
 		case <-b.lateDone:
 		case <-ctx.Done():
 			c.mu.Lock()
-			b.lateFailureLocked(nil, "late_usage_worker_exit_uncertain")
+			b.lateFailureLocked(nil, "late_usage_worker_exit_unobserved")
 			c.mu.Unlock()
 		}
 	}

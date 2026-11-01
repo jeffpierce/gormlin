@@ -15,7 +15,7 @@ func TestClassifyFailureKeepsSafeErrnoAndCleanupCause(t *testing.T) {
 	)
 	details := ClassifyFailure(err)
 	joined := strings.Join(details.CauseChain, ",")
-	if details.Cause != "process_cleanup_uncertain" || details.ProviderStatus != "errno:2" ||
+	if details.Cause != "process_cleanup_unconfirmed" || details.ProviderStatus != "errno:2" ||
 		!strings.Contains(joined, "cleanup:job_handle_missing") || !strings.Contains(joined, "errno:2") {
 		t.Fatalf("failure details lost actual causes: %+v", details)
 	}

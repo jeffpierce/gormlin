@@ -96,7 +96,7 @@ func (p *Participant) Apply(ctx context.Context, command seam.ProviderLiveComman
 			result.Reason = "terminal_observed_without_interrupt_ack"
 		}
 		if err != nil {
-			result.Reason = "interrupt_uncertain"
+			result.Reason = "interrupt_unconfirmed"
 		}
 		return result, err
 	}
@@ -120,10 +120,10 @@ func (p *Participant) Apply(ctx context.Context, command seam.ProviderLiveComman
 	} else {
 		result.Reason = "steer_rejected"
 		if !definitiveRefusal(err) {
-			result.Reason = "steer_effect_uncertain"
+			result.Reason = "steer_effect_unobserved"
 			p.ambiguous = true
 			b.fences[p.thread] = true
-			p.failLocked(failure("steer_effect_uncertain"))
+			p.failLocked(failure("steer_effect_unobserved"))
 		}
 	}
 	return result, err

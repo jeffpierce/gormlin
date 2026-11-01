@@ -169,8 +169,8 @@ func classify(err error) string {
 		switch runtimeErr.Code {
 		case "ERR-RUNTIME-CLOSED":
 			return "runtime_closed"
-		case "ERR-RUNTIME-UNCERTAIN":
-			return "runtime_uncertain"
+		case "ERR-RUNTIME-COMMIT-PENDING":
+			return "runtime_unconfirmed"
 		case "ERR-RUNTIME-REVISION-STALE":
 			return "revision_stale"
 		case "ERR-RUNTIME-BINDING-MISSING":

@@ -22,7 +22,7 @@ func failureMessage(cause string) string {
 		return "This Codex account's sign-in changed while the request was being prepared. Send again; if it repeats, check the account in Admin." + noRequest
 	case "process_observation_failed":
 		return "Gormlin started Codex but could not confirm which process it was, so it stopped it. Send again." + noRequest
-	case "process_cleanup_uncertain", "home_release_failed":
+	case "process_cleanup_unconfirmed", "home_release_failed":
 		return "Gormlin could not confirm that a stopped Codex process was fully cleaned up, so requests waiting on this account were released. Wait a moment and send again; if it repeats, restart Gormlin."
 	case "process_closed":
 		return "The Codex process for this account exited. Send again to start a new one; check the conversation first if a reply was in progress."

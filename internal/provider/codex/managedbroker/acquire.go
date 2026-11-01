@@ -109,7 +109,7 @@ func (b *broker) open(ctx context.Context) {
 	if err != nil {
 		b.closing = true
 		var typed seam.TypedError
-		if errors.As(err, &typed) && (typed.UnderlyingCause.Type == "process_cleanup_uncertain" || typed.UnderlyingCause.Type == "home_release_failed" || typed.UnderlyingCause.Type == "dispatch_home_cleanup_held") {
+		if errors.As(err, &typed) && (typed.UnderlyingCause.Type == "process_cleanup_unconfirmed" || typed.UnderlyingCause.Type == "home_release_failed" || typed.UnderlyingCause.Type == "dispatch_home_cleanup_held") {
 			b.closeErr = err
 		}
 		resources := b.detachThreadResourcesLocked()
@@ -269,5 +269,5 @@ func cause(err error) string {
 		identifier(typed.UnderlyingCause.Type) {
 		return typed.UnderlyingCause.Type
 	}
-	return "ownership_uncertain"
+	return "ownership_unconfirmed"
 }

@@ -168,7 +168,7 @@ func (l *Lease) releaseV2() error {
 	}
 	state, err := cleanupLeaseResource(context.Background(), l.home, marker)
 	if err != nil || (state != jobAbsent && state != jobEmpty) {
-		l.home.manager.logV2("release_retry", l.home, marker, string(state), "job_not_empty_or_unknown")
+		l.home.manager.logV2("release_retry", l.home, marker, string(state), "job_not_empty_or_unobserved")
 		return resourceRetry("job_cleanup_pending", err)
 	}
 	if marker.PID > 0 {

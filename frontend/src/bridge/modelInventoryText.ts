@@ -39,7 +39,7 @@ const detailText: Readonly<Record<string, string>> = {
   listing_failed: 'The model listing failed with a cause Gormlin could not name (see the providerhost log for this operation).',
   discovery_failed: 'The model listing failed with a cause Gormlin could not name (see the providerhost log for this operation).',
   runtime_closed: 'Gormlin’s provider runtime is shutting down.',
-  runtime_uncertain: 'Gormlin’s provider runtime has not confirmed this route yet.',
+  runtime_unconfirmed: 'Gormlin’s provider runtime has not confirmed this route yet.',
   revision_stale: 'Provider settings changed while the listing ran; it will list again under the new settings.',
   binding_missing: 'This route is not active in the provider runtime.',
   binding_mismatch: 'This route’s runtime coordinates changed while the listing ran.',

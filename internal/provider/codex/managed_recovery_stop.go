@@ -119,8 +119,8 @@ func (p *managedRecoveryProvider) StopRetained(
 	}
 	defer func() {
 		cleanupObservation(&out.Observation, transport.Close())
-		if out.Observation.Reason == "cleanup_uncertain" {
-			out.Reason = "cleanup_uncertain"
+		if out.Observation.Reason == "cleanup_unconfirmed" {
+			out.Reason = "cleanup_unconfirmed"
 		}
 	}()
 	inspector := &RecoveryInspector{log: p.log}
