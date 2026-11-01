@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/filestore"
 )
@@ -40,6 +41,25 @@ type Layout struct {
 	Maximized   bool   `json:"maximized"`
 	Tabs        []Tab  `json:"tabs,omitempty"`
 	ActiveTabID string `json:"active_tab_id,omitempty"`
+	// ClosedTabs (newest first), Answers and ClosedAnswers are the browser
+	// session that outlives a restart; see internal/browser/library.
+	ClosedTabs    []Tab    `json:"closed_tabs,omitempty"`
+	Answers       []Answer `json:"answers,omitempty"`
+	ClosedAnswers []string `json:"closed_answers,omitempty"`
+}
+
+// Answer is one retained Browser answer reference. The answer text itself
+// stays in the conversation transcript.
+type Answer struct {
+	ID             string    `json:"id"`
+	TabID          string    `json:"tab_id"`
+	ConversationID string    `json:"conversation_id"`
+	RequestID      string    `json:"request_id"`
+	OperationID    string    `json:"operation_id"`
+	ObservedURL    string    `json:"observed_url"`
+	State          string    `json:"state"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 // File is the single accessor for one layout path.
@@ -117,6 +137,9 @@ func (l Layout) validate() error {
 	}
 	if len(l.Tabs) > MaxTabs {
 		return fmt.Errorf("%d saved tabs is over the %d-tab bound", len(l.Tabs), MaxTabs)
+	}
+	if len(l.ClosedTabs) > MaxTabs {
+		return fmt.Errorf("%d saved closed tabs is over the %d-tab bound", len(l.ClosedTabs), MaxTabs)
 	}
 	for i, t := range l.Tabs {
 		if t.ID == "" || t.URL == "" {

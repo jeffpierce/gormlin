@@ -26,10 +26,11 @@ type Snapshot struct {
 }
 
 // Store keeps the browser library. Bookmarks and history are Palace memories
-// in the "bookmarks" and "history" databases; the session (tabs, answer references, close fences,
-// Palace-save intents, forward links) is in-process; the open tabs, their order
-// and the active tab are also saved into window-layout.json (tabs_layout.go)
-// and restored by the next run's first Load.
+// in the "bookmarks" and "history" databases; the session is held in process and
+// mirrored into window-layout.json (tabs_layout.go): the open tabs, their order,
+// the active tab, the recently closed tabs, the answer references and the answer
+// close fences. The next run's first Load restores them. Palace-save intents and
+// forward links stay in process.
 // A running Gormlin constructs exactly one Store (cmd/gormlin browser
 // ownership) and hands that instance to every reader: a second Store would
 // hold a second, empty session.
@@ -82,16 +83,21 @@ func (s *Store) Load(ctx context.Context) (Snapshot, error) {
 	var out Snapshot
 	s.mem.mu.Lock()
 	if !s.tabsLoaded && s.tabs != nil {
-		tabs, active, err := s.tabs.loadSavedTabs()
+		saved, err := s.tabs.loadSaved()
 		if err != nil {
 			s.mem.mu.Unlock()
 			return Snapshot{}, err
 		}
 		s.tabsLoaded = true
-		if len(tabs) > 0 {
-			s.mem.tabs, s.mem.activeID = tabs, active
-			slog.Default().Info("browser tabs loaded from window layout", "module", "browser", "tabs", len(tabs), "active", active)
+		if len(saved.tabs) > 0 {
+			s.mem.tabs, s.mem.activeID = saved.tabs, saved.activeID
 		}
+		s.mem.closed, s.mem.answers = saved.closed, saved.answers
+		for _, id := range saved.closedAnswers {
+			s.mem.closes[id] = struct{}{}
+		}
+		slog.Default().Info("browser session loaded from window layout", "module", "browser", "tabs", len(saved.tabs),
+			"active", saved.activeID, "closed_tabs", len(saved.closed), "answers", len(saved.answers), "closed_answers", len(saved.closedAnswers))
 	}
 	out.Tabs = append([]seam.BrowserTab(nil), s.mem.tabs...)
 	out.Closed = append([]seam.BrowserTab(nil), s.mem.closed...)
@@ -157,7 +163,7 @@ func (s *Store) SaveSession(_ context.Context, snapshot Snapshot) error {
 			m.answers = append(m.answers, a)
 		}
 	}
-	s.tabs.queueTabs(m.tabs, m.activeID)
+	s.tabs.queueTabs(sessionToLayout(m.tabs, m.activeID, m.closed, m.answers, m.closes))
 	slog.Default().Debug("browser library session saved", "module", "browser", "tabs", len(m.tabs), "answers", len(m.answers))
 	return nil
 }
