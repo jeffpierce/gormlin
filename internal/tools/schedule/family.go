@@ -75,7 +75,10 @@ func Handler(cfg Config) tools.RichHandler {
 }
 
 type view struct {
-	ScheduleID      seam.OpaqueID `json:"schedule_id"`
+	ScheduleID seam.OpaqueID `json:"schedule_id"`
+	// ConversationID is where each fire is queued: the agent's own Main, not
+	// the conversation the schedule was created from.
+	ConversationID  seam.OpaqueID `json:"conversation_id"`
 	IntervalSeconds int64         `json:"interval_seconds,omitempty"`
 	Cron            string        `json:"cron,omitempty"`
 	Enabled         bool          `json:"enabled"`
@@ -90,7 +93,7 @@ func viewOf(s seam.HeartbeatSchedule) view {
 	for _, b := range s.Prompt.Blocks {
 		text += b.Text
 	}
-	return view{ScheduleID: s.ScheduleID, IntervalSeconds: s.IntervalSeconds, Cron: s.Cron, Enabled: s.Enabled, PausedBy: s.PausedBy,
+	return view{ScheduleID: s.ScheduleID, ConversationID: s.Destination.ConversationID, IntervalSeconds: s.IntervalSeconds, Cron: s.Cron, Enabled: s.Enabled, PausedBy: s.PausedBy,
 		NextDueAt: s.NextDueAt.Local(), LastHoldReason: s.LastHoldReason, Prompt: text}
 }
 

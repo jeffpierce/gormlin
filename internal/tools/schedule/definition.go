@@ -25,7 +25,7 @@ const inputSchema = `{
 func Definition() tools.ToolDefinition {
 	return tools.ToolDefinition{
 		Name: ToolName,
-		Description: "Your recurring wake-ups. A schedule queues its prompt into your own conversation on a timer. Timing is exactly one of interval_seconds (a heartbeat: every N seconds, 30 to 31536000) or cron " +
+		Description: "Your recurring wake-ups. A schedule queues its prompt into your own current Main conversation on a timer (conversation_id in the result), not the conversation it was created from. Timing is exactly one of interval_seconds (a heartbeat: every N seconds, 30 to 31536000) or cron " +
 			"(a 5-field expression \"minute hour day-of-month month day-of-week\" in the machine's local time zone; fields accept *, numbers, lists a,b, ranges a-b and steps */n; day-of-week is 0-6 with 0 = Sunday; " +
 			"when both day fields are restricted either may match; a local time skipped by a DST change does not fire that day). " +
 			"list returns every schedule with its timing, enabled flag and next_due_at. create takes prompt, exactly one of interval_seconds or cron, and enabled (default false). " +
