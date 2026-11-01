@@ -59,7 +59,7 @@ func unsettledOperationState(state string) bool {
 }
 
 // abandonIntentAtHead marks an active dispatch accepted at exactly head and
-// generation abandoned_unknown. Any other state is a changed dispatch.
+// generation abandoned_unobserved. Any other state is a changed dispatch.
 func abandonIntentAtHead(operation, head seam.OpaqueID, generation int, reason string, at time.Time) error {
 	at = at.UTC()
 	var prior string
@@ -69,7 +69,7 @@ func abandonIntentAtHead(operation, head seam.OpaqueID, generation int, reason s
 		if !d.Active || d.ExpectedHeadID != string(head) || d.ExpectedGeneration != int64(generation) {
 			return
 		}
-		d.Active, d.State, d.TerminalAt, d.TerminalReason, abandoned = false, "abandoned_unknown", &at, reason, true
+		d.Active, d.State, d.TerminalAt, d.TerminalReason, abandoned = false, "abandoned_unobserved", &at, reason, true
 	})
 	if !abandoned {
 		slog.Warn("conversation.dispatch.abandon_refused", "module", "conversation", "operation_id", operation,
@@ -131,7 +131,7 @@ func childStopOwnsCommand(commandID seam.OpaqueID) bool {
 func settleOperationAttempts(operation seam.OpaqueID, outcome string) {
 	state := attemptState(outcome)
 	switch outcome {
-	case "recovered_completed", "abandoned_terminal", "abandoned_unknown":
+	case "recovered_completed", "abandoned_terminal", "abandoned_unobserved":
 		state = outcome
 	}
 	native := transitionProviderAttempt(operation, state)

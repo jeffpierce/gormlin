@@ -36,7 +36,7 @@ func TestSecretInputStopReleasesExactOperatorWait(t *testing.T) {
 	if !a.IsOperatorWaiting(op.operationID, "native-private-question") {
 		t.Fatal("private question did not park its exact accepted operation")
 	}
-	if outcome, err := a.Cancel(context.Background(), op.operationID); err != nil || outcome != seam.CancelEffectUncertain {
+	if outcome, err := a.Cancel(context.Background(), op.operationID); err != nil || outcome != seam.CancelEffectUnobserved {
 		t.Fatalf("current Stop outcome=%s err=%v", outcome, err)
 	}
 	select {

@@ -60,7 +60,7 @@ function coverage(value: unknown): JobOutputCoverage {
     ...(row.observed_through == null ? {} : { observed_through: count(row.observed_through) }),
     retained_bytes: count(row.retained_bytes), dropped_bytes: count(row.dropped_bytes), reserved_bytes: count(row.reserved_bytes),
     reserved_chunks: count(row.reserved_chunks), closed: bool(row.closed), drain_complete: bool(row.drain_complete),
-    unknown_tail: bool(row.unknown_tail), loss_reasons: list(row.loss_reasons).map(text) };
+    unobserved_tail: bool(row.unobserved_tail), loss_reasons: list(row.loss_reasons).map(text) };
 }
 
 function resource(value: unknown): RunArtifactResource {

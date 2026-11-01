@@ -115,7 +115,7 @@ func readInboxWake(ctx context.Context, producer *WorkProducer, origin seam.Opaq
 	// when the operation is still known to this process.
 	accepted, _, acceptErr := readAcceptedDispatch(ctx, out.Item.OperationID)
 	if acceptErr != nil {
-		producer.store.log.Debug("conversation.inbox.wake_acceptance_unknown", "module", "conversation", "item_id", origin,
+		producer.store.log.Debug("conversation.inbox.wake_acceptance_read_failed", "module", "conversation", "item_id", origin,
 			"operation_id", out.Item.OperationID, "state", out.Item.State, "cause", acceptErr.Error())
 		return out, nil
 	}

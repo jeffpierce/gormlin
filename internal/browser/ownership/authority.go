@@ -220,7 +220,7 @@ func (a *Authority) finishAgent(s seam.BrowserOwnership, cause string) error {
 	expires := time.Now().UTC().Add(60 * time.Second)
 	s.State = "agent"
 	s.ExpiresAt = &expires
-	s.EffectUncertain = false
+	s.EffectUnobserved = false
 	if err := a.persist(before, &s, cause); err != nil {
 		return a.fail(s, err)
 	}

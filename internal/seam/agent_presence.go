@@ -12,7 +12,7 @@ type PresenceState string
 const (
 	PresenceRegistered     PresenceState = "registered"
 	PresenceWithdrawn      PresenceState = "withdrawn"
-	PresenceExpiredUnknown PresenceState = "expired_unknown"
+	PresenceExpiredUnobserved PresenceState = "expired_unobserved"
 )
 
 const (

@@ -74,7 +74,7 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
   const observedProgress = state.source_progress ?? null;
   const progress = observedProgress !== null && observedProgress.target_id === state.target_id
     && observedProgress.generation === state.generation ? observedProgress : null;
-  const ownerVisible = owner.state !== 'human' || !owner.auto_acquire || owner.effect_uncertain || owner.resumable || owner.previous_owner !== null;
+  const ownerVisible = owner.state !== 'human' || !owner.auto_acquire || owner.effect_unobserved || owner.resumable || owner.previous_owner !== null;
   // Wire-driven, not gated to owner.state === 'human': a displaced operation can
   // stay resumable while a different acquisition currently owns input, and
   // "Watch it work" must co-present with "Take the wheel" in that case (mock:
@@ -119,7 +119,7 @@ export function BrowserSurface({ hostRef, attachedNote, browser, onAsk, answer, 
           {progress !== null && <span className="browser-surface__owner-progress">
             <span className="browser-surface__owner-progress-text">{sourceProgressText(progress)}</span>
           </span>}
-          {owner.effect_uncertain && <span className="browser-surface__owner-uncertain" role="status">Earlier browser actions may still finish.</span>}
+          {owner.effect_unobserved && <span className="browser-surface__owner-uncertain" role="status">Earlier browser actions may still finish.</span>}
         </span>
         <span className="browser-surface__owner-actions">
           {takeoverAvailable && <button type="button" className="browser-surface__owner-button browser-surface__owner-button--primary" disabled={ownerBusy('take_wheel')} onClick={() => invoke('take_wheel')}>Take the wheel</button>}

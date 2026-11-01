@@ -162,7 +162,7 @@ func moneyValuationGapReason(item seam.UsageAttemptValuation) string {
 	switch item.Reason {
 	case "exact_vendor_attribution_unavailable", "exact_billing_lane_attribution_unavailable",
 		"provider_service_tier_not_observed", "provider_service_tier_unpriced",
-		"local_route_has_no_published_api_cost", "intended_billing_class_unknown",
+		"local_route_has_no_published_api_cost", "intended_billing_class_unrecognized",
 		"published_pricing_source_unavailable_for_provider_vendor", "accepted_route_attribution_disagrees",
 		"accepted_billing_lane_disagrees", "accepted_model_route_attribution_incomplete",
 		"pricing_status_unavailable", "selected_pricing_snapshot_unavailable", "pricing_estimate_unavailable":

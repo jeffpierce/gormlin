@@ -22,7 +22,7 @@ func (s *Store) PendingCancels(_ context.Context, runID seam.OpaqueID) ([]Cancel
 
 func (s *Store) RecordCancelResponse(_ context.Context, runID, attemptID, commandID seam.OpaqueID, response string) error {
 	switch response {
-	case "stopped_before_admission", string(seam.CancelledBeforeStart), string(seam.CompletedBeforeCancel), string(seam.CancelEffectUncertain), string(seam.CancelNotFound):
+	case "stopped_before_admission", string(seam.CancelledBeforeStart), string(seam.CompletedBeforeCancel), string(seam.CancelEffectUnobserved), string(seam.CancelNotFound):
 	default:
 		return invalid("cancel_response", "Cancellation response is not a qualified request outcome")
 	}

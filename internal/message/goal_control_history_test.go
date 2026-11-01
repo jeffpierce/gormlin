@@ -21,7 +21,7 @@ func TestGoalControlHistoryReconstructsOnlyDeliveredOrUncertainToolRoundFacts(t 
 	}}
 	store := &historyInboxStore{items: []seam.InboxItem{
 		{ItemID: "delivered", ConversationID: "conversation", OperationID: "op-delivered", Boundary: "tool_round", State: "delivered"},
-		{ItemID: "uncertain", ConversationID: "conversation", OperationID: "op-uncertain", Boundary: "tool_round", State: "failed", Cause: "provider_handoff_uncertain"},
+		{ItemID: "uncertain", ConversationID: "conversation", OperationID: "op-uncertain", Boundary: "tool_round", State: "failed", Cause: "provider_handoff_unconfirmed"},
 		{ItemID: "preparing", ConversationID: "conversation", OperationID: "op-preparing", Boundary: "tool_round", State: "preparing"},
 		{ItemID: "no-effect", ConversationID: "conversation", OperationID: "op-no-effect", Boundary: "tool_round", State: "failed", Cause: "no_effect"},
 	}}
@@ -41,7 +41,7 @@ func TestGoalControlHistoryReconstructsOnlyDeliveredOrUncertainToolRoundFacts(t 
 		t.Fatalf("saved admission was not retained and enriched: %#v", got["op-delivered"])
 	}
 	if len(got["op-uncertain"]) != 1 || got["op-uncertain"][0].Delivery == nil ||
-		got["op-uncertain"][0].Delivery.State != "delivery_uncertain" || got["op-uncertain"][0].Delivery.Cause != "provider_handoff_uncertain" {
+		got["op-uncertain"][0].Delivery.State != "delivery_unconfirmed" || got["op-uncertain"][0].Delivery.Cause != "provider_handoff_unconfirmed" {
 		t.Fatalf("uncertain handoff was not represented honestly: %#v", got["op-uncertain"])
 	}
 	if len(got["op-preparing"]) != 0 || len(got["op-no-effect"]) != 0 || len(reader.requestedItems) != 2 {

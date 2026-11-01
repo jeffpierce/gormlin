@@ -31,14 +31,14 @@ func readDispatchHandoff(ctx context.Context, operation, attempt seam.OpaqueID) 
 			result.state, result.cause, result.attempt = "delivered", "dispatch_observed_during_recovery", view.Attribution.AttemptID
 		} else if result.state != "delivered" && view.EffectAt != nil {
 			result.possibleEffect = true
-			result.state, result.cause, result.attempt = "failed", "provider_handoff_uncertain", view.Attribution.AttemptID
+			result.state, result.cause, result.attempt = "failed", "provider_handoff_unconfirmed", view.Attribution.AttemptID
 		}
 	}
 	if attempt != "" && len(views) == 0 {
 		// A retained association with missing evidence cannot prove no handoff.
 		// Keep its known partial work as well as preventing inbox replay.
 		result.possibleEffect = true
-		result.state, result.cause = "failed", "provider_handoff_uncertain"
+		result.state, result.cause = "failed", "provider_handoff_unconfirmed"
 	}
 	if state, ok := providerAttemptState(operation); ok {
 		result.providerAttemptState = state
@@ -49,7 +49,7 @@ func readDispatchHandoff(ctx context.Context, operation, attempt seam.OpaqueID) 
 		return result, err
 	}
 	if !found && result.state == "pending" {
-		result.state, result.cause = "failed", "provider_handoff_uncertain"
+		result.state, result.cause = "failed", "provider_handoff_unconfirmed"
 	}
 	// Only a native accepted operation can create a native compaction intent.
 	if mode == string(seam.ExecutionModeNativeAgent) {
@@ -63,7 +63,7 @@ func readDispatchHandoff(ctx context.Context, operation, attempt seam.OpaqueID) 
 		return result, admissionProtocol("inbox_compaction_outcome", "The retained native compaction outcome is invalid.")
 	}
 	if result.possibleEffect && result.state == "pending" {
-		result.state, result.cause = "failed", "provider_handoff_uncertain"
+		result.state, result.cause = "failed", "provider_handoff_unconfirmed"
 	}
 	if result.state != "pending" {
 		return result, nil

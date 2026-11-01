@@ -48,7 +48,7 @@ func (e *Evaluator) requestFor(view seam.UsageAttemptView) (seam.PricingEstimate
 		}
 		kind, tier, tierBasis = seam.PricingEstimatedAPI, "standard", "local_inference"
 	default:
-		return seam.PricingEstimateRequest{}, "unavailable", "intended_billing_class_unknown"
+		return seam.PricingEstimateRequest{}, "unavailable", "intended_billing_class_unrecognized"
 	}
 	pricingVendorID, supported := seam.PricingSourceVendorID(meta.VendorID)
 	if !supported {

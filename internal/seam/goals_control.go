@@ -28,7 +28,7 @@ type GoalControlCommandReceipt struct {
 // decision with an operation. It is historical delivery provenance, never an
 // admission or lifecycle authority.
 type GoalControlDelivery struct {
-	State string `json:"state"` // delivered or delivery_uncertain
+	State string `json:"state"` // delivered or delivery_unconfirmed
 	Cause string `json:"cause,omitempty"`
 }
 

@@ -24,7 +24,7 @@ type BrowserOwnership struct {
 	Cause           string        `json:"cause"`
 	ReceiptID       OpaqueID      `json:"receipt_id"`
 	ChangedAt       *time.Time    `json:"changed_at,omitempty"`
-	EffectUncertain bool          `json:"effect_uncertain"`
+	EffectUnobserved bool          `json:"effect_unobserved"`
 }
 
 type BrowserOwnershipReceipt struct {

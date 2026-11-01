@@ -90,7 +90,7 @@ export function workerRosterRequests(request: ClientRequest): WorkerRosterClient
       if (!value || typeof value !== 'object' || Array.isArray(value) || typeof (value as Record<string, unknown>).disposition !== 'string') throw new Error('Malformed child stop reply.');
       const reply = value as Record<string, unknown>;
       if (reply.operation_id !== undefined && typeof reply.operation_id !== 'string') throw new Error('Malformed child stop operation identity.');
-      if (reply.cancel_outcome !== undefined && !['cancelled_before_start','completed_before_cancel','effect_uncertain','not_found'].includes(String(reply.cancel_outcome))) throw new Error('Malformed child stop outcome.');
+      if (reply.cancel_outcome !== undefined && !['cancelled_before_start','completed_before_cancel','effect_unobserved','not_found'].includes(String(reply.cancel_outcome))) throw new Error('Malformed child stop outcome.');
       return { disposition: reply.disposition as string, ...(typeof reply.cancel_outcome === 'string' ? { cancel_outcome: reply.cancel_outcome } : {}) };
     },
   };

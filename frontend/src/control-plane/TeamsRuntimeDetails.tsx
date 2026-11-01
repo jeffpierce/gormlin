@@ -4,8 +4,8 @@ import { stateFor, type StateKind } from '../state-vocab';
 
 const stamp = (value: string): string => new Date(value).toLocaleString();
 // registration.state is the seam.PresenceState wire value (registered/withdrawn/
-// expired_unknown); operation.state is TeamsActiveWorkState. Neither glyph choice
-// asserts more than the host observed: 'expired_unknown' is a lease that ran out, so it reads as 'stale'
+// expired_unobserved); operation.state is TeamsActiveWorkState. Neither glyph choice
+// asserts more than the host observed: 'expired_unobserved' is a lease that ran out, so it reads as 'stale'
 // (the comment on PresenceState: "Expired is derived by the reader ... never
 // treated as offline or as takeover proof"), and 'cancelling' reads as 'pending'
 // to match TeamsStream's own eventState mapping for 'cancel_requested'.

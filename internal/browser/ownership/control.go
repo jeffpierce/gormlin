@@ -154,7 +154,7 @@ func (a *Authority) releaseLocked(before seam.BrowserOwnership, cause string, la
 	if latch {
 		s.AutoAcquire = false
 	}
-	s.EffectUncertain = before.EffectUncertain || before.Owner != nil
+	s.EffectUnobserved = before.EffectUnobserved || before.Owner != nil
 	a.setLocked(s)
 	return s
 }

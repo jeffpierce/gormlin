@@ -102,8 +102,8 @@ func TestOperatorWaitsHaveNoGlobalCountLimitAndCancelByOperation(t *testing.T) {
 		t.Fatalf("parked wait observation=%d, want %d", got, count)
 	}
 	outcome, err := a.Cancel(context.Background(), "op-129")
-	if err != nil || outcome != seam.CancelEffectUncertain {
-		t.Fatalf("Cancel(op-129)=%s, %v, want effect_uncertain", outcome, err)
+	if err != nil || outcome != seam.CancelEffectUnobserved {
+		t.Fatalf("Cancel(op-129)=%s, %v, want effect_unobserved", outcome, err)
 	}
 	if err := completions[129](cancel129); err == nil {
 		t.Fatal("cancelled operation resumed its operator wait")

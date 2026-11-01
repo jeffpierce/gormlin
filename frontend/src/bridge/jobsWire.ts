@@ -49,7 +49,7 @@ export interface JobOutputCoverage extends JobTarget {
   readonly reserved_chunks: number;
   readonly closed: boolean;
   readonly drain_complete: boolean;
-  readonly unknown_tail: boolean;
+  readonly unobserved_tail: boolean;
   readonly loss_reasons: readonly string[];
 }
 

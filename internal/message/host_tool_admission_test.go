@@ -19,7 +19,7 @@ func TestHostToolAdmissionFencedByInflightCancel(t *testing.T) {
 		t.Fatal("positive control was not admitted")
 	}
 	result, err := a.Cancel(ctx, "operation")
-	if err != nil || result != seam.CancelEffectUncertain {
+	if err != nil || result != seam.CancelEffectUnobserved {
 		t.Fatalf("cancel outcome: %v %v", result, err)
 	}
 	if ctx.Err() != nil {

@@ -76,7 +76,7 @@ export function useConversationControllers(options: UseConversationControllersOp
   const { operations, inbox, permissionTier, defaultPermissionTier } = useConversationMessaging(client, journal, activeID, ready, options.announce, undefined, onAcceptedInput);
   const images = useComposerImages(client, journal, activeID, ready, options.browser ?? {
     attached: false, target_id: null, generation: null, loading: false, can_go_back: false, can_go_forward: false,
-    observation: null, navigation: null, input_owner: { revision: 0, state: 'unavailable', auto_acquire: false, owner: null, previous_owner: null, resumable: false, expires_at: null, cause: '', receipt_id: '', effect_uncertain: false },
+    observation: null, navigation: null, input_owner: { revision: 0, state: 'unavailable', auto_acquire: false, owner: null, previous_owner: null, resumable: false, expires_at: null, cause: '', receipt_id: '', effect_unobserved: false },
     tabs: [], active_tab_id: '', history: [], history_status: null, history_error: '', bookmarks: [], answers: [],
   }, options.announce);
   const openMutation = tabs.openMutation;

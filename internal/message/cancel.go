@@ -20,7 +20,7 @@ import (
 // operation it cancels the dispatch context and the worker's existing
 // post-Dispatch path produces the terminal record once the adapter returns —
 // Cancel cannot know which happens first, which is exactly why its own
-// return value is effect_uncertain in that case. Stop only targets an active
+// return value is effect_unobserved in that case. Stop only targets an active
 // operation; completed or evicted IDs return not_found.
 func (a *Authority) Cancel(ctx context.Context, targetOperationID seam.OpaqueID) (seam.CancelOutcome, error) {
 	return a.CancelWithCause(ctx, targetOperationID, CancellationCauseOperatorStop)
@@ -59,7 +59,7 @@ func (a *Authority) CancelWithCause(ctx context.Context, targetOperationID seam.
 			target.cancellationCause = cause
 		}
 		cancelFunc = target.cancelFunc
-		outcome = seam.CancelEffectUncertain
+		outcome = seam.CancelEffectUnobserved
 	default:
 		// Unknown or already evicted from the host's current operation
 		// registry. Never claim a Stop was sent or completed.

@@ -106,7 +106,7 @@ function parseComparison(value: unknown, expected: SubscriptionPeriodScope): Sub
       priced_attempts: count(item.priced_attempts, 'priced_attempts'),
       complete_amount_attempts: count(item.complete_amount_attempts, 'complete_amount_attempts'),
       partial_amount_attempts: count(item.partial_amount_attempts, 'partial_amount_attempts'),
-      unknown_amount_attempts: count(item.unknown_amount_attempts, 'unknown_amount_attempts'),
+      unpriced_amount_attempts: count(item.unpriced_amount_attempts, 'unpriced_amount_attempts'),
     };
   });
   const groupKeys = groups.map((item) => `${item.currency}\u0000${item.service_tier}\u0000${item.service_tier_basis}`);
@@ -122,7 +122,7 @@ function parseComparison(value: unknown, expected: SubscriptionPeriodScope): Sub
     mismatched_vendor_attempts: count(row.mismatched_vendor_attempts, 'mismatched_vendor_attempts'),
     complete_attempts: count(row.complete_attempts, 'complete_attempts'),
     partial_attempts: count(row.partial_attempts, 'partial_attempts'),
-    unknown_attempts: count(row.unknown_attempts, 'unknown_attempts'),
+    unreported_attempts: count(row.unreported_attempts, 'unreported_attempts'),
     counters: {
       input_tokens: nullableCount('input_tokens'), output_tokens: nullableCount('output_tokens'),
       cache_read_tokens: nullableCount('cache_read_tokens'), cache_write_tokens: nullableCount('cache_write_tokens'),
@@ -130,7 +130,7 @@ function parseComparison(value: unknown, expected: SubscriptionPeriodScope): Sub
       reasoning_tokens: nullableCount('reasoning_tokens'), total_tokens: nullableCount('total_tokens'),
     },
     api_equivalent_attempts: count(row.api_equivalent_attempts, 'api_equivalent_attempts'),
-    api_equivalent_unknown_attempts: count(row.api_equivalent_unknown_attempts, 'api_equivalent_unknown_attempts'),
+    api_equivalent_unpriced_attempts: count(row.api_equivalent_unpriced_attempts, 'api_equivalent_unpriced_attempts'),
     api_equivalent_by_currency: groups,
     ...(row.charge_evidence === undefined || row.charge_evidence === null ? {} : { charge_evidence: parseEvidence(row.charge_evidence, expected) }),
     ...(row.charge_evidence_reason === undefined ? {} : { charge_evidence_reason: string(row.charge_evidence_reason, 'charge_evidence_reason') }),

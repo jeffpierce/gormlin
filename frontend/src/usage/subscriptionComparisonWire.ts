@@ -37,7 +37,7 @@ export interface SubscriptionAPICurrencyValue {
   readonly priced_attempts: number;
   readonly complete_amount_attempts: number;
   readonly partial_amount_attempts: number;
-  readonly unknown_amount_attempts: number;
+  readonly unpriced_amount_attempts: number;
 }
 
 export interface SubscriptionPeriodComparisonReply extends SubscriptionPeriodScope {
@@ -50,7 +50,7 @@ export interface SubscriptionPeriodComparisonReply extends SubscriptionPeriodSco
   readonly mismatched_vendor_attempts: number;
   readonly complete_attempts: number;
   readonly partial_attempts: number;
-  readonly unknown_attempts: number;
+  readonly unreported_attempts: number;
   readonly counters: {
     readonly input_tokens: number | null;
     readonly output_tokens: number | null;
@@ -62,7 +62,7 @@ export interface SubscriptionPeriodComparisonReply extends SubscriptionPeriodSco
     readonly total_tokens: number | null;
   };
   readonly api_equivalent_attempts: number;
-  readonly api_equivalent_unknown_attempts: number;
+  readonly api_equivalent_unpriced_attempts: number;
   readonly api_equivalent_by_currency: readonly SubscriptionAPICurrencyValue[];
   readonly charge_evidence?: SubscriptionChargeEvidence;
   readonly charge_evidence_reason?: string;

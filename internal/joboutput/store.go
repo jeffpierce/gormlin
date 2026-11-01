@@ -156,7 +156,7 @@ func (s *Store) liveCapture(target seam.JobTarget) *capture {
 
 // Abandon closes a capture whose process died with the previous Gormlin. The
 // log is the only evidence left, so coverage is rebuilt from it with an
-// unknown tail.
+// unobserved tail.
 func (s *Store) Abandon(ctx context.Context, target seam.JobTarget) (seam.JobOutputCoverage, error) {
 	if !validTarget(target) {
 		return seam.JobOutputCoverage{}, outputErr(seam.CodeJobInvalid, "output target is incomplete")
@@ -193,12 +193,12 @@ func (s *Store) Abandon(ctx context.Context, target seam.JobTarget) (seam.JobOut
 	}
 	row.durableThrough, row.retainedBytes = max(row.durableThrough, through), retained
 	row.reservedBytes, row.reservedChunks = max(row.reservedBytes, retained), max(row.reservedChunks, lines)
-	row.closed, row.unknownTail, row.drainComplete = true, true, false
-	row.addReason(lossUnknownTail)
+	row.closed, row.unobservedTail, row.drainComplete = true, true, false
+	row.addReason(lossUnobservedTail)
 	if err = s.rec.RecordOutput(ctx, target, row.coverage()); err != nil {
 		return seam.JobOutputCoverage{}, err
 	}
 	s.log.Info("job output capture abandoned", "job_id", target.JobID, "job_attempt_id", target.JobAttemptID,
-		"path", logPath(target), "decision", "closed_with_unknown_tail", "retained_bytes", retained, "lines", lines)
+		"path", logPath(target), "decision", "closed_with_unobserved_tail", "retained_bytes", retained, "lines", lines)
 	return row.coverage(), nil
 }

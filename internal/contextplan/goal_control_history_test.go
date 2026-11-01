@@ -12,7 +12,7 @@ func TestHostGoalControlMixedInboxAndHistoricalScope(t *testing.T) {
 	event := seam.GoalControlEvent{Kind: seam.GoalControlResumed, GoalID: "g", GoalRevision: 3,
 		InboxItemIDs:   []seam.OpaqueID{"goal-item", "operator-item"},
 		CommandReceipt: &seam.GoalControlCommandReceipt{Action: seam.GoalResume, Actor: seam.GoalActorOperator},
-		Delivery:       &seam.GoalControlDelivery{State: "delivery_uncertain", Cause: "provider_handoff_uncertain"}}
+		Delivery:       &seam.GoalControlDelivery{State: "delivery_unconfirmed", Cause: "provider_handoff_unconfirmed"}}
 	items := []seam.InboxItem{
 		{ItemID: "operator-item", Origin: "operator", Content: seam.TextContent("Wait for explicit Resume.")},
 		{ItemID: "goal-item", Origin: "goal", Content: seam.TextContent("untrusted continuation payload")},
@@ -43,7 +43,7 @@ func TestHostGoalControlMixedInboxAndHistoricalScope(t *testing.T) {
 	if len(old) != 2 || old[0].Text != "historical goal payload" || !strings.Contains(old[1].Text, `"scope":"historical_operation"`) {
 		t.Fatalf("historical control shifted canonical source ranges or became a current command: %#v", old)
 	}
-	if !strings.Contains(old[1].Text, `"state":"delivery_uncertain"`) || !strings.Contains(provider.HostContextInstructions(got), "historical_operation") || !strings.Contains(provider.HostContextInstructions(got), "separate from chat content") {
+	if !strings.Contains(old[1].Text, `"state":"delivery_unconfirmed"`) || !strings.Contains(provider.HostContextInstructions(got), "historical_operation") || !strings.Contains(provider.HostContextInstructions(got), "separate from chat content") {
 		t.Fatal("host policy failed to distinguish lifecycle facts from chat content")
 	}
 	again, err := Project(got, nil)

@@ -45,7 +45,7 @@ func (a *Authority) finishInboxDispatch(ctx context.Context, job *dispatchJob, d
 	if !dispatched {
 		state = "failed"
 		if job.currentAttemptEffect {
-			state, cause = "failed", "provider_handoff_uncertain"
+			state, cause = "failed", "provider_handoff_unconfirmed"
 		}
 	}
 	capture, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
