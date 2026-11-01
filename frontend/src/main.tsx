@@ -1,3 +1,5 @@
+// First import: listeners must exist before the App module graph evaluates.
+import './shell/scriptErrorReporter';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 // App-level token wiring: colors.css, spacing.css and typography.css register
