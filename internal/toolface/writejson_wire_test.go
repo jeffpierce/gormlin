@@ -17,7 +17,6 @@ package toolface
 import (
 	"context"
 	"io"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -32,7 +31,7 @@ func TestWireBody_PreservesLiteralAngleBracketsAndAmpersand(t *testing.T) {
 			return tools.JSONResult(map[string]any{"title": payload})
 		},
 	}
-	ts := httptest.NewServer(newTestServer(notify).HTTPHandler())
+	ts := serve(newTestServer(notify))
 	defer ts.Close()
 
 	resp := post(t, ts, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"notify","arguments":{}}}`, nil)

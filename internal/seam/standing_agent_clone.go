@@ -16,6 +16,10 @@ func CloneStandingAgentDefinition(value *StandingAgentDefinition) *StandingAgent
 		fallbacks := append([]string{}, (*value.Fallbacks)...)
 		out.Fallbacks = &fallbacks
 	}
+	if value.Tools != nil {
+		tools := append([]string{}, (*value.Tools)...)
+		out.Tools = &tools
+	}
 	return &out
 }
 

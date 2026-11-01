@@ -55,7 +55,7 @@ const faceState = (value: unknown, index: number): PalaceFaceState => {
     ...(typeof row.address === 'string' ? { address: row.address } : {}), ...(typeof row.previous_address === 'string' ? { previous_address: row.previous_address } : {}),
     families: row.families.map((item, familyIndex) => text(item, `tool_faces.faces[${index}].families[${familyIndex}]`)),
     ...(Array.isArray(row.unavailable) ? { unavailable: row.unavailable.map((item, familyIndex) => text(item, `tool_faces.faces[${index}].unavailable[${familyIndex}]`)) } : {}),
-    hook_enabled: row.hook_enabled, access, config_revision: integer(row.config_revision, `tool_faces.faces[${index}].config_revision`),
+    hook_enabled: row.hook_enabled, ...(typeof row.role === 'string' && row.role !== '' ? { role: row.role } : {}), ...(row.allow_remote === true ? { allow_remote: true } : {}), access, config_revision: integer(row.config_revision, `tool_faces.faces[${index}].config_revision`),
     ...(typeof row.cause === 'string' ? { cause: row.cause } : {}), ...(typeof row.source === 'string' ? { source: row.source } : {}) };
 };
 const diagnosticError = (row: Row): DiagnosticSectionError => ({ code: text(row.code, 'diagnostic error code'), message: text(row.message, 'diagnostic error message'),

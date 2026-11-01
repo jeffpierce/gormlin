@@ -141,8 +141,8 @@ func TestToolsCall_UsesServingFaceLabel(t *testing.T) {
 		Label:              "this-face",
 		Registry:           faceRegistry(family),
 		Policy:             NewPolicy(otherFace, otherFace.Families),
-		ReadPermissionTier: fullPermissionTierReader(),
-		Families:           otherFace.Families,
+		ReadPermissionTier: fullPermissionTierReader(), RoleTools: testRoleTools,
+		Families: otherFace.Families,
 	})
 	result := callResult(t, handle(t, s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"palace_memory","arguments":{"action":"query"}}}`))
 	if result.IsError {
@@ -157,7 +157,7 @@ func TestToolsCall_UsesServingFaceLabel(t *testing.T) {
 // so. Nil Policy is not "no gate".
 func TestToolsCall_NoPolicyDeniesEverything(t *testing.T) {
 	s := New(Options{Label: "unconfigured", Registry: faceRegistry(notifyFamily),
-		ReadPermissionTier: fullPermissionTierReader()})
+		ReadPermissionTier: fullPermissionTierReader(), RoleTools: testRoleTools})
 	result := callResult(t, handle(t, s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"notify","arguments":{"msg":"hi"}}}`))
 	if !result.IsError {
 		t.Fatal("a face with no policy configured must refuse every call")

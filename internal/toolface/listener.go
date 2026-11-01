@@ -57,6 +57,9 @@ func (s *Server) HTTPHandler() http.Handler {
 			s.opts.Hook.ServeHTTP(w, r)
 			return
 		}
+		if !s.gateRequest(w, r) {
+			return
+		}
 		switch r.Method {
 		case http.MethodPost:
 			s.handlePost(w, r)

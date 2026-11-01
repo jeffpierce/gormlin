@@ -50,6 +50,10 @@ type ExecutionContext struct {
 	// Origin.ID), OperationID. WithCallWriter completes it per call with the
 	// exact admitted attempt. Tool arguments cannot replace it.
 	Writer seam.WriterStamp
+	// Admitted is the tool set this agent's role grants, resolved when the turn
+	// was accepted. nil admits every tool (no list, or Prime). Registry.Run
+	// refuses anything outside it.
+	Admitted *AdmittedTools
 }
 type executionContextKey struct{}
 

@@ -28,7 +28,7 @@ func storedFaceSnapshot(revision uint64, faces ...seam.FaceConfig) config.Snapsh
 }
 
 func witnessFace(id string) seam.FaceConfig {
-	return seam.FaceConfig{ID: id, Enabled: true, Label: id + "-label", Listen: "127.0.0.1:0"}
+	return seam.FaceConfig{ID: id, Enabled: true, Label: id + "-label", Listen: "127.0.0.1:0", Role: "agent:prime:main"}
 }
 
 // boundFaces brings up one real face per id and returns the set with the list it
@@ -39,7 +39,7 @@ func boundFaces(t *testing.T, ids ...string) (*toolface.FaceSet, []seam.FaceConf
 	for _, id := range ids {
 		applied = append(applied, witnessFace(id))
 	}
-	set, err := toolface.StartSet(toolface.SetConfig{Name: "gormlin-palace", Version: "test"}, applied, 1, "launch-flag")
+	set, err := toolface.StartSet(toolface.SetConfig{Name: "gormlin-palace", Version: "test", RoleTools: faceRoleTools(nil)}, applied, 1, "launch-flag")
 	if err != nil {
 		t.Fatalf("the faces did not bind: %v", err)
 	}

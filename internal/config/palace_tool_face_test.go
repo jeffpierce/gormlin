@@ -49,15 +49,19 @@ func TestDefaultPalaceToolFaceIsTheRuledShape(t *testing.T) {
 	}
 }
 
-// The current pre-release tool face accepts the operator's configured listen
-// address, including a non-loopback address, without a hidden policy gate.
-func TestPalaceToolFaceAcceptsConfiguredListenAddresses(t *testing.T) {
-	for _, listen := range []string{"0.0.0.0:7777", ":7777", "192.168.1.10:7777", "example.com:7777"} {
+// A face binds loopback by default. Any other address, including a name or an
+// empty host, needs the face's explicit allow_remote flag (Jeff, 2026-11-01).
+func TestPalaceToolFaceNeedsAllowRemoteOffLoopback(t *testing.T) {
+	for _, listen := range []string{"0.0.0.0:7777", ":7777", "192.168.1.10:7777", "example.com:7777", "localhost:7777"} {
 		for _, enabled := range []bool{false, true} {
 			face := DefaultPalaceToolFace()
-			face.Enabled, face.Listen = enabled, listen
+			face.Enabled, face.Listen, face.Role = enabled, listen, "agent:prime:main"
+			if err := validatePalaceToolFace(face); err == nil {
+				t.Errorf("listen %q with enabled=%v was accepted without allow_remote", listen, enabled)
+			}
+			face.AllowRemote = true
 			if err := validatePalaceToolFace(face); err != nil {
-				t.Errorf("listen %q with enabled=%v was refused: %v", listen, enabled, err)
+				t.Errorf("listen %q with allow_remote and enabled=%v was refused: %v", listen, enabled, err)
 			}
 		}
 	}
@@ -66,8 +70,11 @@ func TestPalaceToolFaceAcceptsConfiguredListenAddresses(t *testing.T) {
 	if err := validatePalaceToolFace(loopback); err != nil {
 		t.Errorf("an explicit loopback address was refused: %v", err)
 	}
+	loopback.Enabled = true
+	if err := validatePalaceToolFace(loopback); err == nil {
+		t.Error("an enabled face with no role was accepted")
+	}
 }
-
 func TestPalaceToolFaceRefusesAMalformedSelection(t *testing.T) {
 	rows := []struct {
 		name string

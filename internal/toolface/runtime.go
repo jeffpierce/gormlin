@@ -69,6 +69,8 @@ func Start(cfg RuntimeConfig) (*Runtime, error) {
 		Label:          cfg.Face.Identity(),
 		Access:         cfg.Face.Access.Clone(),
 		Listen:         cfg.Face.ListenAddress(),
+		Role:           cfg.Face.Role,
+		AllowRemote:    cfg.Face.AllowRemote,
 		Families:       cfg.Face.Families,
 		HookEnabled:    cfg.Face.HookEnabled,
 		ConfigRevision: cfg.ConfigRevision,
@@ -109,8 +111,13 @@ func (r *Runtime) bindLocked() error {
 	if err := face.Access.Validate(); err != nil {
 		return r.refuseLocked("tool face access refused", err, "access", accessSummary(face.Access))
 	}
-	if err := seam.ValidateFaceListen(address); err != nil {
+	if err := seam.ValidateFaceBind(face); err != nil {
 		return r.refuseLocked("tool face address refused", err, "address", address)
+	}
+
+	if face.Role == "" || r.cfg.RoleTools == nil {
+		return r.refuseLocked("tool face refused: no role", errors.New(
+			"tool face names no role; set palace_tool_faces[].role to the standing agent whose tools it serves"))
 	}
 
 	registry, mounted, unavailable := MountFamilies(face.Families, r.cfg.Deps)
@@ -146,6 +153,9 @@ func (r *Runtime) bindLocked() error {
 		Registry:           registry,
 		Policy:             NewPolicy(face, mounted),
 		ReadPermissionTier: r.cfg.ReadPermissionTier,
+		Role:               face.Role,
+		RoleTools:          r.cfg.RoleTools,
+		AllowRemote:        face.AllowRemote,
 		Families:           mounted,
 		SpillDir:           r.cfg.SpillDir,
 		Hook:               hook,

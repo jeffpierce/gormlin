@@ -80,8 +80,8 @@ func newTestServer(families ...fakeFamily) *Server {
 		Label:              face.Identity(),
 		Registry:           faceRegistry(families...),
 		Policy:             NewPolicy(face, face.Families),
-		ReadPermissionTier: fullPermissionTierReader(),
-		Families:           face.Families,
+		ReadPermissionTier: fullPermissionTierReader(), RoleTools: testRoleTools,
+		Families: face.Families,
 	})
 }
 
@@ -156,4 +156,19 @@ func post(t *testing.T, ts *httptest.Server, body string, headers map[string]str
 		t.Fatal(err)
 	}
 	return resp
+}
+
+// testRole is the role every test face names; testRoleTools admits all of it.
+const testRole = "agent:prime:main"
+
+func testRoleTools(_ context.Context, role string, _ *tools.Registry) (*tools.AdmittedTools, error) {
+	return tools.AdmitEverything(role), nil
+}
+
+// serve is httptest.NewServer for a face handler, with the face told the
+// address it is bound to so the Host gate has something to compare against.
+func serve(s *Server) *httptest.Server {
+	ts := httptest.NewServer(s.HTTPHandler())
+	s.setBound(ts.Listener.Addr().String())
+	return ts
 }

@@ -16,10 +16,10 @@ import (
 // twoFaces is a valid pair: distinct IDs and distinct non-zero addresses.
 func twoFaces() []seam.FaceConfig {
 	return []seam.FaceConfig{
-		{ID: "codex", Enabled: true, Label: "codex", Listen: "127.0.0.1:52219", Families: []string{"palace_memory"},
+		{ID: "codex", Enabled: true, Label: "codex", Listen: "127.0.0.1:52219", Families: []string{"palace_memory"}, Role: "agent:prime:main",
 			Access: seam.PalaceFaceAccess{Default: seam.PalaceAccessRead,
 				Databases: map[string]seam.PalaceAccessLevel{"gormlin": seam.PalaceAccessWrite}}},
-		{ID: "prime", Enabled: true, Label: "prime", Listen: "127.0.0.1:52220", Families: []string{"palace_memory"}},
+		{ID: "prime", Enabled: true, Label: "prime", Listen: "127.0.0.1:52220", Families: []string{"palace_memory"}, Role: "agent:prime:main"},
 	}
 }
 

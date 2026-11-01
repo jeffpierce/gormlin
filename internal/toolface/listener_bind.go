@@ -42,7 +42,7 @@ type Listening struct {
 // separate StartOn, which is kept below for a caller that binds its own
 // listener.
 func (s *Server) Start(addr string) (Listening, error) {
-	if err := seam.ValidateFaceListen(addr); err != nil {
+	if err := seam.ValidateFaceBind(seam.FaceConfig{Label: s.opts.Label, Listen: addr, AllowRemote: s.opts.AllowRemote}); err != nil {
 		return Listening{}, err
 	}
 	ln, err := net.Listen("tcp", addr)
@@ -65,13 +65,15 @@ func (s *Server) StartOn(ln net.Listener) Listening {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	address := ln.Addr().String()
+	s.setBound(address)
 	log := s.log().With("address", address)
 	go func() {
 		if serveErr := srv.Serve(ln); serveErr != nil && serveErr != http.ErrServerClosed {
 			log.Error("tool face serve loop ended", "err", serveErr)
 		}
 	}()
-	log.Info("tool face listening", "receipt", true, "families", s.opts.Families, "hook", s.opts.Hook != nil)
+	log.Info("tool face listening", "receipt", true, "families", s.opts.Families, "hook", s.opts.Hook != nil,
+		"role", s.opts.Role, "loopback", seam.FaceListenIsLoopback(address), "allow_remote", s.opts.AllowRemote)
 	var once bool
 	return Listening{Address: address, Stop: func() {
 		ctx, cancel := context.WithTimeout(context.Background(), bindShutdownTimeout)

@@ -18,7 +18,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -82,10 +81,10 @@ func TestIntegration_ExposedFamilyOverHTTP(t *testing.T) {
 		Access:             face.Access,
 		Registry:           registry,
 		Policy:             NewPolicy(face, mounted),
-		ReadPermissionTier: fullPermissionTierReader(),
-		Families:           mounted,
+		ReadPermissionTier: fullPermissionTierReader(), RoleTools: testRoleTools,
+		Families: mounted,
 	})
-	ts := httptest.NewServer(s.HTTPHandler())
+	ts := serve(s)
 	defer ts.Close()
 
 	callRaw := func(id int, params string) (ToolsCallResult, *ErrorObject) {
@@ -167,7 +166,7 @@ func TestIntegration_OverBoundBodyIsRefused(t *testing.T) {
 		Registry:     faceRegistry(notifyFamily),
 		MaxBodyBytes: 64,
 	})
-	ts := httptest.NewServer(s.HTTPHandler())
+	ts := serve(s)
 	defer ts.Close()
 
 	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"notify","arguments":{"msg":"` +

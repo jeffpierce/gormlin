@@ -52,14 +52,14 @@ func (m *stampingMemory) saves() int {
 
 func accessFace(id string, access seam.PalaceFaceAccess) seam.FaceConfig {
 	return seam.FaceConfig{ID: id, Enabled: true, Label: id + "-label", Listen: seam.DefaultFaceListen,
-		Families: []string{palacememory.FamilyName}, Access: access}
+		Families: []string{palacememory.FamilyName}, Access: access, Role: testRole}
 }
 
 func startAccessFace(t *testing.T, face seam.FaceConfig, memory *stampingMemory) *Runtime {
 	t.Helper()
 	runtime, err := Start(RuntimeConfig{Face: face, ConfigRevision: 1, Source: "test",
-		ReadPermissionTier: fullPermissionTierReader(),
-		Deps:               FamilyDeps{Memory: memory}, Name: "gormlin-palace", Version: "test"})
+		ReadPermissionTier: fullPermissionTierReader(), RoleTools: testRoleTools,
+		Deps: FamilyDeps{Memory: memory}, Name: "gormlin-palace", Version: "test"})
 	if err != nil {
 		t.Fatalf("face %s did not come up: %v", face.ID, err)
 	}
@@ -237,7 +237,7 @@ func TestHookNeverServesWhileAnyDatabaseIsNone(t *testing.T) {
 	face := accessFace("codex", seam.PalaceFaceAccess{Databases: map[string]seam.PalaceAccessLevel{"secret": seam.PalaceAccessNone}})
 	face.HookEnabled = true
 	runtime, err := Start(RuntimeConfig{Face: face, ConfigRevision: 1, Source: "test", Hook: hook,
-		ReadPermissionTier: fullPermissionTierReader(), Deps: FamilyDeps{Memory: &stampingMemory{}}})
+		ReadPermissionTier: fullPermissionTierReader(), RoleTools: testRoleTools, Deps: FamilyDeps{Memory: &stampingMemory{}}})
 	if err != nil {
 		t.Fatal(err)
 	}

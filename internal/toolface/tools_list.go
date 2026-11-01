@@ -14,6 +14,7 @@
 package toolface
 
 import (
+	"context"
 	"encoding/json"
 
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -54,8 +55,15 @@ func (s *Server) ServedTools() []tools.ToolDefinition {
 // set is a handful of Palace families, nowhere near needing pages, and a
 // client-supplied cursor is ignored, which per spec returns the full
 // single-page list again.
-func (s *Server) handleToolsList(id json.RawMessage) *rpcResponse {
-	registered := s.ServedTools()
+func (s *Server) handleToolsList(ctx context.Context, id json.RawMessage) *rpcResponse {
+	admitted, err := s.admitted(ctx)
+	if err != nil {
+		return errorResponse(id, codeInternalError, "tool face could not resolve the tools its role grants: "+err.Error())
+	}
+	registered, err := admitted.FilterDefinitions(s.ServedTools())
+	if err != nil {
+		return errorResponse(id, codeInternalError, "tool face could not narrow its tools to its role: "+err.Error())
+	}
 	descriptors := make([]ToolDescriptor, 0, len(registered))
 	for _, def := range registered {
 		if !json.Valid(def.InputSchema) {

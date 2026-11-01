@@ -11,10 +11,11 @@ interface FaceDraft extends Omit<PalaceToolFaceConfig, 'families' | 'access'> {
 }
 const faceToDraft = (faces: readonly PalaceToolFaceConfig[]): FaceDraft[] => faces.map((face) => ({
   id: face.id, enabled: face.enabled, label: face.label, listen: face.listen, hook_enabled: face.hook_enabled,
+  role: face.role ?? '', allow_remote: face.allow_remote === true,
   draftKey: crypto.randomUUID(), familiesText: face.families.join('\n'), accessDefault: face.access.default ?? 'read',
   accessRows: Object.entries(face.access.databases ?? {}).map(([name, level]) => ({ key: crypto.randomUUID(), name, level })),
 }));
-const blankFace = (): FaceDraft => ({ id: '', label: '', enabled: false, listen: '127.0.0.1:0', hook_enabled: false,
+const blankFace = (): FaceDraft => ({ id: '', label: '', enabled: false, listen: '127.0.0.1:0', hook_enabled: false, role: '', allow_remote: false,
   draftKey: crypto.randomUUID(), familiesText: '', accessDefault: 'read', accessRows: [] });
 const cloneDrafts = (faces: readonly FaceDraft[]): FaceDraft[] => faces.map((face) => ({ ...face, accessRows: face.accessRows.map((row) => ({ ...row })) }));
 function facesForSave(drafts: readonly FaceDraft[]): PalaceToolFaceConfig[] {
@@ -29,6 +30,7 @@ function facesForSave(drafts: readonly FaceDraft[]): PalaceToolFaceConfig[] {
     const families = face.familiesText === '' ? [] : face.familiesText.split(/\r?\n/);
     if (families[families.length - 1] === '' && /\r?\n$/.test(face.familiesText)) families.pop();
     return { id: face.id, enabled: face.enabled, label: face.label, listen: face.listen, hook_enabled: face.hook_enabled,
+      ...(face.role ? { role: face.role } : {}), ...(face.allow_remote ? { allow_remote: true } : {}),
       families, access: { default: face.accessDefault, databases: Object.fromEntries(face.accessRows.map((row) => [row.name, row.level])) } };
   });
 }
@@ -43,13 +45,13 @@ function RuntimeObservation({ face, savedFace, live }: { readonly face: PalaceFa
   if (savedFamilies?.[savedFamilies.length - 1] === '' && savedFace?.familiesText.endsWith('\n')) savedFamilies.pop();
   const savedAccess = savedFace ? { default: savedFace.accessDefault, databases: Object.fromEntries(savedFace.accessRows.map((row) => [row.name, row.level])) } : undefined;
   const matched = savedFace !== undefined && face.id === savedFace.id && face.label === savedFace.label && face.listen === savedFace.listen
-    && JSON.stringify(face.families) === JSON.stringify(savedFamilies ?? []) && face.hook_enabled === savedFace.hook_enabled && accessText(face.access) === accessText(savedAccess);
+    && JSON.stringify(face.families) === JSON.stringify(savedFamilies ?? []) && face.hook_enabled === savedFace.hook_enabled && (face.role ?? '') === (savedFace.role ?? '') && accessText(face.access) === accessText(savedAccess);
   const state = !face.configured ? 'not configured' : face.serving ? 'serving' : face.cause ? 'failed' : 'stopped';
   return <div className="palaceFaces__runtime" aria-label="Runtime observation">
     <strong>{live ? `ACTIVE · ${state}` : `Startup host-ready snapshot · ${state}`} · face revision {face.config_revision}</strong>
     <span>Observed address: <code>{face.address || 'none reported'}</code> · configured listen: <code>{face.listen}</code></span>
     <span>{!savedFace ? 'No saved face is available for comparison.' : matched ? 'Reported listener, families, hook and access match saved settings.' : 'Reported face settings differ from saved settings.'}</span>
-    <details><summary>Observed active face settings</summary><span>Families: {face.families.join(', ') || 'none'} · hook {face.hook_enabled ? 'enabled' : 'disabled'}</span><span>Database access: {accessText(face.access)}</span></details>
+    <details><summary>Observed active face settings</summary><span>Role: {face.role || 'none'}{face.allow_remote ? ' · non-loopback allowed' : ''} · Families: {face.families.join(', ') || 'none'} · hook {face.hook_enabled ? 'enabled' : 'disabled'}</span><span>Database access: {accessText(face.access)}</span></details>
     {face.cause && <span className="palaceFaces__error">{face.cause}</span>}
     {face.unavailable?.length ? <span>Unavailable families: {face.unavailable.join(', ')}</span> : null}
   </div>;
@@ -78,6 +80,8 @@ function FaceEditor({ face, index, runtime, savedFace, live, onChange, onRemove 
       <label>Stable face ID<input value={face.id} onChange={(event) => set({ id: event.target.value })} autoComplete="off" /></label>
       <label>Display label<input value={face.label} onChange={(event) => set({ label: event.target.value })} /></label>
       <label>Listen address (host:port)<input value={face.listen} onChange={(event) => set({ listen: event.target.value })} spellCheck={false} /></label>
+      <label>Role (standing agent whose tools this face serves)<input value={face.role ?? '' } onChange={(event) => set({ role: event.target.value })} placeholder="agent:prime:main" autoComplete="off" spellCheck={false} /></label>
+      <label className="palaceFaces__check"><input type="checkbox" checked={face.allow_remote === true} onChange={(event) => set({ allow_remote: event.target.checked })} />Allow non-loopback listen address</label>
       <label className="palaceFaces__check"><input type="checkbox" checked={face.enabled} onChange={(event) => set({ enabled: event.target.checked })} />Enabled</label>
       <label className="palaceFaces__check"><input type="checkbox" checked={face.hook_enabled} onChange={(event) => set({ hook_enabled: event.target.checked })} />Hook enabled</label>
       <label className="palaceFaces__wide">Exposed tool families, one exact family name per line<textarea rows={3} value={face.familiesText} onChange={(event) => set({ familiesText: event.target.value })} spellCheck={false} /></label>

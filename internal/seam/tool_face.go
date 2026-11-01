@@ -58,6 +58,13 @@ type FaceConfig struct {
 	Families    []string         `json:"families"`
 	HookEnabled bool             `json:"hook_enabled"`
 	Access      PalaceFaceAccess `json:"access"`
+	// Role is the standing agent whose role this face serves: tools/list and
+	// tools/call are limited to that role's admitted tools (the same resolver
+	// a turn uses). Required on an enabled face; there is no default.
+	Role string `json:"role,omitempty"`
+	// AllowRemote lets Listen be a non-loopback address. Off by default; a face
+	// bound with it says so in its listening receipt.
+	AllowRemote bool `json:"allow_remote,omitempty"`
 }
 
 // Identity returns this face's own identity: the operator-supplied label,
@@ -126,6 +133,10 @@ type FaceState struct {
 	// Listen is the configured address; Address is the one actually bound.
 	Listen  string `json:"listen"`
 	Address string `json:"address,omitempty"`
+	// Role is the standing agent whose tools this face serves; AllowRemote is
+	// whether it may be bound off loopback. Both are shown on the Admin row.
+	Role        string `json:"role,omitempty"`
+	AllowRemote bool   `json:"allow_remote,omitempty"`
 	// PreviousAddress is set by a rebind, so both addresses are reported.
 	PreviousAddress string `json:"previous_address,omitempty"`
 	// Families is what this face serves; Unavailable names a configured

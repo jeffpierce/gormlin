@@ -146,6 +146,10 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 		typed := workspaceFailure(workspaceErr)
 		typedErr = &typed
 	}
+	admitted, hostDefs, roleErr := a.admitRole(cmd.StandingAgentID, agentDefinition)
+	if roleErr != nil && typedErr == nil {
+		typedErr = roleErr
+	}
 	if typedErr != nil {
 		log.Warn("message: rejected at validation", "reason", typedErr.Code, "decision_point", "route_selection",
 			"cause_type", typedErr.UnderlyingCause.Type, "cause", typedErr.UnderlyingCause.Message,
@@ -178,7 +182,7 @@ func (a *Authority) send(ctx context.Context, cmd seam.SendCommand, sink Sink, a
 	op.hostGate = make(chan struct{})
 	op.hostCallsChanged = make(chan struct{})
 	job := &dispatchJob{cmd: cmd, binding: binding, routeModel: routeModel, provider: provider, sink: sink, op: op, acceptedAt: now,
-		receiptID: receiptID, ready: make(chan struct{}), agentDefinition: agentDefinition, hostDefinitions: copiedHostDefinitions(a.toolRegistry)}
+		receiptID: receiptID, ready: make(chan struct{}), agentDefinition: agentDefinition, hostDefinitions: hostDefs, admitted: admitted}
 
 	if !a.admitAgainstRecovery(op) {
 		typed := conversationBusyError("conversation already has an active operation or recovery mutation")

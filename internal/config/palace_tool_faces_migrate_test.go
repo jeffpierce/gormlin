@@ -19,7 +19,7 @@ import (
 // legacyFace is the stored single face the running configuration holds today.
 func legacyFace() seam.FaceConfig {
 	return seam.FaceConfig{Enabled: true, Label: "gormlin-current-palace", Listen: "127.0.0.1:52219",
-		Families: []string{"palace_memory", "palace_recall"}}
+		Families: []string{"palace_memory", "palace_recall"}, Role: "agent:prime:main"}
 }
 
 // faceFileInput builds the watched-file input for a set of raw keys, using the
@@ -185,7 +185,7 @@ func TestLegacySinglePatchIsRefusedByName(t *testing.T) {
 // own listener and its own access table, all kept as the file wrote them.
 func TestBootFileListSeedsTheList(t *testing.T) {
 	root := writeBootFile(t, map[string]any{"palace_tool_faces": []map[string]any{
-		{"id": "codex", "enabled": true, "label": "codex", "listen": "127.0.0.1:52219",
+		{"id": "codex", "enabled": true, "label": "codex", "role": "agent:prime:main", "listen": "127.0.0.1:52219",
 			"families": []string{"palace_memory"}, "access": map[string]any{
 				"default": "read", "databases": map[string]string{"gormlin": "write"}}},
 		{"id": "prime", "enabled": false, "label": "prime", "listen": "127.0.0.1:52220",

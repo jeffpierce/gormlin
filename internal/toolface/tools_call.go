@@ -120,9 +120,16 @@ func (s *Server) handleToolsCall(ctx context.Context, id json.RawMessage, rawPar
 	// The face's own identity, exactly. WithOrigin, not WithOriginFallback: a
 	// face never inherits another provenance and never borrows the local GUI's.
 	ctx = tools.WithOrigin(ctx, origin)
+	admitted, roleErr := s.admitted(ctx)
+	if roleErr != nil {
+		return resultResponse(id, ToolsCallResult{IsError: true, Content: []ContentBlock{textBlock(fmt.Sprintf(
+			"%s: tool face %q could not resolve the tools its role %q grants, so %s %s was not run: %v",
+			tools.CodeToolRoleDenied, s.opts.Label, s.opts.Role, definition.Name, action, roleErr))}})
+	}
 	ctx = tools.WithExecutionContext(ctx, tools.ExecutionContext{
 		OperationID: seam.OpaqueID(operationID), ToolCallID: operationID,
 		ConfigRevision: permissionTier.ConfigRevision, PermissionTier: permissionTier,
+		Admitted: admitted,
 	})
 
 	// The gate and the writer stamp enter the context HERE and nowhere else, so
