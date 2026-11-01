@@ -154,6 +154,12 @@ func applyPatch(c Config, cmd seam.ConfigApplyCommand) (Config, error) {
 		}
 		c.ReviewCoAuthorLines = append([]string{}, (*lines)...)
 	}
+	if holders := cmd.Patch.ComputerUseHolders; holders != nil {
+		if err := validateComputerUseHolders(*holders); err != nil {
+			return Config{}, invalidPolicy(err.Error())
+		}
+		c.ComputerUseHolders = append([]string{}, (*holders)...)
+	}
 	if cmd.Patch.DebugModules != nil {
 		c.DebugModules = cloneStrings(*cmd.Patch.DebugModules)
 	}

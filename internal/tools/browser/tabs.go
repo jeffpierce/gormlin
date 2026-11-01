@@ -57,6 +57,9 @@ func (f *Family) newTab(ctx context.Context, params map[string]any) (tools.ToolR
 	}
 	receipt := f.NewTab(ctx, url)
 	result, err := tools.JSONResult(receipt)
+	if err != nil {
+		return result, err
+	}
 	result.IsError = receipt.Outcome != "issued"
-	return result, err
+	return frameToolResult(ctx, NewWebContentSecurity("browser.new_tab"), result)
 }

@@ -71,6 +71,7 @@ export interface WebMCPGrantView {
   readonly decision: 'allow' | 'deny';
   readonly digest: string;
   readonly decided_at: string;
+  readonly hand_edited: boolean;
 }
 export interface WebMCPActiveTab {
   readonly tab_id: string;

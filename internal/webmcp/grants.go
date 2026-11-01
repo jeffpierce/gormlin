@@ -33,6 +33,9 @@ func (s *Service) readGrants() (grantSet, *seam.WebMCPError) {
 		s.log.Error("webmcp.grants.read_failed", "cause", err.Error())
 		return nil, fail(seam.CodeWebMCPGrantsUnavailable, seam.WebMCPCauseSettingsRead, "")
 	}
+	if werr := s.observeGrants(set); werr != nil {
+		return nil, werr
+	}
 	return set, nil
 }
 
@@ -58,6 +61,10 @@ func grantState(set grantSet, origin, name, digest string) seam.WebMCPGrant {
 func (s *Service) writeGrant(origin, tool string, rec grantRec) *seam.WebMCPError {
 	s.grantsMu.Lock()
 	defer s.grantsMu.Unlock()
+	// Name any outside change before this write rebases the baseline over it.
+	if _, werr := s.readGrants(); werr != nil {
+		return werr
+	}
 	stored := grantSet{}
 	if _, err := s.cfg.Settings.ReadStored(grantsSection, &stored); err != nil {
 		s.log.Error("webmcp.grants.read_failed", "cause", err.Error())
@@ -79,6 +86,7 @@ func (s *Service) writeGrant(origin, tool string, rec grantRec) *seam.WebMCPErro
 		s.log.Error("webmcp.grants.write_failed", "origin", origin, "cause", err.Error())
 		return fail(seam.CodeWebMCPGrantsUnavailable, seam.WebMCPCauseSettingsWrite, "")
 	}
+	s.rebaseGrants(grantKey{origin, tool})
 	return nil
 }
 
@@ -87,6 +95,9 @@ func (s *Service) writeGrant(origin, tool string, rec grantRec) *seam.WebMCPErro
 func (s *Service) removeGrant(origin, tool string) (removed bool, werr *seam.WebMCPError) {
 	s.grantsMu.Lock()
 	defer s.grantsMu.Unlock()
+	if _, werr := s.readGrants(); werr != nil {
+		return false, werr
+	}
 	stored := grantSet{}
 	if _, err := s.cfg.Settings.ReadStored(grantsSection, &stored); err != nil {
 		s.log.Error("webmcp.grants.read_failed", "cause", err.Error())
@@ -106,6 +117,7 @@ func (s *Service) removeGrant(origin, tool string) (removed bool, werr *seam.Web
 		s.log.Error("webmcp.grants.write_failed", "origin", origin, "cause", err.Error())
 		return false, fail(seam.CodeWebMCPGrantsUnavailable, seam.WebMCPCauseSettingsWrite, "")
 	}
+	s.rebaseGrants(grantKey{origin, tool})
 	return true, nil
 }
 

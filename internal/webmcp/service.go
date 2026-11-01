@@ -53,6 +53,7 @@ type Service struct {
 	grantsMu sync.Mutex // serializes read-modify-write of the grants section
 	forgetMu sync.Mutex // makes a forget and its idempotency record one step
 	index    *indexWriter
+	watch    grantWatch
 }
 
 var (

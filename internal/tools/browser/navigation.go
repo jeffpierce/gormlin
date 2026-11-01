@@ -20,6 +20,11 @@ func (f *Family) navigation(ctx context.Context, action, url string) (tools.Tool
 		"receipt", true, "operation_id", receipt.OperationID, "action", action,
 		"outcome", receipt.Outcome, "completion", receipt.Completion)
 	result, err := tools.JSONResult(receipt)
+	if err != nil {
+		return result, err
+	}
 	result.IsError = receipt.Outcome == "rejected"
-	return result, err
+	// The receipt's observed_state carries the page title and URL, which the
+	// page controls.
+	return frameToolResult(ctx, NewWebContentSecurity("browser."+action), result)
 }

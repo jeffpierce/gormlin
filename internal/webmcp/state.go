@@ -79,7 +79,8 @@ func (s *Service) fillGrants(view *seam.WebMCPActiveTab, recs []toolRec) *seam.W
 		if len(view.Grants) >= maxGrantsOrigin {
 			break
 		}
-		view.Grants = append(view.Grants, seam.WebMCPGrantView{Tool: name, Decision: g.Decision, Digest: g.Digest, DecidedAt: g.DecidedAt})
+		view.Grants = append(view.Grants, seam.WebMCPGrantView{Tool: name, Decision: g.Decision, Digest: g.Digest, DecidedAt: g.DecidedAt,
+			HandEdited: s.grantHandEdited(view.Origin, name)})
 	}
 	sort.Slice(view.Grants, func(i, j int) bool { return view.Grants[i].Tool < view.Grants[j].Tool })
 	return nil

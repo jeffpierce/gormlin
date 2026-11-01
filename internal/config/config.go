@@ -24,6 +24,9 @@ type Config struct {
 	DebugModules         []string
 	// ReviewCoAuthorLines supplies complete Co-Authored-By trailers for review landings.
 	ReviewCoAuthorLines []string `json:"review_co_author_lines,omitempty"`
+	// ComputerUseHolders lists the standing agents allowed to hold computer_use.
+	// An explicit empty list means no agent may.
+	ComputerUseHolders []string `json:"computer_use_holders"`
 	// Nil keeps the profile-local default; an explicit empty slice disables roots.
 	SkillsDirectories []string `json:"SkillsDirectories,omitempty"`
 	ShellUDF          string
@@ -204,6 +207,7 @@ func Defaults() Config {
 	cfg.MCPServers = []seam.MCPServerConfig{}
 	cfg.BillingSources = []seam.BillingSourceConfig{}
 	cfg.ReviewCoAuthorLines = []string{}
+	cfg.ComputerUseHolders = DefaultComputerUseHolders()
 	first := mustBinding("first", catalog.FirstBinding)
 	fastFollow := mustBinding("fast-follow", catalog.FastFollowBinding)
 

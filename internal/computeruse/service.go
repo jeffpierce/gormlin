@@ -32,6 +32,8 @@ type Service struct {
 	inputUncertain  bool
 	pendingInput    *Request
 	workerUncertain bool
+	holders         func() []string
+	prompts         PromptProbe
 }
 
 type revocation struct {
@@ -95,7 +97,7 @@ func (s *Service) Execute(ctx context.Context, owner Owner, done <-chan struct{}
 	default:
 	}
 	if err := s.begin(owner, done); err != nil {
-		return refused(err.Error()), nil
+		return refusedFrom(err), nil
 	}
 	s.mu.Lock()
 	s.state.ToolCallID = owner.TraceID
@@ -111,6 +113,9 @@ func (s *Service) Execute(ctx context.Context, owner Owner, done <-chan struct{}
 
 // begin is called only while holding the action slot, including during Show.
 func (s *Service) begin(owner Owner, done <-chan struct{}) error {
+	if err := s.holderError(owner); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()

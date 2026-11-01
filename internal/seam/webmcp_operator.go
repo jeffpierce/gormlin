@@ -122,6 +122,10 @@ type WebMCPGrantView struct {
 	Decision  WebMCPGrant `json:"decision"`
 	Digest    string      `json:"digest"`
 	DecidedAt time.Time   `json:"decided_at"`
+	// HandEdited is true when this decision was written outside AnswerConsent
+	// and ForgetGrant: a hand edit of settings.json or gormlin.json, or a file
+	// write by an agent.
+	HandEdited bool `json:"hand_edited"`
 }
 
 // WebMCPConsentTool is the tool a consent asks about. Description is the
