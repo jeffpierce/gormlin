@@ -71,21 +71,9 @@ type sessionScan struct {
 	order   []string
 }
 
-// ScanPreviousSession finds the newest session other than currentSession whose
-// records precede cutoff, and reports whether it exited cleanly and whether an
-// input dispatch was still open when its records stop. found is false when the
-// tail holds no earlier session.
-func ScanPreviousSession(path string, maxBytes int64, cutoff time.Time, currentSession string) (PreviousSession, bool, error) {
-	sessions, err := ScanPreviousSessions(path, maxBytes, cutoff, currentSession)
-	if err != nil || sessions.Newest == nil {
-		return PreviousSession{}, false, err
-	}
-	return *sessions.Newest, true, nil
-}
-
-// ScanPreviousSessions is ScanPreviousSession that also returns the newest
-// earlier window session, so a headless launch between a crashed window and
-// this boot does not hide the crash.
+// ScanPreviousSessions returns the newest earlier window session, so a
+// headless launch between a crashed window and this boot does not hide the
+// crash.
 func ScanPreviousSessions(path string, maxBytes int64, cutoff time.Time, currentSession string) (PreviousSessions, error) {
 	if maxBytes <= 0 || maxBytes > PreviousLogReadLimit {
 		maxBytes = PreviousLogReadLimit

@@ -231,21 +231,6 @@ func deadlineSource(timeoutSeconds int) string {
 	return "none"
 }
 
-func Handler(policy tools.Policy, table Table, envWhitelist []string) tools.RichHandler {
-	return HandlerWithJobs(policy, table, envWhitelist, nil)
-}
-
-// Register adds exec.run to the registry via the rich handler seam
-// (tools-result's RegisterRich). The variadic whitelist keeps the
-// construction seam usable while config is still landing.
-func Register(reg *tools.Registry, policy tools.Policy, table Table, envWhitelist ...[]string) {
-	whitelist := []string(nil)
-	if len(envWhitelist) > 0 {
-		whitelist = envWhitelist[0]
-	}
-	reg.RegisterRich(Definition(), Handler(policy, table, whitelist))
-}
-
 func Definition() tools.ToolDefinition {
 	return tools.ToolDefinition{Name: ToolName, Description: execDescription(), InputSchema: execInputSchema()}
 }

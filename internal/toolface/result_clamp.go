@@ -7,10 +7,7 @@
 package toolface
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
-	"strings"
 )
 
 // clampText enforces the per-result text budget. The cut lands on a UTF-8 rune
@@ -43,20 +40,4 @@ func (s *Server) clampText(toolName, text string) string {
 		"\n\n[%s: result truncated — %d of %d characters shown. Narrow the query, lower the limit parameter, or fetch specific items by id.]",
 		s.opts.Name, cut, len(text),
 	)
-}
-
-// marshalNoEscape JSON-encodes v without HTML-escaping '<', '>' and '&' into
-// six-byte unicode escapes — a defence meant for JSON embedded in an HTML
-// <script> tag, which is not this context. json.Encoder.Encode appends a
-// trailing newline json.Marshal does not; it is trimmed so the output has the
-// same shape as json.Marshal's minus the escaping, matching
-// tools.MarshalResult's own convention rather than inventing a second one.
-func marshalNoEscape(v any) (string, error) {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(v); err != nil {
-		return "", err
-	}
-	return strings.TrimSuffix(buf.String(), "\n"), nil
 }

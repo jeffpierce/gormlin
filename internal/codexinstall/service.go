@@ -212,12 +212,6 @@ func (s *Service) readContext(parent context.Context) (context.Context, func()) 
 	return ctx, func() { stop(); cancel() }
 }
 
-func (s *Service) active() *seam.CodexInstallObservation {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.activeLocked()
-}
-
 func (s *Service) activeLocked() *seam.CodexInstallObservation {
 	if s.current == nil || terminal(s.current.observation.State) {
 		return nil

@@ -2,7 +2,6 @@ package tools
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -88,12 +87,4 @@ func ImageResult(data []byte, mediaType string) ToolResult {
 			Size:      int64(len(copyData)),
 		}},
 	}
-}
-
-// SHA256Hex computes the SHA-256 hash of data and returns lowercase hex. This
-// is ported from the quarry's result.go:111-114 and is used by optimistic
-// concurrency checks in file tools.
-func SHA256Hex(data []byte) string {
-	sum := sha256.Sum256(data)
-	return fmt.Sprintf("%x", sum)
 }

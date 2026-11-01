@@ -10,12 +10,6 @@ import (
 
 var providerCredentialNames = []string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "OLLAMA_API_KEY"}
 
-// sandboxEnv inherits host settings except provider credential variables and
-// every variable name the provider credential discovery surface may inspect.
-func sandboxEnv(_ []string) []string {
-	return buildEnv(nil, os.Environ(), "")
-}
-
 func sandboxEnvWithNames() ([]string, []string) {
 	return filterEnvironment(os.Environ())
 }

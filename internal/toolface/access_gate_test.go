@@ -150,9 +150,6 @@ func TestMountFamilies_RefusesAFamilyNotDeclaredAccessAware(t *testing.T) {
 		!strings.Contains(unavailable[0], "not declared access-aware") {
 		t.Fatalf("mounted=%v unavailable=%v: an undeclared family must be refused with a named cause", mounted, unavailable)
 	}
-	if got := len(AccessAwareFamilies()); got != 11 {
-		t.Errorf("the access-aware set has %d families, want the 11 Palace families", got)
-	}
 	var names []string
 	for name := range familyMounters {
 		if name != "palace_undeclared" && !IsAccessAware(name) {

@@ -13,7 +13,6 @@ package toolface
 
 import (
 	"fmt"
-	"sort"
 
 	"github.com/jeffpierce/gormlin/internal/tools/palacebackup"
 	"github.com/jeffpierce/gormlin/internal/tools/palacebootstrap"
@@ -46,16 +45,6 @@ var accessAwareFamilies = map[string]bool{
 
 // IsAccessAware reports whether a family is declared to ask the face gate.
 func IsAccessAware(family string) bool { return accessAwareFamilies[family] }
-
-// AccessAwareFamilies returns the declared set, sorted.
-func AccessAwareFamilies() []string {
-	names := make([]string, 0, len(accessAwareFamilies))
-	for name := range accessAwareFamilies {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
-}
 
 // notAccessAwareCause is the Unavailable entry for a refused family.
 func notAccessAwareCause(family string) string {

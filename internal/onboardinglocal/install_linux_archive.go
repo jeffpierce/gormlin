@@ -45,16 +45,6 @@ func extractLinuxOllamaArchive(ctx context.Context, archive, destination string)
 	return extractLinuxOllamaTarReader(ctx, contextReader{ctx: ctx, r: decoder}, destination)
 }
 
-// extractLinuxOllamaTar remains useful for deterministic local archive fixtures.
-func extractLinuxOllamaTar(archive, destination string) error {
-	file, err := os.Open(archive)
-	if err != nil {
-		return &Error{Cause: "installer_archive_unavailable"}
-	}
-	defer file.Close()
-	return extractLinuxOllamaTarReader(context.Background(), file, destination)
-}
-
 func extractLinuxOllamaTarReader(ctx context.Context, source io.Reader, destination string) error {
 	root, err := filepath.Abs(destination)
 	if err != nil {

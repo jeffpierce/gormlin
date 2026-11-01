@@ -20,16 +20,6 @@ type requestWindowEvidence struct {
 	ollamaDefault bool
 }
 
-// requestReportedWindow is the context window the provider said this exact
-// request ran with (usage fact model_context_window). Ollama reports the
-// runtime context its daemon used, which can be far below the model's
-// trained maximum in the route inventory; budgeting against the inventory
-// would read a few percent while the daemon is nearly full. Zero means the
-// request reported none.
-func requestReportedWindow(o *seam.UsageObservation) int64 {
-	return requestWindowFacts(o).window
-}
-
 func requestWindowFacts(o *seam.UsageObservation) requestWindowEvidence {
 	if o == nil || len(o.RawFacts) == 0 {
 		return requestWindowEvidence{}
@@ -79,15 +69,6 @@ func applyRequestWindowEvidence(window contextbudget.Window, evidence requestWin
 		}
 	}
 	return window
-}
-
-// latestReportedWindow is the window the most recent attempt on the target's
-// route model reported it ran with, even when that attempt has no counters:
-// Ollama reports it on a request it refused too, so a conversation whose
-// requests are rejected because the daemon runs a smaller window than the
-// model list says switches to the daemon's window as soon as one is observed.
-func latestReportedWindow(target Target, latest *seam.UsageAttemptView, recent []seam.UsageAttemptView) int64 {
-	return latestReportedWindowEvidence(target, latest, recent).window
 }
 
 func latestReportedWindowEvidence(target Target, latest *seam.UsageAttemptView, recent []seam.UsageAttemptView) requestWindowEvidence {

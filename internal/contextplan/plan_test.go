@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -206,18 +205,5 @@ func TestPrepareReturnsEmptySourceWhenNoSafeUnitCanBeRemoved(t *testing.T) {
 	}
 	if len(plan.Request.WorkingTurns.Turns) != 2 {
 		t.Fatal("unresolved tool use was removed")
-	}
-}
-
-func TestChunksPreservesBytesAndUTF8(t *testing.T) {
-	input := strings.Repeat("é", 5) + "x"
-	chunks := Chunks(input, 3)
-	if strings.Join(chunks, "") != input {
-		t.Fatal("chunking changed bytes")
-	}
-	for _, c := range chunks {
-		if !utf8.ValidString(c) {
-			t.Fatalf("invalid UTF-8 chunk %q", c)
-		}
 	}
 }

@@ -109,16 +109,3 @@ func (s *Store) MarkReadBound(ctx context.Context, principalID string, channel C
 	cur = d.reads[principalID]
 	return MarkReadResult{Sequence: cur.seq, ActivitySequence: cur.activitySeq}, nil
 }
-
-func (s *Store) activitySummaries(ctx context.Context, principalID string, destinations []Member) ([]ActivitySummary, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.loadLocked(); err != nil {
-		return nil, err
-	}
-	named, err := s.allChannelsLocked(principalID)
-	if err != nil {
-		return nil, err
-	}
-	return s.activitySummariesLocked(principalID, destinations, named), nil
-}

@@ -24,10 +24,9 @@ import (
 // The invariant this enforces FOREVER: no served description may ever be
 // shorter than the family's own registered Description. Not "matches the
 // current 2000-byte trim" — that pinned a self-inflicted truncation with no
-// established external justification (see TrimDescription's comment in
-// tools_list.go: one commit introduced the 2KB claim, nothing cited a spec, a
-// client changelog or a reproduction against a real client, and measuring it
-// showed a real tool's served manual losing a whole documented action).
+// established external justification (the 2KB claim was never cited to a
+// spec, a client changelog or a reproduction against a real client, and
+// measuring it showed a real tool's served manual losing a whole documented action).
 //
 // This drives the four REAL Palace family definitions, not synthetic fixtures,
 // so it regresses the moment any family description is trimmed on the wire.
