@@ -121,7 +121,7 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation }
         {config.standing_agents.map((agent) => <button type="button" key={agent.standing_agent_id} disabled={busy}
           className={agent.standing_agent_id === selectedId ? 'standingAgents__row standingAgents__row--selected' : 'standingAgents__row'}
           aria-pressed={agent.standing_agent_id === selectedId} onClick={() => void choose(agent)}>
-          <StatusIndicator state={agent.enabled ? stateFor('healthy') : stateFor('unknown')} showWord={false} />
+          <StatusIndicator state={agent.enabled ? stateFor('healthy') : stateFor('unavailable')} showWord={false} />
           <span className="standingAgents__state">{agent.enabled ? 'Enabled' : 'Disabled'}</span>
           <span><strong>{agent.display_name}</strong><small>{agent.standing_agent_id} · agent_def #{agent.agent_def_entry}</small></span>
         </button>)}

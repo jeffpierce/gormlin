@@ -62,13 +62,13 @@ func Current(ctx context.Context) (seam.HostProcessIdentity, error) {
 }
 
 func Observe(ctx context.Context, id seam.HostProcessIdentity) seam.HostProcessObservation {
-	observed := seam.HostProcessObservation{State: "unknown", ObservedAt: time.Now().UTC()}
+	observed := seam.HostProcessObservation{State: "failed", ObservedAt: time.Now().UTC()}
 	if contextError(ctx) != nil {
-		observed.Reason = "context_canceled"
+		observed.State, observed.Reason = "interrupted", "context_canceled"
 		return observed
 	}
 	if id.MachineID == "" || id.PID == 0 || id.CreationToken == "" {
-		observed.Reason = "identity_missing"
+		observed.State, observed.Reason = "unavailable", "identity_missing"
 		return observed
 	}
 	machine, err := machineFingerprint()
@@ -77,7 +77,7 @@ func Observe(ctx context.Context, id seam.HostProcessIdentity) seam.HostProcessO
 		return observed
 	}
 	if machine != id.MachineID {
-		observed.Reason = "foreign_machine"
+		observed.State, observed.Reason = "unavailable", "foreign_machine"
 		return observed
 	}
 	expected, err := strconv.ParseUint(id.CreationToken, 10, 64)
@@ -91,11 +91,11 @@ func Observe(ctx context.Context, id seam.HostProcessIdentity) seam.HostProcessO
 	}
 	creation, present, err := processCreation(int(id.PID))
 	if err != nil {
-		observed.Reason = "process_query_unknown"
+		observed.Reason = "process_query_failed"
 		return observed
 	}
 	if contextError(ctx) != nil {
-		observed.Reason = "context_canceled"
+		observed.State, observed.Reason = "interrupted", "context_canceled"
 		return observed
 	}
 	if !present {

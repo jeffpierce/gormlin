@@ -37,10 +37,10 @@ type hostReadyStanding struct {
 }
 
 type hostReadyWorkCounts struct {
-	Running   int  `json:"running"`
-	Holds     int  `json:"holds"`
-	Errors    *int `json:"errors,omitempty"`
-	Uncertain int  `json:"uncertain"`
+	Running    int  `json:"running"`
+	Holds      int  `json:"holds"`
+	Errors     *int `json:"errors,omitempty"`
+	Unobserved int  `json:"unobserved"`
 }
 
 // hostReadyTool is the safe, operator-facing part of a registered tool
@@ -164,7 +164,7 @@ func globalWorkCounts(ctx context.Context, d windowDeps, readers ...seam.GlobalW
 		return hostReadyWorkCounts{}, err
 	}
 	return hostReadyWorkCounts{
-		Running: counts.Running, Holds: counts.Holds, Uncertain: counts.Uncertain,
+		Running: counts.Running, Holds: counts.Holds, Unobserved: counts.Unobserved,
 	}, nil
 }
 

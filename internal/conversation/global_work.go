@@ -16,21 +16,21 @@ func (s *Store) GlobalWorkCounts(ctx context.Context) (seam.GlobalWorkCounts, er
 	}
 	activity := s.readGlobalWorkActivity(ctx, globalWorkAgentIDs(candidates))
 	jobActivity := s.readCommandJobActivity(ctx)
-	jobRunning, jobHolds, jobUncertain, err := s.observeCommandJobs(ctx, jobActivity)
+	jobRunning, jobHolds, jobUnobserved, err := s.observeCommandJobs(ctx, jobActivity)
 	if err != nil {
 		return seam.GlobalWorkCounts{}, err
 	}
-	running, holds, uncertain, operations := s.observeDispatch(candidates, activity)
+	running, holds, unobserved, operations := s.observeDispatch(candidates, activity)
 	dagHolds, err := s.readIndependentDAGHolds(ctx)
 	if err != nil {
 		return seam.GlobalWorkCounts{}, err
 	}
 	running += jobRunning
 	holds += jobHolds + dagHolds
-	uncertain += jobUncertain
-	s.logGlobalWorkObservation(len(candidates), running, holds, uncertain, jobUncertain)
+	unobserved += jobUnobserved
+	s.logGlobalWorkObservation(len(candidates), running, holds, unobserved, jobUnobserved)
 	return seam.GlobalWorkCounts{
-		Running: running, Holds: holds, Uncertain: uncertain,
+		Running: running, Holds: holds, Unobserved: unobserved,
 		AsOf: time.Now().UTC(), Scope: "host-active-work", Completeness: "active-only",
 		Operations: operations,
 	}, nil

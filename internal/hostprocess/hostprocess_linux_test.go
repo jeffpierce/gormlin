@@ -37,7 +37,7 @@ func TestLinuxIncarnationMismatchAndMissingIdentity(t *testing.T) {
 	if got := Observe(context.Background(), id); got.State != "dead" || got.Reason != "creation_token_changed" {
 		t.Fatalf("reused process identity = %+v", got)
 	}
-	if got := Observe(context.Background(), seam.HostProcessIdentity{}); got.State != "unknown" || got.Reason != "identity_missing" {
+	if got := Observe(context.Background(), seam.HostProcessIdentity{}); got.State != "unavailable" || got.Reason != "identity_missing" {
 		t.Fatalf("missing identity = %+v", got)
 	}
 }

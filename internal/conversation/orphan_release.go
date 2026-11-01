@@ -34,7 +34,7 @@ func (s *Store) ReleaseOrphan(ctx context.Context, cmd seam.OrphanReleaseCommand
 	if !observation.ReleaseAllowed {
 		return reply, orphanHeld("fresh_owner_not_dead", "The original host is running or cannot be verified. Its request remains held.")
 	}
-	reply = seam.OrphanReleaseReply{CommandID: cmd.CommandID, ReceiptID: seam.NewOpaqueID(), ActionOperationID: seam.NewOpaqueID(), OperationID: cmd.OperationID, ConversationID: cmd.ConversationID, HeadID: cmd.ExpectedHeadID, Generation: cmd.ExpectedGeneration, Outcome: "released_uncertain", RemoteOutcome: "unknown", CreatedAt: time.Now().UTC(), Message: "The local hold is released. The saved request and partial response remain here; the remote result and external effects are still unknown. Your next message starts from the unchanged saved conversation."}
+	reply = seam.OrphanReleaseReply{CommandID: cmd.CommandID, ReceiptID: seam.NewOpaqueID(), ActionOperationID: seam.NewOpaqueID(), OperationID: cmd.OperationID, ConversationID: cmd.ConversationID, HeadID: cmd.ExpectedHeadID, Generation: cmd.ExpectedGeneration, Outcome: "released_unobserved", RemoteOutcome: "unobserved", CreatedAt: time.Now().UTC(), Message: "The local hold is released. The saved request and partial response remain here; the remote result and external effects are still unknown. Your next message starts from the unchanged saved conversation."}
 	raw, err := json.Marshal(reply)
 	if err != nil {
 		return reply, err
@@ -61,6 +61,6 @@ func (s *Store) ReleaseOrphan(ctx context.Context, cmd seam.OrphanReleaseCommand
 		s.log.Error("conversation.orphan.release_abandon_failed", "module", "conversation", "operation_id", cmd.OperationID, "receipt_id", reply.ReceiptID, "cause", err.Error())
 		return seam.OrphanReleaseReply{}, err
 	}
-	s.log.Info("conversation.orphan.released", "module", "conversation", "command_id", cmd.CommandID, "operation_id", cmd.OperationID, "action_operation_id", reply.ActionOperationID, "receipt_id", reply.ReceiptID, "conversation_id", cmd.ConversationID, "head_id", cmd.ExpectedHeadID, "generation", cmd.ExpectedGeneration, "prior_observation_id", cmd.ObservationID, "fresh_observation_id", observation.ObservationID, "remote_outcome", "unknown", "head_advanced", false)
+	s.log.Info("conversation.orphan.released", "module", "conversation", "command_id", cmd.CommandID, "operation_id", cmd.OperationID, "action_operation_id", reply.ActionOperationID, "receipt_id", reply.ReceiptID, "conversation_id", cmd.ConversationID, "head_id", cmd.ExpectedHeadID, "generation", cmd.ExpectedGeneration, "prior_observation_id", cmd.ObservationID, "fresh_observation_id", observation.ObservationID, "remote_outcome", "unobserved", "head_advanced", false)
 	return reply, nil
 }

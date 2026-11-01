@@ -21,7 +21,7 @@ export interface ActiveConversationWork {
 }
 
 export interface GlobalWorkCounts {
-  readonly running: number; readonly holds: number; readonly uncertain: number;
+  readonly running: number; readonly holds: number; readonly unobserved: number;
   readonly as_of: string; readonly scope: string; readonly completeness: string;
   readonly operations?: readonly ActiveConversationWork[];
 }

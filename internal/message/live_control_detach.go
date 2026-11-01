@@ -102,7 +102,7 @@ func sameDetachSource(job seam.JobRecord, target seam.LiveControlTarget) bool {
 }
 
 func uncertainDetach(command seam.LiveControlCommand, admission ...*seam.JobDetachAdmission) seam.LiveControlResult {
-	result := seam.LiveControlResult{State: seam.LiveControlUncertain, Target: command.Target, Reason: "detach outcome uncertain"}
+	result := seam.LiveControlResult{State: seam.LiveControlInterrupted, Target: command.Target, Reason: "detach_outcome_not_observed"}
 	if len(admission) > 0 && admission[0] != nil && admission[0].Job.JobID != "" {
 		result.Detach = admission[0]
 	}

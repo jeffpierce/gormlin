@@ -17,9 +17,9 @@ func Current(context.Context) (seam.HostProcessIdentity, error) {
 }
 
 func Observe(ctx context.Context, _ seam.HostProcessIdentity) seam.HostProcessObservation {
-	reason := "unsupported_platform"
+	state, reason := "unsupported", "unsupported_platform"
 	if ctx != nil && ctx.Err() != nil {
-		reason = "context_canceled"
+		state, reason = "interrupted", "context_canceled"
 	}
-	return seam.HostProcessObservation{State: "unknown", Reason: reason, ObservedAt: time.Now().UTC()}
+	return seam.HostProcessObservation{State: state, Reason: reason, ObservedAt: time.Now().UTC()}
 }

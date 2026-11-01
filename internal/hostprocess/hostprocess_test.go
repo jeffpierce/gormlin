@@ -35,9 +35,9 @@ func TestAbsentProcessObservationIsDead(t *testing.T) {
 	}
 }
 
-func TestIncompleteIdentityIsUnknown(t *testing.T) {
+func TestIncompleteIdentityIsUnavailable(t *testing.T) {
 	observation := Observe(context.Background(), seam.HostProcessIdentity{})
-	if observation.State != "unknown" || observation.Reason != "identity_missing" {
+	if observation.State != "unavailable" || observation.Reason != "identity_missing" {
 		t.Fatalf("incomplete identity observation: %+v", observation)
 	}
 }

@@ -24,7 +24,7 @@ func (s *Store) projectRosterJob(row *seam.WorkerRosterRow) error {
 	case jobfiles.StateHeld:
 		row.State = seam.WorkerRosterHeld
 	case jobfiles.StateInterrupted:
-		row.State = seam.WorkerRosterUncertain
+		row.State = seam.WorkerRosterInterrupted
 	case jobfiles.StateRunning:
 		row.State = seam.WorkerRosterRunning
 	}

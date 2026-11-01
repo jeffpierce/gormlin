@@ -128,7 +128,7 @@ func (s *Store) ReadWorkerRoster(ctx context.Context, principal, parentConversat
 			if inv.Invocation.Result != nil {
 				projectRosterTerminal(&row, inv.Invocation.Result, inv.Invocation.TerminalAt)
 			} else {
-				row.State = seam.WorkerRosterUnknown
+				row.State = seam.WorkerRosterUnavailable
 				row.Reason = "no_live_observation"
 			}
 			observeRosterActivity(ctx, s, &row)
@@ -189,7 +189,7 @@ func rosterActiveState(state seam.ActiveWorkState) seam.WorkerRosterState {
 	case seam.ActiveWorkCancelling:
 		return seam.WorkerRosterCancelling
 	default:
-		return seam.WorkerRosterUnknown
+		return seam.WorkerRosterState(state)
 	}
 }
 func rosterOutcome(outcome seam.Outcome) seam.WorkerRosterState {
@@ -203,8 +203,8 @@ func rosterOutcome(outcome seam.Outcome) seam.WorkerRosterState {
 	case seam.OutcomeHeld:
 		return seam.WorkerRosterHeld
 	case seam.OutcomeInterrupted:
-		return seam.WorkerRosterUncertain
+		return seam.WorkerRosterInterrupted
 	default:
-		return seam.WorkerRosterUnknown
+		return seam.WorkerRosterState(outcome)
 	}
 }

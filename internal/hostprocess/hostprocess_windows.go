@@ -42,13 +42,13 @@ func Current(ctx context.Context) (seam.HostProcessIdentity, error) {
 }
 
 func Observe(ctx context.Context, id seam.HostProcessIdentity) seam.HostProcessObservation {
-	observed := seam.HostProcessObservation{State: "unknown", ObservedAt: time.Now().UTC()}
+	observed := seam.HostProcessObservation{State: "failed", ObservedAt: time.Now().UTC()}
 	if err := contextError(ctx); err != nil {
-		observed.Reason = "context_canceled"
+		observed.State, observed.Reason = "interrupted", "context_canceled"
 		return observed
 	}
 	if id.MachineID == "" || id.PID == 0 || id.CreationToken == "" {
-		observed.Reason = "identity_missing"
+		observed.State, observed.Reason = "unavailable", "identity_missing"
 		return observed
 	}
 	machine, err := machineFingerprint()
@@ -57,7 +57,7 @@ func Observe(ctx context.Context, id seam.HostProcessIdentity) seam.HostProcessO
 		return observed
 	}
 	if machine != id.MachineID {
-		observed.Reason = "foreign_machine"
+		observed.State, observed.Reason = "unavailable", "foreign_machine"
 		return observed
 	}
 	expected, err := strconv.ParseUint(id.CreationToken, 10, 64)
@@ -70,24 +70,24 @@ func Observe(ctx context.Context, id seam.HostProcessIdentity) seam.HostProcessO
 		if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
 			if present, scanErr := processPresent(id.PID); scanErr == nil && !present {
 				if contextError(ctx) != nil {
-					observed.Reason = "context_canceled"
+					observed.State, observed.Reason = "interrupted", "context_canceled"
 					return observed
 				}
 				observed.State, observed.Reason = "dead", "pid_absent"
 				return observed
 			}
 		}
-		observed.Reason = "process_open_unknown"
+		observed.Reason = "process_open_failed"
 		return observed
 	}
 	defer windows.CloseHandle(handle)
 	creation, err := processCreation(handle)
 	if err != nil {
-		observed.Reason = "creation_time_unknown"
+		observed.Reason = "creation_time_failed"
 		return observed
 	}
 	if contextError(ctx) != nil {
-		observed.Reason = "context_canceled"
+		observed.State, observed.Reason = "interrupted", "context_canceled"
 		return observed
 	}
 	if creation != expected {
@@ -96,11 +96,11 @@ func Observe(ctx context.Context, id seam.HostProcessIdentity) seam.HostProcessO
 	}
 	state, err := windows.WaitForSingleObject(handle, 0)
 	if err != nil {
-		observed.Reason = "wait_unknown"
+		observed.Reason = "wait_failed"
 		return observed
 	}
 	if contextError(ctx) != nil {
-		observed.Reason = "context_canceled"
+		observed.State, observed.Reason = "interrupted", "context_canceled"
 		return observed
 	}
 	switch state {
@@ -109,7 +109,7 @@ func Observe(ctx context.Context, id seam.HostProcessIdentity) seam.HostProcessO
 	case uint32(windows.WAIT_TIMEOUT):
 		observed.State, observed.Reason = "alive", "process_running"
 	default:
-		observed.Reason = "wait_unknown"
+		observed.Reason = "wait_failed"
 	}
 	return observed
 }

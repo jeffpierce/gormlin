@@ -25,14 +25,14 @@ func (s *Store) finishInboxControl(item seam.InboxItem) {
 		state = seam.LiveControlRefused
 		result.NoEffect = item.Cause != "provider_handoff_uncertain"
 		if !result.NoEffect {
-			state = seam.LiveControlUncertain
+			state = seam.LiveControlInterrupted
 		}
 		result.Reason = item.Cause
 	case "removed":
 		state = seam.LiveControlRefused
 		result.NoEffect = item.Cause != "provider_handoff_uncertain"
 		if !result.NoEffect {
-			state = seam.LiveControlUncertain
+			state = seam.LiveControlInterrupted
 			result.Reason = "inbox_dismissed_handoff_uncertain"
 		}
 	case "pending":

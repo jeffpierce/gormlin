@@ -62,7 +62,7 @@ func endpointProcess(_ context.Context, e seam.SurfaceEndpoint) (seam.HostProces
 }
 
 func (s *Store) observeOwner(ctx context.Context, c orphanCandidate) (out seam.HostProcessObservation) {
-	out = seam.HostProcessObservation{State: "unknown", Reason: "owner_identity_missing", ObservedAt: time.Now().UTC()}
+	out = seam.HostProcessObservation{State: "unavailable", Reason: "owner_identity_missing", ObservedAt: time.Now().UTC()}
 	if !c.identityKnown {
 		return out
 	}
@@ -72,14 +72,22 @@ func (s *Store) observeOwner(ctx context.Context, c orphanCandidate) (out seam.H
 	}
 	defer func() {
 		if recover() != nil {
-			out = seam.HostProcessObservation{State: "unknown", Reason: "observer_failed", ObservedAt: time.Now().UTC()}
+			out = seam.HostProcessObservation{State: "failed", Reason: "observer_failed", ObservedAt: time.Now().UTC()}
 		}
 	}()
 	out = s.hostProcessObserver(ctx, c.identity)
-	if out.ObservedAt.IsZero() || (out.State != "alive" && out.State != "dead" && out.State != "unknown") {
-		out = seam.HostProcessObservation{State: "unknown", Reason: "observation_invalid", ObservedAt: time.Now().UTC()}
+	if out.ObservedAt.IsZero() || !hostProcessStateValid(out.State) {
+		out = seam.HostProcessObservation{State: "failed", Reason: "observation_invalid", ObservedAt: time.Now().UTC()}
 	}
 	return out
+}
+
+func hostProcessStateValid(state string) bool {
+	switch state {
+	case "alive", "dead", "unavailable", "failed", "unsupported", "interrupted":
+		return true
+	}
+	return false
 }
 
 func orphanHeld(cause, message string) error {

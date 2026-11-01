@@ -35,7 +35,7 @@ type ForegroundResult struct {
 	OutputError           string                      `json:"output_error,omitempty"`
 	OutputLossSpans       []outputLossSpan            `json:"output_loss_spans,omitempty"`
 	OutputLossReasons     []string                    `json:"output_loss_reasons,omitempty"`
-	OutputUnknownTail     bool                        `json:"output_unknown_tail"`
+	OutputTailUnobserved  bool                        `json:"output_tail_unobserved"`
 	OutputReadAction      string                      `json:"output_read_action,omitempty"`
 	OutputRetentionNotice string                      `json:"output_retention_notice,omitempty"`
 	StdoutOriginalResult  *seam.ToolResultArtifactRef `json:"stdout_original_result,omitempty"`
@@ -98,10 +98,10 @@ func runForeground(ctx context.Context, service seam.CommandJobs, policyService 
 			result.Truncated = preview.Truncated || outputWasTruncated(stdout) || outputWasTruncated(stderr)
 			result.OutputLossSpans = preview.LossSpans
 			result.OutputLossReasons = append([]string(nil), preview.Page.Coverage.LossReasons...)
-			result.OutputUnknownTail = preview.Page.Coverage.UnknownTail || !preview.Page.Coverage.Closed || !preview.Page.Coverage.DrainComplete
+			result.OutputTailUnobserved = preview.Page.Coverage.UnknownTail || !preview.Page.Coverage.Closed || !preview.Page.Coverage.DrainComplete
 			stdoutLimited := outputWasTruncated(stdout) || preview.StdoutLimited
 			stderrLimited := outputWasTruncated(stderr) || preview.StderrLimited
-			jobsOutputAvailable := preview.Truncated || preview.Page.Coverage.DroppedBytes > 0 || len(preview.LossSpans) > 0 || result.OutputUnknownTail ||
+			jobsOutputAvailable := preview.Truncated || preview.Page.Coverage.DroppedBytes > 0 || len(preview.LossSpans) > 0 || result.OutputTailUnobserved ||
 				stdoutLimited && retained.Stdout == nil || stderrLimited && retained.Stderr == nil
 			result.OutputReadAction = outputReadAction(retained.Stdout, retained.Stderr, jobsOutputAvailable)
 			result.OutputState = foregroundOutputState(observation.Status.Job.State, observation.Status.Output, preview)
@@ -129,7 +129,7 @@ func compactForeground(job seam.JobRecord, observation seam.JobForegroundResult)
 	status := observation.Status
 	result := ForegroundResult{JobID: job.JobID, JobAttemptID: job.JobAttemptID,
 		JobState: status.Job.State, WaiterState: observation.Waiter.State,
-		Runtime: runtimeID, CWD: job.Command.ResolvedWorkdir, OutputState: "unknown"}
+		Runtime: runtimeID, CWD: job.Command.ResolvedWorkdir, OutputState: "unavailable"}
 	if status.Job.State == seam.JobTerminal {
 		result.Status = "terminal"
 		if status.Job.Outcome != "" {
@@ -166,7 +166,7 @@ func foregroundOutputState(jobState seam.JobState, coverage *seam.JobOutputCover
 		return "lost"
 	}
 	if coverage == nil || !coverage.Closed || !coverage.DrainComplete || coverage.UnknownTail {
-		return "unknown"
+		return "partial"
 	}
 	if preview.Truncated {
 		return "truncated"

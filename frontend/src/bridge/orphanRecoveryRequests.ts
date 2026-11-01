@@ -21,7 +21,7 @@ const action = (value: unknown, label: string): OrphanReleaseAction => {
 };
 const inspection = (value: unknown): OrphanInspection => {
   const row = object(value, 'orphan inspection'); const owner = object(row.owner, 'orphan owner');
-  if (owner.state !== 'alive' && owner.state !== 'dead' && owner.state !== 'unknown') throw new Error('Malformed owner.state.');
+  if (typeof owner.state !== 'string' || !['alive', 'dead', 'unavailable', 'failed', 'unsupported', 'interrupted'].includes(owner.state)) throw new Error('Malformed owner.state.');
   if (typeof row.release_allowed !== 'boolean') throw new Error('Malformed release_allowed.');
   const releaseAction = row.release_action === undefined ? undefined : action(row.release_action, 'release_action');
   return {
@@ -34,7 +34,7 @@ const inspection = (value: unknown): OrphanInspection => {
 };
 const replyFields = (value: unknown, commandId: string, operationId: string, outcome: string): OrphanReleaseReply => {
   const row = object(value, 'orphan release');
-  if (row.command_id !== commandId || row.operation_id !== operationId || row.outcome !== outcome || row.remote_outcome !== 'unknown') throw new Error('The orphan release reply does not match the requested uncertain release.');
+  if (row.command_id !== commandId || row.operation_id !== operationId || row.outcome !== outcome || row.remote_outcome !== 'unobserved') throw new Error('The orphan release reply does not match the requested release.');
   return {
     command_id: text(row.command_id, 'command_id'), receipt_id: text(row.receipt_id, 'receipt_id'), action_operation_id: text(row.action_operation_id, 'action_operation_id'),
     operation_id: text(row.operation_id, 'operation_id'), conversation_id: text(row.conversation_id, 'conversation_id'), head_id: text(row.head_id, 'head_id'),
@@ -42,7 +42,7 @@ const replyFields = (value: unknown, commandId: string, operationId: string, out
     created_at: text(row.created_at, 'created_at'), message: text(row.message, 'message'),
   };
 };
-const releaseReply = (value: unknown, commandId: string, operationId: string): OrphanReleaseReply => replyFields(value, commandId, operationId, 'released_uncertain');
+const releaseReply = (value: unknown, commandId: string, operationId: string): OrphanReleaseReply => replyFields(value, commandId, operationId, 'released_unobserved');
 const nativeReply = (value: unknown, command: OrphanDispatchCoordinate & { readonly command_id: string; readonly observation_id: string; readonly acknowledge_uncertainty: boolean }): NativeOrphanReleaseReply => {
   const row = object(value, 'native orphan abandonment');
   const context = object(row.context, 'native orphan abandonment context');
@@ -54,7 +54,7 @@ const nativeReply = (value: unknown, command: OrphanDispatchCoordinate & { reado
     || text(context.credential_source, 'context.credential_source') === '') {
     throw new Error('The native orphan abandonment context does not match the requested conversation coordinate.');
   }
-  return { ...replyFields(value, command.command_id, command.operation_id, 'abandoned_unknown'), context: row.context };
+  return { ...replyFields(value, command.command_id, command.operation_id, 'abandoned_unobserved'), context: row.context };
 };
 const payload = (coordinate: OrphanDispatchCoordinate): Record<string, unknown> => ({ attachment_id: coordinate.attachment_id, attachment_revision: coordinate.attachment_revision, conversation_id: coordinate.conversation_id, operation_id: coordinate.operation_id, expected_head_id: coordinate.expected_head_id, expected_generation: coordinate.expected_generation });
 

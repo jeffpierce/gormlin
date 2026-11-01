@@ -125,12 +125,12 @@ func (s *Store) InspectOrphan(ctx context.Context, req seam.OrphanInspectRequest
 	if err != nil {
 		return view, err
 	}
-	s.log.Info("conversation.orphan.owner_observed", "module", "conversation", "operation_id", req.OperationID, "conversation_id", req.ConversationID, "head_id", req.ExpectedHeadID, "generation", req.ExpectedGeneration, "owner_endpoint_id", c.owner.EndpointID, "observation_id", view.ObservationID, "owner_state", observation.State, "reason", observation.Reason, "release_allowed", view.ReleaseAllowed, "remote_outcome", "unknown")
+	s.log.Info("conversation.orphan.owner_observed", "module", "conversation", "operation_id", req.OperationID, "conversation_id", req.ConversationID, "head_id", req.ExpectedHeadID, "generation", req.ExpectedGeneration, "owner_endpoint_id", c.owner.EndpointID, "observation_id", view.ObservationID, "owner_state", observation.State, "reason", observation.Reason, "release_allowed", view.ReleaseAllowed, "remote_outcome", "unobserved")
 	return view, nil
 }
 
 func saveOrphanObservation(_ context.Context, req seam.OrphanInspectRequest, c orphanCandidate, o seam.HostProcessObservation, purpose string) (seam.OrphanInspection, error) {
-	view := seam.OrphanInspection{ObservationID: seam.NewOpaqueID(), OperationID: req.OperationID, ConversationID: req.ConversationID, HeadID: req.ExpectedHeadID, Generation: req.ExpectedGeneration, Owner: o, RemoteOutcome: "unknown", ReleaseAction: "", ReleaseAllowed: c.ordinary && c.identityKnown && o.State == "dead"}
+	view := seam.OrphanInspection{ObservationID: seam.NewOpaqueID(), OperationID: req.OperationID, ConversationID: req.ConversationID, HeadID: req.ExpectedHeadID, Generation: req.ExpectedGeneration, Owner: o, RemoteOutcome: "unobserved", ReleaseAction: "", ReleaseAllowed: c.ordinary && c.identityKnown && o.State == "dead"}
 	if c.native && c.nativeValid {
 		view.ReleaseAction = "abandon_native"
 		view.ReleaseAllowed = c.identityKnown && o.State == "dead"

@@ -7,7 +7,7 @@ function parse(value: unknown): WorkerRosterPage {
   const page = value as Record<string, unknown>;
   if (!Array.isArray(page.rows) || page.rows.length > 50 || typeof page.available !== 'boolean' || typeof page.observed_at !== 'string') throw new Error('Malformed spawned worker roster page.');
   const optionalString = (row: Record<string, unknown>, key: string): boolean => row[key] === undefined || typeof row[key] === 'string';
-  const states: readonly string[] = ['unknown', 'admitted', 'queued', 'running', 'operator_wait', 'cancelling', 'completed', 'failed', 'cancelled', 'held', 'uncertain'];
+  const states: readonly string[] = ['unavailable', 'admitted', 'queued', 'running', 'operator_wait', 'cancelling', 'completed', 'failed', 'cancelled', 'held', 'interrupted'];
   const rows: WorkerRosterRow[] = [];
   for (const row of page.rows) {
     if (!row || typeof row !== 'object' || Array.isArray(row)) throw new Error('Malformed spawned worker row.');

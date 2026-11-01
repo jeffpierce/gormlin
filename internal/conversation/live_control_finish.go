@@ -105,11 +105,11 @@ func mergeLiveControlResult(old, next seam.LiveControlResult) (seam.LiveControlR
 	} else if next.Detach != nil {
 		out.Detach = next.Detach
 	}
-	if next.State == seam.LiveControlDetached && out.State == seam.LiveControlUncertain && next.Detach != nil {
+	if next.State == seam.LiveControlDetached && out.State == seam.LiveControlInterrupted && next.Detach != nil {
 		out.State = seam.LiveControlDetached
-	} else if next.State == seam.LiveControlRefused && next.NoEffect && out.State == seam.LiveControlUncertain && next.Detach != nil && next.Detach.Action.State == seam.JobActionCompletedBeforeDetach {
+	} else if next.State == seam.LiveControlRefused && next.NoEffect && out.State == seam.LiveControlInterrupted && next.Detach != nil && next.Detach.Action.State == seam.JobActionCompletedBeforeDetach {
 		out.State = seam.LiveControlRefused
-	} else if next.State == seam.LiveControlTerminal && out.State == seam.LiveControlUncertain {
+	} else if next.State == seam.LiveControlTerminal && out.State == seam.LiveControlInterrupted {
 		out.State = seam.LiveControlTerminal
 	} else if next.State != "" && liveControlStateRank(next.State) > liveControlStateRank(out.State) {
 		out.State = next.State

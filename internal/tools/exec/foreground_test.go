@@ -43,7 +43,7 @@ func TestCompactForegroundTerminalFailureHasOneUsefulProjection(t *testing.T) {
 		"job_id": "job-1", "job_attempt_id": "attempt-1", "status": "terminal",
 		"job_state": "terminal", "waiter_state": "terminal", "outcome": "failed",
 		"reason_code": "process_not_created", "error": "create_process: Access is denied.", "runtime": "pwsh", "cwd": `C:\repo`,
-		"duration_ms": float64(133), "output_state": "unknown", "truncated": false,
+		"duration_ms": float64(133), "output_state": "unavailable", "truncated": false,
 	} {
 		if wire[key] != want {
 			t.Errorf("%s = %v, want %v", key, wire[key], want)
@@ -82,7 +82,7 @@ func TestForegroundOutputStateDistinguishesCompletionAndLoss(t *testing.T) {
 	if got := foregroundOutputState(seam.JobTerminal, lost, foregroundOutput{LossSpans: []outputLossSpan{{Start: 446, End: 487, Reason: "queue_overflow"}}}); got != "lost" {
 		t.Fatalf("lost output = %q", got)
 	}
-	if got := foregroundOutputState(seam.JobTerminal, &seam.JobOutputCoverage{Closed: true}, foregroundOutput{}); got != "unknown" {
+	if got := foregroundOutputState(seam.JobTerminal, &seam.JobOutputCoverage{Closed: true}, foregroundOutput{}); got != "partial" {
 		t.Fatalf("undrained output = %q", got)
 	}
 	if got := foregroundOutputState(seam.JobRunning, complete, foregroundOutput{}); got != "in_progress" {

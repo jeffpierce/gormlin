@@ -249,7 +249,7 @@ func validateProviderLiveState(state seam.ProviderLiveState) error {
 		return errors.New("live provider identity missing")
 	}
 	switch state.Phase {
-	case seam.ProviderLivePendingThread, seam.ProviderLivePendingTurn, seam.ProviderLiveRunning, seam.ProviderLiveStopping, seam.ProviderLiveTerminal, seam.ProviderLiveUncertain:
+	case seam.ProviderLivePendingThread, seam.ProviderLivePendingTurn, seam.ProviderLiveRunning, seam.ProviderLiveStopping, seam.ProviderLiveTerminal, seam.ProviderLiveFailed, seam.ProviderLiveUnavailable:
 	default:
 		return errors.New("live provider phase invalid")
 	}

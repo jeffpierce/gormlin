@@ -61,7 +61,7 @@ func (p *Participant) snapshotLocked() seam.ProviderLiveState {
 		s.Phase, s.Reason, s.CanSteer, s.CanInterrupt = seam.ProviderLiveStopping, "stop_requested", false, false
 	}
 	if p.failure != nil || p.ambiguous || p.broker.err != nil {
-		s.Phase, s.Reason, s.CanSteer, s.CanInterrupt = seam.ProviderLiveUncertain, "owner_uncertain", false, false
+		s.Phase, s.Reason, s.CanSteer, s.CanInterrupt = seam.ProviderLiveFailed, "owner_failed", false, false
 	}
 	if p.terminalSeen {
 		s.TerminalStatus = p.terminalStatus
@@ -70,7 +70,7 @@ func (p *Participant) snapshotLocked() seam.ProviderLiveState {
 	if p.live.revoked || p.released || p.broker.closing {
 		s.CanSteer, s.CanInterrupt = false, false
 		if !p.terminalSeen {
-			s.Phase, s.Reason = seam.ProviderLiveUncertain, "owner_unavailable"
+			s.Phase, s.Reason = seam.ProviderLiveUnavailable, "owner_unavailable"
 		}
 	}
 	last := p.live.last

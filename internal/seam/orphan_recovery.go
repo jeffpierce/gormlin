@@ -20,7 +20,7 @@ type HostProcessIdentity struct {
 }
 
 type HostProcessObservation struct {
-	State      string    `json:"state"` // alive, dead, unknown
+	State      string    `json:"state"` // alive, dead, unavailable, failed, unsupported, interrupted
 	Reason     string    `json:"reason"`
 	ObservedAt time.Time `json:"observed_at"`
 }
@@ -65,8 +65,8 @@ type OrphanReleaseReply struct {
 	ConversationID    OpaqueID  `json:"conversation_id"`
 	HeadID            OpaqueID  `json:"head_id"`
 	Generation        int       `json:"generation"`
-	Outcome           string    `json:"outcome"`        // released_uncertain
-	RemoteOutcome     string    `json:"remote_outcome"` // unknown
+	Outcome           string    `json:"outcome"`        // released_unobserved or abandoned_unobserved
+	RemoteOutcome     string    `json:"remote_outcome"` // unobserved
 	CreatedAt         time.Time `json:"created_at"`
 	Message           string    `json:"message"`
 }

@@ -1,7 +1,7 @@
 import type { ProviderRouteWait } from './globalWorkRequests';
 
 export const WORKER_ROSTER_SCHEMA = 'gormlin.worker.roster.read.v1';
-export type WorkerRosterState = 'unknown' | 'admitted' | 'queued' | 'running' | 'operator_wait' | 'cancelling' | 'completed' | 'failed' | 'cancelled' | 'held' | 'uncertain';
+export type WorkerRosterState = 'unavailable' | 'admitted' | 'queued' | 'running' | 'operator_wait' | 'cancelling' | 'completed' | 'failed' | 'cancelled' | 'held' | 'interrupted';
 export interface WorkerRosterError {
   readonly code: string; readonly phase: string; readonly retryability: string; readonly fallback: string;
   readonly resumption: string; readonly presentation: string; readonly message: string;

@@ -1,4 +1,4 @@
-export type OwnerState = 'alive' | 'dead' | 'unknown' | string;
+export type OwnerState = 'alive' | 'dead' | 'unavailable' | 'failed' | 'unsupported' | 'interrupted' | string;
 export type OrphanReleaseAction = 'release_ordinary' | 'abandon_native';
 
 export interface OrphanAttachmentCoordinate {

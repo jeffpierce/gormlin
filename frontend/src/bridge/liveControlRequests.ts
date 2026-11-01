@@ -33,7 +33,7 @@ function target(value: unknown): LiveControlTarget {
   const x = object(value); string(x.operation_id, true); string(x.usage_attempt_id, true); integer(x.control_generation, 1);
   const provider = object(x.provider);
   string(provider.participant_id); integer(provider.revision); string(provider.reason); object(provider.provider_session);
-  if (!['', 'pending_thread', 'pending_turn', 'live', 'stopping', 'terminal', 'uncertain'].includes(string(provider.phase))) throw new Error('Malformed worker phase.');
+  if (!['', 'pending_thread', 'pending_turn', 'live', 'stopping', 'terminal', 'failed', 'unavailable'].includes(string(provider.phase))) throw new Error('Malformed worker phase.');
   boolean(provider.can_steer); boolean(provider.can_interrupt);
   if (provider.can_steer) {
     if (provider.phase !== 'live' || !provider.participant_id) throw new Error('Malformed native steering capability.');

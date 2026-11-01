@@ -42,7 +42,7 @@ func (a *Authority) observeStopSettlement(v *liveInvocation, handle seam.Provide
 	if result.TerminalObserved {
 		result.State, result.Reason = seam.LiveControlTerminal, "operation_terminal_observed"
 	} else {
-		result.State, result.Reason = seam.LiveControlUncertain, "stop_terminal_unobserved"
+		result.State, result.Reason = seam.LiveControlInterrupted, "stop_terminal_unobserved"
 	}
 	// FinishedAt and append-only transition are retained even if the original
 	// endpoint/tool request has disappeared. This callback carries admitted proof.

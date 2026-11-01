@@ -92,19 +92,19 @@ func (s *Store) readGlobalWorkCandidates(ctx context.Context) ([]globalWorkCandi
 	return out, nil
 }
 
-func (s *Store) observeDispatch(candidates []globalWorkCandidate, activity globalWorkActivity) (running, holds, uncertain int, operations []seam.ActiveWorkItem) {
+func (s *Store) observeDispatch(candidates []globalWorkCandidate, activity globalWorkActivity) (running, holds, unobserved int, operations []seam.ActiveWorkItem) {
 	operations = make([]seam.ActiveWorkItem, 0, len(candidates))
 	if len(candidates) == 0 {
 		return 0, 0, 0, operations
 	}
 	for _, candidate := range candidates {
 		if activity.failed[candidate.agent] {
-			uncertain++
+			unobserved++
 			continue
 		}
 		snapshot, ok := activity.snapshots[candidate.agent]
 		if !ok || !snapshot.Available || snapshot.Closing {
-			uncertain++
+			unobserved++
 			continue
 		}
 		found := false
@@ -121,16 +121,16 @@ func (s *Store) observeDispatch(candidates []globalWorkCandidate, activity globa
 				running++
 				operations = append(operations, item)
 			default:
-				uncertain++
+				unobserved++
 			}
 			break
 		}
 		if !found {
 			// A retained dispatch without a current activity item is unresolved.
-			uncertain++
+			unobserved++
 		}
 	}
-	return running, holds, uncertain, operations
+	return running, holds, unobserved, operations
 }
 
 // readIndependentDAGHolds counts held DAG runs from their job files.

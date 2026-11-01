@@ -17,10 +17,10 @@ function observation(action: string, result?: LiveControlResult, state?: string)
   if (result?.no_effect || state === 'refused_no_effect') return 'Control refused; no effect recorded.';
   if (result?.acknowledged) return action === 'steer' ? 'Correction acknowledged; behavior is not verified.' : 'Interrupt acknowledged; terminal outcome not yet observed.';
   if (result?.local_cancellation_requested) return 'Cancellation requested; settlement pending.';
-  if (result?.request_handed_off) return state === 'uncertain' ? 'Correction request handoff recorded; its effect is uncertain.' : 'Correction handed to a provider request; behavior is not verified.';
+  if (result?.request_handed_off) return state === 'interrupted' ? 'Correction request handoff recorded; its effect was not observed.' : 'Correction handed to a provider request; behavior is not verified.';
   if (state === 'queued') return 'Correction queued for the next safe boundary.';
   if (result?.issued) return 'Control issued; acknowledgement not observed.';
-  if (state === 'uncertain') return 'Control effect is uncertain. Inspect its retained receipt.';
+  if (state === 'interrupted') return 'Control was interrupted before its effect was observed. Inspect its retained receipt.';
   if (state === 'rejected') return 'Provider rejected the control.';
   return 'Control recorded; effect and terminal outcome are not established.';
 }
@@ -28,12 +28,13 @@ function indicator(target?: LiveControlTarget) {
   if (target?.host) {
     if (['provider_request', 'host_tool_round', 'terminal_response_boundary'].includes(target.host.phase)) return stateFor('running');
     if (['accepted', 'stopping'].includes(target.host.phase)) return stateFor('pending');
-    return stateFor('unknown');
+    return stateFor('unavailable');
   }
   switch (target?.provider.phase) {
     case 'live': return stateFor('running');
     case 'pending_thread': case 'pending_turn': case 'stopping': return stateFor('pending');
-    case 'uncertain': case 'terminal': return stateFor('unknown');
+    case 'failed': return stateFor('failed');
+    case 'terminal': case 'unavailable': return stateFor('unavailable');
     case '': return stateFor('accepted');
     default: return stateFor('unavailable');
   }
@@ -45,7 +46,7 @@ function phaseText(target?: LiveControlTarget): string {
     const queue = count > 0 ? ` ${count} correction${count === 1 ? '' : 's'} queued.` : '';
     const phases: Record<string, string> = { accepted: 'Operation accepted.', provider_request: 'Provider request is running.',
       host_tool_round: 'Worker is running tools.', terminal_response_boundary: 'Worker is finishing a response.',
-      stopping: 'Stop is pending; settlement is not yet established.', terminal: 'Operation has ended.', uncertain: 'Operation state is uncertain.' };
+      stopping: 'Stop is pending; settlement is not yet established.', terminal: 'Operation has ended.' };
     return (phases[target.host.phase] ?? 'Host operation owner is available.') + queue;
   }
   switch (target.provider.phase) {
@@ -54,7 +55,8 @@ function phaseText(target?: LiveControlTarget): string {
     case 'pending_turn': return 'Native turn is pending.';
     case 'stopping': return 'Stop is pending; settlement is not yet established.';
     case 'terminal': return 'Native turn has ended. Read retained receipts for its outcome.';
-    case 'uncertain': return 'Native owner state is uncertain.';
+    case 'failed': return 'Native owner failed; its state was not observed to completion.';
+    case 'unavailable': return 'Native owner is unavailable.';
     default: return 'Host operation owner is available; native controls are unavailable.';
   }
 }
@@ -171,11 +173,11 @@ export function LiveWorkerControls({ client, operationId, label = 'Worker contro
   const stopLocked = entries.some((item) => item.input.action === 'stop' && (item.waiting || item.needsRead));
   const steerLocked = entries.some((item) => item.input.action === 'steer' && (item.waiting || item.needsRead));
   const detachLocked = entries.some((item) => item.input.action === 'detach' && (item.waiting || item.needsRead));
-  const canStop = !terminal && Boolean(target) && !visible.refreshing && !stopLocked && !['terminal', 'stopping', 'uncertain'].includes(phase ?? '');
+  const canStop = !terminal && Boolean(target) && !visible.refreshing && !stopLocked && !['terminal', 'stopping', 'failed', 'unavailable'].includes(phase ?? '');
   const canSteer = !terminal && Boolean(target?.provider.can_steer || target?.host?.can_queue_steer) && !visible.refreshing && !steerLocked && !stopLocked;
   const waiters = target?.foreground_waiters ?? [];
   const selectedWaiter = waiters.find((waiter) => waiter.waiter_id === selectedWaiterId);
-  const canDetach = !terminal && Boolean(target && selectedWaiter) && !visible.refreshing && !detachLocked && !stopLocked && !['terminal', 'uncertain'].includes(phase ?? '');
+  const canDetach = !terminal && Boolean(target && selectedWaiter) && !visible.refreshing && !detachLocked && !stopLocked && !['terminal', 'failed', 'unavailable'].includes(phase ?? '');
   const textBytes = new TextEncoder().encode(text).length;
   return <section className="liveWorkerControls" aria-labelledby={headingId}>
     <div className="liveWorkerControls__heading"><h4 id={headingId}>{label}</h4><StatusIndicator state={indicator(target)} /></div>
