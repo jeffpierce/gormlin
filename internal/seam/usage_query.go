@@ -33,15 +33,15 @@ type UsageSummaryRequest struct {
 }
 
 type UsageTotals struct {
-	Counters         UsageCounters      `json:"counters"`
-	TokenCoverage    UsageTokenCoverage `json:"token_coverage"`
-	Attempts         int                `json:"attempts"`
-	Calls            *int               `json:"calls"`
-	UncertainCalls   int                `json:"uncertain_calls"`
-	EffectAttempts   int                `json:"effect_attempts"`
-	CompleteAttempts int                `json:"complete_attempts"`
-	PartialAttempts  int                `json:"partial_attempts"`
-	UnknownAttempts  int                `json:"unknown_attempts"`
+	Counters           UsageCounters      `json:"counters"`
+	TokenCoverage      UsageTokenCoverage `json:"token_coverage"`
+	Attempts           int                `json:"attempts"`
+	Calls              *int               `json:"calls"`
+	UnmarkedCalls      int                `json:"unmarked_calls"`
+	EffectAttempts     int                `json:"effect_attempts"`
+	CompleteAttempts   int                `json:"complete_attempts"`
+	PartialAttempts    int                `json:"partial_attempts"`
+	UnobservedAttempts int                `json:"unobserved_attempts"`
 }
 
 // Token coverage describes the displayed input/output totals independently
@@ -160,6 +160,23 @@ const (
 	// ContextWindowCappedLongContextPricing is the WindowCapped reason.
 	ContextWindowCappedLongContextPricing = "long_context_pricing_tier"
 )
+
+// Context measurement statuses. Observed and estimated carry usage; the rest
+// say what was seen instead: the request is in flight, the usage read failed,
+// or no measurement was available (Reason names which).
+const (
+	ContextStatusObserved    = "observed"
+	ContextStatusEstimated   = "estimated"
+	ContextStatusPending     = "pending"
+	ContextStatusFailed      = "failed"
+	ContextStatusUnavailable = "unavailable"
+)
+
+// HasUsage reports whether the measurement carries an observed or estimated
+// input count.
+func (m ContextWindowMeasurement) HasUsage() bool {
+	return m.Status == ContextStatusObserved || m.Status == ContextStatusEstimated
+}
 
 type ContextWindowMeasurement struct {
 	// WindowSource names where WindowTokens came from (ContextWindowSource*).

@@ -96,7 +96,7 @@ func thresholdAttr(v *int64) any {
 
 func tokenAttr(v *int64) any {
 	if v == nil {
-		return "unknown"
+		return "unobserved"
 	}
 	return *v
 }
@@ -114,7 +114,7 @@ func componentSources(components []seam.PricingComponent) string {
 
 func bandGap(missing []string) bool {
 	for _, m := range missing {
-		for _, reason := range []string{"long_context_", "context_threshold_unpublished", "context_split_unresolved", "context_band_unknown"} {
+		for _, reason := range []string{"long_context_", "context_threshold_unpublished", "context_split_unresolved", "context_band_unresolved"} {
 			if strings.Contains(m, reason) {
 				return true
 			}

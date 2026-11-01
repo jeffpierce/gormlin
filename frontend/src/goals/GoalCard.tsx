@@ -17,8 +17,8 @@ function budgetSummary(goal: GoalView): string {
   return budgets.map((budget) => {
     const observation = goal.budget_observations.find((item) => item.budget_id === budget.budget_id);
     if (!observation) return `${budget.limit} ${budget.unit} selected · measurement not observed`;
-    const amount = observation.observed_value === null || observation.observed_value === undefined ? 'Unknown' : observation.observed_value;
-    const headroom = observation.state === 'within_limit' && observation.coverage === 'complete' && amount !== 'Unknown' && observation.unit === budget.unit
+    const amount = observation.observed_value === null || observation.observed_value === undefined ? 'Not observed' : observation.observed_value;
+    const headroom = observation.state === 'within_limit' && observation.coverage === 'complete' && amount !== 'Not observed' && observation.unit === budget.unit
       ? subtractDecimal(budget.limit, amount) : null;
     const provenance = budget.basis === 'estimated_api_cost' && observation.observed_value != null && hasOllamaVendor(observation.vendor_ids ?? []) ? ` · ${OLLAMA_RATE_PROVENANCE}` : '';
     return `${amount} ${observation.unit} of ${budget.limit} · ${observation.coverage}${headroom === null ? '' : ` · ${headroom} ${budget.unit} headroom`}${observation.reason ? ` (${observation.reason})` : ''}${provenance}`;

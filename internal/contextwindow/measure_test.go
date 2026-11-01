@@ -71,7 +71,7 @@ func TestMeasureReconcilesPersistedWindowOnlyForExactRouteModel(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			changed := selected
 			mutate(&changed)
-			if got := Measure(ctx, attemptReader{view}, inventory, Target{ConversationID: "conversation", RouteModel: &changed}); got.Status != "unknown" || got.Reason != "selected_route_model_mismatch" {
+			if got := Measure(ctx, attemptReader{view}, inventory, Target{ConversationID: "conversation", RouteModel: &changed}); got.Status != "unavailable" || got.Reason != "selected_route_model_mismatch" {
 				t.Fatalf("changed %s reused request context: %+v", name, got)
 			}
 		})

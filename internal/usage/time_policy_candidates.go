@@ -7,7 +7,7 @@ import (
 )
 
 // timeCandidate keeps the summary focused on attempts that can match the exact
-// lane. Empty (unknown) coordinates remain candidates only when every known
+// lane. Empty (unreported) coordinates remain candidates only when every reported
 // coordinate is consistent with the requested scope; capture reports them as
 // gaps. Attempts that finished before the window or dispatched after it are
 // not candidates.

@@ -125,14 +125,14 @@ func (r *Router) routeUsageSummary(env Envelope, deps Deps, log *slog.Logger) {
 
 func usageTokensForLog(value *int64) any {
 	if value == nil {
-		return "unknown"
+		return "unobserved"
 	}
 	return *value
 }
 
 func usageCountForLog(value *int) any {
 	if value == nil {
-		return "unknown"
+		return "unobserved"
 	}
 	return *value
 }

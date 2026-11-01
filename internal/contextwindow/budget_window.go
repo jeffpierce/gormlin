@@ -8,7 +8,7 @@ import (
 // budgetWindow resolves a measured attempt's raw window through the shared
 // order (contextbudget.ResolveWindow). inventoryLimit is the qualified
 // provider-reported limit, or zero with missing naming why it is absent.
-// A missing provider limit never makes the measurement unknown. The attempt
+// A missing provider limit never leaves the measurement unmeasured. The attempt
 // supplies its configured window and its account's full-input-window opt-in;
 // ApplyContextBudget then projects the settings in force over both.
 func budgetWindow(routeType seam.OpaqueID, modelID string, inventoryLimit int64, providerSource, missing string,

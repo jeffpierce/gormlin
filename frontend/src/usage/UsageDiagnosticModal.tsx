@@ -124,7 +124,7 @@ export function UsageDiagnosticModal({ client, open, onClose, returnFocusRef, qu
     else void load({ ...pageQuery, cursor: undefined, expected_revision: undefined });
   };
   const scopeNotice = (!shared && queryStale) || (shared && ambientStale)
-    ? `This scope is stale; showing its last observed values from ${shown?.as_of ?? 'an unknown time'}.` : null;
+    ? `This scope is stale; showing its last observed values from ${shown?.as_of ?? 'a time the host did not report'}.` : null;
   const comparisonAccounts = accountOptions(ambientReply, shown);
   return <Modal open={open} onClose={onClose} title="Token usage" returnFocusRef={returnFocusRef} initialFocusRef={refreshRef} className="usage-modal" data-density={density}
     headerActions={<><span className="usageDiagnostic__updated">{shown ? `Updated ${new Date(shown.as_of).toLocaleString()}` : 'No observation yet'}</span>

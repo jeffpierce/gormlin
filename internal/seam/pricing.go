@@ -159,8 +159,8 @@ type PricingComponent struct {
 	Coverage        string  `json:"coverage"`
 	Reason          string  `json:"reason,omitempty"`
 	// ContextBand is the price band the request's input size selects
-	// ("short_context", "long_context", "unbanded", "unknown" when the input
-	// count is unknown, "unresolved" when the snapshot publishes no
+	// ("short_context", "long_context", "unbanded", "input_unobserved" when the input
+	// count was not observed, "unresolved" when the snapshot publishes no
 	// threshold). ContextThresholdTokens is the largest input
 	// still billed at the short-context rate. RateSource/RateSourceURL name
 	// the document the applied price came from.

@@ -92,7 +92,7 @@ func (s *Store) observeLocked(id seam.OpaqueID, o seam.UsageObservation, late bo
 		v.Counters = mergeCounters(v.Counters, o.Counters)
 	}
 	if !hasCounters(v.Counters) && !hasCounters(o.Counters) && (o.Last == nil || !hasCounters(*o.Last)) {
-		v.Coverage = "unknown"
+		v.Coverage = "pending" // attempt still in flight; this observation carried no counters
 	}
 	v.EvidenceCount++
 	if v.FirstEvidenceID == "" {

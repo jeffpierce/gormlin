@@ -7,5 +7,5 @@ export function componentQuantity(component: PricingComponent): string {
     const plural = component.units === 1 ? unit : `${unit}s`;
     return `${component.units.toLocaleString()} ${plural}${component.unit_price ? ` at ${component.unit_price} each` : ''}`;
   }
-  return component.observed_tokens === undefined ? 'unknown tokens' : `${component.observed_tokens.toLocaleString()} tokens`;
+  return component.observed_tokens === undefined ? 'tokens not observed' : `${component.observed_tokens.toLocaleString()} tokens`;
 }

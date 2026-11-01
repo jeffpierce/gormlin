@@ -13,12 +13,12 @@ func spendSummaries(attempts []seam.GoalAttemptAccounting, hasUnallocated bool) 
 	return []seam.GoalSpendAccounting{
 		sumEstimateKind("api_equivalent", attempts, hasUnallocated),
 		sumEstimateKind("estimated_api_cost", attempts, hasUnallocated),
-		{Kind: "actual_billed_cost", Coverage: "unknown", Reason: "matching provider billing evidence is not composed", EstimateIDs: []seam.OpaqueID{}},
+		{Kind: "actual_billed_cost", Coverage: "unavailable", Reason: "matching provider billing evidence is not composed", EstimateIDs: []seam.OpaqueID{}},
 	}
 }
 
 func sumEstimateKind(kind string, attempts []seam.GoalAttemptAccounting, hasUnallocated bool) seam.GoalSpendAccounting {
-	out := seam.GoalSpendAccounting{Kind: kind, Coverage: "unknown", EstimateIDs: []seam.OpaqueID{}}
+	out := seam.GoalSpendAccounting{Kind: kind, Coverage: "unavailable", EstimateIDs: []seam.OpaqueID{}}
 	var total big.Rat
 	hasAmount, complete, relevant := false, !hasUnallocated, false
 	allNoEffect := true
@@ -94,7 +94,7 @@ func sumEstimateKind(kind string, attempts []seam.GoalAttemptAccounting, hasUnal
 		return out
 	}
 	if currencyConflict {
-		out.Coverage = "unknown"
+		out.Coverage = "unavailable"
 		out.Reason = "estimate amounts cannot be combined without one exact currency"
 		return out
 	}
@@ -182,7 +182,7 @@ func exactDecimal(value *big.Rat) string {
 }
 
 func (r *Runtime) spendBudgetObservation(ctx context.Context, selected seam.GoalBudget, view seam.GoalView, at time.Time) seam.GoalBudgetObservation {
-	out := seam.GoalBudgetObservation{BudgetID: selected.BudgetID, Basis: selected.Basis, Unit: selected.Unit, State: "unknown", Coverage: "unknown", ObservedAt: at}
+	out := seam.GoalBudgetObservation{BudgetID: selected.BudgetID, Basis: selected.Basis, Unit: selected.Unit, State: "unavailable", Coverage: "unavailable", ObservedAt: at}
 	if selected.Basis == seam.GoalBudgetActualBilledCost {
 		out.Reason = "matching actual provider billing evidence is not composed"
 		return out
@@ -225,7 +225,7 @@ func (r *Runtime) spendBudgetObservation(ctx context.Context, selected seam.Goal
 			out.ObservedValue = spend.ValuedSubtotal
 		}
 		if spend.Currency != "" && spend.Currency != selected.Unit {
-			out.State, out.Coverage, out.Reason = "unknown", "unknown", "estimate currency does not match selected budget unit"
+			out.State, out.Coverage, out.Reason = "unavailable", "unavailable", "estimate currency does not match selected budget unit"
 			return out
 		}
 		if spend.Coverage == "complete" && spend.Amount != nil {

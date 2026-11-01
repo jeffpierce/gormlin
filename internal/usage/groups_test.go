@@ -20,10 +20,10 @@ func TestGroupsRetainAccountLaneAndUnknown(t *testing.T) {
 	if len(out) != 1 || len(out[0].Buckets) != 2 || out[0].Totals.Attempts != 3 || *out[0].Totals.Counters.InputTokens != 6 || out[0].Totals.Counters.OutputTokens != nil {
 		t.Fatalf("group erased attribution or unknown: %+v", out)
 	}
-	if err := g.add(&out, "", seam.UsageAttemptView{Coverage: "unknown"}); err != nil {
+	if err := g.add(&out, "", seam.UsageAttemptView{Coverage: "unavailable"}); err != nil {
 		t.Fatal(err)
 	}
-	if len(out) != 2 || out[1].ID != "" || out[1].Totals.UnknownAttempts != 1 || out[1].Totals.Counters.TotalTokens != nil {
+	if len(out) != 2 || out[1].ID != "" || out[1].Totals.UnobservedAttempts != 1 || out[1].Totals.Counters.TotalTokens != nil {
 		t.Fatal("unknown group fabricated identity/count")
 	}
 	max := int64(math.MaxInt64)

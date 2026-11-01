@@ -10,7 +10,7 @@ import (
 
 // MarkDispatched records the exact provider boundary after possible-effect
 // reservation and before the adapter issues HTTP Do or native turn/start.
-// A missing marker keeps Calls unknown; it is never inferred from attempts.
+// A missing marker leaves Calls unreported and counts the attempt as unmarked; it is never inferred from attempts.
 func (s *Store) MarkDispatched(ctx context.Context, id seam.OpaqueID, at time.Time) error {
 	s.opMu.Lock()
 	defer s.opMu.Unlock()

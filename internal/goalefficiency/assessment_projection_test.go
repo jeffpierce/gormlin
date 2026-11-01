@@ -33,8 +33,8 @@ func TestAssessmentLeavesUnknownCounterUnknown(t *testing.T) {
 	chain, state, _ := terminalSnapshots([]seam.GoalAccountingSnapshot{snapshot}, acceptance)
 	attempts := []seam.GoalAttemptAccounting{{Membership: seam.GoalUsageMembership{AttemptID: "attempt-unknown"}, Coverage: "complete"}}
 	result := tokenAttemptResult(&seam.GoalEfficiencyTokenBaseline{Metric: "total_tokens", Value: "1"}, attempts, chain, state, "", true)
-	if result.State != "unknown" || result.Observed != nil || result.Ratio != nil {
-		t.Fatalf("unknown counter was converted: %#v", result)
+	if result.State != "unavailable" || result.Observed != nil || result.Ratio != nil {
+		t.Fatalf("unavailable counter was converted: %#v", result)
 	}
 }
 
@@ -46,7 +46,7 @@ func TestAssessmentRejectsDisconnectedSnapshotCycle(t *testing.T) {
 	cycleA := seam.GoalAccountingSnapshot{SnapshotID: "cycle-a", GoalID: accepted.GoalID, GoalRevision: 2, CompletionReceiptID: accepted.CompletionReceiptID, PreviousSnapshotID: "cycle-b", State: "settled"}
 	cycleB := seam.GoalAccountingSnapshot{SnapshotID: "cycle-b", GoalID: accepted.GoalID, GoalRevision: 2, CompletionReceiptID: accepted.CompletionReceiptID, PreviousSnapshotID: "cycle-a", State: "settled"}
 	_, state, _ := terminalSnapshots([]seam.GoalAccountingSnapshot{root, cycleA, cycleB}, accepted)
-	if state != "unknown" {
-		t.Fatalf("snapshot lineage state = %q, want unknown for disconnected cycle", state)
+	if state != "unavailable" {
+		t.Fatalf("snapshot lineage state = %q, want unavailable for disconnected cycle", state)
 	}
 }

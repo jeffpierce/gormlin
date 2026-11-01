@@ -61,7 +61,7 @@ func (a *ManagedAdapter) CompactContext(ctx context.Context, req seam.DispatchRe
 		return result, nil
 	}
 	callbacks := req.Continuation.NativeCompaction
-	if callbacks == nil || callbacks.BeforeIssue == nil || callbacks.Refused == nil || callbacks.Unknown == nil || callbacks.Confirmed == nil {
+	if callbacks == nil || callbacks.BeforeIssue == nil || callbacks.Refused == nil || callbacks.Interrupted == nil || callbacks.Confirmed == nil {
 		return result, managedFailure("context_compaction_host_callbacks_missing")
 	}
 	if err := issueNativeCompaction(ctx, callbacks, effective, func() error {
@@ -71,8 +71,8 @@ func (a *ManagedAdapter) CompactContext(ctx context.Context, req seam.DispatchRe
 	}
 	observation, err := awaitNativeCompaction(ctx, source, process.Notifications(), process.Done(), process.Failure)
 	if err != nil {
-		if retainErr := callbacks.Unknown(ctx, nativeCompactionCause("terminal_unobserved", err)); retainErr != nil {
-			err = errors.Join(err, fmt.Errorf("retain uncertain native compaction outcome: %w", retainErr))
+		if retainErr := callbacks.Interrupted(ctx, nativeCompactionCause("terminal_unobserved", err)); retainErr != nil {
+			err = errors.Join(err, fmt.Errorf("retain interrupted native compaction outcome: %w", retainErr))
 		}
 		return result, err
 	}
@@ -85,19 +85,19 @@ func (a *ManagedAdapter) CompactContext(ctx context.Context, req seam.DispatchRe
 
 func issueNativeCompaction(ctx context.Context, callbacks *seam.NativeContextCompactionCallbacks,
 	decision seam.ContinuationDecision, send func() error) error {
-	if callbacks == nil || callbacks.BeforeIssue == nil || callbacks.Refused == nil || callbacks.Unknown == nil || send == nil {
+	if callbacks == nil || callbacks.BeforeIssue == nil || callbacks.Refused == nil || callbacks.Interrupted == nil || send == nil {
 		return managedFailure("context_compaction_host_callbacks_missing")
 	}
 	if err := callbacks.BeforeIssue(ctx, decision); err != nil {
 		return fmt.Errorf("codex: native compaction intent was not retained; RPC not sent: %w", err)
 	}
 	if err := send(); err != nil {
-		state, cause := callbacks.Unknown, nativeCompactionCause("rpc_effect_uncertain", err)
+		state, cause := callbacks.Interrupted, nativeCompactionCause("rpc_outcome_unobserved", err)
 		message := "thread/compact/start failed"
 		if managedbroker.DefinitiveRefusal(err) {
 			state, cause = callbacks.Refused, nativeCompactionCause("rpc_refused", err)
 		} else {
-			message = "thread/compact/start outcome is uncertain"
+			message = "thread/compact/start outcome was not observed"
 		}
 		if retainErr := state(ctx, cause); retainErr != nil {
 			err = errors.Join(err, fmt.Errorf("retain native compaction outcome: %w", retainErr))

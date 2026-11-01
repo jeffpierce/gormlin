@@ -12,7 +12,7 @@ import (
 //
 // The receipt is durable evidence, not a billing assertion. It records
 // intended and observed billing separately; a missing provider billing signal
-// remains unknown (wire-contract.v1.md:136).
+// is recorded as unavailable (wire-contract.v1.md:136).
 type Receipt struct {
 	NativeCatalogRefresh *NativeCatalogRefreshRef `json:"native_catalog_refresh,omitempty"`
 	AgentDefinition      *AcceptedAgentDefinition `json:"accepted_agent_definition,omitempty"`
@@ -91,7 +91,7 @@ type Usage struct {
 }
 
 // Billing separates intent from observation. IntendedLane is not proof of
-// observed billing, and "unknown" is a valid ObservedClassification
+// observed billing, and "unavailable" is the ObservedClassification when no provider billing signal is observed
 // (wire-contract.v1.md:128, 136).
 type Billing struct {
 	BillingLaneID          string     `json:"billing_lane_id,omitempty"`

@@ -10,18 +10,18 @@ import (
 // complete input count when the latest attempt cannot be measured exactly.
 const estimateLookback = 6
 
-// estimateAcrossModels turns three specific unknowns into a labelled estimate:
+// estimateAcrossModels turns three specific gaps into a labelled estimate:
 // the latest attempt used a different route/model, reported no complete input
 // count, or is still running with no earlier request on this target measured.
 // Occupancy is the newest complete request_cumulative input count
 // in the conversation (any model); the window is the TARGET model's window
 // from the shared resolution order, or the window the latest attempt on that
 // route model reported it ran with (latestReportedWindow). Anything else stays
-// the original unknown.
+// the original unmeasured reading.
 func estimateAcrossModels(ctx context.Context, reader seam.UsageContextReader, inventory Inventory,
-	target Target, unknown seam.ContextWindowMeasurement, latest *seam.UsageAttemptView) seam.ContextWindowMeasurement {
+	target Target, unmeasured seam.ContextWindowMeasurement, latest *seam.UsageAttemptView) seam.ContextWindowMeasurement {
 	reason := ""
-	switch unknown.Reason {
+	switch unmeasured.Reason {
 	case "selected_route_model_mismatch":
 		reason = "cross_model_estimate"
 	case "request_usage_unavailable":
@@ -29,15 +29,15 @@ func estimateAcrossModels(ctx context.Context, reader seam.UsageContextReader, i
 	case "request_in_progress":
 		reason = "in_progress_estimate"
 	default:
-		return unknown
+		return unmeasured
 	}
 	recent, ok := reader.(seam.UsageRecentContextReader)
 	if !ok || target.RouteModel == nil || !target.RouteModel.Complete() || target.RouteModel.ExplicitUnverified {
-		return unknown
+		return unmeasured
 	}
 	views, err := recent.RecentConversationAttempts(ctx, target.ConversationID, estimateLookback)
 	if err != nil {
-		return unknown
+		return unmeasured
 	}
 	reportedEvidence := latestReportedWindowEvidence(target, latest, views)
 	reported := reportedEvidence.window
@@ -75,5 +75,5 @@ func estimateAcrossModels(ctx context.Context, reader seam.UsageContextReader, i
 		window.Apply(&m)
 		return m
 	}
-	return unknown
+	return unmeasured
 }

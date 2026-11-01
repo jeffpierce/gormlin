@@ -117,8 +117,8 @@ function totals(value: unknown, label: string): UsageTotals {
   const row = record(value, label);
   return {
     token_coverage: parseUsageTokenCoverage(row.token_coverage, `${label}.token_coverage`),
-    counters: counters(row.counters, `${label}.counters`), attempts: integer(row.attempts, `${label}.attempts`), calls: row.calls === undefined ? null : nullableInteger(row.calls, `${label}.calls`), uncertain_calls: row.uncertain_calls === undefined ? 0 : integer(row.uncertain_calls, `${label}.uncertain_calls`), effect_attempts: integer(row.effect_attempts, `${label}.effect_attempts`),
-    complete_attempts: integer(row.complete_attempts, `${label}.complete_attempts`), partial_attempts: integer(row.partial_attempts, `${label}.partial_attempts`), unknown_attempts: integer(row.unknown_attempts, `${label}.unknown_attempts`),
+    counters: counters(row.counters, `${label}.counters`), attempts: integer(row.attempts, `${label}.attempts`), calls: row.calls === undefined ? null : nullableInteger(row.calls, `${label}.calls`), unmarked_calls: row.unmarked_calls === undefined ? 0 : integer(row.unmarked_calls, `${label}.unmarked_calls`), effect_attempts: integer(row.effect_attempts, `${label}.effect_attempts`),
+    complete_attempts: integer(row.complete_attempts, `${label}.complete_attempts`), partial_attempts: integer(row.partial_attempts, `${label}.partial_attempts`), unobserved_attempts: integer(row.unobserved_attempts, `${label}.unobserved_attempts`),
   };
 }
 function group(value: unknown, index: number): UsageGroup {
@@ -176,7 +176,7 @@ function typedError(value: unknown): UsageTypedError {
 }
 function emptyTotals(): UsageTotals {
   const unknown = { input_tokens: null, output_tokens: null, cache_read_tokens: null, cache_write_tokens: null, reasoning_tokens: null, total_tokens: null };
-  return { counters: unknown, attempts: 0, calls: 0, uncertain_calls: 0, effect_attempts: 0, complete_attempts: 0, partial_attempts: 0, unknown_attempts: 0 };
+  return { counters: unknown, attempts: 0, calls: 0, unmarked_calls: 0, effect_attempts: 0, complete_attempts: 0, partial_attempts: 0, unobserved_attempts: 0 };
 }
 function parse(value: unknown): UsageSummaryReply {
   const row = record(value, 'summary');
@@ -185,7 +185,7 @@ function parse(value: unknown): UsageSummaryReply {
     // Error replies may intentionally omit the success projection. Keep the
     // partial object private to the UI's error branch; never render defaults
     // as observed zero usage.
-    return { calendar_date: '', calendar_timezone: '', providers: [], agents: [], sessions: [], live: { as_of: '', scope: '', active_sessions: null, active_operations: null, selected_binding: null, selected_metadata: null, reason: '' }, context_window: { status: 'unknown', reason: 'query_failed', input_tokens: null, window_tokens: null, usable_tokens: null, reserve_tokens: null }, revision: '', as_of: '', window_start: '', window_end: '', timezone: '', filter: {}, totals: emptyTotals(), buckets: [], attempts: [], next_cursor: '', error };
+    return { calendar_date: '', calendar_timezone: '', providers: [], agents: [], sessions: [], live: { as_of: '', scope: '', active_sessions: null, active_operations: null, selected_binding: null, selected_metadata: null, reason: '' }, context_window: { status: 'failed', reason: 'query_failed', input_tokens: null, window_tokens: null, usable_tokens: null, reserve_tokens: null }, revision: '', as_of: '', window_start: '', window_end: '', timezone: '', filter: {}, totals: emptyTotals(), buckets: [], attempts: [], next_cursor: '', error };
   }
   const attempts = (Array.isArray(row.attempts) ? row.attempts : (() => { throw new Error('Malformed usage attempts.'); })()).map(attempt);
   const pageValuation = row.valuation === undefined || row.valuation === null

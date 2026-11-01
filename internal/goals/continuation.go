@@ -69,18 +69,18 @@ func (s *Store) EvaluateGoalBoundary(ctx context.Context, obs seam.GoalContinuat
 	case state != seam.GoalActive:
 		decision.Outcome, decision.Reason = seam.GoalBoundaryNotActive, string(state)
 	case target.ChainState == "unavailable":
-		decision.Outcome, decision.Reason = seam.GoalBoundaryUnknown, "target_chain_unavailable"
+		decision.Outcome, decision.Reason = seam.GoalBoundaryCoverageUnavailable, "target_chain_unavailable"
 		blocker = &seam.GoalBlocker{Kind: "target_chain_unavailable", Cause: target.ChainReason, MissingCoverage: []string{"controlled compaction successor chain"}}
 		state = seam.GoalBlocked
 	case blocker != nil:
-		decision.Outcome, decision.Reason = seam.GoalBoundaryUnknown, blocker.Kind
+		decision.Outcome, decision.Reason = seam.GoalBoundaryCoverageUnavailable, blocker.Kind
 		state = seam.GoalBlocked
 	default:
-		unknown, exhausted := evaluateBudgets(spec.Budgets, obs.Budgets)
+		unmeasured, exhausted := evaluateBudgets(spec.Budgets, obs.Budgets)
 		switch {
-		case unknown != "":
-			decision.Outcome, decision.Reason = seam.GoalBoundaryUnknown, "budget_measurement_unknown"
-			blocker = &seam.GoalBlocker{Kind: "budget_measurement_unknown", Cause: "The selected budget cannot be measured with the available evidence.", MissingCoverage: []string{unknown}}
+		case unmeasured != "":
+			decision.Outcome, decision.Reason = seam.GoalBoundaryCoverageUnavailable, "budget_measurement_unavailable"
+			blocker = &seam.GoalBlocker{Kind: "budget_measurement_unavailable", Cause: "The selected budget cannot be measured with the available evidence.", MissingCoverage: []string{unmeasured}}
 			state = seam.GoalBlocked
 		case exhausted:
 			decision.Outcome, decision.Reason = seam.GoalBoundaryNotActive, "budget_exhausted"

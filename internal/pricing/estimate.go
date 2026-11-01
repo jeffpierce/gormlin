@@ -120,7 +120,7 @@ func (s *Store) saveEstimate(ctx context.Context, request seam.PricingEstimateRe
 	}
 	now := time.Now().UTC()
 	calc := calculate(request, snapshot)
-	coverage := "unknown"
+	coverage := "unpriced"
 	if calc.complete {
 		coverage = "complete"
 	} else if calc.subtotal != nil {

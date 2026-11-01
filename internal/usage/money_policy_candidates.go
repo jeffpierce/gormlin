@@ -10,7 +10,7 @@ const moneyPolicyCandidateLimit = 10000
 
 // moneyCandidate narrows the book to attempts whose known coordinates are
 // compatible with this exact lane and whose admission lies in the rule window.
-// Unknown (empty) coordinates stay candidates so capture can report them.
+// Unreported (empty) coordinates stay candidates so capture can report them.
 func moneyCandidate(a seam.UsageAttribution, q seam.MoneyPolicyQuery, effectiveEnd time.Time) bool {
 	s := q.Scope
 	if a.AdmittedAt.Before(q.WindowStart) || !a.AdmittedAt.Before(effectiveEnd) {

@@ -33,7 +33,7 @@ export function DAGJobsCostCoverage({ client, attempt }: DAGJobsCostCoverageProp
     {reply && <dl className="dagJobs__facts">
       <dt>Tokens</dt><dd>{totals?.counters.total_tokens ?? 'not observed'}</dd>
       <dt>Cost</dt><dd>{amount ?? 'not observed'}</dd>
-      <dt>Attempts</dt><dd>{totals ? `${totals.attempts} · ${totals.complete_attempts} complete · ${totals.partial_attempts} partial · ${totals.unknown_attempts} unknown` : 'not observed'}</dd>
+      <dt>Attempts</dt><dd>{totals ? `${totals.attempts} · ${totals.complete_attempts} complete · ${totals.partial_attempts} partial · ${totals.unobserved_attempts} unobserved` : 'not observed'}</dd>
     </dl>}
   </section>;
 }

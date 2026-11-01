@@ -50,7 +50,7 @@ func (s *Store) timePolicyDecisionWithAuthorization(ctx context.Context, a seam.
 
 	_, timeRules, _, overrideRevisions, authorizationReason := overlayPolicyAuthorization(a, snapshot.Config.RequestLimits, snapshot.Config.TimeLimits, snapshot.Config.MoneyLimits, auth)
 	now := a.AdmittedAt.UTC()
-	var firstEnabled, firstDisabled, uncertain *seam.TimeLimitRule
+	var firstEnabled, firstDisabled, inapplicable *seam.TimeLimitRule
 	var selected *seam.TimeLimitRule
 	matched, disabled, enabled, inactive, invalid := false, false, false, false, false
 	for i := range timeRules {
@@ -73,14 +73,14 @@ func (s *Store) timePolicyDecisionWithAuthorization(ctx context.Context, a seam.
 			firstEnabled = &copyRule
 		}
 		// Disabled rules and enabled rules with a valid window that does not
-		// cover this admission cannot make the current applicable rule unknown.
-		// Malformed windows remain uncertain because their applicability cannot
+		// cover this admission cannot make the current applicable rule unestablished.
+		// Malformed windows leave the rule unestablished because their applicability cannot
 		// be established from the accepted snapshot.
 		if !rule.WindowStart.Before(rule.WindowEnd) {
 			invalid = true
-			if uncertain == nil {
+			if inapplicable == nil {
 				copyRule := rule
-				uncertain = &copyRule
+				inapplicable = &copyRule
 			}
 			continue
 		}
@@ -89,25 +89,25 @@ func (s *Store) timePolicyDecisionWithAuthorization(ctx context.Context, a seam.
 		}
 		if rule.InactiveReason != "" {
 			inactive = true
-			if uncertain == nil {
+			if inapplicable == nil {
 				copyRule := rule
-				uncertain = &copyRule
+				inapplicable = &copyRule
 			}
 			continue
 		}
 		if rule.PolicyID == "" || rule.LimitMilliseconds < 0 {
 			invalid = true
-			if uncertain == nil {
+			if inapplicable == nil {
 				copyRule := rule
-				uncertain = &copyRule
+				inapplicable = &copyRule
 			}
 			continue
 		}
 		if selected != nil {
 			invalid = true
-			if uncertain == nil {
+			if inapplicable == nil {
 				copyRule := rule
-				uncertain = &copyRule
+				inapplicable = &copyRule
 			}
 			continue
 		}
@@ -116,9 +116,9 @@ func (s *Store) timePolicyDecisionWithAuthorization(ctx context.Context, a seam.
 	}
 	if inactive || invalid {
 		d.Reason = "inactive_or_invalid_exact_rule"
-		if uncertain != nil {
-			d.Rule, d.PolicyID = cloneTimeLimitRule(uncertain), uncertain.PolicyID
-			d.ConfigRevision = authorizedRuleRevision(overrideRevisions, true, uncertain.PolicyID, a.ConfigRevision)
+		if inapplicable != nil {
+			d.Rule, d.PolicyID = cloneTimeLimitRule(inapplicable), inapplicable.PolicyID
+			d.ConfigRevision = authorizedRuleRevision(overrideRevisions, true, inapplicable.PolicyID, a.ConfigRevision)
 		}
 		return markUnavailable(d.Reason, nil)
 	}

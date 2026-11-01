@@ -14,33 +14,45 @@ type Inventory interface {
 
 type Target = seam.ContextWindowTarget
 
-func Unknown(conversationID seam.OpaqueID, reason string) seam.ContextWindowMeasurement {
-	return seam.ContextWindowMeasurement{Status: "unknown", Reason: reason, ConversationID: conversationID}
+// Unavailable is a measurement that could not be made: no usage source, no
+// observed request or evidence that does not match the target. Reason names it.
+func Unavailable(conversationID seam.OpaqueID, reason string) seam.ContextWindowMeasurement {
+	return seam.ContextWindowMeasurement{Status: seam.ContextStatusUnavailable, Reason: reason, ConversationID: conversationID}
+}
+
+// Failed is a measurement whose usage read returned an error.
+func Failed(conversationID seam.OpaqueID, reason string) seam.ContextWindowMeasurement {
+	return seam.ContextWindowMeasurement{Status: seam.ContextStatusFailed, Reason: reason, ConversationID: conversationID}
+}
+
+// Pending is a measurement whose request is still in flight.
+func Pending(conversationID seam.OpaqueID, reason string) seam.ContextWindowMeasurement {
+	return seam.ContextWindowMeasurement{Status: seam.ContextStatusPending, Reason: reason, ConversationID: conversationID}
 }
 
 // Measure joins provider usage with the shared window resolution order. Both
 // the Chat meter and next-turn keyframe consume this read. A missing provider
-// limit never makes context unknown: the window falls through vendor docs,
+// limit never leaves the context unmeasured: the window falls through vendor docs,
 // the operator's setting and Gormlin's default, and says which it used.
 func Measure(ctx context.Context, reader seam.UsageContextReader, inventory Inventory, target Target) seam.ContextWindowMeasurement {
-	unknown := func(reason string) seam.ContextWindowMeasurement { return Unknown(target.ConversationID, reason) }
+	unavailable := func(reason string) seam.ContextWindowMeasurement { return Unavailable(target.ConversationID, reason) }
 	if target.ConversationID == "" {
-		return unknown("conversation_not_selected")
+		return unavailable("conversation_not_selected")
 	}
 	if reader == nil {
-		return unknown("usage_reader_unavailable")
+		return unavailable("usage_reader_unavailable")
 	}
 	view, err := reader.LatestConversationAttempt(ctx, target.ConversationID)
 	if err != nil {
-		return unknown("usage_read_failed")
+		return Failed(target.ConversationID, "usage_read_failed")
 	}
 	if view == nil {
-		return unknown("no_request_observed")
+		return unavailable("no_request_observed")
 	}
 	measurement := measureAttempt(ctx, reader, inventory, target, view)
 	if view.FinishedAt == nil && measurement.Status != "observed" {
 		pending := retainPendingMeasurement(ctx, reader, inventory, target, view)
-		if pending.Status != "unknown" || pending.Reason != "request_in_progress" {
+		if pending.Status != seam.ContextStatusPending || pending.Reason != "request_in_progress" {
 			return pending
 		}
 		// No earlier request on this target measured (e.g. the model was just
@@ -52,7 +64,7 @@ func Measure(ctx context.Context, reader seam.UsageContextReader, inventory Inve
 		}
 		return estimate
 	}
-	if measurement.Status == "unknown" {
+	if !measurement.HasUsage() {
 		return estimateAcrossModels(ctx, reader, inventory, target, measurement, view)
 	}
 	return measurement
@@ -60,10 +72,10 @@ func Measure(ctx context.Context, reader seam.UsageContextReader, inventory Inve
 
 func measureAttempt(ctx context.Context, reader seam.UsageContextReader, inventory Inventory,
 	target Target, view *seam.UsageAttemptView) seam.ContextWindowMeasurement {
-	unknown := func(reason string) seam.ContextWindowMeasurement { return Unknown(target.ConversationID, reason) }
+	unavailable := func(reason string) seam.ContextWindowMeasurement { return Unavailable(target.ConversationID, reason) }
 	a := view.Attribution
 	if a.ConversationID != target.ConversationID {
-		return unknown("conversation_mismatch")
+		return unavailable("conversation_mismatch")
 	}
 	if view.LastObservation != nil && view.LastObservation.Scope == "thread_cumulative" {
 		return measureNativeTurn(view, target)
@@ -71,7 +83,7 @@ func measureAttempt(ctx context.Context, reader seam.UsageContextReader, invento
 	if view.LastObservation == nil || view.LastObservation.Scope != "request_cumulative" ||
 		view.LastObservation.Counters.InputTokens == nil ||
 		*view.LastObservation.Counters.InputTokens < 0 || !view.LastObservation.Complete {
-		return unknown("request_usage_unavailable")
+		return unavailable("request_usage_unavailable")
 	}
 	var inventoryLimit int64
 	var observationID, routeType, windowAttemptID seam.OpaqueID
@@ -83,7 +95,7 @@ func measureAttempt(ctx context.Context, reader seam.UsageContextReader, invento
 		if !choice.Complete() || choice.ExplicitUnverified || a.SelectedRouteModel == nil ||
 			a.SelectedBinding.ModelBindingID != "" ||
 			!seam.SameRouteModelSelection(a.SelectedRouteModel.RouteModelIntent, *choice) {
-			return unknown("selected_route_model_mismatch")
+			return unavailable("selected_route_model_mismatch")
 		}
 		modelID, routeType = choice.VendorModelID, choice.RouteTypeID
 		evidence, reason := resolveModelWindow(ctx, reader, inventory, view, *choice)
@@ -98,7 +110,7 @@ func measureAttempt(ctx context.Context, reader seam.UsageContextReader, invento
 	} else {
 		if target.Binding == nil || target.Binding.ModelBindingID == "" ||
 			a.SelectedBinding != *target.Binding || a.SelectedRouteModel != nil {
-			return unknown("selected_binding_mismatch")
+			return unavailable("selected_binding_mismatch")
 		}
 		modelID, routeType = target.Binding.VendorModelID, target.Binding.RouteTypeID
 		inventoryLimit, observationID, missing = bindingInventoryLimit(ctx, inventory, *target.Binding, a)
@@ -118,7 +130,7 @@ func measureAttempt(ctx context.Context, reader seam.UsageContextReader, invento
 	}
 	observed := view.LastObservation.ObservedAt
 	if observed.IsZero() {
-		return unknown("observation_time_unavailable")
+		return unavailable("observation_time_unavailable")
 	}
 	// Input above the window is still an observation: that source's limit was
 	// too generous, and automatic compaction must see the over-full context.

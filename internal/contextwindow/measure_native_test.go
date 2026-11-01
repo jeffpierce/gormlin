@@ -61,7 +61,7 @@ func TestMeasureNativeWindowRequiresSameCurrentTurn(t *testing.T) {
 	}
 	missingEvent := view
 	missingEvent.LastObservationID = ""
-	if got := Measure(context.Background(), attemptReader{missingEvent}, nil, target); got.Status != "unknown" {
+	if got := Measure(context.Background(), attemptReader{missingEvent}, nil, target); got.Status != "unavailable" {
 		t.Fatalf("native measurement without retained provider event identity was accepted: %+v", got)
 	}
 	view.Attribution.ReplyMaxTokens = 200000
@@ -83,7 +83,7 @@ func TestMeasureNativeWindowRequiresSameCurrentTurn(t *testing.T) {
 	badTurn := view
 	badTurn.LastObservation = cloneObservation(view.LastObservation)
 	badTurn.LastObservation.ProviderSession = &seam.ProviderSession{ProviderSessionID: "thread-a", ProviderTurnID: "older-turn"}
-	if got := Measure(context.Background(), attemptReader{badTurn}, nil, target); got.Status != "unknown" {
+	if got := Measure(context.Background(), attemptReader{badTurn}, nil, target); got.Status != "unavailable" {
 		t.Fatalf("different turn supplied a denominator: %+v", got)
 	}
 	missing := view
@@ -109,12 +109,12 @@ func TestMeasureNativeWindowRequiresSameCurrentTurn(t *testing.T) {
 	}
 	changedModel := refreshed
 	changedModel.VendorModelID = "other-model"
-	if got := Measure(context.Background(), attemptReader{view}, nil, Target{ConversationID: "conversation", RouteModel: &changedModel}); got.Status != "unknown" {
+	if got := Measure(context.Background(), attemptReader{view}, nil, Target{ConversationID: "conversation", RouteModel: &changedModel}); got.Status != "unavailable" {
 		t.Fatalf("different model inherited a historical native meter: %+v", got)
 	}
 	changedCredential := refreshed
 	changedCredential.CredentialReference = "other-reference"
-	if got := Measure(context.Background(), attemptReader{view}, nil, Target{ConversationID: "conversation", RouteModel: &changedCredential}); got.Status != "unknown" {
+	if got := Measure(context.Background(), attemptReader{view}, nil, Target{ConversationID: "conversation", RouteModel: &changedCredential}); got.Status != "unavailable" {
 		t.Fatalf("different credential reference inherited a native meter: %+v", got)
 	}
 }

@@ -2,10 +2,14 @@ package message
 
 import (
 	"errors"
+	"reflect"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// typedCauseType names the cause of err: the typed error's underlying cause
+// type or code, otherwise the Go type of the error itself (bounded). A nil
+// error has no cause and yields "".
 func typedCauseType(err error) string {
 	var typed seam.TypedError
 	if errors.As(err, &typed) {
@@ -14,7 +18,20 @@ func typedCauseType(err error) string {
 		}
 		return string(typed.Code)
 	}
-	return "unknown"
+	if err == nil {
+		return ""
+	}
+	name := reflect.TypeOf(err).String()
+	if len(name) > 64 {
+		name = name[:64]
+	}
+	return name
+}
+
+// isTypedError reports whether err carries a seam.TypedError.
+func isTypedError(err error) bool {
+	var typed seam.TypedError
+	return errors.As(err, &typed)
 }
 
 // wireOutcomeFor maps a typed error's code to the Result/Receipt outcome
@@ -35,14 +52,13 @@ func wireOutcomeFor(code seam.Code) seam.Outcome {
 	}
 }
 
-// unknownBilling is the F01 billing fact: no provider billing signal is
-// observed this phase, so observed_classification is always "unknown" with
-// evidence_kind stating why (wire-contract.v1.md's receipt table, "unknown is
-// a valid value").
-func unknownBilling() seam.Billing {
+// unobservedBilling is the F01 billing fact: no provider billing signal is
+// observed this phase, so observed_classification is always "unavailable" with
+// evidence_kind stating why (wire-contract.v1.md's receipt table).
+func unobservedBilling() seam.Billing {
 	return seam.Billing{
 		IntendedLane:           "",
-		ObservedClassification: "unknown",
+		ObservedClassification: "unavailable",
 		EvidenceKind:           "F01 does not observe a provider billing signal; no billing capability is implemented this phase.",
 	}
 }

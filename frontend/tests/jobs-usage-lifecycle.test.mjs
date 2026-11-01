@@ -12,7 +12,7 @@ const scope = { conversationId: '2c5bdb13318d7accdcbff3951adf9251', since: '2026
   lifecycle: '598869bfe29a95e151c92680b6cc1a35:335d1c8eba4659fba38a8ed82ae4c129:running', active: true };
 function reply(attempts = 0, pending = 0, tokens = null) {
   return { as_of: '2026-10-18T10:39:56.038901Z', totals: { attempts, complete_attempts: attempts - pending, partial_attempts: 0,
-    unknown_attempts: pending, token_coverage: { input_gap_attempts: 0, output_gap_attempts: 0, pending_attempts: pending },
+    unobserved_attempts: pending, token_coverage: { input_gap_attempts: 0, output_gap_attempts: 0, pending_attempts: pending },
     counters: { input_tokens: tokens === null ? null : tokens === 0 ? 0 : 12970, output_tokens: tokens === null ? null : tokens === 0 ? 0 : 942, total_tokens: tokens } },
     attempts: attempts ? [{ attribution: { attempt_id: '15dd338ca745b5721c42ab16b08ff7b0', operation_id: '335d1c8eba4659fba38a8ed82ae4c129' },
       finished_at: pending ? null : '2026-10-18T10:39:56.038901Z' }] : [], buckets: [] };
@@ -33,7 +33,7 @@ test('selected running Jobs attempt refreshes to settled usage without a task re
   assert.deepEqual(h.requests[0].query, { filter: { conversation_id: scope.conversationId }, window_start: scope.since,
     window_end: '2026-10-18T10:39:40.326Z', limit: 25 });
   h.requests[0].resolve(reply()); await flush();
-  assert.equal(jobsUsageCoverageState(h.latest()), 'unknown');
+  assert.equal(jobsUsageCoverageState(h.latest()), 'no-data');
   await h.advance(5000); assert.equal(h.requests.length, 2);
   h.reader.update({ ...scope, active: false, lifecycle: scope.lifecycle.replace('running', 'completed:ffe13cd66745641b93cf9784ed2aeec9') });
   assert.equal(h.requests.length, 2, 'terminal invalidation waits behind the outstanding active read');
@@ -57,7 +57,7 @@ test('terminal follow-through catches late usage, then stops even if a final obs
     if (index < 3) await h.advance(5000);
   }
   assert.equal(h.requests.length, 4); assert.equal(h.timers.size, 0);
-  assert.equal(jobsUsageCoverageState(h.latest()), 'unknown');
+  assert.equal(jobsUsageCoverageState(h.latest()), 'no-data');
   h.reader.dispose();
   const late = harness(); late.reader.update({ ...scope, active: false, lifecycle: 'completed' });
   late.requests[0].resolve(reply(1, 1)); await flush(); await late.advance(5000);

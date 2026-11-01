@@ -120,7 +120,7 @@ func (s *Store) beginAttempt(ctx context.Context, a seam.UsageAttribution, prepa
 		"account_id", scope.AccountID, "route_instance_id", scope.RouteInstanceID,
 		"vendor_model_id", scope.VendorModelID, "execution_mode", scope.ExecutionMode,
 		"model_binding_id", scope.ModelBindingID, "billing_lane_id", scope.BillingLaneID)
-	v := seam.UsageAttemptView{Attribution: a, Outcome: "admitted", Coverage: "unknown", Reason: "no_provider_usage_observed", UsageEvidenceClass: "unknown", ProviderSession: a.ProviderSession, PolicyDecision: &decision, TimePolicyDecision: timeDecision}
+	v := seam.UsageAttemptView{Attribution: a, Outcome: "admitted", Coverage: "pending", Reason: "no_provider_usage_observed", UsageEvidenceClass: "pending", ProviderSession: a.ProviderSession, PolicyDecision: &decision, TimePolicyDecision: timeDecision}
 	v.PolicyAuthorization = authorization
 	v.MoneyPolicyDecision = moneyDecision
 	if held {

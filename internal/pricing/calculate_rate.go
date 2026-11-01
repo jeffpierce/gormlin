@@ -15,8 +15,8 @@ const (
 // selectRate returns the one published rate for the category in the
 // request's band, or the named reason no price applies.
 func selectRate(request seam.PricingEstimateRequest, snapshot *seam.PricingSnapshot, category string, band requestBand) (*seam.PricingRate, string) {
-	if band.name == bandUnknown {
-		return nil, "context_band_unknown_input_tokens_unknown"
+	if band.name == bandInputUnobserved {
+		return nil, "context_band_unresolved_input_tokens_unobserved"
 	}
 	var total int64
 	if request.Counters.InputTokens != nil {

@@ -4,7 +4,7 @@ import { OLLAMA_RATE_PROVENANCE } from './usageOllamaProvenance';
 
 const planNames: Record<PlanCreditProjection['plan'], string> = { pro: 'Pro', max: 'Max', team: 'Team', custom: 'Custom' };
 export const planCreditMoneyText = (value: string): string => {
-  if (!isFiniteMoneyDecimal(value)) return 'unknown';
+  if (!isFiniteMoneyDecimal(value)) return 'not reported';
   const [wholeText, fraction = ''] = value.split('.');
   let whole = BigInt(wholeText);
   let cents = BigInt((fraction + '00').slice(0, 2));

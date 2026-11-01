@@ -9,7 +9,7 @@ import (
 )
 
 // AttemptsByID reads the already-normalized per-attempt accounting projection.
-// Unrequested and unknown IDs are simply absent.
+// Unrequested and unresolved IDs are simply absent.
 func (s *Store) AttemptsByID(ctx context.Context, ids []seam.OpaqueID) ([]seam.UsageAttemptView, error) {
 	seen := make(map[seam.OpaqueID]struct{}, len(ids))
 	result := make([]seam.UsageAttemptView, 0, len(ids))

@@ -62,9 +62,6 @@ func fetchDocument(ctx context.Context, client *http.Client, source, mediaType s
 }
 
 func safeNetCause(err error) string {
-	if err == nil {
-		return "unknown"
-	}
 	text := strings.ToLower(err.Error())
 	switch {
 	case strings.Contains(text, "timeout"):

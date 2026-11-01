@@ -133,10 +133,10 @@ func Handler(cfg Config) tools.RichHandler {
 			})
 			pred := predecessor{ConversationID: origin.ConversationID, HeadID: transcript.Conversation.HeadID, Generation: transcript.Conversation.Generation}
 			if err != nil {
-				return failureWithPredecessor("unknown", requestID, &pred, "rollover request did not return a confirmed result; inspect the conversation before retrying", err)
+				return failureWithPredecessor("failed", requestID, &pred, "rollover request did not return a confirmed result; inspect the conversation before retrying", err)
 			}
 			if rollover.Predecessor.ConversationID != "" && (rollover.Predecessor.ConversationID != pred.ConversationID || rollover.Predecessor.HeadID != pred.HeadID || rollover.Predecessor.Generation != pred.Generation) {
-				return failureWithPredecessor("unknown", requestID, &pred, "conversation head changed during rollover request; refresh before retrying", nil)
+				return failureWithPredecessor("failed", requestID, &pred, "conversation head changed during rollover request; refresh before retrying", nil)
 			}
 			// The callback records intent and ends this operation. The successor
 			// lifecycle has not completed when this tool result reaches the model.

@@ -57,7 +57,7 @@ func readDispatchHandoff(ctx context.Context, operation, attempt seam.OpaqueID) 
 	}
 	switch result.compactionState {
 	case "", seam.NativeCompactionRefused:
-	case seam.NativeCompactionPending, seam.NativeCompactionUnknown, seam.NativeCompactionConfirmed:
+	case seam.NativeCompactionPending, seam.NativeCompactionInterrupted, seam.NativeCompactionConfirmed:
 		result.possibleEffect = true
 	default:
 		return result, admissionProtocol("inbox_compaction_outcome", "The retained native compaction outcome is invalid.")

@@ -32,13 +32,13 @@ func calculate(request seam.PricingEstimateRequest, snapshot *seam.PricingSnapsh
 	}
 	if snapshot == nil {
 		result.missing = append(result.missing, "no_successful_pricing_snapshot")
-		result.components = unknownComponents(request, "no_successful_pricing_snapshot")
+		result.components = unpricedComponents(request, "no_successful_pricing_snapshot")
 		return result
 	}
 	result.subtotal = stringPtr("0")
 	if request.VendorID != snapshot.VendorID || request.VendorModelID == "" {
 		result.missing = append(result.missing, "exact_model_identity_unavailable")
-		result.components = unknownComponents(request, "exact_model_identity_unavailable")
+		result.components = unpricedComponents(request, "exact_model_identity_unavailable")
 		return result
 	}
 	if request.ModelObservationID != "" { /* exact tuple is checked against rows below */
@@ -59,10 +59,10 @@ func calculate(request seam.PricingEstimateRequest, snapshot *seam.PricingSnapsh
 		}
 	}
 	if input == nil {
-		result.missing = append(result.missing, "input_tokens_unknown")
+		result.missing = append(result.missing, "input_tokens_unobserved")
 	}
 	if output == nil {
-		result.missing = append(result.missing, "output_tokens_unknown")
+		result.missing = append(result.missing, "output_tokens_unobserved")
 	}
 	if request.VendorID == "anthropic" && request.Counters.CacheWriteTokens != nil && request.CacheWrite5mTokens != nil && request.CacheWrite1hTokens != nil {
 		writes, ok := checkedTokenSum(*request.CacheWrite5mTokens, *request.CacheWrite1hTokens)
@@ -73,18 +73,18 @@ func calculate(request seam.PricingEstimateRequest, snapshot *seam.PricingSnapsh
 	if input != nil && *input > 0 {
 		cacheRead := request.Counters.CacheReadTokens
 		if cacheRead == nil {
-			result.missing = append(result.missing, "cache_read_tokens_unknown")
+			result.missing = append(result.missing, "cache_read_tokens_unobserved")
 		}
 		write5, write1 := request.CacheWrite5mTokens, request.CacheWrite1hTokens
 		if request.VendorID == "anthropic" {
 			if request.Counters.CacheWriteTokens != nil && *request.Counters.CacheWriteTokens > 0 && (write5 == nil || write1 == nil) {
-				result.missing = append(result.missing, "cache_write_duration_unknown")
+				result.missing = append(result.missing, "cache_write_duration_unobserved")
 			}
 			if request.Counters.CacheWriteTokens == nil && (write5 == nil || write1 == nil) {
-				result.missing = append(result.missing, "cache_write_duration_unknown")
+				result.missing = append(result.missing, "cache_write_duration_unobserved")
 			}
 		} else if request.VendorID != "ollama" && request.Counters.CacheWriteTokens == nil {
-			result.missing = append(result.missing, "cache_write_tokens_unknown")
+			result.missing = append(result.missing, "cache_write_tokens_unobserved")
 		}
 	}
 	var regularInput *int64
@@ -121,7 +121,7 @@ func calculate(request seam.PricingEstimateRequest, snapshot *seam.PricingSnapsh
 			}
 		}
 		if regularInput == nil {
-			result.missing = append(result.missing, "input_cache_breakdown_unknown")
+			result.missing = append(result.missing, "input_cache_breakdown_unobserved")
 		}
 	}
 	if input != nil || snapshot != nil {
@@ -162,8 +162,8 @@ func (c *calculated) add(request seam.PricingEstimateRequest, snapshot *seam.Pri
 		component.RateBasis = ollamaCategoryBasis(category)
 	}
 	if count == nil || *count < 0 {
-		component.Reason = "usage_count_unknown"
-		c.missing = append(c.missing, category+"_usage_unknown")
+		component.Reason = "usage_count_unobserved"
+		c.missing = append(c.missing, category+"_usage_unobserved")
 		c.components = append(c.components, component)
 		return
 	}
@@ -220,7 +220,7 @@ func (c *calculated) add(request seam.PricingEstimateRequest, snapshot *seam.Pri
 func stringPtr(v string) *string { return &v }
 func coverageToken(v string) string {
 	if v == "" {
-		return "unknown"
+		return "unreported"
 	}
 	return strings.NewReplacer(" ", "_", "-", "_").Replace(v)
 }
@@ -236,8 +236,8 @@ func uniqueSorted(in []string) []string {
 	sort.Strings(out)
 	return out
 }
-func unknownComponents(request seam.PricingEstimateRequest, reason string) []seam.PricingComponent {
-	out := []seam.PricingComponent{{Category: "input", ObservedTokens: request.Counters.InputTokens, Coverage: "unknown", Reason: reason}, {Category: "output", ObservedTokens: request.Counters.OutputTokens, Coverage: "unknown", Reason: reason}}
+func unpricedComponents(request seam.PricingEstimateRequest, reason string) []seam.PricingComponent {
+	out := []seam.PricingComponent{{Category: "input", ObservedTokens: request.Counters.InputTokens, Coverage: "unpriced", Reason: reason}, {Category: "output", ObservedTokens: request.Counters.OutputTokens, Coverage: "unpriced", Reason: reason}}
 	return out
 }
 func intPtr(v int64) *int64 { return &v }

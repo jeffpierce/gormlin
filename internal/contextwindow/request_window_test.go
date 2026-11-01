@@ -45,7 +45,7 @@ func TestMeasureBudgetsAgainstRequestReportedWindow(t *testing.T) {
 		t.Fatalf("memory-capped Ollama request lost its source reason: %+v", got)
 	}
 	got = Measure(context.Background(), attemptReader{view(`{"prompt_eval_count":3000,"model_context_window":131072,"model_trained_context_window":131072,"model_memory_cap_known":0}`)}, inventory, target)
-	if got.WindowSourceReason != "ollama_kv_cache_cap_unknown" || got.WindowModelLimitTokens == nil || *got.WindowModelLimitTokens != 131072 {
+	if got.WindowSourceReason != "ollama_kv_cache_cap_unreported" || got.WindowModelLimitTokens == nil || *got.WindowModelLimitTokens != 131072 {
 		t.Fatalf("unknown memory cap was hidden from the measured window: %+v", got)
 	}
 }

@@ -83,11 +83,7 @@ func policyCauseType(err error) string {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return "context_deadline"
 	}
-	t := reflect.TypeOf(err)
-	if t == nil {
-		return "unknown_error"
-	}
-	name := t.String()
+	name := reflect.TypeOf(err).String()
 	if len(name) > 96 {
 		return "other_error"
 	}

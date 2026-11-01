@@ -63,7 +63,7 @@ func stateFromLine(line usagelog.Line) attemptState {
 	}
 	v := seam.UsageAttemptView{Attribution: a, EffectAt: r.Effect, DispatchedAt: r.Dispatched, FinishedAt: r.Finished,
 		NoEffectQualified: false, Outcome: r.Outcome, Coverage: r.Coverage, Reason: r.Reason,
-		Counters: r.UsageCounters, LastObservation: r.Observation, UsageEvidenceClass: "unknown"}
+		Counters: r.UsageCounters, LastObservation: r.Observation, UsageEvidenceClass: lineEvidenceClass(r.Observation)}
 	if r.SessionID != "" {
 		v.ProviderSession = &seam.ProviderSession{ProviderSessionID: r.SessionID, ProviderTurnID: r.TurnID}
 		a.ProviderSession = v.ProviderSession
@@ -114,4 +114,13 @@ func errText(err error) string {
 		return ""
 	}
 	return err.Error()
+}
+
+// lineEvidenceClass restores the evidence class a replayed line carries in its
+// retained observation; a line with no observation retained none to restore.
+func lineEvidenceClass(o *seam.UsageObservation) string {
+	if o != nil && o.EvidenceClass != "" {
+		return o.EvidenceClass
+	}
+	return "unavailable"
 }

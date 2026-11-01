@@ -9,7 +9,7 @@ import (
 )
 
 func tokenBudgetObservation(budget seam.GoalBudget, ids, unallocated []seam.OpaqueID, views []seam.UsageAttemptView, readErr error, at time.Time) seam.GoalBudgetObservation {
-	observation := seam.GoalBudgetObservation{BudgetID: budget.BudgetID, State: "unknown", Unit: budget.Unit, Coverage: "unknown", ObservedAt: at}
+	observation := seam.GoalBudgetObservation{BudgetID: budget.BudgetID, State: "unavailable", Unit: budget.Unit, Coverage: "unavailable", ObservedAt: at}
 	if readErr != nil {
 		observation.Reason = "usage authority read failed"
 		return observation
@@ -37,7 +37,7 @@ func tokenBudgetObservation(budget seam.GoalBudget, ids, unallocated []seam.Opaq
 		}
 		if count > math.MaxInt64-total {
 			observation.Reason = "attributed token total exceeds supported integer range"
-			observation.Coverage = "unknown"
+			observation.Coverage = "unavailable"
 			return observation
 		}
 		total += count

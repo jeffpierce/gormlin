@@ -18,7 +18,7 @@ import (
 //     prepared request against the target's window from the shared order
 //     (contextbudget.ResolveWindow), so compaction never waits for the
 //     provider to reject the request. A brand-new conversation keeps its
-//     unknown "no request yet" reading: there is nothing to compact.
+//     "no request yet" reading: there is nothing to compact.
 //
 // observed is the route-inventory window evidence the checkpoint records,
 // when the inventory supplied one.
@@ -30,10 +30,10 @@ func (a *Authority) resolveContextPreparation(ctx context.Context, job *dispatch
 		configured, full = req.RequestSettings.ContextWindowTokens, req.RequestSettings.FullInputWindow
 	}
 	resolved, observed := a.preparationWindow(ctx, req, configured, full)
-	if (m.Status == "observed" || m.Status == "estimated") && m.WindowTokens != nil && *m.WindowTokens > 0 {
+	if m.HasUsage() && m.WindowTokens != nil && *m.WindowTokens > 0 {
 		return m, contextbudget.LimitWindow(*m.WindowTokens, configured), observed
 	}
-	if m.Status == "unknown" && !freshConversation(req.History, m) {
+	if !m.HasUsage() && !freshConversation(req.History, m) {
 		tools, _ := job.deliveredToolTokens(contextbudget.LimitWindow(resolved.Tokens, configured))
 		estimate := contextplan.Estimate(projected) + tools
 		local := seam.ContextWindowMeasurement{Status: "estimated", Reason: m.Reason,

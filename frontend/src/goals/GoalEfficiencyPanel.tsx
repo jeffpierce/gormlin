@@ -12,9 +12,9 @@ const last = <T,>(items: readonly T[]): T | undefined => items[items.length - 1]
 function showMetric(title: string, metric: EfficiencyAssessment['token']) {
   return <section className="goals__efficiency-metric" aria-label={`${title} comparison`}>
     <h3>{title} · {metric.state}</h3>
-    {metric.baseline !== undefined && <p>Baseline: {metric.baseline ?? 'Unknown'}{metric.currency ? ` ${metric.currency}` : ''}</p>}
-    {metric.observed !== undefined && <p>Observed: {metric.observed ?? 'Unknown'}{metric.currency ? ` ${metric.currency}` : ''}</p>}
-    {metric.ratio !== undefined && <p>Observed / baseline: {metric.ratio ?? 'Unknown'}{metric.state === 'eligible' ? ' (exact ratio)' : ''}</p>}
+    {metric.baseline !== undefined && <p>Baseline: {metric.baseline ?? 'Not reported'}{metric.currency ? ` ${metric.currency}` : ''}</p>}
+    {metric.observed !== undefined && <p>Observed: {metric.observed ?? 'Not reported'}{metric.currency ? ` ${metric.currency}` : ''}</p>}
+    {metric.ratio !== undefined && <p>Observed / baseline: {metric.ratio ?? 'Not reported'}{metric.state === 'eligible' ? ' (exact ratio)' : ''}</p>}
     <p>Coverage: {metric.coverage}{metric.reason ? ` · ${metric.reason}` : ''}</p>
   </section>;
 }
@@ -181,7 +181,7 @@ export function GoalEfficiencyPanel({ client, goal, scope, onClose }: Props) {
 
   return <section className="goals__efficiency" aria-label="Goal efficiency comparison">
     <header><div><p className="goals__eyebrow">Goal comparison</p><h2>{goal.spec.objective}</h2></div><button ref={backButton} type="button" className="goals__button" onClick={onClose}>Back to goals</button></header>
-    <p>Efficiency metrics stay separate. A saved assessment can still be incomplete or unknown; the UI does not combine them into a score.</p>
+    <p>Efficiency metrics stay separate. A saved assessment can still be incomplete or unavailable; the UI does not combine them into a score.</p>
     {error && <p className="goals__error" role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
     <fieldset disabled={busy} className="goals__efficiency-form">
       <legend>Versioned comparison rules</legend>
@@ -238,7 +238,7 @@ export function GoalEfficiencyPanel({ client, goal, scope, onClose }: Props) {
       <p>{item.eligibility_reason}</p>{showMetric('Tokens', item.token)}{showMetric('Money', item.money)}
       <details><summary>Evidence provenance</summary><p>Spec SHA-256: {item.spec_digest}</p><p>Evidence fingerprint: {item.evidence_fingerprint}</p>
         <p>Linked accepted completions:</p><ul>{item.linked_completions.map((linked) => <li key={`${linked.goal_id}:${linked.goal_revision}:${linked.completion_receipt_id}`}>
-          Goal {linked.goal_id} · revision {linked.goal_revision} · spec {linked.spec_digest} · receipt {linked.completion_receipt_id} · accounting snapshots {linked.accounting_snapshot_ids.join(', ') || 'Unknown'}
+          Goal {linked.goal_id} · revision {linked.goal_revision} · spec {linked.spec_digest} · receipt {linked.completion_receipt_id} · accounting snapshots {linked.accounting_snapshot_ids.join(', ') || 'Not reported'}
         </li>)}</ul>
         <p>Token accounting snapshots: {item.token.accounting_snapshot_ids.join(', ') || 'None'}</p>
         <p>Money accounting snapshots: {item.money.accounting_snapshot_ids.join(', ') || 'None'}</p>

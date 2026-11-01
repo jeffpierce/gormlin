@@ -107,11 +107,11 @@ func (a *Authority) continuationControl(ctx context.Context, job *dispatchJob, h
 		logCompactionState(seam.NativeCompactionRefused, &cause, "", "", "")
 		return nil
 	}
-	callbacks.Unknown = func(_ context.Context, cause seam.UnderlyingCause) error {
-		if err := a.resolveNativeCompactionOutcome(target, seam.NativeCompactionUnknown, cause); err != nil {
+	callbacks.Interrupted = func(_ context.Context, cause seam.UnderlyingCause) error {
+		if err := a.resolveNativeCompactionOutcome(target, seam.NativeCompactionInterrupted, cause); err != nil {
 			return err
 		}
-		logCompactionState(seam.NativeCompactionUnknown, &cause, "", "", "")
+		logCompactionState(seam.NativeCompactionInterrupted, &cause, "", "", "")
 		return nil
 	}
 	callbacks.Confirmed = func(_ context.Context, qualified seam.ContinuationDecision, observation seam.NativeContextCompactionObservation) error {

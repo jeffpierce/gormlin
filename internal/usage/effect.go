@@ -33,8 +33,8 @@ func (s *Store) MarkEffect(ctx context.Context, id seam.OpaqueID, e seam.UsageEf
 		return errors.New("usage attempt is already terminal")
 	}
 	if v.PolicyDecision != nil {
-		unknownReservation := v.PolicyDecision.Outcome == policyUnavailable && v.Outcome == "admitted" && v.FinishedAt == nil && !v.NoEffectQualified
-		if v.PolicyDecision.Outcome == policyHeld || (v.PolicyDecision.Outcome == policyUnavailable && !unknownReservation) || v.NoEffectQualified {
+		unconfirmedReservation := v.PolicyDecision.Outcome == policyUnavailable && v.Outcome == "admitted" && v.FinishedAt == nil && !v.NoEffectQualified
+		if v.PolicyDecision.Outcome == policyHeld || (v.PolicyDecision.Outcome == policyUnavailable && !unconfirmedReservation) || v.NoEffectQualified {
 			return errors.New("usage attempt policy does not permit provider effect")
 		}
 		outcome := v.PolicyDecision.Outcome
@@ -152,7 +152,7 @@ func (s *Store) finish(ctx context.Context, id seam.OpaqueID, result seam.UsageA
 	finalCounts := v.LastObservation != nil && v.LastObservation.Complete && v.Counters.InputTokens != nil && v.Counters.OutputTokens != nil && v.Counters.TotalTokens != nil && v.Reason != "native_baseline_unavailable" && v.Reason != "native_counter_reset"
 	providerFinal := false
 	if !known {
-		v.Coverage = "unknown"
+		v.Coverage = "unavailable" // the provider reported no usage counters
 		if v.EffectAt == nil {
 			if v.NoEffectQualified {
 				v.Reason = "adapter_preflight_no_effect"
@@ -203,8 +203,8 @@ func releasePolicy(st *attemptState) error {
 	if v.PolicyDecision == nil {
 		return nil
 	}
-	unknownReservation := v.PolicyDecision.Outcome == policyUnavailable && v.Outcome == "admitted" && v.FinishedAt == nil && !v.NoEffectQualified
-	if v.PolicyDecision.Outcome != policyAllowed && !unknownReservation {
+	unconfirmedReservation := v.PolicyDecision.Outcome == policyUnavailable && v.Outcome == "admitted" && v.FinishedAt == nil && !v.NoEffectQualified
+	if v.PolicyDecision.Outcome != policyAllowed && !unconfirmedReservation {
 		return nil
 	}
 	if st.effectMarked {

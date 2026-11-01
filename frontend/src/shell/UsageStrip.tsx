@@ -135,7 +135,7 @@ export function UsageStrip({
 }: UsageStripProps): ReactElement {
   const contextPercentNumber = percentValue(contextPercent);
   const contextLabel = !hasValue(contextTokens) && !hasValue(contextPercent)
-    ? contextNoRequest ? 'ctx no request yet' : 'ctx unknown'
+    ? contextNoRequest ? 'ctx no request yet' : 'ctx unavailable'
     : `ctx ${supplied(contextTokens)}${hasValue(contextPercent) ? ` · ${percentText(contextPercent, contextEstimated)}` : ''}${contextEstimated ? ' · estimated' : ''}${windowSourceSuffix(contextWindowSource)}${contextPending ? ' · previous' : ''}${contextStale ? ' · stale' : ''}`;
   const inputLowerBound = hasValue(todayInput) && todayInputPartial;
   const outputLowerBound = hasValue(todayOutput) && todayOutputPartial;
@@ -161,7 +161,7 @@ export function UsageStrip({
           <span className="usage-strip__context gormlin-focus-ring" role="group" tabIndex={0} aria-label="Context usage">
             <span
               className="usage-strip__context-bar"
-              data-measurement={contextPercentNumber === undefined ? 'unknown' : contextEstimated ? 'estimated' : 'observed'}
+              data-measurement={contextPercentNumber === undefined ? 'unmeasured' : contextEstimated ? 'estimated' : 'observed'}
               role={contextPercentNumber === undefined ? 'status' : 'meter'}
               aria-label="Usable context budget usage"
               aria-valuemin={0}

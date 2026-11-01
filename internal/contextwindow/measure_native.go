@@ -10,15 +10,15 @@ import (
 // and denominator. Native thread totals describe more than this request, so
 // only the event's Last counters can represent this turn's context occupancy.
 func measureNativeTurn(view *seam.UsageAttemptView, target Target) seam.ContextWindowMeasurement {
-	unknown := func(reason string) seam.ContextWindowMeasurement { return Unknown(target.ConversationID, reason) }
+	unavailable := func(reason string) seam.ContextWindowMeasurement { return Unavailable(target.ConversationID, reason) }
 	a, o := view.Attribution, view.LastObservation
 	if target.RouteModel == nil || !target.RouteModel.Complete() || a.SelectedRouteModel == nil ||
 		a.SelectedBinding.ModelBindingID != "" ||
 		!sameNativeSemanticTarget(a.SelectedRouteModel.RouteModelIntent, *target.RouteModel) {
-		return unknown("selected_route_model_mismatch")
+		return unavailable("selected_route_model_mismatch")
 	}
 	if view.LastObservationID == "" {
-		return unknown("native_turn_observation_identity_unavailable")
+		return unavailable("native_turn_observation_identity_unavailable")
 	}
 	if o.Source != "codex.app-server.thread/tokenUsage/updated" || !o.Complete ||
 		o.ProviderSession == nil || view.ProviderSession == nil ||
@@ -30,7 +30,7 @@ func measureNativeTurn(view *seam.UsageAttemptView, target Target) seam.ContextW
 		o.ObservedAt.IsZero() ||
 		o.ObservedAt.Before(a.AdmittedAt) || o.Last == nil || o.Last.InputTokens == nil ||
 		*o.Last.InputTokens < 0 {
-		return unknown("native_turn_usage_unavailable")
+		return unavailable("native_turn_usage_unavailable")
 	}
 	var facts struct {
 		ModelContextWindow *int64 `json:"model_context_window"`
