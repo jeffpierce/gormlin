@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/jeffpierce/gormlin/internal/computeruse"
+	"github.com/jeffpierce/gormlin/internal/config"
 )
 
 // This explicit helper mode runs before CEF, config, profiles and the homes.
@@ -24,6 +25,15 @@ func computerUseWorkerMain(args []string, stdout, stderr io.Writer) (bool, int) 
 		return true, exitFailure
 	}
 	return true, exitOK
+}
+
+// computerUseHolders reads the live holder list from the config authority at
+// every decision, so an edit applies to the next call without a restart.
+func computerUseHolders(authority *config.Authority) func() []string {
+	if authority == nil {
+		return nil
+	}
+	return func() []string { return append([]string(nil), authority.Current().Config.ComputerUseHolders...) }
 }
 
 func newComputerUse(dataRoot string, log *slog.Logger) (*computeruse.Service, error) {

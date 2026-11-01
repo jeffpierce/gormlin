@@ -165,6 +165,7 @@ type ConfigView struct {
 	MCPServers            []MCPServerView           `json:"mcp_servers"`
 	BillingSources        []BillingSourceConfig     `json:"billing_sources"`
 	ReviewCoAuthorLines   []string                  `json:"review_co_author_lines"`
+	ComputerUseHolders    []string                  `json:"computer_use_holders"`
 	DebugModuleRegistry   []string                  `json:"debug_module_registry"`
 	StandingAgents        []StandingAgentDefinition `json:"standing_agents"`
 	StandingAgentRefusals []StandingAgentRefusal    `json:"standing_agent_refusals,omitempty"`
@@ -217,6 +218,9 @@ type ConfigPatch struct {
 	BillingSources *[]BillingSourceConfig `json:"billing_sources,omitempty"`
 	// ReviewCoAuthorLines replaces the ordered review-landing trailer list; nil leaves it unchanged.
 	ReviewCoAuthorLines *[]string `json:"review_co_author_lines,omitempty"`
+	// ComputerUseHolders replaces the standing agents allowed to hold
+	// computer_use; nil leaves it unchanged and an empty list means none may.
+	ComputerUseHolders *[]string `json:"computer_use_holders,omitempty"`
 	// AccountShortname edits one account's explicit shortname. It is one account
 	// at a time because the refusal is per name: an operator renaming one account
 	// must not lose the edit because a different account collided.

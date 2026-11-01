@@ -74,6 +74,7 @@ func renderedSources(cfg Config, from map[string]string) []Source {
 		{field: "MCPServers", value: fmt.Sprintf("count=%d", len(cfg.MCPServers))},
 		{field: "BillingSources", value: fmt.Sprintf("count=%d", len(cfg.BillingSources))},
 		{field: "ReviewCoAuthorLines", value: fmt.Sprintf("count=%d", len(cfg.ReviewCoAuthorLines))},
+		{field: "ComputerUseHolders", value: fmt.Sprintf("count=%d", len(cfg.ComputerUseHolders))},
 	}
 	sources := make([]Source, 0, len(values))
 	for _, field := range values {

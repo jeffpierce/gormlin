@@ -88,6 +88,11 @@ func validateSnapshot(c Config) (Config, error) {
 	if c.MCPServers == nil {
 		c.MCPServers = []seam.MCPServerConfig{}
 	}
+	// A snapshot saved before this field existed has no list at all (nil); an
+	// explicit empty list is the operator's "no holder" and stays empty.
+	if c.ComputerUseHolders == nil {
+		c.ComputerUseHolders = DefaultComputerUseHolders()
+	}
 	if c.BillingSources == nil {
 		c.BillingSources = []seam.BillingSourceConfig{}
 	}

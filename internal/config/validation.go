@@ -24,6 +24,9 @@ func (c Config) Validate() error {
 }
 
 func (c Config) validateBase() error {
+	if err := validateComputerUseHolders(c.ComputerUseHolders); err != nil {
+		return &FieldError{Field: "computer_use_holders", Reason: err.Error()}
+	}
 	if err := validateReviewCoAuthorLines(c.ReviewCoAuthorLines); err != nil {
 		return &FieldError{Field: "review_co_author_lines", Reason: err.Error()}
 	}

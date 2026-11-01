@@ -21,6 +21,9 @@ const subagentTierPending = "subagents cannot be held to this tier yet, so this 
 // configured server flag at decision time so live config edits take effect.
 type TierPolicy struct {
 	MCPServerReadOnly func(context.Context, seam.ConfigRevision, string) bool
+	// ComputerUseHolders returns the live configured holder list. computer_use
+	// is refused for every agent outside it, at every tier.
+	ComputerUseHolders func() []string
 }
 
 func (p TierPolicy) Decide(ctx context.Context, origin Origin, family, action string, resource Resource) Decision {
@@ -36,7 +39,13 @@ func (p TierPolicy) Decide(ctx context.Context, origin Origin, family, action st
 		p.MCPServerReadOnly(ctx, resolved.ConfigRevision, resource.Secondary) {
 		class = ActionRead
 	}
-	decision := tierDecision(resolved.Tier, origin, family, action, class, resource)
+	decision, holderOK := Decision{}, true
+	if family == ComputerUseFamily {
+		decision, holderOK = p.computerUseHolderDecision(string(ExecutionContextFrom(ctx).StandingAgentID))
+	}
+	if holderOK {
+		decision = tierDecision(resolved.Tier, origin, family, action, class, resource)
+	}
 	if !decision.Allow {
 		decision.Code = CodeToolTierDenied
 	}

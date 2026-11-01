@@ -46,6 +46,9 @@ func configPatchCount(p seam.ConfigPatch) int {
 	if p.ReviewCoAuthorLines != nil {
 		count++
 	}
+	if p.ComputerUseHolders != nil {
+		count++
+	}
 	if p.AccountShortname != nil {
 		count++
 	}

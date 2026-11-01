@@ -32,6 +32,11 @@ func (s *Service) action(ctx context.Context, req Request) (Response, error) {
 		return refused("unknown_action"), nil
 	}
 	read := req.Action == "windows" || req.Action == "inspect" || req.Action == "screenshot"
+	if !read {
+		if response, refuse := s.promptRefusal(req); refuse {
+			return response, nil
+		}
+	}
 	s.mu.Lock()
 	if s.state.Status != "active" {
 		s.mu.Unlock()
@@ -45,6 +50,10 @@ func (s *Service) action(ctx context.Context, req Request) (Response, error) {
 		if !ok || obs.Window == nil || obs.Window.ID != req.WindowID {
 			s.mu.Unlock()
 			return refused("fresh_window_observation_required"), nil
+		}
+		if ownProcessWindow(obs.Window) {
+			s.mu.Unlock()
+			return Response{Cause: "target_window_is_gormlin", Message: "computer_use does not target Gormlin's own windows"}, nil
 		}
 		if req.ElementID != "" {
 			found := false
@@ -117,6 +126,9 @@ func (s *Service) action(ctx context.Context, req Request) (Response, error) {
 		if errors.Is(err, context.DeadlineExceeded) {
 			response.Cause = "native_worker_timeout"
 		}
+	}
+	if read && response.OK {
+		s.hideOwnWindows(req, &response)
 	}
 	s.mu.Lock()
 	if response.CleanupUnconfirmed {

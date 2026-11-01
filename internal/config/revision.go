@@ -209,6 +209,7 @@ func cloneConfig(c Config) Config {
 	// additions do not get mistaken for shared mutable configuration.
 	c.DebugModules = cloneStrings(c.DebugModules)
 	c.ReviewCoAuthorLines = cloneStrings(c.ReviewCoAuthorLines)
+	c.ComputerUseHolders = cloneStrings(c.ComputerUseHolders)
 	c.SkillsDirectories = cloneStrings(c.SkillsDirectories)
 	c.EditorArguments = cloneStrings(c.EditorArguments)
 	if c.ContextCompaction != nil {

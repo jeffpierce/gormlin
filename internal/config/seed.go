@@ -204,6 +204,7 @@ func SeedWithOptions(flags Flags, options InitialSeedOptions, log *slog.Logger) 
 		"MCPServers":                       "default",
 		"BillingSources":                   "default",
 		"ReviewCoAuthorLines":              "default",
+		"ComputerUseHolders":               "default",
 	}
 
 	dataRoot := cfg.DataRoot

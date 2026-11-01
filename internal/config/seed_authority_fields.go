@@ -95,6 +95,7 @@ type authorityFileFields struct {
 	MCPServers                  *[]seam.MCPServerConfig         `json:"mcp_servers"`
 	BillingSources              *[]seam.BillingSourceConfig     `json:"billing_sources"`
 	ReviewCoAuthorLines         *[]string                       `json:"review_co_author_lines"`
+	ComputerUseHolders          *[]string                       `json:"computer_use_holders"`
 }
 
 // authorityFileTarget is seed.go's decode table for these keys. It returns the
@@ -135,6 +136,8 @@ func (f *authorityFileFields) authorityFileTarget(name string) (any, bool) {
 		return &f.BillingSources, true
 	case "review_co_author_lines", "reviewCoAuthorLines", "ReviewCoAuthorLines":
 		return &f.ReviewCoAuthorLines, true
+	case "computer_use_holders", "computerUseHolders", "ComputerUseHolders":
+		return &f.ComputerUseHolders, true
 	}
 	return nil, false
 }
@@ -213,6 +216,13 @@ func applyAuthorityFileFields(cfg *Config, from map[string]string, file authorit
 		}
 		cfg.ReviewCoAuthorLines = cloneStrings(*lines)
 		from["ReviewCoAuthorLines"] = "file"
+	}
+	if holders := file.ComputerUseHolders; holders != nil {
+		if err := validateComputerUseHolders(*holders); err != nil {
+			return &FieldError{Field: "computer_use_holders", Reason: err.Error()}
+		}
+		cfg.ComputerUseHolders = cloneStrings(*holders)
+		from["ComputerUseHolders"] = "file"
 	}
 	if rules := file.RequestLimits; rules != nil {
 		if err := requestLimitShapeError(*rules); err != nil {

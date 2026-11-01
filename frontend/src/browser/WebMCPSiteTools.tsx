@@ -72,7 +72,7 @@ export function WebMCPSiteTools(): ReactElement | null {
           {tab.grants_overridden_by_gormlin_json && <p className="webmcpSiteTools__reason">gormlin.json supplies this site&apos;s decisions, so Forget cannot remove them.</p>}
           <ul className="webmcpSiteTools__grants">
             {tab.grants.map((grant) => <li key={grant.tool}>
-              <span><code>{grant.tool}</code>: {grant.decision === 'allow' ? 'always allowed' : 'denied'}</span>
+              <span><code>{grant.tool}</code>: {grant.decision === 'allow' ? 'always allowed' : 'denied'}{grant.hand_edited ? ' (hand-edited, not answered here)' : ''}</span>
               <button type="button" disabled={busy !== null || !tab.origin || tab.grants_overridden_by_gormlin_json} aria-label={`Forget the decision for ${grant.tool}`}
                 onClick={() => void forget(grant)}>Forget</button>
             </li>)}

@@ -98,6 +98,9 @@ func logToolTierDecision(ctx context.Context, origin Origin, tier seam.ResolvedP
 }
 
 func tierRefusalSentence(origin Origin, tier seam.ResolvedPermissionTier, family, action string, class ActionClassName, reason string) string {
+	if family == ComputerUseFamily && strings.HasPrefix(reason, computerUseHolderPrefix) {
+		return reason + "."
+	}
 	required := requiredTierOptions(tier.Tier, family, action, class, reason)
 	if origin.Kind == seam.FaceOriginKind {
 		// There is no Admin selector for the default tier yet (tiers wave 2), so

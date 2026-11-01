@@ -157,3 +157,11 @@ func (s *Service) InteractionOpen(handle int32) bool {
 	c := s.byTab[handle]
 	return c != nil && c.open != nil
 }
+
+// OperatorPromptOpen is true while a consent prompt or a page interaction waits
+// for the operator, on any tab.
+func (s *Service) OperatorPromptOpen() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.consents) > 0 || len(s.opens) > 0
+}

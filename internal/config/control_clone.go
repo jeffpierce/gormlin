@@ -85,6 +85,10 @@ func cloneControlCommand(cmd seam.ConfigApplyCommand) seam.ConfigApplyCommand {
 		v := append([]string{}, (*cmd.Patch.ReviewCoAuthorLines)...)
 		cmd.Patch.ReviewCoAuthorLines = &v
 	}
+	if cmd.Patch.ComputerUseHolders != nil {
+		v := append([]string{}, (*cmd.Patch.ComputerUseHolders)...)
+		cmd.Patch.ComputerUseHolders = &v
+	}
 	if cmd.Patch.AccountFullInputWindow != nil {
 		v := *cmd.Patch.AccountFullInputWindow
 		cmd.Patch.AccountFullInputWindow = &v

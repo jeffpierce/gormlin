@@ -58,6 +58,7 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 	if err != nil {
 		return "", preSurfaceFailure("window-computer-use", err)
 	}
+	computer.SetHolders(computerUseHolders(d.configAuthority))
 	defer timedTeardown(log, "computer-use", func() { err = errors.Join(err, computer.Close()) })
 	d.workspaceRoot, d.workspaceSource = workspaceRoot.Path, workspaceRoot.Source
 	store := d.store
@@ -95,7 +96,7 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 	if err != nil {
 		return "", preSurfaceFailure("window-objects", err)
 	}
-	computertools.Register(registry, computer, objects)
+	computertools.Register(registry, computer, objects, computerUseHolders(d.configAuthority))
 
 	startup, err := providerhost.NewStartupSession(d.configAuthority, nil, surface.Endpoint, log)
 	if err != nil {
