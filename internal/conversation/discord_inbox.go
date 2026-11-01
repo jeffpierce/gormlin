@@ -71,7 +71,15 @@ func (s *Store) SubmitDiscordInbox(ctx context.Context, admission seam.DiscordIn
 	item := seam.InboxItem{ItemID: itemID, ConversationID: target.ConversationID, Origin: "operator", Transport: "discord",
 		SourceRef: "Discord DM", Content: admission.Content, State: "pending", Revision: 1,
 		ArrivalSequence: sequence, CreatedAt: now, Send: &command}
-	f.inbox[itemID] = &inboxRecord{item: item}
+	// The item's own copy follows the admission line; a crash between the two
+	// leaves the event admitted with nothing queued, and Discord's redelivery
+	// of that event is admitted anew (errDiscordItemLost above).
+	if err = appendInboxQueued(target.ConversationID, item); err != nil {
+		f.mu.Unlock()
+		s.log.Error("conversation.inbox.durable_write_failed", "module", "conversation", "conversation_id", target.ConversationID, "item_id", itemID, "cause", err.Error())
+		return out, err
+	}
+	f.inbox[itemID] = &inboxRecord{item: item, durable: true}
 	f.mu.Unlock()
 	st.mu.Lock()
 	st.sources[sourceKey] = discordSource{bot: admission.Source.BotID, operator: admission.Source.OperatorID,

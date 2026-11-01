@@ -14,6 +14,9 @@ type inboxRecord struct {
 	item      seam.InboxItem
 	principal seam.OpaqueID
 	attempt   seam.OpaqueID
+	// durable marks an item whose copy is an inbox_queue line in its
+	// conversation's transcript (inbox_durable.go).
+	durable bool
 }
 
 // flightMemory is the mutex-guarded in-process state of the inbox, live
@@ -22,6 +25,8 @@ type flightMemory struct {
 	mu       sync.Mutex
 	inbox    map[seam.OpaqueID]*inboxRecord
 	inboxSeq int64
+	// restored is set once the durable inbox has been put back after boot.
+	restored bool
 	live     map[seam.OpaqueID]*liveRecord
 	wakes    map[seam.OpaqueID]*wakeRecord
 	wakeSeq  int64
@@ -93,6 +98,12 @@ func (s *Store) MovePendingInbox(from, to seam.OpaqueID) int {
 		if r.item.ConversationID == from && r.item.State == "pending" {
 			r.item.ConversationID = to
 			moved++
+			if r.durable {
+				if err := rehomeDurableInbox(from, r.item); err != nil {
+					s.log.Error("conversation.inbox.rehome_durable_failed", "module", "conversation", "item_id", r.item.ItemID,
+						"from_conversation_id", from, "to_conversation_id", to, "cause", err.Error())
+				}
+			}
 		}
 	}
 	s.log.Info("conversation.inbox.rehomed", "module", "conversation", "from_conversation_id", from, "to_conversation_id", to, "item_count", moved)

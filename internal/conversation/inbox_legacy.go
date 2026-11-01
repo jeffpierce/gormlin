@@ -6,9 +6,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// AdoptLegacyInbox is a no-op: there is no durable legacy queue to adopt.
-// Pending input is process state and ends with the process.
-func (s *Store) AdoptLegacyInbox(_ context.Context, endpoint seam.SurfaceEndpoint) error {
-	s.log.Debug("conversation.inbox.legacy_adopt_skipped", "module", "conversation", "reason", "no_durable_queue")
-	return nil
+// AdoptLegacyInbox is the boot-time restore of the durable inbox: it puts back
+// every operator-queued and Discord-admitted item that no committed message or
+// admission claimed (inbox_durable_restore.go). It runs before the pending
+// owners are listed and does its work once per process.
+func (s *Store) AdoptLegacyInbox(ctx context.Context, _ seam.SurfaceEndpoint) error {
+	return s.RestoreDurableInbox(ctx)
 }
