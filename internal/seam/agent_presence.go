@@ -10,8 +10,8 @@ import (
 type PresenceState string
 
 const (
-	PresenceRegistered     PresenceState = "registered"
-	PresenceWithdrawn      PresenceState = "withdrawn"
+	PresenceRegistered        PresenceState = "registered"
+	PresenceWithdrawn         PresenceState = "withdrawn"
 	PresenceExpiredUnobserved PresenceState = "expired_unobserved"
 )
 

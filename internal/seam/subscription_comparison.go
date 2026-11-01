@@ -68,7 +68,7 @@ type SubscriptionAPICurrencyValue struct {
 	PricedAttempts         int64      `json:"priced_attempts"`
 	CompleteAmountAttempts int64      `json:"complete_amount_attempts"`
 	PartialAmountAttempts  int64      `json:"partial_amount_attempts"`
-	UnpricedAmountAttempts  int64      `json:"unpriced_amount_attempts"`
+	UnpricedAmountAttempts int64      `json:"unpriced_amount_attempts"`
 }
 
 type SubscriptionPeriodComparisonReply struct {
@@ -82,10 +82,10 @@ type SubscriptionPeriodComparisonReply struct {
 	MismatchedVendorAttempts   int64                          `json:"mismatched_vendor_attempts"`
 	CompleteAttempts           int64                          `json:"complete_attempts"`
 	PartialAttempts            int64                          `json:"partial_attempts"`
-	UnreportedAttempts            int64                          `json:"unreported_attempts"`
+	UnreportedAttempts         int64                          `json:"unreported_attempts"`
 	Counters                   UsageCounters                  `json:"counters"`
 	APIEquivalentAttempts      int64                          `json:"api_equivalent_attempts"`
-	APIEquivalentUnpriced       int64                          `json:"api_equivalent_unpriced_attempts"`
+	APIEquivalentUnpriced      int64                          `json:"api_equivalent_unpriced_attempts"`
 	APIEquivalentByCurrency    []SubscriptionAPICurrencyValue `json:"api_equivalent_by_currency"`
 	ChargeEvidence             *SubscriptionChargeEvidence    `json:"charge_evidence,omitempty"`
 	ChargeEvidenceReason       string                         `json:"charge_evidence_reason,omitempty"`

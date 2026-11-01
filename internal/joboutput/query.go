@@ -18,7 +18,7 @@ type captureRow struct {
 	reservedChunks int64
 	closed         bool
 	drainComplete  bool
-	unobservedTail    bool
+	unobservedTail bool
 	lossReasons    []string
 }
 

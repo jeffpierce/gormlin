@@ -8,11 +8,11 @@ import (
 )
 
 const (
-	lossQueue       = "queue_overflow"
-	lossJobQuota    = "job_quota"
-	lossGlobalQuota = "global_quota"
-	lossPublication = "publication_failed"
-	lossInvalid     = "invalid_source"
+	lossQueue          = "queue_overflow"
+	lossJobQuota       = "job_quota"
+	lossGlobalQuota    = "global_quota"
+	lossPublication    = "publication_failed"
+	lossInvalid        = "invalid_source"
 	lossUnobservedTail = "unobserved_tail"
 )
 

@@ -10,11 +10,11 @@ import (
 const ollamaMemoryCapReason = "ollama_kv_cache_memory_cap"
 
 type requestWindowEvidence struct {
-	window       int64
-	trained      int64
-	memoryCap    int64
-	memoryCapped bool
-	capUnreported   bool
+	window        int64
+	trained       int64
+	memoryCap     int64
+	memoryCapped  bool
+	capUnreported bool
 	// ollamaDefault: Gormlin could not size the window and left num_ctx to
 	// Ollama; the reported window is whatever the daemon ran.
 	ollamaDefault bool

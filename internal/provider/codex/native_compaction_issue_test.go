@@ -40,7 +40,10 @@ func TestNativeCompactionDistinguishesDefinitiveRefusalFromInterrupted(t *testin
 			callbacks := &seam.NativeContextCompactionCallbacks{
 				BeforeIssue: func(context.Context, seam.ContinuationDecision) error { return nil },
 				Refused:     func(context.Context, seam.UnderlyingCause) error { state = seam.NativeCompactionRefused; return nil },
-				Interrupted: func(context.Context, seam.UnderlyingCause) error { state = seam.NativeCompactionInterrupted; return nil },
+				Interrupted: func(context.Context, seam.UnderlyingCause) error {
+					state = seam.NativeCompactionInterrupted
+					return nil
+				},
 			}
 			if err := issueNativeCompaction(context.Background(), callbacks, seam.ContinuationDecision{Mode: seam.ContinuationResume}, func() error { return tc.err }); err == nil {
 				t.Fatal("RPC failure was hidden")

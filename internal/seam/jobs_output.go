@@ -30,7 +30,7 @@ type JobOutputCoverage struct {
 	ReservedChunks  int64    `json:"reserved_chunks"`
 	Closed          bool     `json:"closed"`
 	DrainComplete   bool     `json:"drain_complete"`
-	UnobservedTail     bool     `json:"unobserved_tail"`
+	UnobservedTail  bool     `json:"unobserved_tail"`
 	LossReasons     []string `json:"loss_reasons"`
 }
 

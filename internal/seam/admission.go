@@ -111,8 +111,8 @@ type Rejection struct {
 type CancelOutcome string
 
 const (
-	CancelledBeforeStart  CancelOutcome = "cancelled_before_start"
-	CompletedBeforeCancel CancelOutcome = "completed_before_cancel"
+	CancelledBeforeStart   CancelOutcome = "cancelled_before_start"
+	CompletedBeforeCancel  CancelOutcome = "completed_before_cancel"
 	CancelEffectUnobserved CancelOutcome = "effect_unobserved"
-	CancelNotFound        CancelOutcome = "not_found"
+	CancelNotFound         CancelOutcome = "not_found"
 )

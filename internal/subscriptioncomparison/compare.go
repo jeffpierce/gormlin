@@ -200,10 +200,10 @@ func (t *usageCounterTotals) finish() seam.UsageCounters {
 }
 
 type currencyTotal struct {
-	sum                                big.Rat
-	scale                              int
+	sum                                 big.Rat
+	scale                               int
 	priced, complete, partial, unpriced int64
-	snapshotIDs                        map[seam.OpaqueID]struct{}
+	snapshotIDs                         map[seam.OpaqueID]struct{}
 }
 
 type apiGroupKey struct{ currency, tier, basis string }
