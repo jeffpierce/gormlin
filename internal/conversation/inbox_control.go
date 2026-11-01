@@ -81,7 +81,14 @@ func (s *Store) SubmitInboxControl(ctx context.Context, req seam.LiveControlBegi
 	}
 	item := seam.InboxItem{ItemID: req.CommandID, ConversationID: accepted.ConversationID, Origin: itemOrigin, SourceRef: source, Content: content,
 		State: "pending", Revision: 1, ArrivalSequence: sequence, CreatedAt: now, Send: &cmd}
-	f.inbox[req.CommandID] = &inboxRecord{item: item, principal: principal}
+	operatorSteer := req.Actor.Endpoint != nil
+	if operatorSteer {
+		if err = appendInboxQueued(item.ConversationID, item); err != nil {
+			s.log.Error("conversation.inbox.durable_write_failed", "module", "conversation", "conversation_id", item.ConversationID, "item_id", req.CommandID, "cause", err.Error())
+			return out, err
+		}
+	}
+	f.inbox[req.CommandID] = &inboxRecord{item: item, principal: principal, durable: operatorSteer}
 
 	// The public control receipt keeps its read/history surface, while the
 	// actual pending and delivery state lives in the common inbox.

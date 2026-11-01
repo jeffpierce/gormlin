@@ -53,7 +53,11 @@ func (s *Store) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam.Inb
 	}
 	item := seam.InboxItem{ItemID: cmd.ItemID, ConversationID: cmd.ConversationID, Origin: "operator", InterruptOperationID: cmd.InterruptOperationID,
 		Content: cmd.Content, State: "pending", Revision: 1, ArrivalSequence: sequence, CreatedAt: now, Send: &command}
-	f.inbox[cmd.ItemID] = &inboxRecord{item: item, principal: cmd.Endpoint.PrincipalID}
+	if err = appendInboxQueued(item.ConversationID, item); err != nil {
+		s.log.Error("conversation.inbox.durable_write_failed", "module", "conversation", "conversation_id", cmd.ConversationID, "item_id", cmd.ItemID, "cause", err.Error())
+		return seam.InboxItem{}, err
+	}
+	f.inbox[cmd.ItemID] = &inboxRecord{item: item, principal: cmd.Endpoint.PrincipalID, durable: true}
 	s.log.Info("conversation.inbox.submitted", "module", "conversation", "conversation_id", cmd.ConversationID, "item_id", cmd.ItemID, "origin", "operator", "state", "pending", "mode", cmd.Mode, "arrival_sequence", sequence)
 	return item, nil
 }
@@ -100,6 +104,18 @@ func (s *Store) EditInbox(ctx context.Context, cmd seam.InboxMutation, remove bo
 		}
 	}
 	item.State, item.Revision = state, item.Revision+1
+	if r.durable {
+		var durableErr error
+		if remove {
+			durableErr = appendInboxSettled(item.ConversationID, item.ItemID, "removed")
+		} else {
+			durableErr = appendInboxQueued(item.ConversationID, item)
+		}
+		if durableErr != nil {
+			s.log.Error("conversation.inbox.durable_write_failed", "module", "conversation", "conversation_id", item.ConversationID, "item_id", item.ItemID, "cause", durableErr.Error())
+			return r.item, durableErr
+		}
+	}
 	r.item = item
 	s.finishInboxControl(item)
 	s.log.Info("conversation.inbox.changed", "module", "conversation", "conversation_id", item.ConversationID, "item_id", item.ItemID, "state", item.State, "revision", item.Revision)

@@ -163,6 +163,12 @@ func (s *Store) finishOneInbox(ctx context.Context, f *flightMemory, id, operati
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if r.durable && state == "failed" {
+		// A failed item stays visible until dismissed but is never replayed.
+		if err := appendInboxSettled(r.item.ConversationID, r.item.ItemID, cause); err != nil {
+			return false, seam.InboxItem{}, err
+		}
+	}
 	r.item.State, r.item.OperationID, r.item.Cause, r.item.Revision = state, operationID, cause, r.item.Revision+1
 	if state == "pending" {
 		r.item.OperationID, r.item.Boundary, r.item.Sequence, r.attempt = "", "", 0, ""
