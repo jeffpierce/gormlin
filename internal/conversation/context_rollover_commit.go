@@ -127,13 +127,19 @@ func (s *Store) CommitContextRollover(ctx context.Context, commandID seam.Opaque
 
 // finishRolloverLive does the two successor steps that exist only in this
 // process: the tab's pin and mute, and the move of still-pending inbox items.
-// Neither has a durable copy to rebuild (presentation is per endpoint of this
-// process, and a pending item is re-derived by its producer, which follows the
-// committed rollover chain), so a retried commit runs them again. Both are
-// idempotent.
+// The pin and mute are written to the window's durable state; a pending item
+// has no durable copy (its producer re-derives it along the committed rollover
+// chain). A retried commit runs both again; both are idempotent.
 func (s *Store) finishRolloverLive(start seam.ContextRolloverStart, predecessor, successor seam.OpaqueID) {
-	if start.Attachment.AttachmentID != "" && hub.presentationOf(start.Attachment.Endpoint, successor).revision == 0 {
-		copyRolloverPresentation(start.Attachment, successor)
+	if start.Attachment.AttachmentID != "" {
+		st, err := hub.presentationOf(successor)
+		if err == nil && st.revision == 0 {
+			err = copyRolloverPresentation(start.Attachment, successor)
+		}
+		if err != nil {
+			s.log.Error("conversation.context_rollover.presentation_failed", "module", "conversation",
+				"successor_conversation_id", successor, "cause", err.Error())
+		}
 	}
 	s.MovePendingInbox(predecessor, successor)
 }
@@ -170,11 +176,12 @@ func copyRolloverWorkspace(ctx context.Context, from, to seam.OpaqueID) error {
 	return hub.setWorkspace(to, workspaceEntry{Path: workspace.Path, Revision: workspace.Revision})
 }
 
-// copyRolloverPresentation carries the tab's pin and mute to the successor.
-func copyRolloverPresentation(attachment seam.AttachmentCoordinate, to seam.OpaqueID) {
-	st := hub.presentationOf(attachment.Endpoint, attachment.ConversationID)
-	if st.revision == 0 {
-		return
+// copyRolloverPresentation carries the tab's saved pin and mute to the
+// successor in the window's durable state.
+func copyRolloverPresentation(attachment seam.AttachmentCoordinate, to seam.OpaqueID) error {
+	st, err := hub.presentationOf(attachment.ConversationID)
+	if err != nil || st.revision == 0 {
+		return err
 	}
-	hub.setPresentation(attachment.Endpoint, to, st)
+	return hub.savePresentation(to, st, nil)
 }

@@ -18,6 +18,9 @@ type windowEntry struct {
 	Active      *string    `json:"active_conversation_id,omitempty"`
 	Tabs        []string   `json:"tabs"`
 	UpdatedAt   *time.Time `json:"updated_at,omitempty"`
+	// Prefs is the one durable copy of each conversation's tab pin and mute,
+	// with the presentation revision the frontend orders updates by.
+	Prefs map[string]tabPref `json:"tab_prefs,omitempty"`
 }
 
 // windowLocked reads the saved window; found is false before first bind.

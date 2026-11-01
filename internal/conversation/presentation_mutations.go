@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -11,8 +10,8 @@ import (
 
 const maxPresentationUpdates = 100
 
-// SetConversationTabPreference changes one tab's pin or mute for one live
-// endpoint incarnation. Pins are exclusive per endpoint: pinning replaces the
+// SetConversationTabPreference changes one tab's pin or mute in the primary window's
+// saved state. Pins are exclusive per endpoint: pinning replaces the
 // previous pinned tab, and the replacement is reported to the caller.
 func (s *Store) SetConversationTabPreference(ctx context.Context, cmd seam.ConversationTabPreferenceCommand) (seam.ConversationMutation, error) {
 	action := "tab-pin"
@@ -37,7 +36,9 @@ func (s *Store) SetConversationTabPreference(ctx context.Context, cmd seam.Conve
 		}
 		var replacements []seam.ConversationPresentationUpdate
 		if cmd.Pinned != nil && *cmd.Pinned {
-			replacements = hub.otherPins(cmd.Endpoint, cmd.ConversationID)
+			if replacements, err = hub.otherPins(cmd.ConversationID); err != nil {
+				return err
+			}
 			if len(replacements) > maxPresentationUpdates {
 				return catalogError(seam.CodeProtocolUnqualified, "presentation_updates_capacity", "Too many conversations are pinned. Unpin another conversation before pinning this one.")
 			}
@@ -48,9 +49,8 @@ func (s *Store) SetConversationTabPreference(ctx context.Context, cmd seam.Conve
 			muted = *cmd.Muted
 		}
 		revision++
-		hub.setPresentation(cmd.Endpoint, cmd.ConversationID, presentationState{revision: revision, pinned: pinned, muted: muted})
-		for _, update := range replacements {
-			hub.setPresentation(cmd.Endpoint, update.ConversationID, presentationState{revision: update.PresentationRevision, muted: update.Muted})
+		if err = hub.savePresentation(cmd.ConversationID, presentationState{revision: revision, pinned: pinned, muted: muted}, replacements); err != nil {
+			return err
 		}
 		r.Conversation, r.Attachment = c, &a
 		r.Pinned, r.Muted, r.PresentationRevision = &pinned, &muted, revision
@@ -119,36 +119,9 @@ func (s *Store) DuplicateConversation(ctx context.Context, cmd seam.DuplicateCon
 	return result, err
 }
 
-// readPresentation reads one tab's pin/mute state; an unseen tab is unpinned,
-// unmuted at revision 0.
-func readPresentation(_ context.Context, endpoint seam.SurfaceEndpoint, conversationID seam.OpaqueID) (bool, bool, int64, error) {
-	st := hub.presentationOf(endpoint, conversationID)
-	return st.pinned, st.muted, st.revision, nil
-}
-
-func (h *contextHub) presentationOf(endpoint seam.SurfaceEndpoint, conversationID seam.OpaqueID) presentationState {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.presentation[presentationKey{endpoint.EndpointID, conversationID}]
-}
-
-func (h *contextHub) setPresentation(endpoint seam.SurfaceEndpoint, conversationID seam.OpaqueID, st presentationState) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.presentation[presentationKey{endpoint.EndpointID, conversationID}] = st
-}
-
-// otherPins lists the endpoint's pinned tabs other than conversationID, as the
-// unpin updates a new pin implies.
-func (h *contextHub) otherPins(endpoint seam.SurfaceEndpoint, conversationID seam.OpaqueID) []seam.ConversationPresentationUpdate {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	var out []seam.ConversationPresentationUpdate
-	for key, st := range h.presentation {
-		if key.endpoint == endpoint.EndpointID && key.convo != conversationID && st.pinned {
-			out = append(out, seam.ConversationPresentationUpdate{ConversationID: key.convo, Pinned: false, Muted: st.muted, PresentationRevision: st.revision + 1})
-		}
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ConversationID < out[j].ConversationID })
-	return out
+// readPresentation reads one tab's saved pin/mute state; a tab with no saved
+// preference is unpinned, unmuted at revision 0.
+func readPresentation(_ context.Context, _ seam.SurfaceEndpoint, conversationID seam.OpaqueID) (bool, bool, int64, error) {
+	st, err := hub.presentationOf(conversationID)
+	return st.pinned, st.muted, st.revision, err
 }
