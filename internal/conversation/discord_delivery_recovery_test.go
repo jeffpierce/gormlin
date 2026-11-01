@@ -42,7 +42,7 @@ func TestBootResendsFinishedDeliveryInFlight(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = files.AppendResult(ctx, conv, op, 1, "digest", result, nil, nil, nil); err != nil {
+	if _, err = files.AppendResult(ctx, conv, op, 1, "digest", result, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	dest := seam.DiscordDestination{IntegrationID: "i1", BotID: "b1", OperatorID: "op", DMChannelID: "123", BindingRev: 1, ConfigRev: 1}

@@ -15,8 +15,9 @@ func (w *windowStartup) startRecoveryObservers() {
 	}()
 	go func() {
 		defer w.workers.Done()
-		// Old endpoint/process owners are checked without re-dispatching a turn.
-		// Unknown observations keep being retried while normal controls remain live.
+		// Turns the last stop cut off are settled once, without re-dispatching
+		// them; a failed settlement is retried each second while normal
+		// controls stay live.
 		for w.ctx.Err() == nil {
 			if err := w.store.SettleInterruptedDispatches(w.ctx); err != nil && w.ctx.Err() == nil {
 				w.log.Warn("interrupted chat settlement retry", "module", "conversation", "cause_type", "interrupted_settlement_failed")
