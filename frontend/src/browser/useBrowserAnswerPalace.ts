@@ -77,9 +77,9 @@ export function useBrowserAnswerPalace({ activeAnswerId, tabs, browser, ensureRe
         const result = readAnswerPalace(reply.answer_palace);
         if (result !== null && result.answer_id === tab.answerId && result.source.operation_id === tab.operationId && result.source.conversation_id === tab.conversationId) {
           setResults((previous) => new Map(previous).set(tab.answerId, result));
-          if (observed.state === 'failed' || observed.state === 'unavailable') setErrors((previous) => new Map(previous).set(tab.answerId, observed.error || 'Palace could not save this answer.'));
+          if (result.state === 'failed' || result.state === 'unavailable') setErrors((previous) => new Map(previous).set(tab.answerId, result.error || 'Palace could not save this answer.'));
           else setErrors((previous) => { const next = new Map(previous); next.delete(tab.answerId); return next; });
-          return observed.state === 'saved' && observed.receipt !== undefined;
+          return result.state === 'saved' && result.receipt !== undefined;
         }
         setErrors((previous) => new Map(previous).set(tab.answerId, reply.error ?? reply.error_code ?? 'Palace save could not be confirmed.')); return false;
       });
