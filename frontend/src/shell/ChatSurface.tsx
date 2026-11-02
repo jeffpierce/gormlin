@@ -1,3 +1,4 @@
+import { useModelPickerPrefs } from './useModelPickerPrefs';
 import type { Dispatch, SetStateAction } from 'react';
 import { useEffect, useMemo, useRef } from 'react';
 import { useConversationControllers } from './useConversationControllers';
@@ -100,6 +101,7 @@ export function ChatSurface({
     if (scan.seeded && fresh.length > 0) void modelPicker.load();
     scan.seeded = true;
   }, [conversationId, host.messages, modelPicker.load]);
+  const pickerPrefs = useModelPickerPrefs(host.client, Boolean(host.ready));
   const planSurface = usePlanSurface(host.client, Boolean(host.ready), conversationId, transcriptContentRevision,
     (host.active?.liveOperations.length ?? 0) > 0, accessTier ?? null, defaultPermissionTier ?? null, (text) => host.send(text, false));
   const chatTabs = host.tabs;
@@ -212,7 +214,7 @@ export function ChatSurface({
         noHost={host.hostState === 'no-host'}
         selectedRouteModel={effectiveRouteChoice} preferredSelection={host.modelChoiceSource === 'agent_preference'} preferenceReason={modelPicker.preferenceReason} modelSelectionReady={modelPicker.selectedReady}
         onSetModelDefault={effectiveRouteChoice ? setModelDefault : undefined}
-        onModelChange={modelPicker.choose} modelOptions={modelPicker.options} manualRoutes={modelPicker.manualRoutes} onManualModelChoice={modelPicker.chooseManual} modelPickerBusy={modelPicker.busy} modelPickerLoading={modelPicker.loading} onOpenProviderAdmin={() => openStage('admin')}
+        onModelChange={modelPicker.choose} modelOptions={modelPicker.options} manualRoutes={modelPicker.manualRoutes} onManualModelChoice={modelPicker.chooseManual} modelPickerBusy={modelPicker.busy} modelPickerLoading={modelPicker.loading} onOpenProviderAdmin={() => openStage('admin')} pickerPrefs={pickerPrefs}
         imageOutputNotice={imageNotice}
         value={host.active?.draft ?? ''}
         onValueChange={host.setDraft}

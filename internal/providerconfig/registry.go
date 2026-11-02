@@ -183,7 +183,7 @@ func registryWithMandatoryRoutes() Registry {
 	// This package adds strict settings schemas instead of copying those rules.
 	for _, id := range []string{RouteTypeAnthropicSubscriptionMessages, RouteTypeAnthropicAPIMessages,
 		RouteTypeAnthropicSubscriptionCLI, RouteTypeOpenAIAPIHTTP,
-		RouteTypeOpenAISubscriptionAppServer, RouteTypeOllamaLocalProxy, RouteTypeOllamaSubscriptionCloudHTTP, RouteTypeOllamaSubscriptionLocalRelay, RouteTypeGeminiAPIGenerateContent} {
+		RouteTypeOpenAISubscriptionAppServer, RouteTypeOllamaLocalProxy, RouteTypeOllamaSubscriptionCloudHTTP, RouteTypeOllamaSubscriptionLocalRelay, RouteTypeGeminiAPIGenerateContent, RouteTypeOpenAICompatHTTP} {
 		row, err := catalog.RouteTypeByID(id)
 		if err != nil {
 			panic(err)
@@ -192,9 +192,15 @@ func registryWithMandatoryRoutes() Registry {
 		if id == RouteTypeAnthropicSubscriptionCLI || id == RouteTypeOpenAISubscriptionAppServer {
 			settings = SettingsProcess
 		}
+		if id == RouteTypeOpenAICompatHTTP {
+			settings = SettingsCustom
+		}
 		descriptor := RouteTypeDescriptor{ID: row.RouteTypeID, Name: row.RouteType, VendorID: row.VendorID,
 			Transport: row.Transport, CredentialClass: row.CredentialClass, IntendedBillingClass: row.IntendedBillingLane,
 			AllowedModes: row.AllowedModes, Settings: settings, SettingsVersion: SchemaVersion}
+		if settings == SettingsCustom {
+			descriptor.ValidateCustomSettings = validateCompatSettings
+		}
 		if err := r.Register(descriptor); err != nil {
 			panic(err)
 		}

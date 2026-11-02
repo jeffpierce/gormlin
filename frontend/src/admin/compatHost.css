@@ -1,0 +1,16 @@
+.compatHost__title { margin: 0; font-size: var(--font-size-14-5); font-weight: var(--font-weight-semibold); }
+.compatHost__radio { display: flex; align-items: center; gap: var(--space-sm); min-height: var(--target-min); font-size: var(--font-size-13); color: var(--color-text-primary); }
+.compatHost__success { display: flex; align-items: center; gap: var(--space-sm); }
+.compatHost__account { display: flex; flex-direction: column; gap: var(--space-sm); padding: var(--space-sm) 0; min-width: 0; }
+.compatHost__facts { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-lg); margin: 0; }
+.compatHost__facts dt { color: var(--color-text-secondary); font-size: var(--font-size-12-5); }
+.compatHost__facts dd { margin: 0; overflow-wrap: anywhere; }
+.compatHost__dialect { width: 100%; border-collapse: collapse; font-size: var(--font-size-13); }
+.compatHost__dialect caption { text-align: start; color: var(--color-text-secondary); font-size: var(--font-size-12-5); padding-bottom: var(--space-xs); }
+.compatHost__dialect :is(th, td) { text-align: start; padding: var(--space-xs) var(--space-sm); border-bottom: 1px solid var(--color-border-subtle); vertical-align: top; }
+.compatHost__dialect thead th { color: var(--color-text-secondary); font-size: var(--font-size-12-5); }
+.compatHost__changed { background: var(--color-surface-selected); }
+.compatHost__probe { display: flex; flex-direction: column; gap: var(--space-sm); max-width: 32rem; }
+.compatHost__steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-xs); }
+.compatHost__steps li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
+.compatHost__probeResult { display: flex; flex-direction: column; gap: var(--space-sm); }

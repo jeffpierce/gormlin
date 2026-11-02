@@ -37,6 +37,12 @@ func applyPatch(c Config, cmd seam.ConfigApplyCommand) (Config, error) {
 	if cmd.Patch.Composer != nil {
 		c.Composer = cloneComposer(cmd.Patch.Composer)
 	}
+	if cmd.Patch.ModelPicker != nil {
+		if err := validateModelPickerPatch(c, *cmd.Patch.ModelPicker); err != nil {
+			return Config{}, err
+		}
+		c.ModelPicker = cloneModelPicker(cmd.Patch.ModelPicker)
+	}
 	if general := cmd.Patch.General; general != nil {
 		if general.DefaultPermissionTier != nil {
 			if !general.DefaultPermissionTier.Valid() {

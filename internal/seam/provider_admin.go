@@ -134,6 +134,18 @@ type ProviderTopologyRoute struct {
 	Readiness          ProviderReadiness         `json:"readiness"`
 	Evidence           ProviderReadinessEvidence `json:"evidence"`
 	Cause              string                    `json:"cause,omitempty"`
+	// Compat is set only on an OpenAI-compatible route: the non-secret facts
+	// Admin shows for it. It never carries a key.
+	Compat *CompatRouteView `json:"compat,omitempty"`
+}
+
+// CompatRouteView is the non-secret registration of one OpenAI-compatible route.
+type CompatRouteView struct {
+	DisplayName string              `json:"display_name"`
+	HostKind    string              `json:"host_kind"`
+	BaseURL     string              `json:"base_url"`
+	PriceSource string              `json:"price_source"`
+	Dialect     []CompatDialectView `json:"dialect"`
 }
 
 type ProviderTopologyBinding struct {

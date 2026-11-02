@@ -11,7 +11,7 @@
  * reference copy, not an observed fact.
  */
 
-export type ProviderKeyGuidanceId = 'anthropic' | 'openai' | 'gemini' | 'ollama' | 'anthropic-subscription-token';
+export type ProviderKeyGuidanceId = 'anthropic' | 'openai' | 'gemini' | 'ollama' | 'anthropic-subscription-token' | 'openai-compat';
 
 export interface ProviderKeyGuidance {
   /** Where to get the key, one short sentence. */
@@ -29,6 +29,11 @@ export interface ProviderKeyGuidance {
 }
 
 export const providerKeyGuidance: Readonly<Record<ProviderKeyGuidanceId, ProviderKeyGuidance>> = {
+  'openai-compat': {
+    where: 'the host you are connecting, on its API keys page.',
+    looksLike: 'host-specific',
+    placeholder: 'API key',
+  },
   anthropic: {
     where: 'Anthropic Console, under API keys.',
     url: 'https://console.anthropic.com/settings/keys',

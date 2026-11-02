@@ -23,6 +23,7 @@ export function composerModelOption(model: DiscoveredModel, route: ProviderTopol
     vendor_model_id: model.id, execution_mode: mode }), accountId: route.account_id, shortname,
     routeId: route.route_instance_id, routeLabel: route.label, modelId: model.id, label: model.display_name ?? model.id,
     mode, routeModel, capabilities: model.capabilities, line: model.line, releasedAt: model.released_at, createdAt: model.created_at,
+    inputTokenLimit: model.input_token_limit, listedPrice: model.listed_price,
     modelNote: model.unavailable_reason,
     unavailableReason: model.unavailable_reason === retiredGeminiModel ? retiredGeminiReason
       : routeModel ? undefined : 'Route payer or observed model provenance is unavailable.' };

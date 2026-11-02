@@ -17,6 +17,7 @@ var classes = map[string]Qualification{
 	"openai-api-key":                       {ExpectedAuthClass: seam.AuthClassAPIKey, HandleKind: "http"},
 	"codex-chatgpt-subscription-profile":   {ExpectedAuthClass: seam.AuthClassSubscriptionOAuth, HandleKind: "process"},
 	"local-endpoint-policy":                {ExpectedAuthClass: seam.AuthClassLocalPolicy, HandleKind: "http"},
+	"openai-compat-api-key":                {ExpectedAuthClass: seam.AuthClassAPIKey, HandleKind: "http"},
 	"gemini-api-key":                       {ExpectedAuthClass: seam.AuthClassAPIKey, HandleKind: "http"},
 	"ollama-account-auth":                  {ExpectedAuthClass: seam.AuthClassAPIKey, HandleKind: "http"},
 	"ollama-local-account-auth":            {ExpectedAuthClass: seam.AuthClassDelegatedAccount, HandleKind: "http"},

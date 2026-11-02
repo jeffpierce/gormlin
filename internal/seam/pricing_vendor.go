@@ -5,10 +5,14 @@ const (
 	ProviderVendorOpenAI    = "VENDOR-OPENAI"
 	ProviderVendorGemini    = "VENDOR-GEMINI"
 	ProviderVendorOllama    = "VENDOR-OLLAMA"
-	PricingSourceAnthropic  = "anthropic"
-	PricingSourceOpenAI     = "openai"
-	PricingSourceGemini     = "gemini"
-	PricingSourceOllama     = "ollama"
+	// ProviderVendorOpenAICompat is the one generic vendor of every
+	// OpenAI-format host account; the host label lives on the account.
+	ProviderVendorOpenAICompat = "VENDOR-OPENAI-COMPAT"
+	PricingSourceOpenAICompat  = "openai-compat"
+	PricingSourceAnthropic     = "anthropic"
+	PricingSourceOpenAI        = "openai"
+	PricingSourceGemini        = "gemini"
+	PricingSourceOllama        = "ollama"
 )
 
 // PricingSourceVendorID maps exact provider vendor identity to one supported
@@ -21,6 +25,8 @@ func PricingSourceVendorID(providerVendorID string) (string, bool) {
 		return PricingSourceOpenAI, true
 	case ProviderVendorGemini, PricingSourceGemini:
 		return PricingSourceGemini, true
+	case ProviderVendorOpenAICompat, PricingSourceOpenAICompat:
+		return PricingSourceOpenAICompat, true
 	case ProviderVendorOllama, PricingSourceOllama:
 		return PricingSourceOllama, true
 	default:

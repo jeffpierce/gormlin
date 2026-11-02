@@ -25,7 +25,12 @@ export interface ModelCapabilities {
   readonly input_modalities?: readonly string[];
   /** How the model makes images on this route (seam.ModelCapabilities.ImageOutput): 'account_opt_in' = hosted tool once the account opts in. */
   readonly image_output?: string;
+  /** Listing observation from an OpenAI-format host; undefined is unknown and never gates a filter. */
+  readonly tool_calling?: boolean;
+  readonly reasoning?: boolean;
 }
+/** The rate a host's own listing states, decimal USD strings per million tokens (seam.ModelListedPrice). */
+export interface ModelListedPrice { readonly input_per_million: string; readonly output_per_million: string }
 
 /**
  * Whether the selected model takes images, from the same retained fact the host's image gate reads on
@@ -93,7 +98,10 @@ export function parseModelCapabilities(value: unknown): ModelCapabilities | unde
   if (!isRow(value)) return undefined;
   const e = effort(value.effort), t = thinking(value.thinking), m = modalities(value.input_modalities);
   const image = token(value.image_output) ? value.image_output : undefined;
-  return e || t || m || image ? { ...(e ? { effort: e } : {}), ...(t ? { thinking: t } : {}), ...(m ? { input_modalities: m } : {}),
+  const tools = typeof value.tool_calling === 'boolean' ? value.tool_calling : undefined;
+  const reasoning = typeof value.reasoning === 'boolean' ? value.reasoning : undefined;
+  return e || t || m || image || tools !== undefined || reasoning !== undefined ? {
+    ...(tools === undefined ? {} : { tool_calling: tools }), ...(reasoning === undefined ? {} : { reasoning }), ...(e ? { effort: e } : {}), ...(t ? { thinking: t } : {}), ...(m ? { input_modalities: m } : {}),
     ...(image ? { image_output: image } : {}) } : undefined;
 }
 
@@ -103,6 +111,13 @@ export interface ModelFactFields {
   readonly released_at?: string;
   readonly created_at?: string;
   readonly lifecycle?: string;
+  readonly listed_price?: ModelListedPrice;
+}
+function listedPrice(value: unknown): ModelListedPrice | undefined {
+  if (!isRow(value)) return undefined;
+  const decimal = (v: unknown): v is string => typeof v === 'string' && /^\d{1,12}(?:\.\d{1,12})?$/.test(v);
+  return decimal(value.input_per_million) && decimal(value.output_per_million)
+    ? { input_per_million: value.input_per_million, output_per_million: value.output_per_million } : undefined;
 }
 export function parseModelFactFields(value: unknown): ModelFactFields {
   if (!isRow(value)) return {};
@@ -116,7 +131,8 @@ export function parseModelFactFields(value: unknown): ModelFactFields {
     && !Number.isNaN(Date.parse(date));
   const released_at = isoDate(released) ? released : undefined;
   const created_at = isoDate(created) ? created : undefined;
-  return { ...(capabilities ? { capabilities } : {}), ...(line ? { line } : {}), ...(released_at ? { released_at } : {}), ...(created_at ? { created_at } : {}), ...(lifecycle ? { lifecycle } : {}) };
+  const price = listedPrice(value.listed_price);
+  return { ...(price ? { listed_price: price } : {}), ...(capabilities ? { capabilities } : {}), ...(line ? { line } : {}), ...(released_at ? { released_at } : {}), ...(created_at ? { created_at } : {}), ...(lifecycle ? { lifecycle } : {}) };
 }
 
 /** label overrides the generic capitalization; disabledReason marks a non-selectable placeholder. */

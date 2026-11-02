@@ -17,6 +17,27 @@
   },
   "route_types": [
     {
+      "route_type_id": "RT-OPENAI-COMPAT-HTTP",
+      "route_type": "openai.compat.http",
+      "vendor_id": "VENDOR-OPENAI-COMPAT",
+      "transport": "direct-http",
+      "endpoint_shape": "POST {base_url}/chat/completions, GET {base_url}/models",
+      "credential_class": "openai-compat-api-key",
+      "intended_billing_lane": "metered-api",
+      "allowed_modes": ["ordinary"],
+      "selection_status": "operator-registered",
+      "capability_status": "implementation-in-progress-not-live-qualified",
+      "owner": "f1-compat",
+      "source_evidence": [
+        "docs/research-openai-compatible-providers-2026-11-02.md",
+        "Jeff ruling 2026-11-02: Chat Completions first; OpenRouter, Fireworks and Ollama Cloud first"
+      ],
+      "unknowns": [
+        "No live host witnessed; operator adds keys in Admin.",
+        "Per-account dialect fields start declared or unknown until the operator probes."
+      ]
+    },
+    {
       "route_type_id": "RT-GEMINI-API-GENERATE-CONTENT",
       "route_type": "gemini.api.generate-content",
       "vendor_id": "VENDOR-GEMINI",

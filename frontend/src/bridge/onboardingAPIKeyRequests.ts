@@ -1,5 +1,7 @@
 import { ONBOARDING_API_KEY, API_KEY_PROVIDERS, type APIKeyProvider, type OnboardingAPIKeyReply, type OnboardingAPIKeyRequest } from './onboardingAPIKeyWire';
 import type { DiscoveredModel } from './providerModelsWire';
+import { parseModelFactFields } from './modelCapabilities';
+import { compatPresenceOK } from './compatConnect';
 import { parseProviderConnectionCancel } from './providerConnectionCancel';
 type Request = (kind: string, schema: string, payload: Record<string, unknown>, replies: readonly string[], deadlineMs?: number) => Promise<unknown>;
 type ObjectValue = Record<string, unknown>;
@@ -13,14 +15,14 @@ const revision = (value: unknown): number => typeof value === 'number' && Number
 const model = (value: unknown): DiscoveredModel => {
     const x = object(value);
     return {
-        id: text(x.id, 512), display_name: optionalText(x.display_name, 512), methods: Array.isArray(x.methods) ? x.methods.map((item) => text(item, 128)) : undefined, input_token_limit: x.input_token_limit === undefined ? undefined : revision(x.input_token_limit), output_token_limit: x.output_token_limit === undefined ? undefined : revision(x.output_token_limit), digest: optionalText(x.digest, 512), remote_model: optionalText(x.remote_model, 512), remote_host: optionalText(x.remote_host, 256), unavailable_reason: optionalText(x.unavailable_reason, 256)
+        id: text(x.id, 512), display_name: optionalText(x.display_name, 512), methods: Array.isArray(x.methods) ? x.methods.map((item) => text(item, 128)) : undefined, input_token_limit: x.input_token_limit === undefined ? undefined : revision(x.input_token_limit), output_token_limit: x.output_token_limit === undefined ? undefined : revision(x.output_token_limit), digest: optionalText(x.digest, 512), remote_model: optionalText(x.remote_model, 512), remote_host: optionalText(x.remote_host, 256), unavailable_reason: optionalText(x.unavailable_reason, 256), ...parseModelFactFields(x)
     };
 };
 const provider = (value: unknown): APIKeyProvider => API_KEY_PROVIDERS.includes(value as APIKeyProvider) ? value as APIKeyProvider : invalid();
 export function validOnboardingAPIKeyRequest(value: unknown): value is OnboardingAPIKeyRequest {
     const x = value as Partial<OnboardingAPIKeyRequest> | null;
     const fields = ['command_id', 'account_id', 'account_label', 'account_purpose', 'billing_lane_id', 'billing_lane_label', 'route_instance_id', 'route_label', 'credential_source_id', 'credential_reference_id'] as const;
-    return Boolean(x && x.action === 'connect' && API_KEY_PROVIDERS.includes(x.provider as APIKeyProvider) && fields.every(key => typeof x[key] === 'string' && x[key]!.length > 0 && x[key]!.length <= 256 && x[key]!.trim() === x[key]) && typeof x.secret === 'string' && x.secret.length > 0 && x.secret.length <= 8192 && !/[\u0000-\u001f\u007f-\u009f]/u.test(x.secret));
+    return Boolean(x && x.action === 'connect' && API_KEY_PROVIDERS.includes(x.provider as APIKeyProvider) && fields.every(key => typeof x[key] === 'string' && x[key]!.length > 0 && x[key]!.length <= 256 && x[key]!.trim() === x[key]) && typeof x.secret === 'string' && x.secret.length > 0 && x.secret.length <= 8192 && !/[\u0000-\u001f\u007f-\u009f]/u.test(x.secret) && compatPresenceOK(x.provider, x.compat));
 }
 export function parseOnboardingAPIKeyReply(value: unknown): OnboardingAPIKeyReply {
     const x = object(value);

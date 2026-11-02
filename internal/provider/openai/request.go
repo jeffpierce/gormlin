@@ -51,15 +51,20 @@ type requestBuilder struct {
 // encodeRequest also reports which saved reasoning parts it replayed or left
 // out; the adapter logs omissions once the request is ready to send.
 func encodeRequest(req seam.DispatchRequest, definitions func() []seam.ToolDefinition) ([]byte, reasoningReplay, error) {
+	return encodeRequestWith(req, definitions, ChatRequestOptions{})
+}
+
+func encodeRequestWith(req seam.DispatchRequest, definitions func() []seam.ToolDefinition, opts ChatRequestOptions) ([]byte, reasoningReplay, error) {
+	responsesModel := usesResponsesAPI(req.Binding.VendorModelID) && !opts.Compat
 	if req.Purpose == "context_compaction" &&
-		(usesResponsesAPI(req.Binding.VendorModelID) || hasOpenAIReasoningEffort(req)) {
+		(responsesModel || hasOpenAIReasoningEffort(req)) {
 		req.ReasoningEffort = lowestOpenAIReasoningEffort(req)
 	}
 	if err := validateParameters(req); err != nil {
 		return nil, reasoningReplay{}, err
 	}
 	b := requestBuilder{calls: make(map[seam.OpaqueID]seam.ToolCall), answered: make(map[seam.OpaqueID]bool),
-		responses: usesResponsesAPI(req.Binding.VendorModelID), binding: req.Binding, imageReplay: imageGenerationOffer(req).offered}
+		responses: responsesModel, binding: req.Binding, imageReplay: !opts.Compat && imageGenerationOffer(req).offered}
 	if req.AgentDefinition != nil {
 		b.messages = append(b.messages, wireMessage{Role: "system", Content: provider.ComposeStandingAgentInstructions(req.AgentDefinition.EffectiveInstructions())})
 	}
@@ -101,15 +106,15 @@ func encodeRequest(req seam.DispatchRequest, definitions func() []seam.ToolDefin
 	}
 	body := map[string]any{"model": req.Binding.VendorModelID, "messages": wireMessages, "stream": req.Command.Stream}
 	if req.MaxTokens > 0 {
-		body["max_completion_tokens"] = req.MaxTokens
+		body[opts.tokenLimitParam()] = req.MaxTokens
 	}
-	if req.Temperature != nil && temperatureAccepted(req.ReasoningEffort) {
+	if req.Temperature != nil && (opts.Compat || temperatureAccepted(req.ReasoningEffort)) {
 		body["temperature"] = *req.Temperature
 	}
 	if req.ReasoningEffort != "" {
 		body["reasoning_effort"] = req.ReasoningEffort
 	}
-	if req.Command.Stream {
+	if req.Command.Stream && !opts.OmitStreamUsage {
 		body["stream_options"] = map[string]any{"include_usage": true}
 	}
 	var defs []seam.ToolDefinition
@@ -133,6 +138,9 @@ func encodeRequest(req seam.DispatchRequest, definitions func() []seam.ToolDefin
 	}
 	if len(bodyTools) > 0 {
 		body["tools"] = bodyTools
+	}
+	for key, value := range opts.Extra {
+		body[key] = value
 	}
 	raw, err := json.Marshal(body)
 	if err != nil {

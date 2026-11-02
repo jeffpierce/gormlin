@@ -1,3 +1,4 @@
+import type { CompatConnect } from './compatConnect';
 import type { DiscoveredModel } from './providerModelsWire';
 export const ONBOARDING_API_KEY = 'gormlin.onboarding.api-key.v1' as const;
 /**
@@ -8,8 +9,8 @@ export const ONBOARDING_API_KEY = 'gormlin.onboarding.api-key.v1' as const;
  * (GET /v1/models on https://api.anthropic.com), and is a subscription
  * credential, not an API key. Mirrors internal/seam/onboarding_api_key.go.
  */
-export type APIKeyProvider = 'openai' | 'anthropic' | 'gemini' | 'ollama' | 'anthropic-subscription-token';
-export const API_KEY_PROVIDERS: readonly APIKeyProvider[] = ['openai', 'anthropic', 'gemini', 'ollama', 'anthropic-subscription-token'];
+export type APIKeyProvider = 'openai' | 'anthropic' | 'gemini' | 'ollama' | 'anthropic-subscription-token' | 'openai-compat';
+export const API_KEY_PROVIDERS: readonly APIKeyProvider[] = ['openai', 'anthropic', 'gemini', 'ollama', 'anthropic-subscription-token', 'openai-compat'];
 export type APIKeyReplyStatus = 'connected' | 'failed';
 export interface OnboardingAPIKeyRequest {
     readonly action: 'connect';
@@ -25,6 +26,8 @@ export interface OnboardingAPIKeyRequest {
     readonly credential_source_id: string;
     readonly credential_reference_id: string;
     readonly secret: string;
+    /** Required for provider openai-compat; refused for every other provider. */
+    readonly compat?: CompatConnect;
 }
 export interface OnboardingAPIKeyReply {
     readonly schema_version: typeof ONBOARDING_API_KEY;

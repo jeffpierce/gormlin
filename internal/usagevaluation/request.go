@@ -13,6 +13,7 @@ func (e *Evaluator) requestFor(view seam.UsageAttemptView) (seam.PricingEstimate
 	class := meta.IntendedClass
 	kind, tier, tierBasis := "", "", ""
 	ollama := pricingVendorFor(meta.VendorID) == "ollama"
+	compat := meta.VendorID == seam.ProviderVendorOpenAICompat
 	switch class {
 	case "subscription":
 		if ollama {
@@ -24,6 +25,12 @@ func (e *Evaluator) requestFor(view seam.UsageAttemptView) (seam.PricingEstimate
 		kind = seam.PricingEstimatedAPI
 		if ollama {
 			tier, tierBasis = "standard", "ollama_published_usage_credit_rates"
+			break
+		}
+		if compat {
+			// An OpenAI-format host states no service tier; its account price
+			// source (listing, operator or none) is the rate basis.
+			tier, tierBasis = "standard", "account_price_source"
 			break
 		}
 		observed := ""
@@ -51,6 +58,9 @@ func (e *Evaluator) requestFor(view seam.UsageAttemptView) (seam.PricingEstimate
 		return seam.PricingEstimateRequest{}, "unavailable", "intended_billing_class_unrecognized"
 	}
 	pricingVendorID, supported := seam.PricingSourceVendorID(meta.VendorID)
+	if compat {
+		pricingVendorID = seam.PricingVendorForCompatAccount(string(view.Attribution.SelectedBinding.AccountID))
+	}
 	if !supported {
 		return seam.PricingEstimateRequest{}, "unavailable", "published_pricing_source_unavailable_for_provider_vendor"
 	}

@@ -80,6 +80,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		pricingInventory = w.providers.ModelDiscovery
 	}
 	prices := newPricingHost(w.ctx, pricingInventory, w.log)
+	attachCompatRates(w.providers, prices)
 	valuator := usagevaluation.New(usageStore, prices, usagevaluation.DefaultComparisonTier)
 	usageStore.SetMoneyPolicyValuator(valuator.ValueCapturedAttempts)
 	goalHost.SetValuator(valuator)

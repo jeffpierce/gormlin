@@ -6,6 +6,8 @@ import type { PermissionTier, ResolvedPermissionTier } from '../bridge/permissio
 import type { EffortChoice, ImageInputSupport } from '../bridge/modelCapabilities';
 import type { InboxComposerControl } from './PendingInbox';
 export interface ComposerProps {
+  /** Host-held model picker pins and recents (settings home). */
+  readonly pickerPrefs?: import('./useModelPickerPrefs').ModelPickerPrefsController;
   /** Called with the trimmed, non-empty message text on send. */
   readonly onSend: (text: string, interrupt?: boolean) => void;
   /** Stops the currently attached conversation through its authoritative inbox. */

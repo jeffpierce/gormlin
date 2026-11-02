@@ -2,7 +2,7 @@ import type { APIKeyProvider } from '../bridge/onboardingAPIKeyWire';
 import type { APIKeyMetadata } from './useOnboardingAPIKeys';
 
 const names: Readonly<Record<APIKeyProvider, string>> = {
-  openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Google Gemini', ollama: 'Ollama',
+  'openai-compat': 'OpenAI-compatible', openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Google Gemini', ollama: 'Ollama',
   'anthropic-subscription-token': 'Claude',
 };
 /** anthropic-subscription-token is a subscription credential, not an API key - its copy says so instead of reusing the API-key wording. */

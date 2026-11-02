@@ -57,6 +57,8 @@ func keyedRouteFor(routeType string) (keyedRoute, bool) {
 		return keyedRoute{seam.APIKeyProviderAnthropic, credentialsource.AnthropicProtectedAPIKeySource}, true
 	case providerconfig.RouteTypeGeminiAPIGenerateContent:
 		return keyedRoute{seam.APIKeyProviderGemini, credentialsource.GeminiProtectedAPIKeySource}, true
+	case providerconfig.RouteTypeOpenAICompatHTTP:
+		return keyedRoute{seam.APIKeyProviderOpenAICompat, credentialsource.OpenAICompatProtectedAPIKeySource}, true
 	case providerconfig.RouteTypeOllamaSubscriptionCloudHTTP:
 		return keyedRoute{seam.APIKeyProviderOllama, credentialsource.OllamaProtectedAPIKeySource}, true
 	case providerconfig.RouteTypeAnthropicSubscriptionMessages:
@@ -116,7 +118,12 @@ func (a *AccountAdmin) planReplaceKey(ctx context.Context, snapshot config.Snaps
 		// their refresh exists; only an already-pasted token is replaced.
 		return plan, accountError(seam.CodeConfigConflict, "account_has_no_key")
 	}
-	count, cause := a.verifyKey(ctx, keyed.provider, string(secret))
+	count, cause := 0, ""
+	if route.TypeID == providerconfig.RouteTypeOpenAICompatHTTP {
+		count, cause = a.verifyCompatKey(ctx, route, secret, request.CommandID)
+	} else {
+		count, cause = a.verifyKey(ctx, keyed.provider, string(secret))
+	}
 	if cause == "credential_rejected" || cause == "api_key_invalid" {
 		a.log.Warn("replacement key rejected by provider; nothing saved", "module", "config", "receipt", true, "command_id", request.CommandID,
 			"account_id", request.AccountID, "provider", keyed.provider, "cause", cause)

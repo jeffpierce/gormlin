@@ -136,7 +136,7 @@ func validPolicyParkRuleShape(request policyParkRuleRequest) bool {
 		}
 		patch := request.Raise
 		return (patch.RequestLimit != nil || patch.TimeLimit != nil) &&
-			!(patch.RequestLimit != nil && patch.TimeLimit != nil) && patch.ExecRuntimes == nil && patch.Composer == nil &&
+			!(patch.RequestLimit != nil && patch.TimeLimit != nil) && patch.ExecRuntimes == nil && patch.Composer == nil && patch.ModelPicker == nil &&
 			patch.DebugModules == nil && patch.SkillsDirectories == nil && patch.General == nil &&
 			patch.PalaceToolFace == nil && patch.PalaceToolFaces == nil && patch.PalaceSimilarity == nil &&
 			patch.PalaceProfiles == nil && patch.MCPServers == nil && patch.AccountShortname == nil &&

@@ -1,3 +1,4 @@
+import type { CompatRouteView } from './compatProbeWire';
 import type { NativeHomeAffinity } from './nativeHomeWire';
 import type { OllamaPlanCreditPlan, PlanCreditProjection } from './planCreditWire';
 export const PROVIDER_TOPOLOGY_SCHEMA = 'gormlin.provider.topology.read.v2' as const;
@@ -70,6 +71,8 @@ export interface ProviderTopologyRoute {
   readonly readiness: ProviderRouteReadiness;
   readonly evidence: ProviderRouteReadinessEvidence;
   readonly cause?: string;
+  /** Set only on an RT-OPENAI-COMPAT-HTTP route: non-secret registration plus stored dialect. */
+  readonly compat?: CompatRouteView;
 }
 export interface ProviderTopologyBinding {
   readonly model_binding_id: string; readonly route_instance_id: string; readonly account_id: string;
