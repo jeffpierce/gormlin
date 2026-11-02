@@ -6,8 +6,6 @@ import { projectConversationFrames } from './conversationFrameProjection';
 import { entryRows } from './transcriptCanonical';
 import type { ShellMessage } from './transcriptModel';
 import type { ActiveWorkItem } from '../bridge/generated/globalWork.gen';
-import type { BindingCoordinate } from '../bridge/generated/providers.gen';
-import { lastAcceptedBinding } from './conversationBindingSelection';
 import type { ConversationModelChoice } from '../bridge/conversationModelChoiceClient';
 import type { RouteModelChoice } from './routeModelChoice';
 import type { InboxItem } from '../bridge/conversationInboxClient';
@@ -40,8 +38,6 @@ export interface ConversationController {
   readonly selectedRouteModel: RouteModelChoice | null;
   /** Binding-era fields survive only for the preserved browser-answer callback. */
   readonly selectedBindingId: string;
-  readonly restoredBinding: BindingCoordinate | null;
-  readonly restoredBindingSequence: number | null;
   readonly modelChoiceSource: ConversationModelChoice['source'];
   readonly modelChoiceEffort: string;
   readonly modelChoiceEffortOverride: string;
@@ -69,8 +65,8 @@ export function newController(coordinate: ConversationCoordinate, attachment: Co
 	  inbox: [],
     baseMessages: [], frameLog: [], scannedSequence: 0, snapshotSequence: 0, throughSequence: 0,
     messages: [], notices: [], draft: '', images: [], operations: [], localOperations: [],
-    dispatches: [], selectedRouteModel: null, selectedBindingId: '', restoredBinding: null,
-    restoredBindingSequence: null, modelChoiceSource: 'none', modelChoiceEffort: '',
+    dispatches: [], selectedRouteModel: null, selectedBindingId: '',
+    modelChoiceSource: 'none', modelChoiceEffort: '',
     modelChoiceEffortOverride: '', modelChoiceEffortSource: 'admin', modelChoiceInheritedEffort: '', modelChoiceInheritedSource: 'admin', modelChoiceProjectionInvalid: false,
     modelChoiceRevision: 0, modelChoiceInitialized: false, modelChoiceEpoch: 0,
     stale: null, unread: 0, signal: null, muted: false, presentationRevision: 0, liveOperations: [], hydrated: false };
@@ -200,7 +196,6 @@ export function mergeControllerFrames(item: ConversationController, incoming: re
 }
 
 export function hydrateController(item: ConversationController, reply: ConversationHydrationReply, refreshChoice = true): ConversationController {
-  const recorded = lastAcceptedBinding(reply);
   const modelChoice: ConversationModelChoice | null = reply.model_choice ?? null;
   const entries = reply.transcript.messages ?? [];
   const completed = new Set(entries.map((raw) => {
@@ -211,14 +206,8 @@ export function hydrateController(item: ConversationController, reply: Conversat
   const currentFrames = item.frameLog.filter((frame) => frame.conversation_sequence > reply.snapshot_sequence);
   const base: ConversationController = { ...item,
     ...(refreshChoice && modelChoice ? observedModelChoice(item, modelChoice) : item),
-    modelChoiceInitialized: item.modelChoiceInitialized || modelChoice !== null || recorded !== null,
+    modelChoiceInitialized: item.modelChoiceInitialized || modelChoice !== null,
     modelChoiceProjectionInvalid: reply.model_choice != null && modelChoice === null,
-    selectedBindingId: !item.modelChoiceInitialized && modelChoice?.route_model == null && recorded
-      ? recorded.binding.model_binding_id : item.selectedBindingId,
-    restoredBinding: !item.modelChoiceInitialized && modelChoice?.route_model == null && recorded
-      ? { ...recorded.binding } : item.restoredBinding,
-    restoredBindingSequence: !item.modelChoiceInitialized && modelChoice?.route_model == null && recorded
-      ? recorded.conversation_sequence : item.restoredBindingSequence,
     baseMessages: entryRows(entries, computerUseFrameScopes(reply.pending_frames)), frameLog: reply.pending_frames,
     scannedSequence: reply.snapshot_sequence,
     snapshotSequence: reply.snapshot_sequence, throughSequence: reply.snapshot_sequence,

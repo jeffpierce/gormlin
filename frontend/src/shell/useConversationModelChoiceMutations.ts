@@ -30,7 +30,7 @@ export function useConversationModelChoiceMutations(client: HostClient, current:
       conversation_id: id }, choice)).then((saved) => {
       if (!sameAttachment(current.current[id]?.attachment ?? null, attachment)) return;
       mutate(id, (latest) => ({ ...observedModelChoice(latest, saved),
-        selectedBindingId: '', restoredBinding: null, restoredBindingSequence: null,
+        selectedBindingId: '',
         modelChoiceEpoch: latest.modelChoiceEpoch + 1 }));
       announceRef.current?.('polite', `Model: ${choice.vendor_model_id}`);
     }).catch((error: unknown) => {
