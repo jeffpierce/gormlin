@@ -65,8 +65,10 @@ var _ seam.CredentialResolver = (*Resolver)(nil)
 func New(cfg Config) *Resolver {
 	path := cfg.CredentialsPath
 	if path == "" {
-		home, err := os.UserHomeDir()
-		if err == nil {
+		// The Claude CLI's own rule: CLAUDE_CONFIG_DIR wins, otherwise ~/.claude.
+		if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
+			path = filepath.Join(dir, credentialsFileName)
+		} else if home, err := os.UserHomeDir(); err == nil {
 			path = filepath.Join(home, ".claude", credentialsFileName)
 		} else {
 			path = filepath.Join("~", ".claude", credentialsFileName)

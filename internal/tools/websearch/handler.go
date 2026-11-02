@@ -46,8 +46,16 @@ type handlerConfig struct {
 	gate     *rateGate
 }
 
-func Handler(policy tools.Policy) tools.RichHandler {
-	return handler(policy, handlerConfig{})
+// Handler serves web_search. configuredKey returns the key saved in Admin >
+// Integrations ("" when none); when it is empty the BRAVE_API_KEY environment
+// variable is the other source (hostBraveKey).
+func Handler(policy tools.Policy, configuredKey func() string) tools.RichHandler {
+	return handler(policy, handlerConfig{key: func() string {
+		if key := strings.TrimSpace(configuredKey()); key != "" {
+			return key
+		}
+		return hostBraveKey()
+	}})
 }
 
 func handler(policy tools.Policy, cfg handlerConfig) tools.RichHandler {
@@ -75,7 +83,7 @@ func handler(policy tools.Policy, cfg handlerConfig) tools.RichHandler {
 		}
 		key := strings.TrimSpace(cfg.key())
 		if key == "" {
-			return failure("ERR-WEB-SEARCH-CREDENTIAL", "Web search is unavailable: BRAVE_API_KEY is not set.")
+			return failure("ERR-WEB-SEARCH-CREDENTIAL", "Web search is unavailable: no Brave API key is saved (Admin > Integrations) and BRAVE_API_KEY is not set.")
 		}
 		start := time.Now()
 		reply, status, queued, attempts, err := searchWithRetry(ctx, cfg, call.ID, key, p.Query, p.Count)

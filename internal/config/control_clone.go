@@ -215,6 +215,10 @@ func cloneControlCommand(cmd seam.ConfigApplyCommand) seam.ConfigApplyCommand {
 			value := *v.MemoryEmbeddingTimeout
 			v.MemoryEmbeddingTimeout = &value
 		}
+		if v.WebSearchBraveKey != nil {
+			value := *v.WebSearchBraveKey
+			v.WebSearchBraveKey = &value
+		}
 		if v.ShowThinkingByDefault != nil {
 			value := *v.ShowThinkingByDefault
 			v.ShowThinkingByDefault = &value

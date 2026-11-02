@@ -108,6 +108,9 @@ type Config struct {
 	MemoryEmbeddingModel     string   `json:"MemoryEmbeddingModel,omitempty"`
 	MemoryEmbeddingKeepAlive string   `json:"MemoryEmbeddingKeepAlive,omitempty"`
 	MemoryEmbeddingTimeout   int      `json:"MemoryEmbeddingTimeout,omitempty"`
+	// WebSearchBraveKey is the Brave Search API key web_search uses. Plaintext in
+	// memory, protected on disk (web_search_key.go); never shown by the view.
+	WebSearchBraveKey string `json:"WebSearchBraveKey,omitempty"`
 	// Nil marks a legacy snapshot; explicit zero settings remain distinguishable.
 	ContextCompaction *seam.ContextCompactionSettings `json:"ContextCompaction,omitempty"`
 	// PalaceToolFaces is the `palace_tool_faces` list: one entry per Palace tool

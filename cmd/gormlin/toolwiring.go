@@ -20,6 +20,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/mcpresult"
 	"github.com/jeffpierce/gormlin/internal/objects"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/secretstore"
 	"github.com/jeffpierce/gormlin/internal/tools"
 	toolsexec "github.com/jeffpierce/gormlin/internal/tools/exec"
 	toolsfs "github.com/jeffpierce/gormlin/internal/tools/fs"
@@ -135,7 +136,7 @@ func buildToolRegistry(ctx context.Context, cfg config.Config, standingID string
 	}
 	reg.RegisterRich(toolsexec.Definition(), stamp(execHandler))
 	reg.RegisterRich(toolsjobs.Definition(), stamp(toolsjobs.Handler(policy, jobs, jobFiles)))
-	reg.RegisterRich(toolswebsearch.Definition(), stamp(toolswebsearch.Handler(policy)))
+	reg.RegisterRich(toolswebsearch.Definition(), stamp(toolswebsearch.Handler(policy, configuredBraveKey(authority, log))))
 	reg.RegisterRich(toolsfs.FamilyDefinition(), stamp(func(callCtx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
 		return toolsfs.Dispatch(callCtx, policy, call.Arguments)
 	}))
@@ -152,4 +153,26 @@ func resolveToolWorkspace(ctx context.Context, cfg config.Config) (workspace.Roo
 		ctx = workspace.Override(ctx, cfg.Tools.WorkspaceRoot)
 	}
 	return workspace.Resolve(ctx, launchDir)
+}
+
+// configuredBraveKey reads the Brave key saved in Admin from the live
+// configuration at each web_search call. A configuration that cannot be read is
+// logged with its cause and reports no key, so the call then names the missing key.
+func configuredBraveKey(authority *config.Authority, log *slog.Logger) func() string {
+	return func() string {
+		if authority == nil {
+			return ""
+		}
+		snapshot, err := authority.Read(context.Background())
+		if err != nil {
+			log.Warn("web search key unavailable: configuration could not be read", "module", "tools.web_search", "cause", err.Error())
+			return ""
+		}
+		key := snapshot.Config.WebSearchBraveKey
+		if secretstore.IsProtected(key) {
+			log.Error("web search key is saved but could not be opened; save it again in Admin > Integrations", "module", "tools.web_search", "store", secretstore.Method())
+			return ""
+		}
+		return key
+	}
 }
