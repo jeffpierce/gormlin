@@ -6,14 +6,6 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-func (a *Authority) visible(ctx context.Context, actor seam.JobControlActor, target seam.JobTarget) (seam.JobRecord, error) {
-	job, err := a.Store.Get(ctx, target)
-	if err != nil {
-		return seam.JobRecord{}, err
-	}
-	return job, nil
-}
-
 func (a *Authority) List(ctx context.Context, actor seam.JobControlActor, query seam.JobListQuery) (seam.JobList, error) {
 	actor, err := a.QualifyJobActor(ctx, actor)
 	if err != nil {
@@ -36,7 +28,7 @@ func (a *Authority) Status(ctx context.Context, actor seam.JobControlActor, targ
 	if err != nil {
 		return seam.JobStatus{}, err
 	}
-	job, err := a.visible(ctx, actor, target)
+	job, err := a.Store.Get(ctx, target)
 	if err != nil {
 		return seam.JobStatus{}, err
 	}
@@ -72,7 +64,7 @@ func (a *Authority) Output(ctx context.Context, actor seam.JobControlActor, quer
 	if err != nil {
 		return seam.JobOutputPage{}, err
 	}
-	if _, err := a.visible(ctx, actor, query.JobTarget); err != nil {
+	if _, err := a.Store.Get(ctx, query.JobTarget); err != nil {
 		return seam.JobOutputPage{}, err
 	}
 	return a.OutputStore.Read(ctx, query)

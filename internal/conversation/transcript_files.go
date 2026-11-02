@@ -58,7 +58,6 @@ type transcriptFileLine struct {
 	At                     time.Time               `json:"at"`
 	Message                *TranscriptFileMessage  `json:"message,omitempty"`
 	Result                 json.RawMessage         `json:"result,omitempty"`
-	InputDigest            string                  `json:"input_digest,omitempty"`
 	SentKeyframe           *string                 `json:"sent_keyframe,omitempty"`
 	HostPromptAppends      []seam.HostPromptAppend `json:"host_prompt_appends,omitempty"`
 	// Accepted is the accepted-operation payload (operator input, inbox items,

@@ -41,7 +41,7 @@ func TestRolloverAndFailedTurnComeBackFromTranscriptFiles(t *testing.T) {
 
 	op := seam.NewOpaqueID()
 	raw, _ := json.Marshal(seam.Result{Envelope: seam.Envelope{OperationID: op}, ConversationID: seam.OpaqueID(predecessor), Outcome: seam.OutcomeFailed})
-	if _, err = files.AppendResult(ctx, predecessor, string(op), 1, "digest", raw, nil, nil); err != nil {
+	if _, err = files.AppendResult(ctx, predecessor, string(op), 1, raw, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	frames, err := unpairedResultFrames(ctx, files, seam.OpaqueID(predecessor), nil)
@@ -56,7 +56,7 @@ func TestRolloverAndFailedTurnComeBackFromTranscriptFiles(t *testing.T) {
 	if _, err = files.AppendAdmission(ctx, predecessor, string(op2), 2, accepted, seam.AcceptedOrigin{Kind: "local-gui"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = files.AppendResult(ctx, predecessor, string(op2), 2, "digest2", raw2, nil, nil); err != nil {
+	if _, err = files.AppendResult(ctx, predecessor, string(op2), 2, raw2, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	frames, err = unpairedResultFrames(ctx, files, seam.OpaqueID(predecessor), nil)

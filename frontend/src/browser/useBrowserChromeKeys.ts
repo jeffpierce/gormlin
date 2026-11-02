@@ -1,0 +1,43 @@
+import { useEffect, type RefObject } from 'react';
+import type { BrowserControlAction, BrowserControlOptions } from './browserSchemas';
+import type { BrowserViewState } from './browserControl';
+import type { BrowserAnswerState } from './useBrowserAnswer';
+
+function browserHasFocus(): boolean {
+  const active = document.activeElement;
+  return active instanceof Element && active.closest('.browser-surface, .stage__panel--browser') !== null;
+}
+
+export interface BrowserChromeKeysInput {
+  readonly state: BrowserViewState; readonly answer: BrowserAnswerState | null | undefined; readonly answerSelected: boolean;
+  readonly navigationDisabled: boolean; readonly inputRef: RefObject<HTMLInputElement | null>;
+  readonly onAction: (action: BrowserControlAction, url?: string, options?: BrowserControlOptions) => void;
+  readonly onDraftChange: (value: string) => void; readonly beginInputEditing: () => void; readonly markEditing: (value: boolean) => void;
+}
+
+/** Ctrl/Cmd+L focuses the address, +W closes the tab or answer, +T opens or reopens a tab, while the browser surface has focus. */
+export function useBrowserChromeKeys({ state, answer, answerSelected, navigationDisabled, inputRef, onAction, onDraftChange, beginInputEditing, markEditing }: BrowserChromeKeysInput): void {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!browserHasFocus() || event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if (key === 'l') {
+        event.preventDefault(); event.stopPropagation();
+        beginInputEditing(); onDraftChange(state.url ?? ''); markEditing(true);
+        requestAnimationFrame(() => { window.focus(); inputRef.current?.focus(); inputRef.current?.select(); }); return;
+      }
+      if (key === 'w' && !event.shiftKey) {
+        if (answerSelected && answer) { event.preventDefault(); event.stopPropagation(); answer.onCloseAnswer(answer.activeAnswerId ?? answer.answerId); return; }
+        if (!navigationDisabled && state.active_tab_id !== '') { event.preventDefault(); event.stopPropagation(); onAction('close_tab', undefined, { tab_id: state.active_tab_id }); }
+        return;
+      }
+      if (navigationDisabled) return;
+      if (key === 't') {
+        event.preventDefault(); event.stopPropagation();
+        if (answerSelected) answer?.onSelectAnswer('');
+        onAction(event.shiftKey ? 'reopen_closed_tab' : 'new_tab', event.shiftKey ? undefined : 'about:blank');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown); return () => window.removeEventListener('keydown', onKeyDown);
+  }, [answer, answerSelected, navigationDisabled, onAction, state.active_tab_id, state.url, onDraftChange]);
+}

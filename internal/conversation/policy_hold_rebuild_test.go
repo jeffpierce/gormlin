@@ -31,7 +31,6 @@ func restartStore(t *testing.T, root string) *Store {
 	if err = store.EnableTranscriptFiles(root); err != nil {
 		t.Fatal(err)
 	}
-	store.EnablePolicyParks()
 	store.SetCurrentEndpoint(seam.SurfaceEndpoint{EndpointID: seam.NewOpaqueID(), PrincipalID: seam.NewOpaqueID(), HostID: seam.NewOpaqueID()})
 	return store
 }

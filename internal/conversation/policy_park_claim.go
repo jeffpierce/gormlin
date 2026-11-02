@@ -11,7 +11,7 @@ import (
 // no prior executor either: the only executor is this process.
 func (s *Store) ClaimPolicyPark(_ context.Context, operationID, parkID seam.OpaqueID) (seam.PolicyParkContinuation, error) {
 	var zero seam.PolicyParkContinuation
-	if s == nil || !s.policyParksEnabled || operationID == "" || parkID == "" || s.currentEndpoint == nil {
+	if operationID == "" || parkID == "" || s.currentEndpoint == nil {
 		return zero, journalError(seam.CodeProtocolUnqualified, "policy_park_claim_identity", "A policy park and current executor endpoint are required.")
 	}
 	current := *s.currentEndpoint
@@ -27,12 +27,10 @@ func (s *Store) ClaimPolicyPark(_ context.Context, operationID, parkID seam.Opaq
 	if h.command == nil || h.accepted == nil {
 		return zero, policyParkMalformed("policy_park_claim_source_not_attached", nil)
 	}
-	h.claimRevision++
 	h.claim = &current
-	claimID := seam.NewOpaqueID()
 	s.log.Info("conversation.policy_park.claimed", "module", "conversation", "operation_id", operationID, "park_id", parkID,
-		"claim_id", claimID, "endpoint_id", current.EndpointID, "claim_count", h.claimRevision)
-	return seam.PolicyParkContinuation{ParkID: parkID, ClaimID: claimID, ClaimEndpoint: current, Checkpoint: h.checkpoint,
+		"endpoint_id", current.EndpointID)
+	return seam.PolicyParkContinuation{ParkID: parkID, ClaimEndpoint: current, Checkpoint: h.checkpoint,
 		Command: *h.command, Accepted: *h.accepted}, nil
 }
 

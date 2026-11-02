@@ -10,9 +10,6 @@ import (
 // FinalizePolicyAdmission only after recording the actual new attempt. Holds
 // and rulings are in-process.
 func (s *Store) PreparePolicyAdmission(_ context.Context, a seam.UsageAttribution, p seam.PolicyParkPreparation) (*seam.PolicyAdmissionAuthorization, error) {
-	if s == nil || !s.policyParksEnabled {
-		return nil, policyParkMalformed("policy_admission_owner_invalid", nil)
-	}
 	policyHolds.mu.Lock()
 	defer policyHolds.mu.Unlock()
 	return s.prepareLocked(a, p)
@@ -20,9 +17,6 @@ func (s *Store) PreparePolicyAdmission(_ context.Context, a seam.UsageAttributio
 
 // PreviewPolicyAdmission gives the usage preflight the same read-only answer.
 func (s *Store) PreviewPolicyAdmission(_ context.Context, a seam.UsageAttribution, p seam.PolicyParkPreparation) (*seam.PolicyAdmissionAuthorization, error) {
-	if s == nil || !s.policyParksEnabled {
-		return nil, policyParkMalformed("policy_admission_preview_owner_invalid", nil)
-	}
 	policyHolds.mu.Lock()
 	defer policyHolds.mu.Unlock()
 	return s.prepareLocked(a, p)

@@ -93,9 +93,6 @@ export interface GoalAccountingAttempt {
   readonly dispatched_at?: string;
   readonly finished_at?: string;
   readonly evidence_count: number;
-  readonly first_evidence_id?: string;
-  readonly latest_evidence_id?: string;
-  readonly last_observation_id?: string;
   readonly last_observed_at?: string;
   readonly usage_evidence_class?: string;
   readonly reason?: string;

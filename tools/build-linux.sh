@@ -95,10 +95,6 @@ else
 fi
 source_version=$build_version
 source_commit=$build_commit
-if [ "$source_version" = unknown ] || [ "$source_commit" = unknown ]; then
-    printf 'Could not capture source identity from the owned checkout\n' >&2
-    exit 1
-fi
 printf 'Source identity: version=%s commit=%s\n' "$source_version" "$source_commit"
 
 selected_files() {
@@ -151,29 +147,6 @@ cp -p "$snapshot/LICENSE" "$package/LICENSE.txt"
 cp -p "$cef_snapshot/LICENSE.txt" "$package/licenses/cef/LICENSE.txt"
 cp -p "$cef_snapshot/CREDITS.html" "$package/licenses/cef/CREDITS.html"
 node "$snapshot/tools/cef/pin.mjs" verify-sdk "$cef_platform" "$cef_snapshot"
-node - "$snapshot/tools/cef/pin.json" "$cef_platform" "$package/runtime-manifest.json" <<'NODE'
-const fs = require('node:fs');
-const path = require('node:path');
-const crypto = require('node:crypto');
-const [pinPath, platform, output] = process.argv.slice(2);
-const pin = JSON.parse(fs.readFileSync(pinPath, 'utf8'));
-const p = pin.platforms[platform];
-const manifest = {
-  schema: 1,
-  platform,
-  cefVersion: pin.cefVersion,
-  chromiumVersion: pin.chromiumVersion,
-  cefApiVersion: pin.apiVersion,
-  cefArtifact: p.artifact,
-  archiveSha256: p.checksums.sha256,
-  notices: [
-    { path: 'LICENSE.txt', sha256: crypto.createHash('sha256').update(fs.readFileSync(path.join(path.dirname(output), 'LICENSE.txt'))).digest('hex') },
-    { path: 'licenses/cef/LICENSE.txt', sha256: p.notices.license.sha256 },
-    { path: 'licenses/cef/CREDITS.html', sha256: p.notices.credits.sha256 }
-  ]
-};
-fs.writeFileSync(output, JSON.stringify(manifest, null, 2) + '\n');
-NODE
 build_time=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
 ldflags="-s -w -X github.com/jeffpierce/gormlin/internal/assets.BuildVersion=$source_version -X github.com/jeffpierce/gormlin/internal/assets.BuildTime=$build_time -X github.com/jeffpierce/gormlin/internal/assets.BuildCommit=$source_commit -X github.com/jeffpierce/gormlin/internal/assets.CEFBuild=$cef_build"
 printf 'Building native linux/amd64 CEF binary\n'

@@ -59,7 +59,6 @@ func TestRaiseReadiesTheHeldTurnUnderTheRaisedRule(t *testing.T) {
 	if err = store.EnableTranscriptFiles(filepath.Join(t.TempDir(), "transcripts")); err != nil {
 		t.Fatal(err)
 	}
-	store.EnablePolicyParks()
 	store.SetCurrentEndpoint(endpoint)
 	store.SetStandingAgentAuthority(authority)
 	operation, park := seam.NewOpaqueID(), seam.NewOpaqueID()

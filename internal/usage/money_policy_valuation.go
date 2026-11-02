@@ -2,8 +2,6 @@ package usage
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"math/big"
 	"sort"
 	"strings"
@@ -130,7 +128,6 @@ func (s *Store) valueMoneyPolicyCapture(ctx context.Context, captured moneyPolic
 	})
 	out.EstimateReferenceCount = len(refs)
 	out.EstimateReferencesHasMore = len(refs) > moneyPolicyReferenceLimit
-	out.EstimateSourceDigest = moneyPolicyReferenceDigest(refs, out.EstimateReferenceCount)
 	if len(refs) > moneyPolicyReferenceLimit {
 		refs = refs[:moneyPolicyReferenceLimit]
 	}
@@ -215,20 +212,6 @@ func (s exactMoneySum) String() string {
 
 func moneyPower10(power int) *big.Int {
 	return new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(power)), nil)
-}
-
-func moneyPolicyReferenceDigest(refs []seam.MoneyPolicyEstimateReference, total int) string {
-	hash := sha256.New()
-	_, _ = hash.Write([]byte("money-estimate-references-v1\x00"))
-	_, _ = hash.Write([]byte(big.NewInt(int64(total)).String()))
-	_, _ = hash.Write([]byte{0})
-	for _, ref := range refs {
-		for _, value := range []string{string(ref.AttemptID), string(ref.EstimateID), string(ref.SnapshotID), ref.MeasurementFingerprint} {
-			_, _ = hash.Write([]byte(value))
-			_, _ = hash.Write([]byte{0})
-		}
-	}
-	return hex.EncodeToString(hash.Sum(nil))
 }
 
 func moneyPolicyGapReasons(gaps []seam.MoneyPolicyGap) []string {

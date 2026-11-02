@@ -13,7 +13,7 @@ import (
 // read through join_needs_conv_policy.go.
 func (s *Store) ReadPolicyParkRuntime(ctx context.Context, operationID, parkID, streamID seam.OpaqueID) (seam.PolicyParkRuntime, error) {
 	var out seam.PolicyParkRuntime
-	if s == nil || !s.policyParksEnabled || operationID == "" || parkID == "" || streamID == "" || s.currentEndpoint == nil {
+	if operationID == "" || parkID == "" || streamID == "" || s.currentEndpoint == nil {
 		return out, journalError(seam.CodeProtocolUnqualified, "policy_park_runtime_identity", "A policy park, stream identity, and current executor are required.")
 	}
 	policyHolds.mu.Lock()

@@ -31,7 +31,7 @@ func TestBootRebuildsRerouteToNewDestination(t *testing.T) {
 	const conv, op = "conv-reroute", "op-1"
 	reply := strings.Repeat("a", 2500)
 	result, _ := json.Marshal(seam.Result{Response: &seam.Content{Blocks: []seam.ContentBlock{{Type: seam.ContentBlockText, Text: reply}}}})
-	if _, err = files.AppendResult(ctx, conv, op, 1, "digest", result, nil, nil); err != nil {
+	if _, err = files.AppendResult(ctx, conv, op, 1, result, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	oldDest := seam.DiscordDestination{IntegrationID: "i1", BotID: "b1", OperatorID: "op", DMChannelID: "111", BindingRev: 1, ConfigRev: 1}

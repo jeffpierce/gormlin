@@ -147,12 +147,9 @@ export interface UsageAttemptView {
   readonly evidence_count: number;
   readonly last_source: string;
   readonly last_observed_at: string | null;
-  readonly last_observation_id?: string;
   readonly usage_evidence_class: string;
   readonly receipt_id: string;
   readonly provider_request_id: string;
-  readonly first_evidence_id: string;
-  readonly latest_evidence_id: string;
   readonly provider_session: ProviderSession | null;
   readonly native_continuation: { readonly mode: string; readonly reason: string } | null;
   readonly last_observation: UsageObservation | null;

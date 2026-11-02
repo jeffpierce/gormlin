@@ -287,7 +287,7 @@ export interface MoneyPolicySummary {
   readonly revision: number; readonly amount: string | null; readonly valued_subtotal: string; readonly complete: boolean;
   readonly scanned_attempts: number; readonly valued_attempts: number; readonly no_effect_attempts: number;
   readonly gaps: readonly MoneyPolicyGap[]; readonly has_more: boolean; readonly estimate_references: readonly MoneyPolicyEstimateReference[];
-  readonly estimate_reference_count: number; readonly estimate_references_has_more: boolean; readonly estimate_source_digest?: string;
+  readonly estimate_reference_count: number; readonly estimate_references_has_more: boolean;
 }
 
 export interface RequestPolicyClient {

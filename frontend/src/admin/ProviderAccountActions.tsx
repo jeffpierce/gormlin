@@ -18,9 +18,9 @@ import type { ProviderAccountRow } from './providerAccounts';
 
 type Choice = '' | ProviderAccountAction;
 
-export function ProviderAccountActions({ client, row, source, revision, onChanged }: {
+export function ProviderAccountActions({ client, row, source, onChanged }: {
   readonly client: HostClient; readonly row: ProviderAccountRow; readonly source: AccountSource;
-  readonly revision: number; readonly onChanged: () => Promise<unknown>;
+  readonly onChanged: () => Promise<unknown>;
 }) {
   const id = useId();
   const [choice, setChoice] = useState<Choice>('');
@@ -37,7 +37,7 @@ export function ProviderAccountActions({ client, row, source, revision, onChange
     if (!canSave) return;
     setBusy(true); setError(null); setLines([]);
     try {
-      const reply = await client.updateProviderAccount({ accountID: row.account.account_id, action: choice, expectedRevision: revision,
+      const reply = await client.updateProviderAccount({ accountID: row.account.account_id, action: choice,
         ...(choice === 'replace_key' ? { secret: key } : {}) });
       setKey(''); setChoice('');
       setLines(accountReceiptLines(reply));

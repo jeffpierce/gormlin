@@ -111,7 +111,7 @@ function AccountRow({ row, client, revision, shortname, shortnameRevision, onSho
             value={shortname.image_generation} revision={shortnameRevision} onSaved={onShortnameSaved} />}
         {ollamaSubscription &&
           <ProviderAccountPlanCredit client={client} account={row.account} revision={revision} onSaved={refreshTopology} />}
-        <ProviderAccountActions client={client} row={row} source={source} revision={revision} onChanged={onChanged} />
+        <ProviderAccountActions client={client} row={row} source={source} onChanged={onChanged} />
       </div>
       <ProviderAccountModels client={client} row={row} revision={revision} refreshTopology={refreshTopology} />
       <details className="providerAccounts__identity"><summary>Details Gormlin keeps</summary>

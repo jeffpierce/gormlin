@@ -38,7 +38,6 @@ type Store struct {
 	commandJobActivity              seam.CommandJobActivityReader
 	inboxSourcePolicy               InboxSourcePolicy
 	currentEndpoint                 *seam.SurfaceEndpoint
-	policyParksEnabled              bool
 	globalWorkMu                    sync.Mutex
 	globalWorkDiagnostic            string
 	transcriptFiles                 *TranscriptFiles

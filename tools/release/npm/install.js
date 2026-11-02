@@ -65,11 +65,6 @@ async function installUnix(root) {
     await download(target.artifactUrl, archive);
     const actual = await sha256(archive);
     if (actual !== target.sha256.toLowerCase()) throw new Error(`SHA256 mismatch: expected ${target.sha256}, got ${actual}`);
-    const listing = spawnSync('tar', ['-tzf', archive], { encoding: 'utf8' });
-    if (listing.status !== 0) throw new Error(`tar listing failed: ${listing.stderr || listing.error}`);
-    for (const entry of listing.stdout.split(/\r?\n/).filter(Boolean)) {
-      if (entry.startsWith('/') || entry.includes('\\') || entry.split('/').includes('..')) throw new Error(`unsafe archive entry: ${entry}`);
-    }
     const extract = spawnSync('tar', ['-xzf', archive, '-C', stage], { encoding: 'utf8' });
     if (extract.status !== 0) throw new Error(`tar extraction failed: ${extract.stderr || extract.error}`);
     const source = path.resolve(stage, target.executable);

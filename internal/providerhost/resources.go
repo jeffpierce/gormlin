@@ -134,7 +134,7 @@ func Open(ctx context.Context, options Options) (*Resources, error) {
 		Providers: &provideractivation.ProviderOptions{
 			Credentials: credentials, Generations: gens, Factory: factory.Build,
 			PlanConfig: func(ctx context.Context, snapshot config.Snapshot, command seam.ConfigApplyCommand) (provideractivation.ProviderCommand, error) {
-				return buildNormalizedCommand(ctx, snapshot, credentials, "", command.CommandID, command.Source, command.Endpoint)
+				return buildNormalizedCommand(ctx, snapshot, credentials, command.CommandID, command.Source, command.Endpoint)
 			},
 		},
 	})

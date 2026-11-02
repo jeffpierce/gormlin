@@ -71,8 +71,8 @@ func (a *Authority) Refresh(ctx context.Context, expectedRevision uint64, expect
 		return a.complete(ctx, sequence, o, nil, Failed, classify(err))
 	}
 	credential := lease.Credential()
-	if credential == nil || credential.ReferenceID() != o.CredentialReference || credential.Generation() != o.CredentialGeneration {
-		return a.complete(ctx, sequence, o, nil, Unavailable, "credential_mismatch")
+	if credential == nil {
+		return a.complete(ctx, sequence, o, nil, Unavailable, "credential_unavailable")
 	}
 	discoverer, ok := lease.Adapter().(seam.ProviderModelDiscoverer)
 	if !ok {

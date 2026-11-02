@@ -39,7 +39,7 @@ func recordNonCompleted(ctx context.Context, l *homes.Homes, log *slog.Logger, o
 	}
 	head, headErr := transcriptHead(ctx, files, coords.ConversationID)
 	if result != nil {
-		if err := appendTerminalResultWithFiles(ctx, *result, files, "", result.SentKeyframe, result.HostPromptAppends); err != nil {
+		if err := appendTerminalResultWithFiles(ctx, *result, files, result.SentKeyframe, result.HostPromptAppends); err != nil {
 			return err
 		}
 	}

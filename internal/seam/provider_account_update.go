@@ -40,11 +40,10 @@ func (a ProviderAccountAction) Valid() bool {
 // only for replace_key; the host zeroes its copy after use and it never reaches
 // a log, a receipt, a reply or a topology.
 type ProviderAccountUpdate struct {
-	CommandID        OpaqueID              `json:"command_id"`
-	ExpectedRevision uint64                `json:"expected_revision"`
-	AccountID        string                `json:"account_id"`
-	Action           ProviderAccountAction `json:"action"`
-	Secret           string                `json:"secret,omitempty"`
+	CommandID OpaqueID              `json:"command_id"`
+	AccountID string                `json:"account_id"`
+	Action    ProviderAccountAction `json:"action"`
+	Secret    string                `json:"secret,omitempty"`
 }
 
 // ProviderAccountUpdateReply is the applied receipt plus the current topology.

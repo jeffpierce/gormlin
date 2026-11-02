@@ -13,7 +13,7 @@ func TestFindOperationOutcomeFromResultLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	if _, err = files.AppendResult(ctx, "conv-a", "op-1", 1, "digest", []byte(`{"outcome":"completed"}`), nil, nil); err != nil {
+	if _, err = files.AppendResult(ctx, "conv-a", "op-1", 1, []byte(`{"outcome":"completed"}`), nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	outcome, at, found, err := files.FindOperationOutcome(ctx, "op-1")

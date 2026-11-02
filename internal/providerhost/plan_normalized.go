@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-func buildNormalizedCommand(ctx context.Context, snapshot config.Snapshot, credentials *credentialauthority.Authority, requalifyCredential string,
+func buildNormalizedCommand(ctx context.Context, snapshot config.Snapshot, credentials *credentialauthority.Authority,
 	commandID seam.OpaqueID, source string, endpoint *seam.SurfaceEndpoint) (provideractivation.ProviderCommand, error) {
 	if credentials == nil {
 		return provideractivation.ProviderCommand{}, hold("credential authority is unavailable")
@@ -70,9 +70,7 @@ func buildNormalizedCommand(ctx context.Context, snapshot config.Snapshot, crede
 	if err != nil {
 		return provideractivation.ProviderCommand{}, err
 	}
-	if err = configureCredentialIntent(plans, metadata, requalifyCredential); err != nil {
-		return provideractivation.ProviderCommand{}, err
-	}
+	clearGenerationFences(plans)
 	for bindingID, target := range bindingTargets {
 		if _, failed := excluded[target.RouteInstanceID]; failed {
 			continue

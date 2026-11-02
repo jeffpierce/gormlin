@@ -68,7 +68,6 @@ func runWindow(ctx context.Context, d windowDeps, exitAfterSeconds int) (reason 
 	if err := registerChildJobs(jobFiles, store); err != nil {
 		return "", preSurfaceFailure("window-jobs", err)
 	}
-	store.EnablePolicyParks()
 	store.SetStandingAgentAuthority(d.configAuthority)
 	store.SetConfigRevisionCheck(config.CheckRevision)
 	store.SetWorkBindingValidator(d.configAuthority.ValidateWorkBinding)

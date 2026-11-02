@@ -57,8 +57,7 @@ export interface BrowserAnswerPalaceSource {
   readonly principal_id: string; readonly conversation_id: string; readonly operation_id: string; readonly message_id: string;
 }
 export interface BrowserAnswerPalaceReceipt {
-  readonly source_key: string; readonly payload_digest: string; readonly database: string; readonly memory_id: number;
-  readonly receipt_id: string; readonly saved_at: string; readonly verified_at: string;
+  readonly database: string; readonly memory_id: number;
 }
 export interface BrowserAnswerPalacePayload {
   readonly answer_id: string; readonly source: BrowserAnswerPalaceSource; readonly source_key: string; readonly payload_digest: string;

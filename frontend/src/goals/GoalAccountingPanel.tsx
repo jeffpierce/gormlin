@@ -41,7 +41,7 @@ function Attempts({ accounting }: { readonly accounting: GoalAccountingView }) {
       <p>Operation {attempt.operation_id}; trace {attempt.trace_id}</p>
       <p>Effect {when(attempt.effect_at)} · dispatched {when(attempt.dispatched_at)} · finished {when(attempt.finished_at)}</p>
       <p>Evidence count {attempt.evidence_count} · {attempt.usage_evidence_class ?? 'evidence class not reported'} · no-effect qualified: {attempt.no_effect_qualified ? 'yes' : 'no'}</p>
-      <p>First evidence {attempt.first_evidence_id ?? 'Not reported'} · latest evidence {attempt.latest_evidence_id ?? 'Not reported'} · last observation {attempt.last_observation_id ?? 'Not reported'} ({when(attempt.last_observed_at)})</p>
+      <p>Last observed {when(attempt.last_observed_at)}</p>
       {attempt.reason && <p>Reason: {attempt.reason}</p>}
       <Counters value={attempt.counters} />
       {attempt.valuations.map((valuation, index) => <p key={`${valuation.attempt_id}:${index}`}>

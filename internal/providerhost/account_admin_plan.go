@@ -90,7 +90,7 @@ func (a *AccountAdmin) planAccountUpdate(ctx context.Context, snapshot config.Sn
 		return keyPlan, err
 	}
 	snapshot.Config.Providers = &state
-	command, err := buildNormalizedCommand(ctx, snapshot, a.resources.Credentials, "", request.CommandID, "gui", &endpoint)
+	command, err := buildNormalizedCommand(ctx, snapshot, a.resources.Credentials, request.CommandID, "gui", &endpoint)
 	if err != nil {
 		return plan, a.candidateInvalid(request, state, err)
 	}

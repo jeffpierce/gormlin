@@ -63,21 +63,10 @@ try {
     $noticeDir = Join-Path $payload 'licenses\cef'
     New-Item -ItemType Directory -Path $noticeDir -Force | Out-Null
     foreach ($notice in $CefNoticePaths) { Copy-Item -LiteralPath $notice -Destination $noticeDir }
-    $files = @(Get-ChildItem -LiteralPath $payload -File -Recurse -Force | Sort-Object FullName | ForEach-Object {
-        $relative = $_.FullName.Substring($payload.Length).TrimStart('\','/').Replace('\','/')
-        [ordered]@{ path = $relative; sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(); bytes = $_.Length }
-    })
-    $manifest = [ordered]@{
-        schema = 2; platform = 'windows-x64'; version = $Version; buildVersion = $BuildVersion
-        cefBuild = $cefBuild; cefVersion = $pin.cefVersion; chromiumVersion = $pin.chromiumVersion
-        cefApiVersion = $pin.apiVersion; files = $files
-    }
-    [IO.File]::WriteAllText((Join-Path $payload 'runtime-manifest.json'), ($manifest | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
     $archive = Join-Path $output "gormlin-$Version-windows-x64.zip"
     if (Test-Path -LiteralPath $archive) { throw "Refusing to overwrite package artifact: $archive" }
     [IO.Compression.ZipFile]::CreateFromDirectory($payload, $archive, [IO.Compression.CompressionLevel]::Optimal, $false)
-    $result = [ordered]@{ version = $Version; buildVersion = $BuildVersion; platform = 'windows-x64'; cefBuild = $cefBuild; url = $null; sha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant(); bytes = (Get-Item -LiteralPath $archive).Length; runtimeFileCount = $files.Count }
-    [IO.File]::WriteAllText("$archive.json", ($result | ConvertTo-Json -Depth 4), [Text.UTF8Encoding]::new($false))
+    $result = [ordered]@{ version = $Version; buildVersion = $BuildVersion; platform = 'windows-x64'; cefBuild = $cefBuild; url = $null; sha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant(); bytes = (Get-Item -LiteralPath $archive).Length }
     Write-Output ($result | ConvertTo-Json -Depth 4)
 } finally {
     if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }

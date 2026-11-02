@@ -23,7 +23,7 @@ func buildProviderCommandWithIdentity(ctx context.Context, snapshot config.Snaps
 	if snapshot.Config.Providers == nil {
 		return buildLegacyCommand(snapshot, options, commandID, source, endpoint)
 	}
-	return buildNormalizedCommand(ctx, snapshot, credentials, "", commandID, source, endpoint)
+	return buildNormalizedCommand(ctx, snapshot, credentials, commandID, source, endpoint)
 }
 
 func metadataTargets(desired providerconfig.Desired, generations map[string]int) ([]credentialauthority.ResolveTarget, map[string]credentialauthority.ResolveTarget, error) {

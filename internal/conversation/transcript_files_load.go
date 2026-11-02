@@ -64,7 +64,7 @@ func validateTranscriptLine(line transcriptFileLine, conversationID, transcriptI
 			return errors.New("malformed message entry")
 		}
 	case "result":
-		if line.OperationID == "" || len(line.Result) == 0 || line.InputDigest == "" {
+		if line.OperationID == "" || len(line.Result) == 0 {
 			return errors.New("malformed terminal result entry")
 		}
 	case "admission":

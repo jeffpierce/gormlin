@@ -32,9 +32,6 @@ func (s *Store) holdKeepsOperation(operationID string) bool {
 // (with its turn's dispatch reservation); every other open hold is closed here
 // with an interrupted result naming the stop and a settled fact.
 func (s *Store) rebuildPolicyHolds(ctx context.Context, files *TranscriptFiles) error {
-	if !s.policyParksEnabled {
-		return nil
-	}
 	if s.currentEndpoint == nil {
 		return errors.New("conversation: policy hold rebuild needs the current endpoint")
 	}
@@ -224,7 +221,7 @@ func (s *Store) closeStoppedHold(ctx context.Context, files *TranscriptFiles, co
 		if err != nil {
 			return err
 		}
-		if _, err = files.AppendResult(ctx, conversationID, string(h.op), adm.Generation, digestID(string(payload)), payload, nil, nil); err != nil {
+		if _, err = files.AppendResult(ctx, conversationID, string(h.op), adm.Generation, payload, nil, nil); err != nil {
 			return err
 		}
 	}

@@ -76,7 +76,7 @@ func (s *Store) qualifyJobProducer(ctx context.Context, input seam.JobProducer) 
 		if err != nil {
 			return seam.JobProducer{}, parent, err
 		}
-		if err := compareAcceptedBinding(accepted.SelectedBinding, binding, validationAttribution); err != nil {
+		if err := compareAcceptedBinding(accepted.SelectedBinding, binding); err != nil {
 			return seam.JobProducer{}, parent, err
 		}
 	} else if err := compareAcceptedRouteModel(snapshot.Config, accepted, validationAttribution); err != nil {
@@ -96,7 +96,7 @@ func (s *Store) qualifyJobProducer(ctx context.Context, input seam.JobProducer) 
 	return normalized, parent, nil
 }
 
-func compareAcceptedBinding(selected seam.BindingCoordinate, binding seam.WorkBindingIntent, usage seam.UsageAttribution) error {
+func compareAcceptedBinding(selected seam.BindingCoordinate, binding seam.WorkBindingIntent) error {
 	if selected.ModelBindingID != binding.ModelBindingID || selected.AccountID != binding.AccountID ||
 		selected.RouteInstanceID != binding.RouteInstanceID || selected.RouteTypeID != binding.RouteTypeID ||
 		selected.VendorModelID != binding.VendorModelID || selected.ExecutionMode != binding.ExecutionMode {
@@ -131,15 +131,6 @@ func (s *Store) qualifyJobActor(ctx context.Context, input seam.JobControlActor)
 	out := input
 	out.Endpoint = origin.Endpoint
 	return out, nil
-}
-
-func validateJobResultSource(result seam.JobTerminalResult, producer seam.JobProducer, parent seam.JobParent) error {
-	if result.SchemaVersion != seam.JobTerminalResultSchema || result.Source.JobID == "" || result.Source.JobAttemptID == "" ||
-		result.WaiterID == "" || result.Parent.OperationID == "" ||
-		result.Outcome == "" || result.ReasonCode == "" || result.ObservedAt.IsZero() {
-		return admissionProtocol("job_result_shape", "The terminal job result is incomplete.")
-	}
-	return nil
 }
 
 func jobResultInput(result seam.JobTerminalResult) (seam.Content, error) {
