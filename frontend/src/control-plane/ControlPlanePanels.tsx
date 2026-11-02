@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { ReviewOpenTarget } from '../bridge/reviewWire';
+import type { ReviewOpenTarget } from '../bridge/reviewProposal';
 import type { RouteModelChoice } from '../bridge/routeModelChoiceWire';
 import type { AlertEvent } from '../bridge/generated/alerts.gen';
-import type { ActiveConversationWork } from '../bridge/globalWorkRequests';
+import type { ActiveWorkItem } from '../bridge/generated/globalWork.gen';
 import type { ConversationCatalogEntry } from '../bridge/conversationWire';
 import { useJobsPanel } from '../jobs/JobsPanel';
 import { useControlPlane } from './useControlPlane';
@@ -34,7 +34,7 @@ import { WorkerRoster } from './WorkerRoster';
 export function useControlPlanePanels(client: HostClient, enabled: boolean, ready: boolean,
   onOpenConversation: (id: string) => Promise<void>, onSelectSurface: (tab: 'board' | 'jobs' | 'teams') => void, activeSurface: string,
   selectedRouteModel?: RouteModelChoice | null, onOpenChat?: () => void, policyParkFocusId?: string,
-  boardWork?: { readonly operations?: readonly ActiveConversationWork[]; readonly catalog?: readonly ConversationCatalogEntry[]; readonly spendToday?: string | number }) {
+  boardWork?: { readonly operations?: readonly ActiveWorkItem[]; readonly catalog?: readonly ConversationCatalogEntry[]; readonly spendToday?: string | number }) {
   const plane = useControlPlane(client, enabled && ready);
   const runList = useDAGJobsRunListObservation(plane);
   const dismissal = useBoardLaneDismissal(client, plane);

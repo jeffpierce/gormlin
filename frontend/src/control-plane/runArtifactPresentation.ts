@@ -1,5 +1,5 @@
-import type { RunArtifactFile } from '../bridge/runArtifactsWire';
-import type { RunReviewSetRef } from '../bridge/runReviewWire';
+import type { RunArtifactFile } from '../bridge/generated/review.gen';
+import type { RunReviewSetRef } from '../bridge/generated/review.gen';
 import type { DAGJobsArtifactGroupKind, DAGJobsArtifactRow, DAGJobsArtifactsModel, DAGJobsArtifactState } from './DAGJobsArtifacts';
 import type { RunArtifactsSnapshot } from './readRunArtifactsSnapshot';
 

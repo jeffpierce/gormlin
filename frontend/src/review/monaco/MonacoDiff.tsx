@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ReviewDiffLine } from '../../bridge/reviewWire';
+import type { ReviewDiffLine } from '../../bridge/generated/review.gen';
 import { diffSides, languageFor } from './reviewDiffText';
 
 const MAX_HEIGHT = 520, MIN_HEIGHT = 40;

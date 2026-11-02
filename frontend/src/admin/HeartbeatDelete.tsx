@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { HeartbeatSchedule } from '../bridge/heartbeatWire';
+import type { HeartbeatSchedule } from '../bridge/generated/heartbeat.gen';
 
 const message = (cause: unknown): string => cause instanceof Error ? cause.message : 'The host did not answer.';
 

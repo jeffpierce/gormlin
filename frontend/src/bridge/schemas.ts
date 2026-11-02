@@ -14,21 +14,19 @@ import type { HostDiagnosticsReply, HostDiagnosticsRequest } from './hostDiagnos
 import { ASK_USER } from './askUserWire';
 import { PERMISSION } from './securityWire';
 import { WEBMCP } from './webmcpWire';
-import { PLAN } from './planWire';
+import { SchemaPlanDecide, SchemaPlanState } from './generated/plan.gen';
 import { PROVIDER_TOPOLOGY_SCHEMA, type ProviderTopologyPayload } from './providerAdminWire';
 import { ONBOARDING_API_KEY } from './onboardingAPIKeyWire';
 import { ONBOARDING_LOCAL } from './onboardingLocalWire';
 import { ONBOARDING_WORKSPACE } from './onboardingWorkspaceRequests';
 import { SchemaConversationWorkspace as CONVERSATION_WORKSPACE } from './generated/conversationWorkspace.gen';
-import { SchemaConversationSelection as CONVERSATION_SELECTION, SchemaAgentRoute as AGENT_ROUTE } from './generated/conversationContinuity.gen'; import { HEARTBEAT_CONTROL } from './heartbeatWire';
+import { SchemaConversationSelection as CONVERSATION_SELECTION, SchemaAgentRoute as AGENT_ROUTE } from './generated/conversationContinuity.gen'; import { HeartbeatControlSchema } from './generated/heartbeat.gen';
 import { MODEL_READ, MODEL_REFRESH } from './providerModelsWire';
 import type { HostBinding } from './hostBindingWire';
 import type { ExpectedBinding } from './expectedBindingWire';
 import type { UsageSummaryReply as UsageSummaryPayload } from '../usage/usageWire';
 import type { BillingReportPage } from '../usage/billingWire';
 import type { UsageHistoryReply as UsageHistoryPayload } from '../usage/usageHistoryWire';
-import type { DAGHoldMutation } from './dagWire';
-import type { LiveControlReply } from './liveControlWire';
 import { SchemaPalaceIndexControl, SchemaPalaceIndexStart, SchemaPalaceIndexStatus, SchemaPalaceMemoryGet, SchemaPalaceMemoryMutate, SchemaPalaceMemoryQuery, SchemaPalaceSemanticEmbed, SchemaPalaceSemanticSearch } from './generated/palace.gen';
 export { Schema, type SchemaValue } from './schemaNames';
 /** Stable errors from the message, bridge and conversation seams. */
@@ -77,7 +75,6 @@ import type {
 import type { ConversationAttachment, StandingRoute, SurfaceEndpoint } from './conversationWire';
 import type { BrowserStatePayload } from './schemas.browser';
 import type { NativeCatalogMutationReply, NativeCatalogOffer } from './nativeCatalogWire';
-import type { DAGLogExportReceipt, DAGMutation, DAGSnapshot } from './dagWire';
 import type { ShellZoomReply, ShellZoomRequest } from './nativeZoomWire';
 export type { BrowserActor, BrowserAnswerReferencePayload, BrowserBookmarkPayload, BrowserHistoryEntryPayload, BrowserHistoryReadError, BrowserHistoryStatusPayload, BrowserHistoryWriteError, BrowserInputOwnerPayload, BrowserInputOwnerState, BrowserKeyboardShortcutPayload, BrowserNavigationOutcome, BrowserNavigationReceiptPayload, BrowserObservationPayload, BrowserSourceProgressPayload, BrowserStatePayload, BrowserTabPayload } from './schemas.browser';
 export { parseStreamDelta } from './schemas.stream-delta';
@@ -178,7 +175,7 @@ export interface HostReadyPayload {
   /** Legacy singular status. `tool_faces` is the current complete snapshot. */
   readonly tool_face?: PalaceFaceState;
   readonly tool_faces?: readonly PalaceFaceState[];
-  readonly global_work_counts?: { readonly running: number; readonly holds: number; readonly errors?: number; readonly unobserved: number; readonly as_of?: string; readonly scope?: string; readonly completeness?: string; readonly operations?: readonly import('./globalWorkRequests').ActiveConversationWork[] };
+  readonly global_work_counts?: { readonly running: number; readonly holds: number; readonly errors?: number; readonly unobserved: number; readonly as_of?: string; readonly scope?: string; readonly completeness?: string; readonly operations?: readonly import('./generated/globalWork.gen').ActiveWorkItem[] };
 }
 /** Value-only startup state emitted by the host independently of HostReady. */
 export interface StartupStatusPayload {
@@ -226,14 +223,9 @@ export interface BillingReportPageReply { readonly kind: 'reply'; readonly schem
 export interface ProviderTopologyReply { readonly kind: 'reply'; readonly schema_version: typeof PROVIDER_TOPOLOGY_SCHEMA; readonly correlation_id: CorrelationId; readonly payload: ProviderTopologyPayload }
 export interface NativeCatalogReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.NativeCatalog; readonly correlation_id: CorrelationId; readonly payload: NativeCatalogOffer }
 export interface NativeRefreshReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.NativeRefresh; readonly correlation_id: CorrelationId; readonly payload: NativeCatalogMutationReply }
-export interface DAGSnapshotReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.DAGSnapshot; readonly correlation_id: CorrelationId; readonly payload: DAGSnapshot }
-export interface DAGMutationReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.DAGMutation; readonly correlation_id: CorrelationId; readonly payload: DAGMutation }
-export interface DAGLogExportReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.DAGLogExported; readonly correlation_id: CorrelationId; readonly payload: DAGLogExportReceipt }
-export interface DAGHoldMutationReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.DAGHoldMutation; readonly correlation_id: CorrelationId; readonly payload: DAGHoldMutation }
-export interface WorkerControlReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.LiveControlQuery | typeof Schema.LiveControlCommand | typeof Schema.LiveControlRead | typeof Schema.LiveControlHistory; readonly correlation_id: CorrelationId; readonly payload: LiveControlReply }
 export type InboundEnvelope =
   | MessageAcceptedEvent | MessageStreamEvent | MessageResultEvent | MessageErrorEvent | HostReadyEvent | StartupStatusEvent
-  | HostDiagnosticsReplyEnvelope | TranscriptLoadReply | MessageCancelReply | ShellZoomReplyEnvelope | BridgeErrorReply | BrowserStateEvent | UsageSummaryReply | UsageHistoryReplyEnvelope | BillingReportPageReply | ProviderTopologyReply | NativeCatalogReply | NativeRefreshReply | DAGSnapshotReply | DAGMutationReply | DAGLogExportReply | DAGHoldMutationReply | WorkerControlReply;
+  | HostDiagnosticsReplyEnvelope | TranscriptLoadReply | MessageCancelReply | ShellZoomReplyEnvelope | BridgeErrorReply | BrowserStateEvent | UsageSummaryReply | UsageHistoryReplyEnvelope | BillingReportPageReply | ProviderTopologyReply | NativeCatalogReply | NativeRefreshReply;
 // Checks the envelope shape and known schema; payload fields need their own validators.
 export interface BridgeParseError {
   readonly ok: false;
@@ -242,7 +234,7 @@ export interface BridgeParseError {
   readonly received: unknown;
 }
 const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
-  ASK_USER.pending, ASK_USER.answer, PERMISSION.grants, PERMISSION.revoke, PLAN.state, PLAN.decide,
+  ASK_USER.pending, ASK_USER.answer, PERMISSION.grants, PERMISSION.revoke, SchemaPlanState, SchemaPlanDecide,
   WEBMCP.state, WEBMCP.consentAnswer, WEBMCP.interactionAnswer, WEBMCP.grantForget,
   Schema.ReviewQuery,
   Schema.ReviewCommand,
@@ -257,7 +249,7 @@ const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
   Schema.UsageHistory,
   Schema.BillingReport,
   PROVIDER_TOPOLOGY_SCHEMA,
-  MODEL_READ, MODEL_REFRESH, ONBOARDING_API_KEY, ONBOARDING_LOCAL, ONBOARDING_WORKSPACE, CONVERSATION_WORKSPACE, CONVERSATION_SELECTION, AGENT_ROUTE, HEARTBEAT_CONTROL,
+  MODEL_READ, MODEL_REFRESH, ONBOARDING_API_KEY, ONBOARDING_LOCAL, ONBOARDING_WORKSPACE, CONVERSATION_WORKSPACE, CONVERSATION_SELECTION, AGENT_ROUTE, HeartbeatControlSchema,
   Schema.ConfigRead, Schema.ConfigApply, Schema.ConfigFileStatus, Schema.RequestPolicySummary, Schema.TimePolicySummary, Schema.MoneyPolicySummary, Schema.PolicyParksRead, Schema.PolicyParkRule, Schema.RequestTargetsRead,
   Schema.MCPStatus, Schema.MCPControl, Schema.MCPCatalog,
   Schema.ConversationCatalog, Schema.ConversationNew, Schema.ConversationRename, Schema.AgentConversationNew, Schema.ConversationResume,

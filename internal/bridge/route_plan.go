@@ -14,8 +14,8 @@ import (
 )
 
 const (
-	SchemaPlanState  = "gormlin.plan.state.v1"
-	SchemaPlanDecide = "gormlin.plan.decide.v1"
+	SchemaPlanState  = seam.SchemaPlanState
+	SchemaPlanDecide = seam.SchemaPlanDecide
 )
 
 func init() {
@@ -75,9 +75,7 @@ func (r *Router) routePlan(env Envelope, deps Deps, log *slog.Logger) {
 	lane := seam.LaneCommand
 	switch env.SchemaVersion {
 	case SchemaPlanState:
-		var in struct {
-			ConversationID string `json:"conversation_id"`
-		}
+		var in seam.PlanStateRequest
 		if decodeStrict(env.Payload, &in) != nil || in.ConversationID == "" {
 			r.replyError(env, seam.CodeProtocolUnqualified, "Plan read needs a conversation_id.", log)
 			return
@@ -103,7 +101,7 @@ func (r *Router) routePlan(env Envelope, deps Deps, log *slog.Logger) {
 			r.replyError(env, seam.CodeProtocolUnqualified, err.Error(), log)
 			return
 		}
-		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, reply)
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, reply)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {

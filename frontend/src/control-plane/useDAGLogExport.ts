@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { DAGLogExportReceipt, DAGRunSnapshot } from '../bridge/dagWire';
+import type { DAGLogExportReceipt, DAGRunSnapshot } from '../bridge/generated/dag.gen';
 
 const messageOf = (cause: unknown) => typeof cause === 'object' && cause !== null && 'message' in cause && typeof cause.message === 'string'
   ? cause.message : 'The transition-log export failed.';

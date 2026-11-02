@@ -1,5 +1,5 @@
 import { Schema } from './schemaNames';
-import type { EfficiencyAcceptance, EfficiencyAssessment, EfficiencyHistory, EfficiencyRubric } from './goalEfficiencyWire';
+import type { GoalEfficiencyAcceptanceEvent, GoalEfficiencyAssessment, GoalEfficiencyHistoryReply, GoalEfficiencyRubricVersion } from './generated/goalEfficiency.gen';
 
 type Request = (kind: string, schema: string, payload: Record<string, unknown>, replies: readonly string[], deadlineMs?: number) => Promise<unknown>;
 type Obj = Record<string, unknown>;
@@ -22,7 +22,7 @@ function array(value: unknown, label: string): unknown[] {
 }
 function refs(value: unknown, label: string): readonly string[] { return array(value, label).map((item) => text(item, label)); }
 
-function rubric(value: unknown): EfficiencyRubric {
+function rubric(value: unknown): GoalEfficiencyRubricVersion {
   const row = object(value, 'efficiency rubric');
   const token = row.token_baseline === undefined ? undefined : object(row.token_baseline, 'token baseline');
   const money = row.money_baseline === undefined ? undefined : object(row.money_baseline, 'money baseline');
@@ -37,12 +37,12 @@ function rubric(value: unknown): EfficiencyRubric {
   };
 }
 
-function acceptance(value: unknown): EfficiencyAcceptance {
+function acceptance(value: unknown): GoalEfficiencyAcceptanceEvent {
   const row = object(value, 'efficiency acceptance');
   const action = text(row.action, 'acceptance action');
   if (!['accept', 'revoke', 'rework'].includes(action)) throw new Error('Malformed acceptance action.');
   return {
-    acceptance_id: text(row.acceptance_id, 'acceptance id'), command_id: text(row.command_id, 'command id'), action: action as EfficiencyAcceptance['action'],
+    acceptance_id: text(row.acceptance_id, 'acceptance id'), command_id: text(row.command_id, 'command id'), action: action as GoalEfficiencyAcceptanceEvent['action'],
     goal_id: text(row.goal_id, 'goal id'), goal_revision: integer(row.goal_revision, 'goal revision'), spec_digest: text(row.spec_digest, 'spec digest'),
     ...(row.completion_receipt_id === undefined ? {} : { completion_receipt_id: text(row.completion_receipt_id, 'completion receipt') }),
     ...(row.comparable_scope_key === undefined ? {} : { comparable_scope_key: text(row.comparable_scope_key, 'comparable scope') }),
@@ -56,7 +56,7 @@ function acceptance(value: unknown): EfficiencyAcceptance {
   };
 }
 
-function metric(value: unknown): EfficiencyAssessment['token'] {
+function metric(value: unknown): GoalEfficiencyAssessment['token'] {
   const row = object(value, 'efficiency metric');
   const states = ['eligible', 'incomplete', 'unavailable', 'incomparable', 'unconfigured'];
   if (typeof row.state !== 'string' || !states.includes(row.state)) throw new Error('Malformed efficiency state.');
@@ -66,7 +66,7 @@ function metric(value: unknown): EfficiencyAssessment['token'] {
     return text(row[field], field);
   };
   return {
-    state: row.state as EfficiencyAssessment['token']['state'],
+    state: row.state as GoalEfficiencyAssessment['token']['state'],
     ...(row.metric === undefined ? {} : { metric: text(row.metric, 'metric') }),
     ...(row.kind === undefined ? {} : { kind: text(row.kind, 'kind') }),
     ...(row.currency === undefined ? {} : { currency: text(row.currency, 'currency') }),
@@ -78,7 +78,7 @@ function metric(value: unknown): EfficiencyAssessment['token'] {
   };
 }
 
-function assessment(value: unknown): EfficiencyAssessment {
+function assessment(value: unknown): GoalEfficiencyAssessment {
   const row = object(value, 'efficiency assessment');
   const states = ['eligible', 'incomplete', 'unavailable', 'incomparable', 'unconfigured'];
   if (typeof row.eligibility !== 'string' || !states.includes(row.eligibility)) throw new Error('Malformed assessment eligibility.');
@@ -87,7 +87,7 @@ function assessment(value: unknown): EfficiencyAssessment {
     rubric_id: text(row.rubric_id, 'rubric id'), rubric_version: integer(row.rubric_version, 'rubric version'), goal_id: text(row.goal_id, 'goal id'),
     goal_revision: integer(row.goal_revision, 'goal revision'), spec_digest: text(row.spec_digest, 'spec digest'), completion_receipt_id: text(row.completion_receipt_id, 'completion receipt'),
     comparable_scope_key: text(row.comparable_scope_key, 'comparable scope'), complexity_label: text(row.complexity_label, 'complexity'), evidence_fingerprint: text(row.evidence_fingerprint, 'evidence fingerprint'),
-    eligibility: row.eligibility as EfficiencyAssessment['eligibility'], ...(row.eligibility_reason === undefined ? {} : { eligibility_reason: text(row.eligibility_reason, 'eligibility reason') }),
+    eligibility: row.eligibility as GoalEfficiencyAssessment['eligibility'], ...(row.eligibility_reason === undefined ? {} : { eligibility_reason: text(row.eligibility_reason, 'eligibility reason') }),
     token: metric(row.token), money: metric(row.money),
     linked_completions: array(row.linked_completions, 'linked completions').map((value) => {
       const item = object(value, 'linked completion');
@@ -102,7 +102,7 @@ function assessment(value: unknown): EfficiencyAssessment {
   };
 }
 
-function history(value: unknown): EfficiencyHistory {
+function history(value: unknown): GoalEfficiencyHistoryReply {
   const row = object(value, 'efficiency history');
   return { owner_revision: integer(row.owner_revision, 'owner revision'), rubrics: array(row.rubrics, 'rubrics').map(rubric),
     acceptances: array(row.acceptances, 'acceptances').map(acceptance), assessments: array(row.assessments, 'assessments').map(assessment),

@@ -6,7 +6,7 @@
  * parsed, rejects unknown fields, and must agree with its own storage key.
  * Nothing here touches storage or the bridge.
  */
-import type { ReviewActionReceipt, ReviewCommand, ReviewFeedbackReceipt } from '../bridge/reviewWire';
+import type { ReviewActionReceipt, ReviewCommand, ReviewFeedbackReceipt } from '../bridge/generated/review.gen';
 import { validReviewRepositoryResults } from '../bridge/reviewRepositoryResults';
 
 export const REVIEW_JOURNAL_SCHEMA = 'gormlin.review.command-retention.v1' as const;

@@ -5,25 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// DecideInput is the operator's decision on one proposed plan. ConfigRevision
-// is set only when the conversation is in the Plan tier now: Approve then moves
-// it out under that exact configuration revision.
-type DecideInput struct {
-	ConversationID string  `json:"conversation_id"`
-	ToolCallID     string  `json:"tool_call_id"`
-	Decision       string  `json:"decision"`
-	EditedPlan     string  `json:"edited_plan,omitempty"`
-	Reason         string  `json:"reason,omitempty"`
-	ConfigRevision *uint64 `json:"config_revision"`
-}
+// DecideInput is the operator's decision on one proposed plan; the wire shape lives in seam.
+type DecideInput = seam.PlanDecision
 
 // Decided is the settled record and the message the agent receives.
-type Decided struct {
-	Record  Record `json:"record"`
-	Message string `json:"message"`
-}
+type Decided = seam.PlanDecided
 
 // Decide settles one proposed plan. On Approve with a ConfigRevision the tier
 // moves first, so a refused tier change leaves the proposal open.
@@ -84,7 +74,7 @@ func (s *Service) Decide(ctx context.Context, in DecideInput, tiers TierSetter) 
 	if err := s.facts.Append(ctx, in.ConversationID, "plan", line); err != nil {
 		return Decided{}, err
 	}
-	rec.State, rec.At, rec.EditedPlan, rec.Reason = line.State, line.At, line.EditedPlan, line.Reason
+	rec.State, rec.At, rec.EditedPlan, rec.Reason = seam.PlanRecordState(line.State), line.At, line.EditedPlan, line.Reason
 	s.log.Info("plan decided", "conversation_id", in.ConversationID, "tool_call_id", in.ToolCallID,
 		"state", line.State, "edited", line.EditedPlan != "", "tier_moved", line.State == StateApproved && in.ConfigRevision != nil)
 	return Decided{Record: *rec, Message: agentMessage(*rec)}, nil

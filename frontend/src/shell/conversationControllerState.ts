@@ -7,7 +7,7 @@ import type { ComposerImage, ComposerOperation } from './composerTypes';
 import { projectConversationFrames } from './conversationFrameProjection';
 import { entryRows } from './transcriptCanonical';
 import type { ShellMessage } from './transcriptModel';
-import type { ActiveConversationWork } from '../bridge/globalWorkRequests';
+import type { ActiveWorkItem } from '../bridge/generated/globalWork.gen';
 import type { ModelRouteBinding } from '../bridge/providerModelsWire';
 import { lastAcceptedBinding } from './conversationBindingSelection';
 import { parseConversationModelChoice, type ConversationModelChoice } from '../bridge/conversationModelChoiceRequests';
@@ -61,7 +61,7 @@ export interface ConversationController {
   readonly signal: TabSignal | null;
   readonly muted: boolean;
   readonly presentationRevision: number;
-  readonly liveOperations: readonly ActiveConversationWork[];
+  readonly liveOperations: readonly ActiveWorkItem[];
   readonly hydrated: boolean;
 }
 
@@ -115,7 +115,7 @@ export function sameAttachment(a: ConversationAttachment | null, b: Conversation
 
 const globalWorkFreshnessMs = 15_000;
 
-export function withLiveOperations(item: ConversationController, observations: readonly ActiveConversationWork[],
+export function withLiveOperations(item: ConversationController, observations: readonly ActiveWorkItem[],
   asOf: string | undefined, scope: string | undefined, completeness: string | undefined): ConversationController {
   const observedAt = typeof asOf === 'string' ? Date.parse(asOf) : Number.NaN;
   const age = Date.now() - observedAt;
@@ -124,7 +124,7 @@ export function withLiveOperations(item: ConversationController, observations: r
   const liveOperations = fresh ? observations.filter((operation) => operation.conversation_id === item.id
     && operation.standing_agent_id === item.coordinate.standing_agent_id) : [];
   // A provider-route wait changes what the user must be shown, not the state.
-  const key = (operation: ActiveConversationWork) => `${operation.operation_id}:${operation.state}:${operation.provider_wait?.reason ?? ''}:${operation.provider_wait?.until ?? ''}`;
+  const key = (operation: ActiveWorkItem) => `${operation.operation_id}:${operation.state}:${operation.provider_wait?.reason ?? ''}:${operation.provider_wait?.until ?? ''}`;
   const before = item.liveOperations.map(key).join('|');
   const after = liveOperations.map(key).join('|');
   return before === after ? item : mergeControllerFrames({ ...item, liveOperations }, []);

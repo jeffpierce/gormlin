@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import type { HostClient } from '../bridge/client';
-import { newJobCommandId } from '../bridge/jobsRequests';
-import type { JobAction, JobOutputCoverage, JobOutputPage, JobRecord, JobStatus, JobTarget } from '../bridge/jobsWire';
+import { newJobCommandId } from '../bridge/jobsClient';
+import type { JobAction, JobOutputCoverage, JobOutputPage, JobRecord, JobStatus, JobTarget } from '../bridge/generated/jobs.gen';
 import { StatusIndicator } from '../primitives/status-indicator/StatusIndicator';
 import { stateFor, type PresentationState } from '../state-vocab';
 import './jobs.css';
@@ -38,7 +38,7 @@ function actionMessage(action: JobAction): string {
   switch (action.state) { case 'admitted': return `Cancellation admitted; process stop is still being observed.${reason}`; case 'termination_requested': return `Termination requested; process stop is still being observed.${reason}`; case 'observed_stopped': return `Process stop observed.${reason}`; case 'completed_before_cancel': return `Command completed before cancellation.${reason}`; case 'failed': return `Cancellation failed${reason}.`; case 'interrupted': return `Job was interrupted; cancellation effect was not observed${reason}.`; case 'unavailable': return `No owned process was available to cancel${reason}.`; default: return `Cancellation state: ${action.state}${reason}.`; }
 }
 function actionHeading(action: JobAction): string { return actionKind(action) === 'detach' ? 'Latest detach action' : actionKind(action) === 'cancel' ? 'Latest cancellation action' : `Latest ${actionKind(action)} action`; }
-function producerValue(job: JobRecord, name: string): string { return textValue(job.producer?.[name]); }
+function producerValue(job: JobRecord, name: keyof JobRecord['producer']): string { return textValue(job.producer?.[name]); }
 
 function JobsOutput({ page, coverage, sourceText, clipped, busy, canQuery, hasMore, onMore, onReload }: { page: JobOutputPage | null; coverage: JobOutputCoverage | null; sourceText: SourceText; clipped: boolean; busy: boolean; canQuery: boolean; hasMore: boolean; onMore: () => void; onReload: () => void }): ReactElement {
   const sources = Object.entries(sourceText);

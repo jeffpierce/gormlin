@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { providerRouteWait, type ActiveConversationWork } from '../bridge/globalWorkRequests';
+import { providerRouteWait } from '../bridge/providerRouteWait';
+import type { ActiveWorkItem } from '../bridge/generated/globalWork.gen';
 import { providerWaitText } from './providerWaitText';
 import './ProviderWaitNotice.css';
 
@@ -10,7 +11,7 @@ const paceNoticeMs = 2_000;
  * cooldown (or a long account queue): the cause the provider reported, the
  * source of the wait and a countdown to the host's current resume time. */
 export function ProviderWaitNotice({ operations, routeName }: {
-  readonly operations: readonly ActiveConversationWork[] | undefined;
+  readonly operations: readonly ActiveWorkItem[] | undefined;
   readonly routeName: (accountId: string, routeId: string) => string | undefined;
 }) {
   const [now, setNow] = useState(() => Date.now());

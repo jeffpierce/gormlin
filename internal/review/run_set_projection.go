@@ -8,7 +8,7 @@ import (
 
 func projectRunSet(proposal Proposal) seam.ReviewProposal {
 	out := seam.ReviewProposal{ID: proposal.ID, RunID: proposal.RunID, Origin: proposal.Origin, Intent: proposal.Intent,
-		State: proposal.State, Revision: proposal.Revision, CreatedAt: proposal.CreatedAt, Digest: proposal.RunSet.Digest}
+		State: seam.ReviewProposalState(proposal.State), Revision: proposal.Revision, CreatedAt: proposal.CreatedAt, Digest: proposal.RunSet.Digest}
 	for _, repository := range proposal.RunSet.Repositories {
 		part := project(Proposal{Snapshot: repository.Snapshot})
 		for i := range part.Files {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { ReviewProposal } from '../bridge/reviewWire';
+import type { ReviewProposal } from '../bridge/generated/review.gen';
 
 const unique = (items: readonly ReviewProposal[]) => {
   const seen = new Set<string>();

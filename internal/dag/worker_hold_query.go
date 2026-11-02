@@ -22,7 +22,7 @@ func (s *Store) holdSnapshot(r *runDoc, h *holdDoc) seam.DAGHoldSnapshot {
 		}
 	}
 	if h.Ruling != nil {
-		rl := &seam.DAGHoldRuling{RulingID: h.Ruling.ID, ReceiptID: h.Ruling.ReceiptID, CommandID: h.Ruling.CommandID, Action: h.Ruling.Action,
+		rl := &seam.DAGHoldRuling{RulingID: h.Ruling.ID, ReceiptID: h.Ruling.ReceiptID, CommandID: h.Ruling.CommandID, Action: seam.DAGHoldAction(h.Ruling.Action),
 			Reply: h.Ruling.Reply, ProposalID: h.Ruling.ProposalID, CreatedAt: parseTime(h.Ruling.CreatedAt)}
 		if h.Ruling.ReceivedAt != "" {
 			v := parseTime(h.Ruling.ReceivedAt)

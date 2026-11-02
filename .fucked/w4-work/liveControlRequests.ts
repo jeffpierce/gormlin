@@ -1,5 +1,6 @@
 import { Schema } from './schemas';
-import type { JobWaiterTarget, LiveControlAction, LiveControlClient, LiveControlCommand, LiveControlReceipt, LiveControlReply, LiveControlResult, LiveControlTarget } from './liveControlWire';
+import type { JobWaiterTarget, LiveControlAction, LiveControlCommand, LiveControlReceipt, LiveControlReply, LiveControlResult, LiveControlTarget } from './generated/liveControl.gen';
+import type { LiveControlClient } from './liveControlClient';
 
 type ObjectValue = Record<string, unknown>;
 type Request = (kind: string, schema: string, payload: ObjectValue, replies: readonly string[], deadlineMs?: number) => Promise<unknown>;

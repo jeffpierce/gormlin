@@ -34,7 +34,7 @@ type HeartbeatSchedule struct {
 	Revision               int64                  `json:"revision"`
 	StandingAgentID        OpaqueID               `json:"standing_agent_id"`
 	Destination            ConversationCoordinate `json:"destination"`
-	Binding                WorkBindingIntent      `json:"binding"`
+	Binding                WorkBindingIntent      `json:"binding,omitzero"`
 	RouteModel             *RouteModelCoordinate  `json:"route_model,omitempty"`
 	ExpectedConfigRevision uint64                 `json:"expected_config_revision"`
 	IntervalSeconds        int64                  `json:"interval_seconds,omitempty"` // exactly one of IntervalSeconds or Cron
@@ -45,13 +45,13 @@ type HeartbeatSchedule struct {
 	// (an individual pause) or HeartbeatPausedByPauseAll. Resume all re-enables
 	// exactly the pause_all ones. Empty when enabled (and on older saved pauses,
 	// which Resume all leaves alone).
-	PausedBy               string    `json:"paused_by,omitempty"`
-	NextDueAt              time.Time `json:"next_due_at"`
-	LastDueSequence        int64     `json:"last_due_sequence"`
-	LastOccurrenceID       OpaqueID  `json:"last_occurrence_id,omitempty"`
-	LastWakeOriginID       OpaqueID  `json:"last_wake_origin_id,omitempty"`
-	LastEnrollmentSequence int64     `json:"last_enrollment_sequence,omitempty"`
-	LastHoldReason         string    `json:"last_hold_reason,omitempty"`
+	PausedBy               HeartbeatPausedBy `json:"paused_by,omitempty"`
+	NextDueAt              time.Time         `json:"next_due_at"`
+	LastDueSequence        int64             `json:"last_due_sequence"`
+	LastOccurrenceID       OpaqueID          `json:"last_occurrence_id,omitempty"`
+	LastWakeOriginID       OpaqueID          `json:"last_wake_origin_id,omitempty"`
+	LastEnrollmentSequence int64             `json:"last_enrollment_sequence,omitempty"`
+	LastHoldReason         string            `json:"last_hold_reason,omitempty"`
 	// LastResolution is how the last occurrence was resolved; empty while it is
 	// unresolved. It is saved with the schedule so that the last occurrence can
 	// be told apart after a restart.
@@ -61,8 +61,8 @@ type HeartbeatSchedule struct {
 }
 
 const (
-	HeartbeatPausedByOperator = "operator"
-	HeartbeatPausedByPauseAll = "pause_all"
+	HeartbeatPausedByOperator HeartbeatPausedBy = "operator"
+	HeartbeatPausedByPauseAll HeartbeatPausedBy = "pause_all"
 )
 
 // HeartbeatBulkResult is the reply of pause_all / resume_all: how many
@@ -76,7 +76,7 @@ type HeartbeatScheduleCreate struct {
 	CommandID              OpaqueID               `json:"command_id"`
 	StandingAgentID        OpaqueID               `json:"standing_agent_id"`
 	Destination            ConversationCoordinate `json:"destination"`
-	Binding                WorkBindingIntent      `json:"binding"`
+	Binding                WorkBindingIntent      `json:"binding,omitzero"`
 	RouteModel             *RouteModelCoordinate  `json:"route_model,omitempty"`
 	ExpectedConfigRevision uint64                 `json:"expected_config_revision"`
 	IntervalSeconds        int64                  `json:"interval_seconds,omitempty"` // exactly one of IntervalSeconds or Cron
@@ -100,7 +100,7 @@ type HeartbeatScheduleUpdate struct {
 	ExpectedRevision       int64                  `json:"expected_revision"`
 	StandingAgentID        OpaqueID               `json:"standing_agent_id"`
 	Destination            ConversationCoordinate `json:"destination"`
-	Binding                WorkBindingIntent      `json:"binding"`
+	Binding                WorkBindingIntent      `json:"binding,omitzero"`
 	RouteModel             *RouteModelCoordinate  `json:"route_model,omitempty"`
 	ExpectedConfigRevision uint64                 `json:"expected_config_revision"`
 	IntervalSeconds        int64                  `json:"interval_seconds,omitempty"` // exactly one of IntervalSeconds or Cron
@@ -132,7 +132,7 @@ type HeartbeatOccurrence struct {
 	DueSequence             int64                          `json:"due_sequence"`
 	DueAt                   time.Time                      `json:"due_at"`
 	Destination             ConversationCoordinate         `json:"destination"`
-	Binding                 WorkBindingIntent              `json:"binding"`
+	Binding                 WorkBindingIntent              `json:"binding,omitzero"`
 	RouteModel              *RouteModelCoordinate          `json:"route_model,omitempty"`
 	ExpectedConfigRevision  uint64                         `json:"expected_config_revision"`
 	QualifiedConfigRevision uint64                         `json:"qualified_config_revision"`

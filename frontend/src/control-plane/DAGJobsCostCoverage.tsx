@@ -1,5 +1,5 @@
 import type { HostClient } from '../bridge/client';
-import type { DAGAttemptSnapshot } from '../bridge/dagWire';
+import type { DAGAttemptSnapshot } from '../bridge/generated/dag.gen';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
 import { jobsUsageCoverageState } from './DAGJobsUsageReader';

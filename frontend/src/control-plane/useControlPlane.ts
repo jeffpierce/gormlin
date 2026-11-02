@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { DAGMutation, DAGRunStopCommand, DAGSnapshot } from '../bridge/dagWire';
+import type { DAGMutation, DAGRunStopCommand, DAGSnapshot } from '../bridge/generated/dag.gen';
 
 export interface HoldTarget {
   readonly runId: string;

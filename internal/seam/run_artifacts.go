@@ -39,12 +39,12 @@ type RunArtifactSourceRef struct {
 type RunArtifactFile struct {
 	ArtifactID  OpaqueID               `json:"artifact_id"`
 	Group       RunArtifactGroup       `json:"group"`
-	Kind        string                 `json:"kind"`
+	Kind        RunArtifactKind        `json:"kind"`
 	LocationID  string                 `json:"location_id"`
 	Repository  string                 `json:"repository,omitempty"`
 	Path        string                 `json:"path"`
 	DisplayPath string                 `json:"display_path,omitempty"`
-	State       string                 `json:"state"`
+	State       RunArtifactState       `json:"state"`
 	AgentName   string                 `json:"agent_name,omitempty"`
 	ShortCommit string                 `json:"short_commit,omitempty"`
 	ExitCode    *int                   `json:"exit_code,omitempty"`
@@ -56,14 +56,14 @@ type RunArtifactFile struct {
 // RunArtifactAction is a host-qualified effect target, never inferred from
 // source ordering by a client.
 type RunArtifactAction struct {
-	Kind       string   `json:"kind"`
-	SourceID   OpaqueID `json:"source_id"`
-	VersionID  OpaqueID `json:"version_id,omitempty"`
-	ProposalID OpaqueID `json:"proposal_id,omitempty"`
-	LocationID string   `json:"location_id,omitempty"`
-	Revision   int64    `json:"revision,omitempty"`
-	Digest     string   `json:"digest,omitempty"`
-	Path       string   `json:"path,omitempty"`
+	Kind       RunArtifactActionKind `json:"kind"`
+	SourceID   OpaqueID              `json:"source_id"`
+	VersionID  OpaqueID              `json:"version_id,omitempty"`
+	ProposalID OpaqueID              `json:"proposal_id,omitempty"`
+	LocationID string                `json:"location_id,omitempty"`
+	Revision   int64                 `json:"revision,omitempty"`
+	Digest     string                `json:"digest,omitempty"`
+	Path       string                `json:"path,omitempty"`
 }
 
 type RunArtifactResource struct {
@@ -99,30 +99,30 @@ type RunArtifactsReply struct {
 }
 
 type RunArtifactsOpenCommand struct {
-	CommandID  OpaqueID `json:"command_id"`
-	RunID      OpaqueID `json:"run_id"`
-	SnapshotID OpaqueID `json:"snapshot_id"`
-	ArtifactID OpaqueID `json:"artifact_id"`
-	SourceID   OpaqueID `json:"source_id"`
-	Action     string   `json:"action"`
-	VersionID  OpaqueID `json:"version_id,omitempty"`
-	LocationID string   `json:"location_id,omitempty"`
+	CommandID  OpaqueID              `json:"command_id"`
+	RunID      OpaqueID              `json:"run_id"`
+	SnapshotID OpaqueID              `json:"snapshot_id"`
+	ArtifactID OpaqueID              `json:"artifact_id"`
+	SourceID   OpaqueID              `json:"source_id"`
+	Action     RunArtifactActionKind `json:"action"`
+	VersionID  OpaqueID              `json:"version_id,omitempty"`
+	LocationID string                `json:"location_id,omitempty"`
 }
 
 type RunArtifactsOpenReceipt struct {
-	CommandID  OpaqueID        `json:"command_id"`
-	RunID      OpaqueID        `json:"run_id"`
-	ArtifactID OpaqueID        `json:"artifact_id"`
-	SourceID   OpaqueID        `json:"source_id"`
-	LocationID string          `json:"location_id,omitempty"`
-	Effect     string          `json:"effect"`
-	State      string          `json:"state"`
-	ProposalID OpaqueID        `json:"proposal_id,omitempty"`
-	Revision   int64           `json:"revision,omitempty"`
-	Digest     string          `json:"digest,omitempty"`
-	Path       string          `json:"path,omitempty"`
-	ErrorCode  string          `json:"error_code,omitempty"`
-	Diff       *ReviewFileDiff `json:"diff,omitempty"`
+	CommandID  OpaqueID              `json:"command_id"`
+	RunID      OpaqueID              `json:"run_id"`
+	ArtifactID OpaqueID              `json:"artifact_id"`
+	SourceID   OpaqueID              `json:"source_id"`
+	LocationID string                `json:"location_id,omitempty"`
+	Effect     RunArtifactOpenEffect `json:"effect"`
+	State      RunArtifactOpenState  `json:"state"`
+	ProposalID OpaqueID              `json:"proposal_id,omitempty"`
+	Revision   int64                 `json:"revision,omitempty"`
+	Digest     string                `json:"digest,omitempty"`
+	Path       string                `json:"path,omitempty"`
+	ErrorCode  string                `json:"error_code,omitempty"`
+	Diff       *ReviewFileDiff       `json:"diff,omitempty"`
 }
 
 type RunArtifactFileInput struct {

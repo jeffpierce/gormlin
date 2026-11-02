@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { DAGRunSummary } from '../bridge/dagWire';
+import type { DAGRunSummary } from '../bridge/generated/dag.gen';
 import type { ControlPlane } from './useControlPlane';
 import { runSearchMatches } from './DAGJobsShared';
 

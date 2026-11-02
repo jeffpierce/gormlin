@@ -62,6 +62,8 @@ func (m *mapper) expr(t types.Type, where string) (string, error) {
 				return "string", nil
 			case "encoding/json.RawMessage":
 				return "unknown", nil
+			case seamPkg + ".ConfigRevision":
+				return "string | number | null", nil
 			}
 		}
 		if mk := hasMarshaler(n); mk != "" {

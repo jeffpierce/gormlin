@@ -1,6 +1,6 @@
 import { WORKER_ROSTER_SCHEMA, type WorkerRosterClient, type WorkerRosterPage, type WorkerRosterRow } from './workerRosterWire';
 import type { ClientRequest } from './clientRequests';
-import { providerRouteWait } from './globalWorkRequests';
+import { providerRouteWait } from './providerRouteWait';
 
 function parse(value: unknown): WorkerRosterPage {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Malformed spawned worker roster.');

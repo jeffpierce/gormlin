@@ -48,7 +48,7 @@ func (s *Store) readPublishedFiles(ctx context.Context, run seam.OpaqueID, princ
 		if commit != "" {
 			sources = append(sources, sourceRef(seam.OpaqueID(version), "git_reflog_commit", seam.OpaqueID(pub), seam.OpaqueID(task), seam.OpaqueID(attempt), 0, commitFact.ReflogAt.Format(time.RFC3339Nano)))
 		}
-		file := seam.RunArtifactFile{ArtifactID: logicalArtifactID(location, path), Group: group, Kind: fileKind(path), LocationID: location, Repository: repo, Path: path, State: state, ShortCommit: shortCommit(commit), VersionID: seam.OpaqueID(version), Sources: sources, Action: &seam.RunArtifactAction{Kind: "open", SourceID: ref.SourceID, VersionID: ref.SourceID}}
+		file := seam.RunArtifactFile{ArtifactID: logicalArtifactID(location, path), Group: group, Kind: fileKind(path), LocationID: location, Repository: repo, Path: path, State: seam.RunArtifactState(state), ShortCommit: shortCommit(commit), VersionID: seam.OpaqueID(version), Sources: sources, Action: &seam.RunArtifactAction{Kind: "open", SourceID: ref.SourceID, VersionID: ref.SourceID}}
 		out.Files = mergeFile(out.Files, file)
 	}
 	return nil
@@ -147,7 +147,7 @@ func (s *Store) readJobOutputs(ctx context.Context, run seam.OpaqueID, principal
 		}
 		location := digestString("evidence" + path)
 		ref := sourceRef(seam.OpaqueID(source), "job_output_export", "", "", seam.OpaqueID(attempt), 0, "")
-		file := seam.RunArtifactFile{ArtifactID: seam.OpaqueID(artifact), Group: seam.RunArtifactEvidence, Kind: "log", LocationID: location, Path: path, DisplayPath: filepath.Base(path), State: state, ExitCode: exit, VersionID: seam.OpaqueID(source), Sources: []seam.RunArtifactSourceRef{ref}, Action: &seam.RunArtifactAction{Kind: "open", SourceID: seam.OpaqueID(source)}}
+		file := seam.RunArtifactFile{ArtifactID: seam.OpaqueID(artifact), Group: seam.RunArtifactEvidence, Kind: "log", LocationID: location, Path: path, DisplayPath: filepath.Base(path), State: seam.RunArtifactState(state), ExitCode: exit, VersionID: seam.OpaqueID(source), Sources: []seam.RunArtifactSourceRef{ref}, Action: &seam.RunArtifactAction{Kind: "open", SourceID: seam.OpaqueID(source)}}
 		out.Files = mergeFile(out.Files, file)
 	}
 	return nil

@@ -10,10 +10,10 @@ import (
 )
 
 const (
-	SchemaJobsList   = "gormlin.jobs.list.v1"
-	SchemaJobsStatus = "gormlin.jobs.status.v1"
-	SchemaJobsOutput = "gormlin.jobs.output.v1"
-	SchemaJobsCancel = "gormlin.jobs.cancel.v1"
+	SchemaJobsList   = seam.SchemaJobsList
+	SchemaJobsStatus = seam.SchemaJobsStatus
+	SchemaJobsOutput = seam.SchemaJobsOutput
+	SchemaJobsCancel = seam.SchemaJobsCancel
 )
 
 func init() {
@@ -43,7 +43,7 @@ func (r *Router) routeJobs(env Envelope, deps Deps, log *slog.Logger) {
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, err.Error(), log)
 			return
 		}
-		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, body)
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, body)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {
@@ -61,10 +61,7 @@ func jobsRequest(ctx context.Context, env Envelope, deps Deps) (any, error) {
 	}
 	switch env.SchemaVersion {
 	case SchemaJobsList:
-		var q struct {
-			Limit  int           `json:"limit"`
-			Cursor seam.OpaqueID `json:"cursor"`
-		}
+		var q seam.JobsListRequest
 		if err := decode(&q); err != nil {
 			return nil, err
 		}

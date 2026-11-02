@@ -1,4 +1,4 @@
-import type { HeartbeatSchedule } from '../bridge/heartbeatWire';
+import type { HeartbeatSchedule } from '../bridge/generated/heartbeat.gen';
 
 export type TimingKind = 'interval' | 'cron';
 export type HeartbeatTiming = { readonly interval_seconds: number } | { readonly cron: string };

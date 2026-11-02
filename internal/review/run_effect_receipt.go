@@ -69,7 +69,7 @@ func (r RunEffectReceipt) project() []seam.ReviewRepositoryResult {
 	out := make([]seam.ReviewRepositoryResult, 0, len(r.Repositories))
 	for _, item := range r.Repositories {
 		entry := seam.ReviewRepositoryResult{LocationID: item.LocationID, Repository: item.Repository, SnapshotDigest: item.SnapshotDigest,
-			State: item.State, Commit: item.Landing.Commit, Ref: item.Landing.Ref, IndexApplied: item.Landing.IndexApplied, Reason: item.Reason}
+			State: seam.ReviewRepositoryState(item.State), Commit: item.Landing.Commit, Ref: item.Landing.Ref, IndexApplied: item.Landing.IndexApplied, Reason: item.Reason}
 		if item.Revert != nil {
 			entry.OriginalCommit, entry.WorkingApplied = item.Revert.OriginalCommit, item.Revert.WorkingApplied
 			entry.Commit, entry.Ref, entry.IndexApplied = item.Revert.Commit, item.Revert.Ref, item.Revert.IndexApplied

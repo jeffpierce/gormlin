@@ -43,20 +43,20 @@ type WorktreeResolver interface {
 
 // DAGWorktree is an attempt's isolation as reported in status.
 type DAGWorktree struct {
-	Branch     string   `json:"branch"`
-	Path       string   `json:"path"`
-	State      string   `json:"state"` // active, offered, empty, offer_failed
-	ProposalID OpaqueID `json:"proposal_id,omitempty"`
-	Error      string   `json:"error,omitempty"`
+	Branch     string           `json:"branch"`
+	Path       string           `json:"path"`
+	State      DAGWorktreeState `json:"state"`
+	ProposalID OpaqueID         `json:"proposal_id,omitempty"`
+	Error      string           `json:"error,omitempty"`
 }
 
 // DAGWorkerReport is one entry a worker logged with dag log_completed or
 // log_suggested.
 type DAGWorkerReport struct {
-	Sequence  int       `json:"sequence"`
-	Kind      string    `json:"kind"` // completed, suggested
-	Text      string    `json:"text"`
-	CreatedAt time.Time `json:"created_at"`
+	Sequence  int                 `json:"sequence"`
+	Kind      DAGWorkerReportKind `json:"kind"`
+	Text      string              `json:"text"`
+	CreatedAt time.Time           `json:"created_at"`
 }
 
 // DAGWorkerReports is implemented by the DAG store. The actor is the accepted

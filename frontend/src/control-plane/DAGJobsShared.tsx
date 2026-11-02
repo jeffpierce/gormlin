@@ -1,5 +1,5 @@
 import { stateFor, type PresentationState } from '../state-vocab';
-import type { DAGRunSummary } from '../bridge/dagWire';
+import type { DAGRunSummary } from '../bridge/generated/dag.gen';
 
 /**
  * Shared, pure helpers for the Jobs surface (run list, tally, task table).

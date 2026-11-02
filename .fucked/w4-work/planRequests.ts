@@ -1,4 +1,5 @@
-import { PLAN, type ConversationPlanState, type PlanClient, type PlanDecided, type PlanRecord, type TodoItem } from './planWire';
+import { PLAN, type ConversationPlanState, type PlanDecided, type PlanRecord, type TodoItem } from './generated/plan.gen';
+import type { PlanClient } from './planClient';
 
 type Request = (kind: string, schema: string, payload: Record<string, unknown>, replies: readonly string[], deadlineMs?: number) => Promise<unknown>;
 const object = (value: unknown): Record<string, unknown> | null => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;

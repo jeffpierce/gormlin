@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
 import { withLiveOperations, type ConversationController } from './conversationControllerState';
-import type { ActiveConversationWork } from '../bridge/globalWorkRequests';
+import type { ActiveWorkItem } from '../bridge/generated/globalWork.gen';
 
 /** Joins the host's qualified current-work snapshot to retained controllers.
  * Empty/error snapshots invalidate live affordances; durable dispatch rows do
@@ -12,7 +12,7 @@ export function useGlobalWorkObservation(client: HostClient, ready: HostReady | 
   const [counts, setCounts] = useState<HostReady['global_work_counts']>();
   const [freshnessTick, setFreshnessTick] = useState(0);
   const apply = useCallback((value: HostReady['global_work_counts'] | undefined) => {
-    const observations = (value?.operations ?? []) as readonly ActiveConversationWork[];
+    const observations = (value?.operations ?? []) as readonly ActiveWorkItem[];
     write((items) => {
       let changed = false;
       const next = Object.fromEntries(Object.entries(items).map(([id, item]) => {

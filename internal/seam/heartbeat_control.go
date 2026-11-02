@@ -8,7 +8,7 @@ const HeartbeatControlSchema = "gormlin.heartbeat.control.v1"
 // is supplied separately from the provider's observed route/model inventory.
 type HeartbeatPrepared struct {
 	Destination    ConversationCoordinate `json:"destination"`
-	Binding        WorkBindingIntent      `json:"binding"`
+	Binding        WorkBindingIntent      `json:"binding,omitzero"`
 	RouteModel     *RouteModelCoordinate  `json:"route_model,omitempty"`
 	ConfigRevision uint64                 `json:"config_revision"`
 }

@@ -1,4 +1,4 @@
-import { HEARTBEAT_CONTROL, type HeartbeatCreate, type HeartbeatUpdate, type HeartbeatPrepared, type HeartbeatSchedule, type HeartbeatOccurrence, type HeartbeatRelease, type HeartbeatBulkResult, type HeartbeatExecutionObservation } from './heartbeatWire';
+import { HeartbeatControlSchema, type HeartbeatScheduleCreate, type HeartbeatScheduleUpdate, type HeartbeatPrepared, type HeartbeatSchedule, type HeartbeatOccurrence, type HeartbeatReleaseCommand, type HeartbeatBulkResult, type HeartbeatExecutionObservation } from './generated/heartbeat.gen';
 
 type Request = (kind: string, schema: string, payload: Record<string, unknown>, replies: readonly string[], deadlineMs?: number) => Promise<unknown>;
 type ObjectValue = Record<string, unknown>;
@@ -83,11 +83,11 @@ function bulk(r: ObjectValue): HeartbeatBulkResult {
 }
 export function heartbeatRequests(request: Request) {
   const call = async (kind: string, action: string, payload: ObjectValue = {}) => {
-    const r = object(await request(kind, HEARTBEAT_CONTROL, { action, ...payload }, [HEARTBEAT_CONTROL]));
-    if (r.schema_version !== HEARTBEAT_CONTROL || r.action !== action) return invalid();
+    const r = object(await request(kind, HeartbeatControlSchema, { action, ...payload }, [HeartbeatControlSchema]));
+    if (r.schema_version !== HeartbeatControlSchema || r.action !== action) return invalid();
     return r;
   };
-  const mutate = async (action: 'create' | 'update', command: HeartbeatCreate | HeartbeatUpdate) => {
+  const mutate = async (action: 'create' | 'update', command: HeartbeatScheduleCreate | HeartbeatScheduleUpdate) => {
     const r = await call('command', action, { [action]: command });
     const s = schedule(r.schedule);
     if (s.standing_agent_id !== command.standing_agent_id || s.destination.conversation_id !== command.destination.conversation_id
@@ -127,15 +127,15 @@ export function heartbeatRequests(request: Request) {
       if (!Array.isArray(p.occurrences) || p.occurrences.length > 20 || typeof p.has_more !== 'boolean') return invalid();
       return { occurrences: p.occurrences.map((v: unknown) => occurrence(v, schedule_id)), hasMore: p.has_more };
     },
-    heartbeatCreate: (command: HeartbeatCreate) => mutate('create', command),
-    heartbeatUpdate: (command: HeartbeatUpdate) => mutate('update', command),
+    heartbeatCreate: (command: HeartbeatScheduleCreate) => mutate('create', command),
+    heartbeatUpdate: (command: HeartbeatScheduleUpdate) => mutate('update', command),
     async heartbeatDelete(command: { readonly command_id: string; readonly schedule_id: string; readonly expected_revision: number }): Promise<void> {
       const r = await call('command', 'delete', { delete: command });
       if (r.schedule_id !== command.schedule_id) return invalid();
     },
     async heartbeatPauseAll(): Promise<HeartbeatBulkResult> { return bulk(await call('command', 'pause_all')); },
     async heartbeatResumeAll(): Promise<HeartbeatBulkResult> { return bulk(await call('command', 'resume_all')); },
-    async heartbeatRelease(command: HeartbeatRelease, schedule_id: string) {
+    async heartbeatRelease(command: HeartbeatReleaseCommand, schedule_id: string) {
       const r = await call('command', 'release', { release: command });
       const o = occurrence(r.occurrence, schedule_id);
       return o;

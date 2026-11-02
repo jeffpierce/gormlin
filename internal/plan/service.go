@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // Service reads and writes plan and todo facts for conversations.
@@ -60,7 +62,7 @@ func (s *Service) folded(ctx context.Context, conversationID string) ([]Record, 
 			i = len(out) - 1
 		}
 		r := &out[i]
-		r.State, r.At = line.State, line.At
+		r.State, r.At = seam.PlanRecordState(line.State), line.At
 		if line.Plan != "" {
 			r.Plan = line.Plan
 		}

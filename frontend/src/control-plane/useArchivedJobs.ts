@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { ArchivedJobs } from '../bridge/jobFilesWire';
+import type { ArchivedJobList } from '../bridge/generated/jobFiles.gen';
 
 const messageOf = (cause: unknown, fallback: string): string =>
   typeof cause === 'object' && cause !== null && 'message' in cause && typeof cause.message === 'string' && cause.message ? cause.message : fallback;
@@ -8,7 +8,7 @@ const messageOf = (cause: unknown, fallback: string): string =>
 /** The Archived view. It reads the archive when opened and after its own actions, never on a timer. */
 export function useArchivedJobs(client: HostClient, onRestored: () => void) {
   const [open, setOpen] = useState(false);
-  const [page, setPage] = useState<ArchivedJobs | undefined>();
+  const [page, setPage] = useState<ArchivedJobList | undefined>();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());

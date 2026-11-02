@@ -45,7 +45,7 @@ func observeRunEffects(ctx context.Context, proposal Proposal, receipt *RunEffec
 			if err != nil {
 				observed.State, observed.Reason = "unresolved", err.Error()
 			}
-			view.State, view.Reason, view.ObservedHead = observed.State, observed.Reason, observed.ObservedHead
+			view.State, view.Reason, view.ObservedHead = seam.ReviewRepositoryState(observed.State), observed.Reason, observed.ObservedHead
 			item.State, item.Reason = "interrupted", observed.Reason
 			switch observed.State {
 			case "landed", "reverted":

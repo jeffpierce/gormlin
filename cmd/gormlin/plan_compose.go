@@ -9,6 +9,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/plan"
 	"github.com/jeffpierce/gormlin/internal/provider/codex"
+	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 	toolplan "github.com/jeffpierce/gormlin/internal/tools/plan"
 )
@@ -33,7 +34,7 @@ func composePlan(registry *tools.Registry, authority *config.Authority, log *slo
 	codex.SetTodoObserver(func(ctx context.Context, conversationID string, items []codex.TodoItem) error {
 		todo := make([]plan.TodoItem, len(items))
 		for i, item := range items {
-			todo[i] = plan.TodoItem{Text: item.Text, Status: item.Status}
+			todo[i] = plan.TodoItem{Text: item.Text, Status: seam.PlanTodoStatus(item.Status)}
 		}
 		return service.SetTodo(ctx, conversationID, "codex_native", todo)
 	})

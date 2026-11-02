@@ -1,4 +1,4 @@
-import type { ProviderRouteWait } from '../bridge/globalWorkRequests';
+import type { ProviderRouteWait } from '../bridge/generated/globalWork.gen';
 
 /** Spoken/visible duration: "45 s", "3 min 05 s", "2 h 10 min". */
 export function waitDuration(ms: number): string {

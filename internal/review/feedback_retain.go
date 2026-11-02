@@ -33,7 +33,7 @@ func (a *FeedbackAuthority) retainFeedbackRequest(endpoint seam.SurfaceEndpoint,
 			return errors.New("review: request-changes target is stale or no longer proposed")
 		}
 		if _, e = b.addAction(actionRow{Task: string(task), Command: string(command.CommandID), Principal: string(endpoint.PrincipalID),
-			ProposalID: string(command.ProposalID), Action: command.Action, Request: string(raw), State: "queued", Receipt: string(encoded)}); e != nil {
+			ProposalID: string(command.ProposalID), Action: string(command.Action), Request: string(raw), State: "queued", Receipt: string(encoded)}); e != nil {
 			return e
 		}
 		b.move(row, "changes_requested")

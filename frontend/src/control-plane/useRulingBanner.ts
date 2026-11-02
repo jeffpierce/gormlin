@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { DAGHoldSnapshot } from '../bridge/dagWire';
+import type { DAGHoldSnapshot } from '../bridge/generated/dag.gen';
 import type { HoldTarget } from './useControlPlane';
 
 export interface RulingBannerState {

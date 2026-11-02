@@ -1,4 +1,5 @@
-import type { ReviewActionReceipt, ReviewClient, ReviewCommand } from '../bridge/reviewWire';
+import type { ReviewActionReceipt, ReviewCommand } from '../bridge/generated/review.gen';
+import type { ReviewClient } from '../bridge/reviewClient';
 import { REVIEW_JOURNAL_SCHEMA, validCommand, type ReviewJournalEntry } from './reviewJournalCodec';
 
 /** Per-page exact records survive unavailable optional persistence. */

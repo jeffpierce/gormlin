@@ -36,7 +36,7 @@ type DAGCreateCommand struct {
 	CommandID              OpaqueID              `json:"command_id"`
 	ExpectedHeadID         OpaqueID              `json:"expected_head_id"`
 	ExpectedGeneration     int                   `json:"expected_generation"`
-	ExpectedConfigRevision uint64                `json:"expected_config_revision"`
+	ExpectedConfigRevision uint64                `json:"expected_config_revision,omitempty"`
 	ParentBindingID        OpaqueID              `json:"parent_binding_id,omitempty"`
 	ParentRouteModel       *RouteModelCoordinate `json:"parent_route_model,omitempty"`
 	Definition             DAGDefinition         `json:"definition"`
@@ -56,7 +56,7 @@ type DAGTaskCommand struct {
 	ExpectedSourceOperationID OpaqueID                  `json:"expected_source_operation_id,omitempty"`
 	Endpoint                  SurfaceEndpoint           `json:"-"`
 	CommandID                 OpaqueID                  `json:"command_id"`
-	Action                    string                    `json:"action"`
+	Action                    DAGTaskAction             `json:"action"`
 	RunID                     OpaqueID                  `json:"run_id"`
 	TaskID                    OpaqueID                  `json:"task_id"`
 	ExpectedAttemptID         OpaqueID                  `json:"expected_attempt_id"`

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { GoalView } from '../bridge/goalsWire';
-import type { EfficiencyAcceptance, EfficiencyAssessment, EfficiencyRubric } from '../bridge/goalEfficiencyWire';
+import type { GoalView } from '../bridge/generated/goals.gen';
+import type { GoalEfficiencyAcceptanceEvent, GoalEfficiencyAssessment, GoalEfficiencyRubricVersion } from '../bridge/generated/goalEfficiency.gen';
 
 type Scope = { readonly conversation_id: string; readonly standing_agent_id: string };
 type Props = { readonly client: HostClient; readonly goal: GoalView; readonly scope: Scope; readonly onClose: () => void };
@@ -9,7 +9,7 @@ const id = () => globalThis.crypto.randomUUID();
 const refs = (value: string) => value.split(',').map((part) => part.trim()).filter(Boolean);
 const last = <T,>(items: readonly T[]): T | undefined => items[items.length - 1];
 
-function showMetric(title: string, metric: EfficiencyAssessment['token']) {
+function showMetric(title: string, metric: GoalEfficiencyAssessment['token']) {
   return <section className="goals__efficiency-metric" aria-label={`${title} comparison`}>
     <h3>{title} · {metric.state}</h3>
     {metric.baseline !== undefined && <p>Baseline: {metric.baseline ?? 'Not reported'}{metric.currency ? ` ${metric.currency}` : ''}</p>}
@@ -20,10 +20,10 @@ function showMetric(title: string, metric: EfficiencyAssessment['token']) {
 }
 
 export function GoalEfficiencyPanel({ client, goal, scope, onClose }: Props) {
-  const [rubrics, setRubrics] = useState<readonly EfficiencyRubric[]>([]);
-  const [acceptances, setAcceptances] = useState<readonly EfficiencyAcceptance[]>([]);
-  const [priorAcceptances, setPriorAcceptances] = useState<readonly EfficiencyAcceptance[]>([]);
-  const [assessments, setAssessments] = useState<readonly EfficiencyAssessment[]>([]);
+  const [rubrics, setRubrics] = useState<readonly GoalEfficiencyRubricVersion[]>([]);
+  const [acceptances, setAcceptances] = useState<readonly GoalEfficiencyAcceptanceEvent[]>([]);
+  const [priorAcceptances, setPriorAcceptances] = useState<readonly GoalEfficiencyAcceptanceEvent[]>([]);
+  const [assessments, setAssessments] = useState<readonly GoalEfficiencyAssessment[]>([]);
   const [rubricID, setRubricID] = useState('');
   const [rubricVersion, setRubricVersion] = useState(0);
   const [acceptanceID, setAcceptanceID] = useState('');
@@ -41,7 +41,7 @@ export function GoalEfficiencyPanel({ client, goal, scope, onClose }: Props) {
   const [acceptEvidence, setAcceptEvidence] = useState('');
   const [acceptScope, setAcceptScope] = useState('');
   const [acceptComplexity, setAcceptComplexity] = useState('');
-  const [eventTarget, setEventTarget] = useState<EfficiencyAcceptance | null>(null);
+  const [eventTarget, setEventTarget] = useState<GoalEfficiencyAcceptanceEvent | null>(null);
   const [eventKind, setEventKind] = useState<'rework' | 'revoke'>('rework');
   const [eventSummary, setEventSummary] = useState('');
   const [eventEvidence, setEventEvidence] = useState('');
@@ -115,7 +115,7 @@ export function GoalEfficiencyPanel({ client, goal, scope, onClose }: Props) {
   const accept = () => {
     if (!completed) return;
     const command = {
-      schema_version: 'gormlin.goals.efficiency.acceptance.v1', command_id: id(), action: 'accept',
+      schema_version: 'gormlin.goals.efficiency.acceptance.v1', command_id: id(), action: 'accept' as const,
       goal_id: goal.goal_id, goal_revision: completed.revision, completion_receipt_id: completed.receipt_id,
       comparable_scope_key: acceptScope, complexity_label: acceptComplexity, summary,
       evidence_refs: refs(acceptEvidence),

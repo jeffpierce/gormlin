@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import type { LiveControlClient, LiveControlCommand, LiveControlInput, LiveControlReceipt, LiveControlResult, LiveControlTarget } from '../bridge/liveControlWire';
+import type { LiveControlClient, LiveControlInput } from '../bridge/liveControlClient';
+import type { LiveControlCommand, LiveControlReceipt, LiveControlResult, LiveControlTarget } from '../bridge/generated/liveControl.gen';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
 import './liveWorkerControls.css';

@@ -1,9 +1,6 @@
 import { Schema } from './schemaNames';
-import type {
-  GoalAction, GoalBlocker, GoalBudget, GoalBudgetBasis, GoalBudgetKind, GoalCommand, GoalCompletion,
-  GoalCoordinate, GoalProgress, GoalReadReply, GoalReceipt, GoalState, GoalTargetSuccessor,
-  GoalView, GoalsClient,
-} from './goalsWire';
+import type { GoalAction, GoalBlocker, GoalBudget, GoalBudgetBasis, GoalBudgetKind, GoalCompletion, GoalCoordinate, GoalProgress, GoalReadReply, GoalReceipt, GoalState, GoalTargetSuccessor, GoalView } from './generated/goals.gen';
+import type { GoalCommandDraft, GoalsClient } from './goalsClient';
 import { parseGoalAccounting, parseGoalAccountingSnapshot } from './goalAccountingParse';
 
 type Request = (kind: string, schema: string, payload: Record<string, unknown>, replies: readonly string[], deadlineMs?: number) => Promise<unknown>;

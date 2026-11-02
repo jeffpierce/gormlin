@@ -100,7 +100,7 @@ func (s *Store) QueryDAG(ctx context.Context, q seam.DAGQuery) (out seam.DAGSnap
 }
 
 func summarize(r *runDoc) seam.DAGRunSummary {
-	sum := seam.DAGRunSummary{RunID: r.RunID, Sequence: r.Sequence, Title: r.Title, State: r.State, Revision: r.Revision,
+	sum := seam.DAGRunSummary{RunID: r.RunID, Sequence: r.Sequence, Title: r.Title, State: seam.DAGTaskState(r.State), Revision: r.Revision,
 		Parent: r.Parent, CreatedAt: parseTime(r.CreatedAt), StopRequested: r.StopRequested}
 	counts := seam.DAGTaskCounts{}
 	for _, t := range r.Tasks {
@@ -136,7 +136,7 @@ func (s *Store) snapshotRun(ctx context.Context, r *runDoc) (seam.DAGRunSnapshot
 		ParentBinding: r.ParentBinding.Binding, ParentRouteModel: r.ParentBinding.RouteModel}
 	out.Tasks = []seam.DAGTaskSnapshot{}
 	for _, t := range r.Tasks {
-		snap := seam.DAGTaskSnapshot{TaskID: t.ID, Spec: t.Spec, State: t.State, Reason: t.Reason, CurrentAttemptID: t.Current, Attempts: []seam.DAGAttemptSnapshot{}}
+		snap := seam.DAGTaskSnapshot{TaskID: t.ID, Spec: t.Spec, State: seam.DAGTaskState(t.State), Reason: t.Reason, CurrentAttemptID: t.Current, Attempts: []seam.DAGAttemptSnapshot{}}
 		if snap.Spec.Key == "" {
 			snap.Spec.Key = t.Key
 		}
@@ -165,7 +165,7 @@ func attemptSnapshot(a *attemptDoc) (seam.DAGAttemptSnapshot, error) {
 	if a.ConfigRevision == 0 {
 		return seam.DAGAttemptSnapshot{}, invalid("attempt_config_revision", "DAG attempt configuration revision is invalid")
 	}
-	out := seam.DAGAttemptSnapshot{AttemptID: a.ID, Ordinal: a.Ordinal, State: a.State, WorkOriginID: a.WorkOriginID, ChildReceiptID: a.ChildReceiptID,
+	out := seam.DAGAttemptSnapshot{AttemptID: a.ID, Ordinal: a.Ordinal, State: seam.DAGTaskState(a.State), WorkOriginID: a.WorkOriginID, ChildReceiptID: a.ChildReceiptID,
 		ConfigRevision: a.ConfigRevision, OperationID: seam.OpaqueID(a.OperationID), CancelRequested: a.CancelRequested, CancelResponse: a.CancelResponse,
 		Reason: a.Reason, CreatedAt: parseTime(a.CreatedAt), Results: []seam.DAGResultRef{}, Dependencies: []seam.DAGDependencyRef{},
 		NativeAbandonRetry: a.NativeRetry, OrdinaryOrphanRetry: a.OrdinaryRetry}
@@ -184,10 +184,10 @@ func attemptSnapshot(a *attemptDoc) (seam.DAGAttemptSnapshot, error) {
 	}
 	out.Dependencies = append(out.Dependencies, a.Deps...)
 	if w := a.Worktree; w != nil {
-		out.Worktree = &seam.DAGWorktree{Branch: w.Branch, Path: w.Path, State: w.State, ProposalID: w.ProposalID, Error: w.Error}
+		out.Worktree = &seam.DAGWorktree{Branch: w.Branch, Path: w.Path, State: seam.DAGWorktreeState(w.State), ProposalID: w.ProposalID, Error: w.Error}
 	}
 	for _, rep := range a.Reports {
-		out.Reports = append(out.Reports, seam.DAGWorkerReport{Sequence: rep.Sequence, Kind: rep.Kind, Text: rep.Text, CreatedAt: parseTime(rep.CreatedAt)})
+		out.Reports = append(out.Reports, seam.DAGWorkerReport{Sequence: rep.Sequence, Kind: seam.DAGWorkerReportKind(rep.Kind), Text: rep.Text, CreatedAt: parseTime(rep.CreatedAt)})
 	}
 	return out, nil
 }

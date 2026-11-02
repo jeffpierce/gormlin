@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { ConversationCatalogEntry } from '../bridge/conversationWire';
-import type { DAGRunSummary } from '../bridge/dagWire';
-import type { ActiveConversationWork } from '../bridge/globalWorkRequests';
-import type { HeartbeatOccurrence, HeartbeatSchedule } from '../bridge/heartbeatWire';
-import type { JobRecord } from '../bridge/jobsWire';
+import type { DAGRunSummary } from '../bridge/generated/dag.gen';
+import type { ActiveWorkItem } from '../bridge/generated/globalWork.gen';
+import type { HeartbeatOccurrence, HeartbeatSchedule } from '../bridge/generated/heartbeat.gen';
+import type { JobRecord } from '../bridge/generated/jobs.gen';
 import type { WorkerRosterRow } from '../bridge/workerRosterWire';
 import { useArchivedJobs } from './useArchivedJobs';
 import { conversationRows, dagRunRow, heartbeatRow, jobRow, rosterRow, splitRows, type BoardRow } from './boardWork';
@@ -19,7 +19,7 @@ const messageOf = (cause: unknown, fallback: string): string => {
 export interface BoardWorkInput {
   readonly client: HostClient;
   readonly active: boolean;
-  readonly operations: readonly ActiveConversationWork[];
+  readonly operations: readonly ActiveWorkItem[];
   readonly catalog: readonly ConversationCatalogEntry[];
   readonly runs: readonly DAGRunSummary[];
   readonly refreshRuns: () => void;

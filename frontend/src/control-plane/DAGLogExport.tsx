@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { DAGRunSnapshot } from '../bridge/dagWire';
+import type { DAGRunSnapshot } from '../bridge/generated/dag.gen';
 import { useDAGLogExport } from './useDAGLogExport';
 
 export function DAGLogExport({ client, run }: { readonly client: HostClient; readonly run: DAGRunSnapshot }): ReactElement {

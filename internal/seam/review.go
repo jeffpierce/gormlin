@@ -9,14 +9,14 @@ const SchemaReviewQuery = "gormlin.review.query.v1"
 const SchemaReviewCommand = "gormlin.review.command.v1"
 
 type ReviewCommand struct {
-	CommandID  OpaqueID `json:"command_id"`
-	ProposalID OpaqueID `json:"proposal_id"`
-	Revision   int64    `json:"revision"`
-	Digest     string   `json:"digest"`
-	Action     string   `json:"action"`
-	Feedback   string   `json:"feedback,omitempty"`
-	Path       string   `json:"path,omitempty"`
-	LocationID string   `json:"location_id,omitempty"`
+	CommandID  OpaqueID            `json:"command_id"`
+	ProposalID OpaqueID            `json:"proposal_id"`
+	Revision   int64               `json:"revision"`
+	Digest     string              `json:"digest"`
+	Action     ReviewCommandAction `json:"action"`
+	Feedback   string              `json:"feedback,omitempty"`
+	Path       string              `json:"path,omitempty"`
+	LocationID string              `json:"location_id,omitempty"`
 	// Reason is the operator's optional note on a "reject" action.
 	Reason string `json:"reason,omitempty"`
 }
@@ -26,24 +26,24 @@ type ReviewActionReceipt struct {
 	TaskID            OpaqueID                 `json:"task_id"`
 	CommandID         OpaqueID                 `json:"command_id"`
 	ProposalID        OpaqueID                 `json:"proposal_id"`
-	Action            string                   `json:"action"`
-	State             string                   `json:"state"`
+	Action            ReviewCommandAction      `json:"action"`
+	State             ReviewActionState        `json:"state"`
 	Commit            string                   `json:"commit,omitempty"`
 	Error             string                   `json:"error,omitempty"`
 }
 type ReviewFeedbackReceipt struct {
-	WorkOriginID        OpaqueID `json:"work_origin_id"`
-	OperationID         OpaqueID `json:"operation_id"`
-	ReceiptID           OpaqueID `json:"receipt_id"`
-	WakeSequence        int64    `json:"wake_sequence"`
-	EnrollmentSequence  int64    `json:"enrollment_sequence"`
-	ProviderOperationID OpaqueID `json:"provider_operation_id,omitempty"`
-	ExecutionState      string   `json:"execution_state,omitempty"`
-	ExecutionStage      string   `json:"execution_stage,omitempty"`
-	ExecutionDetail     string   `json:"execution_detail,omitempty"`
-	ExecutionCode       string   `json:"execution_code,omitempty"`
-	DecisionID          OpaqueID `json:"decision_id,omitempty"`
-	OutcomeReceiptID    OpaqueID `json:"outcome_receipt_id,omitempty"`
+	WorkOriginID        OpaqueID            `json:"work_origin_id"`
+	OperationID         OpaqueID            `json:"operation_id"`
+	ReceiptID           OpaqueID            `json:"receipt_id"`
+	WakeSequence        int64               `json:"wake_sequence"`
+	EnrollmentSequence  int64               `json:"enrollment_sequence"`
+	ProviderOperationID OpaqueID            `json:"provider_operation_id,omitempty"`
+	ExecutionState      string              `json:"execution_state,omitempty"`
+	ExecutionStage      ReviewFeedbackStage `json:"execution_stage,omitempty"`
+	ExecutionDetail     string              `json:"execution_detail,omitempty"`
+	ExecutionCode       string              `json:"execution_code,omitempty"`
+	DecisionID          OpaqueID            `json:"decision_id,omitempty"`
+	OutcomeReceiptID    OpaqueID            `json:"outcome_receipt_id,omitempty"`
 }
 type ReviewControl interface {
 	ReviewReader
@@ -51,17 +51,17 @@ type ReviewControl interface {
 }
 
 type ReviewQuery struct {
-	Action     string   `json:"action"`
-	Cursor     string   `json:"cursor,omitempty"`
-	RunID      OpaqueID `json:"run_id,omitempty"`
-	ProposalID OpaqueID `json:"proposal_id,omitempty"`
-	Path       string   `json:"path,omitempty"`
-	LocationID string   `json:"location_id,omitempty"`
+	Action     ReviewQueryAction `json:"action"`
+	Cursor     string            `json:"cursor,omitempty"`
+	RunID      OpaqueID          `json:"run_id,omitempty"`
+	ProposalID OpaqueID          `json:"proposal_id,omitempty"`
+	Path       string            `json:"path,omitempty"`
+	LocationID string            `json:"location_id,omitempty"`
 }
 type ReviewFile struct {
 	Sources      []RunReviewSourceReference `json:"sources,omitempty"`
 	Path         string                     `json:"path"`
-	Disposition  string                     `json:"disposition"`
+	Disposition  ReviewDisposition          `json:"disposition"`
 	BeforeSHA256 string                     `json:"before_sha256"`
 	AfterSHA256  string                     `json:"after_sha256"`
 	BeforeMode   string                     `json:"before_mode"`
@@ -84,22 +84,22 @@ type ReviewProposal struct {
 	// agent definition, the DAG task's retained spec). They are absent when no
 	// name was observed; a consumer then keeps the exact id and never derives a
 	// name from an opaque identity. They never re-identify the proposal.
-	AgentDisplayName string       `json:"agent_display_name,omitempty"`
-	TaskTitle        string       `json:"task_title,omitempty"`
-	Intent           string       `json:"intent"`
-	State            string       `json:"state"`
-	Revision         int64        `json:"revision"`
-	CreatedAt        time.Time    `json:"created_at"`
-	Repository       string       `json:"repository,omitempty"`
-	BaseCommit       string       `json:"base_commit,omitempty"`
-	Digest           string       `json:"digest"`
-	Files            []ReviewFile `json:"files,omitempty"`
+	AgentDisplayName string              `json:"agent_display_name,omitempty"`
+	TaskTitle        string              `json:"task_title,omitempty"`
+	Intent           string              `json:"intent"`
+	State            ReviewProposalState `json:"state"`
+	Revision         int64               `json:"revision"`
+	CreatedAt        time.Time           `json:"created_at"`
+	Repository       string              `json:"repository,omitempty"`
+	BaseCommit       string              `json:"base_commit,omitempty"`
+	Digest           string              `json:"digest"`
+	Files            []ReviewFile        `json:"files,omitempty"`
 }
 type ReviewDiffLine struct {
-	Kind    string `json:"kind"`
-	Text    string `json:"text"`
-	OldLine *int   `json:"old_line,omitempty"`
-	NewLine *int   `json:"new_line,omitempty"`
+	Kind    ReviewDiffLineKind `json:"kind"`
+	Text    string             `json:"text"`
+	OldLine *int               `json:"old_line,omitempty"`
+	NewLine *int               `json:"new_line,omitempty"`
 }
 type ReviewFileDiff struct {
 	LocationID string           `json:"location_id,omitempty"`
@@ -120,7 +120,7 @@ type ReviewReply struct {
 }
 type ReviewRecovery struct {
 	RepositoryResults []ReviewRepositoryResult `json:"repository_results,omitempty"`
-	State             string                   `json:"state"`
+	State             ReviewRecoveryState      `json:"state"`
 	Reason            string                   `json:"reason"`
 	Commit            string                   `json:"commit,omitempty"`
 	ObservedHead      string                   `json:"observed_head,omitempty"`

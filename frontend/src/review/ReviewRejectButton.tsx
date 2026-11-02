@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
-import type { ReviewProposal } from '../bridge/reviewWire';
+import type { ReviewProposal } from '../bridge/generated/review.gen';
 import { Modal } from '../primitives/modal';
 import { byteLength, MAX_REASON_BYTES } from './reviewJournalCodec';
 import './feedback.css';

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { ReviewOpenTarget } from '../bridge/reviewWire';
-import type { RunArtifactsOpenCommand, RunArtifactsOpenReceipt } from '../bridge/runArtifactsWire';
-import type { RunReviewCaptureCommand, RunReviewCaptureReply } from '../bridge/runReviewWire';
+import type { ReviewOpenTarget } from '../bridge/reviewProposal';
+import type { RunArtifactsOpenCommand, RunArtifactsOpenReceipt } from '../bridge/generated/review.gen';
+import type { RunReviewCaptureCommand, RunReviewCaptureReply } from '../bridge/generated/review.gen';
 import { ARTIFACT_READ_SUPERSEDED, readRunArtifactsSnapshot, type RunArtifactsSnapshot } from './readRunArtifactsSnapshot';
 import { projectRunArtifacts, runReviewSet } from './runArtifactPresentation';
 import { controlPlaneError } from './useControlPlane';
