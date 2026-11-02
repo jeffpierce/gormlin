@@ -14,7 +14,6 @@ export function DAGLogExport({ client, run }: { readonly client: HostClient; rea
     <p className="dagJobs__status" role="status">{exportState.notice}</p>
     {receipt && receipt.pruned_through > 0 ? <p>Earlier transitions through sequence {receipt.pruned_through} are not retained in this export.</p> : null}
     {exportState.error ? <p className="dagJobs__error" role="alert">{exportState.error}</p> : null}
-    {exportState.pending ? <p className="dagJobs__status" role="status">Export command {exportState.pending.command_id} is retained for run revision {exportState.pending.expected_run_revision}. Retry keeps the same command.</p> : null}
-    <div className="dagJobs__actions"><button type="button" onClick={exportState.exportLog} disabled={exportState.busy || exportState.blocked}>{exportState.pending ? 'Retry export' : 'Export transition log'}</button>{receipt ? <button type="button" onClick={() => void exportState.copyPath()} disabled={exportState.busy}>Copy log path</button> : null}</div>
+    <div className="dagJobs__actions"><button type="button" onClick={exportState.exportLog} disabled={exportState.busy}>Export transition log</button>{receipt ? <button type="button" onClick={exportState.copyPath}>Copy log path</button> : null}</div>
   </section>;
 }

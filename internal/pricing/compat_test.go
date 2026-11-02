@@ -1,0 +1,49 @@
+package pricing
+
+import (
+	"context"
+	"math/big"
+	"testing"
+
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+func compatRequest(account, model string) seam.PricingEstimateRequest {
+	n := func(v int64) *int64 { return &v }
+	return seam.PricingEstimateRequest{AttemptID: seam.OpaqueID("attempt-" + account + model), AccountID: seam.OpaqueID(account),
+		RouteInstanceID: "route-1", VendorID: seam.PricingVendorForCompatAccount(account), VendorModelID: model,
+		Kind: seam.PricingEstimatedAPI, ServiceTier: "standard", UsageCoverage: "complete",
+		Counters: seam.UsageCounters{InputTokens: n(2000000), OutputTokens: n(500000), CacheReadTokens: n(0), CacheWriteTokens: n(0)}}
+}
+
+// A published account rate prices exactly; an account with no rate stays
+// unpriced rather than borrowing another account's price for the same model.
+func TestCompatRatesPriceByAccountAndUnpricedStaysUnpriced(t *testing.T) {
+	s := NewStore(nil, nil, nil)
+	s.PublishCompatRates("acct-or", seam.CompatRateSourceListing, []seam.CompatModelRate{
+		{Model: "meta/llama", InputPerMillion: "0.15", OutputPerMillion: "0.60"}})
+	got, err := s.Estimate(context.Background(), compatRequest("acct-or", "meta/llama"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Coverage != "complete" || got.Amount == nil {
+		t.Fatalf("priced estimate = coverage %q amount %v, want complete", got.Coverage, got.Amount)
+	}
+	if want, _ := new(big.Rat).SetString("0.60"); func() bool { have, ok := new(big.Rat).SetString(*got.Amount); return !ok || have.Cmp(want) != 0 }() {
+		t.Fatalf("amount = %s, want 0.60 (2M in * 0.15 + 0.5M out * 0.60)", *got.Amount)
+	}
+	other, err := s.Estimate(context.Background(), compatRequest("acct-fw", "meta/llama"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if other.Coverage != "unpriced" || other.Amount != nil {
+		t.Fatalf("an account with no stated rate was priced: coverage %q amount %v", other.Coverage, other.Amount)
+	}
+	missing, err := s.Estimate(context.Background(), compatRequest("acct-or", "not/listed"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if missing.Coverage == "complete" {
+		t.Fatalf("a model with no listed rate was priced complete")
+	}
+}

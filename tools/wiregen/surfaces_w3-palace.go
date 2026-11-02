@@ -1,0 +1,19 @@
+package main
+
+func init() {
+	surfaces = append(surfaces, Surface{
+		Name: "palace",
+		Pkg:  seamPkg,
+		Roots: []string{
+			"PalaceDatabase", "PalaceDatabaseCreate", "PalaceDatabaseCreateReceipt",
+			"PalaceMemory", "PalaceMemoryQuery", "PalaceMemoryPage", "PalaceMemoryMutation", "PalaceMemoryReceipt",
+			"PalaceGraphQuery", "PalaceGraphPage", "PalaceGraphMutation", "PalaceGraphReceipt",
+			"PalaceIndexStart", "PalaceIndexQuery", "PalaceIndexControl", "PalaceIndexRun", "PalaceIndexStatus",
+			"PalaceEmbedRequest", "PalaceEmbedReceipt", "PalaceSemanticQuery", "PalaceSemanticPage",
+			"PalaceRecallRequest", "PalaceRecallPage",
+			"PalaceDatabasesReply", "PalaceRecentRequest", "PalaceRecentReply", "PalaceSetRequest", "PalaceMemoryGetRequest",
+		},
+		Schemas: []string{"SchemaPalaceDatabases", "SchemaPalaceRecent", "SchemaPalaceSet", "SchemaPalaceDatabaseCreate", "SchemaPalaceGraphQuery", "SchemaPalaceGraphMutate", "SchemaPalaceIndexStart", "SchemaPalaceIndexStatus", "SchemaPalaceIndexControl", "SchemaPalaceMemoryQuery", "SchemaPalaceMemoryGet", "SchemaPalaceMemoryMutate", "SchemaPalaceRecallQuery", "SchemaPalaceSemanticEmbed", "SchemaPalaceSemanticSearch"},
+		Open:    []string{"OpaqueID"},
+	})
+}

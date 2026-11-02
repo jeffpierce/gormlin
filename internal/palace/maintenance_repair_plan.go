@@ -1,56 +1,34 @@
 package palace
 
-// maintenance_repair_plan.go — W-native. Reference only:
+// maintenance_repair_plan.go - W-native. Reference only:
 // internal/agent/tools/palace/palace_maintenance.go (deriveSubject and the scoped
-// repairEntry selection). Named split of maintenance_repair.go at a function
-// boundary for the 300-line bound: this file freezes the plan and computes its
-// preview_digest, maintenance_repair.go holds the gates and the one write.
-//
-// A PREVIEW IS THE WHOLE SAFETY MECHANISM. It returns the frozen plan, its
-// preview_digest, its Generation and each target's disposition — would_repair,
-// skipped with a reason, or not_found — and it writes nothing and leaves no
-// artifact. The digest binds the selection, each target's OBSERVED updated_at, each
-// PROPOSED value and that Generation, so a confirm that arrives against changed
-// bytes lands on a fresh preview rather than on a different memory than the one the
-// operator read.
+// repairEntry selection). Named split of maintenance_repair.go: this file selects
+// the targets and decides each one's disposition and proposed value.
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"fmt"
 	"sort"
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// maintenanceRepairPlan is one frozen plan. Nothing in it is retained past the call
-// that built it: a preview leaves no artifact, so the digest is recomputed from the
-// current View on the confirming call and compared, rather than stored and trusted.
+// maintenanceRepairPlan is one plan, built from a View and used within the call.
 type maintenanceRepairPlan struct {
-	generation    Generation
-	previewDigest string
-	targets       []seam.PalaceMaintenanceRepairTarget
-	dangling      []seam.PalaceMaintenanceDanglingEdge
-	wouldRepair   int
-	skipped       int
+	generation  Generation
+	targets     []seam.PalaceMaintenanceRepairTarget
+	dangling    []seam.PalaceMaintenanceDanglingEdge
+	wouldRepair int
+	skipped     int
 }
 
-// receipt renders the plan's counts into a reply shell the caller then stamps with
-// an outcome. Every reply, refused or applied, carries the same plan facts, so an
-// operator surface reads one shape.
+// receipt renders the plan into a reply shell the caller stamps with an outcome.
 func (plan maintenanceRepairPlan) receipt(in seam.PalaceMaintenanceRepairRequest) seam.PalaceMaintenanceRepairReceipt {
 	return seam.PalaceMaintenanceRepairReceipt{
-		CommandID: in.CommandID, Database: in.Database, Action: in.Action,
-		DryRun: in.DryRun, Confirm: in.Confirm,
-		Generation:      maintenanceGenerationWire(plan.generation),
-		PreviewDigest:   plan.previewDigest,
-		BackupReceiptID: in.BackupReceiptID,
-		Planned:         len(plan.targets), WouldRepair: plan.wouldRepair, Skipped: plan.skipped,
+		Database: in.Database, Action: in.Action,
+		Generation: maintenanceGenerationWire(plan.generation),
+		Planned:    len(plan.targets), Skipped: plan.skipped,
 		Targets: plan.targets, DanglingEdges: plan.dangling,
-		// Ruling 14's standing restriction, stated on every reply rather than
-		// implied: v1 writes only absent data and never overwrites or deletes.
 		AddOnly: true,
 	}
 }
@@ -68,7 +46,6 @@ func (m *MaintenanceService) repairPlan(ctx context.Context, view View, in seam.
 		}
 		plan.dangling = dangling
 		plan.targets = make([]seam.PalaceMaintenanceRepairTarget, 0)
-		plan.previewDigest = maintenancePreviewDigest(plan)
 		return plan, nil
 	}
 
@@ -113,7 +90,6 @@ func (m *MaintenanceService) repairPlan(ctx context.Context, view View, in seam.
 			plan.skipped++
 		}
 	}
-	plan.previewDigest = maintenancePreviewDigest(plan)
 	return plan, nil
 }
 
@@ -193,24 +169,4 @@ func maintenanceDanglingEdges(ctx context.Context, view View) ([]seam.PalaceMain
 		return out[i].RelationType < out[j].RelationType
 	})
 	return out, nil
-}
-
-// maintenancePreviewDigest is the SHA-256 of the frozen selection: each target's id
-// and disposition, its OBSERVED updated_at, its PROPOSED value, and the Generation
-// the plan was taken at. Every one of those four is load-bearing — dropping the
-// observed instant would let a confirm write over a memory that changed, and dropping
-// the proposed value would let it write a different subject than the operator read.
-func maintenancePreviewDigest(plan maintenanceRepairPlan) string {
-	var builder strings.Builder
-	builder.WriteString(fmt.Sprintf("%s\x00%d\x00%s\x00%d\x00",
-		plan.generation.Database, plan.generation.Sequence, plan.generation.Digest, plan.generation.GraphRevision))
-	for _, target := range plan.targets {
-		builder.WriteString(fmt.Sprintf("%d\x00%s\x00%s\x00%s\x00",
-			target.MemoryID, target.Disposition, target.ObservedUpdated, target.ProposedSubject))
-	}
-	for _, edge := range plan.dangling {
-		builder.WriteString(fmt.Sprintf("%d\x00%d\x00%s\x00", edge.SourceID, edge.TargetID, edge.RelationType))
-	}
-	sum := sha256.Sum256([]byte(builder.String()))
-	return hex.EncodeToString(sum[:])
 }

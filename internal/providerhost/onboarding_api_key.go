@@ -25,6 +25,8 @@ func apiKeyRoute(provider seam.APIKeyProvider) (string, bool) {
 		return providerconfig.RouteTypeOllamaSubscriptionCloudHTTP, true
 	case seam.APIKeyProviderAnthropicSubscriptionToken:
 		return providerconfig.RouteTypeAnthropicSubscriptionMessages, true
+	case seam.APIKeyProviderOpenAICompat:
+		return providerconfig.RouteTypeOpenAICompatHTTP, true
 	default:
 		return "", false
 	}

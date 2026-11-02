@@ -43,6 +43,10 @@ func ExecuteNative(req Request) Response {
 		return nativeInspect(req)
 	case "screenshot":
 		return nativeScreenshot(req.WindowID)
+	case "window_rect":
+		return nativeValidate(req.WindowID)
+	case "window_minimize", "window_maximize", "window_restore", "window_move", "window_resize":
+		return FinishWindowAction(req, nativeWindowAction(req))
 	case "invoke", "set_value", "toggle", "select", "expand", "collapse", "scroll_into_view", "focus":
 		return nativeUIA(req)
 	case "scroll":
@@ -68,7 +72,7 @@ func NativeAvailable() bool { return true }
 
 func nativeNeedsDesktop(action string) bool {
 	switch action {
-	case "windows", "inspect", "screenshot", "invoke", "set_value", "toggle", "select", "expand", "collapse", "scroll_into_view", "focus", "activate", "scroll", "move", "click", "double_click", "right_click", "drag", "type_text", "key":
+	case "windows", "inspect", "screenshot", "window_rect", "window_minimize", "window_maximize", "window_restore", "window_move", "window_resize", "invoke", "set_value", "toggle", "select", "expand", "collapse", "scroll_into_view", "focus", "activate", "scroll", "move", "click", "double_click", "right_click", "drag", "type_text", "key":
 		return true
 	default:
 		return false
@@ -272,7 +276,7 @@ func nativeWideText(text string) ([]uint16, string) {
 	return append(encoded, 0), ""
 }
 func windowFromC(w *C.CUWindow) Window {
-	return Window{ID: C.GoString(&w.id[0]), Title: C.GoString(&w.title[0]), App: C.GoString(&w.app[0]), ProcessID: uint32(w.pid), Bounds: Rect{X: int(w.x), Y: int(w.y), Width: int(w.width), Height: int(w.height)}}
+	return Window{State: C.GoString(&w.state[0]), ID: C.GoString(&w.id[0]), Title: C.GoString(&w.title[0]), App: C.GoString(&w.app[0]), ProcessID: uint32(w.pid), Bounds: Rect{X: int(w.x), Y: int(w.y), Width: int(w.width), Height: int(w.height)}}
 }
 func nativeCString(s string) (*C.char, func()) {
 	p := C.CString(s)

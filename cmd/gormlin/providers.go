@@ -196,10 +196,19 @@ func (c anthropicRequestCodec) EncodeBodyWithAdjustments(req seam.DispatchReques
 	return body, report.Adjustments(projection), nil
 }
 
+// deferrableTool is one provider tool definition; DeferLoading keeps it out of
+// the model's context until tool_search loads it (Anthropic defer_loading).
+type deferrableTool struct {
+	tools.ToolDefinition
+	DeferLoading bool `json:"defer_loading,omitempty"`
+}
+
 // toolDefinitions uses the accepted host catalog for an ordinary dispatch.
 // The live supplier remains only for legacy direct codec callers that lack a
 // host snapshot; context preparation never advertises executable tools.
-func (c anthropicRequestCodec) toolDefinitions(req seam.DispatchRequest) []tools.ToolDefinition {
+// With deferred loading the whole catalog is sent, always-loaded tools and
+// tool_search first, each deferred tool marked defer_loading.
+func (c anthropicRequestCodec) toolDefinitions(req seam.DispatchRequest) []deferrableTool {
 	if req.Purpose == "context_compaction" {
 		return nil
 	}
@@ -207,12 +216,19 @@ func (c anthropicRequestCodec) toolDefinitions(req seam.DispatchRequest) []tools
 		if c.definitions == nil {
 			return nil
 		}
-		return c.definitions()
+		live := c.definitions()
+		out := make([]deferrableTool, 0, len(live))
+		for _, d := range live {
+			out = append(out, deferrableTool{ToolDefinition: d})
+		}
+		return out
 	}
-	definitions := make([]tools.ToolDefinition, 0, len(req.HostTools.Definitions))
-	for _, definition := range req.HostTools.Definitions {
-		definitions = append(definitions, tools.ToolDefinition{Name: definition.Name,
-			Description: definition.Description, InputSchema: append([]byte(nil), definition.InputSchema...)})
+	advertised, deferred := req.HostTools.Advertised(true)
+	definitions := make([]deferrableTool, 0, len(advertised))
+	for _, definition := range advertised {
+		definitions = append(definitions, deferrableTool{ToolDefinition: tools.ToolDefinition{Name: definition.Name,
+			Description: definition.Description, InputSchema: append([]byte(nil), definition.InputSchema...)},
+			DeferLoading: deferred[definition.Name]})
 	}
 	return definitions
 }

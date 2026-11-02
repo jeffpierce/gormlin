@@ -87,6 +87,9 @@ func (h *Host) Command(ctx context.Context, endpoint seam.SurfaceEndpoint, comma
 		}
 		return h.feedback.RequestChanges(ctx, endpoint, command)
 	}
+	if command.Action == "reject" {
+		return h.reject(ctx, endpoint, command)
+	}
 	if command.Action == "revert" {
 		return h.admitRevert(ctx, endpoint, command)
 	}
@@ -99,7 +102,7 @@ func (h *Host) Command(ctx context.Context, endpoint seam.SurfaceEndpoint, comma
 	if command.Action == "open_editor" {
 		return h.openEditor(ctx, endpoint, command)
 	}
-	if command.Action != "approve" || command.CommandID == "" || command.ProposalID == "" || command.Revision < 1 || command.Digest == "" || command.Feedback != "" || command.Path != "" || command.LocationID != "" {
+	if command.Action != "approve" || command.CommandID == "" || command.ProposalID == "" || command.Revision < 1 || command.Digest == "" || command.Feedback != "" || command.Path != "" || command.LocationID != "" || command.Reason != "" {
 		return seam.ReviewActionReceipt{}, errors.New("review: invalid approval command")
 	}
 	raw, err := json.Marshal(command)
@@ -224,6 +227,8 @@ func (h *Host) execute(task string, proposal Proposal) {
 		if receipt.Commit != "" {
 			state, proposalState = "interrupted", "interrupted"
 		}
+	} else if proposal.Worktree != nil {
+		state, proposalState, cause = settleWorktree(ctx, h.log, proposal, &receipt)
 	}
 	// Retain the result even if window shutdown cancelled the Git operation.
 	raw, _ := json.Marshal(receipt)

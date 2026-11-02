@@ -42,7 +42,6 @@ export interface PolicyParkRaise {
 export interface PolicyParkRuleCommand {
   readonly schema_version: typeof POLICY_PARK_RULE;
   readonly command_id: string;
-  readonly trace_id: string;
   readonly park_id: string;
   readonly action: PolicyParkAction;
   readonly raise?: PolicyParkRaise;

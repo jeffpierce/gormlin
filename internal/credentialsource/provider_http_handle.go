@@ -94,6 +94,14 @@ func (h *providerHTTPHandle) Apply(request *http.Request) error {
 		request.Header.Del("x-api-key")
 		request.Header.Set("Authorization", "Bearer "+h.token)
 		return nil
+	case providerOpenAICompat:
+		if h.authClass != seam.AuthClassAPIKey || !validCompatRequest(request) || h.token == "" {
+			return providerHTTPFailure("credential_target_not_qualified")
+		}
+		ensureHeader(request)
+		request.Header.Del("x-api-key")
+		request.Header.Set("Authorization", "Bearer "+h.token)
+		return nil
 	case providerAnthropicAPI:
 		if h.authClass != seam.AuthClassAPIKey || !validAnthropicAPIRequest(request) || h.token == "" {
 			return providerHTTPFailure("credential_target_not_qualified")
@@ -155,6 +163,17 @@ func validOpenAIRequest(request *http.Request) bool {
 	// The OpenAI adapter owns its endpoint selection. Duplicating that path
 	// list here blocked /v1/responses before the provider saw a request.
 	return exactHTTPSOrigin(u, "api.openai.com") && u.User == nil && u.Opaque == ""
+}
+
+// validCompatRequest admits any https host the operator registered, or a
+// loopback http host. The account's base URL, not this check, names the host;
+// per-key host pinning is a later hardening item.
+func validCompatRequest(request *http.Request) bool {
+	u := request.URL
+	if u == nil || u.User != nil || u.Opaque != "" || u.Host == "" {
+		return false
+	}
+	return u.Scheme == "https" || (u.Scheme == "http" && isLoopbackHost(u.Hostname()))
 }
 
 func validAnthropicAPIRequest(request *http.Request) bool {

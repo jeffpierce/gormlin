@@ -1,0 +1,42 @@
+import type { CompatDialectName, CompatDialectState, CompatDialectView } from '../bridge/compatProbeWire';
+
+/** Words for the OpenAI-compatible host UI. Pure data and small functions; no rendering. */
+export const PRICE_SOURCE_WORDS: Readonly<Record<string, string>> = {
+  listing: 'Host price list', operator: 'Operator price', unpriced: 'Unpriced',
+};
+export const priceSourceWord = (source: string): string => PRICE_SOURCE_WORDS[source] ?? source;
+
+export const DIALECT_FIELD_WORDS: Readonly<Record<CompatDialectName, string>> = {
+  model_listing: 'Model listing', tool_calling: 'Tool calling', stream_usage: 'Streamed usage',
+  reasoning_field: 'Reasoning field', token_limit_param: 'Token limit parameter', require_parameters: 'Require parameters',
+};
+export const DIALECT_STATE_WORDS: Readonly<Record<CompatDialectState, string>> = {
+  declared: 'Declared', observed: 'Observed', unknown: 'Unknown - assumed OpenAI Chat Completions shape',
+};
+
+/** Unknown is a plain fact, not a fault: it carries no value and no failure styling. */
+export function dialectCell(view: CompatDialectView): { readonly state: string; readonly value: string } {
+  return { state: DIALECT_STATE_WORDS[view.state], value: view.state === 'unknown' ? '' : view.value ?? '' };
+}
+/** True when the stored dialect says nothing but unknown. */
+export const dialectAllUnknown = (dialect: readonly CompatDialectView[]): boolean => dialect.every((d) => d.state === 'unknown');
+
+const HOST_CAUSES: readonly (readonly [RegExp, string])[] = [
+  [/credential_rejected/, 'The host rejected this key'],
+  [/payment_required/, 'The host says this account needs payment or credit before it can be used'],
+  [/rate_limited/, 'The host is rate limiting this key; try again shortly'],
+  [/provider_unavailable/, 'The host could not be reached or is unavailable'],
+  [/inventory_invalid/, 'The host answered, but its model list was not in a shape Gormlin can read'],
+];
+/** The host cause in words; the raw cause is kept only when it is not one of the known ones. */
+export function hostCauseWords(cause: string | undefined): string | undefined {
+  if (!cause) return undefined;
+  return HOST_CAUSES.find(([pattern]) => pattern.test(cause))?.[1] ?? cause;
+}
+
+export function baseURLHost(baseURL: string): string {
+  try { return new URL(baseURL).host; } catch { return baseURL; }
+}
+export function dollars(value: number | undefined): string | undefined {
+  return value === undefined ? undefined : `$${value.toFixed(value !== 0 && Math.abs(value) < 0.01 ? 4 : 2)}`;
+}

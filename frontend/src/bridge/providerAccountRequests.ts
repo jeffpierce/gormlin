@@ -6,12 +6,13 @@
  */
 import type { ProviderTopologyPayload } from './providerAdminWire';
 import { parseProviderTopology } from './providerAdminRequests';
+import { parseCompatProbe, type CompatProbeReport } from './compatProbeWire';
 import { publishProviderModelInvalidation } from './providerModelInvalidationEvents';
 
 export const PROVIDER_ACCOUNT_UPDATE = 'gormlin.provider.account.update.v1' as const;
 export const PROVIDER_ACCOUNT_SIGNIN = 'gormlin.provider.account.signin.v1' as const;
 
-export type ProviderAccountAction = 'disable' | 'enable' | 'remove' | 'replace_key';
+export type ProviderAccountAction = 'disable' | 'enable' | 'remove' | 'replace_key' | 'probe';
 export type ProviderAccountNotice =
   | 'conversation_default_cleared' | 'fallback_steps_removed'
   | 'source_converted_to_pasted_key' | 'stored_key_erased' | 'stored_key_not_erased'
@@ -38,6 +39,8 @@ export interface ProviderAccountUpdateReply {
   /** The Codex sign-in folder a Remove erased or kept. */
   readonly sign_in_location?: string;
   readonly topology: ProviderTopologyPayload;
+  /** Set only for the probe action. */
+  readonly probe?: CompatProbeReport;
 }
 
 export interface ProviderAccountSignInReply {
@@ -59,7 +62,7 @@ function parseUpdate(value: unknown, commandID: string, accountID: string): Prov
   const x = object(value);
   if (x.schema_version !== PROVIDER_ACCOUNT_UPDATE || x.command_id !== commandID || x.account_id !== accountID) return malformed();
   const action = text(x.action, 32);
-  if (action !== 'disable' && action !== 'enable' && action !== 'remove' && action !== 'replace_key') return malformed();
+  if (action !== 'disable' && action !== 'enable' && action !== 'remove' && action !== 'replace_key' && action !== 'probe') return malformed();
   const notices = Array.isArray(x.notices) ? x.notices.map((item) => text(item, 64)) : [];
   const routeNotices = Array.isArray(x.route_notices) ? x.route_notices.map((item) => {
     const notice = object(item);
@@ -72,20 +75,23 @@ function parseUpdate(value: unknown, commandID: string, accountID: string): Prov
     notices, route_notices: routeNotices,
     ...(typeof x.sign_in_location === 'string' && x.sign_in_location !== '' ? { sign_in_location: text(x.sign_in_location) } : {}),
     topology: parseProviderTopology(x.topology),
+    ...(x.probe === undefined || x.probe === null ? {} : { probe: parseCompatProbe(x.probe) }),
   };
 }
 
 export function providerAccountRequests(request: Request) {
   return {
     /** One account Save. `secret` is only sent for replace_key. */
-    async updateProviderAccount(input: { accountID: string; action: ProviderAccountAction; secret?: string }): Promise<ProviderAccountUpdateReply> {
+    async updateProviderAccount(input: { accountID: string; action: ProviderAccountAction; secret?: string; model?: string }): Promise<ProviderAccountUpdateReply> {
       const commandID = crypto.randomUUID();
       const payload: Record<string, unknown> = { command_id: commandID, account_id: input.accountID, action: input.action };
       if (input.action === 'replace_key') payload.secret = input.secret ?? '';
+      if (input.action === 'probe') payload.model = input.model ?? '';
       const raw = await request('command', PROVIDER_ACCOUNT_UPDATE, payload, [PROVIDER_ACCOUNT_UPDATE], 130_000);
       const reply = parseUpdate(raw, commandID, input.accountID);
       const cause = input.action === 'remove' ? 'account_removed'
-        : input.action === 'enable' ? 'account_enabled' : input.action === 'disable' ? 'account_disabled' : undefined;
+        : input.action === 'enable' ? 'account_enabled' : input.action === 'disable' ? 'account_disabled'
+        : input.action === 'probe' ? 'compat_dialect_probed' as const : undefined;
       if (cause) publishProviderModelInvalidation({ cause, accountId: reply.account_id,
         configurationRevision: reply.resulting_revision });
       return reply;

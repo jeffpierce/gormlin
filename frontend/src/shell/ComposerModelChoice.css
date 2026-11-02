@@ -2,3 +2,12 @@
 .gormlinComposer__modelChoiceName { overflow-wrap: anywhere; }
 .gormlinComposer__inventoryMark { color: var(--color-warning-text); }
 @media (forced-colors: active) { .gormlinComposer__inventoryMark { color: CanvasText; } }
+.gormlinComposer__modelControls { display: grid; gap: 6px; padding: 6px; position: sticky; top: 0; background: inherit; z-index: 1; }
+.gormlinComposer__modelSearch { width: 100%; box-sizing: border-box; }
+.gormlinComposer__modelFilters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.gormlinComposer__modelFilter { border: 1px solid currentColor; border-radius: 999px; padding: 2px 10px; background: transparent; color: inherit; cursor: pointer; }
+.gormlinComposer__modelFilter[aria-pressed="true"] { background: Highlight; color: HighlightText; }
+.gormlinComposer__modelEntryRow { display: flex; align-items: stretch; }
+.gormlinComposer__modelEntryRow > .gormlinComposer__modelChoice { flex: 1 1 auto; min-width: 0; }
+.gormlinComposer__modelChoice[aria-disabled="true"] { opacity: 0.6; }
+.gormlinComposer__modelPin { flex: 0 0 auto; background: transparent; border: 0; color: inherit; cursor: pointer; }

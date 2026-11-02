@@ -25,7 +25,6 @@ const (
 	HoldUnknownRouteDescriptor HoldCode = "providerconfig.hold.unknown_route_descriptor"
 	HoldDisabledEntity         HoldCode = "providerconfig.hold.disabled_entity"
 	HoldCredentialResolution   HoldCode = "providerconfig.hold.credential_resolution"
-	HoldCapabilityUnproven     HoldCode = "providerconfig.hold.capability_unproven"
 	HoldSpendPolicyUnresolved  HoldCode = "providerconfig.hold.spend_policy_unresolved"
 	HoldActivationRequired     HoldCode = "providerconfig.hold.activation_required"
 	HoldRoutePolicyUnresolved  HoldCode = "providerconfig.hold.route_policy_unresolved"
@@ -60,7 +59,6 @@ func (r ValidationReport) HasErrors() bool { return len(r.Errors) != 0 }
 // deliberately means “unresolved”; structural validation never invents it.
 type ValidationOptions struct {
 	CredentialReady map[string]bool
-	CapabilityReady map[string]bool // keyed by model_binding_id
 	SpendPolicyIDs  map[string]struct{}
 }
 

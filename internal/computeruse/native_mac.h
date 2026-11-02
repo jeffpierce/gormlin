@@ -9,6 +9,7 @@ void cu_mac_free(void *value);
 #ifdef __OBJC__
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
+#import <ApplicationServices/ApplicationServices.h>
 
 NSDictionary *cu_mac_windows(void);
 NSDictionary *cu_mac_inspect(NSDictionary *request);
@@ -19,6 +20,11 @@ NSDictionary *cu_mac_window_for_id(NSString *identifier);
 NSDictionary *cu_mac_window_record(NSDictionary *record);
 NSString *cu_mac_cause(NSString *cause);
 NSDictionary *cu_mac_focus_window(NSDictionary *window);
+NSDictionary *cu_mac_window_manage(NSDictionary *request);
+AXUIElementRef cu_mac_ax_window(NSDictionary *window, NSString **cause);
+id cu_mac_ax_value(AXUIElementRef element, CFStringRef key);
+BOOL cu_mac_ax_point(AXUIElementRef element, CGPoint *point);
+BOOL cu_mac_ax_size(AXUIElementRef element, CGSize *size);
 #endif
 
 #endif

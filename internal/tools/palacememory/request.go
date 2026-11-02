@@ -249,7 +249,7 @@ func (p request) Query() seam.PalaceMemoryQuery {
 	if p.Limit != nil {
 		limit = *p.Limit
 	}
-	return seam.PalaceMemoryQuery{Database: p.Database, Text: p.Text, Archive: p.Archive, Offset: offset, Limit: limit}
+	return seam.PalaceMemoryQuery{Database: p.Database, Text: p.Text, Archive: seam.PalaceArchive(p.Archive), Offset: offset, Limit: limit}
 }
 
 func (p request) Mutation() seam.PalaceMemoryMutation {
@@ -257,7 +257,7 @@ func (p request) Mutation() seam.PalaceMemoryMutation {
 	if p.MemoryID != nil {
 		id = *p.MemoryID
 	}
-	return seam.PalaceMemoryMutation{CommandID: p.CommandID, Database: p.Database, Action: p.Action,
+	return seam.PalaceMemoryMutation{CommandID: p.CommandID, Database: p.Database, Action: seam.PalaceMemoryAction(p.Action),
 		ExpectedUpdatedAt: p.ExpectedUpdated, Memory: p.Memory.canonical(id)}
 }
 

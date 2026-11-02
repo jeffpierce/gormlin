@@ -71,6 +71,8 @@ func httpProvider(routeType string) (string, bool) {
 		return "OpenAI", true
 	case strings.HasPrefix(routeType, "RT-ANTHROPIC-"):
 		return "Anthropic", true
+	case strings.HasPrefix(routeType, "RT-OPENAI-COMPAT-"):
+		return "OpenAI-compatible host", true
 	case strings.HasPrefix(routeType, "RT-GEMINI-API-"):
 		return "Gemini", true
 	case strings.HasPrefix(routeType, "RT-OLLAMA-"):

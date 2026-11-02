@@ -98,6 +98,8 @@ func ToolBlockText(block seam.ContentBlock, original *seam.ToolResultArtifactRef
 			return block.Text
 		}
 		return fallback
+	case seam.ContentBlockToolReference:
+		return "Tool loaded: " + block.Text
 	case seam.ContentBlockResourceLink:
 		label := "Resource link"
 		if block.Text != "" {

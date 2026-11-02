@@ -52,7 +52,7 @@ func (s *Store) Reconcile(ctx context.Context, runID seam.OpaqueID) error {
 			seen = append(seen, o)
 		}
 	}
-	return s.mutate(runID, func(r *runDoc) error {
+	if err = s.mutate(runID, func(r *runDoc) error {
 		changed := false
 		for _, o := range seen {
 			if s.applyObserved(r, o) {
@@ -73,7 +73,10 @@ func (s *Store) Reconcile(ctx context.Context, runID seam.OpaqueID) error {
 		}
 		r.touch()
 		return nil
-	})
+	}); err != nil {
+		return err
+	}
+	return s.offerFinishedWorktrees(ctx, runID)
 }
 
 // applyObserved records new results and the attempt's state on r.

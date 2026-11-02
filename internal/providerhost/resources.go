@@ -48,6 +48,8 @@ type Resources struct {
 	Activation        *provideractivation.Authority
 	ManagedRecovery   seam.ManagedRecoveryResolver
 	ModelDiscovery    *modeldiscovery.Authority
+	// CompatRates is attached to the pricing authority once the host has one.
+	CompatRates       *CompatRateHub
 	Usage             *usage.Store
 	log               *slog.Logger
 	native            *nativeResourceOwner
@@ -101,6 +103,7 @@ func Open(ctx context.Context, options Options) (*Resources, error) {
 			&credentialsource.OllamaLocalAccountObserver{Logger: log},
 			&credentialsource.ProtectedAPIKeyObserver{Logger: log, Reader: protectedMaterial, Provider: "openai", Route: providerconfig.RouteTypeOpenAIAPIHTTP, KindID: credentialsource.OpenAIProtectedAPIKeySource},
 			&credentialsource.ProtectedAPIKeyObserver{Logger: log, Reader: protectedMaterial, Provider: "anthropic", Route: providerconfig.RouteTypeAnthropicAPIMessages, KindID: credentialsource.AnthropicProtectedAPIKeySource},
+			&credentialsource.ProtectedAPIKeyObserver{Logger: log, Reader: protectedMaterial, Provider: "openai-compat", Route: providerconfig.RouteTypeOpenAICompatHTTP, KindID: credentialsource.OpenAICompatProtectedAPIKeySource},
 			&credentialsource.ProtectedAPIKeyObserver{Logger: log, Reader: protectedMaterial, Provider: "gemini", Route: providerconfig.RouteTypeGeminiAPIGenerateContent, KindID: credentialsource.GeminiProtectedAPIKeySource},
 			// The two providers added by the 2026-09-21 onboarding-api-key.v1
 			// widening. Registering them here makes their protected material
@@ -123,6 +126,10 @@ func Open(ctx context.Context, options Options) (*Resources, error) {
 	gens := providergeneration.New(log)
 	native := newNativeResourceOwner(options, credentials, log)
 	factory, err := newRouteFactory(ctx, options, native, log)
+	compatRates := &CompatRateHub{}
+	if factory != nil {
+		factory.compatRates = compatRates
+	}
 	if err != nil {
 		_ = native.close(ctx)
 		_ = credentials.Close()
@@ -150,6 +157,7 @@ func Open(ctx context.Context, options Options) (*Resources, error) {
 		ModelDiscovery: modeldiscovery.New(options.Homes, runtime, log),
 		operations:     newResourceOperations(ctx),
 		codexLogins:    codexLogins,
+		CompatRates:    compatRates,
 	}
 	resources.recovery = newRouteRecovery(ctx, resources, options.Config, log)
 	runtime.SetRouteRecovery(resources.recovery.recover)

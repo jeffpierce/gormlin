@@ -35,17 +35,8 @@ const (
 	// crosslinkCommandIDLimit matches graphCommandIDLimit: one command-id
 	// vocabulary across the Palace command families.
 	crosslinkCommandIDLimit = 128
-	// crosslinkReceiptFamily names this receipt family for
-	// contracts/catalog/command-receipt-retention.v1.md, which bounds every
-	// family independently. The rows live in the catalog file rather than a
-	// per-database snapshot because no crosslink write may touch a
-	// per-database snapshot or move a database Generation digest.
+	// crosslinkReceiptFamily labels the reply the mutation hands back.
 	crosslinkReceiptFamily = "crosslink_mutate"
-	// crosslinkReceiptBound and crosslinkReceiptFloor are that contract's
-	// bound and floor, unchanged: at most 256 receipts per family, and a
-	// receipt younger than 24 hours is never evicted whatever the bound says.
-	crosslinkReceiptBound = 256
-	crosslinkReceiptFloor = 24 * time.Hour
 )
 
 // CrossDBEdge is one durable cross-database edge row. Field names and gob
@@ -139,12 +130,6 @@ type crosslinkMutationReceipt struct {
 	// Writer is recorded provenance (who wrote the entry) and the receipt's key
 	// encoding. Nothing refuses or branches on it.
 	Writer *seam.WriterStamp
-}
-
-// crosslinkReceiptKey is the key a stored receipt lives under: composite for a
-// writer-tracked receipt, the bare command id for a legacy one.
-func crosslinkReceiptKey(r crosslinkMutationReceipt) string {
-	return receiptKeyFor(r.Writer, r.CommandID)
 }
 
 // crosslinkReceiptWire renders a durable receipt onto the wire.

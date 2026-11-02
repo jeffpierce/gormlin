@@ -1,27 +1,10 @@
-import { PROVIDER_ENROLL, type ProviderEnrollment, type ProviderEnrollmentReceipt, type ProviderEnrollmentReply } from './providerEnrollmentWire';
-import { parseProviderTopology } from './providerAdminRequests';
-import { publishProviderModelInvalidation } from './providerModelInvalidationEvents';
 
-type Request = (kind: string, schema: string, payload: Record<string, unknown>, replies: readonly string[], deadlineMs?: number) => Promise<unknown>;
 const encoder = new TextEncoder();
-const object = (v: unknown): Record<string, unknown> | null =>
-  v !== null && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : null;
 export const enrollmentText = (v: unknown, limit = 256): v is string => typeof v === 'string' && v.length > 0 && v.trim() === v
   && encoder.encode(v).length <= limit && !/[\u0000-\u001f\u007f-\u009f]/u.test(v);
-const textFields = ['command_id', 'account_id', 'account_label', 'account_purpose', 'billing_lane_id', 'billing_lane_label',
-  'route_instance_id', 'route_label', 'credential_source_id', 'credential_reference_id', 'model_binding_id', 'vendor_model_id', 'binding_label'] as const;
-const fields = [...textFields, 'expected_revision', 'route_type_id', 'execution_mode', 'native_executable', 'native_installation_path', 'base_url', 'environment_name', 'local_only'];
 
 export function validNativeExecutable(value: unknown): value is string {
   return enrollmentText(value, 2048) && /^(?:[A-Za-z]:[\\/]|\\\\|\/)/.test(value) && !/[{}%$]/.test(value);
-}
-
-export function validEnrollment(v: unknown): v is ProviderEnrollment {
-  const x = object(v);
-  if (!x || Object.keys(x).some((key) => !fields.includes(key as typeof fields[number]))
-    || !textFields.every((key) => enrollmentText(x[key])) || !Number.isSafeInteger(x.expected_revision) || Number(x.expected_revision) < 1
-    || !enrollmentText(x.base_url, 2048) || encoder.encode(JSON.stringify(x)).length > 16384) return false;
-  return (x.execution_mode === undefined || x.execution_mode === 'ordinary' || x.execution_mode === 'native_agent') && validEnrollmentSource(x);
 }
 
 export function validEnrollmentSource(x: { readonly route_type_id?: unknown; readonly base_url?: unknown;
@@ -69,30 +52,4 @@ export function validEnrollmentSource(x: { readonly route_type_id?: unknown; rea
     if (!origin || (x.base_url !== origin && x.base_url !== `${origin}/`)) return false;
   }
   return true;
-}
-
-export function enrollmentReceipt(value: unknown, request: ProviderEnrollment): ProviderEnrollmentReceipt | null {
-  const x = object(value);
-  if (!x || !Number.isSafeInteger(x.resulting_revision) || Number(x.resulting_revision) < 1
-    || !(['command_id', 'account_id', 'route_instance_id', 'model_binding_id', 'credential_reference_id'] as const).every((key) => x[key] === request[key])) return null;
-  return { command_id: request.command_id, account_id: request.account_id, route_instance_id: request.route_instance_id,
-    model_binding_id: request.model_binding_id, credential_reference_id: request.credential_reference_id,
-    receipt_id: typeof x.receipt_id === 'string' ? x.receipt_id : '', resulting_revision: Number(x.resulting_revision) };
-}
-
-export function providerEnrollmentRequests(request: Request) {
-  return {
-    async enrollProvider(command: ProviderEnrollment): Promise<ProviderEnrollmentReply> {
-      if (!validEnrollment(command)) throw new Error('Enrollment fields or source policy are invalid. No enrollment was sent.');
-      const raw = object(await request('command', PROVIDER_ENROLL, { ...command }, [PROVIDER_ENROLL], 130_000));
-      const receipt = enrollmentReceipt(raw, command);
-      if (!raw || raw.schema_version !== PROVIDER_ENROLL || !receipt) {
-        throw new Error('The enrollment receipt could not be verified. Retain this exact request for retry.');
-      }
-      const reply: ProviderEnrollmentReply = { schema_version: PROVIDER_ENROLL, ...receipt, topology: parseProviderTopology(raw.topology) };
-      publishProviderModelInvalidation({ cause: 'account_added', accountId: reply.account_id,
-        configurationRevision: reply.resulting_revision });
-      return reply;
-    },
-  };
 }

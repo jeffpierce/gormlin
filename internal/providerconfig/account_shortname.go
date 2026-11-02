@@ -38,6 +38,7 @@ var accountRouteKind = map[string][2]string{
 	RouteTypeOpenAISubscriptionAppServer:   {"Codex", ""},
 	RouteTypeOpenAIAPIHTTP:                 {"OpenAI", "API"},
 	RouteTypeGeminiAPIGenerateContent:      {"Gemini", "API"},
+	RouteTypeOpenAICompatHTTP:              {"Compat", "API"},
 	RouteTypeOllamaLocalProxy:              {"Ollama", "local"},
 	RouteTypeOllamaSubscriptionLocalRelay:  {"Ollama", "relay"},
 	RouteTypeOllamaSubscriptionCloudHTTP:   {"Ollama", "cloud"},

@@ -74,7 +74,7 @@ func (c *Controller) applyRaise(ctx context.Context, commandID seam.OpaqueID) (s
 	}
 	applied, applyErr := c.config.ApplyConfig(ctx, *work.ConfigCommand)
 	c.log.Debug("policypark.raise_config_result", "module", "policypark", "operation_id", work.Receipt.OperationID,
-		"command_id", commandID, "config_command_id", work.Receipt.ConfigCommandID, "config_receipt_id", applied.ReceiptID,
+		"command_id", commandID, "config_command_id", work.Receipt.ConfigCommandID,
 		"config_outcome", applied.Outcome, "apply_failed", applyErr != nil)
 	return c.store.CompletePolicyParkRaise(ctx, commandID, applied, applyErr)
 }

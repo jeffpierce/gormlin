@@ -9,8 +9,8 @@ import (
 )
 
 const (
-	SchemaNoticeRecord     = "gormlin.conversation.notice.record.v1"
-	SchemaNoticeList       = "gormlin.conversation.notice.list.v1"
+	SchemaNoticeRecord     = seam.SchemaNoticeRecord
+	SchemaNoticeList       = seam.SchemaNoticeList
 	SchemaInboxSubmit      = "gormlin.conversation.inbox.submit.v1"
 	SchemaInboxEdit        = "gormlin.conversation.inbox.edit.v1"
 	SchemaInboxRemove      = "gormlin.conversation.inbox.remove.v1"
@@ -92,19 +92,15 @@ func conversationNoticeRequest(ctx context.Context, env Envelope, deps Deps) (an
 	if !ok {
 		return nil, errors.New("conversation notice history is unavailable")
 	}
-	var request struct {
-		seam.AttachmentCoordinate
-		Notice  seam.ConversationNotice `json:"notice"`
-		EventID seam.OpaqueID           `json:"event_id"`
-	}
+	var request seam.ConversationNoticeRecordRequest
 	if err := json.Unmarshal(env.Payload, &request); err != nil {
 		return nil, err
 	}
 	request.Endpoint = *deps.Endpoint
 	if env.SchemaVersion == SchemaNoticeRecord {
 		notice, err := store.RecordConversationNotice(ctx, request.AttachmentCoordinate, request.Notice, request.EventID)
-		return map[string]any{"notice": notice}, err
+		return seam.ConversationNoticeRecordReply{Notice: notice}, err
 	}
 	notices, err := store.ListConversationNotices(ctx, request.AttachmentCoordinate)
-	return map[string]any{"notices": notices}, err
+	return seam.ConversationNoticeListReply{Notices: notices}, err
 }

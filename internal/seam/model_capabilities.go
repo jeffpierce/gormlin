@@ -19,6 +19,18 @@ type ModelCapabilities struct {
 	// the route offers a provider-hosted image tool that the account must opt
 	// in to (OpenAI Responses models). Empty means no image output is known.
 	ImageOutput string `json:"image_output,omitempty"`
+	// ToolCalling and Reasoning are listing observations from an
+	// OpenAI-format host (supported_parameters). Nil is unknown: the picker
+	// shows an unknown model, never hides it.
+	ToolCalling *bool `json:"tool_calling,omitempty"`
+	Reasoning   *bool `json:"reasoning,omitempty"`
+}
+
+// ModelListedPrice is the rate a host's own model listing states, as decimal
+// USD strings per million tokens. It is data from the host, never a guess.
+type ModelListedPrice struct {
+	InputPerMillion  string `json:"input_per_million"`
+	OutputPerMillion string `json:"output_per_million"`
 }
 
 // ImageOutputAccountOptIn: the route can offer hosted image generation for
@@ -65,7 +77,8 @@ func CloneModelCapabilities(src *ModelCapabilities) *ModelCapabilities {
 	if src == nil {
 		return nil
 	}
-	out := &ModelCapabilities{InputModalities: append([]string(nil), src.InputModalities...), ImageOutput: src.ImageOutput}
+	out := &ModelCapabilities{InputModalities: append([]string(nil), src.InputModalities...), ImageOutput: src.ImageOutput,
+		ToolCalling: cloneCapabilityBool(src.ToolCalling), Reasoning: cloneCapabilityBool(src.Reasoning)}
 	if src.OutputTokenLimit != nil {
 		limit := *src.OutputTokenLimit
 		out.OutputTokenLimit = &limit

@@ -62,6 +62,8 @@ type Config struct {
 	// Composer is consumed live by the message bar; nil preserves the default
 	// for older profiles, while explicit zero disables the local send hold.
 	Composer *seam.ComposerSettings `json:"composer,omitempty"`
+	// ModelPicker holds the operator pins and recents (settings home).
+	ModelPicker *seam.ModelPickerPrefs `json:"model_picker,omitempty"`
 	// BrowserHomepage is consumed by the embedded CEF Browser tab at window
 	// startup and by each Home action from the live snapshot. The app shell
 	// keeps its own fixed document URL.

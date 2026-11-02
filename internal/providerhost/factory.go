@@ -26,6 +26,7 @@ type routeFactory struct {
 	native       *nativeResourceOwner
 	log          *slog.Logger
 	definitions  func() []seam.ToolDefinition
+	compatRates  *CompatRateHub
 }
 
 func newRouteFactory(ctx context.Context, options Options, native *nativeResourceOwner, log *slog.Logger) (*routeFactory, error) {
@@ -48,6 +49,8 @@ func (f *routeFactory) Build(ctx context.Context, prep provideractivation.RouteP
 		return provideractivation.PreparedRoute{}, err
 	}
 	switch prep.Route.TypeID {
+	case providerconfig.RouteTypeOpenAICompatHTTP:
+		return f.buildCompatHTTP(ctx, prep)
 	case providerconfig.RouteTypeGeminiAPIGenerateContent, providerconfig.RouteTypeOpenAIAPIHTTP, providerconfig.RouteTypeOllamaLocalProxy, providerconfig.RouteTypeOllamaSubscriptionCloudHTTP, providerconfig.RouteTypeOllamaSubscriptionLocalRelay:
 		return f.buildOrdinaryHTTP(ctx, prep)
 	case providerconfig.RouteTypeAnthropicSubscriptionMessages:

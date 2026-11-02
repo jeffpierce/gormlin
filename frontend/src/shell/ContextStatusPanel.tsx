@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { ContextStatusReply } from '../bridge/contextStatusWire';
+import type { ContextStatusReply } from '../bridge/generated/contextStatus.gen';
 import type { ConversationController } from './conversationControllerState';
 import './ContextStatusPanel.css';
 

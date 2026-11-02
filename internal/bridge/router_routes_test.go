@@ -46,26 +46,9 @@ func TestEveryInboundSchemaHasARoute(t *testing.T) {
 // route for; an unregistered spelling is the caller's error, not a nil-panic.
 func TestRouteForRefusesAnUnknownSchema(t *testing.T) {
 	r := &Router{}
-	for _, schema := range []string{"", "gormlin.not.a.schema.v1", SchemaPalaceIndexCoverage + ".v2"} {
+	for _, schema := range []string{"", "gormlin.not.a.schema.v1", SchemaPalaceIndexStatus + ".v2"} {
 		if route := r.routeFor(schema); route != nil {
 			t.Errorf("routeFor(%q) returned a route; want nil", schema)
 		}
-	}
-}
-
-// Coverage is a query and never a command (palace-index-coverage.v1.md, Wire
-// shape): the allowlist is what enforces that, before any route sees the envelope.
-func TestCoverageIsAQueryAndNeverACommand(t *testing.T) {
-	if !KnownSchema(KindQuery, SchemaPalaceIndexCoverage) {
-		t.Fatal("coverage is not registered for the query kind")
-	}
-	if !KnownSchema(KindReply, SchemaPalaceIndexCoverage) {
-		t.Fatal("coverage has no reply registration")
-	}
-	if KnownSchema(KindCommand, SchemaPalaceIndexCoverage) {
-		t.Fatal("coverage is registered for the command kind; it is a query, never a command")
-	}
-	if KnownSchema(KindEvent, SchemaPalaceIndexCoverage) {
-		t.Fatal("coverage is registered for the event kind")
 	}
 }

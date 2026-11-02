@@ -34,7 +34,7 @@ func (a *Authority) ReadConfig(ctx context.Context) (seam.ConfigView, error) {
 		}
 	}
 	return seam.ConfigView{ExecRuntimes: cloneExecRuntimes(snapshot.Config.Tools.ExecRuntimes), ExecRuntimeState: state,
-		Composer: composerSettings(snapshot.Config), Revision: snapshot.Revision, Rules: append([]seam.RequestLimitRule{}, snapshot.Config.RequestLimits...), TimeRules: append([]seam.TimeLimitRule{}, snapshot.Config.TimeLimits...), MoneyRules: append([]seam.MoneyLimitRule{}, snapshot.Config.MoneyLimits...), Accounts: projectAccounts(snapshot.Config), DebugModules: append([]string{}, snapshot.Config.DebugModules...), SkillsDirectories: EffectiveSkillDirectories(snapshot.Config), PalaceToolFaces: faces, PalaceProfiles: seam.ClonePalaceProfiles(snapshot.Config.PalaceProfiles), MCPServers: projectMCPServerViews(snapshot.Config.MCPServers), BillingSources: cloneBillingSources(snapshot.Config.BillingSources), ReviewCoAuthorLines: append([]string{}, snapshot.Config.ReviewCoAuthorLines...), ComputerUseHolders: append([]string{}, snapshot.Config.ComputerUseHolders...), PagePermissions: append([]seam.PagePermissionRule{}, snapshot.Config.PagePermissions...), DebugModuleRegistry: debugRegistry, StandingAgents: agents, StandingAgentRefusals: refusals, CredentialStore: secretstore.Method(), CredentialNotices: secretstore.Notices(),
+		Composer: composerSettings(snapshot.Config), ModelPicker: modelPickerView(snapshot.Config), Revision: snapshot.Revision, Rules: append([]seam.RequestLimitRule{}, snapshot.Config.RequestLimits...), TimeRules: append([]seam.TimeLimitRule{}, snapshot.Config.TimeLimits...), MoneyRules: append([]seam.MoneyLimitRule{}, snapshot.Config.MoneyLimits...), Accounts: projectAccounts(snapshot.Config), DebugModules: append([]string{}, snapshot.Config.DebugModules...), SkillsDirectories: EffectiveSkillDirectories(snapshot.Config), PalaceToolFaces: faces, PalaceProfiles: seam.ClonePalaceProfiles(snapshot.Config.PalaceProfiles), MCPServers: projectMCPServerViews(snapshot.Config.MCPServers), BillingSources: cloneBillingSources(snapshot.Config.BillingSources), ReviewCoAuthorLines: append([]string{}, snapshot.Config.ReviewCoAuthorLines...), ComputerUseHolders: append([]string{}, snapshot.Config.ComputerUseHolders...), PagePermissions: append([]seam.PagePermissionRule{}, snapshot.Config.PagePermissions...), DebugModuleRegistry: debugRegistry, StandingAgents: agents, StandingAgentRefusals: refusals, CredentialStore: secretstore.Method(), CredentialNotices: secretstore.Notices(),
 		General: generalSettings(snapshot.Config), Security: cloneSecurity(snapshot.Config.Security)}, nil
 }
 
@@ -56,13 +56,9 @@ func (a *Authority) ApplyConfig(ctx context.Context, cmd seam.ConfigApplyCommand
 	if a.homes == nil {
 		return seam.ConfigApplyReceipt{}, configError(seam.CodePolicyUnavailable, "homes_missing", "Durable configuration is unavailable.")
 	}
-	prepared, resolved, err := a.PrepareCurrentControlChange(ctx, cmd)
+	prepared, _, err := a.PrepareCurrentControlChange(ctx, cmd)
 	if err != nil {
 		return seam.ConfigApplyReceipt{}, err
-	}
-	if resolved.ExpectedRevision != cmd.ExpectedRevision {
-		a.log.Info("configuration action rebased on current settings", "module", "config", "command_id", cmd.CommandID,
-			"submitted_revision", cmd.ExpectedRevision, "current_revision", resolved.ExpectedRevision)
 	}
 	receipt, err := a.ApplyPreparedControl(ctx, prepared)
 	if err != nil {
@@ -85,7 +81,7 @@ func (a *Authority) completeApply(ctx context.Context, r seam.ConfigApplyReceipt
 	}
 	if _, err := a.readWithConsumerErrors(ctx); err != nil {
 		r.ConsumerErrors = append(r.ConsumerErrors, err.Error())
-		a.log.Error("configuration local apply failed", "module", "config", "receipt", true, "command_id", r.CommandID, "receipt_id", r.ReceiptID, "cause", err.Error())
+		a.log.Error("configuration local apply failed", "module", "config", "receipt", true, "command_id", r.CommandID, "cause", err.Error())
 	}
 	return r, nil
 }

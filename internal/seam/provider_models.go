@@ -37,6 +37,8 @@ type ProviderModel struct {
 	RemoteModel       string             `json:"remote_model,omitempty"`
 	RemoteHost        string             `json:"remote_host,omitempty"`
 	UnavailableReason string             `json:"unavailable_reason,omitempty"`
+	// ListedPrice is set only when the host's listing stated a rate.
+	ListedPrice *ModelListedPrice `json:"listed_price,omitempty"`
 }
 
 // ProviderModelUnavailableGeminiRetired is a Gormlin observation written after

@@ -19,10 +19,9 @@ import { PROVIDER_TOPOLOGY_SCHEMA, type ProviderTopologyPayload } from './provid
 import { ONBOARDING_API_KEY } from './onboardingAPIKeyWire';
 import { ONBOARDING_LOCAL } from './onboardingLocalWire';
 import { ONBOARDING_WORKSPACE } from './onboardingWorkspaceRequests';
-import { CONVERSATION_WORKSPACE } from './conversationWorkspaceRequests';
-import { CONVERSATION_SELECTION, AGENT_ROUTE } from './conversationContinuityRequests'; import { HEARTBEAT_CONTROL } from './heartbeatWire';
+import { SchemaConversationWorkspace as CONVERSATION_WORKSPACE } from './generated/conversationWorkspace.gen';
+import { SchemaConversationSelection as CONVERSATION_SELECTION, SchemaAgentRoute as AGENT_ROUTE } from './generated/conversationContinuity.gen'; import { HEARTBEAT_CONTROL } from './heartbeatWire';
 import { MODEL_READ, MODEL_REFRESH } from './providerModelsWire';
-import { PROVIDER_ENROLL, type ProviderEnrollmentEnvelope } from './providerEnrollmentWire';
 import type { HostBinding } from './hostBindingWire';
 import type { ExpectedBinding } from './expectedBindingWire';
 import type { UsageSummaryReply as UsageSummaryPayload } from '../usage/usageWire';
@@ -30,11 +29,7 @@ import type { BillingReportPage } from '../usage/billingWire';
 import type { UsageHistoryReply as UsageHistoryPayload } from '../usage/usageHistoryWire';
 import type { DAGHoldMutation } from './dagWire';
 import type { LiveControlReply } from './liveControlWire';
-import { PALACE_SEMANTIC_EMBED, PALACE_SEMANTIC_SEARCH } from './palaceSemanticWire';
-import { PALACE_INDEX_START, PALACE_INDEX_STATUS, PALACE_INDEX_CONTROL } from './palaceIndexWire';
-export const PALACE_MEMORY_QUERY = 'gormlin.palace.memory.query.v1';
-export const PALACE_MEMORY_GET = 'gormlin.palace.memory.get.v1';
-export const PALACE_MEMORY_MUTATE = 'gormlin.palace.memory.mutate.v1';
+import { SchemaPalaceIndexControl, SchemaPalaceIndexStart, SchemaPalaceIndexStatus, SchemaPalaceMemoryGet, SchemaPalaceMemoryMutate, SchemaPalaceMemoryQuery, SchemaPalaceSemanticEmbed, SchemaPalaceSemanticSearch } from './generated/palace.gen';
 export { Schema, type SchemaValue } from './schemaNames';
 /** Stable errors from the message, bridge and conversation seams. */
 export type ErrorCode =
@@ -237,7 +232,7 @@ export interface DAGLogExportReply { readonly kind: 'reply'; readonly schema_ver
 export interface DAGHoldMutationReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.DAGHoldMutation; readonly correlation_id: CorrelationId; readonly payload: DAGHoldMutation }
 export interface WorkerControlReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.LiveControlQuery | typeof Schema.LiveControlCommand | typeof Schema.LiveControlRead | typeof Schema.LiveControlHistory; readonly correlation_id: CorrelationId; readonly payload: LiveControlReply }
 export type InboundEnvelope =
-  | MessageAcceptedEvent | MessageStreamEvent | MessageResultEvent | MessageErrorEvent | HostReadyEvent | StartupStatusEvent | ProviderEnrollmentEnvelope
+  | MessageAcceptedEvent | MessageStreamEvent | MessageResultEvent | MessageErrorEvent | HostReadyEvent | StartupStatusEvent
   | HostDiagnosticsReplyEnvelope | TranscriptLoadReply | MessageCancelReply | ShellZoomReplyEnvelope | BridgeErrorReply | BrowserStateEvent | UsageSummaryReply | UsageHistoryReplyEnvelope | BillingReportPageReply | ProviderTopologyReply | NativeCatalogReply | NativeRefreshReply | DAGSnapshotReply | DAGMutationReply | DAGLogExportReply | DAGHoldMutationReply | WorkerControlReply;
 // Checks the envelope shape and known schema; payload fields need their own validators.
 export interface BridgeParseError {
@@ -262,7 +257,7 @@ const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
   Schema.UsageHistory,
   Schema.BillingReport,
   PROVIDER_TOPOLOGY_SCHEMA,
-  MODEL_READ, MODEL_REFRESH, PROVIDER_ENROLL, ONBOARDING_API_KEY, ONBOARDING_LOCAL, ONBOARDING_WORKSPACE, CONVERSATION_WORKSPACE, CONVERSATION_SELECTION, AGENT_ROUTE, HEARTBEAT_CONTROL,
+  MODEL_READ, MODEL_REFRESH, ONBOARDING_API_KEY, ONBOARDING_LOCAL, ONBOARDING_WORKSPACE, CONVERSATION_WORKSPACE, CONVERSATION_SELECTION, AGENT_ROUTE, HEARTBEAT_CONTROL,
   Schema.ConfigRead, Schema.ConfigApply, Schema.ConfigFileStatus, Schema.RequestPolicySummary, Schema.TimePolicySummary, Schema.MoneyPolicySummary, Schema.PolicyParksRead, Schema.PolicyParkRule, Schema.RequestTargetsRead,
   Schema.MCPStatus, Schema.MCPControl, Schema.MCPCatalog,
   Schema.ConversationCatalog, Schema.ConversationNew, Schema.ConversationRename, Schema.AgentConversationNew, Schema.ConversationResume,
@@ -280,7 +275,7 @@ const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
   Schema.CredentialDiscovery, Schema.SourceModels, Schema.NativeFilePick,
   Schema.CodexInstall, Schema.ClaudeCodeInstall, Schema.ClaudeCodeSignIn,
   Schema.PalaceDatabases, Schema.PalaceDatabaseCreate, Schema.PalaceRecent, Schema.PalaceSet,
-  PALACE_MEMORY_QUERY, PALACE_MEMORY_GET, PALACE_MEMORY_MUTATE, Schema.PalaceGraphQuery, Schema.PalaceGraphMutate, PALACE_SEMANTIC_EMBED, PALACE_SEMANTIC_SEARCH, PALACE_INDEX_START, PALACE_INDEX_STATUS, PALACE_INDEX_CONTROL,
+  SchemaPalaceMemoryQuery, SchemaPalaceMemoryGet, SchemaPalaceMemoryMutate, Schema.PalaceGraphQuery, Schema.PalaceGraphMutate, SchemaPalaceSemanticEmbed, SchemaPalaceSemanticSearch, SchemaPalaceIndexStart, SchemaPalaceIndexStatus, SchemaPalaceIndexControl,
   Schema.PalaceRecallQuery,
   // Right-click menu clipboard requests and Browser-page outcomes arrive as host events.
   Schema.ClipboardRequest, Schema.ClipboardOutcome, Schema.ShellContextMenuCommand, Schema.ShellContextMenuNotice,

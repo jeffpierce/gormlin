@@ -1,4 +1,4 @@
-import type { AlertActivation, AlertActivationTarget, AlertEvent, AlertsView } from '../bridge/alertsWire';
+import type { AlertActivation, AlertActivationTarget, AlertEvent, AlertsView } from '../bridge/generated/alerts.gen';
 import { stateFor, type PresentationState, type StateKind } from '../state-vocab';
 import { eventLabel } from './alertPresentation';
 

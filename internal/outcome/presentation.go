@@ -80,6 +80,8 @@ func providerName(binding *seam.BindingCoordinate) string {
 			return "Anthropic"
 		case "RT-GEMINI-API-GENERATE-CONTENT":
 			return "Gemini"
+		case "RT-OPENAI-COMPAT-HTTP":
+			return "The OpenAI-compatible host"
 		case "RT-OLLAMA-LOCAL-PROXY":
 			return "Local Ollama"
 		case "RT-OLLAMA-SUBSCRIPTION-CLOUD-HTTP":

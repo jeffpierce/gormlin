@@ -1,3 +1,4 @@
+import type { DAGWorkerReport, DAGWorktree } from './dagWorkerWire';
 import type { RouteModelChoice } from './routeModelChoiceWire';
 import type { StandingAgentRefusal } from './requestPolicyWire';
 
@@ -105,6 +106,7 @@ export interface DAGAttemptSnapshot {
   readonly config_revision: number; readonly operation_id?: string; readonly results: readonly DAGResultRef[];
   readonly dependencies: readonly DAGDependencyRef[]; readonly cancel_requested: boolean; readonly cancel_response?: string;
   readonly reason?: string; readonly created_at: string; readonly native_abandon_retry?: DAGNativeAbandonRetryReceipt; readonly ordinary_orphan_retry?: DAGOrdinaryOrphanRetryReceipt;
+  readonly worktree?: DAGWorktree; readonly reports?: readonly DAGWorkerReport[];
 }
 export interface DAGTaskSnapshot {
   readonly task_id: string; readonly spec: DAGTaskSpec; readonly state: DAGTaskState; readonly reason?: string;
@@ -130,7 +132,7 @@ export interface DAGRunSnapshot extends DAGRunSummary {
   readonly tasks: readonly DAGTaskSnapshot[]; readonly logs: readonly DAGLogEntry[]; readonly logs_pruned_through: number;
   readonly log_export?: DAGLogExportReceipt;
 }
-export interface DAGLogExportCommand { readonly command_id: string; readonly run_id: string; readonly expected_run_revision: number }
+export interface DAGLogExportCommand { readonly command_id: string; readonly run_id: string }
 export interface DAGLogExportReceipt {
   readonly schema_version: string; readonly command_id: string; readonly receipt_id: string;
   readonly run_id: string; readonly run_revision: number; readonly created_at: string; readonly first_sequence: number;

@@ -16,7 +16,12 @@ import type { ConfigAccount } from '../bridge/requestPolicyWire';
 import { useAddAccount } from './useAddAccount';
 import { adminErrorText } from './adminErrorText';
 import { PlanCreditDisplay } from '../usage/PlanCreditDisplay';
+import { CompatAccountSection } from './CompatAccountSection';
+import { CompatHostForm } from './CompatHostForm';
+import { useCompatConnect } from './useCompatConnect';
+import { COMPAT_ROUTE_TYPE_ID } from '../bridge/compatConnect';
 import './providerAccounts.css';
+import './compatHost.css';
 
 /*
  * Providers: the accounts Gormlin has, each with a state, its models, and an
@@ -29,6 +34,7 @@ export function ProviderAccountsPanel({ client, observation }: {
   readonly client: HostClient; readonly observation: ProviderTopologyObservation;
 }) {
   const [adding, setAdding] = useState(false);
+  const [addingCompat, setAddingCompat] = useState(false);
   const [accountConfig, setAccountConfig] = useState<{ revision: number; accounts: readonly ConfigAccount[] } | null>(null);
   const [accountConfigError, setAccountConfigError] = useState<string | null>(null);
   const view = observation.view;
@@ -56,11 +62,13 @@ export function ProviderAccountsPanel({ client, observation }: {
       <button type="button" className="providerAccounts__refresh" disabled={observation.busy}
         onClick={() => { void observation.refresh().catch(() => undefined); void refreshAccountConfig(); }}>Refresh</button>
       {!adding && <button type="button" className="providerAccounts__primary" onClick={() => setAdding(true)}>Add account</button>}
+      {!addingCompat && <button type="button" onClick={() => setAddingCompat(true)}>Add an OpenAI-compatible host</button>}
     </header>
     {observation.error && <p className="providerAccounts__cause" role="alert"><StatusIndicator state={stateFor('failed')} showWord={false} />{observation.error}</p>}
     {accountConfigError && <p className="providerAccounts__cause" role="alert">Account shortnames unavailable: {accountConfigError}</p>}
     {adding && <AddAccountArea client={client} revision={revision} taken={taken} adding={adding} view={view ?? null}
       refreshTopology={observation.refresh} onDone={() => setAdding(false)} />}
+    {addingCompat && <CompatArea client={client} refreshTopology={observation.refresh} onDone={() => setAddingCompat(false)} />}
 
     <ul className="providerAccounts__list providerAccounts__accounts">
       {rows.map((row) => <AccountRow key={row.account.account_id} row={row} client={client} revision={view?.config_revision ?? 0}
@@ -68,6 +76,7 @@ export function ProviderAccountsPanel({ client, observation }: {
         shortnameRevision={accountConfig?.revision ?? 0} onShortnameSaved={refreshAccountConfig}
         source={accountSource(view ?? null, row)}
         refreshTopology={observation.refresh}
+        modelIds={(view?.bindings ?? []).filter((b) => b.account_id === row.account.account_id).map((b) => b.vendor_model_id)}
         onChanged={async () => { await observation.refresh().catch(() => undefined); await refreshAccountConfig(); }} />)}
       {rows.length === 0 && view && <li className="providerAccounts__row"><StatusIndicator state={stateFor('empty')} /></li>}
       {!view && <li className="providerAccounts__row"><StatusIndicator state={stateFor(observation.busy ? 'loading' : 'no-data')} /></li>}
@@ -76,11 +85,12 @@ export function ProviderAccountsPanel({ client, observation }: {
   </section>;
 }
 
-function AccountRow({ row, client, revision, shortname, shortnameRevision, onShortnameSaved, source, refreshTopology, onChanged }: {
+function AccountRow({ row, client, revision, shortname, shortnameRevision, onShortnameSaved, source, refreshTopology, modelIds, onChanged }: {
   readonly row: ProviderAccountRow; readonly client: HostClient; readonly revision: number;
   readonly shortname?: ConfigAccount; readonly shortnameRevision: number; readonly onShortnameSaved: () => Promise<boolean>;
-  readonly source: AccountSource; readonly refreshTopology: ProviderTopologyObservation['refresh']; readonly onChanged: () => Promise<unknown>;
+  readonly source: AccountSource; readonly refreshTopology: ProviderTopologyObservation['refresh']; readonly onChanged: () => Promise<unknown>; readonly modelIds: readonly string[];
 }) {
+  const compatRoute = row.routes.find(({ route }) => route.route_type_id === COMPAT_ROUTE_TYPE_ID && route.compat);
   const label = generatedCollisionLabel(row, shortname) ?? row.account.label;
   const ollamaSubscription = row.routes.some(({ route }) => route.route_type_id === 'RT-OLLAMA-SUBSCRIPTION-CLOUD-HTTP'
     || route.route_type_id === 'RT-OLLAMA-SUBSCRIPTION-LOCAL-RELAY');
@@ -113,6 +123,8 @@ function AccountRow({ row, client, revision, shortname, shortnameRevision, onSho
           <ProviderAccountPlanCredit client={client} account={row.account} revision={revision} onSaved={refreshTopology} />}
         <ProviderAccountActions client={client} row={row} source={source} onChanged={onChanged} />
       </div>
+      {compatRoute?.route.compat && <CompatAccountSection client={client} accountID={row.account.account_id} compat={compatRoute.route.compat}
+        models={modelIds} onProbed={onChanged} />}
       <ProviderAccountModels client={client} row={row} revision={revision} refreshTopology={refreshTopology} />
       <details className="providerAccounts__identity"><summary>Details Gormlin keeps</summary>
         <dl>
@@ -159,4 +171,11 @@ function AddAccountArea({ client, revision, taken, adding, view, refreshTopology
 }) {
   const account = useAddAccount(client, adding, revision, taken, refreshTopology, false, view);
   return adding ? <ProviderAddAccountForm account={account} onDone={onDone} /> : null;
+}
+
+function CompatArea({ client, refreshTopology, onDone }: {
+  readonly client: HostClient; readonly refreshTopology: ProviderTopologyObservation['refresh']; readonly onDone: () => void;
+}) {
+  const compat = useCompatConnect(client, refreshTopology);
+  return <CompatHostForm compat={compat} onDone={onDone} />;
 }

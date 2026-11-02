@@ -1,4 +1,4 @@
-import type { AlertCeiling } from '../bridge/alertsWire';
+import type { AlertCeiling } from '../bridge/generated/alerts.gen';
 import { StatusIndicator } from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
 

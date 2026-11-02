@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { GraphMutation, GraphReceipt } from '../bridge/palaceGraphMutationRequests';
+import type { PalaceGraphMutation as GraphMutation, PalaceGraphReceipt as GraphReceipt } from '../bridge/generated/palace.gen';
 import { persistPendingGraphMutation, readPendingGraphMutation, retirePendingGraphMutation } from './graphMutationRecovery';
-import type { GraphPage } from '../bridge/palaceGraphRequests';
+import type { PalaceGraphPage as GraphPage } from '../bridge/generated/palace.gen';
 import type { MemoryBankController } from './useMemoryBankController';
 
 export type GraphMutationInput =

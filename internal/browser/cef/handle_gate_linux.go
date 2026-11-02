@@ -16,6 +16,6 @@ func (h *Host) refuseNativeCloseContent(handle Handle) error {
 	if int(C.shim_browser_context_kind(C.int(handle))) != 1 {
 		return nil
 	}
-	return &DispatchError{Code: "shutting_down", Retryable: true,
+	return &DispatchError{Code: "shutting_down",
 		EffectStarted: false, Cause: errors.New("cef: content mutation refused while native shell close is pending")}
 }

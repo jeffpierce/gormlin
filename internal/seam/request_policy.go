@@ -123,6 +123,7 @@ type ConfigView struct {
 	ExecRuntimes          map[string]string         `json:"exec_runtimes"`
 	ExecRuntimeState      *ExecRuntimeSnapshot      `json:"exec_runtime_state,omitempty"`
 	Composer              ComposerSettings          `json:"composer"`
+	ModelPicker           ModelPickerPrefs          `json:"model_picker"`
 	Revision              uint64                    `json:"revision"`
 	Rules                 []RequestLimitRule        `json:"rules"`
 	TimeRules             []TimeLimitRule           `json:"time_rules"`
@@ -158,14 +159,16 @@ type ConfigPatch struct {
 	// ExecRuntimes replaces the desired named interpreter overrides. An empty
 	// map clears overrides; nil leaves them unchanged. Unavailable paths remain
 	// saved and observed-unresolved, without changing a different runtime.
-	ExecRuntimes      *map[string]string `json:"exec_runtimes,omitempty"`
-	Composer          *ComposerSettings  `json:"composer,omitempty"`
-	RequestLimit      *RequestLimitRule  `json:"request_limit,omitempty"`
-	TimeLimit         *TimeLimitRule     `json:"time_limit,omitempty"`
-	MoneyLimit        *MoneyLimitRule    `json:"money_limit,omitempty"`
-	DebugModules      *[]string          `json:"debug_modules,omitempty"`
-	SkillsDirectories *[]string          `json:"skills_directories,omitempty"`
-	General           *GeneralPatch      `json:"general,omitempty"`
+	ExecRuntimes *map[string]string `json:"exec_runtimes,omitempty"`
+	Composer     *ComposerSettings  `json:"composer,omitempty"`
+	// ModelPicker replaces the operator pins and recents whole (model_picker_prefs.go).
+	ModelPicker       *ModelPickerPrefs `json:"model_picker,omitempty"`
+	RequestLimit      *RequestLimitRule `json:"request_limit,omitempty"`
+	TimeLimit         *TimeLimitRule    `json:"time_limit,omitempty"`
+	MoneyLimit        *MoneyLimitRule   `json:"money_limit,omitempty"`
+	DebugModules      *[]string         `json:"debug_modules,omitempty"`
+	SkillsDirectories *[]string         `json:"skills_directories,omitempty"`
+	General           *GeneralPatch     `json:"general,omitempty"`
 	// PalaceToolFace is the whole `palace.tool_face` selection, edited as one
 	// value rather than field by field: Enabled, Listen, Families and
 	// HookEnabled are applied together by internal/toolface's Rebind, which
@@ -234,16 +237,14 @@ type ConfigApplyCommand struct {
 }
 
 type ConfigApplyReceipt struct {
-	CommandID         OpaqueID  `json:"command_id"`
-	ReceiptID         OpaqueID  `json:"receipt_id"`
-	ExpectedRevision  uint64    `json:"expected_revision"`
-	ObservedRevision  uint64    `json:"observed_revision"`
-	ResultingRevision *uint64   `json:"resulting_revision"`
-	Outcome           string    `json:"outcome"`
-	ErrorCode         Code      `json:"error_code,omitempty"`
-	Message           string    `json:"message"`
-	CreatedAt         time.Time `json:"created_at"`
-	ConsumerErrors    []string  `json:"consumer_errors"`
+	CommandID         OpaqueID `json:"command_id"`
+	ExpectedRevision  uint64   `json:"expected_revision"`
+	ObservedRevision  uint64   `json:"observed_revision"`
+	ResultingRevision *uint64  `json:"resulting_revision"`
+	Outcome           string   `json:"outcome"`
+	ErrorCode         Code     `json:"error_code,omitempty"`
+	Message           string   `json:"message"`
+	ConsumerErrors    []string `json:"consumer_errors"`
 }
 
 type ConfigControl interface {

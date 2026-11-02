@@ -39,3 +39,15 @@ type ChildResultObservationRequest struct {
 type ChildResultObservationReader interface {
 	ReadChildResultObservation(context.Context, ChildResultObservationRequest) (ChildResultObservation, error)
 }
+
+// ChildResultReadRequest is the one page request shape for the child-result
+// reads: observation (result_id), navigation (result_id, parent ids) and
+// capture refusals (parent_conversation_id, after_sequence, limit). The route
+// rejects any field that does not belong to the schema being asked.
+type ChildResultReadRequest struct {
+	ResultID             OpaqueID `json:"result_id"`
+	ParentConversationID OpaqueID `json:"parent_conversation_id,omitempty"`
+	ParentMessageID      OpaqueID `json:"parent_message_id,omitempty"`
+	AfterSequence        int64    `json:"after_sequence,omitempty"`
+	Limit                int      `json:"limit,omitempty"`
+}

@@ -1,3 +1,4 @@
+import { parseModelPicker } from './modelPickerWire';
 import { Schema } from './schemas';
 import type {
   ConfigAccount, ConfigApplyReceipt, ConfigView, ContextCompactionSettings, ExecRuntimeSnapshot, MCPServerView, PalaceAccessLevel, PalaceProfile, PalaceProfileRoles, PalaceToolFaceConfig, RequestLimitRule, RequestLimitScope, RequestPolicyClient, RequestPolicySummary, RequestTargetsView, StandingAgentDefinition, StandingAgentRefusal, TimeLimitRule, TimePolicySummary,
@@ -206,7 +207,7 @@ const parseConfig = (value: unknown): ConfigView => {
         databases: Object.fromEntries(Object.entries(databases).map(([name, value]) => [name, level(value, `${label}.access.databases.${name}`)])) } };
   });
   return {
-    security: parseSecurity(row.security), page_permissions: parsePagePermissions(row.page_permissions), composer: { send_hold_ms: holdMS }, composer_permission_tier: parseComposerPermissionTier(row.composer_permission_tier),
+    security: parseSecurity(row.security), page_permissions: parsePagePermissions(row.page_permissions), composer: { send_hold_ms: holdMS }, model_picker: parseModelPicker(row.model_picker), composer_permission_tier: parseComposerPermissionTier(row.composer_permission_tier),
     exec_runtimes,
     ...(row.exec_runtime_state === undefined || row.exec_runtime_state === null ? {} : { exec_runtime_state: execRuntimeSnapshot(row.exec_runtime_state) }),
     revision: integer(row.revision, 'config.revision'), rules: row.rules.map((item, index) => rule(item, `config.rules[${index}]`)),
@@ -234,7 +235,7 @@ const parseReceipt = (value: unknown): ConfigApplyReceipt => {
     command_id: text(row.command_id, 'receipt.command_id'),    expected_revision: integer(row.expected_revision, 'receipt.expected_revision'), observed_revision: integer(row.observed_revision, 'receipt.observed_revision'),
     resulting_revision: row.resulting_revision === undefined ? null : row.resulting_revision as number | null,
     outcome: text(row.outcome, 'receipt.outcome'), error_code: typeof row.error_code === 'string' ? row.error_code : undefined,
-    message: text(row.message, 'receipt.message'), created_at: text(row.created_at, 'receipt.created_at'), consumer_errors: row.consumer_errors.map((item) => text(item, 'receipt.consumer_error')),
+    message: text(row.message, 'receipt.message'), consumer_errors: row.consumer_errors.map((item) => text(item, 'receipt.consumer_error')),
   };
 };
 const parseSummary = (value: unknown): RequestPolicySummary => {

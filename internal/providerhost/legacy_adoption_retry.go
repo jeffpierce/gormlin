@@ -51,15 +51,15 @@ func (s *StartupSession) startLegacyAdoption() {
 	}()
 }
 
-// Only an empty, legacy-imported executable placeholder is filled by discovery.
-// An operator's nonempty executable choice is never replaced by an ambient one.
+// Only an empty, legacy-imported installation placeholder is filled by discovery.
+// An operator's installation choice is never replaced by an ambient one.
 func refreshLegacyExecutable(desired *providerconfig.Desired, reference string, log *slog.Logger, operation string) {
 	for i, route := range desired.Routes {
 		if route.CredentialID != reference || route.TypeID != providerconfig.RouteTypeOpenAISubscriptionAppServer {
 			continue
 		}
 		var settings processRouteSettings
-		if json.Unmarshal(route.Settings, &settings) != nil || settings.SchemaVersion != 1 || settings.Executable != "" || settings.Installation != nil {
+		if json.Unmarshal(route.Settings, &settings) != nil || settings.SchemaVersion != 1 || settings.Installation != nil {
 			continue
 		}
 		found := locateCodexExecutable(log, operation)
@@ -70,7 +70,6 @@ func refreshLegacyExecutable(desired *providerconfig.Desired, reference string, 
 		if json.Unmarshal(route.Settings, &fields) != nil {
 			continue
 		}
-		delete(fields, "executable")
 		fields["installation"], _ = json.Marshal(found.Installation)
 		raw, _ := json.Marshal(fields)
 		desired.Routes[i].Settings = raw

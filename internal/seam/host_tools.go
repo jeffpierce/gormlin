@@ -23,4 +23,8 @@ type HostToolControl struct {
 	// NativeApproval consults the permission authority before the tier answers a
 	// provider approval. Nil means no authority is installed.
 	NativeApproval NativeApprovalHandler
+	// Deferral, when set, splits Definitions into always-loaded tools and tools
+	// loaded on demand through the host's tool_search. Nil means every
+	// definition is advertised (host_tools_deferral.go).
+	Deferral *ToolDeferral
 }

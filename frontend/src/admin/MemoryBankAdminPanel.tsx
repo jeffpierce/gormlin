@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { PALACE_MEMORY_MAX_CONTENT_BYTES } from '../bridge/palaceWire';
+import { PALACE_MEMORY_MAX_CONTENT_BYTES } from '../bridge/palaceConstants';
 import { displayMemoryDate, displayMemoryWriter, type MemoryBankController } from './useMemoryBankController';
 import type { MemorySemanticController } from './useMemorySemanticController';
 import type { MemoryIndexController } from './useMemoryIndexController';
@@ -10,7 +10,7 @@ import { MemoryRelationships } from './MemoryRelationships';
 import { MemoryGraphRecovery } from './MemoryGraphRecovery';
 import { MemoryRecall } from './MemoryRecall';
 import { MemoryGraphView } from './MemoryGraphView';
-import type { PalaceClient } from '../bridge/palaceRequests';
+import type { PalaceClient } from '../bridge/palaceClient';
 import { MemoryDatabaseCreate } from './MemoryDatabaseCreate';
 import { StatusIndicator } from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';

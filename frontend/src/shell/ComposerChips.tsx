@@ -5,9 +5,14 @@ import { sameRouteModelSelection, type RouteModelChoice } from './routeModelChoi
 import './ComposerBindingDetails.css';
 import './ComposerModelChoice.css';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { currentModelLineKeys, orderModelLines, splitModelChoices } from './modelLineGroups';
 import { effortLevelLabel, type EffortChoice } from '../bridge/modelCapabilities';
-import { ComposerModelChoiceRow } from './ComposerModelChoiceRow';
+import { ModelPickerList } from './ModelPickerList';
+import { ModelPickerControls } from './ModelPickerControls';
+import { arrangeModels, DEFAULT_PICKER_FILTERS, type PickerFilters } from './modelPickerOrder';
+import type { ModelPickerPrefsController } from './useModelPickerPrefs';
+
+/** No host connected: nothing is pinned or recent and nothing can be saved. */
+const NO_PICKER_PREFS: ModelPickerPrefsController = { pins: new Set(), recents: new Map(), error: '', pin: () => undefined, use: () => undefined };
 import { ComposerModelMenuFocus } from './composerModelMenuFocus';
 import { NO_EFFORT_VALUE, type ComposerChipState } from './composerChipState';
 import type { PermissionTier } from '../bridge/permissionTierProjection';
@@ -21,6 +26,8 @@ function hasChipValue(label: string): boolean {
   return trimmed !== '' && trimmed !== '—';
 }
 
+/** Rows rendered per page of the picker; larger catalogs grow by this on Show more. */
+const MODEL_PAGE = 80;
 const effortLabel = (option: EffortChoice): string => option.label ?? effortLevelLabel(option.value);
 /** Short chip words for a saved model the current route listing does not confirm. */
 function inventoryMark(status: ComposerModelOption['inventoryStatus'] | 'unchecked'): string | undefined {
@@ -145,7 +152,7 @@ export function AccessChip({ permission, defaultTier, disabled, error, errorId, 
   );
 }
 
-export function BindingChipSelect({ bindings, options = [], selectedBindingId, selectedRouteModel, preferredSelection = false, preferenceReason = '', disabled, loading = false, onFocus, onChange, onSetDefault, onOpenAdmin }: {
+export function BindingChipSelect({ bindings, options = [], selectedBindingId, selectedRouteModel, preferredSelection = false, preferenceReason = '', disabled, loading = false, onFocus, onChange, onSetDefault, onOpenAdmin, prefs: hostPrefs }: {
   readonly bindings: readonly ComposerBinding[];
   readonly options?: readonly ComposerModelOption[];
   readonly selectedBindingId: string;
@@ -158,6 +165,8 @@ export function BindingChipSelect({ bindings, options = [], selectedBindingId, s
   readonly onChange?: (optionKey: string) => void;
   readonly onSetDefault?: () => void;
   readonly onOpenAdmin?: () => void;
+  /** Host-held pins and recents; absent only where no host is connected. */
+  readonly prefs?: ModelPickerPrefsController;
 }) {
   const selectedOption = options.find((option) => selectedRouteModel && option.routeModel
     && sameRouteModelSelection(option.routeModel, selectedRouteModel)) ?? options.find((option) => selectedRouteModel && !option.routeModel
@@ -173,22 +182,27 @@ export function BindingChipSelect({ bindings, options = [], selectedBindingId, s
       : inventoryMark(selectedOption?.inventoryStatus ?? (selectedOption ? undefined : loading ? 'reading' : 'unchecked')) : undefined;
   const inventoryNote = inventory ? selectedOption?.modelNote ?? (loading ? 'Reading the selected route’s current models.' : 'The current route models have not been read yet.') : undefined;
   const [open, setOpen] = useState(false);
-  const [showMore, setShowMore] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(MODEL_PAGE);
+  const [query, setQuery] = useState('');
+  const [filters, setFilters] = useState<PickerFilters>(DEFAULT_PICKER_FILTERS);
+  const prefs = hostPrefs ?? NO_PICKER_PREFS;
+  const searchRef = useRef<HTMLInputElement | null>(null);
+  const searchOnOpen = useRef(true);
   const [focusRequest, setFocusRequest] = useState(0);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const restoringFocus = useRef(false);
   const optionRefs = useRef(new Map<string, HTMLButtonElement>());
   const menuFocus = useRef(new ComposerModelMenuFocus());
-  const choices = useMemo(() => orderModelLines(options), [options]);
-  const currentKeys = useMemo(() => currentModelLineKeys(choices), [choices]);
   const selectedKey = selectedOption?.key;
-  const { primary: primaryChoices, older: olderChoices } = useMemo(() => splitModelChoices(choices, currentKeys, selectedKey), [choices, currentKeys, selectedKey]);
-  const navigableChoices = useMemo(() => showMore ? [...primaryChoices, ...olderChoices] : primaryChoices, [olderChoices, primaryChoices, showMore]);
+  const arranged = useMemo(() => arrangeModels(options, { pins: prefs.pins, recents: prefs.recents, filters, query }), [options, prefs.pins, prefs.recents, filters, query]);
+  const shown = useMemo(() => arranged.entries.slice(0, visibleCount), [arranged, visibleCount]);
+  const navigableChoices = useMemo(() => shown.filter((entry) => !entry.disabledReason).map((entry) => entry.model), [shown]);
   const requestOptionFocus = (key: string | undefined) => { menuFocus.current.request(key ?? ''); setFocusRequest((value) => value + 1); };
   const begin = (edge: 'first' | 'last' | 'selected' = 'selected') => {
-    const key = edge === 'last' ? navigableChoices[navigableChoices.length - 1]?.key : edge === 'first' ? navigableChoices[0]?.key
-      : selectedOption?.key ?? navigableChoices[0]?.key;
-    requestOptionFocus(key); setOpen(true);
+    // Opening from the chip focuses the search box (see the effect below); End/ArrowUp land on the last row.
+    searchOnOpen.current = edge === 'selected';
+    if (edge !== 'selected') requestOptionFocus(edge === 'last' ? navigableChoices[navigableChoices.length - 1]?.key : navigableChoices[0]?.key);
+    setOpen(true);
   };
   const close = (returnFocus = false) => {
     menuFocus.current.cancel();
@@ -197,8 +211,13 @@ export function BindingChipSelect({ bindings, options = [], selectedBindingId, s
   };
   useEffect(() => {
     if (!open) { menuFocus.current.cancel(); return; }
-    menuFocus.current.flush(primaryChoices[0]?.key, (key) => optionRefs.current.get(key));
-  }, [focusRequest, primaryChoices, open]);
+    menuFocus.current.flush(navigableChoices[0]?.key, (key) => optionRefs.current.get(key));
+  }, [focusRequest, navigableChoices, open]);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (open && !wasOpen.current) { setQuery(''); setVisibleCount(MODEL_PAGE); if (searchOnOpen.current) searchRef.current?.focus(); }
+    wasOpen.current = open;
+  }, [open]);
   const move = (key: string, delta: number) => {
     const index = navigableChoices.findIndex((option) => option.key === key);
     const next = navigableChoices[(index + delta + navigableChoices.length) % navigableChoices.length];
@@ -209,21 +228,6 @@ export function BindingChipSelect({ bindings, options = [], selectedBindingId, s
     else if (event.key === 'Home' || event.key === 'End') { event.preventDefault(); begin(event.key === 'Home' ? 'first' : 'last'); }
     else if (event.key === 'Escape') { event.preventDefault(); close(true); }
   };
-  const renderChoices = (rows: readonly ComposerModelOption[], label: string) => <div role="group" aria-label={label}>
-    {Array.from(new Set(rows.map((option) => option.accountId))).map((accountId) => <div key={accountId} role="group"
-      aria-label={rows.find((option) => option.accountId === accountId)?.shortname ?? accountId}>
-      <div className="gormlinComposer__modelGroup">{rows.find((option) => option.accountId === accountId)?.shortname ?? accountId}</div>
-      {Array.from(new Set(rows.filter((option) => option.accountId === accountId).map((option) => option.routeId))).map((routeId) => <div key={routeId} role="group"
-        aria-label={rows.find((option) => option.accountId === accountId && option.routeId === routeId)?.routeLabel ?? routeId}>
-        <div className="gormlinComposer__modelRouteGroup">{rows.find((option) => option.accountId === accountId && option.routeId === routeId)?.routeLabel ?? routeId}</div>
-        {rows.filter((option) => option.accountId === accountId && option.routeId === routeId).map((option, _index, routeOptions) => <ComposerModelChoiceRow key={option.key}
-          option={option} selected={option.key === selectedOption?.key}
-          duplicateDisplayLabel={!!option.modelId && new Set(routeOptions.filter((candidate) => candidate.label === option.label).map((candidate) => candidate.modelId).filter(Boolean)).size > 1}
-          optionRef={(node) => { if (node) optionRefs.current.set(option.key, node); else optionRefs.current.delete(option.key); }}
-          onNavigate={optionKeyDown} onSelect={(_choice, key) => { onChange?.(key); close(true); }} />)}
-      </div>)}
-    </div>)}
-  </div>;
   return (
     <div className="gormlinComposer__chip gormlinComposer__chip--model gormlinComposer__bindingChip" onBlur={(event) => {
       if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
@@ -243,18 +247,24 @@ export function BindingChipSelect({ bindings, options = [], selectedBindingId, s
         <ChipChevron />
       </button>
       {open && <div className="gormlinComposer__modelMenu">
+        <ModelPickerControls query={query} onQuery={(value) => { setQuery(value); setVisibleCount(MODEL_PAGE); }} filters={filters}
+          onFilters={(next) => { setFilters(next); setVisibleCount(MODEL_PAGE); }} hidden={arranged.hiddenByFilters} searchRef={searchRef}
+          onSearchKeyDown={(event) => {
+            if (event.key === 'ArrowDown') { event.preventDefault(); requestOptionFocus(navigableChoices[0]?.key); }
+            else if (event.key === 'Escape') { event.preventDefault(); close(true); }
+          }} />
         {preferenceReason && <p className="gormlinComposer__modelEmpty" role="status">{preferenceReason}</p>}
-        {renderChoices(primaryChoices, 'Models')}
-        {olderChoices.length > 0 && <button type="button" className="gormlinComposer__modelAdmin target-size"
-          aria-expanded={showMore} onClick={() => setShowMore((value) => !value)}>
-          {showMore ? 'Fewer models' : `More models (${olderChoices.length})`}
-        </button>}
-        {showMore && olderChoices.length > 0 && renderChoices(olderChoices, 'More models')}
+        {prefs.error && <p className="gormlinComposer__modelEmpty" role="alert">{prefs.error}</p>}
+        <ModelPickerList entries={shown} selectedKey={selectedKey} pins={prefs.pins} optionRefs={optionRefs}
+          onNavigate={optionKeyDown} onTogglePin={prefs.pin}
+          onSelect={(choice, key) => { prefs.use(choice.account_id, choice.vendor_model_id); onChange?.(key); close(true); }} />
+        {arranged.entries.length > shown.length && <button type="button" className="gormlinComposer__modelAdmin target-size"
+          onClick={() => setVisibleCount((value) => value + MODEL_PAGE)}>Show more models ({arranged.entries.length - shown.length})</button>}
         {onSetDefault && selectedRouteModel && <button type="button" className="gormlinComposer__modelAdmin target-size"
           onClick={() => { onSetDefault(); close(true); }}>Use as default for new chats</button>}
         {/* Typed model IDs are not offered (AMENDMENTS: Model picker, L09). */}
-        {choices.length === 0 && <div className="gormlinComposer__modelEmpty" role="status">{loading ? 'Looking for models…' : 'No models observed'}</div>}
-        {onOpenAdmin && choices.length === 0 && !loading && <button type="button" className="gormlinComposer__modelAdmin target-size" onClick={onOpenAdmin}>Set up a provider in Admin</button>}
+        {options.length === 0 && <div className="gormlinComposer__modelEmpty" role="status">{loading ? 'Looking for models…' : 'No models observed'}</div>}
+        {onOpenAdmin && options.length === 0 && !loading && <button type="button" className="gormlinComposer__modelAdmin target-size" onClick={onOpenAdmin}>Set up a provider in Admin</button>}
       </div>}
     </div>
   );

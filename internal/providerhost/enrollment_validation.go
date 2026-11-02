@@ -30,7 +30,7 @@ func ValidateProviderRouteEnrollment(r seam.ProviderRouteEnrollment) error {
 	if len(mustJSON(r)) > maxEnrollmentBytes {
 		return enrollmentError(seam.CodeProtocolUnqualified, "enrollment_request_capacity")
 	}
-	legacy := seam.ProviderEnrollment{CommandID: r.CommandID, ExpectedRevision: r.ExpectedRevision, RouteTypeID: r.RouteTypeID, ExecutionMode: r.ExecutionMode, NativeExecutable: r.NativeExecutable, NativeInstallationPath: r.NativeInstallationPath, AccountID: r.AccountID, AccountLabel: r.AccountLabel, AccountPurpose: r.AccountPurpose, BillingLaneID: r.BillingLaneID, BillingLaneLabel: r.BillingLaneLabel, RouteInstanceID: r.RouteInstanceID, RouteLabel: r.RouteLabel, CredentialSourceID: r.CredentialSourceID, CredentialSourceKind: r.CredentialSourceKind, CredentialReferenceID: r.CredentialReferenceID, BaseURL: r.BaseURL, EnvironmentName: r.EnvironmentName, LocalOnly: r.LocalOnly}
+	legacy := seam.ProviderEnrollment{CommandID: r.CommandID, ExpectedRevision: r.ExpectedRevision, RouteTypeID: r.RouteTypeID, ExecutionMode: r.ExecutionMode, NativeExecutable: r.NativeExecutable, NativeInstallationPath: r.NativeInstallationPath, AccountID: r.AccountID, AccountLabel: r.AccountLabel, AccountPurpose: r.AccountPurpose, BillingLaneID: r.BillingLaneID, BillingLaneLabel: r.BillingLaneLabel, RouteInstanceID: r.RouteInstanceID, RouteLabel: r.RouteLabel, CredentialSourceID: r.CredentialSourceID, CredentialSourceKind: r.CredentialSourceKind, CredentialReferenceID: r.CredentialReferenceID, BaseURL: r.BaseURL, EnvironmentName: r.EnvironmentName, LocalOnly: r.LocalOnly, RouteSettings: r.RouteSettings}
 	return validateEnrollment(legacy, false)
 }
 
@@ -59,6 +59,9 @@ func validateEnrollment(r seam.ProviderEnrollment, requireModel bool) error {
 			return enrollmentError(seam.CodeProtocolUnqualified, "enrollment_request_invalid")
 		}
 	}
+	if len(r.RouteSettings) > 0 && r.RouteTypeID != providerconfig.RouteTypeOpenAICompatHTTP && r.RouteTypeID != "openai.compat.http" {
+		return enrollmentError(seam.CodeProtocolUnqualified, "enrollment_route_settings_unexpected")
+	}
 	if len(r.BaseURL) == 0 || len(r.BaseURL) > maxEnrollmentURL || !utf8.ValidString(r.BaseURL) || strings.IndexFunc(r.BaseURL, unicode.IsControl) >= 0 {
 		return enrollmentError(seam.CodeProtocolUnqualified, "enrollment_request_invalid")
 	}
@@ -83,6 +86,10 @@ func validateEnrollment(r seam.ProviderEnrollment, requireModel bool) error {
 			return enrollmentError(seam.CodeProtocolUnqualified, "enrollment_installation_path_invalid")
 		}
 	}
+	compat := route.descriptor.ID == providerconfig.RouteTypeOpenAICompatHTTP
+	if err := validateCompatRouteSettings(compat, r); err != nil {
+		return err
+	}
 	settings, err := json.Marshal(struct {
 		SchemaVersion      int    `json:"schema_version"`
 		BaseURL            string `json:"base_url"`
@@ -96,6 +103,10 @@ func validateEnrollment(r seam.ProviderEnrollment, requireModel bool) error {
 		return enrollmentError(seam.CodeProtocolUnqualified, "enrollment_endpoint_invalid")
 	}
 	pathAllowed := u.Path == "" || u.Path == "/"
+	if compat {
+		// The compat base URL is stored exactly; its path is part of the host.
+		pathAllowed = true
+	}
 	if route.native {
 		// The subscription observer's fixed locator includes /v1. It is not
 		// an arbitrary HTTP endpoint or permission to admit other URL paths.
@@ -117,7 +128,7 @@ func validateEnrollment(r seam.ProviderEnrollment, requireModel bool) error {
 		if r.EnvironmentName != "" || r.LocalOnly {
 			return enrollmentError(seam.CodeProtocolUnqualified, "enrollment_source_invalid")
 		}
-		if strings.TrimRight(r.BaseURL, "/") != enrollmentFixedOrigin(route) {
+		if !compat && strings.TrimRight(r.BaseURL, "/") != enrollmentFixedOrigin(route) {
 			return enrollmentError(seam.CodeProtocolUnqualified, "enrollment_endpoint_invalid")
 		}
 	} else {

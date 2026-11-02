@@ -128,7 +128,7 @@ func routeEnrollmentLegacy(r seam.ProviderRouteEnrollment) seam.ProviderEnrollme
 	return seam.ProviderEnrollment{CommandID: r.CommandID, ExpectedRevision: r.ExpectedRevision, RouteTypeID: r.RouteTypeID, ExecutionMode: r.ExecutionMode, NativeExecutable: r.NativeExecutable, NativeInstallationPath: r.NativeInstallationPath,
 		AccountID: r.AccountID, AccountLabel: r.AccountLabel, AccountPurpose: r.AccountPurpose, BillingLaneID: r.BillingLaneID, BillingLaneLabel: r.BillingLaneLabel,
 		RouteInstanceID: r.RouteInstanceID, RouteLabel: r.RouteLabel, CredentialSourceID: r.CredentialSourceID, CredentialSourceKind: r.CredentialSourceKind,
-		CredentialReferenceID: r.CredentialReferenceID, BaseURL: r.BaseURL, EnvironmentName: r.EnvironmentName, LocalOnly: r.LocalOnly}
+		CredentialReferenceID: r.CredentialReferenceID, BaseURL: r.BaseURL, EnvironmentName: r.EnvironmentName, LocalOnly: r.LocalOnly, RouteSettings: r.RouteSettings}
 }
 
 func (a *EnrollmentAdmin) prepareRouteEnrollmentCommand(ctx context.Context, snapshot config.Snapshot, request seam.ProviderRouteEnrollment, endpoint seam.SurfaceEndpoint) (provideractivation.ProviderCommand, error) {

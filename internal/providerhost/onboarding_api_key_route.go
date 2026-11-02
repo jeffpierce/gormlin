@@ -2,6 +2,7 @@ package providerhost
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"syscall"
@@ -22,13 +23,28 @@ func NewAPIKeyConnector(db *homes.Homes, authority *config.Authority, resources 
 		base, baseOK := apiKeyBase(route)
 		kind := apiKeyEnrollmentSourceKind(request.Provider)
 		out := seam.APIKeyConnectReply{SchemaVersion: seam.OnboardingAPIKeySchema, CommandID: request.CommandID, AccountID: request.AccountID, BillingLaneID: request.BillingLaneID, RouteInstanceID: request.RouteInstanceID, CredentialReferenceID: request.CredentialReferenceID, CredentialSourceID: request.CredentialSourceID, Provider: request.Provider, RouteTypeID: route, Models: []seam.ProviderModel{}, Status: "failed"}
+		var routeSettings json.RawMessage
+		if (request.Compat != nil) != (request.Provider == seam.APIKeyProviderOpenAICompat) {
+			return out, apiKeyRefusal(seam.CodeProtocolUnqualified, "compat_registration_mismatch", seam.RefusalTargetNotFound)
+		}
+		if request.Provider == seam.APIKeyProviderOpenAICompat {
+			settings, err := compatConnectSettings(request.Compat)
+			if err != nil {
+				return out, err
+			}
+			base, baseOK, routeSettings = settings.BaseURL, true, compatSettingsJSON(settings)
+			list = compatConnectList(settings, secret, admin.log, request.CommandID)
+			admin.log.Info("openai-compat connect admitted", "module", "providerhost", "receipt", true, "command_id", request.CommandID,
+				"account_id", request.AccountID, "display_name", settings.DisplayName, "host_kind", settings.HostKind,
+				"price_source", settings.PriceSource, "dialect", compatdialectSummary(settings.Dialect))
+		}
 		if !ok || !baseOK || !protectedSourceWired(route, kind) {
 			return out, apiKeyRefusal(seam.CodeProtocolUnqualified, "api_key_provider_unregistered", seam.RefusalTargetNotFound)
 		}
 		if err := admin.refuseDuplicateAPIKey(ctx, request.Provider, route, request.CredentialSourceID, request.AccountID, request.CommandID, secret); err != nil {
 			return out, err
 		}
-		enrollment := seam.ProviderRouteEnrollment{CommandID: request.CommandID, RouteTypeID: route, ExecutionMode: seam.ExecutionModeOrdinary, AccountID: request.AccountID, AccountLabel: request.AccountLabel, AccountPurpose: request.AccountPurpose, BillingLaneID: request.BillingLaneID, BillingLaneLabel: request.BillingLaneLabel, RouteInstanceID: request.RouteInstanceID, RouteLabel: request.RouteLabel, CredentialSourceID: request.CredentialSourceID, CredentialSourceKind: kind, CredentialReferenceID: request.CredentialReferenceID, BaseURL: base}
+		enrollment := seam.ProviderRouteEnrollment{CommandID: request.CommandID, RouteTypeID: route, ExecutionMode: seam.ExecutionModeOrdinary, AccountID: request.AccountID, AccountLabel: request.AccountLabel, AccountPurpose: request.AccountPurpose, BillingLaneID: request.BillingLaneID, BillingLaneLabel: request.BillingLaneLabel, RouteInstanceID: request.RouteInstanceID, RouteLabel: request.RouteLabel, CredentialSourceID: request.CredentialSourceID, CredentialSourceKind: kind, CredentialReferenceID: request.CredentialReferenceID, BaseURL: base, RouteSettings: routeSettings}
 		inventory := seam.APIKeyInventory{Models: []seam.ProviderModel{}, Cause: "inventory_not_observed"}
 		before := func(op context.Context) error {
 			if resources == nil || resources.ProtectedMaterial == nil {

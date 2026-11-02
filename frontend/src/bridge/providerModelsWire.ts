@@ -1,4 +1,4 @@
-import type { ModelCapabilities } from './modelCapabilities';
+import type { ModelCapabilities, ModelListedPrice } from './modelCapabilities';
 
 export const MODEL_READ = 'gormlin.provider.models.read.v1' as const;
 export const MODEL_REFRESH = 'gormlin.provider.models.refresh.v1' as const;
@@ -19,6 +19,7 @@ export interface DiscoveredModel {
   /** Provider catalog object creation time; distinct from a release date. */
   readonly created_at?: string;
   readonly lifecycle?: string;
+  readonly listed_price?: ModelListedPrice;
 }
 export interface ModelObservation {
   readonly observation_id: string; readonly started_at: string; readonly finished_at?: string;

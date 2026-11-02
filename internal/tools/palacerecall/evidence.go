@@ -88,8 +88,8 @@ func candidateEvidenceOfItem(item seam.PalaceRecallItem) candidateEvidence {
 		Rank:           item.Rank,
 		MemoryID:       item.Memory.ID,
 		Database:       item.Database,
-		Arm:            seam.PalaceRecallArmOfGateReason(item.GateReasonCode),
-		GateReasonCode: item.GateReasonCode,
+		Arm:            seam.PalaceRecallArmOfGateReason(seam.PalaceRecallGate(string(item.GateReasonCode))),
+		GateReasonCode: string(item.GateReasonCode),
 	}
 	if item.Evidence != nil && len(item.Evidence.BM25FMatchedFields) > 0 {
 		// Copied: the page item belongs to the caller of the service, and this

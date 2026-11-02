@@ -23,27 +23,16 @@ func controlError(err error, valid bool) error {
 	}
 	return &ControlError{Cause: err, Validated: valid}
 }
-func matches(s seam.BrowserOwnership, action string, revision uint64, operation seam.OpaqueID) bool {
-	expected := seam.OpaqueID("")
-	if s.Owner != nil {
-		expected = s.Owner.OperationID
-	}
-	if action == "resume_agent" && s.PreviousOwner != nil {
-		expected = s.PreviousOwner.OperationID
-	}
-	return revision == s.Revision && operation == expected
-}
 
 // Control admits an operator command from any registered ownership principal's
 // exact stamped endpoint incarnation. Takeover and Stop resolve current state
-// under the owner lock; the caller's displayed coordinates are observations,
-// never a reason to refuse operator intervention. Handback still names the
-// exact displaced operation, so it cannot revive a different run.
-func (a *Authority) Control(action string, revision uint64, operation seam.OpaqueID, caller seam.SurfaceEndpoint, onResolved ...func(seam.OpaqueID)) error {
+// under the owner lock; the operator's click is never refused because the
+// displayed owner moved. Handback resumes the displaced operation recorded in
+// the live state, so it cannot revive a different run.
+func (a *Authority) Control(action string, caller seam.SurfaceEndpoint, onResolved ...func(seam.OpaqueID)) error {
 	a.log.Info("browser ownership control admitted", "module", "browser", "action", action,
 		"endpoint_id", caller.EndpointID,
-		"target_id", a.target, "generation", a.generation, "expected_owner_revision", revision,
-		"expected_owner_operation_id", operation)
+		"target_id", a.target, "generation", a.generation)
 	if action == "take_wheel" || action == "stop_agent" {
 		// Priority intervention never waits for a serial native/receipt operation. It
 		// invalidates queued guards first; restoration is separately serialized.
@@ -67,7 +56,6 @@ func (a *Authority) Control(action string, revision uint64, operation seam.Opaqu
 		a.mu.Unlock()
 		a.log.Info("browser ownership intervention resolved", "module", "browser", "action", action,
 			"target_id", a.target, "generation", a.generation,
-			"displayed_owner_revision", revision, "displayed_operation_id", operation,
 			"resolved_owner_revision", before.Revision, "resolved_operation_id", resolvedOperation,
 			"revision", s.Revision)
 		// Stop can cancel the captured current message immediately after revocation,
@@ -84,10 +72,6 @@ func (a *Authority) Control(action string, revision uint64, operation seam.Opaqu
 	defer a.leave()
 	a.mu.Lock()
 	before := clone(a.state)
-	if !matches(before, action, revision, operation) {
-		a.mu.Unlock()
-		return controlError(fmt.Errorf("browser ownership: stale_owner"), false)
-	}
 	s := clone(before)
 	switch action {
 	case "allow_agent":

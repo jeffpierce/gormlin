@@ -102,6 +102,7 @@ const (
 	providerOllamaLocal
 	providerOpenAIAPI
 	providerAnthropicAPI
+	providerOpenAICompat
 )
 
 func resolveProviderKey(ctx context.Context, source credentialauthority.SourceRecord, kind string, provider providerKind, logger *slog.Logger) (credentialauthority.ObservedCredential, error) {

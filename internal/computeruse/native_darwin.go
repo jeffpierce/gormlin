@@ -33,6 +33,9 @@ func ExecuteNative(req Request) Response {
 	if err := json.Unmarshal([]byte(C.GoString(output)), &response); err != nil {
 		return Response{Cause: "native_response_invalid", Message: errors.New("macOS native helper returned an invalid response").Error()}
 	}
+	if isWindowManagement(req.Action) {
+		return FinishWindowAction(req, response)
+	}
 	if response.OK && mayHaveEffect(req.Action) {
 		response.EffectPossible = true
 	}

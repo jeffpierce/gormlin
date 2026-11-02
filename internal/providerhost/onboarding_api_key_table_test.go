@@ -23,6 +23,18 @@ func TestAPIKeyRouteAndBase(t *testing.T) {
 		seam.APIKeyProviderAnthropicSubscriptionToken: {providerconfig.RouteTypeAnthropicSubscriptionMessages, "https://api.anthropic.com"},
 	}
 	for _, provider := range seam.AllAPIKeyProviders() {
+		if provider == seam.APIKeyProviderOpenAICompat {
+			// The compat route has no fixed origin: the operator names the host,
+			// so nothing may guess one.
+			route, ok := apiKeyRoute(provider)
+			if !ok || route != providerconfig.RouteTypeOpenAICompatHTTP {
+				t.Fatalf("compat provider resolved route %q ok=%v", route, ok)
+			}
+			if base, baseOK := apiKeyBase(route); baseOK || base != "" {
+				t.Fatalf("compat route resolved a fixed origin %q", base)
+			}
+			continue
+		}
 		expected, known := want[provider]
 		if !known {
 			t.Fatalf("provider %q is in the closed set but this table has no row for it", provider)

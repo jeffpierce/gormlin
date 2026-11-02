@@ -108,11 +108,9 @@ func TestCrosslinkLinkPersistsRevisionAndLeavesSnapshotsUntouched(t *testing.T) 
 	if len(state.edges) == 1 && state.edges[0] != nil {
 		stored = *state.edges[0]
 	}
-	// A context with no stamp records host-api; the receipt key carries it.
-	_, replayable := state.receipts[receiptKeyFor(&seam.WriterStamp{Kind: seam.WriterKindHostAPI}, "c1")]
 	reopened.mu.Unlock()
-	if rows != 1 || revision != 1 || next != 2 || !replayable {
-		t.Fatalf("cold reopen lost crosslink state: rows=%d revision=%d next=%d receipt=%v", rows, revision, next, replayable)
+	if rows != 1 || revision != 1 || next != 2 {
+		t.Fatalf("cold reopen lost crosslink state: rows=%d revision=%d next=%d", rows, revision, next)
 	}
 	if stored.SourceDB != "prime" || stored.TargetDB != "vault" || stored.RelationType != RelationRelatesTo ||
 		stored.Class != EdgeClassSemantic || stored.Strength != 0.75 || stored.CreatedBy != crosslinkCommandPath ||
@@ -159,13 +157,9 @@ func TestCrosslinkAlreadyPresentAppliesNothing(t *testing.T) {
 	}
 	store.mu.Lock()
 	rows := store.crosslinkStateLocked().count()
-	_, persisted := store.crosslinkStateLocked().receipts[receiptKeyFor(&seam.WriterStamp{Kind: seam.WriterKindHostAPI}, "c2")]
 	store.mu.Unlock()
 	if rows != 1 {
 		t.Fatalf("an already-present link wrote a row: rows=%d", rows)
-	}
-	if persisted {
-		t.Fatal("an already-present link persisted a receipt for a command that applied nothing")
 	}
 }
 

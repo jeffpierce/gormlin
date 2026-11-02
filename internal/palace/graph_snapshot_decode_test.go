@@ -101,7 +101,7 @@ func TestGraphQueryOpensUnsignedLegacySnapshotWithoutRewrite(t *testing.T) {
 		t.Fatalf("unexpected graph page: %+v", page)
 	}
 	engine := store.engines["legacy"]
-	if engine == nil || len(engine.BrowserImports) != 1 || len(engine.InstructionSnapshots) != 1 || len(engine.MemoryReceipts) != 1 || len(engine.EmbeddingReceipts) != 1 || len(engine.IndexRuns) != 1 || len(engine.IndexReceipts) != 1 {
+	if engine == nil || len(engine.BrowserImports) != 1 || len(engine.InstructionSnapshots) != 1 || len(engine.EmbeddingReceipts) != 1 || len(engine.IndexRuns) != 1 || len(engine.IndexReceipts) != 1 {
 		t.Fatalf("snapshot maps were not preserved: %+v", engine)
 	}
 	if engine.PersistenceLineageID != legacy.PersistenceLineageID || engine.AppliedWALSequence != legacy.AppliedWALSequence {
@@ -109,7 +109,6 @@ func TestGraphQueryOpensUnsignedLegacySnapshotWithoutRewrite(t *testing.T) {
 	}
 	if !reflect.DeepEqual(engine.BrowserImports, legacy.BrowserImports) ||
 		!reflect.DeepEqual(engine.InstructionSnapshots, legacy.InstructionSnapshots) ||
-		!reflect.DeepEqual(engine.MemoryReceipts, legacy.MemoryReceipts) ||
 		!reflect.DeepEqual(engine.EmbeddingReceipts, legacy.EmbeddingReceipts) ||
 		!reflect.DeepEqual(engine.IndexRuns, legacy.IndexRuns) ||
 		!reflect.DeepEqual(engine.IndexReceipts, legacy.IndexReceipts) {

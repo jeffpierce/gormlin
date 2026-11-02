@@ -42,7 +42,6 @@ package main
 import (
 	"log/slog"
 
-	"github.com/jeffpierce/gormlin/internal/bridge"
 	palacestore "github.com/jeffpierce/gormlin/internal/palace"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -115,23 +114,14 @@ func composePalaceSurfaces(registry *tools.Registry, palace *palacestore.Store, 
 // logPalaceCrosslinkReceipt is the receipt an operator reads to know this host can
 // answer a crosslink query, follow one across an explicitly named scope, edit one,
 // and read or walk a graph neighborhood — without reading source.
-//
-// deps is the bridge dependency set this host actually built, or nil when it built
-// none (the headless path has no bridge at all). bridge_routes_mounted is computed
-// from it rather than asserted, because "the routes exist in the binary" and "this
-// host's bridge can reach the services behind them" are different facts and only
-// the second one is worth a receipt.
-func logPalaceCrosslinkReceipt(out palaceSurfaces, deps *bridge.Deps, log *slog.Logger) {
+func logPalaceCrosslinkReceipt(out palaceSurfaces, log *slog.Logger) {
 	if log == nil {
 		log = slog.Default()
 	}
-	bridgeRoutes := deps != nil && deps.PalaceCrosslink != nil &&
-		deps.PalaceCrosslinkMutation != nil && deps.PalaceGraphContext != nil
 	log.Info("palace crosslink receipt", "module", string(seam.ModulePalaceCrosslink), "receipt", true,
 		"stage", "crosslink-wiring", "query_wired", out.crosslink != nil,
 		"mutation_wired", out.crosslinkOut != nil, "graph_context_wired", out.graphContext != nil,
 		"tool_family", toolspalacecrosslink.FamilyName+","+toolspalacegraph.FamilyName,
 		"agent_registry_mounted", out.agentRegistryMounted,
-		"graph_context_mounted", out.graphContextMounted,
-		"bridge_routes_mounted", bridgeRoutes, "bridge_present", deps != nil)
+		"graph_context_mounted", out.graphContextMounted)
 }

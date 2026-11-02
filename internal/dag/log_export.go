@@ -46,16 +46,15 @@ func (s *Store) ExportDAGLog(ctx context.Context, command seam.DAGLogExportComma
 	stage := "validate"
 	defer func() {
 		if err != nil {
-			s.log.Warn("DAG transition-log export refused", "module", "dag", "command_id", command.CommandID, "run_id", command.RunID, "run_revision", command.ExpectedRunRevision, "phase", stage, "cause", logExportCause(err), "duration_ms", time.Since(started).Milliseconds())
+			s.log.Warn("DAG transition-log export refused", "module", "dag", "command_id", command.CommandID, "run_id", command.RunID, "phase", stage, "cause", logExportCause(err), "duration_ms", time.Since(started).Milliseconds())
 		}
 	}()
-	if command.CommandID == "" || command.RunID == "" || command.ExpectedRunRevision < 1 {
-		return out, invalid("log_export_shape", "Transition-log export requires a command, run, and positive run revision.")
+	if command.CommandID == "" || command.RunID == "" {
+		return out, invalid("log_export_shape", "Transition-log export requires a command and a run.")
 	}
 	if s.objects == nil {
 		return out, typed(seam.CodeRouteUnavailable, seam.PhaseValidation, "log_export_objects_unavailable", "Transition-log export storage is unavailable.")
 	}
-	stage = "qualify"
 	stage = "capture"
 	doc, err := s.captureLogDocument(command)
 	if err != nil {

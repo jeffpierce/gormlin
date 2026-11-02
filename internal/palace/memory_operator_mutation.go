@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -32,7 +31,7 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 	}()
 	engine, err := s.readExistingEngineLocked(in.Database)
 	if err != nil {
-		s.memoryDiagnostic("error", in.CommandID, in.Database, in.Action, in.Memory.ID, "", "", "unavailable", err.Error())
+		s.memoryDiagnostic("error", in.CommandID, in.Database, string(in.Action), in.Memory.ID, "", "", "unavailable", err.Error())
 		return seam.PalaceMemoryReceipt{}, memoryError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetryExplicitPolicyOnly, "The named Palace database is unavailable.", "snapshot_unavailable")
 	}
 	if err := memoryContext(ctx); err != nil {
@@ -52,7 +51,7 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 	if err != nil {
 		var stale seam.TypedError
 		if errors.As(err, &stale) {
-			s.memoryDiagnostic("error", in.CommandID, in.Database, in.Action, in.Memory.ID, in.ExpectedUpdatedAt, "", "rejected", string(stale.Code))
+			s.memoryDiagnostic("error", in.CommandID, in.Database, string(in.Action), in.Memory.ID, in.ExpectedUpdatedAt, "", "rejected", string(stale.Code))
 		}
 		return seam.PalaceMemoryReceipt{}, err
 	}
@@ -61,75 +60,29 @@ func (s *Store) MutateMemory(ctx context.Context, in seam.PalaceMemoryMutation) 
 	} else {
 		delete(candidate.AutoEmbeds, result.ID)
 	}
-	receipt := memoryMutationReceipt{CommandID: in.CommandID, Database: in.Database, Action: in.Action, SavedAt: now.Format(time.RFC3339Nano), Memory: detached(result), Writer: stampPtr(writer)}
-	if candidate.MemoryReceipts == nil {
-		candidate.MemoryReceipts = map[string]memoryMutationReceipt{}
-	}
-	receiptKey := memoryReceiptKey(receipt)
-	candidate.MemoryReceipts[receiptKey] = receipt
-	// contracts/catalog/command-receipt-retention.v1.md bounds the MemoryReceipts
-	// family (one map, one family — ruling 42's neighbor rule for the four
-	// receipt maps beside MaintenanceReceipts) inside this same cloned snapshot,
-	// so eviction is persisted by the one flush below and never a separate sweep
-	// or a read-path side effect. maintenanceReceiptBound/Floor are
-	// maintenance_receipts.go's numbers for that one contract; retention is one
-	// rule for every family and reuses them rather than restating 256/24h here.
-	retention := evictMemoryReceipts(candidate.MemoryReceipts, receiptKey, now)
+	receipt := memoryMutationReceipt{CommandID: in.CommandID, Database: in.Database, Action: string(in.Action), SavedAt: now.Format(time.RFC3339Nano), Memory: detached(result), Writer: stampPtr(writer)}
 	if err := memoryContext(ctx); err != nil {
 		return seam.PalaceMemoryReceipt{}, err
 	}
-	frame := journalFrame{Action: in.Action, Memory: detached(result), MemoryOperator: true,
-		Receipt: &receipt, EvictedReceipts: missingReceiptKeys(engine.MemoryReceipts, candidate.MemoryReceipts)}
+	frame := journalFrame{Action: string(in.Action), Memory: detached(result), MemoryOperator: true, CommandID: in.CommandID}
 	if in.Action == "save" {
 		job := candidate.AutoEmbeds[result.ID]
 		frame.AutoEmbed = &job
 	}
 	if err := s.appendMemoryJournalLocked(in.Database, engine, candidate, frame); err != nil {
-		s.memoryDiagnostic("error", in.CommandID, in.Database, in.Action, result.ID, in.ExpectedUpdatedAt, "", "failed", err.Error())
+		s.memoryDiagnostic("error", in.CommandID, in.Database, string(in.Action), result.ID, in.ExpectedUpdatedAt, "", "failed", err.Error())
 		return seam.PalaceMemoryReceipt{}, memoryError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetryReconcileFirst, "The memory change could not be persisted.", "journal_append_failed")
 	}
-	s.memoryDiagnostic("info", in.CommandID, in.Database, in.Action, result.ID, in.ExpectedUpdatedAt, result.UpdatedAt.UTC().Format(time.RFC3339Nano), "applied", "journal_persisted")
-	s.writerDecision("memory_"+in.Action, in.Database, in.CommandID, writer)
-	s.memoryReceiptRetention(in.CommandID, in.Database, in.Action, retention)
+	s.memoryDiagnostic("info", in.CommandID, in.Database, string(in.Action), result.ID, in.ExpectedUpdatedAt, result.UpdatedAt.UTC().Format(time.RFC3339Nano), "applied", "journal_persisted")
+	s.writerDecision("memory_"+string(in.Action), in.Database, in.CommandID, writer)
 	out := s.memoryReceiptWire(receipt)
-	out.EmbeddingState, out.EmbeddingCause = autoEmbedReceiptState(candidate, receipt)
+	embeddingState, embeddingCause := autoEmbedReceiptState(candidate, receipt)
+	out.EmbeddingState, out.EmbeddingCause = seam.PalaceEmbeddingState(embeddingState), embeddingCause
 	wake = in.Action == "save"
 	if wake {
 		s.semanticDiagnostic("info", "palace automatic embedding admission", "action", "auto_embed_queue", "command_id", in.CommandID, "database", in.Database, "memory_id", result.ID, "updated_at", out.Memory.UpdatedAt, "outcome", "queued")
 	}
 	return out, nil
-}
-
-func missingReceiptKeys(before, after map[string]memoryMutationReceipt) []string {
-	removed := make([]string, 0)
-	for key := range before {
-		if _, retained := after[key]; !retained {
-			removed = append(removed, key)
-		}
-	}
-	sort.Strings(removed)
-	return removed
-}
-
-// memoryReceiptRetention records what contracts/catalog/command-receipt-retention.v1.md's
-// bound and floor did to the MemoryReceipts family inside the same
-// clone-flush write that wrote the receipt: at most 256 receipts,
-// nothing inside the 24-hour floor evicted, ascending SavedAt then ascending
-// command id, the command in progress never eligible. A family driven past
-// its bound entirely within the floor keeps every receipt and reports the
-// overflow instead of forcing an eviction that would turn a lost-reply retry
-// into a duplicate write (an evicted create has no prior version to replay
-// against).
-func (s *Store) memoryReceiptRetention(commandID, database, action string, out memoryReceiptEvictionOutcome) {
-	cause, level := "receipt_recorded", "info"
-	if out.overflow {
-		cause, level = "receipt_family_overflow", "error"
-	}
-	s.semanticDiagnostic(level, "palace memory receipt retention", "action", "memory_receipts_retention",
-		"command_id", commandID, "database", database, "memory_action", action, "cause", cause,
-		"population_before", out.populationBefore, "population_after", out.populationAfter,
-		"evicted", out.evicted, "inside_floor", out.insideFloor, "oldest_retained", out.oldestRetained,
-		"bound", maintenanceReceiptBound, "overflow", out.overflow)
 }
 
 func saveMemoryCandidate(engine *snapshotData, in seam.PalaceMemory, expected string, now time.Time, writer seam.WriterStamp) (Memory, error) {
@@ -230,7 +183,7 @@ func filterEdges(edges []*Edge, id int64, target bool) []*Edge {
 }
 
 func (s *Store) memoryReceiptWire(in memoryMutationReceipt) seam.PalaceMemoryReceipt {
-	return seam.PalaceMemoryReceipt{CommandID: in.CommandID, Database: in.Database, Action: in.Action,
+	return seam.PalaceMemoryReceipt{CommandID: in.CommandID, Database: in.Database, Action: seam.PalaceMemoryAction(in.Action),
 		Memory: s.memoryToWire(detached(in.Memory)), SavedAt: in.SavedAt, WrittenBy: s.writtenBy(in.Writer)}
 }
 

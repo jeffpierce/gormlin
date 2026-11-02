@@ -51,13 +51,13 @@ func (s *Store) ReadConversationModelChoice(ctx context.Context, endpoint seam.S
 	if _, err := readCoordinate(ctx, conversationID); err != nil {
 		return seam.ConversationModelChoice{}, err
 	}
-	return readModelChoice(ctx, "", conversationID, agentPreference, s.log)
+	return readModelChoice(ctx, conversationID, agentPreference, s.log)
 }
 
 // readModelChoice resolves the conversation's model by precedence: its own
 // saved fact line, the agent preference, the settings default, then the route
 // last used from this GUI.
-func readModelChoice(ctx context.Context, principalID, conversationID seam.OpaqueID, agentPreference *seam.RouteModelIntent, log *slog.Logger) (seam.ConversationModelChoice, error) {
+func readModelChoice(ctx context.Context, conversationID seam.OpaqueID, agentPreference *seam.RouteModelIntent, log *slog.Logger) (seam.ConversationModelChoice, error) {
 	out := seam.ConversationModelChoice{ConversationID: conversationID, Source: "none"}
 	saved, found, err := loadConversationChoice(ctx, conversationID)
 	if err != nil {
@@ -78,13 +78,10 @@ func readModelChoice(ctx context.Context, principalID, conversationID seam.Opaqu
 		out.RouteModel, out.Source = choice, "global_default"
 		return out, nil
 	}
-	choice, err := lastUsedRouteModel(ctx, principalID, log)
-	if err != nil {
-		return out, err
-	}
-	if choice != nil {
-		out.RouteModel, out.Source = choice, "last_used"
-	}
+	// ADR-0001 forbids "most recently used" as a selection algorithm: with no
+	// saved, agent, or default selection the choice stays empty (source
+	// "none") and the composer asks the operator to choose before sending.
+	log.Info("conversation.model_choice.unselected", "module", "conversation", "conversation_id", conversationID, "reason", "no_saved_agent_or_default_selection")
 	return out, nil
 }
 

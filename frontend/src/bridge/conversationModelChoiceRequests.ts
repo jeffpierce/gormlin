@@ -15,7 +15,7 @@ export interface ConversationModelChoice {
   readonly inherited_effort: string;
   readonly inherited_effort_source: 'agent' | 'admin';
   readonly revision: number;
-  readonly source: 'saved' | 'agent_preference' | 'global_default' | 'last_used' | 'none';
+  readonly source: 'saved' | 'agent_preference' | 'global_default' | 'none';
 }
 
 export interface ConversationModelDefault {
@@ -50,7 +50,7 @@ export function parseConversationModelChoice(value: unknown, expectedConversatio
   if (!nonempty(raw.conversation_id) || (expectedConversationID && raw.conversation_id !== expectedConversationID)
     || typeof raw.effort !== 'string' || typeof raw.effort_override !== 'string'
     || !['chat', 'agent', 'admin'].includes(String(raw.effort_source)) || !revision(raw.revision)
-    || !['saved', 'agent_preference', 'global_default', 'last_used', 'none'].includes(String(source))
+    || !['saved', 'agent_preference', 'global_default', 'none'].includes(String(source))
     || ((source === 'none') !== (choice === null))) {
     throw new Error('The host returned an incomplete conversation model choice.');
   }

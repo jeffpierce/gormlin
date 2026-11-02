@@ -10,7 +10,7 @@ export interface ReviewFile {
 interface ReviewProposalBase {
   readonly supersedes_proposal_id?: string;
   readonly proposal_id: string; readonly run_id: string; readonly intent: string;
-  readonly state: 'proposed' | 'changes_requested' | 'approved' | 'landing' | 'landed' | 'partially_landed' | 'failed' | 'interrupted' | 'revert_queued' | 'reverting' | 'reverted' | 'partially_reverted' | 'revert_interrupted';
+  readonly state: 'proposed' | 'changes_requested' | 'rejected' | 'approved' | 'landing' | 'landed' | 'partially_landed' | 'failed' | 'interrupted' | 'revert_queued' | 'reverting' | 'reverted' | 'partially_reverted' | 'revert_interrupted';
   readonly revision: number; readonly created_at: string; readonly digest: string;
 }
 export interface WorkerReviewProposal extends ReviewProposalBase {
@@ -50,7 +50,7 @@ export interface ReviewReply {
 }
 export interface ReviewCommand {
   readonly command_id: string; readonly proposal_id: string; readonly revision: number;
-  readonly digest: string; readonly action: 'approve' | 'request_changes' | 'open_editor' | 'reconcile' | 'repair_index' | 'revert' | 'reconcile_revert' | 'repair_revert'; readonly path?: string; readonly location_id?: string; readonly feedback?: string;
+  readonly digest: string; readonly action: 'approve' | 'request_changes' | 'reject' | 'open_editor' | 'reconcile' | 'repair_index' | 'revert' | 'reconcile_revert' | 'repair_revert'; readonly path?: string; readonly location_id?: string; readonly feedback?: string; readonly reason?: string;
 }
 export interface ReviewActionReceipt {
   readonly repository_results?: readonly ReviewRepositoryResult[];

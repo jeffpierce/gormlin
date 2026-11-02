@@ -13,6 +13,7 @@ type LandingReceipt struct {
 	Commit       string `json:"commit"`
 	Ref          string `json:"ref"`
 	IndexApplied bool   `json:"index_applied"`
+	MergeCommit  string `json:"merge_commit,omitempty"` // worktree changesets: the merge onto the base branch
 }
 
 // LandWithCoAuthors commits only retained approved bytes through a private Git

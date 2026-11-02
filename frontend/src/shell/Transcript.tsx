@@ -15,7 +15,7 @@ import { compactStoppedMessages } from './transcriptPresentation';
 import { StatusIndicator } from '../primitives/status-indicator';
 import { stateFor } from '../state-vocab';
 import { PendingInboxStatuses, type InboxComposerControl } from './PendingInbox';
-import type { TurnRoute } from '../bridge/turnRouteRequests';
+import type { TurnRoute } from '../bridge/generated/turnRoute.gen';
 import { TurnRouteLabel, firstAssistantPerOperation } from './TurnRouteLabel';
 import { TranscriptMessageActions, type TranscriptBranchRequest } from './TranscriptMessageActions';
 import { TranscriptWaitingRow } from './TranscriptWaitingRow';
@@ -71,11 +71,7 @@ export interface TranscriptTextSegment {
   readonly providerPhase?: 'commentary' | 'partial_answer' | 'final_answer';
 }
 
-export interface TranscriptThinkingSegment {
-  readonly kind: 'thinking';
-  readonly id: string;
-  readonly text: string;
-}
+export interface TranscriptThinkingSegment { readonly kind: 'thinking'; readonly id: string; readonly text: string; }
 /** An attached image, or (with generated) one a model produced; a generated
  * failure has an empty uri and names why. */
 export interface TranscriptImageSegment { readonly kind: 'image'; readonly id: string; readonly block: Extract<ToolResultBlock, { kind: 'image' }>; readonly generated?: GeneratedImageInfo; }

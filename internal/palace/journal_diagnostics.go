@@ -9,11 +9,7 @@ func (s *Store) journalDiagnostic(operation, database string, frame journalFrame
 	if s == nil || s.log == nil {
 		return
 	}
-	commandID := ""
-	if frame.Receipt != nil {
-		commandID = frame.Receipt.CommandID
-	}
-	args := []any{"module", "palace", "operation", operation, "database", database, "command_id", commandID,
+	args := []any{"module", "palace", "operation", operation, "database", database, "command_id", frame.CommandID,
 		"action", frame.Action, "sequence", frame.Sequence, "memory_id", frame.Memory.ID,
 		"bytes_written", bytes, "snapshot_path", filepath.Join(s.dir, database+".gob"),
 		"journal_path", journalPath(s.dir, database), "outcome", outcome, "cause", cause}

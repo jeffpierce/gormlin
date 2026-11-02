@@ -4,6 +4,8 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "wiregen": "go run ../tools/wiregen",
+    "prebuild": "npm run wiregen",
     "build": "vite build"
   },
   "dependencies": {

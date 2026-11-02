@@ -16,9 +16,10 @@ func translateTools(value any) ([]apiTool, error) {
 		return nil, fmt.Errorf("anthropic request: marshal tools: %w", err)
 	}
 	var definitions []struct {
-		Name        string          `json:"name"`
-		Description string          `json:"description"`
-		InputSchema json.RawMessage `json:"input_schema"`
+		Name         string          `json:"name"`
+		Description  string          `json:"description"`
+		InputSchema  json.RawMessage `json:"input_schema"`
+		DeferLoading bool            `json:"defer_loading"`
 	}
 	if err := json.Unmarshal(raw, &definitions); err != nil {
 		return nil, refuseDetail("invalid_tool_definition", "decode tools: "+err.Error())
@@ -33,7 +34,7 @@ func translateTools(value any) ([]apiTool, error) {
 		}
 		tools = append(tools, apiTool{
 			Name: definition.Name, Description: definition.Description,
-			InputSchema: definition.InputSchema,
+			InputSchema: definition.InputSchema, DeferLoading: definition.DeferLoading,
 		})
 	}
 	return tools, nil

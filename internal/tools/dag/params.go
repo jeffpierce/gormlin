@@ -30,6 +30,7 @@ type params struct {
 	ExpectedRunRevision int64         `json:"expected_run_revision"`
 	BeforeSequence      int64         `json:"before_sequence"`
 	Limit               int           `json:"limit"`
+	Text                string        `json:"text"`
 }
 
 func decode(raw []byte) (params, error) {
@@ -64,8 +65,13 @@ func decode(raw []byte) (params, error) {
 		if p.RunID == "" {
 			return p, errors.New("Jobs system stop_run requires run_id")
 		}
+	case "log_completed", "log_suggested":
+		allowed["text"] = true
+		if p.Text == "" {
+			return p, errors.New("Jobs system " + p.Action + " requires text")
+		}
 	default:
-		return p, errors.New("Jobs system action must be spec_submit, status, cancel, retry or stop_run")
+		return p, errors.New("Jobs system action must be spec_submit, status, cancel, retry, stop_run, log_completed or log_suggested")
 	}
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(raw, &fields) != nil || fields == nil {

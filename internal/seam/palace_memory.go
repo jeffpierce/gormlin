@@ -16,11 +16,11 @@ type PalaceMemoryService interface {
 }
 
 type PalaceMemoryQuery struct {
-	Database string `json:"database"`
-	Text     string `json:"text"`
-	Archive  string `json:"archive"`
-	Offset   int    `json:"offset"`
-	Limit    int    `json:"limit"`
+	Database string        `json:"database"`
+	Text     string        `json:"text"`
+	Archive  PalaceArchive `json:"archive"`
+	Offset   int           `json:"offset"`
+	Limit    int           `json:"limit"`
 }
 
 type PalaceMemorySummary struct {
@@ -43,21 +43,21 @@ type PalaceMemoryPage struct {
 }
 
 type PalaceMemoryMutation struct {
-	CommandID         string       `json:"command_id"`
-	Database          string       `json:"database"`
-	Action            string       `json:"action"`
-	ExpectedUpdatedAt string       `json:"expected_updated_at"`
-	Memory            PalaceMemory `json:"memory"`
+	CommandID         string             `json:"command_id"`
+	Database          string             `json:"database"`
+	Action            PalaceMemoryAction `json:"action"`
+	ExpectedUpdatedAt string             `json:"expected_updated_at"`
+	Memory            PalaceMemory       `json:"memory"`
 }
 
 type PalaceMemoryReceipt struct {
-	CommandID      string       `json:"command_id"`
-	Database       string       `json:"database"`
-	Action         string       `json:"action"`
-	Memory         PalaceMemory `json:"memory"`
-	SavedAt        string       `json:"saved_at"`
-	EmbeddingState string       `json:"embedding_state"`
-	EmbeddingCause string       `json:"embedding_cause,omitempty"`
+	CommandID      string               `json:"command_id"`
+	Database       string               `json:"database"`
+	Action         PalaceMemoryAction   `json:"action"`
+	Memory         PalaceMemory         `json:"memory"`
+	SavedAt        string               `json:"saved_at"`
+	EmbeddingState PalaceEmbeddingState `json:"embedding_state"`
+	EmbeddingCause string               `json:"embedding_cause,omitempty"`
 	// WrittenBy is who issued this command (the saver or the deleter). A replay
 	// carries the ORIGINAL stamp. Output provenance, never part of a request.
 	WrittenBy *WrittenBy `json:"written_by,omitempty"`

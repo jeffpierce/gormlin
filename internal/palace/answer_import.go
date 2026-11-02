@@ -124,36 +124,6 @@ func (s *Store) ImportAnswer(ctx context.Context, database string, in seam.Palac
 	return verified, nil
 }
 
-func (s *Store) VerifyAnswer(ctx context.Context, receipt seam.PalaceAnswerReceipt) (seam.PalaceAnswerReceipt, error) {
-	if err := contextErr(ctx); err != nil {
-		return seam.PalaceAnswerReceipt{}, err
-	}
-	if receipt.Database == "" || receipt.MemoryID < 1 || receipt.SourceKey == "" || receipt.PayloadDigest == "" {
-		return seam.PalaceAnswerReceipt{}, errors.New("palace: answer receipt is incomplete")
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := contextErr(ctx); err != nil {
-		return seam.PalaceAnswerReceipt{}, err
-	}
-	if _, ok := s.catalog[receipt.Database]; !ok {
-		return seam.PalaceAnswerReceipt{}, fmt.Errorf("palace: answer database %q not found", receipt.Database)
-	}
-	disk, err := s.readAnswerSnapshot(receipt.Database)
-	if err != nil {
-		s.invalidateAnswerCache(receipt.Database)
-		return seam.PalaceAnswerReceipt{}, s.answerStorageFailure("verify_read", receipt.Database, receipt.SourceKey, err)
-	}
-	verified, err := verifyAnswerSnapshot(disk, receipt.Database, receipt)
-	if err != nil {
-		s.invalidateAnswerCache(receipt.Database)
-		return seam.PalaceAnswerReceipt{}, s.answerFailure("verification_failed", receipt.Database, receipt.SourceKey, err)
-	}
-	verified.VerifiedAt = time.Now().UTC().Format(time.RFC3339Nano)
-	s.engines[receipt.Database] = disk
-	return verified, nil
-}
-
 func (s *Store) resolveAnswerDatabase(database string) string {
 	if database == "" {
 		return s.defaultDB

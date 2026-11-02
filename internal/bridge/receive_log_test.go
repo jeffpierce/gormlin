@@ -124,7 +124,7 @@ func TestBridgeReceiveLineIsADebugRecordCarryingKindSchemaAndCorrelation(t *test
 	page := &fakePageChannel{}
 	Attach(page, Deps{
 		Endpoint:            &seam.SurfaceEndpoint{EndpointID: "endpoint-1", PrincipalID: "principal-1", HostID: "host-1"},
-		Lanes:               NewLanes(DefaultLaneConfig(), logger),
+		Lanes:               NewLanes(logger),
 		CredentialDiscovery: stubDiscovery{},
 		Log:                 logger,
 	})

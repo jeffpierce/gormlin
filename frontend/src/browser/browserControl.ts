@@ -34,7 +34,7 @@ export interface BrowserControlApi {
 }
 const unavailableInputOwner: BrowserInputOwnerPayload = {
   revision: 0, state: 'unavailable', auto_acquire: false, owner: null, previous_owner: null,
-  resumable: false, expires_at: null, cause: 'Browser ownership has not been observed.', receipt_id: '', effect_unobserved: false,
+  resumable: false, expires_at: null, cause: 'Browser ownership has not been observed.', effect_unobserved: false,
 };
 const initialState: BrowserViewState = {
   attached: false, target_id: null, generation: null, loading: false,
@@ -62,7 +62,7 @@ function readActor(value: unknown): BrowserActor | null {
 function readInputOwner(value: unknown): BrowserInputOwnerPayload | null {
   if (!isRecord(value) || !integer(value.revision) || !['human', 'agent', 'transition', 'unavailable'].includes(value.state as string)
     || typeof value.auto_acquire !== 'boolean' || typeof value.resumable !== 'boolean' || typeof value.cause !== 'string'
-    || typeof value.receipt_id !== 'string' || typeof value.effect_unobserved !== 'boolean'
+    || typeof value.effect_unobserved !== 'boolean'
     || (value.expires_at !== null && typeof value.expires_at !== 'string')) return null;
   const owner = value.owner === null ? null : readActor(value.owner);
   const previous_owner = value.previous_owner === null ? null : readActor(value.previous_owner);
@@ -70,7 +70,7 @@ function readInputOwner(value: unknown): BrowserInputOwnerPayload | null {
   return {
     revision: value.revision, state: value.state as BrowserInputOwnerPayload['state'], auto_acquire: value.auto_acquire,
     owner, previous_owner, resumable: value.resumable, expires_at: value.expires_at as string | null,
-    cause: value.cause, receipt_id: value.receipt_id, changed_at: typeof value.changed_at === 'string' ? value.changed_at : undefined, effect_unobserved: value.effect_unobserved,
+    cause: value.cause, changed_at: typeof value.changed_at === 'string' ? value.changed_at : undefined, effect_unobserved: value.effect_unobserved,
   };
 }
 function readObservation(value: unknown): BrowserObservationPayload | null {
@@ -225,7 +225,7 @@ export function useBrowserControl(): BrowserControlApi {
     });
     const sent = transport.send({
       kind: 'command', schema_version: Schema.BrowserControl, correlation_id,
-      payload: { action: 'state', target_id: '', generation: 0, expected_owner_revision: 0, expected_owner_operation_id: '' },
+      payload: { action: 'state', target_id: '', generation: 0 },
     });
     if (!sent.ok) {
       pending.current.delete(correlation_id);
@@ -239,11 +239,7 @@ export function useBrowserControl(): BrowserControlApi {
     const target_id = currentOwnerAction ? '' : state.target_id ?? ''; const generation = currentOwnerAction ? 0 : state.generation ?? 0;
     if (!currentOwnerAction && (target_id === '' || state.generation === null)) throw new Error('Browser target is not attached');
     const correlation_id = uuid();
-    const expected_document_revision = ['navigate', 'home', 'back', 'forward', 'reload', 'stop', 'toggle_bookmark'].includes(action) ? state.observation?.document_revision : undefined;
-    const expected_owner_operation_id = currentOwnerAction ? '' : options?.expected_owner_operation_id ?? (action === 'resume_agent' ? state.input_owner.previous_owner?.operation_id ?? '' : state.input_owner.owner?.operation_id ?? '');
     const payload = { action, target_id, generation,
-      expected_owner_revision: currentOwnerAction ? 0 : state.input_owner.revision, expected_owner_operation_id,
-      ...(expected_document_revision === undefined ? {} : { expected_document_revision }),
     ...(action === 'navigate' || action === 'new_tab' || action === 'bookmark_remove' || action === 'history_remove' ? { url: url ?? '' } : {}),
       ...(options?.tab_id === undefined ? {} : { tab_id: options.tab_id }),
       ...(options?.pinned === undefined ? {} : { pinned: options.pinned }), ...(options?.to_index === undefined ? {} : { to_index: options.to_index }),
@@ -256,9 +252,6 @@ export function useBrowserControl(): BrowserControlApi {
       active_tab_id: options?.active_tab_id ?? state.active_tab_id };
     recordDiagnosticMetadata('browser.control.send', {
       kind: 'command', correlation_id, action, target_id, generation,
-      expected_document_revision: expected_document_revision ?? null,
-      expected_owner_revision: currentOwnerAction ? 0 : state.input_owner.revision,
-      expected_owner_operation_id,
     });
     const reply = new Promise<BrowserControlReplyPayload>((resolve, reject) => {
       const timer = setTimeout(() => {

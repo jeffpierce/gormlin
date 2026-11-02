@@ -49,7 +49,9 @@ func observeCEFShell(host *cef.Host, handle cef.Handle, sh *shell.Shell, log *sl
 				sh.NotifyCEFNavigationCompleted(handle, address)
 			}
 		case cef.EventLoadError:
-			if ev.LoadError.Code == -3 && host.ConsumeIssuedAttachmentAbort(handle, ev.LoadError.URL) {
+			// CEF aborts the navigation (-3) when an owned attachment download takes
+			// over; that is the expected dispatch, not a failed load.
+			if ev.LoadError.Code == -3 && cef.IsOwnedObjectDownloadIntent(ev.LoadError.URL) {
 				log.Info("shell.cef.navigation.download_dispatched", "module", string(seam.ModuleShell),
 					"receipt", true, "handle", handle, "cause", "owned_attachment",
 					"result", "navigation_cancelled_for_download")

@@ -34,17 +34,16 @@ type PalaceAnswerReceipt struct {
 type PalaceAnswerStore interface {
 	Databases(context.Context) ([]PalaceDatabase, string, error)
 	ImportAnswer(context.Context, string, PalaceAnswerImport) (PalaceAnswerReceipt, error)
-	VerifyAnswer(context.Context, PalaceAnswerReceipt) (PalaceAnswerReceipt, error)
 }
 
+// BrowserAnswerPalaceSave is what the answer page shows about saving one
+// retained answer: where it went and the memory it became, or why it failed.
 type BrowserAnswerPalaceSave struct {
-	AnswerID      string               `json:"answer_id"`
-	Source        RetainedAnswerSource `json:"source"`
-	SourceKey     string               `json:"source_key"`
-	PayloadDigest string               `json:"payload_digest"`
-	Database      string               `json:"database"`
-	State         string               `json:"state"` // unsaved, pending, saved, failed, unavailable
-	Receipt       *PalaceAnswerReceipt `json:"receipt,omitempty"`
-	ErrorCode     string               `json:"error_code,omitempty"`
-	Error         string               `json:"error,omitempty"`
+	AnswerID  string               `json:"answer_id"`
+	Source    RetainedAnswerSource `json:"source"`
+	Database  string               `json:"database"`
+	State     string               `json:"state"` // unsaved, saved, failed, unavailable
+	MemoryID  int64                `json:"memory_id,omitempty"`
+	ErrorCode string               `json:"error_code,omitempty"`
+	Error     string               `json:"error,omitempty"`
 }

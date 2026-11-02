@@ -205,6 +205,7 @@ func cloneSnapshot(snapshot Snapshot) Snapshot {
 func cloneConfig(c Config) Config {
 	c.ConversationPermissionTiers = seam.ClonePermissionTierMap(c.ConversationPermissionTiers)
 	c.Composer = cloneComposer(c.Composer)
+	c.ModelPicker = cloneModelPicker(c.ModelPicker)
 	// BrowserHomepage is immutable as a string; no clone is needed, unlike
 	// the other snapshot-owned fields below. Noted explicitly so future
 	// additions do not get mistaken for shared mutable configuration.

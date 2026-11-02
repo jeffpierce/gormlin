@@ -1,7 +1,6 @@
 package providerconfig
 
 import (
-	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -19,12 +18,10 @@ const (
 	InstallationEntrypoint   = "entrypoint"
 )
 
-// ProcessSettings has one authoritative wire shape. Executable is accepted only
-// for existing configurations; new saves use Installation.
+// ProcessSettings has one authoritative wire shape: the selected installation.
 type ProcessSettings struct {
 	SchemaVersion      int                 `json:"schema_version"`
 	Installation       *NativeInstallation `json:"installation,omitempty"`
-	Executable         string              `json:"executable,omitempty"`
 	ProtocolContractID string              `json:"protocol_contract_id,omitempty"`
 }
 
@@ -63,33 +60,8 @@ func (i NativeInstallation) Validate() error {
 }
 
 func (s ProcessSettings) SelectedInstallation() (NativeInstallation, error) {
-	if (s.Installation == nil) == (s.Executable == "") {
-		return NativeInstallation{}, fmt.Errorf("exactly one installation or legacy executable is required")
+	if s.Installation == nil {
+		return NativeInstallation{}, fmt.Errorf("a native installation is required")
 	}
-	if s.Installation != nil {
-		return *s.Installation, s.Installation.Validate()
-	}
-	if err := boundedDisplayText(s.Executable, "executable", 2048); err != nil {
-		return NativeInstallation{}, err
-	}
-	if strings.ContainsAny(s.Executable, "{}%$") {
-		return NativeInstallation{}, fmt.Errorf("executable must be a literal path")
-	}
-	i := CodexInstallationForPath(s.Executable)
-	return i, i.Validate()
-}
-
-// NormalizeProcessInstallation changes current configuration only. Historical
-// commands, accepted operations, process receipts, and saved attempts are untouched.
-func NormalizeProcessInstallation(raw json.RawMessage) (json.RawMessage, error) {
-	var s ProcessSettings
-	if err := strictDecode(raw, &s); err != nil {
-		return nil, err
-	}
-	i, err := s.SelectedInstallation()
-	if err != nil {
-		return nil, err
-	}
-	s.Installation, s.Executable = &i, ""
-	return json.Marshal(s)
+	return *s.Installation, s.Installation.Validate()
 }

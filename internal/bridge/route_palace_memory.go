@@ -13,9 +13,9 @@ import (
 )
 
 const (
-	SchemaPalaceMemoryQuery  = "gormlin.palace.memory.query.v1"
-	SchemaPalaceMemoryGet    = "gormlin.palace.memory.get.v1"
-	SchemaPalaceMemoryMutate = "gormlin.palace.memory.mutate.v1"
+	SchemaPalaceMemoryQuery  = seam.SchemaPalaceMemoryQuery
+	SchemaPalaceMemoryGet    = seam.SchemaPalaceMemoryGet
+	SchemaPalaceMemoryMutate = seam.SchemaPalaceMemoryMutate
 )
 
 func init() {
@@ -70,10 +70,7 @@ func (r *Router) routePalaceMemory(env Envelope, deps Deps, log *slog.Logger) {
 				body, err = deps.PalaceMemory.QueryMemories(ctx, q)
 			}
 		case SchemaPalaceMemoryGet:
-			var q struct {
-				Database string `json:"database"`
-				MemoryID int64  `json:"memory_id"`
-			}
+			var q seam.PalaceMemoryGetRequest
 			if err = decodePalaceMemory(env.Payload, &q); err == nil {
 				database, id = q.Database, q.MemoryID
 				body, err = deps.PalaceMemory.ReadMemory(ctx, q.Database, q.MemoryID)
@@ -98,7 +95,7 @@ func (r *Router) routePalaceMemory(env Envelope, deps Deps, log *slog.Logger) {
 			return
 		}
 		log.Info("bridge: Palace memory completed", "database", database, "memory_id", id, "command_id", command, "schema", env.SchemaVersion)
-		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, body)
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, body)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {

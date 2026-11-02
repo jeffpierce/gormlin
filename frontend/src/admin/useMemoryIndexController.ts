@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import { PALACE_INDEX_PAGE_SIZE, type PalaceIndexAction, type PalaceIndexArchive, type PalaceIndexControl, type PalaceIndexMode, type PalaceIndexRun, type PalaceIndexStart, type PalaceIndexStatus } from '../bridge/palaceIndexWire';
+import { PALACE_INDEX_PAGE_SIZE } from '../bridge/palaceConstants';
+import type { PalaceArchive as PalaceIndexArchive, PalaceIndexAction, PalaceIndexControl, PalaceIndexMode, PalaceIndexRun, PalaceIndexStart, PalaceIndexStatus } from '../bridge/generated/palace.gen';
 import type { MemoryBankController } from './useMemoryBankController';
 
 export interface MemoryIndexController {

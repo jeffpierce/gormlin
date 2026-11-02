@@ -138,25 +138,11 @@ func TestSimilarityAndBackupRegistrarsNeedBothHalves(t *testing.T) {
 
 type stubBackupService struct{}
 
-func (stubBackupService) Backup(context.Context, seam.PalaceBackupMutation) (seam.PalaceBackupReceipt, error) {
-	return seam.PalaceBackupReceipt{}, nil
+func (stubBackupService) Backup(context.Context) (seam.PalaceBackupResult, error) {
+	return seam.PalaceBackupResult{}, nil
 }
 
-func (stubBackupService) Restore(context.Context, seam.PalaceBackupMutation) (seam.PalaceBackupReceipt, error) {
-	return seam.PalaceBackupReceipt{}, nil
-}
-
-func (stubBackupService) Rehearse(context.Context, seam.PalaceBackupMutation) (seam.PalaceBackupReceipt, error) {
-	return seam.PalaceBackupReceipt{}, nil
-}
-
-func (stubBackupService) ListBackups(context.Context, seam.PalaceBackupListQuery) (seam.PalaceBackupListResult, error) {
-	return seam.PalaceBackupListResult{}, nil
-}
-
-func (stubBackupService) VerifyBackup(context.Context, seam.PalaceBackupVerifyQuery) (seam.PalaceBackupVerifyResult, error) {
-	return seam.PalaceBackupVerifyResult{}, nil
-}
+func (stubBackupService) BackupDatabases(context.Context) ([]string, error) { return nil, nil }
 
 // TRAP 3: an unresolved pin refuses by name rather than scanning a cohort nothing can
 // match. With no Store and no configuration authority the pin is model-only, which is

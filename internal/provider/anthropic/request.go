@@ -76,6 +76,7 @@ type apiContentBlock struct {
 	Name         string          `json:"name,omitempty"`
 	Input        json.RawMessage `json:"input,omitempty"`
 	ToolUseID    string          `json:"tool_use_id,omitempty"`
+	ToolName     string          `json:"tool_name,omitempty"` // tool_reference
 	Content      json.RawMessage `json:"content,omitempty"`
 	IsError      *bool           `json:"is_error,omitempty"`
 	Source       *apiImageSource `json:"source,omitempty"`
@@ -84,10 +85,13 @@ type apiContentBlock struct {
 }
 
 type apiTool struct {
-	Name         string          `json:"name"`
-	Description  string          `json:"description,omitempty"`
-	InputSchema  json.RawMessage `json:"input_schema"`
-	CacheControl *cacheControl   `json:"cache_control,omitempty"`
+	Name        string          `json:"name"`
+	Description string          `json:"description,omitempty"`
+	InputSchema json.RawMessage `json:"input_schema"`
+	// DeferLoading keeps the definition out of the model's context until a
+	// tool_reference loads it; it may not carry cache_control.
+	DeferLoading bool          `json:"defer_loading,omitempty"`
+	CacheControl *cacheControl `json:"cache_control,omitempty"`
 }
 
 // BuildAPIRequestReport translates canonical turns into the JSON body sent to

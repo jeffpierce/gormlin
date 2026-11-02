@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/pricing"
+	"github.com/jeffpierce/gormlin/internal/providerhost"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -96,3 +97,11 @@ func (h *pricingHost) refreshDue(ctx context.Context) {
 }
 
 var _ seam.PricingAuthority = (*pricingHost)(nil)
+
+// attachCompatRates sends the stated rates of OpenAI-compatible accounts from
+// their model listings to pricing; the providers open before pricing does.
+func attachCompatRates(providers *providerhost.Resources, prices *pricingHost) {
+	if providers != nil && prices != nil {
+		providers.CompatRates.Set(prices.Store)
+	}
+}

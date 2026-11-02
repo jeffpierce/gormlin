@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import type { PalaceClient } from '../bridge/palaceRequests';
-import type { PalaceDatabaseCreate } from '../bridge/palaceWire';
+import type { PalaceClient } from '../bridge/palaceClient';
+import type { PalaceDatabaseCreate } from '../bridge/generated/palace.gen';
 import type { MemoryBankController } from './useMemoryBankController';
 
 interface Props {

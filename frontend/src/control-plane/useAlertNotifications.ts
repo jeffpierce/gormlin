@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { AlertEvent, AlertsView } from '../bridge/alertsWire';
+import type { AlertEvent, AlertsView } from '../bridge/generated/alerts.gen';
 import { alertPresentation, batchAlertAnnouncement, type AlertAnnouncementLevel, type AlertPresentation } from './alertPresentation';
 
 export interface AlertNotice extends AlertPresentation { readonly event: AlertEvent }

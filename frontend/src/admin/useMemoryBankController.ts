@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { PalaceMemory, PalaceMemoryArchive, PalaceMemoryMutation, PalaceMemoryPage } from '../bridge/palaceWire';
+import type { PalaceArchive as PalaceMemoryArchive, PalaceMemory, PalaceMemoryMutation, PalaceMemoryPage } from '../bridge/generated/palace.gen';
 
 export type MemoryBankDraft = PalaceMemory;
 export interface MemoryBankController {

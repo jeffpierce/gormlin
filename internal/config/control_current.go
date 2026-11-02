@@ -7,17 +7,12 @@ import (
 )
 
 // PrepareCurrentControlChange applies a user settings patch to the current
-// durable snapshot. A previously committed command still returns its exact
-// receipt, but an ordinary change made since the UI last read settings does
-// not turn into an operator-managed refresh/retry hold.
+// durable snapshot: the command is prepared against the live revision, not the
+// revision the UI last read, so an unrelated change made since then never
+// rejects the operator's edit. Setup choices keep their submitted revision so a
+// conflicting answer from another writer is reported rather than overwritten.
 func (a *Authority) PrepareCurrentControlChange(ctx context.Context, cmd seam.ConfigApplyCommand) (*PreparedControlChange, seam.ConfigApplyCommand, error) {
-	for attempt := 0; attempt < 4; attempt++ {
-		prepared, err := a.PrepareControlChange(ctx, cmd)
-		// Setup choices observe a proven conflict before rebasing so a later
-		// operator/AI answer remains owned by its actual writer.
-		if err != nil || prepared.Receipt().ErrorCode != seam.CodeConfigStale || setupChoicePatch(cmd.Patch) {
-			return prepared, cmd, err
-		}
+	if !setupChoicePatch(cmd.Patch) {
 		current, err := a.Read(ctx)
 		if err != nil {
 			return nil, cmd, err

@@ -71,7 +71,6 @@ func openConversationSurface(ctx context.Context, store seam.ConversationCatalog
 			AttachmentID: opened.Attachment.AttachmentID, AttachmentRevision: opened.Attachment.Revision})
 		active := opened.Conversation.ConversationID
 		_, err = windowState.SetWindowConversationState(ctx, endpoint, seam.WindowConversationStateCommand{
-			CommandID: seam.NewOpaqueID(), ExpectedRevision: savedWindow.Revision,
 			Tabs: tabs, ActiveConversationID: &active,
 		})
 		if err != nil {

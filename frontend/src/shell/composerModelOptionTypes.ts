@@ -1,4 +1,4 @@
-import type { ModelCapabilities } from '../bridge/modelCapabilities';
+import type { ModelCapabilities, ModelListedPrice } from '../bridge/modelCapabilities';
 import type { RouteModelChoice } from './routeModelChoice';
 
 export interface ComposerModelOption {
@@ -17,6 +17,9 @@ export interface ComposerModelOption {
     readonly line?: string;
     readonly releasedAt?: string;
     readonly createdAt?: string;
+    /** Context length (input tokens) the listing reports; undefined is unknown. */
+    readonly inputTokenLimit?: number;
+    readonly listedPrice?: ModelListedPrice;
     /** Set only when the current route inventory does NOT confirm this choice. */
     readonly inventoryStatus?: 'reading' | 'absent' | 'unavailable';
 }

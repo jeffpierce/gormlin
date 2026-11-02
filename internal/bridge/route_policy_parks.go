@@ -25,8 +25,6 @@ func init() {
 
 type policyParksReadRequest struct {
 	SchemaVersion string        `json:"schema_version"`
-	CommandID     seam.OpaqueID `json:"command_id"`
-	TraceID       seam.OpaqueID `json:"trace_id"`
 	After         seam.OpaqueID `json:"after,omitempty"`
 	Limit         int           `json:"limit,omitempty"`
 }
@@ -34,7 +32,6 @@ type policyParksReadRequest struct {
 type policyParkRuleRequest struct {
 	SchemaVersion          string                `json:"schema_version"`
 	CommandID              seam.OpaqueID         `json:"command_id"`
-	TraceID                seam.OpaqueID         `json:"trace_id"`
 	ParkID                 seam.OpaqueID         `json:"park_id"`
 	Action                 seam.PolicyParkAction `json:"action"`
 	Raise                  *seam.ConfigPatch     `json:"raise,omitempty"`
@@ -43,15 +40,12 @@ type policyParkRuleRequest struct {
 
 type policyParksReadReply struct {
 	SchemaVersion string              `json:"schema_version"`
-	CommandID     seam.OpaqueID       `json:"command_id"`
-	TraceID       seam.OpaqueID       `json:"trace_id"`
 	Page          seam.PolicyParkPage `json:"page"`
 }
 
 type policyParkRuleReply struct {
 	SchemaVersion string                       `json:"schema_version"`
 	CommandID     seam.OpaqueID                `json:"command_id"`
-	TraceID       seam.OpaqueID                `json:"trace_id"`
 	Receipt       seam.PolicyParkRulingReceipt `json:"receipt"`
 }
 
@@ -76,8 +70,8 @@ func (r *Router) routePolicyParksRead(env Envelope, deps Deps, log *slog.Logger)
 	decoder := json.NewDecoder(bytes.NewReader(env.Payload))
 	decoder.DisallowUnknownFields()
 	if len(env.Payload) > 4096 || decoder.Decode(&request) != nil || decoder.Decode(&struct{}{}) != io.EOF ||
-		request.SchemaVersion != SchemaPolicyParksRead || request.CommandID == "" || request.TraceID == "" || request.Limit < 0 || request.Limit > 100 {
-		r.replyError(env, seam.CodeProtocolUnqualified, "Policy park read requires a command, trace and valid page cursor.", log)
+		request.SchemaVersion != SchemaPolicyParksRead || request.Limit < 0 || request.Limit > 100 {
+		r.replyError(env, seam.CodeProtocolUnqualified, "Policy park read requires a valid page cursor.", log)
 		return
 	}
 	ok, rejection := deps.Lanes.Submit(seam.LaneDiagnostic, env.CorrelationID, func(ctx context.Context) {
@@ -90,7 +84,7 @@ func (r *Router) routePolicyParksRead(env Envelope, deps Deps, log *slog.Logger)
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, "Policy parks could not be read.", log)
 			return
 		}
-		body := policyParksReadReply{SchemaVersion: SchemaPolicyParksRead, CommandID: request.CommandID, TraceID: request.TraceID, Page: page}
+		body := policyParksReadReply{SchemaVersion: SchemaPolicyParksRead, Page: page}
 		kind, payload := Outbound(KindReply, SchemaPolicyParksRead, env.CorrelationID, body)
 		r.post(kind, payload, env.CorrelationID)
 	})
@@ -104,7 +98,7 @@ func (r *Router) routePolicyParkRule(env Envelope, deps Deps, log *slog.Logger) 
 	decoder := json.NewDecoder(bytes.NewReader(env.Payload))
 	decoder.DisallowUnknownFields()
 	if len(env.Payload) > 16*1024 || decoder.Decode(&request) != nil || decoder.Decode(&struct{}{}) != io.EOF ||
-		request.SchemaVersion != SchemaPolicyParkRule || request.CommandID == "" || request.TraceID == "" || request.ParkID == "" || !validPolicyParkRuleShape(request) {
+		request.SchemaVersion != SchemaPolicyParkRule || request.CommandID == "" || request.ParkID == "" || !validPolicyParkRuleShape(request) {
 		r.replyError(env, seam.CodeProtocolUnqualified, "Policy park ruling requires an exact action and command identity.", log)
 		return
 	}
@@ -123,7 +117,7 @@ func (r *Router) routePolicyParkRule(env Envelope, deps Deps, log *slog.Logger) 
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, "The policy park ruling could not be confirmed.", log)
 			return
 		}
-		body := policyParkRuleReply{SchemaVersion: SchemaPolicyParkRule, CommandID: request.CommandID, TraceID: request.TraceID, Receipt: receipt}
+		body := policyParkRuleReply{SchemaVersion: SchemaPolicyParkRule, CommandID: request.CommandID, Receipt: receipt}
 		kind, payload := Outbound(KindReply, SchemaPolicyParkRule, env.CorrelationID, body)
 		r.post(kind, payload, env.CorrelationID)
 	})
@@ -142,7 +136,7 @@ func validPolicyParkRuleShape(request policyParkRuleRequest) bool {
 		}
 		patch := request.Raise
 		return (patch.RequestLimit != nil || patch.TimeLimit != nil) &&
-			!(patch.RequestLimit != nil && patch.TimeLimit != nil) && patch.ExecRuntimes == nil && patch.Composer == nil &&
+			!(patch.RequestLimit != nil && patch.TimeLimit != nil) && patch.ExecRuntimes == nil && patch.Composer == nil && patch.ModelPicker == nil &&
 			patch.DebugModules == nil && patch.SkillsDirectories == nil && patch.General == nil &&
 			patch.PalaceToolFace == nil && patch.PalaceToolFaces == nil && patch.PalaceSimilarity == nil &&
 			patch.PalaceProfiles == nil && patch.MCPServers == nil && patch.AccountShortname == nil &&

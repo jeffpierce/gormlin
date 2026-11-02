@@ -2,7 +2,6 @@ package config
 
 import (
 	"context"
-	"math"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -52,9 +51,6 @@ func (a *Authority) prepareProviderChange(ctx context.Context, expected uint64, 
 	if expected == 0 || prior.Revision != expected {
 		return nil, configError(seam.CodeConfigStale, "provider_revision_changed", "Provider settings changed. Refresh before preparing this change.")
 	}
-	if expected >= math.MaxInt64 {
-		return nil, credentialConfigMismatch("provider_revision_overflow")
-	}
 	snapshot := prior
 	if control != nil {
 		if control.authority != a || control.next == nil || control.next.Revision != expected+1 {
@@ -74,9 +70,6 @@ func (a *Authority) prepareProviderChange(ctx context.Context, expected uint64, 
 	if err != nil {
 		return nil, err
 	}
-	if err := a.validateBindingIdentityHistory(ctx, snapshot.Config); err != nil {
-		return nil, err
-	}
 	if control == nil {
 		snapshot.Revision = expected + 1
 	}
@@ -92,9 +85,6 @@ func (a *Authority) ApplyPreparedProvider(ctx context.Context, candidate *Prepar
 	a.writeMu.Lock()
 	defer a.writeMu.Unlock()
 	if err := a.checkRevision(candidate.expected); err != nil {
-		return 0, err
-	}
-	if err := a.validateBindingIdentityHistory(ctx, candidate.next.Config); err != nil {
 		return 0, err
 	}
 	if err := a.publishLocked(candidate.next, ""); err != nil {

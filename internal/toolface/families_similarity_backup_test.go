@@ -57,25 +57,11 @@ func (stubSimilarity) SimilarityStats(context.Context,
 
 type stubBackup struct{}
 
-func (stubBackup) Backup(context.Context, seam.PalaceBackupMutation) (seam.PalaceBackupReceipt, error) {
-	return seam.PalaceBackupReceipt{}, nil
+func (stubBackup) Backup(context.Context) (seam.PalaceBackupResult, error) {
+	return seam.PalaceBackupResult{}, nil
 }
 
-func (stubBackup) Restore(context.Context, seam.PalaceBackupMutation) (seam.PalaceBackupReceipt, error) {
-	return seam.PalaceBackupReceipt{}, nil
-}
-
-func (stubBackup) Rehearse(context.Context, seam.PalaceBackupMutation) (seam.PalaceBackupReceipt, error) {
-	return seam.PalaceBackupReceipt{}, nil
-}
-
-func (stubBackup) ListBackups(context.Context, seam.PalaceBackupListQuery) (seam.PalaceBackupListResult, error) {
-	return seam.PalaceBackupListResult{}, nil
-}
-
-func (stubBackup) VerifyBackup(context.Context, seam.PalaceBackupVerifyQuery) (seam.PalaceBackupVerifyResult, error) {
-	return seam.PalaceBackupVerifyResult{}, nil
-}
+func (stubBackup) BackupDatabases(context.Context) ([]string, error) { return nil, nil }
 
 // allNineFamilies is the whole set a face may name today, and the fully wired deps
 // that mount every one of them.

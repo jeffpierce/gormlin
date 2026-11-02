@@ -123,15 +123,6 @@ func TestNativeMemoryJournalWitness(t *testing.T) {
 		len(crashReplay.Memories[created.Memory.ID].Vector) != 3 {
 		t.Fatalf("snapshot-renamed/old-WAL replay = seq %d memory %+v: %v", crashReplay.AppliedWALSequence, crashReplay.Memories[created.Memory.ID], err)
 	}
-	retainedEditReceipt := false
-	for _, receipt := range crashReplay.MemoryReceipts {
-		if receipt.CommandID == "journal-edit" {
-			retainedEditReceipt = true
-		}
-	}
-	if !retainedEditReceipt {
-		t.Fatal("non-memory checkpoint and old WAL lost the acknowledged edit receipt")
-	}
 	checkpointReopen, err := Open(ctx, dir, "main", slog.Default())
 	if err != nil {
 		t.Fatal(err)

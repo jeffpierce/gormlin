@@ -13,8 +13,8 @@ import (
 )
 
 const (
-	SchemaPalaceSemanticEmbed  = "gormlin.palace.semantic.embed.v1"
-	SchemaPalaceSemanticSearch = "gormlin.palace.semantic.search.v1"
+	SchemaPalaceSemanticEmbed  = seam.SchemaPalaceSemanticEmbed
+	SchemaPalaceSemanticSearch = seam.SchemaPalaceSemanticSearch
 )
 
 func init() {
@@ -75,7 +75,7 @@ func (r *Router) routePalaceSemantic(env Envelope, deps Deps, log *slog.Logger) 
 			r.replyError(env, code, err.Error(), log)
 			return
 		}
-		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, body)
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, body)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {

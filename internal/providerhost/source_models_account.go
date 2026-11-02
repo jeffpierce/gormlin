@@ -53,7 +53,8 @@ func sourceModelsArmFor(routeTypeID string) sourceModelsArm {
 	case providerconfig.RouteTypeOllamaLocalProxy, providerconfig.RouteTypeOllamaSubscriptionLocalRelay:
 		return sourceModelsArmOllamaEndpoint
 	case providerconfig.RouteTypeAnthropicAPIMessages, providerconfig.RouteTypeOpenAIAPIHTTP,
-		providerconfig.RouteTypeGeminiAPIGenerateContent, providerconfig.RouteTypeOllamaSubscriptionCloudHTTP:
+		providerconfig.RouteTypeGeminiAPIGenerateContent, providerconfig.RouteTypeOllamaSubscriptionCloudHTTP,
+		providerconfig.RouteTypeOpenAICompatHTTP:
 		return sourceModelsArmAccountCredential
 	default:
 		// RT-ANTHROPIC-SUBSCRIPTION-CLI and any later registration: no listing

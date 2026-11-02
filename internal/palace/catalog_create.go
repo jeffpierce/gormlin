@@ -174,7 +174,7 @@ func emptyDatabaseSnapshot(snap *snapshotData) bool {
 	return snap.NextID <= 1 && snap.GraphRevision == 0 &&
 		len(snap.Memories) == 0 && len(snap.OutEdges) == 0 && len(snap.InEdges) == 0 &&
 		len(snap.BrowserImports) == 0 && len(snap.InstructionSnapshots) == 0 &&
-		len(snap.MemoryReceipts) == 0 && len(snap.EmbeddingReceipts) == 0 &&
+		len(snap.EmbeddingReceipts) == 0 &&
 		len(snap.IndexRuns) == 0 && len(snap.IndexReceipts) == 0 &&
-		len(snap.GraphReceipts) == 0 && len(snap.MaintenanceReceipts) == 0
+		len(snap.GraphReceipts) == 0
 }

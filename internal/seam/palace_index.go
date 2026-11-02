@@ -11,10 +11,10 @@ type PalaceIndexService interface {
 }
 
 type PalaceIndexStart struct {
-	CommandID string `json:"command_id"`
-	Database  string `json:"database"`
-	Archive   string `json:"archive"`
-	Mode      string `json:"mode"`
+	CommandID string          `json:"command_id"`
+	Database  string          `json:"database"`
+	Archive   PalaceArchive   `json:"archive"`
+	Mode      PalaceIndexMode `json:"mode"`
 }
 
 type PalaceIndexQuery struct {
@@ -24,11 +24,11 @@ type PalaceIndexQuery struct {
 }
 
 type PalaceIndexControl struct {
-	CommandID       string `json:"command_id"`
-	Database        string `json:"database"`
-	RunID           string `json:"run_id"`
-	ExpectedAttempt int    `json:"expected_attempt"`
-	Action          string `json:"action"`
+	CommandID       string            `json:"command_id"`
+	Database        string            `json:"database"`
+	RunID           string            `json:"run_id"`
+	ExpectedAttempt int               `json:"expected_attempt"`
+	Action          PalaceIndexAction `json:"action"`
 }
 
 type PalaceIndexIssue struct {
@@ -43,9 +43,9 @@ type PalaceIndexRun struct {
 	Database        string                 `json:"database"`
 	Revision        uint64                 `json:"revision"`
 	Attempt         int                    `json:"attempt"`
-	State           string                 `json:"state"`
-	Mode            string                 `json:"mode"`
-	Archive         string                 `json:"archive"`
+	State           PalaceIndexState       `json:"state"`
+	Mode            PalaceIndexMode        `json:"mode"`
+	Archive         PalaceArchive          `json:"archive"`
 	Profile         PalaceEmbeddingProfile `json:"profile"`
 	CreatedAt       string                 `json:"created_at"`
 	UpdatedAt       string                 `json:"updated_at"`

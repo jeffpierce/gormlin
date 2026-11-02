@@ -80,6 +80,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		pricingInventory = w.providers.ModelDiscovery
 	}
 	prices := newPricingHost(w.ctx, pricingInventory, w.log)
+	attachCompatRates(w.providers, prices)
 	valuator := usagevaluation.New(usageStore, prices, usagevaluation.DefaultComparisonTier)
 	usageStore.SetMoneyPolicyValuator(valuator.ValueCapturedAttempts)
 	goalHost.SetValuator(valuator)
@@ -199,7 +200,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	w.registerConversationTools(d, authority, goalHost, teamsInventory, palace, teamsHost, toastDelivery.store)
+	agentLifecycle := w.registerConversationTools(d, authority, goalHost, teamsInventory, palace, teamsHost, toastDelivery.store)
 	dagStore, producerFactory, err := w.composeDAGStore(d, authority.IsOperatorWaiting, authority.ResolveWorkspaceSelection)
 	if err != nil {
 		return nil, err
@@ -227,7 +228,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	if err != nil {
 		return nil, err
 	}
-	w.registerJobsSystemTools(d, normal)
+	w.registerJobsSystemTools(d, normal, dagStore)
 	jobResults, jobPublisher, err := commandJobResults(ctx, w.jobs, w.store)
 	if err != nil {
 		return nil, err
@@ -258,10 +259,10 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		Valuation:              usagevaluation.New(usageStore, prices, usagevaluation.DefaultComparisonTier),
 		SubscriptionComparison: economics.subscription,
 		GoalEfficiency:         economics.efficiency,
+		AgentLifecycle:         agentLifecycle,
 		ChildResultNavigation:  w.store, ChildResultObservations: w.store, ChildResultCaptureRefusals: w.store,
 		Lanes: w.lanes, Log: w.log, StageRect: browser.StageRect,
-		PalaceBootstrapWorkspaceRoot: d.workspaceRoot,
-		WindowControl:                windowControlHandler(w.sh), BrowserControl: browser.BrowserControl, ClipboardResult: w.acceptShellClipboardResult,
+		WindowControl: windowControlHandler(w.sh), BrowserControl: browser.BrowserControl, ClipboardResult: w.acceptShellClipboardResult,
 		ShellZoom: browser.ShellZoom, ShellFocusObservation: shellFocusObservation(w.sh),
 		ShellFocusDebugEnabled: shellFocusDebugEnabled(d.configAuthority),
 		NativeFilePick:         nativeFilePickHandler(w.sh),
@@ -285,7 +286,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	}
 	palaceSide.applyDeps(&normal.deps, palace, normal.palaceIndex) // every Palace member of Deps, in one place (window_normal_palace.go)
 	w.wireNormalProviderAdmin(d, normal)
-	logPalaceWiringReceipt(palaceSide, &normal.deps, w.log) // reads the routes it reports on, so it must follow the Deps literal
+	logPalaceCrosslinkReceipt(palaceSide.surfaces, w.log)
 	normal.ready, err = buildHostReady(d, usageMetadata, w.registry.Definitions(), globalWork)
 	if err != nil {
 		return nil, err

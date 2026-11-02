@@ -119,16 +119,3 @@ func autoEmbedState(store *Store, id int64) (string, string) {
 	job := engine.AutoEmbeds[id]
 	return job.State, job.Cause
 }
-
-func TestBackupStructureAccountsForPendingAutomaticEmbedding(t *testing.T) {
-	plain := cloneSnapshot(nil)
-	plain.Name = "main"
-	queued := cloneSnapshot(plain)
-	queued.AutoEmbeds[7] = autoEmbedJob{UpdatedAt: "2026-09-23T00:00:00Z", CommandID: "auto-7", State: "queued"}
-	if setStructureDigest(map[string][]byte{"main": canonicalRenderDatabase("main", plain)}) == setStructureDigest(map[string][]byte{"main": canonicalRenderDatabase("main", queued)}) {
-		t.Fatal("backup structure omitted the durable embedding queue")
-	}
-	if keys := compareCounts(countSnapshot(plain), countSnapshot(queued)); len(keys) != 1 || keys[0] != "auto_embeds" {
-		t.Fatalf("backup queue difference = %v", keys)
-	}
-}

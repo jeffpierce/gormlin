@@ -1,5 +1,5 @@
-import type { GraphMutation } from '../bridge/palaceGraphMutationRequests';
-import { validateGraphMutation } from '../bridge/palaceGraphMutationRequests';
+import type { PalaceGraphMutation as GraphMutation } from '../bridge/generated/palace.gen';
+import { validateGraphMutation } from '../bridge/palaceGraphClient';
 
 const KEY = 'gormlin.graph-mutation.pending.v1';
 const MAX_ENTRY_BYTES = 4096;

@@ -40,12 +40,10 @@ type legacySnapshotData struct {
 	InEdges              map[int64][]*legacyGraphEdge
 	BrowserImports       map[string]browserAnswerImport
 	InstructionSnapshots map[string]instructionSnapshot
-	MemoryReceipts       map[string]memoryMutationReceipt
 	EmbeddingReceipts    map[string]semanticEmbeddingReceipt
 	IndexRuns            map[string]indexRun
 	IndexReceipts        map[string]indexCommandReceipt
 	GraphReceipts        map[string]graphMutationReceipt
-	MaintenanceReceipts  map[string]maintenanceReceipt
 	AutoEmbeds           map[int64]autoEmbedJob
 }
 
@@ -84,10 +82,10 @@ func convertLegacySnapshot(in *legacySnapshotData) *snapshotData {
 	out := &snapshotData{Name: in.Name, Memories: in.Memories, NextID: in.NextID, GraphRevision: in.GraphRevision,
 		PersistenceLineageID: in.PersistenceLineageID, AppliedWALSequence: in.AppliedWALSequence,
 		BrowserImports: in.BrowserImports, InstructionSnapshots: in.InstructionSnapshots,
-		MemoryReceipts: in.MemoryReceipts, EmbeddingReceipts: in.EmbeddingReceipts,
-		IndexRuns: in.IndexRuns, IndexReceipts: in.IndexReceipts, GraphReceipts: in.GraphReceipts,
-		MaintenanceReceipts: in.MaintenanceReceipts, AutoEmbeds: in.AutoEmbeds,
-		OutEdges: convertLegacyEdges(in.OutEdges), InEdges: convertLegacyEdges(in.InEdges)}
+		EmbeddingReceipts: in.EmbeddingReceipts,
+		IndexRuns:         in.IndexRuns, IndexReceipts: in.IndexReceipts, GraphReceipts: in.GraphReceipts,
+		AutoEmbeds: in.AutoEmbeds,
+		OutEdges:   convertLegacyEdges(in.OutEdges), InEdges: convertLegacyEdges(in.InEdges)}
 	return out
 }
 

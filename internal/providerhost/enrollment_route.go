@@ -80,6 +80,10 @@ func enrollmentDefaultSourceFor(canonical string, d providerconfig.RouteTypeDesc
 		return enrollmentRoute{descriptor: d, sourceKind: credentialsource.OpenAIProtectedAPIKeySource, protectedAPI: true}, true
 	case providerconfig.RouteTypeGeminiAPIGenerateContent:
 		return enrollmentRoute{descriptor: d, sourceKind: credentialsource.GeminiProtectedAPIKeySource, protectedAPI: true}, true
+	case providerconfig.RouteTypeOpenAICompatHTTP:
+		// Pasted key only: one protected key per host account. No environment
+		// source exists for this route, so a named variable is refused.
+		return enrollmentRoute{descriptor: d, sourceKind: credentialsource.OpenAICompatProtectedAPIKeySource, protectedAPI: true}, true
 	case providerconfig.RouteTypeOllamaLocalProxy:
 		return enrollmentRoute{descriptor: d, sourceKind: credentialsource.OllamaLocalPolicySource, local: true}, true
 	case providerconfig.RouteTypeOllamaSubscriptionCloudHTTP:
@@ -179,6 +183,8 @@ func canonicalEnrollmentRouteID(id string) (string, bool) {
 		return providerconfig.RouteTypeOpenAISubscriptionAppServer, true
 	case providerconfig.RouteTypeOpenAIAPIHTTP, "openai.api.http":
 		return providerconfig.RouteTypeOpenAIAPIHTTP, true
+	case providerconfig.RouteTypeOpenAICompatHTTP, "openai.compat.http":
+		return providerconfig.RouteTypeOpenAICompatHTTP, true
 	case providerconfig.RouteTypeGeminiAPIGenerateContent, "gemini.api.generate-content":
 		return providerconfig.RouteTypeGeminiAPIGenerateContent, true
 	case providerconfig.RouteTypeOllamaLocalProxy, "ollama.local.proxy":

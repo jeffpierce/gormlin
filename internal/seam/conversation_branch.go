@@ -2,6 +2,10 @@ package seam
 
 import "context"
 
+// SchemaConversationBranch copies committed history through a chosen exchange
+// into a new conversation.
+const SchemaConversationBranch = "gormlin.conversation.branch.v1"
+
 // BranchConversationCommand creates a new conversation whose history is a
 // copy of the source's committed pairs through ThroughGeneration
 // (conversation-workflow.v1: Branch preserves source-head provenance and
@@ -26,6 +30,15 @@ type BranchConversationCommand struct {
 	OmittedParts int `json:"omitted_parts,omitempty"`
 }
 
+// BranchModelChoiceSource says where a branch's saved model choice came from.
+type BranchModelChoiceSource string
+
+const (
+	BranchModelChoiceSaved        BranchModelChoiceSource = "saved"
+	BranchModelChoiceLastAccepted BranchModelChoiceSource = "last_accepted"
+	BranchModelChoiceNone         BranchModelChoiceSource = "none"
+)
+
 // ConversationBranchReceipt says what a branch carried over and what it did
 // not, so the new tab can tell the operator before the first send.
 type ConversationBranchReceipt struct {
@@ -35,8 +48,8 @@ type ConversationBranchReceipt struct {
 	// "last_accepted" (the source had none; the route-model of its newest
 	// accepted turn became the branch's saved choice), or "none" (the branch
 	// falls back to the agent preference or principal default).
-	ModelChoiceSource string `json:"model_choice_source"`
-	VendorModelID     string `json:"vendor_model_id,omitempty"`
+	ModelChoiceSource BranchModelChoiceSource `json:"model_choice_source"`
+	VendorModelID     string                  `json:"vendor_model_id,omitempty"`
 	// SourceCheckpointGeneration is set when the source has a context
 	// checkpoint at or before the branch point that the branch does not
 	// inherit: the branch's first turn sends the whole copied history.

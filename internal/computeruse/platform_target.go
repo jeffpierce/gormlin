@@ -8,6 +8,8 @@ func desktopTarget() string {
 		return "Windows desktop"
 	case "darwin":
 		return "macOS desktop"
+	case "linux":
+		return "Linux X11 desktop"
 	default:
 		return "Current desktop"
 	}
