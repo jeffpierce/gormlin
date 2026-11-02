@@ -2,6 +2,9 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: DAGQuery, DAGCreateCommand, DAGTaskCommand, DAGHoldRulingCommand, DAGSnapshot, DAGMutation, DAGHoldMutation, DAGRunStopCommand, DAGLogExportCommand, DAGLogExportReceipt).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
+import type { AcceptedOrigin, AcceptedWorkOrigin, ChildResultSource, Code, ContextOverflow, ConversationCoordinate, ExecutionMode, FallbackDisposition, LiveControlActor, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, Outcome, Phase, Presentation, RefusalCause, ResumptionDisposition, Retryability, RouteModelCoordinate, RouteModelObservationProvenance, StandingAgentRefusal, SurfaceEndpoint, ToolCall, ToolCallIDSource, TypedError, UnderlyingCause, WorkBindingIntent, WorkProducerIdentity } from './common.gen';
+export type { AcceptedOrigin, AcceptedWorkOrigin, ChildResultSource, Code, ContextOverflow, ConversationCoordinate, ExecutionMode, FallbackDisposition, LiveControlActor, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, Outcome, Phase, Presentation, RefusalCause, ResumptionDisposition, Retryability, RouteModelCoordinate, RouteModelObservationProvenance, StandingAgentRefusal, SurfaceEndpoint, ToolCall, ToolCallIDSource, TypedError, UnderlyingCause, WorkBindingIntent, WorkProducerIdentity };
+
 export const DAGQuerySchema = "gormlin.dag.query.v1";
 export const DAGCreateSchema = "gormlin.dag.create.v1";
 export const DAGControlSchema = "gormlin.dag.control.v1";
@@ -12,55 +15,11 @@ export const DAGHoldMutationSchema = "gormlin.dag.hold.mutation.v1";
 export const DAGLogExportSchema = "gormlin.dag.log.export.v1";
 export const DAGLogExportedSchema = "gormlin.dag.log.exported.v1";
 
-export interface AcceptedOrigin {
-  readonly attachment_id: string;
-  readonly attachment_revision: number;
-  readonly conversation_id: string;
-  readonly kind: string;
-  readonly transport?: string;
-  readonly inbox_operator?: boolean;
-  readonly work?: AcceptedWorkOrigin;
-}
-
-export interface AcceptedWorkOrigin {
-  readonly work_origin_id: string;
-  readonly origin_operation_id: string;
-  readonly invocation_id: string;
-  readonly origin_kind?: string;
-  readonly producer: WorkProducerIdentity;
-}
-
 export interface AcceptedWorkspace {
   readonly conversation_id: string;
   readonly revision: number;
   readonly path: string;
   readonly source: string;
-}
-
-export interface ChildResultSource {
-  readonly kind: string;
-  readonly operation_id: string;
-  readonly receipt_id: string;
-  readonly decision_command_id?: string;
-  readonly recovery_event_id?: string;
-}
-
-export type Code = 'ERR-AGENT-BUSY' | 'ERR-AGENT-PROTECTED' | 'ERR-PRESENCE-LEASE-STALE' | 'ERR-PRESENCE-REGISTRATION' | 'ERR-BROWSER-EXTENSION-REFUSED' | 'ERR-CONTEXT-OVERFLOW' | 'ERR-CONVERSATION-MISSING' | 'ERR-STANDING-ROUTE-STALE' | 'ERR-ATTACHMENT-STALE' | 'ERR-CATALOG-STALE' | 'ERR-CONVERSATION-ACTION-CONFLICT' | 'ERR-CONVERSATION-BUSY' | 'ERR-DAG-CONFLICT' | 'ERR-DAG-INVALID' | 'ERR-DAG-HELD' | 'ERR-BINDING-MISSING' | 'ERR-BINDING-AMBIGUOUS' | 'ERR-MODEL-SELECTION-HOLD' | 'ERR-GENERATION-STALE' | 'ERR-CREDENTIAL-UNAVAILABLE' | 'ERR-CREDENTIAL-WRONG-LANE' | 'ERR-AUTH-REJECTED' | 'ERR-DISTRIBUTION-RESTRICTED' | 'ERR-ROUTE-UNAVAILABLE' | 'ERR-PROTOCOL-UNQUALIFIED' | 'ERR-PROVIDER-REJECTED' | 'ERR-RATE-LIMITED' | 'ERR-STREAM-TERMINAL-LOST' | 'ERR-CANCELLED' | 'ERR-UNSAFE-RETRY' | 'ERR-FALLBACK-NOT-ALLOWED' | 'ERR-COMMIT-CONFLICT' | 'ERR-ADMISSION-QUEUE-FULL' | 'ERR-DISPATCH-JOURNAL-FAILED' | 'ERR-CONTEXT-SUMMARY-FAILED' | 'ERR-BRIDGE-UNKNOWN-SCHEMA' | 'ERR-JOB-MISSING' | 'ERR-JOB-CONFLICT' | 'ERR-JOB-STALE' | 'ERR-JOB-CAPACITY' | 'ERR-JOB-INVALID' | 'ERR-JOB-DENIED' | 'ERR-MONEY-LIMIT' | 'ERR-NATIVE-CATALOG-STALE' | 'ERR-NATIVE-CATALOG-UNAVAILABLE' | 'ERR-ORPHAN-HELD' | 'ERR-CONFIG-STALE' | 'ERR-CONFIG-INVALID' | 'ERR-CONFIG-COMMAND-CONFLICT' | 'ERR-REQUEST-LIMIT' | 'ERR-POLICY-UNAVAILABLE' | 'ERR-ROLE-WRITE-DENIED' | 'ERR-AGENT-UNAVAILABLE' | 'ERR-AGENT-DISABLED' | 'ERR-TIME-LIMIT' | 'ERR-WEBMCP-UNAVAILABLE' | 'ERR-WEBMCP-UNKNOWN-TOOL' | 'ERR-WEBMCP-STALE-CONTEXT' | 'ERR-WEBMCP-INPUT-INVALID' | 'ERR-WEBMCP-BUSY' | 'ERR-WEBMCP-DENIED' | 'ERR-WEBMCP-CONSENT-TIMEOUT' | 'ERR-WEBMCP-CONSENT-INTERRUPTED' | 'ERR-WEBMCP-GRANTS-UNAVAILABLE' | 'ERR-WEBMCP-TIMEOUT' | 'ERR-WEBMCP-CONTEXT-GONE' | 'ERR-WEBMCP-RESULT-TOO-LARGE' | 'ERR-WEBMCP-CANCELLED' | 'ERR-WEBMCP-PAGE-ERROR' | 'ERR-WEBMCP-INDEX-UNAVAILABLE' | 'ERR-WEBMCP-ANSWER-REFUSED';
-
-export interface ContextOverflow {
-  readonly provider: string;
-  readonly provider_code: string;
-  readonly limit_kind?: string;
-  readonly limit_tokens?: number;
-  readonly requested_tokens?: number;
-  readonly limit_source?: string;
-}
-
-export interface ConversationCoordinate {
-  readonly conversation_id: string;
-  readonly standing_agent_id: string;
-  readonly head_id: string;
-  readonly generation: number;
 }
 
 export interface DAGAgentSummary {
@@ -410,164 +369,6 @@ export interface DAGWorktree {
 }
 
 export type DAGWorktreeState = 'active' | 'offered' | 'empty' | 'offer_failed';
-
-export type ExecutionMode = 'ordinary' | 'native_agent';
-
-export type FallbackDisposition = 'never' | 'explicit_policy_only' | 'not_applicable';
-
-export interface LiveControlActor {
-  readonly principal_id: string;
-  readonly endpoint?: SurfaceEndpoint;
-  readonly operation_id: string;
-  readonly tool_call_id?: string;
-  readonly standing_agent_id: string;
-  readonly config_revision: string | number | null;
-  readonly origin: AcceptedOrigin;
-}
-
-export interface ModelCapabilities {
-  readonly effort?: ModelEffortCapability;
-  readonly thinking?: ModelThinkingCapability;
-  readonly input_modalities?: readonly string[];
-  readonly output_token_limit?: number;
-  readonly image_output?: string;
-  readonly tool_calling?: boolean;
-  readonly reasoning?: boolean;
-}
-
-export interface ModelCapabilitySupport {
-  readonly supported?: boolean;
-}
-
-export interface ModelEffortBasis {
-  readonly kind: string;
-  readonly model?: string;
-  readonly source_url?: string;
-  readonly pro?: boolean;
-}
-
-export interface ModelEffortCapability {
-  readonly supported?: boolean;
-  readonly levels?: Readonly<Record<string, ModelCapabilitySupport>>;
-  readonly default?: string;
-  readonly basis?: ModelEffortBasis;
-}
-
-export interface ModelThinkingCapability {
-  readonly supported?: boolean;
-  readonly types?: Readonly<Record<string, ModelCapabilitySupport>>;
-  readonly values?: readonly ModelThinkingValue[];
-  readonly default?: ModelThinkingValue;
-}
-
-export interface ModelThinkingValue {
-  readonly type: ModelThinkingValueType;
-  readonly value: string;
-}
-
-export type ModelThinkingValueType = 'boolean' | 'string';
-
-export type Outcome = 'completed' | 'failed' | 'cancelled' | 'held' | 'interrupted';
-
-export type Phase = '' | 'validation' | 'routing' | 'credential' | 'transport' | 'provider' | 'stream' | 'commit' | 'cancellation' | 'reconciliation';
-
-export type Presentation = '' | 'user_action' | 'transient' | 'policy_hold' | 'operator_attention' | 'internal_diagnostic';
-
-export type RefusalCause = '' | 'malformed-request' | 'request-too-large' | 'unknown-schema' | 'unknown-action' | 'missing-coordinates' | 'capability-not-wired' | 'startup-incomplete' | 'host-closed' | 'dependency-unavailable' | 'busy' | 'queue-full' | 'generation-stale' | 'revision-conflict' | 'target-not-found' | 'credential-unavailable' | 'auth-rejected' | 'policy-hold' | 'provider-unavailable' | 'rate-limited' | 'content-refused' | 'cancelled' | 'deadline-exceeded' | 'observation-unavailable' | 'internal-error';
-
-export type ResumptionDisposition = 'none' | 'resume_existing' | 'reconcile_before_retry' | 'manual';
-
-export type Retryability = 'never' | 'safe_after_backoff' | 'explicit_policy_only' | 'reconcile_first' | 'cause_dependent';
-
-export interface RouteModelCoordinate {
-  readonly account_id: string;
-  readonly route_instance_id: string;
-  readonly route_type_id: string;
-  readonly route_generation: number;
-  readonly credential_reference_id: string;
-  readonly credential_generation: number;
-  readonly configuration_revision: number;
-  readonly billing_lane_id: string;
-  readonly vendor_model_id: string;
-  readonly execution_mode: ExecutionMode;
-  readonly observation_id: string;
-  readonly explicit_unverified?: boolean;
-  readonly pool_id?: string;
-  readonly capabilities?: ModelCapabilities;
-  readonly observation_at: string;
-  readonly observation_provenance?: RouteModelObservationProvenance;
-}
-
-export type RouteModelObservationProvenance = 'retained' | 'unavailable';
-
-export interface StandingAgentRefusal {
-  readonly standing_agent_id: string;
-  readonly revision: number;
-  readonly code: Code;
-  readonly cause: string;
-}
-
-export interface SurfaceEndpoint {
-  readonly endpoint_id: string;
-  readonly principal_id: string;
-  readonly host_id: string;
-}
-
-export interface ToolCall {
-  readonly id: string;
-  readonly id_source?: ToolCallIDSource;
-  readonly name: string;
-  readonly arguments: unknown;
-  readonly action?: string;
-  readonly target?: string;
-  readonly index: number;
-}
-
-export type ToolCallIDSource = 'provider' | 'host';
-
-export interface TypedError {
-  readonly code: Code;
-  readonly phase: Phase;
-  readonly retryability: Retryability;
-  readonly fallback: FallbackDisposition;
-  readonly resumption: ResumptionDisposition;
-  readonly presentation: Presentation;
-  readonly message: string;
-  readonly underlying_cause: UnderlyingCause;
-  readonly cause_type?: RefusalCause;
-}
-
-export interface UnderlyingCause {
-  readonly source: string;
-  readonly type: string;
-  readonly message: string;
-  readonly reason?: string;
-  readonly provider_status?: string;
-  readonly provider_request_id?: string;
-  readonly retry_after_ms?: number;
-  readonly cause_chain?: readonly string[];
-  readonly context_overflow?: ContextOverflow;
-}
-
-export interface WorkBindingIntent {
-  readonly model_binding_id: string;
-  readonly account_id: string;
-  readonly route_instance_id: string;
-  readonly route_type_id: string;
-  readonly vendor_model_id: string;
-  readonly execution_mode: ExecutionMode;
-  readonly credential_reference_id: string;
-  readonly credential_source_id: string;
-  readonly billing_lane_id: string;
-}
-
-export interface WorkProducerIdentity {
-  readonly kind: string;
-  readonly resource_id: string;
-  readonly principal_id: string;
-  readonly standing_agent_id: string;
-  readonly conversation_id: string;
-}
 
 export interface WorkerRecoveryInvocation {
   readonly actor: LiveControlActor;

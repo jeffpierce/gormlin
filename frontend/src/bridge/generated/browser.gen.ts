@@ -2,18 +2,11 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: BrowserStateEvent, BrowserControlEvent, BrowserControlResult).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
+import type { BindingCoordinate, BrowserAnswerForward, BrowserAnswerPrimePreparation, BrowserAnswerPrimeSendState, BrowserAnswerPrimeState, Content, ContentBlock, ContentBlockType, ConversationCoordinate, ExecutionMode, GeneratedMedia, GeneratedMediaFailure, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, PagePermissionRule, ProviderPartState, RetainedAnswerSource, RouteModelCoordinate, RouteModelObservationProvenance, StandingRoute, ToolCall, ToolCallIDSource, ToolResult, ToolResultArtifactRef } from './common.gen';
+export type { BindingCoordinate, BrowserAnswerForward, BrowserAnswerPrimePreparation, BrowserAnswerPrimeSendState, BrowserAnswerPrimeState, Content, ContentBlock, ContentBlockType, ConversationCoordinate, ExecutionMode, GeneratedMedia, GeneratedMediaFailure, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, PagePermissionRule, ProviderPartState, RetainedAnswerSource, RouteModelCoordinate, RouteModelObservationProvenance, StandingRoute, ToolCall, ToolCallIDSource, ToolResult, ToolResultArtifactRef };
+
 export const SchemaBrowserState = "gormlin.browser.state.v1";
 export const SchemaBrowserControl = "gormlin.browser.control.v1";
-
-export interface BindingCoordinate {
-  readonly model_binding_id: string;
-  readonly account_id: string;
-  readonly route_instance_id: string;
-  readonly route_type_id: string;
-  readonly route_generation: number;
-  readonly vendor_model_id: string;
-  readonly execution_mode: ExecutionMode;
-}
 
 export interface BrowserActor {
   readonly operation_id: string;
@@ -26,12 +19,6 @@ export interface BrowserActor {
   readonly accepted_at: string;
 }
 
-export interface BrowserAnswerForward {
-  readonly answer_id: string;
-  readonly standing_route_id: string;
-  readonly expected_route_revision: number;
-}
-
 export interface BrowserAnswerPalaceSave {
   readonly answer_id: string;
   readonly source: RetainedAnswerSource;
@@ -40,25 +27,6 @@ export interface BrowserAnswerPalaceSave {
   readonly memory_id?: number;
   readonly error_code?: string;
   readonly error?: string;
-}
-
-export interface BrowserAnswerPrimePreparation {
-  readonly forward: BrowserAnswerForward;
-  readonly target: StandingRoute;
-  readonly input: Content;
-}
-
-export type BrowserAnswerPrimeSendState = 'not_sent' | 'sent';
-
-export interface BrowserAnswerPrimeState {
-  readonly answer_id: string;
-  readonly source: RetainedAnswerSource;
-  readonly state: BrowserAnswerPrimeSendState;
-  readonly destination: ConversationCoordinate;
-  readonly operation_id?: string;
-  readonly operation_state?: string;
-  readonly accepted_at?: string;
-  readonly preparation?: BrowserAnswerPrimePreparation;
 }
 
 export interface BrowserAnswerReference {
@@ -311,175 +279,4 @@ export interface BrowserTab {
 export interface BrowserZoom {
   readonly receipt_id: string;
   readonly percent: number;
-}
-
-export interface Content {
-  readonly blocks: readonly ContentBlock[];
-}
-
-export interface ContentBlock {
-  readonly type: ContentBlockType;
-  readonly provider_item_id?: string;
-  readonly provider_phase?: string;
-  readonly provider_part?: ProviderPartState;
-  readonly text?: string;
-  readonly data?: unknown;
-  readonly tool_call?: ToolCall;
-  readonly tool_result?: ToolResult;
-  readonly media_type?: string;
-  readonly uri?: string;
-  readonly filename?: string;
-  readonly size?: number;
-  readonly generated?: GeneratedMedia;
-}
-
-export type ContentBlockType = 'text' | 'reasoning' | 'tool_use' | 'tool_result' | 'image' | 'audio' | 'document' | 'resource' | 'resource_link' | 'opaque' | 'tool_reference';
-
-export interface ConversationCoordinate {
-  readonly conversation_id: string;
-  readonly standing_agent_id: string;
-  readonly head_id: string;
-  readonly generation: number;
-}
-
-export type ExecutionMode = 'ordinary' | 'native_agent';
-
-export interface GeneratedMedia {
-  readonly tool: string;
-  readonly source_operation_id?: string;
-  readonly route_type_id: string;
-  readonly account_id?: string;
-  readonly model: string;
-  readonly generator?: string;
-  readonly revised_prompt?: string;
-  readonly size?: string;
-  readonly quality?: string;
-  readonly background?: string;
-  readonly width?: number;
-  readonly height?: number;
-  readonly failure?: GeneratedMediaFailure;
-}
-
-export interface GeneratedMediaFailure {
-  readonly code: string;
-  readonly message: string;
-}
-
-export interface ModelCapabilities {
-  readonly effort?: ModelEffortCapability;
-  readonly thinking?: ModelThinkingCapability;
-  readonly input_modalities?: readonly string[];
-  readonly output_token_limit?: number;
-  readonly image_output?: string;
-  readonly tool_calling?: boolean;
-  readonly reasoning?: boolean;
-}
-
-export interface ModelCapabilitySupport {
-  readonly supported?: boolean;
-}
-
-export interface ModelEffortBasis {
-  readonly kind: string;
-  readonly model?: string;
-  readonly source_url?: string;
-  readonly pro?: boolean;
-}
-
-export interface ModelEffortCapability {
-  readonly supported?: boolean;
-  readonly levels?: Readonly<Record<string, ModelCapabilitySupport>>;
-  readonly default?: string;
-  readonly basis?: ModelEffortBasis;
-}
-
-export interface ModelThinkingCapability {
-  readonly supported?: boolean;
-  readonly types?: Readonly<Record<string, ModelCapabilitySupport>>;
-  readonly values?: readonly ModelThinkingValue[];
-  readonly default?: ModelThinkingValue;
-}
-
-export interface ModelThinkingValue {
-  readonly type: ModelThinkingValueType;
-  readonly value: string;
-}
-
-export type ModelThinkingValueType = 'boolean' | 'string';
-
-export interface PagePermissionRule {
-  readonly origin: string;
-  readonly permission: string;
-  readonly decision: string;
-}
-
-export interface ProviderPartState {
-  readonly format: string;
-  readonly binding: BindingCoordinate;
-  readonly route_model?: RouteModelCoordinate;
-  readonly signature: string;
-}
-
-export interface RetainedAnswerSource {
-  readonly principal_id: string;
-  readonly conversation_id: string;
-  readonly operation_id: string;
-  readonly message_id: string;
-}
-
-export interface RouteModelCoordinate {
-  readonly account_id: string;
-  readonly route_instance_id: string;
-  readonly route_type_id: string;
-  readonly route_generation: number;
-  readonly credential_reference_id: string;
-  readonly credential_generation: number;
-  readonly configuration_revision: number;
-  readonly billing_lane_id: string;
-  readonly vendor_model_id: string;
-  readonly execution_mode: ExecutionMode;
-  readonly observation_id: string;
-  readonly explicit_unverified?: boolean;
-  readonly pool_id?: string;
-  readonly capabilities?: ModelCapabilities;
-  readonly observation_at: string;
-  readonly observation_provenance?: RouteModelObservationProvenance;
-}
-
-export type RouteModelObservationProvenance = 'retained' | 'unavailable';
-
-export interface StandingRoute {
-  readonly standing_route_id: string;
-  readonly route_key: string;
-  readonly route_revision: number;
-  readonly target: ConversationCoordinate;
-}
-
-export interface ToolCall {
-  readonly id: string;
-  readonly id_source?: ToolCallIDSource;
-  readonly name: string;
-  readonly arguments: unknown;
-  readonly action?: string;
-  readonly target?: string;
-  readonly index: number;
-}
-
-export type ToolCallIDSource = 'provider' | 'host';
-
-export interface ToolResult {
-  readonly tool_call_id: string;
-  readonly content: Content;
-  readonly is_error: boolean;
-  readonly duration_ms?: number;
-  readonly structured_content?: unknown;
-  readonly metadata?: unknown;
-  readonly original_result?: ToolResultArtifactRef;
-}
-
-export interface ToolResultArtifactRef {
-  readonly uri: string;
-  readonly media_type: string;
-  readonly size: number;
-  readonly sha256: string;
 }

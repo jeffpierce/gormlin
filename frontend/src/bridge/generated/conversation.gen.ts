@@ -2,6 +2,9 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: ConversationCatalogQuery, ConversationCatalog, SurfaceEndpoint, NewConversationCommand, NewAgentConversationCommand, RenameConversationCommand, ResumeConversationCommand, PromoteConversationCommand, DetachConversationCommand, DuplicateConversationCommand, ConversationTabPreferenceCommand, ConversationHydrateRequest, ConversationHydrationReply, ConversationFramesRequest, ConversationFramePage, ConversationAckRequest, ConversationAckReply).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
+import type { AcceptedAgentDefinition, AssistantReportReference, BindingCoordinate, Content, ContentBlock, ContentBlockType, ConversationAttachment, ConversationCoordinate, ConversationEffortSource, ConversationModelChoice, ConversationModelChoiceSource, ExecutionMode, GeneratedMedia, GeneratedMediaFailure, InboxItem, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, Outcome, ProviderPartState, RouteModelCoordinate, RouteModelIntent, RouteModelObservationProvenance, StandingRoute, SurfaceEndpoint, ToolCall, ToolCallIDSource, ToolResult, ToolResultArtifactRef, TranscriptEntry, TranscriptPage, TranscriptProvenance, TranscriptSourceKind, WorkingTurn, WorkingTurnControlLink, WorkingTurnRole, WorkingTurnSequence } from './common.gen';
+export type { AcceptedAgentDefinition, AssistantReportReference, BindingCoordinate, Content, ContentBlock, ContentBlockType, ConversationAttachment, ConversationCoordinate, ConversationEffortSource, ConversationModelChoice, ConversationModelChoiceSource, ExecutionMode, GeneratedMedia, GeneratedMediaFailure, InboxItem, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, Outcome, ProviderPartState, RouteModelCoordinate, RouteModelIntent, RouteModelObservationProvenance, StandingRoute, SurfaceEndpoint, ToolCall, ToolCallIDSource, ToolResult, ToolResultArtifactRef, TranscriptEntry, TranscriptPage, TranscriptProvenance, TranscriptSourceKind, WorkingTurn, WorkingTurnControlLink, WorkingTurnRole, WorkingTurnSequence };
+
 export const SchemaConversationCatalog = "gormlin.conversation.catalog.v1";
 export const SchemaConversationNew = "gormlin.conversation.new.v1";
 export const SchemaAgentConversationNew = "gormlin.conversation.agent_new.v1";
@@ -15,52 +18,6 @@ export const SchemaConversationHydrate = "gormlin.conversation.hydrate.v1";
 export const SchemaConversationFrames = "gormlin.conversation.frames.v1";
 export const SchemaConversationAck = "gormlin.conversation.ack.v1";
 
-export interface AcceptedAgentDefinition {
-  readonly standing_agent_id: string;
-  readonly revision: number;
-  readonly soul_entry?: number;
-  readonly role_entry?: number;
-  readonly agent_instructions_entry?: number;
-}
-
-export interface AssistantReportReference {
-  readonly kind: string;
-  readonly working_turn_sequence?: number;
-  readonly provider_item_ids?: readonly string[];
-}
-
-export interface BindingCoordinate {
-  readonly model_binding_id: string;
-  readonly account_id: string;
-  readonly route_instance_id: string;
-  readonly route_type_id: string;
-  readonly route_generation: number;
-  readonly vendor_model_id: string;
-  readonly execution_mode: ExecutionMode;
-}
-
-export interface Content {
-  readonly blocks: readonly ContentBlock[];
-}
-
-export interface ContentBlock {
-  readonly type: ContentBlockType;
-  readonly provider_item_id?: string;
-  readonly provider_phase?: string;
-  readonly provider_part?: ProviderPartState;
-  readonly text?: string;
-  readonly data?: unknown;
-  readonly tool_call?: ToolCall;
-  readonly tool_result?: ToolResult;
-  readonly media_type?: string;
-  readonly uri?: string;
-  readonly filename?: string;
-  readonly size?: number;
-  readonly generated?: GeneratedMedia;
-}
-
-export type ContentBlockType = 'text' | 'reasoning' | 'tool_use' | 'tool_result' | 'image' | 'audio' | 'document' | 'resource' | 'resource_link' | 'opaque' | 'tool_reference';
-
 export interface ConversationAckReply {
   readonly acknowledged_sequence: number;
 }
@@ -70,15 +27,6 @@ export interface ConversationAckRequest {
   readonly attachment_revision: number;
   readonly conversation_id: string;
   readonly through_sequence: number;
-}
-
-export interface ConversationAttachment {
-  readonly attachment_id: string;
-  readonly attachment_revision: number;
-  readonly endpoint_id: string;
-  readonly conversation_id: string;
-  readonly acknowledged_sequence: number;
-  readonly closed: boolean;
 }
 
 export interface ConversationCatalog {
@@ -110,15 +58,6 @@ export interface ConversationCatalogQuery {
   readonly limit: number;
   readonly cursor?: string;
 }
-
-export interface ConversationCoordinate {
-  readonly conversation_id: string;
-  readonly standing_agent_id: string;
-  readonly head_id: string;
-  readonly generation: number;
-}
-
-export type ConversationEffortSource = 'chat' | 'agent' | 'admin';
 
 export interface ConversationFrame {
   readonly frame_id: string;
@@ -161,20 +100,6 @@ export interface ConversationHydrationReply {
   readonly model_choice: ConversationModelChoice | null;
 }
 
-export interface ConversationModelChoice {
-  readonly conversation_id: string;
-  readonly route_model: RouteModelIntent | null;
-  readonly effort: string;
-  readonly effort_override: string;
-  readonly effort_source: ConversationEffortSource;
-  readonly inherited_effort: string;
-  readonly inherited_effort_source: ConversationEffortSource;
-  readonly revision: number;
-  readonly source: ConversationModelChoiceSource;
-}
-
-export type ConversationModelChoiceSource = 'saved' | 'agent_preference' | 'global_default' | 'none';
-
 export interface ConversationTabPreferenceCommand {
   readonly command_id: string;
   readonly attachment_id: string;
@@ -210,91 +135,6 @@ export interface DuplicateConversationCommand {
   readonly title?: string;
 }
 
-export type ExecutionMode = 'ordinary' | 'native_agent';
-
-export interface GeneratedMedia {
-  readonly tool: string;
-  readonly source_operation_id?: string;
-  readonly route_type_id: string;
-  readonly account_id?: string;
-  readonly model: string;
-  readonly generator?: string;
-  readonly revised_prompt?: string;
-  readonly size?: string;
-  readonly quality?: string;
-  readonly background?: string;
-  readonly width?: number;
-  readonly height?: number;
-  readonly failure?: GeneratedMediaFailure;
-}
-
-export interface GeneratedMediaFailure {
-  readonly code: string;
-  readonly message: string;
-}
-
-export interface InboxItem {
-  readonly provenance?: TranscriptProvenance;
-  readonly item_id: string;
-  readonly interrupt_operation_id?: string;
-  readonly conversation_id: string;
-  readonly origin: string;
-  readonly transport?: string;
-  readonly edited_by?: string;
-  readonly source_ref?: string;
-  readonly content: Content;
-  readonly state: string;
-  readonly revision: number;
-  readonly arrival_sequence: number;
-  readonly created_at: string;
-  readonly operation_id?: string;
-  readonly boundary?: string;
-  readonly sequence?: number;
-  readonly cause?: string;
-}
-
-export interface ModelCapabilities {
-  readonly effort?: ModelEffortCapability;
-  readonly thinking?: ModelThinkingCapability;
-  readonly input_modalities?: readonly string[];
-  readonly output_token_limit?: number;
-  readonly image_output?: string;
-  readonly tool_calling?: boolean;
-  readonly reasoning?: boolean;
-}
-
-export interface ModelCapabilitySupport {
-  readonly supported?: boolean;
-}
-
-export interface ModelEffortBasis {
-  readonly kind: string;
-  readonly model?: string;
-  readonly source_url?: string;
-  readonly pro?: boolean;
-}
-
-export interface ModelEffortCapability {
-  readonly supported?: boolean;
-  readonly levels?: Readonly<Record<string, ModelCapabilitySupport>>;
-  readonly default?: string;
-  readonly basis?: ModelEffortBasis;
-}
-
-export interface ModelThinkingCapability {
-  readonly supported?: boolean;
-  readonly types?: Readonly<Record<string, ModelCapabilitySupport>>;
-  readonly values?: readonly ModelThinkingValue[];
-  readonly default?: ModelThinkingValue;
-}
-
-export interface ModelThinkingValue {
-  readonly type: ModelThinkingValueType;
-  readonly value: string;
-}
-
-export type ModelThinkingValueType = 'boolean' | 'string';
-
 export interface NewAgentConversationCommand {
   readonly command_id: string;
   readonly standing_agent_id: string;
@@ -310,8 +150,6 @@ export interface NewConversationCommand {
   readonly title?: string;
 }
 
-export type Outcome = 'completed' | 'failed' | 'cancelled' | 'held' | 'interrupted';
-
 export interface PromoteConversationCommand {
   readonly command_id: string;
   readonly standing_route_id: string;
@@ -319,13 +157,6 @@ export interface PromoteConversationCommand {
   readonly conversation_id: string;
   readonly expected_head_id: string;
   readonly expected_conversation_generation: number;
-}
-
-export interface ProviderPartState {
-  readonly format: string;
-  readonly binding: BindingCoordinate;
-  readonly route_model?: RouteModelCoordinate;
-  readonly signature: string;
 }
 
 export interface RenameConversationCommand {
@@ -338,154 +169,4 @@ export interface RenameConversationCommand {
 export interface ResumeConversationCommand {
   readonly command_id: string;
   readonly conversation_id: string;
-}
-
-export interface RouteModelCoordinate {
-  readonly account_id: string;
-  readonly route_instance_id: string;
-  readonly route_type_id: string;
-  readonly route_generation: number;
-  readonly credential_reference_id: string;
-  readonly credential_generation: number;
-  readonly configuration_revision: number;
-  readonly billing_lane_id: string;
-  readonly vendor_model_id: string;
-  readonly execution_mode: ExecutionMode;
-  readonly observation_id: string;
-  readonly explicit_unverified?: boolean;
-  readonly pool_id?: string;
-  readonly capabilities?: ModelCapabilities;
-  readonly observation_at: string;
-  readonly observation_provenance?: RouteModelObservationProvenance;
-}
-
-export interface RouteModelIntent {
-  readonly account_id: string;
-  readonly route_instance_id: string;
-  readonly route_type_id: string;
-  readonly route_generation: number;
-  readonly credential_reference_id: string;
-  readonly credential_generation: number;
-  readonly configuration_revision: number;
-  readonly billing_lane_id: string;
-  readonly vendor_model_id: string;
-  readonly execution_mode: ExecutionMode;
-  readonly observation_id: string;
-  readonly explicit_unverified?: boolean;
-  readonly pool_id?: string;
-}
-
-export type RouteModelObservationProvenance = 'retained' | 'unavailable';
-
-export interface StandingRoute {
-  readonly standing_route_id: string;
-  readonly route_key: string;
-  readonly route_revision: number;
-  readonly target: ConversationCoordinate;
-}
-
-export interface SurfaceEndpoint {
-  readonly endpoint_id: string;
-  readonly principal_id: string;
-  readonly host_id: string;
-}
-
-export interface ToolCall {
-  readonly id: string;
-  readonly id_source?: ToolCallIDSource;
-  readonly name: string;
-  readonly arguments: unknown;
-  readonly action?: string;
-  readonly target?: string;
-  readonly index: number;
-}
-
-export type ToolCallIDSource = 'provider' | 'host';
-
-export interface ToolResult {
-  readonly tool_call_id: string;
-  readonly content: Content;
-  readonly is_error: boolean;
-  readonly duration_ms?: number;
-  readonly structured_content?: unknown;
-  readonly metadata?: unknown;
-  readonly original_result?: ToolResultArtifactRef;
-}
-
-export interface ToolResultArtifactRef {
-  readonly uri: string;
-  readonly media_type: string;
-  readonly size: number;
-  readonly sha256: string;
-}
-
-export interface TranscriptEntry {
-  readonly inbox_items?: readonly InboxItem[];
-  readonly ConversationGeneration: number;
-  readonly MessageID: string;
-  readonly operation_id?: string;
-  readonly MessageGeneration: number;
-  readonly Input: Content;
-  readonly WorkingTurns: WorkingTurnSequence | null;
-  readonly final_assistant_report?: AssistantReportReference;
-  readonly Response: Content | null;
-  readonly Outcome: Outcome;
-  readonly partial_committed?: boolean;
-  readonly ReceiptID: string;
-  readonly CreatedAt: string;
-  readonly accepted_at?: string;
-  readonly Provenance: TranscriptProvenance | null;
-  readonly AgentDefinition: AcceptedAgentDefinition | null;
-}
-
-export interface TranscriptPage {
-  readonly conversation_id: string;
-  readonly standing_agent_id: string;
-  readonly head_id: string;
-  readonly generation: number;
-  readonly messages: readonly TranscriptEntry[];
-}
-
-export interface TranscriptProvenance {
-  readonly kind: TranscriptSourceKind;
-  readonly transport?: string;
-  readonly producer_kind?: string;
-  readonly producer_resource_id?: string;
-  readonly work_origin_id?: string;
-  readonly standing_agent_id?: string;
-  readonly conversation_id?: string;
-}
-
-export type TranscriptSourceKind = 'human' | 'heartbeat' | 'automated';
-
-export interface WorkingTurn {
-  readonly sequence: number;
-  readonly role: WorkingTurnRole;
-  readonly content: Content;
-  readonly source_usage_attempt_id?: string;
-  readonly control_links?: readonly WorkingTurnControlLink[];
-}
-
-export interface WorkingTurnControlLink {
-  readonly inbox_provenance?: TranscriptProvenance;
-  readonly inbox_item_id?: string;
-  readonly inbox_edited_by?: string;
-  readonly inbox_delivery_state?: string;
-  readonly inbox_origin?: string;
-  readonly inbox_source_ref?: string;
-  readonly inbox_transport?: string;
-  readonly inbox_block_start?: number;
-  readonly inbox_block_count?: number;
-  readonly command_id: string;
-  readonly receipt_id: string;
-  readonly queue_sequence: number;
-  readonly boundary: string;
-  readonly delivery_usage_attempt_id: string;
-}
-
-export type WorkingTurnRole = 'user' | 'assistant';
-
-export interface WorkingTurnSequence {
-  readonly revision: number;
-  readonly turns: readonly WorkingTurn[];
 }

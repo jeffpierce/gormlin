@@ -2,12 +2,13 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: GoalEfficiencyRubricRequest, GoalEfficiencyAcceptanceRequest, GoalEfficiencyAssessRequest, GoalEfficiencyHistoryQuery, GoalEfficiencyRubricVersion, GoalEfficiencyAcceptanceEvent, GoalEfficiencyAssessment, GoalEfficiencyHistoryReply).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
+import type { GoalActor } from './common.gen';
+export type { GoalActor };
+
 export const SchemaGoalEfficiencyRubric = "gormlin.goals.efficiency.rubric.v1";
 export const SchemaGoalEfficiencyAcceptance = "gormlin.goals.efficiency.acceptance.v1";
 export const SchemaGoalEfficiencyAssess = "gormlin.goals.efficiency.assess.v1";
 export const SchemaGoalEfficiencyHistory = "gormlin.goals.efficiency.history.v1";
-
-export type GoalActor = 'operator' | 'primary_agent' | 'system';
 
 export interface GoalEfficiencyAcceptanceCommand {
   readonly schema_version: string;

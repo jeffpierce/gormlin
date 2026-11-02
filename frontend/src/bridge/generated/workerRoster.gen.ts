@@ -2,84 +2,10 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: WorkerRosterRequest, WorkerRosterPage, WorkerRosterStopOutcome).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
+import type { CancelOutcome, Code, ContextOverflow, ConversationCoordinate, FallbackDisposition, Phase, Presentation, ProviderRouteWait, ProviderWaitReason, RefusalCause, ResumptionDisposition, Retryability, TypedError, UnderlyingCause, UpstreamWorkCoordinate, WorkProducerIdentity } from './common.gen';
+export type { CancelOutcome, Code, ContextOverflow, ConversationCoordinate, FallbackDisposition, Phase, Presentation, ProviderRouteWait, ProviderWaitReason, RefusalCause, ResumptionDisposition, Retryability, TypedError, UnderlyingCause, UpstreamWorkCoordinate, WorkProducerIdentity };
+
 export const WorkerRosterSchema = "gormlin.worker.roster.read.v1";
-
-export type CancelOutcome = 'cancelled_before_start' | 'completed_before_cancel' | 'effect_unobserved' | 'not_found';
-
-export type Code = 'ERR-AGENT-BUSY' | 'ERR-AGENT-PROTECTED' | 'ERR-PRESENCE-LEASE-STALE' | 'ERR-PRESENCE-REGISTRATION' | 'ERR-BROWSER-EXTENSION-REFUSED' | 'ERR-CONTEXT-OVERFLOW' | 'ERR-CONVERSATION-MISSING' | 'ERR-STANDING-ROUTE-STALE' | 'ERR-ATTACHMENT-STALE' | 'ERR-CATALOG-STALE' | 'ERR-CONVERSATION-ACTION-CONFLICT' | 'ERR-CONVERSATION-BUSY' | 'ERR-DAG-CONFLICT' | 'ERR-DAG-INVALID' | 'ERR-DAG-HELD' | 'ERR-BINDING-MISSING' | 'ERR-BINDING-AMBIGUOUS' | 'ERR-MODEL-SELECTION-HOLD' | 'ERR-GENERATION-STALE' | 'ERR-CREDENTIAL-UNAVAILABLE' | 'ERR-CREDENTIAL-WRONG-LANE' | 'ERR-AUTH-REJECTED' | 'ERR-DISTRIBUTION-RESTRICTED' | 'ERR-ROUTE-UNAVAILABLE' | 'ERR-PROTOCOL-UNQUALIFIED' | 'ERR-PROVIDER-REJECTED' | 'ERR-RATE-LIMITED' | 'ERR-STREAM-TERMINAL-LOST' | 'ERR-CANCELLED' | 'ERR-UNSAFE-RETRY' | 'ERR-FALLBACK-NOT-ALLOWED' | 'ERR-COMMIT-CONFLICT' | 'ERR-ADMISSION-QUEUE-FULL' | 'ERR-DISPATCH-JOURNAL-FAILED' | 'ERR-CONTEXT-SUMMARY-FAILED' | 'ERR-BRIDGE-UNKNOWN-SCHEMA' | 'ERR-JOB-MISSING' | 'ERR-JOB-CONFLICT' | 'ERR-JOB-STALE' | 'ERR-JOB-CAPACITY' | 'ERR-JOB-INVALID' | 'ERR-JOB-DENIED' | 'ERR-MONEY-LIMIT' | 'ERR-NATIVE-CATALOG-STALE' | 'ERR-NATIVE-CATALOG-UNAVAILABLE' | 'ERR-ORPHAN-HELD' | 'ERR-CONFIG-STALE' | 'ERR-CONFIG-INVALID' | 'ERR-CONFIG-COMMAND-CONFLICT' | 'ERR-REQUEST-LIMIT' | 'ERR-POLICY-UNAVAILABLE' | 'ERR-ROLE-WRITE-DENIED' | 'ERR-AGENT-UNAVAILABLE' | 'ERR-AGENT-DISABLED' | 'ERR-TIME-LIMIT' | 'ERR-WEBMCP-UNAVAILABLE' | 'ERR-WEBMCP-UNKNOWN-TOOL' | 'ERR-WEBMCP-STALE-CONTEXT' | 'ERR-WEBMCP-INPUT-INVALID' | 'ERR-WEBMCP-BUSY' | 'ERR-WEBMCP-DENIED' | 'ERR-WEBMCP-CONSENT-TIMEOUT' | 'ERR-WEBMCP-CONSENT-INTERRUPTED' | 'ERR-WEBMCP-GRANTS-UNAVAILABLE' | 'ERR-WEBMCP-TIMEOUT' | 'ERR-WEBMCP-CONTEXT-GONE' | 'ERR-WEBMCP-RESULT-TOO-LARGE' | 'ERR-WEBMCP-CANCELLED' | 'ERR-WEBMCP-PAGE-ERROR' | 'ERR-WEBMCP-INDEX-UNAVAILABLE' | 'ERR-WEBMCP-ANSWER-REFUSED';
-
-export interface ContextOverflow {
-  readonly provider: string;
-  readonly provider_code: string;
-  readonly limit_kind?: string;
-  readonly limit_tokens?: number;
-  readonly requested_tokens?: number;
-  readonly limit_source?: string;
-}
-
-export interface ConversationCoordinate {
-  readonly conversation_id: string;
-  readonly standing_agent_id: string;
-  readonly head_id: string;
-  readonly generation: number;
-}
-
-export type FallbackDisposition = 'never' | 'explicit_policy_only' | 'not_applicable';
-
-export type Phase = '' | 'validation' | 'routing' | 'credential' | 'transport' | 'provider' | 'stream' | 'commit' | 'cancellation' | 'reconciliation';
-
-export type Presentation = '' | 'user_action' | 'transient' | 'policy_hold' | 'operator_attention' | 'internal_diagnostic';
-
-export interface ProviderRouteWait {
-  readonly reason: ProviderWaitReason;
-  readonly account_id: string;
-  readonly route_instance_id: string;
-  readonly provider_status?: number;
-  readonly provider_cause?: string;
-  readonly delay_source?: string;
-  readonly retry_after_ms?: number;
-  readonly waiting_since: string;
-  readonly until: string;
-  readonly queue_depth: number;
-}
-
-export type ProviderWaitReason = 'provider_cooldown' | 'account_pace';
-
-export type RefusalCause = '' | 'malformed-request' | 'request-too-large' | 'unknown-schema' | 'unknown-action' | 'missing-coordinates' | 'capability-not-wired' | 'startup-incomplete' | 'host-closed' | 'dependency-unavailable' | 'busy' | 'queue-full' | 'generation-stale' | 'revision-conflict' | 'target-not-found' | 'credential-unavailable' | 'auth-rejected' | 'policy-hold' | 'provider-unavailable' | 'rate-limited' | 'content-refused' | 'cancelled' | 'deadline-exceeded' | 'observation-unavailable' | 'internal-error';
-
-export type ResumptionDisposition = 'none' | 'resume_existing' | 'reconcile_before_retry' | 'manual';
-
-export type Retryability = 'never' | 'safe_after_backoff' | 'explicit_policy_only' | 'reconcile_first' | 'cause_dependent';
-
-export interface TypedError {
-  readonly code: Code;
-  readonly phase: Phase;
-  readonly retryability: Retryability;
-  readonly fallback: FallbackDisposition;
-  readonly resumption: ResumptionDisposition;
-  readonly presentation: Presentation;
-  readonly message: string;
-  readonly underlying_cause: UnderlyingCause;
-  readonly cause_type?: RefusalCause;
-}
-
-export interface UnderlyingCause {
-  readonly source: string;
-  readonly type: string;
-  readonly message: string;
-  readonly reason?: string;
-  readonly provider_status?: string;
-  readonly provider_request_id?: string;
-  readonly retry_after_ms?: number;
-  readonly cause_chain?: readonly string[];
-  readonly context_overflow?: ContextOverflow;
-}
-
-export interface UpstreamWorkCoordinate {
-  readonly run_id: string;
-  readonly task_id: string;
-  readonly attempt_id: string;
-}
 
 export interface WorkOperatorStopReceipt {
   readonly schema_version: string;
@@ -92,14 +18,6 @@ export interface WorkOperatorStopReceipt {
   readonly latest_operation_id: string;
   readonly invocation_sequence: number;
   readonly created_at: string;
-}
-
-export interface WorkProducerIdentity {
-  readonly kind: string;
-  readonly resource_id: string;
-  readonly principal_id: string;
-  readonly standing_agent_id: string;
-  readonly conversation_id: string;
 }
 
 export type WorkerRosterAction = 'stop';

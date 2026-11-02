@@ -2,6 +2,9 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: ProviderTopology, ProviderAccountUpdate, ProviderAccountUpdateReply, ProviderAccountSignIn, ProviderAccountSignInReply, ProviderRouteEnrollment, ProviderRouteEnrollmentReply, ProviderEnrollment, ProviderEnrollmentReply, ConnectionCancelRequest, ConnectionCancelReply, ProviderModelsRequest, ProviderModelsReply, SourceModelsRequest, SourceModelsReply, CredentialDiscoveryRequest, CredentialDiscoverySnapshot, CodexInstallRequest, CodexInstallObservation, ClaudeCodeInstallCommand, ClaudeCodeInstallReply, ClaudeCodeSignInCommand, ClaudeCodeSignInReply, APIKeyConnectCommand, APIKeyConnectReply).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
+import type { AuthClass, BindingCoordinate, CredentialDiscoveryCause, CredentialSourceKind, CredentialSourceProvenance, CredentialSourceProvider, CredentialSourceState, DiscoveredCredentialSource, ExecutionMode, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, PlanCreditCoverage, PlanCreditPlan, PlanCreditProjection, PlanCreditState, RefusalCause } from './common.gen';
+export type { AuthClass, BindingCoordinate, CredentialDiscoveryCause, CredentialSourceKind, CredentialSourceProvenance, CredentialSourceProvider, CredentialSourceState, DiscoveredCredentialSource, ExecutionMode, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, PlanCreditCoverage, PlanCreditPlan, PlanCreditProjection, PlanCreditState, RefusalCause };
+
 export const ProviderTopologySchema = "gormlin.provider.topology.read.v2";
 export const ProviderAccountUpdateSchema = "gormlin.provider.account.update.v1";
 export const ProviderAccountSignInSchema = "gormlin.provider.account.signin.v1";
@@ -54,18 +57,6 @@ export interface APIKeyConnectReply {
 export type APIKeyProvider = 'openai' | 'anthropic' | 'gemini' | 'ollama' | 'anthropic-subscription-token' | 'openai-compat';
 
 export type APIKeyReplyStatus = 'connected' | 'failed';
-
-export type AuthClass = 'subscription-oauth' | 'api-key' | 'local-policy' | 'delegated-account';
-
-export interface BindingCoordinate {
-  readonly model_binding_id: string;
-  readonly account_id: string;
-  readonly route_instance_id: string;
-  readonly route_type_id: string;
-  readonly route_generation: number;
-  readonly vendor_model_id: string;
-  readonly execution_mode: ExecutionMode;
-}
 
 export interface ClaudeCodeInstallCommand {
   readonly command_id: string;
@@ -207,8 +198,6 @@ export interface ConnectionCancelRequest {
 
 export type ConnectionCancelStatus = 'requested' | 'not_running' | 'applied';
 
-export type CredentialDiscoveryCause = 'endpoint-unreachable' | 'observation-unavailable' | 'path-search-not-authorized';
-
 export interface CredentialDiscoveryRequest {
 }
 
@@ -216,57 +205,6 @@ export interface CredentialDiscoverySnapshot {
   readonly schema_version: string;
   readonly observed_at: string;
   readonly sources: readonly DiscoveredCredentialSource[];
-}
-
-export type CredentialSourceKind = 'env' | 'claude-signin-file' | 'ollama-local' | 'ollama-signed-in' | 'codex-executable' | 'node-executable' | 'npm-executable' | 'claude-executable';
-
-export type CredentialSourceProvenance = 'known-location' | 'configured-route' | 'user-picked';
-
-export type CredentialSourceProvider = 'anthropic' | 'openai' | 'gemini' | 'ollama' | 'codex';
-
-export type CredentialSourceState = 'found' | 'absent' | 'unreachable' | 'not-checked';
-
-export interface DiscoveredCredentialSource {
-  readonly source_id: string;
-  readonly provider: CredentialSourceProvider;
-  readonly kind: CredentialSourceKind;
-  readonly label: string;
-  readonly state: CredentialSourceState;
-  readonly env_name?: string;
-  readonly endpoint?: string;
-  readonly installation_path?: string;
-  readonly cause_type?: CredentialDiscoveryCause;
-  readonly provenance?: CredentialSourceProvenance;
-}
-
-export type ExecutionMode = 'ordinary' | 'native_agent';
-
-export interface ModelCapabilities {
-  readonly effort?: ModelEffortCapability;
-  readonly thinking?: ModelThinkingCapability;
-  readonly input_modalities?: readonly string[];
-  readonly output_token_limit?: number;
-  readonly image_output?: string;
-  readonly tool_calling?: boolean;
-  readonly reasoning?: boolean;
-}
-
-export interface ModelCapabilitySupport {
-  readonly supported?: boolean;
-}
-
-export interface ModelEffortBasis {
-  readonly kind: string;
-  readonly model?: string;
-  readonly source_url?: string;
-  readonly pro?: boolean;
-}
-
-export interface ModelEffortCapability {
-  readonly supported?: boolean;
-  readonly levels?: Readonly<Record<string, ModelCapabilitySupport>>;
-  readonly default?: string;
-  readonly basis?: ModelEffortBasis;
 }
 
 export interface ModelListedPrice {
@@ -301,20 +239,6 @@ export interface ModelSnapshot {
   readonly last_success?: ModelObservation;
 }
 
-export interface ModelThinkingCapability {
-  readonly supported?: boolean;
-  readonly types?: Readonly<Record<string, ModelCapabilitySupport>>;
-  readonly values?: readonly ModelThinkingValue[];
-  readonly default?: ModelThinkingValue;
-}
-
-export interface ModelThinkingValue {
-  readonly type: ModelThinkingValueType;
-  readonly value: string;
-}
-
-export type ModelThinkingValueType = 'boolean' | 'string';
-
 export interface NativeHomeProjection {
   readonly layout_version: number;
   readonly home_id: string;
@@ -323,28 +247,6 @@ export interface NativeHomeProjection {
   readonly pin_id: string;
   readonly pin_revision: number;
 }
-
-export type PlanCreditCoverage = 'complete' | 'partial' | 'unavailable';
-
-export type PlanCreditPlan = 'free' | 'pro' | 'max' | 'team' | 'custom';
-
-export interface PlanCreditProjection {
-  readonly plan: PlanCreditPlan;
-  readonly billing_day?: number;
-  readonly credit_amount: string;
-  readonly period_start?: string;
-  readonly period_end?: string;
-  readonly reset_at?: string;
-  readonly estimated_spend: string;
-  readonly currency: string;
-  readonly attempt_count: number;
-  readonly unpriced_attempts: number;
-  readonly coverage: PlanCreditCoverage;
-  readonly state: PlanCreditState;
-  readonly reason?: string;
-}
-
-export type PlanCreditState = '' | 'normal' | 'warning' | 'over_credit';
 
 export type ProviderAccountAction = 'disable' | 'enable' | 'remove' | 'replace_key' | 'probe';
 
@@ -665,8 +567,6 @@ export interface ProviderTopologyVendor {
   readonly label: string;
   readonly enabled: boolean;
 }
-
-export type RefusalCause = '' | 'malformed-request' | 'request-too-large' | 'unknown-schema' | 'unknown-action' | 'missing-coordinates' | 'capability-not-wired' | 'startup-incomplete' | 'host-closed' | 'dependency-unavailable' | 'busy' | 'queue-full' | 'generation-stale' | 'revision-conflict' | 'target-not-found' | 'credential-unavailable' | 'auth-rejected' | 'policy-hold' | 'provider-unavailable' | 'rate-limited' | 'content-refused' | 'cancelled' | 'deadline-exceeded' | 'observation-unavailable' | 'internal-error';
 
 export type SourceModelsCause = 'credential-absent' | 'credential-unreadable' | 'credential-rejected' | 'provider-unavailable' | 'inventory-invalid' | 'unsupported';
 

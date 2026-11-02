@@ -2,22 +2,13 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: SecurityConfig, PagePermissionRule, MCPSandbox, PermissionGrantsReply, PermissionRevokeRequest, ContainerRuntimeState).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
+import type { AgentEgress, AgentSandbox, EgressMode, MCPSandbox, PagePermissionRule, PermissionLevel, PermissionRule, SandboxMode, SecurityConfig } from './common.gen';
+export type { AgentEgress, AgentSandbox, EgressMode, MCPSandbox, PagePermissionRule, PermissionLevel, PermissionRule, SandboxMode, SecurityConfig };
+
 export const SchemaPermissionGrants = "gormlin.permission.grants.v1";
 export const SchemaPermissionRevoke = "gormlin.permission.revoke.v1";
 export const SchemaContainerRuntime = "gormlin.sandbox.container_runtime.v1";
 export const SchemaContainerRuntimeRefresh = "gormlin.sandbox.container_runtime_refresh.v1";
-
-export interface AgentEgress {
-  readonly agent: string;
-  readonly mode: EgressMode;
-  readonly allow?: readonly string[];
-}
-
-export interface AgentSandbox {
-  readonly agent: string;
-  readonly mode: SandboxMode;
-  readonly image?: string;
-}
 
 export interface ContainerRuntimeState {
   readonly runtime: string;
@@ -25,19 +16,6 @@ export interface ContainerRuntimeState {
   readonly version: string;
   readonly available: boolean;
   readonly cause: string;
-}
-
-export type EgressMode = 'default' | 'deny_private' | 'allowlist';
-
-export interface MCPSandbox {
-  readonly mode: SandboxMode;
-  readonly image?: string;
-}
-
-export interface PagePermissionRule {
-  readonly origin: string;
-  readonly permission: string;
-  readonly decision: string;
 }
 
 export interface PermissionGrant {
@@ -53,23 +31,6 @@ export interface PermissionGrantsReply {
   readonly grants: readonly PermissionGrant[];
 }
 
-export type PermissionLevel = 'ask' | 'always_allow' | 'deny' | 'allow_conversation';
-
 export interface PermissionRevokeRequest {
   readonly grant_id: string;
-}
-
-export interface PermissionRule {
-  readonly subject: string;
-  readonly agent: string;
-  readonly scope: string;
-  readonly level: PermissionLevel;
-}
-
-export type SandboxMode = 'os' | 'container';
-
-export interface SecurityConfig {
-  readonly permissions?: readonly PermissionRule[];
-  readonly sandboxes?: readonly AgentSandbox[];
-  readonly egress?: readonly AgentEgress[];
 }

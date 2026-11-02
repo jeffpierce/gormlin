@@ -2,17 +2,10 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: BranchConversationCommand, ConversationMutation).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
-export const SchemaConversationBranch = "gormlin.conversation.branch.v1";
+import type { BindingCoordinate, ConversationAttachment, ConversationCoordinate, ConversationWorkspace, ExecutionMode, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, NativeCatalogRefreshState, NativeCatalogRefreshStatus, NativeCatalogSnapshot, NativeHomeAffinity, RouteModelCoordinate, RouteModelObservationProvenance, StandingRoute, ToolCatalogFingerprint } from './common.gen';
+export type { BindingCoordinate, ConversationAttachment, ConversationCoordinate, ConversationWorkspace, ExecutionMode, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, NativeCatalogRefreshState, NativeCatalogRefreshStatus, NativeCatalogSnapshot, NativeHomeAffinity, RouteModelCoordinate, RouteModelObservationProvenance, StandingRoute, ToolCatalogFingerprint };
 
-export interface BindingCoordinate {
-  readonly model_binding_id: string;
-  readonly account_id: string;
-  readonly route_instance_id: string;
-  readonly route_type_id: string;
-  readonly route_generation: number;
-  readonly vendor_model_id: string;
-  readonly execution_mode: ExecutionMode;
-}
+export const SchemaConversationBranch = "gormlin.conversation.branch.v1";
 
 export interface BranchConversationCommand {
   readonly command_id: string;
@@ -27,15 +20,6 @@ export interface BranchConversationCommand {
 
 export type BranchModelChoiceSource = 'saved' | 'last_accepted' | 'none';
 
-export interface ConversationAttachment {
-  readonly attachment_id: string;
-  readonly attachment_revision: number;
-  readonly endpoint_id: string;
-  readonly conversation_id: string;
-  readonly acknowledged_sequence: number;
-  readonly closed: boolean;
-}
-
 export interface ConversationBranchReceipt {
   readonly copied_exchanges: number;
   readonly copied_bytes: number;
@@ -43,13 +27,6 @@ export interface ConversationBranchReceipt {
   readonly vendor_model_id?: string;
   readonly source_checkpoint_generation?: number;
   readonly omitted_parts?: number;
-}
-
-export interface ConversationCoordinate {
-  readonly conversation_id: string;
-  readonly standing_agent_id: string;
-  readonly head_id: string;
-  readonly generation: number;
 }
 
 export interface ConversationMutation {
@@ -78,118 +55,4 @@ export interface ConversationPresentationUpdate {
   readonly pinned: boolean;
   readonly muted: boolean;
   readonly presentation_revision: number;
-}
-
-export interface ConversationWorkspace {
-  readonly conversation_id: string;
-  readonly revision: number;
-  readonly path: string;
-}
-
-export type ExecutionMode = 'ordinary' | 'native_agent';
-
-export interface ModelCapabilities {
-  readonly effort?: ModelEffortCapability;
-  readonly thinking?: ModelThinkingCapability;
-  readonly input_modalities?: readonly string[];
-  readonly output_token_limit?: number;
-  readonly image_output?: string;
-  readonly tool_calling?: boolean;
-  readonly reasoning?: boolean;
-}
-
-export interface ModelCapabilitySupport {
-  readonly supported?: boolean;
-}
-
-export interface ModelEffortBasis {
-  readonly kind: string;
-  readonly model?: string;
-  readonly source_url?: string;
-  readonly pro?: boolean;
-}
-
-export interface ModelEffortCapability {
-  readonly supported?: boolean;
-  readonly levels?: Readonly<Record<string, ModelCapabilitySupport>>;
-  readonly default?: string;
-  readonly basis?: ModelEffortBasis;
-}
-
-export interface ModelThinkingCapability {
-  readonly supported?: boolean;
-  readonly types?: Readonly<Record<string, ModelCapabilitySupport>>;
-  readonly values?: readonly ModelThinkingValue[];
-  readonly default?: ModelThinkingValue;
-}
-
-export interface ModelThinkingValue {
-  readonly type: ModelThinkingValueType;
-  readonly value: string;
-}
-
-export type ModelThinkingValueType = 'boolean' | 'string';
-
-export interface NativeCatalogRefreshState {
-  readonly command_id: string;
-  readonly receipt_id: string;
-  readonly source_receipt_id: string;
-  readonly source_session_id: string;
-  readonly head_id: string;
-  readonly generation: number;
-  readonly snapshot: NativeCatalogSnapshot;
-  readonly state: NativeCatalogRefreshStatus;
-  readonly operation_id?: string;
-}
-
-export type NativeCatalogRefreshStatus = 'pending' | 'consumed' | 'superseded' | 'cancelled';
-
-export interface NativeCatalogSnapshot {
-  readonly config_revision: number;
-  readonly binding: BindingCoordinate;
-  readonly route_model?: RouteModelCoordinate;
-  readonly native_home: NativeHomeAffinity;
-  readonly tools: ToolCatalogFingerprint;
-}
-
-export interface NativeHomeAffinity {
-  readonly layout_version: number;
-  readonly home_id: string;
-  readonly account_id: string;
-  readonly namespace: string;
-  readonly pin_id?: string;
-  readonly pin_revision?: number;
-}
-
-export interface RouteModelCoordinate {
-  readonly account_id: string;
-  readonly route_instance_id: string;
-  readonly route_type_id: string;
-  readonly route_generation: number;
-  readonly credential_reference_id: string;
-  readonly credential_generation: number;
-  readonly configuration_revision: number;
-  readonly billing_lane_id: string;
-  readonly vendor_model_id: string;
-  readonly execution_mode: ExecutionMode;
-  readonly observation_id: string;
-  readonly explicit_unverified?: boolean;
-  readonly pool_id?: string;
-  readonly capabilities?: ModelCapabilities;
-  readonly observation_at: string;
-  readonly observation_provenance?: RouteModelObservationProvenance;
-}
-
-export type RouteModelObservationProvenance = 'retained' | 'unavailable';
-
-export interface StandingRoute {
-  readonly standing_route_id: string;
-  readonly route_key: string;
-  readonly route_revision: number;
-  readonly target: ConversationCoordinate;
-}
-
-export interface ToolCatalogFingerprint {
-  readonly digest: string;
-  readonly count: number;
 }

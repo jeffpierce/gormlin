@@ -2,6 +2,9 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: UsageSummaryRequest, UsageSummaryReply, UsageHistoryRequest, UsageHistoryReply, BillingReportQuery, BillingReportPage, SubscriptionChargeRecordRequest, SubscriptionChargeEvidence, SubscriptionChargeHistoryRequest, SubscriptionChargeHistoryReply, SubscriptionPeriodCompareRequest, SubscriptionPeriodComparisonReply).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
+import type { Allowance, AllowanceOverage, AllowanceWindow, BillingSourceConfig, BindingCoordinate, Code, ContextCompactionSettings, ContextOverflow, ExecutionMode, FallbackDisposition, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, MoneyLimitRule, MoneyPolicyDecision, MoneyPolicyEstimateReference, MoneyPolicyGap, MoneyPolicySummary, NativeCatalogSnapshot, NativeHomeAffinity, NativeStandingInstructionState, Phase, PlanCreditCoverage, PlanCreditPlan, PlanCreditProjection, PlanCreditState, PolicyParkAction, Presentation, PricingComponent, PricingEstimate, ProviderSession, RefusalCause, RequestLimitRule, RequestLimitScope, RequestPolicyDecision, ResumptionDisposition, Retryability, RouteModelCoordinate, RouteModelIntent, RouteModelObservationProvenance, TimeLimitRule, TimePolicyDecision, TimePolicyGap, TimePolicySummary, ToolCatalogFingerprint, TypedError, UnderlyingCause, UsageAttemptValuation, UsageCounters } from './common.gen';
+export type { Allowance, AllowanceOverage, AllowanceWindow, BillingSourceConfig, BindingCoordinate, Code, ContextCompactionSettings, ContextOverflow, ExecutionMode, FallbackDisposition, ModelCapabilities, ModelCapabilitySupport, ModelEffortBasis, ModelEffortCapability, ModelThinkingCapability, ModelThinkingValue, ModelThinkingValueType, MoneyLimitRule, MoneyPolicyDecision, MoneyPolicyEstimateReference, MoneyPolicyGap, MoneyPolicySummary, NativeCatalogSnapshot, NativeHomeAffinity, NativeStandingInstructionState, Phase, PlanCreditCoverage, PlanCreditPlan, PlanCreditProjection, PlanCreditState, PolicyParkAction, Presentation, PricingComponent, PricingEstimate, ProviderSession, RefusalCause, RequestLimitRule, RequestLimitScope, RequestPolicyDecision, ResumptionDisposition, Retryability, RouteModelCoordinate, RouteModelIntent, RouteModelObservationProvenance, TimeLimitRule, TimePolicyDecision, TimePolicyGap, TimePolicySummary, ToolCatalogFingerprint, TypedError, UnderlyingCause, UsageAttemptValuation, UsageCounters };
+
 export const SchemaUsageSummary = "gormlin.usage.summary.v1";
 export const SchemaUsageHistory = "gormlin.usage.history.v1";
 export const SchemaBillingReport = "gormlin.billing.report.v1";
@@ -15,27 +18,6 @@ export interface AccountAllowance {
   readonly vendor_id: string;
   readonly observed_at?: string;
   readonly allowance?: Allowance;
-}
-
-export interface Allowance {
-  readonly five_hour?: AllowanceWindow;
-  readonly seven_day?: AllowanceWindow;
-  readonly overage?: AllowanceOverage;
-  readonly representative_claim?: string;
-  readonly overage_billed?: boolean;
-  readonly suspected_overage?: boolean;
-}
-
-export interface AllowanceOverage {
-  readonly utilization: number;
-  readonly status?: string;
-  readonly in_use?: boolean;
-}
-
-export interface AllowanceWindow {
-  readonly utilization: number;
-  readonly status?: string;
-  readonly resets_at?: string;
 }
 
 export interface BillingMoney {
@@ -87,18 +69,6 @@ export interface BillingRow {
   readonly dimensions: Readonly<Record<string, string>>;
 }
 
-export interface BillingSourceConfig {
-  readonly id: string;
-  readonly label: string;
-  readonly vendor_id: string;
-  readonly enabled: boolean;
-  readonly credential_environment: string;
-  readonly organization_id?: string;
-  readonly project_ids?: readonly string[];
-  readonly api_key_ids?: readonly string[];
-  readonly workspace_ids?: readonly string[];
-}
-
 export interface BillingSourceView {
   readonly source: BillingSourceConfig;
   readonly state: string;
@@ -112,34 +82,6 @@ export interface BillingSummary {
   readonly state: string;
   readonly reason: string;
   readonly sources: readonly BillingSourceView[];
-}
-
-export interface BindingCoordinate {
-  readonly model_binding_id: string;
-  readonly account_id: string;
-  readonly route_instance_id: string;
-  readonly route_type_id: string;
-  readonly route_generation: number;
-  readonly vendor_model_id: string;
-  readonly execution_mode: ExecutionMode;
-}
-
-export type Code = 'ERR-AGENT-BUSY' | 'ERR-AGENT-PROTECTED' | 'ERR-PRESENCE-LEASE-STALE' | 'ERR-PRESENCE-REGISTRATION' | 'ERR-BROWSER-EXTENSION-REFUSED' | 'ERR-CONTEXT-OVERFLOW' | 'ERR-CONVERSATION-MISSING' | 'ERR-STANDING-ROUTE-STALE' | 'ERR-ATTACHMENT-STALE' | 'ERR-CATALOG-STALE' | 'ERR-CONVERSATION-ACTION-CONFLICT' | 'ERR-CONVERSATION-BUSY' | 'ERR-DAG-CONFLICT' | 'ERR-DAG-INVALID' | 'ERR-DAG-HELD' | 'ERR-BINDING-MISSING' | 'ERR-BINDING-AMBIGUOUS' | 'ERR-MODEL-SELECTION-HOLD' | 'ERR-GENERATION-STALE' | 'ERR-CREDENTIAL-UNAVAILABLE' | 'ERR-CREDENTIAL-WRONG-LANE' | 'ERR-AUTH-REJECTED' | 'ERR-DISTRIBUTION-RESTRICTED' | 'ERR-ROUTE-UNAVAILABLE' | 'ERR-PROTOCOL-UNQUALIFIED' | 'ERR-PROVIDER-REJECTED' | 'ERR-RATE-LIMITED' | 'ERR-STREAM-TERMINAL-LOST' | 'ERR-CANCELLED' | 'ERR-UNSAFE-RETRY' | 'ERR-FALLBACK-NOT-ALLOWED' | 'ERR-COMMIT-CONFLICT' | 'ERR-ADMISSION-QUEUE-FULL' | 'ERR-DISPATCH-JOURNAL-FAILED' | 'ERR-CONTEXT-SUMMARY-FAILED' | 'ERR-BRIDGE-UNKNOWN-SCHEMA' | 'ERR-JOB-MISSING' | 'ERR-JOB-CONFLICT' | 'ERR-JOB-STALE' | 'ERR-JOB-CAPACITY' | 'ERR-JOB-INVALID' | 'ERR-JOB-DENIED' | 'ERR-MONEY-LIMIT' | 'ERR-NATIVE-CATALOG-STALE' | 'ERR-NATIVE-CATALOG-UNAVAILABLE' | 'ERR-ORPHAN-HELD' | 'ERR-CONFIG-STALE' | 'ERR-CONFIG-INVALID' | 'ERR-CONFIG-COMMAND-CONFLICT' | 'ERR-REQUEST-LIMIT' | 'ERR-POLICY-UNAVAILABLE' | 'ERR-ROLE-WRITE-DENIED' | 'ERR-AGENT-UNAVAILABLE' | 'ERR-AGENT-DISABLED' | 'ERR-TIME-LIMIT' | 'ERR-WEBMCP-UNAVAILABLE' | 'ERR-WEBMCP-UNKNOWN-TOOL' | 'ERR-WEBMCP-STALE-CONTEXT' | 'ERR-WEBMCP-INPUT-INVALID' | 'ERR-WEBMCP-BUSY' | 'ERR-WEBMCP-DENIED' | 'ERR-WEBMCP-CONSENT-TIMEOUT' | 'ERR-WEBMCP-CONSENT-INTERRUPTED' | 'ERR-WEBMCP-GRANTS-UNAVAILABLE' | 'ERR-WEBMCP-TIMEOUT' | 'ERR-WEBMCP-CONTEXT-GONE' | 'ERR-WEBMCP-RESULT-TOO-LARGE' | 'ERR-WEBMCP-CANCELLED' | 'ERR-WEBMCP-PAGE-ERROR' | 'ERR-WEBMCP-INDEX-UNAVAILABLE' | 'ERR-WEBMCP-ANSWER-REFUSED';
-
-export interface ContextCompactionSettings {
-  readonly blorp_reserve_tokens: number;
-  readonly window_margin_fraction: number;
-  readonly warn_at: number;
-  readonly hard_at: number;
-}
-
-export interface ContextOverflow {
-  readonly provider: string;
-  readonly provider_code: string;
-  readonly limit_kind?: string;
-  readonly limit_tokens?: number;
-  readonly requested_tokens?: number;
-  readonly limit_source?: string;
 }
 
 export interface ContextWindowMeasurement {
@@ -195,108 +137,6 @@ export interface ContinuationDecision {
   readonly recovery_event_id?: string;
 }
 
-export type ExecutionMode = 'ordinary' | 'native_agent';
-
-export type FallbackDisposition = 'never' | 'explicit_policy_only' | 'not_applicable';
-
-export interface ModelCapabilities {
-  readonly effort?: ModelEffortCapability;
-  readonly thinking?: ModelThinkingCapability;
-  readonly input_modalities?: readonly string[];
-  readonly output_token_limit?: number;
-  readonly image_output?: string;
-  readonly tool_calling?: boolean;
-  readonly reasoning?: boolean;
-}
-
-export interface ModelCapabilitySupport {
-  readonly supported?: boolean;
-}
-
-export interface ModelEffortBasis {
-  readonly kind: string;
-  readonly model?: string;
-  readonly source_url?: string;
-  readonly pro?: boolean;
-}
-
-export interface ModelEffortCapability {
-  readonly supported?: boolean;
-  readonly levels?: Readonly<Record<string, ModelCapabilitySupport>>;
-  readonly default?: string;
-  readonly basis?: ModelEffortBasis;
-}
-
-export interface ModelThinkingCapability {
-  readonly supported?: boolean;
-  readonly types?: Readonly<Record<string, ModelCapabilitySupport>>;
-  readonly values?: readonly ModelThinkingValue[];
-  readonly default?: ModelThinkingValue;
-}
-
-export interface ModelThinkingValue {
-  readonly type: ModelThinkingValueType;
-  readonly value: string;
-}
-
-export type ModelThinkingValueType = 'boolean' | 'string';
-
-export interface MoneyLimitRule {
-  readonly policy_id: string;
-  readonly scope: RequestLimitScope;
-  readonly enabled: boolean;
-  readonly limit_amount: string;
-  readonly currency: string;
-  readonly window_start: string;
-  readonly window_end: string;
-  readonly inactive_reason?: string;
-}
-
-export interface MoneyPolicyDecision {
-  readonly decision_id: string;
-  readonly attempt_id: string;
-  readonly config_revision: string | number | null;
-  readonly policy_id: string;
-  readonly outcome: string;
-  readonly reason?: string;
-  readonly rule?: MoneyLimitRule;
-  readonly summary?: MoneyPolicySummary;
-  readonly created_at: string;
-}
-
-export interface MoneyPolicyEstimateReference {
-  readonly attempt_id: string;
-  readonly estimate_id: string;
-  readonly pricing_snapshot_id: string;
-  readonly measurement_fingerprint: string;
-}
-
-export interface MoneyPolicyGap {
-  readonly reason: string;
-  readonly attempt_count: number;
-  readonly sample_attempt_ids: readonly string[];
-}
-
-export interface MoneyPolicySummary {
-  readonly scope: RequestLimitScope;
-  readonly window_start: string;
-  readonly window_end: string;
-  readonly currency: string;
-  readonly as_of: string;
-  readonly revision: number;
-  readonly amount: string | null;
-  readonly valued_subtotal: string;
-  readonly complete: boolean;
-  readonly scanned_attempts: number;
-  readonly valued_attempts: number;
-  readonly no_effect_attempts: number;
-  readonly gaps: readonly MoneyPolicyGap[];
-  readonly has_more: boolean;
-  readonly estimate_references: readonly MoneyPolicyEstimateReference[];
-  readonly estimate_reference_count: number;
-  readonly estimate_references_has_more: boolean;
-}
-
 export interface NativeCatalogRefreshRef {
   readonly command_id: string;
   readonly receipt_id: string;
@@ -306,51 +146,6 @@ export interface NativeCatalogRefreshRef {
   readonly generation: number;
   readonly snapshot: NativeCatalogSnapshot;
 }
-
-export interface NativeCatalogSnapshot {
-  readonly config_revision: number;
-  readonly binding: BindingCoordinate;
-  readonly route_model?: RouteModelCoordinate;
-  readonly native_home: NativeHomeAffinity;
-  readonly tools: ToolCatalogFingerprint;
-}
-
-export interface NativeHomeAffinity {
-  readonly layout_version: number;
-  readonly home_id: string;
-  readonly account_id: string;
-  readonly namespace: string;
-  readonly pin_id?: string;
-  readonly pin_revision?: number;
-}
-
-export interface NativeStandingInstructionState {
-  readonly format: string;
-}
-
-export type Phase = '' | 'validation' | 'routing' | 'credential' | 'transport' | 'provider' | 'stream' | 'commit' | 'cancellation' | 'reconciliation';
-
-export type PlanCreditCoverage = 'complete' | 'partial' | 'unavailable';
-
-export type PlanCreditPlan = 'free' | 'pro' | 'max' | 'team' | 'custom';
-
-export interface PlanCreditProjection {
-  readonly plan: PlanCreditPlan;
-  readonly billing_day?: number;
-  readonly credit_amount: string;
-  readonly period_start?: string;
-  readonly period_end?: string;
-  readonly reset_at?: string;
-  readonly estimated_spend: string;
-  readonly currency: string;
-  readonly attempt_count: number;
-  readonly unpriced_attempts: number;
-  readonly coverage: PlanCreditCoverage;
-  readonly state: PlanCreditState;
-  readonly reason?: string;
-}
-
-export type PlanCreditState = '' | 'normal' | 'warning' | 'over_credit';
 
 export interface PolicyAdmissionAuthorization {
   readonly source_park_id?: string;
@@ -362,8 +157,6 @@ export interface PolicyAdmissionAuthorization {
   readonly overrides?: readonly PolicyRuleOverride[];
   readonly provider?: PolicyProviderContinuation;
 }
-
-export type PolicyParkAction = 'send_once' | 'raise' | 'cancel';
 
 export interface PolicyProviderContinuation {
   readonly source_park_id: string;
@@ -380,142 +173,6 @@ export interface PolicyRuleOverride {
   readonly time_rule?: TimeLimitRule;
   readonly money_rule?: MoneyLimitRule;
 }
-
-export type Presentation = '' | 'user_action' | 'transient' | 'policy_hold' | 'operator_attention' | 'internal_diagnostic';
-
-export interface PricingComponent {
-  readonly category: string;
-  readonly observed_tokens?: number;
-  readonly price_per_million_tokens?: string;
-  readonly amount?: string;
-  readonly currency?: string;
-  readonly coverage: string;
-  readonly reason?: string;
-  readonly context_band?: string;
-  readonly context_threshold_tokens?: number;
-  readonly rate_source?: string;
-  readonly rate_source_url?: string;
-  readonly rate_period?: string;
-  readonly rate_basis?: string;
-  readonly units?: number;
-  readonly unit?: string;
-  readonly unit_price?: string;
-}
-
-export interface PricingEstimate {
-  readonly estimate_id: string;
-  readonly attempt_id: string;
-  readonly measurement_fingerprint?: string;
-  readonly account_id: string;
-  readonly route_instance_id: string;
-  readonly route_type_id?: string;
-  readonly route_generation?: number;
-  readonly execution_mode?: ExecutionMode;
-  readonly billing_lane_id: string;
-  readonly vendor_id: string;
-  readonly vendor_model_id: string;
-  readonly usage_model_observation_id?: string;
-  readonly model_display_name: string;
-  readonly model_observation_id?: string;
-  readonly service_tier: string;
-  readonly service_tier_basis?: string;
-  readonly original_estimate_id?: string;
-  readonly kind: string;
-  readonly amount: string | null;
-  readonly valued_subtotal?: string;
-  readonly currency: string | null;
-  readonly coverage: string;
-  readonly missing_categories: readonly string[];
-  readonly pricing_snapshot_id?: string;
-  readonly calculation_version: string;
-  readonly calculated_at: string;
-  readonly components: readonly PricingComponent[];
-  readonly context_band?: string;
-  readonly context_threshold_tokens?: number;
-  readonly context_band_basis?: string;
-  readonly rate_source?: string;
-}
-
-export interface ProviderSession {
-  readonly provider_session_id: string;
-  readonly provider_turn_id?: string;
-  readonly provider_generation: number | null;
-  readonly standing_instructions?: NativeStandingInstructionState;
-}
-
-export type RefusalCause = '' | 'malformed-request' | 'request-too-large' | 'unknown-schema' | 'unknown-action' | 'missing-coordinates' | 'capability-not-wired' | 'startup-incomplete' | 'host-closed' | 'dependency-unavailable' | 'busy' | 'queue-full' | 'generation-stale' | 'revision-conflict' | 'target-not-found' | 'credential-unavailable' | 'auth-rejected' | 'policy-hold' | 'provider-unavailable' | 'rate-limited' | 'content-refused' | 'cancelled' | 'deadline-exceeded' | 'observation-unavailable' | 'internal-error';
-
-export interface RequestLimitRule {
-  readonly policy_id: string;
-  readonly scope: RequestLimitScope;
-  readonly enabled: boolean;
-  readonly request_limit: number;
-  readonly window_start: string;
-  readonly window_end: string;
-  readonly inactive_reason?: string;
-}
-
-export interface RequestLimitScope {
-  readonly account_id: string;
-  readonly route_instance_id: string;
-  readonly model_binding_id?: string;
-  readonly vendor_model_id?: string;
-  readonly execution_mode?: ExecutionMode;
-  readonly billing_lane_id: string;
-  readonly intended_class: string;
-}
-
-export interface RequestPolicyDecision {
-  readonly decision_id: string;
-  readonly attempt_id: string;
-  readonly config_revision: string | number | null;
-  readonly policy_id: string;
-  readonly outcome: string;
-  readonly occupied_before: number;
-  readonly rule?: RequestLimitRule;
-  readonly created_at: string;
-}
-
-export type ResumptionDisposition = 'none' | 'resume_existing' | 'reconcile_before_retry' | 'manual';
-
-export type Retryability = 'never' | 'safe_after_backoff' | 'explicit_policy_only' | 'reconcile_first' | 'cause_dependent';
-
-export interface RouteModelCoordinate {
-  readonly account_id: string;
-  readonly route_instance_id: string;
-  readonly route_type_id: string;
-  readonly route_generation: number;
-  readonly credential_reference_id: string;
-  readonly credential_generation: number;
-  readonly configuration_revision: number;
-  readonly billing_lane_id: string;
-  readonly vendor_model_id: string;
-  readonly execution_mode: ExecutionMode;
-  readonly observation_id: string;
-  readonly explicit_unverified?: boolean;
-  readonly pool_id?: string;
-  readonly capabilities?: ModelCapabilities;
-  readonly observation_at: string;
-  readonly observation_provenance?: RouteModelObservationProvenance;
-}
-
-export interface RouteModelIntent {
-  readonly account_id: string;
-  readonly route_instance_id: string;
-  readonly route_type_id: string;
-  readonly route_generation: number;
-  readonly credential_reference_id: string;
-  readonly credential_generation: number;
-  readonly configuration_revision: number;
-  readonly billing_lane_id: string;
-  readonly vendor_model_id: string;
-  readonly execution_mode: ExecutionMode;
-  readonly observation_id: string;
-  readonly explicit_unverified?: boolean;
-  readonly pool_id?: string;
-}
-
-export type RouteModelObservationProvenance = 'retained' | 'unavailable';
 
 export interface SubscriptionAPICurrencyValue {
   readonly currency: string;
@@ -601,88 +258,6 @@ export interface SubscriptionPeriodComparisonReply {
   readonly api_equivalent_by_currency: readonly SubscriptionAPICurrencyValue[];
   readonly charge_evidence?: SubscriptionChargeEvidence;
   readonly charge_evidence_reason?: string;
-}
-
-export interface TimeLimitRule {
-  readonly policy_id: string;
-  readonly scope: RequestLimitScope;
-  readonly enabled: boolean;
-  readonly limit_milliseconds: number;
-  readonly window_start: string;
-  readonly window_end: string;
-  readonly inactive_reason?: string;
-}
-
-export interface TimePolicyDecision {
-  readonly decision_id: string;
-  readonly attempt_id: string;
-  readonly config_revision: string | number | null;
-  readonly policy_id: string;
-  readonly outcome: string;
-  readonly reason?: string;
-  readonly rule?: TimeLimitRule;
-  readonly summary?: TimePolicySummary;
-  readonly created_at: string;
-}
-
-export interface TimePolicyGap {
-  readonly reason: string;
-  readonly attempt_count: number;
-  readonly sample_attempt_ids: readonly string[];
-}
-
-export interface TimePolicySummary {
-  readonly scope: RequestLimitScope;
-  readonly window_start: string;
-  readonly window_end: string;
-  readonly as_of: string;
-  readonly revision: number;
-  readonly elapsed_milliseconds: number;
-  readonly complete: boolean;
-  readonly scanned_attempts: number;
-  readonly qualified_intervals: number;
-  readonly open_intervals: number;
-  readonly no_effect_attempts: number;
-  readonly gaps: readonly TimePolicyGap[];
-  readonly has_more: boolean;
-}
-
-export interface ToolCatalogFingerprint {
-  readonly digest: string;
-  readonly count: number;
-}
-
-export interface TypedError {
-  readonly code: Code;
-  readonly phase: Phase;
-  readonly retryability: Retryability;
-  readonly fallback: FallbackDisposition;
-  readonly resumption: ResumptionDisposition;
-  readonly presentation: Presentation;
-  readonly message: string;
-  readonly underlying_cause: UnderlyingCause;
-  readonly cause_type?: RefusalCause;
-}
-
-export interface UnderlyingCause {
-  readonly source: string;
-  readonly type: string;
-  readonly message: string;
-  readonly reason?: string;
-  readonly provider_status?: string;
-  readonly provider_request_id?: string;
-  readonly retry_after_ms?: number;
-  readonly cause_chain?: readonly string[];
-  readonly context_overflow?: ContextOverflow;
-}
-
-export interface UsageAttemptValuation {
-  readonly attempt_id: string;
-  readonly measurement_fingerprint?: string;
-  readonly state: string;
-  readonly kind?: string;
-  readonly reason?: string;
-  readonly estimate?: PricingEstimate;
 }
 
 export interface UsageAttemptView {
@@ -773,17 +348,6 @@ export interface UsageBucket {
   readonly money_amount: string | null;
   readonly money_currency: string | null;
   readonly totals: UsageTotals;
-}
-
-export interface UsageCounters {
-  readonly input_tokens: number | null;
-  readonly output_tokens: number | null;
-  readonly cache_read_tokens: number | null;
-  readonly cache_write_tokens: number | null;
-  readonly cache_write_5m_tokens: number | null;
-  readonly cache_write_1h_tokens: number | null;
-  readonly reasoning_tokens: number | null;
-  readonly total_tokens: number | null;
 }
 
 export interface UsageFilter {

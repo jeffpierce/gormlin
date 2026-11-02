@@ -2,33 +2,14 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: ReviewQuery, ReviewCommand, ReviewReply, ReviewActionReceipt, RunReviewCaptureCommand, RunReviewCaptureReply, RunArtifactsQuery, RunArtifactsReply, RunArtifactsOpenCommand, RunArtifactsOpenReceipt).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
+import type { ConversationCoordinate, JobOutputCoverage, SurfaceEndpoint } from './common.gen';
+export type { ConversationCoordinate, JobOutputCoverage, SurfaceEndpoint };
+
 export const SchemaReviewQuery = "gormlin.review.query.v1";
 export const SchemaReviewCommand = "gormlin.review.command.v1";
 export const SchemaRunReviewCapture = "gormlin.review.run-capture.v1";
 export const RunArtifactsQuerySchema = "gormlin.run_artifacts.query.v1";
 export const RunArtifactsOpenSchema = "gormlin.run_artifacts.open.v1";
-
-export interface ConversationCoordinate {
-  readonly conversation_id: string;
-  readonly standing_agent_id: string;
-  readonly head_id: string;
-  readonly generation: number;
-}
-
-export interface JobOutputCoverage {
-  readonly job_id: string;
-  readonly job_attempt_id: string;
-  readonly durable_through: number;
-  readonly observed_through?: number;
-  readonly retained_bytes: number;
-  readonly dropped_bytes: number;
-  readonly reserved_bytes: number;
-  readonly reserved_chunks: number;
-  readonly closed: boolean;
-  readonly drain_complete: boolean;
-  readonly unobserved_tail: boolean;
-  readonly loss_reasons: readonly string[];
-}
 
 export interface ReviewActionReceipt {
   readonly repository_results?: readonly ReviewRepositoryResult[];
@@ -350,10 +331,4 @@ export interface RunReviewSourceReference {
   readonly revision?: number;
   readonly observed_at?: string;
   readonly digest: string;
-}
-
-export interface SurfaceEndpoint {
-  readonly endpoint_id: string;
-  readonly principal_id: string;
-  readonly host_id: string;
 }

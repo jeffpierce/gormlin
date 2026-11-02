@@ -2,6 +2,9 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: AlertsView, AlertPreferenceCommand, AlertApplyReceipt).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
+import type { ExecutionMode, MoneyLimitRule, MoneyPolicyEstimateReference, MoneyPolicyGap, MoneyPolicySummary, RequestLimitRule, RequestLimitScope, RequestPolicySummary, RequestTarget, TimeLimitRule, TimePolicyGap, TimePolicySummary } from './common.gen';
+export type { ExecutionMode, MoneyLimitRule, MoneyPolicyEstimateReference, MoneyPolicyGap, MoneyPolicySummary, RequestLimitRule, RequestLimitScope, RequestPolicySummary, RequestTarget, TimeLimitRule, TimePolicyGap, TimePolicySummary };
+
 export const SchemaAlertsRead = "gormlin.alerts.read.v1";
 export const SchemaAlertsApply = "gormlin.alerts.apply.v1";
 
@@ -122,125 +125,4 @@ export interface AlertsView {
   readonly as_of: string;
   readonly completeness: string;
   readonly reason?: string;
-}
-
-export type ExecutionMode = 'ordinary' | 'native_agent';
-
-export interface MoneyLimitRule {
-  readonly policy_id: string;
-  readonly scope: RequestLimitScope;
-  readonly enabled: boolean;
-  readonly limit_amount: string;
-  readonly currency: string;
-  readonly window_start: string;
-  readonly window_end: string;
-  readonly inactive_reason?: string;
-}
-
-export interface MoneyPolicyEstimateReference {
-  readonly attempt_id: string;
-  readonly estimate_id: string;
-  readonly pricing_snapshot_id: string;
-  readonly measurement_fingerprint: string;
-}
-
-export interface MoneyPolicyGap {
-  readonly reason: string;
-  readonly attempt_count: number;
-  readonly sample_attempt_ids: readonly string[];
-}
-
-export interface MoneyPolicySummary {
-  readonly scope: RequestLimitScope;
-  readonly window_start: string;
-  readonly window_end: string;
-  readonly currency: string;
-  readonly as_of: string;
-  readonly revision: number;
-  readonly amount: string | null;
-  readonly valued_subtotal: string;
-  readonly complete: boolean;
-  readonly scanned_attempts: number;
-  readonly valued_attempts: number;
-  readonly no_effect_attempts: number;
-  readonly gaps: readonly MoneyPolicyGap[];
-  readonly has_more: boolean;
-  readonly estimate_references: readonly MoneyPolicyEstimateReference[];
-  readonly estimate_reference_count: number;
-  readonly estimate_references_has_more: boolean;
-}
-
-export interface RequestLimitRule {
-  readonly policy_id: string;
-  readonly scope: RequestLimitScope;
-  readonly enabled: boolean;
-  readonly request_limit: number;
-  readonly window_start: string;
-  readonly window_end: string;
-  readonly inactive_reason?: string;
-}
-
-export interface RequestLimitScope {
-  readonly account_id: string;
-  readonly route_instance_id: string;
-  readonly model_binding_id?: string;
-  readonly vendor_model_id?: string;
-  readonly execution_mode?: ExecutionMode;
-  readonly billing_lane_id: string;
-  readonly intended_class: string;
-}
-
-export interface RequestPolicySummary {
-  readonly scope: RequestLimitScope;
-  readonly window_start: string;
-  readonly window_end: string;
-  readonly as_of: string;
-  readonly occupied: number;
-  readonly possible_effect: number;
-  readonly reserved: number;
-  readonly held: number;
-  readonly released: number;
-  readonly completeness: string;
-  readonly reason: string;
-}
-
-export interface RequestTarget {
-  readonly scope: RequestLimitScope;
-  readonly label: string;
-  readonly account_label: string;
-  readonly model: string;
-  readonly execution_mode: ExecutionMode;
-  readonly current_observed: boolean;
-}
-
-export interface TimeLimitRule {
-  readonly policy_id: string;
-  readonly scope: RequestLimitScope;
-  readonly enabled: boolean;
-  readonly limit_milliseconds: number;
-  readonly window_start: string;
-  readonly window_end: string;
-  readonly inactive_reason?: string;
-}
-
-export interface TimePolicyGap {
-  readonly reason: string;
-  readonly attempt_count: number;
-  readonly sample_attempt_ids: readonly string[];
-}
-
-export interface TimePolicySummary {
-  readonly scope: RequestLimitScope;
-  readonly window_start: string;
-  readonly window_end: string;
-  readonly as_of: string;
-  readonly revision: number;
-  readonly elapsed_milliseconds: number;
-  readonly complete: boolean;
-  readonly scanned_attempts: number;
-  readonly qualified_intervals: number;
-  readonly open_intervals: number;
-  readonly no_effect_attempts: number;
-  readonly gaps: readonly TimePolicyGap[];
-  readonly has_more: boolean;
 }

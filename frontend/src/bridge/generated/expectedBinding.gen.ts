@@ -2,6 +2,9 @@
 // Source: github.com/jeffpierce/gormlin/internal/seam (roots: BindingIntent).
 // Committed so tsc works without Go; `npm run build` regenerates it.
 
+import type { ExecutionMode } from './common.gen';
+export type { ExecutionMode };
+
 export interface BindingIntent {
   readonly model_binding_id: string;
   readonly account_id: string;
@@ -11,5 +14,3 @@ export interface BindingIntent {
   readonly execution_mode: ExecutionMode;
   readonly billing_lane_id: string;
 }
-
-export type ExecutionMode = 'ordinary' | 'native_agent';
