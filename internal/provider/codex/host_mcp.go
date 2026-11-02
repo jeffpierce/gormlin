@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/egress"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -19,21 +20,23 @@ const hostMCPServerName = "gormlin_host"
 // hostMCPServer owns a native thread's HTTP/MCP connection. Its executor binding
 // exists only during the currently accepted operation on that exact thread.
 type hostMCPServer struct {
-	server      *http.Server
-	listener    net.Listener
-	url         string
-	path        string
-	definitions []seam.ToolDefinition
-	host        *hostDispatch
-	thread      string
-	mu          sync.RWMutex
-	epoch       uint64
-	requests    map[[32]byte]*hostMCPReceipt
-	log         *slog.Logger
-	slots       chan struct{}
-	closeOnce   sync.Once
-	closed      bool
-	closeErr    error
+	server   *http.Server
+	listener net.Listener
+	// unregisterPort forgets the listener's port as Gormlin's own on Close.
+	unregisterPort func()
+	url            string
+	path           string
+	definitions    []seam.ToolDefinition
+	host           *hostDispatch
+	thread         string
+	mu             sync.RWMutex
+	epoch          uint64
+	requests       map[[32]byte]*hostMCPReceipt
+	log            *slog.Logger
+	slots          chan struct{}
+	closeOnce      sync.Once
+	closed         bool
+	closeErr       error
 }
 
 func startHostMCPServer(control *seam.HostToolControl, host *hostDispatch, log *slog.Logger) (*hostMCPServer, error) {
@@ -61,6 +64,7 @@ func startHostMCPServer(control *seam.HostToolControl, host *hostDispatch, log *
 	endpoint := &hostMCPServer{listener: listener, path: path, host: host, log: log,
 		definitions: append([]seam.ToolDefinition(nil), control.Definitions...), slots: make(chan struct{}, maxHostInFlight),
 		epoch: 1, requests: make(map[[32]byte]*hostMCPReceipt)}
+	endpoint.unregisterPort = egress.RegisterListener(listener.Addr()) // Gormlin's own port: agent egress never reaches it
 	endpoint.url = fmt.Sprintf("http://127.0.0.1:%d%s", listener.Addr().(*net.TCPAddr).Port, path)
 	endpoint.server = &http.Server{Handler: endpoint, ReadHeaderTimeout: 3 * time.Second, MaxHeaderBytes: 16 << 10}
 	go func() {
@@ -97,6 +101,9 @@ func (s *hostMCPServer) Close() error {
 		s.mu.Unlock()
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
+		if s.unregisterPort != nil {
+			s.unregisterPort()
+		}
 		if err := s.server.Shutdown(ctx); err != nil {
 			s.closeErr = s.server.Close()
 			log.Warn("codex: thread MCP endpoint cleanup required forced close", "cause_type", "shutdown_failed")

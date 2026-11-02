@@ -27,6 +27,7 @@ import (
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
 	browserlibrary "github.com/jeffpierce/gormlin/internal/browser/library"
 	"github.com/jeffpierce/gormlin/internal/browser/ownership"
+	"github.com/jeffpierce/gormlin/internal/egress"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/shell"
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -95,6 +96,8 @@ type browserWiring struct {
 	configRevision     func() seam.ConfigRevision
 	homepage           func() (string, seam.ConfigRevision)
 	toolbarOrigin      tools.Origin
+	egress             *egress.Guard                                    // agent destination policy (browseregress.go)
+	agentTools         func(context.Context, string) (*[]string, error) // an agent role's tool list
 	tabs               map[cef.Handle]*browserTabState
 	tabOrder           []cef.Handle
 	activeHandle       cef.Handle

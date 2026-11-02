@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"time"
@@ -116,7 +117,12 @@ func (b *browserWiring) Start(ctx context.Context, reg *tools.Registry, dataRoot
 	})
 	// web_fetch loads pages in its own windowless browser on this same CEF host
 	// (isolated in-memory profile); it registers wherever the browser engine does.
-	fetchHandler := webfetch.Handler(cefFetchOpener{host: host, log: b.log})
+	fetchHandler := webfetch.Handler(cefFetchOpener{host: host, log: b.log}, func(ctx context.Context, agent, rawURL string) error {
+		if b.egress == nil {
+			return errors.New("egress: no guard is wired, so the destination cannot be checked")
+		}
+		return b.egress.CheckURL(ctx, agent, rawURL)
+	})
 	reg.RegisterRich(webfetch.Definition(), func(callCtx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
 		return fetchHandler(tools.WithOriginFallback(callCtx, origin), call)
 	})

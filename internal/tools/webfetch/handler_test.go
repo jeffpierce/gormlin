@@ -33,7 +33,7 @@ func TestFetchFramesPageAndCloses(t *testing.T) {
 	s := &fakeSession{events: make(chan Event, 4), page: Page{URL: "https://example.com/final", Title: "T", Text: "hello", Truncated: true, TruncationReasons: []string{"text_char_limit"}}}
 	s.events <- Event{Kind: EventPopup}
 	s.events <- Event{Kind: EventLoadEnd, Aux: 200}
-	res, err := handler(fakeOpener{s}, newGate())(context.Background(), call("https://example.com/a?secret=1"))
+	res, err := handler(fakeOpener{s}, newGate(), nil)(context.Background(), call("https://example.com/a?secret=1"))
 	if err != nil || res.IsError {
 		t.Fatalf("err=%v result=%+v", err, res)
 	}
@@ -52,12 +52,12 @@ func TestFetchRefusalsNameTheirCause(t *testing.T) {
 	for code, ev := range cases {
 		s := &fakeSession{events: make(chan Event, 1)}
 		s.events <- ev
-		res, _ := handler(fakeOpener{s}, newGate())(context.Background(), call("http://example.com"))
+		res, _ := handler(fakeOpener{s}, newGate(), nil)(context.Background(), call("http://example.com"))
 		if !res.IsError || !strings.Contains(res.Content, code) || !s.closed {
 			t.Errorf("%s: closed=%v result=%+v", code, s.closed, res)
 		}
 	}
-	res, _ := handler(fakeOpener{}, newGate())(context.Background(), call("file:///etc/passwd"))
+	res, _ := handler(fakeOpener{}, newGate(), nil)(context.Background(), call("file:///etc/passwd"))
 	if !res.IsError || !strings.Contains(res.Content, "bad scheme") {
 		t.Errorf("scheme refusal: %+v", res)
 	}

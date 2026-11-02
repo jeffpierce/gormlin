@@ -42,6 +42,11 @@ func (b *browserWiring) issueNavigation(ctx context.Context, action, url string)
 			r.ErrorCode = "home_unavailable"
 		}
 	}
+	if r.ErrorCode == "" && action == bridge.BrowserActionNavigate {
+		if egressErr := b.checkAgentDestination(ctx, url); egressErr != nil {
+			r.ErrorCode, r.Error = egressErrorCode(egressErr), egressErr.Error()
+		}
+	}
 	var err error
 	if r.ErrorCode != "" {
 		// Configuration absence is a pre-dispatch refusal, with no native effect.
@@ -98,7 +103,7 @@ func (b *browserWiring) issueNavigation(ctx context.Context, action, url string)
 		"config_revision", r.ConfigRevision, "target_id", r.TargetID, "generation", r.Generation,
 		"expected_document_revision", r.ExpectedDocumentRevision, "action", action,
 		"requested_url", shell.RedactNavigationURL(url), "outcome", r.Outcome,
-		"error_code", r.ErrorCode, "effect_started", r.EffectStarted,
+		"error_code", r.ErrorCode, "error", r.Error, "effect_started", r.EffectStarted,
 		"completion", r.Completion, "association", r.Association, "observation_wait", r.ObservationWait,
 		"elapsed_ms", r.SettledAt.Sub(r.IssuedAt).Milliseconds())
 	b.postState()

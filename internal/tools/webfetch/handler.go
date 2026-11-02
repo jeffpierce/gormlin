@@ -23,9 +23,15 @@ type errorReply struct {
 
 // Handler serves web_fetch calls through opener, sharing one process-wide
 // admission gate across every agent.
-func Handler(opener Opener) tools.RichHandler { return handler(opener, sharedGate) }
+func Handler(opener Opener, check Egress) tools.RichHandler {
+	return handler(opener, sharedGate, check)
+}
 
-func handler(opener Opener, g *gate) tools.RichHandler {
+// Egress refuses a destination the calling agent's network policy forbids;
+// the error it returns is the refusal's cause. nil means no policy is applied.
+type Egress func(ctx context.Context, agent, rawURL string) error
+
+func handler(opener Opener, g *gate, check Egress) tools.RichHandler {
 	return func(ctx context.Context, call tools.ToolCall) (tools.ToolResult, error) {
 		fetchID := uuid.NewString()
 		began := time.Now()
@@ -35,6 +41,10 @@ func handler(opener Opener, g *gate) tools.RichHandler {
 		}
 		ctx, cancel := context.WithTimeout(ctx, totalTimeout)
 		defer cancel()
+		agent := callerAgent(ctx)
+		if f := checkEgress(ctx, check, agent, t.URL); f != nil {
+			return refuse(ctx, fetchID, t.Host, f, began)
+		}
 		release, waited, depth, err := g.acquire(ctx)
 		if err != nil {
 			f := timeoutFailure(ctx, "waiting for a fetch slot")
@@ -58,6 +68,10 @@ func handler(opener Opener, g *gate) tools.RichHandler {
 		closeCancel()
 		if closeErr != nil {
 			slog.WarnContext(ctx, "web_fetch browser close not confirmed", "module", module, "fetch_id", fetchID, "cause", closeErr)
+		}
+		if f == nil && out.page.URL != "" && out.page.URL != t.URL {
+			// The browser follows redirects itself; a destination it ended on is checked after the fact and withheld.
+			f = checkEgress(ctx, check, agent, out.page.URL)
 		}
 		if f != nil {
 			return refuse(ctx, fetchID, t.Host, f, began)
@@ -93,4 +107,22 @@ func succeed(ctx context.Context, fetchID, host string, out outcome, began time.
 		meta += " truncation_reasons=" + strings.Join(out.page.TruncationReasons, ",")
 	}
 	return tools.TextResult(meta + "\n" + frame.Text), nil
+}
+
+// callerAgent is the agent id egress rows are keyed by.
+func callerAgent(ctx context.Context) string {
+	if id := tools.ExecutionContextFrom(ctx).StandingAgentID; id != "" {
+		return string(id)
+	}
+	return tools.OriginFromContext(ctx).ID
+}
+
+func checkEgress(ctx context.Context, check Egress, agent, rawURL string) *failure {
+	if check == nil {
+		return nil
+	}
+	if err := check(ctx, agent, rawURL); err != nil {
+		return &failure{"ERR-WEB-FETCH-EGRESS", err.Error()}
+	}
+	return nil
 }
