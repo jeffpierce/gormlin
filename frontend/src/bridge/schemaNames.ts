@@ -3,7 +3,6 @@ export const Schema = {
   ReviewCommand: 'gormlin.review.command.v1',
   MessageSend: 'gormlin.message.send.v1', MessageCancel: 'gormlin.message.cancel.v1',
   HostDiagnostics: 'gormlin.diagnostic.host.v1', TranscriptLoad: 'gormlin.transcript.load.v1', ChildResultNavigation: 'gormlin.conversation.child-result-navigation.v1', ChildResultObservation: 'gormlin.conversation.child-result-observation.v1', ChildResultCaptureRefusals: 'gormlin.conversation.child-result-capture-refusal.v1',
-  MCPStatus: 'gormlin.mcp.status.v1', MCPControl: 'gormlin.mcp.control.v1', MCPCatalog: 'gormlin.mcp.catalog.v1',
   UIEvent: 'gormlin.ui.event.v1', StartupStatus: 'gormlin.startup.state.v1',
   MessageAccepted: 'gormlin.message.accepted.v1', MessageStream: 'gormlin.message.stream.v1',
   MessageResult: 'gormlin.message.result.v1', MessageError: 'gormlin.message.error.v1',

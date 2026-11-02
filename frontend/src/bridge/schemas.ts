@@ -13,6 +13,7 @@ import { Schema } from './schemaNames';
 import type { HostDiagnosticsReply, HostDiagnosticsRequest } from './hostDiagnosticsWire';
 import { ASK_USER } from './askUserWire';
 import { SchemaComputerUse } from './generated/computerUse.gen';
+import { SchemaMCPCatalog, SchemaMCPControl, SchemaMCPStatus } from './generated/mcpClient.gen';
 import { SchemaPermissionGrants, SchemaPermissionRevoke } from './generated/security.gen';
 import { WEBMCP } from './webmcpWire';
 import { PLAN } from './planWire';
@@ -260,7 +261,7 @@ const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
   PROVIDER_TOPOLOGY_SCHEMA,
   MODEL_READ, MODEL_REFRESH, ONBOARDING_API_KEY, ONBOARDING_LOCAL, ONBOARDING_WORKSPACE, CONVERSATION_WORKSPACE, CONVERSATION_SELECTION, AGENT_ROUTE, HEARTBEAT_CONTROL,
   Schema.ConfigRead, Schema.ConfigApply, Schema.ConfigFileStatus, Schema.RequestPolicySummary, Schema.TimePolicySummary, Schema.MoneyPolicySummary, Schema.PolicyParksRead, Schema.PolicyParkRule, Schema.RequestTargetsRead,
-  Schema.MCPStatus, Schema.MCPControl, Schema.MCPCatalog,
+  SchemaMCPStatus, SchemaMCPControl, SchemaMCPCatalog,
   Schema.ConversationCatalog, Schema.ConversationNew, Schema.ConversationRename, Schema.AgentConversationNew, Schema.ConversationResume,
   Schema.ConversationPromote, Schema.ConversationDetach, Schema.ConversationDuplicate, Schema.ConversationTabPreference, Schema.GlobalWork, Schema.ConversationHydrate,
   Schema.ConversationModelChoice,

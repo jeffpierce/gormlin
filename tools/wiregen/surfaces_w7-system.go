@@ -16,5 +16,12 @@ func init() {
 			Schemas: []string{"SchemaComputerUse"},
 			Open:    []string{"OpaqueID"},
 		},
+		Surface{
+			Name:    "mcpClient",
+			Pkg:     seamPkg,
+			Roots:   []string{"MCPStatusReply", "MCPControlRequest", "MCPServerState", "MCPCatalogRequest", "MCPCatalogPage"},
+			Schemas: []string{"SchemaMCPStatus", "SchemaMCPControl", "SchemaMCPCatalog"},
+			Open:    []string{"OpaqueID"},
+		},
 	)
 }

@@ -23,7 +23,7 @@ import { imageImportRequests } from './imageImportRequests';
 import { jobsRequests } from './jobsRequests';
 import { jobFilesRequests } from './jobFilesRequests';
 import { liveControlRequests } from './liveControlRequests';
-import { mcpClientRequests } from './mcpClientRequests';
+import { mcpClientRequests } from './mcpClient';
 import { nativeCatalogRequests } from './nativeCatalogRequests';
 import { nativeFilePickRequests } from './nativeFilePickRequests';
 import { nativeZoomRequests } from './nativeZoomRequests';
