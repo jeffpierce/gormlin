@@ -113,6 +113,12 @@ func (s *Store) admitChildPrepared(ctx context.Context, producer *WorkProducer, 
 	if err != nil {
 		return out, err
 	}
+	if cmd.Effort != "" {
+		if err = storeConversationChoice(ctx, child.ConversationID, liveModelChoice{effort: cmd.Effort, revision: 1}); err != nil {
+			return out, err
+		}
+		childLog(s).Info("child.effort_set", "module", "conversation", "conversation_id", child.ConversationID, "effort", cmd.Effort, "upstream", cmd.Upstream != nil)
+	}
 	if source == "pending" {
 		if _, err = setPendingInputTitle(ctx, child.ConversationID, cmd.Input); err != nil {
 			return out, err

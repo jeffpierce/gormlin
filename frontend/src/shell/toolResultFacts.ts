@@ -177,9 +177,9 @@ function specificResult(name: string, action: string, rows: Row[], rawArguments?
     const loaded = text(rows[0] ?? null, 'name'); if (action === 'load' && loaded) return `Loaded “${short(loaded)}”`;
     const count = observedCount(rows); if (action === 'list' && count !== null) return `${count} ${count === 1 ? 'skill' : 'skills'} available`;
   }
-  if (name === 'child') {
+  if (name === 'subagent') {
     const operation = text(rows[0] ?? null, 'accepted_operation_id', 'operation_id');
-    if (action === 'spawn' && operation) return 'Child work was admitted';
+    if (action === 'spawn' && operation) return 'Subagent work was admitted';
     const state = statusFact(rows); if (state) return state;
   }
   if (name === 'jobs') {

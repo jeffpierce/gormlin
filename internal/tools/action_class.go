@@ -48,7 +48,7 @@ var actionClassTable = map[ActionKey]ActionClassName{
 	{"skill", "list"}: ActionRead, {"skill", "load"}: ActionRead,
 	{"plan", "propose"}: ActionRead, {"todo", "update"}: ActionRead,
 	{"ask_user", "ask"}: ActionRead, {"permission", "ask"}: ActionRead, {"harness_screenshot", "capture"}: ActionRead,
-	{"child", "status"}: ActionRead, {"child", "spawn"}: ActionExternal, {"child", "cancel"}: ActionExternal,
+	{"subagent", "status"}: ActionRead, {"subagent", "spawn"}: ActionExternal, {"subagent", "cancel"}: ActionExternal,
 	{"dag", "status"}: ActionRead, {"dag", "spec_submit"}: ActionExternal,
 	{"dag", "cancel"}: ActionExternal, {"dag", "retry"}: ActionExternal, {"dag", "stop_run"}: ActionExternal,
 	{"dag_hold", "hold"}: ActionExternal,

@@ -63,8 +63,8 @@ func admissionResource(family, action string, args map[string]any, roots []strin
 		return Resource{Kind: "webmcp", Primary: stringValue(args, "tool")}
 	case "mcp":
 		return Resource{Kind: "mcp", Primary: stringValue(args, "tool"), Secondary: firstNonEmpty(stringValue(args, "server"), stringValue(args, "server_name"))}
-	case "child":
-		return Resource{Kind: "child", Primary: stringValue(args, "standing_agent_id"), Secondary: stringValue(args, "permission_tier")}
+	case "subagent":
+		return Resource{Kind: "subagent", Primary: stringValue(args, "standing_agent_id"), Secondary: stringValue(args, "permission_tier")}
 	case "computer_use":
 		return Resource{Kind: "target", Primary: firstNonEmpty(stringValue(args, "window_id"), stringValue(args, "element_id"))}
 	case "dag":
@@ -121,7 +121,7 @@ func tierRefusalSentence(origin Origin, tier seam.ResolvedPermissionTier, family
 }
 
 func requiredTierOptions(tier seam.PermissionTier, family, action string, class ActionClassName, reason string) string {
-	if family == "computer_use" || family == "child" && action == "spawn" || family == "dag" && action == "spec_submit" {
+	if family == "computer_use" || family == "subagent" && action == "spawn" || family == "dag" && action == "spec_submit" {
 		return "full"
 	}
 	if tier == seam.PermissionTierProject && (strings.Contains(reason, "outside this conversation's workspace") ||

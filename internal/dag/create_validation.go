@@ -47,6 +47,9 @@ func validateCreate(cmd seam.DAGCreateCommand) error {
 		if !utf8.ValidString(t.Title) || utf8.RuneCountInString(t.Title) > 200 || t.StandingAgentID == "" || !boundedDAGText(string(t.StandingAgentID), 512) || ((t.RouteModel == nil) == (t.ModelBindingID == "")) || (t.ModelBindingID != "" && !boundedDAGText(string(t.ModelBindingID), 512)) || t.Instructions == "" || !utf8.ValidString(t.Instructions) || len(t.Instructions) > 64<<10 {
 			return invalid("task_spec", "DAG task metadata is incomplete or oversized")
 		}
+		if t.Effort != "" && !seam.ValidReasoningEffort(t.Effort) {
+			return invalid("task_effort", "DAG task effort is not a valid native effort token")
+		}
 		edges += len(t.DependsOn)
 		if len(t.DependsOn) > maxTasks {
 			return invalid("edge_bound", "DAG dependency list is oversized")

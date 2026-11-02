@@ -26,7 +26,7 @@ func TestProviderErrorDiagnosticExtractsOnlyToolPath(t *testing.T) {
 }
 
 func TestProviderErrorDiagnosticJoinsToolIndexWithoutRetainingProviderText(t *testing.T) {
-	names := []string{"ask_user", "browser", "child", "clock", "computer_use", "context_compact", "dag_hold", "exec", "fs", "harness_screenshot", "jobs", "palace", "provider_models", "recent_actions", "review", "standing_agent", "web_search", "worker_control", "worker_recovery"}
+	names := []string{"ask_user", "browser", "subagent", "clock", "computer_use", "context_compact", "dag_hold", "exec", "fs", "harness_screenshot", "jobs", "palace", "provider_models", "recent_actions", "review", "standing_agent", "web_search", "worker_control", "worker_recovery"}
 	request, err := json.Marshal(struct {
 		Tools []diagnosticTool `json:"tools"`
 	}{Tools: toolNameEntries(names)})
