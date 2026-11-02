@@ -88,7 +88,7 @@ func AdoptLegacySources(ctx context.Context, r *Resources, a *config.Authority, 
 
 func buildLegacyRetryCommand(ctx context.Context, snapshot config.Snapshot, credentials *credentialauthority.Authority, ref providerconfig.CredentialReference, state credentialauthority.EnrollmentState, log *slog.Logger) (provideractivation.ProviderCommand, error) {
 	id := seam.NewOpaqueID()
-	command, err := buildNormalizedCommand(ctx, snapshot, credentials, "", id, providerHostCommandSource, nil)
+	command, err := buildNormalizedCommand(ctx, snapshot, credentials, id, providerHostCommandSource, nil)
 	if err != nil {
 		return command, err
 	}

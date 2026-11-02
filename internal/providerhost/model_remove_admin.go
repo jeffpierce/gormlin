@@ -74,7 +74,7 @@ func (a *ModelAdmin) prepareRemoveModelCommand(ctx context.Context, request seam
 	state.Desired.Bindings = removeBinding(state.Desired.Bindings, string(request.TargetBinding.ModelBindingID))
 	state.Desired.DisplayOrder = removeDisplayOrder(state.Desired.DisplayOrder, string(request.TargetBinding.ModelBindingID))
 	snapshot.Config.Providers = &state
-	command, err := buildNormalizedCommand(ctx, snapshot, a.resources.Credentials, "", request.CommandID, "gui", &endpoint)
+	command, err := buildNormalizedCommand(ctx, snapshot, a.resources.Credentials, request.CommandID, "gui", &endpoint)
 	if err != nil {
 		return zero, modelError(seam.CodeConfigInvalid, "model_candidate_invalid")
 	}

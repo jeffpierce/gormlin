@@ -27,7 +27,7 @@ func (r *Resources) ReprepareEnvironment(ctx context.Context, authority *config.
 		if err != nil {
 			return err
 		}
-		cmd, err := buildNormalizedCommand(ctx, snapshot, r.Credentials, "", seam.NewOpaqueID(), providerHostCommandSource, nil)
+		cmd, err := buildNormalizedCommand(ctx, snapshot, r.Credentials, seam.NewOpaqueID(), providerHostCommandSource, nil)
 		if err != nil {
 			return err
 		}

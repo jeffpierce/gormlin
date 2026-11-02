@@ -148,7 +148,7 @@ func (a *EnrollmentAdmin) prepareRouteEnrollmentCommand(ctx context.Context, sna
 	if err := appendRouteEnrollmentEntities(&desired, routeInfo, legacy, executable, installation); err != nil {
 		return provideractivation.ProviderCommand{}, err
 	}
-	command, err := buildNormalizedCommand(ctx, snapshot, a.resources.Credentials, "", request.CommandID, "gui", &endpoint)
+	command, err := buildNormalizedCommand(ctx, snapshot, a.resources.Credentials, request.CommandID, "gui", &endpoint)
 	if err != nil {
 		return provideractivation.ProviderCommand{}, enrollmentError(seam.CodeRouteUnavailable, "enrollment_historical_plan_unavailable")
 	}

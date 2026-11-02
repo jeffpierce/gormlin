@@ -131,7 +131,7 @@ func (a *AccountAdmin) planReplaceKey(ctx context.Context, snapshot config.Snaps
 		return plan, err
 	}
 	snapshot.Config.Providers = &state
-	command, err := buildNormalizedCommand(ctx, snapshot, a.resources.Credentials, "", request.CommandID, "gui", &endpoint)
+	command, err := buildNormalizedCommand(ctx, snapshot, a.resources.Credentials, request.CommandID, "gui", &endpoint)
 	if err != nil {
 		return plan, a.candidateInvalid(request, state, err)
 	}
