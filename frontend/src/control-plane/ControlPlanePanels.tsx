@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { ReviewOpenTarget } from '../bridge/reviewWire';
 import type { RouteModelChoice } from '../bridge/routeModelChoiceWire';
-import type { AlertEvent } from '../bridge/alertsWire';
+import type { AlertEvent } from '../bridge/generated/alerts.gen';
 import type { ActiveConversationWork } from '../bridge/globalWorkRequests';
 import type { ConversationCatalogEntry } from '../bridge/conversationWire';
 import { useJobsPanel } from '../jobs/JobsPanel';

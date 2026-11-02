@@ -1,4 +1,4 @@
-import type { AlertEvent } from '../bridge/alertsWire';
+import type { AlertEvent } from '../bridge/generated/alerts.gen';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import type { AlertNotice } from './useAlertNotifications';
 import './AlertActivity.css';

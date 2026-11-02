@@ -11,7 +11,7 @@ import { stateFor } from '../state-vocab';
 import { OnboardingWizard } from '../onboarding/OnboardingWizard';
 import { useAlertNotifications } from '../control-plane/useAlertNotifications';
 import { useAlertActivationRoute } from '../control-plane/useAlertActivationRoute';
-import type { AlertEvent } from '../bridge/alertsWire';
+import type { AlertEvent } from '../bridge/generated/alerts.gen';
 import type { AnnouncementLevel } from './useAnnouncer';
 import { useMemoryBankController } from '../admin/useMemoryBankController';
 import { useMemorySemanticController } from '../admin/useMemorySemanticController';

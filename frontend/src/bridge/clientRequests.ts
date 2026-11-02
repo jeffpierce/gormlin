@@ -3,7 +3,7 @@ import { containerRuntimeRequests } from './containerRuntimeRequests';
 import { permissionGrantsRequests } from './permissionGrantsRequests';
 import { webmcpRequests } from './webmcpRequests';
 import { planRequests } from './planRequests';
-import { alertsRequests } from './alertsRequests';
+import { alertsRequests } from './alertsClient';
 import { goalsRequests } from './goalsRequests';
 import { discordRequests } from './discordRequests';
 import { goalEfficiencyRequests } from './goalEfficiencyRequests';

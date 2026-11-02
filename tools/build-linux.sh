@@ -124,7 +124,8 @@ printf 'Linux source selection: shell=%s cef-host=%s main=%s\n' \
 
 sh "$snapshot/tools/fetch-cef-linux.sh"
 printf 'Building frontend assets\n'
-(cd "$snapshot/frontend" && npm ci && npm run build)
+# npm run build regenerates the wire types with `go run`, so put the chosen Go first on PATH.
+(cd "$snapshot/frontend" && PATH="$(dirname "$go_bin"):$PATH" && npm ci && npm run build)
 if [ ! -s "$snapshot/frontend/dist/index.html" ] || \
    [ -z "$(find "$snapshot/frontend/dist/assets" -type f -size +0c -print -quit 2>/dev/null)" ]; then
     printf 'Frontend build did not produce the full application asset bundle\n' >&2

@@ -41,7 +41,7 @@ func (s *Store) attachDiscordReceipts(events []seam.AlertEvent) {
 	defer s.mu.Unlock()
 	for i := range events {
 		if pin, ok := s.discord[events[i].ID]; ok {
-			events[i].DiscordDelivery = &seam.AlertDeliveryReceipt{State: pin.State, Reason: pin.LastError, ObservedAt: pin.UpdatedAt}
+			events[i].DiscordDelivery = &seam.AlertDeliveryReceipt{State: seam.AlertDeliveryState(pin.State), Reason: pin.LastError, ObservedAt: pin.UpdatedAt}
 		}
 	}
 }

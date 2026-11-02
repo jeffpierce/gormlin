@@ -1,8 +1,8 @@
-import type { AlertBadge, AlertChannelCapability } from '../bridge/alertsWire';
+import type { AlertBadgeObservation, AlertChannelCapability } from '../bridge/generated/alerts.gen';
 import raccoon from '../assets/raccoon.svg';
 
 export function AlertBadgePreview({ badge, capability, stale }: {
-  readonly badge?: AlertBadge; readonly capability?: AlertChannelCapability; readonly stale: boolean;
+  readonly badge?: AlertBadgeObservation; readonly capability?: AlertChannelCapability; readonly stale: boolean;
 }) {
   const known = badge?.observed === true && !stale;
   const stopped = known && badge.ceiling_stopped;

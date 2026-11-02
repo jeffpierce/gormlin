@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { AlertEvent, AlertsView } from '../bridge/alertsWire';
+import type { AlertEvent, AlertsView } from '../bridge/generated/alerts.gen';
 import { activationOutcome, type ActivationNotice } from './alertActivation';
 
 type Announce = (level: 'polite' | 'assertive', text: string) => void;

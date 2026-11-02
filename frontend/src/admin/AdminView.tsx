@@ -23,7 +23,7 @@ import { CredentialsAdminPanel, IntegrationsAdminPanel, MemoryBankAdminPanel, Se
 import { AlertsCeilingsSurface } from '../control-plane/AlertsCeilingsSurface';
 import type { AlertNotifications } from '../control-plane/useAlertNotifications';
 import type { ActivationNotice } from '../control-plane/alertActivation';
-import type { AlertEvent } from '../bridge/alertsWire';
+import type { AlertEvent } from '../bridge/generated/alerts.gen';
 import type { MemoryBankController } from './useMemoryBankController';
 import type { MemorySemanticController } from './useMemorySemanticController';
 import type { MemoryIndexController } from './useMemoryIndexController';

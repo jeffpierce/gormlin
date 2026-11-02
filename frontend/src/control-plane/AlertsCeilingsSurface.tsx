@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { AlertChannel, AlertEventKind, AlertsView, AlertEvent, AlertCeiling, AlertApplyReceipt } from '../bridge/alertsWire';
+import type { AlertChannel, AlertEventKind, AlertsView, AlertEvent, AlertCeiling, AlertApplyReceipt } from '../bridge/generated/alerts.gen';
 import { StatusIndicator } from '../primitives/status-indicator/StatusIndicator';
 import { stateFor, type StateKind } from '../state-vocab';
 import './AlertsCeilingsSurface.css';
