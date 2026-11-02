@@ -1,5 +1,5 @@
-import type { PlanCreditProjection } from '../bridge/planCreditWire';
-import { compareMoneyDecimals, isFiniteMoneyDecimal } from '../bridge/moneyPolicyWire';
+import type { PlanCreditProjection } from '../bridge/generated/usage.gen';
+import { compareMoneyDecimals, isFiniteMoneyDecimal } from '../bridge/moneyDecimal';
 import { Progress } from '../primitives/progress/Progress';
 import { OLLAMA_RATE_PROVENANCE } from './usageOllamaProvenance';
 import { planCreditMoneyText, planCreditPercent, planCreditReasonText } from './planCreditText';

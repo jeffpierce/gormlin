@@ -115,7 +115,7 @@ func (r *Router) routeUsageSummary(env Envelope, deps Deps, log *slog.Logger) {
 					"credit", credit.PlanCredit.CreditAmount, "attempt_count", credit.PlanCredit.AttemptCount)
 			}
 		}
-		kind, payload := Outbound(KindReply, SchemaUsageSummary, env.CorrelationID, reply)
+		kind, payload := OutboundWire(KindReply, SchemaUsageSummary, env.CorrelationID, reply)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {

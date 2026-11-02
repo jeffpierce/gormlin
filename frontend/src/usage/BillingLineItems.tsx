@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
-import type { BillingReport, BillingReportLine, BillingReportPageClient } from './billingWire';
+import type { BillingReport, BillingReportLine } from '../bridge/generated/usage.gen';
+import type { BillingReportPageClient } from './billingReportClient';
 
 interface Plan { readonly cursor?: string; readonly ordinal: number; }
 const detail = (error: unknown): string => typeof error === 'object' && error !== null && 'message' in error ? String(error.message) : 'Billing report page unavailable.';

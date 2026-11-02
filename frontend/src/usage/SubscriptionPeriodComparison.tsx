@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
-import type { SubscriptionComparisonClient } from './subscriptionComparisonWire';
-import type { SubscriptionChargeEvidence, SubscriptionPeriodComparisonReply } from './subscriptionComparisonWire';
+import type { SubscriptionComparisonClient } from './subscriptionClient';
+import type { SubscriptionChargeEvidence, SubscriptionPeriodComparisonReply } from '../bridge/generated/usage.gen';
 
 export interface SubscriptionAccountChoice { readonly account_id: string; readonly account_label: string; readonly vendor_id: string; }
 

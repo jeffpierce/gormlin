@@ -2,6 +2,7 @@ export type ExecutionMode = 'ordinary' | 'native_agent' | string;
 import type { ModelPickerPrefsWire } from './modelPickerWire';
 import type { PermissionTier, ResolvedPermissionTier } from './permissionTierProjection';
 import type { AccountPlanCreditPatch } from './planCreditWire';
+import type { MoneyPolicyQuery, MoneyPolicySummary } from './generated/moneyPolicy.gen';
 import type { MCPSandbox, PagePermissionRule, SecurityConfig } from './securityWire';
 
 export interface RequestLimitScope {
@@ -280,21 +281,11 @@ export interface TimePolicySummary {
   readonly gaps: readonly TimePolicyGap[]; readonly has_more: boolean;
 }
 
-export interface MoneyPolicyGap { readonly reason: string; readonly attempt_count: number; readonly sample_attempt_ids: readonly string[] }
-export interface MoneyPolicyEstimateReference { readonly attempt_id: string; readonly estimate_id: string; readonly pricing_snapshot_id: string; readonly measurement_fingerprint: string }
-export interface MoneyPolicySummary {
-  readonly scope: RequestLimitScope; readonly window_start: string; readonly window_end: string; readonly currency: string; readonly as_of: string;
-  readonly revision: number; readonly amount: string | null; readonly valued_subtotal: string; readonly complete: boolean;
-  readonly scanned_attempts: number; readonly valued_attempts: number; readonly no_effect_attempts: number;
-  readonly gaps: readonly MoneyPolicyGap[]; readonly has_more: boolean; readonly estimate_references: readonly MoneyPolicyEstimateReference[];
-  readonly estimate_reference_count: number; readonly estimate_references_has_more: boolean;
-}
-
 export interface RequestPolicyClient {
   readonly readConfig: (conversationId?: string) => Promise<ConfigView>;
   readonly readRequestTargets: () => Promise<RequestTargetsView>;
   readonly applyConfig: (payload: { readonly command_id?: string; readonly expected_revision: number; readonly patch: { readonly composer?: { readonly send_hold_ms: number }; readonly model_picker?: ModelPickerPrefsWire; readonly request_limit?: RequestLimitRule; readonly time_limit?: TimeLimitRule; readonly money_limit?: MoneyLimitRule; readonly standing_agent?: StandingAgentEdit; readonly conversation_permission_tier?: ConversationPermissionTierPatch; readonly general?: GeneralPatch; readonly account_shortname?: AccountShortnamePatch; readonly account_full_input_window?: AccountFullInputWindowPatch; readonly account_image_generation?: AccountImageGenerationPatch; readonly account_plan_credit?: AccountPlanCreditPatch; readonly debug_modules?: readonly string[]; readonly skills_directories?: readonly string[]; readonly palace_tool_faces?: readonly PalaceToolFaceConfig[]; readonly palace_profiles?: readonly PalaceProfile[]; readonly mcp_servers?: readonly MCPServerPatch[]; readonly review_co_author_lines?: readonly string[]; readonly exec_runtimes?: Readonly<Record<string, string>>; readonly security?: SecurityConfig; readonly page_permission?: { readonly origin: string; readonly permission: string; readonly decision?: 'allow' | 'block' } } }) => Promise<ConfigApplyReceipt>;
   readonly policySummary: (payload: { readonly scope: RequestLimitScope; readonly window_start: string; readonly window_end: string }) => Promise<RequestPolicySummary>;
   readonly timePolicySummary: (payload: { readonly scope: RequestLimitScope; readonly window_start: string; readonly window_end: string }) => Promise<TimePolicySummary>;
-  readonly moneyPolicySummary: (payload: { readonly scope: RequestLimitScope; readonly window_start: string; readonly window_end: string; readonly currency: string }) => Promise<MoneyPolicySummary>;
+  readonly moneyPolicySummary: (payload: MoneyPolicyQuery) => Promise<MoneyPolicySummary>;
 }

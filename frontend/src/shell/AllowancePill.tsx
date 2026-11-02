@@ -1,4 +1,4 @@
-import type { Allowance, AllowanceWindow } from '../bridge/allowanceWire';
+import type { Allowance, AllowanceWindow } from '../bridge/generated/usage.gen';
 import './AllowancePill.css';
 
 /*

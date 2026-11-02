@@ -7,6 +7,8 @@ import (
 
 const CodeMoneyLimit Code = "ERR-MONEY-LIMIT"
 
+const SchemaMoneyPolicySummary = "gormlin.money_policy.summary.v1"
+
 // Money amounts stay exact finite-decimal text. This estimates metered API
 // work; subscription equivalence, local elapsed time and actual bills differ.
 type MoneyLimitRule struct {

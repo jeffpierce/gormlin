@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type RefObject, type ReactElement, type ReactNode } from 'react';
 import { Modal } from '../primitives/modal';
-import type { UsageSummaryClient } from './usageRequests';
-import type { UsageSummaryReply, UsageSummaryRequest } from './usageWire';
+import type { UsageSummaryClient } from './usageClient';
+import type { UsageSummaryView, UsageSummaryQuery } from './usageClient';
 import { UsageDashboard } from './UsageDashboard';
 import { SubscriptionPeriodComparison, type SubscriptionAccountChoice } from './SubscriptionPeriodComparison';
-import type { SubscriptionComparisonClient } from './subscriptionComparisonWire';
-import type { BillingReportPageClient } from './billingWire';
-import type { UsageHistoryClient } from './usageHistoryWire';
+import type { SubscriptionComparisonClient } from './subscriptionClient';
+import type { BillingReportPageClient } from './billingReportClient';
+import type { UsageHistoryClient } from './usageHistoryClient';
 import { UsageHistoryPanel } from './UsageHistoryPanel';
 import './usage.css';
 
@@ -15,8 +15,8 @@ export interface UsageDiagnosticModalProps {
   readonly open: boolean;
   readonly onClose: () => void;
   readonly returnFocusRef: RefObject<HTMLElement | null>;
-  readonly query: UsageSummaryRequest;
-  readonly ambientReply?: UsageSummaryReply | null;
+  readonly query: UsageSummaryQuery;
+  readonly ambientReply?: UsageSummaryView | null;
   readonly ambientError?: string | null;
   readonly ambientStale?: boolean;
   readonly ambientLoading?: boolean;
@@ -26,11 +26,11 @@ export interface UsageDiagnosticModalProps {
 }
 
 const messageOf = (cause: unknown): string => typeof cause === 'object' && cause !== null && 'message' in cause ? String(cause.message) : String(cause);
-const ambientScope = (query: UsageSummaryRequest): boolean =>
+const ambientScope = (query: UsageSummaryQuery): boolean =>
   query.calendar_date === 'today' && query.calendar_timezone === 'local'
     && Object.values(query.filter).every((value) => !value) && !query.cursor;
 
-function accountOptions(...replies: readonly (UsageSummaryReply | null | undefined)[]): readonly (SubscriptionAccountChoice & { readonly key: string })[] {
+function accountOptions(...replies: readonly (UsageSummaryView | null | undefined)[]): readonly (SubscriptionAccountChoice & { readonly key: string })[] {
   const seen = new Map<string, SubscriptionAccountChoice>();
   replies.flatMap((reply) => reply?.buckets ?? []).forEach((bucket) => {
     if (bucket.account_id !== '') seen.set(`${bucket.vendor_id}\u0000${bucket.account_id}`, {
@@ -41,8 +41,8 @@ function accountOptions(...replies: readonly (UsageSummaryReply | null | undefin
 }
 
 function QueryControls({ query, reply, ambientReply, onChange }: {
-  readonly query: UsageSummaryRequest; readonly reply: UsageSummaryReply | null; readonly ambientReply?: UsageSummaryReply | null;
-  readonly onChange: (query: UsageSummaryRequest) => void;
+  readonly query: UsageSummaryQuery; readonly reply: UsageSummaryView | null; readonly ambientReply?: UsageSummaryView | null;
+  readonly onChange: (query: UsageSummaryQuery) => void;
 }): ReactElement {
   const observedAccounts = useRef(new Map<string, SubscriptionAccountChoice>());
   accountOptions(ambientReply, reply).forEach((option) => observedAccounts.current.set(option.key, option));
@@ -61,19 +61,19 @@ function QueryControls({ query, reply, ambientReply, onChange }: {
 
 export function UsageDiagnosticModal({ client, open, onClose, returnFocusRef, query, ambientReply = null, ambientError = null, ambientStale = false, ambientLoading = false, refreshAmbient, contextTools, density = 'aaa' }: UsageDiagnosticModalProps) {
   const refreshRef = useRef<HTMLButtonElement>(null);
-  const [reply, setReply] = useState<UsageSummaryReply | null>(null);
+  const [reply, setReply] = useState<UsageSummaryView | null>(null);
   const [pageQuery, setPageQuery] = useState(query);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [queryStale, setQueryStale] = useState(false);
-  const replyRef = useRef<UsageSummaryReply | null>(null);
+  const replyRef = useRef<UsageSummaryView | null>(null);
   replyRef.current = reply;
   const requestGeneration = useRef(0);
   const detailInFlight = useRef(false);
-  const pendingQuery = useRef<UsageSummaryRequest | null>(null);
+  const pendingQuery = useRef<UsageSummaryQuery | null>(null);
   const openRef = useRef(open);
   openRef.current = open;
-  const load = useCallback(async (nextQuery: UsageSummaryRequest) => {
+  const load = useCallback(async (nextQuery: UsageSummaryQuery) => {
     const requestId = requestGeneration.current + 1; requestGeneration.current = requestId;
     setLoading(true); setError(null); setPageQuery(nextQuery);
     if (detailInFlight.current) { pendingQuery.current = nextQuery; return; }
@@ -113,7 +113,7 @@ export function UsageDiagnosticModal({ client, open, onClose, returnFocusRef, qu
     const pinnedZone = shown.calendar_timezone === '' ? undefined : shown.calendar_timezone as 'local' | 'UTC';
     void load({ ...pageQuery, calendar_date: pinnedDate, calendar_timezone: pinnedZone, cursor: nextPage, expected_revision: shown.revision });
   };
-  const onScopeChange = (nextQuery: UsageSummaryRequest) => {
+  const onScopeChange = (nextQuery: UsageSummaryQuery) => {
     requestGeneration.current += 1; pendingQuery.current = null;
     setReply(null); setQueryStale(false); setError(null); setPageQuery(nextQuery);
     if (refreshAmbient && ambientScope(nextQuery)) { setLoading(false); void refreshAmbient(); }

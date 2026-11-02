@@ -1,4 +1,4 @@
-import type { PolicyParkView } from '../bridge/policyParkWire';
+import type { PolicyParkView } from '../bridge/generated/policyPark.gen';
 import type { WaitingReply } from './conversationWaitingReply';
 
 /** A waiting reply whose exact operation is parked awaits the operator, not the model. */

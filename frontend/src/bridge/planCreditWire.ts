@@ -26,11 +26,6 @@ export interface PlanCreditProjection {
   readonly reason?: string;
 }
 
-export interface UsagePlanCredit {
-  readonly account_id: string;
-  readonly plan_credit: PlanCreditProjection;
-}
-
 type Row = Record<string, unknown>;
 const object = (value: unknown, label: string): Row => {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error(`Malformed ${label}.`);
@@ -75,10 +70,4 @@ export function parsePlanCreditProjection(value: unknown, label = 'plan_credit')
     coverage: coverage as PlanCreditCoverage, state: state as PlanCreditState,
     ...(row.reason === undefined ? {} : { reason: text(row.reason, `${label}.reason`) }),
   };
-}
-
-export function parseUsagePlanCredit(value: unknown, index: number): UsagePlanCredit {
-  const label = `usage.plan_credits[${index}]`;
-  const row = object(value, label);
-  return { account_id: text(row.account_id, `${label}.account_id`), plan_credit: parsePlanCreditProjection(row.plan_credit, `${label}.plan_credit`) };
 }

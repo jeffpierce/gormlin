@@ -9,7 +9,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-const SchemaMoneyPolicySummary = "gormlin.money_policy.summary.v1"
+const SchemaMoneyPolicySummary = seam.SchemaMoneyPolicySummary
 
 func init() {
 	schemaTable[KindQuery][SchemaMoneyPolicySummary] = struct{}{}
@@ -34,7 +34,7 @@ func (r *Router) routeMoneyPolicySummary(env Envelope, deps Deps, log *slog.Logg
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, "Estimated-money policy measurement could not be read.", log)
 			return
 		}
-		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, view)
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, view)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {

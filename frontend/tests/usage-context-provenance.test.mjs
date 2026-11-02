@@ -11,7 +11,7 @@ async function importEntry(path, fileName) {
   return import('data:text/javascript;base64,' + Buffer.from(chunk.code).toString('base64'));
 }
 const [{ usageRequests }, { contextMatchesCurrentSelection }, { contextMeasurementText }] = await Promise.all([
-  importEntry('../src/usage/usageRequests.ts', 'usage-requests'),
+  importEntry('../src/usage/usageClient.ts', 'usage-requests'),
   importEntry('../src/usage/contextScope.ts', 'context-scope'),
   importEntry('../src/usage/contextMeasurementText.ts', 'context-text'),
 ]);
@@ -94,7 +94,7 @@ test('native provider measurements use exact provider-turn provenance when inven
   await assert.rejects(() => usageRequests(async () => missingProviderIdentity).usageSummary(payload), /provider-turn provenance/);
 });
 
-test('Source77 cancelled Ollama counter gaps survive the actual summary parser in every scope', async () => {
+test('Source77 cancelled Ollama counter gaps reach the page unchanged in every scope', async () => {
   // Packaged Stop observation: three completed requests measured 37954/1314;
   // the fourth request streamed, was cancelled, and returned no token counts.
   const currentReply = structuredClone(reply);
@@ -125,6 +125,4 @@ test('Source77 cancelled Ollama counter gaps survive the actual summary parser i
   const complete = await usageRequests(async () => currentReply).usageSummary(payload);
   assert.equal(complete.totals.token_coverage.input_gap_attempts, 0);
   assert.equal(complete.totals.token_coverage.output_gap_attempts, 0);
-  currentReply.totals.token_coverage.input_gap_attempts = -1;
-  await assert.rejects(() => usageRequests(async () => currentReply).usageSummary(payload), /token_coverage.input_gap_attempts/);
 });

@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
-import type { UsageAttemptView, UsageBindingMetadata, UsageBucket, UsageCounters, UsageSummaryReply, UsageTotals } from './usageWire';
+import type { UsageAttemptView, UsageBindingMetadata, UsageBucket, UsageCounters, UsageTotals } from '../bridge/generated/usage.gen';
+import type { UsageSummaryView } from './usageClient';
 import './usageDashboard.css';
 import { UsageTable } from './UsageTables';
 import { tokenCount, tokenCountLabel, tokenLowerBound } from './usageTokenDisplay';
@@ -9,7 +10,7 @@ import { UsageValuationPanel } from './UsageValuation';
 import { unpricedShort } from './usagePartialCounts';
 import { AccountAllowances } from './AccountAllowances';
 import { BillingEvidence } from './BillingEvidence';
-import type { BillingReportPageClient } from './billingWire';
+import type { BillingReportPageClient } from './billingReportClient';
 import { hasOllamaEstimate, OLLAMA_RATE_PROVENANCE } from './usageOllamaProvenance';
 
 const empty = '—';
@@ -79,9 +80,9 @@ function Attempts({ attempts }: { readonly attempts: readonly UsageAttemptView[]
   </section>;
 }
 
-export interface UsageDashboardProps { readonly reply: UsageSummaryReply; readonly selectedDateLabel: string; readonly billingReportClient?: BillingReportPageClient; }
+export interface UsageDashboardProps { readonly reply: UsageSummaryView; readonly selectedDateLabel: string; readonly billingReportClient?: BillingReportPageClient; }
 
-function estimatedAPICostText(reply: UsageSummaryReply): string {
+function estimatedAPICostText(reply: UsageSummaryView): string {
   const total = reply.window_valuation?.estimated_api_cost;
   if (!total || total.valued_attempts === 0) return 'Published-price estimate unavailable';
   const amount = total.currency === 'USD' ? `$${total.valued_subtotal} USD` : `${total.valued_subtotal} ${total.currency || 'currency unavailable'}`;

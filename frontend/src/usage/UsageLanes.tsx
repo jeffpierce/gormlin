@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { UsageGroup } from './usageWire';
+import type { UsageGroup } from '../bridge/generated/usage.gen';
 import { tokenCount, tokenCountLabel, tokenLowerBound } from './usageTokenDisplay';
 import { UsageGroupCost, type UsageCostSource } from './UsageGroupCost';
 

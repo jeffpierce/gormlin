@@ -1,5 +1,5 @@
 import { useId, type ReactElement } from 'react';
-import type { UsageHistoryDay } from './usageHistoryWire';
+import type { UsageHistoryDay } from '../bridge/generated/usage.gen';
 import { chartSummary, compactNumber, dayCost, fullNumber, moneyText, niceMax } from './usageHistoryMath';
 
 const W = 720; const H = 240; const LEFT = 52; const RIGHT = 12; const TOP = 14; const BOTTOM = 32;

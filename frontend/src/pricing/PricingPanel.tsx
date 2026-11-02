@@ -3,15 +3,8 @@ import type { HostClient } from '../bridge/client';
 import { PricingEstimateCard } from './PricingEstimateCard';
 import { PricingSnapshotCard } from './PricingSnapshotCard';
 import { PricingSourceCard } from './PricingSourceCard';
-import type {
-  PricingEstimate,
-  PricingRefreshPolicy,
-  PricingSnapshot,
-  PricingSnapshotMetadata,
-  PricingStatus,
-  PricingVendor,
-} from './pricingWire';
-import { pricingVendorName } from './pricingWire';
+import type { PricingEstimate, PricingRefreshPolicy, PricingSnapshot, PricingSnapshotMetadata, PricingStatus, PricingVendor } from '../bridge/generated/pricing.gen';
+import { pricingVendorName } from './pricingClient';
 import './pricing.css';
 
 const vendors: readonly PricingVendor[] = ['openai', 'anthropic', 'gemini', 'ollama'];
