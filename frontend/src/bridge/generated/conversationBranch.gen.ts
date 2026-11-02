@@ -138,9 +138,11 @@ export interface NativeCatalogRefreshState {
   readonly head_id: string;
   readonly generation: number;
   readonly snapshot: NativeCatalogSnapshot;
-  readonly state: string;
+  readonly state: NativeCatalogRefreshStatus;
   readonly operation_id?: string;
 }
+
+export type NativeCatalogRefreshStatus = 'pending' | 'consumed' | 'superseded' | 'cancelled';
 
 export interface NativeCatalogSnapshot {
   readonly config_revision: number;

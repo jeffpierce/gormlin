@@ -15,7 +15,7 @@ import {
   type RecoveryPreviewReply,
   type RecoveryStopPayload,
   type RecoveryStopReply,
-} from './recoveryWire';
+} from './recoveryTypes';
 
 /**
  * The shared HostClient owns correlation, timeout, and host-state handling.

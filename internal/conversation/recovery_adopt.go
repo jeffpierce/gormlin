@@ -72,7 +72,7 @@ func (s *Store) AdoptCompletedAttempt(ctx context.Context, adoption seam.Recover
 	}
 	reply.RecoveryEventID, reply.RecoveryOperationID, reply.ReceiptID = adoption.EventID, adoption.Receipt.OperationID, adoption.Receipt.ReceiptID
 	reply.Outcome, reply.HeadID, reply.Generation = "adopted_completed", seam.OpaqueID(committed.NewHead.HeadID), int(committed.NewHead.Generation)
-	reply.Attempt.AvailableActions = []string{}
+	reply.Attempt.AvailableActions = []seam.RecoveryAction{}
 	reply.Attempt.LocalOutcome = "recovered_completed"
 	reply.Attempt.Message = "Recovered reply saved with the original request. No new provider turn was sent."
 	body, err := json.Marshal(reply)

@@ -82,7 +82,7 @@ type poolRig struct {
 	pool       routing.Pool
 }
 
-func poolMember(account, model, tier, effort string) routing.Member {
+func poolMember(account, model string, tier routing.PoolTier, effort string) routing.Member {
 	return routing.Member{Tier: tier, Effort: effort, Route: seam.RouteModelIntent{AccountID: seam.OpaqueID(account),
 		RouteInstanceID: seam.OpaqueID("route-" + account), RouteTypeID: "RT-ANTHROPIC-API-MESSAGES",
 		CredentialReference: seam.CredentialReferenceID("cred-" + account), BillingLaneID: seam.OpaqueID("payer-" + account),
@@ -98,7 +98,7 @@ func effortCaps(levels ...string) *seam.ModelCapabilities {
 }
 
 // newPoolRig activates a runtime route only for the accounts in live.
-func newPoolRig(t *testing.T, onFailure string, live ...string) *poolRig {
+func newPoolRig(t *testing.T, onFailure routing.FailureMode, live ...string) *poolRig {
 	t.Helper()
 	ctx := context.Background()
 	rig := &poolRig{conv: seam.NewOpaqueID(), head: seam.NewOpaqueID(), logs: &logLines{},

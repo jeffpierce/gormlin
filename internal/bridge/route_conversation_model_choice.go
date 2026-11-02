@@ -10,7 +10,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-const SchemaConversationModelChoice = "gormlin.conversation.model_choice.v1"
+const SchemaConversationModelChoice = seam.SchemaConversationModelChoice
 
 func init() {
 	for _, kind := range []Kind{KindQuery, KindCommand, KindReply} {
@@ -27,22 +27,19 @@ func (r *Router) routeConversationModelChoice(env Envelope, deps Deps, log *slog
 		r.replyError(env, seam.CodeRouteUnavailable, "The model-choice store is unavailable.", log)
 		return
 	}
-	var request struct {
-		Action         string                `json:"action"`
-		CommandID      seam.OpaqueID         `json:"command_id"`
-		AttachmentID   seam.OpaqueID         `json:"attachment_id"`
-		ConversationID seam.OpaqueID         `json:"conversation_id"`
-		RouteModel     seam.RouteModelIntent `json:"route_model"`
-		Effort         string                `json:"effort"`
-	}
+	var request seam.ConversationModelChoiceRequest
 	decoder := json.NewDecoder(bytes.NewReader(env.Payload))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&request) != nil || decoder.Decode(&struct{}{}) != io.EOF {
 		r.replyError(env, seam.CodeProtocolUnqualified, "Model choice requires a read or set action.", log)
 		return
 	}
-	read := request.Action == "read" || request.Action == "read_default"
-	write := request.Action == "set" || request.Action == "set_default" || request.Action == "set_effort"
+	read := request.Action == seam.ModelChoiceRead || request.Action == seam.ModelChoiceReadDef
+	write := request.Action == seam.ModelChoiceSet || request.Action == seam.ModelChoiceSetDefault || request.Action == seam.ModelChoiceSetEffort
+	var route seam.RouteModelIntent
+	if request.RouteModel != nil {
+		route = *request.RouteModel
+	}
 	if env.Kind == KindQuery && !read || env.Kind == KindCommand && !write {
 		r.replyError(env, seam.CodeProtocolUnqualified, "The model-choice action does not match its request kind.", log)
 		return
@@ -53,47 +50,50 @@ func (r *Router) routeConversationModelChoice(env Envelope, deps Deps, log *slog
 		lane = seam.LaneCommand
 	}
 	accepted, rejection := deps.Lanes.Submit(lane, env.CorrelationID, func(ctx context.Context) {
-		var value any
+		reply := seam.ConversationModelChoiceReply{SchemaVersion: SchemaConversationModelChoice, CommandID: request.CommandID}
 		var err error
 		switch request.Action {
-		case "read_default":
+		case seam.ModelChoiceReadDef:
+			var value seam.ConversationModelDefault
 			value, err = defaults.ReadConversationModelDefault(ctx, *deps.Endpoint)
-		case "set_default":
-			value, err = defaults.SetConversationModelDefault(ctx, seam.SetConversationModelDefaultCommand{CatalogActionOwner: owner, RouteModel: request.RouteModel})
-		case "set":
+			reply.ModelDefault = &value
+		case seam.ModelChoiceSetDefault:
+			var value seam.ConversationModelDefault
+			value, err = defaults.SetConversationModelDefault(ctx, seam.SetConversationModelDefaultCommand{CatalogActionOwner: owner, RouteModel: route})
+			reply.ModelDefault = &value
+		case seam.ModelChoiceSet:
 			choice, setErr := store.SetConversationModelChoice(ctx, seam.SetConversationModelChoiceCommand{CatalogActionOwner: owner,
 				AttachmentID:   request.AttachmentID,
-				ConversationID: request.ConversationID, RouteModel: request.RouteModel})
-			value, err = choice, setErr
+				ConversationID: request.ConversationID, RouteModel: route})
+			err = setErr
 			if err == nil {
 				err = resolveChoiceEffort(ctx, deps, &choice)
-				value = choice
 			}
-		case "set_effort":
+			reply.ModelChoice = &choice
+		case seam.ModelChoiceSetEffort:
 			_, setErr := store.SetConversationModelEffort(ctx, seam.SetConversationModelEffortCommand{CatalogActionOwner: owner,
 				AttachmentID:   request.AttachmentID,
 				ConversationID: request.ConversationID, Effort: request.Effort})
 			err = setErr
 			if err == nil {
+				var value seam.ConversationModelChoice
 				value, err = readEffectiveConversationChoice(ctx, deps, store, request.ConversationID, log)
+				reply.ModelChoice = &value
 			}
-		case "read":
+		case seam.ModelChoiceRead:
 			_, err = deps.Conversations.ValidateAttachment(ctx, seam.AttachmentCoordinate{Endpoint: *deps.Endpoint,
 				AttachmentID: request.AttachmentID, ConversationID: request.ConversationID})
 			if err == nil {
+				var value seam.ConversationModelChoice
 				value, err = readEffectiveConversationChoice(ctx, deps, store, request.ConversationID, log)
+				reply.ModelChoice = &value
 			}
 		}
 		if err != nil {
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, "The model choice could not be read or saved.", log)
 			return
 		}
-		field := "model_choice"
-		if request.Action == "read_default" || request.Action == "set_default" {
-			field = "model_default"
-		}
-		kind, payload := Outbound(KindReply, SchemaConversationModelChoice, env.CorrelationID,
-			map[string]any{"schema_version": SchemaConversationModelChoice, "command_id": request.CommandID, field: value})
+		kind, payload := OutboundWire(KindReply, SchemaConversationModelChoice, env.CorrelationID, reply)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !accepted {

@@ -10,7 +10,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/settingsfile"
 )
 
-func member(model, tier, effort string) Member {
+func member(model string, tier PoolTier, effort string) Member {
 	return Member{Tier: tier, Effort: effort, Route: seam.RouteModelIntent{AccountID: "acct-" + seam.OpaqueID(model),
 		RouteInstanceID: "route-" + seam.OpaqueID(model), RouteTypeID: "RT-X", CredentialReference: "cred",
 		BillingLaneID: "payer", VendorModelID: model, ExecutionMode: seam.ExecutionModeOrdinary}}

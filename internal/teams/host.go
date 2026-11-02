@@ -104,7 +104,7 @@ func (h *Host) projection(ctx context.Context, principalID seam.OpaqueID, channe
 	out.Messages = make([]seam.TeamsMessage, 0, len(snapshot.Messages))
 	out.Deliveries = make(map[string][]seam.TeamsDelivery, len(snapshot.Deliveries))
 	for _, message := range snapshot.Messages {
-		out.Messages = append(out.Messages, seam.TeamsMessage{Sequence: message.Sequence, MessageID: message.MessageID, CommandID: message.CommandID, SenderID: message.SenderID, Channel: string(message.Channel), TargetAgentID: message.TargetAgentID, ChannelID: message.ChannelID, Body: message.Body, CreatedAt: message.CreatedAt, State: string(message.State)})
+		out.Messages = append(out.Messages, seam.TeamsMessage{Sequence: message.Sequence, MessageID: message.MessageID, CommandID: message.CommandID, SenderID: message.SenderID, Channel: seam.TeamsChannelKind(message.Channel), TargetAgentID: message.TargetAgentID, ChannelID: message.ChannelID, Body: message.Body, CreatedAt: message.CreatedAt, State: seam.TeamsDeliveryState(message.State)})
 		for _, delivery := range snapshot.Deliveries[message.MessageID] {
 			out.Deliveries = appendDelivery(out.Deliveries, message.MessageID, delivery)
 		}
@@ -123,11 +123,13 @@ func (h *Host) projection(ctx context.Context, principalID seam.OpaqueID, channe
 }
 
 func (h *Host) projectMember(ctx context.Context, member Member) seam.TeamsMember {
-	projected := seam.TeamsMember{StandingAgentID: member.StandingAgentID, DisplayName: member.DisplayName, DefinitionRevision: member.DefinitionRevision, Enabled: member.Enabled, Role: member.Role, Status: "unavailable", StatusReason: member.Unavailable, TargetAvailable: member.Target != nil && member.Target.Valid(), Unavailable: member.Unavailable, ObservedAt: member.ObservedAt}
+	projected := seam.TeamsMember{StandingAgentID: member.StandingAgentID, DisplayName: member.DisplayName, DefinitionRevision: member.DefinitionRevision, Enabled: member.Enabled, Role: member.Role, Status: seam.TeamsMemberUnavailable, StatusReason: member.Unavailable, TargetAvailable: member.Target != nil && member.Target.Valid(), Unavailable: member.Unavailable, ObservedAt: member.ObservedAt}
 	if h.runtimeReader != nil {
-		projected.Runtime, projected.Status, projected.StatusReason = h.runtimeReader(ctx, seam.OpaqueID(member.StandingAgentID))
+		var status string
+		projected.Runtime, status, projected.StatusReason = h.runtimeReader(ctx, seam.OpaqueID(member.StandingAgentID))
+		projected.Status = seam.TeamsMemberStatus(status)
 		if !member.Enabled || !projected.TargetAvailable {
-			projected.Status = "unavailable"
+			projected.Status = seam.TeamsMemberUnavailable
 			projected.StatusReason = member.Unavailable
 			if !member.Enabled {
 				projected.StatusReason = "This agent is disabled."
@@ -145,7 +147,7 @@ func appendDelivery(rows map[string][]seam.TeamsDelivery, messageID string, deli
 	if delivery.Reply != nil {
 		reply = &seam.TeamsDeliveryReply{OperationID: delivery.Reply.OperationID, ReceiptID: delivery.Reply.ReceiptID, ConversationID: delivery.Reply.ConversationID, ConversationHeadID: delivery.Reply.HeadID, ConversationGeneration: delivery.Reply.Generation, ObservedAt: delivery.Reply.ObservedAt, Response: delivery.Reply.Response}
 	}
-	rows[messageID] = append(rows[messageID], seam.TeamsDelivery{ExecutionOutcome: delivery.ExecutionOutcome, DeliveryID: delivery.DeliveryID, MessageID: messageID, TargetAgentID: delivery.TargetAgentID, WorkOriginID: delivery.WorkOriginID, State: string(delivery.State), OperationID: delivery.OperationID, ReceiptID: delivery.ReceiptID, Error: delivery.Error, CreatedAt: delivery.CreatedAt, SettledAt: delivery.SettledAt, Reply: reply})
+	rows[messageID] = append(rows[messageID], seam.TeamsDelivery{ExecutionOutcome: delivery.ExecutionOutcome, DeliveryID: delivery.DeliveryID, MessageID: messageID, TargetAgentID: delivery.TargetAgentID, WorkOriginID: delivery.WorkOriginID, State: seam.TeamsDeliveryState(delivery.State), OperationID: delivery.OperationID, ReceiptID: delivery.ReceiptID, Error: delivery.Error, CreatedAt: delivery.CreatedAt, SettledAt: delivery.SettledAt, Reply: reply})
 	return rows
 }
 

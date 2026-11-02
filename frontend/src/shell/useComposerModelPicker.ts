@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { ProviderTopologyObservation } from '../admin/providerTopologyObservation';
-import { poolRouteChoice } from '../bridge/routeModelChoiceWire';
-import { ROUTE_POOLS_CHANGED, type RoutePool } from '../bridge/routePoolsRequests';
+import { poolRouteChoice } from '../bridge/routeModelChoiceClient';
+import { ROUTE_POOLS_CHANGED, type RoutePool } from '../bridge/routePoolsClient';
 import type { RouteModelChoice } from './routeModelChoice';
 import type { ComposerModelOption } from './composerModelOptionTypes';
 import { useComposerModelOptions } from './useComposerModelOptions';

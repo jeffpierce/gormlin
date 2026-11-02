@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { TeamsChannelCommand, TeamsChannelMutation, TeamsNamedChannel } from '../bridge/teamsWire';
+import type { TeamsChannelCommand, TeamsChannelMutation, TeamsNamedChannel } from '../bridge/teamsClient';
 import { teamsErrorMessage } from './teamsErrorMessage';
 
 interface PendingCommand { readonly command: TeamsChannelCommand; readonly error: string }

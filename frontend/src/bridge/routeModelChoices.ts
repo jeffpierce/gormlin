@@ -1,6 +1,6 @@
 import type { HostClient } from './client';
 import type { ProviderTopology, ProviderTopologyRoute } from './generated/providers.gen';
-import type { RouteModelChoice } from './routeModelChoiceWire';
+import type { RouteModelChoice } from './routeModelChoiceClient';
 import type { SourceModelsReply } from './generated/providers.gen';
 import { publishRouteModelInventory } from './routeModelInventoryEvents';
 import { isChatCapableModel } from '../shell/composerModelReason';

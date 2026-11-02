@@ -1,5 +1,5 @@
 import type { BindingCoordinate } from './generated/providers.gen';
-import type { ConversationModelChoice } from './conversationModelChoiceRequests';
+import type { ConversationModelChoice } from './conversationModelChoiceClient';
 
 export interface ConversationCoordinate {
   readonly conversation_id: string;

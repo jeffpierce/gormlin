@@ -1,4 +1,4 @@
-import type { RouteModelChoice } from '../bridge/routeModelChoiceWire';
+import type { RouteModelChoice } from '../bridge/routeModelChoiceClient';
 import type { ProviderTopologyObservation } from '../admin/providerTopologyObservation';
 import type { UsageSummaryView } from '../usage/usageClient';
 import { OLLAMA_RATE_PROVENANCE } from '../usage/usageOllamaProvenance';

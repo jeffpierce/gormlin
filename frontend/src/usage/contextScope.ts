@@ -1,5 +1,5 @@
-import { sameRouteModelSelection } from '../bridge/routeModelChoiceWire';
-import type { RouteModelChoice } from '../bridge/routeModelChoiceWire';
+import { sameRouteModelSelection } from '../bridge/routeModelChoiceClient';
+import type { RouteModelChoice } from '../bridge/routeModelChoiceClient';
 import type { UsageSummaryView } from './usageClient';
 
 /** Join validated request provenance to the current UI selection. */

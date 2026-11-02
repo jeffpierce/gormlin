@@ -6,8 +6,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-const SchemaNativeCatalog = "gormlin.conversation.native_catalog.v1"
-const SchemaNativeRefresh = "gormlin.conversation.native_refresh.v1"
+const SchemaNativeCatalog = seam.SchemaNativeCatalog
+const SchemaNativeRefresh = seam.SchemaNativeRefresh
 
 func init() {
 	schemaTable[KindQuery][SchemaNativeCatalog] = struct{}{}

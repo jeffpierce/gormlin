@@ -25,7 +25,7 @@ func (r *Router) routeRecoveryStop(env Envelope, deps Deps, log *slog.Logger) {
 			r.replyError(env, seam.CodeUnsafeRetry, err.Error(), log)
 			return
 		}
-		kind, payload := Outbound(KindReply, seam.SchemaRecoveryStop, env.CorrelationID, reply)
+		kind, payload := OutboundWire(KindReply, seam.SchemaRecoveryStop, env.CorrelationID, reply)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {

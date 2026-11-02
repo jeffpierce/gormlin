@@ -21,10 +21,10 @@ const (
 
 // Decision is one deterministic choice.
 type Decision struct {
-	Chosen int    // index into Pool.Members
-	Order  []int  // Chosen first, then the rest in pool order: the fallback sequence
-	Rule   string // the rule that fired, with any member-selection suffix
-	Tier   string // tier the rule asked for
+	Chosen int      // index into Pool.Members
+	Order  []int    // Chosen first, then the rest in pool order: the fallback sequence
+	Rule   string   // the rule that fired, with any member-selection suffix
+	Tier   PoolTier // tier the rule asked for
 	// Effort is the level this turn asks for ("" means inherit the usual sources)
 	// and EffortSource is "auto" (derived from the tier) or "pool" (the member's
 	// own fixed level). Admission clamps it to what the model accepts.
@@ -83,7 +83,7 @@ func Choose(pool Pool, sig Signals, noImage func(i int) bool) (Decision, error) 
 }
 
 // tierFor applies the rules in order; the first match wins.
-func tierFor(sig Signals) (tier, rule string) {
+func tierFor(sig Signals) (tier PoolTier, rule string) {
 	switch {
 	case sig.Hint == "deep":
 		return TierDeep, RuleHintDeep
@@ -102,12 +102,12 @@ func tierFor(sig Signals) (tier, rule string) {
 
 // EffortFor: a fixed member level is used as written; "auto" maps the tier to
 // low, medium or high. Admission clamps either to the model's advertised levels.
-func EffortFor(m Member, tier string) (level, source string) {
+func EffortFor(m Member, tier PoolTier) (level, source string) {
 	switch m.Effort {
 	case "":
 		return "", ""
 	case EffortAuto:
-		return map[string]string{TierQuick: "low", TierStandard: "medium", TierDeep: "high"}[tier], EffortAuto
+		return map[PoolTier]string{TierQuick: "low", TierStandard: "medium", TierDeep: "high"}[tier], EffortAuto
 	default:
 		return m.Effort, "pool"
 	}
@@ -115,7 +115,7 @@ func EffortFor(m Member, tier string) (level, source string) {
 
 // EffortAsResolved is EffortFor shaped as the effort source the accepted
 // request settings consume.
-func EffortAsResolved(m Member, tier string) seam.ResolvedEffort {
+func EffortAsResolved(m Member, tier PoolTier) seam.ResolvedEffort {
 	level, source := EffortFor(m, tier)
 	return seam.ResolvedEffort{Value: level, Source: source}
 }

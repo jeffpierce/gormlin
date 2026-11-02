@@ -1,6 +1,6 @@
 import type { HostClient } from '../bridge/client';
-import type { ConversationModelDefault } from '../bridge/conversationModelChoiceRequests';
-import { sameRouteModelSelection, type RouteModelChoice } from '../bridge/routeModelChoiceWire';
+import type { ConversationModelDefault } from '../bridge/conversationModelChoiceClient';
+import { sameRouteModelSelection, type RouteModelChoice } from '../bridge/routeModelChoiceClient';
 import type { UIEventInput } from '../bridge/uiEventClient';
 import { setupCause } from './setupDiagnostics';
 

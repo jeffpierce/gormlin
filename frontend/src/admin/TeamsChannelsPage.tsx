@@ -1,5 +1,5 @@
 import { useEffect, type FormEvent } from 'react';
-import type { TeamsMember } from '../bridge/teamsWire';
+import type { TeamsMember } from '../bridge/teamsClient';
 import type { TeamsChannelsController } from '../control-plane/useTeamsChannelsController';
 import './teamsChannelsPage.css';
 

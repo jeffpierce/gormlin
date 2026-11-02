@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { TeamsChannelKind, TeamsProjection, TeamsSendCommand } from '../bridge/teamsWire';
-import type { RouteModelChoice } from '../bridge/routeModelChoiceWire';
+import type { TeamsChannelKind, TeamsProjection, TeamsSendCommand } from '../bridge/teamsClient';
+import type { RouteModelChoice } from '../bridge/routeModelChoiceClient';
 import { teamsErrorMessage } from './teamsErrorMessage';
 
 type SendInput = { readonly channel: TeamsChannelKind; readonly target_agent_id?: string; readonly channel_id?: string; readonly body: string; readonly route_model: RouteModelChoice };
-type PendingSend = { readonly input: TeamsSendCommand; readonly channel: TeamsChannelKind; readonly targetAgent: string; readonly channelId: string; readonly body: string; attempts: number; nextRetryAt: number; inFlight: boolean };
+type PendingSend = { readonly input: TeamsSendCommand & { readonly route_model: RouteModelChoice }; readonly channel: TeamsChannelKind; readonly targetAgent: string; readonly channelId: string; readonly body: string; attempts: number; nextRetryAt: number; inFlight: boolean };
 export type TeamsSendResolution = Pick<PendingSend, 'channel' | 'targetAgent' | 'channelId' | 'body'> & { readonly commandID: string };
 type Page = { readonly before_sequence?: number; readonly after_sequence?: number };
 export type TeamsHistoryAction = 'older' | 'newer' | 'latest';
@@ -77,7 +77,7 @@ export function useTeamsController(client: HostClient, enabled: boolean, active:
     if (pending?.inFlight) throw new Error('Teams is checking whether this message was sent.');
     if (!pending) {
       const command_id = globalThis.crypto?.randomUUID?.(); if (!command_id) throw new Error('Teams command identity is unavailable.');
-      const input: TeamsSendCommand = { command_id, channel: command.channel, ...(command.target_agent_id ? { target_agent_id: command.target_agent_id } : {}), ...(command.channel_id ? { channel_id: command.channel_id } : {}), body: command.body, route_model: command.route_model };
+      const input: PendingSend["input"] = { command_id, channel: command.channel, ...(command.target_agent_id ? { target_agent_id: command.target_agent_id } : {}), ...(command.channel_id ? { channel_id: command.channel_id } : {}), body: command.body, route_model: command.route_model };
       pending = { input, channel: command.channel, targetAgent: command.target_agent_id ?? '', channelId: command.channel_id ?? '', body: command.body, attempts: 0, nextRetryAt: 0, inFlight: false };
       pendingSends.current.set(command_id, pending); pendingChanged();
     }

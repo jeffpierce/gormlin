@@ -49,7 +49,7 @@ func (s *Store) RetireProviderAttempt(ctx context.Context, request seam.Recovery
 		return reply, err
 	}
 	reply.RecoveryEventID, reply.Outcome = seam.NewOpaqueID(), "continued_saved"
-	reply.Attempt.AvailableActions = []string{}
+	reply.Attempt.AvailableActions = []seam.RecoveryAction{}
 	reply.Attempt.Message = "Attempt retained. Your next message starts from the saved conversation in a new provider context."
 	now := time.Now().UTC()
 	derived, reason, err := recoveryRetirementOutcome(observation)

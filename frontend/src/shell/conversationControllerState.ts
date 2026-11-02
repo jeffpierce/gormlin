@@ -10,7 +10,7 @@ import type { ShellMessage } from './transcriptModel';
 import type { ActiveWorkItem } from '../bridge/generated/globalWork.gen';
 import type { BindingCoordinate } from '../bridge/generated/providers.gen';
 import { lastAcceptedBinding } from './conversationBindingSelection';
-import { parseConversationModelChoice, type ConversationModelChoice } from '../bridge/conversationModelChoiceRequests';
+import type { ConversationModelChoice } from '../bridge/conversationModelChoiceClient';
 import type { RouteModelChoice } from './routeModelChoice';
 import type { InboxItem } from '../bridge/conversationInboxRequests';
 import { mergeLocalNotices } from './conversationNotices';
@@ -49,7 +49,7 @@ export interface ConversationController {
   readonly modelChoiceEffortOverride: string;
   readonly modelChoiceEffortSource: ConversationModelChoice['effort_source'];
   readonly modelChoiceInheritedEffort: string;
-  readonly modelChoiceInheritedSource: ConversationModelChoice['inherited_effort_source'];
+  readonly modelChoiceInheritedSource: 'agent' | 'admin';
   readonly modelChoiceProjectionInvalid: boolean;
   readonly modelChoiceRevision: number;
   readonly modelChoiceInitialized: boolean;
@@ -200,11 +200,7 @@ export function mergeControllerFrames(item: ConversationController, incoming: re
 
 export function hydrateController(item: ConversationController, reply: ConversationHydrationReply, refreshChoice = true): ConversationController {
   const recorded = lastAcceptedBinding(reply);
-  let modelChoice: ConversationModelChoice | null = null;
-  if (reply.model_choice != null) {
-    try { modelChoice = parseConversationModelChoice({ model_choice: reply.model_choice }, item.id); }
-    catch { /* A model-choice projection must not block the durable transcript snapshot. */ }
-  }
+  const modelChoice: ConversationModelChoice | null = reply.model_choice ?? null;
   const entries = reply.transcript.messages ?? [];
   const completed = new Set(entries.map((raw) => {
     const entry = raw as Record<string, unknown>; return entry.MessageID ?? entry.message_id;
@@ -249,6 +245,6 @@ export function observedModelChoice(item: ConversationController, choice: Conver
   return { ...item, selectedRouteModel: choice.route_model, modelChoiceSource: choice.source,
     modelChoiceEffort: choice.effort, modelChoiceEffortOverride: choice.effort_override,
     modelChoiceEffortSource: choice.effort_source, modelChoiceInheritedEffort: choice.inherited_effort,
-    modelChoiceInheritedSource: choice.inherited_effort_source, modelChoiceRevision: choice.revision,
+    modelChoiceInheritedSource: choice.inherited_effort_source === 'agent' ? 'agent' : 'admin', modelChoiceRevision: choice.revision,
     modelChoiceInitialized: true, modelChoiceProjectionInvalid: false };
 }

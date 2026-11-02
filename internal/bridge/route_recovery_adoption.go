@@ -25,7 +25,7 @@ func (r *Router) routeRecoveryPreview(env Envelope, deps Deps, log *slog.Logger)
 			r.replyError(env, seam.CodeRouteUnavailable, err.Error(), log)
 			return
 		}
-		kind, payload := Outbound(KindReply, seam.SchemaRecoveryPreview, env.CorrelationID, reply)
+		kind, payload := OutboundWire(KindReply, seam.SchemaRecoveryPreview, env.CorrelationID, reply)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {
@@ -50,7 +50,7 @@ func (r *Router) routeRecoveryAdopt(env Envelope, deps Deps, log *slog.Logger) {
 			r.replyError(env, seam.CodeUnsafeRetry, err.Error(), log)
 			return
 		}
-		kind, payload := Outbound(KindReply, seam.SchemaRecoveryAdopt, env.CorrelationID, reply)
+		kind, payload := OutboundWire(KindReply, seam.SchemaRecoveryAdopt, env.CorrelationID, reply)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {

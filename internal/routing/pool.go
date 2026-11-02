@@ -12,18 +12,25 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// PoolTier is the tier a member serves; empty means standard.
+type PoolTier string
+
+// FailureMode is what a pool does when the chosen member cannot run; empty
+// means fail.
+type FailureMode string
+
 const (
 	// EffortAuto lets the chooser pick the member's effort from the tier.
 	EffortAuto = "auto"
 
-	TierQuick    = "quick"
-	TierStandard = "standard"
-	TierDeep     = "deep"
+	TierQuick    PoolTier = "quick"
+	TierStandard PoolTier = "standard"
+	TierDeep     PoolTier = "deep"
 
 	// OnFailureFail is the default: a member that cannot run fails the turn.
-	OnFailureFail = "fail"
+	OnFailureFail FailureMode = "fail"
 	// OnFailureNext is the opt-in: try the next member, reported every time.
-	OnFailureNext = "next"
+	OnFailureNext FailureMode = "next"
 
 	MaxMembers  = 16
 	MaxPools    = 64
@@ -38,11 +45,11 @@ type Member struct {
 	// Effort is "" (inherit the usual effort sources), "auto", or a level.
 	Effort string `json:"effort,omitempty"`
 	// Tier is "quick", "standard" or "deep"; empty means standard.
-	Tier string `json:"tier,omitempty"`
+	Tier PoolTier `json:"tier,omitempty"`
 }
 
 // EffectiveTier is the member's tier with the empty default applied.
-func (m Member) EffectiveTier() string {
+func (m Member) EffectiveTier() PoolTier {
 	if m.Tier == "" {
 		return TierStandard
 	}
@@ -54,8 +61,8 @@ type Pool struct {
 	ID   string `json:"pool_id"`
 	Name string `json:"name"`
 	// OnFailure is "fail" (default when empty) or "next".
-	OnFailure string   `json:"on_failure,omitempty"`
-	Members   []Member `json:"members"`
+	OnFailure FailureMode `json:"on_failure,omitempty"`
+	Members   []Member    `json:"members"`
 }
 
 // FallbackEnabled reports the per-pool opt-in "on failure, try the next member".

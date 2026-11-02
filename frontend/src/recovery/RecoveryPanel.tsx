@@ -3,7 +3,7 @@ import type { HostClient, HostReady } from '../bridge/client';
 import type { ComposerOperation } from '../shell/composerTypes';
 import { createRecoveryClient } from './recoveryClient';
 import { attemptLabel, actionAvailable, localInput, modelSummary, recoveredText, routeDetails, shortId, stopStatus } from './recoveryPanelText';
-import type { RecoveryAttemptView, RecoveryPreviewReply, RecoveryStopReply } from './recoveryWire';
+import type { RecoveryAttemptView, RecoveryPreviewReply, RecoveryStopReply } from './recoveryTypes';
 import { useRecoveryInspection } from './useRecoveryInspection';
 import './recovery.css';
 export interface RecoveryPanelProps {

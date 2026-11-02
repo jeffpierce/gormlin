@@ -118,7 +118,7 @@ func latestNativeCatalogRefresh(_ context.Context, conversationID seam.OpaqueID)
 		if r.conversationID != conversationID {
 			continue
 		}
-		state := seam.NativeCatalogRefreshState{NativeCatalogRefreshRef: r.ref, State: r.state, OperationID: r.operationID}
+		state := seam.NativeCatalogRefreshState{NativeCatalogRefreshRef: r.ref, State: seam.NativeCatalogRefreshStatus(r.state), OperationID: r.operationID}
 		return &state, nil
 	}
 	return nil, nil

@@ -15,7 +15,7 @@ import type { ConversationScope } from './conversationWire';
 import type { BindingIntent } from './generated/expectedBinding.gen';
 import type { RefusalCause } from './refusalCause';
 import type { BrowserAnswerForward } from './generated/browserAnswerPrime.gen';
-import type { RouteModelChoice } from './routeModelChoiceWire';
+import type { RouteModelChoice } from './routeModelChoiceClient';
 
 export type JsonObject = Record<string, unknown>;
 
