@@ -110,9 +110,10 @@ func (h *Handler) Handle(ctx context.Context, r slog.Record) error {
 
 // admit decides one record with a module attribute. Four rules, in order:
 //
-//  1. A required operation receipt is never filtered. CLAUDE.md: "Warnings,
-//     errors, and required durable operation receipts remain available without
-//     debug."
+//  1. A required operation receipt at Info or above is never filtered.
+//     CLAUDE.md: "Warnings, errors, and required durable operation receipts
+//     remain available without debug." A Debug record is debug output whatever
+//     it is marked, so it follows rule 3 and 4 instead.
 //  2. A warning or an error is never filtered, for the same reason.
 //  3. A module NAMED by --debug (directly, or as the ancestor of a dotted
 //     descendant) passes at EVERY level, Debug included. Naming a module IS the
@@ -133,7 +134,7 @@ func (h *Handler) Handle(ctx context.Context, r slog.Record) error {
 // under the default Info floor: the operator selected a module and observed
 // silence, which is the one thing a debug flag must never do.
 func (h *Handler) admit(state filterState, level slog.Level) bool {
-	if state.receipt || level >= slog.LevelWarn {
+	if (state.receipt && level >= slog.LevelInfo) || level >= slog.LevelWarn {
 		return true
 	}
 	selection := h.selection.Load()

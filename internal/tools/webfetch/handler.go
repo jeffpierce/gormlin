@@ -10,6 +10,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jeffpierce/gormlin/internal/egress"
+	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 	"github.com/jeffpierce/gormlin/internal/untrustedcontent"
 )
@@ -17,9 +19,17 @@ import (
 const module = "web_fetch"
 
 type errorReply struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Code      string `json:"code"`
+	Message   string `json:"message"`
+	CauseType string `json:"cause_type,omitempty"`
 }
+
+// codeEgressRefused is a policy decision (typed refusal); codeEgressCheck is a
+// check that could not run (a fault, left untyped).
+const (
+	codeEgressRefused = "ERR-WEB-FETCH-EGRESS"
+	codeEgressCheck   = "ERR-WEB-FETCH-EGRESS-CHECK"
+)
 
 // Handler serves web_fetch calls through opener, sharing one process-wide
 // admission gate across every agent.
@@ -83,7 +93,11 @@ func handler(opener Opener, g *gate, check Egress) tools.RichHandler {
 func refuse(ctx context.Context, fetchID, host string, f *failure, began time.Time) (tools.ToolResult, error) {
 	slog.InfoContext(ctx, "web_fetch finished", "module", module, "fetch_id", fetchID, "host", host,
 		"outcome", "refused", "code", f.code, "cause", f.message, "duration_ms", time.Since(began).Milliseconds())
-	result, err := tools.JSONResult(errorReply{Code: f.code, Message: f.message})
+	reply := errorReply{Code: f.code, Message: f.message}
+	if f.code == codeEgressRefused {
+		reply.CauseType = string(seam.RefusalPolicyHold)
+	}
+	result, err := tools.JSONResult(reply)
 	result.IsError = true
 	return result, err
 }
@@ -122,7 +136,11 @@ func checkEgress(ctx context.Context, check Egress, agent, rawURL string) *failu
 		return nil
 	}
 	if err := check(ctx, agent, rawURL); err != nil {
-		return &failure{"ERR-WEB-FETCH-EGRESS", err.Error()}
+		var denied *egress.Denied
+		if errors.As(err, &denied) {
+			return &failure{codeEgressRefused, err.Error()}
+		}
+		return &failure{codeEgressCheck, err.Error()}
 	}
 	return nil
 }

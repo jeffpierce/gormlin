@@ -206,6 +206,9 @@ func RunToolLoop(ctx context.Context, p ToolLoopParams, initial ToolLoopOutcome)
 				"tool_execution_completed", true, "tool_completed_retained", retentionErr == nil)
 			if result.IsError {
 				attrs = append(attrs, "error_code", errorCode)
+				if refusal := toolRefusalCause(result); refusal != "" {
+					attrs = append(attrs, "cause_type", refusal)
+				}
 			}
 			if retentionErr != nil {
 				attrs = append(attrs, "retention_error", retentionErr.Error())

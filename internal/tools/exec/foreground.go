@@ -152,6 +152,11 @@ func compactForeground(job seam.JobRecord, observation seam.JobForegroundResult)
 		result.ReasonCode = &reason
 	}
 	result.Error = status.Job.Cause
+	if result.Error == "" && result.ExitCode != nil && status.Job.Outcome == seam.JobFailed && status.Job.ReasonCode == "root_nonzero_group_empty" {
+		// The settlement code is internal bookkeeping; the model and operator get the exit status.
+		result.Error = exitStatusCause(*result.ExitCode)
+		result.ReasonCode = nil
+	}
 	if status.OutputUnavailable {
 		result.OutputState = "unavailable"
 	}
@@ -226,4 +231,13 @@ func foregroundObservationIsError(observation seam.JobForegroundResult) bool {
 		return false
 	}
 	return observation.Status.Job.State != seam.JobTerminal || observation.Status.Job.Outcome != seam.JobSucceeded
+}
+
+// exitStatusCause words a nonzero root exit. A status in the Windows NTSTATUS
+// range (a crash or kill by the system) is also given in hex.
+func exitStatusCause(code int64) string {
+	if code >= 0xC0000000 && code <= 0xFFFFFFFF {
+		return fmt.Sprintf("command exited with status %d (0x%X), terminated abnormally by the system", code, code)
+	}
+	return fmt.Sprintf("command exited with status %d", code)
 }

@@ -36,7 +36,7 @@ func (g *Guard) policy(agent string) (seam.EgressMode, []string) {
 func (g *Guard) refuse(agent string, mode seam.EgressMode, dest, rule, how string) *Denied {
 	d := &Denied{Destination: dest, Rule: rule, Mode: mode, Agent: agent}
 	if g.Log != nil {
-		g.Log.Warn("egress refused", "module", "egress", "receipt", true, "agent", agent, "policy", string(mode),
+		g.Log.Info("egress refused", "module", "egress", "receipt", true, "agent", agent, "policy", string(mode),
 			"destination", dest, "rule", rule, "checked_at", how)
 	}
 	return d

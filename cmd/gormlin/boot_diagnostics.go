@@ -6,15 +6,19 @@ import (
 	"github.com/jeffpierce/gormlin/internal/diag"
 	"log/slog"
 	"strings"
+	"sync"
 )
 
 // applyDebugSelection keeps the diag handler in step with live configuration
 // edits (CLAUDE.md: debug selection is live-configurable without restart).
 // Wave 1 has no edit surface yet; the subscription is the contract wiring.
-func applyDebugSelection(log *slog.Logger, handler *diag.Handler, snapshot config.Snapshot) error {
+func applyDebugSelection(log *slog.Logger, handler *diag.Handler, snapshot config.Snapshot, last *lastApplied) error {
 	raw := strings.Join(snapshot.Config.DebugModules, ",")
 	if len(snapshot.Config.DebugModules) == 0 {
 		handler.SetModules(nil)
+		if !last.changed(raw) {
+			return nil
+		}
 		log.Info("debug selection applied", "module", "config", "receipt", true, "revision", snapshot.Revision, "modules", []string{}, "count", 0, "source", snapshot.Source)
 		return nil
 	}
@@ -25,17 +29,41 @@ func applyDebugSelection(log *slog.Logger, handler *diag.Handler, snapshot confi
 		return err
 	}
 	handler.SetModules(mods)
+	if !last.changed(raw) {
+		return nil
+	}
 	log.Info("debug selection applied", "module", "config", "receipt", true, "revision", snapshot.Revision, "modules", mods, "count", len(mods), "source", snapshot.Source)
 	return nil
 }
 
-func applyLoggingLevel(log *slog.Logger, handler *diag.Handler, snapshot config.Snapshot) error {
+// lastApplied remembers the value a consumer last applied, so a revision that
+// leaves it unchanged (any other config edit) is not logged as a change.
+type lastApplied struct {
+	mu   sync.Mutex
+	seen bool
+	key  string
+}
+
+func (l *lastApplied) changed(key string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.seen && l.key == key {
+		return false
+	}
+	l.seen, l.key = true, key
+	return true
+}
+
+func applyLoggingLevel(log *slog.Logger, handler *diag.Handler, snapshot config.Snapshot, last *lastApplied) error {
 	levels := map[string]slog.Level{"debug": slog.LevelDebug, "info": slog.LevelInfo, "warn": slog.LevelWarn, "error": slog.LevelError}
 	level, ok := levels[snapshot.Config.LoggingLevel]
 	if !ok {
 		return fmt.Errorf("unknown logging level %q", snapshot.Config.LoggingLevel)
 	}
 	handler.SetLevel(level)
+	if !last.changed(snapshot.Config.LoggingLevel) {
+		return nil
+	}
 	log.Info("diagnostic level applied", "module", "config", "receipt", true, "revision", snapshot.Revision, "level", snapshot.Config.LoggingLevel)
 	return nil
 }

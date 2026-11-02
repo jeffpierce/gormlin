@@ -65,6 +65,13 @@ func toolReceiptFailure(toolName string, result tools.ToolResult) (string, strin
 			}
 		}
 	}
+	if reply, ok := jsonErrorReply(result); ok && toolErrorCodePattern.MatchString(reply.Code) {
+		code = reply.Code
+		if reply.Message != "" {
+			cause = reply.Message
+		}
+		message = ""
+	}
 	if split := strings.Index(message, ": "); split > 0 {
 		candidate := strings.TrimSpace(message[:split])
 		if toolErrorCodePattern.MatchString(candidate) {
@@ -72,6 +79,34 @@ func toolReceiptFailure(toolName string, result tools.ToolResult) (string, strin
 		}
 	}
 	return code, safeToolErrorCause(cause)
+}
+
+type jsonErrorFields struct {
+	Code      string `json:"code"`
+	Message   string `json:"message"`
+	CauseType string `json:"cause_type"`
+}
+
+// jsonErrorReply reads the {code, message, cause_type} reply tools return for a refusal.
+func jsonErrorReply(result tools.ToolResult) (jsonErrorFields, bool) {
+	for _, block := range result.Blocks {
+		if block.Type != tools.BlockTypeJSON || len(block.Data) == 0 {
+			continue
+		}
+		var f jsonErrorFields
+		if json.Unmarshal(block.Data, &f) == nil && f.Code != "" {
+			return f, true
+		}
+	}
+	return jsonErrorFields{}, false
+}
+
+// toolRefusalCause is the typed refusal a failed tool reply carries, or "".
+func toolRefusalCause(result tools.ToolResult) string {
+	if reply, ok := jsonErrorReply(result); ok {
+		return reply.CauseType
+	}
+	return ""
 }
 
 func execFailure(result tools.ToolResult) (execFailureFields, bool) {
