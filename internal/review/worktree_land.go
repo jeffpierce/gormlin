@@ -1,0 +1,37 @@
+package review
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+
+	"github.com/jeffpierce/gormlin/internal/gitworktree"
+)
+
+// settleWorktree finishes the landing of a worktree changeset. The approved
+// bytes are already a commit on the task branch (receipt.Commit); this merges
+// that branch onto the base branch and, once merged, removes the worktree (the
+// branch stays). A conflict is never resolved: nothing is merged, the worktree
+// stays for the operator, and the outcome names the files.
+func settleWorktree(ctx context.Context, log *slog.Logger, proposal Proposal, receipt *LandingReceipt) (state, proposalState, cause string) {
+	w := proposal.Worktree
+	message := proposal.Intent + "\n\nGormlin-Review: " + string(proposal.ID) + "\nGormlin-Task-Branch: " + w.Branch
+	commit, err := gitworktree.Merge(ctx, log, w.Repo, w.BaseRef, w.Branch, message)
+	var conflict *gitworktree.ConflictError
+	switch {
+	case errors.As(err, &conflict):
+		log.Warn("review worktree merge conflict", "module", "review", "proposal_id", proposal.ID, "branch", w.Branch, "base_ref", w.BaseRef, "files", conflict.Files)
+		return "failed", "conflict", conflict.Error()
+	case err != nil:
+		log.Error("review worktree merge failed", "module", "review", "proposal_id", proposal.ID, "branch", w.Branch, "base_ref", w.BaseRef, "cause", err.Error())
+		return "failed", "failed", err.Error()
+	}
+	receipt.MergeCommit = commit
+	log.Info("review worktree merged", "module", "review", "proposal_id", proposal.ID, "branch", w.Branch, "base_ref", w.BaseRef, "merge_commit", commit)
+	if err = gitworktree.Remove(ctx, log, w.Repo, w.Path); err != nil {
+		log.Error("review worktree removal failed after landing", "module", "review", "proposal_id", proposal.ID, "path", w.Path, "cause", err.Error())
+		return "completed", "landed", "landed; worktree not removed: " + err.Error()
+	}
+	log.Info("review worktree removed", "module", "review", "proposal_id", proposal.ID, "path", w.Path, "branch_kept", w.Branch)
+	return "completed", "landed", ""
+}

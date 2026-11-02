@@ -44,3 +44,19 @@ Jobs system and do not replace dependency orchestration.
 
 The authoritative execution contract is
 [dag-execution.v1.md](../../../contracts/catalog/dag-execution.v1.md).
+
+## Worker reports and worktrees
+
+A worker records what it finished with `log_completed` and what it suggests next
+with `log_suggested` (each takes `text`, up to 4096 bytes, at most 32 per
+attempt). They are stored on the worker attempt in the job file and appear in
+`status` under the attempt's `reports`, and in the Board run view.
+
+When the run workspace is a git repository, each worker attempt edits in its own
+git worktree and branch off the run base commit (under the Gormlin data root,
+`worktrees/<run>/<task>`). `status` shows it as the attempt's `worktree`. At task
+end the branch is offered as the task's one review changeset; approving it
+commits the approved files to the task branch and merges that branch onto the
+base branch. A conflict is reported as `ERR-REVIEW-CONFLICT` naming the files,
+nothing is merged, and the worktree stays. The worktree is removed after a
+successful landing; the branch stays.

@@ -30,6 +30,9 @@ func (h *Host) admitRevert(ctx context.Context, endpoint seam.SurfaceEndpoint, c
 			return e
 		}
 		proposal = row.Proposal
+		if proposal.Worktree != nil {
+			return errors.New("review: a worktree changeset landed as a merge commit on the base branch; revert that merge with git")
+		}
 		if proposal.RunSet != nil {
 			return nil
 		}

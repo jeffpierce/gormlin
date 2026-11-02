@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/jeffpierce/gormlin/internal/agentlifecycle"
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
 	"github.com/jeffpierce/gormlin/internal/dagcontrol"
@@ -200,8 +199,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	agentLifecycle := &agentlifecycle.Service{Entries: palace, Turns: authority, Jobs: w.jobs, Log: w.log}
-	w.registerConversationTools(d, authority, goalHost, teamsInventory, palace, teamsHost, toastDelivery.store, agentLifecycle)
+	agentLifecycle := w.registerConversationTools(d, authority, goalHost, teamsInventory, palace, teamsHost, toastDelivery.store)
 	dagStore, producerFactory, err := w.composeDAGStore(d, authority.IsOperatorWaiting, authority.ResolveWorkspaceSelection)
 	if err != nil {
 		return nil, err
@@ -229,7 +227,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	if err != nil {
 		return nil, err
 	}
-	w.registerJobsSystemTools(d, normal)
+	w.registerJobsSystemTools(d, normal, dagStore)
 	jobResults, jobPublisher, err := commandJobResults(ctx, w.jobs, w.store)
 	if err != nil {
 		return nil, err

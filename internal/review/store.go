@@ -23,6 +23,7 @@ type Store struct {
 	workers       WorkerQualifier
 	agentNames    AgentNameReader
 	runCatalog    RunReviewCatalog
+	worktrees     seam.WorktreeResolver
 	log           *slog.Logger
 }
 
@@ -65,6 +66,9 @@ type Proposal struct {
 	Revision             int64              `json:"revision"`
 	CreatedAt            time.Time          `json:"created_at"`
 	Snapshot             Snapshot           `json:"snapshot"`
+	// Worktree is set when the work was done in a DAG worker worktree: landing
+	// commits to its task branch and merges that branch onto the base branch.
+	Worktree *seam.WorktreeOrigin `json:"worktree,omitempty"`
 }
 
 // Publish is called by a host tool with its stamped worker and workspace.
@@ -97,6 +101,12 @@ func (s *Store) Publish(ctx context.Context, id seam.DAGWorkerIdentity, workspac
 	if err != nil {
 		return Proposal{}, err
 	}
+	var worktree *seam.WorktreeOrigin
+	if s.worktrees != nil {
+		if worktree, err = s.worktrees.WorktreeOf(target.RunID, target.TaskID, target.AttemptID); err != nil {
+			return Proposal{}, err
+		}
+	}
 	var proposal Proposal
 	err = s.book.with(func() error {
 		var e error
@@ -113,7 +123,7 @@ func (s *Store) Publish(ctx context.Context, id seam.DAGWorkerIdentity, workspac
 			}
 		}
 		proposal = Proposal{ID: seam.NewOpaqueID(), SupersedesProposalID: supersedes, RunID: target.RunID, TaskID: target.TaskID, AttemptID: target.AttemptID,
-			StandingAgentID: target.StandingAgentID, Intent: request.Intent, State: "proposed", Revision: 1, CreatedAt: time.Now().UTC(), Snapshot: snapshot}
+			StandingAgentID: target.StandingAgentID, Intent: request.Intent, State: "proposed", Revision: 1, CreatedAt: time.Now().UTC(), Snapshot: snapshot, Worktree: worktree}
 		s.book.addProposal(&proposalRow{Principal: string(target.PrincipalID), OperationID: string(id.OperationID),
 			ToolCallID: id.ToolCallID, Identity: identity, OriginKind: "worker_proposal", Proposal: proposal})
 		return nil

@@ -32,6 +32,8 @@ type DAGAttemptSnapshot struct {
 	CancelResponse      string                         `json:"cancel_response,omitempty"`
 	Reason              string                         `json:"reason,omitempty"`
 	CreatedAt           time.Time                      `json:"created_at"`
+	Worktree            *DAGWorktree                   `json:"worktree,omitempty"`
+	Reports             []DAGWorkerReport              `json:"reports,omitempty"`
 }
 type DAGTaskSnapshot struct {
 	TaskID            OpaqueID             `json:"task_id"`
