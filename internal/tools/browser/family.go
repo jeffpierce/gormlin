@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 
+	"github.com/jeffpierce/gormlin/internal/browser/dom"
 	"github.com/jeffpierce/gormlin/internal/objects"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
@@ -73,7 +75,7 @@ func FamilyDefinition() tools.ToolDefinition {
 	return tools.ToolDefinition{
 		Name: FamilyName,
 		Description: "Browser actions against the embedded CEF engine: navigate, read_page, read_accessibility_tree, audit_accessibility, measure_contrast, " +
-			"click_selector, type_into_selector, scroll, screenshot, new_tab, back, forward, or reload. " +
+			"click_selector, type_into_selector, select_option, evaluate, scroll, screenshot, new_tab, list_tabs, switch_tab, close_tab, back, forward, reload, stop, or home. " +
 			"Browser input ownership is a host control: an idle lease expiry releases physical input but preserves the standing Allow agent grant. If Take the wheel or Stop agent revoked the grant, only the human may restore it; Watch it work resumes only the exact still-live displaced operation, while Allow agent applies to newly accepted operations only. Ownership refusal errors report the observed cause and timing. " +
 			"new_tab creates and activates a tab through the existing tab owner; optional url defaults to about:blank. Its issued receipt confirms tab registration/native dispatch, not document completion. " +
 			"scroll takes direction up/down/left/right and a positive integer CSS-pixel amount; it converts to platform CEF wheel units and issues a native wheel at the viewport center. wheel_conversion discloses native units and nominal pixel quantization. Readback observes document offsets and the nearest scrollable ancestor under the wheel target; the result names which moved, and no observed movement is reported as scroll_no_effect. " +
@@ -82,13 +84,17 @@ func FamilyDefinition() tools.ToolDefinition {
 			"read_page returns document_ready_state from the same DOM evaluation as URL/title/content, carrying the page's own value (bounded) when it is outside loading, interactive, complete, and unavailable when it cannot be read. Its host_snapshot is a separate, non-atomic host observation; document association remains not_correlated. " +
 			"read_page text selects a readable main/article when found, otherwise the body. Elements format preserves its content array and also returns readable_text for noninteractive status/receipt text. Both formats include content_scope and same-evaluation viewport offsets. Reads are instantaneous observations: document_ready_state complete does not confirm an input effect or a pending HTTP response. Read again to observe asynchronous results. truncated reports output, walk, or visibility limits encountered during the read, not completeness of every page region. " +
 			"limits.root_candidate_scan_limited reports only the root-selection heuristic. read_accessibility_tree returns Chromium-computed main-frame roles, names, and states. " +
-			"audit_accessibility runs bundled axe-core; measure_contrast reads computed CSS for a selector.",
+			"audit_accessibility runs bundled axe-core; measure_contrast reads computed CSS for a selector. " +
+			"list_tabs returns each open tab's id, url, title, loading, pinned and active state. switch_tab (tab_id) makes that tab the one every other action drives and the operator sees. close_tab (tab_id) closes it; a pinned tab must be unpinned first, and closing the last tab navigates it to the Home page instead. " +
+			"stop cancels the active tab's load; home navigates it to the operator's configured home page. " +
+			"select_option picks an option of a native select element by option_text and/or option_value (match_mode exact or contains, default exact) and reports whether the select's value read back as that option; for a custom dropdown use click_selector on it and then on its option. " +
+			"evaluate runs script in the active page: one JavaScript expression, or an immediately-invoked function for several statements. It returns the value as JSON text with its type; a Promise is not awaited, a throw comes back as an error message, and a script that does not parse fails as evaluation_failed. It acts with the page's own authority, so use it deliberately.",
 		InputSchema: []byte(browserSchema),
 	}
 }
 
-const browserSchema = `{"type":"object","additionalProperties":false,"required":["action"],"properties":{` +
-	`"action":{"type":"string","enum":["navigate","read_page","read_accessibility_tree","audit_accessibility","measure_contrast","click_selector","type_into_selector","scroll","screenshot","new_tab","back","forward","reload"]},` +
+var browserSchema = `{"type":"object","additionalProperties":false,"required":["action"],"properties":{` +
+	`"action":{"type":"string","enum":["navigate","read_page","read_accessibility_tree","audit_accessibility","measure_contrast","click_selector","type_into_selector","scroll","screenshot","new_tab","back","forward","reload","stop","home","list_tabs","switch_tab","close_tab","select_option","evaluate"]},` +
 	`"direction":{"type":"string","enum":["up","down","left","right"]},` +
 	`"amount":{"type":"integer","minimum":1,"maximum":2147483647},` +
 	`"url":{"type":"string"},` +
@@ -100,6 +106,11 @@ const browserSchema = `{"type":"object","additionalProperties":false,"required":
 	`"context_id":{"type":"string","minLength":1,"maxLength":128}}},` +
 	`"selector":{"type":"string"},` +
 	`"text":{"type":"string"},` +
+	`"tab_id":{"type":"string","minLength":1,"maxLength":128},` +
+	`"option_text":{"type":"string"},` +
+	`"option_value":{"type":"string"},` +
+	`"match_mode":{"type":"string","enum":["exact","contains"]},` +
+	`"script":{"type":"string","minLength":1,"maxLength":` + strconv.Itoa(dom.MaxScriptUnits) + `},` +
 	`"submit":{"type":"boolean"}` +
 	`}}`
 
@@ -111,6 +122,9 @@ type Family struct {
 	ReadHostSnapshot func() ReadHostSnapshot
 	Navigation       Navigation
 	NewTab           NewTab
+	ListTabs         ListTabs
+	SwitchTab        TabChange
+	CloseTab         TabChange
 	Host             BrowserHost
 	DOM              DOM
 	Objects          *objects.Store
@@ -186,6 +200,16 @@ func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (tools.ToolR
 			return tools.ToolResult{}, newError(CodeCapture, action, "host operation identity is unavailable", nil)
 		}
 		return f.screenshot(ctx, string(execution.OperationID), call.ID)
+	case "list_tabs":
+		return f.listTabs(ctx)
+	case "switch_tab", "close_tab":
+		return f.changeTab(ctx, action, params)
+	case "select_option":
+		return f.selectOption(ctx, params)
+	case "evaluate":
+		return f.evaluate(ctx, params)
+	case "stop", "home":
+		return f.navigation(ctx, action, "")
 	case "back":
 		return f.navigation(ctx, "back", "")
 	case "forward":
@@ -200,7 +224,7 @@ func (f *Family) Dispatch(ctx context.Context, call tools.ToolCall) (tools.ToolR
 
 func knownAction(action string) bool {
 	switch action {
-	case "navigate", "new_tab", "read_page", "read_accessibility_tree", "audit_accessibility", "measure_contrast", "click_selector", "type_into_selector", "scroll", "screenshot", "back", "forward", "reload":
+	case "navigate", "new_tab", "read_page", "read_accessibility_tree", "audit_accessibility", "measure_contrast", "click_selector", "type_into_selector", "scroll", "screenshot", "back", "forward", "reload", "stop", "home", "list_tabs", "switch_tab", "close_tab", "select_option", "evaluate":
 		return true
 	default:
 		return false

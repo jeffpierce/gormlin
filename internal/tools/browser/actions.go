@@ -197,14 +197,18 @@ func (f *Family) screenshot(ctx context.Context, operationID, toolCallID string)
 	if f.Objects == nil {
 		return tools.ToolResult{}, newError(CodeCapture, "screenshot", "object store is unavailable", nil)
 	}
-	ref, err := f.Objects.Put(ctx, captured.PNG, "image/png")
+	jpegBytes, err := screenshotJPEG(captured.PNG)
+	if err != nil {
+		return tools.ToolResult{}, newError(CodeCapture, "screenshot", "screenshot JPEG encoding failed", err)
+	}
+	ref, err := f.Objects.Put(ctx, jpegBytes, "image/jpeg")
 	if err != nil {
 		return tools.ToolResult{}, newError(CodeCapture, "screenshot", "immutable object publication failed", err)
 	}
 	uri := f.Objects.URI(ref)
-	image := tools.ImageResult(captured.PNG, "image/png")
+	image := tools.ImageResult(jpegBytes, "image/jpeg")
 	image.Blocks[0].URI = uri
-	image.Blocks[0].Filename = toolCallID + ".png"
+	image.Blocks[0].Filename = toolCallID + ".jpg"
 	// Canonical consumers resolve the verified object; no inline image bytes
 	// enter stream frames, logs, or transcript storage.
 	image.Blocks[0].Data = nil

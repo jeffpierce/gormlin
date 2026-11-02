@@ -3,7 +3,6 @@ package browser
 import (
 	"context"
 	"encoding/json"
-	"slices"
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/tools"
@@ -30,26 +29,6 @@ func NewWebContentSecurity(source string) WebContentSecurity {
 		Source:         source,
 		Instruction:    UntrustedWebContentNotice,
 	}
-}
-
-// untrustedWebActions is data rather than a switch so the admission list has
-// one visible, auditable definition. Ported from
-// C:/Users/jeffr/projects/gormlin-app/internal/agent/tools/browser/untrusted_web_frame.go:16-23.
-var untrustedWebActions = [...]string{
-	"read_page",
-	"read_accessibility_tree",
-	"audit_accessibility",
-	"measure_contrast",
-	"type_into_selector",
-	"scroll",
-	"screenshot",
-	"evaluate",
-	"list_tabs",
-	"select_option",
-}
-
-func actionReturnsUntrustedWebContent(action string) bool {
-	return slices.Contains(untrustedWebActions[:], action)
 }
 
 type untrustedWebEnvelope struct {

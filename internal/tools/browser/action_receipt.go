@@ -13,7 +13,7 @@ import (
 // and screenshots observe without taking the wheel.
 func mutatingAction(action string) bool {
 	switch action {
-	case "read_page", "read_accessibility_tree", "audit_accessibility", "measure_contrast", "screenshot":
+	case "read_page", "read_accessibility_tree", "audit_accessibility", "measure_contrast", "screenshot", "list_tabs":
 		return false
 	default:
 		return true
@@ -41,6 +41,12 @@ func actionDispatchAttrs(action string, params map[string]any) []any {
 		if format := stringParam(params, "format"); format == "text" || format == "elements" {
 			attrs = append(attrs, "format", format)
 		}
+	case "evaluate":
+		attrs = append(attrs, "script_len", len(stringParam(params, "script")))
+	case "select_option":
+		attrs = append(attrs, "selector_len", len(stringParam(params, "selector")), "match_mode", stringParam(params, "match_mode"))
+	case "switch_tab", "close_tab":
+		attrs = append(attrs, "tab_id", stringParam(params, "tab_id"))
 	case "navigate", "new_tab":
 		attrs = append(attrs, "url_len", len(stringParam(params, "url")))
 	}
