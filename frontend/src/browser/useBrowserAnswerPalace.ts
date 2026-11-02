@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BrowserControlApi } from './browserControl';
-import type { BrowserAnswerPalacePayload, BrowserAnswerPalaceReceipt, BrowserAnswerPalaceState as PalaceStatus } from './browserSchemas';
+import type { BrowserAnswerPalacePayload, BrowserAnswerPalaceState as PalaceStatus } from './browserSchemas';
 import { readAnswerPalace } from './browserPalaceState';
 import type { BrowserAnswerTab } from './browserAnswerModel';
 
 export interface BrowserAnswerPalaceViewState {
   readonly state: PalaceStatus | 'loading';
-  readonly receipt?: BrowserAnswerPalaceReceipt;
+  readonly database: string;
+  readonly memoryId?: number;
   readonly error: string;
   readonly busy: boolean;
 }
@@ -15,10 +16,6 @@ interface PalaceArgs {
   readonly tabs: readonly BrowserAnswerTab[];
   readonly browser: BrowserControlApi;
   readonly ensureReference: (tab: BrowserAnswerTab) => Promise<boolean>;
-}
-function trusted(value: BrowserAnswerPalacePayload): BrowserAnswerPalacePayload {
-  return value.state === 'saved' && value.receipt === undefined
-    ? { ...value, state: 'pending', error: value.error || 'Palace verification receipt was not observed.' } : value;
 }
 function complete(tab: BrowserAnswerTab): boolean {
   return ['completed', 'succeeded', 'success'].includes(tab.state.trim().toLowerCase()) && tab.operationId !== '';
@@ -52,7 +49,7 @@ export function useBrowserAnswerPalace({ activeAnswerId, tabs, browser, ensureRe
         || stateRef.current.generation !== generation || current?.operationId !== tab.operationId || current?.conversationId !== tab.conversationId) return;
       const result = readAnswerPalace(reply.answer_palace);
       if (result !== null && result.answer_id === tab.answerId && result.source.operation_id === tab.operationId && result.source.conversation_id === tab.conversationId) {
-        setResults((previous) => new Map(previous).set(tab.answerId, trusted(result)));
+        setResults((previous) => new Map(previous).set(tab.answerId, result));
         setErrors((previous) => { const next = new Map(previous); next.delete(tab.answerId); return next; });
       } else setErrors((previous) => new Map(previous).set(tab.answerId, reply.error ?? reply.error_code ?? 'Palace state could not be read.'));
     }).catch((cause: unknown) => {
@@ -80,10 +77,10 @@ export function useBrowserAnswerPalace({ activeAnswerId, tabs, browser, ensureRe
           || stateRef.current.generation !== generation || current?.operationId !== tab.operationId || current?.conversationId !== tab.conversationId) return false;
         const result = readAnswerPalace(reply.answer_palace);
         if (result !== null && result.answer_id === tab.answerId && result.source.operation_id === tab.operationId && result.source.conversation_id === tab.conversationId) {
-          const observed = trusted(result); setResults((previous) => new Map(previous).set(tab.answerId, observed));
+          const observed = result; setResults((previous) => new Map(previous).set(tab.answerId, observed));
           if (observed.state === 'failed' || observed.state === 'unavailable') setErrors((previous) => new Map(previous).set(tab.answerId, observed.error || 'Palace could not save this answer.'));
           else setErrors((previous) => { const next = new Map(previous); next.delete(tab.answerId); return next; });
-          return observed.state === 'saved' && observed.receipt !== undefined;
+          return observed.state === 'saved';
         }
         setErrors((previous) => new Map(previous).set(tab.answerId, reply.error ?? reply.error_code ?? 'Palace save could not be confirmed.')); return false;
       });
@@ -104,7 +101,8 @@ export function useBrowserAnswerPalace({ activeAnswerId, tabs, browser, ensureRe
     void save(tab);
   }, [save]);
   const palaceFor = useCallback((answerId: string): BrowserAnswerPalaceViewState => ({
-    state: errors.has(answerId) ? 'failed' : results.get(answerId)?.state ?? 'loading', receipt: errors.has(answerId) ? undefined : results.get(answerId)?.receipt,
+    state: errors.has(answerId) ? 'failed' : results.get(answerId)?.state ?? 'loading',
+    database: errors.has(answerId) ? '' : results.get(answerId)?.database ?? '', memoryId: errors.has(answerId) ? undefined : results.get(answerId)?.memory_id,
     error: errors.get(answerId) || results.get(answerId)?.error || '', busy: busy.has(answerId),
   }), [busy, errors, results]);
   return { palaceFor, saveSelected };
