@@ -36,6 +36,7 @@ type nativeResourceOwner struct {
 	config            *config.Authority
 	closed            bool
 	managedHomeRoot   string
+	guardLogPath      string
 	baseEnv           []string
 	nativeEnvironment func() ([]string, error)
 	credentials       *credentialauthority.Authority
@@ -45,8 +46,8 @@ type nativeResourceOwner struct {
 func newNativeResourceOwner(options Options, credentials *credentialauthority.Authority, log *slog.Logger) *nativeResourceOwner {
 	return &nativeResourceOwner{
 		bundles: make(map[string]*nativeResourceBundle), routes: make(map[string]*nativeResourceBundle), config: options.Config,
-		managedHomeRoot: filepath.Clean(options.ManagedHomeRoot),
-		baseEnv:         append([]string(nil), options.BaseEnv...), nativeEnvironment: options.NativeEnvironment,
+		managedHomeRoot: filepath.Clean(options.ManagedHomeRoot), guardLogPath: options.GuardLogPath,
+		baseEnv: append([]string(nil), options.BaseEnv...), nativeEnvironment: options.NativeEnvironment,
 		credentials: credentials, log: log,
 	}
 }
@@ -103,7 +104,7 @@ func (o *nativeResourceOwner) ensureInstallation(ctx context.Context, installati
 	if err != nil {
 		return nil, o.refusal(executable, "native_home_unavailable")
 	}
-	launcher, err := managedprocess.New(managedprocess.Options{Binary: executable, ResolveBinary: resolve, BaseEnv: env, ClientVersion: "gormlin-managed", Logger: o.log})
+	launcher, err := managedprocess.New(managedprocess.Options{Binary: executable, ResolveBinary: resolve, BaseEnv: env, ClientVersion: "gormlin-managed", Logger: o.log, GuardLogPath: o.guardLogPath})
 	if err != nil {
 		cause := "native_launcher_unavailable"
 		var typed seam.TypedError

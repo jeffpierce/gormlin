@@ -21,6 +21,8 @@ type Options struct {
 	BaseEnv       []string
 	ClientVersion string
 	Logger        *slog.Logger
+	// GuardLogPath configures the crash-containment guard for the version probe's process.
+	GuardLogPath string
 }
 type Launcher struct {
 	binary         string
@@ -29,6 +31,7 @@ type Launcher struct {
 	log            *slog.Logger
 	resolveBinary  func() (string, error)
 	binaryIdentity string
+	guardLogPath   string
 }
 
 type envFilterResult struct {
@@ -66,7 +69,7 @@ func New(options Options) (*Launcher, error) {
 		return nil, failure("binary_unavailable")
 	}
 	return &Launcher{binary: filepath.Clean(options.Binary), env: filtered.env, version: options.ClientVersion, log: log,
-		resolveBinary: options.ResolveBinary, binaryIdentity: fmt.Sprintf("%d:%d", info.Size(), info.ModTime().UnixNano())}, nil
+		resolveBinary: options.ResolveBinary, guardLogPath: options.GuardLogPath, binaryIdentity: fmt.Sprintf("%d:%d", info.Size(), info.ModTime().UnixNano())}, nil
 }
 
 // Fingerprint identifies immutable launch inputs without serializing secrets.

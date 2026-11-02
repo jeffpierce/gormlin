@@ -36,10 +36,7 @@ func (l *Launcher) registerGroup(pgid int) (func(), bool) {
 			l.log.Warn("job crash containment unavailable", "module", "jobs", "pgid", pgid, "cause", err.Error())
 		}
 	}
-	if !guardApplicable() {
-		return func() {}, false
-	}
-	l.log.Warn("job crash containment unavailable", "module", "jobs", "pgid", pgid, "cause", "guard not configured")
+	// No guard client exists only where the platform has none (Windows uses a job object).
 	return func() {}, false
 }
 

@@ -139,7 +139,7 @@ func reportStaleInstanceSocket(log *slog.Logger, instance *singleinstance.Holder
 	if !instance.StaleSocketRemoved() {
 		return
 	}
-	log.Warn("single instance stale socket removed", "module", "singleinstance", "receipt", true,
+	log.Info("single instance stale socket removed", "module", "singleinstance", "receipt", true,
 		"pipe", instance.Names().Pipe, "cause", "previous_owner_exited_without_release",
 		"meaning", "the previous Gormlin for this profile crashed, was killed, or was force quit")
 }

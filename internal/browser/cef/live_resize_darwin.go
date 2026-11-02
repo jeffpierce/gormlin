@@ -32,6 +32,9 @@ func (p *pump) observeLiveResize(kind int, gestureID uint64, inLiveResize bool,
 	if kind == liveResizeBegin {
 		p.liveResize = liveResizeState{active: true, gestureID: gestureID,
 			started: now, lastProgress: now}
+		if loop := activeMainThread.Load(); loop != nil {
+			loop.watch.setResizing(true)
+		}
 		p.log.Info("cef.mac.live_resize.begin", "module", moduleBrowser, "receipt", true,
 			"gesture_id", gestureID, "in_live_resize", inLiveResize,
 			"width_points", width, "height_points", height,
@@ -65,6 +68,9 @@ func (p *pump) observeLiveResize(kind int, gestureID uint64, inLiveResize bool,
 			"native_bounds_count", boundsCount, "cef_pump_calls", p.pumpCount.Load(),
 			"command_queue_depth", commandQueueDepth, "thread_id", threadID)
 		state.active = false
+		if loop := activeMainThread.Load(); loop != nil {
+			loop.watch.setResizing(false)
+		}
 	}
 }
 
