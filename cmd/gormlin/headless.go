@@ -182,6 +182,7 @@ func openHeadlessPalace(ctx context.Context, authority *config.Authority, log *s
 	if err := palace.EnsureAgentsDatabase(ctx); err != nil {
 		return side, func() error { return nil }, err
 	}
+	migrateRetiredRoleTools(ctx, palace, log)
 	palace.ConfigureEmbedding(palacestore.EmbeddingConfig{OllamaURL: cfg.MemoryEmbeddingOllamaURL,
 		Model: cfg.MemoryEmbeddingModel, KeepAlive: cfg.MemoryEmbeddingKeepAlive,
 		TimeoutSeconds: cfg.MemoryEmbeddingTimeout})

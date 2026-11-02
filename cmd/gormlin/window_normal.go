@@ -70,6 +70,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		return nil, err
 	}
 	ensureStandingAgentEntries(ctx, palace, w.log)
+	migrateRetiredRoleTools(ctx, palace, w.log)
 	goalAuthority := goalstore.NewStore(d.homes, goalruntime.NewTargetResolver(w.store), w.log)
 	w.store.SetInboxSourcePolicy(goalAuthority.InboxLifecycleCause)
 	goalHost := goalruntime.New(goalAuthority, nil)
