@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
-import type { ConversationAttachment } from '../bridge/conversationWire';
+import type { ConversationAttachment } from '../bridge/generated/conversation.gen';
 import { ConversationWorkspaceDialog, type WorkspaceTarget } from './ConversationWorkspaceDialog';
 
 export function useConversationWorkspaceDialog(host: { client: HostClient; ready: HostReady | null;

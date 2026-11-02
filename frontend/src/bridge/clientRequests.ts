@@ -10,7 +10,7 @@ import { childResultRequests } from './childResultClient';
 import { contextStatusRequests } from './contextStatusClient';
 import { claudeCodeSetupRequests, type SchemaEvent } from './claudeCodeSetupClient';
 import { codexInstallRequests } from './codexInstallClient';
-import { conversationRequests } from './conversationRequests';
+import { conversationRequests } from './conversationClient';
 import { computerUseRequests } from './computerUseClient';
 import { conversationModelChoiceRequests } from './conversationModelChoiceClient';
 import { routePoolsRequests } from './routePoolsClient';

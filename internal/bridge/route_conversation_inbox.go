@@ -11,11 +11,11 @@ import (
 const (
 	SchemaNoticeRecord     = seam.SchemaNoticeRecord
 	SchemaNoticeList       = seam.SchemaNoticeList
-	SchemaInboxSubmit      = "gormlin.conversation.inbox.submit.v1"
-	SchemaInboxEdit        = "gormlin.conversation.inbox.edit.v1"
-	SchemaInboxRemove      = "gormlin.conversation.inbox.remove.v1"
-	SchemaInboxList        = "gormlin.conversation.inbox.list.v1"
-	SchemaConversationStop = "gormlin.conversation.stop.v1"
+	SchemaInboxSubmit      = seam.SchemaInboxSubmit
+	SchemaInboxEdit        = seam.SchemaInboxEdit
+	SchemaInboxRemove      = seam.SchemaInboxRemove
+	SchemaInboxList        = seam.SchemaInboxList
+	SchemaConversationStop = seam.SchemaConversationStop
 )
 
 func init() {
@@ -52,37 +52,64 @@ func conversationInboxRequest(ctx context.Context, env Envelope, deps Deps) (any
 	if !ok || !live {
 		return nil, errors.New("conversation inbox is unavailable")
 	}
-	var request struct {
-		seam.InboxSubmit
-		ExpectedRevision int64                `json:"expected_revision"`
-		Intent           seam.InboxStopIntent `json:"intent,omitempty"`
+	decode := func(target any) error {
+		if err := json.Unmarshal(env.Payload, target); err != nil {
+			return seam.TypedError{Code: seam.CodeProtocolUnqualified, Message: "Malformed conversation inbox request."}
+		}
+		return nil
 	}
-	if err := json.Unmarshal(env.Payload, &request); err != nil {
-		return nil, err
-	}
-	request.Endpoint = *deps.Endpoint
-	coord := request.AttachmentCoordinate
 	switch env.SchemaVersion {
 	case SchemaInboxSubmit:
-		item, err := authority.SubmitInbox(ctx, request.InboxSubmit)
-		return map[string]any{"item": item}, err
+		var request seam.InboxSubmit
+		if err := decode(&request); err != nil {
+			return nil, err
+		}
+		request.Endpoint = *deps.Endpoint
+		item, err := authority.SubmitInbox(ctx, request)
+		return seam.InboxItemReply{Item: item}, err
 	case SchemaInboxList:
-		items, err := store.ListInbox(ctx, coord)
-		if err == nil {
-			authority.ResumeInbox(coord)
+		var request seam.InboxListRequest
+		if err := decode(&request); err != nil {
+			return nil, err
 		}
-		return map[string]any{"items": items}, err
-	case SchemaInboxEdit, SchemaInboxRemove:
-		item, err := store.EditInbox(ctx, seam.InboxMutation{AttachmentCoordinate: coord, ItemID: request.ItemID,
-			ExpectedRevision: request.ExpectedRevision, Content: request.Content}, env.SchemaVersion == SchemaInboxRemove)
+		request.Endpoint = *deps.Endpoint
+		items, err := store.ListInbox(ctx, request.AttachmentCoordinate)
 		if err == nil {
-			authority.ResumeInbox(coord)
+			authority.ResumeInbox(request.AttachmentCoordinate)
 		}
-		return map[string]any{"item": item}, err
+		return seam.InboxListReply{Items: items}, err
+	case SchemaInboxEdit:
+		var request seam.InboxMutation
+		if err := decode(&request); err != nil {
+			return nil, err
+		}
+		request.Endpoint = *deps.Endpoint
+		item, err := store.EditInbox(ctx, request, false)
+		if err == nil {
+			authority.ResumeInbox(request.AttachmentCoordinate)
+		}
+		return seam.InboxItemReply{Item: item}, err
+	case SchemaInboxRemove:
+		var request seam.InboxRemoveRequest
+		if err := decode(&request); err != nil {
+			return nil, err
+		}
+		request.Endpoint = *deps.Endpoint
+		item, err := store.EditInbox(ctx, seam.InboxMutation{AttachmentCoordinate: request.AttachmentCoordinate, ItemID: request.ItemID,
+			ExpectedRevision: request.ExpectedRevision}, true)
+		if err == nil {
+			authority.ResumeInbox(request.AttachmentCoordinate)
+		}
+		return seam.InboxItemReply{Item: item}, err
 	case SchemaConversationStop:
-		outcome, err := authority.StopConversation(ctx, coord, request.Intent)
-		authority.ResumeInbox(coord)
-		return map[string]any{"outcome": outcome}, err
+		var request seam.ConversationStopRequest
+		if err := decode(&request); err != nil {
+			return nil, err
+		}
+		request.Endpoint = *deps.Endpoint
+		outcome, err := authority.StopConversation(ctx, request.AttachmentCoordinate, request.Intent)
+		authority.ResumeInbox(request.AttachmentCoordinate)
+		return seam.ConversationStopReply{Outcome: outcome}, err
 	}
 	return nil, errors.New("unsupported inbox request")
 }

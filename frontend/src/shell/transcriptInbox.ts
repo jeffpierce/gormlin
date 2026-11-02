@@ -1,7 +1,7 @@
-import type { InboxItem } from '../bridge/conversationInboxRequests';
+import type { InboxItem } from '../bridge/conversationInboxClient';
 import { resultBlocks, type ShellMessage } from './transcriptModel';
 import type { ToolResultFileBlock, TranscriptInboxSegment } from './Transcript';
-import type { ConversationFrame } from '../bridge/conversationWire';
+import type { ConversationFrame } from '../bridge/generated/conversation.gen';
 import { reviewFeedbackText } from './reviewFeedbackInput';
 
 const object = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};

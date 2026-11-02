@@ -69,17 +69,12 @@ export interface ActualBinding extends SelectedBinding { readonly route_generati
 export type StreamEventType =
   | 'message.started' | 'content.delta' | 'reasoning.delta' | 'tool.started'
   | 'tool.progress' | 'tool.completed' | 'message.completed' | 'message.failed' | 'message.cancelled';
-// Detailed deltas and diagnostic replies share the wire-detail definitions.
-import type {
-  ContentDeltaPayload, ReasoningDeltaPayload, ToolStartedPayload, ToolProgressPayload,
-  ToolCompletedPayload, OpaqueLifecycleDelta, StreamDelta,
-  TranscriptEntryWire, TranscriptLoadReplyPayload,
-  MessageCancelReplyPayload, BridgeErrorPayload,
-} from './schemas.wire-detail';
-import type { ConversationAttachment, StandingRoute, SurfaceEndpoint } from './conversationWire';
+import type { RefusalCause } from './refusalCause';
+import type { ConversationAttachment, StandingRoute, SurfaceEndpoint } from './generated/conversation.gen';
+import type { PageStreamEvent } from './generated/streamDelta.gen';
+import type { TranscriptPage, MessageCancelReply as MessageCancelReplyPayload } from './generated/wireDetail.gen';
 import type { BrowserStateEvent as BrowserStatePayload } from './generated/browser.gen';
 import type { NativeCatalogMutationReply, NativeCatalogOffer } from './nativeCatalogClient';
-export { parseStreamDelta } from './schemas.stream-delta';
 export interface UnderlyingCauseWire {
   readonly source: string; readonly type: string; readonly message: string;
   readonly provider_status?: string; readonly provider_request_id?: string;
@@ -127,19 +122,8 @@ export interface MessageAcceptedPayload {
   readonly input?: unknown;
   readonly delivery?: { readonly frame_id: string; readonly conversation_id: string; readonly conversation_sequence: number } | null;
 }
-type MessageStreamPayloadBase = {
-  readonly schema_version: typeof Schema.MessageStream; readonly operation_id: OperationId;
-  readonly trace_id: TraceId; readonly causal: StreamCausal; readonly stream_id: string;
-  readonly sequence: number; readonly message_id: string;
-  readonly provider_item_id: string | null; readonly terminal: boolean;
-  readonly provider_phase?: 'commentary' | 'partial_answer' | 'final_answer' | null;
-  readonly delivery?: { readonly frame_id: string; readonly conversation_id: string; readonly conversation_sequence: number } | null;
-  readonly underlying_cause: UnderlyingCauseWire | null;
-};
-/** The stream event payload, narrowed so `delta`'s shape follows `event_type`
- * (this task's brief: "narrow MessageStreamPayload.delta ... to a
- * discriminated union by event_type"). */
-export type MessageStreamPayload = MessageStreamPayloadBase & StreamDelta;
+/** The stream event as the host posts it: `delta` is the flat per-event-type page payload. */
+export type MessageStreamPayload = PageStreamEvent;
 export interface MessageResultPayload {
   readonly schema_version: typeof Schema.MessageResult; readonly operation_id: OperationId;
   readonly trace_id: TraceId; readonly causal: OpaqueCausal; readonly standing_agent_id: string;
@@ -214,8 +198,15 @@ export interface StageRectPayload {
 }
 export interface BrowserStateEvent { readonly kind: 'event'; readonly schema_version: typeof Schema.BrowserState; readonly correlation_id: CorrelationId; readonly payload: BrowserStatePayload }
 export interface HostDiagnosticsReplyEnvelope { readonly kind: 'reply'; readonly schema_version: typeof Schema.HostDiagnostics; readonly correlation_id: CorrelationId; readonly payload: HostDiagnosticsReply }
-export interface TranscriptLoadReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.TranscriptLoad; readonly correlation_id: CorrelationId; readonly payload: TranscriptLoadReplyPayload }
+export interface TranscriptLoadReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.TranscriptLoad; readonly correlation_id: CorrelationId; readonly payload: TranscriptPage }
 export interface MessageCancelReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.MessageCancel; readonly correlation_id: CorrelationId; readonly payload: MessageCancelReplyPayload }
+/** gormlin.bridge.error.v1: the router's refusal envelope, owned by the bridge layer rather than a conversation surface. */
+export interface BridgeErrorPayload {
+  readonly code: ErrorCode; readonly message: string; readonly correlation_id: CorrelationId;
+  readonly schema_version_seen: string; readonly kind_seen: string;
+  /** Additive host classification; narrow an untrusted value with asRefusalCause before using it. */
+  readonly cause_type?: RefusalCause;
+}
 export interface BridgeErrorReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.BridgeError; readonly correlation_id: CorrelationId; readonly payload: BridgeErrorPayload }
 export interface ProviderTopologyReply { readonly kind: 'reply'; readonly schema_version: typeof ProviderTopologySchema; readonly correlation_id: CorrelationId; readonly payload: ProviderTopology }
 export interface NativeCatalogReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.NativeCatalog; readonly correlation_id: CorrelationId; readonly payload: NativeCatalogOffer }

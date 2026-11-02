@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
-import type { ConversationCatalogEntry, ConversationMutationReply } from '../bridge/conversationWire';
+import type { ConversationCatalogEntry } from '../bridge/generated/conversation.gen';
+import type { ConversationMutationReply } from '../bridge/conversationClient';
 import type { WindowConversationState, WindowConversationStateCommand } from '../bridge/generated/conversationContinuity.gen';
 import { bootCoordinate, newController, sameAttachment, type ConversationController } from './conversationControllerState';
 import { applyPresentationUpdates } from './conversationPresentation';

@@ -1,5 +1,5 @@
-import type { ConversationPresentationUpdate } from '../bridge/conversationWire';
-import type { ConversationMutationReply } from '../bridge/conversationWire';
+import type { ConversationPresentationUpdate } from '../bridge/generated/conversationBranch.gen';
+import type { ConversationMutationReply } from '../bridge/conversationClient';
 import type { ConversationController } from './conversationControllerState';
 
 export function applyPresentationUpdates(

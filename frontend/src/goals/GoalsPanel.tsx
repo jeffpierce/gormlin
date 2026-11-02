@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import type { HostClient } from '../bridge/client';
 import type { GoalAction, GoalView } from '../bridge/generated/goals.gen';
 import type { GoalCommandDraft } from '../bridge/goalsClient';
-import type { ConversationCoordinate } from '../bridge/conversationWire';
+import type { ConversationCoordinate } from '../bridge/generated/conversation.gen';
 import { GoalCard } from './GoalCard';
 import { GoalEfficiencyPanel } from './GoalEfficiencyPanel';
 import { GoalsEditor, type GoalDraft } from './GoalsEditor';

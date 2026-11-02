@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import type { ConversationCatalogEntry } from '../bridge/conversationWire';
+import type { ConversationCatalogEntry } from '../bridge/generated/conversation.gen';
 import type { RetainedDispatch } from '../recovery/OrphanRecoveryPanel';
 import './ConversationWorkflowControls.css';
 import { useRovingTabIndex } from '../primitives/focus';

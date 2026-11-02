@@ -4,7 +4,7 @@ import { responseRows } from '../../src/shell/transcriptCanonical';
 import { toolCallStatus } from '../../src/shell/layoutTranscriptPresentation';
 import { toolResultPresentation } from '../../src/shell/toolResultPresentation';
 import { useLayoutToolCalls } from '../../src/shell/useLayoutToolCalls';
-import type { ConversationFrame } from '../../src/bridge/conversationWire';
+import type { ConversationFrame } from '../../src/bridge/generated/conversation.gen';
 import type { ShellToolCall } from '../../src/shell/transcriptModel';
 import type { TranscriptToolCallSegment } from '../../src/shell/Transcript';
 

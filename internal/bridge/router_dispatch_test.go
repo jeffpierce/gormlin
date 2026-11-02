@@ -125,12 +125,12 @@ func TestRouter_Cancel(t *testing.T) {
 	if out.SchemaVersion != SchemaMessageCancel {
 		t.Fatalf("want schema %q, got %q", SchemaMessageCancel, out.SchemaVersion)
 	}
-	body, ok := out.Inner.(map[string]any)
+	body, ok := out.Inner.(seam.MessageCancelReply)
 	if !ok {
-		t.Fatalf("want map inner, got %T", out.Inner)
+		t.Fatalf("want cancel reply inner, got %T", out.Inner)
 	}
-	if body["outcome"] != seam.CancelledBeforeStart {
-		t.Fatalf("want outcome %q, got %v", seam.CancelledBeforeStart, body["outcome"])
+	if body.Outcome != seam.CancelledBeforeStart {
+		t.Fatalf("want outcome %q, got %v", seam.CancelledBeforeStart, body.Outcome)
 	}
 }
 
@@ -210,9 +210,9 @@ func TestRouter_TranscriptLoad_NullResolvesStandingMain(t *testing.T) {
 	if out.SchemaVersion != SchemaTranscriptLoad {
 		t.Fatalf("want schema %q, got %q", SchemaTranscriptLoad, out.SchemaVersion)
 	}
-	body := out.Inner.(map[string]any)
-	if body["conversation_id"] != standing.ConversationID {
-		t.Fatalf("want conversation_id %q, got %v", standing.ConversationID, body["conversation_id"])
+	body := out.Inner.(seam.TranscriptPage)
+	if body.ConversationID != standing.ConversationID {
+		t.Fatalf("want conversation_id %q, got %v", standing.ConversationID, body.ConversationID)
 	}
 }
 

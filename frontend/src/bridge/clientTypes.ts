@@ -11,9 +11,10 @@
 import type { FlatEnvelope, Transport } from './transport';
 import type { OperationTracker } from './sequence';
 import type { HostReadyPayload } from './schemas';
-import type { ConversationScope } from './conversationWire';
+import type { ConversationScope } from './conversationInboxClient';
 import type { BindingIntent } from './generated/expectedBinding.gen';
 import type { RefusalCause } from './refusalCause';
+import type { MessageCancelReply, TranscriptPage } from './generated/wireDetail.gen';
 import type { BrowserAnswerForward } from './generated/browserAnswerPrime.gen';
 import type { RouteModelChoice } from './routeModelChoiceClient';
 
@@ -26,10 +27,8 @@ export type HostReady = HostReadyPayload & {
   conversation_generation: number;
 };
 export type Accepted = JsonObject & { operation_id: string; command_id: string; message_id: string };
-export type CancelReply = JsonObject;
-export type TranscriptReply = JsonObject & {
-  conversation_id: string; standing_agent_id: string; head_id: string; generation: number; messages: unknown[];
-};
+export type CancelReply = MessageCancelReply;
+export type TranscriptReply = TranscriptPage;
 /** One gormlin.bridge.error.v1 reply as delivered to subscribeErrors. */
 export type BridgeErrorReply = { schema_version: string; correlation_id: string; payload: JsonObject };
 export type SendInput = {

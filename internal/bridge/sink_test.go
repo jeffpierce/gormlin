@@ -114,9 +114,13 @@ func TestPageSinkPostsAcceptedStreamsAndResultInOrder(t *testing.T) {
 	streamCheck := func(eventType string, sequence float64, delta any) func(*testing.T, any) {
 		return func(t *testing.T, inner any) {
 			t.Helper()
-			view, ok := inner.(map[string]any)
-			if !ok {
-				t.Fatalf("stream payload type = %T, want map[string]any page view", inner)
+			raw, err := json.Marshal(inner)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var view map[string]any
+			if err := json.Unmarshal(raw, &view); err != nil {
+				t.Fatalf("stream payload %T does not encode as an object: %v", inner, err)
 			}
 			if got := view["event_type"]; got != eventType {
 				t.Errorf("event_type = %v, want %v", got, eventType)
