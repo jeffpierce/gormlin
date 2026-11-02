@@ -54,6 +54,8 @@ export interface ComposerProps {
   readonly preferenceReason?: string;
   readonly modelSelectionReady?: boolean;
   readonly onModelChange?: (optionKey: string) => void;
+  /** Saves the selected model as the default for new chats. */
+  readonly onSetModelDefault?: () => void;
   readonly modelOptions?: readonly ComposerModelOption[];
   readonly manualRoutes?: readonly ComposerManualRoute[];
   readonly onManualModelChoice?: (routeId: string, modelId: string, mode: 'ordinary' | 'native_agent') => boolean;

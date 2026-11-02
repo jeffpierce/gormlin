@@ -149,7 +149,7 @@ export function Layout() {
   useComposerEffortEvent(host.client, modelPicker.debug, modelChip, thinking, effort);
   const imageInput = effectiveRouteChoice
     ? { support: imageInputSupport(selectedModel?.capabilities), model: effectiveRouteChoice.vendor_model_id } : undefined;
-  const effortMutation = useEffortChipMutation(host.setConversationEffort, host.activeId ?? '');
+  const effortMutation = useEffortChipMutation(host.setConversationEffort, host.activeId ?? '', announce);
   const transcriptContentRevision = transcriptRevision(host.messages);
   const chatSurface = <ChatSurface {...{
     compact, host, runConversationAction, repository, workflowError, pasteError, setPasteError, announce,

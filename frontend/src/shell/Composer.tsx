@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react';
 import '../primitives/focus';
 import '../primitives/target-size/target-size.css';
 import './a11y.css';
@@ -18,6 +18,8 @@ import { recordDiagnosticMetadata } from '../diagnostic/metadataRing';
 
 export type { ComposerProps, ComposerFocusObservation } from './composerInterface';
 import { clipboardImages, DEFAULT_PLACEHOLDER, imageInputNotes, MAX_TEXTAREA_HEIGHT_PX, type ComposerProps, type ComposerFocusObservation } from './composerInterface';
+
+const INTERRUPT_HINT = 'Enter queues; Ctrl or Cmd+Enter sends now and interrupts.';
 
 export function Composer({
   onSend,
@@ -53,6 +55,7 @@ export function Composer({
   preferredSelection = false,
   preferenceReason = '',
   onModelChange,
+  onSetModelDefault,
   modelOptions,
   manualRoutes,
   onManualModelChoice,
@@ -94,10 +97,16 @@ export function Composer({
   const attachDisabled = noHost || onAttach === undefined || onImageFiles === undefined || !imageImportAvailable;
   const imageNotes = imageInputNotes(imageInput);
   const attachLabel = attachDisabled ? 'File attachments unavailable' : imageNotes ? `Attach file (${imageNotes.attach})` : 'Attach file';
-  function resizeToContent(el: HTMLTextAreaElement): void {
+  const interruptHint = inbox?.busy === true && !stopAction;
+  const interruptHintId = `${idPrefix}-interrupt-hint`;
+  const sendDescribedBy = [sendReason === undefined ? '' : sendReasonId, interruptHint ? interruptHintId : ''].filter(Boolean).join(' ') || undefined;
+  // The draft is also set by the host (Escape restore, edit-and-resend, tab switch), which fires no onChange.
+  useLayoutEffect(() => {
+    const el = textareaRef.current;
+    if (el === null) return;
     el.style.height = 'auto';
     el.style.height = `${Math.min(el.scrollHeight, MAX_TEXTAREA_HEIGHT_PX)}px`;
-  }
+  }, [draft]);
 
   function observeFocus(point: ComposerFocusObservation['point'], pointerType: ComposerFocusObservation['pointer_type'], trusted: boolean): void {
     if (!trusted || onFocusObservation === undefined) return;
@@ -117,8 +126,6 @@ export function Composer({
     if ((trimmed.length === 0 && !hasReadyImage) || noHost || sendDisabled) return;
     onSend(draft, interrupt);
     if (controlledValue === undefined) updateValue('');
-    const el = textareaRef.current;
-    if (el !== null) el.style.height = 'auto';
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
@@ -153,7 +160,7 @@ export function Composer({
   }
 
   const composerSettings = <>
-          {bindings.length > 0 || selectedBindingId !== '' || modelOptions !== undefined ? <BindingChipSelect bindings={bindings} options={modelOptions} selectedBindingId={selectedBindingId} selectedRouteModel={selectedRouteModel} preferredSelection={preferredSelection} preferenceReason={preferenceReason} disabled={noHost || onModelChange === undefined} loading={modelPickerLoading} onFocus={onModelPickerFocus} onChange={onModelChange} onOpenAdmin={onOpenProviderAdmin} /> : <ComposerChipView name="Model" label={modelLabel} showActivity />}
+          {bindings.length > 0 || selectedBindingId !== '' || modelOptions !== undefined ? <BindingChipSelect bindings={bindings} options={modelOptions} selectedBindingId={selectedBindingId} selectedRouteModel={selectedRouteModel} preferredSelection={preferredSelection} preferenceReason={preferenceReason} disabled={noHost || onModelChange === undefined} loading={modelPickerLoading} onFocus={onModelPickerFocus} onChange={onModelChange} onSetDefault={onSetModelDefault} onOpenAdmin={onOpenProviderAdmin} /> : <ComposerChipView name="Model" label={modelLabel} showActivity />}
           <EffortChipSelect level={effortOverride} effective={effortLevel} source={effortSource} options={effortOptions} disabled={noHost || onEffortChange === undefined || effortBusy} errorId={effortError !== null ? effortErrorId : undefined} onChange={onEffortChange} />
           <AccessChip permission={accessTier} defaultTier={accessDefaultTier} disabled={noHost || accessBusy || onAccessTierChange === undefined}
             error={accessError} errorId={accessErrorId} onChange={onAccessTierChange} />
@@ -171,7 +178,7 @@ export function Composer({
             data-context-menu-editable=""
             data-context-menu-composer=""
             aria-label="Message"
-            aria-describedby={sendReason === undefined ? undefined : sendReasonId}
+            aria-describedby={sendDescribedBy}
             placeholder={noHost ? 'No agent host connected.' : placeholder}
             value={draft}
             disabled={noHost}
@@ -183,7 +190,6 @@ export function Composer({
             onChange={(event) => {
               if (!inputProbe.current.changeSeen) { inputProbe.current.changeSeen = true; recordDiagnosticMetadata('composer.change.received', { focused: document.activeElement === event.currentTarget }); }
               updateValue(event.target.value);
-              resizeToContent(event.target);
             }}
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
@@ -210,8 +216,8 @@ export function Composer({
             type="button"
             className="gormlinComposer__iconButton gormlinComposer__send target-size"
             aria-label={stopAction ? 'Stop current chat' : inbox?.busy ? 'Send message to the running agent' : 'Send message'}
-            title={stopAction ? 'Stop' : 'Send'}
-            aria-describedby={sendReason === undefined ? undefined : sendReasonId}
+            title={stopAction ? 'Stop' : interruptHint ? `Send: ${INTERRUPT_HINT}` : 'Send'}
+            aria-describedby={sendDescribedBy}
             disabled={sendDisabled}
             onClick={() => stopAction ? onStop?.() : commitSend()}
           >
@@ -238,6 +244,7 @@ export function Composer({
           {sendReason}
         </span>
       ) : null}
+      {interruptHint ? <span id={interruptHintId} className="gormlin-visually-hidden">{INTERRUPT_HINT}</span> : null}
       {attachDisabled ? (
         <span id={attachReasonId} className="gormlin-visually-hidden">
           Attachments are unavailable in this host state.

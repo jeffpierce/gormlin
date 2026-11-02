@@ -32,6 +32,7 @@ export function useConversationModelChoiceMutations(client: HostClient, current:
       mutate(id, (latest) => ({ ...observedModelChoice(latest, saved),
         selectedBindingId: '', restoredBinding: null, restoredBindingSequence: null,
         modelChoiceEpoch: latest.modelChoiceEpoch + 1 }));
+      announceRef.current?.('polite', `Model: ${choice.vendor_model_id}`);
     }).catch((error: unknown) => {
       const typed = typedErrorOf(error);
       const cause = typed?.code ?? 'untyped_host_error';
