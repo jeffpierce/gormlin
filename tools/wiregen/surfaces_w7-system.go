@@ -9,5 +9,12 @@ func init() {
 			Schemas: []string{"SchemaPermissionGrants", "SchemaPermissionRevoke", "SchemaContainerRuntime", "SchemaContainerRuntimeRefresh"},
 			Open:    []string{"OpaqueID"},
 		},
+		Surface{
+			Name:    "computerUse",
+			Pkg:     seamPkg,
+			Roots:   []string{"ComputerUseRequest", "ComputerUseStatusReply"},
+			Schemas: []string{"SchemaComputerUse"},
+			Open:    []string{"OpaqueID"},
+		},
 	)
 }

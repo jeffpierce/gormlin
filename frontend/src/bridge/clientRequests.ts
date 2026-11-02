@@ -11,7 +11,7 @@ import { contextStatusRequests } from './contextStatusClient';
 import { claudeCodeSetupRequests, type SchemaEvent } from './claudeCodeSetupRequests';
 import { codexInstallRequests } from './codexInstallRequests';
 import { conversationRequests } from './conversationRequests';
-import { computerUseRequests } from './computerUseRequests';
+import { computerUseRequests } from './computerUseClient';
 import { conversationModelChoiceRequests } from './conversationModelChoiceRequests';
 import { conversationWorkspaceRequests } from './conversationWorkspaceClient';
 import { credentialDiscoveryRequests } from './credentialDiscoveryRequests';

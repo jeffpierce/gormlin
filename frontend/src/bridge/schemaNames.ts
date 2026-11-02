@@ -15,7 +15,6 @@ export const Schema = {
   // reply carries the observed post-action state (internal/bridge/route_windowcontrol.go).
   WindowControl: 'gormlin.window.control.v1',
   ShellZoom: 'gormlin.shell.zoom.v1',
-  ComputerUse: 'gormlin.computer-use.v1',
   BrowserControl: 'gormlin.browser.control.v1', RecoveryInspect: 'gormlin.message.recovery.inspect.v1', RecoveryContinue: 'gormlin.message.recovery.continue.v1',
   RecoveryPreview: 'gormlin.message.recovery.preview.v1', RecoveryAdopt: 'gormlin.message.recovery.adopt.v1',
   RecoveryStop: 'gormlin.message.recovery.stop.v1',

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { ComputerUseState } from '../bridge/computerUseWire';
+import type { ComputerUseState } from '../bridge/computerUseClient';
 import './ComputerUseStatus.css';
 
 type Announce = (level: 'polite' | 'assertive', text: string) => void;

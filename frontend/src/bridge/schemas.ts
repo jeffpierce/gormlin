@@ -12,6 +12,7 @@ export type { OperationId, TraceId, CommandId, ConversationId, HeadId, ModelBind
 import { Schema } from './schemaNames';
 import type { HostDiagnosticsReply, HostDiagnosticsRequest } from './hostDiagnosticsWire';
 import { ASK_USER } from './askUserWire';
+import { SchemaComputerUse } from './generated/computerUse.gen';
 import { SchemaPermissionGrants, SchemaPermissionRevoke } from './generated/security.gen';
 import { WEBMCP } from './webmcpWire';
 import { PLAN } from './planWire';
@@ -249,7 +250,7 @@ const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
   Schema.MessageAccepted, Schema.MessageStream, Schema.MessageResult, Schema.MessageError,
   Schema.HostReady, Schema.StartupStatus, Schema.HostDiagnostics, Schema.TranscriptLoad, Schema.ChildResultNavigation, Schema.ChildResultObservation, Schema.ChildResultCaptureRefusals, Schema.MessageCancel, Schema.BridgeError,
   Schema.BrowserState, Schema.BrowserControl, Schema.RecoveryInspect, Schema.RecoveryContinue,
-  Schema.ComputerUse,
+  SchemaComputerUse,
   Schema.RecoveryPreview, Schema.RecoveryAdopt,
   Schema.RecoveryStop,
   Schema.JobsList, Schema.JobsStatus, Schema.JobsOutput, Schema.JobsCancel, Schema.JobsArchive, Schema.JobsUnarchive, Schema.JobsDelete, Schema.JobsArchived,
