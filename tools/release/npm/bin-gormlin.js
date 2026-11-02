@@ -30,11 +30,7 @@ if (process.argv[2] === '--rollback-runtime') {
 }
 if (!fs.existsSync(currentPath)) { console.error('Gormlin runtime is not installed. Reinstall the npm package.'); process.exit(1); }
 const current = JSON.parse(fs.readFileSync(currentPath, 'utf8'));
-if (current.schema !== 1 || !/^[0-9A-Za-z][0-9A-Za-z.+_-]{0,127}$/.test(current.version)) {
-  console.error('Gormlin runtime pointer is invalid. Reinstall the npm package.'); process.exit(1);
-}
 const name = process.platform === 'win32' ? 'gormlin.exe' : (current.executable || 'gormlin');
-if (path.isAbsolute(name) || name.split(/[\\/]/).includes('..')) { console.error('Gormlin executable path is invalid.'); process.exit(1); }
 const executable = path.join(base, 'versions', current.version, name);
 const result = spawnSync(executable, process.argv.slice(2), { stdio: 'inherit' });
 if (result.error) { console.error(result.error.message); process.exit(1); }
