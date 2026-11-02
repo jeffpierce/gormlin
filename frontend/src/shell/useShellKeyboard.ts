@@ -19,10 +19,11 @@ interface ShellKeyboardOptions {
   usage: ReturnType<typeof useUsageDialog>;
   conversationPickerRef: { current: ConversationWorkflowControlsHandle | null };
   usageModalOpen: ReturnType<typeof useShellState>['usageModalOpen'];
+  openQuickActions: () => void;
 }
 
 export function useShellKeyboard({ enabled, announce, driving, browser, focus, navigation, usage,
-  conversationPickerRef, usageModalOpen }: ShellKeyboardOptions) {
+  conversationPickerRef, usageModalOpen, openQuickActions }: ShellKeyboardOptions) {
   const focusBrowserChatbar = useBrowserChatbarFocus(() => navigation.openStage('browser'));
   useKeyboardMap({
     enabled,
@@ -40,6 +41,7 @@ export function useShellKeyboard({ enabled, announce, driving, browser, focus, n
     openBrowser: focusBrowserChatbar,
     openJobs: () => navigation.openStage('jobs'),
     openUsage: usage.open,
+    openQuickActions,
     openSearch: () => conversationPickerRef.current?.openSearch(),
     openPicker: () => conversationPickerRef.current?.openSearch(),
     closeModal: usageModalOpen ? usage.close : undefined,

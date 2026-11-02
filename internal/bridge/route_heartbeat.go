@@ -66,6 +66,7 @@ func heartbeatRequest(ctx context.Context, env Envelope, deps Deps) (any, error)
 		Limit      int                           `json:"limit,omitempty"`
 		Create     *seam.HeartbeatScheduleCreate `json:"create,omitempty"`
 		Update     *seam.HeartbeatScheduleUpdate `json:"update,omitempty"`
+		Delete     *seam.HeartbeatScheduleDelete `json:"delete,omitempty"`
 		Release    *seam.HeartbeatReleaseCommand `json:"release,omitempty"`
 	}
 	if err := continuityDecode(env, &request); err != nil {
@@ -97,6 +98,11 @@ func heartbeatRequest(ctx context.Context, env Envelope, deps Deps) (any, error)
 			result, err = deps.Heartbeats.ResumeAll(ctx, endpoint)
 		}
 		body["result"] = result
+		return body, err
+	}
+	if request.Action == "delete" && request.Delete != nil && request.Create == nil && request.Update == nil && request.Release == nil {
+		err = deps.Heartbeats.Delete(ctx, endpoint, *request.Delete)
+		body["command_id"], body["schedule_id"] = request.Delete.CommandID, request.Delete.ScheduleID
 		return body, err
 	}
 	var schedule seam.HeartbeatSchedule

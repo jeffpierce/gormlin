@@ -18,9 +18,6 @@ const EVENTS: readonly { kind: AlertEventKind; label: string }[] = [
   { kind: 'tokens:ceiling_reached', label: 'A request ceiling was reached' },
   { kind: 'dag:task_failed', label: 'A task failed' },
   { kind: 'dag:completed', label: 'A job finished' },
-  { kind: 'dag:parked', label: 'A job parked with a verdict' },
-  { kind: 'roster:frame', label: 'A watched agent’s frame reports an error' },
-  { kind: 'tokens:summary', label: 'Cache writes spiked without a rise in calls' },
   { kind: 'tokens:budget', label: 'A conversation reached 80% or 100% of its token budget' },
 ];
 const CHANNELS: readonly { key: AlertChannel; label: string }[] = [

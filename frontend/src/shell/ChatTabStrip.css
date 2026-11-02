@@ -26,7 +26,8 @@
 }
 
 .chat-tab-strip__items { display: flex; gap: 2px; flex: 1; min-width: 0; align-self: stretch; align-items: end; }
-.chat-tab-strip__item { position: relative; flex: 0 0 auto; height: 44px; }
+.chat-tab-strip__item { position: relative; flex: 0 0 auto; min-width: 130px; height: 44px; }
+.chat-tab-strip__item[data-selected='true'] { min-width: 196px; }
 .chat-tab-strip__tab {
   position: relative; display: flex; align-items: center; gap: 7px; width: 100%; height: 44px;
   padding: 0 9px; border: 0; border-radius: 7px 7px 0 0; background: var(--color-chat-tab);

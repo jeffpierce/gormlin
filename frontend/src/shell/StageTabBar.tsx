@@ -1,7 +1,9 @@
 import type { ReactElement, ReactNode } from 'react';
 import { useEffect, useRef } from 'react';
+import type { AlertBadge } from '../bridge/alertsWire';
 import { useRovingTabIndex } from '../primitives/focus';
 import '../primitives/target-size/target-size.css';
+import { StageTabBadge, boardBadgeText } from './StageTabBadge';
 import './Stage.css';
 
 /**
@@ -40,6 +42,8 @@ export interface StageTabBarProps {
    */
   onNaturalWidth?: (px: number) => void;
   toolbar?: ReactNode;
+  /** Compact (surface) strip only: the alerts badge, shown on the Board tab so a parked ceiling or hold is visible from Chat. */
+  boardBadge?: AlertBadge;
 }
 
 // Keep Admin in the roving sequence at every width. Removing it from the
@@ -133,6 +137,7 @@ export function StageTabBar({
   density = 'aaa',
   onNaturalWidth,
   toolbar,
+  boardBadge,
 }: StageTabBarProps): ReactElement {
   const surfaceOrder: readonly StageTab[] = ['board', 'jobs', 'browser', 'teams', 'admin'];
   const order: readonly SurfaceTab[] = [...(chatTab === undefined ? [] : ['chat' as const]), ...(variant === 'surface' ? surfaceOrder : TAB_ORDER)];
@@ -214,6 +219,7 @@ export function StageTabBar({
               >
                 <span className="stage-tab__icon">{ICONS[tab]}</span>
                 <span className="stage-tab__label">{TAB_LABEL[tab]}</span>
+                {tab === 'board' && variant === 'surface' ? <StageTabBadge badge={boardBadgeText(boardBadge)} /> : null}
               </button>
             </div>
           );

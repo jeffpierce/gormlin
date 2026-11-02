@@ -18,6 +18,8 @@ export interface KeyboardMapCallbacks {
   openUsage?: () => void;
   openPicker?: () => void;
   openSearch?: () => void;
+  /** Ctrl/Cmd+Shift+P. Ctrl+K stays on conversation search. */
+  openQuickActions?: () => void;
 }
 
 function call(callback: (() => void) | undefined): boolean {
@@ -37,6 +39,11 @@ export function useKeyboardMap(callbacks: KeyboardMapCallbacks = {}): void {
       const current = callbacksRef.current;
       if (current.enabled === false) return;
       const ctrl = event.ctrlKey || event.metaKey;
+      if (ctrl && event.shiftKey && !event.altKey && event.key.toLowerCase() === 'p' && current.openQuickActions !== undefined) {
+        event.preventDefault();
+        current.openQuickActions();
+        return;
+      }
       if (ctrl && !event.altKey && !event.shiftKey) {
         const actions: Record<string, (() => void) | undefined> = {
           '1': current.focusChat,

@@ -12,6 +12,7 @@ import { BoardAgentLane, boardState } from './BoardTaskLane';
 import type { BoardLaneDismissalController } from './useBoardLaneDismissal';
 import type { DAGTaskActions } from './useDAGTaskActions';
 import { usePolicyParks } from './usePolicyParks';
+import { BoardSummaryCards } from './BoardSummaryCards';
 import { PolicyParkCards } from './PolicyParkCard';
 import type { RulingBannerState } from './useRulingBanner';
 import './BoardSurface.css';
@@ -31,11 +32,13 @@ export interface BoardSurfaceProps {
   /** Conversations mid-turn right now, from the shell's host work observation. */
   readonly operations?: readonly ActiveConversationWork[];
   readonly catalog?: readonly ConversationCatalogEntry[];
+  /** The usage strip's Today spend text. */
+  readonly spendToday?: string | number;
 }
 
 const taskTitle = (task: DAGTaskSnapshot): string => task.spec.title || task.spec.key;
 
-export function BoardSurface({ active, plane, client, onOpenConversation, onOpenJobs, dismissal, taskActions, observationBody, runEvidence, policyParkFocusId, rulingBannerState, operations = [], catalog = [] }: BoardSurfaceProps) {
+export function BoardSurface({ active, plane, client, onOpenConversation, onOpenJobs, dismissal, taskActions, observationBody, runEvidence, policyParkFocusId, rulingBannerState, operations = [], catalog = [], spendToday }: BoardSurfaceProps) {
   const [detailOpen, setDetailOpen] = useState(false);
   const policyParks = usePolicyParks(client, active);
   const { snapshot } = plane;
@@ -44,6 +47,7 @@ export function BoardSurface({ active, plane, client, onOpenConversation, onOpen
   const progress = run?.progress;
   const runStatus = run ? boardState(run.state) : undefined;
   const work = useBoardWork({ client, active, operations, catalog, runs: snapshot?.runs ?? [], refreshRuns: () => { void plane.refresh(); } });
+  const rulings = rulingBannerState.observed && policyParks.page ? rulingBannerState.count + policyParks.page.total : undefined;
   useEffect(() => { if (plane.selectedHold) setDetailOpen(true); }, [plane.selectedHold]);
   const selectRun = (runId: string) => { plane.selectRun(runId); setDetailOpen(true); };
   const agents = snapshot?.agents ?? [];
@@ -63,6 +67,7 @@ export function BoardSurface({ active, plane, client, onOpenConversation, onOpen
     {run && !snapshot?.runs.some((item) => item.run_id === run.run_id) && <option value={run.run_id}>{run.title || run.run_id} · {run.state}</option>}
   </select></label>;
   return <section className="boardSurface" aria-label="Board control plane">
+    <BoardSummaryCards active={work.active} recent={work.recent} rulings={rulings} spendToday={spendToday} />
     <DAGHolds client={client} runId={plane.selectedRunId || undefined} active={active} focusTaskId={plane.selectedTaskId} focusAttemptId={selectedTask?.current_attempt_id ?? null} focusHold={plane.selectedHold}
       projection={snapshot} onRefreshProjection={() => { void plane.refresh(); }} projectionLoading={plane.loading} projectionError={plane.error} globalRulings={rulingBannerState}
       initiallyExpanded holdView={plane.holdView} rulingInbox={<PolicyParkCards controller={policyParks} focusParkId={policyParkFocusId} active={active} />}

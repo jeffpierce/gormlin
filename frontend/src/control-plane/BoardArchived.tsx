@@ -3,7 +3,7 @@ import type { ArchivedJob } from '../bridge/jobFilesWire';
 import type { useArchivedJobs } from './useArchivedJobs';
 
 type Archived = ReturnType<typeof useArchivedJobs>;
-const KIND_WORD: Readonly<Record<string, string>> = { command: 'Command job', dag: 'DAG run', goal: 'Goal', child: 'Child agent' };
+const KIND_WORD: Readonly<Record<string, string>> = { command: 'Command job', dag: 'Job run', goal: 'Goal', child: 'Child agent' };
 
 function ArchivedRow({ job, archived }: { job: ArchivedJob; archived: Archived }) {
   const [confirming, setConfirming] = useState(false);

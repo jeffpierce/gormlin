@@ -3,6 +3,7 @@ package heartbeat
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -51,6 +52,33 @@ func (s *Store) Create(_ context.Context, principal seam.OpaqueID, cmd seam.Hear
 	}
 	s.log.Info("heartbeat.schedule_created", "schedule_id", item.ScheduleID, "agent_id", item.StandingAgentID, "interval_seconds", item.IntervalSeconds, "cron", item.Cron, "next_due_at", item.NextDueAt, "zone", time.Local.String(), "enabled", item.Enabled, "cron", item.Cron, "interval_seconds", item.IntervalSeconds, "next_due_at", item.NextDueAt, "zone", time.Local.String(), "command_id", cmd.CommandID)
 	return *item, nil
+}
+
+// Delete removes a schedule. Its in-memory occurrences stay: a wake already
+// admitted for it must still validate its producer and finish.
+func (s *Store) Delete(_ context.Context, principal seam.OpaqueID, cmd seam.HeartbeatScheduleDelete) error {
+	if err := s.valid(); err != nil || !validID(principal) || !validID(cmd.ScheduleID) {
+		return errors.New("heartbeat: delete identity is invalid")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.loadLocked(); err != nil {
+		return err
+	}
+	item, err := s.scheduleLocked(string(principal), string(cmd.ScheduleID))
+	if err != nil {
+		return err
+	}
+	if item.Revision != cmd.ExpectedRevision {
+		return fmt.Errorf("heartbeat: schedule %q is at revision %d, not the %d you saw", cmd.ScheduleID, item.Revision, cmd.ExpectedRevision)
+	}
+	delete(s.schedules, string(cmd.ScheduleID))
+	if err = s.persistLocked(); err != nil {
+		s.schedules[string(cmd.ScheduleID)] = item
+		return err
+	}
+	s.log.Info("heartbeat.schedule_deleted", "schedule_id", cmd.ScheduleID, "revision", item.Revision, "command_id", cmd.CommandID)
+	return nil
 }
 
 func (s *Store) Update(_ context.Context, principal seam.OpaqueID, cmd seam.HeartbeatScheduleUpdate) (out seam.HeartbeatSchedule, err error) {

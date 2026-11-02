@@ -24,6 +24,8 @@ type HeartbeatControl interface {
 	PrepareExisting(context.Context, SurfaceEndpoint, OpaqueID) (HeartbeatPrepared, error)
 	Create(context.Context, SurfaceEndpoint, HeartbeatScheduleCreate) (HeartbeatSchedule, error)
 	Update(context.Context, SurfaceEndpoint, HeartbeatScheduleUpdate) (HeartbeatSchedule, error)
+	// Delete removes the schedule. An occurrence already admitted keeps running.
+	Delete(context.Context, SurfaceEndpoint, HeartbeatScheduleDelete) error
 	List(context.Context, SurfaceEndpoint, string, int) (HeartbeatSchedulePage, error)
 	Occurrences(context.Context, SurfaceEndpoint, OpaqueID, string, int) (HeartbeatOccurrencePage, error)
 	// PauseAll disables every enabled schedule and marks it paused_by=pause_all;
