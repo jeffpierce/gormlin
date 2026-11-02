@@ -11,7 +11,7 @@ import (
 // SchemaConversationBranch copies a conversation's committed history through
 // a chosen exchange into a new conversation (Branch, edit-and-resend and
 // rewind in the shell). It is a catalog command like Duplicate.
-const SchemaConversationBranch = "gormlin.conversation.branch.v1"
+const SchemaConversationBranch = seam.SchemaConversationBranch
 
 // branchTimeout replaces the 5 s catalog budget for this one command: a long
 // history is one synced transcript append plus a few rows per exchange.

@@ -1,4 +1,4 @@
-import type { ConversationBranchReceipt } from '../bridge/conversationBranchRequests';
+import type { ConversationBranchReceipt } from '../bridge/generated/conversationBranch.gen';
 import type { OmittedParts } from './TranscriptMessageActions';
 
 function size(bytes: number): string {

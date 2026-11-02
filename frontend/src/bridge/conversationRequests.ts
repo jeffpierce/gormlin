@@ -2,7 +2,7 @@ import { Schema } from './schemas';
 import { conversationContinuityRequests } from './conversationContinuityClient';
 import { conversationInboxRequests } from './conversationInboxRequests';
 import { conversationNoticeRequests } from './conversationNoticeClient';
-import { conversationBranchRequests } from './conversationBranchRequests';
+import { conversationBranchRequests } from './conversationBranchClient';
 import { conversationArchiveRequests } from './conversationArchiveClient';
 import { agentLifecycleRequests } from './agentLifecycleRequests';
 import type {
