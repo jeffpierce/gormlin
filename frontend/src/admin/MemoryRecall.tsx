@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { PalaceRecallClient } from '../bridge/palaceRecallRequests';
-import { PALACE_RECALL_MAX_QUERY_BYTES, type PalaceRecallGateReason, type PalaceRecallPage } from '../bridge/palaceRecallWire';
+import type { PalaceRecallClient } from '../bridge/palaceRecallClient';
+import { PALACE_RECALL_MAX_QUERY_BYTES } from '../bridge/palaceConstants';
+import type { PalaceRecallGate as PalaceRecallGateReason, PalaceRecallPage } from '../bridge/generated/palace.gen';
 import { displayMemoryDate, displayMemoryWriter, type MemoryBankController } from './useMemoryBankController';
 import { StatusIndicator } from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';

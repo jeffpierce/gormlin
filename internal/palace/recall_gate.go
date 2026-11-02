@@ -44,13 +44,13 @@ const (
 // keeps the producer's names while leaving one declaration of the bytes, which is
 // what docs/claude-code-palace-2f-result-2026-09-22.md records as open here.
 const (
-	RelevanceReasonPassedDenseFloor  = seam.PalaceRecallGatePassedDenseFloor
-	RelevanceReasonPassedBM25FFloor  = seam.PalaceRecallGatePassedBM25FFloor
-	RelevanceReasonPassedExactAnchor = seam.PalaceRecallGatePassedExactAnchor
+	RelevanceReasonPassedDenseFloor  = string(seam.PalaceRecallGatePassedDenseFloor)
+	RelevanceReasonPassedBM25FFloor  = string(seam.PalaceRecallGatePassedBM25FFloor)
+	RelevanceReasonPassedExactAnchor = string(seam.PalaceRecallGatePassedExactAnchor)
 
-	RelevanceReasonRejectedEmpty       = seam.PalaceRecallGateRejectedEmpty
-	RelevanceReasonRejectedAllArmsWeak = seam.PalaceRecallGateRejectedAllArmsWeak
-	RelevanceReasonRejectedAmbiguous   = seam.PalaceRecallGateRejectedAmbiguous
+	RelevanceReasonRejectedEmpty       = string(seam.PalaceRecallGateRejectedEmpty)
+	RelevanceReasonRejectedAllArmsWeak = string(seam.PalaceRecallGateRejectedAllArmsWeak)
+	RelevanceReasonRejectedAmbiguous   = string(seam.PalaceRecallGateRejectedAmbiguous)
 )
 
 // RelevanceGateDecision records the decision for one fused candidate. ID is
@@ -77,7 +77,7 @@ type RelevanceGateResult struct {
 func DecideRelevance(candidate FusedCandidate) RelevanceGateDecision {
 	decision := RelevanceGateDecision{
 		ID:         relevanceCandidateID(candidate),
-		ReasonCode: RelevanceReasonRejectedAllArmsWeak,
+		ReasonCode: string(RelevanceReasonRejectedAllArmsWeak),
 	}
 
 	trace := candidate.Trace
@@ -87,21 +87,21 @@ func DecideRelevance(candidate FusedCandidate) RelevanceGateDecision {
 
 	if trace.Anchor != nil || trace.AnchorRank > 0 || trace.AnchorKind != "" {
 		decision.Accepted = true
-		decision.ReasonCode = RelevanceReasonPassedExactAnchor
+		decision.ReasonCode = string(RelevanceReasonPassedExactAnchor)
 		return decision
 	}
 
 	if dense, present := relevanceDenseRawCosine(trace); present &&
 		relevanceAtLeast(dense, RelevanceDenseFloor) {
 		decision.Accepted = true
-		decision.ReasonCode = RelevanceReasonPassedDenseFloor
+		decision.ReasonCode = string(RelevanceReasonPassedDenseFloor)
 		return decision
 	}
 
 	if lexical, present := relevanceBM25FScore(trace); present &&
 		relevanceAtLeast(lexical, RelevanceBM25FFloor) {
 		decision.Accepted = true
-		decision.ReasonCode = RelevanceReasonPassedBM25FFloor
+		decision.ReasonCode = string(RelevanceReasonPassedBM25FFloor)
 		return decision
 	}
 
@@ -114,7 +114,7 @@ func DecideRelevance(candidate FusedCandidate) RelevanceGateDecision {
 // evidence is ambiguous and the gate returns an honest empty set.
 func GateFusedCandidates(candidates []FusedCandidate) RelevanceGateResult {
 	if len(candidates) == 0 {
-		return RelevanceGateResult{ReasonCode: RelevanceReasonRejectedEmpty}
+		return RelevanceGateResult{ReasonCode: string(RelevanceReasonRejectedEmpty)}
 	}
 
 	decisions := make([]RelevanceGateDecision, len(candidates))
@@ -146,12 +146,12 @@ func GateFusedCandidates(candidates []FusedCandidate) RelevanceGateResult {
 		for i := range decisions {
 			if decisions[i].Accepted {
 				decisions[i].Accepted = false
-				decisions[i].ReasonCode = RelevanceReasonRejectedAmbiguous
+				decisions[i].ReasonCode = string(RelevanceReasonRejectedAmbiguous)
 			}
 		}
 		return RelevanceGateResult{
 			Decisions:  decisions,
-			ReasonCode: RelevanceReasonRejectedAmbiguous,
+			ReasonCode: string(RelevanceReasonRejectedAmbiguous),
 		}
 	}
 
@@ -164,7 +164,7 @@ func GateFusedCandidates(candidates []FusedCandidate) RelevanceGateResult {
 		accepted = append(accepted, candidates[i])
 		if reason == RelevanceReasonRejectedAllArmsWeak ||
 			decision.ReasonCode == RelevanceReasonPassedExactAnchor {
-			reason = decision.ReasonCode
+			reason = string(seam.PalaceRecallGate(decision.ReasonCode))
 		}
 	}
 	if len(accepted) == 0 {
@@ -173,7 +173,7 @@ func GateFusedCandidates(candidates []FusedCandidate) RelevanceGateResult {
 	return RelevanceGateResult{
 		Candidates: accepted,
 		Decisions:  decisions,
-		ReasonCode: reason,
+		ReasonCode: string(reason),
 	}
 }
 

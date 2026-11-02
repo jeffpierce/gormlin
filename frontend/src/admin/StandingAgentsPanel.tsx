@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { ConfigView, StandingAgentDefinition } from '../bridge/requestPolicyWire';
-import type { PalaceMemory } from '../bridge/palaceWire';
+import type { PalaceMemory } from '../bridge/generated/palace.gen';
 import type { ProviderTopologyObservation } from './providerTopologyObservation';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
@@ -11,7 +11,7 @@ import { BLANK_RUNTIME, readAgentRuntime, runtimeProblem, type AgentRuntimeDraft
 import type { RetiredAgent } from '../bridge/agentLifecycleRequests';
 import { listAgentEntries } from './agentEntryList';
 import { StandingAgentRuntime } from './StandingAgentRuntime';
-import type { PalaceMemorySummary } from '../bridge/palaceWire';
+import type { PalaceMemorySummary } from '../bridge/generated/palace.gen';
 import './standingAgents.css';
 
 interface EntryDraft { readonly memory: PalaceMemory | null; readonly number: string; readonly text: string }

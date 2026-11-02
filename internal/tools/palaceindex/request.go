@@ -115,7 +115,7 @@ func (p request) start() seam.PalaceIndexStart {
 	if p.Mode != nil {
 		mode = *p.Mode
 	}
-	return seam.PalaceIndexStart{CommandID: *p.CommandID, Database: p.Database, Archive: archive, Mode: mode}
+	return seam.PalaceIndexStart{CommandID: *p.CommandID, Database: p.Database, Archive: seam.PalaceArchive(archive), Mode: seam.PalaceIndexMode(mode)}
 }
 
 func (p request) query() seam.PalaceIndexQuery {
@@ -146,7 +146,7 @@ func (p request) coverage() seam.PalaceIndexCoverageQuery {
 }
 
 func (p request) control() seam.PalaceIndexControl {
-	return seam.PalaceIndexControl{CommandID: *p.CommandID, Database: p.Database, RunID: *p.RunID, ExpectedAttempt: *p.ExpectedAttempt, Action: p.Action}
+	return seam.PalaceIndexControl{CommandID: *p.CommandID, Database: p.Database, RunID: *p.RunID, ExpectedAttempt: *p.ExpectedAttempt, Action: seam.PalaceIndexAction(p.Action)}
 }
 
 func invalid(message string) error {

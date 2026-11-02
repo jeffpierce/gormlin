@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { PalaceGraphClient, GraphDirection, GraphMemory, GraphPage } from '../bridge/palaceGraphRequests';
+import type { PalaceGraphClient } from '../bridge/palaceGraphClient';
+import type { PalaceGraphDirection as GraphDirection, PalaceGraphMemory as GraphMemory, PalaceGraphPage as GraphPage } from '../bridge/generated/palace.gen';
 import { displayMemoryDate, type MemoryBankController } from './useMemoryBankController';
 import { MemoryRelationshipEditor } from './MemoryRelationshipEditor';
 import type { MemoryGraphMutationController } from './useMemoryGraphMutationController';

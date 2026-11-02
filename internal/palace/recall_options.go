@@ -111,7 +111,7 @@ func recallNormalize(opts seam.RecallOptions) (recallNormalized, error) {
 	default:
 		return out, projectionRefused("The recall archive filter is not one of active, archived or all.", "recall_archive_invalid")
 	}
-	out.Filter = RecallPoolFilter{Archive: archive}
+	out.Filter = RecallPoolFilter{Archive: string(archive)}
 
 	if opts.GraphTopN < 0 {
 		return out, projectionRefused("The recall graph seed count cannot be negative.", "recall_graph_top_n_invalid")

@@ -13,9 +13,9 @@ import (
 )
 
 const (
-	SchemaPalaceIndexStart   = "gormlin.palace.index.start.v1"
-	SchemaPalaceIndexStatus  = "gormlin.palace.index.status.v1"
-	SchemaPalaceIndexControl = "gormlin.palace.index.control.v1"
+	SchemaPalaceIndexStart   = seam.SchemaPalaceIndexStart
+	SchemaPalaceIndexStatus  = seam.SchemaPalaceIndexStatus
+	SchemaPalaceIndexControl = seam.SchemaPalaceIndexControl
 )
 
 func init() {
@@ -84,7 +84,7 @@ func (r *Router) routePalaceIndex(env Envelope, deps Deps, log *slog.Logger) {
 			r.replyError(env, code, err.Error(), log)
 			return
 		}
-		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, body)
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, body)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {

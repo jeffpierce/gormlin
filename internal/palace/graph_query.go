@@ -54,25 +54,25 @@ func (s *Store) QueryGraph(ctx context.Context, in seam.PalaceGraphQuery) (seam.
 	}
 	engine, err := s.readExistingEngineLocked(in.Database)
 	if err != nil {
-		s.graphDiagnostic(in, direction, 0, "unavailable", err.Error(), time.Since(started))
+		s.graphDiagnostic(in, string(direction), 0, "unavailable", err.Error(), time.Since(started))
 		return seam.PalaceGraphPage{}, graphError(seam.CodeRouteUnavailable, seam.PhaseRouting, seam.RetryExplicitPolicyOnly, "The named Palace database is unavailable.", "snapshot_unavailable")
 	}
 	root := engine.Memories[in.MemoryID]
 	if root == nil || root.ID != in.MemoryID {
-		s.graphDiagnostic(in, direction, 0, "missing", "memory_missing", time.Since(started))
+		s.graphDiagnostic(in, string(direction), 0, "missing", "memory_missing", time.Since(started))
 		return seam.PalaceGraphPage{}, graphError(seam.CodeGenerationStale, seam.PhaseValidation, seam.RetryExplicitPolicyOnly, "The selected Palace memory is unavailable.", "memory_missing")
 	}
 	if err := validGraphMemory(*root); err != nil {
-		s.graphDiagnostic(in, direction, 0, "malformed", "root_memory_invalid", time.Since(started))
+		s.graphDiagnostic(in, string(direction), 0, "malformed", "root_memory_invalid", time.Since(started))
 		return seam.PalaceGraphPage{}, graphError(seam.CodeRouteUnavailable, seam.PhaseReconciliation, seam.RetryReconcileFirst, "The named Palace snapshot contains an invalid memory.", "snapshot_malformed")
 	}
 
-	edges, err := collectGraphEdges(ctx, engine, in.MemoryID, direction)
+	edges, err := collectGraphEdges(ctx, engine, in.MemoryID, string(direction))
 	if err != nil {
 		if ctxErr := contextErr(ctx); ctxErr != nil {
 			return seam.PalaceGraphPage{}, ctxErr
 		}
-		s.graphDiagnostic(in, direction, 0, "malformed", err.Error(), time.Since(started))
+		s.graphDiagnostic(in, string(direction), 0, "malformed", err.Error(), time.Since(started))
 		return seam.PalaceGraphPage{}, graphError(seam.CodeRouteUnavailable, seam.PhaseReconciliation, seam.RetryReconcileFirst, "The named Palace snapshot contains an invalid relationship.", "snapshot_malformed")
 	}
 	sort.SliceStable(edges, func(i, j int) bool { return graphEdgeLess(edges[i], edges[j]) })
@@ -89,13 +89,13 @@ func (s *Store) QueryGraph(ctx context.Context, in seam.PalaceGraphQuery) (seam.
 	for _, edge := range edges[start:end] {
 		wire, err := s.graphEdgeWire(engine, edge)
 		if err != nil {
-			s.graphDiagnostic(in, direction, total, "malformed", err.Error(), time.Since(started))
+			s.graphDiagnostic(in, string(direction), total, "malformed", err.Error(), time.Since(started))
 			return seam.PalaceGraphPage{}, graphError(seam.CodeRouteUnavailable, seam.PhaseReconciliation, seam.RetryReconcileFirst, "The named Palace snapshot contains an invalid relationship endpoint.", "snapshot_malformed")
 		}
 		out = append(out, wire)
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	s.graphDiagnostic(in, direction, total, "success", "", time.Since(started))
+	s.graphDiagnostic(in, string(direction), total, "success", "", time.Since(started))
 	return seam.PalaceGraphPage{Database: in.Database, Memory: s.graphMemoryWire(*root), GraphRevision: engine.GraphRevision, Direction: direction,
 		Edges: out, Total: total, Offset: in.Offset, Limit: limit, ObservedAt: now}, nil
 }

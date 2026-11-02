@@ -28,8 +28,8 @@ func indexRunWireAt(run indexRun, offset int) seam.PalaceIndexRun {
 	for _, issue := range issues[start:end] {
 		out = append(out, seam.PalaceIndexIssue{MemoryID: issue.MemoryID, State: issue.State, Code: issue.Code, Message: issue.Message})
 	}
-	return seam.PalaceIndexRun{RunID: run.RunID, Database: run.Database, Revision: run.Revision, Attempt: run.Attempt, State: run.State,
-		Mode: run.Mode, Archive: run.Archive, Profile: run.Profile, CreatedAt: run.CreatedAt, UpdatedAt: run.UpdatedAt,
+	return seam.PalaceIndexRun{RunID: run.RunID, Database: run.Database, Revision: run.Revision, Attempt: run.Attempt, State: seam.PalaceIndexState(run.State),
+		Mode: seam.PalaceIndexMode(run.Mode), Archive: seam.PalaceArchive(run.Archive), Profile: run.Profile, CreatedAt: run.CreatedAt, UpdatedAt: run.UpdatedAt,
 		Total: run.Total, Pending: run.Pending, Succeeded: run.Succeeded, Failed: run.Failed, Stale: run.Stale,
 		CurrentMemoryID: run.CurrentMemoryID, LastError: run.LastError, IssueTotal: len(issues), IssueOffset: offset, Issues: out}
 }

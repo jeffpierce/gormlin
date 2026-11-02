@@ -83,7 +83,7 @@ func (p request) search() seam.PalaceSemanticQuery {
 	if p.Limit != nil {
 		limit = *p.Limit
 	}
-	return seam.PalaceSemanticQuery{Database: p.Database, Text: *p.Text, Archive: archive, Limit: limit}
+	return seam.PalaceSemanticQuery{Database: p.Database, Text: *p.Text, Archive: seam.PalaceArchive(archive), Limit: limit}
 }
 
 func invalid(message string) error {

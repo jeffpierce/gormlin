@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { PalaceSemanticEmbedCommand, PalaceSemanticEmbedReceipt, PalaceSemanticPage } from '../bridge/palaceSemanticWire';
+import type { PalaceEmbedRequest as PalaceSemanticEmbedCommand, PalaceEmbedReceipt as PalaceSemanticEmbedReceipt, PalaceSemanticPage } from '../bridge/generated/palace.gen';
 import type { MemoryBankController } from './useMemoryBankController';
 
 export interface MemorySemanticController {

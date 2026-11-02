@@ -9,11 +9,11 @@ type PalaceGraphService interface {
 }
 
 type PalaceGraphQuery struct {
-	Database  string `json:"database"`
-	MemoryID  int64  `json:"memory_id"`
-	Direction string `json:"direction"`
-	Offset    int    `json:"offset"`
-	Limit     int    `json:"limit"`
+	Database  string               `json:"database"`
+	MemoryID  int64                `json:"memory_id"`
+	Direction PalaceGraphDirection `json:"direction"`
+	Offset    int                  `json:"offset"`
+	Limit     int                  `json:"limit"`
 }
 
 type PalaceGraphMemory struct {
@@ -41,13 +41,13 @@ type PalaceGraphEdge struct {
 }
 
 type PalaceGraphPage struct {
-	Database      string            `json:"database"`
-	Memory        PalaceGraphMemory `json:"memory"`
-	GraphRevision uint64            `json:"graph_revision"`
-	Direction     string            `json:"direction"`
-	Edges         []PalaceGraphEdge `json:"edges"`
-	Total         int               `json:"total"`
-	Offset        int               `json:"offset"`
-	Limit         int               `json:"limit"`
-	ObservedAt    string            `json:"observed_at"`
+	Database      string               `json:"database"`
+	Memory        PalaceGraphMemory    `json:"memory"`
+	GraphRevision uint64               `json:"graph_revision"`
+	Direction     PalaceGraphDirection `json:"direction"`
+	Edges         []PalaceGraphEdge    `json:"edges"`
+	Total         int                  `json:"total"`
+	Offset        int                  `json:"offset"`
+	Limit         int                  `json:"limit"`
+	ObservedAt    string               `json:"observed_at"`
 }

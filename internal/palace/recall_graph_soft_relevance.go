@@ -59,7 +59,7 @@ const (
 // here, which is where their one declaration belongs.
 const (
 	SoftRelRuleExactAnchor        = seam.PalaceRecallGatePassedExactAnchor
-	SoftRelRuleDenseFloor         = seam.PalaceRecallGatePassedDenseFloor
+	SoftRelRuleDenseFloor         = string(seam.PalaceRecallGatePassedDenseFloor)
 	SoftRelRuleBM25FFloor         = seam.PalaceRecallGatePassedBM25FFloor
 	SoftRelRuleNoQueryEvidence    = "rejected_no_query_evidence"
 	SoftRelRuleBelowQueryFloor    = "rejected_below_query_floor"
@@ -237,7 +237,7 @@ func softrelEvaluateEvidence(candidate FusedCandidate) (bool, SoftRelEvidence, s
 	if trace.Anchor != nil || trace.AnchorRank > 0 || trace.AnchorKind != "" {
 		evidence.ExactAnchor = true
 		evidence.Sources = append(evidence.Sources, "exact_anchor")
-		return true, evidence, SoftRelRuleExactAnchor, SoftRelThresholdExactAnchor
+		return true, evidence, string(SoftRelRuleExactAnchor), SoftRelThresholdExactAnchor
 	}
 
 	if dense, present := relevanceDenseRawCosine(trace); present {
@@ -245,7 +245,7 @@ func softrelEvaluateEvidence(candidate FusedCandidate) (bool, SoftRelEvidence, s
 		evidence.DenseRawCosine = dense
 		evidence.Sources = append(evidence.Sources, "dense_raw_cosine")
 		if relevanceAtLeast(dense, RelevanceDenseFloor) {
-			return true, evidence, SoftRelRuleDenseFloor, SoftRelThresholdDenseFloor
+			return true, evidence, string(SoftRelRuleDenseFloor), SoftRelThresholdDenseFloor
 		}
 	}
 
@@ -254,7 +254,7 @@ func softrelEvaluateEvidence(candidate FusedCandidate) (bool, SoftRelEvidence, s
 		evidence.BM25FScore = lexical
 		evidence.Sources = append(evidence.Sources, "bm25f_raw_score")
 		if relevanceAtLeast(lexical, RelevanceBM25FFloor) {
-			return true, evidence, SoftRelRuleBM25FFloor, SoftRelThresholdBM25FFloor
+			return true, evidence, string(SoftRelRuleBM25FFloor), SoftRelThresholdBM25FFloor
 		}
 	}
 

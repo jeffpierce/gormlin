@@ -29,11 +29,7 @@ import type { BillingReportPage } from '../usage/billingWire';
 import type { UsageHistoryReply as UsageHistoryPayload } from '../usage/usageHistoryWire';
 import type { DAGHoldMutation } from './dagWire';
 import type { LiveControlReply } from './liveControlWire';
-import { PALACE_SEMANTIC_EMBED, PALACE_SEMANTIC_SEARCH } from './palaceSemanticWire';
-import { PALACE_INDEX_START, PALACE_INDEX_STATUS, PALACE_INDEX_CONTROL } from './palaceIndexWire';
-export const PALACE_MEMORY_QUERY = 'gormlin.palace.memory.query.v1';
-export const PALACE_MEMORY_GET = 'gormlin.palace.memory.get.v1';
-export const PALACE_MEMORY_MUTATE = 'gormlin.palace.memory.mutate.v1';
+import { SchemaPalaceIndexControl, SchemaPalaceIndexStart, SchemaPalaceIndexStatus, SchemaPalaceMemoryGet, SchemaPalaceMemoryMutate, SchemaPalaceMemoryQuery, SchemaPalaceSemanticEmbed, SchemaPalaceSemanticSearch } from './generated/palace.gen';
 export { Schema, type SchemaValue } from './schemaNames';
 /** Stable errors from the message, bridge and conversation seams. */
 export type ErrorCode =
@@ -279,7 +275,7 @@ const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
   Schema.CredentialDiscovery, Schema.SourceModels, Schema.NativeFilePick,
   Schema.CodexInstall, Schema.ClaudeCodeInstall, Schema.ClaudeCodeSignIn,
   Schema.PalaceDatabases, Schema.PalaceDatabaseCreate, Schema.PalaceRecent, Schema.PalaceSet,
-  PALACE_MEMORY_QUERY, PALACE_MEMORY_GET, PALACE_MEMORY_MUTATE, Schema.PalaceGraphQuery, Schema.PalaceGraphMutate, PALACE_SEMANTIC_EMBED, PALACE_SEMANTIC_SEARCH, PALACE_INDEX_START, PALACE_INDEX_STATUS, PALACE_INDEX_CONTROL,
+  SchemaPalaceMemoryQuery, SchemaPalaceMemoryGet, SchemaPalaceMemoryMutate, Schema.PalaceGraphQuery, Schema.PalaceGraphMutate, SchemaPalaceSemanticEmbed, SchemaPalaceSemanticSearch, SchemaPalaceIndexStart, SchemaPalaceIndexStatus, SchemaPalaceIndexControl,
   Schema.PalaceRecallQuery,
   // Right-click menu clipboard requests and Browser-page outcomes arrive as host events.
   Schema.ClipboardRequest, Schema.ClipboardOutcome, Schema.ShellContextMenuCommand, Schema.ShellContextMenuNotice,

@@ -32,7 +32,7 @@ import { onboardingAPIKeyRequests } from './onboardingAPIKeyRequests';
 import { onboardingLocalRequests } from './onboardingLocalRequests';
 import { onboardingWorkspaceRequests } from './onboardingWorkspaceRequests';
 import { orphanRecoveryRequests } from './orphanRecoveryRequests';
-import { palaceRequests } from './palaceRequests';
+import { palaceRequests } from './palaceClient';
 import { providerAdminRequests } from './providerAdminRequests';
 import { providerModelsRequests } from './providerModelsRequests';
 import { providerAccountRequests } from './providerAccountRequests';

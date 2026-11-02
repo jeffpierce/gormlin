@@ -15,7 +15,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-const SchemaPalaceGraphMutate = "gormlin.palace.graph.mutate.v1"
+const SchemaPalaceGraphMutate = seam.SchemaPalaceGraphMutate
 
 func init() {
 	schemaTable[KindCommand][SchemaPalaceGraphMutate] = struct{}{}
@@ -82,7 +82,7 @@ func (r *Router) routePalaceGraphMutation(env Envelope, deps Deps, log *slog.Log
 		}
 		log.Info("bridge: Palace graph mutation completed", "database", receipt.Database, "command_id", receipt.CommandID,
 			"action", receipt.Action, "source_id", receipt.SourceID, "target_id", receipt.TargetID, "graph_revision", receipt.GraphRevision)
-		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, receipt)
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, receipt)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {

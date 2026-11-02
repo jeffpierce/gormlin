@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { GraphPage } from '../bridge/palaceGraphRequests';
+import type { PalaceGraphPage as GraphPage } from '../bridge/generated/palace.gen';
 import type { MemoryBankController } from './useMemoryBankController';
 import type { MemoryGraphMutationController } from './useMemoryGraphMutationController';
 

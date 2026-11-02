@@ -56,13 +56,13 @@ const (
 // stage's own names for these same six values; that file is the gate's owner and
 // keeps them, and this is the wire vocabulary its consumers read.
 const (
-	PalaceRecallGatePassedDenseFloor  = "passed_dense_floor"
-	PalaceRecallGatePassedBM25FFloor  = "passed_bm25f_floor"
-	PalaceRecallGatePassedExactAnchor = "passed_exact_anchor"
+	PalaceRecallGatePassedDenseFloor  PalaceRecallGate = "passed_dense_floor"
+	PalaceRecallGatePassedBM25FFloor  PalaceRecallGate = "passed_bm25f_floor"
+	PalaceRecallGatePassedExactAnchor PalaceRecallGate = "passed_exact_anchor"
 
-	PalaceRecallGateRejectedEmpty       = "rejected_empty"
-	PalaceRecallGateRejectedAllArmsWeak = "rejected_all_arms_weak"
-	PalaceRecallGateRejectedAmbiguous   = "rejected_ambiguous"
+	PalaceRecallGateRejectedEmpty       PalaceRecallGate = "rejected_empty"
+	PalaceRecallGateRejectedAllArmsWeak PalaceRecallGate = "rejected_all_arms_weak"
+	PalaceRecallGateRejectedAmbiguous   PalaceRecallGate = "rejected_ambiguous"
 )
 
 // PalaceRecallArmOfGateReason maps a published gate decision to the arm that
@@ -74,7 +74,7 @@ const (
 // lexical — internal/palace/recall_gate.go's DecideRelevance, mirrored on the
 // whiff path at internal/palace/whiff_arm_evidence.go:89-100), reached by
 // reading the decision rather than re-testing a floor.
-func PalaceRecallArmOfGateReason(reason string) string {
+func PalaceRecallArmOfGateReason(reason PalaceRecallGate) string {
 	switch reason {
 	case PalaceRecallGatePassedExactAnchor:
 		return PalaceRecallArmAnchor

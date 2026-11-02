@@ -14,7 +14,7 @@ import (
 
 // Catalog enumeration remains a query; this is the only bridge command that
 // creates a Palace database. The Store owns validation and persistence.
-const SchemaPalaceDatabaseCreate = "gormlin.palace.database.create.v1"
+const SchemaPalaceDatabaseCreate = seam.SchemaPalaceDatabaseCreate
 
 func init() {
 	schemaTable[KindCommand][SchemaPalaceDatabaseCreate] = struct{}{}
@@ -60,7 +60,7 @@ func (r *Router) routePalaceDatabaseCreate(env Envelope, deps Deps, log *slog.Lo
 		log.Info("bridge: Palace database creation completed", "schema", env.SchemaVersion,
 			"correlation_id", env.CorrelationID, "command_id", receipt.CommandID,
 			"database", receipt.Database.Name, "saved_at", receipt.SavedAt)
-		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, receipt)
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, receipt)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {

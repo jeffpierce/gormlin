@@ -79,7 +79,7 @@ func (s *Store) MutateGraph(ctx context.Context, in seam.PalaceGraphMutation) (s
 	}
 	candidate.GraphRevision = nextRevision
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	receipt := graphMutationReceipt{CommandID: in.CommandID, Database: in.Database, Action: in.Action, SourceID: in.SourceID, TargetID: in.TargetID, RelationType: in.RelationType, Bidirectional: in.Bidirectional, Added: added, Removed: removed, GraphRevision: nextRevision, SavedAt: now, Writer: stampPtr(writer)}
+	receipt := graphMutationReceipt{CommandID: in.CommandID, Database: in.Database, Action: string(in.Action), SourceID: in.SourceID, TargetID: in.TargetID, RelationType: in.RelationType, Bidirectional: in.Bidirectional, Added: added, Removed: removed, GraphRevision: nextRevision, SavedAt: now, Writer: stampPtr(writer)}
 	if err := contextErr(ctx); err != nil {
 		return seam.PalaceGraphReceipt{}, err
 	}
@@ -90,7 +90,7 @@ func (s *Store) MutateGraph(ctx context.Context, in seam.PalaceGraphMutation) (s
 		return seam.PalaceGraphReceipt{}, graphError(seam.CodeCommitConflict, seam.PhaseCommit, seam.RetryReconcileFirst, "The graph change could not be persisted.", "snapshot_save_failed")
 	}
 	s.graphMutationDiagnostic(in, nextRevision, added, removed, "applied", "snapshot_persisted")
-	s.writerDecision("graph_"+in.Action, in.Database, in.CommandID, writer)
+	s.writerDecision("graph_"+string(in.Action), in.Database, in.CommandID, writer)
 	return s.graphReceiptWire(receipt), nil
 }
 
@@ -180,7 +180,7 @@ func removeGraphMutationRows(index map[int64][]*Edge, keys map[graphMutationPair
 }
 
 func (s *Store) graphReceiptWire(in graphMutationReceipt) seam.PalaceGraphReceipt {
-	return seam.PalaceGraphReceipt{CommandID: in.CommandID, Database: in.Database, Action: in.Action, SourceID: in.SourceID, TargetID: in.TargetID, RelationType: in.RelationType, Bidirectional: in.Bidirectional, Added: int(in.Added), Removed: int(in.Removed), GraphRevision: in.GraphRevision, SavedAt: in.SavedAt, WrittenBy: s.writtenBy(in.Writer)}
+	return seam.PalaceGraphReceipt{CommandID: in.CommandID, Database: in.Database, Action: seam.PalaceGraphAction(in.Action), SourceID: in.SourceID, TargetID: in.TargetID, RelationType: in.RelationType, Bidirectional: in.Bidirectional, Added: int(in.Added), Removed: int(in.Removed), GraphRevision: in.GraphRevision, SavedAt: in.SavedAt, WrittenBy: s.writtenBy(in.Writer)}
 }
 
 func (s *Store) graphMutationDiagnostic(in seam.PalaceGraphMutation, result uint64, added, removed int64, outcome, cause string) {
