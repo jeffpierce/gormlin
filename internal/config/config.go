@@ -49,8 +49,8 @@ type Config struct {
 	// 2026-10-27). The field stays only so older saved revisions still load;
 	// nothing enumerates agents from it. Use Authority.ListStandingAgents.
 	StandingAgentRevisions map[string]uint64
-	// DefaultPermissionTier is the Admin General tier for new turns. Empty
-	// legacy snapshots normalize to full in validateSnapshot.
+	// DefaultPermissionTier is the Admin General tier for new turns; a fresh data
+	// root seeds full from PathDefaults.
 	DefaultPermissionTier seam.PermissionTier `json:"DefaultPermissionTier,omitempty"`
 	// ConversationPermissionTiers stores explicit per-conversation choices.
 	ConversationPermissionTiers map[string]seam.PermissionTier `json:"ConversationPermissionTiers,omitempty"`
@@ -188,7 +188,6 @@ func Defaults() Config {
 	cfg.BrowserSidebarWidth = defaultBrowserSidebarWidth
 	cfg.LoggingLevel = defaultLoggingLevel
 	cfg.LoggingRetentionBudgetBytes = defaultLoggingRetentionBudgetBytes
-	cfg.DefaultPermissionTier = seam.PermissionTierFull
 	cfg.SessionMode = defaultSessionMode
 	cfg.MaxTokens = defaultMaxTokens
 	cfg.ThinkingLevel = defaultThinkingLevel

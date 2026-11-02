@@ -39,7 +39,7 @@ func PathDefaults() Config {
 		LoggingRetentionBudgetBytes: defaultLoggingRetentionBudgetBytes,
 		BrowserSearchURLPrefix:      defaultBrowserSearchURLPrefix, BrowserSidebarWidth: defaultBrowserSidebarWidth,
 		MaxTokens: defaultMaxTokens, ThinkingLevel: defaultThinkingLevel, Temperature: defaultTemperature,
-		ContextCompaction: &contextCompaction}
+		DefaultPermissionTier: seam.PermissionTierFull, ContextCompaction: &contextCompaction}
 }
 
 func freshEmptyProviderSeed(seed Config) Config {
