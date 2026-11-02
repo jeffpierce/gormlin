@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { HeartbeatCreate, HeartbeatUpdate, HeartbeatSchedule, HeartbeatOccurrence, HeartbeatRelease } from '../bridge/heartbeatWire';
+import type { HeartbeatScheduleCreate, HeartbeatScheduleUpdate, HeartbeatSchedule, HeartbeatOccurrence, HeartbeatReleaseCommand } from '../bridge/generated/heartbeat.gen';
 import { HeartbeatPauseAll } from './HeartbeatPauseAll';
 import { HeartbeatDelete } from './HeartbeatDelete';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
@@ -12,8 +12,8 @@ import { HeartbeatTimingFields } from './HeartbeatTimingFields';
 import { timingFromForm, timingKindOf, timingLabel, type TimingKind } from './heartbeatTiming';
 import './heartbeat.css';
 
-type Pending = { readonly action: 'create'; readonly command: HeartbeatCreate } | { readonly action: 'update'; readonly command: HeartbeatUpdate }
-  | { readonly action: 'release'; readonly command: HeartbeatRelease; readonly scheduleID: string };
+type Pending = { readonly action: 'create'; readonly command: HeartbeatScheduleCreate } | { readonly action: 'update'; readonly command: HeartbeatScheduleUpdate }
+  | { readonly action: 'release'; readonly command: HeartbeatReleaseCommand; readonly scheduleID: string };
 const message = (v: unknown) => v instanceof Error ? v.message : v && typeof v === 'object' && 'message' in v ? String(v.message) : 'The host could not confirm the heartbeat request.';
 const codeOf = (v: unknown): string | undefined => v && typeof v === 'object' && 'code' in v && typeof (v as { code?: unknown }).code === 'string' ? (v as { code: string }).code : undefined;
 const definitiveCodes = new Set(['ERR-BINDING-MISSING', 'ERR-BINDING-AMBIGUOUS', 'ERR-MODEL-SELECTION-HOLD', 'ERR-CONFIG-INVALID', 'ERR-CONFIG-STALE', 'ERR-AGENT-DISABLED', 'ERR-AGENT-UNAVAILABLE', 'ERR-CONVERSATION-MISSING', 'ERR-STANDING-ROUTE-STALE', 'ERR-ATTACHMENT-STALE', 'ERR-GENERATION-STALE', 'ERR-PROTOCOL-UNQUALIFIED']);
@@ -69,7 +69,7 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
   const mutationEpoch = useRef(0);
   const mutationInFlight = useRef(false);
   const mutationView = useRef<{ readonly client: HostClient; readonly agentID: string } | null>(null);
-  const unansweredCreate = useRef<{ readonly client: HostClient; readonly agentID: string; readonly intentKey: string; readonly command: HeartbeatCreate } | null>(null);
+  const unansweredCreate = useRef<{ readonly client: HostClient; readonly agentID: string; readonly intentKey: string; readonly command: HeartbeatScheduleCreate } | null>(null);
   const observationInFlight = useRef(false);
   const queuedHistory = useRef<string | null>(null);
   const historyRef = useRef(history);
@@ -194,7 +194,7 @@ export function HeartbeatPanel({ client, agentID }: { readonly client: HostClien
       if (!current()) return;
       if (editing && (prepared.destination.conversation_id !== editing.destination.conversation_id || prepared.destination.standing_agent_id !== ownerAgent)) throw new Error('The saved heartbeat target could not be confirmed.');
       const provenance = editing?.route_model ? { route_model: editing.route_model } : editing?.binding ? { binding: editing.binding } : {};
-      const command: HeartbeatCreate = { ...provenance, command_id: crypto.randomUUID(), standing_agent_id: ownerAgent,
+      const command: HeartbeatScheduleCreate = { ...provenance, command_id: crypto.randomUUID(), standing_agent_id: ownerAgent,
         destination: prepared.destination, expected_config_revision: prepared.config_revision,
         ...timing, prompt: { blocks: [{ type: 'text', text: prompt }] }, enabled,
         first_due_at: new Date(Date.now() + ('interval_seconds' in timing ? timing.interval_seconds * 1000 : 0)).toISOString() };

@@ -1,46 +1,15 @@
-/** One download of this run, as the host publishes it. total_bytes is -1 when unknown. */
-export interface BrowserDownloadPayload {
-  readonly id: number; readonly name: string; readonly path: string;
-  readonly state: 'awaiting_save_as' | 'in_progress' | 'complete' | 'cancelled' | 'interrupted';
-  readonly received_bytes: number; readonly total_bytes: number;
-  readonly cancellable: boolean; readonly paused: boolean; readonly interrupt_reason: number;
-}
+import type { BrowserControlEvent, BrowserDownload } from './browserClient';
 
-/** The active tab's find-in-page result; active is the 1-based current match, 0 when none. */
-export interface BrowserFindPayload { readonly query: string; readonly count: number; readonly active: number; readonly done: boolean }
-
-/** The download and find fields of a control command, present only when given. */
-export function chromeOptionsWire(options?: { readonly download_id?: number; readonly query?: string; readonly forward?: boolean; readonly find_next?: boolean; readonly origin?: string; readonly permission?: string }): Record<string, number | string | boolean> {
-  const wire: Record<string, number | string | boolean> = {};
-  if (options?.origin !== undefined) wire.origin = options.origin;
-  if (options?.permission !== undefined) wire.permission = options.permission;
-  if (options?.download_id !== undefined) wire.download_id = options.download_id;
-  if (options?.query !== undefined) wire.query = options.query;
-  if (options?.forward !== undefined) wire.forward = options.forward;
-  if (options?.find_next !== undefined) wire.find_next = options.find_next;
-  return wire;
-}
-
-const STATES = ['awaiting_save_as', 'in_progress', 'complete', 'cancelled', 'interrupted'];
-
-function record(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
-
-export function readDownloads(value: unknown): BrowserDownloadPayload[] {
-  if (!Array.isArray(value)) return [];
-  return value.filter(record).filter((d) => Number.isInteger(d.id) && typeof d.name === 'string' && STATES.includes(d.state as string)
-    && typeof d.received_bytes === 'number' && typeof d.total_bytes === 'number' && typeof d.cancellable === 'boolean').map((d) => ({
-    id: d.id as number, name: d.name as string, path: typeof d.path === 'string' ? d.path : '',
-    state: d.state as BrowserDownloadPayload['state'], received_bytes: d.received_bytes as number, total_bytes: d.total_bytes as number,
-    cancellable: d.cancellable as boolean, paused: d.paused === true, interrupt_reason: typeof d.interrupt_reason === 'number' ? d.interrupt_reason : 0,
-  }));
-}
-
-export function readFind(value: unknown): BrowserFindPayload | null {
-  if (!record(value) || typeof value.query !== 'string' || !Number.isInteger(value.count) || !Number.isInteger(value.active)
-    || typeof value.done !== 'boolean') return null;
-  return { query: value.query, count: value.count as number, active: value.active as number, done: value.done };
+/** The download, find and page-access fields of a control command, present only when given. */
+export function chromeOptionsWire(options?: Pick<BrowserControlEvent, 'download_id' | 'query' | 'forward' | 'find_next' | 'origin' | 'permission'>): Pick<BrowserControlEvent, 'download_id' | 'query' | 'forward' | 'find_next' | 'origin' | 'permission'> {
+  return {
+    ...(options?.origin === undefined ? {} : { origin: options.origin }),
+    ...(options?.permission === undefined ? {} : { permission: options.permission }),
+    ...(options?.download_id === undefined ? {} : { download_id: options.download_id }),
+    ...(options?.query === undefined ? {} : { query: options.query }),
+    ...(options?.forward === undefined ? {} : { forward: options.forward }),
+    ...(options?.find_next === undefined ? {} : { find_next: options.find_next }),
+  };
 }
 
 export function formatBytes(bytes: number): string {
@@ -53,7 +22,7 @@ export function formatBytes(bytes: number): string {
 }
 
 /** Plain-words status for a row: progress while running, the outcome after. */
-export function downloadStatus(d: BrowserDownloadPayload): string {
+export function downloadStatus(d: BrowserDownload): string {
   switch (d.state) {
     case 'awaiting_save_as': return 'Choosing where to save';
     case 'in_progress': {

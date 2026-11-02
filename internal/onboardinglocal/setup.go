@@ -131,13 +131,13 @@ func (m *Manager) setupMetadata(endpoint, model string, revision uint64, obs ins
 	if scope == "external" {
 		obs.state, obs.available, cause = "not_applicable", false, ""
 	}
-	return &seam.LocalModelSetupState{Platform: obs.platform, EndpointScope: scope, InstallState: obs.state,
+	return &seam.LocalModelSetupState{Platform: seam.LocalModelPlatform(obs.platform), EndpointScope: seam.LocalModelEndpointScope(scope), InstallState: seam.LocalModelInstallState(obs.state),
 		DaemonState: "pending", EmbeddingState: "pending", ConfiguredModel: model, Cause: cause,
 		MinimumOS: obs.minimumOS, AppPath: obs.appPath, InstallAvailable: scope == "local" && obs.available,
 		InstallEffects: append([]string(nil), obs.effects...)}
 }
 
-func embeddingPresence(models []seam.LocalModel, target string) (string, string) {
+func embeddingPresence(models []seam.LocalModel, target string) (seam.LocalModelEmbeddingState, string) {
 	if present, digest := embeddingPresent(models, target); present {
 		return "present", digest
 	}

@@ -1,4 +1,4 @@
-import type { TeamsRuntimeObservation } from '../bridge/teamsWire';
+import type { TeamsRuntimeObservation } from '../bridge/teamsClient';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { stateFor, type StateKind } from '../state-vocab';
 

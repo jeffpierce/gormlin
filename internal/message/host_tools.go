@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -30,9 +31,12 @@ func hostToolsControl(dispatchCtx context.Context, registry *tools.Registry, log
 		allowed[definition.Name] = struct{}{}
 	}
 
-	acceptedOperatorWait := func(name string) bool {
+	// subject is "tool" or "tool.action": a family action can wait on the
+	// operator (dag.task_hold) while its sibling actions never do.
+	acceptedOperatorWait := func(subject string) bool {
+		name, _, _ := strings.Cut(subject, ".")
 		_, accepted := allowed[name]
-		return accepted && waitForOperator != nil && waitForOperator(name)
+		return accepted && waitForOperator != nil && waitForOperator(subject)
 	}
 	return &seam.HostToolControl{
 		Definitions:     definitions,

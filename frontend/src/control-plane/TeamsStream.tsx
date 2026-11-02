@@ -1,6 +1,6 @@
 import type { HostClient } from '../bridge/client';
-import type { DAGAttemptSnapshot, DAGLogEntry, DAGResultRef, DAGRunSnapshot, DAGTaskSnapshot } from '../bridge/dagWire';
-import type { TeamsDelivery, TeamsMember, TeamsMessage } from '../bridge/teamsWire';
+import type { DAGAttemptSnapshot, DAGLogEntry, DAGResultRef, DAGRunSnapshot, DAGTaskSnapshot } from '../bridge/generated/dag.gen';
+import type { TeamsDelivery, TeamsMember, TeamsMessage } from '../bridge/teamsClient';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { stateFor, type StateKind } from '../state-vocab';
 import { ChildResultProse } from './ChildResultProse';

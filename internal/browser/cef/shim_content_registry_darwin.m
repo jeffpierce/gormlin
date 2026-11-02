@@ -1,7 +1,7 @@
 //go:build darwin
 
 #import <AppKit/AppKit.h>
-#include "shim_presentation_mac.h"
+#include "shim_mac_page_window.h"
 
 static uint64_t next_incarnation;
 
@@ -40,14 +40,15 @@ void shim_mac_content_forget(int handle) {
   shim_mac_content_t* r = shim_mac_content_get(handle);
   if (r == NULL) return;
   shim_mac_cursor_remove(r);
-  NSView* container = (NSView*)r->container;
-  r->container = r->page = NULL;
+  /* The page window outlives the record until on_window_destroyed; it must
+   * not stay attached to the shell or ordered in. */
+  shim_mac_page_detach(r, "detach_forget");
+  r->container = r->page = r->window = NULL;
+  r->pw = NULL;
   free(r->holes);
   free(r->label);
   shim_slot_get(handle)->mac_content = NULL;
   free(r);
-  [container removeFromSuperview];
-  [container release];
 }
 
 int shim_mac_content_visible(void) {

@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import type { DAGRunSummary } from '../bridge/dagWire';
+import type { DAGRunSummary } from '../bridge/generated/dag.gen';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import '../primitives/target-size/target-size.css';
 import type { ControlPlane } from './useControlPlane';

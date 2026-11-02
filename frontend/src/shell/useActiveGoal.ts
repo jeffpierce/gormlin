@@ -1,0 +1,64 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { HostClient } from '../bridge/client';
+import type { ConversationCoordinate } from '../bridge/generated/conversation.gen';
+import type { GoalAction, GoalView } from '../bridge/generated/goals.gen';
+import { goalIsLive, goalTargets } from '../goals/goalSummary';
+
+/** Re-read cadence while an operation is live; the read also follows every transcript change. */
+const LIVE_REFRESH_MS = 3000;
+
+export interface ActiveGoal {
+  /** The conversation's newest goal that is not completed or stopped, or null when it has none. */
+  readonly goal: GoalView | null;
+  readonly busy: boolean;
+  readonly error: string | null;
+  readonly refresh: () => void;
+  readonly control: (action: Extract<GoalAction, 'pause' | 'resume' | 'stop'>) => void;
+}
+
+/**
+ * The conversation's active goal, read from the goal owner (goals persist in
+ * the host, so a restart shows the same goal and step states). A failed
+ * background read keeps the last observed goal; "no goal" is not an error and
+ * renders nothing.
+ */
+export function useActiveGoal(client: HostClient, ready: boolean, coordinate: ConversationCoordinate | null, revision: string, live: boolean): ActiveGoal {
+  const conversationId = coordinate?.conversation_id;
+  const standingAgentId = coordinate?.standing_agent_id;
+  const [loaded, setLoaded] = useState<{ readonly id: string | undefined; readonly goal: GoalView | null }>({ id: conversationId, goal: null });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const epoch = useRef(0);
+  const refresh = useCallback(async () => {
+    if (!ready || !conversationId || !standingAgentId) return;
+    const mine = epoch.current;
+    try {
+      const reply = await client.readGoals({ conversation_id: conversationId, standing_agent_id: standingAgentId },
+        { allPages: true, thisConversation: true, excludeCompleted: true, projection: 'current' });
+      const mineNow = reply.goals.filter((goal) => goalIsLive(goal) && goalTargets(goal, conversationId));
+      mineNow.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+      if (epoch.current === mine) setLoaded({ id: conversationId, goal: mineNow[0] ?? null });
+    } catch {
+      // A failed background read keeps the last observed goal; the bridge already logged the cause.
+    }
+  }, [client, ready, conversationId, standingAgentId]);
+  useEffect(() => { epoch.current += 1; setError(null); }, [conversationId]);
+  useEffect(() => { void refresh(); }, [refresh, revision]);
+  useEffect(() => {
+    if (!live) return undefined;
+    const timer = window.setInterval(() => { void refresh(); }, LIVE_REFRESH_MS);
+    return () => window.clearInterval(timer);
+  }, [live, refresh]);
+
+  const goal = loaded.id === conversationId ? loaded.goal : null;
+  const control = useCallback((action: Extract<GoalAction, 'pause' | 'resume' | 'stop'>) => {
+    if (!goal || !conversationId || !standingAgentId) return;
+    setBusy(true); setError(null);
+    void client.applyGoal({ conversation_id: conversationId, standing_agent_id: standingAgentId },
+      { schema_version: 'gormlin.goals.apply.v1', command_id: globalThis.crypto.randomUUID(), action, goal_id: goal.goal_id, goal_revision: goal.revision })
+      .then((outcome) => { if (outcome.follow_up_failure) setError(`Saved; follow-up failed: ${outcome.follow_up_failure.cause}`); return refresh(); })
+      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : 'The goal change could not be saved.'))
+      .finally(() => setBusy(false));
+  }, [client, goal, conversationId, standingAgentId, refresh]);
+  return useMemo(() => ({ goal, busy, error, refresh: () => { void refresh(); }, control }), [goal, busy, error, refresh, control]);
+}

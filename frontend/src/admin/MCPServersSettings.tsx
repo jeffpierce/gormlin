@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { MCPServerPatch, MCPServerView } from '../bridge/requestPolicyWire';
-import type { MCPCatalogPage, MCPServerState } from '../bridge/mcpClientWire';
+import type { MCPServerPatch, MCPServerView } from '../bridge/configClient';
+import type { MCPCatalogView as MCPCatalogPage, MCPServerState } from '../bridge/mcpClient';
 import { adminErrorText } from './adminErrorText';
 import './MCPServersSettings.css';
 
@@ -135,7 +135,7 @@ export function MCPServersSettings({ client }: { readonly client: HostClient }) 
             <p className="mcpServers__help">{row.sandbox?.mode === 'container' ? 'Runs in the image you name (pull it first) with the working directory mounted.' : 'The server may write where it keeps its own state; Gormlin’s data folder stays unreadable to it.'}</p>
             <label className="mcpServers__wide">Arguments, one argv entry per line<textarea disabled={rowLocked} rows={3} value={row.argumentsText} onChange={(event) => change({ argumentsText: event.target.value })} /></label>
             <label className="mcpServers__wide">Environment source, target variable=host variable<textarea disabled={rowLocked} rows={3} value={row.environmentFromText} onChange={(event) => change({ environmentFromText: event.target.value })} placeholder="NODE_ENV=NODE_ENV" /></label>
-            <p className="mcpServers__help">Literal environment keys preserved: {row.environment_keys.length ? row.environment_keys.join(', ') : 'none'}. Values are never returned to this editor.</p>
+            <p className="mcpServers__help">Literal environment keys preserved: {(row.environment_keys ?? []).length ? (row.environment_keys ?? []).join(', ') : 'none'}. Values are never returned to this editor.</p>
           </> : <>
             <label className="mcpServers__wide">HTTP URL<input disabled={rowLocked} value={row.url ?? ''} onChange={(event) => change({ url: event.target.value, urlEdited: true })} />{row.url_redacted && <span className="mcpServers__help">Credentials, query, and fragment are hidden. The saved URL stays unchanged until you edit this field.</span>}</label>
             <label className="mcpServers__wide">Header source, header name=host variable<textarea disabled={rowLocked} rows={3} value={row.headersText} onChange={(event) => change({ headersText: event.target.value })} placeholder="Authorization=REMOTE_AUTH" /></label>

@@ -1,20 +1,22 @@
-import type { ConversationCatalogEntry } from '../bridge/conversationWire';
-import type { DAGRunSummary } from '../bridge/dagWire';
-import type { ActiveConversationWork } from '../bridge/globalWorkRequests';
-import type { HeartbeatOccurrence, HeartbeatSchedule } from '../bridge/heartbeatWire';
-import type { JobRecord } from '../bridge/jobsWire';
-import type { WorkerRosterRow } from '../bridge/workerRosterWire';
+import type { ConversationCatalogEntry } from '../bridge/generated/conversation.gen';
+import type { DAGRunSummary } from '../bridge/generated/dag.gen';
+import type { ActiveWorkItem } from '../bridge/generated/globalWork.gen';
+import type { HeartbeatOccurrence, HeartbeatSchedule } from '../bridge/generated/heartbeat.gen';
+import type { JobRecord } from '../bridge/generated/jobs.gen';
+import type { WorkerRosterRow } from '../bridge/workerRosterClient';
 import { stateFor, type PresentationState } from '../state-vocab';
+import type { BoardGoal } from './boardGoals';
 
 /** What a Board row is, shown as a small label under the name. */
-export type BoardKind = 'main' | 'tab' | 'child' | 'dag-worker' | 'dag-run' | 'command' | 'heartbeat';
-export const KIND_LABEL: Record<BoardKind, string> = { main: 'Main', tab: 'Tab', child: 'Child agent', 'dag-worker': 'Job worker', 'dag-run': 'Job run', command: 'Command job', heartbeat: 'Heartbeat' };
+export type BoardKind = 'main' | 'tab' | 'child' | 'dag-worker' | 'dag-run' | 'command' | 'heartbeat' | 'goal';
+export const KIND_LABEL: Record<BoardKind, string> = { main: 'Main', tab: 'Tab', child: 'Child agent', 'dag-worker': 'Job worker', 'dag-run': 'Job run', command: 'Command job', heartbeat: 'Heartbeat', goal: 'Goal' };
 
 /** How a row is stopped: the existing request for its kind, or the stated reason there is none. */
 export type BoardStop = { readonly kind: 'conversation'; readonly operationId: string }
   | { readonly kind: 'child'; readonly row: WorkerRosterRow }
   | { readonly kind: 'dag-run'; readonly run: DAGRunSummary }
   | { readonly kind: 'command'; readonly job: JobRecord }
+  | { readonly kind: 'goal'; readonly goal: BoardGoal }
   | { readonly kind: 'none'; readonly reason: string };
 
 export interface BoardRow {
@@ -33,6 +35,8 @@ export interface BoardRow {
   readonly runId?: string;
   /** The job file this row is backed by; absent for rows with none (conversations, heartbeats, DAG workers). */
   readonly jobId?: string;
+  /** Set on goal rows: the goal's steps, Jobs and identity. */
+  readonly goal?: BoardGoal;
   readonly stop: BoardStop;
 }
 
@@ -57,7 +61,7 @@ export function opState(state: string): Shown {
   }
 }
 
-export function conversationRows(ops: readonly ActiveConversationWork[], catalog: readonly ConversationCatalogEntry[], claimed: ReadonlySet<string>): BoardRow[] {
+export function conversationRows(ops: readonly ActiveWorkItem[], catalog: readonly ConversationCatalogEntry[], claimed: ReadonlySet<string>): BoardRow[] {
   return ops.filter((op) => !claimed.has(op.operation_id)).map((op) => {
     const entry = catalog.find((item) => item.conversation_id === op.conversation_id);
     const main = entry?.is_current_main === true;

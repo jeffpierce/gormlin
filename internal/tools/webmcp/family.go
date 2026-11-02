@@ -65,7 +65,7 @@ func Register(registry *tools.Registry, family *Family) error {
 	case family == nil || family.Host == nil:
 		return errors.New("webmcp family: host service is required")
 	}
-	registry.RegisterRich(FamilyDefinition(), family.Dispatch)
+	registry.MustMountFamily(tools.BrowserFamily, tools.Member{Prefix: "webmcp_", Def: FamilyDefinition(), Handler: family.Dispatch})
 	return nil
 }
 

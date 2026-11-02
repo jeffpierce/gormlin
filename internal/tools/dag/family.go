@@ -54,7 +54,7 @@ func Handler(cfg Config) tools.RichHandler {
 			reply, err = cfg.Reports.LogWorkerReport(ctx, actor, strings.TrimPrefix(p.Action, "log_"), p.Text)
 		default:
 			reply, err = cfg.Control.ControlDAG(ctx, seam.DAGTaskCommand{Endpoint: cfg.Endpoint, CommandID: commandID(actor),
-				Action: p.Action, RunID: p.RunID, TaskID: p.TaskID, ExpectedAttemptID: p.ExpectedAttemptID, ExpectedRunRevision: p.ExpectedRunRevision})
+				Action: seam.DAGTaskAction(p.Action), RunID: p.RunID, TaskID: p.TaskID, ExpectedAttemptID: p.ExpectedAttemptID, ExpectedRunRevision: p.ExpectedRunRevision})
 		}
 		if err != nil {
 			return tools.ToolResult{}, err

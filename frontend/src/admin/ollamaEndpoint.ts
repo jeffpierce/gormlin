@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { DiscoveredCredentialSource } from '../bridge/credentialDiscoveryWire';
+import type { DiscoveredCredentialSource } from '../bridge/generated/providers.gen';
 import type { RouteScreen } from '../onboarding/providerRouteScreen';
 import type { ProviderRouteId } from '../providers/providerRoutes';
 import { stateFor } from '../state-vocab';

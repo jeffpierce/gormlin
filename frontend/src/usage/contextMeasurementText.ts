@@ -1,4 +1,4 @@
-import type { ContextWindowMeasurement } from './usageWire';
+import type { ContextWindowMeasurement } from '../bridge/generated/usage.gen';
 
 const unmeasuredReasons: Readonly<Record<string, string>> = {
   conversation_not_selected: 'No conversation is selected.',

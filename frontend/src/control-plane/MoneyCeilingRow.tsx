@@ -1,5 +1,5 @@
 import type { AlertMoneyCeiling, AlertCeiling } from '../bridge/generated/alerts.gen';
-import { compareMoneyDecimals, isFiniteMoneyDecimal } from '../bridge/moneyPolicyWire';
+import { compareMoneyDecimals, isFiniteMoneyDecimal } from '../bridge/moneyDecimal';
 import { StatusIndicator } from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
 

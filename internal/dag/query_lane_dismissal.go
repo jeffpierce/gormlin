@@ -24,7 +24,7 @@ func (s *Store) laneDismissal(ctx context.Context, principal seam.OpaqueID, run 
 		if task.Spec.StandingAgentID != agent.StandingAgentID {
 			continue
 		}
-		part := laneActivityPart{taskID: string(task.TaskID), taskState: task.State, attemptID: string(task.CurrentAttemptID)}
+		part := laneActivityPart{taskID: string(task.TaskID), taskState: string(task.State), attemptID: string(task.CurrentAttemptID)}
 		for _, attempt := range task.Attempts {
 			if attempt.Child.ConversationID != "" {
 				coordinates = append(coordinates, attempt.Child)
@@ -48,7 +48,7 @@ func (s *Store) laneDismissal(ctx context.Context, principal seam.OpaqueID, run 
 			allowed = false
 			continue
 		}
-		part.attemptState = current.State
+		part.attemptState = string(current.State)
 		if current.State != "completed" && current.State != "failed" && current.State != "cancelled" {
 			allowed = false
 		}
@@ -81,5 +81,5 @@ func (s *Store) laneDismissal(ctx context.Context, principal seam.OpaqueID, run 
 	}
 	_, _ = h.Write([]byte(activity.ActivityToken))
 	activity.ActivityToken = hex.EncodeToString(h.Sum(nil))
-	return &seam.DAGLaneDismissal{Allowed: activity.Allowed, Reason: activity.Reason, ActivityToken: activity.ActivityToken}, nil
+	return &seam.DAGLaneDismissal{Allowed: activity.Allowed, Reason: seam.DAGLaneDismissalReason(activity.Reason), ActivityToken: activity.ActivityToken}, nil
 }

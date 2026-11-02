@@ -4,9 +4,9 @@
  * login, shared with another account, or moved to another ChatGPT login. The
  * host's topology words every sentence; this only picks the selected one.
  */
-import type { ProviderTopologyPayload } from '../bridge/providerAdminWire';
+import type { ProviderTopology } from '../bridge/generated/providers.gen';
 
-export function selectedAccountNotice(view: ProviderTopologyPayload | null | undefined, accountID: string | undefined): string | undefined {
+export function selectedAccountNotice(view: ProviderTopology | null | undefined, accountID: string | undefined): string | undefined {
   if (!view || !accountID) return undefined;
   const account = view.accounts.find((item) => item.account_id === accountID);
   if (!account) return undefined;

@@ -17,20 +17,14 @@ import (
 )
 
 const (
-	SchemaProviderModelsRead    = "gormlin.provider.models.read.v1"
-	SchemaProviderModelsRefresh = "gormlin.provider.models.refresh.v1"
+	SchemaProviderModelsRead    = seam.ProviderModelsReadSchema
+	SchemaProviderModelsRefresh = seam.ProviderModelsRefreshSchema
 )
 
-type providerModelsRequest struct {
-	Binding          seam.BindingCoordinate `json:"binding"`
-	ExpectedRevision uint64                 `json:"expected_revision"`
-}
-
-type providerModelsReply struct {
-	SchemaVersion string                      `json:"schema_version"`
-	Snapshot      modeldiscovery.Snapshot     `json:"snapshot"`
-	Refresh       *modeldiscovery.Observation `json:"refresh,omitempty"`
-}
+type (
+	providerModelsRequest = seam.ProviderModelsRequest
+	providerModelsReply   = seam.ProviderModelsReply
+)
 
 func init() {
 	schemaTable[KindQuery][SchemaProviderModelsRead] = struct{}{}
@@ -71,7 +65,7 @@ func (r *Router) routeProviderModels(env Envelope, deps Deps, log *slog.Logger) 
 			r.replyError(env, seam.CodeRouteUnavailable, "Model discovery reply could not be delivered. Read its saved inventory; delivery failure does not establish no observation.", log)
 			return
 		}
-		kind, body := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, reply)
+		kind, body := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, reply)
 		r.post(kind, body, env.CorrelationID)
 		var attemptID, successID string
 		var inventoryCount int

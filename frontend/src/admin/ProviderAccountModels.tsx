@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { DiscoveredModel } from '../bridge/providerModelsWire';
+import type { ProviderModel } from '../bridge/generated/providers.gen';
 import { StatusIndicator } from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
 import { modelInventoryCauseText, modelInventoryReuseText, modelNoteText } from '../bridge/modelInventoryText';
@@ -13,7 +13,7 @@ import { routeKind } from './providerAccounts';
 // Provider inventory is retained for one account route and credential
 // generation. Reading it neither configures models nor starts a paid message.
 type Listing = { readonly state: 'loading' | 'success' | 'failed';
-  readonly models?: readonly DiscoveredModel[]; readonly cause?: string;
+  readonly models?: readonly ProviderModel[]; readonly cause?: string;
   readonly reuseNote?: string; readonly accountID: string; readonly referenceID: string; readonly typeID: string; readonly scope: string };
 const failureLine = (error: unknown) => adminErrorText(error, 'Model inventory was not reached.');
 

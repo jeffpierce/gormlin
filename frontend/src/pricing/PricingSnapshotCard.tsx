@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import type { PricingSnapshot, PricingSnapshotMetadata } from './pricingWire';
+import type { PricingSnapshot, PricingSnapshotMetadata } from '../bridge/generated/pricing.gen';
 import { PricingRateTable } from './PricingRateTable';
 
 const shown = (value: string | undefined): string => value || 'unavailable';

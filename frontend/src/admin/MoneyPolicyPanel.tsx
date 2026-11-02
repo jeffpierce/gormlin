@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import { requestLimitScopeKey } from '../bridge/requestPolicyRequests';
-import type { ConfigView, MoneyLimitRule, MoneyPolicySummary, RequestTarget } from '../bridge/requestPolicyWire';
-import { isFiniteMoneyDecimal } from '../bridge/moneyPolicyWire';
+import { requestLimitScopeKey } from '../bridge/configClient';
+import type { ConfigView, MoneyLimitRule, RequestTarget } from '../bridge/configClient';
+import type { MoneyPolicyQuery, MoneyPolicySummary } from '../bridge/generated/moneyPolicy.gen';
+import { isFiniteMoneyDecimal } from '../bridge/moneyDecimal';
 import { adminErrorText } from './adminErrorText';
 
 interface Draft { policyId: string; enabled: boolean; amount: string; currency: string; windowStart: string; windowEnd: string }
@@ -68,7 +69,7 @@ export function MoneyPolicyPanel({ client, config, target, rules, reload, onErro
     if (!selectedRule) { onError('Save an estimated-money window before refreshing its measurement.'); return; }
     setBusy(true); onError(null);
     try {
-      setSummary(await client.moneyPolicySummary({ scope: selectedRule.scope, window_start: selectedRule.window_start, window_end: selectedRule.window_end, currency: selectedRule.currency }));
+      setSummary(await client.moneyPolicySummary({ scope: selectedRule.scope as MoneyPolicyQuery['scope'], window_start: selectedRule.window_start, window_end: selectedRule.window_end, currency: selectedRule.currency }));
       onStatus('Estimated API cost refreshed.');
     } catch (error) { setSummary(null); onError(errorText(error)); }
     finally { setBusy(false); }

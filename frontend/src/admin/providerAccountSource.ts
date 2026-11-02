@@ -3,8 +3,8 @@
  * credential comes from (never the credential), which key it can take, and
  * the words for an account-update receipt. Renders nothing.
  */
-import type { ProviderTopologyCredential, ProviderTopologyPayload } from '../bridge/providerAdminWire';
-import type { ProviderAccountUpdateReply } from '../bridge/providerAccountRequests';
+import type { ProviderTopologyCredential, ProviderTopology } from '../bridge/generated/providers.gen';
+import type { ProviderAccountUpdateReply } from '../bridge/generated/providers.gen';
 import type { ProviderKeyGuidanceId } from '../providers/providerKeyGuidance';
 import type { ProviderAccountRow } from './providerAccounts';
 
@@ -31,7 +31,7 @@ export interface AccountSource {
   readonly notice?: string;
 }
 
-export function accountSource(view: ProviderTopologyPayload | null, row: ProviderAccountRow): AccountSource {
+export function accountSource(view: ProviderTopology | null, row: ProviderAccountRow): AccountSource {
   const route = row.routes.length === 1 ? row.routes[0].route : undefined;
   const credential = route && view ? view.credentials.find((item) => item.credential_reference_id === route.credential_reference_id) : undefined;
   const codex = route !== undefined && CODEX_ROUTES.has(route.route_type_id);

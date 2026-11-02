@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/goals"
@@ -35,6 +36,34 @@ type Runtime struct {
 	stopChildren             func(context.Context, seam.OpaqueID, []seam.GoalChildOriginReference) error
 	stopEffectsContext       func(context.Context) (context.Context, func())
 	kickoff                  func(context.Context, seam.GoalReceipt, seam.GoalCommandContext) error
+	runs                     seam.GoalRunLister
+}
+
+// SetRunLister connects the Jobs run list shown on goal views.
+func (r *Runtime) SetRunLister(lister seam.GoalRunLister) {
+	if r != nil {
+		r.runs = lister
+	}
+}
+
+// attachRuns fills each view's Runs from the Jobs store. A failed list leaves
+// the runs empty and logs the cause; goal state never depends on it.
+func (r *Runtime) attachRuns(ctx context.Context, page *seam.GoalReadReply) {
+	for i := range page.Goals {
+		page.Goals[i].Runs = []seam.GoalRunRef{}
+		if r.runs == nil || page.Goals[i].HistoryOmitted {
+			continue
+		}
+		runs, more, err := r.runs.ListGoalRuns(ctx, page.Goals[i].GoalID, seam.MaxGoalRuns)
+		if err != nil {
+			slog.Warn("goal runs not listed", "module", "goals", "goal_id", page.Goals[i].GoalID, "cause", err.Error())
+			continue
+		}
+		if runs != nil {
+			page.Goals[i].Runs = runs
+		}
+		page.Goals[i].RunsMore = more
+	}
 }
 
 func New(store *goals.Store, cancel Canceler) *Runtime { return &Runtime{store: store, cancel: cancel} }
@@ -60,6 +89,9 @@ func (r *Runtime) SetGoalChildAttributionSourceReader(reader seam.GoalChildAttri
 func (r *Runtime) SetGoalDAGRunReader(reader seam.GoalDAGRunReader) {
 	if r != nil {
 		r.dagRunReader = reader
+		if lister, ok := reader.(seam.GoalRunLister); ok {
+			r.runs = lister
+		}
 	}
 }
 
@@ -120,6 +152,7 @@ func (r *Runtime) ReadGoal(ctx context.Context, q seam.GoalReadQuery) (seam.Goal
 	if err != nil {
 		return seam.GoalReadReply{}, err
 	}
+	r.attachRuns(ctx, &page)
 	if page.Projection == seam.GoalReadCurrent || page.History != nil {
 		return page, nil
 	}
@@ -204,7 +237,7 @@ func (r *Runtime) ApplyGoal(ctx context.Context, command seam.GoalCommand, calle
 			}
 		}
 	}
-	if r.kickoff != nil && (receipt.Action == seam.GoalCreate || receipt.Action == seam.GoalResume) && receipt.State == seam.GoalActive {
+	if r.kickoff != nil && !caller.DeferKickoff && (receipt.Action == seam.GoalCreate || receipt.Action == seam.GoalResume) && receipt.State == seam.GoalActive {
 		if kickoffErr := r.kickoff(ctx, receipt, caller); kickoffErr != nil {
 			recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 			recordErr := r.store.RecordCommandContinuationFailure(recordCtx, receipt, kickoffErr.Error())

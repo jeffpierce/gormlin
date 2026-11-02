@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { DAGMutation, DAGTaskCommand } from '../bridge/dagWire';
+import type { DAGMutation, DAGTaskCommand } from '../bridge/generated/dag.gen';
 
 const definitiveCodes = new Set(['ERR-DAG-CONFLICT', 'ERR-DAG-INVALID', 'ERR-DAG-HELD', 'ERR-GENERATION-STALE', 'ERR-ATTACHMENT-STALE', 'ERR-CONVERSATION-MISSING', 'ERR-CONVERSATION-ACTION-CONFLICT', 'ERR-CONVERSATION-BUSY', 'ERR-BINDING-MISSING', 'ERR-BINDING-AMBIGUOUS', 'ERR-MODEL-SELECTION-HOLD', 'ERR-ADMISSION-QUEUE-FULL', 'ERR-COMMIT-CONFLICT', 'ERR-CONFIG-STALE', 'ERR-CONFIG-INVALID', 'ERR-AGENT-DISABLED', 'ERR-AGENT-UNAVAILABLE']);
 const text = (cause: unknown): string => {

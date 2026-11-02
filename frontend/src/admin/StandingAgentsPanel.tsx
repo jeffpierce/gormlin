@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { ConfigView, StandingAgentDefinition } from '../bridge/requestPolicyWire';
+import type { ConfigView, StandingAgentDefinition } from '../bridge/configClient';
 import type { PalaceMemory } from '../bridge/generated/palace.gen';
 import type { ProviderTopologyObservation } from './providerTopologyObservation';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
@@ -8,7 +8,7 @@ import { stateFor } from '../state-vocab';
 import { HeartbeatPanel } from './HeartbeatPanel';
 import { AGENT_LAYERS, AGENTS_DATABASE, commandId, writeAgentDefFields, type AgentLayer } from './agentEntries';
 import { BLANK_RUNTIME, readAgentRuntime, runtimeProblem, type AgentRuntimeDraft } from './agentRuntime';
-import type { RetiredAgent } from '../bridge/agentLifecycleRequests';
+import type { RetiredAgent } from '../bridge/agentLifecycleClient';
 import { listAgentEntries } from './agentEntryList';
 import { StandingAgentRuntime } from './StandingAgentRuntime';
 import type { PalaceMemorySummary } from '../bridge/generated/palace.gen';

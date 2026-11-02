@@ -9,6 +9,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/review"
 	"github.com/jeffpierce/gormlin/internal/runartifacts"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/tools"
 	toolsreview "github.com/jeffpierce/gormlin/internal/tools/review"
 	toolsrunartifacts "github.com/jeffpierce/gormlin/internal/tools/runartifacts"
 )
@@ -44,8 +45,8 @@ func (w *windowStartup) composeReview(ctx context.Context, d windowDeps, workers
 	artifacts.SetTranscriptReader(w.store)
 	artifacts.SetTranscriptTargetResolver(workers)
 	artifacts.SetCallerWriter(workers)
-	w.registry.RegisterRich(toolsrunartifacts.Definition(), toolsrunartifacts.Handler(artifacts))
-	w.registry.RegisterRich(toolsreview.Definition(), toolsreview.Handler(store, root, toolsreview.WorkerPolicy{Log: w.log}))
+	w.registry.MustMountFamily(tools.DAGFamily, tools.Member{Prefix: "run_artifacts_", Def: toolsrunartifacts.Definition(), Handler: toolsrunartifacts.Handler(artifacts)})
+	w.registry.MustMountFamily(tools.DAGFamily, tools.Member{Prefix: "review_", Def: toolsreview.Definition(), Handler: toolsreview.Handler(store, root, toolsreview.WorkerPolicy{Log: w.log})})
 	host, err := review.NewHostWithCoAuthors(w.ctx, store, func() review.EditorConfig {
 		snapshot := d.configAuthority.Current()
 		return review.EditorConfig{Executable: snapshot.Config.EditorExecutable, Arguments: snapshot.Config.EditorArguments, Revision: uint64(snapshot.Revision)}

@@ -1,12 +1,11 @@
 import { useCallback, useRef, type MutableRefObject } from 'react';
 import type { Accepted, HostClient, HostReady, OperationHandle } from '../bridge/client';
-import type { ConversationScope } from '../bridge/conversationWire';
+import type { ConversationScope } from '../bridge/conversationInboxClient';
 import { frameFromEnvelope, mergeControllerFrames, scopeForOperation, scopeOf } from './conversationControllerState';
 import type { ConversationJournal } from './useConversationJournal';
 import { typedErrorOf, typedErrorRow } from './transcriptModel';
-import { restoredBindingHold } from './conversationBindingSelection';
-import { expectedBindingOf } from '../bridge/expectedBindingWire';
-import type { BrowserAnswerPrimePreparation, BrowserAnswerPrimeState } from '../browser/browserAnswerPrimeWire';
+import { expectedBindingOf } from '../bridge/expectedBindingOf';
+import type { BrowserAnswerPrimePreparation, BrowserAnswerPrimeState } from '../bridge/generated/browserAnswerPrime.gen';
 import { mergeNoticeHistory, noticeFromRow } from './conversationNotices';
 
 type Announce = (level: 'polite' | 'assertive', text: string) => void;
@@ -114,8 +113,6 @@ export function useConversationOperations(client: HostClient, journal: Conversat
     const id = preparation.target.target.conversation_id;
     const item = current.current[id];
     const routeChoice = item?.selectedRouteModel;
-    const bindingHold = item === undefined || routeChoice ? null : restoredBindingHold(item, ready?.bindings ?? []);
-    if (bindingHold) { notice(id, 'binding-selection-unavailable', bindingHold.message); throw new Error(bindingHold.message); }
     const binding = ready?.bindings.find((candidate) => candidate.model_binding_id === item?.selectedBindingId);
     if (item === undefined || !item.hydrated || item.coordinate.standing_agent_id !== preparation.target.target.standing_agent_id || (routeChoice == null && binding === undefined)) {
       const message = 'Wait for the exact prime conversation and selected model before forwarding the answer.';

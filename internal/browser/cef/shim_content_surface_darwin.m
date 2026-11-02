@@ -6,60 +6,10 @@
 #include <math.h>
 #include "shim_presentation_mac.h"
 
-@interface GormlinPageContainer : NSView {
-  int handle_;
-  uint64_t incarnation_;
-}
-- (id)initWithRecord:(shim_mac_content_t*)record;
-- (shim_mac_content_t*)record;
-@end
-
-@implementation GormlinPageContainer
-- (id)initWithRecord:(shim_mac_content_t*)r {
-  if ((self = [super initWithFrame:NSMakeRect(0, 0, r->width, r->height)])) {
-    handle_ = r->handle; incarnation_ = r->incarnation;
-    [self setWantsLayer:YES];
-    [self setHidden:YES];
-    [self setAccessibilityElement:NO];
-  }
-  return self;
-}
-- (shim_mac_content_t*)record {
-  shim_mac_content_t* r = shim_mac_content_get(handle_);
-  return r && r->incarnation == incarnation_ ? r : NULL;
-}
-- (BOOL)isFlipped { return NO; }
-- (BOOL)isOpaque { return NO; }
-- (BOOL)acceptsFirstResponder { return NO; }
-- (NSView*)hitTest:(NSPoint)point {
-  shim_mac_content_t* r = [self record];
-  if (!r || r->closing || [self isHidden]) return nil;
-  NSPoint p = [self convertPoint:point fromView:[self superview]];
-  if (!shim_mac_regions_contains(r, p.x, NSHeight([self bounds]) - p.y))
-    return nil;
-  return r->owner_active ? self : [super hitTest:point];
-}
-- (void)mouseDown:(NSEvent*)event { (void)event; }
-- (void)mouseUp:(NSEvent*)event { (void)event; }
-- (void)rightMouseDown:(NSEvent*)event { (void)event; }
-- (void)rightMouseUp:(NSEvent*)event { (void)event; }
-- (void)otherMouseDown:(NSEvent*)event { (void)event; }
-- (void)otherMouseUp:(NSEvent*)event { (void)event; }
-- (void)mouseDragged:(NSEvent*)event { (void)event; }
-- (void)scrollWheel:(NSEvent*)event { (void)event; }
-- (void)viewDidChangeBackingProperties {
-  [super viewDidChangeBackingProperties];
-  shim_mac_content_t* r = [self record];
-  if (r && r->container) shim_mac_content_refresh(r);
-}
-@end
-
-void* shim_mac_surface_create(shim_mac_content_t* r, void* shell_view) {
-  if (![NSThread isMainThread] || !r || !shell_view) return NULL;
-  NSView* container = [[GormlinPageContainer alloc] initWithRecord:r];
-  [(NSView*)shell_view addSubview:container positioned:NSWindowAbove relativeTo:nil];
-  return container; /* +1 registry ref; parent also owns a subview ref. */
-}
+/* Presentation of a page window: stage rect -> child NSWindow frame, holes ->
+ * content-view layer mask, selection -> ordered in or out. The window is
+ * created by shim_mac_page_create_darwin.m and ordered by
+ * shim_mac_page_window_darwin.m. */
 
 void shim_mac_content_retry(shim_mac_content_t* r) {
   if (!r || r->closing || r->retry_scheduled) return;
@@ -78,36 +28,20 @@ void shim_mac_content_retry(shim_mac_content_t* r) {
 
 int shim_mac_content_refresh(shim_mac_content_t* r) {
   if (![NSThread isMainThread] || !r || r->closing) return 0;
-  NSView* container = (NSView*)r->container;
-  NSView* parent = [container superview];
   if (r->geometry_pending) {
-    [container setHidden:YES];
+    shim_mac_page_window_order(r, 0);
     shim_mac_cursor_remove(r);
     shim_mac_request_stage_rect();
     return 0;
   }
   const char* previous = r->failure;
   r->failure = "none";
-  if (!container || !parent || ![container window]) r->failure = "content_parent_missing";
-  if (!r->page) {
-    cef_browser_t* browser = shim_table_get(r->handle);
-    cef_browser_host_t* host = browser ? browser->get_host(browser) : NULL;
-    if (host) { r->page = host->get_window_handle(host); host->base.release(&host->base); }
-    if (!r->page) r->failure = "content_page_missing";
-  }
   [CATransaction begin];
   [CATransaction setDisableActions:YES];
-  if (strcmp(r->failure, "none") == 0) {
-    CGFloat y = [parent isFlipped] ? r->y : NSHeight([parent bounds]) - r->y - r->height;
-    [container setFrame:NSMakeRect(r->x, y, r->width, r->height)];
-    [(NSView*)r->page setFrame:[container bounds]];
-    [(NSView*)r->page setHidden:NO]; /* Parent owns stage visibility. */
-    if (!shim_mac_regions_apply(r) && strcmp(r->failure, "none") == 0)
-      r->failure = "content_mask_failed";
-  }
-  r->presentation_ok = strcmp(r->failure, "none") == 0;
-  [container setHidden:!r->visible || !r->presentation_ok];
-  if (container && ![container isHidden]) r->ever_shown = 1;
+  int synced = shim_mac_page_window_sync(r);
+  r->presentation_ok = synced && strcmp(r->failure, "none") == 0;
+  /* Display needs a measured stage and a good frame; hiding never does. */
+  shim_mac_page_window_order(r, r->visible && r->presentation_ok);
   if (!r->visible || !r->presentation_ok) shim_mac_cursor_remove(r);
   if (r->presentation_ok && !shim_mac_cursor_present(r)) {
     goCefMacContentNote(SHIM_MAC_NOTE_CURSOR_REFRESH, r->handle, r->browser_id,
@@ -133,7 +67,7 @@ static int replace_holes(shim_mac_content_t* r, const shim_occlusion_rect_t* hol
   if (count && !copy) {
     r->failure = "content_regions_allocation";
     r->geometry_pending = 1; r->presentation_ok = 0;
-    [(NSView*)r->container setHidden:YES];
+    shim_mac_page_window_order(r, 0);
     shim_mac_cursor_remove(r);
     shim_mac_request_stage_rect();
     return 0;
@@ -160,7 +94,7 @@ int shim_mac_content_set_bounds(int handle, int x, int y, int w, int h) {
   if (!r || r->closing || w <= 0 || h <= 0) return 0;
   r->x = x; r->y = y; r->width = w; r->height = h; ++r->geometry_revision;
   shim_mac_content_refresh(r);
-  return r->container != NULL;
+  return r->window != NULL;
 }
 
 int shim_mac_content_set_holes(int handle, const shim_occlusion_rect_t* holes, int count) {
@@ -177,5 +111,5 @@ int shim_mac_content_show(int handle, int visible) {
   r->visible = visible != 0;
   shim_mac_content_refresh(r);
   /* A mask failure has its own cause/retry. It cannot veto tab selection. */
-  return r->container != NULL;
+  return 1;
 }

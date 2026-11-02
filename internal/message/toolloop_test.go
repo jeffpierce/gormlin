@@ -64,7 +64,7 @@ func TestRunToolLoopOneRoundTripAppendsPartsAndRedispatches(t *testing.T) {
 	}
 	initial := ToolLoopOutcome{
 		StopReason: StopReasonToolUse,
-		ToolCalls:  []tools.ToolCall{{ID: "call-1", Name: tools.ClockToolName}},
+		ToolCalls:  []tools.ToolCall{tools.ClockCall("call-1")},
 	}
 
 	out, parts, err := RunToolLoop(fullTierCtx(), p, initial)
@@ -150,13 +150,13 @@ func TestRunToolLoopHasNoIterationCap(t *testing.T) {
 			}
 			return ToolLoopOutcome{
 				StopReason: StopReasonToolUse,
-				ToolCalls:  []tools.ToolCall{{ID: "again", Name: tools.ClockToolName}},
+				ToolCalls:  []tools.ToolCall{tools.ClockCall("again")},
 			}, nil
 		},
 	}
 	initial := ToolLoopOutcome{
 		StopReason: StopReasonToolUse,
-		ToolCalls:  []tools.ToolCall{{ID: "call-1", Name: tools.ClockToolName}},
+		ToolCalls:  []tools.ToolCall{tools.ClockCall("call-1")},
 	}
 
 	final, parts, err := RunToolLoop(fullTierCtx(), p, initial)
@@ -192,13 +192,13 @@ func TestRunToolLoopHonorsCancelBetweenIterations(t *testing.T) {
 			cancel()
 			return ToolLoopOutcome{
 				StopReason: StopReasonToolUse,
-				ToolCalls:  []tools.ToolCall{{ID: "again", Name: tools.ClockToolName}},
+				ToolCalls:  []tools.ToolCall{tools.ClockCall("again")},
 			}, nil
 		},
 	}
 	initial := ToolLoopOutcome{
 		StopReason: StopReasonToolUse,
-		ToolCalls:  []tools.ToolCall{{ID: "call-1", Name: tools.ClockToolName}},
+		ToolCalls:  []tools.ToolCall{tools.ClockCall("call-1")},
 	}
 
 	_, _, err := RunToolLoop(ctx, p, initial)

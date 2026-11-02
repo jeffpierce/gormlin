@@ -27,10 +27,10 @@ func (b *browserWiring) ShellZoom(ctx context.Context, request bridge.ShellZoomR
 	if err != nil {
 		return bridge.ShellZoomReply{}, err
 	}
-	observed, outcome := before, "observed"
-	if request.Action != "observe" {
-		observed, err = adapter.host.ZoomContext(zoomContext, handle, request.Action, request.Level)
-		outcome = "applied"
+	observed, outcome := before, bridge.ShellZoomObserved
+	if request.Action != bridge.ShellZoomObserve {
+		observed, err = adapter.host.ZoomContext(zoomContext, handle, string(request.Action), request.Level)
+		outcome = bridge.ShellZoomApplied
 	}
 	if err != nil {
 		return bridge.ShellZoomReply{}, err
@@ -42,7 +42,7 @@ func (b *browserWiring) ShellZoom(ctx context.Context, request bridge.ShellZoomR
 	return shellZoomReply(request.Action, outcome, observed), nil
 }
 
-func shellZoomReply(action, outcome string, state cef.ZoomState) bridge.ShellZoomReply {
+func shellZoomReply(action bridge.ShellZoomAction, outcome bridge.ShellZoomOutcome, state cef.ZoomState) bridge.ShellZoomReply {
 	return bridge.ShellZoomReply{Action: action, Outcome: outcome, Level: state.Level,
 		DefaultLevel: state.DefaultLevel, Factor: state.Factor,
 		ProjectionEpoch: strconv.FormatUint(state.Epoch, 10)}

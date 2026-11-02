@@ -1,4 +1,4 @@
-import type { UsageTotals } from './usageWire';
+import type { UsageTotals } from '../bridge/generated/usage.gen';
 
 type TokenCounter = 'input' | 'output' | 'total';
 

@@ -1,10 +1,10 @@
-import { sameRouteModelSelection } from '../bridge/routeModelChoiceWire';
-import type { RouteModelChoice } from '../bridge/routeModelChoiceWire';
-import type { UsageSummaryReply } from './usageWire';
+import { sameRouteModelSelection } from '../bridge/routeModelChoiceClient';
+import type { RouteModelChoice } from '../bridge/routeModelChoiceClient';
+import type { UsageSummaryView } from './usageClient';
 
 /** Join validated request provenance to the current UI selection. */
 export function contextMatchesCurrentSelection(
-  reply: UsageSummaryReply | null,
+  reply: UsageSummaryView | null,
   conversationId: string | undefined,
   selectedBindingId: string | undefined,
   selectedRouteModel: RouteModelChoice | undefined,
@@ -18,7 +18,7 @@ export function contextMatchesCurrentSelection(
 
 /** Validated request scope also qualifies a host-confirmed empty conversation. */
 export function contextRequestMatchesSelection(
-  reply: UsageSummaryReply | null, conversationId: string | undefined,
+  reply: UsageSummaryView | null, conversationId: string | undefined,
   selectedBindingId: string | undefined, selectedRouteModel: RouteModelChoice | undefined,
 ): boolean {
   const scope = reply?.validated_context_scope;

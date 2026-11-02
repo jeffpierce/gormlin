@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	SchemaPolicyParksRead = "gormlin.policy_parks.read.v1"
-	SchemaPolicyParkRule  = "gormlin.policy_park.rule.v1"
+	SchemaPolicyParksRead = seam.SchemaPolicyParksRead
+	SchemaPolicyParkRule  = seam.SchemaPolicyParkRule
 )
 
 func init() {
@@ -21,32 +21,6 @@ func init() {
 	schemaTable[KindCommand][SchemaPolicyParkRule] = struct{}{}
 	schemaTable[KindReply][SchemaPolicyParksRead] = struct{}{}
 	schemaTable[KindReply][SchemaPolicyParkRule] = struct{}{}
-}
-
-type policyParksReadRequest struct {
-	SchemaVersion string        `json:"schema_version"`
-	After         seam.OpaqueID `json:"after,omitempty"`
-	Limit         int           `json:"limit,omitempty"`
-}
-
-type policyParkRuleRequest struct {
-	SchemaVersion          string                `json:"schema_version"`
-	CommandID              seam.OpaqueID         `json:"command_id"`
-	ParkID                 seam.OpaqueID         `json:"park_id"`
-	Action                 seam.PolicyParkAction `json:"action"`
-	Raise                  *seam.ConfigPatch     `json:"raise,omitempty"`
-	ObservedConfigRevision uint64                `json:"observed_config_revision,omitempty"`
-}
-
-type policyParksReadReply struct {
-	SchemaVersion string              `json:"schema_version"`
-	Page          seam.PolicyParkPage `json:"page"`
-}
-
-type policyParkRuleReply struct {
-	SchemaVersion string                       `json:"schema_version"`
-	CommandID     seam.OpaqueID                `json:"command_id"`
-	Receipt       seam.PolicyParkRulingReceipt `json:"receipt"`
 }
 
 func (r *Router) routePolicyParks(env Envelope, deps Deps, log *slog.Logger) {
@@ -66,7 +40,7 @@ func (r *Router) routePolicyParks(env Envelope, deps Deps, log *slog.Logger) {
 }
 
 func (r *Router) routePolicyParksRead(env Envelope, deps Deps, log *slog.Logger) {
-	var request policyParksReadRequest
+	var request seam.PolicyParksReadRequest
 	decoder := json.NewDecoder(bytes.NewReader(env.Payload))
 	decoder.DisallowUnknownFields()
 	if len(env.Payload) > 4096 || decoder.Decode(&request) != nil || decoder.Decode(&struct{}{}) != io.EOF ||
@@ -84,8 +58,8 @@ func (r *Router) routePolicyParksRead(env Envelope, deps Deps, log *slog.Logger)
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, "Policy parks could not be read.", log)
 			return
 		}
-		body := policyParksReadReply{SchemaVersion: SchemaPolicyParksRead, Page: page}
-		kind, payload := Outbound(KindReply, SchemaPolicyParksRead, env.CorrelationID, body)
+		body := seam.PolicyParksReadReply{SchemaVersion: SchemaPolicyParksRead, Page: page}
+		kind, payload := OutboundWire(KindReply, SchemaPolicyParksRead, env.CorrelationID, body)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {
@@ -94,7 +68,7 @@ func (r *Router) routePolicyParksRead(env Envelope, deps Deps, log *slog.Logger)
 }
 
 func (r *Router) routePolicyParkRule(env Envelope, deps Deps, log *slog.Logger) {
-	var request policyParkRuleRequest
+	var request seam.PolicyParkRuleRequest
 	decoder := json.NewDecoder(bytes.NewReader(env.Payload))
 	decoder.DisallowUnknownFields()
 	if len(env.Payload) > 16*1024 || decoder.Decode(&request) != nil || decoder.Decode(&struct{}{}) != io.EOF ||
@@ -104,7 +78,7 @@ func (r *Router) routePolicyParkRule(env Envelope, deps Deps, log *slog.Logger) 
 	}
 	command := seam.PolicyParkRulingCommand{CatalogActionOwner: seam.CatalogActionOwner{
 		CommandID: request.CommandID, Endpoint: *deps.Endpoint}, ParkID: request.ParkID, Action: request.Action,
-		Raise: request.Raise, ObservedConfigRevision: request.ObservedConfigRevision}
+		Raise: raisePatch(request.Raise), ObservedConfigRevision: request.ObservedConfigRevision}
 	lane := seam.LaneCommand
 	if request.Action == seam.PolicyParkCancel {
 		lane = seam.LaneCancel
@@ -117,8 +91,8 @@ func (r *Router) routePolicyParkRule(env Envelope, deps Deps, log *slog.Logger) 
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, "The policy park ruling could not be confirmed.", log)
 			return
 		}
-		body := policyParkRuleReply{SchemaVersion: SchemaPolicyParkRule, CommandID: request.CommandID, Receipt: receipt}
-		kind, payload := Outbound(KindReply, SchemaPolicyParkRule, env.CorrelationID, body)
+		body := seam.PolicyParkRuleReply{SchemaVersion: SchemaPolicyParkRule, CommandID: request.CommandID, Receipt: receipt}
+		kind, payload := OutboundWire(KindReply, SchemaPolicyParkRule, env.CorrelationID, body)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {
@@ -126,7 +100,16 @@ func (r *Router) routePolicyParkRule(env Envelope, deps Deps, log *slog.Logger) 
 	}
 }
 
-func validPolicyParkRuleShape(request policyParkRuleRequest) bool {
+// raisePatch is the configuration patch a raise ruling submits: the wire raise
+// carries only the three limit rules, so nothing else can ride along.
+func raisePatch(raise *seam.PolicyParkRaiseLimits) *seam.ConfigPatch {
+	if raise == nil {
+		return nil
+	}
+	return &seam.ConfigPatch{RequestLimit: raise.RequestLimit, TimeLimit: raise.TimeLimit, MoneyLimit: raise.MoneyLimit}
+}
+
+func validPolicyParkRuleShape(request seam.PolicyParkRuleRequest) bool {
 	switch request.Action {
 	case seam.PolicyParkSendOnce, seam.PolicyParkCancel:
 		return request.Raise == nil
@@ -134,13 +117,8 @@ func validPolicyParkRuleShape(request policyParkRuleRequest) bool {
 		if request.Raise == nil {
 			return false
 		}
-		patch := request.Raise
-		return (patch.RequestLimit != nil || patch.TimeLimit != nil) &&
-			!(patch.RequestLimit != nil && patch.TimeLimit != nil) && patch.ExecRuntimes == nil && patch.Composer == nil && patch.ModelPicker == nil &&
-			patch.DebugModules == nil && patch.SkillsDirectories == nil && patch.General == nil &&
-			patch.PalaceToolFace == nil && patch.PalaceToolFaces == nil && patch.PalaceSimilarity == nil &&
-			patch.PalaceProfiles == nil && patch.MCPServers == nil && patch.AccountShortname == nil &&
-			patch.AccountFullInputWindow == nil && patch.AccountImageGeneration == nil
+		raise := request.Raise
+		return (raise.RequestLimit != nil || raise.TimeLimit != nil) && !(raise.RequestLimit != nil && raise.TimeLimit != nil)
 	default:
 		return false
 	}

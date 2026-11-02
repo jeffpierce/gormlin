@@ -33,23 +33,22 @@ func (r *Router) routeHeartbeat(env Envelope, deps Deps, log *slog.Logger) {
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, err.Error(), log)
 			return
 		}
-		if reply, ok := body.(map[string]any); ok && env.Kind == KindCommand {
-			if saved, ok := reply["schedule"].(seam.HeartbeatSchedule); ok {
-				provenance := "none"
-				if saved.RouteModel != nil {
-					provenance = "route_model"
-				} else if saved.Binding != (seam.WorkBindingIntent{}) {
-					provenance = "legacy_binding"
-				}
-				log.Info("heartbeat schedule saved", "module", "heartbeat", "receipt", true,
-					"correlation_id", env.CorrelationID, "action", reply["action"], "command_id", reply["command_id"],
-					"schedule_id", saved.ScheduleID, "schedule_revision", saved.Revision,
-					"standing_agent_id", saved.StandingAgentID, "conversation_id", saved.Destination.ConversationID,
-					"config_revision", saved.ExpectedConfigRevision, "enabled", saved.Enabled,
-					"interval_seconds", saved.IntervalSeconds, "cron", saved.Cron, "next_due_at", saved.NextDueAt, "saved_provider_provenance", provenance)
+		if reply, ok := body.(*seam.HeartbeatControlReply); ok && env.Kind == KindCommand && reply.Schedule != nil {
+			saved := *reply.Schedule
+			provenance := "none"
+			if saved.RouteModel != nil {
+				provenance = "route_model"
+			} else if saved.Binding != (seam.WorkBindingIntent{}) {
+				provenance = "legacy_binding"
 			}
+			log.Info("heartbeat schedule saved", "module", "heartbeat", "receipt", true,
+				"correlation_id", env.CorrelationID, "action", reply.Action, "command_id", reply.CommandID,
+				"schedule_id", saved.ScheduleID, "schedule_revision", saved.Revision,
+				"standing_agent_id", saved.StandingAgentID, "conversation_id", saved.Destination.ConversationID,
+				"config_revision", saved.ExpectedConfigRevision, "enabled", saved.Enabled,
+				"interval_seconds", saved.IntervalSeconds, "cron", saved.Cron, "next_due_at", saved.NextDueAt, "saved_provider_provenance", provenance)
 		}
-		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, body)
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, body)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {
@@ -58,70 +57,68 @@ func (r *Router) routeHeartbeat(env Envelope, deps Deps, log *slog.Logger) {
 }
 
 func heartbeatRequest(ctx context.Context, env Envelope, deps Deps) (any, error) {
-	var request struct {
-		Action     string                        `json:"action"`
-		AgentID    seam.OpaqueID                 `json:"standing_agent_id,omitempty"`
-		ScheduleID seam.OpaqueID                 `json:"schedule_id,omitempty"`
-		Cursor     string                        `json:"cursor,omitempty"`
-		Limit      int                           `json:"limit,omitempty"`
-		Create     *seam.HeartbeatScheduleCreate `json:"create,omitempty"`
-		Update     *seam.HeartbeatScheduleUpdate `json:"update,omitempty"`
-		Delete     *seam.HeartbeatScheduleDelete `json:"delete,omitempty"`
-		Release    *seam.HeartbeatReleaseCommand `json:"release,omitempty"`
-	}
+	var request seam.HeartbeatControlRequest
 	if err := continuityDecode(env, &request); err != nil {
 		return nil, err
 	}
-	body := map[string]any{"schema_version": seam.HeartbeatControlSchema, "action": request.Action}
+	body := &seam.HeartbeatControlReply{SchemaVersion: seam.HeartbeatControlSchema, Action: request.Action}
 	endpoint := *deps.Endpoint
 	var err error
 	if env.Kind == KindQuery {
 		switch request.Action {
-		case "prepare":
-			body["prepared"], err = deps.Heartbeats.Prepare(ctx, endpoint, request.AgentID)
-		case "prepare_existing":
-			body["prepared"], err = deps.Heartbeats.PrepareExisting(ctx, endpoint, request.ScheduleID)
-		case "list":
-			body["page"], err = deps.Heartbeats.List(ctx, endpoint, request.Cursor, request.Limit)
-		case "occurrences":
-			body["page"], err = deps.Heartbeats.Occurrences(ctx, endpoint, request.ScheduleID, request.Cursor, request.Limit)
+		case seam.HeartbeatActionPrepare:
+			var prepared seam.HeartbeatPrepared
+			prepared, err = deps.Heartbeats.Prepare(ctx, endpoint, request.AgentID)
+			body.Prepared = &prepared
+		case seam.HeartbeatActionPrepareExisting:
+			var prepared seam.HeartbeatPrepared
+			prepared, err = deps.Heartbeats.PrepareExisting(ctx, endpoint, request.ScheduleID)
+			body.Prepared = &prepared
+		case seam.HeartbeatActionList:
+			var page seam.HeartbeatSchedulePage
+			page, err = deps.Heartbeats.List(ctx, endpoint, request.Cursor, request.Limit)
+			body.SchedulePage = &page
+		case seam.HeartbeatActionOccurrences:
+			var page seam.HeartbeatOccurrencePage
+			page, err = deps.Heartbeats.Occurrences(ctx, endpoint, request.ScheduleID, request.Cursor, request.Limit)
+			body.OccurrencePage = &page
 		default:
 			return nil, errors.New("Unknown heartbeat query.")
 		}
 		return body, err
 	}
-	if request.Action == "pause_all" || request.Action == "resume_all" {
+	if request.Action == seam.HeartbeatActionPauseAll || request.Action == seam.HeartbeatActionResumeAll {
 		var result seam.HeartbeatBulkResult
-		if request.Action == "pause_all" {
+		if request.Action == seam.HeartbeatActionPauseAll {
 			result, err = deps.Heartbeats.PauseAll(ctx, endpoint)
 		} else {
 			result, err = deps.Heartbeats.ResumeAll(ctx, endpoint)
 		}
-		body["result"] = result
+		body.Result = &result
 		return body, err
 	}
-	if request.Action == "delete" && request.Delete != nil && request.Create == nil && request.Update == nil && request.Release == nil {
+	if request.Action == seam.HeartbeatActionDelete && request.Delete != nil && request.Create == nil && request.Update == nil && request.Release == nil {
 		err = deps.Heartbeats.Delete(ctx, endpoint, *request.Delete)
-		body["command_id"], body["schedule_id"] = request.Delete.CommandID, request.Delete.ScheduleID
+		body.CommandID, body.ScheduleID = request.Delete.CommandID, request.Delete.ScheduleID
 		return body, err
 	}
 	var schedule seam.HeartbeatSchedule
-	if request.Action == "release" && request.Release != nil && request.Create == nil && request.Update == nil {
+	if request.Action == seam.HeartbeatActionRelease && request.Release != nil && request.Create == nil && request.Update == nil {
 		var occurrence seam.HeartbeatOccurrence
 		occurrence, err = deps.Heartbeats.Release(ctx, endpoint, *request.Release)
-		body["occurrence"], body["command_id"] = occurrence, request.Release.CommandID
+		body.Occurrence, body.CommandID = &occurrence, request.Release.CommandID
 		return body, err
 	}
 	switch {
-	case request.Action == "create" && request.Create != nil && request.Update == nil:
+	case request.Action == seam.HeartbeatActionCreate && request.Create != nil && request.Update == nil:
 		schedule, err = deps.Heartbeats.Create(ctx, endpoint, *request.Create)
-		body["command_id"] = request.Create.CommandID
-	case request.Action == "update" && request.Update != nil && request.Create == nil:
+		body.CommandID = request.Create.CommandID
+	case request.Action == seam.HeartbeatActionUpdate && request.Update != nil && request.Create == nil:
 		schedule, err = deps.Heartbeats.Update(ctx, endpoint, *request.Update)
-		body["command_id"] = request.Update.CommandID
+		body.CommandID = request.Update.CommandID
 	default:
 		return nil, errors.New("Unknown or incomplete heartbeat command.")
 	}
-	body["schedule"] = schedule
+	body.Schedule = &schedule
 	return body, err
 }

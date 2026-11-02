@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type Ref } from 'react';
 import type { ReactNode } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { DAGHoldAction, DAGHoldMutation, DAGHoldRulingCommand, DAGHoldSnapshot, DAGSnapshot } from '../bridge/dagWire';
+import type { DAGHoldAction, DAGHoldMutation, DAGHoldRulingCommand, DAGHoldSnapshot, DAGSnapshot } from '../bridge/generated/dag.gen';
 import type { HoldTarget } from '../control-plane/useControlPlane';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { Badge } from '../primitives/badge';

@@ -6,38 +6,27 @@ import (
 	"regexp"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
 	"github.com/jeffpierce/gormlin/internal/config"
+	"github.com/jeffpierce/gormlin/internal/hostwire"
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Outcomes of one observed gormlin.json occurrence, as the page shows them.
+// Outcomes and the status payload live in internal/bridge (wire_host_events.go),
+// where tools/wiregen generates the page types from them.
 const (
-	configFileApplied          = "applied"
-	configFilePartiallyApplied = "partially_applied"
-	configFileNotApplied       = "not_applied"
-	configFileRejected         = "rejected"
-	configFileUnreadable       = "unreadable"
-	configFileWaiting          = "waiting"
-	configFileAbsent           = "absent"
-	configFileCurrent          = "current"
+	configFileApplied          = hostwire.ConfigFileApplied
+	configFilePartiallyApplied = hostwire.ConfigFilePartiallyApplied
+	configFileNotApplied       = hostwire.ConfigFileNotApplied
+	configFileRejected         = hostwire.ConfigFileRejected
+	configFileUnreadable       = hostwire.ConfigFileUnreadable
+	configFileWaiting          = hostwire.ConfigFileWaiting
+	configFileAbsent           = hostwire.ConfigFileAbsent
+	configFileCurrent          = hostwire.ConfigFileCurrent
 )
 
-// configFileStatus is the operator-facing result of the latest observed
-// gormlin.json occurrence. It names keys and reasons, never values.
-type configFileStatus struct {
-	Sequence   uint64             `json:"sequence"`
-	Path       string             `json:"path"`
-	ObservedAt time.Time          `json:"observed_at"`
-	FileDigest string             `json:"file_digest,omitempty"`
-	Outcome    string             `json:"outcome"`
-	Revision   *uint64            `json:"revision,omitempty"`
-	CommandID  string             `json:"command_id,omitempty"`
-	Applied    []string           `json:"applied_keys"`
-	Skipped    []config.FileIssue `json:"skipped"`
-	Message    string             `json:"message"`
-}
+type configFileStatus = hostwire.ConfigFileStatus
 
 // configFileStatusBoard holds the latest outcome for diagnostics and pushes
 // each new one to the page. One host process watches one file.
@@ -50,13 +39,21 @@ type configFileStatusBoard struct {
 
 var configFileObservations = &configFileStatusBoard{}
 
-func (b *configFileStatusBoard) Current() any {
+func (b *configFileStatusBoard) Current() seam.HostConfigFileDiagnostics {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.current == nil {
-		return map[string]any{"outcome": "not_observed", "message": "The watched gormlin.json has not been read yet."}
+		return seam.HostConfigFileDiagnostics{Outcome: seam.ConfigFileNotObserved, Message: "The watched gormlin.json has not been read yet."}
 	}
-	return *b.current
+	status := *b.current
+	skipped := make([]seam.HostConfigFileIssue, 0, len(status.Skipped))
+	for _, issue := range status.Skipped {
+		skipped = append(skipped, seam.HostConfigFileIssue{Key: issue.Key, Cause: issue.Cause, Detail: issue.Detail})
+	}
+	observed := status.ObservedAt
+	return seam.HostConfigFileDiagnostics{Outcome: seam.HostConfigFileOutcome(status.Outcome), Message: status.Message,
+		Sequence: status.Sequence, Path: status.Path, ObservedAt: &observed, FileDigest: status.FileDigest,
+		Revision: status.Revision, CommandID: status.CommandID, AppliedKeys: status.Applied, Skipped: skipped}
 }
 
 func (b *configFileStatusBoard) Publish(status configFileStatus) {

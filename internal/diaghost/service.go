@@ -2,7 +2,6 @@ package diaghost
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -14,15 +13,13 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-type SectionReader func(context.Context) (any, error)
-
 type Service struct {
 	ring      *diag.Ring
 	sessionID string
 	logPath   string
 	logging   seam.HostLoggingDiagnostics
 	mu        sync.RWMutex
-	sections  map[seam.HostDiagnosticsSection]SectionReader
+	sections  map[seam.HostDiagnosticsSection]sectionFill
 }
 
 func (s *Service) SetLoggingState(state seam.HostLoggingDiagnostics) {
@@ -37,22 +34,7 @@ var secretAssignment = regexp.MustCompile(`(?i)(token|secret|password|api[_-]?ke
 
 func New(ring *diag.Ring, sessionID, logPath string) *Service {
 	return &Service{ring: ring, sessionID: sessionID, logPath: logPath,
-		sections: make(map[seam.HostDiagnosticsSection]SectionReader)}
-}
-
-// RegisterSection attaches one live host-owned projection. It stores only the
-// reader; provider/config/queue authorities remain owned by their packages.
-func (s *Service) RegisterSection(name seam.HostDiagnosticsSection, read SectionReader) error {
-	if !validSection(name) || read == nil {
-		return fmt.Errorf("invalid diagnostics section %q", name)
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if _, exists := s.sections[name]; exists {
-		return fmt.Errorf("diagnostics section %q already has an owner", name)
-	}
-	s.sections[name] = read
-	return nil
+		sections: make(map[seam.HostDiagnosticsSection]sectionFill)}
 }
 
 func (s *Service) ReadHostDiagnostics(ctx context.Context, request seam.HostDiagnosticsRequest) (seam.HostDiagnosticsReply, error) {
@@ -81,39 +63,22 @@ func (s *Service) ReadHostDiagnostics(ctx context.Context, request seam.HostDiag
 		CapturedAt: time.Now().UTC(), SessionID: s.sessionID,
 		Recent: seam.HostRecentDiagnostics{Entries: convertEntries(entries), NewestSeq: newest,
 			NewestErrorSeq: newestError, RolledOff: rolledOff, Capacity: diag.TotalRingCapacity, LogPath: logPath, Logging: logging},
-		Sections: make(map[seam.HostDiagnosticsSection]json.RawMessage),
 	}
 	_, _, _, errorsAfter, _ := s.ring.Snapshot(countAfter, 0)
 	reply.Recent.ErrorsAfter = errorsAfter
 	reply.Recent.WarningsAfter = s.ring.WarningsAfter(countAfter)
 	for _, name := range requestedSections(request.Sections) {
-		read := s.section(name)
-		if read == nil {
-			raw, marshalErr := json.Marshal(map[string]any{"error": seam.HostDiagnosticSectionError{
+		fill := s.section(name)
+		if fill == nil {
+			reply.AddSectionError(name, seam.HostDiagnosticSectionError{
 				Code: "diagnostic_source_unavailable", Message: "This diagnostics source is unavailable.",
 				UnderlyingCause: seam.UnderlyingCause{Source: "internal/diaghost", Type: "source_not_registered", Message: "No owner registered this diagnostics section."},
-			}})
-			if marshalErr != nil {
-				return seam.HostDiagnosticsReply{}, marshalErr
-			}
-			reply.Sections[name] = raw
+			})
 			continue
 		}
-		value, err := read(ctx)
-		if err != nil {
-			raw, marshalErr := json.Marshal(map[string]any{"error": sectionError(err)})
-			if marshalErr != nil {
-				return seam.HostDiagnosticsReply{}, marshalErr
-			}
-			reply.Sections[name] = raw
-			continue
+		if err := fill(ctx, &reply); err != nil {
+			reply.AddSectionError(name, sectionError(err))
 		}
-		raw, err := json.Marshal(value)
-		if err != nil {
-			reply.Sections[name] = json.RawMessage(`{"error":{"code":"section_encode_failed","message":"The section value could not be encoded."}}`)
-			continue
-		}
-		reply.Sections[name] = raw
 	}
 	return reply, nil
 }
@@ -142,7 +107,7 @@ func (s *Service) CurrentLoggingState() (seam.HostLoggingDiagnostics, string) {
 	return s.loggingState()
 }
 
-func (s *Service) section(name seam.HostDiagnosticsSection) SectionReader {
+func (s *Service) section(name seam.HostDiagnosticsSection) sectionFill {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.sections[name]

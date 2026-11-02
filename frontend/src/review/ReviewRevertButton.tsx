@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
-import { isRunSetReview, type ReviewProposal } from '../bridge/reviewWire';
+import { isRunSetReview } from '../bridge/reviewProposal';
+import type { ReviewProposal } from '../bridge/generated/review.gen';
 import type { ReviewCommandJournal } from './useReviewCommandJournal';
 
 export function ReviewRevertButton({ proposal, runId, journal, onRefresh }: { readonly proposal: ReviewProposal; readonly runId: string; readonly journal: ReviewCommandJournal; readonly onRefresh: () => void }) {

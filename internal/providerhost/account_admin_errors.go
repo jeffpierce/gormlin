@@ -86,7 +86,7 @@ func accountRouteAvailability(topology seam.ProviderTopology, routes []string) m
 		out[id] = "absent"
 		for _, route := range topology.Routes {
 			if route.ID == id {
-				out[id] = route.Availability
+				out[id] = string(route.Availability)
 			}
 		}
 	}

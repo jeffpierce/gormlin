@@ -95,7 +95,7 @@ func recallReplyPage(t *testing.T, post postedMessage) seam.PalaceRecallPage {
 	return page
 }
 
-func recallRefusal(t *testing.T, post postedMessage) bridgeErrorPayload {
+func recallRefusal(t *testing.T, post postedMessage) BridgeErrorPayload {
 	t.Helper()
 	outer, ok := post.payload.(errorPayload)
 	if !ok {

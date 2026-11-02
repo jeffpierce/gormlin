@@ -126,7 +126,7 @@ func (s *Store) RuleHold(ctx context.Context, cmd seam.DAGHoldRulingCommand) (se
 			reply = snap.Proposal.Resolution
 		}
 		m.RulingID = seam.NewOpaqueID()
-		h.Ruling = &rulingDoc{ID: m.RulingID, ReceiptID: m.ReceiptID, CommandID: cmd.CommandID, Action: cmd.Action, Reply: reply, ProposalID: cmd.ProposalID, CreatedAt: at}
+		h.Ruling = &rulingDoc{ID: m.RulingID, ReceiptID: m.ReceiptID, CommandID: cmd.CommandID, Action: string(cmd.Action), Reply: reply, ProposalID: cmd.ProposalID, CreatedAt: at}
 		h.State, h.UpdatedAt = holdRuled, at
 		h.Generation++
 		m.Applied, m.Disposition, m.HoldGeneration = true, "ruling_recorded", h.Generation

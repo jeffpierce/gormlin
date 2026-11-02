@@ -5,8 +5,31 @@ import (
 	"time"
 )
 
+const (
+	SchemaNativeCatalog = "gormlin.conversation.native_catalog.v1"
+	SchemaNativeRefresh = "gormlin.conversation.native_refresh.v1"
+)
+
 const CodeNativeCatalogStale Code = "ERR-NATIVE-CATALOG-STALE"
 const CodeNativeCatalogUnavailable Code = "ERR-NATIVE-CATALOG-UNAVAILABLE"
+
+// NativeCatalogAction is what a native tool refresh command asks for.
+type NativeCatalogAction string
+
+const (
+	NativeCatalogPrepare NativeCatalogAction = "prepare"
+	NativeCatalogCancel  NativeCatalogAction = "cancel"
+)
+
+// NativeCatalogRefreshStatus is where a prepared refresh stands.
+type NativeCatalogRefreshStatus string
+
+const (
+	NativeRefreshPending    NativeCatalogRefreshStatus = "pending"
+	NativeRefreshConsumed   NativeCatalogRefreshStatus = "consumed"
+	NativeRefreshSuperseded NativeCatalogRefreshStatus = "superseded"
+	NativeRefreshCancelled  NativeCatalogRefreshStatus = "cancelled"
+)
 
 type ToolCatalogFingerprint struct {
 	Digest string `json:"digest"`
@@ -48,10 +71,10 @@ type NativeCatalogQuery struct {
 }
 type NativeCatalogCommand struct {
 	NativeCatalogQuery
-	CommandID           OpaqueID `json:"command_id"`
-	Action              string   `json:"action"`
-	ExpectedFingerprint string   `json:"expected_fingerprint,omitempty"`
-	RefreshCommandID    OpaqueID `json:"refresh_command_id,omitempty"`
+	CommandID           OpaqueID            `json:"command_id"`
+	Action              NativeCatalogAction `json:"action"`
+	ExpectedFingerprint string              `json:"expected_fingerprint,omitempty"`
+	RefreshCommandID    OpaqueID            `json:"refresh_command_id,omitempty"`
 }
 type NativeCatalogRefreshRef struct {
 	CommandID       OpaqueID              `json:"command_id"`
@@ -64,8 +87,8 @@ type NativeCatalogRefreshRef struct {
 }
 type NativeCatalogRefreshState struct {
 	NativeCatalogRefreshRef
-	State       string   `json:"state"`
-	OperationID OpaqueID `json:"operation_id,omitempty"`
+	State       NativeCatalogRefreshStatus `json:"state"`
+	OperationID OpaqueID                   `json:"operation_id,omitempty"`
 }
 type NativeCatalogOffer struct {
 	PendingStale    bool                       `json:"pending_stale"`

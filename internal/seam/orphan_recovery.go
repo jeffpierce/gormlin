@@ -10,6 +10,44 @@ const (
 	SchemaOrphanReleased      = "gormlin.conversation.orphan-released.v1"
 )
 
+// Schema names of the owner-recovery routes. The bridge registers them; the
+// generated TypeScript wire layer exports the same strings.
+const (
+	SchemaOrphanInspect       = "gormlin.conversation.orphan-inspect.v1"
+	SchemaOrphanRelease       = "gormlin.conversation.orphan-release.v1"
+	SchemaNativeOrphanAbandon = "gormlin.conversation.native-orphan-abandon.v1"
+)
+
+// HostProcessState is what an observer found of a recorded owner process.
+type HostProcessState string
+
+const (
+	HostProcessAlive       HostProcessState = "alive"
+	HostProcessDead        HostProcessState = "dead"
+	HostProcessUnavailable HostProcessState = "unavailable"
+	HostProcessFailed      HostProcessState = "failed"
+	HostProcessUnsupported HostProcessState = "unsupported"
+	HostProcessInterrupted HostProcessState = "interrupted"
+)
+
+// OrphanReleaseAction is the one release the host qualifies for an orphaned
+// dispatch; empty means none.
+type OrphanReleaseAction string
+
+const (
+	OrphanReleaseNone     OrphanReleaseAction = ""
+	OrphanReleaseOrdinary OrphanReleaseAction = "release_ordinary"
+	OrphanAbandonNative   OrphanReleaseAction = "abandon_native"
+)
+
+// OrphanReleaseOutcome is how a release or a native abandonment ended.
+type OrphanReleaseOutcome string
+
+const (
+	OrphanReleasedUnobserved  OrphanReleaseOutcome = "released_unobserved"
+	OrphanAbandonedUnobserved OrphanReleaseOutcome = "abandoned_unobserved"
+)
+
 // HostProcessIdentity is captured by the host, never accepted from a page.
 // CreationToken is an opaque, exact OS process incarnation value, not a
 // formatted clock. Linux includes the boot identity and /proc starttime ticks.
@@ -25,6 +63,18 @@ type HostProcessObservation struct {
 	ObservedAt time.Time `json:"observed_at"`
 }
 
+// OrphanOwner is the page-facing form of a HostProcessObservation.
+type OrphanOwner struct {
+	State      HostProcessState `json:"state"`
+	Reason     string           `json:"reason"`
+	ObservedAt time.Time        `json:"observed_at"`
+}
+
+// Wire is the observation as the page receives it.
+func (o HostProcessObservation) Wire() OrphanOwner {
+	return OrphanOwner{State: HostProcessState(o.State), Reason: o.Reason, ObservedAt: o.ObservedAt}
+}
+
 type HostProcessObserver func(context.Context, HostProcessIdentity) HostProcessObservation
 
 type OrphanInspectRequest struct {
@@ -37,16 +87,16 @@ type OrphanInspectRequest struct {
 }
 
 type OrphanInspection struct {
-	ObservationID  OpaqueID               `json:"observation_id"`
-	OperationID    OpaqueID               `json:"operation_id"`
-	ConversationID OpaqueID               `json:"conversation_id"`
-	HeadID         OpaqueID               `json:"head_id"`
-	Generation     int                    `json:"generation"`
-	Owner          HostProcessObservation `json:"owner"`
-	ReleaseAction  string                 `json:"release_action,omitempty"`
-	ReleaseAllowed bool                   `json:"release_allowed"`
-	RemoteOutcome  string                 `json:"remote_outcome"`
-	Message        string                 `json:"message"`
+	ObservationID  OpaqueID            `json:"observation_id"`
+	OperationID    OpaqueID            `json:"operation_id"`
+	ConversationID OpaqueID            `json:"conversation_id"`
+	HeadID         OpaqueID            `json:"head_id"`
+	Generation     int                 `json:"generation"`
+	Owner          OrphanOwner         `json:"owner"`
+	ReleaseAction  OrphanReleaseAction `json:"release_action,omitempty"`
+	ReleaseAllowed bool                `json:"release_allowed"`
+	RemoteOutcome  string              `json:"remote_outcome"`
+	Message        string              `json:"message"`
 }
 
 type OrphanReleaseCommand struct {
@@ -58,17 +108,17 @@ type OrphanReleaseCommand struct {
 
 // Release is a local ownership resolution, never a provider terminal receipt.
 type OrphanReleaseReply struct {
-	CommandID         OpaqueID  `json:"command_id"`
-	ReceiptID         OpaqueID  `json:"receipt_id"`
-	ActionOperationID OpaqueID  `json:"action_operation_id"`
-	OperationID       OpaqueID  `json:"operation_id"`
-	ConversationID    OpaqueID  `json:"conversation_id"`
-	HeadID            OpaqueID  `json:"head_id"`
-	Generation        int       `json:"generation"`
-	Outcome           string    `json:"outcome"`        // released_unobserved or abandoned_unobserved
-	RemoteOutcome     string    `json:"remote_outcome"` // unobserved
-	CreatedAt         time.Time `json:"created_at"`
-	Message           string    `json:"message"`
+	CommandID         OpaqueID             `json:"command_id"`
+	ReceiptID         OpaqueID             `json:"receipt_id"`
+	ActionOperationID OpaqueID             `json:"action_operation_id"`
+	OperationID       OpaqueID             `json:"operation_id"`
+	ConversationID    OpaqueID             `json:"conversation_id"`
+	HeadID            OpaqueID             `json:"head_id"`
+	Generation        int                  `json:"generation"`
+	Outcome           OrphanReleaseOutcome `json:"outcome"`
+	RemoteOutcome     string               `json:"remote_outcome"` // unobserved
+	CreatedAt         time.Time            `json:"created_at"`
+	Message           string               `json:"message"`
 }
 
 type OrphanRecovery interface {

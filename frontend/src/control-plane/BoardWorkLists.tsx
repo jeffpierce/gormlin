@@ -27,7 +27,7 @@ function Table({ rows, recent, props, now }: { rows: readonly BoardRow[]; recent
   return <div className="boardWork__table"><div className="boardWork__header" aria-hidden="true">{HEADER.map((text, index) => <span key={index}>{text}</span>)}</div>
     <ul>{rows.map((row) => <BoardWorkRow key={row.key} row={row} now={now} recent={recent} busy={work.busy.has(row.key)} stopError={work.stopErrors[row.key]}
       fileBusy={work.fileBusy.has(row.key)} fileError={work.fileErrors[row.key]} onArchive={(item) => void work.archive(item)} onDelete={(item) => void work.remove(item)}
-      selected={detailOpen && row.runId !== undefined && row.kind === 'dag-run' && row.runId === selectedRunId} onOpenConversation={onOpenConversation} onStop={(item) => void work.stop(item)} onSelectRun={onSelectRun} />)}</ul></div>;
+      selected={detailOpen && row.runId !== undefined && row.kind === 'dag-run' && row.runId === selectedRunId} onOpenConversation={onOpenConversation} onStop={(item) => void work.stop(item)} onGoalAction={(item, action) => void work.goalAction(item, action)} onSelectRun={onSelectRun} />)}</ul></div>;
 }
 
 export function BoardWorkLists(props: BoardWorkListsProps) {

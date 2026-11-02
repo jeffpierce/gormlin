@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
 import type { BridgeFailure } from '../bridge/client';
-import { isRunSetReview, type ReviewActionReceipt, type ReviewProposal } from '../bridge/reviewWire';
+import { isRunSetReview } from '../bridge/reviewProposal';
+import type { ReviewActionReceipt, ReviewProposal } from '../bridge/generated/review.gen';
 import { Modal } from '../primitives/modal';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';

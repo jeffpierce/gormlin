@@ -15,10 +15,10 @@ import (
 )
 
 const (
-	SchemaLiveControlQuery   = "gormlin.worker.control.query.v1"
-	SchemaLiveControlCommand = "gormlin.worker.control.command.v1"
-	SchemaLiveControlRead    = "gormlin.worker.control.read.v1"
-	SchemaLiveControlHistory = "gormlin.worker.control.history.v1"
+	SchemaLiveControlQuery   = seam.SchemaLiveControlQuery
+	SchemaLiveControlCommand = seam.SchemaLiveControlCommand
+	SchemaLiveControlRead    = seam.SchemaLiveControlRead
+	SchemaLiveControlHistory = seam.SchemaLiveControlHistory
 )
 
 func init() {
@@ -31,29 +31,12 @@ func init() {
 	}
 }
 
-type liveControlPayload struct {
-	OperationID    seam.OpaqueID           `json:"operation_id"`
-	UsageAttemptID seam.OpaqueID           `json:"usage_attempt_id"`
-	CommandID      seam.OpaqueID           `json:"command_id"`
-	Target         *seam.LiveControlTarget `json:"target"`
-	Waiter         *seam.JobWaiterTarget   `json:"waiter"`
-	Action         seam.LiveControlAction  `json:"action"`
-	Text           string                  `json:"text"`
-	Limit          *int                    `json:"limit"`
-}
-
-type liveControlReply struct {
-	CommandID seam.OpaqueID              `json:"command_id,omitempty"`
-	Target    *seam.LiveControlTarget    `json:"target,omitempty"`
-	Command   *seam.LiveControlCommand   `json:"command,omitempty"`
-	Receipts  *[]seam.LiveControlReceipt `json:"receipts,omitempty"`
-	Error     *liveControlReplyError     `json:"error,omitempty"`
-}
-
-type liveControlReplyError struct {
-	Code    seam.Code `json:"code"`
-	Message string    `json:"message"`
-}
+// The wire shapes live in seam so the page's TypeScript is generated from them.
+type (
+	liveControlPayload    = seam.LiveControlRequest
+	liveControlReply      = seam.LiveControlReply
+	liveControlReplyError = seam.LiveControlReplyError
+)
 
 func (r *Router) routeLiveControl(env Envelope, deps Deps, log *slog.Logger) {
 	if deps.LiveControls == nil || deps.Endpoint == nil || deps.Lanes == nil {
@@ -95,7 +78,7 @@ func (r *Router) routeLiveControl(env Envelope, deps Deps, log *slog.Logger) {
 			log.Warn("worker control reply bounded", "receipt", true, "schema", env.SchemaVersion,
 				"correlation_id", env.CorrelationID, "control_command_id", reply.CommandID)
 		}
-		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, reply)
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, reply)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {

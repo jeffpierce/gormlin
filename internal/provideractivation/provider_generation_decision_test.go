@@ -16,7 +16,7 @@ func TestDecideProviderGenerationsReusesMetadataAndReservesRuntimeChanges(t *tes
 	}}}
 
 	billingEdit := prior.DeepCopy()
-	billingEdit.Accounts[0].PlanCreditPlan = seam.PlanCreditPro
+	billingEdit.Accounts[0].PlanCreditPlan = string(seam.PlanCreditPro)
 	billingEdit.Accounts[0].Label = "Provider A updated"
 	billingEdit.Accounts[0].Shortname = "work"
 	billing := decideProviderGenerations(snapshot, billingEdit, nil)

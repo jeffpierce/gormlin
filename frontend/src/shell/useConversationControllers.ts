@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { createHostClient, type Accepted, type HostReady } from '../bridge/client';
-import type { ConversationCatalogEntry, StandingRoute } from '../bridge/conversationWire';
-import type { StandingAgentDefinition } from '../bridge/requestPolicyWire';
+import type { ConversationCatalogEntry, StandingRoute } from '../bridge/generated/conversation.gen';
+import type { StandingAgentDefinition } from '../bridge/configClient';
 import type { BrowserViewState } from '../browser/browserControl';
 import { sameAttachment } from './conversationControllerState';
 import { useConversationJournal } from './useConversationJournal';
@@ -10,7 +10,7 @@ import { typedErrorOf } from './transcriptModel';
 import { useComposerImages } from './useComposerImages';
 import { useChatModelCatalog } from './useChatModelCatalog';
 import { selectAgentRoute } from './agentRouteSelection';
-import type { BrowserAnswerPrimePreparation } from '../browser/browserAnswerPrimeWire';
+import type { BrowserAnswerPrimePreparation } from '../bridge/generated/browserAnswerPrime.gen';
 import { useGlobalWorkObservation } from './useGlobalWorkObservation';
 import { applyAcknowledgedTarget, applyPresentationUpdates } from './conversationPresentation';
 import { useConversationModelChoiceMutations } from './useConversationModelChoiceMutations';

@@ -29,7 +29,7 @@ func (r *Router) routeHostDiagnostics(env Envelope, deps Deps, log *slog.Logger)
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, "Host diagnostics could not be read.", log)
 			return
 		}
-		kind, payload := Outbound(KindReply, SchemaHostDiagnostics, env.CorrelationID, reply)
+		kind, payload := OutboundWire(KindReply, SchemaHostDiagnostics, env.CorrelationID, reply)
 		log.Info("bridge: reply", "schema", SchemaHostDiagnostics, "newest_seq", reply.Recent.NewestSeq,
 			"errors_after", reply.Recent.ErrorsAfter, "warnings_after", reply.Recent.WarningsAfter,
 			"entries", len(reply.Recent.Entries))

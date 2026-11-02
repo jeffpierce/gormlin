@@ -1,4 +1,4 @@
-import type { UsageWindowValuation } from './usageWindowValuationWire';
+import type { UsageWindowValuation } from '../bridge/generated/usage.gen';
 
 export const OLLAMA_RATE_PROVENANCE = "estimated from Ollama's published rates, not an actual charge";
 

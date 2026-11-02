@@ -1,11 +1,13 @@
 import { createContext, useContext } from 'react';
-import type { ConversationPlanState, PlanDecided } from '../bridge/planWire';
+import type { ConversationPlanState, GoalStep, PlanDecided } from '../bridge/generated/plan.gen';
 import type { PermissionTier, ResolvedPermissionTier } from '../bridge/permissionTierProjection';
 
 export interface PlanDecisionInput {
   readonly toolCallId: string;
   readonly decision: 'approve' | 'reject';
   readonly editedPlan?: string;
+  readonly editedObjective?: string;
+  readonly editedSteps?: readonly GoalStep[];
   readonly reason?: string;
 }
 
@@ -17,6 +19,8 @@ export interface PlanSurface {
   readonly defaultTier: PermissionTier | null;
   /** Why Approve cannot move this conversation out of Plan, or null. */
   readonly approveBlocked: string | null;
+  /** The objective of the conversation's current goal, which approving a plan replaces; null when it has none. */
+  readonly replacesGoal: string | null;
   readonly decide: (input: PlanDecisionInput) => Promise<PlanDecided>;
   /** Sends the agent a message; null when the composer refused it. */
   readonly send: (text: string) => string | null;

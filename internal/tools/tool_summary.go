@@ -88,16 +88,12 @@ func familySummary(name string, args map[string]any) (string, string) {
 		return summarizeExec(args)
 	case "browser":
 		return summarizeBrowser(args)
-	case "webmcp":
-		return stringValue(args, "action"), stringValue(args, "tool")
 	case "palace":
 		return summarizePalace(args)
 	case "mcp":
 		return summarizeMCP(args)
 	case "web_search":
 		return "search", quoteArgument(stringValue(args, "query"))
-	case "web_fetch":
-		return "fetch", quoteArgument(stringValue(args, "url"))
 	default:
 		return stringValue(args, "action"), ""
 	}
@@ -134,7 +130,11 @@ func summarizeBrowser(args map[string]any) (string, string) {
 	if strings.HasPrefix(strings.ToLower(target), "data:") {
 		target = "data URL (content omitted)"
 	}
-	return stringValue(args, "action"), target
+	action := stringValue(args, "action")
+	if strings.HasPrefix(action, "webmcp_") {
+		target = stringValue(args, "tool")
+	}
+	return action, target
 }
 
 func summarizePalace(args map[string]any) (string, string) {

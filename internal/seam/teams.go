@@ -23,6 +23,60 @@ const (
 	TeamsChannelTeam      TeamsChannelKind = "team"
 )
 
+// TeamsDeliveryState is a message or delivery state; "partial" is a message
+// state only (some deliveries completed and some failed).
+type TeamsDeliveryState string
+
+const (
+	TeamsDeliveryPending     TeamsDeliveryState = "pending"
+	TeamsDeliveryAccepted    TeamsDeliveryState = "accepted"
+	TeamsDeliveryCompleted   TeamsDeliveryState = "completed"
+	TeamsDeliveryFailed      TeamsDeliveryState = "failed"
+	TeamsDeliveryInterrupted TeamsDeliveryState = "interrupted"
+	TeamsDeliveryHeld        TeamsDeliveryState = "held"
+	TeamsDeliveryPartial     TeamsDeliveryState = "partial"
+)
+
+type TeamsMemberStatus string
+
+const (
+	TeamsMemberAvailable      TeamsMemberStatus = "available"
+	TeamsMemberWorking        TeamsMemberStatus = "working"
+	TeamsMemberHeld           TeamsMemberStatus = "held"
+	TeamsMemberNeedsAttention TeamsMemberStatus = "needs_attention"
+	TeamsMemberUnavailable    TeamsMemberStatus = "unavailable"
+)
+
+type TeamsChannelState string
+
+const (
+	TeamsChannelActive   TeamsChannelState = "active"
+	TeamsChannelArchived TeamsChannelState = "archived"
+)
+
+type TeamsChannelAction string
+
+const (
+	TeamsChannelCreate    TeamsChannelAction = "create"
+	TeamsChannelRename    TeamsChannelAction = "rename"
+	TeamsChannelArchive   TeamsChannelAction = "archive"
+	TeamsChannelUnarchive TeamsChannelAction = "unarchive"
+	TeamsChannelAssign    TeamsChannelAction = "assign"
+	TeamsChannelRemove    TeamsChannelAction = "remove"
+)
+
+type TeamsChannelDisposition string
+
+const (
+	TeamsDispositionCreated    TeamsChannelDisposition = "created"
+	TeamsDispositionRenamed    TeamsChannelDisposition = "renamed"
+	TeamsDispositionArchived   TeamsChannelDisposition = "archived"
+	TeamsDispositionUnarchived TeamsChannelDisposition = "unarchived"
+	TeamsDispositionAssigned   TeamsChannelDisposition = "assigned"
+	TeamsDispositionRemoved    TeamsChannelDisposition = "removed"
+	TeamsDispositionUnchanged  TeamsChannelDisposition = "unchanged"
+)
+
 type TeamsReadQuery struct {
 	Endpoint       SurfaceEndpoint  `json:"-"`
 	Channel        TeamsChannelKind `json:"channel"`
@@ -66,7 +120,7 @@ type TeamsMember struct {
 	DefinitionRevision uint64                   `json:"definition_revision"`
 	Enabled            bool                     `json:"enabled"`
 	Role               string                   `json:"role,omitempty"`
-	Status             string                   `json:"status,omitempty"`
+	Status             TeamsMemberStatus        `json:"status,omitempty"`
 	StatusReason       string                   `json:"status_reason,omitempty"`
 	TargetAvailable    bool                     `json:"target_available"`
 	Unavailable        string                   `json:"unavailable,omitempty"`
@@ -75,16 +129,16 @@ type TeamsMember struct {
 }
 
 type TeamsMessage struct {
-	Sequence      int64     `json:"sequence"`
-	MessageID     string    `json:"message_id"`
-	CommandID     string    `json:"command_id"`
-	SenderID      string    `json:"sender_id"`
-	Channel       string    `json:"channel"`
-	TargetAgentID string    `json:"target_agent_id,omitempty"`
-	ChannelID     string    `json:"channel_id,omitempty"`
-	Body          string    `json:"body"`
-	CreatedAt     time.Time `json:"created_at"`
-	State         string    `json:"state"`
+	Sequence      int64              `json:"sequence"`
+	MessageID     string             `json:"message_id"`
+	CommandID     string             `json:"command_id"`
+	SenderID      string             `json:"sender_id"`
+	Channel       TeamsChannelKind   `json:"channel"`
+	TargetAgentID string             `json:"target_agent_id,omitempty"`
+	ChannelID     string             `json:"channel_id,omitempty"`
+	Body          string             `json:"body"`
+	CreatedAt     time.Time          `json:"created_at"`
+	State         TeamsDeliveryState `json:"state"`
 }
 
 type TeamsDelivery struct {
@@ -93,7 +147,7 @@ type TeamsDelivery struct {
 	MessageID        string              `json:"message_id"`
 	TargetAgentID    string              `json:"target_agent_id"`
 	WorkOriginID     string              `json:"work_origin_id,omitempty"`
-	State            string              `json:"state"`
+	State            TeamsDeliveryState  `json:"state"`
 	OperationID      string              `json:"operation_id,omitempty"`
 	ReceiptID        string              `json:"receipt_id,omitempty"`
 	Error            string              `json:"error,omitempty"`
@@ -136,12 +190,14 @@ type TeamsActivitySummary struct {
 	LatestActivitySequence int64            `json:"latest_activity_sequence"`
 }
 
+type TeamsDirectory struct {
+	Revision uint64        `json:"revision"`
+	Members  []TeamsMember `json:"members"`
+}
+
 type TeamsProjection struct {
-	SchemaVersion string `json:"schema_version"`
-	Directory     struct {
-		Revision uint64        `json:"revision"`
-		Members  []TeamsMember `json:"members"`
-	} `json:"directory"`
+	SchemaVersion     string                     `json:"schema_version"`
+	Directory         TeamsDirectory             `json:"directory"`
 	Messages          []TeamsMessage             `json:"messages"`
 	History           TeamsHistoryPage           `json:"history"`
 	Deliveries        map[string][]TeamsDelivery `json:"deliveries"`
@@ -175,14 +231,14 @@ type TeamsAuthority interface {
 }
 
 type TeamsNamedChannel struct {
-	ChannelID      string    `json:"channel_id"`
-	Sequence       int64     `json:"sequence"`
-	Name           string    `json:"name"`
-	State          string    `json:"state"`
-	Revision       int64     `json:"revision"`
-	MemberAgentIDs []string  `json:"member_agent_ids"`
-	CreatedAt      time.Time `json:"created_at"`
-	UpdatedAt      time.Time `json:"updated_at"`
+	ChannelID      string            `json:"channel_id"`
+	Sequence       int64             `json:"sequence"`
+	Name           string            `json:"name"`
+	State          TeamsChannelState `json:"state"`
+	Revision       int64             `json:"revision"`
+	MemberAgentIDs []string          `json:"member_agent_ids"`
+	CreatedAt      time.Time         `json:"created_at"`
+	UpdatedAt      time.Time         `json:"updated_at"`
 }
 
 type TeamsChannelListQuery struct {
@@ -200,19 +256,19 @@ type TeamsChannelList struct {
 }
 
 type TeamsChannelCommand struct {
-	Endpoint         SurfaceEndpoint `json:"-"`
-	CommandID        string          `json:"command_id"`
-	Action           string          `json:"action"`
-	ChannelID        string          `json:"channel_id,omitempty"`
-	ExpectedRevision int64           `json:"expected_revision,omitempty"`
-	Name             string          `json:"name,omitempty"`
-	StandingAgentID  string          `json:"standing_agent_id,omitempty"`
+	Endpoint         SurfaceEndpoint    `json:"-"`
+	CommandID        string             `json:"command_id"`
+	Action           TeamsChannelAction `json:"action"`
+	ChannelID        string             `json:"channel_id,omitempty"`
+	ExpectedRevision int64              `json:"expected_revision,omitempty"`
+	Name             string             `json:"name,omitempty"`
+	StandingAgentID  string             `json:"standing_agent_id,omitempty"`
 }
 
 type TeamsChannelMutation struct {
-	CommandID   string            `json:"command_id"`
-	Channel     TeamsNamedChannel `json:"channel"`
-	Disposition string            `json:"disposition"`
+	CommandID   string                  `json:"command_id"`
+	Channel     TeamsNamedChannel       `json:"channel"`
+	Disposition TeamsChannelDisposition `json:"disposition"`
 }
 
 type TeamsChannelManager interface {

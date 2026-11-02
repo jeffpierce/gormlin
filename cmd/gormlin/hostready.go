@@ -8,79 +8,21 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/jeffpierce/gormlin/internal/hostwire"
 	"github.com/jeffpierce/gormlin/internal/outcome"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
-// hostReadyBinding is one gormlin.host.ready.v1 binding row.
-type hostReadyBinding struct {
-	ModelBindingID   string  `json:"model_binding_id"`
-	AccountID        string  `json:"account_id"`
-	AccountLabel     string  `json:"account_label"`
-	RouteInstanceID  string  `json:"route_instance_id"`
-	RouteTypeID      string  `json:"route_type_id"`
-	BillingLaneID    string  `json:"billing_lane_id"`
-	BillingLaneLabel string  `json:"billing_lane_label"`
-	RouteLabel       string  `json:"route_label"`
-	VendorModelID    *string `json:"vendor_model_id"`
-	ExecutionMode    string  `json:"execution_mode"`
-	Label            string  `json:"label"`
-}
-
-// hostReadyStanding is the gormlin.host.ready.v1 standing-conversation block.
-type hostReadyStanding struct {
-	StandingAgentID string `json:"standing_agent_id"`
-	ConversationID  string `json:"conversation_id"`
-	HeadID          string `json:"head_id"`
-	Generation      int    `json:"generation"`
-}
-
-type hostReadyWorkCounts struct {
-	Running    int  `json:"running"`
-	Holds      int  `json:"holds"`
-	Errors     *int `json:"errors,omitempty"`
-	Unobserved int  `json:"unobserved"`
-}
-
-// hostReadyTool is the safe, operator-facing part of a registered tool
-// definition. Input schemas are deliberately omitted: they are provider
-// protocol data, not an Admin policy surface, and may contain implementation
-// detail that is not useful to the operator.
-type hostReadyTool struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-}
-
-// hostReady is the gormlin.host.ready.v1 payload posted to the page once the
-// shell, the message authority, and the standing conversation are all live.
-type hostReady struct {
-	ImageImportAvailable bool                         `json:"image_import_available"`
-	Endpoint             *seam.SurfaceEndpoint        `json:"endpoint,omitempty"`
-	StandingRoute        *seam.StandingRoute          `json:"standing_route,omitempty"`
-	Attachment           *seam.ConversationAttachment `json:"attachment,omitempty"`
-	Schema               string                       `json:"schema"`
-	ConfigRevision       uint64                       `json:"config_revision"`
-	WorkspaceRoot        string                       `json:"workspace_root"`
-	WorkspaceSource      string                       `json:"workspace_source"`
-	Bindings             []hostReadyBinding           `json:"bindings"`
-	Standing             hostReadyStanding            `json:"standing"`
-	GlobalWorkCounts     *hostReadyWorkCounts         `json:"global_work_counts,omitempty"`
-	RegisteredTools      []hostReadyTool              `json:"registered_tools"`
-	// ToolFace is the Palace tool face's own state (palace-tool-face.v1.md's
-	// named Admin consumer): enabled state, the address it ACTUALLY bound,
-	// exposed families, hook state and the cause when a configured face is not
-	// serving. Nil means no face was configured, which the Admin row shows as
-	// unconfigured rather than as a failure.
-	// This is the legacy single member: the FIRST face's state, kept until the
-	// page reads ToolFaces.
-	ToolFace *seam.FaceState `json:"tool_face,omitempty"`
-	// ToolFaces is every Palace tool face's state in configured order: its id,
-	// ACTIVE access table, bound address and cause. Nil means no face was composed.
-	// It is the state at host-ready time; internal/toolface's FaceSet.States() is
-	// the live read.
-	ToolFaces []seam.FaceState `json:"tool_faces,omitempty"`
-}
+// The ready payload types live in internal/bridge (wire_host_events.go), where
+// tools/wiregen generates the page types from them.
+type (
+	hostReadyBinding    = hostwire.HostReadyBinding
+	hostReadyStanding   = hostwire.HostReadyStanding
+	hostReadyWorkCounts = hostwire.HostReadyWorkCounts
+	hostReadyTool       = hostwire.HostReadyTool
+	hostReady           = hostwire.HostReady
+)
 
 // buildHostReady maps d.cfg.Bindings and d.standing onto gormlin.host.ready.v1.
 // Field-by-field mapping: catalog.ModelBinding.Coordinate carries
@@ -121,7 +63,7 @@ func buildHostReady(d windowDeps, metadata map[seam.OpaqueID]seam.UsageBindingMe
 			AccountLabel: attribution.AccountLabel, RouteInstanceID: string(coord.RouteInstanceID),
 			RouteTypeID: string(coord.RouteTypeID), BillingLaneID: attribution.BillingLaneID,
 			BillingLaneLabel: billingLaneLabel(d, attribution.BillingLaneID), VendorModelID: vendorModelID,
-			RouteLabel: routeLabel, ExecutionMode: string(coord.ExecutionMode), Label: bindingLabel,
+			RouteLabel: routeLabel, ExecutionMode: coord.ExecutionMode, Label: bindingLabel,
 		})
 	}
 	return hostReady{

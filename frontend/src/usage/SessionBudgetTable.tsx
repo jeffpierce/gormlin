@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import type { UsageSessionBudget } from './usageHistoryWire';
+import type { UsageSessionBudget } from '../bridge/generated/usage.gen';
 import { fullNumber } from './usageHistoryMath';
 
 const standing = (percent: number): string => percent >= 100 ? 'Over budget' : percent >= 80 ? 'Past 80% warning' : 'Within budget';

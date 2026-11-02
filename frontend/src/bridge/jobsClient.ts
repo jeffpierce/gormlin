@@ -1,0 +1,50 @@
+import { SchemaJobsCancel, SchemaJobsList, SchemaJobsOutput, SchemaJobsStatus } from './generated/jobs.gen';
+import type { JobCancelAdmission, JobCancelCommand, JobList, JobOutputPage, JobStatus, JobTarget } from './generated/jobs.gen';
+
+type Request = (kind: string, schema: string, payload: Record<string, unknown>, schemas: readonly string[], deadlineMs?: number) => Promise<unknown>;
+
+export interface JobListQuery { readonly limit?: number; readonly cursor?: string }
+export interface JobOutputQuery extends JobTarget { readonly cursor?: number; readonly max_bytes?: number }
+
+export interface JobsClient {
+  readonly jobsList: (query?: JobListQuery) => Promise<JobList>;
+  readonly jobsStatus: (target: JobTarget) => Promise<JobStatus>;
+  readonly jobsOutput: (query: JobOutputQuery) => Promise<JobOutputPage>;
+  readonly jobsCancel: (command: JobCancelCommand) => Promise<JobCancelAdmission>;
+}
+
+export function newJobCommandId(): string {
+  if (typeof globalThis.crypto?.randomUUID !== 'function') throw new Error('Job cancellation identity is unavailable.');
+  return globalThis.crypto.randomUUID();
+}
+
+// Replies come from Gormlin's own host and are typed by the generated wire layer
+// (go run ./tools/wiregen), so they are not re-validated here. The page applies
+// the same defaults and bounds the host enforces so a bad request fails at once.
+export function jobsRequests(request: Request): JobsClient {
+  return {
+    async jobsList(query = {}) {
+      const limit = query.limit ?? 50;
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error('Jobs list limit must be between 1 and 100.');
+      const payload: Record<string, unknown> = { limit };
+      if (query.cursor !== undefined) payload.cursor = query.cursor;
+      return (await request('query', SchemaJobsList, payload, [SchemaJobsList], 30_000)) as JobList;
+    },
+    async jobsStatus(target) {
+      return (await request('query', SchemaJobsStatus, { job_id: target.job_id, job_attempt_id: target.job_attempt_id }, [SchemaJobsStatus], 30_000)) as JobStatus;
+    },
+    async jobsOutput(query) {
+      const maxBytes = query.max_bytes ?? 64 * 1024;
+      if (!Number.isInteger(maxBytes) || maxBytes < 1 || maxBytes > 64 * 1024) throw new Error('Jobs output max_bytes must be between 1 and 65536.');
+      const cursor = query.cursor ?? 0;
+      if (!Number.isInteger(cursor) || cursor < 0) throw new Error('Jobs output cursor must be a nonnegative byte offset.');
+      return (await request('query', SchemaJobsOutput, { job_id: query.job_id, job_attempt_id: query.job_attempt_id, cursor, max_bytes: maxBytes }, [SchemaJobsOutput], 30_000)) as JobOutputPage;
+    },
+    async jobsCancel(command) {
+      return (await request('command', SchemaJobsCancel, {
+        job_id: command.job_id, job_attempt_id: command.job_attempt_id,
+        command_id: command.command_id, expected_revision: command.expected_revision,
+      }, [SchemaJobsCancel], 30_000)) as JobCancelAdmission;
+    },
+  };
+}

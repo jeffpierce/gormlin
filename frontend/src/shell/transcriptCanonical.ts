@@ -1,3 +1,4 @@
+import type { InboxItem } from '../bridge/conversationInboxClient';
 import {
   appendProviderTextDelta,
   appendThinkingDelta,
@@ -64,7 +65,7 @@ function responseMessage(value: unknown, operationID?: string): ShellMessage | n
     const block = objectValue(raw); if (block === null) continue;
     const type = field(block, 'type', 'Type');
     if (type === 'gormlin_inbox' && Array.isArray(block.item_ids)) {
-      const segment = inboxSegment({ item_id: String(block.item_ids[0]), origin: (block.origin || 'operator') as 'operator' | 'agent', source_ref: typeof block.source_ref === 'string' ? block.source_ref : undefined, transport: typeof block.transport === 'string' ? block.transport : undefined, edited_by: typeof block.edited_by === 'string' ? block.edited_by : undefined, provenance: transcriptProvenance(block.provenance), content: block.content as { blocks: Record<string, unknown>[] } }, String(block.delivery_state || 'preparing'));
+      const segment = inboxSegment({ item_id: String(block.item_ids[0]), origin: (block.origin || 'operator') as 'operator' | 'agent', source_ref: typeof block.source_ref === 'string' ? block.source_ref : undefined, transport: typeof block.transport === 'string' ? block.transport : undefined, edited_by: typeof block.edited_by === 'string' ? block.edited_by : undefined, provenance: transcriptProvenance(block.provenance), content: block.content as InboxItem['content'] }, String(block.delivery_state || 'preparing'));
       message = { ...message, segments: [...message.segments, { ...segment, itemIDs: block.item_ids as string[] }] }; continue;
     }
     if (type === 'text' && typeof field(block, 'text', 'Text') === 'string') {

@@ -38,11 +38,11 @@ type entry struct {
 }
 
 // chromeStates are Chrome's developerPrivate.ExtensionState words.
-var chromeStates = map[string]string{
-	"ENABLED":     "enabled",
-	"DISABLED":    "disabled",
-	"TERMINATED":  "terminated",
-	"BLACKLISTED": "blocklisted",
+var chromeStates = map[string]seam.BrowserExtensionState{
+	"ENABLED":     seam.BrowserExtensionEnabled,
+	"DISABLED":    seam.BrowserExtensionDisabled,
+	"TERMINATED":  seam.BrowserExtensionTerminated,
+	"BLACKLISTED": seam.BrowserExtensionBlocklisted,
 }
 
 // ListExtensions returns what chrome://extensions shows, by name.

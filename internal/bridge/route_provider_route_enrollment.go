@@ -42,7 +42,7 @@ func (r *Router) routeProviderRouteEnrollment(env Envelope, deps Deps, log *slog
 				r.replyTypedError(env, err, code, message, log)
 				return
 			}
-			kind, payload := Outbound(KindReply, seam.ProviderRouteEnrollmentSchema, env.CorrelationID, reply)
+			kind, payload := OutboundWire(KindReply, seam.ProviderRouteEnrollmentSchema, env.CorrelationID, reply)
 			r.post(kind, payload, env.CorrelationID)
 		})
 		if !ok {
@@ -83,7 +83,7 @@ func (r *Router) routeProviderRouteEnrollment(env Envelope, deps Deps, log *slog
 			"command_id", request.CommandID, "receipt_id", reply.ReceiptID,
 			"account_id", reply.AccountID, "route_instance_id", reply.RouteInstanceID,
 			"revision", reply.ResultingRevision)
-		kind, payload := Outbound(KindReply, seam.ProviderRouteEnrollmentSchema, env.CorrelationID, reply)
+		kind, payload := OutboundWire(KindReply, seam.ProviderRouteEnrollmentSchema, env.CorrelationID, reply)
 		r.post(kind, payload, env.CorrelationID)
 	}
 	if ok, rejection := deps.Lanes.SubmitRecovery(seam.LaneCommand, env.CorrelationID, job); !ok {

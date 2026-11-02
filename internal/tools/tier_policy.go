@@ -45,6 +45,14 @@ func (p TierPolicy) Decide(ctx context.Context, origin Origin, family, action st
 			class = ActionRead
 		}
 	}
+	// log_completed / log_suggested only write text onto the calling worker's own
+	// task (the dag handler also refuses any caller that is not that worker), so
+	// every tier admits them from a DAG work origin; anyone else stays external.
+	if family == "dag" && (action == "log_completed" || action == "log_suggested") {
+		if accepted := ExecutionContextFrom(ctx).AcceptedOrigin; accepted != nil && accepted.Kind == "work" && accepted.Work != nil {
+			class = ActionRead
+		}
+	}
 	decision, holderOK := Decision{}, true
 	if family == ComputerUseFamily {
 		decision, holderOK = p.computerUseHolderDecision(string(ExecutionContextFrom(ctx).StandingAgentID))
@@ -75,7 +83,7 @@ func tierDecision(tier seam.PermissionTier, origin Origin, family, action string
 		allow, reason = true, "full tier allows all host tool actions"
 	case seam.PermissionTierPlan:
 		switch {
-		case family == "subagent" && action == "spawn":
+		case family == "spawn_agent" && action == "spawn":
 			reason = subagentTierPending
 		case class == ActionRead:
 			allow, reason = true, "plan tier allows read actions"
@@ -90,7 +98,7 @@ func tierDecision(tier seam.PermissionTier, origin Origin, family, action string
 			reason = "project tier does not allow computer_use"
 		case family == "exec":
 			allow, reason = projectExecAllowed(origin.WorkspaceRoots, resource)
-		case family == "subagent" && action == "spawn":
+		case family == "spawn_agent" && action == "spawn":
 			reason = subagentTierPending
 		case family == "dag" && action == "spec_submit":
 			reason = "project tier requires every DAG child to be constrained to project or plan"

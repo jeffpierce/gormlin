@@ -8,7 +8,7 @@ import (
 
 // Canonical parts take precedence over legacy Data encodings. Provider-specific
 // payloads never need interpretation at the page boundary.
-func canonicalToolDelta(ev seam.StreamEvent) (map[string]any, bool) {
+func canonicalToolDelta(ev seam.StreamEvent) (*seam.PageStreamDelta, bool) {
 	if ev.EventType == seam.StreamToolStarted && ev.ToolEvent != nil {
 		callID, name, args := string(ev.ToolEvent.ToolCallID), ev.ToolEvent.Name, ev.ToolEvent.Arguments
 		if ev.Delta != nil {
@@ -43,8 +43,8 @@ func canonicalToolDelta(ev seam.StreamEvent) (map[string]any, bool) {
 			args = legacyArgs
 		}
 		summary := tools.SummarizeToolCall(name, args)
-		return map[string]any{"tool_call_id": callID, "name": name,
-			"arguments": args, "action": summary.Action, "target": summary.Target}, true
+		return &seam.PageStreamDelta{ToolCallID: &callID, Name: &name, Arguments: argumentsOrNull(args),
+			Action: &summary.Action, Target: &summary.Target}, true
 	}
 	if ev.Delta == nil {
 		return nil, false
@@ -53,28 +53,25 @@ func canonicalToolDelta(ev seam.StreamEvent) (map[string]any, bool) {
 		if ev.EventType == seam.StreamToolStarted && block.ToolCall != nil {
 			call := block.ToolCall
 			summary := tools.SummarizeToolCall(call.Name, call.Arguments)
-			return map[string]any{
-				"tool_call_id": string(call.ID), "name": call.Name, "arguments": call.Arguments,
-				"action": summary.Action, "target": summary.Target,
-			}, true
+			callID, name := string(call.ID), call.Name
+			return &seam.PageStreamDelta{ToolCallID: &callID, Name: &name, Arguments: argumentsOrNull(call.Arguments),
+				Action: &summary.Action, Target: &summary.Target}, true
 		}
 		if ev.EventType != seam.StreamToolCompleted || block.ToolResult == nil {
 			continue
 		}
 		result := block.ToolResult
-		payload := map[string]any{"tool_call_id": string(result.ToolCallID), "duration_ms": result.DurationMS}
+		callID, isError := string(result.ToolCallID), result.IsError
+		payload := &seam.PageStreamDelta{ToolCallID: &callID, DurationMS: result.DurationMS, IsError: &isError}
 		// An error result still has ordered content. Preserve it for media and
 		// partial observations instead of reducing a remote error to one string.
-		payload["is_error"] = result.IsError
 		if len(result.Metadata) > 0 {
-			payload["result_metadata"] = result.Metadata
+			payload.ResultMetadata = result.Metadata
 		}
 		if len(result.StructuredContent) > 0 {
-			payload["structured_content"] = result.StructuredContent
+			payload.StructuredContent = result.StructuredContent
 		}
-		if result.OriginalResult != nil {
-			payload["original_result"] = result.OriginalResult
-		}
+		payload.OriginalResult = result.OriginalResult
 		if result.IsError || ev.UnderlyingCause != nil {
 			message := joinDeltaText(&result.Content)
 			if message == "" && ev.UnderlyingCause != nil {
@@ -83,9 +80,9 @@ func canonicalToolDelta(ev seam.StreamEvent) (map[string]any, bool) {
 			if message == "" {
 				message = "The tool reported an error without text details."
 			}
-			payload["error"] = map[string]any{"code": "tool-error", "message": message, "content": result.Content}
+			payload.Error = &seam.PageToolError{Code: "tool-error", Message: message, Content: &result.Content}
 		} else {
-			payload["result"] = result.Content
+			payload.Result, _ = json.Marshal(result.Content)
 		}
 		return payload, true
 	}
@@ -101,15 +98,4 @@ func toolArgumentScore(raw json.RawMessage) int {
 		return 0
 	}
 	return 1
-}
-
-func rawToolArguments(value any) json.RawMessage {
-	if raw, ok := value.(json.RawMessage); ok {
-		return raw
-	}
-	encoded, err := json.Marshal(value)
-	if err != nil {
-		return nil
-	}
-	return encoded
 }

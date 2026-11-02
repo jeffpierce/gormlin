@@ -1,4 +1,4 @@
-import type { HeartbeatSchedule } from '../bridge/heartbeatWire';
+import type { HeartbeatSchedule } from '../bridge/generated/heartbeat.gen';
 
 export function HeartbeatScheduleReadback({ schedule }: { readonly schedule: HeartbeatSchedule }) {
   const legacy = schedule.binding?.model_binding_id ? `${schedule.binding.vendor_model_id} · route ${schedule.binding.route_instance_id} (legacy)` : 'none';

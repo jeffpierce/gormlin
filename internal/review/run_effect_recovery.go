@@ -55,7 +55,7 @@ func (h *Host) reconcileRunEffects(ctx context.Context, endpoint seam.SurfaceEnd
 			return e
 		}
 		_, e = h.book.addAction(actionRow{Task: string(reply.TaskID), Command: string(command.CommandID), Principal: string(endpoint.PrincipalID),
-			ProposalID: string(proposal.ID), Action: command.Action, Request: string(raw), State: reply.State, Receipt: last.Receipt})
+			ProposalID: string(proposal.ID), Action: string(command.Action), Request: string(raw), State: string(reply.State), Receipt: last.Receipt})
 		return e
 	})
 	if replayed || err != nil {
@@ -63,6 +63,7 @@ func (h *Host) reconcileRunEffects(ctx context.Context, endpoint seam.SurfaceEnd
 	}
 	observation := observeRunEffects(ctx, proposal, &receipt, reverting, command.Action == "repair_index" || command.Action == "repair_revert")
 	reply.RepositoryResults = observation.RepositoryResults
-	reply.State, _ = runEffectState(receipt, reverting)
+	effectState, _ := runEffectState(receipt, reverting)
+	reply.State = seam.ReviewActionState(effectState)
 	return reply, h.settleRunEffects(string(reply.TaskID), proposal, receipt, reverting)
 }

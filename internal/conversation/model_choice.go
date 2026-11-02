@@ -112,6 +112,9 @@ func (s *Store) SetConversationModelChoice(ctx context.Context, cmd seam.SetConv
 }
 
 func missingRouteModelField(choice seam.RouteModelIntent) string {
+	if choice.IsPool() {
+		return "" // a pool reference names no account or model; the host picks a member per message
+	}
 	switch {
 	case choice.AccountID == "":
 		return "account_id"

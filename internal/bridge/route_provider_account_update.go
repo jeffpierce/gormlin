@@ -53,7 +53,7 @@ func (r *Router) routeProviderAccountUpdate(env Envelope, deps Deps, log *slog.L
 			return
 		}
 		reply.SchemaVersion = SchemaProviderAccountUpdate
-		kind, payload := Outbound(KindReply, SchemaProviderAccountUpdate, env.CorrelationID, reply)
+		kind, payload := OutboundWire(KindReply, SchemaProviderAccountUpdate, env.CorrelationID, reply)
 		r.post(kind, payload, env.CorrelationID)
 	}
 	if ok, rejection := deps.Lanes.SubmitRecovery(seam.LaneCommand, env.CorrelationID, job); !ok {

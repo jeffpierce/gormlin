@@ -1,12 +1,12 @@
 import type { HostClient } from '../bridge/client';
 import { useEffect, useState, type ReactNode } from 'react';
-import type { ConversationCatalogEntry } from '../bridge/conversationWire';
-import type { ActiveConversationWork } from '../bridge/globalWorkRequests';
+import type { ConversationCatalogEntry } from '../bridge/generated/conversation.gen';
+import type { ActiveWorkItem } from '../bridge/generated/globalWork.gen';
 import { BoardWorkLists } from './BoardWorkLists';
 import { useBoardWork } from './useBoardWork';
 import { DAGHolds } from '../dag/DAGHolds';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
-import type { DAGTaskSnapshot } from '../bridge/dagWire';
+import type { DAGTaskSnapshot } from '../bridge/generated/dag.gen';
 import type { ControlPlane } from './useControlPlane';
 import { BoardAgentLane, boardState } from './BoardTaskLane';
 import type { BoardLaneDismissalController } from './useBoardLaneDismissal';
@@ -30,7 +30,7 @@ export interface BoardSurfaceProps {
   readonly policyParkFocusId?: string;
   readonly rulingBannerState: RulingBannerState;
   /** Conversations mid-turn right now, from the shell's host work observation. */
-  readonly operations?: readonly ActiveConversationWork[];
+  readonly operations?: readonly ActiveWorkItem[];
   readonly catalog?: readonly ConversationCatalogEntry[];
   /** The usage strip's Today spend text. */
   readonly spendToday?: string | number;

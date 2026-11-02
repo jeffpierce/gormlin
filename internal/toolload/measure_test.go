@@ -3,6 +3,7 @@ package toolload_test
 import (
 	"context"
 	"encoding/json"
+	"sort"
 	"strings"
 	"testing"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/toolload"
 	"github.com/jeffpierce/gormlin/internal/tools"
+	"github.com/jeffpierce/gormlin/internal/tools/actionlog"
 	"github.com/jeffpierce/gormlin/internal/tools/askuser"
 	"github.com/jeffpierce/gormlin/internal/tools/browser"
 	"github.com/jeffpierce/gormlin/internal/tools/child"
@@ -17,8 +19,10 @@ import (
 	"github.com/jeffpierce/gormlin/internal/tools/contextcompact"
 	"github.com/jeffpierce/gormlin/internal/tools/conversations"
 	"github.com/jeffpierce/gormlin/internal/tools/dag"
+	"github.com/jeffpierce/gormlin/internal/tools/daghold"
 	execTool "github.com/jeffpierce/gormlin/internal/tools/exec"
 	"github.com/jeffpierce/gormlin/internal/tools/fs"
+	"github.com/jeffpierce/gormlin/internal/tools/goals"
 	"github.com/jeffpierce/gormlin/internal/tools/introspect"
 	"github.com/jeffpierce/gormlin/internal/tools/jobs"
 	"github.com/jeffpierce/gormlin/internal/tools/mcpgateway"
@@ -27,11 +31,18 @@ import (
 	"github.com/jeffpierce/gormlin/internal/tools/palacememory"
 	"github.com/jeffpierce/gormlin/internal/tools/palacerecall"
 	"github.com/jeffpierce/gormlin/internal/tools/plan"
+	"github.com/jeffpierce/gormlin/internal/tools/providermodels"
+	"github.com/jeffpierce/gormlin/internal/tools/review"
+	"github.com/jeffpierce/gormlin/internal/tools/runartifacts"
 	"github.com/jeffpierce/gormlin/internal/tools/schedule"
 	"github.com/jeffpierce/gormlin/internal/tools/skill"
 	"github.com/jeffpierce/gormlin/internal/tools/standingagent"
 	"github.com/jeffpierce/gormlin/internal/tools/teams"
+	"github.com/jeffpierce/gormlin/internal/tools/webfetch"
+	"github.com/jeffpierce/gormlin/internal/tools/webmcp"
 	"github.com/jeffpierce/gormlin/internal/tools/websearch"
+	"github.com/jeffpierce/gormlin/internal/tools/workercontrol"
+	"github.com/jeffpierce/gormlin/internal/tools/workerrecovery"
 )
 
 // catalog is the model-facing catalog assembled from the real tool packages'
@@ -48,14 +59,38 @@ func catalog(t *testing.T) []seam.ToolDefinition {
 		t.Fatal(err)
 	}
 	for _, d := range []tools.ToolDefinition{
-		fs.FamilyDefinition(), browser.FamilyDefinition(), execTool.Definition(), dag.Definition(), jobs.Definition(),
-		introspect.Definition(), mcpgateway.Definition(), notify.Definition(), computeruse.Definition(),
-		standingagent.Definition(), teams.Definition(), websearch.Definition(), child.Definition(), schedule.Definition(),
-		skill.Definition(), conversations.Definition(), plan.PlanDefinition(), plan.TodoDefinition(), askuser.Definition(),
-		contextcompact.Definition(),
+		fs.FamilyDefinition(), execTool.Definition(), mcpgateway.Definition(), notify.Definition(), computeruse.Definition(),
+		teams.Definition(), websearch.Definition(), plan.PlanDefinition(), askuser.Definition(),
 	} {
 		registry.Register(d, noop)
 	}
+	rich := func(context.Context, tools.ToolCall) (tools.ToolResult, error) { return tools.ToolResult{}, nil }
+	mount := func(spec tools.FamilySpec, m tools.Member) {
+		m.Handler = rich
+		registry.MustMountFamily(spec, m)
+	}
+	mount(tools.BrowserFamily, tools.Member{Def: browser.FamilyDefinition()})
+	mount(tools.BrowserFamily, tools.Member{Implicit: "fetch_page", Def: webfetch.Definition()})
+	mount(tools.BrowserFamily, tools.Member{Prefix: "webmcp_", Def: webmcp.FamilyDefinition()})
+	mount(tools.DAGFamily, tools.Member{Def: dag.Definition()})
+	mount(tools.DAGFamily, tools.Member{Implicit: "task_hold", Wait: []string{"task_hold"}, Def: daghold.Definition()})
+	mount(tools.DAGFamily, tools.Member{Prefix: "review_", Def: review.Definition()})
+	mount(tools.DAGFamily, tools.Member{Prefix: "run_artifacts_", Def: runartifacts.Definition()})
+	mount(tools.DAGFamily, tools.Member{Prefix: "worker_", Def: workerrecovery.Definition()})
+	mount(tools.JobsFamily, tools.Member{Def: jobs.Definition()})
+	mount(tools.JobsFamily, tools.Member{Prefix: "goal_", Def: goals.Definition()})
+	mount(tools.JobsFamily, tools.Member{Prefix: "worker_", Def: workercontrol.Definition()})
+	mount(tools.JobsFamily, tools.Member{Prefix: "spawn_", Only: []string{"status", "cancel"}, Fields: child.StatusFields, Def: child.Definition()})
+	mount(tools.SpawnAgentFamily, tools.Member{Only: []string{"spawn"}, Fields: child.SpawnFields, Def: child.Definition()})
+	mount(tools.AgentsFamily, tools.Member{Def: standingagent.Definition()})
+	mount(tools.AgentsFamily, tools.Member{Prefix: "schedule_", Def: schedule.Definition()})
+	mount(tools.AgentsFamily, tools.Member{Prefix: "conversation_", Def: conversations.Definition()})
+	mount(tools.IntrospectFamily, tools.Member{Def: introspect.Definition()})
+	mount(tools.IntrospectFamily, tools.Member{Implicit: "clock", Def: tools.ClockDefinition()})
+	mount(tools.IntrospectFamily, tools.Member{Rename: map[string]string{"list": "list_models"}, Def: providermodels.Definition()})
+	mount(tools.IntrospectFamily, tools.Member{Rename: map[string]string{"list": "recent_actions", "detail": "recent_action_detail"}, Def: actionlog.Definition()})
+	mount(tools.IntrospectFamily, tools.Member{Prefix: "skill_", Def: skill.Definition()})
+	mount(tools.IntrospectFamily, tools.Member{Rename: map[string]string{"controlled": "compact_controlled", "summarize": "compact_summarize"}, Def: contextcompact.Definition()})
 	var out []seam.ToolDefinition
 	for _, d := range palace.ModelFacingDefinitions(registry.Definitions()) {
 		out = append(out, seam.ToolDefinition{Name: d.Name, Description: d.Description, InputSchema: d.InputSchema})
@@ -175,19 +210,19 @@ func TestSearchLoadsAndNonNativeRouteGainsTheTool(t *testing.T) {
 			t.Fatalf("%q matched but is not advertised on a non-native route", name)
 		}
 	}
-	if names()["schedule"] && !set.IsLoaded("schedule") {
+	if names()["jobs"] && !set.IsLoaded("jobs") {
 		t.Fatal("schedule advertised without being loaded")
 	}
 
-	sel, err := set.Search(json.RawMessage(`{"query":"select:schedule,nope"}`))
-	if err != nil || len(sel.Matched) != 1 || sel.Matched[0] != "schedule" || len(sel.Missing) != 1 {
+	sel, err := set.Search(json.RawMessage(`{"query":"select:jobs,nope"}`))
+	if err != nil || len(sel.Matched) != 1 || sel.Matched[0] != "jobs" || len(sel.Missing) != 1 {
 		t.Fatalf("select: %+v %v", sel, err)
 	}
-	if !names()["schedule"] {
-		t.Fatal("select:schedule did not advertise schedule")
+	if !names()["jobs"] {
+		t.Fatal("select:jobs did not advertise schedule")
 	}
 	res := set.Result("c1", sel)
-	if len(res.Content.Blocks) != 1 || res.Content.Blocks[0].Type != seam.ContentBlockToolReference || res.Content.Blocks[0].Text != "schedule" {
+	if len(res.Content.Blocks) != 1 || res.Content.Blocks[0].Type != seam.ContentBlockToolReference || res.Content.Blocks[0].Text != "jobs" {
 		t.Fatalf("result is not one tool_reference: %+v", res.Content)
 	}
 
@@ -207,9 +242,9 @@ func TestSearchLoadsAndNonNativeRouteGainsTheTool(t *testing.T) {
 
 func TestToolReferenceReachesAnthropicToolResult(t *testing.T) {
 	set := toolload.New(catalog(t))
-	out, _ := set.Search(json.RawMessage(`{"query":"select:schedule"}`))
+	out, _ := set.Search(json.RawMessage(`{"query":"select:jobs"}`))
 	result := set.Result("toolu_1", out)
-	call := seam.ToolCall{ID: "toolu_1", Name: toolload.SearchToolName, Arguments: json.RawMessage(`{"query":"select:schedule"}`)}
+	call := seam.ToolCall{ID: "toolu_1", Name: toolload.SearchToolName, Arguments: json.RawMessage(`{"query":"select:jobs"}`)}
 	input := seam.Content{Blocks: []seam.ContentBlock{
 		{Type: seam.ContentBlockToolUse, ToolCall: &call},
 		{Type: seam.ContentBlockToolResult, ToolResult: &result},
@@ -222,7 +257,33 @@ func TestToolReferenceReachesAnthropicToolResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(body), `{"type":"tool_reference","tool_name":"schedule"}`) {
+	if !strings.Contains(string(body), `{"type":"tool_reference","tool_name":"jobs"}`) {
 		t.Fatalf("tool_result lacks the tool_reference block: %s", body)
+	}
+}
+
+// The provider-visible surface is DESIGN 6.7 minus palace_message (Jeff,
+// 2026-11-02: the Palace mailbox is not used for live messaging) and minus
+// config_reload (no such capability exists), plus the operator-interaction
+// tools that have no family in the design and are reported, not invented into one.
+func TestProviderSurfaceMatchesDesign67(t *testing.T) {
+	want := []string{"agents", "ask_user", "browser", "computer_use", "dag", "exec", "fs", "introspect", "jobs", "mcp",
+		"notify", "palace", "plan", "spawn_agent", "teams", "web_search"}
+	var got []string
+	for _, d := range catalog(t) {
+		got = append(got, d.Name)
+		var root map[string]json.RawMessage
+		if err := json.Unmarshal(d.InputSchema, &root); err != nil {
+			t.Fatalf("%s: schema: %v", d.Name, err)
+		}
+		for _, combinator := range []string{"oneOf", "anyOf", "allOf"} {
+			if _, bad := root[combinator]; bad {
+				t.Errorf("%s: schema has a top-level %s", d.Name, combinator)
+			}
+		}
+	}
+	sort.Strings(got)
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("provider-visible definitions: got %v, want %v", got, want)
 	}
 }

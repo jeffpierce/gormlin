@@ -4,27 +4,33 @@
 #include "shim_internal.h"
 #include "shim_presentation_api.h"
 
-/* Darwin content presentation, CEF 126 native windowed embedding.
+/* Darwin content presentation, CEF 156 Chrome style (c3-machost).
  * Every entry runs on CEF UI == AppKit main thread. No Go pointer is retained.
+ * Each page (tab, control browser, tab popup) is a frameless CEF Views
+ * top-level window of Chrome runtime style holding exactly one Chrome
+ * BrowserView. It is a non-opaque child NSWindow of the shell NSWindow,
+ * ordered in only while its tab is selected (shim_mac_page_window_*.m).
  * Registry incarnation + browser_id identifies one lifetime; deferred work
- * rechecks both. NSWindow/contentView are never replaced or reparented.
- * container owns the CEF page NSView and decorative cursor as subviews.
- * container is +1 owned by the registry; page/cursor are borrowed identities.
- * The record survives until on_before_close. do_close returns 1 for native
- * content and defers page detach until its callback unwinds. CEF's page-view
- * destruction triggers WindowDestroyed -> on_before_close. Never close the
- * containing NSWindow for a content tab, or release a slot before that event.
+ * rechecks both. window/container/page are borrowed AppKit identities owned
+ * by CEF's Views window: container and page are that window's contentView
+ * and are cleared in on_window_destroyed.
+ * The record survives until on_before_close. Close is cefclient's order:
+ * window->close(), can_close -> try_close_browser, on_before_close,
+ * on_window_closing, on_window_destroyed (views/window refs released there).
+ * Never remove_child_view a Chrome BrowserView (it crashes libcef).
  * x/y/w/h and holes use shell/view DIP, top-left origin. Parent is unflipped
- * (CEF native GetScreenPoint already flips Y). Cursor uses page DIP. zoom is
- * applied shell zoom, backing scale is separately read from the native window.
- * Geometry/mask/hits update in one main-thread transaction. Hole overlap is
- * UNION, not even-odd XOR. No captured page pixels enter the mask.
+ * (the child window frame is the stage rect in screen coordinates).
+ * Holes are a content-view layer mask on a non-opaque window: covered parts
+ * are neither drawn nor hit. Hole overlap is UNION, not even-odd XOR.
  * Presentation failure does not refuse agent input; retry uses current state.
  */
 typedef struct shim_mac_content_t {
   uint64_t incarnation, geometry_revision;
-  int handle, browser_id, closing, detach_scheduled, detach_completed;
+  int handle, browser_id, closing, attached;
   void *container, *page, *cursor;
+  void* window;            /* NSWindow of the page window (borrowed) */
+  void* pw;                /* shim_mac_page_window_t of this record */
+  long window_id;          /* [NSWindow windowNumber], 0 until bound */
   int x, y, width, height, visible, owner_active, target_x, target_y;
   double zoom, backing_scale;
   shim_occlusion_rect_t* holes;
@@ -33,7 +39,7 @@ typedef struct shim_mac_content_t {
   int label_len;
   unsigned long paint_count;
   int presentation_ok, retry_scheduled, geometry_pending;
-  int ever_shown; /* container un-hidden at least once (input preflight) */
+  int ever_shown; /* window ordered in at least once (input preflight) */
   const char* failure;
 } shim_mac_content_t;
 
@@ -61,12 +67,7 @@ int shim_mac_content_apply(int handle, int x, int y, int w, int h,
     const shim_occlusion_rect_t*, int count, double zoom, int visible);
 int shim_mac_content_refresh(shim_mac_content_t* record);
 void shim_mac_content_retry(shim_mac_content_t* record);
-int shim_mac_content_do_close(int handle);
 void shim_mac_content_before_close(int handle);
-void shim_mac_content_resume_close(int handle, int browser_id,
-                                  uint64_t incarnation);
-void shim_mac_content_observe_lifetime(shim_mac_content_t* record);
-void shim_mac_content_close_all(void);
 int shim_mac_content_visible(void);
 int shim_mac_content_focused(void);
 int shim_mac_content_set_owner(int handle, const unsigned short*, int);
@@ -93,6 +94,21 @@ int shim_mac_regions_apply(shim_mac_content_t* record);
 int shim_mac_regions_contains(shim_mac_content_t* record, double x, double y);
 int shim_mac_cursor_present(shim_mac_content_t* record);
 void shim_mac_cursor_remove(shim_mac_content_t* record);
-void* shim_mac_surface_create(shim_mac_content_t* record, void* shell_view);
+
+/* Page windows (shim_mac_page_*_darwin.m). */
+int shim_mac_page_window_sync(shim_mac_content_t* record); /* frame + mask */
+void shim_mac_page_window_order(shim_mac_content_t* record, int want);
+void shim_mac_page_window_request_close(int handle, const char* source);
+void shim_mac_page_window_browser_gone(int handle);
+int shim_mac_page_live_handles(int* out, int cap);
+int shim_mac_page_windows_live(void);
+int shim_mac_page_window_is_key(void);
+void shim_mac_page_window_make_key(int handle);
+void shim_mac_shell_reclaim_key(void);
+void shim_mac_shell_take_key(const char* why);
+void shim_mac_shell_key_install(void);
+/* A tab popup's BrowserView, adopted by shim_popup_tab_adopt, gets a page
+ * window. Returns 1 when the window now owns the view. */
+int shim_mac_page_window_for_popup(int handle, cef_browser_view_t* popup_view);
 
 #endif

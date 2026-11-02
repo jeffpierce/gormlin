@@ -4,7 +4,7 @@ description: "Run a bounded, cited deep research pass: clarify scope, plan sub-q
 ---
 # Deep research
 
-Tools: `web_search` and `web_fetch` (see skill web-search-fetch), optionally `subagent` (see skill jobs-dag) for parallel threads. Do not use the operator's browser for plain reading.
+Tools: `web_search` and `browser` action `fetch_page` (see skill web-search-fetch), optionally `spawn_agent` (see skill jobs-dag) for parallel threads. Do not use the operator's browser for plain reading.
 
 ## 1. Scope
 If the question is underspecified (audience, region, date range, depth, the decision it feeds), ask at most 3 short questions and wait. If it is clear, state your reading of it in one line and go.
@@ -13,7 +13,7 @@ If the question is underspecified (audience, region, date range, depth, the deci
 Write 3 to 7 sub-questions and, for each, what a good source looks like (primary: filings, specs, papers, official docs, original data). Post the plan as a short list.
 
 ## 3. Bounds (state them, then keep them)
-- At most 25 `web_search` calls and 40 `web_fetch` calls in total, and about 20 minutes of work. At most 3 subagents, one per independent sub-question, each given its sub-question, the bounds and the claim format below. The search gate is shared, so more parallelism buys little. Subagents are unavailable at the plan and project tiers; then do the threads yourself.
+- At most 25 `web_search` calls and 40 `fetch_page` calls in total, and about 20 minutes of work. At most 3 spawned agents, one per independent sub-question, each given its sub-question, the bounds and the claim format below. The search gate is shared, so more parallelism buys little. spawn_agent is unavailable at the plan and project tiers; then do the threads yourself.
 - Print a progress line after each round: `Research: <n>/25 searches, <n>/40 fetches, sub-questions done <k>/<total>`. When a bound is hit, stop and report what you have, saying what is missing.
 
 ## 4. Gather

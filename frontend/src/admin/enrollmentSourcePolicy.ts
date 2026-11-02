@@ -1,4 +1,4 @@
-import type { EnrollmentRoute } from '../bridge/providerEnrollmentWire';
+import type { EnrollmentRoute } from '../bridge/enrollmentRoute';
 
 // One authoritative statement of the source policy each route selects, so the
 // form, the review section and the retained record cannot describe it

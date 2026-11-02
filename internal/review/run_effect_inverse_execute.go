@@ -53,7 +53,7 @@ func (h *Host) executeRunRevert(task string, proposal Proposal) {
 		if effectErr == nil {
 			var observedState string
 			observation, err := FinishRevert(ctx, part, *item.Revert)
-			observedState, effectErr = observation.State, err
+			observedState, effectErr = string(observation.State), err
 			if effectErr == nil && observedState != "reverted" {
 				effectErr = errors.New(observation.Reason)
 			}

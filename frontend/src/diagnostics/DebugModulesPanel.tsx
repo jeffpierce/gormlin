@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { ConfigView } from '../bridge/requestPolicyWire';
+import type { ConfigView } from '../bridge/configClient';
 
 export function DebugModulesPanel({ client, active }: { readonly client: HostClient; readonly active: boolean }) {
   const [config, setConfig] = useState<ConfigView | null>(null); const [draft, setDraft] = useState<string[]>([]);

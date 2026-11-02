@@ -28,6 +28,9 @@ func decodeDAGSelection(raw string) (dagSelection, error) {
 	return selection, nil
 }
 func validDAGRouteChoice(choice *seam.RouteModelCoordinate) bool {
+	if choice != nil && choice.IsPool() {
+		return boundedDAGText(choice.PoolID, 128) && choice.ProvenanceValid()
+	}
 	if choice == nil || !choice.RouteModelIntent.Complete() || !choice.ProvenanceValid() || !utf8.ValidString(choice.VendorModelID) || len(choice.VendorModelID) > 512 {
 		return false
 	}
@@ -121,7 +124,7 @@ func (s *Store) createDAGCurrent(ctx context.Context, cmd seam.DAGCreateCommand)
 			return out, typed(seam.CodeAgentDisabled, seam.PhaseValidation, "task_agent_disabled", "The DAG task standing agent is disabled")
 		}
 		if spec.RouteModel != nil {
-			if bindingErr := s.configuration.ValidateWorkRouteModel(ctx, cmd.ExpectedConfigRevision, *spec.RouteModel); bindingErr != nil {
+			if bindingErr := s.validateTaskRoute(ctx, cmd.ExpectedConfigRevision, *spec.RouteModel); bindingErr != nil {
 				return out, bindingErr
 			}
 		} else {

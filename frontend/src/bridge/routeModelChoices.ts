@@ -1,7 +1,7 @@
 import type { HostClient } from './client';
-import type { ProviderTopologyPayload, ProviderTopologyRoute } from './providerAdminWire';
-import type { RouteModelChoice } from './routeModelChoiceWire';
-import type { SourceModelsReply } from './sourceModelsWire';
+import type { ProviderTopology, ProviderTopologyRoute } from './generated/providers.gen';
+import type { RouteModelChoice } from './routeModelChoiceClient';
+import type { SourceModelsReply } from './generated/providers.gen';
 import { publishRouteModelInventory } from './routeModelInventoryEvents';
 import { isChatCapableModel } from '../shell/composerModelReason';
 
@@ -24,7 +24,7 @@ export function routeChoiceFor(modelId: string, route: ProviderTopologyRoute, re
 // Typed choices keep desired identity even when inventory/resources are unavailable.
 // Actual credential generation is supplied by the exact runtime lease at use.
 export function unverifiedRouteChoiceFor(modelId: string, route: ProviderTopologyRoute,
-  view: ProviderTopologyPayload, mode: 'ordinary' | 'native_agent', reply?: SourceModelsReply): RouteModelChoice | undefined {
+  view: ProviderTopology, mode: 'ordinary' | 'native_agent', reply?: SourceModelsReply): RouteModelChoice | undefined {
   if (!view.accounts.some(account => account.account_id === route.account_id && account.enabled)
     || !route.enabled || !route.billing_lane_id || !route.execution_modes.includes(mode)
     || !route.credential_reference_id) return undefined;
@@ -49,7 +49,7 @@ export const heartbeatManualKey = (choice: Pick<RouteModelChoice, 'account_id' |
 export const heartbeatChoiceKey = (choice: Pick<RouteModelChoice, 'account_id' | 'route_instance_id' | 'vendor_model_id' | 'execution_mode'>): string =>
   JSON.stringify([choice.account_id, choice.route_instance_id, choice.vendor_model_id, choice.execution_mode]);
 
-function activeRoutes(view: ProviderTopologyPayload): ProviderTopologyRoute[] {
+function activeRoutes(view: ProviderTopology): ProviderTopologyRoute[] {
   return view.routes.filter((route) => route.enabled && Boolean(route.billing_lane_id)
     && view.accounts.some((account) => account.account_id === route.account_id && account.enabled)
     && view.resources.some((resource) => resource.route_instance_id === route.route_instance_id
@@ -59,7 +59,7 @@ function activeRoutes(view: ProviderTopologyPayload): ProviderTopologyRoute[] {
 // DAG and scheduled work share this host-owned route-inventory fanout; Chat
 // uses the same routeChoiceFor projection when rendering its live picker.
 // A failed route reports its own cause without hiding healthy route choices.
-export async function routeModelChoices(client: HostClient, view: ProviderTopologyPayload): Promise<{
+export async function routeModelChoices(client: HostClient, view: ProviderTopology): Promise<{
   readonly options: HeartbeatChoiceOption[]; readonly errors: string[];
 }> {
   const results = await Promise.all(activeRoutes(view).map(async (route) => {

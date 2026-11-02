@@ -1,4 +1,4 @@
-import type { HostDiagnosticsReply } from '../bridge/hostDiagnosticsWire';
+import type { HostDiagnosticsReply } from '../bridge/generated/hostDiagnostics.gen';
 
 export const buildFields = [
   ['Version', 'version'], ['Commit', 'commit'], ['Build time', 'build_time'], ['Go', 'go_version'],
@@ -27,16 +27,16 @@ export function runtimeRows(reply: HostDiagnosticsReply | null): readonly (reado
     ['Login environment', components?.login_environment], ['Provider runtime', components?.providers],
     ['Codex', components?.codex], ['Credential source observation', components?.credential_sources_error],
     ['Credential resolver outcomes', components?.credential_resolvers], ['Credential resolver observation error', components?.credential_resolvers_error],
-    ['Runtime observation error', components?.error], ['Bridge queues', metrics?.bridge_queues],
+    ['Runtime observation error', reply?.section_errors?.components], ['Bridge queues', metrics?.bridge_queues],
     ['Startup queue depth', metrics?.startup_queue_depth], ['Message queues', metrics?.message_queues],
-    ['Last operation', metrics?.last_operation], ['Queue observation error', metrics?.error],
+    ['Last operation', metrics?.last_operation], ['Queue observation error', reply?.section_errors?.metrics],
   ];
 }
 
 export function buildIdentityText(reply: HostDiagnosticsReply | null): string {
   const rows: readonly (readonly [string, unknown])[] = [
     ...buildFields.map(([label, key]) => [label, reply?.build?.[key]] as const),
-    ['Unavailable build values', reply?.build?.unavailable], ['Build observation error', reply?.build?.error],
+    ['Unavailable build values', reply?.build?.unavailable], ['Build observation error', reply?.section_errors?.build],
     ['Captured at', reply?.captured_at], ['Session', reply?.session_id], ...runtimeRows(reply),
     ['Credential sources found', reply?.components?.credential_sources],
   ];

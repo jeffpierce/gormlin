@@ -18,7 +18,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/providerhost"
 	"github.com/jeffpierce/gormlin/internal/requesttargets"
 	"github.com/jeffpierce/gormlin/internal/seam"
-	toolgoals "github.com/jeffpierce/gormlin/internal/tools/goals"
+	"github.com/jeffpierce/gormlin/internal/tools"
 	toolsmcpgateway "github.com/jeffpierce/gormlin/internal/tools/mcpgateway"
 	toolspalacememory "github.com/jeffpierce/gormlin/internal/tools/palacememory"
 	toolspalacesemantic "github.com/jeffpierce/gormlin/internal/tools/palacesemantic"
@@ -48,7 +48,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		topology = providerhost.NewAdminReader(d.configAuthority, w.providers, w.log)
 		inventory = w.providers.ModelDiscovery
 	}
-	preferences := conversationModelPreferences{config: d.configAuthority, store: w.store}
+	preferences := conversationModelPreferences{config: d.configAuthority, store: w.store, pools: composeRoutePools(d, w.log)}
 	if w.providers != nil {
 		preferences.inventory = w.providers.ModelDiscovery
 	}
@@ -69,6 +69,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		return nil, err
 	}
 	ensureStandingAgentEntries(ctx, palace, w.log)
+	migrateRetiredRoleTools(ctx, palace, w.log)
 	goalAuthority := goalstore.NewStore(d.homes, goalruntime.NewTargetResolver(w.store), w.log)
 	w.store.SetInboxSourcePolicy(goalAuthority.InboxLifecycleCause)
 	goalHost := goalruntime.New(goalAuthority, nil)
@@ -123,7 +124,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		adapters, resolvers = buildProviderRegistries(d.cfg, w.registry, w.log)
 	}
 	questions, secretInput := composeAskUser(w.registry)
-	planService := composePlan(w.registry, d.configAuthority, w.log)
+	planService, pools := composePlan(w.registry, d.configAuthority, w.log), composeRoutePools(d, w.log)
 	cfg := message.Config{
 		PolicyParks:               true,
 		SecretInput:               secretInput,
@@ -131,7 +132,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		WorkspaceRoot:             d.workspaceRoot,
 		ForegroundJobs:            w.jobs, Jobs: w.jobs,
 		ImageObjects: w.objects, MediaObjects: w.objects,
-		StandingAgents: d.configAuthority,
+		StandingAgents: d.configAuthority, RoutePools: pools,
 		GoalExecutions: goalHost, GoalContinuations: goalHost, GoalUsage: goalHost, Goals: goalHost,
 		OnGoalTerminal:     goalTerminalObserver(w.ctx, w.store, goalHost, d.configAuthority.Read),
 		ReadSkillCatalog:   skillCatalogReader(d.configAuthority),
@@ -169,11 +170,11 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		goalInventory = w.providers.ModelDiscovery
 	}
 	goalHost.SetCommandKickoff(goalCommandKickoff(w.ctx, w.store, goalHost, d.configAuthority, goalInventory, w.surface.Endpoint))
-	toolgoals.Register(w.registry)
+	registerGoalTools(w.registry, goalHost, w.store, w.surface.Endpoint, w.log)
 	contextHost.register(w.registry, authority)
 	contextHost.recover(w.ctx, authority, w.surface.Endpoint)
 	configureUsageActivity(w.store, usageStore, authority)
-	w.registry.RegisterRich(toolsworkercontrol.Definition(), toolsworkercontrol.Handler(authority))
+	w.registry.MustMountFamily(tools.JobsFamily, tools.Member{Prefix: "worker_", Def: toolsworkercontrol.Definition(), Handler: toolsworkercontrol.Handler(authority)})
 	imports := imageimport.New(w.ctx, w.objects, w.log)
 	browser := newBrowserWiring(d.gate, w.sh, w.log)
 	var teamsInventory *modeldiscovery.Authority
@@ -223,7 +224,8 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		return nil, err
 	}
 	producerFactory = withHeartbeatProducer(producerFactory, normal.heartbeats)
-	w.registry.RegisterRich(toolsschedule.Definition(), toolsschedule.Handler(toolsschedule.Config{Lifetime: w.ctx, Control: normal.heartbeats, Endpoint: normal.heartbeats.Endpoint, Log: w.log}))
+	w.registry.MustMountFamily(tools.AgentsFamily, tools.Member{Prefix: "schedule_", Def: toolsschedule.Definition(),
+		Handler: toolsschedule.Handler(toolsschedule.Config{Lifetime: w.ctx, Control: normal.heartbeats, Endpoint: normal.heartbeats.Endpoint, Log: w.log})})
 	normal.dag, err = dagcontrol.New(w.ctx, dagcontrol.Config{Store: dagStore, Conversations: w.store, Messages: authority, Logger: w.log, RefreshRunEvidence: normal.runArtifacts.RefreshRunEvidence})
 	if err != nil {
 		return nil, err
@@ -254,8 +256,8 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 		WorkerRoster:            w.store,
 		WorkerRosterStop:        w.store,
 		ContextCheckpointStatus: w.store, NativeContextStatus: w.store, ContextRollovers: w.store,
-		GoalAuthority: goalHost,
-		Pricing:       prices, Billing: normal.billing,
+		GoalAuthority: goalHost, RoutePools: pools,
+		Pricing: prices, Billing: normal.billing,
 		Valuation:              usagevaluation.New(usageStore, prices, usagevaluation.DefaultComparisonTier),
 		SubscriptionComparison: economics.subscription,
 		GoalEfficiency:         economics.efficiency,

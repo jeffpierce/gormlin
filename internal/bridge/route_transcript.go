@@ -12,9 +12,7 @@ import (
 // lane. A null/empty conversation_id resolves the standing main first; an
 // explicit id loads directly.
 func (r *Router) routeTranscriptLoad(env Envelope, deps Deps, log *slog.Logger) {
-	var payload struct {
-		ConversationID *seam.OpaqueID `json:"conversation_id"`
-	}
+	var payload seam.TranscriptLoadRequest
 	if err := json.Unmarshal(env.Payload, &payload); err != nil {
 		log.Warn("bridge: transcript.load payload decode failed", "error_type", "payload_decode", "error", err.Error())
 		r.replyError(env, seam.CodeProtocolUnqualified, "malformed transcript.load payload: "+err.Error(), log)
@@ -42,14 +40,7 @@ func (r *Router) routeTranscriptLoad(env Envelope, deps Deps, log *slog.Logger) 
 			r.replyError(env, code, err.Error(), log)
 			return
 		}
-		body := map[string]any{
-			"conversation_id":   transcript.Conversation.ConversationID,
-			"head_id":           transcript.Conversation.HeadID,
-			"generation":        transcript.Conversation.Generation,
-			"standing_agent_id": transcript.Conversation.StandingAgentID,
-			"messages":          transcript.Entries,
-		}
-		kind, out := Outbound(KindReply, SchemaTranscriptLoad, env.CorrelationID, body)
+		kind, out := OutboundWire(KindReply, SchemaTranscriptLoad, env.CorrelationID, transcriptPage(transcript))
 		log.Info("bridge: reply", "schema", SchemaTranscriptLoad)
 		r.post(kind, out, env.CorrelationID)
 	})

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { DAGAgentSummary } from '../bridge/dagWire';
+import type { DAGAgentSummary } from '../bridge/generated/dag.gen';
 import type { ControlPlane } from './useControlPlane';
 
 export interface BoardLaneDismissalController {

@@ -1,4 +1,4 @@
-import type { ConversationCatalogEntry } from '../bridge/conversationWire';
+import type { ConversationCatalogEntry } from '../bridge/generated/conversation.gen';
 
 /** Branch titles name their source; Duplicate never copies transcript bytes. */
 export const branchTitle = (sourceTitle: string): string => `Branch of ${sourceTitle.replace(/ · Main$/, '')}`;

@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server.browser';
-import type { InboxItem } from '../../src/bridge/conversationInboxRequests';
+import type { InboxItem } from '../../src/bridge/conversationInboxClient';
 import { PendingInbox, type InboxComposerControl } from '../../src/shell/PendingInbox';
 export { reviewFeedbackText, reviewFeedbackContent } from '../../src/shell/reviewFeedbackInput';
 export { inboxInputRows } from '../../src/shell/transcriptInboxInput';

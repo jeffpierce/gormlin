@@ -90,7 +90,7 @@ func (h *Host) reconcile(ctx context.Context, endpoint seam.SurfaceEndpoint, com
 			reply.State = "repairing_index"
 		}
 		_, e = h.book.addAction(actionRow{Task: string(reply.TaskID), Command: string(command.CommandID), Principal: string(endpoint.PrincipalID),
-			ProposalID: string(command.ProposalID), Action: command.Action, Request: string(raw), State: reply.State})
+			ProposalID: string(command.ProposalID), Action: string(command.Action), Request: string(raw), State: string(reply.State)})
 		return e
 	})
 	if replayed || err != nil {
@@ -131,7 +131,7 @@ func (h *Host) reconcile(ctx context.Context, endpoint seam.SurfaceEndpoint, com
 		if row.Proposal.Revision != command.Revision {
 			return errors.New("review: proposal changed during landing recovery")
 		}
-		h.book.setAction(a, reply.State, string(result), reply.Error)
+		h.book.setAction(a, string(reply.State), string(result), reply.Error)
 		h.book.move(row, next)
 		return nil
 	})

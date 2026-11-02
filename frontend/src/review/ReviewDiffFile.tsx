@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState } from 'react';
-import type { ReviewFile, ReviewFileDiff } from '../bridge/reviewWire';
+import type { ReviewFile, ReviewFileDiff } from '../bridge/generated/review.gen';
 import { MonacoDiff } from './monaco/MonacoDiff';
 
 interface Props {

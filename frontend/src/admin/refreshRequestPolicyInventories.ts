@@ -1,6 +1,5 @@
 import type { HostClient } from '../bridge/client';
-import type { ConfigView } from '../bridge/requestPolicyWire';
-import { SourceModelsReplyError } from '../bridge/sourceModelsRequests';
+import type { ConfigView } from '../bridge/configClient';
 import { modelInventoryReuseText } from '../bridge/modelInventoryText';
 
 // Explicit Admin refresh updates modeldiscovery's retained route observations.
@@ -30,11 +29,6 @@ export async function refreshRequestPolicyInventories(client: HostClient, config
       else if (reply.config_revision !== config.revision || reply.route_generation !== route.generation ||
         reply.credential_reference_id !== route.credential_reference_id) issues.push(`${route.label}: model listing belongs to an older route.`);
     } catch (cause) {
-      if (cause instanceof SourceModelsReplyError) void client.uiEvent({ level: 'warn',
-        event: 'request_policy.source_models.reply_invalid', surface: 'admin', cause: cause.guard,
-        fields: { stage: 'source_models_reply', command_id: commandId,
-          configuration_revision: config.revision, account_id: route.account_id,
-          route_instance_id: route.route_instance_id } }).catch(() => undefined);
       issues.push(`${route.label}: ${cause instanceof Error ? cause.message : 'model listing failed'}`);
     }
   }

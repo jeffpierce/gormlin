@@ -16,6 +16,10 @@ type mapper struct {
 	decls  map[string]string
 	enums  map[string][]string
 	open   map[string]bool
+	// unions and extra carry Surface.Unions: the field overrides and the
+	// alias declarations they produce.
+	unions map[string]Union
+	extra  map[string]string
 }
 
 func newMapper(open []string) *mapper {
@@ -23,7 +27,7 @@ func newMapper(open []string) *mapper {
 	for _, o := range open {
 		set[o] = true
 	}
-	return &mapper{queued: map[string]*types.TypeName{}, decls: map[string]string{}, enums: map[string][]string{}, open: set}
+	return &mapper{queued: map[string]*types.TypeName{}, decls: map[string]string{}, enums: map[string][]string{}, open: set, unions: map[string]Union{}, extra: map[string]string{}}
 }
 
 func (m *mapper) enqueue(tn *types.TypeName, where string) error {
@@ -62,7 +66,12 @@ func (m *mapper) expr(t types.Type, where string) (string, error) {
 				return "string", nil
 			case "encoding/json.RawMessage":
 				return "unknown", nil
+			case seamPkg + ".ConfigRevision":
+				return "string | number | null", nil
 			}
+		}
+		if ts, ok := wireOverrides[obj.Name()]; ok {
+			return ts, nil
 		}
 		if mk := hasMarshaler(n); mk != "" {
 			return "", fmt.Errorf("wiregen: %s: type %s has a custom %s; add an explicit mapping before using it on the wire", where, obj.Name(), mk)

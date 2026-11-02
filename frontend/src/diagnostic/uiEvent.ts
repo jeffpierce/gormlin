@@ -1,4 +1,4 @@
-import type { UIEventInput } from '../bridge/uiEventWire';
+import type { UIEventInput } from '../bridge/uiEventClient';
 import type { DiagnosticLevel } from './metadataRing';
 import { recordDiagnosticMetadata } from './metadataRing';
 

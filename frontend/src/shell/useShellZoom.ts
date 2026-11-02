@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
-import type { ShellZoomAction, ShellZoomReply } from '../bridge/nativeZoomWire';
+import type { ShellZoomAction, ShellZoomReply } from '../bridge/generated/nativeZoom.gen';
 import { recordDiagnosticMetadata } from '../diagnostic/metadataRing';
 import { browserHasFocus, zoomChord } from '../browser/browserFocus';
 

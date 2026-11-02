@@ -1,6 +1,6 @@
-import type { RouteModelChoice } from '../bridge/routeModelChoiceWire';
+import type { RouteModelChoice } from '../bridge/routeModelChoiceClient';
 import type { ProviderTopologyObservation } from '../admin/providerTopologyObservation';
-import type { UsageSummaryReply } from '../usage/usageWire';
+import type { UsageSummaryView } from '../usage/usageClient';
 import { OLLAMA_RATE_PROVENANCE } from '../usage/usageOllamaProvenance';
 import { planCreditPeriodLine } from '../usage/planCreditText';
 
@@ -12,7 +12,7 @@ export function selectedOllamaPlanCreditDetail(args: {
   readonly selectedRouteModel?: RouteModelChoice;
   readonly selectedBindingId?: string;
   readonly topology?: ProviderTopologyObservation;
-  readonly reply: UsageSummaryReply | null;
+  readonly reply: UsageSummaryView | null;
   readonly stale: boolean;
 }): string | undefined {
   const { selectedRouteModel, selectedBindingId, topology, reply, stale } = args;

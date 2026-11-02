@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/jeffpierce/gormlin/internal/hostwire"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"log/slog"
 )
@@ -33,9 +34,9 @@ func Attach(ch seam.PageChannel, deps Deps) *Router {
 
 // PostReady posts gormlin.host.ready.v1 with a fresh correlation id. ready is
 // the payload the join built; Router composes no field of it itself.
-func (r *Router) PostReady(ready any) error {
+func (r *Router) PostReady(ready hostwire.HostReady) error {
 	corr := string(seam.NewOpaqueID())
-	kind, payload := Outbound(KindEvent, "gormlin.host.ready.v1", corr, ready)
+	kind, payload := OutboundWire(KindEvent, hostwire.SchemaHostReady, corr, ready)
 	return r.postState(kind, payload, corr)
 }
 
@@ -106,9 +107,7 @@ func (r *Router) routeSend(env Envelope, deps Deps, log *slog.Logger) {
 // routeCancel admits a gormlin.message.cancel.v1 to the cancel lane and
 // replies with the honest CancelOutcome once Authority.Cancel returns.
 func (r *Router) routeCancel(env Envelope, deps Deps, log *slog.Logger) {
-	var payload struct {
-		TargetOperationID seam.OpaqueID `json:"target_operation_id"`
-	}
+	var payload seam.MessageCancelRequest
 	if err := json.Unmarshal(env.Payload, &payload); err != nil {
 		log.Warn("bridge: cancel payload decode failed", "error_type", "payload_decode", "error", err.Error())
 		r.replyError(env, seam.CodeProtocolUnqualified, "malformed cancel payload: "+err.Error(), log)
@@ -122,10 +121,8 @@ func (r *Router) routeCancel(env Envelope, deps Deps, log *slog.Logger) {
 			r.replyError(env, seam.CodeRouteUnavailable, err.Error(), log)
 			return
 		}
-		kind, out := Outbound(KindReply, SchemaMessageCancel, env.CorrelationID, map[string]any{
-			"target_operation_id": payload.TargetOperationID,
-			"outcome":             outcome,
-		})
+		kind, out := OutboundWire(KindReply, SchemaMessageCancel, env.CorrelationID,
+			seam.MessageCancelReply{TargetOperationID: payload.TargetOperationID, Outcome: outcome})
 		log.Info("bridge: reply", "schema", SchemaMessageCancel)
 		r.post(kind, out, env.CorrelationID)
 	})

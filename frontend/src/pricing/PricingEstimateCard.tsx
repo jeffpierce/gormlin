@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import type { PricingEstimate } from './pricingWire';
+import type { PricingEstimate } from '../bridge/generated/pricing.gen';
 import { componentQuantity } from './componentQuantity';
 
 const shown = (value: string | undefined): string => value || 'unavailable';

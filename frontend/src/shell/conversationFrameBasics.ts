@@ -1,4 +1,4 @@
-import type { ConversationFrame } from '../bridge/conversationWire';
+import type { ConversationFrame } from '../bridge/generated/conversation.gen';
 import type { ComposerOperationState } from './composerTypes';
 import { transcriptProvenance } from './transcriptCanonical';
 import type { ShellMessage } from './transcriptModel';

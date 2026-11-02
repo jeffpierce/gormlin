@@ -1,18 +1,17 @@
-import { PROVIDER_ROUTE_ENROLL } from './providerRouteEnrollmentRequests';
-import { ONBOARDING_API_KEY } from './onboardingAPIKeyWire';
+import { OnboardingAPIKeySchema, ProviderRouteEnrollmentSchema } from './generated/providers.gen';
 import { createTransport, type FlatEnvelope, type Transport } from './transport';
 import { readReady } from './clientReady';
 import { createReadAdmission, isPollingRead } from './readAdmission';
 import { createReadAdmissionDiagnostics } from './readAdmissionDiagnostics';
-import { uiEventRequests } from './uiEventRequests';
+import { uiEventRequests } from './uiEventClient';
 import { asRefusalCause } from './refusalCause';
 import { composeClientRequests, recoveryRequests, type ClientRequest } from './clientRequests';
-import type { SchemaEvent } from './claudeCodeSetupRequests';
-import type { HostDiagnosticsRequest, HostDiagnosticsReply } from './hostDiagnosticsWire';
-import type { UIEventInput, UIEventReply } from './uiEventWire';
-import type { ConversationScope } from './conversationWire';
-import type { ExpectedBinding } from './expectedBindingWire';
-import type { BrowserAnswerForward } from '../browser/browserAnswerPrimeWire';
+import type { SchemaEvent } from './claudeCodeSetupClient';
+import type { HostDiagnosticsRequest, HostDiagnosticsReply } from './generated/hostDiagnostics.gen';
+import type { UIEventInput, UIEventReply } from './uiEventClient';
+import type { ConversationScope } from './conversationInboxClient';
+import type { BindingIntent } from './generated/expectedBinding.gen';
+import type { BrowserAnswerForward } from './generated/browserAnswerPrime.gen';
 import { Schema, parseInbound, type InboundEnvelope } from './schemas';
 import { createOperationTracker, type InboundEnvelope as TrackerEnvelope, type OperationHandle, type OperationTracker } from './sequence';
 import { failure, isObject, mintId, noHost, numberValue, stringValue, type Accepted, type BridgeErrorReply, type BridgeFailure, type CancelReply, type HostClientOptions, type HostReady, type JsonObject, type SendInput, type TranscriptReply } from './clientTypes';
@@ -62,7 +61,7 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
     onEvent: (event) => observeAdmission('foreground', event) });
   const requestNow = (kind: string, schema_version: string, payload: JsonObject, schemas: readonly string[], deadlineMs: number, correlation_id: string): Promise<unknown> => {
     if (hostState() === 'no-host') return Promise.reject(noHost(schema_version, correlation_id));
-    return new Promise((resolve, reject) => { const timer = kind === 'command' && (schema_version === ONBOARDING_API_KEY && payload.action === 'connect' || schema_version === PROVIDER_ROUTE_ENROLL) && deadlineMs === 0 ? undefined : setTimeout(() => { pending.delete(correlation_id); reject(failure('reply-timeout', schema_version, correlation_id, 'No correlated host reply arrived before the deadline.')); }, deadlineMs);
+    return new Promise((resolve, reject) => { const timer = kind === 'command' && (schema_version === OnboardingAPIKeySchema && payload.action === 'connect' || schema_version === ProviderRouteEnrollmentSchema) && deadlineMs === 0 ? undefined : setTimeout(() => { pending.delete(correlation_id); reject(failure('reply-timeout', schema_version, correlation_id, 'No correlated host reply arrived before the deadline.')); }, deadlineMs);
       pending.set(correlation_id, { schemas, resolve, reject, timer }); const sent = transport.send({ kind, schema_version, correlation_id, payload });
       if (!sent.ok) { pending.delete(correlation_id); clearTimeout(timer); reject(noHost(schema_version, correlation_id)); }
     });
@@ -218,18 +217,10 @@ export function createHostClient(options: HostClientOptions = {}): HostClient {
     });
   };
   const cancel = (operation_id: string, scope?: ConversationScope): Promise<CancelReply> =>
-    request('command', Schema.MessageCancel, { schema_version: Schema.MessageCancel, target_operation_id: operation_id, ...(scope === undefined ? {} : { attachment_id: scope.attachment_id, attachment_revision: scope.attachment_revision, conversation_id: scope.conversation_id }) }, [Schema.MessageCancel]).then((value) => {
-      if (!isObject(value)) throw failure('malformed-reply', Schema.MessageCancel, null, 'The cancel reply is not an object.');
-      return value as CancelReply;
-    });
+    request('command', Schema.MessageCancel, { schema_version: Schema.MessageCancel, target_operation_id: operation_id, ...(scope === undefined ? {} : { attachment_id: scope.attachment_id, attachment_revision: scope.attachment_revision, conversation_id: scope.conversation_id }) }, [Schema.MessageCancel]) as Promise<CancelReply>;
   const loadTranscript = (conversation_id: string | null): Promise<TranscriptReply> =>
-    request('query', Schema.TranscriptLoad, { conversation_id }, [Schema.TranscriptLoad]).then((value) => {
-      if (!isObject(value)) throw failure('malformed-reply', Schema.TranscriptLoad, null, 'The transcript reply is not an object.');
-      const id = stringValue(value.conversation_id); const standing_agent_id = stringValue(value.standing_agent_id);
-      const head_id = stringValue(value.head_id); const generation = numberValue(value.generation); const messages = value.messages;
-      if (!id || !standing_agent_id || !head_id || generation === undefined || !Array.isArray(messages)) throw failure('malformed-reply', Schema.TranscriptLoad, null, 'The transcript reply is missing conversation identity.');
-      const reply = { ...value, conversation_id: id, standing_agent_id, head_id, generation, messages } as TranscriptReply;
-      observeCoordinates({ standing_agent_id, conversation_id: id, conversation_head_id: head_id, conversation_generation: generation });
+    (request('query', Schema.TranscriptLoad, { conversation_id }, [Schema.TranscriptLoad]) as Promise<TranscriptReply>).then((reply) => {
+      observeCoordinates({ standing_agent_id: reply.standing_agent_id, conversation_id: reply.conversation_id, conversation_head_id: reply.head_id, conversation_generation: reply.generation });
       return reply;
     });
   const sendRaw = (env: FlatEnvelope): Promise<void> => {

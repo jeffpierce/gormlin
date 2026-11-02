@@ -1,4 +1,4 @@
-import type { ReviewDiffLine } from '../../bridge/reviewWire';
+import type { ReviewDiffLine } from '../../bridge/generated/review.gen';
 
 export interface DiffSides {
   readonly original: string; readonly modified: string;

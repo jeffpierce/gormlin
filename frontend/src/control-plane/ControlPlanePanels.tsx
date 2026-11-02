@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { ReviewOpenTarget } from '../bridge/reviewWire';
-import type { RouteModelChoice } from '../bridge/routeModelChoiceWire';
+import type { ReviewOpenTarget } from '../bridge/reviewProposal';
+import type { RouteModelChoice } from '../bridge/routeModelChoiceClient';
 import type { AlertEvent } from '../bridge/generated/alerts.gen';
-import type { ActiveConversationWork } from '../bridge/globalWorkRequests';
-import type { ConversationCatalogEntry } from '../bridge/conversationWire';
+import type { ActiveWorkItem } from '../bridge/generated/globalWork.gen';
+import type { ConversationCatalogEntry } from '../bridge/generated/conversation.gen';
 import { useJobsPanel } from '../jobs/JobsPanel';
 import { useControlPlane } from './useControlPlane';
 import { ControlPlaneStatus, ControlPlaneObservation, ControlPlaneObservationBody } from './ControlPlaneStatus';
@@ -34,7 +34,7 @@ import { WorkerRoster } from './WorkerRoster';
 export function useControlPlanePanels(client: HostClient, enabled: boolean, ready: boolean,
   onOpenConversation: (id: string) => Promise<void>, onSelectSurface: (tab: 'board' | 'jobs' | 'teams') => void, activeSurface: string,
   selectedRouteModel?: RouteModelChoice | null, onOpenChat?: () => void, policyParkFocusId?: string,
-  boardWork?: { readonly operations?: readonly ActiveConversationWork[]; readonly catalog?: readonly ConversationCatalogEntry[]; readonly spendToday?: string | number }) {
+  boardWork?: { readonly operations?: readonly ActiveWorkItem[]; readonly catalog?: readonly ConversationCatalogEntry[]; readonly spendToday?: string | number }) {
   const plane = useControlPlane(client, enabled && ready);
   const runList = useDAGJobsRunListObservation(plane);
   const dismissal = useBoardLaneDismissal(client, plane);
@@ -44,6 +44,7 @@ export function useControlPlanePanels(client: HostClient, enabled: boolean, read
   const commandJobs = useJobsPanel(client);
   const onOpenJobs = () => { onSelectSurface('jobs'); };
   const onOpenBoard = () => { onSelectSurface('board'); };
+  const onOpenRun = useCallback((runId: string) => { plane.selectRun(runId); onSelectSurface('jobs'); }, [onSelectSurface, plane.selectRun]);
   const onNavigateToHold = useCallback((target: HoldTarget) => {
     plane.selectHold(target); onSelectSurface('board');
   }, [onSelectSurface, plane.selectHold]);
@@ -87,7 +88,7 @@ export function useControlPlanePanels(client: HostClient, enabled: boolean, read
       revision: `${review.proposal?.proposal_id ?? ''}:${review.proposal?.revision ?? ''}:${review.diffs.size}:${review.error}:${review.loading}`,
       content: <ReviewPane model={review} embedded projection={{ agents: plane.snapshot?.agents, tasks: plane.snapshot?.run?.tasks }} onSelectRetained={onSelectRetainedReview} />,
     } : null,
-    onOpenAlertRun, commandJobs, selectedRunId: plane.selectedRunId, onSelectRun: plane.selectRun,
+    onOpenAlertRun, onOpenRun, commandJobs, selectedRunId: plane.selectedRunId, onSelectRun: plane.selectRun,
     runListObservation: <DAGJobsRunListObservationView plane={plane} observation={runList} />,
     rulingBanner: <RulingBanner model={rulingBanner} />, rulingBannerState: rulingBanner, onRuleHold: rulingBanner.onRule,
     boardLayoutControl: <ReviewLayoutControl layout={reviewLayout} onChange={setReviewLayout} />,

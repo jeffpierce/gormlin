@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { DAGAttemptSnapshot } from '../bridge/dagWire';
+import type { DAGAttemptSnapshot } from '../bridge/generated/dag.gen';
 import { createJobsUsageReader, emptyJobsUsageReading, jobsUsageScopeKey } from './DAGJobsUsageReader';
 
 const activeStates = new Set(['pending', 'ready', 'running', 'held']);

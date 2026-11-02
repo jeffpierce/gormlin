@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { HostClient } from '../bridge/client';
-import type { GoalAction, GoalCommand, GoalView } from '../bridge/goalsWire';
-import type { ConversationCoordinate } from '../bridge/conversationWire';
+import type { GoalAction, GoalView } from '../bridge/generated/goals.gen';
+import type { GoalCommandDraft } from '../bridge/goalsClient';
+import type { ConversationCoordinate } from '../bridge/generated/conversation.gen';
 import { GoalCard } from './GoalCard';
 import { GoalEfficiencyPanel } from './GoalEfficiencyPanel';
 import { GoalsEditor, type GoalDraft } from './GoalsEditor';
@@ -103,7 +104,7 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
     };
   }, [open]);
 
-  const apply = async (targetScope: Scope, key: string, command: GoalCommand) => {
+  const apply = async (targetScope: Scope, key: string, command: GoalCommandDraft) => {
     const epoch = currentScope.current.epoch;
     setSaving(true);
     setError('');
@@ -131,9 +132,11 @@ export function GoalsPanel({ client, coordinate, enabled }: Props) {
       constraints: draft.constraints,
       permissions: draft.permissions,
       ...(draft.budgets.length ? { budgets: draft.budgets } : {}),
-      target: editing?.target ?? { original: coordinate, current: coordinate },
+      // Editing keeps the goal's checklist as it stands; reopening starts the same list over.
+      ...(editing ? { steps: editing.spec.steps ?? [] } : view.kind === 'create' && view.prefill?.spec.steps
+        ? { steps: view.prefill.spec.steps.map((step) => ({ text: step.text, status: 'pending' as const })) } : {}),
     };
-    const command: GoalCommand = {
+    const command: GoalCommandDraft = {
       schema_version: 'gormlin.goals.apply.v1', command_id: commandId(), action: editing ? 'revise' : 'create',
       ...(editing ? { goal_id: editing.goal_id, goal_revision: editing.revision } : {}), spec,
     };

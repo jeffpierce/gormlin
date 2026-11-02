@@ -1,17 +1,17 @@
 import type { HostBinding } from './hostBindingWire';
-import type { ProviderTopologyPayload, ProviderTopologyRuntimeBinding } from './providerAdminWire';
-import type { ModelRouteBinding } from './providerModelsWire';
+import type { ProviderTopology, ProviderTopologyRuntimeBinding } from './generated/providers.gen';
+import type { BindingCoordinate } from './generated/providers.gen';
 
-export function modelCoordinate(b: ProviderTopologyRuntimeBinding): ModelRouteBinding {
+export function modelCoordinate(b: ProviderTopologyRuntimeBinding): BindingCoordinate {
   return { model_binding_id: b.model_binding_id, account_id: b.account_id, route_instance_id: b.route_instance_id,
     route_type_id: b.route_type_id, route_generation: b.route_generation, vendor_model_id: b.vendor_model_id, execution_mode: b.execution_mode };
 }
-export const sameModelCoordinate = (a: ModelRouteBinding, b: ModelRouteBinding) =>
-  (Object.keys(a) as (keyof ModelRouteBinding)[]).every((key) => a[key] === b[key]);
-export const currentProviderTopology = (view: ProviderTopologyPayload) =>
+export const sameModelCoordinate = (a: BindingCoordinate, b: BindingCoordinate) =>
+  (Object.keys(a) as (keyof BindingCoordinate)[]).every((key) => a[key] === b[key]);
+export const currentProviderTopology = (view: ProviderTopology) =>
   view.runtime_state === 'active' && view.config_revision > 0 && view.config_revision === view.runtime_revision;
 
-export function activatedModelBases(view: ProviderTopologyPayload): readonly ProviderTopologyRuntimeBinding[] {
+export function activatedModelBases(view: ProviderTopology): readonly ProviderTopologyRuntimeBinding[] {
   if (!currentProviderTopology(view)) return [];
   const seen = new Set<string>();
   return view.runtime_bindings.filter((runtime) => {
@@ -28,14 +28,14 @@ export function activatedModelBases(view: ProviderTopologyPayload): readonly Pro
   });
 }
 
-export function baseBindingLabel(view: ProviderTopologyPayload, binding: ProviderTopologyRuntimeBinding): string {
+export function baseBindingLabel(view: ProviderTopology, binding: ProviderTopologyRuntimeBinding): string {
   const label = view.bindings.find((b) => b.model_binding_id === binding.model_binding_id)?.label || binding.model_binding_id;
   const route = view.routes.find((r) => r.route_instance_id === binding.route_instance_id)?.label || binding.route_instance_id;
   const payer = view.billing_lanes.find((l) => l.billing_lane_id === binding.billing_lane_id)?.label || binding.billing_lane_id;
   return `${label} · ${binding.account_label || binding.account_id} · ${route} · ${payer} · ${binding.execution_mode}`;
 }
 
-export function chatBindingsFromTopology(view: ProviderTopologyPayload): readonly HostBinding[] {
+export function chatBindingsFromTopology(view: ProviderTopology): readonly HostBinding[] {
   if (!currentProviderTopology(view)) throw new Error('Chat models were not refreshed: provider configuration and active runtime do not match. Resolve the provider hold, then refresh.');
   return activatedModelBases(view).map((runtime) => {
     const configured = view.bindings.find((b) => b.model_binding_id === runtime.model_binding_id)!;

@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import type { WebMCPAnnotations, WebMCPGrant } from '../bridge/webmcpWire';
+import type { WebMCPToolAnnotations as WebMCPAnnotations, WebMCPGrant } from '../bridge/generated/webmcp.gen';
 import './WebMCPChips.css';
 
 const CLAIMS: readonly [keyof WebMCPAnnotations, string][] = [

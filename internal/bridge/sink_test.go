@@ -114,9 +114,13 @@ func TestPageSinkPostsAcceptedStreamsAndResultInOrder(t *testing.T) {
 	streamCheck := func(eventType string, sequence float64, delta any) func(*testing.T, any) {
 		return func(t *testing.T, inner any) {
 			t.Helper()
-			view, ok := inner.(map[string]any)
-			if !ok {
-				t.Fatalf("stream payload type = %T, want map[string]any page view", inner)
+			raw, err := json.Marshal(inner)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var view map[string]any
+			if err := json.Unmarshal(raw, &view); err != nil {
+				t.Fatalf("stream payload %T does not encode as an object: %v", inner, err)
 			}
 			if got := view["event_type"]; got != eventType {
 				t.Errorf("event_type = %v, want %v", got, eventType)
@@ -135,7 +139,7 @@ func TestPageSinkPostsAcceptedStreamsAndResultInOrder(t *testing.T) {
 	deepEqualCheck := func(want any) func(*testing.T, any) {
 		return func(t *testing.T, inner any) {
 			t.Helper()
-			if !reflect.DeepEqual(inner, want) {
+			if !reflect.DeepEqual(inner, NormalizeWire(want)) {
 				t.Errorf("payload = %#v, want %#v", inner, want)
 			}
 		}
@@ -223,7 +227,7 @@ func TestPageSinkPostsError(t *testing.T) {
 	if envelope.SchemaVersion != SchemaMessageError {
 		t.Fatalf("schema_version = %q, want %q", envelope.SchemaVersion, SchemaMessageError)
 	}
-	if !reflect.DeepEqual(envelope.Inner, ev) {
+	if !reflect.DeepEqual(envelope.Inner, NormalizeWire(ev)) {
 		t.Fatalf("payload = %#v, want %#v", envelope.Inner, ev)
 	}
 }

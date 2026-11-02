@@ -1,6 +1,6 @@
-import type { DiscoveredModel } from '../bridge/providerModelsWire';
-import type { ProviderTopologyRoute } from '../bridge/providerAdminWire';
-import type { SourceModelsReply } from '../bridge/sourceModelsWire';
+import type { ProviderModel } from '../bridge/generated/providers.gen';
+import type { ProviderTopologyRoute } from '../bridge/generated/providers.gen';
+import type { SourceModelsReply } from '../bridge/generated/providers.gen';
 import { routeChoiceFor } from '../bridge/routeModelChoices';
 import type { RouteModelChoice } from './routeModelChoice';
 import type { ComposerModelOption } from './useComposerModelOptions';
@@ -16,7 +16,7 @@ const retiredGeminiModel = 'gormlin: gemini_model_retired_http_404';
 const retiredGeminiReason = 'Gemini rejected a send for this model with HTTP 404 and marked it unavailable to this credential. A successful model listing cannot confirm acceptance; a completed send clears the mark. Refresh models after a successful send to update the picker.';
 
 /** Provider inventory notes describe the candidate; they never decide selection. */
-export function composerModelOption(model: DiscoveredModel, route: ProviderTopologyRoute, shortname: string,
+export function composerModelOption(model: ProviderModel, route: ProviderTopologyRoute, shortname: string,
   reply: SourceModelsReply, mode: 'ordinary' | 'native_agent'): ComposerModelOption {
   const routeModel = routeChoiceFor(model.id, route, reply, mode);
   return { key: composerModelOptionKey({ account_id: route.account_id, route_instance_id: route.route_instance_id,

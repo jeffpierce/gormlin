@@ -1,4 +1,4 @@
-import type { ProviderRouteWait } from '../bridge/globalWorkRequests';
+import type { ProviderRouteWait } from '../bridge/generated/globalWork.gen';
 import { providerWaitCause } from '../shell/providerWaitText';
 
 /** Pace waits shorter than this are ordinary request spacing, not news. */

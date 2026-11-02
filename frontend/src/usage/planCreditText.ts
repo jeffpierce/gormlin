@@ -1,8 +1,8 @@
-import type { PlanCreditProjection } from '../bridge/planCreditWire';
-import { isFiniteMoneyDecimal } from '../bridge/moneyPolicyWire';
+import type { PlanCreditProjection } from '../bridge/generated/usage.gen';
+import { isFiniteMoneyDecimal } from '../bridge/moneyDecimal';
 import { OLLAMA_RATE_PROVENANCE } from './usageOllamaProvenance';
 
-const planNames: Record<PlanCreditProjection['plan'], string> = { pro: 'Pro', max: 'Max', team: 'Team', custom: 'Custom' };
+const planNames: Record<PlanCreditProjection['plan'], string> = { free: 'Free', pro: 'Pro', max: 'Max', team: 'Team', custom: 'Custom' };
 export const planCreditMoneyText = (value: string): string => {
   if (!isFiniteMoneyDecimal(value)) return 'not reported';
   const [wholeText, fraction = ''] = value.split('.');

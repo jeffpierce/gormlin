@@ -1,28 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import { Schema } from '../bridge/schemaNames';
+import type { ConfigFileOutcome, ConfigFileStatus, FileIssue as ConfigFileIssue } from '../bridge/generated/hostEvents.gen';
 
-/** One key of gormlin.json that was not applied, with the host's reason. */
-export interface ConfigFileIssue { readonly key: string; readonly cause: string; readonly detail: string }
-
-/** gormlin.config.file.status.v1: the outcome of the latest watched gormlin.json occurrence. */
-export interface ConfigFileStatus {
-  readonly sequence: number;
-  readonly path: string;
-  readonly observed_at: string;
-  readonly file_digest?: string;
-  readonly outcome: string;
-  readonly revision?: number;
-  readonly command_id?: string;
-  readonly applied_keys: readonly string[];
-  readonly skipped: readonly ConfigFileIssue[];
-  readonly message: string;
-}
+/** gormlin.config.file.status.v1: the outcome of the latest watched gormlin.json occurrence (generated from Go). */
+export type { ConfigFileIssue, ConfigFileStatus };
+const OUTCOMES: ReadonlySet<string> = new Set(['applied', 'partially_applied', 'not_applied', 'rejected', 'unreadable', 'waiting', 'absent', 'current']);
 
 function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value); }
 
 export function parseConfigFileStatus(value: unknown): ConfigFileStatus | null {
-  if (!isRecord(value) || typeof value.outcome !== 'string' || typeof value.message !== 'string' || typeof value.sequence !== 'number') return null;
+  if (!isRecord(value) || typeof value.outcome !== 'string' || !OUTCOMES.has(value.outcome) || typeof value.message !== 'string' || typeof value.sequence !== 'number') return null;
   const skipped = Array.isArray(value.skipped) ? value.skipped.filter(isRecord).map((row) => ({
     key: typeof row.key === 'string' ? row.key : '', cause: typeof row.cause === 'string' ? row.cause : '',
     detail: typeof row.detail === 'string' ? row.detail : '' })) : [];
@@ -30,7 +18,7 @@ export function parseConfigFileStatus(value: unknown): ConfigFileStatus | null {
     sequence: value.sequence, path: typeof value.path === 'string' ? value.path : '',
     observed_at: typeof value.observed_at === 'string' ? value.observed_at : '',
     ...(typeof value.file_digest === 'string' ? { file_digest: value.file_digest } : {}),
-    outcome: value.outcome, ...(typeof value.revision === 'number' ? { revision: value.revision } : {}),
+    outcome: value.outcome as ConfigFileOutcome, ...(typeof value.revision === 'number' ? { revision: value.revision } : {}),
     ...(typeof value.command_id === 'string' ? { command_id: value.command_id } : {}),
     applied_keys: Array.isArray(value.applied_keys) ? value.applied_keys.filter((key): key is string => typeof key === 'string') : [],
     skipped, message: value.message,

@@ -22,7 +22,7 @@ func validateCommand(c seam.GoalCommand, caller seam.GoalCommandContext) error {
 	if c.Action == seam.GoalCreate && c.GoalRevision != 0 {
 		return fmt.Errorf("goals: create does not carry an existing goal revision")
 	}
-	if c.Action == seam.GoalCreate || c.Action == seam.GoalRevise || c.Action == seam.GoalPause || c.Action == seam.GoalResume || c.Action == seam.GoalStop {
+	if c.Action == seam.GoalCreate || c.Action == seam.GoalPause || c.Action == seam.GoalResume || c.Action == seam.GoalStop {
 		if caller.Actor != seam.GoalActorOperator && !caller.DirectHumanRequest {
 			return fmt.Errorf("goals: this command requires direct human intent")
 		}
@@ -76,6 +76,9 @@ func validateSpec(spec seam.GoalSpec, principal seam.OpaqueID) error {
 	}
 	if spec.Target.Original.ConversationID == "" || spec.Target.Original.Generation < 0 || spec.Target.Original.HeadID == "" || spec.Target.Original.StandingAgentID != spec.Target.StandingAgentID {
 		return fmt.Errorf("goals: target needs exact conversation, generation, and head provenance")
+	}
+	if err := validateSteps(spec.Steps); err != nil {
+		return err
 	}
 	seen := map[seam.OpaqueID]bool{}
 	for _, b := range spec.Budgets {

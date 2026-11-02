@@ -11,18 +11,18 @@ import (
 )
 
 const (
-	SchemaConversationCatalog       = "gormlin.conversation.catalog.v1"
-	SchemaConversationNew           = "gormlin.conversation.new.v1"
-	SchemaConversationRename        = "gormlin.conversation.rename.v1"
-	SchemaAgentConversationNew      = "gormlin.conversation.agent_new.v1"
-	SchemaConversationResume        = "gormlin.conversation.resume.v1"
-	SchemaConversationPromote       = "gormlin.conversation.promote.v1"
-	SchemaConversationDetach        = "gormlin.conversation.detach.v1"
-	SchemaConversationDuplicate     = "gormlin.conversation.duplicate.v1"
-	SchemaConversationTabPreference = "gormlin.conversation.tab-preference.v1"
-	SchemaConversationHydrate       = "gormlin.conversation.hydrate.v1"
-	SchemaConversationFrames        = "gormlin.conversation.frames.v1"
-	SchemaConversationAck           = "gormlin.conversation.ack.v1"
+	SchemaConversationCatalog       = seam.SchemaConversationCatalog
+	SchemaConversationNew           = seam.SchemaConversationNew
+	SchemaConversationRename        = seam.SchemaConversationRename
+	SchemaAgentConversationNew      = seam.SchemaAgentConversationNew
+	SchemaConversationResume        = seam.SchemaConversationResume
+	SchemaConversationPromote       = seam.SchemaConversationPromote
+	SchemaConversationDetach        = seam.SchemaConversationDetach
+	SchemaConversationDuplicate     = seam.SchemaConversationDuplicate
+	SchemaConversationTabPreference = seam.SchemaConversationTabPreference
+	SchemaConversationHydrate       = seam.SchemaConversationHydrate
+	SchemaConversationFrames        = seam.SchemaConversationFrames
+	SchemaConversationAck           = seam.SchemaConversationAck
 )
 
 func init() {
@@ -64,7 +64,7 @@ func (r *Router) routeConversation(env Envelope, deps Deps, log *slog.Logger) {
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, err.Error(), log)
 			return
 		}
-		kind, payload := conversationOutbound(env.SchemaVersion, env.CorrelationID, body)
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, body)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {
@@ -162,64 +162,73 @@ func conversationRequest(ctx context.Context, env Envelope, deps Deps, log *slog
 		}
 		c.Endpoint = *deps.Endpoint
 		return presentation.SetConversationTabPreference(ctx, c)
-	case SchemaConversationHydrate, SchemaConversationFrames, SchemaConversationAck:
-		var q struct {
-			seam.AttachmentCoordinate
-			AfterSequence   int64 `json:"after_sequence"`
-			ThroughSequence int64 `json:"through_sequence"`
-			Limit           int   `json:"limit"`
-		}
+	case SchemaConversationAck:
+		var q seam.ConversationAckRequest
 		if err := decode(&q); err != nil {
 			return nil, err
 		}
 		q.Endpoint = *deps.Endpoint
-		if env.SchemaVersion == SchemaConversationAck {
-			err := deps.Journal.AcknowledgeFrames(ctx, q.AttachmentCoordinate, q.ThroughSequence)
-			return map[string]any{"acknowledged_sequence": q.ThroughSequence}, err
+		err := deps.Journal.AcknowledgeFrames(ctx, q.AttachmentCoordinate, q.ThroughSequence)
+		return seam.ConversationAckReply{AcknowledgedSequence: q.ThroughSequence}, err
+	case SchemaConversationFrames:
+		var q seam.ConversationFramesRequest
+		if err := decode(&q); err != nil {
+			return nil, err
 		}
-		if env.SchemaVersion == SchemaConversationFrames {
-			page, err := deps.Journal.ReadFrames(ctx, q.AttachmentCoordinate, q.AfterSequence, q.Limit)
-			if err != nil {
-				return nil, err
-			}
-			page.Frames, err = pageFrames(page.Frames)
-			return page, err
-		}
-		h, err := deps.Journal.HydrateConversation(ctx, q.AttachmentCoordinate)
+		q.Endpoint = *deps.Endpoint
+		page, err := deps.Journal.ReadFrames(ctx, q.AttachmentCoordinate, q.AfterSequence, q.Limit)
 		if err != nil {
 			return nil, err
 		}
-		// The stored conversation snapshot supplies the selected route. Effort is
-		// inherited from live conversation/Admin preferences, so resolve that
-		// projection through the same authority as the model-choice read route.
-		if h.ModelChoice != nil {
-			store, ok := deps.Conversations.(seam.ConversationModelChoiceStore)
-			if ok {
-				choice, choiceErr := readEffectiveConversationChoice(ctx, deps, store, q.ConversationID, log)
-				if choiceErr != nil {
-					log.Warn("conversation hydration model choice unavailable", "module", "bridge",
-						"conversation_id", q.ConversationID, "cause", typedCode(choiceErr, "unavailable"), "error", choiceErr.Error())
-					h.ModelChoice = nil
-				} else {
-					h.ModelChoice = &choice
-				}
-			} else {
-				log.Warn("conversation hydration model choice unavailable", "module", "bridge",
-					"conversation_id", q.ConversationID, "cause", "store_unavailable")
-				h.ModelChoice = nil
-			}
-		}
-		frames, err := pageFrames(h.PendingFrames)
-		if err != nil {
+		page.Frames, err = pageFrames(page.Frames)
+		return page, err
+	case SchemaConversationHydrate:
+		var q seam.ConversationHydrateRequest
+		if err := decode(&q); err != nil {
 			return nil, err
 		}
-		return map[string]any{"attachment": h.Attachment, "transcript": transcriptPage(h.Transcript), "snapshot_sequence": h.SnapshotSequence, "pending_frames": frames, "dispatches": h.Dispatches, "legacy_transcript_coverage": h.LegacyTranscriptCoverage, "model_choice": h.ModelChoice}, nil
+		q.Endpoint = *deps.Endpoint
+		return hydrateConversation(ctx, q, deps, log)
 	}
 	return nil, fmt.Errorf("unsupported conversation schema")
 }
 
-func transcriptPage(t seam.Transcript) map[string]any {
-	return map[string]any{"conversation_id": t.Conversation.ConversationID, "standing_agent_id": t.Conversation.StandingAgentID, "head_id": t.Conversation.HeadID, "generation": t.Conversation.Generation, "messages": t.Entries}
+func transcriptPage(t seam.Transcript) seam.TranscriptPage {
+	return seam.TranscriptPage{ConversationID: t.Conversation.ConversationID, StandingAgentID: t.Conversation.StandingAgentID, HeadID: t.Conversation.HeadID,
+		Generation: t.Conversation.Generation, Messages: t.Entries}
+}
+
+func hydrateConversation(ctx context.Context, q seam.ConversationHydrateRequest, deps Deps, log *slog.Logger) (seam.ConversationHydrationReply, error) {
+	h, err := deps.Journal.HydrateConversation(ctx, q.AttachmentCoordinate)
+	if err != nil {
+		return seam.ConversationHydrationReply{}, err
+	}
+	// The stored conversation snapshot supplies the selected route. Effort is
+	// inherited from live conversation/Admin preferences, so resolve that
+	// projection through the same authority as the model-choice read route.
+	if h.ModelChoice != nil {
+		store, ok := deps.Conversations.(seam.ConversationModelChoiceStore)
+		if ok {
+			choice, choiceErr := readEffectiveConversationChoice(ctx, deps, store, q.ConversationID, log)
+			if choiceErr != nil {
+				log.Warn("conversation hydration model choice unavailable", "module", "bridge",
+					"conversation_id", q.ConversationID, "cause", typedCode(choiceErr, "unavailable"), "error", choiceErr.Error())
+				h.ModelChoice = nil
+			} else {
+				h.ModelChoice = &choice
+			}
+		} else {
+			log.Warn("conversation hydration model choice unavailable", "module", "bridge",
+				"conversation_id", q.ConversationID, "cause", "store_unavailable")
+			h.ModelChoice = nil
+		}
+	}
+	frames, err := pageFrames(h.PendingFrames)
+	if err != nil {
+		return seam.ConversationHydrationReply{}, err
+	}
+	return seam.ConversationHydrationReply{Attachment: h.Attachment, Transcript: transcriptPage(h.Transcript), SnapshotSequence: h.SnapshotSequence,
+		PendingFrames: frames, Dispatches: h.Dispatches, LegacyTranscriptCoverage: h.LegacyTranscriptCoverage, ModelChoice: h.ModelChoice}, nil
 }
 
 func pageFrames(frames []seam.ConversationFrame) ([]seam.ConversationFrame, error) {

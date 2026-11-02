@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { OnboardingAPIKeyReply, OnboardingAPIKeyRequest, APIKeyProvider } from '../bridge/onboardingAPIKeyWire';
+import type { APIKeyConnectReply, APIKeyConnectCommand, APIKeyProvider } from '../bridge/generated/providers.gen';
 import { connectionCancelLine, type ProviderConnectionCancelReply } from '../bridge/providerConnectionCancel';
-export type APIKeyMetadata = Omit<OnboardingAPIKeyRequest, 'secret'>;
+export type APIKeyMetadata = Omit<APIKeyConnectCommand, 'secret'>;
 export type APIKeyStatus = 'idle' | 'connecting' | 'connected' | 'confirming' | 'interrupted' | 'failed';
-export type APIKeyConnector = (request: OnboardingAPIKeyRequest) => Promise<OnboardingAPIKeyReply>;
+export type APIKeyConnector = (request: APIKeyConnectCommand) => Promise<APIKeyConnectReply>;
 type CancelConnection = (commandID: string) => Promise<ProviderConnectionCancelReply>;
 type KeyRecord = {
     request: APIKeyMetadata;
     status: APIKeyStatus;
-    reply?: OnboardingAPIKeyReply;
+    reply?: APIKeyConnectReply;
     error?: string;
 };
 type Records = Partial<Record<APIKeyProvider, KeyRecord>>;

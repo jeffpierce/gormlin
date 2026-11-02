@@ -14,7 +14,7 @@ func TestRouter_WindowControl_Success(t *testing.T) {
 		Store:     &fakeStore{},
 		Lanes:     NewLanes(nil),
 		WindowControl: func(action string) (string, error) {
-			if action != WindowActionMaximize {
+			if action != string(WindowActionMaximize) {
 				t.Fatalf("handler got action %q, want %q", action, WindowActionMaximize)
 			}
 			return "maximized", nil
@@ -38,12 +38,12 @@ func TestRouter_WindowControl_Success(t *testing.T) {
 	if out.SchemaVersion != SchemaWindowControl {
 		t.Fatalf("want schema %q, got %q", SchemaWindowControl, out.SchemaVersion)
 	}
-	body, ok := out.Inner.(map[string]any)
+	body, ok := out.Inner.(WindowControlReply)
 	if !ok {
-		t.Fatalf("want map inner, got %T", out.Inner)
+		t.Fatalf("want WindowControlReply inner, got %T", out.Inner)
 	}
-	if body["observed_state"] != "maximized" {
-		t.Fatalf("want observed_state %q, got %v", "maximized", body["observed_state"])
+	if body.ObservedState != "maximized" || body.Action != WindowActionMaximize {
+		t.Fatalf("want maximize observed maximized, got %#v", body)
 	}
 }
 
@@ -54,7 +54,7 @@ func TestRouter_WindowControl_ReadStateReturnsObservationWithoutAction(t *testin
 		Store:     &fakeStore{},
 		Lanes:     NewLanes(nil),
 		WindowControl: func(action string) (string, error) {
-			if action != WindowActionReadState {
+			if action != string(WindowActionReadState) {
 				t.Fatalf("handler got action %q, want read-state", action)
 			}
 			return "maximized", nil
@@ -74,8 +74,8 @@ func TestRouter_WindowControl_ReadStateReturnsObservationWithoutAction(t *testin
 	if !ok {
 		t.Fatalf("want outboundPayload, got %T", posts[0].payload)
 	}
-	body, ok := out.Inner.(map[string]any)
-	if !ok || body["observed_state"] != "maximized" {
+	body, ok := out.Inner.(WindowControlReply)
+	if !ok || body.ObservedState != "maximized" {
 		t.Fatalf("want maximized observation, got %#v", out.Inner)
 	}
 }

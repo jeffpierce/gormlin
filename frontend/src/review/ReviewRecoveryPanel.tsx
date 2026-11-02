@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { ReviewProposal, ReviewRecovery } from '../bridge/reviewWire';
+import type { ReviewProposal, ReviewRecovery } from '../bridge/generated/review.gen';
 import type { ReviewCommandJournal } from './useReviewCommandJournal';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';

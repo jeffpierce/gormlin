@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/conversation"
 	"github.com/jeffpierce/gormlin/internal/modeldiscovery"
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
+	"github.com/jeffpierce/gormlin/internal/routing"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -15,6 +17,7 @@ type conversationModelPreferences struct {
 	config    *config.Authority
 	store     *conversation.Store
 	inventory *modeldiscovery.Authority
+	pools     *routing.Store
 }
 
 func (r conversationModelPreferences) ConversationAgentPreference(ctx context.Context, endpoint seam.SurfaceEndpoint, id seam.OpaqueID) (*seam.RouteModelIntent, error) {
@@ -58,6 +61,9 @@ func (r conversationModelPreferences) ConversationAgentPreference(ctx context.Co
 	}
 	if definition.Model == nil || *definition.Model == "" {
 		return nil, nil
+	}
+	if name, isPool := strings.CutPrefix(*definition.Model, "pool:"); isPool {
+		return r.poolPreference(ctx, name)
 	}
 	if base.RouteModel != nil {
 		for _, route := range desired.Routes {
@@ -153,4 +159,23 @@ func preferenceIntent(snapshot config.Snapshot, route providerconfig.Route, mode
 		return nil, fmt.Errorf("agent_preference_choice_incomplete")
 	}
 	return choice, nil
+}
+
+// poolPreference resolves an agent definition's `model: pool:<name>` to a pool
+// reference. A pool is a choice value, so it takes the agent-preference tier
+// like any model; the host picks a member per message at send.
+func (r conversationModelPreferences) poolPreference(ctx context.Context, name string) (*seam.RouteModelIntent, error) {
+	if r.pools == nil {
+		return nil, fmt.Errorf("agent_preference_pool_unavailable")
+	}
+	pools, err := r.pools.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, pool := range pools {
+		if pool.Name == name {
+			return &seam.RouteModelIntent{PoolID: pool.ID}, nil
+		}
+	}
+	return nil, fmt.Errorf("agent_preference_pool_missing")
 }

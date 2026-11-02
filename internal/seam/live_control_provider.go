@@ -19,6 +19,8 @@ type ProviderLiveControlRegistration interface {
 type ProviderLivePhase string
 
 const (
+	// ProviderLiveNone is the zero phase: no provider owner has published yet.
+	ProviderLiveNone          ProviderLivePhase = ""
 	ProviderLivePendingThread ProviderLivePhase = "pending_thread"
 	ProviderLivePendingTurn   ProviderLivePhase = "pending_turn"
 	ProviderLiveRunning       ProviderLivePhase = "live"

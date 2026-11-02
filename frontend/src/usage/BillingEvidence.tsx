@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
-import type { BillingReportPageClient, BillingSourceView, BillingSummary } from './billingWire';
+import type { BillingReportPageClient } from './billingReportClient';
+import type { BillingSourceView, BillingSummary } from '../bridge/generated/usage.gen';
 import { BillingLineItems } from './BillingLineItems';
 
 const absent = '—';

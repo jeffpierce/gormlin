@@ -11,25 +11,37 @@
 import type { FlatEnvelope, Transport } from './transport';
 import type { OperationTracker } from './sequence';
 import type { HostReadyPayload } from './schemas';
-import type { ConversationScope } from './conversationWire';
-import type { ExpectedBinding } from './expectedBindingWire';
+import type { HostReadyWorkCounts } from './generated/hostEvents.gen';
+import type { ActiveWorkItem } from './generated/globalWork.gen';
+import type { HostBinding } from './hostBindingWire';
+import type { ConversationScope } from './conversationInboxClient';
+import type { BindingIntent } from './generated/expectedBinding.gen';
 import type { RefusalCause } from './refusalCause';
-import type { BrowserAnswerForward } from '../browser/browserAnswerPrimeWire';
-import type { RouteModelChoice } from './routeModelChoiceWire';
+import type { MessageCancelReply, TranscriptPage } from './generated/wireDetail.gen';
+import type { BrowserAnswerForward } from './generated/browserAnswerPrime.gen';
+import type { RouteModelChoice } from './routeModelChoiceClient';
 
 export type JsonObject = Record<string, unknown>;
 
-export type HostReady = HostReadyPayload & {
+/** The global-work summary as the page holds it: the ready counts plus the
+ * qualified snapshot the page merges in from the global work read. */
+export type PageWorkCounts = HostReadyWorkCounts & {
+  readonly as_of?: string; readonly scope?: string; readonly completeness?: string;
+  readonly operations?: readonly ActiveWorkItem[];
+};
+/** Host ready as the page holds it: the wire payload, with page-branded bindings
+ * and the merged work counts, plus the standing conversation coordinates. */
+export type HostReady = Omit<HostReadyPayload, 'bindings' | 'global_work_counts'> & {
+  bindings: ReadonlyArray<HostBinding>;
+  global_work_counts?: PageWorkCounts;
   standing_agent_id: string;
   conversation_id: string;
   conversation_head_id: string;
   conversation_generation: number;
 };
 export type Accepted = JsonObject & { operation_id: string; command_id: string; message_id: string };
-export type CancelReply = JsonObject;
-export type TranscriptReply = JsonObject & {
-  conversation_id: string; standing_agent_id: string; head_id: string; generation: number; messages: unknown[];
-};
+export type CancelReply = MessageCancelReply;
+export type TranscriptReply = TranscriptPage;
 /** One gormlin.bridge.error.v1 reply as delivered to subscribeErrors. */
 export type BridgeErrorReply = { schema_version: string; correlation_id: string; payload: JsonObject };
 export type SendInput = {
@@ -39,7 +51,7 @@ export type SendInput = {
   readonly config_revision?: string | number | null;
   /** Explicit controller scope. The boot-only fallback uses legacy ready coordinates. */
   readonly scope?: ConversationScope; readonly browser_answer_forward?: BrowserAnswerForward;
-} & ({ readonly model_binding_id: string; readonly expected_binding: ExpectedBinding; readonly route_model?: never }
+} & ({ readonly model_binding_id: string; readonly expected_binding: BindingIntent; readonly route_model?: never }
   | { readonly route_model: RouteModelChoice; readonly model_binding_id?: never; readonly expected_binding?: never });
 /**
  * cause_type is the host's own closed classification of a refusal

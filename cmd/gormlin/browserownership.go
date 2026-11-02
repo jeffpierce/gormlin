@@ -106,7 +106,7 @@ func (b *browserWiring) controlOwnership(ctx context.Context, cmd bridge.Browser
 			_, cancelErr = b.cancelOperation(ctx, operation)
 		}
 	}
-	err := b.ownership.Control(cmd.Action, cmd.Endpoint, onResolved)
+	err := b.ownership.Control(string(cmd.Action), cmd.Endpoint, onResolved)
 	err = errors.Join(err, cancelErr)
 	result.InputOwner = b.ownerSnapshot()
 	if err != nil {

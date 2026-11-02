@@ -15,7 +15,7 @@ func registerToolFaceDiagnostics(service *diaghost.Service, faces *toolface.Face
 	if service == nil {
 		return
 	}
-	err := service.RegisterSection(seam.DiagnosticsToolFaces, func(context.Context) (any, error) {
+	err := service.RegisterToolFaces(func(context.Context) (seam.HostToolFacesDiagnostics, error) {
 		states := []seam.FaceState{}
 		if faces != nil {
 			states = append(states, faces.States()...)

@@ -36,7 +36,7 @@ func (s *Store) effectiveResultID(ctx context.Context, id seam.WorkProducerIdent
 				best = observation
 			}
 		}
-		if string(best.Outcome) == attempt.State {
+		if string(best.Outcome) == string(attempt.State) {
 			return best.ResultID, nil
 		}
 		return "", nil

@@ -7,12 +7,12 @@ import (
 // Preserve the existing wire spellings and seam-owned aliases.
 const (
 	SchemaMessageSend     = seam.SchemaSendCommand
-	SchemaMessageCancel   = "gormlin.message.cancel.v1"
+	SchemaMessageCancel   = seam.SchemaMessageCancel
 	SchemaMessageAccepted = seam.SchemaAccepted
 	SchemaMessageStream   = seam.SchemaStreamEvent
 	SchemaMessageResult   = seam.SchemaResult
 	SchemaMessageError    = seam.SchemaErrorEvent
-	SchemaTranscriptLoad  = "gormlin.transcript.load.v1"
+	SchemaTranscriptLoad  = seam.SchemaTranscriptLoad
 	SchemaSendCommand     = SchemaMessageSend
 	SchemaCancelCommand   = SchemaMessageCancel
 	SchemaAccepted        = SchemaMessageAccepted

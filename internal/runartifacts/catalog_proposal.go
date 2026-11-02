@@ -54,7 +54,7 @@ func aggregateLocationMatches(repository, location, path string) bool {
 }
 
 func (f catalogProposalFile) normalized() seam.ReviewFile {
-	out := seam.ReviewFile{Path: f.Path, Disposition: f.Disposition, BeforeSHA256: f.BeforeSHA256, AfterSHA256: f.AfterSHA256, BeforeMode: f.BeforeMode, AfterMode: f.AfterMode, Sources: f.Sources}
+	out := seam.ReviewFile{Path: f.Path, Disposition: seam.ReviewDisposition(f.Disposition), BeforeSHA256: f.BeforeSHA256, AfterSHA256: f.AfterSHA256, BeforeMode: f.BeforeMode, AfterMode: f.AfterMode, Sources: f.Sources}
 	if f.Before != nil {
 		if out.BeforeSHA256 == "" {
 			out.BeforeSHA256 = f.Before.SHA256
@@ -97,8 +97,8 @@ func (s *Store) addCatalogProposalFile(ctx context.Context, proposal seam.Opaque
 		refs = append(refs, *landingRef)
 	}
 	refs = append(refs, proposalInverseRefs(ctx, s.sources, proposal, repository, location, snapshotDigest, revision)...)
-	item := seam.RunArtifactFile{ArtifactID: logicalArtifactID(location, file.Path), Group: group, Kind: fileKind(file.Path), LocationID: location, Repository: repository, Path: file.Path, State: fileState, ShortCommit: shortCommit(commit), AgentName: agentName, Sources: refs}
-	if diffEligible && group == seam.RunArtifactUncommitted && proposalDiffMatches(observations, repository, file.Path, file.AfterSHA256, file.Disposition) {
+	item := seam.RunArtifactFile{ArtifactID: logicalArtifactID(location, file.Path), Group: group, Kind: fileKind(file.Path), LocationID: location, Repository: repository, Path: file.Path, State: seam.RunArtifactState(fileState), ShortCommit: shortCommit(commit), AgentName: agentName, Sources: refs}
+	if diffEligible && group == seam.RunArtifactUncommitted && proposalDiffMatches(observations, repository, file.Path, file.AfterSHA256, string(file.Disposition)) {
 		item.Action = &seam.RunArtifactAction{Kind: "diff", SourceID: proposal, ProposalID: proposal, Revision: revision, Digest: reviewDigest, Path: file.Path, LocationID: location}
 	} else if group == seam.RunArtifactCommitted {
 		item.VersionID = proposal

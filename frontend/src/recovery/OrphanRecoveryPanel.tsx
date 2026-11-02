@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
-import type { ConversationCoordinate } from '../bridge/conversationWire';
-import type { OrphanDispatchCoordinate, OrphanInspection, OrphanReleaseAction } from '../bridge/orphanRecoveryWire';
+import type { ConversationCoordinate } from '../bridge/generated/conversation.gen';
+import type { OrphanDispatchCoordinate, OrphanInspection, OrphanReleaseAction } from '../bridge/orphanRecoveryClient';
 import { StatusIndicator } from '../primitives/status-indicator';
 import { stateFor } from '../state-vocab';
 import './orphanRecovery.css';

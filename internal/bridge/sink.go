@@ -65,23 +65,12 @@ func (s *PageSink) Emit(ev seam.StreamEvent) error {
 // streamed text or tool row ever rendered. Flattening is presentation for
 // the page wire only; the seam event and everything durable keep canonical
 // blocks.
-func pageStreamView(ev seam.StreamEvent) any {
-	raw, err := json.Marshal(ev)
-	if err != nil {
-		return ev
-	}
-	var m map[string]any
-	if err := json.Unmarshal(raw, &m); err != nil {
-		return ev
-	}
+func pageStreamView(ev seam.StreamEvent) seam.PageStreamEvent {
 	delta := flatDelta(ev)
-	if ev.ToolEvent != nil && ev.ToolEvent.Status {
-		if fields, ok := delta.(map[string]any); ok {
-			fields["status"] = true
-		}
+	if delta != nil && ev.ToolEvent != nil && ev.ToolEvent.Status {
+		delta.Status = true
 	}
-	m["delta"] = delta
-	return m
+	return seam.NewPageStreamEvent(ev, delta)
 }
 
 // toolBlockData reads retained legacy host/adapter encodings only when a
@@ -111,56 +100,62 @@ func firstNonEmpty(values ...string) string {
 
 // flatDelta builds the flat page payload for ev. Unknown or absent content
 // yields nil, which the page treats as an opaque lifecycle delta.
-func flatDelta(ev seam.StreamEvent) any {
+func flatDelta(ev seam.StreamEvent) *seam.PageStreamDelta {
 	if payload, ok := canonicalToolDelta(ev); ok {
 		return payload
 	}
 	switch ev.EventType {
 	case seam.StreamContentDelta, seam.StreamReasoningDelta:
-		flat := map[string]any{"text": joinDeltaText(ev.Delta)}
-		if images := generatedDeltaImages(ev.Delta); len(images) > 0 {
-			flat["images"] = images
-		}
-		return flat
+		text := joinDeltaText(ev.Delta)
+		return &seam.PageStreamDelta{Text: &text, Images: generatedDeltaImages(ev.Delta)}
 	case seam.StreamToolProgress:
-		return map[string]any{"tool_call_id": providerItem(ev), "note": joinDeltaText(ev.Delta)}
+		callID, note := providerItem(ev), joinDeltaText(ev.Delta)
+		return &seam.PageStreamDelta{ToolCallID: &callID, Note: &note}
 	case seam.StreamToolStarted:
 		d := decodeToolBlock(ev)
 		callID := firstNonEmpty(d.ToolCallID, d.ID, d.ItemID, providerItem(ev))
 		name := firstNonEmpty(d.Name, d.Tool, d.Type, firstBlockText(ev.Delta))
-		var args any
-		switch {
-		case len(d.Arguments) > 0:
-			args = json.RawMessage(d.Arguments)
-		case d.Command != "":
-			args = d.Command
+		args := d.Arguments
+		if len(args) == 0 && d.Command != "" {
+			args, _ = json.Marshal(d.Command)
 		}
-		summary := tools.SummarizeToolCall(name, rawToolArguments(args))
-		return map[string]any{"tool_call_id": callID, "name": name, "arguments": args,
-			"action": summary.Action, "target": summary.Target}
+		summary := tools.SummarizeToolCall(name, args)
+		return &seam.PageStreamDelta{ToolCallID: &callID, Name: &name, Arguments: argumentsOrNull(args),
+			Action: &summary.Action, Target: &summary.Target}
 	case seam.StreamToolCompleted:
 		d := decodeToolBlock(ev)
 		callID := firstNonEmpty(d.ToolCallID, d.ID, d.ItemID, providerItem(ev))
-		var result any
+		payload := &seam.PageStreamDelta{ToolCallID: &callID}
+		if ev.UnderlyingCause != nil {
+			payload.Error = &seam.PageToolError{Code: "tool-error", Message: ev.UnderlyingCause.Message}
+			return payload
+		}
 		switch {
 		case d.Content != "":
-			result = d.Content
+			payload.Result, _ = json.Marshal(d.Content)
 		case len(d.Result) > 0:
-			result = json.RawMessage(d.Result)
+			payload.Result = d.Result
 		default:
 			if text := firstBlockText(ev.Delta); text != "" {
-				result = text
+				payload.Result, _ = json.Marshal(text)
 			}
 		}
-		payload := map[string]any{"tool_call_id": callID, "result": result, "duration_ms": nil}
-		if ev.UnderlyingCause != nil {
-			delete(payload, "result")
-			payload["error"] = map[string]any{"code": "tool-error", "message": ev.UnderlyingCause.Message}
+		if len(payload.Result) == 0 {
+			payload.Result = json.RawMessage("null")
 		}
 		return payload
 	default:
 		return nil
 	}
+}
+
+// argumentsOrNull keeps tool.started's arguments key present (null when the
+// model supplied none), as the page has always received it.
+func argumentsOrNull(args json.RawMessage) json.RawMessage {
+	if len(args) == 0 {
+		return json.RawMessage("null")
+	}
+	return args
 }
 
 // decodeToolBlock reads the first tool block's Data payload off ev's delta.
@@ -239,7 +234,7 @@ func (s *PageSink) post(schema string, operationID, traceID seam.OpaqueID, seque
 	s.postMu.Lock()
 	defer s.postMu.Unlock()
 
-	kind, payload := Outbound(KindEvent, schema, s.correlationID, ev)
+	kind, payload := OutboundWire(KindEvent, schema, s.correlationID, ev)
 	if err := s.ch.PostToPage(kind, payload); err != nil {
 		s.postFailure.Add(1)
 		if errors.Is(err, io.ErrClosedPipe) {

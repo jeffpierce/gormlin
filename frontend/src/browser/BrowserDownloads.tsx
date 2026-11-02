@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import type { BrowserControlAction, BrowserControlOptions } from './browserSchemas';
-import { downloadStatus, type BrowserDownloadPayload } from './browserDownloadsState';
+import { downloadStatus } from './browserDownloadsState';
+import type { BrowserDownload } from './browserClient';
 import './BrowserPanels.css';
 
 export interface BrowserDownloadsProps {
-  readonly downloads: readonly BrowserDownloadPayload[];
+  readonly downloads: readonly BrowserDownload[];
   readonly open: boolean;
   readonly disabled: boolean;
   readonly onOpenChange: (open: boolean) => void;

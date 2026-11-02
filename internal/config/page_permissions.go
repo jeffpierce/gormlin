@@ -63,7 +63,7 @@ func applyPagePermission(c Config, edit seam.PagePermissionEdit) (Config, error)
 		if len(rules) >= maxPagePermissions {
 			return Config{}, invalidPolicy(fmt.Sprintf("at most %d stored page permissions are allowed", maxPagePermissions))
 		}
-		rules = append(rules, seam.PagePermissionRule{Origin: edit.Origin, Permission: edit.Permission, Decision: edit.Decision})
+		rules = append(rules, seam.PagePermissionRule{Origin: edit.Origin, Permission: edit.Permission, Decision: string(edit.Decision)})
 	}
 	c.PagePermissions = rules
 	return c, nil
@@ -96,7 +96,7 @@ func (a *Authority) logPagePermissionApplied(cmd seam.ConfigApplyCommand, receip
 	}
 	action, decision := "forget", "cleared"
 	if edit.Decision != "" {
-		action, decision = "set", edit.Decision
+		action, decision = "set", string(edit.Decision)
 	}
 	a.log.Info("page permission "+action, "receipt", true, "module", "config", "operation_id", cmd.CommandID,
 		"origin", strings.ToLower(strings.TrimSuffix(strings.TrimSpace(edit.Origin), "/")), "permission", edit.Permission, "decision", decision,

@@ -2,12 +2,13 @@ import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { StatusIndicator } from '../primitives/status-indicator';
 import { Toggle } from '../primitives/form';
 import { stateFor } from '../state-vocab';
-import type { BrowserExtensionPayload, ExtensionState } from './browserExtensionsWire';
+import type { BrowserExtension } from './browserExtensionsClient';
+import type { BrowserExtensionState } from '../bridge/generated/browserExtensions.gen';
 import { useBrowserExtensions } from './useBrowserExtensions';
 import './BrowserExtensions.css';
 
 /** Chrome's word for the extension, shown in the shared state vocabulary. */
-function indicatorFor(state: ExtensionState) {
+function indicatorFor(state: BrowserExtensionState) {
   switch (state) {
     case 'enabled': return stateFor('healthy');
     case 'disabled': return stateFor('holding');
@@ -21,7 +22,7 @@ function PuzzleIcon(): ReactElement {
 }
 
 function ExtensionRow({ item, busy, anyBusy, confirming, onConfirm, api }: {
-  readonly item: BrowserExtensionPayload; readonly busy: boolean; readonly anyBusy: boolean; readonly confirming: boolean;
+  readonly item: BrowserExtension; readonly busy: boolean; readonly anyBusy: boolean; readonly confirming: boolean;
   readonly onConfirm: (id: string | null) => void; readonly api: ReturnType<typeof useBrowserExtensions>;
 }): ReactElement {
   return <li data-state={item.state} aria-busy={busy || undefined}>

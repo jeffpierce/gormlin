@@ -1,0 +1,78 @@
+package seam
+
+const SchemaBrowserControl = "gormlin.browser.control.v1"
+
+// BrowserControlOutcome is the closed set of outcomes a control reply reports.
+type BrowserControlOutcome string
+
+const (
+	BrowserOutcomeIssued            BrowserControlOutcome = "issued"
+	BrowserOutcomeAccepted          BrowserControlOutcome = "accepted"
+	BrowserOutcomeEffectInterrupted BrowserControlOutcome = "effect_interrupted"
+	BrowserOutcomeRejected          BrowserControlOutcome = "rejected"
+	BrowserOutcomeObserved          BrowserControlOutcome = "observed"
+)
+
+// BrowserControlEvent is gormlin.browser.control.v1 from the page. The host
+// validates every field again; the page's copy is never trusted.
+type BrowserControlEvent struct {
+	Endpoint       SurfaceEndpoint      `json:"-"`
+	Action         BrowserControlAction `json:"action"`
+	URL            string               `json:"url,omitempty"`
+	TabID          string               `json:"tab_id,omitempty"`
+	Pinned         *bool                `json:"pinned,omitempty"`
+	ToIndex        *int                 `json:"to_index,omitempty"`
+	ActiveTabID    string               `json:"active_tab_id,omitempty"`
+	AnswerID       string               `json:"answer_id,omitempty"`
+	ConversationID string               `json:"conversation_id,omitempty"`
+	RequestID      string               `json:"request_id,omitempty"`
+	OperationID    string               `json:"operation_id,omitempty"`
+	ObservedURL    string               `json:"observed_url,omitempty"`
+	AnswerState    string               `json:"answer_state,omitempty"`
+	DownloadID     *uint32              `json:"download_id,omitempty"`
+	Origin         string               `json:"origin,omitempty"`
+	Permission     string               `json:"permission,omitempty"`
+	Query          string               `json:"query,omitempty"`
+	Forward        *bool                `json:"forward,omitempty"`
+	FindNext       *bool                `json:"find_next,omitempty"`
+	TargetID       string               `json:"target_id"`
+	Generation     uint64               `json:"generation"`
+}
+
+// BrowserControlResult is the reply to one control command.
+type BrowserControlResult struct {
+	InputOwner    BrowserOwnership          `json:"input_owner"`
+	Action        BrowserControlAction      `json:"action"`
+	Observation   BrowserObservation        `json:"observation"`
+	Navigation    *BrowserNavigationReceipt `json:"navigation,omitempty"`
+	Outcome       BrowserControlOutcome     `json:"outcome"`
+	ErrorCode     string                    `json:"error_code,omitempty"`
+	TargetID      string                    `json:"target_id"`
+	Generation    uint64                    `json:"generation"`
+	Attached      bool                      `json:"attached"`
+	URL           string                    `json:"url,omitempty"`
+	Title         string                    `json:"title,omitempty"`
+	Loading       bool                      `json:"loading"`
+	CanGoBack     bool                      `json:"can_go_back"`
+	CanGoForward  bool                      `json:"can_go_forward"`
+	Error         string                    `json:"error,omitempty"`
+	Tabs          []BrowserTab              `json:"tabs,omitempty"`
+	ActiveTabID   string                    `json:"active_tab_id,omitempty"`
+	HistoryStatus BrowserHistoryStatus      `json:"history_status"`
+	History       []BrowserHistoryEntry     `json:"history,omitempty"`
+	Bookmarks     []BrowserBookmark         `json:"bookmarks,omitempty"`
+	Answers       []BrowserAnswerReference  `json:"answers,omitempty"`
+	AnswerPalace  *BrowserAnswerPalaceSave  `json:"answer_palace,omitempty"`
+	AnswerPrime   *BrowserAnswerPrimeState  `json:"answer_prime,omitempty"`
+	Keyboard      *BrowserKeyboardShortcut  `json:"keyboard_shortcut,omitempty"`
+	Downloads     []BrowserDownload         `json:"downloads,omitempty"`
+	Find          *BrowserFind              `json:"find,omitempty"`
+	// PagePermissions are requests waiting on the operator; Popups are open
+	// page popup windows; PagePermissionRules are the stored decisions.
+	PagePermissions     []BrowserPagePermission `json:"page_permissions,omitempty"`
+	Popups              []BrowserPopup          `json:"popups,omitempty"`
+	PagePermissionRules []PagePermissionRule    `json:"page_permission_rules,omitempty"`
+	// SourceProgress is absent until the host has observed a qualified page
+	// read by an accepted operation against this exact target/generation.
+	SourceProgress *BrowserSourceProgress `json:"source_progress,omitempty"`
+}

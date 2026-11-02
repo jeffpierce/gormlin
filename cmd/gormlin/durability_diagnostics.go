@@ -25,19 +25,19 @@ func registerDurabilityDiagnostics(service *diaghost.Service, l *homes.Homes, st
 	}
 	var mu sync.Mutex
 	var cachedAt time.Time
-	var cached map[string]any
-	if err := service.RegisterSection(seam.DiagnosticsStorage, func(ctx context.Context) (any, error) {
+	var cached *seam.HostStorageDiagnostics
+	if err := service.RegisterStorage(func(ctx context.Context) (seam.HostStorageDiagnostics, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		if cached != nil && time.Since(cachedAt) < storageDiagnosticsTTL {
-			return cached, nil
+			return *cached, nil
 		}
 		cached, cachedAt = readStorageDiagnostics(ctx, l, store, authority.Current().Config.MemoryDatabaseDirectory), time.Now()
-		return cached, nil
+		return *cached, nil
 	}); err != nil {
 		return err
 	}
-	return service.RegisterSection(seam.DiagnosticsConfigFile, func(context.Context) (any, error) {
+	return service.RegisterConfigFile(func(context.Context) (seam.HostConfigFileDiagnostics, error) {
 		return configFileObservations.Current(), nil
 	})
 }

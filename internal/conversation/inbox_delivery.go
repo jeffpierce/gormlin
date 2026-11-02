@@ -58,7 +58,7 @@ func (s *Store) cancelPendingInbox(item seam.InboxItem, cause string) bool {
 }
 
 // prepareInboxItemsLocked moves pending items to preparing; f.mu is held.
-func (f *flightMemory) prepareInboxItemsLocked(items []seam.InboxItem, operationID seam.OpaqueID, boundary string, sequence uint64) {
+func (f *flightMemory) prepareInboxItemsLocked(items []seam.InboxItem, operationID seam.OpaqueID, boundary seam.InboxBoundary, sequence uint64) {
 	for _, item := range items {
 		r := f.inbox[item.ItemID]
 		if r == nil || r.item.State != "pending" {
@@ -113,7 +113,7 @@ func (s *Store) PrepareInboxStart(ctx context.Context, conversationID seam.Opaqu
 	return items, err
 }
 
-func (s *Store) FinishInbox(ctx context.Context, ids []seam.OpaqueID, operationID seam.OpaqueID, state, cause string) error {
+func (s *Store) FinishInbox(ctx context.Context, ids []seam.OpaqueID, operationID seam.OpaqueID, state seam.InboxState, cause string) error {
 	if len(ids) == 0 {
 		return nil
 	}
@@ -127,14 +127,14 @@ func (s *Store) FinishInbox(ctx context.Context, ids []seam.OpaqueID, operationI
 			continue
 		}
 		if operationID != "" {
-			raw, marshalErr := json.Marshal(map[string]any{"item": appended})
+			raw, marshalErr := json.Marshal(seam.InboxChangedEvent{Item: appended})
 			if marshalErr != nil {
 				return marshalErr
 			}
 			// The frame shares the owning operation and is replayed by the
 			// normal journal. Item identity, not text, identifies the inline input.
 			if _, err = appendCanonicalFrame(ctx, seam.ConversationFrame{FrameCoordinate: seam.FrameCoordinate{FrameID: seam.NewOpaqueID(), ConversationID: appended.ConversationID},
-				OperationID: operationID, SchemaVersion: "gormlin.conversation.inbox.changed.v1", EventKey: "inbox:" + string(id) + ":" + state,
+				OperationID: operationID, SchemaVersion: seam.InboxChangedSchema, EventKey: "inbox:" + string(id) + ":" + string(state),
 				Payload: raw, CreatedAt: time.Now().UTC()}, nil); err != nil {
 				return err
 			}
@@ -144,7 +144,7 @@ func (s *Store) FinishInbox(ctx context.Context, ids []seam.OpaqueID, operationI
 	return nil
 }
 
-func (s *Store) finishOneInbox(ctx context.Context, f *flightMemory, id, operationID seam.OpaqueID, state, cause string) (bool, seam.InboxItem, error) {
+func (s *Store) finishOneInbox(ctx context.Context, f *flightMemory, id, operationID seam.OpaqueID, state seam.InboxState, cause string) (bool, seam.InboxItem, error) {
 	f.mu.Lock()
 	r, ok := f.inbox[id]
 	if !ok || !((r.item.State == "preparing" && r.item.OperationID == operationID) || (r.item.State == "pending" && operationID == "")) {

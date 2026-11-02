@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import type { BrowserControlAction, BrowserControlOptions } from './browserSchemas';
-import type { BrowserFindPayload } from './browserDownloadsState';
+import type { BrowserFind } from './browserClient';
 import './BrowserPanels.css';
 
 export interface BrowserFindBarProps {
-  readonly find: BrowserFindPayload | null;
+  readonly find: BrowserFind | null;
   /** Bumps each time Ctrl+F asks for the bar, so a repeat press refocuses it. */
   readonly focusRequest: number;
   readonly disabled: boolean;

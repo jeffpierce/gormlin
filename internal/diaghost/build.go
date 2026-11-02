@@ -24,8 +24,8 @@ var chromiumVersionRE = regexp.MustCompile(`chromium-([0-9]+(?:\.[0-9]+)+)`)
 
 // BuildSection creates the build identity projection for host.v1. Root-owned
 // locations are fetched on every request so a live data-root change is visible.
-func BuildSection(paths BuildPathsReader) SectionReader {
-	return func(ctx context.Context) (any, error) {
+func BuildSection(paths BuildPathsReader) func(context.Context) (seam.BuildIdentity, error) {
+	return func(ctx context.Context) (seam.BuildIdentity, error) {
 		identity := seam.BuildIdentity{
 			Version: assets.BuildVersion, Commit: assets.BuildCommit,
 			BuildTime: assets.BuildTime, GoVersion: runtime.Version(),

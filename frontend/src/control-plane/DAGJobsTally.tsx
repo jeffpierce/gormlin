@@ -1,4 +1,4 @@
-import type { DAGTaskCounts } from '../bridge/dagWire';
+import type { DAGTaskCounts } from '../bridge/generated/dag.gen';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { stateFor, type PresentationState } from '../state-vocab';
 import { count } from './DAGJobsShared';

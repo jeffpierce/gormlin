@@ -1,4 +1,4 @@
-import type { UIEventInput } from '../bridge/uiEventWire';
+import type { UIEventInput } from '../bridge/uiEventClient';
 import type { ProviderTopologyObservation } from '../admin/providerTopologyObservation';
 import type { RouteModelChoice } from './routeModelChoice';
 import { sameRouteModelSelection } from './routeModelChoice';

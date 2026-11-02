@@ -1,4 +1,4 @@
-import type { CompatDialectName, CompatDialectState, CompatDialectView } from '../bridge/compatProbeWire';
+import type { CompatDialectName, CompatDialectState, CompatDialectView } from '../bridge/generated/providers.gen';
 
 /** Words for the OpenAI-compatible host UI. Pure data and small functions; no rendering. */
 export const PRICE_SOURCE_WORDS: Readonly<Record<string, string>> = {

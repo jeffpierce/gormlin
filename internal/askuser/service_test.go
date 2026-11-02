@@ -57,8 +57,8 @@ func TestQuestionWaitSelectedAndExactAnswerReplay(t *testing.T) {
 }
 
 func TestQuestionTypedDismissedAndInterruptedAreDistinct(t *testing.T) {
-	for _, outcome := range []string{OutcomeTyped, OutcomeDismissed, OutcomeInterrupted} {
-		t.Run(outcome, func(t *testing.T) {
+	for _, outcome := range []Outcome{OutcomeTyped, OutcomeDismissed, OutcomeInterrupted} {
+		t.Run(string(outcome), func(t *testing.T) {
 			service := New()
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()

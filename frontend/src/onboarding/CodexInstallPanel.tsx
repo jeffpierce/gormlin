@@ -1,4 +1,4 @@
-import { codexInstallActive } from '../bridge/codexInstallWire';
+import { codexInstallActive } from '../bridge/codexInstallClient';
 import { stateFor } from '../state-vocab';
 import { OnboardingStateRow } from './OnboardingStateRow';
 import type { CodexInstallController } from './useCodexInstall';

@@ -43,7 +43,7 @@ func (r *Router) routeRunReviewCapture(env Envelope, deps Deps, log *slog.Logger
 			return
 		}
 		log.Info("run review capture replied", "run_id", command.SourceSet.RunID, "source_set_id", command.SourceSet.SourceSetID, "command_id", command.CommandID, "duration_ms", time.Since(started).Milliseconds())
-		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, reply)
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, reply)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {

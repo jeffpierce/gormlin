@@ -85,7 +85,7 @@ func TestEffortMutationReplyKeepsInheritedAgentOrGlobalModel(t *testing.T) {
 			if source == "agent_preference" {
 				wantModel = "agent-model"
 			}
-			if got.Source != source || got.RouteModel == nil || got.RouteModel.VendorModelID != wantModel ||
+			if string(got.Source) != source || got.RouteModel == nil || got.RouteModel.VendorModelID != wantModel ||
 				got.EffortOverride != "provider_default" || got.Effort != "provider_default" || got.EffortSource != "chat" {
 				t.Fatalf("effort reply lost inherited model or override: %#v", got)
 			}

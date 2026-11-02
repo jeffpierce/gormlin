@@ -80,15 +80,14 @@ fi
 # original identity, then let the shared helper consume a snapshot manifest.
 . "$snapshot/tools/build-source-identity.sh"
 source_git_root=$(git -C "$source_root" rev-parse --show-toplevel 2>/dev/null || true)
-if [ "$source_git_root" = "$source_root" ]; then
+if [ -f "$source_root/MAC-SOURCE-MANIFEST.txt" ] || [ "$source_git_root" = "$source_root" ]; then
+    # A manifest (git archive side, see docs/BUILDING.md) wins over any git here.
     set_build_source_identity "$source_root"
 elif command -v git.exe >/dev/null 2>&1 && command -v wslpath >/dev/null 2>&1; then
     source_win_root=$(wslpath -w "$source_root")
-    source_commit=$(git.exe -C "$source_win_root" rev-parse HEAD | tr -d '\r')
-    source_description=$(git.exe -C "$source_win_root" describe --always --dirty | tr -d '\r')
-    case "$source_description" in *-dirty) source_dirty=true ;; *) source_dirty=false ;; esac
-    printf 'source_commit=%s\nsource_dirty=%s\n' "$source_commit" "$source_dirty" \
-        > "$snapshot/MAC-SOURCE-MANIFEST.txt"
+    (cd "$snapshot" && "$go_bin" run ./tools/buildversion -git git.exe -C "$source_win_root" -manifest | tr -d '\r') \
+        > "$snapshot/MAC-SOURCE-MANIFEST.txt" \
+        || { printf 'tools/buildversion failed for %s\n' "$source_win_root" >&2; exit 1; }
     set_build_source_identity "$snapshot"
 else
     set_build_source_identity "$source_root"

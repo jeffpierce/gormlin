@@ -24,7 +24,7 @@ func (h *Host) ListChannels(ctx context.Context, endpoint seam.SurfaceEndpoint, 
 
 func (h *Host) ManageChannel(ctx context.Context, endpoint seam.SurfaceEndpoint, command seam.TeamsChannelCommand) (seam.TeamsChannelMutation, error) {
 	result, err := h.authority.store.ManageChannel(ctx, string(endpoint.PrincipalID), ChannelCommand{
-		CommandID: command.CommandID, Action: command.Action, ChannelID: command.ChannelID,
+		CommandID: command.CommandID, Action: string(command.Action), ChannelID: command.ChannelID,
 		ExpectedRevision: command.ExpectedRevision, Name: command.Name, StandingAgentID: command.StandingAgentID,
 	})
 	if err != nil {
@@ -37,7 +37,7 @@ func (h *Host) ManageChannel(ctx context.Context, endpoint seam.SurfaceEndpoint,
 		return seam.TeamsChannelMutation{}, err
 	}
 	return seam.TeamsChannelMutation{
-		CommandID: result.CommandID, Channel: result.Channel.Wire(), Disposition: result.Disposition,
+		CommandID: result.CommandID, Channel: result.Channel.Wire(), Disposition: seam.TeamsChannelDisposition(result.Disposition),
 	}, nil
 }
 

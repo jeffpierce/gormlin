@@ -11,7 +11,7 @@ import (
 const heartbeatHostScope = "this_host"
 
 func executionObservation(state, reason string, now time.Time) *seam.HeartbeatExecutionObservation {
-	return &seam.HeartbeatExecutionObservation{State: state, Scope: heartbeatHostScope, ObservedAt: now, Reason: reason}
+	return &seam.HeartbeatExecutionObservation{State: seam.HeartbeatExecutionState(state), Scope: heartbeatHostScope, ObservedAt: now, Reason: reason}
 }
 
 func terminalExecution(outcome seam.Outcome) (string, bool) {
@@ -142,5 +142,5 @@ func (s *Service) observeOccurrenceExecution(ctx context.Context, occurrence sea
 	if view.Item.State == "pending" {
 		return executionObservation("enrolled", "awaiting_inbox_batch", now)
 	}
-	return s.unobservedExecution(occurrence, "unavailable", now, "inbox_item_"+boundedRaw(view.Item.State), nil)
+	return s.unobservedExecution(occurrence, "unavailable", now, "inbox_item_"+boundedRaw(string(view.Item.State)), nil)
 }

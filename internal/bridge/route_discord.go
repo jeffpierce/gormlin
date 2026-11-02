@@ -74,7 +74,7 @@ func (r *Router) routeDiscordDelivery(env Envelope, deps Deps, log *slog.Logger)
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, "Discord delivery request could not be completed.", log)
 			return
 		}
-		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, value)
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, value)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !accepted {
@@ -122,7 +122,7 @@ func (r *Router) routeDiscordAdmin(env Envelope, deps Deps, log *slog.Logger) {
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, "Discord settings could not be applied or read.", log)
 			return
 		}
-		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, value)
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, value)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !accepted {

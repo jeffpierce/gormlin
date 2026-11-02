@@ -14,7 +14,7 @@ func project(proposal Proposal) seam.ReviewProposal {
 	}
 	out := seam.ReviewProposal{ID: proposal.ID, SupersedesProposalID: proposal.SupersedesProposalID, RunID: proposal.RunID, TaskID: proposal.TaskID,
 		AttemptID: proposal.AttemptID, StandingAgentID: proposal.StandingAgentID, Intent: proposal.Intent,
-		State: proposal.State, Revision: proposal.Revision, CreatedAt: proposal.CreatedAt,
+		State: seam.ReviewProposalState(proposal.State), Revision: proposal.Revision, CreatedAt: proposal.CreatedAt,
 		Repository: proposal.Snapshot.Repository, BaseCommit: proposal.Snapshot.BaseCommit, Digest: proposal.Snapshot.Digest,
 		Files: make([]seam.ReviewFile, 0, len(proposal.Snapshot.Files))}
 	for _, file := range proposal.Snapshot.Files {
@@ -26,7 +26,7 @@ func project(proposal Proposal) seam.ReviewProposal {
 		} else if !file.After.Exists {
 			disposition = "deleted"
 		}
-		out.Files = append(out.Files, seam.ReviewFile{Path: file.Path, Disposition: disposition,
+		out.Files = append(out.Files, seam.ReviewFile{Path: file.Path, Disposition: seam.ReviewDisposition(disposition),
 			BeforeSHA256: file.Before.SHA256, AfterSHA256: file.After.SHA256,
 			BeforeMode: file.Before.Mode, AfterMode: file.After.Mode,
 			Binary: file.Diff.Binary, Added: file.Diff.Added, Removed: file.Diff.Removed})

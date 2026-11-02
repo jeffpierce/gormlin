@@ -28,7 +28,7 @@ func (h *Host) openEditor(ctx context.Context, endpoint seam.SurfaceEndpoint, co
 	var replayed bool
 	err := h.book.with(func() error {
 		if a := h.book.actionByCommand(string(endpoint.PrincipalID), string(command.CommandID)); a != nil {
-			reply.TaskID, reply.State, reply.Error = seam.OpaqueID(a.Task), a.State, a.Error
+			reply.TaskID, reply.State, reply.Error = seam.OpaqueID(a.Task), seam.ReviewActionState(a.State), a.Error
 			replayed = true
 			return nil
 		}
@@ -101,7 +101,7 @@ func (h *Host) openEditor(ctx context.Context, endpoint seam.SurfaceEndpoint, co
 	err = h.book.with(func() error {
 		a, e := h.book.actionByTask(string(reply.TaskID))
 		if e == nil {
-			h.book.setAction(a, reply.State, string(result), reply.Error)
+			h.book.setAction(a, string(reply.State), string(result), reply.Error)
 		}
 		return e
 	})

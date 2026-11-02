@@ -1,18 +1,14 @@
 import type { HostReady } from '../bridge/client';
-import type {
-  ConversationAttachment, ConversationCoordinate, ConversationFrame,
-  ConversationHydrationReply, ConversationScope,
-} from '../bridge/conversationWire';
+import type { ConversationAttachment, ConversationCoordinate, ConversationFrame, ConversationFramePayload, ConversationHydrationReply } from '../bridge/generated/conversation.gen';
+import type { ConversationScope } from '../bridge/conversationInboxClient';
 import type { ComposerImage, ComposerOperation } from './composerTypes';
 import { projectConversationFrames } from './conversationFrameProjection';
 import { entryRows } from './transcriptCanonical';
 import type { ShellMessage } from './transcriptModel';
-import type { ActiveConversationWork } from '../bridge/globalWorkRequests';
-import type { ModelRouteBinding } from '../bridge/providerModelsWire';
-import { lastAcceptedBinding } from './conversationBindingSelection';
-import { parseConversationModelChoice, type ConversationModelChoice } from '../bridge/conversationModelChoiceRequests';
+import type { ActiveWorkItem } from '../bridge/generated/globalWork.gen';
+import type { ConversationModelChoice } from '../bridge/conversationModelChoiceClient';
 import type { RouteModelChoice } from './routeModelChoice';
-import type { InboxItem } from '../bridge/conversationInboxRequests';
+import type { InboxItem } from '../bridge/conversationInboxClient';
 import { mergeLocalNotices } from './conversationNotices';
 import { computerUseFrameScopes } from './computerUsePresentation';
 
@@ -42,14 +38,12 @@ export interface ConversationController {
   readonly selectedRouteModel: RouteModelChoice | null;
   /** Binding-era fields survive only for the preserved browser-answer callback. */
   readonly selectedBindingId: string;
-  readonly restoredBinding: ModelRouteBinding | null;
-  readonly restoredBindingSequence: number | null;
   readonly modelChoiceSource: ConversationModelChoice['source'];
   readonly modelChoiceEffort: string;
   readonly modelChoiceEffortOverride: string;
   readonly modelChoiceEffortSource: ConversationModelChoice['effort_source'];
   readonly modelChoiceInheritedEffort: string;
-  readonly modelChoiceInheritedSource: ConversationModelChoice['inherited_effort_source'];
+  readonly modelChoiceInheritedSource: 'agent' | 'admin';
   readonly modelChoiceProjectionInvalid: boolean;
   readonly modelChoiceRevision: number;
   readonly modelChoiceInitialized: boolean;
@@ -61,7 +55,7 @@ export interface ConversationController {
   readonly signal: TabSignal | null;
   readonly muted: boolean;
   readonly presentationRevision: number;
-  readonly liveOperations: readonly ActiveConversationWork[];
+  readonly liveOperations: readonly ActiveWorkItem[];
   readonly hydrated: boolean;
 }
 
@@ -71,8 +65,8 @@ export function newController(coordinate: ConversationCoordinate, attachment: Co
 	  inbox: [],
     baseMessages: [], frameLog: [], scannedSequence: 0, snapshotSequence: 0, throughSequence: 0,
     messages: [], notices: [], draft: '', images: [], operations: [], localOperations: [],
-    dispatches: [], selectedRouteModel: null, selectedBindingId: '', restoredBinding: null,
-    restoredBindingSequence: null, modelChoiceSource: 'none', modelChoiceEffort: '',
+    dispatches: [], selectedRouteModel: null, selectedBindingId: '',
+    modelChoiceSource: 'none', modelChoiceEffort: '',
     modelChoiceEffortOverride: '', modelChoiceEffortSource: 'admin', modelChoiceInheritedEffort: '', modelChoiceInheritedSource: 'admin', modelChoiceProjectionInvalid: false,
     modelChoiceRevision: 0, modelChoiceInitialized: false, modelChoiceEpoch: 0,
     stale: null, unread: 0, signal: null, muted: false, presentationRevision: 0, liveOperations: [], hydrated: false };
@@ -96,8 +90,8 @@ export function scopeForOperation(controller: ConversationController, operationI
   const frame = controller.frameLog.find((candidate) => candidate.operation_id === operationID
     && candidate.schema_version === 'gormlin.message.accepted.v1');
   if (attachment === null || frame === undefined) return undefined;
-  const outer = typeof frame.payload === 'object' && frame.payload !== null && !Array.isArray(frame.payload)
-    ? frame.payload as Record<string, unknown> : {};
+  const body: unknown = frame.payload;
+  const outer = typeof body === 'object' && body !== null && !Array.isArray(body) ? body as Record<string, unknown> : {};
   const value = typeof outer.payload === 'object' && outer.payload !== null && !Array.isArray(outer.payload)
     ? outer.payload as Record<string, unknown> : outer;
   const head = typeof value.conversation_head_id === 'string' ? value.conversation_head_id : '';
@@ -115,7 +109,7 @@ export function sameAttachment(a: ConversationAttachment | null, b: Conversation
 
 const globalWorkFreshnessMs = 15_000;
 
-export function withLiveOperations(item: ConversationController, observations: readonly ActiveConversationWork[],
+export function withLiveOperations(item: ConversationController, observations: readonly ActiveWorkItem[],
   asOf: string | undefined, scope: string | undefined, completeness: string | undefined): ConversationController {
   const observedAt = typeof asOf === 'string' ? Date.parse(asOf) : Number.NaN;
   const age = Date.now() - observedAt;
@@ -124,7 +118,7 @@ export function withLiveOperations(item: ConversationController, observations: r
   const liveOperations = fresh ? observations.filter((operation) => operation.conversation_id === item.id
     && operation.standing_agent_id === item.coordinate.standing_agent_id) : [];
   // A provider-route wait changes what the user must be shown, not the state.
-  const key = (operation: ActiveConversationWork) => `${operation.operation_id}:${operation.state}:${operation.provider_wait?.reason ?? ''}:${operation.provider_wait?.until ?? ''}`;
+  const key = (operation: ActiveWorkItem) => `${operation.operation_id}:${operation.state}:${operation.provider_wait?.reason ?? ''}:${operation.provider_wait?.until ?? ''}`;
   const before = item.liveOperations.map(key).join('|');
   const after = liveOperations.map(key).join('|');
   return before === after ? item : mergeControllerFrames({ ...item, liveOperations }, []);
@@ -148,7 +142,10 @@ export function frameFromEnvelope(operationId: string, raw: unknown): Conversati
     || typeof delivery.conversation_sequence !== 'number' || typeof value.schema_version !== 'string') return null;
   return { frame_id: delivery.frame_id, conversation_id: delivery.conversation_id,
     conversation_sequence: delivery.conversation_sequence, operation_id: operationId,
-    schema_version: value.schema_version, payload: value,
+    schema_version: value.schema_version,
+    // A live event body is untrusted until the shell reads it field by field; the
+    // frame type names the host's event bodies, which the schema_version selects.
+    payload: value as unknown as ConversationFramePayload,
     created_at: typeof value.created_at === 'string' ? value.created_at : '' };
 }
 
@@ -199,29 +196,18 @@ export function mergeControllerFrames(item: ConversationController, incoming: re
 }
 
 export function hydrateController(item: ConversationController, reply: ConversationHydrationReply, refreshChoice = true): ConversationController {
-  const recorded = lastAcceptedBinding(reply);
-  let modelChoice: ConversationModelChoice | null = null;
-  if (reply.model_choice != null) {
-    try { modelChoice = parseConversationModelChoice({ model_choice: reply.model_choice }, item.id); }
-    catch { /* A model-choice projection must not block the durable transcript snapshot. */ }
-  }
+  const modelChoice: ConversationModelChoice | null = reply.model_choice ?? null;
   const entries = reply.transcript.messages ?? [];
   const completed = new Set(entries.map((raw) => {
-    const entry = raw as Record<string, unknown>; return entry.MessageID ?? entry.message_id;
+    const entry = raw as unknown as Record<string, unknown>; return entry.MessageID ?? entry.message_id;
   }));
   const localOperations = item.localOperations.map((op) => op.messageId && completed.has(op.messageId)
     ? { ...op, state: 'completed' as const } : op);
   const currentFrames = item.frameLog.filter((frame) => frame.conversation_sequence > reply.snapshot_sequence);
   const base: ConversationController = { ...item,
     ...(refreshChoice && modelChoice ? observedModelChoice(item, modelChoice) : item),
-    modelChoiceInitialized: item.modelChoiceInitialized || modelChoice !== null || recorded !== null,
+    modelChoiceInitialized: item.modelChoiceInitialized || modelChoice !== null,
     modelChoiceProjectionInvalid: reply.model_choice != null && modelChoice === null,
-    selectedBindingId: !item.modelChoiceInitialized && modelChoice?.route_model == null && recorded
-      ? recorded.binding.model_binding_id : item.selectedBindingId,
-    restoredBinding: !item.modelChoiceInitialized && modelChoice?.route_model == null && recorded
-      ? { ...recorded.binding } : item.restoredBinding,
-    restoredBindingSequence: !item.modelChoiceInitialized && modelChoice?.route_model == null && recorded
-      ? recorded.conversation_sequence : item.restoredBindingSequence,
     baseMessages: entryRows(entries, computerUseFrameScopes(reply.pending_frames)), frameLog: reply.pending_frames,
     scannedSequence: reply.snapshot_sequence,
     snapshotSequence: reply.snapshot_sequence, throughSequence: reply.snapshot_sequence,
@@ -249,6 +235,6 @@ export function observedModelChoice(item: ConversationController, choice: Conver
   return { ...item, selectedRouteModel: choice.route_model, modelChoiceSource: choice.source,
     modelChoiceEffort: choice.effort, modelChoiceEffortOverride: choice.effort_override,
     modelChoiceEffortSource: choice.effort_source, modelChoiceInheritedEffort: choice.inherited_effort,
-    modelChoiceInheritedSource: choice.inherited_effort_source, modelChoiceRevision: choice.revision,
+    modelChoiceInheritedSource: choice.inherited_effort_source === 'agent' ? 'agent' : 'admin', modelChoiceRevision: choice.revision,
     modelChoiceInitialized: true, modelChoiceProjectionInvalid: false };
 }

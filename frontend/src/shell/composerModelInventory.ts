@@ -1,6 +1,6 @@
 import type { HostClient } from '../bridge/client';
-import type { ProviderTopologyPayload, ProviderTopologyRoute } from '../bridge/providerAdminWire';
-import type { SourceModelsCause, SourceModelsReply } from '../bridge/sourceModelsWire';
+import type { ProviderTopology, ProviderTopologyRoute } from '../bridge/generated/providers.gen';
+import type { SourceModelsCause, SourceModelsReply } from '../bridge/generated/providers.gen';
 import { modelInventoryCauseText, modelInventoryReuseText } from '../bridge/modelInventoryText';
 export interface Inventory {
     readonly reply?: SourceModelsReply;
@@ -11,7 +11,7 @@ export interface Inventory {
     readonly retry?: boolean;
 }
 export const successfulModelRefreshIntervalMs = 60_000;
-export const inventoryScope = (view: ProviderTopologyPayload) => JSON.stringify({
+export const inventoryScope = (view: ProviderTopology) => JSON.stringify({
     // Route identity only: a settings edit that leaves every route, generation and credential
     // unchanged must not read as "Provider routes changed" (gormlin:819).
     routes: view.routes.map(route => [route.account_id, route.route_instance_id, route.generation, route.credential_reference_id, route.enabled, route.billing_lane_id, route.execution_modes, route.availability, route.unavailable_cause])
@@ -20,7 +20,7 @@ export const failureText = (error: unknown) => error instanceof Error ? error.me
 /** The host's most specific listing cause; see bridge/modelInventoryText. */
 export const causeText = (cause: SourceModelsCause | undefined, detail?: string) => modelInventoryCauseText(cause, detail);
 export const routeCause = (route: ProviderTopologyRoute) => route.availability === 'unavailable' ? route.unavailable_message ?? `Provider route is unavailable (${route.unavailable_cause ?? 'cause not observed'}).` : route.availability === 'disabled' || !route.enabled ? 'Account route is disabled.' : undefined;
-export function inventoryMatches(reply: SourceModelsReply, route: ProviderTopologyRoute, view: ProviderTopologyPayload): boolean {
+export function inventoryMatches(reply: SourceModelsReply, route: ProviderTopologyRoute, view: ProviderTopology): boolean {
     const resource = view.resources.find(item => item.route_instance_id === route.route_instance_id
         && item.generation === route.generation && item.active);
     // A listing stays valid across config revisions while its route, generation and credential
@@ -43,7 +43,7 @@ export function newerInventory(prior: Inventory | undefined, next: Inventory): I
 }
 export async function observeComposerModels(client: HostClient, refresh: () => Promise<unknown>, prior: ReadonlyMap<string, Inventory>, force = false) {
     const [fresh, config] = await Promise.all([refresh(), client.readConfig()]);
-    const view = fresh as ProviderTopologyPayload;
+    const view = fresh as ProviderTopology;
     const rows = await Promise.all(view.routes.map(async (route): Promise<readonly [
         string,
         Inventory

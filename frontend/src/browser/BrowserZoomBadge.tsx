@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
-import type { BrowserPageZoomPayload } from './browserTabsWire';
+import type { BrowserZoom } from './browserClient';
 
 const SHOW_MS = 1500;
 
@@ -7,7 +7,7 @@ const SHOW_MS = 1500;
  * The page zoom after a Ctrl +/-/0 step, shown briefly and announced. A zoom
  * receipt already present when the chrome mounts is old news, not a new step.
  */
-export function BrowserZoomBadge({ zoom }: { readonly zoom: BrowserPageZoomPayload | null | undefined }): ReactElement {
+export function BrowserZoomBadge({ zoom }: { readonly zoom: BrowserZoom | null | undefined }): ReactElement {
   const seen = useRef(zoom?.receipt_id ?? '');
   const [percent, setPercent] = useState<number | null>(null);
   const receipt = zoom?.receipt_id ?? '';

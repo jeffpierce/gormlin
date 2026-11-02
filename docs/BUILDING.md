@@ -41,11 +41,13 @@ a Developer ID signature and the script does not notarize the app.
 
 The script stamps the build into the bundle. `CFBundleVersion` is the UTC build
 time as `YYYY.MMDD.HHMM` (for example `2026.1021.1434`), so About Gormlin and macOS
-crash reports show `1.0.0 (2026.1021.1434)` and, when several copies share the
+crash reports show `0.9.677 (2026.1021.1434)` and, when several copies share the
 bundle id, LaunchServices compares a number and prefers the newer build. Apple
-requires this key to be period-separated integers. The full identity, the same
-one `gormlin --version` and the window title show (for example
-`cefd5084517c-source`), is in the `GormlinBuildIdentity` key and in the About
+requires this key to be period-separated integers. `CFBundleShortVersionString`
+is MAJOR.MINOR.PATCH from the build version (`0.9.677+30750bc7` gives
+`0.9.677`). The full identity, the same one `gormlin --version`, the window
+title and the About Gormlin credits show, is the build version (see
+"Build version" below) and is in the `GormlinBuildIdentity` key and in the About
 Gormlin credits:
 
 ```sh
@@ -84,6 +86,32 @@ The output directory contains the `gormlin` executable and its `cef` runtime.
 The script builds in a task-specific cache workspace; use the printed path to
 run that build. Native Linux packaging and signatures are not produced by this
 script.
+
+A source tree that came from `git archive` (or any folder whose own git history
+is not the project's) must carry the version from the real repository, because
+the build never derives it from a snapshot repo. Package it with one command
+sequence from the real checkout (a clean tree; the archive holds `HEAD`):
+
+```sh
+go run ./tools/buildversion -manifest > "$TMP/MAC-SOURCE-MANIFEST.txt"
+git archive --add-file="$TMP/MAC-SOURCE-MANIFEST.txt" -o gormlin-src.tar HEAD
+```
+
+`build-linux.sh` reads `MAC-SOURCE-MANIFEST.txt` at the extracted root and
+refuses a missing or malformed `source_version`.
+
+## Build version
+
+Every build reports one string, `MAJOR.MINOR.PATCH+<commit>`, for example
+`0.9.677+30750bc7`. MAJOR.MINOR come from the most recent reachable `v*` tag,
+PATCH is the number of commits since that tag (0 on the tag itself), the
+8-digit commit hash is semver build metadata, and `.dirty` follows it when the
+tree has uncommitted changes. It is computed in one place,
+`go run ./tools/buildversion`, which fails with a clear message when git or a
+`v<major>.<minor>` tag is missing. `tools/build.ps1`, `tools/build-linux.sh`,
+`tools/build-macos.sh` and `tools/package-macos-source.ps1` use it; the Mac
+build has no git, so it reads `source_version` from the manifest the packaging
+side wrote. No patch tags are made; the next tag is `v1.0.0`.
 
 ## Source and profile notes
 

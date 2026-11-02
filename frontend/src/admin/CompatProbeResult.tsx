@@ -1,6 +1,6 @@
 import { StatusIndicator } from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
-import type { CompatProbeReport } from '../bridge/compatProbeWire';
+import type { CompatProbeReport } from '../bridge/generated/providers.gen';
 import { CompatDialectTable } from './CompatDialectTable';
 import { dollars } from './compatHostWords';
 

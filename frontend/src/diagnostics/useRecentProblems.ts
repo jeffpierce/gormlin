@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { HostDiagnosticsReply } from '../bridge/hostDiagnosticsWire';
+import type { HostDiagnosticsReply } from '../bridge/generated/hostDiagnostics.gen';
 
 const SEEN_EVENT = 'gormlin:diagnostics-seen';
 const seenKey = (session: string) => `gormlin.diag.seen.${session}`;

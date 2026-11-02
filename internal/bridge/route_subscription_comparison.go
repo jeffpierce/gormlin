@@ -100,7 +100,7 @@ func (r *Router) submitSubscription(env Envelope, deps Deps, log *slog.Logger, c
 			r.replyError(env, seam.CodeRouteUnavailable, "Subscription period result exceeded the bridge delivery limit.", log)
 			return
 		}
-		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, result)
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, result)
 		r.post(kind, payload, env.CorrelationID)
 	}
 	var ok bool

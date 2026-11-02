@@ -16,3 +16,9 @@ test('a refused web_fetch does not claim a fetch happened', () => {
   const failed = toolResultPresentation({ ...fetchCall, result: 'ERR-WEB-FETCH-TIMEOUT: timed out' }).summary;
   assert.match(failed, /^Could not fetch a page · failed: /);
 });
+
+test('the same refusal reads the same when fetch_page arrives as a browser action', () => {
+  const folded = { ...fetchCall, name: 'browser', arguments: { action: 'fetch_page', url: 'https://example.com/' } };
+  const refused = toolResultPresentation({ ...folded, result: 'ERR-WEB-FETCH-EGRESS: egress denied: 10.0.0.1 is private' }).summary;
+  assert.match(refused, /^Could not fetch a page · refused: /);
+});

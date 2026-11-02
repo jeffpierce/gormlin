@@ -37,9 +37,9 @@ func (r *Router) routeReview(env Envelope, deps Deps, log *slog.Logger) {
 		return
 	}
 	endpoint := *deps.Endpoint
-	action, proposalID := query.Action, query.ProposalID
+	action, proposalID := string(query.Action), query.ProposalID
 	if env.SchemaVersion == seam.SchemaReviewCommand {
-		action, proposalID = command.Action, command.ProposalID
+		action, proposalID = string(command.Action), command.ProposalID
 	}
 	ok, rejection := deps.Lanes.Submit(lane, env.CorrelationID, func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -58,7 +58,7 @@ func (r *Router) routeReview(env Envelope, deps Deps, log *slog.Logger) {
 			return
 		}
 		log.Info("review request replied", "proposal_id", proposalID, "action", action, "command_id", command.CommandID, "duration_ms", time.Since(started).Milliseconds())
-		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, reply)
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, reply)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {

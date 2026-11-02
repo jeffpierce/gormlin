@@ -1,4 +1,4 @@
-import type { ReviewRepositoryResult } from './reviewWire';
+import type { ReviewRepositoryResult } from './generated/review.gen';
 
 const invalid = (): never => { throw new Error('The host returned invalid repository review outcomes.'); };
 const text = (value: unknown): string => typeof value === 'string' && value.length > 0 ? value : invalid();

@@ -188,10 +188,10 @@ func applyPatch(c Config, cmd seam.ConfigApplyCommand) (Config, error) {
 	}
 	c = applyLoggingGeneral(c, cmd.Patch.General)
 	if general := cmd.Patch.General; general != nil && general.Onboarding != nil {
-		c.Onboarding = *general.Onboarding
+		c.Onboarding = string(*general.Onboarding)
 	}
 	if general := cmd.Patch.General; general != nil && general.PageAccessibilityPolicy != nil {
-		c.PageAccessibilityPolicy = *general.PageAccessibilityPolicy
+		c.PageAccessibilityPolicy = string(*general.PageAccessibilityPolicy)
 	}
 	if general := cmd.Patch.General; general != nil && general.SessionMode != nil {
 		c.SessionMode = *general.SessionMode

@@ -62,7 +62,7 @@ func (r *Router) RouteCodexInstall(ctx context.Context, env Envelope, installer 
 		"state", observation.State, "cause_type", observation.CauseType,
 		"exit_code", observation.ExitCode, "codex_found", observation.CodexFound,
 		"codex_path", observation.CodexPath)
-	kind, payload := Outbound(KindReply, seam.CodexInstallSchema, env.CorrelationID, observation)
+	kind, payload := OutboundWire(KindReply, seam.CodexInstallSchema, env.CorrelationID, observation)
 	r.post(kind, payload, env.CorrelationID)
 }
 

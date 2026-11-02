@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Modal } from '../primitives/modal/Modal';
 import { AnnotationChips } from '../browser/WebMCPChips';
 import { useWebMCP } from '../browser/useWebMCPState';
-import { webmcpFailure, type WebMCPConsentAnswer, type WebMCPDecision, type WebMCPPendingConsent } from '../bridge/webmcpWire';
+import { webmcpFailure } from '../bridge/webmcpClient';
+import type { WebMCPConsentAnswer, WebMCPConsentDecision as WebMCPDecision, WebMCPPendingConsent } from '../bridge/generated/webmcp.gen';
 import './WebMCPConsentDialog.css';
 
 const clock = (ms: number): string => {

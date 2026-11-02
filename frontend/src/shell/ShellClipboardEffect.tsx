@@ -1,31 +1,18 @@
 import { useEffect, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import { Schema } from '../bridge/schemaNames';
-import type { ClipboardAction } from '../bridge/clipboardRequests';
+import type { ClipboardAction, ClipboardCause, ClipboardOutcomeEvent, ClipboardRequestEvent } from '../bridge/generated/clipboard.gen';
 import { subscribeShellContextMenuNotice } from './shellContextMenuNotice';
 import './ShellClipboardEffect.css';
 
-export interface ClipboardRequest {
-  readonly request_id: string;
-  readonly action: ClipboardAction;
-  readonly src?: string;
-  readonly text?: string;
-}
+export type ClipboardRequest = ClipboardRequestEvent;
 
-function parseRequest(value: unknown): ClipboardRequest | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const row = value as Record<string, unknown>;
-  if (typeof row.request_id !== 'string' || !row.request_id || (row.action !== 'copy_image' && row.action !== 'copy_text')) return null;
-  if (row.action === 'copy_image' && typeof row.src !== 'string') return null;
-  if (row.action === 'copy_text' && typeof row.text !== 'string') return null;
-  return row as unknown as ClipboardRequest;
-}
-
-export function clipboardCause(error: unknown): string {
+export function clipboardCause(error: unknown): ClipboardCause {
   if (error && typeof error === 'object') {
     const value = error as { name?: unknown };
-    const allowed = ['NotAllowedError', 'SecurityError', 'DataError', 'TypeError', 'InvalidStateError', 'AbortError', 'TimeoutError', 'UnknownError', 'ClipboardError', 'clipboard_api_unavailable'];
-    if (typeof value.name === 'string' && allowed.includes(value.name)) return value.name;
+    const allowed: readonly ClipboardCause[] = ['NotAllowedError', 'SecurityError', 'DataError', 'TypeError', 'InvalidStateError', 'AbortError', 'TimeoutError', 'UnknownError', 'ClipboardError', 'clipboard_api_unavailable'];
+    const hit = allowed.find((name) => name === value.name);
+    if (hit !== undefined) return hit;
   }
   return 'ClipboardError';
 }
@@ -62,14 +49,6 @@ async function pngFrom(src: string): Promise<Blob> {
   }
 }
 
-function parseOutcome(value: unknown): { action: ClipboardAction; outcome: string; cause: string } | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const row = value as Record<string, unknown>;
-  if ((row.action !== 'copy_image' && row.action !== 'copy_text') || typeof row.outcome !== 'string') return null;
-  return { action: row.action, outcome: row.outcome,
-    cause: typeof row.cause === 'string' ? row.cause.slice(0, 128) : 'clipboard_write_failed' };
-}
-
 export function clipboardFailureNotice(action: ClipboardAction, cause: string): string {
   const subject = action === 'copy_image' ? 'the image' : 'the text';
   const reason: Record<string, string> = {
@@ -99,8 +78,8 @@ export function ShellClipboardEffect({ client }: { readonly client: HostClient }
     const unsubscribeNotice = subscribeShellContextMenuNotice(setNotice);
     const unsubscribe = client.subscribeEvents((event) => {
     if (event.schema_version === Schema.ClipboardOutcome) {
-      const outcome = parseOutcome(event.payload);
-      if (outcome) {
+      const outcome = event.payload as unknown as ClipboardOutcomeEvent;
+      {
         if (outcome.cause === 'stale_command_target' || outcome.cause === 'menu_item_index_unavailable') return;
         setNotice(outcome.outcome === 'ok' ? null
           : clipboardFailureNotice(outcome.action, outcome.cause));
@@ -108,10 +87,9 @@ export function ShellClipboardEffect({ client }: { readonly client: HostClient }
       return;
     }
     if (event.schema_version !== Schema.ClipboardRequest) return;
-    const request = parseRequest(event.payload);
-    if (!request) return;
+    const request = event.payload as unknown as ClipboardRequest;
     void (async () => {
-      let result: { outcome: 'ok' | 'failed'; cause?: string };
+      let result: { outcome: 'ok' | 'failed'; cause?: ClipboardCause };
       try {
         await writeShellClipboard(request);
         result = { outcome: 'ok' };

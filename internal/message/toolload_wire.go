@@ -16,15 +16,19 @@ import (
 func (a *Authority) newToolLoad(op *opState, defs []seam.ToolDefinition) *toolload.Set {
 	set := toolload.New(defs)
 	log := a.logWith(op.operationID, op.traceID)
+	names := make([]string, len(defs))
+	for i, d := range defs {
+		names[i] = d.Name
+	}
 	if set == nil {
 		log.Info("message: deferred tool loading not used", "receipt", true, "module", string(seam.ModuleMessage),
-			"decision_point", "tool_deferral", "decision", "none_deferred", "admitted_tools", len(defs))
+			"decision_point", "tool_deferral", "decision", "none_deferred", "admitted_tools", len(defs), "admitted_names", strings.Join(names, ","))
 		return nil
 	}
 	deferred := set.DeferredNames()
 	log.Info("message: deferred tool loading enabled", "receipt", true, "module", string(seam.ModuleMessage),
 		"decision_point", "tool_deferral", "decision", "deferred", "admitted_tools", len(defs),
-		"always_loaded", len(defs)-len(deferred), "deferred_tools", strings.Join(deferred, ","))
+		"always_loaded", len(defs)-len(deferred), "deferred_tools", strings.Join(deferred, ","), "admitted_names", strings.Join(names, ","))
 	return set
 }
 

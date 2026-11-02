@@ -1,11 +1,11 @@
-import type { DAGLogEntry, DAGOutcome, DAGRunSnapshot, DAGTaskSnapshot } from '../bridge/dagWire';
+import type { DAGLogEntry, Outcome, DAGRunSnapshot, DAGTaskSnapshot } from '../bridge/generated/dag.gen';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { stateFor, type StateKind } from '../state-vocab';
 
-const canonicalOutcomes: readonly DAGOutcome[] = ['completed', 'failed', 'cancelled', 'held', 'interrupted'];
-const isOutcome = (value: string | undefined): value is DAGOutcome => canonicalOutcomes.some((outcome) => outcome === value);
+const canonicalOutcomes: readonly Outcome[] = ['completed', 'failed', 'cancelled', 'held', 'interrupted'];
+const isOutcome = (value: string | undefined): value is Outcome => canonicalOutcomes.some((outcome) => outcome === value);
 interface Presentation { readonly verb: string; readonly state: StateKind }
-const outcomePresentation = (outcome: DAGOutcome): Presentation => outcome === 'completed' ? { verb: 'complete', state: 'completed' }
+const outcomePresentation = (outcome: Outcome): Presentation => outcome === 'completed' ? { verb: 'complete', state: 'completed' }
   : outcome === 'failed' ? { verb: 'failed', state: 'failed' }
     : outcome === 'cancelled' ? { verb: 'canceled', state: 'cancelled' }
       : outcome === 'held' ? { verb: 'held', state: 'holding' }

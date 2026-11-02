@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
 import type { ProviderTopologyObservation } from './providerTopologyObservation';
-import type { ConfigView } from '../bridge/requestPolicyWire';
-import type { ConversationCatalogReply } from '../bridge/conversationWire';
-import type { ProviderTopologyCredential, ProviderTopologyPayload } from '../bridge/providerAdminWire';
+import type { ConfigView } from '../bridge/configClient';
+import type { ConversationCatalog as ConversationCatalogReply } from '../bridge/generated/conversation.gen';
+import type { ProviderTopologyCredential, ProviderTopology } from '../bridge/generated/providers.gen';
 import { currentProviderTopology } from '../bridge/providerCatalog';
 import { StatusIndicator } from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
@@ -17,6 +17,7 @@ import { ReviewAttributionSettings } from './ReviewAttributionSettings';
 import { SkillsDirectorySettings } from './SkillsDirectorySettings';
 import { PalaceToolFacesSettings } from './PalaceToolFacesSettings';
 import { PalaceProfilesSettings } from './PalaceProfilesSettings';
+import { RoutePoolsSettings } from './RoutePoolsSettings';
 import { MCPServersSettings } from './MCPServersSettings';
 import { DiscordAdminPanel } from './DiscordAdminPanel';
 import { WebSearchKeyCard } from './WebSearchKeyCard';
@@ -50,7 +51,7 @@ function Notice({ children }: { readonly children: string }) {
   return <p className="adminRuntime__notice">{children}</p>;
 }
 
-function topologyStateIndicator(value: ProviderTopologyPayload['runtime_state']) {
+function topologyStateIndicator(value: ProviderTopology['runtime_state']) {
   if (value === 'active') return stateFor('healthy');
   if (value === 'held') return stateFor('holding');
   if (value === 'closed') return stateFor('cancelled');
@@ -107,6 +108,7 @@ export function IntegrationsAdminPanel({ client, topology, ready }: RuntimePanel
     <WebSearchKeyCard client={client} />
     <PalaceToolFacesSettings client={client} ready={ready} />
     <PalaceProfilesSettings client={client} />
+    <RoutePoolsSettings client={client} topology={topology} />
     <MCPServersSettings client={client} />
     <DiscordAdminPanel client={client} />
     {!view ? <Notice>{topology.error || 'Provider topology has not been observed yet.'}</Notice> : <div className="adminRuntime__card"><dl><dt>Vendors</dt><dd>{view.vendors.length}</dd><dt>Accounts</dt><dd>{view.accounts.length}</dd><dt>Routes</dt><dd>{view.routes.length}</dd><dt>Activated bindings</dt><dd>{view.runtime_bindings.length}</dd><dt>Runtime state</dt><dd><StatusIndicator state={topologyStateIndicator(view.runtime_state)} /></dd></dl><button type="button" onClick={() => void topology.refresh()} disabled={topology.busy}>Refresh integration state</button></div>}
@@ -126,7 +128,7 @@ interface CredentialRow {
 
 // One row per credential the host actually reports; nothing here is asked of
 // the operator, and no field is shown unless the topology observed it.
-function credentialRow(credential: ProviderTopologyCredential, view: ProviderTopologyPayload, current: boolean): CredentialRow {
+function credentialRow(credential: ProviderTopologyCredential, view: ProviderTopology, current: boolean): CredentialRow {
   const account = view.accounts.find((item) => item.account_id === credential.account_id);
   const route = view.routes.find((item) => item.credential_reference_id === credential.credential_reference_id);
   const routes=view.routes.filter(item=>item.credential_reference_id===credential.credential_reference_id);
@@ -150,7 +152,7 @@ function credentialRow(credential: ProviderTopologyCredential, view: ProviderTop
 
 // Credentials and Providers ask the same account question through one form.
 function CredentialsAddAccountArea({ client, revision, taken, adding, view, refreshTopology, onDone }: {
-  readonly client: HostClient; readonly view: ProviderTopologyPayload | null;
+  readonly client: HostClient; readonly view: ProviderTopology | null;
   readonly revision: number; readonly taken: readonly string[]; readonly adding: boolean;
   readonly refreshTopology: ProviderTopologyObservation['refresh']; readonly onDone: () => void;
 }) {

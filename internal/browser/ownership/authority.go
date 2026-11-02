@@ -156,7 +156,7 @@ func (a *Authority) Acquire(ctx context.Context, actor seam.BrowserActor, lifeti
 	}
 	if s.State != "human" {
 		reason := "transition_pending"
-		message := "browser ownership is " + s.State
+		message := "browser ownership is " + string(s.State)
 		if s.State == "unavailable" {
 			reason = "ownership_unavailable"
 			message = "browser ownership is unavailable; operator/native recovery is required"

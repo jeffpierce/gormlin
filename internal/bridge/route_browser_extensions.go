@@ -16,16 +16,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-const SchemaBrowserExtensions = "gormlin.browser.extensions.v1"
-
-const (
-	BrowserExtensionsList        = "list"
-	BrowserExtensionsPickFolder  = "pick_folder"
-	BrowserExtensionsInstall     = "install"
-	BrowserExtensionsSetEnabled  = "set_enabled"
-	BrowserExtensionsRemove      = "remove"
-	BrowserExtensionsOpenOptions = "open_options"
-)
+const SchemaBrowserExtensions = seam.SchemaBrowserExtensions
 
 // browserExtensionsPickDeadline bounds one folder chooser opening; an operator
 // browsing is slow, a dialog nobody answers still ends.
@@ -35,24 +26,12 @@ const browserExtensionsPickDeadline = 10 * time.Minute
 // the folder the operator chose, or cancelled true when they dismissed it.
 type BrowserExtensionFolderPickHandler func(context.Context) (folder string, cancelled bool, err error)
 
-type browserExtensionsCommand struct {
-	Action  string `json:"action"`
-	Folder  string `json:"folder,omitempty"`
-	ID      string `json:"id,omitempty"`
-	Enabled *bool  `json:"enabled,omitempty"`
-}
-
-type browserExtensionsListReply struct {
-	Action     string                  `json:"action"`
-	Extensions []seam.BrowserExtension `json:"extensions"`
-}
-
-type browserExtensionsDoneReply struct {
-	Action    string                 `json:"action"`
-	Extension *seam.BrowserExtension `json:"extension,omitempty"`
-	Folder    string                 `json:"folder,omitempty"`
-	Cancelled bool                   `json:"cancelled,omitempty"`
-}
+type (
+	BrowserExtensionsAction    = seam.BrowserExtensionsAction
+	BrowserExtensionsCommand   = seam.BrowserExtensionsCommand
+	BrowserExtensionsListReply = seam.BrowserExtensionsListReply
+	BrowserExtensionsDoneReply = seam.BrowserExtensionsDoneReply
+)
 
 func registerBrowserExtensionSchemas(table map[Kind]map[string]struct{}) {
 	table[KindCommand][SchemaBrowserExtensions] = struct{}{}
@@ -61,7 +40,7 @@ func registerBrowserExtensionSchemas(table map[Kind]map[string]struct{}) {
 }
 
 func (r *Router) routeBrowserExtensions(env Envelope, deps Deps, log *slog.Logger) {
-	var cmd browserExtensionsCommand
+	var cmd BrowserExtensionsCommand
 	if err := json.Unmarshal(env.Payload, &cmd); err != nil {
 		r.replyErrorCause(env, seam.CodeProtocolUnqualified, "malformed browser extensions payload: "+err.Error(), seam.RefusalMalformedRequest, log)
 		return
@@ -82,11 +61,11 @@ func (r *Router) routeBrowserExtensions(env Envelope, deps Deps, log *slog.Logge
 			need = "id"
 		}
 	default:
-		r.replyErrorCause(env, seam.CodeProtocolUnqualified, "unknown browser extensions action: "+cmd.Action, seam.RefusalUnknownAction, log)
+		r.replyErrorCause(env, seam.CodeProtocolUnqualified, "unknown browser extensions action: "+string(cmd.Action), seam.RefusalUnknownAction, log)
 		return
 	}
 	if need != "" {
-		r.replyErrorCause(env, seam.CodeProtocolUnqualified, "browser extensions "+cmd.Action+" requires "+need, seam.RefusalMissingCoordinates, log)
+		r.replyErrorCause(env, seam.CodeProtocolUnqualified, "browser extensions "+string(cmd.Action)+" requires "+need, seam.RefusalMissingCoordinates, log)
 		return
 	}
 	if deps.BrowserExtensions == nil {
@@ -113,10 +92,10 @@ func (r *Router) routeBrowserExtensions(env Envelope, deps Deps, log *slog.Logge
 	}
 }
 
-func (r *Router) runBrowserExtensions(ctx context.Context, env Envelope, deps Deps, cmd browserExtensionsCommand, log *slog.Logger) {
+func (r *Router) runBrowserExtensions(ctx context.Context, env Envelope, deps Deps, cmd BrowserExtensionsCommand, log *slog.Logger) {
 	authority := deps.BrowserExtensions
 	started := time.Now()
-	done := browserExtensionsDoneReply{Action: cmd.Action}
+	done := BrowserExtensionsDoneReply{Action: cmd.Action}
 	var err error
 	switch cmd.Action {
 	case BrowserExtensionsList:
@@ -125,7 +104,7 @@ func (r *Router) runBrowserExtensions(ctx context.Context, env Envelope, deps De
 			if list == nil {
 				list = []seam.BrowserExtension{}
 			}
-			r.replyBrowserExtensions(env, browserExtensionsListReply{Action: cmd.Action, Extensions: list}, cmd, started, log)
+			r.replyBrowserExtensions(env, BrowserExtensionsListReply{Action: cmd.Action, Extensions: list}, cmd, started, log)
 			return
 		}
 	case BrowserExtensionsPickFolder:
@@ -156,13 +135,13 @@ func (r *Router) runBrowserExtensions(ctx context.Context, env Envelope, deps De
 	r.replyBrowserExtensions(env, done, cmd, started, log)
 }
 
-func (r *Router) replyBrowserExtensions(env Envelope, reply any, cmd browserExtensionsCommand, started time.Time, log *slog.Logger) {
+func (r *Router) replyBrowserExtensions(env Envelope, reply any, cmd BrowserExtensionsCommand, started time.Time, log *slog.Logger) {
 	attrs := []any{"schema", SchemaBrowserExtensions, "action", cmd.Action, "extension_id", cmd.ID,
 		"duration_ms", time.Since(started).Milliseconds()}
 	if cmd.Action != BrowserExtensionsList && cmd.Action != BrowserExtensionsPickFolder {
 		attrs = append(attrs, "folder", cmd.Folder, "receipt", true)
 	}
 	log.Info("bridge: reply", attrs...)
-	kind, out := Outbound(KindReply, SchemaBrowserExtensions, env.CorrelationID, reply)
+	kind, out := OutboundWire(KindReply, SchemaBrowserExtensions, env.CorrelationID, reply)
 	r.post(kind, out, env.CorrelationID)
 }

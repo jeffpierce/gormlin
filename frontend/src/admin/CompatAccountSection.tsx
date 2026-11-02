@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { CompatRouteView, CompatProbeReport } from '../bridge/compatProbeWire';
+import type { CompatRouteView, CompatProbeReport } from '../bridge/generated/providers.gen';
 import { StatusIndicator } from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
 import { adminErrorText } from './adminErrorText';

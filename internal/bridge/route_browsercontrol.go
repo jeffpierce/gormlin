@@ -33,7 +33,7 @@ const (
 	BrowserActionAnswerPrimeState   = "answer_prime_state"
 )
 
-var browserControlActions = map[string]struct{}{
+var browserControlActions = map[seam.BrowserControlAction]struct{}{
 	BrowserActionNavigate: {}, BrowserActionHome: {}, BrowserActionBack: {}, BrowserActionForward: {},
 	BrowserActionReload: {}, BrowserActionStop: {}, BrowserActionState: {},
 	BrowserActionNewTab: {}, BrowserActionCloseTab: {}, BrowserActionSwitchTab: {},
@@ -51,76 +51,11 @@ var browserControlActions = map[string]struct{}{
 	BrowserActionPagePermissionDismiss: {}, BrowserActionPagePermissionForget: {},
 }
 
-type BrowserControlEvent struct {
-	Endpoint       seam.SurfaceEndpoint `json:"-"`
-	Action         string               `json:"action"`
-	URL            string               `json:"url,omitempty"`
-	TabID          string               `json:"tab_id,omitempty"`
-	Pinned         *bool                `json:"pinned,omitempty"`
-	ToIndex        *int                 `json:"to_index,omitempty"`
-	ActiveTabID    string               `json:"active_tab_id,omitempty"`
-	AnswerID       string               `json:"answer_id,omitempty"`
-	ConversationID string               `json:"conversation_id,omitempty"`
-	RequestID      string               `json:"request_id,omitempty"`
-	OperationID    string               `json:"operation_id,omitempty"`
-	ObservedURL    string               `json:"observed_url,omitempty"`
-	AnswerState    string               `json:"answer_state,omitempty"`
-	DownloadID     *uint32              `json:"download_id,omitempty"`
-	Origin         string               `json:"origin,omitempty"`
-	Permission     string               `json:"permission,omitempty"`
-	Query          string               `json:"query,omitempty"`
-	Forward        *bool                `json:"forward,omitempty"`
-	FindNext       *bool                `json:"find_next,omitempty"`
-	TargetID       string               `json:"target_id"`
-	Generation     uint64               `json:"generation"`
-}
-
-type BrowserKeyboardShortcut struct {
-	ReceiptID  string `json:"receipt_id"`
-	Key        string `json:"key"`
-	Action     string `json:"action"`
-	TargetID   string `json:"target_id"`
-	Generation uint64 `json:"generation"`
-	Outcome    string `json:"outcome"`
-	ErrorCode  string `json:"error_code,omitempty"`
-}
-
-type BrowserControlResult struct {
-	InputOwner    seam.BrowserOwnership          `json:"input_owner"`
-	Action        string                         `json:"action"`
-	Observation   seam.BrowserObservation        `json:"observation"`
-	Navigation    *seam.BrowserNavigationReceipt `json:"navigation,omitempty"`
-	Outcome       string                         `json:"outcome"`
-	ErrorCode     string                         `json:"error_code,omitempty"`
-	TargetID      string                         `json:"target_id"`
-	Generation    uint64                         `json:"generation"`
-	Attached      bool                           `json:"attached"`
-	URL           string                         `json:"url,omitempty"`
-	Title         string                         `json:"title,omitempty"`
-	Loading       bool                           `json:"loading"`
-	CanGoBack     bool                           `json:"can_go_back"`
-	CanGoForward  bool                           `json:"can_go_forward"`
-	Error         string                         `json:"error,omitempty"`
-	Tabs          []seam.BrowserTab              `json:"tabs,omitempty"`
-	ActiveTabID   string                         `json:"active_tab_id,omitempty"`
-	HistoryStatus seam.BrowserHistoryStatus      `json:"history_status"`
-	History       []seam.BrowserHistoryEntry     `json:"history,omitempty"`
-	Bookmarks     []seam.BrowserBookmark         `json:"bookmarks,omitempty"`
-	Answers       []seam.BrowserAnswerReference  `json:"answers,omitempty"`
-	AnswerPalace  *seam.BrowserAnswerPalaceSave  `json:"answer_palace,omitempty"`
-	AnswerPrime   *seam.BrowserAnswerPrimeState  `json:"answer_prime,omitempty"`
-	Keyboard      *BrowserKeyboardShortcut       `json:"keyboard_shortcut,omitempty"`
-	Downloads     []BrowserDownload              `json:"downloads,omitempty"`
-	Find          *BrowserFind                   `json:"find,omitempty"`
-	// PagePermissions are requests waiting on the operator; Popups are open
-	// page popup windows; PagePermissionRules are the stored decisions.
-	PagePermissions     []BrowserPagePermission   `json:"page_permissions,omitempty"`
-	Popups              []BrowserPopup            `json:"popups,omitempty"`
-	PagePermissionRules []seam.PagePermissionRule `json:"page_permission_rules,omitempty"`
-	// SourceProgress is absent until the host has observed a qualified page
-	// read by an accepted operation against this exact target/generation.
-	SourceProgress *seam.BrowserSourceProgress `json:"source_progress,omitempty"`
-}
+type (
+	BrowserControlEvent     = seam.BrowserControlEvent
+	BrowserKeyboardShortcut = seam.BrowserKeyboardShortcut
+	BrowserControlResult    = seam.BrowserControlResult
+)
 
 func (r *Router) routeBrowserControl(env Envelope, deps Deps, log *slog.Logger) {
 	var cmd BrowserControlEvent
@@ -129,7 +64,7 @@ func (r *Router) routeBrowserControl(env Envelope, deps Deps, log *slog.Logger) 
 		return
 	}
 	if _, ok := browserControlActions[cmd.Action]; !ok {
-		r.replyError(env, seam.CodeProtocolUnqualified, "unknown browser control action: "+cmd.Action, log)
+		r.replyError(env, seam.CodeProtocolUnqualified, "unknown browser control action: "+string(cmd.Action), log)
 		return
 	}
 	currentOwnerAction := cmd.Action == "take_wheel" || cmd.Action == "stop_agent"
@@ -158,7 +93,7 @@ func (r *Router) routeBrowserControl(env Envelope, deps Deps, log *slog.Logger) 
 		return
 	}
 	if (cmd.Action == BrowserActionBookmarkRemove || cmd.Action == BrowserActionHistoryRemove) && cmd.URL == "" {
-		r.replyError(env, seam.CodeProtocolUnqualified, "browser "+cmd.Action+" url is required", log)
+		r.replyError(env, seam.CodeProtocolUnqualified, "browser "+string(cmd.Action)+" url is required", log)
 		return
 	}
 	if pagePermissionAction(cmd.Action) && cmd.RequestID == "" {
@@ -206,7 +141,7 @@ func (r *Router) routeBrowserControl(env Envelope, deps Deps, log *slog.Logger) 
 			r.replyError(env, seam.CodeRouteUnavailable, err.Error(), log)
 			return
 		}
-		kind, out := Outbound(KindReply, SchemaBrowserControl, env.CorrelationID, result)
+		kind, out := OutboundWire(KindReply, SchemaBrowserControl, env.CorrelationID, result)
 		log.Info("bridge: reply", "schema", SchemaBrowserControl, "action", cmd.Action, "outcome", result.Outcome)
 		r.post(kind, out, env.CorrelationID)
 	})

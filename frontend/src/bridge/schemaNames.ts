@@ -3,8 +3,7 @@ export const Schema = {
   ReviewCommand: 'gormlin.review.command.v1',
   MessageSend: 'gormlin.message.send.v1', MessageCancel: 'gormlin.message.cancel.v1',
   HostDiagnostics: 'gormlin.diagnostic.host.v1', TranscriptLoad: 'gormlin.transcript.load.v1', ChildResultNavigation: 'gormlin.conversation.child-result-navigation.v1', ChildResultObservation: 'gormlin.conversation.child-result-observation.v1', ChildResultCaptureRefusals: 'gormlin.conversation.child-result-capture-refusal.v1',
-  MCPStatus: 'gormlin.mcp.status.v1', MCPControl: 'gormlin.mcp.control.v1', MCPCatalog: 'gormlin.mcp.catalog.v1',
-  UIEvent: 'gormlin.ui.event.v1', StartupStatus: 'gormlin.startup.state.v1',
+  StartupStatus: 'gormlin.startup.state.v1',
   MessageAccepted: 'gormlin.message.accepted.v1', MessageStream: 'gormlin.message.stream.v1',
   MessageResult: 'gormlin.message.result.v1', MessageError: 'gormlin.message.error.v1',
   HostReady: 'gormlin.host.ready.v1', BridgeError: 'gormlin.bridge.error.v1',
@@ -15,7 +14,6 @@ export const Schema = {
   // reply carries the observed post-action state (internal/bridge/route_windowcontrol.go).
   WindowControl: 'gormlin.window.control.v1',
   ShellZoom: 'gormlin.shell.zoom.v1',
-  ComputerUse: 'gormlin.computer-use.v1',
   BrowserControl: 'gormlin.browser.control.v1', RecoveryInspect: 'gormlin.message.recovery.inspect.v1', RecoveryContinue: 'gormlin.message.recovery.continue.v1',
   RecoveryPreview: 'gormlin.message.recovery.preview.v1', RecoveryAdopt: 'gormlin.message.recovery.adopt.v1',
   RecoveryStop: 'gormlin.message.recovery.stop.v1',
@@ -59,12 +57,10 @@ export const Schema = {
   DAGSnapshot: 'gormlin.dag.snapshot.v1', DAGMutation: 'gormlin.dag.mutation.v1',
   DAGLogExport: 'gormlin.dag.log.export.v1', DAGLogExported: 'gormlin.dag.log.exported.v1',
   DAGHoldRuling: 'gormlin.dag.hold.ruling.v1', DAGHoldMutation: 'gormlin.dag.hold.mutation.v1',
-  OrphanInspect: 'gormlin.conversation.orphan-inspect.v1', OrphanRelease: 'gormlin.conversation.orphan-release.v1',
-  OrphanReleased: 'gormlin.conversation.orphan-released.v1', NativeOrphanAbandon: 'gormlin.conversation.native-orphan-abandon.v1',
+  OrphanReleased: 'gormlin.conversation.orphan-released.v1',
   NativeOrphanAbandoned: 'gormlin.conversation.native-orphan-abandoned.v1',
   LiveControlQuery: 'gormlin.worker.control.query.v1', LiveControlCommand: 'gormlin.worker.control.command.v1',
   LiveControlRead: 'gormlin.worker.control.read.v1', LiveControlHistory: 'gormlin.worker.control.history.v1',
-  WorkerRoster: 'gormlin.worker.roster.read.v1',
   ImageImport: 'gormlin.image.import.v1',
   JobsList: 'gormlin.jobs.list.v1', JobsStatus: 'gormlin.jobs.status.v1',
   JobsOutput: 'gormlin.jobs.output.v1', JobsCancel: 'gormlin.jobs.cancel.v1',
@@ -77,28 +73,13 @@ export const Schema = {
   GoalEfficiencyAcceptance: 'gormlin.goals.efficiency.acceptance.v1',
   GoalEfficiencyAssess: 'gormlin.goals.efficiency.assess.v1',
   GoalEfficiencyHistory: 'gormlin.goals.efficiency.history.v1',
-  DiscordAdminRead: 'gormlin.discord.admin.read.v1',
-  DiscordAdminApply: 'gormlin.discord.admin.apply.v1',
-  DiscordDeliveryHistory: 'gormlin.discord.delivery.history.v1',
-  DiscordDeliveryReroute: 'gormlin.discord.delivery.reroute.v1',
-  // Additive onboarding/Admin machine-fact seams: the host reports what this
-  // machine has (contracts/catalog/credential-discovery.v1.md) and lists a
-  // discovered source's models (contracts/catalog/source-models.v1.md), so no
-  // surface asks for an env var name, server address, exe path or model ID.
-  CredentialDiscovery: 'gormlin.credential-discovery.v1', SourceModels: 'gormlin.source-models.v1',
   // Opens the native OS GUI file picker so a person can point Codex discovery
   // at a different executable (contracts/catalog/credential-discovery.v1.md's
   // 2026-09-21 "Known-location search and operator override" ruling); reply
   // carries a discovery-shaped row, never a page-supplied path.
   NativeFilePick: 'gormlin.native.file-pick.v1',
-  // The Claude subscription lane's two consented setup commands
-  // (contracts/catalog/claude-code-setup.v1.md), which exist because of Jeff's
-  // 2026-09-21 12:49 ruling: that route is the Claude Code sign-in file, so when
-  // nobody is signed in the app offers to install the CLI and launch its
-  // sign-in, each behind a screen showing exactly what will run. Install carries
-  // command/event/reply; sign-in carries a direct command/reply.
-  CodexInstall: 'gormlin.codex.install.v1',
-  ClaudeCodeInstall: 'gormlin.claude-code.install.v1', ClaudeCodeSignIn: 'gormlin.claude-code.signin.v1',
+  // Credential discovery, source models, the Codex install and the Claude Code
+  // setup commands are generated from Go (generated/providers.gen.ts).
   PalaceDatabases: 'gormlin.palace.databases.v1', PalaceDatabaseCreate: 'gormlin.palace.database.create.v1', PalaceRecent: 'gormlin.palace.recent.v1', PalaceSet: 'gormlin.palace.set.v1', PalaceGraphQuery: 'gormlin.palace.graph.query.v1', PalaceGraphMutate: 'gormlin.palace.graph.mutate.v1', PalaceSemanticEmbed: 'gormlin.palace.semantic.embed.v1', PalaceSemanticSearch: 'gormlin.palace.semantic.search.v1', PalaceIndexStart: 'gormlin.palace.index.start.v1', PalaceIndexStatus: 'gormlin.palace.index.status.v1', PalaceIndexControl: 'gormlin.palace.index.control.v1',
   // Both recall actions (single and many) travel on this one query schema and
   // are told apart by the request's own action field

@@ -9,7 +9,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-const SchemaTimePolicySummary = "gormlin.time_policy.summary.v1"
+const SchemaTimePolicySummary = seam.SchemaTimePolicySummary
 
 func init() {
 	schemaTable[KindQuery][SchemaTimePolicySummary] = struct{}{}
@@ -34,7 +34,7 @@ func (r *Router) routeTimePolicySummary(env Envelope, deps Deps, log *slog.Logge
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, err.Error(), log)
 			return
 		}
-		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, view)
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, view)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {

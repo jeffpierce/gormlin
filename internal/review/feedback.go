@@ -167,7 +167,7 @@ func (a *FeedbackAuthority) replayFeedbackLocked(ctx context.Context, task strin
 	if resource.Delivery.WorkOriginID == "" {
 		return seam.ReviewActionReceipt{}, errors.New("review: saved request-changes delivery is missing")
 	}
-	return seam.ReviewActionReceipt{TaskID: seam.OpaqueID(task), CommandID: command.CommandID, ProposalID: command.ProposalID, Action: command.Action, State: state, Feedback: &resource.Delivery}, nil
+	return seam.ReviewActionReceipt{TaskID: seam.OpaqueID(task), CommandID: command.CommandID, ProposalID: command.ProposalID, Action: command.Action, State: seam.ReviewActionState(state), Feedback: &resource.Delivery}, nil
 }
 
 func (a *FeedbackAuthority) openProducer(ctx context.Context, task seam.OpaqueID, identity seam.WorkProducerIdentity) (*conversation.WorkProducer, error) {

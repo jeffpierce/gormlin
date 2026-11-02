@@ -28,16 +28,7 @@ func (r *Router) routeGoals(env Envelope, deps Deps, log *slog.Logger) {
 		r.replyError(env, seam.CodeRouteUnavailable, "Persistent goals are unavailable on this host.", log)
 		return
 	}
-	var req struct {
-		ConversationID  seam.OpaqueID              `json:"conversation_id"`
-		StandingAgentID seam.OpaqueID              `json:"standing_agent_id"`
-		GoalID          seam.OpaqueID              `json:"goal_id,omitempty"`
-		Cursor          string                     `json:"cursor,omitempty"`
-		Limit           int                        `json:"limit,omitempty"`
-		Command         *seam.GoalCommand          `json:"command,omitempty"`
-		Projection      seam.GoalReadProjection    `json:"projection,omitempty"`
-		History         *seam.GoalHistoryReadQuery `json:"history,omitempty"`
-	}
+	var req seam.GoalsRequest
 	d := json.NewDecoder(bytes.NewReader(env.Payload))
 	d.DisallowUnknownFields()
 	if len(env.Payload) > 64<<10 || d.Decode(&req) != nil || d.Decode(&struct{}{}) != io.EOF || req.ConversationID == "" || req.StandingAgentID == "" {
@@ -70,13 +61,18 @@ func (r *Router) routeGoals(env Envelope, deps Deps, log *slog.Logger) {
 				r.replyError(env, seam.CodeProtocolUnqualified, "Goal page size must be 1..50.", log)
 				return
 			}
-			out, err := deps.GoalAuthority.ReadGoal(ctx, seam.GoalReadQuery{GoalID: req.GoalID, PrincipalID: endpoint.PrincipalID,
-				StandingAgentID: req.StandingAgentID, Limit: limit, Cursor: req.Cursor, Projection: req.Projection, History: req.History})
+			query := seam.GoalReadQuery{GoalID: req.GoalID, PrincipalID: endpoint.PrincipalID,
+				StandingAgentID: req.StandingAgentID, Limit: limit, Cursor: req.Cursor, Projection: req.Projection, History: req.History,
+				ExcludeCompleted: req.ExcludeCompleted}
+			if req.ThisConversation {
+				query.ConversationID = req.ConversationID
+			}
+			out, err := deps.GoalAuthority.ReadGoal(ctx, query)
 			if err != nil {
 				r.replyTypedError(env, err, seam.CodeRouteUnavailable, "Goals could not be read.", log)
 				return
 			}
-			kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, out)
+			kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, out)
 			r.post(kind, payload, env.CorrelationID)
 			return
 		}
@@ -115,7 +111,7 @@ func (r *Router) routeGoals(env Envelope, deps Deps, log *slog.Logger) {
 		if err != nil {
 			log.Warn("goal command saved with follow-up failure", "module", "goals", "goal_id", out.GoalID, "receipt_id", out.ReceiptID, "command_id", out.CommandID)
 		}
-		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, seam.NewGoalCommandOutcome(out, err))
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, seam.NewGoalCommandOutcome(out, err))
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {

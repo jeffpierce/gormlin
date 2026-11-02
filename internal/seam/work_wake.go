@@ -9,7 +9,7 @@ const WorkQueuedSchema = "gormlin.conversation.work-queued.v1"
 // Observed head, route and configuration are provenance, not delivery gates.
 // The opaque producer capability and host attachment remain out of page JSON.
 type WakeCreateCommand struct {
-	InboxOrigin            string                  `json:"inbox_origin,omitempty"`
+	InboxOrigin            InboxOrigin             `json:"inbox_origin,omitempty"`
 	InboxSourceRef         string                  `json:"inbox_source_ref,omitempty"`
 	CommandID              OpaqueID                `json:"command_id"`
 	ProducerRevision       int64                   `json:"producer_revision"`
@@ -61,7 +61,7 @@ type WorkQueuedEvent struct {
 
 type PendingWake struct {
 	Admission WakeAdmission `json:"admission"`
-	State     string        `json:"state"`
+	State     InboxState    `json:"state"`
 	Input     Content       `json:"input"`
 }
 

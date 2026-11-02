@@ -1,4 +1,4 @@
-import type { ProviderTopologyAccount, ProviderTopologyBinding, ProviderTopologyCredential, ProviderTopologyPayload, ProviderTopologyRoute, ProviderTopologyRuntimeBinding, } from '../bridge/providerAdminWire';
+import type { ProviderTopologyAccount, ProviderTopologyBinding, ProviderTopologyCredential, ProviderTopology, ProviderTopologyRoute, ProviderTopologyRuntimeBinding } from '../bridge/generated/providers.gen';
 import { currentProviderTopology } from '../bridge/providerCatalog';
 import { stateFor, type PresentationState } from '../state-vocab';
 /*
@@ -104,7 +104,7 @@ function relativeTime(value: string): string {
     return `${Math.floor(seconds / 86400)} day${Math.floor(seconds / 86400) === 1 ? '' : 's'} ago`;
 }
 
-export function providerAccountRows(view: ProviderTopologyPayload): readonly ProviderAccountRow[] {
+export function providerAccountRows(view: ProviderTopology): readonly ProviderAccountRow[] {
     const current = currentProviderTopology(view);
     return view.accounts.map(account => {
         const routes = view.routes.filter(route => route.account_id === account.account_id).map(route => {
@@ -134,7 +134,7 @@ export function providerAccountRows(view: ProviderTopologyPayload): readonly Pro
         };
     });
 }
-export function runtimeState(view: ProviderTopologyPayload | null, stale: boolean): PresentationState {
+export function runtimeState(view: ProviderTopology | null, stale: boolean): PresentationState {
     if (!view)
         return stateFor('pending');
     if (stale)

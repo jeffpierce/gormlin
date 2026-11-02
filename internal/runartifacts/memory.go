@@ -116,7 +116,7 @@ func (m *memory) finishOpen(principal, command seam.OpaqueID, receipt seam.RunAr
 	defer m.mu.Unlock()
 	for _, rec := range m.opens {
 		if rec.CommandID == command && rec.State == "launching" {
-			rec.State, rec.Receipt = receipt.State, receipt
+			rec.State, rec.Receipt = string(receipt.State), receipt
 			return
 		}
 	}

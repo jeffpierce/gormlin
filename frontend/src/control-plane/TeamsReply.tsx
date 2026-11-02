@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { TeamsDelivery } from '../bridge/teamsWire';
+import type { TeamsDelivery } from '../bridge/teamsClient';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
 import { TeamsAvatar } from './TeamsAvatar';

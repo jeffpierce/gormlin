@@ -8,6 +8,15 @@ type BrowserAnswerForward struct {
 	ExpectedRouteRevision int64    `json:"expected_route_revision"`
 }
 
+// BrowserAnswerPrimeSendState is whether the answer was durably admitted to
+// its destination conversation.
+type BrowserAnswerPrimeSendState string
+
+const (
+	BrowserAnswerNotSent BrowserAnswerPrimeSendState = "not_sent"
+	BrowserAnswerSent    BrowserAnswerPrimeSendState = "sent"
+)
+
 type BrowserAnswerPrimePreparation struct {
 	Forward BrowserAnswerForward `json:"forward"`
 	Target  StandingRoute        `json:"target"`
@@ -19,7 +28,7 @@ type BrowserAnswerPrimePreparation struct {
 type BrowserAnswerPrimeState struct {
 	AnswerID       string                         `json:"answer_id"`
 	Source         RetainedAnswerSource           `json:"source"`
-	State          string                         `json:"state"` // not_sent or sent
+	State          BrowserAnswerPrimeSendState    `json:"state"`
 	Destination    ConversationCoordinate         `json:"destination"`
 	OperationID    OpaqueID                       `json:"operation_id,omitempty"`
 	OperationState string                         `json:"operation_state,omitempty"`

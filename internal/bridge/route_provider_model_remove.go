@@ -46,7 +46,7 @@ func (r *Router) routeProviderModelRemove(env Envelope, deps Deps, log *slog.Log
 		if reply.SchemaVersion == "" {
 			reply.SchemaVersion = SchemaProviderModelsRemove
 		}
-		kind, payload := Outbound(KindReply, SchemaProviderModelsRemove, env.CorrelationID, reply)
+		kind, payload := OutboundWire(KindReply, SchemaProviderModelsRemove, env.CorrelationID, reply)
 		r.post(kind, payload, env.CorrelationID)
 	}
 	if ok, rejection := deps.Lanes.SubmitRecovery(seam.LaneCommand, env.CorrelationID, job); !ok {

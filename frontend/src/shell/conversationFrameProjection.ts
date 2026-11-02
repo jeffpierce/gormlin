@@ -1,8 +1,8 @@
-import type { ConversationFrame } from '../bridge/conversationWire';
+import type { ConversationFrame } from '../bridge/generated/conversation.gen';
 import { Schema } from '../bridge/schemas';
 import type { ComposerOperationState } from './composerTypes';
 import { appendInboxFrame, missingInboxFrameRows, workingResponseContent } from './transcriptInbox';
-import type { InboxItem } from '../bridge/conversationInboxRequests';
+import type { InboxItem } from '../bridge/conversationInboxClient';
 import { inboxInputRows } from './transcriptInboxInput';
 import { contentRows, responseRows, transcriptProvenance } from './transcriptCanonical';
 import {
@@ -17,6 +17,7 @@ import { hasLaterCompletedBaseline, joinCommittedEvidence, mergeChronologyGroups
 import { computerUseFrameScopes, computerUsePresentation, hasComputerUseWork } from './computerUsePresentation';
 import { frameChronology, historicalFailure, nativeAbandonEvidence, object, payload, stableRows, string, terminalState, type ObjectValue } from './conversationFrameBasics';
 import { streamTextDeltas } from './conversationStreamDelta';
+import { SchemaStreamEvent, streamDeltaOf } from '../bridge/streamDeltaClient';
 import { withGeneratedImages } from './generatedImage';
 import { CONTEXT_NOTICE_SCHEMA, contextNoticeRow, contextNoticeRows } from './contextOverflowNotice';
 
@@ -91,9 +92,9 @@ function operationRows(frames: readonly ConversationFrame[], activeHostOperation
     }
     const notice = frame.schema_version === CONTEXT_NOTICE_SCHEMA ? contextNoticeRow(frame) : null;
     if (notice !== null) { partial.push(notice); assistant = null; continue; }
-    if (frame.schema_version !== 'gormlin.message.stream.v1') continue;
+    if (frame.schema_version !== SchemaStreamEvent) continue;
     const event = payload(frame);
-    const delta = object(event.delta);
+    const delta = streamDeltaOf(event);
     const type = string(event.event_type);
     if (type === 'content.delta' || type === 'reasoning.delta') {
       if (computerUse) continue;

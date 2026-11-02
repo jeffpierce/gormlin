@@ -1,13 +1,14 @@
 import { useEffect, useRef, type ReactElement } from 'react';
 import type { BrowserControlAction, BrowserControlOptions } from './browserSchemas';
-import { permissionLabel, type BrowserPageRulePayload, type BrowserPagePermissionPayload, type BrowserPopupPayload } from './browserPageAccessState';
+import { permissionLabel } from './browserPageAccessState';
+import type { PagePermissionRule, BrowserPagePermission, BrowserPopup } from './browserClient';
 import { BrowserSiteRules, hostOf } from './BrowserSiteRules';
 import './BrowserPageAccess.css';
 
 export interface BrowserPageAccessProps {
-  readonly prompts: readonly BrowserPagePermissionPayload[];
-  readonly popups: readonly BrowserPopupPayload[];
-  readonly rules: readonly BrowserPageRulePayload[];
+  readonly prompts: readonly BrowserPagePermission[];
+  readonly popups: readonly BrowserPopup[];
+  readonly rules: readonly PagePermissionRule[];
   readonly rulesOpen: boolean;
   readonly onRulesClose: () => void;
   readonly activeTabId: string;
@@ -15,7 +16,7 @@ export interface BrowserPageAccessProps {
   readonly onAction: (action: BrowserControlAction, url?: string, options?: BrowserControlOptions) => void;
 }
 
-function wants(p: BrowserPagePermissionPayload): string {
+function wants(p: BrowserPagePermission): string {
   const labels = p.permissions.map(permissionLabel);
   return labels.length > 1 ? `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}` : labels[0] ?? 'use a browser feature';
 }

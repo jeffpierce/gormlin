@@ -26,7 +26,7 @@ func contextCheckpointInstructions(req seam.DispatchRequest) string {
 		if c.Trigger == "manual" {
 			request = "the prior manual /compact summary request"
 		}
-		return fact + " Saving preparation for that covered content has finished. This checkpoint fulfills " + request + " for that content only. Historical source may describe its earlier requested/pending phase; that earlier phase is superseded by this saved host state. Continue the user's remaining work. Do not repeat context_compact solely to fulfill that same completed request. A later independently required preparation remains available. Saving a checkpoint does not verify its summary contents."
+		return fact + " Saving preparation for that covered content has finished. This checkpoint fulfills " + request + " for that content only. Historical source may describe its earlier requested/pending phase; that earlier phase is superseded by this saved host state. Continue the user's remaining work. Do not repeat introspect compact_controlled or compact_summarize solely to fulfill that same completed request. A later independently required preparation remains available. Saving a checkpoint does not verify its summary contents."
 	}
 	return fact + " This is a historical checkpoint applied as context. It records only its past coverage and does not fulfill a new preparation request in the current operation. Continue the latest input and any later uncovered work. Saving a checkpoint does not verify its summary contents."
 }

@@ -38,27 +38,30 @@ func main() {
 	fset := token.NewFileSet()
 	sourceFset = fset
 	imp := importer.ForCompiler(fset, "source", nil)
-	ran := 0
+	var all []*built
 	for _, s := range surfaces {
-		if *only != "" && *only != s.Name {
-			continue
-		}
-		ran++
 		pkg, err := imp.Import(s.Pkg)
 		if err != nil {
 			fail(fmt.Errorf("wiregen: surface %s: load %s: %w", s.Name, s.Pkg, err))
 		}
-		src, err := generate(s, pkg)
+		b, err := build(s, pkg)
 		if err != nil {
 			fail(err)
 		}
-		path := filepath.Join(outDir, s.Name+".gen.ts")
+		all = append(all, b)
+	}
+	shared, err := sharedTypes(all)
+	if err != nil {
+		fail(err)
+	}
+	emitFile := func(name, src string) {
+		path := filepath.Join(outDir, name+".gen.ts")
 		if *check {
 			old, _ := os.ReadFile(path)
 			if string(old) != src {
 				fail(fmt.Errorf("wiregen: %s is stale; run go run ./tools/wiregen", path))
 			}
-			continue
+			return
 		}
 		if err := os.MkdirAll(outDir, 0o755); err != nil {
 			fail(err)
@@ -67,6 +70,17 @@ func main() {
 			fail(err)
 		}
 		fmt.Printf("wiregen: wrote %s (%d bytes)\n", path, len(src))
+	}
+	ran := 0
+	for _, b := range all {
+		if *only != "" && *only != b.surface.Name {
+			continue
+		}
+		ran++
+		emitFile(b.surface.Name, b.render(shared))
+	}
+	if *only == "" && len(shared) > 0 {
+		emitFile(commonName, renderCommon(shared))
 	}
 	if ran == 0 {
 		fail(fmt.Errorf("wiregen: no surface named %q", *only))

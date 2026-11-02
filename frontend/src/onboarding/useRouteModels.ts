@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { DiscoveredModel } from '../bridge/providerModelsWire';
-import type { SourceModelsReply } from '../bridge/sourceModelsWire';
+import type { ProviderModel } from '../bridge/generated/providers.gen';
+import type { SourceModelsReply } from '../bridge/generated/providers.gen';
 import { modelInventoryReuseText } from '../bridge/modelInventoryText';
 import { createUIEventReporter } from '../diagnostic/uiEvent';
 import { releaseDateOf } from '../shell/modelLineGroups';
@@ -14,15 +14,15 @@ export interface RouteModels {
   readonly failure: string | null; readonly inventory?: SourceModelsReply; readonly refresh: () => void; readonly stale: boolean;
 }
 type RouteModelsState = Omit<RouteModels, 'refresh' | 'stale'>;
-export const modelChoice = (model: DiscoveredModel): RouteModelChoice => ({ id: model.id, label: model.display_name || model.id });
-const releaseTime = (model: DiscoveredModel): number | undefined => {
+export const modelChoice = (model: ProviderModel): RouteModelChoice => ({ id: model.id, label: model.display_name || model.id });
+const releaseTime = (model: ProviderModel): number | undefined => {
   const parsed = Date.parse(releaseDateOf({ releasedAt: model.released_at, createdAt: model.created_at }) ?? '');
   return Number.isFinite(parsed) ? parsed : undefined;
 };
 /** Chat-capable rows, newest first by the composer's release-date rule, so the preselected
  * default is the newest chat model rather than the provider's first-listed one. Undated rows
  * (Ollama, Codex) keep the provider's order after any dated rows. */
-export const modelChoices = (models: readonly DiscoveredModel[]): readonly RouteModelChoice[] =>
+export const modelChoices = (models: readonly ProviderModel[]): readonly RouteModelChoice[] =>
   models.filter((model) => !model.unavailable_reason).sort((a, b) => {
     const x = releaseTime(a), y = releaseTime(b);
     return x === undefined ? (y === undefined ? 0 : 1) : y === undefined ? -1 : y - x;

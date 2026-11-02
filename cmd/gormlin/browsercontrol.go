@@ -5,6 +5,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/bridge"
 	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
+	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
@@ -67,15 +68,15 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 	if answerMetadata {
 		return b.controlAnswerReference(ctx, cmd, result), nil
 	}
-	if ownershipAction(cmd.Action) {
+	if ownershipAction(string(cmd.Action)) {
 		return b.controlOwnership(ctx, cmd, result), nil
 	}
 	if b.ownership == nil || owner.State != "human" {
 		result.Outcome = "rejected"
 		result.ErrorCode = "human_does_not_own_input"
 		if newTab {
-			result.Error = "New tab refused: input is owned by " + owner.State + ", not the operator"
-			b.logNewTabRefused(result.ErrorCode, "owner_state="+owner.State)
+			result.Error = "New tab refused: input is owned by " + string(owner.State) + ", not the operator"
+			b.logNewTabRefused(result.ErrorCode, "owner_state="+string(owner.State))
 		}
 		return result, nil
 	}
@@ -108,7 +109,7 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 		}
 		if navigation != nil {
 			result.Navigation = navigation
-			result.Outcome, result.ErrorCode = navigation.Outcome, navigation.ErrorCode
+			result.Outcome, result.ErrorCode = seam.BrowserControlOutcome(navigation.Outcome), navigation.ErrorCode
 		} else {
 			result.Outcome = "accepted"
 		}
@@ -166,9 +167,9 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 		}
 		result.Outcome = "accepted"
 	default:
-		r := b.issueNavigation(tools.WithOrigin(ctx, b.toolbarOrigin), cmd.Action, cmd.URL)
+		r := b.issueNavigation(tools.WithOrigin(ctx, b.toolbarOrigin), string(cmd.Action), cmd.URL)
 		result.Navigation = &r
-		result.Outcome, result.ErrorCode = r.Outcome, r.ErrorCode
+		result.Outcome, result.ErrorCode = seam.BrowserControlOutcome(r.Outcome), r.ErrorCode
 	}
 	b.mu.Lock()
 	result.Attached, result.TargetID, result.Generation = b.attached, b.targetID, b.generation

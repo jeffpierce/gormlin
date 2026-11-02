@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { HeartbeatSchedule } from '../bridge/heartbeatWire';
+import type { HeartbeatSchedule } from '../bridge/generated/heartbeat.gen';
 
 /** Pause all / Resume all across every agent's schedules (e.g. a vacation).
  * Each schedule's own enabled flag stays the only authority; Resume all

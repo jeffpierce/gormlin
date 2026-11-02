@@ -1,4 +1,4 @@
-import type { ConversationAttachment } from '../bridge/conversationWire';
+import type { ConversationAttachment } from '../bridge/generated/conversation.gen';
 import {
   readConversationSelection,
   rememberConversationSelection,

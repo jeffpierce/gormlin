@@ -1,4 +1,4 @@
-import type { UsageGroupValuation, UsageWindowValuation } from './usageWindowValuationWire';
+import type { UsageGroupValuation, UsageWindowValuation } from '../bridge/generated/usage.gen';
 import { usagePartialCounts as counts } from './usagePartialCounts';
 import { hasOllamaVendor, OLLAMA_RATE_PROVENANCE } from './usageOllamaProvenance';
 

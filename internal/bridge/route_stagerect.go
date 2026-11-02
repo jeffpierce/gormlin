@@ -113,8 +113,8 @@ func stagePhysicalRange(value, dpr float64) bool {
 // PostBrowserState posts one gormlin.browser.state.v1 event to the page with
 // a fresh correlation id, mirroring PostReady's shape. state is typically
 // {attached, url, title, reason}; the Router composes no field of it itself.
-func (r *Router) PostBrowserState(state any) error {
+func (r *Router) PostBrowserState(state seam.BrowserStateEvent) error {
 	corr := string(seam.NewOpaqueID())
-	kind, payload := Outbound(KindEvent, SchemaBrowserState, corr, state)
+	kind, payload := OutboundWire(KindEvent, SchemaBrowserState, corr, state)
 	return r.postState(kind, payload, corr)
 }

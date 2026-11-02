@@ -44,7 +44,8 @@ import { withParkedRuling } from './parkedWaitingReply';
 import { usePolicyParks } from '../control-plane/usePolicyParks';
 import { usePlanSurface } from './usePlanSurface';
 import { PlanSurfaceContext } from './planSurface';
-import { TodoChecklist } from './TodoList';
+import { GoalPanel } from './GoalPanel';
+import { useActiveGoal } from './useActiveGoal';
 
 type Controller = ReturnType<typeof useConversationControllers>;
 type ModelPicker = ReturnType<typeof useComposerModelOptions>;
@@ -102,8 +103,10 @@ export function ChatSurface({
     scan.seeded = true;
   }, [conversationId, host.messages, modelPicker.load]);
   const pickerPrefs = useModelPickerPrefs(host.client, Boolean(host.ready));
+  const liveOperation = (host.active?.liveOperations.length ?? 0) > 0;
+  const activeGoal = useActiveGoal(host.client, Boolean(host.ready), host.active?.coordinate ?? null, transcriptContentRevision, liveOperation);
   const planSurface = usePlanSurface(host.client, Boolean(host.ready), conversationId, transcriptContentRevision,
-    (host.active?.liveOperations.length ?? 0) > 0, accessTier ?? null, defaultPermissionTier ?? null, (text) => host.send(text, false));
+    liveOperation, accessTier ?? null, defaultPermissionTier ?? null, (text) => host.send(text, false), activeGoal.refresh, activeGoal.goal?.spec.objective ?? null);
   const chatTabs = host.tabs;
   const focusReporter = useMemo(() => createUIEventReporter((event) => host.client.uiEvent(event)), [host.client]);
   useEffect(() => () => focusReporter.dispose(), [focusReporter]);
@@ -193,7 +196,7 @@ export function ChatSurface({
           {compact && controlPanels.inlineReview && <div className="layout__inlineReview">{controlPanels.inlineReview.content}</div>}
         </TranscriptViewport>
       </div>
-      <TodoChecklist items={planSurface.state?.todo ?? []} />
+      <GoalPanel active={activeGoal} onOpenRun={controlPanels.onOpenRun} />
       <Composer
         onSend={(text, interrupt) => {
           if (text.trim() === '/new' && host.images.length === 0) {

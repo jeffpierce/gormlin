@@ -1,4 +1,4 @@
-import type { SourceModelsReply } from './sourceModelsWire';
+import type { SourceModelsReply } from './generated/providers.gen';
 
 // Admin and Chat share one page/client. A completed provider listing replaces
 // the route's current observation even when configuration revisions do not move.

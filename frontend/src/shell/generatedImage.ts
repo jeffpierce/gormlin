@@ -57,7 +57,7 @@ export function generatedImageSegment(block: ObjectValue): TranscriptImageSegmen
 /** Appends the generated images a flat page content.delta carried (bridge
  * sink_media.go) to the live assistant row, in stream order. Each stream
  * event is projected once, so each image appears once. */
-export function withGeneratedImages(message: ShellMessage, delta: ObjectValue): ShellMessage {
+export function withGeneratedImages(message: ShellMessage, delta: { readonly images?: unknown }): ShellMessage {
   if (!Array.isArray(delta.images)) return message;
   let next = message;
   for (const raw of delta.images) {

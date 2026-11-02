@@ -28,7 +28,15 @@ type RouteModelIntent struct {
 	// ExplicitUnverified is the operator's named escape hatch after a failed
 	// listing. The model ID is still explicit and never guessed by the host.
 	ExplicitUnverified bool `json:"explicit_unverified,omitempty"`
+	// PoolID makes this value a reference to a named route pool
+	// (internal/routing) instead of one exact model. A pool reference carries no
+	// other field; the host picks one member per accepted user message and the
+	// frozen coordinate is always the member's exact route and model.
+	PoolID string `json:"pool_id,omitempty"`
 }
+
+// IsPool reports whether this choice names a route pool.
+func (r RouteModelIntent) IsPool() bool { return r.PoolID != "" }
 
 func (r RouteModelIntent) Complete() bool {
 	return r.AccountID != "" && r.RouteInstanceID != "" && r.RouteTypeID != "" &&
@@ -41,6 +49,9 @@ func (r RouteModelIntent) Complete() bool {
 // generations, configuration revisions and listing observations are captured
 // by the host at send; they do not decide whether a preference can be saved.
 func (r RouteModelIntent) SelectionComplete() bool {
+	if r.IsPool() {
+		return r.AccountID == "" && r.RouteInstanceID == "" && r.VendorModelID == ""
+	}
 	return r.AccountID != "" && r.RouteInstanceID != "" && r.RouteTypeID != "" &&
 		r.CredentialReference != "" && r.BillingLaneID != "" && r.VendorModelID != "" && r.ExecutionMode.Valid()
 }

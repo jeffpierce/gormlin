@@ -1,5 +1,5 @@
 import { contentText } from '../shell/transcriptModel';
-import type { RecoveryAttemptView, RecoveryStopReply } from './recoveryWire';
+import type { RecoveryAttemptView, RecoveryStopReply } from './recoveryTypes';
 export function shortId(value: string | undefined): string {
   return value === undefined ? 'attempt not reported' : value.length > 12 ? `${value.slice(0, 8)}…${value.slice(-3)}` : value;
 }
@@ -7,7 +7,7 @@ export function actionAvailable(attempt: RecoveryAttemptView, action: RecoveryAt
   return Array.isArray(attempt.available_actions) && attempt.available_actions.includes(action);
 }
 export function modelSummary(attempt: RecoveryAttemptView): string {
-  return attempt.route_model?.vendor_model_id || attempt.binding?.vendor_model_id || attempt.binding?.label || 'Model not retained';
+  return attempt.route_model?.vendor_model_id || attempt.binding?.vendor_model_id || 'Model not retained';
 }
 export function routeDetails(attempt: RecoveryAttemptView): string {
   const route = attempt.route_model;

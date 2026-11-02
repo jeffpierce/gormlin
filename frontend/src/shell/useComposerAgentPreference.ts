@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { ProviderTopologyPayload } from '../bridge/providerAdminWire';
+import type { ProviderTopology } from '../bridge/generated/providers.gen';
 import { subscribeProviderModelInvalidation } from '../bridge/providerModelInvalidationEvents';
 import type { Inventory } from './composerModelInventory';
 import { resolveAgentModelPreference, type AgentModelPreference, type AgentPreferenceResolution } from './agentModelPreference';
@@ -8,7 +8,7 @@ import type { ComposerModelOption } from './composerModelOptionTypes';
 
 type RemovedPreference = { readonly agentId: string; readonly modelId: string; readonly accountId: string; readonly cause: 'account_removed' | 'account_disabled' };
 
-export function useComposerAgentPreference(client: HostClient, options: readonly ComposerModelOption[], view: ProviderTopologyPayload | null,
+export function useComposerAgentPreference(client: HostClient, options: readonly ComposerModelOption[], view: ProviderTopology | null,
   preference: AgentModelPreference | null, conversationId: string | null, agentId: string | null,
   inventoryReady: boolean, stale: boolean, inventories: ReadonlyMap<string, Inventory>): AgentPreferenceResolution {
   const [removed, setRemoved] = useState<RemovedPreference | null>(null);

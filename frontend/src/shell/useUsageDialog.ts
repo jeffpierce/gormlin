@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { UseShellStateResult } from './useShellState';
-import type { UsageSummaryClient } from '../usage/usageRequests';
-import type { SubscriptionComparisonClient } from '../usage/subscriptionComparisonWire';
-import type { BillingReportPageClient } from '../usage/billingWire';
-import type { UsageHistoryClient } from '../usage/usageHistoryWire';
-import type { UsageSummaryReply, UsageSummaryRequest } from '../usage/usageWire';
+import type { UsageSummaryClient } from '../usage/usageClient';
+import type { SubscriptionComparisonClient } from '../usage/subscriptionClient';
+import type { BillingReportPageClient } from '../usage/billingReportClient';
+import type { UsageHistoryClient } from '../usage/usageHistoryClient';
+import type { UsageSummaryView, UsageSummaryQuery } from '../usage/usageClient';
 import type { UsageDiagnosticModalProps } from '../usage/UsageDiagnosticModal';
-import type { RouteModelChoice } from '../bridge/routeModelChoiceWire';
+import type { RouteModelChoice } from '../bridge/routeModelChoiceClient';
 import type { ProviderTopologyObservation } from '../admin/providerTopologyObservation';
-import type { RequestPolicyClient } from '../bridge/requestPolicyWire';
+import type { RequestPolicyClient } from '../bridge/configClient';
 import { contextWindowNotice } from '../usage/contextMeasurementText';
 import { contextMatchesCurrentSelection, contextRequestMatchesSelection } from '../usage/contextScope';
 import { hasOllamaEstimate, OLLAMA_RATE_PROVENANCE } from '../usage/usageOllamaProvenance';
@@ -19,7 +19,7 @@ import { currentBillingLaneLabel, selectedRouteLane, type SelectedBindingLaneHin
 export type { SelectedBindingLaneHint } from './usageLanePresentation';
 import { selectedOllamaPlanCreditDetail } from './usagePlanCredit';
 
-function todayQuery(selectedBindingId?: string, conversationId?: string, routeModel?: RouteModelChoice): UsageSummaryRequest {
+function todayQuery(selectedBindingId?: string, conversationId?: string, routeModel?: RouteModelChoice): UsageSummaryQuery {
   return {
     calendar_date: 'today', calendar_timezone: 'local', selected_binding_id: routeModel ? undefined : selectedBindingId,
     context_conversation_id: conversationId, selected_route_model: routeModel,
@@ -99,8 +99,8 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
   }, [notReadyPulse]);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const detailFilter = useMemo(() => detailConversationFilter && conversationId ? { conversation_id: conversationId } : {}, [conversationId, detailConversationFilter]);
-  const [query, setQuery] = useState<UsageSummaryRequest>(() => ({ ...todayQuery(selectedBindingId, conversationId, selectedRouteModel), filter: detailFilter }));
-  const [ambientTodayReply, setAmbientTodayReply] = useState<UsageSummaryReply | null>(null);
+  const [query, setQuery] = useState<UsageSummaryQuery>(() => ({ ...todayQuery(selectedBindingId, conversationId, selectedRouteModel), filter: detailFilter }));
+  const [ambientTodayReply, setAmbientTodayReply] = useState<UsageSummaryView | null>(null);
   const [ambientTodayError, setAmbientTodayError] = useState<string | null>(null);
   const [ambientTodayStale, setAmbientTodayStale] = useState(false);
   const [ambientTodayLoading, setAmbientTodayLoading] = useState(false);
@@ -108,7 +108,7 @@ export function useUsageDialog(value: UsageDialogOptions | UseShellStateResult) 
   const generation = useRef(0);
   const inFlight = useRef(false);
   const rerun = useRef(false);
-  const ambientReplyRef = useRef<UsageSummaryReply | null>(null);
+  const ambientReplyRef = useRef<UsageSummaryView | null>(null);
   ambientReplyRef.current = ambientTodayReply;
   const { setUsageModalOpen } = shell;
   const modalOpen = shell.usageModalOpen;

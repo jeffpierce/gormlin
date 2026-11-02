@@ -1,4 +1,4 @@
-import type { ConversationFrame } from '../bridge/conversationWire';
+import type { ConversationFrame } from '../bridge/generated/conversation.gen';
 import type { ComposerOperation } from './composerTypes';
 import type { ConversationController } from './conversationControllerState';
 import type { ComposerModelOption } from './useComposerModelOptions';

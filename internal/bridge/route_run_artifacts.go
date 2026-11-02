@@ -44,7 +44,7 @@ func (r *Router) routeRunArtifacts(env Envelope, deps Deps, log *slog.Logger) {
 	action := "query"
 	if env.SchemaVersion == seam.RunArtifactsOpenSchema {
 		runID = command.RunID
-		action = command.Action
+		action = string(command.Action)
 	}
 	ok, rejection := deps.Lanes.Submit(lane, env.CorrelationID, func(ctx context.Context) {
 		ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
@@ -63,7 +63,7 @@ func (r *Router) routeRunArtifacts(env Envelope, deps Deps, log *slog.Logger) {
 			return
 		}
 		log.Info("run artifact request replied", "run_id", runID, "action", action, "duration_ms", time.Since(started).Milliseconds())
-		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, reply)
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, reply)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {

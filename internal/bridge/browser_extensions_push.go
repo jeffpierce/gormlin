@@ -4,9 +4,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-type browserExtensionsEvent struct {
-	Extensions []seam.BrowserExtension `json:"extensions"`
-}
+type BrowserExtensionsEvent = seam.BrowserExtensionsEvent
 
 // subscribeBrowserExtensions makes the host-lifetime push subscription. It runs
 // once per router, when its normal deps are set (Publish, or Attach in tests).
@@ -24,7 +22,7 @@ func (r *Router) pushBrowserExtensions(list []seam.BrowserExtension) {
 		list = []seam.BrowserExtension{}
 	}
 	corr := string(seam.NewOpaqueID())
-	kind, payload := Outbound(KindEvent, SchemaBrowserExtensions, corr, browserExtensionsEvent{Extensions: list})
+	kind, payload := OutboundWire(KindEvent, SchemaBrowserExtensions, corr, BrowserExtensionsEvent{Extensions: list})
 	r.log.Info("bridge: browser extensions pushed", "module", string(seam.ModuleBridge),
 		"schema", SchemaBrowserExtensions, "correlation_id", corr, "count", len(list))
 	r.post(kind, payload, corr)

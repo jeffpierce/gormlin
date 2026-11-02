@@ -25,9 +25,9 @@ func resolveChoiceEffort(ctx context.Context, deps Deps, choice *seam.Conversati
 		return err
 	}
 	resolved := seam.ResolveEffort(choice.EffortOverride, agentEffort, agentThinkingLevel, view.General.ThinkingLevel)
-	choice.Effort, choice.EffortSource = resolved.Value, resolved.Source
+	choice.Effort, choice.EffortSource = resolved.Value, seam.ConversationEffortSource(resolved.Source)
 	inherited := seam.ResolveEffort("", agentEffort, agentThinkingLevel, view.General.ThinkingLevel)
-	choice.InheritedEffort, choice.InheritedEffortSource = inherited.Value, inherited.Source
+	choice.InheritedEffort, choice.InheritedEffortSource = inherited.Value, seam.ConversationEffortSource(inherited.Source)
 	return nil
 }
 

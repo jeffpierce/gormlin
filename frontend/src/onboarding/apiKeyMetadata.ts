@@ -1,4 +1,4 @@
-import type { APIKeyProvider } from '../bridge/onboardingAPIKeyWire';
+import type { APIKeyProvider } from '../bridge/generated/providers.gen';
 import type { APIKeyMetadata } from './useOnboardingAPIKeys';
 
 const names: Readonly<Record<APIKeyProvider, string>> = {

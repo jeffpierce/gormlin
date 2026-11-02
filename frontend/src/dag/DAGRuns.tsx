@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
-import type { ConfigView } from '../bridge/requestPolicyWire';
-import type { DAGCreateCommand, DAGDefinition, DAGMutation, DAGNativeAbandonRetryReceipt, DAGOrdinaryOrphanRetryReceipt, DAGRouteModelChoice, DAGSnapshot, DAGTaskCommand, DAGTaskSnapshot, DAGTaskSpec } from '../bridge/dagWire';
-import { routeModelChoices } from '../bridge/routeModelChoices';
+import type { ConfigView } from '../bridge/configClient';
+import type { DAGCreateCommand, DAGDefinition, DAGMutation, DAGNativeAbandonRetryReceipt, DAGOrdinaryOrphanRetryReceipt, DAGSnapshot, DAGTaskCommand, DAGTaskSnapshot, DAGTaskSpec } from '../bridge/generated/dag.gen';
+import { routeModelChoices, type HeartbeatChoice } from '../bridge/routeModelChoices';
 import { subscribeProviderModelInvalidation } from '../bridge/providerModelInvalidationEvents';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
@@ -10,15 +10,15 @@ import './dag.css';
 import WorkerControlsDisclosure from '../worker-control/WorkerControlsDisclosure';
 
 type FocusRef = { current: HTMLElement | null };
-type DraftTask = { key: string; title: string; instructions: string; standing_agent_id: string; route_model: DAGRouteModelChoice | null; depends_on: string[] };
-type Draft = { title: string; parent_route_model: DAGRouteModelChoice | null; tasks: DraftTask[] };
-type ChoiceOption = { key: string; label: string; choice: DAGRouteModelChoice; unavailable?: string; manual?: boolean };
+type DraftTask = { key: string; title: string; instructions: string; standing_agent_id: string; route_model: HeartbeatChoice | null; depends_on: string[] };
+type Draft = { title: string; parent_route_model: HeartbeatChoice | null; tasks: DraftTask[] };
+type ChoiceOption = { key: string; label: string; choice: HeartbeatChoice; unavailable?: string; manual?: boolean };
 type Retained = { contextKey: string; kind: 'create'; payload: DAGCreateCommand } | { contextKey: string; kind: 'control'; payload: DAGTaskCommand };
 type Busy = 'create' | 'control' | null;
 
 const emptyTask = (): DraftTask => ({ key: '', title: '', instructions: '', standing_agent_id: '', route_model: null, depends_on: [] });
 const emptyDraft = (): Draft => ({ title: '', parent_route_model: null, tasks: [] });
-const choiceKey = (choice: DAGRouteModelChoice) => JSON.stringify([choice.account_id, choice.route_instance_id, choice.vendor_model_id, choice.execution_mode, choice.observation_id]);
+const choiceKey = (choice: HeartbeatChoice) => JSON.stringify([choice.account_id, choice.route_instance_id, choice.vendor_model_id, choice.execution_mode, choice.observation_id]);
 const errorText = (error: unknown): string => {
   if (error instanceof Error && error.message) return error.message;
   if (typeof error === 'object' && error !== null) { const x = error as Record<string, unknown>; if (typeof x.code === 'string' && typeof x.message === 'string') return `${x.code}: ${x.message}`; if (typeof x.message === 'string') return x.message; }
@@ -256,7 +256,7 @@ function CreateForm({ draft, config, choices, choiceBusy, choiceError, ready, bu
   return <section className="dagRuns__create"><h3>Create job run</h3><label>Run title<input value={draft.title} maxLength={200} onChange={(event) => onChange({ ...draft, title: event.target.value })} disabled={editingLocked} /></label><RouteModelField label="Parent account, route, model, and mode" value={draft.parent_route_model} choices={choices} disabled={editingLocked || choiceBusy} onChange={(choice) => onChange({ ...draft, parent_route_model: choice })} /><p className="dagRuns__parent">Attached parent identity: {parent}</p><p className="dagRuns__ids">The selected account, route, model, payer, and mode are retained. Model IDs outside the route list are sent explicitly; provider acceptance or failure appears on the task.</p>{choiceError && <p className="dagRuns__warning" role="status">{choiceError}</p>}<div className="dagRuns__actions"><button type="button" onClick={onRefreshChoices} disabled={choiceBusy || editingLocked}>{choiceBusy ? 'Loading route choices…' : 'Refresh route choices'}</button></div>{retained && <p className="dagRuns__warning">An unresolved {retained.kind} is retained for its original scope ({retainedScope(retained)}). Retry last action replays its exact command and coordinates.</p>}{draft.tasks.map((task, index) => <TaskEditor key={index} task={task} index={index} draft={draft} config={config} choices={choices} locked={editingLocked} onTask={onTask} onRemove={onRemove} />)}<div className="dagRuns__actions"><button type="button" onClick={() => onChange({ ...draft, tasks: [...draft.tasks, emptyTask()] })} disabled={editingLocked || draft.tasks.length >= 32}>Add task</button><button type="button" onClick={onSubmit} disabled={freshMutationLocked}>Create run</button>{retained && <button type="button" onClick={onRetry} disabled={editingLocked}>Retry last action{retained.contextKey === contextKey ? '' : ' (original scope)'}</button>}</div></section>;
 }
 
-function RouteModelField({ label, value, choices, disabled, onChange }: { label: string; value: DAGRouteModelChoice | null; choices: readonly ChoiceOption[]; disabled: boolean; onChange: (choice: DAGRouteModelChoice | null) => void }) {
+function RouteModelField({ label, value, choices, disabled, onChange }: { label: string; value: HeartbeatChoice | null; choices: readonly ChoiceOption[]; disabled: boolean; onChange: (choice: HeartbeatChoice | null) => void }) {
   const [model, setModel] = useState('');
   const [manualKey, setManualKey] = useState('');
   const selectedKey = manualKey || (value ? (choices.find((row) => row.choice.account_id === value.account_id && row.choice.route_instance_id === value.route_instance_id && (row.choice.vendor_model_id === value.vendor_model_id || value.explicit_unverified === true && row.manual) && row.choice.execution_mode === value.execution_mode)?.key ?? choiceKey(value)) : '');

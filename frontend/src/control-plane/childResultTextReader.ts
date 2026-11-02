@@ -2,9 +2,9 @@ import { childResultFinalReportContent } from '../bridge/childResultFinalReport'
 import { resultBlocks } from '../shell/transcriptToolResultParsing';
 import type { ToolResultBlock } from '../shell/transcriptToolResultTypes';
 import type { ChildResultObservation } from '../bridge/generated/childResult.gen';
-import type { DAGConversationCoordinate, DAGResultRef } from '../bridge/dagWire';
+import type { ConversationCoordinate, DAGResultRef } from '../bridge/generated/dag.gen';
 
-export interface ChildResultTextTarget { readonly result: DAGResultRef; readonly child: DAGConversationCoordinate }
+export interface ChildResultTextTarget { readonly result: DAGResultRef; readonly child: ConversationCoordinate }
 export type ChildResultTextState = { readonly phase: 'idle' | 'queued' | 'reading' | 'ready' | 'error'; readonly texts?: readonly string[]; readonly previewTexts?: readonly string[]; readonly images?: readonly Extract<ToolResultBlock, { kind: 'image' }>[]; readonly error?: string };
 export const childResultTextKey = ({ result, child }: ChildResultTextTarget): string => JSON.stringify([
   result.result_id, result.receipt_id, result.outcome, result.source.kind, result.source.operation_id, result.source.receipt_id,

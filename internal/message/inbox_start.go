@@ -108,9 +108,9 @@ func selectInboxModelChoice(cmd *seam.SendCommand, choice seam.ConversationModel
 	if choice.RouteModel != nil {
 		cmd.RouteModel = choice.RouteModel
 		cmd.ExecutionMode = choice.RouteModel.ExecutionMode
-		return "defaultsource", choice.Source, false
+		return "defaultsource", string(choice.Source), false
 	}
-	return "defaultsource", choice.Source, false
+	return "defaultsource", string(choice.Source), false
 }
 
 func (a *Authority) logInboxModelSelection(cmd seam.SendCommand, coord seam.AttachmentCoordinate, source, derivedSource string, preserved bool) {
@@ -157,7 +157,7 @@ func (a *Authority) finishInboxStartFailure(store seam.InboxStore, coord seam.At
 	if inboxBatchChanged(err) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return
 	}
-	state, cause := "failed", typedCauseType(err)
+	state, cause := seam.InboxStateFailed, typedCauseType(err)
 
 	if finishErr := store.FinishInbox(context.Background(), ids, op, state, cause); finishErr != nil {
 		a.log.Error("message: inbox start retention failed", "module", "message", "cause", typedCauseType(finishErr))

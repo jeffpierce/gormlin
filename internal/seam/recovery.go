@@ -27,6 +27,17 @@ type RecoveryInspectReply struct {
 	Error          *TypedError           `json:"error,omitempty"`
 }
 
+// RecoveryAction is one operator action offered for a saved provider attempt.
+type RecoveryAction string
+
+const (
+	RecoveryCheckState       RecoveryAction = "check_state"
+	RecoveryContinueSaved    RecoveryAction = "continue_saved"
+	RecoveryPreviewCompleted RecoveryAction = "preview_completed"
+	RecoveryAdoptCompleted   RecoveryAction = "adopt_completed"
+	RecoveryStopProvider     RecoveryAction = "stop_provider"
+)
+
 type RecoveryAttemptView struct {
 	AttemptOperationID OpaqueID              `json:"attempt_operation_id"`
 	AttemptCommandID   OpaqueID              `json:"attempt_command_id"`
@@ -43,7 +54,7 @@ type RecoveryAttemptView struct {
 	Qualified          bool                  `json:"qualified"`
 	ReasonCode         string                `json:"reason_code"`
 	Message            string                `json:"message"`
-	AvailableActions   []string              `json:"available_actions"`
+	AvailableActions   []RecoveryAction      `json:"available_actions"`
 }
 
 type RecoveryContinueRequest struct {
