@@ -44,7 +44,6 @@ type Deps struct {
 	ModelAdmin                 seam.ProviderModelAdmin
 	AccountAdmin               seam.ProviderAccountAdmin
 	AccountSignIn              seam.ProviderAccountSignInLauncher
-	EnrollmentAdmin            seam.ProviderEnrollmentAdmin
 	RouteEnrollmentAdmin       seam.ProviderRouteEnrollmentAdmin
 	ModelDiscovery             ModelDiscovery
 	Policy                     seam.RequestPolicyReader

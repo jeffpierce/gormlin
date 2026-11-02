@@ -1,7 +1,5 @@
 package seam
 
-import "context"
-
 const ProviderEnrollmentSchema = "gormlin.provider.enroll.v1"
 
 // ProviderEnrollment names a new account/route/source/payer explicitly. It
@@ -54,8 +52,4 @@ type ProviderEnrollmentReply struct {
 	ModelBindingID        string           `json:"model_binding_id"`
 	CredentialReferenceID string           `json:"credential_reference_id"`
 	Topology              ProviderTopology `json:"topology"`
-}
-
-type ProviderEnrollmentAdmin interface {
-	EnrollProvider(context.Context, ProviderEnrollment, SurfaceEndpoint) (ProviderEnrollmentReply, error)
 }

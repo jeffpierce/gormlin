@@ -1,5 +1,4 @@
 import { MODEL_READ, MODEL_REFRESH, type ModelReply, type ModelRouteBinding, type ModelObservation, type DiscoveredModel } from './providerModelsWire';
-import { providerEnrollmentRequests } from './providerEnrollmentRequests';
 import { providerRouteEnrollmentRequests } from './providerRouteEnrollmentRequests';
 import { parseModelFactFields } from './modelCapabilities';
 
@@ -52,7 +51,6 @@ function parse(value: unknown, schema: ModelReply['schema_version'], requested: 
 }
 export function providerModelsRequests(request: Request) {
   return {
-    ...providerEnrollmentRequests(request),
     ...providerRouteEnrollmentRequests(request),
     async readProviderModels(binding: ModelRouteBinding): Promise<ModelReply> {
       return parse(await request('query', MODEL_READ, { binding }, [MODEL_READ], 10_000), MODEL_READ, binding);
