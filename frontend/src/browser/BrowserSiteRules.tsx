@@ -1,13 +1,14 @@
 import type { ReactElement } from 'react';
 import type { BrowserControlAction, BrowserControlOptions } from './browserSchemas';
-import { permissionLabel, type BrowserPageRulePayload } from './browserPageAccessState';
+import { permissionLabel } from './browserPageAccessState';
+import type { PagePermissionRule } from './browserClient';
 
 export function hostOf(origin: string): string {
   try { return new URL(origin).host; } catch { return origin; }
 }
 
 export interface BrowserSiteRulesProps {
-  readonly rules: readonly BrowserPageRulePayload[];
+  readonly rules: readonly PagePermissionRule[];
   readonly disabled: boolean;
   readonly onAction: (action: BrowserControlAction, url?: string, options?: BrowserControlOptions) => void;
   readonly onClose: () => void;

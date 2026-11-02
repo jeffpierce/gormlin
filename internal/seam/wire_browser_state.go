@@ -1,0 +1,126 @@
+package seam
+
+// Wire types for the browser state event and the pieces of browser chrome
+// state it carries. The bridge, the browser host and the generated TypeScript
+// (tools/wiregen, surface "browser") all use these exact types.
+
+const SchemaBrowserState = "gormlin.browser.state.v1"
+
+// BrowserOwnerState is the closed set of input-owner states.
+type BrowserOwnerState string
+
+const (
+	BrowserOwnerHuman       BrowserOwnerState = "human"
+	BrowserOwnerAgent       BrowserOwnerState = "agent"
+	BrowserOwnerTransition  BrowserOwnerState = "transition"
+	BrowserOwnerUnavailable BrowserOwnerState = "unavailable"
+)
+
+// BrowserZoom is the page zoom the host last applied. ReceiptID changes with
+// every zoom step, so a viewer can tell a new step from one it already showed.
+type BrowserZoom struct {
+	ReceiptID string `json:"receipt_id"`
+	Percent   int    `json:"percent"`
+}
+
+// BrowserDownloadState is the closed set of download states.
+type BrowserDownloadState string
+
+const (
+	BrowserDownloadAwaitingSaveAs BrowserDownloadState = "awaiting_save_as"
+	BrowserDownloadInProgress     BrowserDownloadState = "in_progress"
+	BrowserDownloadComplete       BrowserDownloadState = "complete"
+	BrowserDownloadCancelled      BrowserDownloadState = "cancelled"
+	BrowserDownloadInterrupted    BrowserDownloadState = "interrupted"
+)
+
+// BrowserDownload is one download of this run. TotalBytes is -1 when the
+// server did not say. Path is empty until the operator has chosen where to save.
+type BrowserDownload struct {
+	ID            uint32               `json:"id"`
+	Name          string               `json:"name"`
+	Path          string               `json:"path"`
+	State         BrowserDownloadState `json:"state"`
+	ReceivedBytes int64                `json:"received_bytes"`
+	TotalBytes    int64                `json:"total_bytes"`
+	Cancellable   bool                 `json:"cancellable"`
+	// Paused marks an in-progress download the operator or Chromium paused.
+	// The callback that cancels a download also pauses and resumes it, so
+	// Cancellable says all three are available.
+	Paused          bool `json:"paused"`
+	InterruptReason int  `json:"interrupt_reason"`
+}
+
+// BrowserFind is the active tab's find-in-page result. It is absent when no
+// search is running. Active is the 1-based current match, 0 when none.
+type BrowserFind struct {
+	Query  string `json:"query"`
+	Count  int    `json:"count"`
+	Active int    `json:"active"`
+	Done   bool   `json:"done"`
+}
+
+// BrowserPagePermission is one page permission request waiting on the
+// operator, anchored to its tab. Origin is scheme://host[:port]; Permissions
+// are the stable names also used by stored rules.
+type BrowserPagePermission struct {
+	ID          string   `json:"id"`
+	TabID       string   `json:"tab_id"`
+	Origin      string   `json:"origin"`
+	Permissions []string `json:"permissions"`
+	Media       bool     `json:"media"`
+	Popup       bool     `json:"popup"`
+}
+
+// BrowserPopup is one open page popup window and the tab that opened it. It
+// is closed when that tab closes. URL is redacted; OpenerTabID is empty when
+// the opener was itself not a Gormlin tab.
+type BrowserPopup struct {
+	ID          int64  `json:"id"`
+	OpenerTabID string `json:"opener_tab_id"`
+	URL         string `json:"url"`
+	Title       string `json:"title"`
+}
+
+// BrowserKeyboardShortcut is the host's receipt for one chrome shortcut.
+type BrowserKeyboardShortcut struct {
+	ReceiptID  string `json:"receipt_id"`
+	Key        string `json:"key"`
+	Action     string `json:"action"`
+	TargetID   string `json:"target_id"`
+	Generation uint64 `json:"generation"`
+	Outcome    string `json:"outcome"`
+	ErrorCode  string `json:"error_code,omitempty"`
+}
+
+// BrowserStateEvent is gormlin.browser.state.v1: the whole browser state the
+// host posts after every change. Error and Reason are absent when empty.
+type BrowserStateEvent struct {
+	InputOwner       BrowserOwnership          `json:"input_owner"`
+	Attached         bool                      `json:"attached"`
+	TargetID         string                    `json:"target_id"`
+	Generation       uint64                    `json:"generation"`
+	URL              string                    `json:"url"`
+	Title            string                    `json:"title"`
+	Loading          bool                      `json:"loading"`
+	CanGoBack        bool                      `json:"can_go_back"`
+	CanGoForward     bool                      `json:"can_go_forward"`
+	Observation      BrowserObservation        `json:"observation"`
+	Navigation       *BrowserNavigationReceipt `json:"navigation"`
+	KeyboardShortcut *BrowserKeyboardShortcut  `json:"keyboard_shortcut"`
+	SourceProgress   *BrowserSourceProgress    `json:"source_progress"`
+	Tabs             []BrowserTab              `json:"tabs"`
+	ActiveTabID      string                    `json:"active_tab_id"`
+	HistoryStatus    BrowserHistoryStatus      `json:"history_status"`
+	History          []BrowserHistoryEntry     `json:"history"`
+	Bookmarks        []BrowserBookmark         `json:"bookmarks"`
+	Answers          []BrowserAnswerReference  `json:"answers"`
+	Downloads        []BrowserDownload         `json:"downloads"`
+	Find             *BrowserFind              `json:"find"`
+	PageZoom         *BrowserZoom              `json:"page_zoom"`
+	PagePermissions  []BrowserPagePermission   `json:"page_permissions"`
+	Popups           []BrowserPopup            `json:"popups"`
+	PageRules        []PagePermissionRule      `json:"page_permission_rules"`
+	Error            string                    `json:"error,omitempty"`
+	Reason           string                    `json:"reason,omitempty"`
+}

@@ -159,21 +159,21 @@ func (b *browserWiring) postState() {
 		close(b.observationChanged)
 	}
 	b.observationChanged = make(chan struct{})
-	state := map[string]any{
-		"input_owner": owner,
-		"attached":    b.attached, "target_id": b.targetID, "generation": b.generation,
-		"url": b.url, "title": b.title, "loading": b.loading,
-		"can_go_back": b.canGoBack, "can_go_forward": b.canGoForward,
-		"observation": b.observationLocked(), "navigation": b.lastNavigation,
-		"keyboard_shortcut": b.lastKeyboard,
-		"source_progress":   b.sourceProgressLocked(),
-		"tabs":              b.tabSnapshotsLocked(), "active_tab_id": b.activeTabID,
-		"history_status": b.historyStatus,
-		"history":        append([]seam.BrowserHistoryEntry(nil), b.history...),
-		"bookmarks":      append([]seam.BrowserBookmark(nil), b.bookmarks...),
-		"answers":        append([]seam.BrowserAnswerReference(nil), b.answers...),
+	state := seam.BrowserStateEvent{
+		InputOwner: owner,
+		Attached:   b.attached, TargetID: b.targetID, Generation: b.generation,
+		URL: b.url, Title: b.title, Loading: b.loading,
+		CanGoBack: b.canGoBack, CanGoForward: b.canGoForward,
+		Observation: b.observationLocked(), Navigation: b.lastNavigation,
+		KeyboardShortcut: b.lastKeyboard,
+		SourceProgress:   b.sourceProgressLocked(),
+		Tabs:             b.tabSnapshotsLocked(), ActiveTabID: b.activeTabID,
+		HistoryStatus: b.historyStatus,
+		History:       append([]seam.BrowserHistoryEntry(nil), b.history...),
+		Bookmarks:     append([]seam.BrowserBookmark(nil), b.bookmarks...),
+		Answers:       append([]seam.BrowserAnswerReference(nil), b.answers...),
 	}
-	b.addChromeState(state)
+	b.addChromeState(&state)
 	stateError := b.stateError
 	if stateError == "" {
 		if tab := b.activeTabLocked(); tab != nil {
@@ -181,10 +181,10 @@ func (b *browserWiring) postState() {
 		}
 	}
 	if stateError != "" {
-		state["error"] = stateError
+		state.Error = stateError
 	}
 	if !b.attached && b.reason != "" {
-		state["reason"] = b.reason
+		state.Reason = b.reason
 	}
 	b.mu.Unlock()
 	if err := b.router.PostBrowserState(state); err != nil {

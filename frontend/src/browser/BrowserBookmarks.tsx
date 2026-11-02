@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
-import type { BrowserBookmarkPayload } from '../bridge/schemas';
+import type { BrowserBookmark } from './browserClient';
 import type { BrowserControlAction, BrowserControlOptions } from './browserSchemas';
 import './BrowserPanels.css';
 
 export interface BrowserBookmarksProps {
-  readonly bookmarks: readonly BrowserBookmarkPayload[];
+  readonly bookmarks: readonly BrowserBookmark[];
   readonly disabled: boolean;
   readonly onClose: () => void;
   readonly onAction: (action: BrowserControlAction, url?: string, options?: BrowserControlOptions) => void;
