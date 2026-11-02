@@ -94,7 +94,8 @@ func (a *Adapter) toolDefinitions(req seam.DispatchRequest) ([]seam.ToolDefiniti
 	case req.Purpose == "context_compaction":
 		return nil, nil
 	case req.HostTools != nil:
-		definitions = append(definitions, req.HostTools.Definitions...)
+		advertised, _ := req.HostTools.Advertised(false)
+		definitions = append(definitions, advertised...)
 	case a.definitions != nil:
 		definitions = append(definitions, a.definitions()...)
 	}

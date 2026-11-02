@@ -24,6 +24,10 @@ const (
 	ContentBlockResource     ContentBlockType = "resource"
 	ContentBlockResourceLink ContentBlockType = "resource_link"
 	ContentBlockOpaque       ContentBlockType = "opaque"
+	// ContentBlockToolReference names a deferred tool a tool_search result
+	// loaded (Text is the exact tool name). Anthropic expands it natively;
+	// other routes render it as text and advertise the definition next round.
+	ContentBlockToolReference ContentBlockType = "tool_reference"
 )
 
 // TextContent builds single-block text content so every leaf composes the

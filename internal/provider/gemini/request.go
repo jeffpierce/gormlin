@@ -153,7 +153,7 @@ func buildRequest(req seam.DispatchRequest, fallback func() []seam.ToolDefinitio
 	if req.Purpose == "context_compaction" {
 		definitions = nil
 	} else if req.HostTools != nil {
-		definitions = req.HostTools.Definitions
+		definitions, _ = req.HostTools.Advertised(false)
 	} else if fallback != nil {
 		definitions = fallback()
 	}

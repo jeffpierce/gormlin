@@ -23,8 +23,15 @@ func applyPromptCache(body *apiRequest) {
 	}
 	if staticSystem >= 0 {
 		body.System[staticSystem].CacheControl = ephemeralCacheControl()
-	} else if len(body.Tools) > 0 {
-		body.Tools[len(body.Tools)-1].CacheControl = ephemeralCacheControl()
+	} else {
+		// A deferred tool cannot carry cache_control (API 400); the breakpoint
+		// goes on the last tool that loads up front.
+		for i := len(body.Tools) - 1; i >= 0; i-- {
+			if !body.Tools[i].DeferLoading {
+				body.Tools[i].CacheControl = ephemeralCacheControl()
+				break
+			}
+		}
 	}
 
 	// The final message writes a new history prefix. The preceding user turn

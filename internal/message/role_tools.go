@@ -58,5 +58,6 @@ func (a *Authority) admitRestoredRole(ctx context.Context, job *dispatchJob) err
 		return fmt.Errorf("message: restored operation role tools: %s", typed.Message)
 	}
 	job.admitted, job.hostDefinitions = admitted, defs
+	job.toolLoad = a.newToolLoad(job.op, defs)
 	return nil
 }
