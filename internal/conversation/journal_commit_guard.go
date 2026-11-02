@@ -1,9 +1,7 @@
 package conversation
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -36,22 +34,6 @@ func validateDispatchCommit(ctx context.Context, req CommitRequest) error {
 		if active.OperationID != req.OperationID && active.OperationID != req.RecoverySourceOperationID {
 			return journalError(seam.CodeConversationBusy, "commit_owned_by_sibling", "Another accepted operation owns this conversation.")
 		}
-	}
-	in, ok := dispatchIntentFor(req.OperationID)
-	if !ok {
-		return nil
-	}
-	var original seam.SendCommand
-	if err := json.Unmarshal([]byte(in.CommandJSON), &original); err != nil {
-		return err
-	}
-	input, err := json.Marshal(original.Input)
-	if err != nil {
-		return err
-	}
-	if original.ConversationID != seam.OpaqueID(req.ConversationID) || original.CommandID != seam.OpaqueID(req.CommandID) ||
-		original.ExpectedConversationGeneration != int(req.ExpectedGeneration) || !bytes.Equal(input, req.UserMessage.Content) {
-		return journalError(seam.CodeConversationActionConflict, "accepted_input_changed", "Commit does not match the immutable accepted input and coordinates.")
 	}
 	return nil
 }

@@ -75,7 +75,7 @@ func (a *Authority) RestorePolicyPark(ctx context.Context, operationID, parkID s
 	a.mu.Unlock()
 	close(job.ready)
 	a.logWith(operationID, job.op.traceID).Info("message: policy continuation restored",
-		"park_id", parkID, "claim_id", claim.ClaimID, "phase", claim.Checkpoint.Phase,
+		"park_id", parkID, "phase", claim.Checkpoint.Phase,
 		"stream_id", state.Stream.StreamID, "next_sequence", runtime.NextStreamSequence,
 		"accepted_reemitted", false, "provider_dispatch_attempted", false)
 	return nil

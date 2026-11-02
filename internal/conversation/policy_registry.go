@@ -20,7 +20,6 @@ type policyHold struct {
 	checkpoint                             seam.PolicyParkCheckpoint
 	owner                                  policyParkOwner
 	usage                                  seam.UsageAttemptView
-	claimRevision                          uint64
 	claim                                  *seam.SurfaceEndpoint
 	command                                *seam.SendCommand
 	accepted                               *seam.Accepted

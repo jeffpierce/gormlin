@@ -52,9 +52,6 @@ func (p *JobResultPublisher) PublishJobResult(ctx context.Context, resultID seam
 	if err != nil {
 		return out, err
 	}
-	if err := validateJobResultSource(record.Result, qualified, parent); err != nil {
-		return out, err
-	}
 	current, err := readCoordinate(ctx, parent.Conversation.ConversationID)
 	if err != nil {
 		return out, err

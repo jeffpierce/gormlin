@@ -133,15 +133,6 @@ func (s *Store) qualifyJobActor(ctx context.Context, input seam.JobControlActor)
 	return out, nil
 }
 
-func validateJobResultSource(result seam.JobTerminalResult, producer seam.JobProducer, parent seam.JobParent) error {
-	if result.SchemaVersion != seam.JobTerminalResultSchema || result.Source.JobID == "" || result.Source.JobAttemptID == "" ||
-		result.WaiterID == "" || result.Parent.OperationID == "" ||
-		result.Outcome == "" || result.ReasonCode == "" || result.ObservedAt.IsZero() {
-		return admissionProtocol("job_result_shape", "The terminal job result is incomplete.")
-	}
-	return nil
-}
-
 func jobResultInput(result seam.JobTerminalResult) (seam.Content, error) {
 	raw, err := json.Marshal(struct {
 		SchemaVersion string                 `json:"schema_version"`
