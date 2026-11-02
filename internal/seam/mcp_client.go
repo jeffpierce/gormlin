@@ -20,6 +20,16 @@ type MCPServerConfig struct {
 	EnvironmentFrom        map[string]string `json:"environment_from,omitempty"`
 	HeaderEnvironment      map[string]string `json:"header_environment,omitempty"`
 	BearerTokenEnvironment string            `json:"bearer_token_environment,omitempty"`
+	// Sandbox is how a stdio server's process is confined; nil is SandboxOS.
+	Sandbox *MCPSandbox `json:"sandbox,omitempty"`
+}
+
+// MCPSandbox is a stdio server's sandbox choice. SandboxOS lifts the write
+// limit (the server keeps its own state) and keeps the data root unreadable.
+type MCPSandbox struct {
+	Mode SandboxMode `json:"mode"`
+	// Image is the container image; required for SandboxContainer.
+	Image string `json:"image,omitempty"`
 }
 
 // MCPServerView never returns literal environment values. Environment is nil

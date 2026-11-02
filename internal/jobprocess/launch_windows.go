@@ -10,6 +10,7 @@ import (
 	"unsafe"
 
 	"github.com/jeffpierce/gormlin/internal/hostprocess"
+	"github.com/jeffpierce/gormlin/internal/sandbox"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"golang.org/x/sys/windows"
 )
@@ -26,6 +27,15 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 	owner, err := hostprocess.Current(ctx)
 	if err != nil {
 		return nil, failure("machine_identity", err)
+	}
+	// A declared confinement creates the child with the sandbox token; the
+	// child and everything it starts keep that token.
+	var token windows.Token
+	if spec.Confinement != "" {
+		if token, err = sandbox.ChildToken(spec.Confinement); err != nil {
+			return nil, failure("sandbox_token", err)
+		}
+		defer token.Close()
 	}
 	job, err := createJob()
 	if err != nil {
@@ -67,9 +77,12 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 	// do the same, but CreateProcess refuses it with ERROR_ACCESS_DENIED for an
 	// App Execution Alias such as a Microsoft Store pwsh.
 	var pi windows.ProcessInformation
-	err = windows.CreateProcess(prepared.app, prepared.command, nil, nil, true,
-		windows.CREATE_NO_WINDOW|windows.EXTENDED_STARTUPINFO_PRESENT|windows.CREATE_UNICODE_ENVIRONMENT|windows.CREATE_SUSPENDED,
-		&prepared.env[0], prepared.dir, &si.StartupInfo, &pi)
+	flags := uint32(windows.CREATE_NO_WINDOW | windows.EXTENDED_STARTUPINFO_PRESENT | windows.CREATE_UNICODE_ENVIRONMENT | windows.CREATE_SUSPENDED)
+	if token != 0 {
+		err = windows.CreateProcessAsUser(token, prepared.app, prepared.command, nil, nil, true, flags, &prepared.env[0], prepared.dir, &si.StartupInfo, &pi)
+	} else {
+		err = windows.CreateProcess(prepared.app, prepared.command, nil, nil, true, flags, &prepared.env[0], prepared.dir, &si.StartupInfo, &pi)
+	}
 	runtime.KeepAlive(prepared)
 	runtime.KeepAlive(handles)
 	if err != nil {
@@ -98,7 +111,8 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 	io.closeChildEnds()
 	p := newProcess(job, pi.Process, id, io, sink, l.log)
 	l.log.Info("job process created", "module", "jobs", "pid", id.PID, "creation_token", id.CreationToken,
-		"containment", "suspended_job_assign", "kill_on_close", true, "elapsed_ms", time.Since(started).Milliseconds())
+		"containment", "suspended_job_assign", "kill_on_close", true, "confinement", string(spec.Confinement),
+		"elapsed_ms", time.Since(started).Milliseconds())
 	if identityErr != nil {
 		return p, failure("root_identity_after_creation", identityErr)
 	}

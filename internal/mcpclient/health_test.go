@@ -20,7 +20,7 @@ func TestHTTPAuthenticationFailuresHaveOperatorFacingStatus(t *testing.T) {
 			}))
 			defer server.Close()
 
-			manager := NewManager(context.Background(), nil)
+			manager := NewManager(context.Background(), nil, nil)
 			defer manager.Close()
 			config := seam.MCPServerConfig{Name: "auth-fixture", Enabled: true, Transport: "streamable-http", URL: server.URL}
 			if err := manager.ApplyConfig(context.Background(), []seam.MCPServerConfig{config}, 1); err == nil {

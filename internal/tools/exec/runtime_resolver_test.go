@@ -13,7 +13,7 @@ func TestPrepareResolvesDefaultRuntimeWithoutPinnedRevision(t *testing.T) {
 		id := defaultRuntimeID()
 		table.setResolved(id, Runtime{ID: id, Path: "default-shell", Source: SourceConfig, Argv: func(command string) []string { return []string{command} }})
 		return table, nil
-	}, nil)
+	}, nil, nil)
 	prepared, err := tool.Prepare(context.Background(), Params{Command: "echo hi", Workdir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)

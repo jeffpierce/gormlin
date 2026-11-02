@@ -1,7 +1,7 @@
 export type ExecutionMode = 'ordinary' | 'native_agent' | string;
 import type { PermissionTier, ResolvedPermissionTier } from './permissionTierProjection';
 import type { AccountPlanCreditPatch } from './planCreditWire';
-import type { SecurityConfig } from './securityWire';
+import type { MCPSandbox, SecurityConfig } from './securityWire';
 
 export interface RequestLimitScope {
   readonly account_id: string;
@@ -197,7 +197,7 @@ export interface MCPServerConfig {
   readonly name: string; readonly enabled: boolean; readonly transport: 'stdio' | 'streamable-http' | 'sse';
   readonly command?: string; readonly arguments?: readonly string[]; readonly working_directory?: string; readonly url?: string;
   readonly environment?: Readonly<Record<string, string>>; readonly environment_from?: Readonly<Record<string, string>>;
-  readonly header_environment?: Readonly<Record<string, string>>; readonly bearer_token_environment?: string;
+  readonly header_environment?: Readonly<Record<string, string>>; readonly bearer_token_environment?: string; readonly sandbox?: MCPSandbox;
 }
 export interface MCPServerView extends Omit<MCPServerConfig, 'environment'> { readonly environment_keys: readonly string[]; readonly url_redacted: boolean }
 export interface MCPServerPatch extends MCPServerConfig { readonly preserve_url?: boolean }

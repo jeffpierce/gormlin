@@ -36,7 +36,7 @@ func newExternalMCPClients(parent context.Context, authority *config.Authority, 
 	}
 	mcpclient.SetStdioContainer(mcpContainerMode(authority, log))
 	ctx, cancel := context.WithCancel(parent)
-	owner := &externalMCPClients{manager: mcpclient.NewManager(ctx, log), log: log,
+	owner := &externalMCPClients{manager: mcpclient.NewManager(ctx, log, newSandboxConfiner(authority, authority.Current().Config, log)), log: log,
 		ctx: ctx, cancel: cancel, wake: make(chan struct{}, 1), done: make(chan struct{})}
 	owner.unsubscribe = authority.SubscribeConsumer("external-mcp-clients", owner.accept)
 	go owner.run()

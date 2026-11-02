@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/jeffpierce/gormlin/internal/sandbox"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 	jobtools "github.com/jeffpierce/gormlin/internal/tools/jobs"
@@ -17,16 +18,19 @@ func backgroundUnavailable() error {
 
 // HandlerWithJobs shares command preparation and policy with foreground exec.
 // Background admission returns the authority's actual receipt, never an exit.
-func HandlerWithJobs(policy tools.Policy, table Table, envWhitelist []string, service seam.CommandJobs, retainers ...TextResultRetainer) tools.RichHandler {
-	return handlerWithTool(policy, New(table, envWhitelist), service, firstRetainer(retainers))
+func HandlerWithJobs(policy tools.Policy, table Table, envWhitelist []string, confiner *sandbox.Confiner, service seam.CommandJobs, retainers ...TextResultRetainer) tools.RichHandler {
+	tool := New(table, envWhitelist)
+	tool.confiner = confiner
+	return handlerWithTool(policy, tool, service, firstRetainer(retainers))
 }
 
 // HandlerWithRuntimeResolver resolves the runtime table from the live
 // configuration on every call.
 //
-// containers is the sandbox mode switch; nil runs every agent on the host.
-func HandlerWithRuntimeResolver(policy tools.Policy, resolve RuntimeTableResolver, envWhitelist []string, containers *ContainerMode, service seam.CommandJobs, retainers ...TextResultRetainer) tools.RichHandler {
-	return handlerWithTool(policy, NewWithRuntimeResolver(resolve, envWhitelist).WithContainerMode(containers), service, firstRetainer(retainers))
+// confiner is the OS sandbox every host-run child goes through; containers is
+// the container mode switch, nil when no agent can be set to container mode.
+func HandlerWithRuntimeResolver(policy tools.Policy, resolve RuntimeTableResolver, envWhitelist []string, confiner *sandbox.Confiner, containers *ContainerMode, service seam.CommandJobs, retainers ...TextResultRetainer) tools.RichHandler {
+	return handlerWithTool(policy, NewWithRuntimeResolver(resolve, envWhitelist, confiner).WithContainerMode(containers), service, firstRetainer(retainers))
 }
 
 func firstRetainer(retainers []TextResultRetainer) TextResultRetainer {
@@ -64,6 +68,9 @@ func handlerWithTool(policy tools.Policy, tool *Tool, service seam.CommandJobs, 
 		prepared, err := tool.Prepare(ctx, p)
 		if err != nil {
 			return tools.ToolResult{}, err
+		}
+		if !p.Background && prepared.Release != nil {
+			defer prepared.Release()
 		}
 		var foreground seam.ForegroundCommandJobs
 		var foregroundProducer seam.JobProducer
@@ -138,7 +145,7 @@ func startBackground(ctx context.Context, service seam.CommandJobs, producer sea
 	intent := seam.JobStartIntent{Producer: producer, Command: seam.JobCommand{
 		Command: p.Command, Args: append([]string(nil), p.Args...), Runtime: p.Runtime, Workdir: p.Workdir,
 		ResolvedRuntime: prepared.Runtime,
-		Executable:      prepared.Spec.Executable, Argv: append([]string(nil), prepared.Spec.Args...),
+		Executable:      prepared.Executable, Argv: append([]string(nil), prepared.Argv...),
 	}}
 	slog.DebugContext(ctx, "background command admission requested", "module", "jobs", "operation_id", producer.OperationID,
 		"tool_call_id", producer.ToolCallID, "conversation_id", producer.ConversationID, "config_revision", producer.ConfigRevision)

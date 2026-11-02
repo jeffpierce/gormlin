@@ -28,6 +28,7 @@ func cloneMCPServers(servers []seam.MCPServerConfig) []seam.MCPServerConfig {
 		out[i].Environment = cloneStringMap(server.Environment)
 		out[i].EnvironmentFrom = cloneStringMap(server.EnvironmentFrom)
 		out[i].HeaderEnvironment = cloneStringMap(server.HeaderEnvironment)
+		out[i].Sandbox = cloneMCPSandbox(server.Sandbox)
 	}
 	return out
 }
@@ -107,6 +108,9 @@ func applyMCPServersPatch(current []seam.MCPServerConfig, requested []seam.MCPSe
 	configs := make([]seam.MCPServerConfig, len(requested))
 	for i, patch := range requested {
 		configs[i] = patch.MCPServerConfig
+		if err := validateMCPSandbox(configs[i]); err != nil {
+			return nil, invalidPolicy(err.Error())
+		}
 		if patch.PreserveURL {
 			previous, ok := byName[patch.Name]
 			if !ok {

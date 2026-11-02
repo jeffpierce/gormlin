@@ -13,6 +13,9 @@ type JobProcessSpec struct {
 	Args       []string
 	Env        []string
 	Workdir    string
+	// Confinement is the OS confinement the launcher applies while it creates
+	// the child; empty means none. Only Windows confines this way.
+	Confinement ChildConfinement
 }
 
 type JobOutputSource string

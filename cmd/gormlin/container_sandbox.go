@@ -8,6 +8,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/config"
 	"github.com/jeffpierce/gormlin/internal/mcpclient"
+	"github.com/jeffpierce/gormlin/internal/sandbox"
 	"github.com/jeffpierce/gormlin/internal/sandbox/container"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	toolsexec "github.com/jeffpierce/gormlin/internal/tools/exec"
@@ -30,8 +31,9 @@ func sharedContainerManager(log *slog.Logger) *container.Manager {
 }
 
 // execContainerMode is the exec side of the sandbox mode switch, reading the
-// calling agent's Security.Sandboxes and Security.Egress entries live.
-func execContainerMode(authority *config.Authority, log *slog.Logger) *toolsexec.ContainerMode {
+// calling agent's Security.Sandboxes and Security.Egress entries live. The
+// sandbox choice is the confiner's, so container and OS mode agree on "*".
+func execContainerMode(authority *config.Authority, confiner *sandbox.Confiner, log *slog.Logger) *toolsexec.ContainerMode {
 	if authority == nil {
 		return nil
 	}
@@ -39,27 +41,21 @@ func execContainerMode(authority *config.Authority, log *slog.Logger) *toolsexec
 		Manager: sharedContainerManager(log),
 		Select: func(_ context.Context, agent string) (seam.AgentSandbox, seam.EgressMode) {
 			security := authority.Current().Config.Security
-			var sandbox seam.AgentSandbox
+			box := confiner.Sandbox(agent)
 			var egress seam.EgressMode
-			for _, entry := range security.Sandboxes {
-				if entry.Agent == agent {
-					sandbox = entry
-				}
-			}
 			for _, entry := range security.Egress {
 				if entry.Agent == agent {
 					egress = entry.Mode
 				}
 			}
-			return sandbox, egress
+			return box, egress
 		},
 	}
 }
 
-// mcpContainerMode runs a stdio MCP server in a container when Security.Sandboxes
-// has an entry for the agent id "mcp:<server name>" in SandboxContainer mode.
-// MCP servers are shared by agents, so the entry names the server. The mount
-// is the server's working_directory.
+// mcpContainerMode runs a stdio MCP server in a container when the server's
+// own sandbox field is SandboxContainer. Its egress entry is still keyed
+// "mcp:<server name>". The mount is the server's working_directory.
 func mcpContainerMode(authority *config.Authority, log *slog.Logger) *mcpclient.StdioContainer {
 	if authority == nil {
 		return nil
@@ -67,17 +63,12 @@ func mcpContainerMode(authority *config.Authority, log *slog.Logger) *mcpclient.
 	return &mcpclient.StdioContainer{
 		Manager: sharedContainerManager(log),
 		Select: func(_ context.Context, cfg seam.MCPServerConfig) (container.Request, bool, error) {
-			security := authority.Current().Config.Security
 			var req container.Request
-			selected := false
-			for _, entry := range security.Sandboxes {
-				if entry.Agent == "mcp:"+cfg.Name && entry.Mode == seam.SandboxContainer {
-					req.Sandbox, selected = entry, true
-				}
-			}
-			if !selected {
+			if cfg.Sandbox == nil || cfg.Sandbox.Mode != seam.SandboxContainer {
 				return req, false, nil
 			}
+			req.Sandbox = seam.AgentSandbox{Agent: "mcp:" + cfg.Name, Mode: cfg.Sandbox.Mode, Image: cfg.Sandbox.Image}
+			security := authority.Current().Config.Security
 			for _, entry := range security.Egress {
 				if entry.Agent == "mcp:"+cfg.Name {
 					req.Egress = entry.Mode

@@ -11,6 +11,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/procspawn"
+	"github.com/jeffpierce/gormlin/internal/sandbox"
 	"github.com/jeffpierce/gormlin/internal/seam"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
@@ -63,6 +64,9 @@ type Tool struct {
 	resolveTable RuntimeTableResolver
 	envWhitelist []string
 	containers   *ContainerMode
+	// confiner sandboxes every child; nil only for Gormlin's own host-run
+	// commands (the Claude Code installer), never for an agent's.
+	confiner *sandbox.Confiner
 }
 
 // RuntimeTableResolver returns the runtime table for the live configuration:
@@ -79,8 +83,8 @@ func New(table Table, envWhitelist []string) *Tool {
 
 // NewWithRuntimeResolver is the production constructor: the table comes from
 // the resolver on every call, so operator config edits apply to the next call.
-func NewWithRuntimeResolver(resolve RuntimeTableResolver, envWhitelist []string) *Tool {
-	return &Tool{resolveTable: resolve, envWhitelist: envWhitelist}
+func NewWithRuntimeResolver(resolve RuntimeTableResolver, envWhitelist []string, confiner *sandbox.Confiner) *Tool {
+	return &Tool{resolveTable: resolve, envWhitelist: envWhitelist, confiner: confiner}
 }
 
 // WithContainerMode returns the tool with the container sandbox switch set.
@@ -128,6 +132,9 @@ func (t *Tool) Run(ctx context.Context, p Params) (Result, error) {
 		return Result{}, err
 	}
 
+	if prepared.Release != nil {
+		defer prepared.Release()
+	}
 	return t.runPrepared(ctx, p, prepared)
 }
 
@@ -152,6 +159,11 @@ func (t *Tool) runPrepared(ctx context.Context, p Params, prepared Prepared) (Re
 	cmd.Dir = prepared.Spec.Workdir
 	cmd.Env = prepared.Spec.Env
 	configureProcessTree(cmd)
+	closeToken, err := confineCommand(cmd, prepared.Spec.Confinement)
+	if err != nil {
+		return Result{}, err
+	}
+	defer closeToken()
 	if launch := prepared.Container; launch != nil {
 		// Killing the runtime CLI does not stop the container; kill it first.
 		defer launch.Release()

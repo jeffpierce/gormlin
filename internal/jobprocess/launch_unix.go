@@ -28,6 +28,11 @@ func (l *Launcher) Start(ctx context.Context, spec seam.JobProcessSpec, sink sea
 			return nil, failure("environment", errors.New("environment contains NUL"))
 		}
 	}
+	// Here the sandbox wraps the executable; a declared token confinement
+	// cannot be honored, so the child is refused rather than run unconfined.
+	if spec.Confinement != "" {
+		return nil, failure("sandbox_token", errors.New("confinement "+string(spec.Confinement)+" applies only on Windows"))
+	}
 	path, err := executablePath(spec.Executable, spec.Env, spec.Workdir)
 	if err != nil {
 		return nil, failure("executable_resolution", err)

@@ -67,7 +67,7 @@ func TestBackgroundAdmissionAndJobsControlWire(t *testing.T) {
 	service, policy := &capturedService{}, &capturingPolicy{}
 	ctx := acceptedContext("local-gui")
 	call := tools.ToolCall{ID: "start-call", Arguments: json.RawMessage(`{"command":"synthetic-executable","args":["argument-body"],"runtime":"ignored-direct-runtime","workdir":"C:/synthetic","background":true}`)}
-	result, err := exectool.HandlerWithJobs(policy, exectool.Table{}, nil, service)(ctx, call)
+	result, err := exectool.HandlerWithJobs(policy, exectool.Table{}, nil, nil, service)(ctx, call)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +142,7 @@ func TestBackgroundGuardsDoNotCallAuthority(t *testing.T) {
 			if tc.missingService {
 				port = nil
 			}
-			_, err := exectool.HandlerWithJobs(&capturingPolicy{}, exectool.Table{}, nil, port)(tc.ctx, tools.ToolCall{ID: "call", Arguments: json.RawMessage(tc.raw)})
+			_, err := exectool.HandlerWithJobs(&capturingPolicy{}, exectool.Table{}, nil, nil, port)(tc.ctx, tools.ToolCall{ID: "call", Arguments: json.RawMessage(tc.raw)})
 			var typed *jobtools.Error
 			if !errors.As(err, &typed) || typed.Code != tc.code || service.starts != 0 {
 				t.Fatalf("guard mismatch: %v; starts=%d", err, service.starts)

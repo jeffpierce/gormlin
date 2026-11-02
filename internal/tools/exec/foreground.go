@@ -58,8 +58,8 @@ func runForeground(ctx context.Context, service seam.CommandJobs, policyService 
 	}
 	intent := seam.JobStartIntent{Producer: producer, Command: seam.JobCommand{
 		Command: p.Command, Args: append([]string(nil), p.Args...), Runtime: p.Runtime, Workdir: p.Workdir,
-		ResolvedRuntime: prepared.Runtime, Executable: prepared.Spec.Executable,
-		Argv: append([]string(nil), prepared.Spec.Args...),
+		ResolvedRuntime: prepared.Runtime, Executable: prepared.Executable,
+		Argv: append([]string(nil), prepared.Argv...),
 	}}
 	foreground := seam.JobForegroundIntent{Parent: parent, ExecutionDeadline: deadline,
 		ExecutionTimeout: timeout, ParentDeadline: parentDeadline}
