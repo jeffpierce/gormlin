@@ -45,6 +45,9 @@ type DispatchRequest struct {
 	// GoalInstructions is host-authored from the immutable accepted goal
 	// snapshot. Inbox text and tool JSON cannot supply or replace it.
 	GoalInstructions string `json:"-"`
+	// SkillsIndex is the host-built name and description list of the skills
+	// captured for this operation; bodies stay on demand through the skill tool.
+	SkillsIndex string `json:"-"`
 	// RelatedGoalContext is a host-read informational projection for the exact
 	// accepted conversation. It grants no execution or lifecycle authority.
 	RelatedGoalContext []GoalReferenceContext `json:"-"`
