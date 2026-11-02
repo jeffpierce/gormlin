@@ -1,9 +1,9 @@
 import { Schema } from './schemas';
-import { conversationContinuityRequests } from './conversationContinuityRequests';
+import { conversationContinuityRequests } from './conversationContinuityClient';
 import { conversationInboxRequests } from './conversationInboxRequests';
-import { conversationNoticeRequests } from './conversationNoticeRequests';
-import { conversationBranchRequests } from './conversationBranchRequests';
-import { conversationArchiveRequests } from './conversationArchiveRequests';
+import { conversationNoticeRequests } from './conversationNoticeClient';
+import { conversationBranchRequests } from './conversationBranchClient';
+import { conversationArchiveRequests } from './conversationArchiveClient';
 import { agentLifecycleRequests } from './agentLifecycleRequests';
 import type {
   ConversationAckRequest,

@@ -2,6 +2,23 @@ package seam
 
 import "context"
 
+// Schema names for the archive surface; the bridge routes them.
+const (
+	SchemaConversationArchive   = "gormlin.conversation.archive.v1"
+	SchemaConversationUnarchive = "gormlin.conversation.unarchive.v1"
+	SchemaConversationDelete    = "gormlin.conversation.delete.v1"
+	SchemaConversationArchived  = "gormlin.conversation.archived.v1"
+)
+
+// ArchiveAction is what an archive-surface command did.
+type ArchiveAction string
+
+const (
+	ArchiveActionArchive   ArchiveAction = "archive"
+	ArchiveActionUnarchive ArchiveAction = "unarchive"
+	ArchiveActionDelete    ArchiveAction = "delete"
+)
+
 // ConversationArchiveCommand names one conversation to archive, unarchive or
 // delete. By is who asked: "operator" from the window, the agent id from a tool.
 type ConversationArchiveCommand struct {
@@ -22,10 +39,10 @@ type ArchivedConversation struct {
 
 // ConversationArchiveReply is what an archive, unarchive or delete did.
 type ConversationArchiveReply struct {
-	ConversationID OpaqueID `json:"conversation_id"`
-	Action         string   `json:"action"`
-	Title          string   `json:"title"`
-	Kind           string   `json:"kind"`
+	ConversationID OpaqueID      `json:"conversation_id"`
+	Action         ArchiveAction `json:"action"`
+	Title          string        `json:"title"`
+	Kind           string        `json:"kind"`
 }
 
 // ArchivedConversationList is the archive folder read on demand.

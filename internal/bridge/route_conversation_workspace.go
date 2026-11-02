@@ -11,7 +11,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-const SchemaConversationWorkspace = "gormlin.conversation.workspace.v1"
+const SchemaConversationWorkspace = seam.SchemaConversationWorkspace
 
 func init() {
 	for _, kind := range []Kind{KindQuery, KindCommand, KindReply} {
@@ -25,14 +25,11 @@ func (r *Router) routeConversationWorkspace(env Envelope, deps Deps, log *slog.L
 		r.replyError(env, seam.CodeRouteUnavailable, "Conversation repository settings are unavailable.", log)
 		return
 	}
-	var request struct {
-		Action string `json:"action"`
-		seam.SetConversationWorkspaceCommand
-	}
+	var request seam.ConversationWorkspaceRequest
 	decoder := json.NewDecoder(bytes.NewReader(env.Payload))
 	decoder.DisallowUnknownFields()
 	if len(env.Payload) > 64<<10 || decoder.Decode(&request) != nil || decoder.Decode(&struct{}{}) != io.EOF ||
-		(env.Kind == KindQuery && request.Action != "read") || (env.Kind == KindCommand && request.Action != "set") {
+		(env.Kind == KindQuery && request.Action != seam.WorkspaceActionRead) || (env.Kind == KindCommand && request.Action != seam.WorkspaceActionSet) {
 		r.replyError(env, seam.CodeProtocolUnqualified, "Conversation repository settings require a qualified read or set action.", log)
 		return
 	}
@@ -46,7 +43,7 @@ func (r *Router) routeConversationWorkspace(env Envelope, deps Deps, log *slog.L
 		defer cancel()
 		var result any
 		var err error
-		if request.Action == "read" {
+		if request.Action == seam.WorkspaceActionRead {
 			_, err = deps.Conversations.ValidateAttachment(ctx, seam.AttachmentCoordinate{
 				Endpoint: request.Endpoint, AttachmentID: request.AttachmentID,
 				ConversationID: request.ConversationID,
@@ -54,19 +51,19 @@ func (r *Router) routeConversationWorkspace(env Envelope, deps Deps, log *slog.L
 			if err == nil {
 				var value seam.ConversationWorkspace
 				value, err = store.ReadConversationWorkspace(ctx, request.ConversationID)
-				result = map[string]any{"schema_version": SchemaConversationWorkspace, "workspace": value}
+				result = seam.ConversationWorkspaceReadReply{SchemaVersion: SchemaConversationWorkspace, Workspace: value}
 			}
 		} else {
 			var receipt seam.ConversationMutation
 			receipt, err = store.SetConversationWorkspace(ctx, request.SetConversationWorkspaceCommand)
-			result = map[string]any{"schema_version": SchemaConversationWorkspace, "command_id": receipt.CommandID,
-				"receipt_id": receipt.ReceiptID, "workspace": receipt.Workspace}
+			result = seam.ConversationWorkspaceSetReply{SchemaVersion: SchemaConversationWorkspace, CommandID: receipt.CommandID,
+				ReceiptID: receipt.ReceiptID, Workspace: receipt.Workspace}
 		}
 		if err != nil {
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, err.Error(), log)
 			return
 		}
-		kind, payload := Outbound(KindReply, SchemaConversationWorkspace, env.CorrelationID, result)
+		kind, payload := OutboundWire(KindReply, SchemaConversationWorkspace, env.CorrelationID, result)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {

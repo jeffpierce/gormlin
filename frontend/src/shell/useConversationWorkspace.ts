@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { ConversationWorkspace, WorkspaceCommand, WorkspaceScope } from '../bridge/conversationWorkspaceRequests';
+import type { WorkspaceCommand, WorkspaceScope } from '../bridge/conversationWorkspaceClient';
+import type { ConversationWorkspace } from '../bridge/generated/conversationWorkspace.gen';
 import type { WorkspaceSnapshot } from '../bridge/onboardingWorkspaceRequests';
 import { typedErrorOf } from './transcriptModel';
 

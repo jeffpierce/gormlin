@@ -1,7 +1,7 @@
 import type { ConversationController } from './conversationControllerState';
 import { mergeChronologyGroups } from './conversationFrameChronology';
 import { outcomeRow, typedErrorRow, type ShellMessage } from './transcriptModel';
-import type { ConversationNotice } from '../bridge/conversationNoticeRequests';
+import type { ConversationNotice } from '../bridge/generated/conversationNotice.gen';
 
 function noticeKey(notice: ConversationNotice): string { return JSON.stringify([notice.code, notice.message, notice.anchor_operation_id || '']); }
 export function noticeFromRow(item: ConversationController, row: ShellMessage): ConversationNotice | null {

@@ -11,9 +11,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-const SchemaConversationSelection = "gormlin.conversation.selection.v1"
-const SchemaAgentRoute = "gormlin.conversation.agent-route.v1"
-const SchemaConversationWindowState = "gormlin.conversation.window-state.v1"
+const SchemaConversationSelection = seam.SchemaConversationSelection
+const SchemaAgentRoute = seam.SchemaAgentRoute
+const SchemaConversationWindowState = seam.SchemaConversationWindowState
 
 func init() {
 	for _, schema := range []string{SchemaConversationSelection, SchemaAgentRoute, SchemaConversationWindowState} {
@@ -50,7 +50,7 @@ func (r *Router) routeAgentContinuity(env Envelope, deps Deps, log *slog.Logger)
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, err.Error(), log)
 			return
 		}
-		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, body)
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, body)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {
@@ -69,14 +69,14 @@ func continuityRequest(ctx context.Context, env Envelope, deps Deps) (any, error
 				return nil, err
 			}
 			state, err := store.ReadWindowConversationState(ctx, *deps.Endpoint)
-			return map[string]any{"schema_version": env.SchemaVersion, "window_state": state}, err
+			return seam.WindowConversationStateReply{SchemaVersion: env.SchemaVersion, WindowState: state}, err
 		}
 		var command seam.WindowConversationStateCommand
 		if err := continuityDecode(env, &command); err != nil {
 			return nil, err
 		}
 		receipt, err := store.SetWindowConversationState(ctx, *deps.Endpoint, command)
-		return map[string]any{"schema_version": env.SchemaVersion, "window_state": receipt.State}, err
+		return seam.WindowConversationStateReply{SchemaVersion: env.SchemaVersion, WindowState: receipt.State}, err
 	}
 	if env.SchemaVersion == SchemaConversationSelection {
 		store, ok := deps.Conversations.(seam.ConversationSelectionStore)
@@ -88,7 +88,7 @@ func continuityRequest(ctx context.Context, env Envelope, deps Deps) (any, error
 				return nil, err
 			}
 			selection, err := store.ReadConversationSelection(ctx, *deps.Endpoint)
-			return map[string]any{"schema_version": env.SchemaVersion, "selection": selection}, err
+			return seam.ConversationSelectionReply{SchemaVersion: env.SchemaVersion, Selection: selection}, err
 		}
 		var command seam.ConversationSelectionCommand
 		if err := continuityDecode(env, &command); err != nil {
@@ -96,21 +96,19 @@ func continuityRequest(ctx context.Context, env Envelope, deps Deps) (any, error
 		}
 		command.Endpoint = *deps.Endpoint
 		receipt, err := store.SetConversationSelection(ctx, command)
-		return map[string]any{"schema_version": env.SchemaVersion, "selection": receipt.Selection}, err
+		return seam.ConversationSelectionReply{SchemaVersion: env.SchemaVersion, Selection: receipt.Selection}, err
 	}
 	store, ok := deps.Conversations.(seam.AgentRouteStore)
 	if !ok {
 		return nil, seam.TypedError{Code: seam.CodeRouteUnavailable, Message: "Standing-agent destinations are unavailable."}
 	}
 	if env.Kind == KindQuery {
-		var query struct {
-			StandingAgentID seam.OpaqueID `json:"standing_agent_id"`
-		}
+		var query seam.AgentRouteQuery
 		if err := continuityDecode(env, &query); err != nil {
 			return nil, err
 		}
 		route, err := store.ReadAgentRoute(ctx, query.StandingAgentID)
-		return map[string]any{"schema_version": env.SchemaVersion, "agent_route": route}, err
+		return seam.AgentRouteReadReply{SchemaVersion: env.SchemaVersion, AgentRoute: route}, err
 	}
 	var command seam.SelectAgentRouteCommand
 	if err := continuityDecode(env, &command); err != nil {
@@ -118,5 +116,5 @@ func continuityRequest(ctx context.Context, env Envelope, deps Deps) (any, error
 	}
 	command.Endpoint = *deps.Endpoint
 	receipt, err := store.SelectAgentRoute(ctx, command)
-	return map[string]any{"schema_version": env.SchemaVersion, "command_id": receipt.CommandID, "receipt_id": receipt.ReceiptID, "agent_route": receipt.AgentRoute}, err
+	return seam.AgentRouteSelectReply{SchemaVersion: env.SchemaVersion, CommandID: receipt.CommandID, ReceiptID: receipt.ReceiptID, AgentRoute: receipt.AgentRoute}, err
 }

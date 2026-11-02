@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { TurnRoute } from '../bridge/turnRouteRequests';
+import type { TurnRoute } from '../bridge/generated/turnRoute.gen';
 import type { TranscriptMessage } from './Transcript';
 
 /**

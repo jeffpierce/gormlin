@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { WorkspaceScope } from '../bridge/conversationWorkspaceRequests';
+import type { WorkspaceScope } from '../bridge/conversationWorkspaceClient';
 import { Modal } from '../primitives/modal/Modal';
 import { StatusIndicator } from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';

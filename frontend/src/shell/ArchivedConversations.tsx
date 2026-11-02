@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import type { ArchivedConversation } from '../bridge/conversationArchiveRequests';
+import type { ArchivedConversation } from '../bridge/generated/conversationArchive.gen';
 import type { ConversationArchiveActions } from './useConversationArchive';
 import { DeleteWithConfirm, failureText } from './ConversationRowActions';
 import './ConversationRowActions.css';

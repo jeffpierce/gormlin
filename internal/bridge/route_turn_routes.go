@@ -51,7 +51,7 @@ func (r *Router) routeTurnRoutes(env Envelope, deps Deps, log *slog.Logger) {
 		log.Debug("turn route read", "module", "usage", "conversation_id", request.ConversationID,
 			"requested", len(request.OperationIDs), "found", len(turns), "duration_ms", time.Since(started).Milliseconds())
 		reply := seam.TurnRouteReply{SchemaVersion: seam.SchemaConversationTurnRoutes, ConversationID: request.ConversationID, Turns: turns}
-		kind, payload := Outbound(KindReply, seam.SchemaConversationTurnRoutes, env.CorrelationID, reply)
+		kind, payload := OutboundWire(KindReply, seam.SchemaConversationTurnRoutes, env.CorrelationID, reply)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !accepted {

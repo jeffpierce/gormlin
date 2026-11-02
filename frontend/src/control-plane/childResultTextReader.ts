@@ -1,7 +1,7 @@
 import { childResultFinalReportContent } from '../bridge/childResultFinalReport';
 import { resultBlocks } from '../shell/transcriptToolResultParsing';
 import type { ToolResultBlock } from '../shell/transcriptToolResultTypes';
-import type { ChildResultObservation } from '../bridge/childResultWire';
+import type { ChildResultObservation } from '../bridge/generated/childResult.gen';
 import type { DAGConversationCoordinate, DAGResultRef } from '../bridge/dagWire';
 
 export interface ChildResultTextTarget { readonly result: DAGResultRef; readonly child: DAGConversationCoordinate }

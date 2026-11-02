@@ -11,10 +11,10 @@ import (
 // Archiving moves a conversation's transcript into transcripts/archive/;
 // delete removes the file. From the window these are always the operator's.
 const (
-	SchemaConversationArchive   = "gormlin.conversation.archive.v1"
-	SchemaConversationUnarchive = "gormlin.conversation.unarchive.v1"
-	SchemaConversationDelete    = "gormlin.conversation.delete.v1"
-	SchemaConversationArchived  = "gormlin.conversation.archived.v1"
+	SchemaConversationArchive   = seam.SchemaConversationArchive
+	SchemaConversationUnarchive = seam.SchemaConversationUnarchive
+	SchemaConversationDelete    = seam.SchemaConversationDelete
+	SchemaConversationArchived  = seam.SchemaConversationArchived
 )
 
 func init() {

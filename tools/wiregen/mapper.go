@@ -140,8 +140,9 @@ func (m *mapper) list(elem types.Type, where string) (string, error) {
 func constsOf(n *types.Named) []string {
 	scope := n.Obj().Pkg().Scope()
 	type entry struct {
-		pos int
-		val string
+		file string
+		off  int
+		val  string
 	}
 	var found []entry
 	for _, name := range scope.Names() {
@@ -149,9 +150,19 @@ func constsOf(n *types.Named) []string {
 		if !ok || !types.Identical(c.Type(), n) || c.Val().Kind() != constant.String {
 			continue
 		}
-		found = append(found, entry{int(c.Pos()), constant.StringVal(c.Val())})
+		if sourceFset == nil { // sequentially parsed callers (tests): Pos order is already stable
+			found = append(found, entry{"", int(c.Pos()), constant.StringVal(c.Val())})
+			continue
+		}
+		p := sourceFset.PositionFor(c.Pos(), false)
+		found = append(found, entry{p.Filename, p.Offset, constant.StringVal(c.Val())})
 	}
-	sort.Slice(found, func(i, j int) bool { return found[i].pos < found[j].pos })
+	sort.Slice(found, func(i, j int) bool {
+		if found[i].file != found[j].file {
+			return found[i].file < found[j].file
+		}
+		return found[i].off < found[j].off
+	})
 	out := make([]string, len(found))
 	for i, e := range found {
 		out[i] = e.val

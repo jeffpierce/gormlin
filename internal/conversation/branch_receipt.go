@@ -10,7 +10,7 @@ import (
 
 // branchRoute is the model the branch will run on and where it came from.
 type branchRoute struct {
-	source string
+	source seam.BranchModelChoiceSource
 	choice *seam.RouteModelIntent
 }
 

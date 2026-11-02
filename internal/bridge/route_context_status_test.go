@@ -17,7 +17,7 @@ func TestContextStatusProjectionContainsMetadataOnly(t *testing.T) {
 		PreparedSession: "secret-session-body", PreparedHandoff: "secret-handoff-body", Bootstrap: "secret-bootstrap-body",
 	}
 	projection := projectContextRollover(value)
-	encoded, err := json.Marshal(contextStatusReply{Rollover: projection, PredecessorRollover: projection})
+	encoded, err := json.Marshal(seam.ContextStatusReply{Rollover: projection, PredecessorRollover: projection})
 	if err != nil {
 		t.Fatal(err)
 	}
