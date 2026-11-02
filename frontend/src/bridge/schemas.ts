@@ -11,7 +11,7 @@ import type { OperationId, TraceId, CommandId, ConversationId, HeadId, ModelBind
 export type { OperationId, TraceId, CommandId, ConversationId, HeadId, ModelBindingId, CorrelationId } from './wireIds';
 import { Schema } from './schemaNames';
 import type { HostDiagnosticsReply, HostDiagnosticsRequest } from './hostDiagnosticsWire';
-import { ASK_USER } from './askUserWire';
+import { SchemaAskUserAnswer, SchemaAskUserPending } from './generated/askUser.gen';
 import { SchemaComputerUse } from './generated/computerUse.gen';
 import { SchemaMCPCatalog, SchemaMCPControl, SchemaMCPStatus } from './generated/mcpClient.gen';
 import { SchemaNativeOrphanAbandon, SchemaOrphanInspect, SchemaOrphanRelease } from './generated/orphanRecovery.gen';
@@ -246,7 +246,7 @@ export interface BridgeParseError {
   readonly received: unknown;
 }
 const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
-  ASK_USER.pending, ASK_USER.answer, SchemaPermissionGrants, SchemaPermissionRevoke, PLAN.state, PLAN.decide,
+  SchemaAskUserPending, SchemaAskUserAnswer, SchemaPermissionGrants, SchemaPermissionRevoke, PLAN.state, PLAN.decide,
   WEBMCP.state, WEBMCP.consentAnswer, WEBMCP.interactionAnswer, WEBMCP.grantForget,
   Schema.ReviewQuery,
   Schema.ReviewCommand,

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { AskUserAnswer, AskUserQuestion } from '../bridge/askUserWire';
+import type { AskUserAnswer, AskUserQuestion } from '../bridge/askUserClient';
 import { Modal } from '../primitives/modal/Modal';
 import './AskUserDialog.css';
 

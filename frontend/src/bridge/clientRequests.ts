@@ -1,4 +1,4 @@
-import { askUserRequests } from './askUserRequests';
+import { askUserRequests } from './askUserClient';
 import { securityRequests } from './securityClient';
 import { webmcpRequests } from './webmcpRequests';
 import { planRequests } from './planRequests';

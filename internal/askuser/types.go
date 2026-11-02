@@ -11,12 +11,28 @@ const (
 	MaxSuggestedAnswerChars   = 1024
 )
 
+// Schema names of the question routes. The bridge registers them; the
+// generated TypeScript wire layer exports the same strings.
 const (
-	OutcomeSelected    = "selected"
-	OutcomeTyped       = "typed"
-	OutcomeDismissed   = "dismissed"
-	OutcomeInterrupted = "interrupted"
+	SchemaAskUserPending = "gormlin.ask_user.pending.v1"
+	SchemaAskUserAnswer  = "gormlin.ask_user.answer.v1"
 )
+
+// Outcome is how a question ended. A page answer is selected, typed or
+// dismissed; interrupted is the host closing a question no one answered.
+type Outcome string
+
+const (
+	OutcomeSelected    Outcome = "selected"
+	OutcomeTyped       Outcome = "typed"
+	OutcomeDismissed   Outcome = "dismissed"
+	OutcomeInterrupted Outcome = "interrupted"
+)
+
+// PendingReply answers the pending-question read.
+type PendingReply struct {
+	Questions []Question `json:"questions"`
+}
 
 type Option struct {
 	Label       string `json:"label"`
@@ -56,7 +72,7 @@ type Question struct {
 type Answer struct {
 	QuestionID seam.OpaqueID `json:"question_id"`
 	CommandID  seam.OpaqueID `json:"command_id"`
-	Outcome    string        `json:"outcome"`
+	Outcome    Outcome       `json:"outcome"`
 	Selected   []int         `json:"selected,omitempty"`
 	Text       string        `json:"text,omitempty"`
 }
@@ -64,7 +80,7 @@ type Answer struct {
 type Reply struct {
 	QuestionID seam.OpaqueID `json:"question_id"`
 	CommandID  seam.OpaqueID `json:"command_id,omitempty"`
-	Outcome    string        `json:"outcome"`
+	Outcome    Outcome       `json:"outcome"`
 	Selected   []int         `json:"selected,omitempty"`
 	Labels     []string      `json:"labels,omitempty"`
 	Text       string        `json:"text,omitempty"`

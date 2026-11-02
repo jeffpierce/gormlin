@@ -13,8 +13,8 @@ import (
 )
 
 const (
-	SchemaAskUserPending = "gormlin.ask_user.pending.v1"
-	SchemaAskUserAnswer  = "gormlin.ask_user.answer.v1"
+	SchemaAskUserPending = askuser.SchemaAskUserPending
+	SchemaAskUserAnswer  = askuser.SchemaAskUserAnswer
 )
 
 func init() {
@@ -57,7 +57,7 @@ func (r *Router) routeAskUser(env Envelope, deps Deps, log *slog.Logger) {
 		defer cancel()
 		var reply any
 		if env.SchemaVersion == SchemaAskUserPending {
-			reply = map[string]any{"questions": deps.AskUser.Pending()}
+			reply = askuser.PendingReply{Questions: deps.AskUser.Pending()}
 		} else {
 			result, err := deps.AskUser.Answer(answer)
 			if err != nil {
@@ -68,7 +68,7 @@ func (r *Router) routeAskUser(env Envelope, deps Deps, log *slog.Logger) {
 			}
 			reply = result
 		}
-		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, reply)
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, reply)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {

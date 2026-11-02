@@ -37,5 +37,12 @@ func init() {
 			Schemas: []string{"SchemaUIEvent"},
 			Open:    []string{"OpaqueID"},
 		},
+		Surface{
+			Name:    "askUser",
+			Pkg:     "github.com/jeffpierce/gormlin/internal/askuser",
+			Roots:   []string{"PendingReply", "Answer", "Reply"},
+			Schemas: []string{"SchemaAskUserPending", "SchemaAskUserAnswer"},
+			Open:    []string{"OpaqueID"},
+		},
 	)
 }
