@@ -19,6 +19,11 @@ import (
 
 const outDir = "frontend/src/bridge/generated"
 
+// sourceFset is the file set the source importer parses into; constsOf orders
+// constants by file name and offset with it, because the importer parses files
+// concurrently and raw token.Pos order is not stable across runs.
+var sourceFset *token.FileSet
+
 func main() {
 	only := flag.String("surface", "", "generate only this surface")
 	check := flag.Bool("check", false, "compare instead of writing")
@@ -31,6 +36,7 @@ func main() {
 		fail(err)
 	}
 	fset := token.NewFileSet()
+	sourceFset = fset
 	imp := importer.ForCompiler(fset, "source", nil)
 	ran := 0
 	for _, s := range surfaces {
