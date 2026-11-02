@@ -42,6 +42,9 @@ func sealMCPEnvironment(servers []seam.MCPServerConfig) {
 			}
 			id := mcpEnvID(server.Name, name)
 			live[id] = true
+			if secretstore.IsProtected(value) {
+				continue // unreadable at load; written back untouched
+			}
 			hash := sha256.Sum256([]byte(value))
 			if cached, ok := sealedCache[id]; ok && cached.plainHash == hash {
 				server.Environment[name] = cached.wire
@@ -71,8 +74,8 @@ func sealMCPEnvironment(servers []seam.MCPServerConfig) {
 // openMCPEnvironment replaces protected Environment values with their
 // plaintext, in place. upgrade reports that at least one stored value was
 // plaintext, so the caller persists once to protect it (receipt logged here).
-// A protected value that cannot be opened is dropped from the server and
-// logged as an error with its cause; the server then fails visibly rather
+// A protected value that cannot be opened stays in protected form and is
+// logged with its cause; the MCP manager then refuses to start that server rather
 // than running with a wrong secret.
 func openMCPEnvironment(servers []seam.MCPServerConfig) (upgrade bool) {
 	sealedMu.Lock()
@@ -81,9 +84,10 @@ func openMCPEnvironment(servers []seam.MCPServerConfig) (upgrade bool) {
 		for name, value := range server.Environment {
 			plain, protected, err := secretstore.Unprotect(value)
 			if err != nil {
-				slog.Default().Error("mcp environment secret could not be opened", "module", "config", "server", server.Name,
-					"variable", name, "store", secretstore.Method(), "cause", err.Error())
-				delete(server.Environment, name)
+				// Kept in protected form: the MCP manager refuses to start the server
+				// and Admin shows the cause, and the stored value is not lost.
+				slog.Default().Error("mcp environment secret could not be opened; the server will not start", "module", "config", "server", server.Name,
+					"variable", name, "store", secretstore.Method(), "receipt", true, "cause", err.Error())
 				continue
 			}
 			if !protected {

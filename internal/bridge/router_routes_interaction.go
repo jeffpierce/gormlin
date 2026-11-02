@@ -6,6 +6,8 @@ func (r *Router) routeForInteraction(schema string) routeHandler {
 	switch schema {
 	case SchemaAskUserPending, SchemaAskUserAnswer:
 		return r.routeAskUser
+	case SchemaContainerRuntime, SchemaContainerRuntimeRefresh:
+		return r.routeContainerRuntime
 	case SchemaPermissionGrants, SchemaPermissionRevoke:
 		return r.routePermissions
 	case seam.SchemaWebMCPState, seam.SchemaWebMCPConsentAnswer, seam.SchemaWebMCPInteractionAnswer, seam.SchemaWebMCPGrantForget:

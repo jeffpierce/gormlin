@@ -73,6 +73,8 @@ type faceComposition struct {
 	configAuthority *config.Authority
 	// readPermissionTier is evaluated once per call from the live authority.
 	readPermissionTier toolface.PermissionTierReader
+	// permissions is installed late by wireNormalPermissions; nil in headless.
+	permissions *toolface.FacePermissions
 	// palace, index and surfaces are the Palace side. Each may be nil or zero — a
 	// host with no configured Palace directory is a real state — and a nil one
 	// yields an unavailable family rather than a mounted handler. surfaces
@@ -171,6 +173,7 @@ func startToolFace(c faceComposition, log *slog.Logger) *toolface.FaceSet {
 		Deps:               c.familyDeps(),
 		ReadPermissionTier: c.readPermissionTier,
 		RoleTools:          faceRoleTools(c.palace),
+		Permissions:        c.permissions,
 		HookFactory:        hookFactory,
 		Name:               "gormlin-palace",
 		Version:            version,

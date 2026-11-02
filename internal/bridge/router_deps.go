@@ -25,6 +25,7 @@ import (
 type Deps struct {
 	AskUser                    *askuser.Service
 	Permissions                PermissionGrants
+	Containers                 ContainerRuntime
 	WebMCP                     seam.WebMCPOperator
 	Plan                       *plan.Service
 	ComputerUse                *computeruse.Service

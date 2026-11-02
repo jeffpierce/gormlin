@@ -22,6 +22,7 @@ import (
 )
 
 type windowNormal struct {
+	facePermissions  *toolface.FacePermissions
 	dag              *dagcontrol.Service
 	work             *workexecution.Executor
 	goals            *goalruntime.Runtime

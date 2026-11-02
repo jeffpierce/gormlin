@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { containerEgressConflict } from '../bridge/securityContainerWire';
 import { EGRESS_MODES, type AgentEgress, type AgentSandbox, type EgressMode, type SandboxMode } from '../bridge/securityWire';
 
 interface Props {
@@ -35,11 +36,13 @@ export function SecurityAgents({ sandboxes, egress, disabled, onSandboxes, onEgr
     if (out.mode === 'allowlist' && allow.length === 0) { setProblem('An allowlist needs at least one host.'); return; }
     setProblem(null); onEgress([...egress, out.mode === 'allowlist' ? { agent, mode: 'allowlist', allow } : { agent, mode: out.mode }]); setOut({ agent: '', mode: 'default', hosts: '' });
   };
+  const conflict = (agent: string) => containerEgressConflict(sandboxes.find((row) => row.agent === agent), egress.find((row) => row.agent === agent));
+  const conflictNote = (agent: string) => { const text = conflict(agent); return text === null ? null : <span role="alert" className="adminRuntime__status">Launch refused: {text}. Change this agent's egress or sandbox row.</span>; };
   return <>
     <div className="adminRuntime__card securityPanel__card">
       <h2>Agent sandboxes</h2>
       <p className="adminRuntime__help">Commands an agent runs and the MCP servers it starts write only to the workspace and temp folders (the full tier lifts the write limit) and never read the data root or OS credential stores. Containers are opt-in per agent, with the image you choose.</p>
-      {sandboxes.length === 0 ? <p className="adminRuntime__help">No overrides: every agent uses the OS sandbox.</p> : <ul className="adminRuntime__list">{sandboxes.map((row) => <li key={row.agent}><strong><code>{row.agent}</code></strong><span>{row.mode === 'container' ? <>Container · image <code>{row.image}</code></> : 'OS sandbox'}</span><button type="button" disabled={disabled} onClick={() => onSandboxes(sandboxes.filter((item) => item.agent !== row.agent))}>Remove</button></li>)}</ul>}
+      {sandboxes.length === 0 ? <p className="adminRuntime__help">No overrides: every agent uses the OS sandbox.</p> : <ul className="adminRuntime__list">{sandboxes.map((row) => <li key={row.agent}><strong><code>{row.agent}</code></strong><span>{row.mode === 'container' ? <>Container · image <code>{row.image}</code></> : 'OS sandbox'} {conflictNote(row.agent)}</span><button type="button" disabled={disabled} onClick={() => onSandboxes(sandboxes.filter((item) => item.agent !== row.agent))}>Remove</button></li>)}</ul>}
       <fieldset className="securityPanel__add" disabled={disabled}><legend>Add a sandbox row</legend>
         <label className="adminRuntime__field">Agent<input value={box.agent} list="securityPanel-agents" onChange={(event) => setBox({ ...box, agent: event.target.value })} /></label>
         <label className="adminRuntime__field">Mode<select value={box.mode} onChange={(event) => setBox({ ...box, mode: event.target.value as SandboxMode })}><option value="os">OS sandbox</option><option value="container">Container</option></select></label>
@@ -50,7 +53,7 @@ export function SecurityAgents({ sandboxes, egress, disabled, onSandboxes, onEgr
     <div className="adminRuntime__card securityPanel__card">
       <h2>Agent egress</h2>
       <p className="adminRuntime__help">Filters only the destinations an agent chooses. Servers and providers you configured are never filtered.</p>
-      {egress.length === 0 ? <p className="adminRuntime__help">No overrides: every agent uses default egress.</p> : <ul className="adminRuntime__list">{egress.map((row) => <li key={row.agent}><strong><code>{row.agent}</code></strong><span>{egressText[row.mode]}{row.mode === 'allowlist' ? `: ${(row.allow ?? []).join(', ')}` : ''}</span><button type="button" disabled={disabled} onClick={() => onEgress(egress.filter((item) => item.agent !== row.agent))}>Remove</button></li>)}</ul>}
+      {egress.length === 0 ? <p className="adminRuntime__help">No overrides: every agent uses default egress.</p> : <ul className="adminRuntime__list">{egress.map((row) => <li key={row.agent}><strong><code>{row.agent}</code></strong><span>{egressText[row.mode]}{row.mode === 'allowlist' ? `: ${(row.allow ?? []).join(', ')}` : ''} {conflictNote(row.agent)}</span><button type="button" disabled={disabled} onClick={() => onEgress(egress.filter((item) => item.agent !== row.agent))}>Remove</button></li>)}</ul>}
       <fieldset className="securityPanel__add" disabled={disabled}><legend>Add an egress row</legend>
         <label className="adminRuntime__field">Agent<input value={out.agent} list="securityPanel-agents" onChange={(event) => setOut({ ...out, agent: event.target.value })} /></label>
         <label className="adminRuntime__field">Mode<select value={out.mode} onChange={(event) => setOut({ ...out, mode: event.target.value as EgressMode })}>{EGRESS_MODES.map((mode) => <option key={mode} value={mode}>{egressText[mode]}</option>)}</select></label>

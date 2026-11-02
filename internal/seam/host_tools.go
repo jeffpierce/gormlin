@@ -20,4 +20,7 @@ type HostToolControl struct {
 	// SecretInput carries a native secure question directly to the current
 	// operator. Its answer is private RPC data, never a persisted tool result.
 	SecretInput SecretInputHandler
+	// NativeApproval consults the permission authority before the tier answers a
+	// provider approval. Nil means no authority is installed.
+	NativeApproval NativeApprovalHandler
 }

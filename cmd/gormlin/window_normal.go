@@ -189,7 +189,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	mapper := mcpresult.Mapper{Objects: *w.objects}
 	toolsmcpgateway.Register(w.registry, toolsmcpgateway.Deps{Gateway: normal.mcpClients.manager, MapResult: mapper.Map, ReadResult: mapper.Read})
 	normal.palaceMaint = palaceSide.maintenance
-	normal.toolFace = startToolFace(windowFace(d, palace, palaceIndex, palaceSide), w.log) // headless.go calls the same startToolFace
+	normal.toolFace = normal.startFace(d, palace, palaceIndex, palaceSide, w.log) // same startToolFace as headless.go
 	registerToolFaceDiagnostics(d.diagnostics, normal.toolFace, w.log)
 	normal.workspaceChooser, normal.onboardingAPIKey = w.composeWorkspaceChooser(d), w.composeOnboardingAPIKey(d)
 	if startErr := toastDelivery.Start(w.ctx); startErr != nil {

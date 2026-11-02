@@ -110,6 +110,9 @@ type Options struct {
 	// never builds a face without both.
 	Role      string
 	RoleTools RoleToolsFunc
+	// Permissions, when non-nil, puts the toolperm authority on every call:
+	// Deny refuses, Ask raises the card in Role's main conversation.
+	Permissions *FacePermissions
 	// AllowRemote lets Start bind a non-loopback address (FaceConfig.AllowRemote).
 	AllowRemote bool
 

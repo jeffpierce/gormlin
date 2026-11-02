@@ -45,14 +45,14 @@ type Launch struct {
 	Release func()
 }
 
-// Network maps an agent's egress mode to a container network. The container
-// cannot enforce a host filter, so any mode that filters destinations gets
-// none, the stricter choice.
-func Network(mode seam.EgressMode) string {
+// Network maps an agent's egress mode to a container network. A container
+// cannot enforce a destination filter, so deny_private and allowlist are
+// refused (never mapped to no network); Admin shows the same conflict.
+func Network(mode seam.EgressMode) (string, error) {
 	if mode == "" || mode == seam.EgressDefault {
-		return "bridge"
+		return "bridge", nil
 	}
-	return "none"
+	return "", fmt.Errorf("a container cannot enforce %s", mode)
 }
 
 // Wrap checks the runtime and image and builds the `<runtime> run` launch.
@@ -62,6 +62,12 @@ func (m *Manager) Wrap(ctx context.Context, req Request) (Launch, error) {
 	}
 	if req.Sandbox.Image == "" {
 		return Launch{}, fmt.Errorf("container sandbox: agent %q has no image configured", req.Sandbox.Agent)
+	}
+	network, err := Network(req.Egress)
+	if err != nil {
+		m.log.WarnContext(ctx, "sandbox.container.refused", "module", "sandbox.container", "receipt", true,
+			"agent", req.Sandbox.Agent, "egress", req.Egress, "cause", err.Error())
+		return Launch{}, fmt.Errorf("container sandbox: agent %q is refused: %w; change its egress row or its sandbox row in Admin", req.Sandbox.Agent, err)
 	}
 	det := m.Current()
 	if !det.Available {
@@ -81,7 +87,7 @@ func (m *Manager) Wrap(ctx context.Context, req Request) (Launch, error) {
 	if err != nil {
 		return Launch{}, err
 	}
-	args := []string{"run", "--rm", "--name", name, "--network", Network(req.Egress),
+	args := []string{"run", "--rm", "--name", name, "--network", network,
 		"-v", req.Workspace + ":/workspace", "-w", workdir}
 	if req.Interactive {
 		args = append(args, "-i")
@@ -96,7 +102,7 @@ func (m *Manager) Wrap(ctx context.Context, req Request) (Launch, error) {
 	args = append(args, req.Argv...)
 	m.log.InfoContext(ctx, "sandbox.container.launch", "module", "sandbox.container",
 		"runtime", det.Runtime, "container", name, "image", req.Sandbox.Image,
-		"network", Network(req.Egress), "workdir", workdir, "agent", req.Sandbox.Agent, "receipt", true)
+		"network", network, "workdir", workdir, "agent", req.Sandbox.Agent, "receipt", true)
 	path := det.Path
 	kill := func(ctx context.Context) error {
 		_, err := runTool(ctx, path, "kill", name)
