@@ -113,8 +113,8 @@ export function routeForSource(source: DiscoveredCredentialSource): DerivedRoute
                 : null;
     }
 }
-export const defaultAccountName = (providerLabel: string, kind: string, taken: readonly string[]): string => {
-    const base = `${providerLabel} ${kind}`.trim();
+export const defaultAccountName = (providerLabel: string, kind: string, taken: readonly string[], endpointSuffix = ''): string => {
+    const base = `${providerLabel} ${kind}${endpointSuffix ? ` ${endpointSuffix}` : ''}`.trim();
     let name = base, n = 2;
     while (taken.includes(name))
         name = `${base} connection ${n++}`;

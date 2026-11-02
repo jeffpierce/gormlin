@@ -7,6 +7,10 @@ import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
 import { HeartbeatPanel } from './HeartbeatPanel';
 import { AGENT_LAYERS, AGENTS_DATABASE, commandId, writeAgentDefFields, type AgentLayer } from './agentEntries';
+import { BLANK_RUNTIME, readAgentRuntime, runtimeProblem, type AgentRuntimeDraft } from './agentRuntime';
+import { listAgentEntries } from './agentEntryList';
+import { StandingAgentRuntime } from './StandingAgentRuntime';
+import type { PalaceMemorySummary } from '../bridge/palaceWire';
 import './standingAgents.css';
 
 interface EntryDraft { readonly memory: PalaceMemory | null; readonly number: string; readonly text: string }
@@ -22,9 +26,11 @@ export interface StandingAgentsPanelProps {
   readonly client: HostClient;
   readonly topology: ProviderTopologyObservation;
   readonly onNewAgentConversation?: (definition: StandingAgentDefinition) => Promise<void> | void;
+  /** Reports whether the form holds edits not yet saved, so the Admin rail can badge it. */
+  readonly onUnsavedChange?: (unsaved: boolean) => void;
 }
 
-export function StandingAgentsPanel({ client, topology, onNewAgentConversation }: StandingAgentsPanelProps) {
+export function StandingAgentsPanel({ client, topology, onNewAgentConversation, onUnsavedChange }: StandingAgentsPanelProps) {
   const [config, setConfig] = useState<ConfigView | null>(null);
   const [selectedId, setSelectedId] = useState('');
   const [isNew, setIsNew] = useState(false);
@@ -32,7 +38,11 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation }
   const [agentDef, setAgentDef] = useState<PalaceMemory | null>(null);
   const [name, setName] = useState(''); const [enabled, setEnabled] = useState(true); const [standing, setStanding] = useState(true);
   const [entries, setEntries] = useState<Entries>(blankEntries);
+  const [runtime, setRuntime] = useState<AgentRuntimeDraft>(BLANK_RUNTIME);
+  const [choices, setChoices] = useState<Record<AgentLayer, readonly PalaceMemorySummary[]>>({ soul: [], role: [], agent_instructions: [] });
   const [busy, setBusy] = useState(false);
+  const [touched, setTouched] = useState(false);
+  useEffect(() => { onUnsavedChange?.(touched); return () => onUnsavedChange?.(false); }, [touched, onUnsavedChange]);
   const [error, setError] = useState<string | null>(null); const [status, setStatus] = useState<string | null>(null);
   const selected = useMemo(() => config?.standing_agents.find((agent) => agent.standing_agent_id === selectedId), [config, selectedId]);
 
@@ -42,14 +52,14 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation }
     return { memory, number: String(entry), text: memory.content };
   }, [client]);
   const choose = useCallback(async (agent: StandingAgentDefinition | undefined) => {
-    setIsNew(false); setSelectedId(agent?.standing_agent_id ?? ''); setError(null);
-    if (!agent) { setAgentDef(null); setEntries(blankEntries()); return; }
+    setIsNew(false); setSelectedId(agent?.standing_agent_id ?? ''); setError(null); setTouched(false);
+    if (!agent) { setAgentDef(null); setEntries(blankEntries()); setRuntime(BLANK_RUNTIME); return; }
     setName(agent.display_name); setEnabled(agent.enabled); setStanding(agent.standing ?? false);
     setBusy(true);
     try {
       const def = await client.palaceMemoryGet({ database: AGENTS_DATABASE, memory_id: agent.agent_def_entry });
       const [soul, role, agentInstructions] = await Promise.all(AGENT_LAYERS.map((layer) => readEntry(entryOf(agent, layer.key))));
-      setAgentDef(def); setEntries({ soul: soul!, role: role!, agent_instructions: agentInstructions! });
+      setAgentDef(def); setRuntime(readAgentRuntime(def.content)); setEntries({ soul: soul!, role: role!, agent_instructions: agentInstructions! });
       setStatus(`${agent.standing_agent_id}: agent_def #${agent.agent_def_entry}.`);
     } catch (reason) { setError(`Could not read this agent's entries: ${message(reason)}`); }
     finally { setBusy(false); }
@@ -58,6 +68,7 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation }
     setBusy(true); setError(null);
     try {
       const next = await client.readConfig(); setConfig(next);
+      setChoices(await listAgentEntries(client));
       const id = preferredId ?? selectedId;
       await choose(next.standing_agents.find((a) => a.standing_agent_id === id)
         ?? next.standing_agents.find((a) => a.standing_agent_id === PRIME_ID) ?? next.standing_agents[0]);
@@ -66,18 +77,20 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation }
   }, [client, choose, selectedId]);
   useEffect(() => { void load(); }, [client]);
 
-  const setEntry = (layer: AgentLayer, patch: Partial<EntryDraft>) => { setEntries((current) => ({ ...current, [layer]: { ...current[layer], ...patch } })); setStatus(null); };
+  const setEntry = (layer: AgentLayer, patch: Partial<EntryDraft>) => { setTouched(true); setEntries((current) => ({ ...current, [layer]: { ...current[layer], ...patch } })); setStatus(null); };
   const pointAt = async (layer: AgentLayer, raw: string) => {
     setEntry(layer, { number: raw });
     const entry = Number(raw);
     if (!raw.trim() || !Number.isSafeInteger(entry) || entry < 1) { setEntry(layer, { number: raw, memory: null, text: '' }); return; }
     try { setEntry(layer, await readEntry(entry)); } catch (reason) { setError(`agents entry #${raw}: ${message(reason)}`); }
   };
-  const newAgent = () => { setIsNew(true); setSelectedId(''); setIdDraft(''); setAgentDef(null); setName(''); setEnabled(true); setStanding(false); setEntries(blankEntries()); setError(null); setStatus('New agent: give it an id, a name and its soul, role and instructions.'); };
+  const newAgent = () => { setIsNew(true); setSelectedId(''); setIdDraft(''); setAgentDef(null); setName(''); setEnabled(true); setStanding(false); setEntries(blankEntries()); setRuntime(BLANK_RUNTIME); setTouched(false); setError(null); setStatus('New agent: give it an id, a name and its soul, role and instructions.'); };
 
   const save = async () => {
     const agentId = isNew ? idDraft.trim() : selectedId;
     if (!agentId || /\s/.test(agentId) || !name.trim()) { setError('An agent needs an id without spaces and a name.'); return; }
+    const problem = runtimeProblem(runtime);
+    if (problem) { setError(problem); return; }
     setBusy(true); setError(null); setStatus(`Saving ${agentId}…`);
     try {
       const numbers: Record<AgentLayer, number | null> = { soul: null, role: null, agent_instructions: null };
@@ -95,7 +108,7 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation }
           numbers[layer.key] = created.memory.id;
         }
       }
-      const content = writeAgentDefFields(agentDef?.content ?? '', { name: name.trim(), enabled, standing, entries: numbers });
+      const content = writeAgentDefFields(agentDef?.content ?? '', { name: name.trim(), enabled, standing, entries: numbers, runtime });
       if (!agentDef || content !== agentDef.content) {
         await client.palaceMemoryMutate({ command_id: commandId('agent-def'), database: AGENTS_DATABASE, action: 'save', expected_updated_at: agentDef?.updated_at ?? '',
           memory: agentDef ? { ...agentDef, content } : { id: 0, created_at: '', updated_at: '', memory_type: 'agent_def', subject: agentId, content, foundational: false, archived: false } });
@@ -103,6 +116,18 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation }
       await load(agentId);
       setStatus(`Saved ${agentId}. Its next turn reads these entries.`);
     } catch (reason) { setError(`Not saved: ${message(reason)}`); setStatus(null); }
+    finally { setBusy(false); }
+  };
+  const retire = async () => {
+    if (!selected || !agentDef || selected.standing_agent_id === PRIME_ID) return;
+    if (!window.confirm(`Archive ${selected.display_name}? Its soul, role and instruction entries stay in the Palace; only the agent definition is archived.`)) return;
+    setBusy(true); setError(null); setStatus(`Archiving ${selected.standing_agent_id}…`);
+    try {
+      await client.palaceMemoryMutate({ command_id: commandId('archive'), database: AGENTS_DATABASE, action: 'save', expected_updated_at: agentDef.updated_at, memory: { ...agentDef, archived: true } });
+      const archivedId = selected.standing_agent_id;
+      await load(PRIME_ID);
+      setStatus(`Archived ${archivedId}. It no longer starts or takes new turns.`);
+    } catch (reason) { setError(`Not archived: ${message(reason)}`); setStatus(null); }
     finally { setBusy(false); }
   };
   const canStart = !busy && selected?.enabled && onNewAgentConversation;
@@ -132,20 +157,26 @@ export function StandingAgentsPanel({ client, topology, onNewAgentConversation }
         <button type="button" className="standingAgents__new" onClick={newAgent} disabled={busy}>New agent</button>
       </div>
       <div className="standingAgents__detail"><form className="standingAgents__form" onSubmit={(event) => { event.preventDefault(); void save(); }}>
-        {isNew && <label><span>Agent id</span><input value={idDraft} onChange={(event) => setIdDraft(event.target.value)} disabled={busy} maxLength={128} placeholder="agent:name:main" /></label>}
-        <label><span>Name</span><input value={name} onChange={(event) => setName(event.target.value)} disabled={busy} maxLength={128} /></label>
-        <label className="standingAgents__check"><input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} disabled={busy} /><span>Enabled for new turns</span></label>
-        <label className="standingAgents__check"><input type="checkbox" checked={standing} onChange={(event) => setStanding(event.target.checked)} disabled={busy} /><span>Start on boot (standing)</span></label>
+        {isNew && <label><span>Agent id</span><input value={idDraft} onChange={(event) => { setIdDraft(event.target.value); setTouched(true); }} disabled={busy} maxLength={128} placeholder="agent:name:main" /></label>}
+        <label><span>Name</span><input value={name} onChange={(event) => { setName(event.target.value); setTouched(true); }} disabled={busy} maxLength={128} /></label>
+        <label className="standingAgents__check"><input type="checkbox" checked={enabled} onChange={(event) => { setEnabled(event.target.checked); setTouched(true); }} disabled={busy} /><span>Enabled for new turns</span></label>
+        <label className="standingAgents__check"><input type="checkbox" checked={standing} onChange={(event) => { setStanding(event.target.checked); setTouched(true); }} disabled={busy} /><span>Start on boot (standing)</span></label>
         {AGENT_LAYERS.map((layer) => <fieldset key={layer.key} className="standingAgents__entry">
           <legend>{layer.label} <small>{layer.help}</small></legend>
-          <label><span>agents entry #</span><input value={entries[layer.key].number} onChange={(event) => void pointAt(layer.key, event.target.value)} disabled={busy} inputMode="numeric" autoComplete="off" placeholder="new" aria-describedby={`agent-entry-${layer.key}-help`} /></label>
+          <label><span>agents entry</span><select value={entries[layer.key].number} onChange={(event) => void pointAt(layer.key, event.target.value)} disabled={busy} aria-describedby={`agent-entry-${layer.key}-help`}>
+            <option value="">New entry</option>
+            {entries[layer.key].memory && !choices[layer.key].some((item) => item.id === entries[layer.key].memory!.id) && <option value={entries[layer.key].number}>#{entries[layer.key].memory!.id} {entries[layer.key].memory!.subject}</option>}
+            {choices[layer.key].map((item) => <option key={item.id} value={String(item.id)}>#{item.id} {item.subject}</option>)}
+          </select></label>
           <small id={`agent-entry-${layer.key}-help`}>{entries[layer.key].memory ? `Editing entry #${entries[layer.key].memory!.id}.` : 'Saving creates a new entry.'}</small>
           <textarea aria-label={layer.label} value={entries[layer.key].text} onChange={(event) => setEntry(layer.key, { text: event.target.value })} disabled={busy} rows={6} />
         </fieldset>)}
+        <StandingAgentRuntime draft={runtime} disabled={busy} onChange={(next) => { setRuntime(next); setTouched(true); setStatus(null); }} />
         <div className="standingAgents__actions">
           <button type="submit" disabled={busy}>Save</button>
           <button type="button" onClick={() => void load(selectedId)} disabled={busy}>Reload agents</button>
           <button type="button" onClick={() => void startConversation()} disabled={!canStart}>New conversation</button>
+          {selected && !isNew && <button type="button" onClick={() => void retire()} disabled={busy || selected.standing_agent_id === PRIME_ID} title={selected.standing_agent_id === PRIME_ID ? 'The primary agent cannot be archived.' : undefined}>Archive agent</button>}
         </div>
       </form>{selected && <HeartbeatPanel key={selected.standing_agent_id} client={client} agentID={selected.standing_agent_id} topology={topology} />}</div>
     </div>}

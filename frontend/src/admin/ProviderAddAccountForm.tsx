@@ -55,6 +55,12 @@ export function ProviderAddAccountForm({ account, onDone }: { readonly account: 
       </select>
     </div>
 
+    {account.ollamaEndpointOffered && <div className="providerAccounts__field">
+      <label htmlFor={`${id}-endpoint`}>Endpoint (optional)</label>
+      <p className="providerAccounts__keyGuidance">Leave empty to use the Ollama found on this machine. For another installation on this computer, enter its address, for example <code>http://127.0.0.1:11435</code>.</p>
+      <input id={`${id}-endpoint`} type="url" inputMode="url" autoComplete="off" spellCheck={false} placeholder="http://127.0.0.1:11434"
+        disabled={account.connecting} value={account.ollamaEndpoint} onChange={(event) => account.setOllamaEndpoint(event.target.value)} />
+    </div>}
     <OnboardingStateRow state={screen.state} line={screen.line} cause={screen.cause} />
     {account.keyChoiceOffered && <KeySourceChoice value={account.keyChoice} onChange={account.setKeyChoice}
       disabled={account.connecting} className="providerAccounts__keyChoice" />}

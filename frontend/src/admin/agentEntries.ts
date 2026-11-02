@@ -1,3 +1,5 @@
+import { RUNTIME_KEYS, runtimeLines, type AgentRuntimeDraft } from './agentRuntime';
+
 // A standing agent is three Palace agents-database entries named by its
 // agent_def entry (Jeff, 2026-10-27: "It takes a soul entry, a role entry,
 // and agent_instructions entry, no hashes, no nothing").
@@ -15,22 +17,25 @@ export interface AgentDefFields {
   readonly enabled: boolean;
   readonly standing: boolean;
   readonly entries: Readonly<Record<AgentLayer, number | null>>;
+  /** When given, the runtime keys are rewritten from it; when absent they are kept as written. */
+  readonly runtime?: AgentRuntimeDraft;
 }
 
 const MANAGED = new Set(['name', 'enabled', 'standing', 'soul', 'role', 'agent_instructions']);
 
 /** Rewrites only the managed keys of an agent_def body; every other line
- * (model, effort, contextWindow, ...) is kept exactly as written. */
+ * (thinking, thinkingLevel, and the runtime keys without a draft) is kept as written. */
 export function writeAgentDefFields(existing: string, fields: AgentDefFields): string {
   const kept = existing.split('\n').filter((line) => {
-    const key = line.split(':', 1)[0]?.trim() ?? '';
-    return line.trim() !== '' && !MANAGED.has(key);
+    const key = (line.split(':', 1)[0]?.trim() ?? '').replace(/\[\d*\]$/, '');
+    return line.trim() !== '' && !MANAGED.has(key) && !(fields.runtime && (RUNTIME_KEYS as readonly string[]).includes(key));
   });
   const lines = [`name: ${JSON.stringify(fields.name)}`, `enabled: ${fields.enabled}`, `standing: ${fields.standing}`];
   for (const layer of AGENT_LAYERS) {
     const entry = fields.entries[layer.key];
     if (entry !== null) lines.push(`${layer.key}: ${entry}`);
   }
+  if (fields.runtime) lines.push(...runtimeLines(fields.runtime));
   return [...lines, ...kept].join('\n') + '\n';
 }
 

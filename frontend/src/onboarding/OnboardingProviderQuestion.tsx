@@ -44,6 +44,7 @@ export function OnboardingProviderQuestion({ account, busy, heading, selectedAcc
         onChange={(event) => account.setRoute(event.target.value as ProviderRouteId)}>
         {PROVIDER_ROUTES.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
       </select>
+      <span className={`onboarding__chip onboarding__chip--${route.cost.kind}`}>{route.cost.text}</span>
     </div>
 
     {selectedAccount && <p>Current account: <strong>{selectedAccount}</strong>. Continue keeps this exact account and provider route.</p>}

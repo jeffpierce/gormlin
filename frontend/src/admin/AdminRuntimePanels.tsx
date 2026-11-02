@@ -7,7 +7,9 @@ import type { ProviderTopologyCredential, ProviderTopologyPayload } from '../bri
 import { currentProviderTopology } from '../bridge/providerCatalog';
 import { StatusIndicator } from '../primitives/status-indicator/StatusIndicator';
 import { stateFor } from '../state-vocab';
-import { providerName, routeKind, providerRouteState } from './providerAccounts';
+import { providerName, routeKind, providerRouteState, providerAccountRows } from './providerAccounts';
+import { accountSource } from './providerAccountSource';
+import { ProviderAccountActions } from './ProviderAccountActions';
 import { ProviderAddAccountForm } from './ProviderAddAccountForm';
 import { ExecRuntimesSettings } from './ExecRuntimesSettings';
 import { SecurityPanel } from './SecurityPanel';
@@ -17,6 +19,7 @@ import { PalaceToolFacesSettings } from './PalaceToolFacesSettings';
 import { PalaceProfilesSettings } from './PalaceProfilesSettings';
 import { MCPServersSettings } from './MCPServersSettings';
 import { DiscordAdminPanel } from './DiscordAdminPanel';
+import { WebSearchKeyCard } from './WebSearchKeyCard';
 import { useSessionTokens, sessionTokenText } from './useSessionTokens';
 import { credentialExpiryText } from './credentialExpiry';
 import { useAddAccount } from './useAddAccount';
@@ -101,6 +104,7 @@ export function SessionsAdminPanel({ ready, conversationId, onResumeConversation
 export function IntegrationsAdminPanel({ client, topology, ready }: RuntimePanelProps) {
   const view = topology.view;
   return <section className="adminView__section" aria-labelledby="admin-integrations-heading"><header className="adminView__pageHeader"><h1 id="admin-integrations-heading">Integrations</h1><p>Configured provider integrations observed by the host topology authority, and Palace MCP faces this host configures.</p></header>
+    <WebSearchKeyCard client={client} />
     <PalaceToolFacesSettings client={client} ready={ready} />
     <PalaceProfilesSettings client={client} />
     <MCPServersSettings client={client} />
@@ -159,6 +163,8 @@ export function CredentialsAdminPanel({ client, topology }: RuntimePanelProps) {
   const [adding, setAdding] = useState(false);
   const current = Boolean(view && currentProviderTopology(view) && !topology.stale);
   const rows = view ? view.credentials.map((credential) => credentialRow(credential, view, current)) : [];
+  const accountRows = view ? providerAccountRows(view) : [];
+  const owner = (row: CredentialRow) => accountRows.find((account) => account.account.account_id === row.credential.account_id);
   const taken = view?.accounts.map((account) => account.label) ?? [];
   const revision = view?.config_revision ?? 0;
   const { config } = useConfig(client);
@@ -181,6 +187,11 @@ export function CredentialsAdminPanel({ client, topology }: RuntimePanelProps) {
           <span>{row.label}{row.kind ? ` · ${row.kind}` : ''}</span>
           {row.cause && <span className="providerAccounts__cause">{row.cause}</span>}
           {row.expiresAt && <span>{row.expiresAt}</span>}
+          {owner(row) && <details className="adminRuntime__credentialManage">
+            <summary>Replace or remove</summary>
+            <ProviderAccountActions client={client} row={owner(row)!}
+              source={accountSource(view, owner(row)!)} revision={revision} onChanged={() => topology.refresh()} />
+          </details>}
         </li>)}
       </ul>}
     </>}

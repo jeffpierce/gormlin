@@ -7,6 +7,8 @@ import { modelInventoryCauseText, modelInventoryReuseText, modelNoteText } from 
 import type { ProviderAccountRow, ProviderRouteRow } from './providerAccounts';
 import { publishRouteModelInventory } from '../bridge/routeModelInventoryEvents';
 import { adminErrorText } from './adminErrorText';
+import { OllamaModelPull } from './OllamaModelPull';
+import { routeKind } from './providerAccounts';
 
 // Provider inventory is retained for one account route and credential
 // generation. Reading it neither configures models nor starts a paid message.
@@ -103,6 +105,7 @@ export function ProviderAccountModels({ client, row, revision, refreshTopology }
         {staleListing && <span className="providerAccounts__meta" role="status">
           Provider settings changed since these models were observed. Refresh models to update the list.
         </span>}
+        {routeKind(route.route_type_id) === 'local' && <OllamaModelPull client={client} onPulled={() => void find(routeRow, true)} />}
         {currentListing?.state === 'failed' && <span className="providerAccounts__cause" role="alert">
           <StatusIndicator state={stateFor('failed')} showWord={false} />{currentListing.cause}</span>}
         {currentListing?.models !== undefined && <ul className="providerAccounts__list providerAccounts__found"
