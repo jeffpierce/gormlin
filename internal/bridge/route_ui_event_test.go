@@ -47,7 +47,7 @@ func TestUIEventRouterLogsRedactedSeverityAndModuleSelection(t *testing.T) {
 	if !ok || ack.SchemaVersion != SchemaUIEvent {
 		t.Fatalf("successful UI event reply = %#v", page.snapshot()[0].payload)
 	}
-	if body, ok := ack.Inner.(struct{}); !ok || body != (struct{}{}) {
+	if body, ok := ack.Inner.(seam.UIEventAck); !ok || body != (seam.UIEventAck{}) {
 		t.Fatalf("successful UI event body = %#v, want {}", ack.Inner)
 	}
 	capture.mu.Lock()
