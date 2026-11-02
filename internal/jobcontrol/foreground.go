@@ -71,7 +71,7 @@ func (a *Authority) WaitForeground(ctx context.Context, actor seam.JobControlAct
 	if err != nil {
 		return seam.JobForegroundResult{}, err
 	}
-	if _, err = a.visible(ctx, actor, target.JobTarget); err != nil {
+	if _, err = a.Store.Get(ctx, target.JobTarget); err != nil {
 		return seam.JobForegroundResult{}, err
 	}
 	ownerDone := false
@@ -116,7 +116,7 @@ func (a *Authority) ListForeground(ctx context.Context, actor seam.JobControlAct
 	}
 	visible := make([]seam.JobWaiter, 0, len(waiters))
 	for _, waiter := range waiters {
-		if _, err := a.visible(ctx, actor, waiter.JobTarget); err != nil {
+		if _, err := a.Store.Get(ctx, waiter.JobTarget); err != nil {
 			return nil, err
 		}
 		visible = append(visible, waiter)
@@ -139,7 +139,7 @@ func (a *Authority) Detach(ctx context.Context, command seam.JobDetachCommand) (
 	if a.closing.Load() {
 		return seam.JobDetachAdmission{}, problem(seam.CodeJobDenied, "command-job owner is shutting down")
 	}
-	if _, err := a.visible(ctx, actor, command.Target.JobTarget); err != nil {
+	if _, err := a.Store.Get(ctx, command.Target.JobTarget); err != nil {
 		return seam.JobDetachAdmission{}, err
 	}
 	admission, err := repo.TransferWaiter(ctx, command, a.Owner)
