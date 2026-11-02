@@ -14,6 +14,34 @@ int shim_popup_tracked(int browser_id);
 int shim_popup_opener_handle(int browser_id);
 void shim_popup_close_all(void);
 
+/* Popup frames (shim_popup_frame_windows.c); other platforms keep CEF's default.
+ * prepare returns 0, cause in *win32_error, when the popup must be refused. */
+#if defined(_WIN32)
+int shim_popup_frame_prepare(int opener_handle, int opener_id, int popup_id,
+    const cef_popup_features_t* features, cef_window_info_t* window_info,
+    unsigned int* win32_error);
+void* shim_popup_frame_adopt(cef_browser_t* browser, int opener_handle, int opener_id);
+void shim_popup_frame_title(void* frame, const cef_string_t* title);
+void shim_popup_frame_release(void* frame);
+void shim_popup_frame_abort(int opener_id, int popup_id, int opener_handle);
+int shim_popup_frame_close_requested(void* frame, int may_request);
+#else
+static inline int shim_popup_frame_prepare(int opener_handle, int opener_id, int popup_id,
+    const cef_popup_features_t* features, cef_window_info_t* window_info,
+    unsigned int* win32_error) {
+  (void)opener_handle; (void)opener_id; (void)popup_id; (void)features;
+  (void)window_info; (void)win32_error;
+  return 1;
+}
+static inline void* shim_popup_frame_adopt(cef_browser_t* b, int h, int o) {
+  (void)b; (void)h; (void)o;
+  return NULL;
+}
+static inline void shim_popup_frame_title(void* f, const cef_string_t* t) { (void)f; (void)t; }
+static inline void shim_popup_frame_release(void* f) { (void)f; }
+static inline void shim_popup_frame_abort(int o, int p, int h) { (void)o; (void)p; (void)h; }
+#endif
+
 /* shim_page_permission.c: deferred web-page permission requests. */
 int shim_page_permission_request(cef_browser_t* browser, int handle,
     int popup, int media, uint64_t prompt_id, const cef_string_t* origin,

@@ -5,6 +5,9 @@
 #if defined(__APPLE__)
 #include "shim_presentation_mac.h"
 #endif
+#if defined(_WIN32)
+#include "shim_content_close_windows.h"
+#endif
 
 static shim_slot_t* first_slot;
 static shim_slot_t* last_slot;
@@ -75,6 +78,11 @@ void shim_table_free(int handle) {
 #if defined(__APPLE__)
   if (slot->browser) shim_mac_content_before_close(handle);
   else shim_mac_content_forget(handle);
+#endif
+#if defined(_WIN32)
+  /* A page browser's teardown may still post WM_CLOSE to the shell. */
+  if (slot->context_kind == 1 && slot->view == NULL && slot->browser != NULL)
+    shim_content_close_teardown(handle);
 #endif
   shim_views_before_close(handle);
   shim_owner_forget(handle);

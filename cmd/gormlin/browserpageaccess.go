@@ -83,8 +83,12 @@ func (b *browserWiring) observePopup(ev cef.Event) {
 		args = append(args, "popup_id", p.PopupID, "user_gesture", p.UserGesture, "disposition", p.Disposition,
 			"target_url", shell.RedactNavigationURL(p.URL))
 	case cef.EventPopupRefused:
-		args = append(args, "target_url", shell.RedactNavigationURL(p.URL), "tracked_popups", p.TrackedAt,
-			"cause", "popup_limit_reached")
+		args = append(args, "target_url", shell.RedactNavigationURL(p.URL))
+		if p.WindowError >= 0 {
+			args = append(args, "cause", "popup_window_create_failed", "win32_error", p.WindowError)
+		} else {
+			args = append(args, "tracked_popups", p.TrackedAt, "cause", "popup_limit_reached")
+		}
 	case cef.EventPopupAborted:
 		args = append(args, "popup_id", p.PopupID)
 	case cef.EventPopupOpened:
@@ -142,6 +146,30 @@ func (b *browserWiring) logPopupsClosingWithOpener(handle cef.Handle) {
 	if len(ids) > 0 {
 		b.log.Info("browser popups closing with opener", "module", string(seam.ModuleBrowser), "receipt", true,
 			"opener_handle", handle, "popup_browser_ids", ids)
+	}
+}
+
+// closePopupsWithTab closes the popups of a tab that stays open (the final tab
+// going Home); the UI promises they close with the tab.
+func (b *browserWiring) closePopupsWithTab(handle cef.Handle, tabID, reason string) {
+	b.mu.Lock()
+	var ids []int64
+	for _, pop := range b.pageAccess.popups {
+		if pop.opener == handle {
+			ids = append(ids, pop.ID)
+		}
+	}
+	host := b.adapter.host
+	b.mu.Unlock()
+	issued, err := host.ClosePagePopups(handle)
+	if err != nil {
+		b.log.Warn("browser popups closing with tab failed", "module", string(seam.ModuleBrowser), "receipt", true,
+			"tab_id", tabID, "opener_handle", handle, "reason", reason, "popup_browser_ids", ids, "error", err)
+		return
+	}
+	if issued > 0 || len(ids) > 0 {
+		b.log.Info("browser popups closing with tab", "module", string(seam.ModuleBrowser), "receipt", true,
+			"tab_id", tabID, "opener_handle", handle, "reason", reason, "popup_browser_ids", ids, "closes_issued", issued)
 	}
 }
 

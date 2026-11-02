@@ -13,7 +13,8 @@
  *
  * All access is on the CEF UI thread. An entry ends exactly once: answered by
  * shim_page_permission_respond, withdrawn when CEF dismisses the prompt, or
- * cancelled when its browser closes.
+ * cancelled when its browser closes. Each path clears the entry before it
+ * calls into CEF or Go, so a re-entrant callback cannot settle it again.
  */
 
 extern void goCefPagePermissionRequest(int handle, unsigned long long request_id,
@@ -41,23 +42,23 @@ static pending_t* pending_by_id(unsigned long long id) {
   return NULL;
 }
 
-/* Settles the CEF callback, releases it and clears the entry. decision: 1
- * accept, 2 deny, 3 dismiss, 0 release without settling (CEF already
- * dismissed it). */
+/* Clears the entry first (cont() re-enters on_dismiss_permission_prompt), then
+ * settles and releases. decision: 1 accept, 2 deny, 3 dismiss, 0 release only. */
 static void pending_finish(pending_t* p, int decision) {
-  if (p->media) {
-    cef_media_access_callback_t* cb = (cef_media_access_callback_t*)p->callback;
-    if (decision == 1) cb->cont(cb, p->requested);
+  pending_t done = *p;
+  memset(p, 0, sizeof(*p));
+  if (done.media) {
+    cef_media_access_callback_t* cb = (cef_media_access_callback_t*)done.callback;
+    if (decision == 1) cb->cont(cb, done.requested);
     else if (decision != 0) cb->cancel(cb);
     cb->base.release(&cb->base);
   } else {
-    cef_permission_prompt_callback_t* cb = (cef_permission_prompt_callback_t*)p->callback;
+    cef_permission_prompt_callback_t* cb = (cef_permission_prompt_callback_t*)done.callback;
     if (decision == 1) cb->cont(cb, CEF_PERMISSION_RESULT_ACCEPT);
     else if (decision == 2) cb->cont(cb, CEF_PERMISSION_RESULT_DENY);
     else if (decision == 3) cb->cont(cb, CEF_PERMISSION_RESULT_DISMISS);
     cb->base.release(&cb->base);
   }
-  memset(p, 0, sizeof(*p));
 }
 
 int shim_page_permission_request(cef_browser_t* browser, int handle,
@@ -87,7 +88,8 @@ int shim_page_permission_respond(unsigned long long request_id, int decision) {
   return 1;
 }
 
-/* CEF dismissed the prompt itself (navigation, tab change): nothing to settle. */
+/* CEF dismissed the prompt itself (navigation, tab change): nothing to settle.
+ * A dismissal caused by our own cont() finds no entry: pending_finish cleared it. */
 void shim_page_permission_withdraw_prompt(cef_browser_t* browser,
     uint64_t prompt_id, int result) {
   int id = browser != NULL ? browser->get_identifier(browser) : -1;
@@ -96,8 +98,10 @@ void shim_page_permission_withdraw_prompt(cef_browser_t* browser,
     pending_t* p = &g_pending[i];
     if (p->callback == NULL || p->media || p->browser_id != id || p->prompt_id != prompt_id)
       continue;
-    goCefPagePermissionWithdrawn(p->handle, p->id, 1);
+    int handle = p->handle;
+    unsigned long long request_id = p->id;
     pending_finish(p, 0);
+    goCefPagePermissionWithdrawn(handle, request_id, 1);
     return;
   }
 }
@@ -107,7 +111,9 @@ void shim_page_permission_browser_closed(int browser_id) {
   for (int i = 0; i < PP_MAX; i++) {
     pending_t* p = &g_pending[i];
     if (p->callback == NULL || p->browser_id != browser_id) continue;
-    goCefPagePermissionWithdrawn(p->handle, p->id, 2);
+    int handle = p->handle;
+    unsigned long long request_id = p->id;
     pending_finish(p, p->media ? 2 : 3);
+    goCefPagePermissionWithdrawn(handle, request_id, 2);
   }
 }

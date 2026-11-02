@@ -4,6 +4,7 @@ package cef
 
 /*
 #include "shim.h"
+#include "shim_content_close_windows.h"
 */
 import "C"
 
@@ -212,7 +213,10 @@ func (h *Host) Close(ctx context.Context, handle Handle) error {
 	}
 
 	if err := h.Do(func() error {
-		C.shim_close(C.int(handle))
+		var win32 C.uint
+		if C.shim_close_checked(C.int(handle), &win32) < 0 {
+			return fmt.Errorf("cef: close refused for handle=%d: page window could not be moved off the shell window first (win32=%d)", handle, uint32(win32))
+		}
 		return nil
 	}); err != nil {
 		h.removeCloseWaiter(handle, wait)
