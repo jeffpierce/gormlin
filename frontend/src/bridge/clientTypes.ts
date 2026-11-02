@@ -14,7 +14,7 @@ import type { HostReadyPayload } from './schemas';
 import type { ConversationScope } from './conversationWire';
 import type { ExpectedBinding } from './expectedBindingWire';
 import type { RefusalCause } from './refusalCause';
-import type { BrowserAnswerForward } from '../browser/browserAnswerPrimeWire';
+import type { BrowserAnswerForward } from './generated/browserAnswerPrime.gen';
 import type { RouteModelChoice } from './routeModelChoiceWire';
 
 export type JsonObject = Record<string, unknown>;

@@ -12,7 +12,7 @@ import type { HostDiagnosticsRequest, HostDiagnosticsReply } from './hostDiagnos
 import type { UIEventInput, UIEventReply } from './uiEventWire';
 import type { ConversationScope } from './conversationWire';
 import type { ExpectedBinding } from './expectedBindingWire';
-import type { BrowserAnswerForward } from '../browser/browserAnswerPrimeWire';
+import type { BrowserAnswerForward } from './generated/browserAnswerPrime.gen';
 import { Schema, parseInbound, type InboundEnvelope } from './schemas';
 import { createOperationTracker, type InboundEnvelope as TrackerEnvelope, type OperationHandle, type OperationTracker } from './sequence';
 import { failure, isObject, mintId, noHost, numberValue, stringValue, type Accepted, type BridgeErrorReply, type BridgeFailure, type CancelReply, type HostClientOptions, type HostReady, type JsonObject, type SendInput, type TranscriptReply } from './clientTypes';

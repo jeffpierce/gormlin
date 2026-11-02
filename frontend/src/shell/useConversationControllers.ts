@@ -10,7 +10,7 @@ import { typedErrorOf } from './transcriptModel';
 import { useComposerImages } from './useComposerImages';
 import { useChatModelCatalog } from './useChatModelCatalog';
 import { selectAgentRoute } from './agentRouteSelection';
-import type { BrowserAnswerPrimePreparation } from '../browser/browserAnswerPrimeWire';
+import type { BrowserAnswerPrimePreparation } from '../bridge/generated/browserAnswerPrime.gen';
 import { useGlobalWorkObservation } from './useGlobalWorkObservation';
 import { applyAcknowledgedTarget, applyPresentationUpdates } from './conversationPresentation';
 import { useConversationModelChoiceMutations } from './useConversationModelChoiceMutations';

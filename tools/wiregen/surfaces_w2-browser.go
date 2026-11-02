@@ -42,6 +42,12 @@ func init() {
 			Open:    []string{"OpaqueID"},
 		},
 		Surface{
+			Name:  "browserAnswerPrime",
+			Pkg:   seamPkg,
+			Roots: []string{"BrowserAnswerPrimeState", "BrowserAnswerForward"},
+			Open:  []string{"OpaqueID"},
+		},
+		Surface{
 			Name:    "browserExtensions",
 			Pkg:     seamPkg,
 			Roots:   []string{"BrowserExtensionsCommand", "BrowserExtensionsListReply", "BrowserExtensionsDoneReply", "BrowserExtensionsEvent"},
