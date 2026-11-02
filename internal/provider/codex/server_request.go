@@ -198,7 +198,7 @@ func (a *Adapter) routeServerRequest(ctx context.Context, log *slog.Logger, req 
 		msg.Decision = answerElicitation(ctx, log, req, msg)
 		msg.Answered = true
 	} else if msg.Reply != nil && appserver.IsDeferredServerRequest(msg.Method) && msg.Method != appserver.ReqToolRequestUserInput {
-		msg.Decision = answerNativeApproval(log, req, msg)
+		msg.Decision = answerNativeApproval(ctx, log, req, msg)
 		msg.Answered = true
 	} else if msg.Method == "item/tool/requestUserInput" && msg.Reply != nil {
 		if reason := userInputSupportReason(msg.Params, req.HostTools); reason != "" {

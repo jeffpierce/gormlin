@@ -51,6 +51,12 @@ func (w *windowStartup) wireNormalPermissions(d windowDeps, normal *windowNormal
 		return fmt.Errorf("compose tool permissions: %w", err)
 	}
 	normal.deps.Permissions = perms
+	normal.deps.Containers = newContainerRuntimeBridge(w.log)
+	review, err := mcpReviewTable()
+	if err != nil {
+		return fmt.Errorf("face permissions: %w", err)
+	}
+	normal.installFacePermissions(d, perms, mcpToolRisk(review))
 	return nil
 }
 

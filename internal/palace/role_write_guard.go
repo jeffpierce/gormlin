@@ -23,6 +23,8 @@ import (
 // guarded here.
 
 // roleWriterAllowed reports whether the writer may change role-defining state.
+// A tool face never qualifies, even one serving the Prime role: its principal
+// is face:<id>, not Prime inside Gormlin (ruling 2026-11-02).
 func roleWriterAllowed(writer seam.WriterStamp) bool {
 	if writer.Principal == string(seam.StandingAgentID) {
 		return true

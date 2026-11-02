@@ -130,6 +130,9 @@ func (r *Runtime) bindLocked() error {
 			"unavailable", unavailable, "mounted", mounted)
 	}
 
+	if r.cfg.Permissions != nil {
+		registry.SetPermissions(r.cfg.Permissions, r.cfg.Permissions.Risk)
+	}
 	var hook http.Handler
 	if face.HookEnabled {
 		hook = r.cfg.Hook
@@ -155,6 +158,7 @@ func (r *Runtime) bindLocked() error {
 		ReadPermissionTier: r.cfg.ReadPermissionTier,
 		Role:               face.Role,
 		RoleTools:          r.cfg.RoleTools,
+		Permissions:        r.cfg.Permissions,
 		AllowRemote:        face.AllowRemote,
 		Families:           mounted,
 		SpillDir:           r.cfg.SpillDir,

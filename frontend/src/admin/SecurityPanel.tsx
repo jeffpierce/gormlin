@@ -6,6 +6,7 @@ import { adminErrorText } from './adminErrorText';
 import { SecurityAgents } from './SecurityAgents';
 import { SecurityGrants } from './SecurityGrants';
 import { SecurityRules } from './SecurityRules';
+import { SecurityRuntime } from './SecurityRuntime';
 import './security.css';
 
 interface Props {
@@ -37,6 +38,7 @@ export function SecurityPanel({ client, config, reload }: Props) {
     <datalist id="securityPanel-agents"><option value="*" />{agentIds.map((id) => <option key={id} value={id} />)}</datalist>
     <SecurityRules rules={draft.permissions} disabled={busy} onChange={(permissions) => setDraft({ ...draft, permissions })} />
     <SecurityGrants client={client} />
+    <SecurityRuntime client={client} />
     <SecurityAgents sandboxes={draft.sandboxes} egress={draft.egress} disabled={busy} onSandboxes={(sandboxes) => setDraft({ ...draft, sandboxes })} onEgress={(egress) => setDraft({ ...draft, egress })} />
     <div className="adminRuntime__card securityPanel__card">
       <button type="button" onClick={() => void save()} disabled={busy || !dirty}>Save security settings</button>

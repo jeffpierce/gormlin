@@ -126,11 +126,15 @@ func (s *Server) handleToolsCall(ctx context.Context, id json.RawMessage, rawPar
 			"%s: tool face %q could not resolve the tools its role %q grants, so %s %s was not run: %v",
 			tools.CodeToolRoleDenied, s.opts.Label, s.opts.Role, definition.Name, action, roleErr))}})
 	}
-	ctx = tools.WithExecutionContext(ctx, tools.ExecutionContext{
+	execution := tools.ExecutionContext{
 		OperationID: seam.OpaqueID(operationID), ToolCallID: operationID,
 		ConfigRevision: permissionTier.ConfigRevision, PermissionTier: permissionTier,
 		Admitted: admitted,
-	})
+	}
+	if s.opts.Permissions != nil {
+		execution = s.opts.Permissions.operatorConversation(ctx, log, s.opts.Role, execution)
+	}
+	ctx = tools.WithExecutionContext(ctx, execution)
 
 	// The gate and the writer stamp enter the context HERE and nowhere else, so
 	// nothing a caller sends can supply or replace either. The gate pins the

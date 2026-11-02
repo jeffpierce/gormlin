@@ -31,6 +31,9 @@ type RuntimeConfig struct {
 	// RoleTools resolves the admitted tools of Face.Role on every list and
 	// call. Required: a face with no resolver is refused at bind.
 	RoleTools RoleToolsFunc
+	// Permissions is the late-bound toolperm authority; nil leaves face calls
+	// to the tier and the face policy alone (the headless path).
+	Permissions *FacePermissions
 	// Hook is mounted at POST /hook when Face.HookEnabled. HookFactory builds
 	// one when Hook is nil, so a live edit that turns the hook on has a handler
 	// to mount. Neither set with HookEnabled true is reported as an unavailable

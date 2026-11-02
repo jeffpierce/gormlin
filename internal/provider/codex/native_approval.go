@@ -137,9 +137,14 @@ func nativeApprovalResult(tier seam.PermissionTier, method string, params json.R
 
 // answerNativeApproval replies to one approval by the dispatch's frozen tier
 // and returns the receipt status the transcript evidence carries.
-func answerNativeApproval(log *slog.Logger, req seam.DispatchRequest, msg InboundMessage) string {
+func answerNativeApproval(ctx context.Context, log *slog.Logger, req seam.DispatchRequest, msg InboundMessage) string {
 	tier := req.PermissionTier.Tier
 	v := decideNativeApproval(tier, req.WorkspaceRoot, msg.Method, msg.Params)
+	if v.grant { // a tier refusal needs no operator card
+		if refused, cause := consultPermission(ctx, req, msg); refused {
+			v = approvalVerdict{cause: "permission authority refused: " + cause}
+		}
+	}
 	status := "granted_" + string(tier)
 	if !v.grant {
 		status = "denied_" + string(tier) + ": " + v.cause

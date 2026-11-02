@@ -11,6 +11,7 @@ func (a *Authority) nativeHostTools(ctx context.Context, job *dispatchJob, attem
 	host := hostToolsControl(ctx, a.toolRegistry, a.logWith(job.op.operationID, job.op.traceID),
 		a.hostToolAdmission(job.op), a.operatorWaitClass(), job.hostDefinitions, attemptID)
 	a.attachSecretInput(ctx, job.op, host)
+	a.attachNativeApproval(ctx, job.op, host)
 	return host
 }
 

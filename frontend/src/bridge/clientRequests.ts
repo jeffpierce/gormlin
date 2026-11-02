@@ -1,4 +1,5 @@
 import { askUserRequests } from './askUserRequests';
+import { containerRuntimeRequests } from './containerRuntimeRequests';
 import { permissionGrantsRequests } from './permissionGrantsRequests';
 import { webmcpRequests } from './webmcpRequests';
 import { planRequests } from './planRequests';
@@ -61,6 +62,7 @@ export function composeClientRequests(request: ClientRequest, subscribeEvents: (
   return {
     ...askUserRequests(request),
     ...permissionGrantsRequests(request),
+    ...containerRuntimeRequests(request),
     ...webmcpRequests(request),
     ...planRequests(request),
     ...hostDiagnosticsRequests(request),

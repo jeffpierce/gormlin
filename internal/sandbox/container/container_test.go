@@ -79,7 +79,7 @@ func TestWrapBuildsRunAndKillsByName(t *testing.T) {
 	ws := t.TempDir()
 	sub := filepath.Join(ws, "pkg")
 	launch, err := m.Wrap(context.Background(), Request{
-		Sandbox: containerSandbox(), Egress: seam.EgressDenyPrivate, Workspace: ws, Workdir: sub,
+		Sandbox: containerSandbox(), Egress: seam.EgressDefault, Workspace: ws, Workdir: sub,
 		Argv: []string{"sh", "-c", "echo hi"}, HostEnv: os.Environ(),
 	})
 	if err != nil {
@@ -93,7 +93,7 @@ func TestWrapBuildsRunAndKillsByName(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := string(out)
-	for _, want := range []string{"run --rm --name " + launch.Name, "--network none", "-v " + ws + ":/workspace",
+	for _, want := range []string{"run --rm --name " + launch.Name, "--network bridge", "-v " + ws + ":/workspace",
 		"-w /workspace/pkg", " alpine:3 sh -c echo hi"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("run line missing %q: %s", want, got)
