@@ -8,7 +8,7 @@ import { createReviewPageHistory, transmitReviewCommand } from './reviewCommandT
 
 export type { ReviewJournalAction, ReviewJournalEntry } from './reviewJournalCodec';
 export { isUnresolved } from './reviewJournalCodec';
-export interface ReviewIntent { readonly action: ReviewJournalAction; readonly proposal: Pick<ReviewProposal, 'proposal_id' | 'revision' | 'digest'>; readonly path?: string; readonly location_id?: string; readonly feedback?: string }
+export interface ReviewIntent { readonly action: ReviewJournalAction; readonly proposal: Pick<ReviewProposal, 'proposal_id' | 'revision' | 'digest'>; readonly path?: string; readonly location_id?: string; readonly feedback?: string; readonly reason?: string }
 interface Loaded { readonly entries: readonly ReviewJournalEntry[]; readonly error: string }
 const messageOf = (cause: unknown) => cause instanceof Error ? cause.message : 'Optional local review history is unavailable.';
 const note = (stage: string, command: ReviewCommand, runId: string, outcome: string) =>
@@ -60,7 +60,7 @@ export function useReviewCommandJournal(client: HostClient) {
   const submit = useCallback((intent: ReviewIntent, runId: string) => transmit({ command_id: crypto.randomUUID(), proposal_id: intent.proposal.proposal_id,
     revision: intent.proposal.revision, digest: intent.proposal.digest, action: intent.action,
     ...(intent.path === undefined ? {} : { path: intent.path }), ...(intent.location_id === undefined ? {} : { location_id: intent.location_id }),
-    ...(intent.feedback === undefined ? {} : { feedback: intent.feedback }) }, runId), [transmit]);
+    ...(intent.feedback === undefined ? {} : { feedback: intent.feedback }), ...(intent.reason === undefined ? {} : { reason: intent.reason }) }, runId), [transmit]);
   const retry = useCallback((entry: ReviewJournalEntry) => {
     return transmit(entry.command, entry.run_id);
   }, [transmit]);

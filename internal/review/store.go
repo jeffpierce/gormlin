@@ -23,6 +23,7 @@ type Store struct {
 	workers       WorkerQualifier
 	agentNames    AgentNameReader
 	runCatalog    RunReviewCatalog
+	rejectedHook  RejectedProposalHook
 	log           *slog.Logger
 }
 
