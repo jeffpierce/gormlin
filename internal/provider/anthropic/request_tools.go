@@ -226,38 +226,6 @@ func encodeToolUseInput(arguments json.RawMessage) (json.RawMessage, error) {
 	return json.RawMessage(compact.Bytes()), nil
 }
 
-func translateTools(value any) ([]apiTool, error) {
-	if value == nil {
-		return nil, nil
-	}
-	raw, err := json.Marshal(value)
-	if err != nil {
-		return nil, fmt.Errorf("anthropic request: marshal tools: %w", err)
-	}
-	var definitions []struct {
-		Name        string          `json:"name"`
-		Description string          `json:"description"`
-		InputSchema json.RawMessage `json:"input_schema"`
-	}
-	if err := json.Unmarshal(raw, &definitions); err != nil {
-		return nil, refuseDetail("invalid_tool_definition", "decode tools: "+err.Error())
-	}
-	tools := make([]apiTool, 0, len(definitions))
-	for i, definition := range definitions {
-		if definition.Name == "" {
-			return nil, refuseDetail("invalid_tool_definition", fmt.Sprintf("tool %d has empty name", i))
-		}
-		if len(definition.InputSchema) == 0 || !json.Valid(definition.InputSchema) {
-			return nil, refuseDetail("invalid_tool_definition", fmt.Sprintf("tool %q has invalid input schema", definition.Name))
-		}
-		tools = append(tools, apiTool{
-			Name: definition.Name, Description: definition.Description,
-			InputSchema: definition.InputSchema,
-		})
-	}
-	return tools, nil
-}
-
 // canonicalField supports both the current clone's Data field and the
 // sibling seam's pointer fields without importing a duplicate seam type.
 func canonicalField(block seam.ContentBlock, names ...string) (json.RawMessage, bool) {
