@@ -18,8 +18,12 @@ EXTRA=()
 [ "${CALLHOME_NAV:-}" = 1 ] && EXTRA=("--host-resolver-rules=MAP example.test 127.0.0.1")
 cd internal/browser/cef
 [ "${CALLHOME_NOBUILD:-}" = 1 ] || go test -c -tags cefcallhome -o "$OUT/callhome.test.exe" . || exit 1
+# CALLHOME_VIA_ENV=1 asks for the log the way `gormlin --net-log` does (the
+# environment the shim reads) instead of a --log-net-log command-line switch.
+NETARG=(--log-net-log="$NETLOG")
+[ "${CALLHOME_VIA_ENV:-}" = 1 ] && { NETARG=(); export GORMLIN_BROWSER_NET_LOG="$NETLOG"; }
 timeout $((IDLE + 90)) "$OUT/callhome.test.exe" -test.v -test.timeout $((IDLE + 80))s \
-  -test.run TestCallHomeIdle --log-net-log="$NETLOG" "${EXTRA[@]}" > "$OUT/$LABEL.out" 2>&1
+  -test.run TestCallHomeIdle "${NETARG[@]}" "${EXTRA[@]}" > "$OUT/$LABEL.out" 2>&1
 echo "exit $?" >> "$OUT/$LABEL.out"
 cd ../../..
 node tools/cef/netlog_hosts.mjs "$OUT/$LABEL.netlog.json" "$OUT/$RN" > "$OUT/$LABEL.hosts.txt"
