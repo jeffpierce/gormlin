@@ -53,7 +53,7 @@ func generalSettings(c Config) seam.GeneralSettings {
 		WorkspaceRoot: c.Tools.WorkspaceRoot, BrowserHomepage: c.BrowserHomepage, LoggingLevel: c.LoggingLevel,
 		LoggingFormat: c.LoggingFormat, LoggingFilePath: c.LoggingFilePath,
 		LoggingRetentionBudgetBytes: c.LoggingRetentionBudgetBytes,
-		SessionMode:                 c.SessionMode, Onboarding: c.Onboarding, PageAccessibilityPolicy: c.PageAccessibilityPolicy,
+		SessionMode:                 c.SessionMode, Onboarding: seam.OnboardingPreference(c.Onboarding), PageAccessibilityPolicy: seam.PageAccessibilityPolicy(c.PageAccessibilityPolicy),
 		MaxTokens: c.MaxTokens, SessionBudgetTokens: c.SessionBudgetTokens, ThinkingLevel: c.ThinkingLevel, Temperature: c.Temperature,
 		EditorExecutable: c.EditorExecutable, EditorArguments: cloneStrings(c.EditorArguments),
 		MemoryDatabaseDirectory: c.MemoryDatabaseDirectory, MemoryDefaultDatabase: c.MemoryDefaultDatabase,

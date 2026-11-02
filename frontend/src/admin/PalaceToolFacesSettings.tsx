@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
-import type { PalaceAccessLevel, PalaceFaceState, PalaceToolFaceConfig } from '../bridge/requestPolicyWire';
+import type { PalaceAccessLevel, PalaceFaceState, PalaceToolFaceConfig } from '../bridge/configClient';
 import { adminErrorText } from './adminErrorText';
 import './PalaceToolFacesSettings.css';
 

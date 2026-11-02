@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { PageAccessibilityPolicy } from '../bridge/requestPolicyWire';
+import type { PageAccessibilityPolicy } from '../bridge/configClient';
 import { createUIEventReporter } from '../diagnostic/uiEvent';
 import { PageAccessibilityOwner } from './pageAccessibilityState';
 

@@ -8,7 +8,7 @@ import { RequestPolicyPanel } from './RequestPolicyPanel';
 import { PricingPanel } from '../pricing/PricingPanel';
 import { ProviderAccountsPanel } from './ProviderAccountsPanel';
 import { StandingAgentsPanel } from './StandingAgentsPanel';
-import type { StandingAgentDefinition } from '../bridge/requestPolicyWire';
+import type { StandingAgentDefinition } from '../bridge/configClient';
 import './requestPolicy.css';
 import { DAGRuns } from '../dag/DAGRuns';
 import { DAGHolds } from '../dag/DAGHolds';

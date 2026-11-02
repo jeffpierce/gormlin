@@ -1,5 +1,5 @@
 import type { HostClient } from '../bridge/client';
-import type { ConfigView } from '../bridge/requestPolicyWire';
+import type { ConfigView } from '../bridge/configClient';
 import { modelInventoryReuseText } from '../bridge/modelInventoryText';
 
 // Explicit Admin refresh updates modeldiscovery's retained route observations.

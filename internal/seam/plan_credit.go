@@ -33,14 +33,28 @@ const (
 	PlanCreditStateOverCredit PlanCreditState = "over_credit"
 )
 
+// PlanCreditSelection is the plan an operator picks for an account; the empty
+// value clears the plan. It differs from PlanCreditPlan, which names a plan an
+// account is projected under.
+type PlanCreditSelection string
+
+const (
+	PlanSelectionNone   PlanCreditSelection = ""
+	PlanSelectionFree   PlanCreditSelection = "free"
+	PlanSelectionPro    PlanCreditSelection = "pro"
+	PlanSelectionMax    PlanCreditSelection = "max"
+	PlanSelectionTeam   PlanCreditSelection = "team"
+	PlanSelectionCustom PlanCreditSelection = "custom"
+)
+
 // AccountPlanCreditEdit changes one Ollama account's published plan estimate.
 // An empty Plan clears the plan and its custom amount. BillingDay is optional
 // only while the plan is unset; a configured plan needs a reset anchor.
 type AccountPlanCreditEdit struct {
-	AccountID    string `json:"account_id"`
-	Plan         string `json:"plan"`
-	BillingDay   *int   `json:"billing_day,omitempty"`
-	CustomAmount string `json:"custom_amount,omitempty"`
+	AccountID    string              `json:"account_id"`
+	Plan         PlanCreditSelection `json:"plan"`
+	BillingDay   *int                `json:"billing_day,omitempty"`
+	CustomAmount string              `json:"custom_amount,omitempty"`
 }
 
 // PlanCreditProjection is a published-price estimate, not vendor billing.

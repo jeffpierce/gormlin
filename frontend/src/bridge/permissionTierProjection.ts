@@ -1,29 +1,17 @@
-export type PermissionTier = 'plan' | 'project' | 'full';
-export type PermissionTierSource = 'conversation' | 'standing_agent' | 'admin_default' | 'fallback';
+import type { ConfigView, PermissionTier, PermissionTierSource } from './generated/config.gen';
 
+export type { PermissionTier, PermissionTierSource };
+
+/** The tier a conversation's composer runs under. The host stamps an integer config revision on it; a conversation edit is applied against exactly that revision. */
 export interface ResolvedPermissionTier {
   readonly tier: PermissionTier;
   readonly source: PermissionTierSource;
   readonly config_revision: number;
 }
 
-export function parsePermissionTier(value: unknown, label: string): PermissionTier {
-  if (value === 'plan' || value === 'project' || value === 'full') return value;
-  throw new Error(`Malformed ${label}.`);
-}
-
-const object = (value: unknown): Record<string, unknown> => {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('Malformed composer permission tier.');
-  return value as Record<string, unknown>;
-};
-
-export function parseComposerPermissionTier(value: unknown): ResolvedPermissionTier | undefined {
-  if (value === undefined || value === null) return undefined;
-  const row = object(value);
-  if (row.tier !== 'plan' && row.tier !== 'project' && row.tier !== 'full') throw new Error('Malformed composer permission tier.tier.');
-  if (row.source !== 'conversation' && row.source !== 'standing_agent' && row.source !== 'admin_default' && row.source !== 'fallback') {
-    throw new Error('Malformed composer permission tier.source.');
-  }
-  if (!Number.isSafeInteger(row.config_revision)) throw new Error('Malformed composer permission tier.config_revision.');
-  return { tier: row.tier, source: row.source, config_revision: row.config_revision as number };
+/** The composer tier of a config read, or null when the host sent none or stamped it with a non-integer revision. */
+export function composerPermissionTier(config: ConfigView): ResolvedPermissionTier | null {
+  const tier = config.composer_permission_tier;
+  if (tier === undefined || typeof tier.config_revision !== 'number' || !Number.isSafeInteger(tier.config_revision)) return null;
+  return { tier: tier.tier, source: tier.source, config_revision: tier.config_revision };
 }

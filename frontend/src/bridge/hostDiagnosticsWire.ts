@@ -1,4 +1,4 @@
-import type { PalaceFaceState } from './requestPolicyWire';
+import type { PalaceFaceState } from './configClient';
 
 export type DiagnosticSectionName = 'session' | 'build' | 'metrics' | 'components' | 'host_tasks' | 'tool_faces' | 'storage' | 'config_file';
 export interface HostDiagnosticsRequest {

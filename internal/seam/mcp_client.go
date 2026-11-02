@@ -5,13 +5,22 @@ import (
 	"encoding/json"
 )
 
+// MCPTransport is how Gormlin reaches an external MCP server.
+type MCPTransport string
+
+const (
+	MCPTransportStdio          MCPTransport = "stdio"
+	MCPTransportStreamableHTTP MCPTransport = "streamable-http"
+	MCPTransportSSE            MCPTransport = "sse"
+)
+
 // MCPServerConfig is the configuration authority's external-server value.
 // Secret-bearing headers/environment are resolved from named host variables.
 type MCPServerConfig struct {
 	Name                   string            `json:"name"`
 	Enabled                bool              `json:"enabled"`
 	ReadOnly               bool              `json:"read_only,omitempty"`
-	Transport              string            `json:"transport"`
+	Transport              MCPTransport      `json:"transport"`
 	Command                string            `json:"command,omitempty"`
 	Arguments              []string          `json:"arguments,omitempty"`
 	WorkingDirectory       string            `json:"working_directory,omitempty"`

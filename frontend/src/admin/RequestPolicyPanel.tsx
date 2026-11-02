@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { ConfigView, MoneyLimitRule, RequestLimitRule, RequestPolicySummary, RequestTarget, TimeLimitRule } from '../bridge/requestPolicyWire';
-import { requestLimitScopeKey } from '../bridge/requestPolicyRequests';
+import type { ConfigView, MoneyLimitRule, RequestLimitRule, RequestPolicySummary, RequestTarget, TimeLimitRule } from '../bridge/configClient';
+import { requestLimitScopeKey } from '../bridge/configClient';
 import { TimePolicyPanel } from './TimePolicyPanel';
 import { MoneyPolicyPanel } from './MoneyPolicyPanel';
 import { refreshRequestPolicyInventories } from './refreshRequestPolicyInventories';

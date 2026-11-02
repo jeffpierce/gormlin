@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { ConfigView } from '../bridge/requestPolicyWire';
+import type { ConfigView } from '../bridge/configClient';
 import { createUIEventReporter } from '../diagnostic/uiEvent';
 
 /**

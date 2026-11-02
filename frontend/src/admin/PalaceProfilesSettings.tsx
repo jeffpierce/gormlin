@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { PalaceProfile } from '../bridge/requestPolicyWire';
+import type { PalaceProfile } from '../bridge/configClient';
 import { adminErrorText } from './adminErrorText';
 import './PalaceProfilesSettings.css';
 

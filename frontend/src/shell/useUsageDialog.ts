@@ -8,7 +8,7 @@ import type { UsageSummaryView, UsageSummaryQuery } from '../usage/usageClient';
 import type { UsageDiagnosticModalProps } from '../usage/UsageDiagnosticModal';
 import type { RouteModelChoice } from '../bridge/routeModelChoiceClient';
 import type { ProviderTopologyObservation } from '../admin/providerTopologyObservation';
-import type { RequestPolicyClient } from '../bridge/requestPolicyWire';
+import type { RequestPolicyClient } from '../bridge/configClient';
 import { contextWindowNotice } from '../usage/contextMeasurementText';
 import { contextMatchesCurrentSelection, contextRequestMatchesSelection } from '../usage/contextScope';
 import { hasOllamaEstimate, OLLAMA_RATE_PROVENANCE } from '../usage/usageOllamaProvenance';

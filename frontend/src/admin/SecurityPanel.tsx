@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { ConfigView } from '../bridge/requestPolicyWire';
-import type { SecurityPosition } from '../bridge/securityClient';
+import type { ConfigView } from '../bridge/configClient';
+import { securityPosition, type SecurityPosition } from '../bridge/securityClient';
 import { adminErrorText } from './adminErrorText';
 import { SecurityAgents } from './SecurityAgents';
 import { SecurityGrants } from './SecurityGrants';
@@ -21,9 +21,9 @@ export function SecurityPanel({ client, config, reload }: Props) {
   const [draft, setDraft] = useState<SecurityPosition | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
-  useEffect(() => { if (config) setDraft(config.security); }, [config]);
+  useEffect(() => { if (config) setDraft(securityPosition(config.security)); }, [config]);
   if (!config || !draft) return <div className="adminRuntime__card"><h2>Security</h2><p className="adminRuntime__help">Reading security settings…</p></div>;
-  const dirty = JSON.stringify(draft) !== JSON.stringify(config.security);
+  const dirty = JSON.stringify(draft) !== JSON.stringify(securityPosition(config.security));
   const save = async () => {
     setBusy(true); setStatus(null);
     try {
@@ -44,7 +44,7 @@ export function SecurityPanel({ client, config, reload }: Props) {
     <SecurityAgents sandboxes={draft.sandboxes} egress={draft.egress} disabled={busy} onSandboxes={(sandboxes) => setDraft({ ...draft, sandboxes })} onEgress={(egress) => setDraft({ ...draft, egress })} />
     <div className="adminRuntime__card securityPanel__card">
       <button type="button" onClick={() => void save()} disabled={busy || !dirty}>Save security settings</button>
-      {dirty && <button type="button" onClick={() => { setDraft(config.security); setStatus(null); }} disabled={busy}>Discard changes</button>}
+      {dirty && <button type="button" onClick={() => { setDraft(securityPosition(config.security)); setStatus(null); }} disabled={busy}>Discard changes</button>}
       {status && <p role="status" className="adminRuntime__status">{status}</p>}
     </div>
   </div>;

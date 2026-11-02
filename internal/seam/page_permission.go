@@ -12,7 +12,16 @@ type PagePermissionRule struct {
 // PagePermissionEdit sets or clears one rule. An empty Decision removes the
 // rule so the next request prompts again.
 type PagePermissionEdit struct {
-	Origin     string `json:"origin"`
-	Permission string `json:"permission"`
-	Decision   string `json:"decision,omitempty"`
+	Origin     string               `json:"origin"`
+	Permission string               `json:"permission"`
+	Decision   PagePermissionChoice `json:"decision,omitempty"`
 }
+
+// PagePermissionChoice is the decision an edit stores; empty clears the rule.
+type PagePermissionChoice string
+
+const (
+	PagePermissionChoiceClear PagePermissionChoice = ""
+	PagePermissionChoiceAllow PagePermissionChoice = "allow"
+	PagePermissionChoiceBlock PagePermissionChoice = "block"
+)

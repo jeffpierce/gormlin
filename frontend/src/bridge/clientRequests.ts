@@ -40,7 +40,7 @@ import { providerAccountRequests } from './providerAccountClient';
 import { turnRouteRequests } from './turnRouteClient';
 import { pricingRequests } from '../pricing/pricingClient';
 import { recoveryRequests } from './recoveryRequests';
-import { requestPolicyRequests } from './requestPolicyRequests';
+import { configRequests } from './configClient';
 import { policyParkRequests } from './policyParkClient';
 import { reviewRequests } from './reviewClient';
 import { runArtifactsRequests } from './runArtifactsClient';
@@ -92,7 +92,7 @@ export function composeClientRequests(request: ClientRequest, subscribeEvents: (
     ...computerUseRequests(request),
     ...conversationModelChoiceRequests(request),
     ...routePoolsRequests(request),
-    ...requestPolicyRequests(request),
+    ...configRequests(request),
     ...policyParkRequests(request),
     ...orphanRecoveryRequests(request),
     ...imageImportRequests(request),

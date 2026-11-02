@@ -1,4 +1,4 @@
-import type { ContextCompactionSettings } from '../bridge/requestPolicyWire';
+import type { ContextCompactionSettings } from '../bridge/configClient';
 
 /*
  * Context compaction fields. They belong to Admin › General's one draft and its

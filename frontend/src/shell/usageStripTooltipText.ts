@@ -1,4 +1,4 @@
-import type { ContextCompactionSettings } from '../bridge/requestPolicyWire';
+import type { ContextCompactionSettings } from '../bridge/configClient';
 import type { ContextWindowMeasurement } from '../bridge/generated/usage.gen';
 
 function tokenCount(value: number | null | undefined): string | undefined {

@@ -116,7 +116,7 @@ func (m *Manager) markAuthenticationRequired(name string, session *runtimeSessio
 }
 
 func (m *Manager) stateLocked(name string, e *serverEntry) seam.MCPServerState {
-	state := seam.MCPServerState{Name: name, Transport: e.config.Transport, SavedEnabled: e.config.Enabled, RuntimeEnabled: e.runtimeEnabled, State: e.state, Generation: e.gen, ConfigRevision: e.revision, Cause: e.cause, StderrTail: e.stderrTail, ObservedAt: e.observed.UTC().Format(time.RFC3339Nano)}
+	state := seam.MCPServerState{Name: name, Transport: string(e.config.Transport), SavedEnabled: e.config.Enabled, RuntimeEnabled: e.runtimeEnabled, State: e.state, Generation: e.gen, ConfigRevision: e.revision, Cause: e.cause, StderrTail: e.stderrTail, ObservedAt: e.observed.UTC().Format(time.RFC3339Nano)}
 	if e.current != nil {
 		e.current.mu.RLock()
 		state.CatalogCount, state.CatalogStale = len(e.current.catalog), e.current.catalogStale

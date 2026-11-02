@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
+import { composerPermissionTier } from '../bridge/permissionTierProjection';
 import type { PermissionTier, ResolvedPermissionTier } from '../bridge/permissionTierProjection';
 import { observeDisplayDefaults } from './displayDefaults';
 
@@ -76,7 +77,7 @@ export function useComposerSendHold(client: HostClient, ready: HostReady | null,
         setSettings((current) => ({ ...current, sendHoldMS: config.composer?.send_hold_ms ?? 1500,
           defaultPermissionTier: config.general.default_permission_tier }));
         observeDisplayDefaults(config);
-        const permissionTier = config.composer_permission_tier ?? null;
+        const permissionTier = composerPermissionTier(config);
         publishTier(permissionTier, config.revision, permissionTier === null ? 'permission_tier_unavailable' : 'config_read');
         failures = 0;
       } catch {

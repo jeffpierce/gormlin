@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
 import type { ProviderTopologyObservation } from './providerTopologyObservation';
-import type { ConfigView } from '../bridge/requestPolicyWire';
+import type { ConfigView } from '../bridge/configClient';
 import type { ConversationCatalogReply } from '../bridge/conversationWire';
 import type { ProviderTopologyCredential, ProviderTopology } from '../bridge/generated/providers.gen';
 import { currentProviderTopology } from '../bridge/providerCatalog';
