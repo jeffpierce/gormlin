@@ -33,7 +33,8 @@ export interface ComposerProps {
   readonly noHost: boolean;
   /** Capture chooser scope before opening the native picker. */
   readonly onAttach?: () => ImageChooserCapture | null;
-  readonly onImageFiles?: (files: readonly File[], capture: ImageChooserCapture | null) => void;
+  /** Attaches the files; returns the visible reason the whole batch was refused, or null. */
+  readonly onImageFiles?: (files: readonly File[], capture: ImageChooserCapture | null) => string | null;
   readonly onImagePasteFeedback?: (message: string | null) => void;
   readonly images?: readonly ComposerImage[];
   readonly onRemoveImage?: (image: ComposerImage) => void;

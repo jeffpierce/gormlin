@@ -8,6 +8,9 @@ import { createRoot } from 'react-dom/client';
 // the token index are deduplicated by the bundler.
 import './tokens/index.css';
 import App from './App';
+import { installFileDropGuard } from './shell/fileDropGuard';
+
+installFileDropGuard();
 
 const rootElement = document.getElementById('root');
 

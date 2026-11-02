@@ -27,6 +27,7 @@ export function transcriptRevision(messages: readonly ShellMessage[]): string {
   return messages.map((message) => `${message.id}:${message.segments.map((segment) => {
     if (segment.kind === 'text' || segment.kind === 'thinking') return `${segment.id}:${segment.text}`;
     if (segment.kind === 'image') return `${segment.id}:${segment.block.uri}:${segment.block.size ?? ''}`;
+    if (segment.kind === 'file') return `${segment.id}:${segment.block.uri ?? ''}:${segment.block.size ?? ''}`;
     if (segment.kind === 'input-item') return `${segment.id}:${JSON.stringify(segment)}`;
     if (segment.kind === 'inbox') return `${segment.id}:${segment.itemIDs.join(',')}:${segment.text}`;
     if (segment.toolCall.kind === 'live-tool-call') {

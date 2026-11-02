@@ -17,12 +17,13 @@ export interface ImageImportChunk extends ImageImportUploadAction {
 }
 export type ImageImportRequest = ImageImportBegin | ImageImportChunk | (ImageImportUploadAction & { readonly action: 'commit' | 'status' | 'abort' });
 
-export interface CanonicalImageBlock {
-  readonly type: 'image'; readonly uri: string; readonly media_type: string;
+/** The stored object an import produced: an image block, or a document block for a text file or PDF. */
+export interface CanonicalAttachmentBlock {
+  readonly type: 'image' | 'document'; readonly uri: string; readonly media_type: string;
   readonly size: number; readonly filename: string;
 }
 export interface ImageImportReply {
   readonly upload_id: string; readonly state: ImageImportState; readonly offset: number;
-  readonly image?: CanonicalImageBlock; readonly width?: number; readonly height?: number;
+  readonly attachment?: CanonicalAttachmentBlock; readonly width?: number; readonly height?: number;
   readonly error_code?: string; readonly error?: string;
 }

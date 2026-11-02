@@ -23,6 +23,8 @@ import { branchEmptyMessage } from './branchEmptyMessage';
 import { PendingInbox } from './PendingInbox';
 import { representedInboxIDs } from './transcriptPresentation';
 import { TranscriptImageErrors } from './TranscriptImageErrors';
+import { ChatDropOverlay } from './ChatDropOverlay';
+import { useChatFileDrop } from './useChatFileDrop';
 import { ChildResultCaptureRefusalRows } from './ChildResultCaptureRefusalRows';
 import { Composer, type ComposerFocusObservation } from './Composer';
 import type { ComposerImageInput } from './composerInterface';
@@ -122,10 +124,19 @@ export function ChatSurface({
   const reportFocusObservation = (observation: ComposerFocusObservation): void => focusReporter.report({
     level: 'debug', event: 'shell.focus.observe', surface: 'shell', fields: { ...observation },
   });
+  const drop = useChatFileDrop((files) => {
+    const capture = host.captureImageChooser();
+    if (capture === null) {
+      const message = 'Files can be attached once a conversation is open and the host is ready.';
+      setPasteError(message); announce('assertive', message); return;
+    }
+    setPasteError(host.addImageFiles(files, capture));
+  });
   return (
     <SurfaceErrorBoundary surface="chat">
     <PlanSurfaceContext.Provider value={planSurface}>
-    <div className="layout__chat-surface" data-focus-zone="chat" data-context-menu-pane={conversationId}>
+    <div className="layout__chat-surface" data-focus-zone="chat" data-context-menu-pane={conversationId} {...drop.handlers}>
+      <ChatDropOverlay active={drop.active} />
       {!compact ? <ChatTabStrip
           tabs={chatTabs}
           activeTabId={conversationId}

@@ -227,7 +227,7 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
 }
 
 function restoredInboxImages(item: InboxItem, controller: ConversationJournal['current']['current'][string]): ComposerImage[] {
-  return item.content.blocks.filter((block) => block.type === 'image').map((block) => {
+  return item.content.blocks.filter((block) => block.type === 'image' || block.type === 'document').map((block) => {
     const canonical = block as unknown as NonNullable<ComposerImage['canonical']>;
     return { id: crypto.randomUUID(), requestId: crypto.randomUUID(), filename: canonical.filename, mediaType: canonical.media_type,
       size: canonical.size, offset: canonical.size, state: 'ready', canonical,

@@ -1,6 +1,6 @@
 import type { InboxItem } from '../bridge/conversationInboxRequests';
 import { resultBlocks, type ShellMessage } from './transcriptModel';
-import type { TranscriptInboxSegment } from './Transcript';
+import type { ToolResultFileBlock, TranscriptInboxSegment } from './Transcript';
 import type { ConversationFrame } from '../bridge/conversationWire';
 import { reviewFeedbackText } from './reviewFeedbackInput';
 
@@ -9,7 +9,8 @@ const object = (value: unknown): Record<string, unknown> => value && typeof valu
 export function inboxSegment(item: Pick<InboxItem, 'item_id' | 'origin' | 'source_ref' | 'edited_by' | 'content' | 'provenance'>, deliveryState = 'delivered'): TranscriptInboxSegment {
   return { kind: 'inbox', id: `inbox-${item.item_id}`, itemIDs: [item.item_id], origin: item.origin, sourceRef: item.source_ref, editedBy: item.edited_by,
     text: reviewFeedbackText(item) ?? item.content.blocks.filter((block) => block.type === 'text').map((block) => block.text).join('\n'),
-    images: resultBlocks(item.content).filter((block) => block.kind === 'image'), deliveryState };
+    images: resultBlocks(item.content).filter((block) => block.kind === 'image'),
+    files: resultBlocks(item.content).filter((block): block is ToolResultFileBlock => block.kind === 'document'), deliveryState };
 }
 
 // Produce the assistant response in journal order. Corrections are host-owned

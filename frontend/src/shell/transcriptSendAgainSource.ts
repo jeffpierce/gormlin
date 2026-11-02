@@ -15,10 +15,14 @@ function contentBlocks<TToolCall>(segments: readonly TranscriptSegment<TToolCall
     if (segment.kind === 'text') blocks.push({ type: 'text', text: segment.text });
     if (segment.kind === 'image' && !segment.generated) blocks.push({ type: 'image', uri: segment.block.uri,
       media_type: segment.block.mediaType, filename: segment.block.filename, size: segment.block.size });
+    if (segment.kind === 'file') blocks.push({ type: 'document', uri: segment.block.uri, media_type: segment.block.mediaType,
+      filename: segment.block.filename, size: segment.block.size });
     if (segment.kind === 'inbox') {
       if (segment.text !== '') blocks.push({ type: 'text', text: segment.text });
       for (const image of segment.images) blocks.push({ type: 'image', uri: image.uri, media_type: image.mediaType,
         filename: image.filename, size: image.size });
+      for (const file of segment.files ?? []) blocks.push({ type: 'document', uri: file.uri, media_type: file.mediaType,
+        filename: file.filename, size: file.size });
     }
     if (segment.kind === 'input-item') blocks.push(...contentBlocks(segment.segments));
   }

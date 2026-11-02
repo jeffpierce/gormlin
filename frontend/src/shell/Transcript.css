@@ -73,6 +73,7 @@
 }
 
 .gormlinTranscript__image { max-width: 100%; margin: var(--space-sm) 0; }
+.gormlinTranscript__file { margin: var(--space-sm) 0; padding: var(--space-xs) var(--space-sm); border: 1px solid var(--color-border-default); border-radius: 6px; width: fit-content; max-width: 100%; overflow-wrap: anywhere; }
 
 /* Not a bordered card: a plain row, spacing carries the separation. */
 .gormlinTranscript__toolCall {

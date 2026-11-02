@@ -139,6 +139,11 @@ export function contentRows(value: unknown): ShellMessage[] {
     // item can still be drawn as itself.
     if ((type === 'text' || type === 'reasoning') && typeof field(block, 'text', 'Text') === 'string')
       message = { ...message, segments: [...message.segments, { kind: 'text', id: mintRowId('text'), text: field(block, 'text', 'Text') as string }] };
+    if (type === 'document' && typeof field(block, 'uri', 'URI') === 'string' && typeof field(block, 'media_type', 'MediaType') === 'string') {
+      const uri = field(block, 'uri', 'URI') as string; const filename = field(block, 'filename', 'Filename'); const size = field(block, 'size', 'Size');
+      if (uri !== '' && typeof filename === 'string') message = { ...message, segments: [...message.segments, { kind: 'file', id: mintRowId('file'),
+        block: { kind: 'document' as const, uri, mediaType: field(block, 'media_type', 'MediaType') as string, filename, size: typeof size === 'number' ? size : null } }] };
+    }
     if (type === 'image' && typeof field(block, 'uri', 'URI') === 'string' && typeof field(block, 'media_type', 'MediaType') === 'string') {
       const uri = field(block, 'uri', 'URI') as string; const filename = field(block, 'filename', 'Filename'); const size = field(block, 'size', 'Size');
       if (uri !== '' && typeof filename === 'string') message = { ...message, segments: [...message.segments, { kind: 'image', id: mintRowId('image'), block: { kind: 'image', uri, mediaType: field(block, 'media_type', 'MediaType') as string, filename, size: typeof size === 'number' ? size : null } }] };

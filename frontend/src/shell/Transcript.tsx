@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ToolResultBlock } from './transcriptModel';
 import './Transcript.css';
 import { VerifiedImageView } from './VerifiedImageView';
+import { TranscriptFileChip } from './TranscriptFileChip';
 import { GeneratedImageView } from './GeneratedImageView';
 import type { GeneratedImageInfo } from './generatedImage';
 import { renderChildResultInput, type ChildResultOpenRequest } from './ChildResultInput';
@@ -74,10 +75,15 @@ export interface TranscriptThinkingSegment {
 /** An attached image, or (with generated) one a model produced; a generated
  * failure has an empty uri and names why. */
 export interface TranscriptImageSegment { readonly kind: 'image'; readonly id: string; readonly block: Extract<ToolResultBlock, { kind: 'image' }>; readonly generated?: GeneratedImageInfo; }
+/** A file the operator attached (text file or PDF): shown by name, type and size. */
+/** The document variant of a result block (the union shares one variant with audio and resource). */
+export type ToolResultFileBlock = Extract<ToolResultBlock, { kind: 'audio' | 'document' | 'resource' }>;
+export interface TranscriptFileSegment { readonly kind: 'file'; readonly id: string; readonly block: ToolResultFileBlock; }
 export interface TranscriptInboxSegment {
   readonly kind: 'inbox'; readonly id: string; readonly itemIDs: readonly string[];
   readonly origin: string; readonly sourceRef?: string; readonly editedBy?: string; readonly text: string;
   readonly images: readonly Extract<ToolResultBlock, { kind: 'image' }>[];
+  readonly files?: readonly ToolResultFileBlock[];
   readonly deliveryState?: string;
 }
 
@@ -91,6 +97,7 @@ export type TranscriptSegment<TToolCall = unknown> =
   | TranscriptTextSegment
   | TranscriptThinkingSegment
   | TranscriptImageSegment
+  | TranscriptFileSegment
   | TranscriptInboxSegment
   | TranscriptInputItemSegment<TToolCall>
   | TranscriptToolCallSegment<TToolCall>;
@@ -213,6 +220,8 @@ function TranscriptSegmentView<TToolCall>({
     return <div className="gormlinTranscript__image"><VerifiedImageView image={{ uri: segment.block.uri, mediaType: segment.block.mediaType, size: segment.block.size }} alt={segment.block.filename || 'Attached image'} /></div>;
   }
 
+  if (segment.kind === 'file') return <TranscriptFileChip block={segment.block} />;
+
   if (segment.kind === 'inbox') {
     return <aside className="gormlinTranscript__inbox" data-context-menu-message-id={segment.itemIDs[0] ?? segment.id}
       data-context-menu-message-content=""
@@ -222,6 +231,7 @@ function TranscriptSegmentView<TToolCall>({
       {segment.origin !== 'operator' && <strong>{segment.origin === 'agent' ? 'Worker result' : segment.origin === 'job' ? 'Job result' : 'Automated input'}{segment.editedBy ? ' · edited by you' : ''}</strong>}
       <TranscriptMarkdown text={segment.text} onOpenLink={onOpenLink} />
       {segment.images.map((image) => <VerifiedImageView key={image.uri} image={image} alt={image.filename || 'Attached image'} />)}
+      {(segment.files ?? []).map((file) => <TranscriptFileChip key={file.uri ?? file.filename} block={file} />)}
     </aside>;
   }
 

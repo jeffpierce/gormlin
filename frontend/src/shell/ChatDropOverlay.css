@@ -1,0 +1,14 @@
+.chatDropOverlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  background: color-mix(in oklch, var(--color-shell-chat) 82%, transparent);
+  outline: 2px dashed var(--color-border-focus);
+  outline-offset: -12px;
+  color: var(--color-text-primary);
+}
+.chatDropOverlay p { margin: 0; font-size: 1.05rem; }

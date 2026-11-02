@@ -83,9 +83,9 @@ export function Composer({
     ? 'Send unavailable: no agent host is connected.'
     : !selectedRouteModel && !inbox?.busy ? 'Send unavailable: choose a provider model.'
     : hasBlockedImage
-        ? 'Send unavailable: resolve or remove attached images.'
+        ? 'Send unavailable: resolve or remove attached files.'
       : !hasText && !hasReadyImage
-        ? 'Send unavailable: enter a message or attach an image.'
+        ? 'Send unavailable: enter a message or attach a file.'
         : undefined;
   const sendReasonId = `${idPrefix}-send-reason`;
   const attachReasonId = `${idPrefix}-attach-reason`;
@@ -93,7 +93,7 @@ export function Composer({
   const accessErrorId = `${idPrefix}-access-error`;
   const attachDisabled = noHost || onAttach === undefined || onImageFiles === undefined || !imageImportAvailable;
   const imageNotes = imageInputNotes(imageInput);
-  const attachLabel = attachDisabled ? 'Image attachments unavailable' : imageNotes ? `Attach image (${imageNotes.attach})` : 'Attach image';
+  const attachLabel = attachDisabled ? 'File attachments unavailable' : imageNotes ? `Attach file (${imageNotes.attach})` : 'Attach file';
   function resizeToContent(el: HTMLTextAreaElement): void {
     el.style.height = 'auto';
     el.style.height = `${Math.min(el.scrollHeight, MAX_TEXTAREA_HEIGHT_PX)}px`;
@@ -141,7 +141,7 @@ export function Composer({
     if (files.length === 0) return;
     event.preventDefault();
     if (attachDisabled) {
-      onImagePasteFeedback?.('Image paste is unavailable until Chat can import images.');
+      onImagePasteFeedback?.('Image paste is unavailable until Chat can import attachments.');
       return;
     }
     const capture = onAttach?.() ?? null;
@@ -149,8 +149,7 @@ export function Composer({
       onImagePasteFeedback?.('Open a conversation before pasting an image.');
       return;
     }
-    onImagePasteFeedback?.(null);
-    onImageFiles?.(files, capture);
+    onImagePasteFeedback?.(onImageFiles?.(files, capture) ?? null);
   }
 
   const composerSettings = <>
@@ -203,8 +202,8 @@ export function Composer({
               <path d="M12.8 8.2 8.3 12.7a2.6 2.6 0 1 1-3.7-3.7l5-5a1.8 1.8 0 1 1 2.6 2.6l-5 5a1 1 0 1 1-1.4-1.4l4.3-4.3" />
             </svg>
           </button>
-          <input ref={fileInputRef} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden onChange={(event) => {
-            if (event.target.files !== null && event.target.files.length > 0) onImageFiles?.(Array.from(event.target.files), chooserCapture.current);
+          <input ref={fileInputRef} type="file" multiple hidden onChange={(event) => {
+            if (event.target.files !== null && event.target.files.length > 0) onImagePasteFeedback?.(onImageFiles?.(Array.from(event.target.files), chooserCapture.current) ?? null);
             chooserCapture.current = null; event.target.value = '';
           }} />
           <button
@@ -224,7 +223,7 @@ export function Composer({
         </div>
 
         <ComposerImageChips images={images} onRemove={onRemoveImage ?? (() => undefined)} />
-        {imageNotes && images.length > 0 ? (
+        {imageNotes && images.some((image) => image.canonical?.type !== 'document') ? (
           <p className="gormlinComposer__imageNote" role="status" data-image-input={imageInput?.support}>{imageNotes.attached}</p>
         ) : null}
 
