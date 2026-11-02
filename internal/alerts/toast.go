@@ -173,6 +173,9 @@ func toastText(event seam.AlertEvent) (string, string) {
 	if event.EventKind == seam.AlertTaskHolding {
 		return "Gormlin needs a ruling", "A task is parked on a hold. Open Gormlin to review the saved evidence."
 	}
+	if event.EventKind == seam.AlertAgentNotify {
+		return event.Title, event.Reason
+	}
 	if event.EventKind == seam.AlertSessionBudget {
 		return "Session token budget warning", event.Reason
 	}
@@ -183,5 +186,5 @@ var _ = (*ToastDelivery)(nil)
 
 // toastSends names the event kinds the OS toast channel notifies.
 func toastSends(kind seam.AlertEventKind) bool {
-	return kind == seam.AlertTaskHolding || kind == seam.AlertCeilingReached || kind == seam.AlertSessionBudget
+	return kind == seam.AlertTaskHolding || kind == seam.AlertCeilingReached || kind == seam.AlertSessionBudget || kind == seam.AlertAgentNotify
 }
