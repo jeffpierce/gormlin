@@ -157,8 +157,9 @@ func (e turnEmitter) observeReroute(params json.RawMessage) error {
 		"Codex moved this turn from "+from+" to "+to+" (reason: "+reason+"). The rest of the answer comes from "+to+".")
 }
 
-// observePlan hands Codex's own to-do list to the conversation todo list, the
-// one list the operator sees. A list the bounds refuse is logged and dropped.
+// observePlan hands Codex's own plan to the conversation's active goal as step
+// progress. With no active goal the update is not a todo list: it stays visible
+// as a "Codex plan" card in this turn and is logged at debug.
 func (e turnEmitter) observePlan(params json.RawMessage) error {
 	var wire struct {
 		Plan []struct {
@@ -170,7 +171,7 @@ func (e turnEmitter) observePlan(params json.RawMessage) error {
 		e.log.Warn("codex: plan update unqualified", e.coordinates()...)
 		return nil
 	}
-	items := make([]TodoItem, 0, len(wire.Plan))
+	steps := make([]PlanStep, 0, len(wire.Plan))
 	for _, step := range wire.Plan {
 		status := "pending"
 		switch step.Status {
@@ -179,19 +180,41 @@ func (e turnEmitter) observePlan(params json.RawMessage) error {
 		case "inProgress":
 			status = "in_progress"
 		}
-		items = append(items, TodoItem{Text: providerSentence(step.Step), Status: status})
+		steps = append(steps, PlanStep{Text: providerSentence(step.Step), Status: status})
 	}
-	observer := todoObserver
-	if observer == nil || e.conversationID == "" {
-		e.log.Warn("codex: plan update has no todo list to feed", e.coordinates("steps", len(items), "has_observer", observer != nil)...)
+	applied := false
+	if observer := planObserver; observer != nil && e.conversationID != "" {
+		var err error
+		if applied, err = observer(e.ctx, e.conversationID, steps); err != nil {
+			e.log.Warn("codex: plan update not applied to the goal", e.coordinates("steps", len(steps), "cause", err.Error())...)
+			return nil
+		}
+	}
+	if applied {
+		e.log.Info("codex: plan update applied to the goal", e.coordinates("steps", len(steps))...)
 		return nil
 	}
-	if err := observer(e.ctx, e.conversationID, items); err != nil {
-		e.log.Warn("codex: plan update not applied to the todo list", e.coordinates("steps", len(items), "cause", err.Error())...)
-		return nil
+	e.log.Debug("codex: plan update has no active goal; shown as Codex plan output", e.coordinates("steps", len(steps))...)
+	card := statusCard{}
+	if err := e.a.openStatusCard(e.sink, e.seq, e.messageID, &card, statusCardID("codex-plan"), "Codex plan", map[string]any{"steps": len(steps)}); err != nil {
+		return err
 	}
-	e.log.Info("codex: plan updated", e.coordinates("steps", len(items))...)
-	return nil
+	return e.a.closeStatusCard(e.sink, e.seq, e.messageID, &card, planCardText(steps))
+}
+
+func planCardText(steps []PlanStep) string {
+	if len(steps) == 0 {
+		return "Codex cleared its plan."
+	}
+	var b strings.Builder
+	for i, step := range steps {
+		mark := map[string]string{"done": "[x]", "in_progress": "[~]"}[step.Status]
+		if mark == "" {
+			mark = "[ ]"
+		}
+		fmt.Fprintf(&b, "%d. %s %s\n", i+1, mark, step.Text)
+	}
+	return strings.TrimRight(b.String(), "\n")
 }
 
 // settle closes live cards before the terminal event so none is left running.

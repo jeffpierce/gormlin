@@ -30,6 +30,7 @@ var retiredToolActions = map[string][][2]string{
 	"worker_recovery": {{"inspect_native", "dag.worker_inspect_native"}, {"abandon_native", "dag.worker_abandon_native"}, {"retry_native", "dag.worker_retry_native"}},
 	"subagent":        {{"spawn", "spawn_agent.spawn"}, {"status", "jobs.spawn_status"}, {"cancel", "jobs.spawn_cancel"}},
 	"clock":           {{"now", "introspect.clock"}},
+	"todo":            {{"update", "jobs.goal_progress"}, {"update", "jobs.goal_revise"}},
 	"recent_actions":  {{"list", "introspect.recent_actions"}, {"detail", "introspect.recent_action_detail"}},
 	"context_compact": {{"controlled", "introspect.compact_controlled"}, {"summarize", "introspect.compact_summarize"}},
 	"webmcp":          {{"list", "browser.webmcp_list"}, {"call", "browser.webmcp_call"}, {"sites", "browser.webmcp_sites"}},

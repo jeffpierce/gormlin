@@ -129,8 +129,15 @@ func (s *Store) applyToExisting(g *goal, command seam.GoalCommand, caller seam.G
 		if command.Action == seam.GoalRevise && (command.Spec.Target.StandingAgentID != g.body.Spec.Target.StandingAgentID || command.Spec.Target.Original != g.body.Spec.Target.Original) {
 			return fmt.Errorf("goals: revision cannot change the original target")
 		}
+		if command.Action == seam.GoalRevise && caller.Actor != seam.GoalActorOperator && !caller.DirectHumanRequest &&
+			!reviseOnlyChangesSteps(g.body.Spec, *command.Spec) {
+			return fmt.Errorf("goals: changing more than the steps requires direct human intent")
+		}
 		g.body.Spec = *command.Spec
 		normalizeSpecTarget(&g.body.Spec, caller.PrincipalID)
+	}
+	if err := s.applyStepProgress(g, command.Progress, caller); err != nil {
+		return err
 	}
 	blocker := ""
 	if g.body.Blocker != nil {

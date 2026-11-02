@@ -8,10 +8,15 @@ export const SchemaPlanDecide = "gormlin.plan.decide.v1";
 export interface ConversationPlanState {
   readonly plans: readonly PlanRecord[];
   readonly plans_truncated?: boolean;
-  readonly todo: readonly TodoItem[];
-  readonly todo_at?: string;
   readonly return_tier: string;
 }
+
+export interface GoalStep {
+  readonly text: string;
+  readonly status: GoalStepStatus;
+}
+
+export type GoalStepStatus = 'pending' | 'in_progress' | 'done';
 
 export interface PlanDecided {
   readonly record: PlanRecord;
@@ -23,6 +28,8 @@ export interface PlanDecision {
   readonly tool_call_id: string;
   readonly decision: PlanDecisionKind;
   readonly edited_plan?: string;
+  readonly edited_objective?: string;
+  readonly edited_steps?: readonly GoalStep[];
   readonly reason?: string;
   readonly config_revision: number | null;
 }
@@ -36,17 +43,16 @@ export interface PlanRecord {
   readonly edited_plan?: string;
   readonly reason?: string;
   readonly at: string;
+  readonly objective: string;
+  readonly steps: readonly GoalStep[];
+  readonly edited_objective?: string;
+  readonly edited_steps?: readonly GoalStep[];
+  readonly goal_id?: string;
+  readonly goal_error?: string;
 }
 
 export type PlanRecordState = 'proposed' | 'approved' | 'rejected' | 'superseded';
 
 export interface PlanStateRequest {
   readonly conversation_id: string;
-}
-
-export type PlanTodoStatus = 'pending' | 'in_progress' | 'done';
-
-export interface TodoItem {
-  readonly text: string;
-  readonly status: PlanTodoStatus;
 }

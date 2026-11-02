@@ -49,7 +49,7 @@ var actionClassTable = map[ActionKey]ActionClassName{
 	{"web_search", "search"}: ActionRead, {"browser", "fetch_page"}: ActionRead, {"introspect", "thinking"}: ActionRead, {"introspect", "logs"}: ActionRead,
 	{"introspect", "list_models"}: ActionRead, {"introspect", "clock"}: ActionRead,
 	{"introspect", "skill_list"}: ActionRead, {"introspect", "skill_load"}: ActionRead,
-	{"plan", "propose"}: ActionRead, {"todo", "update"}: ActionRead,
+	{"plan", "propose"}: ActionRead,
 	{"ask_user", "ask"}: ActionRead, {"permission", "ask"}: ActionRead, {"harness_screenshot", "capture"}: ActionRead,
 	{"jobs", "spawn_status"}: ActionRead, {"spawn_agent", "spawn"}: ActionExternal, {"jobs", "spawn_cancel"}: ActionExternal,
 	{"dag", "status"}: ActionRead, {"dag", "spec_submit"}: ActionExternal,
@@ -144,7 +144,7 @@ func definitionActionPairs(def ToolDefinition) []ActionKey {
 
 var implicitToolActions = map[string]string{
 	"exec": "run", "web_search": "search", "ask_user": "ask", "permission": "ask",
-	"plan": "propose", "todo": "update", "teams": "post", "spawn_agent": "spawn", "notify": "send",
+	"plan": "propose", "teams": "post", "spawn_agent": "spawn", "notify": "send",
 	"harness_screenshot": "capture",
 }
 

@@ -1,7 +1,7 @@
 package seam
 
-// Schema names and wire shapes for Plan mode: the proposal card and the
-// conversation todo list (internal/plan owns the behavior).
+// Schema names and wire shapes for Plan mode: the proposal card
+// (internal/plan owns the behavior; the goal owns the step checklist).
 const (
 	SchemaPlanState  = "gormlin.plan.state.v1"
 	SchemaPlanDecide = "gormlin.plan.decide.v1"
@@ -17,15 +17,6 @@ const (
 	PlanSuperseded PlanRecordState = "superseded"
 )
 
-// PlanTodoStatus is the closed set of todo item statuses.
-type PlanTodoStatus string
-
-const (
-	PlanTodoPending    PlanTodoStatus = "pending"
-	PlanTodoInProgress PlanTodoStatus = "in_progress"
-	PlanTodoDone       PlanTodoStatus = "done"
-)
-
 // PlanDecisionKind is the operator's ruling on a proposed plan.
 type PlanDecisionKind string
 
@@ -34,7 +25,7 @@ const (
 	PlanDecisionReject  PlanDecisionKind = "reject"
 )
 
-// PlanStateRequest asks for one conversation's plans and todo list.
+// PlanStateRequest asks for one conversation's plans.
 type PlanStateRequest struct {
 	ConversationID string `json:"conversation_id"`
 }
@@ -48,12 +39,16 @@ type PlanRecord struct {
 	EditedPlan string          `json:"edited_plan,omitempty"`
 	Reason     string          `json:"reason,omitempty"`
 	At         string          `json:"at"`
-}
-
-// TodoItem is one line of the conversation todo list.
-type TodoItem struct {
-	Text   string         `json:"text"`
-	Status PlanTodoStatus `json:"status"`
+	// Objective and Steps are the structure the agent declared with the plan.
+	Objective string     `json:"objective"`
+	Steps     []GoalStep `json:"steps"`
+	// EditedObjective and EditedSteps are the operator's accepted values when
+	// they differ from the proposal.
+	EditedObjective string     `json:"edited_objective,omitempty"`
+	EditedSteps     []GoalStep `json:"edited_steps,omitempty"`
+	// GoalID is the goal an approval created; GoalError is why it could not.
+	GoalID    string `json:"goal_id,omitempty"`
+	GoalError string `json:"goal_error,omitempty"`
 }
 
 // ConversationPlanState is everything one conversation read returns to the
@@ -61,8 +56,6 @@ type TodoItem struct {
 type ConversationPlanState struct {
 	Plans          []PlanRecord `json:"plans"`
 	PlansTruncated bool         `json:"plans_truncated,omitempty"`
-	Todo           []TodoItem   `json:"todo"`
-	TodoAt         string       `json:"todo_at,omitempty"`
 	// ReturnTier is the explicit tier Approve restores; empty means clear the
 	// conversation override so the default tier applies.
 	ReturnTier string `json:"return_tier"`
@@ -76,8 +69,12 @@ type PlanDecision struct {
 	ToolCallID     string           `json:"tool_call_id"`
 	Decision       PlanDecisionKind `json:"decision"`
 	EditedPlan     string           `json:"edited_plan,omitempty"`
-	Reason         string           `json:"reason,omitempty"`
-	ConfigRevision *uint64          `json:"config_revision"`
+	// EditedObjective and EditedSteps are the accepted values the operator
+	// changed in the approval UI; an empty value keeps the agent's.
+	EditedObjective string     `json:"edited_objective,omitempty"`
+	EditedSteps     []GoalStep `json:"edited_steps,omitempty"`
+	Reason          string     `json:"reason,omitempty"`
+	ConfigRevision  *uint64    `json:"config_revision"`
 }
 
 // PlanDecided is the settled record and the message the agent receives.

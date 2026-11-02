@@ -68,7 +68,10 @@ type GoalSpec struct {
 	Constraints        []string     `json:"constraints"`
 	Permissions        []string     `json:"permissions"`
 	Budgets            []GoalBudget `json:"budgets,omitempty"`
-	Target             GoalTarget   `json:"target"`
+	// Steps is the goal's ordered checklist: the one todo list of the
+	// conversation. Bounds: MaxGoalSteps steps, MaxGoalStepChars characters each.
+	Steps  []GoalStep `json:"steps,omitempty"`
+	Target GoalTarget `json:"target"`
 }
 
 type GoalCommand struct {
@@ -93,6 +96,9 @@ type GoalCommandContext struct {
 	DirectHumanRequest   bool
 	ActiveOperations     []GoalOperationReference
 	ChildOriginRefs      []GoalChildOriginReference
+	// DeferKickoff is host-set: the caller already delivers the next message to
+	// the agent, so create/resume must not queue its own continuation prompt.
+	DeferKickoff bool
 }
 
 type GoalOperationReference struct {
@@ -105,6 +111,13 @@ type GoalProgress struct {
 	Summary      string     `json:"summary"`
 	EvidenceRefs []OpaqueID `json:"evidence_refs,omitempty"`
 	ReportedAt   time.Time  `json:"reported_at"`
+	// StepUpdates sets the status of existing steps by 1-based position.
+	StepUpdates []GoalStepUpdate `json:"step_updates,omitempty"`
+	// Steps replaces the whole step list. Only the operator or a provider's
+	// native plan feed (Source "codex_native") may send it; an agent changes the
+	// list through revise.
+	Steps  []GoalStep `json:"steps,omitempty"`
+	Source string     `json:"source,omitempty"`
 }
 
 type GoalCompletion struct {
@@ -134,16 +147,20 @@ type GoalReceipt struct {
 }
 
 type GoalView struct {
-	GoalID                     OpaqueID                      `json:"goal_id"`
-	Revision                   uint64                        `json:"revision"`
-	State                      GoalState                     `json:"state"`
-	Spec                       GoalSpec                      `json:"spec"`
-	Target                     GoalTarget                    `json:"target"`
-	Progress                   []GoalProgress                `json:"progress"`
-	Blocker                    *GoalBlocker                  `json:"blocker,omitempty"`
-	BudgetObservations         []GoalBudgetObservation       `json:"budget_observations"`
-	ChildWorkOrigins           []OpaqueID                    `json:"child_work_origins"`
-	ChildOriginRefs            []GoalChildOriginReference    `json:"child_origin_refs"`
+	GoalID             OpaqueID                   `json:"goal_id"`
+	Revision           uint64                     `json:"revision"`
+	State              GoalState                  `json:"state"`
+	Spec               GoalSpec                   `json:"spec"`
+	Target             GoalTarget                 `json:"target"`
+	Progress           []GoalProgress             `json:"progress"`
+	Blocker            *GoalBlocker               `json:"blocker,omitempty"`
+	BudgetObservations []GoalBudgetObservation    `json:"budget_observations"`
+	ChildWorkOrigins   []OpaqueID                 `json:"child_work_origins"`
+	ChildOriginRefs    []GoalChildOriginReference `json:"child_origin_refs"`
+	// Runs are the Jobs runs recorded for this goal, newest first, at most
+	// MaxGoalRuns; RunsMore means older ones were left out.
+	Runs                       []GoalRunRef                  `json:"runs"`
+	RunsMore                   bool                          `json:"runs_more,omitempty"`
 	UsageAttemptIDs            []OpaqueID                    `json:"usage_attempt_ids"`
 	UnallocatedUsageAttemptIDs []OpaqueID                    `json:"unallocated_usage_attempt_ids"`
 	UsageMemberships           []GoalUsageMembership         `json:"usage_memberships"`

@@ -55,6 +55,17 @@ const schema = `{
         }
       }
     },
+    "steps": {
+      "type": "array",
+      "maxItems": 50,
+      "description": "create/revise only: the goal's whole ordered step list, which is this conversation's todo list (at most 50 steps, each text at most 200 characters). To change only the steps, send action revise with just goal_id, goal_revision and steps; the rest of the goal is kept. Replaces the previous list.",
+      "items": {"type": "object", "additionalProperties": false, "required": ["text"], "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 200}, "status": {"type": "string", "enum": ["pending", "in_progress", "done"], "description": "Defaults to pending."}}}
+    },
+    "step_updates": {
+      "type": "array",
+      "description": "progress only: set the status of existing steps by 1-based position, e.g. [{\"step\":2,\"status\":\"done\"}]. Use with a summary of the observed work. All steps done does not complete the goal; use complete with a result summary.",
+      "items": {"type": "object", "additionalProperties": false, "required": ["step", "status"], "properties": {"step": {"type": "integer", "minimum": 1}, "status": {"type": "string", "enum": ["pending", "in_progress", "done"]}}}
+    },
     "summary": {"type": "string", "description": "progress/complete only: report observed work or the completion claim."},
     "evidence_refs": {"type": "array", "items": {"type": "string"}, "description": "progress/complete only: references supporting the report."},
     "blocker_kind": {"type": "string", "description": "block only: kind of observed blocker."},
@@ -76,6 +87,8 @@ type params struct {
 	Constraints  []string                   `json:"constraints"`
 	Permissions  []string                   `json:"permissions"`
 	Budgets      []seam.GoalBudget          `json:"budgets"`
+	Steps        *[]seam.GoalStep           `json:"steps"`
+	StepUpdates  []seam.GoalStepUpdate      `json:"step_updates"`
 	Summary      string                     `json:"summary"`
 	Evidence     []seam.OpaqueID            `json:"evidence_refs"`
 	BlockerKind  string                     `json:"blocker_kind"`
@@ -133,6 +146,11 @@ func Handler() tools.RichHandler {
 			if buildErr != nil {
 				return tools.ToolResult{}, buildErr
 			}
+			if p.Action == "revise" && p.Steps != nil && p.Objective == "" {
+				if buildErr = reviseStepsOnly(ctx, exec, principal, p, &command); buildErr != nil {
+					return tools.ToolResult{}, buildErr
+				}
+			}
 			receipt, applyErr := exec.GoalAuthority.ApplyGoal(ctx, command, caller)
 			out, err = seam.NewGoalCommandOutcome(receipt, applyErr), applyErr
 			if receipt.ReceiptID != "" {
@@ -166,11 +184,15 @@ func buildCommand(exec tools.ExecutionContext, callID string, principal seam.Opa
 		if exec.ConversationTarget.ConversationID == "" || exec.ConversationTarget.StandingAgentID != exec.StandingAgentID {
 			return command, seam.GoalCommandContext{}, errors.New("exact accepted conversation target is unavailable")
 		}
-		command.Spec = &seam.GoalSpec{Objective: p.Objective, CompletionCriteria: append([]string(nil), p.Criteria...), Constraints: append([]string(nil), p.Constraints...), Permissions: append([]string(nil), p.Permissions...), Budgets: append([]seam.GoalBudget(nil), p.Budgets...), Target: seam.GoalTarget{StandingAgentID: exec.StandingAgentID, Original: exec.ConversationTarget}}
+		var steps []seam.GoalStep
+		if p.Steps != nil {
+			steps = append(steps, *p.Steps...)
+		}
+		command.Spec = &seam.GoalSpec{Steps: steps, Objective: p.Objective, CompletionCriteria: append([]string(nil), p.Criteria...), Constraints: append([]string(nil), p.Constraints...), Permissions: append([]string(nil), p.Permissions...), Budgets: append([]seam.GoalBudget(nil), p.Budgets...), Target: seam.GoalTarget{StandingAgentID: exec.StandingAgentID, Original: exec.ConversationTarget}}
 	}
 	switch action {
 	case seam.GoalProgressAction:
-		command.Progress = &seam.GoalProgress{Summary: p.Summary, EvidenceRefs: append([]seam.OpaqueID(nil), p.Evidence...), ReportedAt: time.Now().UTC()}
+		command.Progress = &seam.GoalProgress{StepUpdates: append([]seam.GoalStepUpdate(nil), p.StepUpdates...), Summary: p.Summary, EvidenceRefs: append([]seam.OpaqueID(nil), p.Evidence...), ReportedAt: time.Now().UTC()}
 	case seam.GoalBlockAction:
 		command.Blocker = &seam.GoalBlocker{Kind: p.BlockerKind, Cause: p.BlockerCause}
 	case seam.GoalComplete:

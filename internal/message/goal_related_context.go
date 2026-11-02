@@ -101,6 +101,7 @@ func cloneGoalSpec(spec seam.GoalSpec) seam.GoalSpec {
 	spec.Constraints = append([]string(nil), spec.Constraints...)
 	spec.Permissions = append([]string(nil), spec.Permissions...)
 	spec.Budgets = append([]seam.GoalBudget(nil), spec.Budgets...)
+	spec.Steps = append([]seam.GoalStep(nil), spec.Steps...)
 	spec.Target.SuccessorLinks = append([]seam.GoalTargetSuccessor(nil), spec.Target.SuccessorLinks...)
 	return spec
 }

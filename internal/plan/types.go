@@ -1,7 +1,8 @@
-// Package plan owns the Plan-mode proposal/decision and the conversation todo
-// list. Both are lines in the conversation's own transcript file (last line for
-// a plan wins per tool call, last todo line wins for the list), so they render
-// the same after a restart. Nothing here is kept outside the transcript.
+// Package plan owns the Plan-mode proposal/decision. They are lines in the
+// conversation's own transcript file (last line for a plan wins per tool
+// call), so they render the same after a restart. An approved plan becomes a
+// goal through the goal owner; the goal's steps are the conversation's todo
+// list, so this package keeps no checklist of its own.
 package plan
 
 import (
@@ -13,10 +14,9 @@ import (
 
 // Bounds. Every one is reported to the caller when reached.
 const (
-	MaxPlanChars     = 20000 // plan proposal and the edited plan, in characters
-	MaxReasonChars   = 2000  // rejection reason
-	MaxTodoItems     = 50
-	MaxTodoItemChars = 200
+	MaxPlanChars      = 20000 // plan proposal and the edited plan, in characters
+	MaxReasonChars    = 2000  // rejection reason
+	MaxObjectiveChars = 300
 	// MaxPlansShown bounds the plan records one conversation read returns.
 	MaxPlansShown = 20
 )
@@ -31,12 +31,6 @@ const (
 const (
 	DecisionApprove = "approve"
 	DecisionReject  = "reject"
-)
-
-const (
-	StatusPending    = "pending"
-	StatusInProgress = "in_progress"
-	StatusDone       = "done"
 )
 
 // Facts is the conversation transcript's fact lines, as this package needs them.
@@ -64,20 +58,20 @@ type planLine struct {
 	EditedPlan string `json:"edited_plan,omitempty"`
 	Reason     string `json:"reason,omitempty"`
 	At         string `json:"at"`
+	// Objective and Steps are the structure the agent declared with the plan.
+	Objective string          `json:"objective,omitempty"`
+	Steps     []seam.GoalStep `json:"steps,omitempty"`
+	// The operator's accepted values when they differ from the proposal.
+	EditedObjective string          `json:"edited_objective,omitempty"`
+	EditedSteps     []seam.GoalStep `json:"edited_steps,omitempty"`
+	GoalID          string          `json:"goal_id,omitempty"`
+	GoalError       string          `json:"goal_error,omitempty"`
 }
 
 // returnLine remembers the explicit tier the conversation had before Plan.
 // An empty Tier means there was none (the conversation followed the default).
 type returnLine struct {
 	Tier string `json:"tier"`
-}
-
-// TodoItem is one line of the todo list; the wire shape lives in seam.
-type TodoItem = seam.TodoItem
-
-type todoLine struct {
-	Items []TodoItem `json:"items"`
-	At    string     `json:"at"`
 }
 
 // State is everything one conversation read returns to the operator surface;

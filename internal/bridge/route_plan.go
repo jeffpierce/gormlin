@@ -89,7 +89,7 @@ func (r *Router) routePlan(env Envelope, deps Deps, log *slog.Logger) {
 			return
 		}
 		run = func(ctx context.Context) (any, error) {
-			return deps.Plan.Decide(ctx, in, planTierSetter{config: deps.Config, deps: deps})
+			return deps.Plan.Decide(ctx, in, planTierSetter{config: deps.Config, deps: deps}, planGoalMaker{deps: deps, log: log})
 		}
 	}
 	ok, rejection := deps.Lanes.Submit(lane, env.CorrelationID, func(ctx context.Context) {

@@ -313,6 +313,9 @@ export interface GoalProgress {
   readonly summary: string;
   readonly evidence_refs?: readonly string[];
   readonly reported_at: string;
+  readonly step_updates?: readonly GoalStepUpdate[];
+  readonly steps?: readonly GoalStep[];
+  readonly source?: string;
 }
 
 export type GoalReadProjection = 'current' | 'detail';
@@ -352,12 +355,20 @@ export interface GoalRoleAccounting {
   readonly coverage: string;
 }
 
+export interface GoalRunRef {
+  readonly run_id: string;
+  readonly title: string;
+  readonly state: string;
+  readonly created_at: string;
+}
+
 export interface GoalSpec {
   readonly objective: string;
   readonly completion_criteria: readonly string[];
   readonly constraints: readonly string[];
   readonly permissions: readonly string[];
   readonly budgets?: readonly GoalBudget[];
+  readonly steps?: readonly GoalStep[];
   readonly target: GoalTarget;
 }
 
@@ -373,6 +384,18 @@ export interface GoalSpendAccounting {
 }
 
 export type GoalState = 'active' | 'paused' | 'stopped' | 'blocked' | 'budget_exhausted' | 'completed';
+
+export interface GoalStep {
+  readonly text: string;
+  readonly status: GoalStepStatus;
+}
+
+export type GoalStepStatus = 'pending' | 'in_progress' | 'done';
+
+export interface GoalStepUpdate {
+  readonly step: number;
+  readonly status: GoalStepStatus;
+}
 
 export interface GoalTarget {
   readonly principal_id: string;
@@ -408,6 +431,8 @@ export interface GoalView {
   readonly budget_observations: readonly GoalBudgetObservation[];
   readonly child_work_origins: readonly string[];
   readonly child_origin_refs: readonly GoalChildOriginReference[];
+  readonly runs: readonly GoalRunRef[];
+  readonly runs_more?: boolean;
   readonly usage_attempt_ids: readonly string[];
   readonly unallocated_usage_attempt_ids: readonly string[];
   readonly usage_memberships: readonly GoalUsageMembership[];

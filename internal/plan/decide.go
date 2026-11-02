@@ -15,9 +15,30 @@ type DecideInput = seam.PlanDecision
 // Decided is the settled record and the message the agent receives.
 type Decided = seam.PlanDecided
 
+// GoalFromPlan is what the goal owner needs to create the one goal an approved
+// plan makes.
+type GoalFromPlan struct {
+	ConversationID string
+	ToolCallID     string
+	Objective      string
+	PlanText       string
+	Steps          []seam.GoalStep
+}
+
+// GoalMaker creates a goal for the plan's conversation and its standing agent
+// through the goal owner and returns the goal id. The create command id is
+// derived from the plan tool call, so a repeat names the same command.
+type GoalMaker interface {
+	CreateGoal(ctx context.Context, in GoalFromPlan) (goalID string, err error)
+}
+
 // Decide settles one proposed plan. On Approve with a ConfigRevision the tier
-// moves first, so a refused tier change leaves the proposal open.
-func (s *Service) Decide(ctx context.Context, in DecideInput, tiers TierSetter) (Decided, error) {
+// moves first, so a refused tier change leaves the proposal open. Approval
+// (with or without edits) then creates exactly one goal from the accepted
+// objective, steps and plan text; if the goal owner refuses, the plan stays
+// approved and the record carries the cause (GoalError). Rejection creates
+// nothing.
+func (s *Service) Decide(ctx context.Context, in DecideInput, tiers TierSetter, goals GoalMaker) (Decided, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if in.Decision != DecisionApprove && in.Decision != DecisionReject {
@@ -46,9 +67,25 @@ func (s *Service) Decide(ctx context.Context, in DecideInput, tiers TierSetter) 
 			return Decided{}, err
 		}
 		line.State, line.Reason = StateRejected, reason
-	} else if edited := strings.TrimSpace(in.EditedPlan); edited != "" && edited != rec.Plan {
-		if line.EditedPlan, err = validText("edited plan", edited, MaxPlanChars); err != nil {
-			return Decided{}, err
+	} else {
+		if edited := strings.TrimSpace(in.EditedPlan); edited != "" && edited != rec.Plan {
+			if line.EditedPlan, err = validText("edited plan", edited, MaxPlanChars); err != nil {
+				return Decided{}, err
+			}
+		}
+		if edited := strings.TrimSpace(in.EditedObjective); edited != "" && edited != rec.Objective {
+			if line.EditedObjective, err = validObjective(edited); err != nil {
+				return Decided{}, err
+			}
+		}
+		if len(in.EditedSteps) > 0 {
+			steps, err := ValidSteps(in.EditedSteps, false)
+			if err != nil {
+				return Decided{}, err
+			}
+			if !sameSteps(steps, rec.Steps) {
+				line.EditedSteps = steps
+			}
 		}
 	}
 	if line.State == StateApproved && in.ConfigRevision != nil {
@@ -71,16 +108,84 @@ func (s *Service) Decide(ctx context.Context, in DecideInput, tiers TierSetter) 
 			return Decided{}, err
 		}
 	}
+	if line.State == StateApproved {
+		s.makeGoal(ctx, in, rec, &line, goals)
+	}
 	if err := s.facts.Append(ctx, in.ConversationID, "plan", line); err != nil {
 		return Decided{}, err
 	}
 	rec.State, rec.At, rec.EditedPlan, rec.Reason = seam.PlanRecordState(line.State), line.At, line.EditedPlan, line.Reason
+	rec.EditedObjective, rec.EditedSteps, rec.GoalID, rec.GoalError = line.EditedObjective, line.EditedSteps, line.GoalID, line.GoalError
 	s.log.Info("plan decided", "conversation_id", in.ConversationID, "tool_call_id", in.ToolCallID,
-		"state", line.State, "edited", line.EditedPlan != "", "tier_moved", line.State == StateApproved && in.ConfigRevision != nil)
+		"state", line.State, "edited", line.EditedPlan != "", "edited_objective", line.EditedObjective != "", "edited_steps", line.EditedSteps != nil,
+		"goal_id", line.GoalID, "tier_moved", line.State == StateApproved && in.ConfigRevision != nil)
 	return Decided{Record: *rec, Message: agentMessage(*rec)}, nil
 }
 
+func (s *Service) makeGoal(ctx context.Context, in DecideInput, rec *Record, line *planLine, goals GoalMaker) {
+	objective, steps, text := rec.Objective, rec.Steps, rec.Plan
+	if line.EditedObjective != "" {
+		objective = line.EditedObjective
+	}
+	if line.EditedSteps != nil {
+		steps = line.EditedSteps
+	}
+	if line.EditedPlan != "" {
+		text = line.EditedPlan
+	}
+	if goals == nil {
+		line.GoalError = "no goal owner is attached"
+	} else if id, err := goals.CreateGoal(ctx, GoalFromPlan{ConversationID: in.ConversationID, ToolCallID: in.ToolCallID,
+		Objective: objective, PlanText: text, Steps: steps}); err != nil {
+		line.GoalError = err.Error()
+	} else {
+		line.GoalID = id
+	}
+	if line.GoalError != "" {
+		s.log.Warn("plan approved but its goal was not created", "conversation_id", in.ConversationID, "tool_call_id", in.ToolCallID, "cause", line.GoalError)
+		return
+	}
+	s.log.Info("plan decision created goal", "conversation_id", in.ConversationID, "tool_call_id", in.ToolCallID, "decision", "approve",
+		"goal_id", line.GoalID, "steps", len(steps), "edited", line.EditedPlan != "" || line.EditedObjective != "" || line.EditedSteps != nil)
+}
+
+func sameSteps(a, b []seam.GoalStep) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
 func agentMessage(r Record) string {
+	return planMessage(r) + goalNote(r)
+}
+
+func goalNote(r Record) string {
+	if r.State != StateApproved {
+		return ""
+	}
+	if r.GoalID == "" {
+		return "\n\nNo goal could be created from this plan (" + r.GoalError + "); tell the operator."
+	}
+	steps := r.Steps
+	if r.EditedSteps != nil {
+		steps = r.EditedSteps
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "\n\nGormlin created goal %s from this plan. Its steps are the todo list:", r.GoalID)
+	for i, st := range steps {
+		fmt.Fprintf(&b, "\n%d. [%s] %s", i+1, st.Status, st.Text)
+	}
+	b.WriteString("\nMark steps with jobs goal_progress (step_updates by position plus a summary); change the list with jobs goal_revise (steps). All steps done does not complete the goal: finish with jobs goal_complete and a result summary.")
+	return b.String()
+}
+
+func planMessage(r Record) string {
 	if r.State == StateRejected {
 		return "Plan rejected by the operator. Reason: " + r.Reason +
 			"\n\nStay in Plan mode: revise the plan and call the plan tool again, or ask the operator what they want."

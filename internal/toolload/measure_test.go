@@ -60,7 +60,7 @@ func catalog(t *testing.T) []seam.ToolDefinition {
 	}
 	for _, d := range []tools.ToolDefinition{
 		fs.FamilyDefinition(), execTool.Definition(), mcpgateway.Definition(), notify.Definition(), computeruse.Definition(),
-		teams.Definition(), websearch.Definition(), plan.PlanDefinition(), plan.TodoDefinition(), askuser.Definition(),
+		teams.Definition(), websearch.Definition(), plan.PlanDefinition(), askuser.Definition(),
 	} {
 		registry.Register(d, noop)
 	}
@@ -268,7 +268,7 @@ func TestToolReferenceReachesAnthropicToolResult(t *testing.T) {
 // tools that have no family in the design and are reported, not invented into one.
 func TestProviderSurfaceMatchesDesign67(t *testing.T) {
 	want := []string{"agents", "ask_user", "browser", "computer_use", "dag", "exec", "fs", "introspect", "jobs", "mcp",
-		"notify", "palace", "plan", "spawn_agent", "teams", "todo", "web_search"}
+		"notify", "palace", "plan", "spawn_agent", "teams", "web_search"}
 	var got []string
 	for _, d := range catalog(t) {
 		got = append(got, d.Name)
