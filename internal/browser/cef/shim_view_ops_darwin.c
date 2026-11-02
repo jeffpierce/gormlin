@@ -35,7 +35,14 @@ unsigned long long shim_get_hwnd(int handle) {
   host->base.release(&host->base);
   return out;
 }
-void shim_close(int handle) { shim_views_request_close(handle); }
+/* A Mac page closes through its own Views window (cefclient order); the shell
+ * and non-page browsers keep the browser-level close. */
+void shim_close(int handle) {
+  if (shim_mac_content_is_handle(handle))
+    shim_mac_page_window_request_close(handle, "host_close");
+  else
+    shim_views_request_close(handle);
+}
 
 static const char* owner_stage = "none";
 const char* shim_owner_error_stage(void) { return owner_stage; }

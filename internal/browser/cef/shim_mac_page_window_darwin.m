@@ -1,0 +1,147 @@
+//go:build darwin
+
+#import <AppKit/AppKit.h>
+#include <stdio.h>
+#include "shim_mac_page_window.h"
+
+extern void goCefMacPageReceipt(char* action, int handle, int browser_id,
+                                long window_id, int x, int y, int w, int h,
+                                char* detail);
+
+/* Every attach, detach, close and visibility decision is an INFO receipt in
+ * the Go log (module browser) naming handle, NSWindow id and stage rect. */
+void shim_mac_page_receipt(const char* action, int handle, int browser_id,
+                           long window_id, int x, int y, int w, int h,
+                           const char* detail) {
+  goCefMacPageReceipt((char*)action, handle, browser_id, window_id, x, y, w, h,
+                      (char*)(detail ? detail : ""));
+}
+
+void shim_mac_page_receipt_record(const char* action, shim_mac_content_t* r,
+                                  const char* detail) {
+  if (!r) return;
+  shim_mac_page_receipt(action, r->handle, r->browser_id, r->window_id, r->x,
+                        r->y, r->width, r->height, detail);
+}
+
+static NSView* shell_view(void) {
+  if (!g_window || !g_window->get_window_handle) return nil;
+  return (NSView*)g_window->get_window_handle(g_window);
+}
+
+/* Takes the borrowed NSWindow of a freshly created Views window and makes it
+ * a transparent, shadowless, non-activating page surface. Idempotent. */
+void shim_mac_page_window_bind(shim_mac_page_window_t* pw, cef_window_t* window) {
+  if (!pw || !window || pw->ns_window || ![NSThread isMainThread]) return;
+  NSView* view = window->get_window_handle ?
+      (NSView*)window->get_window_handle(window) : nil;
+  NSWindow* nw = view ? [view window] : nil;
+  if (!nw) {
+    shim_mac_page_receipt("bind_pending", pw->handle, 0, 0, 0, 0, 0, 0,
+                          "native_window_not_yet_available");
+    return;
+  }
+  [nw setOpaque:NO];
+  [nw setBackgroundColor:[NSColor clearColor]];
+  [nw setHasShadow:NO];
+  [nw setReleasedWhenClosed:NO];
+  [nw setHidesOnDeactivate:NO];
+  [nw setExcludedFromWindowsMenu:YES];
+  [nw setAnimationBehavior:NSWindowAnimationBehaviorNone];
+  [nw setCollectionBehavior:[nw collectionBehavior] |
+      NSWindowCollectionBehaviorFullScreenAuxiliary |
+      NSWindowCollectionBehaviorIgnoresCycle];
+  [[nw contentView] setWantsLayer:YES];
+  pw->ns_window = nw;
+  pw->window_id = (long)[nw windowNumber];
+  shim_mac_content_t* r = shim_mac_content_get(pw->handle);
+  if (r && r->incarnation == pw->incarnation) {
+    r->window = nw;
+    r->window_id = pw->window_id;
+    r->container = r->page = [nw contentView];
+  }
+  char detail[160];
+  snprintf(detail, sizeof(detail), "class=%s style_mask=%lu opaque=%d level=%ld",
+           [NSStringFromClass([nw class]) UTF8String],
+           (unsigned long)[nw styleMask], [nw isOpaque] ? 1 : 0, (long)[nw level]);
+  shim_mac_page_receipt("window_bound", pw->handle, 0, pw->window_id, 0, 0,
+                        pw->init_w, pw->init_h, detail);
+}
+
+void shim_mac_page_detach(shim_mac_content_t* r, const char* why) {
+  if (!r || !r->window || ![NSThread isMainThread]) return;
+  NSWindow* nw = (NSWindow*)r->window;
+  NSWindow* parent = [nw parentWindow];
+  int was = r->attached || [nw isVisible];
+  if (parent) [parent removeChildWindow:nw];
+  [nw orderOut:nil];
+  r->attached = 0;
+  if (was) shim_mac_page_receipt_record(why ? why : "detach", r, "ordered_out_kept_alive");
+}
+
+/* Frame = stage rect in screen coordinates, then the occlusion mask. */
+int shim_mac_page_window_sync(shim_mac_content_t* r) {
+  if (!r->window) { r->failure = "content_window_pending"; return 0; }
+  NSView* sv = shell_view();
+  NSWindow* sw = sv ? [sv window] : nil;
+  if (!sv || !sw) { r->failure = "content_parent_missing"; return 0; }
+  NSWindow* nw = (NSWindow*)r->window;
+  CGFloat y = [sv isFlipped] ? r->y : NSHeight([sv bounds]) - r->y - r->height;
+  NSRect local = NSMakeRect(r->x, y, r->width, r->height);
+  NSRect screen = [sw convertRectToScreen:[sv convertRect:local toView:nil]];
+  if (!NSEqualRects([nw frame], screen)) [nw setFrame:screen display:NO];
+  if ([nw isOpaque]) [nw setOpaque:NO];
+  if (![[nw backgroundColor] isEqual:[NSColor clearColor]])
+    [nw setBackgroundColor:[NSColor clearColor]];
+  if (!shim_mac_regions_apply(r) && strcmp(r->failure, "none") == 0)
+    r->failure = "content_mask_failed";
+  return strcmp(r->failure, "none") == 0;
+}
+
+/* Child of the shell, above it, never keyed or activated by being ordered in. */
+void shim_mac_page_window_order(shim_mac_content_t* r, int want) {
+  NSView* sv = shell_view();
+  NSWindow* sw = sv ? [sv window] : nil;
+  if (!r->window) return;
+  NSWindow* nw = (NSWindow*)r->window;
+  if (want && sw && !r->attached) {
+    [sw addChildWindow:nw ordered:NSWindowAbove];
+    [nw orderFront:nil];
+    r->attached = 1;
+    r->ever_shown = 1;
+    shim_mac_page_receipt_record("attach_show", r, [sw isKeyWindow] ? "shell_key" : "shell_not_key");
+  } else if (!want && (r->attached || [nw isVisible])) {
+    shim_mac_page_detach(r, "detach_hide");
+  }
+}
+
+void shim_mac_page_window_make_key(int handle) {
+  shim_mac_content_t* r = shim_mac_content_get(handle);
+  if (!r || !r->window || !r->attached || r->closing) return;
+  NSWindow* nw = (NSWindow*)r->window;
+  if ([nw isKeyWindow]) return;
+  [nw makeKeyWindow];
+  shim_mac_page_receipt_record("make_key", r, [nw isKeyWindow] ? "key" : "not_key");
+}
+
+static void is_key_one(shim_mac_page_window_t* pw, void* arg) {
+  if (pw->ns_window && pw->ns_window == (void*)[NSApp keyWindow]) *(int*)arg = 1;
+}
+
+int shim_mac_page_window_is_key(void) {
+  int key = 0;
+  shim_mac_page_registry_each(is_key_one, &key);
+  return key;
+}
+
+/* A shell command (address bar) needs the shell keyed, not the page window. */
+void shim_mac_shell_reclaim_key(void) {
+  if (!shim_mac_page_window_is_key()) return;
+  NSView* sv = shell_view();
+  NSWindow* sw = sv ? [sv window] : nil;
+  if (sw) {
+    [sw makeKeyWindow];
+    shim_mac_page_receipt("shell_key", g_shell_handle, 0, (long)[sw windowNumber],
+                          0, 0, 0, 0, "page_window_was_key");
+  }
+}
