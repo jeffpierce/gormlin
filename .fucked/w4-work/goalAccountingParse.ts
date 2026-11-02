@@ -1,7 +1,4 @@
-import type {
-  GoalAccountingAttempt, GoalAccountingSnapshot, GoalAccountingSpend, GoalAccountingView,
-  GoalPricingEstimate, GoalUsageCounters, GoalUsageValuation,
-} from './goalsWire';
+import type { GoalAccountingAttempt, GoalAccountingSnapshot, GoalAccountingSpend, GoalAccountingView, GoalPricingEstimate, UsageCounters, GoalUsageValuation } from './generated/goals.gen';
 
 type Obj = Record<string, unknown>;
 const obj = (v: unknown, name: string): Obj => {
@@ -24,7 +21,7 @@ const strings = (v: unknown, name: string): readonly string[] => arr(v, name).ma
 const optional = (v: unknown, name: string): string | undefined => v === undefined ? undefined : str(v, name);
 const nullableText = (v: unknown, name: string): string | null => v === null || v === undefined ? null : str(v, name);
 
-function counters(value: unknown): GoalUsageCounters {
+function counters(value: unknown): UsageCounters {
   const c = obj(value, 'goal usage counters');
   const count = (key: string): number | null => c[key] === null ? null : int(c[key], key);
   return {

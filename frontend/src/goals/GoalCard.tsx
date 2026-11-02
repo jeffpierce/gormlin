@@ -1,4 +1,4 @@
-import type { GoalAction, GoalView } from '../bridge/goalsWire';
+import type { GoalAction, GoalView } from '../bridge/generated/goals.gen';
 import { GoalAccountingPanel } from './GoalAccountingPanel';
 import { hasOllamaVendor, OLLAMA_RATE_PROVENANCE } from '../usage/usageOllamaProvenance';
 
@@ -68,7 +68,7 @@ export function GoalCard({ goal, busy, onEdit, onReopen, onEfficiency, onAction 
     <details><summary>Receipts and cancellation observations</summary>
       {goal.receipts.map((receipt) => <div key={receipt.receipt_id}>
         <p>{receipt.action} · {receipt.state} · {new Date(receipt.created_at).toLocaleString()} · {receipt.receipt_id}</p>
-        {receipt.cancellationObservation && <p>Cancellation observation: {receipt.cancellationObservation}</p>}
+        {receipt.cancellation_observation && <p>Cancellation observation: {receipt.cancellation_observation}</p>}
         {receipt.blocker && <p className="goals__cause">Reported blocker ({receipt.blocker.kind}): {receipt.blocker.cause}. The goal remains {goal.state}.</p>}
       </div>)}
       {goal.continuations.map((decision) => <div key={decision.decision_id}>

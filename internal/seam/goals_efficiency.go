@@ -110,16 +110,16 @@ type GoalEfficiencyAssessCommand struct {
 }
 
 type GoalEfficiencyMetricResult struct {
-	State                 string     `json:"state"`
-	Metric                string     `json:"metric,omitempty"`
-	Kind                  string     `json:"kind,omitempty"`
-	Currency              string     `json:"currency,omitempty"`
-	Baseline              *string    `json:"baseline,omitempty"`
-	Observed              *string    `json:"observed,omitempty"`
-	Ratio                 *string    `json:"ratio,omitempty"`
-	Coverage              string     `json:"coverage"`
-	Reason                string     `json:"reason,omitempty"`
-	AccountingSnapshotIDs []OpaqueID `json:"accounting_snapshot_ids"`
+	State                 GoalEfficiencyState `json:"state"`
+	Metric                string              `json:"metric,omitempty"`
+	Kind                  string              `json:"kind,omitempty"`
+	Currency              string              `json:"currency,omitempty"`
+	Baseline              *string             `json:"baseline,omitempty"`
+	Observed              *string             `json:"observed,omitempty"`
+	Ratio                 *string             `json:"ratio,omitempty"`
+	Coverage              string              `json:"coverage"`
+	Reason                string              `json:"reason,omitempty"`
+	AccountingSnapshotIDs []OpaqueID          `json:"accounting_snapshot_ids"`
 }
 
 type GoalEfficiencyAssessment struct {
@@ -136,7 +136,7 @@ type GoalEfficiencyAssessment struct {
 	Complexity          string                     `json:"complexity_label"`
 	EvidenceFingerprint string                     `json:"evidence_fingerprint"`
 	LinkedCompletions   []GoalEfficiencyCompletion `json:"linked_completions"`
-	Eligibility         string                     `json:"eligibility"`
+	Eligibility         GoalEfficiencyState        `json:"eligibility"`
 	EligibilityReason   string                     `json:"eligibility_reason,omitempty"`
 	Token               GoalEfficiencyMetricResult `json:"token"`
 	Money               GoalEfficiencyMetricResult `json:"money"`

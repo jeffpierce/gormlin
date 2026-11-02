@@ -1,4 +1,4 @@
-import type { GoalAccountingSnapshot, GoalAccountingView, GoalUsageCounters } from '../bridge/goalsWire';
+import type { GoalAccountingSnapshot, GoalAccountingView, UsageCounters } from '../bridge/generated/goals.gen';
 import { hasOllamaVendor, OLLAMA_RATE_PROVENANCE } from '../usage/usageOllamaProvenance';
 
 const count = (value: number | null): string => value === null ? 'Not reported' : value.toLocaleString();
@@ -9,7 +9,7 @@ const spendName: Record<string, string> = {
   actual_billed_cost: 'Actual billed cost',
 };
 
-function Counters({ value }: { readonly value: GoalUsageCounters }) {
+function Counters({ value }: { readonly value: UsageCounters }) {
   return <dl className="goals__counters">
     <div><dt>Total tokens</dt><dd>{count(value.total_tokens)}</dd></div>
     <div><dt>Input</dt><dd>{count(value.input_tokens)}</dd></div>
@@ -46,7 +46,7 @@ function Attempts({ accounting }: { readonly accounting: GoalAccountingView }) {
       <Counters value={attempt.counters} />
       {attempt.valuations.map((valuation, index) => <p key={`${valuation.attempt_id}:${index}`}>
         Valuation {valuation.kind ?? 'untyped'} · {valuation.state}{valuation.reason ? ` · ${valuation.reason}` : ''}
-        {valuation.estimate && ` · ${valuation.estimate.amount ?? valuation.estimate.valued_subtotal ?? 'Not reported'} ${valuation.estimate.currency ?? ''}; ${valuation.estimate.coverage}; price snapshot ${valuation.estimate.snapshot_id ?? 'Not reported'}; calculated ${when(valuation.estimate.calculated_at)}; calculation ${valuation.estimate.calculation_version}; estimate ${valuation.estimate.estimate_id}`}
+        {valuation.estimate && ` · ${valuation.estimate.amount ?? valuation.estimate.valued_subtotal ?? 'Not reported'} ${valuation.estimate.currency ?? ''}; ${valuation.estimate.coverage}; price snapshot ${valuation.estimate.pricing_snapshot_id ?? 'Not reported'}; calculated ${when(valuation.estimate.calculated_at)}; calculation ${valuation.estimate.calculation_version}; estimate ${valuation.estimate.estimate_id}`}
       </p>)}
     </details>
   </li>)}</ul>;

@@ -40,5 +40,22 @@ func init() {
 			Schemas: []string{"SchemaPlanState", "SchemaPlanDecide"},
 			Open:    []string{"OpaqueID"},
 		},
+		Surface{
+			Name:    "goals",
+			Pkg:     seamPkg,
+			Roots:   []string{"GoalsRequest", "GoalReadReply", "GoalCommandOutcome"},
+			Schemas: []string{"SchemaGoalsRead", "SchemaGoalsApply"},
+			Open:    []string{"OpaqueID"},
+		},
+		Surface{
+			Name: "goalEfficiency",
+			Pkg:  seamPkg,
+			Roots: []string{
+				"GoalEfficiencyRubricRequest", "GoalEfficiencyAcceptanceRequest", "GoalEfficiencyAssessRequest", "GoalEfficiencyHistoryQuery",
+				"GoalEfficiencyRubricVersion", "GoalEfficiencyAcceptanceEvent", "GoalEfficiencyAssessment", "GoalEfficiencyHistoryReply",
+			},
+			Schemas: []string{"SchemaGoalEfficiencyRubric", "SchemaGoalEfficiencyAcceptance", "SchemaGoalEfficiencyAssess", "SchemaGoalEfficiencyHistory"},
+			Open:    []string{"OpaqueID"},
+		},
 	)
 }

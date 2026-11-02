@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { GoalBudget, GoalView } from '../bridge/goalsWire';
+import type { GoalBudget, GoalView } from '../bridge/generated/goals.gen';
 
 export interface GoalDraft {
   readonly objective: string;

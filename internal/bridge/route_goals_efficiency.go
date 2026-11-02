@@ -42,11 +42,7 @@ func (r *Router) routeGoalEfficiency(env Envelope, deps Deps, log *slog.Logger) 
 		principal := deps.Endpoint.PrincipalID
 		switch env.SchemaVersion {
 		case SchemaGoalEfficiencyRubric:
-			var req struct {
-				ConversationID  seam.OpaqueID                    `json:"conversation_id"`
-				StandingAgentID seam.OpaqueID                    `json:"standing_agent_id"`
-				Command         seam.GoalEfficiencyRubricCommand `json:"command"`
-			}
+			var req seam.GoalEfficiencyRubricRequest
 			if err = continuityDecode(env, &req); err == nil {
 				_, err = goalTargetForConversation(ctx, deps.Conversations, *deps.Endpoint, req.ConversationID, req.StandingAgentID)
 			}
@@ -54,11 +50,7 @@ func (r *Router) routeGoalEfficiency(env Envelope, deps Deps, log *slog.Logger) 
 				body, err = deps.GoalEfficiency.RecordRubricVersion(ctx, req.Command, seam.GoalEfficiencyOperatorContext{PrincipalID: principal, Actor: seam.GoalActorOperator, SourceConversationID: req.ConversationID})
 			}
 		case SchemaGoalEfficiencyAcceptance:
-			var req struct {
-				ConversationID  seam.OpaqueID                        `json:"conversation_id"`
-				StandingAgentID seam.OpaqueID                        `json:"standing_agent_id"`
-				Command         seam.GoalEfficiencyAcceptanceCommand `json:"command"`
-			}
+			var req seam.GoalEfficiencyAcceptanceRequest
 			var target seam.GoalTarget
 			if err = continuityDecode(env, &req); err == nil {
 				target, err = goalTargetForConversation(ctx, deps.Conversations, *deps.Endpoint, req.ConversationID, req.StandingAgentID)
@@ -77,11 +69,7 @@ func (r *Router) routeGoalEfficiency(env Envelope, deps Deps, log *slog.Logger) 
 				body, err = deps.GoalEfficiency.RecordAcceptance(ctx, req.Command, seam.GoalEfficiencyOperatorContext{PrincipalID: principal, Actor: seam.GoalActorOperator, SourceConversationID: req.ConversationID})
 			}
 		case SchemaGoalEfficiencyAssess:
-			var req struct {
-				ConversationID  seam.OpaqueID                    `json:"conversation_id"`
-				StandingAgentID seam.OpaqueID                    `json:"standing_agent_id"`
-				Command         seam.GoalEfficiencyAssessCommand `json:"command"`
-			}
+			var req seam.GoalEfficiencyAssessRequest
 			if err = continuityDecode(env, &req); err == nil {
 				_, err = goalTargetForConversation(ctx, deps.Conversations, *deps.Endpoint, req.ConversationID, req.StandingAgentID)
 			}
@@ -104,7 +92,7 @@ func (r *Router) routeGoalEfficiency(env Envelope, deps Deps, log *slog.Logger) 
 			r.replyTypedError(env, err, seam.CodeRouteUnavailable, "The goal efficiency operation could not be completed.", log)
 			return
 		}
-		kind, payload := Outbound(KindReply, env.SchemaVersion, env.CorrelationID, body)
+		kind, payload := OutboundWire(KindReply, env.SchemaVersion, env.CorrelationID, body)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {

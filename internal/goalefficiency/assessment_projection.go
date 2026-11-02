@@ -64,12 +64,12 @@ func terminalSnapshots(all []seam.GoalAccountingSnapshot, a seam.GoalEfficiencyA
 	return chain, "complete", ""
 }
 
-func stateForEvidence(state string) string {
+func stateForEvidence(state string) seam.GoalEfficiencyState {
 	if state == "complete" {
 		// Complete evidence is judged by the metric calculation that follows.
-		return "eligible"
+		return seam.GoalEfficiencyEligible
 	}
-	return state
+	return seam.GoalEfficiencyState(state)
 }
 
 func counter(c seam.UsageCounters, metric string) *int64 {
@@ -113,8 +113,8 @@ func ratio(a, b string) *string {
 	z := new(big.Rat).Quo(x, y).RatString()
 	return &z
 }
-func overall(t, m seam.GoalEfficiencyMetricResult, hasT, hasM bool) (string, string) {
-	states := []string{}
+func overall(t, m seam.GoalEfficiencyMetricResult, hasT, hasM bool) (seam.GoalEfficiencyState, string) {
+	states := []seam.GoalEfficiencyState{}
 	if hasT {
 		states = append(states, t.State)
 	}
