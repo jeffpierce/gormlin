@@ -1,5 +1,5 @@
 // Package openaicompat is the Chat Completions adapter for RT-OPENAI-COMPAT-HTTP:
-// OpenAI-format hosts such as OpenRouter, Fireworks and Ollama Cloud. It shares
+// OpenAI-format hosts such as OpenRouter, Fireworks and custom hosts. It shares
 // request encoding, usage and failure parsing with internal/provider/openai and
 // adds the dialect handling, stream repairs and typed host errors those hosts
 // need. An unknown dialect field never gates or drops anything: the plain

@@ -11,10 +11,9 @@ type Preset struct {
 }
 
 const (
-	KindOpenRouter  = "openrouter"
-	KindFireworks   = "fireworks"
-	KindOllamaCloud = "ollama-cloud"
-	KindCustom      = "custom"
+	KindOpenRouter = "openrouter"
+	KindFireworks  = "fireworks"
+	KindCustom     = "custom"
 )
 
 const (
@@ -29,10 +28,9 @@ func Presets() []Preset {
 	return []Preset{
 		{Kind: KindOpenRouter, Label: "OpenRouter", BaseURL: "https://openrouter.ai/api/v1", PriceSource: PriceListing,
 			Dialect: Dialect{ModelListing: Declare(Supported), ReasoningField: Declare(Reasoning), RequireParameters: Declare(True)}.Normalize()},
+		// Fireworks docs describe no OpenAI-compatible listing, so nothing is declared.
 		{Kind: KindFireworks, Label: "Fireworks", BaseURL: "https://api.fireworks.ai/inference/v1", PriceSource: PriceUnpriced,
-			Dialect: Dialect{ModelListing: Declare(Supported)}.Normalize()},
-		{Kind: KindOllamaCloud, Label: "Ollama Cloud", BaseURL: "https://ollama.com/v1", PriceSource: PriceUnpriced,
-			Dialect: Dialect{ModelListing: Declare(Supported)}.Normalize()},
+			Dialect: Dialect{}.Normalize()},
 	}
 }
 

@@ -4,9 +4,9 @@
  * internal/provider/compatdialect/presets.go. No value imports: this file is
  * loaded directly by node tests. Nothing here ever sees the API key.
  */
-export type CompatHostKind = 'openrouter' | 'fireworks' | 'ollama-cloud' | 'custom';
+export type CompatHostKind = 'openrouter' | 'fireworks' | 'custom';
 export type CompatPriceSource = 'listing' | 'operator' | 'unpriced';
-export const COMPAT_HOST_KINDS: readonly CompatHostKind[] = ['openrouter', 'fireworks', 'ollama-cloud', 'custom'];
+export const COMPAT_HOST_KINDS: readonly CompatHostKind[] = ['openrouter', 'fireworks', 'custom'];
 export const COMPAT_PRICE_SOURCES: readonly CompatPriceSource[] = ['listing', 'operator', 'unpriced'];
 export const COMPAT_ROUTE_TYPE_ID = 'RT-OPENAI-COMPAT-HTTP' as const;
 
@@ -25,7 +25,6 @@ export interface CompatPreset {
 export const COMPAT_PRESETS: readonly CompatPreset[] = [
   { kind: 'openrouter', label: 'OpenRouter', baseURL: 'https://openrouter.ai/api/v1', priceSource: 'listing' },
   { kind: 'fireworks', label: 'Fireworks', baseURL: 'https://api.fireworks.ai/inference/v1', priceSource: 'unpriced' },
-  { kind: 'ollama-cloud', label: 'Ollama Cloud', baseURL: 'https://ollama.com/v1', priceSource: 'unpriced' },
   { kind: 'custom', label: 'Custom host', baseURL: '', priceSource: 'unpriced' },
 ];
 

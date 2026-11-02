@@ -88,7 +88,7 @@ func TestFireworksShapedStream(t *testing.T) {
 	mustNotContain(t, logs.String(), `msg="host-routed model"`)
 }
 
-// Ollama Cloud: nothing declared. Plain OpenAI shape, either reasoning key read, assumptions logged.
+// A custom OpenAI-format host: nothing declared. Plain OpenAI shape, either reasoning key read, assumptions logged.
 func TestOllamaCloudShapedStreamAllUnknown(t *testing.T) {
 	h := newHost(t, func(w http.ResponseWriter, r *http.Request) {
 		sse(w,
@@ -97,7 +97,7 @@ func TestOllamaCloudShapedStreamAllUnknown(t *testing.T) {
 			`data: {"model":"gpt-oss:120b","choices":[],"usage":{"prompt_tokens":3,"completion_tokens":1,"total_tokens":4}}`,
 			"data: [DONE]")
 	})
-	a, logs := newAdapter(t, h, compatdialect.KindOllamaCloud, "Ollama Cloud", "gpt-oss:120b", compatdialect.Dialect{}, true)
+	a, logs := newAdapter(t, h, compatdialect.KindCustom, "Custom host", "gpt-oss:120b", compatdialect.Dialect{}, true)
 	out, sink, err := dispatch(a, true, 50)
 	if err != nil || out.Usage == nil {
 		t.Fatalf("out=%+v err=%v", out, err)
