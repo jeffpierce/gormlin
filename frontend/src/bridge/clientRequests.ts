@@ -8,7 +8,7 @@ import { goalsRequests } from './goalsRequests';
 import { discordRequests } from './discordRequests';
 import { goalEfficiencyRequests } from './goalEfficiencyRequests';
 import { childResultRequests } from './childResultClient';
-import { contextStatusRequests } from './contextStatusWire';
+import { contextStatusRequests } from './contextStatusClient';
 import { claudeCodeSetupRequests, type SchemaEvent } from './claudeCodeSetupRequests';
 import { codexInstallRequests } from './codexInstallRequests';
 import { conversationRequests } from './conversationRequests';

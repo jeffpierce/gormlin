@@ -30,5 +30,12 @@ func init() {
 			Schemas: []string{"ChildResultObservationSchema", "ChildResultNavigationSchema", "ChildResultCaptureRefusalSchema"},
 			Open:    []string{"OpaqueID"},
 		},
+		Surface{
+			Name:    "contextStatus",
+			Pkg:     seamPkg,
+			Roots:   []string{"ContextStatusRequest", "ContextStatusReply"},
+			Schemas: []string{"SchemaContextStatus"},
+			Open:    []string{"OpaqueID"},
+		},
 	)
 }
