@@ -15,8 +15,8 @@ func TestCanonicalToolPageContract(t *testing.T) {
 	start := seam.StreamEvent{EventType: seam.StreamToolStarted, Delta: &seam.Content{Blocks: []seam.ContentBlock{{
 		Type: seam.ContentBlockToolUse, ToolCall: &call, Data: json.RawMessage(`{"id":"wrong"}`),
 	}}}}
-	got := flatDelta(start).(map[string]any)
-	if got["tool_call_id"] != "native-item" || got["name"] != call.Name {
+	got := flatDelta(start)
+	if got == nil || got.ToolCallID == nil || *got.ToolCallID != "native-item" || got.Name == nil || *got.Name != call.Name {
 		t.Fatalf("canonical call not projected: %#v", got)
 	}
 	for _, failed := range []bool{false, true} {

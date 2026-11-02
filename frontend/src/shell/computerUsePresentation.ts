@@ -1,4 +1,4 @@
-import type { ConversationFrame } from '../bridge/conversationWire';
+import type { ConversationFrame } from '../bridge/generated/conversation.gen';
 
 type ObjectValue = Record<string, unknown>;
 const object = (value: unknown): ObjectValue => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as ObjectValue : {};

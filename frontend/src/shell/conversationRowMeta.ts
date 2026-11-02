@@ -1,4 +1,4 @@
-import type { ConversationCatalogEntry } from '../bridge/conversationWire';
+import type { ConversationCatalogEntry } from '../bridge/generated/conversation.gen';
 
 /** "3 hr ago" style age of an RFC3339 instant, against `now`. */
 export function relativeAge(value: string, now: number): string {

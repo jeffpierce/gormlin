@@ -1,6 +1,6 @@
 import type { HostClient } from '../bridge/client';
 import { useEffect, useState, type ReactNode } from 'react';
-import type { ConversationCatalogEntry } from '../bridge/conversationWire';
+import type { ConversationCatalogEntry } from '../bridge/generated/conversation.gen';
 import type { ActiveWorkItem } from '../bridge/generated/globalWork.gen';
 import { BoardWorkLists } from './BoardWorkLists';
 import { useBoardWork } from './useBoardWork';

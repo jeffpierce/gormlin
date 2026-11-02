@@ -1,4 +1,4 @@
-import type { ConversationFrame } from '../bridge/conversationWire';
+import type { ConversationFrame } from '../bridge/generated/conversation.gen';
 import { outcomeRow, type ShellMessage } from './transcriptModel';
 
 /** Context notices (compacted to fit, reply cut at the context window) are

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { ConversationFrame } from '../bridge/conversationWire';
+import type { ConversationFrame } from '../bridge/generated/conversation.gen';
 import { typedErrorOf } from './transcriptModel';
 import { hydrateController, mergeControllerFrames, sameAttachment, sameModelChoiceObservation, observedModelChoice, type ConversationController } from './conversationControllerState';
 import { mergeNoticeHistory, noticeFromRow } from './conversationNotices';

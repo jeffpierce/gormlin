@@ -1,4 +1,4 @@
-import type { ConversationHydrationReply } from '../bridge/conversationWire';
+import type { ConversationHydrationReply } from '../bridge/generated/conversation.gen';
 import type { HostBinding } from '../bridge/hostBindingWire';
 import type { BindingCoordinate } from '../bridge/generated/providers.gen';
 
@@ -8,7 +8,14 @@ export interface BindingSelectionHold {
   readonly current?: HostBinding;
 }
 
-export function lastAcceptedBinding(reply: ConversationHydrationReply) {
+/** FINDING: the host's hydration reply has never carried this field (the Go ConversationHydrationReply has no
+ * last_accepted_binding; the saved route/model comes back as model_choice instead), so on the real wire this
+ * stays absent and the restoration below is inert. Kept as page-only so the existing behavior is unchanged. */
+type HydrationWithLastAccepted = ConversationHydrationReply & {
+  readonly last_accepted_binding?: { readonly binding: BindingCoordinate; readonly conversation_sequence: number } | null;
+};
+
+export function lastAcceptedBinding(reply: HydrationWithLastAccepted) {
   const observation = reply.last_accepted_binding;
   if (observation == null) return null;
   const b = observation.binding;

@@ -4,7 +4,7 @@ import type { ReviewOpenTarget } from '../bridge/reviewProposal';
 import type { RouteModelChoice } from '../bridge/routeModelChoiceWire';
 import type { AlertEvent } from '../bridge/generated/alerts.gen';
 import type { ActiveWorkItem } from '../bridge/generated/globalWork.gen';
-import type { ConversationCatalogEntry } from '../bridge/conversationWire';
+import type { ConversationCatalogEntry } from '../bridge/generated/conversation.gen';
 import { useJobsPanel } from '../jobs/JobsPanel';
 import { useControlPlane } from './useControlPlane';
 import { ControlPlaneStatus, ControlPlaneObservation, ControlPlaneObservationBody } from './ControlPlaneStatus';

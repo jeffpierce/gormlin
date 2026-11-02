@@ -1,4 +1,5 @@
-import type { ConversationCoordinate, ConversationMutationReply } from './conversationWire';
+import type { ConversationCoordinate } from './generated/conversation.gen';
+import type { ConversationMutationReply } from './conversationClient';
 import type { RouteModelChoice } from './routeModelChoiceWire';
 import type { NativeHomeAffinity } from './nativeHomeWire';
 export type { NativeHomeAffinity } from './nativeHomeWire';
@@ -83,6 +84,6 @@ export interface NativeCatalogOffer {
   readonly provider_effect: boolean;
 }
 
-export interface NativeCatalogMutationReply extends ConversationMutationReply {
+export interface NativeCatalogMutationReply extends Omit<ConversationMutationReply, 'native_refresh'> {
   readonly native_refresh?: NativeCatalogRefreshState;
 }

@@ -1,5 +1,5 @@
 import type { HostReady } from '../bridge/client';
-import type { ConversationCatalogEntry } from '../bridge/conversationWire';
+import type { ConversationCatalogEntry } from '../bridge/generated/conversation.gen';
 import type { ConversationController } from './conversationControllerState';
 import { chatTabState, chatTabStateWord } from './backgroundTabSignals';
 

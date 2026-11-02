@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { InboxItem } from '../bridge/conversationInboxRequests';
+import type { InboxItem } from '../bridge/conversationInboxClient';
+import type { ContentBlock } from '../bridge/generated/conversationInbox.gen';
 import { hasActiveConversationWork, scopeOf, type ConversationController } from './conversationControllerState';
 import { hasComposerBusy } from './composerBusy';
 import type { ConversationJournal } from './useConversationJournal';
@@ -146,14 +147,15 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
     if (images.some((image) => image.state !== 'ready' || !image.canonical)) {
       announce?.('assertive', 'Resolve or remove the attached images before sending.'); return null;
     }
-    const blocks = sendAgain?.contentBlocks.length ? [...sendAgain.contentBlocks] : [
-      ...(text.trim() ? [{ type: 'text', text }] : []),
-      ...images.map((image) => image.canonical as unknown as Record<string, unknown>),
+    // Page-built canonical blocks: typed text, the composer's canonical images, or a message being sent again.
+    const blocks: ContentBlock[] = sendAgain?.contentBlocks.length ? [...sendAgain.contentBlocks] as unknown as ContentBlock[] : [
+      ...(text.trim() ? [{ type: 'text' as const, text }] : []),
+      ...images.map((image) => image.canonical as unknown as ContentBlock),
     ];
     if (blocks.length === 0) return null;
     const itemID = crypto.randomUUID();
     const content: InboxItem['content'] = { blocks };
-    const item: InboxItem = { item_id: itemID, conversation_id: id, content, origin: 'operator', state: 'pending', revision: 0, created_at: new Date().toISOString() };
+    const item: InboxItem = { item_id: itemID, conversation_id: id, content, origin: 'operator', state: 'pending', revision: 0, arrival_sequence: 0, created_at: new Date().toISOString() };
     if (sendAgain !== undefined) sendAgainIntents.current.set(itemID, sendAgain);
     const local: Held = { chip: { item, held: busy && !interrupt }, images, phase: 'held' };
     held.current.set(itemID, local);
@@ -192,7 +194,7 @@ export function useConversationInbox(client: HostClient, journal: ConversationJo
 
   const edit = useCallback(async (chip: PendingInboxChip, text: string) => {
     const item = chip.item; const local = held.current.get(item.item_id);
-    const content = { blocks: [...(text.trim() ? [{ type: 'text', text }] : []), ...item.content.blocks.filter((block) => block.type !== 'text')] };
+    const content: InboxItem['content'] = { blocks: [...(text.trim() ? [{ type: 'text' as const, text }] : []), ...item.content.blocks.filter((block) => block.type !== 'text')] };
     if (local) {
       if (local.phase !== 'held') throw new Error('This message is being submitted; its content is frozen until the host confirms its state.');
       local.chip = { ...local.chip, item: { ...item, content } }; changed(); await submit(item.conversation_id, item.item_id, 'accumulate'); return;

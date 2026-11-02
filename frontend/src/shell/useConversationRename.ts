@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { ConversationCatalogEntry } from '../bridge/conversationWire';
+import type { ConversationCatalogEntry } from '../bridge/generated/conversation.gen';
 
 /** Rename uses the catalog row's metadata revision, even for a detached conversation. */
 export function useConversationRename(client: HostClient, refresh: () => Promise<ConversationCatalogEntry[]>) {

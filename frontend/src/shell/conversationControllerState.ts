@@ -1,8 +1,6 @@
 import type { HostReady } from '../bridge/client';
-import type {
-  ConversationAttachment, ConversationCoordinate, ConversationFrame,
-  ConversationHydrationReply, ConversationScope,
-} from '../bridge/conversationWire';
+import type { ConversationAttachment, ConversationCoordinate, ConversationFrame, ConversationHydrationReply } from '../bridge/generated/conversation.gen';
+import type { ConversationScope } from '../bridge/conversationInboxClient';
 import type { ComposerImage, ComposerOperation } from './composerTypes';
 import { projectConversationFrames } from './conversationFrameProjection';
 import { entryRows } from './transcriptCanonical';
@@ -12,7 +10,7 @@ import type { BindingCoordinate } from '../bridge/generated/providers.gen';
 import { lastAcceptedBinding } from './conversationBindingSelection';
 import { parseConversationModelChoice, type ConversationModelChoice } from '../bridge/conversationModelChoiceRequests';
 import type { RouteModelChoice } from './routeModelChoice';
-import type { InboxItem } from '../bridge/conversationInboxRequests';
+import type { InboxItem } from '../bridge/conversationInboxClient';
 import { mergeLocalNotices } from './conversationNotices';
 import { computerUseFrameScopes } from './computerUsePresentation';
 
@@ -207,7 +205,7 @@ export function hydrateController(item: ConversationController, reply: Conversat
   }
   const entries = reply.transcript.messages ?? [];
   const completed = new Set(entries.map((raw) => {
-    const entry = raw as Record<string, unknown>; return entry.MessageID ?? entry.message_id;
+    const entry = raw as unknown as Record<string, unknown>; return entry.MessageID ?? entry.message_id;
   }));
   const localOperations = item.localOperations.map((op) => op.messageId && completed.has(op.messageId)
     ? { ...op, state: 'completed' as const } : op);

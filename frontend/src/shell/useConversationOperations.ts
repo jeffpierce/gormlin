@@ -1,6 +1,6 @@
 import { useCallback, useRef, type MutableRefObject } from 'react';
 import type { Accepted, HostClient, HostReady, OperationHandle } from '../bridge/client';
-import type { ConversationScope } from '../bridge/conversationWire';
+import type { ConversationScope } from '../bridge/conversationInboxClient';
 import { frameFromEnvelope, mergeControllerFrames, scopeForOperation, scopeOf } from './conversationControllerState';
 import type { ConversationJournal } from './useConversationJournal';
 import { typedErrorOf, typedErrorRow } from './transcriptModel';

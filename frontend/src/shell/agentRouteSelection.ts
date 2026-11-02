@@ -1,5 +1,5 @@
 import type { HostClient } from '../bridge/client';
-import type { ConversationCoordinate } from '../bridge/conversationWire';
+import type { ConversationCoordinate } from '../bridge/generated/conversation.gen';
 import { typedErrorOf } from './transcriptModel';
 
 function commandID(): string {
