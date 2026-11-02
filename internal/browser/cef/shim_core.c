@@ -291,6 +291,7 @@ void shim_shutdown(void) {
   /* Contract (browser-host-admission.v1.md CEF section): caller must have
    * already closed every browser and waited for SHIM_EV_BEFORECLOSE, and
    * must call this on the same host thread as every other shim_* call. */
+  shim_popup_close_all();
   shim_home_unregister();
   shim_contexts_stop();
   if (p_cef_shutdown) p_cef_shutdown();

@@ -7,6 +7,7 @@ import (
 )
 
 func (b *browserWiring) routeBeforeClose(ev cef.Event) {
+	b.logPopupsClosingWithOpener(ev.Handle)
 	b.presentationMu.Lock()
 	reconciled, _ := b.reconcileClosedTabLocked(ev.Handle, "before_close_event")
 	b.presentationMu.Unlock()

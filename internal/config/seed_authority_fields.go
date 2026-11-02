@@ -96,6 +96,7 @@ type authorityFileFields struct {
 	BillingSources              *[]seam.BillingSourceConfig     `json:"billing_sources"`
 	ReviewCoAuthorLines         *[]string                       `json:"review_co_author_lines"`
 	ComputerUseHolders          *[]string                       `json:"computer_use_holders"`
+	PagePermissions             *[]seam.PagePermissionRule      `json:"page_permissions"`
 }
 
 // authorityFileTarget is seed.go's decode table for these keys. It returns the
@@ -138,6 +139,8 @@ func (f *authorityFileFields) authorityFileTarget(name string) (any, bool) {
 		return &f.ReviewCoAuthorLines, true
 	case "computer_use_holders", "computerUseHolders", "ComputerUseHolders":
 		return &f.ComputerUseHolders, true
+	case "page_permissions", "pagePermissions", "PagePermissions":
+		return &f.PagePermissions, true
 	}
 	return nil, false
 }
@@ -262,7 +265,7 @@ func applyAuthorityFileFields(cfg *Config, from map[string]string, file authorit
 		cfg.StandingAgentRevisions = values
 		from["StandingAgentRevisions"] = "file"
 	}
-	return nil
+	return applyPagePermissionsFile(cfg, from, file.PagePermissions)
 }
 
 // requestLimitShapeError is the structural half of the request-limit rules

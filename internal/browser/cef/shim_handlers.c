@@ -66,6 +66,7 @@ static void CEF_CALLBACK on_title_change(cef_display_handler_t* self,
                                          const cef_string_t* title) {
   (void)self;
   int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
+  if (h == 0) shim_popup_title(browser, title);
   if (h != 0) {
     /* Only the shell browser owns the CEF Views top-level title. Browser-tab
      * title changes stay attached to their embedded page and never rename the
@@ -84,6 +85,7 @@ static void CEF_CALLBACK on_address_change(cef_display_handler_t* self,
   (void)self;
   if (frame == NULL || !frame->is_main(frame)) return;
   int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
+  if (h == 0) shim_popup_address(browser, url);
   if (h != 0) shim_emit_event(h, SHIM_EV_ADDRESS, url, 0);
   if (h != 0) shim_native_address_change(h, browser, frame, url);
 }
@@ -131,7 +133,7 @@ static void CEF_CALLBACK on_after_created(cef_life_span_handler_t* self,
 #if defined(__APPLE__)
   shim_mac_accessibility_apply(browser);
 #endif
-  if (g_pending_handle != 0 && browser != NULL) {
+  if (!shim_popup_after_created(browser) && g_pending_handle != 0 && browser != NULL) {
     shim_slot_t* slot = shim_slot_get(g_pending_handle);
     if (!slot || slot->retiring) return;
     if (slot->browser == NULL) {
@@ -142,14 +144,12 @@ static void CEF_CALLBACK on_after_created(cef_life_span_handler_t* self,
     shim_emit_event(g_pending_handle, SHIM_EV_CREATED, NULL,
                     browser->get_identifier(browser));
   }
-  /* A browser created outside a pending shim_create_browser call (e.g. a
-   * window.open popup) has no handle to report through and is out of scope
-   * this wave — the family never asks for target=_blank navigation. */
 }
 
 static void CEF_CALLBACK on_before_close(cef_life_span_handler_t* self,
                                          cef_browser_t* browser) {
   (void)self;
+  shim_page_access_browser_closing(browser);
   int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
   if (h != 0) {
     shim_shell_retire(h, 1);
@@ -237,6 +237,7 @@ void shim_client_init(void) {
   g_display->on_title_change = on_title_change;
   g_display->on_address_change = on_address_change;
   g_display->on_console_message = on_console_message;
+  shim_popup_install(g_lifespan);
   g_lifespan->on_after_created = on_after_created;
   g_lifespan->do_close = shim_on_do_close;
   g_lifespan->on_before_close = on_before_close;

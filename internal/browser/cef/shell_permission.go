@@ -25,6 +25,7 @@ func goCefPermissionPrompt(handle C.int, contextKind C.int, permissions C.uint,
 		1: "operator_menu_choice",
 		2: "not_operator_initiated",
 		3: "not_clipboard_only",
+		4: "page_request_table_full",
 	}[int(causeCode)]
 	kind := "page"
 	if int(contextKind) == 2 {

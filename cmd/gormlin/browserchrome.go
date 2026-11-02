@@ -46,6 +46,7 @@ func (c *browserChromeState) findCopy() *bridge.BrowserFind {
 func (b *browserWiring) populateChromeLocked(result *bridge.BrowserControlResult) {
 	result.Downloads = b.chrome.downloadsCopy()
 	result.Find = b.chrome.findCopy()
+	result.PagePermissions, result.Popups, result.PagePermissionRules = b.pageAccessLocked()
 }
 
 func downloadDisplayName(d cef.DownloadInfo) string {

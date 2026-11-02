@@ -1,0 +1,25 @@
+#ifndef CEF_SHIM_PAGE_ACCESS_H
+#define CEF_SHIM_PAGE_ACCESS_H
+
+/* Page popups and permission requests (shim_popup.c, shim_page_permission.c).
+ * CEF-free: included by shim.h for Go. */
+
+/* Popup event kinds for goCefEvent. handle = the opener's tab handle (0 when
+ * the opener is not a Gormlin tab); aux = the popup's native browser id unless
+ * stated. */
+enum {
+  SHIM_EV_POPUP_REQUESTED = 40, /* str = target URL, aux = popup_id|gesture<<24|disposition<<25 */
+  SHIM_EV_POPUP_OPENED = 41,    /* str = initial URL */
+  SHIM_EV_POPUP_CLOSED = 42,
+  SHIM_EV_POPUP_REFUSED = 43,   /* str = target URL, aux = tracked popup count at the cap */
+  SHIM_EV_POPUP_ABORTED = 44,   /* aux = popup_id */
+  SHIM_EV_POPUP_ADDRESS = 45,   /* str = popup URL */
+  SHIM_EV_POPUP_TITLE = 46      /* str = popup title */
+};
+
+/* Answers one deferred page permission request. decision: 1 accept, 2 deny,
+ * 3 dismiss. Returns 1 when the request was still pending and has been
+ * answered, 0 when it is unknown or already gone. CEF UI thread only. */
+int shim_page_permission_respond(unsigned long long request_id, int decision);
+
+#endif

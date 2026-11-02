@@ -113,7 +113,14 @@ func (k EventKind) String() string {
 		return "shell_context_menu_command"
 	case EventShellContextMenuNotice:
 		return "shell_context_menu_notice"
+	case EventPagePermission:
+		return "page_permission"
+	case EventPagePermissionWithdrawn:
+		return "page_permission_withdrawn"
 	default:
+		if isPopupKind(k) {
+			return popupKindName(k)
+		}
 		return rawCode("event_kind", int(k))
 	}
 }
@@ -144,6 +151,8 @@ type Event struct {
 	Download         DownloadInfo
 	FetchAux         int // HTTP status, net error code or termination status
 	Find             FindInfo
+	Popup            PopupInfo
+	PagePermission   PagePermissionRequest
 }
 
 // consoleSep matches shim_handlers.c's packing of source+message into
@@ -189,6 +198,9 @@ func decodeEvent(handle Handle, kind int, str string, aux int64) Event {
 	case EventFetchLoadEnd, EventFetchLoadError, EventFetchRenderGone:
 		ev.FetchAux = int(aux)
 	case EventNativeNavigation:
+	case EventPopupRequested, EventPopupOpened, EventPopupClosed, EventPopupRefused,
+		EventPopupAborted, EventPopupAddress, EventPopupTitle:
+		ev.Popup = decodePopupEvent(ev.Kind, str, aux)
 	case EventKeyboard:
 		ev.Keyboard = KeyboardShortcutInfo{WindowsKeyCode: aux & 0xffff, Modifiers: (aux >> 16) & 0xffff}
 	case EventRenderGone:

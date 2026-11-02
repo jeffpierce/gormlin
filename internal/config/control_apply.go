@@ -125,6 +125,13 @@ func applyPatch(c Config, cmd seam.ConfigApplyCommand) (Config, error) {
 		}
 		c = updated
 	}
+	if edit := cmd.Patch.PagePermission; edit != nil {
+		updated, err := applyPagePermission(c, *edit)
+		if err != nil {
+			return Config{}, err
+		}
+		c = updated
+	}
 	if profiles := cmd.Patch.PalaceProfiles; profiles != nil {
 		// The whole list at once: a profile is identified by its name, so a merge
 		// would make "remove this profile" unexpressible.

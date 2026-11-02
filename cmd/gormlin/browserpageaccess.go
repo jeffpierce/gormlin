@@ -1,0 +1,164 @@
+package main
+
+import (
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/jeffpierce/gormlin/internal/bridge"
+	cef "github.com/jeffpierce/gormlin/internal/browser/cef"
+	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/shell"
+)
+
+// maxPagePrompts bounds requests waiting on the operator; the shim table holds 64.
+const maxPagePrompts = 64
+
+type pendingPagePrompt struct {
+	requestID uint64
+	handle    cef.Handle
+	prompt    bridge.BrowserPagePermission
+	asked     time.Time
+}
+
+type openPopup struct {
+	bridge.BrowserPopup
+	opener cef.Handle
+	opened time.Time
+}
+
+// pageAccessState is the page-permission prompts and popups of this run,
+// guarded by browserWiring.mu. The stored decisions live in the config
+// authority (settings.json), reached through the three func fields.
+type pageAccessState struct {
+	prompts []pendingPagePrompt
+	popups  []openPopup
+
+	config  seam.ConfigControl
+	current func() ([]seam.PagePermissionRule, uint64)
+}
+
+// canonicalPageOrigin reduces CEF's requesting origin to scheme://host[:port].
+func canonicalPageOrigin(raw string) (string, bool) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return "", false
+	}
+	return strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host), true
+}
+
+// routePageAccessEvent consumes permission and popup events.
+func (b *browserWiring) routePageAccessEvent(ev cef.Event) bool {
+	switch ev.Kind {
+	case cef.EventPagePermission:
+		b.observePagePermission(ev)
+	case cef.EventPagePermissionWithdrawn:
+		b.withdrawPagePermission(ev)
+	case cef.EventPopupRequested, cef.EventPopupOpened, cef.EventPopupClosed, cef.EventPopupRefused,
+		cef.EventPopupAborted, cef.EventPopupAddress, cef.EventPopupTitle:
+		b.observePopup(ev)
+	default:
+		return false
+	}
+	return true
+}
+
+func (b *browserWiring) tabIDLocked(handle cef.Handle) string {
+	if tab := b.tabs[handle]; tab != nil {
+		return tab.ID
+	}
+	return ""
+}
+
+func (b *browserWiring) observePopup(ev cef.Event) {
+	p := ev.Popup
+	args := []any{"module", string(seam.ModuleBrowser), "receipt", true, "opener_handle", ev.Handle,
+		"popup_browser_id", p.BrowserID, "kind", ev.Kind.String()}
+	b.mu.Lock()
+	openerTab := b.tabIDLocked(ev.Handle)
+	args = append(args, "opener_tab_id", openerTab)
+	changed := false
+	switch ev.Kind {
+	case cef.EventPopupRequested:
+		args = append(args, "popup_id", p.PopupID, "user_gesture", p.UserGesture, "disposition", p.Disposition,
+			"target_url", shell.RedactNavigationURL(p.URL))
+	case cef.EventPopupRefused:
+		args = append(args, "target_url", shell.RedactNavigationURL(p.URL), "tracked_popups", p.TrackedAt,
+			"cause", "popup_limit_reached")
+	case cef.EventPopupAborted:
+		args = append(args, "popup_id", p.PopupID)
+	case cef.EventPopupOpened:
+		b.pageAccess.popups = append(b.pageAccess.popups, openPopup{opener: ev.Handle, opened: time.Now(),
+			BrowserPopup: bridge.BrowserPopup{ID: p.BrowserID, OpenerTabID: openerTab, URL: shell.RedactNavigationURL(p.URL)}})
+		args = append(args, "url", shell.RedactNavigationURL(p.URL))
+		changed = true
+	case cef.EventPopupAddress, cef.EventPopupTitle:
+		for i := range b.pageAccess.popups {
+			if b.pageAccess.popups[i].ID != p.BrowserID {
+				continue
+			}
+			if ev.Kind == cef.EventPopupAddress {
+				b.pageAccess.popups[i].URL = shell.RedactNavigationURL(p.URL)
+			} else {
+				b.pageAccess.popups[i].Title = p.Title
+			}
+			changed = true
+		}
+	case cef.EventPopupClosed:
+		kept := b.pageAccess.popups[:0]
+		for _, pop := range b.pageAccess.popups {
+			if pop.ID == p.BrowserID {
+				args = append(args, "recorded_opener_tab_id", pop.OpenerTabID, "open_ms", time.Since(pop.opened).Milliseconds())
+				changed = true
+				continue
+			}
+			kept = append(kept, pop)
+		}
+		b.pageAccess.popups = kept
+	}
+	b.mu.Unlock()
+	level := b.log.Info
+	if ev.Kind == cef.EventPopupRefused {
+		level = b.log.Warn
+	} else if ev.Kind == cef.EventPopupAddress || ev.Kind == cef.EventPopupTitle {
+		level = b.log.Debug // page-driven and frequent; page titles are never logged
+	}
+	level("browser popup", args...)
+	if changed && !b.browserWindowTearingDown() {
+		b.postState()
+	}
+}
+
+// logPopupsClosingWithOpener is the receipt for the shim closing a tab's popups.
+func (b *browserWiring) logPopupsClosingWithOpener(handle cef.Handle) {
+	b.mu.Lock()
+	var ids []int64
+	for _, pop := range b.pageAccess.popups {
+		if pop.opener == handle {
+			ids = append(ids, pop.ID)
+		}
+	}
+	b.mu.Unlock()
+	if len(ids) > 0 {
+		b.log.Info("browser popups closing with opener", "module", string(seam.ModuleBrowser), "receipt", true,
+			"opener_handle", handle, "popup_browser_ids", ids)
+	}
+}
+
+// pageAccessLocked returns the page-access state for a post or reply. Caller holds b.mu.
+func (b *browserWiring) pageAccessLocked() ([]bridge.BrowserPagePermission, []bridge.BrowserPopup, []seam.PagePermissionRule) {
+	prompts := make([]bridge.BrowserPagePermission, 0, len(b.pageAccess.prompts))
+	for _, p := range b.pageAccess.prompts {
+		prompts = append(prompts, p.prompt)
+	}
+	popups := make([]bridge.BrowserPopup, 0, len(b.pageAccess.popups))
+	for _, p := range b.pageAccess.popups {
+		popups = append(popups, p.BrowserPopup)
+	}
+	rules := []seam.PagePermissionRule{}
+	if b.pageAccess.current != nil {
+		stored, _ := b.pageAccess.current()
+		rules = append(rules, stored...)
+	}
+	return prompts, popups, rules
+}

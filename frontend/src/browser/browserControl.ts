@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createTransport, type FlatEnvelope } from '../bridge/transport';
 import { Schema, type BrowserActor, type BrowserAnswerReferencePayload, type BrowserBookmarkPayload, type BrowserHistoryEntryPayload, type BrowserHistoryStatusPayload, type BrowserInputOwnerPayload, type BrowserNavigationReceiptPayload, type BrowserObservationPayload, type BrowserTabPayload } from '../bridge/schemas';
 import type { BrowserControlAction, BrowserControlOptions, BrowserControlReplyPayload } from './browserSchemas';
-import { readBrowserKeyboard } from './browserKeyboardState'; import { chromeOptionsWire, readDownloads, readFind, type BrowserDownloadPayload, type BrowserFindPayload } from './browserDownloadsState';
+import { readPagePermissions, readPopups, readPageRules, type BrowserPagePermissionPayload, type BrowserPopupPayload, type BrowserPageRulePayload } from './browserPageAccessState'; import { readBrowserKeyboard } from './browserKeyboardState'; import { chromeOptionsWire, readDownloads, readFind, type BrowserDownloadPayload, type BrowserFindPayload } from './browserDownloadsState';
 import { historyRetryError, historyStatusIsFresh, readHistory, readHistoryStatus } from './browserHistoryState';
 import { recordDiagnosticMetadata } from '../diagnostic/metadataRing'; import { readBrowserSourceProgress } from './browserSourceProgress';
 export interface BrowserViewState {
@@ -25,7 +25,7 @@ export interface BrowserViewState {
   readonly history_status: BrowserHistoryStatusPayload | null;
   readonly history_error: string;
   readonly bookmarks: readonly BrowserBookmarkPayload[];
-  readonly answers: readonly BrowserAnswerReferencePayload[]; readonly downloads?: readonly BrowserDownloadPayload[]; readonly find?: BrowserFindPayload | null; readonly keyboard_shortcut?: import('../bridge/schemas.browser').BrowserKeyboardShortcutPayload | null; readonly source_progress?: import('../bridge/schemas.browser').BrowserSourceProgressPayload | null;
+  readonly answers: readonly BrowserAnswerReferencePayload[]; readonly page_permissions?: readonly BrowserPagePermissionPayload[]; readonly popups?: readonly BrowserPopupPayload[]; readonly page_permission_rules?: readonly BrowserPageRulePayload[]; readonly downloads?: readonly BrowserDownloadPayload[]; readonly find?: BrowserFindPayload | null; readonly keyboard_shortcut?: import('../bridge/schemas.browser').BrowserKeyboardShortcutPayload | null; readonly source_progress?: import('../bridge/schemas.browser').BrowserSourceProgressPayload | null;
 }
 export interface BrowserControlApi {
   readonly state: BrowserViewState;
@@ -40,7 +40,7 @@ const initialState: BrowserViewState = {
   attached: false, target_id: null, generation: null, loading: false,
   can_go_back: false, can_go_forward: false, observation: null, navigation: null,
   input_owner: unavailableInputOwner,
-  tabs: [], active_tab_id: '', history: [], history_status: null, history_error: '', bookmarks: [], downloads: [], find: null, answers: [], keyboard_shortcut: null, source_progress: null,
+  tabs: [], active_tab_id: '', history: [], history_status: null, history_error: '', bookmarks: [], page_permissions: [], popups: [], page_permission_rules: [], downloads: [], find: null, answers: [], keyboard_shortcut: null, source_progress: null,
 };
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -132,7 +132,7 @@ function readState(value: unknown): BrowserViewState | null {
     observation, navigation,
     input_owner: readInputOwner(value.input_owner) ?? unavailableInputOwner,
     tabs: readTabList(value.tabs), active_tab_id: typeof value.active_tab_id === 'string' ? value.active_tab_id : '',
-    history: readHistory(value.history), history_status: readHistoryStatus(value.history_status), history_error: '', bookmarks: readBookmarks(value.bookmarks), answers: readAnswers(value.answers), downloads: readDownloads(value.downloads), find: readFind(value.find), keyboard_shortcut: readBrowserKeyboard(value.keyboard_shortcut), source_progress: readBrowserSourceProgress(value.source_progress),
+    history: readHistory(value.history), history_status: readHistoryStatus(value.history_status), history_error: '', bookmarks: readBookmarks(value.bookmarks), answers: readAnswers(value.answers), page_permissions: readPagePermissions(value.page_permissions), popups: readPopups(value.popups), page_permission_rules: readPageRules(value.page_permission_rules), downloads: readDownloads(value.downloads), find: readFind(value.find), keyboard_shortcut: readBrowserKeyboard(value.keyboard_shortcut), source_progress: readBrowserSourceProgress(value.source_progress),
   };
 }
 function acceptState(previous: BrowserViewState, next: BrowserViewState): BrowserViewState {

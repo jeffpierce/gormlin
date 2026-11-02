@@ -166,6 +166,7 @@ type ConfigView struct {
 	BillingSources        []BillingSourceConfig     `json:"billing_sources"`
 	ReviewCoAuthorLines   []string                  `json:"review_co_author_lines"`
 	ComputerUseHolders    []string                  `json:"computer_use_holders"`
+	PagePermissions       []PagePermissionRule      `json:"page_permissions"`
 	DebugModuleRegistry   []string                  `json:"debug_module_registry"`
 	StandingAgents        []StandingAgentDefinition `json:"standing_agents"`
 	StandingAgentRefusals []StandingAgentRefusal    `json:"standing_agent_refusals,omitempty"`
@@ -244,6 +245,8 @@ type ConfigPatch struct {
 	// ConversationPermissionTier changes one conversation's selection or
 	// clears it when Tier is omitted.
 	ConversationPermissionTier *ConversationPermissionTierEdit `json:"conversation_permission_tier,omitempty"`
+	// PagePermission sets or clears one stored web-page permission decision.
+	PagePermission *PagePermissionEdit `json:"page_permission,omitempty"`
 	// Security replaces the whole security section: rules, sandboxes and egress
 	// are edited as one validated value, so a patch cannot leave an agent with a
 	// container sandbox and no image. Nil leaves it unchanged.

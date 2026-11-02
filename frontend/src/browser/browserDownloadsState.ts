@@ -10,8 +10,10 @@ export interface BrowserDownloadPayload {
 export interface BrowserFindPayload { readonly query: string; readonly count: number; readonly active: number; readonly done: boolean }
 
 /** The download and find fields of a control command, present only when given. */
-export function chromeOptionsWire(options?: { readonly download_id?: number; readonly query?: string; readonly forward?: boolean; readonly find_next?: boolean }): Record<string, number | string | boolean> {
+export function chromeOptionsWire(options?: { readonly download_id?: number; readonly query?: string; readonly forward?: boolean; readonly find_next?: boolean; readonly origin?: string; readonly permission?: string }): Record<string, number | string | boolean> {
   const wire: Record<string, number | string | boolean> = {};
+  if (options?.origin !== undefined) wire.origin = options.origin;
+  if (options?.permission !== undefined) wire.permission = options.permission;
   if (options?.download_id !== undefined) wire.download_id = options.download_id;
   if (options?.query !== undefined) wire.query = options.query;
   if (options?.forward !== undefined) wire.forward = options.forward;

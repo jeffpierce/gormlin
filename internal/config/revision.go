@@ -211,6 +211,7 @@ func cloneConfig(c Config) Config {
 	c.DebugModules = cloneStrings(c.DebugModules)
 	c.ReviewCoAuthorLines = cloneStrings(c.ReviewCoAuthorLines)
 	c.ComputerUseHolders = cloneStrings(c.ComputerUseHolders)
+	c.PagePermissions = clonePagePermissions(c.PagePermissions)
 	c.SkillsDirectories = cloneStrings(c.SkillsDirectories)
 	c.EditorArguments = cloneStrings(c.EditorArguments)
 	if c.ContextCompaction != nil {

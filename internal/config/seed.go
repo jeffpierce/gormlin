@@ -205,6 +205,7 @@ func SeedWithOptions(flags Flags, options InitialSeedOptions, log *slog.Logger) 
 		"BillingSources":                   "default",
 		"ReviewCoAuthorLines":              "default",
 		"ComputerUseHolders":               "default",
+		"PagePermissions":                  "default",
 	}
 
 	dataRoot := cfg.DataRoot
