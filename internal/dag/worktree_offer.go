@@ -1,0 +1,72 @@
+package dag
+
+import (
+	"context"
+
+	"github.com/jeffpierce/gormlin/internal/gitworktree"
+	"github.com/jeffpierce/gormlin/internal/seam"
+)
+
+// offerFinishedWorktrees offers each completed attempt's worktree through the
+// review flow, one changeset per task. A worktree is offered once: its state
+// moves out of "active" whatever the outcome, and a failed offer is recorded
+// on the attempt for the operator rather than retried on every reconcile.
+func (s *Store) offerFinishedWorktrees(ctx context.Context, runID seam.OpaqueID) error {
+	s.offering.Lock()
+	defer s.offering.Unlock()
+	run, err := s.copyRun(runID)
+	if err != nil {
+		return err
+	}
+	for _, t := range run.Tasks {
+		for _, a := range t.Attempts {
+			if a.Worktree == nil || a.Worktree.State != "active" || a.State != "completed" || t.Current != a.ID {
+				continue
+			}
+			state, proposal, cause := s.offerOne(ctx, run, t, a)
+			errText := ""
+			if cause != nil {
+				errText = cause.Error()
+			}
+			if err = s.mutate(runID, func(r *runDoc) error {
+				_, ra := r.attempt(a.ID)
+				if ra == nil || ra.Worktree == nil || ra.Worktree.State != "active" {
+					return errNoChange
+				}
+				ra.Worktree.State, ra.Worktree.ProposalID, ra.Worktree.Error = state, proposal, errText
+				r.appendLog("worktree_"+state, string(t.ID), string(a.ID), errText, "")
+				r.touch()
+				return nil
+			}); err != nil {
+				return err
+			}
+			s.log.Info("DAG worktree task-end outcome", "module", "dag", "run_id", runID, "task_id", t.ID, "attempt_id", a.ID,
+				"branch", a.Worktree.Branch, "state", state, "proposal_id", proposal, "cause", errText)
+		}
+	}
+	return nil
+}
+
+func (s *Store) offerOne(ctx context.Context, run *runDoc, t *taskDoc, a *attemptDoc) (state string, proposal seam.OpaqueID, cause error) {
+	if s.offerer == nil || run.WorktreeBase == nil || a.Admission == nil {
+		return "offer_failed", "", invalid("worktree_offer_authority", "Review offer authority is unavailable for this worktree.")
+	}
+	title := t.Spec.Title
+	if title == "" {
+		title = t.Key
+	}
+	id, err := s.offerer.OfferWorktree(ctx, seam.WorktreeOffer{Principal: seam.OpaqueID(run.Principal), RunID: run.RunID, TaskID: t.ID, AttemptID: a.ID,
+		StandingAgentID: a.Admission.Child.StandingAgentID, Intent: run.Title + ": " + title,
+		Worktree: seam.WorktreeOrigin{Repo: run.WorktreeBase.Repo, BaseRef: run.WorktreeBase.Ref, BaseCommit: run.WorktreeBase.Commit, Path: a.Worktree.Path, Branch: a.Worktree.Branch}})
+	if err != nil {
+		return "offer_failed", "", err
+	}
+	if id != "" {
+		return "offered", id, nil
+	}
+	// Nothing changed in the worktree: there is no changeset, so nothing waits on it.
+	if err = gitworktree.Discard(ctx, s.log, run.WorktreeBase.Repo, a.Worktree.Path, a.Worktree.Branch); err != nil {
+		return "offer_failed", "", err
+	}
+	return "empty", "", nil
+}

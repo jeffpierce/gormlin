@@ -245,7 +245,7 @@ func contextError(cause string, parent, call context.Context) error {
 
 func mayHaveEffect(action string) bool {
 	switch action {
-	case "windows", "inspect", "screenshot", "status":
+	case "windows", "inspect", "screenshot", "status", "window_rect":
 		return false
 	default:
 		return true

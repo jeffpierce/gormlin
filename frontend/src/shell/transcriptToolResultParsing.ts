@@ -38,6 +38,7 @@ export function resultBlocks(value: unknown): readonly ToolResultBlock[] {
     else if (raw.type === 'text' && typeof raw.text === 'string') blocks.push({ kind: 'text', text: raw.text, rawData: raw.data });
     else if (['audio', 'document', 'resource'].includes(String(raw.type))) blocks.push({ kind: raw.type as 'audio' | 'document' | 'resource', uri: typeof raw.uri === 'string' ? raw.uri : undefined,
       mediaType: typeof raw.media_type === 'string' ? raw.media_type : '', filename: typeof raw.filename === 'string' ? raw.filename : '', size: typeof raw.size === 'number' ? raw.size : null, text: typeof raw.text === 'string' ? raw.text : undefined, rawData: raw.data });
+    else if (raw.type === 'tool_reference' && typeof raw.text === 'string') blocks.push({ kind: 'text', text: `Tool loaded: ${raw.text}`, rawData: raw.data });
     else if (raw.type === 'resource_link' && typeof raw.uri === 'string') blocks.push({ kind: 'resource_link', uri: raw.uri, text: typeof raw.text === 'string' ? raw.text : '', rawData: raw.data });
     else if (typeof raw.type === 'string') blocks.push({ kind: 'opaque', observedType: raw.type, raw });
   }

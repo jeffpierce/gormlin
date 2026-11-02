@@ -11,7 +11,9 @@ import (
 
 func inputMode(req Request) (mode string, allowed bool) {
 	switch req.Action {
-	case "windows", "inspect", "screenshot":
+	case "windows", "inspect", "screenshot", "window_rect":
+		return "automation", true
+	case "window_minimize", "window_maximize", "window_restore", "window_move", "window_resize":
 		return "automation", true
 	case "invoke", "set_value", "toggle", "select", "expand", "collapse", "scroll_into_view", "focus", "activate":
 		return "automation", true
@@ -31,7 +33,7 @@ func (s *Service) action(ctx context.Context, req Request) (Response, error) {
 	if !allowed {
 		return refused("unknown_action"), nil
 	}
-	read := req.Action == "windows" || req.Action == "inspect" || req.Action == "screenshot"
+	read := req.Action == "windows" || req.Action == "inspect" || req.Action == "screenshot" || req.Action == "window_rect"
 	if !read {
 		if response, refuse := s.promptRefusal(req); refuse {
 			return response, nil
@@ -165,6 +167,9 @@ func (s *Service) action(ctx context.Context, req Request) (Response, error) {
 		s.state.Target = response.Window.Title
 		s.state.WindowID = response.Window.ID
 		s.windows[response.Window.ID] = *response.Window
+	}
+	if isWindowManagement(req.Action) {
+		s.afterWindowManagement(req, &response)
 	}
 	s.state.UpdatedAt = time.Now().UTC()
 	state = s.state

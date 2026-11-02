@@ -9,7 +9,7 @@ export function readTabList(value: unknown): BrowserTabPayload[] {
   if (!Array.isArray(value)) return [];
   return value.filter(isRecord).filter((tab) => typeof tab.id === 'string' && typeof tab.url === 'string' && typeof tab.title === 'string' && typeof tab.loading === 'boolean' && typeof tab.pinned === 'boolean').map((tab) => ({
     id: tab.id as string, url: tab.url as string, title: tab.title as string, loading: tab.loading as boolean, pinned: tab.pinned as boolean,
-    ...(typeof tab.favicon_url === 'string' && tab.favicon_url !== '' ? { favicon_url: tab.favicon_url } : {}),
+    ...(typeof tab.favicon_url === 'string' && tab.favicon_url.startsWith('data:image/') ? { favicon_url: tab.favicon_url } : {}),
   }));
 }
 

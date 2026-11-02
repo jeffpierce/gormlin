@@ -50,7 +50,13 @@ type Store struct {
 	reg              registry
 	goalExecutions   GoalExecutionReader
 	admit            sync.Mutex // one child admission at a time
+	offering         sync.Mutex // one worktree offer pass at a time, so a task is offered once
+	offerer          seam.WorktreeOfferer
 }
+
+// SetWorktreeOfferer installs review's changeset offer. Review is built after
+// the DAG store because it qualifies workers through it.
+func (s *Store) SetWorktreeOfferer(o seam.WorktreeOfferer) { s.offerer = o }
 
 type CancelWork struct {
 	CommandID    seam.OpaqueID

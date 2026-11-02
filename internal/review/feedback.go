@@ -85,6 +85,9 @@ func (a *FeedbackAuthority) RequestChanges(ctx context.Context, endpoint seam.Su
 		return a.requestRunChanges(ctx, endpoint, command, raw, snapshot.Revision)
 	}
 	proposal := row.Proposal
+	if len(row.Identity) == 0 {
+		return seam.ReviewActionReceipt{}, errors.New("review: request-changes is not available for a task-end worktree changeset: its worker already finished and published nothing itself")
+	}
 	identity, err := a.store.book.identity(&row)
 	if err != nil {
 		return seam.ReviewActionReceipt{}, err

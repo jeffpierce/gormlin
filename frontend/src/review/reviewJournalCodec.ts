@@ -13,6 +13,7 @@ export const REVIEW_JOURNAL_SCHEMA = 'gormlin.review.command-retention.v1' as co
 export const MAX_JOURNAL_ENTRIES = 128;
 export const MAX_JOURNAL_BYTES = 10 * 1024 * 1024;
 export const MAX_FEEDBACK_BYTES = 64 * 1024;
+export const MAX_REASON_BYTES = 4096;
 export const MAX_PATH_BYTES = 4096;
 export const MAX_ID_BYTES = 256;
 /** One record: escaped 64 KiB feedback can inflate six-fold, plus a receipt. */
@@ -25,8 +26,8 @@ export interface ReviewJournalEntry {
   readonly action: ReviewJournalAction; readonly command: ReviewCommand; readonly receipt?: ReviewActionReceipt;
 }
 
-export const REVIEW_JOURNAL_ACTIONS: readonly ReviewJournalAction[] = ['approve', 'request_changes', 'open_editor', 'revert', 'reconcile', 'repair_index', 'reconcile_revert', 'repair_revert'];
-const RECEIPT_STATES = ['queued', 'running', 'ref_pending', 'completed', 'partial', 'failed', 'interrupted', 'launching', 'launched', 'reconciling', 'repairing_index', 'repairing_revert', 'reconciled'];
+export const REVIEW_JOURNAL_ACTIONS: readonly ReviewJournalAction[] = ['approve', 'request_changes', 'reject', 'open_editor', 'revert', 'reconcile', 'repair_index', 'reconcile_revert', 'repair_revert'];
+const RECEIPT_STATES = ['queued', 'running', 'ref_pending', 'completed', 'partial', 'failed', 'interrupted', 'launching', 'launched', 'rejected', 'reconciling', 'repairing_index', 'repairing_revert', 'reconciled'];
 const FEEDBACK_STAGES = ['queued', 'planned', 'admission', 'dispatch', 'result'];
 const encoder = new TextEncoder();
 
@@ -42,9 +43,10 @@ const nonNegativeSequence = (value: unknown) => Number.isSafeInteger(value) && (
 
 /** Action and payload must agree: only the editor names a path, only feedback carries prose. */
 export function validCommand(value: unknown): value is ReviewCommand {
-  if (!plainObject(value) || !onlyKeys(value, ['command_id', 'proposal_id', 'revision', 'digest', 'action', 'path', 'location_id', 'feedback'])) return false;
+  if (!plainObject(value) || !onlyKeys(value, ['command_id', 'proposal_id', 'revision', 'digest', 'action', 'path', 'location_id', 'feedback', 'reason'])) return false;
   if (!id(value.command_id) || !id(value.proposal_id) || !id(value.digest) || !sequence(value.revision)) return false;
   if (!REVIEW_JOURNAL_ACTIONS.includes(value.action as ReviewJournalAction)) return false;
+  if (value.reason !== undefined && (value.action !== 'reject' || !boundedText(value.reason, MAX_REASON_BYTES))) return false;
   if (value.action === 'open_editor') {
     if (value.feedback !== undefined) return false;
     const location = value.location_id === undefined || (typeof value.location_id === 'string' && value.location_id.length > 0);

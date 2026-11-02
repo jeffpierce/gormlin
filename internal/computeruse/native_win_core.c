@@ -59,6 +59,7 @@ static int cu_fill(HWND h, CUWindow *w) {
     cu_copy(w->id,sizeof(w->id),id); cu_utf8(w->title,sizeof(w->title),title,&w->text_truncated);
     if(titleLength>=CU_NAME)w->text_truncated=1;
     cu_copy(w->app,sizeof(w->app),path);
+    cu_copy(w->state,sizeof(w->state),IsIconic(h)?"minimized":IsZoomed(h)?"maximized":"normal");
     w->pid=pid; cu_bounds(h,w); return 1;
 }
 int cu_init(void) {

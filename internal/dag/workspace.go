@@ -54,8 +54,9 @@ func validateRunWorkspace(value seam.DAGRunWorkspace, parent seam.OpaqueID) erro
 	return nil
 }
 
-// inheritTaskWorkspace gives a freshly admitted child the run's workspace.
-func (s *Store) inheritTaskWorkspace(ctx context.Context, producer *conversation.WorkProducer, run *runDoc, originID seam.OpaqueID) error {
+// inheritTaskWorkspace gives a freshly admitted child the run's workspace, or
+// its own worktree (isolated) when the attempt has one.
+func (s *Store) inheritTaskWorkspace(ctx context.Context, producer *conversation.WorkProducer, run *runDoc, originID seam.OpaqueID, isolated string) error {
 	value := run.Workspace
 	if value == nil {
 		return nil
@@ -65,5 +66,10 @@ func (s *Store) inheritTaskWorkspace(ctx context.Context, producer *conversation
 			"work_origin_id", originID, "cause", "accepted_workspace_path_not_recorded")
 		return nil
 	}
-	return s.conversations.InheritChildWorkspace(ctx, producer, originID, value.Selection)
+	selection := value.Selection
+	if isolated != "" {
+		selection.Path = isolated
+		s.log.Info("DAG worker workspace is its worktree", "module", "dag", "run_id", run.RunID, "work_origin_id", originID, "worktree", isolated, "run_workspace", value.Selection.Path)
+	}
+	return s.conversations.InheritChildWorkspace(ctx, producer, originID, selection)
 }

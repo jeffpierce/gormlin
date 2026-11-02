@@ -26,15 +26,25 @@ func (s *Store) admitTask(ctx context.Context, producer *conversation.WorkProduc
 	if err != nil {
 		return seam.DAGAttemptSnapshot{}, err
 	}
+	wt, err := s.provisionWorktree(ctx, run, run.task(taskID), plan.Ordinal)
+	if err != nil {
+		return seam.DAGAttemptSnapshot{}, err
+	}
 	prepared, err := s.conversations.PrepareChildAdmission(ctx, plan.Command)
 	if err != nil {
+		s.discardWorktree(ctx, run, wt, err)
 		return seam.DAGAttemptSnapshot{}, err
 	}
 	child, err := s.conversations.AdmitExecutableSelectionPreparedChild(ctx, producer, prepared, plan.ParentBinding, plan.ParentRouteModel)
 	if err != nil {
+		s.discardWorktree(ctx, run, wt, err)
 		return seam.DAGAttemptSnapshot{}, err
 	}
-	if err = s.inheritTaskWorkspace(ctx, producer, run, child.WorkOriginID); err != nil {
+	workerPath := ""
+	if wt != nil {
+		workerPath = wt.Path
+	}
+	if err = s.inheritTaskWorkspace(ctx, producer, run, child.WorkOriginID, workerPath); err != nil {
 		return seam.DAGAttemptSnapshot{}, err
 	}
 	attemptID := plan.Command.Upstream.AttemptID
@@ -45,7 +55,7 @@ func (s *Store) admitTask(ctx context.Context, producer *conversation.WorkProduc
 		}
 		admission := child
 		t.Attempts = append(t.Attempts, &attemptDoc{ID: attemptID, Ordinal: plan.Ordinal, State: "pending", WorkOriginID: child.WorkOriginID,
-			Admission: &admission, ChildReceiptID: child.ReceiptID, ConfigRevision: plan.Command.ExpectedConfigRevision, CreatedAt: now(), Deps: plan.Dependencies})
+			Admission: &admission, ChildReceiptID: child.ReceiptID, ConfigRevision: plan.Command.ExpectedConfigRevision, CreatedAt: now(), Deps: plan.Dependencies, Worktree: wt})
 		t.Current, t.State, t.Reason = attemptID, "pending", ""
 		r.State = "running"
 		r.touch()

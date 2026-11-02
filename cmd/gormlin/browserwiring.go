@@ -97,6 +97,7 @@ type browserWiring struct {
 	configRevision     func() seam.ConfigRevision
 	homepage           func() (string, seam.ConfigRevision)
 	toolbarOrigin      tools.Origin
+	favicons           faviconCache                                     // fetched tab icons for the session (browserfaviconfetch.go)
 	egress             *egress.Guard                                    // agent destination policy (browseregress.go)
 	agentTools         func(context.Context, string) (*[]string, error) // an agent role's tool list
 	tabs               map[cef.Handle]*browserTabState

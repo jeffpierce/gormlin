@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/gitworktree"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -32,6 +33,8 @@ type runDoc struct {
 	GoalRevision       uint64                      `json:"goal_revision,omitempty"`
 	StopRequested      bool                        `json:"stop_requested,omitempty"`
 	Workspace          *seam.DAGRunWorkspace       `json:"workspace,omitempty"`
+	Isolation          string                      `json:"isolation,omitempty"`     // "", "worktree" or "none": decided once at the first admission
+	WorktreeBase       *gitworktree.Base           `json:"worktree_base,omitempty"` // the run's base commit when Isolation is "worktree"
 	Tasks              []*taskDoc                  `json:"tasks"`
 	Edges              []edgeDoc                   `json:"edges"`
 	Cancels            []*cancelDoc                `json:"cancels,omitempty"`
@@ -74,8 +77,28 @@ type attemptDoc struct {
 	Deps            []seam.DAGDependencyRef `json:"deps,omitempty"`
 	Results         []resultDoc             `json:"results,omitempty"`
 
+	Worktree *worktreeDoc `json:"worktree,omitempty"`
+	Reports  []reportDoc  `json:"reports,omitempty"`
+
 	NativeRetry   *seam.DAGNativeAbandonRetryReceipt  `json:"native_abandon_retry,omitempty"`
 	OrdinaryRetry *seam.DAGOrdinaryOrphanRetryReceipt `json:"ordinary_orphan_retry,omitempty"`
+}
+
+// worktreeDoc is the isolated checkout one attempt edits in.
+type worktreeDoc struct {
+	Path       string        `json:"path"`
+	Branch     string        `json:"branch"`
+	State      string        `json:"state"` // active, offered, empty, offer_failed
+	ProposalID seam.OpaqueID `json:"proposal_id,omitempty"`
+	Error      string        `json:"error,omitempty"`
+}
+
+// reportDoc is one log_completed / log_suggested entry from the attempt's worker.
+type reportDoc struct {
+	Sequence  int    `json:"sequence"`
+	Kind      string `json:"kind"`
+	Text      string `json:"text"`
+	CreatedAt string `json:"created_at"`
 }
 
 type resultDoc struct {

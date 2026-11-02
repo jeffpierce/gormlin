@@ -8,6 +8,7 @@ import (
 
 	"github.com/jeffpierce/gormlin/internal/diag"
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/toolload"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
@@ -91,6 +92,7 @@ type ToolLoopParams struct {
 	// the next provider request. The common conversation inbox owns this boundary.
 	BeforeRedispatch func(context.Context, []seam.ContentBlock, seam.DispatchOutcome) error
 	Log              *slog.Logger
+	Loader           *toolload.Set // answers tool_search; nil when nothing is deferred (tool_search is then unknown)
 }
 
 // RunToolLoop drains one or more tool round-trips for a single operation
@@ -98,8 +100,7 @@ type ToolLoopParams struct {
 //
 // For every ToolCall in the current outcome, in order, it:
 //  1. emits gormlin.message.stream.v1 tool.started to p.Sink;
-//  2. runs the call through p.Registry with a per-call timeout
-//     (p.callTimeout());
+//  2. runs the call through p.runCall with a per-call timeout (p.callTimeout());
 //  3. emits tool.completed with the resulting ToolResult -- a failed tool
 //     call is ToolResult{IsError:true} carrying the error text, never a
 //     dropped call, because tools.Registry.Run itself never drops one;
@@ -167,7 +168,7 @@ func RunToolLoop(ctx context.Context, p ToolLoopParams, initial ToolLoopOutcome)
 			// One completion point: the call's usage attempt, tool call id and the
 			// admitted attempt's model and route become the Palace writer stamp.
 			callCtx = tools.WithCallWriter(callCtx, tools.ExecutionContextFrom(callCtx), outcome.UsageAttemptID, call.ID, outcome.Model, outcome.Route)
-			result, runErr := p.Registry.Run(callCtx, call)
+			result, runErr := p.runCall(callCtx, call, iteration)
 			cancel()
 			if runErr != nil {
 				// Registry.Run's own contract never returns a non-nil error

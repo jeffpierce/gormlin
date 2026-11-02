@@ -17,6 +17,7 @@ typedef struct {
     uint32_t pid;
     int x, y, width, height;
     int text_truncated;
+    char state[16];
 } CUWindow;
 
 typedef struct {
@@ -48,5 +49,6 @@ void cu_free(void *p);
 int cu_uia_action(const char *window_id, const char *element_id, const char *action, const wchar_t *text, int dx, int dy, int *possible, char *cause, size_t cause_cap);
 int cu_input(const char *window_id, const RECT *expected, const char *action, const char *key, const char *button, int x, int y, int to_x, int to_y, int dx, int dy, const wchar_t *text, int *possible, char *cause, size_t cause_cap);
 int cu_release_input(const char *release_action, const char *key, const char *button, const wchar_t *text, char *cause, size_t cause_cap);
+int cu_window_manage(const char *window_id, const char *action, int x, int y, int width, int height, const RECT *expected, CUWindow *after, int *possible, char *cause, size_t cause_cap);
 
 #endif

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/toolload"
 	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
@@ -33,6 +34,7 @@ type dispatchJob struct {
 	policyRestore           *policyCheckpointState
 	keyframe                *harnessKeyframeParts
 	hostDefinitions         []seam.ToolDefinition
+	toolLoad                *toolload.Set             // deferred tool loading for this operation; nil when nothing is deferred
 	admitted                *tools.AdmittedTools      // the role's tool set; nil admits all
 	hostToolPolicy          seam.HostToolWindowPolicy // the adapter's, when it withholds tools a window cannot hold
 	skills                  *seam.SkillCatalog

@@ -181,6 +181,17 @@ func translateToolResultContent(raw json.RawMessage) (json.RawMessage, error) {
 			if structured {
 				blocks = append(blocks, apiContentBlock{Type: "text", Text: textPointer(block.Text)})
 			}
+		case seam.ContentBlockToolReference:
+			if block.Text == "" {
+				return nil, refuseDetail("invalid_tool_result_history", fmt.Sprintf("tool result content block %d is a tool_reference with no tool name", i))
+			}
+			if !structured {
+				structured = true
+				for _, part := range textParts {
+					blocks = append(blocks, apiContentBlock{Type: "text", Text: textPointer(part)})
+				}
+			}
+			blocks = append(blocks, apiContentBlock{Type: "tool_reference", ToolName: block.Text})
 		case seam.ContentBlockImage:
 			if !structured {
 				structured = true

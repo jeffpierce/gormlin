@@ -40,6 +40,9 @@ func (s *Store) reviewTarget(ctx context.Context, endpoint seam.SurfaceEndpoint,
 // verifyCurrentAttempt requalifies the proposing worker with the DAG and
 // requires its attempt to still be the one that proposed.
 func (s *Store) verifyCurrentAttempt(ctx context.Context, row proposalRow) error {
+	if len(row.Identity) == 0 {
+		return s.verifyWorktreeAttempt(row)
+	}
 	id, err := s.book.identity(&row)
 	if err != nil {
 		return err

@@ -7,12 +7,12 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// maxFaviconURLBytes bounds an icon address the chrome will be handed.
+// maxFaviconURLBytes bounds an icon address the host will fetch.
 const maxFaviconURLBytes = 2048
 
 // validFaviconURL reports why an icon address is refused, or "" when the
-// chrome may load it. Only http and https icons are loaded: a data:, file: or
-// script-bearing address from a page is never handed to the app shell.
+// host may fetch it. Only http and https icons are fetched; the address itself
+// is never handed to the app shell.
 func validFaviconURL(raw string) string {
 	if len(raw) > maxFaviconURLBytes {
 		return "too_long"
@@ -27,8 +27,10 @@ func validFaviconURL(raw string) string {
 	return ""
 }
 
-// observeFavicon records the icon CEF reported for a tab. An empty or refused
-// address clears the icon, so the chrome shows its placeholder.
+// observeFavicon records the icon CEF reported for a tab. The page-reported
+// address is never handed to the shell: the host fetches it (loadFavicon) and
+// the tab shows the fetched image. An empty, refused or unreadable report
+// clears the icon, so the chrome shows its placeholder.
 func (b *browserWiring) observeFavicon(ev cef.Event) {
 	icon, refusal := ev.FaviconURL, ""
 	if ev.FaviconUnreadable {
@@ -43,15 +45,39 @@ func (b *browserWiring) observeFavicon(ev cef.Event) {
 	}
 	b.mu.Lock()
 	tab := b.tabs[ev.Handle]
-	changed := tab != nil && tab.FaviconURL != icon
-	if changed {
-		tab.FaviconURL = icon
-	}
-	b.mu.Unlock()
-	if !changed {
+	if tab == nil || tab.faviconSource == icon {
+		b.mu.Unlock()
 		return
 	}
-	b.log.Debug("browser favicon changed", "module", string(seam.ModuleBrowser), "tab_handle", ev.Handle, "has_icon", icon != "")
+	tab.faviconSource = icon
+	changed := icon == "" && tab.FaviconURL != ""
+	if icon == "" {
+		tab.FaviconURL = ""
+	}
+	b.mu.Unlock()
+	if icon != "" {
+		go b.loadFavicon(ev.Handle, icon, func(dataURL string) { b.applyFetchedFavicon(ev.Handle, icon, dataURL) })
+	}
+	if changed {
+		b.log.Debug("browser favicon cleared", "module", string(seam.ModuleBrowser), "tab_handle", ev.Handle)
+		b.postState()
+	}
+}
+
+// applyFetchedFavicon shows a fetched icon on its tab, unless the tab has
+// since been closed or has reported a different icon.
+func (b *browserWiring) applyFetchedFavicon(handle cef.Handle, source, dataURL string) {
+	b.mu.Lock()
+	tab := b.tabs[handle]
+	current := tab != nil && tab.faviconSource == source
+	if current {
+		tab.FaviconURL = dataURL
+	}
+	b.mu.Unlock()
+	if !current {
+		b.log.Debug("browser favicon dropped, tab moved on", "module", string(seam.ModuleBrowser), "tab_handle", handle)
+		return
+	}
 	b.postState()
 }
 
@@ -59,7 +85,7 @@ func (b *browserWiring) observeFavicon(ev cef.Event) {
 // another host, so the previous site's icon does not stay on the new page
 // until CEF reports the new one.
 func (b *browserWiring) forgetFaviconOnOriginChangeLocked(tab *browserTabState, address string) {
-	if tab.FaviconURL == "" {
+	if tab.faviconSource == "" {
 		return
 	}
 	next, nextErr := url.Parse(address)
@@ -67,5 +93,5 @@ func (b *browserWiring) forgetFaviconOnOriginChangeLocked(tab *browserTabState, 
 	if nextErr == nil && prevErr == nil && next.Host == prev.Host {
 		return
 	}
-	tab.FaviconURL = ""
+	tab.FaviconURL, tab.faviconSource = "", ""
 }

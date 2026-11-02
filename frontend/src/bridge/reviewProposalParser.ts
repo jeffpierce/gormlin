@@ -42,7 +42,7 @@ export function parseReviewProposal(value: unknown): ReviewProposal {
   if (revision < 1) invalid();
   const common = { proposal_id: text(row.proposal_id), run_id: text(row.run_id),
     ...(row.supersedes_proposal_id === undefined ? {} : { supersedes_proposal_id: text(row.supersedes_proposal_id) }),
-    intent: text(row.intent), state: choice(row.state, ['proposed', 'changes_requested', 'approved', 'landing', 'landed', 'partially_landed', 'failed', 'interrupted', 'revert_queued', 'reverting', 'reverted', 'partially_reverted', 'revert_interrupted']),
+    intent: text(row.intent), state: choice(row.state, ['proposed', 'changes_requested', 'rejected', 'approved', 'landing', 'landed', 'partially_landed', 'failed', 'interrupted', 'revert_queued', 'reverting', 'reverted', 'partially_reverted', 'revert_interrupted']),
     revision, created_at: date(row.created_at), digest: text(row.digest) };
   const origin = row.origin === undefined ? undefined : object(row.origin);
   if (origin?.kind === 'run_review_set') {
