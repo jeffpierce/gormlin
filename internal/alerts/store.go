@@ -46,12 +46,12 @@ func defaultEnabled(kind seam.AlertEventKind, channel seam.AlertChannel) bool {
 		return true
 	}
 	if channel == seam.AlertBadge {
-		return kind != seam.AlertTokenSpike
+		return true
 	}
 	if channel == seam.AlertOSToast {
 		return kind == seam.AlertTaskHolding || kind == seam.AlertCeilingReached || kind == seam.AlertSessionBudget
 	}
-	return kind == seam.AlertTaskHolding || kind == seam.AlertCeilingReached || kind == seam.AlertTaskFailed || kind == seam.AlertDAGComplete || kind == seam.AlertDAGParked
+	return kind == seam.AlertTaskHolding || kind == seam.AlertCeilingReached || kind == seam.AlertTaskFailed || kind == seam.AlertDAGComplete
 }
 
 func (s *Store) Preferences(ctx context.Context) ([]seam.AlertPreference, error) {

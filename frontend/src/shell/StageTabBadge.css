@@ -1,0 +1,5 @@
+.stage-tab__badge { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--radius-pill); color: var(--color-alerts-hold-text); background: var(--color-alerts-hold-background); font: var(--font-weight-bold) var(--font-size-12)/1 var(--font-sans); }
+.stage-tab__badge.is-ceiling { color: var(--color-alerts-stop-text); background: var(--color-alerts-stop-background); }
+@media (forced-colors: active) {
+  .stage-tab__badge, .stage-tab__badge.is-ceiling { border: 1px solid Mark; color: Mark; background: Canvas; }
+}

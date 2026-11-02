@@ -49,6 +49,10 @@ func (s *Service) Update(ctx context.Context, endpoint seam.SurfaceEndpoint, cmd
 	}
 }
 
+func (s *Service) Delete(ctx context.Context, endpoint seam.SurfaceEndpoint, cmd seam.HeartbeatScheduleDelete) error {
+	return s.Store.Delete(ctx, endpoint.PrincipalID, cmd)
+}
+
 func (s *Service) PauseAll(ctx context.Context, endpoint seam.SurfaceEndpoint) (seam.HeartbeatBulkResult, error) {
 	return s.Store.PauseAll(ctx, endpoint.PrincipalID)
 }

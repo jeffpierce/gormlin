@@ -49,6 +49,8 @@ import './textSizing.css';
 import { useContextStatusPanel } from './ContextStatusPanel';
 import { NativeCatalogRefresh } from './NativeCatalogRefresh';
 import { GoalsPanel } from '../goals/GoalsPanel';
+import { QuickActions } from './QuickActions';
+import { useQuickActions } from './useQuickActions';
 import { useShellContextMenu } from './useShellContextMenu';
 import { sendAgain, type SendAgainActionRequest } from './messageActions';
 export function Layout() {
@@ -117,8 +119,10 @@ export function Layout() {
   const childNavigation = useChildResultNavigation(host.client, host.activeId ?? '', openConversation);
   // The Admin rail badge and this top-bar chip read the same seen cursor.
   const hostProblems = useRecentProblems(host.client, false);
+  const [quickActionsOpen, setQuickActionsOpen] = useState(false);
   useShellKeyboard({ enabled: !controlPanels.onboardingActive, announce, driving, browser, focus, navigation, usage,
-    conversationPickerRef, usageModalOpen: shell.usageModalOpen });
+    conversationPickerRef, usageModalOpen: shell.usageModalOpen, openQuickActions: () => setQuickActionsOpen(true) });
+  const quickActions = useQuickActions({ openStage, usage, conversationPickerRef, newConversation: () => runConversationAction(host.create()), driving });
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
@@ -165,6 +169,7 @@ export function Layout() {
       chatTab={compact ? { selected: compactChat, onSelect: openChat, surface: chatSurface } : undefined}
       banner={<><ShellClipboardEffect client={host.client} /><ConfigFileNotice client={host.client} /></>}
       onTabBarNaturalWidth={responsive.reportTabBarWidth}
+      boardBadge={controlPanels.alerts.stale ? undefined : controlPanels.alerts.view?.badge}
       browser={browser}
 	      toolbar={shell.stageTab === 'board' && !(compact && compactChat) ? <>{controlPanels.boardLayoutControl}<GoalsPanel client={host.client} coordinate={host.active?.coordinate ?? null} enabled={Boolean(host.ready)} /></> : undefined}
       browserAsk={browserAnswer.onAsk} browserAnswer={browserAnswer.answer}
@@ -192,6 +197,7 @@ export function Layout() {
       <Announcer key="announcer" />
       <AskUserDialog client={host.client} enabled={Boolean(host.ready)} />
       <WebMCPConsentDialog />
+      <QuickActions open={quickActionsOpen} onClose={() => setQuickActionsOpen(false)} actions={quickActions} />
       {usage.modalProps ? <UsageDiagnosticModal {...usage.modalProps} density={density} contextTools={contextPanel} /> : null}
       {repository.dialog}
       <Titlebar key="titlebar" />

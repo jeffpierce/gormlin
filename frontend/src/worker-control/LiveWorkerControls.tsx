@@ -181,7 +181,7 @@ export function LiveWorkerControls({ client, operationId, label = 'Worker contro
   const textBytes = new TextEncoder().encode(text).length;
   return <section className="liveWorkerControls" aria-labelledby={headingId}>
     <div className="liveWorkerControls__heading"><h4 id={headingId}>{label}</h4><StatusIndicator state={indicator(target)} /></div>
-    <p role="status">{terminal ? (visible.refreshing ? 'The DAG attempt is terminal; refreshing the exact worker owner.' : 'The DAG attempt is terminal; live controls are disabled.') : phaseText(target)}</p>
+    <p role="status">{terminal ? (visible.refreshing ? 'The job attempt is terminal; refreshing the exact worker owner.' : 'The job attempt is terminal; live controls are disabled.') : phaseText(target)}</p>
     {visible.liveError && <p className="liveWorkerControls__notice">{visible.liveError}</p>}
     {localError && <p role="alert">{localError}</p>}
     <div className="liveWorkerControls__actions">

@@ -86,6 +86,14 @@ type HeartbeatScheduleCreate struct {
 	FirstDueAt             time.Time              `json:"first_due_at"`
 }
 
+// HeartbeatScheduleDelete removes one schedule. ExpectedRevision is the
+// revision the caller saw, so a schedule edited since is not deleted blind.
+type HeartbeatScheduleDelete struct {
+	CommandID        OpaqueID `json:"command_id"`
+	ScheduleID       OpaqueID `json:"schedule_id"`
+	ExpectedRevision int64    `json:"expected_revision"`
+}
+
 type HeartbeatScheduleUpdate struct {
 	CommandID              OpaqueID               `json:"command_id"`
 	ScheduleID             OpaqueID               `json:"schedule_id"`

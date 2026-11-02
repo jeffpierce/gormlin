@@ -85,8 +85,6 @@ func alertText(kind seam.AlertEventKind) (string, string) {
 		return "Gormlin task failed", "A retained task attempt failed. Open Gormlin to inspect its receipt."
 	case seam.AlertDAGComplete:
 		return "Gormlin work completed", "A retained work run completed. Open Gormlin to inspect the result."
-	case seam.AlertDAGParked:
-		return "Gormlin work parked", "A retained work run is parked. Open Gormlin to inspect its current state."
 	default:
 		return "Gormlin alert", "A new retained operator alert is available in Gormlin."
 	}

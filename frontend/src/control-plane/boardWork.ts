@@ -8,7 +8,7 @@ import { stateFor, type PresentationState } from '../state-vocab';
 
 /** What a Board row is, shown as a small label under the name. */
 export type BoardKind = 'main' | 'tab' | 'child' | 'dag-worker' | 'dag-run' | 'command' | 'heartbeat';
-export const KIND_LABEL: Record<BoardKind, string> = { main: 'Main', tab: 'Tab', child: 'Child agent', 'dag-worker': 'DAG worker', 'dag-run': 'DAG run', command: 'Command job', heartbeat: 'Heartbeat' };
+export const KIND_LABEL: Record<BoardKind, string> = { main: 'Main', tab: 'Tab', child: 'Child agent', 'dag-worker': 'Job worker', 'dag-run': 'Job run', command: 'Command job', heartbeat: 'Heartbeat' };
 
 /** How a row is stopped: the existing request for its kind, or the stated reason there is none. */
 export type BoardStop = { readonly kind: 'conversation'; readonly operationId: string }

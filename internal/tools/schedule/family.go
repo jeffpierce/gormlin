@@ -58,12 +58,14 @@ func Handler(cfg Config) tools.RichHandler {
 			out, err = create(ctx, cfg, agent, p)
 		case "update":
 			out, err = update(ctx, cfg, p)
+		case "delete":
+			out, err = remove(ctx, cfg, p)
 		case "pause_all":
 			out, err = cfg.Control.PauseAll(ctx, cfg.Endpoint)
 		case "resume_all":
 			out, err = cfg.Control.ResumeAll(ctx, cfg.Endpoint)
 		default:
-			err = errors.New(`schedule action must be "list", "create", "update", "pause_all" or "resume_all"`)
+			err = errors.New(`schedule action must be "list", "create", "update", "delete", "pause_all" or "resume_all"`)
 		}
 		if err != nil {
 			log.Info("schedule tool refused", "receipt", true, "action", p.Action, "schedule_id", p.ScheduleID, "agent_id", agent, "cause", err.Error())
@@ -132,6 +134,26 @@ func create(ctx context.Context, cfg Config, agent seam.OpaqueID, p request) (an
 		return nil, err
 	}
 	return viewOf(saved), nil
+}
+
+func remove(ctx context.Context, cfg Config, p request) (any, error) {
+	if p.ScheduleID == "" {
+		return nil, errors.New("delete needs schedule_id")
+	}
+	page, err := cfg.Control.List(ctx, cfg.Endpoint, "", maxListed)
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range page.Schedules {
+		if string(s.ScheduleID) != p.ScheduleID {
+			continue
+		}
+		if err := cfg.Control.Delete(ctx, cfg.Endpoint, seam.HeartbeatScheduleDelete{CommandID: seam.NewOpaqueID(), ScheduleID: s.ScheduleID, ExpectedRevision: s.Revision}); err != nil {
+			return nil, err
+		}
+		return map[string]any{"deleted": s.ScheduleID}, nil
+	}
+	return nil, errors.New("no schedule with that schedule_id; use list")
 }
 
 func update(ctx context.Context, cfg Config, p request) (any, error) {

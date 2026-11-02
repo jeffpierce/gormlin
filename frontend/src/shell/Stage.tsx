@@ -1,4 +1,5 @@
 import type { ReactElement, ReactNode } from 'react';
+import type { AlertBadge } from '../bridge/alertsWire';
 import { StageTabBar, stagePanelDomId, stageTabDomId } from './StageTabBar';
 import type { StageTab, SurfaceTab } from './StageTabBar';
 import { useStageRect } from './useStageRect';
@@ -39,6 +40,8 @@ export interface StageProps {
   onTabBarNaturalWidth?: (px: number) => void;
   /** Board-only controls live in the stage strip, beside the surface tabs. */
   toolbar?: ReactNode;
+  /** Alerts badge for the Board tab in the compact strip. */
+  boardBadge?: AlertBadge;
   browser: BrowserControlApi;
   browserAsk?: (prompt: string, observedURL: string, conversationId?: string) => string | null;
   browserAskTargets?: readonly BrowserAskTarget[];
@@ -84,6 +87,7 @@ export function Stage({
   banner,
   onTabBarNaturalWidth,
   toolbar,
+  boardBadge,
   browser,
   browserAsk,
   browserAskTargets,
@@ -107,6 +111,7 @@ export function Stage({
         chatTab={chatTab === undefined ? undefined : { selected: chatTab.selected, onSelect: chatTab.onSelect }}
         variant={chatTab === undefined ? 'stage' : 'surface'}
         onNaturalWidth={onTabBarNaturalWidth}
+        boardBadge={boardBadge}
 	        toolbar={active === 'board' ? toolbar : undefined}
       />
       {banner}

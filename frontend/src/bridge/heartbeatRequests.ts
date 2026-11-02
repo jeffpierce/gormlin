@@ -129,6 +129,10 @@ export function heartbeatRequests(request: Request) {
     },
     heartbeatCreate: (command: HeartbeatCreate) => mutate('create', command),
     heartbeatUpdate: (command: HeartbeatUpdate) => mutate('update', command),
+    async heartbeatDelete(command: { readonly command_id: string; readonly schedule_id: string; readonly expected_revision: number }): Promise<void> {
+      const r = await call('command', 'delete', { delete: command });
+      if (r.schedule_id !== command.schedule_id) return invalid();
+    },
     async heartbeatPauseAll(): Promise<HeartbeatBulkResult> { return bulk(await call('command', 'pause_all')); },
     async heartbeatResumeAll(): Promise<HeartbeatBulkResult> { return bulk(await call('command', 'resume_all')); },
     async heartbeatRelease(command: HeartbeatRelease, schedule_id: string) {
