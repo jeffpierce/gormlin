@@ -28,6 +28,11 @@ func (t *Tool) prepareContainer(ctx context.Context, p Params, workspaceRoot, cw
 	agent := string(tools.ExecutionContextFrom(ctx).StandingAgentID)
 	sandbox, egress := t.containers.Select(ctx, agent)
 	if sandbox.Mode != seam.SandboxContainer {
+		// The OS sandbox (job object, bwrap, SBPL) confines files, not
+		// destinations, so a destination rule would be silently ignored.
+		if egress != "" && egress != seam.EgressDefault {
+			return Prepared{}, true, fmt.Errorf("exec: agent %q has egress mode %s, which the %s sandbox cannot enforce on commands; the command was not run; set the agent's egress row to default or its sandbox row to container in Admin", agent, egress, sandbox.Mode)
+		}
 		return Prepared{}, false, nil
 	}
 	// The host runtime table does not apply inside the image: a bare command
