@@ -247,23 +247,6 @@ void shim_emit_event(int handle, int kind, const cef_string_t* s, int aux);
  * argument CEF passes in, looked up in the slot table by browser id. */
 void shim_client_init(void);
 void shim_native_navigation_install(cef_client_t* client);
-int shim_read_client_process_message(cef_client_t* self,
-    cef_browser_t* browser, cef_frame_t* frame, cef_process_id_t source_process,
-    cef_process_message_t* message);
-void shim_read_install_client(cef_client_t* client);
-cef_render_process_handler_t* CEF_CALLBACK shim_read_get_render_process_handler(
-    cef_app_t* self);
-void shim_read_render_init(void);
-int shim_read_render_message(cef_render_process_handler_t* self,
-    cef_browser_t* browser, cef_frame_t* frame, cef_process_id_t source_process,
-    cef_process_message_t* message);
-int shim_read_name_is(cef_process_message_t* message, const char* name);
-int shim_read_arg_text(cef_list_value_t* list, size_t index, int cap,
-    unsigned short** out, int* length);
-int shim_read_arg_int(cef_list_value_t* list, size_t index, int* out);
-cef_process_message_t* shim_read_message(const char* name, size_t argc);
-int shim_read_set_text(cef_list_value_t* list, size_t index,
-    const unsigned short* text, int length);
 void shim_native_document_commit(int handle, cef_browser_t* browser,
     cef_frame_t* frame, cef_transition_type_t transition_type);
 void shim_native_document_error(int handle, cef_browser_t* browser,
@@ -305,5 +288,6 @@ void shim_set_str(cef_string_t* out, const unsigned short* s, int n);
 #include "shim_webmcp.h"
 #include "shim_ext.h"
 #include "shim_page_access_internal.h"
+#include "shim_read_internal.h"
 
 #endif /* CEF_SHIM_INTERNAL_H */
