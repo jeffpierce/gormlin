@@ -1,18 +1,62 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { HostClient } from '../bridge/client';
 import { pinKey } from './modelPickerOrder';
-import { loadPickerPrefs, recordUse, savePickerPrefs, togglePin, type PickerPrefs } from './modelPickerPrefs';
+import { EMPTY_PICKER_PREFS, fromWire, recordUse, toWire, togglePin, type PickerPrefs } from './modelPickerPrefs';
 
-/** Pins and recent use for the model picker; every change is written back to localStorage. */
-export function useModelPickerPrefs() {
-  const [prefs, setPrefs] = useState<PickerPrefs>(() => loadPickerPrefs());
+export interface ModelPickerPrefsController {
+  readonly pins: ReadonlySet<string>;
+  readonly recents: ReadonlyMap<string, number>;
+  /** The last host refusal or read failure, in words; empty when the last write was saved. */
+  readonly error: string;
+  readonly pin: (accountId: string, modelId: string) => void;
+  readonly use: (accountId: string, modelId: string) => void;
+}
+
+/**
+ * Pins and recent use live in the host's settings, shared by every surface. A
+ * change shows at once and is written as a typed model_picker patch; if the host
+ * refuses or the write fails, the picker returns to what the host holds and
+ * says so. Nothing is retried or kept in the page.
+ */
+export function useModelPickerPrefs(client: HostClient, ready: boolean): ModelPickerPrefsController {
+  const [prefs, setPrefs] = useState<PickerPrefs>(EMPTY_PICKER_PREFS);
+  const [error, setError] = useState('');
+  const confirmed = useRef<{ prefs: PickerPrefs; revision: number }>({ prefs: EMPTY_PICKER_PREFS, revision: 0 });
+  const queue = useRef<Promise<void>>(Promise.resolve());
+
+  const read = useCallback(async () => {
+    const view = await client.readConfig();
+    const next = fromWire(view.model_picker ?? { pinned: [], recent: [] });
+    confirmed.current = { prefs: next, revision: view.revision };
+    setPrefs(next);
+  }, [client]);
+
+  useEffect(() => {
+    if (!ready) return;
+    read().then(() => setError(''), (cause: unknown) => setError(`Pins and recent models could not be read: ${cause instanceof Error ? cause.message : 'host unavailable'}`));
+  }, [ready, read]);
+
   const update = useCallback((change: (current: PickerPrefs) => PickerPrefs) => {
-    setPrefs((current) => { const next = change(current); savePickerPrefs(next); return next; });
-  }, []);
+    queue.current = queue.current.then(async () => {
+      const next = change(confirmed.current.prefs);
+      setPrefs(next);
+      try {
+        const receipt = await client.applyConfig({ expected_revision: confirmed.current.revision, patch: { model_picker: toWire(next) } });
+        if (receipt.outcome !== 'applied' || receipt.resulting_revision === null) throw new Error(receipt.message || 'The host did not apply the change.');
+        confirmed.current = { prefs: next, revision: receipt.resulting_revision };
+        setError('');
+      } catch (cause) {
+        setError(`Pins and recent models were not saved: ${cause instanceof Error ? cause.message : 'host unavailable'}`);
+        try { await read(); } catch { setPrefs(confirmed.current.prefs); }
+      }
+    });
+  }, [client, read]);
+
   const pins = useMemo(() => new Set(prefs.pins), [prefs.pins]);
   const recents = useMemo(() => new Map(Object.entries(prefs.recents)), [prefs.recents]);
   return {
-    pins, recents,
-    pin: (accountId: string, modelId: string) => update((current) => togglePin(current, pinKey(accountId, modelId))),
-    use: (accountId: string, modelId: string) => update((current) => recordUse(current, pinKey(accountId, modelId), Date.now())),
+    pins, recents, error,
+    pin: (accountId, modelId) => update((current) => togglePin(current, pinKey(accountId, modelId))),
+    use: (accountId, modelId) => update((current) => recordUse(current, pinKey(accountId, modelId), Date.now())),
   };
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { arrangeModels, DEFAULT_PICKER_FILTERS, formatContext, formatPrice, MODEL_PICKER_ORDER_RULE, NO_TOOL_CALLING_REASON, pinKey } from './modelPickerOrder.ts';
-import { EMPTY_PICKER_PREFS, parsePickerPrefs, recordUse, togglePin } from './modelPickerPrefs.ts';
+import { EMPTY_PICKER_PREFS, fromWire, recordUse, toWire, togglePin } from './modelPickerPrefs.ts';
 
 const m = (modelId, extra = {}) => ({ key: `acct|${modelId}`, accountId: 'acct', shortname: 'Acme', modelId, label: extra.label ?? modelId, ...extra });
 const ctx = (over = {}) => ({ pins: new Set(), recents: new Map(), filters: { ...DEFAULT_PICKER_FILTERS, toolCalling: false }, query: '', ...over });
@@ -93,12 +93,18 @@ test('context and price formatting', () => {
   assert.equal(formatPrice(undefined), 'unpriced');
 });
 
-test('prefs: pin toggle, recent use, tolerant parse', () => {
+test('prefs: pin toggle, bounded recents, host wire round trip', () => {
   let prefs = togglePin(EMPTY_PICKER_PREFS, pinKey('a', 'x/y'));
   assert.deepEqual(prefs.pins, [pinKey('a', 'x/y')]);
   assert.deepEqual(togglePin(prefs, pinKey('a', 'x/y')).pins, []);
   prefs = recordUse(prefs, pinKey('a', 'x/z'), 99);
   assert.equal(prefs.recents[pinKey('a', 'x/z')], 99);
-  assert.deepEqual(parsePickerPrefs('not json'), EMPTY_PICKER_PREFS);
-  assert.deepEqual(parsePickerPrefs(JSON.stringify(prefs)), prefs);
+  const wire = toWire(prefs);
+  assert.deepEqual(wire.pinned, [{ account_id: 'a', model_id: 'x/y' }]);
+  assert.deepEqual(wire.recent, [{ account_id: 'a', model_id: 'x/z' }]);
+  assert.deepEqual(toWire(fromWire(wire)), wire);
+  let many = EMPTY_PICKER_PREFS;
+  for (let i = 0; i < 30; i += 1) many = recordUse(many, pinKey('a', `m${i}`), 1000 + i);
+  assert.equal(toWire(many).recent.length, 20);
+  assert.equal(toWire(many).recent[0].model_id, 'm29');
 });

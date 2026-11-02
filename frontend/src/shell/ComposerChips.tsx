@@ -9,7 +9,10 @@ import { effortLevelLabel, type EffortChoice } from '../bridge/modelCapabilities
 import { ModelPickerList } from './ModelPickerList';
 import { ModelPickerControls } from './ModelPickerControls';
 import { arrangeModels, DEFAULT_PICKER_FILTERS, type PickerFilters } from './modelPickerOrder';
-import { useModelPickerPrefs } from './useModelPickerPrefs';
+import type { ModelPickerPrefsController } from './useModelPickerPrefs';
+
+/** No host connected: nothing is pinned or recent and nothing can be saved. */
+const NO_PICKER_PREFS: ModelPickerPrefsController = { pins: new Set(), recents: new Map(), error: '', pin: () => undefined, use: () => undefined };
 import { ComposerModelMenuFocus } from './composerModelMenuFocus';
 import { NO_EFFORT_VALUE, type ComposerChipState } from './composerChipState';
 import type { PermissionTier } from '../bridge/permissionTierProjection';
@@ -149,7 +152,7 @@ export function AccessChip({ permission, defaultTier, disabled, error, errorId, 
   );
 }
 
-export function BindingChipSelect({ bindings, options = [], selectedBindingId, selectedRouteModel, preferredSelection = false, preferenceReason = '', disabled, loading = false, onFocus, onChange, onSetDefault, onOpenAdmin }: {
+export function BindingChipSelect({ bindings, options = [], selectedBindingId, selectedRouteModel, preferredSelection = false, preferenceReason = '', disabled, loading = false, onFocus, onChange, onSetDefault, onOpenAdmin, prefs: hostPrefs }: {
   readonly bindings: readonly ComposerBinding[];
   readonly options?: readonly ComposerModelOption[];
   readonly selectedBindingId: string;
@@ -162,6 +165,8 @@ export function BindingChipSelect({ bindings, options = [], selectedBindingId, s
   readonly onChange?: (optionKey: string) => void;
   readonly onSetDefault?: () => void;
   readonly onOpenAdmin?: () => void;
+  /** Host-held pins and recents; absent only where no host is connected. */
+  readonly prefs?: ModelPickerPrefsController;
 }) {
   const selectedOption = options.find((option) => selectedRouteModel && option.routeModel
     && sameRouteModelSelection(option.routeModel, selectedRouteModel)) ?? options.find((option) => selectedRouteModel && !option.routeModel
@@ -180,7 +185,7 @@ export function BindingChipSelect({ bindings, options = [], selectedBindingId, s
   const [visibleCount, setVisibleCount] = useState(MODEL_PAGE);
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useState<PickerFilters>(DEFAULT_PICKER_FILTERS);
-  const prefs = useModelPickerPrefs();
+  const prefs = hostPrefs ?? NO_PICKER_PREFS;
   const searchRef = useRef<HTMLInputElement | null>(null);
   const searchOnOpen = useRef(true);
   const [focusRequest, setFocusRequest] = useState(0);
@@ -249,6 +254,7 @@ export function BindingChipSelect({ bindings, options = [], selectedBindingId, s
             else if (event.key === 'Escape') { event.preventDefault(); close(true); }
           }} />
         {preferenceReason && <p className="gormlinComposer__modelEmpty" role="status">{preferenceReason}</p>}
+        {prefs.error && <p className="gormlinComposer__modelEmpty" role="alert">{prefs.error}</p>}
         <ModelPickerList entries={shown} selectedKey={selectedKey} pins={prefs.pins} optionRefs={optionRefs}
           onNavigate={optionKeyDown} onTogglePin={prefs.pin}
           onSelect={(choice, key) => { prefs.use(choice.account_id, choice.vendor_model_id); onChange?.(key); close(true); }} />
