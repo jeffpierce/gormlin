@@ -20,7 +20,7 @@ func init() {
 
 func (r *Router) routeImageImport(env Envelope, deps Deps, log *slog.Logger) {
 	if deps.ImageImport == nil || deps.Endpoint == nil || deps.Conversations == nil {
-		r.replyError(env, seam.CodeRouteUnavailable, "Image import is unavailable.", log)
+		r.replyError(env, seam.CodeRouteUnavailable, "Attachment import is unavailable.", log)
 		return
 	}
 	var payload struct {
@@ -31,13 +31,13 @@ func (r *Router) routeImageImport(env Envelope, deps Deps, log *slog.Logger) {
 		AttachmentRevision int64         `json:"attachment_revision"`
 	}
 	if err := json.Unmarshal(env.Payload, &payload); err != nil {
-		r.replyError(env, seam.CodeProtocolUnqualified, "Malformed image import request.", log)
+		r.replyError(env, seam.CodeProtocolUnqualified, "Malformed attachment import request.", log)
 		return
 	}
 	validID := func(value string) bool { return len(value) > 0 && len(value) <= 128 }
 	if !validID(payload.PageToken) || !validID(payload.DraftID) ||
 		!validID(string(payload.ConversationID)) || !validID(string(payload.AttachmentID)) || payload.AttachmentRevision < 1 {
-		r.replyError(env, seam.CodeProtocolUnqualified, "Image import requires its exact page, draft and conversation attachment.", log)
+		r.replyError(env, seam.CodeProtocolUnqualified, "Attachment import requires its exact page, draft and conversation attachment.", log)
 		return
 	}
 	lane := seam.LaneCommand
@@ -48,7 +48,7 @@ func (r *Router) routeImageImport(env Envelope, deps Deps, log *slog.Logger) {
 	case "abort":
 		lane = seam.LaneCancel
 	default:
-		r.replyError(env, seam.CodeProtocolUnqualified, "Unknown image import action.", log)
+		r.replyError(env, seam.CodeProtocolUnqualified, "Unknown attachment import action.", log)
 		return
 	}
 	coordinate := seam.AttachmentCoordinate{Endpoint: *deps.Endpoint, AttachmentID: payload.AttachmentID,

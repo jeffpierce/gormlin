@@ -1,10 +1,16 @@
-// Package imageimport admits bounded ephemeral image bytes into immutable objects.
+// Package imageimport admits bounded ephemeral attachment bytes (images, text
+// documents and PDFs; the package and its wire schema kept their original
+// "image" names) into immutable objects.
 package imageimport
 
 import "github.com/jeffpierce/gormlin/internal/seam"
 
 const (
-	MaxFileBytes  = 7_500_000
+	// MaxImageBytes is the largest image: the Anthropic per-image limit.
+	MaxImageBytes = 7_500_000
+	// MaxFileBytes is the largest attachment of any kind (8 MiB), the
+	// reference product's per-file limit. An image is held to MaxImageBytes.
+	MaxFileBytes  = 8 << 20
 	MaxChunkBytes = 256 * 1024
 )
 
@@ -20,14 +26,16 @@ type Request struct {
 }
 
 type Reply struct {
-	UploadID  string             `json:"upload_id"`
-	State     string             `json:"state"`
-	Offset    int64              `json:"offset"`
-	Image     *seam.ContentBlock `json:"image,omitempty"`
-	Width     int                `json:"width,omitempty"`
-	Height    int                `json:"height,omitempty"`
-	ErrorCode string             `json:"error_code,omitempty"`
-	Error     string             `json:"error,omitempty"`
+	UploadID string `json:"upload_id"`
+	State    string `json:"state"`
+	Offset   int64  `json:"offset"`
+	// Attachment is the canonical block for the stored object: an image
+	// block for pictures, a document block for text and PDF files.
+	Attachment *seam.ContentBlock `json:"attachment,omitempty"`
+	Width      int                `json:"width,omitempty"`
+	Height     int                `json:"height,omitempty"`
+	ErrorCode  string             `json:"error_code,omitempty"`
+	Error      string             `json:"error,omitempty"`
 }
 
 type Error struct{ Code, Message string }

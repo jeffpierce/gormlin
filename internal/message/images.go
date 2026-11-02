@@ -29,6 +29,10 @@ type ImageObjectReader interface {
 // request content are never changed. The report says what to tell the user
 // once dispatch has decided whether history was replayed.
 func (a *Authority) hydrateImages(ctx context.Context, adapter seam.ProviderAdapter, req seam.DispatchRequest, providerRejected bool) (seam.DispatchRequest, imageReplayReport, error) {
+	req, err := a.materializeAttachmentDocuments(ctx, adapter, req)
+	if err != nil {
+		return req, imageReplayReport{}, err
+	}
 	delivery := imageDeliveryFor(adapter, req)
 	newest := findNewestMessage(req)
 	model, basis := req.Binding.VendorModelID, imageBasis(adapter, req)

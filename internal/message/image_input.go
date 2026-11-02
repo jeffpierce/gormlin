@@ -45,6 +45,9 @@ func admitImageInput(cmd seam.SendCommand, adapter seam.ProviderAdapter, binding
 	if n := len(cmd.InboxBatch); n > 0 {
 		content = cmd.InboxBatch[n-1].Content
 	}
+	if err := admitAttachmentDocuments(content, adapter); err != nil {
+		return err
+	}
 	images := topLevelImages(content.Blocks)
 	if images == 0 || adapter == nil ||
 		adapterSupportsImageInput(adapter, seam.DispatchRequest{Command: cmd, Binding: binding, RouteModel: route}) {

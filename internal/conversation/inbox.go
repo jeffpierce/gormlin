@@ -10,7 +10,7 @@ import (
 
 func inboxHasContent(content seam.Content) bool {
 	for _, block := range content.Blocks {
-		if block.Type == seam.ContentBlockImage || (block.Type == seam.ContentBlockText && strings.TrimSpace(block.Text) != "") {
+		if block.Type == seam.ContentBlockImage || block.Type == seam.ContentBlockDocument || (block.Type == seam.ContentBlockText && strings.TrimSpace(block.Text) != "") {
 			return true
 		}
 	}
@@ -19,7 +19,7 @@ func inboxHasContent(content seam.Content) bool {
 
 func (s *Store) SubmitInbox(ctx context.Context, cmd seam.InboxSubmit) (seam.InboxItem, error) {
 	if cmd.ItemID == "" || !inboxHasContent(cmd.Content) {
-		return seam.InboxItem{}, admissionProtocol("inbox_empty", "Add a message or image before sending.")
+		return seam.InboxItem{}, admissionProtocol("inbox_empty", "Add a message or attachment before sending.")
 	}
 	if cmd.Mode != "accumulate" && cmd.Mode != "interrupt" {
 		return seam.InboxItem{}, admissionProtocol("inbox_mode", "Unknown inbox delivery mode.")

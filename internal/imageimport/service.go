@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/objects"
+	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 const (
@@ -42,30 +43,31 @@ type Service struct {
 }
 
 type session struct {
-	mu             sync.Mutex
-	id             string
-	counted        bool
-	owner          string
-	draftID        string
-	requestID      string
-	requestKey     string
-	filename       string
-	size           int64
-	data           []byte
-	offset         int64
-	state          string
-	expiresAt      time.Time
-	terminalAt     time.Time
-	deadline       time.Time
-	ctx            context.Context
-	cancel         context.CancelFunc
-	imageURI       string
-	imageMediaType string
-	imageSize      int64
-	width          int
-	height         int
-	errorCode      string
-	errorMessage   string
+	mu           sync.Mutex
+	id           string
+	counted      bool
+	owner        string
+	draftID      string
+	requestID    string
+	requestKey   string
+	filename     string
+	size         int64
+	data         []byte
+	offset       int64
+	state        string
+	expiresAt    time.Time
+	terminalAt   time.Time
+	deadline     time.Time
+	ctx          context.Context
+	cancel       context.CancelFunc
+	kind         seam.ContentBlockType
+	objectURI    string
+	objectMedia  string
+	objectSize   int64
+	width        int
+	height       int
+	errorCode    string
+	errorMessage string
 }
 
 func New(ctx context.Context, store *objects.Store, log *slog.Logger) *Service {
@@ -222,9 +224,9 @@ func (s *Service) reply(ss *session) Reply {
 func (ss *session) replyLocked() Reply {
 	r := Reply{UploadID: ss.uploadID(), State: ss.state, Offset: ss.offset,
 		Width: ss.width, Height: ss.height, ErrorCode: ss.errorCode, Error: ss.errorMessage}
-	if ss.imageURI != "" {
-		block := contentBlock(ss.imageURI, ss.imageMediaType, ss.imageSize, ss.filename)
-		r.Image = &block
+	if ss.objectURI != "" {
+		block := contentBlock(ss.kind, ss.objectURI, ss.objectMedia, ss.objectSize, ss.filename)
+		r.Attachment = &block
 	}
 	return r
 }

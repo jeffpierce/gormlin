@@ -72,7 +72,7 @@ func imageInputFailure(err error) seam.TypedError {
 		"Gormlin's log has the cause (search for \"message: image input refused\")."
 	var refusal *imageRefusal
 	named := errors.As(err, &refusal)
-	if named && (refusal.reason == reasonImageAttachmentLimit || refusal.reason == reasonImageInputNotAccepted) {
+	if named && (refusal.reason == reasonImageAttachmentLimit || refusal.reason == reasonImageInputNotAccepted || refusal.reason == reasonPDFNotAccepted) {
 		code = "ERR-INPUT-UNSUPPORTED"
 	}
 	cause := seam.UnderlyingCause{Source: "message.image_objects", Type: string(code), Message: err.Error()}

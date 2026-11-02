@@ -29,7 +29,7 @@ func (s *Service) process(ss *session) {
 		return
 	}
 
-	info, err := inspect(data)
+	info, err := classify(ss.filename, data)
 	if err != nil {
 		var failure imageFailure
 		if errors.As(err, &failure) {
@@ -71,16 +71,16 @@ func (s *Service) process(ss *session) {
 	}
 	ss.state = stateReady
 	ss.data = nil
-	ss.imageURI, ss.imageMediaType, ss.imageSize = s.store.URI(ref), ref.MediaType, ref.Size
+	ss.kind, ss.objectURI, ss.objectMedia, ss.objectSize = info.kind, s.store.URI(ref), ref.MediaType, ref.Size
 	ss.width, ss.height = info.width, info.height
 	ss.terminalAt, ss.expiresAt = time.Now(), time.Now().Add(sessionTTL)
 	ss.cancel()
 	ss.mu.Unlock()
 	s.markNotLive(ss)
 	s.trimTerminals()
-	s.log.Info("image import ready", "module", "imageimport", "upload_id", ss.id,
-		"digest", ref.Digest, "uri", s.store.URI(ref), "media_type", info.mediaType,
-		"size", ref.Size, "width", info.width, "height", info.height)
+	s.log.Info("attachment import", "module", "imageimport", "outcome", "ready", "upload_id", ss.id,
+		"filename", logName(ss.filename), "kind", string(info.kind), "media_type", info.mediaType,
+		"bytes", ref.Size, "digest", ref.Digest, "width", info.width, "height", info.height)
 }
 
 func (s *Service) fail(ss *session, code, message string) {
@@ -96,5 +96,14 @@ func (s *Service) fail(ss *session, code, message string) {
 	ss.mu.Unlock()
 	s.markNotLive(ss)
 	s.trimTerminals()
-	s.log.Warn("image import failed", "module", "imageimport", "upload_id", ss.id, "error_code", normalizeCode(code))
+	s.log.Info("attachment import", "module", "imageimport", "outcome", "refused", "upload_id", ss.id,
+		"filename", logName(ss.filename), "bytes", ss.size, "error_code", normalizeCode(code), "reason", message)
+}
+
+// logName bounds a filename for the receipt; the contents are never logged.
+func logName(name string) string {
+	if r := []rune(name); len(r) > 80 {
+		return string(r[:80]) + "..."
+	}
+	return name
 }
