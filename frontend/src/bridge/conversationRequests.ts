@@ -3,7 +3,7 @@ import { conversationContinuityRequests } from './conversationContinuityRequests
 import { conversationInboxRequests } from './conversationInboxRequests';
 import { conversationNoticeRequests } from './conversationNoticeRequests';
 import { conversationBranchRequests } from './conversationBranchRequests';
-import { conversationArchiveRequests } from './conversationArchiveRequests';
+import { conversationArchiveRequests } from './conversationArchiveClient';
 import { agentLifecycleRequests } from './agentLifecycleRequests';
 import type {
   ConversationAckRequest,

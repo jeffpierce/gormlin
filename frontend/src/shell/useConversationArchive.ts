@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { ArchivedConversationList } from '../bridge/conversationArchiveRequests';
+import type { ArchivedConversationList } from '../bridge/generated/conversationArchive.gen';
 
 /** What the picker can do with a saved conversation besides open it. */
 export interface ConversationArchiveActions {

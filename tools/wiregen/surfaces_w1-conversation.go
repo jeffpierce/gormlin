@@ -1,0 +1,13 @@
+package main
+
+func init() {
+	surfaces = append(surfaces,
+		Surface{
+			Name:    "conversationArchive",
+			Pkg:     seamPkg,
+			Roots:   []string{"ConversationArchiveCommand", "ConversationArchiveReply", "ArchivedConversationList"},
+			Schemas: []string{"SchemaConversationArchive", "SchemaConversationUnarchive", "SchemaConversationDelete", "SchemaConversationArchived"},
+			Open:    []string{"OpaqueID"},
+		},
+	)
+}
