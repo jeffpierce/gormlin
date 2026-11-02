@@ -44,5 +44,20 @@ func init() {
 			Schemas: []string{"SchemaConversationTurnRoutes"},
 			Open:    []string{"OpaqueID"},
 		},
+		Surface{
+			Name:    "conversationBranch",
+			Pkg:     seamPkg,
+			Roots:   []string{"BranchConversationCommand", "ConversationMutation"},
+			Schemas: []string{"SchemaConversationBranch"},
+			Open:    []string{"OpaqueID"},
+		},
+		Surface{
+			Name: "conversationContinuity",
+			Pkg:  seamPkg,
+			Roots: []string{"ConversationSelectionCommand", "ConversationSelectionReply", "WindowConversationStateCommand", "WindowConversationStateReply",
+				"AgentRouteQuery", "SelectAgentRouteCommand", "AgentRouteReadReply", "AgentRouteSelectReply"},
+			Schemas: []string{"SchemaConversationSelection", "SchemaAgentRoute", "SchemaConversationWindowState"},
+			Open:    []string{"OpaqueID"},
+		},
 	)
 }

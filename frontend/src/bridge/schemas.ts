@@ -20,7 +20,7 @@ import { ONBOARDING_API_KEY } from './onboardingAPIKeyWire';
 import { ONBOARDING_LOCAL } from './onboardingLocalWire';
 import { ONBOARDING_WORKSPACE } from './onboardingWorkspaceRequests';
 import { SchemaConversationWorkspace as CONVERSATION_WORKSPACE } from './generated/conversationWorkspace.gen';
-import { CONVERSATION_SELECTION, AGENT_ROUTE } from './conversationContinuityRequests'; import { HEARTBEAT_CONTROL } from './heartbeatWire';
+import { SchemaConversationSelection as CONVERSATION_SELECTION, SchemaAgentRoute as AGENT_ROUTE } from './generated/conversationContinuity.gen'; import { HEARTBEAT_CONTROL } from './heartbeatWire';
 import { MODEL_READ, MODEL_REFRESH } from './providerModelsWire';
 import type { HostBinding } from './hostBindingWire';
 import type { ExpectedBinding } from './expectedBindingWire';

@@ -1,5 +1,5 @@
 import { Schema } from './schemas';
-import { conversationContinuityRequests } from './conversationContinuityRequests';
+import { conversationContinuityRequests } from './conversationContinuityClient';
 import { conversationInboxRequests } from './conversationInboxRequests';
 import { conversationNoticeRequests } from './conversationNoticeClient';
 import { conversationBranchRequests } from './conversationBranchRequests';
