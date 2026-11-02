@@ -8,7 +8,6 @@ import (
 	"io"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -271,33 +270,4 @@ func (p request) Range() (int, int) {
 		max = *p.MaxBytes
 	}
 	return offset, max
-}
-
-func boundedText(field, value string, max int, required bool) error {
-	if required && value == "" {
-		return invalid(field + " is required")
-	}
-	if !utf8.ValidString(value) || len([]byte(value)) > max {
-		return invalid(field + " exceeds its UTF-8 byte bound")
-	}
-	if required && strings.TrimSpace(value) == "" {
-		return invalid(field + " must not be blank")
-	}
-	return nil
-}
-
-func boundedList(field string, values []string) error {
-	if len(values) > 100 {
-		return invalid(fmt.Sprintf("%s exceeds 100 entries", field))
-	}
-	for _, value := range values {
-		if err := boundedText(field, value, 256, true); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func invalid(message string) error {
-	return &Error{Code: seam.CodeProtocolUnqualified, Message: message}
 }

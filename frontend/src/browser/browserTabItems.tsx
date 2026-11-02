@@ -1,0 +1,30 @@
+import type { ReactNode } from 'react';
+import type { BrowserControlAction, BrowserControlOptions } from './browserSchemas';
+import type { BrowserViewState } from './browserControl';
+import type { BrowserAnswerState } from './useBrowserAnswer';
+import { AnswerIcon, TabIcon } from './browserChromeIcons';
+
+export interface BrowserTabItem {
+  readonly id: string; readonly label: string; readonly ariaLabel: string; readonly icon: ReactNode; readonly width: number;
+  readonly pinned?: boolean; readonly onClose?: () => void;
+  readonly onContextMenu?: (anchor: { readonly x: number; readonly y: number }) => void;
+}
+
+/** Page tabs followed by answer tabs, in the order the tab strip shows them. */
+export function buildTabItems(
+  state: BrowserViewState, answer: BrowserAnswerState | null | undefined,
+  onAction: (action: BrowserControlAction, url?: string, options?: BrowserControlOptions) => void,
+  openTabMenu: (anchor: { readonly x: number; readonly y: number }, tabId: string) => void,
+): BrowserTabItem[] {
+  return [...state.tabs.map((tab) => ({
+    id: `page:${tab.id}`, label: tab.title || 'New tab',
+    ariaLabel: tab.loading ? `${tab.title || 'New tab'}, loading` : tab.title || 'New tab',
+    icon: <TabIcon loading={tab.loading} />,
+    width: tab.pinned ? 44 : tab.id === state.active_tab_id ? 180 : 140, pinned: tab.pinned,
+    onClose: tab.pinned ? undefined : () => onAction('close_tab', undefined, { tab_id: tab.id }),
+    onContextMenu: (anchor: { readonly x: number; readonly y: number }) => openTabMenu(anchor, tab.id),
+  })), ...(answer?.tabs.map((item) => ({
+    id: `answer:${item.answerId}`, label: `Answer · ${item.state}`, ariaLabel: `Answer ${item.state}`,
+    icon: <AnswerIcon />, width: 180, onClose: () => answer.onCloseAnswer(item.answerId),
+  })) ?? [])];
+}
