@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { ProviderTopologyObservation } from './providerTopologyObservation';
-import { ROUTE_POOLS_CHANGED, type RoutePool, type RoutePoolMember } from '../bridge/routePoolsRequests';
+import { ROUTE_POOLS_CHANGED, type RoutePool, type RoutePoolMember } from '../bridge/routePoolsClient';
 import { useComposerModelOptions } from '../shell/useComposerModelOptions';
-import { poolRouteChoice } from '../bridge/routeModelChoiceWire';
+import { poolRouteChoice } from '../bridge/routeModelChoiceClient';
 import { adminErrorText } from './adminErrorText';
 import { RoutePoolMemberRow } from './RoutePoolMemberRow';
 import { routePoolRules } from './routePoolRules';
 import './RoutePoolsSettings.css';
 
-const blankPool = (): RoutePool => ({ pool_id: '', name: '', on_failure: '', members: [] });
-const blankMember = (): RoutePoolMember => ({ route_model: poolRouteChoice(''), effort: 'auto', tier: '' });
+const blankPool = (): RoutePool => ({ pool_id: '', name: '', members: [] });
+const blankMember = (): RoutePoolMember => ({ route_model: poolRouteChoice(''), effort: 'auto' });
 
 export function RoutePoolsSettings({ client, topology }: { readonly client: HostClient; readonly topology: ProviderTopologyObservation }) {
   const picker = useComposerModelOptions(client, topology, topology.refresh, null, () => undefined, null, null, false);
@@ -61,7 +61,7 @@ export function RoutePoolsSettings({ client, topology }: { readonly client: Host
       <header><h3>{draft.pool_id ? 'Edit pool' : 'New pool'}</h3></header>
       <div className="routePools__fields">
         <label>Pool name<input disabled={busy} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></label>
-        <label className="routePools__check"><input type="checkbox" disabled={busy} checked={draft.on_failure === 'next'} onChange={(event) => setDraft({ ...draft, on_failure: event.target.checked ? 'next' : '' })} />On failure, try the next member (every use is reported)</label>
+        <label className="routePools__check"><input type="checkbox" disabled={busy} checked={draft.on_failure === 'next'} onChange={(event) => setDraft({ ...draft, on_failure: event.target.checked ? 'next' : undefined })} />On failure, try the next member (every use is reported)</label>
       </div>
       {draft.members.map((member, index) => <RoutePoolMemberRow key={index} index={index} member={member} options={picker.options} disabled={busy}
         onChange={(next) => setMembers(draft.members.map((item, at) => at === index ? next : item))}

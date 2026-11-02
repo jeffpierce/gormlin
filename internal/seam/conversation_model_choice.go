@@ -2,22 +2,44 @@ package seam
 
 import "context"
 
+const SchemaConversationModelChoice = "gormlin.conversation.model_choice.v1"
+
+// ConversationEffortSource names the level of the chat -> agent -> Admin
+// hierarchy that supplied the effective effort.
+type ConversationEffortSource string
+
+const (
+	EffortSourceChat  ConversationEffortSource = "chat"
+	EffortSourceAgent ConversationEffortSource = "agent"
+	EffortSourceAdmin ConversationEffortSource = "admin"
+)
+
+// ConversationModelChoiceSource says where the next-message route came from.
+type ConversationModelChoiceSource string
+
+const (
+	ModelChoiceSaved           ConversationModelChoiceSource = "saved"
+	ModelChoiceAgentPreference ConversationModelChoiceSource = "agent_preference"
+	ModelChoiceGlobalDefault   ConversationModelChoiceSource = "global_default"
+	ModelChoiceNone            ConversationModelChoiceSource = "none"
+)
+
 // ConversationModelChoice is the host-owned next-message route selection.
 // Source distinguishes an explicit saved pick from a projection of prior
 // accepted work; neither value is a runtime lease.
 type ConversationModelChoice struct {
-	ConversationID OpaqueID          `json:"conversation_id"`
-	RouteModel     *RouteModelIntent `json:"route_model"`
-	Effort         string            `json:"effort"`
-	EffortOverride string            `json:"effort_override"`
-	EffortSource   string            `json:"effort_source"`
+	ConversationID OpaqueID                 `json:"conversation_id"`
+	RouteModel     *RouteModelIntent        `json:"route_model"`
+	Effort         string                   `json:"effort"`
+	EffortOverride string                   `json:"effort_override"`
+	EffortSource   ConversationEffortSource `json:"effort_source"`
 	// InheritedEffort is the agent/Admin default with the chat override left
 	// out. The composer needs it to apply ResolveConcreteEffort when the chat
 	// override is not one of the model's levels.
-	InheritedEffort       string `json:"inherited_effort"`
-	InheritedEffortSource string `json:"inherited_effort_source"`
-	Revision              int64  `json:"revision"`
-	Source                string `json:"source"`
+	InheritedEffort       string                        `json:"inherited_effort"`
+	InheritedEffortSource ConversationEffortSource      `json:"inherited_effort_source"`
+	Revision              int64                         `json:"revision"`
+	Source                ConversationModelChoiceSource `json:"source"`
 }
 
 type SetConversationModelChoiceCommand struct {

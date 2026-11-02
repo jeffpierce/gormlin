@@ -1,5 +1,5 @@
 import type { ConversationScope } from './conversationWire';
-import type { RouteModelChoice } from './routeModelChoiceWire';
+import type { RouteModelChoice } from './routeModelChoiceClient';
 import type { TranscriptProvenance } from '../shell/Transcript';
 
 export interface InboxItem {

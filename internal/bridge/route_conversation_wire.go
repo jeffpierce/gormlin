@@ -11,6 +11,8 @@ var conversationWireSchemas = map[string]struct{}{
 	SchemaNoticeRecord:          {},
 	SchemaNoticeList:            {},
 	SchemaConversationBranch:    {},
+	SchemaNativeCatalog:         {},
+	SchemaNativeRefresh:         {},
 }
 
 func conversationOutbound(schema, correlationID string, body any) (string, any) {

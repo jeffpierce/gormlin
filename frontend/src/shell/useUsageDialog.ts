@@ -6,7 +6,7 @@ import type { BillingReportPageClient } from '../usage/billingReportClient';
 import type { UsageHistoryClient } from '../usage/usageHistoryClient';
 import type { UsageSummaryView, UsageSummaryQuery } from '../usage/usageClient';
 import type { UsageDiagnosticModalProps } from '../usage/UsageDiagnosticModal';
-import type { RouteModelChoice } from '../bridge/routeModelChoiceWire';
+import type { RouteModelChoice } from '../bridge/routeModelChoiceClient';
 import type { ProviderTopologyObservation } from '../admin/providerTopologyObservation';
 import type { RequestPolicyClient } from '../bridge/requestPolicyWire';
 import { contextWindowNotice } from '../usage/contextMeasurementText';

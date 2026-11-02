@@ -103,7 +103,7 @@ func (a *Authority) observeRecovery(ctx context.Context, c seam.Conversation, at
 func (a *Authority) observeAbandonedNative(ctx context.Context, c seam.Conversation, attempt seam.SavedProviderAttempt, observation seam.RecoveryObservation, store seam.RecoveryStore) (seam.RecoveryObservation, seam.RecoveryAttemptView, error) {
 	const reason = "native_local_owner_abandoned_remote_unobserved"
 	observation.Reason = reason
-	view := seam.RecoveryAttemptView{AttemptOperationID: attempt.OperationID, AttemptCommandID: commandID(attempt), ProviderSession: attempt.Session, LocalOutcome: attempt.State, RemoteState: "unavailable", Qualified: false, ReasonCode: reason, Message: "The local native owner was abandoned. Remote state and external effects remain unknown; provider inspection and recovery are unavailable.", AvailableActions: []string{}}
+	view := seam.RecoveryAttemptView{AttemptOperationID: attempt.OperationID, AttemptCommandID: commandID(attempt), ProviderSession: attempt.Session, LocalOutcome: attempt.State, RemoteState: "unavailable", Qualified: false, ReasonCode: reason, Message: "The local native owner was abandoned. Remote state and external effects remain unknown; provider inspection and recovery are unavailable.", AvailableActions: []seam.RecoveryAction{}}
 	if attempt.Authority != nil {
 		binding := attempt.Authority.Binding
 		view.Binding = &binding

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
-import type { NativeCatalogCommand, NativeCatalogOffer, NativeCatalogQuery } from '../bridge/nativeCatalogWire';
+import type { NativeCatalogCommand, NativeCatalogOffer, NativeCatalogQuery } from '../bridge/nativeCatalogClient';
 import type { ComposerBinding, ComposerOperation } from './composerTypes';
 import type { RouteModelChoice } from './routeModelChoice';
 import { stateFor } from '../state-vocab';

@@ -1,5 +1,5 @@
 import type { ConversationCoordinate, ConversationMutationReply } from './conversationWire';
-import type { RouteModelChoice } from './routeModelChoiceWire';
+import type { RouteModelChoice } from './routeModelChoiceClient';
 import type { NativeHomeAffinity } from './nativeHomeWire';
 export type { NativeHomeAffinity } from './nativeHomeWire';
 

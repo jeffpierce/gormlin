@@ -1,6 +1,6 @@
 import { SchemaUsageSummary } from '../bridge/generated/usage.gen';
 import type { UsageSummaryReply, UsageSummaryRequest } from '../bridge/generated/usage.gen';
-import type { RouteModelChoice } from '../bridge/routeModelChoiceWire';
+import type { RouteModelChoice } from '../bridge/routeModelChoiceClient';
 import { checkUsageScope } from './usageScopeCheck';
 
 type Request = (kind: string, schema: string, payload: Record<string, unknown>, replies: readonly string[], timeout?: number) => Promise<unknown>;

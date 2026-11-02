@@ -1,4 +1,4 @@
-import type { RouteModelChoice } from './routeModelChoiceWire';
+import type { RouteModelChoice } from './routeModelChoiceClient';
 
 type Request = (kind: string, schema: string, payload: Record<string, unknown>, replies: readonly string[], deadlineMs?: number) => Promise<unknown>;
 

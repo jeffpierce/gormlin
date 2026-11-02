@@ -1,6 +1,6 @@
 import type { ComposerModelOption } from '../shell/composerModelOptionTypes';
-import type { RoutePoolMember, PoolTier } from '../bridge/routePoolsRequests';
-import { sameRouteModelSelection } from '../bridge/routeModelChoiceWire';
+import type { RoutePoolMember, PoolTier } from '../bridge/routePoolsClient';
+import { sameRouteModelSelection } from '../bridge/routeModelChoiceClient';
 
 const efforts = ['', 'auto', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 const effortText = (value: string) => value === '' ? 'Usual effort (chat, agent, Admin)' : value === 'auto' ? 'Auto (chooser picks)' : value;
@@ -28,7 +28,7 @@ export function RoutePoolMemberRow({ index, member, options, disabled, onChange,
         {efforts.map((value) => <option key={value} value={value}>{effortText(value)}</option>)}
       </select></label>
     <label>Tier
-      <select disabled={disabled} value={member.tier ?? ''} onChange={(event) => onChange({ ...member, tier: event.target.value as PoolTier })}>
+      <select disabled={disabled} value={member.tier ?? ''} onChange={(event) => onChange({ ...member, tier: (event.target.value || undefined) as PoolTier | undefined })}>
         <option value="">Standard (untagged)</option><option value="quick">Quick</option><option value="standard">Standard</option><option value="deep">Deep</option>
       </select></label>
     <div className="routePools__actions">

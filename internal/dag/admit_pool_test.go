@@ -35,7 +35,7 @@ func poolSnapshot(accounts ...string) config.Snapshot {
 }
 
 // taskStore builds a Store whose member validation accepts only the live accounts.
-func taskStore(onFailure string, live ...string) (*Store, *runDoc, *taskDoc, *strings.Builder) {
+func taskStore(onFailure routing.FailureMode, live ...string) (*Store, *runDoc, *taskDoc, *strings.Builder) {
 	logs := &strings.Builder{}
 	pool := routing.Pool{ID: "pool-1", Name: "swarm", OnFailure: onFailure, Members: []routing.Member{
 		{Route: poolIntent("a", "m-quick"), Tier: routing.TierQuick, Effort: routing.EffortAuto},

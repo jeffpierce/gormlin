@@ -78,7 +78,7 @@ import type {
 } from './schemas.wire-detail';
 import type { ConversationAttachment, StandingRoute, SurfaceEndpoint } from './conversationWire';
 import type { BrowserStatePayload } from './schemas.browser';
-import type { NativeCatalogMutationReply, NativeCatalogOffer } from './nativeCatalogWire';
+import type { NativeCatalogMutationReply, NativeCatalogOffer } from './nativeCatalogClient';
 export type { BrowserActor, BrowserAnswerReferencePayload, BrowserBookmarkPayload, BrowserHistoryEntryPayload, BrowserHistoryReadError, BrowserHistoryStatusPayload, BrowserHistoryWriteError, BrowserInputOwnerPayload, BrowserInputOwnerState, BrowserKeyboardShortcutPayload, BrowserNavigationOutcome, BrowserNavigationReceiptPayload, BrowserObservationPayload, BrowserSourceProgressPayload, BrowserStatePayload, BrowserTabPayload } from './schemas.browser';
 export { parseStreamDelta } from './schemas.stream-delta';
 export interface UnderlyingCauseWire {

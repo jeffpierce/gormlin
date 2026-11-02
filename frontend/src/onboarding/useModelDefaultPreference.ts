@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { RouteModelChoice } from '../bridge/routeModelChoiceWire';
+import type { RouteModelChoice } from '../bridge/routeModelChoiceClient';
 import { createUIEventReporter } from '../diagnostic/uiEvent';
 import { ModelDefaultOwner } from './modelDefaultState';
 import { subscribeProviderModelInvalidation } from '../bridge/providerModelInvalidationEvents';

@@ -1,5 +1,5 @@
 import type { HostReady } from '../bridge/client';
-import type { RouteModelChoice } from '../bridge/routeModelChoiceWire';
+import type { RouteModelChoice } from '../bridge/routeModelChoiceClient';
 import { Schema } from '../bridge/schemas';
 
 export const RECOVERY_INSPECT = Schema.RecoveryInspect;

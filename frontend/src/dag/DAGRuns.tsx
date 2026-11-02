@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
 import type { ConfigView } from '../bridge/requestPolicyWire';
-import type { RouteModelCoordinate, DAGCreateCommand, DAGDefinition, DAGMutation, DAGNativeAbandonRetryReceipt, DAGOrdinaryOrphanRetryReceipt, DAGSnapshot, DAGTaskCommand, DAGTaskSnapshot, DAGTaskSpec } from '../bridge/generated/dag.gen';
+import type { DAGCreateCommand, DAGDefinition, DAGMutation, DAGNativeAbandonRetryReceipt, DAGOrdinaryOrphanRetryReceipt, DAGSnapshot, DAGTaskCommand, DAGTaskSnapshot, DAGTaskSpec } from '../bridge/generated/dag.gen';
 import { routeModelChoices, type HeartbeatChoice } from '../bridge/routeModelChoices';
 import { subscribeProviderModelInvalidation } from '../bridge/providerModelInvalidationEvents';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
@@ -16,9 +16,6 @@ type ChoiceOption = { key: string; label: string; choice: HeartbeatChoice; unava
 type Retained = { contextKey: string; kind: 'create'; payload: DAGCreateCommand } | { contextKey: string; kind: 'control'; payload: DAGTaskCommand };
 type Busy = 'create' | 'control' | null;
 
-// The picker's choice is the operator's observation; the host qualifies it into the frozen coordinate
-// (generations default to zero and are refreshed host-side), so only the type is widened here.
-const asCoordinate = (choice: HeartbeatChoice): RouteModelCoordinate => choice as RouteModelCoordinate;
 const emptyTask = (): DraftTask => ({ key: '', title: '', instructions: '', standing_agent_id: '', route_model: null, depends_on: [] });
 const emptyDraft = (): Draft => ({ title: '', parent_route_model: null, tasks: [] });
 const choiceKey = (choice: HeartbeatChoice) => JSON.stringify([choice.account_id, choice.route_instance_id, choice.vendor_model_id, choice.execution_mode, choice.observation_id]);
@@ -165,8 +162,8 @@ export function DAGRuns({ client, ready = null, onResumeConversation, selectedRu
   }, [client, expanded, loadChoices, mutationKey, ownsMutation, retained]);
   const submit = useCallback(() => {
     const reason = validate(); if (reason) { setQueryError(reason); return; } if (!config || !ready?.attachment) return;
-    const definition: DAGDefinition = { title: draft.title.trim(), tasks: draft.tasks.map((task): DAGTaskSpec => ({ key: task.key, title: task.title, instructions: task.instructions, standing_agent_id: task.standing_agent_id, route_model: asCoordinate(task.route_model!), depends_on: task.depends_on })) };
-    void runMutation('create', { attachment_id: ready.attachment.attachment_id, attachment_revision: ready.attachment.attachment_revision, conversation_id: ready.conversation_id, command_id: crypto.randomUUID(), expected_head_id: ready.conversation_head_id, expected_generation: ready.conversation_generation, parent_route_model: asCoordinate(draft.parent_route_model!), definition });
+    const definition: DAGDefinition = { title: draft.title.trim(), tasks: draft.tasks.map((task): DAGTaskSpec => ({ key: task.key, title: task.title, instructions: task.instructions, standing_agent_id: task.standing_agent_id, route_model: task.route_model!, depends_on: task.depends_on })) };
+    void runMutation('create', { attachment_id: ready.attachment.attachment_id, attachment_revision: ready.attachment.attachment_revision, conversation_id: ready.conversation_id, command_id: crypto.randomUUID(), expected_head_id: ready.conversation_head_id, expected_generation: ready.conversation_generation, parent_route_model: draft.parent_route_model!, definition });
   }, [config, draft, ready, runMutation, validate]);
   const retry = useCallback(() => { if (retained && busy === null) void runMutation(retained.kind, retained.payload, retained.contextKey); }, [busy, retained, runMutation]);
   const control = useCallback((task: DAGTaskSnapshot, action: 'cancel' | 'retry', unknownRetry?: DAGNativeAbandonRetryReceipt | DAGOrdinaryOrphanRetryReceipt) => { if (retained || mutationInFlight.current) return; const attempt = task.attempts.find((item) => item.attempt_id === task.current_attempt_id); if (!attempt) return; const retryFields = unknownRetry === undefined ? {} : ('abandon_receipt_id' in unknownRetry ? { acknowledge_unknown_outcome: true, native_abandon_receipt_id: unknownRetry.abandon_receipt_id, expected_source_operation_id: unknownRetry.source_operation_id } : { acknowledge_unknown_outcome: true, orphan_release_receipt_id: unknownRetry.orphan_release_receipt_id, expected_source_operation_id: unknownRetry.source_operation_id }); void runMutation('control', { command_id: crypto.randomUUID(), action, run_id: currentRun?.run_id ?? '', task_id: task.task_id, expected_attempt_id: attempt.attempt_id, ...retryFields }); }, [currentRun, retained, runMutation]);

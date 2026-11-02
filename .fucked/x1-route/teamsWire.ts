@@ -1,5 +1,5 @@
 import type { Schema } from './schemaNames';
-import type { RouteModelChoice } from './routeModelChoiceWire';
+import type { RouteModelChoice } from './routeModelChoiceClient';
 
 export type TeamsChannelKind = 'broadcast' | 'agent' | 'team';
 export type TeamsDeliveryState = 'pending' | 'accepted' | 'completed' | 'failed' | 'interrupted' | 'held' | 'partial';

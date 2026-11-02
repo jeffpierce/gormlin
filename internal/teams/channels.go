@@ -31,7 +31,7 @@ func (c NamedChannel) Wire() seam.TeamsNamedChannel {
 	members := make([]string, len(c.MemberAgentIDs))
 	copy(members, c.MemberAgentIDs)
 	return seam.TeamsNamedChannel{
-		ChannelID: c.ChannelID, Sequence: c.Sequence, Name: c.Name, State: string(c.State),
+		ChannelID: c.ChannelID, Sequence: c.Sequence, Name: c.Name, State: seam.TeamsChannelState(c.State),
 		Revision: c.Revision, MemberAgentIDs: members,
 		CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
 	}

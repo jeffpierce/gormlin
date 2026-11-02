@@ -8,7 +8,7 @@ import (
 func Classify(_ context.Context, e seam.RecoveryEvidence) seam.RecoveryAttemptView {
 	a, o := e.Attempt, e.Observation
 	v := seam.RecoveryAttemptView{AttemptOperationID: a.OperationID, ProviderSession: a.Session, LocalOutcome: a.LocalOutcome,
-		RemoteState: o.State, RemoteTipTurnID: o.TipTurnID, ReasonCode: o.Reason, AvailableActions: []string{"check_state"}}
+		RemoteState: o.State, RemoteTipTurnID: o.TipTurnID, ReasonCode: o.Reason, AvailableActions: []seam.RecoveryAction{"check_state"}}
 	if a.Command != nil {
 		v.AttemptCommandID, v.AttemptedInput, v.InputAvailable = a.Command.CommandID, &a.Command.Input, true
 	}
@@ -25,7 +25,7 @@ func Classify(_ context.Context, e seam.RecoveryEvidence) seam.RecoveryAttemptVi
 		v.Message = "The attempted provider turn was not found. Its outcome remains unresolved."
 	}
 	if a.State != "pending" {
-		v.ReasonCode, v.AvailableActions = "attempt_already_resolved", []string{}
+		v.ReasonCode, v.AvailableActions = "attempt_already_resolved", []seam.RecoveryAction{}
 		return v
 	}
 	if !o.Qualified {
@@ -64,7 +64,7 @@ func Classify(_ context.Context, e seam.RecoveryEvidence) seam.RecoveryAttemptVi
 	}
 	if o.State == "active" && (o.ThreadStatus == "active" || o.ThreadStatus == "notLoaded") && a.AcceptedHead == e.Conversation.HeadID {
 		v.ReasonCode = "exact_active_attempt_observed"
-		v.AvailableActions = []string{"check_state", "stop_provider"}
+		v.AvailableActions = []seam.RecoveryAction{"check_state", "stop_provider"}
 		v.Message = "The retained provider turn is active. You can request its stop; acknowledgment alone will not release recovery."
 		return v
 	}
@@ -81,7 +81,7 @@ func Classify(_ context.Context, e seam.RecoveryEvidence) seam.RecoveryAttemptVi
 		return v
 	}
 	v.Qualified, v.ReasonCode = true, "terminal_attempt_reconciled"
-	v.AvailableActions = []string{"check_state", "continue_saved"}
+	v.AvailableActions = []seam.RecoveryAction{"check_state", "continue_saved"}
 	v.Message = "Provider attempt is terminal. You can retain its record and continue from the saved conversation with a new message."
 	if o.State == "completed" {
 		v.Message = "Completed at provider; not saved in this conversation. Preview it to save the reply, or continue with a new message."

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
 import type { ProviderTopology } from '../bridge/generated/providers.gen';
 import type { ProviderTopologyObservation } from '../admin/providerTopologyObservation';
-import type { RouteModelChoice } from '../bridge/routeModelChoiceWire';
+import type { RouteModelChoice } from '../bridge/routeModelChoiceClient';
 import { useAddAccount } from '../admin/useAddAccount';
 import { createUIEventReporter } from '../diagnostic/uiEvent';
 import { onboardingModelSelection, onboardingProviderRoute, desiredDefaultPresent } from './onboardingSelection';

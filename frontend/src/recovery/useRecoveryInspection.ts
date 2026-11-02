@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HostReady } from '../bridge/client';
 import type { ComposerOperation } from '../shell/composerTypes';
 import type { RecoveryClient } from './recoveryClient';
-import type { RecoveryInspectReply } from './recoveryWire';
+import type { RecoveryInspectReply } from './recoveryTypes';
 
 interface SemanticSnapshot {
   readonly key: string;

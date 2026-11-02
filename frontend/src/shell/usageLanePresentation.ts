@@ -1,5 +1,5 @@
 import type { ProviderTopologyObservation } from '../admin/providerTopologyObservation';
-import type { RouteModelChoice } from '../bridge/routeModelChoiceWire';
+import type { RouteModelChoice } from '../bridge/routeModelChoiceClient';
 
 export interface SelectedBindingLaneHint {
   readonly intendedClass?: string;

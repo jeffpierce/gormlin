@@ -1,6 +1,6 @@
 import { Schema } from './schemas';
-import type { RouteModelChoice } from './routeModelChoiceWire';
-import { sameRouteModelSelection, validRouteModelChoice } from './routeModelChoiceWire';
+import type { RouteModelChoice } from './routeModelChoiceClient';
+import { sameRouteModelSelection, validRouteModelChoice } from './routeModelChoiceClient';
 
 type Request = (kind: string, schema: string, payload: Record<string, unknown>, replies: readonly string[], deadlineMs?: number) => Promise<unknown>;
 type JsonObject = Record<string, unknown>;

@@ -1,2 +1,2 @@
-export { sameRouteModel, sameRouteModelSelection, validRouteModelChoice } from '../bridge/routeModelChoiceWire';
-export type { RouteModelChoice } from '../bridge/routeModelChoiceWire';
+export { sameRouteModel, sameRouteModelSelection } from '../bridge/routeModelChoiceClient';
+export type { RouteModelChoice } from '../bridge/routeModelChoiceClient';

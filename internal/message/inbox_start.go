@@ -108,9 +108,9 @@ func selectInboxModelChoice(cmd *seam.SendCommand, choice seam.ConversationModel
 	if choice.RouteModel != nil {
 		cmd.RouteModel = choice.RouteModel
 		cmd.ExecutionMode = choice.RouteModel.ExecutionMode
-		return "defaultsource", choice.Source, false
+		return "defaultsource", string(choice.Source), false
 	}
-	return "defaultsource", choice.Source, false
+	return "defaultsource", string(choice.Source), false
 }
 
 func (a *Authority) logInboxModelSelection(cmd seam.SendCommand, coord seam.AttachmentCoordinate, source, derivedSource string, preserved bool) {
