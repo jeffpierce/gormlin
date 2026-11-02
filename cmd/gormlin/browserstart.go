@@ -84,6 +84,7 @@ func (b *browserWiring) Start(ctx context.Context, reg *tools.Registry, dataRoot
 	}
 	b.mu.Unlock()
 	b.logHistoryOutcome("initial_load", historyLoadStarted, saved.HistoryReadError)
+	b.startPageRuleMirror(ctx, host) // Chromium holds only what the stored rules allow
 	if err := host.RequestStageRemeasure(); err != nil {
 		b.log.Warn("browser initial geometry remeasure unavailable", "module", "browser", "cause", err)
 	}

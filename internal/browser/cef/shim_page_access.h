@@ -20,9 +20,10 @@ enum {
 };
 
 /* Answers one deferred page permission request. decision: 1 accept, 2 deny,
- * 3 dismiss. Returns 1 when the request was still pending and has been
- * answered, 0 when it is unknown or already gone. CEF UI thread only. */
-int shim_page_permission_respond(unsigned long long request_id, int decision);
+ * 3 dismiss. mode is what Chromium keeps afterwards: 1 default, 2 allow
+ * (an Always-allow rule), 3 Allow once. Returns 1 when answered, 0 when the
+ * request is unknown or already gone, -1 for a bad mode. CEF UI thread only. */
+int shim_page_permission_respond(unsigned long long request_id, int decision, int mode);
 
 /* Closes every popup whose opener tab is handle (the tab itself stays).
  * Returns the number of popup closes issued. CEF UI thread only. */

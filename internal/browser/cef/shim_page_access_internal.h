@@ -59,5 +59,54 @@ int shim_page_permission_request(cef_browser_t* browser, int handle,
 void shim_page_permission_withdraw_prompt(cef_browser_t* browser,
     uint64_t prompt_id, int result);
 void shim_page_permission_browser_closed(int browser_id);
+/* A main-frame navigation ends the browser's Allow-once grants. */
+void shim_page_permission_navigation(int browser_id);
+
+/* shim_page_permission_chromium.c: what Chromium's own copy keeps after an
+ * answer: its value, default, a mirrored allow rule, or an Allow-once grant. */
+#define PP_MODE_LEAVE 0
+#define PP_MODE_DEFAULT 1
+#define PP_MODE_ALLOW 2
+#define PP_MODE_ONCE 3
+/* Receipt causes; chromiumCauseNames in Go names them. */
+#define PP_CAUSE_ANSWERED 1
+#define PP_CAUSE_WITHDRAWN 2
+#define PP_CAUSE_BROWSER_CLOSED 3
+#define PP_CAUSE_NAVIGATED 4
+#define PP_CAUSE_TABLE_FULL 5
+#define PP_CAUSE_ONCE_TABLE_FULL 6
+#define PP_URL_CAP 512
+/* top is the main frame's http(s) origin, else the requesting origin;
+ * storage-access settings are keyed by both. */
+typedef struct {
+  int handle, browser_id, media;
+  uint32_t requested;
+  unsigned short origin[PP_URL_CAP], top[PP_URL_CAP];
+  int origin_len, top_len;
+} pp_target_t;
+void shim_pp_target_fill(pp_target_t* t, cef_browser_t* browser, int handle,
+    int media, uint32_t requested, const cef_string_t* origin);
+int shim_pp_kind(int media, int bit, cef_content_setting_types_t* type, const char** pref);
+/* Applies mode to every requested kind, clears embargo data, sends the receipt. */
+void shim_pp_settle(const pp_target_t* t, unsigned long long request_id,
+    int cause, int mode);
+/* 1 embargo data was held and cleared, 0 none held, -1 not cleared. */
+int shim_pp_embargo_clear(const unsigned short* origin, int origin_len);
+int shim_pp_apply_one(const unsigned short* origin, int origin_len,
+    const unsigned short* top, int top_len, cef_content_setting_types_t type, int mode);
+int shim_pp_origin_equal(const unsigned short* a, int alen,
+    const unsigned short* b, int blen);
+
+/* shim_page_permission_once.c: Allow-once grants held until navigation or close. */
+int shim_pp_once_add(const pp_target_t* t, unsigned long long request_id);
+void shim_pp_once_forget(const unsigned short* origin, int origin_len,
+    cef_content_setting_types_t type);
+void shim_pp_once_end(int browser_id, int cause);
+
+/* shim_page_permission_sweep.c: libcef string-list exports for preference keys. */
+typedef size_t (*fp_string_list_size_t)(cef_string_list_t);
+typedef int (*fp_string_list_value_t)(cef_string_list_t, size_t, cef_string_t*);
+extern fp_string_list_size_t p_cef_string_list_size;
+extern fp_string_list_value_t p_cef_string_list_value;
 
 #endif

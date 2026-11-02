@@ -56,6 +56,7 @@ func (b *browserWiring) observePagePermission(ev cef.Event) {
 	verdict, detail := pageVerdict(rules, origin, req.Names)
 	switch verdict {
 	case "allow":
+		// An Always-allow rule stays mirrored in Chromium: pages check it at use.
 		b.answerPagePermission(req, ev.Handle, cef.PagePermissionAccept, "stored_allow", "stored_rule", origin)
 	case "block":
 		b.answerPagePermission(req, ev.Handle, cef.PagePermissionDeny, "stored_block", "stored_rule:"+detail, origin)
@@ -78,12 +79,18 @@ func (b *browserWiring) observePagePermission(ev cef.Event) {
 	}
 }
 
-// answerPagePermission answers CEF without the operator and records why.
+// answerPagePermission answers CEF without the operator and records why. Only
+// a stored allow leaves Chromium holding the grant; every other answer resets it.
 func (b *browserWiring) answerPagePermission(req cef.PagePermissionRequest, handle cef.Handle,
 	d cef.PagePermissionDecision, decision, cause, origin string) {
-	err := b.respondPagePermission(req.RequestID, d)
+	keep := cef.ChromiumKeepsDefault
+	if decision == "stored_allow" {
+		keep = cef.ChromiumKeepsAllow
+	}
+	err := b.respondPagePermission(req.RequestID, d, keep)
 	args := []any{"module", string(seam.ModuleBrowser), "receipt", true, "request_id", req.RequestID, "handle", handle,
-		"origin", origin, "permissions", req.Names, "decision", decision, "source", "automatic", "cause", cause}
+		"origin", origin, "permissions", req.Names, "decision", decision, "source", "automatic", "cause", cause,
+		"chromium_keeps", chromiumKeepsName(keep)}
 	if err != nil {
 		b.log.Warn("browser page permission answer failed", append(args, "error", err.Error())...)
 		return
@@ -91,11 +98,11 @@ func (b *browserWiring) answerPagePermission(req cef.PagePermissionRequest, hand
 	b.log.Info("browser page permission decided", args...)
 }
 
-func (b *browserWiring) respondPagePermission(id uint64, d cef.PagePermissionDecision) error {
+func (b *browserWiring) respondPagePermission(id uint64, d cef.PagePermissionDecision, keep cef.ChromiumKeeps) error {
 	if b.adapter == nil {
 		return errors.New("browser host is not running")
 	}
-	return b.adapter.host.RespondPagePermission(id, d)
+	return b.adapter.host.RespondPagePermission(id, d, keep)
 }
 
 // withdrawPagePermission drops a prompt CEF or a closing tab took back.
@@ -164,14 +171,15 @@ func (b *browserWiring) decidePagePermission(ctx context.Context, cmd bridge.Bro
 	}
 	p := *prompt
 	b.mu.Unlock()
-	decision, stored := cef.PagePermissionAccept, ""
+	// Allow once: Chromium holds the grant until the page navigates or closes.
+	decision, stored, keep := cef.PagePermissionAccept, "", cef.ChromiumKeepsOnce
 	switch cmd.Action {
 	case bridge.BrowserActionPagePermissionAlways:
-		stored = config.PagePermissionAllow
+		stored, keep = config.PagePermissionAllow, cef.ChromiumKeepsAllow
 	case bridge.BrowserActionPagePermissionBlock:
-		decision, stored = cef.PagePermissionDeny, config.PagePermissionBlock
+		decision, stored, keep = cef.PagePermissionDeny, config.PagePermissionBlock, cef.ChromiumKeepsDefault
 	case bridge.BrowserActionPagePermissionDismiss:
-		decision = cef.PagePermissionDismiss
+		decision, keep = cef.PagePermissionDismiss, cef.ChromiumKeepsDefault
 	}
 	if stored != "" {
 		for _, name := range p.prompt.Permissions {
@@ -182,12 +190,12 @@ func (b *browserWiring) decidePagePermission(ctx context.Context, cmd bridge.Bro
 			}
 		}
 	}
-	respondErr := b.respondPagePermission(p.requestID, decision)
+	respondErr := b.respondPagePermission(p.requestID, decision, keep)
 	b.removePagePrompt(p.requestID)
 	b.postState()
 	args := []any{"module", string(seam.ModuleBrowser), "receipt", true, "request_id", p.requestID, "tab_id", p.prompt.TabID,
 		"origin", p.prompt.Origin, "permissions", p.prompt.Permissions, "action", cmd.Action, "stored", stored,
-		"source", "operator", "waited_ms", time.Since(p.asked).Milliseconds()}
+		"chromium_keeps", chromiumKeepsName(keep), "source", "operator", "waited_ms", time.Since(p.asked).Milliseconds()}
 	if respondErr != nil {
 		b.log.Warn("browser page permission answer failed", append(args, "error", respondErr.Error())...)
 		return "page_permission_gone", respondErr

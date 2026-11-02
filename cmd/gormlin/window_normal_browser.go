@@ -38,6 +38,7 @@ func (w *windowStartup) startNormalBrowser(d windowDeps, browser *browserWiring,
 		snapshot := d.configAuthority.Current()
 		return snapshot.Config.PagePermissions, snapshot.Revision
 	}
+	browser.pageAccess.subscribe = d.configAuthority.SubscribeConsumer
 	browser.toolbarOrigin = tools.Origin{Kind: "local-gui-browser-controls", ID: string(w.surface.Endpoint.EndpointID)}
 	// Outbound posts are safe before normal ingress is published.
 	browser.SetRouter(w.gate.OutboundRouter())

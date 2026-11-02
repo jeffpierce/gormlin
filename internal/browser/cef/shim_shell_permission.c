@@ -60,8 +60,13 @@ static int CEF_CALLBACK show_permission_prompt(
       browser->base.release(&browser->base);
       return 1;
     }
-    callback->cont(callback, CEF_PERMISSION_RESULT_DENY);
+    /* IGNORE refuses the page without Chromium storing a decision; CEF runs a
+     * result given inside this callback later, after any reset made here. */
+    pp_target_t target;
+    shim_pp_target_fill(&target, browser, owner, 0, requested_permissions, requesting_origin);
+    callback->cont(callback, CEF_PERMISSION_RESULT_IGNORE);
     goCefPermissionPrompt(handle, context_kind, (unsigned int)requested_permissions, 2, 4);
+    shim_pp_settle(&target, 0, PP_CAUSE_TABLE_FULL, PP_MODE_LEAVE);
     callback->base.release(&callback->base);
     browser->base.release(&browser->base);
     return 1;
@@ -104,9 +109,12 @@ static int CEF_CALLBACK request_media_access(
     handled = 1;
     if (!shim_page_permission_request(browser, owner, popup, 1, 0,
             requesting_origin, requested_permissions, callback)) {
+      pp_target_t target;
+      shim_pp_target_fill(&target, browser, owner, 1, requested_permissions, requesting_origin);
       callback->cancel(callback);
       goCefPermissionPrompt(handle, context_kind, (unsigned int)requested_permissions, 2, 4);
       callback->base.release(&callback->base);
+      shim_pp_settle(&target, 0, PP_CAUSE_TABLE_FULL, PP_MODE_LEAVE);
     }
   } else if (callback != NULL) {
     callback->base.release(&callback->base);

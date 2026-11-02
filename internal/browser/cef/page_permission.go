@@ -82,7 +82,7 @@ func PagePermissionNames(mask uint32, media bool) []string {
 
 //export goCefPagePermissionRequest
 func goCefPagePermissionRequest(handle C.int, requestID C.ulonglong, popup C.int,
-	media C.int, requested C.uint, origin *C.ushort, originLen C.int) {
+	media C.int, requested C.uint, origin *C.ushort, originLen C.int, embargo C.int) {
 	h := getActiveHost()
 	if h == nil {
 		slog.Warn("cef.page_permission.no_active_host", "module", moduleBrowser, "request_id", uint64(requestID))
@@ -91,7 +91,8 @@ func goCefPagePermissionRequest(handle C.int, requestID C.ulonglong, popup C.int
 	req := PagePermissionRequest{RequestID: uint64(requestID), Origin: decodeUTF16(origin, originLen),
 		Names: PagePermissionNames(uint32(requested), media != 0), Media: media != 0, Popup: popup != 0}
 	h.log.Info("cef.page_permission.request", "module", moduleBrowser, "receipt", true, "handle", int(handle),
-		"request_id", req.RequestID, "origin", req.Origin, "permissions", req.Names, "media", req.Media, "popup", req.Popup)
+		"request_id", req.RequestID, "origin", req.Origin, "permissions", req.Names, "media", req.Media, "popup", req.Popup,
+		"chromium_embargo_data", embargoOutcome(int(embargo)))
 	h.dispatchEvent(Event{Handle: Handle(handle), Kind: EventPagePermission, PagePermission: req})
 }
 
@@ -109,13 +110,16 @@ func goCefPagePermissionWithdrawn(handle C.int, requestID C.ulonglong, cause C.i
 		PagePermission: PagePermissionRequest{RequestID: uint64(requestID), WithdrawCause: why}})
 }
 
-// RespondPagePermission answers a held request on the CEF thread. It returns
-// an error when the request is no longer pending (answered, dismissed by the
-// page, or its tab closed), so the caller reports it instead of assuming.
-func (h *Host) RespondPagePermission(requestID uint64, decision PagePermissionDecision) error {
+// RespondPagePermission answers a held request on the CEF thread, then sets
+// Chromium's own copy as keep says. It returns an error when the request is no
+// longer pending (answered, dismissed by the page, or its tab closed).
+func (h *Host) RespondPagePermission(requestID uint64, decision PagePermissionDecision, keep ChromiumKeeps) error {
 	return h.Do(func() error {
-		if C.shim_page_permission_respond(C.ulonglong(requestID), C.int(decision)) == 0 {
+		switch C.shim_page_permission_respond(C.ulonglong(requestID), C.int(decision), C.int(keep)) {
+		case 0:
 			return fmt.Errorf("%w: request %d", ErrPagePermissionGone, requestID)
+		case -1:
+			return fmt.Errorf("cef: page permission request %d: Chromium keep mode %d is not defined", requestID, keep)
 		}
 		return nil
 	})
