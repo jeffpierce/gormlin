@@ -5,14 +5,23 @@ import "context"
 // BrowserExtension is one installed browser extension as Chrome's extension
 // system reports it. Chrome's profile is the one record of what is installed
 // and whether it is enabled; Gormlin keeps no list of its own.
+// BrowserExtensionState is Chrome's word for what an extension is doing.
+type BrowserExtensionState string
+
+const (
+	BrowserExtensionEnabled     BrowserExtensionState = "enabled"
+	BrowserExtensionDisabled    BrowserExtensionState = "disabled"
+	BrowserExtensionTerminated  BrowserExtensionState = "terminated"
+	BrowserExtensionBlocklisted BrowserExtensionState = "blocklisted"
+)
+
 type BrowserExtension struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	Version     string `json:"version"`
 	Description string `json:"description"`
-	// State is Chrome's word for the extension: "enabled", "disabled",
-	// "terminated" or "blocklisted".
-	State string `json:"state"`
+	// State is Chrome's word for the extension.
+	State BrowserExtensionState `json:"state"`
 	// IconDataURL is the extension's declared icon as a data: URL, or "" when
 	// its manifest declares none.
 	IconDataURL string `json:"icon_data_url"`

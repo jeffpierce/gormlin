@@ -12,19 +12,12 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-type ShellZoomRequest struct {
-	Action string   `json:"action"`
-	Level  *float64 `json:"level,omitempty"`
-}
-
-type ShellZoomReply struct {
-	Action          string  `json:"action"`
-	Outcome         string  `json:"outcome"`
-	Level           float64 `json:"level"`
-	DefaultLevel    float64 `json:"default_level"`
-	Factor          float64 `json:"factor"`
-	ProjectionEpoch string  `json:"projection_epoch"`
-}
+type (
+	ShellZoomAction  = seam.ShellZoomAction
+	ShellZoomOutcome = seam.ShellZoomOutcome
+	ShellZoomRequest = seam.ShellZoomRequest
+	ShellZoomReply   = seam.ShellZoomReply
+)
 
 type ShellZoomHandler func(context.Context, ShellZoomRequest) (ShellZoomReply, error)
 
@@ -42,11 +35,11 @@ func decodeShellZoom(raw json.RawMessage) (ShellZoomRequest, error) {
 	_ = json.Unmarshal(raw, &fields) // The strict decoder above already checked shape.
 	_, hasLevel := fields["level"]
 	switch request.Action {
-	case "observe", "in", "out", "reset":
+	case ShellZoomObserve, ShellZoomIn, ShellZoomOut, ShellZoomReset:
 		if hasLevel {
 			return request, fmt.Errorf("level is valid only for restore")
 		}
-	case "restore":
+	case ShellZoomRestore:
 		if request.Level == nil || math.IsNaN(*request.Level) || math.IsInf(*request.Level, 0) {
 			return request, fmt.Errorf("restore requires a finite level")
 		}
@@ -77,7 +70,7 @@ func (r *Router) routeShellZoom(env Envelope, deps Deps, log *slog.Logger) {
 		log.Info("shell zoom observed", "action", observed.Action, "outcome", observed.Outcome,
 			"zoom_level", observed.Level, "default_zoom_level", observed.DefaultLevel, "factor", observed.Factor,
 			"projection_epoch", observed.ProjectionEpoch, "source_context", "shell_app")
-		kind, payload := Outbound(KindReply, SchemaShellZoom, env.CorrelationID, observed)
+		kind, payload := OutboundWire(KindReply, SchemaShellZoom, env.CorrelationID, observed)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {

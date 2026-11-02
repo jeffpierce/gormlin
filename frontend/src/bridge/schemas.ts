@@ -12,7 +12,9 @@ export type { OperationId, TraceId, CommandId, ConversationId, HeadId, ModelBind
 import { Schema } from './schemaNames';
 import type { HostDiagnosticsReply, HostDiagnosticsRequest } from './hostDiagnosticsWire';
 import { ASK_USER } from './askUserWire';
-import { PERMISSION } from './securityWire';
+import { SchemaPermissionGrants, SchemaPermissionRevoke } from './generated/permissionGrants.gen';
+import { SchemaImageImport } from './generated/imageImport.gen';
+import { SchemaClipboardRequest, SchemaClipboardOutcome } from './generated/clipboard.gen';
 import { WEBMCP } from './webmcpWire';
 import { PLAN } from './planWire';
 import { PROVIDER_TOPOLOGY_SCHEMA, type ProviderTopologyPayload } from './providerAdminWire';
@@ -78,7 +80,6 @@ import type { ConversationAttachment, StandingRoute, SurfaceEndpoint } from './c
 import type { BrowserStatePayload } from './schemas.browser';
 import type { NativeCatalogMutationReply, NativeCatalogOffer } from './nativeCatalogWire';
 import type { DAGLogExportReceipt, DAGMutation, DAGSnapshot } from './dagWire';
-import type { ShellZoomReply, ShellZoomRequest } from './nativeZoomWire';
 export type { BrowserActor, BrowserAnswerReferencePayload, BrowserBookmarkPayload, BrowserHistoryEntryPayload, BrowserHistoryReadError, BrowserHistoryStatusPayload, BrowserHistoryWriteError, BrowserInputOwnerPayload, BrowserInputOwnerState, BrowserKeyboardShortcutPayload, BrowserNavigationOutcome, BrowserNavigationReceiptPayload, BrowserObservationPayload, BrowserSourceProgressPayload, BrowserStatePayload, BrowserTabPayload } from './schemas.browser';
 export { parseStreamDelta } from './schemas.stream-delta';
 export interface UnderlyingCauseWire {
@@ -112,9 +113,8 @@ export interface UIEventCommand { readonly kind: 'command'; readonly schema_vers
 export interface TranscriptLoadQueryPayload { readonly conversation_id: ConversationId | null }
 export interface MessageSendCommand { readonly kind: 'command'; readonly schema_version: typeof Schema.MessageSend; readonly correlation_id: CorrelationId; readonly payload: SendCommandPayload }
 export interface MessageCancelCommand { readonly kind: 'command'; readonly schema_version: typeof Schema.MessageCancel; readonly correlation_id: CorrelationId; readonly payload: CancelCommandPayload }
-export interface ShellZoomCommand { readonly kind: 'command'; readonly schema_version: typeof Schema.ShellZoom; readonly correlation_id: CorrelationId; readonly payload: ShellZoomRequest }
 export interface TranscriptLoadQuery { readonly kind: 'query'; readonly schema_version: typeof Schema.TranscriptLoad; readonly correlation_id: CorrelationId; readonly payload: TranscriptLoadQueryPayload }
-export type OutboundEnvelope = MessageSendCommand | MessageCancelCommand | ShellZoomCommand | HostDiagnosticsQuery | UIEventCommand | TranscriptLoadQuery;
+export type OutboundEnvelope = MessageSendCommand | MessageCancelCommand | HostDiagnosticsQuery | UIEventCommand | TranscriptLoadQuery;
 // --- Inbound (host -> page) payloads ---
 export interface MessageAcceptedPayload {
   readonly accepted_agent_definition?: { readonly standing_agent_id: string; readonly revision: number; readonly soul_entry?: number; readonly role_entry?: number; readonly agent_instructions_entry?: number };
@@ -218,7 +218,6 @@ export interface BrowserStateEvent { readonly kind: 'event'; readonly schema_ver
 export interface HostDiagnosticsReplyEnvelope { readonly kind: 'reply'; readonly schema_version: typeof Schema.HostDiagnostics; readonly correlation_id: CorrelationId; readonly payload: HostDiagnosticsReply }
 export interface TranscriptLoadReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.TranscriptLoad; readonly correlation_id: CorrelationId; readonly payload: TranscriptLoadReplyPayload }
 export interface MessageCancelReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.MessageCancel; readonly correlation_id: CorrelationId; readonly payload: MessageCancelReplyPayload }
-export interface ShellZoomReplyEnvelope { readonly kind: 'reply'; readonly schema_version: typeof Schema.ShellZoom; readonly correlation_id: CorrelationId; readonly payload: ShellZoomReply }
 export interface BridgeErrorReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.BridgeError; readonly correlation_id: CorrelationId; readonly payload: BridgeErrorPayload }
 export interface UsageSummaryReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.UsageSummary; readonly correlation_id: CorrelationId; readonly payload: UsageSummaryPayload }
 export interface UsageHistoryReplyEnvelope { readonly kind: 'reply'; readonly schema_version: typeof Schema.UsageHistory; readonly correlation_id: CorrelationId; readonly payload: UsageHistoryPayload }
@@ -233,7 +232,7 @@ export interface DAGHoldMutationReply { readonly kind: 'reply'; readonly schema_
 export interface WorkerControlReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.LiveControlQuery | typeof Schema.LiveControlCommand | typeof Schema.LiveControlRead | typeof Schema.LiveControlHistory; readonly correlation_id: CorrelationId; readonly payload: LiveControlReply }
 export type InboundEnvelope =
   | MessageAcceptedEvent | MessageStreamEvent | MessageResultEvent | MessageErrorEvent | HostReadyEvent | StartupStatusEvent
-  | HostDiagnosticsReplyEnvelope | TranscriptLoadReply | MessageCancelReply | ShellZoomReplyEnvelope | BridgeErrorReply | BrowserStateEvent | UsageSummaryReply | UsageHistoryReplyEnvelope | BillingReportPageReply | ProviderTopologyReply | NativeCatalogReply | NativeRefreshReply | DAGSnapshotReply | DAGMutationReply | DAGLogExportReply | DAGHoldMutationReply | WorkerControlReply;
+  | HostDiagnosticsReplyEnvelope | TranscriptLoadReply | MessageCancelReply | BridgeErrorReply | BrowserStateEvent | UsageSummaryReply | UsageHistoryReplyEnvelope | BillingReportPageReply | ProviderTopologyReply | NativeCatalogReply | NativeRefreshReply | DAGSnapshotReply | DAGMutationReply | DAGLogExportReply | DAGHoldMutationReply | WorkerControlReply;
 // Checks the envelope shape and known schema; payload fields need their own validators.
 export interface BridgeParseError {
   readonly ok: false;
@@ -242,7 +241,7 @@ export interface BridgeParseError {
   readonly received: unknown;
 }
 const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
-  ASK_USER.pending, ASK_USER.answer, PERMISSION.grants, PERMISSION.revoke, PLAN.state, PLAN.decide,
+  ASK_USER.pending, ASK_USER.answer, SchemaPermissionGrants, SchemaPermissionRevoke, PLAN.state, PLAN.decide,
   WEBMCP.state, WEBMCP.consentAnswer, WEBMCP.interactionAnswer, WEBMCP.grantForget,
   Schema.ReviewQuery,
   Schema.ReviewCommand,
@@ -268,7 +267,7 @@ const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
   Schema.DAGSnapshot, Schema.DAGMutation, Schema.DAGLogExported, Schema.DAGHoldMutation,
   Schema.LiveControlQuery, Schema.LiveControlCommand, Schema.LiveControlRead, Schema.LiveControlHistory,
   Schema.OrphanInspect, Schema.OrphanRelease, Schema.OrphanReleased, Schema.NativeOrphanAbandon, Schema.NativeOrphanAbandoned,
-  Schema.ImageImport,
+  SchemaImageImport,
   Schema.TeamsRead, Schema.TeamsSend, Schema.TeamsMarkRead, Schema.TeamsRecover,
   Schema.TeamsChannelsList, Schema.TeamsChannelsManage,
   Schema.AlertsRead, Schema.AlertsApply,
@@ -278,7 +277,7 @@ const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
   SchemaPalaceMemoryQuery, SchemaPalaceMemoryGet, SchemaPalaceMemoryMutate, Schema.PalaceGraphQuery, Schema.PalaceGraphMutate, SchemaPalaceSemanticEmbed, SchemaPalaceSemanticSearch, SchemaPalaceIndexStart, SchemaPalaceIndexStatus, SchemaPalaceIndexControl,
   Schema.PalaceRecallQuery,
   // Right-click menu clipboard requests and Browser-page outcomes arrive as host events.
-  Schema.ClipboardRequest, Schema.ClipboardOutcome, Schema.ShellContextMenuCommand, Schema.ShellContextMenuNotice,
+  SchemaClipboardRequest, SchemaClipboardOutcome, Schema.ShellContextMenuCommand, Schema.ShellContextMenuNotice,
 ]);
 function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null; }
 export function parseInbound(flat: unknown, expectedReplySchemas: readonly string[] = []): InboundEnvelope | BridgeParseError {

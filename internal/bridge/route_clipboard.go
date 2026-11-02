@@ -9,9 +9,9 @@ import (
 )
 
 const (
-	SchemaClipboardRequest = "gormlin.clipboard.request.v1"
-	SchemaClipboardResult  = "gormlin.clipboard.result.v1"
-	SchemaClipboardOutcome = "gormlin.clipboard.outcome.v1"
+	SchemaClipboardRequest = seam.SchemaClipboardRequest
+	SchemaClipboardResult  = seam.SchemaClipboardResult
+	SchemaClipboardOutcome = seam.SchemaClipboardOutcome
 )
 
 func init() {
@@ -20,18 +20,20 @@ func init() {
 	schemaTable[KindCommand][SchemaClipboardResult] = struct{}{}
 }
 
+// Wire types live in seam so the TypeScript generator can read them.
+type (
+	ClipboardAction        = seam.ClipboardAction
+	ClipboardResultCommand = seam.ClipboardResultCommand
+	ClipboardResultReply   = seam.ClipboardResultReply
+	ClipboardRequestEvent  = seam.ClipboardRequestEvent
+	ClipboardOutcomeEvent  = seam.ClipboardOutcomeEvent
+)
+
 type ClipboardResult struct {
 	RequestID string
 	Action    string
 	Outcome   string
 	Cause     string
-}
-
-type clipboardResultPayload struct {
-	RequestID string `json:"request_id"`
-	Action    string `json:"action"`
-	Outcome   string `json:"outcome"`
-	Cause     string `json:"cause,omitempty"`
 }
 
 // ClipboardResultHandler accepts only a result for an outstanding
@@ -45,7 +47,7 @@ func (r *Router) routeClipboardResult(env Envelope, deps Deps, log *slog.Logger)
 		r.replyError(env, seam.CodeProtocolUnqualified, "clipboard result must be a command", log)
 		return
 	}
-	var wire clipboardResultPayload
+	var wire ClipboardResultCommand
 	if err := json.Unmarshal(env.Payload, &wire); err != nil || !validClipboardResult(wire) {
 		log.Warn("bridge: clipboard result rejected", "schema", SchemaClipboardResult,
 			"correlation_id", env.CorrelationID, "cause", "invalid_result")
@@ -59,14 +61,14 @@ func (r *Router) routeClipboardResult(env Envelope, deps Deps, log *slog.Logger)
 		r.replyError(env, seam.CodeRouteUnavailable, "clipboard result handler is unavailable", log)
 		return
 	}
-	cause := wire.Cause
-	if wire.Outcome != "ok" {
+	cause := string(wire.Cause)
+	if wire.Outcome != ClipboardOutcomeOK {
 		cause = clipboardCause(cause)
 	} else {
 		cause = ""
 	}
-	result := ClipboardResult{RequestID: wire.RequestID, Action: wire.Action,
-		Outcome: wire.Outcome, Cause: cause}
+	result := ClipboardResult{RequestID: wire.RequestID, Action: string(wire.Action),
+		Outcome: string(wire.Outcome), Cause: cause}
 	if err := deps.ClipboardResult(result); err != nil {
 		log.Info("shell.clipboard.result", "module", string(seam.ModuleShell),
 			"receipt", true, "operation_id", result.RequestID,
@@ -80,24 +82,24 @@ func (r *Router) routeClipboardResult(env Envelope, deps Deps, log *slog.Logger)
 		"receipt", true, "operation_id", result.RequestID,
 		"request_id", result.RequestID, "action", result.Action,
 		"outcome", result.Outcome, "decision", "recorded", "cause", result.Cause)
-	kind, payload := Outbound(KindReply, SchemaClipboardResult, env.CorrelationID,
-		map[string]any{"request_id": result.RequestID, "action": result.Action,
-			"outcome": result.Outcome, "accepted": true})
+	kind, payload := OutboundWire(KindReply, SchemaClipboardResult, env.CorrelationID,
+		ClipboardResultReply{RequestID: result.RequestID, Action: wire.Action,
+			Outcome: wire.Outcome, Accepted: true})
 	r.post(kind, payload, env.CorrelationID)
 }
 
-func validClipboardResult(result clipboardResultPayload) bool {
+func validClipboardResult(result ClipboardResultCommand) bool {
 	if result.RequestID == "" || len(result.RequestID) > 128 ||
 		strings.ContainsAny(result.RequestID, " \r\n\t") {
 		return false
 	}
-	if result.Action != "copy_image" && result.Action != "copy_text" {
+	if result.Action != ClipboardCopyImage && result.Action != ClipboardCopyText {
 		return false
 	}
-	if result.Outcome != "ok" && result.Outcome != "failed" {
+	if result.Outcome != ClipboardOutcomeOK && result.Outcome != ClipboardOutcomeFailed {
 		return false
 	}
-	return result.Cause == "" || clipboardCauseAllowed(result.Cause)
+	return result.Cause == "" || clipboardCauseAllowed(string(result.Cause))
 }
 
 func clipboardCauseAllowed(cause string) bool {
@@ -122,15 +124,15 @@ func clipboardCause(cause string) string {
 }
 
 // PostClipboardRequest delivers one right-click menu request to the shell.
-func (r *Router) PostClipboardRequest(payload any) error {
-	kind, body := Outbound(KindEvent, SchemaClipboardRequest,
+func (r *Router) PostClipboardRequest(payload ClipboardRequestEvent) error {
+	kind, body := OutboundWire(KindEvent, SchemaClipboardRequest,
 		string(seam.NewOpaqueID()), payload)
 	return r.ch.PostToPage(kind, body)
 }
 
 // PostClipboardOutcome carries browser-content write results to the shell.
-func (r *Router) PostClipboardOutcome(payload any) error {
-	kind, body := Outbound(KindEvent, SchemaClipboardOutcome,
+func (r *Router) PostClipboardOutcome(payload ClipboardOutcomeEvent) error {
+	kind, body := OutboundWire(KindEvent, SchemaClipboardOutcome,
 		string(seam.NewOpaqueID()), payload)
 	return r.ch.PostToPage(kind, body)
 }

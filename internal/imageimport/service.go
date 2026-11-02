@@ -222,11 +222,12 @@ func (s *Service) reply(ss *session) Reply {
 }
 
 func (ss *session) replyLocked() Reply {
-	r := Reply{UploadID: ss.uploadID(), State: ss.state, Offset: ss.offset,
+	r := Reply{UploadID: ss.uploadID(), State: State(ss.state), Offset: ss.offset,
 		Width: ss.width, Height: ss.height, ErrorCode: ss.errorCode, Error: ss.errorMessage}
 	if ss.objectURI != "" {
 		block := contentBlock(ss.kind, ss.objectURI, ss.objectMedia, ss.objectSize, ss.filename)
-		r.Attachment = &block
+		r.Attachment = &AttachmentBlock{Type: AttachmentKind(block.Type), URI: block.URI,
+			MediaType: block.MediaType, Size: block.Size, Filename: block.Filename}
 	}
 	return r
 }

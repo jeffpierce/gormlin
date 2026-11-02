@@ -1,6 +1,6 @@
 import { askUserRequests } from './askUserRequests';
 import { containerRuntimeRequests } from './containerRuntimeRequests';
-import { permissionGrantsRequests } from './permissionGrantsRequests';
+import { permissionGrantsRequests } from './permissionGrantsClient';
 import { webmcpRequests } from './webmcpRequests';
 import { planRequests } from './planRequests';
 import { alertsRequests } from './alertsClient';
@@ -20,14 +20,14 @@ import { dagRequests } from './dagRequests';
 import { globalWorkRequests } from './globalWorkRequests';
 import { heartbeatRequests } from './heartbeatRequests';
 import { hostDiagnosticsRequests } from './hostDiagnosticsRequests';
-import { imageImportRequests } from './imageImportRequests';
+import { imageImportRequests } from './imageImportClient';
 import { jobsRequests } from './jobsRequests';
 import { jobFilesRequests } from './jobFilesRequests';
 import { liveControlRequests } from './liveControlRequests';
 import { mcpClientRequests } from './mcpClientRequests';
 import { nativeCatalogRequests } from './nativeCatalogRequests';
 import { nativeFilePickRequests } from './nativeFilePickRequests';
-import { nativeZoomRequests } from './nativeZoomRequests';
+import { nativeZoomRequests } from './nativeZoomClient';
 import { onboardingAPIKeyRequests } from './onboardingAPIKeyRequests';
 import { onboardingLocalRequests } from './onboardingLocalRequests';
 import { onboardingWorkspaceRequests } from './onboardingWorkspaceRequests';
@@ -52,7 +52,7 @@ import { subscriptionComparisonRequests } from '../usage/subscriptionComparisonR
 import { billingReportRequests } from '../usage/billingReportRequests';
 import { workerRosterRequests } from './workerRosterRequests';
 import { uiEventRequests } from './uiEventRequests';
-import { clipboardRequests } from './clipboardRequests';
+import { clipboardRequests } from './clipboardClient';
 export type RecoveryClient = ReturnType<typeof recoveryRequests>;
 type EventListener = (event: SchemaEvent) => void;
 
