@@ -64,7 +64,6 @@ type Authority struct {
 	log     *slog.Logger
 	mu      sync.Mutex
 	flights map[seam.OpaqueID]flight
-	carried map[seam.OpaqueID]carryReceipt
 	mem     memory
 }
 
@@ -82,6 +81,5 @@ func New(h *homes.Homes, runtime *providerruntime.Registry, log *slog.Logger) *A
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Authority{homes: h, runtime: runtime, log: log, flights: make(map[seam.OpaqueID]flight),
-		carried: make(map[seam.OpaqueID]carryReceipt)}
+	return &Authority{homes: h, runtime: runtime, log: log, flights: make(map[seam.OpaqueID]flight)}
 }

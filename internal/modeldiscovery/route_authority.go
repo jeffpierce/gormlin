@@ -27,14 +27,7 @@ func (a *Authority) refreshRoute(ctx context.Context, revision uint64, route Rou
 		acquireErr = &Error{Cause: "lease_unavailable"}
 	}
 	if acquireErr == nil {
-		snapshot := lease.Snapshot()
-		if snapshot.Key.RouteInstanceID != route.RouteInstanceID || snapshot.Key.Generation != route.RouteGeneration ||
-			snapshot.AccountID != route.AccountID || snapshot.RouteType != route.RouteTypeID ||
-			snapshot.CredentialReference != route.CredentialReference || snapshot.CredentialGeneration < 1 {
-			acquireErr = &Error{Cause: "route_mismatch"}
-		} else {
-			o.CredentialGeneration = snapshot.CredentialGeneration
-		}
+		o.CredentialGeneration = lease.Snapshot().CredentialGeneration
 	}
 	startCtx, stopStart := context.WithTimeout(context.WithoutCancel(ctx), PersistenceTimeout)
 	sequence, err := a.startRoute(startCtx, o)
@@ -51,10 +44,6 @@ func (a *Authority) refreshRoute(ctx context.Context, revision uint64, route Rou
 	}
 	if err := requestCtx.Err(); err != nil {
 		return a.completeRoute(ctx, sequence, o, nil, Failed, classifyRoute(err))
-	}
-	credential := lease.Credential()
-	if credential == nil || credential.ReferenceID() != route.CredentialReference || credential.Generation() != o.CredentialGeneration {
-		return a.completeRoute(ctx, sequence, o, nil, Unavailable, "credential_mismatch")
 	}
 	list, err := lease.DiscoverModels(requestCtx)
 	if requestCtx.Err() != nil {
