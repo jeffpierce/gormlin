@@ -5,7 +5,7 @@ import type {
 } from './requestPolicyWire';
 import { moneyPolicySummaryRequest, parseMoneyLimitRule } from './moneyPolicyWire';
 import { parseComposerPermissionTier, parsePermissionTier } from './permissionTierProjection';
-import { parseMCPSandbox, parsePagePermissions, parseSecurity } from './securityWire';
+import { securityPosition, type MCPSandbox, type PagePermissionRule, type SecurityConfig } from './securityClient';
 
 type Request = (kind: string, schema: string, payload: Record<string, unknown>, replies: readonly string[], deadlineMs?: number) => Promise<unknown>;
 type JsonObject = Record<string, unknown>;
@@ -138,7 +138,7 @@ const mcpServerView = (value: unknown, label: string): MCPServerView => {
   const args = strings('arguments'); const environmentFrom = stringMap(row.environment_from, `${label}.environment_from`);
   const headers = stringMap(row.header_environment, `${label}.header_environment`);
   if (row.url_redacted !== undefined && typeof row.url_redacted !== 'boolean') throw new Error(`Malformed ${label}.url_redacted.`);
-  const sandbox = parseMCPSandbox(row.sandbox, `${label}.sandbox`);
+  const sandbox = (row.sandbox ?? undefined) as MCPSandbox | undefined;
   return {
     name: text(row.name, `${label}.name`), enabled: row.enabled, transport,
     ...(row.command === undefined ? {} : { command: text(row.command, `${label}.command`) }),
@@ -207,7 +207,7 @@ const parseConfig = (value: unknown): ConfigView => {
         databases: Object.fromEntries(Object.entries(databases).map(([name, value]) => [name, level(value, `${label}.access.databases.${name}`)])) } };
   });
   return {
-    security: parseSecurity(row.security), page_permissions: parsePagePermissions(row.page_permissions), composer: { send_hold_ms: holdMS }, model_picker: parseModelPicker(row.model_picker), composer_permission_tier: parseComposerPermissionTier(row.composer_permission_tier),
+    security: securityPosition(row.security as SecurityConfig | undefined), page_permissions: (row.page_permissions ?? []) as PagePermissionRule[], composer: { send_hold_ms: holdMS }, model_picker: parseModelPicker(row.model_picker), composer_permission_tier: parseComposerPermissionTier(row.composer_permission_tier),
     exec_runtimes,
     ...(row.exec_runtime_state === undefined || row.exec_runtime_state === null ? {} : { exec_runtime_state: execRuntimeSnapshot(row.exec_runtime_state) }),
     revision: integer(row.revision, 'config.revision'), rules: row.rules.map((item, index) => rule(item, `config.rules[${index}]`)),

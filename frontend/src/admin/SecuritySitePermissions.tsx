@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { PagePermissionRule } from '../bridge/securityWire';
+import type { PagePermissionRule } from '../bridge/securityClient';
 import { adminErrorText } from './adminErrorText';
 
 interface Props {

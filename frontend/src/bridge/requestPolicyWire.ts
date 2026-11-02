@@ -2,7 +2,7 @@ export type ExecutionMode = 'ordinary' | 'native_agent' | string;
 import type { ModelPickerPrefsWire } from './modelPickerWire';
 import type { PermissionTier, ResolvedPermissionTier } from './permissionTierProjection';
 import type { AccountPlanCreditPatch } from './planCreditWire';
-import type { MCPSandbox, PagePermissionRule, SecurityConfig } from './securityWire';
+import type { MCPSandbox, PagePermissionRule, SecurityConfig, SecurityPosition } from './securityClient';
 
 export interface RequestLimitScope {
   readonly account_id: string;
@@ -186,7 +186,7 @@ export interface ConfigView {
   readonly credential_notices?: readonly string[];
   readonly general: GeneralSettings;
   readonly accounts: readonly ConfigAccount[];
-  readonly security: SecurityConfig; readonly page_permissions: readonly PagePermissionRule[];
+  readonly security: SecurityPosition; readonly page_permissions: readonly PagePermissionRule[];
 }
 
 export interface PalaceProfileRoles {

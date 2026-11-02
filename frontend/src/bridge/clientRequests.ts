@@ -1,6 +1,5 @@
 import { askUserRequests } from './askUserRequests';
-import { containerRuntimeRequests } from './containerRuntimeRequests';
-import { permissionGrantsRequests } from './permissionGrantsRequests';
+import { securityRequests } from './securityClient';
 import { webmcpRequests } from './webmcpRequests';
 import { planRequests } from './planRequests';
 import { alertsRequests } from './alertsClient';
@@ -61,8 +60,7 @@ export type ClientRequest = (kind: string, schema: string, payload: Record<strin
 export function composeClientRequests(request: ClientRequest, subscribeEvents: (fn: EventListener) => () => void, recovery: RecoveryClient) {
   return {
     ...askUserRequests(request),
-    ...permissionGrantsRequests(request),
-    ...containerRuntimeRequests(request),
+    ...securityRequests(request),
     ...webmcpRequests(request),
     ...planRequests(request),
     ...hostDiagnosticsRequests(request),

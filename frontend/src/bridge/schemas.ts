@@ -12,7 +12,7 @@ export type { OperationId, TraceId, CommandId, ConversationId, HeadId, ModelBind
 import { Schema } from './schemaNames';
 import type { HostDiagnosticsReply, HostDiagnosticsRequest } from './hostDiagnosticsWire';
 import { ASK_USER } from './askUserWire';
-import { PERMISSION } from './securityWire';
+import { SchemaPermissionGrants, SchemaPermissionRevoke } from './generated/security.gen';
 import { WEBMCP } from './webmcpWire';
 import { PLAN } from './planWire';
 import { PROVIDER_TOPOLOGY_SCHEMA, type ProviderTopologyPayload } from './providerAdminWire';
@@ -242,7 +242,7 @@ export interface BridgeParseError {
   readonly received: unknown;
 }
 const INBOUND_SCHEMA_VALUES: ReadonlySet<string> = new Set([
-  ASK_USER.pending, ASK_USER.answer, PERMISSION.grants, PERMISSION.revoke, PLAN.state, PLAN.decide,
+  ASK_USER.pending, ASK_USER.answer, SchemaPermissionGrants, SchemaPermissionRevoke, PLAN.state, PLAN.decide,
   WEBMCP.state, WEBMCP.consentAnswer, WEBMCP.interactionAnswer, WEBMCP.grantForget,
   Schema.ReviewQuery,
   Schema.ReviewCommand,

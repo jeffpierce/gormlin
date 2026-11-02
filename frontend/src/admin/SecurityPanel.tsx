@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { ConfigView } from '../bridge/requestPolicyWire';
-import type { SecurityConfig } from '../bridge/securityWire';
+import type { SecurityPosition } from '../bridge/securityClient';
 import { adminErrorText } from './adminErrorText';
 import { SecurityAgents } from './SecurityAgents';
 import { SecurityGrants } from './SecurityGrants';
@@ -18,7 +18,7 @@ interface Props {
 
 /** Admin's one place to see and set every security position: rules, live conversation grants, and per-agent sandbox and egress. Saving applies live as one config revision with a receipt. */
 export function SecurityPanel({ client, config, reload }: Props) {
-  const [draft, setDraft] = useState<SecurityConfig | null>(null);
+  const [draft, setDraft] = useState<SecurityPosition | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   useEffect(() => { if (config) setDraft(config.security); }, [config]);
