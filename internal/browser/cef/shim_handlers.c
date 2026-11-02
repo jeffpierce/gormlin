@@ -189,9 +189,9 @@ static void CEF_CALLBACK on_load_error(cef_load_handler_t* self,
                                        const cef_string_t* errorText,
                                        const cef_string_t* failedUrl) {
   (void)self;
-  (void)errorText;
   if (frame == NULL || !frame->is_main(frame)) return;
   int h = shim_table_find_by_browser_id(browser->get_identifier(browser));
+  if (h != 0) shim_ext_load_error(h, (int)errorCode, errorText);
   if (h != 0) shim_emit_event(h, SHIM_EV_LOADERROR, failedUrl, (int)errorCode);
   if (h != 0) shim_native_document_error(h, browser, frame, errorCode,
                                          failedUrl);

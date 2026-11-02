@@ -4,8 +4,8 @@
 /* What Go (extension_control.go) calls. Plain types only, so cgo needs no CEF
  * headers. All run on the CEF UI thread. */
 
-/* Names the one hidden chrome://extensions browser. Returns 0, or 1 when the
- * handle is not a live browser. */
+/* Names the one hidden chrome://extensions browser. Returns 0, 1 when the
+ * handle is not a live browser, or 2 when it is not a Chrome-style browser. */
 int shim_ext_bind(int handle);
 
 /* Sends a script to the bound browser's main-frame page context. The result

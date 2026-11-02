@@ -50,6 +50,7 @@ type extState struct {
 	seq      uint64
 	pending  map[string]chan extReply
 	loaded   map[Handle]bool
+	loadErr  map[Handle]string
 	loadWake chan struct{}
 	onChange func()
 }
@@ -58,6 +59,7 @@ var extControl = &extState{
 	sem:      make(chan struct{}, 1),
 	pending:  make(map[string]chan extReply),
 	loaded:   make(map[Handle]bool),
+	loadErr:  make(map[Handle]string),
 	loadWake: make(chan struct{}, 1),
 }
 
@@ -173,15 +175,23 @@ func (h *Host) extCreate(ctx context.Context) (Handle, error) {
 	if err := h.DoContext(ctx, func() error { rc = int(C.shim_ext_bind(C.int(handle))); return nil }); err != nil {
 		return fail(err)
 	}
-	if rc != 0 {
+	switch rc {
+	case 0:
+	case 2:
+		return fail(errors.New("this build's page browsers are not Chrome style, so Chrome's extension system (chrome://extensions) is unavailable"))
+	default:
 		return fail(errors.New("the Chrome extension page closed while starting"))
 	}
 	timeout := time.NewTimer(extLoadTimeout)
 	defer timeout.Stop()
 	for {
 		x.mu.Lock()
-		loaded := x.loaded[handle]
+		loaded, loadErr := x.loaded[handle], x.loadErr[handle]
+		delete(x.loadErr, handle)
 		x.mu.Unlock()
+		if loadErr != "" {
+			return fail(errors.New(loadErr))
+		}
 		if loaded {
 			break
 		}
@@ -190,7 +200,10 @@ func (h *Host) extCreate(ctx context.Context) (Handle, error) {
 		case <-ctx.Done():
 			return fail(ctx.Err())
 		case <-timeout.C:
-			return fail(fmt.Errorf("chrome://extensions did not finish loading within %s", extLoadTimeout))
+			h.log.Warn("cef.extensions.control.load_backstop", "module", moduleBrowser,
+				"handle", handle, "timeout", extLoadTimeout.String(),
+				"cause", "no load end or load error was reported")
+			return fail(fmt.Errorf("chrome://extensions reported neither a load nor an error within %s", extLoadTimeout))
 		}
 	}
 	if _, err := h.extRun(ctx, handle, extInit); err != nil {

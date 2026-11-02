@@ -12,6 +12,8 @@ extern void goCefExtResult(int handle, const unsigned short* call_id,
                            int call_len, int ok, const unsigned short* payload,
                            int payload_len);
 extern void goCefExtLoaded(int handle);
+extern void goCefExtLoadError(int handle, int code, const unsigned short* text,
+                              int text_len);
 extern void goCefExtDialog(int handle, int mode, int supplied, int expired);
 
 fp_string_list_alloc_t p_cef_string_list_alloc = NULL;
@@ -27,7 +29,17 @@ static cef_dialog_handler_t* g_dialog = NULL;
 #define EXT_ARM_TTL_MS 30000ull
 
 int shim_ext_bind(int handle) {
-  if (shim_table_get(handle) == NULL) return 1;
+  cef_browser_t* browser = shim_table_get(handle);
+  cef_browser_host_t* host;
+  cef_runtime_style_t style;
+  if (browser == NULL) return 1;
+  /* chrome://extensions only exists in a Chrome-style browser; CEF gives an
+   * Alloy-style one no extension pages, so name that cause up front. */
+  host = browser->get_host(browser);
+  if (host == NULL) return 1;
+  style = host->get_runtime_style(host);
+  host->base.release(&host->base);
+  if (style != CEF_RUNTIME_STYLE_CHROME) return 2;
   g_ext_handle = handle;
   return 0;
 }
@@ -130,6 +142,14 @@ void shim_ext_load_end(cef_browser_t* browser, cef_frame_t* frame, int handle) {
     if (((const unsigned short*)url->str)[i] != (unsigned short)prefix[i]) match = 0;
   p_cef_string_userfree_utf16_free((void*)url);
   if (match) goCefExtLoaded(handle);
+}
+
+/* A main-frame load of the control browser failed or was refused. */
+void shim_ext_load_error(int handle, int code, const cef_string_t* text) {
+  if (!shim_ext_is_control(handle)) return;
+  goCefExtLoadError(handle, code,
+                    text != NULL ? (const unsigned short*)text->str : NULL,
+                    text != NULL ? (int)text->length : 0);
 }
 
 int shim_ext_dialog_arm(const unsigned short* folder, int folder_len) {

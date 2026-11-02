@@ -12,6 +12,7 @@ import "C"
 
 import (
 	"context"
+	"fmt"
 	"time"
 )
 
@@ -79,6 +80,25 @@ func goCefExtLoaded(handle C.int) {
 	if reinit {
 		go h.extReinit(Handle(handle))
 	}
+}
+
+//export goCefExtLoadError
+func goCefExtLoadError(handle, code C.int, text *C.ushort, textLen C.int) {
+	h := getActiveHost()
+	if h == nil {
+		return
+	}
+	cause := fmt.Sprintf("Chrome refused to load chrome://extensions: error %d %s", int(code), decodeUTF16(text, textLen))
+	x := extControl
+	x.mu.Lock()
+	x.loadErr[Handle(handle)] = cause
+	x.mu.Unlock()
+	select {
+	case x.loadWake <- struct{}{}:
+	default:
+	}
+	h.log.Warn("cef.extensions.page_load_error", "module", moduleBrowser,
+		"handle", int(handle), "code", int(code), "cause", cause)
 }
 
 // extReinit repeats the page setup after a later load of the control page (a
