@@ -1,0 +1,29 @@
+.routePools { display: flex; flex-direction: column; gap: var(--space-md); min-width: 0; padding: var(--space-lg); border: 1px solid var(--color-border-default); border-radius: var(--radius-card); color: var(--color-text-primary); background: var(--color-surface-raised); }
+.routePools :is(h2, h3, p) { margin: 0; }
+.routePools > header p, .routePools__help { color: var(--color-text-secondary); font-size: var(--font-size-12-5); }
+.routePools__list { display: grid; gap: var(--space-md); min-width: 0; }
+.routePools__pool { display: flex; flex-direction: column; gap: var(--space-md); min-width: 0; padding: var(--space-md); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-control); background: var(--color-surface-base); }
+.routePools__pool > header, .routePools__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); min-width: 0; }
+.routePools__pool > header h3 { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.routePools__fields, .routePools__roles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: var(--space-md); min-width: 0; }
+.routePools__wide { grid-column: 1 / -1; }
+.routePools :is(label, legend) { color: var(--color-text-secondary); font-size: var(--font-size-12-5); font-weight: var(--font-weight-semibold); }
+.routePools__fields label, .routePools__roles label { display: flex; flex-direction: column; gap: var(--space-xs); min-width: 0; }
+.routePools__check { display: flex !important; flex-direction: row !important; align-items: center; gap: var(--space-sm); min-height: var(--target-min); }
+.routePools__check input { width: 1.2rem; height: 1.2rem; accent-color: var(--color-action-primary-background); }
+.routePools :is(input:not([type=checkbox]), textarea, button) { box-sizing: border-box; min-height: var(--target-min); max-width: 100%; min-width: 0; padding: 0 var(--space-sm); border: 1px solid var(--color-border-default); border-radius: var(--radius-control); color: var(--color-text-primary); background: var(--color-surface-sunken); font: inherit; font-size: var(--font-size-13); }
+.routePools textarea { width: 100%; padding: var(--space-sm); resize: vertical; font-family: var(--font-mono); }
+.routePools button { cursor: pointer; font-weight: var(--font-weight-semibold); }
+.routePools button:disabled { color: var(--color-text-secondary); cursor: not-allowed; }
+.routePools .routePools__primary { color: var(--color-action-primary-text); background: var(--color-action-primary-background); }
+.routePools__actions > span { flex: 1 1 auto; min-width: 0; margin-inline-end: auto; color: var(--color-text-secondary); font-size: var(--font-size-12-5); }
+.routePools__error { color: var(--color-error-text); overflow-wrap: anywhere; }
+.routePools :is(button, input, textarea):focus-visible { outline: var(--focus-outline-width) solid var(--color-border-focus); outline-offset: var(--focus-outline-offset); }
+@media (max-width: 480px) { .routePools__actions > span { flex-basis: 100%; } }
+@media (forced-colors: active) { .routePools, .routePools__pool, .routePools :is(input, textarea, button) { border-color: CanvasText; } .routePools :is(input, textarea) { color: FieldText; background: Field; } .routePools button { color: ButtonText; background: ButtonFace; } .routePools :is(button, input, textarea):focus-visible { outline-color: Highlight; } }
+.routePools__member { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: var(--space-sm); min-width: 0; padding: var(--space-sm); border: 1px dashed var(--color-border-subtle); border-radius: var(--radius-control); }
+.routePools__member > label { display: flex; flex-direction: column; gap: var(--space-xs); min-width: 0; }
+.routePools select { box-sizing: border-box; min-height: var(--target-min); max-width: 100%; min-width: 0; border: 1px solid var(--color-border-default); border-radius: var(--radius-control); color: var(--color-text-primary); background: var(--color-surface-sunken); font: inherit; font-size: var(--font-size-13); }
+.routePools__rules { margin: 0; padding-inline-start: var(--space-lg); color: var(--color-text-secondary); font-size: var(--font-size-12-5); }
+.routePools__rules li { margin-block: var(--space-xs); }
+.routePools__list { display: grid; gap: var(--space-md); min-width: 0; }

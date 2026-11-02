@@ -14,6 +14,7 @@ import { codexInstallRequests } from './codexInstallRequests';
 import { conversationRequests } from './conversationRequests';
 import { computerUseRequests } from './computerUseRequests';
 import { conversationModelChoiceRequests } from './conversationModelChoiceRequests';
+import { routePoolsRequests } from './routePoolsRequests';
 import { conversationWorkspaceRequests } from './conversationWorkspaceRequests';
 import { credentialDiscoveryRequests } from './credentialDiscoveryRequests';
 import { dagRequests } from './dagRequests';
@@ -91,6 +92,7 @@ export function composeClientRequests(request: ClientRequest, subscribeEvents: (
     ...conversationRequests(request),
     ...computerUseRequests(request),
     ...conversationModelChoiceRequests(request),
+    ...routePoolsRequests(request),
     ...requestPolicyRequests(request),
     ...policyParkRequests(request),
     ...orphanRecoveryRequests(request),
