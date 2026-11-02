@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { DAGAgentSummary, DAGTaskSnapshot } from '../bridge/dagWire';
+import type { DAGAgentSummary, DAGTaskSnapshot } from '../bridge/generated/dag.gen';
 import { avatarInitials } from '../control-plane/TeamsAvatar';
 import type { ReviewModel } from './useReview';
 import { isRunSetReview, type ReviewRecovery } from '../bridge/reviewWire';

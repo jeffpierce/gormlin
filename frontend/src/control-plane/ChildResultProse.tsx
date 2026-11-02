@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { HostClient } from '../bridge/client';
-import type { DAGConversationCoordinate, DAGResultRef } from '../bridge/dagWire';
+import type { ConversationCoordinate, DAGResultRef } from '../bridge/generated/dag.gen';
 import { controlPlaneError } from './useControlPlane';
 import { useChildResultText } from './useChildResultText';
 import { GeneratedImageView } from '../shell/GeneratedImageView';
@@ -13,7 +13,7 @@ function initials(name: string): string {
 
 /** Prose is loaded explicitly from its source authority, never from event text. */
 export function ChildResultProse({ client, result, child, agentName, title, onOpenConversation }: {
-  client: HostClient; result: DAGResultRef; child: DAGConversationCoordinate; agentName: string; title: string;
+  client: HostClient; result: DAGResultRef; child: ConversationCoordinate; agentName: string; title: string;
   onOpenConversation: (id: string) => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);

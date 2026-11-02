@@ -1,4 +1,4 @@
-import type { DAGWorkerReport, DAGWorktree } from './dagWorkerWire';
+import type { DAGWorkerReport, DAGWorktree } from './generated/dag.gen';
 import type { RouteModelChoice } from './routeModelChoiceWire';
 import type { StandingAgentRefusal } from './requestPolicyWire';
 

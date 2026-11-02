@@ -70,7 +70,7 @@ func (r *Router) routeDAG(env Envelope, deps Deps, log *slog.Logger) {
 			r.replyError(env, seam.CodeDAGInvalid, "The DAG reply exceeds its read limit or could not be encoded.", log)
 			return
 		}
-		kind, payload := Outbound(KindReply, schema, env.CorrelationID, body)
+		kind, payload := OutboundWire(KindReply, schema, env.CorrelationID, body)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {

@@ -6,7 +6,7 @@ import { BoardWorkLists } from './BoardWorkLists';
 import { useBoardWork } from './useBoardWork';
 import { DAGHolds } from '../dag/DAGHolds';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
-import type { DAGTaskSnapshot } from '../bridge/dagWire';
+import type { DAGTaskSnapshot } from '../bridge/generated/dag.gen';
 import type { ControlPlane } from './useControlPlane';
 import { BoardAgentLane, boardState } from './BoardTaskLane';
 import type { BoardLaneDismissalController } from './useBoardLaneDismissal';

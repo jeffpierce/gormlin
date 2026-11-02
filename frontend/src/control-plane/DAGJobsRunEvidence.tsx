@@ -1,7 +1,7 @@
 import type { HostClient } from '../bridge/client';
 import type { ReviewOpenTarget, ReviewProposal } from '../bridge/reviewWire';
 import { isRunSetReview } from '../bridge/reviewWire';
-import type { DAGRunSnapshot, DAGTaskSnapshot } from '../bridge/dagWire';
+import type { DAGRunSnapshot, DAGTaskSnapshot } from '../bridge/generated/dag.gen';
 import { reviewFileKey, reviewManifest } from '../review/reviewManifest';
 import { DAGJobsArtifactsEvidence } from './DAGJobsArtifactsEvidence';
 import type { DAGJobsArtifactsController } from './useDAGJobsArtifacts';

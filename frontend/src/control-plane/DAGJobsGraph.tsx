@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { DAGRunSnapshot, DAGTaskSnapshot } from '../bridge/dagWire';
+import type { DAGRunSnapshot, DAGTaskSnapshot } from '../bridge/generated/dag.gen';
 import { stateFor } from '../state-vocab';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 

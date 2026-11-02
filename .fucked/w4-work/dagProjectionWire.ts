@@ -1,4 +1,4 @@
-import type { DAGAgentSummary, DAGTaskCounts, DAGLaneDismissal } from './dagWire';
+import type { DAGAgentSummary, DAGTaskCounts, DAGLaneDismissal } from './generated/dag.gen';
 
 function record(value: unknown, label: string): Record<string, unknown> {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new Error(`Malformed ${label}.`);

@@ -27,7 +27,6 @@ import type { ExpectedBinding } from './expectedBindingWire';
 import type { UsageSummaryReply as UsageSummaryPayload } from '../usage/usageWire';
 import type { BillingReportPage } from '../usage/billingWire';
 import type { UsageHistoryReply as UsageHistoryPayload } from '../usage/usageHistoryWire';
-import type { DAGHoldMutation } from './dagWire';
 import type { LiveControlReply } from './liveControlWire';
 import { SchemaPalaceIndexControl, SchemaPalaceIndexStart, SchemaPalaceIndexStatus, SchemaPalaceMemoryGet, SchemaPalaceMemoryMutate, SchemaPalaceMemoryQuery, SchemaPalaceSemanticEmbed, SchemaPalaceSemanticSearch } from './generated/palace.gen';
 export { Schema, type SchemaValue } from './schemaNames';
@@ -77,7 +76,6 @@ import type {
 import type { ConversationAttachment, StandingRoute, SurfaceEndpoint } from './conversationWire';
 import type { BrowserStatePayload } from './schemas.browser';
 import type { NativeCatalogMutationReply, NativeCatalogOffer } from './nativeCatalogWire';
-import type { DAGLogExportReceipt, DAGMutation, DAGSnapshot } from './dagWire';
 import type { ShellZoomReply, ShellZoomRequest } from './nativeZoomWire';
 export type { BrowserActor, BrowserAnswerReferencePayload, BrowserBookmarkPayload, BrowserHistoryEntryPayload, BrowserHistoryReadError, BrowserHistoryStatusPayload, BrowserHistoryWriteError, BrowserInputOwnerPayload, BrowserInputOwnerState, BrowserKeyboardShortcutPayload, BrowserNavigationOutcome, BrowserNavigationReceiptPayload, BrowserObservationPayload, BrowserSourceProgressPayload, BrowserStatePayload, BrowserTabPayload } from './schemas.browser';
 export { parseStreamDelta } from './schemas.stream-delta';
@@ -226,14 +224,10 @@ export interface BillingReportPageReply { readonly kind: 'reply'; readonly schem
 export interface ProviderTopologyReply { readonly kind: 'reply'; readonly schema_version: typeof PROVIDER_TOPOLOGY_SCHEMA; readonly correlation_id: CorrelationId; readonly payload: ProviderTopologyPayload }
 export interface NativeCatalogReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.NativeCatalog; readonly correlation_id: CorrelationId; readonly payload: NativeCatalogOffer }
 export interface NativeRefreshReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.NativeRefresh; readonly correlation_id: CorrelationId; readonly payload: NativeCatalogMutationReply }
-export interface DAGSnapshotReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.DAGSnapshot; readonly correlation_id: CorrelationId; readonly payload: DAGSnapshot }
-export interface DAGMutationReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.DAGMutation; readonly correlation_id: CorrelationId; readonly payload: DAGMutation }
-export interface DAGLogExportReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.DAGLogExported; readonly correlation_id: CorrelationId; readonly payload: DAGLogExportReceipt }
-export interface DAGHoldMutationReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.DAGHoldMutation; readonly correlation_id: CorrelationId; readonly payload: DAGHoldMutation }
 export interface WorkerControlReply { readonly kind: 'reply'; readonly schema_version: typeof Schema.LiveControlQuery | typeof Schema.LiveControlCommand | typeof Schema.LiveControlRead | typeof Schema.LiveControlHistory; readonly correlation_id: CorrelationId; readonly payload: LiveControlReply }
 export type InboundEnvelope =
   | MessageAcceptedEvent | MessageStreamEvent | MessageResultEvent | MessageErrorEvent | HostReadyEvent | StartupStatusEvent
-  | HostDiagnosticsReplyEnvelope | TranscriptLoadReply | MessageCancelReply | ShellZoomReplyEnvelope | BridgeErrorReply | BrowserStateEvent | UsageSummaryReply | UsageHistoryReplyEnvelope | BillingReportPageReply | ProviderTopologyReply | NativeCatalogReply | NativeRefreshReply | DAGSnapshotReply | DAGMutationReply | DAGLogExportReply | DAGHoldMutationReply | WorkerControlReply;
+  | HostDiagnosticsReplyEnvelope | TranscriptLoadReply | MessageCancelReply | ShellZoomReplyEnvelope | BridgeErrorReply | BrowserStateEvent | UsageSummaryReply | UsageHistoryReplyEnvelope | BillingReportPageReply | ProviderTopologyReply | NativeCatalogReply | NativeRefreshReply | WorkerControlReply;
 // Checks the envelope shape and known schema; payload fields need their own validators.
 export interface BridgeParseError {
   readonly ok: false;

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HostClient } from '../bridge/client';
 import type { ConversationCatalogEntry } from '../bridge/conversationWire';
-import type { DAGRunSummary } from '../bridge/dagWire';
+import type { DAGRunSummary } from '../bridge/generated/dag.gen';
 import type { ActiveConversationWork } from '../bridge/globalWorkRequests';
 import type { HeartbeatOccurrence, HeartbeatSchedule } from '../bridge/heartbeatWire';
 import type { JobRecord } from '../bridge/jobsWire';

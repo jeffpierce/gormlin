@@ -51,5 +51,5 @@ func (s *Store) LogWorkerReport(ctx context.Context, actor seam.LiveControlActor
 	}
 	s.log.Info("DAG worker report logged", "module", "dag", "run_id", target.RunID, "task_id", target.TaskID, "attempt_id", target.AttemptID,
 		"kind", kind, "sequence", out.Sequence, "bytes", len(text))
-	return seam.DAGWorkerReport{Sequence: out.Sequence, Kind: kind, Text: text, CreatedAt: parseTime(out.CreatedAt)}, nil
+	return seam.DAGWorkerReport{Sequence: out.Sequence, Kind: seam.DAGWorkerReportKind(kind), Text: text, CreatedAt: parseTime(out.CreatedAt)}, nil
 }

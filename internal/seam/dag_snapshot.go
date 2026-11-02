@@ -20,7 +20,7 @@ type DAGAttemptSnapshot struct {
 	NativeAbandonRetry  *DAGNativeAbandonRetryReceipt  `json:"native_abandon_retry,omitempty"`
 	AttemptID           OpaqueID                       `json:"attempt_id"`
 	Ordinal             int                            `json:"ordinal"`
-	State               string                         `json:"state"`
+	State               DAGTaskState                   `json:"state"`
 	WorkOriginID        OpaqueID                       `json:"work_origin_id"`
 	Child               ConversationCoordinate         `json:"child"`
 	ChildReceiptID      OpaqueID                       `json:"child_receipt_id"`
@@ -38,7 +38,7 @@ type DAGAttemptSnapshot struct {
 type DAGTaskSnapshot struct {
 	TaskID            OpaqueID             `json:"task_id"`
 	Spec              DAGTaskSpec          `json:"spec"`
-	State             string               `json:"state"`
+	State             DAGTaskState         `json:"state"`
 	Reason            string               `json:"reason,omitempty"`
 	CurrentAttemptID  OpaqueID             `json:"current_attempt_id,omitempty"`
 	EffectiveResultID OpaqueID             `json:"effective_result_id,omitempty"`
@@ -50,7 +50,7 @@ type DAGRunSummary struct {
 	RunID         OpaqueID               `json:"run_id"`
 	Sequence      int64                  `json:"sequence"`
 	Title         string                 `json:"title"`
-	State         string                 `json:"state"`
+	State         DAGTaskState           `json:"state"`
 	Revision      int64                  `json:"revision"`
 	Parent        ConversationCoordinate `json:"parent"`
 	CreatedAt     time.Time              `json:"created_at"`
@@ -116,7 +116,7 @@ type DAGAgentSummary struct {
 
 // DAGLaneDismissal qualifies view eviction only, never work cancellation.
 type DAGLaneDismissal struct {
-	Allowed       bool   `json:"allowed"`
-	Reason        string `json:"reason"`
-	ActivityToken string `json:"activity_token"`
+	Allowed       bool                   `json:"allowed"`
+	Reason        DAGLaneDismissalReason `json:"reason"`
+	ActivityToken string                 `json:"activity_token"`
 }

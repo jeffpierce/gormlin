@@ -1,5 +1,5 @@
 import { Fragment, useState } from 'react';
-import type { DAGHoldSnapshot, DAGRunSnapshot } from '../bridge/dagWire';
+import type { DAGHoldSnapshot, DAGRunSnapshot } from '../bridge/generated/dag.gen';
 import StatusIndicator from '../primitives/status-indicator/StatusIndicator';
 import { elapsedText, indicator, isActiveHold, taskSearchMatches } from './DAGJobsShared';
 import type { HostClient } from '../bridge/client';

@@ -32,14 +32,14 @@ type DAGHoldRequest struct {
 	Proposal *DAGHoldProposal `json:"proposal,omitempty"`
 }
 type DAGHoldRuling struct {
-	RulingID   OpaqueID   `json:"ruling_id"`
-	ReceiptID  OpaqueID   `json:"receipt_id"`
-	CommandID  OpaqueID   `json:"command_id"`
-	Action     string     `json:"action"`
-	Reply      string     `json:"reply,omitempty"`
-	ProposalID OpaqueID   `json:"proposal_id,omitempty"`
-	CreatedAt  time.Time  `json:"created_at"`
-	ReceivedAt *time.Time `json:"received_at,omitempty"`
+	RulingID   OpaqueID      `json:"ruling_id"`
+	ReceiptID  OpaqueID      `json:"receipt_id"`
+	CommandID  OpaqueID      `json:"command_id"`
+	Action     DAGHoldAction `json:"action"`
+	Reply      string        `json:"reply,omitempty"`
+	ProposalID OpaqueID      `json:"proposal_id,omitempty"`
+	CreatedAt  time.Time     `json:"created_at"`
+	ReceivedAt *time.Time    `json:"received_at,omitempty"`
 }
 type DAGHoldSnapshot struct {
 	HoldID                    OpaqueID               `json:"hold_id"`
@@ -71,14 +71,14 @@ type DAGHoldRulingCommand struct {
 	Endpoint               SurfaceEndpoint `json:"-"`
 	CommandID              OpaqueID        `json:"command_id"`
 	TraceID                OpaqueID        `json:"trace_id"`
-	ExpectedRevision       int64           `json:"expected_revision"`
-	ExpectedConfigRevision uint64          `json:"expected_config_revision"`
+	ExpectedRevision       int64           `json:"expected_revision,omitempty"`
+	ExpectedConfigRevision uint64          `json:"expected_config_revision,omitempty"`
 	RunID                  OpaqueID        `json:"run_id"`
 	TaskID                 OpaqueID        `json:"task_id"`
 	ExpectedAttemptID      OpaqueID        `json:"expected_attempt_id"`
 	HoldID                 OpaqueID        `json:"hold_id"`
 	ExpectedHoldGeneration int64           `json:"expected_hold_generation"`
-	Action                 string          `json:"action"`
+	Action                 DAGHoldAction   `json:"action"`
 	Reply                  string          `json:"reply,omitempty"`
 	ProposalID             OpaqueID        `json:"proposal_id,omitempty"`
 }

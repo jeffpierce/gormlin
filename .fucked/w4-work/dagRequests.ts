@@ -1,12 +1,8 @@
-import { parseDAGAgents, parseTaskCounts } from './dagProjectionWire';
-import { parseDAGWorkerReports, parseDAGWorktree } from './dagWorkerWire';
-import { parseDAGWorkspace } from './dagWorkspaceWire';
+import { parseDAGAgents, parseTaskCounts } from './generated/dag.gen';
+import { parseDAGWorkerReports, parseDAGWorktree } from './generated/dag.gen';
+import { parseDAGWorkspace } from './generated/dag.gen';
 import { Schema } from './schemas';
-import type {
-  DAGAttemptSnapshot, DAGBindingIntent, DAGClient, DAGConversationCoordinate, DAGCreateCommand, DAGDependencyRef,
-  DAGHoldMutation, DAGHoldProposal, DAGHoldRuling, DAGHoldRulingCommand, DAGHoldSnapshot, DAGLogEntry, DAGMutation,
-  DAGLogExportCommand, DAGLogExportReceipt, DAGNativeAbandonRetryReceipt, DAGOrdinaryOrphanRetryReceipt, DAGQuery, DAGResultRef, DAGResultSource, DAGRouteModelChoice, DAGRunSnapshot, DAGRunSummary, DAGSnapshot, DAGTaskCommand, DAGTaskSnapshot, DAGTaskSpec, DAGTaskState,
-} from './dagWire';
+import type { DAGAttemptSnapshot, WorkBindingIntent, DAGClient, ConversationCoordinate, DAGCreateCommand, DAGDependencyRef, DAGHoldMutation, DAGHoldProposal, DAGHoldRuling, DAGHoldRulingCommand, DAGHoldSnapshot, DAGLogEntry, DAGMutation, DAGLogExportCommand, DAGLogExportReceipt, DAGNativeAbandonRetryReceipt, DAGOrdinaryOrphanRetryReceipt, DAGQuery, DAGResultRef, ChildResultSource, RouteModelCoordinate, DAGRunSnapshot, DAGRunSummary, DAGSnapshot, DAGTaskCommand, DAGTaskSnapshot, DAGTaskSpec, DAGTaskState } from './generated/dag.gen';
 
 type JsonObject = Record<string, unknown>;
 type Request = (kind: string, schema: string, payload: JsonObject, replies: readonly string[], deadlineMs?: number) => Promise<unknown>;

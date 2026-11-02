@@ -1,4 +1,4 @@
-import type { DAGHoldSnapshot } from '../bridge/dagWire';
+import type { DAGHoldSnapshot } from '../bridge/generated/dag.gen';
 
 export interface GlobalRulingObservation {
   readonly observedHolds: readonly DAGHoldSnapshot[];

@@ -54,7 +54,7 @@ func (r *Router) routeDAGLogExport(env Envelope, deps Deps, log *slog.Logger) {
 		log.Info("DAG log export replied", "receipt", true, "command_id", receipt.CommandID, "run_id", receipt.RunID,
 			"run_revision", receipt.RunRevision, "receipt_id", receipt.ReceiptID, "digest", receipt.Digest,
 			"duration_ms", time.Since(started).Milliseconds())
-		kind, payload := Outbound(KindReply, seam.DAGLogExportedSchema, env.CorrelationID, receipt)
+		kind, payload := OutboundWire(KindReply, seam.DAGLogExportedSchema, env.CorrelationID, receipt)
 		r.post(kind, payload, env.CorrelationID)
 	})
 	if !ok {

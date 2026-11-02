@@ -16,7 +16,7 @@ import { computerUseRequests } from './computerUseRequests';
 import { conversationModelChoiceRequests } from './conversationModelChoiceRequests';
 import { conversationWorkspaceRequests } from './conversationWorkspaceClient';
 import { credentialDiscoveryRequests } from './credentialDiscoveryRequests';
-import { dagRequests } from './dagRequests';
+import { dagRequests } from './dagClient';
 import { globalWorkRequests } from './globalWorkRequests';
 import { heartbeatRequests } from './heartbeatRequests';
 import { hostDiagnosticsRequests } from './hostDiagnosticsRequests';
