@@ -58,4 +58,5 @@ void CEF_CALLBACK shim_app_on_before_command_line_processing(
     shim_set_str(&sw, wide, n);
     command_line->append_switch(command_line, &sw);
   }
+  shim_apply_callhome_switches(command_line);
 }

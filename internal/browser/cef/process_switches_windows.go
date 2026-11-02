@@ -18,5 +18,5 @@ func processSwitches() string {
 	for i := 0; i < n; i++ {
 		names = append(names, C.GoString(C.shim_process_switch_name(C.int(i))))
 	}
-	return strings.Join(names, ",")
+	return strings.Join(names, ",") + " ; no-call-home: " + callhomeSwitches()
 }

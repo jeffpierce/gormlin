@@ -1,0 +1,111 @@
+//go:build windows || darwin || linux
+
+#include "shim_internal.h"
+#include "shim_process_switches.h"
+
+/* The one list of switches that keeps the bundled Chromium from making any
+ * network request of its own. Every OS appends it from its
+ * on_before_command_line_processing, to every CEF process, and the host names
+ * it in the cef.host.start receipt (process_switches). Ship blocker 2026-11-02:
+ * only requests a page, the operator or an agent started may leave the machine.
+ *
+ * Each entry says which Chromium subsystem it silences; a switch with no
+ * measured effect does not belong here (tools/cef/callhome.sh measures). */
+typedef struct {
+  const char* name;
+  const char* value; /* NULL for a bare switch */
+} callhome_switch_t;
+
+static const callhome_switch_t k_callhome_switches[] = {
+    /* Component updater: update.googleapis.com polls and edgedl downloads
+     * (CRLSet, Safe Browsing lists, Widevine, MEI preload, hints...). */
+    {"disable-component-update", NULL},
+    /* disable-component-update does not stop update checks: the configurator's
+     * EnabledComponentUpdates() always returns true. Point the update URL at a
+     * URL no HTTP stack can fetch and push the first check out a year. */
+    {"component-updater", "url-source=gormlin-blocked://none,initial-delay=31536000"},
+    /* Umbrella for background fetchers (component updater, Safe Browsing
+     * updates, network time, ...). */
+    {"disable-background-networking", NULL},
+    {"disable-domain-reliability", NULL},
+    {"disable-sync", NULL},
+    {"disable-client-side-phishing-detection", NULL},
+    /* Metrics are never uploaded; this keeps them from being queued. */
+    {"metrics-recording-only", NULL},
+    /* No <a ping> / hyperlink auditing beacons. */
+    {"no-pings", NULL},
+    {"safebrowsing-disable-auto-update", NULL},
+    {"disable-features",
+     "OptimizationHints,OptimizationGuideModelDownloading,"
+     "OptimizationHintsFetching,Translate,TranslateRankerQuery,"
+     "TranslateRankerEnforcement,MediaRouter,"
+     "NetworkTimeServiceQuerying,AutofillServerCommunication,"
+     /* www.google.com/async/folae?udm=50: Google AI Mode eligibility,
+      * AimEligibilityService, sent at startup per profile. */
+     "AimEnabled,AimServerRequestOnStartupEnabled,AimServerEligibilityEnabled,"
+     /* Speculative preconnect to the default search engine. */
+     "PreconnectToSearch"},
+};
+enum {
+  k_callhome_switch_count =
+      (int)(sizeof(k_callhome_switches) / sizeof(k_callhome_switches[0]))
+};
+
+int shim_callhome_switch_count(void) { return k_callhome_switch_count; }
+
+/* "name" or "name=value". */
+int shim_callhome_switch_text(int i, char* out, int cap) {
+  int n = 0;
+  const char* p;
+  if (i < 0 || i >= k_callhome_switch_count || out == NULL || cap < 1) return 0;
+  for (p = k_callhome_switches[i].name; *p != '\0' && n < cap - 1; p++) out[n++] = *p;
+  if (k_callhome_switches[i].value != NULL && n < cap - 1) {
+    out[n++] = '=';
+    for (p = k_callhome_switches[i].value; *p != '\0' && n < cap - 1; p++) out[n++] = *p;
+  }
+  out[n] = '\0';
+  return n;
+}
+
+static int widen(const char* s, unsigned short* wide, int cap) {
+  int n = 0;
+  for (; *s != 0 && n < cap - 1; s++) wide[n++] = (unsigned short)(unsigned char)*s;
+  return n;
+}
+
+/* Chromium and CEF already put values on some switches (CEF carries its own
+ * disable-features list). append_switch_with_value replaces the old value, and
+ * replacing that list crashes browser creation (observed: 0xc0000005 in
+ * create_content_hwnd on CEF 156), so the old value is kept and ours appended. */
+static int widen_existing(struct _cef_command_line_t* command_line,
+                          const cef_string_t* name, unsigned short* wide, int cap) {
+  int n = 0;
+  size_t j;
+  cef_string_userfree_t cur;
+  if (command_line->get_switch_value == NULL) return 0;
+  cur = command_line->get_switch_value(command_line, name);
+  if (cur == NULL) return 0;
+  for (j = 0; j < cur->length && n < cap - 2; j++) wide[n++] = cur->str[j];
+  if (n > 0) wide[n++] = ',';
+  if (p_cef_string_userfree_utf16_free != NULL) p_cef_string_userfree_utf16_free(cur);
+  return n;
+}
+
+void shim_apply_callhome_switches(struct _cef_command_line_t* command_line) {
+  int i;
+  if (command_line == NULL) return;
+  for (i = 0; i < k_callhome_switch_count; i++) {
+    unsigned short wn[64], wv[1024];
+    cef_string_t sw, value;
+    int n = widen(k_callhome_switches[i].name, wn, 64);
+    shim_set_str(&sw, wn, n);
+    if (k_callhome_switches[i].value == NULL) {
+      command_line->append_switch(command_line, &sw);
+    } else {
+      int m = widen_existing(command_line, &sw, wv, 512);
+      m += widen(k_callhome_switches[i].value, wv + m, 1024 - m);
+      shim_set_str(&value, wv, m);
+      command_line->append_switch_with_value(command_line, &sw, &value);
+    }
+  }
+}

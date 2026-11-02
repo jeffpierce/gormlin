@@ -146,7 +146,8 @@ func Start(ctx context.Context, opts Options) (*Host, error) {
 			"thread_id", h.threadID, "content_cache_path", opts.CachePath,
 			"shell_cache_path", opts.ShellCachePath,
 			"remote_debugging_port", 0, "window_owner", "cef_views",
-			"profile_store", profileStore.Store, "profile_store_cause", profileStore.Cause)
+			"profile_store", profileStore.Store, "profile_store_cause", profileStore.Cause,
+			"process_switches", callhomeSwitches())
 		ready <- ctx.Err()
 	})
 	if err != nil {
