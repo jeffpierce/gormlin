@@ -70,7 +70,7 @@ try {
     $manifest = [ordered]@{
         schema = 2; platform = 'windows-x64'; version = $Version; buildVersion = $BuildVersion
         cefBuild = $cefBuild; cefVersion = $pin.cefVersion; chromiumVersion = $pin.chromiumVersion
-        cefApiVersion = $pin.apiVersion; qualification = $pin.qualification.status; files = $files
+        cefApiVersion = $pin.apiVersion; files = $files
     }
     [IO.File]::WriteAllText((Join-Path $payload 'runtime-manifest.json'), ($manifest | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
     $archive = Join-Path $output "gormlin-$Version-windows-x64.zip"

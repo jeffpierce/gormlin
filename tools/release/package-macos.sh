@@ -213,9 +213,9 @@ codesign --verify --deep --strict "$unpacked"
     printf 'Packaged CEF credits bytes do not match the supplied distribution source.\n' >&2
     exit 1
 }
-printf '{\n  "version": "%s",\n  "buildVersion": "%s",\n  "platform": "macos-arm64",\n  "artifact": "%s",\n  "sha256": "%s",\n  "cefArtifact": "%s",\n  "cefVersion": "%s",\n  "chromiumVersion": "%s",\n  "cefApiVersion": %s,\n  "minimumOS": "%s",\n  "qualification": "%s",\n  "licenses": [\n    {"path": "LICENSE.txt", "sha256": "%s", "bytes": %s},\n    {"path": "licenses/cef/LICENSE.txt", "sha256": "%s", "bytes": %s},\n    {"path": "licenses/cef/CREDITS.html", "sha256": "%s", "bytes": %s}\n  ]\n}\n' \
+printf '{\n  "version": "%s",\n  "buildVersion": "%s",\n  "platform": "macos-arm64",\n  "artifact": "%s",\n  "sha256": "%s",\n  "cefArtifact": "%s",\n  "cefVersion": "%s",\n  "chromiumVersion": "%s",\n  "cefApiVersion": %s,\n  "minimumOS": "%s",\n  "licenses": [\n    {"path": "LICENSE.txt", "sha256": "%s", "bytes": %s},\n    {"path": "licenses/cef/LICENSE.txt", "sha256": "%s", "bytes": %s},\n    {"path": "licenses/cef/CREDITS.html", "sha256": "%s", "bytes": %s}\n  ]\n}\n' \
     "$version" "$bundle_build" "Gormlin-$version-macos-arm64.zip" "$digest" "$cef_artifact" "$cef_version" "$chromium_version" \
-    "$cef_api_version" "$minimum_macos" "$(pin qualification.status)" \
+    "$cef_api_version" "$minimum_macos" \
     "$app_license_sha" "$app_license_bytes" "$cef_license_sha" "$cef_license_bytes" \
     "$cef_credits_sha" "$cef_credits_bytes" > "$stage/manifest.json"
 rm -rf -- "$stage/verify"
