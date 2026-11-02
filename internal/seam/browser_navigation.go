@@ -37,6 +37,7 @@ type BrowserNavigationReceipt struct {
 	ExpectedDocumentRevision uint64             `json:"expected_document_revision"`
 	Outcome                  string             `json:"outcome"`
 	ErrorCode                string             `json:"error_code,omitempty"`
+	Error                    string             `json:"error,omitempty"`
 	EffectStarted            bool               `json:"effect_started"`
 	Completion               string             `json:"completion"`
 	Association              string             `json:"association"`

@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/egress"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -65,6 +66,8 @@ func (s *Server) StartOn(ln net.Listener) Listening {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	address := ln.Addr().String()
+	// The port is Gormlin's own: agent egress must never reach it.
+	unregisterPort := egress.RegisterListener(ln.Addr())
 	s.setBound(address)
 	log := s.log().With("address", address)
 	go func() {
@@ -76,6 +79,7 @@ func (s *Server) StartOn(ln net.Listener) Listening {
 		"role", s.opts.Role, "loopback", seam.FaceListenIsLoopback(address), "allow_remote", s.opts.AllowRemote)
 	var once bool
 	return Listening{Address: address, Stop: func() {
+		unregisterPort()
 		ctx, cancel := context.WithTimeout(context.Background(), bindShutdownTimeout)
 		defer cancel()
 		if shutdownErr := srv.Shutdown(ctx); shutdownErr != nil {

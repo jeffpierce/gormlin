@@ -17,7 +17,17 @@ func (b *browserWiring) newToolTab(ctx context.Context, url string) browsertools
 		Action: "new_tab", RequestedURL: url, Outcome: "effect_interrupted",
 		Completion: "not_confirmed", Association: "not_correlated",
 	}
-	tabID, err := b.createTab(ctx, url, false)
+	var tabID string
+	var err error
+	if url != "" {
+		if egressErr := b.checkAgentDestination(ctx, url); egressErr != nil {
+			err = egressErr
+			r.ErrorCode = egressErrorCode(egressErr)
+		}
+	}
+	if err == nil {
+		tabID, err = b.createTab(ctx, url, false)
+	}
 	b.mu.Lock()
 	r.TargetID, r.Generation, r.ActiveTabID = b.targetID, b.generation, b.activeTabID
 	if err == nil {
@@ -31,7 +41,10 @@ func (b *browserWiring) newToolTab(ctx context.Context, url string) browsertools
 	}
 	b.mu.Unlock()
 	if err != nil {
-		r.ErrorCode, r.Error = "tab_create_failed", err.Error()
+		if r.ErrorCode == "" {
+			r.ErrorCode = "tab_create_failed"
+		}
+		r.Error = err.Error()
 	}
 	b.log.Info("browser tool tab creation", "module", "browser", "receipt", true,
 		"operation_id", r.OperationID, "parent_operation_id", r.ParentOperationID,
