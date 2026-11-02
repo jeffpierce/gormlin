@@ -146,3 +146,13 @@ url:String(location.href).slice(0,4096),title:String(document.title).slice(0,512
 	return browsertools.TargetReadback{Context: executionContext, URL: result.URL, Title: result.Title,
 		Value: result.Value, Truncated: result.Truncated, ObservedAt: time.Now().UTC().Format(time.RFC3339Nano)}, nil
 }
+
+// Evaluate and SelectOption are the agent page-script port (browser tool
+// evaluate / select_option). They run in the active tab's main frame.
+func (d cefDOM) Evaluate(ctx context.Context, script string) (dom.Evaluation, error) {
+	return dom.NativeEvaluate(ctx, d.hostAdapter.nativeRead, script)
+}
+
+func (d cefDOM) SelectOption(ctx context.Context, selector, optionText, optionValue, matchMode string) (dom.OptionSelection, error) {
+	return dom.NativeSelectOption(ctx, d.hostAdapter.nativeRead, selector, optionText, optionValue, matchMode)
+}

@@ -19,6 +19,7 @@ const EVENTS: readonly { kind: AlertEventKind; label: string }[] = [
   { kind: 'dag:task_failed', label: 'A task failed' },
   { kind: 'dag:completed', label: 'A job finished' },
   { kind: 'tokens:budget', label: 'A conversation reached 80% or 100% of its token budget' },
+  { kind: 'agent:notify', label: 'An agent sent you a notice' },
 ];
 const CHANNELS: readonly { key: AlertChannel; label: string }[] = [
   { key: 'in_app', label: 'In-app' }, { key: 'badge', label: 'Badge' }, { key: 'os_toast', label: 'OS toast' }, { key: 'discord', label: 'Discord' },

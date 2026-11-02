@@ -18,7 +18,7 @@ func HostContextInstructions(req seam.DispatchRequest) string {
 		control = HostGoalControlInstructions()
 	}
 	return strings.TrimSpace(strings.Join([]string{preparation, contextPreparationNoEffectInstructions(req), contextCheckpointInstructions(req), PermissionTierInstructions(req.PermissionTier), control,
-		req.GoalInstructions, RelatedGoalContextInstructions(req.RelatedGoalContext), media}, "\n\n"))
+		req.GoalInstructions, RelatedGoalContextInstructions(req.RelatedGoalContext), media, req.SkillsIndex}, "\n\n"))
 }
 
 // PermissionTierInstructions states the host-tool boundary without implying

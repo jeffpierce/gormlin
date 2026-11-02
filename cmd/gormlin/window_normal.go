@@ -199,7 +199,7 @@ func (w *windowStartup) composeNormal(ctx context.Context, d windowDeps) (_ *win
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	w.registerConversationTools(d, authority, goalHost, teamsInventory, palace, teamsHost)
+	w.registerConversationTools(d, authority, goalHost, teamsInventory, palace, teamsHost, toastDelivery.store)
 	dagStore, producerFactory, err := w.composeDAGStore(d, authority.IsOperatorWaiting, authority.ResolveWorkspaceSelection)
 	if err != nil {
 		return nil, err

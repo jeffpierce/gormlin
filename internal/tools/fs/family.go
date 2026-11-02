@@ -59,7 +59,7 @@ func FamilyDefinition() tools.ToolDefinition {
 }
 
 const fsDescription = "Filesystem actions; relative paths use the workspace root. " +
-	"read: path; offset (default 0) and limit (default 2000) count lines; hash is SHA-256 hex of the whole file's bytes. Text files up to 10 MiB only. " +
+	"read: path; offset (default 0) and limit (default 2000) count lines; hash is SHA-256 hex of the whole file's bytes. Text files up to 10 MiB, and the text of PDF files (optional pages such as 3 or 2-5; scanned PDFs without a text layer are refused). " +
 	"write: path, content; default replaces or creates, overwrite:false creates only and refuses an existing file. append:true appends or creates; append cannot combine with hash or overwrite. hash guards replacement of existing content. Missing parents are created. " +
 	"edit: path, required current SHA-256 hash from read/write, edits[] of search and optional replace (omission deletes). Edits run in order; each search must match exactly once. A missing or repeated search reports its edit number and writes nothing; the file is written once after all matches succeed. " +
 	"list: required glob pattern, optional directory (default workspace root), limit (default 100); traverses subdirectories, basename patterns match at any depth, and {a,b} expands comma-separated alternatives. Supports * and ? within one path segment and ** across subdirectories; sorts newest first and has no cursor. Use a narrower pattern or higher limit for more results. " +
@@ -72,6 +72,7 @@ const fsSchema = `{
     "action":{"type":"string","enum":["read","write","edit","list","search","delete","move"],"description":"Choose one action; only its own parameters are accepted."},
     "path":{"type":"string","description":"Required for read, write, edit, delete; relative to workspace root."},
     "offset":{"type":"number","description":"Read only: zero-based starting line; default 0."},
+    "pages":{"type":"string","description":"Read only, PDF files: 1-based page or range such as 3 or 2-5; default all pages."},
     "limit":{"type":"number","description":"Read lines default 2000; list files default 100; search matches default 50. Nonpositive means no result cap."},
     "content":{"type":"string","description":"Write only: replacement or appended text; defaults to empty string."},
     "append":{"type":"boolean","description":"Write only: append or create; default false; cannot combine with hash or overwrite."},

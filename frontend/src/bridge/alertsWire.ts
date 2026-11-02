@@ -1,11 +1,11 @@
 import type { RequestTarget, RequestLimitRule, RequestPolicySummary, TimeLimitRule, TimePolicySummary, MoneyLimitRule, MoneyPolicySummary } from './requestPolicyWire';
 
-export type AlertEventKind = 'dag:task_holding' | 'tokens:ceiling_reached' | 'dag:task_failed' | 'dag:completed' | 'tokens:budget';
+export type AlertEventKind = 'dag:task_holding' | 'tokens:ceiling_reached' | 'dag:task_failed' | 'dag:completed' | 'tokens:budget' | 'agent:notify';
 export type AlertChannel = 'in_app' | 'badge' | 'os_toast' | 'discord';
 export interface AlertPreference { readonly event_kind: AlertEventKind; readonly channel: AlertChannel; readonly enabled: boolean }
 export interface AlertChannelCapability { readonly channel: AlertChannel; readonly supported: boolean; readonly reason: string; readonly degraded?: boolean }
 export interface AlertDeliveryReceipt { readonly state: 'pending' | 'sending' | 'delivered' | 'failed' | 'interrupted' | 'skipped_startup' | 'skipped_disabled'; readonly observed_at?: string; readonly reason?: string }
-export interface AlertEvent { readonly hold_id?: string; readonly hold_generation?: number; readonly policy_park_id?: string; readonly operation_id?: string; readonly conversation_id?: string; readonly id: string; readonly event_kind: AlertEventKind; readonly source: string; readonly run_id?: string; readonly task_id?: string; readonly attempt_id?: string; readonly reason?: string; readonly observed_at: string; readonly discord_delivery?: AlertDeliveryReceipt }
+export interface AlertEvent { readonly hold_id?: string; readonly hold_generation?: number; readonly policy_park_id?: string; readonly operation_id?: string; readonly conversation_id?: string; readonly id: string; readonly event_kind: AlertEventKind; readonly source: string; readonly run_id?: string; readonly task_id?: string; readonly attempt_id?: string; readonly reason?: string; readonly title?: string; readonly observed_at: string; readonly discord_delivery?: AlertDeliveryReceipt }
 export interface AlertMoneyCeiling { readonly rule: MoneyLimitRule; readonly summary?: MoneyPolicySummary; readonly reason?: string }
 export interface AlertCeiling { readonly target: RequestTarget; readonly rule?: RequestLimitRule; readonly summary?: RequestPolicySummary; readonly time_rule?: TimeLimitRule; readonly time_summary?: TimePolicySummary; readonly time_reason?: string; readonly money_ceilings?: readonly AlertMoneyCeiling[]; readonly money_rule?: MoneyLimitRule; readonly money_summary?: MoneyPolicySummary; readonly money_reason?: string; readonly reason?: string }
 export interface AlertBadge { readonly waiting_count: number; readonly ceiling_stopped: boolean; readonly observed: boolean; readonly reason?: string }

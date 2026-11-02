@@ -115,7 +115,7 @@ func (a *Authority) reconstructPolicyRequest(ctx context.Context, job *dispatchJ
 		AgentDefinition: job.agentDefinition, RequestSettings: settings, MaxTokens: settings.MaxTokens,
 		Temperature: settings.Temperature, ReasoningEffort: settings.Effort, WorkspaceRoot: job.op.workspaceRoot,
 		PermissionTier:   job.op.permissionTier,
-		GoalInstructions: acceptedGoalInstructions(job.op.goalExecution), RelatedGoalContext: cloneRelatedGoalContexts(job.op.relatedGoalContext),
+		GoalInstructions: acceptedGoalInstructions(job.op.goalExecution), SkillsIndex: skillsIndex(job.skills), RelatedGoalContext: cloneRelatedGoalContexts(job.op.relatedGoalContext),
 		HostGoalControlEvents: job.op.goalControlEvents, HostGoalControlHistory: goalHistory}
 	if err = a.renewPolicyRuntime(ctx, job, &req); err != nil {
 		return zero, err

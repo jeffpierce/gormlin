@@ -17,9 +17,12 @@ const (
 	// AlertSessionBudget warns that a conversation used 80% or 100% of the
 	// session token budget. It never holds or stops a turn.
 	AlertSessionBudget AlertEventKind = "tokens:budget"
+	// AlertAgentNotify is a notice an agent sent through its notify tool: Title
+	// and Reason carry the agent's own words.
+	AlertAgentNotify AlertEventKind = "agent:notify"
 )
 
-var AlertEventKinds = []AlertEventKind{AlertTaskHolding, AlertCeilingReached, AlertTaskFailed, AlertDAGComplete, AlertSessionBudget}
+var AlertEventKinds = []AlertEventKind{AlertTaskHolding, AlertCeilingReached, AlertTaskFailed, AlertDAGComplete, AlertSessionBudget, AlertAgentNotify}
 
 type AlertChannel string
 
@@ -58,6 +61,7 @@ type AlertEvent struct {
 	OperationID     string                `json:"operation_id,omitempty"`
 	ConversationID  string                `json:"conversation_id,omitempty"`
 	Reason          string                `json:"reason,omitempty"`
+	Title           string                `json:"title,omitempty"`
 	ObservedAt      string                `json:"observed_at"`
 	DiscordDelivery *AlertDeliveryReceipt `json:"discord_delivery,omitempty"`
 }

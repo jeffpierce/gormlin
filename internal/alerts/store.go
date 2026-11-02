@@ -49,7 +49,7 @@ func defaultEnabled(kind seam.AlertEventKind, channel seam.AlertChannel) bool {
 		return true
 	}
 	if channel == seam.AlertOSToast {
-		return kind == seam.AlertTaskHolding || kind == seam.AlertCeilingReached || kind == seam.AlertSessionBudget
+		return kind == seam.AlertTaskHolding || kind == seam.AlertCeilingReached || kind == seam.AlertSessionBudget || kind == seam.AlertAgentNotify
 	}
 	return kind == seam.AlertTaskHolding || kind == seam.AlertCeilingReached || kind == seam.AlertTaskFailed || kind == seam.AlertDAGComplete
 }

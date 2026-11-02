@@ -155,6 +155,7 @@ func (a *Authority) runDispatch(job *dispatchJob) {
 	}
 	req := seam.DispatchRequest{Command: providerCommand, History: history, WorkingTurns: workingTurns,
 		GoalInstructions:      acceptedGoalInstructions(op.goalExecution),
+		SkillsIndex:           skillsIndex(job.skills),
 		RelatedGoalContext:    cloneRelatedGoalContexts(op.relatedGoalContext),
 		HostGoalControlEvents: op.goalControlEvents, HostGoalControlHistory: goalControlHistory,
 		Binding: binding, RouteModel: seam.CloneRouteModelCoordinate(job.routeModel), Credential: handle, StreamID: streamID, Continuation: control,

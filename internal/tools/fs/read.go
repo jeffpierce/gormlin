@@ -1,6 +1,7 @@
 package fs
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -103,6 +104,24 @@ func Read(ctx context.Context, params map[string]interface{}) (it.ToolResult, er
 			"cause", "utf16_bom", "encoding", encoding, "size_bytes", len(data), "receipt", true)
 		data = decoded
 	}
+	fileHash := sha256Hex(data)
+	pages, err := pagesParam(params)
+	if err != nil {
+		return it.ToolResult{}, err
+	}
+	if bytes.HasPrefix(data, []byte("%PDF-")) {
+		pdfText, pageCount, pdfErr := readPDFText(data, pages)
+		if pdfErr != nil {
+			slog.Default().WarnContext(ctx, "fs read refused PDF", "module", fsModule, "action", "read",
+				"operation_id", string(it.ExecutionContextFrom(ctx).OperationID), "size_bytes", len(data), "pages", pageCount, "cause", pdfErr, "receipt", true)
+			return it.ToolResult{}, newToolError(CodeBinary, pdfRefusal(rawPath, pdfErr), pdfErr)
+		}
+		slog.Default().InfoContext(ctx, "fs read extracted PDF text", "module", fsModule, "action", "read",
+			"operation_id", string(it.ExecutionContextFrom(ctx).OperationID), "size_bytes", len(data), "pages", pageCount, "text_bytes", len(pdfText), "receipt", true)
+		data = []byte(pdfText)
+	} else if pages != "" {
+		return it.ToolResult{}, newToolError(CodePath, "the pages parameter applies to PDF files only", nil)
+	}
 	if kind, cause, binary := detectBinary(path, data); binary {
 		op := it.ExecutionContextFrom(ctx).OperationID
 		slog.Default().InfoContext(ctx, "fs read refused binary", "module", fsModule, "operation_id", string(op),
@@ -145,6 +164,6 @@ func Read(ctx context.Context, params map[string]interface{}) (it.ToolResult, er
 	slog.Default().InfoContext(ctx, "fs read completed", "module", fsModule, "action", "read", "path", path, "lines_returned", len(lines), "total_lines", fullLineCount, "truncated", truncated, "receipt", true)
 	return jsonResult(map[string]interface{}{
 		"path": rawPath, "content": content, "total_lines": fullLineCount,
-		"lines_returned": len(lines), "truncated": truncated, "hash": sha256Hex(data),
+		"lines_returned": len(lines), "truncated": truncated, "hash": fileHash,
 	})
 }
