@@ -1,10 +1,6 @@
 // The operator's security position as the host sends and accepts it
 // (internal/seam/security_config.go). Tools are allowed by default; a rule
 // exists to deny, to ask, or to record an "always allow".
-export const PERMISSION = {
-  grants: 'gormlin.permission.grants.v1',
-  revoke: 'gormlin.permission.revoke.v1',
-} as const;
 
 export type PermissionLevel = 'ask' | 'always_allow' | 'deny';
 export type SandboxMode = 'os' | 'container';
@@ -21,15 +17,6 @@ export interface SecurityConfig {
   readonly permissions: readonly PermissionRule[];
   readonly sandboxes: readonly AgentSandbox[];
   readonly egress: readonly AgentEgress[];
-}
-/** One in-memory "Allow for this conversation" grant; it ends when Gormlin stops. */
-export interface PermissionGrant {
-  readonly id: string; readonly conversation_id: string; readonly agent: string;
-  readonly subject: string; readonly scope: string; readonly granted_at: string;
-}
-export interface PermissionGrantsClient {
-  readonly permissionGrants: () => Promise<readonly PermissionGrant[]>;
-  readonly revokePermissionGrant: (grantId: string) => Promise<readonly PermissionGrant[]>;
 }
 
 type Row = Record<string, unknown>;
@@ -87,11 +74,3 @@ export function parseMCPSandbox(value: unknown, label: string): MCPSandbox | und
   return { mode: oneOf(r.mode, ['os', 'container'] as const, `${label}.mode`), ...(r.image === undefined ? {} : { image: text(r.image, `${label}.image`) }) };
 }
 
-export function parseGrants(value: unknown): readonly PermissionGrant[] {
-  const payload = row(value, 'permission grants');
-  return list(payload.grants, 'permission grants').map((item, i) => {
-    const label = `permission grants[${i}]`; const r = row(item, label);
-    return { id: text(r.id, `${label}.id`), conversation_id: text(r.conversation_id, `${label}.conversation_id`), agent: text(r.agent, `${label}.agent`),
-      subject: text(r.subject, `${label}.subject`), scope: text(r.scope, `${label}.scope`), granted_at: text(r.granted_at, `${label}.granted_at`) };
-  });
-}

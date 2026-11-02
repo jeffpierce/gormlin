@@ -6,7 +6,7 @@ import type { ConversationJournal } from './useConversationJournal';
 import { typedErrorOf, typedErrorRow } from './transcriptModel';
 import { restoredBindingHold } from './conversationBindingSelection';
 import { expectedBindingOf } from '../bridge/expectedBindingOf';
-import type { BrowserAnswerPrimePreparation, BrowserAnswerPrimeState } from '../browser/browserAnswerPrimeWire';
+import type { BrowserAnswerPrimePreparation, BrowserAnswerPrimeState } from '../bridge/generated/browserAnswerPrime.gen';
 import { mergeNoticeHistory, noticeFromRow } from './conversationNotices';
 
 type Announce = (level: 'polite' | 'assertive', text: string) => void;

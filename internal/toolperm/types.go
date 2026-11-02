@@ -88,14 +88,7 @@ func SubjectChain(family, action, mcpServer, mcpTool string) []string {
 }
 
 // Grant is one live conversation grant.
-type Grant struct {
-	ID             string `json:"id"`
-	ConversationID string `json:"conversation_id"`
-	Agent          string `json:"agent"`
-	Subject        string `json:"subject"`
-	Scope          string `json:"scope"`
-	GrantedAt      string `json:"granted_at"`
-}
+type Grant = seam.PermissionGrant
 
 func agentOrStar(agent string) string {
 	if strings.TrimSpace(agent) == "" {

@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { webmcpFailure, type WebMCPClient, type WebMCPState } from '../bridge/webmcpWire';
+import { webmcpFailure, type WebMCPClient } from '../bridge/webmcpClient';
+import type { WebMCPState } from '../bridge/generated/webmcp.gen';
 
 const POLL_MS = 2000;
 const HOST_ABSENT = 'ERR-ROUTE-UNAVAILABLE';

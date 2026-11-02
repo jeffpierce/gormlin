@@ -1,6 +1,6 @@
 import { useCallback, useRef, type MutableRefObject } from 'react';
 import type { HostClient, HostReady } from '../bridge/client';
-import type { ImageImportReply } from '../bridge/imageImportWire';
+import type { ImageImportReply } from '../bridge/generated/imageImport.gen';
 import type { BrowserViewState } from '../browser/browserControl';
 import type { ConversationController } from './conversationControllerState';
 import type { ComposerImage, ImageChooserCapture } from './composerTypes';

@@ -51,11 +51,11 @@ function isClipboardLabel(label: string): boolean {
 }
 
 async function releaseUnperformedClipboard(client: HostClient, command: ContextMenuCommand,
-  label: string, cause: string): Promise<void> {
+  label: string): Promise<void> {
   if (!isClipboardLabel(label)) return;
   try {
     await client.clipboardResult({ request_id: requestID(command.token, command.index),
-      action: 'copy_text', outcome: 'failed', cause });
+      action: 'copy_text', outcome: 'failed', cause: 'clipboard_write_failed' });
   } catch { /* the command receipt below retains why the action could not run */ }
 }
 
@@ -225,14 +225,14 @@ export function useShellContextMenu(client: HostClient, options: ShellContextMen
           visibility: document.visibilityState } }).catch(() => undefined);
       if (target === null) {
         const label = typeof event.payload.item_label === 'string' ? event.payload.item_label : 'not reported';
-        void releaseUnperformedClipboard(client, command, label, 'stale_command_target');
+        void releaseUnperformedClipboard(client, command, label);
         report(client, command, label, false, 'stale_command_target');
         return;
       }
       const label = target.labels[command.index];
       if (label === undefined) {
         const reportedLabel = typeof event.payload.item_label === 'string' ? event.payload.item_label : 'not reported';
-        void releaseUnperformedClipboard(client, command, reportedLabel, 'menu_item_index_unavailable');
+        void releaseUnperformedClipboard(client, command, reportedLabel);
         report(client, command, reportedLabel, false, 'menu_item_index_unavailable');
         return;
       }

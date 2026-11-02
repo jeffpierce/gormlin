@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
-import { webmcpFailure, type WebMCPActiveTab, type WebMCPGrantView } from '../bridge/webmcpWire';
+import { webmcpFailure } from '../bridge/webmcpClient';
+import type { WebMCPActiveTab, WebMCPGrantView } from '../bridge/generated/webmcp.gen';
 import { AnnotationChips, GRANT_LABEL } from './WebMCPChips';
 import { useWebMCP } from './useWebMCPState';
 import './WebMCPSiteTools.css';

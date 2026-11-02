@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BrowserControlApi } from './browserControl';
 import { useBrowserAnswerPalace, type BrowserAnswerPalaceViewState } from './useBrowserAnswerPalace';
 import { useBrowserAnswerPrime, type BrowserAnswerPrimeViewState } from './useBrowserAnswerPrime';
-import type { BrowserAnswerPrimePreparation, BrowserAnswerPrimeState } from './browserAnswerPrimeWire';
+import type { BrowserAnswerPrimePreparation, BrowserAnswerPrimeState } from '../bridge/generated/browserAnswerPrime.gen';
 import type { Accepted } from '../bridge/client';
 import { answerContent, type BrowserAnswerConversation, type BrowserAnswerRequest, type BrowserAnswerTab } from './browserAnswerModel';
 export type { BrowserAskTarget, BrowserAnswerTab } from './browserAnswerModel';

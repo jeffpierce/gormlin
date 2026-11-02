@@ -133,7 +133,7 @@ export function useAddAccount(client: HostClient, active: boolean, revision: num
             if (reply.status === 'cancelled')
                 return;
             if (reply.status !== 'selected' || !reply.path || !reply.installation_path) {
-                setFilePickError(refusalPresentation(reply.cause_type)?.word ?? 'Not confirmed');
+                setFilePickError(refusalPresentation(reply.cause_type || undefined)?.word ?? 'Not confirmed');
                 return;
             }
             setPicked(pickedCodexSource(reply.path, reply.installation_path));

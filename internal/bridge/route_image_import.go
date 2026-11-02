@@ -11,7 +11,12 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-const SchemaImageImport = "gormlin.image.import.v1"
+const SchemaImageImport = seam.SchemaImageImport
+
+type (
+	ImageImportRequest = seam.ImageImportRequest
+	ImageImportReply   = seam.ImageImportReply
+)
 
 func init() {
 	schemaTable[KindCommand][SchemaImageImport] = struct{}{}
@@ -23,13 +28,7 @@ func (r *Router) routeImageImport(env Envelope, deps Deps, log *slog.Logger) {
 		r.replyError(env, seam.CodeRouteUnavailable, "Attachment import is unavailable.", log)
 		return
 	}
-	var payload struct {
-		imageimport.Request
-		PageToken          string        `json:"page_token"`
-		ConversationID     seam.OpaqueID `json:"conversation_id"`
-		AttachmentID       seam.OpaqueID `json:"attachment_id"`
-		AttachmentRevision int64         `json:"attachment_revision"`
-	}
+	var payload ImageImportRequest
 	if err := json.Unmarshal(env.Payload, &payload); err != nil {
 		r.replyError(env, seam.CodeProtocolUnqualified, "Malformed attachment import request.", log)
 		return
@@ -42,10 +41,10 @@ func (r *Router) routeImageImport(env Envelope, deps Deps, log *slog.Logger) {
 	}
 	lane := seam.LaneCommand
 	switch payload.Action {
-	case "begin", "chunk", "commit":
-	case "status":
+	case imageimport.ActionBegin, imageimport.ActionChunk, imageimport.ActionCommit:
+	case imageimport.ActionStatus:
 		lane = seam.LaneDiagnostic
-	case "abort":
+	case imageimport.ActionAbort:
 		lane = seam.LaneCancel
 	default:
 		r.replyError(env, seam.CodeProtocolUnqualified, "Unknown attachment import action.", log)
@@ -69,13 +68,13 @@ func (r *Router) routeImageImport(env Envelope, deps Deps, log *slog.Logger) {
 		defer cancel()
 		// An expired surface may still abort its own transient bytes. It may
 		// not obtain or publish content through a detached attachment.
-		if payload.Action != "abort" {
+		if payload.Action != imageimport.ActionAbort {
 			if _, err := deps.Conversations.ValidateAttachment(ctx, coordinate); err != nil {
 				r.replyTypedError(env, err, seam.CodeAttachmentStale, err.Error(), log)
 				return
 			}
 		}
-		result, err := deps.ImageImport(ctx, string(owner), payload.Request)
+		result, err := deps.ImageImport(ctx, string(owner), payload.ImageImportUpload)
 		if err != nil {
 			var typed *imageimport.Error
 			code := seam.CodeRouteUnavailable
@@ -87,7 +86,7 @@ func (r *Router) routeImageImport(env Envelope, deps Deps, log *slog.Logger) {
 		}
 		log.Info("image import reply", "action", payload.Action, "upload_id", result.UploadID,
 			"state", result.State, "offset", result.Offset, "error_code", result.ErrorCode)
-		kind, body := Outbound(KindReply, SchemaImageImport, env.CorrelationID, result)
+		kind, body := OutboundWire(KindReply, SchemaImageImport, env.CorrelationID, result)
 		r.post(kind, body, env.CorrelationID)
 	})
 	if !ok {

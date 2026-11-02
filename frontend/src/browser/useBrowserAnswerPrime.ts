@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Accepted } from '../bridge/client';
 import type { BrowserControlApi } from './browserControl';
-import type { BrowserAnswerPrimePreparation, BrowserAnswerPrimeState } from './browserAnswerPrimeWire';
+import type { BrowserAnswerPrimePreparation, BrowserAnswerPrimeState } from '../bridge/generated/browserAnswerPrime.gen';
 import type { BrowserAnswerTab } from './browserAnswerModel';
-import { readBrowserAnswerPrime } from './browserPrimeState';
 
 export type BrowserAnswerPrimeStatus = 'loading' | 'not_sent' | 'ready' | 'preparing' | 'sending' | 'sent' | 'failed' | 'interrupted' | 'unavailable';
 export interface BrowserAnswerPrimeViewState {
@@ -55,7 +54,7 @@ export function useBrowserAnswerPrime(options: Options) {
     const reply = await latest.current.browser.control(prepare ? 'prepare_answer_prime' : 'answer_prime_state', undefined, { answer_id: tab.answerId });
     if (!current(capture)) throw new Error('The answer or Browser target changed during the status read.');
     if (reply.outcome !== 'observed') throw new Error(reply.error || reply.error_code || 'Prime send status could not be read.');
-    const state = readBrowserAnswerPrime(reply.answer_prime);
+    const state = reply.answer_prime ?? null;
     if (!state || state.answer_id !== tab.answerId || state.source.operation_id !== tab.operationId || state.source.conversation_id !== tab.conversationId)
       throw new Error('Prime send status did not match this retained answer.');
     update(tab.answerId, { status: state.state === 'sent' ? 'sent' : state.preparation ? 'ready' : 'not_sent', error: '',

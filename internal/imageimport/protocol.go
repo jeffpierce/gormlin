@@ -14,29 +14,32 @@ const (
 	MaxChunkBytes = 256 * 1024
 )
 
-type Request struct {
-	Action    string `json:"action"`
-	RequestID string `json:"request_id,omitempty"`
-	UploadID  string `json:"upload_id,omitempty"`
-	DraftID   string `json:"draft_id"`
-	Filename  string `json:"filename,omitempty"`
-	Size      int64  `json:"size,omitempty"`
-	Offset    int64  `json:"offset,omitempty"`
-	Data      string `json:"data,omitempty"`
-}
+// The wire types live in seam so the TypeScript generator can read them.
+type (
+	Action          = seam.ImageImportAction
+	State           = seam.ImageImportState
+	AttachmentKind  = seam.ImageImportAttachmentKind
+	AttachmentBlock = seam.ImageImportAttachment
+	Request         = seam.ImageImportUpload
+	Reply           = seam.ImageImportReply
+)
 
-type Reply struct {
-	UploadID string `json:"upload_id"`
-	State    string `json:"state"`
-	Offset   int64  `json:"offset"`
-	// Attachment is the canonical block for the stored object: an image
-	// block for pictures, a document block for text and PDF files.
-	Attachment *seam.ContentBlock `json:"attachment,omitempty"`
-	Width      int                `json:"width,omitempty"`
-	Height     int                `json:"height,omitempty"`
-	ErrorCode  string             `json:"error_code,omitempty"`
-	Error      string             `json:"error,omitempty"`
-}
+const (
+	ActionBegin  = seam.ImageImportBegin
+	ActionChunk  = seam.ImageImportChunk
+	ActionCommit = seam.ImageImportCommit
+	ActionStatus = seam.ImageImportStatus
+	ActionAbort  = seam.ImageImportAbort
+
+	StateReceiving  = seam.ImageImportReceiving
+	StateProcessing = seam.ImageImportProcessing
+	StateReady      = seam.ImageImportReady
+	StateFailed     = seam.ImageImportFailed
+	StateAborted    = seam.ImageImportAborted
+
+	AttachmentImage    = seam.ImageImportImage
+	AttachmentDocument = seam.ImageImportDocument
+)
 
 type Error struct{ Code, Message string }
 
