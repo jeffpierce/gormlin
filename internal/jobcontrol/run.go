@@ -8,6 +8,7 @@ import (
 
 func (a *Authority) run(launchCtx context.Context, e *execution, spec seam.JobProcessSpec) {
 	defer func() {
+		a.releaseLaunch(e, spec)
 		e.launchCancel()
 		e.publishReady()
 		close(e.done)
@@ -72,6 +73,20 @@ func (a *Authority) run(launchCtx context.Context, e *execution, spec seam.JobPr
 	a.settleObserved(e, exit)
 }
 
+// releaseLaunch frees launch-scoped resources once the group has ended. A group
+// that could not be closed may still use them, so they are kept, never deleted.
+func (a *Authority) releaseLaunch(e *execution, spec seam.JobProcessSpec) {
+	if spec.Release == nil {
+		return
+	}
+	if e.holdRelease.Load() {
+		a.Logger.Warn("job launch resources kept: process group not confirmed ended", "job_id", e.job.JobID, "job_attempt_id", e.job.JobAttemptID)
+		return
+	}
+	spec.Release()
+	a.Logger.Debug("job launch resources released", "job_id", e.job.JobID, "job_attempt_id", e.job.JobAttemptID)
+}
+
 func (a *Authority) cleanup(e *execution) {
 	e.shutdown.Store(true)
 	ctx, cancel := durableContext()
@@ -83,6 +98,7 @@ func (a *Authority) cleanup(e *execution) {
 	if e.process != nil {
 		if err := e.process.Close(); err != nil {
 			a.recordError(e, "cleanup_owned_process", err)
+			e.holdRelease.Store(true)
 			// Do not accumulate possibly unclosed groups through new admissions.
 			a.closing.Store(true)
 		}

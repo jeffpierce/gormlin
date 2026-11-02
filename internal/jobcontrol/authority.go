@@ -49,6 +49,7 @@ type execution struct {
 	readyOnce       sync.Once
 	shutdown        atomic.Bool
 	processComplete atomic.Bool
+	holdRelease     atomic.Bool
 }
 
 func New(options Options) (*Authority, error) {
