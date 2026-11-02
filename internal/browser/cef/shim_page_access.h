@@ -8,8 +8,10 @@
  * the opener is not a Gormlin tab); aux = the popup's native browser id unless
  * stated. */
 enum {
-  SHIM_EV_POPUP_REQUESTED = 40, /* str = target URL, aux = popup_id|gesture<<24|disposition<<25 */
-  SHIM_EV_POPUP_OPENED = 41,    /* str = initial URL */
+  /* str = target URL; aux = popup_id (20 bits) | gesture<<20 | no_javascript_access<<21 |
+   * as_tab<<22 | disposition<<23. as_tab: the popup was cancelled for a Gormlin tab. */
+  SHIM_EV_POPUP_REQUESTED = 40,
+  SHIM_EV_POPUP_OPENED = 41,    /* str = target origin+path; aux = browser id | url source<<24 */
   SHIM_EV_POPUP_CLOSED = 42,
   SHIM_EV_POPUP_REFUSED = 43,   /* str = target URL, aux = tracked popup count at the cap */
   SHIM_EV_POPUP_ABORTED = 44,   /* aux = popup_id */

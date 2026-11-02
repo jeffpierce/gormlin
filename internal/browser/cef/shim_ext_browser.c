@@ -39,7 +39,20 @@ void shim_ext_unbind(int handle) {
   }
 }
 
-int shim_ext_is_control(int handle) { return handle != 0 && handle == g_ext_handle; }
+/* Set around the control browser's synchronous creation, so callbacks CEF makes
+ * inside it already see the pending handle as the control browser. */
+static int g_ext_creating = 0;
+
+void shim_ext_creation_begin(void) { g_ext_creating = 1; }
+
+int shim_ext_creation_end(int handle) {
+  g_ext_creating = 0;
+  return handle != 0 ? shim_ext_bind(handle) : 1;
+}
+
+int shim_ext_is_control(int handle) {
+  return handle != 0 && (handle == g_ext_handle || (g_ext_creating && handle == g_pending_handle));
+}
 
 int shim_ext_run(const unsigned short* call_id, int call_len,
                  const unsigned short* script, int script_len) {

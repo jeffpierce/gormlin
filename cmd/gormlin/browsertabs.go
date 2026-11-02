@@ -132,6 +132,7 @@ func (b *browserWiring) closeTab(ctx context.Context, tabID string) (*seam.Brows
 	if reconciled {
 		b.postState()
 		b.saveLibrary()
+		b.restoreFinalTabIfNone(target.Handle, "close_ack")
 	}
 	if presentationErr != nil {
 		return nil, presentationErr

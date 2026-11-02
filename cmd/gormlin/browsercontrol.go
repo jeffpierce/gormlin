@@ -27,17 +27,27 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 		Keyboard: b.lastKeyboard, SourceProgress: b.sourceProgressLocked(),
 	}
 	b.populateLibraryLocked(&result)
-	valid := cmd.Action == bridge.BrowserActionState || intervention || (b.attached && cmd.TargetID == b.targetID && cmd.Generation == b.generation)
+	// A new tab acts on no tab, so it stays available when none is attached.
+	newTab := cmd.Action == bridge.BrowserActionNewTab
+	valid := cmd.Action == bridge.BrowserActionState || intervention || ((b.attached || newTab) && cmd.TargetID == b.targetID && cmd.Generation == b.generation)
 	if valid && !intervention && !libraryAction && cmd.Action != bridge.BrowserActionState && cmd.ActiveTabID != "" && cmd.ActiveTabID != b.activeTabID {
 		valid = false
 	}
 	if valid && !libraryAction && !ownershipAction(cmd.Action) && cmd.Action != bridge.BrowserActionState && cmd.ExpectedDocumentRevision != nil && *cmd.ExpectedDocumentRevision != b.observation.DocumentRevision {
 		valid = false
 	}
+	targetCause := ""
+	if !valid && newTab {
+		targetCause = b.newTabTargetCauseLocked(cmd)
+	}
 	b.mu.Unlock()
 	if !valid {
 		result.Outcome = "rejected"
 		result.ErrorCode = "invalid_target"
+		if newTab {
+			result.Error = "New tab refused: " + targetCause
+			b.logNewTabRefused(result.ErrorCode, targetCause)
+		}
 		return result, nil
 	}
 	if cmd.Action == bridge.BrowserActionState {
@@ -62,6 +72,10 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 	if b.ownership == nil || owner.State != "human" {
 		result.Outcome = "rejected"
 		result.ErrorCode = "human_does_not_own_input"
+		if newTab {
+			result.Error = "New tab refused: input is owned by " + owner.State + ", not the operator"
+			b.logNewTabRefused(result.ErrorCode, "owner_state="+owner.State)
+		}
 		return result, nil
 	}
 	b.mu.Lock()
@@ -69,6 +83,10 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 	b.mu.Unlock()
 	if !unchanged {
 		result.Outcome, result.ErrorCode = "rejected", "stale_target"
+		if newTab {
+			result.Error = "New tab refused: the active Browser tab changed while the request was checked"
+			b.logNewTabRefused(result.ErrorCode, "active_tab_changed_during_check")
+		}
 		return result, nil
 	}
 	ctx = withBrowserTarget(cef.WithInputGuard(ctx, b.ownership.HumanGuard(owner.Revision)), binding)
@@ -77,6 +95,7 @@ func (b *browserWiring) BrowserControl(ctx context.Context, cmd bridge.BrowserCo
 		_, err := b.createTab(ctx, cmd.URL, false)
 		if err != nil {
 			result.Outcome, result.ErrorCode, result.Error = "rejected", "tab_create_failed", err.Error()
+			b.logNewTabRefused(result.ErrorCode, err.Error())
 			return result, nil
 		}
 		result.Outcome = "accepted"

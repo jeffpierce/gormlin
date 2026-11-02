@@ -14,6 +14,7 @@ func (b *browserWiring) routeBeforeClose(ev cef.Event) {
 	if reconciled && !b.browserWindowTearingDown() {
 		b.postState()
 		b.saveLibrary()
+		b.restoreFinalTabIfNone(ev.Handle, "before_close_event")
 	}
 	select {
 	case b.adapter.events <- browsertools.HostEvent{Kind: browsertools.HostEventBeforeClose}:

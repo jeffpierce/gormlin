@@ -170,10 +170,12 @@ int shim_popup_frame_prepare(int opener_handle, int opener_id, int popup_id,
 
 /* Finds the frame this new popup was created in (its root window, else the
  * opener's oldest pending frame), shows it, and returns it. NULL: none. */
-void* shim_popup_frame_adopt(cef_browser_t* browser, int opener_handle, int opener_id) {
+void* shim_popup_frame_adopt(cef_browser_t* browser, int opener_handle, int opener_id,
+                             int* popup_id) {
   cef_browser_host_t* host = browser->get_host(browser);
   HWND hwnd = NULL, root = NULL;
   int match = -1, matched_by = 0, browser_id = browser->get_identifier(browser);
+  *popup_id = -1;
   if (host != NULL) {
     hwnd = (HWND)host->get_window_handle(host);
     host->base.release(&host->base);
@@ -188,6 +190,7 @@ void* shim_popup_frame_adopt(cef_browser_t* browser, int opener_handle, int open
   goCefPopupWindowAdopted(opener_handle, browser_id, matched_by);
   if (match < 0) return NULL;
   HWND frame = g_frames[match].frame;
+  *popup_id = g_frames[match].popup_id;
   memset(&g_frames[match], 0, sizeof(g_frames[match]));
   if (!fit_child(frame)) SetTimer(frame, FRAME_FIT_TIMER, 30, NULL);
   ShowWindow(frame, SW_SHOWNORMAL);

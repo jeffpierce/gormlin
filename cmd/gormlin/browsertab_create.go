@@ -8,11 +8,22 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// createTab registers a blank native child before asking CEF to navigate it.
-// CreateBrowser can deliver URL/load callbacks synchronously; issuing the
+// tabCreateOptions declare a tab no operator or agent command asked for.
+type tabCreateOptions struct {
+	cause      string // visibility cause in receipts; empty: operator or agent new tab
+	background bool   // NEW_BACKGROUND_TAB: loads hidden and the active tab stays
+	pageOwner  bool   // no operation context: the tab takes the current owner's label
+}
+
+func (b *browserWiring) createTab(ctx context.Context, url string, pinned bool) (string, error) {
+	return b.createTabWith(ctx, url, pinned, tabCreateOptions{})
+}
+
+// createTabWith registers a blank native child before asking CEF to navigate
+// it. CreateBrowser can deliver URL/load callbacks synchronously; issuing the
 // requested URL in CreateBrowser therefore races tab registration and loses
 // the entire observation sequence.
-func (b *browserWiring) createTab(ctx context.Context, url string, pinned bool) (string, error) {
+func (b *browserWiring) createTabWith(ctx context.Context, url string, pinned bool, opts tabCreateOptions) (string, error) {
 	b.presentationMu.Lock()
 	b.mu.Lock()
 	if binding, bound := browserTargetFromContext(ctx); bound && (binding.handle != b.activeHandle || binding.targetID != b.targetID || binding.generation != b.generation) {
@@ -23,8 +34,12 @@ func (b *browserWiring) createTab(ctx context.Context, url string, pinned bool) 
 	host, rect, visible, occlusions := b.adapter.host, b.stageRect, b.stageVisible, cloneStageOcclusions(b.stageOcclusions)
 	old, oldID := b.activeHandle, b.activeTabID
 	oldURL, oldTitle, oldLoading, oldNativeID := b.url, b.title, b.loading, b.observation.NativeBrowserID
+	oldAttached, oldReason, oldStateError := b.attached, b.reason, b.stateError
 	b.mu.Unlock()
-	cause := operationCause(ctx, causeOperatorNewTab)
+	cause := opts.cause
+	if cause == "" {
+		cause = operationCause(ctx, causeOperatorNewTab)
+	}
 	renderer, source, resolveErr := b.resolveRendererRect(ctx, host, rect)
 	if resolveErr != nil {
 		b.presentationMu.Unlock()
@@ -52,6 +67,7 @@ func (b *browserWiring) createTab(ctx context.Context, url string, pinned bool) 
 			}
 			if b.activeHandle == handle {
 				b.activeHandle, b.activeTabID = old, oldID
+				b.attached, b.reason, b.stateError = oldAttached, oldReason, oldStateError
 				if previous := b.tabs[old]; previous != nil {
 					b.url, b.title, b.loading = previous.URL, previous.Title, previous.Loading
 					b.observation.NativeBrowserID = previous.NativeBrowserID
@@ -69,7 +85,7 @@ func (b *browserWiring) createTab(ctx context.Context, url string, pinned bool) 
 		cleanupCtx, cancelCleanup := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		closeErr = host.Close(cleanupCtx, handle)
 		cancelCleanup()
-		if old != 0 {
+		if old != 0 && !opts.background {
 			restoreErr = host.Show(old, visible)
 			b.logNativeVisibility(old, oldID, "create.restore_previous", causeRestore, visible)
 		}
@@ -93,9 +109,14 @@ func (b *browserWiring) createTab(ctx context.Context, url string, pinned bool) 
 	b.tabs[handle] = &browserTabState{ID: tabID, Handle: handle, URL: "about:blank", Title: "New tab", Pinned: pinned}
 	b.tabOrder = append(b.tabOrder, handle)
 	b.pinnedFirstLocked()
-	b.activeHandle, b.activeTabID = handle, tabID
-	b.url, b.title, b.loading = "about:blank", "New tab", false
-	b.observation.NativeBrowserID = 0
+	if !opts.background {
+		b.activeHandle, b.activeTabID = handle, tabID
+		b.url, b.title, b.loading = "about:blank", "New tab", false
+		b.observation.NativeBrowserID = 0
+		if !b.attached { // the first tab after none remained
+			b.attached, b.reason, b.stateError = true, "", ""
+		}
+	}
 	b.mu.Unlock()
 	registered = true
 
@@ -105,10 +126,15 @@ func (b *browserWiring) createTab(ctx context.Context, url string, pinned bool) 
 		return cleanup(err)
 	}
 	b.logNativeVisibility(handle, tabID, "create.initial_hide", cause, false)
-	if err = b.inheritTabOwner(ctx, handle, tabID); err != nil {
+	if opts.pageOwner {
+		err = b.inheritPageOwner(ctx, handle, tabID, cause)
+	} else {
+		err = b.inheritTabOwner(ctx, handle, tabID)
+	}
+	if err != nil {
 		return cleanup(err)
 	}
-	if old != 0 {
+	if old != 0 && !opts.background {
 		if err = host.Show(old, false); err != nil {
 			return cleanup(err)
 		}
@@ -119,10 +145,11 @@ func (b *browserWiring) createTab(ctx context.Context, url string, pinned bool) 
 	}
 
 	b.mu.Lock()
-	tab := b.tabs[handle]
-	if tab != nil {
+	if tab := b.tabs[handle]; tab != nil {
 		tab.URL, tab.Loading = url, url != "about:blank"
-		b.url, b.title, b.loading = tab.URL, tab.Title, tab.Loading
+		if b.activeHandle == handle {
+			b.url, b.title, b.loading = tab.URL, tab.Title, tab.Loading
+		}
 	}
 	b.mu.Unlock()
 	if url != "about:blank" {
@@ -130,13 +157,15 @@ func (b *browserWiring) createTab(ctx context.Context, url string, pinned bool) 
 			return cleanup(err)
 		}
 	}
-	if err = b.applyTabPresentation(handle, rect, occlusions, visible); err != nil {
-		return cleanup(err)
+	if !opts.background {
+		if err = b.applyTabPresentation(handle, rect, occlusions, visible); err != nil {
+			return cleanup(err)
+		}
+		b.logNativeVisibility(handle, tabID, "create.show", cause, visible)
+		b.logNativeOcclusion(handle, tabID, "create.show", len(occlusions), nil)
+		b.logRendererRect(ctx, handle, "create", source, rect, renderer, visible)
+		_ = b.focusNativeTab(ctx, host, handle, tabID, "visible_tab_created", visible)
 	}
-	b.logNativeVisibility(handle, tabID, "create.show", cause, visible)
-	b.logNativeOcclusion(handle, tabID, "create.show", len(occlusions), nil)
-	b.logRendererRect(ctx, handle, "create", source, rect, renderer, visible)
-	_ = b.focusNativeTab(ctx, host, handle, tabID, "visible_tab_created", visible)
 	b.presentationMu.Unlock()
 	b.postState()
 	b.saveLibrary()
